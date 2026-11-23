@@ -1464,6 +1464,8 @@ static int gs_live(void) {
     if (p < 0) return 0;
     return gs_gum(tr_progs[p].num);
 }
+/* #280 (dmawalk.c gumcall): a Gummi program in micro memory whose batches nd_gum draws, for the walk at a CALL */
+int kh1_vu1_gumlive(void) { return kh1_vu1_tr == 1 && kh1_vu1_draw && gs_live(); }
 /* check mode: each word of VU memory (qword * 4 + field) that differs from what the skip would have left there (gs_st),
  * that value (gs_sv); the same for the registers a run may have loaded from such a word (VF, VI, ACC: gs_rst, gs_rsv:
  * GS_REGS words).  A run's state before it (gs_r0), after it made dry from the state as written (gs_rb) and as skipped
@@ -2634,6 +2636,23 @@ int kh1_vu1_map23_far_ok(const f32 *box, const void *verts, u32 n) {
     if (!v) return 0;
     for (i = 0; i < n; i++)
         if (m23_far_pt((const f32(*)[4])cm, v[i].x, v[i].y, v[i].z)) return 0;
+    return 1;
+}
+/* #290 (natfarclip, natmap.h): the same test on n positions given as x y z triplets (natfar's P2 blocks keep only
+ * their positions on the CPU) */
+int kh1_vu1_map23_far_ok_xyz(const f32 *box, const f32 *xyz, u32 n) {
+    f32 cm[4][4], sw[4];
+    u32 i;
+    int far = 0;
+    if (kh1_vu1_grid_once && grid_rdy > 0) memcpy(cm, grid_cm, sizeof cm);
+    else if (c2_use(grid_rdy)) nd3_box_mat_of(cm, sw, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])c2_w);
+    else nd3_box_mat(cm, sw);
+    for (i = 0; i < 8 && !far; i++)
+        far = m23_far_pt((const f32(*)[4])cm, box[i & 1 ? 3 : 0], box[i & 2 ? 4 : 1], box[i & 4 ? 5 : 2]);
+    if (!far) return 1;
+    if (!xyz) return 0;
+    for (i = 0; i < n; i++)
+        if (m23_far_pt((const f32(*)[4])cm, xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2])) return 0;
     return 1;
 }
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {

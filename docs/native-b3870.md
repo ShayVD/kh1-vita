@@ -605,3 +605,323 @@ list where a strip was expected), the alpha state (these are additive effects; t
 
 **Until it is fixed, `b3870tri=0` is the safe setting.** `b3870tri=1` is the default since #268, and on this route it
 loses visible effects.
+
+## Type 2's GPU draw, looked at (#270, 2026-11-22; not solved)
+
+#270 looked for why `b3870tri=1` loses the Dive's pedestal effects. The cause is **not found**. What it ruled out, and
+the switch it left for the next look:
+
+### `b3870dbg=` (Vita config, a diagnostic, 0 the default)
+
+Bits act on type 2's payloads only (`kh1_b3870_gpu_cmd`), except 32's counts:
+
+| bit | what it does |
+| --- | --- |
+| 1 | the payload's GIF tag is type 6's (`0xC02E4000`, PRIM 0x5C) instead of the triangle tag |
+| 2 | no cull (row 9.z 0) and no guard band or z drop (rows 8.w, 9.x, 9.y = 1e30) |
+| 4 | z x 16 (rows 4-7's z row x 16) |
+| 8 | z forced far past the near end (row 6 = row 7 x 1e9: clamped to 1) |
+| 16 | colour white (scale 2, offset 255) |
+| 32 | logs, on the `b3870why` line: the vertex shader's tests emulated on the CPU on the GPU vertices and indices as written in natvb's memory, per type (commands, triangles, dropped, w <= 0, drawn, their screen x / y, z and S / T ranges); vitagl.c's PPP draws (seen, from natvb, from the ring, vertices); and the GL state of the last type-2 and type-6 PPP draw (TEX0, texture slot, palette, pipeline key, target, scissor, kz, row 13) |
+| 64 | no TME in the tag (crashes Vita3K: the untextured fragment shader reads a varying the PPP vertex shader does not write) |
+
+### What the runs showed (Vita3K, the `di` route, holds 5,400-5,760)
+
+- **The draws happen.** With 32, every type-2 command's payload reaches vitagl.c as a natvb draw (no ring copies),
+  in the same pipeline state as type 6's: `tri add/1/1 mask f z gt | p8 mod stq pre 1,0 floor`, the main target
+  (678 x 384, full scissor), a texture slot and palette bound, `kz` 2^-24 and the same row 13 as type 6.
+- **The geometry is on screen.** The shader's tests on the CPU pass for most type-2 triangles (for example 12,294 of
+  12,432 in a window), with screen x 1,684-2,321 and y 1,810-2,194 (the GS's units, around 2,048), w > 0, z 15,000-
+  75,000 (type 6's: 12,800-940,000).
+- **Nothing changes the picture.** Bits 1 (the strip's PRIM), 26 (no cull or guard band, z nearest, white), and 4
+  (z x 16): the holds' grabs are byte-identical to plain `b3870tri=1`, or (bit 4) still without the orb.
+- **One difference found:** type 2's S and T run 1..2.4 (the effects' scroll), type 6's 0..3. Not yet followed up.
+- The b8198 sparkles move between runs of different settings (for example bit 4's run against bit 1's): the game's
+  effect state depends on timing, not only on b3870's output.
+
+### Next
+
+- Follow the S / T range: how the GS path's draw of these batches (tri0) samples S, T in 1..2 against the native draw
+  (the fragment's `floor` / region repeat, the sampler's CLAMP), for example by logging the GS path's draw state and
+  texcoords for the same TEX0 (`05a1313880`, `05e1313b00`).
+- A frame capture of a type-2 PPP draw in Vita3K (or a RenderDoc-like dump) would show whether its fragments run
+  and what the texture returns.
+
+`b3870tri` stays off by default.
+
+## Type 2's GPU draw, looked at again (#272, 2026-11-23; not solved)
+
+#272 followed #270's lead (type 2's S / T in 1..2) and compared the GS path's draw of the pedestal TEX0s with the
+native draw. **The texture side is ruled out, and type 2 is not the cause.** With `b3870gpu=1` this room loses type-6
+effects too, so `b3870tri=0` was never a correct reference. Runs: `runtime/autopilot/runs/auto-272-1/`. The holds
+(`h/<run>/h1..h4`, frames 5,400 / 5,520 / 5,640 / 5,760) come from `holds.py`, and the comparisons use
+`shots_cmp.py --tol 8 --edge 4`.
+
+### `b3870dbg=32` now also logs (Vita; the b3870why line)
+
+- **For each PPP draw's T6 / T2 state:**
+  - the sampler: the GL wrap and filter, and the draw state's WMS / WMT, address mode, region shader, tile, MIN / MAX
+    and size;
+  - the bound palette: its pointer, the RGB sum, the largest alpha and the entries that are not 0;
+  - the draw's cull, `xi32`, `xv` and `xi`.
+- **`GS [...]`:** the last GS path draw (not native) since the previous line that is textured, uses STQ and has a TEX0 of
+  the pedestal family (`TEX0 hi 5 or 6`, `lo & 0xfff000 == 0x313000`). It gives the pipeline, the S/Q, T/Q, Q, x, y and
+  z ranges of its vertices, the first vertex's colour, the target, the scissor, and the same sampler and palette fields.
+- **`hash at draw`:** `kh1_b3870_gpu_cmd` hashes each command's indices and the vertices they name into row 12.w
+  (`kh1_b3870_dbg_hash`). vitagl.c hashes the draw's own `xv` / `xi` again at the draw. The line counts, per type, the
+  draws whose hash matches and those whose hash differs.
+- **Bit 128** (new; type 2 only): the strip's second triangle is the first one reversed (`2 1 0`), not the
+  zero-area `1 2 2`. This tests GPU culling and the degenerate triangle.
+
+### What the runs showed (Vita3K, the `di` route)
+
+- **Sampler, texcoords and palette are the same on both paths.** For TEX0 `05a1313880` and `05e1313b00`:
+  - the GS path's draw (`b3870tri=0`, runs s0 / p0) has S/Q and T/Q 1..2 (`e1313b00`: 1.2..2.4, 1.4..2.8);
+  - the sampler is `wrap rep/rep lin`, WMS / WMT 0 (REPEAT), with no region shader and no tile;
+  - the pipeline is `tri add/1/1 mask f z gt | p8 mod stq pre 1,0 floor`;
+  - the cache slot and the palette are the same, down to its pointer and contents (`a1313880`: rgbsum 85,680, amax
+    128, 255 entries not 0; `e1313b00`: 97,920 / 128 / 256).
+
+  The native type-2 draw (`b3870tri=1`, p1) shows all of the same. So REPEAT makes S, T in 1..2 the same as 0..1 on
+  both paths, and the `floor` in the key is the blend's pre-scale rounding (`pre_floor`), not a texture step.
+- **The data the GPU draws is the data built.** Every type-2 and type-6 PPP draw hashes the same at the draw as at
+  the payload (q1: 0 differ in every window). Every type-2 draw has `cull 0` and `xi32 0`.
+- **Not culling and not the degenerate triangle.** Bit 128 (run q128) gives the same holds as plain `b3870tri=1` (q1):
+  the same `shots_cmp` numbers against s0.
+- **Depth is in the same range.** The GS path's z for these draws is Q (Zint = 2^24 / w): 0.00077-0.0022 in GPU depth.
+  The native draw's z x kz is 15,000-75,000 x 2^-24, which is 0.0009-0.0045.
+- **The GS path draws these effects into the main target too** (rt 3, fbp 0, 678 x 384, full scissor; run t00).
+- **The finding: `b3870gpu=1` loses effects with type 2 refused too.** `b3870gpu=0` (g0, t00) shows:
+  - the orb with a bright flare and halo at 5,520;
+  - a burst of light pillars round the pedestal at 5,640.
+
+  `b3870gpu=1 b3870tri=0` (s0, p0) shows the orb without the flare at 5,520, and only the ribbons at 5,640:
+
+  | holds against `b3870gpu=0` (g0) | 5,400 | 5,520 | 5,640 | 5,760 |
+  | --- | --- | --- | --- | --- |
+  | `b3870gpu=1 b3870tri=0` (s0) | within (0 px) | 16.1 % | 31.9 % | 8.4 % |
+
+  - **`b3870gpu=0` repeats to the byte** across two builds (g0 against t00: 4 of 4 the same).
+  - **`b3870gpu=1` does not repeat:** s0 against p0 (the same settings, two builds) differ by 6.6 / 4.2 / 4.8 %.
+  - With `b3870gpu=1` the effects depend on timing. #270's "sparkles move between runs" is this.
+  - (#284, below: `b3870gpu=0` does not repeat at this pedestal either, and the missing effects are the GPU path's
+    draws, which Vita3K does not show anywhere.)
+
+### So
+
+The pedestal effects are lost by the b3870 GPU path in general, in this room: type 6 (the flare, the pillars) as well
+as type 2 (the orb, the ribbons, the sword's glow). The draw's GL state, texture, sampler, palette, vertex data and
+depth range match the GS path's. #272's done-when (`b3870tri=1` against `b3870tri=0`) compares two pictures that are
+both wrong. The reference has to be `b3870gpu=0`.
+
+`b3870tri` stays off by default.
+
+### Next
+
+- **Repeat #269's picture check against `b3870gpu=0`,** at the waterfall too. That shows whether `b3870gpu=1` (on by
+  default since 0.0.181) loses effects beyond this room. If it does, the default needs a look, not just `b3870tri`.
+- **Look at what is timing-dependent with `b3870gpu=1`:**
+  - the game-side state of the effects (`b3870gpu=1` skips the projection; does anything read the builder's output
+    or its flags, such as the scratchpad or the G1 counters, to decide what is drawn next?);
+  - the payload's place in the GS stream against the frame's other channel-2 and PATH3 traffic (`kh1_ppp_barrier` /
+    `kh1_walk_sync`).
+
+  One way: compare the b3870 calls a picture (models, commands, prm) between `b3870gpu=0` and `=1` at the same frame.
+  If the calls differ, the game's state diverged, and the draw is not at fault.
+
+
+## `b3870gpu=1` against `b3870gpu=0`: how wide, and why (#284, 2026-11-23)
+
+#284 repeated the fixed-frame picture check at three places, two runs of each setting, and compared the b3870 calls
+per picture between the two paths. **Finding: in Vita3K, no b3870 GPU-path draw is visible anywhere.** Every effect
+the GPU path takes is missing from Vita3K's picture, at the pedestal, in the Deep Jungle fight and at the Destiny
+Islands waterfall. The game's effect state does not diverge. The run-to-run spread is there with `b3870gpu=0` too. So
+Vita3K pictures cannot judge `b3870gpu=1`, and whether the console loses anything needs a console run.
+
+Runs: `runtime/autopilot/runs/auto-284-1/`. `run.sh` grabs the run's own Vita3K window once a second, and `holds.py`
+writes the holds to `h/<run>/h1..h4`. Stage A used `autopilot-5d391d1d.vpk`, and stages B to E used this branch's
+build (`vpk/b1.vpk`, the same code with the new `b3870dbg` bits). All runs use `b3870tri=0`. The comparisons are
+`shots_cmp.py --tol 8 --edge 4`, as the share of pixels that differ.
+
+### How wide (step 1)
+
+| place (route, holds) | `gpu=0` against `gpu=0` (the spread) | `gpu=1` against `gpu=1` (the spread) | `gpu=0` against `gpu=1` |
+| --- | --- | --- | --- |
+| Dive pedestal (`di`, 5,400 / 5,520 / 5,640 / 5,760) | 0 / 12.5 / 3.6 / 5.4 % | 0 / 6.6 / 4.2 / 4.8 % | 0 / **15.1-16.1 / 31.9 / 8.1-8.5** % (3 pairs) |
+| Deep Jungle fight (`dj`, 3,480 / 3,600 / 3,720 / 3,840) | the same bytes | the same bytes | **2.7 / 51.7 / 9.2 / 49.4** % (3 pairs, the same) |
+| Destiny Islands, `di3scene` (3,480 / 3,600 / 4,500 / 6,480) | 0 / 15.6 / 0 / 0 % | 0 / 25.3 / 0 / 0 % | 0.06 / 52-65 / 0 / 0 % |
+
+- **Pedestal:** with `gpu=1` the orb's flare and halo (5,520), the burst of light pillars (5,640) and the sword's
+  glow are missing. The pedestal is not repeatable with `gpu=0` either: two `gpu=0` runs differ by 12.5 % at 5,520,
+  because the b8198 sparkles move. #272's "`gpu=0` repeats to the byte" was two runs that happened to match (a-di-g0
+  is still byte-identical to #272's g0). Each setting falls into a few repeating variants: a-di-g1b matches #272's s0
+  to the pixel count.
+- **Deep Jungle fight:** fully repeatable in both settings. With `gpu=1` the purple glow spheres and halos round the
+  boss and the party are gone, and the dark sphere shows without its glow (about half the picture at 3,600 and 3,840).
+- **Destiny Islands:** `di3scene` is a cutscene, so the waterfall is only in the background of hold 1. Its 1,156 pixels
+  that differ are the waterfall, dimmer with `gpu=1`. Hold 2 is a camera cut, and it changes between runs of either
+  setting. Holds 3 and 4 have no b3870 model in view. The scene runs ~1,300 GPU-path calls a window, mostly out of
+  view.
+
+### What diverges (step 2): not the game's state
+
+New opt-in `b3870dbg` bits (b3870mesh.c; 0 the default, nothing changes without them):
+
+| bit | what it does |
+| --- | --- |
+| 256 | `b3870pic` line a picture: frame, calls, calls on the GPU, `reserve full` refusals, and two order-sensitive hashes: `h` over each call's model, its 80 prm bytes and both matrices, `hm` over the models and prm flags only |
+| 512 | every call refused after it is traced: the CPU path under `b3870gpu=1`, the reference for 256 |
+| 1024 | a GPU-path call also writes the scratchpad's vertex table as the CPU projection would |
+| 2048 | a `b3870call` line a call in frames W .. W+3, W = (b3870dbg >> 16) x 8: model, prm and model flags, vertices, commands, command types, quads, first TEX0, z matrix, colour scale and offset |
+| 4096 | a GPU-path command kicks its header again on channel 2 once per batch the CPU path would send |
+| 8192 | bits 2, 4, 8 and 16 act on type 6's payloads too, not only type 2's |
+| 16384 | calls with a z matrix (prm +68) refused |
+| 32768 | (without 2048) the model whose (address >> 4) & 0x7fff is b3870dbg >> 16 refused |
+
+The runs, pedestal route:
+
+- b-di-ref: `b3870gpu=1 b3870dbg=512+256+2048`. Its pictures fall within `gpu=0`'s spread: 0 / 12.0-12.5 / 3.5-3.9 /
+  5.0-5.5 % against the two `gpu=0` runs.
+- b-di-g1 and b-di-g1b: `b3870gpu=1 b3870dbg=256` (+2048).
+
+Results:
+
+- **The calls are the same.** In 893 of 894 pictures (frames 4,149-5,997), the number of calls and the models and
+  flags in order (`hm`) are the same in all three runs. The one difference, frame 5,069, is at a line boundary. At
+  5,521 / 5,523 every call's model, flags, vertices, commands, types, quads, TEX0, z matrix, colour scale and offset
+  are the same.
+- **`h` differs, but not because of the path.** The full hash differs in ~680 pictures between any two of the three
+  runs, including the two `gpu=1` runs. Some prm words are addresses (packet and scratchpad buffers), and they
+  change from run to run. The effects' own state (models, colour scale and fade, matrices' effect on what is drawn)
+  matches, so nothing reads the skipped builder output to decide what is drawn.
+- **The timing dependence is not `b3870gpu`'s.** It is the b8198 sparkles at the pedestal, with either setting.
+
+### Why: the GPU path's draws are invisible in Vita3K
+
+The payloads' rows were changed for type 6 too (bit 8192) at the same holds:
+
+| run | rows changed | picture against plain `gpu=1` |
+| --- | --- | --- |
+| b-di-w16 | colour white (scale 2, offset 255) | within the `gpu=1` spread (6.2 / 4.0 / 5.0 %); no white anywhere |
+| b-di-w2 | no cull, no guard band or z drop | **byte-identical** to a-di-g1b, all 4 holds |
+| b-di-z8 | z forced past the near end | byte-identical to a-di-g1 at 5,520 |
+| b-di-z16 | z x 16 | byte-identical to a-di-g1, all 4 holds |
+| e-dj-w16 | white, Deep Jungle 3,600 | **byte-identical** to a-dj-g1 |
+| e-wf-w16 | white, `di3scene` 3,480 (the waterfall) | **byte-identical** to a-wf-g1 |
+| d-di-all | white, no cull, no guard band, z forced near (8192 + 2 + 8 + 16) | **byte-identical** to a-di-g1, all 4 holds |
+| c-di-m2 | calls with a z matrix refused (16384: back on the CPU path) | the orb's flare back at 5,520; against `gpu=0`: 0 / 12.2 / 12.2 / 4.6 % |
+
+Payloads in view, drawn white, with every drop off, change no pixel. #270 and #272 got the same result for type 2,
+and #272's counters show the draws do reach vitaGL:
+
+- each type-2 / type-6 command's natvb draw is in vitagl.c;
+- the vertices and indices hash the same at the draw as when built;
+- the CPU emulation of the shader's tests on those vertices draws most of them on screen.
+
+So **in Vita3K the `KH1_VERT_PPP` draws output no pixels.** Every `b3870gpu=1` "loss" seen in Vita3K so far is this:
+
+- #269's type 2 (orb, ribbons, glow);
+- #272's type 6 (flare, pillars);
+- the Deep Jungle glows;
+- the dimmer waterfall.
+
+**It is Vita3K-only, as far as the evidence goes.** On the Vita (0.0.178-0.0.181, above):
+
+- the GPU path drew the waterfall;
+- it drew the save point dark (fixed by the barrier);
+- with the wrong depth, it drew effects over nearer scenery, and `b3870gpuz=2` made the effects vanish.
+
+None of that can happen if the draws output nothing. Whether the console draws the pedestal and the Deep Jungle
+glows the same as `b3870gpu=0` has not been checked: no console picture of these places exists with `b3870gpu=1`.
+
+Why Vita3K drops them is not found. The PPP vertex shader is the only one that:
+
+- has four float3 corner inputs (POSITION, TEXCOORD4-6) at a 64-byte stride;
+- picks its corner from a one-byte U8N input (`cn`);
+- writes TEXCOORD0 as a float4 (S, T, 1, w), where the textured fragment shaders read a float3;
+- moves a dropped vertex to (4, 4, 4, 1).
+
+#270's bit 64 already showed that Vita3K is strict about varyings between this vertex shader and the fragment shaders
+(it aborts). A Vita3K-side look (its shader log or a RenderDoc-style capture of one PPP draw) would say which.
+
+### Next
+
+- **The console check (the owner):** the `di` route with `frames=6000 hold=5400,5520,5640,5760 b3870tri=0`, three
+  runs: `b3870gpu=0`, `b3870gpu=1`, and `b3870gpu=1 b3870dbg=8464` (bits 8192 + 16 + 256: type 6 white). The same for
+  `dj` (`goto=5,2,6`, the batch route's settings, `hold=3480,3600,3720,3840`). If `gpu=1` matches `gpu=0`, the
+  default stands and only Vita3K is affected. If it loses the glows, the white run shows whether they are drawn
+  (white quads) or not drawn.
+- **For Vita3K testing:** `b3870gpu=0` is the reference for any picture check that has b3870 effects in view. Pictures
+  with `b3870gpu=1` lack every GPU-path effect there.
+- **Vita3K's side:** find which part of the PPP vertex shader or its vertex format Vita3K mishandles (above). A fix
+  there is in shadergen.c / vertex.c, not in b3870mesh.c.
+
+`b3870gpu` keeps its default (on on the Vita); the owner decides after the console check.
+
+## Why Vita3K draws no `KH1_VERT_PPP` draw: three shader suspects ruled out (#286, 2026-11-23; not solved)
+
+The console check on 0.8.268 (`runtime/hw-0.8.268-b3870/RESULTS.md`) settled the first question: on the Vita the
+GPU path's effects are drawn (the Deep Jungle orbs, slash arcs, flare and sphere with `b3870gpu=1` and with
+`b3870tri=1`, and white quads with `b3870dbg=8464` where `b3870gpu=0` draws them). Vita3K is the only one that loses
+them. #286 looked for the cause on the shader's side. **Not found.** Three shader changes, each a full build, left
+Vita3K's picture as it was. shadergen.c is back to its #284 form: no change of ours made the draws show, so none
+is kept.
+
+Runs: `runtime/autopilot/runs/auto-286-1/` (`stage1.sh`, `stage2.sh`, `stage3.sh`, `stage4.sh`; VPKs in `vpk/`).
+`holds2.py` takes the **last** four holds of a run. On a loaded Mac, `holds.py` also counts pauses before the holds.
+The comparisons are `shots_cmp.py --tol 8 --edge 4`, `di` route, holds 5,400 / 5,520 / 5,640 / 5,760, `b3870tri=0`.
+
+### What Vita3K's dumps show
+
+Vita3K writes each GXP shader and its disassembly to `~/Library/Application Support/Vita3K/Vita3K/shaderlog/
+KHDC00001/eboot.bin/` (`.gxp`, `.dsm`). The PPP vertex shader is the one whose `.gxp` names `q0` .. `q3` and `cn`.
+In its dump (`vk15-e4f0daf6....dsm`, 264 instructions):
+
+- **Predicates.** It is the only game shader with predicated writes. Its `?:` tests and `||` chains become
+  `VDP.gtzero` / `VADD.ltzero` / `CMP` tests, then a `SOP2M`, `!p0 OR`, `CMP.ne.u8` idiom that turns a predicate
+  into a byte and back. That idiom appears in one other shader only, vitaGL's own. The quad's drop ends in
+  `p0 VMOV o0.xy` / `p0 VMOV o2.xy`, the only predicated write to a position output in the game's shaders. Every
+  other shader selects with `VMOVC`, which 438 of the dumps use.
+- **TEXCOORD0's z.** The literal 1.0 in `otc` is written as `VMUL o6.x 0 sa42.x`, with an immediate vector source.
+  Other shaders use the same form (for example `VMUL o2.xy 0 c1.yy` for a position's z and w), so it is probably
+  read correctly.
+
+Vita3K's own log has nothing about these draws, even at log level 3 (warn) with its shader cache off
+(`s3-di-g1-l3/vita3k.txt`): no translator warning and no pipeline error. Its 14-18 MoltenVK "primitive restart"
+warnings appear with `b3870gpu=0` too.
+
+### The three builds
+
+| build (VPK) | change in the PPP vertex shader | dump | `gpu=1` against `gpu=0` (a-di-g0) | against #284's `gpu=1` |
+| --- | --- | --- | --- | --- |
+| s1 (0.0.68) | the tests as `1 - step()` (the same edges), no boolean `?:` or `\|\|` | the tests become `VMOVC`; one predicate left (the final drop select) | 0 / 15.5 / 32.0 / 8.3 % (s1-di-g1b) | 0 / 6.2 / 4.0 / 5.0 % |
+| s2 (0.0.69) | the original tests; `otc.z` = e0 + e1 + e2 + e3 (exactly 1, not a literal) | `o6.x` from an add | 0 / 15.1 / 31.9 / 8.1 % (s2-di-g1) | **byte-identical** (4 of 4) |
+| s4 (0.0.70) | s1, and the drop as `opos x (1 - drop) + (4, 4, 4, 1) x drop` | **no predicate, no SOP2M** | 0 / 16.1 / 31.9 / 8.4 % (s4-di-g1) | 0 / 6.3 / 3.9 / 4.4 % |
+
+`b3870gpu=0` on this build against #284's: 0 / 11.6 / 4.0 / 4.7 % (s1-di-g0), within its spread (0 / 12.5 / 3.6 /
+5.4 %). Every `gpu=1` build stays at #284's `gpu=1` picture: the orb's flare and the pillars are missing. With s4
+the dump has no predicate at all and Vita3K still draws nothing. So the shader's tests, its selects and TEXCOORD0's
+z are **ruled out**.
+
+### What is left
+
+The draw's other unique parts are on the vertex-input side, and the draw's state:
+
+- four float3 corner inputs (POSITION, TEXCOORD4-6) at a 64-byte stride;
+- a one-byte U8N `cn`, the corner;
+- the draw's GXM state from vitagl.c: stream, index format, primitive.
+
+`b3870dbg` 2 / 8 / 16 already showed that no test, z or colour change makes a pixel show. So either every vertex
+reaches the rasteriser at one point, or the draw never reaches Vita3K's renderer.
+
+### Next
+
+- **A shader that ignores its inputs.** A diagnostic PPP variant could put each corner (from `cn` only, or from the
+  vertex index) at a fixed large screen quad in a flat colour. If that shows, the corner inputs are what Vita3K
+  fetches wrongly. If it does not, the draw itself is dropped (vitagl.c / GXM state). Choosing that variant at start
+  needs a config bit read where the shader is compiled (vitagl.c `kh1_vita_gxm_ppp_ok`) or in shadergen.c from
+  `kh1_b3870_dbg`. Either way it needs a config parse in host/vita/main.c, outside #286's files.
+- **A frame capture.** A RenderDoc / Xcode Metal capture of Vita3K at the pedestal would show the PPP draw's vertex
+  outputs directly.
+- `b3870gpu` and `b3870tri` keep their defaults. The console draws the effects (0.8.268), so Vita3K pictures
+  still cannot judge them: use `b3870gpu=0` as the reference there.

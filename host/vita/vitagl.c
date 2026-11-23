@@ -73,6 +73,35 @@ static int ready, display = -1, fresh;
 int kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
 int kh1_vita_gxm_lit_ok; /* 0.0.42: the lit variants (vertex.h KH1_VERT_LIT) compiled: natvb12 is off without them */
 int kh1_vita_gxm_map_ok; /* 0.0.45: the map variants (vertex.h KH1_VERT_MAP): natvb3 is off without them */
+extern int kh1_b3870_dbg; /* (#270 diagnostic: b3870mesh.c, config b3870dbg=; the PPP draws below logged with 32) */
+u32 kh1_vita_ppp_n[4];
+char kh1_vita_ppp_s[3][640]; /* #270 diagnostic: PPP draws seen, from natvb, from the ring, their vertices */
+/* #272 diagnostic (b3870dbg=32): the sampler the last SET_TEXTURE bound (its GL wrap and filter mode and the draw
+ * state's KH1Sampler), and [2] above: the last GS path draw of the Dive's pedestal type-2 TEX0s, with its texcoords */
+static KH1Sampler tm_smp;
+u32 kh1_vita_ppp_h[2][2]; /* #272: PPP draws whose indices and vertices hash as at the payload (type 6, type 2: same, differ) */
+u32 kh1_b3870_dbg_hash(const u8 *v, const u16 *ix, u32 n);
+void *kh1_vita_dbg_palp;
+static u32 tm_mode;
+static int smp_str(char *o, int n, u32 mode, const KH1Sampler *s) {
+    extern void *kh1_vita_dbg_palp;
+    const u8 *pp = (const u8 *)kh1_vita_dbg_palp;
+    u32 sum = 0, amax = 0, nz = 0, i, l = 0;
+    if (pp) { /* (the bound palette's 256 entries: sum of RGB, the largest alpha, the entries not 0) */
+        for (i = 0; i < 256; i++) {
+            sum += pp[4 * i] + pp[4 * i + 1] + pp[4 * i + 2];
+            amax = pp[4 * i + 3] > amax ? pp[4 * i + 3] : amax;
+            nz += (pp[4 * i] | pp[4 * i + 1] | pp[4 * i + 2] | pp[4 * i + 3]) != 0;
+        }
+        l = (u32)snprintf(o, n, " palp %p rgbsum %u amax %u nz %u ", (void *)pp, sum, amax, nz);
+        if ((int)l >= n) return n;
+        o += l, n -= (int)l;
+    }
+    return (int)l + snprintf(o, n, "wrap %s/%s %s u wm%u a%u sh%u t%u %u..%u n%u v wm%u a%u sh%u t%u %u..%u n%u",
+                    mode & 2 ? "rep" : "clamp", mode & 4 ? "rep" : "clamp", mode & 1 ? "lin" : "near", s->u.wm, s->u.addr,
+                    s->u.shader, s->u.tile, s->u.lo, s->u.hi, s->u.n, s->v.wm, s->v.addr, s->v.shader, s->v.tile, s->v.lo,
+                    s->v.hi, s->v.n);
+}
 int kh1_vita_gxm_ppp_ok; /* 2026-11-17: the PPP flag-4 variant (vertex.h KH1_VERT_PPP): b3870gpu is off without it */
 int kh1_vita_gxm_sk5_ok; /* 2026-11-12: the five-bone variants (vertex.h KH1_VERT_SKIN5): natvb13b5 is off without them */
 /* config.txt's shadertest / shacc_ext / shacc_restart are gxm.c's (SceShaccCg);
@@ -3703,6 +3732,11 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     u8 mode = (u8)(0x80 | (sm && sm->linear) | (sm && sm->u.addr != KH1_ADDR_CLAMP) << 1 |
                                    (sm && sm->v.addr != KH1_ADDR_CLAMP) << 2);
                     u32 e = bound_texture & (TEXP_N - 1);
+                    if (kh1_b3870_dbg & 32) { /* (#272 diagnostic) */
+                        tm_mode = mode;
+                        if (sm) tm_smp = *sm;
+                        else memset(&tm_smp, 0, sizeof tm_smp);
+                    }
                     if (kh1_vita_texpcache && texp[e].id == bound_texture && texp[e].mode == mode) {
                         kh1_vita_texp_kept++;
                         break;
@@ -3734,6 +3768,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 break;
             case KH1_GXM_DRAW: {
                 GLuint texture = bound_texture;
+                if (vi == KH1_VERT_PPP && kh1_b3870_dbg & 32) kh1_vita_ppp_n[0]++; /* (#270 diagnostic) */
                 /* drawsplit: this draw sampled (its port part split at ds_at, kept only if it reaches the packed call) */
                 int dsm = kh1_vita_drawsplit && ((++ds_ctr * 2654435761u) >> 29) == 0;
                 SceUInt64 ds_t[5];
@@ -4009,6 +4044,48 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 if (k && k->xv && kh1_cmd_natvbcheck)
                     vgl_natvbcheck(k, c, offset, vi, ub);
                 st(ST_DRAW_MAT);
+                if (vi == KH1_VERT_PPP && kh1_b3870_dbg & 32) kh1_vita_ppp_n[k && k->xv ? 1 : 2]++, kh1_vita_ppp_n[3] += c->nv; /* (#270 diagnostic) */
+                if (vi == KH1_VERT_PPP && c->nmat >= 4 && kh1_b3870_dbg & 32) { /* (#270 diagnostic: the GL state of a type-2 (row 12.z) and a type-6 draw) */
+                    const f32 *mm = (const f32 *)(const void *)(ub + c->moff);
+                    int t2 = mm[12 * 4 + 2] != 0.0f;
+                    char *o = kh1_vita_ppp_s[t2];
+                    if (k && k->xv && k->xi && !k->xi32) { /* (#272: the draw's data against the payload's hash) */
+                        u32 h0, h1 = kh1_b3870_dbg_hash((const u8 *)k->xv, k->xi, c->nv);
+                        memcpy(&h0, &mm[51], 4);
+                        kh1_vita_ppp_h[t2][h0 != h1]++;
+                    }
+                    snprintf(o, 640, "tex0 %08x%08x slot %d pal %p smp %p %s rt %u fbp %u %ux%u sc %d,%d..%d,%d stencil %u tex %u nv %u cull %u xi32 %u xv %p xi %p kz %g m13 %g %g %g %g",
+                             (unsigned)tm_hi, (unsigned)tm_lo, (int)tm_slot, bound_palp, (void *)sampled, kh1_pipekey_str(pk), cur ? cur->rt : 99u, cur ? cur->fbp : 0u, cur ? cur->w : 0u, cur ? cur->h : 0u,
+                             ps_r[0], ps_r[1], ps_r[2], ps_r[3], (u32)c->stencil, (u32)texture, c->nv, (u32)c->cull, k ? (u32)k->xi32 : 99u, k ? (const void *)k->xv : 0, k ? (const void *)k->xi : 0, (double)mm[39],
+                             (double)mm[52], (double)mm[53], (double)mm[54], (double)mm[55]);
+                    { size_t l = strlen(o); kh1_vita_dbg_palp = (void *)bound_palp; if (l < 620) smp_str(o + l, (int)(640 - l), tm_mode, &tm_smp); } /* (#272) */
+                }
+                if (kh1_b3870_dbg & 32 && vi != KH1_VERT_PPP && !(k && k->xv) && !c->nmat && stride == 32 && (tm_hi == 5 || tm_hi == 6) &&
+                    (tm_lo & 0x00fff000u) == 0x00313000u && pk->shader.tex && !pk->shader.fst && (u64)offset + (u64)c->nv * 32 <= r->vring.head) {
+                    /* (#272 diagnostic: the GS path's draw of a pedestal type-2 TEX0, its S / Q, T / Q and Q ranges) */
+                    const KH1GpuVert *gv = (const KH1GpuVert *)(const void *)(ring_data + offset);
+                    f32 b[6] = {1e30f, -1e30f, 1e30f, -1e30f, 1e30f, -1e30f}, xb[6] = {1e30f, -1e30f, 1e30f, -1e30f, 1e30f, -1e30f};
+                    u32 j, l;
+                    char *o = kh1_vita_ppp_s[2];
+                    for (j = 0; j < c->nv; j++) {
+                        f32 q = gv[j].q != 0.0f ? gv[j].q : 1e-30f, ss = gv[j].s / q, tt = gv[j].t / q;
+                        b[0] = ss < b[0] ? ss : b[0], b[1] = ss > b[1] ? ss : b[1];
+                        b[2] = tt < b[2] ? tt : b[2], b[3] = tt > b[3] ? tt : b[3];
+                        b[4] = gv[j].q < b[4] ? gv[j].q : b[4], b[5] = gv[j].q > b[5] ? gv[j].q : b[5];
+                        xb[0] = gv[j].x < xb[0] ? gv[j].x : xb[0], xb[1] = gv[j].x > xb[1] ? gv[j].x : xb[1];
+                        xb[2] = gv[j].y < xb[2] ? gv[j].y : xb[2], xb[3] = gv[j].y > xb[3] ? gv[j].y : xb[3];
+                        xb[4] = gv[j].z < xb[4] ? gv[j].z : xb[4], xb[5] = gv[j].z > xb[5] ? gv[j].z : xb[5];
+                    }
+                    l = (u32)snprintf(o, 640, "tex0 %08x%08x slot %d vi %u %s nv %u s %g..%g t %g..%g q %g..%g v0 s%g t%g q%g rgba %02x%02x%02x%02x view %g %g x %g..%g y %g..%g z %g..%g rt %u fbp %u %ux%u sc %d,%d..%d,%d ",
+                                      (unsigned)tm_hi, (unsigned)tm_lo, (int)tm_slot, vi, kh1_pipekey_str(pk), c->nv,
+                                      (double)b[0], (double)b[1], (double)b[2], (double)b[3], (double)b[4], (double)b[5],
+                                      (double)gv[0].s, (double)gv[0].t, (double)gv[0].q, gv[0].rgba[0], gv[0].rgba[1],
+                                      gv[0].rgba[2], gv[0].rgba[3], (double)texview[0], (double)texview[1], (double)xb[0], (double)xb[1],
+                                      (double)xb[2], (double)xb[3], (double)xb[4], (double)xb[5], cur ? cur->rt : 99u,
+                                      cur ? cur->fbp : 0u, cur ? cur->w : 0u, cur ? cur->h : 0u, ps_r[0], ps_r[1], ps_r[2], ps_r[3]);
+                    kh1_vita_dbg_palp = (void *)bound_palp;
+                    if (l < 620) smp_str(o + l, (int)(640 - l), tm_mode, &tm_smp);
+                }
                 if (k && k->xv) {
                     GLuint ebo = k->xi32 == 2 ? join_vbo : k->xi32 ? ring_vbo : native_vbo;
                     u32 base = (u32)((const u8 *)k->xv - kh1_natvb_mem),

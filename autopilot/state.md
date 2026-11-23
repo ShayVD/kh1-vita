@@ -11,26 +11,39 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 270,
-      "branch": "auto/270-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-270",
-      "pids": [],
-      "started_at": "2026-11-22T18:33:35Z",
+      "issue": 279,
+      "branch": "auto/279-2",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-279",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-279.pids",
+      "started_at": "2026-11-23T17:19:59Z",
       "files": [
-        "host/port/b3870mesh.c",
+        "host/port/vu1_draw.h",
         "host/port/natdraw.c",
-        "host/null/pipes.c",
-        "host/vita/vitagl.c",
+        "host/port/shadergen.c",
         "host/vita/main.c",
-        "docs/native-b3870.md"
+        "host/null/main.c"
       ],
-      "agent": "a3ba6062055754b26"
+      "attempt": 2,
+      "reported": true
+    },
+    {
+      "issue": 297,
+      "branch": "auto/297-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-297",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-297.pids",
+      "started_at": "2026-11-23T16:46:59Z",
+      "files": [
+        "tests/host/vu1_none.c"
+      ],
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     }
   ],
-  "last_good": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
+  "last_good": "6335caa04458b85295dad199d949d8f7228606b4",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-49",
-    "commit": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-61",
+    "commit": "6335caa04458b85295dad199d949d8f7228606b4"
   },
   "hardware_runs": [
     {
@@ -150,6 +163,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       },
       "result": "10 runs rc=0, 0 short buffers; #229/#256/#249/#259 off switches within noise; b3870tri=1 game -5%, worst 15.5->19.0 (stays off, #270)",
       "dir": "runtime/hw-0.8.261"
+    },
+    {
+      "at": "2026-11-22T21:38Z",
+      "kind": "install only (put-eboot)",
+      "vpk": "build/VPK/KH-Vita-0.8.261.vpk",
+      "version": "0.8.261",
+      "what": "main after PR #271 (15a07f4c; code = 1755a607)",
+      "eboot_sha1": "ac7a25cdc6b09a64a31af0f408770607b2645946",
+      "note": "owner asked; readback identical; owner config untouched"
+    },
+    {
+      "date": "2026-11-23",
+      "vpk": "autopilot-5733b439 (0.8.268)",
+      "what": "b3870 console check: dj + di3scene x gpu0/gpu1/white/tri1",
+      "out": "runtime/hw-0.8.268-b3870",
+      "result": "console draws the GPU path's effects (white run confirms); Vita3K loss is Vita3K-only; speed within noise, di3 tri1 game -4%"
+    },
+    {
+      "date": "2026-11-23",
+      "vpk": "autopilot-98ba31ad (0.8.270)",
+      "what": "#293 gummi console check",
+      "out": "runtime/hw-0.8.270-gummi",
+      "result": "not reached: gummi_vita.txt stops on the Load Menu on the console even with mc-autopilot cdasync=0 snd=0; no flight pictures"
     }
   ],
   "perf_candidates": [],
@@ -219,6 +255,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-21T09:10Z",
       "decision": "Owner: finish current work, open a PR from autopilot into main, make a build for a Vita test. Loop stopped after batch 37; restart only when the owner says so, after the Vita test and merge to main. Not started: #249, #253, #220, #222, #226, #229, #234, #241."
+    },
+    {
+      "question": "b3870gpu=1 (the Vita default since 0.0.181) loses Dive pedestal effects in Vita3K (16-32% of pixels at frames 5,520/5,640; #272). Turn it off by default?",
+      "default_taken": "kept on until #284 says how wide the loss is and a console check confirms it",
+      "switch": "b3870gpu=0",
+      "at": "2026-11-23"
+    },
+    {
+      "question": "b3870gpu=1 / b3870tri=1: #284 found Vita3K draws none of the GPU path (KH1_VERT_PPP) draws, so the picture losses are most likely Vita3K-only. Confirm on the console?",
+      "default_taken": "b3870gpu stays on; b3870tri stays off until a console check shows the pedestal effects with b3870tri=1",
+      "switch": "b3870gpu=0 / b3870tri=1",
+      "console_check": "di route holds 5400/5520/5640/5760 and dj (goto=5,2,6) holds 3480/3600/3720/3840: b3870gpu=0, b3870gpu=1, b3870gpu=1 b3870tri=1",
+      "at": "2026-11-23"
+    },
+    {
+      "date": "2026-11-23",
+      "what": "b3870 console check done (owner made the Vita available): console draws the GPU path's effects; b3870gpu stays on; b3870tri=1 filed as a default flip per AGENTS.md"
     }
   ],
   "attempts": {
@@ -243,7 +296,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 62,
+    "branch": "autopilot-batch-62",
+    "issues": [
+      297
+    ],
+    "sha": "c691496c",
+    "started_at": "2026-11-23T18:05:31Z"
+  },
   "external": [
     164
   ],
@@ -276,6 +337,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "batches 31-37 (c9ea5ca0); awaiting the owner Vita test and merge",
       "merged": "2026-11-21T12:08:58Z",
       "merge_commit": "2c0c2dfe"
+    },
+    {
+      "n": 271,
+      "title": "Phase 8 performance: autopilot batches 38-49",
+      "head": "feat/autopilot-phase8-batches38-49",
+      "state": "merged",
+      "note": "batches 38-49 (1755a607) + console runs of 0.8.261; awaiting the owner merge",
+      "merged": "2026-11-22T21:37:21Z",
+      "merge_commit": "15a07f4c"
     }
   ],
   "notes_kit": [

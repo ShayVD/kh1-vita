@@ -8,6 +8,10 @@ def write_data_map(root, objects):
     root = Path(root)
     sys.path.insert(0, str(root / "tools"))
     from elf32 import Elf
+    if not (root / "SLPS_251.98").is_file():
+        # #285: build.py stops before compiling without it; this is for any other caller.
+        sys.exit("ARM data map: SLPS_251.98 (from your own disc's root) is not in the repo root: the map needs its "
+                 ".bss address and data bytes")
     original = Elf.load(root / "SLPS_251.98")
     bss = original.section(".bss").addr
     rows = {}
