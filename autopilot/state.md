@@ -51,7 +51,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-b3870.md"
       ],
       "attempt": 1,
-      "last_commit_at": "2026-11-23T07:09:38Z"
+      "last_commit_at": "2026-11-23T07:09:38Z",
+      "reported": true,
+      "gated": true
     }
   ],
   "last_good": "5d391d1d37a5922e021d33a47fccbb808d8820e1",
@@ -260,6 +262,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "question": "b3870gpu=1 (the Vita default since 0.0.181) loses Dive pedestal effects in Vita3K (16-32% of pixels at frames 5,520/5,640; #272). Turn it off by default?",
       "default_taken": "kept on until #284 says how wide the loss is and a console check confirms it",
       "switch": "b3870gpu=0",
+      "at": "2026-11-23"
+    },
+    {
+      "question": "b3870gpu=1 / b3870tri=1: #284 found Vita3K draws none of the GPU path (KH1_VERT_PPP) draws, so the picture losses are most likely Vita3K-only. Confirm on the console?",
+      "default_taken": "b3870gpu stays on; b3870tri stays off until a console check shows the pedestal effects with b3870tri=1",
+      "switch": "b3870gpu=0 / b3870tri=1",
+      "console_check": "di route holds 5400/5520/5640/5760 and dj (goto=5,2,6) holds 3480/3600/3720/3840: b3870gpu=0, b3870gpu=1, b3870gpu=1 b3870tri=1",
       "at": "2026-11-23"
     }
   ],
