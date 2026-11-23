@@ -605,3 +605,46 @@ list where a strip was expected), the alpha state (these are additive effects; t
 
 **Until it is fixed, `b3870tri=0` is the safe setting.** `b3870tri=1` is the default since #268, and on this route it
 loses visible effects.
+
+## Type 2's GPU draw, looked at (#270, 2026-11-22; not solved)
+
+#270 looked for why `b3870tri=1` loses the Dive's pedestal effects. The cause is **not found**. What it ruled out, and
+the switch it left for the next look:
+
+### `b3870dbg=` (Vita config, a diagnostic, 0 the default)
+
+Bits act on type 2's payloads only (`kh1_b3870_gpu_cmd`), except 32's counts:
+
+| bit | what it does |
+| --- | --- |
+| 1 | the payload's GIF tag is type 6's (`0xC02E4000`, PRIM 0x5C) instead of the triangle tag |
+| 2 | no cull (row 9.z 0) and no guard band or z drop (rows 8.w, 9.x, 9.y = 1e30) |
+| 4 | z x 16 (rows 4-7's z row x 16) |
+| 8 | z forced far past the near end (row 6 = row 7 x 1e9: clamped to 1) |
+| 16 | colour white (scale 2, offset 255) |
+| 32 | logs, on the `b3870why` line: the vertex shader's tests emulated on the CPU on the GPU vertices and indices as written in natvb's memory, per type (commands, triangles, dropped, w <= 0, drawn, their screen x / y, z and S / T ranges); vitagl.c's PPP draws (seen, from natvb, from the ring, vertices); and the GL state of the last type-2 and type-6 PPP draw (TEX0, texture slot, palette, pipeline key, target, scissor, kz, row 13) |
+| 64 | no TME in the tag (crashes Vita3K: the untextured fragment shader reads a varying the PPP vertex shader does not write) |
+
+### What the runs showed (Vita3K, the `di` route, holds 5,400-5,760)
+
+- **The draws happen.** With 32, every type-2 command's payload reaches vitagl.c as a natvb draw (no ring copies),
+  in the same pipeline state as type 6's: `tri add/1/1 mask f z gt | p8 mod stq pre 1,0 floor`, the main target
+  (678 x 384, full scissor), a texture slot and palette bound, `kz` 2^-24 and the same row 13 as type 6.
+- **The geometry is on screen.** The shader's tests on the CPU pass for most type-2 triangles (for example 12,294 of
+  12,432 in a window), with screen x 1,684-2,321 and y 1,810-2,194 (the GS's units, around 2,048), w > 0, z 15,000-
+  75,000 (type 6's: 12,800-940,000).
+- **Nothing changes the picture.** Bits 1 (the strip's PRIM), 26 (no cull or guard band, z nearest, white), and 4
+  (z x 16): the holds' grabs are byte-identical to plain `b3870tri=1`, or (bit 4) still without the orb.
+- **One difference found:** type 2's S and T run 1..2.4 (the effects' scroll), type 6's 0..3. Not yet followed up.
+- The b8198 sparkles move between runs of different settings (for example bit 4's run against bit 1's): the game's
+  effect state depends on timing, not only on b3870's output.
+
+### Next
+
+- Follow the S / T range: how the GS path's draw of these batches (tri0) samples S, T in 1..2 against the native draw
+  (the fragment's `floor` / region repeat, the sampler's CLAMP), for example by logging the GS path's draw state and
+  texcoords for the same TEX0 (`05a1313880`, `05e1313b00`).
+- A frame capture of a type-2 PPP draw in Vita3K (or a RenderDoc-like dump) would show whether its fragments run
+  and what the texture returns.
+
+`b3870tri` stays off by default.
