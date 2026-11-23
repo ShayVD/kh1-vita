@@ -44,7 +44,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tools/vita/datamap.py",
         "tools/vita/build.py"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 280,
@@ -301,7 +303,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 57,
+    "branch": "autopilot-batch-57",
+    "issues": [
+      285
+    ],
+    "sha": "2d411216",
+    "started_at": "2026-11-23T10:03:43Z"
+  },
   "external": [
     164
   ],
