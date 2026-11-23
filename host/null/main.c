@@ -2246,6 +2246,10 @@ int main(int argc, char **argv) {
             extern int kh1_vu1_gumhash;
             kh1_vu1_gumhash = atoi(getenv("KH1_HOST_GUMHASH"));
         }
+        if (getenv("KH1_HOST_GUMCB")) { /* #279: 0 a Gummi hit's colour blocks as CPU-made matrices (#198's form) */
+            extern int kh1_natvbgum_cb;
+            kh1_natvbgum_cb = atoi(getenv("KH1_HOST_GUMCB")) != 0;
+        }
         if (getenv("KH1_HOST_GUMHAND")) { /* #249: 0 every Gummi hit's matrices made whole, 2 the check mode */
             extern int kh1_vu1_gumhand;
             kh1_vu1_gumhand = atoi(getenv("KH1_HOST_GUMHAND"));

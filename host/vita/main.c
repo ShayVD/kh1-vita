@@ -499,9 +499,18 @@
  *                             a home k x its matrices (k < 8) after the draw before it, from a copy of its entry at that
  *                             home, so runs with other matrices join (natdraw.h kh1_natvbgum_at; docs/tt-room10-walks.md
  *                             "F3 made"); 2-32 the homes an entry may have
- *       gummore=3             #198: Gummi batches with a UV scroll slot or more than 30 colour blocks cached (0, the default
- *                             since #254: parsed every frame, as before); 3 both cached (1 the scroll rows only, 2 the wide entries only;
- *                             natdraw.c kh1_natvbgum_more, docs/tt-room10-walks.md "#198")
+ *       gummore=0             #198: Gummi batches with a UV scroll slot or more than 30 colour blocks parsed every frame (as
+ *                             before #198, the A/B switch); 3, the default again since #279: both cached (1 the scroll
+ *                             rows only, 2 the wide entries only; natdraw.c kh1_natvbgum_more, docs/tt-room10-walks.md "#198")
+ *       gumcb=0               #279: a natgummivb hit's colour blocks made as 4 x 4 matrices on the CPU (#198's form, as
+ *                             before); 1, the default: a block is its multiplier's row and the lit shader colours a
+ *                             vertex (L x (n', 1)) times it, with L and the light rows once a hit (natdraw.c
+ *                             kh1_natvbgum_cb, shadergen.c "#279", docs/gummi-flight-profile.md candidate 2); only an
+ *                             entry the form gives fewer matrices (3 colour blocks or more), the rest #198's form
+ *       gumcbfit=1            #279: a compact hit at gumhome's homes (spaced by #198's form's matrices): 1, the
+ *                             default, padded with 0 matrices to the home's size; 0 its own matrices, the rest of its
+ *                             home a gap (Vita3K drew the Gummi flight's 7,650 broken); 2 at home 0 always (natdraw.c
+ *                             kh1_natvbgum_cbfit)
  *       gumtex=1              #208, profiling (off by default): the watchdog's `gumtex=1:` line, the Gummi's native ops by
  *                             draw state a window: state changes between them, distinct states and textures a frame,
  *                             and what an exact reorder of the opaque ones could save (pipes.c gt_op;
@@ -2984,12 +2993,12 @@ static int watchdog(SceSize args, void *argp) {
                 }
                 { /* 2026-11-12: the Gummi batches drawn from their GPU entries (natgummivb=) */
                     static u32 h0, m0, n0, l0, s0, w0[6];
-                    extern int kh1_natvbgum_more; /* (#198) */
+                    extern int kh1_natvbgum_more, kh1_natvbgum_cb; /* (#198, #279) */
                     u32 i;
                     if (kh1_natvbgum_hits != h0 || kh1_natvbgum_made != m0 || kh1_natvbgum_not != n0)
-                        vlog("kh1-vita: natgummivb=%d gummore=%d: %u Gummi batches from their GPU entries, %u entries made, %u not "
+                        vlog("kh1-vita: natgummivb=%d gummore=%d gumcb=%d: %u Gummi batches from their GPU entries, %u entries made, %u not "
                              "cacheable (scroll %u, key %u, index %u, blocks %u, size %u, lists %u), %u parsed for their lights, %u stale\n",
-                             kh1_natvbgum, kh1_natvbgum_more, kh1_natvbgum_hits - h0, kh1_natvbgum_made - m0, kh1_natvbgum_not - n0,
+                             kh1_natvbgum, kh1_natvbgum_more, kh1_natvbgum_cb, kh1_natvbgum_hits - h0, kh1_natvbgum_made - m0, kh1_natvbgum_not - n0,
                              kh1_natvbgum_notw[0] - w0[0], kh1_natvbgum_notw[1] - w0[1], kh1_natvbgum_notw[2] - w0[2],
                              kh1_natvbgum_notw[3] - w0[3], kh1_natvbgum_notw[4] - w0[4], kh1_natvbgum_notw[5] - w0[5],
                              kh1_natvbgum_light - l0, kh1_natvbgum_stale - s0);
@@ -5349,9 +5358,17 @@ static void config_key(char *line, char *v, void *user) {
         kh1_vu1_gumparts = atoi(v) != 0;
     }
     else if (strcmp(line, "gumhome") == 0) kh1_natgumhome = atoi(v); /* #197: natdraw.h */
-    else if (strcmp(line, "gummore") == 0) { /* #198: bit 0 scroll rows, bit 1 more than 30 colour blocks (0 the default, #254) */
+    else if (strcmp(line, "gummore") == 0) { /* #198: bit 0 scroll rows, bit 1 more than 30 colour blocks (3 the default, #279) */
         extern int kh1_natvbgum_more;
         kh1_natvbgum_more = atoi(v) & 3;
+    }
+    else if (strcmp(line, "gumcb") == 0) { /* #279: the compact colour blocks, built in the lit shader (0 off) */
+        extern int kh1_natvbgum_cb;
+        kh1_natvbgum_cb = atoi(v) != 0;
+    }
+    else if (strcmp(line, "gumcbfit") == 0) { /* #279: a compact hit at gumhome's homes: 1 padded (the default), 0 a gap, 2 home 0 */
+        extern int kh1_natvbgum_cbfit;
+        kh1_natvbgum_cbfit = atoi(v) & 3;
     }
     else if (strcmp(line, "gumtex") == 0) { /* #208: opt-in profiling, the Gummi ops' draw states (pipes.c) */
         extern int kh1_pipes_gumtex;
