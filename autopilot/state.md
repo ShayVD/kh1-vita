@@ -9,25 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 270,
-      "branch": "auto/270-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-270",
-      "pids": [],
-      "started_at": "2026-11-22T18:33:35Z",
-      "files": [
-        "host/port/b3870mesh.c",
-        "host/port/natdraw.c",
-        "host/null/pipes.c",
-        "host/vita/vitagl.c",
-        "host/vita/main.c",
-        "docs/native-b3870.md"
-      ],
-      "agent": "a3ba6062055754b26",
-      "last_commit_at": "2026-11-22T23:05:14Z"
-    }
-  ],
+  "workers": [],
   "last_good": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-49",
@@ -253,7 +235,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 50,
+    "branch": "autopilot-batch-50",
+    "issues": [
+      270
+    ],
+    "sha": "c6052942",
+    "started_at": "2026-11-23T00:09:39Z"
+  },
   "external": [
     164
   ],
