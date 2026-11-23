@@ -25,25 +25,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "attempt": 2,
       "reported": true
-    },
-    {
-      "issue": 297,
-      "branch": "auto/297-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-297",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-297.pids",
-      "started_at": "2026-11-23T16:46:59Z",
-      "files": [
-        "tests/host/vu1_none.c"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
     }
   ],
-  "last_good": "6335caa04458b85295dad199d949d8f7228606b4",
+  "last_good": "177691eb5cc1876a9a3c2798386a079a57f8cf77",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-61",
-    "commit": "6335caa04458b85295dad199d949d8f7228606b4"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-62",
+    "commit": "177691eb5cc1876a9a3c2798386a079a57f8cf77"
   },
   "hardware_runs": [
     {
@@ -296,15 +283,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 62,
-    "branch": "autopilot-batch-62",
-    "issues": [
-      297
-    ],
-    "sha": "c691496c",
-    "started_at": "2026-11-23T18:05:31Z"
-  },
+  "batch": null,
   "external": [
     164
   ],
