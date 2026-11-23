@@ -21,7 +21,37 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/vita-build.md"
       ],
       "attempt": 1,
-      "last_commit_at": "2026-11-23T06:09:23Z"
+      "last_commit_at": "2026-11-23T06:09:23Z",
+      "reported": true,
+      "gated": true
+    },
+    {
+      "issue": 278,
+      "branch": "auto/278-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-278",
+      "pids": [],
+      "started_at": "2026-11-23T06:55:32Z",
+      "files": [
+        "host/port/vu1_draw.h",
+        "host/vita/main.c",
+        "host/null/main.c",
+        "docs/tt-room10-walks.md"
+      ],
+      "attempt": 1,
+      "last_commit_at": "2026-11-23T07:15:03Z"
+    },
+    {
+      "issue": 284,
+      "branch": "auto/284-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-284",
+      "pids": [],
+      "started_at": "2026-11-23T06:55:32Z",
+      "files": [
+        "host/port/b3870mesh.c",
+        "docs/native-b3870.md"
+      ],
+      "attempt": 1,
+      "last_commit_at": "2026-11-23T07:09:38Z"
     }
   ],
   "last_good": "5d391d1d37a5922e021d33a47fccbb808d8820e1",
