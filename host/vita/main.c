@@ -755,6 +755,12 @@
  *                             GPU's repeat and a direct texel read (sampler.c, vitagl.c; the shack's waterfall)
  *       texswz=0              2026-11-12: every cached texture stored LINEAR (as before); 1, the default: RGBA8,
  *                             A1B5G5R5 and P8 textures up to 256 x 256 stored SCE_GXM_TEXTURE_SWIZZLED (vitagl.c)
+ *       loosepart=0           #289: a large loose texture (over 256 x 256) converted whole whenever its stamp moved, as
+ *                             before; 1, the default: only its cells whose pages in the frame copy moved; 2 the check
+ *                             mode (each update in part compared with a whole conversion; vitagl.c loose_part)
+ *       loosefit=0            #289: a large loose texture's slot and memory as before; 1, the default: an unused entry
+ *                             of its size and format first, the unused large entries given back when a creation fails;
+ *                             looseage=N: a large entry no draw bound for N frames given back (default 60; 0 never)
  *       loosesame=0           2026-11-12: a loose texture (no cache entry, no target) converted again whenever its pages
  *                             moved; 1, the default: read back and compared whole with a CPU copy of its last conversion,
  *                             and not converted when equal (vitagl.c loose_texture; Destiny Islands' 256 x 256 at 0x3600,
@@ -2192,6 +2198,29 @@ static int watchdog(SceSize args, void *argp) {
                                  "back equal to their GPU copy, not converted (%u KiB)\n", kh1_loose_n - ln0,
                                  kh1_loose_kib - lk0, kh1_vita_loosesame, kh1_loose_same_n - ls0,
                                  kh1_loose_same_kib - lsk0);
+                        { /* #289 (vitagl.c loose_part, loosefit) */
+                            extern int kh1_vita_loosepart, kh1_vita_loosefit;
+                            extern u32 kh1_vita_looseage, kh1_loose_fit_reused, kh1_loose_fit_freed,
+                                kh1_loose_fit_freed_kib, kh1_loose_fit_retry_ok, kh1_loose_fit_retry_bad, kh1_loose_aged,
+                                kh1_loose_aged_kib;
+                            extern volatile u32 kh1_loose_part_n, kh1_loose_part_kib, kh1_loose_part_left_kib,
+                                kh1_loose_part_chk, kh1_loose_part_bad;
+                            static u32 q[11];
+                            u32 c[11];
+                            c[0] = kh1_loose_part_n; c[1] = kh1_loose_part_kib; c[2] = kh1_loose_part_left_kib;
+                            c[3] = kh1_loose_part_chk; c[4] = kh1_loose_part_bad; c[5] = kh1_loose_fit_reused;
+                            c[6] = kh1_loose_fit_freed; c[7] = kh1_loose_fit_freed_kib; c[8] = kh1_loose_fit_retry_ok;
+                            c[9] = kh1_loose_fit_retry_bad; c[10] = kh1_loose_aged_kib;
+                            if (memcmp(c, q, sizeof c))
+                                vlog("kh1-vita: loosepart=%d: %u large loose textures brought up to date in part (%u KiB "
+                                     "converted, %u KiB left as they were); check: %u compared whole, %u differed; "
+                                     "loosefit=%d: %u made in an unused entry of their size, %u entries given back after a "
+                                     "failed creation (%u KiB; tried again: %u made, %u failed); looseage=%u: %u given "
+                                     "back so far (%u KiB)\n", kh1_vita_loosepart, c[0] - q[0], c[1] - q[1], c[2] - q[2],
+                                     c[3] - q[3], c[4] - q[4], kh1_vita_loosefit, c[5] - q[5], c[6] - q[6], c[7] - q[7],
+                                     c[8] - q[8], c[9] - q[9], kh1_vita_looseage, kh1_loose_aged, kh1_loose_aged_kib);
+                            memcpy(q, c, sizeof q);
+                        }
                         { /* 2026-11-13 (natmap.h, docs/native-map-renderer.md M3a) */
                             extern int kh1_natmap;
                             static KH1NatMapStats n0;
@@ -5320,6 +5349,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texclamp") == 0) { extern int kh1_vita_texclamp; kh1_vita_texclamp = atoi(v); } /* 2026-11-16, vitagl.c */
     else if (strcmp(line, "texswz") == 0) { extern int kh1_vita_texswz; kh1_vita_texswz = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
     else if (strcmp(line, "loosesame") == 0) { extern int kh1_vita_loosesame; kh1_vita_loosesame = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c loose_texture */
+    else if (strcmp(line, "loosepart") == 0) { extern int kh1_vita_loosepart; kh1_vita_loosepart = atoi(v); } /* #289, vitagl.c loose_part */
+    else if (strcmp(line, "loosefit") == 0) { extern int kh1_vita_loosefit; kh1_vita_loosefit = atoi(v) ? 1 : 0; } /* #289, vitagl.c */
+    else if (strcmp(line, "looseage") == 0) { extern u32 kh1_vita_looseage; kh1_vita_looseage = (u32)atoi(v); } /* #289, vitagl.c loose_age */
     else if (strcmp(line, "goto") == 0) { /* 2026-11-12: ENTRANCE@FRAME or W,R,E, host/null/room.c's room jump
                                             * (measurement runs; the comma tells the forms apart there) */
         extern const char *kh1_room_goto;
@@ -6039,6 +6071,14 @@ int main(int argc, char **argv) {
         extern int kh1_vita_loosesame;
         vlog("kh1-vita: loosesame=%d (a loose texture read back equal to its last conversion is not converted again, "
              "default 1)\n", kh1_vita_loosesame);
+        {
+            extern int kh1_vita_loosepart, kh1_vita_loosefit;
+            extern u32 kh1_vita_looseage;
+            vlog("kh1-vita: loosepart=%d (a large loose texture converted again only in its cells whose pages moved, "
+                 "default 1; 2 checks); loosefit=%d (a large one's GPU memory: an unused entry of its size first, the "
+                 "unused large ones given back when a creation fails, default 1); looseage=%u (frames a large unused one "
+                 "is kept, default 60)\n", kh1_vita_loosepart, kh1_vita_loosefit, kh1_vita_looseage);
+        }
     }
     {
         extern int kh1_shader_half;

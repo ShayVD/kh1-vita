@@ -873,6 +873,162 @@ static void tex0_clamp(u32 *lo, u32 *hi) {
     *lo = (*lo & 0x03ffffffu) | tw << 26 | (th & 3) << 30;
     *hi = (*hi & ~3u) | th >> 2;
 }
+/* #289 (config loosepart=): a large loose texture whose stamp moved is converted again only
+ * in the cells (one block each) whose page in the frame copy moved since its last conversion; the rest of its GPU copy
+ * holds those texels already.  The final boss's arena (and Destiny Islands, the Dive's scenes) draws with TEX0s whose
+ * TW / TH are over 10 (32768 x 4096), which texclamp reads as 1024 x 1024: 4 MiB, every page of GS memory, whose stamp
+ * moves with any upload, so the whole of it was read and converted every picture (~200 ms each on the Vita).  Only for
+ * the frame copy's stamps (gs_tex_src 1), linear entries over LOOSE_KEEP_TEXELS (loosesame keeps the smaller ones);
+ * 0: converted whole, as before; 2: the check mode, each update in part compared with a whole conversion */
+int kh1_vita_loosepart = 1;
+volatile u32 kh1_loose_part_n, kh1_loose_part_kib, kh1_loose_part_left_kib, kh1_loose_part_chk, kh1_loose_part_bad;
+const u32 *kh1_gsmem_snap_page_vers(void);
+u32 kh1_gsmem_tex_cells(u32 lo, u32 hi, u16 *page, u32 max, u32 *cw, u32 *ch);
+static u32 loose_pv[32][512]; /* the frame copy's page versions at each entry's last conversion */
+static u8 loose_pv_ok[32];
+static void loose_pv_keep(u32 k, u32 src) {
+    const u32 *v = kh1_vita_loosepart && src == 1 ? kh1_gsmem_snap_page_vers() : 0;
+    loose_pv_ok[k] = v != 0;
+    if (v)
+        memcpy(loose_pv[k], v, sizeof loose_pv[k]);
+}
+/* the texel bytes x 2 of a format (P4's half byte as 1) */
+static u32 fmt_b2(u32 psm) {
+    switch (kh1_texfmt_of(psm)) {
+        case KH1_TEXFMT_RGBA8:
+            return 8;
+        case KH1_TEXFMT_A1B5G5R5:
+            return 4;
+        case KH1_TEXFMT_P8:
+            return 2;
+        case KH1_TEXFMT_P4:
+            return 1;
+        default:
+            return 0;
+    }
+}
+/* (check mode) the entry's whole texels converted from the copy and compared with its GPU copy: 1 the same */
+static int loose_part_check(const Texture *m, u32 lo, u32 w, u32 h, u32 *pixels) {
+    static u8 *full;
+    u32 psm = lo >> 20 & 63, bytes = kh1_texfmt_stride(psm, w) * h;
+    if (!full && !(full = (u8 *)malloc(1024u * 1024u * 4u)))
+        return 1;
+    if (gs_read_rect(psm, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h, pixels, w))
+        return 1;
+    kh1_texfmt_convert(psm, pixels, w, h, full);
+    kh1_loose_part_chk++;
+    if (!memcmp(full, m->mem, bytes))
+        return 1;
+    if (kh1_loose_part_bad++ < 8)
+        kh1_vita_log("kh1-vgl: loosepart check: TEX0 %08x %ux%u psm %02x differs from a whole conversion, frame %u\n", lo, w,
+                     h, psm, gxm_frame_no);
+    return 0;
+}
+/* entry k (TEX0 lo, hi as it holds, src 1) brought up to the copy's texels by its moved cells: 1 done, 0 not done (the
+ * caller converts it whole) */
+static int loose_part(Texture *m, u32 k, u32 lo, u32 hi, u32 w, u32 h, u32 *pixels) {
+    static u16 cp[16384];
+    static u8 stage[1024 * 4] __attribute__((aligned(16)));
+    const u32 *v = kh1_gsmem_snap_page_vers();
+    u32 psm = lo >> 20 & 63, tbp = lo & 0x3fff, tbw = lo >> 14 & 63, b2 = fmt_b2(psm), stride, cw, ch, cols, rows, n,
+        r, c, c0, y, moved[16], done = 0;
+    if (!v || !loose_pv_ok[k] || m->swz || !b2)
+        return 0;
+    n = kh1_gsmem_tex_cells(lo, hi, cp, 16384, &cw, &ch);
+    if (!n)
+        return 0;
+    for (r = 0; r < 16; r++)
+        moved[r] = 0;
+    for (r = 0; r < 512; r++)
+        if (v[r] != loose_pv[k][r])
+            moved[r >> 5] |= 1u << (r & 31);
+    stride = kh1_texfmt_stride(psm, w);
+    cols = w / cw;
+    rows = h / ch;
+#define LP_MOVED(i) (moved[cp[i] >> 5] >> (cp[i] & 31) & 1)
+    for (r = 0; r < rows; r++)
+        for (c = 0; c < cols;) {
+            u32 run;
+            if (!LP_MOVED(r * cols + c)) {
+                c++;
+                continue;
+            }
+            for (c0 = c; c < cols && LP_MOVED(r * cols + c); c++)
+                ;
+            run = (c - c0) * cw;
+            if (!done)
+                need_idle(1); /* (framewait=0: the frame before may still sample this entry's memory) */
+            if (gs_read_rect(psm, tbp, tbw, c0 * cw, r * ch, run, ch, pixels + r * ch * w + c0 * cw, w)) {
+                loose_pv_ok[k] = 0;
+                m->stamp = ~0u; /* (half written: converted whole at its next use) */
+                return 0;
+            }
+            for (y = r * ch; y < r * ch + ch; y++) {
+                kh1_texfmt_convert(psm, pixels + y * w + c0 * cw, run, 1, stage);
+                memcpy((u8 *)m->mem + y * stride + c0 * cw * b2 / 2, stage, run * b2 / 2);
+            }
+            done += run * ch;
+        }
+#undef LP_MOVED
+    memcpy(loose_pv[k], v, sizeof loose_pv[k]);
+    if (done) {
+        static u32 tb;
+        tb += done * b2 / 2;
+        kh1_vita_tex_kib += tb >> 10;
+        tb &= 1023;
+        m->ver = ++tex_ver; /* (regtile: a tile texture made from the entry is made again) */
+    }
+    kh1_loose_part_n++;
+    kh1_loose_part_kib += done >> 8;
+    kh1_loose_part_left_kib += (w * h - done) >> 8;
+    if (kh1_vita_loosepart == 2)
+        loose_part_check(m, lo, w, h, pixels);
+    return 1;
+}
+/* #289 (config loosefit=, default 1; 0 as before): a large loose texture's GPU memory.  The final boss's arena failed
+ * to make 4 MiB ones ("4 creations failed", their draws skipped) with 5-7 MiB of CDRAM free, none of it in one piece,
+ * while earlier 4 MiB entries no draw had bound for frames were still held: the slot for a new large one is first an
+ * entry of its own size and format left unused (its memory reused, no allocation), a failed creation gives the large
+ * entries no draw of this frame bound back to vitaGL and tries again, and a large entry no draw bound for looseage=
+ * frames (default 60; 0 never) is given back */
+int kh1_vita_loosefit = 1;
+u32 kh1_vita_looseage = 60;
+u32 kh1_loose_fit_reused, kh1_loose_fit_freed, kh1_loose_fit_freed_kib, kh1_loose_fit_retry_ok, kh1_loose_fit_retry_bad,
+    kh1_loose_aged, kh1_loose_aged_kib;
+#define LOOSE_BIG (1u << 20)
+#define LOOSE_FIT_IDLE 8
+static u32 loose_bytes(const Texture *t) { return t->id ? kh1_texfmt_stride(t->psm, t->w) * t->h : 0; }
+static void loose_drop(Texture *t) {
+    u32 k = (u32)(t - loose);
+    texp_forget(t->id);
+    glDeleteTextures(1, &t->id);
+    memset(t, 0, sizeof *t);
+    loose_keep_n[k] = 0;
+    loose_pv_ok[k] = 0;
+}
+static void loose_age(void) {
+    u32 i, b;
+    if (!kh1_vita_loosefit || !kh1_vita_looseage || (gxm_frame_no & 15))
+        return;
+    for (i = 0; i < 32; i++)
+        if ((b = loose_bytes(&loose[i])) >= LOOSE_BIG && loose_frame - loose[i].frame > kh1_vita_looseage) {
+            kh1_loose_aged++;
+            kh1_loose_aged_kib += b >> 10;
+            loose_drop(&loose[i]);
+        }
+}
+/* after a failed creation: the large entries no draw of this frame bound given back (1 when any was) */
+static int loose_free_big(const Texture *keep) {
+    u32 i, b, n = 0;
+    for (i = 0; i < 32; i++)
+        if (&loose[i] != keep && loose[i].frame != loose_frame && (b = loose_bytes(&loose[i])) >= LOOSE_BIG) {
+            kh1_loose_fit_freed++;
+            kh1_loose_fit_freed_kib += b >> 10;
+            loose_drop(&loose[i]);
+            n++;
+        }
+    return n != 0;
+}
 static Texture *loose_texture(u32 lo, u32 hi) {
     static u32 pixels[1024 * 1024];
     u32 i, stamp = gs_tex_stamp(lo, hi), src = gs_tex_src(), w = 1u << (lo >> 26 & 15),
@@ -891,6 +1047,14 @@ static Texture *loose_texture(u32 lo, u32 hi) {
         tm_why = TM_LOOSE_CHANGED;
         return 0;
     }
+    if (!m && kh1_vita_loosefit && kh1_texfmt_stride(lo >> 20 & 63, w) * h >= LOOSE_BIG)
+        for (i = 0; i < 32; i++) /* (loosefit: an entry of this size and format no draw bound for LOOSE_FIT_IDLE frames
+                                  * first, its memory kept; one bound more lately may be another TEX0 drawn in turn) */
+            if (loose[i].id && loose_frame - loose[i].frame > LOOSE_FIT_IDLE && loose[i].w == w && loose[i].h == h &&
+                loose[i].psm == (lo >> 20 & 63) && !loose[i].swz && (!m || loose[i].frame < m->frame))
+                m = &loose[i];
+    if (m && m->lo != lo)
+        kh1_loose_fit_reused++;
     if (!m)
         for (i = 0; i < 32; i++)
             if (loose[i].frame != loose_frame &&
@@ -903,7 +1067,15 @@ static Texture *loose_texture(u32 lo, u32 hi) {
     if (!m->id || m->lo != lo || m->hi != hi || m->stamp != stamp || m->src != src) {
         u32 k = (u32)(m - loose), n = w * h;
         SceUInt64 tb = TB_T();
-        int rr = gs_read_rect(lo >> 20 & 63, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h, pixels, w);
+        int rr;
+        if (kh1_vita_loosepart && n > LOOSE_KEEP_TEXELS && src == 1 && m->src == 1 && m->id && m->lo == lo &&
+            m->hi == hi && m->w == w && m->h == h && loose_part(m, k, lo, hi, w, h, pixels)) {
+            TB_ADD(3, tb);
+            m->stamp = stamp;
+            m->frame = loose_frame;
+            return m;
+        }
+        rr = gs_read_rect(lo >> 20 & 63, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h, pixels, w);
         TB_ADD(1, tb);
         if (rr) {
             tm_why = TM_LOOSE_READ;
@@ -926,11 +1098,21 @@ static Texture *loose_texture(u32 lo, u32 hi) {
         }
         loose_keep_n[k] = 0; /* (the GPU copy is rewritten: the kept texels no longer match it) */
         tb = TB_T();
+        loose_pv_ok[k] = 0;
         if (!texture_store(m, lo, hi, pixels)) {
-            tm_why = TM_LOOSE_STORE;
-            return 0;
+            if (!kh1_vita_loosefit || m->id || !loose_free_big(m)) {
+                tm_why = TM_LOOSE_STORE;
+                return 0;
+            }
+            if (!texture_store(m, lo, hi, pixels)) { /* (loosefit: again, with the large unused entries given back) */
+                kh1_loose_fit_retry_bad++;
+                tm_why = TM_LOOSE_STORE;
+                return 0;
+            }
+            kh1_loose_fit_retry_ok++;
         }
         TB_ADD(3, tb);
+        loose_pv_keep(k, src);
         if (kh1_vita_loosesame)
             loose_keep_put(k, pixels, n);
         kh1_loose_note(lo, hi, w * h, m->stamp, stamp, loose_frame);
@@ -3204,6 +3386,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     loose_frame++;
     gxm_frame_no++;
     tile_age();
+    loose_age(); /* #289 (loosefit) */
     fdump_live = 0;
     if (fdump_on()) {
         fdump_frame(r);

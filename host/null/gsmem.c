@@ -4012,6 +4012,27 @@ u32 kh1_gsmem_snap_tex_ver(u32 lo, u32 hi) {
     return s;
 }
 
+/* #289 (vitagl.c loosepart): the frame copy's page versions as kh1_gsmem_snap_tex_ver reads them (snap_ver: the take
+ * that last copied each page, 512 words), 0 with no copy.  A page whose version is still the one a reader saw holds the
+ * bytes it read then, as a texture's whole stamp (their newest) says for all of its pages */
+const u32 *kh1_gsmem_snap_page_vers(void) { return snap_vmb[snap_r] ? snap_verb[snap_r] : 0; }
+/* #289: TEX0 (lo, hi)'s texels as cells of one block each (*cw x *ch texels, tex_scan's walk), and each cell's page in
+ * row order into page[] (at most max).  The cells, 0 for a format the model does not keep, TW / TH over 10 or more
+ * cells than max */
+u32 kh1_gsmem_tex_cells(u32 lo, u32 hi, u16 *page, u32 max, u32 *cw, u32 *ch) {
+    u32 tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, psm = lo >> 20 & 63, tw = lo >> 26 & 15;
+    u32 th = (lo >> 30 | hi << 2) & 15, bwid, bhgt, x, y, n = 0;
+    if (!known(psm) || tw > 10 || th > 10) return 0;
+    bwid = psm == KH1_PSMT4 ? 32 : bits16(psm) || psm == KH1_PSMT8 ? 16 : 8;
+    bhgt = psm == KH1_PSMT8 || psm == KH1_PSMT4 ? 16 : 8;
+    if ((1u << tw) < bwid || (1u << th) < bhgt || ((1u << tw) / bwid) * ((1u << th) / bhgt) > max) return 0;
+    for (y = 0; y < 1u << th; y += bhgt)
+        for (x = 0; x < 1u << tw; x += bwid) page[n++] = (u16)page_of(psm, kh1_gsmem_addr(psm, tbp, tbw, x, y));
+    *cw = bwid;
+    *ch = bhgt;
+    return n;
+}
+
 u32 kh1_gsmem_tex_target(u32 lo, u32 hi) {
     u32 t;
     tex_scan(lo, hi, &t);
