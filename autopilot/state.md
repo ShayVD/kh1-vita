@@ -267,6 +267,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "date": "2026-11-23",
       "what": "b3870 console check done (owner made the Vita available): console draws the GPU path's effects; b3870gpu stays on; b3870tri=1 filed as a default flip per AGENTS.md"
+    },
+    {
+      "date": "2026-11-23",
+      "what": "batch 63 (#279) held: gummi draws +34 %, uniform uploads +35 %, vertex KiB -81 % vs batch 62. Cause: #279 makes gummore=3 the default again (batch 62 had 0); gumcb=0 on the same build gives the same counters. dcscene flag was drift (rerun clean). Asked the owner whether to merge the trade.",
+      "state": "asked"
     }
   ],
   "attempts": {
