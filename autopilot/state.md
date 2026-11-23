@@ -27,22 +27,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     },
     {
-      "issue": 290,
-      "branch": "auto/290-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-290",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-290.pids",
-      "started_at": "2026-11-23T14:04:28Z",
-      "files": [
-        "host/port/natmap.c",
-        "host/include/platform/natmap.h",
-        "host/null/dmawalk.c",
-        "host/port/vu1.c"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    },
-    {
       "issue": 297,
       "branch": "auto/297-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-297",
@@ -56,10 +40,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "gated": true
     }
   ],
-  "last_good": "18e1aff485effacda8fef71734cf20a97836528b",
+  "last_good": "6335caa04458b85295dad199d949d8f7228606b4",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-60",
-    "commit": "18e1aff485effacda8fef71734cf20a97836528b"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-61",
+    "commit": "6335caa04458b85295dad199d949d8f7228606b4"
   },
   "hardware_runs": [
     {
@@ -312,15 +296,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 61,
-    "branch": "autopilot-batch-61",
-    "issues": [
-      290
-    ],
-    "sha": "3d72ffcc",
-    "started_at": "2026-11-23T16:46:44Z"
-  },
+  "batch": null,
   "external": [
     164
   ],
