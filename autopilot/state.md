@@ -21,7 +21,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/vu1feed_test.c"
       ],
       "attempt": 1,
-      "last_commit_at": "2026-11-23T00:12:56Z"
+      "last_commit_at": "2026-11-23T00:12:56Z",
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 274,
