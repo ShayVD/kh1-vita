@@ -20,7 +20,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/port_selftest.sh",
         "tests/host/vu1feed_test.c"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "last_commit_at": "2026-11-23T00:12:56Z"
     },
     {
       "issue": 274,
@@ -32,7 +33,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/cmdbuf.c",
         "tests/host/cmdbuf_test.c"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "last_commit_at": "2026-11-23T00:23:41Z"
     }
   ],
   "last_good": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
@@ -267,7 +269,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       270
     ],
     "sha": "c6052942",
-    "started_at": "2026-11-23T00:09:39Z"
+    "started_at": "2026-11-23T00:09:39Z",
+    "vpk": "0.8.262"
   },
   "external": [
     164
