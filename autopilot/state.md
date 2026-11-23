@@ -21,7 +21,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/vita-build.md"
       ],
       "attempt": 1,
-      "last_commit_at": "2026-11-23T06:09:23Z"
+      "last_commit_at": "2026-11-23T06:09:23Z",
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 278,
