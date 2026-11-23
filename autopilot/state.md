@@ -54,7 +54,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/gsimage.c",
         "host/null/pipes.c"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 288,
