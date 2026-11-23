@@ -71,7 +71,10 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
    when both are set. The `--linux-arm` build now also requires `SLPS_251.98` and `LIBSSL.IRX` in the repo root,
    as the Vita build has since 2026-11-01: without them every VU1 program (Gummi included) and the sound driver
    ran on the interpreter. It stops with `linux-arm: refusing to build a slow kh1-arm`; `--allow-interpreter`
-   (or `KH1_VITA_ALLOW_INTERP=1`) builds anyway, with a warning.
+   (or `KH1_VITA_ALLOW_INTERP=1`) builds anyway, with a warning, but only for a missing `LIBSSL.IRX` or an
+   `SLPS_251.98` that is present and doesn't translate. A missing `SLPS_251.98` stops the build before it compiles,
+   even with the opt-out (#285): `Error: SLPS_251.98 (from your own disc's root) is not in the repo root.
+   --allow-interpreter does not cover it: the ARM data map (out/gen/data.tsv) and the link read it.`
 
 ## Run (on a Vita with HENkaku / Ensō, or Vita3K)
 
@@ -1917,7 +1920,10 @@ the queued sends.
 built without LIBSSL.IRX in the repo root, and their sound ran on the interpreter (~780 ms of ticks a 2.1 s window,
 the log's `kh1-iop: 4 of the driver's functions run as C`); nobody noticed until a Vita log was read. tools/vita/build.py
 now stops before compiling when LIBSSL.IRX (or SLPS_251.98, for the VU1 translation) is missing or fails to
-translate; `--allow-interpreter` (or `KH1_VITA_ALLOW_INTERP=1`) builds anyway with a banner. At run time the log also
+translate; `--allow-interpreter` (or `KH1_VITA_ALLOW_INTERP=1`) builds anyway with a banner when LIBSSL.IRX is missing
+or SLPS_251.98 is present but doesn't translate. A missing SLPS_251.98 stops the build even with the opt-out (#285):
+build.py says `--allow-interpreter does not cover it`, since the ARM data map (out/gen/data.tsv) and the link read
+the file. At run time the log also
 says `kh1-iop: WARNING: the driver is NOT translated (...)` when the driver runs on the interpreter.
 **Where the file is:** Shay's Mac, `~/Downloads/kh1-test/irx/LIBSSL.IRX` (85,501 bytes, SHA-256 5d69c946…, with the
 disc's other IRX modules beside it). A cloud session stages it with the folder tools (a connect card, folder access on
