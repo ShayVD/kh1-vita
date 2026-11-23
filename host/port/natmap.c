@@ -1511,21 +1511,41 @@ static void nm_range(const u32 *data, u32 qwc) {
 }
 
 /* ---- natfar (natmap.h, docs/dma-vif-native.md step 4a): the map's far meshes from the room */
-int kh1_natfar = 2; /* (1 P4 only; 2, the default, P2's objects too) */
+int kh1_natfar = 2; /* (1 P4 only; 2, the default, P2's objects too; #290: 3 as 2 with natfarclip 0, 4 natfarclip 2) */
 KH1NatFarStats kh1_natfar_stats;
-#define NF_BLOCKS 8u
+#define NF_BLOCKS 16u /* (#290: 8 before; the final boss's arena refused 1-2 blocks a frame with 8, the table full) */
 static struct {
     const u32 *data;
     u32 qwc, hash, f, stub0, nstub, nitem;
     f32 sc[4];
     u8 state, cl, wl; /* state 1 planned, 2 refused (the walk's from then on) */
     u8 prog;          /* 4 P4 (the far meshes: P0's form, double-sided), 2 P2 (fogged objects: the map form, P0's cull) */
+    u32 used;         /* (#290) nf_clock at its last send */
 } nf_tab[NF_BLOCKS];
+/* #290: natfar's calls so far; a plan not sent for NF_IDLE calls gives its place to a new block when the table is full
+ * (its stubs stay in the reserve until the room's reset) */
+#define NF_IDLE 512u
+static u32 nf_clock;
 static struct { const u32 *p; u32 n; } nf_item[NF_BLOCKS][NF_ITEMS];
-static void nf_reset(void) { memset(nf_tab, 0, sizeof nf_tab); }
-/* the block's batches into the reserve, as gpu_cell lays out a cell's (put0's form: the map vertex with P0's F) */
-static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int p23) {
-    static KH1GpuVert tv[16384];
+/* #290 (natfarclip, natmap.h): a P2 block's batch positions kept on the CPU (x y z, for the far-plane test), each
+ * batch's first in the pool (~0u: none, the pool full) */
+#define NF_VERTS 32768u
+#define NF_BATCHES 1024u /* (sh_cell's bcap) */
+static f32 (*nf_xyz)[3];
+static KH1GpuVert nf_tv[16384];
+static u32 nf_nvert, nf_bv[NF_BLOCKS][NF_BATCHES];
+#pragma weak kh1_vu1_map23_far_ok_xyz /* (vu1.c's; natmap_test has none: the box alone) */
+int kh1_vu1_map23_far_ok_xyz(const f32 *box, const f32 *xyz, u32 n);
+static void nf_reset(void) {
+    memset(nf_tab, 0, sizeof nf_tab);
+    nf_nvert = 0;
+}
+int kh1_natfar_clip = 1;
+KH1NatFarClipStats kh1_natfar_clip_stats;
+/* the block's batches into the reserve, as gpu_cell lays out a cell's (put0's form: the map vertex with P0's F); bv
+ * (P2): each batch's vertices copied to natfarclip's pool */
+static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int p23, u32 *bv) {
+    KH1GpuVert *tv = nf_tv;
     static u16 ix[3 * 16384];
     u32 b, j, need = 0;
     if (!kh1_natmap_gpu.gpu_bytes || !sh_stub) return 0;
@@ -1559,6 +1579,21 @@ static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int 
             }
         }
         memcpy(gv, tv, bt->nv * 32);
+        if (bv && b < NF_BATCHES) { /* (#290: the far-plane test's copy) */
+            if (!nf_xyz) nf_xyz = (f32(*)[3])malloc(NF_VERTS * sizeof *nf_xyz);
+            if (nf_xyz && nf_nvert + bt->nv <= NF_VERTS) {
+                for (j = 0; j < bt->nv; j++) {
+                    nf_xyz[nf_nvert + j][0] = tv[j].x;
+                    nf_xyz[nf_nvert + j][1] = tv[j].y;
+                    nf_xyz[nf_nvert + j][2] = tv[j].z;
+                }
+                bv[b] = nf_nvert;
+                nf_nvert += bt->nv;
+            } else {
+                bv[b] = ~0u;
+                kh1_natfar_clip_stats.nocopy++;
+            }
+        }
         for (j = 0; j < nc; j++) ix[j] = c->idx[bt->t0[0] + j];
         for (j = 0; j < nd; j++) ix[nc + j] = c->idx[bt->t0[1] + j];
         memcpy(kh1_natvb_mem + off + bt->nv * 32, ix, (nc + nd) * 2);
@@ -1579,6 +1614,84 @@ static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int 
         sh_nstub++;
         kh1_natmap_gpu.gpu_used += gl;
         kh1_natmap_gpu.stubs++;
+    }
+    return 1;
+}
+/* #290 (natfarclip): the mode in force: natfar=3 0, natfar=4 2 (the Vita's config has natfar= alone), else
+ * kh1_natfar_clip (host KH1_HOST_NATFARCLIP) */
+#ifndef KH1_VITA
+static void nf_clip_report(void) {
+    int printf(const char *, ...);
+    const KH1NatFarClipStats *c = &kh1_natfar_clip_stats;
+    const KH1NatFarStats *f = &kh1_natfar_stats;
+    printf("kh1-host: natfarclip=%d: P2 blocks drawn with batches across a plane %u (%u batches), walked for one past the "
+           "far plane %u; check: %u blocks, %u differing (%u batches looked at); vertex pool %u of %u, batches without a "
+           "copy %u; natfar refused: table full %u, not read %u, reserve full %u, words changed %u; plans replaced %u\n",
+           c->mode, c->blocks, c->batches, c->far, c->checked, c->bad, c->chk_b, nf_nvert, NF_VERTS, c->nocopy,
+           f->r_full, f->r_read, f->r_gpu, f->r_changed, f->evicted);
+}
+#endif
+static int nf_clip_mode(void) {
+    int m = kh1_natfar_clip;
+#ifndef KH1_VITA
+    static int done;
+    if (!done) {
+        char *getenv(const char *);
+        int atoi(const char *);
+        int atexit(void (*)(void));
+        done = 1;
+        if (getenv("KH1_HOST_NATFARCLIP")) kh1_natfar_clip = atoi(getenv("KH1_HOST_NATFARCLIP"));
+        m = kh1_natfar_clip;
+        if (kh1_natfar >= 2) atexit(nf_clip_report);
+    }
+#endif
+    if (kh1_natfar == 3) m = 0;
+    else if (kh1_natfar == 4) m = 2;
+    kh1_natfar_clip_stats.mode = m;
+    return m;
+}
+/* a P2 batch the z planes cut, free of the far plane (natmapc5's rule: its box's corners, then its kept vertices) */
+static int nf_far_free(u32 k, u32 b) {
+    u32 s = nf_tab[k].stub0 + b, v = b < NF_BATCHES ? nf_bv[k][b] : ~0u;
+    if (v == ~0u || !nf_xyz || !kh1_vu1_map23_far_ok_xyz) return kh1_vu1_map23_far_ok(sh_sbox[s], 0, 0);
+    return kh1_vu1_map23_far_ok_xyz(sh_sbox[s], nf_xyz[v], sh_snv[s]);
+}
+/* (natfarclip=2) the block read again from its words now: the same DIRECTs and batches in the same order, each batch's
+ * positions and bounds the plan's, and each batch inside the planes or free of the far plane by its own vertices.
+ * 1 when all agree */
+static int nf_check(u32 k, const u32 *data, u32 qwc, const f32 *sc) {
+    u32 i, b, j, a, n = nf_tab[k].nstub;
+    int r;
+    kh1_natfar_clip_stats.checked++;
+    nm_far = 1;
+    nm_dbl = 0;
+    nf_ntmp = 0;
+    r = kh1_natmap_cell(data, qwc, 0, &sh_cell);
+    nm_far = nm_dbl = 0;
+    if (r != KH1_NATMAP_OK || sh_cell.nb != n || nf_ntmp != nf_tab[k].nitem) return 0;
+    for (i = 0; i < nf_ntmp; i++)
+        if (nf_tmp[i].p != nf_item[k][i].p ||
+            (nf_tmp[i].p ? nf_tmp[i].n : nf_tab[k].stub0 + nf_tmp[i].n) != nf_item[k][i].n)
+            return 0;
+    for (b = 0; b < n; b++) {
+        const KH1NatMapBatch *bt = &sh_cell.batch[b];
+        u32 s = nf_tab[k].stub0 + b, v = b < NF_BATCHES ? nf_bv[k][b] : ~0u;
+        f32 box[6];
+        kh1_natfar_clip_stats.chk_b++;
+        if (bt->nv != sh_snv[s] || bt->nv > sizeof nf_tv / sizeof nf_tv[0]) return 0;
+        for (j = 0; j < bt->nv; j++) {
+            kh1_natmap_vert(&sh_cell.vert[bt->v0 + j], sc, &nf_tv[j]);
+            for (a = 0; a < 3; a++) {
+                f32 x = a == 0 ? nf_tv[j].x : a == 1 ? nf_tv[j].y : nf_tv[j].z;
+                if (!j || x < box[a]) box[a] = x;
+                if (!j || x > box[3 + a]) box[3 + a] = x;
+            }
+            if (v != ~0u && nf_xyz &&
+                (nf_xyz[v + j][0] != nf_tv[j].x || nf_xyz[v + j][1] != nf_tv[j].y || nf_xyz[v + j][2] != nf_tv[j].z))
+                return 0;
+        }
+        if (bt->nv && memcmp(box, sh_sbox[s], sizeof box)) return 0;
+        if (bt->nv && !kh1_vu1_map23_box_in(box) && !kh1_vu1_map23_far_ok(box, nf_tv, bt->nv)) return 0;
     }
     return 1;
 }
@@ -1611,7 +1724,22 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
     }
     for (k = 0; k < NF_BLOCKS; k++)
         if (!nf_tab[k].data || (nf_tab[k].data == data && nf_tab[k].qwc == qwc && nf_tab[k].prog == prog)) break;
-    if (k == NF_BLOCKS) { st->refused++; return 0; }
+    nf_clock++;
+    if (k == NF_BLOCKS) { /* (#290: the table full: the plan idle longest, if idle for NF_IDLE calls, makes room) */
+        u32 j, old = 0;
+        for (j = 1; j < NF_BLOCKS; j++)
+            if (nf_clock - nf_tab[j].used > nf_clock - nf_tab[old].used) old = j;
+        if (nf_clock - nf_tab[old].used <= NF_IDLE) {
+            if (prog == 2) kh1_vu1_grid_unready();
+            st->refused++;
+            st->r_full++;
+            return 0;
+        }
+        memset(&nf_tab[old], 0, sizeof nf_tab[old]);
+        k = old;
+        st->evicted++;
+    }
+    nf_tab[k].used = nf_clock;
     if (!nf_tab[k].data) { /* first seen: read once into the plan */
         int r;
         nf_tab[k].data = data;
@@ -1626,9 +1754,12 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
         nf_ntmp = 0;
         r = kh1_natmap_cell(data, qwc, 0, &sh_cell);
         nm_far = nm_dbl = 0;
-        if (r != KH1_NATMAP_OK || !sh_cell.nb || !nf_gpu(&sh_cell, sc, f, &nf_tab[k].stub0, prog == 2)) {
+        if (r != KH1_NATMAP_OK || !sh_cell.nb ||
+            !nf_gpu(&sh_cell, sc, f, &nf_tab[k].stub0, prog == 2, prog == 2 ? nf_bv[k] : 0)) {
             if (prog == 2) kh1_vu1_grid_unready();
             st->refused++;
+            if (r != KH1_NATMAP_OK || !sh_cell.nb) st->r_read++;
+            else st->r_gpu++;
             return 0;
         }
         nf_tab[k].nstub = sh_cell.nb;
@@ -1646,19 +1777,42 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
         (!(kh1_host_frame && ((u32)kh1_host_frame() + k) % 8u) && nf_tab[k].hash != nm_hash(data, qwc))) {
         if (nf_tab[k].state == 1 && (nf_tab[k].f != f || memcmp(nf_tab[k].sc, sc, sizeof sc))) st->key++; /* (baked in) */
         else {
-            if (nf_tab[k].state == 1) nf_tab[k].state = 2; /* (its words changed: the walk's from now on) */
+            if (nf_tab[k].state == 1) {
+                nf_tab[k].state = 2; /* (its words changed: the walk's from now on) */
+                st->r_changed++;
+            }
             st->refused++;
         }
         if (prog == 2) kh1_vu1_grid_unready();
         return 0;
     }
     if (prog == 2) { /* (P2: every batch inside the planes this frame, as nd_23 draws it without its clipper; else walked) */
-        for (i = 0; i < nf_tab[k].nstub; i++)
-            if (!kh1_vu1_map23_box_in(sh_sbox[nf_tab[k].stub0 + i])) break;
+        /* #290 (natfarclip=1): a batch the planes cut is drawn whole, the GPU clipping it as natmapc5 draws the map's,
+         * when none of it is past the far plane (there the program clamps Z: walked) */
+        int cm = nf_clip_mode();
+        u32 ncut = 0;
+        for (i = 0; i < nf_tab[k].nstub; i++) {
+            if (kh1_vu1_map23_box_in(sh_sbox[nf_tab[k].stub0 + i])) continue;
+            if (!cm || !nf_far_free(k, i)) break;
+            ncut++;
+        }
         if (i < nf_tab[k].nstub) {
             kh1_vu1_grid_unready();
             st->planes++;
+            if (cm) kh1_natfar_clip_stats.far++;
             return 0;
+        }
+        if (ncut) {
+            if (cm == 2 && !nf_check(k, data, qwc, sc)) { /* (the plan is not the block's words: the walk's from now on) */
+                kh1_natfar_clip_stats.bad++;
+                nf_tab[k].state = 2;
+                kh1_vu1_grid_unready();
+                st->refused++;
+                st->r_changed++;
+                return 0;
+            }
+            kh1_natfar_clip_stats.blocks++;
+            kh1_natfar_clip_stats.batches += ncut;
         }
         kh1_vu1_map_sc(nm_one, 0, 0); /* (the colour scale baked into the vertices) */
     }

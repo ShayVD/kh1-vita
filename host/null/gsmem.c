@@ -1991,9 +1991,19 @@ int kh1_gsmem_srchash = 1;
  * it there: the GPU thread, the thread the First District waits for (0.6.0 on the Vita: ~2,400 notes a window decoded
  * by readers with srchash on, 0 with it off; the GPU thread's target uploads ~24 ms and its off-screen pass ~23 ms a
  * window dearer; 0.3 pictures/s).  The memo still spares the CLUT loads and the uploads from kept blocks.  0: left
- * waiting, as 0.5.32-0.8.0 */
-int kh1_gsmem_srcsig = 1;
+ * waiting, as 0.5.32-0.8.0.
+ * #291 (srcsig=2, the default since): the store waits for the frame copy.  The final-boss arena (world 16 room 30,
+ * 0.8.261 on the Vita) streams its textures through a few pages, ~110 uploads a frame over the same blocks, and each
+ * draw's signature stored the blocks it had just bound: ~263,000 stores a 2 s window (~900 ms of the GS worker,
+ * the op w_native_dir -> nat_direct -> tex_lookup -> kh1_texcache_get -> here), of which the frame copy kept at most
+ * ~20 pages a take: the rest were bound over before any copy read them.  Now a signature notes the block with its
+ * binding (sig_note), and the frame copy (kh1_gsmem_snap_take_into, sig_flush) stores, first, each noted block still
+ * waiting in that same binding: what srcsig=1 left stored at the take, the same bytes in the copy and the same notes,
+ * without the stores the next upload undid.  srcsig_n counts the stores made, so the watchdog's line compares the two.
+ * 1: stored at the signature, as 0.8.210-0.8.261 */
+int kh1_gsmem_srcsig = 2;
 u32 kh1_gsmem_srcsig_n;
+u32 kh1_gsmem_srcsig_noted; /* (srcsig=2) blocks a signature noted, each once a binding: the stores srcsig=1 made */
 u32 kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad, kh1_gsmem_srchash_resets;
 /* The memo is by binding: an entry a key (found once a bind, up to four tries from the key's hash) with the hash pair
  * of each of the rectangle's blocks in the rectangle's order (0, 0: not known), from a pool that starts again when
@@ -3488,8 +3498,45 @@ static void sig_src_note(u32 lo, u32 hi, u32 k) {
            1u << (lo >> 26 & 15), 1u << ((lo >> 30 | hi << 2) & 15), k, sbd[i].psm, sbd[i].bp, sbd[i].bw, sbd[i].x0,
            sbd[i].y0, sbd[i].w, sbd[i].h, sbd[i].own, sbd[i].n, sbd[i].tag);
 }
-/* srcsig (above, by srchash): a waiting block whose hash the memo gave, stored for the frame copy's sake */
-#define SIG_SRC_PUT(k) do { if (sb_of[k] && kh1_gsmem_srcsig) { kh1_gsmem_srcsig_n++; LZ_BLOCK(k); } } while (0)
+/* srcsig (above, by srchash): a waiting block whose hash the memo gave, stored for the frame copy's sake: at once
+ * (srcsig=1), or noted with its binding's version for the next frame copy (srcsig=2, #291: sig_note / sig_flush) */
+static u16 sig_list[16384];
+static u8 sig_in[16384];
+static u32 sig_bv[16384], sig_n;
+static void sig_note(u32 k) {
+    u32 v = sbd[sb_of[k] - 1u].bver;
+    if (!sig_in[k]) {
+        sig_in[k] = 1;
+        sig_list[sig_n++] = (u16)k;
+    } else if (sig_bv[k] == v) return;
+    sig_bv[k] = v;
+    kh1_gsmem_srcsig_noted++;
+}
+/* at the frame copy: each noted block still waiting in the binding it was noted in, stored (srcsig=1's store); one
+ * bound over since is that later binding's, as srcsig=1 left it */
+static void sig_flush(void) {
+    u32 i, k, why = sb_why;
+    sb_why = SBW_SIG;
+    for (i = 0; i < sig_n; i++) {
+        k = sig_list[i];
+        sig_in[k] = 0;
+        if (sb_of[k] && sbd[sb_of[k] - 1u].bver == sig_bv[k]) {
+            kh1_gsmem_srcsig_n++;
+            lz_block(k);
+        }
+    }
+    sig_n = 0;
+    sb_why = why;
+}
+#define SIG_SRC_PUT(k)                                                                                                   \
+    do {                                                                                                                 \
+        if (sb_of[k] && kh1_gsmem_srcsig) {                                                                              \
+            if (kh1_gsmem_srcsig == 1) {                                                                                 \
+                kh1_gsmem_srcsig_n++;                                                                                    \
+                LZ_BLOCK(k);                                                                                             \
+            } else sig_note(k);                                                                                          \
+        }                                                                                                                \
+    } while (0)
 int kh1_gsmem_tex_sig(u32 lo, u32 hi, u32 *sig) {
     u32 n, i, k, a = 0x6A09E667u, c = 0xBB67AE85u, h[4];
     const u16 *b = tex_blocks(lo, hi, &n);
@@ -3784,6 +3831,7 @@ int kh1_gsmem_snap_take_into(int k) {
         memset(snap_pend[k], 1, sizeof snap_pend[k]); /* (every page, the first time) */
     }
     in_tables(); /* the copy's read_rect uses them on the GPU thread */
+    if (sig_n) sig_flush(); /* #291 (srcsig=2): the signatures' stores, of the blocks still waiting where they were */
     if (lz_n) { /* 2026-11-07: the copy holds every block's bytes; stage 4 part 2: or notes where they are */
         if (SNAPSRC_ON && kh1_gsmem_texsrc == 1 && !kh1_gsmem_snap2) lz_keep_src();
         else {

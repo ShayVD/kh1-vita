@@ -159,3 +159,7 @@ void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl) { (void)num; (void)rgba; (v
 void kh1_vu1_b_paid(void) {}
 int kh1_vu1_obj_prog(void) { return -1; }
 void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) { (void)num; *rgba = *f = *fl = 0; }
+/* 2026-11-23 (#280 gumcall, dmawalk.c; #297): never reached with the VU1 path off.  gumlive 0 keeps every CALLed
+ * chain walked, so the hand-over digest (vu1.c's, KH1_HOST_HANDDIG) is never read or written */
+int kh1_vu1_gumlive(void) { return 0; }
+u32 kh1_vu1_hand_dig = 2166136261u, kh1_vu1_hand_n;

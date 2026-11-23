@@ -2638,6 +2638,23 @@ int kh1_vu1_map23_far_ok(const f32 *box, const void *verts, u32 n) {
         if (m23_far_pt((const f32(*)[4])cm, v[i].x, v[i].y, v[i].z)) return 0;
     return 1;
 }
+/* #290 (natfarclip, natmap.h): the same test on n positions given as x y z triplets (natfar's P2 blocks keep only
+ * their positions on the CPU) */
+int kh1_vu1_map23_far_ok_xyz(const f32 *box, const f32 *xyz, u32 n) {
+    f32 cm[4][4], sw[4];
+    u32 i;
+    int far = 0;
+    if (kh1_vu1_grid_once && grid_rdy > 0) memcpy(cm, grid_cm, sizeof cm);
+    else if (c2_use(grid_rdy)) nd3_box_mat_of(cm, sw, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])c2_w);
+    else nd3_box_mat(cm, sw);
+    for (i = 0; i < 8 && !far; i++)
+        far = m23_far_pt((const f32(*)[4])cm, box[i & 1 ? 3 : 0], box[i & 2 ? 4 : 1], box[i & 4 ? 5 : 2]);
+    if (!far) return 1;
+    if (!xyz) return 0;
+    for (i = 0; i < n; i++)
+        if (m23_far_pt((const f32(*)[4])cm, xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2])) return 0;
+    return 1;
+}
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
     u32 (*ob)[4], i, seq = 0, p3 = grid_rdy == 2;
     if (!n || grid_rdy < 1 || 2 + 2 * n + KH1_NAT_MAP_MATS * 4 > ND_QW) return 0;
