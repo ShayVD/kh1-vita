@@ -20,12 +20,53 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gummi-flight-profile.md"
       ],
       "attempt": 1
+    },
+    {
+      "issue": 286,
+      "branch": "auto/286-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-286",
+      "pids": [],
+      "started_at": "2026-11-23T09:12:40Z",
+      "files": [
+        "host/port/shadergen.c",
+        "host/port/vertex.c",
+        "docs/native-b3870.md"
+      ],
+      "attempt": 1
+    },
+    {
+      "issue": 285,
+      "branch": "auto/285-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-285",
+      "pids": [],
+      "started_at": "2026-11-23T09:12:40Z",
+      "files": [
+        "tools/vita/datamap.py",
+        "tools/vita/build.py"
+      ],
+      "attempt": 1
+    },
+    {
+      "issue": 280,
+      "branch": "auto/280-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-280",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-280.pids",
+      "started_at": "2026-11-23T09:58:17Z",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "host/include/platform/vu1.h",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "attempt": 1
     }
   ],
-  "last_good": "3d8786047bedd21dfbe2c36600038e3ccd8691cc",
+  "last_good": "5733b439acd3d665a0c05470bce46779adb6b0f7",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-55",
-    "commit": "3d8786047bedd21dfbe2c36600038e3ccd8691cc"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-56",
+    "commit": "5733b439acd3d665a0c05470bce46779adb6b0f7"
   },
   "hardware_runs": [
     {
@@ -260,15 +301,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 56,
-    "branch": "autopilot-batch-56",
-    "issues": [
-      278
-    ],
-    "sha": "4a89fbc6",
-    "started_at": "2026-11-23T09:11:58Z"
-  },
+  "batch": null,
   "external": [
     164
   ],
