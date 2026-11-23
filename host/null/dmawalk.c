@@ -1485,7 +1485,8 @@ static int ra_nomark; /* (raset) an owed set-up replayed: its PATH1 marks were p
 #define GC_OPS 1024
 static u32 gc_rop[GC_OPS][3], gc_rn, gc_rbad;
 static int gc_recording;
-static void gc_op(u32 kind, u32 a, u32 b) {
+/* (out of line and cold: vif_word and vif1_feed only test gc_recording, so the walk's own code stays as it was) */
+static void __attribute__((noinline, cold)) gc_op(u32 kind, u32 a, u32 b) {
     if (gc_rn >= GC_OPS) {
         gc_rbad = 1;
         return;
@@ -1494,6 +1495,11 @@ static void gc_op(u32 kind, u32 a, u32 b) {
     gc_rop[gc_rn][1] = a;
     gc_rop[gc_rn++][2] = b;
 }
+static void __attribute__((noinline, cold)) gc_code(u32 w, u32 addr) { /* (the code, its word's address, its PATH1 mark) */
+    u32 cmd = w >> 24 & 0x7F;
+    gc_op((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && !ra_nomark ? 1u | 0x100u : 1u, addr, w);
+    if (ak_shape >= 0 || ng_rec) gc_rbad = 1;
+}
 static void vif_word(VifStream *v, u32 w, u32 addr) {
     u32 cmd = w >> 24 & 0x7F, imm = w & 0xFFFF, num = w >> 16 & 0xFF;
     v->pos = (v->pos + 1) & 3;
@@ -1501,7 +1507,7 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
     if (v->need) {
         v->need--;
         if (kh1_dma_vu1 && !v->vif0) kh1_vif1_data(w);
-        if (gc_recording) gc_op(2, addr, 0); /* (#280: a data word by itself, read again at the replay) */
+        if (__builtin_expect(gc_recording, 0)) gc_op(2, addr, 0); /* (#280: a data word by itself, read again at the replay) */
         if (v->in_direct) {
             v->q[v->nq++] = w;
             if (v->nq == 4) { /* session 141: with the worker, counted here and decoded there */
@@ -1526,10 +1532,7 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
             kh1_vu1_bd_mark = bd_mark;
         }
         if ((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && !ra_nomark) kh1_gsq_put(w_path1, 0, 0, 0, 0);
-        if (gc_recording) { /* (#280: the code, its word's address and the PATH1 mark it put) */
-            gc_op((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && !ra_nomark ? 1u | 0x100u : 1u, addr, w);
-            if (ak_shape >= 0 || ng_rec) gc_rbad = 1;
-        }
+        if (__builtin_expect(gc_recording, 0)) gc_code(w, addr); /* (#280: recorded) */
         if ((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && ak_shape >= 0) { /* (akprobe: the run's place) */
             ak_cmd = (int)cmd;
             kh1_dma_ak_runs[ak_shape][ak_ri]++;
@@ -1593,7 +1596,7 @@ static void vif1_feed(const u32 *w, u32 n) {
     static u32 smp;
     u32 t0;
     kh1_dma_feed_words += n;
-    if (gc_recording) gc_op(3, (u32)(unsigned long)w, n); /* (#280: a run of data words, handed on in place) */
+    if (__builtin_expect(gc_recording, 0)) gc_op(3, (u32)(unsigned long)w, n); /* (#280: a run of data words, in place) */
     if (!kh1_vu1_clock || !KH1_TIME_THIS(smp)) {
         kh1_vif1_data_n(w, n);
         return;
@@ -2381,8 +2384,10 @@ static int gc_same(const GcRec *e, u32 (*tags)[2], u32 i, u32 n, const VifStream
     const u32 (*t)[5] = gc_tp + e->t0, (*o)[3] = gc_opp + e->o0;
     u32 k;
     if (e->cl0 != v->cl || e->wl0 != v->wl || i + e->ntag > n || tags[i + e->ntag - 1][1] != 6) return 0;
-    for (k = 0; k < e->ntag; k++)
-        if (tags[i + k][0] != t[k][0] || memcmp((const u32 *)(unsigned long)t[k][0], t[k] + 1, 16)) return 0;
+    for (k = 0; k < e->ntag; k++) {
+        const u32 *w = (const u32 *)(unsigned long)t[k][0];
+        if (tags[i + k][0] != t[k][0] || w[0] != t[k][1] || w[1] != t[k][2] || w[2] != t[k][3] || w[3] != t[k][4]) return 0;
+    }
     for (k = 0; k < e->nop; k++)
         if ((o[k][0] & 0xFF) == 1 && *(const u32 *)(unsigned long)o[k][1] != o[k][2]) return 0;
     return 1;
