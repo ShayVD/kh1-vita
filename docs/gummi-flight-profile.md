@@ -323,12 +323,128 @@ end" 1,200 a window in 0.8.261) are then the next lever (F3 in docs/tt-room10-wa
 
 ## Vita3K: the flight's broken frames 7,400 / 7,650, bisected (#287)
 
-*Work in progress.* Vita3K window captures of the `gummi` route (frames 7,400 and 7,650) over the kept autopilot VPKs,
-`runtime/autopilot/runs/auto-287-1/<run>/win-<frame>.png` (`run.sh NAME SHA [key=val...]`, #205's `watch.sh` grabber).
+On batch 54's VPK (`autopilot-5d391d1d`), Vita3K draws the Warp Hole flight wrong at frames 7,400 and 7,650. The ship
+is missing, large stretched triangles in flat colours cover the screen, and the HUD is half misplaced (#278's
+`runs/auto-278-1/gummi-capbase/`). Batch 10's VPK (`autopilot-3192103d`, #205's `runs/auto-205-1/g-cap2/`) draws the
+same frames right.
 
-So far: batches 10, 23 (twice), 24, 25 draw both frames right; batch 26 (`d23d9533`, #214, `natvbreb=1`) is the first
-bad one at 7,650, and `natvbreb=0` on batch 26's VPK draws it right again. On batch 54, `natvbreb=0` alone does not
-fix 7,650, so a later change breaks it too (being bisected with `natvbreb=0`). 7,400 broke with `gummore=0` (the default
-since `f9718585`, #254); `gummore=3` draws 7,400 right on batches 40 and 54.
-With `natvbreb=0`, 7,650 is still wrong on batches 37, 45 (`gummore=3`) and 54: a second change between batches 27 and
-37 breaks it too; bisecting it with `natvbreb=0`.
+**Two changes cause it. Both let a joined draw's vertex stream reach natvb data that was written after the stream's
+start. Vita3K reads that data wrong. On the console, the same kind of stream was already shown to be right.**
+
+1. **Batch 26** (`d23d9533`), commit **`41f6f45f`** "natvb: join a cached run whose entry is before the draw's
+   (`natvbreb=1`, #214)". It is the batch's only code commit. It breaks 7,650 from batch 26 on, and `natvbreb=0` on
+   batch 26's VPK draws 7,650 right again.
+2. **Batch 37** (`c9ea5ca0`), #207's `gumhome` commits **`910d99da` / `6540383e` / `12e32f4c`** "gumhome: keep a Gummi
+   draw's copies in natvb's ring order". A Gummi hit's entry copy is made again at the ring head when it is out of
+   order. With `natvbreb=0`, 7,650 is right on batches 28, 30, 33, 34, 35 and 36, and wrong on 37, 45 and 54. Batch
+   37's other code commit is a watchdog print (#252). `gumhome=-8` (#207's off switch, which keeps #197's
+   placement) together with `natvbreb=0` draws both frames right on batch 54.
+
+7,400 was right on every default build up to batch 37. It broke at `f9718585` (`gummore` default 0, #254, between
+batches 37 and 38). That is not a third cause. With `gummore=0`, Gummi batches that have a UV scroll slot are parsed
+every frame and drawn through the same joins, so the two changes above reach more draws. `gummore=3` draws 7,400 right
+on batches 40 and 54, and on batch 54 `natvbreb=0 gumhome=-8` draws 7,400 right with the default `gummore=0`.
+
+### The runs
+
+Vita3K window captures, `runs/auto-287-1/<run>/win-7400.png` and `win-7650.png` (`runtime/autopilot/`). Each run is
+`run.sh NAME SHA [key=val...]`: the `gummi` route's pad and config with `frames=7700 hold=7400,7650`, and #205's
+`watch.sh` grabber. Batch N is `autopilot-<sha>.vpk`. In the table, "bad" means stretched triangles or flat fills over
+the scene. Batch 37's default 7,650 has one white wedge; the others are much worse.
+
+| run | VPK (batch) | settings | 7,400 | 7,650 |
+| --- | --- | --- | --- | --- |
+| `auto-205-1/g-cap2` | `3192103d` (10) | default | good | good |
+| `b23`, `b23r` | `fc7b21d7` (23) | default | good | good (twice) |
+| `b24` | `55ac2d9b` (24) | default | good | good |
+| `b25` | `de4f1e6d` (25) | default | good | good |
+| **`b26`** | **`d23d9533` (26)** | default | good | **bad** |
+| `b26-reb0` | `d23d9533` (26) | `natvbreb=0` | good | good |
+| `b27` | `0b3c9dd3` (27) | default | good | bad |
+| `b28-reb0` | `bdfe6463` (28) | `natvbreb=0` | good | good |
+| `b30` | `79d5aaba` (30) | default | good | bad |
+| `b30-gk0` | `79d5aaba` (30) | `gumknown=0` | good | bad |
+| `b30-reb0r` | `79d5aaba` (30) | `natvbreb=0` | good | good |
+| `b33-reb0` | `fc937ac6` (33) | `natvbreb=0` | good | good |
+| `b34-reb0` | `0ca9891f` (34) | `natvbreb=0` | good | good |
+| `b35-reb0` | `e6da8c36` (35) | `natvbreb=0` | good | good |
+| `b36-reb0` | `a92011f3` (36) | `natvbreb=0` | good | good |
+| `b37` | `c9ea5ca0` (37) | default (`gummore=3`) | good | bad (one wedge) |
+| **`b37-reb0`** | **`c9ea5ca0` (37)** | `natvbreb=0` | good | **bad** |
+| `b37-gm0` | `c9ea5ca0` (37) | `gummore=0` | bad | bad |
+| `b40` | `0ac02364` (40) | default (`gummore=0`) | bad | bad |
+| `b40-gm3` | `0ac02364` (40) | `gummore=3` | good | bad (one wedge) |
+| `b45` | `6d8432d8` (45) | default | bad | bad |
+| `b45-reb0-gm3` | `6d8432d8` (45) | `natvbreb=0 gummore=3` | good | bad |
+| `auto-278-1/gummi-capbase` | `5d391d1d` (54) | default | bad | bad |
+| `b54-gm3` | `5d391d1d` (54) | `gummore=3` | good | bad |
+| `b54-gk0` | `5d391d1d` (54) | `gumknown=0` | bad | bad (the same as the default) |
+| `b54-gpu0` | `5d391d1d` (54) | `b3870gpu=0` | bad | bad |
+| `b54-reb0` | `5d391d1d` (54) | `natvbreb=0` | bad | bad |
+| `b54-reb0-gm3` | `5d391d1d` (54) | `natvbreb=0 gummore=3` | good | bad |
+| **`b54-reb0-gh8n`** | **`5d391d1d` (54)** | **`natvbreb=0 gumhome=-8`** | **good** | **good** |
+| `b54-reb0-gh8n-gm3` | `5d391d1d` (54) | `natvbreb=0 gumhome=-8 gummore=3` | good | good |
+| `b54-gh8n` | `5d391d1d` (54) | `gumhome=-8` | pending (waited on the Vita3K lock) | pending |
+
+**Captures to ignore.** Three runs captured a window that had stopped updating: `b30-reb0`, `b54-join0` (`natvbjoin=0`)
+and `b37-reb0-lockfail.out` (it lost the Vita3K lock and captured nothing). In the first two, `win-7650.png` shows the
+7,400 picture with a score of 0. `b30-reb0r` repeats `b30-reb0` and shows the real 7,650. Most likely the Vita3K window
+was covered by another run's window, and macOS stopped drawing it. A 7,650 capture that shows a score of 0 is stale.
+`b54-join0` is therefore inconclusive.
+
+### Not related to #286 (`KH1_VERT_PPP`)
+
+`b3870gpu=0` leaves batch 54's pictures as broken as the default. #286's fault removes draws: the b3870 effects are
+missing. This fault adds wrong geometry, in Gummi draws that went through natvbjoin.
+
+### Vita3K-only? Very likely, but not yet checked on the console
+
+This is the same class of fault as the one documented in `docs/native-plan-stages-0-5.md`, "The picture check
+(2026-11-08) and the joined draws' fix". Before `natvbrel=1`, joined draws whose stream started at natvb's arena start
+drew screen-sized stray triangles in Vita3K. On the Vita, the same runs with `natvbrel=0` were byte for byte the same
+as with `natvbrel=1` at 31 of 32 pictures. The cause was Vita3K reading stale vertex data through a stream whose start
+lies before data written into the ring later, most likely because Vita3K uploads or caches a stream by its address.
+
+- `natvbreb` moves a joined draw's base back to an earlier entry.
+- `gumhome`'s reorder makes copies at the ring head, after the draw's first entry was written.
+
+Either way, the stream starts before data written later, as in the old `natvbrel=0` case. Neither change shows a fault
+on the host: #214 kept its GS digests and picture hashes, and #207 had `natvbcheck` 0 bad with its digests unchanged.
+The console's flight captures were never looked at after batch 26. **So the console check is still owed.**
+
+### Console check (the owner, at the next hardware session)
+
+The `gummi` route on the Vita with the current VPK, three runs, each with `shot=7400,7650`. `shot=` stalls ~5 s a
+picture, which is fine here.
+
+1. Default settings.
+2. `natvbreb=0 gumhome=-8`.
+3. `gummore=3`.
+
+If run 1's pictures show the ship and no stray triangles, and match run 2's, the fault is Vita3K's: keep both
+defaults, and pass `natvbreb=0 gumhome=-8` in the autopilot's Vita3K `gummi` route so its picture checks stay
+meaningful. If run 1 is wrong on the console, both are real port bugs: the follow-up below then becomes a p0 fix of
+vb_join.
+
+### Follow-up (an issue's text)
+
+> **Vita3K: joined draws whose stream starts before later-written natvb data draw stray triangles (`natvbreb`,
+> `gumhome`)**
+>
+> #287 bisected the Gummi flight's broken Vita3K frames (7,400 / 7,650) to `41f6f45f` (`natvbreb=1`, #214, batch 26)
+> and #207's `gumhome` reorder (batch 37). On batch 54, `natvbreb=0 gumhome=-8` draws both frames right
+> (`docs/gummi-flight-profile.md`, "Vita3K: the flight's broken frames"). The fault looks like the one fixed by
+> `natvbrel=1` (0.0.36, `docs/native-plan-stages-0-5.md`): Vita3K reads a joined stream's vertex data stale when the
+> stream starts before data written into natvb's ring later.
+>
+> **Ask:**
+> - Record the console check from #287's doc (default against `natvbreb=0 gumhome=-8` at 7,400 / 7,650).
+> - If the console is right: add `natvbreb=0 gumhome=-8` to the autopilot's Vita3K routes that check pictures
+>   (`gummi`, then the others, each checked), and write down that Vita3K captures need them. Optionally, find the
+>   Vita3K behaviour (its vertex-stream cache by address), using a small vitaGL draw that rewrites a buffer region
+>   past a stream's start.
+> - If the console is wrong: fix vb_join so that a joined draw never spans data written after its stream started.
+>   `natvbcheck=1` on the device is the check.
+>
+> Files: `autopilot/config.json` (coordinator), `host/port/cmdbuf.c` (only if the console is wrong),
+> `docs/gummi-flight-profile.md`.
