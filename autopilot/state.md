@@ -11,21 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 291,
-      "branch": "auto/291-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-291",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-291.pids",
-      "started_at": "2026-11-23T12:34:42Z",
-      "files": [
-        "host/null/gsmem.c",
-        "host/null/gsimage.c",
-        "host/null/pipes.c"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    },
-    {
       "issue": 279,
       "branch": "auto/279-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-279",
@@ -55,10 +40,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "attempt": 1
     }
   ],
-  "last_good": "7a3fbbe1d60bf87f3d9c230bef5b6d25735486d7",
+  "last_good": "18e1aff485effacda8fef71734cf20a97836528b",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-59",
-    "commit": "7a3fbbe1d60bf87f3d9c230bef5b6d25735486d7"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-60",
+    "commit": "18e1aff485effacda8fef71734cf20a97836528b"
   },
   "hardware_runs": [
     {
@@ -311,15 +296,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 60,
-    "branch": "autopilot-batch-60",
-    "issues": [
-      291
-    ],
-    "sha": "c66413fc",
-    "started_at": "2026-11-23T14:04:04Z"
-  },
+  "batch": null,
   "external": [
     164
   ],
