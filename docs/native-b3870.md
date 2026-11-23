@@ -808,6 +808,8 @@ The payloads' rows were changed for type 6 too (bit 8192) at the same holds:
 | b-di-z16 | z x 16 | byte-identical to a-di-g1, all 4 holds |
 | e-dj-w16 | white, Deep Jungle 3,600 | **byte-identical** to a-dj-g1 |
 | e-wf-w16 | white, `di3scene` 3,480 (the waterfall) | **byte-identical** to a-wf-g1 |
+| d-di-all | white, no cull, no guard band, z forced near (8192 + 2 + 8 + 16) | **byte-identical** to a-di-g1, all 4 holds |
+| c-di-m2 | calls with a z matrix refused (16384: back on the CPU path) | the orb's flare back at 5,520; against `gpu=0`: 0 / 12.2 / 12.2 / 4.6 % |
 
 Payloads in view, drawn white, with every drop off, change no pixel. #270 and #272 got the same result for type 2,
 and #272's counters show the draws do reach vitaGL:
