@@ -5002,7 +5002,7 @@ static int watchdog(SceSize args, void *argp) {
                   vlog("kh1-vita: %s\n",coverage); }
                 { /* #268 (b3870mesh.c): b3870's calls by why the GPU path takes or refuses them */
                     int kh1_b3870_why_line(char *b, int n, int total);
-                    char wb[2048];
+                    static char wb[4096]; /* (#272: b3870dbg=32's GS part lengthens it) */
                     kh1_b3870_why_line(wb, sizeof wb, 0);
                     vlog("kh1-vita: %s\n", wb);
                 }

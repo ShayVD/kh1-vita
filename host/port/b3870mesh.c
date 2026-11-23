@@ -30,7 +30,7 @@ extern u32 kh1_b3870_dbg_n[2][6];
 extern f32 kh1_b3870_dbg_b[2][4];
 extern f32 kh1_b3870_dbg_z[2][2], kh1_b3870_dbg_st[2][4];
 extern u32 kh1_vita_ppp_n[4] __attribute__((weak));
-extern char kh1_vita_ppp_s[2][480] __attribute__((weak));
+extern char kh1_vita_ppp_s[3][640] __attribute__((weak));
 #define B3870_WHY_GPU 0   /* taken: drawn on the GPU (the host: by the stand-in) */
 #define B3870_WHY_FLOAT 1 /* form: float vertices (prm 0x400) */
 #define B3870_WHY_LIGHT 2 /* form: light vectors (prm 0x40) */
@@ -466,7 +466,9 @@ int kh1_b3870_why_line(char *b, int n, int total) {
             o += snprintf(b + o, n - o, "; vita PPP draws %u: natvb %u ring %u (%u vertices)", kh1_vita_ppp_n[0],
                           kh1_vita_ppp_n[1], kh1_vita_ppp_n[2], kh1_vita_ppp_n[3]);
             __builtin_memset(kh1_vita_ppp_n, 0, sizeof kh1_vita_ppp_n);
-            if (o < n) o += snprintf(b + o, n - o, "; T6 [%s]; T2 [%s]", kh1_vita_ppp_s[0], kh1_vita_ppp_s[1]);
+            if (o < n) o += snprintf(b + o, n - o, "; T6 [%s]; T2 [%s]; GS [%s]", kh1_vita_ppp_s[0], kh1_vita_ppp_s[1],
+                                     kh1_vita_ppp_s[2]);
+            kh1_vita_ppp_s[2][0] = 0; /* (#272: the GS part only when drawn since the last line) */
         }
     }
     if (!total) {
