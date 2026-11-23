@@ -5002,7 +5002,7 @@ static int watchdog(SceSize args, void *argp) {
                   vlog("kh1-vita: %s\n",coverage); }
                 { /* #268 (b3870mesh.c): b3870's calls by why the GPU path takes or refuses them */
                     int kh1_b3870_why_line(char *b, int n, int total);
-                    char wb[1024];
+                    char wb[2048];
                     kh1_b3870_why_line(wb, sizeof wb, 0);
                     vlog("kh1-vita: %s\n", wb);
                 }
@@ -5605,6 +5605,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0rtime") == 0) { extern int kh1_vu0r_time; kh1_vu0r_time = atoi(v); } /* vu0-native */
     else if (strcmp(line, "b3870rep") == 0) { extern int kh1_vu0r_rep; kh1_vu0r_rep = atoi(v); } /* 2026-11-17 (vu0r.c) */
     else if (strcmp(line, "b3870gpu") == 0) { extern int kh1_b3870_gpu; kh1_b3870_gpu = atoi(v); } /* 2026-11-17 (b3870mesh.c) */
+    else if (strcmp(line, "b3870dbg") == 0) { extern int kh1_b3870_dbg; kh1_b3870_dbg = atoi(v); } /* #270 diagnostic */
     else if (strcmp(line, "b3870tri") == 0) { extern int kh1_b3870_tri; kh1_b3870_tri = atoi(v) != 0; } /* #268 (b3870mesh.c) */
     else if (strcmp(line, "b3870why") == 0) { extern int kh1_b3870_why_t; kh1_b3870_why_t = atoi(v) != 0; } /* #268 (b3870mesh.c) */
     else if (strcmp(line, "vu0rclip") == 0) { extern int kh1_vu0r_nclip; kh1_vu0r_nclip = atoi(v) != 0; } /* busy-profile */
