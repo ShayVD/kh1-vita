@@ -45,6 +45,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tools/vita/build.py"
       ],
       "attempt": 1
+    },
+    {
+      "issue": 280,
+      "branch": "auto/280-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-280",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-280.pids",
+      "started_at": "2026-11-23T09:58:17Z",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "host/include/platform/vu1.h",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "attempt": 1
     }
   ],
   "last_good": "5733b439acd3d665a0c05470bce46779adb6b0f7",
