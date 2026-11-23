@@ -19,7 +19,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "docs/gummi-flight-profile.md"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 286,
@@ -300,7 +302,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 58,
+    "branch": "autopilot-batch-58",
+    "issues": [
+      287
+    ],
+    "sha": "abdc72fb",
+    "started_at": "2026-11-23T12:28:44Z"
+  },
   "external": [
     164
   ],
