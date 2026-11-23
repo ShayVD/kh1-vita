@@ -24,7 +24,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c"
       ],
       "attempt": 2,
-      "reported": true
+      "reported": true,
+      "gated": true
     }
   ],
   "last_good": "177691eb5cc1876a9a3c2798386a079a57f8cf77",
@@ -281,9 +282,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "investigated": false
   },
   "rounds_without_gain": 0,
-  "hardware_pending": null,
+  "hardware_pending": {
+    "what": "pre-PR console runs of 0.8.274: tt (+srcsig=1, natfar=3 A/B), dj, di3, dc2skip",
+    "vpk": "runtime/autopilot/vpk/autopilot-177691eb.vpk",
+    "out": "runtime/hw-0.8.274",
+    "started_at": "2026-11-23T19:43:06Z",
+    "owner_ok": "2026-11-23 owner: vita is free for testing, then open pr"
+  },
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 63,
+    "branch": "autopilot-batch-63",
+    "issues": [
+      279
+    ],
+    "sha": "b42edb6e",
+    "started_at": "2026-11-23T19:48:13Z"
+  },
   "external": [
     164
   ],
