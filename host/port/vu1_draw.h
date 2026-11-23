@@ -2270,7 +2270,7 @@ static u32 ndg_mats_keep(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
  * a block is its multiplier's four lanes (fin), tested as before (each lane >= 0, vf12.w x w >= 0).  keep (gumhand):
  * matrices 0-2 kept while vf01-12 are (ndg_kvf), each row written only where it changed, ndg_ver moved when one did */
 static u32 ndg_mats_cb(u32 base, int c1, const u32 *blk, u32 ncbw, int vq, u32 (*mt)[4][4], int keep) {
-    u32 k, j, b, ncb = ncbw & 0xFF, ns = ncbw >> 8 & 0xFF, nbm = (ncb + 3) / 4, nk = 0, r[4];
+    u32 k, j, b, ncb = ncbw & 0xFF, ns = ncbw >> 8 & 0xFF, nbm = (ncb + 3) / 4, nk = 0, r[4], w12n;
     u32 *rows = mt[3][0];
     f32 w12;
     if (!keep || !ndg_kvok || memcmp(ndg_kvf, vf[1], sizeof ndg_kvf)) {
@@ -2310,20 +2310,23 @@ static u32 ndg_mats_cb(u32 base, int c1, const u32 *blk, u32 ncbw, int vq, u32 (
         w12 = m9[3][3];
     } else
         w12 = ndg_kw12;
+    w12n = w12 < 0.0f;
     for (b = 0; b < ncb; b++) {
         const u32 *mw = vq ? ndg_vq((c1 ? 992 : base) + blk[b]) : mem[((c1 ? 992 : base) + blk[b]) & (DATA_QW - 1)];
         u32 *kr = ndg_cbraw[b];
-        f32 m[4];
         if (keep && kr[4] == ndg_kgen && kr[0] == mw[0] && kr[1] == mw[1] && kr[2] == mw[2] && kr[3] == mw[3]) {
             nk++; /* (the row its words gave, tested then) */
             continue;
         }
+        /* fo(fin(w)) and the tests fin(w) >= 0, w12 x fin(w.w) >= 0 in integers (no float compare a lane): fin keeps
+         * the sign, takes a denormal to a signed 0 (>= 0) and Inf / NaN to the largest finite; so a lane fails when its
+         * sign is set and its exponent is not 0, and w.w also when it is above 0 and w12 below */
         for (k = 0; k < 4; k++) {
-            m[k] = fin(mw[k]);
-            if (!(m[k] >= 0.0f)) return 0;
-            r[k] = fo(m[k]);
+            u32 u = mw[k], e = u & 0x7F800000;
+            if (u >> 31 && e) return 0;
+            r[k] = e == 0x7F800000 ? (u & 0x80000000) | 0x7F7FFFFF : !e ? u & 0x80000000 : u;
         }
-        if (!(w12 * m[3] >= 0.0f)) return 0;
+        if (w12n && r[3] & 0x7F800000) return 0; /* (r[3] >= 0 here: w12 < 0 times a value above 0) */
         if (keep) {
             memcpy(kr, mw, 16);
             kr[4] = ndg_kgen;
