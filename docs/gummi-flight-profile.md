@@ -325,3 +325,8 @@ end" 1,200 a window in 0.8.261) are then the next lever (F3 in docs/tt-room10-wa
 
 *Work in progress.* Vita3K window captures of the `gummi` route (frames 7,400 and 7,650) over the kept autopilot VPKs,
 `runtime/autopilot/runs/auto-287-1/<run>/win-<frame>.png` (`run.sh NAME SHA [key=val...]`, #205's `watch.sh` grabber).
+
+So far: batches 10, 23 (twice), 24, 25 draw both frames right; batch 26 (`d23d9533`, #214, `natvbreb=1`) is the first
+bad one at 7,650, and `natvbreb=0` on batch 26's VPK draws it right again. On batch 54, `natvbreb=0` alone does not
+fix 7,650, so a later change breaks it too (being bisected with `natvbreb=0`). 7,400 broke with `gummore=0` (the default
+since `f9718585`, #254); `gummore=3` draws 7,400 right on batches 40 and 54.
