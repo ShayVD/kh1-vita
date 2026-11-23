@@ -472,6 +472,14 @@ static u32 sk_stride(u32 skin) {
            : skin      ? (u32)sizeof(KH1GpuVertSk)
                        : (u32)sizeof(KH1GpuVert);
 }
+/* #274: where the wide view's s (sk) is in a cached run's vertex of form skin, 0 for none.  12 in KH1GpuVert (forms 0
+ * and 4) and KH1GpuVertLit (3), 16 in the skinned forms (1, 2, 5: x, y, z, w first).  Form 6 (KH1GpuVertPpp) has its
+ * quad's corners first (offset 16 is q1.y) and its s is the ST word before the command's scroll, which is a uniform row
+ * (u_m[12]); the shader's s is (S + scroll) / 4096, so scaling S alone would be wrong too: a PPP vertex is copied as
+ * it is */
+static u32 sk_soff(u32 skin) {
+    return skin == 6 ? 0u : skin == 0 || skin == 3 || skin == 4 ? 12u : 16u;
+}
 /* 2026-11-12 (docs/native-plan.md "Stage 1 again: fewer, bigger draws"; config xjoin=, host KH1_HOST_XJOIN): a GS path
  * primitive whose batch opened only because transfers came between (an upload or copy in GS memory only, a CLUT load, a
  * texture decode: batch.h's break) goes on in the open draw command when it would make the same command: the same batch
@@ -595,11 +603,11 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
         } else {
             u32 i;
             f32 kk = c->sk;
+            const u32 so = sk_soff(r->in_skin);
             for (i = 0; i < n; i++) {
                 u8 *o = at + i * vs;
-                f32 *sp = (f32 *)(void *)(o + (vs == (u32)sizeof(KH1GpuVert) ? 12 : 16));
                 memcpy(o, (const u8 *)v + r->in_xj[i] * vs, vs);
-                *sp *= kk;
+                if (so) *(f32 *)(void *)(o + so) *= kk;
             }
             c->hasv = 1;
             c->v0 = (u32)(at - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);
@@ -626,11 +634,11 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
         } else {
             u32 i;
             f32 kk = c->sk;
-            for (i = 0; i < n; i++) { /* (s is at 16 in a skinned vertex, 12 in KH1GpuVert) */
+            const u32 so = sk_soff(r->in_skin); /* (#274: none in a PPP vertex) */
+            for (i = 0; i < n; i++) {
                 u8 *o = at + i * vs;
-                f32 *sp = (f32 *)(void *)(o + (r->in_skin == 0 || r->in_skin == 3 || r->in_skin == 4 ? 12 : 16)); /* (KH1GpuVertLit, map: 12) */
                 memcpy(o, (const u8 *)v + r->in_xi[i] * vs, vs);
-                *sp *= kk;
+                if (so) *(f32 *)(void *)(o + so) *= kk;
             }
             c->hasv = 1;
             c->v0 = (u32)(at - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);

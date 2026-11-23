@@ -101,7 +101,7 @@ VM) listed no container in any case:
 ## The Linux selftest: quick set, full run and time limit (#262)
 
 ```sh
-make test-linux               # tests/host/linux_selftest.sh: the quick set, 1200 s limit
+make test-linux               # tests/host/linux_selftest.sh: the quick set, 2400 s limit (#275)
 make test-linux-full          # tests/host/linux_selftest.sh --full: every test, 5400 s limit
 LIMIT=900 NAME=kh1-mine tests/host/linux_selftest.sh            # another limit / container name
 tests/host/linux_selftest.sh -- bash -c 'make test 2>&1 | tail'  # another command, same container and limit
@@ -131,7 +131,7 @@ cases:
 | `LIMIT=10`, command `bash -c 'sleep 300 & sleep 300'` | exit 124 after 10 s |
 | `perl -e 'alarm shift; exec @ARGV' 15 env LIMIT=600 tests/host/linux_selftest.sh -- sleep 600` | exit 142 after 15 s |
 | `kill -TERM` on the script after 15 s | exit 143 after 16 s |
-| the quick set before its last trim, at the 1200 s limit | exit 124 after 1200 s |
+| the quick set before its last trim, at the then 1200 s limit | exit 124 after 1200 s |
 
 `make test-linux` puts make between an outer alarm and the script, and make does not pass SIGALRM on. Under an
 alarm (the autopilot's `perl -e 'alarm ...'`), call `tests/host/linux_selftest.sh` directly. Or rely on the inner
@@ -157,13 +157,20 @@ test, which is what macOS cannot do. It changes only these:
 DEBUG trap takes the name from the program a gcc line builds, a `"$W/NAME"` or `qemu-arm "$W/NAME"` run, or a
 `tools/` or `tests/` script. A test's build and run therefore add up under one name.
 
-### How long it takes (kh1fast, otherwise idle, 2026-11-22)
+### How long it takes (kh1fast)
 
-| Run | Selftest | Whole container run (with the no-assets check, about 75 s) |
+| Run | Selftest | Whole container run (with the no-assets check, about 75-120 s) |
 | --- | --- | --- |
-| `make test-linux-full` | 2208 s | 2284 s (38 min), PASS |
-| `make test-linux` (quick set) | 870 s | 945 s (16 min), PASS |
+| `make test-linux-full`, idle, 2026-11-22 | 2208 s | 2284 s (38 min), PASS |
+| `make test-linux` (quick set), idle, 2026-11-23 | 1044-1142 s | 1162-1222 s (19-20 min), PASS |
+| `make test-linux` (quick set), busy VM, 2026-11-23 | 1562 s | 1667 s (28 min), PASS |
 | `make test` on macOS (for comparison) | 125 s | |
+
+The quick set took 945 s (16 min) on 2026-11-22. Tests added since then brought a clean pass to about
+1160-1220 s, right at the old 1200 s limit, and on 2026-11-23 two quick runs ended at that limit (exit 124)
+with no failing test. #275 raised the limit to 2400 s: a busy VM (load 25-30) runs the quick set about 1.45
+times slower (about 1700 s), and 2400 s keeps about 30% headroom over that. The full set's 5400 s limit is
+unchanged. Logs with per-test timing: runtime/autopilot/runs/auto-275-1/ and auto-273-1/.
 
 The slowest steps of the full run, each with its build. The -m32 binaries run under qemu-i386, and gcc and qemu-arm
 run under Rosetta:
@@ -175,17 +182,24 @@ run under Rosetta:
 | hw_game_test (vita-port-kit's pretend Vita) | 139 s | in the background |
 | gsfast_lz | 64 s | 22 s (build, run in the background) |
 | gsstore_arm | 57 s | skipped (ARM) |
-| vu0r_native_test (translation, build, run) | 56 s | 42 s (1000 cases, run in the background) |
-| snapchunk_test / snapback_test (about 25 sources each) | 55 s / 53 s | 55 s / 58 s |
+| vu0r_native_test (translation, build, run) | 56 s | 48-67 s (1000 cases, run in the background) |
+| snapchunk_test / snapback_test (about 25 sources each) | 55 s / 53 s | 57-62 s / 53-68 s |
+| cmdbuf_test (about 25 sources) | | 42-44 s |
 | gsstore_test | 53 s | in the background |
 | blend_test | 51 s | in the background |
 | vu0r_native_arm | 48 s | skipped (ARM) |
 | ovr_break (8 broken builds) | 43 s | 12 s (2 builds) |
 | shadergen_test | 41 s | in the background |
-| longcheck (gcc -m32 over the C) | 39 s | 42 s |
+| longcheck (gcc -m32 over the C) | 39 s | 46-49 s |
 
 In the quick set most of the remaining time is emulated gcc compiling the tests, one file after another. At
-about 1.5 s a file, no single test dominates. The 1200 s limit leaves about 4 minutes for a busier VM. #253's
+about 1.5 s a file, no single test dominates. The quick-set figures above are the idle 2026-11-23 runs. On a
+busy VM the build-heavy tests slow most: cmdbuf_test took 155 s, batch_test 91 s, snapback_test 73 s,
+longcheck 72 s and snapchunk_test 68 s in the 1667 s run, and one run cut off at 1200 s had snapchunk_test at
+276 s and longcheck at 224 s. Fewer cases would not shorten these: snapchunk_test, snapback_test and
+cmdbuf_test take no case count and their time is mostly emulated gcc building about 25 sources each, longcheck
+is a gcc -m32 pass over the game's C, and vu0r_native_test already runs 1000 cases (from 4000) in the
+background. The 2400 s limit leaves about 20 minutes over an idle run and about 12 over a busy one. #253's
 runs took 50 to 90 minutes. They were full runs, and part of that time was probably the shared VM.
 
 ## Known failures

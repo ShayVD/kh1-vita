@@ -1702,6 +1702,65 @@ static void natvbsk(void) {
     kh1_natvb_mem = mem_save;
 }
 
+/* ---- #274: the wide view's copy of a cached run (c->sk, kh1_cmd_ustretch) scales s where each vertex form has it: 12 in
+ * KH1GpuVert, 16 in a skinned vertex, and nothing in a PPP (form 6) vertex, whose offset 16 is q1.y and whose s is the ST
+ * word before the uniform scroll.  Every other byte is copied as it is ---- */
+static void natvbwide(void) {
+    static const u16 xi[3] = { 2, 0, 1 };
+    KH1DrawState d;
+    KH1RenderPass p;
+    const KH1Cmd *c;
+    const u8 *o;
+    u32 i, j, ok, save = kh1_cmd_natvbjoin;
+    u8 *mem_save = kh1_natvb_mem;
+    nstate(&d, &p);
+    d.pipe[0].shader.tex = 1; /* (texfmt.h KH1_TEXFMT_RGBA8: a textured draw: the u stretch gives it sk) */
+    kh1_natvb_mem = sk_arena;
+    kh1_cmd_natvbjoin = 0;
+    {
+        static const struct { u32 skin, vs, so; const char *what; } form[3] = {
+            { 6, 64, 0, "natvbwide: a PPP (form 6) vertex is copied unchanged, q1.y and s included" },
+            { 0, 32, 12, "natvbwide: a KH1GpuVert entry's copy scales s (12) and nothing else" },
+            { 1, 52, 16, "natvbwide: a skinned entry's copy scales s (16) and nothing else" },
+        };
+        u32 f;
+        for (f = 0; f < 3; f++) {
+            const u32 vs = form[f].vs, so = form[f].so;
+            for (i = 0; i < vs; i++) ((f32 *)(void *)sk_arena)[i] = (f32)(i + 1) * 0.5f; /* (four vertices) */
+            if (form[f].skin == 6) {
+                KH1GpuVertPpp *q = (KH1GpuVertPpp *)(void *)sk_arena;
+                for (i = 0; i < 4; i++) {
+                    memset(q[i].rgba, 0x40 + (int)i, sizeof q[i].rgba);
+                    q[i].corner = (u8)i;
+                    memset(q[i].pad, 0, sizeof q[i].pad);
+                }
+            }
+            kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+            kh1_cmd_ustretch(&pr, 4096); /* sk = 8192 / 4096 */
+            skrun(&d, &p, vs, 0, xi, 3, 1, 0, 30 + f, form[f].skin);
+            c = &pr.cmd[0];
+            o = (const u8 *)(const void *)kh1_cmd_verts(&pr, c);
+            ok = pr.ncmd == 1 && c->sk == 2.0f && c->skin == form[f].skin && !c->xv && c->hasv && c->nv == 3 && !c->lost;
+            for (i = 0; ok && i < 3; i++) {
+                const u8 *src = sk_arena + xi[i] * vs, *dst = o + i * vs;
+                for (j = 0; j < vs; j += 4) {
+                    f32 a, b;
+                    memcpy(&a, src + j, 4);
+                    memcpy(&b, dst + j, 4);
+                    if (so && j == so) ok &= b == a * 2.0f;
+                    else ok &= !memcmp(src + j, dst + j, 4);
+                }
+            }
+            CHECK(form[f].what, ok);
+            kh1_cmd_frame(&pr);
+            kh1_cmd_reset_frame(&pr);
+        }
+    }
+    kh1_cmd_ustretch(&pr, 0);
+    kh1_cmd_natvbjoin = (int)save;
+    kh1_natvb_mem = mem_save;
+}
+
 /* P0 descriptors: identical command/index stream with current matrices and
  * sequence numbers, including page invalidation after a successful hint. */
 static void mapplan(void) {
@@ -1849,6 +1908,7 @@ int main(void) {
     natvbreb();
     natvbmap();
     natvbsk();
+    natvbwide();
     mapplan();
     printf("cmdbuf_test: %s (%d checks)\n", fails ? "FAIL" : "PASS", checks);
     return fails != 0;
