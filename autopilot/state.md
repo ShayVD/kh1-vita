@@ -197,6 +197,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "main after PR #271 (15a07f4c; code = 1755a607)",
       "eboot_sha1": "ac7a25cdc6b09a64a31af0f408770607b2645946",
       "note": "owner asked; readback identical; owner config untouched"
+    },
+    {
+      "date": "2026-11-23",
+      "vpk": "autopilot-5733b439 (0.8.268)",
+      "what": "b3870 console check: dj + di3scene x gpu0/gpu1/white/tri1",
+      "out": "runtime/hw-0.8.268-b3870",
+      "result": "console draws the GPU path's effects (white run confirms); Vita3K loss is Vita3K-only; speed within noise, di3 tri1 game -4%"
     }
   ],
   "perf_candidates": [],
@@ -279,6 +286,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "switch": "b3870gpu=0 / b3870tri=1",
       "console_check": "di route holds 5400/5520/5640/5760 and dj (goto=5,2,6) holds 3480/3600/3720/3840: b3870gpu=0, b3870gpu=1, b3870gpu=1 b3870tri=1",
       "at": "2026-11-23"
+    },
+    {
+      "date": "2026-11-23",
+      "what": "b3870 console check done (owner made the Vita available): console draws the GPU path's effects; b3870gpu stays on; b3870tri=1 filed as a default flip per AGENTS.md"
     }
   ],
   "attempts": {
