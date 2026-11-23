@@ -174,6 +174,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "#293 gummi console check",
       "out": "runtime/hw-0.8.270-gummi",
       "result": "not reached: gummi_vita.txt stops on the Load Menu on the console even with mc-autopilot cdasync=0 snd=0; no flight pictures"
+    },
+    {
+      "date": "2026-11-23",
+      "vpk": "autopilot-177691eb (0.8.274)",
+      "what": "pre-PR console runs: tt (+srcsig=1, natfar=3), dj, di3, dc2skip",
+      "out": "runtime/hw-0.8.274",
+      "result": "6/6 rc=0; speed within noise of 0.8.261; natfarclip and srcsig=2 act on console; 1 short sound buffer in dj at ~3,024"
     }
   ],
   "perf_candidates": [],
@@ -282,13 +289,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "investigated": false
   },
   "rounds_without_gain": 0,
-  "hardware_pending": {
-    "what": "pre-PR console runs of 0.8.274: tt (+srcsig=1, natfar=3 A/B), dj, di3, dc2skip",
-    "vpk": "runtime/autopilot/vpk/autopilot-177691eb.vpk",
-    "out": "runtime/hw-0.8.274",
-    "started_at": "2026-11-23T19:43:06Z",
-    "owner_ok": "2026-11-23 owner: vita is free for testing, then open pr"
-  },
+  "hardware_pending": null,
   "job": null,
   "batch": {
     "n": 63,
@@ -340,6 +341,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "batches 38-49 (1755a607) + console runs of 0.8.261; awaiting the owner merge",
       "merged": "2026-11-22T21:37:21Z",
       "merge_commit": "15a07f4c"
+    },
+    {
+      "n": 299,
+      "branch": "feat/autopilot-phase8-batches50-62",
+      "head": "177691eb",
+      "batches": "50-62",
+      "state": "open",
+      "opened_at": "2026-11-23T20:26:09Z"
     }
   ],
   "notes_kit": [
