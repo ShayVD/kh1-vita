@@ -12,10 +12,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "workers": [
     {
       "issue": 279,
-      "branch": "auto/279-1",
+      "branch": "auto/279-2",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-279",
       "pids": "/Users/shayvandam/Projects/kh1-vita-auto-279.pids",
-      "started_at": "2026-11-23T14:04:28Z",
+      "started_at": "2026-11-23T17:19:59Z",
       "files": [
         "host/port/vu1_draw.h",
         "host/port/natdraw.c",
@@ -23,7 +23,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "host/null/main.c"
       ],
-      "attempt": 1
+      "attempt": 2,
+      "reported": true
     },
     {
       "issue": 290,
