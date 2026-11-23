@@ -39,6 +39,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-b3870.md"
       ],
       "attempt": 1
+    },
+    {
+      "issue": 276,
+      "branch": "auto/276-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-276",
+      "pids": [],
+      "started_at": "2026-11-23T02:48:22Z",
+      "files": [
+        "docs/host-container.md",
+        "tests/port_selftest.sh"
+      ],
+      "attempt": 1
     }
   ],
   "last_good": "40da54f4e909ce873b9efb222dd8b397b971840b",
