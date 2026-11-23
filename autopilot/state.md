@@ -9,30 +9,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 272,
-      "branch": "auto/272-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-272",
-      "pids": [],
-      "started_at": "2026-11-23T01:18:21Z",
-      "files": [
-        "host/port/b3870mesh.c",
-        "host/vita/vitagl.c",
-        "host/port/natdraw.c",
-        "host/vita/main.c",
-        "docs/native-b3870.md"
-      ],
-      "attempt": 1,
-      "last_commit_at": "2026-11-23T02:50:47Z",
-      "reported": true,
-      "gated": true
-    }
-  ],
-  "last_good": "25e28b2d871abf5617dc7178e1c35f103fbd043e",
+  "workers": [],
+  "last_good": "c461248ecc0bb8516062f58eab972c1d159f7946",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-52",
-    "commit": "25e28b2d871abf5617dc7178e1c35f103fbd043e"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-53",
+    "commit": "c461248ecc0bb8516062f58eab972c1d159f7946"
   },
   "hardware_runs": [
     {
@@ -261,14 +242,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "hardware_pending": null,
   "job": null,
   "batch": {
-    "n": 53,
-    "branch": "autopilot-batch-53",
+    "n": 54,
+    "branch": "autopilot-batch-54",
     "issues": [
-      277,
-      282
+      272
     ],
-    "sha": "bb9fb0b8",
-    "started_at": "2026-11-23T05:01:05Z"
+    "sha": "90df93ad",
+    "started_at": "2026-11-23T05:59:44Z"
   },
   "external": [
     164
