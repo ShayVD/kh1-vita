@@ -712,3 +712,333 @@ Config `natobj13=` (default 1; 0 sends these parts back to natvb13's runs, as be
 - **The GXM stand-in** (frames 3,200-3,420) is not a reference for these parts. Its pictures leave different
   parts of Sora black in each of three runs: the CPU-summed path (natvb13=0), natvb13=2, and natobj13=1. The first two
   both draw correctly on the Vita. natobj13=1 shows the most complete model. The Vita is the check.
+
+## Step 4, sixth: the map's chains measured, P0's frame memo (2026-11-20, `natmapmemo=1`)
+
+**The map's cost on the Vita (VPK 0.0.201; `natmap phases` line, ms a 2 s window, the horizon = world 1 room 0, 228
+windows).** P0: walk 57 = lookups and tests 26 + grouping 3 + hand-over 24. P2 / P3: walk 89 = state and key 13 +
+lookup and check 14 + bounds 29 + hand-over 34. The P2 / P3 numbers are sampled (1 cell in 4). On the host the hand-over
+dominates (P0 ~89 %), but most of it is the GS queue put waiting for the worker (`natmap payloads' parts`: handed over
+~1,140 ms of ~1,380 on the island route). On the Vita that wait is 0, so the host's shares do not carry over.
+
+**Built (all on by default; the host's GS digests 0 of 140 against the build before):**
+- **`natmapmemo=1`** (host `KH1_HOST_NATMAPMEMO`). P0's chain takes the frame before's order straight to the hand-over
+  when four things hold. (1) Its REF list is the frame before's: each tag's id, word 0 and address. (2) The room is
+  unchanged: `nm_epoch`, which moves on a room reset or when a cell leaves the native path, and the cells laid out.
+  (3) The colour scale's sign rule is unchanged. (4) natp0near is off (the Vita's default), so no cell's fate depends
+  on the camera. A hit skips the lookups, the tests and the grouping. Each drawn cell's words are still checked, as
+  nm_cell_same checks them. Two memos are kept, one for each of the game's two list buffers. Host: 1,811 of 1,900
+  chains came from a memo.
+- **The quiet test** (the frame, and whether a room change or a disc read was recent) is taken once per chain
+  (`nm_quiet_take`), not once per cell. The log counts the checks and how many were hashed.
+- **A map payload's pool room** is sized to the payload (`vu1_draw.h nd_out_n`; ~30 qwords), not ND_QW (64 KiB). The
+  same goes for natgrid's P2 / P3 runs.
+
+**Diagnostics:** the `natmap phases` line, plus `natmap payloads' parts` (PATH1 marks, pool room, written, handed over,
+P0's `map_ready`) and the `natmapmemo` counts. The timers are sampled (1 in 4 or 8 calls).
+
+**Next:** the Vita's numbers from these lines. If the hand-over's put is the cost there too, a chain's groups go to the
+GS worker as one op (DIRECT, PATH1 and payload per group, as w_bdraw does for renderer B's chains). If the bounds are,
+P3's per-batch tests come next.
+
+## Step 4, seventh: a map chain's hand-over as one op, its rows once (2026-11-22, `natmapop=1`)
+
+**Why (Vita, VPK 0.0.202, Destiny Islands horizon).** P0's walk was ~65 ms a 2 s window, 36 of it the hand-over; P3's
+~101 ms, 45 of it the hand-over. The sampled payload parts: PATH1 marks 15, pool room 18, written 56, handed over 33.
+That is ~4,400 map payloads a window, and per DIRECT group three kinds of GS queue op (`w_qwords_ref`, `w_path1` /
+`w_path1n`, `w_native_dir`). Each payload also repeated the chain's matrix and rows: 24 of its ~30 qwords
+(`KH1_NAT_MAP_MATS` = 6 matrices).
+
+**Built (`natmapop=1`, the default; host `KH1_HOST_NATMAPOP`; 0 is the old ops):**
+- **One op for the chain** (`host/null/dmawalk.c` `nmo_*`, `w_nmap`). While a grid chain is walked (`grid_kind >= 0`),
+  the map's DIRECT by reference (`ng_direct`), its PATH1 marks (`ng_path1`) and its pooled payloads (`nat_put`) are
+  not put on the GS queue. They become records in a buffer on the producer's side (1,024 qwords), which goes onto the
+  queue as one `w_nmap` op. That happens when the chain ends, when the buffer is full, or when anything else is about
+  to touch the queue. The last case uses a new hook: `gsqueue.h` `kh1_gsq_pend`, called first by every put, flush,
+  sync, wait, position and passed call (the pool's wait flushes too). So every op keeps its place, and the worker
+  replays the records in order with the same calls as the old ops: the DIRECT's stream as `w_qwords_ref` ran it,
+  `kh1_gs_path1` / `kh1_gs_path1_n`, then `nat_one` with `nat_sum`'s summary. Records are qwords: `{1, q, n, gen}` a
+  DIRECT, `{2, n}` PATH1 marks, `{3 | rowsref << 8, p, nqw, end}` plus the summary for a payload, `{4, nq}` plus nq
+  qwords for the rows. Consecutive `w_nmap` puts also join in the ring. The objtex guard lets a `w_nmap` op with no
+  DIRECT record through, as it does `w_path1` and `w_native_dir`.
+- **The rows once** (`host/port/vu1.c` `kh1_vu1_map_draw` / `kh1_vu1_map23_draw`, `vu1.h` `kh1_vu1_map_rowsref`). A
+  pooled map payload builds its rows (the matrix, F or `grid_rows`, the colour scale's rows) in a static block and
+  offers them to dmawalk. When they equal the last rows put, nothing is written. When they differ, they become one
+  `{4}` record. Either way the payload keeps its room for them (the same `nqw`, so `nat_sum` and the GPU thread's sizes
+  are unchanged) but leaves it unwritten. On the worker, the first payload after new rows hands them to the recorder
+  once (`gsregs.h` `kh1_gs_nat_rows` -> `pipes.c` `r_map_rows`, a recording op), and the payload's reference goes on
+  with word 3 = 1 (`kh1_gs_nat_rowsref`). The GPU thread's `r_nat_dir` then reads the matrices from `gm_rows`. A join
+  whose open op was opened from the same rows generation (`cms_gen`) skips the 384-byte compare. A payload the worker
+  must read record by record (no single PRIM, `nat_sum` 0) gets the rows copied into its room first, so that path sees
+  what it saw before.
+- **Counts:** a `natmapop=` line next to `natmap phases` (Vita and host): ops put, records, rows put, payloads with the
+  chain's rows, rows copied by the worker. The `natmap phases` and payload-parts timers are unchanged; "handed over"
+  now times the record append and `nat_sum`.
+
+**Checks:**
+- **Host, island route, the template command** (`KH1_HOST_NATVB13=2 ... KH1_HOST_NATOBJ=2`): natmapop=1 against 0,
+  **0 of 140 digests differ**. That command runs without `KH1_HOST_GSQ`, so there is no queue and no pool, and
+  natmapop never engages (its line reads 0 ops). That only shows the switch changes nothing off its path.
+- **The same route with the Vita's threads** (template plus `KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1`): natmapop=1
+  against 0, **0 of 140 digests differ**. natmapop=1 put 2,921 `w_nmap` ops (one per map chain) holding 153,621 records.
+  50,286 payloads took the chain's rows by reference, and only 2,763 rows blocks were put. 0 payloads needed the
+  worker's copy.
+- **The submitted frames** (`KH1_HOST_SUBHASH=1` added: every pass, command, vertex and uniform byte handed to the GPU,
+  so the matrices `r_nat_dir` read from `gm_rows` too): the same hash `fe38837e` for both (5,013 frames drawn, 798,984
+  commands).
+- On the host the map's hand-over times barely move (P0 hand-over 118 -> 110 ms, payload parts handed over 96 -> 77,
+  PATH1 marks 61 -> 47), because the host's cost there is mostly waiting on the worker. The Vita is the measure.
+- `tests/port_selftest.sh` in Docker: PASS.
+- The changed files compile with the Vita's flags (`arm-vita-eabi-gcc ... -c`).
+
+**Caveat:** the host's `handdig` (`vu_dig` in `nd_give`) reads a payload whole, so it sees unwritten rows in map
+payloads with `natmapop=1`. Use `natmapop=0` with it.
+
+**Next:** the Vita's `natmap phases` and payload-parts lines with 0.0.204, against 0.0.202's.
+
+## The game's own code, by room (2026-11-22, a profiling build)
+
+**Why:** after renderer B, P13 and the map moved out of the walks, the game thread's "the rest" is the largest row by
+far (0.0.202: ~1,000-1,500 ms a 2 s window at the island's horizon and in world 1 room 3, against ~150-300 ms of DMA
+walks). The last ranking of it (game-thread-tables.md, 0.8.171) predates natobj=2, natobj13 and the native map, and
+natobj's per-part work now runs from the game's draw call (`host/ovr`), inside that row.
+
+**The build:** `KH1_FNPROF=1 make vpk` (`-finstrument-functions` on the game's files, `host/ovr` and a few port files)
+with `fnprof=1` in config.txt. `host/vita/fnprof.c` now writes **a section per room**. At each room change the game
+thread writes the counts so far as `kh1-fnprof: section world W room R frames A-B` followed by its `s` lines, and starts
+again; the sampler holds off while it writes (`kh1_fnprof_frame`, called each frame from `host/vita/main.c`). A
+hand-played run therefore needs no fixed `frames=`: each room ends its own section, and the last room's is written only
+if the run stops through `frames=`. `tools/vita/fnprof.py LOG --elf ELF --sections` ranks each section, then the whole
+run. The instrumented build runs slower (two hooks a call): read the order and the shares, not the fps.
+
+**0.0.203 on the Vita (2026-11-22, the owner's run: Destiny Islands up to the Darkside fight, then Traverse Town).**
+Shares of the game thread's running samples by subject. The instrumented build weighs calls, so read the order.
+
+| subject | world 1 room 5 (181k samples) | world 1 room 8 (122k) | world 3 room 0, First District (133k) |
+| --- | --- | --- | --- |
+| skeleton / motion (`func_001636d0`, `00164768`, `00162cd0`, `00162c5c`, ...) | 22.1 % | 10.7 % | 16.3 % |
+| DMA / VIF walk (dma_walk, vif_*, nd_*, hud_send, bo_*) | 9.2 % | 15.0 % | 11.4 % |
+| **`func_0015fd20`, bone matrices into renderer B's packets** | **5.8 %** | **7.2 %** | **8.8 %** |
+| the game's grid culling (`clip8` from `func_00107ab8`) | 5.5 % | 3.5 % | 7.5 % |
+| the native map (natmap / nmc) | 6.3 % | 3.9 % | 3.9 % |
+| VU0 builders (`b3870`, `b8198`) | 5.4 % | 8.0 % | 4.3 % |
+| the game's renderer B calls (`0015ff78`, mdldraw, ...) | 3.0 % | 5.9 % | 4.3 % |
+| collision (`aabb`, `00115940`, ...) | 3.9 % | 1.5 % | 2.4 % |
+
+`func_0015fd20` is the first row with a cut that belongs to this track. It copies each part's bone matrices into its
+mesh chain's op 0 records every frame. natobj=2 draws a native part from its GPU mesh, with the matrices read straight
+from the bone buffer, so for a part drawn natively that copy is never read. The cut is renderer B at the call (step 2):
+try natobj first, and run `func_0015fd20` only for a part that falls back to its chain. natobj's own work (counted under
+`func_0015ff78`, 1-3 %) is small.
+
+## Step 4, eighth: the bone matrices' copy only for a chain (2026-11-22, `natobjfd=1`)
+
+`func_0015ff78` (mdlgs.nostrict.c) copies a part's bone matrices into its mesh chain's op 0 records (`func_0015fd20`)
+in state 1 or 2, then decides in state 4 whether natobj draws the part or the chain is sent. A part natobj draws reads
+its matrices from the bone buffer, so its copy was never read: 6-9 % of the game thread in 0.0.203's profile.
+
+With `natobjfd=1` (default; config `natobjfd=`, host `KH1_HOST_NATOBJFD`), the copy is put off to state 4 and made only
+when natobj does not take the part, right before the chain is sent. This applies only where nothing runs between the
+two states: case 1 has no callback, and case 2 only when it has no `x40` callback (state 3). Everything natobj reads to
+decide and draw (the chain's tags, UNPACK words, records' shapes, op 0 bone numbers, the VU's program) is unchanged by
+the copy. natvb's hash skips the matrix bodies for the chain path.
+
+Host A/B (island route, natvb13=2, natobj=2): **0 of 140 digests differ**; 50,916 copies left out, 261 made late (the
+parts that went on their chains). Log line: `[O4] natobjfd`.
+
+Vita, 0.0.205 (normal build, ~10 min: Destiny Islands, the Darkside fight, Traverse Town), against 0.0.203 (the
+profiling build, same route), per 2 s window:
+
+| room | fps 203 → 205 | game code ms | game waiting for the GS worker ms | GS worker busy ms |
+|------|---------------|--------------|------------------------------------|-------------------|
+| w1r5 (island) | 29.6 → 28.9 | 1213 → 874 | 10 → 121 | 967 → 858 |
+| w1r7 | 24.6 → 24.8 | 639 → 503 | 383 → 424 | 582 → 548 |
+| w1r8 (Darkside) | 16.7 → 17.6 | 881 → 672 | 903 → 1132 | 1956 → 1959 |
+| w3r0 (Traverse Town) | 27.6 → 28.8 | 1388 → 1070 | 84 → 123 | 1004 → 1007 |
+
+891,848 copies were left out and 25,618 made late (2.8 %). There were no frozen windows, no stalled lines and 0 failed
+creations. Some of the drop in game code is the 0.0.203 sampler's own cost. The game thread is no longer what limits
+these rooms. w1r5 and w3r0 now spend most of their spare time in the vblank wait, close to the 30 fps cap.
+
+w1r8 is limited by the GS worker, which is busy for the whole window. `w_native_dir` alone takes ~1,350 ms
+(~6,000 ops, ~220 µs each) there, against ~37 µs an op in Traverse Town. 0.0.203 shows the same, so this is not new.
+The cause inside `nat_direct` (`prim_state`, objtex's `kh1_gsmem_ot_sync`, `nat_flush`, `kh1_recq_put`) has not been
+measured.
+
+## w_native_dir's parts, measured (2026-11-22, `ndtime=1`, a measuring build for the Darkside room)
+
+In 0.0.205's w1r8, `w_native_dir` costs ~220 µs an op on the GS worker. A natdirect payload's way through the worker:
+
+- **`nat_one`** (dmawalk.c) calls `kh1_gs_native_sum`:
+  - the PRE's PRIM write;
+  - `gs_native_n`, which runs `gs_find` (the draw's key) and then `kh1_gsmem_draw_n` (GS memory's targets: `draw_into` when the registers changed since the last draw).
+- **`nat_direct`** (pipes.c) then does:
+  - `nat_flush` of an open op;
+  - `prim_state`, which does objtex's waiting uploads (`kh1_gsmem_ot_sync`), a new state op when the registers moved, and the texture lookup;
+  - `kh1_recq_put` of `r_nat_dir`.
+
+`ndtime=1` (default in this build; config `ndtime=`) times 1 payload in 4 through these parts (gsregs.h `kh1_ndt`,
+`KH1_NDT_*`). The Vita's `ndtime=1:` line prints ms ×4 a window:
+- every part's time;
+- how often GS memory's targets were found again;
+- the open ops ended;
+- objtex waits done;
+- new state ops;
+- texture lookups.
+
+The host prints a `kh1-host: ndtime:` total. The timing changes no output.
+
+**0.0.206 on the Vita (2026-11-23, the Darkside fight).** In w1r8 (130 windows, 17.0 fps), `w_native_dir`'s timed
+payloads come to ~1,470 ms a window, and 1,380 of it is `prim_state`. None of that is a state op (30), a texture lookup
+(33) or objtex's waiting uploads (0). It is objtex's bind of a texture from the model's file (`ot_bind`, the early
+return before the lookup's timer). The `objtex=1` line puts the binds at 4,688 a window and 1,296 ms, **276 µs a
+bind**, against 17-33 µs in the other rooms. Only 58 textures were built in the whole fight, so the cost is not the
+decode. It is the key (`ot_key`: the picture's sample and each patch's whole-bytes hash) or the lookup or the palette's
+hash. The other parts are small: GS memory's targets 8, `gs_find` 25, the op put 13.
+
+The working guess is that the frame's sample memo (`ot_smp`, 64 slots) is too small for this fight's textures and
+patches, so they are hashed again within a frame. `otsmp=1` (0.0.207's default; config `otsmp=`, host
+`KH1_HOST_OTSMP`) gives it 1024 slots with the same rule (per pointer, size and frame). The `otsmp=` line splits the
+binds' time:
+- the key;
+- the cache's lookup;
+- the palette;
+- the ops put;
+- the samples asked and hashed, and the KiB hashed whole;
+- the patches keyed.
+
+**0.0.207 (2026-11-23, the Darkside fight again).** `otsmp=1` did not help: w1r8 is still at 17.0 fps and 270 µs a
+bind. The split shows why. The key costs 21 ms a window and the palette 36, but the texture cache's
+`kh1_texcache_get_key` costs **1,203 ms**, ~254 µs a bind. Only 58 textures are built in the whole fight, so most of
+those binds miss their key and then find an entry by its bytes. That path fills the whole texture from the file,
+hashes it and compares it with the entry. An entry holds one source key (`skey`). Two sources with the same texels
+take the entry in turn, so each bind of the other source pays that full path again.
+
+`otalias=1` (0.0.208's default; config `otalias=`, host `KH1_HOST_OTALIAS`) keeps the key an entry gives up as an
+alias. The table is `kalias`, direct-mapped by `sidx_of`. Each alias holds the slot and the slot's generation then
+(`sgen`, one more at each drop). It is checked before the slot scan, so a source seen once is found again without the
+fill. An alias is as trusted as the entry's own key: the same key, and a slot not dropped since. The `otsmp=` line now
+counts the lookups by path:
+- the key's index;
+- an alias;
+- the slot scan;
+- an entry's bytes, split by how its key differed (the address only, the sample only, or more);
+- a decode.
+
+If the binds that fall to the bytes path differ in their sample, two sources are not the cause. The fight's
+textures are then rewritten by the game, and the alias will not help.
+
+**0.0.208 (2026-11-23): fixed.** w1r8 now runs at 28.0 fps averaged over 75 windows, transitions included, against
+17.0. A bind costs 16 µs, not 270, and the binds' time fell from 1,296 to 123 ms a window, at 7,721 binds against
+4,728. The GS worker is busy 1,388 ms a window, not 1,988, and the game waits for it 195 ms, not 1,157. Lookups in
+w1r8, per window:
+- 7,102 by the key's index;
+- 517 by an alias;
+- 100 by the slot scan;
+- 1 by an entry's bytes;
+- 1 by a decode.
+
+Aliases also answer in other rooms (w1r5 151, w1r7 191, w3r0 66 a window): any scene where two of renderer B's
+sources hold the same texels.
+
+## Step 2, the rest (2026-11-23, `natobjvu=1`)
+
+Step 2 is mostly in place already. `func_0015ff78`'s state 4 calls natobj at the game's call, and a part natobj draws
+never has its chain sent. Since `natobjfd`, its bone matrices are not copied either, and the header and the program are
+step 3's. In 0.0.208's log, renderer B's VIF1 sends per window are header 0, program 0 and mesh 0-120 (12-30 ms). That
+mesh remainder is the `[O4]` line's "not a P18 / P11 / P15 part".
+
+A new `[O4] not a native part` line splits that count by reason. On the host's island route, all 217 are parts whose
+program is not noted (`e->prog` 0). natobj learns a part's program only from a walked chain that matches it
+(`kh1_natobj_chain`). Until then the part goes on its chain. The Vita's `[O3] chains` line shows ~120 chains a window
+"no part at that address", parts whose chain never matches, so they stay on the walk.
+
+With `natobjvu=1` (default; config `natobjvu=`, host `KH1_HOST_NATOBJVU`), such a part takes the program the VU is at
+when it is drawn, the one the model's program step (state 1) set up for its chain. The program must suit the part's
+kind: 13 for a skinned part, 10 for a shadow, 18 / 11 / 15 otherwise.
+
+Host results:
+- The refusals go from 217 to 0, and 57 parts take the VU's program.
+- The check (`natobjvu=0`): a refused part's VU program equalled the program its chain noted later in **52 of 52**.
+- The digests differ from frame 3,150 (78 of 140), where those parts first draw natively instead of walked: by design,
+  as every natobj part's payload differs from its chain's.
+- Selftest PASS.
+
+The Vita is the check: the picture by eye, the `[O4]` lines, and renderer B's mesh sends at ~0.
+
+**0.0.209 on the Vita (2026-11-23, Traverse Town).** The build was fine: Traverse Town ran at 28-29 fps in w3r0 / w3r1
+and 24.9 in w3r2's active windows, with no error line. A ~6 min stretch with no pictures was the owner's pause.
+`natobjvu` barely acted there (<1 part a window). The ~100 refused parts a window are another case, "no table entry":
+parts the model hook (host/ovr/mdl.c `func_001606d0`, `kh1_natobj_model`) never listed. The `[O3] chains` line shows
+~118 a window "no part at that address".
+
+So `natobjvu=1` now also reads such a part at the draw. Table registration is factored into `no_add`, shared with the
+model hook. The part's flags come from the call (bit 1, P10's layout) and from the VU's program (13: skinned), and the
+program must suit them. The part reader decides as for any listed part: one it refuses stays on its chain as "plan not
+ok". The `[O4] not a native part` line counts the parts read at the draw.
+
+The host's route has no such part (0 read), so its digests are those of the build before: 0 of 140 differ. Selftest
+PASS. VPK 0.0.210 is the check.
+
+**0.0.210 on the Vita (2026-11-23, Traverse Town).** Refusals for no program or no table entry are 0 in every room, and
+so are the `[O3]` chains with "no part at that address". The parts read at the draw are few: they are read once, then
+found. Renderer B's mesh sends are now 4-8 a window in w3r0 / w3r1 / w3r10. In the Second District (w3r2) they average
+91 a window (24 ms), and they come from one cause: **the mesh reserve full**. In those windows 300-530 parts went on
+their chains as "reserve full", with ~100 meshes rebuilt (40-60 ms) and 10-25 resets. In the same windows natvb used only
+6-8 MiB of its 24 MiB arena.
+
+Fix: `natobjmb` defaults to **8** (was 5), and the rule allows at most a third of the arena (was a quarter). This is
+the same 24 MiB arena with no new memory. natmap keeps 4 MiB and natvb's ring 12 MiB.
+
+**0.0.211 (2026-11-23): the new default never took.** The Vita's config.txt still held `natobjmb=5`, left from the
+0.0.194 trial, so the log shows the reserve at 5120 KiB. The figures match 0.0.210: in the Second District the reserve
+fills about every 3-4 windows. Each fill sends 300-450 parts on their chains until the GPU is past the reserve's stubs,
+and the meshes are then built again. The line was removed from the config (backup `config.txt.bak-natobjmb`). The same
+0.0.211 build is the test, with no rebuild needed.
+
+**0.0.211 again, with the 8 MiB reserve (2026-11-23).** Second District (w3r2), against 0.0.210, per window:
+
+| | 0.0.210 | 0.0.211 |
+|---|---|---|
+| fps | 23.8 | 25.3 |
+| parts sent for "reserve full" | 90 | 37 |
+| meshes built | 28 (13 ms) | 16 (7 ms) |
+| renderer B's mesh sends | 91 (24 ms) | 38 (7 ms) |
+
+The reserve still fills now and then. Its use averages ~5 MiB of 8, and the parts are many: ~3,600 drawn natively a
+window. There were no failed creations, and CDRAM's lowest free point was ~1.5 MiB. The room's next limit is the GS
+worker: the game waits ~625 ms a window for it.
+
+## What is left of channel 1 (2026-11-23, 0.0.208 / 0.0.211 logs)
+
+Per 2 s window. Senders were named with `addr2line` at 0.0.211's offset of 0x70000. 0.0.205's was 0x7b000, so the
+offset changes per build.
+
+| sender | what it sends | how it goes today | cost |
+| --- | --- | --- | --- |
+| map grid chains P0 / P3 | cells | natmap at the chain's send (`natmapcall=2`, `natmapop`), none walked | P0 34-111 ms, P3 4-76 ms: natmap's own work (lookups, hand-over), not a walk |
+| renderer B mesh | parts | natobj at the call; what is left is the reserve's refills | 1-25 ms, 9-159 sends |
+| `func_00106b98` (renderer A's draw-list node) | far mesh blocks and lone programs | taken at the send since 2026-11-19 (`raset=1`): the set-up owed with its state from the game's data, the block drawn by natfar | 20-37 ms, 150-307 sends: raset's parse, natfar's checks and hand-over |
+| `func_00127500` / `func_001274c8` (shadows) | set-ups, END blocks | taken at the send: raset's set-up, END blocks drawn from their words (`natp1call`) | 3-23 ms, 100-500 sends |
+| `func_00106e18` | small | walked | ~2 ms, ~48 sends |
+
+The game thread's cost still walked on channel 1 is ~25-50 ms a window, against a 2,000 ms window. Its share is ~1-2.5 %
+of the game thread.
+
+**Correction, the same day.** Renderer A and the shadows are not walked: since `raset=1` / `natp1call=1` (2026-11-19)
+both are taken at their send (dmawalk.c `ra_send`, `p1_send`). The rows above are their native work. What still runs
+on the VU model is small. Every owed set-up is still paid (`raset=1`: owed = paid in every room), so the set-up program
+runs on the VU before the next send that reads its state. A few runs come from refusals.
+
+VU programs in all, per window: 10-15 ms in Traverse Town (0.0.211) and 9-28 ms on the island (0.0.208):
+- P4 / P1 / P2 set-ups: ~4-9 ms;
+- P18 / P13 / P11 runs of refused parts: up to ~20 ms.
+
+Step 5 would drop that and the model with it. It would need every pay skipped (the drop rule, which diverged in 78 of
+140 host digests on 2026-11-19) and a native form for every rare sender (effects P6-P8, Gummi, HUD), with no fallback
+left. That is ~1 % of the game thread, against the risk of losing the safety net. Steps 1-4 are done: every sender with
+a measured cost is taken at its send.
+
+**Decision (2026-11-23, the owner).** The walk and the VIF1 / VU1 model are not retired. Every native path stays on by
+default. The walk stays as the fallback, used only for the exceptions: refused parts, rare senders, and the owed
+set-ups' pays. Step 5 is not planned.
