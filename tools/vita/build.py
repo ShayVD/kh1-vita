@@ -372,6 +372,31 @@ def allow_no_gummi():
     return os.environ.get("KH1_ALLOW_NO_GUMMI", "") not in ("", "0")
 
 
+def run_by_build_vpk():
+    """scripts/build_vpk.py runs this script with KH1_VITA_DEPS and KH1_APP_VER both set, after it has checked
+    wm.x / gb.x itself (#265): this script does not check them a second time then (#283)."""
+    return bool(os.environ.get("KH1_VITA_DEPS")) and bool(os.environ.get("KH1_APP_VER"))
+
+
+def check_gummi_overlays(name):
+    """Stop an English build without wm.x / gb.x unless KH1_ALLOW_NO_GUMMI=1 (#282 for --linux-arm, #283 for the
+    Vita when this script runs on its own).  The PT-BR flow has them in out/overlays; build_vpk.py checks its own."""
+    if os.environ.get("KH1_LANG") == "ptbr" or (name == "vita" and run_by_build_vpk()):
+        return
+    ovl_dir, lost = gummi_overlays_missing()
+    if not lost:
+        return
+    detail = ("%s not in %s ($KH1_OVERLAYS, or out/overlays): the Gummi engine's VU1 programs would run on "
+              "the interpreter (\"no translated program\"; Gummi profiles and digests from this build are "
+              "wrong)" % (" / ".join(lost), os.path.relpath(ovl_dir, ROOT)))
+    if not allow_no_gummi():
+        sys.exit("%s: Error: %s. Copy your disc's wm.x and gb.x there (or set KH1_OVERLAYS to a folder with "
+                 "them%s; docs/vita-build.md \"Build\"), or set KH1_ALLOW_NO_GUMMI=1 to build without the Gummi "
+                 "programs as C" % (name, detail, "" if name == "linux-arm" else
+                                     ", or build with `make vpk KH1_ISO=/path/to/en.iso`, which extracts them"))
+    print("%s: Warning (KH1_ALLOW_NO_GUMMI): %s" % (name, detail), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--linux-arm", action="store_true", help="build out/armlinux/kh1-arm for qemu-arm instead")
@@ -389,19 +414,9 @@ def main():
     name = "linux-arm" if a.linux_arm else "vita"
     # 2026-11-23 (#282): an English --linux-arm build without wm.x / gb.x ran the Gummi programs on the interpreter
     # without a word ("no translated program"), so #277's Gummi profile and digests from it were wrong.  Stop, as
-    # scripts/build_vpk.py does for the VPK (#265), unless KH1_ALLOW_NO_GUMMI=1.  (The Vita build gets its overlays
-    # from build_vpk.py, which checks them itself; the PT-BR flow has them in out/overlays.)
-    if name == "linux-arm" and os.environ.get("KH1_LANG") != "ptbr":
-        ovl_dir, lost = gummi_overlays_missing()
-        if lost:
-            detail = ("%s not in %s ($KH1_OVERLAYS, or out/overlays): the Gummi engine's VU1 programs would run on "
-                      "the interpreter (\"no translated program\"; Gummi profiles and digests from this build are "
-                      "wrong)" % (" / ".join(lost), os.path.relpath(ovl_dir, ROOT)))
-            if not allow_no_gummi():
-                sys.exit("linux-arm: Error: %s. Copy your disc's wm.x and gb.x there (or set KH1_OVERLAYS to a "
-                         "folder with them; docs/vita-build.md \"Build\"), or set KH1_ALLOW_NO_GUMMI=1 to build "
-                         "without the Gummi programs as C" % detail)
-            print("linux-arm: Warning (KH1_ALLOW_NO_GUMMI): " + detail, flush=True)
+    # scripts/build_vpk.py does for the VPK (#265), unless KH1_ALLOW_NO_GUMMI=1.  #283: the Vita build too when this
+    # script runs on its own (not under build_vpk.py, which checks them itself).
+    check_gummi_overlays(name)
     t = TARGETS[name]
     b = tool_prefix(name)
     cc = b + t["prefix"] + "gcc"
@@ -412,15 +427,17 @@ def main():
     # 2026-11-01: three VPKs in a row (natchain, pendgpu, main 9a95cf9) were built without LIBSSL.IRX in the repo
     # root, so their sound driver ran on the MIPS interpreter (~0.8 s of a core more per 2 s window) and nobody
     # noticed until a Vita log was read.  The translations are now required unless asked for otherwise.
-    missing = translations_missing() if name == "vita" else []
+    # 2026-11-23 (#283): --linux-arm too, whose profiles and digests are as wrong without them.
+    missing = translations_missing()
     if missing:
         for m in missing:
-            print("vita: " + m)
+            print("%s: %s" % (name, m))
         if not (a.allow_interpreter or os.environ.get("KH1_VITA_ALLOW_INTERP") == "1"):
-            sys.exit("vita: refusing to build a slow VPK; copy the file(s) above into the repo root, or pass "
-                     "--allow-interpreter (docs/vita-build.md \"The sound's driver as C\")")
-        print("vita: " + "!" * 60 + "\nvita: building WITHOUT the translation(s) above (--allow-interpreter)\n"
-              "vita: " + "!" * 60)
+            sys.exit("%s: refusing to build a slow %s; copy the file(s) above into the repo root, or pass "
+                     "--allow-interpreter (docs/vita-build.md \"The sound's driver as C\")"
+                     % (name, "VPK" if name == "vita" else "kh1-arm"))
+        print("%s: %s\n%s: building WITHOUT the translation(s) above (--allow-interpreter)\n%s: %s"
+              % (name, "!" * 60, name, name, "!" * 60))
 
     deps = os.environ.get("KH1_VITA_DEPS")
     if deps and name == "vita":

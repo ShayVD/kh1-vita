@@ -64,6 +64,15 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
    threads' `GSQ` / `GPUQ` / `RECQ`): `KH1_HOST_VITALIKE=1` alone draws no Gummi batch (`natgummivb=1: 0 Gummi
    batches`), so a profile of that run is meaningless (docs/gummi-flight-profile.md, #277).
 
+   Since 2026-11-23 (#283) `tools/vita/build.py` run on its own for the Vita (`python3 -I tools/vita/build.py`,
+   without scripts/build_vpk.py; `make vita` goes through `make vpk`) checks wm.x / gb.x the same way: it stops
+   before it compiles, or warns with `KH1_ALLOW_NO_GUMMI=1`. Under build_vpk.py, which checks them itself, it
+   doesn't check again: build_vpk.py always sets `KH1_VITA_DEPS` and `KH1_APP_VER`, and build.py skips the check
+   when both are set. The `--linux-arm` build now also requires `SLPS_251.98` and `LIBSSL.IRX` in the repo root,
+   as the Vita build has since 2026-11-01: without them every VU1 program (Gummi included) and the sound driver
+   ran on the interpreter. It stops with `linux-arm: refusing to build a slow kh1-arm`; `--allow-interpreter`
+   (or `KH1_VITA_ALLOW_INTERP=1`) builds anyway, with a warning.
+
 ## Run (on a Vita with HENkaku / Ensō, or Vita3K)
 
 1. Install out/vita/kh1-decomp.vpk with VitaShell (title id KHDC00001, "Kingdom Hearts (kh1-decomp)").
