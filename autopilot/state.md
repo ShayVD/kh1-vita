@@ -24,7 +24,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-b3870.md"
       ],
       "attempt": 1,
-      "last_commit_at": "2026-11-23T02:50:47Z"
+      "last_commit_at": "2026-11-23T02:50:47Z",
+      "reported": true,
+      "gated": true
     }
   ],
   "last_good": "25e28b2d871abf5617dc7178e1c35f103fbd043e",
