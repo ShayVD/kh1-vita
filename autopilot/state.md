@@ -11,17 +11,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 283,
-      "branch": "auto/283-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-283",
+      "issue": 278,
+      "branch": "auto/278-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-278",
       "pids": [],
-      "started_at": "2026-11-23T06:00:18Z",
+      "started_at": "2026-11-23T06:55:32Z",
       "files": [
-        "tools/vita/build.py",
-        "docs/vita-build.md"
+        "host/port/vu1_draw.h",
+        "host/vita/main.c",
+        "host/null/main.c",
+        "docs/tt-room10-walks.md"
       ],
       "attempt": 1,
-      "last_commit_at": "2026-11-23T06:09:23Z"
+      "last_commit_at": "2026-11-23T07:15:03Z"
     }
   ],
   "last_good": "5d391d1d37a5922e021d33a47fccbb808d8820e1",
@@ -231,6 +233,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "default_taken": "kept on until #284 says how wide the loss is and a console check confirms it",
       "switch": "b3870gpu=0",
       "at": "2026-11-23"
+    },
+    {
+      "question": "b3870gpu=1 / b3870tri=1: #284 found Vita3K draws none of the GPU path (KH1_VERT_PPP) draws, so the picture losses are most likely Vita3K-only. Confirm on the console?",
+      "default_taken": "b3870gpu stays on; b3870tri stays off until a console check shows the pedestal effects with b3870tri=1",
+      "switch": "b3870gpu=0 / b3870tri=1",
+      "console_check": "di route holds 5400/5520/5640/5760 and dj (goto=5,2,6) holds 3480/3600/3720/3840: b3870gpu=0, b3870gpu=1, b3870gpu=1 b3870tri=1",
+      "at": "2026-11-23"
     }
   ],
   "attempts": {
@@ -255,7 +264,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 55,
+    "branch": "autopilot-batch-55",
+    "issues": [
+      283,
+      284
+    ],
+    "sha": "584bb9a9",
+    "started_at": "2026-11-23T08:28:51Z"
+  },
   "external": [
     164
   ],
