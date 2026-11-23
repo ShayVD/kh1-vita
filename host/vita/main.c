@@ -507,9 +507,10 @@
  *                             vertex (L x (n', 1)) times it, with L and the light rows once a hit (natdraw.c
  *                             kh1_natvbgum_cb, shadergen.c "#279", docs/gummi-flight-profile.md candidate 2); only an
  *                             entry the form gives fewer matrices (3 colour blocks or more), the rest #198's form
- *       gumcbfit=0            #279: a compact hit at gumhome's homes (spaced by #198's form's matrices): 0, the
- *                             default, its own matrices, the rest of its home a gap; 1 padded with 0 matrices to the
- *                             home's size; 2 at home 0 always (natdraw.c kh1_natvbgum_cbfit, the Vita3K A/B)
+ *       gumcbfit=1            #279: a compact hit at gumhome's homes (spaced by #198's form's matrices): 1, the
+ *                             default, padded with 0 matrices to the home's size; 0 its own matrices, the rest of its
+ *                             home a gap (Vita3K drew the Gummi flight's 7,650 broken); 2 at home 0 always (natdraw.c
+ *                             kh1_natvbgum_cbfit)
  *       gumtex=1              #208, profiling (off by default): the watchdog's `gumtex=1:` line, the Gummi's native ops by
  *                             draw state a window: state changes between them, distinct states and textures a frame,
  *                             and what an exact reorder of the opaque ones could save (pipes.c gt_op;
@@ -5365,7 +5366,7 @@ static void config_key(char *line, char *v, void *user) {
         extern int kh1_natvbgum_cb;
         kh1_natvbgum_cb = atoi(v) != 0;
     }
-    else if (strcmp(line, "gumcbfit") == 0) { /* #279: a compact hit at gumhome's homes: 1 padded, 2 home 0 (natdraw.c) */
+    else if (strcmp(line, "gumcbfit") == 0) { /* #279: a compact hit at gumhome's homes: 1 padded (the default), 0 a gap, 2 home 0 */
         extern int kh1_natvbgum_cbfit;
         kh1_natvbgum_cbfit = atoi(v) & 3;
     }

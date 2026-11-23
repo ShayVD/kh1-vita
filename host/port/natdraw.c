@@ -2050,9 +2050,12 @@ int kh1_natvbgum_more = 3; /* (#279: 3 the default again, with gumcb's compact m
  * multiplier, nd_gum's own order.  0: a colour block a matrix, made on the CPU (#198's form, as before) */
 int kh1_natvbgum_cb = 1;
 /* #279 (config gumcbfit=, host KH1_HOST_GUMCBFIT): how a compact hit sits at gumhome's homes, spaced by #198's form's
- * matrices (hs, kh1_natvbgum_at).  0: it hands over its own matrices, the rest of its home a gap; 1: padded with 0
- * matrices to hs, so a joined draw's matrices have no gap; 2: at home 0 always (no copies, no joins across homes) */
-int kh1_natvbgum_cbfit = 0;
+ * matrices (hs, kh1_natvbgum_at).  1, the default: padded with 0 matrices to hs (vu1_draw.h ndg_hit), so a draw joined
+ * across homes has no gap in its matrices; 0: it hands over its own matrices, the rest of its home a gap; 2: at home 0
+ * always (no copies, no joins across homes).  Vita3K's gummi route under natvbreb=0 gumhome=-8 (#287's comparison)
+ * drew frame 7,650 broken with 0 (stretched flat triangles over the scene, the ship gone) and right with 1 and 2, as
+ * the base build (runtime/autopilot/runs/auto-279-2/); the host's checks pass with all three */
+int kh1_natvbgum_cbfit = 1;
 /* (an entry of shape ncbw, its low 16 bits, in the compact form: gumcb=1 and fewer matrices than #198's form; so 3
  * colour blocks at least.  An entry of one or two blocks keeps #198's form: no fewer matrices, and in the compact form
  * the most hit entries (one block, 3 matrices against 4) took other homes than #198's, so gumhome's copies moved every
