@@ -348,8 +348,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "feat/autopilot-phase8-batches50-62",
       "head": "177691eb",
       "batches": "50-62",
-      "state": "open",
-      "opened_at": "2026-11-23T20:26:09Z"
+      "state": "merged",
+      "opened_at": "2026-11-23T20:26:09Z",
+      "merged_at": "2026-11-23T22:13:57Z",
+      "merge_commit": "459a4517"
     }
   ],
   "notes_kit": [
