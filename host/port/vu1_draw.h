@@ -1723,6 +1723,8 @@ u32 kh1_vu1_nd_gum3, kh1_vu1_nd_gum3_back[4]; /* drawn; given back: routines, co
 int kh1_vu1_gumparts;
 u32 kh1_vu1_gum_us[5], kh1_vu1_gum_n[5], kh1_vu1_gum_hqw;
 extern int kh1_natvbgum_more; /* #198 (natdraw.c; NDG_MORE below) */
+extern int kh1_natvbgum_cb;   /* #279 (natdraw.c: gumcb, the compact colour blocks) */
+u32 kh1_natvbgum_nmat(u32 ncbw);
 extern u32 kh1_natvbgum_more_n[6];
 void kh1_natvbgum_more_env(void);
 static u32 ndg_psmp, ndg_pt;
@@ -1948,9 +1950,11 @@ static int ndg_more_done;
 #define NDG_MORE_BLKS() (NDG_MORE() & 2)   /* (bit 1: more than 30 colour blocks) */
 /* the matrices of colour blocks and scroll rows an entry may have: natmats - 2 with #198 (30 at least, as before), else
  * 30 as before */
+static u32 ndg_mlim(void) { return kh1_nat_mats < KH1_NAT_MATS ? kh1_nat_mats : KH1_NAT_MATS; }
 static u32 ndg_blim(void) {
-    u32 m = kh1_nat_mats < KH1_NAT_MATS ? kh1_nat_mats : KH1_NAT_MATS;
-    return NDG_MORE_BLKS() && m > KH1_GUM_BLKS + 2 ? m - 2 : KH1_GUM_BLKS;
+    u32 m = ndg_mlim(), more = NDG_MORE_BLKS(); /* (NDG_MORE first: the host's switches read) */
+    if (kh1_natvbgum_cb) return more ? NDG_BLKS : KH1_GUM_BLKS; /* (#279: a row each; the matrices: nd_gum's learn) */
+    return more && m > KH1_GUM_BLKS + 2 ? m - 2 : KH1_GUM_BLKS;
 }
 static u32 ndg_lv[NDG_LV][8], ndg_lrec[NDG_LR][4], ndg_litem[NDG_LI], ndg_lkq[NDG_LI][4], ndg_lnrm[64][4],
     ndg_lblk[NDG_BLKS + NDG_LS], ndg_lsl[NDG_LS];
@@ -2175,6 +2179,7 @@ static u32 ndg_kvf[12][4], ndg_kvok, ndg_kgen = 1, ndg_kb[KH1_NAT_MATS][5], ndg_
 static u32 ndg_vc[1 << NDG_VCB][21];
 static f32 ndg_km9[4][4], ndg_ka3, ndg_kw12;
 static u32 ndg_mtc[KH1_NAT_MATS][4][4]; /* (check mode: the whole matrices) */
+static const u32 ndg_zero48[12];
 static u32 ndg_mats_keep(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     u32 k, j, b, ncb = ncbw & 0xFF, ns = ncbw >> 8 & 0xFF, v0 = ndg_ver, nk = 0;
     if (!ndg_kvok || memcmp(ndg_kvf, vf[1], sizeof ndg_kvf)) {
@@ -2257,9 +2262,121 @@ static u32 ndg_mats_keep(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     if (ndg_ver == v0) kh1_vu1_gh_n[1]++;
     return 2 + ncb + (ns + 3) / 4;
 }
+/* #279 (gumcb=1, natdraw.c kh1_natvbgum_cb): the compact form's matrices into mt: 0 vf01-04, 1 the light rows, 2 the
+ * colour matrix L (row k < 3: vf09-12's k-th lanes, the last times max(vf08.w, 0); row 3: 0, 0, 0, vf12.w), then each
+ * block's multiplier a row (block b u_m[12 + b], the last matrix's rows past ncb 0), then a matrix a scroll slot (row 0:
+ * sx, sy, as nd_gum reads them; rows 1-3 0): 3 + ceil(ncb / 4) + ns, or 0 as ndg_mats_full.  No 4 x 4 product a block:
+ * a block is its multiplier's four lanes (fin), tested as before (each lane >= 0, vf12.w x w >= 0).  keep (gumhand):
+ * matrices 0-2 kept while vf01-12 are (ndg_kvf), each row written only where it changed, ndg_ver moved when one did */
+static u32 ndg_mats_cb(u32 base, int c1, const u32 *blk, u32 ncbw, int vq, u32 (*mt)[4][4], int keep) {
+    u32 k, j, b, ncb = ncbw & 0xFF, ns = ncbw >> 8 & 0xFF, nbm = (ncb + 3) / 4, nk = 0, r[4];
+    u32 *rows = mt[3][0];
+    f32 w12;
+    if (!keep || !ndg_kvok || memcmp(ndg_kvf, vf[1], sizeof ndg_kvf)) {
+        f32 m9[4][4], a3;
+        if (keep) {
+            ndg_kvok = 0;
+            ndg_ver++;
+        }
+        for (k = 0; k < 3; k++)
+            if (fin(vf[5 + k][3]) != 0.0f || fin(vf[8][k]) != 0.0f) return 0;
+        for (j = 0; j < 4; j++)
+            for (k = 0; k < 4; k++) {
+                m9[j][k] = fin(vf[9 + j][k]);
+                if (k < 3 && !(m9[j][k] >= 0.0f)) return 0;
+            }
+        a3 = fin(vf[8][3]);
+        if (!(a3 > 0.0f)) a3 = 0.0f;
+        memcpy(mt[0], vf[1], 64);
+        for (k = 0; k < 3; k++) {
+            mt[1][k][0] = fo(fin(vf[5][k]));
+            mt[1][k][1] = fo(fin(vf[6][k]));
+            mt[1][k][2] = fo(fin(vf[7][k]));
+            mt[1][k][3] = 0;
+            for (j = 0; j < 3; j++) mt[2][k][j] = fo(m9[j][k]);
+            mt[2][k][3] = fo(m9[3][k] * a3);
+        }
+        memset(mt[1][3], 0, 16);
+        mt[2][3][0] = mt[2][3][1] = mt[2][3][2] = 0;
+        mt[2][3][3] = fo(m9[3][3]);
+        if (keep) {
+            memcpy(ndg_kvf, vf[1], sizeof ndg_kvf);
+            ndg_kw12 = m9[3][3];
+            ndg_kvok = 1;
+            kh1_vu1_gh_n[4]++;
+        }
+        w12 = m9[3][3];
+    } else
+        w12 = ndg_kw12;
+    for (b = 0; b < ncb; b++) {
+        const u32 *mw = vq ? ndg_vq((c1 ? 992 : base) + blk[b]) : mem[((c1 ? 992 : base) + blk[b]) & (DATA_QW - 1)];
+        f32 m[4];
+        for (k = 0; k < 4; k++) {
+            m[k] = fin(mw[k]);
+            if (!(m[k] >= 0.0f)) return 0;
+            r[k] = fo(m[k]);
+        }
+        if (!(w12 * m[3] >= 0.0f)) return 0;
+        if (!keep) memcpy(rows + 4 * b, r, 16);
+        else if (rows[4 * b] == r[0] && rows[4 * b + 1] == r[1] && rows[4 * b + 2] == r[2] && rows[4 * b + 3] == r[3])
+            nk++;
+        else {
+            memcpy(rows + 4 * b, r, 16);
+            ndg_ver++;
+        }
+    }
+    for (b = ncb; b < 4 * nbm; b++) /* (the last multipliers' matrix: its rows past ncb 0) */
+        if (!keep || rows[4 * b] | rows[4 * b + 1] | rows[4 * b + 2] | rows[4 * b + 3]) {
+            memset(rows + 4 * b, 0, 16);
+            if (keep) ndg_ver++;
+        }
+    if (keep) {
+        kh1_vu1_gh_n[2] += nk;
+        kh1_vu1_gh_n[3] += ncb - nk;
+    }
+    for (j = 0; j < ns; j++) { /* the scroll slots, a matrix each */
+        u32 *sm = mt[3 + nbm + j][0], a = 991 + blk[ncb + j];
+        const u32 *sw = vq ? ndg_vq(a) : mem[a & (DATA_QW - 1)];
+        r[0] = fo(fin(sw[0]));
+        r[1] = fo(fin(sw[1]));
+        if (keep && sm[0] == r[0] && sm[1] == r[1] && !(sm[2] | sm[3]) && !memcmp(sm + 4, ndg_zero48, 48)) continue;
+        memset(sm, 0, 64);
+        sm[0] = r[0];
+        sm[1] = r[1];
+        if (keep) ndg_ver++;
+    }
+    return 3 + nbm + ns;
+}
 static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     u32 n, nc;
     kh1_vu1_gh_n[0]++;
+    if (kh1_natvbgum_cb) { /* #279: the compact form */
+        u32 v0;
+        if (!kh1_vu1_gumhand) {
+            ndg_kvok = 0;
+            ndg_ver++;
+            return ndg_mats_cb(base, c1, blk, ncbw, vq, ndg_mt, 0);
+        }
+        v0 = ndg_ver;
+        n = ndg_mats_cb(base, c1, blk, ncbw, vq, ndg_mt, 1);
+        if (!n) {
+            ndg_kvok = 0;
+            ndg_ver++;
+        } else if (ndg_ver == v0)
+            kh1_vu1_gh_n[1]++;
+        if (kh1_vu1_gumhand == 2) {
+            nc = ndg_mats_cb(base, c1, blk, ncbw, vq, ndg_mtc, 0);
+            kh1_vu1_gh_n[5]++;
+            if (n != nc || (n && memcmp(ndg_mt, ndg_mtc, n * 64))) {
+                if (!kh1_vu1_gh_n[6]++) printf("kh1-vu1: gumhand=2: a Gummi hit's kept matrices differ from the ones made whole\n");
+                if (nc) memcpy(ndg_mt, ndg_mtc, nc * 64);
+                ndg_kvok = 0;
+                ndg_ver++;
+                n = nc;
+            }
+        }
+        return n;
+    }
     if (!kh1_vu1_gumhand) {
         ndg_kvok = 0;
         ndg_ver++;
@@ -3157,7 +3274,8 @@ parse:
         }
     }
     if (nrec) ndg_flush(ob, nrec, rq);
-    if (ndg_lrn && ndg_lncb + (ndg_lns + 3) / 4 > ndg_blim()) { /* (#198: the blocks and the scroll rows' matrices) */
+    if (ndg_lrn && (kh1_natvbgum_cb ? kh1_natvbgum_nmat(ndg_lncb | ndg_lns << 8) > ndg_mlim()
+                                    : ndg_lncb + (ndg_lns + 3) / 4 > ndg_blim())) { /* (#198: the blocks and the scroll rows' matrices) */
         ndg_lrn = 0;
         kh1_natvbgum_not++;
         kh1_natvbgum_notw[3]++;

@@ -759,8 +759,20 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             st(&g, "r6.z", F_DOTM, "r4.z", "r5", 0);
             st(&g, "r6.xyz", F_CLAMP, "r6.xyz", "0.0", "1000000.0");
             st(&g, "r6.w", F_MOV, "1.0", 0, 0);
-            st(&g, "r4.x", F_ROUND, "ci.x", "255.0", "0.5");
-            st(&g, "r4.x", F_MUL, "r4.x", "4.0", 0);
+            /* #279 (natdraw.c kh1_natvbgum_cb, gumcb=1): a Gummi vertex of the compact form, ci.x (X) >= floor(ci.y / 4)
+             * with ci.y (Y) not 0, colours as (L x (n', 1)) times its multiplier row u_m[Y], L the 4 rows at
+             * u_m[4 mi + 8] (nd_gum's order: the lit normal, then the multiplier).  Every other lit vertex (natvb12's,
+             * natobj's, gumcb=0's Gummi: Y 0, or a scroll row past X's matrix) reads its colour block at u_m[4 X] and
+             * a multiplier of 1 (the lerps by 0 leave it as it was).  r3.x the form (1 compact), r3.z X, r3.w Y */
+            st(&g, "r3.z", F_ROUND, "ci.x", "255.0", "0.5");
+            st(&g, "r3.w", F_ROUND, "ci.y", "255.0", "0.5");
+            st(&g, "r4.x", F_FLOORMUL, "r3.w", "0.25", 0);
+            st(&g, "r3.x", F_STEP, "r4.x", "r3.z", 0);
+            st(&g, "r4.y", F_STEP, "1.0", "r3.w", 0);
+            st(&g, "r3.x", F_MUL, "r3.x", "r4.y", 0);
+            st(&g, "r4.y", F_ADD, "r1.x", "8.0", 0);
+            st(&g, "r4.x", F_MUL, "r3.z", "4.0", 0);
+            st(&g, "r4.x", F_LERP, "r4.x", "r4.y", "r3.x");
             st(&g, "r4.y", F_ADD, "r4.x", "1.0", 0);
             st(&g, "r4.z", F_ADD, "r4.x", "2.0", 0);
             st(&g, "r4.w", F_ADD, "r4.x", "3.0", 0);
@@ -768,6 +780,25 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             st(&g, "r7.y", F_DOTM, "r4.y", "r6", 0);
             st(&g, "r7.z", F_DOTM, "r4.z", "r6", 0);
             st(&g, "r7.w", F_DOTM, "r4.w", "r6", 0);
+            st(&g, "r0.x", F_MOV, "1.0", 0, 0);
+            st(&g, "r0.y", F_MOV, "0.0", 0, 0);
+            st(&g, "r0.z", F_MOV, "0.0", 0, 0);
+            st(&g, "r0.w", F_MOV, "0.0", 0, 0);
+            st(&g, "r5.x", F_DOTM, "r3.w", "r0", 0);
+            st(&g, "r0.x", F_MOV, "0.0", 0, 0);
+            st(&g, "r0.y", F_MOV, "1.0", 0, 0);
+            st(&g, "r5.y", F_DOTM, "r3.w", "r0", 0);
+            st(&g, "r0.y", F_MOV, "0.0", 0, 0);
+            st(&g, "r0.z", F_MOV, "1.0", 0, 0);
+            st(&g, "r5.z", F_DOTM, "r3.w", "r0", 0);
+            st(&g, "r0.z", F_MOV, "0.0", 0, 0);
+            st(&g, "r0.w", F_MOV, "1.0", 0, 0);
+            st(&g, "r5.w", F_DOTM, "r3.w", "r0", 0);
+            st(&g, "r0.x", F_MOV, "1.0", 0, 0);
+            st(&g, "r0.y", F_MOV, "1.0", 0, 0);
+            st(&g, "r0.z", F_MOV, "1.0", 0, 0);
+            st(&g, "r5", F_LERP, "r0", "r5", "r3.x");
+            st(&g, "r7", F_MUL, "r7", "r5", 0);
             st(&g, "r7", F_CLAMP, "r7", "0.0", "255.0");
             st(&g, "r7", F_FLOORMUL, "r7", "1.0", 0);
             st(&g, "r7", F_DIV, "r7", "255.0", 0);
@@ -795,7 +826,17 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             /* #198 (natdraw.c natvbgum, docs/tt-room10-walks.md "#198"): a Gummi vertex's UV scroll, ST plus u_m[ci.y].xy
              * where ci.y (pad[2]) is not 0 (a scroll row after the entry's colour blocks); 0, every other lit vertex's
              * (natvb12's, natobj's), adds nothing (the row read is weighted by 0) */
-            st(&g, "r1.y", F_ROUND, "ci.y", "255.0", "0.5");
+            /* #279: the compact form's scroll slot (X past floor(Y / 4): its matrix's row 0, u_m[4 X]); the old form's
+             * row Y (the lerps by r3.x 0 leave it as it was) */
+            st(&g, "r1.y", F_MUL, "r3.z", "4.0", 0);
+            st(&g, "r1.y", F_LERP, "r3.w", "r1.y", "r3.x");
+            st(&g, "r5.x", F_FLOORMUL, "r3.w", "0.25", 0);
+            st(&g, "r5.x", F_ADD, "r5.x", "1.0", 0);
+            st(&g, "r5.x", F_STEP, "r5.x", "r3.z", 0);
+            st(&g, "r5.y", F_MOV, "1.0", 0, 0);
+            st(&g, "r5.x", F_LERP, "r5.y", "r5.x", "r3.x");
+            st(&g, "r5.y", F_STEP, "1.0", "r3.w", 0);
+            st(&g, "r5.x", F_MUL, "r5.x", "r5.y", 0);
             st(&g, "r0.x", F_MOV, "1.0", 0, 0);
             st(&g, "r0.y", F_MOV, "0.0", 0, 0);
             st(&g, "r0.z", F_MOV, "0.0", 0, 0);
@@ -804,8 +845,7 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             st(&g, "r0.x", F_MOV, "0.0", 0, 0);
             st(&g, "r0.y", F_MOV, "1.0", 0, 0);
             st(&g, "r1.w", F_DOTM, "r1.y", "r0", 0);
-            st(&g, "r0.z", F_STEP, "1.0", "r1.y", 0);
-            st(&g, "r1.zw", F_MUL, "r1.zw", "r0.z", 0);
+            st(&g, "r1.zw", F_MUL, "r1.zw", "r5.x", 0);
             st(&g, "r1.zw", F_ADD, "tc.xy", "r1.zw", 0);
             tcv = "r1.zw";
         }
