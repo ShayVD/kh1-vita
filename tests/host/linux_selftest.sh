@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # The Linux selftest (#262): `make test` in the kh1-host-test container (docs/host-container.md) with a time limit
 # that ends the container.
-#   tests/host/linux_selftest.sh            the quick set (KH1_SELFTEST_QUICK=1: tests/port_selftest.sh), limit 1200 s
+#   tests/host/linux_selftest.sh            the quick set (KH1_SELFTEST_QUICK=1: tests/port_selftest.sh), limit 2400 s
 #   tests/host/linux_selftest.sh --full     every test, the ARM NEON ones under qemu-arm too, limit 5400 s
 #   tests/host/linux_selftest.sh [--full] -- command...   another command in the same container and limit
 # LIMIT (seconds), NAME (the container's, default kh1-selftest-<pid>), IMAGE (kh1-host-test:1) and KH1_DOCKER_HOST
 # (default: the kh1fast colima socket) can be set.  An ambient DOCKER_HOST is ignored on purpose: on this Mac it is
 # often set to the default colima VM (2 CPUs, other projects' containers), which also has a kh1-host-test:1 image.
+# The quick limit (#275): a full quick pass takes about 1160 s (19 min) on an idle kh1fast and about 1.45 times
+# that (about 1700 s) when the VM is busy (load 25-30), where snapchunk / longcheck slow most.  The old 1200 s
+# limit cut busy runs off with no failing test; 2400 s keeps 30% headroom on a busy run and still ends a hang
+# in under half the full set's limit.
 # Exit status: the command's, 124 when the limit ended it, 128+N on signal N.
 #
 # Two guards, so an alarm round this script (or the script being killed) never leaves the container running:
@@ -20,7 +24,7 @@ quick=1
 if [ "${1:-}" = --full ]; then quick=0; shift; fi
 if [ "${1:-}" = -- ]; then shift; fi
 [ $# -gt 0 ] || set -- make test
-if [ "$quick" = 1 ]; then limit=${LIMIT:-1200}; else limit=${LIMIT:-5400}; fi
+if [ "$quick" = 1 ]; then limit=${LIMIT:-2400}; else limit=${LIMIT:-5400}; fi
 image=${IMAGE:-kh1-host-test:1}
 name=${NAME:-kh1-selftest-$$}
 export DOCKER_HOST=${KH1_DOCKER_HOST:-unix://$HOME/.colima/kh1fast/docker.sock}
