@@ -20,7 +20,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tools/vita/build.py",
         "docs/vita-build.md"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "last_commit_at": "2026-11-23T06:09:23Z"
     }
   ],
   "last_good": "c461248ecc0bb8516062f58eab972c1d159f7946",
