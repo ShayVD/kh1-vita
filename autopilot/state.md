@@ -53,6 +53,30 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c"
       ],
       "attempt": 1
+    },
+    {
+      "issue": 291,
+      "branch": "auto/291-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-291",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-291.pids",
+      "started_at": "2026-11-23T12:34:42Z",
+      "files": [
+        "host/null/gsmem.c",
+        "host/null/gsimage.c",
+        "host/null/pipes.c"
+      ],
+      "attempt": 1
+    },
+    {
+      "issue": 288,
+      "branch": "auto/288-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-288",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-288.pids",
+      "started_at": "2026-11-23T12:34:42Z",
+      "files": [
+        "docs/vita-build.md"
+      ],
+      "attempt": 1
     }
   ],
   "last_good": "85f8620517ab7ad851a3c49f0df76ea9e5d79ad2",
