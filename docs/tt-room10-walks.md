@@ -1431,3 +1431,130 @@ A/B, one restart each, without `gumparts=1` for the time (`vu1:` and `walk split
   multipliers sit at 992 + blk; when that is not in the held unpacks (not counted here), each read searches all of them
   twice before it falls back to VU memory. A count of where the reads land, then a "not held" bit for 992-1023 per batch
   run, would say whether those reads can be plain loads.
+
+## #278: a known batch's raw hash kept between full hashes (`gumhash`)
+
+2026-11-23. Candidate 1 of #277's profile (docs/gummi-flight-profile.md). On the console the raw hash in a Gummi hit
+(`ndg_rawhash`) is 245 ms of each 2 s window of the Warp Hole flight, 13 % of the game thread and 43 % of a hit. It is
+the first and only read of the batch's held DMA source words, about 1 KiB a batch, so it is most likely cache misses.
+Files: host/port/vu1_draw.h (`ndg_hashk`, called where `ndg_skip` called `ndg_rawhash`), host/vita/main.c and
+host/null/main.c (the switch and the lines).
+
+### How it works
+
+The raw hash covers each held unpack's code, length, address from the batch's base, CL / WL, sign, MASK / ROW / COL
+and its words. Everything but the words lives in the held unpacks' own records (`nc_q`), which are hot. `ndg_hashk`
+keys a batch run on those records plus each held unpack's EE address, and on gumknown's key (the masked unpack's EE
+words, the kind, the number held). A two-way set of 2,048 keys keeps the last full hash, the frame it was taken, how
+many frames in a row it came out the same, and a `vol` mark.
+
+The words are hashed in full:
+
+- on a key's first sightings, until 3 frames in a row hashed the same;
+- for 60 frames after a room change or a disc read (natgridhash's rule, the same `kh1_room_changes` +
+  `kh1_host_cd_reads` stamp as natgrid.c and natonepin);
+- every frame from then on for a key whose words were once found changed under it (`vol`);
+- one frame in N otherwise, the keys in turn (`(frame + slot) % N`).
+
+The other frames take the kept hash, so no word is read. That hash then keys gumknown's verdict and natgummivb's entry
+lookup exactly as a full hash would.
+
+**What it can miss.** Nothing tracks EE writes to a batch's source words. If the game rewrote a known batch's words in
+place, at the same address and length, and outside the 60 frames after a load, the kept hash would draw the old entry
+for up to N - 1 frames. That rewrite would show on the next full hash, and the key would then be hashed every frame
+(`vol`). The old full hash caught it on the same frame. The Gummi batches are the models' prebuilt chains in wm.x's
+loaded data, so a rewrite like that should not happen. The check mode is there to show it doesn't: it counts every
+frame where a kept hash would have been wrong.
+
+**Switch:** config.txt `gumhash=N` (host `KH1_HOST_GUMHASH`):
+
+- **8 is the default.**
+- `0` (or `1`) hashes every frame as before. This is the A/B switch.
+- `2` is the check mode. It hashes every frame and uses the full hash, and wherever the rule (with N = 8) would have
+  kept the hash, it compares the kept one with the full one. It prints `kh1-vu1: gumhash=2: a kept Gummi batch hash
+  differs ...` the first time they differ.
+
+The line, on the Vita every watchdog window that hashed a batch, and on the host at the end (with `KH1_HOST_CLOCK`):
+
+    kh1-vita: gumhash=8: H Gummi batch hashes taken (F first sightings, L after a load, V of batches seen changed),
+    K kept; C batches seen changed; check mode: X kept compared, D differ
+
+`gumparts=1`'s `hash` part is the time from gumknown's set-up to the hash's end. It now includes the key, and a kept
+hash costs only the key. The `qwords hashed` count in the `gumparts=1:` line still counts the held words of every
+lookup, hashed or not.
+
+### Host evidence
+
+ARM build (`tools/vita/build.py --linux-arm`, kh1-armx, qemu-arm-static) of this branch and of its base (`7efd5ea7`),
+gummi_vita.txt to frame 9,000 with a copy of `runtime/vita-mc0`, with `KH1_HOST_VITALIKE=1 KH1_HOST_TRACE=2
+KH1_HOST_VU1=1 KH1_HOST_VU1TR=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1
+KH1_HOST_QUIET=1 KH1_HOST_SCENELOG=1` (docs/gummi-flight-profile.md's set), plus `KH1_HOST_CLOCK=1
+KH1_HOST_GSQ_CHECK=500 KH1_HOST_HANDDIG=1` for the digest runs and `KH1_HOST_GUMPARTS=1 KH1_HOST_CLOCK=1` for the
+time runs. The logs are in the worktree's `build/r278/`, not kept in Git.
+
+| frames 0-9,000, 753,034 hash calls (635,807 hits) | base | gumhash=0 | gumhash=8 | gumhash=2 |
+| --- | --- | --- | --- | --- |
+| full hashes | all | all | **91,021** (12 %) | all |
+| of them first sightings / after a load / changed keys | | | 34,688 / 18,079 / 0 | the same |
+| kept hashes (no word read) | 0 | 0 | **662,013** (88 %) | 0 |
+| keys seen changed | | | 0 | 0 |
+| check mode: kept hashes compared, differ | | | | 662,013, **0** |
+| GS digests (state, memory, registers; 18, frames 500-9,000) | | | the same as base | the same |
+| hand-over digest at 9,000 (1,718 hand-overs) | 8d2abc57 | | 8d2abc57 | 8d2abc57 |
+
+The `gumparts=1` time runs (`h0p`, `h8p`, side by side), the whole route:
+
+| ms under qemu | gumhash=0 | gumhash=8 |
+| --- | --- | --- |
+| the hits' `hash` part | 2,239 | **1,303** |
+| hits without their fills | 11,071 | 10,070 |
+| `gumparts=1:` the hash and lookup | 5,094 | 4,158 |
+
+Host memory is fast, so qemu shows the hashing arithmetic saved and not the cache misses. What stays in the part is the
+key over the held unpacks' records and the part's own clock read (a system call under qemu).
+
+### Vita3K
+
+The `gummi` route (`gummi_vita.txt`, `mc=ux0:data/kh1/mc-autopilot cdasync=0 snd=0 frames=9000`), this branch's VPK
+(0.0.68), into `runtime/autopilot/runs/auto-278-1/`. Every run reached the stop line (exit 0). The windows' `gumhash=`
+lines, summed over the route:
+
+| whole route | gumhash=8 (`gummi`) | gumhash=2 (`gummi-h2`) | gumhash=0 (`gummi-h0p`) |
+| --- | --- | --- | --- |
+| full hashes | **106,746** (14 %) | 104,618 + every kept one | all |
+| of them first sightings / after a load / changed keys | 38,107 / 22,127 / 0 | 37,202 / 22,127 / 0 | |
+| kept hashes | **632,857** | 0 | 0 |
+| keys seen changed | 0 | 0 | |
+| check mode: kept hashes compared, differ | | 621,095, **0** | |
+
+`gumparts=1` (`gummi-h0p`, `gummi-h8p`), 74 windows, about 585,000 hits each. **This is Vita3K time, not console
+time.** Vita3K runs on the Mac's CPU and memory, so it shows neither the A9's cache misses nor the console's
+milliseconds:
+
+| ms over the route, Vita3K | gumhash=0 | gumhash=8 |
+| --- | --- | --- |
+| the hits' `hash` part | 339 | **275** |
+| the `hash` part's share of the hits' time | 18.9 % | **13.9 %** |
+| hits without their fills (whole) | 1,798 | 1,977 (the other parts read higher in this run: run-to-run noise) |
+
+**Pictures.** Window captures at `hold=7200,7400,7650,7900,8150,8390,8600,8900` (`gummi-cap`, gumhash=8) are
+pixel-identical to the same captures with `gumhash=0` (`gummi-cap0`) and with the base build's VPK
+(`autopilot-5d391d1d.vpk`, `gummi-capbase`). The ship is drawn at 7200, 7900, 8150 and 8900. 8390 is a full-screen
+flash in every build.
+
+### What the console should show
+
+On the `gummi` route's flight windows (frames 7,200-9,000), the `gumhash=8:` line should show about 12-14 % of the
+hash calls taken in full and the rest kept, with `gumhash=2`'s check mode at 0 differ. With `gumparts=1`, the hits'
+`hash` part should be lower than 0.8.248's ~245 ms a window (`runtime/hw-pr255/gummi-g0`). If the hash's cost there is
+the cold words' cache misses, as #277 reads it, up to ~7/8 of it goes, and what is left is the key over the held
+unpacks' records (hot) and the full hashes. That has not been measured on the console. `gumhash=0` is the A/B: one
+restart each, without `gumparts=1` for the frame rate.
+
+### New work found
+
+- **Vita3K's flight at frames 7,400 and 7,650 is broken in the base build too.** The ship is missing, and large
+  stretched triangles and a misplaced HUD half cover the screen (`gummi-capbase/win-7400.png`, `win-7650.png`). #205's
+  captures of the same frames on `autopilot-3192103d.vpk` (`runtime/autopilot/runs/auto-205-1/g-cap2/`) showed the
+  ship and the Warp Hole normally. So something between those two builds changed these frames, at least in Vita3K.
+  This change does not cause it: its captures match the base's pixel for pixel. Not yet checked on the console.

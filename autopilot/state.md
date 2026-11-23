@@ -11,27 +11,50 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 278,
-      "branch": "auto/278-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-278",
+      "issue": 287,
+      "branch": "auto/287-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-287",
       "pids": [],
-      "started_at": "2026-11-23T06:55:32Z",
+      "started_at": "2026-11-23T08:43:32Z",
       "files": [
-        "host/port/vu1_draw.h",
-        "host/vita/main.c",
-        "host/null/main.c",
-        "docs/tt-room10-walks.md"
+        "docs/gummi-flight-profile.md"
       ],
-      "attempt": 1,
-      "last_commit_at": "2026-11-23T07:15:03Z",
-      "reported": true,
-      "gated": true
+      "attempt": 1
+    },
+    {
+      "issue": 286,
+      "branch": "auto/286-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-286",
+      "pids": [],
+      "started_at": "2026-11-23T09:12:40Z",
+      "files": [
+        "host/port/shadergen.c",
+        "host/port/vertex.c",
+        "docs/native-b3870.md"
+      ],
+      "attempt": 1
+    },
+    {
+      "issue": 280,
+      "branch": "auto/280-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-280",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-280.pids",
+      "started_at": "2026-11-23T09:58:17Z",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "host/include/platform/vu1.h",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "attempt": 1
     }
   ],
-  "last_good": "5d391d1d37a5922e021d33a47fccbb808d8820e1",
+  "last_good": "85f8620517ab7ad851a3c49f0df76ea9e5d79ad2",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-54",
-    "commit": "5d391d1d37a5922e021d33a47fccbb808d8820e1"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-57",
+    "commit": "85f8620517ab7ad851a3c49f0df76ea9e5d79ad2"
   },
   "hardware_runs": [
     {
@@ -160,6 +183,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "main after PR #271 (15a07f4c; code = 1755a607)",
       "eboot_sha1": "ac7a25cdc6b09a64a31af0f408770607b2645946",
       "note": "owner asked; readback identical; owner config untouched"
+    },
+    {
+      "date": "2026-11-23",
+      "vpk": "autopilot-5733b439 (0.8.268)",
+      "what": "b3870 console check: dj + di3scene x gpu0/gpu1/white/tri1",
+      "out": "runtime/hw-0.8.268-b3870",
+      "result": "console draws the GPU path's effects (white run confirms); Vita3K loss is Vita3K-only; speed within noise, di3 tri1 game -4%"
     }
   ],
   "perf_candidates": [],
@@ -242,6 +272,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "switch": "b3870gpu=0 / b3870tri=1",
       "console_check": "di route holds 5400/5520/5640/5760 and dj (goto=5,2,6) holds 3480/3600/3720/3840: b3870gpu=0, b3870gpu=1, b3870gpu=1 b3870tri=1",
       "at": "2026-11-23"
+    },
+    {
+      "date": "2026-11-23",
+      "what": "b3870 console check done (owner made the Vita available): console draws the GPU path's effects; b3870gpu stays on; b3870tri=1 filed as a default flip per AGENTS.md"
     }
   ],
   "attempts": {
@@ -266,16 +300,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 55,
-    "branch": "autopilot-batch-55",
-    "issues": [
-      283,
-      284
-    ],
-    "sha": "584bb9a9",
-    "started_at": "2026-11-23T08:28:51Z"
-  },
+  "batch": null,
   "external": [
     164
   ],
