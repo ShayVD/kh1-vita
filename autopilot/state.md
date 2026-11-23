@@ -9,11 +9,53 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
-  "last_good": "c461248ecc0bb8516062f58eab972c1d159f7946",
+  "workers": [
+    {
+      "issue": 283,
+      "branch": "auto/283-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-283",
+      "pids": [],
+      "started_at": "2026-11-23T06:00:18Z",
+      "files": [
+        "tools/vita/build.py",
+        "docs/vita-build.md"
+      ],
+      "attempt": 1,
+      "last_commit_at": "2026-11-23T06:09:23Z"
+    },
+    {
+      "issue": 278,
+      "branch": "auto/278-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-278",
+      "pids": [],
+      "started_at": "2026-11-23T06:55:32Z",
+      "files": [
+        "host/port/vu1_draw.h",
+        "host/vita/main.c",
+        "host/null/main.c",
+        "docs/tt-room10-walks.md"
+      ],
+      "attempt": 1,
+      "last_commit_at": "2026-11-23T07:15:03Z"
+    },
+    {
+      "issue": 284,
+      "branch": "auto/284-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-284",
+      "pids": [],
+      "started_at": "2026-11-23T06:55:32Z",
+      "files": [
+        "host/port/b3870mesh.c",
+        "docs/native-b3870.md"
+      ],
+      "attempt": 1,
+      "last_commit_at": "2026-11-23T07:09:38Z"
+    }
+  ],
+  "last_good": "5d391d1d37a5922e021d33a47fccbb808d8820e1",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-53",
-    "commit": "c461248ecc0bb8516062f58eab972c1d159f7946"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-54",
+    "commit": "5d391d1d37a5922e021d33a47fccbb808d8820e1"
   },
   "hardware_runs": [
     {
@@ -241,15 +283,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 54,
-    "branch": "autopilot-batch-54",
-    "issues": [
-      272
-    ],
-    "sha": "90df93ad",
-    "started_at": "2026-11-23T05:59:44Z"
-  },
+  "batch": null,
   "external": [
     164
   ],

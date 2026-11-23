@@ -648,3 +648,82 @@ Bits act on type 2's payloads only (`kh1_b3870_gpu_cmd`), except 32's counts:
   and what the texture returns.
 
 `b3870tri` stays off by default.
+
+## Type 2's GPU draw, looked at again (#272, 2026-11-23; not solved)
+
+#272 followed #270's lead (type 2's S / T in 1..2) and compared the GS path's draw of the pedestal TEX0s with the
+native draw. **The texture side is ruled out, and type 2 is not the cause.** With `b3870gpu=1` this room loses type-6
+effects too, so `b3870tri=0` was never a correct reference. Runs: `runtime/autopilot/runs/auto-272-1/`. The holds
+(`h/<run>/h1..h4`, frames 5,400 / 5,520 / 5,640 / 5,760) come from `holds.py`, and the comparisons use
+`shots_cmp.py --tol 8 --edge 4`.
+
+### `b3870dbg=32` now also logs (Vita; the b3870why line)
+
+- **For each PPP draw's T6 / T2 state:**
+  - the sampler: the GL wrap and filter, and the draw state's WMS / WMT, address mode, region shader, tile, MIN / MAX
+    and size;
+  - the bound palette: its pointer, the RGB sum, the largest alpha and the entries that are not 0;
+  - the draw's cull, `xi32`, `xv` and `xi`.
+- **`GS [...]`:** the last GS path draw (not native) since the previous line that is textured, uses STQ and has a TEX0 of
+  the pedestal family (`TEX0 hi 5 or 6`, `lo & 0xfff000 == 0x313000`). It gives the pipeline, the S/Q, T/Q, Q, x, y and
+  z ranges of its vertices, the first vertex's colour, the target, the scissor, and the same sampler and palette fields.
+- **`hash at draw`:** `kh1_b3870_gpu_cmd` hashes each command's indices and the vertices they name into row 12.w
+  (`kh1_b3870_dbg_hash`). vitagl.c hashes the draw's own `xv` / `xi` again at the draw. The line counts, per type, the
+  draws whose hash matches and those whose hash differs.
+- **Bit 128** (new; type 2 only): the strip's second triangle is the first one reversed (`2 1 0`), not the
+  zero-area `1 2 2`. This tests GPU culling and the degenerate triangle.
+
+### What the runs showed (Vita3K, the `di` route)
+
+- **Sampler, texcoords and palette are the same on both paths.** For TEX0 `05a1313880` and `05e1313b00`:
+  - the GS path's draw (`b3870tri=0`, runs s0 / p0) has S/Q and T/Q 1..2 (`e1313b00`: 1.2..2.4, 1.4..2.8);
+  - the sampler is `wrap rep/rep lin`, WMS / WMT 0 (REPEAT), with no region shader and no tile;
+  - the pipeline is `tri add/1/1 mask f z gt | p8 mod stq pre 1,0 floor`;
+  - the cache slot and the palette are the same, down to its pointer and contents (`a1313880`: rgbsum 85,680, amax
+    128, 255 entries not 0; `e1313b00`: 97,920 / 128 / 256).
+
+  The native type-2 draw (`b3870tri=1`, p1) shows all of the same. So REPEAT makes S, T in 1..2 the same as 0..1 on
+  both paths, and the `floor` in the key is the blend's pre-scale rounding (`pre_floor`), not a texture step.
+- **The data the GPU draws is the data built.** Every type-2 and type-6 PPP draw hashes the same at the draw as at
+  the payload (q1: 0 differ in every window). Every type-2 draw has `cull 0` and `xi32 0`.
+- **Not culling and not the degenerate triangle.** Bit 128 (run q128) gives the same holds as plain `b3870tri=1` (q1):
+  the same `shots_cmp` numbers against s0.
+- **Depth is in the same range.** The GS path's z for these draws is Q (Zint = 2^24 / w): 0.00077-0.0022 in GPU depth.
+  The native draw's z x kz is 15,000-75,000 x 2^-24, which is 0.0009-0.0045.
+- **The GS path draws these effects into the main target too** (rt 3, fbp 0, 678 x 384, full scissor; run t00).
+- **The finding: `b3870gpu=1` loses effects with type 2 refused too.** `b3870gpu=0` (g0, t00) shows:
+  - the orb with a bright flare and halo at 5,520;
+  - a burst of light pillars round the pedestal at 5,640.
+
+  `b3870gpu=1 b3870tri=0` (s0, p0) shows the orb without the flare at 5,520, and only the ribbons at 5,640:
+
+  | holds against `b3870gpu=0` (g0) | 5,400 | 5,520 | 5,640 | 5,760 |
+  | --- | --- | --- | --- | --- |
+  | `b3870gpu=1 b3870tri=0` (s0) | within (0 px) | 16.1 % | 31.9 % | 8.4 % |
+
+  - **`b3870gpu=0` repeats to the byte** across two builds (g0 against t00: 4 of 4 the same).
+  - **`b3870gpu=1` does not repeat:** s0 against p0 (the same settings, two builds) differ by 6.6 / 4.2 / 4.8 %.
+  - With `b3870gpu=1` the effects depend on timing. #270's "sparkles move between runs" is this.
+
+### So
+
+The pedestal effects are lost by the b3870 GPU path in general, in this room: type 6 (the flare, the pillars) as well
+as type 2 (the orb, the ribbons, the sword's glow). The draw's GL state, texture, sampler, palette, vertex data and
+depth range match the GS path's. #272's done-when (`b3870tri=1` against `b3870tri=0`) compares two pictures that are
+both wrong. The reference has to be `b3870gpu=0`.
+
+`b3870tri` stays off by default.
+
+### Next
+
+- **Repeat #269's picture check against `b3870gpu=0`,** at the waterfall too. That shows whether `b3870gpu=1` (on by
+  default since 0.0.181) loses effects beyond this room. If it does, the default needs a look, not just `b3870tri`.
+- **Look at what is timing-dependent with `b3870gpu=1`:**
+  - the game-side state of the effects (`b3870gpu=1` skips the projection; does anything read the builder's output
+    or its flags, such as the scratchpad or the G1 counters, to decide what is drawn next?);
+  - the payload's place in the GS stream against the frame's other channel-2 and PATH3 traffic (`kh1_ppp_barrier` /
+    `kh1_walk_sync`).
+
+  One way: compare the b3870 calls a picture (models, commands, prm) between `b3870gpu=0` and `=1` at the same frame.
+  If the calls differ, the game's state diverged, and the draw is not at fault.
+

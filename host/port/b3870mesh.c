@@ -30,7 +30,8 @@ extern u32 kh1_b3870_dbg_n[2][6];
 extern f32 kh1_b3870_dbg_b[2][4];
 extern f32 kh1_b3870_dbg_z[2][2], kh1_b3870_dbg_st[2][4];
 extern u32 kh1_vita_ppp_n[4] __attribute__((weak));
-extern char kh1_vita_ppp_s[2][480] __attribute__((weak));
+extern char kh1_vita_ppp_s[3][640] __attribute__((weak));
+extern u32 kh1_vita_ppp_h[2][2] __attribute__((weak));
 #define B3870_WHY_GPU 0   /* taken: drawn on the GPU (the host: by the stand-in) */
 #define B3870_WHY_FLOAT 1 /* form: float vertices (prm 0x400) */
 #define B3870_WHY_LIGHT 2 /* form: light vectors (prm 0x40) */
@@ -466,7 +467,14 @@ int kh1_b3870_why_line(char *b, int n, int total) {
             o += snprintf(b + o, n - o, "; vita PPP draws %u: natvb %u ring %u (%u vertices)", kh1_vita_ppp_n[0],
                           kh1_vita_ppp_n[1], kh1_vita_ppp_n[2], kh1_vita_ppp_n[3]);
             __builtin_memset(kh1_vita_ppp_n, 0, sizeof kh1_vita_ppp_n);
-            if (o < n) o += snprintf(b + o, n - o, "; T6 [%s]; T2 [%s]", kh1_vita_ppp_s[0], kh1_vita_ppp_s[1]);
+            if (&kh1_vita_ppp_h && o < n) {
+                o += snprintf(b + o, n - o, "; hash at draw: type6 same %u differ %u, type2 same %u differ %u",
+                              kh1_vita_ppp_h[0][0], kh1_vita_ppp_h[0][1], kh1_vita_ppp_h[1][0], kh1_vita_ppp_h[1][1]);
+                __builtin_memset(kh1_vita_ppp_h, 0, sizeof kh1_vita_ppp_h);
+            }
+            if (o < n) o += snprintf(b + o, n - o, "; T6 [%s]; T2 [%s]; GS [%s]", kh1_vita_ppp_s[0], kh1_vita_ppp_s[1],
+                                     kh1_vita_ppp_s[2]);
+            kh1_vita_ppp_s[2][0] = 0; /* (#272: the GS part only when drawn since the last line) */
         }
     }
     if (!total) {
@@ -582,6 +590,14 @@ const KH1B3870GpuMesh *kh1_b3870_gpu_begin(u32 s2, u32 prm) {
             kh1_b3870_gpu_n[2]++;
             return 0;
         }
+        if (kh1_b3870_dbg & 128) { /* (#272 diagnostic: type 2's second triangle the first reversed, not 1 2 2) */
+            u16 *ix = (u16 *)(void *)(kh1_natvb_mem + off + vb);
+            u32 c2, j;
+            for (c2 = 0; c2 < m.ncmd; c2++)
+                if (m.cmd[c2].pad == 2)
+                    for (j = m.cmd[c2].q0; j < m.cmd[c2].q0 + m.cmd[c2].nq; j++)
+                        ix[j * 6 + 3] = (u16)(j * 4 + 2), ix[j * 6 + 4] = (u16)(j * 4 + 1), ix[j * 6 + 5] = (u16)(j * 4);
+        }
         if (&kh1_natvb_ixm && kh1_natvb_ixm) __builtin_memcpy(kh1_natvb_ixm + off + vb, kh1_natvb_mem + off + vb, m.nq * 12);
         g->model = s2, g->verts = vl, g->hash = h, g->gen = &kh1_natobj_res_gen ? kh1_natobj_res_gen : 0;
         g->nq = m.nq, g->ncmd = m.ncmd, g->voff = off, g->ioff = off + vb;
@@ -622,6 +638,20 @@ static void gm_rows(const KH1B3870Cmd *cm, u32 prm, f32 *row) {
 /* #270 diagnostic (b3870dbg=32): the vertex shader's tests on the GPU vertices and indices as written, per type (0: 2,
  * 1: 6): commands, triangles (index triples), dropped, any w <= 0, drawn, and the drawn ones' screen bounds */
 u32 kh1_b3870_dbg_n[2][6];
+/* #272 diagnostic: n 16-bit indices and the 64-byte vertices they name (lowest to highest), FNV-1a over their words */
+u32 kh1_b3870_dbg_hash(const u8 *v, const u16 *ix, u32 n) {
+    u32 h = 2166136261u, lo = 0xffffu, hi = 0, i;
+    for (i = 0; i < n; i++) {
+        h = (h ^ ix[i]) * 16777619u;
+        lo = ix[i] < lo ? ix[i] : lo, hi = ix[i] > hi ? ix[i] : hi;
+    }
+    for (i = lo * 16u; n && i < (hi + 1u) * 16u; i++) {
+        u32 w;
+        __builtin_memcpy(&w, v + 4 * i, 4);
+        h = (h ^ w) * 16777619u;
+    }
+    return h;
+}
 f32 kh1_b3870_dbg_b[2][4];
 f32 kh1_b3870_dbg_z[2][2], kh1_b3870_dbg_st[2][4];
 static void dbg_emu(const KH1B3870GpuMesh *g, const KH1B3870Cmd *cm, const f32 *r) {
@@ -714,6 +744,12 @@ void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
         if (kh1_b3870_dbg & 16) rw[40] = rw[41] = rw[42] = rw[43] = 2.0f, rw[44] = rw[45] = rw[46] = rw[47] = 255.0f;
     }
     if (kh1_b3870_dbg & 32 && cm->pad == 2) ((f32 *)(void *)pay[4])[50] = 1.0f; /* (row 12.z: type 2, for vitagl's log) */
+    if (kh1_b3870_dbg & 32) { /* (#272 diagnostic: the command's indices and vertices hashed into row 12.w, for vitagl.c
+                               * to hash again at the draw: kh1_b3870_dbg_hash) */
+        u32 h = kh1_b3870_dbg_hash((const u8 *)(kh1_natvb_mem + g->voff),
+                                   (const u16 *)(const void *)(kh1_natvb_mem + g->ioff) + cm->q0 * 6, cm->nq * 6u);
+        __builtin_memcpy(&((f32 *)(void *)pay[4])[51], &h, 4);
+    }
     if (kh1_b3870_dbg & 32) dbg_emu(g, cm, (const f32 *)(void *)pay[4]);
     /* 0.0.178 on the Vita: the command's header (its TEX0, ALPHA, TEST) went to PPP's batch (ppp.c kh1_ppp_capture:
      * a PPP draw's channel-2 sends are batched and handed over later), so the payload reached the GS worker first and
