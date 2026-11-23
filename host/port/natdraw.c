@@ -2448,16 +2448,18 @@ KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat, int same)
     static const u8 *base, *prev; /* (#207: the draw's first entry's vertices, the hit before's) */
     static KH1NatVb *be;          /* (the entry the draw's first hit was found under, its allocation) */
     static u32 bgen, bnm, bm[KH1_NAT_MATS * 16];
-    u32 h, k, homes = (u32)(kh1_natgumhome < 0 ? -kh1_natgumhome : kh1_natgumhome), mv = kh1_natgumhome > 0, cont;
+    u32 h, k, homes = (u32)(kh1_natgumhome < 0 ? -kh1_natgumhome : kh1_natgumhome), mv = kh1_natgumhome > 0, cont, hs = nmat;
     KH1NatVb *v;
     if (!same) gh_bmk = 0;
-    if (kh1_natvbgum_cb && e->gncb) { /* #279: an entry #198's form kept at home 0 (wider than half the matrices) stays
-                                       * there: at the homes past 0 its copies overran the ring (host flight: 79,089
-                                       * copies made against 5,140, 5,588 entries made against 990) */
+    if (kh1_natvbgum_cb && e->gncb) {
+        /* #279 (gumcb=1): the homes spaced by #198's form's matrices (hs), as before.  Spaced by the compact form's fewer
+         * matrices, an entry had more homes and so more copies: on the host flight they overran natvb's ring (72,854
+         * copies made against 5,140, 5,023 entries made against 990, 12,364 parses against 1,980) */
         u32 ncb = e->gncb & 0xFF, ns = e->gncb >> 8 & 0xFF;
-        if ((2 + ncb + (ns + 3) / 4) * 2 > kh1_nat_mats) homes = 1;
+        hs = 2 + ncb + (ns + 3) / 4;
+        if (hs < nmat) hs = nmat;
     }
-    if (homes < 2 || kh1_natvb_dry || !nmat || nmat > KH1_NAT_MATS || nmat * 2 > kh1_nat_mats) {
+    if (homes < 2 || kh1_natvb_dry || !nmat || hs > KH1_NAT_MATS || hs * 2 > kh1_nat_mats) {
         kh1_natgumhome_n[0]++;
         gh_last = gh_bmk = 0;
         return e;
@@ -2465,9 +2467,9 @@ KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat, int same)
     if (gh_valid && nmat == gh_nm && gum_hcmp(same && gh_last, 1, mats, gh_m, nmat * 64))
         h = gh_h; /* (the one before's matrices: its home) */
     else {
-        k = (gh_end + nmat - 1) / nmat;
-        if (k >= homes || (k + 1) * nmat > kh1_nat_mats) k = 0;
-        h = k * nmat;
+        k = (gh_end + hs - 1) / hs;
+        if (k >= homes || (k + 1) * hs > kh1_nat_mats) k = 0;
+        h = k * hs;
         memcpy(gh_m, mats, nmat * 64);
         gh_nm = nmat;
         gh_valid = 1;
@@ -2520,7 +2522,7 @@ KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat, int same)
         base = 0; /* (a hit past home 0 after a copy that could not be made: nothing to keep in order) */
     prev = (const u8 *)v->v;
     gh_h = h;
-    gh_end = h + nmat;
+    gh_end = h + hs;
     gh_last = 1;
     kh1_natgumhome_n[h ? 1 : 0]++;
 #ifndef KH1_VITA
