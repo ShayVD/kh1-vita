@@ -11,24 +11,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 328,
-      "branch": "feat/328-gpu-thread-answer-frame-copy-readers",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-328",
+      "issue": 313,
+      "branch": "feat/313-natobj-renderer-b-header-and-program-not",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-313",
       "pids": [],
-      "started_at": "2026-11-24T14:42:15Z",
+      "started_at": "2026-11-24T17:21:12Z",
       "files": [
-        "host/vita/vitagl.c",
-        "host/null/gsmem.c",
-        "host/null/pipes.c",
-        "docs/target-uploads.md",
-        "host/vita/perfcount.c",
-        "tests/port_selftest.sh",
-        "tests/host/gsfast_test.c",
-        "host/vita/main.c"
+        "host/null/dmawalk.c",
+        "host/port/vu1.c",
+        "host/port/natobj.c",
+        "tests/host/dmawalk_test.c",
+        "docs/dma-vif-native.md"
       ],
-      "agent": "a998d3be2ec73cf42",
-      "last_commit_at": "2026-11-24T15:12:03+00:00",
-      "reported": true
+      "agent": "a0b45002f7c41f6f2",
+      "last_commit_at": "2026-11-24T17:25:56+00:00"
     }
   ],
   "last_good": "1e08c2a46ff017f6a31bd2fd997b09d88375df1a",
@@ -391,15 +387,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "gate",
-    "issue": 328,
-    "step": 2,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita-issue-328.gate.log",
-    "started_at": "2026-11-24T17:20:59Z"
+  "job": null,
+  "batch": {
+    "n": 72,
+    "lane": 7,
+    "branch": "batch/72",
+    "base": "2be7d2213102e3255c8065eb6f83fca43e2f6a0a",
+    "issues": [
+      328
+    ],
+    "merges": [
+      "0a458cf248a484f88008325e6ba4b7af0b31a7b2"
+    ],
+    "step": "open"
   },
-  "batch": null,
   "external": [
     164
   ],
@@ -614,3 +615,5 @@ continue.
 - 2026-11-24 16:22 vita 7: #295 reported (Part 2 exact, gumfast=24; full Part 1 dropped: est 5-15 ms, low value); filed #341 (6c unpacks, ~153 ms). All 4 workers reported; gate queue #322 (running), #332, #295, then #328 (main.c patch). pick empty until they merge into batch 71. Vita3K: none.
 - 2026-11-24 16:33 vita 7: #332 and #295 gated PASS into batch 71 (now #311 #322 #332 #295); pool drained, batch 71 testing (build + 10 routes + perf). #328 waits for the batch (its main.c patch overlaps #295's). Vita3K: none yet.
 - 2026-11-24 17:21 vita 7: batch 71 (#311 #322 #332 #295) PASS and merged (1e08c2a4, VPK 0.8.283): 10 routes exit 0, no counter worse (tt event attr -3.8%, dc library draws -3%); new paths seen in logs (over-31-bones 0, natobj13 up to 1,131/window, ab0e0 native in di/tt/tt2, gumfast check 0 differ); baseline + last_good = batch-71. Closed #311 #322 #332 #295. #328: main.c patch applied, gating. Vita3K: none.
+- 2026-11-24 17:21 vita 7: started #313 (bowe=3, p1). Filed #342 (split host/vita/main.c, p1 refactor: hot file holding 8 issues). #328 gating. Vita3K: none.
+- 2026-11-24 17:23 vita 7: #328 gated PASS (main.c patch applied) into batch 72. #313 running. Vita3K: none.
