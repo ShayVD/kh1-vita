@@ -33,7 +33,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/texcache.c",
         "host/null/gsmem.c"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 302,
@@ -325,7 +327,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 65,
+    "branch": "autopilot-batch-65",
+    "issues": [
+      300,
+      301
+    ],
+    "sha": "9c591ba8",
+    "started_at": "2026-11-24T02:24:04Z"
+  },
   "external": [
     164
   ],
