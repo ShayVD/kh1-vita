@@ -8,13 +8,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
 {
   "version": 1,
   "game": "kh1",
-  "phase": 8,
+  "phase": 5,
   "workers": [],
   "last_good": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
-  "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-70",
-    "commit": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d"
-  },
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -382,6 +378,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op",
     "kit hw_mock.py never rotates kh1.log.N by logkeep=, so kh1-vita hw_game_test.sh only guards #212 through the config.txt check (#224)",
     "worker brief: perl -e alarm ... testlock <cmd> execs nothing (testlock is a shell function); put the alarm inside: testlock \"perl -e ... make test\" (#239)"
+  ],
+  "targets": {
+    "vita": {
+      "phase": 8,
+      "lanes": [
+        8
+      ],
+      "baselines": {
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-70",
+        "commit": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d"
+      }
+    }
+  },
+  "lanes": [
+    5
   ]
 }
 ```

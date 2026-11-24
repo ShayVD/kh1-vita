@@ -1,6 +1,13 @@
 {
-  "limits": {"workers": 5, "stall_hours": 2, "max_attempts": 2, "max_issues_per_day": 100000, "stop_rounds": 3,
-             "noise": 0.02, "target_fps": 30},
+  "limits": {
+    "workers": 5,
+    "stall_hours": 2,
+    "max_attempts": 2,
+    "max_issues_per_day": 100000,
+    "stop_rounds": 3,
+    "noise": 0.02,
+    "target_fps": 30
+  },
   "hw_game": "tools/vita/hw.game",
   "build_mode": "batched",
   "commands": {
@@ -11,36 +18,198 @@
     "phase_gates": {}
   },
   "routes": [
-    {"name": "di", "timeout": 1200, "config": ["frames=17000"], "pad": "tests/host/pads/di_start.txt"},
-    {"name": "tt", "timeout": 900, "pad": "tests/host/pads/tt_vita.txt",
-     "config": ["goto=3,0,0", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "cdasync=0", "snd=0", "frames=7000"]},
-    {"name": "tt2", "timeout": 900, "pad": "tests/host/pads/tt2_vita.txt",
-     "config": ["goto=3,1,0", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "cdasync=0", "snd=0", "frames=5000"]},
-    {"name": "dj", "timeout": 900, "pad": "tests/host/pads/dj_fight_vita.txt",
-     "config": ["goto=5,2,6", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "cdasync=0", "snd=0", "frames=4500"]},
-    {"name": "di3skip", "timeout": 900, "pad": "tests/host/pads/di3_skip_vita.txt",
-     "config": ["goto=1,3,10", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "cdasync=0", "snd=0", "frames=5000"]},
-    {"name": "dc2skip", "timeout": 900, "pad": "tests/host/pads/dc2_skip_vita.txt",
-     "config": ["goto=2,1,1", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "cdasync=0", "snd=0", "scenelog=1", "frames=4500"]},
-    {"name": "gummi", "timeout": 900, "pad": "tests/host/pads/gummi_vita.txt",
-     "config": ["mc=ux0:data/kh1/mc-autopilot", "cdasync=0", "snd=0", "frames=9000"]},
-    {"name": "di3scene", "timeout": 900, "pad": "tests/host/pads/di3_scene_vita.txt",
-     "config": ["goto=1,3,10", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "cdasync=0", "snd=0", "frames=7500"]},
-    {"name": "po7", "timeout": 900, "pad": "tests/host/pads/po7_vita.txt",
-     "config": ["goto=6,7,9", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "cdasync=0", "snd=0", "frames=7000"]},
-    {"name": "dcscene", "timeout": 900, "pad": "tests/host/pads/dc_scene_en.txt",
-     "config": ["goto=2,0,2", "cdasync=0", "snd=0", "scenelog=1", "frames=12500"]}
+    {
+      "name": "di",
+      "timeout": 1200,
+      "config": [
+        "frames=17000"
+      ],
+      "pad": "tests/host/pads/di_start.txt"
+    },
+    {
+      "name": "tt",
+      "timeout": 900,
+      "pad": "tests/host/pads/tt_vita.txt",
+      "config": [
+        "goto=3,0,0",
+        "mc=ux0:data/kh1/mc-autopilot",
+        "skipscenes=1",
+        "cdasync=0",
+        "snd=0",
+        "frames=7000"
+      ]
+    },
+    {
+      "name": "tt2",
+      "timeout": 900,
+      "pad": "tests/host/pads/tt2_vita.txt",
+      "config": [
+        "goto=3,1,0",
+        "mc=ux0:data/kh1/mc-autopilot",
+        "skipscenes=1",
+        "cdasync=0",
+        "snd=0",
+        "frames=5000"
+      ]
+    },
+    {
+      "name": "dj",
+      "timeout": 900,
+      "pad": "tests/host/pads/dj_fight_vita.txt",
+      "config": [
+        "goto=5,2,6",
+        "mc=ux0:data/kh1/mc-autopilot",
+        "skipscenes=1",
+        "cdasync=0",
+        "snd=0",
+        "frames=4500"
+      ]
+    },
+    {
+      "name": "di3skip",
+      "timeout": 900,
+      "pad": "tests/host/pads/di3_skip_vita.txt",
+      "config": [
+        "goto=1,3,10",
+        "mc=ux0:data/kh1/mc-autopilot",
+        "skipscenes=1",
+        "cdasync=0",
+        "snd=0",
+        "frames=5000"
+      ]
+    },
+    {
+      "name": "dc2skip",
+      "timeout": 900,
+      "pad": "tests/host/pads/dc2_skip_vita.txt",
+      "config": [
+        "goto=2,1,1",
+        "mc=ux0:data/kh1/mc-autopilot",
+        "skipscenes=1",
+        "cdasync=0",
+        "snd=0",
+        "scenelog=1",
+        "frames=4500"
+      ]
+    },
+    {
+      "name": "gummi",
+      "timeout": 900,
+      "pad": "tests/host/pads/gummi_vita.txt",
+      "config": [
+        "mc=ux0:data/kh1/mc-autopilot",
+        "cdasync=0",
+        "snd=0",
+        "frames=9000"
+      ]
+    },
+    {
+      "name": "di3scene",
+      "timeout": 900,
+      "pad": "tests/host/pads/di3_scene_vita.txt",
+      "config": [
+        "goto=1,3,10",
+        "mc=ux0:data/kh1/mc-autopilot",
+        "skipscenes=1",
+        "cdasync=0",
+        "snd=0",
+        "frames=7500"
+      ]
+    },
+    {
+      "name": "po7",
+      "timeout": 900,
+      "pad": "tests/host/pads/po7_vita.txt",
+      "config": [
+        "goto=6,7,9",
+        "mc=ux0:data/kh1/mc-autopilot",
+        "skipscenes=1",
+        "cdasync=0",
+        "snd=0",
+        "frames=7000"
+      ]
+    },
+    {
+      "name": "dcscene",
+      "timeout": 900,
+      "pad": "tests/host/pads/dc_scene_en.txt",
+      "config": [
+        "goto=2,0,2",
+        "cdasync=0",
+        "snd=0",
+        "scenelog=1",
+        "frames=12500"
+      ]
+    }
   ],
-  "shots": {"max_diff": 0.0, "tol": 0, "edge": 0, "enabled": false},
+  "shots": {
+    "max_diff": 0.0,
+    "tol": 0,
+    "edge": 0,
+    "enabled": false
+  },
   "benchmark": [
-    {"name": "tt-first-district-event", "route": "tt", "min_frame": 3600, "max_frame": 5700},
-    {"name": "tt-first-district-walk", "route": "tt", "min_frame": 6000, "max_frame": 6900},
-    {"name": "tt2-second-district-walk", "route": "tt2", "min_frame": 3900, "max_frame": 4800},
-    {"name": "dj-bamboo-thicket-fight", "route": "dj", "min_frame": 3300, "max_frame": 3900},
-    {"name": "gummi-warp-hole-flight", "route": "gummi", "min_frame": 7200, "max_frame": 8100},
-    {"name": "di3-day-end-cutscene", "route": "di3scene", "min_frame": 3300, "max_frame": 7200},
-    {"name": "po7-hundred-acre-mini-game", "route": "po7", "min_frame": 4200, "max_frame": 6900},
-    {"name": "dc-courtyard-still", "route": "dcscene", "min_frame": 3600, "max_frame": 3900},
-    {"name": "dc-library-shadow-chains", "route": "dcscene", "min_frame": 10800, "max_frame": 11400}
+    {
+      "name": "tt-first-district-event",
+      "route": "tt",
+      "min_frame": 3600,
+      "max_frame": 5700
+    },
+    {
+      "name": "tt-first-district-walk",
+      "route": "tt",
+      "min_frame": 6000,
+      "max_frame": 6900
+    },
+    {
+      "name": "tt2-second-district-walk",
+      "route": "tt2",
+      "min_frame": 3900,
+      "max_frame": 4800
+    },
+    {
+      "name": "dj-bamboo-thicket-fight",
+      "route": "dj",
+      "min_frame": 3300,
+      "max_frame": 3900
+    },
+    {
+      "name": "gummi-warp-hole-flight",
+      "route": "gummi",
+      "min_frame": 7200,
+      "max_frame": 8100
+    },
+    {
+      "name": "di3-day-end-cutscene",
+      "route": "di3scene",
+      "min_frame": 3300,
+      "max_frame": 7200
+    },
+    {
+      "name": "po7-hundred-acre-mini-game",
+      "route": "po7",
+      "min_frame": 4200,
+      "max_frame": 6900
+    },
+    {
+      "name": "dc-courtyard-still",
+      "route": "dcscene",
+      "min_frame": 3600,
+      "max_frame": 3900
+    },
+    {
+      "name": "dc-library-shadow-chains",
+      "route": "dcscene",
+      "min_frame": 10800,
+      "max_frame": 11400
+    }
+  ],
+  "branches": {
+    "integration": "develop",
+    "worker": "{type}/{issue}-{slug}",
+    "batch": "batch/{n}"
+  },
+  "targets": [
+    "vita"
   ]
 }
