@@ -37,10 +37,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/vitagl.c",
         "host/null/gsmem.c",
         "host/null/pipes.c",
-        "docs/target-uploads.md"
+        "docs/target-uploads.md",
+        "host/vita/perfcount.c",
+        "tests/port_selftest.sh",
+        "tests/host/gsfast_test.c",
+        "host/vita/main.c"
       ],
       "agent": "a998d3be2ec73cf42",
-      "last_commit_at": "2026-11-24T15:12:03+00:00"
+      "last_commit_at": "2026-11-24T15:12:03+00:00",
+      "reported": true
     },
     {
       "issue": 322,
@@ -639,3 +644,4 @@ continue.
 - 2026-11-24 14:44 vita 7: #309 gated PASS and merged directly (docs only, no VPK change). Workers: #295 #328 #311 #322. Vita3K: none.
 - 2026-11-24 14:48 vita 7: #331 gated PASS, merged directly (docs only). Workers: #295 #328 #311 #322. Vita3K: none.
 - 2026-11-24 15:11 vita 7 (lanes 7, 8): #311 gated PASS into batch 71 (natobj13=2 merged-slot; console pair owed); filed #335 #336 from its report; started #332 (p1 ending crash, lane 8). Owner filed #332-#334 (ending). Workers: #295 #328 #322 #332. Vita3K: none.
+- 2026-11-24 15:19 vita 7: #328 reported incomplete (gsreadsrc readers done; gpu.gsreads can't reach 0 before #327). Widened Files, applied perfcount/selftest/gsfast patches (63f69c9d); main.c patch waits for #295 (holds main.c), entry stays reported. Vita3K: none.
