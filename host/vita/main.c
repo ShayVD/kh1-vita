@@ -244,9 +244,10 @@
  *                             a window (opt-in; host KH1_HOST_DRAWSTAT=1, or N for a line every N frames)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
  *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
- *       vglunsafe=1           2026-11-22 (docs/vita-gpu-memory-stalls.md): vitaGL's "unsafe" retries of a GPU allocation it
- *                             cannot make (a glFinish and four 1 s sleeps, ~4 s of the thread each), as before; 0, the
- *                             default: it fails at once (vgl_ui.c, the fork's vglSetUnsafeAllocator)
+ *       vglunsafe=0           2026-11-22 (docs/vita-gpu-memory-stalls.md): a GPU allocation vitaGL cannot make fails at
+ *                             once (vgl_ui.c, the fork's vglSetUnsafeAllocator; global, vitaGL's own fallbacks too);
+ *                             1, the default since 2026-11-24: vitaGL's "unsafe" retries, which wait for its garbage
+ *                             collector since the fork's PR #8 (four 1 s sleeps before)
  *       gpushed=0             2026-11-22 (same doc): tile copies kept until tileage after a failed GPU allocation, as
  *                             before; 1, the default: every copy no draw of the frame bound is given back at once
  *       texoom=0              2026-11-20 (docs/native-map-renderer.md "The new area's collapse"): a texture the cache
@@ -476,9 +477,11 @@
  *                             one source key, as before; 1 (the default) further keys that matched its bytes are kept
  *                             (texcache.c kalias), so two sources of the same texels do not hash it in turn
  *       otsmp=0               2026-11-23 (docs/dma-vif-native.md "w_native_dir's parts, measured"): objtex's frame samples
- *                             in 64 slots, as before; 1 (the default) 1024.  The `otsmp=` line splits the binds' time
- *       ndtime=0              2026-11-22 (docs/dma-vif-native.md "w_native_dir's parts"): the `ndtime=1:` line off; 1 (the
- *                             default) times 1 of 4 natdirect payloads' parts on the GS worker (gsregs.h kh1_ndt)
+ *                             in 64 slots, as before; 1 (the default) 1024.  The `otsmp=` line (with ndtime=1) splits
+ *                             the binds' time
+ *       ndtime=1              2026-11-22 (docs/dma-vif-native.md "w_native_dir's parts"; opt-in, off by default since
+ *                             2026-11-24): times 1 of 4 natdirect payloads' parts on the GS worker (gsregs.h kh1_ndt) and
+ *                             objtex's binds by part, and prints the `ndtime=1:` and `otsmp=` lines
  *       natvb12=0             0.0.42: P12's runs parsed every frame, each vertex's colour lit on the CPU (as before); 1, the
  *                             default: with natvb on, P12's runs cached with their normals and lit by the vertex shader
  *                             (natdraw.h "P12's lit entries"): a hit hands over the stubs, the matrices, the light rows and

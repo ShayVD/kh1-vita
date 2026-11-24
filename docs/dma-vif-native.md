@@ -892,7 +892,7 @@ In 0.0.205's w1r8, `w_native_dir` costs ~220 µs an op on the GS worker. A natdi
   - `prim_state`, which does objtex's waiting uploads (`kh1_gsmem_ot_sync`), a new state op when the registers moved, and the texture lookup;
   - `kh1_recq_put` of `r_nat_dir`.
 
-`ndtime=1` (default in this build; config `ndtime=`) times 1 payload in 4 through these parts (gsregs.h `kh1_ndt`,
+`ndtime=1` (opt-in, off by default since 2026-11-24; config `ndtime=`, which also times the `otsmp=` line's bind parts) times 1 payload in 4 through these parts (gsregs.h `kh1_ndt`,
 `KH1_NDT_*`). The Vita's `ndtime=1:` line prints ms ×4 a window:
 - every part's time;
 - how often GS memory's targets were found again;
