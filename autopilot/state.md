@@ -192,6 +192,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       },
       "result": "6/6 rc=0; game thread -4..-23% vs 0.8.274, GS worker -1..-13%, pictures/s at cap or GPU-bound; b3870tri=1 game -8% on di3; loosepart no effect in tt",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.282"
+    },
+    {
+      "target": "vita",
+      "date": "2026-11-24",
+      "vpk": "0.8.284 (develop 6bea8072, batches 71-72)",
+      "sha1": "95babeaf",
+      "commit": "6bea8072",
+      "fps": {
+        "tt-first-district-event": 26.7,
+        "tt-first-district-walk": 29.4,
+        "dj-bamboo-thicket-fight": 28.2,
+        "di3-day-end-cutscene": 29.7,
+        "dc-courtyard-still": 27.6
+      },
+      "result": "10/10 rc=0; hardware-queue A/Bs #311 #313 #328 no console gain (defaults kept), #322 not reached (ab0e0 0 on console); tt event hitch filed #345",
+      "owner": "vita free for testing / Yes, run it",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.284"
     }
   ],
   "perf_candidates": [
@@ -201,31 +218,35 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "Dive fight (or dj fight), vu0rnatab=1 vu0rtime=1, or vu0rnat=0x151 vs 0x150",
       "read": "game thread ms a window, vu0r builder time, pictures/s",
       "status": "queued",
-      "needs": "hardware"
+      "needs": "hardware",
+      "note": "0.8.284 session: ab0e0 drew 0 primitives in tt/di3/dj/dc on console; needs Dive or tt2"
     },
     {
       "issue": 311,
       "what": "natobj13=2 merged bone slot",
       "ab": "tt event, natobj13=2 vs 1, shots in the arrival event",
       "read": "[O4] over-31-bones and natobj13 refused bones read 0; pictures equal",
-      "status": "queued",
-      "needs": "hardware"
+      "status": "no-gain",
+      "needs": "hardware",
+      "result": "0.8.284 console A/B: within spread (runtime/hw-0.8.284/RESULTS.md)"
     },
     {
       "issue": 313,
       "what": "bowe=3",
       "ab": "di3 cutscene and tt event, bowe=3 vs 2",
       "read": "game thread ms a window, pictures/s",
-      "status": "queued",
-      "needs": "hardware"
+      "status": "no-gain",
+      "needs": "hardware",
+      "result": "0.8.284 console A/B: within spread (runtime/hw-0.8.284/RESULTS.md)"
     },
     {
       "issue": 328,
       "what": "gsreadsrc=1",
       "ab": "dc courtyard and tt event, gsreadsrc=1 vs 0",
       "read": "GPU thread submit ms, gsreads line",
-      "status": "queued",
-      "needs": "hardware"
+      "status": "no-gain",
+      "needs": "hardware",
+      "result": "0.8.284 console A/B: within spread (runtime/hw-0.8.284/RESULTS.md)"
     }
   ],
   "owner_decisions": [
@@ -404,12 +425,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": {
-    "target": "vita",
-    "since": "2026-11-24T21:33:03Z",
-    "commit": "652b003c324cf440cda141bbb5ccfed792e1397e",
-    "step": "hand-over"
-  },
+  "hardware_pending": null,
   "job": null,
   "batch": {
     "n": 73,
