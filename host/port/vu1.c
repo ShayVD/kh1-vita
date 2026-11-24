@@ -2182,6 +2182,7 @@ void kh1_vu1_grid_draw(const void *e, u32 tw) {
     st.tr_runs++;
     if (grid_prog < KH1_VU1_PROGS) tr_runs[grid_prog]++;
 }
+static void map_tmark(int k); /* (2026-11-20: natmap.c kh1_natmap_ph, below) */
 /* 0.0.52: a P2 / P3 run as nd_23's hits leave the VU: each MSCNT's TOPS swap, one map-form payload (the stubs, then the
  * matrix and the chain's rows once), P2's qw48.y, the idle PC */
 static void grid_draw_run23(const void *const *e, const u32 *tw, u32 n) {
@@ -2197,7 +2198,8 @@ static void grid_draw_run23(const void *const *e, const u32 *tw, u32 n) {
         else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
     }
     settle();
-    ob = nd_out();
+    ob = nd_out_n(2 + 2 * n + KH1_NAT_MAP_MATS * 4);
+    map_tmark(14);
     ob[0][0] = KH1_NAT_MAGIC | KH1_NAT_MAP_PROG;
     ob[0][1] = n;
     ob[0][2] = KH1_NAT_MAP_MATS;
@@ -2207,7 +2209,9 @@ static void grid_draw_run23(const void *const *e, const u32 *tw, u32 n) {
     memcpy(ob[2 + 2 * n], grid_m, 64);
     memcpy(ob[2 + 2 * n + 4], grid_rows, sizeof grid_rows);
     nd23_built = 1;
+    map_tmark(15);
     nd_give(ob, 2 + 2 * n + KH1_NAT_MAP_MATS * 4);
+    map_tmark(16);
     if (!p3) mem[48][1] = tw[n - 1];
     kh1_vu1_drawn += n;
     kh1_vu1_nd23_runs[p3] += n;
@@ -2291,9 +2295,23 @@ static void map_sc_rows(u32 (*r)[4]) {
     memset(r[KH1_NAT_MAP_SC - 3], 0, 16);
     r[KH1_NAT_MAP_SC - 3][0] = fo(map_sc_k ? 1.0f : 0.0f);
 }
+/* 2026-11-20 (natmap.c kh1_natmap_ph, diagnostics): a sampled payload's parts, us x 8 */
+int kh1_vu1_map_tm;
+extern u32 kh1_natmap_ph[] __attribute__((weak));
+static u32 map_t0;
+static void map_tmark(int k) {
+    u32 t;
+    if (!kh1_vu1_map_tm || !kh1_natmap_ph || !kh1_vu1_clock) return;
+    t = kh1_vu1_clock();
+    if (k >= 0) kh1_natmap_ph[k] += (t - map_t0) * 8;
+    map_t0 = t;
+}
+int (*kh1_vu1_map_rowsref)(const u32 (*rows)[4], u32 nq);
+static u32 map_rows[KH1_NAT_MAP_MATS * 4][4]; /* (natmapop: a payload's rows built here, then offered) */
 u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
     u32 (*ob)[4], i, seq = 0, nm = map_sc_on ? KH1_NAT_MAP_MATS : 1;
     if (!n || 2 + 2 * n + 4 * nm > ND_QW) return 0;
+    map_tmark(-1);
     for (i = 0; i < n; i++) { /* each MSCNT's TOPS swap */
         top = tops;
         itop = itops;
@@ -2301,7 +2319,8 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
         else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
     }
     settle();
-    ob = nd_out();
+    ob = nd_out_n(2 + 2 * n + 4 * nm);
+    map_tmark(14);
     ob[0][0] = KH1_NAT_MAGIC | (map_sc_on ? KH1_NAT_MAP_PROG : 0); /* (#153: the map program, F and the scale its rows') */
     ob[0][1] = n;
     ob[0][2] = nm;
@@ -2314,15 +2333,27 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
         memcpy(ob[2 + 2 * i], stub[i], 32);
         ob[3 + 2 * i][3] = seq;
     }
-    memcpy(ob[2 + 2 * n], grid_m, 64);
-    if (map_sc_on) { /* u_m[4] (F, 0, 0, 0): the map shader's A + B / w is P0's constant F; no scroll */
-        memset(ob[2 + 2 * n + 4], 0, (KH1_NAT_MAP_MATS * 4 - 4) * 16);
-        ob[2 + 2 * n + 4][0] = fo((f32)f);
-        map_sc_rows(ob + 2 + 2 * n + 4);
+    if (nd_pooled && kh1_vu1_map_rowsref) { /* (natmapop: the rows by reference when the chain's are the same) */
+        memcpy(map_rows[0], grid_m, 64);
+        if (map_sc_on) {
+            memset(map_rows[4], 0, (KH1_NAT_MAP_MATS * 4 - 4) * 16);
+            map_rows[4][0] = fo((f32)f);
+            map_sc_rows(map_rows + 4);
+        }
+        if (!kh1_vu1_map_rowsref((const u32(*)[4])map_rows, 4 * nm)) memcpy(ob[2 + 2 * n], map_rows, 4 * nm * 16);
+    } else {
+        memcpy(ob[2 + 2 * n], grid_m, 64);
+        if (map_sc_on) { /* u_m[4] (F, 0, 0, 0): the map shader's A + B / w is P0's constant F; no scroll */
+            memset(ob[2 + 2 * n + 4], 0, (KH1_NAT_MAP_MATS * 4 - 4) * 16);
+            ob[2 + 2 * n + 4][0] = fo((f32)f);
+            map_sc_rows(ob + 2 + 2 * n + 4);
+        }
     }
     nd0_built = 1;
     nd0_p4 = 0;
+    map_tmark(15);
     nd_give(ob, 2 + 2 * n + 4 * nm);
+    map_tmark(16);
     mem[48][1] = tw[n - 1];
     kh1_vu1_drawn += n;
     tpc = 0x4e & (MICRO_N - 1);
@@ -2658,6 +2689,7 @@ int kh1_vu1_map23_far_ok_xyz(const f32 *box, const f32 *xyz, u32 n) {
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
     u32 (*ob)[4], i, seq = 0, p3 = grid_rdy == 2;
     if (!n || grid_rdy < 1 || 2 + 2 * n + KH1_NAT_MAP_MATS * 4 > ND_QW) return 0;
+    map_tmark(-1);
     for (i = 0; i < n; i++) {
         top = tops;
         itop = itops;
@@ -2665,7 +2697,8 @@ u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
         else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
     }
     settle();
-    ob = nd_out();
+    ob = nd_out_n(2 + 2 * n + KH1_NAT_MAP_MATS * 4);
+    map_tmark(14);
     ob[0][0] = KH1_NAT_MAGIC | KH1_NAT_MAP_PROG;
     ob[0][1] = n;
     ob[0][2] = KH1_NAT_MAP_MATS;
@@ -2677,11 +2710,21 @@ u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
         memcpy(ob[2 + 2 * i], stub[i], 32);
         ob[3 + 2 * i][3] = seq;
     }
-    memcpy(ob[2 + 2 * n], grid_m, 64);
-    memcpy(ob[2 + 2 * n + 4], grid_rows, sizeof grid_rows);
-    if (map_sc_on) map_sc_rows(ob + 2 + 2 * n + 4); /* (#153) */
+    if (nd_pooled && kh1_vu1_map_rowsref) { /* (natmapop: the rows by reference when the chain's are the same) */
+        memcpy(map_rows[0], grid_m, 64);
+        memcpy(map_rows[4], grid_rows, sizeof grid_rows);
+        if (map_sc_on) map_sc_rows(map_rows + 4);
+        if (!kh1_vu1_map_rowsref((const u32(*)[4])map_rows, KH1_NAT_MAP_MATS * 4))
+            memcpy(ob[2 + 2 * n], map_rows, sizeof map_rows);
+    } else {
+        memcpy(ob[2 + 2 * n], grid_m, 64);
+        memcpy(ob[2 + 2 * n + 4], grid_rows, sizeof grid_rows);
+        if (map_sc_on) map_sc_rows(ob + 2 + 2 * n + 4); /* (#153) */
+    }
     nd23_built = 1;
+    map_tmark(15);
     nd_give(ob, 2 + 2 * n + KH1_NAT_MAP_MATS * 4);
+    map_tmark(16);
     if (!p3) mem[48][1] = tw[n - 1];
     kh1_vu1_drawn += n;
     kh1_vu1_nd23_runs[p3] += n;

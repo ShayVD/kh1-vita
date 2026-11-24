@@ -773,6 +773,8 @@ static void w_native_dir(const u32 *a, const u32 *d, u32 n);
 static void w_p13(const u32 *a, const u32 *d, u32 n);
 static void w_bdraw(const u32 *a, const u32 *d, u32 n);
 static void w_objtex(const u32 *a, const u32 *d, u32 n);
+static void w_nmap(const u32 *a, const u32 *d, u32 n);
+static int nmo_draws(const u32 *d, u32 n);
 /* gsqueue.h's kh1_gsq_guard_fn: the ops that only draw (the recorder's prim_state looks at each draw's texture) or
  * touch nothing of GS memory go on; before any other the waiting uploads are done */
 static struct { KH1GsqFn fn; u32 n; } ot_end[8]; /* the ops that ended a wait, for the log (kh1_dma_ot_ends) */
@@ -810,7 +812,7 @@ static void ot_guard(KH1GsqFn fn, const u32 *args, const u32 *data, u32 nqw) {
     (void)args;
     if (fn == w_bdraw || fn == w_objtex || fn == w_send || fn == w_path1 || fn == w_native_dir || fn == w_p13 ||
         fn == w_path1n || fn == w_native_ref || fn == w_native || fn == w_xshift || fn == w_xstretch ||
-        (fn == w_kick && ot_kick_draws(data, nqw)))
+        (fn == w_kick && ot_kick_draws(data, nqw)) || (fn == w_nmap && nmo_draws(data, nqw)))
         return;
     for (i = 0; i < 7 && ot_end[i].fn && ot_end[i].fn != fn; i++)
         ;
@@ -1132,10 +1134,18 @@ static int nat_sum(const u32 *d, u32 nqw, u32 *s) {
 /* one pooled payload p of nqw qwords (end: the pool position after it) with its summary s (nat_sum's, or zeros) */
 static void nat_one(const u32 *p, u32 nqw, u32 end, const u32 *s) {
     if (s[2] >> 17 & 1) {
-        u32 prim = kh1_gs_native_sum(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF);
+        u32 prim, t0 = 0;
+        /* ndtime (gsregs.h kh1_ndt): 1 payload in 4 timed, its parts in gsregs.c / gsmem.c / pipes.c */
+        if (kh1_ndt_on && !(kh1_ndt_smp++ & 3) && (t0 = kh1_ndt_clock()) != 0) kh1_ndt_cur = 1;
+        prim = kh1_gs_native_sum(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF);
         path1_packets += s[3] & 0xFFFFFF;
         kh1_dma_nat_direct_n++;
         if (!kh1_gs_nat_direct || !kh1_gs_nat_direct(prim, s[3] >> 24, p, nqw, end)) kh1_pool_free(end);
+        if (kh1_ndt_cur) {
+            kh1_ndt[KH1_NDT_ALL] += kh1_ndt_clock() - t0;
+            kh1_ndt[KH1_NDT_PAYLOADS]++;
+            kh1_ndt_cur = 0;
+        }
         return;
     }
     kh1_dma_nat_mixed_n++;
@@ -1175,11 +1185,14 @@ static void p13_put(u32 *p, u32 outqw, u32 end) {
     r[3] = 0;
     kh1_gsq_put(w_p13, 0, 0, r, 1);
 }
+static int nmo_take(const u32 *p, u32 nqw, u32 end);
+static int nmo_rows_cb(const u32 (*rows)[4], u32 nq);
 static void nat_put(const u32 *p, u32 nqw, u32 end) {
     if (ak_cmd && ak_shape >= 0) { /* (akprobe: a run's native payload) */
         kh1_dma_ak_draws[ak_shape][ak_ri]++;
         kh1_dma_ak_dqw[ak_shape][ak_ri] += nqw;
     }
+    if (nmo_take(p, nqw, end)) return; /* (natmapop: held with the map chain's other ops) */
     u32 r[8];
     r[0] = (u32)(unsigned long)p;
     r[1] = nqw;
@@ -1529,6 +1542,7 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
             kh1_vu1_p13_put = p13_put;
             kh1_vu1_bd_room = bd_room;
             kh1_vu1_bd_hand = bd_hand;
+        kh1_vu1_map_rowsref = nmo_rows_cb;
             kh1_vu1_bd_mark = bd_mark;
         }
         if ((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && !ra_nomark) kh1_gsq_put(w_path1, 0, 0, 0, 0);
@@ -2030,7 +2044,133 @@ void kh1_dma_ppp_submit_ref(const u32 *records,u32 nqw,int hash) {
  * copies them as the walk does */
 int kh1_dma_natgridref = 1;
 u32 kh1_dma_ngref_ops, kh1_dma_ngref_qw;
-static void ng_sync(void) { kh1_gsq_sync(); } /* (natgrid.c's reset: no op still reads its words) */
+static void ng_sync(void) { kh1_gsq_sync(); } /* (natgrid.c's reset: no op still reads its words; held ops put first) */
+/* 2026-11-22 (docs/dma-vif-native.md step 4, seventh; config natmapop=, host KH1_HOST_NATMAPOP; 1 the default): a map
+ * chain's hand-over as one GS queue op.  The native map (natmap.c) handed each group over as a DIRECT op by reference
+ * (w_qwords_ref), a PATH1 op (w_path1 / w_path1n) and a payload op (w_native_dir), ~4,400 payloads and three times as
+ * many kh1_gsq_put calls a 2 s window on Destiny Islands, each payload repeating the chain's matrix and rows (24
+ * qwords of ~30).  Now, while a grid chain is walked, those three are records held here (nmo_buf) and put as one op
+ * (w_nmap) when the chain ends, the buffer is full, or anything else is about to touch the GS queue (gsqueue.h
+ * kh1_gsq_pend), so every op keeps its place.  The worker replays the records in order with the same calls (the
+ * DIRECT's stream as w_qwords_ref's, kh1_gs_path1 / _n, nat_one).  A map payload's rows (vu1.c kh1_vu1_map_rowsref)
+ * are a record of their own, put when they differ from the last ones put, and the payload keeps room for them unwritten:
+ * the worker hands them to the recorder once (gsregs.h kh1_gs_nat_rows) and the GPU thread's r_nat_dir reads them there;
+ * a payload the worker must read record by record (no one PRIM: nat_sum's) gets them copied into its room first.
+ * Records, a qword each unless said: {1, q, n, gen} a DIRECT by reference; {2, n} n PATH1 marks; {3 | rows by
+ * reference << 8, p, nqw, end} and nat_sum's summary qword, a payload; {4, nq} and nq qwords, the rows.  0 the old ops */
+int kh1_dma_natmapop = 1;
+u32 kh1_dma_nmo_n[5]; /* ops put, records, rows put, payloads with their rows by reference, rows copied in by the worker */
+#define NMO_QW 1024u
+#define NMO_ROWS (KH1_NAT_MAP_MATS * 4)
+static u32 nmo_buf[NMO_QW][4], nmo_n;
+static u32 nmo_rows[NMO_ROWS][4], nmo_rows_nq, nmo_rowsref; /* the last rows put; the next payload's are those */
+static int nmo_on(void) { return kh1_dma_natmapop && kh1_gsq_on && grid_kind >= 0; }
+static void nmo_flush(void) {
+    u32 n = nmo_n;
+    kh1_gsq_pend = 0;
+    if (!n) return;
+    nmo_n = 0;
+    kh1_gsq_put(w_nmap, 0, 0, nmo_buf[0], n);
+    kh1_dma_nmo_n[0]++;
+}
+static u32 *nmo_room(u32 nq) {
+    u32 *r;
+    if (nmo_n + nq > NMO_QW) nmo_flush();
+    r = nmo_buf[nmo_n];
+    nmo_n += nq;
+    kh1_gsq_pend = nmo_flush;
+    kh1_dma_nmo_n[1]++;
+    return r;
+}
+/* vu1.c's: rows (nq qwords) a map payload would write after its records; 1 when they go by reference (put here if
+ * they differ from the last ones), the payload then leaving its room for them unwritten */
+static int nmo_rows_cb(const u32 (*rows)[4], u32 nq) {
+    u32 *r;
+    if (!nmo_on() || !kh1_dma_natdirect || !kh1_dma_natref || !kh1_pool_on || ak_cmd || !nq || nq > NMO_ROWS) return 0;
+    if (nq != nmo_rows_nq || memcmp(rows, nmo_rows, nq * 16)) {
+        memcpy(nmo_rows, rows, nq * 16);
+        nmo_rows_nq = nq;
+        r = nmo_room(1 + nq);
+        r[0] = 4;
+        r[1] = nq;
+        r[2] = r[3] = 0;
+        memcpy(r + 4, rows, nq * 16);
+        kh1_dma_nmo_n[2]++;
+    }
+    nmo_rowsref = 1;
+    return 1;
+}
+/* nat_put's: a payload held as a record (1), or 0 (nat_put's own op) */
+static int nmo_take(const u32 *p, u32 nqw, u32 end) {
+    u32 *r, ref = nmo_rowsref;
+    nmo_rowsref = 0;
+    if (!kh1_dma_natdirect || !nmo_on()) return 0; /* (never with ref set: nmo_rows_cb asked the same) */
+    r = nmo_room(2);
+    r[0] = 3 | ref << 8;
+    r[1] = (u32)(unsigned long)p;
+    r[2] = nqw;
+    r[3] = end;
+    if (!nat_sum(p, nqw, r + 4)) r[4] = r[5] = r[6] = r[7] = 0;
+    kh1_dma_nmo_n[3] += ref;
+    return 1;
+}
+/* the worker's side */
+static u32 wm_rows[NMO_ROWS][4], wm_nq;
+static int wm_sent;
+static void w_nmap(const u32 *a, const u32 *d, u32 n) {
+    (void)a;
+    while (n) {
+        u32 k = d[0] & 0xFF;
+        if (k == 1) {
+            kh1_gsmem_stable_gen = d[3];
+            w_qwords(0, (const u32 *)(unsigned long)d[1], d[2]);
+            kh1_gsmem_stable_gen = 0;
+            d += 4;
+            n--;
+        } else if (k == 2) {
+            if (d[1] == 1) kh1_gs_path1();
+            else kh1_gs_path1_n(d[1]);
+            d += 4;
+            n--;
+        } else if (k == 3 && n >= 2) {
+            u32 *p = (u32 *)(unsigned long)d[1];
+            if (d[0] >> 8 & 1) {
+                if ((d[6] >> 17 & 1) && kh1_gs_nat_direct && kh1_gs_nat_rows) {
+                    if (!wm_sent) kh1_gs_nat_rows(wm_rows[0], wm_nq);
+                    wm_sent = 1;
+                    kh1_gs_nat_rowsref = 1;
+                    nat_one(p, d[2], d[3], d + 4);
+                    kh1_gs_nat_rowsref = 0;
+                    d += 8;
+                    n -= 2;
+                    continue;
+                }
+                memcpy(p + (2 + p[3]) * 4, wm_rows, wm_nq * 16); /* (read here: its rows where the old path wrote them) */
+                kh1_dma_nmo_n[4]++;
+            }
+            nat_one(p, d[2], d[3], d + 4);
+            d += 8;
+            n -= 2;
+        } else if (k == 4 && d[1] <= NMO_ROWS && n >= 1 + d[1]) {
+            wm_nq = d[1];
+            memcpy(wm_rows, d + 4, wm_nq * 16);
+            wm_sent = 0;
+            d += (1 + wm_nq) * 4;
+            n -= 1 + wm_nq;
+        } else
+            return;
+    }
+}
+/* ot_guard's: an op of records that only draw (no DIRECT), as w_path1 / w_native_dir's */
+static int nmo_draws(const u32 *d, u32 n) {
+    while (n) {
+        u32 k = d[0] & 0xFF, q = k == 3 ? 2 : k == 4 ? 1 + d[1] : 1;
+        if (k == 1 || k > 4 || q > n) return 0;
+        d += q * 4;
+        n -= q;
+    }
+    return 1;
+}
 static void ng_direct(void *ctx, const u32 *q, u32 n) {
     VifStream *v = (VifStream *)ctx;
     u32 i, a[3];
@@ -2040,6 +2180,16 @@ static void ng_direct(void *ctx, const u32 *q, u32 n) {
     }
     kh1_natgrid_before_reset = ng_sync;
     for (i = 0; i < n; i++) skim_qword(&v->gif, q + i * 4);
+    if (nmo_on()) { /* (natmapop: held with the chain's other ops) */
+        u32 *r = nmo_room(1);
+        r[0] = 1;
+        r[1] = (u32)(unsigned long)q;
+        r[2] = n;
+        r[3] = kh1_natgrid_gen;
+        kh1_dma_ngref_ops++;
+        kh1_dma_ngref_qw += n;
+        return;
+    }
     a[0] = (u32)(unsigned long)q;
     a[1] = n;
     a[2] = kh1_natgrid_gen;
@@ -2084,6 +2234,13 @@ static void nm_walk_words(void *ctx, const u32 *w, u32 n, u32 clwl) {
 }
 static void ng_path1(void *ctx, u32 n) {
     (void)ctx;
+    if (n && nmo_on()) { /* (natmapop) */
+        u32 *r = nmo_room(1);
+        r[0] = 2;
+        r[1] = n;
+        r[2] = r[3] = 0;
+        return;
+    }
     if (n == 1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
     else if (n) kh1_gsq_put(w_path1n, &n, 1, 0, 0);
 }
@@ -2633,6 +2790,7 @@ static void bs_run(const u32 *w, u32 n, int dry) {
         kh1_vu1_p13_put = p13_put;
         kh1_vu1_bd_room = bd_room;
         kh1_vu1_bd_hand = bd_hand;
+        kh1_vu1_map_rowsref = nmo_rows_cb;
         kh1_vu1_bd_mark = bd_mark;
     }
     while (i < n) {
@@ -3029,6 +3187,7 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
     kh1_natmap_walk_words = nm_walk_words;
     kh1_vif1_end();
     kh1_vu1_grid_game(-1, 0);
+    if (kh1_gsq_pend == nmo_flush) nmo_flush(); /* (natmapop: the chain's held ops) */
     grid_kind = -1;
     gs_send_done(&v.gif);
     walk_qw = 0;
@@ -3690,6 +3849,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             bc_check_post(tadr, 2);
         }
         if (grid_kind >= 0 && kh1_vu1_c2) kh1_vu1_grid_game(-1, 0); /* (natmap C2: no other chain's) */
+        if (kh1_gsq_pend == nmo_flush) nmo_flush(); /* (natmapop: the chain's held ops) */
         grid_kind = -1;
         ph_mark(2);
         gs_send_done(ch == 2 ? &g : &v.gif);

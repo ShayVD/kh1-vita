@@ -543,6 +543,7 @@ static void nat_hook(u32 what, u32 prim, const u32 *a, const u32 *b);
 static void nat_idle(void);
 static void nat_done(u32 free);
 static int nat_direct(u32 prim, u32 prog, const u32 *p, u32 nqw, u32 free);
+static void nat_rows(const u32 *rows, u32 nq);
 static int nat_chain(int what, u32 prim, u32 prog, const u32 *refs, u32 n, u32 slot, u32 id);
 static KH1CmdRec *recorder(void) {
     if (!rec) {
@@ -575,6 +576,7 @@ static KH1CmdRec *recorder(void) {
         kh1_gsq_idle_hook = nat_idle;
         kh1_gs_nat_done = nat_done;
         kh1_gs_nat_direct = nat_direct;
+        kh1_gs_nat_rows = nat_rows;
         kh1_gs_nat_chain = nat_chain;
     }
     return rec;
@@ -1291,10 +1293,19 @@ static int gc_strip(u32 prim, const u32 *d, u32 n) {
 u32 kh1_pipes_ot_binds, kh1_pipes_ot_tex_built, kh1_pipes_ot_pal_built, kh1_pipes_ot_pal_ops, kh1_pipes_ot_fail,
     kh1_pipes_ot_us;
 u32 kh1_pipes_ot_chk_n, kh1_pipes_ot_chk_tex, kh1_pipes_ot_chk_pal, kh1_pipes_ot_chk_texels;
-static struct { const void *p; u32 bytes, frame, v; } ot_smp[64];
+/* 2026-11-23 (otsmp=1, docs/dma-vif-native.md "w_native_dir's parts, measured"): 1024 slots for the frame's samples
+ * (0: 64, as before; the Darkside fight's binds cost ~276 us each, ~17-33 elsewhere).  kh1_pipes_otb: the binds' parts
+ * in microseconds (the key, the cache's lookup, the palette, the ops put), the samples asked and hashed, the bytes
+ * hashed whole, the patches keyed */
+int kh1_pipes_otsmp = 1;
+u32 kh1_pipes_otb[KH1_PIPES_OTB_N];
+static struct { const void *p; u32 bytes, frame, v; } ot_smp[1024];
 static u32 ot_sample(const void *p, u32 bytes, int full) {
-    u32 k = (((u32)(unsigned long)p ^ bytes) * 2654435761u) >> 26, v, i; /* (pictures lie 16 KiB apart, CLUTs 1 KiB) */
+    u32 k = (((u32)(unsigned long)p ^ bytes) * 2654435761u) >> (kh1_pipes_otsmp ? 22 : 26), v, i; /* (pictures lie 16 KiB apart, CLUTs 1 KiB) */
+    kh1_pipes_otb[KH1_OTB_ASKED]++;
     if (ot_smp[k].p == p && ot_smp[k].bytes == (bytes | (u32)full << 31) && ot_smp[k].frame == tex->frame) return ot_smp[k].v;
+    kh1_pipes_otb[KH1_OTB_HASHED]++;
+    if (full) kh1_pipes_otb[KH1_OTB_BYTES] += bytes;
     if (full) {
         const u32 *w = (const u32 *)p;
         for (v = 2166136261u ^ bytes, i = 0; i < bytes / 4; i++) {
@@ -1367,16 +1378,30 @@ static int ot_palette(const u32 *src, int *fill) {
 }
 static int ot_bind(u32 lo, u32 hi) {
     const KH1ObjTex *e = kh1_gsmem_ot;
-    u32 key[3], a[5], t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
-    int decoded = 0, fill = 0, ps;
+    u32 key[3], a[5], t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0, t1 = 0, t2 = 0;
+    int decoded = 0, fill = 0, ps, got, tm = kh1_ndt_on && kh1_vu1_clock; /* (the binds' split timed with ndtime=1 only) */
     s32 slot;
     if (!tex_ok) return 0;
     ot_key(e, key);
-    if (!kh1_texcache_get_key(tex, lo, hi, key, ot_fill, (void *)(unsigned long)e, &decoded) || (slot = tex->last) < 0 ||
-        (ps = ot_palette(e->img[0].src, &fill)) < 0) {
+    if (e->nimg > 2) kh1_pipes_otb[KH1_OTB_PATCHES] += e->nimg - 2;
+    if (tm) {
+        t1 = kh1_vu1_clock();
+        kh1_pipes_otb[KH1_OTB_KEY] += t1 - t0;
+    }
+    got = kh1_texcache_get_key(tex, lo, hi, key, ot_fill, (void *)(unsigned long)e, &decoded) && (slot = tex->last) >= 0;
+    if (tm) {
+        t2 = kh1_vu1_clock();
+        kh1_pipes_otb[KH1_OTB_GET] += t2 - t1;
+    }
+    if (got) {
+        ps = ot_palette(e->img[0].src, &fill);
+        if (tm) kh1_pipes_otb[KH1_OTB_PAL] += kh1_vu1_clock() - t2;
+    }
+    if (!got || ps < 0) {
         kh1_pipes_ot_fail++;
         return 0;
     }
+    if (tm) t2 = kh1_vu1_clock();
     kh1_pipes_ot_binds++;
     a[0] = lo;
     a[1] = hi;
@@ -1398,7 +1423,11 @@ static int ot_bind(u32 lo, u32 hi) {
     lt_ok = 0;
     oc_ok = 0;
     pal_look = 0;
-    if (kh1_vu1_clock) kh1_pipes_ot_us += kh1_vu1_clock() - t0;
+    if (kh1_vu1_clock) {
+        t1 = kh1_vu1_clock();
+        kh1_pipes_ot_us += t1 - t0;
+        if (tm) kh1_pipes_otb[KH1_OTB_PUT] += t1 - t2;
+    }
     return 1;
 }
 /* objtex=2: the texture just uploaded the GS way (kh1_gsmem_ot_chk): the texels and the palette the file gives,
@@ -1445,7 +1474,14 @@ static void prim_state(u32 prim) {
     if (kh1_gsmem_ot) {
         if (prim >> 4 & 1 && !(prim >> 9 & 1) && c->tex0.lo == kh1_gsmem_ot->tex0_lo && c->tex0.hi == kh1_gsmem_ot->tex0_hi)
             ot = 1;
-        else kh1_gsmem_ot_sync();
+        else {
+            u32 t0 = kh1_ndt_cur ? kh1_ndt_clock() : 0;
+            kh1_gsmem_ot_sync();
+            if (kh1_ndt_cur) {
+                kh1_ndt[KH1_NDT_OT] += kh1_ndt_clock() - t0;
+                kh1_ndt[KH1_NDT_OTN]++;
+            }
+        }
     }
     if (have_last && kh1_gs_gen == last_gen && prim == last_prim) goto same;
     last_gen = kh1_gs_gen;
@@ -1471,7 +1507,7 @@ static void prim_state(u32 prim) {
     /* session 127: the transfers break the batch from gsmem.c's hooks (kh1_cmd_upload, kh1_cmd_clut) */
     if (!have_last || memcmp(&r, &last_r, sizeof r) || c->scissor.lo != last_scissor[0] ||
         c->scissor.hi != last_scissor[1] || kh1_gs_ustretch_of() != last_ustr) {
-        u32 w[STATE_QW * 4], k = sizeof r / 4;
+        u32 w[STATE_QW * 4], k = sizeof r / 4, ts = kh1_ndt_cur ? kh1_ndt_clock() : 0;
         memcpy(w, &r, sizeof r);
         w[k] = c->scissor.lo;
         w[k + 1] = c->scissor.hi;
@@ -1483,6 +1519,10 @@ static void prim_state(u32 prim) {
         nat_flush(); /* a joined native op first (2026-10-31) */
         if (gc_on) gc_state(w); /* 2026-11-16 (gsconv): with the worker's draw state and pass */
         else kh1_recq_put(r_state, 0, 0, w, STATE_QW);
+        if (kh1_ndt_cur) {
+            kh1_ndt[KH1_NDT_SPUT] += kh1_ndt_clock() - ts;
+            kh1_ndt[KH1_NDT_SNEW]++;
+        }
         last_r = r;
         last_scissor[0] = c->scissor.lo;
         last_scissor[1] = c->scissor.hi;
@@ -1503,6 +1543,10 @@ same:
         tex_lookup(c->tex0.lo, c->tex0.hi);
         tex_look = 0;
         kh1_pipes_tex_n++;
+        if (kh1_ndt_cur) {
+            kh1_ndt[KH1_NDT_TEX] += kh1_vu1_clock ? kh1_vu1_clock() - t0 : 0;
+            kh1_ndt[KH1_NDT_TEXN]++;
+        }
         kh1_pipes_cls_n[1][k]++;
         if (kh1_vu1_clock) {
             u32 dt = kh1_vu1_clock() - t0;
@@ -2512,10 +2556,26 @@ static void r_native(const u32 *a, const u32 *d, u32 nqw) {
  * worker, so an op ends where it did */
 static u32 nat_crq, nat_cnrec; /* the recorder's side: the op being assembled in nat_op, its matrices */
 static u32 nat_cms[KH1_NAT_MATS * 16], nat_cmoff;
+/* 2026-11-22 (natmapop, dmawalk.c w_nmap): the map chain's rows the worker handed on once (r_map_rows), their
+ * generation, and the generation nat_cms holds (0: other matrices).  A payload put with its rows by reference
+ * (r_nat_dir's reference word 3) reads its matrices there; one of the generation nat_cms holds joins without the compare */
+static u32 gm_rows[KH1_NAT_MATS * 16], gm_gen, cms_gen;
+static void r_map_rows(const u32 *a, const u32 *d, u32 nqw) {
+    u32 nq = a[0];
+    if (!nq || nq > KH1_NAT_MATS * 4) return;
+    for (; nqw >= nq; nqw -= nq, d += nq * 4) memcpy(gm_rows, d, nq * 16); /* (joined: the last one's) */
+    if (!++gm_gen) gm_gen = 1;
+}
+static void nat_rows(const u32 *rows, u32 nq) {
+    u32 a = nq;
+    recorder();
+    kh1_recq_put(r_map_rows, &a, 1, rows, nq);
+}
 static void r_nat_open(const u32 *a, const u32 *d, u32 nqw) {
     (void)a;
     memcpy(nat_op[0], d, 32);
     memcpy(nat_cms, d + 8, d[2] * 64);
+    cms_gen = 0;
     nat_crq = 2;
     nat_cnrec = 0;
     nat_cmoff = 0;
@@ -2525,6 +2585,7 @@ static void r_nat_open(const u32 *a, const u32 *d, u32 nqw) {
 static void r_nat_mats(const u32 *a, const u32 *d, u32 nqw) {
     if (a[0] + nqw / 4 > KH1_NAT_MATS) return;
     memcpy(nat_cms + a[0] * 16, d, nqw * 16);
+    cms_gen = 0;
     nat_op[0][2] = a[0] + nqw / 4;
     nat_cmoff = a[0];
 }
@@ -2657,6 +2718,7 @@ static void r_nat_dend(const u32 *a, const u32 *d, u32 nqw) {
 static void dir_op_open(const u32 *h, const u32 *mats, u32 nmat) {
     memcpy(nat_op[0], h, 32);
     memcpy(nat_cms, mats, nmat * 64);
+    cms_gen = mats == gm_rows ? gm_gen : 0;
     nat_crq = 2;
     nat_cnrec = 0;
     nat_cmoff = 0;
@@ -2687,14 +2749,15 @@ static void r_nat_dir(const u32 *a, const u32 *d, u32 nqw) {
         const u32 *h = (const u32 *)(unsigned long)d[0], *rec = h + 8, *mats;
         u32 prog = h[0] & 0xFF, nrec = h[1], nmat = h[2], r;
         int vb = nrec && (rec[3] & KH1_NAT_VB);
-        mats = h + (2 + h[3]) * 4;
+        mats = d[3] & 1 ? gm_rows : h + (2 + h[3]) * 4; /* (natmapop: the chain's rows, r_map_rows) */
         /* nat_hook's what 0: the joins */
         if (nat_copen && (prog == 0 || prog == KH1_NAT_MAP_PROG || prog == KH1_NAT_GUM_PROG) && (nat_op[0][0] & 0xFF) == prog &&
-            nmat == nat_op[0][2] &&
-            !memcmp(h + 4, nat_op[0] + 4, 16) && !memcmp(mats, nat_cms, nmat * 64)) { /* (0.0.45: P2 / P3's cached ones) */
+            nmat == nat_op[0][2] && !memcmp(h + 4, nat_op[0] + 4, 16) &&
+            ((mats == gm_rows && cms_gen == gm_gen) || !memcmp(mats, nat_cms, nmat * 64))) { /* (0.0.45: P2 / P3's cached ones) */
         } else if (nat_copen && prog == 13 && h[0] == nat_op[0][0] && !memcmp(h + 4, nat_op[0] + 4, 16) &&
                    nat_op[0][2] + nmat <= KH1_NAT_MATS && !vb && !nat_cvb) {
             memcpy(nat_cms + nat_op[0][2] * 16, mats, nmat * 64);
+            cms_gen = 0;
             nat_cmoff = nat_op[0][2];
             nat_op[0][2] += nmat;
         } else if (nat_copen) {
@@ -2754,19 +2817,33 @@ static void r_nat_dir(const u32 *a, const u32 *d, u32 nqw) {
 }
 /* the worker's side (gsregs.h kh1_gs_nat_direct, dmawalk.c w_native_dir) */
 static int nat_direct(u32 prim, u32 prog, const u32 *p, u32 nqw, u32 free) {
-    u32 a, r[4];
+    u32 a, r[4], t0 = kh1_ndt_cur ? kh1_ndt_clock() : 0, t1;
     recorder();
-    if (nat_open || !dir_open || prim != dir_prim || kh1_gs_gen != dir_gen) nat_flush();
+    if (nat_open || !dir_open || prim != dir_prim || kh1_gs_gen != dir_gen) {
+        nat_flush();
+        if (kh1_ndt_cur) kh1_ndt[KH1_NDT_FLUSHN]++;
+    }
+    if (kh1_ndt_cur) {
+        t1 = kh1_ndt_clock();
+        kh1_ndt[KH1_NDT_FLUSH] += t1 - t0;
+        t0 = t1;
+    }
     nat_pend_on = 0; /* a free held back is before this one, which the GPU thread does after it */
     /* 2026-11-02: prim_state only when it has something to do (its own first test, and a texture lookup pending): most
      * payloads come in the state of the one before */
     if (!have_last || kh1_gs_gen != last_gen || prim != last_prim || (tex_look && prim >> 4 & 1)) prim_state(prim);
+    if (kh1_ndt_cur) {
+        t1 = kh1_ndt_clock();
+        kh1_ndt[KH1_NDT_STATE] += t1 - t0;
+        t0 = t1;
+    }
     a = (u32)kh1_gs_xshift_of();
     r[0] = (u32)(unsigned long)p;
     r[1] = nqw;
     r[2] = free;
-    r[3] = 0;
+    r[3] = kh1_gs_nat_rowsref != 0; /* (natmapop: its matrices are the chain's rows, r_map_rows) */
     kh1_recq_put(r_nat_dir, &a, 1, r, 1);
+    if (kh1_ndt_cur) kh1_ndt[KH1_NDT_PUT] += kh1_ndt_clock() - t0;
     dir_open = prog == 0 || prog == 13 || prog == KH1_NAT_GUM_PROG; /* (2026-11-12: natgummivb's ops join as P0's) */
     dir_prim = prim;
     dir_gen = kh1_gs_gen;

@@ -117,6 +117,7 @@ static void gone(KH1TexCache *c, const KH1TexSlot *s, int why) {
     else c->evict_budget++;
 }
 static void drop(KH1TexCache *c, KH1TexSlot *s) {
+    c->sgen[s - c->slot]++; /* (otalias: the aliases to what it held are stale) */
     index_remove(c,s);
     c->texels -= s->n;
     c->entries--;
@@ -510,6 +511,8 @@ decoded_here:
     return s->tex;
 }
 
+u32 kh1_texcache_kpath[KH1_TCK_N];
+int kh1_texcache_kalias_on = 1;
 /* 2026-11-14 (objtex, texcache.h) */
 const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, KH1TexFill fill, void *ctx,
                                 int *decoded) {
@@ -526,12 +529,26 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
     c->key_gets++;
     if (tw > 10 || th > 10) return 0;
     x = sidx_find(c, key, lo, hi);
+    if (x >= 0) kh1_texcache_kpath[KH1_TCK_SIDX]++;
+    if (x < 0 && kh1_texcache_kalias_on) { /* otalias: another key this entry's bytes matched */
+        u32 a = sidx_of(key, lo, hi) & (KH1_TEXCACHE_KALIAS - 1);
+        if (c->kalias[a].slot1 && c->kalias[a].k[0] == key[0] && c->kalias[a].k[1] == key[1] &&
+            c->kalias[a].k[2] == key[2] && c->kalias[a].lo == lo && c->kalias[a].hi == hi &&
+            c->sgen[c->kalias[a].slot1 - 1] == c->kalias[a].gen) {
+            s = &c->slot[c->kalias[a].slot1 - 1];
+            if (s->n && s->lo == lo && s->hi == hi) {
+                x = (s32)(c->kalias[a].slot1 - 1);
+                kh1_texcache_kpath[KH1_TCK_ALIAS]++;
+            }
+        }
+    }
     for (i = 0; x < 0 && i < KH1_TEXCACHE_SLOTS; i++) { /* (another key took the index's place: the scan, as texkey's) */
         s = &c->slot[i];
         if (c->klo[i] == lo && c->khi[i] == kh && s->n && s->has_src && s->skey[0] == key[0] && s->skey[1] == key[1] &&
             s->skey[2] == key[2]) {
             x = (s32)i;
             c->sidx[sidx_of(key, lo, hi)] = (u16)(i + 1);
+            kh1_texcache_kpath[KH1_TCK_SCAN]++;
         }
     }
     if (x >= 0) {
@@ -552,6 +569,20 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
         s = &c->slot[i = layout_slot(&layout, j)];
         if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->hash == h && kh1_bytes_same(s->tex, c->scratch, n * 4)) {
+            if (!s->has_src) kh1_texcache_kpath[KH1_TCK_BYTES_O]++;
+            else if (s->skey[1] == key[1] && s->skey[2] == key[2]) kh1_texcache_kpath[KH1_TCK_BYTES_A]++;
+            else if (s->skey[0] == key[0] && s->skey[1] == key[1]) kh1_texcache_kpath[KH1_TCK_BYTES_S]++;
+            else kh1_texcache_kpath[KH1_TCK_BYTES_O]++;
+            if (kh1_texcache_kalias_on && s->has_src) { /* otalias: the key it held stays an alias */
+                u32 a = sidx_of(s->skey, lo, hi) & (KH1_TEXCACHE_KALIAS - 1);
+                c->kalias[a].k[0] = s->skey[0];
+                c->kalias[a].k[1] = s->skey[1];
+                c->kalias[a].k[2] = s->skey[2];
+                c->kalias[a].lo = lo;
+                c->kalias[a].hi = hi;
+                c->kalias[a].slot1 = i + 1;
+                c->kalias[a].gen = c->sgen[i];
+            }
             keep_src(c, s, 1, key); /* (the bytes an entry holds: it takes this key) */
             s->frame = c->frame;
             s->use = c->use;
@@ -573,6 +604,7 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
     s->ver = 0;
     keep_sig(s, 0, 0);
     keep_src(c, s, 1, key);
+    kh1_texcache_kpath[KH1_TCK_DECODE]++;
     s->hash = h;
     s->n = n;
     s->frame = c->frame;

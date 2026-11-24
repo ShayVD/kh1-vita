@@ -83,6 +83,8 @@ u32 kh1_gsmem_lzcopy_n;
 int kh1_gsmem_cpfast = 1;
 u32 kh1_gsmem_cp_n, kh1_gsmem_cp_px, kh1_gsmem_cp_fast, kh1_gsmem_cp_us;
 extern u32 (*kh1_vu1_clock)(void) __attribute__((weak));
+extern int kh1_ndt_cur __attribute__((weak)); /* (gsregs.c, ndtime) */
+extern u32 kh1_ndt[] __attribute__((weak));
 static int cp_fast(u32 spsm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 dpsm, u32 dbp, u32 dbw, u32 dx, u32 dy, u32 w, u32 h);
 static int cp_blocks(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 dbp, u32 dbw, u32 dx, u32 dy, u32 w, u32 h);
 extern int kh1_gsmem_cpblk;
@@ -4109,6 +4111,7 @@ void kh1_gsmem_draw(u32 frame_lo, u32 frame_hi, u32 zbuf_lo, u32 zbuf_hi, u32 sc
         return;
     }
     dl_ok = 0;
+    if (&kh1_ndt_cur && kh1_ndt_cur) kh1_ndt[14]++; /* (ndtime, gsregs.h KH1_NDT_DMISS: the draw's targets found again) */
     if (!bw) return; /* no FRAME yet (FBW 0): nothing a draw could reach */
     if (cols > bw) cols = bw;
     switch (psm) {

@@ -2,7 +2,10 @@
 """Rank the game thread's functions from a Vita log's `kh1-fnprof:` lines (host/vita/fnprof.c, config fnprof=1 in a
 KH1_FNPROF=1 build; docs/native-plan.md stage 9).
 
-  tools/vita/fnprof.py RUN/kh1.log --elf build/work/vita/kh1.elf [--top 40] [--callers 4] [--units]
+  tools/vita/fnprof.py RUN/kh1.log --elf build/work/vita/kh1.elf [--top 40] [--callers 4] [--units] [--sections]
+
+--sections (2026-11-22): a log whose run wrote a section a room (`kh1-fnprof: section world W room R frames A-B`, then
+its samples) is ranked section by section, then as a whole.
 
 A sample is (where, site): `where` is the instrumented function just entered (then `site` is its call site) or the
 address the last instrumented call returned to.  Time in callees that are not instrumented counts for `where`'s
@@ -56,6 +59,7 @@ def main():
     ap.add_argument("--top", type=int, default=40)
     ap.add_argument("--callers", type=int, default=3)
     ap.add_argument("--units", action="store_true", help="also sum by source file (addr2line)")
+    ap.add_argument("--sections", action="store_true", help="rank each room's section (fnprof.c kh1_fnprof_frame)")
     a = ap.parse_args()
     addrs, names = symbols(a.elf, a.nm)
 
@@ -69,6 +73,31 @@ def main():
     def name(x):
         i = bisect.bisect_right(addrs, (x & ~1) - slide) - 1
         return names[i] if i >= 0 else "?"
+
+    def rank(title, body):
+        sn, cl, tot = collections.Counter(), collections.defaultdict(collections.Counter), 0
+        for fn, site, n in LINE.findall(body):
+            fn, site, n = int(fn, 16), int(site, 16), int(n)
+            f = name(fn) if fn else "(before the first call)"
+            sn[f] += n
+            tot += n
+            if site:
+                cl[f][name(site)] += n
+        if not tot:
+            return
+        print("\n### %s: %d samples" % (title, tot))
+        print("| function | samples | share | entered from |")
+        print("| --- | --- | --- | --- |")
+        for f, n in sn.most_common(a.top):
+            c = ", ".join("%s %d" % (k, v) for k, v in cl[f].most_common(a.callers))
+            print("| %s | %d | %.2f %% | %s |" % (f, n, 100.0 * n / tot, c))
+
+    if a.sections:
+        parts = re.split(r"(kh1-fnprof: section world -?\d+ room -?\d+ frames \d+-\d+)", text)
+        for i in range(1, len(parts) - 1, 2):
+            m = re.search(r"world (-?\d+) room (-?\d+) frames (\d+)-(\d+)", parts[i])
+            rank("world %s room %s, frames %s-%s" % m.groups(), parts[i + 1])
+        print("\n## the whole run")
 
     self_n, callers, total = collections.Counter(), collections.defaultdict(collections.Counter), 0
     first = {}

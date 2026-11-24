@@ -17,6 +17,7 @@
 #include <psp2/kernel/processmgr.h>
 
 #define NOI __attribute__((no_instrument_function))
+void *memset(void *, int, __SIZE_TYPE__);
 #define SLOTS 32768 /* a power of two; the pairs seen in a run are a few thousand */
 
 extern volatile u32 kh1_vita_game_frame;
@@ -29,6 +30,10 @@ static SceUID game_tid;
 static volatile int stop;
 static struct { u32 fn, site, n; } slot[SLOTS];
 static u32 taken, idle, lost;
+/* 2026-11-22 (docs/dma-vif-native.md "The game's own code, by room"): a section a room.  At each room change the game
+ * thread writes the counts so far (kh1_fnprof_frame), with the room they were taken in and its frames, and starts again;
+ * the sampler holds off while it does.  tools/vita/fnprof.py --sections ranks each */
+static volatile int hold, held;
 
 static inline NOI u32 tls(void) {
     u32 v;
@@ -59,6 +64,8 @@ static NOI int sampler(SceSize n, void *p) {
         u32 f, a, b, h;
         r = r * 1664525u + 1013904223u;
         sceKernelDelayThread(440 + (r >> 26)); /* 440-503 us: no beat with the frame */
+        if (hold) { held = 1; continue; }
+        held = 0;
         f = kh1_vita_game_frame;
         if (f < kh1_fnprof_start || f >= kh1_fnprof_end) continue;
         ti.size = sizeof ti;
@@ -92,10 +99,44 @@ NOI void kh1_fnprof_init(void) {
     sceKernelStartThread(t, 0, 0);
 }
 
+extern u32 kh1_room_changes;
+extern s32 kh1_room_last[5];
+static u32 sec_changes, sec_on, sec_f0;
+static s32 sec_world, sec_room;
+static NOI void sec_write(u32 f) {
+    u32 i, sum = 0, w;
+    hold = 1;
+    for (w = 0; w < 20 && !held; w++) sceKernelDelayThread(1000); /* (the sampler past its last count) */
+    kh1_vita_log("kh1-fnprof: section world %d room %d frames %u-%u\n", (int)sec_world, (int)sec_room, sec_f0, f);
+    for (i = 0; i < SLOTS; i++)
+        if (slot[i].n) {
+            kh1_vita_log("kh1-fnprof: s %08x %08x %u\n", slot[i].fn, slot[i].site, slot[i].n);
+            sum += slot[i].n;
+        }
+    kh1_vita_log("kh1-fnprof: section end %u samples in %u pairs, %u with the game thread not running, %u lost\n", sum,
+                 taken, idle, lost);
+    memset(slot, 0, sizeof slot);
+    taken = idle = lost = 0;
+    hold = 0;
+}
+/* on the game thread, each frame: a room change closes the section of the room before */
+NOI void kh1_fnprof_frame(u32 f) {
+    if (!kh1_fnprof_on || !game_tp || stop) return;
+    if (kh1_room_changes == sec_changes && sec_on) return;
+    if (sec_on && f > sec_f0) sec_write(f);
+    sec_on = 1;
+    sec_changes = kh1_room_changes;
+    sec_world = kh1_room_last[1];
+    sec_room = kh1_room_last[2];
+    sec_f0 = f;
+}
+
 /* at the run's stop, before its last line */
 NOI void kh1_fnprof_dump(void) {
     u32 i, sum = 0;
     if (!kh1_fnprof_on || !game_tp) return;
+    if (sec_on) kh1_vita_log("kh1-fnprof: section world %d room %d frames %u-%u\n", (int)sec_world, (int)sec_room, sec_f0,
+                             kh1_vita_game_frame); /* (the last room's, written below) */
     stop = 1;
     for (i = 0; i < 100 && stop != 2; i++) sceKernelDelayThread(1000);
     for (i = 0; i < SLOTS; i++)

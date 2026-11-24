@@ -75,6 +75,17 @@ static u32 (*nd_out(void))[4] {
     }
     return nd_buf;
 }
+/* 2026-11-20 (natmapmemo's step): room for nqw qwords only (a map payload's ~30, not ND_QW's 64 KiB of the pool) */
+static u32 (*nd_out_n(u32 nqw))[4] {
+    u32 *p;
+    nd_pooled = 0;
+    if (kh1_vu1_natchain && kh1_vu1_natchain != 3 && kh1_vu1_draw && kh1_vu1_draw_room &&
+        (p = kh1_vu1_draw_room(nqw)) != 0) {
+        nd_pooled = 1;
+        return (u32 (*)[4])p;
+    }
+    return nd_buf;
+}
 static void nd_give(u32 (*ob)[4], u32 nqw) {
     u32 t0 = 0, timed;
     if (!nd_pooled) {

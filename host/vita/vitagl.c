@@ -452,6 +452,9 @@ static struct {
 static void texp_forget(GLuint id) {
     if (texp[id & (TEXP_N - 1)].id == id) texp[id & (TEXP_N - 1)].mode = 0;
 }
+/* 2026-11-22 (docs/vita-gpu-memory-stalls.md): a GPU allocation the port did not get gives back what it can (gpu_shed,
+ * gpushed=) */
+static void gpu_shed(void);
 static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
     if (!w || !h || w > 2048 || h > 2048)
         return 0;
@@ -492,6 +495,7 @@ static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
         kh1_vita_log("kh1-vgl: target allocation failed (%u x %u, kind %u); vitaGL free %u KiB of CDRAM, %u KiB of main\n", w,
                      h, kind, (u32)(vglMemFree(VGL_MEM_VRAM) >> 10), (u32)(vglMemFree(VGL_MEM_RAM) >> 10));
         t->mem = 0;
+        gpu_shed();
         return 0;
     }
     return t;
@@ -532,6 +536,7 @@ static void gpu_fail(const char *kind, u32 w, u32 h, u32 psm, u32 bytes) {
         kh1_vita_log("kh1-vgl: texture creation failed: %s %u x %u psm %02x, %u bytes; vitaGL free %u KiB of CDRAM, %u KiB of "
                      "main, frame %u\n", kind, w, h, psm, bytes, (u32)(vglMemFree(VGL_MEM_VRAM) >> 10),
                      (u32)(vglMemFree(VGL_MEM_RAM) >> 10), gxm_frame_no);
+    gpu_shed();
 }
 /* Texture data stays in its compact native format. vitaGL owns each allocation.
  */
@@ -700,6 +705,30 @@ static void tile_age(void) {
     while (tile_n && !tile[tile_n - 1].id)
         tile_n--;
 }
+/* 2026-11-22 (docs/vita-gpu-memory-stalls.md, config gpushed=, default 1): when a GPU allocation of the port fails (a
+ * texture, a tile copy, a target), every tile copy no draw of this frame bound is given back at once, as tile_age gives
+ * back old ones (vitaGL frees each when the frames that drew it are done): up to regmap's 8 MiB, so the next try, a few
+ * frames on, finds the room.  The 0.0.201 log's freezes were a target or a 1024 x 1024 loose texture not fitting with
+ * the copies at 8 MiB.  0: kept until tileage, as before */
+int kh1_vita_gpushed = 1;
+extern int kh1_vita_vglunsafe; /* (vgl_ui.c) */
+u32 kh1_vita_gpushed_n, kh1_vita_gpushed_kib;
+static void gpu_shed(void) {
+    u32 i;
+    if (!kh1_vita_gpushed)
+        return;
+    for (i = 0; i < tile_n; i++)
+        if (tile[i].id && tile[i].frame != gxm_frame_no) {
+            texp_forget(tile[i].id);
+            glDeleteTextures(1, &tile[i].id);
+            kh1_vita_tile_bytes -= tile[i].bytes;
+            kh1_vita_gpushed_n++;
+            kh1_vita_gpushed_kib += tile[i].bytes >> 10;
+            memset(&tile[i], 0, sizeof tile[i]);
+        }
+    while (tile_n && !tile[tile_n - 1].id)
+        tile_n--;
+}
 /* 2026-11-16 (docs/cdram-skips.md): the port's own GPU memory by kind, next to vitaGL's free line: the texture cache's
  * slots, the loose textures, the tile copies (regtile / regmap) and the targets' colour buffers (vitaGL's depth buffers
  * and render targets for them not counted); then the draws skipped for no texture, by reason, and the failed creations */
@@ -725,9 +754,10 @@ void kh1_vita_gxm_meminfo(void) {
         gs += snapshot.stride * 4 * snapshot.h;
     kh1_vita_log("kh1-vita: port's GPU memory: cache textures %u KiB (%u slots), loose %u KiB (%u), tile copies %u KiB (%u; "
                  "tileage=%u: %u given back so far, %u KiB), targets %u KiB (%u and the snapshot); %u creations failed "
-                 "(%u KiB)\n",
+                 "(%u KiB); gpushed=%d: %u tile copies given back after one (%u KiB); vglunsafe=%d\n",
                  ts >> 10, tn, ls >> 10, ln, kh1_vita_tile_bytes >> 10, tile_n, kh1_vita_tileage, kh1_vita_tile_aged,
-                 kh1_vita_tile_aged_kib, gs >> 10, gn, kh1_vita_gpufail, kh1_vita_gpufail_kib);
+                 kh1_vita_tile_aged_kib, gs >> 10, gn, kh1_vita_gpufail, kh1_vita_gpufail_kib, kh1_vita_gpushed,
+                 kh1_vita_gpushed_n, kh1_vita_gpushed_kib, kh1_vita_vglunsafe);
     b[0] = 0;
     for (i = 0; i < TM_N; i++)
         if (kh1_vita_texmiss[i])

@@ -137,6 +137,8 @@ typedef struct {
 /* fm 0: the smallest form for the part's most bones; else that form (natobj_test).  OK or the reason */
 int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatObjSkMesh *m);
 u32 kh1_natobj_skbones(const KH1NatObjPart *pt); /* the most bones a vertex of the part has */
+extern u32 kh1_natobj_no0[5], kh1_natobj_no0p[32], kh1_natobj_vuprog_n, kh1_natobj_vpchk[2], kh1_natobj_vuadd_n;
+extern int kh1_natobj_vuprog; /* (config natobjvu=, host KH1_HOST_NATOBJVU; 1 the default) */ /* (natobj.c: "not a P18 / P11 / P15 part" by why) */
 extern int kh1_natobj_p13; /* (config natobj13=, host KH1_HOST_NATOBJ13; 1 the default) */
 /* the registers a P13 part's last run leaves, after kh1_vu1_obj_draw handed it over (x13 as KH1NatObjSkMesh's) */
 void kh1_vu1_obj_x13(const s32 *x13, int recs);
