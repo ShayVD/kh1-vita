@@ -68,17 +68,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/vu0r_native_test.c"
       ],
       "agent": "a9fe8093c661ba99a"
-    },
-    {
-      "issue": 331,
-      "branch": "docs/331-dma-vif-native-md-point-the-2026-11-23",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-331",
-      "pids": [],
-      "started_at": "2026-11-24T14:44:19Z",
-      "files": [
-        "docs/dma-vif-native.md"
-      ],
-      "agent": "aeb2d46e50efe65db"
     }
   ],
   "last_good": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
@@ -633,3 +622,4 @@ continue.
 - 2026-11-24 14:24 shared 5, vita 7 (lanes 7, 8): migrated autopilot -> develop (KIT now encore), merged origin/main (#308); vita track phase 7 with lane 8 (owner: IOP/SPU2 stay emulated by design); recorded 0.8.282 console runs; filed #309 (docs refresh, p1) and started it; #295 moved to phase 7 and started (attempt 1 of stage 2). Phase-7 backlog and p3 triage wait for #309's inventory. Vita3K: none.
 - 2026-11-24 14:42 vita 7 (lanes 7, 8): #309 reported (docs refresh + phase-7 inventory); gate 1 hit a setup failure (worktree decomp not initialised, no attempt counted), rerunning. Filed phase-7 backlog #310-#331 (counters #310 first; c7 #330 needs-owner: console pair). p3 triage: closed #258 (moot by #328/#329) and #264 (moot by #326); commented #234 (largely superseded, kept until natobj's payload is checked) and #266 (check part moot); kept #245 #260 #294 #296 #298 #305 in lane 8. Started #328 #311 #322 beside #295. Hot file: host/null/dmawalk.c (held by #295; most walk/GS issues wait). Vita3K: none.
 - 2026-11-24 14:44 vita 7: #309 gated PASS and merged directly (docs only, no VPK change). Workers: #295 #328 #311 #322. Vita3K: none.
+- 2026-11-24 14:48 vita 7: #331 gated PASS, merged directly (docs only). Workers: #295 #328 #311 #322. Vita3K: none.
