@@ -2504,6 +2504,27 @@ static void bc_check_post(u32 tadr, int one) {
  * replay's hand-overs differ from the walk's (a diagnostic, gc_check_end), [9] times the records' pools were full */
 int kh1_dma_gumcall = 1;
 u32 kh1_dma_gc_n[10];
+/* #295 (config.txt gumfast=N, host KH1_HOST_GUMFAST): gumcall stage 2.  A replay's calls into VIF1 made in one call,
+ * vu1.c kh1_vif1_gc_play (each held unpack handed over there without its run of calls, the parts of the hold test that
+ * cannot change inside the chain taken once a batch), and a known record's code words compared one frame in N by
+ * gumhash's rule (vu1_draw.h ndg_hashk): every time on a record's first sightings (until GF_FIRST frames in a row found
+ * them the same), for GF_QUIET frames after a room change or a disc read, always for a chain that was recorded again
+ * (vol: its tags, STCYCL or words once differed), else one frame in N (the records in turn: (frame + slot) % N).  The
+ * tag words are compared every time (the walk has just read them).  N: 8 the default; 1 the one call with every code
+ * word compared; 0 off (#280's replay, call by call, every code word compared: the A/B switch); 2 the check mode: one
+ * call, every code word compared and that verdict used, and each time the rule (N = 8) would not have compared them,
+ * the comparison counted (kh1_dma_gf_n[2] / [3]).  gumcall=2 checks the one call's replay against the walk as before.
+ * kh1_dma_gf_n: [0] code words compared, [1] not compared (the rule), [2] check mode: compared where the rule would
+ * not have, [3] of them differed, [4] replays made in one call */
+int kh1_dma_gumfast = 8;
+u32 kh1_dma_gf_n[5];
+#define GF_FIRST 3u
+#define GF_QUIET 60u
+#define GF_CHECKN 8u
+/* (weak: the host tests link dmawalk.c with tests/host/vu1_none.c, which has no such call: the replay call by call) */
+extern u32 kh1_vif1_gc_play(const u32 (*o)[3], u32 n, void (*mark)(void)) __attribute__((weak));
+extern u32 kh1_room_changes __attribute__((weak));
+extern unsigned int kh1_host_cd_reads __attribute__((weak));
 #define GC_N 2048 /* (1024 sets of two) */
 #define GC_TAGS 64
 #define GC_TPOOL 32768 /* the records' tags (address and words), and their calls: kept in two pools, all dropped when one */
@@ -2511,6 +2532,7 @@ u32 kh1_dma_gc_n[10];
 typedef struct {
     u32 a, ntag, nop, t0, o0; /* the chain's address; its tags and calls, at t0 / o0 in the pools */
     u32 cl0, wl0, cl1, wl1, pos1, codes, unpacks, blocks, mid, tte_hi, ncode;
+    u32 fr, ok, vol; /* #295 (gumfast): the last frame its code words were compared, frames in a row found the same, vol */
 } GcRec;
 static GcRec gc_t[GC_N];
 static u32 gc_tp[GC_TPOOL][5], gc_opp[GC_OPOOL][3], gc_tn, gc_opn, gc_rt[GC_TAGS][5];
@@ -2536,21 +2558,58 @@ static GcRec *gc_slot(u32 a, int *found) {
     *found = 0;
     return &g[k];
 }
+/* #295 (gumfast): 1 when this replay's code words are left uncompared, by gumhash's rule (kh1_dma_gumfast above) */
+static int gf_keep(GcRec *e) {
+    static u32 stamp_was = ~0u, stamp_fr;
+    u32 fr = (u32)kh1_host_frame(), hn, st, n = (u32)(e - gc_t);
+    if (kh1_dma_gumfast <= 1 || !kh1_vif1_gc_play) return 0;
+    hn = kh1_dma_gumfast == 2 ? GF_CHECKN : (u32)kh1_dma_gumfast;
+    st = (&kh1_room_changes ? kh1_room_changes : 0) + (&kh1_host_cd_reads ? kh1_host_cd_reads : 0);
+    if (st != stamp_was) {
+        stamp_was = st;
+        stamp_fr = fr;
+    }
+    return e->ok >= GF_FIRST && !e->vol && fr - stamp_fr >= GF_QUIET && (fr + n) % hn != 0;
+}
 /* the record still the chain's: the same tags and tag words, every code word the same, VIF1's STCYCL as at its record */
-static int gc_same(const GcRec *e, u32 (*tags)[2], u32 i, u32 n, const VifStream *v) {
+static int gc_same(GcRec *e, u32 (*tags)[2], u32 i, u32 n, const VifStream *v) {
     const u32 (*t)[5] = gc_tp + e->t0, (*o)[3] = gc_opp + e->o0;
-    u32 k;
+    u32 k, fr;
+    int keep, same = 1;
     if (e->cl0 != v->cl || e->wl0 != v->wl || i + e->ntag > n || tags[i + e->ntag - 1][1] != 6) return 0;
     for (k = 0; k < e->ntag; k++) {
         const u32 *w = (const u32 *)(unsigned long)t[k][0];
         if (tags[i + k][0] != t[k][0] || w[0] != t[k][1] || w[1] != t[k][2] || w[2] != t[k][3] || w[3] != t[k][4]) return 0;
     }
-    for (k = 0; k < e->nop; k++)
-        if ((o[k][0] & 0xFF) == 1 && *(const u32 *)(unsigned long)o[k][1] != o[k][2]) return 0;
-    return 1;
+    keep = gf_keep(e);
+    if (keep && kh1_dma_gumfast != 2) { /* (#295: the code words as at the last comparison) */
+        kh1_dma_gf_n[1]++;
+        return 1;
+    }
+    for (k = 0; k < e->nop && same; k++)
+        if ((o[k][0] & 0xFF) == 1 && *(const u32 *)(unsigned long)o[k][1] != o[k][2]) same = 0;
+    if (keep) { /* (gumfast=2: the rule would have kept them; the record's counts stay as gumfast=8 would leave them) */
+        kh1_dma_gf_n[2]++;
+        if (!same && !kh1_dma_gf_n[3]++)
+            printf("kh1-host: gumfast=2: a kept Gummi chain's code words differ from its record (frame %lu)\n", kh1_host_frame());
+        return same;
+    }
+    kh1_dma_gf_n[0]++;
+    fr = (u32)kh1_host_frame();
+    if (same && e->fr != fr) {
+        e->ok++;
+        e->fr = fr;
+    }
+    return same;
 }
+static void gc_mark(void) { kh1_gsq_put(w_path1, 0, 0, 0, 0); } /* (a code's PATH1 mark, as vif_word puts it) */
 static void gc_play(const GcRec *e, VifStream *v, u32 *tte_hi, int dry) {
     u32 k;
+    if (kh1_dma_gumfast && kh1_vif1_gc_play) { /* #295: the calls made in one call */
+        u32 fed = kh1_vif1_gc_play((const u32(*)[3])gc_opp[e->o0], e->nop, dry ? 0 : gc_mark);
+        if (!dry) kh1_dma_feed_words += fed;
+        kh1_dma_gf_n[4]++;
+    } else
     for (k = 0; k < e->nop; k++) {
         const u32 *o = gc_opp[e->o0 + k];
         switch (o[0] & 0xFF) {
@@ -2714,6 +2773,9 @@ static int gc_call(u32 (*tags)[2], u32 i, u32 n, VifStream *v, u32 *tte_hi) {
         return -1;
     }
     if (found) kh1_dma_gc_n[3]++;
+    e->vol = found; /* (#295: a chain recorded again has its code words compared every time) */
+    e->ok = 0;
+    e->fr = ~0u;
     e->ntag = j - i + 1; /* (recorded on the way: the tags now, the calls as the walk makes them) */
     e->a = a;
     for (j = 0; j < e->ntag; j++) {

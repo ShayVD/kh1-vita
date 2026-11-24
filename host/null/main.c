@@ -842,6 +842,13 @@ static void host_clock_report(void) {
                    "%u states after them differ (%u dry replays' hand-overs differ); records dropped %u times (pools full)\n",
                    kh1_dma_gumcall, g[0], g[7], g[1], g[2], g[3], g[4], g[5], g[6], g[8], g[9]);
         }
+        { /* #295: KH1_HOST_GUMFAST, gumcall stage 2 (the replay in one call, the code words compared 1 frame in N) */
+            extern int kh1_dma_gumfast;
+            extern u32 kh1_dma_gf_n[5];
+            const u32 *f = kh1_dma_gf_n;
+            printf("kh1-host: gumfast=%d: %u replays in one call; code words compared %u times, %u not (kept); check "
+                   "mode: %u kept compared, %u differ\n", kh1_dma_gumfast, f[4], f[0], f[1], f[2], f[3]);
+        }
         { /* #278 (docs/tt-room10-walks.md "#278"): KH1_HOST_GUMHASH, a known Gummi batch's hash kept between full ones */
             extern int kh1_vu1_gumhash;
             extern u32 kh1_vu1_ghash_n[8];
@@ -2032,7 +2039,10 @@ int main(int argc, char **argv) {
         const char *tr = getenv("KH1_HOST_TRACE");
         kh1_host_trace = tr ? (atoi(tr) > 1 ? atoi(tr) : 1) : 0;
         kh1_host_texdump = getenv("KH1_HOST_TEXDUMP"); /* needs KH1_HOST_TRACE >= 2 (the chain walk) */
-        { /* stage 9: the override table's KH1_HOST_NEON / KH1_HOST_NEONPROF (host/ovr, in the ARM build only) */
+        { /* stage 9: the override table's KH1_HOST_NEON / KH1_HOST_NEONPROF (host/ovr, in the ARM build only); the
+           * overrides' own check modes read theirs at their first call (#217 KH1_HOST_IKCHECK=1, host/ovr/ik.c; #281
+           * KH1_HOST_WMCHECK=1, host/ovr/wmpose.c: wm.x's Gummi bone pass and block matrices against the game's code;
+           * KH1_HOST_NEON=0x1fff turns #281's bit 13 off) */
             extern void kh1_ovr_env(void) __attribute__((weak));
             if (kh1_ovr_env) kh1_ovr_env();
         }
@@ -2294,9 +2304,17 @@ int main(int argc, char **argv) {
             extern int kh1_dma_gumcall;
             kh1_dma_gumcall = atoi(getenv("KH1_HOST_GUMCALL"));
         }
+        if (getenv("KH1_HOST_GUMFAST")) { /* #295: gumcall stage 2, code words 1 frame in N; 0 off, 1 every frame, 2 check */
+            extern int kh1_dma_gumfast;
+            kh1_dma_gumfast = atoi(getenv("KH1_HOST_GUMFAST")) < 0 ? 0 : atoi(getenv("KH1_HOST_GUMFAST"));
+        }
         if (getenv("KH1_HOST_GUMHASH")) { /* #278: a known Gummi batch's hash 1 frame in N; 0 every frame, 2 the check mode */
             extern int kh1_vu1_gumhash;
             kh1_vu1_gumhash = atoi(getenv("KH1_HOST_GUMHASH"));
+        }
+        if (getenv("KH1_HOST_GUMCB")) { /* #279: 0 a Gummi hit's colour blocks as CPU-made matrices (#198's form) */
+            extern int kh1_natvbgum_cb;
+            kh1_natvbgum_cb = atoi(getenv("KH1_HOST_GUMCB")) != 0;
         }
         if (getenv("KH1_HOST_GUMHAND")) { /* #249: 0 every Gummi hit's matrices made whole, 2 the check mode */
             extern int kh1_vu1_gumhand;

@@ -24,6 +24,11 @@ func_001636d0	10	host/ovr/ik.c	the skeleton's pass: a plain bone's parent scale,
 func_001655e0	11	host/ovr/motion.c	the motion's pose builder: its key curves (func_00164768) evaluated inline, not a call each
 # #235: a bit within func_001655e0's override, no function of its own (with bits 1 and 11 on):
 #   func_001626f0 + func_00162c5c	12	host/ovr/motion.c	the pose builder's joints: matrix and product in one piece
+# #281 (docs/gummi-flight-profile.md candidate 4; the qemu-arm profile of the Gummi flight, gummi_vita.txt 7,250-8,500:
+# libvu0's matrix calls 18 %, most from wm.x).  Overlay functions by their native names (tools/host/ovlnative.py's
+# wm_<addr>), weakened in the overlay's objects by tools/host/census.py's link step; one bit for both:
+wm_00f65480	13	host/ovr/wmpose.c	wm.x's Gummi bone pass: each bone's Euler rotation and translation built directly, its m2 parent product 3x3
+wm_00f5dd78	13	host/ovr/wmpose.c	wm.x's Gummi block matrices: the constant RotX(pi) once, the four products inline
 # Port code, not weakened by the build: host/port/asm_c.c defines kh1c_func_00162c5c, func_00162c5c its weak alias.
 #   func_00162c5c	1	host/ovr/skel.c	a 4x4 product: the bone's local matrix by its parent's (2.43 %)
 #   func_0024edf0	5	host/ovr/clip.c	the eight-corner cull of objvis / ppp / shadows / rooms (1.2 / 0 / 0.3 %)

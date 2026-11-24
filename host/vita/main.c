@@ -508,6 +508,14 @@
  *                             without the walk's VIF code reader; 2 the check mode (replayed dry first, then walked:
  *                             the walk's calls into VIF1 compared with the record's, and the VIF1 / VU1 state after
  *                             each; dmawalk.c kh1_dma_gumcall)
+ *       gumfast=N             #295: gumcall stage 2: a replayed chain's calls into VIF1 made in one call (each held
+ *                             unpack handed over without its run of calls) and its code words compared one frame in N
+ *                             (default 8; gumhash's rule: every time on a chain's first sightings, for 60 frames after a
+ *                             room change or a disc read, and for a chain once recorded again); 1 the one call with
+ *                             every code word compared; 0 off (#280's replay call by call; the A/B switch); 2 the check
+ *                             mode (every code word compared, and the comparisons the rule would have left out counted;
+ *                             with gumcall=2 the one call's replay is checked against the walk; dmawalk.c
+ *                             kh1_dma_gumfast)
  *       gumhand=0             #249: every natgummivb hit's matrices made whole (as before); 1, the default: a hit's
  *                             matrices 0 and 1 kept from the hit before when vf01-12 did not change, each colour block
  *                             when its multiplier's qword did not either, and gumhome's memcmps skipped for a hit whose
@@ -518,9 +526,18 @@
  *                             a home k x its matrices (k < 8) after the draw before it, from a copy of its entry at that
  *                             home, so runs with other matrices join (natdraw.h kh1_natvbgum_at; docs/tt-room10-walks.md
  *                             "F3 made"); 2-32 the homes an entry may have
- *       gummore=3             #198: Gummi batches with a UV scroll slot or more than 30 colour blocks cached (0, the default
- *                             since #254: parsed every frame, as before); 3 both cached (1 the scroll rows only, 2 the wide entries only;
- *                             natdraw.c kh1_natvbgum_more, docs/tt-room10-walks.md "#198")
+ *       gummore=0             #198: Gummi batches with a UV scroll slot or more than 30 colour blocks parsed every frame (as
+ *                             before #198, the A/B switch); 3, the default again since #279: both cached (1 the scroll
+ *                             rows only, 2 the wide entries only; natdraw.c kh1_natvbgum_more, docs/tt-room10-walks.md "#198")
+ *       gumcb=0               #279: a natgummivb hit's colour blocks made as 4 x 4 matrices on the CPU (#198's form, as
+ *                             before); 1, the default: a block is its multiplier's row and the lit shader colours a
+ *                             vertex (L x (n', 1)) times it, with L and the light rows once a hit (natdraw.c
+ *                             kh1_natvbgum_cb, shadergen.c "#279", docs/gummi-flight-profile.md candidate 2); only an
+ *                             entry the form gives fewer matrices (3 colour blocks or more), the rest #198's form
+ *       gumcbfit=1            #279: a compact hit at gumhome's homes (spaced by #198's form's matrices): 1, the
+ *                             default, padded with 0 matrices to the home's size; 0 its own matrices, the rest of its
+ *                             home a gap (Vita3K drew the Gummi flight's 7,650 broken); 2 at home 0 always (natdraw.c
+ *                             kh1_natvbgum_cbfit)
  *       gumtex=1              #208, profiling (off by default): the watchdog's `gumtex=1:` line, the Gummi's native ops by
  *                             draw state a window: state changes between them, distinct states and textures a frame,
  *                             and what an exact reorder of the opaque ones could save (pipes.c gt_op;
@@ -584,6 +601,8 @@
  *                             (#217: bit 10, 0x400, the skeleton's pass func_001636d0, host/ovr/ik.c; neon=0x3ff turns it off)
  *                             (#225: bit 11, 0x800, the motion's pose builder func_001655e0, host/ovr/motion.c;
  *                             neon=0x7ff turns it off)
+ *                             (#281: bit 13, 0x2000, wm.x's Gummi bone pass and block matrices wm_00f65480 /
+ *                             wm_00f5dd78, host/ovr/wmpose.c; neon=0x1fff turns it off)
  *       fnprof=1              (opt-in, a KH1_FNPROF=1 build) the game thread's functions sampled, `kh1-fnprof:` lines at
  *                             the stop (fnprofstart= / fnprofend= the frames; tools/vita/fnprof.py)
  *       neonprof=1            time 1 call in 16 of each override, either form: a `neon:` watchdog line of est. ms a window
@@ -641,9 +660,10 @@
  *       b3870gpu=0            2026-11-17 (on by default on the Vita since 0.0.181; docs/native-b3870.md): PPP's flag-4 quads
  *                             of the waterfall's form drawn on the GPU from meshes kept in natobj's reserve (the vu0r
  *                             line's b3870gpu counts)
- *       b3870tri=1            #268 (off by default since #269, which found visible type-2 effects missing with it on):
- *                             b3870gpu takes type 2's commands (textured triangles) too, each kept as a quad with its
- *                             third corner twice; 0 refuses them (docs/native-b3870.md)
+ *       b3870tri=0            #268 (on by default on the Vita again since #292; #269 had turned it off for effects missing
+ *                             in Vita3K, which draws none of the GPU path's draws (#284), while the console draws them,
+ *                             0.8.268): b3870gpu takes type 2's commands (textured triangles) too, each kept as a quad
+ *                             with its third corner twice; 0 refuses them, the CPU path (docs/native-b3870.md)
  *       b3870why=1            #268 (opt-in): the b3870why line's time by reason (its calls, vertices and quads by why
  *                             the GPU path takes or refuses them are always on the line); docs/native-b3870.md
  *       b3870rep=1            2026-11-17 (opt-in; docs/waterfall-fill.md): whether b3870's calls repeat their model,
@@ -765,6 +785,12 @@
  *                             GPU's repeat and a direct texel read (sampler.c, vitagl.c; the shack's waterfall)
  *       texswz=0              2026-11-12: every cached texture stored LINEAR (as before); 1, the default: RGBA8,
  *                             A1B5G5R5 and P8 textures up to 256 x 256 stored SCE_GXM_TEXTURE_SWIZZLED (vitagl.c)
+ *       loosepart=0           #289: a large loose texture (over 256 x 256) converted whole whenever its stamp moved, as
+ *                             before; 1, the default: only its cells whose pages in the frame copy moved; 2 the check
+ *                             mode (each update in part compared with a whole conversion; vitagl.c loose_part)
+ *       loosefit=0            #289: a large loose texture's slot and memory as before; 1, the default: an unused entry
+ *                             of its size and format first, the unused large entries given back when a creation fails;
+ *                             looseage=N: a large entry no draw bound for N frames given back (default 60; 0 never)
  *       loosesame=0           2026-11-12: a loose texture (no cache entry, no target) converted again whenever its pages
  *                             moved; 1, the default: read back and compared whole with a CPU copy of its last conversion,
  *                             and not converted when equal (vitagl.c loose_texture; Destiny Islands' 256 x 256 at 0x3600,
@@ -1697,7 +1723,7 @@ void kh1_vita_thread_note(int uid, const char *name) { /* the kit's watchdog mod
 #include "../ovr/ovr.h"
 static void neon_line(void) {
     static u32 c0[OVR_COUNT], u0[OVR_COUNT], t0[OVR_COUNT];
-    char b[640];
+    char b[768];
     int i, n = 0;
     if (!kh1_ovr_prof) return;
     for (i = 0; i < OVR_COUNT && n < (int)sizeof b - 64; i++) {
@@ -1722,6 +1748,15 @@ static void neon_line(void) {
         n += snprintf(b + n, sizeof b - n, " motion %u passes %u curves;", kh1_ovr_mo_passes - p0m, kh1_ovr_mo_curves - c0m);
         p0m = kh1_ovr_mo_passes;
         c0m = kh1_ovr_mo_curves;
+    }
+    { /* #281: host/ovr/wmpose.c's coverage, wm.x's Gummi bones posed, their m2 parent products as 3x3, block matrices */
+        extern u32 kh1_ovr_wp_bones, kh1_ovr_wp_parents, kh1_ovr_wp_blocks;
+        static u32 b0w, p0w, k0w;
+        n += snprintf(b + n, sizeof b - n, " wmpose %u bones %u parents %u blocks;", kh1_ovr_wp_bones - b0w,
+                      kh1_ovr_wp_parents - p0w, kh1_ovr_wp_blocks - k0w);
+        b0w = kh1_ovr_wp_bones;
+        p0w = kh1_ovr_wp_parents;
+        k0w = kh1_ovr_wp_blocks;
     }
     vlog("kh1-vita: neon=0x%x:%s\n", kh1_ovr_mask, b);
 }
@@ -2203,6 +2238,29 @@ static int watchdog(SceSize args, void *argp) {
                                  "back equal to their GPU copy, not converted (%u KiB)\n", kh1_loose_n - ln0,
                                  kh1_loose_kib - lk0, kh1_vita_loosesame, kh1_loose_same_n - ls0,
                                  kh1_loose_same_kib - lsk0);
+                        { /* #289 (vitagl.c loose_part, loosefit) */
+                            extern int kh1_vita_loosepart, kh1_vita_loosefit;
+                            extern u32 kh1_vita_looseage, kh1_loose_fit_reused, kh1_loose_fit_freed,
+                                kh1_loose_fit_freed_kib, kh1_loose_fit_retry_ok, kh1_loose_fit_retry_bad, kh1_loose_aged,
+                                kh1_loose_aged_kib;
+                            extern volatile u32 kh1_loose_part_n, kh1_loose_part_kib, kh1_loose_part_left_kib,
+                                kh1_loose_part_chk, kh1_loose_part_bad;
+                            static u32 q[11];
+                            u32 c[11];
+                            c[0] = kh1_loose_part_n; c[1] = kh1_loose_part_kib; c[2] = kh1_loose_part_left_kib;
+                            c[3] = kh1_loose_part_chk; c[4] = kh1_loose_part_bad; c[5] = kh1_loose_fit_reused;
+                            c[6] = kh1_loose_fit_freed; c[7] = kh1_loose_fit_freed_kib; c[8] = kh1_loose_fit_retry_ok;
+                            c[9] = kh1_loose_fit_retry_bad; c[10] = kh1_loose_aged_kib;
+                            if (memcmp(c, q, sizeof c))
+                                vlog("kh1-vita: loosepart=%d: %u large loose textures brought up to date in part (%u KiB "
+                                     "converted, %u KiB left as they were); check: %u compared whole, %u differed; "
+                                     "loosefit=%d: %u made in an unused entry of their size, %u entries given back after a "
+                                     "failed creation (%u KiB; tried again: %u made, %u failed); looseage=%u: %u given "
+                                     "back so far (%u KiB)\n", kh1_vita_loosepart, c[0] - q[0], c[1] - q[1], c[2] - q[2],
+                                     c[3] - q[3], c[4] - q[4], kh1_vita_loosefit, c[5] - q[5], c[6] - q[6], c[7] - q[7],
+                                     c[8] - q[8], c[9] - q[9], kh1_vita_looseage, kh1_loose_aged, kh1_loose_aged_kib);
+                            memcpy(q, c, sizeof q);
+                        }
                         { /* 2026-11-13 (natmap.h, docs/native-map-renderer.md M3a) */
                             extern int kh1_natmap;
                             static KH1NatMapStats n0;
@@ -3030,12 +3088,12 @@ static int watchdog(SceSize args, void *argp) {
                 }
                 { /* 2026-11-12: the Gummi batches drawn from their GPU entries (natgummivb=) */
                     static u32 h0, m0, n0, l0, s0, w0[6];
-                    extern int kh1_natvbgum_more; /* (#198) */
+                    extern int kh1_natvbgum_more, kh1_natvbgum_cb; /* (#198, #279) */
                     u32 i;
                     if (kh1_natvbgum_hits != h0 || kh1_natvbgum_made != m0 || kh1_natvbgum_not != n0)
-                        vlog("kh1-vita: natgummivb=%d gummore=%d: %u Gummi batches from their GPU entries, %u entries made, %u not "
+                        vlog("kh1-vita: natgummivb=%d gummore=%d gumcb=%d: %u Gummi batches from their GPU entries, %u entries made, %u not "
                              "cacheable (scroll %u, key %u, index %u, blocks %u, size %u, lists %u), %u parsed for their lights, %u stale\n",
-                             kh1_natvbgum, kh1_natvbgum_more, kh1_natvbgum_hits - h0, kh1_natvbgum_made - m0, kh1_natvbgum_not - n0,
+                             kh1_natvbgum, kh1_natvbgum_more, kh1_natvbgum_cb, kh1_natvbgum_hits - h0, kh1_natvbgum_made - m0, kh1_natvbgum_not - n0,
                              kh1_natvbgum_notw[0] - w0[0], kh1_natvbgum_notw[1] - w0[1], kh1_natvbgum_notw[2] - w0[2],
                              kh1_natvbgum_notw[3] - w0[3], kh1_natvbgum_notw[4] - w0[4], kh1_natvbgum_notw[5] - w0[5],
                              kh1_natvbgum_light - l0, kh1_natvbgum_stale - s0);
@@ -3093,6 +3151,17 @@ static int watchdog(SceSize args, void *argp) {
                              "the record, %u states after them differ\n", kh1_dma_gumcall, cd[0], cd[7], cd[1], cd[2], cd[3], cd[4], cd[5],
                              cd[6]);
                     memcpy(c0, kh1_dma_gc_n, sizeof c0);
+                }
+                { /* #295 (gumfast=): gumcall stage 2 */
+                    extern int kh1_dma_gumfast;
+                    extern u32 kh1_dma_gf_n[5];
+                    static u32 f0[5];
+                    u32 fd[5], q;
+                    for (q = 0; q < 5; q++) fd[q] = kh1_dma_gf_n[q] - f0[q];
+                    if (fd[0] + fd[1] + fd[4])
+                        vlog("kh1-vita: gumfast=%d: %u replays in one call; code words compared %u times, %u not (kept); "
+                             "check mode: %u kept compared, %u differ\n", kh1_dma_gumfast, fd[4], fd[0], fd[1], fd[2], fd[3]);
+                    memcpy(f0, kh1_dma_gf_n, sizeof f0);
                 }
                 { /* #278 (docs/tt-room10-walks.md "#278"; gumhash=): a known Gummi batch's hash kept between full ones */
                     extern int kh1_vu1_gumhash;
@@ -5436,6 +5505,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texclamp") == 0) { extern int kh1_vita_texclamp; kh1_vita_texclamp = atoi(v); } /* 2026-11-16, vitagl.c */
     else if (strcmp(line, "texswz") == 0) { extern int kh1_vita_texswz; kh1_vita_texswz = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
     else if (strcmp(line, "loosesame") == 0) { extern int kh1_vita_loosesame; kh1_vita_loosesame = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c loose_texture */
+    else if (strcmp(line, "loosepart") == 0) { extern int kh1_vita_loosepart; kh1_vita_loosepart = atoi(v); } /* #289, vitagl.c loose_part */
+    else if (strcmp(line, "loosefit") == 0) { extern int kh1_vita_loosefit; kh1_vita_loosefit = atoi(v) ? 1 : 0; } /* #289, vitagl.c */
+    else if (strcmp(line, "looseage") == 0) { extern u32 kh1_vita_looseage; kh1_vita_looseage = (u32)atoi(v); } /* #289, vitagl.c loose_age */
     else if (strcmp(line, "goto") == 0) { /* 2026-11-12: ENTRANCE@FRAME or W,R,E, host/null/room.c's room jump
                                             * (measurement runs; the comma tells the forms apart there) */
         extern const char *kh1_room_goto;
@@ -5474,9 +5546,17 @@ static void config_key(char *line, char *v, void *user) {
         kh1_vu1_gumparts = atoi(v) != 0;
     }
     else if (strcmp(line, "gumhome") == 0) kh1_natgumhome = atoi(v); /* #197: natdraw.h */
-    else if (strcmp(line, "gummore") == 0) { /* #198: bit 0 scroll rows, bit 1 more than 30 colour blocks (0 the default, #254) */
+    else if (strcmp(line, "gummore") == 0) { /* #198: bit 0 scroll rows, bit 1 more than 30 colour blocks (3 the default, #279) */
         extern int kh1_natvbgum_more;
         kh1_natvbgum_more = atoi(v) & 3;
+    }
+    else if (strcmp(line, "gumcb") == 0) { /* #279: the compact colour blocks, built in the lit shader (0 off) */
+        extern int kh1_natvbgum_cb;
+        kh1_natvbgum_cb = atoi(v) != 0;
+    }
+    else if (strcmp(line, "gumcbfit") == 0) { /* #279: a compact hit at gumhome's homes: 1 padded (the default), 0 a gap, 2 home 0 */
+        extern int kh1_natvbgum_cbfit;
+        kh1_natvbgum_cbfit = atoi(v) & 3;
     }
     else if (strcmp(line, "gumtex") == 0) { /* #208: opt-in profiling, the Gummi ops' draw states (pipes.c) */
         extern int kh1_pipes_gumtex;
@@ -5489,6 +5569,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gumcall") == 0) { /* #280: Gummi batches' CALLed chains replayed (0 walked, 2 check) */
         extern int kh1_dma_gumcall;
         kh1_dma_gumcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
+    }
+    else if (strcmp(line, "gumfast") == 0) { /* #295: gumcall stage 2, code words 1 frame in N (0 off, 1 every frame, 2 check) */
+        extern int kh1_dma_gumfast;
+        kh1_dma_gumfast = atoi(v) < 0 ? 0 : atoi(v);
     }
     else if (strcmp(line, "gumhash") == 0) { /* #278: a known Gummi batch's hash 1 frame in N (0 every frame, 2 check) */
         extern int kh1_vu1_gumhash;
@@ -6003,6 +6087,12 @@ static void config(char *iso, int n) {
         kh1_b3870_gpu = 1; /* 2026-11-18 (docs/native-b3870.md, 0.0.181): PPP's flag-4 quads on the GPU by default on the
                             * Vita (b3870mesh.c's, the host's, is 0); b3870gpu=0 turns it off */
     }
+    {
+        extern int kh1_b3870_tri;
+        kh1_b3870_tri = 1; /* #292 (docs/native-b3870.md "Default"): type 2's commands on the GPU path too, by default on
+                            * the Vita (b3870mesh.c's, the host's, is off); the console draws their effects (0.8.268);
+                            * b3870tri=0 turns it off */
+    }
     kh1_cmd_natvbreb = 1; /* 2026-11-20 (#214, docs/native-map-renderer.md "Joined draws whose base moves back"): a cached
                            * run whose entry is before the draw's joins it, by default on the Vita (cmdbuf.c's, the
                            * host's, is 0); natvbreb=0 turns it off */
@@ -6148,6 +6238,14 @@ int main(int argc, char **argv) {
         extern int kh1_vita_loosesame;
         vlog("kh1-vita: loosesame=%d (a loose texture read back equal to its last conversion is not converted again, "
              "default 1)\n", kh1_vita_loosesame);
+        {
+            extern int kh1_vita_loosepart, kh1_vita_loosefit;
+            extern u32 kh1_vita_looseage;
+            vlog("kh1-vita: loosepart=%d (a large loose texture converted again only in its cells whose pages moved, "
+                 "default 1; 2 checks); loosefit=%d (a large one's GPU memory: an unused entry of its size first, the "
+                 "unused large ones given back when a creation fails, default 1); looseage=%u (frames a large unused one "
+                 "is kept, default 60)\n", kh1_vita_loosepart, kh1_vita_loosefit, kh1_vita_looseage);
+        }
     }
     {
         extern int kh1_shader_half;

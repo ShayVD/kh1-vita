@@ -9,41 +9,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 279,
-      "branch": "auto/279-2",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-279",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-279.pids",
-      "started_at": "2026-11-23T17:19:59Z",
-      "files": [
-        "host/port/vu1_draw.h",
-        "host/port/natdraw.c",
-        "host/port/shadergen.c",
-        "host/vita/main.c",
-        "host/null/main.c"
-      ],
-      "attempt": 2,
-      "reported": true
-    },
-    {
-      "issue": 297,
-      "branch": "auto/297-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-297",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-297.pids",
-      "started_at": "2026-11-23T16:46:59Z",
-      "files": [
-        "tests/host/vu1_none.c"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    }
-  ],
-  "last_good": "6335caa04458b85295dad199d949d8f7228606b4",
+  "workers": [],
+  "last_good": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-61",
-    "commit": "6335caa04458b85295dad199d949d8f7228606b4"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-70",
+    "commit": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d"
   },
   "hardware_runs": [
     {
@@ -186,6 +156,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "#293 gummi console check",
       "out": "runtime/hw-0.8.270-gummi",
       "result": "not reached: gummi_vita.txt stops on the Load Menu on the console even with mc-autopilot cdasync=0 snd=0; no flight pictures"
+    },
+    {
+      "date": "2026-11-23",
+      "vpk": "autopilot-177691eb (0.8.274)",
+      "what": "pre-PR console runs: tt (+srcsig=1, natfar=3), dj, di3, dc2skip",
+      "out": "runtime/hw-0.8.274",
+      "result": "6/6 rc=0; speed within noise of 0.8.261; natfarclip and srcsig=2 act on console; 1 short sound buffer in dj at ~3,024"
     }
   ],
   "perf_candidates": [],
@@ -272,13 +249,57 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "date": "2026-11-23",
       "what": "b3870 console check done (owner made the Vita available): console draws the GPU path's effects; b3870gpu stays on; b3870tri=1 filed as a default flip per AGENTS.md"
+    },
+    {
+      "date": "2026-11-23",
+      "what": "batch 63 (#279) held: gummi draws +34 %, uniform uploads +35 %, vertex KiB -81 % vs batch 62. Cause: #279 makes gummore=3 the default again (batch 62 had 0); gumcb=0 on the same build gives the same counters. dcscene flag was drift (rerun clean). Asked the owner whether to merge the trade.",
+      "state": "asked"
+    },
+    {
+      "date": "2026-11-23",
+      "what": "owner: merge batch 63 (#279) with the gummi draws / uniform uploads trade (gummore=3 default)",
+      "state": "decided"
+    },
+    {
+      "date": "2026-11-24",
+      "what": "batch 64 (#289) merged with a small counter rise: tt event tex.kib 0.234 -> 0.722 KiB a frame (~1 MiB over 2,100 frames), reproducible; looseage=0 or loosefit=0 alone restores it (a large loose texture given back after 60 idle frames is converted again when bound). Kept as the cost of freeing GPU memory in the final-boss arena; owner informed.",
+      "state": "informed"
+    },
+    {
+      "date": "2026-11-24",
+      "what": "#304 closed not planned: its target was already removed by #291; sigmemo passes checks but saves ~0-7 ms and reroutes all block-hash writes. Branch auto/304-1 kept locally.",
+      "state": "coordinator"
+    },
+    {
+      "date": "2026-11-24",
+      "what": "#306: fork PR ggdrn/vitaGL-KH1#8 merged 2026-11-24T09:41Z (0d5dd9ec); auto/306-1 re-pinned (c1a486fc); gating, then batch 69 with #295. Merged in batch 69.",
+      "state": "done"
+    },
+    {
+      "issue": 292,
+      "question": "Merge batch 68 with b3870tri=1 default (Vita3K draws di3scene +7.4%, gummi +2.0%; console -4-5% game thread)?",
+      "default_taken": "owner approved 2026-11-24: b3870tri=1 default",
+      "switch": "b3870tri=0"
+    },
+    {
+      "issue": 306,
+      "question": "Push kh1-gc-stall to the vitaGL fork origin?",
+      "default_taken": "owner approved 2026-11-24: push branch and open PR on the fork",
+      "switch": "n/a"
+    },
+    {
+      "issue": null,
+      "question": "When does the loop stop?",
+      "default_taken": "owner 2026-11-24: stop once the PRs are opened and ready. No new workers; finish #295 (gate + batch), open the main PR for batches 63+, fork PR ggdrn/vitaGL-KH1#8 already open; then stop.",
+      "switch": "n/a"
     }
   ],
   "attempts": {
     "197": 1
   },
   "blocked": [
-    260
+    260,
+    293
   ],
   "issues_filed": {
     "date": "2026-11-19",
@@ -296,15 +317,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 62,
-    "branch": "autopilot-batch-62",
-    "issues": [
-      297
-    ],
-    "sha": "c691496c",
-    "started_at": "2026-11-23T18:05:31Z"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -346,6 +359,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "batches 38-49 (1755a607) + console runs of 0.8.261; awaiting the owner merge",
       "merged": "2026-11-22T21:37:21Z",
       "merge_commit": "15a07f4c"
+    },
+    {
+      "n": 299,
+      "branch": "feat/autopilot-phase8-batches50-62",
+      "head": "177691eb",
+      "batches": "50-62",
+      "state": "merged",
+      "opened_at": "2026-11-23T20:26:09Z",
+      "merged_at": "2026-11-23T22:13:57Z",
+      "merge_commit": "459a4517"
     }
   ],
   "notes_kit": [
