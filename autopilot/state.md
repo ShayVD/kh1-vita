@@ -46,7 +46,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/vita/vitagl.c"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     }
   ],
   "last_good": "c57f4d33c2e8ed0bbaafcef155d4752aef2b349c",
