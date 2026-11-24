@@ -1057,3 +1057,10 @@ a measured cost is taken at its send.
 **Decision (2026-11-23, the owner).** The walk and the VIF1 / VU1 model are not retired. Every native path stays on by
 default. The walk stays as the fallback, used only for the exceptions: refused parts, rare senders, and the owed
 set-ups' pays. Step 5 is not planned.
+
+**Note (2026-11-24, the owner): superseded.** The decision above no longer stands. Phase 7 replaces every PS2 model except
+the IOP sound driver and the SPU2 (the DMA/VIF1 walk, the VU1 state model, the GS register/memory model and its worker)
+with native calls, one switch at a time. The old path stays behind its switch until a console pair has run the new one, so
+the walk remains the fallback for now, but it is no longer meant to stay. Step 5 is back in scope as phase 7 work. The
+inventory and costs are in [docs/emulation-map.md](emulation-map.md) section 3 ("Phase 7 inventory"); the work is tracked
+in #313, #316 and #323.

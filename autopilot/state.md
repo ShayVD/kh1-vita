@@ -11,18 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 309,
-      "branch": "docs/309-refresh-emulation-map-md-and-road-to-30",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-309",
-      "pids": [],
-      "started_at": "2026-11-24T14:23:47Z",
-      "files": [
-        "docs/emulation-map.md",
-        "docs/road-to-30.md"
-      ],
-      "agent": "af5c89021492a32c3"
-    },
-    {
       "issue": 295,
       "branch": "feat/295-gummi-gumcall-stage-2-skip-the-per-code",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-295",
@@ -37,6 +25,49 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c"
       ],
       "agent": "a8215a07db3a4ac91"
+    },
+    {
+      "issue": 328,
+      "branch": "feat/328-gpu-thread-answer-frame-copy-readers",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-328",
+      "pids": [],
+      "started_at": "2026-11-24T14:42:15Z",
+      "files": [
+        "host/vita/vitagl.c",
+        "host/null/gsmem.c",
+        "host/null/pipes.c",
+        "docs/target-uploads.md"
+      ],
+      "agent": "a998d3be2ec73cf42"
+    },
+    {
+      "issue": 311,
+      "branch": "feat/311-natobj-draw-renderer-b-parts-over-31",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-311",
+      "pids": [],
+      "started_at": "2026-11-24T14:42:18Z",
+      "files": [
+        "host/port/natobj.c",
+        "host/port/natdraw.c",
+        "host/port/shadergen.c",
+        "tests/host/natobj_test.c",
+        "docs/native-objects-renderer.md"
+      ],
+      "agent": "af3d67cd968e43d47"
+    },
+    {
+      "issue": 322,
+      "branch": "feat/322-give-the-translated-vu0-builder-ab0e0-a",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-322",
+      "pids": [],
+      "started_at": "2026-11-24T14:42:21Z",
+      "files": [
+        "host/port/vu0r.c",
+        "host/port/vu0r_native.c",
+        "host/port/vu0r_fast.c",
+        "tests/host/vu0r_native_test.c"
+      ],
+      "agent": "a9fe8093c661ba99a"
     }
   ],
   "last_good": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
@@ -589,3 +620,6 @@ continue.
 - 2026-11-22 17:37 phase 8: #249 gated (PASS) into batch 49 (gumhand matrix reuse; per-hit work down, digests same). Batch 49 testing now so #270 (p1) can start after it merges. Vita3K: none.
 - 2026-11-22 18:34 phase 8: batch 49 (#249) PASS and merged (1755a607, VPK 0.8.261): 10 routes exit 0, all 9 scenes same; baseline batch-49. Closed #249. Started #270 (p1, fix GPU type-2 draw). Vita3K: none.
 - 2026-11-24 14:24 shared 5, vita 7 (lanes 7, 8): migrated autopilot -> develop (KIT now encore), merged origin/main (#308); vita track phase 7 with lane 8 (owner: IOP/SPU2 stay emulated by design); recorded 0.8.282 console runs; filed #309 (docs refresh, p1) and started it; #295 moved to phase 7 and started (attempt 1 of stage 2). Phase-7 backlog and p3 triage wait for #309's inventory. Vita3K: none.
+- 2026-11-24 14:42 vita 7 (lanes 7, 8): #309 reported (docs refresh + phase-7 inventory); gate 1 hit a setup failure (worktree decomp not initialised, no attempt counted), rerunning. Filed phase-7 backlog #310-#331 (counters #310 first; c7 #330 needs-owner: console pair). p3 triage: closed #258 (moot by #328/#329) and #264 (moot by #326); commented #234 (largely superseded, kept until natobj's payload is checked) and #266 (check part moot); kept #245 #260 #294 #296 #298 #305 in lane 8. Started #328 #311 #322 beside #295. Hot file: host/null/dmawalk.c (held by #295; most walk/GS issues wait). Vita3K: none.
+- 2026-11-24 14:44 vita 7: #309 gated PASS and merged directly (docs only, no VPK change). Workers: #295 #328 #311 #322. Vita3K: none.
+- 2026-11-24 14:48 vita 7: #331 gated PASS, merged directly (docs only). Workers: #295 #328 #311 #322. Vita3K: none.
