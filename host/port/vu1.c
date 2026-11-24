@@ -4408,7 +4408,10 @@ u32 kh1_vif1_gc_play(const u32 (*o)[3], u32 n, void (*mark)(void)) {
                 if (cmd == 0x14 || cmd == 0x15 || cmd == 0x17 || cmd == 0x4A) sl = -1; /* (a run or a program: again) */
                 continue;
             }
-            nw = unpack_data_words(cmd, num ? num : 256);
+            c = cmd >> 2 & 3; /* (unpack_data_words, its division left out when CL >= WL: no hold without that) */
+            if ((cmd & 3) == 3 && c != 3) nw = ~0u;
+            else if (wl && cl >= wl) nw = ((num ? num : 256) * ((cmd & 3) == 3 ? 16 : (32 >> (cmd & 3)) * (c + 1)) + 31) / 32;
+            else nw = unpack_data_words(cmd, num ? num : 256);
             if (nw == ~0u || !nw || nw != o[k + 1][2]) {
                 kh1_vif1_code(w);
                 continue;
