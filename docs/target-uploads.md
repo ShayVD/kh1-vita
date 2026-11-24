@@ -1,5 +1,48 @@
 # The GPU thread's uploads into targets (`upstamp=`, `pendsame=`, `pendunder=`)
 
+## Readers answered from sources (`gsreadsrc=`, #328, 2026-11-24)
+
+config.txt `gsreadsrc=` (default 1; 0 off; 2 the check mode). Phase 7, road-to-30.md section 5 condition 4: nothing on
+the GPU thread should read GS memory, so the frame copy (`kh1_pipes_snap`) and the GS model behind it can go (#329).
+
+**What the GPU thread reads of GS memory** (`host/vita/vitagl.c`, defaults, with the frame copy):
+
+| reader | site | before | with `gsreadsrc=1` |
+| --- | --- | --- | --- |
+| uploads into targets, whole CT32 blocks noted from a source | `pend_write` -> `pend_src` (`pendsrc=1`) | the source's rows | the same (counted as answered from a source) |
+| uploads into targets, any other noted block (a partial mask, T8 / T4 / Z32 notes) | `pend_write` | the note decoded into the copy (`snp_put`), then the copy's words | the note decoded into the reader's own 64 words (`kh1_gsmem_snap_src_block`): the copy is neither read nor written |
+| uploads into targets, a block the copy holds itself (a page copied from GS memory) | `pend_write` | the copy's words | the same: **still a GS memory read** |
+| loose textures and `loosepart`'s cells, every block noted in the PSM the texture reads (CT32, T8, T4) | `gs_read_rect` (`loose_texture`, `loose_part`) | the notes decoded into the copy, then `rect_in` over it | the texels straight from each block's source rows (`kh1_gsmem_snap_src_rect`) |
+| loose textures with any block not so noted | `gs_read_rect` | the copy | the same: **still a GS memory read** |
+| texture uploads (`KH1_GXM_TEX_UPLOAD`), palette fills | `kh1_pipes_frame_texels` / `_pal` (`pipes.c`) | the texture and palette caches' converted entries, copied at the frame | the same: not GS memory |
+| CLUT readbacks (`KH1_GXM_PAL_READBACK`) | the target's GPU memory | the uploads pending into the target written first (`pend_flush`, the rows above), then the target's pixels | the same: the readback itself reads the GPU's target, not GS memory |
+
+Within a block a pixel's place depends on the PSM alone, so a note (the block's top left pixel in the source, the
+source's row stride, the PSM it was bound in) gives the rows of any rectangle read in that PSM whatever the buffer widths;
+a rectangle with any block not noted in the reader's PSM (or not starting at a block's corner) reads the copy as before.
+`gsreadsrc=0` is the path before exactly: only the counters below are added.
+
+**The counter.** `kh1_vita_gsreads`: 256-byte blocks of GS memory the GPU thread still read (the frame copy's bytes, or
+the live model's when there is no copy), with `kh1_vita_gsreads_k[0]` the uploads into targets and `[1]` the loose
+textures; `kh1_vita_gsreads_src` the blocks answered from sources instead (`pendsrc`'s included). The watchdog's
+`gsreadsrc=` line prints them a window, and perfcount registers the total as `gpu.gsreads` (both in `host/vita/main.c`
+and `host/vita/perfcount.c`, left as patches by #328: outside its files).
+
+**The check mode** (`gsreadsrc=2`): each loose rectangle answered from the notes is read from the copy too (its notes
+then decoded into it) and compared (`checked`, `differ`, the first eight logged). A block's decode is not compared: it
+is the copy's own `snp_decode` on the same note, so the two cannot differ. The host test `tests/host/gsfast_test.c`
+(its texsrc random stream, `snapsrc=1`) compares both against the copy at every frame copy it takes.
+
+**What it cannot answer, and why the count is not 0 yet.** Most blocks the uploads into targets write are not notes:
+the pendid runs above (0.0.153) found ~1,500 of ~31,700 held blocks a window with a source note and the rest GS
+memory's own bytes, either uploads `texsrc` does not bind (small loads through the GS queue's ring, uploads in pieces
+or over part of a block) or bound blocks some reader stored before the take. Those have no source left once the take
+has run. Taking them to 0 is #327's work (image loads keyed by source, stored to GS memory only when read back), after
+which the same readers answer them here with no further change.
+
+**Measured.** Host only (no Vita or Vita3K run in #328: the coordinator's batch builds the VPK). The gate's figure is
+`gpu.gsreads` on the console routes, against `gsreadsrc=0`.
+
 ## Stamps: the cut without reading the block (`upstamp=`, 2026-11-15, `feat/upload-stamps`, VPK 0.7.70-0.7.71)
 
 config.txt `upstamp=` (default 1; 0 off; 2 with its checks; 3 the checks' own test); host `KH1_HOST_UPSTAMP`. The
