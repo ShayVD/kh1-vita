@@ -2753,14 +2753,116 @@ static u8 gh_old[GH_N / 2];
 extern u32 kh1_room_changes __attribute__((weak));
 extern unsigned int kh1_host_cd_reads __attribute__((weak));
 unsigned long kh1_host_frame(void);
-static void ndg_hashk(u32 base, const u32 *gw, int kind, u32 *rh) {
-    static u32 stamp_was = ~0u, stamp_fr;
-    u32 h0 = 0x811C9DC5u ^ (u32)kind << 24 ^ gk_num, h1 = 0x6A09E667u ^ nc_n, i, x, j, fr, st, n, skip, hn;
+/* the key's slot (a two-way set): its way that holds it, else a new key in the way not used last */
+static GhK *gh_probe(const u32 *gw, u32 h0, u32 h1) {
+    u32 x = (u32)(unsigned long)gw, j;
     GhK *g, *s;
-    int quiet;
+    x = (x >> 4) ^ (x >> 13) ^ h0 ^ h1 * 0x85EBCA6Bu;
+    x = (x ^ x >> 15) & (GH_N / 2 - 1);
+    g = &ghk[x * 2];
+    for (s = 0, j = 0; j < 2 && !s; j++)
+        if (g[j].gw == gw && g[j].k[0] == h0 && g[j].k[1] == h1) s = &g[j];
+    if (s) gh_old[x] = (u8)((s - g) ^ 1);
+    else { /* (a new key: the way not used last) */
+        s = &g[gh_old[x]];
+        gh_old[x] ^= 1;
+        s->gw = gw;
+        s->k[0] = h0;
+        s->k[1] = h1;
+        s->ok = s->vol = 0;
+        s->fr = ~0u;
+    }
+    return s;
+}
+/* #295 part 2 (host/null/dmawalk.c gumfast bit 16, on by default; config.txt gumfast=, host KH1_HOST_GUMFAST): a
+ * replayed Gummi chain's batches keep their gumhash key slot and gumknown verdict slot on the chain's record (vu1.c
+ * kh1_vif1_gc_play gives the record's identity; its batches in their order, gm_next), with the batch's VU base and,
+ * for each routine slot of the verdict, whether a held unpack writes it.  A batch whose key (gumhash's, from its held
+ * unpacks' records) and base are the record's goes from the key straight to those slots, and reads the routine slots no
+ * held unpack writes from VU memory directly, without the lookups' hashing and the walks of the held unpacks (ndg_vq)
+ * for each routine slot.  Each slot is still checked to hold the batch's key (and the verdict its raw hash), as the
+ * lookups check them, and the lookups' order kept (gh_old / gk_old), so the slots, verdicts and hashes are the ones the
+ * lookups find.  Anything else looks them up as before and keeps them on the record.  Bit 64 (with 16) is its check
+ * mode: every batch found on the record is also looked up, the slots and the routine slots' verdict compared and the
+ * lookups' used.  kh1_vu1_gm_n: [0] key slots found on the record, [1] batches keyed anew, [2] verdict slots found,
+ * [3] routine slots read straight, [4] check mode: compared, [5] differed, [6] the pool full (records dropped) */
+u32 kh1_vu1_gm_n[7];
+#define GM_POOL 16384
+#define GM_RECS 2048
+typedef struct {
+    const u32 *gw;
+    u32 k[2], gi, vi, base[2], none[2], bo; /* (none[j]: bit i, the verdict's routine slot i written by no held unpack
+                                              * with the batch at VU base base[j]: the double buffer's two; bo the older) */
+} GmB;
+static GmB gm_p[GM_POOL];
+static struct {
+    u32 uid, ep, b0, nb;
+} gm_r[GM_RECS];
+static u32 gm_pn, gm_ep = 1, gm_i, gm_grow;
+static GmB *gm_b;
+static int gm_chk;
+static u32 gm_rs; /* (the current record's slot in gm_r) */
+/* vu1.c kh1_vif1_gc_play: a replay of record slot / uid (0: none) begins (it sets gm_b to 0 at its end) */
+static void gm_begin(u32 slot, u32 uid, int chk) {
+    gm_b = 0;
+    if (!uid || slot >= GM_RECS) return;
+    if (gm_r[slot].uid != uid || gm_r[slot].ep != gm_ep) { /* (its batches appended now, at the pool's end) */
+        gm_r[slot].uid = uid;
+        gm_r[slot].ep = gm_ep;
+        gm_r[slot].b0 = gm_pn;
+        gm_r[slot].nb = 0;
+        gm_grow = 1;
+    } else gm_grow = 0;
+    gm_rs = slot;
+    gm_b = gm_p + gm_r[slot].b0;
+    gm_i = 0;
+    gm_chk = chk;
+}
+/* the replay's next batch on the record, or 0 */
+static GmB *gm_next(void) {
+    GmB *e;
+    if (!gm_b) return 0;
+    if (gm_i < gm_r[gm_rs].nb) return &gm_b[gm_i++];
+    if (!gm_grow) return 0;
+    if (gm_r[gm_rs].b0 + gm_r[gm_rs].nb >= GM_POOL) { /* (full: every record's batches dropped) */
+        gm_pn = 0;
+        gm_ep++;
+        gm_b = 0;
+        kh1_vu1_gm_n[6]++;
+        return 0;
+    }
+    e = &gm_b[gm_r[gm_rs].nb++];
+    gm_pn = gm_r[gm_rs].b0 + gm_r[gm_rs].nb;
+    gm_i++;
+    e->gw = 0;
+    return e;
+}
+/* 1 when VU address a is written by none of the held unpacks (ndg_vq's own tests) */
+static int gm_unheld(u32 a) {
+    u32 i;
+    a &= DATA_QW - 1;
+    for (i = 0; i < nc_n; i++) {
+        const NcUp *e = &nc_q[i];
+        u32 d = (a - e->addr) & (DATA_QW - 1), c;
+        if (e->cl == e->wl) {
+            if (d < e->num) return 0;
+        } else {
+            c = d % e->cl;
+            if (c < e->wl && d / e->cl * e->wl + c < e->num) return 0;
+        }
+    }
+    return 1;
+}
+/* returns 1 when the key's slot came from the record m (keyed anew there otherwise) */
+static int ndg_hashk(u32 base, const u32 *gw, int kind, u32 *rh, GmB *m) {
+    static u32 stamp_was = ~0u, stamp_fr;
+    u32 h0 = 0x811C9DC5u ^ (u32)kind << 24 ^ gk_num, h1 = 0x6A09E667u ^ nc_n, i, j, fr, st, n, skip, hn;
+    GhK *s = 0;
+    int quiet, mh = 0;
     if (kh1_vu1_gumhash <= 1 || !gw) {
+        if (m) m->gw = 0;
         ndg_rawhash(base, rh);
-        return;
+        return 0;
     }
     hn = kh1_vu1_gumhash == 2 ? GH_CHECKN : (u32)kh1_vu1_gumhash;
     for (i = 0; i < nc_n; i++) { /* the key: the held unpacks' records, not their words */
@@ -2777,21 +2879,31 @@ static void ndg_hashk(u32 base, const u32 *gw, int kind, u32 *rh) {
             }
         }
     }
-    x = (u32)(unsigned long)gw;
-    x = (x >> 4) ^ (x >> 13) ^ h0 ^ h1 * 0x85EBCA6Bu;
-    x = (x ^ x >> 15) & (GH_N / 2 - 1);
-    g = &ghk[x * 2];
-    for (s = 0, j = 0; j < 2 && !s; j++)
-        if (g[j].gw == gw && g[j].k[0] == h0 && g[j].k[1] == h1) s = &g[j];
-    if (s) gh_old[x] = (u8)((s - g) ^ 1);
-    else { /* (a new key: the way not used last) */
-        s = &g[gh_old[x]];
-        gh_old[x] ^= 1;
-        s->gw = gw;
-        s->k[0] = h0;
-        s->k[1] = h1;
-        s->ok = s->vol = 0;
-        s->fr = ~0u;
+    if (m && m->gw == gw && m->k[0] == h0 && m->k[1] == h1) { /* (#295: the record's slot) */
+        GhK *t = &ghk[m->gi];
+        if (t->gw == gw && t->k[0] == h0 && t->k[1] == h1) {
+            s = t;
+            gh_old[m->gi >> 1] = (u8)((m->gi & 1) ^ 1); /* (as the lookup leaves its set) */
+            mh = 1;
+            kh1_vu1_gm_n[0]++;
+            if (gm_chk) { /* (check mode: looked up too, the lookup's used) */
+                s = gh_probe(gw, h0, h1);
+                kh1_vu1_gm_n[4]++;
+                if (s != t && !kh1_vu1_gm_n[5]++) printf("kh1-vu1: gumfast check: a Gummi batch's key slot on its record differs\n");
+            }
+        }
+    }
+    if (!s) {
+        s = gh_probe(gw, h0, h1);
+        if (m) { /* (keyed anew on the record: its verdict slot found again by the lookup) */
+            m->gw = gw;
+            m->k[0] = h0;
+            m->k[1] = h1;
+            m->gi = (u32)(s - ghk);
+            m->vi = ~0u;
+            m->base[0] = m->base[1] = ~0u;
+            kh1_vu1_gm_n[1]++;
+        }
     }
     fr = (u32)kh1_host_frame();
     st = (&kh1_room_changes ? kh1_room_changes : 0) + (&kh1_host_cd_reads ? kh1_host_cd_reads : 0);
@@ -2806,14 +2918,14 @@ static void ndg_hashk(u32 base, const u32 *gw, int kind, u32 *rh) {
         rh[0] = s->rh[0];
         rh[1] = s->rh[1];
         kh1_vu1_ghash_n[1]++;
-        return;
+        return mh;
     }
     ndg_rawhash(base, rh);
     if (skip) { /* (check mode: the rule would have kept it; the kept one stays as gumhash=8 would leave it) */
         kh1_vu1_ghash_n[2]++;
         if ((rh[0] != s->rh[0] || rh[1] != s->rh[1]) && !kh1_vu1_ghash_n[3]++)
             printf("kh1-vu1: gumhash=2: a kept Gummi batch hash differs from its words' (frame %u)\n", fr);
-        return;
+        return mh;
     }
     kh1_vu1_ghash_n[0]++;
     if (s->vol) kh1_vu1_ghash_n[7]++;
@@ -2828,6 +2940,43 @@ static void ndg_hashk(u32 base, const u32 *gw, int kind, u32 *rh) {
     s->rh[0] = rh[0];
     s->rh[1] = rh[1];
     s->fr = fr;
+    return mh;
+}
+/* #295 part 2: the record's verdict slot for this batch (its key slot came from the record), when it still holds the
+ * batch's key and raw hash as gk_slot tests it; else 0 */
+static GkV *gm_vslot(const GmB *m, const u32 *gw, u32 kind, const u32 *rh) {
+    GkV *g;
+    if (m->vi == ~0u) return 0;
+    g = &gkv[m->vi];
+    if (g->gw != gw || g->kind != kind || g->num != gk_num || g->nc != nc_n || g->rh[0] != rh[0] || g->rh[1] != rh[1]) return 0;
+    gk_old[m->vi >> 1] = (u8)((m->vi & 1) ^ 1); /* (as gk_slot leaves its set) */
+    kh1_vu1_gm_n[2]++;
+    return g;
+}
+/* #295 part 2: the verdict slot v kept on the record m, with which of its routine slots no held unpack writes */
+static void gm_set(GmB *m, const GkV *v, u32 base, int fresh) {
+    u32 i;
+    if (!m || !m->gw) return;
+    if (fresh || m->vi != (u32)(v - gkv)) m->base[0] = m->base[1] = ~0u; /* (another verdict: its routine slots anew) */
+    m->vi = (u32)(v - gkv);
+    m->bo ^= 1; /* (the older of the two kept bases) */
+    m->base[m->bo] = base;
+    m->none[m->bo] = 0;
+    for (i = 0; i < v->nmm; i++)
+        if (gm_unheld(v->mm[i])) m->none[m->bo] |= 1u << i;
+}
+/* gk_routine for the verdict's routine slot i, read straight from VU memory when the record says no held unpack
+ * writes it (ndg_vq would return VU memory's qword) */
+static int gm_routine(const GmB *m, u32 j, const GkV *v, u32 i, u32 c1, u32 c3) {
+    u32 a = v->mm[i] & (DATA_QW - 1), vr, sr;
+    const u32 *t;
+    if (!(m->none[j] >> i & 1)) return gk_routine(v->mm[i], c1, c3);
+    kh1_vu1_gm_n[3]++;
+    t = mem[a];
+    vr = t[0] & 0xFFFF & (MICRO_N - 1);
+    sr = t[1] & 0xFFFF & (MICRO_N - 1);
+    if (c3) return (vr == 0xa2 && sr == 0x105) || (vr == 0xb8 && sr == 0x10d);
+    return vr == (c1 ? 0xc3u : 0xc8u) || vr == (c1 ? 0xd7u : 0xdfu);
 }
 static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
     u32 base = top & (DATA_QW - 1), c1 = kind == 1, c3 = kind == 3, i, held = 0, lim, o7, len, ncb, nm, wq = 0;
@@ -2835,6 +2984,7 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
     const u32 *blk, *it, (*kq)[4];
     KH1NatVb *e;
     GkV *s = 0, *cmp = 0, v;
+    GmB *gm = 0;
     (void)pc;
     *rk = 0;
     if (kh1_natvbgum != 1 || !kh1_natvb || !kh1_vu1_draw || kh1_vu1_natcheck || !gw || nc_lzn) return 0;
@@ -2843,16 +2993,41 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
     kh1_vu1_gs_held++;
     if (kh1_vu1_gumskip == 2) gs_after();
     if (kh1_vu1_gumknown && kh1_vu1_gumskip == 1) { /* #211: this batch's verdict kept from an earlier run */
+        int mh;
+        gm = kh1_vu1_gumhash > 1 ? gm_next() : 0; /* (#295: this batch on the replayed chain's record) */
         ndg_sub(pt, 5);
-        ndg_hashk(base, gw, kind, rh); /* (the key's hash first: the verdict is kept under it) */
+        mh = ndg_hashk(base, gw, kind, rh, gm); /* (the key's hash first: the verdict is kept under it) */
         hashed = 1;
         ndg_sub(pt, 3);
-        s = gk_slot(gw, (u32)kind, rh);
+        if (mh && (s = gm_vslot(gm, gw, (u32)kind, rh)) && gm_chk) { /* (check mode: looked up too, the lookup's used) */
+            GkV *t = gk_slot(gw, (u32)kind, rh);
+            kh1_vu1_gm_n[4]++;
+            if (t != s && !kh1_vu1_gm_n[5]++) printf("kh1-vu1: gumfast check: a Gummi batch's verdict slot on its record differs\n");
+            s = t;
+        }
+        if (!s) {
+            s = gk_slot(gw, (u32)kind, rh);
+            mh = 0;
+        }
+        if (mh) mh = gm->base[0] == base ? 1 : gm->base[1] == base ? 2 : 0; /* (the routine slots at this base known) */
         if (s->gw) {
             ndg_vqsimple = s->simple;
             ndg_vql = 0;
             ndg_vqstale = 0;
-            for (known = 1, i = 0; i < s->nmm && known; i++) known = (u32)gk_routine(s->mm[i], c1, c3);
+            if (mh) {
+                for (known = 1, i = 0; i < s->nmm && known; i++) known = (u32)gm_routine(gm, (u32)mh - 1, s, i, c1, c3);
+                if (gm_chk) { /* (check mode: each routine slot through ndg_vq too, that verdict used) */
+                    u32 k2;
+                    for (k2 = 1, i = 0; i < s->nmm && k2; i++) k2 = (u32)gk_routine(s->mm[i], c1, c3);
+                    kh1_vu1_gm_n[4]++;
+                    if (k2 != known && !kh1_vu1_gm_n[5]++)
+                        printf("kh1-vu1: gumfast check: a Gummi batch's routine slots read straight differ from ndg_vq's\n");
+                    known = k2;
+                }
+            } else {
+                for (known = 1, i = 0; i < s->nmm && known; i++) known = (u32)gk_routine(s->mm[i], c1, c3);
+                if (known && gm) gm_set(gm, s, base, 0);
+            }
         }
         kh1_vu1_gk_n[known ? 0 : 1]++;
         ndg_sub(pt, 5);
@@ -2878,7 +3053,7 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
             }
             return 0;
         }
-        if (!hashed) ndg_hashk(base, gw, kind, rh);
+        if (!hashed) ndg_hashk(base, gw, kind, rh, 0);
         ndg_sub(pt, 3);
         if (cmp) {
             kh1_vu1_gk_n[4]++;
@@ -2895,6 +3070,7 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
                 v.rh[1] = rh[1];
                 *s = v;
                 kh1_vu1_gk_n[2]++;
+                gm_set(gm, s, base, 1); /* (#295: kept on the record too) */
             }
         }
         if (vd == 2) return 0; /* (a scroll slot: kept, nd_gum's own path) */
