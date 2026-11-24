@@ -9,7 +9,45 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 300,
+      "branch": "auto/300-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-300",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-300.pids",
+      "started_at": "2026-11-24T00:44:44Z",
+      "files": [
+        "host/port/natdraw.c",
+        "host/vita/main.c",
+        "host/null/main.c",
+        "tests/host/vu1_none.c"
+      ],
+      "attempt": 1
+    },
+    {
+      "issue": 301,
+      "branch": "auto/301-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-301",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-301.pids",
+      "started_at": "2026-11-24T00:44:44Z",
+      "files": [
+        "host/port/texcache.c",
+        "host/null/gsmem.c"
+      ],
+      "attempt": 1
+    },
+    {
+      "issue": 302,
+      "branch": "auto/302-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-302",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-302.pids",
+      "started_at": "2026-11-24T00:44:44Z",
+      "files": [
+        "host/vita/vitagl.c"
+      ],
+      "attempt": 1
+    }
+  ],
   "last_good": "c57f4d33c2e8ed0bbaafcef155d4752aef2b349c",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-64",
