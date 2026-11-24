@@ -9,44 +9,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 295,
-      "branch": "auto/295-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-295",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-295.pids",
-      "started_at": "2026-11-24T09:30:34Z",
-      "files": [
-        "host/null/dmawalk.c",
-        "host/port/vu1.c",
-        "host/port/vu1_draw.h",
-        "host/include/platform/vu1.h",
-        "host/vita/main.c",
-        "host/null/main.c"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    },
-    {
-      "issue": 306,
-      "branch": "auto/306-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-306",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-306.pids",
-      "started_at": "2026-11-24T03:40:00Z",
-      "files": [
-        "third_party/vitaGL",
-        "host/vita/vitagl.c"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    }
-  ],
-  "last_good": "f7ef3c97d313d6ca60fd7373fa7cf35e2afb8473",
+  "workers": [],
+  "last_good": "a9b8bdbcfabfca4376a19818c083f21129673af0",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-68",
-    "commit": "f7ef3c97d313d6ca60fd7373fa7cf35e2afb8473"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-69",
+    "commit": "a9b8bdbcfabfca4376a19818c083f21129673af0"
   },
   "hardware_runs": [
     {
@@ -305,8 +272,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     },
     {
       "date": "2026-11-24",
-      "what": "#306: fork PR ggdrn/vitaGL-KH1#8 merged 2026-11-24T09:41Z (0d5dd9ec); auto/306-1 re-pinned (c1a486fc); gating, then batch 69 with #295.",
-      "state": "gating"
+      "what": "#306: fork PR ggdrn/vitaGL-KH1#8 merged 2026-11-24T09:41Z (0d5dd9ec); auto/306-1 re-pinned (c1a486fc); gating, then batch 69 with #295. Merged in batch 69.",
+      "state": "done"
     },
     {
       "issue": 292,
@@ -350,16 +317,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 69,
-    "branch": "autopilot-batch-69",
-    "issues": [
-      295,
-      306
-    ],
-    "sha": "68a15e48",
-    "started_at": "2026-11-24T10:32:48Z"
-  },
+  "batch": null,
   "external": [
     164
   ],
