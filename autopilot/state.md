@@ -25,23 +25,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "ac7599e56bec1a82f",
       "last_commit_at": "2026-11-24T19:24:39+00:00"
-    },
-    {
-      "issue": 312,
-      "branch": "feat/312-natobj-no-reserve-full-refusals-or",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-312",
-      "pids": [],
-      "started_at": "2026-11-24T19:16:12Z",
-      "files": [
-        "host/port/natobj.c",
-        "host/vita/vitagl.c",
-        "docs/native-objects-renderer.md",
-        "host/vita/main.c",
-        "host/null/main.c"
-      ],
-      "agent": "aba376a5a98ca404d",
-      "last_commit_at": "2026-11-24T19:41:11+00:00",
-      "reported": true
     }
   ],
   "last_good": "6bea8072cc070c2d403435b456bfea02f818eb56",
@@ -422,24 +405,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "gate",
-    "issue": 312,
-    "step": 2,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita-issue-312.gate.log",
-    "started_at": "2026-11-24T20:14:16Z"
-  },
+  "job": null,
   "batch": {
     "n": 73,
     "lane": 7,
     "branch": "batch/73",
     "base": "6103abe5c3efe718b13d61ca859bd974b1e92d81",
     "issues": [
-      310
+      310,
+      312
     ],
     "merges": [
-      "18240728bbd54d512f0ecabada859eb41a73b6f8"
+      "18240728bbd54d512f0ecabada859eb41a73b6f8",
+      "5a64afcf45c1707ee66d3c6ab19a5712c946f5d2"
     ],
     "step": "open"
   },
@@ -665,3 +643,4 @@ continue.
 - 2026-11-24 19:16 vita 7: started #310 (counters), #316 (raset=4), #312 (natobj eviction). #342 (main.c split) waits for #310. Vita3K: none.
 - 2026-11-24 19:37 vita 7: #310 reported (48 counters; needs VPK_PC_MAX 64); applied to vendored kit header (notes_kit for the retro); gated PASS into batch 73. #342 waits for batch 73 (main.c). #316 #312 running. Vita3K: none.
 - 2026-11-24 20:15 vita 7: Encore session's request (owner approved after encore#87 merged): perf_candidates #322 #311 #313 #328 now needs=hardware, status=queued (hw-queue: 4 of 10); label hw-ab created. #312 patch applied (main.c, null/main.c), gating. Filed #344. Vita3K: none.
+- 2026-11-24 20:17 vita 7: #312 gated PASS into batch 73 (#310 #312). #316 running; batch tests when it reports. Vita3K: none.
