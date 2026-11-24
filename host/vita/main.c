@@ -1215,6 +1215,9 @@ extern int kh1_vita_perfcount; /* issue 168: config.txt perfcount= (perfcount.c)
 void kh1_vita_perfcount_start(void);
 void kh1_vita_perfcount_frame(unsigned long frame);
 void kh1_vita_perfcount_flush(void);
+int kh1_vita_perfcount_gs_put(void);                   /* #310: the GS worker's counters by the frame that put them */
+void kh1_vita_perfcount_gs_mark(unsigned long frame);
+void kh1_vita_perfcount_natobj_window(void);
 void kh1_null_iop_frame(void);
 /* host/null/pipes.c: the command recorder (session 136: the GPU renderer's input) */
 void kh1_pipes_start(void);
@@ -1276,12 +1279,22 @@ static void w_gpu_frame(const u32 *a, const u32 *d, u32 n) {
     gpu_frame((int)a[0]);
     if (kh1_wp_on) kh1_wp_mark(-1, KH1_WP_M_WFRAME, t0, vita_us(), run | (a[0] ? 1u << 31 : 0));
 }
+/* #310 (perfcount.c): after the frame's op, the worker's work counters for the frame that put it */
+static void w_pc_mark(const u32 *a, const u32 *d, u32 n) {
+    (void)d;
+    (void)n;
+    kh1_vita_perfcount_gs_mark(a[0]);
+}
 static u32 frame_end[2]; /* the queue's position after the last frame's op [0] and the one before [1] */
 /* the frame's op put on the GS queue, whose producer that is (the game thread, or the walker with dmaasync) */
 static void put_frame(void) {
     u32 copied = (u32)kh1_vita_frame_copied();
     kh1_gsq_wait(frame_end[1]);
     kh1_gsq_put(w_gpu_frame, &copied, 1, 0, 0);
+    if (!kh1_walkq_on && kh1_vita_perfcount_gs_put()) { /* #310: the frame's perfcount mark */
+        u32 fr = (u32)frames;
+        kh1_gsq_put(w_pc_mark, &fr, 1, 0, 0);
+    }
     wp_fput++;
     if (kh1_wp_on) {
         u32 t = vita_us();
@@ -1676,6 +1689,7 @@ void kh1_host_vblank(void) {
     { extern void kh1_fnprof_frame(u32 f); kh1_fnprof_frame((u32)frames); } /* 2026-11-22: fnprof's sections by room */
     if (max_frames && frames >= max_frames) {
         { extern void kh1_fnprof_dump(void); kh1_fnprof_dump(); } /* stage 9: the opt-in function profile */
+        if (gpu_on && kh1_gsq_on && !kh1_walkq_on) kh1_gsq_sync(); /* #310: the last frames' perfcount marks */
         kh1_vita_perfcount_flush(); /* issue 168: the work counters' last window, before the stop line */
         vlog("kh1-vita: %lu frames: stop\n", frames);
         fflush(stdout);
@@ -4004,6 +4018,7 @@ static int watchdog(SceSize args, void *argp) {
                                 vlog("%s\n", fb);
                             }
                             { u32 ru = w->reserve_used, rb = w->reserve_bytes, rs = w->resets;
+                              kh1_vita_perfcount_natobj_window(); /* #310: natobj.* go on as running totals */
                               memset(w, 0, sizeof *w);
                               w->reserve_used = ru; w->reserve_bytes = rb; w->resets = rs; }
                         }
