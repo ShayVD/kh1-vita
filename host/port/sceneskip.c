@@ -141,8 +141,45 @@ static void skip_log(void) {
     vm_dump("second", second == 0 ? D_003A7990 : D_003B4DA0, second == 0 ? D_003B4D90 : D_003C21A0);
 }
 
+/* Issue 332: the script library's entry 763.  The script instruction `lib k` (opcode 24, D_0037A198[24] = vm_lib.c's
+ * func_001dcad0) calls D_003D9FE0[k].  The decomp's table has 763 entries (0x2fb), but on the PS2 the word right after
+ * it, the data piece D_003DABCC (src/data/data_003D.s: `.word func_001dca88`), is entry 763: the PS2's
+ * `lw D_003D9FE0(k)` reads it.  In the port the two are separate objects (the C array in vm_lib.c, the piece in
+ * data_003D.s, linked far apart), so `lib 763` read the padding after the array (0 on the Vita and the x86 host) and
+ * jumped to 0: the ending's script after end3.dat (Vita 0.8.282, a prefetch abort at 0 from func_001c1f80's dispatch,
+ * r1 = 763), whether its movie was skipped or not.  Here D_0037A198[24] is pointed, once, at lib_call: the game's
+ * dispatcher for 0..762, func_001dca88 for 763 (what the PS2 reads there), and for any other number a log line naming
+ * the VM, its pc and its code, and that VM stopped (bit 8: the drivers pass it over) instead of a jump through a word
+ * that is no library function.  Every port (this file is in every build); kh1_vm_lib_fix runs from the first pad read,
+ * long before a room's script, and from the script drivers (host/ovr/scenetime.c).  Not part of the PS2 build. */
+#define VM_LIB_N 0x2fb /* vm_lib.c's D_003D9FE0[0x2fb] */
+s32 func_001dcad0(VmRec *vm, s32 k); /* vm_lib.c: the game's dispatcher, D_0037A198[24] */
+s32 func_001dca88(VmRec *vm);        /* vm_lib.c: the PS2's entry 763 (push func_0021add8()) */
+typedef s32 (*VmOpFn)(VmRec *vm, s32 arg);
+extern VmOpFn D_0037A198[];
+static u32 lib763; /* lib 763 calls so far */
+
+static s32 lib_call(VmRec *vm, s32 k) {
+    if ((u32)k < VM_LIB_N) return func_001dcad0(vm, k);
+    if (k == VM_LIB_N) {
+        if (!lib763++)
+            printf("kh1-skip: frame %lu: script library entry 763 (func_001dca88, the word after the decomp's table)\n",
+                   kh1_host_frame());
+        return func_001dca88(vm);
+    }
+    printf("kh1-skip: frame %lu: script library entry %d out of range: VM %p (entity %d) at pc %d, code %p: VM stopped\n",
+           kh1_host_frame(), (int)k, (void *)vm, (int)vm->x0, (int)vm->pc, (void *)vm->code);
+    vm->fl.x |= 0x100;
+    return 4;
+}
+
+void kh1_vm_lib_fix(void) {
+    if (D_0037A198[24] == func_001dcad0) D_0037A198[24] = lib_call;
+}
+
 void kh1_sceneskip_pad(u8 *data) {
     int start;
+    kh1_vm_lib_fix();
     if (armed && (D_0037A378 & 1)) free_taken_down();
     skip_log();
     if (armed && !(D_0037A378 & 1)) { /* the script (or a room load) ended the skip run */
