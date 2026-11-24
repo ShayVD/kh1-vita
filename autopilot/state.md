@@ -9,30 +9,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 289,
-      "branch": "auto/289-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-289",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-289.pids",
-      "started_at": "2026-11-23T22:08:57Z",
-      "files": [
-        "host/vita/main.c",
-        "host/vita/looselog.h",
-        "host/vita/vitagl.c",
-        "host/vita/gxm.c",
-        "host/null/gsmem.c",
-        "host/port/texcache.c"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    }
-  ],
-  "last_good": "2a2928788302058e4ad91dfd74cbd08f287d371a",
+  "workers": [],
+  "last_good": "c57f4d33c2e8ed0bbaafcef155d4752aef2b349c",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-63",
-    "commit": "2a2928788302058e4ad91dfd74cbd08f287d371a"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-64",
+    "commit": "c57f4d33c2e8ed0bbaafcef155d4752aef2b349c"
   },
   "hardware_runs": [
     {
@@ -278,6 +259,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "date": "2026-11-23",
       "what": "owner: merge batch 63 (#279) with the gummi draws / uniform uploads trade (gummore=3 default)",
       "state": "decided"
+    },
+    {
+      "date": "2026-11-24",
+      "what": "batch 64 (#289) merged with a small counter rise: tt event tex.kib 0.234 -> 0.722 KiB a frame (~1 MiB over 2,100 frames), reproducible; looseage=0 or loosefit=0 alone restores it (a large loose texture given back after 60 idle frames is converted again when bound). Kept as the cost of freeing GPU memory in the final-boss arena; owner informed.",
+      "state": "informed"
     }
   ],
   "attempts": {
@@ -302,15 +288,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 64,
-    "branch": "autopilot-batch-64",
-    "issues": [
-      289
-    ],
-    "sha": "2c228912",
-    "started_at": "2026-11-23T23:45:22Z"
-  },
+  "batch": null,
   "external": [
     164
   ],
