@@ -9,39 +9,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 306,
-      "branch": "auto/306-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-306",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-306.pids",
-      "started_at": "2026-11-24T04:07:47Z",
-      "files": [
-        "third_party/vitaGL",
-        "host/vita/vitagl.c"
-      ],
-      "attempt": 1,
-      "reported": true
-    },
-    {
-      "issue": 292,
-      "branch": "auto/292-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-292",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-292.pids",
-      "started_at": "2026-11-24T04:56:44Z",
-      "files": [
-        "host/vita/main.c",
-        "docs/native-b3870.md"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    }
-  ],
-  "last_good": "295bc9de6bd1128406a0c549822a945f4e7a8487",
+  "workers": [],
+  "last_good": "f7ef3c97d313d6ca60fd7373fa7cf35e2afb8473",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-67",
-    "commit": "295bc9de6bd1128406a0c549822a945f4e7a8487"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-68",
+    "commit": "f7ef3c97d313d6ca60fd7373fa7cf35e2afb8473"
   },
   "hardware_runs": [
     {
@@ -300,8 +272,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     },
     {
       "date": "2026-11-24",
-      "what": "#306 held: vitaGL fork branch kh1-gc-stall (b359e85) is local only; batching needs it pushed to the fork origin first. Overlaps origin/feat/DMA+VIF1 (vglunsafe). Asked the owner.",
-      "state": "asked"
+      "what": "#306 held: kh1-gc-stall (b359e85) pushed to the fork 2026-11-24 with owner OK; fork PR ggdrn/vitaGL-KH1#8 open. After it merges, auto/306-1 re-pins third_party/vitaGL to the fork master merge commit, then gate + batch (worktree ../kh1-vita-auto-306 kept).",
+      "state": "waiting fork PR"
+    },
+    {
+      "issue": 292,
+      "question": "Merge batch 68 with b3870tri=1 default (Vita3K draws di3scene +7.4%, gummi +2.0%; console -4-5% game thread)?",
+      "default_taken": "owner approved 2026-11-24: b3870tri=1 default",
+      "switch": "b3870tri=0"
+    },
+    {
+      "issue": 306,
+      "question": "Push kh1-gc-stall to the vitaGL fork origin?",
+      "default_taken": "owner approved 2026-11-24: push branch and open PR on the fork",
+      "switch": "n/a"
     }
   ],
   "attempts": {
@@ -326,15 +310,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 68,
-    "branch": "autopilot-batch-68",
-    "issues": [
-      292
-    ],
-    "sha": "885bb3fd",
-    "started_at": "2026-11-24T05:33:38Z"
-  },
+  "batch": null,
   "external": [
     164
   ],
