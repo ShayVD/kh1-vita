@@ -691,6 +691,12 @@ u32 kh1_natobj_vuprog_n; /* (the parts that took the VU's program) */
 u32 kh1_natobj_vpchk[2];   /* (natobjvu=0: a refused part's VU program, when its chain then noted one: equal, differing) */
 u32 kh1_natobj_vuadd_n;    /* (natobjvu: parts read at the draw, not listed by the model hook) */
 u32 kh1_natobj_progs = 1u << 18 | 1u << 11 | 1u << 15 | 1u << 10 | 1u << 13; /* (2026-11-20: P13, natobj13) */
+/* 2026-11-24 (#313, dmawalk.c bowe=3): 1 when natobj draws parts of program num at the game's call, so its program
+ * chain's send can be owed (P13: natobj=2 and natobj13 on) */
+int kh1_natobj_takes(u32 num) {
+    if (kh1_natobj < 2 || num > 31 || !(kh1_natobj_progs >> num & 1)) return 0;
+    return num != 13 || kh1_natobj_p13;
+}
 u32 kh1_natobj_reserve_mb = 8; /* (config natobjmb=; 2026-11-17: the lit form's vertices are 44 bytes, 32 before;
                                  * 2026-11-19: 5, was 2: with every part native (bone groups) 2 MiB filled ~2,100
                                  * times a window at the island's horizon, ~700 meshes rebuilt, ~500 ms of the game thread;
