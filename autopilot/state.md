@@ -11,35 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 281,
-      "branch": "auto/281-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-281",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-281.pids",
-      "started_at": "2026-11-24T02:34:53Z",
-      "files": [
-        "host/ovr/",
-        "host/vita/main.c",
-        "host/null/main.c",
-        "tools/vita/build.py",
-        "tools/host/census.py"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    },
-    {
-      "issue": 304,
-      "branch": "auto/304-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-304",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-304.pids",
-      "started_at": "2026-11-24T03:20:26Z",
-      "files": [
-        "host/port/texcache.c",
-        "host/null/gsmem.c"
-      ],
-      "attempt": 1
-    },
-    {
       "issue": 306,
       "branch": "auto/306-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-306",
@@ -52,10 +23,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "attempt": 1
     }
   ],
-  "last_good": "3143ce24d0fa7d49ea1bf7936844e3004c532a05",
+  "last_good": "295bc9de6bd1128406a0c549822a945f4e7a8487",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-66",
-    "commit": "3143ce24d0fa7d49ea1bf7936844e3004c532a05"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-67",
+    "commit": "295bc9de6bd1128406a0c549822a945f4e7a8487"
   },
   "hardware_runs": [
     {
@@ -306,6 +277,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "date": "2026-11-24",
       "what": "batch 64 (#289) merged with a small counter rise: tt event tex.kib 0.234 -> 0.722 KiB a frame (~1 MiB over 2,100 frames), reproducible; looseage=0 or loosefit=0 alone restores it (a large loose texture given back after 60 idle frames is converted again when bound). Kept as the cost of freeing GPU memory in the final-boss arena; owner informed.",
       "state": "informed"
+    },
+    {
+      "date": "2026-11-24",
+      "what": "#304 closed not planned: its target was already removed by #291; sigmemo passes checks but saves ~0-7 ms and reroutes all block-hash writes. Branch auto/304-1 kept locally.",
+      "state": "coordinator"
     }
   ],
   "attempts": {
@@ -330,15 +306,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 67,
-    "branch": "autopilot-batch-67",
-    "issues": [
-      281
-    ],
-    "sha": "a5a60f68",
-    "started_at": "2026-11-24T04:07:23Z"
-  },
+  "batch": null,
   "external": [
     164
   ],
