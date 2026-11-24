@@ -1,112 +1,267 @@
-# What runs natively on the Vita, and what is still emulated PS2 (2026-11-18)
+# What runs natively on the Vita, and what is still emulated PS2 (2026-11-24)
 
 A study of kh1-decomp against the port: for each PS2 component the game uses, whether the Vita runs it as native
 code, as a thin model, or as an emulation fed the game's original packets or instructions. Nothing was built or run
-for this document. The defaults are read from the code at `9932bd8` (branch `fix/shader-bug-waterfall`). The costs are
-copied from [road-to-30.md](road-to-30.md) section 2 and the docs it cites, from builds 0.5 to 0.8, and were not
-measured again.
+for this document. Phase 7 (native) files its backlog from section 3.
+
+- **Defaults** are read from the code at `30841da8` (`develop`, 2026-11-24); every switch carries its `file:line`.
+  The Vita's own overrides of a host default are in `host/vita/main.c` `config()` (lines 6070-6100).
+- **Costs** are the console's only (kb `method: A counter win in an emulator is not a console win`: Vita3K figures
+  are not costs). Sources:
+  - **R282** = `runtime/hw-0.8.282/RESULTS.md` (0.8.282, autopilot `6571fe8a`, 2026-11-24), **R274** =
+    `runtime/hw-0.8.274/RESULTS.md`, **R261** = `runtime/hw-0.8.261/RESULTS.md`. These are in the owner's checkout,
+    outside Git.
+  - **L282** = the 0.8.282 runs' own logs, `runtime/hw-0.8.282/<run>/kh1.log`: the mean of every watchdog window
+    wholly inside the scene's frame range (tt event 3,628-5,658: 19 windows; tt walk 6,008-6,850: 7; dj 3,030-4,421:
+    12; di3 2,900-7,456: 39; dc2skip 1,527-3,337: 16). These means were worked out for this document, so they are
+    **(arith.)**. R282's thread totals are quoted where both exist.
+  - **DV** = [dma-vif-native.md](dma-vif-native.md) "What is left of channel 1" (0.0.208 / 0.0.211, 2026-11-23).
+- The GS worker's `gs worker ops` line and the walk's `walk senders` / `gs senders` lines print code addresses. They
+  were named here with `arm-vita-eabi-addr2line` on `build/symbols/0.8.282/kh1.elf`, the address less the run's load
+  offset (tt 0x40000, dj 0x57000, di3 0x11000, dc2skip 0xd000; each found from `w_gpu_frame`, the op that runs once a
+  frame). A `walk senders` address is a return address, so the name is the function that called the send.
+- "ms a window" is of the watchdog's 2 s window. "not measured" means no console figure exists.
 
 "Emulated" has road-to-30's meaning: the port keeps a model of a PS2 component and feeds it the game's packets or
 instructions, instead of the game's data reaching the Vita's API directly.
 
-## The shape of a frame
+**What stays emulated by design (the owner, 2026-11-24):** the IOP sound driver (LIBSSL.IRX, translated) and the SPU2
+model. Everything else that is a PS2 model is phase 7's: renderer B (natobj) to completion, the DMA / VIF walk replaced
+by native calls (this overrides the 2026-11-23 "Step 5 is not planned" decision in dma-vif-native.md), and the GS
+worker retired (stage 7, [road-to-30.md](road-to-30.md) section 5). Each goes one switch at a time, the old path kept
+behind its switch until a console pair has run the new one.
 
-The game's code is native: 6,982 of the main ELF's 6,988 functions are byte-matched C compiled for the ARM, and the 12
-overlays run as native C. But that code still builds **PS2 packets**: DMA chains, VIF codes, GIF packets and textures
-in GS formats. The port takes those packets through models of the hardware. The `nat*` paths are shortcuts that skip
-parts of that flow.
+## The shape of a frame (2026-11-24)
+
+The game's code is native: 6,982 of the main ELF's 6,988 functions are byte-matched C compiled for the ARM, and the
+12 overlays run as native C. That code still builds **PS2 packets**: DMA chains, VIF codes, GIF packets and textures
+in GS formats. Since 2026-11-18 most channel-1 (VIF1) senders are taken **at their send** by a native path, but the
+send still reaches `kh1_dma_walk`, and the native paths keep the VIF1 / VU1 state model up to date for the senders
+that are still walked.
 
 ```
-game code (ARM) -> DMA / VIF chains -> dmawalk.c (EMULATED, game thread)
-   +- 3D: VU1 program -> native draw nd_* (GPU)     [map: natmap skips the walk]
-   +- GIF: GS registers + 4 MB of GS memory (EMULATED, GS worker, core 1)
-          -> recorder -> vitaGL -> GPU (native)
-sound: the IOP driver (LIBSSL.IRX) translated + an SPU2 model (EMULATED)
+game code (ARM)
+ |- renderer B (mdlgs): parts drawn by natobj at the game's call (func_0015ff78 state 4)  [native, GPU meshes]
+ |     header / program owed (bowe=2, bcall=1); refused parts -> their chain -> walk
+ |- map grid chains: natmap at the chain's send (natmapcall=2, natmapop=1)             [native, room on the GPU]
+ |- renderer A (func_00106b98) and shadows (func_00127500 / 274c8): taken at the send
+ |     (raset=1, natp1call=1, natfar=2); the owed set-ups PAID on the VU model
+ |- Gummi, HUD VIF1, effects P6-P8, func_00106e18: walked (dmawalk.c, VIF1 + VU1 model)
+ |- GIF (channel 2): walked, GS packets queued for the GS worker
+ v
+ GS worker (core 1): GS registers + 4 MB of GS memory (EMULATED): GIF blocks, PPP, image and
+ CLUT loads, texture lookups, the frame copy of GS memory for the GPU thread
+ v
+ GPU thread: recorder -> vitaGL -> GPU (native); still reads the frame copy (uploads into
+ targets, loose textures, CLUT readbacks)
+sound: the IOP driver (LIBSSL.IRX) translated + an SPU2 model (EMULATED, stays by design)
 ```
 
-## 1. Component by component (the Vita's defaults)
+## 1. Component by component (`develop`'s defaults on the Vita)
 
 Legend: **native** = the Vita's own code or API; **model** = a thin stand-in for PS2 behaviour; **emulated** = see
 above.
 
-| PS2 component | State | Where |
+| PS2 component | State | Where; the switch and its default |
 | --- | --- | --- |
 | Game code (EE): `src/ai`, `camera`, `coll`, `event`, `game`, `menu`, `obj`, `vm`, ... | native | `src/`; 6 functions from drafts checked against the original (native-plan.md "The main ELF's last six functions") |
-| Sony's SDK (`src/sdk`, 721 functions) | replaced | `host/port/sdk_host.c` and the Vita's libc (newlib's `rand` kept); `tools/host/census.py` leaves `src/sdk` out |
-| `src/asm`'s 33 functions | hand-written C | `host/port/asm_c.c`, `tasks.c`; except the seven VU0 builders (below) |
-| 12 overlays (wm, gb, the summons, xl_limit, title, movie front end, floor break) | native C | 187 functions from near-miss drafts, checked in PCSX2 on ten routes, not byte-matched (native-overlays.md) |
+| Sony's SDK (`src/sdk`, 721 functions) | replaced | `host/port/sdk_host.c` and the Vita's libc (newlib's `rand` kept) |
+| `src/asm`'s 33 functions | hand-written C | `host/port/asm_c.c`, `tasks.c`; except the VU0 builders (below) |
+| 12 overlays | native C | 187 functions from near-miss drafts, checked in PCSX2 (native-overlays.md) |
 | EE kernel: threads, semaphores | native | `host/port/tasks.c`, `host/null/threads.c` |
 | VBlank / INTC | model | the vblank hook with `gametime` (game-time.md) |
-| VU0 macro mode (inline COP2) | mostly native | C / NEON through `platform/vu.h`, with a modelled register file `PlatVu0` for the ops kept across calls (`PlatVu0Fmac`, `Lq`, `Sq`) |
-| VU0 micro P21 (Euler to matrix) | C | `host/port/vu0.c` `PlatVu0RotRows` |
-| CDVD | native | file reads of the user's ISO (`host/port/cd_image.c`, `cdbulk=1`) |
-| IPU / movies | native | the port's own MPEG-2 intra decoder with NEON (`host/port/moviedec.c`, `host/vita/movie.c`) |
-| Memory card | native | the card's files in a folder (`host/port/mc_dir.c`) |
-| Pad | native | `host/vita/pad.c` |
-| Display and flip | native | `host/vita/display.c` |
+| VU0 macro mode (inline COP2) | mostly native | C / NEON through `platform/vu.h`, with a modelled register file `PlatVu0` |
+| VU0 micro P21 | C | `host/port/vu0.c` `PlatVu0RotRows` |
+| CDVD, IPU / movies, memory card, pad, display | native | `cd_image.c`, `moviedec.c` / `host/vita/movie.c`, `mc_dir.c`, `host/vita/pad.c`, `host/vita/display.c` |
 | Rasterisation | native | the GPU through vitaGL |
-| **DMA + VIF1** | emulated | `host/null/dmawalk.c`, game thread |
-| **GIF + the GS's registers and memory** | emulated | `host/null/gsregs.c`, `gsmem.c`, `pipes.c`, the GS worker |
-| **IOP + the sound driver** | emulated | the disc's LIBSSL.IRX, translated to C at build time, the interpreter as fallback (`host/port/iop.c`) |
-| **SPU2** | hardware model | `host/port/spu2.c` in C / NEON; the Vita's NGS is not used |
+| **DMA + VIF1 (channel 1)** | emulated, mostly bypassed | `host/null/dmawalk.c` `kh1_dma_walk`, game thread. Senders taken at the send: "Native paths" below. Still walked: Gummi, HUD VIF1, effects, `func_00106e18`, refused renderer B parts, renderer A far blocks whose key changed |
+| **VU1 (state and programs)** | emulated model; programs native or translated | `host/port/vu1.c`: VU memory, VF / VI registers, TOPS, STCYCL kept for every send. Programs: `vu1tr=1` (`vu1.c:1435`) translated C, `vu1nat=1` (`vu1_nat.h:12`), `natsetup=1` (`vu1_nat.h:2660`) set-ups as C. 0 runs on the interpreter in every 0.8.282 scene (L282 `vu1 runs`) |
+| **GIF (channel 2)** | emulated | walked by `dmawalk.c`, put on the GS worker's queue (`gifref=1` `dmawalk.c:648`, `p2ref=1` `dmawalk.c:1355`) |
+| **GS registers and memory** | emulated | `host/null/gsregs.c`, `gsmem.c`, `gsimage.c`, `pipes.c`, on the GS worker (`gsworker=1`, `host/vita/main.c:1152`; 2 runs the ops on the game thread, 0 on the GPU thread) |
+| **IOP + the sound driver** | emulated, **stays by design** | the disc's LIBSSL.IRX translated to C at build time (`host/port/iop.c`; `iopcb=1` `iop.c:112`) |
+| **SPU2** | hardware model, **stays by design** | `host/port/spu2.c` in C / NEON; its threads float over cores 0-2 (no `sndcore=` line; `host/vita/main.c:928-932`, `host/vita/audio.c:60`) |
 | SIF RPC | model | `kh1_iop_rpc` in `host/port/iop.c` |
+
+### Native paths and their switches (all on by default on the Vita)
+
+What each takes off the model, and what still goes through it. Counts are a tt walk window (L282, 6,008-6,850)
+unless said.
+
+| switch (default, file:line) | takes | what still goes through the model |
+| --- | --- | --- |
+| `natobj=2` (host 0: `host/port/natobj.c:91`; Vita 2: `host/vita/main.c:6082`), with `natobjprog` P18 / P11 / P15 / P10 / P13 (`natobj.c:639`), `natobjmb=8` (`natobj.c:640`), `natobj13=1` (`natobj.c:370`), `natobjfd=1` (`natobj.c:373`), `natobjvu=1` (`natobj.c:635`), `natobjf=1` (`natobj.c:929`), `natobjpack=1` (`natobj.c:97`) | renderer B's parts drawn from GPU meshes at the game's call (`func_0015ff78` state 4); the part's chain is not built or sent, its bone matrices not copied | `kh1_vu1_obj_draw` (`vu1.c`) still replays per packet the TOPS swaps and slot loads the chain would leave; in di3 1,910 B programs a window are paid on the VU, as many as natobj13's skinned parts (L282 `bowe=2`, `[O4] natobj13`); refused parts (over 31 bones, reserve full) go on their chain to the walk |
+| `bowe=2` (`host/null/dmawalk.c:2939`), `bcall=1` (`dmawalk.c:3055`), `natbsend=1` (`dmawalk.c:2816`) | renderer B's header (`func_0015f798`) and program (`func_0015fc00`) taken at the game's call and owed | an owed program is paid (run on the VU) before a B mesh chain that is walked, and before any other send that reads its state; P10's set-up kicks one RGBAQ packet (DV step 3) |
+| `natmap=3` (`host/port/natmap.c:341`), `natmapcall=2` (`dmawalk.c:3106`), `natmapop=1` (`dmawalk.c:2061`), `natmapc4=1` / `natmapc5=1` (`natmap.c:1149-1150`), `natmapmemo=1` (`natmap.c:809`), `natmapc2=5` (`host/port/vu1.c:2023`) | the six grid chains (P0 x2, P2 x2, P3 x2) drawn from the room at the chain's send, set-ups left out, cut cells drawn whole | none walked (L282: "cells walked in them 0" in tt, dj and di3; 7 a window in dc2skip); the two PATH1 marks still put on the GS worker; the chain is still built and reaches `kh1_dma_walk` to be recognised |
+| `raset=1`, `natp1call=1` (`dmawalk.c:3275`), `natfar=2` (`natmap.c:1664`) | renderer A's draw-list node (`func_00106b98`, dmapool.c): set-up owed with its state from the game's data, the far block drawn by natfar; the shadows' END blocks (`func_00127500`) drawn from their words | every owed set-up is **paid** on the VU (owed = paid in every scene: 634 a window in tt walk); a far block whose key changed is walked (98 a window); the shadows' set-ups are paid |
+| `natchain=1` (`vu1.c:101`), `natcall=1` (`vu1.c:155`), `natone=1` (`vu1.c:372`) | a B mesh chain that is still sent: handed to VU1 as one op, no tag reader | the VU programs' native forms parse the payload from VU memory |
+| `natp0`, `natp4`, `natp11`, `natp15`, `natp23`, `natp10` = 1 (`host/port/vu1_draw.h:21-34`), `natp12` (`:364`), `natp1` (`:993`), `natp13` (`:3722`), `natp14` (`:4566`), `natgummi` / `natgummi3` (`:1715`, `:1726`), P5-P8 and P16 (`vu1_draw_rest.h:41`) | the VU1 program's output drawn on the GPU (`nd_*`) instead of run | the data still arrives in the VU memory model (unpacks) unless natobj / natmap took the sender |
+| `natp23eye=0` (`vu1_draw.h:1157`), `natp23lift=1` (`vu1_draw.h:1170`) | | a P2 / P3 batch with a vertex behind the eye is handed back to the program and the GS path; 0 such batches in any 0.8.282 scene (L282 `natp23eye`) |
+| `gumcall=1` (`dmawalk.c:2505`), `gumfast=8` (`dmawalk.c:2519`), `gumhand=1` (`host/port/natdraw.c:2446`) | a Gummi batch's CALLed chain replayed from its record; code words checked 1 frame in 8 | the replay still feeds VIF1 / VU memory and `nd_gum` parses it: the Gummi flight is the largest walked sender left |
+| `vu0rnat=0x150` (`host/port/vu0r.c:84`), `b3870gpu=1` (host 0: `host/port/b3870mesh.c:509`; Vita 1: `main.c:6087`), `b3870tri=1` (host off: `b3870mesh.c:55`; Vita 1: `main.c:6092`) | VU0 builders `b8198` and `b3870` as native C; b3870's flag-4 models and type 2 projected on the GPU | builders `ab0e0`, `b6910` translated (`vu0rfast=1`, `vu0r.c:74`) |
+| `objtex=1` (`dmawalk.c:714`), `texsrc=1` (`host/null/gsmem.c:1897`), `clutsrc=1` (`gsmem.c:2780`), `snapsrc=1` (`gsmem.c:1914`), `pendsrc=1` (`gsmem.c:4052`), `srcsig=2` (`gsmem.c:2007`), `ldgen=1` / `ldtrust=1` (`host/null/gsimage.c:214`, `:231`), `upstamp=1` (`host/vita/vitagl.c:1820`) | textures, CLUTs and uploads keyed by their EE source | the uploads still enter GS memory on the worker; the GPU thread still reads the frame copy (section 3c) |
+| `pppnative=1` / `pppref=1` (`host/port/ppp.c:26`, `:63`), `pppgpu=1` (`host/null/pipes.c:1639`), `gsconv=1` (`pipes.c:756`), `hudmemo=1` (`dmawalk.c:593`) | PPP particles handed by reference and put as one op a run; the GS path's vertex conversion on the worker | every PPP batch and 2D packet still decoded through the GS register model on the worker |
+| `ldsrc=0` (`gsimage.c:99`) | off: large uploads bound to their EE copy | |
 
 ### VU1 programs (roles from decomp/docs/renderer-spec.md section 2)
 
-| Program | State |
-| --- | --- |
-| P0-P8, P10-P16, P18, and the Gummi programs C0, C1, C3 (P100, P101, P103) | native GPU draws (`nd_*` in `host/port/vu1_draw.h` and `vu1_draw_rest.h`), all on by default |
-| P17 (renderer B: skinned, flat colour, full clipping), P19 / P20 (three models' object scripts: tz12, he03 / he07, pc05 / pc15) | emulated: VU1 microcode translated to C (`out/gen/vu1_tr.c`) |
-| Gummi C2 / C4 (P102, P104) | translated; dead code on the disc |
-| P9 (VU1's random seed), P21 (VU0) | never run on the port's VU1 |
+| Program | State | Dispatch |
+| --- | --- | --- |
+| P0-P8, P10-P16, P18; Gummi C0, C1, C3 (P100, P101, P103) | native GPU draws (`nd_*`), all on by default | `host/port/vu1.c:1897-1912` (`start_run`) |
+| P17 (renderer B: skinned, flat colour, full clipping), P19 / P20 (object scripts: tz12, he03 / he07, pc05 / pc15) | **translated** VU1 microcode (`out/gen/vu1_tr.c`): no native form | `vu1.c:1897-1912` has no case for 17, 19 or 20 |
+| Gummi C2 / C4 (P102, P104) | translated; dead code on the disc | |
+| P9 (VU1's random seed), P21 (VU0) | never run on the port's VU1 | |
 
-Even the native programs still receive their data through the DMA / VIF walk (unpacks into the VU memory model, or
-natchain's held unpacks) and the GS's state. Only the microcode's execution and the rasterisation were replaced. A
-native draw that declines a run (counted as "handed back") falls back to the translated program.
-
-The dispatch is `host/port/vu1.c` `start_run`; the defaults are in `vu1_draw.h` (`kh1_vu1_draw_p*`) and
-`vu1_draw_rest.h:41` (P5-P8 and P16).
+The set-up programs (the MSCAL 0 runs of P0 / P1 / P2 / P3 / P4) run as C (`natsetup=1`) whenever an owed set-up is
+paid. Per window the VU programs cost 5-31 ms (L282 `vu1:` line: tt event 31, tt walk 19, dj 15, di3 30, dc2skip 5)
+over 18,692-75,294 runs, 0 interpreted.
 
 ### VU0 builders (`src/asm/vu0_render_*.s`, `host/port/vu0r.c`)
 
-| Builder | State |
-| --- | --- |
-| `func_001b8198` (trails and sprites), `func_001b3870` (models) | native C (`vu0rnat=0x50`, `host/port/vu0r_native.c`); b3870 also draws on the GPU (`b3870gpu=1`, native-b3870.md) |
-| `func_001ab0e0`, `func_001b6910` | emulated: translated, with VU flag emulation (`vu0r_fast.c`); 21 % and 24 % of the game's profile rows in the Dive's fights (host) |
-| `func_001ae010`, `func_001afac0`, `func_001b1ab8` | translated; never seen running in the Vita logs |
+| Builder | State | 0.8.282 calls a window (L282 `vu0r=` line) |
+| --- | --- | --- |
+| `func_001b8198` (trails and sprites), `func_001b3870` (models) | native C (`vu0rnat=0x150`); b3870 on the GPU (`b3870gpu=1`, `b3870tri=1`) | b8198 5,537-7,469, b3870 764-1,865 in tt and di3; 0 in dj and dc2skip |
+| `func_001ab0e0` | translated, VU flag emulation (`vu0r_fast.c`) | 33 (tt event), 38 (tt walk), 0 in dj, di3, dc2skip |
+| `func_001b6910` | translated | 0 in every 0.8.282 scene |
+| `func_001ae010`, `func_001afac0`, `func_001b1ab8` | translated | 0 in every 0.8.282 scene |
 
-## 2. What is not native, by cost
+## 2. What is not native, by cost (0.8.282)
 
-Vita ms of a 2 s watchdog window (30 pictures/s needs each thread under ~1,000). Sources as road-to-30.md section 2.
+ms of a 2 s window on the console. Five columns: tt event / tt walk / dj fight / di3 cutscene / dc2skip.
 
-| # | Emulated piece | Thread | Measured cost | What would replace it |
+| # | Emulated piece | Thread | Cost on 0.8.282 | Source | What replaces it |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **The GS worker** (all of it) | core 1 | CPU 756 / 872 / 844 / 886 / 621; busy, its waits for the GPU thread included, 1,321 / 955 / 1,449 / 1,065 / 744; the game's waits for it 398 / 26 / 518 / 89 / 179 | R282; L282 `gs worker:` (arith.) | stage 7; section 3c |
+| 1a | - GIF blocks (`w_block` + `w_block_ref` + `w_qwords`) | GS worker | 130 / 192 / 418 / 260 / 344 | L282 `gs worker ops` (arith.) | 2D / GS-path draws recorded from the builders' records |
+| 1b | - native payloads' and map ops' GS side (`w_native_dir` + `w_nmap` + `w_path1`) | GS worker | 311 / 373 / 185 / 367 / 105 | same | the native ops handed to the recorder without the GS register model (only the PATH1 marks' order kept) |
+| 1c | - PPP particles (`w_ppp_ref`) | GS worker | 106 / 66 / 65 / 63 / 4 | same | PPP draws recorded from pppgpu's runs, no GIF decode |
+| 1d | - image loads (`w_load_gen` + `w_load_big`) and texture slots (`w_objtex` + `w_qwords_p2ref`) | GS worker | 128 / 140 / 103 / 108 / 83 | same | uploads bound to their EE source, no GS memory store unless read back |
+| 1e | - CLUT loads; texture lookups | GS worker | CLUT 58 / 64 / 76 / 35 / 46 ms (14,080 / 13,695 / 17,010 / 9,376 / 10,873 loads); lookups 76 / 135 / 128 / 130 / 124 ms | L282 `gs worker's CLUT loads` | CLUTs and textures keyed by source only (`clutsrc`, `texsrc` already do part) |
+| 1f | - the frame copy of GS memory for the GPU thread (in `w_gpu_frame`) | GS worker | copies 83 / 90 / 106 / 100 / 38 ms; 1,333 / 1,408 / 1,366 / 1,440 / 510 pages | L282 `gs worker's frame op`, `gpu thread:` | goes when nothing on the GPU thread reads GS memory |
+| 1g | - local copies (texanim) | GS worker | 0 / 0 / 0 / 2 (53 copies) / 0 (7) | L282 `lzcopy` | copies done on the GPU or from sources |
+| 2 | **The DMA walk** (all senders, both channels) | game | 304 / 273 / 165 / 254 / 174; VIF1 234 / 204 / 77 / 172 / 56, GIF 69 / 69 / 88 / 83 / 118 | L282 `split:`, `walk split` (arith.) | native calls per sender; section 3b |
+| 2a | - map grid chains (natmap's own work at the send; nothing walked) | game | P0 106 / 70, P3 69 / 61 (tt only: the other scenes' line does not print the grid kinds in every window) | L282 `walk by kind` | natmap at the game's call (no send at all) |
+| 2b | - renderer A far mesh (natfar; its key-changed blocks walked) | game | 48 / 57 / 20 / 15 / 6 ms, of it VU1 12 / 14 / 6 / 1 / 2; blocks walked 92 / 98 / 40 / 0 / 11 | L282 `other VIF1 by shape`, `natfar=` | natfar at the game's call; the key change handled natively |
+| 2c | - owed set-ups paid (raset; the program-alone and set-up-only sends) | game | 9 / 10 / 8 / 23 / 4 ms; 426 / 634 / 268 / 160 / 34 paid a window, 0 dropped | L282 `other VIF1 by shape`, `raset=` | set-up state written once from the game's data, no VU run |
+| 2d | - renderer B's refused parts (on their chains) | game | 0 / 0 / 4 ms (7 sends) / 0 / 0 (1 send) | L282 `renderer B's VIF1 sends` | natobj takes every part (section 3a) |
+| 2e | - GIF senders (channel 2) | game | 69 / 69 / 88 / 83 / 118; the largest: renderer B's textures `func_0015ff78` 31 / 40 / 43 ms (tt walk, dj, di3), the GS packet builder `func_00237018` (gfx/gspkt) 11 / 23 (tt walk, dj), the menus' `func_001f94f0` 53 (dc2skip) | L282 `walk split`, `walk senders` | section 3b |
+| 3 | **The VU1 model** (programs run on it) | game | 31 / 19 / 15 / 30 / 5 ms in programs; 0 interpreted | L282 `vu1:` | no VU run for any sender taken natively |
+| 4 | **Gummi flight** (VIF1 walk and VU memory feeds) | game | 0.8.261: DMA walks 1,597 of the game's 1,909 ms (the Gummi programs 918, VU memory feeds 403, the walk ~256); 20.2 pictures/s. Since then `gumcall` (#280) and `gumfast` (#295): **not measured on the console** (the route does not reach the flight, #293) | gummi-flight-profile.md (0.8.261), R261 | Gummi batches drawn from GPU meshes at their CALL |
+| 5 | **The GPU thread's reads of GS memory** | GPU | uploads into targets written by the CPU 90 / 121 / 67 / 88 / 15 ms; CLUT readbacks 984 a window, 36 ms (tt walk; 2 of its 7 windows print `gpu ops`) | L282 `uploads into targets written by the CPU`, `gpu ops` | targets read from their sources; CLUTs answered from bookkeeping |
+| 6 | **The IOP driver and the SPU2** | sound threads | ticks 105 / 106, mix 220 / 217, out 44 / 44 (tt event / walk) | L282 `threads` | **stays by design** (owner, 2026-11-24) |
+| 7 | Translated VU0 builder `ab0e0` | game | 33-38 calls a window (tt); time not measured on the console | L282 `vu0r=` | a hand-written form |
+| 8 | Translated VU1 P17, P19, P20 | game | not measured: no console route is known to reach them | | native forms in `start_run` |
+
+Two things this says:
+
+1. **The GS worker is the largest emulated piece by far** (621-886 ms of CPU a window), and the walk is now 165-304 ms,
+   most of it native work done at the send (natmap's lookups, natfar's checks), not VU emulation: the VU programs are
+   5-31 ms.
+2. **No 0.8.282 scene has a thread full of CPU work**: every thread is under 1,400 ms of the 2,000 (R282). The scenes
+   under 30 are held by waits (dj: the game waits 518 ms a window for the GS worker, the GPU thread 427 ms for the
+   GPU; L282 `split:`, `gpu:`). Only the Gummi flight on 0.8.261 was game-bound (game 1,549 ms, R261; 93-97 % of
+   core 0 in the flight, gummi-flight-profile.md). So taking work off the GS worker is a lever on the waits too, not
+   only on the emulated share.
+
+## 3. Phase 7 inventory
+
+Every item below is emulated work left on `develop`. Each lists its sites, its switch (existing, or **new**), its cost
+today (section 2's sources) and what checks it. "Host digests" = the host GS digests (`KH1_HOST_GSQ_CHECK`, 0 of 140
+differing, or every frame); "pictures" = host picture hashes and, for a path that draws on the GPU, a **console**
+picture check (kb `trap: A GPU path for a CPU model builder can drop effects while counters look like a trade`: Vita3K
+does not draw every GPU path, native-b3870.md "Why: the GPU path's draws are invisible in Vita3K").
+
+Console picture checks that exist for today's native paths: `b3870gpu` / `b3870tri` (0.8.268 grids,
+`runtime/hw-0.8.268-b3870/RESULTS.md`, native-b3870.md); natobj (by eye on the Vita from 0.0.167,
+native-objects-renderer.md) and natobj13 / natobjvu (0.0.210 / 0.0.211, by eye, DV "Step 2, the rest"); natmap and the
+First District's defaults (pr99-review-fixes.md; first-district-gpu.md, 0.8.180). raset, natp1call, natfar,
+natmapcall, natmapop and bowe were checked by host digests (raset every frame, DV "Step 4, third") and run clean on the
+console; no fixed-frame console picture comparison of them is recorded.
+
+### 3a. Renderer B (natobj) to completion
+
+| item | sites | switch | cost today | check |
 | --- | --- | --- | --- | --- |
-| 1 | **The GS worker**: every GIF packet, image load, CLUT load and local copy run against the GS memory model | core 1 | 707-1,063 (Destiny Islands 707, Traverse Town 869-921) | stage 7 (road-to-30.md section 5); today the worker is the cheapest use of core 1, and taking it off cost pictures both times it was measured |
-| 2 | **The DMA / VIF walk** (tag by tag, unpacks into VU memory) | game | 559-863; at the island grid P3 193 and renderer B's meshes 200 | native calls from the game's draw code, as natmap did for the map |
-| 3 | **Renderer B (objects)**: the game still builds and sends each part's packets; natcall, natone and natbjoin shorten the path, and `natobj=2` (the Vita's default since 0.0.167, `host/vita/main.c`; the host's is 0) draws 40-88 % of the parts from GPU meshes but still takes the send and replays the VU state | game, worker, GPU | ~820 across the threads before natobj (~27 ms a picture, native-objects-renderer.md); the walk 302-389 in the First District with `natobj=0`; with `natobj=2` not measured | the parts taken at the game's call ([dma-vif-native.md](dma-vif-native.md) step 1) |
-| 4 | **The GS path's draws**: HUD, 2D, text, effects, PPP particles | worker, GPU recording | recording ~246; `w_ppp` 145 and the 2D GIF 86 on the worker (0.5.0) | ops recorded from the builders' records; `gsconv` already moved the vertex conversion (gs-conv-worker.md) |
-| 5 | **Uploads into render targets** and the per-frame GS memory copy for the GPU thread | GPU, worker | 150-257, plus ~74 for the copy (0.5.0) | per-block stamps (upstamp / pendid already cut part) and targets read from their sources |
-| 6 | **Textures and CLUTs**: they enter GS memory, the texture cache decodes from it | worker | lookups ~89 and CLUT loads ~25 (island, 0.0.135) | `texsrc` / `objtex` already key by source; the map's T3 (textures straight from the file) is not done (native-map-renderer.md) |
-| 7 | **The IOP driver and the SPU2** (550 M IOP instructions in 139 s) | sound threads | 415-482 | nothing planned: the driver stays the disc's (native-plan-stages-8-9.md) |
-| 8 | **Full-screen effects** (blurs, frame copy, the `StoreImage` capture) | worker, GPU | not measured apart | they read GS memory; they go with item 5 |
-| 9 | Translated VU0 builders `ab0e0`, `b6910` | game | not measured on the Vita | hand-written forms, only if a fight stretch needs them |
-| 10 | Translated VU1 P17, P19, P20 | game | rare: no measured route reached them | P17 would follow the other programs' pattern |
-| 11 | The map's leftovers: sphere-map cells still walked; P2's native set-up not checked on the Vita; with `natp23eye=0` the batches behind the eye go back to the GS path | game | small | natmap |
+| Parts over 31 bones (no `natobjpack` group fits) | `host/port/natobj.c:816-819` (`no_mesh_build`, `why = 2`) | `natobjpack=1` (`natobj.c:97`); **new**: more matrices a group | 10 parts a window in tt event, 0 elsewhere (L282 `[O4] natobj=2`) | the `[O4]` line's "over 31 bones" 0; host digests |
+| The mesh reserve's refills ("reserve full", resets) | `natobj.c:648` (`kh1_natobj_reserve`), `:701` (`kh1_natobj_res_full`), `:1121-1125` (the reset in `no_draw`) | `natobjmb=8` (`natobj.c:640`) | parts sent for "reserve full": 8 (tt event), 7 (dj), 1 (dc2skip) a window; 1-3 resets; 2-12 meshes built (2-8 ms) (L282) | "reserve full" and resets 0 over a whole route; no failed creation (`heapinfo`) |
+| The VU state replay per part | `host/port/vu1.c` `kh1_vu1_obj_draw`, `kh1_vu1_obj_x13` | **new** (e.g. `natobjvs=`): the state a later walked chain reads written once, not per packet | not measured apart (inside natobj's own ms; B's walk rows are ~0) | host digests; a counter of parts whose state was replayed |
+| B programs paid on the VU for native parts (di3: as many as natobj13's skinned parts) | `host/null/dmawalk.c:2939-2950` (`bowe`, `kh1_vu1_b_paid`); `natobj.c:370` | **new**: the colour / F / flags read from the header's data for P13 as well (DV step 3's mapping) | di3: 1,910 programs run a window (L282 `bowe=2`); inside the 30 ms of `vu1:` | `bowe=2`'s "programs run" 0; host digests |
+| The header and program (`func_0015f798`, `func_0015fc00`) owed, then paid | `dmawalk.c:2816` (natbsend), `:2939` (bowe), `:3055` (bcall) | `bowe=2`, `bcall=1`; **new**: not owed when every part of the model is native (DV step 3) | paid 0-260 a window (tt event 260, 30 replayed; L282) | `bowe` paid 0; P10's RGBAQ packet at its place (DV step 3); host digests |
+| P17 (skinned, flat colour, clipped), P19 / P20 (object scripts) | `vu1.c:1897-1912` (no `nd_*` case); translated in `out/gen/vu1_tr.c` | **new** `natp17=`, `natp19=` | not measured: no console route reaches them (tz12, he03 / he07, pc05 / pc15) | first a counter (runs a window by program); then host `KH1_HOST_NATPCHECK` against the program; a console picture |
+| Parts refused for other reasons (plan, F, program, VU entry, async) | `natobj.c:1100-1140` (`no_draw`) | existing | 0 in every 0.8.282 scene (L282) | stays 0 |
 
-## 3. The root cause
+### 3b. Channel-1 senders still walked or paid through the VU model, and channel 2
+
+| item | sites | switch | cost today | check |
+| --- | --- | --- | --- | --- |
+| Renderer A's owed set-ups paid (each runs on the VU before the next send) | `dmawalk.c:3275-3290` (`ra_send`, `ra_owed`) | `raset=1`; **new**: the set-up's state written from the game's data and never run (the drop rule diverged in 78 of 140 digests, DV "Step 4, third") | 160-634 a window, 8-23 ms (section 2, row 2c) | host digests every frame (`KH1_HOST_GSQ_CHECK=1`, as PR #228's review) |
+| Renderer A's far blocks whose key changed (walked) | `natmap.c:1664` (natfar), `dmawalk.c` `ra_send` | `natfar=2`; **new**: the plan rebuilt at the call | 0-98 blocks a window; far mesh 6-57 ms with 1-14 of VU1 (row 2b) | `natfar=` "key changed" 0; host digests |
+| The map's chains still built, sent and recognised at the walk | `dmawalk.c:3106` (`nmc_send`), `:2061` (natmapop), `:2120` (`w_nmap`) | `natmapcall=2`, `natmapop=1`; **new**: natmap called from grideff.c's draw, no chain built | P0 70-106, P3 61-69 ms (tt, row 2a) | no chain sent; host digests (the PATH1 marks' order) |
+| Shadows (`func_00127500`, `func_001274c8`, shadow.c) | `dmawalk.c:3270-3275` (`natp1call`, `p1_send`) | `natp1call=1`; **new**: at the call | END blocks 0-4 ms; set-ups in row 2c | host digests |
+| Gummi C0 / C1 / C3 chains (wm.x / gb.x) | `dmawalk.c:2505` (gumcall), `:2519` (gumfast); `vu1_draw.h:1715` (`nd_gum`) | `gumcall=1`, `gumfast=8`; **new**: batches drawn from GPU meshes at the CALL, no VU memory feed | 0.8.261: walks 1,597 of 1,909 ms (row 4); not measured since | a console run of the flight (#293 first); host gumcall check mode |
+| HUD VIF1 sends (gauge.c `func_00242c08`, dmgnum.c) | walked | **new** | ~0.7 ms (tt walk, its GIF side); "a few ms" (DV) | a counter of channel-1 sends walked |
+| Effects P6-P8 (VM-driven, rare) | `vu1_draw_rest.h:41` (`nd_rest`) | `kh1_vu1_draw_rest`; **new**: at the call | rare; not measured | the same counter |
+| `func_00106e18` (grideff.c) | walked | **new** | ~2 ms, ~48 sends (DV, 0.0.211) | the same |
+| Channel 2: renderer B's texture sends (`func_0015ff78`, `func_0015f388`, mdlgs) | `dmawalk.c:714` (`objtex`), `:834` (`w_objtex`) | `objtex=1`; **new**: not sent when the texture is bound from the file | 31-43 ms, ~2,000-2,700 sends a window (tt walk, dj, di3) | host digests; `objtex`'s "uploads never done" |
+| Channel 2: the GS packet builder `func_00237018` (gfx/gspkt) and the menus (`func_001f94f0`, items.c) | walked as GIF; `w_block` on the worker | **new**: their primitives recorded directly | game 11-23 ms (tt walk, dj), 53 (dc2skip); worker in row 1a | host picture hashes; a console picture of the menus |
+| Channel 2: PPP sends (`func_001aa650`, pppobj.c / opdma.c) | `host/port/ppp.c:26`, `:63` | `pppnative=1`, `pppref=1` | game 11 ms (di3); worker in row 1c | host digests |
+| Translated VU0 `ab0e0` | `host/port/vu0r_fast.c` | **new**: a native form under `vu0rnat`'s bits | 33-38 calls a window (tt) | `vu0r_native_test`; host digests |
+| The VIF1 / VU1 state model itself | `dmawalk.c`, `vu1.c` | **new**: a counter of channel-1 sends still walked; then the model off where it is 0 | the sum of the rows above | DV step 5's "done when": the walk's channel-1 path off on the measured routes with identical digests |
+
+### 3c. The GS worker's ops, by kind (stage 7)
+
+| op | sites | switch | cost today (worker ms a window: tt event / walk / dj / di3 / dc2skip) | check |
+| --- | --- | --- | --- | --- |
+| `w_block`, `w_block_ref`, `w_qwords` (2D, HUD, text, GS-path primitives) | `host/null/dmawalk.c:510`, `:656`, `:523` | `gifref=1`, `gsconv=1`; **new**: records from the builders | 130 / 192 / 418 / 260 / 344 | host picture hashes; console pictures of the HUD and menus |
+| `w_ppp_ref` (PPP) | `dmawalk.c:1932`, `:2015` | `pppref=1`, `pppgpu=1`; **new**: pppgpu's runs straight to the recorder | 106 / 66 / 65 / 63 / 4 | host digests; a console picture of effects |
+| `w_native_dir`, `w_nmap`, `w_path1` (native payloads, the map's ops, PATH1 marks) | `dmawalk.c:1160`, `:2120`, `:585` | `natdirect=1` (`dmawalk.c:1104`), `natmapop=1`; **new**: handed to the recorder with no GS state | 311 / 373 / 185 / 367 / 105 | host digests |
+| Image loads (`w_load_gen`, `w_load_big`) and texture slots (`w_objtex`, `w_qwords_p2ref`) | `host/null/gsimage.c:295`, `:307`, `:468`; `dmawalk.c:834`, `:1358` | `ldgen=1`, `ldtrust=1`, `ldsrc=0`, `objtex=1`, `p2ref=1` | 128 / 140 / 103 / 108 / 83 | host digests; `ldtrust`'s check |
+| CLUT loads | `host/null/gsmem.c:3122` (`kh1_gsmem_clut`), `:2759-2942` | `clutsrc=1`, `cluthash`, `clutskip` | 58 / 64 / 76 / 35 / 46 | `clutsrc`'s check |
+| Texture lookups | `gsmem.c:1897` (`texsrc`) and the texture cache | `texsrc=1`, `texskip`, `srcsig=2` | 76 / 135 / 128 / 130 / 124 | `texcheck` |
+| texanim's local copies | `gsmem.c:672-720` (`cpfast`) | `lzcopy=1`, `cpfast=1`, `cpblk=1` | 0 / 0 / 0 / 2 / 0 | host digests |
+| The frame copy (`kh1_pipes_snap`) | `host/null/pipes.c:3407`, `:3490` (`snap_texels`), `:3564` (`snap_frame`); `gsmem.c:3923` (`kh1_gsmem_snap_take_into`); `host/vita/main.c:1261` (`w_gpu_frame`) | `snapsrc=1`, `snapchunk` | copies 83 / 90 / 106 / 100 / 38; 510-1,440 pages | goes with the next row |
+| What on the GPU thread reads GS memory | `host/vita/vitagl.c:37` (`gs_read_block`), `:51` (`gs_read_rect`: loose textures at `:1279`, `:1428`), `:1639` / `:1668` (`pend_src`, `pend_write`: uploads into targets), `:3957` (`KH1_GXM_TEX_UPLOAD`, `kh1_pipes_frame_texels`, `pipes.c:3634`), `:3977` (`KH1_GXM_PAL_READBACK`), `:4097` (`KH1_GXM_TARGET_UPLOAD`) | `upstamp=1`, `pendsrc=1`, `loosepart=1`, `rbcache` | uploads into targets 90 / 121 / 67 / 88 / 15 ms on the GPU thread | each reader answered from sources: 0 frame-copy reads a window (a new counter) |
+| The worker itself | `host/vita/main.c:1152` (`use_gsworker`), `:6337-6340` | `gsworker=1` (2: the ops on the game thread) | 621-886 ms of CPU (R282) | road-to-30.md section 5's measurement |
+
+### 3d. Counters (perfcount) for the emulated work
+
+Phase 7's card asks for `vpk_perfcount` counters of the emulated work first. What `host/vita/perfcount.c:38-41`
+registers today ([perfcount.md](perfcount.md)):
+
+| exists | counts |
+| --- | --- |
+| `vu1.runs`, `vu1.native`, `vu1.kicks`, `vu1.interp` | VU1 runs (translated or native), native draws, XGKICKs, interpreter runs |
+| `gs.stores`, `gs.store.qw` | IMAGE pieces stored into the GS memory model (StoreImage) |
+| `tgt.uploads`, `clut.readbacks` | the GPU thread's uploads into targets and CLUT readbacks |
+| `tex.uploads`, `tex.kib` | texture uploads and KiB converted (conversions from GS memory among them) |
+
+Missing (each is already a running total for a watchdog line, so none adds a hot-path cost):
+
+| counter (proposed name) | from | for |
+| --- | --- | --- |
+| `dma.v1.walked`, `dma.v1.native`, `dma.gif.sends` | `walk split` (sends by channel); natmapcall / raset / natobj taken counts | 3b: channel-1 sends still walked against those taken at the send |
+| `vu1.paid`, `vu1.replayed` | `kh1_dma_ra_n[2]` (set-ups paid), `kh1_dma_bo_n[3]` / `[4]` (B pays, programs replayed) | 3a / 3b: VU runs that exist only to keep the model's state |
+| `natobj.native`, `natobj.chain`, `natobj.built`, `natobj.resets` | `kh1_natobj_drawn` and the `[O4]` totals | 3a |
+| `natfar.walked` | natfar's "key changed" | 3b |
+| `gum.walked`, `gum.replayed` | gumcall's totals | 3b (Gummi) |
+| `gs.blocks`, `gs.ppp`, `gs.loads`, `gs.load.kib`, `gs.cluts`, `gs.copies` | `gs blocks`, `w_ppp_ref`'s count, the image loads, `gs worker's CLUT loads`, `lzcopy` | 3c: the worker's ops by kind |
+| `gs.snap.pages` | `gpu thread: N GS memory pages copied` | 3c: the frame copy |
+| `gpu.gsreads` | `vitagl.c`'s `gs_read_block` / `gs_read_rect` blocks and the uploads into targets' blocks | 3c: what still reads GS memory |
+| `vu0.translated` | the `vu0r=` line's calls of `ab0e0`, `b6910` and the three never seen | 3b |
+| `vu1.p17`, `vu1.p19`, `vu1.p20` | `vu1.c`'s `tr_runs[]` by program | 3a: whether any route reaches them |
+
+The IOP and SPU2 stay by design; an `iop.insns` counter is optional (a floor, not a target).
+
+## 4. The root cause
 
 What keeps the emulation is mostly the **data**, not the code. The models, maps and textures on the disc are in the
-PS2's formats (VIF packets, PSMT4 / PSMT8 textures with CLUTs). As long as the game builds packets from them, something
-has to read those packets.
-
-The pieces that really left the emulated path are the ones that read the files directly and take the game's draw call:
-
-- **natmap** did it for the map (native-map-renderer.md, on by default since 2026-11-15);
-- **natobj** would do the same for the objects, so it is the next large lever;
-- the 2D and PPP draws recorded from the builders' records are what would let the GS worker be retired (stage 7).
+PS2's formats (VIF packets, PSMT4 / PSMT8 textures with CLUTs), and the game still builds packets from them. The pieces
+that left the emulated path read the files directly and take the game's draw call: natmap (the map's room, 2026-11-15)
+and natobj (renderer B's parts at the call, 2026-11-17 to 11-23). What remains is (a) the last of renderer B, (b) the
+state the walk keeps for the few senders still walked, and (c) the GS worker, which every GIF packet, upload and
+native op still passes through.
 
 ## Keeping this current
 
-When a piece changes state (a `nat*` switch on by default, a translated program given a native form, the worker
-retired), update its row in section 1 or 2 with the switch and its source. The costs belong in road-to-30.md; this file
-only says what is emulated and where.
+When a piece changes state (a switch on by default, a translated program given a native form, the worker retired),
+update its row in section 1 and its inventory row in section 3 with the switch, its `file:line` and the console run
+that measured it. Costs come from console runs only; the step order and the per-scene rates are in road-to-30.md.
