@@ -2952,6 +2952,8 @@ static int bs_send(int kind, u32 tadr, KH1DmaWhere where) {
  * natobj draws P13's parts (natobj=2, natobj13, natobjprog bit 13: natobj.c kh1_natobj_takes).  Their key is read from
  * the header as the rigid programs' is (kh1_dma_bo_key); vu1.c keeps what P13's runs would leave (the packets' tops for
  * vi06 / vi08 / vi09, entry pc 6).  0.8.282's di3 ran 1,910 such programs a window on the VU (bowe=2's "programs run").
+ * Host di3scene to 7,500 (natobj=2, natvb13=2): programs run 76,271 -> 5, GS digests every frame 0 of 7,500 differ;
+ * the header key held for P13's chain (2) in all 76,267 of its parts (natobjhdr check).
  * 2 / 1 / 0: the fallbacks, P13's programs run on the VU at their send as before */
 int kh1_dma_bowe = 3;
 u32 kh1_dma_bo_n[8]; /* headers owed, programs owed, P10 packets put, pays, of them programs replayed, programs run (not
