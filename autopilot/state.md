@@ -17,12 +17,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "pids": "/Users/shayvandam/Projects/kh1-vita-auto-300.pids",
       "started_at": "2026-11-24T00:44:44Z",
       "files": [
-        "host/port/natdraw.c",
-        "host/vita/main.c",
-        "host/null/main.c",
-        "tests/host/vu1_none.c"
+        "tests/host/vu1feed_test.c"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 301,
