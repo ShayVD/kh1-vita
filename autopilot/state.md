@@ -404,7 +404,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": null,
+  "hardware_pending": {
+    "target": "vita",
+    "since": "2026-11-24T21:33:03Z",
+    "commit": "652b003c324cf440cda141bbb5ccfed792e1397e",
+    "step": "hand-over"
+  },
   "job": null,
   "batch": {
     "n": 73,
