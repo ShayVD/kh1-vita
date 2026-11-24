@@ -9,7 +9,50 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 310,
+      "branch": "perf/310-register-perfcount-counters-for-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-310",
+      "pids": [],
+      "started_at": "2026-11-24T19:16:07Z",
+      "files": [
+        "host/vita/perfcount.c",
+        "host/vita/main.c",
+        "docs/perfcount.md",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "a6057831fc8a275d3"
+    },
+    {
+      "issue": 316,
+      "branch": "feat/316-raset-write-owed-set-ups-state-from-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-316",
+      "pids": [],
+      "started_at": "2026-11-24T19:16:09Z",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/vu1.c",
+        "host/port/vu1_nat.h",
+        "tests/host/dmawalk_test.c",
+        "docs/dma-vif-native.md"
+      ],
+      "agent": "ac7599e56bec1a82f"
+    },
+    {
+      "issue": 312,
+      "branch": "feat/312-natobj-no-reserve-full-refusals-or",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-312",
+      "pids": [],
+      "started_at": "2026-11-24T19:16:12Z",
+      "files": [
+        "host/port/natobj.c",
+        "host/vita/vitagl.c",
+        "docs/native-objects-renderer.md"
+      ],
+      "agent": "aba376a5a98ca404d"
+    }
+  ],
   "last_good": "6bea8072cc070c2d403435b456bfea02f818eb56",
   "hardware_runs": [
     {
@@ -604,3 +647,4 @@ continue.
 - 2026-11-24 17:23 vita 7: #328 gated PASS (main.c patch applied) into batch 72. #313 running. Vita3K: none.
 - 2026-11-24 18:20 vita 7: #313 reported done (bowe=3: di3scene host programs 76,271 -> 5, 0 digests differ); main.c patch applied (coordinator bent 'wait for batch': 2-line key fix, gate showed no collision); gated PASS into batch 72 (#328 #313), testing. Filed #343 (island's 1,357 programs). Vita3K: none.
 - 2026-11-24 19:15 vita 7: batch 72 (#328 #313) PASS and merged (6bea8072, VPK 0.8.284): 10 routes exit 0, vu1.runs di3 -44%, dc library -20%, tt -7%; gpu.gsreads new. Baseline + last_good = batch-72. Closed #328 #313. Vita3K: none.
+- 2026-11-24 19:16 vita 7: started #310 (counters), #316 (raset=4), #312 (natobj eviction). #342 (main.c split) waits for #310. Vita3K: none.
