@@ -24,7 +24,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "host/null/main.c"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 306,
@@ -348,7 +350,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 69,
+    "branch": "autopilot-batch-69",
+    "issues": [
+      295,
+      306
+    ],
+    "sha": "68a15e48",
+    "started_at": "2026-11-24T10:32:48Z"
+  },
   "external": [
     164
   ],
