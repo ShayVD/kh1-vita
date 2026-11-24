@@ -4266,6 +4266,33 @@ static int nc_can_hold(void) {
  * natchain.  The held ones' later writes (nc_flush) are counted apart */
 u32 kh1_vu1_upk_words[128][4], kh1_vu1_upk_us[128], kh1_vu1_upk_fl_words, kh1_vu1_upk_fl_us;
 static u32 upk_smp;
+/* natchain: the current UNPACK's n words (all of them, at w) held (nc_can_hold said so) */
+static __inline__ void nc_hold(const u32 *w, u32 n) {
+    NcUp *e = &nc_q[nc_n++];
+    kh1_vu1_upk_words[cur & 0x7F][0] += n;
+    if (nc_n > kh1_vu1_nc_most) kh1_vu1_nc_most = nc_n; /* (#206) */
+    e->w = w;
+    e->cmd = cur;
+    e->imm = cur_imm;
+    e->num = cur_num ? cur_num : 256;
+    e->words = n;
+    e->cl = cl;
+    e->wl = wl;
+    e->addr = ((cur_imm & 0x3FF) + tops) & (DATA_QW - 1);
+    if (cur & 0x10) { /* (gumskip) */
+        e->mask = mask;
+        memcpy(e->row, row, 16);
+        memcpy(e->col, col, 16);
+    }
+    if ((cur & 0x7F) == 0x78) { /* (gumskip) natgummivb's key, as unpack() takes it */
+        gk_w = w;
+        gk_addr = e->addr;
+        gk_num = e->num;
+        gs_w78 = 0; /* (#206: held) */
+    }
+    got = n;
+    need = 0;
+}
 static void kh1_vif1_data_n_(const u32 *w, u32 n);
 void kh1_vif1_data_n(const u32 *w, u32 n) {
     u32 k = cur & 0x7F, t0 = 0, timed = kh1_vu1_clock && KH1_TIME_THIS(upk_smp);
@@ -4307,30 +4334,7 @@ static void kh1_vif1_data_n_(const u32 *w, u32 n) {
     }
     if ((cur & 0x60) == 0x60 && n == need && !got) { /* 2026-11-01: all of it here: unpacked from the walk's words */
         if (nc_can_hold()) { /* natchain: or held there for a native parse */
-            NcUp *e = &nc_q[nc_n++];
-            kh1_vu1_upk_words[cur & 0x7F][0] += n;
-            if (nc_n > kh1_vu1_nc_most) kh1_vu1_nc_most = nc_n; /* (#206) */
-            e->w = w;
-            e->cmd = cur;
-            e->imm = cur_imm;
-            e->num = cur_num ? cur_num : 256;
-            e->words = n;
-            e->cl = cl;
-            e->wl = wl;
-            e->addr = ((cur_imm & 0x3FF) + tops) & (DATA_QW - 1);
-            if (cur & 0x10) { /* (gumskip) */
-                e->mask = mask;
-                memcpy(e->row, row, 16);
-                memcpy(e->col, col, 16);
-            }
-            if ((cur & 0x7F) == 0x78) { /* (gumskip) natgummivb's key, as unpack() takes it */
-                gk_w = w;
-                gk_addr = e->addr;
-                gk_num = e->num;
-                gs_w78 = 0; /* (#206: held) */
-            }
-            got = n;
-            need = 0;
+            nc_hold(w, n);
             return;
         }
         kh1_vu1_upk_words[cur & 0x7F][1] += n;
@@ -4379,6 +4383,61 @@ void kh1_vif1_data(u32 w) {
         got++;
         if (!need) unpack();
     }
+}
+
+/* #295 (host/null/dmawalk.c gumcall stage 2; config.txt gumfast=, host KH1_HOST_GUMFAST): a recorded CALLed Gummi chain's
+ * calls into VIF1 (dmawalk.c's records: {1 | 0x100 for a PATH1 mark, the code word's address, the code}, {2, a data
+ * word's address}, {3, a run of data words, its length}) made here in one call instead of one call each.  The same
+ * calls in the same order, with the same effect: an UNPACK followed by its whole run of words is held (nc_hold) when
+ * nc_can_hold would say so, with the parts of that test that cannot change inside the chain (the switches and the
+ * program in micro memory, gs_live) taken once a batch (again after each run and MPG); anything else (the absolute
+ * unpacks, written into VU memory at once, the runs, MPGs, the data words by themselves) goes to kh1_vif1_code /
+ * kh1_vif1_data / kh1_vif1_data_n as before.  mark (0 for a dry pass) puts each marked code's PATH1 mark before it.
+ * Returns the data words handed on in runs (the walk's kh1_dma_feed_words) */
+u32 kh1_vif1_gc_play(const u32 (*o)[3], u32 n, void (*mark)(void)) {
+    u32 k, fed = 0;
+    int sl = -1; /* (nc_can_hold's fixed part: -1 not taken yet, 0 no hold, 1 the switches, 2 and a Gummi program) */
+    for (k = 0; k < n; k++) {
+        const u32 *p = o[k];
+        u32 kind = p[0] & 0xFF;
+        if (kind == 1) {
+            u32 w = p[2], cmd = w >> 24 & 0x7F, num = w >> 16 & 0xFF, c, nw;
+            if ((p[0] & 0x100) && mark) mark();
+            if ((cmd & 0x60) != 0x60 || kh1_vu1_verbose || k + 1 >= n || (o[k + 1][0] & 0xFF) != 3) {
+                kh1_vif1_code(w);
+                if (cmd == 0x14 || cmd == 0x15 || cmd == 0x17 || cmd == 0x4A) sl = -1; /* (a run or a program: again) */
+                continue;
+            }
+            nw = unpack_data_words(cmd, num ? num : 256);
+            if (nw == ~0u || !nw || nw != o[k + 1][2]) {
+                kh1_vif1_code(w);
+                continue;
+            }
+            cur = cmd; /* (kh1_vif1_code's UNPACK) */
+            cur_imm = w & 0xFFFF;
+            cur_num = num;
+            got = 0;
+            need = nw;
+            k++;
+            fed += nw;
+            if (sl < 0)
+                sl = !kh1_vu1_natchain || !kh1_vu1_draw || kh1_vu1_tr != 1 || kh1_vu1_natcheck || kh1_vu1_native == 2 ||
+                             kh1_vu1_dump_dir ? 0 : gs_live() ? 2 : 1;
+            c = cmd;
+            if (sl && nc_n < NC_MAX && (cur_imm & 0x8000) && !mode && wl && cl >= wl && (nc_n < NC_MAX0 || sl == 2) &&
+                ((c == 0x6C || c == 0x6D || c == 0x6E || c == 0x65) || (!((c & 3) == 3 || ((c & 0x10) && (c & 3))) && sl == 2))) {
+                nc_hold((const u32 *)(unsigned long)o[k][1], nw); /* (kh1_vif1_data_n's hold, its timing left out) */
+                continue;
+            }
+            kh1_vif1_data_n((const u32 *)(unsigned long)o[k][1], nw);
+        } else if (kind == 2)
+            kh1_vif1_data(*(const u32 *)(unsigned long)p[1]);
+        else {
+            kh1_vif1_data_n((const u32 *)(unsigned long)p[1], p[2]);
+            fed += p[2];
+        }
+    }
+    return fed;
 }
 
 /* 2026-11-07 (natcall=2, host/null/dmawalk.c's check mode): VIF1 and VU1's whole state kept, put back, and compared with

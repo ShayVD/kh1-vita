@@ -806,6 +806,13 @@ static void host_clock_report(void) {
                    "%u states after them differ (%u dry replays' hand-overs differ); records dropped %u times (pools full)\n",
                    kh1_dma_gumcall, g[0], g[7], g[1], g[2], g[3], g[4], g[5], g[6], g[8], g[9]);
         }
+        { /* #295: KH1_HOST_GUMFAST, gumcall stage 2 (the replay in one call, the code words compared 1 frame in N) */
+            extern int kh1_dma_gumfast;
+            extern u32 kh1_dma_gf_n[5];
+            const u32 *f = kh1_dma_gf_n;
+            printf("kh1-host: gumfast=%d: %u replays in one call; code words compared %u times, %u not (kept); check "
+                   "mode: %u kept compared, %u differ\n", kh1_dma_gumfast, f[4], f[0], f[1], f[2], f[3]);
+        }
         { /* #278 (docs/tt-room10-walks.md "#278"): KH1_HOST_GUMHASH, a known Gummi batch's hash kept between full ones */
             extern int kh1_vu1_gumhash;
             extern u32 kh1_vu1_ghash_n[8];
@@ -2244,6 +2251,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_GUMCALL")) { /* #280: a Gummi batch's CALLed chain replayed; 0 walked, 2 the check mode */
             extern int kh1_dma_gumcall;
             kh1_dma_gumcall = atoi(getenv("KH1_HOST_GUMCALL"));
+        }
+        if (getenv("KH1_HOST_GUMFAST")) { /* #295: gumcall stage 2, code words 1 frame in N; 0 off, 1 every frame, 2 check */
+            extern int kh1_dma_gumfast;
+            kh1_dma_gumfast = atoi(getenv("KH1_HOST_GUMFAST")) < 0 ? 0 : atoi(getenv("KH1_HOST_GUMFAST"));
         }
         if (getenv("KH1_HOST_GUMHASH")) { /* #278: a known Gummi batch's hash 1 frame in N; 0 every frame, 2 the check mode */
             extern int kh1_vu1_gumhash;
