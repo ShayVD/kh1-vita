@@ -6,6 +6,8 @@
 #define NO_END 0x8000u
 int snprintf(char *, __SIZE_TYPE__, const char *, ...); /* (the flips' line) */
 void *memset(void *, int, __SIZE_TYPE__);
+void *memmove(void *, const void *, __SIZE_TYPE__); /* (#312: the reserve's rooms) */
+void qsort(void *, __SIZE_TYPE__, __SIZE_TYPE__, int (*)(const void *, const void *));
 
 static u32 no_rd(const u8 *p) { return (u32)p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24; }
 
