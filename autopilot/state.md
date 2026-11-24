@@ -49,6 +49,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "attempt": 1,
       "reported": true,
       "gated": true
+    },
+    {
+      "issue": 281,
+      "branch": "auto/281-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-281",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-281.pids",
+      "started_at": "2026-11-24T02:34:53Z",
+      "files": [
+        "host/ovr/",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "attempt": 1
     }
   ],
   "last_good": "c57f4d33c2e8ed0bbaafcef155d4752aef2b349c",
