@@ -2450,6 +2450,7 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NDTIME")) kh1_ndt_on = atoi(getenv("KH1_HOST_NDTIME")); /* 2026-11-24: opt-in */
                 if (getenv("KH1_HOST_NATOBJFD")) { extern int kh1_natobj_fdlate; kh1_natobj_fdlate = atoi(getenv("KH1_HOST_NATOBJFD")); }
                 if (getenv("KH1_HOST_NATOBJ13")) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(getenv("KH1_HOST_NATOBJ13")); }
+                if (getenv("KH1_HOST_NATOBJEVICT")) { extern int kh1_natobj_evict; kh1_natobj_evict = atoi(getenv("KH1_HOST_NATOBJEVICT")); } /* #312 */
                 if (getenv("KH1_HOST_NATOBJHDR")) { extern int kh1_natobj_hdrkey; kh1_natobj_hdrkey = atoi(getenv("KH1_HOST_NATOBJHDR")); }
                 if (getenv("KH1_HOST_RASET")) { extern int kh1_dma_raset; kh1_dma_raset = atoi(getenv("KH1_HOST_RASET")); }
                 if (getenv("KH1_HOST_NATP1CALL")) { extern int kh1_dma_natp1call; kh1_dma_natp1call = atoi(getenv("KH1_HOST_NATP1CALL")); }

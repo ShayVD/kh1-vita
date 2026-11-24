@@ -452,7 +452,11 @@
  *       natvbmb=N             natvb's GPU memory in MiB (default 24 since 2026-11-19, was 16; the oldest entries make room)
  *       natobjmb=N            2026-11-17 (issue 155): natobj=2's part meshes, MiB of natvb's arena (default 8 since 2026-11-23, 5 since
  *                             2026-11-19, was 2; at most a third of it (a quarter before 2026-11-23), cut a MiB at a
- *                             time to fit since 2026-11-20; a full reserve is laid out again)
+ *                             time to fit since 2026-11-20; a full reserve is laid out again with natobjevict=0)
+ *       natobjevict=0         #312 (2026-11-24, natobj.c): a full natobj reserve refuses parts until the GPU is past
+ *                             it, then is laid out again (every mesh rebuilt), as before; 1, the default: the meshes
+ *                             least recently drawn (whose last draw the GPU passed) give their room back, one at a
+ *                             time, and b3870gpu's meshes are retired at a quarter of it ("[O4] natobjevict" line)
  *       natobjpack=0          2026-11-19 (docs/dma-vif-native.md step 2): natobj's parts with two matrices a bone, at
  *                             most 31 bones (as before); 1, the default: one matrix a bone, up to 4 bone groups a part
  *       natobjf=0             2026-11-19 (docs/dma-vif-native.md step 4, fourth): a part's fog F baked in its mesh, a
@@ -3997,6 +4001,16 @@ static int watchdog(SceSize args, void *argp) {
                                 vlog("kh1-vita: [O4] natobj13=%d: %u skinned parts drawn natively; meshes refused: bones %u, a slot "
                                      "from before the part %u, index stream %u, palette %u, weight %u, room %u, PRIM %u, record %u\n",
                                      kh1_natobj_p13, w->p13, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]);
+                                { /* #312 (natobj.c natobjevict): the reserve's rooms given back this window */
+                                    extern int kh1_natobj_evict;
+                                    extern u32 kh1_natobj_evict_n[5];
+                                    static u32 e0[5];
+                                    u32 d[5], j;
+                                    for (j = 0; j < 5; j++) d[j] = kh1_natobj_evict_n[j] - e0[j], e0[j] = kh1_natobj_evict_n[j];
+                                    vlog("kh1-vita: [O4] natobjevict=%d: %u meshes evicted, %u dead rooms given back, %u b3870gpu "
+                                         "sets retired, %u room searches with nothing the GPU is past, %u evicted for merged slots\n",
+                                         kh1_natobj_evict, d[0], d[1], d[2], d[3], d[4]);
+                                }
                                 {
                                     extern int kh1_natobj_fdlate;
                                     extern u32 kh1_natobj_fdn[2];
@@ -5744,6 +5758,7 @@ static void config_key(char *line, char *v, void *user) {
         extern u32 kh1_natobj_reserve_mb;
         kh1_natobj_reserve_mb = (u32)atoi(v);
     }
+    else if (strcmp(line, "natobjevict") == 0) { extern int kh1_natobj_evict; kh1_natobj_evict = atoi(v); } /* #312: 0 the reserve laid out again when full */
     else if (strcmp(line, "natobjprog") == 0) { /* 2026-11-18 (issue 155): the programs O4 draws natively */
         extern u32 kh1_natobj_progs;
         kh1_natobj_progs = (u32)strtoul(v, 0, 0);

@@ -11,20 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 310,
-      "branch": "perf/310-register-perfcount-counters-for-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-310",
-      "pids": [],
-      "started_at": "2026-11-24T19:16:07Z",
-      "files": [
-        "host/vita/perfcount.c",
-        "host/vita/main.c",
-        "docs/perfcount.md",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "a6057831fc8a275d3"
-    },
-    {
       "issue": 316,
       "branch": "feat/316-raset-write-owed-set-ups-state-from-the",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-316",
@@ -37,7 +23,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/dmawalk_test.c",
         "docs/dma-vif-native.md"
       ],
-      "agent": "ac7599e56bec1a82f"
+      "agent": "ac7599e56bec1a82f",
+      "last_commit_at": "2026-11-24T19:24:39+00:00"
     },
     {
       "issue": 312,
@@ -50,7 +37,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/vitagl.c",
         "docs/native-objects-renderer.md"
       ],
-      "agent": "aba376a5a98ca404d"
+      "agent": "aba376a5a98ca404d",
+      "last_commit_at": "2026-11-24T19:41:11+00:00"
     }
   ],
   "last_good": "6bea8072cc070c2d403435b456bfea02f818eb56",
@@ -428,7 +416,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 73,
+    "lane": 7,
+    "branch": "batch/73",
+    "base": "6103abe5c3efe718b13d61ca859bd974b1e92d81",
+    "issues": [
+      310
+    ],
+    "merges": [
+      "18240728bbd54d512f0ecabada859eb41a73b6f8"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -486,7 +486,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner",
     "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op",
     "kit hw_mock.py never rotates kh1.log.N by logkeep=, so kh1-vita hw_game_test.sh only guards #212 through the config.txt check (#224)",
-    "worker brief: perl -e alarm ... testlock <cmd> execs nothing (testlock is a shell function); put the alarm inside: testlock \"perl -e ... make test\" (#239)"
+    "worker brief: perl -e alarm ... testlock <cmd> execs nothing (testlock is a shell function); put the alarm inside: testlock \"perl -e ... make test\" (#239)",
+    "VPK_PC_MAX 32 is too small for a phase-7 counter set (kh1 has 48); kh1-vita raised its vendored copy to 64 (#310) - raise it in Encore targets/vita/runtime/perfcount and re-vendor"
   ],
   "targets": {
     "vita": {
@@ -648,3 +649,4 @@ continue.
 - 2026-11-24 18:20 vita 7: #313 reported done (bowe=3: di3scene host programs 76,271 -> 5, 0 digests differ); main.c patch applied (coordinator bent 'wait for batch': 2-line key fix, gate showed no collision); gated PASS into batch 72 (#328 #313), testing. Filed #343 (island's 1,357 programs). Vita3K: none.
 - 2026-11-24 19:15 vita 7: batch 72 (#328 #313) PASS and merged (6bea8072, VPK 0.8.284): 10 routes exit 0, vu1.runs di3 -44%, dc library -20%, tt -7%; gpu.gsreads new. Baseline + last_good = batch-72. Closed #328 #313. Vita3K: none.
 - 2026-11-24 19:16 vita 7: started #310 (counters), #316 (raset=4), #312 (natobj eviction). #342 (main.c split) waits for #310. Vita3K: none.
+- 2026-11-24 19:37 vita 7: #310 reported (48 counters; needs VPK_PC_MAX 64); applied to vendored kit header (notes_kit for the retro); gated PASS into batch 73. #342 waits for batch 73 (main.c). #316 #312 running. Vita3K: none.
