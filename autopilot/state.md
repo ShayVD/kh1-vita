@@ -11,39 +11,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 281,
-      "branch": "auto/281-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-281",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-281.pids",
-      "started_at": "2026-11-24T02:34:53Z",
+      "issue": 295,
+      "branch": "auto/295-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-295",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-295.pids",
+      "started_at": "2026-11-24T09:30:34Z",
       "files": [
-        "host/ovr/",
+        "host/null/dmawalk.c",
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "host/include/platform/vu1.h",
         "host/vita/main.c",
-        "host/null/main.c",
-        "tools/vita/build.py",
-        "tools/host/census.py"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    },
-    {
-      "issue": 304,
-      "branch": "auto/304-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-304",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-304.pids",
-      "started_at": "2026-11-24T03:20:26Z",
-      "files": [
-        "host/port/texcache.c",
-        "host/null/gsmem.c"
+        "host/null/main.c"
       ],
       "attempt": 1
     }
   ],
-  "last_good": "3143ce24d0fa7d49ea1bf7936844e3004c532a05",
+  "last_good": "f7ef3c97d313d6ca60fd7373fa7cf35e2afb8473",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-66",
-    "commit": "3143ce24d0fa7d49ea1bf7936844e3004c532a05"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-68",
+    "commit": "f7ef3c97d313d6ca60fd7373fa7cf35e2afb8473"
   },
   "hardware_runs": [
     {
@@ -294,13 +281,42 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "date": "2026-11-24",
       "what": "batch 64 (#289) merged with a small counter rise: tt event tex.kib 0.234 -> 0.722 KiB a frame (~1 MiB over 2,100 frames), reproducible; looseage=0 or loosefit=0 alone restores it (a large loose texture given back after 60 idle frames is converted again when bound). Kept as the cost of freeing GPU memory in the final-boss arena; owner informed.",
       "state": "informed"
+    },
+    {
+      "date": "2026-11-24",
+      "what": "#304 closed not planned: its target was already removed by #291; sigmemo passes checks but saves ~0-7 ms and reroutes all block-hash writes. Branch auto/304-1 kept locally.",
+      "state": "coordinator"
+    },
+    {
+      "date": "2026-11-24",
+      "what": "#306: fork PR ggdrn/vitaGL-KH1#8 merged 2026-11-24T09:41Z (0d5dd9ec); auto/306-1 re-pinned (c1a486fc); gating, then batch 69 with #295.",
+      "state": "gating"
+    },
+    {
+      "issue": 292,
+      "question": "Merge batch 68 with b3870tri=1 default (Vita3K draws di3scene +7.4%, gummi +2.0%; console -4-5% game thread)?",
+      "default_taken": "owner approved 2026-11-24: b3870tri=1 default",
+      "switch": "b3870tri=0"
+    },
+    {
+      "issue": 306,
+      "question": "Push kh1-gc-stall to the vitaGL fork origin?",
+      "default_taken": "owner approved 2026-11-24: push branch and open PR on the fork",
+      "switch": "n/a"
+    },
+    {
+      "issue": null,
+      "question": "When does the loop stop?",
+      "default_taken": "owner 2026-11-24: stop once the PRs are opened and ready. No new workers; finish #295 (gate + batch), open the main PR for batches 63+, fork PR ggdrn/vitaGL-KH1#8 already open; then stop.",
+      "switch": "n/a"
     }
   ],
   "attempts": {
     "197": 1
   },
   "blocked": [
-    260
+    260,
+    293
   ],
   "issues_filed": {
     "date": "2026-11-19",
@@ -318,15 +334,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 67,
-    "branch": "autopilot-batch-67",
-    "issues": [
-      281
-    ],
-    "sha": "a5a60f68",
-    "started_at": "2026-11-24T04:07:23Z"
-  },
+  "batch": null,
   "external": [
     164
   ],

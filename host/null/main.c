@@ -1980,7 +1980,10 @@ int main(int argc, char **argv) {
         const char *tr = getenv("KH1_HOST_TRACE");
         kh1_host_trace = tr ? (atoi(tr) > 1 ? atoi(tr) : 1) : 0;
         kh1_host_texdump = getenv("KH1_HOST_TEXDUMP"); /* needs KH1_HOST_TRACE >= 2 (the chain walk) */
-        { /* stage 9: the override table's KH1_HOST_NEON / KH1_HOST_NEONPROF (host/ovr, in the ARM build only) */
+        { /* stage 9: the override table's KH1_HOST_NEON / KH1_HOST_NEONPROF (host/ovr, in the ARM build only); the
+           * overrides' own check modes read theirs at their first call (#217 KH1_HOST_IKCHECK=1, host/ovr/ik.c; #281
+           * KH1_HOST_WMCHECK=1, host/ovr/wmpose.c: wm.x's Gummi bone pass and block matrices against the game's code;
+           * KH1_HOST_NEON=0x1fff turns #281's bit 13 off) */
             extern void kh1_ovr_env(void) __attribute__((weak));
             if (kh1_ovr_env) kh1_ovr_env();
         }

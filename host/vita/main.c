@@ -574,6 +574,8 @@
  *                             (#217: bit 10, 0x400, the skeleton's pass func_001636d0, host/ovr/ik.c; neon=0x3ff turns it off)
  *                             (#225: bit 11, 0x800, the motion's pose builder func_001655e0, host/ovr/motion.c;
  *                             neon=0x7ff turns it off)
+ *                             (#281: bit 13, 0x2000, wm.x's Gummi bone pass and block matrices wm_00f65480 /
+ *                             wm_00f5dd78, host/ovr/wmpose.c; neon=0x1fff turns it off)
  *       fnprof=1              (opt-in, a KH1_FNPROF=1 build) the game thread's functions sampled, `kh1-fnprof:` lines at
  *                             the stop (fnprofstart= / fnprofend= the frames; tools/vita/fnprof.py)
  *       neonprof=1            time 1 call in 16 of each override, either form: a `neon:` watchdog line of est. ms a window
@@ -631,9 +633,10 @@
  *       b3870gpu=0            2026-11-17 (on by default on the Vita since 0.0.181; docs/native-b3870.md): PPP's flag-4 quads
  *                             of the waterfall's form drawn on the GPU from meshes kept in natobj's reserve (the vu0r
  *                             line's b3870gpu counts)
- *       b3870tri=1            #268 (off by default since #269, which found visible type-2 effects missing with it on):
- *                             b3870gpu takes type 2's commands (textured triangles) too, each kept as a quad with its
- *                             third corner twice; 0 refuses them (docs/native-b3870.md)
+ *       b3870tri=0            #268 (on by default on the Vita again since #292; #269 had turned it off for effects missing
+ *                             in Vita3K, which draws none of the GPU path's draws (#284), while the console draws them,
+ *                             0.8.268): b3870gpu takes type 2's commands (textured triangles) too, each kept as a quad
+ *                             with its third corner twice; 0 refuses them, the CPU path (docs/native-b3870.md)
  *       b3870why=1            #268 (opt-in): the b3870why line's time by reason (its calls, vertices and quads by why
  *                             the GPU path takes or refuses them are always on the line); docs/native-b3870.md
  *       b3870rep=1            2026-11-17 (opt-in; docs/waterfall-fill.md): whether b3870's calls repeat their model,
@@ -1692,7 +1695,7 @@ void kh1_vita_thread_note(int uid, const char *name) { /* the kit's watchdog mod
 #include "../ovr/ovr.h"
 static void neon_line(void) {
     static u32 c0[OVR_COUNT], u0[OVR_COUNT], t0[OVR_COUNT];
-    char b[640];
+    char b[768];
     int i, n = 0;
     if (!kh1_ovr_prof) return;
     for (i = 0; i < OVR_COUNT && n < (int)sizeof b - 64; i++) {
@@ -1717,6 +1720,15 @@ static void neon_line(void) {
         n += snprintf(b + n, sizeof b - n, " motion %u passes %u curves;", kh1_ovr_mo_passes - p0m, kh1_ovr_mo_curves - c0m);
         p0m = kh1_ovr_mo_passes;
         c0m = kh1_ovr_mo_curves;
+    }
+    { /* #281: host/ovr/wmpose.c's coverage, wm.x's Gummi bones posed, their m2 parent products as 3x3, block matrices */
+        extern u32 kh1_ovr_wp_bones, kh1_ovr_wp_parents, kh1_ovr_wp_blocks;
+        static u32 b0w, p0w, k0w;
+        n += snprintf(b + n, sizeof b - n, " wmpose %u bones %u parents %u blocks;", kh1_ovr_wp_bones - b0w,
+                      kh1_ovr_wp_parents - p0w, kh1_ovr_wp_blocks - k0w);
+        b0w = kh1_ovr_wp_bones;
+        p0w = kh1_ovr_wp_parents;
+        k0w = kh1_ovr_wp_blocks;
     }
     vlog("kh1-vita: neon=0x%x:%s\n", kh1_ovr_mask, b);
 }
@@ -5925,6 +5937,12 @@ static void config(char *iso, int n) {
         extern int kh1_b3870_gpu;
         kh1_b3870_gpu = 1; /* 2026-11-18 (docs/native-b3870.md, 0.0.181): PPP's flag-4 quads on the GPU by default on the
                             * Vita (b3870mesh.c's, the host's, is 0); b3870gpu=0 turns it off */
+    }
+    {
+        extern int kh1_b3870_tri;
+        kh1_b3870_tri = 1; /* #292 (docs/native-b3870.md "Default"): type 2's commands on the GPU path too, by default on
+                            * the Vita (b3870mesh.c's, the host's, is off); the console draws their effects (0.8.268);
+                            * b3870tri=0 turns it off */
     }
     kh1_cmd_natvbreb = 1; /* 2026-11-20 (#214, docs/native-map-renderer.md "Joined draws whose base moves back"): a cached
                            * run whose entry is before the draw's joins it, by default on the Vita (cmdbuf.c's, the

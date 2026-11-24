@@ -231,12 +231,10 @@ def compile_game(cc, files, ovl, out):
 # matching C, compiled as always, but the name is made weak in the game's object and the same code gets a second,
 # global name kh1c_<name>; host/ovr's strong definition (the NEON form) then takes every call, those in the game's
 # own file included, and calls kh1c_<name> when its bit of the override mask (config neon=, host KH1_HOST_NEON) is 0.
+# #281: the table's overlay rows (wm_00f65480: ovlnative's names) are weakened in the overlays' objects by census's
+# link step (census.ovr_overlay, with census.OVR_TOOLS set below), not here.
 def override_table():
-    rows = []
-    for l in open(os.path.join(ROOT, "host", "ovr", "overrides.tsv")):
-        if l.strip() and not l.startswith("#"):
-            rows.append(l.rstrip("\n").split("\t")[0])
-    return rows
+    return census.ovr_names(False)
 
 
 def apply_overrides(b, prefix, results, out):
@@ -500,6 +498,7 @@ def main():
     data_objs = census.assemble_data()
     write_data_map(ROOT, [os.path.join(out, path + ".o") for path, ok, _ in results if ok] + data_objs)
     census.assemble_data = lambda: data_objs
+    census.OVR_TOOLS = (b + t["prefix"] + "readelf", b + t["prefix"] + "objcopy", b + t["prefix"] + "nm")
     census.link_census(results, cc)
     objs = census.link_census.objs
     extra = [census.link_census.script] if census.link_census.script else []
