@@ -34,11 +34,33 @@
 const u32 *kh1_pipes_frame_texels(s32 slot);
 const u32 *kh1_pipes_frame_pal(s32 slot);
 extern int kh1_pipes_snap;
+/* #328 (config gsreadsrc=, default 1; 0 off, the readers as before; 2 the check mode; docs/target-uploads.md "Readers
+ * answered from sources"): what this thread reads of GS memory is answered from the sources the frame copy's notes
+ * name wherever every block it needs is noted, the copy neither read nor decoded into: an upload into a target's block
+ * of any noted PSM and any mask (pendsrc took only whole CT32 ones), and a loose texture's rectangle noted in the PSM it
+ * is read in (gsmem.c kh1_gsmem_snap_src_block / _src_rect).  2: each rectangle answered so is read from the copy as
+ * well and compared (a block's decode is the copy's own snp_put, the same function on the same note: not compared).
+ * kh1_vita_gsreads: 256-byte blocks of GS memory (the frame copy's bytes, or the live model's with no copy) this thread
+ * still read, the perfcount counter gpu.gsreads; [k] by reader (0 uploads into targets, 1 loose textures); _src the
+ * blocks answered from sources instead (pendsrc's among them) */
+int kh1_vita_gsreadsrc = 1;
+volatile u32 kh1_vita_gsreads, kh1_vita_gsreads_k[2], kh1_vita_gsreads_src, kh1_vita_gsreadsrc_checked,
+    kh1_vita_gsreadsrc_bad;
+int kh1_gsmem_snap_src_block(u32 b, u32 *out);
+int kh1_gsmem_snap_src_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride);
 static void gs_read_block(u32 b, u32 *out) {
+    kh1_vita_gsreads++;
+    kh1_vita_gsreads_k[0]++;
     if (kh1_pipes_snap)
         kh1_gsmem_snap_read_block(b, out);
     else
         kh1_gsmem_read_block(b, out);
+}
+/* the blocks a rectangle of psm lies in (kh1_gsmem_addr's block sizes) */
+static u32 gs_rect_blocks(u32 psm, u32 x, u32 y, u32 w, u32 h) {
+    u32 bw = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 || (psm & 0xF) == 2 || (psm & 0xF) == 0xA ? 16 : 8,
+        bh = psm == KH1_PSMT8 || psm == KH1_PSMT4 ? 16 : 8;
+    return w && h ? ((x + w - 1) / bw - x / bw + 1) * ((y + h - 1) / bh - y / bh + 1) : 0;
 }
 /* 0.0.9: the vertex ring's copy into GPU memory (uncached LPDDR, ~860 MB/s in
  * 32-byte runs per native-plan.md) in 64-byte NEON runs, and its bytes for the
@@ -48,8 +70,32 @@ volatile u32 kh1_vita_vcopy_kib, kh1_vita_pend_smp, kh1_vita_pend_smp_read_ns,
     kh1_vita_pend_smp_write_ns;
 /* (0.0.9's 64-byte NEON copy measured ~124 MB/s against memcpy's ~210 on the
  * Vita: reverted in 0.0.11) */
+/* (its callers are the loose textures': reader 1 of kh1_vita_gsreads) */
 static int gs_read_rect(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h,
                         u32 *out, u32 stride) {
+    u32 nb = gs_rect_blocks(psm, x, y, w, h);
+    if (kh1_pipes_snap && kh1_vita_gsreadsrc &&
+        !kh1_gsmem_snap_src_rect(psm, bp, bw, x, y, w, h, out, stride)) {
+        kh1_vita_gsreads_src += nb;
+        if (kh1_vita_gsreadsrc == 2) { /* (check: the copy's answer, the notes decoded into it) */
+            static u32 *chk;
+            u32 r;
+            if (!chk)
+                chk = (u32 *)malloc(1024u * 1024u * 4u);
+            if (chk && w <= 1024 && w * h <= 1024u * 1024u &&
+                !kh1_gsmem_snap_read_rect(psm, bp, bw, x, y, w, h, chk, w)) {
+                for (r = 0; r < h && !memcmp(out + r * stride, chk + r * w, w * 4); r++)
+                    ;
+                kh1_vita_gsreadsrc_checked++;
+                if (r < h && kh1_vita_gsreadsrc_bad++ < 8)
+                    kh1_vita_log("kh1-vgl: gsreadsrc check: rectangle psm %02x bp %04x bw %u at %u,%u %ux%u differs "
+                                 "from the frame copy in row %u\n", psm, bp, bw, x, y, w, h, r);
+            }
+        }
+        return 0;
+    }
+    kh1_vita_gsreads += nb;
+    kh1_vita_gsreads_k[1] += nb;
     return kh1_pipes_snap
                ? kh1_gsmem_snap_read_rect(psm, bp, bw, x, y, w, h, out, stride)
                : kh1_gsmem_read_rect(psm, bp, bw, x, y, w, h, out, stride);
@@ -1700,12 +1746,18 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     if (sample)
         st0 = sceKernelGetProcessTimeWide();
     if (m == ~0ull && kh1_pipes_snap && kh1_gsmem_pendsrc && kh1_vita_pendfast && blk_ok &&
-        pend_src(t, b, rel, x0, y0, ct24))
+        pend_src(t, b, rel, x0, y0, ct24)) {
+        kh1_vita_gsreads_src++;
         return; /* stage 4 finish: from the source */
-    if (kh1_pipes_snap)
+    }
+    if (kh1_pipes_snap && kh1_vita_gsreadsrc && kh1_gsmem_snap_src_block(b, words))
+        kh1_vita_gsreads_src++; /* #328: the note's source decoded here, the copy untouched */
+    else if (kh1_pipes_snap) {
         src = kh1_gsmem_snap_block(
             b); /* 0.0.11: in place, not copied out (~2 us a block of misses) */
-    else
+        kh1_vita_gsreads++;
+        kh1_vita_gsreads_k[0]++;
+    } else
         gs_read_block(b, words);
     if (sample)
         st1 = sceKernelGetProcessTimeWide();

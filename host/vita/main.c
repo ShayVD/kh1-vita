@@ -827,6 +827,11 @@
  *                             as before); 1, the default: a whole CT32 block noted from its source goes in from the
  *                             source's rows, and the take notes the large uploads' blocks (ldsrc) too; 2: check mode
  *                             (each such block compared with its decode; the watchdog's pendsrc line)
+ *       gsreadsrc=0           #328: the GPU thread's frame-copy readers as before (pendsrc's whole CT32 blocks from their
+ *                             source, every other block read from the copy, a note decoded into it first); 1, the
+ *                             default: an upload into a target's block of any noted PSM and mask, and a loose texture
+ *                             whose blocks are all noted in the PSM it reads, from the notes' sources, the copy untouched;
+ *                             2: check mode (each loose rectangle so read compared with the copy's; the gsreads line)
  *       ldgen=0               stage 7 (docs/native-plan.md "Stage 7, second"): a small upload's bytes are copied into the
  *                             GS worker's ring and checked there (ldsmall, as before); 1, the default: kept on the game
  *                             thread as the large ones are (ldtrust's rules, ldsmall's dense sample), the same bytes
@@ -4455,6 +4460,18 @@ static int watchdog(SceSize args, void *argp) {
                             u32 n = kh1_vita_pendsrc_n, c = kh1_vita_pendsrc_checked, b = kh1_vita_pendsrc_bad;
                             vlog("kh1-vita: pendsrc=%d: %u blocks into targets from their source; check: %u blocks, %u differ\n",
                                  kh1_gsmem_pendsrc, n - s0, c - s1, b - s2);
+                            { /* #328 (vitagl.c gsreadsrc): GS memory blocks the GPU thread still read, by reader */
+                                extern int kh1_vita_gsreadsrc;
+                                extern volatile u32 kh1_vita_gsreads, kh1_vita_gsreads_k[2], kh1_vita_gsreads_src,
+                                    kh1_vita_gsreadsrc_checked, kh1_vita_gsreadsrc_bad;
+                                static u32 r0, r1, r2, r3, r4, r5;
+                                u32 g = kh1_vita_gsreads, g0 = kh1_vita_gsreads_k[0], g1 = kh1_vita_gsreads_k[1],
+                                    gs = kh1_vita_gsreads_src, gc = kh1_vita_gsreadsrc_checked, gb = kh1_vita_gsreadsrc_bad;
+                                vlog("kh1-vita: gsreadsrc=%d: %u GS memory blocks read by the GPU thread (uploads into "
+                                     "targets %u, loose textures %u), %u answered from sources; check: %u rectangles, %u "
+                                     "differ\n", kh1_vita_gsreadsrc, g - r0, g0 - r1, g1 - r2, gs - r3, gc - r4, gb - r5);
+                                r0 = g, r1 = g0, r2 = g1, r3 = gs, r4 = gc, r5 = gb;
+                            }
                             {
                                 extern int kh1_gsmem_clutsrc;
                                 extern u32 kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same, kh1_gsmem_clutsrc_bad;
@@ -5914,6 +5931,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texmulti") == 0) { extern int kh1_gsmem_texmulti; kh1_gsmem_texmulti = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
+    else if (strcmp(line, "gsreadsrc") == 0) { extern int kh1_vita_gsreadsrc; kh1_vita_gsreadsrc = atoi(v); } /* #328, vitagl.c */
     else if (strcmp(line, "ldgen") == 0) { extern int kh1_gs_ldgen; kh1_gs_ldgen = atoi(v); } /* stage 7 (gsimage.c) */
     else if (strcmp(line, "ldtrust") == 0) { extern int kh1_gs_ldtrust; kh1_gs_ldtrust = atoi(v); } /* stage 4 finish (gsimage.c) */
     else if (strcmp(line, "texcheck") == 0) { extern int kh1_pipes_texcheck; kh1_pipes_texcheck = atoi(v); }
