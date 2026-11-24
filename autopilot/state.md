@@ -25,6 +25,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c"
       ],
       "attempt": 1
+    },
+    {
+      "issue": 306,
+      "branch": "auto/306-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-306",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-306.pids",
+      "started_at": "2026-11-24T03:40:00Z",
+      "files": [
+        "third_party/vitaGL",
+        "host/vita/vitagl.c"
+      ],
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     }
   ],
   "last_good": "f7ef3c97d313d6ca60fd7373fa7cf35e2afb8473",
