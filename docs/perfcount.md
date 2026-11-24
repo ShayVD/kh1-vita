@@ -38,6 +38,10 @@ has started the next one).
 - `main.c` `vblank_tick`: `kh1_vita_perfcount_frame(frames)` once a game frame.
 - `main.c` `kh1_host_vblank`: `kh1_vita_perfcount_flush()` before the `frames: stop` line (the last window when
   `frames=` is not a multiple of 300).
+- `main.c` `put_frame` (#310): after the frame's op on the GS queue, a mark op (`w_pc_mark`) when
+  `kh1_vita_perfcount_gs_put()` says so; on the GS worker it calls `kh1_vita_perfcount_gs_mark(frame)`. Before the stop's
+  flush, `kh1_gsq_sync()` so the last frames' marks are passed. The watchdog's `[O4]` line calls
+  `kh1_vita_perfcount_natobj_window()` before it zeroes `kh1_natobj_drawn`.
 
 ## The counters
 
@@ -72,6 +76,27 @@ columns are named in `host/vita/vgl_pc.h`.
 | `ppp.parts` | a particle in a stepped effect's slots after the step (the particles `func_00182ec0` ran its frame functions over) | `host/ovr/pppstep.c` the same place, `kh1_ppp_parts_total` |
 | `ppp.ffwd` | an effect fast-forwarded in a cutscene's skip run (`pppffwd=1`): stepped once in a pass of the stepper, its later steps left out; once a pass | `host/ovr/pppstep.c` `func_00183840`, `kh1_ppp_ffwd_total` |
 | `ppp.ffwd.steps` | an effect step left out by that fast-forward (about 63 for each `ppp.ffwd`) | `host/ovr/pppstep.c` the same place, `kh1_ppp_ffwd_steps` |
+| `gpu.gsreads` | a GS memory block the GPU thread read (loose textures, uploads into targets) | `vitagl.c`, `kh1_vita_gsreads` (#328) |
+| `dma.v1.walked` | a VIF1 send walked tag by tag (`kh1_dma_walk`'s VIF1 sends less the ones taken at the send and the `skipmap=` / `skipobj=` cuts) | `host/null/dmawalk.c` `kh1_dma_ch_sends[1]`, less `dma.v1.native`, `kh1_dma_skip_n` |
+| `dma.v1.native` | a VIF1 send taken at its send without the walk: renderer B's header / program owed or handed over (bowe, natbsend, bcall), renderer A's set-up (raset), a shadow END block (natp1call), a map chain (natmapcall) | `dmawalk.c` `kh1_dma_bo_n[0]` + `[1]`, `kh1_dma_bs_n[0]` + `[1]`, `kh1_dma_ra_n[0]` + `[5]`, `kh1_dma_nmc_n[0]` |
+| `dma.gif.sends` | a GIF (channel 2) send walked | `dmawalk.c` `kh1_dma_ch_sends[2]` |
+| `vu1.paid` | an owed set-up run on the VU only to keep the model's state (renderer A's set-ups, renderer B's pays) | `dmawalk.c` `kh1_dma_ra_n[2]` + `kh1_dma_bo_n[3]` |
+| `vu1.replayed` | of renderer B's pays, a program replayed on the VU | `dmawalk.c` `kh1_dma_bo_n[4]` |
+| `natobj.native` | a renderer B part drawn natively (natobj=2, P13 included) | `host/port/natobj.c` `kh1_natobj_drawn.drawn` (+ the watchdog's windows) |
+| `natobj.chain` | a part sent as before (every `[O4]` "sent as before" reason) | `natobj.c` `kh1_natobj_drawn.no[0..7]` |
+| `natobj.built` | a mesh built | `natobj.c` `kh1_natobj_drawn.built` |
+| `natobj.resets` | a reset of the mesh reserve | `natobj.c` `kh1_natobj_drawn.resets` |
+| `natfar.walked` | a renderer A far block walked (not ready, refused, key changed, room pending, across a plane) | `host/port/natmap.c` `kh1_natfar_stats` |
+| `gum.walked` | a Gummi batch's CALLed chain walked by gumcall (recorded, recorded again or not recordable); 0 with `gumcall=0` | `dmawalk.c` `kh1_dma_gc_n[1]` + `[2]` |
+| `gs.blocks` | a GIF block on the GS worker (`w_block`, `w_block_ref`, `w_ppp`'s), W | `dmawalk.c` `kh1_dma_blk_n` |
+| `gs.ppp` | a PPP batch put on the GS worker (by reference, or copied when its segment was busy); 0 with `pppref=0` | `host/port/ppp.c` `kh1_ppp_ref_batches` + `kh1_ppp_ref_busy` |
+| `gs.loads` | an image load (LoadImage), large or small | `host/null/gsimage.c` `kh1_gs_loads` + `kh1_gs_small_n[]` |
+| `gs.load.kib` | a KiB of those loads (the remainder carried) | `gsimage.c` `kh1_gs_load_bytes` + `kh1_gs_small_bytes[]` |
+| `gs.cluts` | a CLUT load on the GS worker (repeats left out by `clutskip` included), W | `host/null/pipes.c` `kh1_pipes_clut_n` |
+| `gs.copies` | a local-to-local copy in GS memory (texanim's), W | `host/null/gsmem.c` `kh1_gsmem_cp_n` |
+| `gs.snap.pages` | a GS memory page copied by the frame copy, W | `gsmem.c` `kh1_gsmem_snap_pages` |
+| `vu0.translated` | a VU0 builder call that ran the translation (on in `vu0r=`, not native C in `vu0rnat=`) | `host/port/vu0r.c` `kh1_vu0r_calls[]` by the masks at each frame |
+| `vu1.p17`, `vu1.p19`, `vu1.p20` | a run of VU1 program 17, 19 or 20 (no native draw yet: `vu1.c` has no `nd_*` case) | `host/port/vu1.c` `tr_runs[]` by program number |
 
 Issue 173 added `vu1.kicks` and `vu1.interp`. The watchdog's VU1 line reads `vu1.c`'s stats struct, which
 `kh1_vu1_stats` resets on each read; the two counters read separate running totals (`kh1_vu1_kicks_total`,
@@ -97,11 +122,50 @@ they show on the `di3skip` route as `ppp.ffwd` near `ppp.effects` and `ppp.steps
 run's frames, where `pppffwd=0` has both new counters at 0 and `ppp.steps` about 64 times `ppp.effects`. Outside skip
 runs both stay 0. Like the other `ppp.*` counters they come from the override table, so the x86 host's stay 0.
 
+Issue 310 added the 22 counters after `gpu.gsreads`, phase 7's counters of the work still emulated
+(`docs/emulation-map.md` section 3 (d)); `gum.replayed` from that list was left out (the issue's list has only
+`gum.walked`). Each reads running totals the watchdog's lines already keep, so nothing is added to a hot path; the
+watchdog's own numbers do not change.
+
+- **The GS worker's counters (W in the table) are counted in the frame that submitted the work**
+  (`packs/ps2/docs/ps2-ports.md` section 1). `put_frame` puts a mark after the frame's op on the GS queue; the worker
+  reaching it has done the frame's ops and its frame copy, and snapshots its totals with the frame's number. Each game
+  frame's change of the other counters is kept in `perfcount.c` until the frame's mark is passed, then the frame goes to
+  `vpk_pc_frame` with the worker's change up to its mark (a frame of several vblanks has its mark on the last; the
+  others count no worker work). The lines come a frame or two after their last frame; their numbers do not move. A
+  frame waits at most 32 frames (then the worker's totals as they are, `kh1_vita_perfcount_forced`), and the stop syncs
+  the GS queue first. Without a GS queue, or with the walker (`dmaasync=`), there are no marks and every frame is
+  counted at once, as before #310. The counters registered before #310 are sampled at the frame as they always were
+  (`gs.stores` and `gs.store.qw` are the worker's too, but stay as they were so the baseline compares).
+- `natobj.*`: `kh1_natobj_drawn` is zeroed by the watchdog's `[O4]` line each window; the line first adds its numbers
+  to bases in `perfcount.c`, so base + the struct is a running total. A total read lower than the last (a read
+  between the add and the zeroing, or between two threads' counts) counts nothing until the total passes it again: a
+  run's sums stay exact.
+- `dma.v1.walked` + `dma.v1.native` is every VIF1 send; the native ones are the sends taken at the send. Renderer B's
+  parts natobj draws send no packet at all: they are in `natobj.native`, not in the `dma.v1.*` counters.
+- The old paths are one config line away and show here: `raset=0`, `natp1call=0`, `natmapcall=0`, `bowe=0`,
+  `natbsend=0` move sends from `dma.v1.native` to `dma.v1.walked`; `vu0rnat=0` moves every builder into
+  `vu0.translated`.
+
+The kit's table held 32 counters (`VPK_PC_MAX`); the 48 need its 64 (`third_party/vita-port-kit/.../vpk_perfcount.h`,
+to change in the kit and re-vendor).
+
+### Which counters depend on timing
+
+The game thread's counters (the walk runs there with `dmaasync=0`, the default) count the game's own work, the same
+in two runs of one route: `dma.*`, `vu1.paid`, `vu1.replayed`, `natfar.walked`, `gum.walked`, `gs.ppp`, `gs.loads`,
+`gs.load.kib`, `vu0.translated`, `vu1.p17` / `p19` / `p20`. The W counters are by their marks. Expected to move
+between runs: `natobj.resets` and the "reserve full" part of `natobj.chain` / `natobj.built` (the reserve's refills
+wait on the GPU: `natobj.c` `no_res_ready`), and any W counter in a window where a frame was forced
+(`kh1_vita_perfcount_forced`). `gpu.gsreads` is counted on the GPU thread when it reads, as the GL counters are.
+
 ## Tests
 
 `make test` (`tests/port_selftest.sh`): the kit's `perfcount_test` and its mutant (totals kept after a line, must
 fail), then `perfcount.c` on stand-ins for the port's totals: three windows (300, 300 and the flush's 50 frames) of
 each total's change, every pass row summed, the totals before the start left out, and `perfcount=0` writing nothing.
+#310: the 48 counters, natobj's struct zeroed between windows, and the GS worker's totals moved a frame late with the
+marks (`lag`), which must give the same lines, while the same lateness without marks (`lagnomark`) must not.
 
 The kit's `vpk_perfcount.c` is C99; `tools/vita/build.py` compiles that directory with `-std=gnu99` (the port's own
 files and the other kit modules stay gnu89).
