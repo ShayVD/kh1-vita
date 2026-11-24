@@ -23,7 +23,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/dmawalk_test.c",
         "docs/dma-vif-native.md"
       ],
-      "agent": "ac7599e56bec1a82f"
+      "agent": "ac7599e56bec1a82f",
+      "last_commit_at": "2026-11-24T19:24:39+00:00"
     },
     {
       "issue": 312,
@@ -36,7 +37,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/vitagl.c",
         "docs/native-objects-renderer.md"
       ],
-      "agent": "aba376a5a98ca404d"
+      "agent": "aba376a5a98ca404d",
+      "last_commit_at": "2026-11-24T19:41:11+00:00"
     }
   ],
   "last_good": "6bea8072cc070c2d403435b456bfea02f818eb56",
