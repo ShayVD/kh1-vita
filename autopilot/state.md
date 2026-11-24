@@ -57,10 +57,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/vu0r.c",
         "host/port/vu0r_native.c",
         "host/port/vu0r_fast.c",
-        "tests/host/vu0r_native_test.c"
+        "tests/host/vu0r_native_test.c",
+        "config/normal.txt",
+        "config/debug.txt"
       ],
       "agent": "a9fe8093c661ba99a",
-      "last_commit_at": "2026-11-24T15:20:34+00:00"
+      "last_commit_at": "2026-11-24T15:20:34+00:00",
+      "reported": true
     },
     {
       "issue": 332,
@@ -246,7 +249,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.282"
     }
   ],
-  "perf_candidates": [],
+  "perf_candidates": [
+    {
+      "issue": 322,
+      "what": "ab0e0 native (vu0rnat bit 0x01)",
+      "ab": "Dive fight (or dj fight), vu0rnatab=1 vu0rtime=1, or vu0rnat=0x151 vs 0x150",
+      "read": "game thread ms a window, vu0r builder time, pictures/s",
+      "status": "owed"
+    },
+    {
+      "issue": 311,
+      "what": "natobj13=2 merged bone slot",
+      "ab": "tt event, natobj13=2 vs 1, shots in the arrival event",
+      "read": "[O4] over-31-bones and natobj13 refused bones read 0; pictures equal",
+      "status": "owed"
+    }
+  ],
   "owner_decisions": [
     {
       "issue": null,
@@ -424,7 +442,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "gate",
+    "issue": 322,
+    "step": 2,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita-issue-322.gate.log",
+    "started_at": "2026-11-24T16:16:05Z"
+  },
   "batch": {
     "n": 71,
     "lane": 7,
@@ -647,3 +672,4 @@ continue.
 - 2026-11-24 15:11 vita 7 (lanes 7, 8): #311 gated PASS into batch 71 (natobj13=2 merged-slot; console pair owed); filed #335 #336 from its report; started #332 (p1 ending crash, lane 8). Owner filed #332-#334 (ending). Workers: #295 #328 #322 #332. Vita3K: none.
 - 2026-11-24 15:19 vita 7: #328 reported incomplete (gsreadsrc readers done; gpu.gsreads can't reach 0 before #327). Widened Files, applied perfcount/selftest/gsfast patches (63f69c9d); main.c patch waits for #295 (holds main.c), entry stays reported. Vita3K: none.
 - 2026-11-24 15:46 vita 7: quiet tick; #295 (last commit 14:32, live check PIDs), #322, #332 running; #328 reported, waits for #295 (main.c); batch 71 open (#311). Vita3K: none.
+- 2026-11-24 16:17 vita 7: #322 reported done (ab0e0 native, vu0rnat 0x151); widened to config/normal.txt + debug.txt (0x51), gate running. Filed #337. perf_candidates: #322, #311 console pairs owed. #295 nudged (no commit since 14:32, live check). Vita3K: none.
