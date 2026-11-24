@@ -9,7 +9,38 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 295,
+      "branch": "auto/295-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-295",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-295.pids",
+      "started_at": "2026-11-24T09:30:34Z",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "host/include/platform/vu1.h",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "attempt": 1
+    },
+    {
+      "issue": 306,
+      "branch": "auto/306-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-306",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-306.pids",
+      "started_at": "2026-11-24T03:40:00Z",
+      "files": [
+        "third_party/vitaGL",
+        "host/vita/vitagl.c"
+      ],
+      "attempt": 1,
+      "reported": true,
+      "gated": true
+    }
+  ],
   "last_good": "f7ef3c97d313d6ca60fd7373fa7cf35e2afb8473",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-68",
@@ -272,8 +303,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     },
     {
       "date": "2026-11-24",
-      "what": "#306 held: kh1-gc-stall (b359e85) pushed to the fork 2026-11-24 with owner OK; fork PR ggdrn/vitaGL-KH1#8 open. After it merges, auto/306-1 re-pins third_party/vitaGL to the fork master merge commit, then gate + batch (worktree ../kh1-vita-auto-306 kept).",
-      "state": "waiting fork PR"
+      "what": "#306: fork PR ggdrn/vitaGL-KH1#8 merged 2026-11-24T09:41Z (0d5dd9ec); auto/306-1 re-pinned (c1a486fc); gating, then batch 69 with #295.",
+      "state": "gating"
     },
     {
       "issue": 292,
@@ -286,13 +317,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "question": "Push kh1-gc-stall to the vitaGL fork origin?",
       "default_taken": "owner approved 2026-11-24: push branch and open PR on the fork",
       "switch": "n/a"
+    },
+    {
+      "issue": null,
+      "question": "When does the loop stop?",
+      "default_taken": "owner 2026-11-24: stop once the PRs are opened and ready. No new workers; finish #295 (gate + batch), open the main PR for batches 63+, fork PR ggdrn/vitaGL-KH1#8 already open; then stop.",
+      "switch": "n/a"
     }
   ],
   "attempts": {
     "197": 1
   },
   "blocked": [
-    260
+    260,
+    293
   ],
   "issues_filed": {
     "date": "2026-11-19",
