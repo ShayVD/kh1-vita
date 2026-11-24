@@ -91,6 +91,7 @@ static GLuint ui_shader(GLenum type,const char *text){GLuint s=glCreateShader(ty
  * wait for the GPU.  On the Vita (0.0.23, dive_en.txt, 3 runs each) rtscenes=8 took the scene ends' time in the Dive's
  * slow fights from ~480 ms a 2 s window to 40-60 ms: 21.4-23.9 pictures/s against 16.8-20.7 */
 static int gxm_rings = 1, gxm_parambuf = 16, gxm_rtscenes = 8;
+int kh1_vita_vglunsafe = 1; /* 2026-11-22 (vglunsafe=, vita2d_init); 1 the default since 2026-11-24 (fork PR #8) */
 /* #152 (config shadercache=, a test switch): vitaGL's shader cache folder; ux0:data/kh1/shaders-vitagl by default */
 static char shader_cache[128]="ux0:data/kh1/shaders-vitagl";
 static void ring_config(void){
@@ -100,6 +101,7 @@ static void ring_config(void){
         if(!strncmp(line,"gxmrings=",9))gxm_rings=atoi(line+9);
         else if(!strncmp(line,"parambuf=",9))gxm_parambuf=atoi(line+9);
         else if(!strncmp(line,"rtscenes=",9))gxm_rtscenes=atoi(line+9);
+        else if(!strncmp(line,"vglunsafe=",10))kh1_vita_vglunsafe=atoi(line+10);
         else if(!strncmp(line,"shadercache=",12)){ /* #152: vitaGL's shader cache folder (a fresh one: a cold-cache run) */
             size_t n=strcspn(line+12,"\r\n");
             if(n>0&&n<sizeof shader_cache){memcpy(shader_cache,line+12,n);shader_cache[n]=0;}
@@ -135,6 +137,11 @@ int vita2d_init(void){
     if(vglInitWithCustomSizes(0,960,544,48<<20,48<<20,0,0,SCE_GXM_MULTISAMPLE_NONE)){
         kh1_vita_log("kh1-vgl: 960x544 display mode unavailable\n");return -1;
     }
+    /* 2026-11-22 (docs/vita-gpu-memory-stalls.md, config vglunsafe=): 0 makes a GPU allocation vitaGL cannot make fail
+     * at once, instead of vitaGL's "unsafe" retries.  1, the default since 2026-11-24: the retries, which since the
+     * fork's PR #8 wait for the garbage collector's jobs instead of sleeping 1 s a cycle; the switch is global (vitaGL's
+     * own vglMalloc fallbacks too, whose callers do not all check for NULL), so fail-fast stays opt-in */
+    if(!kh1_vita_vglunsafe)vglSetUnsafeAllocator(GL_FALSE);
     vglWaitVblankStart(GL_FALSE);
     vglSetDisplayCallback(sample_display);
     vs=ui_shader(GL_CG_VERTEX_SHADER_EXT,v);fs=ui_shader(GL_CG_FRAGMENT_SHADER_EXT,f);if(!vs || !fs)return -1;
