@@ -32,7 +32,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "docs/native-b3870.md"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     }
   ],
   "last_good": "295bc9de6bd1128406a0c549822a945f4e7a8487",
@@ -318,7 +320,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 68,
+    "branch": "autopilot-batch-68",
+    "issues": [
+      292
+    ],
+    "sha": "885bb3fd",
+    "started_at": "2026-11-24T05:33:38Z"
+  },
   "external": [
     164
   ],
