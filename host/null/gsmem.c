@@ -30,6 +30,7 @@
 void *memset(void *, int, __SIZE_TYPE__);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
 void *malloc(__SIZE_TYPE__);
+void free(void *);
 
 #define VM_BYTES (4u << 20)
 #define LOG 256
@@ -3468,6 +3469,101 @@ int kh1_gsmem_tex_raw_same(u32 lo, u32 hi, const u32 *raw, u32 n) {
             k += 2048;
         }
     return 1;
+}
+
+/* #301 (texcache.c texmask): the bits of kh1_gsmem_tex_raw's n words that TEX0 (lo, hi)'s texels read, word by word in
+ * the same order.  The texels are a function of those bits only, so two raw copies of the layout whose masked bits are
+ * equal give the same texels, whatever the other bits hold: the alpha byte of a CT24 texture, the low 24 bits under a
+ * T8H / T4HL / T4HH one (the frame or Z buffer, the other half of a 4HL / 4HH pair), the texels of another texture in a
+ * block this one covers only in part.  Returns the mask array, or 0 with *uni the one mask of every word (most textures
+ * cover their blocks whole), or 0 with *uni 0 when not known (n not the raw count, a format the model does not keep,
+ * an array too large or past RM_BYTES).  Made the first time a layout is asked and kept (it depends on the layout only) */
+#define RM_KEYS 1024
+#define RM_MAX (16u * 2048) /* words of a kept array (128 KiB); larger ones are not kept */
+#define RM_BYTES (2u << 20) /* the kept arrays' bytes at most */
+static struct { u32 lo, hi, n, uni; u32 *arr; } rm[RM_KEYS];
+static u32 rm_ok[RM_KEYS / 32];
+u32 kh1_gsmem_rm_built, kh1_gsmem_rm_bytes;
+static u32 rm_bits(u32 psm, u32 a, u32 *w) {
+    switch (psm) {
+    case KH1_PSMCT32: case KH1_PSMZ32: *w = a; return ~0u;
+    case KH1_PSMCT24: case KH1_PSMZ24: *w = a; return 0x00FFFFFFu;
+    case KH1_PSMT8H: *w = a; return 0xFF000000u;
+    case KH1_PSMT4HL: *w = a; return 0x0F000000u;
+    case KH1_PSMT4HH: *w = a; return 0xF0000000u;
+    case KH1_PSMCT16: case KH1_PSMCT16S: case KH1_PSMZ16: case KH1_PSMZ16S: *w = a >> 1; return 0xFFFFu << (a & 1) * 16;
+    case KH1_PSMT8: *w = a >> 2; return 0xFFu << (a & 3) * 8;
+    case KH1_PSMT4: *w = a >> 3; return 15u << (a & 7) * 4;
+    }
+    return 0;
+}
+const u32 *kh1_gsmem_tex_rawmask(u32 lo, u32 hi, u32 n, u32 *uni) {
+    static u16 where[16384]; /* 1 + the place in the raw words of a block (the list) or page (>> 5), 0 none */
+    u32 psm = lo >> 20 & 63, tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, tw, th, k, m, x, y, i, nb = 0, unit, *arr;
+    const u16 *b;
+    *uni = 0;
+    hi &= 3;
+    tw = lo >> 26 & 15;
+    th = (lo >> 30 | hi << 2) & 15;
+    if (!n || !known(psm) || tw > 10 || th > 10) return 0;
+    k = (lo * 2654435761u ^ hi * 0x85EBCA6Bu) >> 22 & (RM_KEYS - 1);
+    if (rm_ok[k >> 5] >> (k & 31) & 1 && rm[k].lo == lo && rm[k].hi == hi) {
+        if (rm[k].n != n) return 0;
+        *uni = rm[k].uni;
+        return rm[k].arr;
+    }
+    b = tex_blocks(lo, hi, &nb);
+    if (b) {
+        if (nb * 64 != n) return 0;
+        unit = 64;
+        for (i = 0; i < nb; i++) where[b[i]] = (u16)(i + 1);
+    } else {
+        u32 seen[512 / 32], p;
+        nb = tex_seen(lo, hi, seen);
+        if (!nb || nb * 2048 != n) return 0;
+        unit = 2048;
+        for (p = 0, i = 0; p < 512; p++)
+            if (seen[p >> 5] >> (p & 31) & 1) where[p * 32] = (u16)(++i);
+    }
+    arr = (u32 *)malloc(n * 4);
+    if (arr) {
+        memset(arr, 0, n * 4);
+        for (y = 0; y < 1u << th; y++)
+            for (x = 0; x < 1u << tw; x++) {
+                u32 w, bits = rm_bits(psm, kh1_gsmem_addr(psm, tbp, tbw, x, y), &w), j;
+                j = unit == 64 ? where[w >> 6 & 16383] : where[(w >> 11 & 511) * 32];
+                if (!j || !bits) { free(arr); arr = 0; goto out; } /* (a texel outside the raw words: not known) */
+                arr[(j - 1) * unit + (w & (unit - 1))] |= bits;
+            }
+    }
+out:
+    if (b)
+        for (i = 0; i < nb; i++) where[b[i]] = 0;
+    else
+        for (i = 0; i < 512; i++) where[i * 32] = 0;
+    if (!arr) return 0;
+    for (i = 1, m = arr[0]; i < n && arr[i] == m; i++) ;
+    if (rm_ok[k >> 5] >> (k & 31) & 1 && rm[k].arr) {
+        kh1_gsmem_rm_bytes -= rm[k].n * 4;
+        free(rm[k].arr);
+    }
+    rm[k].lo = lo;
+    rm[k].hi = hi;
+    rm[k].n = n;
+    rm[k].arr = 0;
+    rm[k].uni = 0;
+    if (i == n) {
+        rm[k].uni = m;
+        free(arr);
+    } else if (n <= RM_MAX && kh1_gsmem_rm_bytes + n * 4 <= RM_BYTES) {
+        rm[k].arr = arr;
+        kh1_gsmem_rm_bytes += n * 4;
+    } else
+        free(arr); /* (rm[k] kept as not known: not built again) */
+    rm_ok[k >> 5] |= 1u << (k & 31);
+    kh1_gsmem_rm_built++;
+    *uni = rm[k].uni;
+    return rm[k].arr;
 }
 
 /* 2026-11-03: TEX0 (lo, hi)'s content signature (texcache.h's KH1TexSig): 64 bits from the hashes of the blocks its

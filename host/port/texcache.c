@@ -77,6 +77,14 @@ int kh1_texcache_init(KH1TexCache *c) {
     c->scratch = malloc(SCRATCH * 4);
     c->frame = 1;
     c->capacity=kh1_texcache_capacity==128?128:256;
+#ifndef __vita__
+    {
+        extern char *getenv(const char *);
+        extern int kh1_texcache_texmask;
+        const char *e = getenv("KH1_HOST_TEXMASK"); /* #301: texmask= on the host */
+        if (e) kh1_texcache_texmask = *e - '0';
+    }
+#endif
     return c->scratch ? 0 : -1;
 }
 
@@ -230,6 +238,38 @@ static u32 tc_t;
             tc_t = t_;                                                                                                   \
         }                                                                                                                \
     } while (0)
+
+/* #301 (texmask=): on a raw miss, an entry of the layout whose kept raw words hold the same bits the texels read (the
+ * other bits of those words aside) holds the texels: a hit with no texel read, hashed or compared.  The fight's and the
+ * Dive's hashed hits are textures whose blocks change in bits no texel reads (gsmem.c kh1_gsmem_tex_rawmask), so their
+ * raw words, versions and signatures move every frame while the texels stay.  1 the default; 0 off (the read, hash and
+ * compare as before); 2 the check: each such hit also read and compared with the entry (kh1_texcache_texmask_bad, the
+ * read's answer taken when they differ).  The host's KH1_HOST_TEXMASK=N sets it; the Vita's config.txt texmask= needs
+ * host/vita/main.c */
+int kh1_texcache_texmask = 1;
+u32 kh1_texcache_texmask_hits, kh1_texcache_texmask_checked, kh1_texcache_texmask_bad, kh1_texcache_texmask_words;
+/* (weak: the cache's own tests link it without gsmem.c; none on macOS, whose linker wants weak symbols defined) */
+#ifdef __APPLE__
+#define kh1_gsmem_tex_rawmask ((const u32 *(*)(u32, u32, u32, u32 *))0)
+#define kh1_gsmem_tex_raw ((KH1TexRaw)0)
+#else
+extern const u32 *kh1_gsmem_tex_rawmask(u32 lo, u32 hi, u32 n, u32 *uni) __attribute__((weak));
+extern u32 kh1_gsmem_tex_raw(u32 lo, u32 hi, u32 *out, u32 max) __attribute__((weak));
+#endif
+/* 1 when a and b's n words agree in the bits m (an array) or uni (every word's) holds */
+static int masked_same(const u32 *a, const u32 *b, const u32 *m, u32 uni, u32 n) {
+    u32 i = 0, e, d;
+    while (i < n) {
+        e = i + 256 < n ? i + 256 : n;
+        d = 0;
+        if (m)
+            for (; i < e; i++) d |= (a[i] ^ b[i]) & m[i];
+        else
+            for (; i < e; i++) d |= (a[i] ^ b[i]) & uni;
+        if (d) return 0;
+    }
+    return 1;
+}
 static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
                                int *decoded);
 const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
@@ -433,6 +473,44 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             s->use = c->use;
             c->hash_hits++;
             c->raw_hits++;
+            c->last = (s32)(s - c->slot);
+            TC_CHARGE(4);
+            return s->tex;
+        }
+    }
+    /* #301 (texmask, above): the raw words compared in the bits the texels read only */
+    if (kh1_texcache_texmask && nraw && kh1_gsmem_tex_rawmask && c->raw == kh1_gsmem_tex_raw) {
+        const u32 *m = 0;
+        u32 uni = 0;
+        int asked = 0;
+        for (j = 0; j < layout_count(&layout); j++) {
+            s = &c->slot[i = layout_slot(&layout, j)];
+            if (c->klo[i] != lo || c->khi[i] != kh) continue;
+            if (!s->n || s->lo != lo || s->hi != hi || s->nraw != nraw || !s->raw) continue;
+            if (!asked) {
+                asked = 1;
+                m = kh1_gsmem_tex_rawmask(lo, hi, nraw, &uni);
+                if (!m && !uni) break;
+            }
+            kh1_texcache_texmask_words += nraw;
+            if (!masked_same(s->raw, c->rawbuf, m, uni, nraw)) continue;
+            if (kh1_texcache_texmask == 2) {
+                kh1_texcache_texmask_checked++;
+                if (!src_view || c->srcread(lo, hi, c->scratch)) read(lo, hi, c->scratch, ctx);
+                if (!kh1_bytes_same(s->tex, c->scratch, n * 4)) {
+                    kh1_texcache_texmask_bad++;
+                    break;
+                }
+            }
+            s->stamp = stamp;
+            s->ver = ver;
+            keep_sig(s, has_sig, sig);
+            s->frame = c->frame;
+            s->use = c->use;
+            c->hash_hits++;
+            c->raw_hits++;
+            kh1_texcache_texmask_hits++;
+            keep_raw(c, s, c->rawbuf, nraw);
             c->last = (s32)(s - c->slot);
             TC_CHARGE(4);
             return s->tex;
