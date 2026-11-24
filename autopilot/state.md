@@ -79,7 +79,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/sceneskip.c"
       ],
       "agent": "a401ef39e99c673ca",
-      "last_commit_at": "2026-11-24T15:21:59+00:00"
+      "last_commit_at": "2026-11-24T15:21:59+00:00",
+      "reported": true
     }
   ],
   "last_good": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
@@ -673,3 +674,4 @@ continue.
 - 2026-11-24 15:19 vita 7: #328 reported incomplete (gsreadsrc readers done; gpu.gsreads can't reach 0 before #327). Widened Files, applied perfcount/selftest/gsfast patches (63f69c9d); main.c patch waits for #295 (holds main.c), entry stays reported. Vita3K: none.
 - 2026-11-24 15:46 vita 7: quiet tick; #295 (last commit 14:32, live check PIDs), #322, #332 running; #328 reported, waits for #295 (main.c); batch 71 open (#311). Vita3K: none.
 - 2026-11-24 16:17 vita 7: #322 reported done (ab0e0 native, vu0rnat 0x151); widened to config/normal.txt + debug.txt (0x51), gate running. Filed #337. perf_candidates: #322, #311 console pairs owed. #295 nudged (no commit since 14:32, live check). Vita3K: none.
+- 2026-11-24 16:18 vita 7: #332 reported done (lib 763: script library entry past the decomp's array; sceneskip.c dispatcher); waits for the gate slot (#322 gate on testlock). Filed #338 (over-read audit, p2), #339, #340 (needs-owner: decomp). Vita3K: none.
