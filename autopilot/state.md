@@ -289,8 +289,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     },
     {
       "date": "2026-11-24",
-      "what": "#306 held: kh1-gc-stall (b359e85) pushed to the fork 2026-11-24 with owner OK; fork PR ggdrn/vitaGL-KH1#8 open. After it merges, auto/306-1 re-pins third_party/vitaGL to the fork master merge commit, then gate + batch (worktree ../kh1-vita-auto-306 kept).",
-      "state": "waiting fork PR"
+      "what": "#306: fork PR ggdrn/vitaGL-KH1#8 merged 2026-11-24T09:41Z (0d5dd9ec); auto/306-1 re-pinned (c1a486fc); gating, then batch 69 with #295.",
+      "state": "gating"
     },
     {
       "issue": 292,
