@@ -11,19 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 309,
-      "branch": "docs/309-refresh-emulation-map-md-and-road-to-30",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-309",
-      "pids": [],
-      "started_at": "2026-11-24T14:23:47Z",
-      "files": [
-        "docs/emulation-map.md",
-        "docs/road-to-30.md"
-      ],
-      "agent": "af5c89021492a32c3",
-      "reported": true
-    },
-    {
       "issue": 295,
       "branch": "feat/295-gummi-gumcall-stage-2-skip-the-per-code",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-295",
@@ -428,14 +415,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "gate",
-    "issue": 309,
-    "step": 2,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita-issue-309.gate.log",
-    "started_at": "2026-11-24T14:40:20Z"
-  },
+  "job": null,
   "batch": null,
   "external": [
     164
@@ -641,3 +621,4 @@ continue.
 - 2026-11-22 18:34 phase 8: batch 49 (#249) PASS and merged (1755a607, VPK 0.8.261): 10 routes exit 0, all 9 scenes same; baseline batch-49. Closed #249. Started #270 (p1, fix GPU type-2 draw). Vita3K: none.
 - 2026-11-24 14:24 shared 5, vita 7 (lanes 7, 8): migrated autopilot -> develop (KIT now encore), merged origin/main (#308); vita track phase 7 with lane 8 (owner: IOP/SPU2 stay emulated by design); recorded 0.8.282 console runs; filed #309 (docs refresh, p1) and started it; #295 moved to phase 7 and started (attempt 1 of stage 2). Phase-7 backlog and p3 triage wait for #309's inventory. Vita3K: none.
 - 2026-11-24 14:42 vita 7 (lanes 7, 8): #309 reported (docs refresh + phase-7 inventory); gate 1 hit a setup failure (worktree decomp not initialised, no attempt counted), rerunning. Filed phase-7 backlog #310-#331 (counters #310 first; c7 #330 needs-owner: console pair). p3 triage: closed #258 (moot by #328/#329) and #264 (moot by #326); commented #234 (largely superseded, kept until natobj's payload is checked) and #266 (check part moot); kept #245 #260 #294 #296 #298 #305 in lane 8. Started #328 #311 #322 beside #295. Hot file: host/null/dmawalk.c (held by #295; most walk/GS issues wait). Vita3K: none.
+- 2026-11-24 14:44 vita 7: #309 gated PASS and merged directly (docs only, no VPK change). Workers: #295 #328 #311 #322. Vita3K: none.
