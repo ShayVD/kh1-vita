@@ -7,6 +7,8 @@
 int printf(const char *, ...);
 
 int kh1_host_trace = 2;
+int kh1_dma_bo_learns(int bowe, int pn, int p13);
+void kh1_dma_bo_key(const u32 *h, u32 ix, u32 num, u32 fl1, u32 *rgba, u32 *f, u32 *fl);
 
 static u32 mem[64][4] ALIGNED(16);
 
@@ -122,6 +124,34 @@ int main(void) {
             printf("dmawalk_test: gs values: got %d\n", n);
             fails++;
         }
+    }
+    /* 2026-11-24 (#313, bowe=3): which programs' chains are owed once learnt, and the key read from the header */
+    {
+        static const int pns[] = { 18, 11, 15, 10, 13, 12, 0, -1 };
+        int b, k, p13, want;
+        for (b = 0; b <= 3; b++)
+            for (k = 0; k < (int)(sizeof pns / sizeof pns[0]); k++)
+                for (p13 = 0; p13 <= 1; p13++) {
+                    want = b && (pns[k] == 18 || pns[k] == 11 || pns[k] == 15 || pns[k] == 10 ||
+                                 (pns[k] == 13 && b >= 3 && p13));
+                    if (kh1_dma_bo_learns(b, pns[k], p13) != want) {
+                        printf("dmawalk_test: bo_learns(bowe %d, P%d, p13 %d) != %d\n", b, pns[k], p13, want);
+                        fails++;
+                    }
+                }
+    }
+    {
+        u32 h[64], rgba, f, fl;
+        for (i = 0; i < 64; i++) h[i] = 0xDEAD0000u | (u32)i;
+        h[0xA4 / 4] = 0x111; h[0xA4 / 4 + 1] = 0x122; h[0xA4 / 4 + 2] = 0x133; h[0xA4 / 4 + 3] = 0x144; /* the colour */
+        h[0xB4 / 4] = 0x0A; h[0xB4 / 4 + 1] = 0x0B; h[0xB4 / 4 + 2] = 0x0C; h[0xB4 / 4 + 3] = 0x0D; /* light qword 0 */
+        h[0xF4 / 4 + 3] = 0x8000u | 0xAB << 4 | 0xF; /* the fog word: F 0xAB, flag 0 */
+        kh1_dma_bo_key(h, 16, 13, 1, &rgba, &f, &fl); /* (an even chain: the colour; flag 1 learnt) */
+        if (rgba != 0x44332211u || f != 0xAB || fl != 3) { printf("dmawalk_test: bo_key P13 even: %08x %x %x\n", rgba, f, fl); fails++; }
+        kh1_dma_bo_key(h, 1, 13, 0, &rgba, &f, &fl); /* (an odd chain: the light block's qword 0) */
+        if (rgba != 0x0D0C0B0Au || f != 0xAB || fl != 1) { printf("dmawalk_test: bo_key P13 odd: %08x %x %x\n", rgba, f, fl); fails++; }
+        kh1_dma_bo_key(h, 5, 10, 1, &rgba, &f, &fl); /* (P10: the colour, F and flags 0, any chain) */
+        if (rgba != 0x44332211u || f || fl) { printf("dmawalk_test: bo_key P10: %08x %x %x\n", rgba, f, fl); fails++; }
     }
     if (fails) { printf("dmawalk_test: %d failed\n", fails); return 1; }
     printf("dmawalk_test: PASS\n");

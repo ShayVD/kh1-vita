@@ -2948,7 +2948,14 @@ static int bs_send(int kind, u32 tadr, KH1DmaWhere where) {
  * pays without the replay, only the parts' VU effects put back; the replay only before a B mesh chain that is walked
  * (natone).  Host A/B: 0 of 140 against bowe=0, replays 7,387 -> 153 (pays by sender: far mesh 1,621, program alone
  * 1,016, set-up 4,597, B mesh 153): no other sender reads the VU state B's set-up leaves, as 1b found for the map */
-int kh1_dma_bowe = 2;
+/* 3 (2026-11-24, #313, the default): as 2, and P13's (the skinned parts') program chains owed too, once learnt, when
+ * natobj draws P13's parts (natobj=2, natobj13, natobjprog bit 13: natobj.c kh1_natobj_takes).  Their key is read from
+ * the header as the rigid programs' is (kh1_dma_bo_key); vu1.c keeps what P13's runs would leave (the packets' tops for
+ * vi06 / vi08 / vi09, entry pc 6).  0.8.282's di3 ran 1,910 such programs a window on the VU (bowe=2's "programs run").
+ * Host di3scene to 7,500 (natobj=2, natvb13=2): programs run 76,271 -> 5, GS digests every frame 0 of 7,500 differ;
+ * the header key held for P13's chain (2) in all 76,267 of its parts (natobjhdr check).
+ * 2 / 1 / 0: the fallbacks, P13's programs run on the VU at their send as before */
+int kh1_dma_bowe = 3;
 u32 kh1_dma_bo_n[8]; /* headers owed, programs owed, P10 packets put, pays, of them programs replayed, programs run (not
                       * learnt / not owable), learnt indices, indices that changed program */
 void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl);
@@ -2963,6 +2970,28 @@ void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl);
 static u32 bo_fl1[32];
 static u32 bo_q(const u32 *c) { return (c[0] & 0xFF) | (c[1] & 0xFF) << 8 | (c[2] & 0xFF) << 16 | (c[3] & 0xFF) << 24; }
 static u32 bo_hdr, bo_prog, bo_num[32];
+int kh1_natobj_takes(u32 num) __attribute__((weak));
+/* 1 when a program chain whose first run left the VU at program pn is owed from then on (bowe's learning): P18 / P11 /
+ * P15 / P10 with bowe 1-3; P13 with bowe=3 when natobj draws its parts (p13) */
+int kh1_dma_bo_learns(int bowe, int pn, int p13) {
+    if (!bowe) return 0;
+    if (pn == 18 || pn == 11 || pn == 15 || pn == 10) return 1;
+    return pn == 13 && bowe >= 3 && p13;
+}
+/* the key an owed program's parts are drawn with, from the header chain's words h (D_00272CF0, as func_0015f798 wrote
+ * them) and the program chain's b_prog index ix: the colour from the colour qword x20..x2C (h + 0xA4), or from the light
+ * block's qword 0 (h + 0xB4) on an odd chain (x48 bit 0); F and flag 0 from the fog word x3C (h + 0xF4, word 3); flag 1
+ * (fl1) learnt by chain.  P10: the colour, F and flags 0 */
+void kh1_dma_bo_key(const u32 *h, u32 ix, u32 num, u32 fl1, u32 *rgba, u32 *f, u32 *fl) {
+    u32 fog = h[0xF4 / 4 + 3];
+    *rgba = bo_q(h + (ix & 1 && num != 10 ? 0xB4 / 4 : 0xA4 / 4));
+    if (num == 10) {
+        *f = *fl = 0;
+        return;
+    }
+    *f = fog >> 4 & 0xFF;
+    *fl = (fog >> 15 & 1) | (fl1 & 1) << 1;
+}
 u32 kh1_dma_b_last = 99; /* the last program chain sent (its b_prog index; natobj's header check) */ /* the owed chains; a program chain's number + 1 (0 not learnt, 0xFF never) */
 static void bo_kick_none(const u32 *q, u32 nqw) {
     (void)q;
@@ -3027,10 +3056,9 @@ static int bo_send(u32 tadr, KH1DmaWhere where) {
         }
         bo_prog = tadr;
         {
-            const u32 *h = (const u32 *)(unsigned long)b_hdr, fog = h[0xF4 / 4 + 3];
-            u32 rgba = bo_q(h + (i & 1 && num != 10 ? 0xB4 / 4 : 0xA4 / 4)); /* (D_00272DA4 the light block, D_00272D94) */
-            if (num == 10) kh1_vu1_b_owe(num, rgba, 0, 0);
-            else kh1_vu1_b_owe(num, rgba, fog >> 4 & 0xFF, (fog >> 15 & 1) | bo_fl1[i] << 1);
+            u32 rgba, f, fl;
+            kh1_dma_bo_key((const u32 *)(unsigned long)b_hdr, i, num, bo_fl1[i], &rgba, &f, &fl);
+            kh1_vu1_b_owe(num, rgba, f, fl);
         }
         kh1_dma_bo_n[1]++;
         if (kh1_dma_after_send) kh1_dma_after_send(tadr);
@@ -3045,7 +3073,7 @@ static int bo_send(u32 tadr, KH1DmaWhere where) {
     kh1_dma_bo_n[5]++;
     if (bo_num[i] != 0xFF) {
         int pn = kh1_vu1_obj_prog();
-        if (pn == 18 || pn == 11 || pn == 15 || pn == 10) {
+        if (kh1_dma_bo_learns(kh1_dma_bowe, pn, pn == 13 && kh1_natobj_takes && kh1_natobj_takes(13))) {
             u32 r, f, fl;
             kh1_vu1_obj_key((u32)pn, &r, &f, &fl);
             bo_fl1[i] = fl >> 1 & 1;
@@ -3525,7 +3553,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         int by = grid_of(tadr) >= 0 ? 0 : b_kind(chcr, tadr, where) >= 0 ? (b_kind(chcr, tadr, where) == 2 ? 1 : 2)
                                                                            : 3 + ov_shape(tadr, where);
         kh1_dma_bo_by[by]++;
-        if (kh1_dma_bowe == 2 && by != 1 && by != 2) { /* (2: no replay; only the parts' VU effects put back) */
+        if (kh1_dma_bowe >= 2 && by != 1 && by != 2) { /* (2: no replay; only the parts' VU effects put back) */
             kh1_vu1_b_paid();
             bo_hdr = bo_prog = 0;
             kh1_dma_bo_light++;

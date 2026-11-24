@@ -1064,3 +1064,49 @@ with native calls, one switch at a time. The old path stays behind its switch un
 the walk remains the fallback for now, but it is no longer meant to stay. Step 5 is back in scope as phase 7 work. The
 inventory and costs are in [docs/emulation-map.md](emulation-map.md) section 3 ("Phase 7 inventory"); the work is tracked
 in #313, #316 and #323.
+
+## Step 3, P13: the skinned parts' program owed too (#313, 2026-11-24, `bowe=3`)
+
+**Why.** bowe=2 learnt a program chain only when its first run left the VU at P18, P11, P15 or P10. Since natobj13
+(2026-11-20) natobj draws P13's skinned parts too, but their program chains were never owed: each send ran its MPGs
+and MSCAL 0 on the VU model, the `bowe=` line's "programs run". The 0.8.282 console's di3 run paid 1,910 of them a
+window, as many as the `[O4] natobj13` line's skinned parts.
+
+**The key from the header holds for P13.** The check mode (host `KH1_HOST_NATOBJHDR=1`, bowe=2, di3scene to 7,500)
+compared every native part's key from the VU with the one read from the header's data: **109,493 keys, 0 differ**. P13's
+parts come from program chain 2 (76,267 keys): colour from the colour qword x20..x2C, F and flag 0 from the fog word,
+flag 1 set, as chains 0 / 8 / 16 (P11 / P15 / P18). So P13 takes the same rule (`dmawalk.c kh1_dma_bo_key`, now one
+function for every program).
+
+**The change (`bowe=3`, the default; config `bowe=`, host `KH1_HOST_BOWE`).**
+- `dmawalk.c kh1_dma_bo_learns`: a chain whose first run leaves the VU at P13 is learnt and owed from then on, when
+  natobj draws P13's parts (`natobj.c kh1_natobj_takes`: natobj=2, natobj13 on, natobjprog bit 13). Otherwise the
+  chain is marked "never" as before, so a P13 part that goes on its chain is not paid with a replay every time.
+- `vu1.c`: `ob_num_ok(13)` with bd_prog's P13 gate (natp13, natvb13). While owed, `kh1_vu1_obj_x13` keeps the last
+  part's vi06 / vi08 / vi09 (and i_reg) instead of setting them. `kh1_vu1_b_paid` records the packets' tops as it puts
+  the TOPS swaps back, then sets those registers as `kh1_vu1_obj_x13` would, and sets P13's entry pc (6).
+- P13's set-up kicks nothing (step 3, task 1), so nothing is put at the program send's place but its PATH1 mark.
+  P10's one RGBAQ packet is unchanged.
+- `bowe=2` (and 1, 0) is the old path: P13's programs run at their send. The Vita's config reader takes `bowe=3`
+  only with the patch to `host/vita/main.c` (below); without it `bowe=3` in config.txt reads as 1, and the default
+  (no line) is 3.
+
+**Host checks (ARM host under qemu-arm, `KH1_HOST_VITALIKE=1 TRACE=2 QUIET=1 GSQ=1 GSQ_CHECK=1 VU1=1 VU1TR=1 NATIVE=1
+NATP0NEAR=0 NATOBJ=2 NATVB13=2 CLOCK=1`, a GS digest every frame).**
+
+| route | bowe=2 | bowe=3 | digests |
+|---|---|---|---|
+| di3scene (`di3_scene_vita.txt`, goto 1,3,10, 7,500 frames) | 109,488 program sends: 33,222 owed, 76,271 run; B program MSCAL runs 78,968 | 109,488 owed, **5 run** (the learning runs), 5 pays; MSCAL runs 8 | **7,500 frames, 0 differ** |
+| island (`di_jump.txt`, 7,000 frames) | 28,753 program sends: 19,866 owed, 8,887 run; MSCAL runs 8,888 | 27,396 owed, **1,357 run**; MSCAL runs 1,358 | **7,000 frames, 0 differ** |
+
+On the island 1,357 runs are left: chains not owed (not learnt, or marked "never"). Which program they leave the VU at
+is not measured yet; the same run sends 1,353 parts back for "VU not at P18's entry", close to that count, on both
+sides. di3scene has none.
+
+On both sides natobj drew the same parts (109,493, 76,267 of them skinned, 0 refused), and P10's packet was put 1,827
+times (one P10 kick in the MSCAL count, its learning run). The pays by sender rose (far mesh 848 -> 3,075, program
+alone 640 -> 1,163): more sends find something owed, and all are light pays (no replay; B mesh pays 0).
+
+Not run: the GXM stand-in's pictures (hours under qemu). The digests (the GS model's state, memory and registers every
+frame) are the picture check here; natobj's payloads are the same parts with the same keys on both sides. The console pair (di3 / tt, bowe=3 against bowe=2) is the check of the speed: the `bowe=`
+line's "programs run" should read ~0 a window where 0.8.282 read 1,910.
