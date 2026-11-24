@@ -367,7 +367,12 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
 
 /* ---- 2026-11-20 (natobj13, natobj.h): a skinned part's mesh, P13's stream read as nd13_core reads it */
 #include "platform/natdraw.h"
-int kh1_natobj_p13 = 1;
+/* 2026-11-24 (#311, docs/native-objects-renderer.md "Six-bone vertices"): 2 (the default) also draws a part with
+ * vertices of more than KH1_NAT_ALLB_BONES bones (6 in Traverse Town's event models, xa_ex_70x0 / 7230): bones 5 and
+ * on of such a vertex become one extra matrix slot (NO_SK_MERGE), so the part keeps the five-bone form, its shader and
+ * its stride; 1 such a part stays on its chain (refused for "bones", the [O4] line's "over 31 bones"); 0 no skinned
+ * part native.  Host KH1_HOST_NATOBJ13, config natobj13= */
+int kh1_natobj_p13 = 2;
 /* 2026-11-22 (mdlgs.nostrict.c func_0015ff78, config natobjfd=): the bone matrices' copy into a part's packets only for a
  * part that goes on its chain; counted: copies left out, copies made late */
 int kh1_natobj_fdlate = 1;
@@ -388,6 +393,37 @@ static u32 sk_fo(f32 v) {
     if (e == 0x7F800000u) x.u = (x.u & 0x80000000u) | 0x7F7FFFFFu;
     else if (!e) x.u &= 0x80000000u;
     return x.u;
+}
+/* 2026-11-24 (#311): a vertex of more than KH1_NAT_ALLB_BONES bones (at most NO_SK_MAXB, nd13_core's 8) keeps its
+ * first 4 bones and puts the rest in one merged slot: a matrix whose first three columns are 0 and whose fourth is
+ * sum M_b p_b over those bones (each bone's matrix from the bone buffer times its pre-weighted position, made at the
+ * draw: no_sk_mergemat), with the position (0, 0, 0, 1).  Folded (natdraw.c kh1_nat_fold, linear in the matrix) and
+ * summed by the vertex shader that is the sum P13 forms, up to float rounding.  A merged slot's id in the mesh's bone
+ * list is NO_SK_MERGE + its index in no_sk_mg (the last mesh's, NO_SK_MESHMG at most); no_mesh_build copies them to
+ * the pool no_mg (laid out again with the reserve) */
+#define NO_SK_MAXB 8u
+#define NO_SK_MERGE 1024u
+#define NO_SK_MESHMG 64u
+typedef struct {
+    u32 n;                        /* the bones merged (2 .. NO_SK_MAXB - 4) */
+    s16 bone[NO_SK_MAXB - 4];     /* each the model's bone (the bone buffer's index less base) */
+    u32 pos[NO_SK_MAXB - 4][4];   /* and its pre-weighted position, as the record has it */
+} NoSkMerge;
+static NoSkMerge no_sk_mg[NO_SK_MESHMG];
+static u32 no_sk_id(s16 b) { return (u32)b >= NO_SK_MERGE ? (u32)b : (u32)b & 1023; } /* (a merged slot's id as it is) */
+static u32 no_sk_nmg;
+u32 kh1_natobj_sk_merged[2]; /* (#311) merged slots in the meshes built, their vertices */
+/* the merged slot's matrix (the payload's 4 qwords, columns) from the bone buffer: columns 0-2 zero, column 3 the sum */
+static void no_sk_mergemat(const NoSkMerge *g, u32 bones, s32 base, u32 stride, u32 out[4][4]) {
+    f32 c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    u32 i, k;
+    memset(out, 0, 48);
+    for (i = 0; i < g->n; i++) {
+        const u32 *mm = (const u32 *)(unsigned long)(bones + (u32)(g->bone[i] + base) * stride);
+        f32 x = sk_fin(g->pos[i][0]), y = sk_fin(g->pos[i][1]), z = sk_fin(g->pos[i][2]), w = sk_fin(g->pos[i][3]);
+        for (k = 0; k < 4; k++) c[k] += sk_fin(mm[k]) * x + sk_fin(mm[4 + k]) * y + sk_fin(mm[8 + k]) * z + sk_fin(mm[12 + k]) * w;
+    }
+    for (k = 0; k < 4; k++) out[3][k] = sk_fo(c[k]);
 }
 /* the most bones a vertex of the skinned part has (its form: natobj.h) */
 u32 kh1_natobj_skbones(const KH1NatObjPart *pt) {
@@ -414,9 +450,10 @@ u32 kh1_natobj_skbones(const KH1NatObjPart *pt) {
     return maxb;
 }
 int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatObjSkMesh *m) {
-    static s16 op0b[256], vbone[256][5];
-    static u16 stamp[1024], gen, rs[1024], rgen;
-    s16 loc[1024];
+    static s16 op0b[256], vbone[256][NO_SK_MAXB];
+    static u16 stamp[NO_SK_MERGE + NO_SK_MESHMG], gen, rs[NO_SK_MERGE + NO_SK_MESHMG], rgen;
+    static u8 vk[256]; /* (#311: each vertex's bones as the mesh has them, a merged slot one) */
+    s16 loc[NO_SK_MERGE + NO_SK_MESHMG];
     s32 sb[3] = { -1, -1, -1 }, p6 = -1, o6 = 0, p8 = -1, o8 = 0, lane = 0;
     u32 i, j, b, g = 0, maxb = 0, cap = kh1_nat_mats > 2 ? kh1_nat_mats - 2 : 1;
     if (!(pt->g & 1) || (pt->g & 2)) return KH1_NATOBJ_SK_RECORD;
@@ -426,7 +463,9 @@ int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatOb
     m->tag[0] = m->tag[1] = 0;
     maxb = kh1_natobj_skbones(pt);
     m->maxb = maxb;
-    if (!maxb || maxb > KH1_NAT_ALLB_BONES) return KH1_NATOBJ_SK_BONES;
+    no_sk_nmg = 0;
+    if (!maxb || maxb > (kh1_natobj_p13 >= 2 ? NO_SK_MAXB : KH1_NAT_ALLB_BONES)) return KH1_NATOBJ_SK_BONES;
+    if (maxb > KH1_NAT_ALLB_BONES) maxb = KH1_NAT_ALLB_BONES; /* (#311: the rest merged, the five-bone form) */
     if (!fm) fm = maxb <= 2 ? 1u : maxb <= 4 ? 2u : KH1_NAT_SK5;
     if ((fm == 1 && maxb > 2) || (fm == 2 && maxb > 4)) return KH1_NATOBJ_SK_BONES;
     m->fm = fm;
@@ -435,7 +474,7 @@ int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatOb
         memset(stamp, 0, sizeof stamp);
         gen = 1;
     }
-    for (i = 0; i < 1024; i++) loc[i] = -1;
+    for (i = 0; i < NO_SK_MERGE + NO_SK_MESHMG; i++) loc[i] = -1;
     for (i = 0; i < pt->n; i++) {
         const u8 *b0 = (const u8 *)pt->pk[i].rec, *p = b0, *end = b0 + pt->pk[i].nq * 16;
         u32 nq = pt->pk[i].nq;
@@ -498,6 +537,24 @@ int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatOb
                         }
                         vbone[j][b] = (s16)bone;
                     }
+                    vk[j] = (u8)k;
+                    if (k > KH1_NAT_ALLB_BONES) { /* (#311: bones 5 .. k into one merged slot, an equal one reused) */
+                        NoSkMerge t;
+                        u32 e;
+                        memset(&t, 0, sizeof t);
+                        t.n = k - 4;
+                        for (b = 0; b < t.n; b++) {
+                            t.bone[b] = vbone[j][4 + b];
+                            memcpy(t.pos[b], v + 16 * (5 + b), 16);
+                        }
+                        for (e = 0; e < no_sk_nmg && memcmp(&no_sk_mg[e], &t, sizeof t); e++) {}
+                        if (e == no_sk_nmg) {
+                            if (no_sk_nmg == NO_SK_MESHMG) return KH1_NATOBJ_SK_BONES;
+                            no_sk_mg[no_sk_nmg++] = t;
+                        }
+                        vbone[j][4] = (s16)(NO_SK_MERGE + e);
+                        vk[j] = (u8)KH1_NAT_ALLB_BONES;
+                    }
                     if (k == 1 && no_rd(v + 16 + 12) != 0x3F800000u && !(sk_fin(no_rd(v + 16 + 12)) > 0.0f))
                         return KH1_NATOBJ_SK_WEIGHT;
                     v += (k + 2) * 16;
@@ -507,15 +564,11 @@ int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatOb
                     memset(rs, 0, sizeof rs);
                     rgen = 1;
                 }
-                v = p + 32;
-                for (j = 0; j < nv; j++) {
-                    u32 k = no_rd(v + 12) & 0xFFFF;
-                    for (b = 0; b < k; b++) {
-                        u32 bb = (u32)vbone[j][b] & 1023;
+                for (j = 0; j < nv; j++)
+                    for (b = 0; b < vk[j]; b++) {
+                        u32 bb = no_sk_id(vbone[j][b]);
                         if (stamp[bb] != gen && rs[bb] != rgen) { rs[bb] = rgen; nw++; }
                     }
-                    v += (k + 2) * 16;
-                }
                 if (nw > cap) return KH1_NATOBJ_SK_BONES;
                 if (m->nb - m->g_b0[g] + nw > cap) {
                     m->g_ni[g] = m->ni - m->g_i0[g];
@@ -529,19 +582,15 @@ int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatOb
                         gen = 1;
                     }
                 }
-                v = p + 32;
-                for (j = 0; j < nv; j++) {
-                    u32 k = no_rd(v + 12) & 0xFFFF;
-                    for (b = 0; b < k; b++) {
-                        u32 bb = (u32)vbone[j][b] & 1023;
+                for (j = 0; j < nv; j++)
+                    for (b = 0; b < vk[j]; b++) {
+                        u32 bb = no_sk_id(vbone[j][b]);
                         if (stamp[bb] == gen) continue;
                         if (m->nb == 256) return KH1_NATOBJ_SK_BONES;
                         stamp[bb] = gen;
                         loc[bb] = (s16)(m->nb - m->g_b0[g]);
                         m->bone[m->nb++] = (s16)bb;
                     }
-                    v += (k + 2) * 16;
-                }
                 /* the stub draws in the first record's PRIM (natobj's rule) */
                 if (!m->recs) {
                     m->tag[0] = no_rd(p + 16);
@@ -553,18 +602,23 @@ int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatOb
                 /* the vertices: as natdraw.c put_sk_all puts nd13_core's all-bones form */
                 v = p + 32;
                 for (j = 0; j < nv; j++) {
-                    u32 k = no_rd(v + 12) & 0xFFFF, pos[KH1_NAT_ALLB_BONES][4], mi[KH1_NAT_ALLB_BONES];
+                    u32 k = no_rd(v + 12) & 0xFFFF, ke = vk[j], pos[KH1_NAT_ALLB_BONES][4], mi[KH1_NAT_ALLB_BONES];
                     const u8 *t = v + 16 * (1 + k);
                     union { KH1GpuVertSk a; KH1GpuVertSk4 c; KH1GpuVertSk5 e; } o;
                     memset(pos, 0, sizeof pos);
                     for (b = 0; b < KH1_NAT_ALLB_BONES; b++) {
-                        u32 bb = b < k ? (u32)vbone[j][b] & 1023 : (u32)vbone[j][0] & 1023;
+                        u32 bb = no_sk_id(b < ke ? vbone[j][b] : vbone[j][0]);
                         mi[b] = 1u + (u32)loc[bb];
                     }
-                    for (b = 0; b < k; b++) {
+                    for (b = 0; b < ke; b++) {
                         const u8 *q4 = v + 16 * (1 + b);
                         u32 c;
                         for (c = 0; c < 4; c++) pos[b][c] = no_rd(q4 + 4 * c);
+                        if (ke < k && b == 4) { /* (#311: the merged slot's position, (0, 0, 0, 1)) */
+                            pos[4][0] = pos[4][1] = pos[4][2] = 0;
+                            pos[4][3] = 0x3F800000u;
+                            kh1_natobj_sk_merged[1]++;
+                        }
                         if (k == 1 && pos[0][3] != 0x3F800000u) { /* (a lone bone of weight w != 1 divided by it) */
                             f32 pw = sk_fin(pos[0][3]);
                             for (c = 0; c < 3; c++) pos[0][c] = sk_fo(sk_fin(pos[0][c]) / pw);
@@ -667,7 +721,11 @@ typedef struct {
     u8 fm;      /* (2026-11-20, natobj13) the stub's vertex form: 3 the lit form, else a skinned part's (KH1NatObjSkMesh) */
     s32 x13[5]; /* (a skinned part's) the registers its last run leaves, kh1_vu1_obj_x13's */
     u32 recs;
+    u32 mg0;    /* (#311) its merged slots' first in no_mg (bone[] ids NO_SK_MERGE + i) */
 } NoMesh;
+#define NO_MG_POOL 512u
+static NoSkMerge no_mg[NO_MG_POOL]; /* (#311: the meshes' merged slots, laid out again with the reserve) */
+static u32 no_mg_used;
 static NoMesh no_mesh[NO_TAB][2]; /* (2026-11-17: [1] the mesh for P11 / P15's z rule, KH1_NAT_LIN; [0] P18's, P10's) */
 static u32 no_res_base, no_res_size, no_res_used, no_res_seq, no_res_full;
 static s16 no_pl_bone[8192];
@@ -691,6 +749,7 @@ static void no_res_reset(void) {
             kh1_natvb_page_epoch[p]++;
     }
     no_res_used = 0;
+    no_mg_used = 0;
     no_res_full = 0;
     kh1_natobj_res_gen++;
     kh1_natobj_drawn.resets++;
@@ -740,7 +799,7 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
         KH1NatObjSkMesh sk;
         u32 mb = kh1_natobj_skbones(&pt), fm = mb <= 2 ? 1u : mb <= 4 ? 2u : KH1_NAT_SK5,
             vsz = fm == KH1_NAT_SK5 ? (u32)sizeof(KH1GpuVertSk5) : fm == 2 ? (u32)sizeof(KH1GpuVertSk4) : (u32)sizeof(KH1GpuVertSk);
-        if (!mb || mb > KH1_NAT_ALLB_BONES) {
+        if (!mb || mb > (kh1_natobj_p13 >= 2 ? NO_SK_MAXB : KH1_NAT_ALLB_BONES)) { /* (#311: past 5, merged; form 5) */
             kh1_natobj_drawn.p13no[KH1_NATOBJ_SK_BONES]++;
             m->why = 2;
             return 0;
@@ -762,6 +821,11 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
             m->why = r == KH1_NATOBJ_SK_BONES ? 2 : r == KH1_NATOBJ_SK_ROOM ? 7 : 1;
             return 0;
         }
+        if (no_mg_used + no_sk_nmg > NO_MG_POOL) { m->state = 0; m->why = 3; no_res_full = 1; return 0; } /* (#311) */
+        memcpy(no_mg + no_mg_used, no_sk_mg, no_sk_nmg * sizeof no_sk_mg[0]);
+        m->mg0 = no_mg_used;
+        no_mg_used += no_sk_nmg;
+        kh1_natobj_sk_merged[0] += no_sk_nmg;
         if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready();
         if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + ioff, sk.ix, sk.ni * 2);
         m->voff = voff;
@@ -982,7 +1046,10 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
         no_pay[3][3] = 0;
         memcpy(no_pay[4], cb, 64);
         for (k = 0; k < nb; k++)
-            memcpy(no_pay[8 + k * 4], (const u8 *)(unsigned long)(bones + (u32)(m->bone[b0 + k] + base) * stride), 64);
+            if ((u32)m->bone[b0 + k] >= NO_SK_MERGE) /* (#311: a merged slot's matrix, made from its bones) */
+                no_sk_mergemat(&no_mg[m->mg0 + (u32)m->bone[b0 + k] - NO_SK_MERGE], bones, base, stride, no_pay + 8 + k * 4);
+            else
+                memcpy(no_pay[8 + k * 4], (const u8 *)(unsigned long)(bones + (u32)(m->bone[b0 + k] + base) * stride), 64);
         memset(no_pay[8 + nb * 4], 0, 64);
         nq = 4 + (2 + nb) * 4;
         if (!g) {
