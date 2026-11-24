@@ -703,6 +703,15 @@ u32 kh1_natobj_reserve_mb = 8; /* (config natobjmb=; 2026-11-17: the lit form's 
                                  * 2026-11-23: 8, was 5: the 0.0.210 log's Second District filled 5 MiB 300-530 times a
                                  * window (those parts sent on their chains), ~100 meshes rebuilt (40-60 ms), while natvb
                                  * used 6-8 MiB of its 24: the same arena, no more memory) */
+/* #312 (config natobjevict=, default 1; 0 the old layout): the reserve as an allocator, not a stack laid out again when
+ * full.  A part's mesh holds its room (no_ext) until the room is wanted for another mesh: then the meshes least
+ * recently drawn (a dropped part's first) whose last draw the GPU has passed give theirs back, each on its own, and only
+ * those.  So the reserve is never "full" while it holds meshes of rooms left, and is never laid out again (no resets:
+ * those rebuilt every mesh drawn in the room).  natobjmb still sizes it.  Counted (kh1_natobj_evict_n): 0 meshes
+ * evicted (drawn before), 1 dead rooms given back (dropped parts, failed builds), 2 b3870gpu's set dropped, 3 builds
+ * still refused (nothing the GPU is past to give back), 4 merged-slot runs that evicted for room in no_mg */
+int kh1_natobj_evict = 1;
+u32 kh1_natobj_evict_n[5];
 KH1NatObjDraw kh1_natobj_drawn;
 extern int kh1_b3870_gpu __attribute__((weak)); /* 2026-11-17 (b3870mesh.c, config b3870gpu=): its meshes share this reserve */
 u32 kh1_natobj_reserve(u32 arena_bytes) {
@@ -728,6 +737,9 @@ typedef struct {
     s32 x13[5]; /* (a skinned part's) the registers its last run leaves, kh1_vu1_obj_x13's */
     u32 recs;
     u32 mg0;    /* (#311) its merged slots' first in no_mg (bone[] ids NO_SK_MERGE + i) */
+    u32 nmg;    /* (#312, natobjevict) how many: freed with the mesh */
+    u32 a0;     /* (#312, natobjevict) its room's first byte in the arena (no_ext's key) */
+    u32 seq, tick; /* (#312, natobjevict) natvb's sequence number at its last draw, and that draw's turn (no_tick) */
 } NoMesh;
 #define NO_MG_POOL 512u
 static NoSkMerge no_mg[NO_MG_POOL]; /* (#311: the meshes' merged slots, laid out again with the reserve) */
@@ -737,8 +749,175 @@ static u32 no_res_base, no_res_size, no_res_used, no_res_seq, no_res_full;
 static s16 no_pl_bone[8192];
 static u16 no_pl_nmat[4096];
 static u32 no_pay[2 + 2 + KH1_NAT_MATS * 4][4];
+static void no_ev_kill(NoMesh *m);
 static void no_mesh_drop(const NoEnt *e) {
+    if (kh1_natobj_evict) { /* (#312: their rooms dead, given back once the GPU is past their last draw) */
+        no_ev_kill(&no_mesh[e - no_tab][0]);
+        no_ev_kill(&no_mesh[e - no_tab][1]);
+    }
     no_mesh[e - no_tab][0].state = no_mesh[e - no_tab][1].state = 0;
+}
+u32 kh1_natvb_done_for(u32 seq);
+extern u32 kh1_natobj_res_gen;
+/* ---- #312 (natobjevict): the reserve's rooms.  no_ext is sorted by a0; own is the mesh's index in no_mesh (part * 2
+ * + its z rule), -1 a dead room (its mesh dropped: seq the last draw's), -2 b3870gpu's (kh1_natobj_res_alloc: given back
+ * all at once, kh1_natobj_res_gen moved, once the GPU is past b3870's last draw from the reserve) */
+#define NO_EXT 12288u
+typedef struct {
+    u32 a0, a1, seq;
+    s32 own;
+} NoExt;
+static NoExt no_ext[NO_EXT];
+static u32 no_next, no_tick, no_ev_bytes, no_fx_seq, no_fx_tick;
+static u8 no_mg_own[NO_MG_POOL];
+static u64 no_cand[NO_EXT];
+static u32 no_ev_at(u32 a0) { /* (the first room at or past a0) */
+    u32 lo = 0, hi = no_next;
+    while (lo < hi) {
+        u32 mid = (lo + hi) / 2;
+        if (no_ext[mid].a0 < a0) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+static s32 no_ev_own(const NoMesh *m) { return (s32)((const NoMesh *)m - &no_mesh[0][0]); }
+static int no_ev_past(u32 seq) { return (s32)(kh1_natvb_done_for(seq) - seq) >= 0; }
+static void no_ev_mgfree(NoMesh *m) {
+    u32 k;
+    for (k = 0; k < m->nmg && m->mg0 + k < NO_MG_POOL; k++) no_mg_own[m->mg0 + k] = 0;
+    m->nmg = 0;
+}
+/* a mesh no longer drawn: its merged slots free now (read only by the CPU at a draw), its room dead until the GPU is past
+ * its last draw */
+static void no_ev_kill(NoMesh *m) {
+    u32 i;
+    if (m->state != 1) return;
+    no_ev_mgfree(m);
+    i = no_ev_at(m->a0);
+    if (i < no_next && no_ext[i].a0 == m->a0 && no_ext[i].own == no_ev_own(m)) {
+        no_ext[i].own = -1;
+        no_ext[i].seq = m->seq;
+    }
+    m->state = 0;
+}
+static void no_ev_free(u32 i) { /* (room i given back: natjc's kept lists naming its pages are stale now) */
+    u32 sz = kh1_natvb_bytes / KH1_NATVB_PAGES, p;
+    if (sz)
+        for (p = no_ext[i].a0 / sz; p <= (no_ext[i].a1 - 1) / sz && p < KH1_NATVB_PAGES; p++) kh1_natvb_page_epoch[p]++;
+    no_ev_bytes -= no_ext[i].a1 - no_ext[i].a0;
+    memmove(no_ext + i, no_ext + i + 1, (no_next - i - 1) * sizeof no_ext[0]);
+    no_next--;
+}
+/* the first gap holding vb bytes at a multiple of vsz from the arena's start, then ib at a multiple of 32 */
+static int no_ev_fit(u32 vsz, u32 vb, u32 ib, u32 *voff, u32 *ioff) {
+    u32 i, g0 = no_res_base, g1, v, x;
+    for (i = 0; i <= no_next; i++) {
+        g1 = i < no_next ? no_ext[i].a0 : no_res_base + no_res_size;
+        v = (g0 + vsz - 1) / vsz * vsz;
+        x = (v + vb + 31) & ~31u;
+        if (x + ib <= g1 && v >= g0) {
+            *voff = v;
+            *ioff = x;
+            return 1;
+        }
+        if (i < no_next) g0 = no_ext[i].a1;
+    }
+    return 0;
+}
+static int no_cand_cmp(const void *a, const void *b) {
+    u64 x = *(const u64 *)a, y = *(const u64 *)b;
+    return x < y ? -1 : x > y;
+}
+/* room for a mesh: a gap, else the rooms least recently drawn that the GPU is past given back one at a time until one
+ * fits (dead rooms first: their turn 0) */
+static u32 no_ev_fail_seq, no_ev_failed;
+static int no_ev_room(u32 vsz, u32 vb, u32 ib, u32 *voff, u32 *ioff) {
+    u32 n = 0, i, k, freed = 0;
+    if (no_next < NO_EXT && no_ev_fit(vsz, vb, ib, voff, ioff)) return 1;
+    /* (after a search that found nothing to give back, none again until the GPU is past what was drawn then) */
+    if (no_ev_failed && !no_ev_past(no_ev_fail_seq)) {
+        kh1_natobj_evict_n[3]++;
+        return 0;
+    }
+    no_ev_failed = 0;
+    for (i = 0; i < no_next; i++) {
+        s32 o = no_ext[i].own;
+        u32 t = o == -1 ? 0 : o == -2 ? no_fx_tick : no_mesh[o >> 1][o & 1].tick;
+        no_cand[n++] = (u64)t << 32 | no_ext[i].a0;
+    }
+    qsort(no_cand, n, sizeof no_cand[0], no_cand_cmp);
+    for (k = 0; k < n; k++) {
+        u32 a0 = (u32)no_cand[k];
+        s32 o;
+        i = no_ev_at(a0);
+        if (i >= no_next || no_ext[i].a0 != a0) continue; /* (b3870's, gone with its set) */
+        o = no_ext[i].own;
+        if (o == -2) { /* (b3870gpu's set, all at once) */
+            if (!no_ev_past(no_fx_seq)) continue;
+            for (i = 0; i < no_next;)
+                if (no_ext[i].own == -2) no_ev_free(i);
+                else i++;
+            kh1_natobj_res_gen++;
+            kh1_natobj_evict_n[2]++;
+        } else {
+            NoMesh *m = o >= 0 ? &no_mesh[o >> 1][o & 1] : 0;
+            if (!no_ev_past(m ? m->seq : no_ext[i].seq)) continue;
+            if (m) {
+                no_ev_mgfree(m);
+                m->state = 0;
+                kh1_natobj_evict_n[0]++;
+            } else
+                kh1_natobj_evict_n[1]++;
+            no_ev_free(i);
+        }
+        freed = 1;
+        if (no_next < NO_EXT && no_ev_fit(vsz, vb, ib, voff, ioff)) break;
+    }
+    if (freed) {
+        __sync_synchronize();
+        if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready(); /* (the frees handed over before the room is written) */
+    }
+    if (k < n) return 1;
+    no_ev_failed = 1;
+    no_ev_fail_seq = kh1_natvb_seq;
+    kh1_natobj_evict_n[3]++;
+    return 0;
+}
+static void no_ev_add(u32 a0, u32 a1, s32 own) {
+    u32 i = no_ev_at(a0);
+    memmove(no_ext + i + 1, no_ext + i, (no_next - i) * sizeof no_ext[0]);
+    no_ext[i].a0 = a0;
+    no_ext[i].a1 = a1;
+    no_ext[i].seq = kh1_natvb_seq;
+    no_ext[i].own = own;
+    no_next++;
+    no_ev_bytes += a1 - a0;
+    kh1_natobj_drawn.reserve_used = no_ev_bytes;
+}
+/* n merged slots in no_mg (a run), for mesh self: the least recently drawn meshes' runs given back if it is full */
+static int no_ev_mg(u32 n, const NoMesh *self, u32 *at) {
+    for (;;) {
+        u32 i, r = 0, best = ~0u;
+        NoMesh *v = 0;
+        for (i = 0; i < NO_MG_POOL; i++) {
+            r = no_mg_own[i] ? 0 : r + 1;
+            if (r == n) {
+                *at = i + 1 - n;
+                return 1;
+            }
+        }
+        if (!n) {
+            *at = 0;
+            return 1;
+        }
+        for (i = 0; i < NO_TAB * 2; i++) {
+            NoMesh *m = &no_mesh[i >> 1][i & 1];
+            if (m != self && m->state == 1 && m->nmg && m->tick < best) best = m->tick, v = m;
+        }
+        if (!v) return 0;
+        no_ev_kill(v);
+        kh1_natobj_evict_n[4]++;
+    }
 }
 /* 2026-11-17 (docs/native-b3870.md G3b): room in the reserve for another user (b3870mesh.c), laid out again with O4's
  * (kh1_natobj_res_gen counts the layouts: a mesh of an older one is gone); _seq notes a draw from it */
@@ -764,14 +943,22 @@ static void no_res_reset(void) {
  * the GPU is past every draw from it, and its meshes kept being drawn, so that never came.  Full, every user draws
  * as before (the chain, b3870's batches) until the GPU catches up: 1 while it is so */
 int kh1_natobj_res_full(void) {
-    if (!no_res_full) return 0;
+    if (!no_res_full || kh1_natobj_evict) return 0; /* (#312: never full; an allocation that finds no room fails) */
     no_res_reset();
     return no_res_full;
 }
 int kh1_natobj_res_alloc(u32 bytes, u32 *off) {
     if (!no_res_ready()) return 0;
-    no_res_reset();
     bytes = (bytes + 31) & ~31u;
+    if (kh1_natobj_evict) { /* (#312: b3870gpu's rooms, one set given back at once with kh1_natobj_res_gen) */
+        u32 v, x;
+        if (!no_ev_room(32, bytes, 0, &v, &x)) return 0;
+        no_ev_add(v, x, -2);
+        no_fx_tick = ++no_tick;
+        *off = v;
+        return 1;
+    }
+    no_res_reset();
     if (no_res_used + bytes > no_res_size) {
         no_res_full = 1;
         return 0;
@@ -781,7 +968,10 @@ int kh1_natobj_res_alloc(u32 bytes, u32 *off) {
     kh1_natobj_drawn.reserve_used = no_res_used;
     return 1;
 }
-void kh1_natobj_res_seq(void) { no_res_seq = kh1_natvb_seq; }
+void kh1_natobj_res_seq(void) {
+    no_res_seq = no_fx_seq = kh1_natvb_seq;
+    no_fx_tick = ++no_tick;
+}
 static int no_res_ready(void) {
     u32 r;
     if (no_res_size) return 1;
@@ -811,14 +1001,18 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
             return 0;
         }
         (void)vs;
-        voff = (no_res_base + no_res_used + vsz - 1) / vsz * vsz; /* (a multiple of the form's size from the arena's start) */
+        vb = pt.nv * vsz;
+        ib = (pt.nv * 3 * 2 + 31) & ~31u;
+        if (kh1_natobj_evict) { /* (#312: a room of its own, others' given back if need be) */
+            if (!no_ev_room(vsz, vb, ib, &voff, &ioff)) { m->state = 0; m->why = 3; return 0; }
+        } else {
+            voff = (no_res_base + no_res_used + vsz - 1) / vsz * vsz; /* (a multiple of the form's size from the arena's start) */
+            ioff = (voff + vb + 31) & ~31u;
+        }
+        end = ioff + ib;
+        if (!kh1_natobj_evict && end > no_res_base + no_res_size) { m->state = 0; m->why = 3; no_res_full = 1; return 0; }
         sk.v = kh1_natvb_mem + voff;
         sk.vcap = pt.nv;
-        vb = pt.nv * vsz;
-        ioff = (voff + vb + 31) & ~31u;
-        ib = (pt.nv * 3 * 2 + 31) & ~31u;
-        end = ioff + ib;
-        if (end > no_res_base + no_res_size) { m->state = 0; m->why = 3; no_res_full = 1; return 0; }
         sk.ix = (u16 *)(void *)(kh1_natvb_mem + ioff);
         sk.icap = pt.nv * 3;
         r = (u32)kh1_natobj_skmesh(&pt, rgba, f, fm, &sk);
@@ -827,16 +1021,32 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
             m->why = r == KH1_NATOBJ_SK_BONES ? 2 : r == KH1_NATOBJ_SK_ROOM ? 7 : 1;
             return 0;
         }
-        if (no_mg_used + no_sk_nmg > NO_MG_POOL) { m->state = 0; m->why = 3; no_res_full = 1; return 0; } /* (#311) */
-        memcpy(no_mg + no_mg_used, no_sk_mg, no_sk_nmg * sizeof no_sk_mg[0]);
-        m->mg0 = no_mg_used;
-        no_mg_used += no_sk_nmg;
+        if (kh1_natobj_evict) { /* (#312: a run of its own in no_mg) */
+            u32 at;
+            if (!no_ev_mg(no_sk_nmg, m, &at)) { m->state = 0; m->why = 3; kh1_natobj_evict_n[3]++; return 0; }
+            memcpy(no_mg + at, no_sk_mg, no_sk_nmg * sizeof no_sk_mg[0]);
+            memset(no_mg_own + at, 1, no_sk_nmg);
+            m->mg0 = at;
+            m->nmg = no_sk_nmg;
+        } else {
+            if (no_mg_used + no_sk_nmg > NO_MG_POOL) { m->state = 0; m->why = 3; no_res_full = 1; return 0; } /* (#311) */
+            memcpy(no_mg + no_mg_used, no_sk_mg, no_sk_nmg * sizeof no_sk_mg[0]);
+            m->mg0 = no_mg_used;
+            m->nmg = 0;
+            no_mg_used += no_sk_nmg;
+        }
         kh1_natobj_sk_merged[0] += no_sk_nmg;
         if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready();
         if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + ioff, sk.ix, sk.ni * 2);
         m->voff = voff;
         m->ioff = ioff;
-        no_res_used = end - no_res_base;
+        if (kh1_natobj_evict) {
+            m->a0 = voff;
+            m->seq = kh1_natvb_seq;
+            m->tick = ++no_tick;
+            no_ev_add(voff, end, no_ev_own(m));
+        } else
+            no_res_used = end - no_res_base;
         m->ni = sk.ni;
         m->tag[0] = sk.tag[0];
         m->tag[1] = sk.tag[1];
@@ -860,23 +1070,28 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
         m->lin = (u8)lin;
         m->state = 1;
         kh1_natobj_drawn.built++;
-        kh1_natobj_drawn.reserve_used = no_res_used;
+        kh1_natobj_drawn.reserve_used = kh1_natobj_evict ? no_ev_bytes : no_res_used;
         kh1_natobj_drawn.mesh_us += no_clock() - t0;
         return 1;
     }
     m->fm = 3;
+    m->nmg = 0;
     pl.bone = no_pl_bone;
     pl.nmat = no_pl_nmat;
     pl.cap = 8192;
     if (kh1_natobj_plan(&pt, &pl) != KH1_NATOBJ_PLAN_OK) { m->why = 1; return 0; }
     /* 2026-11-17 (issue 155): the lit form (KH1GpuVertLit, 44 bytes), its first vertex at a multiple of 44 from the
      * arena's start (cmdbuf.c counts a stub's vertices from there in its own size, as natvb12's entries) */
-    voff = (no_res_base + no_res_used + vs - 1) / vs * vs;
     vb = pt.nv * vs;
-    ioff = (voff + vb + 31) & ~31u;
     ib = (pt.nv * 3 * 2 + 31) & ~31u; /* (at most 3 indices a vertex: a strip's triangles) */
+    if (kh1_natobj_evict) { /* (#312: a room of its own, others' given back if need be) */
+        if (!no_ev_room(vs, vb, ib, &voff, &ioff)) { m->state = 0; m->why = 3; return 0; }
+    } else {
+        voff = (no_res_base + no_res_used + vs - 1) / vs * vs;
+        ioff = (voff + vb + 31) & ~31u;
+    }
     end = ioff + ib;
-    if (end > no_res_base + no_res_size) { m->state = 0; m->why = 3; no_res_full = 1; return 0; }
+    if (!kh1_natobj_evict && end > no_res_base + no_res_size) { m->state = 0; m->why = 3; no_res_full = 1; return 0; }
     me.v = (KH1GpuVert *)(void *)(kh1_natvb_mem + voff);
     me.ix = (u16 *)(void *)(kh1_natvb_mem + ioff);
     me.vcap = pt.nv;
@@ -894,7 +1109,13 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
     if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + ioff, me.ix, me.ni * 2);
     m->voff = voff;
     m->ioff = ioff;
-    no_res_used = end - no_res_base;
+    if (kh1_natobj_evict) {
+        m->a0 = voff;
+        m->seq = kh1_natvb_seq;
+        m->tick = ++no_tick;
+        no_ev_add(voff, end, no_ev_own(m));
+    } else
+        no_res_used = end - no_res_base;
     m->ni = me.ni;
     m->tag[0] = me.tag[0];
     m->tag[1] = me.tag[1];
@@ -915,7 +1136,7 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
     m->lin = (u8)lin;
     m->state = 1;
     kh1_natobj_drawn.built++;
-    kh1_natobj_drawn.reserve_used = no_res_used;
+    kh1_natobj_drawn.reserve_used = kh1_natobj_evict ? no_ev_bytes : no_res_used;
     kh1_natobj_drawn.mesh_us += no_clock() - t0;
     return 1;
 }
@@ -1068,6 +1289,8 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
     }
     if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 1);
     no_res_seq = kh1_natvb_seq;
+    m->seq = kh1_natvb_seq; /* (#312: its room kept until the GPU is past this) */
+    m->tick = ++no_tick;
     if (m->fm != 3) s->p13++;
     s->drawn++;
     s->packets += m->npk;
@@ -1256,6 +1479,8 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
         if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 1);
     }
     no_res_seq = kh1_natvb_seq;
+    m->seq = kh1_natvb_seq; /* (#312: its room kept until the GPU is past this) */
+    m->tick = ++no_tick;
     s->drawn++;
     s->packets += m->npk;
     return 1;
