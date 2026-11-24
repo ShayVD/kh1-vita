@@ -292,6 +292,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "question": "When does the loop stop?",
       "default_taken": "owner 2026-11-24: stop once the PRs are opened and ready. No new workers; finish #295 (gate + batch), open the main PR for batches 63+, fork PR ggdrn/vitaGL-KH1#8 already open; then stop.",
       "switch": "n/a"
+    },
+    {
+      "issue": null,
+      "question": "Loop stop",
+      "default_taken": "stopped 2026-11-24 after PR #308 (batches 63-70) opened, mergeable; fork PR ggdrn/vitaGL-KH1#8 merged. Resume: pick from open phase-8 issues (#295 part 2, #305, #307, #296, #298, #294; #293 blocked).",
+      "switch": "n/a"
     }
   ],
   "attempts": {
