@@ -25,6 +25,7 @@ extern unsigned int kh1_host_cd_reads, kh1_host_cd_sectors;           /* main.c:
 extern u32 kh1_vu1_kicks_total, kh1_vu1_interp_total;                /* host/port/vu1.c: XGKICKs, interpreter runs */
 extern u32 kh1_ppp_steps_total, kh1_ppp_effects_total, kh1_ppp_parts_total; /* host/port/ppp.c: effect (PPP) steps */
 extern u32 kh1_ppp_ffwd_total, kh1_ppp_ffwd_steps;                    /* host/port/ppp.c: pppffwd=, skip runs' effects */
+extern volatile u32 kh1_vita_gsreads;                                 /* vitagl.c: GS memory blocks the GPU thread read (#328) */
 void kh1_vita_log(const char *fmt, ...);                              /* main.c */
 
 /* the counters, in the order of the line; the names stay the same across builds so runs compare (docs/perfcount.md) */
@@ -32,13 +33,13 @@ enum {
     C_DRAWS, C_VERTS, C_SCENES, C_VTX_KIB, C_ATTR_SETS, C_UNI_UPLOADS, C_TEX_UPLOADS, C_TEX_KIB, C_PROG_BINDS,
     C_PIPE_SETS, C_TGT_UPLOADS, C_CLUT_READBACKS, C_GS_STORES, C_GS_STORE_QW, C_VU1_RUNS, C_VU1_NATIVE, C_CD_READS,
     C_CD_SECTORS, C_VU1_KICKS, C_VU1_INTERP, C_PPP_STEPS, C_PPP_EFFECTS, C_PPP_PARTS, C_PPP_FFWD,
-    C_PPP_FFWD_STEPS, C_N
+    C_PPP_FFWD_STEPS, C_GPU_GSREADS, C_N
 };
 static const char *const names[C_N] = {
     "draws", "verts", "scenes", "vtx.kib", "attr.sets", "uni.uploads", "tex.uploads", "tex.kib", "prog.binds",
     "pipe.sets", "tgt.uploads", "clut.readbacks", "gs.stores", "gs.store.qw", "vu1.runs", "vu1.native", "cd.reads",
     "cd.sectors", "vu1.kicks", "vu1.interp", "ppp.steps", "ppp.effects", "ppp.parts",
-    "ppp.ffwd", "ppp.ffwd.steps"
+    "ppp.ffwd", "ppp.ffwd.steps", "gpu.gsreads"
 };
 
 static u32 pc_sum(int k) {
@@ -83,6 +84,7 @@ static u32 total(int c) {
         case C_PPP_PARTS: return kh1_ppp_parts_total;
         case C_PPP_FFWD: return kh1_ppp_ffwd_total;
         case C_PPP_FFWD_STEPS: return kh1_ppp_ffwd_steps;
+        case C_GPU_GSREADS: return kh1_vita_gsreads;
     }
     return 0;
 }
