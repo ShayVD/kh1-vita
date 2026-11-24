@@ -36,6 +36,7 @@ const char *kh1_vif1_differs(int slot) { none("kh1_vif1_differs"); return 0; }
 int kh1_vu1_natone;
 u32 *(*kh1_vu1_bd_room)(u32 maxqw);
 void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n, u32 slot, u32 id);
+int (*kh1_vu1_map_rowsref)(const u32 (*rows)[4], u32 nq); /* (2026-11-22, natmapop) */
 void (*kh1_vu1_bd_mark)(void);
 int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) { none("kh1_vu1_bdraw"); return 0; }
 void kh1_vu1_bdraw_rec_begin(u32 (*tags)[2], u32 n) { none("kh1_vu1_bdraw_rec_begin"); }

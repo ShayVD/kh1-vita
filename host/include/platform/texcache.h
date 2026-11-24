@@ -24,6 +24,13 @@ extern u32 kh1_texcache_capacity; /* 128 or 256, default 256; set before cache i
 extern int kh1_texcache_indexed;  /* default 1; 0 keeps the circular full-scan lookup */
 extern int kh1_texcache_srckey;   /* 2026-11-12 (texkey=): default 1; 0 the stamp scan first, the source scan linear */
 #define KH1_TEXCACHE_SIDX 1024
+#define KH1_TEXCACHE_KALIAS 1024 /* (2026-11-23, otalias) */
+/* 2026-11-23 (otalias): get_key's answers by path: the key's index, the slot scan, an alias, the bytes of an entry
+ * (whose key differed in its address only, its sample only, otherwise), a decode; and the switch (0: no aliases) */
+enum { KH1_TCK_SIDX, KH1_TCK_SCAN, KH1_TCK_ALIAS, KH1_TCK_BYTES_A, KH1_TCK_BYTES_S, KH1_TCK_BYTES_O, KH1_TCK_DECODE,
+       KH1_TCK_N };
+extern u32 kh1_texcache_kpath[KH1_TCK_N];
+extern int kh1_texcache_kalias_on;
 /* 0.0.46: kh1_texcache_get's time by the path that answered (when kh1_texcache_clock is set, microseconds): 0 the hinted
  * stamp hit, 1 the stamp scan (and targets / too big), 2 the content version, 3 the blocks' signature, 4 the raw words
  * (read and compared), 5 the decode (the texels read, hashed, compared or stored) */
@@ -135,6 +142,12 @@ typedef struct {
     u16 sidx[KH1_TEXCACHE_SIDX];
     u32 srckey_tries, srckey_hits;
     u32 key_gets, key_hits; /* 2026-11-14 (objtex): kh1_texcache_get_key's lookups, and those that found their entry */
+    /* 2026-11-23 (otalias; docs/dma-vif-native.md "w_native_dir's parts, measured"): an entry holds one source key
+     * (skey), so two sources with the same texels (the Darkside fight's) took it in turn, and each get_key of the
+     * other filled, hashed and compared the whole texture.  kalias keeps, direct-mapped by sidx_of, further keys
+     * that matched an entry's bytes, with the slot's generation then (sgen: one more at each drop) */
+    struct { u32 k[3], lo, hi, slot1, gen; } kalias[KH1_TEXCACHE_KALIAS];
+    u32 sgen[KH1_TEXCACHE_SLOTS];
     /* 2026-11-20 (texoom): the bytes the entries hold (texels and raw words), the entries dropped because an
      * allocation failed (evict_mem), and the allocations that failed (alloc_fails, retried or not) */
     u32 bytes, evict_mem, alloc_fails;

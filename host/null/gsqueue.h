@@ -52,6 +52,10 @@ void kh1_gsq_flush(void);
 /* returns once every op put so far has run: the GS model is then the game thread's to read or change
  * until the next put */
 void kh1_gsq_sync(void);
+/* 2026-11-22 (natmapop, dmawalk.c nmo_*): set by the producer while it holds ops not yet put (a map chain's DIRECTs,
+ * PATH1 marks and payloads, put as one op); every put, flush, sync, wait and position call first clears it and calls
+ * it, so the held ops go on the queue before anything else and in their place */
+extern void (*kh1_gsq_pend)(void);
 
 /* the watchdog's counts (host/vita/main.c): microseconds the worker spent running ops, microseconds the
  * game thread waited for it (syncs and a full ring), the syncs that had to wait; kh1_vu1_clock's */

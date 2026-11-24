@@ -127,9 +127,29 @@ u32 kh1_gs_native_run(const u32 *d, int bulk);
 /* 2026-11-02 (natdirect): a payload drawn in one PRIM from its summary: the PRIM written when pre, then the counts
  * of nrec records with kicks vertices and nd triangles in all; returns the PRIM in force */
 u32 kh1_gs_native_sum(int pre, u32 prim, u32 kicks, u32 nd, u32 nrec);
+/* 2026-11-22 (ndtime=1, a measuring build for the Darkside room, docs/dma-vif-native.md "w_native_dir's parts"): the GS
+ * worker's time in w_native_dir's payloads, 1 payload in 4 timed (kh1_ndt_cur set while one is), in microseconds:
+ * KH1_NDT_* below; kh1_ndt_clock is kh1_vu1_clock or 0 */
+enum {
+    KH1_NDT_ALL, KH1_NDT_PRIM, KH1_NDT_FIND, KH1_NDT_GSMEM, KH1_NDT_FLUSH, KH1_NDT_STATE, KH1_NDT_OT, KH1_NDT_SPUT,
+    KH1_NDT_TEX, KH1_NDT_PUT, KH1_NDT_PAYLOADS, KH1_NDT_SNEW, KH1_NDT_TEXN, KH1_NDT_OTN, KH1_NDT_DMISS, KH1_NDT_FLUSHN,
+    KH1_NDT_N
+};
+enum { KH1_OTB_KEY, KH1_OTB_GET, KH1_OTB_PAL, KH1_OTB_PUT, KH1_OTB_ASKED, KH1_OTB_HASHED, KH1_OTB_BYTES, KH1_OTB_PATCHES,
+       KH1_PIPES_OTB_N }; /* (pipes.c kh1_pipes_otb: objtex's binds, otsmp) */
+extern int kh1_pipes_otsmp;
+extern u32 kh1_pipes_otb[KH1_PIPES_OTB_N];
+extern int kh1_ndt_on, kh1_ndt_cur;
+extern u32 kh1_ndt[KH1_NDT_N], kh1_ndt_smp;
+u32 kh1_ndt_clock(void);
 /* and the recorder's side of it (pipes.c): the payload of program prog at p (nqw qwords, the pool freed to free once it is read),
  * drawn in prim; 0 when there is no recorder (the caller frees the pool) */
 extern int (*kh1_gs_nat_direct)(u32 prim, u32 prog, const u32 *p, u32 nqw, u32 free);
+/* 2026-11-22 (natmapop, dmawalk.c w_nmap): a map chain's constant rows (its matrices, nq qwords) handed to the recorder
+ * once; while kh1_gs_nat_rowsref is set, the payload kh1_gs_nat_direct takes reads its matrices there, not after its
+ * records (it has room for them, not written) */
+extern void (*kh1_gs_nat_rows)(const u32 *rows, u32 nq);
+extern int kh1_gs_nat_rowsref;
 /* 2026-11-09 (natbjoin, pipes.c nat_chain): a renderer B chain handed over whole (dmawalk.c w_bdraw).  what 0: 1 when
  * the recorder takes chains whole; 1, after the first packet's GS bookkeeping: its state op, as kh1_gs_nat_direct's;
  * 2, after every packet's: the chain's n payloads (refs: 2 qwords each, the first as w_native_dir's reference) of

@@ -715,11 +715,20 @@ static u32 gs_strip(const u32 *q, u32 n, u32 p, int xyz2) {
 /* 2026-11-01: nrec strips of kicks vertices and nd triangles in all, drawn in one state (kh1_gs_native_run's bulk:
  * the counts and extents add, and GS memory's marks repeat their registers with nothing between, so one call is
  * the nrec calls') */
+int kh1_ndt_on = 0, kh1_ndt_cur; /* (ndtime=: opt-in, intrusive timing) */
+u32 kh1_ndt[KH1_NDT_N], kh1_ndt_smp;
+extern u32 (*kh1_vu1_clock)(void) __attribute__((weak));
+u32 kh1_ndt_clock(void) { return &kh1_vu1_clock && kh1_vu1_clock ? kh1_vu1_clock() : 0; }
 static u32 gs_native_n(u32 kicks, u32 nd, u32 nrec) {
-    u32 p = gs_prim();
+    u32 p = gs_prim(), t0 = kh1_ndt_cur ? kh1_ndt_clock() : 0;
     KH1GsContext *c = &gs.ctx[p >> 9 & 1];
     KH1GsDraw *k;
     gs_find(p);
+    if (kh1_ndt_cur) {
+        u32 t1 = kh1_ndt_clock();
+        kh1_ndt[KH1_NDT_FIND] += t1 - t0;
+        t0 = t1;
+    }
     k = cur < DRAWS ? &draws[cur] : 0;
     if (k) {
         s32 x0 = (s32)(c->scissor.lo & 0x7FF) * 16, x1 = (s32)(c->scissor.lo >> 16 & 0x7FF) * 16 + 15;
@@ -736,6 +745,7 @@ static u32 gs_native_n(u32 kicks, u32 nd, u32 nrec) {
     gs.nvert = 0;
     nsv = 0;
     if (nd) kh1_gsmem_draw_n(c->frame.lo, c->frame.hi, c->zbuf.lo, c->zbuf.hi, c->scissor.lo, c->scissor.hi, c->test.lo, nd);
+    if (kh1_ndt_cur) kh1_ndt[KH1_NDT_GSMEM] += kh1_ndt_clock() - t0;
     return p;
 }
 u32 kh1_gs_native(u32 nv) { return gs_native_n(nv, nv > 2 ? nv - 2 : 0, 1); }
@@ -747,6 +757,8 @@ int kh1_gs_nat_pooled;
 u32 kh1_gs_nat_free;
 void (*kh1_gs_nat_done)(u32 free);
 int (*kh1_gs_nat_direct)(u32 prim, u32 prog, const u32 *p, u32 nqw, u32 free);
+void (*kh1_gs_nat_rows)(const u32 *rows, u32 nq);
+int kh1_gs_nat_rowsref;
 int (*kh1_gs_nat_chain)(int what, u32 prim, u32 prog, const u32 *refs, u32 n, u32 slot, u32 id);
 
 u32 kh1_gs_native_run(const u32 *d, int bulk) {
@@ -800,7 +812,11 @@ u32 kh1_gs_native_run(const u32 *d, int bulk) {
  * none of the payload.  The same writes and counts as kh1_gs_native_run's bulk for such a payload: one PRIM write
  * when the first record has a PRE, then one gs_native_n.  The PRIM the records are drawn in */
 u32 kh1_gs_native_sum(int pre, u32 prim, u32 kicks, u32 nd, u32 nrec) {
-    if (pre) kh1_gs_write(0x00, prim, 0);
+    if (pre) {
+        u32 t0 = kh1_ndt_cur ? kh1_ndt_clock() : 0;
+        kh1_gs_write(0x00, prim, 0);
+        if (kh1_ndt_cur) kh1_ndt[KH1_NDT_PRIM] += kh1_ndt_clock() - t0;
+    }
     return gs_native_n(kicks, nd, nrec);
 }
 
