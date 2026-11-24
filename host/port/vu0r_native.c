@@ -1466,7 +1466,7 @@ u32 kh1_vu0rn_ab0e0_cmds[8], kh1_vu0rn_ab0e0_prims;
                 SQ(vb + VS - 16, v4_mrg(1, v4_words(0, 0, 0, 0), v15));                                                \
                 SQ(vb + 2 * VS - 16, v4_mrg(1, v4_words(0, 0, 0, 0), v16));                                            \
                 SQ(vb + 3 * VS - 16, v4_mrg(1, v4_words(0, 0, 0, 0), v17));                                           \
-                z_ = PlatVu0Bits(v4_z(v15)) + PlatVu0Bits(v4_z(v16)) + PlatVu0Bits(v4_z(v17));                          \
+                z_ = PlatVu0Bits(v4_z(v15)) + PlatVu0Bits(v4_z(v16)) + PlatVu0Bits(v4_z(v17));                         \
                 if (NV == 4) {                                                                                         \
                     v18 = v4_mrg(14, v4_ftoi(v18, 4), v18);                                                            \
                     SQ(vb + 4 * VS - 16, v4_mrg(1, v4_words(0, 0, 0, 0), v18));                                        \
@@ -1489,7 +1489,7 @@ u32 kh1_vu0rn_ab0e0_cmds[8], kh1_vu0rn_ab0e0_prims;
                     /* the depth (pdivw), the ordering table's entry, its tail linked to where the packet will land */ \
                     s32 d_ = (s32)z_ / (s32)(DIV);                                                                     \
                     u32 e_, tl_;                                                                                       \
-                    if (KH1_VU0RN_BREAK == 10) d_ = (s32)z_ / (s32)(DIV + 1);                                          \
+                    if (KH1_VU0RN_BREAK == 10) d_ += 1;                                                                \
                     e_ = LW(s3 + 384) + ((u32)(d_ < 0 ? 0 : d_ > 255 ? 255 : d_) << 4);                                \
                     SW(s3 + 576 + (t6 << 2), e_);                                                                      \
                     tl_ = vr_hlw(e_ + 8);                                                                              \
