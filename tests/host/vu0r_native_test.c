@@ -322,6 +322,8 @@ static void gen_b3870(int wild, u32 *a0, u32 *a1) {
         flags |= 0x40;
     if (rnd() % 4 == 0)
         flags |= 0x20;
+    if (ab0_mode && rnd() % 2) /* (ab0e0 saves the flags word sign-extended: the top bit sometimes set) */
+        flags |= 0x80000000u;
     if (b38_only6) {
         flags &= ~0x440u;
         if (rnd() % 2) flags |= 0x20; else nn = 0;
