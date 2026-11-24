@@ -31,7 +31,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     }
   ],
-  "last_good": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
+  "last_good": "1e08c2a46ff017f6a31bd2fd997b09d88375df1a",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -392,32 +392,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": {
-    "kind": "batch",
-    "issue": 0,
-    "step": 1,
+    "kind": "gate",
+    "issue": 328,
+    "step": 2,
     "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-71.log",
-    "started_at": "2026-11-24T16:33:26Z"
+    "out": "/Users/shayvandam/Projects/kh1-vita-issue-328.gate.log",
+    "started_at": "2026-11-24T17:20:59Z"
   },
-  "batch": {
-    "n": 71,
-    "lane": 7,
-    "branch": "batch/71",
-    "base": "52c991cb8de0152edeb77ac8d35e205e917102d5",
-    "issues": [
-      311,
-      322,
-      332,
-      295
-    ],
-    "merges": [
-      "e9532e137c0bd2da3d7f774bd118944534ae9ecb",
-      "bc1117ab2dbf943ee45bbdf41a4f5f6482c08fc6",
-      "a84b57bf311007e34ec1b3466e7968afaf92c7e0",
-      "fab4f3288c34bf3afbc086392b2c79b754908dcc"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -485,8 +467,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-70",
-        "commit": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-71",
+        "commit": "1e08c2a46ff017f6a31bd2fd997b09d88375df1a"
       }
     }
   },
@@ -631,3 +613,4 @@ continue.
 - 2026-11-24 16:18 vita 7: #332 reported done (lib 763: script library entry past the decomp's array; sceneskip.c dispatcher); waits for the gate slot (#322 gate on testlock). Filed #338 (over-read audit, p2), #339, #340 (needs-owner: decomp). Vita3K: none.
 - 2026-11-24 16:22 vita 7: #295 reported (Part 2 exact, gumfast=24; full Part 1 dropped: est 5-15 ms, low value); filed #341 (6c unpacks, ~153 ms). All 4 workers reported; gate queue #322 (running), #332, #295, then #328 (main.c patch). pick empty until they merge into batch 71. Vita3K: none.
 - 2026-11-24 16:33 vita 7: #332 and #295 gated PASS into batch 71 (now #311 #322 #332 #295); pool drained, batch 71 testing (build + 10 routes + perf). #328 waits for the batch (its main.c patch overlaps #295's). Vita3K: none yet.
+- 2026-11-24 17:21 vita 7: batch 71 (#311 #322 #332 #295) PASS and merged (1e08c2a4, VPK 0.8.283): 10 routes exit 0, no counter worse (tt event attr -3.8%, dc library draws -3%); new paths seen in logs (over-31-bones 0, natobj13 up to 1,131/window, ab0e0 native in di/tt/tt2, gumfast check 0 differ); baseline + last_good = batch-71. Closed #311 #322 #332 #295. #328: main.c patch applied, gating. Vita3K: none.
