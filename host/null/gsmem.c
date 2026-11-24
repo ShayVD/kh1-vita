@@ -4079,6 +4079,59 @@ int kh1_gsmem_snap_read_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32
     return rect_in(snap_vm, SPLIT_SNAP, cx, ry, psm, bp, bw, x0, y0, w, h, out, stride);
 }
 
+/* #328 (vitagl.c gsreadsrc=, docs/target-uploads.md "Readers answered from sources"): the copy's readers answered from
+ * the sources its notes name, the copy neither read nor written (a note stays a note: no snp_put).  Reader's thread,
+ * between takes, as the readers above.  Nothing here changes what the copy holds or what a take does.
+ * Block b's 256 bytes decoded from its note into out, as snp_put would leave them in the copy: 1, or 0 when the copy
+ * holds b's bytes itself (a page copied from GS memory, or a note a reader already decoded) */
+int kh1_gsmem_snap_src_block(u32 b, u32 *out) {
+    b &= 16383;
+    if (!snp_n || !snp_src[b]) return 0;
+    snp_decode((u8 *)out, snp_psm[b], snp_src[b], snp_st[b]);
+    return 1;
+}
+/* kh1_gsmem_snap_read_rect's answer from the notes alone: 0 when every block the rectangle lies in is noted in the PSM
+ * it is read in (CT32, T8 or T4: a source bound in the format the reader reads, its pixels the source's rows) and out
+ * holds the texels as read_rect gives them; nonzero when one is not or the rectangle does not start at a block's corner
+ * (out may then be written in part: the caller reads the copy).  Within a block a pixel's place depends on the PSM alone,
+ * so each block's note (its top left pixel in the source) gives its rows whatever the buffer widths */
+int kh1_gsmem_snap_src_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride) {
+    u32 lg = kb_lg(psm), bwid, bhgt, bx, by, x, y, b, rw, rh, st;
+    const u8 *s;
+    u32 *o;
+    if (!snp_n || !lg || psm == KH1_PSMZ32 || !w || !h || x0 + w > 2048 || y0 + h > 2048) return 1;
+    bwid = blk_w(psm);
+    bhgt = blk_h(psm);
+    if (x0 % bwid || y0 % bhgt) return 1;
+    for (by = 0; by < h; by += bhgt)
+        for (bx = 0; bx < w; bx += bwid) {
+            b = kh1_gsmem_addr(psm, bp, bw, x0 + bx, y0 + by) >> lg & 16383;
+            if (!snp_src[b] || snp_psm[b] != psm) return 1;
+        }
+    for (by = 0; by < h; by += bhgt)
+        for (bx = 0; bx < w; bx += bwid) {
+            b = kh1_gsmem_addr(psm, bp, bw, x0 + bx, y0 + by) >> lg & 16383;
+            s = snp_src[b];
+            st = snp_st[b];
+            rw = w - bx < bwid ? w - bx : bwid;
+            rh = h - by < bhgt ? h - by : bhgt;
+            o = out + by * stride + bx;
+            for (y = 0; y < rh; y++, o += stride, s += st)
+                switch (psm) {
+                case KH1_PSMT8:
+                    for (x = 0; x < rw; x++) o[x] = s[x];
+                    break;
+                case KH1_PSMT4:
+                    for (x = 0; x < rw; x++) o[x] = s[x >> 1] >> (x & 1) * 4 & 15;
+                    break;
+                default:
+                    __builtin_memcpy(o, s, rw * 4);
+                    break;
+                }
+        }
+    return 0;
+}
+
 /* kh1_gsmem_tex_stamp's answer (the newest stamp of the pages the texels lie in), from the copy */
 u32 kh1_gsmem_snap_tex_stamp(u32 lo, u32 hi) {
     u32 tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, psm = lo >> 20 & 63, tw = lo >> 26 & 15;
