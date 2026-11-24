@@ -10,7 +10,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "game": "kh1",
   "phase": 5,
   "workers": [],
-  "last_good": "1e08c2a46ff017f6a31bd2fd997b09d88375df1a",
+  "last_good": "6bea8072cc070c2d403435b456bfea02f818eb56",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -191,6 +191,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "tt event, natobj13=2 vs 1, shots in the arrival event",
       "read": "[O4] over-31-bones and natobj13 refused bones read 0; pictures equal",
       "status": "owed"
+    },
+    {
+      "issue": 313,
+      "what": "bowe=3",
+      "ab": "di3 cutscene and tt event, bowe=3 vs 2",
+      "read": "game thread ms a window, pictures/s",
+      "status": "owed"
+    },
+    {
+      "issue": 328,
+      "what": "gsreadsrc=1",
+      "ab": "dc courtyard and tt event, gsreadsrc=1 vs 0",
+      "read": "GPU thread submit ms, gsreads line",
+      "status": "owed"
     }
   ],
   "owner_decisions": [
@@ -370,29 +384,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 0,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-72.log",
-    "started_at": "2026-11-24T18:20:50Z"
-  },
-  "batch": {
-    "n": 72,
-    "lane": 7,
-    "branch": "batch/72",
-    "base": "2be7d2213102e3255c8065eb6f83fca43e2f6a0a",
-    "issues": [
-      328,
-      313
-    ],
-    "merges": [
-      "0a458cf248a484f88008325e6ba4b7af0b31a7b2",
-      "23e5ebe94d2ea779dd337c2073dd017b8659612c"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -460,8 +453,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-71",
-        "commit": "1e08c2a46ff017f6a31bd2fd997b09d88375df1a"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-72",
+        "commit": "6bea8072cc070c2d403435b456bfea02f818eb56"
       }
     }
   },
@@ -610,3 +603,4 @@ continue.
 - 2026-11-24 17:21 vita 7: started #313 (bowe=3, p1). Filed #342 (split host/vita/main.c, p1 refactor: hot file holding 8 issues). #328 gating. Vita3K: none.
 - 2026-11-24 17:23 vita 7: #328 gated PASS (main.c patch applied) into batch 72. #313 running. Vita3K: none.
 - 2026-11-24 18:20 vita 7: #313 reported done (bowe=3: di3scene host programs 76,271 -> 5, 0 digests differ); main.c patch applied (coordinator bent 'wait for batch': 2-line key fix, gate showed no collision); gated PASS into batch 72 (#328 #313), testing. Filed #343 (island's 1,357 programs). Vita3K: none.
+- 2026-11-24 19:15 vita 7: batch 72 (#328 #313) PASS and merged (6bea8072, VPK 0.8.284): 10 routes exit 0, vu1.runs di3 -44%, dc library -20%, tt -7%; gpu.gsreads new. Baseline + last_good = batch-72. Closed #328 #313. Vita3K: none.
