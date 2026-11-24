@@ -37,6 +37,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tools/host/census.py"
       ],
       "attempt": 1
+    },
+    {
+      "issue": 304,
+      "branch": "auto/304-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-304",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-304.pids",
+      "started_at": "2026-11-24T03:20:26Z",
+      "files": [
+        "host/port/texcache.c",
+        "host/null/gsmem.c"
+      ],
+      "attempt": 1
     }
   ],
   "last_good": "5d704171acc7a6e62e5a55f5ff4faa0b33600dbd",
