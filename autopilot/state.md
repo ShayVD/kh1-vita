@@ -24,7 +24,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "host/null/main.c"
       ],
-      "agent": "a8215a07db3a4ac91"
+      "agent": "a8215a07db3a4ac91",
+      "last_commit_at": "2026-11-24T14:32:46+00:00"
     },
     {
       "issue": 328,
@@ -38,7 +39,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/pipes.c",
         "docs/target-uploads.md"
       ],
-      "agent": "a998d3be2ec73cf42"
+      "agent": "a998d3be2ec73cf42",
+      "last_commit_at": "2026-11-24T15:12:03+00:00"
     },
     {
       "issue": 322,
@@ -52,7 +54,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/vu0r_fast.c",
         "tests/host/vu0r_native_test.c"
       ],
-      "agent": "a9fe8093c661ba99a"
+      "agent": "a9fe8093c661ba99a",
+      "last_commit_at": "2026-11-24T15:10:13+00:00"
     },
     {
       "issue": 332,
