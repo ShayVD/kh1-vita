@@ -415,7 +415,9 @@
  *                             the GS queue of their own (docs/native-plan.md "Stage 6: renderer B's header and program
  *                             sends natively"); 2: the check mode, each run natively as a dry pass, then walked, the
  *                             kicks and the VU1 state compared (the log's natbsend= line counts the sends that differ)
- *       bowe=2                the default: renderer B's header and program sends owed (docs/dma-vif-native.md step
+ *       bowe=3                the default (#313): as 2, and P13's (skinned parts') program chains owed too when natobj
+ *                             draws them (natobj=2, natobj13); 2 the fallback: P13's programs run on the VU at their send
+ *       bowe=2                renderer B's header and program sends owed (docs/dma-vif-native.md step
  *                             3): not run on VIF1 / VU1, their PATH1 mark (and P10's one kick) put in place, natobj's
  *                             key taken from the header's data; replayed only before a B mesh chain that is walked,
  *                             other VIF1 sends get only the parts' VU effects back (host GS digests 0 of 140 against
@@ -5665,7 +5667,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "zlift") == 0) { extern int kh1_vertex_zlift; kh1_vertex_zlift = atoi(v) ? 1 : 0; } /* 2026-11-12 */
     else if (strcmp(line, "hudmemo") == 0) { extern int kh1_dma_hudmemo; kh1_dma_hudmemo = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "bcall") == 0) { extern int kh1_dma_bcall; kh1_dma_bcall = atoi(v) ? 1 : 0; } /* 2026-11-19, step 3 */
-    else if (strcmp(line, "bowe") == 0) { extern int kh1_dma_bowe; kh1_dma_bowe = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; } /* 2026-11-19, step 3 */
+    else if (strcmp(line, "bowe") == 0) { extern int kh1_dma_bowe; kh1_dma_bowe = atoi(v) >= 3 ? 3 : atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; } /* 2026-11-19, step 3; 3: #313 */
     else if (strcmp(line, "natbsend") == 0) { extern int kh1_dma_natbsend; kh1_dma_natbsend = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; } /* 2026-11-11, stage 6 */
     else if (strcmp(line, "natonehash") == 0) kh1_vu1_bd_hashn = atoi(v) > 0 ? atoi(v) : 1;           /* 2026-11-11 */
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);
