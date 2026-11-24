@@ -9,7 +9,7 @@
 #ifndef VPK_PERFCOUNT_H
 #define VPK_PERFCOUNT_H
 
-#define VPK_PC_MAX 32     /* counters */
+#define VPK_PC_MAX 64     /* counters */
 #define VPK_PC_NAME_MAX 23 /* characters in a name: letters, digits, '_' and '.' */
 
 typedef struct VpkPerfcountConfig {
