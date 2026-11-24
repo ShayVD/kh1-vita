@@ -10,10 +10,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "game": "kh1",
   "phase": 8,
   "workers": [],
-  "last_good": "a9b8bdbcfabfca4376a19818c083f21129673af0",
+  "last_good": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-69",
-    "commit": "a9b8bdbcfabfca4376a19818c083f21129673af0"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-70",
+    "commit": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d"
   },
   "hardware_runs": [
     {
