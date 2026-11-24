@@ -515,7 +515,11 @@
  *                             every code word compared; 0 off (#280's replay call by call; the A/B switch); 2 the check
  *                             mode (every code word compared, and the comparisons the rule would have left out counted;
  *                             with gumcall=2 the one call's replay is checked against the walk; dmawalk.c
- *                             kh1_dma_gumfast)
+ *                             kh1_dma_gumfast).  N is the low 4 bits; + 16 (the default is gumfast=24): each replayed
+ *                             batch keeps its gumhash key slot and gumknown verdict slot on the chain's record, so its
+ *                             run goes from its key straight to them and reads the routine slots no held unpack writes
+ *                             from VU memory directly (gumfast=8 the path before it); + 64 that one's check mode (the
+ *                             lookups made too, compared and used; vu1_draw.h kh1_vu1_gm_n)
  *       gumhand=0             #249: every natgummivb hit's matrices made whole (as before); 1, the default: a hit's
  *                             matrices 0 and 1 kept from the hit before when vf01-12 did not change, each colour block
  *                             when its multiplier's qword did not either, and gumhome's memcmps skipped for a hit whose
@@ -3163,6 +3167,17 @@ static int watchdog(SceSize args, void *argp) {
                              "check mode: %u kept compared, %u differ\n", kh1_dma_gumfast, fd[4], fd[0], fd[1], fd[2], fd[3]);
                     memcpy(f0, kh1_dma_gf_n, sizeof f0);
                 }
+                { /* #295 part 2 (gumfast bit 16): the replayed batches' slots on their records */
+                    extern u32 kh1_vu1_gm_n[7];
+                    static u32 m0[7];
+                    u32 md[7], q;
+                    for (q = 0; q < 7; q++) md[q] = kh1_vu1_gm_n[q] - m0[q];
+                    if (md[0] + md[1])
+                        vlog("kh1-vita: gumfast records: %u batches found their key slot on the record (%u keyed anew), "
+                             "%u their verdict slot, %u routine slots read straight; check mode: %u compared, %u differ; "
+                             "pool full %u\n", md[0], md[1], md[2], md[3], md[4], md[5], md[6]);
+                    memcpy(m0, kh1_vu1_gm_n, sizeof m0);
+                }
                 { /* #278 (docs/tt-room10-walks.md "#278"; gumhash=): a known Gummi batch's hash kept between full ones */
                     extern int kh1_vu1_gumhash;
                     extern u32 kh1_vu1_ghash_n[8];
@@ -5570,7 +5585,8 @@ static void config_key(char *line, char *v, void *user) {
         extern int kh1_dma_gumcall;
         kh1_dma_gumcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
     }
-    else if (strcmp(line, "gumfast") == 0) { /* #295: gumcall stage 2, code words 1 frame in N (0 off, 1 every frame, 2 check) */
+    else if (strcmp(line, "gumfast") == 0) { /* #295: gumcall stage 2, code words 1 frame in N (low 4 bits: 0 off, 1 every
+                                                * frame, 2 check), + 16 the batches' slots on the record, + 64 its check */
         extern int kh1_dma_gumfast;
         kh1_dma_gumfast = atoi(v) < 0 ? 0 : atoi(v);
     }

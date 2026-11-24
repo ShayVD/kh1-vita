@@ -192,6 +192,127 @@ static void plan_part(u8 *d, u32 chain) {
  * registers the last run leaves (the slots, vi06, vi08, vi09) against the mesh's own account of them */
 static u64 sk_parts, sk_ok, sk_no[9], sk_verts, sk_tris, sk_bonechk, sk_form[6], sk_end;
 static u32 vmem[DATA_QW][4];
+
+/* 2026-11-24 (#311): every skinned mesh's vertices against the records read by P13's rule here (natobj.h: an index
+ * 0-2 the slot's last op 0 (w 0) bone, 0x100 + n the palette entry n qwords after the base (w 1), which loads slot 2),
+ * all of a vertex's bones: each of its first 4 (or 5) slots the record's bone and position (a lone bone of weight w
+ * != 1 divided by it); a vertex of more than 5 bones's fifth slot a merged one (natobj.c NO_SK_MERGE) whose bones and
+ * positions are the record's 5th on, its position (0, 0, 0, 1).  Then the sum the shader forms (each slot's matrix
+ * times its position, the merged slot's matrix natobj.c no_sk_mergemat's) against the sum of every bone's matrix
+ * times its pre-weighted position (P13's before its divide), with well-conditioned matrices (rb): a part's picture
+ * against its chain's.  On the parts of up to 5 bones this checks the walk here against nd13_core's (skin_part) */
+static f32 rb[1024][16];
+static u64 sw_verts, sw_bad, sw_mg_parts, sw_mg_verts, sw_mg_slots, sw_sum, sw_old;
+static f32 sw_maxerr;
+static void sk_walk_check(u32 chain, const KH1NatObjSkMesh *m, const u8 *sv) {
+    u32 i, j, b, t = 0, bad = 0, mg = 0;
+    s32 sb[3] = { -1, -1, -1 };
+    for (i = 0; i < part.n; i++) {
+        const u8 *b0 = (const u8 *)part.pk[i].rec, *p = b0, *end = b0 + part.pk[i].nq * 16;
+        s32 c6 = -1, o8 = -1, lane = 0;
+        while (p < end) {
+            u32 op = rd(p, 0) & 0xFFFF, q = (u32)(p - b0) / 16;
+            if (op == 0) {
+                u32 w = rd(p, 12) & 0xFFFF, z = rd(p, 8) & 0xFFFF;
+                if (w == 0) sb[z == 0 ? 0 : z == 1 ? 1 : 2] = (s32)(rd(p, 4) & 1023);
+                else if (w == 1) c6 = (s32)q;
+                p += 128;
+                continue;
+            }
+            if (op == 2) {
+                o8 = (s32)q + 1;
+                lane = 0;
+                p += rd(p, 4);
+                continue;
+            }
+            if (op != 1) break;
+            {
+                u32 nv = rd(p, 8) & 0xFFFF;
+                const u8 *v = p + 32;
+                for (j = 0; j < nv; j++, t++) {
+                    u32 k = rd(v, 12) & 0xFFFF, gg = 0, mi[5], ke = k > 5 ? 5 : k, slot[5];
+                    s32 bn[8];
+                    u32 pw[8][4];
+                    KH1GpuVertSk5 e;
+                    for (b = 0; b < k && b < 8; b++) {
+                        u32 ix = rd(b0, (u32)o8 * 16 + (u32)lane * 4) & 0xFFFF;
+                        if (lane == 3) { o8++; lane = 0; }
+                        else lane++;
+                        if (ix >= 0x100) { /* (a palette entry: its op 0 record's bone, into slot 2) */
+                            const u8 *r = b0 + ((u32)c6 + ix - 0x100) * 16;
+                            sb[2] = (s32)(rd(r, 4) & 1023);
+                            bn[b] = sb[2];
+                        } else
+                            bn[b] = sb[ix == 0 ? 0 : ix == 1 ? 1 : 2];
+                        memcpy(pw[b], v + 16 * (1 + b), 16);
+                    }
+                    if (k == 1 && pw[0][3] != 0x3F800000u) {
+                        f32 d = sk_fin(pw[0][3]);
+                        for (b = 0; b < 3; b++) pw[0][b] = sk_fo(sk_fin(pw[0][b]) / d);
+                        pw[0][3] = 0x3F800000u;
+                    }
+                    memset(&e, 0, sizeof e);
+                    memcpy(&e, sv + t * m->vs, m->vs);
+                    while (gg + 1 < m->ng && t >= m->g_v0[gg + 1]) gg++;
+                    mi[0] = e.mi & 0x3F, mi[1] = e.mi2, mi[2] = m->fm == 1 ? 0 : e.mi3, mi[3] = m->fm == 1 ? 0 : e.mi4;
+                    mi[4] = m->fm == KH1_NAT_SK5 ? e.mi5 : 0;
+                    if (k > 8 || t >= m->nv || ke > (m->fm == KH1_NAT_SK5 ? 5u : m->fm == 2 ? 4u : 2u)) { bad++; v += (k + 2) * 16; continue; }
+                    for (b = 0; b < ke; b++) {
+                        u32 lm = mi[b] - 1;
+                        const u32 *pos = b == 0 ? (const u32 *)&e.x : b == 1 ? (const u32 *)&e.x2 : b == 2 ? (const u32 *)&e.x3
+                                       : b == 3 ? (const u32 *)&e.x4 : (const u32 *)&e.x5;
+                        if (lm >= m->g_b0[gg + 1] - m->g_b0[gg]) { bad++; slot[b] = 0; continue; }
+                        slot[b] = (u32)m->bone[m->g_b0[gg] + lm];
+                        if (b == 4 && k > 5) { /* the merged slot */
+                            const NoSkMerge *g = slot[4] >= NO_SK_MERGE && slot[4] - NO_SK_MERGE < no_sk_nmg ? &no_sk_mg[slot[4] - NO_SK_MERGE] : 0;
+                            u32 c;
+                            if (!g || g->n != k - 4 || pos[0] || pos[1] || pos[2] || pos[3] != 0x3F800000u) { bad++; continue; }
+                            for (c = 0; c < g->n; c++)
+                                if (g->bone[c] != bn[4 + c] || memcmp(g->pos[c], pw[4 + c], 16)) bad++;
+                            mg++;
+                            continue;
+                        }
+                        if (slot[b] != (u32)bn[b] || memcmp(pos, pw[b], 16)) bad++;
+                    }
+                    if (k > 5) { /* the sums: the shader's (4 slots and the merged one) against every bone's */
+                        f32 sr[4] = { 0, 0, 0, 0 }, sm[4] = { 0, 0, 0, 0 }, err;
+                        u32 mm[4][4], c;
+                        for (b = 0; b < k; b++)
+                            for (c = 0; c < 4; c++)
+                                sr[c] += rb[bn[b]][c] * sk_fin(pw[b][0]) + rb[bn[b]][4 + c] * sk_fin(pw[b][1]) +
+                                         rb[bn[b]][8 + c] * sk_fin(pw[b][2]) + rb[bn[b]][12 + c] * sk_fin(pw[b][3]);
+                        for (b = 0; b < 4; b++)
+                            for (c = 0; c < 4; c++)
+                                sm[c] += rb[bn[b]][c] * sk_fin(pw[b][0]) + rb[bn[b]][4 + c] * sk_fin(pw[b][1]) +
+                                         rb[bn[b]][8 + c] * sk_fin(pw[b][2]) + rb[bn[b]][12 + c] * sk_fin(pw[b][3]);
+                        if (slot[4] >= NO_SK_MERGE && slot[4] - NO_SK_MERGE < no_sk_nmg) {
+                            no_sk_mergemat(&no_sk_mg[slot[4] - NO_SK_MERGE], (u32)(unsigned long)rb, 0, 64, mm);
+                            for (c = 0; c < 4; c++) sm[c] += sk_fin(mm[3][c]); /* (x (0, 0, 0, 1)) */
+                        }
+                        for (c = 0; c < 4; c++) {
+                            err = sr[c] - sm[c];
+                            if (err < 0) err = -err;
+                            if (err > sw_maxerr) sw_maxerr = err;
+                            if (err > 1e-5f * (1.0f + (sr[c] < 0 ? -sr[c] : sr[c]))) bad++;
+                        }
+                        sw_sum++;
+                    }
+                    v += (k + 2) * 16;
+                }
+                p += rd(p, 4);
+            }
+        }
+    }
+    CHECK(t == m->nv, "chain %#x: the walk %u skinned vertices, the mesh %u", chain, t, m->nv);
+    CHECK(!bad, "chain %#x: %u skinned vertices' bones, positions or sums differ from the records'", chain, bad);
+    sw_verts += t;
+    sw_bad += bad;
+    if (mg) {
+        sw_mg_parts++;
+        sw_mg_verts += mg;
+        sw_mg_slots += no_sk_nmg;
+    }
+}
 static void skin_part(u8 *d, u32 chain) {
     static u8 sv[65536 * 104];
     static u16 six[3 * 65536];
@@ -222,6 +343,27 @@ static void skin_part(u8 *d, u32 chain) {
     if (r != KH1_NATOBJ_SK_OK) {
         sk_no[r < 9 ? r : 8]++;
         CHECK(r != KH1_NATOBJ_SK_ROOM && r != KH1_NATOBJ_SK_RECORD, "chain %#x: skinned mesh stopped (%u)", chain, r);
+        return;
+    }
+    sk_walk_check(chain, &m, sv);
+    if (m.maxb > KH1_NAT_ALLB_BONES) { /* (#311: a merged part; P13's all-bones parse stops at 5 bones, so the walk above
+                                        * is its check; natobj13=1, the old path, refuses it for its bones) */
+        static u8 sv1[65536 * 104];
+        static u16 six1[3 * 65536];
+        KH1NatObjSkMesh m1;
+        m1.v = sv1;
+        m1.ix = six1;
+        m1.vcap = 65536;
+        m1.icap = 3 * 65536;
+        kh1_natobj_p13 = 1;
+        r = kh1_natobj_skmesh(&part, 0x80808080u, 0x40, 0, &m1);
+        kh1_natobj_p13 = 2;
+        CHECK(r == KH1_NATOBJ_SK_BONES, "chain %#x: natobj13=1 built a part of %u bones a vertex (%u)", chain, m.maxb, r);
+        sw_old += r == KH1_NATOBJ_SK_BONES;
+        sk_ok++;
+        sk_verts += m.nv;
+        sk_tris += m.ni / 3;
+        sk_form[m.fm < 6 ? m.fm : 0]++;
         return;
     }
     memset(&x, 0, sizeof x);
@@ -333,7 +475,7 @@ static void one_part(const u8 *d, u32 chain, u32 g) {
  * shadow mode twice (read, then found), each part's chain then as natone would report it (its packet count, P18) and
  * once with another count */
 static u8 sh_tab[0x10 + 16 * 256] __attribute__((aligned(16)));
-static u64 d_tried, d_built, d_gate, d_bones, d_no[8], d_pay, d_sk;
+static u64 d_tried, d_built, d_gate, d_bones, d_no[8], d_pay, d_sk, d_mg;
 static u64 sh_parts, sh_ok;
 static void shadow_table(const u8 *d, u32 t, u32 np) {
     KH1NatObjStats a = kh1_natobj_stats, b;
@@ -403,7 +545,23 @@ static void shadow_table(const u8 *d, u32 t, u32 np) {
                 bad |= KH1_NAT_VB_SK(no_pay[2][3]) != (sh_tab[0x10 + 16 * i + 2] & 1 ? m->fm : 3u) || !(no_pay[2][3] & KH1_NAT_VB);
                 if (sh_tab[0x10 + 16 * i + 2] & 1) d_sk++;
                 for (k = 0; k < nb0; k++) {
-                    const u8 *want = xy ? (const u8 *)bones + (u32)m->bone[k] * 64 : (const u8 *)bones[m->bone[k]];
+                    const u8 *want = xy ? (const u8 *)bones + (u32)m->bone[k] * 64 : (const u8 *)bones[m->bone[k] & 1023];
+                    if ((u32)m->bone[k] >= NO_SK_MERGE) { /* (#311: a merged slot: 0 0 0 and the sum of its bones) */
+                        const NoSkMerge *g = &no_mg[m->mg0 + (u32)m->bone[k] - NO_SK_MERGE];
+                        f32 c[4] = { 0, 0, 0, 0 }, got;
+                        u32 a, cc;
+                        for (a = 0; a < g->n; a++)
+                            for (cc = 0; cc < 4; cc++)
+                                c[cc] += bones[g->bone[a]][cc] * sk_fin(g->pos[a][0]) + bones[g->bone[a]][4 + cc] * sk_fin(g->pos[a][1]) +
+                                         bones[g->bone[a]][8 + cc] * sk_fin(g->pos[a][2]) + bones[g->bone[a]][12 + cc] * sk_fin(g->pos[a][3]);
+                        bad |= memcmp(no_pay[8 + k * 4], z, 48) != 0;
+                        for (cc = 0; cc < 4; cc++) {
+                            got = sk_fin(no_pay[11 + k * 4][cc]) - c[cc];
+                            bad |= (got < 0 ? -got : got) > 1e-5f * (1.0f + (c[cc] < 0 ? -c[cc] : c[cc]));
+                        }
+                        d_mg++;
+                        continue;
+                    }
                     if (kh1_natobj_pack) { /* (one a bone, a zero matrix after the last) */
                         bad |= memcmp(no_pay[8 + k * 4], want, 64) != 0;
                         continue;
@@ -480,6 +638,14 @@ int main(int argc, char **argv) {
     u32 b, k;
     for (b = 0; b < 1024; b++) /* (each bone's words its own) */
         for (k = 0; k < 32; k++) bones[b][k] = (f32)(b * 64 + k + 1);
+    { /* (#311: sk_walk_check's matrices, each entry in -1 .. 1) */
+        u32 x = 12345;
+        for (b = 0; b < 1024; b++)
+            for (k = 0; k < 16; k++) {
+                x = x * 1103515245u + 12345u;
+                rb[b][k] = (f32)((s32)(x >> 8 & 0xFFFF) - 0x8000) / 32768.0f;
+            }
+    }
     for (a = 1; a < argc; a++) model_file(argv[a]);
     printf("natobj_test: %d files, %llu chunks, %llu parts (%llu skinned, %llu xyz-only), %llu packets; records op0 %llu op1 "
            "%llu op2 %llu, %llu vertices\n", argc - 1, (unsigned long long)nchunk, (unsigned long long)nparts,
@@ -521,6 +687,12 @@ int main(int argc, char **argv) {
            (unsigned long long)sk_form[2], (unsigned long long)sk_form[5], (unsigned long long)sk_end,
            (unsigned long long)sk_no[1], (unsigned long long)sk_no[2], (unsigned long long)sk_no[3], (unsigned long long)sk_no[4],
            (unsigned long long)sk_no[5], (unsigned long long)sk_no[6], (unsigned long long)sk_no[7], (unsigned long long)sk_no[8]);
+    printf("natobj_test: natobj13 walk (#311): %llu skinned vertices against their records, %llu differ; %llu parts with "
+           "vertices of over 5 bones drawn through a merged slot (%llu vertices, %llu slots; natobj13=1 refuses %llu), "
+           "%llu sums checked (largest difference %g); %llu merged slots in payloads\n", (unsigned long long)sw_verts,
+           (unsigned long long)sw_bad, (unsigned long long)sw_mg_parts, (unsigned long long)sw_mg_verts,
+           (unsigned long long)sw_mg_slots, (unsigned long long)sw_old, (unsigned long long)sw_sum, (double)sw_maxerr,
+           (unsigned long long)d_mg);
     printf("natobj_test: %u checks, %u failed\n", checks, fails);
     printf(fails ? "natobj_test: FAIL\n" : "natobj_test: PASS\n");
     return fails != 0;

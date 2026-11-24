@@ -122,6 +122,16 @@ static int plan(struct drv *d) {
     return n;
 }
 
+/* Issue 332: an opcode outside the 32 handlers in a catch-up pass (D_0037A198 has 33 words; past them is other data):
+ * the VM's code is no script, so the pass names it and stops that VM instead of calling through that word */
+static int bad_op(VmRec *vm, s32 op) {
+    if ((u32)op < 32) return 0;
+    printf("kh1-scene: frame %lu: script opcode %d out of range: VM %p (entity %d) at pc %d, code %p: VM stopped\n",
+           kh1_host_frame(), (int)op, (void *)vm, (int)vm->x0, (int)vm->pc, (void *)vm->code);
+    vm->fl.x |= 0x100;
+    return 1;
+}
+
 /* a catch-up pass of the room script's VMs (func_001c1f80's loop, without its start of a step).  0: no more passes
  * this step; 4: the driver's task ends */
 static int catch0(void) {
@@ -160,6 +170,7 @@ static int catch0(void) {
         for (;;) {
             op = func_001c1ce8(vm->code, vm->pc);
             arg = func_001c1cf8(vm->code, vm->pc);
+            if (bad_op(vm, op)) break;
             r = D_0037A198[op](vm, arg);
             if (r & 2) vm->pc++;
             if (r & 4) break;
@@ -186,6 +197,7 @@ static int catch1(void) {
         for (;;) {
             op = func_001c1ce8(e->code, e->pc);
             arg = func_001c1cf8(e->code, e->pc);
+            if (bad_op(e, op)) break;
             r = D_0037A198[op](e, arg);
             if (r & 2) e->pc++;
             if (r & 4) break;

@@ -33,8 +33,14 @@ u32 kh1_vu0rf_func_001b3870(u32, u32);
 u32 kh1_vu0rn_func_001b3870(u32, u32);
 /* 2026-11-13 (busy-profile): func_001b6910, which runs only as the translation: its two forms against each other (the
  * NEON form's flags, vu0r_ops.h vn_flags) from b3870's inputs with opdma.c's flags for it (4 and 0x300).
- * func_001ab0e0 reads other fields than b3870's inputs give (it faults on them): the host's digests of the game's own
- * calls check it (docs/native-plan.md "Busier scenes"). */
+ * #322: func_001ab0e0 (native since then) on b3870's inputs reshaped for it (ab0_mode: types 0-7, s16 vertices, its
+ * 10 KiB block, the packet buffer at prm +52, the ordering table's tails), its channel-8 copies modelled. */
+u32 kh1_vu0r_func_001ab0e0(u32, u32);
+u32 kh1_vu0rf_func_001ab0e0(u32, u32);
+u32 kh1_vu0rn_func_001ab0e0(u32, u32);
+extern u32 kh1_vu0rn_ab0e0_cmds[8], kh1_vu0rn_ab0e0_prims;
+static int ab0_mode;
+static u32 ab0_copies, ab0_qw;
 u32 kh1_vu0r_func_001b6910(u32, u32);
 u32 kh1_vu0rf_func_001b6910(u32, u32);
 extern u32 kh1_vu0rn_b3870_cmds[9], kh1_vu0rn_b3870_tris;
@@ -100,6 +106,8 @@ static void hw_note(u32 k, u32 a, u32 v) {
     }
     hwn++;
 }
+/* channel 8 (from the scratchpad; #322's func_001ab0e0): SADR, MADR, QWC as written, a start copies at once */
+static u32 spr_sadr, spr_madr, spr_qwc;
 u32 kh1_vu0r_hw_rd(u32 a) {
     u32 v = a == 0x1000A000u ? gif_chcr & ~0x100u : a == 0x1000A030u ? gif_tadr : 0;
     hw_note(0, a, v);
@@ -125,6 +133,21 @@ void kh1_vu0r_hw_wr(u32 a, u32 v) {
         }
     } else if (a == 0x1000A030u)
         gif_tadr = v;
+    else if (a == 0x1000D080u)
+        spr_sadr = v;
+    else if (a == 0x1000D010u)
+        spr_madr = v;
+    else if (a == 0x1000D020u)
+        spr_qwc = v & 0xffff;
+    else if (a == 0x1000D000u && (v & 0x100)) {
+        u32 lo = (u32)(kh1_uptr)arena, n = spr_qwc * 16;
+        if (spr_sadr - lo <= ARENA - n && spr_madr - lo <= ARENA - n) {
+            memmove((void *)(kh1_uptr)spr_madr, (void *)(kh1_uptr)spr_sadr, n);
+            ab0_copies++, ab0_qw += spr_qwc;
+        } else
+            printf("vu0r_native_test: a channel-8 copy outside the arena (0x%08x to 0x%08x, %u qwords)\n", spr_sadr,
+                   spr_madr, spr_qwc);
+    }
 }
 
 /* one run's state: memory, PlatVu0, the channel's registers */
@@ -299,6 +322,8 @@ static void gen_b3870(int wild, u32 *a0, u32 *a1) {
         flags |= 0x40;
     if (rnd() % 4 == 0)
         flags |= 0x20;
+    if (ab0_mode && rnd() % 2) /* (ab0e0 saves the flags word sign-extended: the top bit sometimes set) */
+        flags |= 0x80000000u;
     if (b38_only6) {
         flags &= ~0x440u;
         if (rnd() % 2) flags |= 0x20; else nn = 0;
@@ -311,7 +336,7 @@ static void gen_b3870(int wild, u32 *a0, u32 *a1) {
     put16(m + 18, nv);
     put16(m + 20, nn);
     for (i = 0; i < nv; i++) {
-        if (flags & 0x400)
+        if ((flags & 0x400) && !ab0_mode)
             putv(AR(0x200) + 16 * i, wild ? fwild() : frand(-250, 250), wild ? fwild() : frand(-250, 250),
                  wild ? fwild() : frand(-250, 250), fwild());
         else {
@@ -327,7 +352,8 @@ static void gen_b3870(int wild, u32 *a0, u32 *a1) {
     c = AR(0x800);
     nc = 1 + rnd() % 4;
     for (k = 0; k < nc; k++) {
-        u32 r = rnd() % 10, ty = b38_only6 ? (rnd() % 2 ? 6 : 2) : r < 8 ? r : r == 8 ? 32 : r, n = rnd() % 14, quad, lit,
+        u32 r = ab0_mode ? rnd() % 9 : rnd() % 10, ty = b38_only6 ? (rnd() % 2 ? 6 : 2) : r < 8 ? r : ab0_mode ? 9 : r == 8 ? 32 : r,
+            n = rnd() % 14, quad, lit,
             tex, stride, idx, nrm, sto, j;
         static const u8 strides[9] = {20, 28, 32, 40, 24, 32, 40, 48, 32};
         u32 t = ty == 32 ? 8 : ty;
@@ -377,7 +403,7 @@ static void gen_b3870(int wild, u32 *a0, u32 *a1) {
     put32(prm + 36, mats + 64);
     put32(prm + 40, mats + 128);
     put32(prm + 44, mats + 192);
-    put32(prm + 52, rnd());
+    put32(prm + 52, ab0_mode ? AR(0xC000) + rnd() % 64 : rnd()); /* (ab0e0: the packet buffer) */
     put32(prm + 56, rnd() % 4 ? 0 : AR(0x200));
     put32(prm + 60, rnd() % 4 ? 0 : AR(0x500));
     put32(prm + 68, rnd() % 3 ? 0 : mats + 256);
@@ -400,7 +426,10 @@ static void gen_b3870(int wild, u32 *a0, u32 *a1) {
     D_00372EA0[0] = rnd() % 2;
     for (i = 0; i < 16; i++)
         put32((u32)(kh1_uptr)D_00372EA8 + 4 * i, AR(0x4000 + 0x4000 * (i % 2)));
-    put32(prm + 4, AR(0x4000 + 0x4000 * D_00372EA0[0]) + 0x2000);
+    put32(prm + 4, AR(0x4000 + 0x4000 * D_00372EA0[0]) + (ab0_mode ? 0x2800 : 0x2000)); /* (ab0e0's block: 10 KiB) */
+    if (ab0_mode) /* the ordering table's tails (game memory, 0x3000 + ) */
+        for (i = 0; i < 256; i++)
+            put32((u32)(kh1_uptr)D_0061EEA0 + 0x100 + 16 * i + 8, AR(0x3000 + 16 * (rnd() % 64)));
     gif_chcr = rnd();
     gif_tadr = rnd() & 1 ? 0xffffffffu : rnd();
     b38_normals = !(flags & 0x40) && nn && !(flags & 0x20);
@@ -656,6 +685,33 @@ int main(int argc, char **argv) {
                 bad++;
         }
         printf("vu0r_native_test: func_001b6910: %u cases, the translation's two forms, %u differ\n", c69, bad - bad0);
+    }
+    { /* #322: func_001ab0e0, the native function against both forms of the translation */
+        u32 ca, bad0 = bad, nrm, k, blk, p0 = kh1_vu0rn_ab0e0_prims;
+        ab0_mode = 1;
+        for (ca = 0; ca < cases && bad < 5; ca++) {
+            gen_b3870(ca & 1, &a0, &a1);
+            /* the saved s0 (+1008) is the light matrix's stack address when the model has normals (flag 0x40 off) */
+            nrm = !(*(u32 *)(kh1_uptr)a1 & 0x40) && *(s16 *)(kh1_uptr)(a0 + 20) != 0;
+            save(&in);
+            blk = *(u32 *)(kh1_uptr)((u32)(kh1_uptr)D_00372EA8 + 4 * D_00372EA0[0]) - AR(0);
+            run(0, kh1_vu0r_func_001ab0e0, &in, a0, a1, 0, &tr);
+            run(0, kh1_vu0rf_func_001ab0e0, &in, a0, a1, 0, &trf);
+            run(0, kh1_vu0rn_func_001ab0e0, &in, a0, a1, 0, &nat);
+            if (nrm)
+                for (k = 0; k < 4; k++)
+                    trf.s.m[NMEM - 1][blk + 1008 + k] = nat.s.m[NMEM - 1][blk + 1008 + k] = tr.s.m[NMEM - 1][blk + 1008 + k];
+            if (!same(&tr, &trf, "ab0e0: the translation's NEON form", ca) || !same(&tr, &nat, "ab0e0: native", ca))
+                bad++;
+        }
+        ab0_mode = 0;
+        printf("vu0r_native_test: func_001ab0e0: %u cases (commands by type %u/%u/%u/%u %u/%u/%u/%u, %u primitives "
+               "written, %u channel-8 copies of %u qwords), %u differ\n", ca, kh1_vu0rn_ab0e0_cmds[0],
+               kh1_vu0rn_ab0e0_cmds[1], kh1_vu0rn_ab0e0_cmds[2], kh1_vu0rn_ab0e0_cmds[3], kh1_vu0rn_ab0e0_cmds[4],
+               kh1_vu0rn_ab0e0_cmds[5], kh1_vu0rn_ab0e0_cmds[6], kh1_vu0rn_ab0e0_cmds[7], kh1_vu0rn_ab0e0_prims - p0,
+               ab0_copies, ab0_qw, bad - bad0);
+        if (ca >= 100 && (kh1_vu0rn_ab0e0_prims == p0 || !ab0_copies))
+            printf("vu0r_native_test: func_001ab0e0: no primitive written\n"), bad++;
     }
     printf("vu0r_native_test: func_001b3870: %u cases (commands by type %u/%u/%u/%u %u/%u/%u/%u %u, %u triangles "
            "written)\n", c, kh1_vu0rn_b3870_cmds[0], kh1_vu0rn_b3870_cmds[1], kh1_vu0rn_b3870_cmds[2],
