@@ -62,7 +62,6 @@ void func_001d8f38(void);
 void func_001dcea8(VmRec *);
 void func_001dcfd0(VmRec *);
 unsigned long kh1_host_frame(void);
-void kh1_vm_lib_fix(void); /* host/port/sceneskip.c: the script library's entry 763 (issue 332) */
 
 /* host/port/sceneskip.c: the switch, the vblanks given to the game and those dropped over the cap (the ports' vblank
  * hooks count them), the log switch and the counts of the ports' lines */
@@ -212,11 +211,9 @@ static int catch1(void) {
 }
 
 static s32 drive(struct drv *d, s32 (*driver)(void), int (*catch_up)(void)) {
-    int n, i, c;
+    int n = plan(d), i, c;
     f32 dt = D_002BBDFC;
     s32 r;
-    kh1_vm_lib_fix();
-    n = plan(d);
     if (n == 0) return driver();
     D_002BBDFC = (f32)(D_002BBE0C + 1) * D_002BBDEC * D_002BBE00; /* the step of a picture in time */
     r = driver();

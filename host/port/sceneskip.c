@@ -150,8 +150,8 @@ static void skip_log(void) {
  * r1 = 763), whether its movie was skipped or not.  Here D_0037A198[24] is pointed, once, at lib_call: the game's
  * dispatcher for 0..762, func_001dca88 for 763 (what the PS2 reads there), and for any other number a log line naming
  * the VM, its pc and its code, and that VM stopped (bit 8: the drivers pass it over) instead of a jump through a word
- * that is no library function.  Every port (this file is in every build); kh1_vm_lib_fix runs from the first pad read,
- * long before a room's script, and from the script drivers (host/ovr/scenetime.c).  Not part of the PS2 build. */
+ * that is no library function.  Every port (this file is in every build), set at the program's start (a constructor:
+ * the x86 host's run with no pad script never reads the pad).  Not part of the PS2 build. */
 #define VM_LIB_N 0x2fb /* vm_lib.c's D_003D9FE0[0x2fb] */
 s32 func_001dcad0(VmRec *vm, s32 k); /* vm_lib.c: the game's dispatcher, D_0037A198[24] */
 s32 func_001dca88(VmRec *vm);        /* vm_lib.c: the PS2's entry 763 (push func_0021add8()) */
@@ -173,13 +173,12 @@ static s32 lib_call(VmRec *vm, s32 k) {
     return 4;
 }
 
-void kh1_vm_lib_fix(void) {
+__attribute__((constructor)) static void vm_lib_fix(void) {
     if (D_0037A198[24] == func_001dcad0) D_0037A198[24] = lib_call;
 }
 
 void kh1_sceneskip_pad(u8 *data) {
     int start;
-    kh1_vm_lib_fix();
     if (armed && (D_0037A378 & 1)) free_taken_down();
     skip_log();
     if (armed && !(D_0037A378 & 1)) { /* the script (or a room load) ended the skip run */
