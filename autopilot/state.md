@@ -20,7 +20,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "third_party/vitaGL",
         "host/vita/vitagl.c"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "reported": true
     },
     {
       "issue": 292,
@@ -296,6 +297,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "date": "2026-11-24",
       "what": "#304 closed not planned: its target was already removed by #291; sigmemo passes checks but saves ~0-7 ms and reroutes all block-hash writes. Branch auto/304-1 kept locally.",
       "state": "coordinator"
+    },
+    {
+      "date": "2026-11-24",
+      "what": "#306 held: vitaGL fork branch kh1-gc-stall (b359e85) is local only; batching needs it pushed to the fork origin first. Overlaps origin/feat/DMA+VIF1 (vglunsafe). Asked the owner.",
+      "state": "asked"
     }
   ],
   "attempts": {
