@@ -389,14 +389,80 @@ def platform_flags(d, f):
     return ["-DKH1_VU1_TR", "-I" + os.path.join(ROOT, "out", "gen")]
 
 
+# #281: an override table row for an overlay's function names it as tools/host/ovlnative.py renames it (wm_00f65480 for
+# wm.x's func_00f65480).  Those are not in the game objects: link_census weakens them in the overlay's objects instead
+# (ovr_overlay below), when OVR_TOOLS is set (--ovr here; tools/vita/build.py sets its own binutils).
+OVL_OVR_RX = re.compile(r"^(?!func_)[a-z][a-z0-9_]*_00f[2-9a-d][0-9a-f]{4}$")
+OVR_TOOLS = None  # (readelf, objcopy, nm) for the overlays' overrides, or None: no overlay overrides
+
+
+def ovr_names(overlay):
+    """host/ovr/overrides.tsv's function names: the main ELF's (overlay False) or the overlays' (True)"""
+    names = []
+    for l in open(os.path.join(ROOT, "host", "ovr", "overrides.tsv")):
+        if l.strip() and not l.startswith("#"):
+            n = l.rstrip("\n").split("\t")[0]
+            if bool(OVL_OVR_RX.match(n)) == overlay:
+                names.append(n)
+    return names
+
+
+def weaken_overrides(objs, names, readelf, objcopy, nm_tool, who):
+    """Each name made weak in the one object of objs that defines it, the same code given the global name kh1c_<name>;
+    stop if a name is defined in none or several, or if an object has a clone of one (name.constprop.0, .isra, .part:
+    calls that would bypass the override)"""
+    found = {}
+    for chunk in range(0, len(objs), 200):
+        out = subprocess.run([readelf, "-sW"] + objs[chunk:chunk + 200], cwd=ROOT, capture_output=True, text=True).stdout
+        cur = None
+        for l in out.splitlines():
+            if l.startswith("File: "):
+                cur = l[6:].strip()
+                continue
+            f = l.split()
+            if len(f) == 8 and f[3] == "FUNC" and f[4] == "GLOBAL" and f[6].isdigit() and f[7] in names:
+                found.setdefault(f[7], []).append((cur, int(f[1], 16), int(f[6])))
+    for n in names:
+        if len(found.get(n, [])) != 1:
+            sys.exit("%s: override %s: defined in %d overlay objects (host/ovr/overrides.tsv)" % (who, n, len(found.get(n, []))))
+    for obj in set(f[0][0] for f in found.values()):
+        for l in subprocess.run([nm_tool, obj], cwd=ROOT, capture_output=True, text=True).stdout.splitlines():
+            f = l.split()
+            if len(f) == 3 and "." in f[2] and f[2].split(".")[0] in names:
+                sys.exit("%s: override %s: %s has a clone of it, %s (calls that bypass the override)" % (who, f[2].split(".")[0], obj, f[2]))
+    by_obj = {}
+    for n in names:
+        obj, value, ndx = found[n][0]
+        by_obj.setdefault(obj, []).append((n, value, ndx))
+    for obj, rows in by_obj.items():
+        secs = {}
+        for l in subprocess.run([readelf, "-SW", obj], cwd=ROOT, capture_output=True, text=True).stdout.splitlines():
+            m = re.match(r"\s*\[\s*(\d+)\]\s+(\S+)", l)
+            if m:
+                secs[int(m.group(1))] = m.group(2)
+        args = []
+        for n, value, ndx in rows:
+            args += ["--weaken-symbol=" + n, "--add-symbol", "kh1c_%s=%s:0x%x,global,function" % (n, secs[ndx], value)]
+        p = subprocess.run([objcopy] + args + [obj], cwd=ROOT, capture_output=True, text=True)
+        if p.returncode:
+            sys.exit("%s: objcopy %s failed: %s" % (who, obj, p.stderr))
+
+
+def ovr_overlay(ovl_objs):
+    """#281: the override table's overlay rows weakened in the overlays' objects (OVR_TOOLS set)"""
+    names = ovr_names(True)
+    if not OVR_TOOLS or not names:
+        return
+    readelf, objcopy, nm_tool = OVR_TOOLS
+    weaken_overrides(ovl_objs, names, readelf, objcopy, nm_tool, "overrides")
+    print("overrides: %d overlay functions weakened for host/ovr (%s)" % (len(names), " ".join(names)))
+
+
 def apply_overrides(results):
     """2026-11-19 (--ovr): host/ovr's override table as tools/vita/build.py applies it, so the host takes the Vita's
     overrides (the model draw's natobj hook among them): each listed game function made weak in its object, the same
     code given the global name kh1c_<name>, host/ovr's strong definition taking every call"""
-    names = []
-    for l in open(os.path.join(ROOT, "host", "ovr", "overrides.tsv")):
-        if l.strip() and not l.startswith("#"):
-            names.append(l.rstrip("\n").split("\t")[0])
+    names = ovr_names(False)
     objs = [os.path.join(OUT, p + ".o") for p, ok, _ in results if ok]
     found = {}
     for chunk in range(0, len(objs), 200):
@@ -449,6 +515,7 @@ def link_census(results, cc):
                     null_objs.append(obj)
     # the overlays whose every function has C (tools/host/ovlnative.py, include/platform/ovl.h)
     ovl_objs, _linked = ovlnative.build(cc, CFLAGS, OUT, nm)
+    ovr_overlay(ovl_objs)
     null_objs += ovl_objs
     objs = ok_objs + data_objs + null_objs
     defined = nm(objs, True)
@@ -572,7 +639,7 @@ def main():
     ap.add_argument("--out", help="output directory (default out/host, out/host-asan or out/host-init-KIND)")
     ap.add_argument("-j", type=int, default=os.cpu_count() or 4)
     a = ap.parse_args()
-    global OUT, INIT_ONLY
+    global OUT, INIT_ONLY, OVR_TOOLS
     if a.asan:
         OUT = os.path.join(ROOT, "out", "host-asan")
         CFLAGS.extend(ASAN_CFLAGS)
@@ -625,6 +692,7 @@ def main():
         print("  %5d  %s" % (len(paths), cause))
     if a.ovr:
         apply_overrides(results)
+        OVR_TOOLS = ("readelf", "objcopy", "nm")
         PLATFORM_DIRS.append(("ovr", ()))
     if a.link or a.exe:
         link_census(results, a.cc)
