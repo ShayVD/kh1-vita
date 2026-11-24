@@ -35,10 +35,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/port/natobj.c",
         "host/vita/vitagl.c",
-        "docs/native-objects-renderer.md"
+        "docs/native-objects-renderer.md",
+        "host/vita/main.c",
+        "host/null/main.c"
       ],
       "agent": "aba376a5a98ca404d",
-      "last_commit_at": "2026-11-24T19:41:11+00:00"
+      "last_commit_at": "2026-11-24T19:41:11+00:00",
+      "reported": true
     }
   ],
   "last_good": "6bea8072cc070c2d403435b456bfea02f818eb56",
@@ -214,28 +217,32 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "ab0e0 native (vu0rnat bit 0x01)",
       "ab": "Dive fight (or dj fight), vu0rnatab=1 vu0rtime=1, or vu0rnat=0x151 vs 0x150",
       "read": "game thread ms a window, vu0r builder time, pictures/s",
-      "status": "owed"
+      "status": "queued",
+      "needs": "hardware"
     },
     {
       "issue": 311,
       "what": "natobj13=2 merged bone slot",
       "ab": "tt event, natobj13=2 vs 1, shots in the arrival event",
       "read": "[O4] over-31-bones and natobj13 refused bones read 0; pictures equal",
-      "status": "owed"
+      "status": "queued",
+      "needs": "hardware"
     },
     {
       "issue": 313,
       "what": "bowe=3",
       "ab": "di3 cutscene and tt event, bowe=3 vs 2",
       "read": "game thread ms a window, pictures/s",
-      "status": "owed"
+      "status": "queued",
+      "needs": "hardware"
     },
     {
       "issue": 328,
       "what": "gsreadsrc=1",
       "ab": "dc courtyard and tt event, gsreadsrc=1 vs 0",
       "read": "GPU thread submit ms, gsreads line",
-      "status": "owed"
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -415,7 +422,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "gate",
+    "issue": 312,
+    "step": 2,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita-issue-312.gate.log",
+    "started_at": "2026-11-24T20:14:16Z"
+  },
   "batch": {
     "n": 73,
     "lane": 7,
@@ -650,3 +664,4 @@ continue.
 - 2026-11-24 19:15 vita 7: batch 72 (#328 #313) PASS and merged (6bea8072, VPK 0.8.284): 10 routes exit 0, vu1.runs di3 -44%, dc library -20%, tt -7%; gpu.gsreads new. Baseline + last_good = batch-72. Closed #328 #313. Vita3K: none.
 - 2026-11-24 19:16 vita 7: started #310 (counters), #316 (raset=4), #312 (natobj eviction). #342 (main.c split) waits for #310. Vita3K: none.
 - 2026-11-24 19:37 vita 7: #310 reported (48 counters; needs VPK_PC_MAX 64); applied to vendored kit header (notes_kit for the retro); gated PASS into batch 73. #342 waits for batch 73 (main.c). #316 #312 running. Vita3K: none.
+- 2026-11-24 20:15 vita 7: Encore session's request (owner approved after encore#87 merged): perf_candidates #322 #311 #313 #328 now needs=hardware, status=queued (hw-queue: 4 of 10); label hw-ab created. #312 patch applied (main.c, null/main.c), gating. Filed #344. Vita3K: none.
