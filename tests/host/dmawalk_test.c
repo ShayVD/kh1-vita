@@ -9,6 +9,8 @@ int printf(const char *, ...);
 int kh1_host_trace = 2;
 int kh1_dma_bo_learns(int bowe, int pn, int p13);
 void kh1_dma_bo_key(const u32 *h, u32 ix, u32 num, u32 fl1, u32 *rgba, u32 *f, u32 *fl);
+int kh1_dma_ra_tag0_ok(const u32 *d, u32 qwc);
+void *memset(void *, int, __SIZE_TYPE__);
 
 static u32 mem[64][4] ALIGNED(16);
 
@@ -152,6 +154,32 @@ int main(void) {
         if (rgba != 0x0D0C0B0Au || f != 0xAB || fl != 1) { printf("dmawalk_test: bo_key P13 odd: %08x %x %x\n", rgba, f, fl); fails++; }
         kh1_dma_bo_key(h, 5, 10, 1, &rgba, &f, &fl); /* (P10: the colour, F and flags 0, any chain) */
         if (rgba != 0x44332211u || f || fl) { printf("dmawalk_test: bo_key P10: %08x %x %x\n", rgba, f, fl); fails++; }
+    }
+    /* #316 (raset=4): the set-up's tag 0 written word by word only when it is NOPs, FLUSHes and whole MPGs */
+    {
+        static u32 d[4 * 8];
+        static const struct { const char *name; u32 w[4]; u32 at, qwc; int want; } c[] = {
+            { "mpg 1", { 0x00000000, 0x4A010000 }, 1, 1, 1 },           /* NOP, MPG 1 at 0, its 2 words in the qword */
+            { "flushe mpg", { 0x10000000, 0x4A030000 }, 1, 2, 1 },      /* FLUSHE, MPG 3: 6 words, 2 qwords */
+            { "mpg past the end", { 0x00000000, 0x4A030000 }, 1, 1, 0 }, /* MPG 3 in one qword: short */
+            { "nops only", { 0, 0, 0, 0 }, 0, 1, 0 },
+            { "an mscal", { 0x14000000, 0x4A010000 }, 1, 1, 0 },
+            { "an unpack", { 0x6C010000, 0x4A010000 }, 1, 2, 0 },
+            { "irq bit", { 0x80000000u, 0xCA010000u }, 1, 1, 1 },
+        };
+        u32 k;
+        for (k = 0; k < sizeof c / sizeof c[0]; k++) {
+            memset(d, 0, sizeof d);
+            d[0] = c[k].w[0];
+            d[c[k].at] = c[k].w[1];
+            if (kh1_dma_ra_tag0_ok(d, c[k].qwc) != c[k].want) {
+                printf("dmawalk_test: ra_tag0_ok %s != %d\n", c[k].name, c[k].want);
+                fails++;
+            }
+        }
+        memset(d, 0, sizeof d); /* MPG 256 (num 0): 512 words, more than 8 qwords */
+        d[0] = 0x4A000000;
+        if (kh1_dma_ra_tag0_ok(d, 8)) { printf("dmawalk_test: ra_tag0_ok mpg 256 short\n"); fails++; }
     }
     if (fails) { printf("dmawalk_test: %d failed\n", fails); return 1; }
     printf("dmawalk_test: PASS\n");

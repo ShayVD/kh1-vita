@@ -2661,24 +2661,60 @@ int kh1_vu1_natsetup = 1; /* (config natsetup; 2026-11-15: 1 the default; 0 the 
 u32 kh1_vu1_natsetup_n[3]; /* set-ups run here: P0, P2, P3 */
 u32 kh1_vu1_natsetup_chk[3], kh1_vu1_natsetup_bad[3]; /* natsetup=2: compared with the translation, differing */
 u32 kh1_vu1_natentry_n[3]; /* (C3) the chain's MSCNT entries (tag 2) run here: P0, P2, P3 */
+/* #316 (raset=4, docs/dma-vif-native.md "Step 4, ninth"): renderer A's set-ups P1 and P4 as C too, only while
+ * dmawalk.c writes a set-up's state at its send (kh1_vu1_ra_nat set around its VIF1 calls; the translation otherwise,
+ * as before).  P4's MSCAL 0 and its header's MSCNT (PC 7) are P0's, word for word (num 0 here, P4's counters).  P1's
+ * (num 1): vi14 = 0x400, vi01 = 2, W x m into vf13-16 as P0's, P into vf01-04, but no I and no colour scale, PC 4 (30
+ * pairs); its MSCNT at 4: the GIF tag at TOP into vf30 and qw 48, vf31 x vf00.x into vf31 (its MAC flags the run's),
+ * PC 9 (5 pairs, 8 cycles).  dmawalk.c's raset=5 compares the whole VIF1 / VU1 state with the walk's translation */
+int kh1_vu1_ra_nat;
+u32 kh1_vu1_ra_nat_n[4]; /* set-ups run here: P1, P1's MSCNT entries, P4, P4's MSCNT entries */
+static int nat_setup_c(int num, u32 pc);
 static int nat_map_setup(int num, u32 pc) {
-    u32 m = 0, u[4], k;
     if (!kh1_vu1_natsetup || (num != 0 && num != 2 && num != 3)) return 0;
-    if (pc == (num ? 0x8u : 0x7u)) { /* (2026-11-14, C3: tag 2's MSCNT: the GIF tag at TOP into vf29 and qw 48) */
+    if (!nat_setup_c(num, pc)) return 0;
+    if (pc) kh1_vu1_natentry_n[num ? num - 1 : 0]++;
+    else kh1_vu1_natsetup_n[num ? num - 1 : 0]++;
+    return 1;
+}
+static int nat_setup_c(int num, u32 pc) {
+    u32 m = 0, u[4], k;
+    if (num == 1 && pc == 0x4u) { /* (P1's MSCNT: the GIF tag at TOP into vf30 and qw 48; vf31 x vf00.x) */
+        vi[1] = (u16)top;
+        vu_put(vf[30], mem[vi[1] & (DATA_QW - 1)], 0xf);
+        if (!vu_opbel(u, K_MUL, vf[31], vf[0], 0, acc, 0xf, &m)) { /* (the translation's scalar form) */
+            f32 r0, r1, r2, r3;
+            r0 = fin(vf[31][0]) * fin(vf[0][0]);
+            u[0] = fout(r0, 0, &m);
+            r1 = fin(vf[31][1]) * fin(vf[0][0]);
+            u[1] = fout(r1, 1, &m);
+            r2 = fin(vf[31][2]) * fin(vf[0][0]);
+            u[2] = fout(r2, 2, &m);
+            r3 = fin(vf[31][3]) * fin(vf[0][0]);
+            u[3] = fout(r3, 3, &m);
+        }
+        vu_put(mem[48], vf[30], 0xf);
+        vu_put(vf[31], u, 0xf);
+        mac_now = m;
+        tpc = 0x9 & (MICRO_N - 1);
+        st.insns += 5;
+        st.cycles += 8;
+        return 1;
+    }
+    if (num != 1 && pc == (num ? 0x8u : 0x7u)) { /* (2026-11-14, C3: tag 2's MSCNT: the GIF tag at TOP into vf29 and qw 48) */
         vi[1] = (u16)top;
         vu_put(vf[29], mem[vi[1] & (DATA_QW - 1)], 0xf);
         vu_put(mem[48], vf[29], 0xf);
         tpc = (num ? 0xd : 0xc) & (MICRO_N - 1);
         st.insns += 5;
         st.cycles += 8;
-        kh1_vu1_natentry_n[num ? num - 1 : 0]++;
         return 1;
     }
     if (pc) return 0;
     vi[14] = (u16)(vi[0] + 0x400);
     if (!num) vu_put(vf[31], mem[6], 0xf);
-    if (num != 3) i_reg = 0x437f0000u;
-    vi[1] = (u16)(num ? 0x3 : 0x5);
+    if (num != 3 && num != 1) i_reg = 0x437f0000u;
+    vi[1] = (u16)(num == 1 ? 0x2 : num ? 0x3 : 0x5);
     for (k = 0; k < 4; k++) vu_put(vf[25 + k], mem[8 + k], 0xf);
     for (k = 0; k < 4; k++) vu_put(vf[17 + k], mem[k], 0xf);
     { u32 *t = acc; vu_opbl(t, K_MUL, vf[25], vf[17], 0, acc, 1, 1, 1); }
@@ -2710,22 +2746,36 @@ static int nat_map_setup(int num, u32 pc) {
         u[3] = fout(r3, 3, &m);
     }
     vu_put(vf[16], u, 0xf);
-    if (num) {
+    if (num >= 2) {
         vu_put(vf[num == 3 ? 30 : 12], mem[4], 0xf);
         vu_put(vf[31], mem[5], 0xf);
         vu_put(vf[27], mem[6], 0xf);
     }
     mac_now = m;
-    tpc = (num ? 0x8 : 0x7) & (MICRO_N - 1);
-    st.insns += num ? 34 : 33;
-    st.cycles += num ? 34 : 33;
-    kh1_vu1_natsetup_n[num ? num - 1 : 0]++;
+    tpc = (num == 1 ? 0x4 : num ? 0x8 : 0x7) & (MICRO_N - 1);
+    st.insns += num >= 2 ? 34 : num ? 30 : 33;
+    st.cycles += num >= 2 ? 34 : num ? 30 : 33;
+    return 1;
+}
+static int nat_ra_setup(int num, u32 pc) { /* (raset=4) P1 / P4's set-up and header entry, while a set-up is written */
+    u32 ent = num == 1 ? 0x4u : 0x7u;
+    if (!kh1_vu1_ra_nat || (pc && pc != ent) || !nat_setup_c(num == 1 ? 1 : 0, pc)) return 0;
+    kh1_vu1_ra_nat_n[(num == 1 ? 0 : 2) + (pc ? 1 : 0)]++;
     return 1;
 }
 static int nat_s0(u32 pc) {
     if (!pc || pc == 7) return nat_map_setup(0, pc);
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
     return nat_0(pc);
+#else
+    return 0;
+#endif
+}
+static int nat_s1(u32 pc) { return nat_ra_setup(1, pc); }
+static int nat_s4(u32 pc) {
+    if (nat_ra_setup(4, pc)) return 1;
+#if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
+    return nat_4(pc);
 #else
     return 0;
 #endif
@@ -2738,10 +2788,11 @@ static int nat_s3(u32 pc) { return nat_map_setup(3, pc); }
 static int (*nat_run(int num))(u32) {
     if (!kh1_vu1_native) return 0;
     if (num == 0) return nat_s0; /* (2026-11-13: its set-up too, nat_map_setup) */
+    if (num == 1) return nat_s1; /* (#316: its set-up while raset=4 writes one; nothing else) */
     if (num == 2) return nat_s2;
     if (num == 3) return nat_s3;
+    if (num == 4) return nat_s4; /* (#316: its set-up as for P1; nat_4 the rest, NEON) */
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
-    if (num == 4) return nat_4;
     if (num == 10) return nat_10;
     if (num == 11) return nat_11;
     if (num == 12) return nat_12;
