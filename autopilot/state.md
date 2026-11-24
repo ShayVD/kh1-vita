@@ -303,6 +303,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "question": "Push kh1-gc-stall to the vitaGL fork origin?",
       "default_taken": "owner approved 2026-11-24: push branch and open PR on the fork",
       "switch": "n/a"
+    },
+    {
+      "issue": null,
+      "question": "When does the loop stop?",
+      "default_taken": "owner 2026-11-24: stop once the PRs are opened and ready. No new workers; finish #295 (gate + batch), open the main PR for batches 63+, fork PR ggdrn/vitaGL-KH1#8 already open; then stop.",
+      "switch": "n/a"
     }
   ],
   "attempts": {
