@@ -9,7 +9,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 295,
+      "branch": "auto/295-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-295",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-295.pids",
+      "started_at": "2026-11-24T09:30:34Z",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "host/include/platform/vu1.h",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "attempt": 1
+    }
+  ],
   "last_good": "f7ef3c97d313d6ca60fd7373fa7cf35e2afb8473",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-68",
@@ -292,7 +309,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "197": 1
   },
   "blocked": [
-    260
+    260,
+    293
   ],
   "issues_filed": {
     "date": "2026-11-19",
