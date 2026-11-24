@@ -9,7 +9,36 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 309,
+      "branch": "docs/309-refresh-emulation-map-md-and-road-to-30",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-309",
+      "pids": [],
+      "started_at": "2026-11-24T14:23:47Z",
+      "files": [
+        "docs/emulation-map.md",
+        "docs/road-to-30.md"
+      ],
+      "agent": "af5c89021492a32c3"
+    },
+    {
+      "issue": 295,
+      "branch": "feat/295-gummi-gumcall-stage-2-skip-the-per-code",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-295",
+      "pids": [],
+      "started_at": "2026-11-24T14:24:20Z",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "host/include/platform/vu1.h",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "agent": "a8215a07db3a4ac91"
+    }
+  ],
   "last_good": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
   "hardware_runs": [
     {
@@ -159,6 +188,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "pre-PR console runs: tt (+srcsig=1, natfar=3), dj, di3, dc2skip",
       "out": "runtime/hw-0.8.274",
       "result": "6/6 rc=0; speed within noise of 0.8.261; natfarclip and srcsig=2 act on console; 1 short sound buffer in dj at ~3,024"
+    },
+    {
+      "date": "2026-11-24",
+      "vpk": "0.8.282 (autopilot 6571fe8a, batches 63-70, PR #308)",
+      "sha1": "5dc4b355",
+      "eboot_sha1": "2ab50cda",
+      "commit": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
+      "fps": {
+        "tt-first-district-event": 26.7,
+        "tt-first-district-walk": 30.0,
+        "dj-bamboo-thicket-fight": 28.8,
+        "di3-day-end-cutscene": 29.2,
+        "dc2skip-1500-3300": 47.6
+      },
+      "result": "6/6 rc=0; game thread -4..-23% vs 0.8.274, GS worker -1..-13%, pictures/s at cap or GPU-bound; b3870tri=1 game -8% on di3; loosepart no effect in tt",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.282"
     }
   ],
   "perf_candidates": [],
@@ -294,6 +339,34 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "question": "Loop stop",
       "default_taken": "stopped 2026-11-24 after PR #308 (batches 63-70) opened, mergeable; fork PR ggdrn/vitaGL-KH1#8 merged. Resume: pick from open phase-8 issues (#295 part 2, #305, #307, #296, #298, #294; #293 blocked).",
       "switch": "n/a"
+    },
+    {
+      "at": "2026-11-24",
+      "question": "What stays emulated by design in phase 7",
+      "default_taken": "The IOP sound driver (LIBSSL.IRX, translated) and the SPU2 model stay emulated by design (owner, /loop start 2026-11-24); natobj to completion, DMA/VIF walk replaced by native calls, GS worker retired (stage 7) are the phase-7 floor",
+      "switch": "none",
+      "settled": true
+    },
+    {
+      "at": "2026-11-24",
+      "question": "phase 7 first, phase 8 as second lane",
+      "default_taken": "vita track phase 7, lanes [7, 8]",
+      "switch": "targets.vita.lanes",
+      "settled": true
+    },
+    {
+      "at": "2026-11-24",
+      "question": "What stays emulated by design in phase 7",
+      "default_taken": "The IOP sound driver (LIBSSL.IRX, translated) and the SPU2 model stay emulated by design (owner, /loop start 2026-11-24); natobj to completion, DMA/VIF walk replaced by native calls, GS worker retired (stage 7) are the phase-7 floor",
+      "switch": "none",
+      "settled": true
+    },
+    {
+      "at": "2026-11-24",
+      "question": "phase 7 first, phase 8 as second lane",
+      "default_taken": "vita track phase 7, lanes [7, 8]",
+      "switch": "targets.vita.lanes",
+      "settled": true
     }
   ],
   "attempts": {
@@ -308,14 +381,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "phase": 8,
     "count": 30
   },
-  "round": {
-    "n": 1,
-    "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
-    "base_commit": "c04fe5db5b367d403414810cce0b668b046c749d",
-    "started_at": "2026-11-18T12:10:00Z",
-    "filed": 16,
-    "investigated": false
-  },
+  "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
@@ -381,8 +447,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   ],
   "targets": {
     "vita": {
-      "phase": 8,
+      "phase": 7,
       "lanes": [
+        7,
         8
       ],
       "baselines": {
@@ -521,3 +588,4 @@ continue.
 - 2026-11-22 17:17 phase 8: batch 48 (#269) PASS and merged (bbb60a95, VPK 0.8.260): 10 routes exit 0; di3scene/gummi back to batch-46 counters (b3870tri off); baseline batch-48. Closed #269. #270 (p1) waits on #249 (natdraw.c, main.c overlap). Vita3K: none.
 - 2026-11-22 17:37 phase 8: #249 gated (PASS) into batch 49 (gumhand matrix reuse; per-hit work down, digests same). Batch 49 testing now so #270 (p1) can start after it merges. Vita3K: none.
 - 2026-11-22 18:34 phase 8: batch 49 (#249) PASS and merged (1755a607, VPK 0.8.261): 10 routes exit 0, all 9 scenes same; baseline batch-49. Closed #249. Started #270 (p1, fix GPU type-2 draw). Vita3K: none.
+- 2026-11-24 14:24 shared 5, vita 7 (lanes 7, 8): migrated autopilot -> develop (KIT now encore), merged origin/main (#308); vita track phase 7 with lane 8 (owner: IOP/SPU2 stay emulated by design); recorded 0.8.282 console runs; filed #309 (docs refresh, p1) and started it; #295 moved to phase 7 and started (attempt 1 of stage 2). Phase-7 backlog and p3 triage wait for #309's inventory. Vita3K: none.
