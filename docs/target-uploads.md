@@ -40,8 +40,11 @@ or over part of a block) or bound blocks some reader stored before the take. Tho
 has run. Taking them to 0 is #327's work (image loads keyed by source, stored to GS memory only when read back), after
 which the same readers answer them here with no further change.
 
-**Measured.** Host only (no Vita or Vita3K run in #328: the coordinator's batch builds the VPK). The gate's figure is
-`gpu.gsreads` on the console routes, against `gsreadsrc=0`.
+**Measured.** Host only (no Vita or Vita3K run in #328: the coordinator's batch builds the VPK). `gsfast_test`'s texsrc
+stream (with #328's test patch): 50 rectangles and 7 blocks answered from notes in each `snapsrc=1` pass, 0 differing
+from the copy; with T4's nibble order broken in `kh1_gsmem_snap_src_rect` the same test finds 14 of 50 differing and
+fails. Host pictures cannot move: the host's renderer is `gxm.c`, which #328 does not touch, and the gsmem.c functions
+added are read only by `vitagl.c`. The gate's figure is `gpu.gsreads` on the console routes against `gsreadsrc=0`.
 
 ## Stamps: the cut without reading the block (`upstamp=`, 2026-11-15, `feat/upload-stamps`, VPK 0.7.70-0.7.71)
 
