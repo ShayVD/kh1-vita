@@ -60,7 +60,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/vu0r_native_test.c"
       ],
       "agent": "a9fe8093c661ba99a",
-      "last_commit_at": "2026-11-24T15:10:13+00:00"
+      "last_commit_at": "2026-11-24T15:20:34+00:00"
     },
     {
       "issue": 332,
@@ -75,7 +75,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/movie.c",
         "host/port/sceneskip.c"
       ],
-      "agent": "a401ef39e99c673ca"
+      "agent": "a401ef39e99c673ca",
+      "last_commit_at": "2026-11-24T15:21:59+00:00"
     }
   ],
   "last_good": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
@@ -645,3 +646,4 @@ continue.
 - 2026-11-24 14:48 vita 7: #331 gated PASS, merged directly (docs only). Workers: #295 #328 #311 #322. Vita3K: none.
 - 2026-11-24 15:11 vita 7 (lanes 7, 8): #311 gated PASS into batch 71 (natobj13=2 merged-slot; console pair owed); filed #335 #336 from its report; started #332 (p1 ending crash, lane 8). Owner filed #332-#334 (ending). Workers: #295 #328 #322 #332. Vita3K: none.
 - 2026-11-24 15:19 vita 7: #328 reported incomplete (gsreadsrc readers done; gpu.gsreads can't reach 0 before #327). Widened Files, applied perfcount/selftest/gsfast patches (63f69c9d); main.c patch waits for #295 (holds main.c), entry stays reported. Vita3K: none.
+- 2026-11-24 15:46 vita 7: quiet tick; #295 (last commit 14:32, live check PIDs), #322, #332 running; #328 reported, waits for #295 (main.c); batch 71 open (#311). Vita3K: none.
