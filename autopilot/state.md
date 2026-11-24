@@ -11,33 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 300,
-      "branch": "auto/300-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-300",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-300.pids",
-      "started_at": "2026-11-24T00:44:44Z",
-      "files": [
-        "tests/host/vu1feed_test.c"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    },
-    {
-      "issue": 301,
-      "branch": "auto/301-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-301",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-301.pids",
-      "started_at": "2026-11-24T00:44:44Z",
-      "files": [
-        "host/port/texcache.c",
-        "host/null/gsmem.c"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    },
-    {
       "issue": 302,
       "branch": "auto/302-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-302",
@@ -49,12 +22,39 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "attempt": 1,
       "reported": true,
       "gated": true
+    },
+    {
+      "issue": 281,
+      "branch": "auto/281-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-281",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-281.pids",
+      "started_at": "2026-11-24T02:34:53Z",
+      "files": [
+        "host/ovr/",
+        "host/vita/main.c",
+        "host/null/main.c",
+        "tools/vita/build.py",
+        "tools/host/census.py"
+      ],
+      "attempt": 1
+    },
+    {
+      "issue": 304,
+      "branch": "auto/304-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-304",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-304.pids",
+      "started_at": "2026-11-24T03:20:26Z",
+      "files": [
+        "host/port/texcache.c",
+        "host/null/gsmem.c"
+      ],
+      "attempt": 1
     }
   ],
-  "last_good": "c57f4d33c2e8ed0bbaafcef155d4752aef2b349c",
+  "last_good": "5d704171acc7a6e62e5a55f5ff4faa0b33600dbd",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-64",
-    "commit": "c57f4d33c2e8ed0bbaafcef155d4752aef2b349c"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-65",
+    "commit": "5d704171acc7a6e62e5a55f5ff4faa0b33600dbd"
   },
   "hardware_runs": [
     {
@@ -330,14 +330,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "hardware_pending": null,
   "job": null,
   "batch": {
-    "n": 65,
-    "branch": "autopilot-batch-65",
+    "n": 66,
+    "branch": "autopilot-batch-66",
     "issues": [
-      300,
-      301
+      302
     ],
-    "sha": "9c591ba8",
-    "started_at": "2026-11-24T02:24:04Z"
+    "sha": "2c7ae29b",
+    "started_at": "2026-11-24T03:20:04Z"
   },
   "external": [
     164

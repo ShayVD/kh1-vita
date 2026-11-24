@@ -15,6 +15,7 @@ u32 kh1_natvb_seq; /* (2026-11-13: vu1.c kh1_vu1_map_draw numbers its stubs) */
  * #198, so the Linux selftest's link failed) */
 int kh1_natvbgum_more;
 u32 kh1_natvbgum_more_n[6];
+int kh1_natvbgum_cb = 1; /* #279's gumcb, which vu1_draw.h's kh1_vu1_gumvpc_line prints and natdraw.c holds (#300) */
 /* #249's gumhand names, which vu1_draw.h's kh1_vu1_gumhand_line prints and natdraw.c holds (#273: missing here since
  * #249, so the Linux selftest's link failed) */
 int kh1_vu1_gumhand = 1;
