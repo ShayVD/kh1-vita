@@ -5,6 +5,8 @@
  * copy's 16 strips, blended art from the texture and palette caches) and of every other shape, each
  * from the same starting memory both ways; the whole 4 MB must come out the same, and the sprite's
  * answer and the counters with it.  tests/port_selftest.sh builds it with gcc -m32 when that works. */
+#include <stdlib.h>
+#include <string.h>
 #include "common.h"
 #include "../../host/null/gsmem.h"
 
@@ -797,6 +799,8 @@ static void srcsig_test(void) {
 }
 int main(int argc, char **argv) {
     u32 it, h0, h1, drawn = 0, x, y, hits = 0;
+    /* #262: the selftest's quick set (KH1_SELFTEST_QUICK=1, the emulated Linux container) draws 100 sprites, not 600 */
+    u32 sprites = getenv("KH1_SELFTEST_QUICK") && !strcmp(getenv("KH1_SELFTEST_QUICK"), "1") ? 100u : 600u;
     KH1GsMemStats s0, s1;
     static u32 rect[256 * 256];
     if (argc > 1 && argv[1][0] == 'm') { /* stage 4 finish: the texture over two bindings only */
@@ -821,7 +825,7 @@ int main(int argc, char **argv) {
         printf("gsfast_test: %s (lz: kept blocks copied when read, texsrc)\n", fails ? "FAIL" : "PASS");
         return fails != 0;
     }
-    for (it = 0; it < (argc > 1 ? 0u : 600u); it++) {
+    for (it = 0; it < (argc > 1 ? 0u : sprites); it++) {
         int flat = it % 4 != 3, cached = it % 3 != 0, shape = it % 2, r0, r1;
         r0 = run(it * 7919u + 1, 0, cached, flat, &h0, &s0, shape);
         r1 = run(it * 7919u + 1, 1, cached, flat, &h1, &s1, shape);
@@ -832,7 +836,7 @@ int main(int argc, char **argv) {
         }
         drawn += (r1 & 1) != 0;
     }
-    CHECK("most sprites draw", argc > 1 || drawn > 200);
+    CHECK("most sprites draw", argc > 1 || drawn > sprites / 3);
     for (it = 0; it < 150; it++) {
         if (argc > 1 && (it * 104729u + 7) % 3 != 1) continue; /* session 148: `up`, the block uploads only (qemu-arm) */
         u32 s0v = run_up(it * 104729u + 7, 0, &h0, &s0), s1v = run_up(it * 104729u + 7, 1, &h1, &s1);
@@ -1242,6 +1246,6 @@ int main(int argc, char **argv) {
         CHECK("ids come back", id_seen > 3000 && id_again > 1000);
     }
     CHECK("read_rect refuses a PSM the model has not", kh1_gsmem_read_rect(0x3B, 0, 1, 0, 0, 4, 4, rect, 256) == -1);
-    printf("gsfast_test: %s (600 sprites both ways, %u drawn; 150 upload runs; 200 rectangles, 200 from the copy; 400 texture scans, %u on a target)\n", fails ? "FAIL" : "PASS", drawn, hits);
+    printf("gsfast_test: %s (%u sprites both ways, %u drawn; 150 upload runs; 200 rectangles, 200 from the copy; 400 texture scans, %u on a target)\n", fails ? "FAIL" : "PASS", sprites, drawn, hits);
     return fails != 0;
 }

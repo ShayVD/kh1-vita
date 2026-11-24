@@ -4,7 +4,8 @@
 # the owner's mod menu holds (2026-11-16: the card's skipscenes=0 turned tt_vita.txt's START at frame 5,700, in
 # Traverse Town's arrival event, into the game's event pause and the picture stood still; docs/tt-route-skipscenes.md).
 # The run's own arguments still win, HW_OWNER_MENU=1 keeps the owner's setting, and a run with no pad script is
-# the owner's config as it was.  Needs python3 (hw_run.sh: shasum).
+# the owner's config as it was.  Then tools/vita/hw_run.sh, the repo's wrapper (#212, #224): its logkeep=0 leaves the
+# owner's config.txt, kh1.log and kh1.log.1 .. .3 as they were, a killed run's --restore too.  Needs python3 (shasum).
 #   tests/vita/hw_game_test.sh
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -28,9 +29,31 @@ export HW_GAME=$w/game/tools/vita/hw.game HW_STATE=$w/state VITA_IP=127.0.0.1
 unset VPK PAD HW_OWNER_MENU 2> /dev/null || true
 
 port=$((20000 + RANDOM % 20000))
-python3 -I "$tools/hw_mock.py" "$w/vita" $port $((port + 1)) > "$w/mock.log" 2>&1 &
 export VITA_FTP_PORT=$port VITA_CMD_PORT=$((port + 1))
-for _ in $(seq 50); do python3 -c "import socket; socket.create_connection(('127.0.0.1', $port), 1)" 2> /dev/null && break; sleep 0.1; done
+mock=
+mock_up() { # (re)start the pretend Vita unless it runs; its card stays in $w/vita
+  [ -n "$mock" ] && kill -0 "$mock" 2> /dev/null && return
+  python3 -I "$tools/hw_mock.py" "$w/vita" $port $((port + 1)) >> "$w/mock.log" 2>&1 &
+  mock=$!
+  for _ in $(seq 50); do python3 -c "import socket; socket.create_connection(('127.0.0.1', $port), 1)" 2> /dev/null && break; sleep 0.1; done
+}
+mock_up
+# OUT CMD...: CMD's output in OUT, rc its exit code.  In the kh1-host-test:1 container python3 runs emulated and,
+# under load, now and then dies of a segmentation fault (the mock or hw_ftp.py; docs/host-container.md): such a
+# run is run again, twice at most, with a restarted mock if it died, and says so.  The checks then judge the last.
+attempt() {
+  local out=$1 i; shift
+  for i in 1 2 3; do
+    mock_up
+    rc=0; "$@" > "$out" 2>&1 || rc=$?
+    if [ $i -lt 3 ] && { grep -q 'Segmentation fault' "$out" || ! kill -0 "$mock" 2> /dev/null; }; then
+      echo "  (python3 crashed during $(basename "$out") (rc $rc), the emulator's: run again)"
+      mv "$out" "$out.crash$i"; rm -rf "$HW_STATE/hw.lock"
+      continue
+    fi
+    return 0
+  done
+}
 
 data=$w/vita/${HW_DATA/://}
 app=$w/vita/ux0/app/$HW_TITLE_ID
@@ -46,7 +69,7 @@ echo '1 - CROSS' > "$w/pad.txt"
 
 run() { # NAME ARGS...: a run to frames=600 on the pretend Vita
   local n=$1; shift
-  rc=0; "$tools/hw_run.sh" "$w/out-$n" 30 frames=600 "$@" > "$w/run-$n.txt" 2>&1 || rc=$?
+  attempt "$w/run-$n.txt" "$tools/hw_run.sh" "$w/out-$n" 30 frames=600 "$@"
   [ $rc = 0 ] || { echo "  run $n: rc=$rc"; tail -5 "$w/run-$n.txt"; }
 }
 # NAME KEY VALUE: the run's config.txt as the Vita reads it (vpk_config_read: in order, the last line of a key wins)
@@ -70,4 +93,45 @@ check "HW_OWNER_MENU=1: the owner's skipscenes=0, nothing added" \
 run nopad
 check "no pad script: the owner's lines only" "seen nopad skipscenes 0 && ! grep -q 'pad routes' '$w/out-nopad/config.txt'"
 
-[ $fails = 0 ] && echo "hw_game_test: PASS" || { echo "hw_game_test: $fails FAILED"; exit 1; }
+# #224: tools/vita/hw_run.sh, the repo's wrapper (#212), on the same pretend Vita: a copy of it whose root is the game
+# directory above (its hw.game, third_party linked), so it runs the kit's runner with the pretend Vita's timings.
+# Its logkeep=0 leaves the owner's kh1.log.1 .. .3 alone; the owner's config.txt, kh1.log and kh1.log.1 .. .3 are
+# byte for byte as they were after a run, after a run with its own logkeep=, and after a killed run's --restore.
+echo "tools/vita/hw_run.sh (logkeep=0):"
+cp "$root/tools/vita/hw_run.sh" "$w/game/tools/vita/hw_run.sh"
+ln -s "$root/third_party" "$w/game/third_party"
+wrap=$w/game/tools/vita/hw_run.sh
+unset HW_GAME PAD # the wrapper names its own hw.game; no pad route
+[ "$VITA_IP" = 127.0.0.1 ] || { echo "hw_game_test: VITA_IP is not the pretend Vita's" >&2; exit 1; }
+printf 'wide=1\nlogkeep=3\n' > "$data/config.txt"
+for n in "" .1 .2 .3; do echo "owner log$n" > "$data/kh1.log$n"; done
+owned() { (cd "$data" && for f in config.txt kh1.log kh1.log.1 kh1.log.2 kh1.log.3; do echo "$f $(shasum < "$f")"; done); }
+snap() { owned; ls "$data" | sort; }
+before=$(snap)
+
+attempt "$w/run-wa.txt" "$wrap" "$w/out-wa" 30 frames=600
+check "a wrapper run ends at frames= (rc $rc)" "[ $rc = 0 ] && grep -q 'frames= reached' '$w/out-wa/hw-run.txt'"
+check "its config.txt: the owner's lines, then logkeep=0, then the arguments" \
+  "[ \"\$(tr '\n' ' ' < '$w/out-wa/config.txt')\" = 'wide=1 logkeep=3  logkeep=0 frames=600 ' ]"
+check "the run's log fetched" "grep -q 'frames: stop' '$w/out-wa/kh1.log'"
+check "the owner's config.txt, kh1.log, kh1.log.1..3 as they were, nothing else left" "[ \"\$(snap)\" = \"\$before\" ]"
+
+attempt "$w/run-wb.txt" "$wrap" "$w/out-wb" 30 frames=600 logkeep=2
+check "a wrapper run's own logkeep=2 wins (rc $rc)" \
+  "[ $rc = 0 ] && [ \"\$(grep '^logkeep=' '$w/out-wb/config.txt' | tail -1)\" = logkeep=2 ]"
+check "and the owner's files as they were" "[ \"\$(snap)\" = \"\$before\" ]"
+
+# a run killed (kill -9) while the owner's files are set aside, then --restore
+mock_up
+"$wrap" "$w/out-wc" 30 frames=100000 > "$w/run-wc.txt" 2>&1 &
+k=$!
+for _ in $(seq 200); do [ -e "$data/kh1.log.hw-backup" ] && [ -e "$data/kh1.log" ] && break; sleep 0.1; done
+sleep 1
+pkill -9 -P $k 2> /dev/null || true; kill -9 $k 2> /dev/null || true; wait $k 2> /dev/null || true
+check "the killed run left kh1.log.hw-backup" "[ -e '$data/kh1.log.hw-backup' ]"
+rm -rf "$HW_STATE/hw.lock" # the killed run's lock (its PID gone)
+attempt "$w/run-wr.txt" "$wrap" --restore
+check "--restore (rc $rc): the owner's config.txt, kh1.log, kh1.log.1..3 as they were" \
+  "[ $rc = 0 ] && [ \"\$(owned)\" = \"\$(head -5 <<< \"\$before\")\" ]"
+
+[ $fails = 0 ] && echo "hw_game_test: PASS" || { echo "hw_game_test: $fails FAILED"; for f in "$w"/run-*.txt; do echo "== $f"; tail -8 "$f"; done; exit 1; }

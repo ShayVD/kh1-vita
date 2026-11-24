@@ -1,0 +1,27 @@
+# di3_scene_vita.txt (2026-11-19, #217; docs/di-room3-cutscene.md): Destiny Islands' first day's end, the event of
+# world 1 room 3 (entrance 10: the islet at sunset; di04_n041 / n043 / n042.evm, voices di_009-012, then Disney
+# Castle), played whole: the cutscene the owner's 0.8.226 run measured at ~23 pictures/s with the game thread full
+# (runtime/hw-manual-20261119-di*/kh1.log, frames ~2,800-11,900).  di3_skip_vita.txt without its START: the card's
+# newest save loaded as tt_vita.txt does, then goto=1,3,10 asks for the room as its door does once the player has
+# stood in the field, which starts the event at once (host: frame ~2,850); with no input it runs to Disney Castle
+# (host: ~10,896).  skipscenes=1 is harmless here: only START skips, and this script never presses it.
+# Host (ARM Linux; the game thread's profile over the event):
+#   KH1_HOST_MC=<a copy of the card> KH1_HOST_GOTO=1,3,10 KH1_HOST_SKIPSCENES=1 KH1_HOST_VITALIKE=1
+#   KH1_HOST_FRAMES=7500 KH1_HOST_PCPROF=3300:3900:<file> (tools/host/pcprof.py <binary> <file> --from F --to T)
+# Vita3K / Vita: pad=di3_scene_vita.txt goto=1,3,10 skipscenes=1 frames=7500 (one key a line)
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer

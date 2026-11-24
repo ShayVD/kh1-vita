@@ -499,6 +499,25 @@ static int sh_init(void) {
 static int sh_key_set;
 static f32 sh_key_sc[4];
 static u32 sh_key_f, sh_last_seq;
+/* #238: whether the GPU has not yet read every draw of the room (natvb's number behind the room's last).  On the Vita
+ * that is the GPU's progress, and the walk in its place draws the same pixels (docs/native-map-renderer.md, step 2).
+ * The host's threaded runs (KH1_HOST_GPUQ=1) made the answer a race between the game thread and the GPU frame's thread,
+ * so the walk's other commands made the submission hash and the GS digests' state vary from run to run.  The host sets
+ * kh1_natmap_gpu_sync (host/null/main.c, KH1_HOST_NATSYNC, on by default) to a wait for the queues behind this thread
+ * to empty: every frame ended so far then has published its number, as with no threads, and the answer is the same in
+ * every run.  The Vita leaves it 0: nothing changes there. */
+void (*kh1_natmap_gpu_sync)(void);
+u32 kh1_natmap_syncs, kh1_natmap_sync_behind; /* (the host's waits; those still behind after: the room's last frame
+                                               * not ended yet) */
+static int nm_behind(void) {
+    if (!sh_last_seq || (s32)(kh1_natvb_done - sh_last_seq) >= 0) return 0;
+    if (!kh1_natmap_gpu_sync) return 1;
+    kh1_natmap_syncs++;
+    kh1_natmap_gpu_sync();
+    if ((s32)(kh1_natvb_done - sh_last_seq) >= 0) return 0;
+    kh1_natmap_sync_behind++;
+    return 1;
+}
 /* 2026-11-15: the room is one game room's.  natgrid's generation only moves when natgrid's own tables fill (with
  * natmap 3 it records next to nothing), so the game's room changes (host/null/room.c) are counted too: without them a
  * session's rooms piled up in the one reserve until nothing fitted, and a cell of the room before answered for another
@@ -654,7 +673,7 @@ void kh1_natmap_shadow(int kind, const u32 (*tags)[2], u32 ntags, u32 gen) {
     t0 = sh_clock();
     if (nm_stale(gen)) {
         /* (natmap 2: P0's draws read the reserve this lays out again; not before the GPU passed them) */
-        if (kh1_natmap >= 2 && sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) return;
+        if (kh1_natmap >= 2 && nm_behind()) return;
         sh_reset(gen);
     }
     st->chains[kind]++;
@@ -835,7 +854,7 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
     t0 = sh_clock();
     nm_quiet_take();
     if (nm_stale(gen)) {
-        if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) { /* the last room's draws not all read yet */
+        if (nm_behind()) { /* the last room's draws not all read yet */
             st->pending++;
             return 0;
         }
@@ -857,7 +876,7 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
             return 0;
         }
     } else if (sh_key_set && (memcmp(sc, sh_key_sc, sizeof sc) || f != sh_key_f)) { /* vf31 / F changed: the room again */
-        if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) {
+        if (nm_behind()) {
             st->keymiss++;
             return 0;
         }
@@ -1144,14 +1163,125 @@ static u32 p2_s[P2_HOLD], p2_order[P2_HOLD], p2_n, p2_clwl;
 static const u32 *p2_data[P2_HOLD]; /* (a cut batch's cell words: walked in its group; 0 a batch drawn from the room) */
 static u32 p2_cnt[DIR_MAX + 1], p2_at[DIR_MAX];
 static int p2_busy;
+static u32 p2_kind = 1; /* (#233) the kind held: 1 P2 (natp2sort), 2 P3 (natp3sort) */
 extern u32 kh1_grid_tex[3] __attribute__((weak)); /* (dmawalk.c's; none in natmap_test) */
+/* natp3sort (#233, docs/native-map-renderer.md "P3 joined where the screen allows it"): P3 is mesh B, translucent (ABE
+ * on every batch), so its order matters where two batches cover the same pixels, and only there.  With it on (config
+ * natp3sort=1, the default; 0 the game's order; 2 the same with a check of every pair it swapped; host
+ * KH1_HOST_NATP3SORT) a P3 cell's batches are held as P2's are, and the flush hands them over as runs: each batch, in
+ * the game's order, joins the latest run of its DIRECT when its screen rectangle (its bounds under the chain's matrix,
+ * vu1.c kh1_vu1_map23_rect, a margin of 2 pixels) overlaps no batch of the runs after that one; else it starts a run of
+ * its own at the end.  A batch moved so passes only batches whose pixels it cannot touch: the picture is the game's
+ * order's.  A batch with no bound (a corner at w <= 0, a cut batch walked: C4) passes nothing and nothing passes it.
+ * The GS state left is the last batch's DIRECT (sent again after the runs when its run is not the last) */
+int kh1_natmap_p3sort = 1;
+u32 kh1_natmap_p3_flush, kh1_natmap_p3_batches, kh1_natmap_p3_runs, kh1_natmap_p3_game, kh1_natmap_p3_moved,
+    kh1_natmap_p3_nobox, kh1_natmap_p3_tail, kh1_natmap_p3_checked, kh1_natmap_p3_bad;
+#pragma weak kh1_vu1_map23_rect /* (vu1.c's; natmap_test has none: the game's order) */
+int kh1_vu1_map23_rect(const f32 *box, f32 *r);
+#define P3_BACK 64u /* runs a batch looks back over for its DIRECT's */
+static f32 p3_r[P2_HOLD][4], p3_rr[P2_HOLD][4]; /* each held batch's rectangle; each run's (their union) */
+static u8 p3_inf[P2_HOLD], p3_rinf[P2_HOLD];    /* no bound */
+static u32 p3_rg[P2_HOLD], p3_ri[P2_HOLD], p3_rn[P2_HOLD];
+static int p3_on(void) {
+#ifndef KH1_VITA
+    static int done;
+    if (!done) {
+        char *getenv(const char *);
+        int atoi(const char *);
+        done = 1;
+        if (getenv("KH1_HOST_NATP3SORT")) kh1_natmap_p3sort = atoi(getenv("KH1_HOST_NATP3SORT"));
+    }
+#endif
+    return kh1_natmap_p3sort && kh1_vu1_map23_rect;
+}
+#ifndef KH1_VITA
+static void p3_report(void) {
+    int printf(const char *, ...);
+    printf("kh1-host: natp3sort=%d: %u P3 flushes, %u batches in %u runs (the game's order: %u DIRECTs), %u moved to an "
+           "earlier run, %u with no bound, %u last DIRECTs sent again; check: %u pairs, %u overlapping\n",
+           kh1_natmap_p3sort, kh1_natmap_p3_flush, kh1_natmap_p3_batches, kh1_natmap_p3_runs, kh1_natmap_p3_game,
+           kh1_natmap_p3_moved, kh1_natmap_p3_nobox, kh1_natmap_p3_tail, kh1_natmap_p3_checked, kh1_natmap_p3_bad);
+}
+#endif
+static int p3_over(const f32 *a, const f32 *b) { return !(a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1]); }
+/* P3's held batches into p2_order, as runs (above); the number of runs */
+static u32 p3_order(void) {
+    u32 i, k, nr = 0, at;
+    for (i = 0; i < p2_n; i++) {
+        u32 s = p2_s[i], g = sh_sgroup[s], j = ~0u;
+        p3_inf[i] = p2_data[i] || !kh1_vu1_map23_rect(sh_sbox[s], p3_r[i]);
+        if (p3_inf[i]) kh1_natmap_p3_nobox++;
+        else {
+            p3_r[i][0] -= 2.0f;
+            p3_r[i][1] -= 2.0f;
+            p3_r[i][2] += 2.0f;
+            p3_r[i][3] += 2.0f;
+        }
+        if (!i || g != sh_sgroup[p2_s[i - 1]]) kh1_natmap_p3_game++;
+        for (k = nr; k-- > 0 && nr - k <= P3_BACK;) {
+            if (p3_rg[k] == g) {
+                j = k;
+                break;
+            }
+            if (p3_inf[i] || p3_rinf[k] || p3_over(p3_rr[k], p3_r[i])) break;
+        }
+        if (j == ~0u) {
+            j = nr++;
+            p3_rg[j] = g;
+            p3_rn[j] = 0;
+            p3_rinf[j] = p3_inf[i];
+            memcpy(p3_rr[j], p3_r[i], sizeof p3_r[i]);
+        } else {
+            if (j + 1 != nr) kh1_natmap_p3_moved++;
+            if (p3_inf[i]) p3_rinf[j] = 1;
+            else if (!p3_rinf[j]) {
+                if (p3_r[i][0] < p3_rr[j][0]) p3_rr[j][0] = p3_r[i][0];
+                if (p3_r[i][1] < p3_rr[j][1]) p3_rr[j][1] = p3_r[i][1];
+                if (p3_r[i][2] > p3_rr[j][2]) p3_rr[j][2] = p3_r[i][2];
+                if (p3_r[i][3] > p3_rr[j][3]) p3_rr[j][3] = p3_r[i][3];
+            }
+        }
+        p3_ri[i] = j;
+        p3_rn[j]++;
+    }
+    for (at = 0, k = 0; k < nr; k++) { /* (a stable counting sort by run) */
+        u32 c = p3_rn[k];
+        p3_rn[k] = at;
+        at += c;
+    }
+    for (i = 0; i < p2_n; i++) p2_order[p3_rn[p3_ri[i]]++] = i;
+    if (kh1_natmap_p3sort == 2) { /* (check mode: every pair handed over out of the game's order covers no pixel twice) */
+        static u32 pos[P2_HOLD];
+        for (i = 0; i < p2_n; i++) pos[p2_order[i]] = i;
+        for (i = 0; i < p2_n; i++)
+            for (k = i + 1; k < p2_n; k++) {
+                if (pos[k] > pos[i]) continue;
+                kh1_natmap_p3_checked++;
+                if (p3_inf[i] || p3_inf[k] || p3_over(p3_r[i], p3_r[k])) kh1_natmap_p3_bad++;
+            }
+    }
+    kh1_natmap_p3_runs += nr;
+    return nr;
+}
 static void p2_flush(void) {
     KH1NatMapStats *st = &kh1_natmap_stats;
-    u32 i, g, tail_g, max = m23_max(), cut = 0, k = (u32)kh1_vu1_grid_kind;
+    u32 i, g, tail_g, max = m23_max(), cut = 0, k = (u32)kh1_vu1_grid_kind, last_g = ~0u;
     const u32 *last_w = 0;
     if (!p2_n || p2_busy) return;
     p2_busy = 1;
     tail_g = sh_sgroup[p2_s[p2_n - 1]];
+    if (p2_kind == 2) {
+#ifndef KH1_VITA
+        static int said;
+        int atexit(void (*)(void));
+        if (!said++) atexit(p3_report);
+#endif
+        p3_order();
+        kh1_natmap_p3_flush++;
+        kh1_natmap_p3_batches += p2_n;
+        goto hand;
+    }
     /* a stable counting sort by DIRECT group, the last batch's group last (its last batch then the last handed over) */
     for (i = 0; i < p2_n; i++) p2_cnt[sh_sgroup[p2_s[i]]]++;
     {
@@ -1165,15 +1295,17 @@ static void p2_flush(void) {
     }
     for (i = 0; i < p2_n; i++) p2_order[p2_at[sh_sgroup[p2_s[i]]]++] = i;
     for (i = 0; i < p2_n; i++) p2_cnt[sh_sgroup[p2_s[i]]] = 0;
-    kh1_vu1_grid_kind = 1;
-    m23_kind = 1;
+hand:
+    kh1_vu1_grid_kind = (int)p2_kind;
+    m23_kind = p2_kind;
     for (i = 0; i < p2_n;) {
         u32 e = i, s = p2_s[p2_order[i]];
         g = sh_sgroup[s];
         while (e < p2_n && sh_sgroup[p2_s[p2_order[e]]] == g) e++;
         ph_direct(11, m23_direct, m23_ctx, sh_dbuf[sh_doff[g]], sh_dn[g]);
-        st->p2groups++;
-        if (kh1_grid_tex) kh1_grid_tex[1]++; /* (the walk's "grid chains" textures: the DIRECTs P2 sent) */
+        last_g = g;
+        if (p2_kind == 1) st->p2groups++;
+        if (kh1_grid_tex) kh1_grid_tex[p2_kind]++; /* (the walk's "grid chains" textures: the DIRECTs the flush sent) */
         for (; i < e; i++) {
             u32 h = p2_order[i];
             s = p2_s[h];
@@ -1192,12 +1324,18 @@ static void p2_flush(void) {
         }
         m23_run_flush();
     }
+    if (last_g != tail_g) { /* (#233, P3: the last batch's run was not the last one: its DIRECT again, the walk's GS state) */
+        m23_direct(m23_ctx, sh_dbuf[sh_doff[tail_g]], sh_dn[tail_g]);
+        kh1_natmap_p3_tail++;
+    }
     if (cut) /* (STCYCL as the last cell left it: a walked batch set its own) */
         kh1_natmap_walk_words(m23_ctx, last_w, 0, p2_clwl);
     kh1_vif1_code(0x01000000u | p2_clwl);
-    st->p2flush++;
-    st->p2batches += p2_n - cut;
-    st->p2cut += cut;
+    if (p2_kind == 1) {
+        st->p2flush++;
+        st->p2batches += p2_n - cut;
+        st->p2cut += cut;
+    }
     kh1_vu1_grid_kind = (int)k;
     m23_dir = tail_g;
     p2_n = 0;
@@ -1314,6 +1452,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     f32 sc[4];
     int sck = 0;
     u32 h, t0, b, max = m23_max(), ndir = 0, ncut = 0, tp = 0;
+    int hold;
     static u32 smp;
     const int tm = kh1_vu1_clock && !(++smp & 3); /* (the phases, 1 cell in 4: kh1_natmap_ph) */
     if (kh1_natmap < 3 || kind < 1 || kind > 2 || !sh_init()) return 0;
@@ -1326,7 +1465,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         m23_ng = 0;
     }
     if (nm_stale(gen)) {
-        if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) { st->pending++; goto walk; }
+        if (nm_behind()) { st->pending++; goto walk; }
         kh1_natmap23_flush();
         sh_reset(gen);
         memset(m23_key_set, 0, sizeof m23_key_set);
@@ -1337,7 +1476,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     if (kh1_natmap_sc) { /* (#153) the scale goes with the draws: the room stays */
         if ((sck = nm_sc_k(sc)) < 0) { st->scbad++; goto walk; }
     } else if (m23_key_set[kind] && memcmp(sc, m23_key[kind], sizeof sc)) { /* vf27 changed: the room again */
-        if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) { st->keymiss++; goto walk; }
+        if (nm_behind()) { st->keymiss++; goto walk; }
         kh1_natmap23_flush();
         sh_reset(gen);
         memset(m23_key_set, 0, sizeof m23_key_set);
@@ -1395,10 +1534,11 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         if (kh1_natmap_sctest) nm_sctest(sc);
     }
     /* (a held run or held P2 batches go first when the kind or the colour scale changes: both draw under m23_sc, #153) */
+    hold = kind == 1 ? kh1_natmap_p2sort : p3_on(); /* (#233: P3 held too, natp3sort) */
     if (((m23_n || p2_n) && (m23_kind != (u32)kind || m23_sck != sck || memcmp(m23_sc, sc, sizeof sc))) ||
-        (p2_n && kind != 1))
+        (p2_n && (u32)kind != p2_kind))
         kh1_natmap23_flush();
-    if (kind == 1 && kh1_natmap_p2sort && p2_n + sh_tab[h].nstub > P2_HOLD) kh1_natmap23_flush();
+    if (hold && p2_n + sh_tab[h].nstub > P2_HOLD) kh1_natmap23_flush();
     memcpy(m23_sc, sc, sizeof sc);
     m23_sck = sck;
     st->scdraw += sck;
@@ -1406,8 +1546,10 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     m23_ctx = ctx;
     m23_path1 = path1;
     m23_direct = direct;
-    if (kind == 1 && kh1_natmap_p2sort && sh_tab[h].nstub <= P2_HOLD) { /* (natp2sort: held, grouped at the flush) */
+    if (hold && sh_tab[h].nstub <= P2_HOLD) { /* (natp2sort: held, grouped at the flush; natp3sort: held, joined where
+                                                * the screen allows it) */
         if (m23_n) m23_run_flush();
+        p2_kind = (u32)kind;
         for (b = 0; b < sh_tab[h].nstub; b++) {
             int c = ncut && b < sizeof m23_cut && m23_cut[b];
             p2_s[p2_n] = sh_tab[h].stub0 + b;
@@ -1420,8 +1562,8 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         *cl = sh_tab[h].cl;
         *wl = sh_tab[h].wl;
         *nb = sh_tab[h].nstub - ncut;
-        *nd = 0; /* (the flush's DIRECTs: natmap's p2groups) */
-        st->n23[0]++;
+        *nd = 0; /* (the flush's DIRECTs: natmap's p2groups, natp3sort's runs) */
+        st->n23[kind - 1]++;
         st->room_v = sh_room.nv;
         st->room_i = sh_room.ni;
         st->room_m = sh_room.nm;
@@ -1519,21 +1661,41 @@ static void nm_range(const u32 *data, u32 qwc) {
 }
 
 /* ---- natfar (natmap.h, docs/dma-vif-native.md step 4a): the map's far meshes from the room */
-int kh1_natfar = 2; /* (1 P4 only; 2, the default, P2's objects too) */
+int kh1_natfar = 2; /* (1 P4 only; 2, the default, P2's objects too; #290: 3 as 2 with natfarclip 0, 4 natfarclip 2) */
 KH1NatFarStats kh1_natfar_stats;
-#define NF_BLOCKS 8u
+#define NF_BLOCKS 16u /* (#290: 8 before; the final boss's arena refused 1-2 blocks a frame with 8, the table full) */
 static struct {
     const u32 *data;
     u32 qwc, hash, f, stub0, nstub, nitem;
     f32 sc[4];
     u8 state, cl, wl; /* state 1 planned, 2 refused (the walk's from then on) */
     u8 prog;          /* 4 P4 (the far meshes: P0's form, double-sided), 2 P2 (fogged objects: the map form, P0's cull) */
+    u32 used;         /* (#290) nf_clock at its last send */
 } nf_tab[NF_BLOCKS];
+/* #290: natfar's calls so far; a plan not sent for NF_IDLE calls gives its place to a new block when the table is full
+ * (its stubs stay in the reserve until the room's reset) */
+#define NF_IDLE 512u
+static u32 nf_clock;
 static struct { const u32 *p; u32 n; } nf_item[NF_BLOCKS][NF_ITEMS];
-static void nf_reset(void) { memset(nf_tab, 0, sizeof nf_tab); }
-/* the block's batches into the reserve, as gpu_cell lays out a cell's (put0's form: the map vertex with P0's F) */
-static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int p23) {
-    static KH1GpuVert tv[16384];
+/* #290 (natfarclip, natmap.h): a P2 block's batch positions kept on the CPU (x y z, for the far-plane test), each
+ * batch's first in the pool (~0u: none, the pool full) */
+#define NF_VERTS 32768u
+#define NF_BATCHES 1024u /* (sh_cell's bcap) */
+static f32 (*nf_xyz)[3];
+static KH1GpuVert nf_tv[16384];
+static u32 nf_nvert, nf_bv[NF_BLOCKS][NF_BATCHES];
+#pragma weak kh1_vu1_map23_far_ok_xyz /* (vu1.c's; natmap_test has none: the box alone) */
+int kh1_vu1_map23_far_ok_xyz(const f32 *box, const f32 *xyz, u32 n);
+static void nf_reset(void) {
+    memset(nf_tab, 0, sizeof nf_tab);
+    nf_nvert = 0;
+}
+int kh1_natfar_clip = 1;
+KH1NatFarClipStats kh1_natfar_clip_stats;
+/* the block's batches into the reserve, as gpu_cell lays out a cell's (put0's form: the map vertex with P0's F); bv
+ * (P2): each batch's vertices copied to natfarclip's pool */
+static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int p23, u32 *bv) {
+    KH1GpuVert *tv = nf_tv;
     static u16 ix[3 * 16384];
     u32 b, j, need = 0;
     if (!kh1_natmap_gpu.gpu_bytes || !sh_stub) return 0;
@@ -1567,6 +1729,21 @@ static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int 
             }
         }
         memcpy(gv, tv, bt->nv * 32);
+        if (bv && b < NF_BATCHES) { /* (#290: the far-plane test's copy) */
+            if (!nf_xyz) nf_xyz = (f32(*)[3])malloc(NF_VERTS * sizeof *nf_xyz);
+            if (nf_xyz && nf_nvert + bt->nv <= NF_VERTS) {
+                for (j = 0; j < bt->nv; j++) {
+                    nf_xyz[nf_nvert + j][0] = tv[j].x;
+                    nf_xyz[nf_nvert + j][1] = tv[j].y;
+                    nf_xyz[nf_nvert + j][2] = tv[j].z;
+                }
+                bv[b] = nf_nvert;
+                nf_nvert += bt->nv;
+            } else {
+                bv[b] = ~0u;
+                kh1_natfar_clip_stats.nocopy++;
+            }
+        }
         for (j = 0; j < nc; j++) ix[j] = c->idx[bt->t0[0] + j];
         for (j = 0; j < nd; j++) ix[nc + j] = c->idx[bt->t0[1] + j];
         memcpy(kh1_natvb_mem + off + bt->nv * 32, ix, (nc + nd) * 2);
@@ -1590,6 +1767,84 @@ static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int 
     }
     return 1;
 }
+/* #290 (natfarclip): the mode in force: natfar=3 0, natfar=4 2 (the Vita's config has natfar= alone), else
+ * kh1_natfar_clip (host KH1_HOST_NATFARCLIP) */
+#ifndef KH1_VITA
+static void nf_clip_report(void) {
+    int printf(const char *, ...);
+    const KH1NatFarClipStats *c = &kh1_natfar_clip_stats;
+    const KH1NatFarStats *f = &kh1_natfar_stats;
+    printf("kh1-host: natfarclip=%d: P2 blocks drawn with batches across a plane %u (%u batches), walked for one past the "
+           "far plane %u; check: %u blocks, %u differing (%u batches looked at); vertex pool %u of %u, batches without a "
+           "copy %u; natfar refused: table full %u, not read %u, reserve full %u, words changed %u; plans replaced %u\n",
+           c->mode, c->blocks, c->batches, c->far, c->checked, c->bad, c->chk_b, nf_nvert, NF_VERTS, c->nocopy,
+           f->r_full, f->r_read, f->r_gpu, f->r_changed, f->evicted);
+}
+#endif
+static int nf_clip_mode(void) {
+    int m = kh1_natfar_clip;
+#ifndef KH1_VITA
+    static int done;
+    if (!done) {
+        char *getenv(const char *);
+        int atoi(const char *);
+        int atexit(void (*)(void));
+        done = 1;
+        if (getenv("KH1_HOST_NATFARCLIP")) kh1_natfar_clip = atoi(getenv("KH1_HOST_NATFARCLIP"));
+        m = kh1_natfar_clip;
+        if (kh1_natfar >= 2) atexit(nf_clip_report);
+    }
+#endif
+    if (kh1_natfar == 3) m = 0;
+    else if (kh1_natfar == 4) m = 2;
+    kh1_natfar_clip_stats.mode = m;
+    return m;
+}
+/* a P2 batch the z planes cut, free of the far plane (natmapc5's rule: its box's corners, then its kept vertices) */
+static int nf_far_free(u32 k, u32 b) {
+    u32 s = nf_tab[k].stub0 + b, v = b < NF_BATCHES ? nf_bv[k][b] : ~0u;
+    if (v == ~0u || !nf_xyz || !kh1_vu1_map23_far_ok_xyz) return kh1_vu1_map23_far_ok(sh_sbox[s], 0, 0);
+    return kh1_vu1_map23_far_ok_xyz(sh_sbox[s], nf_xyz[v], sh_snv[s]);
+}
+/* (natfarclip=2) the block read again from its words now: the same DIRECTs and batches in the same order, each batch's
+ * positions and bounds the plan's, and each batch inside the planes or free of the far plane by its own vertices.
+ * 1 when all agree */
+static int nf_check(u32 k, const u32 *data, u32 qwc, const f32 *sc) {
+    u32 i, b, j, a, n = nf_tab[k].nstub;
+    int r;
+    kh1_natfar_clip_stats.checked++;
+    nm_far = 1;
+    nm_dbl = 0;
+    nf_ntmp = 0;
+    r = kh1_natmap_cell(data, qwc, 0, &sh_cell);
+    nm_far = nm_dbl = 0;
+    if (r != KH1_NATMAP_OK || sh_cell.nb != n || nf_ntmp != nf_tab[k].nitem) return 0;
+    for (i = 0; i < nf_ntmp; i++)
+        if (nf_tmp[i].p != nf_item[k][i].p ||
+            (nf_tmp[i].p ? nf_tmp[i].n : nf_tab[k].stub0 + nf_tmp[i].n) != nf_item[k][i].n)
+            return 0;
+    for (b = 0; b < n; b++) {
+        const KH1NatMapBatch *bt = &sh_cell.batch[b];
+        u32 s = nf_tab[k].stub0 + b, v = b < NF_BATCHES ? nf_bv[k][b] : ~0u;
+        f32 box[6];
+        kh1_natfar_clip_stats.chk_b++;
+        if (bt->nv != sh_snv[s] || bt->nv > sizeof nf_tv / sizeof nf_tv[0]) return 0;
+        for (j = 0; j < bt->nv; j++) {
+            kh1_natmap_vert(&sh_cell.vert[bt->v0 + j], sc, &nf_tv[j]);
+            for (a = 0; a < 3; a++) {
+                f32 x = a == 0 ? nf_tv[j].x : a == 1 ? nf_tv[j].y : nf_tv[j].z;
+                if (!j || x < box[a]) box[a] = x;
+                if (!j || x > box[3 + a]) box[3 + a] = x;
+            }
+            if (v != ~0u && nf_xyz &&
+                (nf_xyz[v + j][0] != nf_tv[j].x || nf_xyz[v + j][1] != nf_tv[j].y || nf_xyz[v + j][2] != nf_tv[j].z))
+                return 0;
+        }
+        if (bt->nv && memcmp(box, sh_sbox[s], sizeof box)) return 0;
+        if (bt->nv && !kh1_vu1_map23_box_in(box) && !kh1_vu1_map23_far_ok(box, nf_tv, bt->nv)) return 0;
+    }
+    return 1;
+}
 int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct)(void *ctx, const u32 *q, u32 n),
                      void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl) {
     KH1NatFarStats *st = &kh1_natfar_stats;
@@ -1600,7 +1855,7 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
     int prog;
     if (!kh1_natfar || kh1_natmap < 2 || !sh_init()) return 0;
     if (nm_stale(gen)) {
-        if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) { st->stale++; return 0; }
+        if (nm_behind()) { st->stale++; return 0; }
         sh_reset(gen);
     }
     if (kh1_vu1_far_ready(sc, &f)) prog = 4;
@@ -1619,7 +1874,22 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
     }
     for (k = 0; k < NF_BLOCKS; k++)
         if (!nf_tab[k].data || (nf_tab[k].data == data && nf_tab[k].qwc == qwc && nf_tab[k].prog == prog)) break;
-    if (k == NF_BLOCKS) { st->refused++; return 0; }
+    nf_clock++;
+    if (k == NF_BLOCKS) { /* (#290: the table full: the plan idle longest, if idle for NF_IDLE calls, makes room) */
+        u32 j, old = 0;
+        for (j = 1; j < NF_BLOCKS; j++)
+            if (nf_clock - nf_tab[j].used > nf_clock - nf_tab[old].used) old = j;
+        if (nf_clock - nf_tab[old].used <= NF_IDLE) {
+            if (prog == 2) kh1_vu1_grid_unready();
+            st->refused++;
+            st->r_full++;
+            return 0;
+        }
+        memset(&nf_tab[old], 0, sizeof nf_tab[old]);
+        k = old;
+        st->evicted++;
+    }
+    nf_tab[k].used = nf_clock;
     if (!nf_tab[k].data) { /* first seen: read once into the plan */
         int r;
         nf_tab[k].data = data;
@@ -1634,9 +1904,12 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
         nf_ntmp = 0;
         r = kh1_natmap_cell(data, qwc, 0, &sh_cell);
         nm_far = nm_dbl = 0;
-        if (r != KH1_NATMAP_OK || !sh_cell.nb || !nf_gpu(&sh_cell, sc, f, &nf_tab[k].stub0, prog == 2)) {
+        if (r != KH1_NATMAP_OK || !sh_cell.nb ||
+            !nf_gpu(&sh_cell, sc, f, &nf_tab[k].stub0, prog == 2, prog == 2 ? nf_bv[k] : 0)) {
             if (prog == 2) kh1_vu1_grid_unready();
             st->refused++;
+            if (r != KH1_NATMAP_OK || !sh_cell.nb) st->r_read++;
+            else st->r_gpu++;
             return 0;
         }
         nf_tab[k].nstub = sh_cell.nb;
@@ -1654,19 +1927,42 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
         (!(kh1_host_frame && ((u32)kh1_host_frame() + k) % 8u) && nf_tab[k].hash != nm_hash(data, qwc))) {
         if (nf_tab[k].state == 1 && (nf_tab[k].f != f || memcmp(nf_tab[k].sc, sc, sizeof sc))) st->key++; /* (baked in) */
         else {
-            if (nf_tab[k].state == 1) nf_tab[k].state = 2; /* (its words changed: the walk's from now on) */
+            if (nf_tab[k].state == 1) {
+                nf_tab[k].state = 2; /* (its words changed: the walk's from now on) */
+                st->r_changed++;
+            }
             st->refused++;
         }
         if (prog == 2) kh1_vu1_grid_unready();
         return 0;
     }
     if (prog == 2) { /* (P2: every batch inside the planes this frame, as nd_23 draws it without its clipper; else walked) */
-        for (i = 0; i < nf_tab[k].nstub; i++)
-            if (!kh1_vu1_map23_box_in(sh_sbox[nf_tab[k].stub0 + i])) break;
+        /* #290 (natfarclip=1): a batch the planes cut is drawn whole, the GPU clipping it as natmapc5 draws the map's,
+         * when none of it is past the far plane (there the program clamps Z: walked) */
+        int cm = nf_clip_mode();
+        u32 ncut = 0;
+        for (i = 0; i < nf_tab[k].nstub; i++) {
+            if (kh1_vu1_map23_box_in(sh_sbox[nf_tab[k].stub0 + i])) continue;
+            if (!cm || !nf_far_free(k, i)) break;
+            ncut++;
+        }
         if (i < nf_tab[k].nstub) {
             kh1_vu1_grid_unready();
             st->planes++;
+            if (cm) kh1_natfar_clip_stats.far++;
             return 0;
+        }
+        if (ncut) {
+            if (cm == 2 && !nf_check(k, data, qwc, sc)) { /* (the plan is not the block's words: the walk's from now on) */
+                kh1_natfar_clip_stats.bad++;
+                nf_tab[k].state = 2;
+                kh1_vu1_grid_unready();
+                st->refused++;
+                st->r_changed++;
+                return 0;
+            }
+            kh1_natfar_clip_stats.blocks++;
+            kh1_natfar_clip_stats.batches += ncut;
         }
         kh1_vu1_map_sc(nm_one, 0, 0); /* (the colour scale baked into the vertices) */
     }

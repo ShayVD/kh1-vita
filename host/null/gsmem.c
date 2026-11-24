@@ -115,6 +115,10 @@ static void clut_reset_lazy(void);
 static const u32 *clut_done;
 static u32 clut_done_how;
 static u32 clut_ver = 1; /* session 147c: moved by every load that stores into the buffer, and by a reset */
+/* issue 223 (pppskip, kh1_gsmem_tex0): the last load that found its entries already in the buffer (TEX0, and what its
+ * outcome reads: every block's store stamp, the waiting blocks, the buffer's version), and kh1_gsmem_clut's kept
+ * answers' generation (moved when it converts anew) */
+static u32 rep_ok, rep_lo, rep_hi, rep_wst, rep_lz, rep_ver, clut_cgen;
 static u32 cbp0, cbp1;
 static u32 seq, page_seq[512], clut_seq;
 static KH1GsMemStats st;
@@ -202,6 +206,7 @@ void kh1_gsmem_reset(void) {
     same_used = 0;
     cbp0 = cbp1 = clut_seq = nlog = ntgt = useq = 0;
     dl_ok = 0;
+    rep_ok = 0; /* (issue 223) */
     clut_done = 0; /* session 147c: the buffer is cleared */
     clut_ver++;
     /* session 118: seq goes on counting, so a texture cache's stamp from before a reset is never one
@@ -392,7 +397,7 @@ static void put(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 v) { put_at(psm, kh1_
  * swaps by row), the Z formats (the block XOR), a wrap, or under kh1_gsmem_fast(0), which the tests use
  * to compare (tests/host/gsfast_test.c). */
 static int fast_on = 1;
-void kh1_gsmem_fast(int on) { fast_on = on; }
+void kh1_gsmem_fast(int on) { fast_on = on; rep_ok = 0; }
 
 /* slot: which pair of tables (SPLIT_*), each keeping the rectangle it holds: the frame copy's 16 strips
  * read one texture, the present one buffer, every frame */
@@ -1988,9 +1993,19 @@ int kh1_gsmem_srchash = 1;
  * it there: the GPU thread, the thread the First District waits for (0.6.0 on the Vita: ~2,400 notes a window decoded
  * by readers with srchash on, 0 with it off; the GPU thread's target uploads ~24 ms and its off-screen pass ~23 ms a
  * window dearer; 0.3 pictures/s).  The memo still spares the CLUT loads and the uploads from kept blocks.  0: left
- * waiting, as 0.5.32-0.8.0 */
-int kh1_gsmem_srcsig = 1;
+ * waiting, as 0.5.32-0.8.0.
+ * #291 (srcsig=2, the default since): the store waits for the frame copy.  The final-boss arena (world 16 room 30,
+ * 0.8.261 on the Vita) streams its textures through a few pages, ~110 uploads a frame over the same blocks, and each
+ * draw's signature stored the blocks it had just bound: ~263,000 stores a 2 s window (~900 ms of the GS worker,
+ * the op w_native_dir -> nat_direct -> tex_lookup -> kh1_texcache_get -> here), of which the frame copy kept at most
+ * ~20 pages a take: the rest were bound over before any copy read them.  Now a signature notes the block with its
+ * binding (sig_note), and the frame copy (kh1_gsmem_snap_take_into, sig_flush) stores, first, each noted block still
+ * waiting in that same binding: what srcsig=1 left stored at the take, the same bytes in the copy and the same notes,
+ * without the stores the next upload undid.  srcsig_n counts the stores made, so the watchdog's line compares the two.
+ * 1: stored at the signature, as 0.8.210-0.8.261 */
+int kh1_gsmem_srcsig = 2;
 u32 kh1_gsmem_srcsig_n;
+u32 kh1_gsmem_srcsig_noted; /* (srcsig=2) blocks a signature noted, each once a binding: the stores srcsig=1 made */
 u32 kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad, kh1_gsmem_srchash_resets;
 /* The memo is by binding: an entry a key (found once a bind, up to four tries from the key's hash) with the hash pair
  * of each of the rectangle's blocks in the rectangle's order (0, 0: not known), from a pool that starts again when
@@ -2931,9 +2946,39 @@ static const u32 *clut_keep(const u32 *v, u32 n) {
     return clut_k[clut_k_at].v;
 }
 
+/* issue 223 (docs/ppp-native.md "Repeated state"; config pppskip=, host KH1_HOST_PPPSKIP, default 1): the effects'
+ * records load the same CLUT before each sprite.  A load whose entries were already in the buffer (the `same` way below:
+ * the kept entries the last load stored, loaded the same way) is kept (rep_*); the same TEX0 again with no block of GS
+ * memory stored or bound since (wst_now: every store that changes a byte, and every binding, moves it), no waiting block
+ * copied in (lz_n) and no other load since (clut_ver; any load that does not go the same way clears the memo) goes the
+ * same way again: the kept entries would be found by the same keys in the same slot, and nothing but the counts and the
+ * hooks would happen.  It is then counted (st.clut_loads, clut_seq: the digest's) and its hooks called, with no
+ * lookup.  Only while dmawalk.c's w_ppp runs (kh1_gsmem_pppskip, set there).  2, the check mode: the load is done
+ * in full anyway, and must go the same way (kh1_gsmem_rep_bad otherwise).  The CLUT checks' own modes (clutsrc,
+ * cluthash, clutlazy 2) keep every load */
+int kh1_gsmem_pppskip;
+u32 kh1_gsmem_rep_n, kh1_gsmem_rep_chk, kh1_gsmem_rep_bad;
+/* issue 229 (docs/ppp-native.md "The first repeat"; config pppskip1=, host KH1_HOST_PPPSKIP1, default 1, set by dmawalk.c
+ * with kh1_gsmem_pppskip): a load that stored its entries is kept too (the `same` way's keys are its own: clut_done and
+ * clut_done_how, set just then), so a run of identical loads skips from its second, not its third.  0 keeps only a load
+ * that stored nothing, as before.  pppskip=2 checks these as the others (rep1_chk: those among rep_chk) */
+int kh1_gsmem_pppskip1;
+u32 kh1_gsmem_rep1_n, kh1_gsmem_rep1_chk;
+static u32 rep_first;
+/* the stamps a repeated load's outcome (here and in pipes.c's on_clut) reads, for pipes.c's memo */
+void kh1_gsmem_rep_key(u32 *k) {
+    k[0] = wst_now;
+    k[1] = lz_n;
+    k[2] = clut_ver;
+    k[3] = clut_cgen;
+    k[4] = seq;
+    k[5] = marks;
+}
+
 void kh1_gsmem_tex0(u32 lo, u32 hi) {
     u32 psm = lo >> 20 & 63, cbp = hi >> 5 & 0x3FFF, cpsm = cpsm_of(hi), csm = hi >> 23 & 1;
     u32 csa = hi >> 24 & 31, cld = hi >> 29 & 7, e, p, v, how;
+    int chk = 0;
     sb_why = SBW_CLUT;
     if (kh1_gsmem_tex0_hold) return; /* 2026-11-14 (objtex): the load waits with its texture (kh1_gsmem_ot_sync) */
     if (!indexed(psm)) return;
@@ -2948,13 +2993,28 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
         st.unsupported++;
         return;
     }
+    if (kh1_gsmem_pppskip && rep_ok && lo == rep_lo && hi == rep_hi && wst_now == rep_wst && lz_n == rep_lz &&
+        clut_ver == rep_ver) { /* issue 223: the load before's again (above) */
+        if (kh1_gsmem_pppskip == 1) {
+            st.clut_loads++;
+            clut_seq++;
+            kh1_gsmem_rep_n++;
+            kh1_gsmem_rep1_n += rep_first; /* (issue 229: the first repeat, kept from a load that stored) */
+            rep_first = 0;
+            goto loaded;
+        }
+        chk = 1;
+        kh1_gsmem_rep1_chk += rep_first;
+    }
+    rep_ok = 0;
+    rep_first = 0;
     st.clut_loads++;
     clut_seq++;
     how = cpsm | (u32)bits8(psm) << 8 | csa << 16;
     if (bits8(psm)) {
         static u32 c16[256]; /* session 141: the 16 x 16 at once (kh1_gsmem_read_rect's tables), not 256 swizzles */
         const u32 *c = clut_kept(cpsm, cbp, 1);
-        if (c && c == clut_done && how == clut_done_how) goto loaded;
+        if (c && c == clut_done && how == clut_done_how) goto same;
         if (!c) {
             kh1_gsmem_read_rect(cpsm, cbp, 1, 0, 0, 16, 16, c16, 16);
             c = clut_keep(c16, 256);
@@ -2977,7 +3037,7 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
     } else {
         const u32 *c = clut_kept(cpsm, cbp, 0);
         u32 c8[16];
-        if (c && c == clut_done && how == clut_done_how) goto loaded;
+        if (c && c == clut_done && how == clut_done_how) goto same;
         if (!c) {
             for (e = 0; e < 16; e++) c8[e] = kh1_gsmem_read_pixel(cpsm, cbp, 1, e & 7, e >> 3);
             c = clut_keep(c8, 16);
@@ -3000,7 +3060,29 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
         if (kh1_gsmem_clutlazy == 2) memcpy(clut_chk, clut, sizeof clut);
     }
     clut_done_how = how;
+    if (chk) kh1_gsmem_rep_bad++; /* (issue 223's check: a repeat taken that stored) */
+    /* issue 229 (kh1_gsmem_pppskip1): the next load of this TEX0 with nothing stored, bound, copied in or loaded
+     * since finds the entries just kept (clut_done, how) by the same keys and goes the `same` way: kept from here */
+    if (kh1_gsmem_pppskip && kh1_gsmem_pppskip1 && clut_done) {
+        rep_ok = kh1_gsmem_clutsrc != 2 && kh1_gsmem_cluthash != 2 && kh1_gsmem_clutlazy != 2;
+        rep_first = 1;
+        rep_lo = lo;
+        rep_hi = hi;
+        rep_wst = wst_now;
+        rep_lz = lz_n;
+        rep_ver = clut_ver;
+    }
+    goto loaded;
+same: /* issue 223: nothing stored; kept for the next load of this TEX0 (not under the CLUT checks' own modes) */
+    rep_first = 0;
+    rep_ok = kh1_gsmem_clutsrc != 2 && kh1_gsmem_cluthash != 2 && kh1_gsmem_clutlazy != 2;
+    rep_lo = lo;
+    rep_hi = hi;
+    rep_wst = wst_now;
+    rep_lz = lz_n;
+    rep_ver = clut_ver;
 loaded:
+    kh1_gsmem_rep_chk += chk;
     if (kh1_gsmem_clut_loaded) kh1_gsmem_clut_loaded(lo, hi);
     if (kh1_gsmem_clut_hook) kh1_gsmem_clut_hook(lo, hi);
 }
@@ -3080,6 +3162,7 @@ int kh1_gsmem_clut(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
         conv_at = (u32)clut_src;
     }
     memcpy(memo, out, n * 4);
+    clut_cgen++; /* (issue 223: the kept answers moved) */
     memo_how = how;
     memo_ver = clut_ver;
     memo_ta = texa_lo;
@@ -3417,8 +3500,45 @@ static void sig_src_note(u32 lo, u32 hi, u32 k) {
            1u << (lo >> 26 & 15), 1u << ((lo >> 30 | hi << 2) & 15), k, sbd[i].psm, sbd[i].bp, sbd[i].bw, sbd[i].x0,
            sbd[i].y0, sbd[i].w, sbd[i].h, sbd[i].own, sbd[i].n, sbd[i].tag);
 }
-/* srcsig (above, by srchash): a waiting block whose hash the memo gave, stored for the frame copy's sake */
-#define SIG_SRC_PUT(k) do { if (sb_of[k] && kh1_gsmem_srcsig) { kh1_gsmem_srcsig_n++; LZ_BLOCK(k); } } while (0)
+/* srcsig (above, by srchash): a waiting block whose hash the memo gave, stored for the frame copy's sake: at once
+ * (srcsig=1), or noted with its binding's version for the next frame copy (srcsig=2, #291: sig_note / sig_flush) */
+static u16 sig_list[16384];
+static u8 sig_in[16384];
+static u32 sig_bv[16384], sig_n;
+static void sig_note(u32 k) {
+    u32 v = sbd[sb_of[k] - 1u].bver;
+    if (!sig_in[k]) {
+        sig_in[k] = 1;
+        sig_list[sig_n++] = (u16)k;
+    } else if (sig_bv[k] == v) return;
+    sig_bv[k] = v;
+    kh1_gsmem_srcsig_noted++;
+}
+/* at the frame copy: each noted block still waiting in the binding it was noted in, stored (srcsig=1's store); one
+ * bound over since is that later binding's, as srcsig=1 left it */
+static void sig_flush(void) {
+    u32 i, k, why = sb_why;
+    sb_why = SBW_SIG;
+    for (i = 0; i < sig_n; i++) {
+        k = sig_list[i];
+        sig_in[k] = 0;
+        if (sb_of[k] && sbd[sb_of[k] - 1u].bver == sig_bv[k]) {
+            kh1_gsmem_srcsig_n++;
+            lz_block(k);
+        }
+    }
+    sig_n = 0;
+    sb_why = why;
+}
+#define SIG_SRC_PUT(k)                                                                                                   \
+    do {                                                                                                                 \
+        if (sb_of[k] && kh1_gsmem_srcsig) {                                                                              \
+            if (kh1_gsmem_srcsig == 1) {                                                                                 \
+                kh1_gsmem_srcsig_n++;                                                                                    \
+                LZ_BLOCK(k);                                                                                             \
+            } else sig_note(k);                                                                                          \
+        }                                                                                                                \
+    } while (0)
 int kh1_gsmem_tex_sig(u32 lo, u32 hi, u32 *sig) {
     u32 n, i, k, a = 0x6A09E667u, c = 0xBB67AE85u, h[4];
     const u16 *b = tex_blocks(lo, hi, &n);
@@ -3713,6 +3833,7 @@ int kh1_gsmem_snap_take_into(int k) {
         memset(snap_pend[k], 1, sizeof snap_pend[k]); /* (every page, the first time) */
     }
     in_tables(); /* the copy's read_rect uses them on the GPU thread */
+    if (sig_n) sig_flush(); /* #291 (srcsig=2): the signatures' stores, of the blocks still waiting where they were */
     if (lz_n) { /* 2026-11-07: the copy holds every block's bytes; stage 4 part 2: or notes where they are */
         if (SNAPSRC_ON && kh1_gsmem_texsrc == 1 && !kh1_gsmem_snap2) lz_keep_src();
         else {
@@ -4259,6 +4380,13 @@ int kh1_gsmem_flat_sprite(const KH1GsSprite *s) {
     sb_why = SBW_SPRITE;
     if (lz_n && !spr_lz_on()) lz_all(); /* (stage 4 part 2: else its rectangles' waiting blocks, spr_lz) */
     return flat_sprite_in(s);
+}
+/* issue 229 (gsregs.c gs_sprite, config pppsprfast=): what kh1_gsmem_sprite and kh1_gsmem_flat_sprite do for a sprite
+ * both refuse on its PRIM alone (no SPRITE, FGE with no fog given, or TME without FST): the wrappers' own steps, no
+ * sprite read */
+void kh1_gsmem_sprite_none(void) {
+    sb_why = SBW_SPRITE;
+    if (lz_n && !spr_lz_on()) lz_all();
 }
 static int flat_sprite_in(const KH1GsSprite *s) {
     u32 p = s->prim, fpsm = s->frame_lo >> 24 & 63, fbp = (s->frame_lo & 0x1FF) * 32, fbw = s->frame_lo >> 16 & 63;

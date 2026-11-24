@@ -79,8 +79,22 @@ static int ffwd;         /* this pass is a skip run's, with pppffwd on */
  * end with their last instance (+0x84 and +0x85), and of those the ones with instances alive (+0x74, their list);
  * then the sound slots in use, and of them those that follow an effect; hash: FNV-1a over each live effect's slot,
  * data key, flags, time and instance count and each sound slot's sound, so two runs' effects compare exactly. */
+/* Issue 201: each census line is built here and printed whole, with its "\n" in the same printf.  On the Vita a lone
+ * printf("\n") becomes putchar, which the kit's vpk_log_stdio.c does not replace (host/vita/main.c now does), and a
+ * line printed in pieces is one log write a piece, which another thread's line can split. */
+static char line[1000]; /* under vpk_log_stdio.c's 1,024-byte printf */
+
+/* the line's length after a piece snprintf returned k for: a piece that did not fit is cut, and "..." marks it */
+static int line_add(char *b, int n, int k) {
+    if (k >= 0 && n + k < (int)sizeof line - 4) return n + k;
+    if (n > (int)sizeof line - 4) n = (int)sizeof line - 4;
+    b[n] = 0;
+    return n + snprintf(b + n, sizeof line - n, "...");
+}
+
 static void census(const char *when) {
     U00364130 *t = &D_00364130;
+    int n;
     u32 live = 0, ended = 0, snd = 0, inst = 0, ninst = 0, slots = 0, fx = 0, h = 2166136261u;
     s32 i;
     for (i = 0; i < 256; i++) {
@@ -116,25 +130,27 @@ static void census(const char *when) {
            when, kh1_ppp_ffwd, live, ended, snd, inst, ninst, slots, fx, (unsigned)h);
     if (live && live <= 24) { /* each: slot, data key, flags (+0x86), time (+0x58), 1 if it has instances (+0x74), * if it ends
                                  * with its last instance */
-        printf("kh1-ppp: frame %lu: %s: effects:", kh1_host_frame(), when);
+        n = snprintf(line, sizeof line, "kh1-ppp: frame %lu: %s: effects:", kh1_host_frame(), when);
         for (i = 0; i < 256; i++) {
             const PObj_364130 *e = &t->pObj[i];
             const PppTimeSys *s = (const PppTimeSys *)e;
             if (!(e->flags & 1)) continue;
-            printf(" %d:%08x:%x:%x:%d%s", (int)i, (unsigned)e->key, (unsigned)e->flags, (unsigned)s->time,
-                   s->unk74 != 0, s->unk84 && s->unk85 ? "*" : "");
+            n = line_add(line, n, snprintf(line + n, sizeof line - n, " %d:%08x:%x:%x:%d%s", (int)i, (unsigned)e->key,
+                                           (unsigned)e->flags, (unsigned)s->time, s->unk74 != 0,
+                                           s->unk84 && s->unk85 ? "*" : ""));
         }
-        printf("\n");
+        printf("%s\n", line);
     }
     if (slots && D_004E3450) { /* each sound slot in use: sound, its number (x10), kind, e if it follows an effect */
-        printf("kh1-ppp: frame %lu: %s: sound slots:", kh1_host_frame(), when);
+        n = snprintf(line, sizeof line, "kh1-ppp: frame %lu: %s: sound slots:", kh1_host_frame(), when);
         for (i = 0; i < D_004E344C; i++) {
             const SndSlot *o = &D_004E3450[i];
             u32 a = (u32)o->x4, lo = (u32)(unsigned long)t;
             if (o->active)
-                printf(" %d:%d:%d%s", (int)o->id, (int)o->x10, (int)o->kind, a >= lo && a < lo + sizeof(*t) ? "e" : "");
+                n = line_add(line, n, snprintf(line + n, sizeof line - n, " %d:%d:%d%s", (int)o->id, (int)o->x10,
+                                               (int)o->kind, a >= lo && a < lo + sizeof(*t) ? "e" : ""));
         }
-        printf("\n");
+        printf("%s\n", line);
     }
 }
 

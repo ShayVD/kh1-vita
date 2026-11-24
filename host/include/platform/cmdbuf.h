@@ -142,6 +142,8 @@ typedef struct {
     const KH1GpuVert *xv;
     const u16 *xi;
     u32 xoff;          /* 0.0.55 (xi32 2, cmdbuf.c natjc): the nv 32-bit indices at this byte offset in kh1_natjc_mem */
+    u32 xspan;         /* 2026-11-20 (#214, natvbreb): a cached draw's indices are all below this (counted from xv, an
+                        * upper bound: each run's entry start plus KH1_CMD_VB_ENTRY_V); 0 unknown (no base moved back) */
 } KH1Cmd;
 
 enum { KH1_KEEP_NONE, KH1_KEEP_BJK, KH1_KEEP_JC, KH1_KEEP_JCB };
@@ -467,6 +469,18 @@ extern int kh1_cmd_natjcext;
 extern u32 kh1_cmd_natjcext_lists, kh1_cmd_natjcext_bytes, kh1_cmd_natjcext_joins, kh1_cmd_natjcext_noroom;
 extern int kh1_cmd_natvbrel;   /* 2026-11-08: 1 (the default) a joined draw's indices from its first entry; 0 natvb's start */
 extern u32 kh1_cmd_natvb_far;   /* 2026-11-08: of the last, an entry before the draw's first or too far after it */
+/* 2026-11-20 (#214, docs/native-map-renderer.md "Joined draws whose base moves back"): natvbreb=1 (the Vita's default;
+ * cmdbuf.c's, the host's, is 0; host KH1_HOST_NATVBREB) joins a cached run whose entry is before the draw's first one
+ * when the whole draw still spans fewer than 65536 vertices: the draw's base moves back to the run's entry and its
+ * indices so far are raised by the distance.  0: such a run is a draw of its own (as before).  Counted: runs joined so,
+ * and the far refusals by side (an entry before the draw's, one too far after it) */
+extern int kh1_cmd_natvbreb;
+extern u32 kh1_cmd_natvb_reb, kh1_cmd_natvb_reb_idx, kh1_cmd_natvb_far_before, kh1_cmd_natvb_far_after;
+/* of the entries before the draw's that did not join: natvbreb off, the draw a kept list's in GPU memory (natjcb's,
+ * natbjk's; natjc's map ops are copied into the ring by natjcext and join), its indices' bound not known (a natbjoin
+ * chain's part drawn from the ring), too far */
+extern u32 kh1_cmd_natvb_far_why[4];
+#define KH1_CMD_VB_ENTRY_V 4096u /* the most vertices one natvb entry holds (natdraw.c: VB_MAX_V 1024, GUM_MAX_V 4096) */
 /* 0.0.97: join a cached run whose matrix home overlaps the preceding draw only
  * when the overlapping matrices are identical. */
 extern int kh1_cmd_natvboverlap;

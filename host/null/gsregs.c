@@ -22,6 +22,7 @@
 
 void *memset(void *, int, __SIZE_TYPE__);
 int memcmp(const void *, const void *, __SIZE_TYPE__);
+void *memcpy(void *, const void *, __SIZE_TYPE__);
 
 #define DRAWS 256
 
@@ -40,6 +41,7 @@ static int relook, view_moved;
 #define DRAW_KEY ((unsigned long)&((KH1GsDraw *)0)->kicks) /* prim, ctx, fogcol, texa */
 static u32 draw_hash[DRAWS];
 static u16 draw_slot[DRAW_SLOTS];
+static u16 draw_sl[DRAWS]; /* issue 223: each record's slot, so clearing empties those alone (w_send clears every record) */
 static KH1GsVert vq[3]; /* the queued vertices (session 83: sprites; session 122: every field, the hook) */
 /* session 135: a strip's first four vertices since its PRIM, for the present's quads (gs_quad) */
 static KH1GsVert sv[4];
@@ -93,9 +95,10 @@ static u32 gs_xs(u32 xy) {
 }
 
 void kh1_gs_clear_draws(void) {
+    u32 i;
+    for (i = 0; i < ndraws; i++) draw_slot[draw_sl[i]] = 0;
     ndraws = 0;
     cur = ~0u;
-    memset(draw_slot, 0, sizeof draw_slot);
 }
 
 static u32 draw_key_hash(const KH1GsDraw *d) {
@@ -126,9 +129,126 @@ static u32 gs_prim(void) {
     return p;
 }
 
+/* issue 223 (pppsprite=2, the sprite loop's check mode, kh1_gs_sprite_check): the calls out of this file a vertex
+ * kick and a TEX0 make (GS memory's, the recorder's hook) go through these.  ck 1: made and logged with their
+ * arguments and answers (the bulk decoder's run); ck 2: compared with the log in turn and answered from it, not made
+ * (the register-by-register run, from the same state).  0: made, nothing else */
+static int ck;
+#define CK_MAX 32
+static struct {
+    u32 kind, a[9];
+    s32 r;
+    KH1GsVert v[3];
+} ck_log[CK_MAX];
+static u32 ck_n, ck_i, ck_diff;
+static int ck_shadow(u32 kind, const u32 *a, u32 na, const KH1GsVert *v, u32 nv, s32 *r) {
+    if (ck != 2) return 0;
+    if (ck_i >= ck_n || ck_log[ck_i].kind != kind || memcmp(ck_log[ck_i].a, a, na * 4) ||
+        (nv && memcmp(ck_log[ck_i].v, v, nv * sizeof *v)))
+        ck_diff = 1;
+    *r = ck_i < ck_n ? ck_log[ck_i].r : 0;
+    ck_i++;
+    return 1;
+}
+static void ck_put(u32 kind, const u32 *a, u32 na, const KH1GsVert *v, u32 nv, s32 r) {
+    u32 i;
+    if (ck != 1) return;
+    if (ck_n == CK_MAX) {
+        ck_diff = 1; /* (more calls than one loop makes: not checked, so counted) */
+        return;
+    }
+    ck_log[ck_n].kind = kind;
+    for (i = 0; i < na; i++) ck_log[ck_n].a[i] = a[i];
+    for (i = 0; i < nv; i++) ck_log[ck_n].v[i] = v[i];
+    ck_log[ck_n++].r = r;
+}
+static void g_tex0(u32 lo, u32 hi) {
+    u32 a[2];
+    s32 r;
+    a[0] = lo;
+    a[1] = hi;
+    if (ck && ck_shadow(1, a, 2, 0, 0, &r)) return;
+    kh1_gsmem_tex0(lo, hi);
+    if (ck) ck_put(1, a, 2, 0, 0, 0);
+}
+static u32 g_target(u32 lo, u32 hi) {
+    u32 a[2], t;
+    s32 r;
+    a[0] = lo;
+    a[1] = hi;
+    if (ck && ck_shadow(2, a, 2, 0, 0, &r)) return (u32)r;
+    t = kh1_gsmem_tex_target(lo, hi);
+    if (ck) ck_put(2, a, 2, 0, 0, (s32)t);
+    return t;
+}
+static void g_draw(const KH1GsContext *c) {
+    u32 a[7];
+    s32 r;
+    a[0] = c->frame.lo; a[1] = c->frame.hi; a[2] = c->zbuf.lo; a[3] = c->zbuf.hi;
+    a[4] = c->scissor.lo; a[5] = c->scissor.hi; a[6] = c->test.lo;
+    if (ck && ck_shadow(3, a, 7, 0, 0, &r)) return;
+    kh1_gsmem_draw(a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
+    if (ck) ck_put(3, a, 7, 0, 0, 0);
+}
+static int g_spr(KH1GsSprite *s, int flat) {
+    u32 a[9];
+    s32 r;
+    if (ck) {
+        a[0] = s->prim; a[1] = s->xy[0]; a[2] = s->xy[1]; a[3] = s->uv[0]; a[4] = s->uv[1];
+        a[5] = s->rgba; a[6] = s->z; a[7] = s->tex0_lo; a[8] = s->tex0_hi;
+        if (ck_shadow(4 + (u32)flat, a, 9, 0, 0, &r)) return r;
+    }
+    r = flat ? kh1_gsmem_flat_sprite(s) : kh1_gsmem_sprite(s);
+    if (ck) ck_put(4 + (u32)flat, a, 9, 0, 0, r);
+    return r;
+}
+static void g_hook(u32 p, const KH1GsVert *v, u32 n, u32 state) {
+    u32 a[3];
+    s32 r;
+    if (!kh1_gs_prim_hook) return;
+    a[0] = p;
+    a[1] = n;
+    a[2] = state;
+    if (ck && ck_shadow(6, a, 3, v, n, &r)) return;
+    kh1_gs_prim_hook(p, v, n, state);
+    if (ck) ck_put(6, a, 3, v, n, 0);
+}
+
 /* a SPRITE drawn into the model's pixels when gsmem.c can (kh1_gsmem_sprite), else 0; flat: session
  * 95's fill of an untextured one for the present instead (kh1_gsmem_flat_sprite, after the draw is marked) */
+/* issue 229 (docs/ppp-native.md "The sprite path's hooks"; config pppsprfast=, host KH1_HOST_PPPSPRFAST; 1 the
+ * default): a sprite whose PRIM alone makes both of gsmem.c's sprite models refuse it (kh1_gsmem_sprite needs TME and
+ * FST, kh1_gsmem_flat_sprite FST when textured, neither takes FGE, which gs_sprite gives no fog for) is answered 0 with
+ * the wrappers' own steps (kh1_gsmem_sprite_none), without the sprite's description built and read: the effects'
+ * sprites (PRIM 0x56, TME without FST) went through it twice each.  0 the off switch; 2 the check mode: the
+ * description is built and both models called, which must refuse it (kh1_gs_sprfast_bad otherwise) */
+int kh1_gs_sprfast = 1;
+u32 kh1_gs_sprfast_n, kh1_gs_sprfast_chk, kh1_gs_sprfast_bad;
+void kh1_gsmem_sprite_none(void);
+static int gs_sprite_full(u32 p, const KH1GsContext *c, int flat, int direct);
+char *getenv(const char *);
+int atoi(const char *);
 static int gs_sprite(u32 p, const KH1GsContext *c, int flat) {
+    static int env;
+    if (!env) { /* the host's KH1_HOST_PPPSPRFAST (the Vita's config.txt pppsprfast=, read before any send) */
+        const char *e = getenv("KH1_HOST_PPPSPRFAST");
+        env = 1;
+        if (e) kh1_gs_sprfast = atoi(e);
+    }
+    if (kh1_gs_sprfast && ((p & 7) != 6 || p >> 5 & 1 || (p & 0x110) == 0x10)) {
+        if (kh1_gs_sprfast == 2 && ck != 2) {
+            kh1_gs_sprfast_chk++;
+            kh1_gs_sprfast_bad += gs_sprite_full(p, c, flat, 1) != 0;
+        }
+        kh1_gs_sprfast_n++;
+        if (ck == 2) return 0; /* (pppsprite=2's second run: answered, not made, as g_spr does) */
+        kh1_gsmem_sprite_none();
+        return 0;
+    }
+    return gs_sprite_full(p, c, flat, 0);
+}
+/* direct: the model called without the pppsprite check's log (pppsprfast=2's look) */
+static int gs_sprite_full(u32 p, const KH1GsContext *c, int flat, int direct) {
     KH1GsSprite s;
     s.prim = p;
     s.frame_lo = c->frame.lo; s.frame_hi = c->frame.hi; s.zbuf_hi = c->zbuf.hi; s.test_lo = c->test.lo;
@@ -149,7 +269,8 @@ static int gs_sprite(u32 p, const KH1GsContext *c, int flat) {
      * trace keep the renderer's u */
     s.uorg = gs_sw && (gs_swhat & (KH1_FS_U | KH1_FS_UOWN)) == KH1_FS_U ? gs_sx0 : 0;
     s.quad = 0;
-    return flat ? kh1_gsmem_flat_sprite(&s) : kh1_gsmem_sprite(&s);
+    if (direct) return flat ? kh1_gsmem_flat_sprite(&s) : kh1_gsmem_sprite(&s);
+    return g_spr(&s, flat);
 }
 
 /* Session 135: a TRISTRIP of four vertices that is an axis-aligned rectangle (v0 top left, v1 top right,
@@ -181,7 +302,7 @@ static int gs_quad(u32 p, const KH1GsContext *c) {
     t.uorg = gs_sw && (gs_swhat & (KH1_FS_U | KH1_FS_UOWN)) == KH1_FS_U ? gs_sx0 : 0;
     t.quad = 1;
     for (i = 0; i < 4; i++) t.rgbav[i] = sv[i].rgba;
-    return kh1_gsmem_flat_sprite(&t);
+    return g_spr(&t, 1);
 }
 
 /* the draw record for the state in force (cur), found or made when a state write moved it */
@@ -211,6 +332,7 @@ static void gs_find(u32 p) {
             }
             if (i == ndraws && ndraws < DRAWS) {
                 draw_hash[ndraws] = h;
+                draw_sl[ndraws] = (u16)sl;
                 draw_slot[sl] = (u16)(ndraws + 1);
             }
         }
@@ -229,7 +351,7 @@ static void gs_find(u32 p) {
         relook = 0;
         /* a texture in drawn pages (a render target) is not the uploads' (host/null/gsmem.c) */
         if (cur < DRAWS && p >> 4 & 1 && !draws[cur].target)
-            draws[cur].target = kh1_gsmem_tex_target(draws[cur].ctx.tex0.lo, draws[cur].ctx.tex0.hi);
+            draws[cur].target = g_target(draws[cur].ctx.tex0.lo, draws[cur].ctx.tex0.hi);
     }
 }
 
@@ -270,14 +392,14 @@ static void gs_kick(int draw, u32 xy, u32 z, u32 f) {
         fourth = nsv == 4;
     }
     if (gs.nvert < need) return;
-    if (draw && kh1_gs_prim_hook) kh1_gs_prim_hook(p, vq, need, cur);
+    if (draw) g_hook(p, vq, need, cur);
     /* a full queue: XYZ2 / XYZF2 draw; the lists (POINT, LINE, TRIANGLE, SPRITE) start again,
      * the strips and the fan keep their last vertices */
     if (draw) {
         KH1GsContext *c = &gs.ctx[p >> 9 & 1];
         if (k) k->draws++;
         if ((p & 7) != 6 || !gs_sprite(p, c, 0)) {
-            kh1_gsmem_draw(c->frame.lo, c->frame.hi, c->zbuf.lo, c->zbuf.hi, c->scissor.lo, c->scissor.hi, c->test.lo);
+            g_draw(c);
             if ((p & 7) == 6) gs_sprite(p, c, 1);
             /* session 135: the strip's second triangle completes a rectangle (the title's text) */
             if (fourth) gs_quad(p, c);
@@ -316,7 +438,7 @@ void kh1_gs_write(u32 reg, u32 lo, u32 hi) {
     case 0x05: gs_kick(1, gs_xs(lo), hi, gs.fog.hi >> 24); return;
     case 0x0C: gs_kick(0, gs_xs(lo), hi & 0xFFFFFF, hi >> 24); return;
     case 0x0D: gs_kick(0, gs_xs(lo), hi, gs.fog.hi >> 24); return;
-    case 0x06: case 0x07: set(&gs.ctx[reg - 6].tex0, lo, hi); kh1_gsmem_tex0(lo, hi); return;
+    case 0x06: case 0x07: set(&gs.ctx[reg - 6].tex0, lo, hi); g_tex0(lo, hi); return;
     case 0x08: case 0x09: /* session 94: the lens grid's REGION over a copy of the view's width */
         if (gs_sw && gs_swhat & KH1_FS_CLAMP) lo = kh1_canvas_stretch_clamp(lo, gs_sw);
         set(&gs.ctx[reg - 8].clamp, lo, hi);
@@ -326,7 +448,7 @@ void kh1_gs_write(u32 reg, u32 lo, u32 hi) {
         c = &gs.ctx[reg - 0x16];
         set(&c->tex0, (c->tex0.lo & ~0x03F00000u) | (lo & 0x03F00000u),
             (c->tex0.hi & 0x1Fu) | (hi & ~0x1Fu));
-        kh1_gsmem_tex0(c->tex0.lo, c->tex0.hi);
+        g_tex0(c->tex0.lo, c->tex0.hi);
         return;
     case 0x18: case 0x19: set(&gs.ctx[reg - 0x18].xyoffset, lo, hi); return;
     case 0x1A: set(&gs.prmodecont, lo, hi); return;
@@ -394,7 +516,9 @@ void kh1_gs_packed(u32 desc, const u32 *q) {
 void (*kh1_gs_strip_hook)(u32 prim, const u32 *d, u32 n, u32 nq);
 static u32 strip_buf[KH1_GS_STRIP_MASK + KH1_GS_STRIP_MAX * 8];
 
-static u32 gs_strip(const u32 *q, u32 n, u32 p, int xyz2) {
+/* (issue 251: gs_strip's loop, which makes strip_buf, the GS model's state and the draw bits and returns the triangles
+ * and the fourth vertex's index when it drew (quad); and its draws after the hook) */
+static u32 gs_strip_loop(const u32 *q, u32 n, u32 p, int xyz2, u32 *quad_out) {
     KH1GsDraw *k = &draws[cur];
     KH1GsContext *c = &gs.ctx[p >> 9 & 1];
     KH1GsVert *v = (KH1GsVert *)(strip_buf + KH1_GS_STRIP_MASK);
@@ -402,11 +526,6 @@ static u32 gs_strip(const u32 *q, u32 n, u32 p, int xyz2) {
     s32 ox = (s32)(c->xyoffset.lo & 0xFFFF), oy = (s32)(c->xyoffset.hi & 0xFFFF), x, y;
     s32 x0 = k->x0, x1 = k->x1, y0 = k->y0, y1 = k->y1;
     int stretch = gs_sw && gs_swhat & (KH1_FS_X | KH1_FS_XS); /* gs_xs's test, once */
-    if (n > KH1_GS_STRIP_MAX - nq) n = KH1_GS_STRIP_MAX - nq;
-    if (relook) { /* gs_kick's: a state write of the value it held (each packet's PRE PRIM) */
-        relook = 0;
-        if (p >> 4 & 1 && !k->target) k->target = kh1_gsmem_tex_target(k->ctx.tex0.lo, k->ctx.tex0.hi);
-    }
     for (i = 0; i < KH1_GS_STRIP_MASK; i++) mask[i] = 0;
     for (i = 0; i < nq; i++) v[i] = vq[i];
     for (m = 0; m < n; m++, q += 12) {
@@ -453,16 +572,138 @@ static u32 gs_strip(const u32 *q, u32 n, u32 p, int xyz2) {
     gs.rgbaq.hi = q[2];
     for (i = 0; i < nv; i++) vq[i] = v[nq + n - nv + i];
     gs.nvert = nv;
+    *quad_out = quad;
+    return nd;
+}
+static void gs_strip_draws(u32 p, u32 nd, u32 quad) {
+    KH1GsDraw *k = &draws[cur];
+    KH1GsContext *c = &gs.ctx[p >> 9 & 1];
+    u32 *mask = strip_buf, i, t;
+    k->draws += nd;
+    if (quad) { /* the strip's fourth vertex drew: gs_kick's gs_quad after that draw */
+        for (i = t = 0; i <= quad; i++) t += mask[i >> 5] >> (i & 31) & 1;
+        kh1_gsmem_draw_n(c->frame.lo, c->frame.hi, c->zbuf.lo, c->zbuf.hi, c->scissor.lo, c->scissor.hi, c->test.lo, t);
+        gs_quad(p, c);
+        nd -= t;
+    }
+    kh1_gsmem_draw_n(c->frame.lo, c->frame.hi, c->zbuf.lo, c->zbuf.hi, c->scissor.lo, c->scissor.hi, c->test.lo, nd);
+}
+
+/* issue 251 (pipes.c pq_hook, config pppquad=; docs/ppp-native.md "The quad packets in one pass"): set by pipes.c while
+ * w_ppp's pppgpu run hooks are its own.  A strip gs_strip takes (XYZF2, no full-screen stretch, at least three vertices
+ * with the queued ones and its last one drawing, so at least one triangle) goes to it in one pass: step 0 opens the run
+ * (what the strip hook did first), step 1 makes strip_buf's vertices and draw bits, the draw record's extent, the GPU
+ * vertices and the chunk from the packed qwords at once, then gs_strip1 sets what gs_strip_loop sets after its loop and
+ * gs_strip_draws draws.  kh1_gs_strip1_chk (pppquad=2): the strip also goes through gs_strip_loop from the state before
+ * and the hook's step 2 / 3 compare (ck_save / ck_same: the whole GS model; strip_buf; the triangles and quad) */
+u32 (*kh1_gs_strip1_hook)(int step, u32 prim, const u32 *q, u32 n, u32 nq, u32 *d, s32 *s);
+int kh1_gs_strip1_chk;
+extern u32 (*kh1_vu1_clock)(void) __attribute__((weak));
+struct CkState { /* (issue 223: the GS model's whole state, for the check modes) */
+    KH1GsState gs;
+    u32 gs_q, ndraws, cur, gen, nsv;
+    int relook, view_moved;
+    KH1GsVert vq[3], sv[4];
+    u16 draw_slot[DRAW_SLOTS];
+    u32 draw_hash[DRAWS];
+    u16 draw_sl[DRAWS];
+    KH1GsDraw draws[DRAWS];
+};
+static struct CkState ck_st[3];
+static void ck_save(struct CkState *t);
+static void ck_load(const struct CkState *t);
+static int ck_same(const struct CkState *a, const struct CkState *b);
+static u32 strip_chk[KH1_GS_STRIP_MASK + KH1_GS_STRIP_MAX * 8], chk_seq;
+static u32 gs_strip1_pass(const u32 *q, u32 n, u32 p, u32 *quad_out) {
+    KH1GsDraw *k = &draws[cur];
+    KH1GsContext *c = &gs.ctx[p >> 9 & 1];
+    KH1GsVert *v = (KH1GsVert *)(strip_buf + KH1_GS_STRIP_MASK);
+    const u32 *l = q + (n - 1) * 12;
+    u32 nq = gs.nvert, i, t, nd, quad = 0;
+    s32 s[8];
+    for (i = 0; i < nq; i++) v[i] = vq[i];
+    s[0] = gs_xshift;
+    s[1] = (s32)(c->xyoffset.lo & 0xFFFF);
+    s[2] = (s32)(c->xyoffset.hi & 0xFFFF);
+    s[3] = k->x0, s[4] = k->x1, s[5] = k->y0, s[6] = k->y1;
+    s[7] = (s32)gs.uv.lo;
+    nd = kh1_gs_strip1_hook(1, p, q, n, nq, strip_buf, s);
+    k->x0 = s[3], k->x1 = s[4], k->y0 = s[5], k->y1 = s[6];
+    k->kicks += n;
+    for (t = nq; t < nq + n && nsv < 4; t++) { /* the strip's first four (gs_strip_loop's sv and quad) */
+        sv[nsv++] = v[t];
+        if (nsv == 4 && t >= 2 && !(q[(t - nq) * 12 + 11] >> 15 & 1)) quad = t;
+    }
+    gs_q = l[2];
+    gs.st.lo = l[0];
+    gs.st.hi = l[1];
+    gs.rgbaq.lo = (l[4] & 0xFF) | (l[5] & 0xFF) << 8 | (l[6] & 0xFF) << 16 | (l[7] & 0xFF) << 24;
+    gs.rgbaq.hi = l[2];
+    for (i = 0; i < 3; i++) vq[i] = v[nq + n - 3 + i]; /* (nq + n >= 3: the queue full) */
+    gs.nvert = 3;
+    *quad_out = quad;
+    return nd;
+}
+static u32 gs_strip1(const u32 *q, u32 n, u32 p) {
+    u32 nq = gs.nvert, nd, quad, t0, t1, t2, t3, nd2, quad2, bad;
+    s32 s[2];
+    kh1_gs_strip1_hook(0, p, 0, nq + n, nq, 0, 0);
+    if (!kh1_gs_strip1_chk) {
+        nd = gs_strip1_pass(q, n, p, &quad);
+        gs_strip_draws(p, nd, quad);
+        return n;
+    }
+    /* (the check mode: the two ways from the same state, in turn first, so neither is always timed second) */
+    ck_save(&ck_st[0]);
+    if (++chk_seq & 1) {
+        t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        nd = gs_strip1_pass(q, n, p, &quad);
+        t1 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        ck_save(&ck_st[1]);
+        memcpy(strip_chk, strip_buf, (KH1_GS_STRIP_MASK + (nq + n) * 8) * 4);
+        ck_load(&ck_st[0]);
+        t2 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        nd2 = gs_strip_loop(q, n, p, 0, &quad2);
+        kh1_gs_strip1_hook(2, p, 0, nq + n, nq, strip_buf, 0);
+        t3 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        ck_save(&ck_st[2]);
+    } else {
+        t2 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        nd2 = gs_strip_loop(q, n, p, 0, &quad2);
+        kh1_gs_strip1_hook(2, p, 0, nq + n, nq, strip_buf, 0);
+        t3 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        ck_save(&ck_st[2]);
+        memcpy(strip_chk, strip_buf, (KH1_GS_STRIP_MASK + (nq + n) * 8) * 4);
+        ck_load(&ck_st[0]);
+        t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        nd = gs_strip1_pass(q, n, p, &quad);
+        t1 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        ck_save(&ck_st[1]);
+    }
+    bad = nd != nd2 || quad != quad2 || !ck_same(&ck_st[1], &ck_st[2]) ||
+          memcmp(strip_chk, strip_buf, (KH1_GS_STRIP_MASK + (nq + n) * 8) * 4);
+    s[0] = (s32)(t1 - t0);
+    s[1] = (s32)(t3 - t2);
+    kh1_gs_strip1_hook(3, p, 0, bad, nq + n, strip_buf, s);
+    gs_strip_draws(p, nd2, quad2); /* (the state and strip_buf the second way left: the same when nothing differed) */
+    return n;
+}
+
+static u32 gs_strip(const u32 *q, u32 n, u32 p, int xyz2) {
+    KH1GsDraw *k = &draws[cur];
+    u32 nq = gs.nvert, nd, quad;
+    if (n > KH1_GS_STRIP_MAX - nq) n = KH1_GS_STRIP_MAX - nq;
+    if (relook) { /* gs_kick's: a state write of the value it held (each packet's PRE PRIM) */
+        relook = 0;
+        if (p >> 4 & 1 && !k->target) k->target = kh1_gsmem_tex_target(k->ctx.tex0.lo, k->ctx.tex0.hi);
+    }
+    if (kh1_gs_strip1_hook && !xyz2 && !(gs_sw && gs_swhat & (KH1_FS_X | KH1_FS_XS)) && nq + n >= 3 &&
+        !(q[(n - 1) * 12 + 11] >> 15 & 1))
+        return gs_strip1(q, n, p); /* issue 251 */
+    nd = gs_strip_loop(q, n, p, xyz2, &quad);
     if (nd) {
         kh1_gs_strip_hook(p, strip_buf, nq + n, nq);
-        k->draws += nd;
-        if (quad) { /* the strip's fourth vertex drew: gs_kick's gs_quad after that draw */
-            for (i = t = 0; i <= quad; i++) t += mask[i >> 5] >> (i & 31) & 1;
-            kh1_gsmem_draw_n(c->frame.lo, c->frame.hi, c->zbuf.lo, c->zbuf.hi, c->scissor.lo, c->scissor.hi, c->test.lo, t);
-            gs_quad(p, c);
-            nd -= t;
-        }
-        kh1_gsmem_draw_n(c->frame.lo, c->frame.hi, c->zbuf.lo, c->zbuf.hi, c->scissor.lo, c->scissor.hi, c->test.lo, nd);
+        gs_strip_draws(p, nd, quad);
     }
     return n;
 }
@@ -584,6 +825,10 @@ void kh1_gs_packed_stq_xyzf(const u32 *q, u32 n) {
     int draw;
     while (n) {
         p = gs_prim();
+        /* issue 251 (pppquad): a strip's first vertex after its PRIM (each quad packet's) found the draw record in
+         * gs_kick and went there alone, the rest to gs_strip; with the one pass on the record is found here (gs_kick's
+         * gs_find) and the whole strip goes to gs_strip: the same model, strip_buf and chunk (that vertex never draws) */
+        if (kh1_gs_strip1_hook && cur == ~0u && !gs.nvert && kh1_gs_strip_hook && (p & 7) == 4) gs_find(p);
         if (kh1_gs_strip_hook && cur < DRAWS && (p & 7) == 4) {
             u32 m = gs_strip(q, n, p, 0);
             n -= m;
@@ -678,4 +923,172 @@ void kh1_gs_path1_n(u32 n) {
 void kh1_gs_giftag(int pre, u32 prim) {
     gs_q = 0x3F800000;
     if (pre) kh1_gs_write(0x00, prim, 0);
+}
+
+/* issue 223 (docs/ppp-native.md "The sprite loop"; dmawalk.c's kh1_dma_pppsprite, config pppsprite=): the effects' sprites (PRIM SPRITE, PACKED loops of [TEX0, A+D, ST, RGBAQ, XYZF2, ST,
+ * XYZF2]) a loop at a time, as the seven qwords' kh1_gs_packed calls leave the model: the TEX0 and A+D writes as they
+ * are, then the two vertices' ST, RGBAQ and XYZF2 with the draw state found once for both (the second kick's lookup
+ * finds the state the first left) and the sprite drawn as gs_kick draws one.  A loop is taken only when its A+D writes
+ * a register kh1_gs_write only keeps (spr_ad_ok) and neither XYZF has ADC; its vertices go through kh1_gs_packed when the
+ * PRIM in force is no SPRITE, a vertex is queued already or the state has no record (kh1_gs_spr_slow).  Returns the loops
+ * taken (dmawalk.c reads the rest qword by qword) */
+u32 kh1_gs_spr_loops, kh1_gs_spr_slow;
+static int spr_ad_ok(u32 r) {
+    switch (r) {
+    case 0x08: case 0x09: case 0x14: case 0x15: case 0x18: case 0x19: case 0x3B: case 0x3D: case 0x40: case 0x41:
+    case 0x42: case 0x43: case 0x47: case 0x48: case 0x4C: case 0x4D: case 0x4E: case 0x4F:
+        return 1;
+    }
+    return 0;
+}
+static void spr_vert(KH1GsDraw *k, const KH1GsContext *c, KH1GsVert *o, const u32 *x) {
+    u32 xy = gs_xs((x[0] & 0xFFFF) | (x[1] & 0xFFFF) << 16);
+    s32 vx = (s32)(xy & 0xFFFF) - (s32)(c->xyoffset.lo & 0xFFFF), vy = (s32)(xy >> 16) - (s32)(c->xyoffset.hi & 0xFFFF);
+    k->kicks++;
+    if (vx < k->x0) k->x0 = vx;
+    if (vx > k->x1) k->x1 = vx;
+    if (vy < k->y0) k->y0 = vy;
+    if (vy > k->y1) k->y1 = vy;
+    o->xy = xy;
+    o->z = x[2] >> 4 & 0xFFFFFF;
+    o->f = x[3] >> 4 & 0xFF;
+    o->uv = gs.uv.lo;
+    o->rgba = gs.rgbaq.lo;
+    o->q = gs.rgbaq.hi;
+    o->s = gs.st.lo;
+    o->t = gs.st.hi;
+}
+/* issue 229 (pppprof=1, set by dmawalk.c while w_ppp's parts are timed): the loops' own split, a clock read between
+ * parts: 0 the TEX0 and A+D writes (the CLUT load and its hooks among them), 1 the draw state found and the vertices,
+ * 2 the recorder's primitive hook, 3 GS memory's sprite models and draw */
+extern u32 (*kh1_vu1_clock)(void);
+int kh1_gs_spr_prof;
+u32 kh1_gs_spr_us[4];
+#define SP_T(part) do { if (sp) { u32 t_ = kh1_vu1_clock(); kh1_gs_spr_us[part] += t_ - sp_t; sp_t = t_; } } while (0)
+u32 kh1_gs_packed_sprite(const u32 *q, u32 nloop, u32 desc0) {
+    u32 m, p, sp_t = 0;
+    int sp = kh1_gs_spr_prof && kh1_vu1_clock;
+    if (sp) sp_t = kh1_vu1_clock();
+    for (m = 0; m < nloop; m++, q += 28) {
+        KH1GsDraw *k;
+        KH1GsContext *c;
+        if (!spr_ad_ok(q[6] & 0xFF) || q[19] >> 15 & 1 || q[27] >> 15 & 1) break;
+        kh1_gs_write(desc0, q[0], q[1]); /* kh1_gs_packed(6 / 7) */
+        kh1_gs_write(q[6] & 0xFF, q[4], q[5]); /* (0xE) */
+        SP_T(0);
+        p = gs_prim();
+        if ((p & 7) == 6 && !gs.nvert) gs_find(p);
+        if ((p & 7) != 6 || gs.nvert || cur >= DRAWS) {
+            kh1_gs_spr_slow++;
+            kh1_gs_packed(2, q + 8);
+            kh1_gs_packed(1, q + 12);
+            kh1_gs_packed(4, q + 16);
+            kh1_gs_packed(2, q + 20);
+            kh1_gs_packed(4, q + 24);
+            continue;
+        }
+        k = &draws[cur];
+        c = &gs.ctx[p >> 9 & 1];
+        gs_q = q[10];
+        gs.st.lo = q[8];
+        gs.st.hi = q[9];
+        gs.rgbaq.lo = (q[12] & 0xFF) | (q[13] & 0xFF) << 8 | (q[14] & 0xFF) << 16 | (q[15] & 0xFF) << 24;
+        gs.rgbaq.hi = gs_q;
+        spr_vert(k, c, &vq[0], q + 16);
+        gs_q = q[22];
+        gs.st.lo = q[20];
+        gs.st.hi = q[21];
+        spr_vert(k, c, &vq[1], q + 24);
+        gs.nvert = 2;
+        SP_T(1);
+        g_hook(p, vq, 2, cur);
+        SP_T(2);
+        k->draws++;
+        if (!gs_sprite(p, c, 0)) {
+            g_draw(c);
+            gs_sprite(p, c, 1);
+        }
+        gs.nvert = 0;
+        SP_T(3);
+    }
+    kh1_gs_spr_loops += m;
+    return m;
+}
+
+/* the check mode's steps (dmawalk.c, a loop at a time): 1 before the decoder (the state kept, its calls logged), 2
+ * after it (its state kept, the state before back, the register-by-register run's calls compared), 3 after that run
+ * (its state compared with the decoder's, the decoder's back; bad: dmawalk.c's own differences), 0 no loop taken */
+u32 kh1_gs_spr_chk_n, kh1_gs_spr_chk_bad;
+static void ck_save(struct CkState *t) {
+    u32 i;
+    t->gs = gs;
+    t->gs_q = gs_q;
+    t->ndraws = ndraws;
+    t->cur = cur;
+    t->gen = kh1_gs_gen;
+    t->nsv = nsv;
+    t->relook = relook;
+    t->view_moved = view_moved;
+    for (i = 0; i < 3; i++) t->vq[i] = vq[i];
+    for (i = 0; i < 4; i++) t->sv[i] = sv[i];
+    for (i = 0; i < DRAW_SLOTS; i++) t->draw_slot[i] = draw_slot[i];
+    for (i = 0; i < ndraws; i++) {
+        t->draw_hash[i] = draw_hash[i];
+        t->draw_sl[i] = draw_sl[i];
+        t->draws[i] = draws[i];
+    }
+}
+static void ck_load(const struct CkState *t) {
+    u32 i;
+    gs = t->gs;
+    gs_q = t->gs_q;
+    ndraws = t->ndraws;
+    cur = t->cur;
+    kh1_gs_gen = t->gen;
+    nsv = t->nsv;
+    relook = t->relook;
+    view_moved = t->view_moved;
+    for (i = 0; i < 3; i++) vq[i] = t->vq[i];
+    for (i = 0; i < 4; i++) sv[i] = t->sv[i];
+    for (i = 0; i < DRAW_SLOTS; i++) draw_slot[i] = t->draw_slot[i];
+    for (i = 0; i < ndraws; i++) {
+        draw_hash[i] = t->draw_hash[i];
+        draw_sl[i] = t->draw_sl[i];
+        draws[i] = t->draws[i];
+    }
+}
+static int ck_same(const struct CkState *a, const struct CkState *b) {
+    return !memcmp(&a->gs, &b->gs, sizeof a->gs) && a->gs_q == b->gs_q && a->ndraws == b->ndraws && a->cur == b->cur &&
+           a->gen == b->gen && a->nsv == b->nsv && a->relook == b->relook && a->view_moved == b->view_moved &&
+           !memcmp(a->vq, b->vq, sizeof a->vq) && !memcmp(a->sv, b->sv, sizeof a->sv) &&
+           !memcmp(a->draw_slot, b->draw_slot, sizeof a->draw_slot) &&
+           !memcmp(a->draw_hash, b->draw_hash, a->ndraws * sizeof a->draw_hash[0]) &&
+           !memcmp(a->draw_sl, b->draw_sl, a->ndraws * sizeof a->draw_sl[0]) &&
+           !memcmp(a->draws, b->draws, a->ndraws * sizeof a->draws[0]);
+}
+void kh1_gs_sprite_check(int step, int bad) {
+    switch (step) {
+    case 0:
+        ck = 0;
+        return;
+    case 1:
+        ck_save(&ck_st[0]);
+        ck_n = 0;
+        ck_diff = 0;
+        ck = 1;
+        return;
+    case 2:
+        ck = 0;
+        ck_save(&ck_st[1]);
+        ck_load(&ck_st[0]);
+        ck_i = 0;
+        ck = 2;
+        return;
+    }
+    ck = 0;
+    ck_save(&ck_st[2]);
+    if (ck_i != ck_n || !ck_same(&ck_st[1], &ck_st[2])) ck_diff = 1;
+    ck_load(&ck_st[1]);
+    kh1_gs_spr_chk_n++;
+    kh1_gs_spr_chk_bad += ck_diff || bad;
 }

@@ -20,6 +20,14 @@
 #include "vu0r_ops.h"
 #include "vu0r_v4.h"
 #include "platform/b3870mesh.h"
+/* #226 (KH1_HOST_B3870GPU, b3870mesh.c): the host's stand-in for b3870gpu=1 in profiles */
+extern int kh1_b3870_host;
+const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm);
+void kh1_b3870_host_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c);
+void kh1_b3870_host_mark(int on);
+/* #268 (b3870mesh.c): why a call is refused the GPU path, by calls, work and time */
+unsigned long long kh1_b3870_why_begin(void);
+void kh1_b3870_why_end(unsigned long long t0, u32 nv, u32 nq, u32 nc);
 
 extern u8 *D_00616224;
 extern u8 D_00372800[];
@@ -922,8 +930,9 @@ u32 kh1_vu0rn_func_001b3870(u32 s2, u32 prm) {
     int flagged = 0, clipped = 0;
     V4Sticky stk;
     u8 lmat[64 + 16] __attribute__((aligned(16))); /* func_001b99b8's light matrix (the original's stack) */
-    const KH1B3870GpuMesh *gpu;
-    u32 gpu_c = 0;
+    const KH1B3870GpuMesh *gpu, *hgpu;
+    u32 gpu_c = 0, why_q = 0, why_c = 0;
+    unsigned long long why_t = kh1_b3870_why_begin(); /* (#268) */
 
 #define LDV(n) v##n = v4_ld(PlatVu0.vf[n])
     LDV(0), LDV(1), LDV(2), LDV(3), LDV(4), LDV(5), LDV(6), LDV(7), LDV(8), LDV(9), LDV(10), LDV(11), LDV(12);
@@ -964,6 +973,9 @@ u32 kh1_vu0rn_func_001b3870(u32 s2, u32 prm) {
     /* 2026-11-17 (docs/native-b3870.md G3b, b3870gpu): the waterfall's form drawn on the GPU: no projection here, each
      * command's header sent as before (its GS state), then its payload instead of its batches */
     gpu = kh1_b3870_gpu ? kh1_b3870_gpu_begin(s2, prm) : 0;
+    /* #226 (KH1_HOST_B3870GPU): the host's stand-in, a call the Vita would draw on the GPU: the game thread's part
+     * done as the Vita's (b3870mesh.c), the projection and batches still done here but out of the host's profile */
+    hgpu = !gpu && kh1_b3870_host ? kh1_b3870_host_begin(s2, prm) : 0;
     kh1_vu0rn_g1[0]++; /* (G1) */
     if (t3 & 0x400) kh1_vu0rn_g1[1]++;
     if (t3 & 0x40) kh1_vu0rn_g1[2]++;
@@ -1096,6 +1108,7 @@ u32 kh1_vu0rn_func_001b3870(u32 s2, u32 prm) {
     }
     if (!gpu) {
         /* the vertices: floats (0x400) or s16 triples, through vf24-27, z through a second matrix (prm +68) */
+        if (hgpu) kh1_b3870_host_mark(1);
         u32 m = LW(s7 + 32), m2 = LW(s7 + 68), r8 = LW(s7 + 56), r7 = LW(s4 + 916), fl = t3 & 0x400;
         s32 n = (s32)LHU(s2 + 18);
         V4 M24[4], M20[4];
@@ -1144,6 +1157,7 @@ u32 kh1_vu0rn_func_001b3870(u32 s2, u32 prm) {
                 r8 += fl ? 16 : 6;
                 r7 += 16;
             } while (--n > 0);
+        if (hgpu) kh1_b3870_host_mark(0);
     }
     /* the normals lit (0x001B3C98) */
     if (LH(s2 + 20) != 0 && !(t3 & 0x20)) {
@@ -1240,6 +1254,7 @@ header:
         }
         n3_kick(s4 + 256);
         s3 = LH(t8 + 2);
+        why_q += s3 > 0 ? (u32)s3 : 0, why_c++;
         t8 += ty == 8 ? 32 : 16;
         SQW(s4 + 1008, s0, 0);
         SQW(s4 + 992, s1, 0);
@@ -1257,17 +1272,23 @@ header:
         s1 = t9;
         if (gpu) { /* (b3870gpu: the mesh's quads; type 6's records 40 bytes) */
             kh1_b3870_gpu_cmd(gpu, prm, gpu_c++);
-            t8 += (u32)s3 * 40;
-        } else
-        switch (ty) {
-        case 0: N3_LOOP(3, 0, 0, 20, 12, 0, 0, 32); break;
-        case 1: N3_LOOP(3, 1, 0, 28, 12, 20, 0, 32); break;
-        case 2: case 8: N3_LOOP(3, 0, 1, 32, 12, 0, 20, 48); break;
-        case 3: N3_LOOP(3, 1, 1, 40, 12, 32, 20, 48); break;
-        case 4: N3_LOOP(4, 0, 0, 24, 16, 0, 0, 32); break;
-        case 5: N3_LOOP(4, 1, 0, 32, 16, 24, 0, 32); break;
-        case 6: N3_LOOP(4, 0, 1, 40, 16, 0, 24, 48); break;
-        default: N3_LOOP(4, 1, 1, 48, 16, 40, 24, 48); break;
+            t8 += (u32)s3 * (ty == 2 ? 32 : 40); /* (#268: type 2's records 32 bytes) */
+        } else {
+            if (hgpu) kh1_b3870_host_mark(1); /* (#226: the Vita's GPU does this part) */
+            switch (ty) {
+            case 0: N3_LOOP(3, 0, 0, 20, 12, 0, 0, 32); break;
+            case 1: N3_LOOP(3, 1, 0, 28, 12, 20, 0, 32); break;
+            case 2: case 8: N3_LOOP(3, 0, 1, 32, 12, 0, 20, 48); break;
+            case 3: N3_LOOP(3, 1, 1, 40, 12, 32, 20, 48); break;
+            case 4: N3_LOOP(4, 0, 0, 24, 16, 0, 0, 32); break;
+            case 5: N3_LOOP(4, 1, 0, 32, 16, 24, 0, 32); break;
+            case 6: N3_LOOP(4, 0, 1, 40, 16, 0, 24, 48); break;
+            default: N3_LOOP(4, 1, 1, 48, 16, 40, 24, 48); break;
+            }
+            if (hgpu) {
+                kh1_b3870_host_mark(0);
+                kh1_b3870_host_cmd(hgpu, prm, gpu_c++);
+            }
         }
         s1 = LW(s4 + 992);
         s0 = LW(s4 + 1008);
@@ -1292,5 +1313,6 @@ header:
         PlatVu0.clip = v4_clipj(c5, v4_w(v29)) << 18 | v4_clipj(c6, v4_w(v29)) << 12 | v4_clipj(c5, v4_w(v27)) << 6 |
                        v4_clipj(c6, v4_w(v27));
     D_00372EA0[0] = (u8)((s8)D_00372EA0[0] - 1);
+    kh1_b3870_why_end(why_t, (u32)LHU(s2 + 18), why_q, why_c);
     return LW(s6 + 820);
 }

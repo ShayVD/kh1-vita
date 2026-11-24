@@ -42,6 +42,9 @@ extern u32 kh1_vu1_nc_runs, kh1_vu1_nc_flushed, kh1_vu1_nc_qw, kh1_vu1_nc_bad;
  * never written and their qwords */
 extern int kh1_vu1_natcall;
 extern u32 kh1_vu1_nc_owed, kh1_vu1_nc_saved, kh1_vu1_nc_saved_qw;
+/* #280 (host/null/dmawalk.c gumcall, config.txt gumcall=, host KH1_HOST_GUMCALL): 1 when a Gummi program whose batches
+ * nd_gum draws is in micro memory, so the walk may replay a Gummi batch's CALLed chain from its record */
+int kh1_vu1_gumlive(void);
 /* 2026-11-08 (docs/native-plan.md "Stage 5, one hand-off a draw"; config.txt natone=, host KH1_HOST_NATONE): with natcall=1,
  * a mesh chain whose every packet was a natvb hit is kept (its packets' entries, by the chain's address); the next time
  * the same chain comes with every entry still there and its words hashing as before, it is handed over as one: no VIF

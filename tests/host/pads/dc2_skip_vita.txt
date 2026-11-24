@@ -1,0 +1,30 @@
+# dc2_skip_vita.txt (2026-11-20, #243; docs/skip-run-windows.md): Disney Castle's courtyard at the second day's end
+# (world 2 room 1 entrance 1: eventse/dc_002.dat, dc02_a011.evm), skipped with START while its first message window
+# (template 1) is up: the skip run the owner's 0.8.241 run never left (frozen picture ~80 s, then black).  The card's
+# newest save is loaded as di3_skip_vita.txt does, then goto=2,1,1 asks for the courtyard as its door does once the
+# player has stood in the field, which starts the event at once (host: 2,864).  START at 3,330.  With the fix the
+# window's slot is freed at 3,332, the script's wait for the template (library 107) ends, the skip run moves to
+# world 2 room 4 (3,476) and is over at 3,490; the next event changes to world 2 room 5 at 6,280.  Before the fix
+# the skip run had not ended by 8,000.
+# Host (ARM Linux):
+#   KH1_HOST_MC=<a copy of the card> KH1_HOST_GOTO=2,1,1 KH1_HOST_SKIPSCENES=1 KH1_HOST_SCENELOG=1 KH1_HOST_VITALIKE=1
+#   KH1_HOST_FRAMES=4500
+# Vita3K / Vita: pad=dc2_skip_vita.txt goto=2,1,1 skipscenes=1 frames=4500 (one key a line)
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3330 START
+3332 -

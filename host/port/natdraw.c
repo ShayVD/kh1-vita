@@ -406,6 +406,28 @@ void kh1_natvb_publish(u32 seq) {
     }
 }
 
+/* #247: the GPU's done count as the test of seq should see it (the host's threaded runs).  On the Vita it is the GPU's
+ * progress.  On the host with the frame's GPU work on its own thread (KH1_HOST_GPUQ=1) the number is published by that
+ * thread, so a test made by the game thread raced it and the allocator's answers (and natobj's reserve reset) varied
+ * from run to run, as natmap's did (#238, natmap.c nm_behind).  When seq is not yet done and the host has set
+ * kh1_natvb_gpu_sync (host/null/main.c host_natsync, KH1_HOST_NATSYNC, on by default), it is called (the queues behind
+ * the game thread emptied: every frame ended so far has published its number, as with no threads) and the number read
+ * again.  The Vita leaves it 0: the number as before.  (Its own pointer, not natmap's: natdraw.c's tests link without
+ * natmap.c) */
+void (*kh1_natvb_gpu_sync)(void);
+u32 kh1_natvb_syncs, kh1_natvb_sync_behind; /* (the host's waits; those still behind after: seq in a frame not ended) */
+u32 kh1_natvb_done_for(u32 seq) {
+    u32 done = kh1_natvb_done;
+    __sync_synchronize();
+    if ((s32)(seq - done) <= 0 || !kh1_natvb_gpu_sync) return done;
+    kh1_natvb_syncs++;
+    kh1_natvb_gpu_sync();
+    done = kh1_natvb_done;
+    __sync_synchronize();
+    if ((s32)(seq - done) > 0) kh1_natvb_sync_behind++;
+    return done;
+}
+
 #define VB_ENTRIES 12288 /* 2026-11-06: 4096 before natvbmap (the map's batches: ~600 a Dive picture); 0.0.45: 8192 was full in the
                          * 0.0.44 log's Destiny Islands (8192 of 8192, ~160 dropped a window) before natvb3's P2 / P3 entries */
 #define VB_BUCKETS 8192
@@ -452,8 +474,13 @@ struct KH1NatVb {
     u32 gnitem, gncb, gh[2];
     const u32 *gitem, *gblk;
     const u32 (*gkq)[4];
+    u8 gmove; /* #207 (gumhome): a chain from this Gummi entry had a hit out of reach: its next chain from a home-0 copy */
 };
 static u32 vb_gen; /* 0.0.51: the last allocation's number */
+/* #230 (vu1.c natp13tpl): entries that left the lookup (vb_unmap) and resets; while it stands still, every entry that
+ * was live and findable still is, with its allocation number (an entry is freed or its slot reused only after it
+ * leaves the lookup), so kh1_natvb0_pinned would say yes for each */
+u32 kh1_natvb_unpins;
 static KH1NatVb vbe[VB_ENTRIES];
 static s32 vb_bucket[VB_BUCKETS];
 static u32 vb_head_e, vb_n;              /* the ring of entries: the oldest at vb_head_e, vb_n of them */
@@ -523,7 +550,9 @@ static u32 ixm_bytes;
  * Shop from a save made there) natmap laid out every P0 cell before the reset that made the copy, so the joins widened
  * those cells' indices from bytes no one wrote and the room's P0 map drew nothing (black).  Every writer asks for it
  * here first; it is made once (the arena's size does not change) */
+void kh1_natvb_epoch_hand(void);
 void kh1_natvb_mirror_ready(void) {
+    kh1_natvb_epoch_hand(); /* (#250: natmap's and natobj's frees handed to the recording before they write) */
     if (kh1_natvb_mirror && kh1_natvb_mem && kh1_natvb_bytes && ixm_bytes != kh1_natvb_bytes) { /* (0.0.54) */
         free(kh1_natvb_ixm);
         kh1_natvb_ixm = (u8 *)malloc(kh1_natvb_bytes);
@@ -538,21 +567,73 @@ static void vb_mirror(const KH1NatVb *e) {
  * (its entries' bytes may then be another entry's).  The GPU thread keeps joined index lists across frames; a list
  * whose runs' memory lies in pages none of whose counts moved since it was made still reads the same entries */
 volatile u32 kh1_natvb_page_epoch[KH1_NATVB_PAGES];
+/* #250: the counts handed to the recording in the game's order (the host's threaded runs).  The game thread bumps the
+ * counts above (here, natmap.c gpu_reset, natobj.c no_res_reset) and the recording thread read them live (cmdbuf.c
+ * jc_psum), so when a recording saw a bump depended on how far that thread lagged: with natvb's ring full
+ * (KH1_HOST_NATVBMB=2) natjc's lists made and dropped, and so the submission hash, varied from run to run.  With the
+ * host's sync on (kh1_natvb_gpu_sync set: KH1_HOST_NATSYNC, on by default) and KH1_HOST_NATEPOCH not 0, the game thread
+ * hands every change of the counts over as an op in the GS queue's order (kh1_natvb_epoch_hand: the GS queue's
+ * consumer puts it on the recording queue, as pipes.c puts its own ops), and the recording thread reads its copy,
+ * kh1_natvb_page_epoch_rec, which then holds the counts as of the records it is recording.  The hand-over runs after
+ * every bump here and before natmap / natobj write into the arena (kh1_natvb_mirror_ready), so a record that can name
+ * memory freed and written again comes after the counts that say so.  The Vita sets no hook: jc_psum reads the live
+ * counts as before and nothing is handed over */
+u32 kh1_natvb_page_epoch_rec[KH1_NATVB_PAGES];
+void kh1_gsq_put_bytes(void (*fn)(const u32 *, const u32 *, u32), const u32 *args, u32 nargs, const void *data, u32 bytes)
+    __attribute__((weak));
+void kh1_recq_put(void (*fn)(const u32 *, const u32 *, u32), const u32 *args, u32 nargs, const u32 *data, u32 nqw)
+    __attribute__((weak));
+#ifndef KH1_VITA
+char *getenv(const char *);
+#endif
+int kh1_natvb_epoch_rec(void) { /* (the hook is set before the threads start; the switch read once) */
+    static int on = -1;
+    if (!kh1_natvb_gpu_sync) return 0;
+    if (on < 0) {
+        const char *s = 0;
+#ifndef KH1_VITA
+        s = getenv("KH1_HOST_NATEPOCH");
+#endif
+        on = !(s && s[0] == '0' && !s[1]);
+    }
+    return on;
+}
+static void vb_epoch_rec(const u32 *a, const u32 *d, u32 nqw) { /* (the recording's side: the last counts put) */
+    (void)a;
+    if (nqw >= KH1_NATVB_PAGES / 4) memcpy(kh1_natvb_page_epoch_rec, d + (nqw - KH1_NATVB_PAGES / 4) * 4, sizeof kh1_natvb_page_epoch_rec);
+}
+static void vb_epoch_gs(const u32 *a, const u32 *d, u32 nqw) { /* (the GS queue's consumer: the recording queue's producer) */
+    if (kh1_recq_put) kh1_recq_put(vb_epoch_rec, a, 0, d, nqw);
+    else vb_epoch_rec(a, d, nqw);
+}
+void kh1_natvb_epoch_hand(void) {
+    static u32 sent[KH1_NATVB_PAGES];
+    u32 i;
+    if (!kh1_natvb_epoch_rec()) return;
+    for (i = 0; i < KH1_NATVB_PAGES && sent[i] == kh1_natvb_page_epoch[i]; i++) ;
+    if (i == KH1_NATVB_PAGES) return;
+    for (i = 0; i < KH1_NATVB_PAGES; i++) sent[i] = kh1_natvb_page_epoch[i];
+    if (kh1_gsq_put_bytes) kh1_gsq_put_bytes(vb_epoch_gs, 0, 0, sent, sizeof sent); /* (never joined: always its data) */
+    else vb_epoch_gs(0, sent, KH1_NATVB_PAGES / 4);
+}
 static void vb_pages_freed(u32 off, u32 len) {
     u32 p, q, sz = kh1_natvb_bytes / KH1_NATVB_PAGES;
     if (!sz || !len) return;
     q = (off + len - 1) / sz;
     for (p = off / sz; p <= q && p < KH1_NATVB_PAGES; p++) kh1_natvb_page_epoch[p]++;
     __sync_synchronize();
+    kh1_natvb_epoch_hand(); /* (#250) */
 }
 void kh1_natvb_reset(void) {
     u32 i;
     for (i = 0; i < KH1_NATVB_PAGES; i++) kh1_natvb_page_epoch[i]++; /* (0.0.55: every page's memory is free again) */
+    kh1_natvb_epoch_hand(); /* (#250) */
     kh1_natvb_map_drops++; /* (0.0.63) */
     kh1_natvb_mirror_ready();
     vb_home_next = 0;
     for (i = 0; i < VB_BUCKETS; i++) vb_bucket[i] = -1;
     for (i = 0; i < VB_ENTRIES; i++) vbe[i].live = vbe[i].inmap = 0;
+    kh1_natvb_unpins++; /* (#230) */
     memset(vb_cand, 0, sizeof vb_cand);
     memset(vb_cnext, 0, sizeof vb_cnext);
     vb_head_e = vb_n = 0;
@@ -576,6 +657,7 @@ static void vb_unmap(KH1NatVb *e) {
     s32 *p;
     u32 b;
     if (!e->inmap) return;
+    kh1_natvb_unpins++;
     if (e->prog & 0x100u) kh1_natvb_map_drops++; /* (VB0_PROG, below) */
     b = vb_key(e->src, e->lim, e->prog, e->rgba, e->f, e->flags) & (VB_BUCKETS - 1);
     for (p = &vb_bucket[b]; *p >= 0; p = &vbe[*p].next)
@@ -598,8 +680,7 @@ static u32 ring_at(VbRing *r, u32 len) {
 /* the oldest entry freed when the GPU is done with it (1), else dropped from the lookup (0) */
 static int vb_free_oldest(void) {
     KH1NatVb *e = &vbe[vb_head_e];
-    u32 done = kh1_natvb_done;
-    __sync_synchronize();
+    u32 done = e->seq ? kh1_natvb_done_for(e->seq) : kh1_natvb_done; /* (#247) */
     if (e->seq && (s32)(e->seq - done) > 0) {
         vb_unmap(e);
         return 0;
@@ -641,9 +722,7 @@ u32 kh1_natvb_ahead_out, kh1_natvb_ahead_freed, kh1_natvb_ahead_held;
 static int vb_ahead_on(void) { return kh1_natvb_ahead > 0 && kh1_natvb_ahead <= 8; }
 static int vb_head_done(void) {
     const KH1NatVb *e = &vbe[vb_head_e];
-    u32 done = kh1_natvb_done;
-    __sync_synchronize();
-    return !e->seq || (s32)(e->seq - done) <= 0;
+    return !e->seq || (s32)(e->seq - kh1_natvb_done_for(e->seq)) <= 0; /* (#247) */
 }
 static void vb_ahead_free(void) { /* the entries out of the lookup ahead that the GPU is done with: freed */
     while (vb_scout && vb_head_done()) {
@@ -655,6 +734,8 @@ static void vb_ahead(void) { /* an allocation does not fit: a margin ahead of th
     u32 m = (vr_gpu.size >> 4) * (u32)kh1_natvb_ahead, k, fl = 0, done;
     if (vb_sg >= m) return;
     if (kh1_natvb_ahead_hot < 100) { /* the guard: one answer while the GPU's done count stands still */
+        /* (#247: only called with the head in flight, after vb_head_done's sync: on the host the number read here is
+         * then the one a run with no threads has) */
         done = kh1_natvb_done;
         __sync_synchronize();
         if (vb_hold <= 0 || done != vb_hold_done) {
@@ -751,6 +832,7 @@ static KH1NatVb *vb_alloc(u32 gpu_len, u32 cpu_len) {
     e->inmap = 0;
     e->seq = 0;
     e->sk = 0;
+    e->gmove = 0; /* (#207) */
     if (!++vb_gen) vb_gen = 1;
     e->gen = vb_gen;
     return e;
@@ -872,6 +954,13 @@ void kh1_natvb_tpl_seq(KH1NatVb *e, u32 seq) {
     e->seq = seq;
     kh1_natvb_hits++;
 }
+/* #232 (vu1.c natp13pay): a chain's n hand-overs noted at once, in order (an entry twice keeps its last number) */
+void kh1_natvb_tpl_seqs(KH1NatVb *const *e, const u32 *seq, u32 n) {
+    u32 i;
+    for (i = 0; i < n; i++) e[i]->seq = seq[i];
+    kh1_natvb_hits += n;
+}
+u32 kh1_natvb_seq_of(const KH1NatVb *e) { return e->seq; } /* (natp13pay's check mode) */
 int kh1_natvb_still_why(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags) {
     if (!vb_ready || vb_mem_was != kh1_natvb_mem) return 1;
     if (!e->live) return 2;
@@ -1608,6 +1697,8 @@ u32 kh1_natvb0_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat) {
  * another or is out of the map */
 u32 kh1_natvb0_gen(const KH1NatVb *e) { return e->gen; }
 int kh1_natvb0_pinned(const KH1NatVb *e, u32 gen) { return e->gen == gen && e->live && e->inmap; }
+u32 kh1_natvb_gen(const KH1NatVb *e) { return e->gen; } /* #227 (vu1.c bd_s13) */
+int kh1_natvb_valid(void) { return vb_ready && vb_mem_was == kh1_natvb_mem; } /* #230 (vu1.c natp13tpl) */
 /* 0.0.61 (natgrid.c natgridpld): the lines a pinned check reads (its number, live / inmap) and P3's bounds, on their way */
 void kh1_natvb0_prefetch(const KH1NatVb *e) {
     __builtin_prefetch(&e->live);
@@ -1942,6 +2033,39 @@ u32 kh1_natvbgum_hits, kh1_natvbgum_made, kh1_natvbgum_not, kh1_natvbgum_light, 
     kh1_natvbgum_bad, kh1_natvbgum_off1, kh1_natvbgum_notw[6];
 #define GUM_PROG 0x200u /* or'd into an entry's prog: never a renderer B program's number, nor VB0_PROG */
 #define GUM_MAX_V 4096
+/* #198 (docs/tt-room10-walks.md "#198"; vu1_draw.h NDG_MORE): bit 0 caches the Gummi batches with a UV scroll slot
+ * (scroll rows after the colour blocks, a vertex's row in pad[2]), bit 1 the ones with more than 30 colour blocks; 3
+ * both, 0 (the default since #254: the console's flight had the same pictures/s and ~6% less GPU thread) as before.
+ * Host KH1_HOST_GUMMORE (read at the first Gummi batch that asks); the Vita's config key gummore= (host/vita/main.c).  kh1_natvbgum_more_n: [0] hits with scroll rows, [1] hits with more than 30 colour blocks, [2]
+ * entries made with scroll rows, [3] entries made with more than 30 colour blocks, [4] the most matrices an entry made
+ * has, [5] check mode: scrolled vertices compared */
+int kh1_natvbgum_more = 0;
+static u32 gum_recent; /* (#207, kh1_natvbgum_at; host KH1_HOST_GUMRECENT, 0 off) */
+u32 kh1_natvbgum_more_n[6];
+#ifndef KH1_VITA
+char *getenv(const char *);
+int atoi(const char *);
+int atexit(void (*)(void));
+int printf(const char *, ...);
+static void gum_more_report(void) {
+    printf("kh1-host: gummore=%d: %u Gummi hits with scroll rows, %u with more than 30 colour blocks; entries made: %u with "
+           "scroll rows, %u with more than 30 colour blocks, the most matrices an entry has %u; check mode: %u scrolled "
+           "vertices compared\n", kh1_natvbgum_more, kh1_natvbgum_more_n[0], kh1_natvbgum_more_n[1], kh1_natvbgum_more_n[2],
+           kh1_natvbgum_more_n[3], kh1_natvbgum_more_n[4], kh1_natvbgum_more_n[5]);
+}
+static void gum_home_report(void); /* (#207, by kh1_natvbgum_at) */
+#endif
+void kh1_natvbgum_more_env(void) {
+#ifndef KH1_VITA
+    static int done;
+    if (done) return;
+    done = 1;
+    if (getenv("KH1_HOST_GUMMORE")) kh1_natvbgum_more = atoi(getenv("KH1_HOST_GUMMORE")) & 3;
+    atexit(gum_more_report); /* (a host run that met a Gummi batch prints the line at its end) */
+    atexit(gum_home_report); /* (#207) */
+    if (getenv("KH1_HOST_GUMRECENT")) gum_recent = (u32)atoi(getenv("KH1_HOST_GUMRECENT"));
+#endif
+}
 
 KH1NatVb *kh1_natvbgum_find(const u32 *src, u32 lim, u32 kind, const u32 *h) {
     s32 i;
@@ -1965,7 +2089,8 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
     KH1NatVb *e;
     u16 *ix;
     u8 *v;
-    if (!vb_ready || kh1_natvb_dry || !l->nrec || !l->nv || l->ncb > KH1_GUM_BLKS) return;
+    u32 ncb = l->ncb & 0xFF, ns = l->ncb >> 8 & 0xFF, nsm = (ns + 3) / 4; /* (#198: the scroll slots in ncb's next byte) */
+    if (!vb_ready || kh1_natvb_dry || !l->nrec || !l->nv || ncb + nsm > KH1_NAT_MATS - 2) return;
     key = vb_key(src, lim, GUM_PROG | l->kind, 0, 0, 0);
     if (!vb_seen(key, key ^ h[0] ^ 1)) return; /* seen twice first, as kh1_natvb_learn */
     for (r = 0; r < l->nrec; r++) {
@@ -1989,7 +2114,7 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
         return;
     }
     gl = (vs + l->nv * vs + ni * 2 + 31) & ~31u; /* (room to start the vertices at a multiple of vs) */
-    cl = l->nrec * 2 + nkick * 2 + (l->nitem + 3) / 4 + (l->ncb + 3) / 4;
+    cl = l->nrec * 2 + nkick * 2 + (l->nitem + 3) / 4 + (ncb + ns + 3) / 4;
     e = vb_alloc(gl, cl);
     if (!e) return;
     e->src = src;
@@ -1997,7 +2122,7 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
     e->prog = GUM_PROG | l->kind;
     e->rgba = e->f = e->flags = 0;
     e->nrec = l->nrec;
-    e->nmat = 2 + l->ncb;
+    e->nmat = 2 + ncb + nsm;
     e->mbody = 0;
     e->home = 0;
     e->sk = 3;
@@ -2028,9 +2153,9 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
     }
     e->gnitem = l->nitem;
     qo += (l->nitem + 3) / 4;
-    memcpy(&vb_cpu[qo][0], l->blk, l->ncb * 4);
+    memcpy(&vb_cpu[qo][0], l->blk, (ncb + ns) * 4);
     e->gblk = &vb_cpu[qo][0];
-    e->gncb = l->ncb;
+    e->gncb = ncb | ns << 8; /* (kh1_natvbgum_shape's low 16 bits) */
     for (j = 0; j < l->nv; j++) {
         KH1GpuVertLit t;
         const u32 *w = l->v[j], *n = l->nrm[w[7] & 0xFFFF];
@@ -2043,8 +2168,8 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
         t.rgba[0] = t.rgba[1] = t.rgba[2] = t.rgba[3] = 0x80;
         t.f = 0;
         t.pad[0] = 0x80; /* (matrix 0, z not clamped: put0's) */
-        t.pad[1] = (u8)(2 + (w[7] >> 16));
-        t.pad[2] = 0;
+        t.pad[1] = (u8)(2 + (w[7] >> 16 & 0xFF));
+        t.pad[2] = (u8)(w[7] >> 24 ? 4 * (2 + ncb) + (w[7] >> 24) - 1 : 0); /* (#198: its scroll row in u_m, 0 none) */
         t.nx = nf(n[0]);
         t.ny = nf(n[1]);
         t.nz = nf(n[2]);
@@ -2087,6 +2212,9 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
     e->inmap = 1;
     kh1_natvb_made++;
     kh1_natvbgum_made++;
+    if (ns) kh1_natvbgum_more_n[2]++;
+    if (ncb > KH1_GUM_BLKS) kh1_natvbgum_more_n[3]++;
+    if (e->nmat > kh1_natvbgum_more_n[4]) kh1_natvbgum_more_n[4] = e->nmat;
 }
 
 u32 kh1_natvbgum_shape(const KH1NatVb *e, const u32 **blk, const u32 **item, const u32 (**kq)[4]) {
@@ -2118,16 +2246,36 @@ u32 kh1_natvbgum_payload(KH1NatVb *e, u32 r0, u32 n, u32 (*ob)[4], const u32 (*m
  * a home h = k x nmat (k < gumhome, h + nmat <= natmats) at or after the end of the one before it (the same home when its
  * matrices are the one before's, so the hit's payloads and the ops pipes.c merges by equal matrices share it), and an
  * entry at h is a copy of e with h added to every vertex's matrix and colour block index (made on first use, in the same
- * ring, stale with e).  gumhome 0 or 1: every hit at home 0, as before.  kh1_natgumhome_n: hits at home 0, hits from a
- * copy at a home past 0, copies made, copies not made (no room: drawn at home 0).  Game thread only; declared where
+ * ring, stale with e).  gumhome 0 or 1 (or -1): every hit at home 0, as before; -N: N homes without #207's moves (below).
+ * kh1_natgumhome_n: hits at home 0, hits from a copy at a home past 0, copies made, copies not made (no room: drawn at
+ * home 0).  Game thread only; declared where
  * it is used (vu1_draw.h, host/vita/main.c, host/null/main.c) */
 int kh1_natgumhome = 8;
 u32 kh1_natgumhome_n[4];
+extern u32 kh1_natgumhome_mv[4];
+u32 kh1_natgumhome_ws[3]; /* #207 (host): the Gummi's entries' bytes drawn from in a frame: the most, frames, KiB summed */
+unsigned long kh1_host_frame(void) __attribute__((weak));
+u32 kh1_natgumhome_rel[6]; /* #207 (host): hits past home 0 of their chain's first entry: in reach, before it, too far after;
+                           * of another entry: the same three */
+#ifndef KH1_VITA
+static void gum_home_report(void) {
+    const u32 *g = kh1_natgumhome_rel;
+    printf("kh1-host: gumhome=%d: hits that may join from their draw's first entry: of the same entry %u in reach, %u "
+           "before it, %u too far after; of another entry %u, %u, %u; copies moved into reach %u, home-0 copies made %u, "
+           "hits left out of order %u (%u of them moved recently); entries' bytes drawn from a frame: at most %u KiB, %u KiB on average over %u "
+           "frames\n", kh1_natgumhome, g[0], g[1], g[2], g[3], g[4], g[5], kh1_natgumhome_mv[0], kh1_natgumhome_mv[1],
+           kh1_natgumhome_mv[2], kh1_natgumhome_mv[3], kh1_natgumhome_ws[0] >> 10,
+           kh1_natgumhome_ws[1] ? kh1_natgumhome_ws[2] / kh1_natgumhome_ws[1] : 0, kh1_natgumhome_ws[1]);
+}
+#endif
 static u32 gh_end, gh_nm, gh_h, gh_valid;
-static u32 gh_m[(KH1_GUM_BLKS + 2) * 16];
+static u32 gh_m[KH1_NAT_MATS * 16]; /* (#198: up to KH1_NAT_MATS, was KH1_GUM_BLKS + 2) */
 /* e's copy at home h: found, or made from e (its vertices read back once, the indices from their cached copy) */
-static KH1NatVb *gum_copy(KH1NatVb *e, u32 h) {
-    u32 pg = e->prog | h << 12, vs = (u32)sizeof(KH1GpuVertLit), gl, cl, voff, j, r, gen = e->gen, seq0 = e->seq, c;
+#define GUM_H0 (1u << 18) /* (#207: or'd into a home-0 copy's prog, which would otherwise be e's own) */
+static KH1NatVb *gum_copy_pg(KH1NatVb *e, u32 h, u32 pg);
+static KH1NatVb *gum_copy(KH1NatVb *e, u32 h) { return gum_copy_pg(e, h, e->prog | h << 12); }
+static KH1NatVb *gum_copy_pg(KH1NatVb *e, u32 h, u32 pg) {
+    u32 vs = (u32)sizeof(KH1GpuVertLit), gl, cl, voff, j, r, gen = e->gen, seq0 = e->seq, c;
     const u8 *sv, *si;
     u8 *dv;
     u16 *dx;
@@ -2186,6 +2334,7 @@ static KH1NatVb *gum_copy(KH1NatVb *e, u32 h) {
             KH1GpuVertLit *t = (KH1GpuVertLit *)(void *)(tmp + k * vs);
             t->pad[0] = (u8)((t->pad[0] & 0x80) | ((t->pad[0] & 0x7F) + h));
             t->pad[1] = (u8)(t->pad[1] + h);
+            if (t->pad[2]) t->pad[2] = (u8)(t->pad[2] + 4 * h); /* (#198: the scroll row, u_m's row) */
         }
         memcpy(dv + j * vs, tmp, c * vs);
     }
@@ -2206,31 +2355,173 @@ static KH1NatVb *gum_copy(KH1NatVb *e, u32 h) {
     kh1_natgumhome_n[2]++;
     return v;
 }
-KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat) {
-    u32 h, k;
+/* #207 (docs/tt-room10-walks.md "#207"): the GPU thread joins a run only when its vertices lie at or after the draw's
+ * first run's, within VB_JOIN_SPAN vertices of them (cmdbuf.c vb_join, natvbrel).  A chain of hits (one at home 0, then
+ * each at a home past the one before: one GPU draw where the state allows) mostly mixes entries (the host flight: ~90 %
+ * of its hits past home 0 are of another entry than its first), and a copy was made where natvb's ring head was when it
+ * was first used, while the chain's first entry lies wherever its entry was learned: copies before it or too far after
+ * it were 7,914 + 766 of the host flight's 8,680 Gummi "no room" refusals.  With gumhome > 0 the hits a draw may join
+ * are kept in the ring's order:
+ * - a run may join the draw before it (the GPU's draws are runs of hits, cut where the state changes) when it is a hit
+ *   past home 0, or a hit at home 0 whose matrices are the draw's first ones (vb_join's overlap path).  Such a hit's
+ *   entry must lie at or after the hit before it, within the span of the draw's first entry; one that does not is made
+ *   again at the ring's head (a copy past home 0; at home 0 a copy of e under GUM_H0), the old one left out of the
+ *   lookup and freed once the GPU is done with it.  The game draws the Gummi in the same order every frame, so after a
+ *   frame of moves the copies lie in that order and stay (the Gummi's entries drawn from in a frame: ~1.2 MiB on the
+ *   host, under the span's ~2.8).  An entry wanted at two places of the order would move every frame; the host flight
+ *   shows none (3,189 moves in 9,000 frames), and host KH1_HOST_GUMRECENT=N keeps a copy made within the last N vertices
+ *   of the head where it is (default 0: no such guard).  The moves show in kh1_natgumhome_n's copies made;
+ * - when the head itself is out of the draw's reach (its first entry too far behind it), the first entry's entry is
+ *   marked (gmove) and the next chain it starts draws from a home-0 copy made at the head; later chains find that copy.
+ * Each move is one entry's vertices and indices copied.  gumhome = -N: N homes without the moves (#197's placement, the
+ * A/B switch).  kh1_natgumhome_mv: copies moved, home-0 copies made, hits left out of order (the head out of reach, or
+ * moved recently), of them moved recently */
+u32 kh1_natgumhome_mv[4];
+#define GUM_SPAN (65536u - 1024u) /* (cmdbuf.c VB_JOIN_SPAN) */
+static int gum_reach(const u8 *base, const u8 *a, u32 nv) {
+    return a >= base && (u32)(a - base) / sizeof(KH1GpuVertLit) + nv < GUM_SPAN;
+}
+/* e's home-0 copy (made at the head: force, or e marked), or e */
+static KH1NatVb *gum_first(KH1NatVb *e, int force) {
+    KH1NatVb *c;
+    s32 i;
+    for (i = vb_bucket[vb_key(e->src, e->lim, e->prog | GUM_H0, 0, 0, 0) & (VB_BUCKETS - 1)]; i >= 0; i = vbe[i].next) {
+        c = &vbe[i];
+        if (c->src == e->src && c->lim == e->lim && c->prog == (e->prog | GUM_H0) && !c->rgba && !c->f && !c->flags) {
+            if (!force && !e->gmove && c->gh[0] == e->gh[0] && c->gh[1] == e->gh[1] && c->nv == e->nv && c->ni == e->ni)
+                return c;
+            vb_unmap(c);
+            break;
+        }
+    }
+    if (!force && !e->gmove) return e;
+    e->gmove = 0;
+    c = gum_copy_pg(e, 0, e->prog | GUM_H0);
+    if (!c) return e;
+    kh1_natgumhome_mv[1]++;
+    return c;
+}
+/* #249 (docs/tt-room10-walks.md "#249"; vu1_draw.h kh1_vu1_gumhand): same, a hit whose matrices are the ones of the
+ * call before (vu1_draw.h ndg_hit knows: its matrices were not written since).  Then gh_m holds them when the call
+ * before went past the early return (gh_last), and the comparison with the draw's first matrices bm is the one the call
+ * before made or set (gh_bmk known, gh_bmv its result), so neither memcmp is made again.  gumhand=2 makes them anyway
+ * and compares.  kh1_natgumhand_n: [0] memcmps made, [1] skipped, [2] check mode: compared, [3] differ */
+u32 kh1_natgumhand_n[4];
+int kh1_vu1_gumhand = 1; /* (the switch: defined here, where the self-tests that link natdraw.c without vu1.c find it) */
+static u32 gh_last, gh_bmk, gh_bmv;
+static int gum_hcmp(int known, int kv, const void *a, const void *b, u32 n) {
+    int r;
+    if (known && kh1_vu1_gumhand != 2) {
+        kh1_natgumhand_n[1]++;
+        return kv;
+    }
+    kh1_natgumhand_n[0]++;
+    r = !memcmp(a, b, n);
+    if (known) {
+        kh1_natgumhand_n[2]++;
+        if (r != kv && !kh1_natgumhand_n[3]++)
+            printf("kh1-natdraw: gumhand=2: a Gummi hit's matrices compared otherwise than the hit before's said\n");
+    }
+    return r;
+}
+KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat, int same) {
+    static const u8 *base, *prev; /* (#207: the draw's first entry's vertices, the hit before's) */
+    static KH1NatVb *be;          /* (the entry the draw's first hit was found under, its allocation) */
+    static u32 bgen, bnm, bm[KH1_NAT_MATS * 16];
+    u32 h, k, homes = (u32)(kh1_natgumhome < 0 ? -kh1_natgumhome : kh1_natgumhome), mv = kh1_natgumhome > 0, cont;
     KH1NatVb *v;
-    if (kh1_natgumhome < 2 || kh1_natvb_dry || !nmat || nmat > KH1_GUM_BLKS + 2 || nmat * 2 > kh1_nat_mats) {
+    if (!same) gh_bmk = 0;
+    if (homes < 2 || kh1_natvb_dry || !nmat || nmat > KH1_NAT_MATS || nmat * 2 > kh1_nat_mats) {
         kh1_natgumhome_n[0]++;
+        gh_last = gh_bmk = 0;
         return e;
     }
-    if (gh_valid && nmat == gh_nm && !memcmp(mats, gh_m, nmat * 64)) h = gh_h; /* (the one before's matrices: its home) */
+    if (gh_valid && nmat == gh_nm && gum_hcmp(same && gh_last, 1, mats, gh_m, nmat * 64))
+        h = gh_h; /* (the one before's matrices: its home) */
     else {
         k = (gh_end + nmat - 1) / nmat;
-        if (k >= (u32)kh1_natgumhome || (k + 1) * nmat > kh1_nat_mats) k = 0;
+        if (k >= homes || (k + 1) * nmat > kh1_nat_mats) k = 0;
         h = k * nmat;
         memcpy(gh_m, mats, nmat * 64);
         gh_nm = nmat;
         gh_valid = 1;
     }
-    v = h ? gum_copy(e, h) : e;
+    /* (#207: may it join the draw before?  At home 0 only through vb_join's overlap: the draw's first matrices) */
+    if (mv && base && !h) { /* (#249: known from the call before when the matrices are its own) */
+        gh_bmv = (u32)gum_hcmp((int)gh_bmk, (int)gh_bmv, mats, bm, (nmat < bnm ? nmat : bnm) * 64);
+        gh_bmk = 1;
+    }
+    cont = mv && base && (h || gh_bmv);
+    v = h ? gum_copy(e, h) : mv ? gum_first(e, 0) : e;
+    if (v && cont && ((const u8 *)v->v < prev || !gum_reach(base, (const u8 *)v->v, v->nv))) {
+        /* #207: out of the draw's order: made again at the head when that is in order (a copy starts at most a vertex
+         * past the head's offset, rounded to the vertex size) and it was not just made there; else the draw's first
+         * entry is marked when the head is out of its reach */
+        const u8 *hd = kh1_natvb_mem + vr_gpu.head;
+        int recent = (const u8 *)v->v <= hd && (u32)(hd - (const u8 *)v->v) / sizeof(KH1GpuVertLit) < gum_recent;
+        if (hd >= prev && gum_reach(base, hd, e->nv + 1) && !recent) {
+            KH1NatVb *w;
+            if (h) {
+                vb_unmap(v);
+                w = gum_copy(e, h);
+            } else
+                w = gum_first(e, 1);
+            if (w && w != e) {
+                v = w;
+                kh1_natgumhome_mv[0]++;
+            } else if (h)
+                v = 0;
+        } else {
+            kh1_natgumhome_mv[2]++;
+            if (recent) kh1_natgumhome_mv[3]++;
+            if (!gum_reach(base, hd, e->nv + 1) && be && be->live && be->gen == bgen) be->gmove = 1;
+        }
+    }
     if (!v) {
         kh1_natgumhome_n[3]++;
         h = 0;
         v = e;
+        cont = 0;
     }
+    if (!cont && !h) { /* (a new draw's first hit, as far as the game thread can tell) */
+        base = (const u8 *)v->v;
+        be = e;
+        bgen = e->gen;
+        bnm = nmat;
+        memcpy(bm, mats, nmat * 64);
+        gh_bmk = gh_bmv = 1;
+    } else if (!cont)
+        base = 0; /* (a hit past home 0 after a copy that could not be made: nothing to keep in order) */
+    prev = (const u8 *)v->v;
     gh_h = h;
     gh_end = h + nmat;
+    gh_last = 1;
     kh1_natgumhome_n[h ? 1 : 0]++;
+#ifndef KH1_VITA
+    { /* #207 (host): where the hit's vertices lie from its draw's first entry's, by vb_join's natvbrel rule; and the bytes
+       * of the distinct entries the Gummi's hits draw from a frame (the moves' working set) */
+        static const void *bsrc;
+        static u32 seen[VB_ENTRIES], fr, ws;
+        unsigned long f = kh1_host_frame ? kh1_host_frame() : 0;
+        if (!cont && !h) bsrc = v->src;
+        else if (base) {
+            const u8 *a = (const u8 *)v->v;
+            u32 w = v->src == bsrc ? 0 : 3;
+            w += a < base ? 1 : (u32)(a - base) / sizeof(KH1GpuVertLit) >= GUM_SPAN ? 2 : 0;
+            kh1_natgumhome_rel[w]++;
+        }
+        if ((u32)f + 1 != fr) {
+            if (ws > kh1_natgumhome_ws[0]) kh1_natgumhome_ws[0] = ws;
+            if (ws) kh1_natgumhome_ws[1]++, kh1_natgumhome_ws[2] += ws >> 10;
+            fr = (u32)f + 1;
+            ws = 0;
+        }
+        if (seen[v - vbe] != fr) {
+            seen[v - vbe] = fr;
+            ws += v->gpu_len;
+        }
+    }
+#endif
     return v;
 }
 
@@ -2280,7 +2571,13 @@ int kh1_natvbgum_check(const KH1NatVb *e, u32 r0, u32 n, const u32 *pay, u32 nre
                     const KH1GpuVertLit *t = &v[x[m + k]];
                     const u32 *p = w + o[k] * 8;
                     u32 a = gum_rgba(t, mats), b = p[7], q;
-                    if (memcmp(&t->x, p, 12) || memcmp(&t->s, p + 4, 12)) return 0;
+                    if (t->pad[2]) { /* #198: ST plus its scroll row, as the shader adds it */
+                        f32 st[2];
+                        st[0] = t->s + nf(mats[t->pad[2]][0]);
+                        st[1] = t->t + nf(mats[t->pad[2]][1]);
+                        kh1_natvbgum_more_n[5]++;
+                        if (memcmp(&t->x, p, 12) || memcmp(st, p + 4, 8) || memcmp(&t->q, p + 6, 4)) return 0;
+                    } else if (memcmp(&t->x, p, 12) || memcmp(&t->s, p + 4, 12)) return 0;
                     for (q = 0; q < 4; q++) {
                         s32 dd = (s32)(a >> (q * 8) & 0xFF) - (s32)(b >> (q * 8) & 0xFF);
                         if (dd > 1 || dd < -1) return 0;

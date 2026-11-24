@@ -647,6 +647,14 @@ Host A/B (island route, natobj=2, `KH1_HOST_GSQ_CHECK=50`): **raset=1 0 of 140 a
 all paid, 4,732 blocks drawn by natfar, 4,617 END blocks native. **raset=1 is the default now** (config `raset=0`
 turns it off). Next: the Vita's numbers; then pay less (an owed set-up whose next send does not read what it leaves).
 
+**Every frame (2026-11-20, review of PR #228).** The divergence above showed only with a digest every frame (frame 3136),
+while the fix was checked one frame in 50. Re-checked every frame: the ARM host (`tools/vita/build.py --linux-arm`,
+kh1-armx under qemu-arm), `di_jump.txt` to frame 7,000 with the EN disc, `KH1_HOST_QUIET=1 VITALIKE=1 NATIVE=1
+TRACE=2 VU1=1 VU1TR=1 NATP0NEAR=0 NATOBJ=2 GSQ=1 GSQ_CHECK=1`, every other switch at the branch's defaults (bowe=2,
+bcall=1, natobjf=1 with the -4096 mark, texoom=1). **raset=1 against raset=0: 7,000 frames compared, 0 differ.** With
+raset=1 (and `KH1_HOST_CLOCK=1` for the counters): 7,661 set-ups owed, 7,661 paid, 0 dropped; 5,894 blocks by natfar;
+1,768 END blocks native; natobj 19,669 parts native, 0 reserve full; bcall 28,753 headers and programs at the call.
+
 ## Step 4, fourth: natobj's F by draw (2026-11-19, `natobjf=1`)
 
 **Why (0.0.198 on the Vita, a walk into a new area):** after the texture stall, windows still swung between 10 and 30
@@ -657,13 +665,20 @@ the part's F (the header's fog word, `fog >> 4 & 0xFF`) into every vertex of the
 a part seen under another F (the fog moving with the camera there) could not use its mesh.
 
 **The change:** the F goes with the draw. natobj.c `no_cb_f` writes it into the payload's colour block, row 3 (which
-was (0, 0, 0, ambient A)): x = F / 255, y = 1. Row 3's x and y multiply the vertex's lit normal in the lit shader's
+was (0, 0, 0, ambient A)): x = F / 255, y = -4096 (`KH1_NATOBJ_FMARK`). Row 3's x and y multiply the vertex's lit normal in the lit shader's
 alpha, and natobj's vertices have normal 0, so the colour is unchanged; natvb12's own lit entries (natdraw.c) leave y 0.
-shadergen.c's lit variant with fog takes `lerp(fog, row3.x, row3.y)`: the vertex's F unless y is 1. natobj then no
+shadergen.c's lit variant with fog takes row 3's x when its y is the mark, else the vertex's F. natobj then no
 longer refuses a part for its F (only for the z rule, `lin`). Config `natobjf=` (default 1), host `KH1_HOST_NATOBJF`.
 
 **Checks:** shadergen_test's lit case runs the generated shader with row 3 set (399 cases): the fog out equals row 3's
-x exactly, the colour as before; natobj_test checks row 3 in every payload (x F / 255, y 1; 0 with natobjf=0).
+x exactly, the colour as before; natobj_test checks row 3 in every payload (x F / 255, y the mark; 0 with natobjf=0).
+
+**The mark, not 1 (2026-11-20, review of PR #228).** The first version weighted the fog by row 3's y (`lerp(fog, x, y)`),
+y = 1 for natobj. The Gummi's lit entries (natdraw.c natvbgum, the same lit variant) carry the game's colour block, whose
+row 3 x / y are its light colours' alpha: any value a colour takes, so a fogged Gummi draw would have had its F bent.
+y is now a mark no colour holds (-4096, exact in half precision too) and the shader selects by `step(y, mark) *
+step(mark, y)`. shadergen_test adds Gummi-like cases (row 3 x / y colour values, 1.0 among them, with lit normals): the
+vertex's F kept, the alpha with row 3's terms (natdraw.c gum_rgba's arithmetic).
 
 ## Step 4, fifth: P13's skinned parts native (2026-11-20, `natobj13=1`)
 

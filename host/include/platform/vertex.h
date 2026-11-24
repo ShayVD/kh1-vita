@@ -88,9 +88,11 @@ extern u32 kh1_vertex_lifted; /* triangles lifted (the log's zlift= line) */
  * u_m[mi_k] x pos_k summed */
 #define KH1_VERT_SKIN4 21
 /* 0.0.42 (natdraw.h "P12's lit entries", config natvb12): the lit native variants, KH1_VERT_LIT + the index: the native
- * variant's inputs from KH1GpuVertLit without the colour, plus the vertex's normal (nrm) and its colour block's index
- * (ci, pad[1]); the colour is P12's lighting computed from u_m: the vertex's matrix at u_m[4 mi], its slot's light rows
- * (transposed) at u_m[4 mi + 4 ..], the light colours and ambient (transposed) at u_m[4 ci ..] (0.0.43) */
+ * variant's inputs from KH1GpuVertLit without the colour, plus the vertex's normal (nrm) and two lanes ci: its colour
+ * block's index (ci.x, pad[1]) and (#198, Gummi) its UV scroll row (ci.y, pad[2]; 0 none); the colour is P12's lighting
+ * computed from u_m: the vertex's matrix at u_m[4 mi], its slot's light rows (transposed) at u_m[4 mi + 4 ..], the light
+ * colours and ambient (transposed) at u_m[4 ci.x ..] (0.0.43); a textured variant's ST plus u_m[ci.y].xy (shadergen.c
+ * "ci.y") */
 #define KH1_VERT_LIT 28
 /* 0.0.45 (natdraw.h "P2 / P3 entries", config natvb3): the map variants, KH1_VERT_MAP + the index: the native variant's
  * inputs from KH1GpuVert without its F, plus the scroll index (si, pad[1]); F = floor(clamp(A + B / w, 0, 255)) from

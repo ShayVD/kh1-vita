@@ -73,6 +73,10 @@
  *                       KH1_HOST_FORK_NATGUMMI=A,B,... gives each child its natgummi (KH1_HOST_NATGUMMI), so
  *                       one run to the map serves both sides of a C0 / C1 A / B
  *                       #196: KH1_HOST_FORK_GUMSKIP=A,B,... each child's gumskip (KH1_HOST_GUMSKIP)
+ *                       #211: KH1_HOST_FORK_GUMKNOWN=A,B,... each child's gumknown (KH1_HOST_GUMKNOWN); its gumknown
+ *                       counts and KH1_HOST_GUMPARTS' `by entry` line count from the fork
+ *                       #249: KH1_HOST_FORK_GUMHAND=A,B,... each child's gumhand (KH1_HOST_GUMHAND); its gumhand
+ *                       counts from the fork
  *                       #197: KH1_HOST_FORK_GUMHOME=A,B,... each child's gumhome (KH1_HOST_GUMHOME); it also zeroes the
  *                       natvbjoin counts in the child, so its end-of-run natvbjoin lines count from the fork
  *   KH1_HOST_SHOT_FROM=N  (session 145) KH1_HOST_SHOT set up at frame N instead of the start: the chain walk
@@ -346,6 +350,35 @@ static void host_clock_report(void) {
                     printf("; counts");
                     for (i = 0; i < KH1_RB_N; i++) printf(" %u", kh1_rb_n[i]);
                     printf("\n");
+                    { /* #227 (natp13hit): natone's P13 packets by part with rbtime=2 */
+                        extern int kh1_vu1_p13hit;
+                        extern u32 kh1_rb13_us[4], kh1_rb13_n;
+                        extern u32 kh1_vu1_p13chk[2], kh1_vu1_s13_n[2];
+                        printf("kh1-host: natp13hit=%d: P13 chains' summaries %u kept, %u made; rbtime=2 P13 packets %u: owe %u "
+                               "us, header and stubs %u, matrices %u, registers %u; check mode (bits 1 and 16): %u flushes of "
+                               "owed unpacks compared, %u differed\n", kh1_vu1_p13hit, kh1_vu1_s13_n[0], kh1_vu1_s13_n[1],
+                               kh1_rb13_n, kh1_rb13_us[0], kh1_rb13_us[1], kh1_rb13_us[2], kh1_rb13_us[3], kh1_vu1_p13chk[0],
+                               kh1_vu1_p13chk[1]);
+                    }
+                    { /* #230 (natp13tpl): natone's P13 chains from their template */
+                        extern int kh1_vu1_bd_tpl13;
+                        extern u32 kh1_vu1_bd_tpl13_n[7];
+                        printf("kh1-host: natp13tpl=%d: %u P13 chains (%u packets) from their template, %u templates made, %u "
+                               "dropped, %u not made; %u with no entry read; check mode: %u differed\n", kh1_vu1_bd_tpl13,
+                               kh1_vu1_bd_tpl13_n[0], kh1_vu1_bd_tpl13_n[1], kh1_vu1_bd_tpl13_n[2], kh1_vu1_bd_tpl13_n[3],
+                               kh1_vu1_bd_tpl13_n[4], kh1_vu1_bd_tpl13_n[6], kh1_vu1_bd_tpl13_n[5]);
+                    }
+                    { /* #232 (natp13pay, natp13pre, natp18pin) */
+                        extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+                        extern u32 kh1_vu1_p13pay_n[3], kh1_vu1_p13pre_n[3], kh1_vu1_p18pin_n[2];
+                        printf("kh1-host: natp13pay=%d: %u template packets (P13, P18 / P11 / P10) written in one pass; check mode: %u compared, %u "
+                               "differed\n", kh1_vu1_p13pay, kh1_vu1_p13pay_n[0], kh1_vu1_p13pay_n[1], kh1_vu1_p13pay_n[2]);
+                        printf("kh1-host: natp13pre=%d: %u P13 chains handed over before the shape test; check mode: %u would "
+                               "have been, %u differed\n", kh1_vu1_p13pre, kh1_vu1_p13pre_n[0], kh1_vu1_p13pre_n[1],
+                               kh1_vu1_p13pre_n[2]);
+                        printf("kh1-host: natp18pin=%d: %u P18 / P11 / P10 template chains with no entry read; check mode: %u "
+                               "differed\n", kh1_vu1_p18pin, kh1_vu1_p18pin_n[0], kh1_vu1_p18pin_n[1]);
+                    }
                 }
             }
             { /* 2026-11-12 (dma-walk: natp23diag, vu1.c z23diag.h; summed over the run) */
@@ -506,6 +539,20 @@ static void host_clock_report(void) {
                    kh1_natmap_stats.n23[1], kh1_natmap_stats.w23[1], kh1_natmap_stats.ops23, kh1_natmap_stats.bybatch23,
                    kh1_natmap_stats.room_cells, kh1_natmap_stats.room_v, kh1_natmap_gpu.gpu_used >> 10,
                    kh1_natmap_gpu.gpu_bytes >> 10, kh1_natmap_gpu.stubs, kh1_natmap_gpu.gpu_full);
+            { /* #238 (host_natsync) */
+                extern void (*kh1_natmap_gpu_sync)(void);
+                extern u32 kh1_natmap_syncs, kh1_natmap_sync_behind;
+                printf("kh1-host: natsync=%d: %u waits for the GPU frame's thread at natmap's tests, %u of them still "
+                       "behind after (the room's last frame not ended)\n", kh1_natmap_gpu_sync != 0, kh1_natmap_syncs,
+                       kh1_natmap_sync_behind);
+                { /* #247: natvb's allocator and natobj's reserve reset (natdraw.c kh1_natvb_done_for) */
+                    extern void (*kh1_natvb_gpu_sync)(void);
+                    extern u32 kh1_natvb_syncs, kh1_natvb_sync_behind;
+                    printf("kh1-host: natsync=%d: %u waits for the GPU frame's thread at natvb's and natobj's tests, %u "
+                           "of them still behind after (the entry's last frame not ended)\n", kh1_natvb_gpu_sync != 0,
+                           kh1_natvb_syncs, kh1_natvb_sync_behind);
+                }
+            }
             { /* 2026-11-18 (natmapc5, docs/dma-vif-native.md 1c) */
                 extern int kh1_natmap_c4, kh1_natmap_c5;
                 extern u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked, kh1_natmap_c5_cells, kh1_natmap_c5_batches;
@@ -771,6 +818,44 @@ static void host_clock_report(void) {
                        kh1_vu1_gum_us[0] / 1000, kh1_vu1_gum_us[1] / 1000, kh1_vu1_gum_n[1], kh1_vu1_gum_hqw >> 10,
                        kh1_vu1_gum_us[2] / 1000, kh1_vu1_gum_n[2], kh1_vu1_gum_us[3] / 1000, kh1_vu1_gum_n[3],
                        kh1_vu1_gum_us[4] / 1000, kh1_vu1_gum_n[4]);
+            if (kh1_vu1_gumparts) { /* #211: by program and entry, the Gummi runs by path, a hit's parts */
+                extern void kh1_vu1_gumvpc_line(char *b, u32 cap);
+                static char vb[2048];
+                kh1_vu1_gumvpc_line(vb, sizeof vb);
+                printf("kh1-host: gumparts=1 by entry: %s\n", vb);
+            }
+        }
+        { /* #211 (docs/tt-room10-walks.md "#211"): KH1_HOST_GUMKNOWN, the Gummi batches' kept verdicts */
+            extern int kh1_vu1_gumknown;
+            extern u32 kh1_vu1_gk_n[7];
+            printf("kh1-host: gumknown=%d: %u Gummi batch runs took a kept verdict (no walk; %u of them a scroll slot's), %u "
+                   "walked (%u verdicts kept, %u not: more routine slots); check mode: %u compared, %u differ\n",
+                   kh1_vu1_gumknown, kh1_vu1_gk_n[0], kh1_vu1_gk_n[6], kh1_vu1_gk_n[1], kh1_vu1_gk_n[2], kh1_vu1_gk_n[3],
+                   kh1_vu1_gk_n[4], kh1_vu1_gk_n[5]);
+        }
+        { /* #280: KH1_HOST_GUMCALL, a Gummi batch's CALLed chain replayed from its record */
+            extern int kh1_dma_gumcall;
+            extern u32 kh1_dma_gc_n[10];
+            const u32 *g = kh1_dma_gc_n;
+            printf("kh1-host: gumcall=%d: %u CALLed chains replayed without the walk (%u codes), %u recorded, %u not "
+                   "recordable, %u records found changed; check mode: %u compared, %u walks' calls differ from the record, "
+                   "%u states after them differ (%u dry replays' hand-overs differ); records dropped %u times (pools full)\n",
+                   kh1_dma_gumcall, g[0], g[7], g[1], g[2], g[3], g[4], g[5], g[6], g[8], g[9]);
+        }
+        { /* #278 (docs/tt-room10-walks.md "#278"): KH1_HOST_GUMHASH, a known Gummi batch's hash kept between full ones */
+            extern int kh1_vu1_gumhash;
+            extern u32 kh1_vu1_ghash_n[8];
+            const u32 *hn = kh1_vu1_ghash_n;
+            printf("kh1-host: gumhash=%d: %u Gummi batch hashes taken (%u first sightings, %u after a load, %u of batches "
+                   "seen changed), %u kept; %u batches seen changed; check mode: %u kept compared, %u differ\n",
+                   kh1_vu1_gumhash, hn[0], hn[5], hn[6], hn[7], hn[1], hn[4], hn[2], hn[3]);
+        }
+        { /* #249 (docs/tt-room10-walks.md "#249"): KH1_HOST_GUMHAND, a Gummi hit's matrices kept from the hit before */
+            extern int kh1_vu1_gumhand;
+            extern void kh1_vu1_gumhand_line(char *b, u32 cap, int delta);
+            static char hb[512];
+            kh1_vu1_gumhand_line(hb, sizeof hb, 0);
+            printf("kh1-host: gumhand=%d: %s\n", kh1_vu1_gumhand, hb);
         }
         { /* #196 (docs/tt-room10-walks.md "F1"): KH1_HOST_GUMSKIP, a hit's VU memory fills skipped */
             extern int kh1_vu1_gumskip;
@@ -1058,6 +1143,19 @@ static void host_clock_report(void) {
 #include "gsqueue.h"
 #include "dmawalk.h"
 #include "../port/ppp_batch.h"
+#include <pthread.h>
+/* #238 (KH1_HOST_NATSYNC, on by default; 0 the race as before): natmap.c's kh1_natmap_gpu_sync, and since #247
+ * natdraw.c's kh1_natvb_gpu_sync (natvb's allocator, natobj's reserve reset).  When natmap finds
+ * natvb's number behind the room's last, the queues behind the game thread are emptied first (the GS worker's ops, then
+ * the recording and every frame submit posted: what the run's end does), so the number is the one a run with no threads
+ * has there.  Only from the thread that put natmap's hook in (the game thread, the GS queue's producer; a call from
+ * another thread waits for nothing) */
+static pthread_t natsync_thread;
+static void host_natsync(void) {
+    if (!pthread_equal(pthread_self(), natsync_thread)) return;
+    kh1_gsq_sync();
+    kh1_recq_drain();
+}
 extern u32 kh1_vu1_snap_kicks;
 extern unsigned long kh1_vu1_dump_frame;
 
@@ -1188,6 +1286,31 @@ static void summary(void) {
                 kh1_pppref,kh1_ppp_ref_batches,kh1_ppp_ref_qwords>>6,kh1_ppp_ref_busy,kh1_ppp_ref_checked,
                 kh1_ppp_ref_bad);
     }
+    if (kh1_dma_pppprof) { /* issue 215 (dmawalk.c w_ppp) */
+        const u32 *u = kh1_dma_pppprof_us;
+        fprintf(stderr, "kh1-host: pppprof=1: w_ppp %u ms (%u calls, %u records, %u of them in the state of the one "
+                "before, %u KiB): records %u, registers %u, bulk vertices %u (%u vertices), uploads %u; in the recorder's "
+                "hooks: draw state %u, conversion and put %u; of all: texture lookups %u, CLUT loads %u, gsconv %u\n",
+                u[KH1_PPPPROF_ALL] / 1000, kh1_dma_pppprof_n[0], kh1_dma_pppprof_n[1], kh1_dma_pppprof_n[4],
+                kh1_dma_pppprof_n[2] / 64, u[KH1_PPPPROF_REC] / 1000, u[KH1_PPPPROF_REGS] / 1000,
+                u[KH1_PPPPROF_VERTS] / 1000, kh1_dma_pppprof_n[3], u[KH1_PPPPROF_IMAGE] / 1000,
+                u[KH1_PPPPROF_STATE] / 1000, u[KH1_PPPPROF_EMIT] / 1000, u[KH1_PPPPROF_TEX] / 1000,
+                u[KH1_PPPPROF_CLUT] / 1000, u[KH1_PPPPROF_CONV] / 1000);
+    }
+    fprintf(stderr, "kh1-host: pppgpu=%d: %u runs of the effects' primitives put as one op each (%u primitives); check "
+            "mode: %u joins looked at, %u of them with a state op or lookup, %u chunks not the same bytes\n", kh1_pipes_pppgpu,
+            kh1_pipes_pg_runs, kh1_pipes_pg_prims, kh1_pipes_pg_chk_n, kh1_pipes_pg_chk_state, kh1_pipes_pg_chk_bytes);
+    { /* issue 223 (dmawalk.c, gsregs.c, gsmem.c, pipes.c) */
+        extern int kh1_dma_pppsprite, kh1_dma_pppskip;
+        extern u32 kh1_dma_spr_loops, kh1_gs_spr_slow, kh1_gs_spr_chk_n, kh1_gs_spr_chk_bad;
+        extern u32 kh1_gsmem_rep_n, kh1_gsmem_rep_chk, kh1_gsmem_rep_bad, kh1_pipes_rep_n, kh1_pipes_rep_chk, kh1_pipes_rep_bad;
+        fprintf(stderr, "kh1-host: pppsprite=%d: %u sprite loops decoded in bulk (%u with their vertices one by one); "
+                "check mode: %u loops compared, %u with differences\n", kh1_dma_pppsprite, kh1_dma_spr_loops,
+                kh1_gs_spr_slow, kh1_gs_spr_chk_n, kh1_gs_spr_chk_bad);
+        fprintf(stderr, "kh1-host: pppskip=%d: %u CLUT loads repeated with no lookup, %u palette answers repeated; check "
+                "mode: %u / %u repeats done in full, %u / %u of them not the same\n", kh1_dma_pppskip, kh1_gsmem_rep_n,
+                kh1_pipes_rep_n, kh1_gsmem_rep_chk, kh1_pipes_rep_chk, kh1_gsmem_rep_bad, kh1_pipes_rep_bad);
+    }
     fprintf(stderr,"kh1-host: pppffwd=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u steps left "
             "out\n",kh1_ppp_ffwd,kh1_ppp_ffwd_total,kh1_ppp_ffwd_steps);
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
@@ -1251,6 +1374,54 @@ static void vu1_line(void) {
 #include <valgrind/callgrind.h>
 #endif
 #endif
+/* #226 (KH1_HOST_B3870GPU, docs/native-b3870.md "Host profiles"): the host's stand-in for the Vita's b3870gpu=1.
+ * b3870mesh.c finds the calls the Vita draws on the GPU and does the game thread's part of them; the builder still
+ * projects and batches them here (the submission stays the host's), between b3870_hide(1) and (0).  That part is the
+ * Vita's GPU work, so it is left out of pcprof's game-thread samples: SIGPROF is blocked while it runs and a sample due
+ * meanwhile is taken off before it is unblocked (sigtimedwait), and its CPU time is counted (kh1_b3870_host_ns: the vu0r
+ * line's "ms of their projection left out of the profile", the run's end line) */
+extern int kh1_b3870_host;
+extern u32 kh1_b3870_host_n[4];
+extern unsigned long long kh1_b3870_host_ns;
+extern void (*kh1_b3870_host_hide)(int on);
+static unsigned long b3870_dropped; /* samples taken off */
+static void b3870_hide(int on) {
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+    static __thread struct timespec t0;
+    struct timespec t1;
+#endif
+#if defined(__linux__)
+    static int masking = -1;
+    sigset_t ss;
+    if (masking < 0) masking = getenv("KH1_HOST_PCPROF") != 0;
+    if (masking) {
+        sigemptyset(&ss);
+        sigaddset(&ss, SIGPROF);
+        if (on)
+            pthread_sigmask(SIG_BLOCK, &ss, 0);
+        else {
+            struct timespec z = { 0, 0 };
+            while (sigtimedwait(&ss, 0, &z) == SIGPROF) b3870_dropped++;
+            pthread_sigmask(SIG_UNBLOCK, &ss, 0);
+        }
+    }
+#endif
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+    if (on)
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t0);
+    else {
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t1);
+        kh1_b3870_host_ns += (unsigned long long)((t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec));
+    }
+#endif
+}
+static void b3870_report(void) {
+    printf("kh1-host: b3870 host stand-in (KH1_HOST_B3870GPU=1): %u calls as the Vita's GPU ones (%u meshes made), %u "
+           "payload rows; as before: %u another form; %llu ms of their projection left out of the profile (%lu samples "
+           "taken off)\n", kh1_b3870_host_n[0], kh1_b3870_host_n[3], kh1_b3870_host_n[2], kh1_b3870_host_n[1],
+           kh1_b3870_host_ns / 1000000ull, b3870_dropped);
+}
+
 void kh1_pcprof_frame(unsigned long frame); /* host/null/pcprof.c (stage 9) */
 static void prof_frame(void) {
     kh1_pcprof_frame(frames);
@@ -1440,6 +1611,8 @@ static void fork_runs(void) {
     char *p = fork_pads, *e;
     const char *ng = getenv("KH1_HOST_FORK_NATGUMMI"), *gsk = getenv("KH1_HOST_FORK_GUMSKIP");
     const char *gho = getenv("KH1_HOST_FORK_GUMHOME"); /* (#197) */
+    const char *gkn = getenv("KH1_HOST_FORK_GUMKNOWN"); /* (#211) */
+    const char *ghd = getenv("KH1_HOST_FORK_GUMHAND"); /* (#249) */
     int running = 0, st, idx = 0;
     fflush(stdout);
     fflush(stderr);
@@ -1482,6 +1655,32 @@ static void fork_runs(void) {
                            kh1_vu1_gum_us[1] / 1000, kh1_vu1_gum_us[2] / 1000, kh1_vu1_gum_us[3] / 1000,
                            kh1_vu1_gum_us[4] / 1000, kh1_vu1_nd_gum + kh1_vu1_nd_gum3);
                 }
+            }
+            if (gkn) { /* #211: KH1_HOST_FORK_GUMKNOWN=A,B,...: child i's gumknown; its counts and gumparts' line from the fork */
+                extern int kh1_vu1_gumknown;
+                extern u32 kh1_vu1_gk_n[7], kh1_dma_ch_us[3], kh1_dma_feed_us, kh1_vu1_us, kh1_vu1_upk_fl_us;
+                extern void kh1_vu1_gumvpc_line(char *b, u32 cap);
+                static char vb[2048];
+                const char *v;
+                int k;
+                for (v = gkn, k = 0; k < idx && v; k++) v = strchr(v, ',') ? strchr(v, ',') + 1 : 0;
+                if (v) kh1_vu1_gumknown = atoi(v);
+                memset(kh1_vu1_gk_n, 0, sizeof kh1_vu1_gk_n);
+                kh1_vu1_gumvpc_line(vb, sizeof vb);
+                printf("kh1-host: KH1_HOST_FORK: gumknown %d; at the fork: VIF1 walks %u ms, feeds %u ms, held unpacks written "
+                       "late %u ms, VU1 programs %u ms\n", kh1_vu1_gumknown, kh1_dma_ch_us[1] / 1000, kh1_dma_feed_us / 1000,
+                       kh1_vu1_upk_fl_us / 1000, kh1_vu1_us / 1000);
+            }
+            if (ghd) { /* #249: KH1_HOST_FORK_GUMHAND=A,B,...: child i's gumhand; its counts from the fork */
+                extern int kh1_vu1_gumhand;
+                extern u32 kh1_vu1_gh_n[8], kh1_natgumhand_n[4];
+                const char *v;
+                int k;
+                for (v = ghd, k = 0; k < idx && v; k++) v = strchr(v, ',') ? strchr(v, ',') + 1 : 0;
+                if (v) kh1_vu1_gumhand = atoi(v);
+                memset(kh1_vu1_gh_n, 0, sizeof kh1_vu1_gh_n);
+                memset(kh1_natgumhand_n, 0, sizeof kh1_natgumhand_n);
+                printf("kh1-host: KH1_HOST_FORK: gumhand %d\n", kh1_vu1_gumhand);
             }
             if (gho) { /* #197: KH1_HOST_FORK_GUMHOME=A,B,...: child i's gumhome */
                 const char *v;
@@ -1886,6 +2085,21 @@ int main(int argc, char **argv) {
             extern int kh1_dma_gifbulk;
             kh1_dma_gifbulk = atoi(getenv("KH1_HOST_GIFBULK"));
         }
+        kh1_dma_pppgpu_begin = kh1_pipes_ppp_begin; /* issue 215: pppgpu (pipes.c decides; off with no recorder) */
+        kh1_dma_pppgpu_end = kh1_pipes_ppp_end;
+        if (getenv("KH1_HOST_PPPGPU")) kh1_pipes_pppgpu = atoi(getenv("KH1_HOST_PPPGPU")); /* issue 215: config pppgpu= */
+        if (getenv("KH1_HOST_PPPPROF")) { /* issue 215: config pppprof= (dmawalk.c w_ppp's parts; needs KH1_HOST_CLOCK) */
+            kh1_dma_pppprof = atoi(getenv("KH1_HOST_PPPPROF")) != 0;
+            kh1_dma_pppprof_pipes = kh1_dma_pppprof ? kh1_pipes_pppprof : 0;
+        }
+        if (getenv("KH1_HOST_PPPSPRITE")) { /* issue 223: config pppsprite= (dmawalk.c, gsregs.c) */
+            extern int kh1_dma_pppsprite;
+            kh1_dma_pppsprite = atoi(getenv("KH1_HOST_PPPSPRITE"));
+        }
+        if (getenv("KH1_HOST_PPPSKIP")) { /* issue 223: config pppskip= (dmawalk.c, gsmem.c, pipes.c) */
+            extern int kh1_dma_pppskip;
+            kh1_dma_pppskip = atoi(getenv("KH1_HOST_PPPSKIP"));
+        }
         if (getenv("KH1_HOST_PPPSTRIP")) { /* 2026-11-10: config pppstrip= (gsregs.c) */
             extern int kh1_gs_pppstrip;
             kh1_gs_pppstrip = atoi(getenv("KH1_HOST_PPPSTRIP"));
@@ -2037,6 +2251,13 @@ int main(int argc, char **argv) {
          * KH1_HOST_NATIVE, the native renderer, as host/vita/main.c starts them (natbsend wants trace < 3), for profiles of
          * the walk under qemu-arm (pcprof) that match the Vita's paths */
         int vitalike = getenv("KH1_HOST_VITALIKE") && atoi(getenv("KH1_HOST_VITALIKE"));
+        /* #226: KH1_HOST_B3870GPU=1 the Vita's b3870gpu=1 stood in for in profiles (b3870_hide above); on by default
+         * with KH1_HOST_VITALIKE=1 as the Vita's default, KH1_HOST_B3870GPU=0 turns it off */
+        kh1_b3870_host = getenv("KH1_HOST_B3870GPU") ? atoi(getenv("KH1_HOST_B3870GPU")) != 0 : vitalike;
+        if (kh1_b3870_host) {
+            kh1_b3870_host_hide = b3870_hide;
+            atexit(b3870_report);
+        }
         if (kh1_host_trace >= 5) kh1_dma_draw_state = kh1_pipes_draw; /* session 123: the GPU pipelines */
         if (kh1_host_trace >= 5 || vitalike) kh1_gs_prim_hook = kh1_pipes_prim; /* session 124: the batches */
         /* session 151: the VU1 strips handed on whole (KH1_HOST_GSSTRIP=0: a triangle a call, as before) */
@@ -2064,6 +2285,22 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_GUMSKIP")) { /* #196: 0 every Gummi batch's unpacks written, 2 the check mode */
             extern int kh1_vu1_gumskip;
             kh1_vu1_gumskip = atoi(getenv("KH1_HOST_GUMSKIP"));
+        }
+        if (getenv("KH1_HOST_GUMKNOWN")) { /* #211: 0 every Gummi batch walked before its lookup, 2 the check mode */
+            extern int kh1_vu1_gumknown;
+            kh1_vu1_gumknown = atoi(getenv("KH1_HOST_GUMKNOWN"));
+        }
+        if (getenv("KH1_HOST_GUMCALL")) { /* #280: a Gummi batch's CALLed chain replayed; 0 walked, 2 the check mode */
+            extern int kh1_dma_gumcall;
+            kh1_dma_gumcall = atoi(getenv("KH1_HOST_GUMCALL"));
+        }
+        if (getenv("KH1_HOST_GUMHASH")) { /* #278: a known Gummi batch's hash 1 frame in N; 0 every frame, 2 the check mode */
+            extern int kh1_vu1_gumhash;
+            kh1_vu1_gumhash = atoi(getenv("KH1_HOST_GUMHASH"));
+        }
+        if (getenv("KH1_HOST_GUMHAND")) { /* #249: 0 every Gummi hit's matrices made whole, 2 the check mode */
+            extern int kh1_vu1_gumhand;
+            kh1_vu1_gumhand = atoi(getenv("KH1_HOST_GUMHAND"));
         }
         if (getenv("KH1_HOST_HANDDIG")) { /* #196: a digest a frame of VU1's hand-overs (a check tool) */
             extern int kh1_vu1_handdig;
@@ -2127,6 +2364,20 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATONETPL")) kh1_vu1_bd_tpl = atoi(getenv("KH1_HOST_NATONETPL")); /* 2026-11-13: 0 as before, 2 check */
         if (getenv("KH1_HOST_NATONEKEY")) kh1_vu1_bd_keyed = atoi(getenv("KH1_HOST_NATONEKEY")); /* 2026-11-13: 0 as before */
         if (getenv("KH1_HOST_RBTIME")) kh1_rbtime = atoi(getenv("KH1_HOST_RBTIME")); /* 2026-11-13: the mesh sends timed */
+        if (getenv("KH1_HOST_NATP13HIT")) { /* #227: 0 natcall's owed unpacks and natone's P13 slots as before */
+            extern int kh1_vu1_p13hit;
+            kh1_vu1_p13hit = atoi(getenv("KH1_HOST_NATP13HIT"));
+        }
+        if (getenv("KH1_HOST_NATP13TPL")) { /* #230: 0 natone's P13 key test a packet as before, 2 check mode */
+            extern int kh1_vu1_bd_tpl13;
+            kh1_vu1_bd_tpl13 = atoi(getenv("KH1_HOST_NATP13TPL"));
+        }
+        { /* #232: 0 as before, 2 check mode (each) */
+            extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+            if (getenv("KH1_HOST_NATP13PAY")) kh1_vu1_p13pay = atoi(getenv("KH1_HOST_NATP13PAY"));
+            if (getenv("KH1_HOST_NATP13PRE")) kh1_vu1_p13pre = atoi(getenv("KH1_HOST_NATP13PRE"));
+            if (getenv("KH1_HOST_NATP18PIN")) kh1_vu1_p18pin = atoi(getenv("KH1_HOST_NATP18PIN"));
+        }
         if (getenv("KH1_HOST_NATONEPIN")) kh1_vu1_bd_pin = atoi(getenv("KH1_HOST_NATONEPIN")); /* 2026-11-11: 0 every time, 2 check */
         if (getenv("KH1_HOST_NATP23DIAG")) { /* 2026-11-12 (dma-walk): vu1.c z23diag.h, a diagnostic */
             extern int kh1_vu1_z23diag;
@@ -2142,6 +2393,14 @@ int main(int argc, char **argv) {
             { /* 2026-11-13 (natmap.h): 1 the shadow mode, 2 P0's chain drawn from the room */
                 extern int kh1_natmap;
                 if (getenv("KH1_HOST_NATMAP")) kh1_natmap = atoi(getenv("KH1_HOST_NATMAP"));
+            }
+            { /* #238: natmap's GPU-progress test made the same in every threaded run (host_natsync) */
+                extern void (*kh1_natmap_gpu_sync)(void), (*kh1_natvb_gpu_sync)(void);
+                if (!getenv("KH1_HOST_NATSYNC") || atoi(getenv("KH1_HOST_NATSYNC"))) {
+                    natsync_thread = pthread_self();
+                    kh1_natmap_gpu_sync = host_natsync;
+                    kh1_natvb_gpu_sync = host_natsync; /* (#247) */
+                }
             }
             { /* 2026-11-13 (natmap C1 / C2, docs/native-map-renderer.md) */
                 extern int kh1_natmap_c1, kh1_vu1_c2;
@@ -2234,6 +2493,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_SNAPCHUNK")) { /* #182: pipes.c's texel copy in chunks (the Vita's snapchunk=; 2 checks) */
             extern int kh1_pipes_snapchunk;
             kh1_pipes_snapchunk = atoi(getenv("KH1_HOST_SNAPCHUNK"));
+        }
+        if (getenv("KH1_HOST_SNAPBACK")) { /* #204: 0 the copies given up for good after a failure (the Vita's snapback=) */
+            extern int kh1_pipes_snapback;
+            kh1_pipes_snapback = atoi(getenv("KH1_HOST_SNAPBACK")) != 0;
         }
         if (getenv("KH1_HOST_NATSPAN")) { /* 2026-11-01: 0 each native record its own recording op (pipes.c) */
             extern int kh1_pipes_nat_span;

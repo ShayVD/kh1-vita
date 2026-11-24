@@ -7,11 +7,13 @@ DECOMP := decomp
 # shell's locale (en_US.UTF-8 and so on), so anything but ptbr means en.
 KH1_LANG := $(if $(filter ptbr,$(LANG)),ptbr,en)
 
-.PHONY: all help decomp-inputs host-census vita vita-armcheck test check-assets
+.PHONY: all help decomp-inputs host-census vita vita-armcheck test test-linux test-linux-full check-assets
 all: vita
 
 help:
 	@echo "make vpk RELEASE=0.0.4 build a versioned VPK into build/VPK/ (never overwrites an existing one)"
+	@echo "                      English needs your disc image for wm.x / gb.x: KH1_ISO=/path/en.iso or out/en.iso"
+	@echo "                      (KH1_ALLOW_NO_GUMMI=1 builds without them, the Gummi programs on the interpreter)"
 	@echo "make deps             build the local vitaGL (fork ggdrn/vitaGL-KH1) without installing it into the SDK"
 	@echo "make import           check the decomp submodule pin and the build/work/ output area"
 	@echo "make vita             out/vita/kh1-decomp.vpk, English (needs VITASDK and make deps; docs/vita-build.md)"
@@ -19,6 +21,8 @@ help:
 	@echo "make host-census      compile the game C with gcc -m32 (KH1_HOST), link out/host/kh1-host"
 	@echo "make vita-armcheck    the same code for ARM Linux, out/armlinux/kh1-arm, for qemu-arm"
 	@echo "make test             the port's self-tests (no game data needed)"
+	@echo "make test-linux       make test in the kh1-host-test container: the quick set (about 19 min), 40-minute limit"
+	@echo "make test-linux-full  every test, the ARM NEON ones under qemu-arm too, 90-minute limit"
 
 # What the port needs from a PS2 build: the data pieces cut from the ELF and the symbol tables. The
 # links here reach the user's files in decomp/, made locally because the names must never be committed.
@@ -42,6 +46,13 @@ vita-armcheck: decomp-inputs
 test: check-assets
 	@mkdir -p $(DECOMP)/out
 	@tests/port_selftest.sh
+
+# The Linux selftest in the colima kh1fast container, with a limit that ends the container (docs/host-container.md).
+# For an outer alarm, run tests/host/linux_selftest.sh directly: make does not pass SIGALRM on to it.
+test-linux:
+	@tests/host/linux_selftest.sh
+test-linux-full:
+	@tests/host/linux_selftest.sh --full
 
 check-assets:
 	@tools/check_no_assets.sh && echo "no-assets check: PASS"

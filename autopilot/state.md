@@ -1,0 +1,483 @@
+# Autopilot state: Kingdom Hearts Final Mix (kh1-vita)
+
+Written by the port-autopilot coordinator (vita-port-kit `playbooks/port-autopilot`) at the end of every tick and
+committed on the `autopilot` branch. The JSON block is what the tools read
+(`autopilot.py check autopilot/state.md`); the notes under it are for people.
+
+```json
+{
+  "version": 1,
+  "game": "kh1",
+  "phase": 8,
+  "workers": [
+    {
+      "issue": 279,
+      "branch": "auto/279-2",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-279",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-279.pids",
+      "started_at": "2026-11-23T17:19:59Z",
+      "files": [
+        "host/port/vu1_draw.h",
+        "host/port/natdraw.c",
+        "host/port/shadergen.c",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "attempt": 2,
+      "reported": true
+    },
+    {
+      "issue": 297,
+      "branch": "auto/297-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-297",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-297.pids",
+      "started_at": "2026-11-23T16:46:59Z",
+      "files": [
+        "tests/host/vu1_none.c"
+      ],
+      "attempt": 1,
+      "reported": true,
+      "gated": true
+    }
+  ],
+  "last_good": "6335caa04458b85295dad199d949d8f7228606b4",
+  "baselines": {
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-61",
+    "commit": "6335caa04458b85295dad199d949d8f7228606b4"
+  },
+  "hardware_runs": [
+    {
+      "date": "2026-11-18",
+      "commit": "",
+      "vpk": "0.0.170 (owner's build, not autopilot's)",
+      "sha1": "",
+      "fps": {
+        "di-room10": 29.7,
+        "di-room0": 26.4,
+        "di-room2": 21.9,
+        "di-room3": 21.1
+      },
+      "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1342/kh1.log",
+      "note": "owner's free play on Destiny Islands; pulled read-only; pictures/s per room over the whole stay"
+    },
+    {
+      "date": "2026-11-18",
+      "commit": "",
+      "vpk": "0.0.170 (owner's build, not autopilot's)",
+      "sha1": "",
+      "fps": {
+        "tt-room10": 19.6,
+        "tt-room0": 18.8,
+        "tt-room24": 24.1,
+        "tt-room1": 24.6,
+        "tt-room25": 25.7
+      },
+      "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1415/kh1.log",
+      "note": "owner's free play in Traverse Town; pulled read-only"
+    },
+    {
+      "at": "2026-11-18T15:53Z",
+      "kind": "install only (put-eboot)",
+      "vpk": "runtime/autopilot/vpk/batch-4-abb0e7a7.vpk",
+      "version": "0.8.215",
+      "eboot_sha1": "378cf6e25a88ace587e264caea259771e3f55498",
+      "issues": [
+        180,
+        173
+      ],
+      "note": "owner asked; installed before batch 4 route tests finished"
+    },
+    {
+      "at": "2026-11-19T10:00Z",
+      "kind": "install only (put-eboot), owner plays smoke run",
+      "vpk": "runtime/autopilot/vpk/autopilot-17f0f171.vpk",
+      "what": "PR #210 build (batch 15)",
+      "eboot_sha1": "b78aa8e9110d3de7b982423f85615c4f166de134",
+      "vita_config": "renderer=native skipscenes=1, no autopilot switches overridden"
+    },
+    {
+      "what": "PR #210 smoke (autopilot-17f0f171) on Vita",
+      "at": "2026-11-19",
+      "result": "di3skip room3 worst 14.0/s (was 0.0), tt w3r0 26.8/s (was 18.8), 0 copy-failed, no crashes; Gummi flight slow with defaults in non-deterministic runs, deterministic A/B stopped after dg-on at owner request; owner tests Gummi by hand, read their kh1.log when they say",
+      "dir": "runtime/hw-pr210"
+    },
+    {
+      "what": "owner hand-played run (build 0.8.226): title + Gummi flight",
+      "at": "2026-11-19",
+      "result": "flight ~12 pictures/s; game thread saturated by VIF1 walk (VU1 as C 1.1 s/window); filed #211; TT enemies and Pooh logs lost to overwrite, filed #212",
+      "dir": "runtime/hw-manual-20261119"
+    },
+    {
+      "what": "owner hand-played run: Traverse Town with enemies",
+      "at": "2026-11-19",
+      "result": "room 24 fight ~20/s: core 1 full (GS worker w_ppp_ref up to 850 ms + sound 650-800 ms); filed #213",
+      "dir": "runtime/hw-manual-20261119-tt"
+    },
+    {
+      "what": "owner hand-played TT room 24 fight with sndcore=-1 (config.txt edited at owner's request)",
+      "at": "2026-11-19",
+      "result": "room 24 24.8/s vs 22.9, worst 14.0 vs 8.5, GS-worker wait halved; posted on #213; owner felt it ran better",
+      "dir": "runtime/hw-manual-20261119-sndcore"
+    },
+    {
+      "what": "owner hand-played Destiny Islands incl. room 3 cutscene, sndcore=-1",
+      "at": "2026-11-19",
+      "result": "cutscene ~23/s, game thread full (own code 1.28 s/window); sound on core 0 in 74/77 windows; filed #217, #218",
+      "dir": "runtime/hw-manual-20261119-di"
+    },
+    {
+      "what": "owner hand-played DI room 3 cutscene with sndcore=1 (A/B vs sndcore=-1), then world 2 rooms 0/3",
+      "at": "2026-11-19",
+      "result": "cutscene 47.9 vs 46.7 shown/2s (core 1 slightly better); fight favoured floating; posted on #218; filed #222 (world 2 GPU-bound dips)",
+      "dir": "runtime/hw-manual-20261119-di2"
+    },
+    {
+      "at": "2026-11-21T10:05Z",
+      "kind": "install only (put-eboot)",
+      "vpk": "build/VPK/KH-Vita-0.8.248.vpk",
+      "version": "0.8.248",
+      "what": "PR #255 build (batch 37, c9ea5ca0)",
+      "eboot_sha1": "37513757dc07233c512c186fbe7a87cd1a21458b",
+      "note": "owner asked; readback identical; owner config untouched"
+    },
+    {
+      "what": "PR #255 console runs (0.8.248, c9ea5ca0)",
+      "at": "2026-11-21",
+      "dir": "runtime/hw-pr255",
+      "result": "13 runs rc=0, 0 short buffers. Skips: dc_002 and Kairi skips end. sndcore DI 28.2/27.9/28.3 (1/-1/12), DJ fight 26.9/28.8/28.4: keep -1. Gummi flight 19.1 both gummore=3 and 0 (3 costs ~6% GPU thread). Islet burst w_ppp worst 600/660/703 ms (default/quad0/conv0), pictures/s same."
+    },
+    {
+      "what": "0.8.261 console runs (autopilot 1755a607, batches 38-49), owner: \"vita is free for testing, then put up pr\"",
+      "at": "2026-11-22",
+      "vpk": "build/VPK/KH-Vita-0.8.261.vpk",
+      "sha1": "d16dc1c872bb4d42b122ec2238b4c9847f1074d0",
+      "eboot_sha1": "ac7a25cdc6b09a64a31af0f408770607b2645946",
+      "commit": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
+      "fps": {
+        "tt-first-district-event": 26.7,
+        "tt-first-district-walk": 30.0,
+        "dj-bamboo-thicket-fight": 29.0,
+        "di3-day-end-cutscene": 28.4,
+        "gummi-warp-hole-flight": 20.2,
+        "dc2skip-1500-3300": 47.6
+      },
+      "result": "10 runs rc=0, 0 short buffers; #229/#256/#249/#259 off switches within noise; b3870tri=1 game -5%, worst 15.5->19.0 (stays off, #270)",
+      "dir": "runtime/hw-0.8.261"
+    },
+    {
+      "at": "2026-11-22T21:38Z",
+      "kind": "install only (put-eboot)",
+      "vpk": "build/VPK/KH-Vita-0.8.261.vpk",
+      "version": "0.8.261",
+      "what": "main after PR #271 (15a07f4c; code = 1755a607)",
+      "eboot_sha1": "ac7a25cdc6b09a64a31af0f408770607b2645946",
+      "note": "owner asked; readback identical; owner config untouched"
+    },
+    {
+      "date": "2026-11-23",
+      "vpk": "autopilot-5733b439 (0.8.268)",
+      "what": "b3870 console check: dj + di3scene x gpu0/gpu1/white/tri1",
+      "out": "runtime/hw-0.8.268-b3870",
+      "result": "console draws the GPU path's effects (white run confirms); Vita3K loss is Vita3K-only; speed within noise, di3 tri1 game -4%"
+    },
+    {
+      "date": "2026-11-23",
+      "vpk": "autopilot-98ba31ad (0.8.270)",
+      "what": "#293 gummi console check",
+      "out": "runtime/hw-0.8.270-gummi",
+      "result": "not reached: gummi_vita.txt stops on the Load Menu on the console even with mc-autopilot cdasync=0 snd=0; no flight pictures"
+    }
+  ],
+  "perf_candidates": [],
+  "owner_decisions": [
+    {
+      "issue": null,
+      "question": "Gate step 5 fails on tiny counters (tex.kib at ~0.3 KiB/frame moves 6-29% between runs of the same game code). Keep noise 0.02 for all counters?",
+      "default_taken": "A counter 'worse' by less than 0.05 units a frame, in a batch whose diff changes no file that goes into the VPK, or that a rerun of the base does not reproduce, is noise and does not fail the batch; noted in the closing comment.",
+      "switch": "coordinator judgement; limits.noise unchanged"
+    },
+    {
+      "at": "2026-11-18T15:45Z",
+      "what": "install batch 4 VPK on the Vita when built (hw_run.sh --put-eboot, install only)"
+    },
+    {
+      "at": "2026-11-18T22:50Z",
+      "what": "keep going without stopping until the owner says so; no limits (ignore stop-check round/idle limits)"
+    },
+    {
+      "at": "2026-11-19T07:55Z",
+      "what": "open a PR from autopilot into main when the next batch ends (batch 15)"
+    },
+    {
+      "at": "2026-11-19T10:10Z",
+      "what": "run the PR #210 smoke routes on the Vita myself; leave the PR build installed; restore the owner config afterwards"
+    },
+    {
+      "at": "2026-11-19",
+      "what": "Stop autopilot hardware runs; owner tests on the Vita by hand and asks for log checks (read-only hw_ftp pulls)"
+    },
+    {
+      "at": "2026-11-19",
+      "what": "sndcore default: float over cores 0-2 (was core 1 since 0.7.10); sndcore=1 off switch"
+    },
+    {
+      "at": "2026-11-19",
+      "what": "keep floating sound default despite cutscene A/B; cutscene slowdown is not the sound: make it more efficient/native (#217)"
+    },
+    {
+      "at": "2026-11-20T09:25Z",
+      "decision": "Push batches 28 and 29 to PR #237. Start no new issues: finish the in-flight ones (#233 in batch 29, #211, #235), push them to the PR, then stop the loop. The owner tests on the Vita and merges to main before the loop restarts."
+    },
+    {
+      "at": "2026-11-20T12:00Z",
+      "decision": "File the follow-ups found by workers, but start no new work on them until the Vita test and merge to main."
+    },
+    {
+      "at": "2026-11-20T14:55Z",
+      "decision": "Loop stopped: all in-flight issues done and on PR #237. Restart only when the owner says so, after the Vita test and merge to main. Filed, not started: #238-#242."
+    },
+    {
+      "at": "2026-11-20T16:00Z",
+      "decision": "Owner restarted the loop after merging PR #237 into main: resume phase 8 with batch 31; the filed issues #238-#245 may now be worked."
+    },
+    {
+      "issue": 218,
+      "question": "sound thread core default: sndcore=1, -1 (current), 12 or -2",
+      "default_taken": "keep -1 (float over cores 0-2) until the console A/B",
+      "switch": "sndcore="
+    },
+    {
+      "issue": 254,
+      "question": "gummore= default after #198 (draws +34%, uniform uploads +35%, vertex KiB -80%, no CPU parsing)",
+      "default_taken": "gummore=3 (on); batch 34 passed with the gummi counter moves explained as #198's trade",
+      "switch": "gummore="
+    },
+    {
+      "at": "2026-11-21T09:10Z",
+      "decision": "Owner: finish current work, open a PR from autopilot into main, make a build for a Vita test. Loop stopped after batch 37; restart only when the owner says so, after the Vita test and merge to main. Not started: #249, #253, #220, #222, #226, #229, #234, #241."
+    },
+    {
+      "question": "b3870gpu=1 (the Vita default since 0.0.181) loses Dive pedestal effects in Vita3K (16-32% of pixels at frames 5,520/5,640; #272). Turn it off by default?",
+      "default_taken": "kept on until #284 says how wide the loss is and a console check confirms it",
+      "switch": "b3870gpu=0",
+      "at": "2026-11-23"
+    },
+    {
+      "question": "b3870gpu=1 / b3870tri=1: #284 found Vita3K draws none of the GPU path (KH1_VERT_PPP) draws, so the picture losses are most likely Vita3K-only. Confirm on the console?",
+      "default_taken": "b3870gpu stays on; b3870tri stays off until a console check shows the pedestal effects with b3870tri=1",
+      "switch": "b3870gpu=0 / b3870tri=1",
+      "console_check": "di route holds 5400/5520/5640/5760 and dj (goto=5,2,6) holds 3480/3600/3720/3840: b3870gpu=0, b3870gpu=1, b3870gpu=1 b3870tri=1",
+      "at": "2026-11-23"
+    },
+    {
+      "date": "2026-11-23",
+      "what": "b3870 console check done (owner made the Vita available): console draws the GPU path's effects; b3870gpu stays on; b3870tri=1 filed as a default flip per AGENTS.md"
+    }
+  ],
+  "attempts": {
+    "197": 1
+  },
+  "blocked": [
+    260
+  ],
+  "issues_filed": {
+    "date": "2026-11-19",
+    "phase": 8,
+    "count": 30
+  },
+  "round": {
+    "n": 1,
+    "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
+    "base_commit": "c04fe5db5b367d403414810cce0b668b046c749d",
+    "started_at": "2026-11-18T12:10:00Z",
+    "filed": 16,
+    "investigated": false
+  },
+  "rounds_without_gain": 0,
+  "hardware_pending": null,
+  "job": null,
+  "batch": {
+    "n": 62,
+    "branch": "autopilot-batch-62",
+    "issues": [
+      297
+    ],
+    "sha": "c691496c",
+    "started_at": "2026-11-23T18:05:31Z"
+  },
+  "external": [
+    164
+  ],
+  "owner_login": "ShayVD",
+  "push_autopilot": true,
+  "gating": [],
+  "prs": [
+    {
+      "n": 210,
+      "url": "https://github.com/ShayVD/kh1-vita/pull/210",
+      "branch": "feat/autopilot-phase8",
+      "from": "autopilot after batch 15 (17f0f171), state.md left out",
+      "at": "2026-11-19T08:50Z",
+      "merged": "2026-11-19T10:47Z",
+      "merge_commit": "b0e390fd"
+    },
+    {
+      "n": 237,
+      "title": "Phase 8 performance: autopilot batches 16-27",
+      "head": "feat/autopilot-phase8-batches16-27",
+      "state": "merged",
+      "note": "batches 16-30 pushed (includes origin/main 8955bd47); awaiting the owner's Vita test and merge. CI 'tools' not started: GitHub Actions billing",
+      "merged": "2026-11-20T15:37:52Z"
+    },
+    {
+      "n": 255,
+      "title": "Phase 8 performance: autopilot batches 31-37",
+      "head": "feat/autopilot-phase8-batches31-37",
+      "state": "merged",
+      "note": "batches 31-37 (c9ea5ca0); awaiting the owner Vita test and merge",
+      "merged": "2026-11-21T12:08:58Z",
+      "merge_commit": "2c0c2dfe"
+    },
+    {
+      "n": 271,
+      "title": "Phase 8 performance: autopilot batches 38-49",
+      "head": "feat/autopilot-phase8-batches38-49",
+      "state": "merged",
+      "note": "batches 38-49 (1755a607) + console runs of 0.8.261; awaiting the owner merge",
+      "merged": "2026-11-22T21:37:21Z",
+      "merge_commit": "15a07f4c"
+    }
+  ],
+  "notes_kit": [
+    "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner",
+    "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op",
+    "kit hw_mock.py never rotates kh1.log.N by logkeep=, so kh1-vita hw_game_test.sh only guards #212 through the config.txt check (#224)",
+    "worker brief: perl -e alarm ... testlock <cmd> execs nothing (testlock is a shell function); put the alarm inside: testlock \"perl -e ... make test\" (#239)"
+  ]
+}
+```
+
+Fields: `workers[]` = {issue, branch, worktree, pids, started_at, last_commit_at, files, agent, reported} (`agent` is
+the coordinator's Agent id for the worker; `reported` is true once it has reported and waits for its gate);
+`baselines` = the Vita3K run folder (an absolute path) and commit the gate compares against; `hardware_runs[]` =
+{date, commit, vpk, sha1, fps: {scene: n}}; `perf_candidates[]` = {title, expected, issue}; `owner_decisions[]` =
+{issue, question, default_taken, switch}; `attempts` = {"issue number": tries}; `blocked` = the issue numbers the
+coordinator labelled `blocked` (a number whose label is gone was unblocked by the owner); `round` = {n, base_run_dir,
+base_commit, started_at, filed, investigated}: the current round in phases 8-9, measured against `base_run_dir`;
+`hardware_pending` = {since, commit, step} while a hardware checkpoint pauses dispatch, else null; `job` = {kind,
+issue, step, pid, out, started_at} while a coordinator job runs in the background, else null; `batch` = {n, branch,
+base, issues, merges, step} while `build_mode` is `batched` and gated branches wait for one shared build, else null. Times (`started_at`,
+`last_commit_at`) are ISO 8601; with no offset they are UTC.
+
+`issues_filed` = {date, phase, count}: how many issues were filed on that **UTC** date (YYYY-MM-DD) in that
+phase. The limit (`max_issues_per_day`, 20) applies per phase per day; a stale date or another phase leaves the
+full limit.
+
+Tool exit codes (`autopilot.py`): 0 ok, 1 check errors, 2 usage, 3 unreadable input; for `stop-check`, 10 =
+continue.
+
+## Notes
+
+(The coordinator's short log: one line per tick that changed something.)
+
+- Others' issues (the owner, 2026-11-18): an open issue authored by anyone but `owner_login`, or assigned to anyone but `owner_login`, is never labelled, commented on or dispatched unless the owner says so in chat. The coordinator drops them (and `external[]`) from `$I` before `pick` and `stop-check`. No `needs-owner` labels for them.
+- Push (the owner, 2026-11-18: "yes push autopilot after merges"): after each merge into `autopilot` (a batch or a revert), `git push origin autopilot`. Nothing else is pushed; no PRs.
+- `external[]` (kh1-vita addition): open issues another session works on; the coordinator drops them from `$I` before `pick` and never dispatches them. #164 (2026-11-18, the owner).
+- Vita3K: `shot=` pictures are black and kh1 has no window-capture hold protocol, so gate step 4 (pictures) is off (`shots.enabled: false`) until it does. kh1 logs no `vpk-perfcount` lines yet, so gate step 5 skips (BASE has none) until a phase-8 issue adds them.
+- Disc: `out/en.iso` (out -> build/work, ignored), not runtime/; AGENTS.md allows runtime/ and build/.
+- 2026-11-18T09:55Z phase 8: started at phase 8; labelled #121 #122 #123 #140 phase-8, #124 #149 #165 phase-9, #126 #127 needs-owner (another account); filed #168 (perfcount); worker on #168; baseline VPK build of e2a8526e running. Vita3K: none yet.
+- 2026-11-18T10:05Z phase 8: owner: others' issues are left alone; removed needs-owner from #126 #127 (comments gone) and the phase labels from #121-#124 (assigned to ggdrn).
+- 2026-11-18T10:57Z phase 8: baseline VPK built (e2a8526e, 0.8.211, copy runtime/autopilot/vpk/autopilot-e2a8526e.vpk); di route running in Vita3K.
+- 2026-11-18T11:00Z phase 8: baseline base-e2a8526e (di: stop at frame 6000 in 112 s, no counters yet); last_good set; round 1 started (investigation waits for #168's counters). Vita3K: 0 failures.
+- 2026-11-18 phase 8: #168 gated into batch 1; batch tested now, ahead of a full pool, because round 1 needs its counters. Build in ../kh1-vita-batch (build/ -> MAIN/build; make deps needed there first).
+- 2026-11-18T11:50Z phase 8: filed #170-#173 from #168's report (kit gnu89 note left for vita-port-kit); worker on #140 (runs alone: no Files:); batch 1 build (with make deps) running. Vita3K: 0 failures.
+- 2026-11-18T12:10Z phase 8: the start used a stale local main (133 behind origin/main; #140's worker found #136's code missing). Merged origin/main b2f19f0a into autopilot; old baseline base-e2a8526e dropped (stale tree); batch 1 re-merged (vitagl.c include conflict resolved) and rebuilding; it becomes the baseline if it passes. #140 worktree removed, no attempt counted (coordinator's setup error).
+- 2026-11-18T12:15Z phase 8: #140 re-dispatched on auto/140-2 from the current base.
+- 2026-11-18 phase 8: batch 1 built (ec175b14, 0.8.212); di route running.
+- 2026-11-18T12:10Z phase 8: batch 1 passed (di stop at 6000 in 112 s, 20 perfcount lines); merged #168, closed it; batch-1 run is the baseline and round 1's base. Next question: only 14 draws/frame in frames 4800-6000 of the di route looks like a still or loading screen, not the islanders' room. Vita3K: 0 failures.
+- 2026-11-18T12:15Z phase 8: the di route stays on the title in Vita3K (one room change, world 0; natmap counters 0): filed #174 (p0) for gameplay routes; it runs after #140 (which runs alone).
+- 2026-11-18T12:30Z phase 8: #140 gated into batch 2 (open); filed #175 (host container recipe); workers on #174 #170 #172 #173 #175. Vita3K: 0 failures.
+- 2026-11-18 phase 8: #172 gated into batch 2. Kit follow-up (vendor.sh per-path commits) belongs in vita-port-kit, not filed here.
+- 2026-11-18T13:00Z phase 8: #174 gated into batch 2 (routes di/tt/tt2, scenes in Traverse Town; Vita3K needs ux0:data/kh1/mc-autopilot, a copy of runtime/vita-mc0); filed #176 (di_start truncation), #177 (tt2 freeze). Baseline must be rebuilt on the new routes after batch 2.
+- 2026-11-18 phase 8: #176 gated into batch 2 (now #140 #172 #174 #176; its Vita3K check is in reports/176-1.md); filed #178 (hw.game sets di_start.txt aside).
+- 2026-11-18T13:25Z phase 8: #175 gated into batch 2; batch 2 full (#140 #172 #174 #176 #175), testing: build running. Test = routes di/tt/tt2 + #176's stale-script check.
+- 2026-11-18 phase 8: #178 reported and gated (steps 0, 1, 6); waits for batch 3 while batch 2 tests.
+- 2026-11-18T13:50Z phase 8: owner's Vita play (build 0.0.170) pulled read-only: rooms under 30 pictures/s; filed #179 (room 2 texture-lookup stall, ~60 s at ~5/s) and #180 (room 3 game-code stall, ~12 s at 0-10/s).
+- 2026-11-18 phase 8: #173 incomplete only because tests/port_selftest.sh was missing from its Files (coordinator's scoping): Files widened, no attempt counted; branch auto/173-1 kept with reports/173-1-selftest.patch; it is picked again once #170 frees the file.
+- 2026-11-18 phase 8: #170 gated (make test on macOS exit 0, 1m40); waits for batch 3 with #178; filed #181 (crossfade guard).
+- 2026-11-18T14:10Z phase 8: batch 2 built (71df85f3); routes di/tt/tt2 + #176 stale-script check running (runtime/autopilot/batch2-test.sh).
+- 2026-11-18T14:25Z phase 8: owner's second Vita play (Traverse Town, 0.0.170) pulled read-only; filed #182 (GS worker frame op 8132ab4d, 30-45 ms a frame) and #183 (room 10 DMA walks, ~880 draws a picture).
+- 2026-11-18T14:40Z phase 8: batch 2 passed (di/tt/tt2 + #176 check, Vita3K 0 failures); merged c04fe5db, pushed, closed #140 #172 #174 #175 #176. Baseline = runs/batch-2 (counters in Traverse Town); round 1's base moved to it (the batch-1 base was the title). Batch 3 (#170 #178) opened and testing.
+- 2026-11-18T14:45Z phase 8: batch 3 build running; workers on #179 #180.
+- 2026-11-18T15:20Z phase 8: batch 3 built (22b23d7f); routes + step 5 running (runtime/autopilot/batch-test.sh).
+- 2026-11-18T15:25Z phase 8: batch 3 passed (di/tt/tt2; step 5 all same except tex.kib +6% in the event scene: noise, no game code changed); merged 266c42db, pushed, closed #170 #178. Baseline = runs/batch-3. Vita3K: 0 failures.
+- 2026-11-18T15:30Z phase 8: #182 #183 given Files: blocks (no-Files p1 issues held the pool to drain); #173 restarted on auto/173-2 from attempt 1's commit + patch (no attempt counted).
+- 2026-11-18 phase 8: #180 done (room 3 stall = effects stepped 64x per step in a cutscene skip run; host profile 80% PPP); gated into batch 4 (open); filed #186 (fix) and #187 (PPP counters).
+- 2026-11-18 phase 8: #173 gated (make test macOS 0) into batch 4 (#180 #173).
+- 2026-11-18T15:50Z phase 8: batch 4 (#180 #173) testing early: every other issue waits on its files or #179's; build + routes + step 5 in one background job.
+
+- 2026-11-18 16:40: a tick commit with `git commit -a` (77b26797) took in the main checkout's stale submodule checkouts (decomp bf2bf0cd, vitaGL 2b5f738); batch 5's first build failed returncheck on that old decomp. Restored in the next commit. Tick commits stage only `autopilot/state.md` (`git add autopilot/state.md`), never `-a`.
+
+- 2026-11-18 18:20: the Bash tool's shell is zsh, which doesn't split an unquoted `$cfg`; an ad-hoc v3k_run.sh call from it passed all config keys as one argument (batch-5 rerun). Run routes only through `bash batch-test.sh` or split keys explicitly. #177: the tt2 scene has no enemies on this save (#192).
+
+- 2026-11-18 21:55: merged origin/main (12 commits: #164 progasync, #184 waterfall, vitaGL 0ea872a9 -> aebf01bb) into autopilot. The next batch carries those changes too; counter moves against batch-8 that its own issues can't explain may come from main.
+- 2026-11-20 15:52 phase 8: loop restarted after PR #237 merged into main (recorded with -s ours, state kept); stale job/hardware_pending cleared; started #243 (p1, skip hang) and #224; pick holds the rest (host/port/ overlap with #243). Vita3K: none.
+- 2026-11-20 17:04 phase 8: #243 gated (PASS) into autopilot-batch-31; batch 31 testing now with #243 alone (every other issue waits on its host/port/ and docs/ scope); #224 joins the next batch. env.sh: testlock added (was missing). Vita3K: none.
+- 2026-11-20 18:00 phase 8: batch 31 (#243) PASS and merged (5a39bdad): 10 routes exit 0 incl. new dc2skip, all benchmark scenes same; baseline now batch-31. Closed #243, #213 (superseded by #244). Filed #246. Started #218, #238, #246; #224 still testing. Vita3K: none. (A duplicate batch-31 rerun was started by mistake and stopped before it touched the runs.)
+- 2026-11-20 18:24 phase 8: #246 gated (PASS) into autopilot-batch-32 (pad + doc only: the Kairi skip ends with batch 31's fix); started #236. Vita3K: none.
+- 2026-11-20 19:56 phase 8: #224, #238, #218 gated (PASS) into autopilot-batch-32 with #246; batch 32 testing now (#236 still running, joins the next batch). Vita3K: none.
+- 2026-11-20 20:57 phase 8: batch 32 (#246 #224 #238 #218) PASS and merged (ae552df4): 10 routes exit 0, all scenes same; baseline batch-32. Closed #246, #224, #238; #218 needs-owner (console sndcore A/B). #236 gated into batch 33. Filed #247. Started #240, #244, #247. Vita queue README rewritten for 0.8.243. Vita3K: none.
+- 2026-11-20 21:01 phase 8: #240 out of scope (needs main.c and dmawalk.c), no attempt counted; split into #248 (per-hit counts, started) and #249 (the change, full scope). Vita3K: none.
+- 2026-11-20 21:49 phase 8: #248 gated (PASS) into autopilot-batch-33 with #236; counts noted on #249. #244, #247 running. Vita3K: none.
+- 2026-11-20 22:09 phase 8: #247 gated (PASS) into batch 33; filed #250 (natjc epoch race); closed #231 (deterministic after #238/#247). Batch 33 (#236 #248 #247) testing; #244 running, joins batch 34. Vita3K: none.
+- 2026-11-20 23:17 phase 8: batch 33 (#236 #248 #247) PASS and merged (fc937ac6): 10 routes exit 0; tt walk vu1.kicks +0.006/frame was timing (batch 33 rerun 0.040 = batch 32 x2); baseline batch-33. Closed #236, #248, #247. #244 running. Vita3K: none.
+- 2026-11-20 23:18 phase 8: started #198 (Gummi CPU-parsed batches; asked to check #241 too).
+- 2026-11-21 00:48 phase 8: #198 gated (PASS), held out of batch: needs a Vita gummore= switch in host/vita/main.c (held by #244); worker entry kept, files widened to main.c. Asked owner to stop #224's orphaned kh1-host-test containers (jolly_agnesi, trusting_yonath; docker stop was denied to me). Vita3K: none.
+- 2026-11-21 01:11 phase 8: #244 gated (PASS) into autopilot-batch-34; filed the quad-packet follow-up and the window-lag issue. #198 adding its gummore= Vita key. Vita3K: none.
+- 2026-11-21 01:50 phase 8: #198 regated with gummore= (PASS) into batch 34 with #244; batch 34 testing. Filed the wide-entry homes follow-up. Vita3K: none.
+- 2026-11-21 02:42 phase 8: batch 34 (#244 #198) PASS and merged (0ca9891f): 10 routes exit 0; gummi draws +33.6%/uni.uploads +35.2% vs vtx.kib -79.8% is #198's trade (same in gummore=0/3 runs), default kept on, needs-owner #254. Closed #244, #198. Vita queue: gummore and pppconv A/Bs added. Vita3K: none.
+- 2026-11-21 02:43 phase 8: started #239 (joint matrix layout) and #242 (vu1 pair count).
+- 2026-11-21 02:54 phase 8: #242 gated (PASS) into autopilot-batch-35; pick empty (docs/ and host/ held by #239 and the batch). Vita3K: none.
+- 2026-11-21 03:00 phase 8: #239 gated (PASS, docs only) into batch 35; batch 35 (#242 #239) testing; no workers. Vita3K: none.
+- 2026-11-21 03:48 phase 8: batch 35 (#242 #239) PASS and merged (e6da8c36): 10 routes exit 0, all scenes same; baseline batch-35. Closed #242, #239. Vita3K: none.
+- 2026-11-21 03:49 phase 8: started #251 (PPP quad path) and #250 (natjc epoch race).
+- 2026-11-21 06:03 phase 8: #250 gated (PASS) into autopilot-batch-36; #251 running. Vita3K: none.
+- 2026-11-21 06:30 phase 8: #251 gated (PASS) into batch 36 with #250; batch 36 testing; no workers. Vita3K: none.
+- 2026-11-21 07:07 phase 8: batch 36 (#250 #251) PASS and merged (a92011f3): 10 routes exit 0, all scenes same; baseline batch-36. Closed #250, #251. Vita3K: none.
+- 2026-11-21 07:08 phase 8: started #207 (gumhome no-room; told about #253) and #252 (watchdog window lag).
+- 2026-11-21 07:52 phase 8: #252 gated (PASS) into autopilot-batch-37; #207 running. Note: earlier per-window readings of owner logs (#244) may be one window off at burst edges. Vita3K: none.
+- 2026-11-21 08:41 phase 8: #207 gated (PASS) into batch 37 with #252; batch 37 testing; no workers. Vita3K: none.
+- 2026-11-21 09:10 phase 8: batch 37 (#252 #207) PASS and merged (c9ea5ca0): 10 routes exit 0; gummi vtx.kib -9.7% better, rest same; baseline batch-37. Closed #252, #207. Loop stopped for the owner's PR and Vita test. Vita3K: none.
+- 2026-11-21 12:20 phase 8: PR #255 merged into main (2c0c2dfe); autopilot fast-forwarded to it. Loop restarted by the owner. Started #220 (sndrec lost transfer); the other p3 issues share docs/ with it and wait. Vita3K: none.
+- 2026-11-21 12:43 phase 8: #220 has one commit, running its own Vita3K/build job; 0.8.249 built (autopilot-f9718585.vpk). Vita3K: none.
+- 2026-11-21 13:00 phase 8: #220 gated (PASS) into batch 38 (fix: record the deferred mix's libsd reads as A records; older stream recordings such as auto-216-1/tt-rec need re-recording). Every other open issue shares docs/ with it, so batch 38 tests now (build c21c7ca8 + routes). Vita3K: none.
+- 2026-11-21 14:50 phase 8: batch 38 (#220) PASS and merged (5d17ee95, VPK 0.8.250): 9 routes exit 0; Gummi flight differs from batch 37 only by the gummore=0 default (#254), confirmed by autopilot f9718585 matching batch 38; baseline batch-38. Closed #220. Started #222 (world 2 GPU dips; runs alone). Two setup-error runs (zsh did not split route args: ap-f9718585-38/gummi-setup1,2). Vita3K: none.
+- 2026-11-21 15:59 phase 8: #222 worker incomplete (submit-time cut needs vitaGL): closed #222 as wrong scope, filed #256 #257 #258 #260, gated its branch (doc, dcscene route, dlsro) as #259 into batch 39. Started #253 (gummi wide-entry homes; gummore=0 default noted). Vita3K: none.
+- 2026-11-21 17:52 phase 8: #253 committed 2cf69b6a, still checking (make test). Batch 39 holds #259 and waits for it. Vita3K: none.
+- 2026-11-21 20:31 phase 8: #253 incomplete (wide homes gain ~1%, gummore=3 only): closed as wrong scope, branch kept; filed #261 (tests+comments from it) and #262 (Linux selftest >50 min). Batch 39 (#259) testing (build c1af883f + routes). Started #261. Vita3K: none.
+- 2026-11-21 20:43 phase 8: #261 gated (PASS), waiting for batch 40 (batch 39 testing). Note: the #261 worker pulled alpine:latest onto colima kh1fast. Vita3K: none.
+- 2026-11-21 21:28 phase 8: batch 39 (#259) PASS and merged (0d551c3c, VPK 0.8.251): 10 routes exit 0 incl. new dcscene; existing scenes same; dc scenes new (baseline batch-39). Closed #259. Batch 40 opened with #261. Started #257 (CLUT readback offset, p1) and #229 (ppp sprite hooks). Vita3K: none.
+- 2026-11-21 23:55 phase 8: #257 gated (PASS) into batch 40 with #261 (CLUT readbacks at CBP blocks; no off switch, it was the bug; gxm.c has the same read but is not built). #229 still running. Vita3K: none.
+- 2026-11-22 00:34 phase 8: batch 40 (#261 #257) testing (build 7996e47d + routes); #229 still running (2 WIP commits), joins batch 41. Vita3K: none.
+- 2026-11-22 01:30 phase 8: #229 gated (PASS), waits for batch 41 (batch 40 testing). Filed #263 (p1, stack-dependent PACKED TEX0 word in GS digests) and #264 (sprite writes cut). No pick: remaining issues share files with #229 or batch 40. Vita3K: none.
+- 2026-11-22 01:51 phase 8: batch 40 (#261 #257) PASS and merged (0ac02364, VPK 0.8.252): 10 routes exit 0, all 9 scenes same; baseline batch-40. Closed #261, #257. Batch 41 (#229) testing. Started #256 (shadow chains in one 3D scene). #263 waits on #229 files. Vita3K: none.
+- 2026-11-22 02:39 phase 8: batch 41 (#229) PASS and merged (452415c1, VPK 0.8.253): 10 routes exit 0, all 9 scenes same; baseline batch-41. Closed #229. Started #241 (gummi old-path hits on Vita). #256 running; #263 waits on host/port/ (#256). Vita3K: none.
+- 2026-11-22 04:10 phase 8: #241 gated (PASS) into batch 42 (old-path hits were a pre-#206 build; 0 today; gumparts=1 why line). Filed #265 (VPK build silently drops Gummi programs without a disc image). No pick (docs/ overlap). Batch 42 waits for #256 to share one build. Vita3K: none.
+- 2026-11-22 04:49 phase 8: #256 gated (PASS) into batch 42 with #241 (shring: dcscene 3D scenes/picture 4.33->2.69). Batch 42 testing (build cee6d577 + routes). #260 lowered to p3 (shring removes its target). No pick until batch 42 merges (host/port/, docs overlap). Vita3K: none.
+- 2026-11-22 05:43 phase 8: batch 42 (#241 #256) PASS and merged (e729c7a7, VPK 0.8.254): 10 routes exit 0; attr.sets -4..-13%; po7 uni.uploads +5.2% (base rerun spread 0.1%) is shring trade (shring=0 matches batch 41 exactly; +copies vs -full scenes), passed like #198. Baseline batch-42. Closed #241, #256. Started #263 (p1). Vita3K: none.
+- 2026-11-22 06:22 phase 8: #263 cause found (model builders send TEX0 slot only textured commands fill; untextured first commands send scratchpad leftover; game behaviour). Fix ddab9bf2 (vu0rnat bit 0x100 clears it). First worker stopped before write-up/make test/second build; a continuation agent finishes it on the same branch (no attempt counted). Vita3K: none.
+- 2026-11-22 06:56 phase 8: #263 gated (PASS) into batch 43 (model builders TEX0 slot cleared; digests match across builds). Filed #266 (pppsprite=2 diff field, vu0rnat comments). No workers, pick empty: batch 43 testing. Vita3K: none.
+- 2026-11-22 07:40 phase 8: batch 43 (#263) PASS and merged (f49b2afe, VPK 0.8.255): 10 routes exit 0, all 9 scenes same; baseline batch-43. Closed #263. Started #262 (Linux selftest bounded). Vita3K: none.
+- 2026-11-22 09:37 phase 8: #262 gated (PASS) into batch 44 (Linux quick set 945 s, timeout ends container, dmawalk -m32 link fix). Filed #267 (run.sh DOCKER_HOST). Batch 44 testing. Note: config host_tests is still macOS make test; adding the 16-min Linux quick set to every gate is a coordinator/owner call, not done. Vita3K: none.
+- 2026-11-22 10:20 phase 8: batch 44 (#262) PASS and merged (e6ca400a, VPK 0.8.256): 10 routes exit 0, all 9 scenes same; baseline batch-44. Closed #262. Started #265 (VPK build must fail without disc image). Vita3K: none.
+- 2026-11-22 11:11 phase 8: #265 gated (PASS) into batch 45 (VPK build stops without a disc image; KH1_ALLOW_NO_GUMMI=1 opt-out). Batch 45 testing. Vita3K: none.
+- 2026-11-22 11:56 phase 8: batch 45 (#265) PASS and merged (6d8432d8, VPK 0.8.257): 10 routes exit 0, all 9 scenes same; baseline batch-45. Closed #265. Started #226 (host b3870gpu switch). Vita3K: none.
+- 2026-11-22 12:17 phase 8: #226 gated (PASS) into batch 46 (host b3870gpu stand-in: 81% calls, share 16.3->12.0%, hash unchanged). Filed #268 (p2: why b3870 refuses the calls that hold its time). Batch 46 testing. Vita3K: none.
+- 2026-11-22 13:01 phase 8: batch 46 (#226) PASS and merged (4bf073f7, VPK 0.8.258): 10 routes exit 0, all 9 scenes same; baseline batch-46. Closed #226. #260 labelled blocked (waits on shring console A/B). Started #268 (b3870 refusals) and #267 (run.sh DOCKER_HOST). Vita3K: none.
+- 2026-11-22 13:11 phase 8: #267 gated (PASS) into batch 47 (run.sh pins kh1fast, LIMIT ends container). #268 running. No pick (overlaps). Batch 47 waits for #268 to share a build. Vita3K: none.
+- 2026-11-22 14:36 phase 8: #268 gated (PASS) into batch 47 with #267 (b3870 type 2 on GPU path; di3scene 0 refused, b3870 13.3->1.8% host). Filed #269 (type-2 test cases, vu0r line, visible picture). Batch 47 testing. Vita3K: none.
+- 2026-11-22 15:26 phase 8: batch 47 (#267 #268) PASS and merged (2ffb44ef, VPK 0.8.259): 10 routes exit 0; di3scene draws +7.3%/verts +20.7% and gummi draws +2.5% are b3870tri trade (b3870tri=0 matches batch 46 exactly on both); baseline batch-47. Closed #267, #268. Started #269 and #249. Vita3K: none.
+- 2026-11-22 16:23 phase 8: #269 found b3870tri=1 (batch 47 default) drops visible type-2 effects in the di pedestal room (orb, ribbons, sword glow; 3.6-6.2% px). Coordinator flipped default to b3870tri=0 on #269 branch (1576e21a); gated into batch 48, testing now. Filed #270 (p1) to fix the GPU type-2 draw. #249 running. Vita3K: none.
+- 2026-11-22 17:17 phase 8: batch 48 (#269) PASS and merged (bbb60a95, VPK 0.8.260): 10 routes exit 0; di3scene/gummi back to batch-46 counters (b3870tri off); baseline batch-48. Closed #269. #270 (p1) waits on #249 (natdraw.c, main.c overlap). Vita3K: none.
+- 2026-11-22 17:37 phase 8: #249 gated (PASS) into batch 49 (gumhand matrix reuse; per-hit work down, digests same). Batch 49 testing now so #270 (p1) can start after it merges. Vita3K: none.
+- 2026-11-22 18:34 phase 8: batch 49 (#249) PASS and merged (1755a607, VPK 0.8.261): 10 routes exit 0, all 9 scenes same; baseline batch-49. Closed #249. Started #270 (p1, fix GPU type-2 draw). Vita3K: none.

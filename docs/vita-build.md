@@ -42,6 +42,39 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
    without them the Gummi programs run on the interpreter ("The world map's Gummi programs as C" below).
    `make vpk` (scripts/build_vpk.py) does this itself since 2026-11-08 when it finds a disc image (`--iso`,
    `$KH1_ISO`, runtime/ux0/data/kh1/kh1.iso or out/en.iso): only wm.x and gb.x are read, into build/overlays-en.
+   Since 2026-11-22 (#265) an English `make vpk` that finds no disc image, or can't extract wm.x / gb.x from it,
+   stops with an error instead of a warning: such a VPK runs the Gummi programs on the interpreter, `natgummivb`
+   counts nothing and Gummi measurements from it are wrong. A fresh worktree has no disc image (out/ is its own
+   build/work), so give it one either way:
+   - `make vpk KH1_ISO=/path/to/en.iso` (or `export KH1_ISO=...`), or
+   - link it once: `ln -s /path/to/en.iso out/en.iso` (with out -> build/work, the link is build/work/en.iso,
+     outside Git).
+
+   `KH1_ALLOW_NO_GUMMI=1 make vpk` builds without them as before (a warning, the Gummi programs on the
+   interpreter), for builds that don't touch the Gummi scenes. The PT-BR build (`LANG=ptbr`) reads its
+   overlays from runtime/ux0/data/kh1/kh1.iso and is not affected.
+
+   Since 2026-11-23 (#282) the host's ARM build (`python3 -I tools/vita/build.py --linux-arm`, out/armlinux/kh1-arm,
+   in kh1-armx) checks the same: an English build that finds no wm.x / gb.x in `$KH1_OVERLAYS` (or out/overlays)
+   stops before it compiles. It used to build silently with the Gummi programs on the interpreter (`no translated
+   program`), and Gummi profiles and digests from it were wrong (#277). Give it the overlays, for example
+   `mkdir -p build/overlays-en && cp <a folder with wm.x and gb.x>/{wm,gb}.x build/overlays-en/` and
+   `-e KH1_OVERLAYS=/w/build/overlays-en` on the `docker run`, or set `KH1_ALLOW_NO_GUMMI=1` to build without them
+   (a warning). A host Gummi flight profile also needs `KH1_HOST_TRACE=2 KH1_HOST_VU1=1 KH1_HOST_NATIVE=1` (with the
+   threads' `GSQ` / `GPUQ` / `RECQ`): `KH1_HOST_VITALIKE=1` alone draws no Gummi batch (`natgummivb=1: 0 Gummi
+   batches`), so a profile of that run is meaningless (docs/gummi-flight-profile.md, #277).
+
+   Since 2026-11-23 (#283) `tools/vita/build.py` run on its own for the Vita (`python3 -I tools/vita/build.py`,
+   without scripts/build_vpk.py; `make vita` goes through `make vpk`) checks wm.x / gb.x the same way: it stops
+   before it compiles, or warns with `KH1_ALLOW_NO_GUMMI=1`. Under build_vpk.py, which checks them itself, it
+   doesn't check again: build_vpk.py always sets `KH1_VITA_DEPS` and `KH1_APP_VER`, and build.py skips the check
+   when both are set. The `--linux-arm` build now also requires `SLPS_251.98` and `LIBSSL.IRX` in the repo root,
+   as the Vita build has since 2026-11-01: without them every VU1 program (Gummi included) and the sound driver
+   ran on the interpreter. It stops with `linux-arm: refusing to build a slow kh1-arm`; `--allow-interpreter`
+   (or `KH1_VITA_ALLOW_INTERP=1`) builds anyway, with a warning, but only for a missing `LIBSSL.IRX` or an
+   `SLPS_251.98` that is present and doesn't translate. A missing `SLPS_251.98` stops the build before it compiles,
+   even with the opt-out (#285): `Error: SLPS_251.98 (from your own disc's root) is not in the repo root.
+   --allow-interpreter does not cover it: the ARM data map (out/gen/data.tsv) and the link read it.`
 
 ## Run (on a Vita with HENkaku / Ensō, or Vita3K)
 
@@ -60,6 +93,11 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
      second from its own thread): no screen dimming, screen-off or auto-suspend, with or without button presses.
      `awake=2` only stops the auto-suspend (the screen may go off); `awake=0` leaves the system's idle timers alone.
      docs/native-plan.md "The Vita kept awake".
+   - `logkeep=N` (default 3, #212): the earlier launches' logs are kept. At start, before the log opens, `kh1.log`
+     becomes `kh1.log.1`, `kh1.log.1` becomes `kh1.log.2` and so on up to `kh1.log.N`; the oldest is dropped. After
+     three launches `kh1.log` is the last, `kh1.log.1` the one before, `kh1.log.2` the one before that. `logkeep=0`
+     overwrites `kh1.log` as before and leaves any numbered copies alone; values above 9 count as 9. main.c reads this
+     key on its own before the log opens (`logkeep_read`), so it takes effect on the launch whose config.txt has it.
    - `rcam=1` (the default): the right stick's left / right turns the camera. The game itself, Final Mix
      included, turns the camera with L2 / R2 only and gives the right stick the d-pad's command-menu
      cursor, so host/vita/pad.c sends the stick's x past half way as R2 (right) or L2 (left), held while
@@ -84,7 +122,8 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
 4. `ux0:data/kh1/kh1.log` gets what the host runner prints, a line every 60 frames and, from a
    watchdog thread, a line every 2 s of wall time (frame, disc reads, DMA sends, frames shown). It is
    written through sceIoWrite (a funopen FILE): newlib's own fopen'd / freopen'd log stayed empty in
-   Vita3K. Send it back after a run.
+   Vita3K. Send it back after a run, with `kh1.log.1` .. `kh1.log.3` for a session over several launches
+   (`logkeep=` above; the log's `logkeep=` line says how many are kept).
 
 On screen: the GS model's picture in the middle, and in the left bar a square that changes colour
 every 30 frames (the frame loop is alive), a green bar that grows per 256 disc reads and a blue one
@@ -1881,7 +1920,10 @@ the queued sends.
 built without LIBSSL.IRX in the repo root, and their sound ran on the interpreter (~780 ms of ticks a 2.1 s window,
 the log's `kh1-iop: 4 of the driver's functions run as C`); nobody noticed until a Vita log was read. tools/vita/build.py
 now stops before compiling when LIBSSL.IRX (or SLPS_251.98, for the VU1 translation) is missing or fails to
-translate; `--allow-interpreter` (or `KH1_VITA_ALLOW_INTERP=1`) builds anyway with a banner. At run time the log also
+translate; `--allow-interpreter` (or `KH1_VITA_ALLOW_INTERP=1`) builds anyway with a banner when LIBSSL.IRX is missing
+or SLPS_251.98 is present but doesn't translate. A missing SLPS_251.98 stops the build even with the opt-out (#285):
+build.py says `--allow-interpreter does not cover it`, since the ARM data map (out/gen/data.tsv) and the link read
+the file. At run time the log also
 says `kh1-iop: WARNING: the driver is NOT translated (...)` when the driver runs on the interpreter.
 **Where the file is:** Shay's Mac, `~/Downloads/kh1-test/irx/LIBSSL.IRX` (85,501 bytes, SHA-256 5d69c946…, with the
 disc's other IRX modules beside it). A cloud session stages it with the folder tools (a connect card, folder access on
@@ -2343,7 +2385,9 @@ copies of the spyro-vita project's runner (its decision D77): vitacompanion (dev
 FTP on 1337, commands on 1338 (1.05's `kill` or 1.06+'s `quit`, `launch KHDC00001`). The Vita's address goes in
 `VITA_IP` or tools/vita/hw.env (gitignored). The app must be installed once with VitaShell; each run uploads only the
 VPK's eboot.bin (`VPK=`). The owner's config.txt and kh1.log are renamed to `*.hw-backup` for the run and put back at
-the end (`--restore` for a run that was killed). `PAD=FILE` uploads a host pad script and adds `pad=`. Example:
+the end (`--restore` for a run that was killed). The repo's wrapper starts the run's lines with `logkeep=0` (#212), so
+a run's launch neither rotates nor touches the owner's `kh1.log.1` .. `kh1.log.N` (the kit sets aside only `kh1.log`);
+a `logkeep=` among the run's own lines wins. `PAD=FILE` uploads a host pad script and adds `pad=`. Example:
 
     VITA_IP=192.168.1.4 VPK=out/vita/kh1-decomp.vpk PAD=tests/host/pads/dive_en.txt \
       tools/vita/hw_run.sh out/hw/j1 1800 frames=11600 renderer=native natvbjoin=1

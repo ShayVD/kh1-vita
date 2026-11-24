@@ -51,7 +51,7 @@ static const char *names[KH1_SV_COUNT] = { "col", "tc", "fog", "pos", "dst", "u_
                                            "mi3", "pos3", "mi4", "pos4", "nrm", "ci", "si", "mi45", "pos5" };
 static int scalar_var(u32 i) {
     return i == KH1_SV_FOG || i == KH1_SV_OFOG || i == KH1_SV_MI || i == KH1_SV_MI2 || i == KH1_SV_MI3 || i == KH1_SV_MI4 ||
-           i == KH1_SV_CI || i == KH1_SV_SI;
+           i == KH1_SV_SI; /* (#198: ci is two lanes, the colour block and the scroll row) */
 }
 
 /* ---- the writer ---- */
@@ -656,7 +656,7 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
     if (fog && !map) put(&g, "    float fog : TEXCOORD1,\n"); /* (0.0.45: a map variant computes its F) */
     if (nat) put(&g, "    float mi : TEXCOORD2,\n");
     if (map) put(&g, "    float si : TEXCOORD4,\n");
-    if (lit) put(&g, "    float3 nrm : TEXCOORD4,\n    float ci : TEXCOORD5,\n");
+    if (lit) put(&g, "    float3 nrm : TEXCOORD4,\n    float2 ci : TEXCOORD5,\n"); /* (#198: ci.y the scroll row) */
     if (skin) put(&g, "    float mi2 : TEXCOORD4,\n    float4 pos2 : TEXCOORD5,\n");
     if (skin5) /* 2026-11-12: mi4 and mi5 one float2 (KH1GpuVertSk5's two bytes), pos5 the one TEXCOORD left (3) */
         put(&g, "    float mi3 : TEXCOORD6,\n    float4 pos3 : TEXCOORD7,\n    float2 mi45 : TEXCOORD8,\n    float4 pos4 : TEXCOORD9,\n"
@@ -759,7 +759,7 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             st(&g, "r6.z", F_DOTM, "r4.z", "r5", 0);
             st(&g, "r6.xyz", F_CLAMP, "r6.xyz", "0.0", "1000000.0");
             st(&g, "r6.w", F_MOV, "1.0", 0, 0);
-            st(&g, "r4.x", F_ROUND, "ci", "255.0", "0.5");
+            st(&g, "r4.x", F_ROUND, "ci.x", "255.0", "0.5");
             st(&g, "r4.x", F_MUL, "r4.x", "4.0", 0);
             st(&g, "r4.y", F_ADD, "r4.x", "1.0", 0);
             st(&g, "r4.z", F_ADD, "r4.x", "2.0", 0);
@@ -772,7 +772,10 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             st(&g, "r7", F_FLOORMUL, "r7", "1.0", 0);
             st(&g, "r7", F_DIV, "r7", "255.0", 0);
             col = "r7";
-            if (fog) { /* 2026-11-19 (natobjf, natobj.c no_cb_f): F from the colour block's row 3 x when its y is 1 */
+            if (fog) { /* 2026-11-19 (natobjf, natobj.c no_cb_f): F from the colour block's row 3 x when its y is the
+                        * mark KH1_NATOBJ_FMARK (-4096).  2026-11-20: the mark, not 1: the Gummi's lit entries (natdraw.c
+                        * natvbgum) carry the game's colour block, whose row 3 x / y (its light colours' alpha) may be
+                        * anything a colour is; a weight of y would have bent their fog */
                 st(&g, "r5.x", F_MOV, "1.0", 0, 0);
                 st(&g, "r5.y", F_MOV, "0.0", 0, 0);
                 st(&g, "r5.z", F_MOV, "0.0", 0, 0);
@@ -781,9 +784,30 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
                 st(&g, "r5.x", F_MOV, "0.0", 0, 0);
                 st(&g, "r5.y", F_MOV, "1.0", 0, 0);
                 st(&g, "r6.y", F_DOTM, "r4.w", "r5", 0);
-                st(&g, "r6.z", F_LERP, "fog", "r6.x", "r6.y");
+                st(&g, "r6.z", F_STEP, "r6.y", "-4096.0", 0); /* (y <= mark) */
+                st(&g, "r6.w", F_STEP, "-4096.0", "r6.y", 0); /* (y >= mark) */
+                st(&g, "r6.z", F_MUL, "r6.z", "r6.w", 0);
+                st(&g, "r6.z", F_LERP, "fog", "r6.x", "r6.z");
                 fogv = "r6.z";
             }
+        }
+        if (lit && tex) {
+            /* #198 (natdraw.c natvbgum, docs/tt-room10-walks.md "#198"): a Gummi vertex's UV scroll, ST plus u_m[ci.y].xy
+             * where ci.y (pad[2]) is not 0 (a scroll row after the entry's colour blocks); 0, every other lit vertex's
+             * (natvb12's, natobj's), adds nothing (the row read is weighted by 0) */
+            st(&g, "r1.y", F_ROUND, "ci.y", "255.0", "0.5");
+            st(&g, "r0.x", F_MOV, "1.0", 0, 0);
+            st(&g, "r0.y", F_MOV, "0.0", 0, 0);
+            st(&g, "r0.z", F_MOV, "0.0", 0, 0);
+            st(&g, "r0.w", F_MOV, "0.0", 0, 0);
+            st(&g, "r1.z", F_DOTM, "r1.y", "r0", 0);
+            st(&g, "r0.x", F_MOV, "0.0", 0, 0);
+            st(&g, "r0.y", F_MOV, "1.0", 0, 0);
+            st(&g, "r1.w", F_DOTM, "r1.y", "r0", 0);
+            st(&g, "r0.z", F_STEP, "1.0", "r1.y", 0);
+            st(&g, "r1.zw", F_MUL, "r1.zw", "r0.z", 0);
+            st(&g, "r1.zw", F_ADD, "tc.xy", "r1.zw", 0);
+            tcv = "r1.zw";
         }
         if (map && fog) {
             /* 0.0.45 (natdraw.h "P2 / P3 entries"): P2 / P3's F as nd_23_build makes it, A + B / w clamped to 0 .. 255

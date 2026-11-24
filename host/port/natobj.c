@@ -646,9 +646,13 @@ u32 kh1_natobj_reserve_mb = 8; /* (config natobjmb=; 2026-11-17: the lit form's 
 KH1NatObjDraw kh1_natobj_drawn;
 extern int kh1_b3870_gpu __attribute__((weak)); /* 2026-11-17 (b3870mesh.c, config b3870gpu=): its meshes share this reserve */
 u32 kh1_natobj_reserve(u32 arena_bytes) {
-    u32 r = kh1_natobj_reserve_mb << 20;
-    /* (at most a third of the arena, a quarter before 2026-11-23: 8 MiB of the default 24) */
-    return (kh1_natobj >= 2 || (&kh1_b3870_gpu && kh1_b3870_gpu)) && arena_bytes >= 3 * r ? r : 0;
+    u32 r = (kh1_natobj_reserve_mb < 255 ? kh1_natobj_reserve_mb : 255) << 20; /* (4 r within 32 bits) */
+    if (!(kh1_natobj >= 2 || (&kh1_b3870_gpu && kh1_b3870_gpu))) return 0;
+    /* (2026-11-20: a reserve that does not fit is cut a MiB at a time, not refused: natobjmb=5 with a 16 MiB arena
+     * (vitagl.c's old default, or natvbmb=16 in a config.txt) gave natobj=2 no reserve at all, every part back on its
+     * chain.  2026-11-23: at most a third of the arena, a quarter before: 8 MiB of the default 24) */
+    while (r && arena_bytes < 3 * r) r -= 1u << 20;
+    return r;
 }
 typedef struct {
     u8 state;          /* 0 not built, 1 ready, 2 failed (the reason in why) */
@@ -676,9 +680,10 @@ static void no_mesh_drop(const NoEnt *e) {
  * (kh1_natobj_res_gen counts the layouts: a mesh of an older one is gone); _seq notes a draw from it */
 u32 kh1_natobj_res_gen;
 static int no_res_ready(void);
+u32 kh1_natvb_done_for(u32 seq); /* (#247, natdraw.c: the host's threaded runs wait for the GPU's thread there) */
 static void no_res_reset(void) {
     u32 i; /* (full, and the GPU past every stub drawn from it: laid out again) */
-    if (!no_res_full || (s32)(kh1_natvb_done - no_res_seq) < 0) return;
+    if (!no_res_full || (s32)(kh1_natvb_done_for(no_res_seq) - no_res_seq) < 0) return;
     for (i = 0; i < NO_TAB; i++) no_mesh[i][0].state = no_mesh[i][1].state = 0;
     { /* (natjc's kept lists naming these pages are stale now: natmap's rule) */
         u32 sz = kh1_natvb_bytes / KH1_NATVB_PAGES, p;
@@ -918,8 +923,8 @@ int kh1_natobj_flip_line(char *b, int n) {
 }
 /* 2026-11-19 (natobjf=, docs/dma-vif-native.md step 4, fourth): the part's F by draw, not by vertex.  The colour block's
  * row 3 is (0, 0, 0, ambient A); its x and y multiply the vertex's lit normal, 0 in every natobj vertex, so they are
- * free: x = F / 255, y = 1 tells shadergen.c's lit variant to take its fog from x instead of the vertex (natvb12's own
- * lit entries leave y 0).  So one mesh draws under any F, where another F sent the part back to its chain (P18 on the
+ * free: x = F / 255, y = KH1_NATOBJ_FMARK (-4096, 1 until 2026-11-20) tells shadergen.c's lit variant to take its fog
+ * from x instead of the vertex (natvb12's own lit entries leave y 0; the Gummi's carry the game's, never the mark).  So one mesh draws under any F, where another F sent the part back to its chain (P18 on the
  * VU, bowe's replays) */
 int kh1_natobj_fdraw = 1;
 static void no_cb_f(u32 (*cb)[4], u32 f) {
@@ -927,7 +932,7 @@ static void no_cb_f(u32 (*cb)[4], u32 f) {
     if (!kh1_natobj_fdraw) return;
     c.f = (f32)(f & 0xFF) / 255.0f;
     cb[3][0] = c.u;
-    c.f = 1.0f;
+    c.f = KH1_NATOBJ_FMARK; /* (2026-11-20: the mark, not 1, shadergen.c's lit variant) */
     cb[3][1] = c.u;
 }
 /* 2026-11-19 (natobjpack, docs/dma-vif-native.md step 2): the part's draw a bone group at a time, each group's payload
@@ -952,7 +957,7 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
         union { f32 f; u32 u; } c;
         c.f = (f32)(f & 0xFF) / 255.0f;
         cb[3][0] = c.u;
-        c.f = 1.0f;
+        c.f = KH1_NATOBJ_FMARK; /* (as no_cb_f's; the skinned variants select by mi's bit 6, not by this) */
         cb[3][1] = c.u;
     }
     for (k = 0; k < 3; k++)

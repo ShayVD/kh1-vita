@@ -54,6 +54,7 @@ under it.
 tools/host/docker/run.sh                       # make test
 tools/host/docker/run.sh bash -c 'make test 2>&1 | tail -n 40'
 IMAGE=kh1-host-test:2 tools/host/docker/run.sh
+LIMIT=900 NAME=kh1-mine tools/host/docker/run.sh   # another time limit / container name
 ```
 
 `run.sh` mounts the checkout at its own absolute path (not `/w`) and works there. A git worktree's `.git` is a file
@@ -71,17 +72,150 @@ DOCKER_HOST=unix://$HOME/.colima/kh1fast/docker.sock docker run --rm --platform 
 The VM's 4 CPUs are shared with other sessions; check `docker ps` first, and never stop a container you did not
 start. The 32-bit binaries run under qemu-i386 (Rosetta runs no 32-bit code), so the -m32 sections are slow.
 
+**The daemon (#267).** `run.sh` ignores an ambient `DOCKER_HOST` and uses `KH1_DOCKER_HOST`, which defaults to the
+kh1fast socket, as `tests/host/linux_selftest.sh` (below) does. On this Mac `DOCKER_HOST` is often set to the
+default colima VM (2 CPUs, other projects' containers), which also has a `kh1-host-test:1` image; before #267 a run
+went there unnoticed. To run elsewhere on purpose, set `KH1_DOCKER_HOST`.
+
+**The time limit (#267).** `run.sh` has the same two guards as the Linux selftest (below): `docker run --init` with
+`timeout -k 30 LIMIT` inside (`LIMIT` defaults to 5400 s, the full run's limit), and `docker stop -t 10` on the
+named container (`kh1-run-<pid>` unless `NAME` is set) when the script gets SIGTERM, SIGINT, SIGHUP or SIGALRM. It
+exits with the command's status, 124 when the limit ended it, or 128+N on signal N. With a terminal on stdin and
+stdout the container runs with `-it` in the foreground and the limit is `timeout --foreground`, so the command can
+read the terminal; that form does not kill the command's own children at the limit, and Ctrl-C reaches the
+container through its terminal rather than the traps. Under an alarm or from a script, stdin is not a terminal and
+the guards above apply.
+
+Checked 2026-11-22 on kh1fast with `DOCKER_HOST` set to the default VM's socket in the environment (stdin from
+`/dev/null`). Afterwards `docker --context colima-kh1fast ps -a --filter name=kh1-267` (and the same on the default
+VM) listed no container in any case:
+
+| Case | Result |
+| --- | --- |
+| `LIMIT=10`, command `bash -c 'sleep 300 & sleep 300'` | exit 124 after 10 s |
+| command `nproc` | 4 (kh1fast; the default VM has 2), exit 0 |
+| `perl -e 'alarm shift; exec @ARGV' 15 env LIMIT=600 tools/host/docker/run.sh sleep 600` | exit 142 after 16 s |
+| `kill -TERM` on the script after 15 s | exit 143 after 15 s |
+| `KH1_DOCKER_HOST` set to the default VM's socket, command `nproc` | 2, exit 0 |
+
+## The Linux selftest: quick set, full run and time limit (#262)
+
+```sh
+make test-linux               # tests/host/linux_selftest.sh: the quick set, 2400 s limit (#275)
+make test-linux-full          # tests/host/linux_selftest.sh --full: every test, 5400 s limit
+LIMIT=900 NAME=kh1-mine tests/host/linux_selftest.sh            # another limit / container name
+tests/host/linux_selftest.sh -- bash -c 'make test 2>&1 | tail'  # another command, same container and limit
+```
+
+The script runs `make test` in `kh1-host-test:1` on the kh1fast daemon. It mounts the checkout the same way as
+`run.sh`, sets `KH1_SELFTEST_QUICK`, and names the container (`kh1-selftest-<pid>` unless `NAME` is set). It exits with the command's status,
+124 when the limit ended the command, or 128+N when signal N stopped it.
+
+**The time limit ends the container.** The old way, `perl -e 'alarm shift; exec @ARGV' 3000 docker run ... make
+test`, could not stop it. The docker client passes the alarm's SIGALRM on to the container's PID 1, which was
+`make`, and PID 1 ignores signals it has no handler for. Checked 2026-11-22: with an alarm at 10 s round
+`docker run ... sleep 45`, the run went on and ended normally at 46 s with exit 0. That is how #253's fourth run
+reached 90 minutes. The script now has two guards:
+
+- Inside the container: `docker run --init` (tini as PID 1 passes signals on) and `timeout -k 30 LIMIT make test`.
+  The limit kills the whole process group, then the container's last process exits and the container goes
+  (`--rm`). This guard works even when the script itself is killed with SIGKILL.
+- Outside: SIGTERM, SIGINT, SIGHUP and SIGALRM (perl's alarm) make the script run `docker stop -t 10` on the named
+  container.
+
+Checked 2026-11-22 on kh1fast. Afterwards `docker ps -a --filter name=kh1-262` listed no container in any of these
+cases:
+
+| Case | Result |
+| --- | --- |
+| `LIMIT=10`, command `bash -c 'sleep 300 & sleep 300'` | exit 124 after 10 s |
+| `perl -e 'alarm shift; exec @ARGV' 15 env LIMIT=600 tests/host/linux_selftest.sh -- sleep 600` | exit 142 after 15 s |
+| `kill -TERM` on the script after 15 s | exit 143 after 16 s |
+| the quick set before its last trim, at the then 1200 s limit | exit 124 after 1200 s |
+
+`make test-linux` puts make between an outer alarm and the script, and make does not pass SIGALRM on. Under an
+alarm (the autopilot's `perl -e 'alarm ...'`), call `tests/host/linux_selftest.sh` directly. Or rely on the inner
+limit and keep it below the alarm.
+
+**The quick set** (`KH1_SELFTEST_QUICK=1`, which the script sets unless `--full` is given). `make test` without the
+variable runs everything as before, on macOS and on Linux. The quick set still builds and runs every `gcc -m32`
+test, which is what macOS cannot do. It changes only these:
+
+- The ARM NEON sections under qemu-arm (the cross gcc under Rosetta, the binaries under qemu-arm under Rosetta)
+  are skipped. Together they took 677 s of the full run. `make test-linux-full` runs them.
+- The long runs take fewer cases: `ovr_test` 50000 (from 200000), `vu0r_native_test` 1000 (4000), `vu0inl_test`
+  5000 (20000), and, through the same variable in the C, `gsfast_test` 100 sprites (600), `vu1owe_test` 5000
+  sequences (20000) and `gsstore_test` 100 random shapes (400).
+- The deliberate-break loops of `ovr_test` (8 breaks) and `vu0inl_test` (4) try only the first and the last break.
+- Fifteen runs that nothing after them reads (gsfast's four, blend, fog, sampler, shadergen, gsstore, vu1one,
+  vu1chain, vu0r_native, texswz, atest, depth) run in the background, at most `KH1_SELFTEST_JOBS` (3) at a time. So
+  does `hw_game_test`. All of them are waited for, and their results checked, at the end (`later` / `later_wait`
+  in tests/port_selftest.sh). The rest of the script, mostly emulated gcc, goes on meanwhile on the VM's other CPUs.
+
+**Per-test timing.** Every selftest run now prints `selftest-time: NAME Ns` for each test that took
+`KH1_SELFTEST_TIME_MIN` (default 1) seconds or more, and `selftest-time: total Ns` at the end or at a failure. A
+DEBUG trap takes the name from the program a gcc line builds, a `"$W/NAME"` or `qemu-arm "$W/NAME"` run, or a
+`tools/` or `tests/` script. A test's build and run therefore add up under one name.
+
+### How long it takes (kh1fast)
+
+| Run | Selftest | Whole container run (with the no-assets check, about 75-120 s) |
+| --- | --- | --- |
+| `make test-linux-full`, idle, 2026-11-22 | 2208 s | 2284 s (38 min), PASS |
+| `make test-linux` (quick set), idle, 2026-11-23 | 1044-1142 s | 1162-1222 s (19-20 min), PASS |
+| `make test-linux` (quick set), busy VM, 2026-11-23 | 1562 s | 1667 s (28 min), PASS |
+| `make test` on macOS (for comparison) | 125 s | |
+
+The quick set took 945 s (16 min) on 2026-11-22. Tests added since then brought a clean pass to about
+1160-1220 s, right at the old 1200 s limit, and on 2026-11-23 two quick runs ended at that limit (exit 124)
+with no failing test. #275 raised the limit to 2400 s: a busy VM (load 25-30) runs the quick set about 1.45
+times slower (about 1700 s), and 2400 s keeps about 30% headroom over that. The full set's 5400 s limit is
+unchanged. Logs with per-test timing: runtime/autopilot/runs/auto-275-1/ and auto-273-1/.
+
+The slowest steps of the full run, each with its build. The -m32 binaries run under qemu-i386, and gcc and qemu-arm
+run under Rosetta:
+
+| Step | Full run | Quick set |
+| --- | --- | --- |
+| gsfast_test (600 sprites, then the id / sig runs) | 345 s | 100 sprites, in the background |
+| vu0r_native_arm_b (9 broken builds under qemu-arm) | 328 s | skipped (ARM) |
+| hw_game_test (vita-port-kit's pretend Vita) | 139 s | in the background |
+| gsfast_lz | 64 s | 22 s (build, run in the background) |
+| gsstore_arm | 57 s | skipped (ARM) |
+| vu0r_native_test (translation, build, run) | 56 s | 48-67 s (1000 cases, run in the background) |
+| snapchunk_test / snapback_test (about 25 sources each) | 55 s / 53 s | 57-62 s / 53-68 s |
+| cmdbuf_test (about 25 sources) | | 42-44 s |
+| gsstore_test | 53 s | in the background |
+| blend_test | 51 s | in the background |
+| vu0r_native_arm | 48 s | skipped (ARM) |
+| ovr_break (8 broken builds) | 43 s | 12 s (2 builds) |
+| shadergen_test | 41 s | in the background |
+| longcheck (gcc -m32 over the C) | 39 s | 46-49 s |
+
+In the quick set most of the remaining time is emulated gcc compiling the tests, one file after another. At
+about 1.5 s a file, no single test dominates. The quick-set figures above are the idle 2026-11-23 runs. On a
+busy VM the build-heavy tests slow most: cmdbuf_test took 155 s, batch_test 91 s, snapback_test 73 s,
+longcheck 72 s and snapchunk_test 68 s in the 1667 s run, and one run cut off at 1200 s had snapchunk_test at
+276 s and longcheck at 224 s. Fewer cases would not shorten these: snapchunk_test, snapback_test and
+cmdbuf_test take no case count and their time is mostly emulated gcc building about 25 sources each, longcheck
+is a gcc -m32 pass over the game's C, and vu0r_native_test already runs 1000 cases (from 4000) in the
+background. The 2400 s limit leaves about 20 minutes over an idle run and about 12 over a busy one. #253's
+runs took 50 to 90 minutes. They were full runs, and part of that time was probably the shared VM.
+
 ## Known failures
 
-Checked 2026-11-18 (image `kh1-host-test:1`): `make test` passes the no-assets check and every step up to and
-including `hw_game_test` and the perfcount, HUD, long, CLUT and CLUT-upload checks, then stops at ps2mc_test
-(below). A full run takes about 20 minutes with the VM shared. The NEON tests were not reached by that run;
-vu0r_mat_test built with arm-linux-gnueabihf-gcc passes under the image's `qemu-arm`.
+Checked 2026-11-22 (image `kh1-host-test:1`, kh1fast): the full run and the quick set pass. Before that, the
+-m32 section had stopped at `dmawalk_test`, which no longer linked: #229 had added pipes.c's
+`kh1_pipes_rep1_n` / `kh1_pipes_rep1_chk` to dmawalk.c's report, and the tests that link dmawalk.c without pipes.c
+found neither. tests/host/vu1_none.c now defines both as weak symbols. Only the Linux selftest builds those tests,
+so macOS `make test` did not see the failure.
+
+Earlier (2026-11-18), `make test` stopped at ps2mc_test (below). It now passes there.
 
 - Under load, gcc has crashed once in the emulated VM (`internal compiler error: Segmentation fault`) on a file
   that then compiled three times out of three: rerun before suspecting the change.
 
-- `tests/host/ps2mc_test.py` (the memory card reader's mc_test): fails only as a 32-bit binary under qemu-i386
-  (directory reads); built 64-bit it passes. Issue #171.
-- On macOS itself (not in the container), `make test` stops at the first GNU-only `sed -i` in
-  tests/port_selftest.sh. Issue #170.
+- `tests/host/ps2mc_test.py` (the memory card reader's mc_test) failed only as a 32-bit binary under qemu-i386
+  (directory reads). Issue #171. It passed in both 2026-11-22 runs.
+- On macOS itself (not in the container), `make test` used to stop at the first GNU-only `sed -i` in
+  tests/port_selftest.sh (issue #170). The script's `sedi` fixed that, and macOS `make test` passes.

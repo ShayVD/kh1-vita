@@ -143,6 +143,8 @@ u32 kh1_vu1_natsetup_chk[3], kh1_vu1_natsetup_bad[3];
 /* (natmap T1: pipes.c's, weak for the tests that link it) */
 __attribute__((weak)) int kh1_natmapt1;
 __attribute__((weak)) void kh1_pipes_t1_mark(u32 on) { (void)on; }
+/* (#229: pipes.c's first-repeat counts, which dmawalk.c's report prints; #262 found the -m32 tests not linking) */
+__attribute__((weak)) u32 kh1_pipes_rep1_n, kh1_pipes_rep1_chk;
 u32 kh1_vu1_natentry_n[3]; /* (natmap C3) */
 int kh1_vu1_map_tag2(const u32 *w, void (*mark)(void)) { (void)w; (void)mark; none("kh1_vu1_map_tag2"); return 0; }
 /* (natgrid's kept lists, natgrid.h kh1_natgrid_memo: off here, as the other natgrid calls) */
@@ -158,3 +160,7 @@ void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl) { (void)num; (void)rgba; (v
 void kh1_vu1_b_paid(void) {}
 int kh1_vu1_obj_prog(void) { return -1; }
 void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) { (void)num; *rgba = *f = *fl = 0; }
+/* 2026-11-23 (#280 gumcall, dmawalk.c; #297): never reached with the VU1 path off.  gumlive 0 keeps every CALLed
+ * chain walked, so the hand-over digest (vu1.c's, KH1_HOST_HANDDIG) is never read or written */
+int kh1_vu1_gumlive(void) { return 0; }
+u32 kh1_vu1_hand_dig = 2166136261u, kh1_vu1_hand_n;
