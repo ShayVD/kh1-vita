@@ -68,6 +68,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/vu0r_native_test.c"
       ],
       "agent": "a9fe8093c661ba99a"
+    },
+    {
+      "issue": 331,
+      "branch": "docs/331-dma-vif-native-md-point-the-2026-11-23",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-331",
+      "pids": [],
+      "started_at": "2026-11-24T14:44:19Z",
+      "files": [
+        "docs/dma-vif-native.md"
+      ],
+      "agent": "aeb2d46e50efe65db"
     }
   ],
   "last_good": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
