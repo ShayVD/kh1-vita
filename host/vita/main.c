@@ -489,6 +489,14 @@
  *                             without the walk's VIF code reader; 2 the check mode (replayed dry first, then walked:
  *                             the walk's calls into VIF1 compared with the record's, and the VIF1 / VU1 state after
  *                             each; dmawalk.c kh1_dma_gumcall)
+ *       gumfast=N             #295: gumcall stage 2: a replayed chain's calls into VIF1 made in one call (each held
+ *                             unpack handed over without its run of calls) and its code words compared one frame in N
+ *                             (default 8; gumhash's rule: every time on a chain's first sightings, for 60 frames after a
+ *                             room change or a disc read, and for a chain once recorded again); 1 the one call with
+ *                             every code word compared; 0 off (#280's replay call by call; the A/B switch); 2 the check
+ *                             mode (every code word compared, and the comparisons the rule would have left out counted;
+ *                             with gumcall=2 the one call's replay is checked against the walk; dmawalk.c
+ *                             kh1_dma_gumfast)
  *       gumhand=0             #249: every natgummivb hit's matrices made whole (as before); 1, the default: a hit's
  *                             matrices 0 and 1 kept from the hit before when vf01-12 did not change, each colour block
  *                             when its multiplier's qword did not either, and gumhome's memcmps skipped for a hit whose
@@ -3098,6 +3106,17 @@ static int watchdog(SceSize args, void *argp) {
                              cd[6]);
                     memcpy(c0, kh1_dma_gc_n, sizeof c0);
                 }
+                { /* #295 (gumfast=): gumcall stage 2 */
+                    extern int kh1_dma_gumfast;
+                    extern u32 kh1_dma_gf_n[5];
+                    static u32 f0[5];
+                    u32 fd[5], q;
+                    for (q = 0; q < 5; q++) fd[q] = kh1_dma_gf_n[q] - f0[q];
+                    if (fd[0] + fd[1] + fd[4])
+                        vlog("kh1-vita: gumfast=%d: %u replays in one call; code words compared %u times, %u not (kept); "
+                             "check mode: %u kept compared, %u differ\n", kh1_dma_gumfast, fd[4], fd[0], fd[1], fd[2], fd[3]);
+                    memcpy(f0, kh1_dma_gf_n, sizeof f0);
+                }
                 { /* #278 (docs/tt-room10-walks.md "#278"; gumhash=): a known Gummi batch's hash kept between full ones */
                     extern int kh1_vu1_gumhash;
                     extern u32 kh1_vu1_ghash_n[8];
@@ -5425,6 +5444,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gumcall") == 0) { /* #280: Gummi batches' CALLed chains replayed (0 walked, 2 check) */
         extern int kh1_dma_gumcall;
         kh1_dma_gumcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
+    }
+    else if (strcmp(line, "gumfast") == 0) { /* #295: gumcall stage 2, code words 1 frame in N (0 off, 1 every frame, 2 check) */
+        extern int kh1_dma_gumfast;
+        kh1_dma_gumfast = atoi(v) < 0 ? 0 : atoi(v);
     }
     else if (strcmp(line, "gumhash") == 0) { /* #278: a known Gummi batch's hash 1 frame in N (0 every frame, 2 check) */
         extern int kh1_vu1_gumhash;
