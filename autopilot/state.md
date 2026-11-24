@@ -9,24 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 313,
-      "branch": "feat/313-natobj-renderer-b-header-and-program-not",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-313",
-      "pids": [],
-      "started_at": "2026-11-24T17:21:12Z",
-      "files": [
-        "host/null/dmawalk.c",
-        "host/port/vu1.c",
-        "host/port/natobj.c",
-        "tests/host/dmawalk_test.c",
-        "docs/dma-vif-native.md"
-      ],
-      "agent": "a0b45002f7c41f6f2",
-      "last_commit_at": "2026-11-24T17:25:56+00:00"
-    }
-  ],
+  "workers": [],
   "last_good": "1e08c2a46ff017f6a31bd2fd997b09d88375df1a",
   "hardware_runs": [
     {
@@ -387,19 +370,28 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": 0,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-72.log",
+    "started_at": "2026-11-24T18:20:50Z"
+  },
   "batch": {
     "n": 72,
     "lane": 7,
     "branch": "batch/72",
     "base": "2be7d2213102e3255c8065eb6f83fca43e2f6a0a",
     "issues": [
-      328
+      328,
+      313
     ],
     "merges": [
-      "0a458cf248a484f88008325e6ba4b7af0b31a7b2"
+      "0a458cf248a484f88008325e6ba4b7af0b31a7b2",
+      "23e5ebe94d2ea779dd337c2073dd017b8659612c"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -617,3 +609,4 @@ continue.
 - 2026-11-24 17:21 vita 7: batch 71 (#311 #322 #332 #295) PASS and merged (1e08c2a4, VPK 0.8.283): 10 routes exit 0, no counter worse (tt event attr -3.8%, dc library draws -3%); new paths seen in logs (over-31-bones 0, natobj13 up to 1,131/window, ab0e0 native in di/tt/tt2, gumfast check 0 differ); baseline + last_good = batch-71. Closed #311 #322 #332 #295. #328: main.c patch applied, gating. Vita3K: none.
 - 2026-11-24 17:21 vita 7: started #313 (bowe=3, p1). Filed #342 (split host/vita/main.c, p1 refactor: hot file holding 8 issues). #328 gating. Vita3K: none.
 - 2026-11-24 17:23 vita 7: #328 gated PASS (main.c patch applied) into batch 72. #313 running. Vita3K: none.
+- 2026-11-24 18:20 vita 7: #313 reported done (bowe=3: di3scene host programs 76,271 -> 5, 0 digests differ); main.c patch applied (coordinator bent 'wait for batch': 2-line key fix, gate showed no collision); gated PASS into batch 72 (#328 #313), testing. Filed #343 (island's 1,357 programs). Vita3K: none.
