@@ -11,24 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 295,
-      "branch": "feat/295-gummi-gumcall-stage-2-skip-the-per-code",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-295",
-      "pids": [],
-      "started_at": "2026-11-24T14:24:20Z",
-      "files": [
-        "host/null/dmawalk.c",
-        "host/port/vu1.c",
-        "host/port/vu1_draw.h",
-        "host/include/platform/vu1.h",
-        "host/vita/main.c",
-        "host/null/main.c"
-      ],
-      "agent": "a8215a07db3a4ac91",
-      "last_commit_at": "2026-11-24T14:32:46+00:00",
-      "reported": true
-    },
-    {
       "issue": 328,
       "branch": "feat/328-gpu-thread-answer-frame-copy-readers",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-328",
@@ -46,41 +28,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a998d3be2ec73cf42",
       "last_commit_at": "2026-11-24T15:12:03+00:00",
-      "reported": true
-    },
-    {
-      "issue": 322,
-      "branch": "feat/322-give-the-translated-vu0-builder-ab0e0-a",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-322",
-      "pids": [],
-      "started_at": "2026-11-24T14:42:21Z",
-      "files": [
-        "host/port/vu0r.c",
-        "host/port/vu0r_native.c",
-        "host/port/vu0r_fast.c",
-        "tests/host/vu0r_native_test.c",
-        "config/normal.txt",
-        "config/debug.txt"
-      ],
-      "agent": "a9fe8093c661ba99a",
-      "last_commit_at": "2026-11-24T15:20:34+00:00",
-      "reported": true
-    },
-    {
-      "issue": 332,
-      "branch": "fix/332-ending-crash-null-call-in-the-event-vm",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-332",
-      "pids": [],
-      "started_at": "2026-11-24T15:10:49Z",
-      "files": [
-        "src/vm/script_vm.c",
-        "func_001c1f80",
-        "host/ovr/scenetime.c",
-        "host/port/movie.c",
-        "host/port/sceneskip.c"
-      ],
-      "agent": "a401ef39e99c673ca",
-      "last_commit_at": "2026-11-24T15:21:59+00:00",
       "reported": true
     }
   ],
@@ -445,12 +392,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": {
-    "kind": "gate",
-    "issue": 322,
-    "step": 2,
+    "kind": "batch",
+    "issue": 0,
+    "step": 1,
     "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita-issue-322.gate.log",
-    "started_at": "2026-11-24T16:16:05Z"
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-71.log",
+    "started_at": "2026-11-24T16:33:26Z"
   },
   "batch": {
     "n": 71,
@@ -458,12 +405,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/71",
     "base": "52c991cb8de0152edeb77ac8d35e205e917102d5",
     "issues": [
-      311
+      311,
+      322,
+      332,
+      295
     ],
     "merges": [
-      "e9532e137c0bd2da3d7f774bd118944534ae9ecb"
+      "e9532e137c0bd2da3d7f774bd118944534ae9ecb",
+      "bc1117ab2dbf943ee45bbdf41a4f5f6482c08fc6",
+      "a84b57bf311007e34ec1b3466e7968afaf92c7e0",
+      "fab4f3288c34bf3afbc086392b2c79b754908dcc"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -677,3 +630,4 @@ continue.
 - 2026-11-24 16:17 vita 7: #322 reported done (ab0e0 native, vu0rnat 0x151); widened to config/normal.txt + debug.txt (0x51), gate running. Filed #337. perf_candidates: #322, #311 console pairs owed. #295 nudged (no commit since 14:32, live check). Vita3K: none.
 - 2026-11-24 16:18 vita 7: #332 reported done (lib 763: script library entry past the decomp's array; sceneskip.c dispatcher); waits for the gate slot (#322 gate on testlock). Filed #338 (over-read audit, p2), #339, #340 (needs-owner: decomp). Vita3K: none.
 - 2026-11-24 16:22 vita 7: #295 reported (Part 2 exact, gumfast=24; full Part 1 dropped: est 5-15 ms, low value); filed #341 (6c unpacks, ~153 ms). All 4 workers reported; gate queue #322 (running), #332, #295, then #328 (main.c patch). pick empty until they merge into batch 71. Vita3K: none.
+- 2026-11-24 16:33 vita 7: #332 and #295 gated PASS into batch 71 (now #311 #322 #332 #295); pool drained, batch 71 testing (build + 10 routes + perf). #328 waits for the batch (its main.c patch overlaps #295's). Vita3K: none yet.
