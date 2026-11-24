@@ -4436,9 +4436,12 @@ void kh1_vif1_data(u32 w) {
  * program in micro memory, gs_live) taken once a batch (again after each run and MPG); anything else (the absolute
  * unpacks, written into VU memory at once, the runs, MPGs, the data words by themselves) goes to kh1_vif1_code /
  * kh1_vif1_data / kh1_vif1_data_n as before.  mark (0 for a dry pass) puts each marked code's PATH1 mark before it.
- * Returns the data words handed on in runs (the walk's kh1_dma_feed_words) */
-u32 kh1_vif1_gc_play(const u32 (*o)[3], u32 n, void (*mark)(void)) {
+ * Returns the data words handed on in runs (the walk's kh1_dma_feed_words).  #295 part 2: slot and uid are the record's
+ * place and identity in dmawalk.c (uid 0: none), under which vu1_draw.h keeps its batches' gumhash key slots and
+ * gumknown verdict slots (gm_*; chk its check mode) */
+u32 kh1_vif1_gc_play(const u32 (*o)[3], u32 n, void (*mark)(void), u32 slot, u32 uid, int chk) {
     u32 k, fed = 0;
+    gm_begin(slot, uid, chk);
     int sl = -1; /* (nc_can_hold's fixed part: -1 not taken yet, 0 no hold, 1 the switches, 2 and a Gummi program) */
     for (k = 0; k < n; k++) {
         const u32 *p = o[k];
@@ -4483,6 +4486,7 @@ u32 kh1_vif1_gc_play(const u32 (*o)[3], u32 n, void (*mark)(void)) {
             fed += p[2];
         }
     }
+    gm_b = 0; /* (the replay's end: no batch on a record outside it) */
     return fed;
 }
 

@@ -23,4 +23,4 @@ natjcplan=1
 texkey=1
 tgtclamp=1
 clutkept=512
-vu0rnat=0x50
+vu0rnat=0x51
