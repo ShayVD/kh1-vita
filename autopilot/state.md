@@ -36,7 +36,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tools/vita/build.py",
         "tools/host/census.py"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 304,
