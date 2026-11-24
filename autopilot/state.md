@@ -23,7 +23,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/dmawalk_test.c",
         "docs/dma-vif-native.md"
       ],
-      "agent": "a0b45002f7c41f6f2"
+      "agent": "a0b45002f7c41f6f2",
+      "last_commit_at": "2026-11-24T17:25:56+00:00"
     }
   ],
   "last_good": "1e08c2a46ff017f6a31bd2fd997b09d88375df1a",
