@@ -704,12 +704,12 @@ u32 kh1_natobj_reserve_mb = 8; /* (config natobjmb=; 2026-11-17: the lit form's 
                                  * window (those parts sent on their chains), ~100 meshes rebuilt (40-60 ms), while natvb
                                  * used 6-8 MiB of its 24: the same arena, no more memory) */
 /* #312 (config natobjevict=, default 1; 0 the old layout): the reserve as an allocator, not a stack laid out again when
- * full.  A part's mesh holds its room (no_ext) until the room is wanted for another mesh: then the meshes least
- * recently drawn (a dropped part's first) whose last draw the GPU has passed give theirs back, each on its own, and only
- * those.  So the reserve is never "full" while it holds meshes of rooms left, and is never laid out again (no resets:
- * those rebuilt every mesh drawn in the room).  natobjmb still sizes it.  Counted (kh1_natobj_evict_n): 0 meshes
- * evicted (drawn before), 1 dead rooms given back (dropped parts, failed builds), 2 b3870gpu's set dropped, 3 builds
- * still refused (nothing the GPU is past to give back), 4 merged-slot runs that evicted for room in no_mg */
+ * full.  A part's mesh holds its room (no_ext) until the room is wanted for another mesh: then the rooms least recently
+ * drawn (dead ones first: dropped parts', b3870gpu's retired set) whose last draw the GPU has passed are given back, one
+ * at a time until one fits, and only those.  So the reserve is not "full" while it holds meshes of rooms left behind,
+ * and is never laid out again (a reset rebuilt every mesh the room draws).  natobjmb still sizes it.  Counted
+ * (kh1_natobj_evict_n): 0 meshes evicted, 1 dead rooms given back, 2 b3870gpu's set retired, 3 room searches that
+ * found nothing the GPU is past (the mesh, or b3870's, refused), 4 meshes evicted for room in the merged-slot pool */
 int kh1_natobj_evict = 1;
 u32 kh1_natobj_evict_n[5];
 KH1NatObjDraw kh1_natobj_drawn;
@@ -768,7 +768,7 @@ typedef struct {
     s32 own;
 } NoExt;
 static NoExt no_ext[NO_EXT];
-static u32 no_next, no_tick, no_ev_bytes, no_fx_seq, no_fx_tick;
+static u32 no_next, no_tick, no_ev_bytes, no_fx_seq, no_fx_tick, no_fx_bytes;
 static u8 no_mg_own[NO_MG_POOL];
 static u64 no_cand[NO_EXT];
 static u32 no_ev_at(u32 a0) { /* (the first room at or past a0) */
@@ -808,6 +808,19 @@ static void no_ev_free(u32 i) { /* (room i given back: natjc's kept lists naming
     memmove(no_ext + i, no_ext + i + 1, (no_next - i - 1) * sizeof no_ext[0]);
     no_next--;
 }
+/* b3870gpu's set retired: no draw from it after this (kh1_natobj_res_gen moved: b3870mesh.c makes its meshes again), its
+ * rooms dead until the GPU is past b3870's last draw.  (b3870mesh.c makes a mesh again whenever its key's hash moves and
+ * says nothing of the old one: in the batch-72 Vita3K logs ~4 MiB of the reserve in one 2 s window with no natobj mesh
+ * built.  So the set is retired once it holds a quarter of the reserve, and when room is wanted and the set's first room
+ * is the least recently made) */
+static void no_fx_retire(void) {
+    u32 i;
+    for (i = 0; i < no_next; i++)
+        if (no_ext[i].own == -2) no_ext[i].own = -1, no_ext[i].seq = no_fx_seq;
+    no_fx_bytes = 0;
+    kh1_natobj_res_gen++;
+    kh1_natobj_evict_n[2]++;
+}
 /* the first gap holding vb bytes at a multiple of vsz from the arena's start, then ib at a multiple of 32 */
 static int no_ev_fit(u32 vsz, u32 vb, u32 ib, u32 *voff, u32 *ioff) {
     u32 i, g0 = no_res_base, g1, v, x;
@@ -842,7 +855,7 @@ static int no_ev_room(u32 vsz, u32 vb, u32 ib, u32 *voff, u32 *ioff) {
     no_ev_failed = 0;
     for (i = 0; i < no_next; i++) {
         s32 o = no_ext[i].own;
-        u32 t = o == -1 ? 0 : o == -2 ? no_fx_tick : no_mesh[o >> 1][o & 1].tick;
+        u32 t = o == -1 ? 0 : o == -2 ? no_fx_tick : no_mesh[o >> 1][o & 1].tick; /* (b3870's: its first room's) */
         no_cand[n++] = (u64)t << 32 | no_ext[i].a0;
     }
     qsort(no_cand, n, sizeof no_cand[0], no_cand_cmp);
@@ -852,14 +865,8 @@ static int no_ev_room(u32 vsz, u32 vb, u32 ib, u32 *voff, u32 *ioff) {
         i = no_ev_at(a0);
         if (i >= no_next || no_ext[i].a0 != a0) continue; /* (b3870's, gone with its set) */
         o = no_ext[i].own;
-        if (o == -2) { /* (b3870gpu's set, all at once) */
-            if (!no_ev_past(no_fx_seq)) continue;
-            for (i = 0; i < no_next;)
-                if (no_ext[i].own == -2) no_ev_free(i);
-                else i++;
-            kh1_natobj_res_gen++;
-            kh1_natobj_evict_n[2]++;
-        } else {
+        if (o == -2) no_fx_retire(), o = -1; /* (b3870gpu's set: all its rooms dead, each given back as the others) */
+        {
             NoMesh *m = o >= 0 ? &no_mesh[o >> 1][o & 1] : 0;
             if (!no_ev_past(m ? m->seq : no_ext[i].seq)) continue;
             if (m) {
@@ -952,9 +959,11 @@ int kh1_natobj_res_alloc(u32 bytes, u32 *off) {
     bytes = (bytes + 31) & ~31u;
     if (kh1_natobj_evict) { /* (#312: b3870gpu's rooms, one set given back at once with kh1_natobj_res_gen) */
         u32 v, x;
+        if (no_fx_bytes + bytes > no_res_size / 4) no_fx_retire(); /* (its old meshes: see no_fx_retire) */
         if (!no_ev_room(32, bytes, 0, &v, &x)) return 0;
+        if (!no_fx_bytes) no_fx_tick = ++no_tick; /* (the set's first room) */
         no_ev_add(v, x, -2);
-        no_fx_tick = ++no_tick;
+        no_fx_bytes += x - v;
         *off = v;
         return 1;
     }
@@ -968,10 +977,7 @@ int kh1_natobj_res_alloc(u32 bytes, u32 *off) {
     kh1_natobj_drawn.reserve_used = no_res_used;
     return 1;
 }
-void kh1_natobj_res_seq(void) {
-    no_res_seq = no_fx_seq = kh1_natvb_seq;
-    no_fx_tick = ++no_tick;
-}
+void kh1_natobj_res_seq(void) { no_res_seq = no_fx_seq = kh1_natvb_seq; }
 static int no_res_ready(void) {
     u32 r;
     if (no_res_size) return 1;
