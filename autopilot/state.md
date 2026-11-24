@@ -24,7 +24,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "host/null/main.c"
       ],
-      "agent": "a8215a07db3a4ac91"
+      "agent": "a8215a07db3a4ac91",
+      "last_commit_at": "2026-11-24T14:32:46+00:00"
     },
     {
       "issue": 328,
@@ -36,24 +37,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/vitagl.c",
         "host/null/gsmem.c",
         "host/null/pipes.c",
-        "docs/target-uploads.md"
+        "docs/target-uploads.md",
+        "host/vita/perfcount.c",
+        "tests/port_selftest.sh",
+        "tests/host/gsfast_test.c",
+        "host/vita/main.c"
       ],
-      "agent": "a998d3be2ec73cf42"
-    },
-    {
-      "issue": 311,
-      "branch": "feat/311-natobj-draw-renderer-b-parts-over-31",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-311",
-      "pids": [],
-      "started_at": "2026-11-24T14:42:18Z",
-      "files": [
-        "host/port/natobj.c",
-        "host/port/natdraw.c",
-        "host/port/shadergen.c",
-        "tests/host/natobj_test.c",
-        "docs/native-objects-renderer.md"
-      ],
-      "agent": "af3d67cd968e43d47"
+      "agent": "a998d3be2ec73cf42",
+      "last_commit_at": "2026-11-24T15:12:03+00:00",
+      "reported": true
     },
     {
       "issue": 322,
@@ -67,7 +59,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/vu0r_fast.c",
         "tests/host/vu0r_native_test.c"
       ],
-      "agent": "a9fe8093c661ba99a"
+      "agent": "a9fe8093c661ba99a",
+      "last_commit_at": "2026-11-24T15:20:34+00:00"
+    },
+    {
+      "issue": 332,
+      "branch": "fix/332-ending-crash-null-call-in-the-event-vm",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-332",
+      "pids": [],
+      "started_at": "2026-11-24T15:10:49Z",
+      "files": [
+        "src/vm/script_vm.c",
+        "func_001c1f80",
+        "host/ovr/scenetime.c",
+        "host/port/movie.c",
+        "host/port/sceneskip.c"
+      ],
+      "agent": "a401ef39e99c673ca",
+      "last_commit_at": "2026-11-24T15:21:59+00:00"
     }
   ],
   "last_good": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
@@ -416,7 +425,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 71,
+    "lane": 7,
+    "branch": "batch/71",
+    "base": "52c991cb8de0152edeb77ac8d35e205e917102d5",
+    "issues": [
+      311
+    ],
+    "merges": [
+      "e9532e137c0bd2da3d7f774bd118944534ae9ecb"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -623,3 +644,6 @@ continue.
 - 2026-11-24 14:42 vita 7 (lanes 7, 8): #309 reported (docs refresh + phase-7 inventory); gate 1 hit a setup failure (worktree decomp not initialised, no attempt counted), rerunning. Filed phase-7 backlog #310-#331 (counters #310 first; c7 #330 needs-owner: console pair). p3 triage: closed #258 (moot by #328/#329) and #264 (moot by #326); commented #234 (largely superseded, kept until natobj's payload is checked) and #266 (check part moot); kept #245 #260 #294 #296 #298 #305 in lane 8. Started #328 #311 #322 beside #295. Hot file: host/null/dmawalk.c (held by #295; most walk/GS issues wait). Vita3K: none.
 - 2026-11-24 14:44 vita 7: #309 gated PASS and merged directly (docs only, no VPK change). Workers: #295 #328 #311 #322. Vita3K: none.
 - 2026-11-24 14:48 vita 7: #331 gated PASS, merged directly (docs only). Workers: #295 #328 #311 #322. Vita3K: none.
+- 2026-11-24 15:11 vita 7 (lanes 7, 8): #311 gated PASS into batch 71 (natobj13=2 merged-slot; console pair owed); filed #335 #336 from its report; started #332 (p1 ending crash, lane 8). Owner filed #332-#334 (ending). Workers: #295 #328 #322 #332. Vita3K: none.
+- 2026-11-24 15:19 vita 7: #328 reported incomplete (gsreadsrc readers done; gpu.gsreads can't reach 0 before #327). Widened Files, applied perfcount/selftest/gsfast patches (63f69c9d); main.c patch waits for #295 (holds main.c), entry stays reported. Vita3K: none.
+- 2026-11-24 15:46 vita 7: quiet tick; #295 (last commit 14:32, live check PIDs), #322, #332 running; #328 reported, waits for #295 (main.c); batch 71 open (#311). Vita3K: none.
