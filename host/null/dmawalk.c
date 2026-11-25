@@ -3016,7 +3016,7 @@ static void bo_pay(void) {
     bo_hdr = bo_prog = 0;
 }
 /* 1 when the send at tadr was owed (nothing more to do); else 0, anything owed paid */
-static int ra_owed;
+static int ra_owed, ra_live;
 static void ra_pay(void);
 static int bo_send(u32 tadr, KH1DmaWhere where) {
     u32 i, num;
@@ -3031,7 +3031,7 @@ static int bo_send(u32 tadr, KH1DmaWhere where) {
         ;
     if (i < b_nprog) kh1_dma_b_last = i;
     if (i == b_nprog) return 0; /* (not B's: dma_walk pays, by its sender) */
-    if (ra_owed) ra_pay(); /* (raset: an owed A set-up goes before B's program, whose MPG comes after it) */
+    if (ra_owed || ra_live) ra_pay(); /* (raset: an owed A set-up goes before B's program, whose MPG comes after it) */
     if (i >= 32 || !bs_ok(tadr, where)) {
         bo_pay();
         return 0;
@@ -3312,14 +3312,15 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
  * natp1call: an END block with data while a P1 set-up is owed (the shadows' func_00127500): its words (FLUSHA, NOPs,
  * UNPACK V4-32 +TOPS of the GIF tag and 3 qw a vertex, MSCNT) read in place and each batch drawn as nd_1 draws it
  * (kh1_vu1_p1_block), its MSCNT's mark put; any other word, or a batch nd_1 would give back, pays and walks it all */
-int kh1_dma_raset = 1, kh1_dma_natp1call = 1; /* (on since 2026-11-19: host A/B 0 of 140 once an owed set-up is paid
+int kh1_dma_raset = 4, kh1_dma_natp1call = 1; /* (on since 2026-11-19: host A/B 0 of 140 once an owed set-up is paid
                                                * before renderer B's program, bo_send; 1 pays an owed set-up before any
-                                               * other send, 3 the drop rule, which diverged: docs/dma-vif-native.md) */
+                                               * other send, 3 the drop rule, which diverged: docs/dma-vif-native.md;
+                                               * #316: 4, the default, writes it at its send, 5 the check of 4) */
 u32 kh1_dma_ra_n[8]; /* taken, owed set-ups dropped, paid, blocks by natfar, blocks walked, END blocks native, END blocks
                       * walked, chains of the shape with an unknown program */
 static struct { u32 mpg; s8 num; } ra_pc[16];
 static u32 ra_npc;
-static int ra_owed;
+static int ra_owed, ra_live;
 static u32 ra_tag[4]; /* the owed chain's tags 0-3 */
 static u32 ra_q[48][4], ra_codes[14];
 static u32 ra_learn; /* (a chain of the shape walked: its MPG's address, the program learned after the walk) */
@@ -3343,15 +3344,11 @@ static int ra_first_mpg(u32 tadr, KH1DmaWhere where) { /* the chain's first data
     if (id == 3 || id == 4 || id == 0) return where(t[1], 16) && ra_mpg_of((const u32 *)(unsigned long)t[1], qwc);
     return id == 1 || id == 7 ? ra_mpg_of(t + 4, qwc) : 0;
 }
-static void ra_pay(void) { /* the owed set-up through the walk, as its tags would have gone, without their marks */
+static void ra_walk(u32 from) { /* the set-up's tags from-3 through the walk, as they would have gone, without marks */
     VifStream v = { 0 };
     u32 i;
-    if (!ra_owed) return;
-    ra_owed = 0;
-    kh1_vu1_ra_off();
-    kh1_dma_ra_n[2]++;
     ra_nomark = 1;
-    for (i = 0; i < 4; i++) {
+    for (i = from; i < 4; i++) {
         const u32 *t = (const u32 *)(unsigned long)ra_tag[i];
         u32 qwc = t[0] & 0xFFFF;
         v.pos = 0;
@@ -3362,11 +3359,100 @@ static void ra_pay(void) { /* the owed set-up through the walk, as its tags woul
     ra_nomark = 0;
     kh1_vu1_grid_unready();
 }
+static void ra_pay(void) { /* the owed set-up through the walk; (raset=4) a written one's state no longer the draws' */
+    if (ra_live) {
+        ra_live = 0;
+        kh1_vu1_ra_off();
+    }
+    if (!ra_owed) return;
+    ra_owed = 0;
+    kh1_vu1_ra_off();
+    kh1_dma_ra_n[2]++;
+    ra_walk(0);
+}
 static void ra_drop(void) {
     if (!ra_owed) return;
     ra_owed = 0;
     kh1_vu1_ra_off();
     kh1_dma_ra_n[1]++;
+}
+/* #316 (raset=4, the default; docs/dma-vif-native.md "Step 4, ninth"): the set-up's state written at its send from
+ * the game's data, never owed and never paid.  Tag 0's words (NOPs, FLUSHes and MPGs, kh1_dma_ra_tag0_ok) go to VIF1 as
+ * the walk hands them (each code, each MPG's words in one run: the same program again only compared); tags 1-2 as the
+ * map's C2 takes them (kh1_vu1_map_setup: STCYCL 1,1, the 48 qwords copied, then MSCAL 0, BASE, OFFSET, NOPs); tag 3 as
+ * C3 (kh1_vu1_map_tag2: the GIF tag at TOPS, the MSCNT).  The two runs are the set-up programs as C (vu1_nat.h: P2's
+ * nat_map_setup; P1's and P4's while kh1_vu1_ra_nat is set), not the translation.  The PATH1 marks are ra_send's, as for
+ * an owed one.  A tag 0 of another shape is owed and paid as raset=1 does.  raset=5 (the check): the state written,
+ * kept, put back, the set-up walked as a pay walks it, and the two VIF1 / VU1 states compared (vu1.c
+ * kh1_vif1_differs: VU memory, registers, micro memory, the VIF1 registers); the walk's kept */
+u32 kh1_dma_ra_w[4]; /* set-ups written, owed or walked instead (tag 0 of another shape, STMOD set), checked (5), differing (5) */
+#pragma weak kh1_vu1_ra_nat
+extern int kh1_vu1_ra_nat;
+#pragma weak kh1_vu1_ra_nat_n
+extern u32 kh1_vu1_ra_nat_n[4]; /* (vu1_nat.h) P1 / P4 set-ups and header entries run as C */
+int kh1_dma_ra_tag0_ok(const u32 *d, u32 qwc) { /* 1 when tag 0's words are NOPs, FLUSHes and at least one whole MPG */
+    u32 i = 0, n = qwc * 4, mpg = 0;
+    while (i < n) {
+        u32 c = d[i] >> 24 & 0x7F, num = d[i] >> 16 & 0xFF;
+        if (c == 0x4A) {
+            u32 k = (num ? num : 256) * 2;
+            if (k > n - i - 1) return 0;
+            i += 1 + k;
+            mpg++;
+            continue;
+        }
+        if (c != 0x00 && c != 0x10 && c != 0x11 && c != 0x13) return 0;
+        i++;
+    }
+    return mpg > 0;
+}
+static void ra_write(void) {
+    const u32 *g = (const u32 *)(unsigned long)ra_tag[0], *d = (const u32 *)(unsigned long)g[1];
+    u32 i = 0, n = (g[0] & 0xFFFF) * 4;
+    if (&kh1_vu1_ra_nat) kh1_vu1_ra_nat = 1;
+    while (i < n) {
+        u32 c = d[i] >> 24 & 0x7F, num = d[i] >> 16 & 0xFF;
+        kh1_vif1_code(d[i++]);
+        if (c == 0x4A) {
+            u32 k = (num ? num : 256) * 2;
+            kh1_vif1_data_n(d + i, k);
+            i += k;
+        }
+    }
+    if (!kh1_vu1_map_setup((const u32(*)[4])ra_q, ra_codes, 6)) { /* (STMOD set: nothing done there; tags 1-3 walked) */
+        kh1_dma_ra_w[1]++;
+        ra_walk(1);
+    } else if (!kh1_vu1_map_tag2(ra_codes + 6, 0)) /* (never: the codes before it take no words) */
+        ra_walk(3);
+    if (&kh1_vu1_ra_nat) kh1_vu1_ra_nat = 0;
+    kh1_vu1_grid_unready();
+}
+int atexit(void (*)(void));
+static const char *ra_what1;
+static void ra_report(void) {
+    printf("kh1-host: raset=5: %u set-ups written and compared with the walk, %u differ (first: %s); %u owed or walked "
+           "instead\n", kh1_dma_ra_w[2], kh1_dma_ra_w[3], ra_what1 ? ra_what1 : "none", kh1_dma_ra_w[1]);
+    if (kh1_vu1_ra_nat_n)
+        printf("kh1-host: raset=5: run as C: P1 set-ups %u, entries %u; P4 set-ups %u, entries %u\n", kh1_vu1_ra_nat_n[0],
+               kh1_vu1_ra_nat_n[1], kh1_vu1_ra_nat_n[2], kh1_vu1_ra_nat_n[3]);
+}
+static void ra_check(int num) { /* (5) after ra_write: the walk's state against the written one; the walk's kept */
+    const char *s;
+    static int reg;
+    if (!reg) {
+        reg = 1;
+        atexit(ra_report);
+    }
+    kh1_vif1_keep(1);
+    kh1_vif1_back(0);
+    ra_walk(0);
+    s = kh1_vif1_differs(1);
+    kh1_dma_ra_w[2]++;
+    if (!s) return;
+    if (!ra_what1) ra_what1 = s;
+    if (kh1_dma_ra_w[3]++ < 20)
+        printf("kh1-host: raset=5: set-up %u (P%d, frame %lu) written differs from the walk: %s\n", kh1_dma_ra_w[2], num,
+               kh1_host_frame(), s);
 }
 /* the chain at tadr read as raset's shape: its tags (5 or 6) in t, 1; the program known in *num (-1 unknown) */
 static int ra_shape(u32 tadr, KH1DmaWhere where, u32 (*t)[2], u32 *nt, int *num) {
@@ -3403,7 +3489,7 @@ static int ra_shape(u32 tadr, KH1DmaWhere where, u32 (*t)[2], u32 *nt, int *num)
 static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (nothing done) */
     static u32 t[6][2];
     u32 nt = 0, i;
-    int num;
+    int num, wr;
     VifStream v = { 0 };
     if (!ra_shape(tadr, where, t, &nt, &num)) return -1;
     if (num == -100) { /* (walked once: the program it leaves in micro memory learned after) */
@@ -3412,6 +3498,10 @@ static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (not
         return -1;
     }
     if (num != 1 && num != 2 && num != 4) return -1;
+    {
+        const u32 *g0 = (const u32 *)(unsigned long)t[0][0];
+        wr = kh1_dma_raset >= 4 && kh1_dma_ra_tag0_ok((const u32 *)(unsigned long)g0[1], g0[0] & 0xFFFF);
+    }
     if (kh1_dma_raset == 3) ra_drop(); /* (3: its own MPG and set-up taken as overwriting the one owed: diverges) */
     else ra_pay();  /* (the one owed before goes first, as it came first) */
     kh1_gsq_put(w_send, 0, 0, 0, 0);
@@ -3421,7 +3511,16 @@ static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (not
     }
     kh1_gsq_put(w_path1, 0, 0, 0, 0);
     for (i = 0; i < 4; i++) ra_tag[i] = t[i][0];
-    ra_owed = 1;
+    if (wr) { /* (#316: raset=4, its state written now; 5 also compared with the walk's) */
+        if (kh1_dma_raset == 5) kh1_vif1_keep(0);
+        ra_write();
+        if (kh1_dma_raset == 5) ra_check(num);
+        ra_live = 1;
+        kh1_dma_ra_w[0]++;
+    } else {
+        ra_owed = 1;
+        if (kh1_dma_raset >= 4) kh1_dma_ra_w[1]++;
+    }
     kh1_vu1_ra_set(num, (const u32(*)[4])ra_q);
     kh1_dma_ra_n[0]++;
     if (kh1_dma_raset == 2) { /* (the check: the set-up run now, the VU compared with raset's state; then drawn from the VU) */
@@ -3470,7 +3569,8 @@ static int p1_send(u32 tadr, KH1DmaWhere where) {
     int open = 0;
     VifStream v = { 0 };
     if (!kh1_vu1_draw_p1 || !where(tadr, 16)) return -1;
-    if (!(ra_owed && kh1_vu1_ra_prog == 1) && (ra_owed || !kh1_vu1_p1_ready())) return -1; /* (raset's P1, or the VU's) */
+    if (!((ra_owed || ra_live) && kh1_vu1_ra_prog == 1) && (ra_owed || ra_live || !kh1_vu1_p1_ready()))
+        return -1; /* (raset's P1, or the VU's) */
     g = (const u32 *)(unsigned long)tadr;
     if ((g[0] >> 28 & 7) != 7 || !(qwc = g[0] & 0xFFFF) || !where(tadr + 16, qwc * 16)) return -1;
     w = g + 4;
@@ -3565,11 +3665,11 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         int g = grid_of(tadr);
         if (kh1_dma_raset && g < 0 && tadr != b_hdr && !ra_send(tadr, where)) return 0;
         if (kh1_dma_natp1call && g < 0 && tadr != b_hdr && !p1_send(tadr, where)) return 0; /* (2026-11-19: raset or not) */
-        if (ra_owed && g < 0 && tadr != b_hdr) { /* (the map's chains and renderer B's header keep it owed) */
+        if ((ra_owed || ra_live) && g < 0 && tadr != b_hdr) { /* (the map's chains and renderer B's header keep it owed) */
             if (kh1_dma_raset == 3 && ra_first_mpg(tadr, where)) ra_drop(); /* (3: the drop rule, which diverges) */
             else ra_pay();
         }
-    } else if (ra_owed && ch == 1)
+    } else if ((ra_owed || ra_live) && ch == 1)
         ra_pay();
     if (ch == 1 && kh1_dma_natbsend && kh1_dma_vu1 && (chcr & 0x40) && b_hdr && kh1_dma_quiet && kh1_host_trace < 3 &&
         !kh1_host_texdump && (!kh1_dma_after_send || !kh1_dma_after_send_reads)) { /* stage 6: natbsend */
