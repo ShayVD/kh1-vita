@@ -76,6 +76,11 @@ To add a key:
    A new subsystem is a new `keys_<name>.c` with its function declared in `keys.h` and listed in main.c's
    `key_tables`; `tools/vita/build.py` compiles every file in `host/vita/keys/`.
 
+A key's watchdog lines live in its subsystem's file too: `kh1_keys_<subsystem>_log_window(PART)`, which main.c's
+watchdog calls every 2 s at the place each part had in the watchdog, so the log keeps its order. A new line of a
+subsystem's key goes in its part (or a new `case` with a call at its place in the watchdog). Lines that read main.c's
+own state (the window's header, the thread and sound lines, the frame parts) stay in main.c.
+
 `python3 tools/vita/keydump.py` dumps every key's name, handler, the default of each variable it sets, the usage
 entries and the log formats from main.c and these files, sorted, so a dump before and after a move of keys between
 files is byte-identical; it fails when a key has two different handlers or an exact key would be taken by a prefix
