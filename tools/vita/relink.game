@@ -1,0 +1,18 @@
+# kh1-vita's settings for Encore's targets/vita/tools/relink.py (its relink.game.example has every key;
+# targets/vita/docs/relink.md). A worker checks its change on Vita3K against the last batch build's objects:
+#   buildlock "python3 $KIT/targets/vita/tools/relink.py run --from $MAIN/build/work"
+# (the batch worktree's build/ is a link to $MAIN/build, so $MAIN/build/work is always the last batch build).
+# The relinked VPK is build/work/vita/kh1-decomp.vpk in the worker's checkout; exit 3: the change needs make vpk.
+RELINK_OUT=build/work
+RELINK_ELF=vita/kh1.elf
+RELINK_EBOOT=vita/eboot.bin
+RELINK_VPK=vita/kh1-decomp.vpk
+# the rest of tools/ (the hardware and Vita3K runners, analysis scripts) is not read by the build
+RELINK_IGNORE='\.md$|^(docs|autopilot|tests|tools)/|^(README|LICENSE|VERSION)'
+# RELINK_FULL wins over RELINK_IGNORE. The build's own scripts (tools/vita/build.py and what it imports or runs),
+# its tables, and the headers it forces in with -include (the #include scan cannot see those)
+RELINK_FULL='^(Makefile|kh1\.ld|kh1\.toml|scripts/|third_party/)|^tools/(host|vu|ovl|shift)/|^tools/[^/]+\.py$|^tools/vita/(build|datamap|returncheck)\.py$|\.tsv$|(^|/)(ovl\.h|platform/ovlsdk\.h|platform/vu0inl\.h)$'
+RELINK_SHARED='^(en\.iso|vitasdk/)'
+
+relink_built_rev() { python3 "$(dirname "$RELINK_GAME")/relink_kh1.py" "$1" /dev/null --built-rev; }
+relink_build() { python3 -u "$(dirname "$RELINK_GAME")/relink_kh1.py" "$1" "$2"; }
