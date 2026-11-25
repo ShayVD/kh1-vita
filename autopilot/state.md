@@ -9,7 +9,28 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 324,
+      "attempt": 1,
+      "agent": "aba246e322a5982bb",
+      "branch": "feat/324-gs-worker-hand-native-ops-to-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-324",
+      "target": "vita",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/null/pipes.c",
+        "host/null/gsregs.c",
+        "host/null/gsqueue.c",
+        "docs/gs-frame-op.md",
+        "host/vita/keys/keys_gs.c",
+        "host/vita/keys/keys.h"
+      ],
+      "started_at": "2026-11-25T12:31:44Z",
+      "last_commit_at": "2026-11-25T15:13:34Z",
+      "reported": false
+    }
+  ],
   "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
   "hardware_runs": [
     {
@@ -453,6 +474,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-25T11:05Z",
       "decision": "Owner: yes, run runtime/hw-0.8.287/run.sh (10 runs, VPK 0.8.287)"
+    },
+    {
+      "at": "2026-11-25T13:37Z",
+      "decision": "Owner: yes, fetch the #293 Gummi flight pictures from the Vita (hw_ftp.py get, read-only); fetched 12 PPMs into runtime/hw-0.8.287/shots/"
     }
   ],
   "attempts": {
@@ -554,7 +579,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "feat/autopilot-phase7-batches71-74",
       "commit": "6627a6bd",
       "pr": 350,
-      "merged_at": null
+      "merged_at": "2026-11-25T11:18:26Z"
     }
   ]
 }
