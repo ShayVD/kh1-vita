@@ -522,8 +522,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op",
     "kit hw_mock.py never rotates kh1.log.N by logkeep=, so kh1-vita hw_game_test.sh only guards #212 through the config.txt check (#224)",
     "worker brief: perl -e alarm ... testlock <cmd> execs nothing (testlock is a shell function); put the alarm inside: testlock \"perl -e ... make test\" (#239)",
-    "VPK_PC_MAX 32 is too small for a phase-7 counter set (kh1 has 48); kh1-vita raised its vendored copy to 64 (#310) - raise it in Encore targets/vita/runtime/perfcount and re-vendor",
-    "2026-11-25 #342: a worker's own Vita check can relink against the last batch build's objects (clone build/work, recompile only touched files, rerun build.py's map/link/package) in minutes instead of a ~2 h make vpk. Candidate kit tool for the phase-7 retro."
+    "worker relink against the last batch build: kit tool candidate, carried in ShayVD/encore#90 body"
   ],
   "targets": {
     "vita": {
@@ -540,6 +539,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "lanes": [
     5
+  ],
+  "published": [
+    {
+      "branch": "feat/autopilot-phase7-batches71-74",
+      "commit": "b7f3b484",
+      "pr": 350,
+      "merged_at": null
+    }
   ]
 }
 ```
@@ -688,3 +695,4 @@ continue.
 - 2026-11-24 19:37 vita 7: #310 reported (48 counters; needs VPK_PC_MAX 64); applied to vendored kit header (notes_kit for the retro); gated PASS into batch 73. #342 waits for batch 73 (main.c). #316 #312 running. Vita3K: none.
 - 2026-11-24 20:15 vita 7: Encore session's request (owner approved after encore#87 merged): perf_candidates #322 #311 #313 #328 now needs=hardware, status=queued (hw-queue: 4 of 10); label hw-ab created. #312 patch applied (main.c, null/main.c), gating. Filed #344. Vita3K: none.
 - 2026-11-24 20:17 vita 7: #312 gated PASS into batch 73 (#310 #312). #316 running; batch tests when it reports. Vita3K: none.
+2026-11-25T08:52Z retro 7 (interim): +4 entries, 0 bumped, 0 signatures, branch retro/kh1-vita-phase-7 (ShayVD/encore#90); main PR #350 (batches 71-74)
