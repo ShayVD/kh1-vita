@@ -11,24 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 319,
-      "attempt": 1,
-      "agent": "a89c91ff634f1e487",
-      "branch": "feat/319-gummi-draw-batches-from-gpu-meshes-at",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-319",
-      "target": "vita",
-      "files": [
-        "host/null/dmawalk.c",
-        "host/port/vu1_draw.h",
-        "host/port/natdraw.c",
-        "host/port/shadergen.c",
-        "docs/gummi-flight-profile.md"
-      ],
-      "started_at": "2026-11-25T04:43:32Z",
-      "last_commit_at": "2026-11-25T06:51:44Z",
-      "reported": false
-    },
-    {
       "issue": 329,
       "attempt": 1,
       "agent": "a958571e06bdb5415",
@@ -44,6 +26,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "started_at": "2026-11-25T07:11:46Z",
       "last_commit_at": "2026-11-25T07:11:46Z",
+      "reported": false
+    },
+    {
+      "issue": 349,
+      "attempt": 1,
+      "agent": "a5c30417444b9c682",
+      "branch": "chore/349-gumcall-let-the-vita-config-reader-take",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-349",
+      "target": "vita",
+      "files": [
+        "host/vita/keys/keys_dma.c",
+        "host/vita/keys/keys.h"
+      ],
+      "started_at": "2026-11-25T08:07:11Z",
+      "last_commit_at": "2026-11-25T08:07:11Z",
       "reported": false
     }
   ],
@@ -275,6 +272,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "read": "game thread ms a window, gs worker ms, pictures/s",
       "status": "queued",
       "needs": "hardware"
+    },
+    {
+      "issue": 319,
+      "what": "gumcall=3 Gummi read and draw at the call",
+      "ab": "gummi flight, gumcall=3 vs 1 (needs #293's route and the reader widened)",
+      "read": "game thread ms a window, pictures/s",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -455,7 +460,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 75,
+    "lane": 7,
+    "branch": "batch/75",
+    "base": "4608476792c36d57662baa48969a2394658c0a5d",
+    "issues": [
+      319
+    ],
+    "merges": [
+      "ead38a7c09daddb2a95cd77334d8a9d5320a24e9"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
