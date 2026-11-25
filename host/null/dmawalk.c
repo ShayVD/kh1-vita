@@ -2501,9 +2501,25 @@ static void bc_check_post(u32 tadr, int one) {
  * held unpacks: all that later runs read); the two passes' hand-overs too, as a diagnostic.  kh1_dma_gc_n: [0] chains replayed,
  * [1] recorded, [2] not recordable, [3] records found changed, [4] check mode: compared, [5] the walk's calls into VIF1
  * differ from the record's, [6] the VIF1 / VU1 state after it differs, [7] the codes replayed, [8] check mode: the dry
- * replay's hand-overs differ from the walk's (a diagnostic, gc_check_end), [9] times the records' pools were full */
-int kh1_dma_gumcall = 1;
-u32 kh1_dma_gc_n[10];
+ * replay's hand-overs differ from the walk's (a diagnostic, gc_check_end), [9] times the records' pools were full.
+ * #319 (docs/gummi-flight-profile.md "#319"): 3, the default, draws the batches at the call with no walk at all.  A
+ * chain with no record (or a changed one) is read at its CALL instead of walked: gc_read goes over its tags and VIF
+ * codes as the walk would (vif_word / vif_block's rules for the codes and their data's lengths, the tags' upper words
+ * with TTE) without handing anything on, makes the record the walk would have made (the same calls, counts and STCYCL
+ * after it), and the record is replayed at once.  A chain it cannot read (a DIRECT, a code that is not one, more
+ * than GC_OPS calls, data still owed at the RET) is walked and recorded as before.  And every replay is
+ * vu1_draw.h kh1_vif1_gc_draw: kh1_vif1_gc_play's calls with each Gummi batch's MSCNT taken straight to nd_gum, which
+ * draws it from its natgummivb entry (the GPU mesh), without VIF1's code dispatch or a VU1 run.  1 is #280 / #295's
+ * path (records walked, replays through kh1_vif1_code: the A/B switch); 4 is the check mode: a chain read at the call
+ * is walked and recorded as with 1 as well, the two records compared (kh1_dma_gd_n[2] / [3]); and each replay made
+ * dry from the same state both ways, with kh1_vif1_gc_draw and with kh1_vif1_gc_play (their hand-overs kept, natvb's
+ * cache and gumhome's homes left alone by both, VIF1 / VU1 put back after each), the two passes' hand-overs and the
+ * whole VIF1 / VU1 state after them compared ([4] - [6]), then made for real with kh1_vif1_gc_play.
+ * kh1_dma_gd_n: [0] records read at the call (no walk), [1] chains gc_read could not read (walked), [2] check mode:
+ * records read and walked, [3] of them differ, [4] check mode: replays made both ways, [5] their hand-overs differ,
+ * [6] the VIF1 / VU1 state after them differs, [7] replays with the batches drawn at the call */
+int kh1_dma_gumcall = 3;
+u32 kh1_dma_gc_n[10], kh1_dma_gd_n[8];
 /* #295 (config.txt gumfast=N, host KH1_HOST_GUMFAST): gumcall stage 2.  A replay's calls into VIF1 made in one call,
  * vu1.c kh1_vif1_gc_play (each held unpack handed over there without its run of calls, the parts of the hold test that
  * cannot change inside the chain taken once a batch), and a known record's code words compared one frame in N by
@@ -2529,6 +2545,8 @@ u32 kh1_dma_gf_n[5];
 #define GF_CHECKN 8u
 /* (weak: the host tests link dmawalk.c with tests/host/vu1_none.c, which has no such call: the replay call by call) */
 extern u32 kh1_vif1_gc_play(const u32 (*o)[3], u32 n, void (*mark)(void), u32 slot, u32 uid, int chk) __attribute__((weak));
+/* #319 (gumcall=3): the same with the Gummi batches drawn at the call (vu1_draw.h; weak for the same reason) */
+extern u32 kh1_vif1_gc_draw(const u32 (*o)[3], u32 n, void (*mark)(void), u32 slot, u32 uid, int chk) __attribute__((weak));
 extern u32 kh1_room_changes __attribute__((weak));
 extern unsigned int kh1_host_cd_reads __attribute__((weak));
 #define GC_N 2048 /* (1024 sets of two) */
@@ -2611,14 +2629,18 @@ static int gc_same(GcRec *e, u32 (*tags)[2], u32 i, u32 n, const VifStream *v) {
     return same;
 }
 static void gc_mark(void) { kh1_gsq_put(w_path1, 0, 0, 0, 0); } /* (a code's PATH1 mark, as vif_word puts it) */
+static int gd_old; /* (#319, gumcall=4's gd_check: this dry pass is kh1_vif1_gc_play's) */
 static void gc_play(const GcRec *e, VifStream *v, u32 *tte_hi, int dry) {
     u32 k;
     if (GF_N && kh1_vif1_gc_play) { /* #295: the calls made in one call (bit 16: and the batches' slots on the record) */
         int on = (kh1_dma_gumfast & 16) && !dry;
-        u32 fed = kh1_vif1_gc_play((const u32(*)[3])gc_opp[e->o0], e->nop, dry ? 0 : gc_mark, (u32)(e - gc_t),
-                                   on ? e->uid : 0, on && (kh1_dma_gumfast & 64));
+        /* #319: gumcall=3 draws the batches at the call; gumcall=4 does in its dry pass, the old path being the reference */
+        int at = kh1_vif1_gc_draw && !gd_old && (kh1_dma_gumcall == 3 || (kh1_dma_gumcall == 4 && dry));
+        u32 fed = (at ? kh1_vif1_gc_draw : kh1_vif1_gc_play)((const u32(*)[3])gc_opp[e->o0], e->nop, dry ? 0 : gc_mark,
+                                                             (u32)(e - gc_t), on ? e->uid : 0, on && (kh1_dma_gumfast & 64));
         if (!dry) kh1_dma_feed_words += fed;
         kh1_dma_gf_n[4]++;
+        if (at && !dry) kh1_dma_gd_n[7]++;
     } else
     for (k = 0; k < e->nop; k++) {
         const u32 *o = gc_opp[e->o0 + k];
@@ -2648,11 +2670,15 @@ static void gc_play(const GcRec *e, VifStream *v, u32 *tte_hi, int dry) {
     kh1_dma_gc_n[7] += e->ncode;
 }
 /* the record's end, after the walk of its last tag */
-static void gc_rec_end(VifStream *v, u32 tte_hi) {
+static void rd_check(int walked, VifStream *v, u32 tte_hi);
+static int rd_chk; /* #319 (gumcall=4): this record's chain read at the call too (rd_*), the walk's record to compare */
+static void gc_rec_end(VifStream *v, u32 tte_hi, int read) {
     GcRec *e = gc_cur;
     u32 k;
     gc_recording = 0;
     gc_cur = 0;
+    if (rd_chk) rd_check(!(gc_rbad || v->direct != gc_v0[4] || v->bad != gc_v0[5] || v->need || v->pad || v->in_direct ||
+                           v->nq), v, tte_hi);
     if (gc_rbad || v->direct != gc_v0[4] || v->bad != gc_v0[5] || v->need || v->pad || v->in_direct || v->nq) {
         e->ntag = 0;
         kh1_dma_gc_n[2]++;
@@ -2685,7 +2711,119 @@ static void gc_rec_end(VifStream *v, u32 tte_hi) {
     e->blocks = v->blocks - gc_v0[2];
     e->mid = v->mid - gc_v0[3];
     e->tte_hi = tte_hi - gc_v0[6];
-    kh1_dma_gc_n[1]++;
+    if (read) kh1_dma_gd_n[0]++;
+    else kh1_dma_gc_n[1]++;
+}
+/* #319 (gumcall=3): a CALLed chain's tags i .. j read without the walk.  rd_word and rd_block are vif_word and
+ * vif_block for VIF1 with the record being made and nothing handed on: the same codes (each with its PATH1 mark), the
+ * same data words by themselves and runs of them, the same counts, STCYCL and place in the qword after it.  They give 0
+ * for what the walk would do more with: a DIRECT (its PATH2 packets), a word that is not a VIF code */
+static u32 rd_op[GC_OPS][3], rd_n, rd_bad, rd_t[GC_TAGS][5], rd_ntag, rd_tte, rd_v[7];
+static VifStream rd_s;
+static void rd_put(u32 kind, u32 a, u32 b) {
+    if (rd_n >= GC_OPS) {
+        rd_bad = 1;
+        return;
+    }
+    rd_op[rd_n][0] = kind;
+    rd_op[rd_n][1] = a;
+    rd_op[rd_n++][2] = b;
+}
+static int rd_word(VifStream *s, u32 w, u32 addr) {
+    u32 cmd = w >> 24 & 0x7F, imm = w & 0xFFFF, num = w >> 16 & 0xFF, n;
+    s->pos = (s->pos + 1) & 3;
+    if (s->pad || s->in_direct) return 0;
+    if (s->need) {
+        s->need--;
+        rd_put(2, addr, 0);
+        return 1;
+    }
+    s->codes++;
+    rd_put(cmd == 0x14 || cmd == 0x15 || cmd == 0x17 ? 1u | 0x100u : 1u, addr, w); /* (gc_code's; ra_nomark is 0 here) */
+    switch (cmd) {
+    case 0x14: case 0x15: case 0x17:
+    case 0x00: case 0x02: case 0x03: case 0x04: case 0x05: case 0x06: case 0x07:
+    case 0x10: case 0x11: case 0x13:
+        return 1;
+    case 0x01:
+        s->cl = imm & 0xFF;
+        s->wl = imm >> 8 & 0xFF;
+        return 1;
+    case 0x20: s->need = 1; return 1;
+    case 0x30: case 0x31: s->need = 4; return 1;
+    case 0x4A: s->need = (num ? num : 256) * 2; return 1;
+    case 0x50: case 0x51: return 0;
+    }
+    if ((cmd & 0x60) == 0x60 && (n = vif_unpack_words(s, cmd, num ? num : 256)) != ~0u) {
+        s->unpacks++;
+        s->need = n;
+        return 1;
+    }
+    return 0;
+}
+static int rd_block(VifStream *s, const u32 *q, u32 n, u32 addr) {
+    u32 i;
+    if (!n) return 1;
+    s->blocks++;
+    if (s->need || s->pad) s->mid++;
+    for (i = 0; i < n * 4;) {
+        if (s->need && !s->pad && !s->in_direct) {
+            u32 k = n * 4 - i < s->need ? n * 4 - i : s->need;
+            rd_put(3, (u32)(unsigned long)(q + i), k);
+            s->need -= k;
+            s->pos = (s->pos + k) & 3;
+            i += k;
+            continue;
+        }
+        if (!rd_word(s, q[i], addr + i * 4)) return 0;
+        i++;
+    }
+    return 1;
+}
+/* tags i .. j (the RET) read from the stream's state v: 1 when the record is made in rd_* (rd_s the stream after it) */
+static int gc_read(u32 (*tags)[2], u32 i, u32 j, u32 ntags, const VifStream *v, int tte, u32 tte_hi) {
+    u32 k;
+    rd_s = *v;
+    rd_n = rd_bad = 0;
+    rd_tte = tte_hi;
+    rd_ntag = j - i + 1;
+    rd_v[0] = v->codes;
+    rd_v[1] = v->unpacks;
+    rd_v[2] = v->blocks;
+    rd_v[3] = v->mid;
+    rd_v[4] = v->direct;
+    rd_v[5] = v->bad;
+    rd_v[6] = tte_hi;
+    if (ng_rec || ak_shape >= 0) return 0;
+    for (k = i; k <= j; k++) {
+        const u32 *t = (const u32 *)(unsigned long)tags[k][0];
+        u32 id = tags[k][1], qwc = t[0] & 0xFFFF, data = (id == 0 || id == 3 || id == 4) ? t[1] : tags[k][0] + 16;
+        if (ntags == 6 && k == 4) return 0; /* (the walk's natfar test looks at such a tag: walked) */
+        rd_t[k - i][0] = tags[k][0];
+        memcpy(rd_t[k - i] + 1, t, 16);
+        if (tte && (t[2] || t[3])) rd_tte++;
+        if (tte) {
+            rd_s.pos = 2;
+            if (!rd_word(&rd_s, t[2], tags[k][0] + 8) || !rd_word(&rd_s, t[3], tags[k][0] + 12)) return 0;
+        }
+        rd_s.pos = 0;
+        if (!rd_block(&rd_s, (const u32 *)(unsigned long)data, qwc, data)) return 0;
+    }
+    return !rd_bad && !rd_s.need && !rd_s.pad && !rd_s.in_direct && !rd_s.nq;
+}
+/* gumcall=4: the chain read at the call (rd_*) against the walk's record of it (gc_rop / gc_rn, the stream v after the
+ * walk); walked 0 when the walk could not record it */
+static void rd_check(int walked, VifStream *v, u32 tte_hi) {
+    int same = walked && rd_n == gc_rn && !memcmp(rd_op, gc_rop, rd_n * sizeof rd_op[0]) && rd_s.cl == v->cl &&
+               rd_s.wl == v->wl && rd_s.pos == v->pos && rd_s.codes - rd_v[0] == v->codes - gc_v0[0] &&
+               rd_s.unpacks - rd_v[1] == v->unpacks - gc_v0[1] && rd_s.blocks - rd_v[2] == v->blocks - gc_v0[2] &&
+               rd_s.mid - rd_v[3] == v->mid - gc_v0[3] && rd_tte - rd_v[6] == tte_hi - gc_v0[6] &&
+               !memcmp(rd_t, gc_rt, rd_ntag * sizeof rd_t[0]);
+    rd_chk = 0;
+    kh1_dma_gd_n[2]++;
+    if (!same && kh1_dma_gd_n[3]++ < 8)
+        printf("kh1-host: gumcall=4: the CALLed chain read at %08x differs from its walk's record (frame %lu): %u / %u "
+               "calls%s\n", rd_t[0][0], kh1_host_frame(), rd_n, gc_rn, walked ? "" : "; the walk could not record it");
 }
 /* gumcall=2: the walk's pass against the record and the dry replay.  The calls the walk made into VIF1 (recorded on the
  * way as for a record) against the record's, with the walk's counts and STCYCL after it: what the replay rests on.  The
@@ -2728,10 +2866,82 @@ static void gc_check_end(VifStream *v, u32 tte_hi) {
 }
 /* at tag i, the first of a CALLed chain (the tag before it a CALL): the index of its RET when it was replayed, else -1
  * (walked: recorded on the way, or the check mode's walk) */
-static int gc_call(u32 (*tags)[2], u32 i, u32 n, VifStream *v, u32 *tte_hi) {
+int atexit(void (*)(void));
+extern u32 kh1_vu1_gd_n[3] __attribute__((weak)); /* (vu1_draw.h: the batches started at the call) */
+static void gd_report(void) {
+    const u32 *d = kh1_dma_gd_n, *b = kh1_vu1_gd_n;
+    printf("kh1-host: gumcall=%d (#319): %u records read at the call (not walked), %u chains not readable (walked); %u "
+           "replays with the batches drawn at the call (%u Gummi batches started at the call, %u of them handed to their "
+           "program, %u MSCNTs through VIF1's code switch); check mode: %u records read and walked, %u differ; %u replays "
+           "made both ways, %u hand-overs differ, %u states after them differ\n", kh1_dma_gumcall, d[0], d[1], d[7],
+           b ? b[0] : 0, b ? b[1] : 0, b ? b[2] : 0, d[2], d[3], d[4], d[5], d[6]);
+}
+/* gumcall=4: a replay drawn at the call (dry, its hand-overs kept) and then made by kh1_vif1_gc_play for real, the two
+ * compared as gumcall=2's passes are */
+static void gd_dry(const GcRec *e, VifStream *v, u32 *tte_hi, int side) {
+    u32 hd = kh1_vu1_hand_dig, hn = kh1_vu1_hand_n; /* (KH1_HOST_HANDDIG's digest: the real pass makes it) */
+    bc_seq0 = kh1_natvb_seq;
+    kh1_natvb_dry = 1;
+    bc_side = side;
+    gd_old = side;
+    gc_play(e, v, tte_hi, 1);
+    gd_old = 0;
+    kh1_natvb_dry = 0;
+    kh1_natvb_seq = bc_seq0;
+    kh1_vu1_hand_dig = hd;
+    kh1_vu1_hand_n = hn;
+}
+/* gumcall=4: a replay made dry both ways from the same state (drawn at the call, then kh1_vif1_gc_play's; natvb's
+ * cache and gumhome's homes left alone by both, so their hand-overs compare), the two passes' hand-overs and the whole
+ * VIF1 / VU1 state after them compared; then made for real by kh1_vif1_gc_play */
+static void gd_check(const GcRec *e, VifStream *v, u32 *tte_hi) {
+    u32 k = 0;
+    const char *s;
+    int hand;
+    bc_draw = kh1_vu1_draw;
+    bc_kick = kh1_vu1_kick;
+    bc_room = kh1_vu1_draw_room;
+    bc_p13get = kh1_vu1_p13_get;
+    bc_capn[0] = bc_capn[1] = bc_capbig[0] = bc_capbig[1] = 0;
+    kh1_vu1_draw = bc_draw_a; /* (each pass's hand-overs kept on its side, nothing handed on) */
+    kh1_vu1_kick = bc_kick_a;
+    kh1_vu1_draw_room = 0;
+    kh1_vu1_p13_get = 0;
+    kh1_vif1_keep(0);
+    gd_dry(e, v, tte_hi, 0); /* (drawn at the call) */
+    kh1_vif1_keep(1);
+    kh1_vif1_back(0);
+    gd_dry(e, v, tte_hi, 1); /* (kh1_vif1_gc_play's) */
+    s = kh1_vif1_differs(1);
+    kh1_vif1_back(0);
+    kh1_vu1_draw = bc_draw;
+    kh1_vu1_kick = bc_kick;
+    kh1_vu1_draw_room = bc_room;
+    kh1_vu1_p13_get = bc_p13get;
+    gc_play(e, v, tte_hi, 0); /* (for real: kh1_vif1_gc_play) */
+    kh1_dma_gd_n[4]++;
+    if (s && kh1_dma_gd_n[6]++ < 8)
+        printf("kh1-host: gumcall=4: the CALLed chain at %08x drawn at the call leaves another state (frame %lu): %s\n",
+               e->a, kh1_host_frame(), s);
+    if (bc_capbig[0] || bc_capbig[1]) return;
+    hand = bc_capn[0] != bc_capn[1] || memcmp(bc_cap[0], bc_cap[1], bc_capn[0] * 16);
+    if (hand && kh1_dma_gd_n[5]++ < 8) {
+        while (k < bc_capn[0] && k < bc_capn[1] && !memcmp(bc_cap[0][k], bc_cap[1][k], 16)) k++;
+        printf("kh1-host: gumcall=4: the hand-overs of the CALLed chain at %08x drawn at the call differ from its replay's "
+               "(frame %lu): %u / %u qwords, the first at qword %u\n", e->a, kh1_host_frame(), bc_capn[0], bc_capn[1], k);
+    }
+}
+static int gc_call(u32 (*tags)[2], u32 i, u32 n, VifStream *v, u32 *tte_hi, int tte) {
     u32 j, a = tags[i][0], hd, hn;
-    int found;
+    int found, rd = 0;
     GcRec *e;
+    static int reported;
+    if (kh1_dma_gumcall >= 3 && !reported) {
+        reported = 1;
+#ifndef __vita__
+        atexit(gd_report);
+#endif
+    }
     if (v->need || v->pad || v->in_direct || v->nq || ra_nomark || ak_shape >= 0 || tags[i][1] == 6) return -1;
     for (j = i; j < n && j - i < GC_TAGS && tags[j][1] != 6; j++) /* (a lone RET, the per-frame matrices and the like,
                                                                    * is walked: little to save, and a new one a frame) */
@@ -2739,6 +2949,10 @@ static int gc_call(u32 (*tags)[2], u32 i, u32 n, VifStream *v, u32 *tte_hi) {
     if (j >= n || tags[j][1] != 6 || !kh1_vu1_gumlive()) return -1;
     e = gc_slot(a, &found);
     if (found && gc_same(e, tags, i, n, v)) {
+        if (kh1_dma_gumcall == 4 && GF_N && kh1_vif1_gc_play && kh1_vif1_gc_draw) { /* #319: the check mode */
+            gd_check(e, v, tte_hi);
+            return (int)(i + e->ntag - 1);
+        }
         if (kh1_dma_gumcall != 2) {
             gc_play(e, v, tte_hi, 0);
             return (int)(i + e->ntag - 1);
@@ -2784,6 +2998,14 @@ static int gc_call(u32 (*tags)[2], u32 i, u32 n, VifStream *v, u32 *tte_hi) {
         return -1;
     }
     if (found) kh1_dma_gc_n[3]++;
+    if (kh1_dma_gumcall >= 3) { /* #319: read at the call (3: and replayed; 4: walked and recorded as well, compared) */
+        rd = gc_read(tags, i, j, n, v, tte, *tte_hi);
+        if (!rd) kh1_dma_gd_n[1]++;
+        else if (kh1_dma_gumcall == 4) {
+            rd_chk = 1;
+            rd = 0;
+        }
+    }
     e->vol = found; /* (#295: a chain recorded again has its code words compared every time) */
     e->uid = ++gc_uid ? gc_uid : ++gc_uid; /* (#295: never 0, which is no record) */
     e->ok = 0;
@@ -2806,6 +3028,14 @@ static int gc_call(u32 (*tags)[2], u32 i, u32 n, VifStream *v, u32 *tte_hi) {
     gc_v0[6] = *tte_hi;
     gc_rn = gc_rbad = 0;
     gc_cur = e;
+    if (rd) { /* #319: the record made from the reading, then replayed (drawn at the call) */
+        memcpy(gc_rop, rd_op, rd_n * sizeof rd_op[0]);
+        gc_rn = rd_n;
+        gc_rec_end(&rd_s, rd_tte, 1);
+        if (!e->ntag) return -1; /* (not kept after all: walked, not recorded) */
+        gc_play(e, v, tte_hi, 0);
+        return (int)(i + e->ntag - 1);
+    }
     gc_recording = 1;
     return -1;
 }
@@ -3888,10 +4118,10 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             u32 id = tags[i][1], qwc = t[0] & 0xFFFF;
             u32 data = (id == 0 || id == 3 || id == 4) ? t[1] : tags[i][0] + 16;
             if (gc_on) { /* #280 (gumcall): a Gummi batch's CALLed chain replayed from its record, or recorded */
-                if (gc_cur && (u32)i > gc_j) gc_rec_end(&v, tte_hi);
+                if (gc_cur && (u32)i > gc_j) gc_rec_end(&v, tte_hi, 0);
                 if (gc_chk && (u32)i > gc_j) gc_check_end(&v, tte_hi);
                 if (!gc_cur && !gc_chk && i > 0 && tags[i - 1][1] == 5) {
-                    int r = gc_call(tags, (u32)i, ntags, &v, &tte_hi);
+                    int r = gc_call(tags, (u32)i, ntags, &v, &tte_hi, tte);
                     if (r >= 0) {
                         i = r;
                         continue;
@@ -4031,7 +4261,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 }
             }
         }
-        if (gc_cur) gc_rec_end(&v, tte_hi); /* (#280: a CALLed chain whose RET was the last tag) */
+        if (gc_cur) gc_rec_end(&v, tte_hi, 0); /* (#280: a CALLed chain whose RET was the last tag) */
         if (gc_chk) gc_check_end(&v, tte_hi);
         if (grid_kind >= 0) kh1_natgrid_flush(); /* 0.0.44: the chain's held cells, grouped by texture state (0.0.59: P2 / P3's run) */
         if (nm_drew && nm_tail.last_native) { /* (natmap: the chain's last cell was drawn from the room; leave what walking
