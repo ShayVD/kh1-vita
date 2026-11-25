@@ -2865,12 +2865,14 @@ static void gc_check_end(VifStream *v, u32 tte_hi) {
 /* at tag i, the first of a CALLed chain (the tag before it a CALL): the index of its RET when it was replayed, else -1
  * (walked: recorded on the way, or the check mode's walk) */
 int atexit(void (*)(void));
+extern u32 kh1_vu1_gd_n[3] __attribute__((weak)); /* (vu1_draw.h: the batches started at the call) */
 static void gd_report(void) {
-    const u32 *d = kh1_dma_gd_n;
+    const u32 *d = kh1_dma_gd_n, *b = kh1_vu1_gd_n;
     printf("kh1-host: gumcall=%d (#319): %u records read at the call (not walked), %u chains not readable (walked); %u "
-           "replays with the batches drawn at the call; check mode: %u records read and walked, %u differ; %u replays "
-           "made both ways, %u hand-overs differ, %u states after them differ\n", kh1_dma_gumcall, d[0], d[1], d[7], d[2],
-           d[3], d[4], d[5], d[6]);
+           "replays with the batches drawn at the call (%u Gummi batches started at the call, %u of them handed to their "
+           "program, %u MSCNTs through VIF1's code switch); check mode: %u records read and walked, %u differ; %u replays "
+           "made both ways, %u hand-overs differ, %u states after them differ\n", kh1_dma_gumcall, d[0], d[1], d[7],
+           b ? b[0] : 0, b ? b[1] : 0, b ? b[2] : 0, d[2], d[3], d[4], d[5], d[6]);
 }
 /* gumcall=4: a replay drawn at the call (dry, its hand-overs kept) and then made by kh1_vif1_gc_play for real, the two
  * compared as gumcall=2's passes are */
