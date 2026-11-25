@@ -212,3 +212,64 @@ In the log:
 
 For an A/B on the same route, `snapchunk=0` should reproduce the failure at the room load if the heap is as
 fragmented as in 0.0.170. `snapchunk=2` runs the check: "changed" must stay 0.
+
+## The frame copy only where it is read (`snapoff=`, #329, on by default)
+
+### Why
+
+Each frame op that stored to GS memory took a copy of every page stored to (`kh1_gsmem_snap_take_into`), so the GPU
+thread could read GS memory as the frame left it while the GS worker went on. The console's 0.8.282 runs put that copy
+at 38-106 ms a window on the worker, 510-1,440 pages (`docs/emulation-map.md` section 3c), plus the worker's wait for
+the GPU thread's last frame before each copy (single copy, the Vita's default: the copy is written only once the frame
+that read it has ended).
+
+After #328 (`gsreadsrc=1`) the readers of the copy on the GPU thread are few. `host/vita/vitagl.c` (and `gxm.c`) read
+GS memory's copy in two places only:
+
+| reader | when | which pages |
+| --- | --- | --- |
+| uploads into targets (`pend_add` -> `pend_write`, `pend_src`, upstamp's ids, pendunder) | a `KH1_GXM_TARGET_UPLOAD` or a `KH1_GXM_BLIT` with no source target; written then or lazily later (`pendlazy`) | the upload's rectangle, inside a recorder target's pages (cmdbuf.c `tgt_at`) |
+| loose textures (`loose_texture`, `loose_part`, `gs_tex_stamp`) | a draw whose texture the texture cache did not keep (slot -1) | the texture's (TEX0) |
+
+Everything else the GPU frame reads is not GS memory: the texture cache's texels and palettes (`snap_texels`, kept),
+the targets' own GPU memory (CLUT readbacks, blits between targets, samples of a target). On the console (0.8.284) the
+copy's readers read 0 blocks in most windows of the dc courtyard route and in Traverse Town's event, and thousands a
+window in tt walk, di3 and dj (uploads into targets).
+
+### What changed
+
+`host/null/gsmem.c` and `host/null/pipes.c`, config.txt `snapoff=` (host `KH1_HOST_SNAPOFF`):
+
+- **The wanted pages** (`snap_want`, 512 flags, never cleared). The GS worker marks them as it hands the recorder what
+  makes a reader read: `pipes.c` `on_xfer` marks every upload's or local copy's destination rectangle whose pages lie
+  in a recorder target's range (the targets' page ranges are taken from the recorder at each frame op,
+  `snap_targets`, exactly as `tgt_at` reads them); `tex_lookup` marks a loose texture's pages.
+- **The take** copies only the wanted pages among those stored to. A page not wanted stays marked (`dirty_pg`, the other
+  copy's `snap_pend`) and is "left out" of that copy (`snap_left[k]`): its bytes there are older than the take. Its
+  source notes (snapsrc) are dropped, and a block waiting in a source on such a page is not noted, so no reader can
+  decode a source the page no longer holds. A page left out is copied by the first take after it is wanted.
+- **No take at all** when nothing a reader can read changed (`kh1_gsmem_snap_need`: a wanted page stored to, still to
+  come from the other copy or left out before, or a waiting block on a wanted page the copy does not note where it now
+  is). The frame op then reads the copy the last take wrote, and the GS worker does not wait for the GPU thread. The
+  texels' and palettes' copies are unchanged: a frame that decoded or filled an entry still copies those.
+- **The take's GS memory half** (`take_flush`: the signatures' stores, the waiting blocks' ageing) is split from the
+  copy and runs at the same frame ops as before #329, the ones that stored to GS memory (`kh1_gsmem_snap_changed`, the
+  question `kh1_gsmem_snap_same` asked), copy or not. So a block waiting in its source is stored after the same number
+  of frame ops as before, and GS memory is the same.
+- **Readers that reach a page left out are counted** (`kh1_gsmem_snap_stale`: in `kh1_gsmem_snap_block`,
+  `_read_block`, `_read_rect`, `_tex_ver`, `_tex_stamp`) and that page is wanted from then on, so a reader the marks
+  missed costs one stale read, not a stale page for the rest of the run. 0 means the wanted pages held every page read.
+
+Switches:
+
+- `snapoff=1`, the default when `gsreadsrc` is on (`host/vita/main.c` sets it after the config; the host takes 1).
+- `snapoff=0`, the default when `gsreadsrc=0`: every stored page copied at every frame op that stored one, as before.
+- `snapoff=2`: every upload's pages wanted, a target's or not (a wider set, for comparisons).
+
+The Vita's watchdog adds a line after `gpu thread:` (`host/vita/keys/keys_gs.c` case 20):
+
+    kh1-vita: snapoff=1: the frame copy took N pages and left out L; S of F frame ops without a take; the copy read R
+    times, T on a page left out; U of X uploads into targets' pages, W pages wanted
+
+`N` is also perfcount's `gs.snap.pages`. The host prints the same counts at the end of a run
+(`kh1-host: snapoff=...`) and, with `KH1_HOST_SNAPLOG=N`, every N GS worker frames.
