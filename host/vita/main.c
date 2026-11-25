@@ -4,7 +4,8 @@
  * VPK) and writes a log there.
  *
  *   ux0:data/kh1/kh1.iso      the user's disc image (2048-byte .iso, or a raw .bin as kh1.bin)
- *   ux0:data/kh1/config.txt   optional "key=value" lines:
+ *   ux0:data/kh1/config.txt   optional "key=value" lines; the keys below set main.c's own state, the
+ *                             subsystems' keys are listed in their files under host/vita/keys/ (keys.h):
  *       iso=PATH              another image path
  *       title=N               at the title overlay's entry call ask for game state N (2: a new
  *                             game, Dive to the Heart; -1: stay at the title).  Default 2.  The
@@ -127,13 +128,6 @@
  *       vgldirect=0           0.0.66: the native draws through glDrawElements, their attributes set a draw (as before);
  *                             1, the default: through the vitaGL fork's vglDrawElementsPackedKH1 (one stream, the
  *                             attributes set once, the entry's place passed with the draw)
- *       natobj=2              2026-11-13 (docs/native-objects-renderer.md): 1 (O3) the objects' shadow mode: each
- *                             drawn model part found or read by its chain, natone's chains matched to them; 2 (O4,
- *                             the Vita's default since 0.0.167) also draws the P18 parts (up to 32 bones) from native
- *                             meshes in place of their chains (needs dmaasync=0; [O4] / [O5] lines); 0 off.  2026-11-17
- *                             (issue 155): P11 / P15 / P10 parts too, up to 31 bones, the colour a uniform of the draw
- *       objstat=1             2026-11-13 (diagnostic, docs/native-objects-renderer.md O1): every model draw
- *                             (mdldraw func_001606d0) counted: models, distinct ones, unmoved ones, bones, parts
  *       drawsplit=1           2026-11-13 (diagnostic, off by default): one packed draw in ~8 timed by phase (the port's
  *                             part, the fork's scene/fragment program, textures, vertex program, uniforms, sceGxmDraw)
  *                             and the draws counted by kind; the watchdog's `drawsplit=1` line
@@ -450,17 +444,6 @@
  *                             before 2026-11-06); 1, the default: cached by their four unpacks' addresses as natvb's,
  *                             drawn from GPU memory, an op's batches joined into one draw a list (natdraw.h natvbmap)
  *       natvbmb=N             natvb's GPU memory in MiB (default 24 since 2026-11-19, was 16; the oldest entries make room)
- *       natobjmb=N            2026-11-17 (issue 155): natobj=2's part meshes, MiB of natvb's arena (default 8 since 2026-11-23, 5 since
- *                             2026-11-19, was 2; at most a third of it (a quarter before 2026-11-23), cut a MiB at a
- *                             time to fit since 2026-11-20; a full reserve is laid out again with natobjevict=0)
- *       natobjevict=0         #312 (2026-11-24, natobj.c): a full natobj reserve refuses parts until the GPU is past
- *                             it, then is laid out again (every mesh rebuilt), as before; 1, the default: the meshes
- *                             least recently drawn (whose last draw the GPU passed) give their room back, one at a
- *                             time, and b3870gpu's meshes are retired at a quarter of it ("[O4] natobjevict" line)
- *       natobjpack=0          2026-11-19 (docs/dma-vif-native.md step 2): natobj's parts with two matrices a bone, at
- *                             most 31 bones (as before); 1, the default: one matrix a bone, up to 4 bone groups a part
- *       natobjf=0             2026-11-19 (docs/dma-vif-native.md step 4, fourth): a part's fog F baked in its mesh, a
- *                             part seen under another F back on its chain (as before); 1, the default: F by draw
  *       natmapcall=0          2026-11-18 (docs/dma-vif-native.md 1a / 1b): the map's grid chains through the DMA walk (as
  *                             before); 1: taken at their send, the set-up run first; 2, the default: the set-up run only
  *                             when a cell is walked
@@ -471,14 +454,6 @@
  *       raset=0               2026-11-18 (docs/dma-vif-native.md step 4): renderer A's set-ups run on VIF1 / VU1 (as
  *                             before); 1, the default since 2026-11-19: owed, paid before anything that runs on them
  *       natp1call=0           2026-11-18: the shadows' END blocks walked (as before); 1, the default: drawn natively
- *       natobjprog=N          2026-11-18 (issue 155): the programs natobj=2 draws natively, a bit each (bit 18 P18, 11
- *                             P11, 15 P15, 10 P10, 13 P13; default all five, 0x4ac00); a part noted or run as another falls back
- *       natobj13=0            2026-11-20 (docs/dma-vif-native.md step 4, fifth): P13's skinned parts back on their chains
- *                             (natvb13's runs, as before); 1 (the default) natobj=2 draws each from a GPU-skinned mesh
- *                             of the whole part, its colour and F by draw (natobj.c kh1_natobj_skmesh)
- *       natobjvu=0            2026-11-23 (docs/dma-vif-native.md "Step 2, the rest"): a part natobj has no program noted
- *                             for (no walked chain matched it) goes on its chain, as before; 1 (the default) it takes
- *                             the program the VU is at when the part is drawn
  *       otalias=0             2026-11-23 (docs/dma-vif-native.md "w_native_dir's parts, measured"): a texture entry holds
  *                             one source key, as before; 1 (the default) further keys that matched its bytes are kept
  *                             (texcache.c kalias), so two sources of the same texels do not hash it in turn
@@ -1066,6 +1041,7 @@ const KH1TexCache *kh1_pipes_texcache_if(void);
 #include "vita.h"
 #include "log_batch.h"
 #include "log_async.h"
+#include "keys/keys.h" /* #342: the subsystems' config keys */
 #ifndef KH1_BUILD_VERSION
 #define KH1_BUILD_VERSION "unknown"
 #endif
@@ -5473,6 +5449,11 @@ static int watchdog(SceSize args, void *argp) {
 static char mc_dir[128];
 extern const char *kh1_mc_root[2];
 
+/* #342: the subsystems' key tables (host/vita/keys/keys.h): a key config_key does not take itself goes to each in
+ * turn, then to the mod menu */
+static int (*const key_tables[])(char *line, char *v) = {
+    kh1_keys_natobj
+};
 /* one key=value line of config.txt (the kit's vpk_config reads the file) */
 struct config_out { char *iso; int n; };
 static void config_key(char *line, char *v, void *user) {
@@ -5529,16 +5510,11 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
     else if (strcmp(line, "natmapc5") == 0) kh1_natmap_c5 = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 1c): cut P2 / P3 batches drawn whole, the GPU clipping */
     else if (strcmp(line, "natfar") == 0) kh1_natfar = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 4a): the far meshes from natmap's room */
-    else if (strcmp(line, "natobjpack") == 0) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(v); } /* 2026-11-19: one matrix a bone, 62 bones a part */
-    else if (strcmp(line, "natobjf") == 0) { extern int kh1_natobj_fdraw; kh1_natobj_fdraw = atoi(v); } /* 2026-11-19: a part's F by draw (natobj.c no_cb_f) */
     else if (strcmp(line, "natmapmemo") == 0) { extern int kh1_natmap_memo; kh1_natmap_memo = atoi(v); } /* 2026-11-20: P0's chain as the frame before handed it on (natmap.c) */
     else if (strcmp(line, "natmapop") == 0) { extern int kh1_dma_natmapop; kh1_dma_natmapop = atoi(v); } /* 2026-11-22: a map chain's hand-over as one GS queue op (dmawalk.c nmo_*) */
-    else if (strcmp(line, "natobjvu") == 0) kh1_natobj_vuprog = atoi(v); /* 2026-11-23: a part with no noted program takes the VU's */
     else if (strcmp(line, "otalias") == 0) kh1_texcache_kalias_on = atoi(v); /* 2026-11-23: texcache.c's key aliases */
     else if (strcmp(line, "otsmp") == 0) kh1_pipes_otsmp = atoi(v); /* 2026-11-23: objtex's frame samples, 1024 slots (0: 64) */
     else if (strcmp(line, "ndtime") == 0) kh1_ndt_on = atoi(v); /* 2026-11-22: w_native_dir's parts timed (gsregs.h kh1_ndt) */
-    else if (strcmp(line, "natobjfd") == 0) { extern int kh1_natobj_fdlate; kh1_natobj_fdlate = atoi(v); } /* 2026-11-22: func_0015fd20's copy only for a part that goes on its chain */
-    else if (strcmp(line, "natobj13") == 0) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(v); } /* 2026-11-20: P13's skinned parts native (natobj.c kh1_natobj_skmesh) */
     else if (strcmp(line, "raset") == 0) { extern int kh1_dma_raset; kh1_dma_raset = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md step 4 second) */
     else if (strcmp(line, "natp1call") == 0) { extern int kh1_dma_natp1call; kh1_dma_natp1call = atoi(v); } /* 2026-11-18: the shadows' END blocks */
     else if (strcmp(line, "natmapcall") == 0) { extern int kh1_dma_natmapcall; kh1_dma_natmapcall = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b): the map's chains at their send; 2 the default (1a + 1b), 1 1a alone, 0 the walk */
@@ -5697,16 +5673,19 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp13hit") == 0) { /* 2026-11-19 (#227, vu1.c) */
         extern int kh1_vu1_p13hit;
         kh1_vu1_p13hit = atoi(v) & 7;
-    } else if (strcmp(line, "natp13tpl") == 0) { /* #230 (vu1.c bd_tpl13_make) */
+    }
+    else if (strcmp(line, "natp13tpl") == 0) { /* #230 (vu1.c bd_tpl13_make) */
         extern int kh1_vu1_bd_tpl13;
         kh1_vu1_bd_tpl13 = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
-    } else if (strcmp(line, "natp13pay") == 0 || strcmp(line, "natp13pre") == 0 || strcmp(line, "natp18pin") == 0) { /* #232 */
+    }
+    else if (strcmp(line, "natp13pay") == 0 || strcmp(line, "natp13pre") == 0 || strcmp(line, "natp18pin") == 0) { /* #232 */
         extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
         int x = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
         if (line[5] == '8') kh1_vu1_p18pin = x;
         else if (line[7] == 'a') kh1_vu1_p13pay = x;
         else kh1_vu1_p13pre = x;
-    } else if (strcmp(line, "rbtime") == 0) kh1_rbtime = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h): opt-in */
+    }
+    else if (strcmp(line, "rbtime") == 0) kh1_rbtime = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h): opt-in */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
     else if (strcmp(line, "natp23diag") == 0) { extern int kh1_vu1_z23diag; kh1_vu1_z23diag = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "clocksmp") == 0) { extern int kh1_clocksmp; kh1_clocksmp = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
@@ -5750,23 +5729,6 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbixm") == 0) kh1_natvb_mirror = atoi(v); /* 0.0.54: natdraw.c vb_mirror */
     else if (strcmp(line, "natjc") == 0) kh1_cmd_natjc = atoi(v);                 /* 0.0.55: cmdbuf.c natjc */
     else if (strcmp(line, "natjcb") == 0) kh1_cmd_natjcb = atoi(v);               /* 0.0.63: cmdbuf.c natjcb */
-    else if (strcmp(line, "natobj") == 0) { /* 2026-11-13: host/port/natobj.c, the objects' shadow mode (O3) */
-        extern int kh1_natobj;
-        kh1_natobj = atoi(v);
-    }
-    else if (strcmp(line, "natobjmb") == 0) { /* 2026-11-17 (issue 155): O4's mesh reserve in natvb's arena, MiB */
-        extern u32 kh1_natobj_reserve_mb;
-        kh1_natobj_reserve_mb = (u32)atoi(v);
-    }
-    else if (strcmp(line, "natobjevict") == 0) { extern int kh1_natobj_evict; kh1_natobj_evict = atoi(v); } /* #312: 0 the reserve laid out again when full */
-    else if (strcmp(line, "natobjprog") == 0) { /* 2026-11-18 (issue 155): the programs O4 draws natively */
-        extern u32 kh1_natobj_progs;
-        kh1_natobj_progs = (u32)strtoul(v, 0, 0);
-    }
-    else if (strcmp(line, "objstat") == 0) { /* 2026-11-13: host/ovr/mdl.c, the model draws counted */
-        extern int kh1_objstat;
-        kh1_objstat = atoi(v);
-    }
     else if (strcmp(line, "drawsplit") == 0) { /* 2026-11-13: vitagl.c drawsplit, the fork's vgl_kh1_split */
         extern int kh1_vita_drawsplit, vgl_kh1_split __attribute__((weak));
         kh1_vita_drawsplit = atoi(v);
@@ -5800,13 +5762,16 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gsstore") == 0) { /* 2026-11-16: vitagl.c, 0 = the GS store's old texel-by-texel loop */
         extern int kh1_vita_gsstore;
         kh1_vita_gsstore = atoi(v);
-    } else if (strcmp(line, "gsstorechk") == 0) { /* 2026-11-16: vitagl.c, 1 = each GS store checked by the old loop */
+    }
+    else if (strcmp(line, "gsstorechk") == 0) { /* 2026-11-16: vitagl.c, 1 = each GS store checked by the old loop */
         extern int kh1_vita_gsstorechk;
         kh1_vita_gsstorechk = atoi(v);
-    } else if (strcmp(line, "gsstoredma") == 0) { /* 2026-11-18 (#140): vitagl.c, 0 = the rows copied by the CPU */
+    }
+    else if (strcmp(line, "gsstoredma") == 0) { /* 2026-11-18 (#140): vitagl.c, 0 = the rows copied by the CPU */
         extern int kh1_vita_gsstoredma;
         kh1_vita_gsstoredma = atoi(v);
-    } else if (strcmp(line, "gsstoresplit") == 0) { /* 2026-11-18 (#140): vitagl.c, 1 = copy / average timed apart */
+    }
+    else if (strcmp(line, "gsstoresplit") == 0) { /* 2026-11-18 (#140): vitagl.c, 1 = copy / average timed apart */
         extern int kh1_vita_gsstoresplit;
         kh1_vita_gsstoresplit = atoi(v);
     }
@@ -5989,9 +5954,11 @@ static void config_key(char *line, char *v, void *user) {
         game_time_cap = atoi(v);
         if (game_time_cap < 1) game_time_cap = 1;
         if (game_time_cap > 8) game_time_cap = 8;
-    } else if (strcmp(line, "vbpatfrom") == 0) {
+    }
+    else if (strcmp(line, "vbpatfrom") == 0) {
         vb_pat_from = strtoul(v, 0, 0);
-    } else if (strcmp(line, "vbpat") == 0) { /* vbpat=A,B,...: a step's vblanks from a pattern, not the clock */
+    }
+    else if (strcmp(line, "vbpat") == 0) { /* vbpat=A,B,...: a step's vblanks from a pattern, not the clock */
         char *q = v;
         vb_pat_n = 0;
         while (*q && vb_pat_n < sizeof vb_pat) {
@@ -6042,7 +6009,12 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);
     else if (strcmp(line, "strip") == 0) strip_always = atoi(v);
     else if (strcmp(line, "logkeep") == 0) { } /* #212: read before the log opens (logkeep_read) */
-    else kh1_vita_menu_config(line, v); /* the mod menu's own keys (menu.c) */
+    else {
+        unsigned i;
+        for (i = 0; i < sizeof key_tables / sizeof key_tables[0]; i++)
+            if (key_tables[i](line, v)) return;
+        kh1_vita_menu_config(line, v); /* the mod menu's own keys (menu.c) */
+    }
 }
 
 /* 0.0.46 / 0.0.47 (the menu's Debug tab, config.txt distart=1, menu.c kh1_vita_di_start): with no pad= of its own, the
