@@ -9,7 +9,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 344,
+      "attempt": 1,
+      "agent": "a1ef77dd0b25d99e2",
+      "branch": "perf/344-b3870gpu-give-back-the-replaced-mesh-s",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-344",
+      "target": "vita",
+      "files": [
+        "host/port/b3870mesh.c",
+        "host/port/natobj.c",
+        "host/include/platform/natobj.h",
+        "docs/native-b3870.md",
+        "host/vita/keys/keys_natobj.c",
+        "host/vita/keys/keys.h"
+      ],
+      "started_at": "2026-11-25T17:36:37Z",
+      "last_commit_at": "2026-11-25T17:36:37Z",
+      "reported": false
+    }
+  ],
   "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
   "hardware_runs": [
     {
