@@ -495,6 +495,12 @@ int kh1_natobj_res_alloc(u32 bytes, u32 *off) __attribute__((weak));
 int kh1_natobj_res_full(void) __attribute__((weak));
 void kh1_natobj_res_seq(void) __attribute__((weak));
 extern u32 kh1_natobj_res_gen __attribute__((weak));
+/* #344 (natobj.c, config b3870room=): a room of its own a mesh, given back when the mesh is replaced */
+int kh1_natobj_fx_on(void) __attribute__((weak));
+int kh1_natobj_fx_alloc(u32 bytes, u32 *off, u32 *id) __attribute__((weak));
+int kh1_natobj_fx_live(u32 id) __attribute__((weak));
+void kh1_natobj_fx_drawn(u32 id) __attribute__((weak));
+void kh1_natobj_fx_free(u32 id) __attribute__((weak));
 extern void (*kh1_vu1_draw)(const u32 *q, u32 nqw) __attribute__((weak));
 extern u8 *kh1_natvb_mem __attribute__((weak));
 extern u8 *kh1_natvb_ixm __attribute__((weak));
@@ -513,6 +519,7 @@ u32 kh1_b3870_gpu_n[6];
 struct KH1B3870GpuMesh {
     u32 model, verts, hash, gen, nq, ncmd;
     u32 voff, ioff;
+    u32 room; /* (#344, b3870room: its room's id in natobj's reserve, kh1_natobj_fx_alloc's; 0 the set's) */
     KH1B3870Cmd cmd[GM_CMDS];
 };
 static KH1B3870GpuMesh gm_tab[GM_TAB];
@@ -662,7 +669,8 @@ const KH1B3870GpuMesh *kh1_b3870_gpu_begin(u32 s2, u32 prm) {
 static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
     KH1B3870Mesh m;
     KH1B3870GpuMesh *g;
-    u32 h, k, vb, ib, off, vl;
+    u32 h, k, vb, ib, off, vl, room = 0;
+    int rm; /* (#344: rooms one a mesh) */
     if (!kh1_b3870_gpu || !&kh1_vita_gxm_ppp_ok || !kh1_vita_gxm_ppp_ok || !&kh1_vu1_draw || !kh1_vu1_draw ||
         !&kh1_natobj_res_alloc || !&kh1_natvb_mem || !kh1_natvb_mem) {
         kh1_b3870_why_last = B3870_WHY_OFF;
@@ -681,7 +689,13 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
     }
     k = ((s2 >> 4) ^ (vl >> 4) * 2654435761u) & (GM_TAB - 1);
     g = &gm_tab[k];
-    if (g->model != s2 || g->verts != vl || g->hash != h || g->gen != (&kh1_natobj_res_gen ? kh1_natobj_res_gen : 0) || !g->nq) {
+    rm = &kh1_natobj_fx_on && kh1_natobj_fx_on();
+    if (g->model != s2 || g->verts != vl || g->hash != h || !g->nq ||
+        (rm ? !g->room || !kh1_natobj_fx_live(g->room) : g->room || g->gen != (&kh1_natobj_res_gen ? kh1_natobj_res_gen : 0))) {
+        /* #344: the mesh this one replaces (another key in the slot, or its hash moved) gives its room back, once the GPU
+         * is past its last draw (natobj.c no_fr_sweep); a room natobj evicted is gone already (fx_live 0) */
+        if (rm && g->nq && g->room) kh1_natobj_fx_free(g->room);
+        if (rm) g->nq = 0, g->room = 0;
         m.pos = gm_pos, m.cmd = gm_cmds, m.quad = gm_quads, m.vcap = 1024, m.ccap = GM_CMDS, m.qcap = 1024;
         if (kh1_b3870_mesh(s2, prm, &m) != KH1_B3870_MESH_OK || !m.nq || m.nq * 4 > 0x10000) {
             kh1_b3870_why_last = kh1_b3870_mesh_why != B3870_WHY_GPU ? kh1_b3870_mesh_why : B3870_WHY_EMPTY;
@@ -690,7 +704,7 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
         }
         vb = m.nq * 4 * (u32)sizeof(KH1GpuVertPpp);
         ib = (m.nq * 6 * 2 + 31) & ~31u;
-        if (!kh1_natobj_res_alloc(vb + ib + 64, &off)) {
+        if (!(rm ? kh1_natobj_fx_alloc(vb + ib + 64, &off, &room) : kh1_natobj_res_alloc(vb + ib + 64, &off))) {
             kh1_b3870_why_last = B3870_WHY_FULL;
             kh1_b3870_gpu_n[2]++;
             return 0;
@@ -698,6 +712,7 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
         off = (off + 63) & ~63u; /* (the vertices at a multiple of their size: natdraw.h) */
         if (!kh1_b3870_gpu_verts(&m, (KH1GpuVertPpp *)(void *)(kh1_natvb_mem + off), m.nq * 4,
                                  (u16 *)(void *)(kh1_natvb_mem + off + vb), m.nq * 6)) {
+            if (room) kh1_natobj_fx_free(room); /* (#344: never drawn, given back) */
             kh1_b3870_why_last = B3870_WHY_EMPTY;
             kh1_b3870_gpu_n[2]++;
             return 0;
@@ -712,7 +727,7 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
         }
         if (&kh1_natvb_ixm && kh1_natvb_ixm) __builtin_memcpy(kh1_natvb_ixm + off + vb, kh1_natvb_mem + off + vb, m.nq * 12);
         g->model = s2, g->verts = vl, g->hash = h, g->gen = &kh1_natobj_res_gen ? kh1_natobj_res_gen : 0;
-        g->nq = m.nq, g->ncmd = m.ncmd, g->voff = off, g->ioff = off + vb;
+        g->nq = m.nq, g->ncmd = m.ncmd, g->voff = off, g->ioff = off + vb, g->room = room;
         __builtin_memcpy(g->cmd, m.cmd, m.ncmd * sizeof(KH1B3870Cmd));
         kh1_b3870_gpu_n[4]++;
     }
@@ -871,6 +886,7 @@ void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
     if (&kh1_walk_sync) kh1_walk_sync(0); /* (gsqueue.h KH1_WALK_SYNC_PATH) */
     kh1_vu1_draw(pay[0], 20);
     if (&kh1_natobj_res_seq) kh1_natobj_res_seq();
+    if (g->room && &kh1_natobj_fx_drawn) kh1_natobj_fx_drawn(g->room); /* (#344: the room kept until the GPU is past this) */
     kh1_b3870_gpu_n[3]++;
     if (kh1_b3870_dbg & 4096 && &kh1_vu0r_hw_wr && &kh1_vu0r_hw_rd && D_00372EA0 && D_00372EA8) { /* (#284 diagnostic: the CPU path's channel-2 sends, the header again) */
         s8 bi = (s8)D_00372EA0[0];

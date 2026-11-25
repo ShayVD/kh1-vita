@@ -9,7 +9,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 325,
+      "attempt": 1,
+      "agent": "aad695b4b08a5e31d",
+      "branch": "feat/325-gs-worker-record-2d-hud-and-menu",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-325",
+      "target": "vita",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/null/pipes.c",
+        "host/null/gsregs.c",
+        "docs/gs-conv-worker.md",
+        "host/vita/keys/keys_gs.c",
+        "host/vita/keys/keys.h"
+      ],
+      "started_at": "2026-11-25T19:37:29Z",
+      "last_commit_at": "2026-11-25T19:37:29Z",
+      "reported": false
+    }
+  ],
   "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
   "hardware_runs": [
     {
@@ -282,6 +302,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "read": "gs worker ms a window and its op split (w_path1, w_native_dir, w_nmap), pictures/s",
       "status": "queued",
       "needs": "hardware"
+    },
+    {
+      "issue": 344,
+      "what": "b3870room=1 b3870gpu meshes each in a room",
+      "ab": "di route holds 5400/5520/5640/5760 and dj (goto=5,2,6) holds 3480-3840: b3870room=1 (default) vs 0, pictures at fixed frames (b3870 effects present)",
+      "read": "pictures; [O4] b3870room line (reserve peak, refused 0); game thread ms",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -483,19 +511,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 78,
-    "lane": 7,
-    "branch": "batch/78",
-    "base": "880cf8bccec53c95629d86496e70d112853746b2",
-    "issues": [
-      344
-    ],
-    "merges": [
-      "0eebe657d474242f519b78208809c6978b0d3a25"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -564,10 +580,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-77",
-        "commit": "cddb6cd3927526d085fdd5a8a9d00b6ed8fd9672"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-78",
+        "commit": "cea52220b8df47936f58babf0f7ecbf4ac420bc8"
       },
-      "last_good": "cddb6cd3927526d085fdd5a8a9d00b6ed8fd9672"
+      "last_good": "cea52220b8df47936f58babf0f7ecbf4ac420bc8"
     }
   },
   "lanes": [
@@ -729,3 +745,4 @@ continue.
 - 2026-11-24 20:15 vita 7: Encore session's request (owner approved after encore#87 merged): perf_candidates #322 #311 #313 #328 now needs=hardware, status=queued (hw-queue: 4 of 10); label hw-ab created. #312 patch applied (main.c, null/main.c), gating. Filed #344. Vita3K: none.
 - 2026-11-24 20:17 vita 7: #312 gated PASS into batch 73 (#310 #312). #316 running; batch tests when it reports. Vita3K: none.
 2026-11-25T08:52Z retro 7 (interim): +4 entries, 0 bumped, 0 signatures, branch retro/kh1-vita-phase-7 (ShayVD/encore#90); main PR #350 (batches 71-74)
+- 2026-11-25T22:08Z owner: wrap up after batch 79 (#325), no new work; then main PR and retro as Encore PR, stop the loop.
