@@ -74,6 +74,18 @@ unsigned long strtoul(const char *, char **, int);
 char *strchr(const char *, int);
 
 static void nat_flush(void); /* the native renderer's open op (below) */
+/* #329 (gsmem.c snapoff; docs/gs-frame-op.md "The frame copy only where it is read"): the pages the GPU thread's
+ * readers of GS memory's frame copy can read, marked as the GS worker hands the recorder what makes them read */
+extern int kh1_gsmem_snapoff;
+void kh1_gsmem_snap_want_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h);
+void kh1_gsmem_snap_want_tex(u32 lo, u32 hi);
+void kh1_gsmem_snap_flush(void);
+int kh1_gsmem_snap_need(int k);
+void kh1_gsmem_snap_skip(void);
+int kh1_gsmem_snap_changed(void);
+extern u32 kh1_gsmem_snap_left, kh1_gsmem_snap_skips, kh1_gsmem_snap_nwant;
+extern volatile u32 kh1_gsmem_snap_reads, kh1_gsmem_snap_stale;
+static void snap_want_xfer(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi);
 static void pg_flush(void); /* issue 215 (pppgpu, below): the effects' open run */
 static void ot_new(void); /* 2026-11-14 (objtex, below) */
 /* 2026-10-31 (the frame op on the GPU thread, kh1_pipes_frame below): the texture cache entries this frame decoded
@@ -212,6 +224,7 @@ static void on_xfer(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 r
         kh1_pipes_cls_n[2][dbp == 0x3600 || dbp == 0x3700 ? 1 : (dbp >= 0x2600 && dbp < 0x3600) || (dbp >= 0x3E00 && dbp < 0x3FF4) ? 0 : 2]++;
     }
     kh1_gsmem_ot_chk = 0; /* (objtex=2: the slot may hold something else now) */
+    snap_want_xfer(dir, bb_lo, bb_hi, pos_lo, pos_hi, reg_lo, reg_hi); /* #329 */
     a[0] = dir;
     a[1] = bb_lo;
     a[2] = bb_hi;
@@ -507,6 +520,7 @@ static void tex_lookup(u32 lo, u32 hi) {
         a[3] = (u32)decoded;
         a[4] = decoded && slot >= 0 ? tex->slot[slot].n : 0;
         if (decoded) mark_tex(slot), kh1_pipes_tex_dec++;
+        if (slot < 0) kh1_gsmem_snap_want_tex(lo, hi); /* #329: a loose texture: the GPU thread reads its pages */
         nat_flush(); /* a joined native op first (2026-10-31) */
         kh1_recq_put(r_texture, a, 5, 0, 0);
         lt_ok = kh1_pipes_texskip;
@@ -3326,12 +3340,14 @@ int kh1_pipes_gxm_count = 1;
 /* the frame's commands ended (kh1_cmd_frame), its pass list logged and counted */
 static void gt_on(void);
 static void gt_frame(void);
+static void snap_targets(void); /* #329 (below) */
 static void frame_begin(void) {
     u32 i, h = 2166136261u;
     gt_on(); /* (#208, gumtex=1: the frame's Gummi ops) */
     if (kh1_pipes_gumtex) gt_frame();
     recorder();
     kh1_cmd_frame(rec);
+    snap_targets(); /* #329: the targets' pages, for the uploads the frame copy keeps */
     for (i = 0; i < rec->npass; i++) {
         const KH1CmdPass *p = &rec->pass[i];
         h = (h ^ (p->rt | p->fbp << 4 | p->depth << 14 | p->load << 16 | p->store << 17 | p->dload << 19 |
@@ -3756,6 +3772,62 @@ static void snap_tried(void) {
     snap_retry_gap = 0;
 }
 
+/* #329 (docs/gs-frame-op.md "The frame copy only where it is read"): config.txt snapoff=, host KH1_HOST_SNAPOFF.
+ * 1: GS memory's frame copy takes only the pages the GPU thread's readers can read (gsmem.c kh1_gsmem_snapoff), and a
+ * frame op whose take would copy none of them takes none.  The readers' pages: each upload or local copy into a
+ * render target's pages (the uploads into targets, vitagl.c / gxm.c pend_add: the recorder's targets as cmdbuf.c
+ * tgt_at finds them, their pages taken from the recorder at each frame op, snap_tpg) and each loose texture's (the
+ * lookups the texture cache did not keep, tex_lookup).  2: every upload's pages, a target's or not (a wider set, for
+ * comparisons).  0: every stored page copied at every frame op that changed one, as before.  -1 (the default): the
+ * Vita's main.c sets 1 when gsreadsrc is on, 0 when off; the host takes 1 */
+int kh1_pipes_snapoff = -1;
+static volatile u8 snap_tpg[512]; /* (pages in a recorder target's range: [FBP, FBP + its pages), as tgt_at reads them) */
+u32 kh1_pipes_snapoff_xfers, kh1_pipes_snapoff_xwant; /* uploads seen, of them wanted (into a target's pages, or all) */
+static void snap_want_xfer(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi) {
+    u32 bp = bb_hi & 0x3FFF, bw = bb_hi >> 16 & 63, psm = bb_hi >> 24 & 63, dx = pos_hi & 2047, dy = pos_hi >> 16 & 2047;
+    u32 w = reg_lo & 0xFFF, h = reg_hi & 0xFFF, p0, p1, p, hit = kh1_pipes_snapoff == 2;
+    (void)dir;
+    (void)bb_lo;
+    (void)pos_lo;
+    kh1_pipes_snapoff_xfers++;
+    if (!hit) { /* (cmdbuf.c tgt_at's page range: CT32 pages of 64 x 32 pixels) */
+        u32 bw1 = bw ? bw : 1, w1 = w ? w : 1, h1 = h ? h : 1;
+        p0 = bp / 32 + dy / 32 * bw1 + dx / 64;
+        p1 = bp / 32 + (dy + h1 - 1) / 32 * bw1 + (dx + w1 - 1) / 64;
+        for (p = p0; p <= p1 && p < 512 && !hit; p++) hit = snap_tpg[p];
+    }
+    if (!hit) return;
+    kh1_pipes_snapoff_xwant++;
+    kh1_gsmem_snap_want_rect(psm, bp, bw, dx, dy, w, h);
+}
+/* the recorder's targets' page ranges (the recording side, at its frame op) */
+static void snap_targets(void) {
+    u32 i, q, f, n;
+    for (i = 0; i < rec->ntgt && i < KH1_CMD_TARGETS; i++) {
+        f = rec->tgt[i] >> 8 & 0xFFF;
+        n = rec->tpages[i];
+        for (q = f; q < f + n && q < 512; q++) snap_tpg[q] = 1;
+    }
+}
+/* the host's KH1_HOST_SNAPLOG=N: a line every N GS worker frames (#329's counts by route) */
+static u32 snap_log_n;
+static void snap_log(void) {
+    static u32 l[7];
+    u32 c[7];
+    if (!snap_log_n || kh1_gsmem_frames % snap_log_n) return;
+    c[0] = kh1_gsmem_snap_pages;
+    c[1] = kh1_gsmem_snap_left;
+    c[2] = kh1_gsmem_snap_skips;
+    c[3] = kh1_gsmem_snap_reads;
+    c[4] = kh1_gsmem_snap_stale;
+    c[5] = kh1_pipes_snapoff_xwant;
+    c[6] = kh1_pipes_snapoff_xfers;
+    printf("kh1-host: snapoff=%d frame %u: %u pages copied, %u left out, %u frame ops without a take; the copy read %u "
+           "times, %u on a page left out; %u of %u uploads wanted, %u pages wanted\n", kh1_pipes_snapoff, kh1_gsmem_frames,
+           c[0] - l[0], c[1] - l[1], c[2] - l[2], c[3] - l[3], c[4] - l[4], c[5] - l[5], c[6] - l[6], kh1_gsmem_snap_nwant);
+    memcpy(l, c, sizeof l);
+}
+
 /* 2026-10-31 (docs/vita-build.md "The frame op on the GPU thread"): with the recording on the GPU frame's thread
  * (kh1_recq), the frame op is one more recording op there: the passes (frame_begin), the frame's GPU work (the hook,
  * on the recorder itself: nothing else writes it until the op ends) and the recorder's reset.  The GS worker only
@@ -3909,8 +3981,12 @@ static int rq_frame(void) {
     a[0] = kh1_pipes_frame_arg;
     /* the copies change only when the frame wrote GS memory or decoded or filled an entry: else the op reads the
      * copies the last one does (the Dive's every other frame: nothing drawn) and nothing waits */
-    copy = fr_marks || !kh1_gsmem_snap_same() || snap_trying; /* (#195: a try's frame takes the copies whatever: the
-                                                                * copy the last op read predates the live frames) */
+    if (kh1_gsmem_snapoff) { /* #329: the take's GS memory half now; a take only when a reader can see what it copies */
+        if (fr_marks || snap_trying || kh1_gsmem_snap_changed()) kh1_gsmem_snap_flush();
+        copy = fr_marks || snap_trying || kh1_gsmem_snap_need(two ? snap_c ^ 1 : 0);
+    } else
+        copy = fr_marks || !kh1_gsmem_snap_same() || snap_trying; /* (#195: a try's frame takes the copies whatever: the
+                                                                    * copy the last op read predates the live frames) */
     pr_mark(KH1_REST_CHECK);
     if (copy) {
         if (two) { /* 2026-11-14 (snap2): the other copy, once the submit that last read it has ended */
@@ -3934,7 +4010,8 @@ static int rq_frame(void) {
             return -1;
         }
         pf_mark(4);
-    }
+    } else if (kh1_gsmem_snapoff)
+        kh1_gsmem_snap_skip(); /* #329 */
     memset(fr_tex, 0, sizeof fr_tex);
     memset(fr_pal, 0, sizeof fr_pal);
     fr_marks = 0;
@@ -3972,6 +4049,10 @@ void kh1_pipes_frame(void) {
             snap_fail_from = (u32)strtoul(e, &t, 0);
             snap_fail_to = snap_fail_from + (*t == ':' ? (u32)strtoul(t + 1, 0, 0) : 1);
         }
+        if ((e = getenv("KH1_HOST_SNAPOFF")) != 0) kh1_pipes_snapoff = (int)strtoul(e, 0, 0); /* #329 */
+        if (kh1_pipes_snapoff < 0) kh1_pipes_snapoff = 1;
+        kh1_gsmem_snapoff = kh1_pipes_snapoff != 0;
+        if ((e = getenv("KH1_HOST_SNAPLOG")) != 0) snap_log_n = (u32)strtoul(e, 0, 0);
     }
     oc_ok = 0; /* the next frame's first CLUT load is sent (on_clut) */
     pf_mark(-1);
@@ -3980,6 +4061,7 @@ void kh1_pipes_frame(void) {
     snap_try();
     frame_op();
     snap_tried();
+    snap_log();
 }
 
 static void frame_op(void) {
@@ -4184,6 +4266,10 @@ void kh1_pipes_report(void) {
                    "changed; %u frames' GPU work on the GS worker; the copies %s\n", kh1_pipes_snapchunk,
                    kh1_pipes_ck_bytes >> 10, kh1_pipes_ck_allocs, kh1_pipes_ck_frees, kh1_pipes_ck_checked,
                    kh1_pipes_ck_bad, kh1_pipes_rest_frames, !kh1_pipes_snap_lost ? "kept" : kh1_pipes_snap_fail_frame ? "given up" : "back");
+        printf("kh1-host: snapoff=%d: GS memory's frame copy took %u pages, left out %u, %u frame ops without a take; the "
+               "copy read %u times, %u on a page left out; %u of %u uploads wanted, %u pages wanted\n", kh1_pipes_snapoff,
+               kh1_gsmem_snap_pages, kh1_gsmem_snap_left, kh1_gsmem_snap_skips, kh1_gsmem_snap_reads,
+               kh1_gsmem_snap_stale, kh1_pipes_snapoff_xwant, kh1_pipes_snapoff_xfers, kh1_gsmem_snap_nwant); /* #329 */
         if (kh1_pipes_snap_lost) /* #195 */
             printf("kh1-host: the frame's copies given up %u times, taken up again %u times (snapback %d)\n",
                    kh1_pipes_snap_lost, kh1_pipes_snap_back, kh1_pipes_snapback);
