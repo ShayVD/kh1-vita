@@ -107,9 +107,6 @@
  *       natp15=0              with renderer=native, P15 (P11's records with the VU's polygon clipper: the Darkside and
  *                             other big models crossing the screen's edge) on its VU1 program (0.0.24; 1, the default,
  *                             draws it as P11's payload, the GPU clipping it)
- *       natgridref=0          0.0.37: a replayed map cell's texture packets copied into the GS worker's ring as the
- *                             walk's; 1 (the default) hands them over where natgrid keeps them, the worker knowing
- *                             their uploads as the same bytes by that (dmawalk.c ng_direct)
  *       natvbahead=N          2026-11-17 (#154, docs/natvb-ahead.md): an allocation in natvb's ring that does not fit
  *                             takes a margin of N / 16 of the ring's GPU bytes ahead of the FIFO head out of the lookup
  *                             together, freed once the GPU is done with them (default 4, 1-8); 0 off, only the head
@@ -251,31 +248,7 @@
  *                             texture it refused (at its budget) read and hashed again each time (as before); 1, the
  *                             default: a refusal is kept by TEX0 and page stamp and not asked again until the stamp
  *                             moves, the cache drops an entry or 600 frames pass (N > 1: N frames)
- *       natgrid3=0            0.0.52: only P0's map cells replayed (as before); 1, the default: P2's and P3's too (the
- *                             fogged map and the translucent layer, natvb3's entries; a cell with a batch outside the z
- *                             planes this frame walked)
- *       natgridmerge=0        0.0.59: each replayed P2 / P3 map cell hands its texture packets and its run on (as before);
- *                             1, the default: a cell whose texture packets are the run before's joins that run (natgrid.c)
- *       natgridplan=0         P2a: disable persistent opaque material/order plans (default 1)
- *       natgridmemo=0         2026-11-15: P0's map chain replayed a cell at a time every picture (0.6.x); 1, the default:
- *                             handed on from the list kept for the same run of cells (natgrid.h); 2: check mode
  *       natjcplan=0           P2a: disable validated P0 recording descriptor hints (default 1)
- *       natgridchain=0        0.0.63: each replayed map cell's pinned entries checked every frame, ready worked out a
- *                             cell, P0's groups found by a walk over the DIRECTs (0.0.62); 1, the default: a cell found
- *                             whole once is trusted while no map entry is dropped, ready once a chain, the groups by hash
- *       natgridhash=N         0.0.62: a replayed map cell's sampled hash one frame in N (default 8; every frame for 60
- *                             frames after a room change or a disc read); 1 every frame, as before (natgrid.c)
- *       natgridpld=0          0.0.61: no prefetch hints in a replayed map cell's checks (natgrid.c); 1 the default
- *       natgridpin=0          0.0.51: every replayed map cell's batches looked up and hashed each time (as before); 1, the
- *                             default: a cell's entries kept by pointer and checked by their numbers (natgrid.c); 2
- *                             both, the pinned answers counted against the lookups (check mode)
- *       natgridsort=0         0.0.44: the replayed opaque map cells handed on in the game's order (as 0.0.43); 1, the
- *                             default: grouped by texture state, a DIRECT and one run of batches a state (natgrid.h;
- *                             docs/native-plan.md "Stage 6, phase 4").  If a floor or wall decal flickers or vanishes,
- *                             natgridsort=0 is the switch to try
- *       natgrid=0             0.0.30: every map cell walked as before; 1 replays an unfogged cell whose batches were all
- *                             natvbmap hits from what its last walk handed on, a payload a batch; 2 (the default since
- *                             0.0.31) a payload for each run of batches between two texture packets (natgrid.h)
  *       natp23=0              0.0.27: P2 / P3 (the fogged map strips and the cells' translucent layer: water, glass) back on
  *                             their VU1 programs; 1 (the default) hands them over as P0's payload with F per vertex
  *       natp5=0 .. natp16=0   natp-rest: P5, P6, P7, P8 or P16 back on its VU1 program (vu1_draw_rest.h; all on by default)
@@ -444,13 +417,6 @@
  *                             before 2026-11-06); 1, the default: cached by their four unpacks' addresses as natvb's,
  *                             drawn from GPU memory, an op's batches joined into one draw a list (natdraw.h natvbmap)
  *       natvbmb=N             natvb's GPU memory in MiB (default 24 since 2026-11-19, was 16; the oldest entries make room)
- *       natmapcall=0          2026-11-18 (docs/dma-vif-native.md 1a / 1b): the map's grid chains through the DMA walk (as
- *                             before); 1: taken at their send, the set-up run first; 2, the default: the set-up run only
- *                             when a cell is walked
- *       natmapc5=0            2026-11-18 (docs/dma-vif-native.md 1c): cut P2 / P3 batches to C4 (as before); 1, the
- *                             default: a cell or batch across the near plane only drawn whole, the GPU clipping it
- *       natfar=0              2026-11-18 (docs/dma-vif-native.md 4a): renderer A's far meshes walked (as before); 1: the
- *                             P4 far meshes drawn from the room's data; 2, the default: P2's room objects too
  *       raset=0               2026-11-18 (docs/dma-vif-native.md step 4): renderer A's set-ups run on VIF1 / VU1 (as
  *                             before); 1, the default since 2026-11-19: owed, paid before anything that runs on them
  *       natp1call=0           2026-11-18: the shadows' END blocks walked (as before); 1, the default: drawn natively
@@ -704,11 +670,6 @@
  *                             columns (as before: a 1024-wide texture of the 512-wide 3D target, the Destiny Islands'
  *                             room 3 events, went to GS memory's bytes, 4 MiB converted a frame); 1, the default: over
  *                             the target's row length only (cmdbuf.c sampled)
- *       natmap=1              2026-11-13: the native map renderer's shadow mode (natmap.c): each grid chain's cells
- *                             found in / built into the room and gathered as its draws would be; drawn as before; the
- *                             `natmap=` line counts it (docs/native-map-renderer.md M3a); 2: P0's chain drawn from the
- *                             room (M3b); 3, the default since 2026-11-15: also P2's and P3's cells, a REF at a time in
- *                             the game's order (M4: the `natmap=3 M4` line); 0: every grid chain walked as before
  *       drawrep=2             (off by default since 2026-11-16, docs/pr99-review-fixes.md: no gain measured on
  *                             0.7.110; vitagl.c, docs/gpu-thread-0.0.140.md): a draw from GPU memory
  *                             equal to the packed draw before but for its vertices (1) or also its texture (2) goes to
@@ -730,20 +691,6 @@
  *                             worker), the copies are tried again later, the gap doubling while tries fail; 0 given up
  *                             for good, as before #195 (docs/gs-frame-op.md "Back to the copies"; the old form,
  *                             snapchunk= plus 10, still works)
- *       natmapc2=5            2026-11-15 the default (C2 / C3): the chain's state from the game's set-up data and its
- *                             tags 0-2 taken without the walk (1 / 2 the check / use of the state only, 3 the set-up's
- *                             check against the walk, 4 tags 0 / 1 only, 0 off); natsetup=1 (the default) the map
- *                             programs' set-up and MSCNT entry as C (2 each run compared with the translation);
- *                             natmapc4=1 (the default) a cell a plane cuts drawn batch by batch (0: walked whole)
- *       natp2sort=1           2026-11-17 the default (#156): P2's map batches (opaque mesh A with fog) handed over
- *                             grouped by texture state for the chain, as P0's (0: the game's order, a DIRECT at each
- *                             change; natmap.h)
- *       natp3sort=1           #233, the default: P3's map batches (translucent mesh B) held for the chain, each joined
- *                             to the latest earlier run of its texture state when its screen box overlaps nothing it
- *                             passes (0: the game's order; 2: as 1, every swapped pair checked; natmap.c)
- *       natmapsc=1            #153, the default: natmap's room keeps its colours with scale 1 and each draw hands the
- *                             chain's colour scale and P0's F to the map shader, so the game's colour pulse no longer
- *                             starts the room again (0: the scale in the room, a new one walks the chain, as before)
  *       natmapsctest=1 / 2    #153, a test (0 the default; the picture is tinted): the colour scale natmap reads times
  *                             (0.75, 0.875, 1.25, 1) (1), or its RGB pulsed over 64 frames (2)
  *       natmapkey=1           #153, diagnostic (off by default): each window, by P0 / P2 / P3, the chains whose room key
@@ -5452,7 +5399,7 @@ extern const char *kh1_mc_root[2];
 /* #342: the subsystems' key tables (host/vita/keys/keys.h): a key config_key does not take itself goes to each in
  * turn, then to the mod menu */
 static int (*const key_tables[])(char *line, char *v) = {
-    kh1_keys_natobj
+    kh1_keys_natobj, kh1_keys_natmap
 };
 /* one key=value line of config.txt (the kit's vpk_config reads the file) */
 struct config_out { char *iso; int n; };
@@ -5502,27 +5449,13 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "cluthash") == 0) kh1_gsmem_cluthash = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
     else if (strcmp(line, "clutkept") == 0) kh1_gsmem_clutkept = atoi(v) == 64 ? 64 : 512; /* 2026-11-12 (gsmem.c) */
     else if (strcmp(line, "tgtclamp") == 0) kh1_cmd_tgtclamp = atoi(v); /* 2026-11-12 (cmdbuf.c sampled) */
-    else if (strcmp(line, "natmap") == 0) { extern int kh1_natmap; kh1_natmap = atoi(v); } /* 2026-11-13, natmap.h */
-    else if (strcmp(line, "natmapc1") == 0) { extern int kh1_natmap_c1; kh1_natmap_c1 = atoi(v); } /* 2026-11-13, C1 diagnostic */
-    else if (strcmp(line, "natmapc2") == 0) { extern int kh1_vu1_c2; kh1_vu1_c2 = atoi(v); } /* 2026-11-13, C2: 1 check, 2 use, 3 / 4 step 2 */
-    else if (strcmp(line, "natsetup") == 0) { extern int kh1_vu1_natsetup; kh1_vu1_natsetup = atoi(v); } /* 2026-11-13, C2 step 2 */
-    else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
-    else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
-    else if (strcmp(line, "natmapc5") == 0) kh1_natmap_c5 = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 1c): cut P2 / P3 batches drawn whole, the GPU clipping */
-    else if (strcmp(line, "natfar") == 0) kh1_natfar = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 4a): the far meshes from natmap's room */
-    else if (strcmp(line, "natmapmemo") == 0) { extern int kh1_natmap_memo; kh1_natmap_memo = atoi(v); } /* 2026-11-20: P0's chain as the frame before handed it on (natmap.c) */
-    else if (strcmp(line, "natmapop") == 0) { extern int kh1_dma_natmapop; kh1_dma_natmapop = atoi(v); } /* 2026-11-22: a map chain's hand-over as one GS queue op (dmawalk.c nmo_*) */
     else if (strcmp(line, "otalias") == 0) kh1_texcache_kalias_on = atoi(v); /* 2026-11-23: texcache.c's key aliases */
     else if (strcmp(line, "otsmp") == 0) kh1_pipes_otsmp = atoi(v); /* 2026-11-23: objtex's frame samples, 1024 slots (0: 64) */
     else if (strcmp(line, "ndtime") == 0) kh1_ndt_on = atoi(v); /* 2026-11-22: w_native_dir's parts timed (gsregs.h kh1_ndt) */
     else if (strcmp(line, "raset") == 0) { extern int kh1_dma_raset; kh1_dma_raset = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md step 4 second) */
     else if (strcmp(line, "natp1call") == 0) { extern int kh1_dma_natp1call; kh1_dma_natp1call = atoi(v); } /* 2026-11-18: the shadows' END blocks */
-    else if (strcmp(line, "natmapcall") == 0) { extern int kh1_dma_natmapcall; kh1_dma_natmapcall = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b): the map's chains at their send; 2 the default (1a + 1b), 1 1a alone, 0 the walk */
-    else if (strcmp(line, "natp2sort") == 0) kh1_natmap_p2sort = atoi(v); /* 2026-11-17 (#156), P2 grouped by texture */
-    else if (strcmp(line, "natp3sort") == 0) { extern int kh1_natmap_p3sort; kh1_natmap_p3sort = atoi(v); } /* #233 */
     else if (strcmp(line, "natmapkey") == 0) kh1_natmap_keydiag = atoi(v); /* #153, diagnostic: the room key's changes */
     else if (strcmp(line, "natmapsctest") == 0) kh1_natmap_sctest = atoi(v); /* #153, a test: the scale tinted / pulsed */
-    else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
     else if (strcmp(line, "jclook") == 0) kh1_cmd_jclook = atoi(v) != 0;   /* 2026-11-16: opt-in profiling */
     else if (strcmp(line, "picgaps") == 0) kh1_vita_picgaps = atoi(v) != 0; /* 2026-11-16: opt-in profiling */
     else if (strcmp(line, "frameparts") == 0) kh1_vita_frameparts = atoi(v) != 0; /* #182: opt-in profiling */
@@ -5648,22 +5581,11 @@ static void config_key(char *line, char *v, void *user) {
         kh1_vu1_draw_rest = atoi(v) ? kh1_vu1_draw_rest | 1 << n : kh1_vu1_draw_rest & ~(1 << n);
     }
     else if (strcmp(line, "natp1") == 0) kh1_vu1_draw_p1 = atoi(v); /* 0.0.38 */
-    else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
-    else if (strcmp(line, "natgridsort") == 0) kh1_natgrid_sort = atoi(v); /* 0.0.44, natgrid.h */
-    else if (strcmp(line, "natgridplan") == 0) kh1_natgrid_plan = atoi(v) != 0;
-    else if (strcmp(line, "natgridmemo") == 0) kh1_natgrid_memo = atoi(v); /* 2026-11-15, natgrid.h */
     else if (strcmp(line, "natjcplan") == 0) kh1_cmd_jcplan = atoi(v) != 0;
-    else if (strcmp(line, "natgridpin") == 0) kh1_natgrid_pin = atoi(v);   /* 0.0.51, natgrid.h */
-    else if (strcmp(line, "natgridmerge") == 0) kh1_natgrid_merge = atoi(v); /* 0.0.59, natgrid.h */
-    else if (strcmp(line, "natgridpld") == 0) kh1_natgrid_pld = atoi(v);     /* 0.0.61, natgrid.h */
-    else if (strcmp(line, "natgridhash") == 0) kh1_natgrid_hashn = atoi(v);  /* 0.0.62, natgrid.h */
-    else if (strcmp(line, "natgridchain") == 0) kh1_natgrid_chain = kh1_vu1_grid_once = atoi(v); /* 0.0.63 */
     else if (strcmp(line, "texcachemb") == 0) { /* 0.0.53: the texture cache's budget, MiB (4 bytes a texel) */
         int mb = atoi(v);
         if (mb >= 4 && mb <= 96) kh1_texcache_budget = (u32)mb << 18;
     }
-    else if (strcmp(line, "natgrid3") == 0) { extern int kh1_dma_natgrid3; kh1_dma_natgrid3 = atoi(v); } /* 0.0.52 */
-    else if (strcmp(line, "natgridref") == 0) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(v); } /* 0.0.37 */
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
     else if (strcmp(line, "natcall") == 0) kh1_vu1_natcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-07, stage 5 */
