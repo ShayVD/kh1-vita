@@ -9,7 +9,28 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 324,
+      "attempt": 1,
+      "agent": "aba246e322a5982bb",
+      "branch": "feat/324-gs-worker-hand-native-ops-to-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-324",
+      "target": "vita",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/null/pipes.c",
+        "host/null/gsregs.c",
+        "host/null/gsqueue.c",
+        "docs/gs-frame-op.md",
+        "host/vita/keys/keys_gs.c",
+        "host/vita/keys/keys.h"
+      ],
+      "started_at": "2026-11-25T12:31:44Z",
+      "last_commit_at": "2026-11-25T12:31:44Z",
+      "reported": false
+    }
+  ],
   "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
   "hardware_runs": [
     {
