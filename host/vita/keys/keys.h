@@ -53,6 +53,11 @@
 #define vlog kh1_vita_log
 
 /* main.c's file-scope declarations the handlers read (main.c keeps its own copies) */
+extern int kh1_iop_cb;
+extern int kh1_iop_mem_fast;
+extern int kh1_spu2_neon;
+extern int kh1_vita_snd, kh1_vita_snd_core, kh1_vita_snd_prio;
+extern int kh1_vita_snd_rec;
 extern int kh1_vita_dmaasync;
 extern int kh1_vita_dmacore;
 extern u32 kh1_vita_natjc_mb;
