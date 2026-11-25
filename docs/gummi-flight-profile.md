@@ -451,3 +451,30 @@ vb_join.
 >
 > Files: `autopilot/config.json` (coordinator), `host/port/cmdbuf.c` (only if the console is wrong),
 > `docs/gummi-flight-profile.md`.
+
+## #319: Gummi batches drawn at the call (`gumcall=3`)
+
+Candidate 3 above, on top of #280 (`gumcall=1`, a CALLed chain replayed from its record) and #295 (`gumfast`, the
+replay in one call). Two parts, one switch (`host/null/dmawalk.c` `kh1_dma_gumcall`, config.txt `gumcall=`, host
+`KH1_HOST_GUMCALL`):
+
+- **No walk to make a record.** With `gumcall=1` a chain with no record, or one whose code words changed, was walked
+  and recorded on the way (`gum.walked`). `gumcall=3` reads it at its CALL instead (`gc_read`): its tags and VIF
+  codes by the walk's own rules (`vif_word` / `vif_block`: each code with its PATH1 mark, each code's data as a word
+  by itself or a run, the tags' upper words with TTE, the counts, STCYCL and the place in the qword after it),
+  without handing anything on. The record so made is the one the walk would have made, and it is replayed at once. A
+  chain it cannot read (a DIRECT, a word that is not a VIF code, more than `GC_OPS` calls, data still owed at the RET)
+  is walked and recorded as before.
+- **Each batch drawn at the call.** A replay is `vu1_draw.h` `kh1_vif1_gc_draw`: `kh1_vif1_gc_play`'s calls (the
+  codes, the held unpacks, which are never written into VU memory for a hit), except that each MSCNT that starts a
+  Gummi batch (C0, C1 or C3 in micro memory) goes straight to `nd_gum`, which draws the batch from its natgummivb
+  entry (`ndg_skip`: the GPU mesh with this call's matrices). No VIF1 code dispatch, no `start` / `start_run`
+  dispatch over every program, no VU1 run. The state left is `start_run`'s (TOPS / TOP / ITOP swapped, the pipeline
+  settled, the run counted for its program). A batch `nd_gum` does not take still runs its program (`tr_go`).
+
+`gumcall=1` is the old path (the A/B switch, one config line); `0` walks every chain; `2` is #280's check mode;
+**`4` is #319's check mode**: a chain `gc_read` reads is walked and recorded as with `1` as well, and the two records
+compared (calls, tag words, counts, STCYCL); and each replay is made first dry with `kh1_vif1_gc_draw` (its hand-overs
+kept, VIF1 / VU1 put back after it), then for real with `kh1_vif1_gc_play`, and the two passes' hand-overs and the
+whole VIF1 / VU1 state after them (VU memory, the registers, the held unpacks) compared. The host prints a
+`gumcall=N (#319):` line at exit (`kh1_dma_gd_n`).
