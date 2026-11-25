@@ -1685,24 +1685,7 @@ static int watchdog(SceSize args, void *argp) {
                  kh1_vita_finishes_at[1] - nfat0[1], (kh1_vita_us_finish_at[2] - fat0[2]) / 1000,
                  kh1_vita_finishes_at[2] - nfat0[2], (kh1_vita_us_finish_at[3] - fat0[3]) / 1000,
                  kh1_vita_finishes_at[3] - nfat0[3]);
-            { /* 2026-11-23 (vitagl.c rbstale=): steady CLUTs taken without the readback's wait */
-                extern int kh1_vita_rbstale;
-                extern volatile u32 kh1_vita_rbst_taken, kh1_vita_rbst_checked, kh1_vita_rbst_bad, kh1_vita_rbst_forced;
-                static u32 t0, c0, b0, f0;
-                extern int kh1_vita_rbdisp;
-                extern volatile u32 kh1_vita_rbdisp_n;
-                static u32 d0;
-                vlog("kh1-vita: rbstale=%d: %u CLUT readbacks taken from a steady CLUT's buffer with no wait, %u of them "
-                     "checked after (%u differed: the next one read), %u forced reads; rbdisp=%d: %u read from the display "
-                     "with no wait\n", kh1_vita_rbstale,
-                     kh1_vita_rbst_taken - t0, kh1_vita_rbst_checked - c0, kh1_vita_rbst_bad - b0,
-                     kh1_vita_rbst_forced - f0, kh1_vita_rbdisp, kh1_vita_rbdisp_n - d0);
-                d0 = kh1_vita_rbdisp_n;
-                t0 = kh1_vita_rbst_taken;
-                c0 = kh1_vita_rbst_checked;
-                b0 = kh1_vita_rbst_bad;
-                f0 = kh1_vita_rbst_forced;
-            }
+            kh1_keys_gpu_log_window(6); /* (rbstale= / rbdisp=) */
             { /* 2026-11-15 (vitagl.c framewait=): the frames submitted while the frame before was still drawing, and the
                * waits for it that were left (they are in the frame's start figure above) */
                 extern int kh1_vita_framewait;
@@ -2474,12 +2457,7 @@ static int watchdog(SceSize args, void *argp) {
                                     fd0[0] = kh1_natobj_fdn[0];
                                     fd0[1] = kh1_natobj_fdn[1];
                                 }
-                                { /* 2026-11-24 (Sora's legs in the Guard Armor fight): the skinned parts drawn natively */
-                                    int kh1_natobj_sk_line(char *b, int n, int clear);
-                                    static char skb[1600];
-                                    kh1_natobj_sk_line(skb, sizeof skb, 1);
-                                    vlog("kh1-vita: [O4] natobj13 parts:%s\n", skb);
-                                }
+                                kh1_keys_natobj_log_window(2); /* (natobjsk=1: the skinned parts drawn natively) */
                             }
                             vlog("kh1-vita: [O5] natobj=2: %u pictures this window; %u of %u drawn parts native (%u%%)\n",
                                  kh1_vita_pictures - pic0, w->drawn, s->drawn, s->drawn ? w->drawn * 100 / s->drawn : 0);

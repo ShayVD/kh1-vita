@@ -139,12 +139,14 @@ int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatOb
 u32 kh1_natobj_skbones(const KH1NatObjPart *pt); /* the most bones a vertex of the part has */
 extern u32 kh1_natobj_no0[5], kh1_natobj_no0p[32], kh1_natobj_vuprog_n, kh1_natobj_vpchk[2], kh1_natobj_vuadd_n;
 extern int kh1_natobj_vuprog; /* (config natobjvu=, host KH1_HOST_NATOBJVU; 1 the default) */ /* (natobj.c: "not a P18 / P11 / P15 part" by why) */
-extern int kh1_natobj_p13; /* (config natobj13=, host KH1_HOST_NATOBJ13; 1 the default) */
-/* 2026-11-24 (natobj.c no_sk_seen): the skinned parts drawn natively, a row a mesh; natobj13=2 / 3 / 4 refusals */
+extern int kh1_natobj_p13; /* (config natobj13=, host KH1_HOST_NATOBJ13; 2 the default, #311) */
+/* 2026-11-24 (natobj.c no_sk_seen): the skinned parts drawn natively, a row a mesh (natobjsk=1); natobj13=12 / 13 / 14 refusals */
 #define KH1_NATOBJ_SKSEEN 48
 typedef struct { u32 chain, n, nv, ni, nb, ng, fm, maxb, npk, rgba, f, fl, bad; } KH1NatObjSkSeen;
 extern KH1NatObjSkSeen kh1_natobj_skseen[KH1_NATOBJ_SKSEEN];
 extern u32 kh1_natobj_skseen_n, kh1_natobj_p13mode_no;
+extern int kh1_natobj_skseen_on; /* (config natobjsk=, host KH1_HOST_NATOBJSK; 0 the default) */
+int kh1_natobj_sk_line(char *b, int n, int clear); /* the table as one line (clear 1: the Vita's window) */
 /* the registers a P13 part's last run leaves, after kh1_vu1_obj_draw handed it over (x13 as KH1NatObjSkMesh's) */
 void kh1_vu1_obj_x13(const s32 *x13, int recs);
 u32 kh1_vu1_p18_build(const u32 *rec, u32 nq, u32 (*ob)[4]);

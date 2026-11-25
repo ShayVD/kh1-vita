@@ -353,5 +353,25 @@ void kh1_keys_gpu_log_window(int part) {
                  kh1_vita_fxcheap & 4 ? " TEXA" : "", kh1_vita_fxcheap & 8 ? " region clamp" : "",
                  kh1_vita_fxcheap_progs);
         break;
+    case 6:
+        { /* 2026-11-23 (vitagl.c rbstale=): steady CLUTs taken without the readback's wait */
+            extern int kh1_vita_rbstale;
+            extern volatile u32 kh1_vita_rbst_taken, kh1_vita_rbst_checked, kh1_vita_rbst_bad, kh1_vita_rbst_forced;
+            static u32 t0, c0, b0, f0;
+            extern int kh1_vita_rbdisp;
+            extern volatile u32 kh1_vita_rbdisp_n;
+            static u32 d0;
+            vlog("kh1-vita: rbstale=%d: %u CLUT readbacks taken from a steady CLUT's buffer with no wait, %u of them "
+                 "checked after (%u differed: the next one read), %u forced reads; rbdisp=%d: %u read from the display "
+                 "with no wait\n", kh1_vita_rbstale,
+                 kh1_vita_rbst_taken - t0, kh1_vita_rbst_checked - c0, kh1_vita_rbst_bad - b0,
+                 kh1_vita_rbst_forced - f0, kh1_vita_rbdisp, kh1_vita_rbdisp_n - d0);
+            d0 = kh1_vita_rbdisp_n;
+            t0 = kh1_vita_rbst_taken;
+            c0 = kh1_vita_rbst_checked;
+            b0 = kh1_vita_rbst_bad;
+            f0 = kh1_vita_rbst_forced;
+        }
+        break;
     }
 }
