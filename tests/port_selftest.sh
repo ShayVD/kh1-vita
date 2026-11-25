@@ -106,7 +106,10 @@ gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_LOG_ASYNC_TEST -I"$ROOT/host/vita" \
 "$W/log_async_test"
 # Issue 168: the frame's work counters (host/vita/perfcount.c on the kit's vpk_perfcount, docs/perfcount.md).  The
 # kit's own test, its mutant (totals kept after a line) failing, then perfcount.c on stand-ins for the port's totals:
-# a line every 300 frames of each total's change, the flush's short window, and perfcount=0's silence.
+# a line every 300 frames of each total's change, the flush's short window, and perfcount=0's silence.  #310: the
+# emulated work's counters too (natobj's struct zeroed by the watchdog's window between), and `lag`: the GS worker's
+# totals moved a frame late with the marks main.c's put_frame puts, which must give the same lines; `lagnomark`, the
+# same lateness without marks, must not (the frame that submitted the work is what the marks give).
 PCK="$ROOT/third_party/vita-port-kit/vita/runtime/perfcount"
 gcc -std=gnu99 -Wall -Wextra -Werror -I"$PCK" "$PCK/vpk_perfcount.c" "$PCK/test/perfcount_test.c" -o "$W/perfcount_test"
 "$W/perfcount_test"
@@ -119,18 +122,29 @@ cat > "$W/perfcount_host.c" << 'PCEOF'
 #include "common.h"
 #include "platform/gxmrec.h"
 #include "platform/vu1.h"
+#include "platform/natmap.h"
+#include "platform/natobj.h"
 #include "vgl_pc.h"
 volatile u32 kh1_vita_pc[KH1_PC_PASSES][PC_N], kh1_vita_op_n[KH1_GXM_OPS], kh1_vita_vcopy_kib, kh1_vita_tex_kib;
 u32 kh1_dma_img_n, kh1_dma_img_qw, kh1_vu1_drawn, kh1_vu1_kicks_total, kh1_vu1_interp_total;
 u32 kh1_ppp_steps_total, kh1_ppp_effects_total, kh1_ppp_parts_total, kh1_ppp_ffwd_total, kh1_ppp_ffwd_steps;
 unsigned int kh1_host_cd_reads, kh1_host_cd_sectors;
-static u32 runs[2];
+volatile u32 kh1_vita_gsreads; /* #328 */
+/* #310 */
+u32 kh1_dma_ch_sends[3], kh1_dma_skip_n[2], kh1_dma_bo_n[8], kh1_dma_bs_n[2], kh1_dma_ra_n[8], kh1_dma_nmc_n[5];
+u32 kh1_dma_gc_n[10], kh1_dma_blk_n, kh1_ppp_ref_batches, kh1_ppp_ref_busy, kh1_gs_loads, kh1_gs_load_bytes;
+u32 kh1_gs_small_n[4], kh1_gs_small_bytes[4], kh1_pipes_clut_n, kh1_gsmem_cp_n, kh1_gsmem_snap_pages, kh1_vu0r_calls[7];
+int kh1_vu0r_on = 0xfb, kh1_vu0r_nat = 0x51; /* (builder 2 off: its calls are stubs; 0, 4 and 6 native C) */
+KH1NatObjDraw kh1_natobj_drawn;
+KH1NatFarStats kh1_natfar_stats;
+static u32 runs[4];
+static const int nums[4] = { 17, 1, 19, 20 };
 int kh1_vu1_prog_stats(int i, int *num, u32 *us, u32 *r, u32 *pairs) {
-    if (i < 0 || i >= 2) return 0;
-    *num = i, *us = 0, *pairs = 0, *r = runs[i];
+    if (i < 0 || i >= 4) return 0;
+    *num = nums[i], *us = 0, *pairs = 0, *r = runs[i];
     return 1;
 }
-static char out[8192];
+static char out[16384];
 void kh1_vita_log(const char *fmt, ...) {
     va_list ap;
     size_t n = strlen(out);
@@ -142,21 +156,58 @@ extern int kh1_vita_perfcount;
 void kh1_vita_perfcount_start(void);
 void kh1_vita_perfcount_frame(unsigned long frame);
 void kh1_vita_perfcount_flush(void);
+int kh1_vita_perfcount_gs_put(void);
+void kh1_vita_perfcount_gs_mark(unsigned long frame);
+void kh1_vita_perfcount_natobj_window(void);
+static void worker(unsigned long f) { /* the GS worker's work for frame f's ops */
+    kh1_dma_blk_n += 5, kh1_pipes_clut_n += 2, kh1_gsmem_cp_n += f % 2, kh1_gsmem_snap_pages += 10;
+}
 int main(int argc, char **argv) {
     unsigned long f;
-    (void)argv;
+    int lag = argc > 1 && strncmp(argv[1], "lag", 3) == 0, mark = lag && strcmp(argv[1], "lag") == 0;
     kh1_vita_pc[8][PC_DRAWS] = 1000, kh1_host_cd_reads = 7, kh1_vu1_kicks_total = 50, kh1_ppp_steps_total = 9, kh1_ppp_ffwd_steps = 5; /* totals before the start are not counted */
+    kh1_dma_ch_sends[1] = 99, kh1_gsmem_snap_pages = 77, kh1_natobj_drawn.drawn = 11, kh1_dma_blk_n = 5, kh1_gs_load_bytes = 500;
     kh1_vita_perfcount = argc > 1;
     kh1_vita_perfcount_start();
     for (f = 1; f <= 650; f++) {
         kh1_vita_pc[f % KH1_PC_PASSES][PC_DRAWS] += 3; /* every pass's row counts */
         kh1_vita_pc[3][PC_VERTS] += 30, kh1_vita_pc[3][PC_PROG] += 1, kh1_vita_pc[2][PC_RB] += f % 2;
         kh1_vita_op_n[KH1_GXM_TEX_UPLOAD] += 2, kh1_vita_op_n[KH1_GXM_DRAW] += 100; /* (the draw op: not a counter) */
-        kh1_dma_img_n += 1, kh1_dma_img_qw += 64, runs[0] += 1, runs[1] += 4, kh1_vu1_drawn += 5;
+        kh1_dma_img_n += 1, kh1_dma_img_qw += 64, runs[0] += 1, runs[1] += 4, runs[2] += f % 2, kh1_vu1_drawn += 5;
         kh1_host_cd_reads += f == 400, kh1_vu1_kicks_total += 7, kh1_vu1_interp_total += f % 3 == 0;
         kh1_ppp_steps_total += 64, kh1_ppp_effects_total += 2, kh1_ppp_parts_total += 40;
         kh1_ppp_ffwd_total += f % 2, kh1_ppp_ffwd_steps += 63 * (f % 2); /* skip-run frames: odd ones */
+        kh1_vita_gsreads += 4; /* #328 */
+        /* #310: 10 VIF1 sends, 5 or 6 of them taken at the send; 3 GIF */
+        kh1_dma_ch_sends[1] += 10, kh1_dma_ch_sends[2] += 3, kh1_dma_bo_n[0] += 1, kh1_dma_bo_n[1] += 1;
+        kh1_dma_ra_n[0] += 1, kh1_dma_ra_n[5] += f % 2, kh1_dma_nmc_n[0] += 2;
+        kh1_dma_ra_n[2] += 1, kh1_dma_bo_n[3] += 2, kh1_dma_bo_n[4] += 1; /* paid 3, replayed 1 */
+        kh1_natobj_drawn.drawn += 4, kh1_natobj_drawn.no[0] += 1, kh1_natobj_drawn.no[3] += 1;
+        kh1_natobj_drawn.built += f % 10 == 0, kh1_natobj_drawn.resets += f % 100 == 0;
+        kh1_natfar_stats.key += 2, kh1_natfar_stats.notready += f % 2, kh1_natfar_stats.drawn += 9; /* (drawn: not walked) */
+        kh1_dma_gc_n[1] += f % 3 == 0, kh1_dma_gc_n[2] += 1, kh1_dma_gc_n[0] += 7; /* (replayed: not walked) */
+        kh1_ppp_ref_batches += 2, kh1_ppp_ref_busy += f % 2;
+        kh1_gs_loads += 1, kh1_gs_load_bytes += 3000, kh1_gs_small_n[1] += 2, kh1_gs_small_bytes[1] += 2048;
+        kh1_vu0r_calls[0] += 1, kh1_vu0r_calls[1] += 2, kh1_vu0r_calls[2] += 5, kh1_vu0r_calls[4] += 1, kh1_vu0r_calls[5] += 1;
+        if (!lag) worker(f);
         kh1_vita_perfcount_frame(f);
+        if (f % 120 == 0) { /* the watchdog's [O4] line: natobj's struct zeroed, resets kept (main.c) */
+            u32 rs = kh1_natobj_drawn.resets;
+            kh1_vita_perfcount_natobj_window();
+            memset(&kh1_natobj_drawn, 0, sizeof kh1_natobj_drawn);
+            kh1_natobj_drawn.resets = rs;
+        }
+        if (lag) { /* main.c put_frame's mark; the worker then does the frame before's ops and passes its mark */
+            if (mark) kh1_vita_perfcount_gs_put();
+            if (f > 1) {
+                worker(f - 1);
+                if (mark) kh1_vita_perfcount_gs_mark(f - 1);
+            }
+        }
+    }
+    if (lag) { /* the stop: main.c syncs the GS queue before the flush */
+        worker(650);
+        if (mark) kh1_vita_perfcount_gs_mark(650);
     }
     kh1_vita_perfcount_flush();
     fputs(out, stdout);
@@ -170,13 +221,19 @@ pc_want() {
   grep -qxF "$1" "$W/perfcount.log" || { echo "selftest: perfcount: no line '$1'" >&2; cat "$W/perfcount.log" >&2; exit 1; }
 }
 PCZ="scenes=0 vtx.kib=0 attr.sets=0 uni.uploads=0"
-pc_want "vpk-perfcount: w 1 300 300 draws=900 verts=9000 $PCZ tex.uploads=600 tex.kib=0 prog.binds=300 pipe.sets=0 tgt.uploads=0 clut.readbacks=150 gs.stores=300 gs.store.qw=19200 vu1.runs=1500 vu1.native=1500 cd.reads=0 cd.sectors=0 vu1.kicks=2100 vu1.interp=100 ppp.steps=19200 ppp.effects=600 ppp.parts=12000 ppp.ffwd=150 ppp.ffwd.steps=9450"
-pc_want "vpk-perfcount: w 301 600 300 draws=900 verts=9000 $PCZ tex.uploads=600 tex.kib=0 prog.binds=300 pipe.sets=0 tgt.uploads=0 clut.readbacks=150 gs.stores=300 gs.store.qw=19200 vu1.runs=1500 vu1.native=1500 cd.reads=1 cd.sectors=0 vu1.kicks=2100 vu1.interp=100 ppp.steps=19200 ppp.effects=600 ppp.parts=12000 ppp.ffwd=150 ppp.ffwd.steps=9450"
-pc_want "vpk-perfcount: w 601 650 50 draws=150 verts=1500 $PCZ tex.uploads=100 tex.kib=0 prog.binds=50 pipe.sets=0 tgt.uploads=0 clut.readbacks=25 gs.stores=50 gs.store.qw=3200 vu1.runs=250 vu1.native=250 cd.reads=0 cd.sectors=0 vu1.kicks=350 vu1.interp=16 ppp.steps=3200 ppp.effects=100 ppp.parts=2000 ppp.ffwd=25 ppp.ffwd.steps=1575"
+PCE="dma.gif.sends=900 vu1.paid=900 vu1.replayed=300 natobj.native=1200 natobj.chain=600 natobj.built=30 natobj.resets=3 natfar.walked=750 gum.walked=400 gs.blocks=1500 gs.ppp=750 gs.loads=900"
+PCF="gs.cluts=600 gs.copies=150 gs.snap.pages=3000 vu0.translated=900 vu1.p17=300 vu1.p19=150 vu1.p20=0"
+pc_want "vpk-perfcount: w 1 300 300 draws=900 verts=9000 $PCZ tex.uploads=600 tex.kib=0 prog.binds=300 pipe.sets=0 tgt.uploads=0 clut.readbacks=150 gs.stores=300 gs.store.qw=19200 vu1.runs=1650 vu1.native=1500 cd.reads=0 cd.sectors=0 vu1.kicks=2100 vu1.interp=100 ppp.steps=19200 ppp.effects=600 ppp.parts=12000 ppp.ffwd=150 ppp.ffwd.steps=9450 gpu.gsreads=1200 dma.v1.walked=1350 dma.v1.native=1650 $PCE gs.load.kib=1478 $PCF"
+pc_want "vpk-perfcount: w 301 600 300 draws=900 verts=9000 $PCZ tex.uploads=600 tex.kib=0 prog.binds=300 pipe.sets=0 tgt.uploads=0 clut.readbacks=150 gs.stores=300 gs.store.qw=19200 vu1.runs=1650 vu1.native=1500 cd.reads=1 cd.sectors=0 vu1.kicks=2100 vu1.interp=100 ppp.steps=19200 ppp.effects=600 ppp.parts=12000 ppp.ffwd=150 ppp.ffwd.steps=9450 gpu.gsreads=1200 dma.v1.walked=1350 dma.v1.native=1650 $PCE gs.load.kib=1479 $PCF"
+pc_want "vpk-perfcount: w 601 650 50 draws=150 verts=1500 $PCZ tex.uploads=100 tex.kib=0 prog.binds=50 pipe.sets=0 tgt.uploads=0 clut.readbacks=25 gs.stores=50 gs.store.qw=3200 vu1.runs=275 vu1.native=250 cd.reads=0 cd.sectors=0 vu1.kicks=350 vu1.interp=16 ppp.steps=3200 ppp.effects=100 ppp.parts=2000 ppp.ffwd=25 ppp.ffwd.steps=1575 gpu.gsreads=200 dma.v1.walked=225 dma.v1.native=275 dma.gif.sends=150 vu1.paid=150 vu1.replayed=50 natobj.native=200 natobj.chain=100 natobj.built=5 natobj.resets=0 natfar.walked=125 gum.walked=66 gs.blocks=250 gs.ppp=125 gs.loads=150 gs.load.kib=247 gs.cluts=100 gs.copies=25 gs.snap.pages=500 vu0.translated=150 vu1.p17=50 vu1.p19=25 vu1.p20=0"
 [ "$(grep -c '^vpk-perfcount: ' "$W/perfcount.log")" = 3 ] || { echo "selftest: perfcount: not 3 lines" >&2; cat "$W/perfcount.log" >&2; exit 1; }
+"$W/perfcount_host" lag > "$W/perfcount_lag.log"
+cmp -s "$W/perfcount.log" "$W/perfcount_lag.log" || { echo "selftest: perfcount: the worker's marks did not give the submitting frames' lines" >&2; diff "$W/perfcount.log" "$W/perfcount_lag.log" >&2; exit 1; }
+"$W/perfcount_host" lagnomark > "$W/perfcount_lagnm.log"
+if cmp -s "$W/perfcount.log" "$W/perfcount_lagnm.log"; then echo "selftest: perfcount: a late worker without marks gave the same lines" >&2; exit 1; fi
 "$W/perfcount_host" > "$W/perfcount_off.log"
 [ ! -s "$W/perfcount_off.log" ] || { echo "selftest: perfcount=0 still logged" >&2; cat "$W/perfcount_off.log" >&2; exit 1; }
-echo "perfcount: PASS (the kit's test and mutant, 3 windows of 25 counters, perfcount=0 silent)"
+echo "perfcount: PASS (the kit's test and mutant, 3 windows of 48 counters, the worker's by their marks, perfcount=0 silent)"
 
 # The HUD's anchor table against the C (tools/host/hudcheck.py, session 93): every environment src/hud
 # sends is an anchor or a marker, and a table missing one fails.

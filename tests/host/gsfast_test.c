@@ -9,6 +9,8 @@
 #include <string.h>
 #include "common.h"
 #include "../../host/null/gsmem.h"
+int kh1_gsmem_snap_src_block(u32 b, u32 *out); /* #328 (gsmem.c, read by vitagl.c) */
+int kh1_gsmem_snap_src_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride);
 
 int printf(const char *, ...);
 void *memset(void *, int, __SIZE_TYPE__);
@@ -520,6 +522,7 @@ static void src_test_one(void) {
     u32 chk_seen = 0, bad = 0, view_seen = 0, sprites_drawn = 0, multi_seen = 0, keybad = 0, kt_n = 0;
     static u32 kt[256][6];
     extern u32 kh1_gsmem_src_multi;
+    u32 gr_n = 0, gr_bad = 0, gb_n = 0, gb_bad = 0;
     for (run = 0; run < 12; run++) {
         u32 hv[3][300], k, sl[3][7], cs[300];
         for (k = 0; k < 3; k++) { /* psm, bp, bw, x, y, w, h: slots 0 and 1 share pages in most runs */
@@ -590,6 +593,24 @@ static void src_test_one(void) {
                     if (kh1_gsmem_tex_sig(lo, hi, sg)) h = (h ^ sg[0] ^ sg[1] * 3) * 16777619u;
                 } else if (c < 19) {
                     kh1_gsmem_snap_take();
+                    { /* #328 (vitagl.c gsreadsrc): the copy's readers answered from its notes' sources, before any
+                       * reader below decodes a note: the same texels and words as the copy then gives */
+                        u32 bb = q[1] + R() % 64, wb[64], wc[64];
+                        memset(ta, 0, sizeof ta);
+                        if (!kh1_gsmem_snap_src_rect(psm, q[1], q[2], q[3], q[4], q[5], q[6], ta, q[5])) {
+                            memset(tb, 0, sizeof tb);
+                            kh1_gsmem_snap_read_rect(psm, q[1], q[2], q[3], q[4], q[5], q[6], tb, q[5]);
+                            gr_n++;
+                            if (memcmp(ta, tb, q[5] * q[6] * 4) && gr_bad++ < 4)
+                                printf("gsfast_test: gsreadsrc: run %u op %u: psm %x rectangle from its notes differs\n", run,
+                                       op, psm);
+                        }
+                        if (kh1_gsmem_snap_src_block(bb, wb)) {
+                            kh1_gsmem_snap_read_block(bb, wc);
+                            gb_n++;
+                            gb_bad += memcmp(wb, wc, 256) != 0;
+                        }
+                    }
                     kh1_gsmem_snap_read_block(q[1] + R() % 64, raw[k]);
                     for (n = 0; n < 64; n++) h = (h ^ raw[k][n]) * 16777619u;
                     if (R() % 2) { /* (stage 4 part 2: a rectangle from the copy, its notes decoded) */
@@ -694,6 +715,12 @@ static void src_test_one(void) {
     CHECK("texsrc: a source key never named other texels", keybad == 0);
     printf("gsfast_test: texmulti: %u views over several bindings\n", multi_seen);
     CHECK("texsrc: sprites drawn over waiting blocks", sprites_drawn > 20);
+    if (kh1_gsmem_snapsrc == 1) {
+        CHECK("gsreadsrc: rectangles and blocks answered from the copy's notes", gr_n > 4 && gb_n > 4);
+        CHECK("gsreadsrc: the same texels and words as the copy's", gr_bad == 0 && gb_bad == 0);
+    }
+    printf("gsfast_test: gsreadsrc: %u rectangles from notes (%u differ), %u blocks (%u differ)\n", gr_n, gr_bad, gb_n,
+           gb_bad);
     printf("gsfast_test: texsrc: %u views decoded from a source, %u sprites drawn\n", view_seen, sprites_drawn);
     printf("gsfast_test: texsrc: %u uploads bound (%u the same again), %u blocks stored from a source, %u / %u textures "
            "from a source (1 / 2)\n", kh1_gsmem_src_binds - b0, kh1_gsmem_src_repeats - rp0, kh1_gsmem_src_stored - st0,

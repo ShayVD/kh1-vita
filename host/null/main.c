@@ -849,6 +849,13 @@ static void host_clock_report(void) {
             printf("kh1-host: gumfast=%d: %u replays in one call; code words compared %u times, %u not (kept); check "
                    "mode: %u kept compared, %u differ\n", kh1_dma_gumfast, f[4], f[0], f[1], f[2], f[3]);
         }
+        { /* #295 part 2 (gumfast bit 16): the replayed batches' gumhash / gumknown slots kept on their records */
+            extern u32 kh1_vu1_gm_n[7];
+            const u32 *m = kh1_vu1_gm_n;
+            printf("kh1-host: gumfast records: %u Gummi batches found their key slot on the record (%u keyed anew), %u "
+                   "their verdict slot, %u routine slots read straight; check mode: %u compared, %u differ; pool full %u "
+                   "times\n", m[0], m[1], m[2], m[3], m[4], m[5], m[6]);
+        }
         { /* #278 (docs/tt-room10-walks.md "#278"): KH1_HOST_GUMHASH, a known Gummi batch's hash kept between full ones */
             extern int kh1_vu1_gumhash;
             extern u32 kh1_vu1_ghash_n[8];
@@ -2304,7 +2311,8 @@ int main(int argc, char **argv) {
             extern int kh1_dma_gumcall;
             kh1_dma_gumcall = atoi(getenv("KH1_HOST_GUMCALL"));
         }
-        if (getenv("KH1_HOST_GUMFAST")) { /* #295: gumcall stage 2, code words 1 frame in N; 0 off, 1 every frame, 2 check */
+        if (getenv("KH1_HOST_GUMFAST")) { /* #295: gumcall stage 2, code words 1 frame in N (low 4 bits; 0 off, 1 every
+                                           * frame, 2 check), + 16 the batches' slots on the record, + 64 its check */
             extern int kh1_dma_gumfast;
             kh1_dma_gumfast = atoi(getenv("KH1_HOST_GUMFAST")) < 0 ? 0 : atoi(getenv("KH1_HOST_GUMFAST"));
         }
@@ -2442,6 +2450,7 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NDTIME")) kh1_ndt_on = atoi(getenv("KH1_HOST_NDTIME")); /* 2026-11-24: opt-in */
                 if (getenv("KH1_HOST_NATOBJFD")) { extern int kh1_natobj_fdlate; kh1_natobj_fdlate = atoi(getenv("KH1_HOST_NATOBJFD")); }
                 if (getenv("KH1_HOST_NATOBJ13")) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(getenv("KH1_HOST_NATOBJ13")); }
+                if (getenv("KH1_HOST_NATOBJEVICT")) { extern int kh1_natobj_evict; kh1_natobj_evict = atoi(getenv("KH1_HOST_NATOBJEVICT")); } /* #312 */
                 if (getenv("KH1_HOST_NATOBJHDR")) { extern int kh1_natobj_hdrkey; kh1_natobj_hdrkey = atoi(getenv("KH1_HOST_NATOBJHDR")); }
                 if (getenv("KH1_HOST_RASET")) { extern int kh1_dma_raset; kh1_dma_raset = atoi(getenv("KH1_HOST_RASET")); }
                 if (getenv("KH1_HOST_NATP1CALL")) { extern int kh1_dma_natp1call; kh1_dma_natp1call = atoi(getenv("KH1_HOST_NATP1CALL")); }

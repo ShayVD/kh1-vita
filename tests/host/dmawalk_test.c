@@ -7,6 +7,10 @@
 int printf(const char *, ...);
 
 int kh1_host_trace = 2;
+int kh1_dma_bo_learns(int bowe, int pn, int p13);
+void kh1_dma_bo_key(const u32 *h, u32 ix, u32 num, u32 fl1, u32 *rgba, u32 *f, u32 *fl);
+int kh1_dma_ra_tag0_ok(const u32 *d, u32 qwc);
+void *memset(void *, int, __SIZE_TYPE__);
 
 static u32 mem[64][4] ALIGNED(16);
 
@@ -122,6 +126,60 @@ int main(void) {
             printf("dmawalk_test: gs values: got %d\n", n);
             fails++;
         }
+    }
+    /* 2026-11-24 (#313, bowe=3): which programs' chains are owed once learnt, and the key read from the header */
+    {
+        static const int pns[] = { 18, 11, 15, 10, 13, 12, 0, -1 };
+        int b, k, p13, want;
+        for (b = 0; b <= 3; b++)
+            for (k = 0; k < (int)(sizeof pns / sizeof pns[0]); k++)
+                for (p13 = 0; p13 <= 1; p13++) {
+                    want = b && (pns[k] == 18 || pns[k] == 11 || pns[k] == 15 || pns[k] == 10 ||
+                                 (pns[k] == 13 && b >= 3 && p13));
+                    if (kh1_dma_bo_learns(b, pns[k], p13) != want) {
+                        printf("dmawalk_test: bo_learns(bowe %d, P%d, p13 %d) != %d\n", b, pns[k], p13, want);
+                        fails++;
+                    }
+                }
+    }
+    {
+        u32 h[64], rgba, f, fl;
+        for (i = 0; i < 64; i++) h[i] = 0xDEAD0000u | (u32)i;
+        h[0xA4 / 4] = 0x111; h[0xA4 / 4 + 1] = 0x122; h[0xA4 / 4 + 2] = 0x133; h[0xA4 / 4 + 3] = 0x144; /* the colour */
+        h[0xB4 / 4] = 0x0A; h[0xB4 / 4 + 1] = 0x0B; h[0xB4 / 4 + 2] = 0x0C; h[0xB4 / 4 + 3] = 0x0D; /* light qword 0 */
+        h[0xF4 / 4 + 3] = 0x8000u | 0xAB << 4 | 0xF; /* the fog word: F 0xAB, flag 0 */
+        kh1_dma_bo_key(h, 16, 13, 1, &rgba, &f, &fl); /* (an even chain: the colour; flag 1 learnt) */
+        if (rgba != 0x44332211u || f != 0xAB || fl != 3) { printf("dmawalk_test: bo_key P13 even: %08x %x %x\n", rgba, f, fl); fails++; }
+        kh1_dma_bo_key(h, 1, 13, 0, &rgba, &f, &fl); /* (an odd chain: the light block's qword 0) */
+        if (rgba != 0x0D0C0B0Au || f != 0xAB || fl != 1) { printf("dmawalk_test: bo_key P13 odd: %08x %x %x\n", rgba, f, fl); fails++; }
+        kh1_dma_bo_key(h, 5, 10, 1, &rgba, &f, &fl); /* (P10: the colour, F and flags 0, any chain) */
+        if (rgba != 0x44332211u || f || fl) { printf("dmawalk_test: bo_key P10: %08x %x %x\n", rgba, f, fl); fails++; }
+    }
+    /* #316 (raset=4): the set-up's tag 0 written word by word only when it is NOPs, FLUSHes and whole MPGs */
+    {
+        static u32 d[4 * 8];
+        static const struct { const char *name; u32 w[4]; u32 at, qwc; int want; } c[] = {
+            { "mpg 1", { 0x00000000, 0x4A010000 }, 1, 1, 1 },           /* NOP, MPG 1 at 0, its 2 words in the qword */
+            { "flushe mpg", { 0x10000000, 0x4A030000 }, 1, 2, 1 },      /* FLUSHE, MPG 3: 6 words, 2 qwords */
+            { "mpg past the end", { 0x00000000, 0x4A030000 }, 1, 1, 0 }, /* MPG 3 in one qword: short */
+            { "nops only", { 0, 0, 0, 0 }, 0, 1, 0 },
+            { "an mscal", { 0x14000000, 0x4A010000 }, 1, 1, 0 },
+            { "an unpack", { 0x6C010000, 0x4A010000 }, 1, 2, 0 },
+            { "irq bit", { 0x80000000u, 0xCA010000u }, 1, 1, 1 },
+        };
+        u32 k;
+        for (k = 0; k < sizeof c / sizeof c[0]; k++) {
+            memset(d, 0, sizeof d);
+            d[0] = c[k].w[0];
+            d[c[k].at] = c[k].w[1];
+            if (kh1_dma_ra_tag0_ok(d, c[k].qwc) != c[k].want) {
+                printf("dmawalk_test: ra_tag0_ok %s != %d\n", c[k].name, c[k].want);
+                fails++;
+            }
+        }
+        memset(d, 0, sizeof d); /* MPG 256 (num 0): 512 words, more than 8 qwords */
+        d[0] = 0x4A000000;
+        if (kh1_dma_ra_tag0_ok(d, 8)) { printf("dmawalk_test: ra_tag0_ok mpg 256 short\n"); fails++; }
     }
     if (fails) { printf("dmawalk_test: %d failed\n", fails); return 1; }
     printf("dmawalk_test: PASS\n");

@@ -79,14 +79,18 @@ int kh1_vu0r_nflags = 1;
  * vu0rclip=, host KH1_HOST_VU0RCLIP) */
 int kh1_vu0r_nclip = 1;
 /* 2026-11-11 (vu0-native): host/port/vu0r_native.c's hand-written builders in place of the translation, by vu0r='s
- * bits (0x10 func_001b3870, 0x40 func_001b8198; config vu0rnat=, host KH1_HOST_VU0RNAT; default both, 0 for the
- * translation).  The same packets, register writes and PlatVu0 (tests/host/vu0r_native_test.c) */
-int kh1_vu0r_nat = 0x150; /* (bit 0x100: issue 263's TEX0 slot, below the builders' list) */
+ * bits (0x01 func_001ab0e0 since #322, 0x10 func_001b3870, 0x40 func_001b8198; config vu0rnat=, host
+ * KH1_HOST_VU0RNAT; default all three, 0 for the translation).  The same packets, register writes and PlatVu0 (tests/host/vu0r_native_test.c) */
+int kh1_vu0r_nat = 0x151; /* (bit 0x100: issue 263's TEX0 slot, below the builders' list) */
+/* #322 (2026-11-24): bit 0x01, func_001ab0e0 (the PPP models through the ordering table, b3870's sibling) as native
+ * C too; on by default, vu0rnat=0x150 the off switch (the translation, as before) */
 /* config vu0rnatab=1 (opt-in): each log window (each kh1_vu0r_line) flips vu0rnat between 0 and the configured mask,
  * so one run alternates the translation and the native builders over the same scenes (the line says which ran) */
 int kh1_vu0r_natab;
+u32 kh1_vu0rn_func_001ab0e0(u32, u32);
 u32 kh1_vu0rn_func_001b3870(u32, u32);
 u32 kh1_vu0rn_func_001b8198(u32, u32, u32);
+extern u32 kh1_vu0rn_ab0e0_prims;
 extern u32 kh1_vu0rn_b8198_drawn, kh1_vu0rn_b3870_cmds[9], kh1_vu0rn_b3870_tris;
 extern u32 kh1_vu0rn_g1[12];
 /* host check (KH1_HOST_VU0RCHECK=N, host/null/main.c): a running FNV-1a of every builder's packet bytes and the VU0
@@ -201,7 +205,7 @@ void kh1_vu0r_hw_wr(u32 a, u32 v) {
 }
 
 /* issue 263 (docs/ppp-native.md "The model builders' TEX0 slot"; bit 0x100 of vu0rnat=, host KH1_HOST_VU0RNAT; on by
- * default, vu0rnat=0x50 the off switch): the six model builders (ab0e0 ... b6910) build their GS set-up in the
+ * default, vu0rnat=0x51 the off switch): the six model builders (ab0e0 ... b6910) build their GS set-up in the
  * scratchpad block they take (D_00372EA8[D_00372EA0]) and kick it for every command: TEX0 from the block's +288, with
  * A+D register 6 at +296.  Only the textured commands write +288 (the original's code: src/asm/vu0_render_*.s, sw
  * 288(s6) in their jump tables' textured cases), so a call whose first commands are untextured sends whatever the
@@ -272,7 +276,10 @@ static void vu0r_tex0_slot(void) {
     } while (0)
 #endif
 
-u8 *func_001ab0e0(void *m, void *p) { VU0R_CALL(0, (kh1_vu0r_fast ? kh1_vu0rf_func_001ab0e0 : kh1_vu0r_func_001ab0e0)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
+u8 *func_001ab0e0(void *m, void *p) {
+    VU0R_CALL(0, (kh1_vu0r_nat & 0x01 ? kh1_vu0rn_func_001ab0e0 : kh1_vu0r_fast ? kh1_vu0rf_func_001ab0e0
+                                                                                : kh1_vu0r_func_001ab0e0)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p));
+}
 u8 *func_001ae010(void *m, void *p) { VU0R_CALL(1, (kh1_vu0r_fast ? kh1_vu0rf_func_001ae010 : kh1_vu0r_func_001ae010)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
 u8 *func_001afac0(void *m, void *p) { VU0R_CALL(2, (kh1_vu0r_fast ? kh1_vu0rf_func_001afac0 : kh1_vu0r_func_001afac0)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
 u8 *func_001b1ab8(void *m, void *p) { VU0R_CALL(3, (kh1_vu0r_fast ? kh1_vu0rf_func_001b1ab8 : kh1_vu0r_func_001b1ab8)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
@@ -507,6 +514,11 @@ int kh1_vu0r_line(char *buf, int n) {
         k += snprintf(buf + k, n - k, "; vu0rnat=0x%x: b8198 %u sprites, b3870 %u commands %u triangles", kh1_vu0r_nat,
                       kh1_vu0rn_b8198_drawn - sd0, cm - cm0, kh1_vu0rn_b3870_tris - tr0);
         sd0 = kh1_vu0rn_b8198_drawn, cm0 = cm, tr0 = kh1_vu0rn_b3870_tris;
+        { /* #322: the native func_001ab0e0's primitives written */
+            static u32 ap0;
+            if (k < n) k += snprintf(buf + k, n - k, ", ab0e0 %u primitives", kh1_vu0rn_ab0e0_prims - ap0);
+            ap0 = kh1_vu0rn_ab0e0_prims;
+        }
         { /* 2026-11-17 (docs/native-b3870.md G3b) */
             extern int kh1_b3870_gpu;
             extern u32 kh1_b3870_gpu_n[6];
