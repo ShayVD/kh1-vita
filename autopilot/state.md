@@ -745,3 +745,4 @@ continue.
 - 2026-11-24 20:15 vita 7: Encore session's request (owner approved after encore#87 merged): perf_candidates #322 #311 #313 #328 now needs=hardware, status=queued (hw-queue: 4 of 10); label hw-ab created. #312 patch applied (main.c, null/main.c), gating. Filed #344. Vita3K: none.
 - 2026-11-24 20:17 vita 7: #312 gated PASS into batch 73 (#310 #312). #316 running; batch tests when it reports. Vita3K: none.
 2026-11-25T08:52Z retro 7 (interim): +4 entries, 0 bumped, 0 signatures, branch retro/kh1-vita-phase-7 (ShayVD/encore#90); main PR #350 (batches 71-74)
+- 2026-11-25T22:08Z owner: wrap up after batch 79 (#325), no new work; then main PR and retro as Encore PR, stop the loop.
