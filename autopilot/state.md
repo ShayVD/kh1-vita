@@ -435,6 +435,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-25T09:20Z",
       "decision": "Owner: the Vita is free for testing PR #350; merged ShayVD/encore#90; its two follow-ups (relink tool, perf_report spread) run in their own Encore sessions"
+    },
+    {
+      "date": "2026-11-25",
+      "what": "batch 75 (#319, #349) held: dc-library-shadow-chains gs.snap.pages 9.500 -> 9.848 (+3.7 %), reproducible on two runs of batch 75 VPK and with gumcall=1; batch 74 VPK rerun with today runner still 9.500, so a build difference, not runner or noise. #319 diff is Gummi-only; cause not found. Every other counter same, 10 routes pass. Asked the owner whether to merge as a trade (#329 snapoff reworks the frame copy pages).",
+      "state": "asked"
     }
   ],
   "attempts": {
