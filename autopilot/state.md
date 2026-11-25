@@ -266,6 +266,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "no-gain",
       "needs": "hardware",
       "note": "0.8.287 session 2026-11-25: within spread, default kept (runtime/hw-0.8.287/RESULTS.md)."
+    },
+    {
+      "issue": 329,
+      "what": "snapoff=1 frame copy only where it is read",
+      "ab": "tt event, dc courtyard, dj fight, di3 cutscene: snapoff=1 (default) vs snapoff=0; the snapoff= line's 'on a page left out' must be 0",
+      "read": "pages copied and GPU-thread waits in no-upload windows, gs worker ms, pictures/s",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -463,19 +471,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 76,
-    "lane": 7,
-    "branch": "batch/76",
-    "base": "bca59b9d8af9c29ab9887899866aada48c1a31d6",
-    "issues": [
-      329
-    ],
-    "merges": [
-      "04a648f3871fc8dd9dde4e3b8d1b8d757d77f704"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -544,10 +540,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-75",
-        "commit": "c8d494becbb46a909ac93a4afba1752be85bcee8"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-76",
+        "commit": "2fa42eacf8039bb2c335bac1a779290e516f59ba"
       },
-      "last_good": "c8d494becbb46a909ac93a4afba1752be85bcee8"
+      "last_good": "2fa42eacf8039bb2c335bac1a779290e516f59ba"
     }
   },
   "lanes": [
