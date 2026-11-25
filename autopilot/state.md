@@ -9,27 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 325,
-      "attempt": 1,
-      "agent": "aad695b4b08a5e31d",
-      "branch": "feat/325-gs-worker-record-2d-hud-and-menu",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-325",
-      "target": "vita",
-      "files": [
-        "host/null/dmawalk.c",
-        "host/null/pipes.c",
-        "host/null/gsregs.c",
-        "docs/gs-conv-worker.md",
-        "host/vita/keys/keys_gs.c",
-        "host/vita/keys/keys.h"
-      ],
-      "started_at": "2026-11-25T19:37:29Z",
-      "last_commit_at": "2026-11-25T19:37:29Z",
-      "reported": false
-    }
-  ],
+  "workers": [],
   "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
   "hardware_runs": [
     {
@@ -511,7 +491,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 79,
+    "lane": 7,
+    "branch": "batch/79",
+    "base": "562b72f2dfa913b5f07ea0df7ddbccf55195bb37",
+    "issues": [
+      325
+    ],
+    "merges": [
+      "aad808968ff8be6b65b0517535281b7755e67c1d"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
