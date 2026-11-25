@@ -2512,9 +2512,9 @@ static void bc_check_post(u32 tadr, int one) {
  * draws it from its natgummivb entry (the GPU mesh), without VIF1's code dispatch or a VU1 run.  1 is #280 / #295's
  * path (records walked, replays through kh1_vif1_code: the A/B switch); 4 is the check mode: a chain read at the call
  * is walked and recorded as with 1 as well, the two records compared (kh1_dma_gd_n[2] / [3]); and each replay made
- * first dry with kh1_vif1_gc_draw (its hand-overs kept, VIF1 / VU1 put back after it), then for real with
- * kh1_vif1_gc_play, the two passes' hand-overs and the whole VIF1 / VU1 state after them compared ([4] - [6]); both
- * passes with gumhome off (natdraw.c kh1_natgumhome: the dry pass cannot use the homes, so neither does the real one).
+ * dry from the same state both ways, with kh1_vif1_gc_draw and with kh1_vif1_gc_play (their hand-overs kept, natvb's
+ * cache and gumhome's homes left alone by both, VIF1 / VU1 put back after each), the two passes' hand-overs and the
+ * whole VIF1 / VU1 state after them compared ([4] - [6]), then made for real with kh1_vif1_gc_play.
  * kh1_dma_gd_n: [0] records read at the call (no walk), [1] chains gc_read could not read (walked), [2] check mode:
  * records read and walked, [3] of them differ, [4] check mode: replays made both ways, [5] their hand-overs differ,
  * [6] the VIF1 / VU1 state after them differs, [7] replays with the batches drawn at the call */
@@ -2629,12 +2629,13 @@ static int gc_same(GcRec *e, u32 (*tags)[2], u32 i, u32 n, const VifStream *v) {
     return same;
 }
 static void gc_mark(void) { kh1_gsq_put(w_path1, 0, 0, 0, 0); } /* (a code's PATH1 mark, as vif_word puts it) */
+static int gd_old; /* (#319, gumcall=4's gd_check: this dry pass is kh1_vif1_gc_play's) */
 static void gc_play(const GcRec *e, VifStream *v, u32 *tte_hi, int dry) {
     u32 k;
     if (GF_N && kh1_vif1_gc_play) { /* #295: the calls made in one call (bit 16: and the batches' slots on the record) */
         int on = (kh1_dma_gumfast & 16) && !dry;
         /* #319: gumcall=3 draws the batches at the call; gumcall=4 does in its dry pass, the old path being the reference */
-        int at = kh1_vif1_gc_draw && (kh1_dma_gumcall == 3 || (kh1_dma_gumcall == 4 && dry));
+        int at = kh1_vif1_gc_draw && !gd_old && (kh1_dma_gumcall == 3 || (kh1_dma_gumcall == 4 && dry));
         u32 fed = (at ? kh1_vif1_gc_draw : kh1_vif1_gc_play)((const u32(*)[3])gc_opp[e->o0], e->nop, dry ? 0 : gc_mark,
                                                              (u32)(e - gc_t), on ? e->uid : 0, on && (kh1_dma_gumfast & 64));
         if (!dry) kh1_dma_feed_words += fed;
@@ -2877,46 +2878,47 @@ static void gd_report(void) {
 }
 /* gumcall=4: a replay drawn at the call (dry, its hand-overs kept) and then made by kh1_vif1_gc_play for real, the two
  * compared as gumcall=2's passes are */
-extern int kh1_natgumhome;
+static void gd_dry(const GcRec *e, VifStream *v, u32 *tte_hi, int side) {
+    u32 hd = kh1_vu1_hand_dig, hn = kh1_vu1_hand_n; /* (KH1_HOST_HANDDIG's digest: the real pass makes it) */
+    bc_seq0 = kh1_natvb_seq;
+    kh1_natvb_dry = 1;
+    bc_side = side;
+    gd_old = side;
+    gc_play(e, v, tte_hi, 1);
+    gd_old = 0;
+    kh1_natvb_dry = 0;
+    kh1_natvb_seq = bc_seq0;
+    kh1_vu1_hand_dig = hd;
+    kh1_vu1_hand_n = hn;
+}
+/* gumcall=4: a replay made dry both ways from the same state (drawn at the call, then kh1_vif1_gc_play's; natvb's
+ * cache and gumhome's homes left alone by both, so their hand-overs compare), the two passes' hand-overs and the whole
+ * VIF1 / VU1 state after them compared; then made for real by kh1_vif1_gc_play */
 static void gd_check(const GcRec *e, VifStream *v, u32 *tte_hi) {
-    u32 hd, hn, k = 0;
+    u32 k = 0;
     const char *s;
-    int hand, gh = kh1_natgumhome;
-    /* (gumhome off for both passes: the dry pass hands each hit over whole, natvb_dry leaving the homes alone, so the
-     * real pass after it must too for the two to compare) */
-    kh1_natgumhome = 0;
+    int hand;
     bc_draw = kh1_vu1_draw;
     bc_kick = kh1_vu1_kick;
     bc_room = kh1_vu1_draw_room;
     bc_p13get = kh1_vu1_p13_get;
     bc_capn[0] = bc_capn[1] = bc_capbig[0] = bc_capbig[1] = 0;
-    kh1_vif1_keep(0);
-    bc_seq0 = kh1_natvb_seq;
-    kh1_natvb_dry = 1;
-    bc_side = 0;
-    kh1_vu1_draw = bc_draw_a;
+    kh1_vu1_draw = bc_draw_a; /* (each pass's hand-overs kept on its side, nothing handed on) */
     kh1_vu1_kick = bc_kick_a;
     kh1_vu1_draw_room = 0;
     kh1_vu1_p13_get = 0;
-    hd = kh1_vu1_hand_dig;
-    hn = kh1_vu1_hand_n;
-    gc_play(e, v, tte_hi, 1); /* (dry: kh1_vif1_gc_draw with gumcall=4) */
-    kh1_vu1_hand_dig = hd;
-    kh1_vu1_hand_n = hn;
+    kh1_vif1_keep(0);
+    gd_dry(e, v, tte_hi, 0); /* (drawn at the call) */
     kh1_vif1_keep(1);
     kh1_vif1_back(0);
-    kh1_natvb_seq = bc_seq0;
-    kh1_natvb_dry = 0;
-    bc_side = 1;
-    kh1_vu1_draw = bc_draw_b;
-    kh1_vu1_kick = bc_kick_b;
+    gd_dry(e, v, tte_hi, 1); /* (kh1_vif1_gc_play's) */
+    s = kh1_vif1_differs(1);
+    kh1_vif1_back(0);
+    kh1_vu1_draw = bc_draw;
+    kh1_vu1_kick = bc_kick;
     kh1_vu1_draw_room = bc_room;
     kh1_vu1_p13_get = bc_p13get;
     gc_play(e, v, tte_hi, 0); /* (for real: kh1_vif1_gc_play) */
-    kh1_natgumhome = gh;
-    kh1_vu1_draw = bc_draw;
-    kh1_vu1_kick = bc_kick;
-    s = kh1_vif1_differs(1);
     kh1_dma_gd_n[4]++;
     if (s && kh1_dma_gd_n[6]++ < 8)
         printf("kh1-host: gumcall=4: the CALLed chain at %08x drawn at the call leaves another state (frame %lu): %s\n",
