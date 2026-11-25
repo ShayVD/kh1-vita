@@ -9,8 +9,45 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
-  "last_good": "3ffb259e3a821674b260a23f798a6bef56b524e8",
+  "workers": [
+    {
+      "issue": 319,
+      "attempt": 1,
+      "agent": "a89c91ff634f1e487",
+      "branch": "feat/319-gummi-draw-batches-from-gpu-meshes-at",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-319",
+      "target": "vita",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/vu1_draw.h",
+        "host/port/natdraw.c",
+        "host/port/shadergen.c",
+        "docs/gummi-flight-profile.md"
+      ],
+      "started_at": "2026-11-25T04:43:32Z",
+      "last_commit_at": "2026-11-25T06:51:44Z",
+      "reported": false
+    },
+    {
+      "issue": 329,
+      "attempt": 1,
+      "agent": "a958571e06bdb5415",
+      "branch": "feat/329-drop-the-frame-copy-kh1-pipes-snap-when",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-329",
+      "target": "vita",
+      "files": [
+        "host/null/pipes.c",
+        "host/null/gsmem.c",
+        "host/vita/main.c",
+        "host/vita/keys/",
+        "docs/gs-frame-op.md"
+      ],
+      "started_at": "2026-11-25T07:11:46Z",
+      "last_commit_at": "2026-11-25T07:11:46Z",
+      "reported": false
+    }
+  ],
+  "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -417,24 +454,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "batch": 74,
-    "log": "runtime/autopilot/runs/vita/batch-74.log"
-  },
-  "batch": {
-    "n": 74,
-    "lane": 7,
-    "branch": "batch/74",
-    "base": "c5f9b5afdfc3edff3d0cbb62ead4c8ad6ec816fa",
-    "issues": [
-      342
-    ],
-    "merges": [
-      "ba1dc2aadd3dbbc90e89f26bdcc9aaea5dbf6291"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -504,8 +525,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-73",
-        "commit": "3ffb259e3a821674b260a23f798a6bef56b524e8"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-74",
+        "commit": "c5cfc127df07631b5e195874f18b25438a8af264"
       }
     }
   },

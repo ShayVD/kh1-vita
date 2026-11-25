@@ -114,7 +114,8 @@ def platform_opt(d, f):
     return [x for x in PLATFORM_OPT if x not in LTO] if (d, f) in NO_LTO else PLATFORM_OPT
 def vita_platform_flags(d, f):
     # the kit's modules (third_party/vita-port-kit) are vitasdk code like host/vita's: the SDK's enums
-    sdk = d == "vita" or d.startswith("third_party/")
+    # host/vita/keys (#342): main.c's config keys by subsystem, compiled as main.c is
+    sdk = d in ("vita", "vita/keys") or d.startswith("third_party/")
     prof = FNPROF if d == "ovr" or (d, f) in FNPROF_PORT else []
     # the kit's perfcount is C99 (a loop's own counter); the other kit modules keep the port's gnu89 (its inline rules)
     std = ["-std=gnu99"] if d == census.KIT + "perfcount" else []
@@ -131,7 +132,7 @@ CFLAGS_GXM = ["-std=gnu99", "-w", "-DKH1_HOST", "-fno-pic", "-fno-stack-protecto
 TARGETS = {
     "vita": dict(
         out="out/vita", prefix="arm-vita-eabi-", defines=["-DKH1_VITA", "-fno-short-enums"],
-        dirs=[("null", ("main.c",)), ("port", ()), ("ovr", ()), ("vita", ("gxm.c",)), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())]
+        dirs=[("null", ("main.c",)), ("port", ()), ("ovr", ()), ("vita", ("gxm.c",)), ("vita/keys", ()), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())]
         + [(census.KIT + m, ()) for m in ("config", "log", "clocks", "watchdog", "procparam", "audioout", "touch", "modmenu", "perfcount")],
         link=["-Wl,-q", "-Wl,--no-warn-rwx-segments", "-Wl,--no-enum-size-warning"],
         libs=["-lvitaGL", "-lstdc++", "-lmathneon", "-lSceAppUtil_stub", "-lvitashark", "-lSceShaccCgExt", "-lSceShaccCg_stub", "-ltaihen_stub", "-lSceKernelDmacMgr_stub", "-lSceDisplay_stub", "-lSceGxm_stub", "-lSceSysmodule_stub", "-lSceCommonDialog_stub",
