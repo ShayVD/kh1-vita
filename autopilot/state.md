@@ -431,6 +431,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-25T09:10Z",
       "decision": "Owner: add batch 75 (#319, #349) to PR #350 if it passes (push develop tip to feat/autopilot-phase7-batches71-74)"
+    },
+    {
+      "at": "2026-11-25T09:20Z",
+      "decision": "Owner: the Vita is free for testing PR #350; merged ShayVD/encore#90; its two follow-ups (relink tool, perf_report spread) run in their own Encore sessions"
     }
   ],
   "attempts": {
@@ -447,7 +451,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": null,
+  "hardware_pending": {
+    "target": "vita",
+    "since": "2026-11-25T09:30:04Z",
+    "commit": "87aab3f654f87f86c16b18ea7927144f321c38b0",
+    "step": "build (waiting for batch 75's VPK, then the batch-75 merge commit)"
+  },
   "job": {
     "kind": "batch",
     "batch": 75,
