@@ -29,7 +29,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": false
     }
   ],
-  "last_good": "3ffb259e3a821674b260a23f798a6bef56b524e8",
+  "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -436,24 +436,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "batch": 74,
-    "log": "runtime/autopilot/runs/vita/batch-74.log"
-  },
-  "batch": {
-    "n": 74,
-    "lane": 7,
-    "branch": "batch/74",
-    "base": "c5f9b5afdfc3edff3d0cbb62ead4c8ad6ec816fa",
-    "issues": [
-      342
-    ],
-    "merges": [
-      "ba1dc2aadd3dbbc90e89f26bdcc9aaea5dbf6291"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -523,8 +507,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-73",
-        "commit": "3ffb259e3a821674b260a23f798a6bef56b524e8"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-74",
+        "commit": "c5cfc127df07631b5e195874f18b25438a8af264"
       }
     }
   },
