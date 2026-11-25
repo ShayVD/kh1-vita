@@ -459,8 +459,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "hardware_pending": {
     "target": "vita",
     "since": "2026-11-25T09:30:04Z",
-    "commit": "87aab3f654f87f86c16b18ea7927144f321c38b0",
-    "step": "build (waiting for batch 75's VPK, then the batch-75 merge commit)"
+    "commit": "e318bfbc55e9c65817123b5b6a874d8b8e1493a0",
+    "step": "hand over: 0.8.287 script shown, waiting for the owner's yes"
   },
   "job": null,
   "batch": null,
