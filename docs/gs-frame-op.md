@@ -380,6 +380,10 @@ committed). Run scripts and logs: `runtime/autopilot/runs/issue-324-1/`.
 | GS digests (140) | | 140 of 140 identical (`hashsum.sh`: all `173ca06a`, memreg `1818a6ba`) |
 | submitted frames (`subhash`: every pass, command, vertex, uniform and texel) | `70c33cf6` | `70c33cf6` |
 
+Pictures: a second pair on the same route without `subhash` (which takes the frame hook from the GPU stand-in), picture
+hashes every 501 frames from 3,001 (`KH1_HOST_GXM_HASH=1`: display, 3D and slot targets): **24 of 24 identical**, GS
+digests 140 of 140 identical (all `8b527a0c`, memreg `87525c1c`).
+
 Most marks were the map chains' own set-up marks: each put a `w_path1` op and so ended the held map chain op, so
 `natmapop` put almost one op per record before. Now they are records of the chain's op.
 
