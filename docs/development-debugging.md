@@ -23,6 +23,7 @@ matching game sources when possible.
 | `tools/shift/`, `tools/host/ovlnative.py` | Extract and translate overlays into native platform builds |
 | `third_party/vitaGL` | Pinned local renderer library, from `ggdrn/vitaGL-KH1`; no global SDK library replacement |
 | `third_party/vita-port-kit` | Vendored stack/context, configuration, logging, clock, watchdog and hardware-run helpers; see its `VENDORED` record |
+| `third_party/encore-docker` | Vendored Encore `tools/docker`: the machine's Docker queue the host container scripts wait in (docs/host-container.md) |
 | `tools/host/census.py` | Compile and link the 32-bit host executable and classify unresolved symbols |
 | `tests/port_selftest.sh` | Synthetic DMA, GIF/GS, queues, VU translations, caches, audio, controller and portability checks |
 | Linux container `kh1-hosttest:latest` | Locally available x86 Linux environment with GCC multilib, used on the ARM Mac for `gcc -m32` tests and game replays |

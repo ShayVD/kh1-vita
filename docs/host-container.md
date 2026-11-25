@@ -62,15 +62,66 @@ naming the main repository's `.git/worktrees/<name>`, and its submodules' gitdir
 directory, so for a worktree the script also mounts the main repository's `.git` read-only at its own path. Without
 that, `git ls-files` (tools/check_no_assets.sh, the first step of `make test`) fails in the container.
 
-The equivalent by hand, for a plain clone:
+The equivalent by hand, for a plain clone (through the queue, below):
 
 ```sh
-DOCKER_HOST=unix://$HOME/.colima/kh1fast/docker.sock docker run --rm --platform linux/amd64 \
-  -v "$PWD:$PWD" -w "$PWD" kh1-host-test:1 make test
+DOCKER_HOST=unix://$HOME/.colima/kh1fast/docker.sock python3 -I third_party/encore-docker/tools/docker/queue.py \
+  docker run --rm --platform linux/amd64 -v "$PWD:$PWD" -w "$PWD" kh1-host-test:1 make test
 ```
 
-The VM's 4 CPUs are shared with other sessions; check `docker ps` first, and never stop a container you did not
-start. The 32-bit binaries run under qemu-i386 (Rosetta runs no 32-bit code), so the -m32 sections are slow.
+The VM's 4 CPUs are shared with other sessions and other ports; never stop a container you did not start. The
+32-bit binaries run under qemu-i386 (Rosetta runs no 32-bit code), so the -m32 sections are slow.
+
+## The machine's Docker queue
+
+kh1-vita, spyro-vita and atv2-vita run their containers on the same 4-CPU kh1fast VM. Two containers that each
+expect the whole VM halve each other's CPUs, so every port on this Mac joins one queue: Encore's `tools/docker`,
+vendored in `third_party/encore-docker` (its `VENDORED` names the Encore commit; its `tools/docker/README.md` has
+the details). It has a directory of its own rather than a path in `third_party/vita-port-kit`, which pins an older
+Encore commit for all of its paths: vendoring there would refresh the runtime modules too.
+
+`tools/host/docker/run.sh`, `tools/host/docker/build.sh` and `tests/host/linux_selftest.sh` (so `make test-linux`
+and `make test-linux-full`) each wrap themselves once, at the top, in `queue.py`:
+
+- The script waits its turn: one container at a time across every port, first come, first served. The lock is
+  `~/.cache/encore/docker.lock`, with tickets in `docker.lock.q/`; it also queues for and holds spyro-vita's older
+  `~/.cache/spyro-vita/docker.lock` until every port is switched over. While it waits it prints
+  `encore docker queue: N waiting ahead; running: ...` on stderr, with the job that holds the queue.
+- Then it runs again from the top holding the lock, and the lock goes when the script exits, however it exits. The
+  docker client inherits the descriptor, so a container still running after the script was killed keeps the queue
+  until its client exits. Its own `docker run --init`, background run, `timeout` and traps are unchanged, and so
+  are the exit statuses.
+- `LIMIT` counts from the container's start, not from the wait. An outer alarm (`perl -e 'alarm shift; exec @ARGV'`)
+  counts both: a SIGALRM while the script waits ends it with no container started (exit 142).
+- `ENCORE_DQ=0` skips the queue (a quick look, or a container that must run beside another). A script started
+  inside a command that already holds the queue (`ENCORE_DQ_HELD`) runs straight away, so an outer script wrapped
+  in `queue.py` can call these without waiting for itself.
+- The daemon is still `KH1_DOCKER_HOST` (default kh1fast); the queue's own VM settings (`ENCORE_COLIMA_PROFILE` in
+  `~/.config/encore/docker.env`) apply to Encore's `run.sh` only, which kh1-vita does not call.
+
+Encore's README snippet for the self-wrap checks only `ENCORE_DQ_HELD`. With `ENCORE_DQ=0`, `queue.py` execs the
+script without setting it, so the script would wrap itself again, forever (same PID). The kh1 scripts also check
+`ENCORE_DQ=0`.
+
+Checked 2026-11-25 on kh1fast with `tools/host/docker/run.sh` and stdin from `/dev/null`. The signal and limit cases
+used a private lock (`ENCORE_DOCKER_LOCK` in a scratch folder, `ENCORE_DOCKER_ALSO_LOCK=` empty), so they did not
+hold up other ports. Afterwards no `kh1-dqt-*` container and no ticket were left:
+
+| Case | Result |
+| --- | --- |
+| command `bash -c 'exit 7'` | exit 7 |
+| `LIMIT=5`, command `bash -c 'sleep 300 & sleep 300'` | exit 124 (`the 5s limit ended the command`) |
+| `kill -TERM` on the script after 10 s, command `sleep 300` | exit 143 after 15 s, container stopped |
+| `perl -e 'alarm shift; exec @ARGV' 12 env LIMIT=600 tools/host/docker/run.sh sleep 300` | exit 142 after 19 s, container stopped |
+| `kill -TERM` while waiting behind another holder | exit 143 after 4 s, its ticket gone, no container |
+| an alarm at 4 s while waiting | exit 142 after 4 s, no container; the next waiter dropped its stale ticket |
+| `ENCORE_DQ=0` while the queue is held | ran at once, exit 0 (before the guard above: an endless exec loop) |
+| a second run while a 40 s holder holds the queue | `encore docker queue: 0 waiting ahead; running: ... fake holder`, ran when the holder exited, exit 0 |
+| `queue.py env tools/host/docker/run.sh ...` (nested in a holder) | ran at once, exit 0 |
+
+A `docker run` typed by hand (as in docs/gummi-flight-profile.md) goes through the queue with
+`python3 -I third_party/encore-docker/tools/docker/queue.py docker run ...`. To refresh the copy, run
+`tools/vendor.sh --dir third_party/encore-docker <this checkout>` from a clean Encore checkout.
 
 **The daemon (#267).** `run.sh` ignores an ambient `DOCKER_HOST` and uses `KH1_DOCKER_HOST`, which defaults to the
 kh1fast socket, as `tests/host/linux_selftest.sh` (below) does. On this Mac `DOCKER_HOST` is often set to the
