@@ -10,7 +10,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "game": "kh1",
   "phase": 5,
   "workers": [],
-  "last_good": "6bea8072cc070c2d403435b456bfea02f818eb56",
+  "last_good": "3ffb259e3a821674b260a23f798a6bef56b524e8",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -417,28 +417,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "batch": 73,
-    "log": "runtime/autopilot/runs/vita/batch-73.log"
-  },
-  "batch": {
-    "n": 73,
-    "lane": 7,
-    "branch": "batch/73",
-    "base": "6103abe5c3efe718b13d61ca859bd974b1e92d81",
-    "issues": [
-      310,
-      312,
-      316
-    ],
-    "merges": [
-      "18240728bbd54d512f0ecabada859eb41a73b6f8",
-      "5a64afcf45c1707ee66d3c6ab19a5712c946f5d2",
-      "a68e661b16dd4fa3a00a546dc7be126c25c0eb1c"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -507,8 +487,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-72",
-        "commit": "6bea8072cc070c2d403435b456bfea02f818eb56"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-73",
+        "commit": "3ffb259e3a821674b260a23f798a6bef56b524e8"
       }
     }
   },
