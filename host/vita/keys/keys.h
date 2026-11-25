@@ -61,6 +61,8 @@ extern u32 kh1_cmd_natvb_state[4], kh1_cmd_natvb_gstate[4], kh1_cmd_natvb_gjoins
 extern int kh1_cmd_natvbcheck;
 extern u32 kh1_dma_nat_direct_n, kh1_dma_nat_mixed_n, kh1_pipes_nat_dir_ends, kh1_pipes_nat_wholes;
 extern u32 kh1_natgumhome_n[4];
+extern u32 kh1_dma_gd_n[8]; /* #319 (dmawalk.c gumcall=3 / 4): records read at the call, the check mode's counts */
+extern u32 kh1_vu1_gd_n[3]; /* #319 (vu1_draw.h kh1_vif1_gc_draw): Gummi batches started at the call */
 extern int kh1_objstat;
 extern u32 kh1_objstat_n[8];
 extern u32 kh1_scene_stat[6];

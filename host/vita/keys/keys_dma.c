@@ -32,11 +32,17 @@
  *                             before); 1, the default since 2026-11-19: owed, paid before anything that runs on them
  *       natp1call=0           2026-11-18: the shadows' END blocks walked (as before); 1, the default: drawn natively
  *       gumcall=0             #280: every Gummi batch's CALLed chain walked code by code (as before; the A/B switch); 1,
- *                             the default: a CALLed chain seen before, while a Gummi program is in micro memory, has its
- *                             tag and code words compared with its record and the recorded calls made into VIF1 directly,
- *                             without the walk's VIF code reader; 2 the check mode (replayed dry first, then walked:
- *                             the walk's calls into VIF1 compared with the record's, and the VIF1 / VU1 state after
- *                             each; dmawalk.c kh1_dma_gumcall)
+ *                             the default before #319: a CALLed chain seen before, while a Gummi program is in micro
+ *                             memory, has its tag and code words compared with its record and the recorded calls made
+ *                             into VIF1 directly, without the walk's VIF code reader; 2 the check mode (replayed dry
+ *                             first, then walked: the walk's calls into VIF1 compared with the record's, and the VIF1 /
+ *                             VU1 state after each; dmawalk.c kh1_dma_gumcall); 3, the default since #319: a chain
+ *                             with no record (or a changed one) read at the call instead of walked, and every replay's
+ *                             Gummi batches drawn at the call (each batch's MSCNT straight to nd_gum, no VIF1 code
+ *                             switch or VU1 run; vu1_draw.h kh1_vif1_gc_draw); 4 its check mode (a chain read at the
+ *                             call walked too and the two records compared; each replay made dry both ways, drawn at
+ *                             the call and through VIF1's codes, the hand-overs and the VIF1 / VU1 state after them
+ *                             compared; dmawalk.c kh1_dma_gd_n).  Any other non-zero value reads as 1
  *       gumfast=N             #295: gumcall stage 2: a replayed chain's calls into VIF1 made in one call (each held
  *                             unpack handed over without its run of calls) and its code words compared one frame in N
  *                             (default 8; gumhash's rule: every time on a chain's first sightings, for 60 frames after a
@@ -69,9 +75,11 @@ int kh1_keys_dma(char *line, char *v) {
     if (strcmp(line, "gifbulk") == 0) { extern int kh1_dma_gifbulk; kh1_dma_gifbulk = atoi(v); } /* ppp-native (b) */
     else if (strcmp(line, "raset") == 0) { extern int kh1_dma_raset; kh1_dma_raset = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md step 4 second) */
     else if (strcmp(line, "natp1call") == 0) { extern int kh1_dma_natp1call; kh1_dma_natp1call = atoi(v); } /* 2026-11-18: the shadows' END blocks */
-    else if (strcmp(line, "gumcall") == 0) { /* #280: Gummi batches' CALLed chains replayed (0 walked, 2 check) */
+    else if (strcmp(line, "gumcall") == 0) { /* #280: Gummi batches' CALLed chains replayed (0 walked, 2 check);
+                                                * #319 / #349: 3 read and drawn at the call, 4 its check; else 1 */
         extern int kh1_dma_gumcall;
-        kh1_dma_gumcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
+        int g = atoi(v);
+        kh1_dma_gumcall = g >= 0 && g <= 4 ? g : 1;
     }
     else if (strcmp(line, "gumfast") == 0) { /* #295: gumcall stage 2, code words 1 frame in N (low 4 bits: 0 off, 1 every
                                                 * frame, 2 check), + 16 the batches' slots on the record, + 64 its check */
@@ -142,6 +150,25 @@ void kh1_keys_dma_log_window(int part) {
             fw0 = kh1_dma_feed_words;
             gp0 = kh1_gsq_puts;
             gb0 = kh1_gsq_put_bytes_n;
+        }
+        { /* #349: gumcall=3's counters (#319, dmawalk.c kh1_dma_gd_n, vu1_draw.h kh1_vu1_gd_n), and gum.walked
+           * (perfcount.c: kh1_dma_gc_n[1] + [2], the chains still walked) beside them */
+            extern int kh1_dma_gumcall;
+            extern u32 kh1_dma_gc_n[10];
+            static u32 d0[8], b0[3], w0;
+            u32 d[8], b[3], w = kh1_dma_gc_n[1] + kh1_dma_gc_n[2], j;
+            for (j = 0; j < 8; j++) d[j] = kh1_dma_gd_n[j] - d0[j];
+            for (j = 0; j < 3; j++) b[j] = kh1_vu1_gd_n[j] - b0[j];
+            if (kh1_dma_gumcall >= 3 || d[0] + d[1] + d[7] + b[0] + (w - w0))
+                vlog("kh1-vita: gumcall=%d (#319): %u records read at the call (not walked), %u chains not readable "
+                     "(walked), gum.walked %u; %u replays with the batches drawn at the call (%u Gummi batches started at "
+                     "the call, %u of them handed to their program, %u MSCNTs through VIF1's code switch); check mode: "
+                     "%u records read and walked, %u differ; %u replays made both ways, %u hand-overs differ, %u states "
+                     "after them differ\n", kh1_dma_gumcall, d[0], d[1], w - w0, d[7], b[0], b[1], b[2], d[2], d[3], d[4],
+                     d[5], d[6]);
+            memcpy(d0, kh1_dma_gd_n, sizeof d0);
+            memcpy(b0, kh1_vu1_gd_n, sizeof b0);
+            w0 = w;
         }
         break;
     case 4:
