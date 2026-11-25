@@ -95,6 +95,8 @@ extern int kh1_pipes_nat_span;
 extern int kh1_pipes_rq_frame, kh1_pipes_gxm_count;
 extern int kh1_dma_natref, kh1_dma_natbulk;
 extern int kh1_dma_natdirect;
+extern int kh1_dma_natgsdirect; /* #324 (dmawalk.c pm_*) */
+extern u32 kh1_dma_ngd_n[4];
 extern int kh1_natgumhome;
 
 /* the subsystems' tables, in the order main.c's key_tables asks them */

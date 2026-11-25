@@ -769,6 +769,9 @@ static void ot_sync(void) {
 static void w_send(const u32 *a, const u32 *d, u32 n);
 static void w_path1(const u32 *a, const u32 *d, u32 n);
 static void w_path1n(const u32 *a, const u32 *d, u32 n);
+static void path1_put(u32 n);
+static u32 pm_take(void);
+extern u32 kh1_dma_ngd_n[4];
 static void w_native_dir(const u32 *a, const u32 *d, u32 n);
 static void w_p13(const u32 *a, const u32 *d, u32 n);
 static void w_bdraw(const u32 *a, const u32 *d, u32 n);
@@ -1156,10 +1159,15 @@ static void nat_one(const u32 *p, u32 nqw, u32 end, const u32 *s) {
     if (kh1_gs_nat_done) kh1_gs_nat_done(end);
     else kh1_pool_free(end);
 }
-/* two qwords a payload: the reference (w_native_ref's) and the summary (nat_sum's, or zeros) */
+/* two qwords a payload: the reference (w_native_ref's, its word 3 the PATH1 marks held before it: natgsdirect) and the
+ * summary (nat_sum's, or zeros) */
 static void w_native_dir(const u32 *a, const u32 *d, u32 n) {
     (void)a;
-    for (; n >= 2; n -= 2, d += 8) nat_one((const u32 *)(unsigned long)d[0], d[1], d[2], d + 4);
+    for (; n >= 2; n -= 2, d += 8) {
+        if (d[3] == 1) kh1_gs_path1();
+        else if (d[3]) kh1_gs_path1_n(d[3]);
+        nat_one((const u32 *)(unsigned long)d[0], d[1], d[2], d + 4);
+    }
 }
 /* 0.0.17 (natp13w=1): a P13 run's payload parsed here from the VU qwords the game thread copied after its room
  * (host/port/vu1_draw.h kh1_vu1_p13_build), then handed on as w_native_dir's; a parse that fails frees its room */
@@ -1200,6 +1208,8 @@ static void nat_put(const u32 *p, u32 nqw, u32 end) {
     r[3] = 0;
     if (kh1_dma_natdirect) {
         if (!nat_sum(p, nqw, r + 4)) r[4] = r[5] = r[6] = r[7] = 0;
+        r[3] = pm_take(); /* (natgsdirect: the PATH1 marks held, made by the worker first) */
+        kh1_dma_ngd_n[1] += r[3];
         kh1_gsq_put(w_native_dir, 0, 0, r, 2);
     } else {
         kh1_gsq_put(w_native_ref, 0, 0, r, 1);
@@ -1300,7 +1310,7 @@ static void bd_hand(const u32 *nqw, u32 n, u32 slot, u32 id) {
     if (rb) kh1_rb_us[KH1_RB_SUM] += kh1_vu1_clock() - rb;
     kh1_gsq_put(w_bdraw, 0, 0, r[0], 1 + 2 * n);
 }
-static void bd_mark(void) { kh1_gsq_put(w_path1, 0, 0, 0, 0); }
+static void bd_mark(void) { path1_put(1); }
 
 /* the words an UNPACK reads: num vectors written, CL of each WL read when WL > CL */
 static u32 vif_unpack_words(VifStream *v, u32 cmd, u32 num) {
@@ -1545,7 +1555,7 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
         kh1_vu1_map_rowsref = nmo_rows_cb;
             kh1_vu1_bd_mark = bd_mark;
         }
-        if ((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && !ra_nomark) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+        if ((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && !ra_nomark) path1_put(1);
         if (__builtin_expect(gc_recording, 0)) gc_code(w, addr); /* (#280: recorded) */
         if ((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && ak_shape >= 0) { /* (akprobe: the run's place) */
             ak_cmd = (int)cmd;
@@ -1569,7 +1579,7 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
     }
     switch (cmd) {
     case 0x14: case 0x15: case 0x17: /* MSCAL / MSCALF / MSCNT: on VIF1 a VU1 program that may XGKICK */
-        if (!v->vif0 && !kh1_dma_vu1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+        if (!v->vif0 && !kh1_dma_vu1) path1_put(1);
         return;
     case 0x00: case 0x02: case 0x03: case 0x04: case 0x05: case 0x06: case 0x07:
     case 0x10: case 0x11: case 0x13:
@@ -2059,6 +2069,81 @@ static void ng_sync(void) { kh1_gsq_sync(); } /* (natgrid.c's reset: no op still
  * Records, a qword each unless said: {1, q, n, gen} a DIRECT by reference; {2, n} n PATH1 marks; {3 | rows by
  * reference << 8, p, nqw, end} and nat_sum's summary qword, a payload; {4, nq} and nq qwords, the rows.  0 the old ops */
 int kh1_dma_natmapop = 1;
+static void nmo_flush(void);
+static u32 *nmo_room(u32 nq);
+/* 2026-11-25 (#324, docs/gs-frame-op.md "The native ops' GS side"; config natgsdirect=, host KH1_HOST_NATGSDIRECT; 1 the
+ * default): a PATH1 mark (a VU1 program start on VIF1: gsregs.c kh1_gs_path1) was a GS queue op of its own, 18,000-32,000
+ * a 2 s window on the console (0.8.287), each its own dispatch on the GS worker, for a counter and a GS memory target
+ * mark.  Only their place among the other ops matters (docs/dma-vif-native.md "The hunt"), so the marks are held here
+ * as a count (pm_n) and handed over with the op that comes next: inside a natdirect payload's op (its reference's word
+ * 3, w_native_dir), inside a held map chain's op (a {2, n} record, w_nmap), or, before any other op, as one w_path1 /
+ * w_path1n (kh1_gsq_pend).  The worker makes the same calls in the same order (n marks with nothing between are
+ * kh1_gs_path1_n's), so the GS model, its digests and the pictures are the same.  0: every mark its own op */
+int kh1_dma_natgsdirect = 1;
+u32 kh1_dma_ngd_n[4]; /* marks held; of them handed over in a payload's op, in a map chain's op; ops of marks alone */
+static u32 pm_n;
+#ifdef KH1_HOST
+int atexit(void (*)(void));
+static void ngd_report(void) {
+    printf("kh1-host: natgsdirect=%d: %u PATH1 marks held, %u of them handed over in a payload's op, %u in a map chain's; "
+           "%u ops of marks alone\n", kh1_dma_natgsdirect, kh1_dma_ngd_n[0], kh1_dma_ngd_n[1], kh1_dma_ngd_n[2],
+           kh1_dma_ngd_n[3]);
+}
+#endif
+static int ngd_on(void) {
+#ifdef KH1_HOST
+    static int init;
+    if (!init) {
+        const char *e = getenv("KH1_HOST_NATGSDIRECT");
+        init = 1;
+        if (e) kh1_dma_natgsdirect = atoi(e);
+        atexit(ngd_report);
+    }
+#endif
+    return kh1_dma_natgsdirect && kh1_gsq_on;
+}
+static void pm_flush(void) {
+    u32 n = pm_n;
+    pm_n = 0;
+    if (kh1_gsq_pend == pm_flush) kh1_gsq_pend = 0;
+    if (!n) return;
+    kh1_dma_ngd_n[3]++;
+    if (n == 1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+    else kh1_gsq_put(w_path1n, &n, 1, 0, 0);
+}
+/* the marks held, taken by the op about to be put (0 when none are) */
+static u32 pm_take(void) {
+    u32 n;
+    if (kh1_gsq_pend != pm_flush) return 0;
+    kh1_gsq_pend = 0;
+    n = pm_n;
+    pm_n = 0;
+    return n;
+}
+static void path1_put(u32 n) {
+    if (!n) return;
+    if (ngd_on()) {
+        kh1_dma_ngd_n[0] += n;
+        if (kh1_gsq_pend == nmo_flush) { /* (a map chain's ops held: a record of theirs) */
+            u32 *r = nmo_room(1);
+            r[0] = 2;
+            r[1] = n;
+            r[2] = r[3] = 0;
+            kh1_dma_ngd_n[2] += n;
+            return;
+        }
+        if (kh1_gsq_pend && kh1_gsq_pend != pm_flush) { /* (never: no other holder) */
+            void (*f)(void) = kh1_gsq_pend;
+            kh1_gsq_pend = 0;
+            f();
+        }
+        pm_n += n;
+        kh1_gsq_pend = pm_flush;
+        return;
+    }
+    if (n == 1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+    else kh1_gsq_put(w_path1n, &n, 1, 0, 0);
+}
 u32 kh1_dma_nmo_n[5]; /* ops put, records, rows put, payloads with their rows by reference, rows copied in by the worker */
 #define NMO_QW 1024u
 #define NMO_ROWS (KH1_NAT_MAP_MATS * 4)
@@ -2074,7 +2159,16 @@ static void nmo_flush(void) {
     kh1_dma_nmo_n[0]++;
 }
 static u32 *nmo_room(u32 nq) {
-    u32 *r;
+    u32 *r, m = pm_take();
+    if (m) { /* (natgsdirect: the marks held come first, the chain's first record; nothing of it is held yet) */
+        if (nmo_n + 1 > NMO_QW) nmo_flush();
+        r = nmo_buf[nmo_n++];
+        r[0] = 2;
+        r[1] = m;
+        r[2] = r[3] = 0;
+        kh1_dma_nmo_n[1]++;
+        kh1_dma_ngd_n[2] += m;
+    }
     if (nmo_n + nq > NMO_QW) nmo_flush();
     r = nmo_buf[nmo_n];
     nmo_n += nq;
@@ -2241,8 +2335,7 @@ static void ng_path1(void *ctx, u32 n) {
         r[2] = r[3] = 0;
         return;
     }
-    if (n == 1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
-    else if (n) kh1_gsq_put(w_path1n, &n, 1, 0, 0);
+    path1_put(n);
 }
 /* 2026-11-07 (docs/native-plan.md "Stage 5: renderer B's draws as native calls"; config.txt natcall=, host
  * KH1_HOST_NATCALL; the VU1 side is host/port/vu1.c's natcall).  A renderer B draw sends three VIF1 chains (renderer-spec
@@ -2346,7 +2439,7 @@ static void bc_send(u32 (*tags)[2], u32 n, VifStream *v, int dry) {
         kh1_vif1_code(t[3]);
         kh1_vif1_data_n(d, num * 4);
         for (j = num * 4; j < qwc * 4; j++) {
-            if (d[j] && !dry) kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCNT: a VU1 program that may XGKICK) */
+            if (d[j] && !dry) path1_put(1); /* (the MSCNT: a VU1 program that may XGKICK) */
             kh1_vif1_code(d[j]);
         }
     }
@@ -2628,7 +2721,7 @@ static int gc_same(GcRec *e, u32 (*tags)[2], u32 i, u32 n, const VifStream *v) {
     }
     return same;
 }
-static void gc_mark(void) { kh1_gsq_put(w_path1, 0, 0, 0, 0); } /* (a code's PATH1 mark, as vif_word puts it) */
+static void gc_mark(void) { path1_put(1); } /* (a code's PATH1 mark, as vif_word puts it) */
 static int gd_old; /* (#319, gumcall=4's gd_check: this dry pass is kh1_vif1_gc_play's) */
 static void gc_play(const GcRec *e, VifStream *v, u32 *tte_hi, int dry) {
     u32 k;
@@ -2646,7 +2739,7 @@ static void gc_play(const GcRec *e, VifStream *v, u32 *tte_hi, int dry) {
         const u32 *o = gc_opp[e->o0 + k];
         switch (o[0] & 0xFF) {
         case 1:
-            if ((o[0] & 0x100) && !dry) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+            if ((o[0] & 0x100) && !dry) path1_put(1);
             kh1_vif1_code(o[2]);
             break;
         case 2:
@@ -3099,7 +3192,7 @@ static void bs_run(const u32 *w, u32 n, int dry) {
     }
     while (i < n) {
         u32 c = w[i++], cmd = c >> 24 & 0x7F, num = c >> 16 & 0xFF, k;
-        if (cmd == 0x14 && !dry) kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCAL: a VU1 program that may XGKICK) */
+        if (cmd == 0x14 && !dry) path1_put(1); /* (the MSCAL: a VU1 program that may XGKICK) */
         if (cmd == 0x14) {
             bs_in_mscal = 1;
             kh1_dma_bs_mscal_n++;
@@ -3269,7 +3362,7 @@ static int bo_send(u32 tadr, KH1DmaWhere where) {
     if (bo_num[i] && bo_num[i] != 0xFF) {
         num = bo_num[i] - 1;
         hud_send(tadr);
-        kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCAL's mark) */
+        path1_put(1); /* (the MSCAL's mark) */
         if (num == 10) {
             const u32 *c = (const u32 *)(unsigned long)(b_hdr + 0xA4); /* D_00272D94, the colour x20..x2C */
             u32 pk[8];
@@ -3394,7 +3487,7 @@ static void nmc_need(VifStream *v) { /* something is about to be walked: the set
     kh1_vu1_map_lazy = 0;
     kh1_dma_nmc_n[3]++;
     if (kh1_vu1_map_setup((const u32(*)[4])nm_c2_q, nm_c2_codes, 6)) { /* (as the walk's C2 / C3) */
-        if (!nmc_marked) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+        if (!nmc_marked) path1_put(1);
         v->cl = v->wl = 1;
         if (kh1_vu1_map_tag2(nm_c2_codes + 6, nmc_marked ? 0 : bd_mark)) {
             if (!nmc_marked) kh1_grid_batches[grid_kind]++;
@@ -3462,8 +3555,8 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
     kh1_vu1_map_lazy = nmc_lazy;
     nmc_marked = nmc_lazy;
     if (nmc_lazy) { /* (1b: the PATH1 marks the set-up's MSCAL and tag 2's MSCNT put, where they come, without the VU work) */
-        kh1_gsq_put(w_path1, 0, 0, 0, 0);
-        kh1_gsq_put(w_path1, 0, 0, 0, 0);
+        path1_put(1);
+        path1_put(1);
         kh1_grid_batches[kind]++; /* (vif_word counts tag 2's MSCNT) */
     }
     if (!nmc_lazy) { /* (natmapcall=1: the set-up first, as the walk runs it) */
@@ -3737,9 +3830,9 @@ static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (not
     kh1_gsq_put(w_send, 0, 0, 0, 0);
     for (i = 0; i < 6; i++) { /* the set-up's MSCAL marks (tag 2's codes), then the header's MSCNT */
         u32 c = ra_codes[i] >> 24 & 0x7F;
-        if (c == 0x14 || c == 0x15) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+        if (c == 0x14 || c == 0x15) path1_put(1);
     }
-    kh1_gsq_put(w_path1, 0, 0, 0, 0);
+    path1_put(1);
     for (i = 0; i < 4; i++) ra_tag[i] = t[i][0];
     if (wr) { /* (#316: raset=4, its state written now; 5 also compared with the walk's) */
         if (kh1_dma_raset == 5) kh1_vif1_keep(0);
@@ -3847,7 +3940,7 @@ static int p1_send(u32 tadr, KH1DmaWhere where) {
     }
     kh1_gsq_put(w_send, 0, 0, 0, 0);
     for (b = 0; b < nb; b++) {
-        kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCNT's mark) */
+        path1_put(1); /* (the MSCNT's mark) */
         if (!kh1_vu1_p1_block((const u32(*)[4])img[bat_at[b]], bat_n[b])) kh1_dma_ra_n[6]++; /* (never, by the test above) */
     }
     kh1_vif1_code(0x01000000u | wl << 8 | cl);
@@ -4080,7 +4173,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                     kh1_vu1_natsetup = 0;
                 }
             } else if (kh1_vu1_map_setup((const u32(*)[4])nm_c2_q, nm_c2_codes, 6)) {
-                kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCAL's mark, as vif_word puts it) */
+                path1_put(1); /* (the MSCAL's mark, as vif_word puts it) */
                 v.cl = v.wl = 1;
                 v.codes += 12;
                 v.unpacks += 2;

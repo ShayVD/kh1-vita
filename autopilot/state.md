@@ -9,7 +9,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 344,
+      "attempt": 1,
+      "agent": "a1ef77dd0b25d99e2",
+      "branch": "perf/344-b3870gpu-give-back-the-replaced-mesh-s",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-344",
+      "target": "vita",
+      "files": [
+        "host/port/b3870mesh.c",
+        "host/port/natobj.c",
+        "host/include/platform/natobj.h",
+        "docs/native-b3870.md",
+        "host/vita/keys/keys_natobj.c",
+        "host/vita/keys/keys.h"
+      ],
+      "started_at": "2026-11-25T17:36:37Z",
+      "last_commit_at": "2026-11-25T17:36:37Z",
+      "reported": false
+    }
+  ],
   "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
   "hardware_runs": [
     {
@@ -274,6 +294,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "read": "pages copied and GPU-thread waits in no-upload windows, gs worker ms, pictures/s",
       "status": "queued",
       "needs": "hardware"
+    },
+    {
+      "issue": 324,
+      "what": "natgsdirect=1 PATH1 marks inside the next op",
+      "ab": "tt event, tt walk, di3 cutscene, tt2 fight: natgsdirect=1 (default) vs 0",
+      "read": "gs worker ms a window and its op split (w_path1, w_native_dir, w_nmap), pictures/s",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -475,19 +503,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 77,
-    "lane": 7,
-    "branch": "batch/77",
-    "base": "c42be7db765b92fbcefbc583d58a95027947479c",
-    "issues": [
-      324
-    ],
-    "merges": [
-      "e987e83dba2be446d6614ec93cb7d636ae02b589"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -556,10 +572,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-76",
-        "commit": "2fa42eacf8039bb2c335bac1a779290e516f59ba"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-77",
+        "commit": "cddb6cd3927526d085fdd5a8a9d00b6ed8fd9672"
       },
-      "last_good": "2fa42eacf8039bb2c335bac1a779290e516f59ba"
+      "last_good": "cddb6cd3927526d085fdd5a8a9d00b6ed8fd9672"
     }
   },
   "lanes": [
