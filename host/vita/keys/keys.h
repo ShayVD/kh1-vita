@@ -53,6 +53,11 @@
 #define vlog kh1_vita_log
 
 /* main.c's file-scope declarations the handlers read (main.c keeps its own copies) */
+extern int kh1_cmd_jclook;
+extern const char *kh1_vita_pad_script;
+extern int kh1_vita_perfcount;
+extern int kh1_vita_picgaps;
+extern int kh1_vita_shaderlog;
 extern int kh1_scene_time, kh1_scene_log;
 extern int kh1_iop_cb;
 extern int kh1_iop_mem_fast;
