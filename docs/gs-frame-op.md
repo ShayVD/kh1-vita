@@ -391,3 +391,20 @@ ending the open op 4 % and the recording put 5 %. So dropping the GS model for t
 about a quarter of their time, and it would change the GS digests (the draw counts, the target marks a later texture
 lookup reads); the state ops and the texture lookups are the recorder's and go with the texture work (emulation-map
 row 1e). That part is not done here.
+
+### Vita3K (2026-11-25)
+
+The relinked VPK (`relink.py` against batch 76's build), Traverse Town (`tt_vita.txt`, `goto=3,0,0`, 7,000 frames,
+`realtime=0`), `natgsdirect=0` against `1`; the `gs worker ops` line averaged over frames 3,000-7,000 (34 windows),
+ms a window (ops a window). Vita3K's timing is not the console's; the op counts are the point.
+
+| op | natgsdirect=0 | natgsdirect=1 |
+| --- | --- | --- |
+| `w_path1` + `w_path1n` | 21.6 (27,329) | 3.0 (2,378) |
+| `w_native_dir` | 64.6 (3,513) | 63.4 (3,405) |
+| `w_nmap` | 79.3 (116) | 69.5 (115) |
+| the three | 165.5 | 135.9 |
+
+The `natgsdirect=1:` line there: ~20,000 marks a window, ~17,000 of them handed over in a payload's op, ~200 in a map
+chain's, ~2,500 ops of marks alone. In this route the payload ops do not join each other (another op, renderer B's
+texture slot or a send, comes between), so `w_native_dir` keeps its op count; the marks' own ops are what goes.
