@@ -273,3 +273,50 @@ The Vita's watchdog adds a line after `gpu thread:` (`host/vita/keys/keys_gs.c` 
 
 `N` is also perfcount's `gs.snap.pages`. The host prints the same counts at the end of a run
 (`kh1-host: snapoff=...`) and, with `KH1_HOST_SNAPLOG=N`, every N GS worker frames.
+
+### Measured (host, 2026-11-25)
+
+ARM `kh1-arm-gxm` (the Vita's GPU renderer `gxm.c` on its stand-in), `KH1_HOST_GSQ=1 GPUQ=1 RECQ=1 VITALIKE=1`,
+GS digests every 50 frames, picture hashes (`KH1_HOST_GXM_HASH=1`: display and 3D targets), `KH1_HOST_SNAPLOG=300`;
+`KH1_HOST_SNAPOFF=0` against `1`, the same binary. Run scripts and logs: `runtime/autopilot/runs/issue-329-1/`.
+
+| route | pages copied (off / on) | frame ops without a take | reads of a page left out | picture hashes | GS digests |
+| --- | --- | --- | --- | --- | --- |
+| tt (`tt_vita.txt`, `goto=3,0,0`, 7,000 frames; pictures every 501 from 3,001) | 54,635 / 53,152 | 4,791 of 7,000 | 0 | 24 of 24 identical | 140 of 140 identical |
+| dcscene (`dc_scene_en.txt`, `goto=2,0,2`, 4,200 frames; pictures every 301 from 1,501) | 21,860 / 20,771 | 3,545 of 4,200 | 0 | 27 of 27 identical | 84 of 84 identical |
+
+The copy's readers by 300-frame stretch (both runs read the copy the same number of times):
+
+- **No reader of a stored page** (the boot, title and menus, frames 300-3,000 of both routes): 0-147 pages copied a
+  stretch before, **0-32** with snapoff (0 in most), and no take in 298-300 of 300 frame ops. Where the GPU thread
+  reads only a loose texture whose pages nothing stores to (frames 1,500-3,000, ~1.2 M reads a stretch), nothing is
+  copied.
+- **Uploads into targets** (tt from frame ~2,700, dc from ~3,000: 4,000-16,000 uploads a stretch, nearly all of them
+  into a target's pages): the wanted pages grow to 424-500 of 512, so the copy takes nearly what it took before
+  (1,884-12,450 pages a stretch against 2,682-12,450). Only the frame ops that stored nothing a reader reads go
+  without a take (about half in Traverse Town's 30 fps rooms).
+
+So `gs.snap.pages` goes to 0 only where the GPU thread reads no stored page. Where uploads go into targets, the
+readers still read most of GS memory: those blocks have no source the copy could name (docs/target-uploads.md "What
+it cannot answer"), and taking them to 0 is #327's work (image loads keyed by source). Once those uploads leave GS
+memory, the same marks leave their pages unwanted and the copy shrinks with no further change here.
+
+The console (0.8.284) read 0 GS memory blocks in most windows of the dc courtyard route while copying ~1,140 pages a
+window; whether those windows have no upload into a target's pages is for the console run to show (the `snapoff=`
+line's "uploads into targets' pages").
+
+### Checks
+
+- `make test` (macOS): PASS.
+- Vita flags (`tools/vita/build.py`'s, `-O2 -DKH1_VITA`): `gsmem.c`, `pipes.c`, `main.c`, `keys/keys_gs.c` exit 0.
+- A scratch test (`snapoff_test.c` in the run directory; `tests/host` is outside #329's files): 3,000 random frame ops
+  over 16 pages with one copy and with two (snap2). After each frame op every wanted page read from the copy equals
+  GS memory now; a read of a page left out is counted and wanted from then on; a store to a page not wanted takes no
+  copy; `snapoff=0` copies every stored page. Three mutants (no take for a stored wanted page, the other copy's pages
+  not copied, a stale read not making the page wanted) each fail it.
+
+### The console run that should confirm it
+
+The same routes with `snapoff=0` against the default: the `snapoff=` line's "on a page left out" must stay 0; the
+`gpu thread:` line's pages copied, `gs worker's frame op:`'s "waiting for the GPU thread" and "the copies for it"
+should fall in the windows with no upload into a target's pages, and stay where uploads into targets go on.
