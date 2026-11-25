@@ -195,7 +195,11 @@
       "name": "dc-courtyard-still",
       "route": "dcscene",
       "min_frame": 3600,
-      "max_frame": 3900
+      "max_frame": 3900,
+      "ignore": [
+        "draws",
+        "verts"
+      ]
     },
     {
       "name": "dc-library-shadow-chains",

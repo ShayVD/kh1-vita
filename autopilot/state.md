@@ -9,7 +9,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 319,
+      "attempt": 1,
+      "agent": "a89c91ff634f1e487",
+      "branch": "feat/319-gummi-draw-batches-from-gpu-meshes-at",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-319",
+      "target": "vita",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/vu1_draw.h",
+        "host/port/natdraw.c",
+        "host/port/shadergen.c",
+        "docs/gummi-flight-profile.md"
+      ],
+      "started_at": "2026-11-25T04:43:32Z",
+      "last_commit_at": "2026-11-25T04:43:32Z",
+      "reported": false
+    }
+  ],
   "last_good": "3ffb259e3a821674b260a23f798a6bef56b524e8",
   "hardware_runs": [
     {
