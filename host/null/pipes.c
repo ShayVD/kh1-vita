@@ -1378,26 +1378,30 @@ static int ot_palette(const u32 *src, int *fill) {
 }
 static int ot_bind(u32 lo, u32 hi) {
     const KH1ObjTex *e = kh1_gsmem_ot;
-    u32 key[3], a[5], t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0, t1, t2;
-    int decoded = 0, fill = 0, ps, got;
+    u32 key[3], a[5], t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0, t1 = 0, t2 = 0;
+    int decoded = 0, fill = 0, ps, got, tm = kh1_ndt_on && kh1_vu1_clock; /* (the binds' split timed with ndtime=1 only) */
     s32 slot;
     if (!tex_ok) return 0;
     ot_key(e, key);
     if (e->nimg > 2) kh1_pipes_otb[KH1_OTB_PATCHES] += e->nimg - 2;
-    t1 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
-    kh1_pipes_otb[KH1_OTB_KEY] += t1 - t0;
+    if (tm) {
+        t1 = kh1_vu1_clock();
+        kh1_pipes_otb[KH1_OTB_KEY] += t1 - t0;
+    }
     got = kh1_texcache_get_key(tex, lo, hi, key, ot_fill, (void *)(unsigned long)e, &decoded) && (slot = tex->last) >= 0;
-    t2 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
-    kh1_pipes_otb[KH1_OTB_GET] += t2 - t1;
+    if (tm) {
+        t2 = kh1_vu1_clock();
+        kh1_pipes_otb[KH1_OTB_GET] += t2 - t1;
+    }
     if (got) {
         ps = ot_palette(e->img[0].src, &fill);
-        kh1_pipes_otb[KH1_OTB_PAL] += (kh1_vu1_clock ? kh1_vu1_clock() : 0) - t2;
+        if (tm) kh1_pipes_otb[KH1_OTB_PAL] += kh1_vu1_clock() - t2;
     }
     if (!got || ps < 0) {
         kh1_pipes_ot_fail++;
         return 0;
     }
-    t2 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    if (tm) t2 = kh1_vu1_clock();
     kh1_pipes_ot_binds++;
     a[0] = lo;
     a[1] = hi;
@@ -1422,7 +1426,7 @@ static int ot_bind(u32 lo, u32 hi) {
     if (kh1_vu1_clock) {
         t1 = kh1_vu1_clock();
         kh1_pipes_ot_us += t1 - t0;
-        kh1_pipes_otb[KH1_OTB_PUT] += t1 - t2;
+        if (tm) kh1_pipes_otb[KH1_OTB_PUT] += t1 - t2;
     }
     return 1;
 }

@@ -1,0 +1,43 @@
+/* config.txt's keys of
+ * the sound (host/vita/audio.c, host/port/spu2.c, iop.c: the IOP's callbacks and memory)
+ * (#342: host/vita/main.c's config_key hands them to this table, host/vita/keys/keys.h).
+ *
+ *   ux0:data/kh1/config.txt   optional "key=value" lines:
+ *       snd=N                 1 (the default) plays the game's sound: the disc's own sound driver (LIBSSL.IRX) in
+ *                             host/port/iop.c's IOP and spu2.c's SPU2, out through host/vita/audio.c; 0 keeps the
+ *                             null server (silence)
+ *       sndprio=N             the sound's tick thread and mixer's priority against the game's threads (2026-10-31):
+ *                             -4, the default, above them; 16 below them, as before (the sound then breaks up
+ *                             when the cores are busy)
+ *       sndneon=MASK          2026-11-09, spu2.c's mix passes in NEON (native-plan stage 8 step 2): bit 0 the
+ *                             interpolation, bit 1 the reverb (both cores in four lanes), bit 2 the master volumes;
+ *                             2026-11-11: bit 3 the ADPCM decode in two parts, bit 4 the envelope pass (a shift for
+ *                             its division, its runs four at a time), bit 5 the reverb's memory in blocks, bit 6 the
+ *                             noise generator's quiet stretches at once; 2026-11-19 (#216): bit 7 skips a silent
+ *                             voice's interpolation and sums, bit 8 sums a dry-only or wet-only voice into two sums,
+ *                             not four; 511 (the default) all, 127 the mix before #216, 7 0.0.47's, 0 the plain C.
+ *                             The same samples either way
+ *       iopcb=N               2026-11-09: 1 (the default) the sound driver's callbacks (the ones it calls through
+ *                             tables in its data) run as the build's C; 0 leaves them to the IOP interpreter
+ *       iopmem=N              2026-11-11: 1 (the default) the sound driver's fast translation (each access masked into
+ *                             the IOP's 2 MiB, narrow register hand-overs between its functions); 0 the checked one
+ *                             (reports an access outside the IOP's RAM).  The same results either way
+ *       sndrec=1              2026-11-11: records everything the sound driver takes from the game into
+ *                             ux0:data/kh1/sndrec.bin (tests/host/snd_test.c replays it); off by default
+ *       sndprof=1             2026-11-19 (#216): a "sound by pass" line each window, the mix's time split by pass
+ *                             and its voices counted (spu2.c); off by default (it reads the clock per pass and block)
+ *
+ * Not part of the PS2 build. */
+#include "keys.h"
+
+int kh1_keys_audio(char *line, char *v) {
+    if (strcmp(line, "snd") == 0) kh1_vita_snd = atoi(v);
+    else if (strcmp(line, "sndprio") == 0) kh1_vita_snd_prio = atoi(v);
+    else if (strcmp(line, "sndneon") == 0) kh1_spu2_neon = (int)strtol(v, 0, 0); /* 2026-11-09: spu2.c's NEON passes */
+    else if (strcmp(line, "iopmem") == 0) kh1_iop_mem_fast = atoi(v); /* 2026-11-11: iop.c's fast translated driver */
+    else if (strcmp(line, "sndrec") == 0) kh1_vita_snd_rec = atoi(v); /* 2026-11-11: audio.c's sound recording */
+    else if (strcmp(line, "sndprof") == 0) { extern int kh1_spu2_prof; kh1_spu2_prof = atoi(v); } /* #216: the mix by pass */
+    else if (strcmp(line, "iopcb") == 0) kh1_iop_cb = atoi(v); /* 2026-11-09: iop.c, before the driver loads */
+    else return 0;
+    return 1;
+}

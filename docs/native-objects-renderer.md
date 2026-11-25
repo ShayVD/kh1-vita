@@ -598,3 +598,135 @@ Each step below is measured before the next.
 | 4 | **O5.** The pair `natobj=2` / `natobj=0`, one build, one route (heavy beach, a fight, a walk). | default on if the picture is the same and pictures/s rise or both threads fall; else off with the reason recorded |
 
 Renderer B is the collaborator's area: tell him before changing natobj.c, the hook or natbjoin.
+
+## Six-bone vertices: the last "over 31 bones" (#311, 2026-11-24)
+
+**What the count was.** In the 0.8.282 console runs the `[O4]` line's "over 31 bones" was 0 everywhere but Traverse
+Town's arrival event (5-61 a 2 s window, most often ~55: one part about every frame) and two windows of dc2skip. It
+rose and fell with the `[O4] natobj13` line's skinned parts, and that line's "meshes refused: bones" read 1 in the
+windows where it started. So the parts were not P18 parts over the bone groups' limit (natobj_test builds every P18
+part of Traverse Town's 18 models with `natobjpack=1`), but P13 skinned parts: `no_mesh_build` counts a skinned part
+refused for its bones as reason 2, the line's "over 31 bones".
+
+**The cause.** natobj_test on the disc's models (`xa_tw_*`, `xa_pc_*`, `xa_po_*`, `xa_ex_*`, 309 files extracted with
+`extract_kingdom.py` into the run folder, never committed; names found by hashing `xa_??_NNNN.mdls` against
+KINGDOM.IDX) found 352 skinned parts. 346 were built. The 6 refused are in the event characters' models
+`xa_ex_7050`, `7070`, `7080`, `7090` and `7230` (xa_ex_7050 has two). Each has a few vertices of **six bones**, 28
+vertices in all. The skinned forms hold at most five (`KH1_NAT_ALLB_BONES`, `KH1GpuVertSk5`), so
+`kh1_natobj_skmesh` refused the part. The six bones are distinct, and none has weight 0. The smallest weights are
+about 0.0006, so no bone can be dropped.
+
+**The fix: a merged slot (`natobj13=2`, the new default).** A vertex of more than five bones (at most 8, nd13_core's
+limit) keeps its first four bones. Its fifth slot is a merged one: a matrix whose first three columns are 0 and whose
+fourth column is `sum M_b p_b` over the vertex's remaining bones (each bone's matrix from the bone buffer, times its
+pre-weighted position as the record has it), with the slot's position `(0, 0, 0, 1)`. The fold (`kh1_nat_fold_litp`
+and `kh1_nat_fold`) is linear in the matrix, and the vertex shader sums each slot's folded matrix times its position.
+So the draw gives `A x sum M_b p_b` over all six bones, the sum P13 forms before its divide, up to float rounding. The
+part keeps the five-bone form, its shader, its stride and its GPU-thread path. No shader, vertex format or pipes.c
+code changed.
+
+- The mesh: `kh1_natobj_skmesh` notes each distinct merge (its bones and positions) in `no_sk_mg` (64 a part at most)
+  and puts the slot in the bone groups as id `NO_SK_MERGE` (1024) + its index. `no_mesh_build` copies a part's merges
+  to the pool `no_mg` (512), which is laid out again with the reserve. A full pool counts as "reserve full".
+- The draw: `no_draw_groups` makes the merged slot's matrix (`no_sk_mergemat`) from the bone buffer, with the same
+  base and stride as the other bones. That is two matrix-vector products a merged slot a draw: 16 slots in the 6
+  parts.
+- `natobj13=1` is the old path, with such parts on their chains. `natobj13=0` keeps every skinned part on its chain,
+  as before. The host's switch is `KH1_HOST_NATOBJ13`.
+
+**Checks (host, `natobj_test`).**
+- On the 309 extracted files: 352 skinned parts built, **0 refused for bones** (6 before). natobj_test's new walk
+  reads every skinned vertex's bones from its records by P13's rule (the index stream, slots, palette entries) and
+  checks the mesh against it. For each of the first four (or five) slots it checks the bone and the position. For a
+  merged slot it checks the bones and positions it carries and its `(0, 0, 0, 1)`. **202,264 vertices, 0 differ.**
+  On the 346 parts of up to five bones the same vertices are also checked against `nd13_core`, so the walk is checked
+  too. For the 28 six-bone vertices, the sum the shader forms (4 slots plus the merged one, with well-conditioned
+  random matrices) is compared with the sum over all six bones: largest difference 9.5e-7. With `natobj13=1` the
+  same 6 parts are refused, as before.
+- Payloads: the 6 parts' draws put the merged slot's matrix in the payload (columns 0-2 zero, column 3 the sum of
+  its bones' matrices times their positions; 16 such slots checked).
+- **Everything else is unchanged, byte for byte.** This was checked with the old and the new natobj.c on the same
+  models, hashing each mesh and each payload (without its two arena addresses). All 3,215 P18 / P10 meshes, the 346
+  other skinned meshes and the 3,555 payloads are identical. Only the 6 new meshes and their 6 payloads are new.
+- Not run: the host route with `KH1_HOST_NATOBJ=2` (census `--ovr`, hours under qemu), and the GXM stand-in's pictures
+  of the event. The per-vertex sums above are the picture check here. The console pair (the `tt` route with
+  `natobj13=2` against `natobj13=1`, shots in the arrival event) is still to come, and so is a look in Vita3K at the
+  event's characters.
+
+**Expected on the console:** the `[O4]` line's "over 31 bones" reads 0 on the tt route. The `natobj13` line's
+"skinned parts drawn natively" rises by about one part a frame in the event, and its "refused: bones" reads 0.
+
+## Eviction: no reserve-full refusals or resets (#312, 2026-11-24)
+
+**What the counts were.** The 0.8.282 console runs had the `[O4]` line's "reserve full" at 8 a window in Traverse
+Town's event, 7 on dj and 1 on dc2skip. The batch-72 Vita3K logs (`runs/vita/batch-72/{tt,dj,dc2skip}/run.log`) show
+the same pattern. The 8 MiB reserve fills, about 18-69 parts are sent on their chains while the GPU catches up, and
+the reserve is then laid out again. tt had 3 resets in 7,000 frames, dj 2 and dc2skip 1, and each reset made every mesh
+drawn in the room again (16-46 builds, up to 37 ms in the window). Nothing a room has left behind is given back
+before the reset, so the reserve fills:
+
+- **b3870gpu's meshes.** b3870mesh.c makes a mesh again whenever its key's hash moves, and leaves the old one where it
+  is. In tt, the window before the first reset went from 1,544 to 5,572 KiB with no natobj mesh built.
+- **Dropped parts.** A part the shadow reads again (`no_mesh_drop`), or a table entry taken by another chain, left its
+  mesh's bytes behind.
+- **Earlier rooms' meshes.** tt's reserve grew 3.9 → 8.1 MiB across the district with ~3,000 parts drawn a window.
+
+**The change: `natobjevict=1` (the new default).** The reserve is an allocator now, not a stack:
+
+- Each mesh has its own room (`no_ext`, sorted by offset, a room's bytes from its vertices to its indices' end). A new
+  mesh takes the first gap that holds it, with the same alignment as before (vertices at a multiple of the form's size
+  from the arena's start, indices at 32). With nothing given back yet, this is the old layout byte for byte.
+- When no gap fits, rooms are given back by least recent draw. Dead rooms come first: a dropped part's mesh, or
+  b3870's retired set. A room is given back only once the GPU is past its last draw (`kh1_natvb_done_for(seq)`, each
+  mesh's `seq` set at its draw, as the reset's `no_res_seq` was). Rooms are given back one at a time until the mesh
+  fits. The given-back pages' epochs move (natjc's rule, as the reset did), and `kh1_natvb_mirror_ready` hands them
+  over before the room is written.
+- **b3870gpu's rooms** are kept as one set, because b3870mesh.c says nothing about which of its meshes a draw used.
+  The set is retired (`kh1_natobj_res_gen` moved, so b3870 makes what it still draws again) once it holds a quarter of
+  the reserve, or when the eviction search reaches it. Its rooms are dead from then on and are given back once the GPU
+  is past b3870's last draw (`kh1_natobj_res_seq`). `kh1_natobj_res_full` always reads 0.
+- The merged-slot pool `no_mg` (#311) gives each skinned mesh a run of its own, freed with the mesh. The pool is read
+  only by the CPU at a draw, so it needs no GPU wait. A full pool evicts the least recently drawn mesh with merged
+  slots.
+- A search that finds nothing the GPU is past refuses the mesh ("reserve full", as before). The next search waits until
+  the GPU is past what was drawn then, so a full reserve does not sort every room on every part's draw.
+- `natobjmb` still sizes the reserve. Nothing is laid out again, so "resets" stays 0.
+- Counted in a new `[O4] natobjevict=N` line, a window each: meshes evicted, dead rooms given back, b3870gpu sets
+  retired, room searches with nothing the GPU is past, and meshes evicted for merged slots. The `[O4]` line's "reserve
+  X of Y KiB" is the bytes the rooms hold, dead ones included.
+- **Switches:** `natobjevict=0` (config.txt) is the old path: the stack, refused when full, laid out again once the GPU
+  is past it. On the host the switch is `KH1_HOST_NATOBJEVICT`. Renderer B's own switches are unchanged.
+
+**The config key is outside this issue's files.** `host/vita/main.c` parses `natobjevict=` and prints the new line,
+and `host/null/main.c` reads `KH1_HOST_NATOBJEVICT`. Both are in the checked patch
+`runs/issue-312-1/natobjevict-config.patch`. Without it the default (on) applies and there is no off switch, so the
+patch has to land with this change.
+
+**Checks (host, the run folder's harness around `natobj_test`, never committed).**
+- **Byte for byte with no pressure.** Old and new natobj.c run on Destiny Islands' 9 models and Traverse Town's 18.
+  Both give the same natobj_test output and the same mesh layout (each mesh's offsets, index count, bones and tag). A
+  hash of the reserve's bytes and of its index mirror is the same: 57 meshes `5ae7824d97ce2296`, and 142 meshes
+  `7031dd220418179a`.
+- **The disc's 309 models** (`xa_tw_*`, `xa_pc_*`, `xa_po_*`, `xa_ex_*`, #311's run folder). One natobj_test pass over
+  all of them fills the 8 MiB reserve. The old path refuses 5 parts ("reserve full") and lays the reserve out again
+  (1,730 meshes built). The new path refuses 0 and builds 1,649 meshes, with every payload check passing (245,201
+  checks, 0 failed).
+- **Stress with 1, 2 and 4 MiB reserves.** Hundreds of passes, each over a random, moving subset of the parts. A pass
+  stands for a frame, with the GPU one pass behind. b3870-like rooms are taken and drawn, and parts are dropped at
+  random. After each pass the harness checks four things:
+  - the rooms are sorted, apart and inside the reserve;
+  - every live mesh lies in its own room;
+  - every live mesh's bytes are as built;
+  - every room drawn in the pass, natobj's or b3870's, is unchanged until the GPU passes it.
+
+  The runs evicted 15,267 / 16,499 / 41,711 meshes, gave back ~1,000-2,000 dead rooms and retired 296-387 b3870 sets,
+  with **0 bad**. The refusals in these runs are passes whose own working set is larger than the reserve (the
+  harness's choice). Resets were 0.
+- Vita compiles: `arm-vita-eabi-gcc` of `host/port/natobj.c` and of `host/vita/main.c` with the patch, both exit 0.
+- Not run here: Vita3K (the batch's build) and the console pair.
+
+**Expected in Vita3K and on the console (tt / dj / dc2skip):** the `[O4]` line's "reserve full" and "resets" read 0.
+The `natobjevict` line counts b3870 sets retired (a few a window where b3870gpu makes meshes) and meshes evicted when the
+district changes. Meshes built a window should fall where the resets used to rebuild everything. GPU memory is the same
+(the same reserve inside natvb's arena), so `heapinfo` and "creations failed" should not move. Vita3K counts show work
+removed, never speed. The console pair (`natobjevict=1` against `0`) is the owner's.

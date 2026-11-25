@@ -1734,6 +1734,10 @@ u32 kh1_vu1_nd_gum3, kh1_vu1_nd_gum3_back[4]; /* drawn; given back: routines, co
 int kh1_vu1_gumparts;
 u32 kh1_vu1_gum_us[5], kh1_vu1_gum_n[5], kh1_vu1_gum_hqw;
 extern int kh1_natvbgum_more; /* #198 (natdraw.c; NDG_MORE below) */
+extern int kh1_natvbgum_cb;   /* #279 (natdraw.c: gumcb, the compact colour blocks) */
+extern int kh1_natvbgum_cbfit; /* #279 (natdraw.c: gumcbfit) */
+extern int kh1_natgumhome;
+u32 kh1_natvbgum_nmat(u32 ncbw), kh1_natvbgum_cbuse(u32 ncbw);
 extern u32 kh1_natvbgum_more_n[6];
 void kh1_natvbgum_more_env(void);
 static u32 ndg_psmp, ndg_pt;
@@ -1875,9 +1879,9 @@ void kh1_vu1_gumvpc_line(char *b, u32 cap) {
     }
     { /* #198: the batches gummore caches (natgummivb's line still counts what stays parsed) */
         static u32 m0[4];
-        VPC_P("; gummore=%d: hits with scroll rows %u, with more than 30 colour blocks %u; entries made with scroll rows %u, "
+        VPC_P("; gummore=%d gumcb=%d: hits with scroll rows %u, with more than 30 colour blocks %u; entries made with scroll rows %u, "
               "with more than 30 colour blocks %u; the most matrices an entry has %u",
-              kh1_natvbgum_more, kh1_natvbgum_more_n[0] - m0[0], kh1_natvbgum_more_n[1] - m0[1],
+              kh1_natvbgum_more, kh1_natvbgum_cb, kh1_natvbgum_more_n[0] - m0[0], kh1_natvbgum_more_n[1] - m0[1],
               kh1_natvbgum_more_n[2] - m0[2], kh1_natvbgum_more_n[3] - m0[3], kh1_natvbgum_more_n[4]);
         memcpy(m0, kh1_natvbgum_more_n, sizeof m0);
     }
@@ -1959,9 +1963,11 @@ static int ndg_more_done;
 #define NDG_MORE_BLKS() (NDG_MORE() & 2)   /* (bit 1: more than 30 colour blocks) */
 /* the matrices of colour blocks and scroll rows an entry may have: natmats - 2 with #198 (30 at least, as before), else
  * 30 as before */
+static u32 ndg_mlim(void) { return kh1_nat_mats < KH1_NAT_MATS ? kh1_nat_mats : KH1_NAT_MATS; }
 static u32 ndg_blim(void) {
-    u32 m = kh1_nat_mats < KH1_NAT_MATS ? kh1_nat_mats : KH1_NAT_MATS;
-    return NDG_MORE_BLKS() && m > KH1_GUM_BLKS + 2 ? m - 2 : KH1_GUM_BLKS;
+    u32 m = ndg_mlim(), more = NDG_MORE_BLKS(); /* (NDG_MORE first: the host's switches read) */
+    if (kh1_natvbgum_cb) return more ? NDG_BLKS : KH1_GUM_BLKS; /* (#279: a row each; the matrices: nd_gum's learn) */
+    return more && m > KH1_GUM_BLKS + 2 ? m - 2 : KH1_GUM_BLKS;
 }
 static u32 ndg_lv[NDG_LV][8], ndg_lrec[NDG_LR][4], ndg_litem[NDG_LI], ndg_lkq[NDG_LI][4], ndg_lnrm[64][4],
     ndg_lblk[NDG_BLKS + NDG_LS], ndg_lsl[NDG_LS];
@@ -2186,6 +2192,8 @@ static u32 ndg_kvf[12][4], ndg_kvok, ndg_kgen = 1, ndg_kb[KH1_NAT_MATS][5], ndg_
 static u32 ndg_vc[1 << NDG_VCB][21];
 static f32 ndg_km9[4][4], ndg_ka3, ndg_kw12;
 static u32 ndg_mtc[KH1_NAT_MATS][4][4]; /* (check mode: the whole matrices) */
+static const u32 ndg_zero48[12];
+static u32 ndg_cbraw[NDG_BLKS][5]; /* (#279, gumhand: each multiplier row's EE words, valid for the vf01-12 generation [4]) */
 static u32 ndg_mats_keep(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     u32 k, j, b, ncb = ncbw & 0xFF, ns = ncbw >> 8 & 0xFF, v0 = ndg_ver, nk = 0;
     if (!ndg_kvok || memcmp(ndg_kvf, vf[1], sizeof ndg_kvf)) {
@@ -2268,9 +2276,144 @@ static u32 ndg_mats_keep(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     if (ndg_ver == v0) kh1_vu1_gh_n[1]++;
     return 2 + ncb + (ns + 3) / 4;
 }
+/* #279 (gumcb=1, natdraw.c kh1_natvbgum_cb): the compact form's matrices into mt: 0 vf01-04, 1 the light rows, 2 the
+ * colour matrix L (row k < 3: vf09-12's k-th lanes, the last times max(vf08.w, 0); row 3: 0, 0, 0, vf12.w), then each
+ * block's multiplier a row (block b u_m[12 + b], the last matrix's rows past ncb 0), then a matrix a scroll slot (row 0:
+ * sx, sy, as nd_gum reads them; rows 1-3 0): 3 + ceil(ncb / 4) + ns, or 0 as ndg_mats_full.  No 4 x 4 product a block:
+ * a block is its multiplier's four lanes (fin), tested as before (each lane >= 0, vf12.w x w >= 0).  keep (gumhand):
+ * matrices 0-2 kept while vf01-12 are (ndg_kvf), each row written only where it changed, ndg_ver moved when one did */
+static u32 ndg_mats_cb(u32 base, int c1, const u32 *blk, u32 ncbw, int vq, u32 (*mt)[4][4], int keep) {
+    u32 k, j, b, ncb = ncbw & 0xFF, ns = ncbw >> 8 & 0xFF, nbm = (ncb + 3) / 4, nk = 0, r[4], w12n;
+    u32 *rows = mt[3][0];
+    f32 w12;
+    if (!keep || !ndg_kvok || memcmp(ndg_kvf, vf[1], sizeof ndg_kvf)) {
+        f32 m9[4][4], a3;
+        if (keep) {
+            ndg_kvok = 0;
+            ndg_ver++;
+        }
+        for (k = 0; k < 3; k++)
+            if (fin(vf[5 + k][3]) != 0.0f || fin(vf[8][k]) != 0.0f) return 0;
+        for (j = 0; j < 4; j++)
+            for (k = 0; k < 4; k++) {
+                m9[j][k] = fin(vf[9 + j][k]);
+                if (k < 3 && !(m9[j][k] >= 0.0f)) return 0;
+            }
+        a3 = fin(vf[8][3]);
+        if (!(a3 > 0.0f)) a3 = 0.0f;
+        memcpy(mt[0], vf[1], 64);
+        for (k = 0; k < 3; k++) {
+            mt[1][k][0] = fo(fin(vf[5][k]));
+            mt[1][k][1] = fo(fin(vf[6][k]));
+            mt[1][k][2] = fo(fin(vf[7][k]));
+            mt[1][k][3] = 0;
+            for (j = 0; j < 3; j++) mt[2][k][j] = fo(m9[j][k]);
+            mt[2][k][3] = fo(m9[3][k] * a3);
+        }
+        memset(mt[1][3], 0, 16);
+        mt[2][3][0] = mt[2][3][1] = mt[2][3][2] = 0;
+        mt[2][3][3] = fo(m9[3][3]);
+        if (keep) {
+            memcpy(ndg_kvf, vf[1], sizeof ndg_kvf);
+            if (!++ndg_kgen) ndg_kgen = 1; /* (every row's kept multiplier words were for the vf01-12 before) */
+            ndg_kw12 = m9[3][3];
+            ndg_kvok = 1;
+            kh1_vu1_gh_n[4]++;
+        }
+        w12 = m9[3][3];
+    } else
+        w12 = ndg_kw12;
+    w12n = w12 < 0.0f;
+    for (b = 0; b < ncb; b++) {
+        const u32 *mw = vq ? ndg_vq((c1 ? 992 : base) + blk[b]) : mem[((c1 ? 992 : base) + blk[b]) & (DATA_QW - 1)];
+        u32 *kr = ndg_cbraw[b];
+        if (keep && kr[4] == ndg_kgen && kr[0] == mw[0] && kr[1] == mw[1] && kr[2] == mw[2] && kr[3] == mw[3]) {
+            nk++; /* (the row its words gave, tested then) */
+            continue;
+        }
+        /* fo(fin(w)) and the tests fin(w) >= 0, w12 x fin(w.w) >= 0 in integers (no float compare a lane): fin keeps
+         * the sign, takes a denormal to a signed 0 (>= 0) and Inf / NaN to the largest finite; so a lane fails when its
+         * sign is set and its exponent is not 0, and w.w also when it is above 0 and w12 below */
+        for (k = 0; k < 4; k++) {
+            u32 u = mw[k], e = u & 0x7F800000;
+            if (u >> 31 && e) return 0;
+            r[k] = e == 0x7F800000 ? (u & 0x80000000) | 0x7F7FFFFF : !e ? u & 0x80000000 : u;
+        }
+        if (w12n && r[3] & 0x7F800000) return 0; /* (r[3] >= 0 here: w12 < 0 times a value above 0) */
+        if (keep) {
+            memcpy(kr, mw, 16);
+            kr[4] = ndg_kgen;
+        }
+        if (!keep) memcpy(rows + 4 * b, r, 16);
+        else if (rows[4 * b] == r[0] && rows[4 * b + 1] == r[1] && rows[4 * b + 2] == r[2] && rows[4 * b + 3] == r[3])
+            nk++;
+        else {
+            memcpy(rows + 4 * b, r, 16);
+            ndg_ver++;
+        }
+    }
+    for (b = ncb; b < 4 * (nbm + ns) && b < NDG_BLKS; b++) ndg_cbraw[b][4] = 0; /* (rows a pad or a scroll matrix now) */
+    for (b = ncb; b < 4 * nbm; b++) /* (the last multipliers' matrix: its rows past ncb 0) */
+        if (!keep || rows[4 * b] | rows[4 * b + 1] | rows[4 * b + 2] | rows[4 * b + 3]) {
+            memset(rows + 4 * b, 0, 16);
+            if (keep) ndg_ver++;
+        }
+    if (keep) {
+        kh1_vu1_gh_n[2] += nk;
+        kh1_vu1_gh_n[3] += ncb - nk;
+    }
+    for (j = 0; j < ns; j++) { /* the scroll slots, a matrix each */
+        u32 *sm = mt[3 + nbm + j][0], a = 991 + blk[ncb + j];
+        const u32 *sw = vq ? ndg_vq(a) : mem[a & (DATA_QW - 1)];
+        r[0] = fo(fin(sw[0]));
+        r[1] = fo(fin(sw[1]));
+        if (keep && sm[0] == r[0] && sm[1] == r[1] && !(sm[2] | sm[3]) && !memcmp(sm + 4, ndg_zero48, 48)) continue;
+        memset(sm, 0, 64);
+        sm[0] = r[0];
+        sm[1] = r[1];
+        if (keep) ndg_ver++;
+    }
+    return 3 + nbm + ns;
+}
 static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     u32 n, nc;
     kh1_vu1_gh_n[0]++;
+    { /* #279: ndg_mt's rows held the other form's matrices: none kept (each form's keep reads its own rows) */
+        static u32 form;
+        u32 f = kh1_natvbgum_cbuse(ncbw);
+        if (f != form) {
+            form = f;
+            ndg_kvok = 0;
+            ndg_ver++;
+        }
+    }
+    if (kh1_natvbgum_cbuse(ncbw)) { /* #279: the compact form */
+        u32 v0;
+        if (!kh1_vu1_gumhand) {
+            ndg_kvok = 0;
+            ndg_ver++;
+            return ndg_mats_cb(base, c1, blk, ncbw, vq, ndg_mt, 0);
+        }
+        v0 = ndg_ver;
+        n = ndg_mats_cb(base, c1, blk, ncbw, vq, ndg_mt, 1);
+        if (!n) {
+            ndg_kvok = 0;
+            ndg_ver++;
+        } else if (ndg_ver == v0)
+            kh1_vu1_gh_n[1]++;
+        if (kh1_vu1_gumhand == 2) {
+            nc = ndg_mats_cb(base, c1, blk, ncbw, vq, ndg_mtc, 0);
+            kh1_vu1_gh_n[5]++;
+            if (n != nc || (n && memcmp(ndg_mt, ndg_mtc, n * 64))) {
+                if (!kh1_vu1_gh_n[6]++) printf("kh1-vu1: gumhand=2: a Gummi hit's kept matrices differ from the ones made whole\n");
+                if (nc) memcpy(ndg_mt, ndg_mtc, nc * 64);
+                ndg_kvok = 0;
+                ndg_ver++;
+                n = nc;
+            }
+        }
+        return n;
+    }
     if (!kh1_vu1_gumhand) {
         ndg_kvok = 0;
         ndg_ver++;
@@ -2290,7 +2433,7 @@ static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     }
     return n;
 }
-KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat, int same); /* (#197, natdraw.c: gumhome) */
+KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, u32 (*mats)[4], u32 nmat, int same); /* (#197, natdraw.c: gumhome) */
 /* the entry's payloads and kicks in the batch's order */
 static void ndg_hit(KH1NatVb *e, u32 nmat, int pt) {
     const u32 *blk, *it, (*kq)[4];
@@ -2299,9 +2442,24 @@ static void ndg_hit(KH1NatVb *e, u32 nmat, int pt) {
     int same = kh1_vu1_gumhand && ndg_ver == ndg_atver && nmat == ndg_atnm;
     KH1NatVb *pe;
     u32 op0 = kh1_gsq_puts, nk = 0;
+    if (kh1_natvbgum_cbfit == 1 && kh1_natgumhome && kh1_natvbgum_cbuse(sh & 0xFFFF)) {
+        /* #279 (gumcbfit=1, natdraw.c kh1_natvbgum_cbfit): a compact hit's matrices padded with 0 matrices to #198's
+         * form's count, the spacing of gumhome's homes, so a draw joined across homes has no gap in its matrices */
+        u32 ncbw = sh & 0xFFFF, hs = 2 + (ncbw & 0xFF) + ((ncbw >> 8 & 0xFF) + 3) / 4, k;
+        if (hs > ndg_mlim()) hs = ndg_mlim();
+        for (k = nmat; k < hs; k++)
+            if (memcmp(ndg_mt[k], ndg_zero48, 48) || ndg_mt[k][3][0] | ndg_mt[k][3][1] | ndg_mt[k][3][2] | ndg_mt[k][3][3]) {
+                memset(ndg_mt[k], 0, 64);
+                ndg_ver++;
+            }
+        for (k = nmat > 3 ? 4 * (nmat - 3) : 0; k < 4 * (hs - 3) && k < NDG_BLKS; k++)
+            ndg_cbraw[k][4] = 0; /* (the multiplier rows these matrices held: written again) */
+        if (hs > nmat) nmat = hs;
+        same = kh1_vu1_gumhand && ndg_ver == ndg_atver && nmat == ndg_atnm;
+    }
     ndg_atver = ndg_ver;
     ndg_atnm = nmat;
-    pe = kh1_natvbgum_at(e, (const u32 (*)[4])ndg_mt[0], nmat, same); /* (#197, gumhome: the payloads' entry) */
+    pe = kh1_natvbgum_at(e, ndg_mt[0], nmat, same); /* (#197, gumhome: the payloads' entry) */
     if (sh >> 8 & 0xFF) kh1_natvbgum_more_n[0]++;             /* (#198: a hit with scroll rows) */
     if ((sh & 0xFF) > KH1_GUM_BLKS) kh1_natvbgum_more_n[1]++; /* (#198: more than 30 colour blocks) */
     ndg_sub(pt, 7);
@@ -2595,14 +2753,116 @@ static u8 gh_old[GH_N / 2];
 extern u32 kh1_room_changes __attribute__((weak));
 extern unsigned int kh1_host_cd_reads __attribute__((weak));
 unsigned long kh1_host_frame(void);
-static void ndg_hashk(u32 base, const u32 *gw, int kind, u32 *rh) {
-    static u32 stamp_was = ~0u, stamp_fr;
-    u32 h0 = 0x811C9DC5u ^ (u32)kind << 24 ^ gk_num, h1 = 0x6A09E667u ^ nc_n, i, x, j, fr, st, n, skip, hn;
+/* the key's slot (a two-way set): its way that holds it, else a new key in the way not used last */
+static GhK *gh_probe(const u32 *gw, u32 h0, u32 h1) {
+    u32 x = (u32)(unsigned long)gw, j;
     GhK *g, *s;
-    int quiet;
+    x = (x >> 4) ^ (x >> 13) ^ h0 ^ h1 * 0x85EBCA6Bu;
+    x = (x ^ x >> 15) & (GH_N / 2 - 1);
+    g = &ghk[x * 2];
+    for (s = 0, j = 0; j < 2 && !s; j++)
+        if (g[j].gw == gw && g[j].k[0] == h0 && g[j].k[1] == h1) s = &g[j];
+    if (s) gh_old[x] = (u8)((s - g) ^ 1);
+    else { /* (a new key: the way not used last) */
+        s = &g[gh_old[x]];
+        gh_old[x] ^= 1;
+        s->gw = gw;
+        s->k[0] = h0;
+        s->k[1] = h1;
+        s->ok = s->vol = 0;
+        s->fr = ~0u;
+    }
+    return s;
+}
+/* #295 part 2 (host/null/dmawalk.c gumfast bit 16, on by default; config.txt gumfast=, host KH1_HOST_GUMFAST): a
+ * replayed Gummi chain's batches keep their gumhash key slot and gumknown verdict slot on the chain's record (vu1.c
+ * kh1_vif1_gc_play gives the record's identity; its batches in their order, gm_next), with the batch's VU base and,
+ * for each routine slot of the verdict, whether a held unpack writes it.  A batch whose key (gumhash's, from its held
+ * unpacks' records) and base are the record's goes from the key straight to those slots, and reads the routine slots no
+ * held unpack writes from VU memory directly, without the lookups' hashing and the walks of the held unpacks (ndg_vq)
+ * for each routine slot.  Each slot is still checked to hold the batch's key (and the verdict its raw hash), as the
+ * lookups check them, and the lookups' order kept (gh_old / gk_old), so the slots, verdicts and hashes are the ones the
+ * lookups find.  Anything else looks them up as before and keeps them on the record.  Bit 64 (with 16) is its check
+ * mode: every batch found on the record is also looked up, the slots and the routine slots' verdict compared and the
+ * lookups' used.  kh1_vu1_gm_n: [0] key slots found on the record, [1] batches keyed anew, [2] verdict slots found,
+ * [3] routine slots read straight, [4] check mode: compared, [5] differed, [6] the pool full (records dropped) */
+u32 kh1_vu1_gm_n[7];
+#define GM_POOL 16384
+#define GM_RECS 2048
+typedef struct {
+    const u32 *gw;
+    u32 k[2], gi, vi, base[2], none[2], bo; /* (none[j]: bit i, the verdict's routine slot i written by no held unpack
+                                              * with the batch at VU base base[j]: the double buffer's two; bo the older) */
+} GmB;
+static GmB gm_p[GM_POOL];
+static struct {
+    u32 uid, ep, b0, nb;
+} gm_r[GM_RECS];
+static u32 gm_pn, gm_ep = 1, gm_i, gm_grow;
+static GmB *gm_b;
+static int gm_chk;
+static u32 gm_rs; /* (the current record's slot in gm_r) */
+/* vu1.c kh1_vif1_gc_play: a replay of record slot / uid (0: none) begins (it sets gm_b to 0 at its end) */
+static void gm_begin(u32 slot, u32 uid, int chk) {
+    gm_b = 0;
+    if (!uid || slot >= GM_RECS) return;
+    if (gm_r[slot].uid != uid || gm_r[slot].ep != gm_ep) { /* (its batches appended now, at the pool's end) */
+        gm_r[slot].uid = uid;
+        gm_r[slot].ep = gm_ep;
+        gm_r[slot].b0 = gm_pn;
+        gm_r[slot].nb = 0;
+        gm_grow = 1;
+    } else gm_grow = 0;
+    gm_rs = slot;
+    gm_b = gm_p + gm_r[slot].b0;
+    gm_i = 0;
+    gm_chk = chk;
+}
+/* the replay's next batch on the record, or 0 */
+static GmB *gm_next(void) {
+    GmB *e;
+    if (!gm_b) return 0;
+    if (gm_i < gm_r[gm_rs].nb) return &gm_b[gm_i++];
+    if (!gm_grow) return 0;
+    if (gm_r[gm_rs].b0 + gm_r[gm_rs].nb >= GM_POOL) { /* (full: every record's batches dropped) */
+        gm_pn = 0;
+        gm_ep++;
+        gm_b = 0;
+        kh1_vu1_gm_n[6]++;
+        return 0;
+    }
+    e = &gm_b[gm_r[gm_rs].nb++];
+    gm_pn = gm_r[gm_rs].b0 + gm_r[gm_rs].nb;
+    gm_i++;
+    e->gw = 0;
+    return e;
+}
+/* 1 when VU address a is written by none of the held unpacks (ndg_vq's own tests) */
+static int gm_unheld(u32 a) {
+    u32 i;
+    a &= DATA_QW - 1;
+    for (i = 0; i < nc_n; i++) {
+        const NcUp *e = &nc_q[i];
+        u32 d = (a - e->addr) & (DATA_QW - 1), c;
+        if (e->cl == e->wl) {
+            if (d < e->num) return 0;
+        } else {
+            c = d % e->cl;
+            if (c < e->wl && d / e->cl * e->wl + c < e->num) return 0;
+        }
+    }
+    return 1;
+}
+/* returns 1 when the key's slot came from the record m (keyed anew there otherwise) */
+static int ndg_hashk(u32 base, const u32 *gw, int kind, u32 *rh, GmB *m) {
+    static u32 stamp_was = ~0u, stamp_fr;
+    u32 h0 = 0x811C9DC5u ^ (u32)kind << 24 ^ gk_num, h1 = 0x6A09E667u ^ nc_n, i, j, fr, st, n, skip, hn;
+    GhK *s = 0;
+    int quiet, mh = 0;
     if (kh1_vu1_gumhash <= 1 || !gw) {
+        if (m) m->gw = 0;
         ndg_rawhash(base, rh);
-        return;
+        return 0;
     }
     hn = kh1_vu1_gumhash == 2 ? GH_CHECKN : (u32)kh1_vu1_gumhash;
     for (i = 0; i < nc_n; i++) { /* the key: the held unpacks' records, not their words */
@@ -2619,21 +2879,31 @@ static void ndg_hashk(u32 base, const u32 *gw, int kind, u32 *rh) {
             }
         }
     }
-    x = (u32)(unsigned long)gw;
-    x = (x >> 4) ^ (x >> 13) ^ h0 ^ h1 * 0x85EBCA6Bu;
-    x = (x ^ x >> 15) & (GH_N / 2 - 1);
-    g = &ghk[x * 2];
-    for (s = 0, j = 0; j < 2 && !s; j++)
-        if (g[j].gw == gw && g[j].k[0] == h0 && g[j].k[1] == h1) s = &g[j];
-    if (s) gh_old[x] = (u8)((s - g) ^ 1);
-    else { /* (a new key: the way not used last) */
-        s = &g[gh_old[x]];
-        gh_old[x] ^= 1;
-        s->gw = gw;
-        s->k[0] = h0;
-        s->k[1] = h1;
-        s->ok = s->vol = 0;
-        s->fr = ~0u;
+    if (m && m->gw == gw && m->k[0] == h0 && m->k[1] == h1) { /* (#295: the record's slot) */
+        GhK *t = &ghk[m->gi];
+        if (t->gw == gw && t->k[0] == h0 && t->k[1] == h1) {
+            s = t;
+            gh_old[m->gi >> 1] = (u8)((m->gi & 1) ^ 1); /* (as the lookup leaves its set) */
+            mh = 1;
+            kh1_vu1_gm_n[0]++;
+            if (gm_chk) { /* (check mode: looked up too, the lookup's used) */
+                s = gh_probe(gw, h0, h1);
+                kh1_vu1_gm_n[4]++;
+                if (s != t && !kh1_vu1_gm_n[5]++) printf("kh1-vu1: gumfast check: a Gummi batch's key slot on its record differs\n");
+            }
+        }
+    }
+    if (!s) {
+        s = gh_probe(gw, h0, h1);
+        if (m) { /* (keyed anew on the record: its verdict slot found again by the lookup) */
+            m->gw = gw;
+            m->k[0] = h0;
+            m->k[1] = h1;
+            m->gi = (u32)(s - ghk);
+            m->vi = ~0u;
+            m->base[0] = m->base[1] = ~0u;
+            kh1_vu1_gm_n[1]++;
+        }
     }
     fr = (u32)kh1_host_frame();
     st = (&kh1_room_changes ? kh1_room_changes : 0) + (&kh1_host_cd_reads ? kh1_host_cd_reads : 0);
@@ -2648,14 +2918,14 @@ static void ndg_hashk(u32 base, const u32 *gw, int kind, u32 *rh) {
         rh[0] = s->rh[0];
         rh[1] = s->rh[1];
         kh1_vu1_ghash_n[1]++;
-        return;
+        return mh;
     }
     ndg_rawhash(base, rh);
     if (skip) { /* (check mode: the rule would have kept it; the kept one stays as gumhash=8 would leave it) */
         kh1_vu1_ghash_n[2]++;
         if ((rh[0] != s->rh[0] || rh[1] != s->rh[1]) && !kh1_vu1_ghash_n[3]++)
             printf("kh1-vu1: gumhash=2: a kept Gummi batch hash differs from its words' (frame %u)\n", fr);
-        return;
+        return mh;
     }
     kh1_vu1_ghash_n[0]++;
     if (s->vol) kh1_vu1_ghash_n[7]++;
@@ -2670,6 +2940,43 @@ static void ndg_hashk(u32 base, const u32 *gw, int kind, u32 *rh) {
     s->rh[0] = rh[0];
     s->rh[1] = rh[1];
     s->fr = fr;
+    return mh;
+}
+/* #295 part 2: the record's verdict slot for this batch (its key slot came from the record), when it still holds the
+ * batch's key and raw hash as gk_slot tests it; else 0 */
+static GkV *gm_vslot(const GmB *m, const u32 *gw, u32 kind, const u32 *rh) {
+    GkV *g;
+    if (m->vi == ~0u) return 0;
+    g = &gkv[m->vi];
+    if (g->gw != gw || g->kind != kind || g->num != gk_num || g->nc != nc_n || g->rh[0] != rh[0] || g->rh[1] != rh[1]) return 0;
+    gk_old[m->vi >> 1] = (u8)((m->vi & 1) ^ 1); /* (as gk_slot leaves its set) */
+    kh1_vu1_gm_n[2]++;
+    return g;
+}
+/* #295 part 2: the verdict slot v kept on the record m, with which of its routine slots no held unpack writes */
+static void gm_set(GmB *m, const GkV *v, u32 base, int fresh) {
+    u32 i;
+    if (!m || !m->gw) return;
+    if (fresh || m->vi != (u32)(v - gkv)) m->base[0] = m->base[1] = ~0u; /* (another verdict: its routine slots anew) */
+    m->vi = (u32)(v - gkv);
+    m->bo ^= 1; /* (the older of the two kept bases) */
+    m->base[m->bo] = base;
+    m->none[m->bo] = 0;
+    for (i = 0; i < v->nmm; i++)
+        if (gm_unheld(v->mm[i])) m->none[m->bo] |= 1u << i;
+}
+/* gk_routine for the verdict's routine slot i, read straight from VU memory when the record says no held unpack
+ * writes it (ndg_vq would return VU memory's qword) */
+static int gm_routine(const GmB *m, u32 j, const GkV *v, u32 i, u32 c1, u32 c3) {
+    u32 a = v->mm[i] & (DATA_QW - 1), vr, sr;
+    const u32 *t;
+    if (!(m->none[j] >> i & 1)) return gk_routine(v->mm[i], c1, c3);
+    kh1_vu1_gm_n[3]++;
+    t = mem[a];
+    vr = t[0] & 0xFFFF & (MICRO_N - 1);
+    sr = t[1] & 0xFFFF & (MICRO_N - 1);
+    if (c3) return (vr == 0xa2 && sr == 0x105) || (vr == 0xb8 && sr == 0x10d);
+    return vr == (c1 ? 0xc3u : 0xc8u) || vr == (c1 ? 0xd7u : 0xdfu);
 }
 static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
     u32 base = top & (DATA_QW - 1), c1 = kind == 1, c3 = kind == 3, i, held = 0, lim, o7, len, ncb, nm, wq = 0;
@@ -2677,6 +2984,7 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
     const u32 *blk, *it, (*kq)[4];
     KH1NatVb *e;
     GkV *s = 0, *cmp = 0, v;
+    GmB *gm = 0;
     (void)pc;
     *rk = 0;
     if (kh1_natvbgum != 1 || !kh1_natvb || !kh1_vu1_draw || kh1_vu1_natcheck || !gw || nc_lzn) return 0;
@@ -2685,16 +2993,41 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
     kh1_vu1_gs_held++;
     if (kh1_vu1_gumskip == 2) gs_after();
     if (kh1_vu1_gumknown && kh1_vu1_gumskip == 1) { /* #211: this batch's verdict kept from an earlier run */
+        int mh;
+        gm = kh1_vu1_gumhash > 1 ? gm_next() : 0; /* (#295: this batch on the replayed chain's record) */
         ndg_sub(pt, 5);
-        ndg_hashk(base, gw, kind, rh); /* (the key's hash first: the verdict is kept under it) */
+        mh = ndg_hashk(base, gw, kind, rh, gm); /* (the key's hash first: the verdict is kept under it) */
         hashed = 1;
         ndg_sub(pt, 3);
-        s = gk_slot(gw, (u32)kind, rh);
+        if (mh && (s = gm_vslot(gm, gw, (u32)kind, rh)) && gm_chk) { /* (check mode: looked up too, the lookup's used) */
+            GkV *t = gk_slot(gw, (u32)kind, rh);
+            kh1_vu1_gm_n[4]++;
+            if (t != s && !kh1_vu1_gm_n[5]++) printf("kh1-vu1: gumfast check: a Gummi batch's verdict slot on its record differs\n");
+            s = t;
+        }
+        if (!s) {
+            s = gk_slot(gw, (u32)kind, rh);
+            mh = 0;
+        }
+        if (mh) mh = gm->base[0] == base ? 1 : gm->base[1] == base ? 2 : 0; /* (the routine slots at this base known) */
         if (s->gw) {
             ndg_vqsimple = s->simple;
             ndg_vql = 0;
             ndg_vqstale = 0;
-            for (known = 1, i = 0; i < s->nmm && known; i++) known = (u32)gk_routine(s->mm[i], c1, c3);
+            if (mh) {
+                for (known = 1, i = 0; i < s->nmm && known; i++) known = (u32)gm_routine(gm, (u32)mh - 1, s, i, c1, c3);
+                if (gm_chk) { /* (check mode: each routine slot through ndg_vq too, that verdict used) */
+                    u32 k2;
+                    for (k2 = 1, i = 0; i < s->nmm && k2; i++) k2 = (u32)gk_routine(s->mm[i], c1, c3);
+                    kh1_vu1_gm_n[4]++;
+                    if (k2 != known && !kh1_vu1_gm_n[5]++)
+                        printf("kh1-vu1: gumfast check: a Gummi batch's routine slots read straight differ from ndg_vq's\n");
+                    known = k2;
+                }
+            } else {
+                for (known = 1, i = 0; i < s->nmm && known; i++) known = (u32)gk_routine(s->mm[i], c1, c3);
+                if (known && gm) gm_set(gm, s, base, 0);
+            }
         }
         kh1_vu1_gk_n[known ? 0 : 1]++;
         ndg_sub(pt, 5);
@@ -2720,7 +3053,7 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
             }
             return 0;
         }
-        if (!hashed) ndg_hashk(base, gw, kind, rh);
+        if (!hashed) ndg_hashk(base, gw, kind, rh, 0);
         ndg_sub(pt, 3);
         if (cmp) {
             kh1_vu1_gk_n[4]++;
@@ -2737,6 +3070,7 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
                 v.rh[1] = rh[1];
                 *s = v;
                 kh1_vu1_gk_n[2]++;
+                gm_set(gm, s, base, 1); /* (#295: kept on the record too) */
             }
         }
         if (vd == 2) return 0; /* (a scroll slot: kept, nd_gum's own path) */
@@ -3168,7 +3502,8 @@ parse:
         }
     }
     if (nrec) ndg_flush(ob, nrec, rq);
-    if (ndg_lrn && ndg_lncb + (ndg_lns + 3) / 4 > ndg_blim()) { /* (#198: the blocks and the scroll rows' matrices) */
+    if (ndg_lrn && (kh1_natvbgum_cb ? kh1_natvbgum_nmat(ndg_lncb | ndg_lns << 8) > ndg_mlim()
+                                    : ndg_lncb + (ndg_lns + 3) / 4 > ndg_blim())) { /* (#198: the blocks and the scroll rows' matrices) */
         ndg_lrn = 0;
         kh1_natvbgum_not++;
         kh1_natvbgum_notw[3]++;
@@ -3209,6 +3544,132 @@ fail:
     if (c3) kh1_vu1_nd_gum3_back[why - 1]++;
     else kh1_vu1_nd_gum_fail++;
     return 0;
+}
+
+/* #319 (host/null/dmawalk.c gumcall=3, the default; config.txt gumcall=, host KH1_HOST_GUMCALL; docs/gummi-flight-
+ * profile.md "#319"): a replayed Gummi chain's batches drawn at the call.  kh1_vif1_gc_draw makes kh1_vif1_gc_play's
+ * calls (the codes, the held unpacks: nothing written into VU memory for them), except that each MSCNT that starts a
+ * Gummi batch (C0, C1 or C3 in micro memory, drawn by nd_gum) goes straight to nd_gum as start_run would hand it there,
+ * without VIF1's code switch, start's clock and start_run's dispatch over every program.  nd_gum then draws the batch
+ * from its natgummivb entry (ndg_skip: the GPU mesh with this call's matrices).  The state left is start_run's: TOPS /
+ * TOP / ITOP swapped, the pipeline settled, the run counted for its program, VIF1's current code the MSCNT; a batch
+ * nd_gum does not take runs its program (tr_go, then the interpreter if it lost its way) as start_run would run it.
+ * An MSCNT under any other program or mode (the check and dump modes, the interpreter, natone's recording) goes through
+ * kh1_vif1_code as before.  kh1_vu1_gd_n: [0] Gummi batches started at the call, [1] of them handed to their program
+ * (nd_gum did not take them), [2] MSCNTs of a replay through kh1_vif1_code */
+u32 kh1_vu1_gd_n[3];
+static __inline__ void nc_hold(const u32 *w, u32 n); /* (vu1.c, after this file) */
+static u32 unpack_data_words(u32 cmd, u32 num);
+static void interp(u32 pc, int why);
+static int tr_go(int prog, u32 pc);
+static u32 tr_runs[KH1_VU1_PROGS], tr_pairs[KH1_VU1_PROGS], tr_bad;
+extern const char *kh1_vu1_dump_dir;
+/* the MSCNT w of a replay: 1 when it started a Gummi batch here (start_run's path for P100 / P101 / P103), else 0 */
+static int gd_run(u32 w) {
+    int prog, num, ran;
+    u32 pc = tpc, n0;
+    if (kh1_vu1_tr != 1 || kh1_vu1_verbose || !kh1_vu1_draw || kh1_vu1_dump_dir || kh1_vu1_gumskip != 1 ||
+        kh1_vu1_natcheck || kh1_vu1_native == 2 || bd_rec)
+        return 0;
+    prog = tr_find();
+    if (prog < 0 || !gs_gum(num = tr_progs[prog].num)) return 0;
+    cur = 0x17; /* (kh1_vif1_code's) */
+    cur_imm = w & 0xFFFF;
+    cur_num = w >> 16 & 0xFF;
+    need = got = 0;
+    top = tops; /* (start_run's) */
+    itop = itops;
+    if (dbf) {
+        dbf = 0;
+        tops = base;
+    } else {
+        dbf = 1;
+        tops = (base + ofst) & (DATA_QW - 1);
+    }
+    settle();
+    gs_done = 0;
+    gs_prog = prog;
+    n0 = st.insns;
+    tr_lost = 0;
+    ndg_path = -1;
+    ran = nd_gum(pc, num == 100 ? 0 : num == 101 ? 1 : 3);
+    if (ran ? nc_n : NC_ANY) nc_flush();
+    kh1_vu1_gd_n[0]++;
+    if (!ran) {
+        kh1_vu1_gd_n[1]++;
+        ran = tr_go(prog, pc);
+    }
+    if (kh1_vu1_clock && prog < KH1_VU1_PROGS) {
+        tr_runs[prog]++;
+        tr_pairs[prog] += pairs_since(n0);
+    }
+    if (kh1_vu1_gumparts) vpc_note(num, pc, 1, 0, 0);
+    if (!ran) {
+        interp(pc, 1);
+        return 1;
+    }
+    st.runs++;
+    st_runs_all++;
+    st.tr_runs++;
+    if (tr_lost && !tr_bad++) printf("kh1-vu1: translated program P%d lost its way (a JR to %03x)\n", num, tpc);
+    if (tr_lost) interp(tpc, 2);
+    return 1;
+}
+/* kh1_vif1_gc_play (vu1.c) with each Gummi batch's MSCNT taken by gd_run: the same arguments and result */
+u32 kh1_vif1_gc_draw(const u32 (*o)[3], u32 n, void (*mark)(void), u32 slot, u32 uid, int chk) {
+    u32 k, fed = 0;
+    int sl = -1; /* (nc_can_hold's fixed part, as kh1_vif1_gc_play takes it) */
+    gm_begin(slot, uid, chk);
+    for (k = 0; k < n; k++) {
+        const u32 *p = o[k];
+        u32 kind = p[0] & 0xFF;
+        if (kind == 1) {
+            u32 w = p[2], cmd = w >> 24 & 0x7F, num = w >> 16 & 0xFF, c, nw;
+            if ((p[0] & 0x100) && mark) mark();
+            if (cmd == 0x17 && gd_run(w)) {
+                sl = -1;
+                continue;
+            }
+            if ((cmd & 0x60) != 0x60 || kh1_vu1_verbose || k + 1 >= n || (o[k + 1][0] & 0xFF) != 3) {
+                kh1_vif1_code(w);
+                if (cmd == 0x14 || cmd == 0x15 || cmd == 0x17 || cmd == 0x4A) sl = -1;
+                if (cmd == 0x17) kh1_vu1_gd_n[2]++;
+                continue;
+            }
+            c = cmd >> 2 & 3;
+            if ((cmd & 3) == 3 && c != 3) nw = ~0u;
+            else if (wl && cl >= wl) nw = ((num ? num : 256) * ((cmd & 3) == 3 ? 16 : (32 >> (cmd & 3)) * (c + 1)) + 31) / 32;
+            else nw = unpack_data_words(cmd, num ? num : 256);
+            if (nw == ~0u || !nw || nw != o[k + 1][2]) {
+                kh1_vif1_code(w);
+                continue;
+            }
+            cur = cmd;
+            cur_imm = w & 0xFFFF;
+            cur_num = num;
+            got = 0;
+            need = nw;
+            k++;
+            fed += nw;
+            if (sl < 0)
+                sl = !kh1_vu1_natchain || !kh1_vu1_draw || kh1_vu1_tr != 1 || kh1_vu1_natcheck || kh1_vu1_native == 2 ||
+                             kh1_vu1_dump_dir ? 0 : gs_live() ? 2 : 1;
+            c = cmd;
+            if (sl && nc_n < NC_MAX && (cur_imm & 0x8000) && !mode && wl && cl >= wl && (nc_n < NC_MAX0 || sl == 2) &&
+                ((c == 0x6C || c == 0x6D || c == 0x6E || c == 0x65) || (!((c & 3) == 3 || ((c & 0x10) && (c & 3))) && sl == 2))) {
+                nc_hold((const u32 *)(unsigned long)o[k][1], nw);
+                continue;
+            }
+            kh1_vif1_data_n((const u32 *)(unsigned long)o[k][1], nw);
+        } else if (kind == 2)
+            kh1_vif1_data(*(const u32 *)(unsigned long)p[1]);
+        else {
+            kh1_vif1_data_n((const u32 *)(unsigned long)p[1], p[2]);
+            fed += p[2];
+        }
+    }
+    gm_b = 0;
+    return fed;
 }
 
 /* 2026-11-09: KH1_HOST_NATCHECK=1 for C3 (P103): nd_gum's payloads and texture kicks caught, then the program run from

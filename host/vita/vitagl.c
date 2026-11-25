@@ -2,6 +2,7 @@
  * recorder ABI names; this file submits graphics only through vitaGL APIs. */
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/dmac.h>
+#include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 #include <malloc.h>
@@ -33,11 +34,33 @@
 const u32 *kh1_pipes_frame_texels(s32 slot);
 const u32 *kh1_pipes_frame_pal(s32 slot);
 extern int kh1_pipes_snap;
+/* #328 (config gsreadsrc=, default 1; 0 off, the readers as before; 2 the check mode; docs/target-uploads.md "Readers
+ * answered from sources"): what this thread reads of GS memory is answered from the sources the frame copy's notes
+ * name wherever every block it needs is noted, the copy neither read nor decoded into: an upload into a target's block
+ * of any noted PSM and any mask (pendsrc took only whole CT32 ones), and a loose texture's rectangle noted in the PSM it
+ * is read in (gsmem.c kh1_gsmem_snap_src_block / _src_rect).  2: each rectangle answered so is read from the copy as
+ * well and compared (a block's decode is the copy's own snp_put, the same function on the same note: not compared).
+ * kh1_vita_gsreads: 256-byte blocks of GS memory (the frame copy's bytes, or the live model's with no copy) this thread
+ * still read, the perfcount counter gpu.gsreads; [k] by reader (0 uploads into targets, 1 loose textures); _src the
+ * blocks answered from sources instead (pendsrc's among them) */
+int kh1_vita_gsreadsrc = 1;
+volatile u32 kh1_vita_gsreads, kh1_vita_gsreads_k[2], kh1_vita_gsreads_src, kh1_vita_gsreadsrc_checked,
+    kh1_vita_gsreadsrc_bad;
+int kh1_gsmem_snap_src_block(u32 b, u32 *out);
+int kh1_gsmem_snap_src_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride);
 static void gs_read_block(u32 b, u32 *out) {
+    kh1_vita_gsreads++;
+    kh1_vita_gsreads_k[0]++;
     if (kh1_pipes_snap)
         kh1_gsmem_snap_read_block(b, out);
     else
         kh1_gsmem_read_block(b, out);
+}
+/* the blocks a rectangle of psm lies in (kh1_gsmem_addr's block sizes) */
+static u32 gs_rect_blocks(u32 psm, u32 x, u32 y, u32 w, u32 h) {
+    u32 bw = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 || (psm & 0xF) == 2 || (psm & 0xF) == 0xA ? 16 : 8,
+        bh = psm == KH1_PSMT8 || psm == KH1_PSMT4 ? 16 : 8;
+    return w && h ? ((x + w - 1) / bw - x / bw + 1) * ((y + h - 1) / bh - y / bh + 1) : 0;
 }
 /* 0.0.9: the vertex ring's copy into GPU memory (uncached LPDDR, ~860 MB/s in
  * 32-byte runs per native-plan.md) in 64-byte NEON runs, and its bytes for the
@@ -47,8 +70,32 @@ volatile u32 kh1_vita_vcopy_kib, kh1_vita_pend_smp, kh1_vita_pend_smp_read_ns,
     kh1_vita_pend_smp_write_ns;
 /* (0.0.9's 64-byte NEON copy measured ~124 MB/s against memcpy's ~210 on the
  * Vita: reverted in 0.0.11) */
+/* (its callers are the loose textures': reader 1 of kh1_vita_gsreads) */
 static int gs_read_rect(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h,
                         u32 *out, u32 stride) {
+    u32 nb = gs_rect_blocks(psm, x, y, w, h);
+    if (kh1_pipes_snap && kh1_vita_gsreadsrc &&
+        !kh1_gsmem_snap_src_rect(psm, bp, bw, x, y, w, h, out, stride)) {
+        kh1_vita_gsreads_src += nb;
+        if (kh1_vita_gsreadsrc == 2) { /* (check: the copy's answer, the notes decoded into it) */
+            static u32 *chk;
+            u32 r;
+            if (!chk)
+                chk = (u32 *)malloc(1024u * 1024u * 4u);
+            if (chk && w <= 1024 && w * h <= 1024u * 1024u &&
+                !kh1_gsmem_snap_read_rect(psm, bp, bw, x, y, w, h, chk, w)) {
+                for (r = 0; r < h && !memcmp(out + r * stride, chk + r * w, w * 4); r++)
+                    ;
+                kh1_vita_gsreadsrc_checked++;
+                if (r < h && kh1_vita_gsreadsrc_bad++ < 8)
+                    kh1_vita_log("kh1-vgl: gsreadsrc check: rectangle psm %02x bp %04x bw %u at %u,%u %ux%u differs "
+                                 "from the frame copy in row %u\n", psm, bp, bw, x, y, w, h, r);
+            }
+        }
+        return 0;
+    }
+    kh1_vita_gsreads += nb;
+    kh1_vita_gsreads_k[1] += nb;
     return kh1_pipes_snap
                ? kh1_gsmem_snap_read_rect(psm, bp, bw, x, y, w, h, out, stride)
                : kh1_gsmem_read_rect(psm, bp, bw, x, y, w, h, out, stride);
@@ -530,12 +577,15 @@ static void texmiss_skip(void) {
 }
 /* a GPU allocation the port asked for and did not get: the kind, size and vitaGL's free memory then (first 32 logged) */
 u32 kh1_vita_gpufail, kh1_vita_gpufail_kib;
+static void heap_log(const char *why);
 static void gpu_fail(const char *kind, u32 w, u32 h, u32 psm, u32 bytes) {
     kh1_vita_gpufail_kib += (bytes + 1023) >> 10;
     if (kh1_vita_gpufail++ < 32)
         kh1_vita_log("kh1-vgl: texture creation failed: %s %u x %u psm %02x, %u bytes; vitaGL free %u KiB of CDRAM, %u KiB of "
                      "main, frame %u\n", kind, w, h, psm, bytes, (u32)(vglMemFree(VGL_MEM_VRAM) >> 10),
                      (u32)(vglMemFree(VGL_MEM_RAM) >> 10), gxm_frame_no);
+    if (kh1_vita_gpufail <= 8) /* #302 (heapinfo): the heaps' largest free blocks then */
+        heap_log("failed creation");
     gpu_shed();
 }
 /* Texture data stays in its compact native format. vitaGL owns each allocation.
@@ -586,6 +636,9 @@ static u32 swz_bpp(u32 psm, u32 w, u32 h) {
         return 0;
     return b;
 }
+static int big_room(u32 bytes, const Texture *keep);
+static void *bigpool_alloc(u32 bytes);
+static void tex_delete(Texture *m);
 static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
     u32 w = 1u << (lo >> 26 & 15), h = 1u << ((lo >> 30 | hi << 2) & 15),
         psm = lo >> 20 & 63;
@@ -595,9 +648,14 @@ static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
     need_idle(1); /* (framewait=0: the frame before may still sample this entry's memory) */
     if (!m->id || m->w != w || m->h != h || m->psm != psm || m->swz != (sb != 0)) {
         if (m->id)
-            glDeleteTextures(1, &m->id);
+            tex_delete(m);
         memset(m, 0, sizeof *m);
-        m->mem = vglForceAllocAligned(16, bytes, GL_TRUE);
+        if (big_room(bytes, m)) /* #302 (bigroom; bigpool: no block of vitaGL's holds it) */
+            m->mem = bigpool_alloc(bytes);
+        if (!m->mem)
+            m->mem = vglForceAllocAligned(16, bytes, GL_TRUE);
+        if (!m->mem)
+            m->mem = bigpool_alloc(bytes); /* #302 (bigpool: after a failed creation) */
         if (!m->mem) {
             gpu_fail(m >= loose && m < loose + 32 ? "loose texture" : "cache texture", w, h, psm, bytes);
             return 0;
@@ -705,6 +763,303 @@ static void tile_age(void) {
     while (tile_n && !tile[tile_n - 1].id)
         tile_n--;
 }
+/* #302 (heapinfo, compile-time default 1; 0 off): vitaGL's two heaps the port's textures come from (CDRAM, then main;
+ * the pools' phycont and dialog sizes are 0) walked by address, so a failed creation says whether the memory vitaGL
+ * counts as free was in one piece.  vitaGL is built with HAVE_CUSTOM_HEAP (scripts/prepare_vitagl.py): each block,
+ * used or free, starts with a pointer to its header (malloc'd, in the newlib heap) and ends with the same pointer;
+ * the header holds the block's base, size, heap and whether it is used (mem_utils.c tm_block_t, laid out below for
+ * the pinned fork commit).  The heaps' bases are found from a pointer the port holds in each, by vitaGL's own address
+ * test (vgl_mem_get_type_by_addr compares addresses only).  Nothing is allocated or freed by the walk, so the heaps'
+ * free lists keep their order; a header that does not match its block (another thread freeing, or a changed layout)
+ * stops the walk ("not walked").  Logged at the first 8 failed creations, at a room change and 300 frames into a room */
+int kh1_vita_heapinfo = 1;
+typedef struct VglTmBlock {
+    struct VglTmBlock *next, *prev;
+    uintptr_t base;
+    uint32_t size;
+    vglMemType type;
+    GLboolean used;
+} VglTmBlock;
+vglMemType vgl_mem_get_type_by_addr(void *addr);
+static uintptr_t heap_base[2];
+typedef struct {
+    u32 free, largest, nfree, nused; /* the walk */
+    u32 room;                        /* the largest run of free blocks and blocks the port could give back (big_rel) */
+    uintptr_t lo, hi;                /* (bigroom) the run of at least `need` bytes with the fewest such bytes */
+    u32 lo_rel;
+} HeapStat;
+static void heap_find(const void *p) {
+    int t;
+    uintptr_t a, lo, hi, n;
+    if (!p)
+        return;
+    t = (int)vgl_mem_get_type_by_addr((void *)p);
+    if ((t != VGL_MEM_VRAM && t != VGL_MEM_RAM) || heap_base[t])
+        return;
+    n = vglMemTotal((vglMemType)t);
+    a = (uintptr_t)p;
+    lo = a >= n ? a - n + 1 : 0;
+    hi = a; /* (the lowest address of the heap's type: its base) */
+    while (lo < hi) {
+        uintptr_t mid = lo + (hi - lo) / 2;
+        if ((int)vgl_mem_get_type_by_addr((void *)mid) == t)
+            hi = mid;
+        else
+            lo = mid + 1;
+    }
+    heap_base[t] = hi;
+}
+static const void *heap_extra[4]; /* (the vertex rings and natvb's arena, set at the start) */
+static void heap_anchors(void) {
+    u32 i;
+    for (i = 0; i < 4 && !(heap_base[0] && heap_base[1]); i++)
+        heap_find(heap_extra[i]);
+    for (i = 0; i < KH1_PALCACHE_SLOTS && !(heap_base[0] && heap_base[1]); i++)
+        heap_find(pal[i]);
+    for (i = 0; i < KH1_TEXCACHE_SLOTS && !(heap_base[0] && heap_base[1]); i++)
+        heap_find(tex[i].mem);
+    for (i = 0; i < 32 && !(heap_base[0] && heap_base[1]); i++)
+        heap_find(loose[i].mem);
+    for (i = 0; i < tile_n && !(heap_base[0] && heap_base[1]); i++)
+        heap_find(tile[i].mem);
+    for (i = 0; i < KH1_CMD_TARGETS && !(heap_base[0] && heap_base[1]); i++)
+        heap_find(tgt[i].mem);
+}
+/* (bigroom) a block whose memory the port could give back now: a tile copy (made again from its source at its next
+ * bind) or a loose texture (read again from GS memory at its next draw) no draw of the last BIG_IDLE frames bound, so
+ * that vitaGL frees it at once (it defers the free of a texture drawn in its last 4 frames) */
+#define BIG_IDLE 8
+static const Texture *big_keep;
+static int big_rel(uintptr_t user) {
+    u32 i;
+    for (i = 0; i < tile_n; i++)
+        if (tile[i].id && (uintptr_t)tile[i].mem == user)
+            return gxm_frame_no - tile[i].frame > BIG_IDLE;
+    for (i = 0; i < 32; i++)
+        if (loose[i].id && (uintptr_t)loose[i].mem == user)
+            return &loose[i] != big_keep && loose_frame - loose[i].frame > BIG_IDLE;
+    return 0;
+}
+/* 1 when walked; with need, also the run of free and releasable blocks of at least need bytes with the fewest
+ * releasable bytes in it (s->lo, s->hi; 0 when none) */
+static int heap_walk(int t, HeapStat *s, u32 need) {
+    uintptr_t a = heap_base[t], end, r0 = 0;
+    u32 run = 0, rel = 0, n = 0;
+    memset(s, 0, sizeof *s);
+    if (!a)
+        return 0;
+    end = a + vglMemTotal((vglMemType)t);
+    while (a < end) {
+        VglTmBlock *h = *(VglTmBlock *const volatile *)a;
+        int r = 0;
+        if (((uintptr_t)h & 3) || vgl_mem_get_type_by_addr(h) != VGL_MEM_EXTERNAL || h->base != a || h->size < 8 ||
+            h->size > end - a || (int)h->type != t || ++n > (1u << 20) ||
+            *(VglTmBlock *const volatile *)(a + h->size - 4) != h)
+            return 0;
+        if (!h->used) {
+            s->free += h->size;
+            s->nfree++;
+            if (h->size > s->largest)
+                s->largest = h->size;
+        } else {
+            s->nused++;
+            r = big_rel(a + 4);
+        }
+        if (!h->used || r) {
+            if (!run)
+                r0 = a;
+            run += h->size;
+            rel += r ? h->size : 0;
+        } else
+            run = rel = 0;
+        if (run > s->room)
+            s->room = run;
+        if (need && run >= need && rel && (!s->lo || rel < s->lo_rel || (rel == s->lo_rel && r0 == s->lo))) {
+            s->lo = r0;
+            s->hi = a + h->size;
+            s->lo_rel = rel;
+        }
+        a += h->size;
+    }
+    return 1;
+}
+static void heap_log(const char *why) {
+    HeapStat v, r;
+    int ov, orr;
+    if (!kh1_vita_heapinfo)
+        return;
+    heap_anchors();
+    big_keep = 0;
+    ov = heap_walk(VGL_MEM_VRAM, &v, 0);
+    orr = heap_walk(VGL_MEM_RAM, &r, 0);
+    kh1_vita_log("kh1-vgl: heapinfo (%s, frame %u): CDRAM %s%u KiB free in %u blocks, the largest %u KiB (%u KiB with "
+                 "the port's idle copies next to it), %u blocks used; main %s%u KiB free in %u blocks, the largest %u "
+                 "KiB, %u blocks used\n",
+                 why, gxm_frame_no, ov ? "" : "not walked: ", v.free >> 10, v.nfree, v.largest >> 10, v.room >> 10,
+                 v.nused, orr ? "" : "not walked: ", r.free >> 10, r.nfree, r.largest >> 10, r.nused);
+}
+/* #302 (bigroom, compile-time default 1; 0 as before): before a large texture (BIG_MIN and up) is made, when no free
+ * block of either heap holds it but a run of free blocks and the port's idle copies (big_rel) in CDRAM does, the
+ * copies in the run with the fewest of their bytes are given back first, so that the blocks join and the creation
+ * finds them.  vitaGL's own way out of a failed creation is sceGxmFinish and up to 4 collection cycles of 1 s each
+ * (the final boss's 4 s per failed creation on the console), and it still fails when the free memory is in pieces */
+int kh1_vita_bigroom = 1;
+u32 kh1_vita_big_runs, kh1_vita_big_none, kh1_vita_big_tiles, kh1_vita_big_loose, kh1_vita_big_kib, kh1_vita_big_bad;
+#define BIG_MIN (1u << 20)
+static void loose_drop(Texture *t);
+static u32 loose_bytes(const Texture *t);
+/* 1 when the heaps were walked and no free block of either holds the texture (after the copies given back) */
+extern u32 kh1_vita_bigpool;
+static int big_room(u32 bytes, const Texture *keep) {
+    HeapStat v, r;
+    u32 i, need = bytes + 64; /* (the block's header and footer words and the alignment's skip) */
+    uintptr_t lo, hi;
+    if ((!kh1_vita_bigroom && !kh1_vita_bigpool) || bytes < BIG_MIN)
+        return 0;
+    heap_anchors();
+    big_keep = keep;
+    if (!heap_walk(VGL_MEM_VRAM, &v, need) || v.largest >= need || !heap_walk(VGL_MEM_RAM, &r, 0) ||
+        r.largest >= need)
+        return 0;
+    if (!kh1_vita_bigroom)
+        return 1;
+    if (!v.lo) {
+        kh1_vita_big_none++;
+        return 1;
+    }
+    kh1_vita_big_runs++;
+    lo = v.lo;
+    hi = v.hi;
+    for (i = 0; i < tile_n; i++)
+        if (tile[i].id && (uintptr_t)tile[i].mem > lo && (uintptr_t)tile[i].mem < hi &&
+            gxm_frame_no - tile[i].frame > BIG_IDLE) {
+            texp_forget(tile[i].id);
+            glDeleteTextures(1, &tile[i].id);
+            kh1_vita_tile_bytes -= tile[i].bytes;
+            kh1_vita_big_tiles++;
+            kh1_vita_big_kib += tile[i].bytes >> 10;
+            memset(&tile[i], 0, sizeof tile[i]);
+        }
+    while (tile_n && !tile[tile_n - 1].id)
+        tile_n--;
+    for (i = 0; i < 32; i++)
+        if (loose[i].id && &loose[i] != keep && (uintptr_t)loose[i].mem > lo && (uintptr_t)loose[i].mem < hi &&
+            loose_frame - loose[i].frame > BIG_IDLE) {
+            kh1_vita_big_loose++;
+            kh1_vita_big_kib += loose_bytes(&loose[i]) >> 10;
+            loose_drop(&loose[i]);
+        }
+    big_keep = 0;
+    if (heap_walk(VGL_MEM_VRAM, &v, 0) && v.largest >= need)
+        return 0;
+    kh1_vita_big_bad++; /* (still in pieces: a free vitaGL deferred, or another thread's block) */
+    return 1;
+}
+/* #302 (bigpool, compile-time default 4 MiB; 0 as before): a memory block of the port's own, outside vitaGL's pools,
+ * for the large textures (BIG_MIN and up) no free block of vitaGL's heaps holds.  On Vita3K's dc2skip a 2 MiB loose
+ * texture found CDRAM's 8,458 KiB free in 536 blocks (the largest 1,371 KiB) and main's 6,285 KiB in 37 (the largest
+ * 1,856 KiB), and the final boss's 4 MiB ones failed with 6 MiB of CDRAM free: the cache's small textures and tile
+ * copies leave the heaps in pieces.  Made at the first such texture (CDRAM, else uncached main memory, mapped for the
+ * GPU) and kept; textures in it are bound to vitaGL with their data pointer taken back before they are deleted
+ * (vglOverloadTexDataPointer), so vitaGL never frees the port's memory.  A texture there is placed when the heap walk
+ * shows no block for it (no vitaGL collection cycles of 1 s each), and after a failed vitaGL creation */
+u32 kh1_vita_bigpool = 4;
+u32 kh1_vita_bigpool_made, kh1_vita_bigpool_full, kh1_vita_bigpool_kib, kh1_vita_bigpool_peak;
+static u8 *bigpool_mem;
+static u32 bigpool_size, bigpool_tried, bigpool_cdram;
+#define BIGPOOL_N 8
+static struct {
+    u32 off, len;
+} bp[BIGPOOL_N];
+static u32 bp_n;
+static int bigpool_owns(const void *p) {
+    return bigpool_mem && (const u8 *)p >= bigpool_mem && (const u8 *)p < bigpool_mem + bigpool_size;
+}
+static void bigpool_make(void) {
+    SceUID uid;
+    void *base = 0;
+    u32 size = kh1_vita_bigpool << 20;
+    bigpool_tried = 1;
+    uid = sceKernelAllocMemBlock("kh1_bigpool", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, size, 0);
+    bigpool_cdram = uid >= 0;
+    if (uid < 0)
+        uid = sceKernelAllocMemBlock("kh1_bigpool", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, size, 0);
+    if (uid < 0 || sceKernelGetMemBlockBase(uid, &base) < 0 || !base ||
+        sceGxmMapMemory(base, size, SCE_GXM_MEMORY_ATTRIB_READ | SCE_GXM_MEMORY_ATTRIB_WRITE) < 0) {
+        if (uid >= 0)
+            sceKernelFreeMemBlock(uid);
+        kh1_vita_log("kh1-vgl: bigpool=%u: no memory block of %u MiB for the large textures (0x%08x)\n",
+                     kh1_vita_bigpool, kh1_vita_bigpool, (u32)uid);
+        return;
+    }
+    bigpool_mem = (u8 *)base;
+    bigpool_size = size;
+    kh1_vita_log("kh1-vgl: bigpool=%u: a %u MiB block of %s for the large textures no free block of vitaGL's heaps "
+                 "holds, frame %u\n", kh1_vita_bigpool, kh1_vita_bigpool, bigpool_cdram ? "CDRAM" : "main memory",
+                 gxm_frame_no);
+}
+static void *bigpool_alloc(u32 bytes) {
+    u32 i, off = 0, len = (bytes + 4095) & ~4095u, used = 0;
+    if (!kh1_vita_bigpool || bytes < BIG_MIN)
+        return 0;
+    if (!bigpool_tried)
+        bigpool_make();
+    if (!bigpool_mem)
+        return 0;
+    for (i = 0; i < bp_n && off + len > bp[i].off; i++) /* (first fit; bp kept in address order) */
+        off = bp[i].off + bp[i].len;
+    if (bp_n == BIGPOOL_N || off + len > bigpool_size) {
+        kh1_vita_bigpool_full++;
+        return 0;
+    }
+    memmove(&bp[i + 1], &bp[i], (bp_n - i) * sizeof bp[0]);
+    bp[i].off = off;
+    bp[i].len = len;
+    bp_n++;
+    for (i = 0; i < bp_n; i++)
+        used += bp[i].len;
+    if (used >> 10 > kh1_vita_bigpool_peak)
+        kh1_vita_bigpool_peak = used >> 10;
+    kh1_vita_bigpool_made++;
+    kh1_vita_bigpool_kib += bytes >> 10;
+    return bigpool_mem + off;
+}
+static void bigpool_free(const void *p) {
+    u32 i, off = (u32)((const u8 *)p - bigpool_mem);
+    for (i = 0; i < bp_n; i++)
+        if (bp[i].off == off) {
+            memmove(&bp[i], &bp[i + 1], (bp_n - i - 1) * sizeof bp[0]);
+            bp_n--;
+            return;
+        }
+}
+/* a cache slot's or loose entry's texture deleted: one in the pool has its data pointer taken back from vitaGL first
+ * (the frame before may still sample it: its next store waits, need_idle) */
+static void tex_delete(Texture *m) {
+    if (bigpool_owns(m->mem)) {
+        glBindTexture(GL_TEXTURE_2D, m->id);
+        vglOverloadTexDataPointer(GL_TEXTURE_2D, NULL);
+        bigpool_free(m->mem);
+    }
+    glDeleteTextures(1, &m->id);
+}
+/* #302: once per room (heapinfo): at its change and 300 frames into it */
+extern u32 kh1_room_changes;
+static void heap_room(void) {
+    static u32 rc, at, last;
+    if (!kh1_vita_heapinfo)
+        return;
+    if (kh1_room_changes != rc) {
+        rc = kh1_room_changes;
+        if (!last || gxm_frame_no - last > 30) /* (a change of kind 2 and its kind 3 two frames later: one line) */
+            heap_log("room change");
+        last = gxm_frame_no;
+        at = gxm_frame_no + 300;
+    } else if (at && gxm_frame_no == at) {
+        heap_log("300 frames into the room");
+        at = 0;
+    }
+}
 /* 2026-11-22 (docs/vita-gpu-memory-stalls.md, config gpushed=, default 1): when a GPU allocation of the port fails (a
  * texture, a tile copy, a target), every tile copy no draw of this frame bound is given back at once, as tile_age gives
  * back old ones (vitaGL frees each when the frames that drew it are done): up to regmap's 8 MiB, so the next try, a few
@@ -765,6 +1120,17 @@ void kh1_vita_gxm_meminfo(void) {
                                kh1_vita_texmiss[i]);
     if (b[0])
         kh1_vita_log("kh1-vita: draws skipped for no texture, by reason:%s\n", b);
+    if (bigpool_tried)
+        kh1_vita_log("kh1-vita: bigpool=%u: %u large textures placed in the port's %u KiB block of %s (%u KiB; the "
+                     "most held %u KiB, %u textures now), %u found it full\n", kh1_vita_bigpool, kh1_vita_bigpool_made,
+                     bigpool_size >> 10, bigpool_cdram ? "CDRAM" : "main memory", kh1_vita_bigpool_kib,
+                     kh1_vita_bigpool_peak, bp_n, kh1_vita_bigpool_full);
+    if (kh1_vita_big_runs || kh1_vita_big_none)
+        kh1_vita_log("kh1-vita: bigroom=%d: %u large creations with no free block to hold them made room by giving back "
+                     "the idle copies next to free blocks (%u tile copies, %u loose textures, %u KiB; %u still in "
+                     "pieces after), %u with no such run\n",
+                     kh1_vita_bigroom, kh1_vita_big_runs, kh1_vita_big_tiles, kh1_vita_big_loose, kh1_vita_big_kib,
+                     kh1_vita_big_bad, kh1_vita_big_none);
 }
 static u32 tile_key(const KH1SamplerAxis *a) { return a->tile ? (u32)a->tile << 20 | (u32)a->lo << 10 | (u32)a->hi : 0; }
 static GLuint tile_texture(const Texture *m, const KH1Sampler *sm) {
@@ -903,6 +1269,162 @@ static void tex0_clamp(u32 *lo, u32 *hi) {
     *lo = (*lo & 0x03ffffffu) | tw << 26 | (th & 3) << 30;
     *hi = (*hi & ~3u) | th >> 2;
 }
+/* #289 (config loosepart=): a large loose texture whose stamp moved is converted again only
+ * in the cells (one block each) whose page in the frame copy moved since its last conversion; the rest of its GPU copy
+ * holds those texels already.  The final boss's arena (and Destiny Islands, the Dive's scenes) draws with TEX0s whose
+ * TW / TH are over 10 (32768 x 4096), which texclamp reads as 1024 x 1024: 4 MiB, every page of GS memory, whose stamp
+ * moves with any upload, so the whole of it was read and converted every picture (~200 ms each on the Vita).  Only for
+ * the frame copy's stamps (gs_tex_src 1), linear entries over LOOSE_KEEP_TEXELS (loosesame keeps the smaller ones);
+ * 0: converted whole, as before; 2: the check mode, each update in part compared with a whole conversion */
+int kh1_vita_loosepart = 1;
+volatile u32 kh1_loose_part_n, kh1_loose_part_kib, kh1_loose_part_left_kib, kh1_loose_part_chk, kh1_loose_part_bad;
+const u32 *kh1_gsmem_snap_page_vers(void);
+u32 kh1_gsmem_tex_cells(u32 lo, u32 hi, u16 *page, u32 max, u32 *cw, u32 *ch);
+static u32 loose_pv[32][512]; /* the frame copy's page versions at each entry's last conversion */
+static u8 loose_pv_ok[32];
+static void loose_pv_keep(u32 k, u32 src) {
+    const u32 *v = kh1_vita_loosepart && src == 1 ? kh1_gsmem_snap_page_vers() : 0;
+    loose_pv_ok[k] = v != 0;
+    if (v)
+        memcpy(loose_pv[k], v, sizeof loose_pv[k]);
+}
+/* the texel bytes x 2 of a format (P4's half byte as 1) */
+static u32 fmt_b2(u32 psm) {
+    switch (kh1_texfmt_of(psm)) {
+        case KH1_TEXFMT_RGBA8:
+            return 8;
+        case KH1_TEXFMT_A1B5G5R5:
+            return 4;
+        case KH1_TEXFMT_P8:
+            return 2;
+        case KH1_TEXFMT_P4:
+            return 1;
+        default:
+            return 0;
+    }
+}
+/* (check mode) the entry's whole texels converted from the copy and compared with its GPU copy: 1 the same */
+static int loose_part_check(const Texture *m, u32 lo, u32 w, u32 h, u32 *pixels) {
+    static u8 *full;
+    u32 psm = lo >> 20 & 63, bytes = kh1_texfmt_stride(psm, w) * h;
+    if (!full && !(full = (u8 *)malloc(1024u * 1024u * 4u)))
+        return 1;
+    if (gs_read_rect(psm, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h, pixels, w))
+        return 1;
+    kh1_texfmt_convert(psm, pixels, w, h, full);
+    kh1_loose_part_chk++;
+    if (!memcmp(full, m->mem, bytes))
+        return 1;
+    if (kh1_loose_part_bad++ < 8)
+        kh1_vita_log("kh1-vgl: loosepart check: TEX0 %08x %ux%u psm %02x differs from a whole conversion, frame %u\n", lo, w,
+                     h, psm, gxm_frame_no);
+    return 0;
+}
+/* entry k (TEX0 lo, hi as it holds, src 1) brought up to the copy's texels by its moved cells: 1 done, 0 not done (the
+ * caller converts it whole) */
+static int loose_part(Texture *m, u32 k, u32 lo, u32 hi, u32 w, u32 h, u32 *pixels) {
+    static u16 cp[16384];
+    static u8 stage[1024 * 4] __attribute__((aligned(16)));
+    const u32 *v = kh1_gsmem_snap_page_vers();
+    u32 psm = lo >> 20 & 63, tbp = lo & 0x3fff, tbw = lo >> 14 & 63, b2 = fmt_b2(psm), stride, cw, ch, cols, rows, n,
+        r, c, c0, y, moved[16], done = 0;
+    if (!v || !loose_pv_ok[k] || m->swz || !b2)
+        return 0;
+    n = kh1_gsmem_tex_cells(lo, hi, cp, 16384, &cw, &ch);
+    if (!n)
+        return 0;
+    for (r = 0; r < 16; r++)
+        moved[r] = 0;
+    for (r = 0; r < 512; r++)
+        if (v[r] != loose_pv[k][r])
+            moved[r >> 5] |= 1u << (r & 31);
+    stride = kh1_texfmt_stride(psm, w);
+    cols = w / cw;
+    rows = h / ch;
+#define LP_MOVED(i) (moved[cp[i] >> 5] >> (cp[i] & 31) & 1)
+    for (r = 0; r < rows; r++)
+        for (c = 0; c < cols;) {
+            u32 run;
+            if (!LP_MOVED(r * cols + c)) {
+                c++;
+                continue;
+            }
+            for (c0 = c; c < cols && LP_MOVED(r * cols + c); c++)
+                ;
+            run = (c - c0) * cw;
+            if (!done)
+                need_idle(1); /* (framewait=0: the frame before may still sample this entry's memory) */
+            if (gs_read_rect(psm, tbp, tbw, c0 * cw, r * ch, run, ch, pixels + r * ch * w + c0 * cw, w)) {
+                loose_pv_ok[k] = 0;
+                m->stamp = ~0u; /* (half written: converted whole at its next use) */
+                return 0;
+            }
+            for (y = r * ch; y < r * ch + ch; y++) {
+                kh1_texfmt_convert(psm, pixels + y * w + c0 * cw, run, 1, stage);
+                memcpy((u8 *)m->mem + y * stride + c0 * cw * b2 / 2, stage, run * b2 / 2);
+            }
+            done += run * ch;
+        }
+#undef LP_MOVED
+    memcpy(loose_pv[k], v, sizeof loose_pv[k]);
+    if (done) {
+        static u32 tb;
+        tb += done * b2 / 2;
+        kh1_vita_tex_kib += tb >> 10;
+        tb &= 1023;
+        m->ver = ++tex_ver; /* (regtile: a tile texture made from the entry is made again) */
+    }
+    kh1_loose_part_n++;
+    kh1_loose_part_kib += done >> 8;
+    kh1_loose_part_left_kib += (w * h - done) >> 8;
+    if (kh1_vita_loosepart == 2)
+        loose_part_check(m, lo, w, h, pixels);
+    return 1;
+}
+/* #289 (config loosefit=, default 1; 0 as before): a large loose texture's GPU memory.  The final boss's arena failed
+ * to make 4 MiB ones ("4 creations failed", their draws skipped) with 5-7 MiB of CDRAM free, none of it in one piece,
+ * while earlier 4 MiB entries no draw had bound for frames were still held: the slot for a new large one is first an
+ * entry of its own size and format left unused (its memory reused, no allocation), a failed creation gives the large
+ * entries no draw of this frame bound back to vitaGL and tries again, and a large entry no draw bound for looseage=
+ * frames (default 60; 0 never) is given back */
+int kh1_vita_loosefit = 1;
+u32 kh1_vita_looseage = 60;
+u32 kh1_loose_fit_reused, kh1_loose_fit_freed, kh1_loose_fit_freed_kib, kh1_loose_fit_retry_ok, kh1_loose_fit_retry_bad,
+    kh1_loose_aged, kh1_loose_aged_kib;
+#define LOOSE_BIG (1u << 20)
+#define LOOSE_FIT_IDLE 8
+static u32 loose_bytes(const Texture *t) { return t->id ? kh1_texfmt_stride(t->psm, t->w) * t->h : 0; }
+static void loose_drop(Texture *t) {
+    u32 k = (u32)(t - loose);
+    texp_forget(t->id);
+    tex_delete(t);
+    memset(t, 0, sizeof *t);
+    loose_keep_n[k] = 0;
+    loose_pv_ok[k] = 0;
+}
+static void loose_age(void) {
+    u32 i, b;
+    if (!kh1_vita_loosefit || !kh1_vita_looseage || (gxm_frame_no & 15))
+        return;
+    for (i = 0; i < 32; i++)
+        if ((b = loose_bytes(&loose[i])) >= LOOSE_BIG && loose_frame - loose[i].frame > kh1_vita_looseage) {
+            kh1_loose_aged++;
+            kh1_loose_aged_kib += b >> 10;
+            loose_drop(&loose[i]);
+        }
+}
+/* after a failed creation: the large entries no draw of this frame bound given back (1 when any was) */
+static int loose_free_big(const Texture *keep) {
+    u32 i, b, n = 0;
+    for (i = 0; i < 32; i++)
+        if (&loose[i] != keep && loose[i].frame != loose_frame && (b = loose_bytes(&loose[i])) >= LOOSE_BIG) {
+            kh1_loose_fit_freed++;
+            kh1_loose_fit_freed_kib += b >> 10;
+            loose_drop(&loose[i]);
+            n++;
+        }
+    return n != 0;
+}
 static Texture *loose_texture(u32 lo, u32 hi) {
     static u32 pixels[1024 * 1024];
     u32 i, stamp = gs_tex_stamp(lo, hi), src = gs_tex_src(), w = 1u << (lo >> 26 & 15),
@@ -921,6 +1443,14 @@ static Texture *loose_texture(u32 lo, u32 hi) {
         tm_why = TM_LOOSE_CHANGED;
         return 0;
     }
+    if (!m && kh1_vita_loosefit && kh1_texfmt_stride(lo >> 20 & 63, w) * h >= LOOSE_BIG)
+        for (i = 0; i < 32; i++) /* (loosefit: an entry of this size and format no draw bound for LOOSE_FIT_IDLE frames
+                                  * first, its memory kept; one bound more lately may be another TEX0 drawn in turn) */
+            if (loose[i].id && loose_frame - loose[i].frame > LOOSE_FIT_IDLE && loose[i].w == w && loose[i].h == h &&
+                loose[i].psm == (lo >> 20 & 63) && !loose[i].swz && (!m || loose[i].frame < m->frame))
+                m = &loose[i];
+    if (m && m->lo != lo)
+        kh1_loose_fit_reused++;
     if (!m)
         for (i = 0; i < 32; i++)
             if (loose[i].frame != loose_frame &&
@@ -933,7 +1463,15 @@ static Texture *loose_texture(u32 lo, u32 hi) {
     if (!m->id || m->lo != lo || m->hi != hi || m->stamp != stamp || m->src != src) {
         u32 k = (u32)(m - loose), n = w * h;
         SceUInt64 tb = TB_T();
-        int rr = gs_read_rect(lo >> 20 & 63, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h, pixels, w);
+        int rr;
+        if (kh1_vita_loosepart && n > LOOSE_KEEP_TEXELS && src == 1 && m->src == 1 && m->id && m->lo == lo &&
+            m->hi == hi && m->w == w && m->h == h && loose_part(m, k, lo, hi, w, h, pixels)) {
+            TB_ADD(3, tb);
+            m->stamp = stamp;
+            m->frame = loose_frame;
+            return m;
+        }
+        rr = gs_read_rect(lo >> 20 & 63, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h, pixels, w);
         TB_ADD(1, tb);
         if (rr) {
             tm_why = TM_LOOSE_READ;
@@ -956,11 +1494,21 @@ static Texture *loose_texture(u32 lo, u32 hi) {
         }
         loose_keep_n[k] = 0; /* (the GPU copy is rewritten: the kept texels no longer match it) */
         tb = TB_T();
+        loose_pv_ok[k] = 0;
         if (!texture_store(m, lo, hi, pixels)) {
-            tm_why = TM_LOOSE_STORE;
-            return 0;
+            if (!kh1_vita_loosefit || m->id || !loose_free_big(m)) {
+                tm_why = TM_LOOSE_STORE;
+                return 0;
+            }
+            if (!texture_store(m, lo, hi, pixels)) { /* (loosefit: again, with the large unused entries given back) */
+                kh1_loose_fit_retry_bad++;
+                tm_why = TM_LOOSE_STORE;
+                return 0;
+            }
+            kh1_loose_fit_retry_ok++;
         }
         TB_ADD(3, tb);
+        loose_pv_keep(k, src);
         if (kh1_vita_loosesame)
             loose_keep_put(k, pixels, n);
         kh1_loose_note(lo, hi, w * h, m->stamp, stamp, loose_frame);
@@ -1198,12 +1746,18 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     if (sample)
         st0 = sceKernelGetProcessTimeWide();
     if (m == ~0ull && kh1_pipes_snap && kh1_gsmem_pendsrc && kh1_vita_pendfast && blk_ok &&
-        pend_src(t, b, rel, x0, y0, ct24))
+        pend_src(t, b, rel, x0, y0, ct24)) {
+        kh1_vita_gsreads_src++;
         return; /* stage 4 finish: from the source */
-    if (kh1_pipes_snap)
+    }
+    if (kh1_pipes_snap && kh1_vita_gsreadsrc && kh1_gsmem_snap_src_block(b, words))
+        kh1_vita_gsreads_src++; /* #328: the note's source decoded here, the copy untouched */
+    else if (kh1_pipes_snap) {
         src = kh1_gsmem_snap_block(
             b); /* 0.0.11: in place, not copied out (~2 us a block of misses) */
-    else
+        kh1_vita_gsreads++;
+        kh1_vita_gsreads_k[0]++;
+    } else
         gs_read_block(b, words);
     if (sample)
         st1 = sceKernelGetProcessTimeWide();
@@ -3322,6 +3876,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     loose_frame++;
     gxm_frame_no++;
     tile_age();
+    loose_age(); /* #289 (loosefit) */
+    heap_room(); /* #302 (heapinfo) */
     fdump_live = 0;
     if (fdump_on()) {
         fdump_frame(r);
@@ -4702,6 +5258,10 @@ int kh1_vita_gxm_init(void) {
         kh1_natvb_bytes = 0;
         kh1_natvb_fenced = 0;
     }
+    heap_extra[0] = ring_datas[0]; /* #302 (heapinfo) */
+    heap_extra[1] = ring_datas[1];
+    heap_extra[2] = kh1_natvb_mem;
+    heap_extra[3] = kh1_natjc_mem;
     for (i = 0; i < KH1_PALCACHE_SLOTS; i++) {
         pal[i] = vglForceAllocAligned(64, 1024, GL_TRUE);
         if (!pal[i])

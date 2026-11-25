@@ -8,43 +8,28 @@ committed on the `autopilot` branch. The JSON block is what the tools read
 {
   "version": 1,
   "game": "kh1",
-  "phase": 8,
+  "phase": 5,
   "workers": [
     {
-      "issue": 279,
-      "branch": "auto/279-2",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-279",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-279.pids",
-      "started_at": "2026-11-23T17:19:59Z",
-      "files": [
-        "host/port/vu1_draw.h",
-        "host/port/natdraw.c",
-        "host/port/shadergen.c",
-        "host/vita/main.c",
-        "host/null/main.c"
-      ],
-      "attempt": 2,
-      "reported": true
-    },
-    {
-      "issue": 297,
-      "branch": "auto/297-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-297",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-297.pids",
-      "started_at": "2026-11-23T16:46:59Z",
-      "files": [
-        "tests/host/vu1_none.c"
-      ],
+      "issue": 329,
       "attempt": 1,
-      "reported": true,
-      "gated": true
+      "agent": "a958571e06bdb5415",
+      "branch": "feat/329-drop-the-frame-copy-kh1-pipes-snap-when",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-329",
+      "target": "vita",
+      "files": [
+        "host/null/pipes.c",
+        "host/null/gsmem.c",
+        "host/vita/main.c",
+        "host/vita/keys/",
+        "docs/gs-frame-op.md"
+      ],
+      "started_at": "2026-11-25T07:11:46Z",
+      "last_commit_at": "2026-11-25T07:11:46Z",
+      "reported": false
     }
   ],
-  "last_good": "6335caa04458b85295dad199d949d8f7228606b4",
-  "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-61",
-    "commit": "6335caa04458b85295dad199d949d8f7228606b4"
-  },
+  "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -186,9 +171,102 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "#293 gummi console check",
       "out": "runtime/hw-0.8.270-gummi",
       "result": "not reached: gummi_vita.txt stops on the Load Menu on the console even with mc-autopilot cdasync=0 snd=0; no flight pictures"
+    },
+    {
+      "date": "2026-11-23",
+      "vpk": "autopilot-177691eb (0.8.274)",
+      "what": "pre-PR console runs: tt (+srcsig=1, natfar=3), dj, di3, dc2skip",
+      "out": "runtime/hw-0.8.274",
+      "result": "6/6 rc=0; speed within noise of 0.8.261; natfarclip and srcsig=2 act on console; 1 short sound buffer in dj at ~3,024"
+    },
+    {
+      "date": "2026-11-24",
+      "vpk": "0.8.282 (autopilot 6571fe8a, batches 63-70, PR #308)",
+      "sha1": "5dc4b355",
+      "eboot_sha1": "2ab50cda",
+      "commit": "6571fe8a41c6f2f5c45b58f11921778fd3fe6f7d",
+      "fps": {
+        "tt-first-district-event": 26.7,
+        "tt-first-district-walk": 30.0,
+        "dj-bamboo-thicket-fight": 28.8,
+        "di3-day-end-cutscene": 29.2,
+        "dc2skip-1500-3300": 47.6
+      },
+      "result": "6/6 rc=0; game thread -4..-23% vs 0.8.274, GS worker -1..-13%, pictures/s at cap or GPU-bound; b3870tri=1 game -8% on di3; loosepart no effect in tt",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.282"
+    },
+    {
+      "target": "vita",
+      "date": "2026-11-24",
+      "vpk": "0.8.284 (develop 6bea8072, batches 71-72)",
+      "sha1": "95babeaf",
+      "commit": "6bea8072",
+      "fps": {
+        "tt-first-district-event": 26.7,
+        "tt-first-district-walk": 29.4,
+        "dj-bamboo-thicket-fight": 28.2,
+        "di3-day-end-cutscene": 29.7,
+        "dc-courtyard-still": 27.6
+      },
+      "result": "10/10 rc=0; hardware-queue A/Bs #311 #313 #328 no console gain (defaults kept), #322 not reached (ab0e0 0 on console); tt event hitch filed #345",
+      "owner": "vita free for testing / Yes, run it",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.284"
     }
   ],
-  "perf_candidates": [],
+  "perf_candidates": [
+    {
+      "issue": 322,
+      "what": "ab0e0 native (vu0rnat bit 0x01)",
+      "ab": "Dive fight (or dj fight), vu0rnatab=1 vu0rtime=1, or vu0rnat=0x151 vs 0x150",
+      "read": "game thread ms a window, vu0r builder time, pictures/s",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "0.8.284 session: ab0e0 drew 0 primitives in tt/di3/dj/dc on console; needs Dive or tt2"
+    },
+    {
+      "issue": 311,
+      "what": "natobj13=2 merged bone slot",
+      "ab": "tt event, natobj13=2 vs 1, shots in the arrival event",
+      "read": "[O4] over-31-bones and natobj13 refused bones read 0; pictures equal",
+      "status": "no-gain",
+      "needs": "hardware",
+      "result": "0.8.284 console A/B: within spread (runtime/hw-0.8.284/RESULTS.md)"
+    },
+    {
+      "issue": 313,
+      "what": "bowe=3",
+      "ab": "di3 cutscene and tt event, bowe=3 vs 2",
+      "read": "game thread ms a window, pictures/s",
+      "status": "no-gain",
+      "needs": "hardware",
+      "result": "0.8.284 console A/B: within spread (runtime/hw-0.8.284/RESULTS.md)"
+    },
+    {
+      "issue": 328,
+      "what": "gsreadsrc=1",
+      "ab": "dc courtyard and tt event, gsreadsrc=1 vs 0",
+      "read": "GPU thread submit ms, gsreads line",
+      "status": "no-gain",
+      "needs": "hardware",
+      "result": "0.8.284 console A/B: within spread (runtime/hw-0.8.284/RESULTS.md)"
+    },
+    {
+      "issue": 316,
+      "what": "raset=4 renderer A set-ups written at send",
+      "ab": "di3 cutscene and tt event, raset=4 vs 1",
+      "read": "game thread ms a window, gs worker ms, pictures/s",
+      "status": "queued",
+      "needs": "hardware"
+    },
+    {
+      "issue": 319,
+      "what": "gumcall=3 Gummi read and draw at the call",
+      "ab": "gummi flight, gumcall=3 vs 1 (needs #293's route and the reader widened)",
+      "read": "game thread ms a window, pictures/s",
+      "status": "queued",
+      "needs": "hardware"
+    }
+  ],
   "owner_decisions": [
     {
       "issue": null,
@@ -272,39 +350,120 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "date": "2026-11-23",
       "what": "b3870 console check done (owner made the Vita available): console draws the GPU path's effects; b3870gpu stays on; b3870tri=1 filed as a default flip per AGENTS.md"
+    },
+    {
+      "date": "2026-11-23",
+      "what": "batch 63 (#279) held: gummi draws +34 %, uniform uploads +35 %, vertex KiB -81 % vs batch 62. Cause: #279 makes gummore=3 the default again (batch 62 had 0); gumcb=0 on the same build gives the same counters. dcscene flag was drift (rerun clean). Asked the owner whether to merge the trade.",
+      "state": "asked"
+    },
+    {
+      "date": "2026-11-23",
+      "what": "owner: merge batch 63 (#279) with the gummi draws / uniform uploads trade (gummore=3 default)",
+      "state": "decided"
+    },
+    {
+      "date": "2026-11-24",
+      "what": "batch 64 (#289) merged with a small counter rise: tt event tex.kib 0.234 -> 0.722 KiB a frame (~1 MiB over 2,100 frames), reproducible; looseage=0 or loosefit=0 alone restores it (a large loose texture given back after 60 idle frames is converted again when bound). Kept as the cost of freeing GPU memory in the final-boss arena; owner informed.",
+      "state": "informed"
+    },
+    {
+      "date": "2026-11-24",
+      "what": "#304 closed not planned: its target was already removed by #291; sigmemo passes checks but saves ~0-7 ms and reroutes all block-hash writes. Branch auto/304-1 kept locally.",
+      "state": "coordinator"
+    },
+    {
+      "date": "2026-11-24",
+      "what": "#306: fork PR ggdrn/vitaGL-KH1#8 merged 2026-11-24T09:41Z (0d5dd9ec); auto/306-1 re-pinned (c1a486fc); gating, then batch 69 with #295. Merged in batch 69.",
+      "state": "done"
+    },
+    {
+      "issue": 292,
+      "question": "Merge batch 68 with b3870tri=1 default (Vita3K draws di3scene +7.4%, gummi +2.0%; console -4-5% game thread)?",
+      "default_taken": "owner approved 2026-11-24: b3870tri=1 default",
+      "switch": "b3870tri=0"
+    },
+    {
+      "issue": 306,
+      "question": "Push kh1-gc-stall to the vitaGL fork origin?",
+      "default_taken": "owner approved 2026-11-24: push branch and open PR on the fork",
+      "switch": "n/a"
+    },
+    {
+      "issue": null,
+      "question": "When does the loop stop?",
+      "default_taken": "owner 2026-11-24: stop once the PRs are opened and ready. No new workers; finish #295 (gate + batch), open the main PR for batches 63+, fork PR ggdrn/vitaGL-KH1#8 already open; then stop.",
+      "switch": "n/a"
+    },
+    {
+      "issue": null,
+      "question": "Loop stop",
+      "default_taken": "stopped 2026-11-24 after PR #308 (batches 63-70) opened, mergeable; fork PR ggdrn/vitaGL-KH1#8 merged. Resume: pick from open phase-8 issues (#295 part 2, #305, #307, #296, #298, #294; #293 blocked).",
+      "switch": "n/a"
+    },
+    {
+      "at": "2026-11-24",
+      "question": "What stays emulated by design in phase 7",
+      "default_taken": "The IOP sound driver (LIBSSL.IRX, translated) and the SPU2 model stay emulated by design (owner, /loop start 2026-11-24); natobj to completion, DMA/VIF walk replaced by native calls, GS worker retired (stage 7) are the phase-7 floor",
+      "switch": "none",
+      "settled": true
+    },
+    {
+      "at": "2026-11-24",
+      "question": "phase 7 first, phase 8 as second lane",
+      "default_taken": "vita track phase 7, lanes [7, 8]",
+      "switch": "targets.vita.lanes",
+      "settled": true
+    },
+    {
+      "at": "2026-11-24",
+      "question": "What stays emulated by design in phase 7",
+      "default_taken": "The IOP sound driver (LIBSSL.IRX, translated) and the SPU2 model stay emulated by design (owner, /loop start 2026-11-24); natobj to completion, DMA/VIF walk replaced by native calls, GS worker retired (stage 7) are the phase-7 floor",
+      "switch": "none",
+      "settled": true
+    },
+    {
+      "at": "2026-11-24",
+      "question": "phase 7 first, phase 8 as second lane",
+      "default_taken": "vita track phase 7, lanes [7, 8]",
+      "switch": "targets.vita.lanes",
+      "settled": true
+    },
+    {
+      "at": "2026-11-25T09:10Z",
+      "decision": "Owner: add batch 75 (#319, #349) to PR #350 if it passes (push develop tip to feat/autopilot-phase7-batches71-74)"
+    },
+    {
+      "at": "2026-11-25T09:20Z",
+      "decision": "Owner: the Vita is free for testing PR #350; merged ShayVD/encore#90; its two follow-ups (relink tool, perf_report spread) run in their own Encore sessions"
+    },
+    {
+      "date": "2026-11-25",
+      "what": "batch 75 (#319, #349) held: dc-library-shadow-chains gs.snap.pages 9.500 -> 9.848 (+3.7 %), reproducible on two runs of batch 75 VPK and with gumcall=1; batch 74 VPK rerun with today runner still 9.500, so a build difference, not runner or noise. #319 diff is Gummi-only; cause not found. Every other counter same, 10 routes pass. Asked the owner whether to merge as a trade (#329 snapoff reworks the frame copy pages). Owner 2026-11-25: merge as a trade; follow-up #351.",
+      "state": "decided"
     }
   ],
   "attempts": {
     "197": 1
   },
   "blocked": [
-    260
+    260,
+    293
   ],
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
     "count": 30
   },
-  "round": {
-    "n": 1,
-    "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
-    "base_commit": "c04fe5db5b367d403414810cce0b668b046c749d",
-    "started_at": "2026-11-18T12:10:00Z",
-    "filed": 16,
-    "investigated": false
-  },
+  "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": null,
-  "job": null,
-  "batch": {
-    "n": 62,
-    "branch": "autopilot-batch-62",
-    "issues": [
-      297
-    ],
-    "sha": "c691496c",
-    "started_at": "2026-11-23T18:05:31Z"
+  "hardware_pending": {
+    "target": "vita",
+    "since": "2026-11-25T09:30:04Z",
+    "commit": "87aab3f654f87f86c16b18ea7927144f321c38b0",
+    "step": "build (waiting for batch 75's VPK, then the batch-75 merge commit)"
   },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -346,13 +505,49 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "batches 38-49 (1755a607) + console runs of 0.8.261; awaiting the owner merge",
       "merged": "2026-11-22T21:37:21Z",
       "merge_commit": "15a07f4c"
+    },
+    {
+      "n": 299,
+      "branch": "feat/autopilot-phase8-batches50-62",
+      "head": "177691eb",
+      "batches": "50-62",
+      "state": "merged",
+      "opened_at": "2026-11-23T20:26:09Z",
+      "merged_at": "2026-11-23T22:13:57Z",
+      "merge_commit": "459a4517"
     }
   ],
   "notes_kit": [
     "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner",
     "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op",
     "kit hw_mock.py never rotates kh1.log.N by logkeep=, so kh1-vita hw_game_test.sh only guards #212 through the config.txt check (#224)",
-    "worker brief: perl -e alarm ... testlock <cmd> execs nothing (testlock is a shell function); put the alarm inside: testlock \"perl -e ... make test\" (#239)"
+    "worker brief: perl -e alarm ... testlock <cmd> execs nothing (testlock is a shell function); put the alarm inside: testlock \"perl -e ... make test\" (#239)",
+    "worker relink against the last batch build: kit tool candidate, carried in ShayVD/encore#90 body"
+  ],
+  "targets": {
+    "vita": {
+      "phase": 7,
+      "lanes": [
+        7,
+        8
+      ],
+      "baselines": {
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-75",
+        "commit": "c8d494becbb46a909ac93a4afba1752be85bcee8"
+      },
+      "last_good": "c8d494becbb46a909ac93a4afba1752be85bcee8"
+    }
+  },
+  "lanes": [
+    5
+  ],
+  "published": [
+    {
+      "branch": "feat/autopilot-phase7-batches71-74",
+      "commit": "b7f3b484",
+      "pr": 350,
+      "merged_at": null
+    }
   ]
 }
 ```
@@ -481,3 +676,24 @@ continue.
 - 2026-11-22 17:17 phase 8: batch 48 (#269) PASS and merged (bbb60a95, VPK 0.8.260): 10 routes exit 0; di3scene/gummi back to batch-46 counters (b3870tri off); baseline batch-48. Closed #269. #270 (p1) waits on #249 (natdraw.c, main.c overlap). Vita3K: none.
 - 2026-11-22 17:37 phase 8: #249 gated (PASS) into batch 49 (gumhand matrix reuse; per-hit work down, digests same). Batch 49 testing now so #270 (p1) can start after it merges. Vita3K: none.
 - 2026-11-22 18:34 phase 8: batch 49 (#249) PASS and merged (1755a607, VPK 0.8.261): 10 routes exit 0, all 9 scenes same; baseline batch-49. Closed #249. Started #270 (p1, fix GPU type-2 draw). Vita3K: none.
+- 2026-11-24 14:24 shared 5, vita 7 (lanes 7, 8): migrated autopilot -> develop (KIT now encore), merged origin/main (#308); vita track phase 7 with lane 8 (owner: IOP/SPU2 stay emulated by design); recorded 0.8.282 console runs; filed #309 (docs refresh, p1) and started it; #295 moved to phase 7 and started (attempt 1 of stage 2). Phase-7 backlog and p3 triage wait for #309's inventory. Vita3K: none.
+- 2026-11-24 14:42 vita 7 (lanes 7, 8): #309 reported (docs refresh + phase-7 inventory); gate 1 hit a setup failure (worktree decomp not initialised, no attempt counted), rerunning. Filed phase-7 backlog #310-#331 (counters #310 first; c7 #330 needs-owner: console pair). p3 triage: closed #258 (moot by #328/#329) and #264 (moot by #326); commented #234 (largely superseded, kept until natobj's payload is checked) and #266 (check part moot); kept #245 #260 #294 #296 #298 #305 in lane 8. Started #328 #311 #322 beside #295. Hot file: host/null/dmawalk.c (held by #295; most walk/GS issues wait). Vita3K: none.
+- 2026-11-24 14:44 vita 7: #309 gated PASS and merged directly (docs only, no VPK change). Workers: #295 #328 #311 #322. Vita3K: none.
+- 2026-11-24 14:48 vita 7: #331 gated PASS, merged directly (docs only). Workers: #295 #328 #311 #322. Vita3K: none.
+- 2026-11-24 15:11 vita 7 (lanes 7, 8): #311 gated PASS into batch 71 (natobj13=2 merged-slot; console pair owed); filed #335 #336 from its report; started #332 (p1 ending crash, lane 8). Owner filed #332-#334 (ending). Workers: #295 #328 #322 #332. Vita3K: none.
+- 2026-11-24 15:19 vita 7: #328 reported incomplete (gsreadsrc readers done; gpu.gsreads can't reach 0 before #327). Widened Files, applied perfcount/selftest/gsfast patches (63f69c9d); main.c patch waits for #295 (holds main.c), entry stays reported. Vita3K: none.
+- 2026-11-24 15:46 vita 7: quiet tick; #295 (last commit 14:32, live check PIDs), #322, #332 running; #328 reported, waits for #295 (main.c); batch 71 open (#311). Vita3K: none.
+- 2026-11-24 16:17 vita 7: #322 reported done (ab0e0 native, vu0rnat 0x151); widened to config/normal.txt + debug.txt (0x51), gate running. Filed #337. perf_candidates: #322, #311 console pairs owed. #295 nudged (no commit since 14:32, live check). Vita3K: none.
+- 2026-11-24 16:18 vita 7: #332 reported done (lib 763: script library entry past the decomp's array; sceneskip.c dispatcher); waits for the gate slot (#322 gate on testlock). Filed #338 (over-read audit, p2), #339, #340 (needs-owner: decomp). Vita3K: none.
+- 2026-11-24 16:22 vita 7: #295 reported (Part 2 exact, gumfast=24; full Part 1 dropped: est 5-15 ms, low value); filed #341 (6c unpacks, ~153 ms). All 4 workers reported; gate queue #322 (running), #332, #295, then #328 (main.c patch). pick empty until they merge into batch 71. Vita3K: none.
+- 2026-11-24 16:33 vita 7: #332 and #295 gated PASS into batch 71 (now #311 #322 #332 #295); pool drained, batch 71 testing (build + 10 routes + perf). #328 waits for the batch (its main.c patch overlaps #295's). Vita3K: none yet.
+- 2026-11-24 17:21 vita 7: batch 71 (#311 #322 #332 #295) PASS and merged (1e08c2a4, VPK 0.8.283): 10 routes exit 0, no counter worse (tt event attr -3.8%, dc library draws -3%); new paths seen in logs (over-31-bones 0, natobj13 up to 1,131/window, ab0e0 native in di/tt/tt2, gumfast check 0 differ); baseline + last_good = batch-71. Closed #311 #322 #332 #295. #328: main.c patch applied, gating. Vita3K: none.
+- 2026-11-24 17:21 vita 7: started #313 (bowe=3, p1). Filed #342 (split host/vita/main.c, p1 refactor: hot file holding 8 issues). #328 gating. Vita3K: none.
+- 2026-11-24 17:23 vita 7: #328 gated PASS (main.c patch applied) into batch 72. #313 running. Vita3K: none.
+- 2026-11-24 18:20 vita 7: #313 reported done (bowe=3: di3scene host programs 76,271 -> 5, 0 digests differ); main.c patch applied (coordinator bent 'wait for batch': 2-line key fix, gate showed no collision); gated PASS into batch 72 (#328 #313), testing. Filed #343 (island's 1,357 programs). Vita3K: none.
+- 2026-11-24 19:15 vita 7: batch 72 (#328 #313) PASS and merged (6bea8072, VPK 0.8.284): 10 routes exit 0, vu1.runs di3 -44%, dc library -20%, tt -7%; gpu.gsreads new. Baseline + last_good = batch-72. Closed #328 #313. Vita3K: none.
+- 2026-11-24 19:16 vita 7: started #310 (counters), #316 (raset=4), #312 (natobj eviction). #342 (main.c split) waits for #310. Vita3K: none.
+- 2026-11-24 19:37 vita 7: #310 reported (48 counters; needs VPK_PC_MAX 64); applied to vendored kit header (notes_kit for the retro); gated PASS into batch 73. #342 waits for batch 73 (main.c). #316 #312 running. Vita3K: none.
+- 2026-11-24 20:15 vita 7: Encore session's request (owner approved after encore#87 merged): perf_candidates #322 #311 #313 #328 now needs=hardware, status=queued (hw-queue: 4 of 10); label hw-ab created. #312 patch applied (main.c, null/main.c), gating. Filed #344. Vita3K: none.
+- 2026-11-24 20:17 vita 7: #312 gated PASS into batch 73 (#310 #312). #316 running; batch tests when it reports. Vita3K: none.
+2026-11-25T08:52Z retro 7 (interim): +4 entries, 0 bumped, 0 signatures, branch retro/kh1-vita-phase-7 (ShayVD/encore#90); main PR #350 (batches 71-74)

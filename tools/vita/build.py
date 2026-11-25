@@ -114,7 +114,8 @@ def platform_opt(d, f):
     return [x for x in PLATFORM_OPT if x not in LTO] if (d, f) in NO_LTO else PLATFORM_OPT
 def vita_platform_flags(d, f):
     # the kit's modules (third_party/vita-port-kit) are vitasdk code like host/vita's: the SDK's enums
-    sdk = d == "vita" or d.startswith("third_party/")
+    # host/vita/keys (#342): main.c's config keys by subsystem, compiled as main.c is
+    sdk = d in ("vita", "vita/keys") or d.startswith("third_party/")
     prof = FNPROF if d == "ovr" or (d, f) in FNPROF_PORT else []
     # the kit's perfcount is C99 (a loop's own counter); the other kit modules keep the port's gnu89 (its inline rules)
     std = ["-std=gnu99"] if d == census.KIT + "perfcount" else []
@@ -131,7 +132,7 @@ CFLAGS_GXM = ["-std=gnu99", "-w", "-DKH1_HOST", "-fno-pic", "-fno-stack-protecto
 TARGETS = {
     "vita": dict(
         out="out/vita", prefix="arm-vita-eabi-", defines=["-DKH1_VITA", "-fno-short-enums"],
-        dirs=[("null", ("main.c",)), ("port", ()), ("ovr", ()), ("vita", ("gxm.c",)), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())]
+        dirs=[("null", ("main.c",)), ("port", ()), ("ovr", ()), ("vita", ("gxm.c",)), ("vita/keys", ()), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())]
         + [(census.KIT + m, ()) for m in ("config", "log", "clocks", "watchdog", "procparam", "audioout", "touch", "modmenu", "perfcount")],
         link=["-Wl,-q", "-Wl,--no-warn-rwx-segments", "-Wl,--no-enum-size-warning"],
         libs=["-lvitaGL", "-lstdc++", "-lmathneon", "-lSceAppUtil_stub", "-lvitashark", "-lSceShaccCgExt", "-lSceShaccCg_stub", "-ltaihen_stub", "-lSceKernelDmacMgr_stub", "-lSceDisplay_stub", "-lSceGxm_stub", "-lSceSysmodule_stub", "-lSceCommonDialog_stub",
@@ -231,12 +232,10 @@ def compile_game(cc, files, ovl, out):
 # matching C, compiled as always, but the name is made weak in the game's object and the same code gets a second,
 # global name kh1c_<name>; host/ovr's strong definition (the NEON form) then takes every call, those in the game's
 # own file included, and calls kh1c_<name> when its bit of the override mask (config neon=, host KH1_HOST_NEON) is 0.
+# #281: the table's overlay rows (wm_00f65480: ovlnative's names) are weakened in the overlays' objects by census's
+# link step (census.ovr_overlay, with census.OVR_TOOLS set below), not here.
 def override_table():
-    rows = []
-    for l in open(os.path.join(ROOT, "host", "ovr", "overrides.tsv")):
-        if l.strip() and not l.startswith("#"):
-            rows.append(l.rstrip("\n").split("\t")[0])
-    return rows
+    return census.ovr_names(False)
 
 
 def apply_overrides(b, prefix, results, out):
@@ -500,6 +499,7 @@ def main():
     data_objs = census.assemble_data()
     write_data_map(ROOT, [os.path.join(out, path + ".o") for path, ok, _ in results if ok] + data_objs)
     census.assemble_data = lambda: data_objs
+    census.OVR_TOOLS = (b + t["prefix"] + "readelf", b + t["prefix"] + "objcopy", b + t["prefix"] + "nm")
     census.link_census(results, cc)
     objs = census.link_census.objs
     extra = [census.link_census.script] if census.link_census.script else []

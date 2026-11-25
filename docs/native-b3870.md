@@ -460,7 +460,7 @@ counters show that all 144,000 of a window's primitives are dropped by the guard
 vertices are behind the eye; in others none are. So this model costs most of the builder's time and draws nothing in
 this scene.
 
-### The change: type 2 on the GPU path (`b3870tri`, off by default since #269)
+### The change: type 2 on the GPU path (`b3870tri`, on by default on the Vita since #292)
 
 Type 2 is type 6's triangle version. The colour is the same (bytes x the scale + the offset, clamped), and so are ST
 x 1/w, the cull (the winding of the first three vertices), the guard band and z. Only two things differ: a 32-byte
@@ -478,9 +478,11 @@ colour and ST.
 - **The reference:** `kh1_b3870_ref` writes type 2's batches as the builder does: the triangle tag, three vertices
   each, no ADC.
 
-`b3870tri=0` on the Vita (`KH1_HOST_B3870TRI=0` on the host) refuses type 2 as before. **Since #269 that is the
-default**: with `b3870tri=1` the Dive's visible type-2 effects are not drawn (see "The captures" below). `b3870tri=1`
-turns the path on for testing until the GPU draw of type 2 is fixed.
+`b3870tri=0` on the Vita (`KH1_HOST_B3870TRI=0` on the host) refuses type 2 as before. #269 made that the default,
+because in Vita3K the Dive's visible type-2 effects were not drawn with `b3870tri=1` (see "The captures" below).
+**Since #292, `b3870tri=1` is the Vita's default again**: the console draws these effects (0.8.268), and Vita3K draws
+none of the GPU path's draws (see "The default: `b3870tri=1` on the Vita" at the end). The host keeps it off unless
+`KH1_HOST_B3870TRI=1`.
 
 **Checked against the builder.** `vu0r_native_test`'s G2 and G3a generator gives type 2 and type 6 commands, half
 each (#268 ran an uncommitted copy; #269 committed it). The test sets `kh1_b3870_tri` itself, so
@@ -604,7 +606,7 @@ list where a strip was expected), the alpha state (these are additive effects; t
 `kh1_b3870_gpu_cmd`), and whether the type-2 records' vertices reach natobj's reserve.
 
 **Until it is fixed, `b3870tri=0` is the safe setting.** `b3870tri=1` is the default since #268, and on this route it
-loses visible effects.
+loses visible effects. (#284 and the 0.8.268 console check later showed the loss is Vita3K's: see the end.)
 
 ## Type 2's GPU draw, looked at (#270, 2026-11-22; not solved)
 
@@ -923,5 +925,75 @@ reaches the rasteriser at one point, or the draw never reaches Vita3K's renderer
   `kh1_b3870_dbg`. Either way it needs a config parse in host/vita/main.c, outside #286's files.
 - **A frame capture.** A RenderDoc / Xcode Metal capture of Vita3K at the pedestal would show the PPP draw's vertex
   outputs directly.
-- `b3870gpu` and `b3870tri` keep their defaults. The console draws the effects (0.8.268), so Vita3K pictures
-  still cannot judge them: use `b3870gpu=0` as the reference there.
+- `b3870gpu` keeps its default. The console draws the effects (0.8.268), so Vita3K pictures still cannot judge
+  them: use `b3870gpu=0` as the reference there. `b3870tri` became the Vita's default in #292 (below).
+
+## The default: `b3870tri=1` on the Vita (#292, 2026-11-24)
+
+### Default
+
+`b3870tri=1` is the Vita's default again: host/vita/main.c sets `kh1_b3870_tri = 1` before config.txt is read, as
+it does for `b3870gpu`. `b3870tri=0` turns it off and refuses type 2 as before (the CPU path). The host is unchanged:
+off unless `KH1_HOST_B3870TRI=1`. #269 turned the setting off because Vita3K lost the Dive's pedestal effects with it
+on. #284 and #286 found that Vita3K draws none of the GPU path's `KH1_VERT_PPP` draws, type 6's included, so that
+loss was never type 2's.
+
+**The console check (0.8.268, 2026-11-23,** `runtime/hw-0.8.268-b3870/RESULTS.md`, grids `grid-dj-3600.png` and
+`grid-dj-3840.png`): at the Deep Jungle fight's holds the console draws the orbs, slash arcs, flare and purple sphere
+with `b3870gpu=1` and with `b3870gpu=1 b3870tri=1`. Whole-run counters and speed (frames 4,000-4,500):
+
+| run | GPU-path calls | CPU b3870 triangles | game thread ms |
+| --- | --- | --- | --- |
+| dj, `b3870gpu=1` | 7,411 | 20,506 | 1,115 |
+| dj, `b3870gpu=1 b3870tri=1` | 8,831 | 17,886 | 936 |
+| di3scene, `b3870gpu=1` | 8,176 | 214,808 | 1,650 |
+| di3scene, `b3870gpu=1 b3870tri=1` | 12,882 | 1,658 | 1,610 |
+
+di3scene's game thread is 4-5 % under `b3870gpu=0` with `b3870tri=1` (0.8.261 showed -5 %). The dj times are within
+the noise of a few windows.
+
+### Vita3K's batch routes with the new default
+
+Runs: `runtime/autopilot/runs/auto-292-1/`. The base VPK (`autopilot-295bc9de.vpk`, the same file as batch 67's) ran
+every batch route with `b3870tri=1` added (`base-tri1/`), compared with batch 67's runs (`b3870tri=0`). All 10
+routes exit 0. The built VPK (0.0.68, this change) gives the same di3scene window as the base with `b3870tri=1`
+(`new-default/`: draws 73.454 against 73.461 a frame, b3870's totals within the run's timing). With `b3870tri=0`
+(`new-tri0/`), it matches batch 67 exactly (draws 68.406, verts 34,763.911 a frame). b3870's whole-run totals from
+the vu0r line:
+
+| route | type-2 calls | CPU b3870 triangles (`=0` -> `=1`) | GPU-path calls (`=0` -> `=1`) |
+| --- | --- | --- | --- |
+| di | 442 | 55,442 -> 1,108 | 17,652 -> 17,757 |
+| dj | 261 | 42,916 -> 23,624 | 9,763 -> 10,041 |
+| di3skip | 3,705 | 215,253 -> 4,944 | 7,662 -> 11,322 |
+| gummi | 4,028 | 118,454 -> 20,584 | 13,151 -> 17,165 |
+| di3scene | 11,385 | 214,238 -> 4,049 | 20,698 -> 32,073 |
+| tt, tt2, dc2skip, po7, dcscene | 0 | unchanged | unchanged (tt2 and dcscene move by a few calls with the run's timing) |
+
+The renderer counters (`perf_report.py`, noise 0.02) move only where type-2 calls are:
+
+| window (gate benchmark) | change with `b3870tri=1` |
+| --- | --- |
+| di3-day-end-cutscene (di3scene 3,300-7,200) | draws +7.4 %, verts +20.8 %, uniform uploads +6.3 %, attribute sets +3.2 %, pipeline sets +3.5 %, program binds +2.5 % (worse); vertex KiB within noise |
+| gummi-warp-hole-flight (gummi 7,200-8,100) | draws +2.0 % (worse), vertex KiB -25.4 % (better) |
+| dj-bamboo-thicket-fight (dj 3,300-3,900) | vertex KiB -7.8 % (better) |
+| the other six | no change |
+
+Whole runs: di3skip draws +4.5 %, verts +14.1 %, vertex KiB -19.8 %; di vertex KiB -3.5 %, with texture KiB
++15.3 % (0.25 KiB a frame; type 2 in di is effects, and the run's timing moves them).
+
+**Why.** Each type-2 call the GPU path takes becomes a natobj draw of its own, and its triangles are sent as quads
+(the fourth corner repeating the third), 4 vertices for 3. So draws, vertices, uniform uploads and state changes
+rise. The CPU path built those triangles into the GS stream instead, and that stream's vertex KiB falls. These are
+batch 47's numbers for the same change (di3scene draws +7.3 %, verts +20.7 %; gummi draws +2.5 %), before #269
+turned it off. The gate's di3scene and gummi windows fail against batch 67 on these counters, so the baseline has to
+be reset with this change. Vita3K pictures with b3870 effects in view lose type 2's effects too, since Vita3K draws no
+GPU-path draw. That is not a defect on the console. Use `b3870gpu=0` as the picture reference in Vita3K.
+
+### Next
+
+- **The batch baseline:** reset it on the first batch with this default; the di3scene and gummi counter rises above
+  are the expected trade, not a regression.
+- **A console speed check (the owner):** the speed above comes from 0.8.268's short windows. A longer di3scene and
+  gummi run with `b3870tri=0` against the default would size the gain.
+- **Vita3K's side** (#294): until Vita3K draws `KH1_VERT_PPP` draws, its pictures cannot judge either b3870 setting.

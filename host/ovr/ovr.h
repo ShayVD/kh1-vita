@@ -25,6 +25,7 @@ enum {
     OVR_IK,        /* func_001636d0: the skeleton's pass, its plain bones in one piece (#217, host/ovr/ik.c) */
     OVR_MOTION,    /* func_001655e0: the motion's pose builder, its key curves inline (#225, host/ovr/motion.c) */
     OVR_MOFUSE,    /* (within OVR_MOTION) its joints' matrices and products in one piece (#235, host/ovr/motion.c) */
+    OVR_WMPOSE,    /* wm_00f65480 / wm_00f5dd78: wm.x's Gummi bone pass and block matrices in one piece (#281, host/ovr/wmpose.c) */
     OVR_COUNT
 };
 

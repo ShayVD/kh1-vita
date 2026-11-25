@@ -715,7 +715,7 @@ static u32 gs_strip(const u32 *q, u32 n, u32 p, int xyz2) {
 /* 2026-11-01: nrec strips of kicks vertices and nd triangles in all, drawn in one state (kh1_gs_native_run's bulk:
  * the counts and extents add, and GS memory's marks repeat their registers with nothing between, so one call is
  * the nrec calls') */
-int kh1_ndt_on = 1, kh1_ndt_cur;
+int kh1_ndt_on = 0, kh1_ndt_cur; /* (ndtime=: opt-in, intrusive timing) */
 u32 kh1_ndt[KH1_NDT_N], kh1_ndt_smp;
 extern u32 (*kh1_vu1_clock)(void) __attribute__((weak));
 u32 kh1_ndt_clock(void) { return &kh1_vu1_clock && kh1_vu1_clock ? kh1_vu1_clock() : 0; }

@@ -31,7 +31,7 @@ also vglMalloc's last resort) goes to `gpu_alloc_mapped_aligned_unsafe_*`: a `gl
 
 ## The fix (VPK 0.0.202)
 
-1. **`vglunsafe=0` (default; vitaGL fork `vglSetUnsafeAllocator`):** the fork gets a switch that makes the unsafe path
+1. **`vglunsafe=0` (opt-in since 2026-11-24; vitaGL fork `vglSetUnsafeAllocator`):** the fork gets a switch that makes the unsafe path
    return NULL at once (no finish, no sleeps). `vgl_ui.c` turns it off before vitaGL starts. A failed allocation then
    costs what the port already did with a NULL: the draw is skipped (`draws skipped for no texture`), or the target is
    tried again next frame. `vglunsafe=1` gives vitaGL's retries back.
@@ -51,3 +51,12 @@ toolchain. Owed: the Vita run, a long session or the Traverse Town boss: no wind
 
 **Not done:** shrinking the pools' fixed reserves or the tile copies' ceiling (`tilemb=`), or keeping 1024 x 1024 Z
 textures out of the loose path. If failures stay frequent after this, those are the next levers.
+
+## Default changed (2026-11-24)
+
+`vglunsafe=1` is the default again. The fork's PR #8 (`third_party/vitaGL` at the fork's `master` merge `0d5dd9ec`)
+makes vitaGL's unsafe path wait for the garbage collector's jobs (capped at the old 1 s) instead of sleeping a fixed
+second each cycle, so a failed allocation no longer costs ~4 s. The switch is global: with it off, vitaGL's own
+`vglMalloc` fallbacks also return NULL, and not every vitaGL caller checks for that (for example a shader's
+uniform blocks), so fail-fast trades a short stall for a possible crash. `vglunsafe=0` stays as the switch for
+comparisons. `gpushed=1` is unchanged.

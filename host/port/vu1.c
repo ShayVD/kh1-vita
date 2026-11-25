@@ -3811,12 +3811,31 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
  * hand-over (obj_draw) takes that number for the program at its entry and keeps what its runs would leave on the VU (the
  * double buffer's toggles, the three slot matrices, P15's vi13, the entry pc, the last code) for when the sends are paid:
  * dmawalk.c runs the last header and program through VIF1 then, and kh1_vu1_b_paid puts those back after them */
+/* 2026-11-24 (#313, bowe=3): P13 owed too.  Its parts' x13 (vi06 / vi08 / vi09 from the last part's packets, the
+ * i_reg after records) is kept with the rest and set by kh1_vu1_b_paid once the packets' tops are known, as
+ * kh1_vu1_obj_x13 sets them for a part drawn with its program run; P13's entry pc is 6 */
 static int ob_owed;
 static u32 ob_num, ob_npk, ob_have, ob_lastw, ob_slot[3][16], ob_key[3];
+static u32 ob_x13_pk0, ob_x13_on, ob_x13_recs; /* (P13 owed: the last part's first packet in ob_npk; x13 kept; i_reg) */
+static s32 ob_x13[5];
+/* 2026-11-20 (natobj13): each packet's top in the last hand-over, for kh1_vu1_obj_x13 */
+static u16 ob_tops[BD_MAX];
+static u32 ob_ntops;
+static void ob_x13_set(const s32 *x13, int recs) {
+    /* (vu1_draw.h nd13_hit's: vi06 the palette base's qword, vi08 the index stream's, vi09 its lane's routine (0x21 +
+     * 4 x lane), from the packet that set each; an i_reg as nd_13 leaves it after records) */
+    if (x13[0] >= 0 && (u32)x13[0] < ob_ntops) vi[6] = (u16)((ob_tops[x13[0]] + (u32)x13[1]) & (DATA_QW - 1));
+    if (x13[2] >= 0 && (u32)x13[2] < ob_ntops) {
+        vi[8] = (u16)((ob_tops[x13[2]] + (u32)x13[3]) & (DATA_QW - 1));
+        vi[9] = (u16)(0x21 + 4 * (u32)x13[4]);
+    }
+    if (recs) i_reg = 0x44ffc000u;
+}
 static int ob_num_ok(u32 num) {
     if (num == 11) return kh1_vu1_draw_p11;
     if (num == 15) return kh1_vu1_draw_p15;
     if (num == 10) return kh1_vu1_draw_p10;
+    if (num == 13) return kh1_vu1_draw_p13 && kh1_vu1_natvb13 && !(kh1_vu1_natvb13 < 2 && kh1_vu1_nat_skin); /* (bd_prog's) */
     return num == 18;
 }
 void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl) {
@@ -3826,6 +3845,7 @@ void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl) {
     ob_key[1] = f;
     ob_key[2] = fl;
     ob_npk = ob_have = 0;
+    ob_x13_on = 0;
 }
 int kh1_vu1_b_owed(void) { return ob_owed; }
 /* (bowe=2) the owed sends dropped, not replayed: only the parts' kept effects put back */
@@ -3839,15 +3859,18 @@ void kh1_vu1_b_paid(void) {
     settle();
     if (ob_num == 15) vi[13] = 0x8000;
     cl = wl = 1;
+    ob_ntops = 0;
     for (i = 0; i < ob_npk; i++) {
         top = tops;
         itop = itops;
+        if (i >= ob_x13_pk0 && ob_ntops < BD_MAX) ob_tops[ob_ntops++] = (u16)top; /* (the last part's packets) */
         if (dbf) { dbf = 0; tops = base; }
         else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
     }
     for (k = 0; k < 3; k++)
         if (ob_have >> k & 1) memcpy(vf[sbase[k]], ob_slot[k], 64);
-    tpc = (ob_num == 15 ? 8 : ob_num == 10 ? 6 : 7) & (MICRO_N - 1);
+    if (ob_num == 13 && ob_x13_on) ob_x13_set(ob_x13, ob_x13_recs);
+    tpc = (ob_num == 15 ? 8 : ob_num == 10 || ob_num == 13 ? 6 : 7) & (MICRO_N - 1);
     cur = ob_lastw == 0x17000000u ? 0x17 : 0;
     cur_imm = cur_num = need = got = 0;
 }
@@ -3877,18 +3900,14 @@ void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub) {
     }
     nd_give(ob, nqw);
 }
-/* 2026-11-20 (natobj13): each packet's top in the last hand-over, for kh1_vu1_obj_x13 */
-static u16 ob_tops[BD_MAX];
-static u32 ob_ntops;
 void kh1_vu1_obj_x13(const s32 *x13, int recs) {
-    /* (vu1_draw.h nd13_hit's: vi06 the palette base's qword, vi08 the index stream's, vi09 its lane's routine (0x21 +
-     * 4 x lane), from the packet that set each; an i_reg as nd_13 leaves it after records) */
-    if (x13[0] >= 0 && (u32)x13[0] < ob_ntops) vi[6] = (u16)((ob_tops[x13[0]] + (u32)x13[1]) & (DATA_QW - 1));
-    if (x13[2] >= 0 && (u32)x13[2] < ob_ntops) {
-        vi[8] = (u16)((ob_tops[x13[2]] + (u32)x13[3]) & (DATA_QW - 1));
-        vi[9] = (u16)(0x21 + 4 * (u32)x13[4]);
+    if (ob_owed) { /* (#313: P13 owed, set when paid, the packets' tops known then) */
+        memcpy(ob_x13, x13, sizeof ob_x13);
+        ob_x13_recs = (u32)recs;
+        ob_x13_on = 1;
+        return;
     }
-    if (recs) i_reg = 0x44ffc000u;
+    ob_x13_set(x13, recs);
 }
 int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw) {
     static const int sbase[3] = { 5, 12, 19 };
@@ -3900,6 +3919,8 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
         if (want != ob_num || !ob_num_ok(want)) return 0;
         for (i = 0; i < npk; i++)
             if (kh1_vu1_bd_mark) kh1_vu1_bd_mark();
+        ob_x13_pk0 = ob_npk; /* (this part's packets start here: P13's x13 is the last part's) */
+        ob_x13_on = 0;
         ob_npk += npk;
         for (k = 0; k < 3; k++)
             if (slotm[k]) {
@@ -3907,7 +3928,7 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
                 ob_have |= 1u << k;
             }
         ob_lastw = lastw;
-        ob_ntops = 0; /* (no tops: P13 is never owed) */
+        ob_ntops = 0; /* (P13's tops: known when paid, kh1_vu1_b_paid) */
         ob = nd_out();
         memcpy(ob, pay, nqw * 16);
         for (i = 0; i < nstub; i++) {
@@ -4309,6 +4330,33 @@ static int nc_can_hold(void) {
  * natchain.  The held ones' later writes (nc_flush) are counted apart */
 u32 kh1_vu1_upk_words[128][4], kh1_vu1_upk_us[128], kh1_vu1_upk_fl_words, kh1_vu1_upk_fl_us;
 static u32 upk_smp;
+/* natchain: the current UNPACK's n words (all of them, at w) held (nc_can_hold said so) */
+static __inline__ void nc_hold(const u32 *w, u32 n) {
+    NcUp *e = &nc_q[nc_n++];
+    kh1_vu1_upk_words[cur & 0x7F][0] += n;
+    if (nc_n > kh1_vu1_nc_most) kh1_vu1_nc_most = nc_n; /* (#206) */
+    e->w = w;
+    e->cmd = cur;
+    e->imm = cur_imm;
+    e->num = cur_num ? cur_num : 256;
+    e->words = n;
+    e->cl = cl;
+    e->wl = wl;
+    e->addr = ((cur_imm & 0x3FF) + tops) & (DATA_QW - 1);
+    if (cur & 0x10) { /* (gumskip) */
+        e->mask = mask;
+        memcpy(e->row, row, 16);
+        memcpy(e->col, col, 16);
+    }
+    if ((cur & 0x7F) == 0x78) { /* (gumskip) natgummivb's key, as unpack() takes it */
+        gk_w = w;
+        gk_addr = e->addr;
+        gk_num = e->num;
+        gs_w78 = 0; /* (#206: held) */
+    }
+    got = n;
+    need = 0;
+}
 static void kh1_vif1_data_n_(const u32 *w, u32 n);
 void kh1_vif1_data_n(const u32 *w, u32 n) {
     u32 k = cur & 0x7F, t0 = 0, timed = kh1_vu1_clock && KH1_TIME_THIS(upk_smp);
@@ -4350,30 +4398,7 @@ static void kh1_vif1_data_n_(const u32 *w, u32 n) {
     }
     if ((cur & 0x60) == 0x60 && n == need && !got) { /* 2026-11-01: all of it here: unpacked from the walk's words */
         if (nc_can_hold()) { /* natchain: or held there for a native parse */
-            NcUp *e = &nc_q[nc_n++];
-            kh1_vu1_upk_words[cur & 0x7F][0] += n;
-            if (nc_n > kh1_vu1_nc_most) kh1_vu1_nc_most = nc_n; /* (#206) */
-            e->w = w;
-            e->cmd = cur;
-            e->imm = cur_imm;
-            e->num = cur_num ? cur_num : 256;
-            e->words = n;
-            e->cl = cl;
-            e->wl = wl;
-            e->addr = ((cur_imm & 0x3FF) + tops) & (DATA_QW - 1);
-            if (cur & 0x10) { /* (gumskip) */
-                e->mask = mask;
-                memcpy(e->row, row, 16);
-                memcpy(e->col, col, 16);
-            }
-            if ((cur & 0x7F) == 0x78) { /* (gumskip) natgummivb's key, as unpack() takes it */
-                gk_w = w;
-                gk_addr = e->addr;
-                gk_num = e->num;
-                gs_w78 = 0; /* (#206: held) */
-            }
-            got = n;
-            need = 0;
+            nc_hold(w, n);
             return;
         }
         kh1_vu1_upk_words[cur & 0x7F][1] += n;
@@ -4422,6 +4447,68 @@ void kh1_vif1_data(u32 w) {
         got++;
         if (!need) unpack();
     }
+}
+
+/* #295 (host/null/dmawalk.c gumcall stage 2; config.txt gumfast=, host KH1_HOST_GUMFAST): a recorded CALLed Gummi chain's
+ * calls into VIF1 (dmawalk.c's records: {1 | 0x100 for a PATH1 mark, the code word's address, the code}, {2, a data
+ * word's address}, {3, a run of data words, its length}) made here in one call instead of one call each.  The same
+ * calls in the same order, with the same effect: an UNPACK followed by its whole run of words is held (nc_hold) when
+ * nc_can_hold would say so, with the parts of that test that cannot change inside the chain (the switches and the
+ * program in micro memory, gs_live) taken once a batch (again after each run and MPG); anything else (the absolute
+ * unpacks, written into VU memory at once, the runs, MPGs, the data words by themselves) goes to kh1_vif1_code /
+ * kh1_vif1_data / kh1_vif1_data_n as before.  mark (0 for a dry pass) puts each marked code's PATH1 mark before it.
+ * Returns the data words handed on in runs (the walk's kh1_dma_feed_words).  #295 part 2: slot and uid are the record's
+ * place and identity in dmawalk.c (uid 0: none), under which vu1_draw.h keeps its batches' gumhash key slots and
+ * gumknown verdict slots (gm_*; chk its check mode) */
+u32 kh1_vif1_gc_play(const u32 (*o)[3], u32 n, void (*mark)(void), u32 slot, u32 uid, int chk) {
+    u32 k, fed = 0;
+    gm_begin(slot, uid, chk);
+    int sl = -1; /* (nc_can_hold's fixed part: -1 not taken yet, 0 no hold, 1 the switches, 2 and a Gummi program) */
+    for (k = 0; k < n; k++) {
+        const u32 *p = o[k];
+        u32 kind = p[0] & 0xFF;
+        if (kind == 1) {
+            u32 w = p[2], cmd = w >> 24 & 0x7F, num = w >> 16 & 0xFF, c, nw;
+            if ((p[0] & 0x100) && mark) mark();
+            if ((cmd & 0x60) != 0x60 || kh1_vu1_verbose || k + 1 >= n || (o[k + 1][0] & 0xFF) != 3) {
+                kh1_vif1_code(w);
+                if (cmd == 0x14 || cmd == 0x15 || cmd == 0x17 || cmd == 0x4A) sl = -1; /* (a run or a program: again) */
+                continue;
+            }
+            c = cmd >> 2 & 3; /* (unpack_data_words, its division left out when CL >= WL: no hold without that) */
+            if ((cmd & 3) == 3 && c != 3) nw = ~0u;
+            else if (wl && cl >= wl) nw = ((num ? num : 256) * ((cmd & 3) == 3 ? 16 : (32 >> (cmd & 3)) * (c + 1)) + 31) / 32;
+            else nw = unpack_data_words(cmd, num ? num : 256);
+            if (nw == ~0u || !nw || nw != o[k + 1][2]) {
+                kh1_vif1_code(w);
+                continue;
+            }
+            cur = cmd; /* (kh1_vif1_code's UNPACK) */
+            cur_imm = w & 0xFFFF;
+            cur_num = num;
+            got = 0;
+            need = nw;
+            k++;
+            fed += nw;
+            if (sl < 0)
+                sl = !kh1_vu1_natchain || !kh1_vu1_draw || kh1_vu1_tr != 1 || kh1_vu1_natcheck || kh1_vu1_native == 2 ||
+                             kh1_vu1_dump_dir ? 0 : gs_live() ? 2 : 1;
+            c = cmd;
+            if (sl && nc_n < NC_MAX && (cur_imm & 0x8000) && !mode && wl && cl >= wl && (nc_n < NC_MAX0 || sl == 2) &&
+                ((c == 0x6C || c == 0x6D || c == 0x6E || c == 0x65) || (!((c & 3) == 3 || ((c & 0x10) && (c & 3))) && sl == 2))) {
+                nc_hold((const u32 *)(unsigned long)o[k][1], nw); /* (kh1_vif1_data_n's hold, its timing left out) */
+                continue;
+            }
+            kh1_vif1_data_n((const u32 *)(unsigned long)o[k][1], nw);
+        } else if (kind == 2)
+            kh1_vif1_data(*(const u32 *)(unsigned long)p[1]);
+        else {
+            kh1_vif1_data_n((const u32 *)(unsigned long)p[1], p[2]);
+            fed += p[2];
+        }
+    }
+    gm_b = 0; /* (the replay's end: no batch on a record outside it) */
+    return fed;
 }
 
 /* 2026-11-07 (natcall=2, host/null/dmawalk.c's check mode): VIF1 and VU1's whole state kept, put back, and compared with
