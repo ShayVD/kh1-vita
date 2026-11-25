@@ -227,6 +227,11 @@ state's look `prim_state`, the conversion `gc_prim`, a recording queue put).
   `pppconv`, `pppquad`) are not used here. The op's end puts the open run.
 - The GS register model gets the same writes in the same order, so GS memory, the digests and the recorder's
   primitives are the same; only how many recording ops carry them changes.
+- **Repeated CLUT loads**: the menus' and the text's sprites load the same CLUT before each glyph (TEX0 with CLD 1).
+  Inside `w_grec`, as inside `w_ppp`, a load whose outcome's every input is unchanged (the same TEX0, no block of GS
+  memory stored or bound, no waiting block copied in, no other load since: gsmem.c `kh1_gsmem_tex0`'s `rep_*`; the
+  palette answer's keys in pipes.c `on_clut`) is counted and its hooks called with no lookup (issue 223's and 229's
+  `pppskip=` / `pppskip1=`, which also switch it off here; `pppskip=2` checks these loads too).
 - **Counts**: `gs.blocks` (`kh1_dma_blk_n`, perfcount, and the watchdog's `gs blocks:` line) counts the `w_block`,
   `w_block_ref` and `w_ppp` blocks only, so it falls by the blocks gifrec takes. The `gs senders` line counts a
   `w_grec` op as one block of its sender.
@@ -242,4 +247,53 @@ The Vita's watchdog adds a line after `natgsdirect=` (`host/vita/keys/keys_gs.c`
 end:
 
     kh1-vita: gifrec=1: B GIF blocks with no IMAGE data in O ops (Q K qwords), W left to w_block; P primitives in R
-    recording runs; check mode: L looked at, S put or looked up, D not the same bytes
+    recording runs, C CLUT loads repeated; check mode: L looked at, S put or looked up, D not the same bytes
+
+### Measured (host, 2026-11-25)
+
+ARM `kh1-arm-gxm` under qemu (the Vita's GPU renderer `gxm.c` on its stand-in), `KH1_HOST_GSQ=1 GPUQ=1 RECQ=1
+VITALIKE=1`, GS digests every 50 frames, picture hashes every 501 frames (`KH1_HOST_GXM_HASH=1`: the display and 3D
+targets); `KH1_HOST_GIFREC=0` against `1`. Run scripts and logs: `runtime/autopilot/runs/issue-325-1/`
+(`hostrun.sh`; `run-tt0`, `run-tt1`, `run-ttc`, `run-it0`, `run-it1`, `run-it2`). A temporary split of the worker's
+blocks with no IMAGE data (clock marks round the GS model's calls out, not committed: `diag-*.patch`) ran in the same
+binaries.
+
+| route | | gifrec=0 | gifrec=1 |
+| --- | --- | --- | --- |
+| tt (`tt_vita.txt`, `goto=3,0,0`, 7,000 frames: the field and its HUD) | `w_block` ops with no IMAGE data | 277,211 | 2,617 (`w_grec` 218,035 ops for 274,594 blocks) |
+| | recording ops of their primitives | 483,244 | 197,018 runs |
+| | picture hashes (frames 3,005-6,512) | | **24 of 24 identical** |
+| | GS digests | | **140 of 140 identical** |
+| items (`items_vita.txt`, 8,400 frames: the field menu's Items, Equipment and Status pages) | `w_block` ops with no IMAGE data | 1,600,788 | 23,539 (`w_grec` 1,379,430 ops for 1,577,249 blocks) |
+| | recording ops of their primitives | 2,781,551 | 1,248,346 runs |
+| | CLUT loads with no lookup inside `w_grec` | | 731,490 of the 2,406,115 TEX0 writes |
+| | picture hashes (frames 4,007-8,015, the menus) | | **27 of 27 identical** (with and without the CLUT repeats) |
+| | GS digests | | **168 of 168 identical** |
+
+The check run (tt, `KH1_HOST_GIFREC=2 KH1_HOST_PPPSKIP=2`): 286,226 joined primitives looked at, 0 put or looked up
+anything, 0 chunks not the same bytes; 310,957 CLUT loads and 190,689 palette answers that would have repeated done in
+full, 0 not the same; pictures 24 / 24 and digests 140 / 140 identical to `gifrec=0`.
+
+**What the worker's time says.** The split of `gifrec=0`'s no-IMAGE blocks (tt, qemu seconds of the run; the clock
+marks themselves inflate it): 69.2 s in all, of which the recorder's primitive hook (`prim_state`, the conversion, the
+put) 26.5 s, the CLUT loads under TEX0 9.8 s, the draw state's lookups (`gs_find`) 6.0 s, GS memory's sprite models
+3.8 s and its draw marks 2.4 s; the rest (the GIF decode and the register model) ~21 s. The items route: 278 s, hook
+106, CLUT loads 39, `gs_find` 22, sprite models 17, draw marks 10. With `gifrec=1` the hook's time did not fall
+measurably (tt 25.2 s against 26.5; items 103 against 106): a primitive's cost there is its conversion and its state's
+texture look, which a run keeps, not the put it saves. The VM's load moved every part's time between runs by up to
+2x (the parts gifrec does not touch included), so the host does not size the CLUT repeats' gain; by count they take
+30 % of the menus' CLUT loads off their lookup. The console pair below sizes both.
+
+So gifrec moves the 2D's blocks off `gs.blocks` and their primitives into runs, with the same pictures, but it keeps
+the GIF decode and the GS register model for them on the worker. What would take most of the rest off is the per
+primitive work: the conversion (half the hook), the CLUT loads and the draw-state lookups, i.e. drawing these
+primitives from the builders' own records (a sprite's rectangle, UV and colour) with their state written once a run,
+which needs the game side (gfx/gspkt, menu/, hud/: outside this issue's files).
+
+### The console run that should confirm it
+
+The same build with `gifrec=0` against the default on the tt route (`tt_vita.txt goto=3,0,0`, the HUD) and a menu
+route (`items_vita.txt`): the `gs worker ops` line's `w_block` + `w_grec` against `w_block` alone, the `gs senders`
+line, the `gifrec=` line, `gs.blocks` (perfcount), and the GS worker's busy clock and the game's wait for it. The
+pictures: `shot=` at fixed frames in the menus (items 4,000-8,000) and the HUD, both switches, compared pixel for pixel
+(`tools/vita/ppmcmp.py`).
