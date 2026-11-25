@@ -346,8 +346,6 @@
  *                             their bytes are copied only when something reads or stores them (gsmem.c lz_*)
  *       natvbpld=0            natvb's sampled hash without prefetches (as before 2026-11-09); 1, the default: its
  *                             words and natone's entries fetched ahead (natdraw.c kh1_natvb_pld)
- *       pppstrip=0            PPP's PACKED XYZ2 vertices a gs_kick each (as 0.0.73); 1, the default: a TRISTRIP's
- *                             through the GS worker's strip path, one op a strip (host/null/gsregs.c)
  *       vu0rtime=1            (opt-in) the builders' milliseconds a window, and their channel-2 sends', in the vu0r line
  *       natbjoin=0            the GPU thread takes natone's chains a packet at a time (as before 2026-11-09); 1, the
  *                             default: a chain at a time, its packets' indices joined once and kept (pipes.c
@@ -492,51 +490,6 @@
  *       qwake=0               2026-11-14: a thread waiting for a queue position is signalled after every op the
  *                             consumer runs (as before); 1, the default: only once that position is reached (the
  *                             watchdog's qwake line)
- *       pppref=0              2026-11-14: the effects' batched sends copied chain -> scratch -> batch -> the GS worker's
- *                             ring (as before); 1, the default: copied once into the batch, which the worker reads
- *                             where it is; 2: check mode, each batch hashed when put and when read (the pppref line)
- *       pppffwd=0             issue 186 (host/ovr/pppstep.c, docs/di-room3-game-stall.md): in a cutscene's skip run (128
- *                             vblanks a step) every live effect stepped 64 times a step, as the game has it; 1, the
- *                             default: once, its time still run through the 128 vblanks so effects end when they did
- *                             (the pppffwd line: effects fast-forwarded, steps left out)
- *       pppgpu=0              issue 215 (docs/ppp-native.md "Native draws"): the effects' primitives each their own
- *                             recording op and prim_state on the GS worker (as before); 1, the default: a run in one
- *                             state as GPU vertex arrays in one op with one vertex context; 2: check mode, each joining
- *                             primitive's state and vertices also made the old way and compared (the pppgpu line)
- *       pppsprite=0           issue 223 (docs/ppp-native.md "The sprite loop"): the effects' sprite loops ([TEX0, A+D, ST,
- *                             RGBAQ, XYZF2, ST, XYZF2]) read register by register; 1, the default: a loop at a time in
- *                             bulk; 2: check mode, each loop also read register by register and compared (the pppsprite
- *                             line)
- *       pppskip=0             issue 223 (docs/ppp-native.md "Repeated state"): every CLUT load in the effects' records
- *                             looked up; 1, the default: a load that repeats the one before, with nothing in GS memory
- *                             or the palette cache changed since, answered as before with no lookup; 2: check mode, such
- *                             a load also done in full and compared (the pppsprite line)
- *       pppskip1=0            issue 229 (docs/ppp-native.md "The first repeat"): with pppskip on, only a load that stored
- *                             nothing is kept for the next; 1, the default: a load that stored or was put is kept too,
- *                             so a run of identical loads is answered from its second (pppskip=2 checks these too)
- *       pppsprfast=0          issue 229 (docs/ppp-native.md "The sprite path's hooks"): every sprite's description built
- *                             for GS memory's two sprite models; 1, the default: a sprite both refuse on its PRIM alone
- *                             (the effects' TME without FST) answered without it; 2: check mode, both models called and
- *                             must refuse (the pppsprite line)
- *       pppsprconv=0          issue 229 (docs/ppp-native.md "The sprite's GPU vertices"): pppgpu's sprites converted by
- *                             gsconv's gc_prim_chunk (six corners through the assembler); 1, the default: the same bytes
- *                             from the two diagonal corners converted; 2: check mode, both made and compared (the
- *                             pppsprfast line)
- *       pppprof=1             issue 215 (docs/ppp-native.md "Where w_ppp's time goes"): the GS worker's w_ppp timed by
- *                             part (records, register writes, bulk vertices, uploads; the recorder's draw state, texture
- *                             lookups, CLUT loads and conversions in them), the pppprof line; 0, the default: not timed;
- *                             2 (issue 244): w_ppp's whole time and counts only, two clock reads a call (the parts' own
- *                             reads cost more than what they time where the clock is slow)
- *       pppconv=0             issue 244 (docs/ppp-native.md "The effects' quads"): pppgpu's strips converted by gsconv's
- *                             gc_strip_chunk (as before); 1, the default: the same bytes made with the run's constants
- *                             once and a vertex that repeats the one three before not converted again; 2: check mode,
- *                             each strip also made by gc_strip_chunk and compared (the pppconv line)
- *       pppquad=0             issue 251 (docs/ppp-native.md "The quad packets in one pass"): pppgpu's XYZF2 strips (the PPP
- *                             models' quad packets) through the GS model's gs_strip and then pc_strip_chunk (as before);
- *                             1, the default (with pppconv=1): the GS model's vertices, counts and draw bits and the
- *                             chunk's GPU vertices and triangles made in one pass from the packed qwords; 2: check mode,
- *                             each such strip also made the old way from the same state and compared, both timed (the
- *                             pppquad line)
  *       ldtrust=0             stage 4 finish: every large upload compared whole with its kept copy on the game thread
  *                             (as before); 1, the default: a source found the same is taken as the same again by
  *                             imgtrust's sample (same address, no GS store into it, no room change or disc read for 60
@@ -5119,7 +5072,7 @@ extern const char *kh1_mc_root[2];
 /* #342: the subsystems' key tables (host/vita/keys/keys.h): a key config_key does not take itself goes to each in
  * turn, then to the mod menu */
 static int (*const key_tables[])(char *line, char *v) = {
-    kh1_keys_natobj, kh1_keys_natmap, kh1_keys_vu, kh1_keys_dma
+    kh1_keys_natobj, kh1_keys_natmap, kh1_keys_vu, kh1_keys_dma, kh1_keys_ppp
 };
 /* one key=value line of config.txt (the kit's vpk_config reads the file) */
 struct config_out { char *iso; int n; };
@@ -5132,24 +5085,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "logbatch") == 0) log_batch = atoi(v) != 0;
     else if (strcmp(line, "logasync") == 0) log_async = atoi(v) != 0; /* 0.0.45: log_async.c */
     else if (strcmp(line, "pmuprof") == 0) profile_cpu = atoi(v) != 0;
-    else if (strcmp(line, "pppnative") == 0) kh1_pppnative = atoi(v) != 0;
-    else if (strcmp(line, "pppref") == 0) kh1_pppref = atoi(v); /* 2026-11-14 (ppp.c) */
-    else if (strcmp(line, "pppffwd") == 0) kh1_ppp_ffwd = atoi(v) != 0; /* issue 186 (host/ovr/pppstep.c) */
-    else if (strcmp(line, "pppgpu") == 0) kh1_pipes_pppgpu = atoi(v); /* issue 215 (pipes.c pg_*) */
-    else if (strcmp(line, "pppconv") == 0) { extern int kh1_pipes_pppconv; kh1_pipes_pppconv = atoi(v); } /* issue 244 */
-    else if (strcmp(line, "pppquad") == 0) { extern int kh1_pipes_pppquad; kh1_pipes_pppquad = atoi(v); } /* issue 251 */
-    else if (strcmp(line, "pppsprite") == 0) { extern int kh1_dma_pppsprite; kh1_dma_pppsprite = atoi(v); } /* issue 223 */
-    else if (strcmp(line, "pppskip") == 0) { extern int kh1_dma_pppskip; kh1_dma_pppskip = atoi(v); } /* issue 223 */
-    else if (strcmp(line, "pppskip1") == 0) { extern int kh1_dma_pppskip1; kh1_dma_pppskip1 = atoi(v); } /* issue 229 */
-    else if (strcmp(line, "pppsprfast") == 0) { extern int kh1_gs_sprfast; kh1_gs_sprfast = atoi(v); } /* issue 229 */
-    else if (strcmp(line, "pppsprconv") == 0) { extern int kh1_pipes_pppsprconv; kh1_pipes_pppsprconv = atoi(v); } /* issue 229 */
-    else if (strcmp(line, "pppprof") == 0) { /* issue 215 (dmawalk.c w_ppp, ppp_batch.h) */
-        kh1_dma_pppprof = atoi(v) == 2 ? 2 : atoi(v) != 0; /* (issue 244: 2 the whole time only) */
-        kh1_dma_pppprof_pipes = kh1_dma_pppprof == 1 ? kh1_pipes_pppprof : 0;
-    }
     else if (strcmp(line, "qwake") == 0) kh1_gsq_qwake = atoi(v); /* 2026-11-14 (gsqueue.c) */
     else if (strcmp(line, "ldback") == 0) { extern int kh1_gs_ldback; kh1_gs_ldback = atoi(v); } /* 2026-11-14 (gsimage.c) */
-    else if (strcmp(line, "pppstrip") == 0) { extern int kh1_gs_pppstrip; kh1_gs_pppstrip = atoi(v); } /* ppp-native (b) */
     else if (strcmp(line, "gpuprof") == 0) profile_gpu = atoi(v) != 0;
     else if (strcmp(line, "profmanual") == 0) profile_manual = atoi(v) != 0;
     else if (strcmp(line, "scopeprof") == 0) profile_scopes = atoi(v) != 0;
@@ -5182,7 +5119,6 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "snap2") == 0) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(v); } /* 2026-11-14, item B: two frame copies */
     else if (strcmp(line, "skipmap") == 0) { extern int kh1_dma_skipmap; kh1_dma_skipmap = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
     else if (strcmp(line, "skipobj") == 0) { extern int kh1_dma_skipobj; kh1_dma_skipobj = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
-    else if (strcmp(line, "skipppp") == 0) { extern int kh1_ppp_skip; kh1_ppp_skip = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
     else if (strcmp(line, "skipblend") == 0) { extern int kh1_vita_skipblend; kh1_vita_skipblend = atoi(v); } /* 2026-11-12, diagnostic */
     else if (strcmp(line, "fasthalf") == 0) { extern int kh1_shader_half; kh1_shader_half = atoi(v) ? 1 : 0; } /* 2026-11-12, shadergen.c */
     else if (strcmp(line, "shaderstat") == 0) { extern int kh1_vita_shaderstat; kh1_vita_shaderstat = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
