@@ -387,7 +387,7 @@ The host's times are not comparable between the two runs (the VM's load moved ev
 included, whose ops are the same), so the gain is for the console's op split. The ops left are the payloads' own
 work. `ndtime` (1 payload in 4, natgsdirect=1, host): of the payloads' worker time, the state ops and texture lookups
 (`prim_state`) 56 %, the GS model's bookkeeping (the PRIM write, the draw record lookup, GS memory's targets) 23 %,
-ending the open op and the recording put 9 % each. So dropping the GS model for these payloads would take at most
+ending the open op 4 % and the recording put 5 %. So dropping the GS model for these payloads would take at most
 about a quarter of their time, and it would change the GS digests (the draw counts, the target marks a later texture
 lookup reads); the state ops and the texture lookups are the recorder's and go with the texture work (emulation-map
 row 1e). That part is not done here.
