@@ -1152,8 +1152,13 @@ NATP0NEAR=0 NATOBJ=2 NATVB13=2 CLOCK=1`, a GS digest every frame, one binary, `K
 On every side: 0 dropped, the same blocks drawn by natfar (5,894 / 4,094), the same shadow END blocks drawn natively
 (1,768 / 2,284), and the same VU1 run counts by program (the set-ups' runs are counted, now as C runs).
 
-**Mutant.** With P1's native set-up leaving vi01 = 7 instead of 2, raset=5 reports differences. See the mutant line
-below.
+**Mutant: not proven yet.** One mutant was run: P1's native set-up left vi01 = 7 instead of 2. raset=5 then compared 696
+set-ups (island, 3,500 frames) and reported 0 differences. That mutant cannot be seen, though: the header's MSCNT, written
+right after, sets vi01 = TOP again, so it shows nothing. A second mutant (vi13 + 1 after each P1 / P4 run as C, which
+would last) was not built. Two ARM rebuilds ran out of their 5,000 s on the shared build VM, which another project's
+build was loading. So the run does not yet prove that the P1 / P4 forms are the ones running (as opposed to the
+translation inside the same VIF1 calls). raset=5's exit line now also prints `run as C: P1 set-ups N, entries N; P4 set-ups
+N, entries N` (vu1_nat.h `kh1_vu1_ra_nat_n`). That line, and the vi13 mutant, are the next host run's checks.
 
 **On the Vita.** The config reader takes `raset=` with `atoi`, so `raset=4` / `5` / `1` need no change to
 `host/vita/main.c`. Its `raset=` watchdog line shows `paid` (expected 0 a window) and `owed` (now the set-ups written).

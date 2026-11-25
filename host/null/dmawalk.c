@@ -3388,6 +3388,8 @@ static void ra_drop(void) {
 u32 kh1_dma_ra_w[4]; /* set-ups written, owed or walked instead (tag 0 of another shape, STMOD set), checked (5), differing (5) */
 #pragma weak kh1_vu1_ra_nat
 extern int kh1_vu1_ra_nat;
+#pragma weak kh1_vu1_ra_nat_n
+extern u32 kh1_vu1_ra_nat_n[4]; /* (vu1_nat.h) P1 / P4 set-ups and header entries run as C */
 int kh1_dma_ra_tag0_ok(const u32 *d, u32 qwc) { /* 1 when tag 0's words are NOPs, FLUSHes and at least one whole MPG */
     u32 i = 0, n = qwc * 4, mpg = 0;
     while (i < n) {
@@ -3430,6 +3432,9 @@ static const char *ra_what1;
 static void ra_report(void) {
     printf("kh1-host: raset=5: %u set-ups written and compared with the walk, %u differ (first: %s); %u owed or walked "
            "instead\n", kh1_dma_ra_w[2], kh1_dma_ra_w[3], ra_what1 ? ra_what1 : "none", kh1_dma_ra_w[1]);
+    if (kh1_vu1_ra_nat_n)
+        printf("kh1-host: raset=5: run as C: P1 set-ups %u, entries %u; P4 set-ups %u, entries %u\n", kh1_vu1_ra_nat_n[0],
+               kh1_vu1_ra_nat_n[1], kh1_vu1_ra_nat_n[2], kh1_vu1_ra_nat_n[3]);
 }
 static void ra_check(int num) { /* (5) after ra_write: the walk's state against the written one; the walk's kept */
     const char *s;
