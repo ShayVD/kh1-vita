@@ -438,8 +438,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     },
     {
       "date": "2026-11-25",
-      "what": "batch 75 (#319, #349) held: dc-library-shadow-chains gs.snap.pages 9.500 -> 9.848 (+3.7 %), reproducible on two runs of batch 75 VPK and with gumcall=1; batch 74 VPK rerun with today runner still 9.500, so a build difference, not runner or noise. #319 diff is Gummi-only; cause not found. Every other counter same, 10 routes pass. Asked the owner whether to merge as a trade (#329 snapoff reworks the frame copy pages).",
-      "state": "asked"
+      "what": "batch 75 (#319, #349) held: dc-library-shadow-chains gs.snap.pages 9.500 -> 9.848 (+3.7 %), reproducible on two runs of batch 75 VPK and with gumcall=1; batch 74 VPK rerun with today runner still 9.500, so a build difference, not runner or noise. #319 diff is Gummi-only; cause not found. Every other counter same, 10 routes pass. Asked the owner whether to merge as a trade (#329 snapoff reworks the frame copy pages). Owner 2026-11-25: merge as a trade; follow-up #351.",
+      "state": "decided"
     }
   ],
   "attempts": {
@@ -462,26 +462,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "commit": "87aab3f654f87f86c16b18ea7927144f321c38b0",
     "step": "build (waiting for batch 75's VPK, then the batch-75 merge commit)"
   },
-  "job": {
-    "kind": "batch",
-    "batch": 75,
-    "log": "runtime/autopilot/runs/vita/batch-75.log"
-  },
-  "batch": {
-    "n": 75,
-    "lane": 7,
-    "branch": "batch/75",
-    "base": "4608476792c36d57662baa48969a2394658c0a5d",
-    "issues": [
-      319,
-      349
-    ],
-    "merges": [
-      "ead38a7c09daddb2a95cd77334d8a9d5320a24e9",
-      "1281ac3248494070682f6b2145fcc51b044037fa"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -550,9 +532,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-74",
-        "commit": "c5cfc127df07631b5e195874f18b25438a8af264"
-      }
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-75",
+        "commit": "c8d494becbb46a909ac93a4afba1752be85bcee8"
+      },
+      "last_good": "c8d494becbb46a909ac93a4afba1752be85bcee8"
     }
   },
   "lanes": [
