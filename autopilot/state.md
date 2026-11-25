@@ -27,21 +27,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-11-25T07:11:46Z",
       "last_commit_at": "2026-11-25T07:11:46Z",
       "reported": false
-    },
-    {
-      "issue": 349,
-      "attempt": 1,
-      "agent": "a5c30417444b9c682",
-      "branch": "chore/349-gumcall-let-the-vita-config-reader-take",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-349",
-      "target": "vita",
-      "files": [
-        "host/vita/keys/keys_dma.c",
-        "host/vita/keys/keys.h"
-      ],
-      "started_at": "2026-11-25T08:07:11Z",
-      "last_commit_at": "2026-11-25T08:07:11Z",
-      "reported": false
     }
   ],
   "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
@@ -459,19 +444,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "batch": 75,
+    "log": "runtime/autopilot/runs/vita/batch-75.log"
+  },
   "batch": {
     "n": 75,
     "lane": 7,
     "branch": "batch/75",
     "base": "4608476792c36d57662baa48969a2394658c0a5d",
     "issues": [
-      319
+      319,
+      349
     ],
     "merges": [
-      "ead38a7c09daddb2a95cd77334d8a9d5320a24e9"
+      "ead38a7c09daddb2a95cd77334d8a9d5320a24e9",
+      "1281ac3248494070682f6b2145fcc51b044037fa"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
