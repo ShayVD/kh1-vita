@@ -1110,3 +1110,57 @@ alone 640 -> 1,163): more sends find something owed, and all are light pays (no 
 Not run: the GXM stand-in's pictures (hours under qemu). The digests (the GS model's state, memory and registers every
 frame) are the picture check here; natobj's payloads are the same parts with the same keys on both sides. The console pair (di3 / tt, bowe=3 against bowe=2) is the check of the speed: the `bowe=`
 line's "programs run" should read ~0 a window where 0.8.282 read 1,910.
+
+## Step 4, ninth: renderer A's set-ups written, never paid (#316, 2026-11-24, `raset=4`)
+
+**Why.** Since `raset=1` (step 4, third) every owed renderer A set-up was paid: before the next send that reads the VU,
+its four tags went through the walk (the MPG, the two unpacks, MSCAL 0, the header's MSCNT) and the set-up programs ran
+on the VU model. The 0.8.282 console runs paid 34-634 a window (owed = paid in every room). The 2026-11-19 drop rule
+(skip the pay when the next send uploads its own MPG) diverged in 78 of 140 host digests, so the state has to be
+written, not dropped.
+
+**The change (`raset=4`, the default; config `raset=`, host `KH1_HOST_RASET`).** At the set-up's send, `dmawalk.c
+ra_send` writes the state the walk would have left, in the set-up's own place in the frame:
+- tag 0 (the program): when its words are only NOPs, FLUSHes and whole MPGs (`kh1_dma_ra_tag0_ok`), each code and each
+  MPG's words go to VIF1 in one call, as the walk hands them (the same program again is only compared);
+- tags 1-2: as the map's C2 takes them (`kh1_vu1_map_setup`: STCYCL 1,1, the 48 qwords copied into VU memory, then the
+  six codes: MSCAL 0, BASE, OFFSET, NOPs); tag 3 as C3 (`kh1_vu1_map_tag2`: the GIF tag at TOPS, the MSCNT);
+- the two runs as C, not the translation (`vu1_nat.h nat_setup_c`): P2's was already C (natsetup); P4's MSCAL 0 and
+  header MSCNT are P0's word for word; P1's is P0's fold without I and the colour scale (vi01 = 2, PC 4), and its
+  MSCNT loads the GIF tag into vf30 and qw 48 and multiplies vf31 by vf00.x (PC 9). The P1 / P4 forms run only while
+  `ra_write` sets `kh1_vu1_ra_nat`; every other run of P1 / P4 is the translation as before.
+
+Nothing is owed, so nothing is paid. The PATH1 marks are put where they were. `kh1_vu1_ra_on` (natfar's and natp1call's
+state from the game's data) stays on until the send that would have paid, as with raset=1, so natfar and natp1call take
+the same paths. A tag 0 of another shape is owed and paid as raset=1 does, and an STMOD left set walks tags 1-3. Neither
+happened on the routes.
+
+`raset=5` is the check mode. Each set-up is written, the VIF1 / VU1 state is kept, the state from before is put back and
+the set-up is walked as a pay walks it. The two states are then compared with `vu1.c kh1_vif1_differs` (VU memory, VF /
+VI registers, ACC, ROW / COL, the held unpacks, micro memory and the VIF1 / VU1 registers: TOPS, BASE, OFFSET, DBF, TPC,
+I, the MAC flags and the others), and the walk's state is kept. At exit it prints `raset=5: N set-ups written and
+compared with the walk, M differ`. `raset=1` is the old path (owed, then paid); 0, 2 and 3 are unchanged.
+
+**Host checks (ARM host under qemu-arm, `KH1_HOST_VITALIKE=1 TRACE=2 QUIET=1 GSQ=1 GSQ_CHECK=1 VU1=1 VU1TR=1 NATIVE=1
+NATP0NEAR=0 NATOBJ=2 NATVB13=2 CLOCK=1`, a GS digest every frame, one binary, `KH1_HOST_RASET` set per run).**
+
+| route | raset=1 | raset=4 | raset=5 (check) | digests vs raset=1 |
+|---|---|---|---|---|
+| island (`di_jump.txt`, 7,000 frames) | 7,661 owed, 7,661 paid | 7,661 written, **0 paid** | 7,661 compared, **0 differ** | raset=4 and raset=5: **7,000 frames, 0 differ** |
+| di3scene (`di3_scene_vita.txt`, goto 1,3,10, card mc-autopilot, 7,500 frames) | 6,377 owed, 6,377 paid | 6,377 written, **0 paid** | 6,377 compared, **0 differ** | raset=4 and raset=5: **7,500 frames, 0 differ** |
+
+On every side: 0 dropped, the same blocks drawn by natfar (5,894 / 4,094), the same shadow END blocks drawn natively
+(1,768 / 2,284), and the same VU1 run counts by program (the set-ups' runs are counted, now as C runs).
+
+**Mutant: not proven yet.** One mutant was run: P1's native set-up left vi01 = 7 instead of 2. raset=5 then compared 696
+set-ups (island, 3,500 frames) and reported 0 differences. That mutant cannot be seen, though: the header's MSCNT, written
+right after, sets vi01 = TOP again, so it shows nothing. A second mutant (vi13 + 1 after each P1 / P4 run as C, which
+would last) was not built. Two ARM rebuilds ran out of their 5,000 s on the shared build VM, which another project's
+build was loading. So the run does not yet prove that the P1 / P4 forms are the ones running (as opposed to the
+translation inside the same VIF1 calls). raset=5's exit line now also prints `run as C: P1 set-ups N, entries N; P4 set-ups
+N, entries N` (vu1_nat.h `kh1_vu1_ra_nat_n`). That line, and the vi13 mutant, are the next host run's checks.
+
+**On the Vita.** The config reader takes `raset=` with `atoi`, so `raset=4` / `5` / `1` need no change to
+`host/vita/main.c`. Its `raset=` watchdog line shows `paid` (expected 0 a window) and `owed` (now the set-ups written).
+The console pair (raset=4 against raset=1, di3 / tt) checks the speed: the walk's set-up time and the `vu1:` P1 / P4
+set-up runs on the translation should be gone.
