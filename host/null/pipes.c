@@ -1652,6 +1652,13 @@ void kh1_pipes_strip(u32 prim, const u32 *d, u32 n, u32 nq) {
  * the pppgpu line's */
 int kh1_pipes_pppgpu = 1;
 u32 kh1_pipes_pg_runs, kh1_pipes_pg_prims, kh1_pipes_pg_chk_n, kh1_pipes_pg_chk_state, kh1_pipes_pg_chk_bytes;
+/* #325 (dmawalk.c w_grec, config gifrec=): the same run hooks while the GS worker decodes the GS path's blocks with no
+ * IMAGE data (kh1_pipes_grec_begin / _end, below).  pg_gr: 0 the hooks are w_ppp's (pppgpu), 1 w_grec's, 2 w_grec's in
+ * gifrec's check mode.  In w_grec's runs the chunks are gsconv's own (gc_prim_chunk, gc_strip_chunk: the bytes the
+ * primitive ops carried), not PPP's makers (pppsprconv, pppconv); the runs and check counts are gifrec's */
+static int pg_gr;
+u32 kh1_pipes_gr_runs, kh1_pipes_gr_prims, kh1_pipes_gr_chk[3]; /* check mode: looked at, put or looked up, bytes */
+#define PG_CHK (pg_gr ? pg_gr == 2 : kh1_pipes_pppgpu == 2)
 #define PG_QW 4096
 static u32 pg_buf[PG_QW * 4], pg_chk[GC_STRIP_QW * 4];
 static int pg_kind, pg_strips; /* the open run: 0 none, 1 primitives (r_prim_c), 2 strips (r_strip_c) */
@@ -1664,8 +1671,13 @@ static void pg_flush(void) {
     a[1] = pg_n;
     kh1_recq_put(pg_kind == 1 ? r_prim_c : r_strip_c, a, 2, pg_buf, pg_qw);
     pg_kind = 0;
-    kh1_pipes_pg_runs++;
-    kh1_pipes_pg_prims += pg_cnt;
+    if (pg_gr) {
+        kh1_pipes_gr_runs++;
+        kh1_pipes_gr_prims += pg_cnt;
+    } else {
+        kh1_pipes_pg_runs++;
+        kh1_pipes_pg_prims += pg_cnt;
+    }
     pg_qw = pg_cnt = 0;
 }
 /* the run goes on: prim_state would do nothing (pipes' last state is this one, no lookup waits) and the chunk fits */
@@ -1690,6 +1702,11 @@ static void pg_open(int kind, u32 prim, u32 n) {
 static void pg_check_state(u32 prim) {
     u32 pos = kh1_recq_pos(), tn = kh1_pipes_tex_n;
     prim_state(prim);
+    if (pg_gr) {
+        kh1_pipes_gr_chk[0]++;
+        kh1_pipes_gr_chk[1] += kh1_recq_pos() != pos || kh1_pipes_tex_n != tn;
+        return;
+    }
     kh1_pipes_pg_chk_n++;
     if (kh1_recq_pos() != pos || kh1_pipes_tex_n != tn) kh1_pipes_pg_chk_state++;
 }
@@ -1701,12 +1718,12 @@ static void pg_prim_hook(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
         kh1_pipes_prim(prim, v, n, state);
         return;
     }
-    if (kh1_pipes_pppgpu == 2 && pg_joins(1, prim, n, need)) pg_check_state(prim); /* (a put there closed the run) */
+    if (PG_CHK && pg_joins(1, prim, n, need)) pg_check_state(prim); /* (a put there closed the run) */
     if (!pg_joins(1, prim, n, need)) pg_open(1, prim, n);
     if (pp) pp_mark(-1);
     timed = kh1_vu1_clock && !(++gc_seq & 7);
     if (timed) t0 = kh1_vu1_clock();
-    if (kh1_pipes_pppsprconv && (prim & 7) == 6 && n == 2) { /* issue 229 */
+    if (kh1_pipes_pppsprconv && !pg_gr && (prim & 7) == 6 && n == 2) { /* issue 229 */
         nq = ps_chunk(&pg_vc, prim, v, pg_buf + pg_qw * 4);
         if (kh1_pipes_pppsprconv == 2) { /* (check mode: gc_prim_chunk's bytes, both timed on this sprite) */
             u32 p0 = kh1_pipes_gc_prims, s0 = kh1_pipes_gc_short, c0 = 0, c1 = 0, c2 = 0;
@@ -1726,12 +1743,14 @@ static void pg_prim_hook(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
     } else
         nq = gc_prim_chunk(&pg_vc, prim, v, n, pg_buf + pg_qw * 4);
     if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
-    if (kh1_pipes_pppgpu == 2) { /* (check mode: the chunk again, with a context of its own) */
+    if (PG_CHK) { /* (check mode: the chunk again, with a context of its own) */
         KH1VertCtx vc;
         u32 p0 = kh1_pipes_gc_prims, s0 = kh1_pipes_gc_short;
         gc_ctx(&vc, prim);
-        if (gc_prim_chunk(&vc, prim, v, n, pg_chk) != nq || memcmp(pg_chk, pg_buf + pg_qw * 4, nq * 16))
-            kh1_pipes_pg_chk_bytes++;
+        if (gc_prim_chunk(&vc, prim, v, n, pg_chk) != nq || memcmp(pg_chk, pg_buf + pg_qw * 4, nq * 16)) {
+            if (pg_gr) kh1_pipes_gr_chk[2]++;
+            else kh1_pipes_pg_chk_bytes++;
+        }
         kh1_pipes_gc_prims = p0;
         kh1_pipes_gc_short = s0;
     }
@@ -1747,16 +1766,16 @@ static void pg_strip_hook(u32 prim, const u32 *d, u32 n, u32 nq) {
         kh1_pipes_strip(prim, d, n, nq);
         return;
     }
-    if (kh1_pipes_pppgpu == 2 && pg_joins(2, prim, n, need)) pg_check_state(prim); /* (a put there closed the run) */
+    if (PG_CHK && pg_joins(2, prim, n, need)) pg_check_state(prim); /* (a put there closed the run) */
     if (!pg_joins(2, prim, n, need)) pg_open(2, prim, n);
     if (pp) pp_mark(-1);
     timed = kh1_vu1_clock && !(++gc_seq & 7);
     if (timed) t0 = kh1_vu1_clock();
-    if (kh1_pipes_pppconv == 2 && kh1_vu1_clock) t0 = kh1_vu1_clock(), timed = 2;
-    k = kh1_pipes_pppconv ? pc_strip_chunk(&pg_vc, prim, d, n, pg_buf + pg_qw * 4)
+    if (kh1_pipes_pppconv == 2 && !pg_gr && kh1_vu1_clock) t0 = kh1_vu1_clock(), timed = 2;
+    k = kh1_pipes_pppconv && !pg_gr ? pc_strip_chunk(&pg_vc, prim, d, n, pg_buf + pg_qw * 4)
                           : gc_strip_chunk(&pg_vc, prim, d, n, pg_buf + pg_qw * 4);
     if (timed == 1) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
-    if (kh1_pipes_pppconv == 2) { /* (issue 244's check mode: gc_strip_chunk's bytes; both makers timed) */
+    if (kh1_pipes_pppconv == 2 && !pg_gr) { /* (issue 244's check mode: gc_strip_chunk's bytes; both makers timed) */
         u32 s0 = kh1_pipes_gc_strips, t1 = kh1_pipes_gc_tris, t2 = 0, kk;
         kh1_pipes_pc_chk_n++;
         if (timed == 2) {
@@ -1769,12 +1788,14 @@ static void pg_strip_hook(u32 prim, const u32 *d, u32 n, u32 nq) {
         kh1_pipes_gc_strips = s0;
         kh1_pipes_gc_tris = t1;
     }
-    if (kh1_pipes_pppgpu == 2) {
+    if (PG_CHK) {
         KH1VertCtx vc;
         u32 s0 = kh1_pipes_gc_strips, t1 = kh1_pipes_gc_tris;
         gc_ctx(&vc, prim);
-        if (gc_strip_chunk(&vc, prim, d, n, pg_chk) != k || memcmp(pg_chk, pg_buf + pg_qw * 4, k * 16))
-            kh1_pipes_pg_chk_bytes++;
+        if (gc_strip_chunk(&vc, prim, d, n, pg_chk) != k || memcmp(pg_chk, pg_buf + pg_qw * 4, k * 16)) {
+            if (pg_gr) kh1_pipes_gr_chk[2]++;
+            else kh1_pipes_pg_chk_bytes++;
+        }
         kh1_pipes_gc_strips = s0;
         kh1_pipes_gc_tris = t1;
     }
@@ -1977,6 +1998,24 @@ void kh1_pipes_ppp_end(void) {
     if (pg_strips) kh1_gs_strip_hook = kh1_pipes_strip;
     kh1_gs_strip1_hook = 0;
     kh1_gs_strip1_chk = 0;
+}
+/* #325 (dmawalk.c w_grec; config gifrec=): w_grec's start and end, 1 when the hooks are the runs' for it.  The same
+ * conditions as pppgpu's (a recorder, gsconv, the hooks this file's own), not pppgpu's switch; no quad pass (pppquad is
+ * PPP's packets'); check: gifrec=2 */
+int kh1_pipes_grec_begin(int check) {
+    if (!rec || !gc_on || kh1_gs_prim_hook != kh1_pipes_prim || (kh1_gs_strip_hook && kh1_gs_strip_hook != kh1_pipes_strip))
+        return 0;
+    pg_strips = kh1_gs_strip_hook != 0;
+    pg_gr = check ? 2 : 1;
+    kh1_gs_prim_hook = pg_prim_hook;
+    if (pg_strips) kh1_gs_strip_hook = pg_strip_hook;
+    return 1;
+}
+void kh1_pipes_grec_end(void) {
+    pg_flush();
+    kh1_gs_prim_hook = kh1_pipes_prim;
+    if (pg_strips) kh1_gs_strip_hook = kh1_pipes_strip;
+    pg_gr = 0;
 }
 
 /* The native renderer (include/platform/natdraw.h, docs/native-renderer.md): a VU1 run's payload (host/port/vu1_draw.h)
