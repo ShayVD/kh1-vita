@@ -9,26 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 329,
-      "attempt": 1,
-      "agent": "a958571e06bdb5415",
-      "branch": "feat/329-drop-the-frame-copy-kh1-pipes-snap-when",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-329",
-      "target": "vita",
-      "files": [
-        "host/null/pipes.c",
-        "host/null/gsmem.c",
-        "host/vita/main.c",
-        "host/vita/keys/",
-        "docs/gs-frame-op.md"
-      ],
-      "started_at": "2026-11-25T07:11:46Z",
-      "last_commit_at": "2026-11-25T07:11:46Z",
-      "reported": false
-    }
-  ],
+  "workers": [],
   "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
   "hardware_runs": [
     {
@@ -440,6 +421,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "date": "2026-11-25",
       "what": "batch 75 (#319, #349) held: dc-library-shadow-chains gs.snap.pages 9.500 -> 9.848 (+3.7 %), reproducible on two runs of batch 75 VPK and with gumcall=1; batch 74 VPK rerun with today runner still 9.500, so a build difference, not runner or noise. #319 diff is Gummi-only; cause not found. Every other counter same, 10 routes pass. Asked the owner whether to merge as a trade (#329 snapoff reworks the frame copy pages). Owner 2026-11-25: merge as a trade; follow-up #351.",
       "state": "decided"
+    },
+    {
+      "at": "2026-11-25T11:05Z",
+      "decision": "Owner: yes, run runtime/hw-0.8.287/run.sh (10 runs, VPK 0.8.287)"
     }
   ],
   "attempts": {
@@ -460,10 +445,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "target": "vita",
     "since": "2026-11-25T09:30:04Z",
     "commit": "e318bfbc55e9c65817123b5b6a874d8b8e1493a0",
-    "step": "hand over: 0.8.287 script shown, waiting for the owner's yes"
+    "step": "run"
   },
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 76,
+    "lane": 7,
+    "branch": "batch/76",
+    "base": "bca59b9d8af9c29ab9887899866aada48c1a31d6",
+    "issues": [
+      329
+    ],
+    "merges": [
+      "04a648f3871fc8dd9dde4e3b8d1b8d757d77f704"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
