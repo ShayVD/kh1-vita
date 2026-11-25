@@ -192,6 +192,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "result": "10/10 rc=0; hardware-queue A/Bs #311 #313 #328 no console gain (defaults kept), #322 not reached (ab0e0 0 on console); tt event hitch filed #345",
       "owner": "vita free for testing / Yes, run it",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.284"
+    },
+    {
+      "target": "vita",
+      "date": "2026-11-25",
+      "vpk": "0.8.287 (batch 75 e77ce1b8, develop c8d494be)",
+      "sha1": "3d9b70cd",
+      "eboot_sha1": "ed725521",
+      "commit": "c8d494be",
+      "fps": {
+        "gummi-flight": 21.2,
+        "tt-first-district-event": 26.7,
+        "tt-first-district-walk": 29.4,
+        "di3-day-end-cutscene": 29.8,
+        "tt2-second-district-fight": 29.9
+      },
+      "result": "10/10 rc=0; #319 #316 #322 no console gain (defaults kept); #293 shots on the Vita, not fetched",
+      "owner": "Yes, run it",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.287"
     }
   ],
   "perf_candidates": [
@@ -200,9 +218,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "ab0e0 native (vu0rnat bit 0x01)",
       "ab": "Dive fight (or dj fight), vu0rnatab=1 vu0rtime=1, or vu0rnat=0x151 vs 0x150",
       "read": "game thread ms a window, vu0r builder time, pictures/s",
-      "status": "queued",
+      "status": "no-gain",
       "needs": "hardware",
-      "note": "0.8.284 session: ab0e0 drew 0 primitives in tt/di3/dj/dc on console; needs Dive or tt2"
+      "note": "0.8.284 session: ab0e0 drew 0 primitives in tt/di3/dj/dc on console; needs Dive or tt2 0.8.287 session 2026-11-25: within spread, default kept (runtime/hw-0.8.287/RESULTS.md)."
     },
     {
       "issue": 311,
@@ -236,16 +254,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "raset=4 renderer A set-ups written at send",
       "ab": "di3 cutscene and tt event, raset=4 vs 1",
       "read": "game thread ms a window, gs worker ms, pictures/s",
-      "status": "queued",
-      "needs": "hardware"
+      "status": "no-gain",
+      "needs": "hardware",
+      "note": "0.8.287 session 2026-11-25: within spread, default kept (runtime/hw-0.8.287/RESULTS.md)."
     },
     {
       "issue": 319,
       "what": "gumcall=3 Gummi read and draw at the call",
       "ab": "gummi flight, gumcall=3 vs 1 (needs #293's route and the reader widened)",
       "read": "game thread ms a window, pictures/s",
-      "status": "queued",
-      "needs": "hardware"
+      "status": "no-gain",
+      "needs": "hardware",
+      "note": "0.8.287 session 2026-11-25: within spread, default kept (runtime/hw-0.8.287/RESULTS.md)."
     }
   ],
   "owner_decisions": [
@@ -441,12 +461,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": {
-    "target": "vita",
-    "since": "2026-11-25T09:30:04Z",
-    "commit": "e318bfbc55e9c65817123b5b6a874d8b8e1493a0",
-    "step": "run"
-  },
+  "hardware_pending": null,
   "job": null,
   "batch": {
     "n": 76,
