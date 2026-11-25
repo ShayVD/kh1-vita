@@ -27,7 +27,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys.h"
       ],
       "started_at": "2026-11-25T12:31:44Z",
-      "last_commit_at": "2026-11-25T12:31:44Z",
+      "last_commit_at": "2026-11-25T12:43:14Z",
       "reported": false
     }
   ],
@@ -575,7 +575,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "feat/autopilot-phase7-batches71-74",
       "commit": "6627a6bd",
       "pr": 350,
-      "merged_at": null
+      "merged_at": "2026-11-25T11:18:26Z"
     }
   ]
 }
