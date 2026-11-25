@@ -265,3 +265,86 @@ int kh1_keys_gpu(char *line, char *v) {
     else return 0;
     return 1;
 }
+
+/* The watchdog's lines of these keys (#342): host/vita/main.c's watchdog calls kh1_keys_gpu_log_window(PART)
+ * every 2 s at the place each part had there, so the log keeps its order; a new line goes in its part */
+void kh1_keys_gpu_log_window(int part) {
+    switch (part) {
+    case 1:
+        if (kh1_vita_picgaps) { /* 2026-11-14 (the user's stutters): the gaps between pictures since the last line
+                                 * (display.c); 2026-11-16: picgaps=1 */
+            extern volatile u32 kh1_vita_gap_n[4], kh1_vita_gap_max_us;
+            vlog("kh1-vita: picture gaps: %u over 50 ms, %u over 83, %u over 133, %u over 250; the longest %u ms\n",
+                 kh1_vita_gap_n[0], kh1_vita_gap_n[1], kh1_vita_gap_n[2], kh1_vita_gap_n[3], kh1_vita_gap_max_us / 1000);
+            kh1_vita_gap_n[0] = kh1_vita_gap_n[1] = kh1_vita_gap_n[2] = kh1_vita_gap_n[3] = 0;
+            kh1_vita_gap_max_us = 0;
+        }
+        break;
+    case 2:
+        {
+            void kh1_vita_gxm_memfree(u32 *vram, u32 *ram);
+            u32 mv, mr;
+            kh1_vita_gxm_memfree(&mv, &mr);
+            vlog("kh1-vita: vitaGL memory free: %u KiB of the GPU's (CDRAM), %u KiB of main\n", mv, mr);
+            {
+                void kh1_vita_gxm_meminfo(void);
+                kh1_vita_gxm_meminfo();
+            }
+        }
+        break;
+    case 3:
+        { /* session 150: the blocks of uploads into targets that land in a target's pixels, and those outside */
+            u32 pin = kh1_vita_pend_in, pout = kh1_vita_pend_out, pnw = kh1_vita_pend_nowait, sw = kh1_vita_scene_waits;
+            kh1_vita_pend_in -= pin;
+            kh1_vita_pend_out -= pout;
+            kh1_vita_pend_nowait -= pnw;
+            kh1_vita_scene_waits -= sw;
+            vlog("kh1-vita: uploads into targets: %u blocks in a target's pixels, %u outside; %u writes with no wait "
+                 "for the GPU; %u waits for one scene (in the gpu waits above)\n", pin, pout, pnw, sw);
+            { /* 2026-11-02: the CPU's writes of them (gxm.c pend_write) */
+                u32 us = kh1_vita_pend_us, us0 = kh1_vita_pend_us_start, full = kh1_vita_pend_full, k, r[8];
+                kh1_vita_pend_us -= us;
+                kh1_vita_pend_us_start -= us0;
+                kh1_vita_pend_full -= full;
+                for (k = 0; k < 8; k++) {
+                    r[k] = kh1_vita_pend_rt[k];
+                    kh1_vita_pend_rt[k] -= r[k];
+                }
+                vlog("kh1-vita: uploads into targets written by the CPU (pendfast=%d): %u ms (%u of it the frame's start flush, waits "
+                     "left out); blocks by target: display %u, Z as colour %u, movie %u, 3D %u, slot capture %u, "
+                     "off-screen %u, CLUT pass %u, other %u; %u whole\n", kh1_vita_pendfast, us / 1000, us0 / 1000, r[0], r[1], r[2],
+                     r[3], r[4], r[5], r[6], r[7], full);
+                { /* 0.0.9 (vitagl.c): pend_write's cost split, 1 whole block in 32 sampled */
+                    u32 n = kh1_vita_pend_smp, rd = kh1_vita_pend_smp_read_ns, wr = kh1_vita_pend_smp_write_ns, all = 0;
+                    kh1_vita_pend_smp -= n; kh1_vita_pend_smp_read_ns -= rd; kh1_vita_pend_smp_write_ns -= wr;
+                    for (k = 0; k < 8; k++) all += r[k];
+                    if (n && all)
+                        vlog("kh1-vita: pend split (%u sampled): read %u ns, convert+store %u ns a block; all of the flush %u ns a block\n",
+                             n, rd / n, wr / n, (u32)((unsigned long long)us * 1000 / all));
+                }
+            }
+        }
+        break;
+    case 4:
+        { /* 0.0.14 (vitagl.c): the time the GPU had a scene queued, from its fence */
+            extern volatile u32 kh1_vita_gpu_busy_us;
+            static u32 b0;
+            extern volatile u32 kh1_vita_gt_lumped;
+            static u32 l0;
+            vlog("kh1-vita: gpu busy: %u ms of the window with work queued (fence poll every 0.1 ms); %u scenes "
+                 "seen done together with others (their time split evenly)\n",
+                 (kh1_vita_gpu_busy_us - b0) / 1000, kh1_vita_gt_lumped - l0);
+            b0 = kh1_vita_gpu_busy_us;
+            l0 = kh1_vita_gt_lumped;
+        }
+        break;
+    case 5:
+        if (kh1_vita_fxcheap)
+            vlog("kh1-vita: fxcheap=%d (diagnostic, the picture may be wrong): the GS path's "
+                 "blended draws without%s%s%s%s; %u such programs so far\n", kh1_vita_fxcheap,
+                 kh1_vita_fxcheap & 1 ? " alpha test" : "", kh1_vita_fxcheap & 2 ? " fog" : "",
+                 kh1_vita_fxcheap & 4 ? " TEXA" : "", kh1_vita_fxcheap & 8 ? " region clamp" : "",
+                 kh1_vita_fxcheap_progs);
+        break;
+    }
+}

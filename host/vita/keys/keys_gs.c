@@ -368,3 +368,522 @@ int kh1_keys_gs(char *line, char *v) {
     else return 0;
     return 1;
 }
+
+/* The watchdog's lines of these keys (#342): host/vita/main.c's watchdog calls kh1_keys_gs_log_window(PART)
+ * every 2 s at the place each part had there, so the log keeps its order; a new line goes in its part */
+void kh1_keys_gs_log_window(int part) {
+    switch (part) {
+    case 1:
+        { /* 2026-11-14 (gsqueue.c qwake) */
+            static u32 w0[6];
+            vlog("kh1-vita: qwake=%d: a waiting producer signalled %u times by the GS worker (%u ops sent none), %u "
+                 "by the GPU thread's recording (%u), %u by the walker (%u)\n", kh1_gsq_qwake,
+                 kh1_gsq_wake_n[0]-w0[0],kh1_gsq_wake_kept[0]-w0[1],kh1_gsq_wake_n[1]-w0[2],kh1_gsq_wake_kept[1]-w0[3],
+                 kh1_gsq_wake_n[2]-w0[4],kh1_gsq_wake_kept[2]-w0[5]);
+            w0[0]=kh1_gsq_wake_n[0];w0[1]=kh1_gsq_wake_kept[0];w0[2]=kh1_gsq_wake_n[1];w0[3]=kh1_gsq_wake_kept[1];
+            w0[4]=kh1_gsq_wake_n[2];w0[5]=kh1_gsq_wake_kept[2];
+        }
+        break;
+    case 2:
+        if (kh1_cmd_jclook) { /* 2026-11-15 (road-to-30 step 10): natjc's lookups by kind (cmdbuf.c); 2026-11-16: jclook=1 */
+            extern u32 kh1_cmd_jclook_us[2], kh1_cmd_jclook_ops[2], kh1_cmd_jclook_recs[2];
+            static u32 u0[2], o0[2], r0[2];
+            vlog("kh1-vita: natjc lookups (1 in 8 timed): P0 %u ops, %u records read, %u ms; the map form %u ops, %u records, "
+                 "%u ms\n", kh1_cmd_jclook_ops[0] - o0[0], kh1_cmd_jclook_recs[0] - r0[0], (kh1_cmd_jclook_us[0] - u0[0]) / 1000,
+                 kh1_cmd_jclook_ops[1] - o0[1], kh1_cmd_jclook_recs[1] - r0[1], (kh1_cmd_jclook_us[1] - u0[1]) / 1000);
+            memcpy(u0, kh1_cmd_jclook_us, sizeof u0);
+            memcpy(o0, kh1_cmd_jclook_ops, sizeof o0);
+            memcpy(r0, kh1_cmd_jclook_recs, sizeof r0);
+        }
+        break;
+    case 3:
+        { /* 2026-11-17 (#154): natvbahead, the ring's own size, and natvbdiag's failures */
+            static u32 ao0, af0, ah0;
+            static KH1NatVbDiag dg0;
+            KH1NatVbDiag d = kh1_natvb_dg;
+            vlog("kh1-vita: natvbahead=%d: %u taken out of the lookup ahead, %u freed ahead; natvbhot=%d: %u "
+                 "allocations held (the ring too much in flight); the ring %u KiB (the arena %u KiB less natmap's "
+                 "and natobj's reserves)\n", kh1_natvb_ahead, kh1_natvb_ahead_out - ao0,
+                 kh1_natvb_ahead_freed - af0, kh1_natvb_ahead_hot, kh1_natvb_ahead_held - ah0,
+                 kh1_natvb_ring_bytes() >> 10, kh1_natvb_bytes >> 10);
+            ah0 = kh1_natvb_ahead_held;
+            ao0 = kh1_natvb_ahead_out;
+            af0 = kh1_natvb_ahead_freed;
+            if (kh1_natvb_diag) {
+                u32 nf = d.fails - dg0.fails, nw = d.walks - dg0.walks;
+                vlog("kh1-vita: natvbdiag: %u failures: asked %u B, the largest free run %u KiB (mean; the most "
+                     "ever %u KiB); %u walked: in flight %u KiB in %u entries (%u KiB of it out of the lookup), "
+                     "the head's in-flight run %u KiB (means)\n", nf,
+                     nf ? (u32)((d.ask - dg0.ask) / nf) : 0, nf ? (u32)((d.freerun - dg0.freerun) / nf >> 10) : 0,
+                     d.freerun_max >> 10, nw, nw ? (u32)((d.flight - dg0.flight) / nw >> 10) : 0,
+                     nw ? (d.flight_n - dg0.flight_n) / nw : 0,
+                     nw ? (u32)((d.flight_out - dg0.flight_out) / nw >> 10) : 0,
+                     nw ? (u32)((d.headrun - dg0.headrun) / nw >> 10) : 0);
+            }
+            dg0 = d;
+        }
+        break;
+    case 4:
+        /* 2026-11-02: cached runs joined (cmdbuf.c vb_join) and why the rest were not */
+        {
+            static u32 m0, m1, m2, m3;
+            vlog("kh1-vita: natvbmap=%d: %u cached P0 / P4 batches, %u misses, %u entries made, %u whose words "
+                 "changed\n", kh1_natvb_map, kh1_natvb0_hits - m0, kh1_natvb0_miss - m1, kh1_natvb0_made - m2,
+                 kh1_natvb0_stale - m3);
+            m0 = kh1_natvb0_hits;
+            m1 = kh1_natvb0_miss;
+            m2 = kh1_natvb0_made;
+            m3 = kh1_natvb0_stale;
+        }
+        break;
+    case 5:
+        { /* 0.0.45 (natdraw.h "P2 / P3 entries"): P2 / P3's batches from the map form's entries */
+            static u32 h3, m3, x3, n3, v3;
+            vlog("kh1-vita: natvb3=%d: %u P2 / P3 batches from entries (fog and scroll on the GPU; %u of them by "
+                 "their vertices, the box outside), %u entries made, %u found but drawn by the CPU (a vertex outside "
+                 "the z planes), %u never kept (a scroll flag past 16)\n", kh1_natvb3, kh1_natvb3_hits - h3,
+                 kh1_natvb3_vert - v3, kh1_natvb3_made - m3, kh1_natvb3_box - x3, kh1_natvb3_not - n3);
+            v3 = kh1_natvb3_vert;
+            h3 = kh1_natvb3_hits;
+            m3 = kh1_natvb3_made;
+            x3 = kh1_natvb3_box;
+            n3 = kh1_natvb3_not;
+        }
+        break;
+    case 6:
+        { /* #214 (natvbreb): the far refusals by side, and the runs joined by moving the base back */
+            static u32 rb0, ri0, fb0, fa0, fw0[4];
+            vlog("kh1-vita: natvbreb=%d: %u cached runs joined with the draw's base moved back to their "
+                 "entry (%u indices raised); far refusals: %u an entry before the draw's (off %u, a kept "
+                 "list's draw %u, bound not known %u, too far %u), %u too far after it\n",
+                 kh1_cmd_natvbreb, kh1_cmd_natvb_reb - rb0, kh1_cmd_natvb_reb_idx - ri0,
+                 kh1_cmd_natvb_far_before - fb0, kh1_cmd_natvb_far_why[0] - fw0[0],
+                 kh1_cmd_natvb_far_why[1] - fw0[1], kh1_cmd_natvb_far_why[2] - fw0[2],
+                 kh1_cmd_natvb_far_why[3] - fw0[3], kh1_cmd_natvb_far_after - fa0);
+            { /* #233: the raises by size, the largest this window, the cap's refusals */
+                extern u32 kh1_cmd_natvbrebmax, kh1_cmd_natvb_reb_hist[5], kh1_cmd_natvb_reb_top,
+                    kh1_cmd_natvb_reb_cap;
+                static u32 h0[5], cp0;
+                vlog("kh1-vita: natvbrebmax=%u: raises by indices <=256 %u, <=1024 %u, <=4096 %u, "
+                     "<=16384 %u, more %u; the largest %u; %u move-backs refused for the cap\n",
+                     kh1_cmd_natvbrebmax, kh1_cmd_natvb_reb_hist[0] - h0[0],
+                     kh1_cmd_natvb_reb_hist[1] - h0[1], kh1_cmd_natvb_reb_hist[2] - h0[2],
+                     kh1_cmd_natvb_reb_hist[3] - h0[3], kh1_cmd_natvb_reb_hist[4] - h0[4],
+                     kh1_cmd_natvb_reb_top, kh1_cmd_natvb_reb_cap - cp0);
+                memcpy(h0, kh1_cmd_natvb_reb_hist, sizeof h0);
+                cp0 = kh1_cmd_natvb_reb_cap;
+                kh1_cmd_natvb_reb_top = 0;
+            }
+            rb0 = kh1_cmd_natvb_reb;
+            ri0 = kh1_cmd_natvb_reb_idx;
+            fb0 = kh1_cmd_natvb_far_before;
+            fa0 = kh1_cmd_natvb_far_after;
+            memcpy(fw0, kh1_cmd_natvb_far_why, sizeof fw0);
+        }
+        break;
+    case 7:
+        { /* 0.0.98: exact causes of natvb_nojoin[0] */
+            static u32 q0[KH1_NATVB_BOUND_COUNT];
+            vlog("kh1-vita: natvb boundary: no-current %u, dropped %u, after upload %u, copy %u, CLUT %u, "
+                 "texture %u, other-command %u, split %u, held %u, kept-list %u, no-native-draw %u, "
+                 "ineligible-draw %u\n",
+                 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_NO_CUR] - q0[KH1_NATVB_BOUND_NO_CUR],
+                 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_DROPPED] - q0[KH1_NATVB_BOUND_DROPPED],
+                 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_UPLOAD] - q0[KH1_NATVB_BOUND_UPLOAD],
+                 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_COPY] - q0[KH1_NATVB_BOUND_COPY],
+                 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_CLUT] - q0[KH1_NATVB_BOUND_CLUT],
+                 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_TEXTURE] - q0[KH1_NATVB_BOUND_TEXTURE],
+                 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_OTHER_CMD] - q0[KH1_NATVB_BOUND_OTHER_CMD],
+                 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_SPLIT] - q0[KH1_NATVB_BOUND_SPLIT],
+                 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_HELD] - q0[KH1_NATVB_BOUND_HELD],
+                 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_KEPT] - q0[KH1_NATVB_BOUND_KEPT],
+                 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_NO_NATIVE] - q0[KH1_NATVB_BOUND_NO_NATIVE],
+                 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_INELIGIBLE] - q0[KH1_NATVB_BOUND_INELIGIBLE]);
+            memcpy(q0, kh1_cmd_natvb_boundary, sizeof q0);
+        }
+        { /* 0.0.99: classify the dominant CLUT boundary */
+            static u32 q0[KH1_NATVB_CLUT_COUNT];
+            vlog("kh1-vita: natvb CLUT boundary: no-op %u, CPU fill %u, target readback %u; same slot %u, "
+                 "changed slot %u; single command %u, redundant no-op %u, otherwise state-compatible %u\n",
+                 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_NOOP] - q0[KH1_NATVB_CLUT_NOOP],
+                 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_CPU_FILL] - q0[KH1_NATVB_CLUT_CPU_FILL],
+                 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_READBACK] - q0[KH1_NATVB_CLUT_READBACK],
+                 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_SAME_SLOT] - q0[KH1_NATVB_CLUT_SAME_SLOT],
+                 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_CHANGED_SLOT] - q0[KH1_NATVB_CLUT_CHANGED_SLOT],
+                 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_SINGLE] - q0[KH1_NATVB_CLUT_SINGLE],
+                 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_REDUNDANT] - q0[KH1_NATVB_CLUT_REDUNDANT],
+                 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_STATE_COMPAT] - q0[KH1_NATVB_CLUT_STATE_COMPAT]);
+            memcpy(q0, kh1_cmd_natvb_clut, sizeof q0);
+        }
+        { /* 0.0.100: classify kept-list boundaries by producer */
+            static u32 q0[KH1_NATVB_KEEP_COUNT];
+            vlog("kh1-vita: natvb kept boundary: natbjk %u, natjc %u, natjcb %u, unknown %u; "
+                 "otherwise state-compatible %u / %u / %u / %u\n",
+                 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_BJK] - q0[KH1_NATVB_KEEP_BJK],
+                 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_JC] - q0[KH1_NATVB_KEEP_JC],
+                 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_JCB] - q0[KH1_NATVB_KEEP_JCB],
+                 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_UNKNOWN] - q0[KH1_NATVB_KEEP_UNKNOWN],
+                 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_BJK_COMPAT] - q0[KH1_NATVB_KEEP_BJK_COMPAT],
+                 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_JC_COMPAT] - q0[KH1_NATVB_KEEP_JC_COMPAT],
+                 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_JCB_COMPAT] - q0[KH1_NATVB_KEEP_JCB_COMPAT],
+                 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_UNKNOWN_COMPAT] - q0[KH1_NATVB_KEEP_UNKNOWN_COMPAT]);
+            memcpy(q0, kh1_cmd_natvb_keep, sizeof q0);
+        }
+        { /* 0.0.101: compatible natjc kept lists extended through the frame ring */
+            static u32 l0, b0, j0, n0;
+            vlog("kh1-vita: natjcext=%d: %u kept lists materialized (%u KiB copied), %u following runs "
+                 "joined, %u left kept for unavailable bytes or ring room\n", kh1_cmd_natjcext,
+                 kh1_cmd_natjcext_lists - l0, (kh1_cmd_natjcext_bytes - b0) >> 10,
+                 kh1_cmd_natjcext_joins - j0, kh1_cmd_natjcext_noroom - n0);
+            l0 = kh1_cmd_natjcext_lists;
+            b0 = kh1_cmd_natjcext_bytes;
+            j0 = kh1_cmd_natjcext_joins;
+            n0 = kh1_cmd_natjcext_noroom;
+        }
+        break;
+    case 8:
+        { /* 0.0.54 (natdraw.c vb_mirror): the joins' index lists read from the cached copy */
+            extern u32 kh1_cmd_natvb_ixm;
+            static u32 x0;
+            vlog("kh1-vita: natvbixm=%d: %u index lists widened from the cached copy (%s)\n", kh1_natvb_mirror,
+                 kh1_cmd_natvb_ixm - x0, kh1_natvb_ixm ? "allocated" : "not allocated: from GPU memory");
+            x0 = kh1_cmd_natvb_ixm;
+        }
+        { /* 0.0.55 (cmdbuf.c natjc): the map ops drawn from their kept joined lists */
+            static u32 o0, h0, m0, s0, n0, r0, b0, ah0, af0;
+            {
+                static u32 h, m, r;
+                u32 a = kh1_cmd_jcplan_hits, b = kh1_cmd_jcplan_misses, c = kh1_cmd_jcplan_records;
+                vlog("kh1-vita: natjcplan=%d: %u descriptor hits, %u lookup misses, %u record hashes avoided\n",
+                     kh1_cmd_jcplan, a - h, b - m, c - r);
+                h = a; m = b; r = c;
+            }
+            if (kh1_cmd_drawstat) { /* 2026-11-12: drawstat.c */
+                char t[2048];
+                kh1_cmd_drawstat_line(t);
+                vlog("kh1-vita: %s\n", t);
+            }
+            vlog("kh1-vita: natjc=%d: %u map ops, %u from kept lists (%u runs with no join), %u lists made, %u "
+                 "dropped (an entry they name freed), %u no room; %u KiB of %u in use, %u entries; check mode "
+                 "%u differing; natjcworld=%d: %u resets, %u ops waited for one; natjcahead=%d: %u taken out "
+                 "of the lookup ahead, %u freed ahead\n", kh1_cmd_natjc,
+                 kh1_cmd_natjc_ops - o0, kh1_cmd_natjc_hits - h0,
+                 kh1_cmd_natjc_runs - r0, kh1_cmd_natjc_made - m0, kh1_cmd_natjc_stale - s0,
+                 kh1_cmd_natjc_noroom - n0, kh1_cmd_natjc_used >> 10, kh1_natjc_bytes >> 10,
+                 kh1_cmd_natjc_entries, kh1_cmd_natjc_bad - b0, kh1_cmd_natjcworld, kh1_cmd_natjc_resets,
+                 kh1_cmd_natjc_waits, kh1_cmd_natjcahead, kh1_cmd_natjc_ahead - ah0,
+                 kh1_cmd_natjc_aheadfreed - af0);
+            ah0 = kh1_cmd_natjc_ahead;
+            af0 = kh1_cmd_natjc_aheadfreed;
+            o0 = kh1_cmd_natjc_ops;
+            { /* 0.0.63 (cmdbuf.c natjcb) */
+                static u32 bh0, br0, bm0, bd0, bs0, bb0, bn0;
+                vlog("kh1-vita: natjcb=%d: %u joined draws from kept lists (%u runs, no index written), %u "
+                     "lists kept, %u diverged, %u stopped short, %u lost for ring room; check mode %u "
+                     "differing\n", kh1_cmd_natjcb, kh1_cmd_natjcb_hits - bh0, kh1_cmd_natjcb_runs - br0,
+                     kh1_cmd_natjcb_made - bm0, kh1_cmd_natjcb_diverged - bd0, kh1_cmd_natjcb_short - bs0,
+                     kh1_cmd_natjcb_noroom - bn0, kh1_cmd_natjcb_bad - bb0);
+                bh0 = kh1_cmd_natjcb_hits;
+                br0 = kh1_cmd_natjcb_runs;
+                bm0 = kh1_cmd_natjcb_made;
+                bd0 = kh1_cmd_natjcb_diverged;
+                bs0 = kh1_cmd_natjcb_short;
+                bb0 = kh1_cmd_natjcb_bad;
+                bn0 = kh1_cmd_natjcb_noroom;
+            }
+            h0 = kh1_cmd_natjc_hits;
+            m0 = kh1_cmd_natjc_made;
+            s0 = kh1_cmd_natjc_stale;
+            n0 = kh1_cmd_natjc_noroom;
+            r0 = kh1_cmd_natjc_runs;
+            b0 = kh1_cmd_natjc_bad;
+        }
+        break;
+    case 9:
+        if (kh1_cmd_natvbcheck)
+            vlog("kh1-vita: natvbcheck=1: %u indices checked so far, %u outside their run's matrices; %u bad "
+                 "in joined draws as drawn; %u lit runs' matrices checked in their draws, %u differ\n",
+                 kh1_cmd_natvb_checked, kh1_cmd_natvb_bad, kh1_cmd_natvb_gxmbad, kh1_cmd_natvb_mchecked,
+                 kh1_cmd_natvb_mbad);
+        break;
+    case 10:
+        { /* #197 (docs/tt-room10-walks.md "F3 made"): natvbjoin's "another state" by test, the Gummi's runs */
+            static u32 st0[4], gs0[4], gn0[4], gj0, gh0[4], gk0[5];
+            extern u32 kh1_cmd_natvb_gkeyw[5];
+            if (kh1_cmd_natvb_gjoins != gj0 || kh1_natgumhome_n[0] + kh1_natgumhome_n[1] != gh0[0] + gh0[1])
+                vlog("kh1-vita: natvbjoin the Gummi's key refusals by part: pipelines %u, uniforms %u, sampler %u, "
+                     "TEX0 %u, target or scissor %u\n", kh1_cmd_natvb_gkeyw[0] - gk0[0],
+                     kh1_cmd_natvb_gkeyw[1] - gk0[1], kh1_cmd_natvb_gkeyw[2] - gk0[2],
+                     kh1_cmd_natvb_gkeyw[3] - gk0[3], kh1_cmd_natvb_gkeyw[4] - gk0[4]);
+            memcpy(gk0, kh1_cmd_natvb_gkeyw, sizeof gk0);
+            if (kh1_cmd_natvb_gjoins != gj0 || kh1_natgumhome_n[0] + kh1_natgumhome_n[1] != gh0[0] + gh0[1])
+                vlog("kh1-vita: natvbjoin another state by test: cull %u, vertex form %u, texture or palette slot "
+                     "%u, key %u; of the Gummi's runs: %u joined, not joined %u after another command, %u another "
+                     "state (cull %u, vertex form %u, slot %u, key %u), %u a home before the draw's matrices' "
+                     "end, %u no room; gumhome=%d: hits at home 0 %u, at a home past 0 %u, copies "
+                     "made %u, not made (no room) %u\n",
+                     kh1_cmd_natvb_state[0] - st0[0], kh1_cmd_natvb_state[1] - st0[1],
+                     kh1_cmd_natvb_state[2] - st0[2], kh1_cmd_natvb_state[3] - st0[3], kh1_cmd_natvb_gjoins - gj0,
+                     kh1_cmd_natvb_gnojoin[0] - gn0[0], kh1_cmd_natvb_gnojoin[1] - gn0[1],
+                     kh1_cmd_natvb_gstate[0] - gs0[0], kh1_cmd_natvb_gstate[1] - gs0[1],
+                     kh1_cmd_natvb_gstate[2] - gs0[2], kh1_cmd_natvb_gstate[3] - gs0[3],
+                     kh1_cmd_natvb_gnojoin[2] - gn0[2], kh1_cmd_natvb_gnojoin[3] - gn0[3], kh1_natgumhome,
+                     kh1_natgumhome_n[0] - gh0[0], kh1_natgumhome_n[1] - gh0[1],
+                     kh1_natgumhome_n[2] - gh0[2], kh1_natgumhome_n[3] - gh0[3]);
+            memcpy(st0, kh1_cmd_natvb_state, sizeof st0);
+            memcpy(gs0, kh1_cmd_natvb_gstate, sizeof gs0);
+            memcpy(gn0, kh1_cmd_natvb_gnojoin, sizeof gn0);
+            memcpy(gh0, kh1_natgumhome_n, sizeof gh0);
+            gj0 = kh1_cmd_natvb_gjoins;
+        }
+        break;
+    case 11:
+        { /* 2026-11-16 (cmdptr, docs/cmd-state-ptr.md): draw commands pointing at a kept record */
+            extern u32 kh1_vita_uni_slotkept;
+            static u32 cn0, ck0, cu0, cc0, cs0;
+            vlog("kh1-vita: cmdptr=%d: %u draw commands with a record of their own, %u pointing at the one "
+                 "before, %u its uniform slot too, %u widened copies; %u draws' uniforms kept by slot\n",
+                 kh1_cmd_cmdptr, kh1_cmd_cmdptr_new - cn0, kh1_cmd_cmdptr_kept - ck0,
+                 kh1_cmd_cmdptr_ukept - cu0, kh1_cmd_cmdptr_cow - cc0, kh1_vita_uni_slotkept - cs0);
+            cn0 = kh1_cmd_cmdptr_new;
+            ck0 = kh1_cmd_cmdptr_kept;
+            cu0 = kh1_cmd_cmdptr_ukept;
+            cc0 = kh1_cmd_cmdptr_cow;
+            cs0 = kh1_vita_uni_slotkept;
+        }
+        break;
+    case 12:
+        {
+            static u32 xh0, xn0;
+            vlog("kh1-vita: xjoin=%d: %u GS path primitives went on in the open draw across transfers, "
+                 "%u asked and not\n", kh1_cmd_xjoin, kh1_cmd_xjoin_hits - xh0, kh1_cmd_xjoin_no - xn0);
+            xh0 = kh1_cmd_xjoin_hits;
+            xn0 = kh1_cmd_xjoin_no;
+        }
+        { /* 2026-11-16 (cmdbuf.h shcopy): captures copied, frames copied in, and why the others were not */
+            static u32 sc0, sf0, sw0[KH1_SHCOPY_WHYS];
+            u32 w, n = 0;
+            char wl[160];
+            wl[0] = 0;
+            for (w = 1; w < KH1_SHCOPY_WHYS; w++) {
+                if (kh1_cmd_shcopy_whyn[w] != sw0[w] && n < 6) {
+                    snprintf(wl + strlen(wl), sizeof wl - strlen(wl), " %u x%u", w, kh1_cmd_shcopy_whyn[w] - sw0[w]);
+                    n++;
+                }
+                sw0[w] = kh1_cmd_shcopy_whyn[w];
+            }
+            vlog("kh1-vita: shcopy=%d: %u captures copied in %u frames; frames left alone by check:%s\n", kh1_cmd_shcopy,
+                 kh1_cmd_shcopy_n - sc0, kh1_cmd_shcopy_frames - sf0, n ? wl : " none");
+            sc0 = kh1_cmd_shcopy_n;
+            sf0 = kh1_cmd_shcopy_frames;
+        }
+        break;
+    case 13:
+        { /* stage 7: local copies with only their own waiting blocks copied in (gsmem.c, lzcopy=) */
+            static u32 lzc0;
+            static u32 cpn0, cpp0, cpf0, cpu0, cpb0;
+            vlog("kh1-vita: lzcopy=%d: %u local copies with only their own blocks copied in; cpfast=%d: %u local "
+                 "copies (%u K pixels), %u by their address tables, %u ms; cpblk=%d: %u by whole blocks\n", kh1_gsmem_lzcopy,
+                 kh1_gsmem_lzcopy_n - lzc0, kh1_gsmem_cpfast, kh1_gsmem_cp_n - cpn0,
+                 (kh1_gsmem_cp_px - cpp0) >> 10, kh1_gsmem_cp_fast - cpf0, (kh1_gsmem_cp_us - cpu0) / 1000,
+                 kh1_gsmem_cpblk, kh1_gsmem_cp_blk - cpb0);
+            cpb0 = kh1_gsmem_cp_blk;
+            lzc0 = kh1_gsmem_lzcopy_n;
+            cpn0 = kh1_gsmem_cp_n;
+            cpp0 = kh1_gsmem_cp_px;
+            cpf0 = kh1_gsmem_cp_fast;
+            cpu0 = kh1_gsmem_cp_us;
+        }
+        { /* 2026-11-10 (stage 4): uploads bound to their source (gsmem.c texsrc), check mode */
+            extern u32 kh1_pipes_tsc_n, kh1_pipes_tsc_bad, kh1_dma_img_src_qw, kh1_dma_img_src_us;
+            extern u32 kh1_gsmem_src_put_us;
+            static u32 sb0, sr0, sk0, ss0, sm0, sd0, sq0, su0, tn0, tb0, sp0;
+            vlog("kh1-vita: texsrc=%d: %u uploads bound to their source (%u KiB in %u ms), %u of them "
+                 "the same binding again; %u blocks stored from a source when read (~%u ms; %u sources "
+                 "changed by then); %u textures decoded from a source; check: %u textures, %u differ\n",
+                 kh1_gsmem_texsrc, kh1_gsmem_src_binds + kh1_gsmem_src_repeats - sb0 - sr0,
+                 (kh1_dma_img_src_qw - sq0) / 64, (kh1_dma_img_src_us - su0) / 1000,
+                 kh1_gsmem_src_repeats - sr0, kh1_gsmem_src_stored - ss0,
+                 (kh1_gsmem_src_put_us - sp0) / 1000, kh1_gsmem_src_moved - sm0,
+                 kh1_gsmem_src_reads - sd0, kh1_pipes_tsc_n - tn0, kh1_pipes_tsc_bad - tb0);
+            sb0 = kh1_gsmem_src_binds;
+            sr0 = kh1_gsmem_src_repeats;
+            sk0 = kh1_gsmem_src_blocks;
+            ss0 = kh1_gsmem_src_stored;
+            sm0 = kh1_gsmem_src_moved;
+            sd0 = kh1_gsmem_src_reads;
+            sq0 = kh1_dma_img_src_qw;
+            su0 = kh1_dma_img_src_us;
+            tn0 = kh1_pipes_tsc_n;
+            tb0 = kh1_pipes_tsc_bad;
+            sp0 = kh1_gsmem_src_put_us;
+            (void)sk0;
+        }
+        break;
+    case 14:
+        {
+            static u32 h0, h1, h2, h3;
+            extern u32 kh1_pipes_pal_gets, kh1_pipes_pal_noid;
+            static u32 g0, g1;
+            vlog("kh1-vita: cluthash=%d: %u CLUT loads by their blocks' hashes, %u of them found kept, "
+                 "%u blocks hashed for them; check: %u differ; %u palettes looked up in the palette "
+                 "cache (%u with no kept conversion)\n", kh1_gsmem_cluthash,
+                 kh1_gsmem_cluthash_n - h0, kh1_gsmem_cluthash_same - h1,
+                 kh1_gsmem_cluthash_blk - h2, kh1_gsmem_cluthash_bad - h3, kh1_pipes_pal_gets - g0,
+                 kh1_pipes_pal_noid - g1);
+            g0 = kh1_pipes_pal_gets;
+            g1 = kh1_pipes_pal_noid;
+            h0 = kh1_gsmem_cluthash_n;
+            h1 = kh1_gsmem_cluthash_same;
+            h2 = kh1_gsmem_cluthash_blk;
+            h3 = kh1_gsmem_cluthash_bad;
+        }
+        {
+            static u32 z0, z1, z2;
+            vlog("kh1-vita: clutlazy=%d: %u 8-bit loads left their buffer copy waiting, %u copies made "
+                 "for a reader; check: %u differ\n", kh1_gsmem_clutlazy, kh1_gsmem_clutlazy_n - z0,
+                 kh1_gsmem_clutlazy_done - z1, kh1_gsmem_clutlazy_bad - z2);
+            z0 = kh1_gsmem_clutlazy_n;
+            z1 = kh1_gsmem_clutlazy_done;
+            z2 = kh1_gsmem_clutlazy_bad;
+        }
+        {
+            static u32 k0;
+            vlog("kh1-vita: kbpages=%d: %u kept blocks passed over in pages not stored to since\n",
+                 kh1_gsmem_kbpages, kh1_gsmem_kbpages_left - k0);
+            k0 = kh1_gsmem_kbpages_left;
+        }
+        {
+            static u32 s0, s1, s2, s3, s4, s5;
+            vlog("kh1-vita: srchash=%d: %u bound blocks took their hash from the memo, %u had none; "
+                 "%u not stored under an upload from kept blocks; check: %u differ; the memo "
+                 "started again %u times; srcsig=%d: %u waiting blocks stored for a signature\n",
+                 kh1_gsmem_srchash, kh1_gsmem_srchash_hits - s0, kh1_gsmem_srchash_miss - s1,
+                 kh1_gsmem_srchash_skip - s2, kh1_gsmem_srchash_bad - s3,
+                 kh1_gsmem_srchash_resets - s4, kh1_gsmem_srcsig, kh1_gsmem_srcsig_n - s5);
+            s5 = kh1_gsmem_srcsig_n;
+            s4 = kh1_gsmem_srchash_resets;
+            s0 = kh1_gsmem_srchash_hits;
+            s1 = kh1_gsmem_srchash_miss;
+            s2 = kh1_gsmem_srchash_skip;
+            s3 = kh1_gsmem_srchash_bad;
+        }
+        break;
+    case 15:
+        { /* 0.0.37: the lookups' parts (pipes.c tex_lookup) and the page / block lists made (gsmem.c) */
+            extern u32 kh1_pipes_tex_part_us[2], kh1_gsmem_tp_built, kh1_gsmem_tb_built;
+            static u32 p0[2], tp0, tb0;
+            vlog("kh1-vita: texture lookups' parts: %u ms the pages' stamp, %u the cache's get, the rest the "
+                 "palette and the ops; %u page lists and %u block lists made\n",
+                 (kh1_pipes_tex_part_us[0] - p0[0]) / 1000, (kh1_pipes_tex_part_us[1] - p0[1]) / 1000,
+                 kh1_gsmem_tp_built - tp0, kh1_gsmem_tb_built - tb0);
+            p0[0] = kh1_pipes_tex_part_us[0];
+            p0[1] = kh1_pipes_tex_part_us[1];
+            tp0 = kh1_gsmem_tp_built;
+            tb0 = kh1_gsmem_tb_built;
+        }
+        { /* 0.0.46: the cache's get by the path that answered (texcache.c kh1_texcache_us) */
+            static u32 tp0[KH1_TEXCACHE_PATHS], dc0, dt0;
+            const KH1TexCache *tc = kh1_pipes_texcache_if();
+            u32 d[KH1_TEXCACHE_PATHS], j, dc = tc ? tc->decodes : 0, dt = tc ? tc->decoded : 0;
+            for (j = 0; j < KH1_TEXCACHE_PATHS; j++) {
+                d[j] = kh1_texcache_us[j] - tp0[j];
+                tp0[j] = kh1_texcache_us[j];
+            }
+            vlog("kh1-vita: texture cache's get by path: %u ms hinted stamp hits, %u the stamp scan, %u content "
+                 "versions, %u block signatures, %u raw words, %u decodes (0.0.49: %u of them, %u K texels)\n",
+                 d[0] / 1000, d[1] / 1000, d[2] / 1000, d[3] / 1000, d[4] / 1000, d[5] / 1000, dc - dc0,
+                 (dt - dt0) >> 10);
+            dc0 = dc;
+            dt0 = dt;
+        }
+        break;
+    case 16:
+        { /* 0.0.53: the cache's evictions and what its decodes were (texcache.c), and newlib's heap in use */
+            const KH1TexCache *tc = kh1_pipes_texcache_if();
+            static u32 eb0, es0, rd0, ch0, dc0, ix0, iv0, ic0;
+            struct mallinfo mi = mallinfo();
+            if (tc) {
+                vlog("kh1-vita: texture layouts (texslots=%u texindex=%d): %u occupied, %u peak; "
+                     "%u indexed searches, %u bucket visits, %u matching candidates, %u max chain\n",
+                     tc->capacity,kh1_texcache_indexed,tc->entries,tc->peak_entries,
+                     tc->index_searches-ix0,tc->index_visits-iv0,tc->index_candidates-ic0,tc->index_max_chain);
+                ix0=tc->index_searches;iv0=tc->index_visits;ic0=tc->index_candidates;
+                /* #190: the max chain is a maximum (texcache.c layout_find), not a count, so it cannot
+                 * be differenced like the others; reset it so each line gives this window's longest
+                 * bucket walk rather than the longest since boot. The cache itself is not const (the
+                 * accessor only hands out a read-only view); a lookup racing this store loses at most
+                 * one window's maximum. */
+                ((KH1TexCache *)tc)->index_max_chain=0;
+                { /* 2026-11-12 (texkey): lookups by the source key; all of the source path's answers */
+                    static u32 st0, sh0, sa0;
+                    vlog("kh1-vita: texkey=%d: %u lookups of one binding by its source key, %u answered; %u "
+                         "lookups answered by a source's entry in all\n", kh1_texcache_srckey,
+                         tc->srckey_tries - st0, tc->srckey_hits - sh0, tc->src_hits - sa0);
+                    st0 = tc->srckey_tries;
+                    sh0 = tc->srckey_hits;
+                    sa0 = tc->src_hits;
+                }
+                vlog("kh1-vita: texture cache (texcachemb=%u): %u K of %u K texels held; %u entries dropped for the "
+                     "budget, %u for a slot; of %u decodes %u the bytes of an entry dropped before (decoded again), "
+                     "%u a layout held with other bytes (changed), the rest new; heap %u KiB in use of %u\n",
+                     kh1_texcache_budget >> 18, tc->texels >> 10, kh1_texcache_budget >> 10,
+                     tc->evict_budget - eb0, tc->evict_slots - es0, tc->decodes - dc0, tc->redecodes - rd0,
+                     tc->changed - ch0, (u32)mi.uordblks >> 10, (u32)mi.arena >> 10);
+                { /* 2026-11-20 (texoom, texcache.c take) */
+                    static u32 em0, af0;
+                    vlog("kh1-vita: texoom=%d: %u entries dropped because an allocation failed, %u allocations "
+                         "failed; the entries hold %u KiB\n", kh1_texcache_oom, tc->evict_mem - em0,
+                         tc->alloc_fails - af0, tc->bytes >> 10);
+                    em0 = tc->evict_mem;
+                    af0 = tc->alloc_fails;
+                }
+                eb0 = tc->evict_budget;
+                es0 = tc->evict_slots;
+                rd0 = tc->redecodes;
+                ch0 = tc->changed;
+                dc0 = tc->decodes;
+            }
+        }
+        break;
+    case 17:
+        { /* the native ops by part (pipes.c kh1_pipes_nat_us) */
+            extern volatile u32 kh1_pipes_nat_us[7];
+            static u32 nu0[7];
+            u32 d[7], j;
+            for (j = 0; j < 7; j++) {
+                d[j] = kh1_pipes_nat_us[j] - nu0[j];
+                nu0[j] += d[j];
+            }
+            vlog("kh1-vita: recording's native draws: %u ms the matrices' fold, %u the triangles' listing, %u the "
+                 "records' assembly; the draws' recording: %u the joins, %u the batcher and new commands, %u the "
+                 "matrices, %u the rest\n", d[0] / 1000, d[1] / 1000, d[3] / 1000, d[4] / 1000, d[5] / 1000,
+                 d[6] / 1000, d[2] / 1000);
+        }
+        break;
+    case 18:
+        { /* 2026-11-09 (tt-perf, pipes.c kh1_pipes_op_*): the native ops by program kind */
+            extern u32 kh1_pipes_op_n[4], kh1_pipes_op_us[4];
+            static u32 n0[4], u0[4];
+            vlog("kh1-vita: native ops on the gpu thread (1 in 8 timed): P0 / P4 %u (%u ms), renderer B %u (%u ms), P13 %u "
+                 "(%u ms), other %u (%u ms)\n", kh1_pipes_op_n[0] - n0[0], (kh1_pipes_op_us[0] - u0[0]) / 1000,
+                 kh1_pipes_op_n[1] - n0[1], (kh1_pipes_op_us[1] - u0[1]) / 1000, kh1_pipes_op_n[2] - n0[2],
+                 (kh1_pipes_op_us[2] - u0[2]) / 1000, kh1_pipes_op_n[3] - n0[3], (kh1_pipes_op_us[3] - u0[3]) / 1000);
+            memcpy(n0, kh1_pipes_op_n, sizeof n0);
+            memcpy(u0, kh1_pipes_op_us, sizeof u0);
+        }
+        break;
+    case 19:
+        { /* 2026-11-06: the unchanged ones whose pages were stored to since (gsmem.c, biggen=) */
+            static u32 g0[4];
+            vlog("kh1-vita: biggen=%d: %u large uploads from kept blocks (%u blocks), %u part stores (%u of them kept)\n",
+                 kh1_gsmem_biggen, kh1_gsmem_bg_hits - g0[0], kh1_gsmem_bg_blocks - g0[1], kh1_gsmem_bg_parts - g0[2],
+                 kh1_gsmem_bg_keeps - g0[3]);
+            g0[0] = kh1_gsmem_bg_hits;
+            g0[1] = kh1_gsmem_bg_blocks;
+            g0[2] = kh1_gsmem_bg_parts;
+            g0[3] = kh1_gsmem_bg_keeps;
+        }
+        break;
+    }
+}

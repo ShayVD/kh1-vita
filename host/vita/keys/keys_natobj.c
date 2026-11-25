@@ -60,3 +60,17 @@ int kh1_keys_natobj(char *line, char *v) {
     else return 0;
     return 1;
 }
+
+/* The watchdog's lines of these keys (#342): host/vita/main.c's watchdog calls kh1_keys_natobj_log_window(PART)
+ * every 2 s at the place each part had there, so the log keeps its order; a new line goes in its part */
+void kh1_keys_natobj_log_window(int part) {
+    switch (part) {
+    case 1:
+        if (kh1_objstat)
+            vlog("kh1-vita: [O1] objstat=1: %u model draws (%u skinned), %u distinct models (%u more past the "
+                 "table), %u draws unmoved since their model's last; %u bones, %u parts, %u of them drawn\n",
+                 kh1_objstat_n[0], kh1_objstat_n[4], kh1_objstat_n[5], kh1_objstat_n[6], kh1_objstat_n[7],
+                 kh1_objstat_n[1], kh1_objstat_n[2], kh1_objstat_n[3]);
+        break;
+    }
+}

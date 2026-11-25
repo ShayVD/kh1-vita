@@ -344,3 +344,313 @@ int kh1_keys_vu(char *line, char *v) {
     else return 0;
     return 1;
 }
+
+/* The watchdog's lines of these keys (#342): host/vita/main.c's watchdog calls kh1_keys_vu_log_window(PART)
+ * every 2 s at the place each part had there, so the log keeps its order; a new line goes in its part */
+void kh1_keys_vu_log_window(int part) {
+    switch (part) {
+    case 1:
+        { /* 0.0.10: P13's time split (vu1.c start_run, sampled runs) */
+            static u32 pf0, pp0, pb0, r0, ma0, i0, q0, wr0, wf0, wq0, wu0, d0, c0;
+            if (kh1_vu1_p13_wruns != wr0)
+                vlog("kh1-vita: P13 on the GS worker (natp13w=1): %u runs parsed there in %u ms, %u failed (draw dropped), "
+                     "%u KiB of VU qwords copied for them; the game thread's side %u ms walking, %u ms copying\n",
+                     kh1_vu1_p13_wruns - wr0, (kh1_vu1_p13_w_us - wu0) / 1000, kh1_vu1_p13_wfail - wf0,
+                     (kh1_vu1_p13_wqw - wq0) / 64, (kh1_vu1_p13_dry_us - d0) / 1000, (kh1_vu1_p13_copy_us - c0) / 1000);
+            d0 = kh1_vu1_p13_dry_us;
+            c0 = kh1_vu1_p13_copy_us;
+            wr0 = kh1_vu1_p13_wruns;
+            wf0 = kh1_vu1_p13_wfail;
+            wq0 = kh1_vu1_p13_wqw;
+            wu0 = kh1_vu1_p13_w_us;
+            if (kh1_vu1_p13_flush_us != pf0 || kh1_vu1_p13_parse_us != pp0)
+                vlog("kh1-vita: P13 split: %u ms writing the held unpacks into VU memory, %u ms nd_13 (its hand-off in it); "
+                     "%u runs (parsed in %u ms of it), %u matrices, %u inverses, %u reference products\n",
+                     (kh1_vu1_p13_flush_us - pf0) / 1000, (kh1_vu1_p13_parse_us - pp0) / 1000,
+                     kh1_vu1_nd13_runs - r0, (kh1_vu1_p13_build_us - pb0) / 1000, kh1_vu1_nd13_mats - ma0, kh1_vu1_nd13_invs - i0, kh1_vu1_nd13_qs - q0);
+            r0 = kh1_vu1_nd13_runs;
+            ma0 = kh1_vu1_nd13_mats;
+            i0 = kh1_vu1_nd13_invs;
+            q0 = kh1_vu1_nd13_qs;
+            pf0 = kh1_vu1_p13_flush_us;
+            pp0 = kh1_vu1_p13_parse_us;
+            pb0 = kh1_vu1_p13_build_us;
+        }
+        { /* 2026-11-04: the Gummi engine's C0 / C1 runs as native draws (natgummi=) */
+            static u32 gn0, gf0;
+            if (kh1_vu1_nd_gum != gn0 || kh1_vu1_nd_gum_fail != gf0)
+                vlog("kh1-vita: natgummi=%d: %u C0 / C1 runs drawn natively, %u given back to the program\n", kh1_vu1_draw_gum,
+                     kh1_vu1_nd_gum - gn0, kh1_vu1_nd_gum_fail - gf0);
+            gn0 = kh1_vu1_nd_gum;
+            gf0 = kh1_vu1_nd_gum_fail;
+        }
+        { /* 2026-11-09: C3 (P103) as native draws (natgummi3=) */
+            static u32 g3n0, g3b0[4];
+            u32 i, back = 0;
+            for (i = 0; i < 4; i++) back += kh1_vu1_nd_gum3_back[i] - g3b0[i];
+            if (kh1_vu1_nd_gum3 != g3n0 || back)
+                vlog("kh1-vita: natgummi3=%d: %u C3 runs drawn natively, %u given back to the program (routines %u, counts or "
+                     "primitive %u, room %u, entry %u)\n", kh1_vu1_draw_gum3, kh1_vu1_nd_gum3 - g3n0, back,
+                     kh1_vu1_nd_gum3_back[0] - g3b0[0], kh1_vu1_nd_gum3_back[1] - g3b0[1], kh1_vu1_nd_gum3_back[2] - g3b0[2],
+                     kh1_vu1_nd_gum3_back[3] - g3b0[3]);
+            g3n0 = kh1_vu1_nd_gum3;
+            for (i = 0; i < 4; i++) g3b0[i] = kh1_vu1_nd_gum3_back[i];
+        }
+        break;
+    case 2:
+        { /* #295 part 2 (gumfast bit 16): the replayed batches' slots on their records */
+            extern u32 kh1_vu1_gm_n[7];
+            static u32 m0[7];
+            u32 md[7], q;
+            for (q = 0; q < 7; q++) md[q] = kh1_vu1_gm_n[q] - m0[q];
+            if (md[0] + md[1])
+                vlog("kh1-vita: gumfast records: %u batches found their key slot on the record (%u keyed anew), "
+                     "%u their verdict slot, %u routine slots read straight; check mode: %u compared, %u differ; "
+                     "pool full %u\n", md[0], md[1], md[2], md[3], md[4], md[5], md[6]);
+            memcpy(m0, kh1_vu1_gm_n, sizeof m0);
+        }
+        break;
+    case 3:
+        { /* 2026-11-01: natchain's reads (docs/native-plan.md "Records straight from the chain") */
+            static u32 cr0, cq0, cf0;
+            vlog("kh1-vita: natchain=%d: %u runs read from the chain (%u K qwords not unpacked into VU memory), "
+                 "%u held unpacks written late; feeds and hand-offs timed %s\n", kh1_vu1_natchain,
+                 kh1_vu1_nc_runs - cr0, (kh1_vu1_nc_qw - cq0) / 1000, kh1_vu1_nc_flushed - cf0,
+                 kh1_vu1_natchain ? "1 in 8" : "every one");
+            cr0 = kh1_vu1_nc_runs;
+            cq0 = kh1_vu1_nc_qw;
+            cf0 = kh1_vu1_nc_flushed;
+        }
+        break;
+    case 4:
+        { /* 2026-11-09 (tt-perf) */
+            extern u32 kh1_vu1_bd_us[3];
+            static u32 u0[3];
+            vlog("kh1-vita: natone's time: %u ms the staleness tests, %u ms the runs, %u ms the hand-off\n",
+                 (kh1_vu1_bd_us[0] - u0[0]) / 1000, (kh1_vu1_bd_us[1] - u0[1]) / 1000,
+                 (kh1_vu1_bd_us[2] - u0[2]) / 1000);
+            memcpy(u0, kh1_vu1_bd_us, sizeof u0);
+        }
+        { /* 2026-11-13 (rb-handover: natonekey, natonetpl; vu1.c bd_tpl_make) */
+            static u32 t0[6];
+            vlog("kh1-vita: natonekey=%d natonetpl=%d: %u chains from their template (%u of them before the "
+                 "shape test), %u templates made, %u dropped (a tag or an entry changed), %u arena resets; "
+                 "check mode: %u differed\n", kh1_vu1_bd_keyed, kh1_vu1_bd_tpl, kh1_vu1_bd_tpl_n[0] - t0[0],
+                 kh1_vu1_bd_tpl_n[1] - t0[1], kh1_vu1_bd_tpl_n[2] - t0[2], kh1_vu1_bd_tpl_n[3] - t0[3],
+                 kh1_vu1_bd_tpl_n[4] - t0[4], kh1_vu1_bd_tpl_n[5] - t0[5]);
+            memcpy(t0, kh1_vu1_bd_tpl_n, sizeof t0);
+        }
+        break;
+    case 5:
+        if (kh1_rbtime) { /* 2026-11-13 (rb-handover, vu1.h): the mesh sends by part, the refusals by why */
+            static u32 u0[KH1_RB_T], n0[KH1_RB_N];
+            u32 u[KH1_RB_T], n[KH1_RB_N], i;
+            for (i = 0; i < KH1_RB_T; i++) u[i] = kh1_rb_us[i] - u0[i];
+            for (i = 0; i < KH1_RB_N; i++) n[i] = kh1_rb_n[i] - n0[i];
+            memcpy(u0, kh1_rb_us, sizeof u0);
+            memcpy(n0, kh1_rb_n, sizeof n0);
+            vlog("kh1-vita: rbtime (us, every mesh send): all %u, tags %u, shape %u; as one: gate %u, keys %u, hash "
+                 "%u, runs %u, hand-off %u (summaries %u); refused tries %u; per packet by why (none kept / key / "
+                 "state / hash / gate / off): %u / %u / %u / %u / %u / %u; the send's end %u; from templates: %u image qwords, %u "
+                 "matrices; rbtime=2: images %u, matrices %u\n",
+                 u[KH1_RB_WALK], u[KH1_RB_TAGS], u[KH1_RB_SHAPE], u[KH1_RB_GATE], u[KH1_RB_KEY], u[KH1_RB_HASH],
+                 u[KH1_RB_RUNS], u[KH1_RB_HAND], u[KH1_RB_SUM], u[KH1_RB_FAIL], u[KH1_RB_PK], u[KH1_RB_PK + 1],
+                 u[KH1_RB_PK + 2], u[KH1_RB_PK + 3], u[KH1_RB_PK + 4], u[KH1_RB_PK + 5], u[KH1_RB_END], n[KH1_RB_QW],
+                 n[KH1_RB_QW + 1], u[KH1_RB_IMG], u[KH1_RB_MAT]);
+            vlog("kh1-vita: rbtime per packet: chains %u / %u / %u / %u / %u / %u, packets %u / %u / %u / %u / %u / "
+                 "%u; none kept: slot empty %u, another chain's %u, another length %u; key: offset %u, reset %u, "
+                 "freed %u, unmapped %u, source %u, length %u, program %u, colour %u, F %u, flags %u; state: no "
+                 "program at its entry %u, another program %u; the pass: not recorded %u, a run not a hit %u, kept "
+                 "as it was %u, kept anew over nothing %u / itself %u / another chain %u\n",
+                 n[KH1_RB_PKC], n[KH1_RB_PKC + 1], n[KH1_RB_PKC + 2], n[KH1_RB_PKC + 3], n[KH1_RB_PKC + 4],
+                 n[KH1_RB_PKC + 5], n[KH1_RB_PKP], n[KH1_RB_PKP + 1], n[KH1_RB_PKP + 2], n[KH1_RB_PKP + 3],
+                 n[KH1_RB_PKP + 4], n[KH1_RB_PKP + 5], n[KH1_RB_NONE], n[KH1_RB_NONE + 1], n[KH1_RB_NONE + 2],
+                 n[KH1_RB_KEYW], n[KH1_RB_KEYW + 1], n[KH1_RB_KEYW + 2], n[KH1_RB_KEYW + 3], n[KH1_RB_KEYW + 4],
+                 n[KH1_RB_KEYW + 5], n[KH1_RB_KEYW + 6], n[KH1_RB_KEYW + 7], n[KH1_RB_KEYW + 8], n[KH1_RB_KEYW + 9],
+                 n[KH1_RB_ST], n[KH1_RB_ST + 1], n[KH1_RB_REC], n[KH1_RB_REC + 1], n[KH1_RB_REC + 2],
+                 n[KH1_RB_REC + 3], n[KH1_RB_REC + 4], n[KH1_RB_REC + 5]);
+            if (kh1_rbtime == 2) { /* #227 (natp13hit): natone's P13 packets by part */
+                extern u32 kh1_rb13_us[4], kh1_rb13_n;
+                static u32 p0[4], pn0;
+                extern u32 kh1_vu1_s13_n[2];
+                static u32 s0[2];
+                vlog("kh1-vita: rbtime P13 packets (natp13hit bit 2 or natp13tpl): %u, owe %u us, header and stubs %u, "
+                     "matrices %u, registers %u; P13 chains' summaries %u kept, %u made\n", kh1_rb13_n - pn0,
+                     kh1_rb13_us[0] - p0[0], kh1_rb13_us[1] - p0[1], kh1_rb13_us[2] - p0[2],
+                     kh1_rb13_us[3] - p0[3], kh1_vu1_s13_n[0] - s0[0], kh1_vu1_s13_n[1] - s0[1]);
+                memcpy(s0, kh1_vu1_s13_n, sizeof s0);
+                memcpy(p0, kh1_rb13_us, sizeof p0);
+                pn0 = kh1_rb13_n;
+            }
+        }
+        break;
+    case 6:
+        { /* 2026-11-11 (natonepin, vu1.c bd_pin_skip) */
+            static u32 hd0, hs0, pb0;
+            vlog("kh1-vita: natonepin=%d: %u kept chains hashed, %u hashes left out%s; check mode: %u of "
+                 "those differed\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashdone - hd0, kh1_vu1_bd_hashskip - hs0,
+                 kh1_vu1_bd_pin == 2 ? " (would have been)" : "", kh1_vu1_bd_pinbad - pb0);
+            hd0 = kh1_vu1_bd_hashdone;
+            hs0 = kh1_vu1_bd_hashskip;
+            pb0 = kh1_vu1_bd_pinbad;
+        }
+        break;
+    case 7:
+        { /* 2026-11-06: P13's cached runs (vu1_draw.h natvb13) */
+            static u32 h13, c13, hs[6];
+            vlog("kh1-vita: natvb13=%d natvb13b5=%d: %u P13 runs from an entry (by form %u / %u / %u / five "
+                 "bones %u), %u cacheable; entries by form %u / %u / %u\n", kh1_vu1_natvb13, kh1_vu1_natvb13b5,
+                 kh1_vu1_nd13_hits - h13, kh1_vu1_nd13_hits_sk[0] - hs[0], kh1_vu1_nd13_hits_sk[1] - hs[1],
+                 kh1_vu1_nd13_hits_sk[2] - hs[2], kh1_vu1_nd13_hits_sk[KH1_NAT_SK5] - hs[KH1_NAT_SK5],
+                 kh1_vu1_nd13_cacheable - c13, kh1_natvb_sk_made[1], kh1_natvb_sk_made[2],
+                 kh1_natvb_sk_made[KH1_NAT_SK5]);
+            { /* 2026-11-12 (feat/stage6-p13): why the rest were parsed, and what went to the program */
+                static u32 w0[8], mb0[9], bk0[3];
+                vlog("kh1-vita: P13 not cached (bones %u, an index stream from before %u, stream past the held "
+                     "words %u, a matrix outside them %u, a slot's load outside %u, no held words %u, an entry "
+                     "with other words %u, no records %u); parsed by most bones 1-8+: %u %u %u %u %u %u %u %u; "
+                     "to the program: %u not the draw entry, %u the routine, %u the parse gave up\n",
+                     kh1_vu1_nd13_why[0] - w0[0], kh1_vu1_nd13_why[1] - w0[1], kh1_vu1_nd13_why[2] - w0[2],
+                     kh1_vu1_nd13_why[3] - w0[3], kh1_vu1_nd13_why[4] - w0[4], kh1_vu1_nd13_why[5] - w0[5],
+                     kh1_vu1_nd13_why[6] - w0[6], kh1_vu1_nd13_why[7] - w0[7],
+                     kh1_vu1_nd13_maxb[1] - mb0[1], kh1_vu1_nd13_maxb[2] - mb0[2], kh1_vu1_nd13_maxb[3] - mb0[3],
+                     kh1_vu1_nd13_maxb[4] - mb0[4], kh1_vu1_nd13_maxb[5] - mb0[5], kh1_vu1_nd13_maxb[6] - mb0[6],
+                     kh1_vu1_nd13_maxb[7] - mb0[7], kh1_vu1_nd13_maxb[8] - mb0[8],
+                     kh1_vu1_nd13_back[0] - bk0[0], kh1_vu1_nd13_back[1] - bk0[1], kh1_vu1_nd13_back[2] - bk0[2]);
+                memcpy(w0, kh1_vu1_nd13_why, sizeof w0);
+                memcpy(mb0, kh1_vu1_nd13_maxb, sizeof mb0);
+                memcpy(bk0, kh1_vu1_nd13_back, sizeof bk0);
+            }
+            h13 = kh1_vu1_nd13_hits;
+            c13 = kh1_vu1_nd13_cacheable;
+            memcpy(hs, kh1_vu1_nd13_hits_sk, sizeof hs);
+        }
+        break;
+    case 8:
+        { /* 2026-11-10: P0 / P4 batches across the near plane handed to the program (vu1_draw.h natp0near) */
+            static u32 nb0[2], nc0[2], nk0[2], nt0[2];
+            u32 q;
+            vlog("kh1-vita: natp0near=%d: batches across the near plane clipped P0 %u (%u triangles) P4 %u (%u), "
+                 "wholly behind it dropped P0 %u P4 %u, given to the program P0 %u P4 %u\n", kh1_vu1_nd0_near,
+                 kh1_vu1_nd0_clipped[0] - nk0[0], kh1_vu1_nd0_cliptris[0] - nt0[0], kh1_vu1_nd0_clipped[1] - nk0[1],
+                 kh1_vu1_nd0_cliptris[1] - nt0[1], kh1_vu1_nd0_cull[0] - nc0[0], kh1_vu1_nd0_cull[1] - nc0[1],
+                 kh1_vu1_nd0_back[0] - nb0[0], kh1_vu1_nd0_back[1] - nb0[1]);
+            for (q = 0; q < 2; q++) {
+                nb0[q] = kh1_vu1_nd0_back[q];
+                nc0[q] = kh1_vu1_nd0_cull[q];
+                nk0[q] = kh1_vu1_nd0_clipped[q];
+                nt0[q] = kh1_vu1_nd0_cliptris[q];
+            }
+        }
+        break;
+    case 9:
+        { /* 0.0.27: P2 / P3 as P0's payload (vu1_draw.h nd_23) and the batches handed back to the program */
+            static u32 r0[2], b0[2][2];
+            u32 q;
+            vlog("kh1-vita: natp23=%d: P2 %u batches drawn, %u handed back (a vertex outside the z planes); P3 %u "
+                 "drawn, %u handed back (z planes), %u (sphere map)\n", kh1_vu1_draw_p23, kh1_vu1_nd23_runs[0] - r0[0],
+                 kh1_vu1_nd23_back[0][0] - b0[0][0], kh1_vu1_nd23_runs[1] - r0[1], kh1_vu1_nd23_back[1][0] - b0[1][0],
+                 kh1_vu1_nd23_back[1][1] - b0[1][1]);
+            { /* 0.0.39: the near plane clipped natively (vu1_draw.h z23_clip) */
+                static u32 c0[2], t0[2];
+                vlog("kh1-vita: natp23clip=%d: P2 %u batches clipped at the near plane (%u triangles), P3 %u (%u)\n",
+                     kh1_vu1_nd23_zclip, kh1_vu1_nd23_clipped[0] - c0[0], kh1_vu1_nd23_cliptris[0] - t0[0],
+                     kh1_vu1_nd23_clipped[1] - c0[1], kh1_vu1_nd23_cliptris[1] - t0[1]);
+                for (q = 0; q < 2; q++) {
+                    c0[q] = kh1_vu1_nd23_clipped[q];
+                    t0[q] = kh1_vu1_nd23_cliptris[q];
+                }
+            }
+            { /* 2026-11-12: past the far plane, drawn natively (vu1_draw.h kh1_vu1_nd23_far) */
+                static u32 f0[2], v0[2];
+                vlog("kh1-vita: natp23far=%d: P2 %u batches drawn with a vertex past the far plane (%u vertices "
+                     "at the largest Z), P3 %u (%u)\n", kh1_vu1_nd23_far, kh1_vu1_nd23_farb[0] - f0[0],
+                     kh1_vu1_nd23_topv[0] - v0[0], kh1_vu1_nd23_farb[1] - f0[1], kh1_vu1_nd23_topv[1] - v0[1]);
+                for (q = 0; q < 2; q++) {
+                    f0[q] = kh1_vu1_nd23_farb[q];
+                    v0[q] = kh1_vu1_nd23_topv[q];
+                }
+            }
+            { /* 2026-11-13: behind the eye, drawn natively (vu1_draw.h kh1_vu1_nd23_eye) */
+                static u32 e0[2], ev0[2], eb0[2];
+                vlog("kh1-vita: natp23eye=%d: P2 %u batches drawn with a vertex behind the eye (%u vertices), "
+                     "%u handed back; P3 %u (%u), %u\n", kh1_vu1_nd23_eye, kh1_vu1_nd23_eyeb[0] - e0[0],
+                     kh1_vu1_nd23_eyev[0] - ev0[0], kh1_vu1_nd23_eyeback[0] - eb0[0],
+                     kh1_vu1_nd23_eyeb[1] - e0[1], kh1_vu1_nd23_eyev[1] - ev0[1],
+                     kh1_vu1_nd23_eyeback[1] - eb0[1]);
+                for (q = 0; q < 2; q++) {
+                    e0[q] = kh1_vu1_nd23_eyeb[q];
+                    ev0[q] = kh1_vu1_nd23_eyev[q];
+                    eb0[q] = kh1_vu1_nd23_eyeback[q];
+                }
+            }
+            { /* 2026-11-14: the near-plane fans of overlays raised (vu1_draw.h kh1_vu1_nd23_lift) */
+                extern u32 kh1_pipes_nat_fogv[2];
+                static u32 l0[2], f0[2];
+                static u32 p0;
+                vlog("kh1-vita: natp23lift=%d (1 / %u of the distance%s): near-plane fan triangles marked P2 %u, "
+                     "P3 %u; P2 / P3 ops recorded as overlays %u, others %u; vertices raised %u; depth %g + %g / w; "
+                     "natp23xy=%d: %u polygons cut at x / y so far\n",
+                     kh1_vu1_nd23_lift, kh1_nat_lift_k > 0.0f ? (u32)(1.0f / kh1_nat_lift_k + 0.5f) : 0u,
+                     kh1_nat_lift_top ? ", check mode: at the largest depth" : "",
+                     kh1_vu1_nd23_lifted[0] - l0[0], kh1_vu1_nd23_lifted[1] - l0[1], kh1_pipes_nat_fogv[1] - f0[1],
+                     kh1_pipes_nat_fogv[0] - f0[0], kh1_nat_lift_put - p0, (double)kh1_nat_lift_ab[0],
+                     (double)kh1_nat_lift_ab[1], kh1_vu1_nd23_xy, kh1_vu1_nd23_xycut[0] + kh1_vu1_nd23_xycut[1]);
+                for (q = 0; q < 2; q++) {
+                    l0[q] = kh1_vu1_nd23_lifted[q];
+                    f0[q] = kh1_pipes_nat_fogv[q];
+                }
+                p0 = kh1_nat_lift_put;
+            }
+            for (q = 0; q < 2; q++) {
+                r0[q] = kh1_vu1_nd23_runs[q];
+                b0[q][0] = kh1_vu1_nd23_back[q][0];
+                b0[q][1] = kh1_vu1_nd23_back[q][1];
+            }
+        }
+        { /* 0.0.38: P1 as P0's payload (vu1_draw.h nd_1) */
+            static u32 r1, b1;
+            static u32 pk0[9];
+            u32 pq;
+            vlog("kh1-vita: natp1=%d: P1 %u runs drawn, %u given to the program (a position's w not 1, or not a "
+                 "strip); by the tag's primitive: point %u, line %u, line strip %u, triangle %u, strip %u, fan %u, "
+                 "sprite %u, no PRE %u\n", kh1_vu1_draw_p1, kh1_vu1_nd1_runs - r1, kh1_vu1_nd1_back - b1,
+                 kh1_vu1_nd1_prim[0] - pk0[0], kh1_vu1_nd1_prim[1] - pk0[1], kh1_vu1_nd1_prim[2] - pk0[2],
+                 kh1_vu1_nd1_prim[3] - pk0[3], kh1_vu1_nd1_prim[4] - pk0[4], kh1_vu1_nd1_prim[5] - pk0[5],
+                 kh1_vu1_nd1_prim[6] - pk0[6], kh1_vu1_nd1_prim[8] - pk0[8]);
+            r1 = kh1_vu1_nd1_runs;
+            b1 = kh1_vu1_nd1_back;
+            for (pq = 0; pq < 9; pq++) pk0[pq] = kh1_vu1_nd1_prim[pq];
+        }
+        break;
+    case 10:
+        { /* 0.0.34: P12 as P11's payload (vu1_draw.h nd_12); 0.0.42: natvb12's lit entries */
+            static u32 r12, b12, h12, m12, g12, z12;
+            vlog("kh1-vita: natp12=%d natvb12=%d: P12 %u runs drawn (%u from lit entries, %u entries made, %u "
+                 "with a negative light colour parsed, %u too big to cache, at most %u loads so far), %u given to "
+                 "the program\n", kh1_vu1_draw_p12, kh1_natvb12, kh1_vu1_nd12_runs - r12, kh1_natvb12_hits - h12,
+                 kh1_natvb12_made - m12, kh1_natvb12_neg - g12, kh1_natvb12_big - z12, kh1_natvb12_bigm,
+                 kh1_vu1_nd12_back - b12);
+            z12 = kh1_natvb12_big;
+            r12 = kh1_vu1_nd12_runs;
+            b12 = kh1_vu1_nd12_back;
+            h12 = kh1_natvb12_hits;
+            m12 = kh1_natvb12_made;
+            g12 = kh1_natvb12_neg;
+        }
+        { /* 2026-11-10: P14 as P11's payload (vu1_draw.h nd_14), when any ran */
+            static u32 r14, b14, v14;
+            if (kh1_vu1_nd14_runs != r14 || kh1_vu1_nd14_back != b14)
+                vlog("kh1-vita: natp14=%d: P14 %u runs drawn (%u vertices), %u given to the program\n",
+                     kh1_vu1_draw_p14, kh1_vu1_nd14_runs - r14, kh1_vu1_nd14_verts - v14, kh1_vu1_nd14_back - b14);
+            r14 = kh1_vu1_nd14_runs;
+            b14 = kh1_vu1_nd14_back;
+            v14 = kh1_vu1_nd14_verts;
+        }
+        break;
+    case 11:
+        { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
+          vlog("kh1-vita: %s\n",coverage); }
+        break;
+    }
+}

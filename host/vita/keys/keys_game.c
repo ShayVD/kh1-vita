@@ -24,3 +24,21 @@ int kh1_keys_game(char *line, char *v) {
     else return 0;
     return 1;
 }
+
+/* The watchdog's lines of these keys (#342): host/vita/main.c's watchdog calls kh1_keys_game_log_window(PART)
+ * every 2 s at the place each part had there, so the log keeps its order; a new line goes in its part */
+void kh1_keys_game_log_window(int part) {
+    switch (part) {
+    case 1:
+        { /* 2026-11-15 (host/ovr/scenetime.c): an event's script against the clock */
+            static u32 s0[5];
+            u32 s[5], i;
+            for (i = 0; i < 5; i++) { s[i] = kh1_scene_stat[i] - s0[i]; s0[i] += s[i]; }
+            vlog("kh1-vita: scenetime=%d: %u script passes in %u steps of events (%u.%02u a step, the most %u; %u "
+                 "vblanks); over the cap: %u vblanks made up, %u left out (a load)\n", kh1_scene_time, s[1], s[0],
+                 s[0] ? s[1] / s[0] : 0, s[0] ? s[1] * 100 / s[0] % 100 : 0, kh1_scene_stat[5], s[4], s[2], s[3]);
+            kh1_scene_stat[5] = 0;
+        }
+        break;
+    }
+}

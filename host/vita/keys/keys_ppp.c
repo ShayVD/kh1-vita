@@ -76,3 +76,62 @@ int kh1_keys_ppp(char *line, char *v) {
     else return 0;
     return 1;
 }
+
+/* The watchdog's lines of these keys (#342): host/vita/main.c's watchdog calls kh1_keys_ppp_log_window(PART)
+ * every 2 s at the place each part had there, so the log keeps its order; a new line goes in its part */
+void kh1_keys_ppp_log_window(int part) {
+    switch (part) {
+    case 1:
+        { /* 2026-11-14 (ppp.c pppref) */
+            static u32 r0[5];
+            vlog("kh1-vita: pppref=%d: %u batches (%u KiB) handed over by reference, %u copied into the ring (every "
+                 "segment still waited for); check mode: %u compared, %u changed before the worker read them\n",
+                 kh1_pppref,kh1_ppp_ref_batches-r0[0],(kh1_ppp_ref_qwords-r0[1])>>6,kh1_ppp_ref_busy-r0[2],
+                 kh1_ppp_ref_checked-r0[3],kh1_ppp_ref_bad-r0[4]);
+            r0[0]=kh1_ppp_ref_batches;r0[1]=kh1_ppp_ref_qwords;r0[2]=kh1_ppp_ref_busy;r0[3]=kh1_ppp_ref_checked;
+            r0[4]=kh1_ppp_ref_bad;
+        }
+        { /* issue 186 (host/ovr/pppstep.c): the skip runs' effects stepped once a step, not 64 times */
+            static u32 f0[2];
+            vlog("kh1-vita: pppffwd=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u steps left "
+                 "out\n", kh1_ppp_ffwd, kh1_ppp_ffwd_total - f0[0], kh1_ppp_ffwd_steps - f0[1]);
+            f0[0] = kh1_ppp_ffwd_total; f0[1] = kh1_ppp_ffwd_steps;
+        }
+        { /* issue 215 (pipes.c pppgpu) */
+            static u32 g0[5];
+            vlog("kh1-vita: pppgpu=%d: %u runs of the effects' primitives put as one op each (%u primitives); check "
+                 "mode: %u joins looked at, %u of them with a state op or lookup, %u chunks not the same bytes\n",
+                 kh1_pipes_pppgpu, kh1_pipes_pg_runs - g0[0], kh1_pipes_pg_prims - g0[1], kh1_pipes_pg_chk_n - g0[2],
+                 kh1_pipes_pg_chk_state - g0[3], kh1_pipes_pg_chk_bytes - g0[4]);
+            g0[0] = kh1_pipes_pg_runs; g0[1] = kh1_pipes_pg_prims; g0[2] = kh1_pipes_pg_chk_n;
+            g0[3] = kh1_pipes_pg_chk_state; g0[4] = kh1_pipes_pg_chk_bytes;
+        }
+        break;
+    case 2:
+        if (kh1_dma_pppprof) { /* issue 215 (dmawalk.c w_ppp): its parts on the GS worker */
+            static u32 u0[KH1_PPPPROF_N], c0[5];
+            u32 u[KH1_PPPPROF_N], c[5], i;
+            for (i = 0; i < KH1_PPPPROF_N; i++) { u[i] = (kh1_dma_pppprof_us[i] - u0[i]) / 1000; u0[i] = kh1_dma_pppprof_us[i]; }
+            for (i = 0; i < 5; i++) { c[i] = kh1_dma_pppprof_n[i] - c0[i]; c0[i] = kh1_dma_pppprof_n[i]; }
+            vlog("kh1-vita: pppprof=1: w_ppp %u ms (%u calls, %u records, %u of them in the state of the one before, "
+                 "%u KiB): records %u, registers %u, bulk vertices %u (%u vertices), uploads %u; in the recorder's hooks: "
+                 "draw state %u, conversion and put %u; of all: texture lookups %u, CLUT loads %u, gsconv %u\n",
+                 u[KH1_PPPPROF_ALL], c[0], c[1], c[4], c[2] / 64,
+                 u[KH1_PPPPROF_REC], u[KH1_PPPPROF_REGS], u[KH1_PPPPROF_VERTS], c[3], u[KH1_PPPPROF_IMAGE],
+                 u[KH1_PPPPROF_STATE], u[KH1_PPPPROF_EMIT], u[KH1_PPPPROF_TEX], u[KH1_PPPPROF_CLUT],
+                 u[KH1_PPPPROF_CONV]);
+            if (kh1_dma_pppprof == 1) { /* issue 229 (dmawalk.c): the sprite loops' share of the registers */
+                extern u32 kh1_dma_spr_us, kh1_dma_spr_calls, kh1_gs_spr_us[4];
+                static u32 su0, sc0, sp0[4];
+                vlog("kh1-vita: pppprof=1: sprite loops %u ms (%u blocks, inside the registers): writes %u, state and "
+                     "vertices %u, primitive hook %u, GS memory %u\n", (kh1_dma_spr_us - su0) / 1000,
+                     kh1_dma_spr_calls - sc0, (kh1_gs_spr_us[0] - sp0[0]) / 1000, (kh1_gs_spr_us[1] - sp0[1]) / 1000,
+                     (kh1_gs_spr_us[2] - sp0[2]) / 1000, (kh1_gs_spr_us[3] - sp0[3]) / 1000);
+                su0 = kh1_dma_spr_us;
+                sc0 = kh1_dma_spr_calls;
+                for (i = 0; i < 4; i++) sp0[i] = kh1_gs_spr_us[i];
+            }
+        }
+        break;
+    }
+}

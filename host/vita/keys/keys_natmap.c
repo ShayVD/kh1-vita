@@ -90,3 +90,92 @@ int kh1_keys_natmap(char *line, char *v) {
     else return 0;
     return 1;
 }
+
+/* The watchdog's lines of these keys (#342): host/vita/main.c's watchdog calls kh1_keys_natmap_log_window(PART)
+ * every 2 s at the place each part had there, so the log keeps its order; a new line goes in its part */
+void kh1_keys_natmap_log_window(int part) {
+    switch (part) {
+    case 1:
+        { /* 0.0.44 (natgrid.h kh1_natgrid_sort): the opaque chain's replayed batches grouped by texture state */
+            static u32 f0, gr0, b0, d0;
+            vlog("kh1-vita: natgridsort=%d: %u flushes, %u batches handed on in %u texture states (the cells had %u "
+                 "texture packets)\n", kh1_natgrid_sort, kh1_natgrid_sflush - f0, kh1_natgrid_sbatches - b0,
+                 kh1_natgrid_sgroups - gr0, kh1_natgrid_sdirects - d0);
+            f0 = kh1_natgrid_sflush;
+            gr0 = kh1_natgrid_sgroups;
+            b0 = kh1_natgrid_sbatches;
+            d0 = kh1_natgrid_sdirects;
+        }
+        {
+            static u32 ph, pm, pb, mh, mm;
+            u32 a = kh1_natgrid_plan_hits, b = kh1_natgrid_plan_made, c = kh1_natgrid_plan_batches;
+            u32 d = kh1_natgrid_material_hits, e = kh1_natgrid_material_made;
+            vlog("kh1-vita: natgridplan=%d: %u plans reused, %u built, %u batch orders reused; materials %u reused, %u interned\n",
+                 kh1_natgrid_plan, a - ph, b - pm, c - pb, d - mh, e - mm);
+            ph = a; pm = b; pb = c; mh = d; mm = e;
+        }
+        { /* 2026-11-15 (natgrid.h kh1_natgrid_memo): P0's chain from the list kept for the same cells */
+            static u32 p[10];
+            u32 c[10], k;
+            c[0] = kh1_natgrid_memo_hits; c[1] = kh1_natgrid_memo_cells; c[2] = kh1_natgrid_memo_batches;
+            c[3] = kh1_natgrid_memo_made;
+            for (k = 0; k < 4; k++) c[4 + k] = kh1_natgrid_memo_miss[k];
+            c[8] = kh1_natgrid_memo_chk; c[9] = kh1_natgrid_memo_bad;
+            vlog("kh1-vita: natgridmemo=%d: %u P0 chains handed on from a kept list (%u cells, %u batches), %u lists "
+                 "kept; replayed instead: %u no list for the cells, %u a stale list, %u a cell's words changed, %u "
+                 "P0 not ready; check mode: %u compared, %u differed\n",
+                 kh1_natgrid_memo, c[0] - p[0], c[1] - p[1], c[2] - p[2], c[3] - p[3], c[4] - p[4], c[5] - p[5],
+                 c[6] - p[6], c[7] - p[7], c[8] - p[8], c[9] - p[9]);
+            for (k = 0; k < 10; k++) p[k] = c[k];
+        }
+        break;
+    case 2:
+        { /* 0.0.59 (natgrid.c natgridmerge, the replay's parts) */
+            static u32 mc0, md0, mr0, u0[3], hd0, hs0;
+            static u32 ps0;
+            vlog("kh1-vita: natgridhash=%d: %u cell hashes taken, %u left out; natgridchain=%d: %u cells with "
+                 "no entry check\n", kh1_natgrid_hashn, kh1_natgrid_hashdone - hd0, kh1_natgrid_hashskip - hs0,
+                 kh1_natgrid_chain, kh1_natgrid_pinskip - ps0);
+            ps0 = kh1_natgrid_pinskip;
+            hd0 = kh1_natgrid_hashdone;
+            hs0 = kh1_natgrid_hashskip;
+            vlog("kh1-vita: natgridpld=%d natgridmerge=%d: %u P2 / P3 cells joined to the run before, %u texture packets not "
+                 "handed again, %u runs; the replay's parts: checks ~%u ms, hand-offs ~%u ms (1 cell in 4 timed, "
+                 "x4), flushes and runs %u ms\n", kh1_natgrid_pld, kh1_natgrid_merge, kh1_natgrid_mcells - mc0,
+                 kh1_natgrid_mdirects - md0, kh1_natgrid_mruns - mr0, (kh1_natgrid_us[0] - u0[0]) * 4 / 1000,
+                 (kh1_natgrid_us[1] - u0[1]) * 4 / 1000, (kh1_natgrid_us[2] - u0[2]) / 1000);
+            mc0 = kh1_natgrid_mcells;
+            md0 = kh1_natgrid_mdirects;
+            mr0 = kh1_natgrid_mruns;
+            memcpy(u0, kh1_natgrid_us, sizeof u0);
+        }
+        break;
+    case 3:
+        if (kh1_natmapt1) { /* 2026-11-13 (natmap T1): the map's share, and the room's map textures */
+            const KH1PipesT1 *t = &kh1_pipes_t1;
+            static u32 a0, b0, c0, d0, e0, f0;
+            u32 i, bound = 0, again = 0, near = 0, nt = t->ntex < KH1_PIPES_T1_TEX ? t->ntex : KH1_PIPES_T1_TEX;
+            for (i = 0; i < nt; i++) {
+                bound += t->tex[i].src != 0;
+                again += t->tex[i].decodes != 0;
+                near += t->tex[i].src && t->tex[i].src + 0x400000u > kh1_natmap_cells_lo &&
+                        t->tex[i].src < kh1_natmap_cells_hi + 0x400000u;
+            }
+            vlog("kh1-vita: natmapt1=1: the map's CLUT loads %u (%u repeats left out), %u ms; its texture lookups %u "
+                 "(%u decoded), %u ms; the room's map textures %u: %u exactly one texsrc binding (%u of those within "
+                 "4 MiB of the cells %08x-%08x), %u decoded again while shown\n",
+                 t->clut_n - a0, t->clut_skipped - b0, (t->clut_us - c0) / 1000, t->tex_n - d0, t->tex_dec - e0,
+                 (t->tex_us - f0) / 1000, nt, bound, near, kh1_natmap_cells_lo, kh1_natmap_cells_hi, again);
+            for (i = 0; i < nt && i < 6; i++)
+                vlog("kh1-vita: natmapt1 tex %u: TEX0 %08x %08x, %u lookups, %u decoded, source %08x (%u bytes)\n", i,
+                     t->tex[i].hi, t->tex[i].lo, t->tex[i].lookups, t->tex[i].decodes, t->tex[i].src, t->tex[i].bytes);
+            a0 = t->clut_n;
+            b0 = t->clut_skipped;
+            c0 = t->clut_us;
+            d0 = t->tex_n;
+            e0 = t->tex_dec;
+            f0 = t->tex_us;
+        }
+        break;
+    }
+}

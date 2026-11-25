@@ -93,3 +93,80 @@ int kh1_keys_dma(char *line, char *v) {
     else return 0;
     return 1;
 }
+
+/* The watchdog's lines of these keys (#342): host/vita/main.c's watchdog calls kh1_keys_dma_log_window(PART)
+ * every 2 s at the place each part had there, so the log keeps its order; a new line goes in its part */
+void kh1_keys_dma_log_window(int part) {
+    switch (part) {
+    case 1:
+        {
+            extern u32 kh1_dma_bo_by[8], kh1_dma_bo_light;
+            static u32 by0[8], l0;
+            u32 j;
+            vlog("kh1-vita: bowe pays by sender: grid %u, B mesh %u, B other %u, far mesh %u, program "
+                 "alone %u, set-up %u, END block %u, other %u; without replay %u\n",
+                 kh1_dma_bo_by[0] - by0[0], kh1_dma_bo_by[1] - by0[1], kh1_dma_bo_by[2] - by0[2],
+                 kh1_dma_bo_by[3] - by0[3], kh1_dma_bo_by[4] - by0[4], kh1_dma_bo_by[5] - by0[5],
+                 kh1_dma_bo_by[6] - by0[6], kh1_dma_bo_by[7] - by0[7], kh1_dma_bo_light - l0);
+            for (j = 0; j < 8; j++) by0[j] = kh1_dma_bo_by[j];
+            l0 = kh1_dma_bo_light;
+        }
+        break;
+    case 2:
+        if (kh1_pool_on && kh1_dma_natref && kh1_dma_natdirect) { /* 2026-11-02 */
+            static u32 dn0, mn0, de0, wh0;
+            vlog("kh1-vita: natdirect=1: %u payloads straight to the GPU thread, %u read by the GS worker (a PRIM "
+                 "change among their records); %u native ops ended by the worker; %u taken whole (natwhole)\n",
+                 kh1_dma_nat_direct_n - dn0, kh1_dma_nat_mixed_n - mn0, kh1_pipes_nat_dir_ends - de0,
+                 kh1_pipes_nat_wholes - wh0);
+            wh0 = kh1_pipes_nat_wholes;
+            dn0 = kh1_dma_nat_direct_n;
+            mn0 = kh1_dma_nat_mixed_n;
+            de0 = kh1_pipes_nat_dir_ends;
+        }
+        break;
+    case 3:
+        { /* native-plan.md stage 0: the walks by channel, VIF1's data into VU memory, the ring's copies */
+            extern u32 kh1_dma_ch_us[3], kh1_dma_ch_sends[3], kh1_dma_feed_us, kh1_dma_feed_words, kh1_gsq_puts,
+                kh1_gsq_put_bytes_n;
+            static u32 cu0[3], cs0[3], fu0, fw0, gp0, gb0;
+            vlog("kh1-vita: walk split (ring waits included): VIF0 %u ms (%u sends), VIF1 %u ms (%u sends; VU1 programs and their hand-off "
+                 "in the vu1 lines, %u ms feeding %u K words into VU memory), GIF %u ms (%u sends); %u ops, %u KiB "
+                 "into the GS worker's ring\n", (kh1_dma_ch_us[0] - cu0[0]) / 1000, kh1_dma_ch_sends[0] - cs0[0],
+                 (kh1_dma_ch_us[1] - cu0[1]) / 1000, kh1_dma_ch_sends[1] - cs0[1], (kh1_dma_feed_us - fu0) / 1000,
+                 (kh1_dma_feed_words - fw0) >> 10, (kh1_dma_ch_us[2] - cu0[2]) / 1000, kh1_dma_ch_sends[2] - cs0[2],
+                 kh1_gsq_puts - gp0, (kh1_gsq_put_bytes_n - gb0) >> 10);
+            memcpy(cu0, kh1_dma_ch_us, sizeof cu0);
+            memcpy(cs0, kh1_dma_ch_sends, sizeof cs0);
+            fu0 = kh1_dma_feed_us;
+            fw0 = kh1_dma_feed_words;
+            gp0 = kh1_gsq_puts;
+            gb0 = kh1_gsq_put_bytes_n;
+        }
+        break;
+    case 4:
+        { /* 2026-11-09 (tt-perf): the sends' phases, 1 in 8 timed (dmawalk.c ph_mark) */
+            extern u32 kh1_dma_ph_us[5];
+            static u32 p0[5];
+            vlog("kh1-vita: walk phases (1 send in 8 timed): %u ms set-up and tags, %u ms the data, %u ms VIF1's end, %u ms "
+                 "the publish, %u ms the line and hook\n", (kh1_dma_ph_us[0] - p0[0]) / 1000, (kh1_dma_ph_us[1] - p0[1]) / 1000,
+                 (kh1_dma_ph_us[2] - p0[2]) / 1000, (kh1_dma_ph_us[3] - p0[3]) / 1000, (kh1_dma_ph_us[4] - p0[4]) / 1000);
+            memcpy(p0, kh1_dma_ph_us, sizeof p0);
+        }
+        break;
+    case 5:
+        { /* stage 4 finish: PATH2's pixels still copied into the worker's ring, by their block's kind (dmawalk.h) */
+            static u32 c0[KH1_P2_KINDS], a0;
+            u32 j, d[KH1_P2_KINDS];
+            for (j = 0; j < KH1_P2_KINDS; j++) {
+                d[j] = (kh1_dma_p2cp_qw[j] - c0[j]) >> 6;
+                c0[j] = kh1_dma_p2cp_qw[j];
+            }
+            vlog("kh1-vita: path2 pixels: %u KiB, copied: ref-tag image %u KiB, ref-tag elsewhere %u, cnt-tag image %u, "
+                 "cnt-tag elsewhere %u, natgrid's recording %u, short runs %u\n", (kh1_dma_p2px_qw - a0) >> 6, d[0], d[1],
+                 d[2], d[3], d[4], d[5]);
+            a0 = kh1_dma_p2px_qw;
+        }
+        break;
+    }
+}

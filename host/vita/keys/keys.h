@@ -6,6 +6,9 @@
  *
  * A new key goes in its subsystem's file (docs/DEBUG.md "Where a new config key goes"): its handler in the
  * table, its usage entry in the file's comment.  Only a key that sets a static of main.c stays in main.c.
+ * The watchdog's lines of a subsystem's keys are in the same file: kh1_keys_<subsystem>_log_window(PART), which
+ * main.c's watchdog calls every 2 s at the place each part had there, so the log keeps its order; a new line of
+ * a key goes in its part.
  * tools/vita/keydump.py dumps every key's name, handler, default and usage text from main.c and these files.
  *
  * The headers are main.c's, so a handler reads the same declarations wherever it lives.
@@ -52,7 +55,21 @@
 
 #define vlog kh1_vita_log
 
-/* main.c's file-scope declarations the handlers read (main.c keeps its own copies) */
+/* main.c's declarations the handlers and the watchdog lines read (main.c keeps its own copies) */
+extern u32 kh1_cmd_natvb_bad, kh1_cmd_natvb_checked, kh1_cmd_natvb_gxmbad, kh1_cmd_natvb_mchecked, kh1_cmd_natvb_mbad;
+extern u32 kh1_cmd_natvb_state[4], kh1_cmd_natvb_gstate[4], kh1_cmd_natvb_gjoins, kh1_cmd_natvb_gnojoin[4];
+extern int kh1_cmd_natvbcheck;
+extern u32 kh1_dma_nat_direct_n, kh1_dma_nat_mixed_n, kh1_pipes_nat_dir_ends, kh1_pipes_nat_wholes;
+extern u32 kh1_natgumhome_n[4];
+extern int kh1_objstat;
+extern u32 kh1_objstat_n[8];
+extern u32 kh1_scene_stat[6];
+extern int kh1_vita_fxcheap;
+extern u32 kh1_vita_fxcheap_progs;
+extern volatile u32 kh1_vita_pend_us, kh1_vita_pend_us_start, kh1_vita_pend_rt[8], kh1_vita_pend_full;
+extern volatile u32 kh1_vita_pend_in, kh1_vita_pend_out, kh1_vita_pend_nowait;
+extern volatile u32 kh1_vita_vcopy_kib, kh1_vita_pend_smp, kh1_vita_pend_smp_read_ns, kh1_vita_pend_smp_write_ns;
+extern volatile u32 kh1_vita_scene_waits;
 extern int kh1_cmd_jclook;
 extern const char *kh1_vita_pad_script;
 extern int kh1_vita_perfcount;
@@ -89,5 +106,15 @@ int kh1_keys_gpu(char *line, char *v);
 int kh1_keys_audio(char *line, char *v);
 int kh1_keys_game(char *line, char *v);
 int kh1_keys_debug(char *line, char *v);
+
+/* the subsystems' watchdog lines, a part a place in main.c's watchdog */
+void kh1_keys_natobj_log_window(int part);
+void kh1_keys_natmap_log_window(int part);
+void kh1_keys_vu_log_window(int part);
+void kh1_keys_dma_log_window(int part);
+void kh1_keys_ppp_log_window(int part);
+void kh1_keys_gs_log_window(int part);
+void kh1_keys_gpu_log_window(int part);
+void kh1_keys_game_log_window(int part);
 
 #endif
