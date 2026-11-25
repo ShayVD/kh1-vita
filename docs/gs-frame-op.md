@@ -320,3 +320,45 @@ line's "uploads into targets' pages").
 The same routes with `snapoff=0` against the default: the `snapoff=` line's "on a page left out" must stay 0; the
 `gpu thread:` line's pages copied, `gs worker's frame op:`'s "waiting for the GPU thread" and "the copies for it"
 should fall in the windows with no upload into a target's pages, and stay where uploads into targets go on.
+
+## The native ops' GS side (`natgsdirect=`, #324, on by default)
+
+### Why
+
+On the console (0.8.287, `gs worker ops` named against `build/symbols/0.8.287/kh1.elf`, the module's load offset taken
+from `w_gpu_frame`), the native ops cost the GS worker, ms a 2 s window (ops a window):
+
+| scene (frames) | `w_native_dir` | `w_nmap` | `w_path1` | sum |
+| --- | --- | --- | --- | --- |
+| tt event (3,600-5,700) | 124 (3,532) | 155 (107) | 33 (27,033) | 312 |
+| tt walk (6,000-6,900) | 178 (3,206) | 131 (118) | 24 (18,423) | 333 |
+| di3 (3,300-7,200) | 146 (4,060) | 150 (119) | 41 (32,206) | 337 |
+| tt2 fight (4,000-10,000) | 79 (2,068) | 274 (121) | 13 (9,307) | 366 |
+
+The same windows' `natdirect=` and `natmapop=` lines give the payloads: tt event 7,115 natdirect payloads a window,
+3,481 of them inside the map chains' `w_nmap` ops (10,573 records). So `w_native_dir` ran about one payload an op: the
+payload ops could not join in the GS queue because a PATH1 mark op (`w_path1`) came between each two. A PATH1 mark is
+a counter and a GS memory target mark (`gsregs.c` `kh1_gs_path1`); only its place among the other ops matters
+(docs/dma-vif-native.md "The hunt").
+
+### What changed
+
+`host/null/dmawalk.c` (`pm_*`, `path1_put`), config.txt `natgsdirect=` (host `KH1_HOST_NATGSDIRECT`):
+
+- Every PATH1 mark the walk and the native senders put (the 16 `w_path1` sites, natgrid's `w_path1n` runs) goes
+  through `path1_put`. With `natgsdirect=1` and the GS queue on, the marks are held on the game thread as a count and
+  handed over with the op that comes next:
+  - a natdirect payload's op (`nat_put`): the count rides in the payload reference's word 3, and `w_native_dir` makes
+    the marks (`kh1_gs_path1`, or `kh1_gs_path1_n` for more than one) before the payload's `nat_one`;
+  - a map chain's held op (`nmo_room`): a `{2, n}` record, as natmap's own marks;
+  - anything else: `kh1_gsq_pend` puts them first as one `w_path1` / `w_path1n` op.
+- The worker makes the same calls in the same order (n marks with nothing between are `kh1_gs_path1_n`'s, as natgrid=2
+  has used since 0.0.31), so the GS model, GS memory, the recording and the pictures are the same.
+- Consecutive payload ops now join in the ring (same function, no arguments), so `w_native_dir` runs many payloads an
+  op.
+- `natgsdirect=0`: every mark its own op, as before.
+
+The Vita's watchdog adds a line after `snapoff=` (`host/vita/keys/keys_gs.c` case 20); the host prints it at the end:
+
+    kh1-vita: natgsdirect=1: M PATH1 marks held, P of them handed over in a payload's op, C in a map chain's; O ops of
+    marks alone
