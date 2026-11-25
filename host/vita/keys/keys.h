@@ -53,6 +53,8 @@
 #define vlog kh1_vita_log
 
 /* main.c's file-scope declarations the handlers read (main.c keeps its own copies) */
+extern int kh1_dma_natref, kh1_dma_natbulk;
+extern int kh1_dma_natdirect;
 extern int kh1_natgumhome;
 
 /* the subsystems' tables, in the order main.c's key_tables asks them */
