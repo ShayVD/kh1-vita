@@ -3546,6 +3546,132 @@ fail:
     return 0;
 }
 
+/* #319 (host/null/dmawalk.c gumcall=3, the default; config.txt gumcall=, host KH1_HOST_GUMCALL; docs/gummi-flight-
+ * profile.md "#319"): a replayed Gummi chain's batches drawn at the call.  kh1_vif1_gc_draw makes kh1_vif1_gc_play's
+ * calls (the codes, the held unpacks: nothing written into VU memory for them), except that each MSCNT that starts a
+ * Gummi batch (C0, C1 or C3 in micro memory, drawn by nd_gum) goes straight to nd_gum as start_run would hand it there,
+ * without VIF1's code switch, start's clock and start_run's dispatch over every program.  nd_gum then draws the batch
+ * from its natgummivb entry (ndg_skip: the GPU mesh with this call's matrices).  The state left is start_run's: TOPS /
+ * TOP / ITOP swapped, the pipeline settled, the run counted for its program, VIF1's current code the MSCNT; a batch
+ * nd_gum does not take runs its program (tr_go, then the interpreter if it lost its way) as start_run would run it.
+ * An MSCNT under any other program or mode (the check and dump modes, the interpreter, natone's recording) goes through
+ * kh1_vif1_code as before.  kh1_vu1_gd_n: [0] Gummi batches started at the call, [1] of them handed to their program
+ * (nd_gum did not take them), [2] MSCNTs of a replay through kh1_vif1_code */
+u32 kh1_vu1_gd_n[3];
+static __inline__ void nc_hold(const u32 *w, u32 n); /* (vu1.c, after this file) */
+static u32 unpack_data_words(u32 cmd, u32 num);
+static void interp(u32 pc, int why);
+static int tr_go(int prog, u32 pc);
+static u32 tr_runs[KH1_VU1_PROGS], tr_pairs[KH1_VU1_PROGS], tr_bad;
+extern const char *kh1_vu1_dump_dir;
+/* the MSCNT w of a replay: 1 when it started a Gummi batch here (start_run's path for P100 / P101 / P103), else 0 */
+static int gd_run(u32 w) {
+    int prog, num, ran;
+    u32 pc = tpc, n0;
+    if (kh1_vu1_tr != 1 || kh1_vu1_verbose || !kh1_vu1_draw || kh1_vu1_dump_dir || kh1_vu1_gumskip != 1 ||
+        kh1_vu1_natcheck || kh1_vu1_native == 2 || bd_rec)
+        return 0;
+    prog = tr_find();
+    if (prog < 0 || !gs_gum(num = tr_progs[prog].num)) return 0;
+    cur = 0x17; /* (kh1_vif1_code's) */
+    cur_imm = w & 0xFFFF;
+    cur_num = w >> 16 & 0xFF;
+    need = got = 0;
+    top = tops; /* (start_run's) */
+    itop = itops;
+    if (dbf) {
+        dbf = 0;
+        tops = base;
+    } else {
+        dbf = 1;
+        tops = (base + ofst) & (DATA_QW - 1);
+    }
+    settle();
+    gs_done = 0;
+    gs_prog = prog;
+    n0 = st.insns;
+    tr_lost = 0;
+    ndg_path = -1;
+    ran = nd_gum(pc, num == 100 ? 0 : num == 101 ? 1 : 3);
+    if (ran ? nc_n : NC_ANY) nc_flush();
+    kh1_vu1_gd_n[0]++;
+    if (!ran) {
+        kh1_vu1_gd_n[1]++;
+        ran = tr_go(prog, pc);
+    }
+    if (kh1_vu1_clock && prog < KH1_VU1_PROGS) {
+        tr_runs[prog]++;
+        tr_pairs[prog] += pairs_since(n0);
+    }
+    if (kh1_vu1_gumparts) vpc_note(num, pc, 1, 0, 0);
+    if (!ran) {
+        interp(pc, 1);
+        return 1;
+    }
+    st.runs++;
+    st_runs_all++;
+    st.tr_runs++;
+    if (tr_lost && !tr_bad++) printf("kh1-vu1: translated program P%d lost its way (a JR to %03x)\n", num, tpc);
+    if (tr_lost) interp(tpc, 2);
+    return 1;
+}
+/* kh1_vif1_gc_play (vu1.c) with each Gummi batch's MSCNT taken by gd_run: the same arguments and result */
+u32 kh1_vif1_gc_draw(const u32 (*o)[3], u32 n, void (*mark)(void), u32 slot, u32 uid, int chk) {
+    u32 k, fed = 0;
+    int sl = -1; /* (nc_can_hold's fixed part, as kh1_vif1_gc_play takes it) */
+    gm_begin(slot, uid, chk);
+    for (k = 0; k < n; k++) {
+        const u32 *p = o[k];
+        u32 kind = p[0] & 0xFF;
+        if (kind == 1) {
+            u32 w = p[2], cmd = w >> 24 & 0x7F, num = w >> 16 & 0xFF, c, nw;
+            if ((p[0] & 0x100) && mark) mark();
+            if (cmd == 0x17 && gd_run(w)) {
+                sl = -1;
+                continue;
+            }
+            if ((cmd & 0x60) != 0x60 || kh1_vu1_verbose || k + 1 >= n || (o[k + 1][0] & 0xFF) != 3) {
+                kh1_vif1_code(w);
+                if (cmd == 0x14 || cmd == 0x15 || cmd == 0x17 || cmd == 0x4A) sl = -1;
+                if (cmd == 0x17) kh1_vu1_gd_n[2]++;
+                continue;
+            }
+            c = cmd >> 2 & 3;
+            if ((cmd & 3) == 3 && c != 3) nw = ~0u;
+            else if (wl && cl >= wl) nw = ((num ? num : 256) * ((cmd & 3) == 3 ? 16 : (32 >> (cmd & 3)) * (c + 1)) + 31) / 32;
+            else nw = unpack_data_words(cmd, num ? num : 256);
+            if (nw == ~0u || !nw || nw != o[k + 1][2]) {
+                kh1_vif1_code(w);
+                continue;
+            }
+            cur = cmd;
+            cur_imm = w & 0xFFFF;
+            cur_num = num;
+            got = 0;
+            need = nw;
+            k++;
+            fed += nw;
+            if (sl < 0)
+                sl = !kh1_vu1_natchain || !kh1_vu1_draw || kh1_vu1_tr != 1 || kh1_vu1_natcheck || kh1_vu1_native == 2 ||
+                             kh1_vu1_dump_dir ? 0 : gs_live() ? 2 : 1;
+            c = cmd;
+            if (sl && nc_n < NC_MAX && (cur_imm & 0x8000) && !mode && wl && cl >= wl && (nc_n < NC_MAX0 || sl == 2) &&
+                ((c == 0x6C || c == 0x6D || c == 0x6E || c == 0x65) || (!((c & 3) == 3 || ((c & 0x10) && (c & 3))) && sl == 2))) {
+                nc_hold((const u32 *)(unsigned long)o[k][1], nw);
+                continue;
+            }
+            kh1_vif1_data_n((const u32 *)(unsigned long)o[k][1], nw);
+        } else if (kind == 2)
+            kh1_vif1_data(*(const u32 *)(unsigned long)p[1]);
+        else {
+            kh1_vif1_data_n((const u32 *)(unsigned long)p[1], p[2]);
+            fed += p[2];
+        }
+    }
+    gm_b = 0;
+    return fed;
+}
+
 /* 2026-11-09: KH1_HOST_NATCHECK=1 for C3 (P103): nd_gum's payloads and texture kicks caught, then the program run from
  * the same state with its kick caught (and passed on, so the picture is the program's), and the two compared triangle
  * by triangle in order: the program's fans / strips / lists from its GIF packets (ADC clear), the payload's triangles by
