@@ -474,7 +474,51 @@ replay in one call). Two parts, one switch (`host/null/dmawalk.c` `kh1_dma_gumca
 
 `gumcall=1` is the old path (the A/B switch, one config line); `0` walks every chain; `2` is #280's check mode;
 **`4` is #319's check mode**: a chain `gc_read` reads is walked and recorded as with `1` as well, and the two records
-compared (calls, tag words, counts, STCYCL); and each replay is made first dry with `kh1_vif1_gc_draw` (its hand-overs
-kept, VIF1 / VU1 put back after it), then for real with `kh1_vif1_gc_play`, and the two passes' hand-overs and the
-whole VIF1 / VU1 state after them (VU memory, the registers, the held unpacks) compared. The host prints a
-`gumcall=N (#319):` line at exit (`kh1_dma_gd_n`).
+compared (calls, tag words, counts, STCYCL); and each replay is made dry twice from the same state, with
+`kh1_vif1_gc_draw` and with `kh1_vif1_gc_play` (natvb's cache and gumhome's homes left alone by both), the two passes'
+hand-overs and the whole VIF1 / VU1 state after them (VU memory, the registers, the held unpacks) compared, and then
+made for real by `kh1_vif1_gc_play`. The host prints a `gumcall=N (#319):` line at exit (`kh1_dma_gd_n`,
+`kh1_vu1_gd_n`).
+
+A first form of the check made the dry pass with the new path and then the real pass with the old one (as
+`gumcall=2` does). Their hand-overs differ on every replay (2,546 / 51 qwords): under `kh1_natvb_dry` gumhome hands
+each hit over whole, the real pass after it hands over the copy in its home. Turning gumhome off for both passes did
+not help (934 / 51). Two dry passes from the same state are the fair comparison.
+
+### Host evidence
+
+ARM build (`tools/vita/build.py --linux-arm`, wm.x and gb.x in `KH1_OVERLAYS`) of this branch, qemu-arm in the
+kh1fast VM, `gummi_vita.txt` to frame 9,000 with a copy of `runtime/vita-mc0`, `KH1_HOST_VITALIKE=1 TRACE=2 VU1=1
+VU1TR=1 NATIVE=1 WIDE=1 GSQ=1 GPUQ=1 RECQ=1 QUIET=1 SCENELOG=1 CLOCK=1 HANDDIG=1` and **`GSQ_CHECK=1`** (a GS digest
+every frame: state, memory, registers, command count). One binary, `KH1_HOST_GUMCALL` set per run.
+
+| route to 9,000 | `gumcall=1` (old path) | `gumcall=3` (new default) |
+| --- | --- | --- |
+| CALLed chains walked (`gum.walked`: recorded + not recordable) | 109 + 0 | **0 + 0** |
+| records read at the call | | 109 (0 not readable) |
+| replays | 235,592 | 235,701 (the 109 first sightings too) |
+| Gummi batches started at the call (no VIF1 code switch, no `start_run`) | 0 | **753,034**, 0 handed to their program |
+| MSCNTs of a replay through `kh1_vif1_code` | all | **0** |
+| natgummivb hits | 751,054 | 751,054 |
+| gumknown kept verdicts / walked | 712,210 / 40,824 | 712,210 / 40,824 |
+| GS digests, frames 1-9,000 | | **9,000 of 9,000 the same as `gumcall=1`** |
+| hand-over digest at 9,000 (1,718 hand-overs) | 77af2751 | 77af2751 |
+
+The check mode, `gumcall=4`, on the same route: 109 records read at the call and walked, **0 differ**; 235,592
+replays made both ways, **0 hand-overs differ, 0 VIF1 / VU1 states differ**; its GS digests are the same as
+`gumcall=1`'s on all 9,000 frames, hand-over digest 77af2751.
+
+**Mutant.** `gd_run` left ITOP one past ITOPS (a snapshot build, never committed), route to 7,200: `gumcall=4` found
+the state after **8,638 of 8,638** replays different (`itop`), from the first flight frame (7,111). The GS digests of
+`gumcall=3` with that mutant were the same as `gumcall=1`'s on all 7,200 frames: the Gummi programs no longer run, so
+nothing reads ITOP, and only the check mode sees it. The check is stricter than the pictures.
+
+**Not measured.** Time: counters measure work, not time, and the host runs shared the VM with other builds. The
+console's `walk split` and `gumparts=1` lines on the flight (route fixed by #293) are the speed check. Vita3K was not
+run (batched by the coordinator).
+
+**On the Vita.** The default needs no config line: `kh1_dma_gumcall = 3` in dmawalk.c. `gumcall=1` (the old path)
+and `gumcall=0` work as before. The config reader still maps any other non-zero value to 1 (`host/vita/main.c` on this branch,
+`host/vita/keys/keys_dma.c` on develop since #342), so `gumcall=3` written out and `gumcall=4` (the check mode) need that reader widened to
+0-4; the Vita's `gumcall=` watchdog line counts replays as before, and `gum.walked` (perfcount) should read 0 in the
+flight.
