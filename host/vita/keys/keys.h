@@ -53,6 +53,9 @@
 #define vlog kh1_vita_log
 
 /* main.c's file-scope declarations the handlers read (main.c keeps its own copies) */
+extern u32 kh1_pipes_nat_cull, kh1_pipes_nat_draws, kh1_pipes_nat_tris;
+extern int kh1_pipes_nat_span;
+extern int kh1_pipes_rq_frame, kh1_pipes_gxm_count;
 extern int kh1_dma_natref, kh1_dma_natbulk;
 extern int kh1_dma_natdirect;
 extern int kh1_natgumhome;
