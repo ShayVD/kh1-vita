@@ -33,7 +33,6 @@
  *                             GPU thread's submit and its waits for the GPU over the same time (docs/di-slow-stretch.md)
  *       shadertest=1          session 137v: at start, which part of the REGION_REPEAT shader SceShaccCg refuses
  *                             ("kh1-gxm: shadertest" lines; gxm.c)
- *       shacc_restart=1       session 137v: restart the shader compiler when a shader fails (off: hangs Vita3K)
  *       gsq=N                 session 141: 1 (the default) runs the GS side (the GIF decode, the GS model, the
  *                             command recorder) on a worker thread on the second core (host/null/gsqueue.h), with
  *                             the GPU renderer only; 0 keeps it on the game's thread
@@ -87,82 +86,17 @@
  *                             default) keeps the GS path
  *       natvbdiag=1           2026-11-17 (#154): opt-in, a natvbdiag line a window: the failed allocations' largest free
  *                             run, the bytes in flight (and out of the lookup) and the head's in-flight run
- *       vgldirect=0           0.0.66: the native draws through glDrawElements, their attributes set a draw (as before);
- *                             1, the default: through the vitaGL fork's vglDrawElementsPackedKH1 (one stream, the
- *                             attributes set once, the entry's place passed with the draw)
- *       drawsplit=1           2026-11-13 (diagnostic, off by default): one packed draw in ~8 timed by phase (the port's
- *                             part, the fork's scene/fragment program, textures, vertex program, uniforms, sceGxmDraw)
- *                             and the draws counted by kind; the watchdog's `drawsplit=1` line
  *       fillstat=1            0.0.68: the GS path's draws' bounding boxes added up a window (the `fillstat` line);
  *                             2026-11-14: 0 by default (a box a primitive on the GPU thread: profiling, opt-in)
- *       pendskip=0            2026-11-13: a flush asked for targets with nothing pending walks the pending list (as
- *                             before); 1, the default: returns at once
- *       pendlazy=0            2026-11-13: every pending upload into a target is written at the frame's start (as
- *                             before); 1, the default from 2026-11-14: when its target is next drawn into, sampled or
- *                             read; 2 as 1 and checks that no block held on is written with other words than the
- *                             frame-start flush would have written (the pendskip line's counts)
- *       pendmemo=0            2026-11-14: an upload into a target works its block list out each time (as before); 1,
- *                             the default: taken from the list kept for the same upload; 2 as 1, each kept list
- *                             compared with the one worked out
- *       pendsame=0            2026-11-14: every pending block of an upload into a target is written (as before, and
- *                             the default since the Vita runs of 0.6.76: 0.6 pictures/s slower when on); 1: not
- *                             when the target still holds the same words (vitagl.c kh1_vita_pendsame); 2
- *                             as 1, every block kept compared with the target's pixels (the pendsame line's counts);
- *                             3 the check with the draws' forgetting left out (it must report stale blocks)
- *       upstamp=0             2026-11-15: every pending block of an upload into a target is written (with pendsame=0);
- *                             1, the default: a pending whole block is left out when its id in the frame copy of GS
- *                             memory (gsmem.c blk_id: content hash, source key or store number) is the one its target was
- *                             last written with and no draw went over it since (vitagl.c kh1_vita_upstamp): pendsame's
- *                             cut with no word read; 2 as 1 with its checks (the upstamp line's counts; slow); 3 the
- *                             checks with the draws' forgetting left out (must report differences)
- *       pendunder=0           2026-11-14: a held block a draw goes over is forgotten and written again; 1 (the default
- *                             again since upstamp, 2026-11-15; it needs upstamp or pendsame on): a block under a draw
- *                             that keeps FBMSK's bits of the target (the shadow's
- *                             sprite) stays held in those bits and is not written before the next such covering draw
- *                             (vitagl.c kh1_vita_pendunder); 2 as 1, with its check (the pendunder line's counts)
- *       framewait=1           2026-11-15: each frame's submit begins with a wait for the GPU to finish the frame before
- *                             (as before); 0, the default: the frame before may still be drawing; the vertex ring is two
- *                             buffers taken in turn, and a palette, texture or target written by the CPU waits only for
- *                             the scenes that read it (vitagl.c kh1_vita_framewait; docs/first-district-gpu.md)
- *       gsstore=0             2026-11-16: a GS store from a GPU target (the fade's and room change's 512 x 384 held
- *                             frame, the menu's capture) read texel by texel from the target in CDRAM (as before,
- *                             316-361 ms on 0.8.0); 1, the default: from a cached copy of the rows it needs, its
- *                             columns' weights planned once, the same bytes (vitagl.c, gsstore.h;
- *                             docs/gs-store-readback.md).  gsstorechk=1 (off by default) also runs the old loop and
- *                             counts the stores that differ (the GS store line's "differ")
- *       gsstoredma=0          2026-11-18 (#140): the GS store's rows copied out of the target by the CPU's NEON loads
- *                             (2026-11-16); 1, the default: by the DMA controller (sceDmacMemcpy) in blocks of rows into
- *                             cached RAM, then averaged from there (gsstore.h kh1_gsst_store_blocks; the same bytes).
- *                             gsstoresplit=1 (off by default) adds the read's copy and averaging times apart to the
- *                             GS store line ("copy C, average A")
- *       dls=0                2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
- *                             default: from the recorder's depth load / store (vitagl.c kh1_vita_dls; needs the
- *                             fork's vglSharedDepthLoadStoreKH1)
- *       dlsro=0              #222: as dls alone; 1, the default: a scene that loads its depth and writes none (no Z
- *                             write, no DATE stencil) stores none either (vitagl.c kh1_vita_dlsro; Disney Castle's shadow
- *                             chains, docs/disney-castle-gpu.md)
  *       subtime=1             2026-11-13: the GPU thread's submit timed by step (vitagl.c st; a timer read at each
  *                             step's end, so the draws' own steps read higher than they cost): the watchdog's
  *                             `submit steps` line
- *       texpcache=0           0.0.96: a texture's filter and wrap modes set at every bind (as before); 1, the default:
- *                             only when they differ from the ones last set on it (vitagl.c texp)
- *       unirows=0             0.0.96: vitaGL copies a native program's whole default uniform buffer (u_m[128], 2 KiB) at
- *                             each draw after a glUniform (as before); 1, the default: only the u_m rows the draw reads
- *                             (the fork's vglVertexUniformRowsKH1)
- *       natjcmb=N             0.0.55: that memory in MiB (default 8 since 0.0.61; 4 before)
  *       drawstat=1            2026-11-12 (host/port/drawstat.c): why draws stay apart and what sorting could give, a line
  *                             a window (opt-in; host KH1_HOST_DRAWSTAT=1, or N for a line every N frames)
- *       vglunsafe=0           2026-11-22 (docs/vita-gpu-memory-stalls.md): a GPU allocation vitaGL cannot make fails at
- *                             once (vgl_ui.c, the fork's vglSetUnsafeAllocator; global, vitaGL's own fallbacks too);
- *                             1, the default since 2026-11-24: vitaGL's "unsafe" retries, which wait for its garbage
- *                             collector since the fork's PR #8 (four 1 s sleeps before)
- *       gpushed=0             2026-11-22 (same doc): tile copies kept until tileage after a failed GPU allocation, as
- *                             before; 1, the default: every copy no draw of the frame bound is given back at once
  *       goto=W,R,E            2026-11-12 (stage6-p13): once the player has stood 120 frames in the field, the game's
  *                             own room change to world W room R entrance E (a measuring route: goto=1,3,10 is the
  *                             Destiny Islands' room 3 from the card's Seaside Shack save, tt_vita.txt).  2026-11-16:
  *                             goto=W,R,E@F waits for frame F first (a two-world route: goto=3,0,0@6000)
- *       natvbmb=N             natvb's GPU memory in MiB (default 24 since 2026-11-19, was 16; the oldest entries make room)
  *       ndtime=1              2026-11-22 (docs/dma-vif-native.md "w_native_dir's parts"; opt-in, off by default since
  *                             2026-11-24): times 1 of 4 natdirect payloads' parts on the GS worker (gsregs.h kh1_ndt) and
  *                             objtex's binds by part, and prints the `ndtime=1:` and `otsmp=` lines
@@ -190,18 +124,10 @@
  *       fnprof=1              (opt-in, a KH1_FNPROF=1 build) the game thread's functions sampled, `kh1-fnprof:` lines at
  *                             the stop (fnprofstart= / fnprofend= the frames; tools/vita/fnprof.py)
  *       neonprof=1            time 1 call in 16 of each override, either form: a `neon:` watchdog line of est. ms a window
- *       present=0             copy each picture into a surface of its own and present it every frame (as before
- *                             2026-10-31); 1, the default: each new picture presented once, from the display target
  *       shot=FIRST[,STEP[,COUNT]]  2026-11-02: the display and 3D targets as PPMs, ux0:data/kh1/shot-N-K.ppm (N the
  *                             picture, K the KH1_RT_* kind), at picture FIRST and every STEP after it, COUNT of them
  *                             (default 250, 1), to see a Vita's picture over FTP (docs/vita-build.md); in Vita3K the CPU
  *                             reads no GPU pixels, so they come out black there
- *       pendgpu=0             uploads into a target its last scene still uses are written by the CPU after waiting
- *                             for that scene (as before 2026-11-01); 1, the default: the GPU writes them at the start
- *                             of the target's next scene, with no wait (gxm.c put_fill / put_draw; vitagl.c since
- *                             0.0.15: a staging copy drawn into the target, pend_gpu_target)
- *       pendfast=0            uploads into targets written by the CPU a word at a time (as before 2026-11-02); 1, the
- *                             default: a whole block inside the target as 8 rows of 8 pixels (gxm.c pend_write)
  *       vu0rtime=1            (opt-in) the builders' milliseconds a window, and their channel-2 sends', in the vu0r line
  *       drawrep=2             (off by default since 2026-11-16, docs/pr99-review-fixes.md: no gain measured on
  *                             0.7.110; vitagl.c, docs/gpu-thread-0.0.140.md): a draw from GPU memory
@@ -225,68 +151,19 @@
  *                             into the 3D target not sent, 1 all of them, 2 only the P2 / P3 map layers (vitagl.c)
  *       shaderstat=1          2026-11-12 (diagnostic, 0 the default): each window the fragment programs with the most
  *                             P2 / P3 map draws and the most draws, with their keys (vitagl.c)
- *       regmap=0              2026-11-15: an indexed texture's region windows through the shader's clamp or taps (as
- *                             before); 1, the default: REGION_CLAMP and every REGION_REPEAT axis of a P4 / P8 texture
- *                             drawn from a copy whose texels are mapped by the GS's rule, read direct with the GPU's
- *                             clamp or repeat (vitagl.c kh1_vita_regmap, sampler.h kh1_sampler_remap;
- *                             docs/first-district-gpu.md); tilemb=N: the copies' room in MiB (8)
- *       tileage=N             2026-11-16: a regtile / regmap copy no draw bound for N frames is given back to vitaGL
- *                             (default 150; 0 keeps every copy until its room is wanted, as before; docs/cdram-skips.md)
- *       texclamp=0            2026-11-16: a texture whose TEX0 TW or TH is over 10 is refused and its draws skipped, as
- *                             before; 1, the default: read as 1024 texels on that axis (docs/cdram-skips.md)
- *       regtile=0             2026-11-12: REGION_REPEAT draws through the shader's taps (as before); 1, the default: a
- *                             tile at the origin (fix 0, mask 2^k - 1) drawn from a repeated tile texture with the
- *                             GPU's repeat and a direct texel read (sampler.c, vitagl.c; the shack's waterfall)
- *       texswz=0              2026-11-12: every cached texture stored LINEAR (as before); 1, the default: RGBA8,
- *                             A1B5G5R5 and P8 textures up to 256 x 256 stored SCE_GXM_TEXTURE_SWIZZLED (vitagl.c)
- *       loosepart=0           #289: a large loose texture (over 256 x 256) converted whole whenever its stamp moved, as
- *                             before; 1, the default: only its cells whose pages in the frame copy moved; 2 the check
- *                             mode (each update in part compared with a whole conversion; vitagl.c loose_part)
- *       loosefit=0            #289: a large loose texture's slot and memory as before; 1, the default: an unused entry
- *                             of its size and format first, the unused large entries given back when a creation fails;
- *                             looseage=N: a large entry no draw bound for N frames given back (default 60; 0 never)
- *       loosesame=0           2026-11-12: a loose texture (no cache entry, no target) converted again whenever its pages
- *                             moved; 1, the default: read back and compared whole with a CPU copy of its last conversion,
- *                             and not converted when equal (vitagl.c loose_texture; Destiny Islands' 256 x 256 at 0x3600,
- *                             the same bytes uploaded every frame, docs/destiny-islands-live-views-0.0.107.md)
  *       goto=E@F              2026-11-12 (measurement runs; goto=W,R,E above is another form): once, from frame F with a player on the field, entrance E of
  *                             the current world asked for as a door would (host/null/room.c; host KH1_HOST_GOTO)
- *       gsreadsrc=0           #328: the GPU thread's frame-copy readers as before (pendsrc's whole CT32 blocks from their
- *                             source, every other block read from the copy, a note decoded into it first); 1, the
- *                             default: an upload into a target's block of any noted PSM and mask, and a loose texture
- *                             whose blocks are all noted in the PSM it reads, from the notes' sources, the copy untouched;
- *                             2: check mode (each loose rectangle so read compared with the copy's; the gsreads line)
  *       awake=N               2026-11-14: the console kept awake by a power tick a second from a thread of its own
  *                             (sceKernelPowerTick): 1, the default, no dimming, screen-off or auto-suspend; 2 only
  *                             auto-suspend off (the screen may go off); 0 none, the system's idle timers as before
  *       wdprio=N              the watchdog's priority against the game's threads (2026-11-01): -20, the default, above
  *                             them; 0 theirs, as before (it then waits for the GPU thread on the third core)
- *       fxcheap=N             2026-11-17 (diagnostic, off by default; docs/waterfall-fill.md): the GS path's blended
- *                             draws (the effects) with a cheaper fragment shader, a bit a cut: 1 no alpha test, 2 no
- *                             fog, 4 no TEXA, 8 no region clamp; 15 all (0.0.169's 1): the picture may be wrong
- *       fastfs=N              0.0.97 (vitagl.c, docs/gpu-fill.md): the fragment shaders' fast form: 2, the default,
- *                             the GS's colour steps on the 0..1 scale without their rounding (a colour within a few
- *                             steps of 255) and the texel read straight from the interpolated coordinate where it can;
- *                             1 the fast form with every texel read as before; 0 the exact GS steps (as before 0.0.97)
- *       progwarm=N            #152 (vitagl.c, docs/shader-prewarm.md): 1, the default, the GPU programs built are kept in
- *                             ux0:data/kh1/progkeys.bin and the next start builds them before the first frame (no
- *                             compile when a new kind of enemy first appears); 0 built on their first draw, as before
- *       progasync=N           #164 (vitagl.c, docs/shader-prewarm.md): 1, the default, a fragment shader first met after
- *                             the start (not in progkeys.bin) compiles on a low-priority thread into vitaGL's cache and
- *                             its draws are skipped until then (no ~300 ms compile on the GPU thread mid-fight); 0
- *                             compiled on the GPU thread at its first draw, as before
- *       progfresh=F           #164 (vitagl.c, a test switch): at frame F every program is built again from a fragment
- *                             source the cache has never seen (new keys mid-fight on demand); 0, the default, off
  *       shadercache=DIR       #152 (vgl_ui.c, a test switch): vitaGL's shader cache folder (ux0:data/kh1/shaders-vitagl
  *                             by default; a new folder is a cold cache)
  *       hold=F1,F2,...        0.0.972: the game thread stops 8 s at each of these frames (up to 8, in order), the
  *                             picture left on the screen: for comparing window captures in Vita3K (docs/gpu-fill.md)
  *       gputime=1             log each 2 s how long the GPU spent on each kind of scene (gxm.c; a polling thread, so
  *                             the frame rate of such a run is a little lower: for the split, not the speed)
- *       rcam=N                1 (the default) a free camera on the right stick, left / right and up / down (host/vita/
- *                             pad.c, fieldcam.c; rcaminv=1 flips up / down); -1 the same with left / right the other
- *                             way; 2 the stick's x only, sent as R2 / L2 (the game's own turn); 0 sends the right
- *                             stick as it is (the PS2's: the command menu's cursor)
  *       snd=N                 1 (the default) plays the game's sound: the disc's own sound driver (LIBSSL.IRX) in
  *                             host/port/iop.c's IOP and spu2.c's SPU2, out through host/vita/audio.c; 0 keeps the
  *                             null server (silence)
@@ -297,24 +174,6 @@
  *                             to 0.8.x pinned them to core 1, the GS worker's: sndcore=1 is that off switch).
  *                             #218: 12 (or 1-2) puts them on cores 1-2, never the game thread's core 0; -2 follows
  *                             the load, core 1 while the GS worker leaves room, core 2 otherwise (docs/sndcore-default.md)
- *       dmaasync=N            0.0.19, off by default since 0.0.20: 2 walks the DMA sends (VIF1 and its VU1 programs, the GIF) on a
- *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
- *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
- *                             waits for the walker at SyncPath(0), image loads and stores, disc reads (gsqueue.h)
- *       snapgpu=0             0.0.33: a target sampled while drawn copied by the CPU (snapreuse below); 1 ends its scene
- *                             and samples the target itself (the GPU stores a scene's tiles at its end); 2 (the default
- *                             since 0.0.35) ends its scene and has the GPU copy it into the snapshot, which is sampled
- *                             (1 let an effect read tiles already redrawn: thin black lines at camera cuts)
- *       snapreuse=0           0.0.32: a target sampled while drawn copied every time; 1 (the default) keeps the copy
- *                             when nothing wrote that target since (vitagl.c snapshot_of)
- *       matdedup=N            0.0.26: 1 (the default) leaves out a native draw's matrices when its program already holds
- *                             them (vitaGL then copies no uniform buffer for that draw); 0 sets them every draw
- *       unirows=N             0.0.96: 1 (the default) copies only the vertex-uniform rows a draw reads into vitaGL's
- *                             GPU buffer; 0 restores full-buffer copies after a changed uniform
- *       rtscenes=N            0.0.23: scenes (1-8, default 8) a framebuffer's render target takes in a frame before the
- *                             CPU waits for the GPU (vglSetupRenderTargetScenesNum); 1 is vitaGL's default
- *       dmacore=N             the walker's core: 3 (the default; the fourth, with CapUnlocker, and the sound then on
- *                             core 0 unless sndcore= is set) or 0-2; refused, the sends stay on the game thread
  *       sndprio=N             the sound's tick thread and mixer's priority against the game's threads (2026-10-31):
  *                             -4, the default, above them; 16 below them, as before (the sound then breaks up
  *                             when the cores are busy)
@@ -4827,7 +4686,7 @@ extern const char *kh1_mc_root[2];
 /* #342: the subsystems' key tables (host/vita/keys/keys.h): a key config_key does not take itself goes to each in
  * turn, then to the mod menu */
 static int (*const key_tables[])(char *line, char *v) = {
-    kh1_keys_natobj, kh1_keys_natmap, kh1_keys_vu, kh1_keys_dma, kh1_keys_ppp, kh1_keys_gs
+    kh1_keys_natobj, kh1_keys_natmap, kh1_keys_vu, kh1_keys_dma, kh1_keys_ppp, kh1_keys_gs, kh1_keys_gpu
 };
 /* one key=value line of config.txt (the kit's vpk_config reads the file) */
 struct config_out { char *iso; int n; };
@@ -4855,17 +4714,6 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "skipobj") == 0) { extern int kh1_dma_skipobj; kh1_dma_skipobj = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
     else if (strcmp(line, "skipblend") == 0) { extern int kh1_vita_skipblend; kh1_vita_skipblend = atoi(v); } /* 2026-11-12, diagnostic */
     else if (strcmp(line, "shaderstat") == 0) { extern int kh1_vita_shaderstat; kh1_vita_shaderstat = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
-    else if (strcmp(line, "regtile") == 0) { extern int kh1_vita_regtile; kh1_vita_regtile = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
-    else if (strcmp(line, "regmap") == 0) { extern int kh1_vita_regmap; kh1_vita_regmap = atoi(v) ? 1 : 0; } /* 2026-11-15, vitagl.c */
-    else if (strcmp(line, "tilemb") == 0) { extern u32 kh1_vita_tile_mb; kh1_vita_tile_mb = (u32)atoi(v); } /* 2026-11-15 */
-    else if (strcmp(line, "gpushed") == 0) { extern int kh1_vita_gpushed; kh1_vita_gpushed = atoi(v); } /* 2026-11-22, vitagl.c */
-    else if (strcmp(line, "tileage") == 0) { extern u32 kh1_vita_tileage; kh1_vita_tileage = (u32)atoi(v); } /* 2026-11-16, vitagl.c */
-    else if (strcmp(line, "texclamp") == 0) { extern int kh1_vita_texclamp; kh1_vita_texclamp = atoi(v); } /* 2026-11-16, vitagl.c */
-    else if (strcmp(line, "texswz") == 0) { extern int kh1_vita_texswz; kh1_vita_texswz = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
-    else if (strcmp(line, "loosesame") == 0) { extern int kh1_vita_loosesame; kh1_vita_loosesame = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c loose_texture */
-    else if (strcmp(line, "loosepart") == 0) { extern int kh1_vita_loosepart; kh1_vita_loosepart = atoi(v); } /* #289, vitagl.c loose_part */
-    else if (strcmp(line, "loosefit") == 0) { extern int kh1_vita_loosefit; kh1_vita_loosefit = atoi(v) ? 1 : 0; } /* #289, vitagl.c */
-    else if (strcmp(line, "looseage") == 0) { extern u32 kh1_vita_looseage; kh1_vita_looseage = (u32)atoi(v); } /* #289, vitagl.c loose_age */
     else if (strcmp(line, "goto") == 0) { /* 2026-11-12: ENTRANCE@FRAME or W,R,E, host/null/room.c's room jump
                                             * (measurement runs; the comma tells the forms apart there) */
         extern const char *kh1_room_goto;
@@ -4898,83 +4746,11 @@ static void config_key(char *line, char *v, void *user) {
         kh1_pipes_gumtex = atoi(v) & 3; /* (#209: 2 / 3 also the exact-alpha count, ga_op) */
     }
     else if (strcmp(line, "cdasync") == 0) { extern int kh1_cd_async; kh1_cd_async = atoi(v); } /* 2026-11-16: plat_null.c PlatCdRead */
-    else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbdiag") == 0) kh1_natvb_diag = atoi(v);   /* 2026-11-17 (#154): natdraw.c vb_diag_fail */
-    else if (strcmp(line, "drawsplit") == 0) { /* 2026-11-13: vitagl.c drawsplit, the fork's vgl_kh1_split */
-        extern int kh1_vita_drawsplit, vgl_kh1_split __attribute__((weak));
-        kh1_vita_drawsplit = atoi(v);
-        if (&vgl_kh1_split) vgl_kh1_split = kh1_vita_drawsplit;
-    }
-    else if (strcmp(line, "vgldirect") == 0) { /* 0.0.66: vitagl.c, the fork's vglDrawElementsPackedKH1 */
-        extern int kh1_vita_vgldirect;
-        kh1_vita_vgldirect = atoi(v);
-    }
-    else if (strcmp(line, "pendskip") == 0) { /* 2026-11-13: vitagl.c pend_flush_sel's early return */
-        extern int kh1_vita_pendskip;
-        kh1_vita_pendskip = atoi(v);
-    }
-    else if (strcmp(line, "pendsame") == 0) { /* 2026-11-14: vitagl.c, a block its target still holds is not written */
-        extern int kh1_vita_pendsame;
-        kh1_vita_pendsame = atoi(v);
-    }
-    else if (strcmp(line, "upstamp") == 0) { /* 2026-11-15: vitagl.c, a pending block left out by its id in the frame copy */
-        extern int kh1_vita_upstamp;
-        kh1_vita_upstamp = atoi(v);
-        kh1_gsmem_idchk = kh1_vita_upstamp >= 2;
-    }
-    else if (strcmp(line, "pendunder") == 0) { /* 2026-11-14: vitagl.c, a block under a covering masked draw not written */
-        extern int kh1_vita_pendunder;
-        kh1_vita_pendunder = atoi(v);
-    }
-    else if (strcmp(line, "pendmemo") == 0) { /* 2026-11-14: vitagl.c, an upload's block list kept */
-        extern int kh1_vita_pendmemo;
-        kh1_vita_pendmemo = atoi(v);
-    }
-    else if (strcmp(line, "gsstore") == 0) { /* 2026-11-16: vitagl.c, 0 = the GS store's old texel-by-texel loop */
-        extern int kh1_vita_gsstore;
-        kh1_vita_gsstore = atoi(v);
-    }
-    else if (strcmp(line, "gsstorechk") == 0) { /* 2026-11-16: vitagl.c, 1 = each GS store checked by the old loop */
-        extern int kh1_vita_gsstorechk;
-        kh1_vita_gsstorechk = atoi(v);
-    }
-    else if (strcmp(line, "gsstoredma") == 0) { /* 2026-11-18 (#140): vitagl.c, 0 = the rows copied by the CPU */
-        extern int kh1_vita_gsstoredma;
-        kh1_vita_gsstoredma = atoi(v);
-    }
-    else if (strcmp(line, "gsstoresplit") == 0) { /* 2026-11-18 (#140): vitagl.c, 1 = copy / average timed apart */
-        extern int kh1_vita_gsstoresplit;
-        kh1_vita_gsstoresplit = atoi(v);
-    }
-    else if (strcmp(line, "framewait") == 0) { /* 2026-11-15: vitagl.c, 1 = each frame's start waits for the GPU */
-        extern int kh1_vita_framewait;
-        kh1_vita_framewait = atoi(v);
-    }
-    else if (strcmp(line, "dls") == 0) { /* 2026-11-14: vitagl.c, a scene's depth load / store from the recorder */
-        extern int kh1_vita_dls;
-        kh1_vita_dls = atoi(v);
-    }
-    else if (strcmp(line, "dlsro") == 0) { /* #222: vitagl.c, no depth store for a scene that writes no depth */
-        extern int kh1_vita_dlsro;
-        kh1_vita_dlsro = atoi(v) != 0;
-    }
-    else if (strcmp(line, "pendlazy") == 0) { /* 2026-11-13: vitagl.c, no frame-start flush */
-        extern int kh1_vita_pendlazy;
-        kh1_vita_pendlazy = atoi(v);
-    }
     else if (strcmp(line, "subtime") == 0) { /* 2026-11-13: vitagl.c st (the submit's steps timed) */
         extern int kh1_vita_subtime;
         kh1_vita_subtime = atoi(v);
     }
-    else if (strcmp(line, "texpcache") == 0) { /* 0.0.96: vitagl.c texp */
-        extern int kh1_vita_texpcache;
-        kh1_vita_texpcache = atoi(v);
-    }
-    else if (strcmp(line, "unirows") == 0) { /* 0.0.96: vitagl.c, the fork's vglVertexUniformRowsKH1 */
-        extern int kh1_vita_unirows;
-        kh1_vita_unirows = atoi(v);
-    }
-    else if (strcmp(line, "natjcmb") == 0) kh1_vita_natjc_mb = (u32)atoi(v);
     else if (strcmp(line, "drawstat") == 0) kh1_cmd_drawstat = atoi(v); /* 2026-11-12: drawstat.c (opt-in) */
     else if (strcmp(line, "waitprof") == 0) kh1_wp_on = atoi(v) != 0; /* 2026-11-13: the threads' waits (opt-in) */
     else if (strcmp(line, "wptl") == 0) { /* the timeline's captures, from these frames */
@@ -4991,13 +4767,6 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "jcdiag") == 0) kh1_cmd_jcdiag = atoi(v) != 0;
     else if (strcmp(line, "presenttrace") == 0) kh1_vita_presenttrace = atoi(v) != 0;
     else if (strcmp(line, "gputime") == 0) kh1_vita_gputime = atoi(v);
-    else if (strcmp(line, "rscale") == 0) { /* 0.0.14 */
-        extern f32 kh1_render_scale;
-        f32 s = (f32)atof(v);
-        kh1_render_scale = s < 0.25f ? 0.25f : s > 2.0f ? 2.0f : s;
-    }
-    else if (strcmp(line, "present") == 0) kh1_vita_present_direct = atoi(v);
-    else if (strcmp(line, "pendgpu") == 0) kh1_vita_pendgpu = atoi(v);
     else if (strcmp(line, "shot") == 0) { /* 2026-11-02: FIRST[,STEP[,COUNT]] pictures to PPMs (gxm.c shot) */
         extern u32 kh1_vita_shot_first, kh1_vita_shot_step, kh1_vita_shot_count;
         char *c = 0;
@@ -5012,16 +4781,9 @@ static void config_key(char *line, char *v, void *user) {
         if (c && *c == ',') kh1_vita_fdump_step = strtoul(c + 1, &c, 0);
         if (c && *c == ',') kh1_vita_fdump_count = strtoul(c + 1, &c, 0);
     }
-    else if (strcmp(line, "pendfast") == 0) kh1_vita_pendfast = atoi(v);
     else if (strcmp(line, "vu0rtime") == 0) { extern int kh1_vu0r_time; kh1_vu0r_time = atoi(v); } /* vu0-native */
     else if (strcmp(line, "b3870dbg") == 0) { extern int kh1_b3870_dbg; kh1_b3870_dbg = atoi(v); } /* #270 diagnostic (#272: 128, and 32's sampler / palette / GS / hash logs) */
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
-    else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
-    else if (strcmp(line, "fxcheap") == 0) { extern int kh1_vita_fxcheap; kh1_vita_fxcheap = atoi(v); } /* 2026-11-17 (vitagl.c, diagnostic) */
-    else if (strcmp(line, "progwarm") == 0) { extern int kh1_vita_progwarm; kh1_vita_progwarm = atoi(v); } /* #152 (vitagl.c) */
-    else if (strcmp(line, "progasync") == 0) { extern int kh1_vita_progasync; kh1_vita_progasync = atoi(v); } /* #164 (vitagl.c) */
-    else if (strcmp(line, "progfresh") == 0) { extern int kh1_vita_progfresh; kh1_vita_progfresh = atoi(v); } /* #164 (vitagl.c, a test) */
-    else if (strcmp(line, "gsreadsrc") == 0) { extern int kh1_vita_gsreadsrc; kh1_vita_gsreadsrc = atoi(v); } /* #328, vitagl.c */
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);
     else if (strcmp(line, "awake") == 0) awake = atoi(v); /* 2026-11-14: the power ticks */
     else if (strcmp(line, "pad") == 0) { /* session 137v: a host pad script (host/null/pad.c) */
@@ -5029,11 +4791,9 @@ static void config_key(char *line, char *v, void *user) {
         snprintf(pad, sizeof pad, "%s", v);
         kh1_vita_pad_script = pad;
     }
-    else if (strcmp(line, "shacc_ext") == 0) kh1_vita_shacc_ext = atoi(v);
     else if (strcmp(line, "mc") == 0) snprintf(mc_dir, sizeof mc_dir, "%s", v);
     else if (strcmp(line, "shaderlog") == 0) kh1_vita_shaderlog = atoi(v);
     else if (strcmp(line, "shadertest") == 0) kh1_vita_shadertest = atoi(v);
-    else if (strcmp(line, "shacc_restart") == 0) kh1_vita_shacc_restart = atoi(v);
     else if (strcmp(line, "gsq") == 0) use_gsq = atoi(v);
     else if (strcmp(line, "gpuq") == 0) use_gpuq = atoi(v);
     else if (strcmp(line, "latewait") == 0) late_wait = atoi(v);
@@ -5068,22 +4828,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "recq") == 0) use_recq = atoi(v);
     else if (strcmp(line, "recthread") == 0) use_recthread = atoi(v);
     else if (strcmp(line, "reccore") == 0) rec_core = atoi(v);
-    else if (strcmp(line, "rcam") == 0) kh1_vita_rcam = atoi(v);
     else if (strcmp(line, "snd") == 0) kh1_vita_snd = atoi(v);
-    else if (strcmp(line, "movies") == 0) kh1_vita_movies = atoi(v); /* movie.c: the movies from the disc image, 0 the stub */
     else if (strcmp(line, "sndcore") == 0) /* #218: "1-2" is 12, cores 1-2 (atoi would read core 1) */
         kh1_vita_snd_core = strcmp(v, "1-2") == 0 ? 12 : atoi(v), snd_core_set = 1;
-    else if (strcmp(line, "dmaasync") == 0) kh1_vita_dmaasync = atoi(v);
-    else if (strcmp(line, "unidedup") == 0) kh1_vita_unidedup = atoi(v);
-    else if (strcmp(line, "gxmrings") == 0 || strcmp(line, "parambuf") == 0 || strcmp(line, "rtscenes") == 0 ||
-             strcmp(line, "vglunsafe") == 0) {} /* 0.0.23: read by vgl_ui.c before vitaGL starts */
-    else if (strcmp(line, "attrcache") == 0) { extern int kh1_vita_attrcache; kh1_vita_attrcache = atoi(v); } /* 0.0.23 */
-    else if (strcmp(line, "attrfast") == 0) { extern int kh1_vita_attrfast; kh1_vita_attrfast = atoi(v); } /* 0.0.46 */
-    else if (strcmp(line, "matdedup") == 0) { extern int kh1_vita_matdedup; kh1_vita_matdedup = atoi(v); } /* 0.0.26, vitagl.c */
-    else if (strcmp(line, "snapreuse") == 0) { extern int kh1_vita_snapreuse; kh1_vita_snapreuse = atoi(v); } /* 0.0.32 */
-    else if (strcmp(line, "snapgpu") == 0) { extern int kh1_vita_snapgpu; kh1_vita_snapgpu = atoi(v); } /* 0.0.33 */
-    else if (strcmp(line, "rbcache") == 0) { extern int kh1_vita_rbcache; kh1_vita_rbcache = atoi(v); } /* 0.0.23, vitagl.c */
-    else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);
     else if (strcmp(line, "sndprio") == 0) kh1_vita_snd_prio = atoi(v);
     else if (strcmp(line, "sndneon") == 0) kh1_spu2_neon = (int)strtol(v, 0, 0); /* 2026-11-09: spu2.c's NEON passes */
     else if (strcmp(line, "sndneonab") == 0) snd_neon_ab = atoi(v);
