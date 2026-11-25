@@ -9,7 +9,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 316,
+      "branch": "feat/316-raset-write-owed-set-ups-state-from-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-316",
+      "pids": [],
+      "started_at": "2026-11-24T19:16:09Z",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/vu1.c",
+        "host/port/vu1_nat.h",
+        "tests/host/dmawalk_test.c",
+        "docs/dma-vif-native.md"
+      ],
+      "agent": "ac7599e56bec1a82f",
+      "last_commit_at": "2026-11-24T20:49:34+00:00"
+    }
+  ],
   "last_good": "6bea8072cc070c2d403435b456bfea02f818eb56",
   "hardware_runs": [
     {
@@ -175,6 +192,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       },
       "result": "6/6 rc=0; game thread -4..-23% vs 0.8.274, GS worker -1..-13%, pictures/s at cap or GPU-bound; b3870tri=1 game -8% on di3; loosepart no effect in tt",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.282"
+    },
+    {
+      "target": "vita",
+      "date": "2026-11-24",
+      "vpk": "0.8.284 (develop 6bea8072, batches 71-72)",
+      "sha1": "95babeaf",
+      "commit": "6bea8072",
+      "fps": {
+        "tt-first-district-event": 26.7,
+        "tt-first-district-walk": 29.4,
+        "dj-bamboo-thicket-fight": 28.2,
+        "di3-day-end-cutscene": 29.7,
+        "dc-courtyard-still": 27.6
+      },
+      "result": "10/10 rc=0; hardware-queue A/Bs #311 #313 #328 no console gain (defaults kept), #322 not reached (ab0e0 0 on console); tt event hitch filed #345",
+      "owner": "vita free for testing / Yes, run it",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.284"
     }
   ],
   "perf_candidates": [
@@ -183,28 +217,36 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "ab0e0 native (vu0rnat bit 0x01)",
       "ab": "Dive fight (or dj fight), vu0rnatab=1 vu0rtime=1, or vu0rnat=0x151 vs 0x150",
       "read": "game thread ms a window, vu0r builder time, pictures/s",
-      "status": "owed"
+      "status": "queued",
+      "needs": "hardware",
+      "note": "0.8.284 session: ab0e0 drew 0 primitives in tt/di3/dj/dc on console; needs Dive or tt2"
     },
     {
       "issue": 311,
       "what": "natobj13=2 merged bone slot",
       "ab": "tt event, natobj13=2 vs 1, shots in the arrival event",
       "read": "[O4] over-31-bones and natobj13 refused bones read 0; pictures equal",
-      "status": "owed"
+      "status": "no-gain",
+      "needs": "hardware",
+      "result": "0.8.284 console A/B: within spread (runtime/hw-0.8.284/RESULTS.md)"
     },
     {
       "issue": 313,
       "what": "bowe=3",
       "ab": "di3 cutscene and tt event, bowe=3 vs 2",
       "read": "game thread ms a window, pictures/s",
-      "status": "owed"
+      "status": "no-gain",
+      "needs": "hardware",
+      "result": "0.8.284 console A/B: within spread (runtime/hw-0.8.284/RESULTS.md)"
     },
     {
       "issue": 328,
       "what": "gsreadsrc=1",
       "ab": "dc courtyard and tt event, gsreadsrc=1 vs 0",
       "read": "GPU thread submit ms, gsreads line",
-      "status": "owed"
+      "status": "no-gain",
+      "needs": "hardware",
+      "result": "0.8.284 console A/B: within spread (runtime/hw-0.8.284/RESULTS.md)"
     }
   ],
   "owner_decisions": [
@@ -385,7 +427,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 73,
+    "lane": 7,
+    "branch": "batch/73",
+    "base": "6103abe5c3efe718b13d61ca859bd974b1e92d81",
+    "issues": [
+      310,
+      312
+    ],
+    "merges": [
+      "18240728bbd54d512f0ecabada859eb41a73b6f8",
+      "5a64afcf45c1707ee66d3c6ab19a5712c946f5d2"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -443,7 +499,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner",
     "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op",
     "kit hw_mock.py never rotates kh1.log.N by logkeep=, so kh1-vita hw_game_test.sh only guards #212 through the config.txt check (#224)",
-    "worker brief: perl -e alarm ... testlock <cmd> execs nothing (testlock is a shell function); put the alarm inside: testlock \"perl -e ... make test\" (#239)"
+    "worker brief: perl -e alarm ... testlock <cmd> execs nothing (testlock is a shell function); put the alarm inside: testlock \"perl -e ... make test\" (#239)",
+    "VPK_PC_MAX 32 is too small for a phase-7 counter set (kh1 has 48); kh1-vita raised its vendored copy to 64 (#310) - raise it in Encore targets/vita/runtime/perfcount and re-vendor"
   ],
   "targets": {
     "vita": {
@@ -604,3 +661,7 @@ continue.
 - 2026-11-24 17:23 vita 7: #328 gated PASS (main.c patch applied) into batch 72. #313 running. Vita3K: none.
 - 2026-11-24 18:20 vita 7: #313 reported done (bowe=3: di3scene host programs 76,271 -> 5, 0 digests differ); main.c patch applied (coordinator bent 'wait for batch': 2-line key fix, gate showed no collision); gated PASS into batch 72 (#328 #313), testing. Filed #343 (island's 1,357 programs). Vita3K: none.
 - 2026-11-24 19:15 vita 7: batch 72 (#328 #313) PASS and merged (6bea8072, VPK 0.8.284): 10 routes exit 0, vu1.runs di3 -44%, dc library -20%, tt -7%; gpu.gsreads new. Baseline + last_good = batch-72. Closed #328 #313. Vita3K: none.
+- 2026-11-24 19:16 vita 7: started #310 (counters), #316 (raset=4), #312 (natobj eviction). #342 (main.c split) waits for #310. Vita3K: none.
+- 2026-11-24 19:37 vita 7: #310 reported (48 counters; needs VPK_PC_MAX 64); applied to vendored kit header (notes_kit for the retro); gated PASS into batch 73. #342 waits for batch 73 (main.c). #316 #312 running. Vita3K: none.
+- 2026-11-24 20:15 vita 7: Encore session's request (owner approved after encore#87 merged): perf_candidates #322 #311 #313 #328 now needs=hardware, status=queued (hw-queue: 4 of 10); label hw-ab created. #312 patch applied (main.c, null/main.c), gating. Filed #344. Vita3K: none.
+- 2026-11-24 20:17 vita 7: #312 gated PASS into batch 73 (#310 #312). #316 running; batch tests when it reports. Vita3K: none.
