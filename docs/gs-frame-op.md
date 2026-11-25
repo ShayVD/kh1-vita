@@ -362,3 +362,32 @@ The Vita's watchdog adds a line after `snapoff=` (`host/vita/keys/keys_gs.c` cas
 
     kh1-vita: natgsdirect=1: M PATH1 marks held, P of them handed over in a payload's op, C in a map chain's; O ops of
     marks alone
+
+### Measured (host, 2026-11-25)
+
+ARM `kh1-arm-gxm` under qemu, `KH1_HOST_GSQ=1 GPUQ=1 RECQ=1 VITALIKE=1`, Traverse Town (`tt_vita.txt`, `goto=3,0,0`,
+7,000 frames), GS digests every 50 frames, `KH1_HOST_SUBHASH=1`, `KH1_HOST_NDTIME=1`; `KH1_HOST_NATGSDIRECT=0`
+against `1`, the same binary. The op counts are the worker's ops over frames 4,000-6,000 (a temporary op split, not
+committed). Run scripts and logs: `runtime/autopilot/runs/issue-324-1/`.
+
+| | natgsdirect=0 | natgsdirect=1 |
+| --- | --- | --- |
+| `w_path1` ops | 980,968 | 53,836 |
+| `w_native_dir` ops | 121,805 | 20,225 |
+| `w_nmap` ops | 783,235 | 615,919 |
+| map chain ops over the run (`natmapop=` line) | 1,467,165 | 1,169,708 |
+| PATH1 marks held / in a payload's op / in a map chain's op / ops of marks alone | - | 1,829,205 / 205,990 / 1,469,810 / 129,009 |
+| GS digests (140) | | 140 of 140 identical (`hashsum.sh`: all `173ca06a`, memreg `1818a6ba`) |
+| submitted frames (`subhash`: every pass, command, vertex, uniform and texel) | `70c33cf6` | `70c33cf6` |
+
+Most marks were the map chains' own set-up marks: each put a `w_path1` op and so ended the held map chain op, so
+`natmapop` put almost one op per record before. Now they are records of the chain's op.
+
+The host's times are not comparable between the two runs (the VM's load moved every op's time by up to 3x, `w_qwords`'
+included, whose ops are the same), so the gain is for the console's op split. The ops left are the payloads' own
+work. `ndtime` (1 payload in 4, natgsdirect=1, host): of the payloads' worker time, the state ops and texture lookups
+(`prim_state`) 56 %, the GS model's bookkeeping (the PRIM write, the draw record lookup, GS memory's targets) 23 %,
+ending the open op and the recording put 9 % each. So dropping the GS model for these payloads would take at most
+about a quarter of their time, and it would change the GS digests (the draw counts, the target marks a later texture
+lookup reads); the state ops and the texture lookups are the recorder's and go with the texture work (emulation-map
+row 1e). That part is not done here.
