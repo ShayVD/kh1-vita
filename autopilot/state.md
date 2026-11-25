@@ -9,25 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 342,
-      "attempt": 1,
-      "agent": "af4d893a25930a5af",
-      "branch": "refactor/342-split-host-vita-main-c-s-config-keys-and",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-342",
-      "target": "vita",
-      "files": [
-        "host/vita/main.c",
-        "host/vita/keys/",
-        "tools/vita/build.py",
-        "docs/DEBUG.md"
-      ],
-      "started_at": "2026-11-25T03:04:50Z",
-      "last_commit_at": "2026-11-25T03:33:17Z",
-      "reported": false
-    }
-  ],
+  "workers": [],
   "last_good": "3ffb259e3a821674b260a23f798a6bef56b524e8",
   "hardware_runs": [
     {
@@ -435,8 +417,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "batch": 74,
+    "log": "runtime/autopilot/runs/vita/batch-74.log"
+  },
+  "batch": {
+    "n": 74,
+    "lane": 7,
+    "branch": "batch/74",
+    "base": "c5f9b5afdfc3edff3d0cbb62ead4c8ad6ec816fa",
+    "issues": [
+      342
+    ],
+    "merges": [
+      "ba1dc2aadd3dbbc90e89f26bdcc9aaea5dbf6291"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -495,7 +493,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op",
     "kit hw_mock.py never rotates kh1.log.N by logkeep=, so kh1-vita hw_game_test.sh only guards #212 through the config.txt check (#224)",
     "worker brief: perl -e alarm ... testlock <cmd> execs nothing (testlock is a shell function); put the alarm inside: testlock \"perl -e ... make test\" (#239)",
-    "VPK_PC_MAX 32 is too small for a phase-7 counter set (kh1 has 48); kh1-vita raised its vendored copy to 64 (#310) - raise it in Encore targets/vita/runtime/perfcount and re-vendor"
+    "VPK_PC_MAX 32 is too small for a phase-7 counter set (kh1 has 48); kh1-vita raised its vendored copy to 64 (#310) - raise it in Encore targets/vita/runtime/perfcount and re-vendor",
+    "2026-11-25 #342: a worker's own Vita check can relink against the last batch build's objects (clone build/work, recompile only touched files, rerun build.py's map/link/package) in minutes instead of a ~2 h make vpk. Candidate kit tool for the phase-7 retro."
   ],
   "targets": {
     "vita": {
