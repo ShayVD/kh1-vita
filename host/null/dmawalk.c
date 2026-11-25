@@ -623,15 +623,83 @@ static void gs_xstretch(s32 x0, s32 w, u32 what) {
     kh1_gsq_put(w_xstretch, a, 3, 0, 0);
 }
 
+/* #325 (docs/gs-conv-worker.md "The GS path's blocks as recording runs"; config.txt gifrec=, host KH1_HOST_GIFREC; 1
+ * the default): the GIF channel's blocks that carry no IMAGE data (the 2D, the HUD, the menus' and the text's state and
+ * primitive packets: gfx/gspkt's func_00237018, the menus' func_001f94f0, dktitle's, the HUD's) were one w_block op a
+ * block (gs.blocks), each primitive they kicked its own recording op on the GS worker (pipes.c kh1_pipes_prim: the
+ * draw state's look, the conversion, the put).  With gifrec such a block is a w_grec op: a quiet walk's consecutive
+ * blocks of one sender join in the ring (one op a run of blocks), and the worker decodes them with pipes.c's run hooks
+ * (pppgpu's for PPP), so the primitives they kick in one draw state go to the recorder as one run: one prim_state and
+ * one put a run, the GPU vertices gsconv's own (gc_prim_chunk / gc_strip_chunk, the same bytes).  The GS register
+ * model gets the same writes in the same order, so GS memory, the digests and the pictures are the same.  Blocks with
+ * IMAGE data (the uploads: img_piece's whole-packet rules read block bounds) stay w_block's.  0 the off switch (every
+ * block a w_block); 2 the check mode: each primitive that joins a run is also run through prim_state (which must put
+ * nothing and look up nothing) and its chunk made again with a vertex context of its own (the same bytes) */
+int kh1_dma_gifrec = 1;
+u32 kh1_dma_grec_n[4]; /* blocks taken; their qwords; w_grec ops run (the worker's); blocks left to w_block (IMAGE) */
+int kh1_pipes_grec_begin(int check) __attribute__((weak));
+void kh1_pipes_grec_end(void) __attribute__((weak));
+#ifdef KH1_HOST
+int atexit(void (*)(void));
+extern u32 kh1_pipes_gr_runs, kh1_pipes_gr_prims, kh1_pipes_gr_chk[3];
+static void grec_report(void) {
+    printf("kh1-host: gifrec=%d: %u GIF blocks with no IMAGE data in %u ops (%u K qwords), %u left to w_block; %u "
+           "primitives in %u recording runs; check mode: %u looked at, %u put or looked up, %u not the same bytes\n",
+           kh1_dma_gifrec, kh1_dma_grec_n[0], kh1_dma_grec_n[2], kh1_dma_grec_n[1] / 1000, kh1_dma_grec_n[3],
+           kh1_pipes_gr_prims, kh1_pipes_gr_runs, kh1_pipes_gr_chk[0], kh1_pipes_gr_chk[1], kh1_pipes_gr_chk[2]);
+}
+#endif
+static int grec_on(void) {
+#ifdef KH1_HOST
+    static int init;
+    if (!init) {
+        const char *e = getenv("KH1_HOST_GIFREC");
+        init = 1;
+        if (e) kh1_dma_gifrec = atoi(e);
+        atexit(grec_report);
+    }
+#endif
+    return kh1_dma_gifrec && kh1_gsq_on;
+}
+static void w_grec(const u32 *a, const u32 *d, u32 n) { /* a[0] the sender; a[1] 0 (joined) or a block's number */
+    int tm = w_smp_on(), pg;
+    u32 t0 = tm ? kh1_vu1_clock() : 0;
+    pg = kh1_pipes_grec_begin && kh1_pipes_grec_begin(kh1_dma_gifrec == 2);
+    kh1_dma_grec_n[2]++;
+    cs = snd_slot(a[0]);
+    cs->blocks++;
+    cs->qw += n;
+    t0_tadr = 0;
+    gif_block(&ws[0], d, n);
+    if (pg) kh1_pipes_grec_end(); /* (the last run put: inside the op's time) */
+    if (tm) cs->us += (kh1_vu1_clock() - t0) * w_smp_x;
+    cs = &snd_none;
+}
+
 /* a block of stream 0 (g the walk's own count) */
 static void gs_block(GifStream *g, const u32 *q, u32 n) {
-    u32 a[2];
+    u32 a[2], img;
+    int in_img;
     if (!kh1_gsq_on) {
         gif_block(g, q, n);
         return;
     }
+    in_img = g->left && g->flg >= 2;
+    img = g->image;
     skim_block(g, q, n);
     if (!n) return;
+    if (grec_on()) {
+        if (!in_img && g->image == img) { /* (#325: no IMAGE packet's data in it) */
+            a[0] = kh1_dma_sender;
+            /* (a loud walk compares the worker's block counts with its own, gs_send_done: one op a block there) */
+            a[1] = kh1_dma_quiet && kh1_host_trace < 4 ? 0 : ++block_seq;
+            kh1_dma_grec_n[0]++;
+            kh1_dma_grec_n[1] += n;
+            kh1_gsq_put(w_grec, a, 2, q, n);
+            return;
+        }
+        kh1_dma_grec_n[3]++;
+    }
     a[0] = block_seq++;
     a[1] = kh1_dma_sender;
     kh1_gsq_put(w_block, a, 2, q, n);

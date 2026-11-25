@@ -208,6 +208,12 @@
  *                             op that follows them (a natdirect payload's, a map chain's, or one op of n marks), the
  *                             same calls in the same order (host/null/dmawalk.c pm_*; docs/gs-frame-op.md "The native
  *                             ops' GS side")
+ *       gifrec=0              #325: every GIF channel block a w_block op on the GS worker and every primitive it kicks
+ *                             a recording op of its own (as before); 1, the default: the blocks with no IMAGE data
+ *                             (the 2D, the HUD, the menus, the text) one w_grec op a run of a sender's blocks, their
+ *                             primitives put to the recorder as runs in one draw state (pipes.c's run hooks, as
+ *                             pppgpu's), the same GS model writes; 2 the check mode (each joined primitive's state and
+ *                             chunk made again and compared) (host/null/dmawalk.c w_grec; docs/gs-conv-worker.md)
  *       fasthalf=0            2026-11-12: the fast fragment form all in float (as before); 1, the default: its colour
  *                             registers half4 (FP16), coordinates, alpha-test steps and divides float (shadergen.c)
  *       snapsrc=0            stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
@@ -286,6 +292,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "snapback") == 0) { extern int kh1_pipes_snapback; kh1_pipes_snapback = atoi(v) != 0; } /* #204 */
     else if (strcmp(line, "snapoff") == 0) { extern int kh1_pipes_snapoff; kh1_pipes_snapoff = atoi(v); } /* #329 */
     else if (strcmp(line, "natgsdirect") == 0) kh1_dma_natgsdirect = atoi(v); /* #324 (dmawalk.c pm_*) */
+    else if (strcmp(line, "gifrec") == 0) kh1_dma_gifrec = atoi(v); /* #325 (dmawalk.c w_grec) */
     else if (strcmp(line, "snap2") == 0) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(v); } /* 2026-11-14, item B: two frame copies */
     else if (strcmp(line, "fasthalf") == 0) { extern int kh1_shader_half; kh1_shader_half = atoi(v) ? 1 : 0; } /* 2026-11-12, shadergen.c */
     else if (strcmp(line, "natcull") == 0) kh1_pipes_nat_cull = (u32)atoi(v);
@@ -913,6 +920,18 @@ void kh1_keys_gs_log_window(int part) {
                  "chain's; %u ops of marks alone\n", kh1_dma_natgsdirect, kh1_dma_ngd_n[0] - m0[0],
                  kh1_dma_ngd_n[1] - m0[1], kh1_dma_ngd_n[2] - m0[2], kh1_dma_ngd_n[3] - m0[3]);
             memcpy(m0, kh1_dma_ngd_n, sizeof m0);
+        }
+        { /* #325 (gifrec=, dmawalk.c w_grec / pipes.c's run hooks): the GS path's blocks with no IMAGE data */
+            static u32 r0[4], p0[2], c0[3];
+            vlog("kh1-vita: gifrec=%d: %u GIF blocks with no IMAGE data in %u ops (%u K qwords), %u left to w_block; %u "
+                 "primitives in %u recording runs; check mode: %u looked at, %u put or looked up, %u not the same bytes\n",
+                 kh1_dma_gifrec, kh1_dma_grec_n[0] - r0[0], kh1_dma_grec_n[2] - r0[2], (kh1_dma_grec_n[1] - r0[1]) / 1000,
+                 kh1_dma_grec_n[3] - r0[3], kh1_pipes_gr_prims - p0[0], kh1_pipes_gr_runs - p0[1],
+                 kh1_pipes_gr_chk[0] - c0[0], kh1_pipes_gr_chk[1] - c0[1], kh1_pipes_gr_chk[2] - c0[2]);
+            memcpy(r0, kh1_dma_grec_n, sizeof r0);
+            p0[0] = kh1_pipes_gr_prims;
+            p0[1] = kh1_pipes_gr_runs;
+            memcpy(c0, kh1_pipes_gr_chk, sizeof c0);
         }
         break;
     case 19:
