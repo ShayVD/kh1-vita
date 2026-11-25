@@ -1054,9 +1054,34 @@ far less (7,388 to 1,795). With a 4 MiB reserve and all parts, `b3870room=1` evi
 refuses 21 (the set: 283 refused). #312's mode 1 stress (1 MiB, b3870 rooms through the set's call) passes as before,
 0 bad.
 
-### Expected in Vita3K and on the console
+### Vita3K: the tt route
 
-tt's `[O4] b3870room` line: a peak below `b3870room=0`'s where natobj's own meshes fit, "replaced" about equal to
-"given back", and "b3870gpu sets retired" 0. Vita3K draws no `KH1_VERT_PPP` draw (#286, #294), so its pictures judge
-only that natobj's other meshes are not overwritten; whether an effect is lost is the console's call (`b3870room=1`
-against `0`, the kb trap: a GPU path for a CPU model builder can drop effects while counters look like a trade).
+This branch relinked against batch 77's build (`relink.py`, 16 files compiled again), then batch 77's tt route
+(`goto=3,0,0`, `tt_vita.txt`, 7,000 frames) with `hold=1500,3000,4500,6000` and a window grab at each hold, once
+with `b3870room=0` and twice with the default. Runs: `runtime/autopilot/runs/issue-344-1/v3k-room{0,1,1b}/`. All exit
+0 (the stop line).
+
+| | `b3870room=0` | `b3870room=1` | `b3870room=1` (again) |
+| --- | --- | --- | --- |
+| reserve peak, most of any window | **8,191 KiB** | **5,425 KiB** | **5,434 KiB** |
+| window that first passes 8 MiB / its peak | the 5th (8,188 KiB) | never; 2,315 KiB at the 5th | never; 2,315 KiB |
+| b3870gpu calls on the GPU / meshes made | 9,679 / 2,234 | 9,679 / 2,188 | 9,679 / 2,188 |
+| b3870gpu sets retired / dead rooms given back by a search | 11 / 2,056 | 0 / 0 | 0 / 0 |
+| b3870 rooms made / replaced / given back by the sweep / evicted in use / refused | - | 2,188 / 2,169 / 2,165 / 0 / 0 | 2,188 / 2,169 / 2,168 / 0 / 0 |
+| natobj parts drawn natively / meshes built / reserve full | 90,245 / 154 / 0 | 91,063 / 154 / 0 | 90,568 / 154 / 0 |
+
+With the set the reserve is full from the fifth window to the end; with a room a mesh it grows with the district's
+natobj meshes and the effects in view, and holds about 2.7 MiB less at its most. b3870 makes 46 fewer meshes (the
+set's retirements). Nothing natobj draws changes: the same 154 meshes, none evicted, no refusals.
+
+**Pictures** (`shots_cmp.py --tol 8 --edge 4`): the four holds are byte-identical between `b3870room=0` and each
+default run, and between the two default runs. Vita3K draws no `KH1_VERT_PPP` draw (#286, #294), so this shows that
+no room given back early overwrote a mesh still drawn; it cannot show a b3870 effect. The console pair (`b3870room=1`
+against `0`, the kb trap: a GPU path for a CPU model builder can drop effects while counters look like a trade) is
+the owner's.
+
+### Expected on the console
+
+The same as Vita3K's counters: tt's `[O4] b3870room` line with a peak below `b3870room=0`'s, "replaced" about equal
+to "given back", and the `natobjevict` line's "b3870gpu sets retired" 0. The pictures at fixed frames against
+`b3870room=0` are the check that no b3870 effect is lost.
