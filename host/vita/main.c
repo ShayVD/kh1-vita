@@ -467,6 +467,10 @@
  *       natobjprog=N          2026-11-18 (issue 155): the programs natobj=2 draws natively, a bit each (bit 18 P18, 11
  *                             P11, 15 P15, 10 P10, 13 P13; default all five, 0x4ac00); a part noted or run as another falls back
  *       natobj13=0            2026-11-20 (docs/dma-vif-native.md step 4, fifth): P13's skinned parts back on their chains
+ *                             (2026-11-24: 2 a part of more than one bone group on its chain, 3 one of five bones a vertex,
+ *                             4 one of more than two; 5 the meshes built, the parts on their chains; 6 drawn, the VU's
+ *                             registers left as they were; 7 as 1; 8 the I register set after too, as before 0.0.218:
+ *                             Sora's legs gone in the Guard Armor fight)
  *                             (natvb13's runs, as before); 1 (the default) natobj=2 draws each from a GPU-skinned mesh
  *                             of the whole part, its colour and F by draw (natobj.c kh1_natobj_skmesh)
  *       natobjvu=0            2026-11-23 (docs/dma-vif-native.md "Step 2, the rest"): a part natobj has no program noted
@@ -1885,6 +1889,31 @@ static int watchdog(SceSize args, void *argp) {
                      "out\n", kh1_ppp_ffwd, kh1_ppp_ffwd_total - f0[0], kh1_ppp_ffwd_steps - f0[1]);
                 f0[0] = kh1_ppp_ffwd_total; f0[1] = kh1_ppp_ffwd_steps;
             }
+            { /* 2026-11-23 (docs/ppp-heap.md): the effects' heap (src/ppp/pppsys.c func_00183a00 / 183a48 / 183b20, 512 KiB at
+               * D_00595E40, its manager D_00615E40: +4 the first block, +8 the last, +0xC the bytes in use).  0.0.212 crashed
+               * in the Second District when func_00183a48 found no room (func_00182588 writes through its NULL); this line
+               * shows whether the heap fills up over the run or only at a peak */
+                extern u8 D_00615E40[] __asm__("D_00615E40");
+                static u32 peak, low_big = ~0u;
+                const u32 *h = (const u32 *)(void *)D_00615E40;
+                u32 used = h[3], blocks = 0, nfree = 0, big = 0, k = 0;
+                const u32 *b = (const u32 *)(unsigned long)h[1];
+                for (; b && b[0] && k < 200000; k++) { /* (each block: next, prev, used) */
+                    u32 sz = b[0] - (u32)(unsigned long)b;
+                    if (b[2]) blocks++;
+                    else {
+                        nfree++;
+                        if (sz > big) big = sz;
+                    }
+                    b = (const u32 *)(unsigned long)b[0];
+                }
+                if (used > peak) peak = used;
+                if (h[1] && big < low_big) low_big = big;
+                vlog("kh1-vita: ppp heap: %u KiB of %u in use (the most so far %u), %u blocks used, %u free, the largest free "
+                     "%u KiB (the least so far %u)%s\n", used >> 10, h[1] ? (h[2] + 16 - h[1]) >> 10 : 0, peak >> 10, blocks,
+                     nfree, big >> 10,
+                     low_big == ~0u ? 0 : low_big >> 10, k >= 200000 ? "; the walk stopped" : "");
+            }
             { /* issue 215 (pipes.c pppgpu) */
                 static u32 g0[5];
                 vlog("kh1-vita: pppgpu=%d: %u runs of the effects' primitives put as one op each (%u primitives); check "
@@ -2565,6 +2594,24 @@ static int watchdog(SceSize args, void *argp) {
                  kh1_vita_finishes_at[1] - nfat0[1], (kh1_vita_us_finish_at[2] - fat0[2]) / 1000,
                  kh1_vita_finishes_at[2] - nfat0[2], (kh1_vita_us_finish_at[3] - fat0[3]) / 1000,
                  kh1_vita_finishes_at[3] - nfat0[3]);
+            { /* 2026-11-23 (vitagl.c rbstale=): steady CLUTs taken without the readback's wait */
+                extern int kh1_vita_rbstale;
+                extern volatile u32 kh1_vita_rbst_taken, kh1_vita_rbst_checked, kh1_vita_rbst_bad, kh1_vita_rbst_forced;
+                static u32 t0, c0, b0, f0;
+                extern int kh1_vita_rbdisp;
+                extern volatile u32 kh1_vita_rbdisp_n;
+                static u32 d0;
+                vlog("kh1-vita: rbstale=%d: %u CLUT readbacks taken from a steady CLUT's buffer with no wait, %u of them "
+                     "checked after (%u differed: the next one read), %u forced reads; rbdisp=%d: %u read from the display "
+                     "with no wait\n", kh1_vita_rbstale,
+                     kh1_vita_rbst_taken - t0, kh1_vita_rbst_checked - c0, kh1_vita_rbst_bad - b0,
+                     kh1_vita_rbst_forced - f0, kh1_vita_rbdisp, kh1_vita_rbdisp_n - d0);
+                d0 = kh1_vita_rbdisp_n;
+                t0 = kh1_vita_rbst_taken;
+                c0 = kh1_vita_rbst_checked;
+                b0 = kh1_vita_rbst_bad;
+                f0 = kh1_vita_rbst_forced;
+            }
             { /* 2026-11-15 (vitagl.c framewait=): the frames submitted while the frame before was still drawing, and the
                * waits for it that were left (they are in the frame's start figure above) */
                 extern int kh1_vita_framewait;
@@ -3899,6 +3946,12 @@ static int watchdog(SceSize args, void *argp) {
                                     fd0[0] = kh1_natobj_fdn[0];
                                     fd0[1] = kh1_natobj_fdn[1];
                                 }
+                                { /* 2026-11-24 (Sora's legs in the Guard Armor fight): the skinned parts drawn natively */
+                                    int kh1_natobj_sk_line(char *b, int n, int clear);
+                                    static char skb[1600];
+                                    kh1_natobj_sk_line(skb, sizeof skb, 1);
+                                    vlog("kh1-vita: [O4] natobj13 parts:%s\n", skb);
+                                }
                             }
                             vlog("kh1-vita: [O5] natobj=2: %u pictures this window; %u of %u drawn parts native (%u%%)\n",
                                  kh1_vita_pictures - pic0, w->drawn, s->drawn, s->drawn ? w->drawn * 100 / s->drawn : 0);
@@ -4120,10 +4173,15 @@ static int watchdog(SceSize args, void *argp) {
                                 }
                                 sw0[w] = kh1_cmd_shcopy_whyn[w];
                             }
-                            vlog("kh1-vita: shcopy=%d: %u captures copied in %u frames; frames left alone by check:%s\n", kh1_cmd_shcopy,
-                                 kh1_cmd_shcopy_n - sc0, kh1_cmd_shcopy_frames - sf0, n ? wl : " none");
+                            static u32 ss0;
+                            vlog("kh1-vita: shcopy=%d: %u captures copied in %u frames; frames left alone by check:%s; shcopyone=%d: "
+                                 "%u frames capturing into more than one slot; at most %u captures into one slot in a frame (22: more than 9)\n",
+                                 kh1_cmd_shcopy, kh1_cmd_shcopy_n - sc0, kh1_cmd_shcopy_frames - sf0, n ? wl : " none",
+                                 kh1_cmd_shcopy_one, kh1_cmd_shcopy_slots - ss0, kh1_cmd_shcopy_capmax);
+                            kh1_cmd_shcopy_capmax = 0;
                             sc0 = kh1_cmd_shcopy_n;
                             sf0 = kh1_cmd_shcopy_frames;
+                            ss0 = kh1_cmd_shcopy_slots;
                         }
                         {
                             extern int kh1_vita_texpcache;
@@ -5584,6 +5642,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "hoist") == 0) kh1_cmd_hoist = atoi(v);
     else if (strcmp(line, "cdasync") == 0) { extern int kh1_cd_async; kh1_cd_async = atoi(v); } /* 2026-11-16: plat_null.c PlatCdRead */
     else if (strcmp(line, "shcopy") == 0) kh1_cmd_shcopy = atoi(v); /* 2026-11-16: cmdbuf.h shcopy */
+    else if (strcmp(line, "shcopyone") == 0) kh1_cmd_shcopy_one = atoi(v); /* 2026-11-24: cmdbuf.h shcopy */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
     else if (strcmp(line, "natvb") == 0) kh1_natvb = atoi(v);
     else if (strcmp(line, "natvb12") == 0) kh1_natvb12 = atoi(v); /* 0.0.42 */
@@ -5874,6 +5933,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "snapreuse") == 0) { extern int kh1_vita_snapreuse; kh1_vita_snapreuse = atoi(v); } /* 0.0.32 */
     else if (strcmp(line, "snapgpu") == 0) { extern int kh1_vita_snapgpu; kh1_vita_snapgpu = atoi(v); } /* 0.0.33 */
     else if (strcmp(line, "rbjoin") == 0) kh1_cmd_rbjoin = atoi(v); /* 0.0.23: cmdbuf.h */
+    else if (strcmp(line, "pppheap") == 0) { extern u32 kh1_ppp_heap_kib; kh1_ppp_heap_kib = (u32)atoi(v); } /* 2026-11-23, KiB */
+    else if (strcmp(line, "rbstale") == 0) { extern int kh1_vita_rbstale; kh1_vita_rbstale = atoi(v); } /* 2026-11-23, vitagl.c */
+    else if (strcmp(line, "rbdisp") == 0) { extern int kh1_vita_rbdisp; kh1_vita_rbdisp = atoi(v); } /* 2026-11-24, vitagl.c */
     else if (strcmp(line, "rbcache") == 0) { extern int kh1_vita_rbcache; kh1_vita_rbcache = atoi(v); } /* 0.0.23, vitagl.c */
     else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);
     else if (strcmp(line, "sndprio") == 0) kh1_vita_snd_prio = atoi(v);

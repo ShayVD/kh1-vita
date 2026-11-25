@@ -704,11 +704,16 @@ the whole part, built once in its reserve, drawn with the bones' matrices taken 
   group, whose form is the part's (`KH1_NAT_VB_SKW`).
 - **The VU state left:** kh1_vu1_obj_draw takes P13 and swaps TOPS once per packet, recording each packet's top. It
   loads the slots from the bones the part leaves in them. Then kh1_vu1_obj_x13 sets vi06 (the last palette base: its
-  packet's top + qword), vi08 and vi09 (the index stream's position and lane) and i_reg, as nd13_hit does.
+  packet's top + qword), vi08 and vi09 (the index stream's position and lane), as nd13_hit does. It leaves i_reg
+  alone (2026-11-24). nd13_hit's 0x44ffc000, set after the native parts of the 2nd District's scenes, took Sora's lower
+  legs away for the whole Guard Armor fight on the Vita, though the host's island route showed no difference. The
+  split on the Vita: natobj13=5 (meshes built, parts on their chains) and 6 (no registers set) fixed it, and so did 7
+  (vi06 / vi08 / vi09 set, the I register not). natobj13=8 sets i_reg as before.
 - **Refused** (the part keeps its chain, counted in the `[O4] natobj13` line): a vertex of more than 5 bones; a slot
   used before the part loads it; an index stream or palette base from an earlier packet; a lone weight not above 0.
 
-Config `natobj13=` (default 1; 0 sends these parts back to natvb13's runs, as before); host `KH1_HOST_NATOBJ13`.
+Config `natobj13=` (default 1; 0 sends these parts back to natvb13's runs, as before; 2 to 8 are diagnostics, listed in
+host/vita/main.c's header); host `KH1_HOST_NATOBJ13`.
 `natobjprog`'s default gains bit 13 (0x4ac00).
 
 **Checks:**

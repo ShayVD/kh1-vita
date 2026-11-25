@@ -278,8 +278,11 @@ extern int kh1_cmd_hoist;
 extern int kh1_cmd_shcopy;
 extern u32 kh1_cmd_shcopy_why; /* the last frame's: 0 copied (or nothing to do), else which check stopped it (cmdbuf.c) */
 #define KH1_SHCOPY_WHYS 24
-extern u32 kh1_cmd_shcopy_whyn[KH1_SHCOPY_WHYS]; /* frames stopped by each check (2: fewer than two captures, the usual) */
+extern u32 kh1_cmd_shcopy_whyn[KH1_SHCOPY_WHYS]; /* frames stopped by each check (2: fewer than two captures, the usual; 22: more than SHCOPY_MAX + 1) */
 extern u32 kh1_cmd_shcopy_n, kh1_cmd_shcopy_frames; /* captures copied, frames with a copy */
+extern int kh1_cmd_shcopy_one; /* 2026-11-24: 1 (the default) frames capturing into several slots copy the busiest one's */
+extern u32 kh1_cmd_shcopy_slots; /* frames with captures into more than one slot */
+extern u32 kh1_cmd_shcopy_capmax; /* 2026-11-25: the most captures into one slot in a frame (22: more than 9, left alone) */
 /* 0.0.23: 1 a CLUT load from another target than the open pass's (the Dive's CLUTs at the display's pages, read back
  * ~14 times a picture) neither splits the pass (cmdbuf.c clut_cmd) nor ends its scene (gxmrec.c): the readback reads
  * a target none of the pass's draws write, and the next textured draw binds its palette again.  0 (the default, the

@@ -2918,6 +2918,94 @@ static struct {
  * block's upload.  So Disney Castle's CBP 0x0002 in the display (FBP 0) reads blocks 2 .. 5: CLUT rows 0-7 from
  * pixels (0..15, 8..15), rows 8-15 from (16..31, 0..7); CBP 0x0000 reads (0..15, 0..15).  ox / oy: each block's
  * top-left target pixel; returns the blocks (bit i) that lie inside the target */
+static u32 rb_blocks(const Target *s, u32 key, u32 cbp, u32 *ox, u32 *oy);
+/* 2026-11-23 (config rbstale=, default 1; docs/gs-clut-readback.md): a CLUT read back the same RBST_STABLE times in a
+ * row is taken from its palette buffer without waiting for the scene that last drew its target.  In Traverse Town's
+ * Second District that wait (one a picture, the GPU a picture behind) was 262-622 ms of the GPU thread a window.  Each
+ * such take is checked later with no wait: once the GPU is past the scene the read would have waited for, the four
+ * blocks are read and hashed; a different hash (the CLUT changed, or a later scene drew over those pixels since) makes
+ * the next readback wait and read, and so is every RBST_FORCE-th take: a read whose entries differ ends the streak.
+ * 0: every readback waits and reads (as before) */
+int kh1_vita_rbstale = 1;
+volatile u32 kh1_vita_rbst_taken, kh1_vita_rbst_checked, kh1_vita_rbst_bad, kh1_vita_rbst_forced;
+/* 2026-11-24 (config rbdisp=, default 0; docs/gs-clut-readback.md): a CLUT in the display target read with no wait for
+ * the scene that last drew it, from what its memory holds then (the picture before's, or part of it).  In the Guard
+ * Armor fight the two CLUTs at CBP 0x0000 / 0x0002 of the display target are its top-left pixels, a new picture's every
+ * time; rbstale cannot keep them and each read waited for the GPU's picture before (300-990 ms a window).  Only the
+ * wait for the ring's next palette buffer is kept */
+int kh1_vita_rbdisp = 0;
+volatile u32 kh1_vita_rbdisp_n;
+#define RBST_N 16
+#define RBST_STABLE 4
+#define RBST_FORCE 8
+static struct {
+    const Target *src;
+    u32 cbp, key, w, h, hash, stable, buf, takes, vscene, vpend;
+} rbst[RBST_N];
+static u32 rb_hash256(const u32 *e) {
+    u32 h = 2166136261u, i;
+    for (i = 0; i < 256; i++)
+        h = (h ^ e[i]) * 16777619u;
+    return h;
+}
+/* the 256 entries of the CLUT at cbp in s, as the readback reads them (rbcache's row copy, without NEON) */
+static void rb_entries(const Target *s, u32 key, u32 cbp, u32 *out) {
+    u32 bx[4], by[4], bin = rb_blocks(s, key, cbp, bx, by), blk[256], i, y, e;
+    for (i = 0; i < 4; i++) {
+        u32 *d = blk + (i >> 1) * 128 + (i & 1) * 8;
+        for (y = 0; y < 8; y++) {
+            if (bin >> i & 1)
+                memcpy(d + y * 16, (const u32 *)s->mem + (by[i] + y) * s->stride + bx[i], 32);
+            else
+                memset(d + y * 16, 0, 32);
+        }
+    }
+    for (e = 0; e < 256; e++) {
+        u32 p = (e & 0xe7) | (e & 8) << 1 | (e & 16) >> 1, g = blk[p];
+        out[e] = (g & 0xffffff) | kh1_blend_load_alpha(g >> 24) << 24;
+    }
+}
+static int rbst_of(const Target *s, u32 cbp, u32 key, int add) {
+    int i, fr = -1;
+    for (i = 0; i < RBST_N; i++) {
+        if (rbst[i].src == s && rbst[i].cbp == cbp && rbst[i].key == key && rbst[i].w == s->w && rbst[i].h == s->h)
+            return i;
+        if (fr < 0 && !rbst[i].src)
+            fr = i;
+    }
+    if (!add)
+        return -1;
+    if (fr < 0)
+        fr = (int)(cbp ^ key) & (RBST_N - 1);
+    memset(&rbst[fr], 0, sizeof rbst[fr]);
+    rbst[fr].src = s;
+    rbst[fr].cbp = cbp;
+    rbst[fr].key = key;
+    rbst[fr].w = s->w;
+    rbst[fr].h = s->h;
+    rbst[fr].buf = RB_RING;
+    return fr;
+}
+/* the takes' checks whose scene the GPU is past (no wait) */
+static void rbst_poll(void) {
+    u32 i, ent[256];
+    for (i = 0; i < RBST_N; i++) {
+        const Target *s = rbst[i].src;
+        if (!s || !rbst[i].vpend || !scene_done(rbst[i].vscene))
+            continue;
+        rbst[i].vpend = 0;
+        if (!s->mem || s->w != rbst[i].w || s->h != rbst[i].h) {
+            rbst[i].stable = 0;
+            continue;
+        }
+        rb_entries(s, rbst[i].key, rbst[i].cbp, ent);
+        kh1_vita_rbst_checked++;
+        if (rb_hash256(ent) != rbst[i].hash) { /* (the next readback waits and reads: it decides the streak) */
+            rbst[i].takes = RBST_FORCE - 1;
+            kh1_vita_rbst_bad++;
+        }
+    }
+}
 static u32 rb_blocks(const Target *s, u32 key, u32 cbp, u32 *ox, u32 *oy) {
     u32 fbp = key >> 8 & 0xFFF, fbw = key >> 20 & 63, i, in = 0;
     pend_tables();
@@ -3505,14 +3593,39 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         break;
                     }
                 }
+                if (kh1_vita_rbstale && kh1_vita_rbcache && kh1_cmd_rbjoin) { /* rbstale: a steady CLUT, no wait */
+                    int i;
+                    rbst_poll();
+                    i = rbst_of(s, cbp, key, 0);
+                    if (i >= 0 && rbst[i].stable >= RBST_STABLE && rbst[i].buf < RB_RING &&
+                        rb_tag[rbst[i].buf].src == s && rb_tag[rbst[i].buf].cbp == cbp &&
+                        rb_tag[rbst[i].buf].key == key && rb_tag[rbst[i].buf].w == s->w &&
+                        rb_tag[rbst[i].buf].h == s->h) {
+                        if (++rbst[i].takes % RBST_FORCE) {
+                            rb_idx = rbst[i].buf;
+                            pal_rb = pal_rbs[rb_idx];
+                            rb_tag[rb_idx].ver = s->wver;
+                            if (!rbst[i].vpend) { /* (one check at a time: the newest take's scene) */
+                                rbst[i].vpend = 1;
+                                rbst[i].vscene = s->wused;
+                            }
+                            kh1_vita_rbst_taken++;
+                            kh1_vita_rb_kept++;
+                            break;
+                        }
+                        kh1_vita_rbst_forced++;
+                    }
+                }
                 if (kh1_cmd_rbjoin) {
                     /* the next buffer of the ring, once its draws are done;
                      * the target as its last scene drew it (a scene that
                      * samples it may still be open) */
-                    u32 k = (rb_idx + 1) % RB_RING;
-                    wait_scene(s->wused > rb_used_g[k] ? s->wused
-                                                       : rb_used_g[k],
-                               2);
+                    u32 k = (rb_idx + 1) % RB_RING, ws = s->wused;
+                    if (kh1_vita_rbdisp && s->rt == KH1_RT_DISPLAY) { /* rbdisp: the display's pixels as they are */
+                        ws = 0;
+                        kh1_vita_rbdisp_n++;
+                    }
+                    wait_scene(ws > rb_used_g[k] ? ws : rb_used_g[k], 2);
                     rb_idx = k;
                     pal_rb = pal_rbs[k];
                 } else {
@@ -3586,6 +3699,14 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 rb_tag[rb_idx].key = key;
                 rb_tag[rb_idx].w = s->w;
                 rb_tag[rb_idx].h = s->h;
+                if (kh1_vita_rbstale) { /* (rbstale: the streak of equal reads) */
+                    int i = rbst_of(s, cbp, key, 1);
+                    u32 h = rb_hash256(pal_rb);
+                    rbst[i].stable = rbst[i].hash == h && rbst[i].buf < RB_RING ? rbst[i].stable + 1 : 0;
+                    rbst[i].hash = h;
+                    rbst[i].buf = rb_idx;
+                    rbst[i].vpend = 0;
+                }
                 kh1_vita_rb_read++;
                 st(ST_RB_READ);
                 break;
