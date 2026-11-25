@@ -302,6 +302,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "read": "gs worker ms a window and its op split (w_path1, w_native_dir, w_nmap), pictures/s",
       "status": "queued",
       "needs": "hardware"
+    },
+    {
+      "issue": 344,
+      "what": "b3870room=1 b3870gpu meshes each in a room",
+      "ab": "di route holds 5400/5520/5640/5760 and dj (goto=5,2,6) holds 3480-3840: b3870room=1 (default) vs 0, pictures at fixed frames (b3870 effects present)",
+      "read": "pictures; [O4] b3870room line (reserve peak, refused 0); game thread ms",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -503,19 +511,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 78,
-    "lane": 7,
-    "branch": "batch/78",
-    "base": "880cf8bccec53c95629d86496e70d112853746b2",
-    "issues": [
-      344
-    ],
-    "merges": [
-      "0eebe657d474242f519b78208809c6978b0d3a25"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -584,10 +580,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-77",
-        "commit": "cddb6cd3927526d085fdd5a8a9d00b6ed8fd9672"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-78",
+        "commit": "cea52220b8df47936f58babf0f7ecbf4ac420bc8"
       },
-      "last_good": "cddb6cd3927526d085fdd5a8a9d00b6ed8fd9672"
+      "last_good": "cea52220b8df47936f58babf0f7ecbf4ac420bc8"
     }
   },
   "lanes": [
