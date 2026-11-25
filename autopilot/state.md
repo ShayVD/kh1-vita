@@ -25,7 +25,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gummi-flight-profile.md"
       ],
       "started_at": "2026-11-25T04:43:32Z",
-      "last_commit_at": "2026-11-25T04:43:32Z",
+      "last_commit_at": "2026-11-25T06:51:44Z",
+      "reported": false
+    },
+    {
+      "issue": 329,
+      "attempt": 1,
+      "agent": "a958571e06bdb5415",
+      "branch": "feat/329-drop-the-frame-copy-kh1-pipes-snap-when",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-329",
+      "target": "vita",
+      "files": [
+        "host/null/pipes.c",
+        "host/null/gsmem.c",
+        "host/vita/main.c",
+        "host/vita/keys/",
+        "docs/gs-frame-op.md"
+      ],
+      "started_at": "2026-11-25T07:11:46Z",
+      "last_commit_at": "2026-11-25T07:11:46Z",
       "reported": false
     }
   ],
