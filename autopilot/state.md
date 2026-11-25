@@ -427,6 +427,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "default_taken": "vita track phase 7, lanes [7, 8]",
       "switch": "targets.vita.lanes",
       "settled": true
+    },
+    {
+      "at": "2026-11-25T09:10Z",
+      "decision": "Owner: add batch 75 (#319, #349) to PR #350 if it passes (push develop tip to feat/autopilot-phase7-batches71-74)"
     }
   ],
   "attempts": {
