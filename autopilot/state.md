@@ -9,7 +9,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 342,
+      "attempt": 1,
+      "agent": "af4d893a25930a5af",
+      "branch": "refactor/342-split-host-vita-main-c-s-config-keys-and",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-342",
+      "target": "vita",
+      "files": [
+        "host/vita/main.c",
+        "host/vita/keys/",
+        "tools/vita/build.py",
+        "docs/DEBUG.md"
+      ],
+      "started_at": "2026-11-25T03:04:50Z",
+      "last_commit_at": "2026-11-25T03:33:17Z",
+      "reported": false
+    }
+  ],
   "last_good": "3ffb259e3a821674b260a23f798a6bef56b524e8",
   "hardware_runs": [
     {
