@@ -118,6 +118,7 @@ hold up other ports. Afterwards no `kh1-dqt-*` container and no ticket were left
 | `ENCORE_DQ=0` while the queue is held | ran at once, exit 0 (before the guard above: an endless exec loop) |
 | a second run while a 40 s holder holds the queue | `encore docker queue: 0 waiting ahead; running: ... fake holder`, ran when the holder exited, exit 0 |
 | `queue.py env tools/host/docker/run.sh ...` (nested in a holder) | ran at once, exit 0 |
+| the machine's queue (no private lock), command `bash -c 'nproc; cat /proc/1/comm'` | waited 52 min behind spyro-vita's builds (3, 2, 1, 0 waiting ahead; spyro's older lock honoured), then `4`, `docker-init`, exit 0 |
 
 A `docker run` typed by hand (as in docs/gummi-flight-profile.md) goes through the queue with
 `python3 -I third_party/encore-docker/tools/docker/queue.py docker run ...`. To refresh the copy, run
