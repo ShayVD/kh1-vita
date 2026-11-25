@@ -23,10 +23,6 @@
  *       padlog=LO-HI          2026-11-03: every 16th frame from LO to HI, the game's pad (reads, held, pressed), the
  *                             player's position and facing, the command menu's top list (the 4th slot's id: 0x36
  *                             Save, 0 "?") and each command object's range test (cmdmenu func_0012cd10)
- *       cdbulk=0              2026-11-15 (docs/di-slow-stretch.md): each disc read asks the file system for one sector
- *                             at a time, a seek and a 2048-byte read each (as before); 1, the default: one seek and
- *                             one read a request (host/port/cd_image.c); 2: as 1, each such read compared with
- *                             the sector-at-a-time one (check mode).  The `disc:` line has the time and the counts
  *       loadprof=LO-HI        2026-11-15 (opt-in): a `loadprof` line for every game frame from LO to HI: the
  *                             microseconds since the frame before and, of them, the vblank wait, the wait for the
  *                             GS worker, the DMA walks and the disc reads (the rest is the game's code), with the
@@ -52,12 +48,6 @@
  *                             keeps it on under a script too; 0 is the code before: one vblank a hook, so the game
  *                             slows down with the picture rate (latewait's catch-up then only drops the waits).
  *                             `frames` counts the vblanks given, and so do frames=, hold= and a pad script's lines
- *       scenetime=N           2026-11-15 (docs/game-time.md "Event scenes", host/ovr/scenetime.c): 1 (the default) while
- *                             an event scene runs the script VM steps at the room's own rate (2 vblanks a pass in a
- *                             30 pictures/s room) however many vblanks the step took, so its waits, moves and tweens
- *                             keep the PS2's timing against the voices; and the vblanks over the cap are given to
- *                             the script (a hitch; not a load's stall).  0: the game's drivers as they are.  scenelog=1 prints
- *                             each event's start and end and each voice clip's frame
  *       gametimecap=N         the most vblanks one step is given (5, the default, is where the game itself clamps the
  *                             step: under 12 pictures/s the game slows down; the rest of a load's stall is dropped)
  *       vbpatfrom=N           the pattern only from frame N on (a scene reached in time, then played late)
@@ -4663,7 +4653,7 @@ extern const char *kh1_mc_root[2];
 /* #342: the subsystems' key tables (host/vita/keys/keys.h): a key config_key does not take itself goes to each in
  * turn, then to the mod menu */
 static int (*const key_tables[])(char *line, char *v) = {
-    kh1_keys_natobj, kh1_keys_natmap, kh1_keys_vu, kh1_keys_dma, kh1_keys_ppp, kh1_keys_gs, kh1_keys_gpu, kh1_keys_audio
+    kh1_keys_natobj, kh1_keys_natmap, kh1_keys_vu, kh1_keys_dma, kh1_keys_ppp, kh1_keys_gs, kh1_keys_gpu, kh1_keys_audio, kh1_keys_game
 };
 /* one key=value line of config.txt (the kit's vpk_config reads the file) */
 struct config_out { char *iso; int n; };
@@ -4701,7 +4691,6 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "profstart") == 0) profile_first_frame = strtoul(v,0,0);
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
     else if (strcmp(line, "perfcount") == 0) kh1_vita_perfcount = atoi(v) != 0; /* issue 168 (perfcount.c) */
-    else if (strcmp(line, "cdbulk") == 0) { extern int kh1_cd_bulk; kh1_cd_bulk = atoi(v); } /* cd_image.c */
     else if (strcmp(line, "loadprof") == 0) {
         loadprof_lo = strtoul(v, &e, 0);
         loadprof_hi = *e == '-' ? strtoul(e + 1, 0, 0) : loadprof_lo;
@@ -4722,7 +4711,6 @@ static void config_key(char *line, char *v, void *user) {
         extern int kh1_pipes_gumtex;
         kh1_pipes_gumtex = atoi(v) & 3; /* (#209: 2 / 3 also the exact-alpha count, ga_op) */
     }
-    else if (strcmp(line, "cdasync") == 0) { extern int kh1_cd_async; kh1_cd_async = atoi(v); } /* 2026-11-16: plat_null.c PlatCdRead */
     else if (strcmp(line, "natvbdiag") == 0) kh1_natvb_diag = atoi(v);   /* 2026-11-17 (#154): natdraw.c vb_diag_fail */
     else if (strcmp(line, "subtime") == 0) { /* 2026-11-13: vitagl.c st (the submit's steps timed) */
         extern int kh1_vita_subtime;
@@ -4775,7 +4763,6 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gpuq") == 0) use_gpuq = atoi(v);
     else if (strcmp(line, "latewait") == 0) late_wait = atoi(v);
     else if (strcmp(line, "gametime") == 0) game_time = atoi(v); /* 2026-11-14 (kh1_host_vblank) */
-    else if (strcmp(line, "scenetime") == 0) kh1_scene_time = atoi(v) != 0; /* 2026-11-15 (host/ovr/scenetime.c) */
     else if (strcmp(line, "scenelog") == 0) kh1_scene_log = atoi(v) != 0;
     else if (strcmp(line, "gametimecap") == 0) {
         game_time_cap = atoi(v);
