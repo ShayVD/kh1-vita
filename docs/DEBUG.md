@@ -44,3 +44,44 @@ Cada VPK possui relatório próprio em `build/reports/<versão>.json`. Os arquiv
 ## Build 0.0.3: watchdog I/O and native rendering
 
 The normal/debug profiles now select `renderer=native`, `natvb=1` and `logbatch=1`. Copy the updated external config when installing the new VPK. The watchdog groups its report into fewer writes; other threads still log immediately. Set `logbatch=0` for the old behavior. `config/baseline-gs.txt` restores the GS renderer and unbatched reports for comparison. See [PERFORMANCE.md](PERFORMANCE.md) for the received log's measurements and an A/B procedure.
+
+## Where a new config key goes
+
+`config.txt`'s keys are parsed by subsystem (#342). `host/vita/main.c`'s `config_key` takes only the keys that set
+main.c's own state (`iso=`, `title=`, `frames=`, `gpu=`, `gsq=`, `gametime=`, `wide=`, ...); every other line goes to
+each subsystem's table in turn (main.c `key_tables`), and a line no table takes goes to the mod menu
+(`host/vita/menu.c`). The tables are in `host/vita/keys/`:
+
+| File | Keys of |
+| --- | --- |
+| `keys_natobj.c` | the native object renderer (`natobj*`, `objstat`) |
+| `keys_natmap.c` | the native map renderer and the native grid (`natmap*`, `natgrid*`, `natfar`, ...) |
+| `keys_vu.c` | VU1 (translated, native draws, Gummi), VU0, the b3870 mesh, the NEON override mask |
+| `keys_dma.c` | the DMA / VIF1 walk's native hand-overs, GIF, the HUD |
+| `keys_ppp.c` | the particle effects (`ppp*`) |
+| `keys_gs.c` | the GS model and worker, the texture cache, the command recorder (natvb, natjc), the pipes |
+| `keys_gpu.c` | the Vita's GPU renderer (vitagl.c, gxm.c) and the Vita threads beside it |
+| `keys_audio.c` | the sound (audio.c, spu2.c, iop.c) |
+| `keys_game.c` | the disc reads and the event scenes' timing |
+| `keys_debug.c` | diagnostics and opt-in profiling, `goto=`, `pad=`, `shot=`, `fdump=` |
+
+To add a key:
+
+1. Put its handler in its subsystem's function (`kh1_keys_<subsystem>`), as an `else if (strcmp(line, "key") == 0)`
+   line before the final `else return 0;`. Declare the variable it sets `extern` there, or in `keys.h` when several
+   files read it.
+2. Put its usage entry in that file's head comment, in the same form as the others (`key=VALUE` at column 8, the text
+   at column 30), with its default.
+3. Only a key that sets a `static` of main.c stays in main.c's `config_key` (and its entry in main.c's head comment).
+   A new subsystem is a new `keys_<name>.c` with its function declared in `keys.h` and listed in main.c's
+   `key_tables`; `tools/vita/build.py` compiles every file in `host/vita/keys/`.
+
+A key's watchdog lines live in its subsystem's file too: `kh1_keys_<subsystem>_log_window(PART)`, which main.c's
+watchdog calls every 2 s at the place each part had in the watchdog, so the log keeps its order. A new line of a
+subsystem's key goes in its part (or a new `case` with a call at its place in the watchdog). Lines that read main.c's
+own state (the window's header, the thread and sound lines, the frame parts) stay in main.c.
+
+`python3 tools/vita/keydump.py` dumps every key's name, handler, the default of each variable it sets, the usage
+entries and the log formats from main.c and these files, sorted, so a dump before and after a move of keys between
+files is byte-identical; it fails when a key has two different handlers or an exact key would be taken by a prefix
+rule (`natp5`..`natp16`).
