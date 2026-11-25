@@ -634,9 +634,15 @@ static void gs_xstretch(s32 x0, s32 w, u32 what) {
  * model gets the same writes in the same order, so GS memory, the digests and the pictures are the same.  Blocks with
  * IMAGE data (the uploads: img_piece's whole-packet rules read block bounds) stay w_block's.  0 the off switch (every
  * block a w_block); 2 the check mode: each primitive that joins a run is also run through prim_state (which must put
- * nothing and look up nothing) and its chunk made again with a vertex context of its own (the same bytes) */
+ * nothing and look up nothing) and its chunk made again with a vertex context of its own (the same bytes).
+ * The menus' and the text's sprites load the same CLUT before each glyph (TEX0 with CLD 1): inside w_grec the repeated
+ * loads go pppskip's way (gsmem.c kh1_gsmem_tex0, pipes.c on_clut: a load whose outcome's every input is unchanged is
+ * counted and its hooks called with no lookup), as inside w_ppp, under pppskip= / pppskip1= (2 checks them) */
 int kh1_dma_gifrec = 1;
-u32 kh1_dma_grec_n[4]; /* blocks taken; their qwords; w_grec ops run (the worker's); blocks left to w_block (IMAGE) */
+u32 kh1_dma_grec_n[5]; /* blocks taken; their qwords; w_grec ops run (the worker's); blocks left to w_block (IMAGE);
+                        * CLUT loads repeated inside w_grec */
+extern int kh1_dma_pppskip, kh1_dma_pppskip1, kh1_gsmem_pppskip, kh1_gsmem_pppskip1;
+extern u32 kh1_gsmem_rep_n;
 int kh1_pipes_grec_begin(int check) __attribute__((weak));
 void kh1_pipes_grec_end(void) __attribute__((weak));
 #ifdef KH1_HOST
@@ -644,9 +650,10 @@ int atexit(void (*)(void));
 extern u32 kh1_pipes_gr_runs, kh1_pipes_gr_prims, kh1_pipes_gr_chk[3];
 static void grec_report(void) {
     printf("kh1-host: gifrec=%d: %u GIF blocks with no IMAGE data in %u ops (%u K qwords), %u left to w_block; %u "
-           "primitives in %u recording runs; check mode: %u looked at, %u put or looked up, %u not the same bytes\n",
-           kh1_dma_gifrec, kh1_dma_grec_n[0], kh1_dma_grec_n[2], kh1_dma_grec_n[1] / 1000, kh1_dma_grec_n[3],
-           kh1_pipes_gr_prims, kh1_pipes_gr_runs, kh1_pipes_gr_chk[0], kh1_pipes_gr_chk[1], kh1_pipes_gr_chk[2]);
+           "primitives in %u recording runs, %u CLUT loads repeated; check mode: %u looked at, %u put or looked up, %u "
+           "not the same bytes\n", kh1_dma_gifrec, kh1_dma_grec_n[0], kh1_dma_grec_n[2], kh1_dma_grec_n[1] / 1000,
+           kh1_dma_grec_n[3], kh1_pipes_gr_prims, kh1_pipes_gr_runs, kh1_dma_grec_n[4], kh1_pipes_gr_chk[0],
+           kh1_pipes_gr_chk[1], kh1_pipes_gr_chk[2]);
 }
 #endif
 static int grec_on(void) {
@@ -656,6 +663,8 @@ static int grec_on(void) {
         const char *e = getenv("KH1_HOST_GIFREC");
         init = 1;
         if (e) kh1_dma_gifrec = atoi(e);
+        e = getenv("KH1_HOST_PPPSKIP1"); /* (w_ppp reads it at its first op; w_grec may come first) */
+        if (e) kh1_dma_pppskip1 = atoi(e);
         atexit(grec_report);
     }
 #endif
@@ -663,8 +672,10 @@ static int grec_on(void) {
 }
 static void w_grec(const u32 *a, const u32 *d, u32 n) { /* a[0] the sender; a[1] 0 (joined) or a block's number */
     int tm = w_smp_on(), pg;
-    u32 t0 = tm ? kh1_vu1_clock() : 0;
+    u32 t0 = tm ? kh1_vu1_clock() : 0, r0 = kh1_gsmem_rep_n;
     pg = kh1_pipes_grec_begin && kh1_pipes_grec_begin(kh1_dma_gifrec == 2);
+    kh1_gsmem_pppskip = kh1_dma_pppskip;
+    kh1_gsmem_pppskip1 = kh1_dma_pppskip1;
     kh1_dma_grec_n[2]++;
     cs = snd_slot(a[0]);
     cs->blocks++;
@@ -672,6 +683,8 @@ static void w_grec(const u32 *a, const u32 *d, u32 n) { /* a[0] the sender; a[1]
     t0_tadr = 0;
     gif_block(&ws[0], d, n);
     if (pg) kh1_pipes_grec_end(); /* (the last run put: inside the op's time) */
+    kh1_gsmem_pppskip = kh1_gsmem_pppskip1 = 0;
+    kh1_dma_grec_n[4] += kh1_gsmem_rep_n - r0;
     if (tm) cs->us += (kh1_vu1_clock() - t0) * w_smp_x;
     cs = &snd_none;
 }

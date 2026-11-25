@@ -922,11 +922,13 @@ void kh1_keys_gs_log_window(int part) {
             memcpy(m0, kh1_dma_ngd_n, sizeof m0);
         }
         { /* #325 (gifrec=, dmawalk.c w_grec / pipes.c's run hooks): the GS path's blocks with no IMAGE data */
-            static u32 r0[4], p0[2], c0[3];
+            static u32 r0[5], p0[2], c0[3];
             vlog("kh1-vita: gifrec=%d: %u GIF blocks with no IMAGE data in %u ops (%u K qwords), %u left to w_block; %u "
-                 "primitives in %u recording runs; check mode: %u looked at, %u put or looked up, %u not the same bytes\n",
+                 "primitives in %u recording runs, %u CLUT loads repeated; check mode: %u looked at, %u put or looked up, "
+                 "%u not the same bytes\n",
                  kh1_dma_gifrec, kh1_dma_grec_n[0] - r0[0], kh1_dma_grec_n[2] - r0[2], (kh1_dma_grec_n[1] - r0[1]) / 1000,
                  kh1_dma_grec_n[3] - r0[3], kh1_pipes_gr_prims - p0[0], kh1_pipes_gr_runs - p0[1],
+                 kh1_dma_grec_n[4] - r0[4],
                  kh1_pipes_gr_chk[0] - c0[0], kh1_pipes_gr_chk[1] - c0[1], kh1_pipes_gr_chk[2] - c0[2]);
             memcpy(r0, kh1_dma_grec_n, sizeof r0);
             p0[0] = kh1_pipes_gr_prims;
