@@ -39,10 +39,10 @@
  *                             VU1 state after each; dmawalk.c kh1_dma_gumcall); 3, the default since #319: a chain
  *                             with no record (or a changed one) read at the call instead of walked, and every replay's
  *                             Gummi batches drawn at the call (each batch's MSCNT straight to nd_gum, no VIF1 code
- *                             switch or VU1 run; vu1_draw.h kh1_vif1_gc_draw); 4 its check mode (a chain read at the call walked too and
- *                             the two records compared; each replay made dry both ways, drawn at the call and through
- *                             VIF1's codes, the hand-overs and the VIF1 / VU1 state after them compared; dmawalk.c
- *                             kh1_dma_gd_n).  Any other non-zero value reads as 1
+ *                             switch or VU1 run; vu1_draw.h kh1_vif1_gc_draw); 4 its check mode (a chain read at the
+ *                             call walked too and the two records compared; each replay made dry both ways, drawn at
+ *                             the call and through VIF1's codes, the hand-overs and the VIF1 / VU1 state after them
+ *                             compared; dmawalk.c kh1_dma_gd_n).  Any other non-zero value reads as 1
  *       gumfast=N             #295: gumcall stage 2: a replayed chain's calls into VIF1 made in one call (each held
  *                             unpack handed over without its run of calls) and its code words compared one frame in N
  *                             (default 8; gumhash's rule: every time on a chain's first sightings, for 60 frames after a
