@@ -2513,7 +2513,8 @@ static void bc_check_post(u32 tadr, int one) {
  * path (records walked, replays through kh1_vif1_code: the A/B switch); 4 is the check mode: a chain read at the call
  * is walked and recorded as with 1 as well, the two records compared (kh1_dma_gd_n[2] / [3]); and each replay made
  * first dry with kh1_vif1_gc_draw (its hand-overs kept, VIF1 / VU1 put back after it), then for real with
- * kh1_vif1_gc_play, the two passes' hand-overs and the whole VIF1 / VU1 state after them compared ([4] - [6]).
+ * kh1_vif1_gc_play, the two passes' hand-overs and the whole VIF1 / VU1 state after them compared ([4] - [6]); both
+ * passes with gumhome off (natdraw.c kh1_natgumhome: the dry pass cannot use the homes, so neither does the real one).
  * kh1_dma_gd_n: [0] records read at the call (no walk), [1] chains gc_read could not read (walked), [2] check mode:
  * records read and walked, [3] of them differ, [4] check mode: replays made both ways, [5] their hand-overs differ,
  * [6] the VIF1 / VU1 state after them differs, [7] replays with the batches drawn at the call */
@@ -2876,10 +2877,14 @@ static void gd_report(void) {
 }
 /* gumcall=4: a replay drawn at the call (dry, its hand-overs kept) and then made by kh1_vif1_gc_play for real, the two
  * compared as gumcall=2's passes are */
+extern int kh1_natgumhome;
 static void gd_check(const GcRec *e, VifStream *v, u32 *tte_hi) {
     u32 hd, hn, k = 0;
     const char *s;
-    int hand;
+    int hand, gh = kh1_natgumhome;
+    /* (gumhome off for both passes: the dry pass hands each hit over whole, natvb_dry leaving the homes alone, so the
+     * real pass after it must too for the two to compare) */
+    kh1_natgumhome = 0;
     bc_draw = kh1_vu1_draw;
     bc_kick = kh1_vu1_kick;
     bc_room = kh1_vu1_draw_room;
@@ -2908,6 +2913,7 @@ static void gd_check(const GcRec *e, VifStream *v, u32 *tte_hi) {
     kh1_vu1_draw_room = bc_room;
     kh1_vu1_p13_get = bc_p13get;
     gc_play(e, v, tte_hi, 0); /* (for real: kh1_vif1_gc_play) */
+    kh1_natgumhome = gh;
     kh1_vu1_draw = bc_draw;
     kh1_vu1_kick = bc_kick;
     s = kh1_vif1_differs(1);
