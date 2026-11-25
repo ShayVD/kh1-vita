@@ -474,6 +474,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-25T11:05Z",
       "decision": "Owner: yes, run runtime/hw-0.8.287/run.sh (10 runs, VPK 0.8.287)"
+    },
+    {
+      "at": "2026-11-25T13:37Z",
+      "decision": "Owner: yes, fetch the #293 Gummi flight pictures from the Vita (hw_ftp.py get, read-only); fetched 12 PPMs into runtime/hw-0.8.287/shots/"
     }
   ],
   "attempts": {
