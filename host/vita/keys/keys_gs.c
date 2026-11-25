@@ -203,6 +203,11 @@
  *                             only the pages the GPU thread's readers can read (the uploads into the targets' pages,
  *                             the loose textures'), and no copy at all in a frame op that changed none of them
  *                             (host/null/gsmem.c, pipes.c; docs/gs-frame-op.md); 2: every upload's pages kept too
+ *       natgsdirect=0         #324: every PATH1 mark (a VU1 program start on VIF1) a GS queue op of its own (as before);
+ *                             1, the default: the marks held on the game thread and handed to the GS worker inside the
+ *                             op that follows them (a natdirect payload's, a map chain's, or one op of n marks), the
+ *                             same calls in the same order (host/null/dmawalk.c pm_*; docs/gs-frame-op.md "The native
+ *                             ops' GS side")
  *       fasthalf=0            2026-11-12: the fast fragment form all in float (as before); 1, the default: its colour
  *                             registers half4 (FP16), coordinates, alpha-test steps and divides float (shadergen.c)
  *       snapsrc=0            stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
@@ -280,6 +285,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "snapchunk") == 0) { extern int kh1_pipes_snapchunk; kh1_pipes_snapchunk = atoi(v); } /* #182 */
     else if (strcmp(line, "snapback") == 0) { extern int kh1_pipes_snapback; kh1_pipes_snapback = atoi(v) != 0; } /* #204 */
     else if (strcmp(line, "snapoff") == 0) { extern int kh1_pipes_snapoff; kh1_pipes_snapoff = atoi(v); } /* #329 */
+    else if (strcmp(line, "natgsdirect") == 0) kh1_dma_natgsdirect = atoi(v); /* #324 (dmawalk.c pm_*) */
     else if (strcmp(line, "snap2") == 0) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(v); } /* 2026-11-14, item B: two frame copies */
     else if (strcmp(line, "fasthalf") == 0) { extern int kh1_shader_half; kh1_shader_half = atoi(v) ? 1 : 0; } /* 2026-11-12, shadergen.c */
     else if (strcmp(line, "natcull") == 0) kh1_pipes_nat_cull = (u32)atoi(v);
@@ -900,6 +906,13 @@ void kh1_keys_gs_log_window(int part) {
                  kh1_pipes_snapoff, s1[0] - s0[0], s1[1] - s0[1], s1[2] - s0[2], s1[3] - s0[3], s1[4] - s0[4],
                  s1[5] - s0[5], s1[6] - s0[6], s1[7] - s0[7], kh1_gsmem_snap_nwant);
             memcpy(s0, s1, sizeof s0);
+        }
+        { /* #324 (natgsdirect=, dmawalk.c pm_*): the PATH1 marks and the ops that carried them */
+            static u32 m0[4];
+            vlog("kh1-vita: natgsdirect=%d: %u PATH1 marks held, %u of them handed over in a payload's op, %u in a map "
+                 "chain's; %u ops of marks alone\n", kh1_dma_natgsdirect, kh1_dma_ngd_n[0] - m0[0],
+                 kh1_dma_ngd_n[1] - m0[1], kh1_dma_ngd_n[2] - m0[2], kh1_dma_ngd_n[3] - m0[3]);
+            memcpy(m0, kh1_dma_ngd_n, sizeof m0);
         }
         break;
     case 19:
