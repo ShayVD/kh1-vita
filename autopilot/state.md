@@ -9,24 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 316,
-      "branch": "feat/316-raset-write-owed-set-ups-state-from-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-316",
-      "pids": [],
-      "started_at": "2026-11-24T19:16:09Z",
-      "files": [
-        "host/null/dmawalk.c",
-        "host/port/vu1.c",
-        "host/port/vu1_nat.h",
-        "tests/host/dmawalk_test.c",
-        "docs/dma-vif-native.md"
-      ],
-      "agent": "ac7599e56bec1a82f",
-      "last_commit_at": "2026-11-24T20:49:34+00:00"
-    }
-  ],
+  "workers": [],
   "last_good": "6bea8072cc070c2d403435b456bfea02f818eb56",
   "hardware_runs": [
     {
@@ -247,6 +230,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "no-gain",
       "needs": "hardware",
       "result": "0.8.284 console A/B: within spread (runtime/hw-0.8.284/RESULTS.md)"
+    },
+    {
+      "issue": 316,
+      "what": "raset=4 renderer A set-ups written at send",
+      "ab": "di3 cutscene and tt event, raset=4 vs 1",
+      "read": "game thread ms a window, gs worker ms, pictures/s",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -426,7 +417,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "batch": 73,
+    "log": "runtime/autopilot/runs/vita/batch-73.log"
+  },
   "batch": {
     "n": 73,
     "lane": 7,
@@ -434,13 +429,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "6103abe5c3efe718b13d61ca859bd974b1e92d81",
     "issues": [
       310,
-      312
+      312,
+      316
     ],
     "merges": [
       "18240728bbd54d512f0ecabada859eb41a73b6f8",
-      "5a64afcf45c1707ee66d3c6ab19a5712c946f5d2"
+      "5a64afcf45c1707ee66d3c6ab19a5712c946f5d2",
+      "a68e661b16dd4fa3a00a546dc7be126c25c0eb1c"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
