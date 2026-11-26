@@ -107,23 +107,30 @@ void kh1_keys_ppp_log_window(int part) {
             extern u8 D_00615E40[] __asm__("D_00615E40");
             static u32 peak, low_big = ~0u;
             const u32 *h = (const u32 *)(void *)D_00615E40;
-            u32 used = h[3], blocks = 0, nfree = 0, big = 0, k = 0;
-            const u32 *b = (const u32 *)(unsigned long)h[1];
-            for (; b && b[0] && k < 200000; k++) { /* (each block: next, prev, used) */
-                u32 sz = b[0] - (u32)(unsigned long)b;
+            /* (#353's review: the game thread changes the list while this thread walks it, so a block is followed only
+             * when it lies inside the heap, past the one before and word-aligned: a half-made link ends the walk) */
+            u32 used = h[3], lo = h[1], hi = h[2], blocks = 0, nfree = 0, big = 0, k = 0, at = lo, nx;
+            int torn = 0;
+            for (; at && k < 200000; k++) { /* (each block: next, prev, used) */
+                const u32 *b;
+                if (at < lo || at > hi || (at & 3)) { torn = 1; break; }
+                b = (const u32 *)(unsigned long)at;
+                nx = b[0];
+                if (!nx) break;
+                if (nx <= at || nx > hi) { torn = 1; break; } /* (func_00183a00: the last block at +8, its next 0) */
                 if (b[2]) blocks++;
                 else {
                     nfree++;
-                    if (sz > big) big = sz;
+                    if (nx - at > big) big = nx - at;
                 }
-                b = (const u32 *)(unsigned long)b[0];
+                at = nx;
             }
             if (used > peak) peak = used;
             if (h[1] && big < low_big) low_big = big;
             vlog("kh1-vita: ppp heap: %u KiB of %u in use (the most so far %u), %u blocks used, %u free, the largest free "
                  "%u KiB (the least so far %u)%s\n", used >> 10, h[1] ? (h[2] + 16 - h[1]) >> 10 : 0, peak >> 10, blocks,
                  nfree, big >> 10,
-                 low_big == ~0u ? 0 : low_big >> 10, k >= 200000 ? "; the walk stopped" : "");
+                 low_big == ~0u ? 0 : low_big >> 10, k >= 200000 || torn ? "; the walk stopped" : "");
         }
         { /* issue 215 (pipes.c pppgpu) */
             static u32 g0[5];

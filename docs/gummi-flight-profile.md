@@ -99,7 +99,8 @@ This is `docs/di-room3-cutscene.md`'s method (stage 2) on the Gummi route:
    python3 scripts/import_decomp.py --source decomp && make -C decomp port-inputs   # out/gen, out/data
    ln $BATCH/out/en.iso out/en.iso
    mkdir -p build/overlays-en && cp <a folder with wm.x and gb.x>/{wm,gb}.x build/overlays-en/
-   DOCKER_HOST=unix://$HOME/.colima/kh1fast/docker.sock docker run --rm --platform linux/arm64 -v $PWD:/w -w /w \
+   DOCKER_HOST=unix://$HOME/.colima/kh1fast/docker.sock python3 -I third_party/encore-docker/tools/docker/queue.py \
+     docker run --rm --platform linux/arm64 -v $PWD:/w -w /w \
      -e KH1_OVERLAYS=/w/build/overlays-en kh1-armx python3 -I tools/vita/build.py --linux-arm
    ```
 

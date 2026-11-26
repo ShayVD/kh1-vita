@@ -139,12 +139,14 @@ int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatOb
 u32 kh1_natobj_skbones(const KH1NatObjPart *pt); /* the most bones a vertex of the part has */
 extern u32 kh1_natobj_no0[5], kh1_natobj_no0p[32], kh1_natobj_vuprog_n, kh1_natobj_vpchk[2], kh1_natobj_vuadd_n;
 extern int kh1_natobj_vuprog; /* (config natobjvu=, host KH1_HOST_NATOBJVU; 1 the default) */ /* (natobj.c: "not a P18 / P11 / P15 part" by why) */
-extern int kh1_natobj_p13; /* (config natobj13=, host KH1_HOST_NATOBJ13; 1 the default) */
-/* 2026-11-24 (natobj.c no_sk_seen): the skinned parts drawn natively, a row a mesh; natobj13=2 / 3 / 4 refusals */
+extern int kh1_natobj_p13; /* (config natobj13=, host KH1_HOST_NATOBJ13; 2 the default, #311) */
+/* 2026-11-24 (natobj.c no_sk_seen): the skinned parts drawn natively, a row a mesh (natobjsk=1); natobj13=12 / 13 / 14 refusals */
 #define KH1_NATOBJ_SKSEEN 48
 typedef struct { u32 chain, n, nv, ni, nb, ng, fm, maxb, npk, rgba, f, fl, bad; } KH1NatObjSkSeen;
 extern KH1NatObjSkSeen kh1_natobj_skseen[KH1_NATOBJ_SKSEEN];
 extern u32 kh1_natobj_skseen_n, kh1_natobj_p13mode_no;
+extern int kh1_natobj_skseen_on; /* (config natobjsk=, host KH1_HOST_NATOBJSK; 0 the default) */
+int kh1_natobj_sk_line(char *b, int n, int clear); /* the table as one line (clear 1: the Vita's window) */
 /* the registers a P13 part's last run leaves, after kh1_vu1_obj_draw handed it over (x13 as KH1NatObjSkMesh's) */
 void kh1_vu1_obj_x13(const s32 *x13, int recs);
 u32 kh1_vu1_p18_build(const u32 *rec, u32 nq, u32 (*ob)[4]);
@@ -155,7 +157,10 @@ void kh1_nat_put(KH1GpuVert *o, const u32 *v, u32 rgba, u32 f);
  * natmap's reserve (natdraw.c leaves both out of its ring), the indices copied into natvb's CPU mirror; a part's mesh is
  * built at its first draw with the F its header leaves and its program's z rule (the key: another one falls back; since
  * 2026-11-17, issue 155, the colour is the draw's, natvb12's lit form: kh1_natobj_mesh form 1) and dropped when the
- * shadow reads its chain again; a full reserve is laid out again once the GPU passed every stub drawn from it.
+ * shadow reads its chain again.  Since #312 (natobjevict=1) the reserve is an allocator: each mesh has a room of its own,
+ * and a room is given back (least recently drawn first, dead ones before) once the GPU is past its last draw, only when
+ * another mesh wants the room; natobjevict=0 is the old stack, refused when full and laid out again once the GPU passed
+ * every stub drawn from it.
  * kh1_natobj_draw is the draw task's state 4 (mdlgs.nostrict.c func_0015ff78): 1 when the part was handed over
  * natively (the caller does not send its chain), 0 to send it.  bones / f1 / f2 / base are func_0015fd20's arguments
  * (the bone buffer, its 128-byte entries when f1 & 1, else 64, from bone i + base) */
@@ -189,6 +194,21 @@ void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub);
  * from row 3 x: no colour block of the game's holds it (a colour is a byte's scale; a negative light colour is small) */
 #define KH1_NATOBJ_FMARK (-4096.0f)
 void kh1_natobj_chain(u32 first_tag, u32 n, u32 prog);
+
+/* ---- #344 (config b3870room=, natobj.c; 1 the default with natobjevict=1, 0 #312's one set): the reserve's rooms for
+ * b3870mesh.c's meshes, one a mesh.  _on: 1 when b3870 takes these (else kh1_natobj_res_alloc's set).  _alloc: a room
+ * of bytes at *off and its id (0 none: the reserve has nothing the GPU is past); _live: 1 while the id's room is still
+ * its (natobj evicts a room least recently drawn when another mesh wants it); _drawn: a draw from it, after the payload's
+ * hand-over (its kh1_natvb_seq: the room is kept until the GPU is past it); _free: the mesh replaced, its room given back
+ * once the GPU is past its last draw.  _res_peak: the reserve's most bytes held since the last call (the watchdog's) */
+extern int kh1_b3870_room;
+extern u32 kh1_natobj_fx_n[5]; /* rooms made, replaced, replaced ones given back, evicted while in use, refused */
+int kh1_natobj_fx_on(void);
+int kh1_natobj_fx_alloc(u32 bytes, u32 *off, u32 *id);
+int kh1_natobj_fx_live(u32 id);
+void kh1_natobj_fx_drawn(u32 id);
+void kh1_natobj_fx_free(u32 id);
+u32 kh1_natobj_res_peak(void);
 
 #endif
 #endif

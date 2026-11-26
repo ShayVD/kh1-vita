@@ -9,27 +9,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 329,
-      "attempt": 1,
-      "agent": "a958571e06bdb5415",
-      "branch": "feat/329-drop-the-frame-copy-kh1-pipes-snap-when",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-329",
-      "target": "vita",
-      "files": [
-        "host/null/pipes.c",
-        "host/null/gsmem.c",
-        "host/vita/main.c",
-        "host/vita/keys/",
-        "docs/gs-frame-op.md"
-      ],
-      "started_at": "2026-11-25T07:11:46Z",
-      "last_commit_at": "2026-11-25T07:11:46Z",
-      "reported": false
-    }
-  ],
-  "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
+  "workers": [],
+  "last_good": "410f5bca2afae035d653b6587db7f6f34ae99cc9",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -211,6 +192,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "result": "10/10 rc=0; hardware-queue A/Bs #311 #313 #328 no console gain (defaults kept), #322 not reached (ab0e0 0 on console); tt event hitch filed #345",
       "owner": "vita free for testing / Yes, run it",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.284"
+    },
+    {
+      "target": "vita",
+      "date": "2026-11-25",
+      "vpk": "0.8.287 (batch 75 e77ce1b8, develop c8d494be)",
+      "sha1": "3d9b70cd",
+      "eboot_sha1": "ed725521",
+      "commit": "c8d494be",
+      "fps": {
+        "gummi-flight": 21.2,
+        "tt-first-district-event": 26.7,
+        "tt-first-district-walk": 29.4,
+        "di3-day-end-cutscene": 29.8,
+        "tt2-second-district-fight": 29.9
+      },
+      "result": "10/10 rc=0; #319 #316 #322 no console gain (defaults kept); #293 shots on the Vita, not fetched",
+      "owner": "Yes, run it",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.287"
     }
   ],
   "perf_candidates": [
@@ -219,9 +218,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "ab0e0 native (vu0rnat bit 0x01)",
       "ab": "Dive fight (or dj fight), vu0rnatab=1 vu0rtime=1, or vu0rnat=0x151 vs 0x150",
       "read": "game thread ms a window, vu0r builder time, pictures/s",
-      "status": "queued",
+      "status": "no-gain",
       "needs": "hardware",
-      "note": "0.8.284 session: ab0e0 drew 0 primitives in tt/di3/dj/dc on console; needs Dive or tt2"
+      "note": "0.8.284 session: ab0e0 drew 0 primitives in tt/di3/dj/dc on console; needs Dive or tt2 0.8.287 session 2026-11-25: within spread, default kept (runtime/hw-0.8.287/RESULTS.md)."
     },
     {
       "issue": 311,
@@ -255,14 +254,48 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "raset=4 renderer A set-ups written at send",
       "ab": "di3 cutscene and tt event, raset=4 vs 1",
       "read": "game thread ms a window, gs worker ms, pictures/s",
-      "status": "queued",
-      "needs": "hardware"
+      "status": "no-gain",
+      "needs": "hardware",
+      "note": "0.8.287 session 2026-11-25: within spread, default kept (runtime/hw-0.8.287/RESULTS.md)."
     },
     {
       "issue": 319,
       "what": "gumcall=3 Gummi read and draw at the call",
       "ab": "gummi flight, gumcall=3 vs 1 (needs #293's route and the reader widened)",
       "read": "game thread ms a window, pictures/s",
+      "status": "no-gain",
+      "needs": "hardware",
+      "note": "0.8.287 session 2026-11-25: within spread, default kept (runtime/hw-0.8.287/RESULTS.md)."
+    },
+    {
+      "issue": 329,
+      "what": "snapoff=1 frame copy only where it is read",
+      "ab": "tt event, dc courtyard, dj fight, di3 cutscene: snapoff=1 (default) vs snapoff=0; the snapoff= line's 'on a page left out' must be 0",
+      "read": "pages copied and GPU-thread waits in no-upload windows, gs worker ms, pictures/s",
+      "status": "queued",
+      "needs": "hardware"
+    },
+    {
+      "issue": 324,
+      "what": "natgsdirect=1 PATH1 marks inside the next op",
+      "ab": "tt event, tt walk, di3 cutscene, tt2 fight: natgsdirect=1 (default) vs 0",
+      "read": "gs worker ms a window and its op split (w_path1, w_native_dir, w_nmap), pictures/s",
+      "status": "queued",
+      "needs": "hardware"
+    },
+    {
+      "issue": 344,
+      "what": "b3870room=1 b3870gpu meshes each in a room",
+      "ab": "di route holds 5400/5520/5640/5760 and dj (goto=5,2,6) holds 3480-3840: b3870room=1 (default) vs 0, pictures at fixed frames (b3870 effects present)",
+      "read": "pictures; [O4] b3870room line (reserve peak, refused 0); game thread ms",
+      "status": "queued",
+      "needs": "hardware"
+    },
+    {
+      "issue": 325,
+      "what": "gifrec=1 no-image GIF blocks as w_grec recording runs",
+      "ab": "tt route and items_vita: gifrec=1 (default) vs 0, shot= pictures at fixed frames",
+      "read": "pictures; GS worker w_block + w_grec ms and its busy clock; pictures/s",
       "status": "queued",
       "needs": "hardware"
     }
@@ -440,6 +473,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "date": "2026-11-25",
       "what": "batch 75 (#319, #349) held: dc-library-shadow-chains gs.snap.pages 9.500 -> 9.848 (+3.7 %), reproducible on two runs of batch 75 VPK and with gumcall=1; batch 74 VPK rerun with today runner still 9.500, so a build difference, not runner or noise. #319 diff is Gummi-only; cause not found. Every other counter same, 10 routes pass. Asked the owner whether to merge as a trade (#329 snapoff reworks the frame copy pages). Owner 2026-11-25: merge as a trade; follow-up #351.",
       "state": "decided"
+    },
+    {
+      "at": "2026-11-25T11:05Z",
+      "decision": "Owner: yes, run runtime/hw-0.8.287/run.sh (10 runs, VPK 0.8.287)"
+    },
+    {
+      "at": "2026-11-25T13:37Z",
+      "decision": "Owner: yes, fetch the #293 Gummi flight pictures from the Vita (hw_ftp.py get, read-only); fetched 12 PPMs into runtime/hw-0.8.287/shots/"
     }
   ],
   "attempts": {
@@ -456,12 +497,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": {
-    "target": "vita",
-    "since": "2026-11-25T09:30:04Z",
-    "commit": "87aab3f654f87f86c16b18ea7927144f321c38b0",
-    "step": "build (waiting for batch 75's VPK, then the batch-75 merge commit)"
-  },
+  "hardware_pending": null,
   "job": null,
   "batch": null,
   "external": [
@@ -532,10 +568,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-75",
-        "commit": "c8d494becbb46a909ac93a4afba1752be85bcee8"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-79",
+        "commit": "410f5bca2afae035d653b6587db7f6f34ae99cc9"
       },
-      "last_good": "c8d494becbb46a909ac93a4afba1752be85bcee8"
+      "last_good": "cea52220b8df47936f58babf0f7ecbf4ac420bc8"
     }
   },
   "lanes": [
@@ -544,9 +580,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "published": [
     {
       "branch": "feat/autopilot-phase7-batches71-74",
-      "commit": "b7f3b484",
+      "commit": "6627a6bd",
       "pr": 350,
-      "merged_at": null
+      "merged_at": "2026-11-25T11:18:26Z"
     }
   ]
 }
@@ -697,3 +733,5 @@ continue.
 - 2026-11-24 20:15 vita 7: Encore session's request (owner approved after encore#87 merged): perf_candidates #322 #311 #313 #328 now needs=hardware, status=queued (hw-queue: 4 of 10); label hw-ab created. #312 patch applied (main.c, null/main.c), gating. Filed #344. Vita3K: none.
 - 2026-11-24 20:17 vita 7: #312 gated PASS into batch 73 (#310 #312). #316 running; batch tests when it reports. Vita3K: none.
 2026-11-25T08:52Z retro 7 (interim): +4 entries, 0 bumped, 0 signatures, branch retro/kh1-vita-phase-7 (ShayVD/encore#90); main PR #350 (batches 71-74)
+- 2026-11-25T22:08Z owner: wrap up after batch 79 (#325), no new work; then main PR and retro as Encore PR, stop the loop.
+- 2026-11-26T00:13Z vita 7: batch 79 merged (#325 gifrec), baseline batch-79 (batch-79.sh had N=78 hard-coded: its runs overwrote runs/vita/batch-78; renamed and recompared vs batch-77, batch-78.log keeps 78 vs 77).

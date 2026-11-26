@@ -13,8 +13,18 @@
 # SIGALRM here run `docker stop` on the named container.  With a terminal on stdin and stdout the container gets
 # -it and runs in the foreground (`timeout --foreground`, so the command can read the terminal; then the limit
 # does not reach the command's own children); without one, docker run goes in the background so the traps run.
+#
+# The machine's Docker queue (docs/host-container.md): the script first waits its turn in Encore's queue
+# (third_party/encore-docker/tools/docker/queue.py), one container at a time across every port on this Mac, first
+# come, first served, and re-runs itself holding the lock until it exits.  LIMIT counts from the container's start,
+# not from the wait; an outer alarm counts both.  ENCORE_DQ=0 skips the queue; inside a command that already holds
+# it (ENCORE_DQ_HELD) the script runs straight away.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd)
+q=$root/third_party/encore-docker/tools/docker/queue.py
+# ENCORE_DQ=0 is checked here too: queue.py then execs the script without setting ENCORE_DQ_HELD, so the
+# snippet in Encore's README alone would wrap the script again and again.
+[ -n "${ENCORE_DQ_HELD:-}" ] || [ "${ENCORE_DQ:-1}" = 0 ] || ENCORE_DQ_LABEL="kh1-vita: run.sh ${*:-make test}" exec python3 -I "$q" "$0" "$@"
 image=${IMAGE:-kh1-host-test:1}
 limit=${LIMIT:-5400}
 name=${NAME:-kh1-run-$$}

@@ -774,6 +774,23 @@ static NoExt no_ext[NO_EXT];
 static u32 no_next, no_tick, no_ev_bytes, no_fx_seq, no_fx_tick, no_fx_bytes;
 static u8 no_mg_own[NO_MG_POOL];
 static u64 no_cand[NO_EXT];
+/* #344 (config b3870room=, default 1; 0 #312's set): b3870gpu's meshes each in a room of their own, as natobj's.  A room
+ * is no_fr[h], own NO_FR_OWN(h) in no_ext; b3870mesh.c holds its id (kh1_natobj_fx_alloc: h and the room's generation,
+ * which moves when the room goes), notes each draw from it (kh1_natobj_fx_drawn: its seq and turn, so it is evicted by
+ * least recent draw as natobj's meshes are) and gives it back when it replaces the mesh (kh1_natobj_fx_free: dead, its
+ * last draw's seq; listed in no_fr_dead and given back by no_fr_sweep at b3870's next room once the GPU is past it, so
+ * the replaced meshes' bytes do not stay in the reserve until a search wants them) */
+int kh1_b3870_room = 1;
+u32 kh1_natobj_fx_n[5]; /* rooms made, replaced (dead), dead given back by the sweep, evicted live, refused */
+#define NO_FR 1024u
+#define NO_FR_OWN(h) (-3 - (s32)(h))
+#define NO_FR_GEN 0x3FFFFFu
+typedef struct {
+    u32 a0, seq, tick, gen;
+    u8 used;
+} NoFr;
+static NoFr no_fr[NO_FR];
+static u32 no_fr_dead[256], no_fr_ndead, no_res_peak;
 static u32 no_ev_at(u32 a0) { /* (the first room at or past a0) */
     u32 lo = 0, hi = no_next;
     while (lo < hi) {
@@ -858,7 +875,10 @@ static int no_ev_room(u32 vsz, u32 vb, u32 ib, u32 *voff, u32 *ioff) {
     no_ev_failed = 0;
     for (i = 0; i < no_next; i++) {
         s32 o = no_ext[i].own;
-        u32 t = o == -1 ? 0 : o == -2 ? no_fx_tick : no_mesh[o >> 1][o & 1].tick; /* (b3870's: its first room's) */
+        u32 t = o == -1   ? 0
+                : o == -2 ? no_fx_tick /* (b3870's set: its first room's) */
+                : o < -2  ? no_fr[-3 - o].tick /* (#344: a b3870 room's last draw) */
+                          : no_mesh[o >> 1][o & 1].tick;
         no_cand[n++] = (u64)t << 32 | no_ext[i].a0;
     }
     qsort(no_cand, n, sizeof no_cand[0], no_cand_cmp);
@@ -871,10 +891,16 @@ static int no_ev_room(u32 vsz, u32 vb, u32 ib, u32 *voff, u32 *ioff) {
         if (o == -2) no_fx_retire(), o = -1; /* (b3870gpu's set: all its rooms dead, each given back as the others) */
         {
             NoMesh *m = o >= 0 ? &no_mesh[o >> 1][o & 1] : 0;
-            if (!no_ev_past(m ? m->seq : no_ext[i].seq)) continue;
+            NoFr *fr = o < -2 ? &no_fr[-3 - o] : 0;
+            if (!no_ev_past(m ? m->seq : fr ? fr->seq : no_ext[i].seq)) continue;
             if (m) {
                 no_ev_mgfree(m);
                 m->state = 0;
+                kh1_natobj_evict_n[0]++;
+            } else if (fr) { /* (#344: a b3870 mesh still in use: its id stale, b3870mesh.c makes it again) */
+                fr->used = 0;
+                fr->gen = (fr->gen + 1) & NO_FR_GEN ? (fr->gen + 1) & NO_FR_GEN : 1;
+                kh1_natobj_fx_n[3]++;
                 kh1_natobj_evict_n[0]++;
             } else
                 kh1_natobj_evict_n[1]++;
@@ -902,6 +928,7 @@ static void no_ev_add(u32 a0, u32 a1, s32 own) {
     no_ext[i].own = own;
     no_next++;
     no_ev_bytes += a1 - a0;
+    if (no_ev_bytes > no_res_peak) no_res_peak = no_ev_bytes;
     kh1_natobj_drawn.reserve_used = no_ev_bytes;
 }
 /* n merged slots in no_mg (a run), for mesh self: the least recently drawn meshes' runs given back if it is full */
@@ -981,6 +1008,85 @@ int kh1_natobj_res_alloc(u32 bytes, u32 *off) {
     return 1;
 }
 void kh1_natobj_res_seq(void) { no_res_seq = no_fx_seq = kh1_natvb_seq; }
+/* ---- #344 (b3870room): b3870gpu's rooms one at a time (no_fr above) */
+int kh1_natobj_fx_on(void) { return kh1_natobj_evict && kh1_b3870_room; }
+static NoFr *no_fr_of(u32 id) {
+    NoFr *fr = &no_fr[id & (NO_FR - 1)];
+    return id && fr->used && fr->gen == id >> 10 ? fr : 0;
+}
+/* the dead rooms b3870 replaced given back once the GPU is past their last draw */
+static void no_fr_sweep(void) {
+    u32 k, n = 0, freed = 0;
+    for (k = 0; k < no_fr_ndead; k++) {
+        u32 a0 = no_fr_dead[k], i = no_ev_at(a0);
+        if (i >= no_next || no_ext[i].a0 != a0 || no_ext[i].own != -1) continue; /* (given back by a search already) */
+        if (!no_ev_past(no_ext[i].seq)) {
+            no_fr_dead[n++] = a0;
+            continue;
+        }
+        no_ev_free(i);
+        kh1_natobj_fx_n[2]++;
+        freed = 1;
+    }
+    no_fr_ndead = n;
+    if (freed) {
+        __sync_synchronize();
+        if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready(); /* (as no_ev_room's: the frees before a room is written) */
+    }
+}
+int kh1_natobj_fx_alloc(u32 bytes, u32 *off, u32 *id) {
+    u32 h, v, x;
+    if (!no_res_ready() || !kh1_natobj_fx_on()) return 0;
+    for (h = 0; h < NO_FR && no_fr[h].used; h++)
+        ;
+    if (h == NO_FR) {
+        kh1_natobj_fx_n[4]++;
+        return 0;
+    }
+    no_fr_sweep();
+    bytes = (bytes + 31) & ~31u;
+    if (!no_ev_room(32, bytes, 0, &v, &x)) {
+        kh1_natobj_fx_n[4]++;
+        return 0;
+    }
+    if (!no_fr[h].gen) no_fr[h].gen = 1;
+    no_fr[h].used = 1;
+    no_fr[h].a0 = v;
+    no_fr[h].seq = kh1_natvb_seq;
+    no_fr[h].tick = ++no_tick;
+    no_ev_add(v, x, NO_FR_OWN(h));
+    kh1_natobj_fx_n[0]++;
+    *off = v;
+    *id = no_fr[h].gen << 10 | h;
+    return 1;
+}
+int kh1_natobj_fx_live(u32 id) { return no_fr_of(id) != 0; }
+void kh1_natobj_fx_drawn(u32 id) {
+    NoFr *fr = no_fr_of(id);
+    if (!fr) return;
+    fr->seq = kh1_natvb_seq;
+    fr->tick = ++no_tick;
+}
+void kh1_natobj_fx_free(u32 id) {
+    NoFr *fr = no_fr_of(id);
+    u32 i;
+    if (!fr) return;
+    i = no_ev_at(fr->a0);
+    if (i < no_next && no_ext[i].a0 == fr->a0 && no_ext[i].own == NO_FR_OWN(fr - no_fr)) {
+        no_ext[i].own = -1;
+        no_ext[i].seq = fr->seq;
+        if (no_fr_ndead < sizeof no_fr_dead / sizeof no_fr_dead[0]) no_fr_dead[no_fr_ndead++] = fr->a0;
+    }
+    fr->used = 0;
+    fr->gen = (fr->gen + 1) & NO_FR_GEN ? (fr->gen + 1) & NO_FR_GEN : 1;
+    kh1_natobj_fx_n[1]++;
+}
+/* the reserve's most bytes held (rooms, dead ones included) since the last call; the count starts again from now's */
+u32 kh1_natobj_res_peak(void) {
+    u32 p = no_res_peak;
+    no_res_peak = no_ev_bytes;
+    return p;
+}
 static int no_res_ready(void) {
     u32 r;
     if (no_res_size) return 1;
@@ -1030,10 +1136,11 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
             m->why = r == KH1_NATOBJ_SK_BONES ? 2 : r == KH1_NATOBJ_SK_ROOM ? 7 : 1;
             return 0;
         }
-        /* 2026-11-24 (Sora's legs in the Guard Armor fight, natobj13=0 draws them): natobj13=2 leaves a part of more
-         * than one bone group on its chain, 3 one of five bones a vertex, 4 one of more than two */
-        if ((kh1_natobj_p13 == 2 && sk.ng > 1) || (kh1_natobj_p13 == 3 && sk.fm == KH1_NAT_SK5) ||
-            (kh1_natobj_p13 == 4 && sk.fm != 1)) {
+        /* 2026-11-24 (Sora's legs in the Guard Armor fight, natobj13=0 draws them): natobj13=12 leaves a part of more
+         * than one bone group on its chain, 13 one of five bones a vertex, 14 one of more than two (12-18: the
+         * diagnostics, each with 2's merged slots; 2-8 until #353's review, where 2 is #311's default) */
+        if ((kh1_natobj_p13 == 12 && sk.ng > 1) || (kh1_natobj_p13 == 13 && sk.fm == KH1_NAT_SK5) ||
+            (kh1_natobj_p13 == 14 && sk.fm != 1)) {
             kh1_natobj_p13mode_no++;
             m->why = 1;
             return 0;
@@ -1245,16 +1352,19 @@ static void no_cb_f(u32 (*cb)[4], u32 f) {
     c.f = KH1_NATOBJ_FMARK; /* (2026-11-20: the mark, not 1, shadergen.c's lit variant) */
     cb[3][1] = c.u;
 }
-/* 2026-11-24 (Sora's legs in the Guard Armor fight): the skinned parts drawn natively, one row a mesh (the Vita prints
- * and clears it each window, the host at the end): the matrices it read checked (a value not finite, or a matrix all 0) */
+/* 2026-11-24 (Sora's legs in the Guard Armor fight): the skinned parts drawn natively, one row a mesh (natobjsk=1 only,
+ * a diagnostic: a scan of every bone matrix a draw; the Vita prints and clears it each window, the host at the end): the matrices it read checked (a value not finite, or a matrix all 0) */
 KH1NatObjSkSeen kh1_natobj_skseen[KH1_NATOBJ_SKSEEN];
 u32 kh1_natobj_skseen_n, kh1_natobj_p13mode_no;
+int kh1_natobj_skseen_on = 0; /* (config natobjsk=, host KH1_HOST_NATOBJSK: a diagnostic, 0 the default, no table) */
 static void no_sk_seen(const NoMesh *m, u32 rgba, u32 f, u32 fl, u32 bones, s32 base, u32 stride) {
     u32 chain = no_tab[(m - &no_mesh[0][0]) / 2].chain, i, k, bad = 0;
     KH1NatObjSkSeen *r = 0;
     for (k = 0; k < m->nb; k++) {
-        const u32 *x = (const u32 *)(unsigned long)(bones + (u32)(m->bone[k] + base) * stride);
+        const u32 *x;
         u32 z = 0, b = 0;
+        if ((u32)m->bone[k] >= NO_SK_MERGE) continue; /* (#311: a merged slot, made from the bones: none of the game's) */
+        x = (const u32 *)(unsigned long)(bones + (u32)(m->bone[k] + base) * stride);
         for (i = 0; i < 16; i++) {
             union { u32 u; f32 f; } v;
             v.u = x[i];
@@ -1322,10 +1432,10 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
         else cb[3][3] = c.u;
     }
     no_cb_f(cb, f);
-    /* 2026-11-24 (Sora's legs in the Guard Armor fight, no P13 there): natobj13=5 builds a skinned part's mesh but sends
-     * the part on its chain (the reserve as with 1, nothing drawn or handed over); 6 draws it but leaves the VU's
+    /* 2026-11-24 (Sora's legs in the Guard Armor fight, no P13 there): natobj13=15 builds a skinned part's mesh but sends
+     * the part on its chain (the reserve as with 2, nothing drawn or handed over); 16 draws it but leaves the VU's
      * registers as they were (no kh1_vu1_obj_x13) */
-    if (m->fm != 3 && kh1_natobj_p13 == 5) {
+    if (m->fm != 3 && kh1_natobj_p13 == 15) {
         kh1_natobj_p13mode_no++;
         s->no[0]++;
         *why = 0;
@@ -1371,9 +1481,9 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
             if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 0);
             if (!kh1_vu1_obj_draw((u32)num, no_pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; *why = (int)(5); return 0; }
             /* (P13's vi06 / vi08 / vi09 as its last run leaves them.  2026-11-24: not the I register: nd13_hit's
-             * 0x44ffc000 left by a native part took Sora's legs in the Guard Armor fight away (0.0.217, natobj13=7);
-             * natobj13=8 sets it as before) */
-            if (m->fm != 3 && kh1_natobj_p13 != 6) kh1_vu1_obj_x13(m->x13, m->recs != 0 && kh1_natobj_p13 == 8);
+             * 0x44ffc000 left by a native part took Sora's legs in the Guard Armor fight away (0.0.217, natobj13=7, now 17);
+             * natobj13=18 sets it as before) */
+            if (m->fm != 3 && kh1_natobj_p13 != 16) kh1_vu1_obj_x13(m->x13, m->recs != 0 && kh1_natobj_p13 == 18);
         } else
             kh1_vu1_obj_more(no_pay, nq, 1);
     }
@@ -1383,7 +1493,7 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
     m->tick = ++no_tick;
     if (m->fm != 3) {
         s->p13++;
-        no_sk_seen(m, rgba, f, fl, bones, base, stride);
+        if (kh1_natobj_skseen_on) no_sk_seen(m, rgba, f, fl, bones, base, stride);
     }
     s->drawn++;
     s->packets += m->npk;

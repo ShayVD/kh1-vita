@@ -212,3 +212,203 @@ In the log:
 
 For an A/B on the same route, `snapchunk=0` should reproduce the failure at the room load if the heap is as
 fragmented as in 0.0.170. `snapchunk=2` runs the check: "changed" must stay 0.
+
+## The frame copy only where it is read (`snapoff=`, #329, on by default)
+
+### Why
+
+Each frame op that stored to GS memory took a copy of every page stored to (`kh1_gsmem_snap_take_into`), so the GPU
+thread could read GS memory as the frame left it while the GS worker went on. The console's 0.8.282 runs put that copy
+at 38-106 ms a window on the worker, 510-1,440 pages (`docs/emulation-map.md` section 3c), plus the worker's wait for
+the GPU thread's last frame before each copy (single copy, the Vita's default: the copy is written only once the frame
+that read it has ended).
+
+After #328 (`gsreadsrc=1`) the readers of the copy on the GPU thread are few. `host/vita/vitagl.c` (and `gxm.c`) read
+GS memory's copy in two places only:
+
+| reader | when | which pages |
+| --- | --- | --- |
+| uploads into targets (`pend_add` -> `pend_write`, `pend_src`, upstamp's ids, pendunder) | a `KH1_GXM_TARGET_UPLOAD` or a `KH1_GXM_BLIT` with no source target; written then or lazily later (`pendlazy`) | the upload's rectangle, inside a recorder target's pages (cmdbuf.c `tgt_at`) |
+| loose textures (`loose_texture`, `loose_part`, `gs_tex_stamp`) | a draw whose texture the texture cache did not keep (slot -1) | the texture's (TEX0) |
+
+Everything else the GPU frame reads is not GS memory: the texture cache's texels and palettes (`snap_texels`, kept),
+the targets' own GPU memory (CLUT readbacks, blits between targets, samples of a target). On the console (0.8.284) the
+copy's readers read 0 blocks in most windows of the dc courtyard route and in Traverse Town's event, and thousands a
+window in tt walk, di3 and dj (uploads into targets).
+
+### What changed
+
+`host/null/gsmem.c` and `host/null/pipes.c`, config.txt `snapoff=` (host `KH1_HOST_SNAPOFF`):
+
+- **The wanted pages** (`snap_want`, 512 flags, never cleared). The GS worker marks them as it hands the recorder what
+  makes a reader read: `pipes.c` `on_xfer` marks every upload's or local copy's destination rectangle whose pages lie
+  in a recorder target's range (the targets' page ranges are taken from the recorder at each frame op,
+  `snap_targets`, exactly as `tgt_at` reads them); `tex_lookup` marks a loose texture's pages.
+- **The take** copies only the wanted pages among those stored to. A page not wanted stays marked (`dirty_pg`, the other
+  copy's `snap_pend`) and is "left out" of that copy (`snap_left[k]`): its bytes there are older than the take. Its
+  source notes (snapsrc) are dropped, and a block waiting in a source on such a page is not noted, so no reader can
+  decode a source the page no longer holds. A page left out is copied by the first take after it is wanted.
+- **No take at all** when nothing a reader can read changed (`kh1_gsmem_snap_need`: a wanted page stored to, still to
+  come from the other copy or left out before, or a waiting block on a wanted page the copy does not note where it now
+  is). The frame op then reads the copy the last take wrote, and the GS worker does not wait for the GPU thread. The
+  texels' and palettes' copies are unchanged: a frame that decoded or filled an entry still copies those.
+- **The take's GS memory half** (`take_flush`: the signatures' stores, the waiting blocks' ageing) is split from the
+  copy and runs at the same frame ops as before #329, the ones that stored to GS memory (`kh1_gsmem_snap_changed`, the
+  question `kh1_gsmem_snap_same` asked), copy or not. So a block waiting in its source is stored after the same number
+  of frame ops as before, and GS memory is the same.
+- **Readers that reach a page left out are counted** (`kh1_gsmem_snap_stale`: in `kh1_gsmem_snap_block`,
+  `_read_block`, `_read_rect`, `_tex_ver`, `_tex_stamp`) and that page is wanted from then on, so a reader the marks
+  missed costs one stale read, not a stale page for the rest of the run. 0 means the wanted pages held every page read.
+
+Switches:
+
+- `snapoff=1`, the default when `gsreadsrc` is on (`host/vita/main.c` sets it after the config; the host takes 1).
+- `snapoff=0`, the default when `gsreadsrc=0`: every stored page copied at every frame op that stored one, as before.
+- `snapoff=2`: every upload's pages wanted, a target's or not (a wider set, for comparisons).
+
+The Vita's watchdog adds a line after `gpu thread:` (`host/vita/keys/keys_gs.c` case 20):
+
+    kh1-vita: snapoff=1: the frame copy took N pages and left out L; S of F frame ops without a take; the copy read R
+    times, T on a page left out; U of X uploads into targets' pages, W pages wanted
+
+`N` is also perfcount's `gs.snap.pages`. The host prints the same counts at the end of a run
+(`kh1-host: snapoff=...`) and, with `KH1_HOST_SNAPLOG=N`, every N GS worker frames.
+
+### Measured (host, 2026-11-25)
+
+ARM `kh1-arm-gxm` (the Vita's GPU renderer `gxm.c` on its stand-in), `KH1_HOST_GSQ=1 GPUQ=1 RECQ=1 VITALIKE=1`,
+GS digests every 50 frames, picture hashes (`KH1_HOST_GXM_HASH=1`: display and 3D targets), `KH1_HOST_SNAPLOG=300`;
+`KH1_HOST_SNAPOFF=0` against `1`, the same binary. Run scripts and logs: `runtime/autopilot/runs/issue-329-1/`.
+
+| route | pages copied (off / on) | frame ops without a take | reads of a page left out | picture hashes | GS digests |
+| --- | --- | --- | --- | --- | --- |
+| tt (`tt_vita.txt`, `goto=3,0,0`, 7,000 frames; pictures every 501 from 3,001) | 54,635 / 53,152 | 4,791 of 7,000 | 0 | 24 of 24 identical | 140 of 140 identical |
+| dcscene (`dc_scene_en.txt`, `goto=2,0,2`, 4,200 frames; pictures every 301 from 1,501) | 21,860 / 20,771 | 3,545 of 4,200 | 0 | 27 of 27 identical | 84 of 84 identical |
+
+The copy's readers by 300-frame stretch (both runs read the copy the same number of times):
+
+- **No reader of a stored page** (the boot, title and menus, frames 300-3,000 of both routes): 0-147 pages copied a
+  stretch before, **0-32** with snapoff (0 in most), and no take in 298-300 of 300 frame ops. Where the GPU thread
+  reads only a loose texture whose pages nothing stores to (frames 1,500-3,000, ~1.2 M reads a stretch), nothing is
+  copied.
+- **Uploads into targets** (tt from frame ~2,700, dc from ~3,000: 4,000-16,000 uploads a stretch, nearly all of them
+  into a target's pages): the wanted pages grow to 424-500 of 512, so the copy takes nearly what it took before
+  (1,884-12,450 pages a stretch against 2,682-12,450). Only the frame ops that stored nothing a reader reads go
+  without a take (about half in Traverse Town's 30 fps rooms).
+
+So `gs.snap.pages` goes to 0 only where the GPU thread reads no stored page. Where uploads go into targets, the
+readers still read most of GS memory: those blocks have no source the copy could name (docs/target-uploads.md "What
+it cannot answer"), and taking them to 0 is #327's work (image loads keyed by source). Once those uploads leave GS
+memory, the same marks leave their pages unwanted and the copy shrinks with no further change here.
+
+The console (0.8.284) read 0 GS memory blocks in most windows of the dc courtyard route while copying ~1,140 pages a
+window; whether those windows have no upload into a target's pages is for the console run to show (the `snapoff=`
+line's "uploads into targets' pages").
+
+### Checks
+
+- `make test` (macOS): PASS.
+- Vita flags (`tools/vita/build.py`'s, `-O2 -DKH1_VITA`): `gsmem.c`, `pipes.c`, `main.c`, `keys/keys_gs.c` exit 0.
+- A scratch test (`snapoff_test.c` in the run directory; `tests/host` is outside #329's files): 3,000 random frame ops
+  over 16 pages with one copy and with two (snap2). After each frame op every wanted page read from the copy equals
+  GS memory now; a read of a page left out is counted and wanted from then on; a store to a page not wanted takes no
+  copy; `snapoff=0` copies every stored page. Three mutants (no take for a stored wanted page, the other copy's pages
+  not copied, a stale read not making the page wanted) each fail it.
+
+### The console run that should confirm it
+
+The same routes with `snapoff=0` against the default: the `snapoff=` line's "on a page left out" must stay 0; the
+`gpu thread:` line's pages copied, `gs worker's frame op:`'s "waiting for the GPU thread" and "the copies for it"
+should fall in the windows with no upload into a target's pages, and stay where uploads into targets go on.
+
+## The native ops' GS side (`natgsdirect=`, #324, on by default)
+
+### Why
+
+On the console (0.8.287, `gs worker ops` named against `build/symbols/0.8.287/kh1.elf`, the module's load offset taken
+from `w_gpu_frame`), the native ops cost the GS worker, ms a 2 s window (ops a window):
+
+| scene (frames) | `w_native_dir` | `w_nmap` | `w_path1` | sum |
+| --- | --- | --- | --- | --- |
+| tt event (3,600-5,700) | 124 (3,532) | 155 (107) | 33 (27,033) | 312 |
+| tt walk (6,000-6,900) | 178 (3,206) | 131 (118) | 24 (18,423) | 333 |
+| di3 (3,300-7,200) | 146 (4,060) | 150 (119) | 41 (32,206) | 337 |
+| tt2 fight (4,000-10,000) | 79 (2,068) | 274 (121) | 13 (9,307) | 366 |
+
+The same windows' `natdirect=` and `natmapop=` lines give the payloads: tt event 7,115 natdirect payloads a window,
+3,481 of them inside the map chains' `w_nmap` ops (10,573 records). So `w_native_dir` ran about one payload an op: the
+payload ops could not join in the GS queue because a PATH1 mark op (`w_path1`) came between each two. A PATH1 mark is
+a counter and a GS memory target mark (`gsregs.c` `kh1_gs_path1`); only its place among the other ops matters
+(docs/dma-vif-native.md "The hunt").
+
+### What changed
+
+`host/null/dmawalk.c` (`pm_*`, `path1_put`), config.txt `natgsdirect=` (host `KH1_HOST_NATGSDIRECT`):
+
+- Every PATH1 mark the walk and the native senders put (the 16 `w_path1` sites, natgrid's `w_path1n` runs) goes
+  through `path1_put`. With `natgsdirect=1` and the GS queue on, the marks are held on the game thread as a count and
+  handed over with the op that comes next:
+  - a natdirect payload's op (`nat_put`): the count rides in the payload reference's word 3, and `w_native_dir` makes
+    the marks (`kh1_gs_path1`, or `kh1_gs_path1_n` for more than one) before the payload's `nat_one`;
+  - a map chain's held op (`nmo_room`): a `{2, n}` record, as natmap's own marks;
+  - anything else: `kh1_gsq_pend` puts them first as one `w_path1` / `w_path1n` op.
+- The worker makes the same calls in the same order (n marks with nothing between are `kh1_gs_path1_n`'s, as natgrid=2
+  has used since 0.0.31), so the GS model, GS memory, the recording and the pictures are the same.
+- Consecutive payload ops now join in the ring (same function, no arguments), so `w_native_dir` runs many payloads an
+  op.
+- `natgsdirect=0`: every mark its own op, as before.
+
+The Vita's watchdog adds a line after `snapoff=` (`host/vita/keys/keys_gs.c` case 20); the host prints it at the end:
+
+    kh1-vita: natgsdirect=1: M PATH1 marks held, P of them handed over in a payload's op, C in a map chain's; O ops of
+    marks alone
+
+### Measured (host, 2026-11-25)
+
+ARM `kh1-arm-gxm` under qemu, `KH1_HOST_GSQ=1 GPUQ=1 RECQ=1 VITALIKE=1`, Traverse Town (`tt_vita.txt`, `goto=3,0,0`,
+7,000 frames), GS digests every 50 frames, `KH1_HOST_SUBHASH=1`, `KH1_HOST_NDTIME=1`; `KH1_HOST_NATGSDIRECT=0`
+against `1`, the same binary. The op counts are the worker's ops over frames 4,000-6,000 (a temporary op split, not
+committed). Run scripts and logs: `runtime/autopilot/runs/issue-324-1/`.
+
+| | natgsdirect=0 | natgsdirect=1 |
+| --- | --- | --- |
+| `w_path1` ops | 980,968 | 53,836 |
+| `w_native_dir` ops | 121,805 | 20,225 |
+| `w_nmap` ops | 783,235 | 615,919 |
+| map chain ops over the run (`natmapop=` line) | 1,467,165 | 1,169,708 |
+| PATH1 marks held / in a payload's op / in a map chain's op / ops of marks alone | - | 1,829,205 / 205,990 / 1,469,810 / 129,009 |
+| GS digests (140) | | 140 of 140 identical (`hashsum.sh`: all `173ca06a`, memreg `1818a6ba`) |
+| submitted frames (`subhash`: every pass, command, vertex, uniform and texel) | `70c33cf6` | `70c33cf6` |
+
+Pictures: a second pair on the same route without `subhash` (which takes the frame hook from the GPU stand-in), picture
+hashes every 501 frames from 3,001 (`KH1_HOST_GXM_HASH=1`: display, 3D and slot targets): **24 of 24 identical**, GS
+digests 140 of 140 identical (all `8b527a0c`, memreg `87525c1c`).
+
+Most marks were the map chains' own set-up marks: each put a `w_path1` op and so ended the held map chain op, so
+`natmapop` put almost one op per record before. Now they are records of the chain's op.
+
+The host's times are not comparable between the two runs (the VM's load moved every op's time by up to 3x, `w_qwords`'
+included, whose ops are the same), so the gain is for the console's op split. The ops left are the payloads' own
+work. `ndtime` (1 payload in 4, natgsdirect=1, host): of the payloads' worker time, the state ops and texture lookups
+(`prim_state`) 56 %, the GS model's bookkeeping (the PRIM write, the draw record lookup, GS memory's targets) 23 %,
+ending the open op 4 % and the recording put 5 %. So dropping the GS model for these payloads would take at most
+about a quarter of their time, and it would change the GS digests (the draw counts, the target marks a later texture
+lookup reads); the state ops and the texture lookups are the recorder's and go with the texture work (emulation-map
+row 1e). That part is not done here.
+
+### Vita3K (2026-11-25)
+
+The relinked VPK (`relink.py` against batch 76's build), Traverse Town (`tt_vita.txt`, `goto=3,0,0`, 7,000 frames,
+`realtime=0`), `natgsdirect=0` against `1`; the `gs worker ops` line averaged over frames 3,000-7,000 (34 windows),
+ms a window (ops a window). Vita3K's timing is not the console's; the op counts are the point.
+
+| op | natgsdirect=0 | natgsdirect=1 |
+| --- | --- | --- |
+| `w_path1` + `w_path1n` | 21.6 (27,329) | 3.0 (2,378) |
+| `w_native_dir` | 64.6 (3,513) | 63.4 (3,405) |
+| `w_nmap` | 79.3 (116) | 69.5 (115) |
+| the three | 165.5 | 135.9 |
+
+The `natgsdirect=1:` line there: ~20,000 marks a window, ~17,000 of them handed over in a payload's op, ~200 in a map
+chain's, ~2,500 ops of marks alone. In this route the payload ops do not join each other (another op, renderer B's
+texture slot or a send, comes between), so `w_native_dir` keeps its op count; the marks' own ops are what goes.

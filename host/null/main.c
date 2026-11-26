@@ -326,7 +326,7 @@ static void host_clock_report(void) {
                         printf("kh1-host: [O4] natobjfd=%d: bone matrix copies left out %u, made late %u\n", kh1_natobj_fdlate,
                                kh1_natobj_fdn[0], kh1_natobj_fdn[1]);
                     }
-                    { /* 2026-11-24: the skinned parts drawn natively (natobj.c no_sk_seen) */
+                    if (kh1_natobj_skseen_on) { /* 2026-11-24: the skinned parts drawn natively (natobj.c no_sk_seen; KH1_HOST_NATOBJSK=1) */
                         int kh1_natobj_sk_line(char *b, int n, int clear);
                         static char skb[1600];
                         kh1_natobj_sk_line(skb, sizeof skb, 0);
@@ -2462,6 +2462,7 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NATMAPMEMO")) { extern int kh1_natmap_memo; kh1_natmap_memo = atoi(getenv("KH1_HOST_NATMAPMEMO")); }
                 if (getenv("KH1_HOST_NATMAPOP")) { extern int kh1_dma_natmapop; kh1_dma_natmapop = atoi(getenv("KH1_HOST_NATMAPOP")); }
                 if (getenv("KH1_HOST_PPPHEAP")) { extern u32 kh1_ppp_heap_kib; kh1_ppp_heap_kib = (u32)atoi(getenv("KH1_HOST_PPPHEAP")); } /* 2026-11-23 */
+                if (getenv("KH1_HOST_NATOBJSK")) kh1_natobj_skseen_on = atoi(getenv("KH1_HOST_NATOBJSK")); /* 2026-11-25 (#353) */
                 if (getenv("KH1_HOST_NATOBJVU")) kh1_natobj_vuprog = atoi(getenv("KH1_HOST_NATOBJVU")); /* 2026-11-23 */
                 if (getenv("KH1_HOST_OTALIAS")) kh1_texcache_kalias_on = atoi(getenv("KH1_HOST_OTALIAS")); /* 2026-11-23 */
                 if (getenv("KH1_HOST_OTSMP")) kh1_pipes_otsmp = atoi(getenv("KH1_HOST_OTSMP")); /* 2026-11-23 */
