@@ -10,7 +10,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "game": "kh1",
   "phase": 5,
   "workers": [],
-  "last_good": "c5cfc127df07631b5e195874f18b25438a8af264",
+  "last_good": "410f5bca2afae035d653b6587db7f6f34ae99cc9",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -290,6 +290,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "read": "pictures; [O4] b3870room line (reserve peak, refused 0); game thread ms",
       "status": "queued",
       "needs": "hardware"
+    },
+    {
+      "issue": 325,
+      "what": "gifrec=1 no-image GIF blocks as w_grec recording runs",
+      "ab": "tt route and items_vita: gifrec=1 (default) vs 0, shot= pictures at fixed frames",
+      "read": "pictures; GS worker w_block + w_grec ms and its busy clock; pictures/s",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -491,19 +499,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 79,
-    "lane": 7,
-    "branch": "batch/79",
-    "base": "562b72f2dfa913b5f07ea0df7ddbccf55195bb37",
-    "issues": [
-      325
-    ],
-    "merges": [
-      "aad808968ff8be6b65b0517535281b7755e67c1d"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -572,8 +568,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-78",
-        "commit": "cea52220b8df47936f58babf0f7ecbf4ac420bc8"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-79",
+        "commit": "410f5bca2afae035d653b6587db7f6f34ae99cc9"
       },
       "last_good": "cea52220b8df47936f58babf0f7ecbf4ac420bc8"
     }
@@ -738,3 +734,4 @@ continue.
 - 2026-11-24 20:17 vita 7: #312 gated PASS into batch 73 (#310 #312). #316 running; batch tests when it reports. Vita3K: none.
 2026-11-25T08:52Z retro 7 (interim): +4 entries, 0 bumped, 0 signatures, branch retro/kh1-vita-phase-7 (ShayVD/encore#90); main PR #350 (batches 71-74)
 - 2026-11-25T22:08Z owner: wrap up after batch 79 (#325), no new work; then main PR and retro as Encore PR, stop the loop.
+- 2026-11-26T00:13Z vita 7: batch 79 merged (#325 gifrec), baseline batch-79 (batch-79.sh had N=78 hard-coded: its runs overwrote runs/vita/batch-78; renamed and recompared vs batch-77, batch-78.log keeps 78 vs 77).
