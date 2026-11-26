@@ -56,6 +56,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-objects-renderer.md"
       ],
       "agent": "a8fbaaa1fc3301b1e"
+    },
+    {
+      "issue": 359,
+      "branch": "chore/359-relink-hook-take-the-batch-build-s",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-359",
+      "started_at": "2026-11-26T22:24:44Z",
+      "files": [
+        "tools/vita/relink_kh1.py",
+        "tools/vita/relink.game"
+      ],
+      "agent": "ab63bb50b51ade44e"
     }
   ],
   "last_good": "410f5bca2afae035d653b6587db7f6f34ae99cc9",
