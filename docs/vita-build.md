@@ -2610,3 +2610,36 @@ preemptions by the sound threads on core 1 (~300 a window), which the per-piece 
 **2026-11-07**: the kept blocks' copies now wait until something reads or stores those bytes (`kblazy=1`), and PATH2's
 IMAGE packets reach the worker whole so these paths apply to them too (`p2join=1`); see docs/native-plan.md "PATH2's
 split images joined, and kept blocks copied when read".
+
+## The depth blur's capture (0.0.225, 2026-11-25)
+
+The 0.0.224 hardware run (Traverse Town's events, rooms 3:0 .. 3:2, `build/prints/0.0.224/`) showed the
+depth-of-field blur (sceneeff.nostrict.c `func_00103058`) wrong: the blurred copy of the scene behind the sharp
+characters sat about 117 screen pixels to the right (a ghost of each character), the left ~117 columns were black,
+and a block of rainbow garbage showed at the left edge. Section "Wide screen" had left this path unchecked ("the
+pause menu's blur and the depth blur under the GPU path"); it is not caused by 0.0.224's `hudskip` (which only
+answers repeated CLUT loads; the blur's capture and copies are CT32 textures with no CLUT).
+
+**The cause: the view's margin was applied twice to the slot's captures.** Under `wide=1` the capture slot target
+(target.h `KH1_RT_SLOT`, FBP 0x1B0, at XYOFFSET 0x7000) is half the view wide: 339 pixels. The capture's X already
+run from that buffer's left edge: the depth blur's from C (`D_002A5320[17]` / `[19]`: 0x7000 .. 0x7000 +
+`PLAT_VIEW_W16` / 2) and the menu capture's through fullscreen.c's `KH1_FS_XS` stretch, the same convention GS
+memory's model uses (vita-port-plan 5.1at / 5.1au: "x 0 .. 338.8 holds canvas -82.8 .. 594.8"). But target.c also
+gave the slot the margin `ox` = -vx0 / 32 = 41.4, so the squeezed view landed at pixels 41.4 .. 380.2 of the 339-wide
+target: its right edge clipped, columns 0 .. 41 never written (whatever the slot's texture held: black, or the
+garbage at the left). The nine copies (`D_002A5AC0`) sample the slot its whole width (cmdbuf.c `tsw` / `wtex`) over
+the whole view, so the blur came back shifted right by 41.4 x 960 / 338.8 = 117 pixels. Behind the characters
+(mode 0 replaces what lies behind a Z value) that shifted picture is the ghost.
+
+**The fix** (host/port/target.c, target.h, cmdbuf.c): a slot capture at XYOFFSET 0x7000 has no margin on its X
+(`ox` 0); its scissor's view edges from canvas.h's rule are taken from the view's left edge ((sx - vx0) / 2), and a
+scissor over the PS2's whole half from column 0 opens to the capture's width. `KH1RenderPass.vm` now says "texel 0
+is the view's left edge" (wide 1 with a margin, or such a capture); cmdbuf.c sets `tsw` from it instead of from
+`ox != 0`. Under `wide=0` / `wide=2` (no margin) nothing changes; the shadow's window copy (XYOFFSET 0x7800) still
+has none. The same fix applies to the field menu's capture (capture.c `func_0010a3e8`, read back by the GS store),
+which had the same offset. tests/host/target_test.c checks the capture's left and right edges, its scissors and
+the shadow window.
+
+**To check on hardware**: an event with the blur (Traverse Town, Leon and Yuffie's scenes) shows the blurred
+background aligned with the sharp characters, no black band or garbage at the left; the field menu's blurred
+background lines up with the scene behind it.

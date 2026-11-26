@@ -25,7 +25,9 @@
  * The 3D target, the display, the Z area as colour and the slot's captures cover the wide view
  * (include/platform/canvas.h, KH1_HOST_WIDE): their left edge is the view's (vx0 sixteenths left of
  * canvas 0; a capture's at half that), so a port pixel is the GS's window pixel ((X - OFX) / 16) plus
- * the margin.  The others are the PS2's size.  Every size is in GS pixels times `scale` (1 draws at
+ * the margin.  A capture's X already run from its buffer's left edge (fullscreen.h KH1_FS_XS, sceneeff's C),
+ * so its margin is 0 and only its scissor's view edges are moved (0.0.225, vita-build.md "The depth blur's
+ * capture").  The others are the PS2's size.  Every size is in GS pixels times `scale` (1 draws at
  * the PS2's resolution; a texture sampled from a target is addressed by its GS size, so UVs stay
  * normalised the same).
  *
@@ -60,6 +62,7 @@ typedef struct {
     u8 wide;      /* 0 the PS2's width, 1 the view, 2 half the view (a capture) */
     u8 depth;     /* KH1_DS_*: the depth buffer bound */
     u8 zdrop;     /* the draw writes Z through a ZBUF the port does not bind */
+    u8 vm;        /* wide view: the target's texel 0 is the view's left edge (wide 1, or a capture, with a margin) */
     u16 fbp, fbw; /* FRAME's FBP and FBW (64-pixel units) */
     u32 w, h;     /* the GPU texture's size in pixels (scaled) */
     f32 ox, oy;   /* the margin: window pixel 0 is target pixel ox (unscaled) */

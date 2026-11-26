@@ -54,8 +54,16 @@ void kh1_target_of(u32 frame_lo, u32 frame_hi, u32 zbuf_lo, u32 zbuf_hi, u32 tes
     /* a slot draw away from the canvas's origin (the shadow's window copy, XYOFFSET 0x7800) is a buffer of its own,
      * not a capture of the view: no margin */
     if (out->wide == 2 && out->ofx != 0x7000) { vx0 = 0; vw = 8192; }
+    /* texel 0 is the view's left edge (cmdbuf.c tsw: the target is sampled its whole width) */
+    out->vm = out->wide && vx0 != 0;
+    /* 0.0.225 (docs/vita-build.md "The depth blur's capture"): a capture's X already run from its buffer's left
+     * edge: the menu capture's KH1_FS_XS stretch (x 0x7000 .. 0x7000 + the view's half) and the depth blur's
+     * from C (sceneeff.nostrict.c func_00103058: 0x7000 .. 0x7000 + PLAT_VIEW_W16 / 2), as GS memory's model has
+     * them.  Its margin here as well put the view at pixels 41 .. 380 of a 339-wide target: the blur drawn back
+     * 117 screen pixels to the right, its left columns never written.  So no margin on its X; only the scissor's
+     * view edges (canvas.h's rule) are taken from the view's left edge, below */
     if (out->wide == 1) { out->ox = -vx0 / 16.0f; w = vw / 16.0f; }
-    else if (out->wide == 2) { out->ox = -vx0 / 32.0f; w = vw / 32.0f; }
+    else if (out->wide == 2) { out->ox = 0.0f; w = vw / 32.0f; }
     else { out->ox = 0.0f; w = (f32)gw; }
     out->w = iceil(w * scale);
     out->h = iceil((f32)rows * scale);
@@ -68,10 +76,13 @@ void kh1_target_of(u32 frame_lo, u32 frame_hi, u32 zbuf_lo, u32 zbuf_hi, u32 tes
     out->zdrop = zwrite && ds == KH1_DS_NONE;
     /* the scissor: canvas.h's rule under a wide view, the margin, whole pixels, clipped */
     if (out->wide && kh1_canvas_scissor(scissor_lo, scissor_hi, vx0, vw, &sx0, &sx1)) {
-        if (out->wide == 2) { sx0 /= 2; sx1 /= 2; }
+        if (out->wide == 2) { sx0 = (sx0 - vx0) / 2; sx1 = (sx1 - vx0) / 2; } /* (from the view's left edge) */
     } else {
         sx0 = (s32)(scissor_lo & 0x7FF) * 16;
         sx1 = ((s32)(scissor_lo >> 16 & 0x7FF) + 1) * 16;
+        /* (0.0.225) a capture's scissor over the PS2's whole half from column 0 (256 columns or more): the capture's
+         * whole width, as the view's stretch draws it */
+        if (out->wide == 2 && out->vm && sx0 == 0 && sx1 >= 256 * 16 && sx1 < vw / 2) sx1 = vw / 2;
     }
     sy0 = (s32)(scissor_hi & 0x7FF) * 16;
     sy1 = ((s32)(scissor_hi >> 16 & 0x7FF) + 1) * 16;

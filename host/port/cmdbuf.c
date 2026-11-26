@@ -168,7 +168,8 @@ static void new_pass(KH1CmdRec *r, const KH1BatchKey *k, const KH1RenderPass *rp
     p->cmd0 = r->ncmd;
     t = tgt_find(r, tgt_key(k->rt, k->fbp, k->fbw), 1);
     p->tgt = t == ~0u ? 0xFF : (u8)t;
-    if (t != ~0u) r->tsw[t] = rp->ox != 0.0f && rp->scale > 0.0f ? (f32)rp->w / rp->scale : 0.0f;
+    /* (0.0.225: target.c's vm, not ox: a capture has the view's margin with ox 0) */
+    if (t != ~0u) r->tsw[t] = rp->vm && rp->scale > 0.0f ? (f32)rp->w / rp->scale : 0.0f;
     if (t != ~0u) { /* the GS pages it spans: FBW by its rows (the pass's height unscaled) */
         u32 rows = (u32)(rp->scale > 0.0f ? rp->h / rp->scale + 0.5f : (f32)rp->h), n = (k->fbw ? k->fbw : 1) * ((rows + 31) / 32);
         if (n > r->tpages[t]) r->tpages[t] = n;
