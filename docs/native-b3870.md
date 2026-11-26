@@ -997,3 +997,91 @@ GPU-path draw. That is not a defect on the console. Use `b3870gpu=0` as the pict
 - **A console speed check (the owner):** the speed above comes from 0.8.268's short windows. A longer di3scene and
   gummi run with `b3870tri=0` against the default would size the gain.
 - **Vita3K's side** (#294): until Vita3K draws `KH1_VERT_PPP` draws, its pictures cannot judge either b3870 setting.
+
+## b3870gpu's meshes each in a room of their own (#344, 2026-11-25)
+
+#312 made natobj's reserve an allocator (`natobjevict=1`), but kept b3870gpu's meshes as one set. b3870mesh.c makes
+a mesh again whenever its key's hash moves and never said which room a draw used, so the set was retired as a whole
+once it held a quarter of the reserve (every b3870 mesh still drawn then made again), and the retired rooms stayed
+in the reserve, dead, until an eviction search wanted the room. In tt the reserve went from 1,544 to 5,572 KiB in
+one window with no natobj build.
+
+### The change: `b3870room=1` (the new default)
+
+- **A room a mesh.** With `natobjevict=1` and `b3870room=1`, `gpu_begin` asks natobj.c for a room of its own
+  (`kh1_natobj_fx_alloc`) and keeps the room's id in its cache slot (`KH1B3870GpuMesh.room`). The id is the room's
+  index in natobj's `no_fr` table and that entry's generation, so a room natobj has given back reads as stale
+  (`kh1_natobj_fx_live` 0) and b3870 makes the mesh again. The cache's other key fields are unchanged.
+- **Each draw is noted.** `kh1_b3870_gpu_cmd` calls `kh1_natobj_fx_drawn` after the payload's hand-over: the room's
+  `seq` (kept until the GPU is past it) and its turn (least recent draw first), as natobj's meshes are.
+- **The replaced mesh gives its room back.** When a slot gets another key, or its hash moves, the old room is marked
+  dead with its last draw's seq (`kh1_natobj_fx_free`) and listed. At b3870's next room the list is swept and each
+  dead room the GPU has passed is given back (`no_fr_sweep`: the pages' epochs moved and `kh1_natvb_mirror_ready`,
+  as an eviction does). A mesh whose build fails after its room was taken gives it back the same way.
+- **Eviction.** When no gap fits, a live b3870 room is a candidate like any natobj mesh, by its last draw. It is
+  given back only once the GPU is past that draw, and its id goes stale. Nothing is retired as a set; "b3870gpu sets
+  retired" in the `[O4] natobjevict` line stays 0.
+- **The watchdog line** (keys_natobj.c, every window while the reserve exists with `natobjevict=1`):
+  `[O4] b3870room=N: reserve peak P KiB (now U of S); b3870gpu rooms made, replaced, given back, evicted in use,
+  refused`. The peak is the most bytes the rooms held in the window, dead rooms included (`kh1_natobj_res_peak`),
+  and is printed with either setting, so `b3870room=0` gives the comparison.
+- **Switches:** `b3870room=0` (config.txt) is #312's set. `natobjevict=0` is the old stack whichever `b3870room` is.
+  The host never takes the GPU path (no PPP shader), so host digests do not move.
+
+### Checks (host)
+
+The run folder `runtime/autopilot/runs/issue-344-1/` holds a harness (`harness.c`, a copy of #312's around
+`natobj_test`, never committed). Its mode 2 keeps b3870's cache as `gpu_begin` does: 64 effects of 4-124 KiB in a
+128-slot table, 8-23 in view a pass, each one's hash moving one pass in six, beside a natobj working set over
+Destiny Islands' and Traverse Town's models that moves every 50 passes. The GPU is one pass behind. After each pass
+it checks that the rooms are sorted and inside the reserve, that every live b3870 mesh's bytes are as written, and
+that every room drawn in the pass is unchanged until the GPU passes it. 600 passes, 8 MiB reserve, same random
+sequence for both settings:
+
+| natobj parts | `b3870room=0`: peak KiB, b3870 builds | `b3870room=1`: peak KiB, b3870 builds | natobj builds (0 / 1) |
+| --- | --- | --- | --- |
+| 30 | 8,169, 7,388 | **4,966**, 1,548 | 30 / 30 |
+| 60 | 8,162, 7,388 | **5,858**, 1,548 | 60 / 60 |
+| 100 | 8,172, 7,388 | **6,310**, 1,548 | 67 / 67 |
+| 222 (all) | 8,190, 7,388 | 8,183, 1,795 | 626 / 859 |
+
+0 bad in every run. With the set, the reserve always reaches full: the retired sets' rooms are dead but stay until a
+search wants the room. With a room a mesh, the replaced meshes' rooms are given back as soon as the GPU is past them
+(1,484 of 1,548 rooms), and b3870 makes 79 % fewer meshes, since nothing is retired that is still drawn. When
+natobj's own working set is larger than the reserve (222 parts), both fill it. b3870's live rooms then compete with
+natobj's meshes by last draw instead of going first as a set, so natobj builds more (626 to 859) while b3870 builds
+far less (7,388 to 1,795). With a 4 MiB reserve and all parts, `b3870room=1` evicts 6,282 live b3870 rooms and
+refuses 21 (the set: 283 refused). #312's mode 1 stress (1 MiB, b3870 rooms through the set's call) passes as before,
+0 bad.
+
+### Vita3K: the tt route
+
+This branch relinked against batch 77's build (`relink.py`, 16 files compiled again), then batch 77's tt route
+(`goto=3,0,0`, `tt_vita.txt`, 7,000 frames) with `hold=1500,3000,4500,6000` and a window grab at each hold, once
+with `b3870room=0` and twice with the default. Runs: `runtime/autopilot/runs/issue-344-1/v3k-room{0,1,1b}/`. All exit
+0 (the stop line).
+
+| | `b3870room=0` | `b3870room=1` | `b3870room=1` (again) |
+| --- | --- | --- | --- |
+| reserve peak, most of any window | **8,191 KiB** | **5,425 KiB** | **5,434 KiB** |
+| window that first passes 8 MiB / its peak | the 5th (8,188 KiB) | never; 2,315 KiB at the 5th | never; 2,315 KiB |
+| b3870gpu calls on the GPU / meshes made | 9,679 / 2,234 | 9,679 / 2,188 | 9,679 / 2,188 |
+| b3870gpu sets retired / dead rooms given back by a search | 11 / 2,056 | 0 / 0 | 0 / 0 |
+| b3870 rooms made / replaced / given back by the sweep / evicted in use / refused | - | 2,188 / 2,169 / 2,165 / 0 / 0 | 2,188 / 2,169 / 2,168 / 0 / 0 |
+| natobj parts drawn natively / meshes built / reserve full | 90,245 / 154 / 0 | 91,063 / 154 / 0 | 90,568 / 154 / 0 |
+
+With the set the reserve is full from the fifth window to the end; with a room a mesh it grows with the district's
+natobj meshes and the effects in view, and holds about 2.7 MiB less at its most. b3870 makes 46 fewer meshes (the
+set's retirements). Nothing natobj draws changes: the same 154 meshes, none evicted, no refusals.
+
+**Pictures** (`shots_cmp.py --tol 8 --edge 4`): the four holds are byte-identical between `b3870room=0` and each
+default run, and between the two default runs. Vita3K draws no `KH1_VERT_PPP` draw (#286, #294), so this shows that
+no room given back early overwrote a mesh still drawn; it cannot show a b3870 effect. The console pair (`b3870room=1`
+against `0`, the kb trap: a GPU path for a CPU model builder can drop effects while counters look like a trade) is
+the owner's.
+
+### Expected on the console
+
+The same as Vita3K's counters: tt's `[O4] b3870room` line with a peak below `b3870room=0`'s, "replaced" about equal
+to "given back", and the `natobjevict` line's "b3870gpu sets retired" 0. The pictures at fixed frames against
+`b3870room=0` are the check that no b3870 effect is lost.

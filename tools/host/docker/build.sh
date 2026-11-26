@@ -3,8 +3,14 @@
 #   tools/host/docker/build.sh [tag]       default tag: kh1-host-test:1
 # DOCKER_HOST defaults to the kh1fast profile's socket; set it to use another daemon.
 # It never touches the older kh1-host-tc image other sessions use.
+# The build and the smoke run wait their turn in the machine's Docker queue (run.sh, docs/host-container.md);
+# ENCORE_DQ=0 skips it.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+q=$here/../../../third_party/encore-docker/tools/docker/queue.py
+# ENCORE_DQ=0 is checked here too: queue.py then execs the script without setting ENCORE_DQ_HELD, so the
+# snippet in Encore's README alone would wrap the script again and again.
+[ -n "${ENCORE_DQ_HELD:-}" ] || [ "${ENCORE_DQ:-1}" = 0 ] || ENCORE_DQ_LABEL="kh1-vita: build.sh ${*:-kh1-host-test:1}" exec python3 -I "$q" "$0" "$@"
 tag=${1:-kh1-host-test:1}
 case "$tag" in kh1-host-tc|kh1-host-tc:*) echo "build.sh: refusing to retag $tag (other sessions use it)" >&2; exit 2;; esac
 export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.colima/kh1fast/docker.sock}

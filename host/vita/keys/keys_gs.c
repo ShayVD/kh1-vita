@@ -198,6 +198,22 @@
  *                             worker), the copies are tried again later, the gap doubling while tries fail; 0 given up
  *                             for good, as before #195 (docs/gs-frame-op.md "Back to the copies"; the old form,
  *                             snapchunk= plus 10, still works)
+ *       snapoff=0             #329: GS memory's frame copy for the GPU thread takes every page stored to at every frame
+ *                             op that stored one (as before); 1, the default when gsreadsrc is on (0 when it is off):
+ *                             only the pages the GPU thread's readers can read (the uploads into the targets' pages,
+ *                             the loose textures'), and no copy at all in a frame op that changed none of them
+ *                             (host/null/gsmem.c, pipes.c; docs/gs-frame-op.md); 2: every upload's pages kept too
+ *       natgsdirect=0         #324: every PATH1 mark (a VU1 program start on VIF1) a GS queue op of its own (as before);
+ *                             1, the default: the marks held on the game thread and handed to the GS worker inside the
+ *                             op that follows them (a natdirect payload's, a map chain's, or one op of n marks), the
+ *                             same calls in the same order (host/null/dmawalk.c pm_*; docs/gs-frame-op.md "The native
+ *                             ops' GS side")
+ *       gifrec=0              #325: every GIF channel block a w_block op on the GS worker and every primitive it kicks
+ *                             a recording op of its own (as before); 1, the default: the blocks with no IMAGE data
+ *                             (the 2D, the HUD, the menus, the text) one w_grec op a run of a sender's blocks, their
+ *                             primitives put to the recorder as runs in one draw state (pipes.c's run hooks, as
+ *                             pppgpu's), the same GS model writes; 2 the check mode (each joined primitive's state and
+ *                             chunk made again and compared) (host/null/dmawalk.c w_grec; docs/gs-conv-worker.md)
  *       fasthalf=0            2026-11-12: the fast fragment form all in float (as before); 1, the default: its colour
  *                             registers half4 (FP16), coordinates, alpha-test steps and divides float (shadergen.c)
  *       snapsrc=0            stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
@@ -277,6 +293,9 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "otsmp") == 0) kh1_pipes_otsmp = atoi(v); /* 2026-11-23: objtex's frame samples, 1024 slots (0: 64) */
     else if (strcmp(line, "snapchunk") == 0) { extern int kh1_pipes_snapchunk; kh1_pipes_snapchunk = atoi(v); } /* #182 */
     else if (strcmp(line, "snapback") == 0) { extern int kh1_pipes_snapback; kh1_pipes_snapback = atoi(v) != 0; } /* #204 */
+    else if (strcmp(line, "snapoff") == 0) { extern int kh1_pipes_snapoff; kh1_pipes_snapoff = atoi(v); } /* #329 */
+    else if (strcmp(line, "natgsdirect") == 0) kh1_dma_natgsdirect = atoi(v); /* #324 (dmawalk.c pm_*) */
+    else if (strcmp(line, "gifrec") == 0) kh1_dma_gifrec = atoi(v); /* #325 (dmawalk.c w_grec) */
     else if (strcmp(line, "snap2") == 0) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(v); } /* 2026-11-14, item B: two frame copies */
     else if (strcmp(line, "fasthalf") == 0) { extern int kh1_shader_half; kh1_shader_half = atoi(v) ? 1 : 0; } /* 2026-11-12, shadergen.c */
     else if (strcmp(line, "natcull") == 0) kh1_pipes_nat_cull = (u32)atoi(v);
@@ -880,6 +899,50 @@ void kh1_keys_gs_log_window(int part) {
                  (kh1_pipes_op_us[2] - u0[2]) / 1000, kh1_pipes_op_n[3] - n0[3], (kh1_pipes_op_us[3] - u0[3]) / 1000);
             memcpy(n0, kh1_pipes_op_n, sizeof n0);
             memcpy(u0, kh1_pipes_op_us, sizeof u0);
+        }
+        break;
+    case 20:
+        { /* #329 (snapoff=, gsmem.c / pipes.c): GS memory's frame copy, the pages it left out and its readers */
+            extern int kh1_pipes_snapoff;
+            extern u32 kh1_gsmem_snap_pages, kh1_gsmem_snap_left, kh1_gsmem_snap_skips, kh1_gsmem_snap_nwant,
+                kh1_pipes_snapoff_xfers, kh1_pipes_snapoff_xwant;
+            extern volatile u32 kh1_gsmem_snap_reads, kh1_gsmem_snap_stale, kh1_gsmem_frames;
+            static u32 s0[8];
+            u32 s1[8];
+            s1[0] = kh1_gsmem_snap_pages;
+            s1[1] = kh1_gsmem_snap_left;
+            s1[2] = kh1_gsmem_snap_skips;
+            s1[3] = kh1_gsmem_frames;
+            s1[4] = kh1_gsmem_snap_reads;
+            s1[5] = kh1_gsmem_snap_stale;
+            s1[6] = kh1_pipes_snapoff_xwant;
+            s1[7] = kh1_pipes_snapoff_xfers;
+            vlog("kh1-vita: snapoff=%d: the frame copy took %u pages and left out %u; %u of %u frame ops without a take; "
+                 "the copy read %u times, %u on a page left out; %u of %u uploads into targets' pages, %u pages wanted\n",
+                 kh1_pipes_snapoff, s1[0] - s0[0], s1[1] - s0[1], s1[2] - s0[2], s1[3] - s0[3], s1[4] - s0[4],
+                 s1[5] - s0[5], s1[6] - s0[6], s1[7] - s0[7], kh1_gsmem_snap_nwant);
+            memcpy(s0, s1, sizeof s0);
+        }
+        { /* #324 (natgsdirect=, dmawalk.c pm_*): the PATH1 marks and the ops that carried them */
+            static u32 m0[4];
+            vlog("kh1-vita: natgsdirect=%d: %u PATH1 marks held, %u of them handed over in a payload's op, %u in a map "
+                 "chain's; %u ops of marks alone\n", kh1_dma_natgsdirect, kh1_dma_ngd_n[0] - m0[0],
+                 kh1_dma_ngd_n[1] - m0[1], kh1_dma_ngd_n[2] - m0[2], kh1_dma_ngd_n[3] - m0[3]);
+            memcpy(m0, kh1_dma_ngd_n, sizeof m0);
+        }
+        { /* #325 (gifrec=, dmawalk.c w_grec / pipes.c's run hooks): the GS path's blocks with no IMAGE data */
+            static u32 r0[5], p0[2], c0[3];
+            vlog("kh1-vita: gifrec=%d: %u GIF blocks with no IMAGE data in %u ops (%u K qwords), %u left to w_block; %u "
+                 "primitives in %u recording runs, %u CLUT loads repeated; check mode: %u looked at, %u put or looked up, "
+                 "%u not the same bytes\n",
+                 kh1_dma_gifrec, kh1_dma_grec_n[0] - r0[0], kh1_dma_grec_n[2] - r0[2], (kh1_dma_grec_n[1] - r0[1]) / 1000,
+                 kh1_dma_grec_n[3] - r0[3], kh1_pipes_gr_prims - p0[0], kh1_pipes_gr_runs - p0[1],
+                 kh1_dma_grec_n[4] - r0[4],
+                 kh1_pipes_gr_chk[0] - c0[0], kh1_pipes_gr_chk[1] - c0[1], kh1_pipes_gr_chk[2] - c0[2]);
+            memcpy(r0, kh1_dma_grec_n, sizeof r0);
+            p0[0] = kh1_pipes_gr_prims;
+            p0[1] = kh1_pipes_gr_runs;
+            memcpy(c0, kh1_pipes_gr_chk, sizeof c0);
         }
         break;
     case 19:

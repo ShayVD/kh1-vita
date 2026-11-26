@@ -157,7 +157,10 @@ void kh1_nat_put(KH1GpuVert *o, const u32 *v, u32 rgba, u32 f);
  * natmap's reserve (natdraw.c leaves both out of its ring), the indices copied into natvb's CPU mirror; a part's mesh is
  * built at its first draw with the F its header leaves and its program's z rule (the key: another one falls back; since
  * 2026-11-17, issue 155, the colour is the draw's, natvb12's lit form: kh1_natobj_mesh form 1) and dropped when the
- * shadow reads its chain again; a full reserve is laid out again once the GPU passed every stub drawn from it.
+ * shadow reads its chain again.  Since #312 (natobjevict=1) the reserve is an allocator: each mesh has a room of its own,
+ * and a room is given back (least recently drawn first, dead ones before) once the GPU is past its last draw, only when
+ * another mesh wants the room; natobjevict=0 is the old stack, refused when full and laid out again once the GPU passed
+ * every stub drawn from it.
  * kh1_natobj_draw is the draw task's state 4 (mdlgs.nostrict.c func_0015ff78): 1 when the part was handed over
  * natively (the caller does not send its chain), 0 to send it.  bones / f1 / f2 / base are func_0015fd20's arguments
  * (the bone buffer, its 128-byte entries when f1 & 1, else 64, from bone i + base) */
@@ -191,6 +194,21 @@ void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub);
  * from row 3 x: no colour block of the game's holds it (a colour is a byte's scale; a negative light colour is small) */
 #define KH1_NATOBJ_FMARK (-4096.0f)
 void kh1_natobj_chain(u32 first_tag, u32 n, u32 prog);
+
+/* ---- #344 (config b3870room=, natobj.c; 1 the default with natobjevict=1, 0 #312's one set): the reserve's rooms for
+ * b3870mesh.c's meshes, one a mesh.  _on: 1 when b3870 takes these (else kh1_natobj_res_alloc's set).  _alloc: a room
+ * of bytes at *off and its id (0 none: the reserve has nothing the GPU is past); _live: 1 while the id's room is still
+ * its (natobj evicts a room least recently drawn when another mesh wants it); _drawn: a draw from it, after the payload's
+ * hand-over (its kh1_natvb_seq: the room is kept until the GPU is past it); _free: the mesh replaced, its room given back
+ * once the GPU is past its last draw.  _res_peak: the reserve's most bytes held since the last call (the watchdog's) */
+extern int kh1_b3870_room;
+extern u32 kh1_natobj_fx_n[5]; /* rooms made, replaced, replaced ones given back, evicted while in use, refused */
+int kh1_natobj_fx_on(void);
+int kh1_natobj_fx_alloc(u32 bytes, u32 *off, u32 *id);
+int kh1_natobj_fx_live(u32 id);
+void kh1_natobj_fx_drawn(u32 id);
+void kh1_natobj_fx_free(u32 id);
+u32 kh1_natobj_res_peak(void);
 
 #endif
 #endif

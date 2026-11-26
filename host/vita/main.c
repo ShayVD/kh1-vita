@@ -2973,6 +2973,7 @@ static int watchdog(SceSize args, void *argp) {
                 vlog("kh1-vita: gpu thread: %u ms busy; the GS worker waited %u ms for it (%u waits); %u GS memory pages "
                      "copied\n", (kh1_gpuq_us_busy - qbusy0) / 1000, (kh1_gpuq_us_wait - qwait0) / 1000,
                      kh1_gpuq_waits - qwaits0, kh1_gsmem_snap_pages - qpages0);
+            if (kh1_gpuq_on) kh1_keys_gs_log_window(20); /* #329: snapoff=, the frame copy's pages left out and readers */
             if (kh1_recq_on) /* session 146: the recording on the GPU frame's thread (the `cpu:` line's is then 0) */
                 vlog("kh1-vita: recording: %u ms on the %s thread; the GS worker waited %u ms for it (%u waits)\n",
                      (kh1_recq_us_busy - rbusy0) / 1000, kh1_recq_thread ? "rec" : "gpu", (kh1_recq_us_wait - rwait0) / 1000, kh1_recq_waits - rwaits0);
@@ -3828,6 +3829,10 @@ static void config(char *iso, int n) {
                                       * the host's, is 0); fxnodiscard=0 turns it off */
     }
     vpk_config_read(path, config_key, &o);
+    {
+        extern int kh1_pipes_snapoff, kh1_vita_gsreadsrc;
+        if (kh1_pipes_snapoff < 0) kh1_pipes_snapoff = kh1_vita_gsreadsrc != 0; /* #329: snapoff= follows gsreadsrc= */
+    }
 }
 
 /* no disc image: a red screen until START, then exit */

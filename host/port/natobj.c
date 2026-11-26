@@ -774,6 +774,23 @@ static NoExt no_ext[NO_EXT];
 static u32 no_next, no_tick, no_ev_bytes, no_fx_seq, no_fx_tick, no_fx_bytes;
 static u8 no_mg_own[NO_MG_POOL];
 static u64 no_cand[NO_EXT];
+/* #344 (config b3870room=, default 1; 0 #312's set): b3870gpu's meshes each in a room of their own, as natobj's.  A room
+ * is no_fr[h], own NO_FR_OWN(h) in no_ext; b3870mesh.c holds its id (kh1_natobj_fx_alloc: h and the room's generation,
+ * which moves when the room goes), notes each draw from it (kh1_natobj_fx_drawn: its seq and turn, so it is evicted by
+ * least recent draw as natobj's meshes are) and gives it back when it replaces the mesh (kh1_natobj_fx_free: dead, its
+ * last draw's seq; listed in no_fr_dead and given back by no_fr_sweep at b3870's next room once the GPU is past it, so
+ * the replaced meshes' bytes do not stay in the reserve until a search wants them) */
+int kh1_b3870_room = 1;
+u32 kh1_natobj_fx_n[5]; /* rooms made, replaced (dead), dead given back by the sweep, evicted live, refused */
+#define NO_FR 1024u
+#define NO_FR_OWN(h) (-3 - (s32)(h))
+#define NO_FR_GEN 0x3FFFFFu
+typedef struct {
+    u32 a0, seq, tick, gen;
+    u8 used;
+} NoFr;
+static NoFr no_fr[NO_FR];
+static u32 no_fr_dead[256], no_fr_ndead, no_res_peak;
 static u32 no_ev_at(u32 a0) { /* (the first room at or past a0) */
     u32 lo = 0, hi = no_next;
     while (lo < hi) {
@@ -858,7 +875,10 @@ static int no_ev_room(u32 vsz, u32 vb, u32 ib, u32 *voff, u32 *ioff) {
     no_ev_failed = 0;
     for (i = 0; i < no_next; i++) {
         s32 o = no_ext[i].own;
-        u32 t = o == -1 ? 0 : o == -2 ? no_fx_tick : no_mesh[o >> 1][o & 1].tick; /* (b3870's: its first room's) */
+        u32 t = o == -1   ? 0
+                : o == -2 ? no_fx_tick /* (b3870's set: its first room's) */
+                : o < -2  ? no_fr[-3 - o].tick /* (#344: a b3870 room's last draw) */
+                          : no_mesh[o >> 1][o & 1].tick;
         no_cand[n++] = (u64)t << 32 | no_ext[i].a0;
     }
     qsort(no_cand, n, sizeof no_cand[0], no_cand_cmp);
@@ -871,10 +891,16 @@ static int no_ev_room(u32 vsz, u32 vb, u32 ib, u32 *voff, u32 *ioff) {
         if (o == -2) no_fx_retire(), o = -1; /* (b3870gpu's set: all its rooms dead, each given back as the others) */
         {
             NoMesh *m = o >= 0 ? &no_mesh[o >> 1][o & 1] : 0;
-            if (!no_ev_past(m ? m->seq : no_ext[i].seq)) continue;
+            NoFr *fr = o < -2 ? &no_fr[-3 - o] : 0;
+            if (!no_ev_past(m ? m->seq : fr ? fr->seq : no_ext[i].seq)) continue;
             if (m) {
                 no_ev_mgfree(m);
                 m->state = 0;
+                kh1_natobj_evict_n[0]++;
+            } else if (fr) { /* (#344: a b3870 mesh still in use: its id stale, b3870mesh.c makes it again) */
+                fr->used = 0;
+                fr->gen = (fr->gen + 1) & NO_FR_GEN ? (fr->gen + 1) & NO_FR_GEN : 1;
+                kh1_natobj_fx_n[3]++;
                 kh1_natobj_evict_n[0]++;
             } else
                 kh1_natobj_evict_n[1]++;
@@ -902,6 +928,7 @@ static void no_ev_add(u32 a0, u32 a1, s32 own) {
     no_ext[i].own = own;
     no_next++;
     no_ev_bytes += a1 - a0;
+    if (no_ev_bytes > no_res_peak) no_res_peak = no_ev_bytes;
     kh1_natobj_drawn.reserve_used = no_ev_bytes;
 }
 /* n merged slots in no_mg (a run), for mesh self: the least recently drawn meshes' runs given back if it is full */
@@ -981,6 +1008,85 @@ int kh1_natobj_res_alloc(u32 bytes, u32 *off) {
     return 1;
 }
 void kh1_natobj_res_seq(void) { no_res_seq = no_fx_seq = kh1_natvb_seq; }
+/* ---- #344 (b3870room): b3870gpu's rooms one at a time (no_fr above) */
+int kh1_natobj_fx_on(void) { return kh1_natobj_evict && kh1_b3870_room; }
+static NoFr *no_fr_of(u32 id) {
+    NoFr *fr = &no_fr[id & (NO_FR - 1)];
+    return id && fr->used && fr->gen == id >> 10 ? fr : 0;
+}
+/* the dead rooms b3870 replaced given back once the GPU is past their last draw */
+static void no_fr_sweep(void) {
+    u32 k, n = 0, freed = 0;
+    for (k = 0; k < no_fr_ndead; k++) {
+        u32 a0 = no_fr_dead[k], i = no_ev_at(a0);
+        if (i >= no_next || no_ext[i].a0 != a0 || no_ext[i].own != -1) continue; /* (given back by a search already) */
+        if (!no_ev_past(no_ext[i].seq)) {
+            no_fr_dead[n++] = a0;
+            continue;
+        }
+        no_ev_free(i);
+        kh1_natobj_fx_n[2]++;
+        freed = 1;
+    }
+    no_fr_ndead = n;
+    if (freed) {
+        __sync_synchronize();
+        if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready(); /* (as no_ev_room's: the frees before a room is written) */
+    }
+}
+int kh1_natobj_fx_alloc(u32 bytes, u32 *off, u32 *id) {
+    u32 h, v, x;
+    if (!no_res_ready() || !kh1_natobj_fx_on()) return 0;
+    for (h = 0; h < NO_FR && no_fr[h].used; h++)
+        ;
+    if (h == NO_FR) {
+        kh1_natobj_fx_n[4]++;
+        return 0;
+    }
+    no_fr_sweep();
+    bytes = (bytes + 31) & ~31u;
+    if (!no_ev_room(32, bytes, 0, &v, &x)) {
+        kh1_natobj_fx_n[4]++;
+        return 0;
+    }
+    if (!no_fr[h].gen) no_fr[h].gen = 1;
+    no_fr[h].used = 1;
+    no_fr[h].a0 = v;
+    no_fr[h].seq = kh1_natvb_seq;
+    no_fr[h].tick = ++no_tick;
+    no_ev_add(v, x, NO_FR_OWN(h));
+    kh1_natobj_fx_n[0]++;
+    *off = v;
+    *id = no_fr[h].gen << 10 | h;
+    return 1;
+}
+int kh1_natobj_fx_live(u32 id) { return no_fr_of(id) != 0; }
+void kh1_natobj_fx_drawn(u32 id) {
+    NoFr *fr = no_fr_of(id);
+    if (!fr) return;
+    fr->seq = kh1_natvb_seq;
+    fr->tick = ++no_tick;
+}
+void kh1_natobj_fx_free(u32 id) {
+    NoFr *fr = no_fr_of(id);
+    u32 i;
+    if (!fr) return;
+    i = no_ev_at(fr->a0);
+    if (i < no_next && no_ext[i].a0 == fr->a0 && no_ext[i].own == NO_FR_OWN(fr - no_fr)) {
+        no_ext[i].own = -1;
+        no_ext[i].seq = fr->seq;
+        if (no_fr_ndead < sizeof no_fr_dead / sizeof no_fr_dead[0]) no_fr_dead[no_fr_ndead++] = fr->a0;
+    }
+    fr->used = 0;
+    fr->gen = (fr->gen + 1) & NO_FR_GEN ? (fr->gen + 1) & NO_FR_GEN : 1;
+    kh1_natobj_fx_n[1]++;
+}
+/* the reserve's most bytes held (rooms, dead ones included) since the last call; the count starts again from now's */
+u32 kh1_natobj_res_peak(void) {
+    u32 p = no_res_peak;
+    no_res_peak = no_ev_bytes;
+    return p;
+}
 static int no_res_ready(void) {
     u32 r;
     if (no_res_size) return 1;
