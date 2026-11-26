@@ -56,16 +56,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-objects-renderer.md"
       ],
       "agent": "a8fbaaa1fc3301b1e"
-    },
-    {
-      "issue": 347,
-      "branch": "docs/347-emulation-map-3b-renderer-a-s-owed-set",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-347",
-      "started_at": "2026-11-26T22:17:58Z",
-      "files": [
-        "docs/emulation-map.md"
-      ],
-      "agent": "a15b15a0ecda015de"
     }
   ],
   "last_good": "410f5bca2afae035d653b6587db7f6f34ae99cc9",
@@ -331,7 +321,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "tt event, dc courtyard, dj fight, di3 cutscene: snapoff=1 (default) vs snapoff=0; the snapoff= line's 'on a page left out' must be 0",
       "read": "pages copied and GPU-thread waits in no-upload windows, gs worker ms, pictures/s",
       "status": "queued",
-      "needs": "hardware"
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "tt",
+          "dc",
+          "dj",
+          "di3"
+        ],
+        "b": [
+          "snapoff=0"
+        ]
+      }
     },
     {
       "issue": 324,
@@ -339,7 +340,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "tt event, tt walk, di3 cutscene, tt2 fight: natgsdirect=1 (default) vs 0",
       "read": "gs worker ms a window and its op split (w_path1, w_native_dir, w_nmap), pictures/s",
       "status": "queued",
-      "needs": "hardware"
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "tt",
+          "tt2",
+          "di3"
+        ],
+        "b": [
+          "natgsdirect=0"
+        ]
+      }
     },
     {
       "issue": 344,
@@ -347,7 +358,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "di route holds 5400/5520/5640/5760 and dj (goto=5,2,6) holds 3480-3840: b3870room=1 (default) vs 0, pictures at fixed frames (b3870 effects present)",
       "read": "pictures; [O4] b3870room line (reserve peak, refused 0); game thread ms",
       "status": "queued",
-      "needs": "hardware"
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "di3"
+        ],
+        "b": [
+          "b3870room=0"
+        ],
+        "a": [
+          "shot=5400,120,4"
+        ]
+      }
     },
     {
       "issue": 325,
@@ -355,7 +377,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "tt route and items_vita: gifrec=1 (default) vs 0, shot= pictures at fixed frames",
       "read": "pictures; GS worker w_block + w_grec ms and its busy clock; pictures/s",
       "status": "queued",
-      "needs": "hardware"
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "tt",
+          "items"
+        ],
+        "b": [
+          "gifrec=0"
+        ],
+        "a": [
+          "shot=4000,1500,4"
+        ]
+      }
     }
   ],
   "owner_decisions": [
@@ -557,7 +591,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 80,
+    "lane": 7,
+    "branch": "batch/80",
+    "base": "ba32ba28c96755b1c38869c52d523482ee4e2479",
+    "issues": [
+      347
+    ],
+    "merges": [
+      "b0ba856d0fca8309ad44d5a040cc42a3c38caf74"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -795,3 +841,4 @@ continue.
 - 2026-11-26T00:13Z vita 7: batch 79 merged (#325 gifrec), baseline batch-79 (batch-79.sh had N=78 hard-coded: its runs overwrote runs/vita/batch-78; renamed and recompared vs batch-77, batch-78.log keeps 78 vs 77).
 - 2026-11-26T00:17Z retro 7 (second): +2 entries, 1 bumped (zsh-colon-modifier-eats-refspec, promote issue #360), 0 signatures, branch retro/kh1-vita-phase-7b (ShayVD/encore#116, draft); main PR #361 (batches 76-79). Loop stopped at the owner's wrap-up. Still open: console A/Bs for #329 #324 #344 #325 (perf_candidates, need the owner's yes); #293 Vita3K Gummi route keys; follow-ups #345-#348 #333-#341 #343 #351 #352 #356-#360.
 - 2026-11-26T22:18Z vita 7+8: loop resumed (batch 80 next); env.sh refreshed from the kit template; dispatched #314 #358 #335 #336 #347 (kb: none added to each); hw queue 4 (session due) but config has no hw_routes, so hw-plan has no runs yet
+- 2026-11-26T22:24Z vita 7+8: #347 gated PASS (after initialising decomp/ in its worktree: setup, no attempt), collected into batch/80 (reusing ../kh1-vita-batch); config.hw_routes added and hw keys set on #329 #324 #344 #325, so hw-plan can write the console session on batch 80's build
