@@ -735,3 +735,4 @@ continue.
 2026-11-25T08:52Z retro 7 (interim): +4 entries, 0 bumped, 0 signatures, branch retro/kh1-vita-phase-7 (ShayVD/encore#90); main PR #350 (batches 71-74)
 - 2026-11-25T22:08Z owner: wrap up after batch 79 (#325), no new work; then main PR and retro as Encore PR, stop the loop.
 - 2026-11-26T00:13Z vita 7: batch 79 merged (#325 gifrec), baseline batch-79 (batch-79.sh had N=78 hard-coded: its runs overwrote runs/vita/batch-78; renamed and recompared vs batch-77, batch-78.log keeps 78 vs 77).
+- 2026-11-26T00:17Z retro 7 (second): +2 entries, 1 bumped (zsh-colon-modifier-eats-refspec, promote issue #360), 0 signatures, branch retro/kh1-vita-phase-7b (ShayVD/encore#116, draft); main PR #361 (batches 76-79). Loop stopped at the owner's wrap-up. Still open: console A/Bs for #329 #324 #344 #325 (perf_candidates, need the owner's yes); #293 Vita3K Gummi route keys; follow-ups #345-#348 #333-#341 #343 #351 #352 #356-#360.
