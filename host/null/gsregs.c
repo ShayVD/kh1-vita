@@ -181,13 +181,20 @@ static u32 g_target(u32 lo, u32 hi) {
     if (ck) ck_put(2, a, 2, 0, 0, (s32)t);
     return t;
 }
+/* 2026-11-25 (docs/gs-worker-ops.md, dmawalk.c's sender parts): while kh1_gs_kick_prof is not 0 (dmawalk.c sets it to its
+ * sample's weight around a sampled w_block), the primitive hook's time (the recorder's op: pipes.c, its state op and
+ * texture lookups among it) and GS memory's draw marks (kh1_gsmem_draw) are added up, x the weight */
+extern u32 (*kh1_vu1_clock)(void);
+u32 kh1_gs_kick_prof, kh1_gs_hook_us, kh1_gs_draw_us;
 static void g_draw(const KH1GsContext *c) {
-    u32 a[7];
+    u32 a[7], t = 0;
     s32 r;
     a[0] = c->frame.lo; a[1] = c->frame.hi; a[2] = c->zbuf.lo; a[3] = c->zbuf.hi;
     a[4] = c->scissor.lo; a[5] = c->scissor.hi; a[6] = c->test.lo;
     if (ck && ck_shadow(3, a, 7, 0, 0, &r)) return;
+    if (kh1_gs_kick_prof) t = kh1_vu1_clock();
     kh1_gsmem_draw(a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
+    if (kh1_gs_kick_prof) kh1_gs_draw_us += (kh1_vu1_clock() - t) * kh1_gs_kick_prof;
     if (ck) ck_put(3, a, 7, 0, 0, 0);
 }
 static int g_spr(KH1GsSprite *s, int flat) {
@@ -210,7 +217,12 @@ static void g_hook(u32 p, const KH1GsVert *v, u32 n, u32 state) {
     a[1] = n;
     a[2] = state;
     if (ck && ck_shadow(6, a, 3, v, n, &r)) return;
-    kh1_gs_prim_hook(p, v, n, state);
+    if (kh1_gs_kick_prof) {
+        u32 t = kh1_vu1_clock();
+        kh1_gs_prim_hook(p, v, n, state);
+        kh1_gs_hook_us += (kh1_vu1_clock() - t) * kh1_gs_kick_prof;
+    } else
+        kh1_gs_prim_hook(p, v, n, state);
     if (ck) ck_put(6, a, 3, v, n, 0);
 }
 
@@ -1015,6 +1027,75 @@ u32 kh1_gs_packed_sprite(const u32 *q, u32 nloop, u32 desc0) {
     return m;
 }
 
+/* 2026-11-25 (docs/gs-worker-ops.md "The HUD's quads in one pass"; dmawalk.c's kh1_dma_hudquad, config hudquad=, host
+ * KH1_HOST_HUDQUAD; 1 the default): the HUD's textured quads (gfx/prim.nostrict_nofill.c func_002388b8: PACKED loops of
+ * [A+D, A+D, A+D, UV, RGBAQ, XYZF2, UV, RGBAQ, XYZF2, UV, RGBAQ, XYZF2], a triangle a loop, two a quad) a loop at a time,
+ * as the twelve qwords' kh1_gs_packed calls leave the model: the three A+D writes as they are (the TEXFLUSH, the TEX0 and
+ * its CLUT load among them), then the draw state found once for the three vertices (the second and third kicks'
+ * lookups find the state the first left: UV and RGBAQ move no state) and the triangle hooked and marked as gs_kick does
+ * it.  A loop is taken only when its A+D registers are ones kh1_gs_write only keeps (spr_ad_ok, TEX0, TEXFLUSH) and no
+ * XYZF has ADC; its vertices go through kh1_gs_packed when the PRIM in force is no TRIANGLE, a vertex is queued already
+ * or the state has no record (kh1_gs_hq_slow).  hq_look: the texture lookups (pipes.c) in each loop's hook, the quad's
+ * first triangle and its second (a loop whose three A+D are the loop before's: hq_same).  Returns the loops taken (dmawalk.c reads the rest qword by qword) */
+u32 kh1_gs_hq_loops, kh1_gs_hq_slow, kh1_gs_hq_look[2], kh1_gs_hq_same;
+extern u32 kh1_pipes_tex_n __attribute__((weak));
+extern int kh1_pipes_hq_in __attribute__((weak)); /* (0.0.226: pipes.c counts what arms the lookups inside the loops) */
+static int hq_ad_ok(u32 r) { return r == 0x06 || r == 0x07 || r == 0x3F || spr_ad_ok(r); }
+static u32 hq_prev[12];
+u32 kh1_gs_packed_quad(const u32 *q, u32 nloop) {
+    u32 m, p, j;
+    for (m = 0; m < nloop; m++, q += 48) {
+        KH1GsDraw *k;
+        KH1GsContext *c;
+        u32 t0, second;
+        if (!hq_ad_ok(q[2] & 0xFF) || !hq_ad_ok(q[6] & 0xFF) || !hq_ad_ok(q[10] & 0xFF) || q[23] >> 15 & 1 ||
+            q[35] >> 15 & 1 || q[47] >> 15 & 1)
+            break;
+        second = !memcmp(hq_prev, q, sizeof hq_prev);
+        memcpy(hq_prev, q, sizeof hq_prev);
+        if (&kh1_pipes_hq_in) kh1_pipes_hq_in = 1 + second;
+        kh1_gs_write(q[2] & 0xFF, q[0], q[1]); /* kh1_gs_packed(0xE) x 3 */
+        kh1_gs_write(q[6] & 0xFF, q[4], q[5]);
+        kh1_gs_write(q[10] & 0xFF, q[8], q[9]);
+        p = gs_prim();
+        if ((p & 7) == 3 && !gs.nvert) gs_find(p);
+        if ((p & 7) != 3 || gs.nvert || cur >= DRAWS) {
+            kh1_gs_hq_slow++;
+            for (j = 0; j < 3; j++) {
+                kh1_gs_packed(3, q + 12 + j * 12);
+                kh1_gs_packed(1, q + 16 + j * 12);
+                kh1_gs_packed(4, q + 20 + j * 12);
+            }
+            continue;
+        }
+        k = &draws[cur];
+        c = &gs.ctx[p >> 9 & 1];
+        for (j = 0; j < 3; j++) {
+            const u32 *b = q + 12 + j * 12;
+            u32 uv = (b[0] & 0x3FFF) | (b[1] & 0x3FFF) << 16;
+            if (gs_sw && gs_swhat & KH1_FS_U) /* (kh1_gs_write's 0x03) */
+                uv = (uv & ~0x3FFFu) | ((u32)kh1_canvas_stretch_u(uv & 0x3FFF, gs_sw) & 0x3FFF);
+            gs.uv.lo = uv;
+            gs.uv.hi = 0;
+            gs.rgbaq.lo = (b[4] & 0xFF) | (b[5] & 0xFF) << 8 | (b[6] & 0xFF) << 16 | (b[7] & 0xFF) << 24;
+            gs.rgbaq.hi = gs_q;
+            spr_vert(k, c, &vq[j], b + 8);
+        }
+        gs.nvert = 3;
+        t0 = &kh1_pipes_tex_n ? kh1_pipes_tex_n : 0;
+        g_hook(p, vq, 3, cur);
+        if (&kh1_pipes_tex_n) kh1_gs_hq_look[second] += kh1_pipes_tex_n - t0;
+        kh1_gs_hq_same += second;
+        k->draws++;
+        g_draw(c);
+        gs.nvert = 0;
+        if (&kh1_pipes_hq_in) kh1_pipes_hq_in = 0;
+    }
+    if (&kh1_pipes_hq_in) kh1_pipes_hq_in = 0;
+    kh1_gs_hq_loops += m;
+    return m;
+}
+
 /* the check mode's steps (dmawalk.c, a loop at a time): 1 before the decoder (the state kept, its calls logged), 2
  * after it (its state kept, the state before back, the register-by-register run's calls compared), 3 after that run
  * (its state compared with the decoder's, the decoder's back; bad: dmawalk.c's own differences), 0 no loop taken */
@@ -1066,7 +1147,7 @@ static int ck_same(const struct CkState *a, const struct CkState *b) {
            !memcmp(a->draw_sl, b->draw_sl, a->ndraws * sizeof a->draw_sl[0]) &&
            !memcmp(a->draws, b->draws, a->ndraws * sizeof a->draws[0]);
 }
-void kh1_gs_sprite_check(int step, int bad) {
+static void ck_step(int step, int bad, u32 *chk_n, u32 *chk_bad) {
     switch (step) {
     case 0:
         ck = 0;
@@ -1089,6 +1170,10 @@ void kh1_gs_sprite_check(int step, int bad) {
     ck_save(&ck_st[2]);
     if (ck_i != ck_n || !ck_same(&ck_st[1], &ck_st[2])) ck_diff = 1;
     ck_load(&ck_st[1]);
-    kh1_gs_spr_chk_n++;
-    kh1_gs_spr_chk_bad += ck_diff || bad;
+    ++*chk_n;
+    *chk_bad += ck_diff || bad;
 }
+void kh1_gs_sprite_check(int step, int bad) { ck_step(step, bad, &kh1_gs_spr_chk_n, &kh1_gs_spr_chk_bad); }
+/* (hudquad=2: the same steps for the HUD's quad loops, counted apart) */
+u32 kh1_gs_hq_chk_n, kh1_gs_hq_chk_bad;
+void kh1_gs_quad_check(int step, int bad) { ck_step(step, bad, &kh1_gs_hq_chk_n, &kh1_gs_hq_chk_bad); }

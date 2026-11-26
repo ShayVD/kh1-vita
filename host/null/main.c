@@ -1327,6 +1327,13 @@ static void summary(void) {
         fprintf(stderr, "kh1-host: pppsprite=%d: %u sprite loops decoded in bulk (%u with their vertices one by one); "
                 "check mode: %u loops compared, %u with differences\n", kh1_dma_pppsprite, kh1_dma_spr_loops,
                 kh1_gs_spr_slow, kh1_gs_spr_chk_n, kh1_gs_spr_chk_bad);
+        {
+            extern int kh1_dma_hudquad;
+            extern u32 kh1_gs_hq_loops, kh1_gs_hq_slow, kh1_gs_hq_chk_n, kh1_gs_hq_chk_bad;
+            fprintf(stderr, "kh1-host: hudquad=%d: %u HUD quad loops a loop at a time (%u with their vertices one by one); "
+                    "check mode: %u loops compared, %u with differences\n", kh1_dma_hudquad, kh1_gs_hq_loops,
+                    kh1_gs_hq_slow, kh1_gs_hq_chk_n, kh1_gs_hq_chk_bad);
+        }
         fprintf(stderr, "kh1-host: pppskip=%d: %u CLUT loads repeated with no lookup, %u palette answers repeated; check "
                 "mode: %u / %u repeats done in full, %u / %u of them not the same\n", kh1_dma_pppskip, kh1_gsmem_rep_n,
                 kh1_pipes_rep_n, kh1_gsmem_rep_chk, kh1_pipes_rep_chk, kh1_gsmem_rep_bad, kh1_pipes_rep_bad);
@@ -2118,6 +2125,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_PPPSPRITE")) { /* issue 223: config pppsprite= (dmawalk.c, gsregs.c) */
             extern int kh1_dma_pppsprite;
             kh1_dma_pppsprite = atoi(getenv("KH1_HOST_PPPSPRITE"));
+        }
+        if (getenv("KH1_HOST_HUDQUAD")) { /* 2026-11-25: config hudquad= (dmawalk.c, gsregs.c kh1_gs_packed_quad) */
+            extern int kh1_dma_hudquad;
+            kh1_dma_hudquad = atoi(getenv("KH1_HOST_HUDQUAD"));
         }
         if (getenv("KH1_HOST_PPPSKIP")) { /* issue 223: config pppskip= (dmawalk.c, gsmem.c, pipes.c) */
             extern int kh1_dma_pppskip;

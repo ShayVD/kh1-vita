@@ -67,6 +67,7 @@ typedef struct {
     u32 tri;     /* 2026-11-10 (gifbulk): a PACKED tag whose registers end in [ST, RGBAQ, XYZF2] (4) or XYZ2 (5) triples */
     u32 t0;      /* (gifbulk) the first triple's place in the loop: the registers before it (A+D, TEX0) one by one */
     u32 spr;     /* issue 223 (pppsprite): a PACKED tag of [TEX0_1 / TEX0_2, A+D, ST, RGBAQ, XYZF2, ST, XYZF2] loops: 6 / 7 */
+    u32 hq;      /* 2026-11-25 (hudquad): a PACKED tag of [A+D x 3, (UV, RGBAQ, XYZF2) x 3] loops, the HUD's quads */
     u32 nloop;   /* an IMAGE packet's qwords in all */
     u32 regs[16];
     u32 packets, eop, image, blocks, mid;
@@ -134,7 +135,7 @@ u32 kh1_dma_img_src_qw, kh1_dma_img_src_us; /* 2026-11-10: and those bound to th
  * the code that started the send (kh1_dma_sender: PlatDmaSend's or kh1_dma_gif_direct's return address; out/vita/kh1.elf's
  * symbols name it), so the register and vertex packets can be traced to the game code that builds them.  Kept by the
  * worker (each w_block's slot found once); the watchdog takes them (kh1_dma_senders_take) */
-u32 kh1_dma_sender;
+u32 kh1_dma_sender, kh1_dma_sender_up;
 static KH1DmaSender snd[KH1_DMA_SENDERS], snd_none;
 static KH1DmaSender *cs = &snd_none; /* the w_block being run's slot (counts outside w_block go to snd_none) */
 static KH1DmaSender *snd_slot(u32 who) {
@@ -142,6 +143,63 @@ static KH1DmaSender *snd_slot(u32 who) {
     for (i = 0; i < KH1_DMA_SENDERS - 1 && snd[i].who && snd[i].who != who; i++) ;
     if (!snd[i].who) snd[i].who = who; /* the last slot takes the rest */
     return &snd[i];
+}
+/* 2026-11-25: a w_block's parts into its sender's slot (KH1DmaSender's clut_us and on): the running timers and counts
+ * read before the block (sp_begin) and after (sp_end) */
+/* (pipes.c's weak: the host tests link dmawalk.c without pipes.c, where the parts read 0) */
+extern u32 kh1_pipes_clut_n __attribute__((weak)), kh1_pipes_clut_us __attribute__((weak)),
+    kh1_pipes_tex_n __attribute__((weak)), kh1_pipes_tex_us __attribute__((weak)), kh1_pipes_pf_ops __attribute__((weak));
+extern u32 kh1_gsmem_cp_n, kh1_gsmem_cp_us;
+extern u32 kh1_gs_kick_prof, kh1_gs_hook_us, kh1_gs_draw_us;
+/* hudskip (dmawalk.h): the repeats' counters (gsmem.c's; pipes.c's weak, as above) */
+int kh1_dma_hudskip = 1;
+u32 kh1_dma_hudskip_n[4];
+extern int kh1_gsmem_pppskip, kh1_gsmem_pppskip1;
+extern int kh1_dma_pppskip1;
+extern u32 kh1_gsmem_rep_n, kh1_gsmem_rep_chk, kh1_gsmem_rep_bad;
+extern u32 kh1_pipes_rep_n __attribute__((weak)), kh1_pipes_rep_chk __attribute__((weak)),
+    kh1_pipes_rep_bad __attribute__((weak));
+typedef struct { u32 clut_us, clut_n, tex_us, tex_n, cp_us, cp_n, img_us, prims, hook_us, draw_us, rep[3]; } SndParts;
+#define SP_PIPES(v) (&(v) ? (v) : 0)
+static void sp_begin(SndParts *p) {
+    p->hook_us = kh1_gs_hook_us;
+    p->draw_us = kh1_gs_draw_us;
+    p->rep[0] = kh1_gsmem_rep_n + SP_PIPES(kh1_pipes_rep_n);
+    p->rep[1] = kh1_gsmem_rep_chk + SP_PIPES(kh1_pipes_rep_chk);
+    p->rep[2] = kh1_gsmem_rep_bad + SP_PIPES(kh1_pipes_rep_bad);
+    if (kh1_dma_hudskip) { /* (w_ppp's own memo, set and cleared there the same way) */
+        kh1_gsmem_pppskip = kh1_dma_hudskip;
+        kh1_gsmem_pppskip1 = kh1_dma_pppskip1;
+    }
+    p->clut_us = SP_PIPES(kh1_pipes_clut_us);
+    p->clut_n = SP_PIPES(kh1_pipes_clut_n);
+    p->tex_us = SP_PIPES(kh1_pipes_tex_us);
+    p->tex_n = SP_PIPES(kh1_pipes_tex_n);
+    p->cp_us = kh1_gsmem_cp_us;
+    p->cp_n = kh1_gsmem_cp_n;
+    p->img_us = kh1_dma_img_us;
+    p->prims = SP_PIPES(kh1_pipes_pf_ops);
+}
+static void sp_end(const SndParts *p, KH1DmaSender *c) {
+    c->clut_us += SP_PIPES(kh1_pipes_clut_us) - p->clut_us;
+    c->clut_n += SP_PIPES(kh1_pipes_clut_n) - p->clut_n;
+    c->tex_us += SP_PIPES(kh1_pipes_tex_us) - p->tex_us;
+    c->tex_n += SP_PIPES(kh1_pipes_tex_n) - p->tex_n;
+    c->cp_us += kh1_gsmem_cp_us - p->cp_us;
+    c->cp_n += kh1_gsmem_cp_n - p->cp_n;
+    c->img_us += kh1_dma_img_us - p->img_us;
+    c->prims += SP_PIPES(kh1_pipes_pf_ops) - p->prims;
+    c->hook_us += kh1_gs_hook_us - p->hook_us;
+    c->draw_us += kh1_gs_draw_us - p->draw_us;
+    kh1_gs_kick_prof = 0;
+    if (kh1_dma_hudskip) {
+        u32 r0 = kh1_gsmem_rep_n + SP_PIPES(kh1_pipes_rep_n) - p->rep[0];
+        kh1_gsmem_pppskip = kh1_gsmem_pppskip1 = 0;
+        c->skip += r0;
+        kh1_dma_hudskip_n[0] += r0;
+        kh1_dma_hudskip_n[1] += kh1_gsmem_rep_chk + SP_PIPES(kh1_pipes_rep_chk) - p->rep[1];
+        kh1_dma_hudskip_n[2] += kh1_gsmem_rep_bad + SP_PIPES(kh1_pipes_rep_bad) - p->rep[2];
+    }
 }
 int kh1_dma_senders_take(KH1DmaSender *out, int max) {
     int i, k = 0;
@@ -230,6 +288,7 @@ static void gif_qword(GifStream *g, const u32 *q) {
     g->tri = 0;
     g->spr = (q[1] >> 26 & 3) == 0 && g->nreg == 7 && (g->regs[0] == 6 || g->regs[0] == 7) && g->regs[1] == 0xE &&
              g->regs[2] == 2 && g->regs[3] == 1 && g->regs[4] == 4 && g->regs[5] == 2 && g->regs[6] == 4 ? g->regs[0] : 0;
+    g->hq = (q[1] >> 26 & 3) == 0 && g->nreg == 12 && q[2] == 0x13413EEEu && q[3] == 0x4134u;
     if ((q[1] >> 26 & 3) == 0 && g->nreg >= 3 && (g->regs[g->nreg - 1] == 4 || g->regs[g->nreg - 1] == 5)) { /* (gifbulk) */
         u32 x = g->regs[g->nreg - 1];
         for (h = g->nreg; h >= 3 && g->regs[h - 3] == 2 && g->regs[h - 2] == 1 && g->regs[h - 1] == x; h -= 3)
@@ -397,6 +456,60 @@ static u32 spr_loops(GifStream *g, const u32 *q, u32 v) {
     return m;
 }
 
+/* 2026-11-25 (docs/gs-worker-ops.md "The HUD's quads in one pass"; config hudquad=, host KH1_HOST_HUDQUAD; 1 the
+ * default): a HUD quad tag's whole loops in the block (g->hq) through gsregs.c's kh1_gs_packed_quad, with what gif_qword
+ * counts for their qwords (the registers written, the sender's packed and A+D writes); 0 the off switch (qword by
+ * qword); 2 the check mode: a loop at a time, also run through gif_qword from the state before (gsregs.c
+ * kh1_gs_quad_check compares the GS model's state and the calls out of it; this the stream's and the sender's counts) */
+int kh1_dma_hudquad = 1;
+u32 kh1_gs_packed_quad(const u32 *q, u32 nloop);
+void kh1_gs_quad_check(int step, int bad);
+static void hq_count(GifStream *g, const u32 *q, u32 m) {
+    u32 j;
+    for (j = 0; j < m; j++, q += 48) {
+        gif_set(g, q[2] & 0x7F);
+        gif_set(g, q[6] & 0x7F);
+        gif_set(g, q[10] & 0x7F);
+    }
+    if (m) {
+        gif_set(g, 3);
+        gif_set(g, 1);
+        gif_set(g, 4);
+    }
+    cs->ad += m * 3;
+    cs->pk += m * 9;
+    g->left -= m * 12;
+}
+static u32 hq_loops(GifStream *g, const u32 *q, u32 v) {
+    u32 m, j;
+    GifStream g0, g1;
+    KH1DmaSender c0, c1;
+    if (kh1_dma_hudquad != 2) {
+        m = kh1_gs_packed_quad(q, v);
+        hq_count(g, q, m);
+        return m;
+    }
+    g0 = *g; /* (the check mode) */
+    c0 = *cs;
+    kh1_gs_quad_check(1, 0);
+    m = kh1_gs_packed_quad(q, 1);
+    if (!m) {
+        kh1_gs_quad_check(0, 0);
+        return 0;
+    }
+    hq_count(g, q, m);
+    kh1_gs_quad_check(2, 0);
+    g1 = *g;
+    c1 = *cs;
+    *g = g0;
+    *cs = c0;
+    for (j = 0; j < 12; j++) gif_qword(g, q + j * 4);
+    kh1_gs_quad_check(3, memcmp(g, &g1, sizeof g1) || memcmp(cs, &c1, sizeof c1));
+    *g = g1;
+    *cs = c1;
+    return m;
+}
+
 static void gif_block(GifStream *g, const u32 *q, u32 n) {
     u32 i;
     if (!n) return;
@@ -429,6 +542,16 @@ static void gif_block(GifStream *g, const u32 *q, u32 n) {
             if (m) {
                 i += m * 7 - 1;
                 q += (m * 7 - 1) * 4;
+                continue;
+            }
+        }
+        if (g->hq && !g->k && g->left >= 12 && kh1_dma_hudquad && !gs_keep && !pp_on && t0_log <= 0 && n - i >= 12) {
+            u32 v = (n - i) / 12, m;
+            if (v > g->left / 12) v = g->left / 12;
+            m = hq_loops(g, q, v);
+            if (m) {
+                i += m * 12 - 1;
+                q += (m * 12 - 1) * 4;
                 continue;
             }
         }
@@ -510,6 +633,9 @@ static u32 path1_packets, block_seq;
 static void w_block(const u32 *a, const u32 *d, u32 n) { /* a[0]: never joined; a[1] the sender */
     int tm = w_smp_on();
     u32 t0 = tm ? kh1_vu1_clock() : 0;
+    SndParts sp;
+    sp_begin(&sp);
+    if (tm) kh1_gs_kick_prof = w_smp_x;
     kh1_dma_blk_n++;
     kh1_dma_blk_qw += n;
     cs = snd_slot(a[1]);
@@ -518,6 +644,7 @@ static void w_block(const u32 *a, const u32 *d, u32 n) { /* a[0]: never joined; 
     t0_tadr = 0;
     gif_block(&ws[0], d, n);
     if (tm) cs->us += (kh1_vu1_clock() - t0) * w_smp_x;
+    sp_end(&sp, cs);
     cs = &snd_none;
 }
 static void w_qwords(const u32 *a, const u32 *d, u32 n) { /* PATH2 qwords: joined, one stream either way */
@@ -663,6 +790,9 @@ static void w_block_ref(const u32 *a, const u32 *d, u32 n) { /* a[0] never joine
         kh1_dma_gifref_checked++;
         if (ref_hash(q, a[3]) != a[4]) kh1_dma_gifref_bad++;
     }
+    SndParts sp;
+    sp_begin(&sp);
+    if (tm) kh1_gs_kick_prof = w_smp_x;
     kh1_dma_blk_n++;
     kh1_dma_blk_qw += a[3];
     cs = snd_slot(a[1]);
@@ -672,6 +802,7 @@ static void w_block_ref(const u32 *a, const u32 *d, u32 n) { /* a[0] never joine
     gif_block(&ws[0], q, a[3]);
     blk_by_ref = 0;
     if (tm) cs->us += (kh1_vu1_clock() - t0) * w_smp_x;
+    sp_end(&sp, cs);
     cs = &snd_none;
 }
 /* gs_block, or the block by reference when it qualifies (ok: the data is the game image's, from a REF / REFE tag) */

@@ -92,6 +92,16 @@ static void mark_pal(s32 slot, int fill) {
 static KH1PalCache *pal;
 static KH1TexCache *tex;
 static int tex_ok, tex_look = 1; /* tex_look: a transfer since the last lookup */
+/* 2026-11-25 (docs/gs-worker-ops.md "What arms the HUD's lookups"; 0.0.226): what armed tex_look last (TL_*), and the
+ * lookups by it: [0] all, [1] / [2] those inside gsregs.c's HUD quad loops (kh1_pipes_hq_in: 1 a quad's first
+ * loop, 2 a loop with the same A+D as the one before) */
+enum { TL_START, TL_XFER, TL_CLUT, TL_OBJTEX, TL_STATE, TL_FRAME, TL_N };
+static int tl_why;
+int kh1_pipes_hq_in;
+u32 kh1_pipes_tl_why[3][TL_N];
+/* and in those loops, the CLUT loads by why rp_same did not take them as repeats (RW_*: the first test that failed) */
+enum { RW_REP, RW_NOMEMO, RW_T1, RW_TEX0, RW_TEXA, RW_OC, RW_SLOT, RW_USE, RW_FRAME, RW_KEY0, RW_N = RW_KEY0 + 6 };
+u32 kh1_pipes_hq_clut[2][RW_N]; /* ([0] first loops, [1] repeats of the loop before) */
 /* 2026-11-02 (docs/native-plan.md "Texture lookups by page lists"): the last lookup's TEX0, stamp and target and
  * its answer (lt_ok: one since the frame op), and pal_look: a CLUT load since the palette's last check */
 static int lt_ok, pal_look = 1;
@@ -222,6 +232,7 @@ static void on_xfer(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 r
     nat_flush(); /* a joined native op first (2026-10-31) */
     kh1_recq_put(r_upload, a, 7, 0, 0);
     tex_look = 1;
+    tl_why = TL_XFER;
     oc_ok = 0;
 }
 
@@ -330,6 +341,24 @@ static u32 rp_first;
 static int pal_known(u32 id, u32 n);
 static u32 rp_ok, rp_lo, rp_hi, rp_ta, rp_tb, rp_use, rp_frame, rp_cls, rp_key[6];
 static s16 rp_slot;
+static void rp_why(u32 lo, u32 hi, const KH1GsState *s) { /* (0.0.226: rp_same's tests one by one, for the count) */
+    u32 k[6], i, w;
+    if (!rp_ok) w = RW_NOMEMO;
+    else if (t1_in) w = RW_T1;
+    else if (lo != rp_lo || hi != rp_hi) w = RW_TEX0;
+    else if (s->texa.lo != rp_ta || s->texa.hi != rp_tb) w = RW_TEXA;
+    else if (!oc_ok) w = RW_OC;
+    else if (a_pslot != rp_slot) w = RW_SLOT;
+    else if (pal->use != rp_use) w = RW_USE;
+    else if (pal->frame != rp_frame) w = RW_FRAME;
+    else {
+        kh1_gsmem_rep_key(k);
+        for (i = 0; i < 6 && k[i] == rp_key[i]; i++)
+            ;
+        w = i < 6 ? RW_KEY0 + i : RW_REP;
+    }
+    kh1_pipes_hq_clut[kh1_pipes_hq_in - 1][w]++;
+}
 static int rp_same(u32 lo, u32 hi, const KH1GsState *s) {
     u32 k[6];
     if (!rp_ok || t1_in || lo != rp_lo || hi != rp_hi || s->texa.lo != rp_ta || s->texa.hi != rp_tb || !oc_ok ||
@@ -342,6 +371,7 @@ static void on_clut(u32 lo, u32 hi) {
     const KH1GsState *s = kh1_gs_state();
     u32 t0, n, a[4], id;
     int fill = 0, slot, chk = 0;
+    if (kh1_pipes_hq_in) rp_why(lo, hi, s);
     if (kh1_gsmem_pppskip && rp_same(lo, hi, s)) {
         if (kh1_gsmem_pppskip == 1) {
             kh1_pipes_clut_n++;
@@ -412,6 +442,7 @@ static void on_clut(u32 lo, u32 hi) {
     kh1_recq_put(r_clut, a, 4, 0, 0);
     a_pslot = (s16)slot;
     tex_look = pal_look = 1;
+    tl_why = TL_CLUT;
     /* issue 229 (kh1_gsmem_pppskip1): the same load next, with nothing read above changed, would be left out by clutskip:
      * the same id and TEX0 / TEXA as oc_*, pal_get's answer the slot just bound (pal_known, a hit on the newest slot,
      * no fill), its source in no drawn page.  Kept here, so a run of identical loads is left out from its second */
@@ -1459,7 +1490,7 @@ static void ot_check(u32 lo, u32 hi) {
         kh1_pipes_ot_chk_pal++;
     }
 }
-static void ot_new(void) { tex_look = pal_look = 1; }
+static void ot_new(void) { tex_look = pal_look = 1; tl_why = TL_OBJTEX; }
 
 /* the GS worker's side: the registers compared with the last kick's, a new state op when they moved; the texture
  * lookup (it reads GS memory) */
@@ -1528,6 +1559,7 @@ static void prim_state(u32 prim) {
         last_scissor[1] = c->scissor.hi;
         have_last = 1;
         tex_look = pal_look = 1;
+        tl_why = TL_STATE;
     }
 same:
     if (tex_look && prim >> 4 & 1) { /* session 127: the binding may have moved: the texture cache's answer */
@@ -1543,6 +1575,8 @@ same:
         tex_lookup(c->tex0.lo, c->tex0.hi);
         tex_look = 0;
         kh1_pipes_tex_n++;
+        kh1_pipes_tl_why[0][tl_why]++;
+        if (kh1_pipes_hq_in) kh1_pipes_tl_why[kh1_pipes_hq_in][tl_why]++;
         if (kh1_ndt_cur) {
             kh1_ndt[KH1_NDT_TEX] += kh1_vu1_clock ? kh1_vu1_clock() - t0 : 0;
             kh1_ndt[KH1_NDT_TEXN]++;
@@ -3396,6 +3430,7 @@ static void frame_end(void) {
     kh1_palcache_frame(pal);
     if (tex_ok) kh1_texcache_frame(tex);
     tex_look = pal_look = 1;
+    tl_why = TL_FRAME;
     lt_ok = 0; /* the frame's first lookup marks its entry the frame's (kh1_texcache_get) */
 }
 
@@ -3950,6 +3985,7 @@ static int rq_frame(void) {
     kh1_palcache_frame(pal);
     if (tex_ok) kh1_texcache_frame(tex);
     tex_look = pal_look = 1;
+    tl_why = TL_FRAME;
     lt_ok = 0; /* the frame's first lookup marks its entry the frame's (kh1_texcache_get) */
     pr_mark(KH1_REST_END);
     pf_mark(5);

@@ -6,6 +6,8 @@
 #include "platform/canvas.h"
 
 int printf(const char *, ...);
+int memcmp(const void *, const void *, __SIZE_TYPE__);
+void *memset(void *, int, __SIZE_TYPE__);
 
 int kh1_host_trace = 2;
 
@@ -23,6 +25,57 @@ static int fails;
 #define CHECK(name, cond) do { if (!(cond)) { printf("gsregs_test: %s\n", name); fails++; } } while (0)
 
 static KH1GsDraw d[8];
+
+/* 2026-11-25 (hudquad): the primitives the hook gets, for the HUD quad loop's comparison */
+#define HQ_MAX 16
+static struct { u32 prim, n, state; KH1GsVert v[3]; } hq_got[2][HQ_MAX];
+static u32 hq_n[2];
+static int hq_side;
+static void hq_hook(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
+    u32 i, k = hq_n[hq_side]++;
+    if (k >= HQ_MAX) return;
+    hq_got[hq_side][k].prim = prim;
+    hq_got[hq_side][k].n = n;
+    hq_got[hq_side][k].state = state;
+    for (i = 0; i < n && i < 3; i++) hq_got[hq_side][k].v[i] = v[i];
+}
+u32 kh1_gs_packed_quad(const u32 *q, u32 nloop);
+void kh1_gs_quad_check(int step, int bad);
+extern u32 kh1_gs_hq_loops, kh1_gs_hq_slow, kh1_gs_hq_same, kh1_gs_hq_chk_n, kh1_gs_hq_chk_bad;
+/* the HUD's environment and a GIF tag's PRE PRIM 0x15B, as func_002370c8 / func_002388b8 leave them */
+static void hq_env(void) {
+    kh1_gs_reset();
+    kh1_gs_write(0x4C, 0x00A00000, 0);         /* FRAME_1: FBW 10 */
+    kh1_gs_write(0x47, 0x0003000E, 0);         /* TEST_1 */
+    kh1_gs_write(0x42, 0x00000044, 0x00000080); /* ALPHA_1 */
+    kh1_gs_write(0x40, 0x027F0000, 0x01BF0000); /* SCISSOR_1 */
+    kh1_gs_write(0x18, 0x6C00 << 0, 0x7900);   /* XYOFFSET_1 */
+    kh1_gs_giftag(1, 0x15B);
+}
+/* n quads' loops (two a quad) at mem[0..]: [TEXFLUSH, TEX0_1, CLAMP_1, (UV, RGBAQ, XYZF2) x 3] */
+static void hq_quads(int nq) {
+    int i, l, j;
+    for (i = 0; i < nq; i++)
+        for (l = 0; l < 2; l++) {
+            int b = (i * 2 + l) * 12;
+            u32 x0 = 0x6C00 + 0x100 * i, y0 = 0x7900 + 0x80 * i;
+            q(b + 0, 0, 0, 0x3F, 0);
+            q(b + 1, 0x2A00C000u | (u32)i, 0x20000065, 0x06, 0); /* TEX0_1 (PSMT8 with a CLUT): the same twice a quad */
+            q(b + 2, 0, 0, 0x08, 0);
+            for (j = 0; j < 3; j++) {
+                u32 c = (u32)(l ? (j == 0 ? 2 : j == 1 ? 1 : 3) : j); /* the second triangle: v2, v1, v3 */
+                q(b + 3 + j * 3, (c & 1) * 0x100, (c >> 1) * 0x80, 0, 0);
+                q(b + 4 + j * 3, 0x80, 0x40 + i, 0x20, 0x80);
+                q(b + 5 + j * 3, x0 + (c & 1) * 0x200, y0 + (c >> 1) * 0x100, 0x10 << 4, 0);
+            }
+        }
+}
+static void hq_regs(int nloop) { /* the loops register by register, as gif_qword reads them */
+    static const u32 desc[12] = { 0xE, 0xE, 0xE, 3, 1, 4, 3, 1, 4, 3, 1, 4 };
+    int i, j;
+    for (i = 0; i < nloop; i++)
+        for (j = 0; j < 12; j++) kh1_gs_packed(desc[j], mem[i * 12 + j]);
+}
 
 /* a vertex as A+D writes it: RGBAQ then XYZ2 */
 static void vert(u32 x, u32 y) {
@@ -337,6 +390,69 @@ int main(void) {
         CHECK("clamp: walk 2", kh1_dma_walk(2, 0x104, A(4), where) == 0);
         CHECK("clamp: not listed", s->ctx[0].clamp.lo == lo);
         kh1_dma_fullscreen(tab, 0, 0, 0);
+        kh1_gs_reset();
+    }
+
+    { /* 2026-11-25 (hudquad): the HUD's quad loops in one pass leave what the qwords one by one leave: the registers,
+       * the draw records and the hooked triangles (both quads' four loops, the second TEX0 of each quad the first's) */
+        KH1GsState st[2];
+        int i;
+        KH1GsDraw dr[2][8];
+        int nd[2];
+        clear();
+        hq_quads(2);
+        kh1_gs_prim_hook = hq_hook;
+        hq_side = 0;
+        hq_n[0] = hq_n[1] = 0;
+        memset(hq_got, 0, sizeof hq_got);
+        hq_env();
+        hq_regs(4);
+        st[0] = *s;
+        nd[0] = kh1_gs_draws(dr[0], 8);
+        hq_side = 1;
+        hq_env();
+        CHECK("hudquad: all four loops taken", kh1_gs_packed_quad(mem[0], 4) == 4 && kh1_gs_hq_slow == 0);
+        st[1] = *s;
+        nd[1] = kh1_gs_draws(dr[1], 8);
+        CHECK("hudquad: four triangles each way", hq_n[0] == 4 && hq_n[1] == 4);
+        CHECK("hudquad: the same triangles", !memcmp(hq_got[0], hq_got[1], sizeof hq_got[0]));
+        CHECK("hudquad: the same registers", !memcmp(&st[0], &st[1], sizeof st[0]));
+        CHECK("hudquad: the same draw records", nd[0] == nd[1] && nd[0] >= 1 && !memcmp(dr[0], dr[1], nd[0] * sizeof dr[0][0]));
+        CHECK("hudquad: each quad's second loop seen as its repeat", kh1_gs_hq_same == 2);
+        /* the check mode's steps on the same loops (dmawalk.c hq_loops' order): nothing differs */
+        hq_env();
+        for (n = 0; n < 4; n++) {
+            kh1_gs_quad_check(1, 0);
+            CHECK("hudquad check: a loop", kh1_gs_packed_quad(mem[n * 12], 1) == 1);
+            kh1_gs_quad_check(2, 0);
+            for (i = 0; i < 12; i++) {
+                static const u32 desc[12] = { 0xE, 0xE, 0xE, 3, 1, 4, 3, 1, 4, 3, 1, 4 };
+                kh1_gs_packed(desc[i], mem[n * 12 + i]);
+            }
+            kh1_gs_quad_check(3, 0);
+        }
+        CHECK("hudquad check: four loops, none bad", kh1_gs_hq_chk_n == 4 && kh1_gs_hq_chk_bad == 0);
+        /* a loop whose vertex has ADC (XYZF3) is left to the qwords */
+        mem[5][3] |= 0x8000;
+        hq_env();
+        CHECK("hudquad: ADC refused", kh1_gs_packed_quad(mem[0], 4) == 0);
+        /* the PRIM in force no triangle: the vertices one by one, the same as the qwords */
+        mem[5][3] &= ~0x8000u;
+        hq_side = 0;
+        hq_n[0] = hq_n[1] = 0;
+        memset(hq_got, 0, sizeof hq_got);
+        hq_env();
+        kh1_gs_write(0x00, 0x15C, 0); /* (TRISTRIP) */
+        hq_regs(2);
+        st[0] = *s;
+        hq_side = 1;
+        hq_env();
+        kh1_gs_write(0x00, 0x15C, 0);
+        CHECK("hudquad: strip loops taken slowly", kh1_gs_packed_quad(mem[0], 2) == 2 && kh1_gs_hq_slow == 2);
+        st[1] = *s;
+        CHECK("hudquad: strip the same", hq_n[0] == hq_n[1] && !memcmp(hq_got[0], hq_got[1], sizeof hq_got[0]) &&
+                                         !memcmp(&st[0], &st[1], sizeof st[0]));
+        kh1_gs_prim_hook = 0;
         kh1_gs_reset();
     }
 

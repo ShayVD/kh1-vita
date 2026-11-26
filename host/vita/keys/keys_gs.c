@@ -252,6 +252,14 @@
  *       shcopyone=0           2026-11-24 (docs/shadow-copies.md "Guard Armor fight"): with shcopy=1, a frame capturing
  *                             into more than one slot left alone (check 3, as before); 1, the default: the slot with the
  *                             most captures copied
+ *       hudskip=0             2026-11-25 (docs/gs-worker-ops.md): the GIF blocks' CLUT loads (the HUD's: each quad
+ *                             writes its TEX0 twice) all looked up (as before); 1, the default: pppskip's repeat memo
+ *                             also while w_block runs (dmawalk.h); 2 the check mode: each repeat done in full and
+ *                             compared (the `hudskip` line's counts)
+ *       hudquad=0             2026-11-25 (docs/gs-worker-ops.md "The HUD's quads in one pass"): the HUD's quad loops
+ *                             read qword by qword (as before); 1, the default: a loop at a time (gsregs.c
+ *                             kh1_gs_packed_quad); 2 the check mode: each loop also read qword by qword and compared
+ *                             (the `hudquad` line's counts)
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -296,6 +304,8 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "hoist") == 0) kh1_cmd_hoist = atoi(v);
     else if (strcmp(line, "shcopy") == 0) kh1_cmd_shcopy = atoi(v); /* 2026-11-16: cmdbuf.h shcopy */
     else if (strcmp(line, "shcopyone") == 0) kh1_cmd_shcopy_one = atoi(v); /* 2026-11-24: cmdbuf.h shcopy */
+    else if (strcmp(line, "hudskip") == 0) { extern int kh1_dma_hudskip; kh1_dma_hudskip = atoi(v); } /* 2026-11-25 */
+    else if (strcmp(line, "hudquad") == 0) { extern int kh1_dma_hudquad; kh1_dma_hudquad = atoi(v); } /* 2026-11-25 */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
     else if (strcmp(line, "natvb") == 0) kh1_natvb = atoi(v);
     else if (strcmp(line, "natvb12") == 0) kh1_natvb12 = atoi(v); /* 0.0.42 */
@@ -779,6 +789,54 @@ void kh1_keys_gs_log_window(int part) {
         }
         break;
     case 15:
+        { /* 2026-11-25 (dmawalk.h hudskip): the GIF blocks' repeated CLUT loads */
+            extern int kh1_dma_hudskip;
+            extern u32 kh1_dma_hudskip_n[4];
+            static u32 h0[3];
+            vlog("kh1-vita: hudskip=%d: %u CLUT loads and palette answers in GIF blocks repeated with no lookup; check "
+                 "mode: %u done in full, %u of them not the same\n", kh1_dma_hudskip, kh1_dma_hudskip_n[0] - h0[0],
+                 kh1_dma_hudskip_n[1] - h0[1], kh1_dma_hudskip_n[2] - h0[2]);
+            h0[0] = kh1_dma_hudskip_n[0];
+            h0[1] = kh1_dma_hudskip_n[1];
+            h0[2] = kh1_dma_hudskip_n[2];
+        }
+        { /* 2026-11-25 (dmawalk.c hudquad, gsregs.c kh1_gs_packed_quad): the HUD's quad loops a loop at a time */
+            extern int kh1_dma_hudquad;
+            extern u32 kh1_gs_hq_loops, kh1_gs_hq_slow, kh1_gs_hq_look[2], kh1_gs_hq_same, kh1_gs_hq_chk_n, kh1_gs_hq_chk_bad;
+            static u32 q0[7];
+            vlog("kh1-vita: hudquad=%d: %u HUD quad loops a loop at a time (%u with their vertices one by one); texture "
+                 "lookups in their hooks: %u in %u first triangles, %u in %u second; check mode: %u loops compared, %u "
+                 "with differences\n", kh1_dma_hudquad, kh1_gs_hq_loops - q0[0], kh1_gs_hq_slow - q0[1],
+                 kh1_gs_hq_look[0] - q0[2], (kh1_gs_hq_loops - q0[0]) - (kh1_gs_hq_same - q0[4]), kh1_gs_hq_look[1] - q0[3],
+                 kh1_gs_hq_same - q0[4], kh1_gs_hq_chk_n - q0[5], kh1_gs_hq_chk_bad - q0[6]);
+            q0[0] = kh1_gs_hq_loops;
+            q0[1] = kh1_gs_hq_slow;
+            q0[2] = kh1_gs_hq_look[0];
+            q0[3] = kh1_gs_hq_look[1];
+            q0[4] = kh1_gs_hq_same;
+            q0[5] = kh1_gs_hq_chk_n;
+            q0[6] = kh1_gs_hq_chk_bad;
+        }
+        { /* 0.0.226 (pipes.c tl_why, rp_why): what armed the lookups in the HUD's quad loops, and why their CLUT loads were
+           * not repeats; [0] a quad's first loops, [1] loops with the same A+D as the one before */
+            extern u32 kh1_pipes_tl_why[3][6], kh1_pipes_hq_clut[2][15];
+            static u32 w0[3][6], c0[2][15];
+            u32 w[3][6], c[2][15], i, j;
+            for (i = 0; i < 3; i++)
+                for (j = 0; j < 6; j++) w[i][j] = kh1_pipes_tl_why[i][j] - w0[i][j], w0[i][j] = kh1_pipes_tl_why[i][j];
+            for (i = 0; i < 2; i++)
+                for (j = 0; j < 15; j++) c[i][j] = kh1_pipes_hq_clut[i][j] - c0[i][j], c0[i][j] = kh1_pipes_hq_clut[i][j];
+            vlog("kh1-vita: hud lookups armed by (start, transfer, CLUT load, objtex, state op, frame): first loops "
+                 "%u %u %u %u %u %u, repeated loops %u %u %u %u %u %u; all lookups %u %u %u %u %u %u\n", w[1][0], w[1][1],
+                 w[1][2], w[1][3], w[1][4], w[1][5], w[2][0], w[2][1], w[2][2], w[2][3], w[2][4], w[2][5], w[0][0], w[0][1],
+                 w[0][2], w[0][3], w[0][4], w[0][5]);
+            for (i = 0; i < 2; i++)
+                vlog("kh1-vita: hud CLUT loads, %s loops: %u repeats; not: no memo %u, natmap T1 %u, TEX0 %u, TEXA %u, no "
+                     "bound palette %u, slot %u, palette use %u, palette frame %u, key: wst_now %u, lz_n %u, clut_ver %u, "
+                     "clut_cgen %u, seq %u, marks %u\n", i ? "repeated" : "first", c[i][0], c[i][1], c[i][2], c[i][3],
+                     c[i][4], c[i][5], c[i][6], c[i][7], c[i][8], c[i][9], c[i][10], c[i][11], c[i][12], c[i][13],
+                     c[i][14]);
+        }
         { /* 0.0.37: the lookups' parts (pipes.c tex_lookup) and the page / block lists made (gsmem.c) */
             extern u32 kh1_pipes_tex_part_us[2], kh1_gsmem_tp_built, kh1_gsmem_tb_built;
             static u32 p0[2], tp0, tb0;

@@ -46,8 +46,20 @@ void kh1_dma_gif_direct(const u32 *q, u32 qwc);
  * the qwords by kind: GIF tags, PACKED register qwords (vertices and the rest but A+D), A+D writes, REGLIST registers,
  * IMAGE qwords; the counts since the last take (the last slot also takes any sender beyond), each zeroed */
 #define KH1_DMA_SENDERS 24
-typedef struct { u32 who, blocks, qw, us, tags, pk, ad, rl, img; } KH1DmaSender;
+/* 2026-11-25 (docs/gs-worker-ops.md): and each sender's w_block time by part, from the timers the parts already keep
+ * (every block, not sampled): CLUT loads (pipes.c on_clut) and texture lookups (prim_state's) with their counts, local
+ * copies (gsmem.c's) with theirs, the IMAGE pieces (img_piece's sampled time), and the GS path's primitive ops made
+ * (pipes.c kh1_pipes_pf_ops); the rest of `us` is the stream's decode and the register model */
+typedef struct { u32 who, blocks, qw, us, tags, pk, ad, rl, img, clut_us, clut_n, tex_us, tex_n, cp_us, cp_n, img_us, prims,
+                 hook_us, draw_us, skip; } KH1DmaSender; /* (hook_us, draw_us: gsregs.c's, sampled as us; skip: hudskip's) */
+/* 2026-11-25 (docs/gs-worker-ops.md; config hudskip=; 1 the default, 0 the off switch, 2 the check
+ * mode): pppskip's repeated CLUT loads (gsmem.c kh1_gsmem_tex0, pipes.c on_clut) also while w_block runs; the loads and
+ * palette answers so repeated, those the check mode did in full and those of them not the same, running sums */
+extern int kh1_dma_hudskip;
+extern u32 kh1_dma_hudskip_n[4];
 extern u32 kh1_dma_sender;
+/* a send helper's caller (host/ovr/gspkt.c), taken by PlatDmaSend as the sender while it is not 0 */
+extern u32 kh1_dma_sender_up;
 int kh1_dma_senders_take(KH1DmaSender *out, int max);
 /* 2026-11-09 (tt-perf): the walk's time by kind (renderer B's header / program / mesh sends, the grid's P0 / P2 / P3
  * chains, the other VIF1 sends, the GIF channel's, VIF0's): sends, microseconds, the VU1 programs' microseconds in them,

@@ -42,3 +42,6 @@ func_00183840	-	host/ovr/pppstep.c	ppp: one effect's step (ppp.steps, ppp.effect
 # Cutscene skip runs (issue 186, docs/di-room3-game-stall.md; config pppffwd=, not the neon= mask): with the two above,
 # each live effect stepped once a skip run's pass, its time still run through the 128 vblanks
 func_00183878	-	host/ovr/pppstep.c	ppp: an effect's end-of-step check (in a skip run, after its first: the time and the end test only)
+# The GS worker's senders (docs/gs-worker-ops.md; not the neon= mask): the GS packet send helper's caller noted, so the
+# `gs senders` line names the code that built the packet, not the helper
+func_00237018	-	host/ovr/gspkt.c	gspkt: the GS packet send helper (DMA channel 2), its caller the send's sender
