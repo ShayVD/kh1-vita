@@ -18,6 +18,10 @@
  *                             it, then is laid out again (every mesh rebuilt), as before; 1, the default: the meshes
  *                             least recently drawn (whose last draw the GPU passed) give their room back, one at a
  *                             time, and b3870gpu's meshes are retired at a quarter of it ("[O4] natobjevict" line)
+ *       b3870room=0           #344 (2026-11-25, natobj.c / b3870mesh.c): with natobjevict=1, b3870gpu's meshes kept as
+ *                             #312's one set, retired at a quarter of the reserve; 1, the default: each mesh in a room of
+ *                             its own, given back when b3870 replaces the mesh (once the GPU is past its last draw) and
+ *                             evicted by least recent draw as natobj's ("[O4] b3870room" line: the reserve's peak)
  *       natobjpack=0          2026-11-19 (docs/dma-vif-native.md step 2): natobj's parts with two matrices a bone, at
  *                             most 31 bones (as before); 1, the default: one matrix a bone, up to 4 bone groups a part
  *       natobjf=0             2026-11-19 (docs/dma-vif-native.md step 4, fourth): a part's fog F baked in its mesh, a
@@ -49,6 +53,7 @@ int kh1_keys_natobj(char *line, char *v) {
         kh1_natobj_reserve_mb = (u32)atoi(v);
     }
     else if (strcmp(line, "natobjevict") == 0) { extern int kh1_natobj_evict; kh1_natobj_evict = atoi(v); } /* #312: 0 the reserve laid out again when full */
+    else if (strcmp(line, "b3870room") == 0) kh1_b3870_room = atoi(v); /* #344: 0 b3870gpu's meshes as one set (#312's) */
     else if (strcmp(line, "natobjprog") == 0) { /* 2026-11-18 (issue 155): the programs O4 draws natively */
         extern u32 kh1_natobj_progs;
         kh1_natobj_progs = (u32)strtoul(v, 0, 0);
@@ -71,6 +76,17 @@ void kh1_keys_natobj_log_window(int part) {
                  "table), %u draws unmoved since their model's last; %u bones, %u parts, %u of them drawn\n",
                  kh1_objstat_n[0], kh1_objstat_n[4], kh1_objstat_n[5], kh1_objstat_n[6], kh1_objstat_n[7],
                  kh1_objstat_n[1], kh1_objstat_n[2], kh1_objstat_n[3]);
+        { /* #344 (natobj.c b3870room): the reserve's peak this window, b3870gpu's rooms */
+            extern KH1NatObjDraw kh1_natobj_drawn;
+            extern int kh1_natobj_evict;
+            static u32 f0[5];
+            u32 d[5], j, pk = kh1_natobj_res_peak();
+            for (j = 0; j < 5; j++) d[j] = kh1_natobj_fx_n[j] - f0[j], f0[j] = kh1_natobj_fx_n[j];
+            if (kh1_natobj_drawn.reserve_bytes && kh1_natobj_evict)
+                vlog("kh1-vita: [O4] b3870room=%d: reserve peak %u KiB (now %u of %u); b3870gpu rooms made %u, replaced %u, "
+                     "given back %u, evicted in use %u, refused %u\n", kh1_b3870_room, pk >> 10,
+                     kh1_natobj_drawn.reserve_used >> 10, kh1_natobj_drawn.reserve_bytes >> 10, d[0], d[1], d[2], d[3], d[4]);
+        }
         break;
     }
 }
