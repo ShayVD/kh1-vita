@@ -2793,6 +2793,7 @@ static BdChain *bd_find(u32 addr, u32 n, u32 num, u32 rgba, u32 f, u32 fl, int *
 u32 *(*kh1_vu1_bd_room)(u32 maxqw);
 void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n, u32 slot, u32 id);
 void (*kh1_vu1_bd_mark)(void);
+void (*kh1_vu1_bd_markn)(u32 n); /* (#314, natobjvs: n PATH1 marks as one, dmawalk.c bd_markn) */
 static BdChain *bd_at(u32 addr) { return &bd_tab[(addr * 0x9E3779B1u) >> 22 & (BD_SLOTS - 1)]; }
 /* the modes in which every packet's run takes natcall=1's hit path (no check, trace or interpreter mode; nothing held
  * or owed, as at a send's start; STMOD 0, which holding needs) */
@@ -3821,12 +3822,61 @@ static s32 ob_x13[5];
 /* 2026-11-20 (natobj13): each packet's top in the last hand-over, for kh1_vu1_obj_x13 */
 static u16 ob_tops[BD_MAX];
 static u32 ob_ntops;
+/* #314 (docs/dma-vif-native.md "Step 2: the VU state written once"; config natobjvs=, host KH1_HOST_NATOBJVS): the VU
+ * state natone's runs would leave for a part's packets written once, not packet by packet.  Each packet's MSCNT swaps
+ * the double buffer, so n packets leave dbf toggled n & 1 times, TOPS at the buffer that toggle names, TOP at the last
+ * packet's and ITOP at ITOPS; their PATH1 marks go as one (kh1_vu1_bd_markn, as n marks leave the GS model).  P13's
+ * tops (vi06 / vi08 from a packet's top) are computed from the first packet's TOPS and dbf (ob_top), not recorded.
+ * 1, the default; 0 the per-packet loops as before, each part or pay through them counted in kh1_vu1_ob_rep (and in
+ * vu1.replayed, kh1_dma_bo_n[4]) */
+int kh1_vu1_natobjvs = 1;
+u32 kh1_vu1_ob_rep, kh1_vu1_ob_once; /* parts / pays whose VU state was replayed per packet; written once */
+extern u32 kh1_dma_bo_n[8] __attribute__((weak)); /* (dmawalk.c: [4] is perfcount's vu1.replayed; tests link without) */
+static int ob_tvs;               /* ob_tops (0) or ob_t0 .. ob_o (1) give the packets' tops */
+static u32 ob_t0, ob_d0, ob_k0, ob_b, ob_o; /* (natobjvs) packet 0's TOPS and dbf before it, the first top's index */
+static u32 ob_top(u32 j) {
+    u32 g;
+    if (!ob_tvs) return ob_tops[j];
+    g = ob_k0 + j; /* (the packet's index from the first swap) */
+    if (!g) return ob_t0;
+    return (ob_d0 ^ (g & 1)) ? (ob_b + ob_o) & (DATA_QW - 1) : ob_b;
+}
+/* (natobjvs) n packets' swaps written at once, as n turns of natone's loop leave them; k0: the first top kept */
+static void ob_swaps(u32 n, u32 k0) {
+    u32 d;
+    if (!n) return;
+    ob_t0 = tops;
+    ob_d0 = dbf;
+    ob_b = base;
+    ob_o = ofst;
+    ob_k0 = k0;
+    ob_tvs = 1;
+    itop = itops;
+    top = n == 1 ? tops : ((dbf ^ ((n - 1) & 1)) ? (base + ofst) & (DATA_QW - 1) : base);
+    d = dbf ^ (n & 1);
+    dbf = d;
+    tops = d ? (base + ofst) & (DATA_QW - 1) : base;
+    kh1_vu1_ob_once++;
+}
+static void ob_rep(void) {
+    kh1_vu1_ob_rep++;
+    if (kh1_dma_bo_n) kh1_dma_bo_n[4]++;
+}
+static void ob_marks(u32 n) {
+    u32 i;
+    if (kh1_vu1_natobjvs && kh1_vu1_bd_markn) {
+        if (n) kh1_vu1_bd_markn(n);
+        return;
+    }
+    for (i = 0; i < n; i++)
+        if (kh1_vu1_bd_mark) kh1_vu1_bd_mark();
+}
 static void ob_x13_set(const s32 *x13, int recs) {
     /* (vu1_draw.h nd13_hit's: vi06 the palette base's qword, vi08 the index stream's, vi09 its lane's routine (0x21 +
      * 4 x lane), from the packet that set each; an i_reg as nd_13 leaves it after records) */
-    if (x13[0] >= 0 && (u32)x13[0] < ob_ntops) vi[6] = (u16)((ob_tops[x13[0]] + (u32)x13[1]) & (DATA_QW - 1));
+    if (x13[0] >= 0 && (u32)x13[0] < ob_ntops) vi[6] = (u16)((ob_top((u32)x13[0]) + (u32)x13[1]) & (DATA_QW - 1));
     if (x13[2] >= 0 && (u32)x13[2] < ob_ntops) {
-        vi[8] = (u16)((ob_tops[x13[2]] + (u32)x13[3]) & (DATA_QW - 1));
+        vi[8] = (u16)((ob_top((u32)x13[2]) + (u32)x13[3]) & (DATA_QW - 1));
         vi[9] = (u16)(0x21 + 4 * (u32)x13[4]);
     }
     if (recs) i_reg = 0x44ffc000u;
@@ -3860,12 +3910,19 @@ void kh1_vu1_b_paid(void) {
     if (ob_num == 15) vi[13] = 0x8000;
     cl = wl = 1;
     ob_ntops = 0;
-    for (i = 0; i < ob_npk; i++) {
-        top = tops;
-        itop = itops;
-        if (i >= ob_x13_pk0 && ob_ntops < BD_MAX) ob_tops[ob_ntops++] = (u16)top; /* (the last part's packets) */
-        if (dbf) { dbf = 0; tops = base; }
-        else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+    if (kh1_vu1_natobjvs) { /* (#314: the swaps of every owed packet at once; the last part's tops by ob_top) */
+        ob_swaps(ob_npk, ob_x13_pk0);
+        if (ob_x13_pk0 < ob_npk) ob_ntops = ob_npk - ob_x13_pk0 < BD_MAX ? ob_npk - ob_x13_pk0 : BD_MAX;
+    } else {
+        ob_tvs = 0;
+        for (i = 0; i < ob_npk; i++) {
+            top = tops;
+            itop = itops;
+            if (i >= ob_x13_pk0 && ob_ntops < BD_MAX) ob_tops[ob_ntops++] = (u16)top; /* (the last part's packets) */
+            if (dbf) { dbf = 0; tops = base; }
+            else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+        }
+        ob_rep();
     }
     for (k = 0; k < 3; k++)
         if (ob_have >> k & 1) memcpy(vf[sbase[k]], ob_slot[k], 64);
@@ -3917,8 +3974,7 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
     if (!bd_gate(npk) || nqw > ND_QW) return 0;
     if (ob_owed) { /* (the sends owed: the program from its address, the VU's state kept for kh1_vu1_b_paid) */
         if (want != ob_num || !ob_num_ok(want)) return 0;
-        for (i = 0; i < npk; i++)
-            if (kh1_vu1_bd_mark) kh1_vu1_bd_mark();
+        ob_marks(npk);
         ob_x13_pk0 = ob_npk; /* (this part's packets start here: P13's x13 is the last part's) */
         ob_x13_on = 0;
         ob_npk += npk;
@@ -3949,13 +4005,20 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
     settle();
     if (num == 15) vi[13] = 0x8000;
     cl = wl = 1;
-    for (i = 0; i < npk; i++) {
-        if (kh1_vu1_bd_mark) kh1_vu1_bd_mark();
-        top = tops;
-        itop = itops;
-        ob_tops[i] = (u16)top; /* (npk <= BD_MAX: bd_gate) */
-        if (dbf) { dbf = 0; tops = base; }
-        else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+    if (kh1_vu1_natobjvs) { /* (#314: the npk packets' marks and swaps written once) */
+        ob_marks(npk);
+        ob_swaps(npk, 0);
+    } else {
+        ob_tvs = 0;
+        for (i = 0; i < npk; i++) {
+            if (kh1_vu1_bd_mark) kh1_vu1_bd_mark();
+            top = tops;
+            itop = itops;
+            ob_tops[i] = (u16)top; /* (npk <= BD_MAX: bd_gate) */
+            if (dbf) { dbf = 0; tops = base; }
+            else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+        }
+        ob_rep();
     }
     ob_ntops = npk;
     for (k = 0; k < 3; k++)
