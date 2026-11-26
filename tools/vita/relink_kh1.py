@@ -95,6 +95,25 @@ def disc_inputs():
     return found
 
 
+def init_decomp():
+    """#359: the game's sources, tables and kh1.ld are links into the decomp submodule (src -> decomp/src, ...).  A
+    fresh worktree has it empty: check it out from the batch's (or --from's) local copy, never over the network."""
+    if os.path.isfile(os.path.join(ROOT, "decomp", "kh1.toml")):
+        return
+    for d in (batch_root, from_root):
+        src = os.path.join(d, "decomp")
+        if not os.path.isfile(os.path.join(src, "kh1.toml")):
+            continue
+        print("relink: decomp/ is not initialised: checking it out from %s (no network)" % src, flush=True)
+        p = subprocess.run(["git", "-c", "protocol.file.allow=always", "-c", "submodule.decomp.url=" + src,
+                            "submodule", "update", "--init", "--reference", src, "decomp"], cwd=ROOT)
+        if p.returncode == 0:
+            return
+    sys.exit("relink_kh1: decomp/ is not initialised and no local copy has its commit: run git -c "
+             "protocol.file.allow=always submodule update --init --reference $MAIN/decomp decomp")
+
+
+init_decomp()
 vgl = batch_vitagl()
 os.environ.update(VITASDK=sdk, VITAGL=vgl, KH1_VITA_DEPS=os.path.join(BUILD, "deps", "vita"),
                   KH1_BUILD_VERSION=r["version"], KH1_APP_VER=r["app_ver"], KH1_TITLE=r["title"], KH1_LANG=r["lang"],
@@ -145,6 +164,12 @@ if DISC:
             return pathlib.Path(DISC.get(os.path.join(ROOT, str(n)), os.path.join(str(self), str(n))))
 
     datamap.Path = lambda p: _DiscRoot(p) if os.path.realpath(str(p)) == os.path.realpath(ROOT) else pathlib.Path(p)
+
+    # census.host_defs loads the ELF as Path(ROOT) / kh1.toml's target elf, through tools/elf32.py
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import elf32  # noqa: E402
+    _elf_load = elf32.Elf.load.__func__
+    elf32.Elf.load = classmethod(lambda cls, path: _elf_load(cls, DISC.get(str(path), path)))
 
 real_run = subprocess.run
 reused, compiled, compiled_args = [], [], set()
