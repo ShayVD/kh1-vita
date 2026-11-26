@@ -43,7 +43,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "host/null/main.c"
       ],
-      "agent": "a755f8adbba83b9e8"
+      "agent": "a755f8adbba83b9e8",
+      "reported": true
     },
     {
       "issue": 336,
@@ -853,3 +854,4 @@ continue.
 - 2026-11-26T00:17Z retro 7 (second): +2 entries, 1 bumped (zsh-colon-modifier-eats-refspec, promote issue #360), 0 signatures, branch retro/kh1-vita-phase-7b (ShayVD/encore#116, draft); main PR #361 (batches 76-79). Loop stopped at the owner's wrap-up. Still open: console A/Bs for #329 #324 #344 #325 (perf_candidates, need the owner's yes); #293 Vita3K Gummi route keys; follow-ups #345-#348 #333-#341 #343 #351 #352 #356-#360.
 - 2026-11-26T22:18Z vita 7+8: loop resumed (batch 80 next); env.sh refreshed from the kit template; dispatched #314 #358 #335 #336 #347 (kb: none added to each); hw queue 4 (session due) but config has no hw_routes, so hw-plan has no runs yet
 - 2026-11-26T22:24Z vita 7+8: #347 gated PASS (after initialising decomp/ in its worktree: setup, no attempt), collected into batch/80 (reusing ../kh1-vita-batch); config.hw_routes added and hw keys set on #329 #324 #344 #325, so hw-plan can write the console session on batch 80's build
+- 2026-11-26T22:34Z vita 7+8: #335 reported incomplete: in-scope commit 018d86a2, plus a patch for host/port/natobj.c whose edit the session permission check refused to the worker; not applied by the coordinator (a denied action waits for the owner), and natobj.c is also #314's file. #335 held (reported, not gated), no attempt counted
