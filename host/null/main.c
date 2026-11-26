@@ -298,11 +298,20 @@ static void host_clock_report(void) {
                 extern int kh1_natobj;
                 extern KH1NatObjDraw kh1_natobj_drawn;
                 const KH1NatObjDraw *w = &kh1_natobj_drawn;
-                if (kh1_natobj >= 2)
+                if (kh1_natobj >= 2) {
+                    /* #335: no[2] split as the Vita's line (natobj.c kh1_natobj_no2p13; without it, the sum) */
+                    extern u32 kh1_natobj_no2p13 __attribute__((weak));
+                    char bb[96];
+                    if (&kh1_natobj_no2p13)
+                        snprintf(bb, sizeof bb, "p18 over groups %u, p13 bones %u", w->no[2] - kh1_natobj_no2p13,
+                                 kh1_natobj_no2p13);
+                    else
+                        snprintf(bb, sizeof bb, "over the bones (p18 groups + p13 bones) %u", w->no[2]);
                     printf("kh1-host: [O4] natobj=%d: %u parts drawn natively (%u packets not sent), %u meshes built; sent as "
-                           "before: not a P18 part %u, its plan %u, over the bones %u, reserve full %u, another colour %u, VU not "
+                           "before: not a P18 part %u, its plan %u, %s, reserve full %u, another colour %u, VU not "
                            "at P18's entry %u, walker async %u, build failed %u\n", kh1_natobj, w->drawn, w->packets, w->built,
-                           w->no[0], w->no[1], w->no[2], w->no[3], w->no[4], w->no[5], w->no[6], w->no[7]);
+                           w->no[0], w->no[1], bb, w->no[3], w->no[4], w->no[5], w->no[6], w->no[7]);
+                }
                 if (kh1_natobj >= 2) { /* 2026-11-23 (step 2's leftovers) */
                     int j;
                     printf("kh1-host: [O4] not a native part: no table entry %u, plan not ok %u, shadow flag %u, the part's "

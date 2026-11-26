@@ -28,9 +28,12 @@
  *                             part seen under another F back on its chain (as before); 1, the default: F by draw
  *       natobjprog=N          2026-11-18 (issue 155): the programs natobj=2 draws natively, a bit each (bit 18 P18, 11
  *                             P11, 15 P15, 10 P10, 13 P13; default all five, 0x4ac00); a part noted or run as another falls back
- *       natobj13=0            2026-11-20 (docs/dma-vif-native.md step 4, fifth): P13's skinned parts back on their chains
- *                             (natvb13's runs, as before); 1 (the default) natobj=2 draws each from a GPU-skinned mesh
- *                             of the whole part, its colour and F by draw (natobj.c kh1_natobj_skmesh)
+ *       natobj13=2            2026-11-20 (docs/dma-vif-native.md step 4, fifth): 0 P13's skinned parts back on their
+ *                             chains (natvb13's runs, as before); 1 natobj=2 draws each from a GPU-skinned mesh of the
+ *                             whole part, its colour and F by draw (natobj.c kh1_natobj_skmesh), a part with a vertex of
+ *                             more than 5 bones refused (on its chain); 2, the default since #311 (2026-11-24): such
+ *                             vertices (up to 8 bones) drawn too, bones 5 and on through one merged matrix slot (the
+ *                             "[O4] natobj=2" line's "p13 bones": the parts still refused for bones, #335)
  *       natobjvu=0            2026-11-23 (docs/dma-vif-native.md "Step 2, the rest"): a part natobj has no program noted
  *                             for (no walked chain matched it) goes on its chain, as before; 1 (the default) it takes
  *                             the program the VU is at when the part is drawn
