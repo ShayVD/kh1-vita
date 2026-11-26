@@ -9,7 +9,65 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 314,
+      "branch": "feat/314-natobj-write-the-vu-state-once-not",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-314",
+      "started_at": "2026-11-26T22:17:55Z",
+      "files": [
+        "host/port/vu1.c",
+        "host/port/natobj.c",
+        "host/null/dmawalk.c",
+        "docs/dma-vif-native.md"
+      ],
+      "agent": "a6deceea70aff65b9"
+    },
+    {
+      "issue": 358,
+      "branch": "test/358-linux-host-tests-vu1feed-test-no-longer",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-358",
+      "started_at": "2026-11-26T22:17:56Z",
+      "files": [
+        "tests/host/vu1feed_test.c",
+        "tests/host/linux_selftest.sh"
+      ],
+      "agent": "a2a670c9f7f1029af"
+    },
+    {
+      "issue": 335,
+      "branch": "chore/335-natobj-split-the-o4-line-s-p13-bone",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-335",
+      "started_at": "2026-11-26T22:17:56Z",
+      "files": [
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "agent": "a755f8adbba83b9e8"
+    },
+    {
+      "issue": 336,
+      "branch": "test/336-natobj-selftest-a-recipe-for-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-336",
+      "started_at": "2026-11-26T22:17:57Z",
+      "files": [
+        "tools/shift/extract_kingdom.py",
+        "tests/port_selftest.sh",
+        "docs/native-objects-renderer.md"
+      ],
+      "agent": "a8fbaaa1fc3301b1e"
+    },
+    {
+      "issue": 347,
+      "branch": "docs/347-emulation-map-3b-renderer-a-s-owed-set",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-347",
+      "started_at": "2026-11-26T22:17:58Z",
+      "files": [
+        "docs/emulation-map.md"
+      ],
+      "agent": "a15b15a0ecda015de"
+    }
+  ],
   "last_good": "410f5bca2afae035d653b6587db7f6f34ae99cc9",
   "hardware_runs": [
     {
@@ -736,3 +794,4 @@ continue.
 - 2026-11-25T22:08Z owner: wrap up after batch 79 (#325), no new work; then main PR and retro as Encore PR, stop the loop.
 - 2026-11-26T00:13Z vita 7: batch 79 merged (#325 gifrec), baseline batch-79 (batch-79.sh had N=78 hard-coded: its runs overwrote runs/vita/batch-78; renamed and recompared vs batch-77, batch-78.log keeps 78 vs 77).
 - 2026-11-26T00:17Z retro 7 (second): +2 entries, 1 bumped (zsh-colon-modifier-eats-refspec, promote issue #360), 0 signatures, branch retro/kh1-vita-phase-7b (ShayVD/encore#116, draft); main PR #361 (batches 76-79). Loop stopped at the owner's wrap-up. Still open: console A/Bs for #329 #324 #344 #325 (perf_candidates, need the owner's yes); #293 Vita3K Gummi route keys; follow-ups #345-#348 #333-#341 #343 #351 #352 #356-#360.
+- 2026-11-26T22:18Z vita 7+8: loop resumed (batch 80 next); env.sh refreshed from the kit template; dispatched #314 #358 #335 #336 #347 (kb: none added to each); hw queue 4 (session due) but config has no hw_routes, so hw-plan has no runs yet
