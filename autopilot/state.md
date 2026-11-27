@@ -19,9 +19,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/vu1.c",
         "host/port/natobj.c",
         "host/null/dmawalk.c",
-        "docs/dma-vif-native.md"
+        "docs/dma-vif-native.md",
+        "host/vita/keys/keys_natobj.c"
       ],
-      "agent": "a6deceea70aff65b9"
+      "agent": "a6deceea70aff65b9",
+      "reported": true
     },
     {
       "issue": 358,
@@ -45,19 +47,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c"
       ],
       "agent": "a755f8adbba83b9e8",
-      "reported": true
-    },
-    {
-      "issue": 336,
-      "branch": "test/336-natobj-selftest-a-recipe-for-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-336",
-      "started_at": "2026-11-26T22:17:57Z",
-      "files": [
-        "tools/shift/extract_kingdom.py",
-        "tests/port_selftest.sh",
-        "docs/native-objects-renderer.md"
-      ],
-      "agent": "a8fbaaa1fc3301b1e",
       "reported": true
     }
   ],
@@ -601,11 +590,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "ba32ba28c96755b1c38869c52d523482ee4e2479",
     "issues": [
       347,
-      359
+      359,
+      336
     ],
     "merges": [
       "b0ba856d0fca8309ad44d5a040cc42a3c38caf74",
-      "d111f41ec46bb0a93b04ea8b173964ce5f037b1f"
+      "d111f41ec46bb0a93b04ea8b173964ce5f037b1f",
+      "a1f9bf018c4c952f4fbb4c9cb482b3a18b8fa04e"
     ],
     "step": "open"
   },
@@ -852,3 +843,4 @@ continue.
 - 2026-11-27T01:18Z vita 7+8: #359 gate FAIL tests was a 3600 s timeout spent waiting on the test lock (kit: gate --timeout counts the lock wait; for the retro), not counted; regated with --timeout 10800
 - 2026-11-27T01:21Z vita 7+8: #336 reported done (event-model natobj13 section; Linux selftest blocked by develop's link breakage that #358 fixes), gating in background
 - 2026-11-27T01:41Z vita 7+8: #359 gate PASS, collected into batch/80 (now #347 #359)
+- 2026-11-27T02:02Z vita 7+8: #336 gate PASS into batch/80 (#347 #359 #336); #314 reported, Files widened to host/vita/keys/keys_natobj.c and its patch applied (543f5d84), gating
