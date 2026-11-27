@@ -21,6 +21,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a755f8adbba83b9e8",
       "reported": true
+    },
+    {
+      "issue": 317,
+      "branch": "feat/317-natfar-re-plan-key-changed-far-blocks-at",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-317",
+      "started_at": "2026-11-27T05:41:46Z",
+      "files": [
+        "host/port/natmap.c",
+        "host/null/dmawalk.c",
+        "tests/host/natmap_test.c",
+        "docs/dma-vif-native.md"
+      ],
+      "agent": "a42b2441e98864393"
     }
   ],
   "last_good": "39b6af67ff81541ac469a9f63c37d3798316d525",
@@ -825,3 +838,4 @@ continue.
 - 2026-11-27T03:59Z vita 7+8: #352 gate PASS into batch/81 (#358 #352)
 - 2026-11-27T04:37Z vita 7+8: #346 gate PASS into batch/81; batch 81 (#358 #352 #346) testing via batch-run
 - 2026-11-27T05:41Z vita 7+8: batch 81 PASS merged 39b6af67, closed #358 #352 #346 (10 routes rc=0; di3 natobj.native +2.9% on one run, base rerun 0.0% spread and batch-81 rerun same: timing, the odd run kept as di3scene-odd1; natobj.native may need a third-run watch); baseline batch-81, last_good 39b6af67
+- 2026-11-27T05:42Z vita 7+8: dispatched #317 only (load 69, other projects busy: one worker at a time)
