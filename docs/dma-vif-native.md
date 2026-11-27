@@ -1167,6 +1167,8 @@ N, entries N` (vu1_nat.h `kh1_vu1_ra_nat_n`). That line, and the vi13 mutant, ar
 The console pair (raset=4 against raset=1, di3 / tt) checks the speed: the walk's set-up time and the `vu1:` P1 / P4
 set-up runs on the translation should be gone.
 
+**The check proven (#346).** (runs in progress)
+
 ## Step 2: the VU state written once (#314, 2026-11-26, `natobjvs=1`)
 
 **Why.** For each part natobj draws, `vu1.c kh1_vu1_obj_draw` left the VU as natone's runs of the part's packets would,
