@@ -45,7 +45,7 @@ game code (ARM)
  |     header / program owed (bowe=2, bcall=1); refused parts -> their chain -> walk
  |- map grid chains: natmap at the chain's send (natmapcall=2, natmapop=1)             [native, room on the GPU]
  |- renderer A (func_00106b98) and shadows (func_00127500 / 274c8): taken at the send
- |     (raset=1, natp1call=1, natfar=2); the owed set-ups PAID on the VU model
+ |     (raset=4, natp1call=1, natfar=2); the set-ups WRITTEN at their send, never paid
  |- Gummi, HUD VIF1, effects P6-P8, func_00106e18: walked (dmawalk.c, VIF1 + VU1 model)
  |- GIF (channel 2): walked, GS packets queued for the GS worker
  v
@@ -193,7 +193,7 @@ console; no fixed-frame console picture comparison of them is recorded.
 
 | item | sites | switch | cost today | check |
 | --- | --- | --- | --- | --- |
-| Renderer A's owed set-ups paid (each runs on the VU before the next send) | `dmawalk.c:3275-3290` (`ra_send`, `ra_owed`) | `raset=1`; **new**: the set-up's state written from the game's data and never run (the drop rule diverged in 78 of 140 digests, DV "Step 4, third") | 160-634 a window, 8-23 ms (section 2, row 2c) | host digests every frame (`KH1_HOST_GSQ_CHECK=1`, as PR #228's review) |
+| Renderer A's set-ups written at their send (never owed, never paid) | `dmawalk.c:3893` (`ra_send`), `:3813` (`ra_write`); the old pay `:3766` (`ra_pay`) | `raset=4`, the default since #316 (DV "Step 4, ninth"): the set-up's state written at its send from the game's data, the P1 / P2 / P4 set-up runs as C (`vu1_nat.h`); `raset=1` the old path (owed, then paid on the VU); `raset=5` the check (written, then walked, the VIF1 / VU1 states compared); a tag 0 of another shape still owed and paid (none on the routes) | raset=1 (0.8.282): 160-634 paid a window, 8-23 ms (section 2, row 2c); raset=4: 0 paid on the host routes, not yet measured on the console (the raset=4 / raset=1 pair) | `raset=5`: 7,661 (island) and 6,377 (di3scene) set-ups compared, 0 differ; host digests every frame (`KH1_HOST_GSQ_CHECK=1`), raset=4 vs raset=1 0 differ; the watchdog's `paid` 0 |
 | Renderer A's far blocks whose key changed (walked) | `natmap.c:1664` (natfar), `dmawalk.c` `ra_send` | `natfar=2`; **new**: the plan rebuilt at the call | 0-98 blocks a window; far mesh 6-57 ms with 1-14 of VU1 (row 2b) | `natfar=` "key changed" 0; host digests |
 | The map's chains still built, sent and recognised at the walk | `dmawalk.c:3106` (`nmc_send`), `:2061` (natmapop), `:2120` (`w_nmap`) | `natmapcall=2`, `natmapop=1`; **new**: natmap called from grideff.c's draw, no chain built | P0 70-106, P3 61-69 ms (tt, row 2a) | no chain sent; host digests (the PATH1 marks' order) |
 | Shadows (`func_00127500`, `func_001274c8`, shadow.c) | `dmawalk.c:3270-3275` (`natp1call`, `p1_send`) | `natp1call=1`; **new**: at the call | END blocks 0-4 ms; set-ups in row 2c | host digests |
