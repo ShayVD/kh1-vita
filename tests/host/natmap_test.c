@@ -64,10 +64,11 @@ static const u32 (*m23_seen[1 << 16])[4];
 static const u32 (*m23_want[1 << 16])[4];
 static u32 m23_nseen, m23_calls;
 static const u32 *cb_last_direct, *m23_seen_dir[1 << 16];
+static f32 m23_sc_in[4] = { 1.0f, 1.0f, 1.0f, 1.0f }; /* (#317: P2's colour scale, vf27) */
 int kh1_vu1_map23_ready(int kind, f32 *sc) {
     u32 k;
     (void)kind;
-    for (k = 0; k < 4; k++) sc[k] = 1.0f;
+    for (k = 0; k < 4; k++) sc[k] = m23_sc_in[k];
     return 1;
 }
 static f32 m23_wmax = 1e30f; /* (the made-up z planes: a box at most this wide in x is inside) */
@@ -84,10 +85,13 @@ int kh1_vu1_map23_pts_in(const void *verts, u32 n) { /* (the same made-up planes
 }
 /* (natfar) the far meshes' VU side: ready with a fixed key, each payload's stubs recorded */
 static u32 far_calls, far_stubs;
+static f32 far_sc_in[4] = { 1.0f, 1.0f, 1.0f, 1.0f }; /* (#317: the key, changed by far_key_test; far_off: P2's) */
+static u32 far_f_in = 0x80, far_off;
 int kh1_vu1_far_ready(f32 *sc, u32 *f) {
     u32 k;
-    for (k = 0; k < 4; k++) sc[k] = 1.0f;
-    *f = 0x80;
+    if (far_off) return 0;
+    for (k = 0; k < 4; k++) sc[k] = far_sc_in[k];
+    *f = far_f_in;
     return 1;
 }
 u32 kh1_vu1_far_draw(const u32 (*const *s)[4], u32 n, u32 f) {
@@ -296,6 +300,121 @@ static void far_check(const u8 *d, u32 len) {
         far_blocks++;
     }
     far_gen++;
+}
+/* #317 (natfarkey, natmap.c): a planned far block whose key changed is planned again at the call, not walked.  A made-up
+ * block (a DIRECT, then one batch of 8 vertices): P4 with its colour scale and F changed, back to the first key (its
+ * set kept), natfarkey=0 (walked, "key"); P2 with the scale handed to the shader (the plan's colours scale 1), a block
+ * with negative signed colours planned again instead, natfarkey=2 (the re-plan alone); a block whose words changed
+ * refused */
+extern int kh1_natfar_key;
+extern u32 kh1_natfar_key_n[6];
+static u32 fk_w[2][128] __attribute__((aligned(16)));
+static u32 fk_block(u32 *o, int sgn) {
+    u32 n = 8, i;
+    sn = 0;
+    vif(0x50, 0, 2); /* DIRECT, 2 qwords: a PACKED A+D tag and TEX0_1 */
+    w32(1 | 1u << 15); w32(1u << 28); w32(0xE); w32(0);
+    w32(0x12345678); w32(0x9ABC); w32(6); w32(0);
+    vif(0x01, 0, 0x0103); /* STCYCL cl 3 wl 1 */
+    vif(0x6C, 1, 0);      /* the GIF tag at qw 0 */
+    w32(n | 0x8000);
+    w32((0x1Eu | 1 << 3 | 1 << 4) << 15 | 3u << 28);
+    w32(0x412);
+    w32(0);
+    vif(0x6C, n, 1); /* positions at 1, 4, 7 .. */
+    for (i = 0; i < n; i++) { w32(0x3F800000 + i); w32(0x40000000 + i); w32(0x40400000 + i); w32(i < 2 ? 0x8000 : 0); }
+    vif(0x6E, n, sgn ? 2 : 2 | 1 << 14); /* colours: USN, or signed with a byte >= 0x80 */
+    for (i = 0; i < n; i++) w32(sgn ? 0x10F02040u + i : 0x80402010u + i);
+    vif(0x65, n, 3); /* ST V2-16 */
+    for (i = 0; i < n; i++) w32((u32)(200 + i) << 16 | (100 + i));
+    vif(0x17, 0, 0); /* MSCNT */
+    while (sn & 3) w32(0);
+    for (i = 0; i < sn; i++) o[i] = sw[i];
+    return sn / 4;
+}
+static void far_key_test(void) {
+    KH1NatFarStats a;
+    u32 q0, q1, cl, wl, n0[6], s0, k, gen = 50000;
+    int r;
+    if (!kh1_natvb_mem) {
+        kh1_natvb_bytes = 16u << 20;
+        kh1_natvb_mem = (u8 *)malloc(kh1_natvb_bytes);
+        kh1_natvb_ixm = (u8 *)malloc(kh1_natvb_bytes);
+    }
+    kh1_natmap = 2;
+    q0 = fk_block(fk_w[0], 0);
+    q1 = fk_block(fk_w[1], 1);
+    kh1_natvb_done = kh1_natvb_seq;
+    /* P4 */
+    r = kh1_natfar_block(fk_w[0], q0, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    a = kh1_natfar_stats;
+    CHECK(r == 1 && a.built >= 1, "natfarkey: the made-up block drawn from its plan (%d, refused %u, read %u)", r, a.refused,
+          a.r_read);
+    for (k = 0; k < 6; k++) n0[k] = kh1_natfar_key_n[k];
+    far_sc_in[0] = 0.5f;
+    s0 = far_stubs;
+    r = kh1_natfar_block(fk_w[0], q0, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1 && kh1_natfar_stats.key == a.key && kh1_natfar_key_n[0] == n0[0] + 1 && far_stubs == s0 + 1,
+          "natfarkey: P4 with a new colour scale planned again and drawn (%d; key %u, sets built %u)", r,
+          kh1_natfar_stats.key - a.key, kh1_natfar_key_n[0] - n0[0]);
+    far_f_in = 0x40;
+    r = kh1_natfar_block(fk_w[0], q0, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1 && kh1_natfar_key_n[0] == n0[0] + 2, "natfarkey: P4 with a new F planned again (%d)", r);
+    far_sc_in[0] = 1.0f;
+    far_f_in = 0x80;
+    r = kh1_natfar_block(fk_w[0], q0, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1 && kh1_natfar_key_n[0] == n0[0] + 2 && kh1_natfar_key_n[1] == n0[1] + 1,
+          "natfarkey: P4 back at the first key drawn from its set (%d; built %u, kept %u)", r, kh1_natfar_key_n[0] - n0[0],
+          kh1_natfar_key_n[1] - n0[1]);
+    kh1_natfar_key = 0;
+    far_sc_in[1] = 0.25f;
+    r = kh1_natfar_block(fk_w[0], q0, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 0 && kh1_natfar_stats.key == a.key + 1, "natfarkey=0: a new key walked as before (%d)", r);
+    kh1_natfar_key = 1;
+    r = kh1_natfar_block(fk_w[0], q0, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1, "natfarkey: the same block with natfarkey=1 again (%d)", r);
+    far_sc_in[1] = 1.0f;
+    /* P2: the scale to the shader */
+    far_off = 1;
+    m23_sc_in[0] = 0.5f;
+    for (k = 0; k < 6; k++) n0[k] = kh1_natfar_key_n[k];
+    r = kh1_natfar_block(fk_w[0], q0, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1 && md_scon == 1 && md_sck == 1 && md_sc_seen[0] == 0.5f && kh1_natfar_key_n[2] == n0[2] + 1,
+          "natfarkey: P2 drawn with the scale to the shader (%d; on %d k %d sc %g)", r, md_scon, md_sck, (double)md_sc_seen[0]);
+    m23_sc_in[0] = 0.75f;
+    r = kh1_natfar_block(fk_w[0], q0, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1 && md_sc_seen[0] == 0.75f && kh1_natfar_key_n[0] == n0[0] && kh1_natfar_stats.key == a.key + 1,
+          "natfarkey: P2 with a new scale drawn from the same plan (%d; built %u)", r, kh1_natfar_key_n[0] - n0[0]);
+    /* P2, signed colours: planned again */
+    r = kh1_natfar_block(fk_w[1], q1, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1 && md_scon == 0 && md_sc_seen[0] == 1.0f, "natfarkey: P2 with signed colours drawn, its scale baked (%d)",
+          r);
+    m23_sc_in[0] = 0.5f;
+    r = kh1_natfar_block(fk_w[1], q1, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1 && md_scon == 0 && kh1_natfar_key_n[0] == n0[0] + 1 && kh1_natfar_stats.key == a.key + 1,
+          "natfarkey: P2 with signed colours planned again for a new scale (%d; built %u)", r, kh1_natfar_key_n[0] - n0[0]);
+    /* natfarkey=2: P2's scale baked, planned again */
+    kh1_natfar_key = 2;
+    m23_sc_in[0] = 0.25f;
+    gen++; /* (a new room: plans built under natfarkey=2) */
+    kh1_natvb_done = kh1_natvb_seq;
+    r = kh1_natfar_block(fk_w[0], q0, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1 && md_scon == 0, "natfarkey=2: P2 drawn with its scale baked (%d)", r);
+    m23_sc_in[0] = 0.5f;
+    r = kh1_natfar_block(fk_w[0], q0, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1 && kh1_natfar_key_n[0] == n0[0] + 2, "natfarkey=2: P2 planned again for a new scale (%d)", r);
+    /* the words changed: refused, the walk's */
+    m23_sc_in[0] = 0.125f;
+    fk_w[0][q0 * 4 - 1] ^= 1; /* (its last qword, always hashed: a NOP still) */
+    a = kh1_natfar_stats;
+    r = kh1_natfar_block(fk_w[0], q0, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 0 && kh1_natfar_stats.r_changed == a.r_changed + 1 && kh1_natfar_stats.key == a.key,
+          "natfarkey: a block whose words changed refused (%d)", r);
+    kh1_natfar_key = 1;
+    far_off = 0;
+    m23_sc_in[0] = 1.0f;
+    printf("natmap_test: natfarkey: sets built %u, drawn again %u, P2 draws scaled by the shader %u, refused %u / %u\n",
+           kh1_natfar_key_n[0], kh1_natfar_key_n[1], kh1_natfar_key_n[2], kh1_natfar_key_n[4], kh1_natfar_key_n[5]);
 }
 static void map_file(const char *path) {
     FILE *f = fopen(path, "rb");
@@ -845,6 +964,7 @@ int main(int argc, char **argv) {
     int a;
     synthetic();
     setup_test();
+    far_key_test();
     for (a = 1; a < argc; a++) map_file(argv[a]);
     if (argc > 1) {
         u32 r, e = 0;
