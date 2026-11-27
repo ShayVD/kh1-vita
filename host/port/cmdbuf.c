@@ -2812,7 +2812,8 @@ static void hoist(KH1CmdRec *r) {
 /* 2026-11-16 (cmdbuf.h kh1_cmd_shcopy): each slot capture but the last copied into a target of its own, its sprites
  * bound to the copy, so hoist can move every shadow's passes ahead of the 3D scene */
 int kh1_cmd_shcopy = 0; /* (0.0.158 on the Vita: no gain where the GPU thread is the limit; docs/shadow-copies.md) */
-#define SHCOPY_MAX 4 /* copies a frame (the game has three shadow windows; a fourth capture would be unusual) */
+#define SHCOPY_MAX 8 /* copies a frame (4 until 2026-11-25: the Guard Armor fight's busiest frames capture more than 5
+                      * shadows; the copy targets' keys hold k in bits 26-29) */
 static int shcopy_state(const KH1CmdPass *p, KH1DrawState *d) { /* the copy's draw: a sprite, the slot as CT32 */
     KH1DrawRegs rg;
     const KH1PipeKey *q;
@@ -2847,6 +2848,11 @@ static int shcopy_state(const KH1CmdPass *p, KH1DrawState *d) { /* the copy's dr
 static KH1CmdPass shc_pass[KH1_CMD_PASSES];
 u32 kh1_cmd_shcopy_why; /* the last frame shcopy left alone: which check (cmdbuf.h) */
 u32 kh1_cmd_shcopy_whyn[KH1_SHCOPY_WHYS], kh1_cmd_shcopy_n, kh1_cmd_shcopy_frames;
+/* 2026-11-24 (config shcopyone=, default 1): frames whose captures go to more than one slot copy the busiest slot's;
+ * 0 leaves them alone (check 3, as before) */
+int kh1_cmd_shcopy_one = 1;
+u32 kh1_cmd_shcopy_slots; /* frames with captures into more than one slot */
+u32 kh1_cmd_shcopy_capmax; /* the most captures into one slot in a frame (the watchdog resets it) */
 static u32 shc_c0[KH1_CMD_PASSES]; /* a moved pass's new cmd0 (~0u: not seen) */
 static void shcopy(KH1CmdRec *r) {
     u32 cap[KH1_CMD_PASSES], ncap = 0, i, j, k, x, T, m = ~0u, tn = ~0u, r0, r1, nk = 0, ns = 0, ncopy = 0, np, q;
@@ -2856,11 +2862,24 @@ static void shcopy(KH1CmdRec *r) {
     static const s8 cx[6] = { 0, 1, 0, 1, 1, 0 }, cy[6] = { 0, 0, 1, 0, 1, 1 };
     kh1_cmd_shcopy_why = 0;
     if (r->dropped || r->ntgt == 0) { kh1_cmd_shcopy_why = 1; return; }
+    /* 2026-11-24: the slot with the most captures (the Guard Armor fight's frames capture into two slots; check 3 left
+     * them all alone).  Another slot's passes stay among the stretch's other commands, under the checks below */
+    {
+        u32 nby[KH1_CMD_TARGETS], best = 0, nsl = 0;
+        memset(nby, 0, sizeof nby);
+        for (i = 0; i < r->npass; i++)
+            if (r->pass[i].rt == KH1_RT_SLOT && r->pass[i].tgt < KH1_CMD_TARGETS && !r->pass[i].copy && !nby[r->pass[i].tgt]++) nsl++;
+        x = KH1_CMD_TARGETS;
+        for (i = 0; i < KH1_CMD_TARGETS; i++)
+            if (nby[i] > best) best = nby[i], x = i;
+        if (nsl > 1) kh1_cmd_shcopy_slots++;
+        if (!kh1_cmd_shcopy_one && nsl > 1) { kh1_cmd_shcopy_why = 3; return; }
+    }
     for (i = 0; i < r->npass; i++)
-        if (r->pass[i].rt == KH1_RT_SLOT && r->pass[i].tgt < KH1_CMD_TARGETS && !r->pass[i].copy) cap[ncap++] = i;
-    if (ncap < 2 || ncap > SHCOPY_MAX + 1) { kh1_cmd_shcopy_why = 2; return; }
-    x = r->pass[cap[0]].tgt;
-    for (i = 1; i < ncap; i++) if (r->pass[cap[i]].tgt != x) { kh1_cmd_shcopy_why = 3; return; }
+        if (r->pass[i].rt == KH1_RT_SLOT && r->pass[i].tgt == x && !r->pass[i].copy) cap[ncap++] = i;
+    if (ncap > kh1_cmd_shcopy_capmax) kh1_cmd_shcopy_capmax = ncap;
+    if (ncap < 2) { kh1_cmd_shcopy_why = 2; return; }
+    if (ncap > SHCOPY_MAX + 1) { kh1_cmd_shcopy_why = 22; return; } /* (2 before 2026-11-25) */
     for (i = 0; i + 1 < r->npass; i++) /* the passes in command order, none overlapping */
         if (r->pass[i].cmd0 + r->pass[i].ncmd > r->pass[i + 1].cmd0) { kh1_cmd_shcopy_why = 4; return; }
     /* the 3D target: the pass of the first draw sampling the slot after the first capture */

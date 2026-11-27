@@ -164,3 +164,7 @@ void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) { (void)num; *rgba = *
  * chain walked, so the hand-over digest (vu1.c's, KH1_HOST_HANDDIG) is never read or written */
 int kh1_vu1_gumlive(void) { return 0; }
 u32 kh1_vu1_hand_dig = 2166136261u, kh1_vu1_hand_n;
+/* #325 (gifrec, dmawalk.c grec_report): pipes.c's recording-run counters, which this test does not link
+ * (weak: a test that links pipes.c takes its own) */
+u32 kh1_pipes_gr_runs __attribute__((weak)), kh1_pipes_gr_prims __attribute__((weak));
+u32 kh1_pipes_gr_chk[3] __attribute__((weak));
