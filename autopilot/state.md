@@ -57,7 +57,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/port_selftest.sh",
         "docs/native-objects-renderer.md"
       ],
-      "agent": "a8fbaaa1fc3301b1e"
+      "agent": "a8fbaaa1fc3301b1e",
+      "reported": true
     },
     {
       "issue": 359,
@@ -859,3 +860,4 @@ continue.
 - 2026-11-26T22:34Z vita 7+8: #335 reported incomplete: in-scope commit 018d86a2, plus a patch for host/port/natobj.c whose edit the session permission check refused to the worker; not applied by the coordinator (a denied action waits for the owner), and natobj.c is also #314's file. #335 held (reported, not gated), no attempt counted
 - 2026-11-27T01:00Z vita 7+8: #358 reported incomplete with a checked patch for host/null/dmawalk.c (+ Makefile, docs/host-container.md); widen-and-apply waits for #314 (dmawalk.c is in its Files). #359 gate queued on the test lock
 - 2026-11-27T01:18Z vita 7+8: #359 gate FAIL tests was a 3600 s timeout spent waiting on the test lock (kit: gate --timeout counts the lock wait; for the retro), not counted; regated with --timeout 10800
+- 2026-11-27T01:21Z vita 7+8: #336 reported done (event-model natobj13 section; Linux selftest blocked by develop's link breakage that #358 fixes), gating in background
