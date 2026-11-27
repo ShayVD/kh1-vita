@@ -1154,7 +1154,7 @@ NATP0NEAR=0 NATOBJ=2 NATVB13=2 CLOCK=1`, a GS digest every frame, one binary, `K
 On every side: 0 dropped, the same blocks drawn by natfar (5,894 / 4,094), the same shadow END blocks drawn natively
 (1,768 / 2,284), and the same VU1 run counts by program (the set-ups' runs are counted, now as C runs).
 
-**Mutant: not proven yet.** One mutant was run: P1's native set-up left vi01 = 7 instead of 2. raset=5 then compared 696
+**Mutant: not proven yet (proven since, #346 below).** One mutant was run: P1's native set-up left vi01 = 7 instead of 2. raset=5 then compared 696
 set-ups (island, 3,500 frames) and reported 0 differences. That mutant cannot be seen, though: the header's MSCNT, written
 right after, sets vi01 = TOP again, so it shows nothing. A second mutant (vi13 + 1 after each P1 / P4 run as C, which
 would last) was not built. Two ARM rebuilds ran out of their 5,000 s on the shared build VM, which another project's
@@ -1167,7 +1167,22 @@ N, entries N` (vu1_nat.h `kh1_vu1_ra_nat_n`). That line, and the vi13 mutant, ar
 The console pair (raset=4 against raset=1, di3 / tt) checks the speed: the walk's set-up time and the `vu1:` P1 / P4
 set-up runs on the translation should be gone.
 
-**The check proven (#346).** (runs in progress)
+**The check proven (#346, 2026-11-27).** The vi13 mutant was built: `vu1_nat.h nat_ra_setup` added 1 to vi13 after
+each P1 / P4 set-up or header entry it ran as C (a value nothing after it in the set-up writes again). It was a
+temporary build, reverted and never committed. Same host runs as above (ARM host under qemu-arm, the same environment,
+`KH1_HOST_RASET=5`), one unmutated binary and one mutant binary built from this branch:
+
+| route | unmutated: compared, differ | unmutated: run as C | mutant: compared, differ |
+|---|---|---|---|
+| island (`di_jump.txt`, 7,000 frames) | 7,661, **0** | P1 1,767 set-ups / 1,767 entries; P4 3,865 / 3,865 | 7,661, **5,632** (VI registers; first at frame 3,133) |
+| di3scene (`di3_scene_vita.txt`, goto 1,3,10, card mc-autopilot, 7,500 frames) | 6,377, **0** | P1 2,283 / 2,283; P4 2,536 / 2,536 | 6,377, **4,819** (VI registers; first at frame 2,598) |
+
+The mutant's differences are exactly the P1 + P4 set-ups run as C (1,767 + 3,865 = 5,632; 2,283 + 2,536 = 4,819).
+The set-ups left over (2,029 and 1,558) are the other program's, P2's (natfar drew 2,030 P2 blocks on the island),
+whose set-up runs as C through natsetup's `nat_map_setup`, outside the mutant; they still compare equal. So raset=5 sees a change in the C forms, and every P1 / P4 set-up that raset=4
+writes runs as C, not as the translation inside the same VIF1 calls. The unmutated runs keep the old answers: 0
+dropped, 0 paid, the same natfar blocks (5,894 / 4,094) and native END blocks (1,768 / 2,284). Logs:
+`runtime/autopilot/runs/issue-346-1/run-{di,d3}-{r5,mut13}.log`.
 
 ## Step 2: the VU state written once (#314, 2026-11-26, `natobjvs=1`)
 
