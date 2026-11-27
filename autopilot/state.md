@@ -23,7 +23,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     }
   ],
-  "last_good": "4861a9e898509c4c4c2b80b3b6196e82aa1bcb30",
+  "last_good": "39b6af67ff81541ac469a9f63c37d3798316d525",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -574,23 +574,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 81,
-    "lane": 7,
-    "branch": "batch/81",
-    "base": "f22e19a82d83709e7d27f119021fbe84fc807798",
-    "issues": [
-      358,
-      352,
-      346
-    ],
-    "merges": [
-      "ca9e7b0829f541a52ba61c9fd74cfbbe93f51f0b",
-      "04fb5f5ec6294d5e2477c7eefcc064bff6dbd936",
-      "1fe3a54f04e297e43a580e3be2c2697b11c8a6fd"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -659,8 +643,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-80",
-        "commit": "4861a9e898509c4c4c2b80b3b6196e82aa1bcb30"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-81",
+        "commit": "39b6af67ff81541ac469a9f63c37d3798316d525"
       },
       "last_good": "cea52220b8df47936f58babf0f7ecbf4ac420bc8"
     }
@@ -840,3 +824,4 @@ continue.
 - 2026-11-27T03:19Z vita 7+8: #358 gate PASS, opened batch/81 with it
 - 2026-11-27T03:59Z vita 7+8: #352 gate PASS into batch/81 (#358 #352)
 - 2026-11-27T04:37Z vita 7+8: #346 gate PASS into batch/81; batch 81 (#358 #352 #346) testing via batch-run
+- 2026-11-27T05:41Z vita 7+8: batch 81 PASS merged 39b6af67, closed #358 #352 #346 (10 routes rc=0; di3 natobj.native +2.9% on one run, base rerun 0.0% spread and batch-81 rerun same: timing, the odd run kept as di3scene-odd1; natobj.native may need a third-run watch); baseline batch-81, last_good 39b6af67
