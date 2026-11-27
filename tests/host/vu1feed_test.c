@@ -39,6 +39,25 @@ u32 kh1_natvb0_gen(const KH1NatVb *e) { return 0; }              /* (0.0.51: nat
 int kh1_natvb0_pinned(const KH1NatVb *e, u32 gen) { return 0; }
 void kh1_natvb0_prefetch(const KH1NatVb *e) { (void)e; }
 void kh1_natvb0_stub(KH1NatVb *e, u32 (*dst)[4]) {}
+/* #358: the Gummi cache's names (natgummivb, #197 / #198 / #279), which vu1_draw.h's nd_gum uses and natdraw.c holds,
+ * and natmats' limit (2026-11-16): missing here since then, so the Linux selftest's link failed.  The cache off here,
+ * never reached (kh1_vu1_draw is not set); the stubs find nothing and make nothing */
+int kh1_natvbgum;
+u32 kh1_natvbgum_hits, kh1_natvbgum_made, kh1_natvbgum_not, kh1_natvbgum_light, kh1_natvbgum_stale, kh1_natvbgum_chk,
+    kh1_natvbgum_bad, kh1_natvbgum_off1, kh1_natvbgum_notw[6];
+int kh1_natvbgum_cbfit = 1, kh1_natgumhome = 8;
+u32 kh1_nat_mats = KH1_NAT_MATS;
+void kh1_natvbgum_more_env(void) {}
+u32 kh1_natvbgum_cbuse(u32 ncbw) { return 0; }
+u32 kh1_natvbgum_nmat(u32 ncbw) { return 0; }
+KH1NatVb *kh1_natvbgum_find(const u32 *src, u32 lim, u32 kind, const u32 *h) { return 0; }
+void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn *l) {}
+u32 kh1_natvbgum_shape(const KH1NatVb *e, const u32 **blk, const u32 **item, const u32 (**kq)[4]) { return 0; }
+u32 kh1_natvbgum_payload(KH1NatVb *e, u32 r0, u32 n, u32 (*ob)[4], const u32 (*mats)[4], u32 nmat) { return 0; }
+int kh1_natvbgum_check(const KH1NatVb *e, u32 r0, u32 n, const u32 *pay, u32 nrec, const u32 (*mats)[4], u32 *off1) {
+    return 1;
+}
+KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, u32 (*mats)[4], u32 nmat, int same) { return e; }
 
 int atoi(const char *);
 

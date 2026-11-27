@@ -647,13 +647,17 @@ int kh1_pipes_grec_begin(int check) __attribute__((weak));
 void kh1_pipes_grec_end(void) __attribute__((weak));
 #ifdef KH1_HOST
 int atexit(void (*)(void));
-extern u32 kh1_pipes_gr_runs, kh1_pipes_gr_prims, kh1_pipes_gr_chk[3];
+/* (weak, #358: pipes.c holds them; the host tests that link dmawalk.c without it print zeros) */
+extern u32 kh1_pipes_gr_runs __attribute__((weak)), kh1_pipes_gr_prims __attribute__((weak)),
+    kh1_pipes_gr_chk[3] __attribute__((weak));
 static void grec_report(void) {
+    static const u32 none[3];
+    const u32 *ck = kh1_pipes_gr_chk ? kh1_pipes_gr_chk : none;
+    u32 runs = &kh1_pipes_gr_runs ? kh1_pipes_gr_runs : 0, prims = &kh1_pipes_gr_prims ? kh1_pipes_gr_prims : 0;
     printf("kh1-host: gifrec=%d: %u GIF blocks with no IMAGE data in %u ops (%u K qwords), %u left to w_block; %u "
            "primitives in %u recording runs, %u CLUT loads repeated; check mode: %u looked at, %u put or looked up, %u "
            "not the same bytes\n", kh1_dma_gifrec, kh1_dma_grec_n[0], kh1_dma_grec_n[2], kh1_dma_grec_n[1] / 1000,
-           kh1_dma_grec_n[3], kh1_pipes_gr_prims, kh1_pipes_gr_runs, kh1_dma_grec_n[4], kh1_pipes_gr_chk[0],
-           kh1_pipes_gr_chk[1], kh1_pipes_gr_chk[2]);
+           kh1_dma_grec_n[3], prims, runs, kh1_dma_grec_n[4], ck[0], ck[1], ck[2]);
 }
 #endif
 static int grec_on(void) {
