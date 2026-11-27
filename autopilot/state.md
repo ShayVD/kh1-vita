@@ -17,7 +17,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-11-26T22:17:56Z",
       "files": [
         "host/vita/main.c",
-        "host/null/main.c"
+        "host/null/main.c",
+        "host/vita/keys/keys_natobj.c"
       ],
       "agent": "a755f8adbba83b9e8",
       "reported": true
@@ -590,7 +591,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": 0,
+    "step": 1,
+    "pid": 8942,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-82.log",
+    "started_at": "2026-11-27T08:01:08Z"
+  },
   "batch": {
     "n": 82,
     "lane": 7,
@@ -861,3 +869,4 @@ continue.
 - 2026-11-27T07:28Z vita 7+8: #339 gate PASS, opened batch/82 with it
 - 2026-11-27T07:57Z vita 7+8: #317 reported, Files widened to host/vita/keys/keys_natmap.c and patch applied (66ac107b), gating; register-digest ST leftover accepted (memory identical, predates: natfar=2 vs 1); filed #362 (ST leftover) #363 (Vita natfarkey log counters); queued #317 natfarkey console A/B (6 queued; the 0.8.292 plan predates #317, a later plan will add it)
 - 2026-11-27T08:00Z vita 7+8: #317 gate PASS into batch/82; batch 82 (#339 #317) testing via batch-run
+- 2026-11-27T08:28Z owner: merge only #335's in-scope part (main.c x2, keys_natobj.c widened); natobj.c counter filed as #364. Owner will do the hw run (run.sh 3fba38c70d84) later; no hw until asked.
