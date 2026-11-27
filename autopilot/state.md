@@ -59,18 +59,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a8fbaaa1fc3301b1e",
       "reported": true
-    },
-    {
-      "issue": 359,
-      "branch": "chore/359-relink-hook-take-the-batch-build-s",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-359",
-      "started_at": "2026-11-26T22:24:44Z",
-      "files": [
-        "tools/vita/relink_kh1.py",
-        "tools/vita/relink.game"
-      ],
-      "agent": "ab63bb50b51ade44e",
-      "reported": true
     }
   ],
   "last_good": "410f5bca2afae035d653b6587db7f6f34ae99cc9",
@@ -612,10 +600,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/80",
     "base": "ba32ba28c96755b1c38869c52d523482ee4e2479",
     "issues": [
-      347
+      347,
+      359
     ],
     "merges": [
-      "b0ba856d0fca8309ad44d5a040cc42a3c38caf74"
+      "b0ba856d0fca8309ad44d5a040cc42a3c38caf74",
+      "d111f41ec46bb0a93b04ea8b173964ce5f037b1f"
     ],
     "step": "open"
   },
@@ -861,3 +851,4 @@ continue.
 - 2026-11-27T01:00Z vita 7+8: #358 reported incomplete with a checked patch for host/null/dmawalk.c (+ Makefile, docs/host-container.md); widen-and-apply waits for #314 (dmawalk.c is in its Files). #359 gate queued on the test lock
 - 2026-11-27T01:18Z vita 7+8: #359 gate FAIL tests was a 3600 s timeout spent waiting on the test lock (kit: gate --timeout counts the lock wait; for the retro), not counted; regated with --timeout 10800
 - 2026-11-27T01:21Z vita 7+8: #336 reported done (event-model natobj13 section; Linux selftest blocked by develop's link breakage that #358 fixes), gating in background
+- 2026-11-27T01:41Z vita 7+8: #359 gate PASS, collected into batch/80 (now #347 #359)
