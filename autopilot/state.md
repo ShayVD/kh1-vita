@@ -11,21 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 314,
-      "branch": "feat/314-natobj-write-the-vu-state-once-not",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-314",
-      "started_at": "2026-11-26T22:17:55Z",
-      "files": [
-        "host/port/vu1.c",
-        "host/port/natobj.c",
-        "host/null/dmawalk.c",
-        "docs/dma-vif-native.md",
-        "host/vita/keys/keys_natobj.c"
-      ],
-      "agent": "a6deceea70aff65b9",
-      "reported": true
-    },
-    {
       "issue": 358,
       "branch": "test/358-linux-host-tests-vu1feed-test-no-longer",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-358",
@@ -582,7 +567,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": 0,
+    "step": 1,
+    "pid": 67230,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-80.log",
+    "started_at": "2026-11-27T02:06:55Z"
+  },
   "batch": {
     "n": 80,
     "lane": 7,
@@ -591,14 +583,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       347,
       359,
-      336
+      336,
+      314
     ],
     "merges": [
       "b0ba856d0fca8309ad44d5a040cc42a3c38caf74",
       "d111f41ec46bb0a93b04ea8b173964ce5f037b1f",
-      "a1f9bf018c4c952f4fbb4c9cb482b3a18b8fa04e"
+      "a1f9bf018c4c952f4fbb4c9cb482b3a18b8fa04e",
+      "63d3e30ebc3063db69e46c1ca45a9de66d408e53"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -844,3 +838,4 @@ continue.
 - 2026-11-27T01:21Z vita 7+8: #336 reported done (event-model natobj13 section; Linux selftest blocked by develop's link breakage that #358 fixes), gating in background
 - 2026-11-27T01:41Z vita 7+8: #359 gate PASS, collected into batch/80 (now #347 #359)
 - 2026-11-27T02:02Z vita 7+8: #336 gate PASS into batch/80 (#347 #359 #336); #314 reported, Files widened to host/vita/keys/keys_natobj.c and its patch applied (543f5d84), gating
+- 2026-11-27T02:06Z vita 7+8: #314 gate PASS (after removing disc copies the worker left in its worktree root) into batch/80; batch 80 (#347 #359 #336 #314) testing via kit batch-run, log runs/batch-80.log
