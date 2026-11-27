@@ -9,8 +9,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
-  "last_good": "410f5bca2afae035d653b6587db7f6f34ae99cc9",
+  "workers": [
+    {
+      "issue": 335,
+      "branch": "chore/335-natobj-split-the-o4-line-s-p13-bone",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-335",
+      "started_at": "2026-11-26T22:17:56Z",
+      "files": [
+        "host/vita/main.c",
+        "host/null/main.c",
+        "host/vita/keys/keys_natobj.c"
+      ],
+      "agent": "a755f8adbba83b9e8",
+      "reported": true
+    }
+  ],
+  "last_good": "39b6af67ff81541ac469a9f63c37d3798316d525",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -273,7 +287,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "tt event, dc courtyard, dj fight, di3 cutscene: snapoff=1 (default) vs snapoff=0; the snapoff= line's 'on a page left out' must be 0",
       "read": "pages copied and GPU-thread waits in no-upload windows, gs worker ms, pictures/s",
       "status": "queued",
-      "needs": "hardware"
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "tt",
+          "dc",
+          "dj",
+          "di3"
+        ],
+        "b": [
+          "snapoff=0"
+        ]
+      }
     },
     {
       "issue": 324,
@@ -281,7 +306,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "tt event, tt walk, di3 cutscene, tt2 fight: natgsdirect=1 (default) vs 0",
       "read": "gs worker ms a window and its op split (w_path1, w_native_dir, w_nmap), pictures/s",
       "status": "queued",
-      "needs": "hardware"
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "tt",
+          "tt2",
+          "di3"
+        ],
+        "b": [
+          "natgsdirect=0"
+        ]
+      }
     },
     {
       "issue": 344,
@@ -289,7 +324,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "di route holds 5400/5520/5640/5760 and dj (goto=5,2,6) holds 3480-3840: b3870room=1 (default) vs 0, pictures at fixed frames (b3870 effects present)",
       "read": "pictures; [O4] b3870room line (reserve peak, refused 0); game thread ms",
       "status": "queued",
-      "needs": "hardware"
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "di3"
+        ],
+        "b": [
+          "b3870room=0"
+        ],
+        "a": [
+          "shot=5400,120,4"
+        ]
+      }
     },
     {
       "issue": 325,
@@ -297,7 +343,54 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "tt route and items_vita: gifrec=1 (default) vs 0, shot= pictures at fixed frames",
       "read": "pictures; GS worker w_block + w_grec ms and its busy clock; pictures/s",
       "status": "queued",
-      "needs": "hardware"
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "tt",
+          "items"
+        ],
+        "b": [
+          "gifrec=0"
+        ],
+        "a": [
+          "shot=4000,1500,4"
+        ]
+      }
+    },
+    {
+      "title": "natobjvs=1 natobj VU state written once per part",
+      "expected": "game thread time down where natobj parts draw (no per-packet dbf/TOP/PATH1 replay); vu1.replayed ~0 a window",
+      "issue": 314,
+      "needs": "hardware",
+      "status": "queued",
+      "target": "vita",
+      "ab": "tt event, di3 cutscene: natobjvs=1 (default) vs natobjvs=0; read game thread ms and pictures/s, vu1.replayed per window",
+      "hw": {
+        "routes": [
+          "tt",
+          "di3"
+        ],
+        "b": [
+          "natobjvs=0"
+        ]
+      }
+    },
+    {
+      "title": "natfarkey=1 key-changed far blocks drawn native",
+      "expected": "natfar.walked down by the key-changed blocks (98 a window per emulation-map row 2b) in TT",
+      "issue": 317,
+      "needs": "hardware",
+      "status": "queued",
+      "target": "vita",
+      "ab": "tt event and walk: natfarkey=1 (default) vs natfarkey=0; read natfar.walked a window, game thread ms, pictures/s",
+      "hw": {
+        "routes": [
+          "tt"
+        ],
+        "b": [
+          "natfarkey=0"
+        ]
+      }
     }
   ],
   "owner_decisions": [
@@ -499,7 +592,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 82,
+    "lane": 7,
+    "branch": "batch/82",
+    "base": "ab67c6ab42f74816f99ea48a505e81f772aa8d81",
+    "issues": [
+      339,
+      317
+    ],
+    "merges": [
+      "6c54a03b22c6b26200d97cc0f3ebc73c45474bd1",
+      "fc1c1f23bded346e592b53b7086b48dc91bc9bcd"
+    ],
+    "step": "stopped"
+  },
   "external": [
     164
   ],
@@ -568,8 +675,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-79",
-        "commit": "410f5bca2afae035d653b6587db7f6f34ae99cc9"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-81",
+        "commit": "39b6af67ff81541ac469a9f63c37d3798316d525"
       },
       "last_good": "cea52220b8df47936f58babf0f7ecbf4ac420bc8"
     }
@@ -735,3 +842,25 @@ continue.
 2026-11-25T08:52Z retro 7 (interim): +4 entries, 0 bumped, 0 signatures, branch retro/kh1-vita-phase-7 (ShayVD/encore#90); main PR #350 (batches 71-74)
 - 2026-11-25T22:08Z owner: wrap up after batch 79 (#325), no new work; then main PR and retro as Encore PR, stop the loop.
 - 2026-11-26T00:13Z vita 7: batch 79 merged (#325 gifrec), baseline batch-79 (batch-79.sh had N=78 hard-coded: its runs overwrote runs/vita/batch-78; renamed and recompared vs batch-77, batch-78.log keeps 78 vs 77).
+- 2026-11-26T00:17Z retro 7 (second): +2 entries, 1 bumped (zsh-colon-modifier-eats-refspec, promote issue #360), 0 signatures, branch retro/kh1-vita-phase-7b (ShayVD/encore#116, draft); main PR #361 (batches 76-79). Loop stopped at the owner's wrap-up. Still open: console A/Bs for #329 #324 #344 #325 (perf_candidates, need the owner's yes); #293 Vita3K Gummi route keys; follow-ups #345-#348 #333-#341 #343 #351 #352 #356-#360.
+- 2026-11-26T22:18Z vita 7+8: loop resumed (batch 80 next); env.sh refreshed from the kit template; dispatched #314 #358 #335 #336 #347 (kb: none added to each); hw queue 4 (session due) but config has no hw_routes, so hw-plan has no runs yet
+- 2026-11-26T22:24Z vita 7+8: #347 gated PASS (after initialising decomp/ in its worktree: setup, no attempt), collected into batch/80 (reusing ../kh1-vita-batch); config.hw_routes added and hw keys set on #329 #324 #344 #325, so hw-plan can write the console session on batch 80's build
+- 2026-11-26T22:34Z vita 7+8: #335 reported incomplete: in-scope commit 018d86a2, plus a patch for host/port/natobj.c whose edit the session permission check refused to the worker; not applied by the coordinator (a denied action waits for the owner), and natobj.c is also #314's file. #335 held (reported, not gated), no attempt counted
+- 2026-11-27T01:00Z vita 7+8: #358 reported incomplete with a checked patch for host/null/dmawalk.c (+ Makefile, docs/host-container.md); widen-and-apply waits for #314 (dmawalk.c is in its Files). #359 gate queued on the test lock
+- 2026-11-27T01:18Z vita 7+8: #359 gate FAIL tests was a 3600 s timeout spent waiting on the test lock (kit: gate --timeout counts the lock wait; for the retro), not counted; regated with --timeout 10800
+- 2026-11-27T01:21Z vita 7+8: #336 reported done (event-model natobj13 section; Linux selftest blocked by develop's link breakage that #358 fixes), gating in background
+- 2026-11-27T01:41Z vita 7+8: #359 gate PASS, collected into batch/80 (now #347 #359)
+- 2026-11-27T02:02Z vita 7+8: #336 gate PASS into batch/80 (#347 #359 #336); #314 reported, Files widened to host/vita/keys/keys_natobj.c and its patch applied (543f5d84), gating
+- 2026-11-27T02:06Z vita 7+8: #314 gate PASS (after removing disc copies the worker left in its worktree root) into batch/80; batch 80 (#347 #359 #336 #314) testing via kit batch-run, log runs/batch-80.log
+- 2026-11-27T03:16Z vita 7+8: batch 80 PASS (10 routes rc=0, all 9 scenes same vs batch 79; first kit batch-run) merged 4861a9e8, closed #347 #359 #336 #314; baseline batch-80, last_good 4861a9e8; queued #314 natobjvs console A/B (5 queued); hw-plan wrote runtime/hw-0.8.292 (20 runs, run.sh 3fba38c70d84), asked the owner; #358 widened to dmawalk.c/Makefile/docs/host-container.md, patches applied (7000eb52), gating
+- 2026-11-27T03:19Z vita 7+8: #358 gate PASS, opened batch/81 with it
+- 2026-11-27T03:59Z vita 7+8: #352 gate PASS into batch/81 (#358 #352)
+- 2026-11-27T04:37Z vita 7+8: #346 gate PASS into batch/81; batch 81 (#358 #352 #346) testing via batch-run
+- 2026-11-27T05:41Z vita 7+8: batch 81 PASS merged 39b6af67, closed #358 #352 #346 (10 routes rc=0; di3 natobj.native +2.9% on one run, base rerun 0.0% spread and batch-81 rerun same: timing, the odd run kept as di3scene-odd1; natobj.native may need a third-run watch); baseline batch-81, last_good 39b6af67
+- 2026-11-27T05:42Z vita 7+8: dispatched #317 only (load 69, other projects busy: one worker at a time)
+- 2026-11-27T07:15Z vita 7+8: dispatched #339 (load 29)
+- 2026-11-27T07:28Z vita 7+8: #339 gate PASS, opened batch/82 with it
+- 2026-11-27T07:57Z vita 7+8: #317 reported, Files widened to host/vita/keys/keys_natmap.c and patch applied (66ac107b), gating; register-digest ST leftover accepted (memory identical, predates: natfar=2 vs 1); filed #362 (ST leftover) #363 (Vita natfarkey log counters); queued #317 natfarkey console A/B (6 queued; the 0.8.292 plan predates #317, a later plan will add it)
+- 2026-11-27T08:00Z vita 7+8: #317 gate PASS into batch/82; batch 82 (#339 #317) testing via batch-run
+- 2026-11-27T08:28Z owner: merge only #335's in-scope part (main.c x2, keys_natobj.c widened); natobj.c counter filed as #364. Owner will do the hw run (run.sh 3fba38c70d84) later; no hw until asked.
+- 2026-11-27T08:46Z owner: stop. Batch 82 (#339 #317) stopped during its VPK build, not merged; batch/82 and both branches kept for the next session. #335's gate left to finish, not merged. Port PR (batches 80-81) and Encore retro PR to follow.

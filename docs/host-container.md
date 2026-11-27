@@ -153,7 +153,7 @@ VM) listed no container in any case:
 ## The Linux selftest: quick set, full run and time limit (#262)
 
 ```sh
-make test-linux               # tests/host/linux_selftest.sh: the quick set, 2400 s limit (#275)
+make test-linux               # tests/host/linux_selftest.sh: the quick set, 3600 s limit (#275, #358)
 make test-linux-full          # tests/host/linux_selftest.sh --full: every test, 5400 s limit
 LIMIT=900 NAME=kh1-mine tests/host/linux_selftest.sh            # another limit / container name
 tests/host/linux_selftest.sh -- bash -c 'make test 2>&1 | tail'  # another command, same container and limit
@@ -223,6 +223,8 @@ The quick set took 945 s (16 min) on 2026-11-22. Tests added since then brought 
 with no failing test. #275 raised the limit to 2400 s: a busy VM (load 25-30) runs the quick set about 1.45
 times slower (about 1700 s), and 2400 s keeps about 30% headroom over that. The full set's 5400 s limit is
 unchanged. Logs with per-test timing: runtime/autopilot/runs/auto-275-1/ and auto-273-1/.
+#358 (2026-11-27) raised it to 3600 s: the quick set had grown, and beside another selftest container a passing
+run took 2487 s (2162 s inside port_selftest.sh), so 2400 s ended it. Logs: runtime/autopilot/runs/issue-358-1/.
 
 The slowest steps of the full run, each with its build. The -m32 binaries run under qemu-i386, and gcc and qemu-arm
 run under Rosetta:
@@ -251,7 +253,7 @@ longcheck 72 s and snapchunk_test 68 s in the 1667 s run, and one run cut off at
 276 s and longcheck at 224 s. Fewer cases would not shorten these: snapchunk_test, snapback_test and
 cmdbuf_test take no case count and their time is mostly emulated gcc building about 25 sources each, longcheck
 is a gcc -m32 pass over the game's C, and vu0r_native_test already runs 1000 cases (from 4000) in the
-background. The 2400 s limit leaves about 20 minutes over an idle run and about 12 over a busy one. #253's
+background. The 3600 s limit (#358) leaves about 18 minutes over a busy run. #253's
 runs took 50 to 90 minutes. They were full runs, and part of that time was probably the shared VM.
 
 ## Known failures

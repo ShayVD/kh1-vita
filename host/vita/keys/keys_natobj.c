@@ -34,6 +34,10 @@
  *       natobjvu=0            2026-11-23 (docs/dma-vif-native.md "Step 2, the rest"): a part natobj has no program noted
  *                             for (no walked chain matched it) goes on its chain, as before; 1 (the default) it takes
  *                             the program the VU is at when the part is drawn
+ *       natobjvs=0            #314 (docs/dma-vif-native.md "Step 2: the VU state written once"): the VU state natone's
+ *                             runs would leave for a native part (the double buffer's swaps, TOP / ITOP, the PATH1
+ *                             marks) replayed packet by packet, as before, each part and pay counted in vu1.replayed;
+ *                             1 (the default) written once (host/port/vu1.c ob_swaps)
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -42,6 +46,7 @@ int kh1_keys_natobj(char *line, char *v) {
     if (strcmp(line, "natobjpack") == 0) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(v); } /* 2026-11-19: one matrix a bone, 62 bones a part */
     else if (strcmp(line, "natobjf") == 0) { extern int kh1_natobj_fdraw; kh1_natobj_fdraw = atoi(v); } /* 2026-11-19: a part's F by draw (natobj.c no_cb_f) */
     else if (strcmp(line, "natobjvu") == 0) kh1_natobj_vuprog = atoi(v); /* 2026-11-23: a part with no noted program takes the VU's */
+    else if (strcmp(line, "natobjvs") == 0) { extern int kh1_vu1_natobjvs; kh1_vu1_natobjvs = atoi(v); } /* #314: 0 a part's VU state replayed per packet */
     else if (strcmp(line, "natobjfd") == 0) { extern int kh1_natobj_fdlate; kh1_natobj_fdlate = atoi(v); } /* 2026-11-22: func_0015fd20's copy only for a part that goes on its chain */
     else if (strcmp(line, "natobj13") == 0) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(v); } /* 2026-11-20: P13's skinned parts native (natobj.c kh1_natobj_skmesh) */
     else if (strcmp(line, "natobj") == 0) { /* 2026-11-13: host/port/natobj.c, the objects' shadow mode (O3) */
