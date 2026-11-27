@@ -24,7 +24,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     }
   ],
-  "last_good": "39b6af67ff81541ac469a9f63c37d3798316d525",
+  "last_good": "8e0c8565",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -897,3 +897,4 @@ continue.
 - 2026-11-27T08:53Z #335 gate PASS (in-scope part, 3 files), not merged: collect into the next batch. retro 7 (third): +5 entries, 0 bumped, 0 signatures, branch retro/kh1-vita-phase-7c (ShayVD/encore#143, merged); kit follow-ups in a separate Encore session. Main PR #365 (batches 80-81, host make test passed on its head). Loop stopped.
 - 2026-11-27T14:37Z hw session (owner: 'Yes, run it', run.sh 84cd013fd3ef): 23/23 rc=0, eboot ed725521 put back identical. 0.8.292 A/Bs #329 #324 #344 #325 #314: no console gain, defaults kept (#314 replays 8.5k->2 confirmed). PR #353 smoke no crash, legs path not exercised (0 P13 native). Table runtime/hw-0.8.292/RESULTS.md.
 - 2026-11-27T14:47Z owner: 'Yes, install 0.8.293': put-eboot KH-Vita-0.8.293.vpk on the Vita, eboot SHA-1 87b92f5d read back identical (was 0.8.287 ed725521).
+- 2026-11-27T16:04Z owner: merged origin/main (#353 Guard Armor fixes, decomp ed1686c2, encore-docker) into develop at 8e0c8565; make test PASS; built 0.8.294 (VPK SHA-1 10574a15); installed on the Vita by put-eboot, eboot bbe2c680 read back identical (param.sfo still the earlier upload's: version text only). Vita3K gate routes not rerun on 8e0c8565; batch 82 base predates it.
