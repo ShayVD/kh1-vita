@@ -378,6 +378,30 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -
   { echo "selftest: snapback_test ran no KH1_HOST_SNAPBACK cases" >&2; cat "$W/snapback.log" >&2; exit 1; }
 grep '^6: ' "$W/snapback.log"
 tail -n 1 "$W/snapback.log"
+# #352 (#329, host/null/gsmem.c's snapoff paths, config snapoff=): the frame copy taken only where it is read, on
+# 3,000 random frame ops with one copy and with snap2 (wanted pages current, a left-out page's read counted and
+# learnt, snapoff=0 copying every page).  Built as snapchunk_test is (32-bit when gcc -m32 links, else natively),
+# then against copies of gsmem.c with one rule broken each; every broken copy must fail it.
+SNAPOFFCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include"
+  -I"$ROOT/host/null")
+gcc "${SNAPOFFCC[@]}" -o "$W/snapoff_test" "$ROOT/tests/host/snapoff_test.c" "$ROOT/host/null/gsmem.c"
+"$W/snapoff_test" > "$W/snapoff.log" || { cat "$W/snapoff.log"; exit 1; }
+tail -n 1 "$W/snapoff.log"
+# the mutants: NAME|sed expression on gsmem.c (each must change exactly one line)
+SNAPOFF_MUT=(
+  'need-ignores-stores|s/if (snap_want\[p\] \&\& (dirty_pg\[p\] || snap_pend/if (snap_want[p] \&\& (snap_pend/'
+  'stale-not-learnt|/^        kh1_gsmem_snap_stale++;$/{n;s/^        snap_want\[p\] = 1;$/        ;/;}'
+  'take-skips-wanted|s/want\[p\] = full || snap_want\[p\];/want[p] = full;/'
+  'snapoff0-leaves-out|s/int full = 0, off = kh1_gsmem_snapoff;/int full = 0, off = 1;/'
+)
+for m in "${SNAPOFF_MUT[@]}"; do
+  sed "${m#*|}" "$ROOT/host/null/gsmem.c" > "$W/gsmem_mut.c"
+  [ "$(diff "$ROOT/host/null/gsmem.c" "$W/gsmem_mut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: snapoff mutant ${m%%|*} no longer applies to host/null/gsmem.c" >&2; exit 1; }
+  gcc "${SNAPOFFCC[@]}" -o "$W/snapoff_mut" "$ROOT/tests/host/snapoff_test.c" "$W/gsmem_mut.c"
+  if "$W/snapoff_mut" > "$W/snapoff_mut.log"; then echo "snapoff_test: mutant ${m%%|*} not caught" >&2; exit 1; fi
+done
+echo "snapoff_test: the mutants caught (${#SNAPOFF_MUT[@]} of ${#SNAPOFF_MUT[@]})"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the
