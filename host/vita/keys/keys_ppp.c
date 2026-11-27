@@ -51,6 +51,8 @@
  *                             chunk's GPU vertices and triangles made in one pass from the packed qwords; 2: check mode,
  *                             each such strip also made the old way from the same state and compared, both timed (the
  *                             pppquad line)
+ *       pppheap=N             2026-11-23 (docs/ppp-heap.md): the effects' heap in KiB, 1024 the default (at most 1024);
+ *                             512 or less the game's own 512 KiB buffer (0.0.212's crash in the Second District)
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -59,6 +61,7 @@ int kh1_keys_ppp(char *line, char *v) {
     if (strcmp(line, "pppnative") == 0) kh1_pppnative = atoi(v) != 0;
     else if (strcmp(line, "pppref") == 0) kh1_pppref = atoi(v); /* 2026-11-14 (ppp.c) */
     else if (strcmp(line, "pppffwd") == 0) kh1_ppp_ffwd = atoi(v) != 0; /* issue 186 (host/ovr/pppstep.c) */
+    else if (strcmp(line, "pppheap") == 0) { extern u32 kh1_ppp_heap_kib; kh1_ppp_heap_kib = (u32)atoi(v); } /* 2026-11-23, KiB */
     else if (strcmp(line, "pppgpu") == 0) kh1_pipes_pppgpu = atoi(v); /* issue 215 (pipes.c pg_*) */
     else if (strcmp(line, "pppconv") == 0) { extern int kh1_pipes_pppconv; kh1_pipes_pppconv = atoi(v); } /* issue 244 */
     else if (strcmp(line, "pppquad") == 0) { extern int kh1_pipes_pppquad; kh1_pipes_pppquad = atoi(v); } /* issue 251 */
@@ -96,6 +99,38 @@ void kh1_keys_ppp_log_window(int part) {
             vlog("kh1-vita: pppffwd=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u steps left "
                  "out\n", kh1_ppp_ffwd, kh1_ppp_ffwd_total - f0[0], kh1_ppp_ffwd_steps - f0[1]);
             f0[0] = kh1_ppp_ffwd_total; f0[1] = kh1_ppp_ffwd_steps;
+        }
+        { /* 2026-11-23 (docs/ppp-heap.md): the effects' heap (src/ppp/pppsys.c func_00183a00 / 183a48 / 183b20, 512 KiB at
+           * D_00595E40, its manager D_00615E40: +4 the first block, +8 the last, +0xC the bytes in use).  0.0.212 crashed
+           * in the Second District when func_00183a48 found no room (func_00182588 writes through its NULL); this line
+           * shows whether the heap fills up over the run or only at a peak */
+            extern u8 D_00615E40[] __asm__("D_00615E40");
+            static u32 peak, low_big = ~0u;
+            const u32 *h = (const u32 *)(void *)D_00615E40;
+            /* (#353's review: the game thread changes the list while this thread walks it, so a block is followed only
+             * when it lies inside the heap, past the one before and word-aligned: a half-made link ends the walk) */
+            u32 used = h[3], lo = h[1], hi = h[2], blocks = 0, nfree = 0, big = 0, k = 0, at = lo, nx;
+            int torn = 0;
+            for (; at && k < 200000; k++) { /* (each block: next, prev, used) */
+                const u32 *b;
+                if (at < lo || at > hi || (at & 3)) { torn = 1; break; }
+                b = (const u32 *)(unsigned long)at;
+                nx = b[0];
+                if (!nx) break;
+                if (nx <= at || nx > hi) { torn = 1; break; } /* (func_00183a00: the last block at +8, its next 0) */
+                if (b[2]) blocks++;
+                else {
+                    nfree++;
+                    if (nx - at > big) big = nx - at;
+                }
+                at = nx;
+            }
+            if (used > peak) peak = used;
+            if (h[1] && big < low_big) low_big = big;
+            vlog("kh1-vita: ppp heap: %u KiB of %u in use (the most so far %u), %u blocks used, %u free, the largest free "
+                 "%u KiB (the least so far %u)%s\n", used >> 10, h[1] ? (h[2] + 16 - h[1]) >> 10 : 0, peak >> 10, blocks,
+                 nfree, big >> 10,
+                 low_big == ~0u ? 0 : low_big >> 10, k >= 200000 || torn ? "; the walk stopped" : "");
         }
         { /* issue 215 (pipes.c pppgpu) */
             static u32 g0[5];

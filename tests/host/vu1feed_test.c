@@ -16,6 +16,23 @@ u32 kh1_natvb_seq; /* (2026-11-13: vu1.c kh1_vu1_map_draw numbers its stubs) */
 int kh1_natvbgum_more;
 u32 kh1_natvbgum_more_n[6];
 int kh1_natvbgum_cb = 1; /* #279's gumcb, which vu1_draw.h's kh1_vu1_gumvpc_line prints and natdraw.c holds (#300) */
+/* #319's gumcall names, which vu1_draw.h's Gummi call path (ndg_*) uses and natdraw.c / vu1.c hold: off here, never
+ * reached (kh1_vu1_draw is not set); missing here since #319, so the Linux selftest's link failed */
+int kh1_natvbgum, kh1_natgumhome, kh1_natvbgum_cbfit;
+u32 kh1_nat_mats;
+u32 kh1_natvbgum_hits, kh1_natvbgum_not, kh1_natvbgum_light, kh1_natvbgum_chk, kh1_natvbgum_bad, kh1_natvbgum_off1;
+u32 kh1_natvbgum_notw[6];
+void kh1_natvbgum_more_env(void) {}
+u32 kh1_natvbgum_nmat(u32 ncbw) { return 0; }
+u32 kh1_natvbgum_cbuse(u32 ncbw) { return 0; }
+KH1NatVb *kh1_natvbgum_find(const u32 *src, u32 lim, u32 kind, const u32 *h) { return 0; }
+void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn *l) {}
+KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, u32 (*mats)[4], u32 nmat, int same) { return 0; }
+u32 kh1_natvbgum_shape(const KH1NatVb *e, const u32 **blk, const u32 **item, const u32 (**kq)[4]) { return 0; }
+u32 kh1_natvbgum_payload(KH1NatVb *e, u32 r0, u32 n, u32 (*ob)[4], const u32 (*mats)[4], u32 nmat) { return 0; }
+int kh1_natvbgum_check(const KH1NatVb *e, u32 r0, u32 n, const u32 *pay, u32 nrec, const u32 (*mats)[4], u32 *off1) {
+    return 1;
+}
 /* #249's gumhand names, which vu1_draw.h's kh1_vu1_gumhand_line prints and natdraw.c holds (#273: missing here since
  * #249, so the Linux selftest's link failed) */
 int kh1_vu1_gumhand = 1;

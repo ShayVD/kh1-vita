@@ -265,6 +265,9 @@
  *       fxnodiscard=0         2026-11-17 (on by default on the Vita since 0.0.181; docs/waterfall-fill.md): blended draws whose alpha test fails
  *                             only at alpha 0 under a blend that keeps the colour there are drawn with no discard (the
  *                             colour the same; the frame's alpha written 0 where the GS leaves it)
+ *       shcopyone=0           2026-11-24 (docs/shadow-copies.md "Guard Armor fight"): with shcopy=1, a frame capturing
+ *                             into more than one slot left alone (check 3, as before); 1, the default: the slot with the
+ *                             most captures copied
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -311,6 +314,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "texver") == 0) { extern int kh1_pipes_texver; kh1_pipes_texver = atoi(v); }
     else if (strcmp(line, "hoist") == 0) kh1_cmd_hoist = atoi(v);
     else if (strcmp(line, "shcopy") == 0) kh1_cmd_shcopy = atoi(v); /* 2026-11-16: cmdbuf.h shcopy */
+    else if (strcmp(line, "shcopyone") == 0) kh1_cmd_shcopy_one = atoi(v); /* 2026-11-24: cmdbuf.h shcopy */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
     else if (strcmp(line, "natvb") == 0) kh1_natvb = atoi(v);
     else if (strcmp(line, "natvb12") == 0) kh1_natvb12 = atoi(v); /* 0.0.42 */
@@ -691,10 +695,15 @@ void kh1_keys_gs_log_window(int part) {
                 }
                 sw0[w] = kh1_cmd_shcopy_whyn[w];
             }
-            vlog("kh1-vita: shcopy=%d: %u captures copied in %u frames; frames left alone by check:%s\n", kh1_cmd_shcopy,
-                 kh1_cmd_shcopy_n - sc0, kh1_cmd_shcopy_frames - sf0, n ? wl : " none");
+            static u32 ss0;
+            vlog("kh1-vita: shcopy=%d: %u captures copied in %u frames; frames left alone by check:%s; shcopyone=%d: "
+                 "%u frames capturing into more than one slot; at most %u captures into one slot in a frame (22: more than 9)\n",
+                 kh1_cmd_shcopy, kh1_cmd_shcopy_n - sc0, kh1_cmd_shcopy_frames - sf0, n ? wl : " none",
+                 kh1_cmd_shcopy_one, kh1_cmd_shcopy_slots - ss0, kh1_cmd_shcopy_capmax);
+            kh1_cmd_shcopy_capmax = 0;
             sc0 = kh1_cmd_shcopy_n;
             sf0 = kh1_cmd_shcopy_frames;
+            ss0 = kh1_cmd_shcopy_slots;
         }
         break;
     case 13:

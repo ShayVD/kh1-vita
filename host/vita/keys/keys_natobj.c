@@ -29,8 +29,17 @@
  *       natobjprog=N          2026-11-18 (issue 155): the programs natobj=2 draws natively, a bit each (bit 18 P18, 11
  *                             P11, 15 P15, 10 P10, 13 P13; default all five, 0x4ac00); a part noted or run as another falls back
  *       natobj13=0            2026-11-20 (docs/dma-vif-native.md step 4, fifth): P13's skinned parts back on their chains
- *                             (natvb13's runs, as before); 1 (the default) natobj=2 draws each from a GPU-skinned mesh
- *                             of the whole part, its colour and F by draw (natobj.c kh1_natobj_skmesh)
+ *                             (natvb13's runs, as before); 1 natobj=2 draws each from a GPU-skinned mesh of the whole
+ *                             part, its colour and F by draw (natobj.c kh1_natobj_skmesh); 2 (the default, #311) also
+ *                             parts with vertices of more than five bones, through a merged slot
+ *                             (2026-11-24 diagnostics, each as 2 otherwise: 12 a part of more than one bone group on its
+ *                             chain, 13 one of five bones a vertex, 14 one of more than two; 15 the meshes built, the
+ *                             parts on their chains; 16 drawn, the VU's registers left as they were; 17 as 2; 18 the I
+ *                             register set after too, as before 0.0.218: Sora's legs gone in the Guard Armor fight.
+ *                             They were 2-8 on 0.0.214-0.0.218)
+ *       natobjsk=1            2026-11-25 (#353, a diagnostic): the "[O4] natobj13 parts" line, the skinned parts drawn
+ *                             natively, a row a mesh, each draw's bone matrices checked (natobj.c no_sk_seen); 0, the
+ *                             default: no table, no line
  *       natobjvu=0            2026-11-23 (docs/dma-vif-native.md "Step 2, the rest"): a part natobj has no program noted
  *                             for (no walked chain matched it) goes on its chain, as before; 1 (the default) it takes
  *                             the program the VU is at when the part is drawn
@@ -49,6 +58,7 @@ int kh1_keys_natobj(char *line, char *v) {
     else if (strcmp(line, "natobjvs") == 0) { extern int kh1_vu1_natobjvs; kh1_vu1_natobjvs = atoi(v); } /* #314: 0 a part's VU state replayed per packet */
     else if (strcmp(line, "natobjfd") == 0) { extern int kh1_natobj_fdlate; kh1_natobj_fdlate = atoi(v); } /* 2026-11-22: func_0015fd20's copy only for a part that goes on its chain */
     else if (strcmp(line, "natobj13") == 0) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(v); } /* 2026-11-20: P13's skinned parts native (natobj.c kh1_natobj_skmesh) */
+    else if (strcmp(line, "natobjsk") == 0) kh1_natobj_skseen_on = atoi(v); /* 2026-11-25 (#353): the [O4] natobj13 parts table */
     else if (strcmp(line, "natobj") == 0) { /* 2026-11-13: host/port/natobj.c, the objects' shadow mode (O3) */
         extern int kh1_natobj;
         kh1_natobj = atoi(v);
@@ -91,6 +101,14 @@ void kh1_keys_natobj_log_window(int part) {
                 vlog("kh1-vita: [O4] b3870room=%d: reserve peak %u KiB (now %u of %u); b3870gpu rooms made %u, replaced %u, "
                      "given back %u, evicted in use %u, refused %u\n", kh1_b3870_room, pk >> 10,
                      kh1_natobj_drawn.reserve_used >> 10, kh1_natobj_drawn.reserve_bytes >> 10, d[0], d[1], d[2], d[3], d[4]);
+        }
+        break;
+    case 2:
+        if (kh1_natobj_skseen_on) { /* 2026-11-24 (Sora's legs in the Guard Armor fight; natobjsk=1): the skinned parts
+                                     * drawn natively (natobj.c no_sk_seen), the table cleared each window */
+            static char skb[1600];
+            kh1_natobj_sk_line(skb, sizeof skb, 1);
+            vlog("kh1-vita: [O4] natobj13 parts:%s\n", skb);
         }
         break;
     }

@@ -196,3 +196,49 @@ allow without a copy first.
 Since `framewait=0`, the First District is limited by the game thread (first-district-gpu.md), so the gain may show as
 GPU headroom more than as pictures/s there. The busier view, the fights and the Dive's finishers, where the GPU waits
 were measured, are where it should show.
+
+## The Guard Armor fight (0.0.219, `shcopy=1`, 2026-11-24)
+
+Traverse Town's Second District, where the GPU is busy the whole window (docs/gs-clut-readback.md). Windows by what
+`shcopy` did in them:
+
+| fight windows | pictures a window (of 60) | 3D scenes a picture |
+| --- | --- | --- |
+| every frame copied | ~60 | ~1.0 |
+| left alone by check 3 (captures into two slots) | 42-50 | 5-6 |
+| 0.0.218, `shcopy=0` (last 70 windows) | 51.2 | 4.4 |
+
+Where it copies, the fight reaches the 30 fps cap. In the busiest stretches the frames capture into two slot targets,
+and check 3 left every one of them alone (~43 frames a window). No `draw with no texture` line.
+
+**shcopyone** (config `shcopyone=`, default 1; 0 is check 3 as before): a frame whose captures go to more than one slot
+copies the slot with the most captures. The other slots' passes stay among the stretch's other commands, under the same
+checks as any of them (9 to 13: nothing the moved 3D draws sample written later, nothing touching the 3D target or its
+depth). The watchdog line adds `shcopyone=1: N frames capturing into more than one slot`.
+
+0.0.220 (`shcopy=1`, the Guard Armor fight, 150 windows): no frame captured into more than one slot this run (the
+`shcopyone` counter 0, no check 3), so the two-slot stretch of 0.0.219 was not reached and shcopyone is still untested on
+the Vita. Windows where every frame copies run at the cap (~60 pictures, ~7 GPU scenes a picture); the slow ones (40-51
+pictures, ~19 GPU scenes a picture, the GPU waited for) copy nothing and are all check 2. Their scene count says more
+captures than `SHCOPY_MAX + 1` (5), not fewer than two; check 2 does not tell the two apart.
+
+**2026-11-25 (0.0.221): `SHCOPY_MAX` 8** (was 4): a frame with up to 9 captures into one slot is copied. A frame with
+more is now check 22, not 2 (2 is only fewer than two captures), and the watchdog line adds `at most N captures into
+one slot in a frame`, the window's largest. The copy targets' keys hold k in bits 26-29 (bit 30 marks them), so 8 fits;
+each copy target takes one of `KH1_CMD_TARGETS` (32), and a full table stops the frame at check 16 as before.
+
+0.0.221 (`shcopy=1`, the fight, 120 windows; by the window's most captures in a frame):
+
+| most captures | windows | pictures a window | GPU thread submitting, ms a window | its GPU waits, ms |
+| --- | --- | --- | --- | --- |
+| 2 | 13 | 60.2 | 561 | 10 |
+| 4 | 6 | 60.2 | 734 | 18 |
+| 5 | 7 | 59.7 | 917 | 76 |
+| 6 | 51 | 53.2 | 1171 | 224 |
+| 7 | 6 | 59.3 | 1080 | 140 |
+
+The slow stretches of 0.0.220 were six-capture frames (check 2 then); they are now copied (copies ~ pictures) and
+went from 40-51 to 47-57 pictures (53.2 on average). They still take ~19 GPU scenes a picture: each shadow keeps its
+off-screen scene, its capture and now its copy, and the GPU thread's time grows ~250 ms a window per shadow. Going
+further means fewer scenes a shadow (the capture drawn straight into its own target instead of the slot plus a copy);
+left for later, the fight closed here (2026-11-25).

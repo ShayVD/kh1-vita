@@ -24,6 +24,7 @@ long strtol(const char *,char **,int);
 void *memset(void *,int,__SIZE_TYPE__);
 void kh1c_func_00181b30(void);
 int kh1_pppnative=1;
+u32 kh1_ppp_heap_kib=1024; /* 2026-11-23 (docs/ppp-heap.md; config pppheap=, host KH1_HOST_PPPHEAP): src/ppp/pppsys.nostrict.c func_00182058 */
 /* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md; Vita config skipppp=, host KH1_HOST_SKIPPPP; a diagnostic, 0
  * the default, the picture is wrong with it): the particle / effect draw (func_00181b30) not run at all, its builders
  * and sends included; the effects' own updates outside the draw still run */

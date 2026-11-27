@@ -738,6 +738,7 @@ typedef struct {
     u8 fm;      /* (2026-11-20, natobj13) the stub's vertex form: 3 the lit form, else a skinned part's (KH1NatObjSkMesh) */
     s32 x13[5]; /* (a skinned part's) the registers its last run leaves, kh1_vu1_obj_x13's */
     u32 recs;
+    u32 nv, maxb; /* (2026-11-24, the skinned parts' table: its vertices, the most bones a vertex has) */
     u32 mg0;    /* (#311) its merged slots' first in no_mg (bone[] ids NO_SK_MERGE + i) */
     u32 nmg;    /* (#312, natobjevict) how many: freed with the mesh */
     u32 a0;     /* (#312, natobjevict) its room's first byte in the arena (no_ext's key) */
@@ -1135,6 +1136,15 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
             m->why = r == KH1_NATOBJ_SK_BONES ? 2 : r == KH1_NATOBJ_SK_ROOM ? 7 : 1;
             return 0;
         }
+        /* 2026-11-24 (Sora's legs in the Guard Armor fight, natobj13=0 draws them): natobj13=12 leaves a part of more
+         * than one bone group on its chain, 13 one of five bones a vertex, 14 one of more than two (12-18: the
+         * diagnostics, each with 2's merged slots; 2-8 until #353's review, where 2 is #311's default) */
+        if ((kh1_natobj_p13 == 12 && sk.ng > 1) || (kh1_natobj_p13 == 13 && sk.fm == KH1_NAT_SK5) ||
+            (kh1_natobj_p13 == 14 && sk.fm != 1)) {
+            kh1_natobj_p13mode_no++;
+            m->why = 1;
+            return 0;
+        }
         if (kh1_natobj_evict) { /* (#312: a run of its own in no_mg) */
             u32 at;
             if (!no_ev_mg(no_sk_nmg, m, &at)) { m->state = 0; m->why = 3; kh1_natobj_evict_n[3]++; return 0; }
@@ -1176,6 +1186,8 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
         for (k = 0; k < 3; k++) m->last[k] = sk.last[k];
         for (k = 0; k < 5; k++) m->x13[k] = sk.x13[k];
         m->recs = sk.recs;
+        m->nv = sk.nv;
+        m->maxb = sk.maxb;
         m->fm = (u8)sk.fm;
         m->npk = (u16)pt.n;
         m->lastw = pt.lastw;
@@ -1340,6 +1352,68 @@ static void no_cb_f(u32 (*cb)[4], u32 f) {
     c.f = KH1_NATOBJ_FMARK; /* (2026-11-20: the mark, not 1, shadergen.c's lit variant) */
     cb[3][1] = c.u;
 }
+/* 2026-11-24 (Sora's legs in the Guard Armor fight): the skinned parts drawn natively, one row a mesh (natobjsk=1 only,
+ * a diagnostic: a scan of every bone matrix a draw; the Vita prints and clears it each window, the host at the end): the matrices it read checked (a value not finite, or a matrix all 0) */
+KH1NatObjSkSeen kh1_natobj_skseen[KH1_NATOBJ_SKSEEN];
+u32 kh1_natobj_skseen_n, kh1_natobj_p13mode_no;
+int kh1_natobj_skseen_on = 0; /* (config natobjsk=, host KH1_HOST_NATOBJSK: a diagnostic, 0 the default, no table) */
+static void no_sk_seen(const NoMesh *m, u32 rgba, u32 f, u32 fl, u32 bones, s32 base, u32 stride) {
+    u32 chain = no_tab[(m - &no_mesh[0][0]) / 2].chain, i, k, bad = 0;
+    KH1NatObjSkSeen *r = 0;
+    for (k = 0; k < m->nb; k++) {
+        const u32 *x;
+        u32 z = 0, b = 0;
+        if ((u32)m->bone[k] >= NO_SK_MERGE) continue; /* (#311: a merged slot, made from the bones: none of the game's) */
+        x = (const u32 *)(unsigned long)(bones + (u32)(m->bone[k] + base) * stride);
+        for (i = 0; i < 16; i++) {
+            union { u32 u; f32 f; } v;
+            v.u = x[i];
+            if ((v.u & 0x7F800000u) == 0x7F800000u) b = 1; /* (not 'large': z's offset is ~2^24, the GS's depth) */
+            if (!(v.u & 0x7FFFFFFFu)) z++;
+        }
+        if (b || z == 16) bad++;
+    }
+    for (i = 0; i < kh1_natobj_skseen_n; i++)
+        if (kh1_natobj_skseen[i].chain == chain) { r = &kh1_natobj_skseen[i]; break; }
+    if (!r) {
+        if (kh1_natobj_skseen_n == KH1_NATOBJ_SKSEEN) return;
+        r = &kh1_natobj_skseen[kh1_natobj_skseen_n++];
+        memset(r, 0, sizeof *r);
+        r->chain = chain;
+    }
+    r->n++;
+    r->nv = m->nv;
+    r->ni = m->ni;
+    r->nb = m->nb;
+    r->ng = m->ng;
+    r->fm = m->fm;
+    r->maxb = m->maxb;
+    r->npk = m->npk;
+    r->rgba = rgba;
+    r->f = f;
+    r->fl = fl;
+    if (bad) r->bad++;
+}
+/* the table as one line (the largest meshes first; clear 1: the Vita's window) */
+int kh1_natobj_sk_line(char *b, int n, int clear) {
+    u32 i, j, o = 0, used[KH1_NATOBJ_SKSEEN];
+    int w = snprintf(b, n, " %u meshes, natobj13 mode refusals %u;", kh1_natobj_skseen_n, kh1_natobj_p13mode_no);
+    memset(used, 0, sizeof used);
+    for (o = 0; o < 16 && o < kh1_natobj_skseen_n && w < n - 1; o++) {
+        u32 best = KH1_NATOBJ_SKSEEN;
+        const KH1NatObjSkSeen *r;
+        for (i = 0; i < kh1_natobj_skseen_n; i++)
+            if (!used[i] && (best == KH1_NATOBJ_SKSEEN || kh1_natobj_skseen[i].ni > kh1_natobj_skseen[best].ni)) best = i;
+        used[best] = 1;
+        r = &kh1_natobj_skseen[best];
+        w += snprintf(b + w, n - w, " %08x v%u t%u b%u/%u g%u fm%u pk%u c%08x F%u fl%u bad%u x%u;", r->chain, r->nv,
+                      r->ni / 3, r->nb, r->maxb, r->ng, r->fm, r->npk, r->rgba, r->f, r->fl, r->bad, r->n);
+    }
+    (void)j;
+    if (clear) kh1_natobj_skseen_n = 0;
+    return w;
+}
+
 /* 2026-11-19 (natobjpack, docs/dma-vif-native.md step 2): the part's draw a bone group at a time, each group's payload
  * natvb12's lit form with one matrix a bone (back to back, a zero matrix after the last: the light rows the shader
  * reads for a bone are the next one's, times the normal, 0 in every natobj vertex), the stub the mesh's vertices and
@@ -1358,6 +1432,15 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
         else cb[3][3] = c.u;
     }
     no_cb_f(cb, f);
+    /* 2026-11-24 (Sora's legs in the Guard Armor fight, no P13 there): natobj13=15 builds a skinned part's mesh but sends
+     * the part on its chain (the reserve as with 2, nothing drawn or handed over); 16 draws it but leaves the VU's
+     * registers as they were (no kh1_vu1_obj_x13) */
+    if (m->fm != 3 && kh1_natobj_p13 == 15) {
+        kh1_natobj_p13mode_no++;
+        s->no[0]++;
+        *why = 0;
+        return 0;
+    }
     if (m->fm != 3) { /* (a skinned part: its vertices take the colour and F from the block, KH1_NAT_MI_BYDRAW) */
         union { f32 f; u32 u; } c;
         c.f = (f32)(f & 0xFF) / 255.0f;
@@ -1397,7 +1480,10 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
             if (num < 0) { s->no[5]++; *why = (int)(5); return 0; }
             if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 0);
             if (!kh1_vu1_obj_draw((u32)num, no_pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; *why = (int)(5); return 0; }
-            if (m->fm != 3) kh1_vu1_obj_x13(m->x13, m->recs != 0); /* (P13's vi06 / vi08 / vi09 as its last run leaves them) */
+            /* (P13's vi06 / vi08 / vi09 as its last run leaves them.  2026-11-24: not the I register: nd13_hit's
+             * 0x44ffc000 left by a native part took Sora's legs in the Guard Armor fight away (0.0.217, natobj13=7, now 17);
+             * natobj13=18 sets it as before) */
+            if (m->fm != 3 && kh1_natobj_p13 != 16) kh1_vu1_obj_x13(m->x13, m->recs != 0 && kh1_natobj_p13 == 18);
         } else
             kh1_vu1_obj_more(no_pay, nq, 1);
     }
@@ -1405,7 +1491,10 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
     no_res_seq = kh1_natvb_seq;
     m->seq = kh1_natvb_seq; /* (#312: its room kept until the GPU is past this) */
     m->tick = ++no_tick;
-    if (m->fm != 3) s->p13++;
+    if (m->fm != 3) {
+        s->p13++;
+        if (kh1_natobj_skseen_on) no_sk_seen(m, rgba, f, fl, bones, base, stride);
+    }
     s->drawn++;
     s->packets += m->npk;
     s->groups += m->ng - 1;

@@ -1685,6 +1685,7 @@ static int watchdog(SceSize args, void *argp) {
                  kh1_vita_finishes_at[1] - nfat0[1], (kh1_vita_us_finish_at[2] - fat0[2]) / 1000,
                  kh1_vita_finishes_at[2] - nfat0[2], (kh1_vita_us_finish_at[3] - fat0[3]) / 1000,
                  kh1_vita_finishes_at[3] - nfat0[3]);
+            kh1_keys_gpu_log_window(6); /* (rbstale= / rbdisp=) */
             { /* 2026-11-15 (vitagl.c framewait=): the frames submitted while the frame before was still drawing, and the
                * waits for it that were left (they are in the frame's start figure above) */
                 extern int kh1_vita_framewait;
@@ -2456,6 +2457,7 @@ static int watchdog(SceSize args, void *argp) {
                                     fd0[0] = kh1_natobj_fdn[0];
                                     fd0[1] = kh1_natobj_fdn[1];
                                 }
+                                kh1_keys_natobj_log_window(2); /* (natobjsk=1: the skinned parts drawn natively) */
                             }
                             vlog("kh1-vita: [O5] natobj=2: %u pictures this window; %u of %u drawn parts native (%u%%)\n",
                                  kh1_vita_pictures - pic0, w->drawn, s->drawn, s->drawn ? w->drawn * 100 / s->drawn : 0);
