@@ -656,6 +656,38 @@ code changed.
 **Expected on the console:** the `[O4]` line's "over 31 bones" reads 0 on the tt route. The `natobj13` line's
 "skinned parts drawn natively" rises by about one part a frame in the event, and its "refused: bones" reads 0.
 
+### The event models in the selftest (#336, 2026-11-26)
+
+Destiny Islands' `build/natobj-models/` holds no six-bone vertices, so the selftest never reached the merged slot. The
+five event models that have them can be extracted from your own disc image with the decomp's `extract_kingdom.py`.
+The tool hashes each name and looks it up in KINGDOM.IDX, as the game's loader does. The folder is under `build/`, which
+git ignores. Never commit the extracted files.
+
+```sh
+python3 -I tools/shift/extract_kingdom.py out/en.iso --out build/natobj-models-ev \
+    xa_ex_7050.mdls xa_ex_7070.mdls xa_ex_7080.mdls xa_ex_7090.mdls xa_ex_7230.mdls
+```
+
+Any Kingdom Hearts Final Mix image (SLPS-25198, or an English patch of it) works as the first argument. The command
+reads the image and writes only those five files (4.2 MiB in all), in under a second.
+
+`tests/port_selftest.sh` runs `natobj_test` on `build/natobj-models-ev/*.mdls` (or on `KH1_NATOBJ_EV=DIR`) when the
+folder holds models, right after the empty natobj_test run. It fails unless:
+
+- the `natobj13` line has every skinned part equal to P13's parse and all eight "refused" counts at 0;
+- the walk line says `0 differ`, with at least one part drawn through a merged slot and at least one merged slot
+  in a payload;
+- natobj_test itself passes.
+
+Without the folder it prints `selftest: no .../natobj-models-ev/*.mdls, natobj_test on the event models skipped`. The
+test needs `gcc -m32`, so on macOS it is skipped with the other 32-bit host tests. Run it in the Linux container
+(`make test-linux`, or `tools/host/docker/run.sh`).
+
+With the five models (`natobj13=2`, the default): 75 parts, 70 of them skinned. All 70 are equal to P13's parse, with
+0 refused (38,864 vertices). The walk finds 0 vertices that differ. 6 parts are drawn through a merged slot (28
+vertices, 16 slots). natobj_test's own `natobj13=1` pass refuses all 6. The 28 sums differ by at most 9.5e-7. The payloads hold
+16 merged slots. natobj_test makes 1,700 checks, and none fails.
+
 ## Eviction: no reserve-full refusals or resets (#312, 2026-11-24)
 
 **What the counts were.** The 0.8.282 console runs had the `[O4]` line's "reserve full" at 8 a window in Traverse
