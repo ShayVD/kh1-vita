@@ -31,9 +31,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/natmap.c",
         "host/null/dmawalk.c",
         "tests/host/natmap_test.c",
-        "docs/dma-vif-native.md"
+        "docs/dma-vif-native.md",
+        "host/vita/keys/keys_natmap.c"
       ],
-      "agent": "a42b2441e98864393"
+      "agent": "a42b2441e98864393",
+      "reported": true
     }
   ],
   "last_good": "39b6af67ff81541ac469a9f63c37d3798316d525",
@@ -384,6 +386,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         ],
         "b": [
           "natobjvs=0"
+        ]
+      }
+    },
+    {
+      "title": "natfarkey=1 key-changed far blocks drawn native",
+      "expected": "natfar.walked down by the key-changed blocks (98 a window per emulation-map row 2b) in TT",
+      "issue": 317,
+      "needs": "hardware",
+      "status": "queued",
+      "target": "vita",
+      "ab": "tt event and walk: natfarkey=1 (default) vs natfarkey=0; read natfar.walked a window, game thread ms, pictures/s",
+      "hw": {
+        "routes": [
+          "tt"
+        ],
+        "b": [
+          "natfarkey=0"
         ]
       }
     }
@@ -853,3 +872,4 @@ continue.
 - 2026-11-27T05:42Z vita 7+8: dispatched #317 only (load 69, other projects busy: one worker at a time)
 - 2026-11-27T07:15Z vita 7+8: dispatched #339 (load 29)
 - 2026-11-27T07:28Z vita 7+8: #339 gate PASS, opened batch/82 with it
+- 2026-11-27T07:57Z vita 7+8: #317 reported, Files widened to host/vita/keys/keys_natmap.c and patch applied (66ac107b), gating; register-digest ST leftover accepted (memory identical, predates: natfar=2 vs 1); filed #362 (ST leftover) #363 (Vita natfarkey log counters); queued #317 natfarkey console A/B (6 queued; the 0.8.292 plan predates #317, a later plan will add it)
