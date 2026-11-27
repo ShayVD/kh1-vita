@@ -21,6 +21,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a755f8adbba83b9e8",
       "reported": true
+    },
+    {
+      "issue": 317,
+      "branch": "feat/317-natfar-re-plan-key-changed-far-blocks-at",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-317",
+      "started_at": "2026-11-27T05:41:46Z",
+      "files": [
+        "host/port/natmap.c",
+        "host/null/dmawalk.c",
+        "tests/host/natmap_test.c",
+        "docs/dma-vif-native.md"
+      ],
+      "agent": "a42b2441e98864393"
     }
   ],
   "last_good": "39b6af67ff81541ac469a9f63c37d3798316d525",
@@ -574,7 +587,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 82,
+    "lane": 7,
+    "branch": "batch/82",
+    "base": "ab67c6ab42f74816f99ea48a505e81f772aa8d81",
+    "issues": [
+      339
+    ],
+    "merges": [
+      "6c54a03b22c6b26200d97cc0f3ebc73c45474bd1"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -825,3 +850,6 @@ continue.
 - 2026-11-27T03:59Z vita 7+8: #352 gate PASS into batch/81 (#358 #352)
 - 2026-11-27T04:37Z vita 7+8: #346 gate PASS into batch/81; batch 81 (#358 #352 #346) testing via batch-run
 - 2026-11-27T05:41Z vita 7+8: batch 81 PASS merged 39b6af67, closed #358 #352 #346 (10 routes rc=0; di3 natobj.native +2.9% on one run, base rerun 0.0% spread and batch-81 rerun same: timing, the odd run kept as di3scene-odd1; natobj.native may need a third-run watch); baseline batch-81, last_good 39b6af67
+- 2026-11-27T05:42Z vita 7+8: dispatched #317 only (load 69, other projects busy: one worker at a time)
+- 2026-11-27T07:15Z vita 7+8: dispatched #339 (load 29)
+- 2026-11-27T07:28Z vita 7+8: #339 gate PASS, opened batch/82 with it
