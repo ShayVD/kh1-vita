@@ -32,7 +32,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/vu1feed_test.c",
         "tests/host/linux_selftest.sh"
       ],
-      "agent": "a2a670c9f7f1029af"
+      "agent": "a2a670c9f7f1029af",
+      "reported": true
     },
     {
       "issue": 335,
@@ -67,7 +68,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tools/vita/relink_kh1.py",
         "tools/vita/relink.game"
       ],
-      "agent": "ab63bb50b51ade44e"
+      "agent": "ab63bb50b51ade44e",
+      "reported": true
     }
   ],
   "last_good": "410f5bca2afae035d653b6587db7f6f34ae99cc9",
@@ -855,3 +857,4 @@ continue.
 - 2026-11-26T22:18Z vita 7+8: loop resumed (batch 80 next); env.sh refreshed from the kit template; dispatched #314 #358 #335 #336 #347 (kb: none added to each); hw queue 4 (session due) but config has no hw_routes, so hw-plan has no runs yet
 - 2026-11-26T22:24Z vita 7+8: #347 gated PASS (after initialising decomp/ in its worktree: setup, no attempt), collected into batch/80 (reusing ../kh1-vita-batch); config.hw_routes added and hw keys set on #329 #324 #344 #325, so hw-plan can write the console session on batch 80's build
 - 2026-11-26T22:34Z vita 7+8: #335 reported incomplete: in-scope commit 018d86a2, plus a patch for host/port/natobj.c whose edit the session permission check refused to the worker; not applied by the coordinator (a denied action waits for the owner), and natobj.c is also #314's file. #335 held (reported, not gated), no attempt counted
+- 2026-11-27T01:00Z vita 7+8: #358 reported incomplete with a checked patch for host/null/dmawalk.c (+ Makefile, docs/host-container.md); widen-and-apply waits for #314 (dmawalk.c is in its Files). #359 gate queued on the test lock
