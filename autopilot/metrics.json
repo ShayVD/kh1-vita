@@ -2,12 +2,12 @@
   "game": "kh1-vita",
   "phases": {
     "7": {
-      "attempts": 18,
-      "ended": "2026-11-26T00:14:55+00:00",
-      "hours": 33.89,
-      "issues_closed": 17,
+      "attempts": 25,
+      "ended": "2026-11-27T08:49:13+00:00",
+      "hours": 66.46,
+      "issues_closed": 24,
       "kb_hits": 0,
-      "kb_new": 6,
+      "kb_new": 11,
       "started": "2026-11-24T14:21:31+00:00"
     }
   },

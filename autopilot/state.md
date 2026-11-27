@@ -690,6 +690,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "commit": "6627a6bd",
       "pr": 350,
       "merged_at": "2026-11-25T11:18:26Z"
+    },
+    {
+      "branch": "feat/autopilot-phase7-batches80-81",
+      "commit": "ec98d79b",
+      "pr": 365,
+      "merged_at": null
     }
   ]
 }
@@ -864,3 +870,4 @@ continue.
 - 2026-11-27T08:00Z vita 7+8: #317 gate PASS into batch/82; batch 82 (#339 #317) testing via batch-run
 - 2026-11-27T08:28Z owner: merge only #335's in-scope part (main.c x2, keys_natobj.c widened); natobj.c counter filed as #364. Owner will do the hw run (run.sh 3fba38c70d84) later; no hw until asked.
 - 2026-11-27T08:46Z owner: stop. Batch 82 (#339 #317) stopped during its VPK build, not merged; batch/82 and both branches kept for the next session. #335's gate left to finish, not merged. Port PR (batches 80-81) and Encore retro PR to follow.
+- 2026-11-27T08:53Z #335 gate PASS (in-scope part, 3 files), not merged: collect into the next batch. retro 7 (third): +5 entries, 0 bumped, 0 signatures, branch retro/kh1-vita-phase-7c (ShayVD/encore#143, merged); kit follow-ups in a separate Encore session. Main PR #365 (batches 80-81, host make test passed on its head). Loop stopped.
