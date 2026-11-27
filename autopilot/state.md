@@ -31,17 +31,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/dma-vif-native.md"
       ],
       "agent": "a072634f1cb690105"
-    },
-    {
-      "issue": 352,
-      "branch": "test/352-add-329-s-snapoff-test-to-the-host-tests",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-352",
-      "started_at": "2026-11-27T03:16:53Z",
-      "files": [
-        "tests/host/snapoff_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "aead5bf8937d82f98"
     }
   ],
   "last_good": "4861a9e898509c4c4c2b80b3b6196e82aa1bcb30",
@@ -601,10 +590,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/81",
     "base": "f22e19a82d83709e7d27f119021fbe84fc807798",
     "issues": [
-      358
+      358,
+      352
     ],
     "merges": [
-      "ca9e7b0829f541a52ba61c9fd74cfbbe93f51f0b"
+      "ca9e7b0829f541a52ba61c9fd74cfbbe93f51f0b",
+      "04fb5f5ec6294d5e2477c7eefcc064bff6dbd936"
     ],
     "step": "open"
   },
@@ -855,3 +846,4 @@ continue.
 - 2026-11-27T02:06Z vita 7+8: #314 gate PASS (after removing disc copies the worker left in its worktree root) into batch/80; batch 80 (#347 #359 #336 #314) testing via kit batch-run, log runs/batch-80.log
 - 2026-11-27T03:16Z vita 7+8: batch 80 PASS (10 routes rc=0, all 9 scenes same vs batch 79; first kit batch-run) merged 4861a9e8, closed #347 #359 #336 #314; baseline batch-80, last_good 4861a9e8; queued #314 natobjvs console A/B (5 queued); hw-plan wrote runtime/hw-0.8.292 (20 runs, run.sh 3fba38c70d84), asked the owner; #358 widened to dmawalk.c/Makefile/docs/host-container.md, patches applied (7000eb52), gating
 - 2026-11-27T03:19Z vita 7+8: #358 gate PASS, opened batch/81 with it
+- 2026-11-27T03:59Z vita 7+8: #352 gate PASS into batch/81 (#358 #352)
