@@ -21,21 +21,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a755f8adbba83b9e8",
       "reported": true
-    },
-    {
-      "issue": 317,
-      "branch": "feat/317-natfar-re-plan-key-changed-far-blocks-at",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-317",
-      "started_at": "2026-11-27T05:41:46Z",
-      "files": [
-        "host/port/natmap.c",
-        "host/null/dmawalk.c",
-        "tests/host/natmap_test.c",
-        "docs/dma-vif-native.md",
-        "host/vita/keys/keys_natmap.c"
-      ],
-      "agent": "a42b2441e98864393",
-      "reported": true
     }
   ],
   "last_good": "39b6af67ff81541ac469a9f63c37d3798316d525",
@@ -612,12 +597,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/82",
     "base": "ab67c6ab42f74816f99ea48a505e81f772aa8d81",
     "issues": [
-      339
+      339,
+      317
     ],
     "merges": [
-      "6c54a03b22c6b26200d97cc0f3ebc73c45474bd1"
+      "6c54a03b22c6b26200d97cc0f3ebc73c45474bd1",
+      "fc1c1f23bded346e592b53b7086b48dc91bc9bcd"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -873,3 +860,4 @@ continue.
 - 2026-11-27T07:15Z vita 7+8: dispatched #339 (load 29)
 - 2026-11-27T07:28Z vita 7+8: #339 gate PASS, opened batch/82 with it
 - 2026-11-27T07:57Z vita 7+8: #317 reported, Files widened to host/vita/keys/keys_natmap.c and patch applied (66ac107b), gating; register-digest ST leftover accepted (memory identical, predates: natfar=2 vs 1); filed #362 (ST leftover) #363 (Vita natfarkey log counters); queued #317 natfarkey console A/B (6 queued; the 0.8.292 plan predates #317, a later plan will add it)
+- 2026-11-27T08:00Z vita 7+8: #317 gate PASS into batch/82; batch 82 (#339 #317) testing via batch-run
