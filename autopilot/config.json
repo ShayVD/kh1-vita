@@ -215,5 +215,62 @@
   },
   "targets": [
     "vita"
+  ],
+  "hw_routes": [
+    {
+      "name": "tt",
+      "pad": "tests/host/pads/tt_vita.txt",
+      "timeout": 1500,
+      "config": [
+        "goto=3,0,0",
+        "skipscenes=1",
+        "frames=7000"
+      ]
+    },
+    {
+      "name": "tt2",
+      "pad": "tests/host/pads/tt2_vita.txt",
+      "timeout": 1500,
+      "config": [
+        "goto=3,1,0",
+        "frames=10000"
+      ]
+    },
+    {
+      "name": "di3",
+      "pad": "tests/host/pads/di3_scene_vita.txt",
+      "timeout": 1500,
+      "config": [
+        "goto=1,3,10",
+        "frames=7500"
+      ]
+    },
+    {
+      "name": "dc",
+      "pad": "tests/host/pads/dc_scene_en.txt",
+      "timeout": 1500,
+      "config": [
+        "goto=2,0,2",
+        "scenelog=1",
+        "frames=4200"
+      ]
+    },
+    {
+      "name": "dj",
+      "pad": "tests/host/pads/dj_fight_vita.txt",
+      "timeout": 1500,
+      "config": [
+        "goto=5,2,6",
+        "frames=4500"
+      ]
+    },
+    {
+      "name": "items",
+      "pad": "tests/host/pads/items_vita.txt",
+      "timeout": 1500,
+      "config": [
+        "frames=8600"
+      ]
+    }
   ]
 }
