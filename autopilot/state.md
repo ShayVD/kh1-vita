@@ -34,17 +34,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/dma-vif-native.md"
       ],
       "agent": "a42b2441e98864393"
-    },
-    {
-      "issue": 339,
-      "branch": "test/339-add-332-s-library-entry-763-harness-to",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-339",
-      "started_at": "2026-11-27T07:15:35Z",
-      "files": [
-        "tests/host/lib763_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "aff963fc39fdea089"
     }
   ],
   "last_good": "39b6af67ff81541ac469a9f63c37d3798316d525",
@@ -598,7 +587,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 82,
+    "lane": 7,
+    "branch": "batch/82",
+    "base": "ab67c6ab42f74816f99ea48a505e81f772aa8d81",
+    "issues": [
+      339
+    ],
+    "merges": [
+      "6c54a03b22c6b26200d97cc0f3ebc73c45474bd1"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -851,3 +852,4 @@ continue.
 - 2026-11-27T05:41Z vita 7+8: batch 81 PASS merged 39b6af67, closed #358 #352 #346 (10 routes rc=0; di3 natobj.native +2.9% on one run, base rerun 0.0% spread and batch-81 rerun same: timing, the odd run kept as di3scene-odd1; natobj.native may need a third-run watch); baseline batch-81, last_good 39b6af67
 - 2026-11-27T05:42Z vita 7+8: dispatched #317 only (load 69, other projects busy: one worker at a time)
 - 2026-11-27T07:15Z vita 7+8: dispatched #339 (load 29)
+- 2026-11-27T07:28Z vita 7+8: #339 gate PASS, opened batch/82 with it
