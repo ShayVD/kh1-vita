@@ -17,7 +17,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-11-26T22:17:56Z",
       "files": [
         "tests/host/vu1feed_test.c",
-        "tests/host/linux_selftest.sh"
+        "tests/host/linux_selftest.sh",
+        "host/null/dmawalk.c",
+        "Makefile",
+        "docs/host-container.md"
       ],
       "agent": "a2a670c9f7f1029af",
       "reported": true
@@ -35,7 +38,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     }
   ],
-  "last_good": "410f5bca2afae035d653b6587db7f6f34ae99cc9",
+  "last_good": "4861a9e898509c4c4c2b80b3b6196e82aa1bcb30",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -367,6 +370,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
           "shot=4000,1500,4"
         ]
       }
+    },
+    {
+      "title": "natobjvs=1 natobj VU state written once per part",
+      "expected": "game thread time down where natobj parts draw (no per-packet dbf/TOP/PATH1 replay); vu1.replayed ~0 a window",
+      "issue": 314,
+      "needs": "hardware",
+      "status": "queued",
+      "target": "vita",
+      "ab": "tt event, di3 cutscene: natobjvs=1 (default) vs natobjvs=0; read game thread ms and pictures/s, vu1.replayed per window",
+      "hw": {
+        "routes": [
+          "tt",
+          "di3"
+        ],
+        "b": [
+          "natobjvs=0"
+        ]
+      }
     }
   ],
   "owner_decisions": [
@@ -567,33 +588,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 0,
-    "step": 1,
-    "pid": 67230,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-80.log",
-    "started_at": "2026-11-27T02:06:55Z"
-  },
-  "batch": {
-    "n": 80,
-    "lane": 7,
-    "branch": "batch/80",
-    "base": "ba32ba28c96755b1c38869c52d523482ee4e2479",
-    "issues": [
-      347,
-      359,
-      336,
-      314
-    ],
-    "merges": [
-      "b0ba856d0fca8309ad44d5a040cc42a3c38caf74",
-      "d111f41ec46bb0a93b04ea8b173964ce5f037b1f",
-      "a1f9bf018c4c952f4fbb4c9cb482b3a18b8fa04e",
-      "63d3e30ebc3063db69e46c1ca45a9de66d408e53"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -662,8 +658,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-79",
-        "commit": "410f5bca2afae035d653b6587db7f6f34ae99cc9"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-80",
+        "commit": "4861a9e898509c4c4c2b80b3b6196e82aa1bcb30"
       },
       "last_good": "cea52220b8df47936f58babf0f7ecbf4ac420bc8"
     }
@@ -839,3 +835,4 @@ continue.
 - 2026-11-27T01:41Z vita 7+8: #359 gate PASS, collected into batch/80 (now #347 #359)
 - 2026-11-27T02:02Z vita 7+8: #336 gate PASS into batch/80 (#347 #359 #336); #314 reported, Files widened to host/vita/keys/keys_natobj.c and its patch applied (543f5d84), gating
 - 2026-11-27T02:06Z vita 7+8: #314 gate PASS (after removing disc copies the worker left in its worktree root) into batch/80; batch 80 (#347 #359 #336 #314) testing via kit batch-run, log runs/batch-80.log
+- 2026-11-27T03:16Z vita 7+8: batch 80 PASS (10 routes rc=0, all 9 scenes same vs batch 79; first kit batch-run) merged 4861a9e8, closed #347 #359 #336 #314; baseline batch-80, last_good 4861a9e8; queued #314 natobjvs console A/B (5 queued); hw-plan wrote runtime/hw-0.8.292 (20 runs, run.sh 3fba38c70d84), asked the owner; #358 widened to dmawalk.c/Makefile/docs/host-container.md, patches applied (7000eb52), gating
