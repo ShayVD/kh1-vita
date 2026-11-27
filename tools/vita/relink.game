@@ -3,6 +3,15 @@
 #   buildlock "python3 $KIT/targets/vita/tools/relink.py run --from $MAIN/build/work"
 # (the batch worktree's build/ is a link to $MAIN/build, so $MAIN/build/work is always the last batch build).
 # The relinked VPK is build/work/vita/kh1-decomp.vpk in the worker's checkout; exit 3: the change needs make vpk.
+# A fresh worktree needs neither its submodules nor the disc links (#359): relink_kh1.py checks decomp/ out from the
+# batch's local copy when it is empty (the sources are links into it; no network), links the vitaGL the batch
+# linked (its report's vitagl source, checked against library_sha256; never the worker's or $MAIN's submodule) and
+# reads SLPS_251.98 (checked against source_elf_sha256) and LIBSSL.IRX from the batch checkout's root or decomp/, then
+# --from's checkout and its runtime/.  The worker's own copies at its root still win.
+# Capturing kh1's holds on Vita3K: config.txt hold=F1,F2,... (up to 8 frames) logs "kh1-vita: hold at frame N" and
+# stands still 8 s; it writes no hold.req, so Encore's v3k_run.sh CAPTURE=1 never grabs.  Watch the run's log
+# (HW_LOG) for that line instead and grab the window within the 8 s with the same grabber CAPTURE builds
+# ($TMPDIR/v3k_window OUT.png VITA3K_PID, from Encore's targets/vita/tools/v3k_window.swift).
 RELINK_OUT=build/work
 RELINK_ELF=vita/kh1.elf
 RELINK_EBOOT=vita/eboot.bin
