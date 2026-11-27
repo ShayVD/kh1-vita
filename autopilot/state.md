@@ -224,6 +224,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "result": "10/10 rc=0; #319 #316 #322 no console gain (defaults kept); #293 shots on the Vita, not fetched",
       "owner": "Yes, run it",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.287"
+    },
+    {
+      "target": "vita",
+      "date": "2026-11-27",
+      "vpk": "0.8.292 (batch 80 4861a9e8) + PR #353 97f67591 (KH-Vita-pr353-97f67591.vpk)",
+      "sha1": "4b19c73c / 103257a2",
+      "eboot_sha1": "ed725521 (put back, read back identical)",
+      "commit": "4861a9e8",
+      "fps": {
+        "tt-first-district-event": 34.4,
+        "dc-courtyard": 47.0,
+        "dj-fight": 43.5,
+        "di3-day-end-cutscene": 36.9,
+        "tt2-second-district-fight": 35.1,
+        "items-menu": 37.2
+      },
+      "result": "23/23 rc=0; #329 #324 #344 #325 #314 no console gain in pictures/s or thread ms (defaults kept; #314 replays 8.5k -> 2, #329 pages -2..6%); PR #353 smoke tt/dj/di3 no crash on defaults but 0 P13 parts native on those routes (legs fix not exercised: Guard Armor needs a hand run); shots stayed on the Vita",
+      "owner": "Yes, run it (run.sh 84cd013fd3ef)",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pr353 + runtime/hw-0.8.292"
     }
   ],
   "perf_candidates": [
@@ -286,7 +305,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "snapoff=1 frame copy only where it is read",
       "ab": "tt event, dc courtyard, dj fight, di3 cutscene: snapoff=1 (default) vs snapoff=0; the snapoff= line's 'on a page left out' must be 0",
       "read": "pages copied and GPU-thread waits in no-upload windows, gs worker ms, pictures/s",
-      "status": "queued",
+      "status": "no-gain",
       "needs": "hardware",
       "hw": {
         "routes": [
@@ -298,14 +317,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "b": [
           "snapoff=0"
         ]
-      }
+      },
+      "note": "0.8.292 session 2026-11-27: snap pages -2 to -6% (dc 21,578 -> 20,224, di3 62,260 -> 60,925); pictures/s and thread ms within spread on dc dj di3 (tt A ran another timing). Default kept."
     },
     {
       "issue": 324,
       "what": "natgsdirect=1 PATH1 marks inside the next op",
       "ab": "tt event, tt walk, di3 cutscene, tt2 fight: natgsdirect=1 (default) vs 0",
       "read": "gs worker ms a window and its op split (w_path1, w_native_dir, w_nmap), pictures/s",
-      "status": "queued",
+      "status": "no-gain",
       "needs": "hardware",
       "hw": {
         "routes": [
@@ -316,14 +336,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "b": [
           "natgsdirect=0"
         ]
-      }
+      },
+      "note": "0.8.292 session 2026-11-27: di3 and tt2 pictures/s equal (36.90/36.90, 35.10/35.12), gs worker ms within 1% (B 7 ms and 2 ms higher a window); tt A ran another timing. Default kept."
     },
     {
       "issue": 344,
       "what": "b3870room=1 b3870gpu meshes each in a room",
       "ab": "di route holds 5400/5520/5640/5760 and dj (goto=5,2,6) holds 3480-3840: b3870room=1 (default) vs 0, pictures at fixed frames (b3870 effects present)",
       "read": "pictures; [O4] b3870room line (reserve peak, refused 0); game thread ms",
-      "status": "queued",
+      "status": "no-gain",
       "needs": "hardware",
       "hw": {
         "routes": [
@@ -335,14 +356,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "a": [
           "shot=5400,120,4"
         ]
-      }
+      },
+      "note": "0.8.292 session 2026-11-27: same timing, pictures/s 31.06 vs 31.18 (off), thread ms within 0.5%; shots stayed on the Vita (not fetched). Default kept."
     },
     {
       "issue": 325,
       "what": "gifrec=1 no-image GIF blocks as w_grec recording runs",
       "ab": "tt route and items_vita: gifrec=1 (default) vs 0, shot= pictures at fixed frames",
       "read": "pictures; GS worker w_block + w_grec ms and its busy clock; pictures/s",
-      "status": "queued",
+      "status": "no-gain",
       "needs": "hardware",
       "hw": {
         "routes": [
@@ -355,14 +377,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "a": [
           "shot=4000,1500,4"
         ]
-      }
+      },
+      "note": "0.8.292 session 2026-11-27: gifrec works on the console (tt: 540 no-image blocks in 464 ops, 3 left to w_block); items same timing pictures/s 37.15 vs 36.93 (off), gs worker ms within 0.2%. Default kept."
     },
     {
       "title": "natobjvs=1 natobj VU state written once per part",
       "expected": "game thread time down where natobj parts draw (no per-packet dbf/TOP/PATH1 replay); vu1.replayed ~0 a window",
       "issue": 314,
       "needs": "hardware",
-      "status": "queued",
+      "status": "no-gain",
       "target": "vita",
       "ab": "tt event, di3 cutscene: natobjvs=1 (default) vs natobjvs=0; read game thread ms and pictures/s, vu1.replayed per window",
       "hw": {
@@ -373,7 +396,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "b": [
           "natobjvs=0"
         ]
-      }
+      },
+      "note": "0.8.292 session 2026-11-27: vu1.replayed on the console tt 2 vs 8,522 (off), di3 2 vs 6,559; pictures/s and game ms within spread (di3 36.90 vs 36.92). Default kept."
     },
     {
       "title": "natfarkey=1 key-changed far blocks drawn native",
@@ -871,3 +895,4 @@ continue.
 - 2026-11-27T08:28Z owner: merge only #335's in-scope part (main.c x2, keys_natobj.c widened); natobj.c counter filed as #364. Owner will do the hw run (run.sh 3fba38c70d84) later; no hw until asked.
 - 2026-11-27T08:46Z owner: stop. Batch 82 (#339 #317) stopped during its VPK build, not merged; batch/82 and both branches kept for the next session. #335's gate left to finish, not merged. Port PR (batches 80-81) and Encore retro PR to follow.
 - 2026-11-27T08:53Z #335 gate PASS (in-scope part, 3 files), not merged: collect into the next batch. retro 7 (third): +5 entries, 0 bumped, 0 signatures, branch retro/kh1-vita-phase-7c (ShayVD/encore#143, merged); kit follow-ups in a separate Encore session. Main PR #365 (batches 80-81, host make test passed on its head). Loop stopped.
+- 2026-11-27T14:37Z hw session (owner: 'Yes, run it', run.sh 84cd013fd3ef): 23/23 rc=0, eboot ed725521 put back identical. 0.8.292 A/Bs #329 #324 #344 #325 #314: no console gain, defaults kept (#314 replays 8.5k->2 confirmed). PR #353 smoke no crash, legs path not exercised (0 P13 native). Table runtime/hw-0.8.292/RESULTS.md.
