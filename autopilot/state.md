@@ -21,16 +21,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a755f8adbba83b9e8",
       "reported": true
-    },
-    {
-      "issue": 346,
-      "branch": "test/346-raset-5-prove-the-check-with-the-vi13",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-346",
-      "started_at": "2026-11-27T03:16:52Z",
-      "files": [
-        "docs/dma-vif-native.md"
-      ],
-      "agent": "a072634f1cb690105"
     }
   ],
   "last_good": "4861a9e898509c4c4c2b80b3b6196e82aa1bcb30",
@@ -591,13 +581,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "f22e19a82d83709e7d27f119021fbe84fc807798",
     "issues": [
       358,
-      352
+      352,
+      346
     ],
     "merges": [
       "ca9e7b0829f541a52ba61c9fd74cfbbe93f51f0b",
-      "04fb5f5ec6294d5e2477c7eefcc064bff6dbd936"
+      "04fb5f5ec6294d5e2477c7eefcc064bff6dbd936",
+      "1fe3a54f04e297e43a580e3be2c2697b11c8a6fd"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -847,3 +839,4 @@ continue.
 - 2026-11-27T03:16Z vita 7+8: batch 80 PASS (10 routes rc=0, all 9 scenes same vs batch 79; first kit batch-run) merged 4861a9e8, closed #347 #359 #336 #314; baseline batch-80, last_good 4861a9e8; queued #314 natobjvs console A/B (5 queued); hw-plan wrote runtime/hw-0.8.292 (20 runs, run.sh 3fba38c70d84), asked the owner; #358 widened to dmawalk.c/Makefile/docs/host-container.md, patches applied (7000eb52), gating
 - 2026-11-27T03:19Z vita 7+8: #358 gate PASS, opened batch/81 with it
 - 2026-11-27T03:59Z vita 7+8: #352 gate PASS into batch/81 (#358 #352)
+- 2026-11-27T04:37Z vita 7+8: #346 gate PASS into batch/81; batch 81 (#358 #352 #346) testing via batch-run
