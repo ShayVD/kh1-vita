@@ -11,21 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 358,
-      "branch": "test/358-linux-host-tests-vu1feed-test-no-longer",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-358",
-      "started_at": "2026-11-26T22:17:56Z",
-      "files": [
-        "tests/host/vu1feed_test.c",
-        "tests/host/linux_selftest.sh",
-        "host/null/dmawalk.c",
-        "Makefile",
-        "docs/host-container.md"
-      ],
-      "agent": "a2a670c9f7f1029af",
-      "reported": true
-    },
-    {
       "issue": 335,
       "branch": "chore/335-natobj-split-the-o4-line-s-p13-bone",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-335",
@@ -610,7 +595,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 81,
+    "lane": 7,
+    "branch": "batch/81",
+    "base": "f22e19a82d83709e7d27f119021fbe84fc807798",
+    "issues": [
+      358
+    ],
+    "merges": [
+      "ca9e7b0829f541a52ba61c9fd74cfbbe93f51f0b"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -857,3 +854,4 @@ continue.
 - 2026-11-27T02:02Z vita 7+8: #336 gate PASS into batch/80 (#347 #359 #336); #314 reported, Files widened to host/vita/keys/keys_natobj.c and its patch applied (543f5d84), gating
 - 2026-11-27T02:06Z vita 7+8: #314 gate PASS (after removing disc copies the worker left in its worktree root) into batch/80; batch 80 (#347 #359 #336 #314) testing via kit batch-run, log runs/batch-80.log
 - 2026-11-27T03:16Z vita 7+8: batch 80 PASS (10 routes rc=0, all 9 scenes same vs batch 79; first kit batch-run) merged 4861a9e8, closed #347 #359 #336 #314; baseline batch-80, last_good 4861a9e8; queued #314 natobjvs console A/B (5 queued); hw-plan wrote runtime/hw-0.8.292 (20 runs, run.sh 3fba38c70d84), asked the owner; #358 widened to dmawalk.c/Makefile/docs/host-container.md, patches applied (7000eb52), gating
+- 2026-11-27T03:19Z vita 7+8: #358 gate PASS, opened batch/81 with it
