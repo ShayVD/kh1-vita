@@ -36,6 +36,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a755f8adbba83b9e8",
       "reported": true
+    },
+    {
+      "issue": 346,
+      "branch": "test/346-raset-5-prove-the-check-with-the-vi13",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-346",
+      "started_at": "2026-11-27T03:16:52Z",
+      "files": [
+        "docs/dma-vif-native.md"
+      ],
+      "agent": "a072634f1cb690105"
+    },
+    {
+      "issue": 352,
+      "branch": "test/352-add-329-s-snapoff-test-to-the-host-tests",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-352",
+      "started_at": "2026-11-27T03:16:53Z",
+      "files": [
+        "tests/host/snapoff_test.c",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "aead5bf8937d82f98"
     }
   ],
   "last_good": "4861a9e898509c4c4c2b80b3b6196e82aa1bcb30",
