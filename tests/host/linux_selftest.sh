@@ -21,8 +21,14 @@
 #   signals on; without it the command is PID 1, which ignores SIGTERM, and `docker stop` waits out its grace);
 # - here, SIGTERM / SIGINT / SIGHUP / SIGALRM (perl's alarm) run `docker stop` on the named container.
 # The mounts are tools/host/docker/run.sh's: the checkout at its own path and, for a worktree, the main .git.
+# Like run.sh, it first waits its turn in the machine's Docker queue (docs/host-container.md); LIMIT counts from the
+# container's start, an outer alarm also counts the wait.  ENCORE_DQ=0 skips the queue.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
+q=$root/third_party/encore-docker/tools/docker/queue.py
+# ENCORE_DQ=0 is checked here too: queue.py then execs the script without setting ENCORE_DQ_HELD, so the
+# snippet in Encore's README alone would wrap the script again and again.
+[ -n "${ENCORE_DQ_HELD:-}" ] || [ "${ENCORE_DQ:-1}" = 0 ] || ENCORE_DQ_LABEL="kh1-vita: linux_selftest.sh $*" exec python3 -I "$q" "$0" "$@"
 quick=1
 if [ "${1:-}" = --full ]; then quick=0; shift; fi
 if [ "${1:-}" = -- ]; then shift; fi
