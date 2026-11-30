@@ -835,18 +835,22 @@ int kh1_pipes_grec_begin(int check) __attribute__((weak));
 void kh1_pipes_grec_end(void) __attribute__((weak));
 #ifdef KH1_HOST
 int atexit(void (*)(void));
-extern u32 kh1_pipes_gr_runs, kh1_pipes_gr_prims, kh1_pipes_gr_chk[3];
+/* (weak, #358: pipes.c holds them; the host tests that link dmawalk.c without it print zeros) */
+extern u32 kh1_pipes_gr_runs __attribute__((weak)), kh1_pipes_gr_prims __attribute__((weak)),
+    kh1_pipes_gr_chk[3] __attribute__((weak));
 extern int kh1_pipes_grspan __attribute__((weak));
 extern u32 kh1_pipes_gr_why[6] __attribute__((weak)), kh1_pipes_gr_span[4] __attribute__((weak));
 extern u32 kh1_pipes_clop[4][8] __attribute__((weak));
 extern int kh1_pipes_clutbound __attribute__((weak)), kh1_pipes_grlook __attribute__((weak));
 extern u32 kh1_pipes_cb_n[2] __attribute__((weak)), kh1_pipes_gl_n[2] __attribute__((weak));
 static void grec_report(void) {
+    static const u32 none[3];
+    const u32 *ck = kh1_pipes_gr_chk ? kh1_pipes_gr_chk : none;
+    u32 runs = &kh1_pipes_gr_runs ? kh1_pipes_gr_runs : 0, prims = &kh1_pipes_gr_prims ? kh1_pipes_gr_prims : 0;
     printf("kh1-host: gifrec=%d: %u GIF blocks with no IMAGE data in %u ops (%u K qwords), %u left to w_block; %u "
            "primitives in %u recording runs, %u CLUT loads repeated; check mode: %u looked at, %u put or looked up, %u "
            "not the same bytes\n", kh1_dma_gifrec, kh1_dma_grec_n[0], kh1_dma_grec_n[2], kh1_dma_grec_n[1] / 1000,
-           kh1_dma_grec_n[3], kh1_pipes_gr_prims, kh1_pipes_gr_runs, kh1_dma_grec_n[4], kh1_pipes_gr_chk[0],
-           kh1_pipes_gr_chk[1], kh1_pipes_gr_chk[2]);
+           kh1_dma_grec_n[3], prims, runs, kh1_dma_grec_n[4], ck[0], ck[1], ck[2]);
     if (&kh1_pipes_cb_n)
         printf("kh1-host: clutbound=%d: %u CLUT loads of the palette bound already not put (check mode: %u); grlook=%d: "
                "%u w_grec primitives joined after a lookup that put nothing, %u looks that put\n", kh1_pipes_clutbound,
@@ -1682,6 +1686,33 @@ static void bd_hand(const u32 *nqw, u32 n, u32 slot, u32 id) {
     kh1_gsq_put(w_bdraw, 0, 0, r[0], 1 + 2 * n);
 }
 static void bd_mark(void) { path1_put(1); }
+/* #314 (natobjvs, vu1.c ob_marks): a natobj part's n packet marks as one put, as n bd_marks leave the GS model
+ * (gsregs.c kh1_gs_path1_n) */
+static void bd_markn(u32 n) { path1_put(n); }
+/* (vu1.c's; weak, so the unit tests that link vu1_none.c in vu1.c's place link without them) */
+extern void (*kh1_vu1_bd_markn)(u32 n) __attribute__((weak));
+extern int kh1_vu1_natobjvs __attribute__((weak));
+extern u32 kh1_vu1_ob_rep __attribute__((weak)), kh1_vu1_ob_once __attribute__((weak));
+#ifdef KH1_HOST
+static void ovs_report(void) {
+    printf("natobjvs=%d: %u parts' / pays' VU state written once, %u replayed packet by packet\n", kh1_vu1_natobjvs,
+           kh1_vu1_ob_once, kh1_vu1_ob_rep);
+}
+#endif
+/* the hooks' first setting: the host's KH1_HOST_NATOBJVS read (the Vita's config natobjvs=, keys_natobj.c) */
+static void bd_hooks(void) {
+#ifdef KH1_HOST
+    static int once;
+    if (!once && &kh1_vu1_natobjvs) {
+        const char *e = getenv("KH1_HOST_NATOBJVS");
+        once = 1;
+        if (e) kh1_vu1_natobjvs = atoi(e);
+        atexit(ovs_report);
+    }
+#endif
+    kh1_vu1_bd_mark = bd_mark;
+    if (&kh1_vu1_bd_markn) kh1_vu1_bd_markn = bd_markn;
+}
 
 /* the words an UNPACK reads: num vectors written, CL of each WL read when WL > CL */
 static u32 vif_unpack_words(VifStream *v, u32 cmd, u32 num) {
@@ -1924,7 +1955,7 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
             kh1_vu1_bd_room = bd_room;
             kh1_vu1_bd_hand = bd_hand;
         kh1_vu1_map_rowsref = nmo_rows_cb;
-            kh1_vu1_bd_mark = bd_mark;
+            bd_hooks();
         }
         if ((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && !ra_nomark) path1_put(1);
         if (__builtin_expect(gc_recording, 0)) gc_code(w, addr); /* (#280: recorded) */
@@ -3575,7 +3606,7 @@ static void bs_run(const u32 *w, u32 n, int dry) {
         kh1_vu1_bd_room = bd_room;
         kh1_vu1_bd_hand = bd_hand;
         kh1_vu1_map_rowsref = nmo_rows_cb;
-        kh1_vu1_bd_mark = bd_mark;
+        bd_hooks();
     }
     while (i < n) {
         u32 c = w[i++], cmd = c >> 24 & 0x7F, num = c >> 16 & 0xFF, k;

@@ -378,6 +378,30 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -
   { echo "selftest: snapback_test ran no KH1_HOST_SNAPBACK cases" >&2; cat "$W/snapback.log" >&2; exit 1; }
 grep '^6: ' "$W/snapback.log"
 tail -n 1 "$W/snapback.log"
+# #352 (#329, host/null/gsmem.c's snapoff paths, config snapoff=): the frame copy taken only where it is read, on
+# 3,000 random frame ops with one copy and with snap2 (wanted pages current, a left-out page's read counted and
+# learnt, snapoff=0 copying every page).  Built as snapchunk_test is (32-bit when gcc -m32 links, else natively),
+# then against copies of gsmem.c with one rule broken each; every broken copy must fail it.
+SNAPOFFCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include"
+  -I"$ROOT/host/null")
+gcc "${SNAPOFFCC[@]}" -o "$W/snapoff_test" "$ROOT/tests/host/snapoff_test.c" "$ROOT/host/null/gsmem.c"
+"$W/snapoff_test" > "$W/snapoff.log" || { cat "$W/snapoff.log"; exit 1; }
+tail -n 1 "$W/snapoff.log"
+# the mutants: NAME|sed expression on gsmem.c (each must change exactly one line)
+SNAPOFF_MUT=(
+  'need-ignores-stores|s/if (snap_want\[p\] \&\& (dirty_pg\[p\] || snap_pend/if (snap_want[p] \&\& (snap_pend/'
+  'stale-not-learnt|/^        kh1_gsmem_snap_stale++;$/{n;s/^        snap_want\[p\] = 1;$/        ;/;}'
+  'take-skips-wanted|s/want\[p\] = full || snap_want\[p\];/want[p] = full;/'
+  'snapoff0-leaves-out|s/int full = 0, off = kh1_gsmem_snapoff;/int full = 0, off = 1;/'
+)
+for m in "${SNAPOFF_MUT[@]}"; do
+  sed "${m#*|}" "$ROOT/host/null/gsmem.c" > "$W/gsmem_mut.c"
+  [ "$(diff "$ROOT/host/null/gsmem.c" "$W/gsmem_mut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: snapoff mutant ${m%%|*} no longer applies to host/null/gsmem.c" >&2; exit 1; }
+  gcc "${SNAPOFFCC[@]}" -o "$W/snapoff_mut" "$ROOT/tests/host/snapoff_test.c" "$W/gsmem_mut.c"
+  if "$W/snapoff_mut" > "$W/snapoff_mut.log"; then echo "snapoff_test: mutant ${m%%|*} not caught" >&2; exit 1; fi
+done
+echo "snapoff_test: the mutants caught (${#SNAPOFF_MUT[@]} of ${#SNAPOFF_MUT[@]})"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the
@@ -731,6 +755,31 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/tests/host/natobj_test.c" -lm
   "$W/natobj_test" > "$W/natobj.log" || { cat "$W/natobj.log"; exit 1; }
   tail -n 1 "$W/natobj.log"
+  # #336: natobj13 (skinned parts, #311's merged slot) on Traverse Town's event models when the user has extracted
+  # them (docs/native-objects-renderer.md "The event models in the selftest"; a folder under build/, ignored by git,
+  # or KH1_NATOBJ_EV=DIR): every skinned part built (0 refused for any reason), the walk 0 differ, parts merged
+  NOEV=${KH1_NATOBJ_EV:-$ROOT/build/natobj-models-ev}
+  if compgen -G "$NOEV/*.mdls" > /dev/null; then
+    "$W/natobj_test" "$NOEV"/*.mdls > "$W/natobj_ev.log" || { cat "$W/natobj_ev.log"; exit 1; }
+    sk=$(grep '^natobj_test: natobj13 (' "$W/natobj_ev.log" || true)
+    sw=$(grep '^natobj_test: natobj13 walk' "$W/natobj_ev.log" || true)
+    ok=1 nsk=0
+    if [[ $sk =~ :\ ([1-9][0-9]*)\ parts,\ ([0-9]+)\ equal ]]; then
+      nsk=${BASH_REMATCH[1]}; [ "$nsk" = "${BASH_REMATCH[2]}" ] || ok=0
+    else ok=0; fi
+    [[ $sk == *"refused: bones 0, slot before the part 0, index stream 0, palette 0, weight 0, room 0, PRIM 0, record 0" ]] || ok=0
+    [[ $sw =~ ,\ 0\ differ\;\ [1-9][0-9]*\ parts\ with ]] || ok=0
+    [[ $sw =~ \;\ [1-9][0-9]*\ merged\ slots\ in\ payloads$ ]] || ok=0
+    if [ "$ok" != 1 ]; then
+      cat "$W/natobj_ev.log"
+      echo "selftest: natobj_test on $NOEV: a skinned part refused or the merged-slot check failed" >&2; exit 1
+    fi
+    echo "natobj_test (event models, $(ls "$NOEV"/*.mdls | wc -l | tr -d ' ') files): natobj13 $nsk skinned parts, all equal, 0 refused"
+    echo "natobj_test (event models): ${sw#*(#311): }"
+  else
+    echo "selftest: no $NOEV/*.mdls, natobj_test on the event models skipped" \
+         "(docs/native-objects-renderer.md \"The event models in the selftest\")"
+  fi
   # 2026-11-12 (vitagl.c texswz): the swizzled layout against vitaGL's own swizzle loop
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/texswz_test" \
       "$ROOT/tests/host/texswz_test.c" "$ROOT/host/port/texfmt.c"
