@@ -48,6 +48,8 @@ OUT = os.path.join(ROOT, "out", "host")
 CFLAGS = [
     "-m32", "-malign-double", "-std=gnu89", "-O1", "-g", "-w",
     "-fno-strict-aliasing", "-fno-pic", "-fno-stack-protector", "-DKH1_HOST", "-Iinclude", "-Ihost/include", "-Isrc",
+    # 2026-11-26: no loop trip counts taken from a trailing `ent[1]`'s bound (tools/vita/build.py's CFLAGS says why)
+    "-fno-aggressive-loop-optimizations",
     # session 145: a struct of up to 8 bytes returned in registers, like an int (and like ARM's
     # AAPCS for up to 4): the game declares one function both ways (util.c's `Col func_001eddc0`,
     # called as returning u32 by choice.nofill.c), and i386's default hidden pointer broke those calls

@@ -45,3 +45,13 @@ func_00183878	-	host/ovr/pppstep.c	ppp: an effect's end-of-step check (in a skip
 # The GS worker's senders (docs/gs-worker-ops.md; not the neon= mask): the GS packet send helper's caller noted, so the
 # `gs senders` line names the code that built the packet, not the helper
 func_00237018	-	host/ovr/gspkt.c	gspkt: the GS packet send helper (DMA channel 2), its caller the send's sender
+# The Gummi flight's shots (log only, host/ovr/gumshot.c, "kh1-gumshot:" lines): the spawn, the laser's task, wm.x's
+# effect table and the main ELF's pack item start, each calling the game's own code unchanged
+wm_00f2cfd8	-	host/ovr/gumshot.c	gumshot: wm.x's shot spawn (guns 58-60 logged)
+wm_00f2ee48	-	host/ovr/gumshot.c	gumshot: the laser shot's task (starts, ends, frames lived)
+wm_00f680f8	-	host/ovr/gumshot.c	gumshot: wm.x's effect table, a free entry (full counted)
+func_00176488	-	host/ovr/gumshot.c	gumshot: start a pack item (failures logged)
+wm_00f2c518	-	host/ovr/gumshot.c	gumshot: the flight's setup (buttons, boost kind, speeds) logged
+wm_00f2fa68	-	host/ovr/gumshot.c	gumshot: the boost (counted)
+wm_00f2fcf8	-	host/ovr/gumshot.c	gumshot: the brake (counted)
+wm_00f2fc50	-	host/ovr/gumshot.c	gumshot: the brake's release (counted)

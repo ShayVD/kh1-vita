@@ -1022,7 +1022,13 @@ void kh1_q_wait_count(volatile u32 *c, u32 want) {
     }
 }
 
+/* 2026-11-27 (pipes.c grspan): called before every put while set (an open run of w_grec's primitives kept past its
+ * op is put first, so it keeps its place before whatever any other op records); it clears itself */
+void (*kh1_recq_before)(void);
+u32 kh1_recq_puts; /* (2026-11-27: the puts so far, with or without the queue: pipes.c's CLUT counts) */
 void kh1_recq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const u32 *data, u32 nqw) {
+    if (kh1_recq_before) kh1_recq_before();
+    kh1_recq_puts++;
     if (!kh1_recq_on) fn(args, data, nqw);
     else q_put(&recq, fn, args, nargs, data, nqw * 16, 1);
 }

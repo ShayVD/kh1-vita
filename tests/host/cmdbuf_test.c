@@ -1885,6 +1885,276 @@ static void natvbreb(void) {
     kh1_natvb_mem = mem_save;
 }
 
+
+/* 0.0.227 (pipes.c palcycle): the HUD's quads, each triangle a loop of [TEXFLUSH, TEX0 with a CLUT load, CLAMP] and three
+ * vertices, through the recorder with palcycle off, on and in its check mode: the same draws, each binding the same
+ * texture entry and palette entries (the slot's colours), and never more CLUT loads.  (These loads bind the draw's own
+ * palette, so no cycle forms and nothing is left out: the memo must leave such a run as it was; the HUD's rebinding
+ * draws are checked on the Vita by palcycle=2.)  psm / csa: the texture's (PSMT4 at CSA 2, the
+ * draw's palette 16 entries inside the loaded buffer) */
+extern int kh1_pipes_palcycle;
+extern u32 kh1_pipes_pc_n[3];
+static void pc_run(int mode, u32 psm, u32 csa, u32 *ndraw, u32 *nclut, u32 *pal_sig, u32 *ntex) {
+    static u32 pal_t[256], idx[64];
+    u32 i, l;
+    kh1_pipes_palcycle = mode;
+    for (i = 0; i < 256; i++) pal_t[i] = 0x80000000u | (i * 13 & 0xFF) << 16 | (i ^ 0x5A) << 8 | (i * 29 & 0xFF);
+    for (i = 0; i < 64; i++) idx[i] = 0x76543210u ^ i * 0x11111111u;
+    kh1_gsmem_reset();
+    memset(img, 0, sizeof img);
+    env();
+    xupload(0x2900, 1, KH1_PSMCT32, 0, 0, 16, 16, pal_t, 256);   /* the CLUT */
+    xupload(0x2A00, 2, psm, 0, 0, 16, 16, idx, 64);              /* the indices */
+    for (l = 0; l < 6; l++) { /* three quads of one icon: six loops, the same three A+D each */
+        W(0x00, 0x15B, 0); /* (the tag's PRE: TRIANGLE, IIP, TME, ABE, FST) */
+        W(0x3F, 0, 0);
+        W(0x06, TEX16(0x2A00, 2, psm), TEX16_HI | 0x2900u << 5 | csa << 24 | 1u << 29); /* CBP 0x2900, CT32, CLD 1 */
+        W(0x08, 5, 0);
+        for (i = 0; i < 3; i++) {
+            W(0x03, (i & 1) * 256 | (i >> 1) * 256u << 16, 0);
+            W(0x01, 0x80808080, 0x3F800000);
+            W(0x04, x16((s32)(l * 32 + (i & 1) * 16)) | x16((s32)((i >> 1) * 16)) << 16, 0x10);
+        }
+    }
+    do_replay = 2;
+    kh1_pipes_frame();
+    do_replay = 0;
+    *ndraw = *nclut = *ntex = 0;
+    *pal_sig = 2166136261u;
+    for (i = 0; i < nxc; i++) {
+        const KH1Cmd *c = &xc[i];
+        if (c->kind == KH1_CMD_CLUT) ++*nclut;
+        if (c->kind == KH1_CMD_TEXTURE) ++*ntex;
+        if (c->kind != KH1_CMD_DRAW) continue;
+        ++*ndraw;
+        if (c->pslot >= 0) { /* the colours the draw's palette slot holds */
+            const KH1PalSlot *p = &kh1_pipes_palcache()->slot[c->pslot];
+            u32 k;
+            for (k = 0; k < p->n; k++) *pal_sig = (*pal_sig ^ p->col[k]) * 16777619u;
+        }
+        *pal_sig = (*pal_sig ^ (u32)(c->tslot + 1)) * 16777619u;
+    }
+    kh1_pipes_palcycle = 1;
+}
+static void palcycle(void) {
+    static const u32 psm[2] = { KH1_PSMT4, KH1_PSMT8 }, csa[2] = { 2, 0 };
+    u32 k;
+    for (k = 0; k < 2; k++) {
+        u32 d[3], c[3], sig[3], t[3], n0 = kh1_pipes_pc_n[0], n2;
+        pc_run(0, psm[k], csa[k], &d[0], &c[0], &sig[0], &t[0]);
+        pc_run(1, psm[k], csa[k], &d[1], &c[1], &sig[1], &t[1]);
+        n2 = kh1_pipes_pc_n[2];
+        pc_run(2, psm[k], csa[k], &d[2], &c[2], &sig[2], &t[2]);
+        printf("cmdbuf_test: palcycle psm %02x: off %u draws %u CLUT loads %u textures; on %u / %u / %u (%u left out); "
+               "check %u / %u / %u, %u not the same\n", psm[k], d[0], c[0], t[0], d[1], c[1], t[1], kh1_pipes_pc_n[0] - n0,
+               d[2], c[2], t[2], kh1_pipes_pc_n[2] - n2);
+        CHECK("palcycle: the same draws, textures and palettes' colours as with it off",
+              d[1] == d[0] && sig[1] == sig[0] && d[0] >= 1 && c[1] <= c[0]); /* (TEXTURE commands: the cache keeps the entry from the run before) */
+        CHECK("palcycle: the check mode finds nothing different", kh1_pipes_pc_n[2] == n2 && sig[2] == sig[0]);
+    }
+}
+
+/* 0.0.228 (dmawalk.c hudrun): the same HUD quads with their triangles in pppgpu's runs (kh1_pipes_ppp_begin / _end
+ * around them, as dmawalk.c's hq_loops puts them): the same draws' vertices (count), textures and palettes' colours, in
+ * the same order, as a triangle an op, with fewer ops than triangles.  alt: the quads take two palettes in turn (each
+ * quad's first load a new one: the run put before it); 2 (0.0.230, hrstate) context 2's TEX0 written with another value
+ * each loop, inside a HUD loop (kh1_pipes_hq_in) */
+extern int kh1_pipes_ppp_begin(void);
+extern void kh1_pipes_ppp_end(void);
+extern u32 kh1_pipes_pg_runs, kh1_pipes_pg_prims, kh1_pipes_hr_restate[2];
+extern int kh1_pipes_hq_in, kh1_pipes_hrstate;
+static void hr_run(int run, int alt, u32 psm, u32 *ndraw, u32 *nv, u32 *pal_sig, u32 *nrun, u32 *ntri) {
+    static u32 pal_t[512], idx[64];
+    u32 i, l, r0 = kh1_pipes_pg_runs, t0 = kh1_pipes_pg_prims;
+    int on = 0;
+    for (i = 0; i < 512; i++) pal_t[i] = 0x80000000u | (i * 13 & 0xFF) << 16 | (i ^ 0x5A) << 8 | (i * 29 & 0xFF);
+    for (i = 0; i < 64; i++) idx[i] = 0x76543210u ^ i * 0x11111111u;
+    kh1_gsmem_reset();
+    memset(img, 0, sizeof img);
+    env();
+    xupload(0x2900, 1, KH1_PSMCT32, 0, 0, 16, 16, pal_t, 256);       /* the CLUTs */
+    xupload(0x2980, 1, KH1_PSMCT32, 0, 0, 16, 16, pal_t + 256, 256);
+    xupload(0x2A00, 2, psm, 0, 0, 16, 16, idx, 64);                  /* the indices */
+    if (run) on = kh1_pipes_ppp_begin();
+    for (l = 0; l < 8; l++) { /* four quads: eight loops, a quad's two the same three A+D */
+        u32 cbp = alt == 1 && (l >> 1 & 1) ? 0x2980u : 0x2900u;
+        W(0x00, 0x15B, 0);
+        W(0x3F, 0, 0);
+        W(0x06, TEX16(0x2A00, 2, psm), TEX16_HI | cbp << 5 | 1u << 29);
+        W(0x08, 5, 0);
+        if (alt == 2) { /* (0.0.230, hrstate: context 2's TEX0, which the draw does not read, moves kh1_gs_gen) */
+            W(0x07, 0x100u * l, 0);
+            kh1_pipes_hq_in = 1;
+        }
+        for (i = 0; i < 3; i++) {
+            W(0x03, (i & 1) * 256 | (i >> 1) * 256u << 16, 0);
+            W(0x01, 0x80808080, 0x3F800000);
+            W(0x04, x16((s32)((l >> 1) * 32 + (i & 1) * 16 + (l & 1) * 4)) | x16((s32)((i >> 1) * 16)) << 16, 0x10);
+        }
+        kh1_pipes_hq_in = 0;
+    }
+    if (on) kh1_pipes_ppp_end();
+    *nrun = kh1_pipes_pg_runs - r0;
+    *ntri = kh1_pipes_pg_prims - t0;
+    do_replay = 2;
+    kh1_pipes_frame();
+    do_replay = 0;
+    *ndraw = *nv = 0;
+    *pal_sig = 2166136261u;
+    for (i = 0; i < nxc; i++) {
+        const KH1Cmd *c = &xc[i];
+        if (c->kind != KH1_CMD_DRAW) continue;
+        ++*ndraw;
+        *nv += c->nv;
+        if (c->pslot >= 0) {
+            const KH1PalSlot *p = &kh1_pipes_palcache()->slot[c->pslot];
+            u32 k;
+            for (k = 0; k < p->n; k++) *pal_sig = (*pal_sig ^ p->col[k]) * 16777619u;
+        }
+        *pal_sig = (*pal_sig ^ (u32)(c->tslot + 1)) * 16777619u;
+    }
+}
+static void hudrun(void) {
+    static const u32 psm[2] = { KH1_PSMT4, KH1_PSMT8 };
+    u32 k, alt;
+    for (k = 0; k < 2; k++)
+        for (alt = 0; alt < 2; alt++) {
+            u32 d[2], nv[2], sig[2], nr[2], nt[2];
+            hr_run(0, (int)alt, psm[k], &d[0], &nv[0], &sig[0], &nr[0], &nt[0]);
+            hr_run(1, (int)alt, psm[k], &d[1], &nv[1], &sig[1], &nr[1], &nt[1]);
+            printf("cmdbuf_test: hudrun psm %02x alt %u: a triangle an op %u draws %u vertices; runs %u draws %u "
+                   "vertices, %u triangles in %u runs\n", psm[k], alt, d[0], nv[0], d[1], nv[1], nt[1], nr[1]);
+            CHECK("hudrun: the same draws' vertices, textures and palettes' colours as a triangle an op",
+                  nv[1] == nv[0] && sig[1] == sig[0] && d[1] == d[0] && nv[0] == 24 && nr[0] == 0);
+            CHECK("hudrun: the triangles in runs, fewer runs than triangles", nt[1] == 8 && nr[1] >= 1 && nr[1] < 8);
+        }
+    for (k = 0; k < 2; k++) { /* 0.0.230 (hrstate): the GS state moved by a register the draws do not read */
+        u32 d[3], nv[3], sig[3], nr[3], nt[3], j0 = kh1_pipes_hr_restate[0];
+        hr_run(0, 2, psm[k], &d[0], &nv[0], &sig[0], &nr[0], &nt[0]);
+        kh1_pipes_hrstate = 0;
+        hr_run(1, 2, psm[k], &d[1], &nv[1], &sig[1], &nr[1], &nt[1]);
+        kh1_pipes_hrstate = 1;
+        hr_run(1, 2, psm[k], &d[2], &nv[2], &sig[2], &nr[2], &nt[2]);
+        printf("cmdbuf_test: hrstate psm %02x: a triangle an op %u draws; hrstate=0 %u triangles in %u runs; hrstate=1 "
+               "%u in %u runs (%u joined after the state moved), %u draws\n", psm[k], d[0], nt[1], nr[1], nt[2], nr[2],
+               kh1_pipes_hr_restate[0] - j0, d[2]);
+        CHECK("hrstate: the same draws' vertices, textures and palettes' colours",
+              nv[2] == nv[0] && sig[2] == sig[0] && d[2] == d[0] && nv[1] == nv[0] && sig[1] == sig[0] && nv[0] == 24);
+        CHECK("hrstate: off, a run a triangle; on, the triangles joined", nr[1] == 8 && nt[2] == 8 && nr[2] < 8 &&
+              kh1_pipes_hr_restate[0] - j0 > 0);
+    }
+}
+
+/* 2026-11-27 (pipes.c grspan): the same quads, each loop a w_grec op of its own (kh1_pipes_grec_begin / _end around
+ * it, as dmawalk.c's w_grec): with grspan=1 a run is kept past its op and the next op's triangles join it; mid puts an
+ * untextured triangle outside the ops after the fourth loop (kh1_pipes_prim: a put that must come after the kept run).
+ * grec 0: no op (a triangle a recording op, the reference) */
+extern int kh1_pipes_grec_begin(int check);
+extern void kh1_pipes_grec_end(void);
+extern int kh1_pipes_grspan;
+extern u32 kh1_pipes_gr_runs, kh1_pipes_gr_prims, kh1_pipes_gr_span[4];
+static void gr_run2(int grec, int mid, int tex2, u32 psm, u32 *ndraw, u32 *nv, u32 *sig, u32 *nrun);
+static void gr_run(int grec, int mid, u32 psm, u32 *ndraw, u32 *nv, u32 *sig, u32 *nrun) {
+    gr_run2(grec, mid, 0, psm, ndraw, nv, sig, nrun);
+}
+static void gr_run2(int grec, int mid, int tex2, u32 psm, u32 *ndraw, u32 *nv, u32 *sig, u32 *nrun) {
+    static u32 pal_t[512], idx[64];
+    u32 i, l, r0 = kh1_pipes_gr_runs;
+    for (i = 0; i < 512; i++) pal_t[i] = 0x80000000u | (i * 13 & 0xFF) << 16 | (i ^ 0x5A) << 8 | (i * 29 & 0xFF);
+    for (i = 0; i < 64; i++) idx[i] = 0x76543210u ^ i * 0x11111111u;
+    kh1_gsmem_reset();
+    memset(img, 0, sizeof img);
+    env();
+    xupload(0x2900, 1, KH1_PSMCT32, 0, 0, 16, 16, pal_t, 256);
+    xupload(0x2A00, 2, psm, 0, 0, 16, 16, idx, 64);
+    xupload(0x2A40, 2, psm, 0, 0, 16, 16, idx, 64);
+    for (l = 0; l < 8; l++) {
+        int on = grec ? kh1_pipes_grec_begin(0) : 0;
+        if (l == 0) { /* (the state once: the loops after it draw in it) */
+            W(0x00, 0x15B, 0);
+            W(0x06, TEX16(0x2A00, 2, psm), TEX16_HI | 0x2900u << 5 | 1u << 29);
+            W(0x08, 5, 0);
+        } else {
+            W(0x00, 0x15B, 0);
+            if (tex2) /* (each loop another texture with the same CLUT loaded again: a glyph's TEX0) */
+                W(0x06, TEX16(l & 1 ? 0x2A40 : 0x2A00, 2, psm), TEX16_HI | 0x2900u << 5 | 1u << 29);
+        }
+        for (i = 0; i < 3; i++) {
+            W(0x03, (i & 1) * 256 | (i >> 1) * 256u << 16, 0);
+            W(0x01, 0x80808080, 0x3F800000);
+            W(0x04, x16((s32)((l >> 1) * 32 + (i & 1) * 16 + (l & 1) * 4)) | x16((s32)((i >> 1) * 16)) << 16, 0x10);
+        }
+        if (on) kh1_pipes_grec_end();
+        if (mid && l == 3) { /* an untextured triangle outside w_grec, then context 1's state again */
+            W(0x00, 0x003, 0);
+            for (i = 0; i < 3; i++) {
+                W(0x01, 0x40404040u + i, 0x3F800000);
+                W(0x04, x16((s32)(100 + i * 8)) | x16((s32)(100 + (i >> 1) * 8)) << 16, 0x10);
+            }
+        }
+    }
+    *nrun = kh1_pipes_gr_runs - r0;
+    do_replay = 2;
+    kh1_pipes_frame();
+    do_replay = 0;
+    *ndraw = *nv = 0;
+    *sig = 2166136261u;
+    for (i = 0; i < nxc; i++) {
+        const KH1Cmd *c = &xc[i];
+        if (c->kind != KH1_CMD_DRAW) continue;
+        ++*ndraw;
+        *nv += c->nv;
+        *sig = (*sig ^ (u32)(c->tslot + 1) ^ c->nv << 8) * 16777619u;
+        if (c->pslot >= 0) {
+            const KH1PalSlot *p = &kh1_pipes_palcache()->slot[c->pslot];
+            u32 k;
+            for (k = 0; k < p->n; k++) *sig = (*sig ^ p->col[k]) * 16777619u;
+        }
+    }
+}
+static void grspan(void) {
+    static const u32 psm[2] = { KH1_PSMT4, KH1_PSMT8 };
+    u32 k, mid;
+    for (k = 0; k < 2; k++)
+        for (mid = 0; mid < 2; mid++) {
+            u32 d[3], nv[3], sig[3], nr[3], j0;
+            gr_run(0, (int)mid, psm[k], &d[0], &nv[0], &sig[0], &nr[0]);
+            kh1_pipes_grspan = 0;
+            gr_run(1, (int)mid, psm[k], &d[1], &nv[1], &sig[1], &nr[1]);
+            kh1_pipes_grspan = 1;
+            j0 = kh1_pipes_gr_span[1];
+            gr_run(1, (int)mid, psm[k], &d[2], &nv[2], &sig[2], &nr[2]);
+            printf("cmdbuf_test: grspan psm %02x mid %u: no op %u draws %u vertices; grspan=0 %u runs, %u draws; "
+                   "grspan=1 %u runs (%u kept runs joined), %u draws\n", psm[k], mid, d[0], nv[0], nr[1], d[1], nr[2],
+                   kh1_pipes_gr_span[1] - j0, d[2]);
+            CHECK("grspan: the same draws' vertices, textures and palettes' colours, in the same order",
+                  nv[1] == nv[0] && sig[1] == sig[0] && nv[2] == nv[0] && sig[2] == sig[0] &&
+                  nv[0] == 24 + (mid ? 3 : 0));
+            CHECK("grspan: off, a run an op at least; on, the ops' triangles joined", nr[1] >= 8 && nr[2] < nr[1] &&
+                  kh1_pipes_gr_span[1] - j0 > 0);
+        }
+    for (k = 0; k < 2; k++) { /* 2026-11-27 (clutbound, grlook): two textures, one CLUT loaded again each loop */
+        extern int kh1_pipes_clutbound, kh1_pipes_grlook;
+        extern u32 kh1_pipes_cb_n[2], kh1_pipes_gl_n[2];
+        u32 d[3], nv[3], sig[3], nr[3], b0, g0;
+        gr_run2(0, 0, 1, psm[k], &d[0], &nv[0], &sig[0], &nr[0]);
+        kh1_pipes_clutbound = 0;
+        kh1_pipes_grlook = 0;
+        gr_run2(1, 0, 1, psm[k], &d[1], &nv[1], &sig[1], &nr[1]);
+        kh1_pipes_clutbound = 1;
+        kh1_pipes_grlook = 1;
+        b0 = kh1_pipes_cb_n[0];
+        g0 = kh1_pipes_gl_n[0];
+        gr_run2(1, 0, 1, psm[k], &d[2], &nv[2], &sig[2], &nr[2]);
+        printf("cmdbuf_test: clutbound psm %02x: no op %u draws %u vertices; off %u runs %u draws; on %u runs %u draws "
+               "(%u loads not put, %u joins after a lookup)\n", psm[k], d[0], nv[0], nr[1], d[1], nr[2], d[2],
+               kh1_pipes_cb_n[0] - b0, kh1_pipes_gl_n[0] - g0);
+        CHECK("clutbound / grlook: the same draws' vertices, textures and palettes' colours, in the same order",
+              nv[1] == nv[0] && sig[1] == sig[0] && nv[2] == nv[0] && sig[2] == sig[0] && nv[0] == 24);
+        CHECK("clutbound: the bound palette's loads not put", kh1_pipes_cb_n[0] - b0 > 0 && d[2] <= d[1]);
+    }
+}
+
 int main(void) {
     kh1_gs_reset();
     kh1_gsmem_reset();
@@ -1897,6 +2167,9 @@ int main(void) {
     bevel();
     passes();
     transfers();
+    palcycle();
+    hudrun();
+    grspan();
     upload_join();
     gxm();
     date();

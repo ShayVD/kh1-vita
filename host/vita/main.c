@@ -1847,6 +1847,57 @@ static int watchdog(SceSize args, void *argp) {
                 }
                 vlog("%s%s\n", line, any ? "" : " none");
             }
+            { /* 2026-11-27 (pendkeep=, vitagl.c pend_keep_target; docs/gs-clut-readback.md "pendkeep") */
+                extern int kh1_vita_pendkeep;
+                extern volatile u32 kh1_vita_pk_kept, kh1_vita_pk_put, kh1_vita_pk_flushes, kh1_vita_pk_quads,
+                    kh1_vita_pk_busy, kh1_vita_pk_not, kh1_vita_pk_scenes_off, kh1_vita_pk_checked, kh1_vita_pk_bad,
+                    kh1_vita_pk_paid, kh1_vita_pk_us, kh1_vita_pk_made;
+                u32 kept = kh1_vita_pk_kept, put = kh1_vita_pk_put, fl = kh1_vita_pk_flushes, qd = kh1_vita_pk_quads,
+                    busy = kh1_vita_pk_busy, no = kh1_vita_pk_not, off = kh1_vita_pk_scenes_off, paid = kh1_vita_pk_paid,
+                    us = kh1_vita_pk_us;
+                kh1_vita_pk_kept -= kept;
+                kh1_vita_pk_put -= put;
+                kh1_vita_pk_flushes -= fl;
+                kh1_vita_pk_quads -= qd;
+                kh1_vita_pk_busy -= busy;
+                kh1_vita_pk_not -= no;
+                kh1_vita_pk_scenes_off -= off;
+                kh1_vita_pk_paid -= paid;
+                kh1_vita_pk_us -= us;
+                vlog("kh1-vita: pendkeep=%d: %u blocks drawn from a kept copy with no CPU write, %u written into a copy, in %u "
+                     "flushes (%u quads, %u ms on the GPU thread); left to the path before: %u flushes no copy was free for, "
+                     "%u with a block not whole or outside, %u scenes that see their target; %u copies made so far, %u blocks "
+                     "written after all (the scene did not begin); check mode (pendkeep=2) so far: %u compared, %u differed\n",
+                     kh1_vita_pendkeep, kept, put, fl, qd, us / 1000, busy, no, off, kh1_vita_pk_made, paid,
+                     kh1_vita_pk_checked, kh1_vita_pk_bad);
+            }
+            { /* 2026-11-27 (pkmemo=, vitagl.c pk_replay; docs/gs-clut-readback.md "pkmemo") */
+                extern int kh1_vita_pkmemo;
+                extern volatile u32 kh1_vita_pkm_hits, kh1_vita_pkm_blocks, kh1_vita_pkm_kept, kh1_vita_pkm_diff,
+                    kh1_vita_pkm_gen, kh1_vita_pkm_checked, kh1_vita_pkm_bad, kh1_vita_pk_draw_us;
+                u32 h = kh1_vita_pkm_hits, b = kh1_vita_pkm_blocks, kp = kh1_vita_pkm_kept, df = kh1_vita_pkm_diff,
+                    gn = kh1_vita_pkm_gen, du = kh1_vita_pk_draw_us;
+                kh1_vita_pkm_hits -= h;
+                kh1_vita_pkm_blocks -= b;
+                kh1_vita_pkm_kept -= kp;
+                kh1_vita_pkm_diff -= df;
+                kh1_vita_pkm_gen -= gn;
+                kh1_vita_pk_draw_us -= du;
+                vlog("kh1-vita: pkmemo=%d: %u pendkeep flushes replayed (%u blocks with no per-block work), %u kept from "
+                     "the whole way; not replayed: %u other blocks or ids, %u a copy or the target changed; %u ms drawing "
+                     "pendkeep's quads; check mode (pkmemo=2) so far: %u blocks checked, %u not held by their copy\n",
+                     kh1_vita_pkmemo, h, b, kp, df, gn, du / 1000, kh1_vita_pkm_checked, kh1_vita_pkm_bad);
+            }
+            { /* 2026-11-29 (cmdbuf.c vb_clut_boundary; docs/gs-clut-readback.md "Joins across palette changes") */
+                static u32 q0[4];
+                u32 q[4], k;
+                for (k = 0; k < 4; k++) {
+                    q[k] = kh1_cmd_natvb_clut[KH1_NATVB_CLUT_PAL_COMPAT + k] - q0[k];
+                    q0[k] = kh1_cmd_natvb_clut[KH1_NATVB_CLUT_PAL_COMPAT + k];
+                }
+                vlog("kh1-vita: paljoin census: %u native draws kept apart by a palette change alone (%u of them 4-bit, "
+                     "%u bilinear, %u sharing matrix slots with the draw before)\n", q[0], q[1], q[2], q[3]);
+            }
             /* the rest of the 2 s (less the vblank wait) is the game and the GS model's chain walk */
             vlog("kh1-vita: cpu: %u ms recording, %u ms the frame's commands (the submit in it), %u ms present; "
                  "slowest frame %u.%u ms\n", (us_record - rec0) / 1000, (us_frame - frame0) / 1000,

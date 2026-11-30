@@ -57,6 +57,7 @@ static s32 gs_vx0, gs_vw = 8192; /* session 93: the view the scissor rule reads 
 void kh1_gs_reset(void) {
     memset(&gs, 0, sizeof gs);
     kh1_gs_gen++;
+    kh1_gs_gen_reg = 0x101;
     gs.prmodecont.lo = 1;
     gs_q = 0x3F800000;
     gs_xshift = 0;
@@ -74,7 +75,10 @@ void kh1_gs_xstretch(s32 x0, s32 w, u32 what) {
     gs_sx0 = x0;
     gs_sw = what ? w : 0;
     gs_swhat = what;
-    if (kh1_gs_ustretch_of() != u0) kh1_gs_gen++; /* (the recorder's state op carries it: pipes.c prim_state) */
+    if (kh1_gs_ustretch_of() != u0) { /* (the recorder's state op carries it: pipes.c prim_state) */
+        kh1_gs_gen++;
+        kh1_gs_gen_reg = 0x100;
+    }
 }
 
 s32 kh1_gs_ustretch_of(void) { return gs_sw && gs_swhat & KH1_FS_U ? gs_sw : 0; }
@@ -162,13 +166,21 @@ static void ck_put(u32 kind, const u32 *a, u32 na, const KH1GsVert *v, u32 nv, s
     for (i = 0; i < nv; i++) ck_log[ck_n].v[i] = v[i];
     ck_log[ck_n++].r = r;
 }
+extern u32 (*kh1_vu1_clock)(void);
+extern u32 kh1_gs_kick_prof;
+u32 kh1_gs_tex0_us, kh1_gs_sprm_us; /* (grecprof: TEX0's GS memory side; the sprite models) */
 static void g_tex0(u32 lo, u32 hi) {
     u32 a[2];
     s32 r;
     a[0] = lo;
     a[1] = hi;
     if (ck && ck_shadow(1, a, 2, 0, 0, &r)) return;
-    kh1_gsmem_tex0(lo, hi);
+    if (kh1_gs_kick_prof) { /* (2026-11-26, grecprof: TEX0's GS memory side, the CLUT loads) */
+        u32 t = kh1_vu1_clock();
+        kh1_gsmem_tex0(lo, hi);
+        kh1_gs_tex0_us += (kh1_vu1_clock() - t) * kh1_gs_kick_prof;
+    } else
+        kh1_gsmem_tex0(lo, hi);
     if (ck) ck_put(1, a, 2, 0, 0, 0);
 }
 static u32 g_target(u32 lo, u32 hi) {
@@ -205,7 +217,12 @@ static int g_spr(KH1GsSprite *s, int flat) {
         a[5] = s->rgba; a[6] = s->z; a[7] = s->tex0_lo; a[8] = s->tex0_hi;
         if (ck_shadow(4 + (u32)flat, a, 9, 0, 0, &r)) return r;
     }
-    r = flat ? kh1_gsmem_flat_sprite(s) : kh1_gsmem_sprite(s);
+    if (kh1_gs_kick_prof) {
+        u32 t = kh1_vu1_clock();
+        r = flat ? kh1_gsmem_flat_sprite(s) : kh1_gsmem_sprite(s);
+        kh1_gs_sprm_us += (kh1_vu1_clock() - t) * kh1_gs_kick_prof;
+    } else
+        r = flat ? kh1_gsmem_flat_sprite(s) : kh1_gsmem_sprite(s);
     if (ck) ck_put(4 + (u32)flat, a, 9, 0, 0, r);
     return r;
 }
@@ -422,13 +439,24 @@ static void gs_kick(int draw, u32 xy, u32 z, u32 f) {
 }
 
 u32 kh1_gs_gen;
+/* 0.0.230 (hudrun's diagnosis, pipes.c): the register whose write moved kh1_gs_gen last (0x100 the stretch, 0x101 a
+ * reset) and its value before and after */
+u32 kh1_gs_gen_reg, kh1_gs_gen_old[2], kh1_gs_gen_new[2];
+static u32 wreg;
 
 static void set(KH1GsReg *r, u32 lo, u32 hi) {
     if (r->lo == lo && r->hi == hi && cur != ~0u && !view_moved) {
         relook = 1;
         return;
     }
-    if (r->lo != lo || r->hi != hi) kh1_gs_gen++;
+    if (r->lo != lo || r->hi != hi) {
+        kh1_gs_gen++;
+        kh1_gs_gen_reg = wreg;
+        kh1_gs_gen_old[0] = r->lo;
+        kh1_gs_gen_old[1] = r->hi;
+        kh1_gs_gen_new[0] = lo;
+        kh1_gs_gen_new[1] = hi;
+    }
     r->lo = lo;
     r->hi = hi;
     cur = ~0u;
@@ -436,6 +464,7 @@ static void set(KH1GsReg *r, u32 lo, u32 hi) {
 
 void kh1_gs_write(u32 reg, u32 lo, u32 hi) {
     KH1GsContext *c = &gs.ctx[reg & 1];
+    wreg = reg;
     switch (reg) {
     case 0x00: set(&gs.prim, lo & 0x7FF, 0); gs.nvert = 0; nsv = 0; return;
     case 0x01: gs.rgbaq.lo = lo; gs.rgbaq.hi = hi; return;

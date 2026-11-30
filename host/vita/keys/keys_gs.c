@@ -214,6 +214,18 @@
  *                             primitives put to the recorder as runs in one draw state (pipes.c's run hooks, as
  *                             pppgpu's), the same GS model writes; 2 the check mode (each joined primitive's state and
  *                             chunk made again and compared) (host/null/dmawalk.c w_grec; docs/gs-conv-worker.md)
+ *       grspan=0              2026-11-27: each w_grec op's open run put at its op's end (as before); 1, the default:
+ *                             kept until the next w_grec op's primitives join it or anything else is put (gsqueue.c
+ *                             kh1_recq_before), and hrstate's join after a state move in w_grec's runs too (pipes.c;
+ *                             the `grspan=` line; docs/gs-worker-ops.md "w_grec's runs across its ops")
+ *       clutbound=0           2026-11-27: every CLUT load that is not left out put to the recorder (as before); 1, the
+ *                             default: a load whose palette is the one bound already, nothing filled, its entries in
+ *                             no drawn page, not put (it only broke the batch); 2 the check mode (put, counted)
+ *       grlook=0              2026-11-27: hrstate in w_grec's runs only with no lookup waiting (as 0.0.233); 1, the
+ *                             default: also after a lookup that put nothing (the run's texture and palette unchanged)
+ *       grecprof=1            2026-11-26, measuring: w_grec's parts timed (as pppprof=1's for w_ppp) and its ops'
+ *                             words hashed to count the ops seen before; a `grecprof=1:` line a window (0 the default;
+ *                             docs/gs-worker-ops.md "w_grec's parts")
  *       fasthalf=0            2026-11-12: the fast fragment form all in float (as before); 1, the default: its colour
  *                             registers half4 (FP16), coordinates, alpha-test steps and divides float (shadergen.c)
  *       snapsrc=0            stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
@@ -276,6 +288,18 @@
  *                             read qword by qword (as before); 1, the default: a loop at a time (gsregs.c
  *                             kh1_gs_packed_quad); 2 the check mode: each loop also read qword by qword and compared
  *                             (the `hudquad` line's counts)
+ *       palcycle=0            0.0.227 (docs/gs-worker-ops.md "The palette cycle"): every CLUT load put (as before); 1,
+ *                             the default: a load that would repeat the HUD's load-then-rebind cycle with nothing
+ *                             changed is left out (pipes.c); 2 the check mode: done in full and the lookup after it
+ *                             compared (the `palcycle` line's counts)
+ *       hudrun=0              0.0.228 (docs/gs-worker-ops.md "The HUD's triangles in runs"): a recording op for each
+ *                             of the HUD quads' triangles (as before); 1, the default: the triangles drawn in one state
+ *                             one op (pppgpu's runs, dmawalk.c); 2 the check mode: each joining triangle also through
+ *                             prim_state and its chunk made again (the `hudrun` line's counts)
+ *       hrstate=0             0.0.230 (docs/gs-worker-ops.md "0.0.230: the GS state inside a HUD run"): a HUD
+ *                             triangle whose run's GS state moved opens a new run (as before); 1, the default: it joins
+ *                             the run when prim_state puts nothing and looks nothing up (pipes.c; the `hudrun's breaks`
+ *                             line's counts)
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -304,6 +328,12 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "snapoff") == 0) { extern int kh1_pipes_snapoff; kh1_pipes_snapoff = atoi(v); } /* #329 */
     else if (strcmp(line, "natgsdirect") == 0) kh1_dma_natgsdirect = atoi(v); /* #324 (dmawalk.c pm_*) */
     else if (strcmp(line, "gifrec") == 0) kh1_dma_gifrec = atoi(v); /* #325 (dmawalk.c w_grec) */
+    else if (strcmp(line, "grecprof") == 0) { /* 2026-11-26 (dmawalk.c w_grec's parts) */
+        extern int kh1_dma_grecprof;
+        extern void (*kh1_dma_grecprof_pipes)(int in, u32 *out);
+        kh1_dma_grecprof = atoi(v) != 0;
+        kh1_dma_grecprof_pipes = kh1_dma_grecprof ? kh1_pipes_pppprof : 0;
+    }
     else if (strcmp(line, "snap2") == 0) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(v); } /* 2026-11-14, item B: two frame copies */
     else if (strcmp(line, "fasthalf") == 0) { extern int kh1_shader_half; kh1_shader_half = atoi(v) ? 1 : 0; } /* 2026-11-12, shadergen.c */
     else if (strcmp(line, "natcull") == 0) kh1_pipes_nat_cull = (u32)atoi(v);
@@ -325,6 +355,12 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "shcopyone") == 0) kh1_cmd_shcopy_one = atoi(v); /* 2026-11-24: cmdbuf.h shcopy */
     else if (strcmp(line, "hudskip") == 0) { extern int kh1_dma_hudskip; kh1_dma_hudskip = atoi(v); } /* 2026-11-25 */
     else if (strcmp(line, "hudquad") == 0) { extern int kh1_dma_hudquad; kh1_dma_hudquad = atoi(v); } /* 2026-11-25 */
+    else if (strcmp(line, "hudrun") == 0) { extern int kh1_dma_hudrun; kh1_dma_hudrun = atoi(v); } /* 0.0.228 */
+    else if (strcmp(line, "hrstate") == 0) { extern int kh1_pipes_hrstate; kh1_pipes_hrstate = atoi(v); } /* 0.0.230 */
+    else if (strcmp(line, "grspan") == 0) { extern int kh1_pipes_grspan; kh1_pipes_grspan = atoi(v); } /* 2026-11-27 */
+    else if (strcmp(line, "clutbound") == 0) { extern int kh1_pipes_clutbound; kh1_pipes_clutbound = atoi(v); } /* 2026-11-27 */
+    else if (strcmp(line, "grlook") == 0) { extern int kh1_pipes_grlook; kh1_pipes_grlook = atoi(v); } /* 2026-11-27 */
+    else if (strcmp(line, "palcycle") == 0) { extern int kh1_pipes_palcycle; kh1_pipes_palcycle = atoi(v); } /* 0.0.227 */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
     else if (strcmp(line, "natvb") == 0) kh1_natvb = atoi(v);
     else if (strcmp(line, "natvb12") == 0) kh1_natvb12 = atoi(v); /* 0.0.42 */
@@ -819,6 +855,55 @@ void kh1_keys_gs_log_window(int part) {
             h0[1] = kh1_dma_hudskip_n[1];
             h0[2] = kh1_dma_hudskip_n[2];
         }
+        { /* 0.0.228 (dmawalk.c hudrun): the HUD quads' triangles in pppgpu's runs */
+            extern int kh1_dma_hudrun;
+            extern u32 kh1_dma_hr_blocks, kh1_dma_hr_loops, kh1_dma_hr_refused, kh1_dma_hr_runs, kh1_dma_hr_tris,
+                kh1_dma_hr_chk[3];
+            extern u32 kh1_pipes_hr_why[6];
+            static u32 r0[8], w0[6];
+            vlog("kh1-vita: hudrun=%d: %u HUD triangles in %u recording ops (%u blocks, %u loops; %u blocks refused a "
+                 "run); check mode: %u triangles joined compared, %u put or looked up, %u not the same bytes; a run "
+                 "opened by: no run %u, PRIM %u, GS state %u, lookup %u, objtex %u, full %u\n",
+                 kh1_dma_hudrun, kh1_dma_hr_tris - r0[0], kh1_dma_hr_runs - r0[1], kh1_dma_hr_blocks - r0[2],
+                 kh1_dma_hr_loops - r0[3], kh1_dma_hr_refused - r0[4], kh1_dma_hr_chk[0] - r0[5],
+                 kh1_dma_hr_chk[1] - r0[6], kh1_dma_hr_chk[2] - r0[7], kh1_pipes_hr_why[0] - w0[0],
+                 kh1_pipes_hr_why[1] - w0[1], kh1_pipes_hr_why[2] - w0[2], kh1_pipes_hr_why[3] - w0[3],
+                 kh1_pipes_hr_why[4] - w0[4], kh1_pipes_hr_why[5] - w0[5]);
+            memcpy(w0, kh1_pipes_hr_why, sizeof w0);
+            { /* 0.0.230: which register's write moved the GS state between a run's triangles, the no-run opens in a loop
+               * with the loop before's A+D, the runs closed by a HUD CLUT load's put */
+                extern u32 kh1_pipes_hr_reg[0x102], kh1_pipes_hr_smp[6], kh1_pipes_hr_norun2, kh1_pipes_hr_clut_close,
+                    kh1_pipes_hr_restate[2];
+                extern int kh1_pipes_hrstate;
+                static u32 g0[0x102], n0[4];
+                char b[160];
+                u32 i, k = 0;
+                b[0] = 0;
+                for (i = 0; i < 0x102 && k < 140; i++)
+                    if (kh1_pipes_hr_reg[i] != g0[i])
+                        k += (u32)snprintf(b + k, sizeof b - k, " %02x:%u", i, kh1_pipes_hr_reg[i] - g0[i]);
+                vlog("kh1-vita: hudrun's breaks: GS state moved by register (hex:count)%s; the last: register %02x "
+                     "%08x %08x -> %08x %08x (loop kind %u); no run in a loop with the loop before's A+D %u; runs a HUD "
+                     "CLUT load closed %u; hrstate=%d: %u joined after the state moved, %u where prim_state put\n",
+                     k ? b : " none", kh1_pipes_hr_smp[0], kh1_pipes_hr_smp[1], kh1_pipes_hr_smp[2],
+                     kh1_pipes_hr_smp[3], kh1_pipes_hr_smp[4], kh1_pipes_hr_smp[5], kh1_pipes_hr_norun2 - n0[0],
+                     kh1_pipes_hr_clut_close - n0[1], kh1_pipes_hrstate, kh1_pipes_hr_restate[0] - n0[2],
+                     kh1_pipes_hr_restate[1] - n0[3]);
+                memcpy(g0, kh1_pipes_hr_reg, sizeof g0);
+                n0[0] = kh1_pipes_hr_norun2;
+                n0[1] = kh1_pipes_hr_clut_close;
+                n0[2] = kh1_pipes_hr_restate[0];
+                n0[3] = kh1_pipes_hr_restate[1];
+            }
+            r0[0] = kh1_dma_hr_tris;
+            r0[1] = kh1_dma_hr_runs;
+            r0[2] = kh1_dma_hr_blocks;
+            r0[3] = kh1_dma_hr_loops;
+            r0[4] = kh1_dma_hr_refused;
+            r0[5] = kh1_dma_hr_chk[0];
+            r0[6] = kh1_dma_hr_chk[1];
+            r0[7] = kh1_dma_hr_chk[2];
+        }
         { /* 2026-11-25 (dmawalk.c hudquad, gsregs.c kh1_gs_packed_quad): the HUD's quad loops a loop at a time */
             extern int kh1_dma_hudquad;
             extern u32 kh1_gs_hq_loops, kh1_gs_hq_slow, kh1_gs_hq_look[2], kh1_gs_hq_same, kh1_gs_hq_chk_n, kh1_gs_hq_chk_bad;
@@ -835,6 +920,28 @@ void kh1_keys_gs_log_window(int part) {
             q0[4] = kh1_gs_hq_same;
             q0[5] = kh1_gs_hq_chk_n;
             q0[6] = kh1_gs_hq_chk_bad;
+        }
+        { /* 0.0.227 (pipes.c palcycle): the palette cycle's loads left out */
+            extern int kh1_pipes_palcycle;
+            extern u32 kh1_pipes_pc_n[3], kh1_pipes_pc_miss[7];
+            static u32 n0[3], m0[7];
+            u32 n[3], m[7], i;
+            for (i = 0; i < 3; i++) n[i] = kh1_pipes_pc_n[i] - n0[i], n0[i] = kh1_pipes_pc_n[i];
+            for (i = 0; i < 7; i++) m[i] = kh1_pipes_pc_miss[i] - m0[i], m0[i] = kh1_pipes_pc_miss[i];
+            vlog("kh1-vita: palcycle=%d: %u CLUT loads left out (a load-then-rebind cycle again, nothing changed); check "
+                 "mode: %u done in full, %u of them not the same; missed by TEXA %u, ring %u, palette use %u, palette "
+                 "frame %u, slot %u, oc_ok %u, key %u\n", kh1_pipes_palcycle, n[0], n[1], n[2], m[0], m[1], m[2], m[3],
+                 m[4], m[5], m[6]);
+            { /* (a sample of the HUD's rebinds: what the loaded slot and the draw's palette were) */
+                extern u32 kh1_pipes_pc_smp[7];
+                if (kh1_pipes_pc_smp[6]) {
+                    vlog("kh1-vita: palcycle sample: a HUD draw's palette rebound: TEX0 %08x %08x, the loaded slot %u "
+                         "entries, the draw's %u, pal_known %d, same colours %u\n", kh1_pipes_pc_smp[0],
+                         kh1_pipes_pc_smp[1], kh1_pipes_pc_smp[2], kh1_pipes_pc_smp[3], (int)(s16)kh1_pipes_pc_smp[4],
+                         kh1_pipes_pc_smp[5]);
+                    kh1_pipes_pc_smp[6] = 0;
+                }
+            }
         }
         { /* 0.0.226 (pipes.c tl_why, rp_why): what armed the lookups in the HUD's quad loops, and why their CLUT loads were
            * not repeats; [0] a quad's first loops, [1] loops with the same A+D as the one before */
@@ -1001,6 +1108,83 @@ void kh1_keys_gs_log_window(int part) {
             p0[0] = kh1_pipes_gr_prims;
             p0[1] = kh1_pipes_gr_runs;
             memcpy(c0, kh1_pipes_gr_chk, sizeof c0);
+        }
+        { /* 2026-11-27 (dmawalk.c w_nmap): its records' time by kind, 1 op in 8 timed */
+            extern u32 kh1_dma_nm_us[3][4];
+            static u32 m0[3][4];
+            u32 m[3][4], k, i;
+            for (k = 0; k < 3; k++)
+                for (i = 0; i < 4; i++) { m[k][i] = kh1_dma_nm_us[k][i] - m0[k][i]; m0[k][i] = kh1_dma_nm_us[k][i]; }
+            vlog("kh1-vita: w_nmap's parts (1 op in 8, x8): the map's DIRECT words %u ms (%u records sampled; CLUT loads %u, "
+                 "lookups %u), payloads %u ms (%u; CLUT loads %u, lookups %u), rows %u ms (%u)\n", m[0][0] / 1000, m[0][1],
+                 m[0][2] / 1000, m[0][3] / 1000, m[1][0] / 1000, m[1][1], m[1][2] / 1000, m[1][3] / 1000, m[2][0] / 1000,
+                 m[2][1]);
+        }
+        { /* 2026-11-27 (pipes.c kh1_pipes_clop): the CLUT loads by op, what the put ones bound, and the dead puts */
+            extern u32 kh1_pipes_clop[4][8];
+            static u32 c0[4][8];
+            static const char *nm[4] = { "other", "w_grec", "w_ppp", "w_block" };
+            char b[1024];
+            int o = 0, k, i;
+            for (k = 0; k < 4; k++) {
+                u32 c[8];
+                for (i = 0; i < 8; i++) { c[i] = kh1_pipes_clop[k][i] - c0[k][i]; c0[k][i] = kh1_pipes_clop[k][i]; }
+                o += snprintf(b + o, sizeof b - (u32)o, "%s %s %u loads, %u left out, put: %u bound already, %u another "
+                              "kept, %u filled, %u none; %u right after a CLUT put; %u ms", k ? ";" : "", nm[k], c[0],
+                              c[1], c[2], c[3], c[4], c[5], c[6], c[7] / 1000);
+                if (o >= (int)sizeof b) o = (int)sizeof b - 1;
+            }
+            vlog("kh1-vita: CLUT loads by op:%s\n", b);
+        }
+        { /* 2026-11-27 (clutbound=, grlook=, pipes.c) */
+            extern int kh1_pipes_clutbound, kh1_pipes_grlook;
+            extern u32 kh1_pipes_cb_n[2], kh1_pipes_gl_n[2];
+            static u32 b0[2], l0[2];
+            vlog("kh1-vita: clutbound=%d: %u CLUT loads of the palette bound already not put (check mode: %u); grlook=%d: "
+                 "%u w_grec primitives joined after a lookup that put nothing, %u looks that put\n", kh1_pipes_clutbound,
+                 kh1_pipes_cb_n[0] - b0[0], kh1_pipes_cb_n[1] - b0[1], kh1_pipes_grlook, kh1_pipes_gl_n[0] - l0[0],
+                 kh1_pipes_gl_n[1] - l0[1]);
+            memcpy(b0, kh1_pipes_cb_n, sizeof b0);
+            memcpy(l0, kh1_pipes_gl_n, sizeof l0);
+        }
+        { /* 2026-11-27 (grspan=, pipes.c): w_grec's runs kept past their op, and why its primitives opened runs */
+            extern int kh1_pipes_grspan;
+            extern u32 kh1_pipes_gr_why[6], kh1_pipes_gr_span[4];
+            static u32 w0[6], s0[4];
+            vlog("kh1-vita: grspan=%d: %u runs kept past their op, %u of them joined by the next op; hrstate in w_grec: "
+                 "%u joined after the state moved, %u where prim_state put; a w_grec primitive's new run by (no run, "
+                 "PRIM / n, generation, lookup, objtex, full) %u %u %u %u %u %u\n", kh1_pipes_grspan,
+                 kh1_pipes_gr_span[0] - s0[0], kh1_pipes_gr_span[1] - s0[1], kh1_pipes_gr_span[2] - s0[2],
+                 kh1_pipes_gr_span[3] - s0[3], kh1_pipes_gr_why[0] - w0[0], kh1_pipes_gr_why[1] - w0[1],
+                 kh1_pipes_gr_why[2] - w0[2], kh1_pipes_gr_why[3] - w0[3], kh1_pipes_gr_why[4] - w0[4],
+                 kh1_pipes_gr_why[5] - w0[5]);
+            memcpy(w0, kh1_pipes_gr_why, sizeof w0);
+            memcpy(s0, kh1_pipes_gr_span, sizeof s0);
+        }
+        { /* 2026-11-26 (grecprof=1, dmawalk.c w_grec): its parts, and the ops whose words came before */
+            extern int kh1_dma_grecprof;
+            extern u32 kh1_dma_grecprof_us[KH1_PPPPROF_N], kh1_dma_grecprof_n[6];
+            static u32 u0[KH1_PPPPROF_N], n0[6];
+            u32 u[KH1_PPPPROF_N], c[6], i;
+            for (i = 0; i < KH1_PPPPROF_N; i++) { u[i] = (kh1_dma_grecprof_us[i] - u0[i]) / 1000; u0[i] = kh1_dma_grecprof_us[i]; }
+            for (i = 0; i < 6; i++) { c[i] = kh1_dma_grecprof_n[i] - n0[i]; n0[i] = kh1_dma_grecprof_n[i]; }
+            if (kh1_dma_grecprof)
+                vlog("kh1-vita: grecprof=1: w_grec %u ms (%u ops, %u K qwords; %u ops seen before, %u K qwords; %u the "
+                     "same sender's last): start %u, registers %u, bulk vertices %u (%u vertices), uploads %u; in the "
+                     "recorder's hooks: draw state %u, conversion and put %u; of all: texture lookups %u, CLUT loads %u, "
+                     "gsconv %u\n", u[KH1_PPPPROF_ALL], c[0], c[1] / 1000, c[3], c[4] / 1000, c[5],
+                     u[KH1_PPPPROF_REC], u[KH1_PPPPROF_REGS], u[KH1_PPPPROF_VERTS], c[2], u[KH1_PPPPROF_IMAGE],
+                     u[KH1_PPPPROF_STATE], u[KH1_PPPPROF_EMIT], u[KH1_PPPPROF_TEX], u[KH1_PPPPROF_CLUT],
+                     u[KH1_PPPPROF_CONV]);
+            {
+                extern u32 kh1_dma_grecprof_gs[4];
+                static u32 q0[4];
+                u32 q[4];
+                for (i = 0; i < 4; i++) { q[i] = (kh1_dma_grecprof_gs[i] - q0[i]) / 1000; q0[i] = kh1_dma_grecprof_gs[i]; }
+                if (kh1_dma_grecprof)
+                    vlog("kh1-vita: grecprof=1: the GS model's parts in w_grec: primitive hook %u ms, GS memory's draw "
+                         "marks %u, sprite models %u, TEX0's GS memory side %u\n", q[0], q[1], q[2], q[3]);
+            }
         }
         break;
     case 19:

@@ -449,6 +449,13 @@ enum {
     KH1_NATVB_CLUT_SINGLE,
     KH1_NATVB_CLUT_REDUNDANT,
     KH1_NATVB_CLUT_STATE_COMPAT,
+    /* 2026-11-29 (docs/gs-clut-readback.md "Joins across palette changes"): a changed slot after a single no-op CLUT
+     * command whose draws pass every vb_join state check but the palette's; of them, a 4-bit texture, bilinear, and
+     * sharing matrix slots with the draw before (home below its matrices' end) */
+    KH1_NATVB_CLUT_PAL_COMPAT,
+    KH1_NATVB_CLUT_PAL_P4,
+    KH1_NATVB_CLUT_PAL_LINEAR,
+    KH1_NATVB_CLUT_PAL_SHARED,
     KH1_NATVB_CLUT_COUNT
 };
 extern u32 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_COUNT];
