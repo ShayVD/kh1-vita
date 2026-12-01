@@ -763,7 +763,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "feat/autopilot-phase7-batches80-81",
       "commit": "ec98d79b",
       "pr": 365,
-      "merged_at": null
+      "merged_at": "2026-11-27T09:03:57Z"
     }
   ]
 }
