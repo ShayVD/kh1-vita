@@ -1670,8 +1670,12 @@ static struct {
     f32 sc[4];
     u8 state, cl, wl; /* state 1 planned, 2 refused (the walk's from then on) */
     u8 prog;          /* 4 P4 (the far meshes: P0's form, double-sided), 2 P2 (fogged objects: the map form, P0's cull) */
+    u8 sgn;           /* (#317) a signed colour byte >= 0x80: the map shader cannot scale it (nm_sgn) */
+    u8 nvar;          /* (#317, natfarkey) the plan's stubs built so far, one set a key (the one drawn is f, sc, stub0) */
     u32 used;         /* (#290) nf_clock at its last send */
+    struct { f32 sc[4]; u32 f, stub0, used; } var[4]; /* (#317) each key's stubs (kept: a draw may still read them) */
 } nf_tab[NF_BLOCKS];
+#define NF_VARS 4u
 /* #290: natfar's calls so far; a plan not sent for NF_IDLE calls gives its place to a new block when the table is full
  * (its stubs stay in the reserve until the room's reset) */
 #define NF_IDLE 512u
@@ -1792,7 +1796,7 @@ static int nf_clip_mode(void) {
         done = 1;
         if (getenv("KH1_HOST_NATFARCLIP")) kh1_natfar_clip = atoi(getenv("KH1_HOST_NATFARCLIP"));
         m = kh1_natfar_clip;
-        if (kh1_natfar >= 2) atexit(nf_clip_report);
+        if (kh1_natfar >= 2 && kh1_host_frame) atexit(nf_clip_report); /* (#317: not natmap_test's, its last line PASS) */
     }
 #endif
     if (kh1_natfar == 3) m = 0;
@@ -1845,15 +1849,118 @@ static int nf_check(u32 k, const u32 *data, u32 qwc, const f32 *sc) {
     }
     return 1;
 }
+/* #317 (natfarkey; 1 the default, 0 as before; host KH1_HOST_NATFARKEY): a planned block whose key changed (the F and
+ * colour scale baked into its stubs: P4's I and vf31, raset's owed state; P2's vf27 / C2's scale) was walked, "key" in
+ * natfar's line.  Now it is planned again at the call: a P2 block is built with scale 1 and the chain's scale handed over
+ * with each draw, as natmapsc does for the map's P2 (kh1_vu1_map_sc; not a block with a negative signed colour under a
+ * scale not 1, nm_sgn, nor a scale the shader would not give nd0_vert_c's bytes for, nm_sc_k); any other block's words,
+ * unchanged (nm_hash whole, the same DIRECTs and batches in the same order), are read again and its batches laid out once
+ * more in the reserve with the new key baked in.  A block keeps NF_VARS such sets, a key seen before drawn from its set;
+ * the oldest set gives its place, its stubs staying in the reserve until the room's reset (a draw may still read them).
+ * A block whose words changed is the walk's from then on (refused, r_changed), a reserve too full for a new set walks
+ * that call (refused, r_gpu).  2: the re-plan alone, P2's scale baked in as with 0.  Counts kh1_natfar_key_n: sets built,
+ * sets drawn again, P2 draws scaled by the shader, P2 calls baked for a signed colour, re-plans refused for changed
+ * words, for the reserve full */
+int kh1_natfar_key = 1;
+u32 kh1_natfar_key_n[6];
+#ifndef KH1_VITA
+static void nf_key_report(void) {
+    int printf(const char *, ...);
+    const u32 *n = kh1_natfar_key_n;
+    printf("kh1-host: natfarkey=%d: blocks planned again for a new key %u, drawn from a key's plan kept %u; P2 draws scaled "
+           "by the shader %u, baked for a signed colour %u; re-plans refused: words changed %u, reserve full %u; key "
+           "changed walked %u\n", kh1_natfar_key, n[0], n[1], n[2], n[3], n[4], n[5], kh1_natfar_stats.key);
+}
+#endif
+static int nf_key_mode(void) {
+#ifndef KH1_VITA
+    static int done;
+    if (!done) {
+        char *getenv(const char *);
+        int atoi(const char *);
+        int atexit(void (*)(void));
+        done = 1;
+        if (getenv("KH1_HOST_NATFARKEY")) kh1_natfar_key = atoi(getenv("KH1_HOST_NATFARKEY"));
+        if (kh1_host_frame) atexit(nf_key_report); /* (the host's; natmap_test has none) */
+    }
+#endif
+    return kh1_natfar_key;
+}
+/* the key the block's stubs must have now (bsc, bf baked in); the scale the shader applies (nm_sc_k's answer), -1 none */
+static int nf_bake(int prog, int sgn, const f32 *sc, u32 f, f32 *bsc, u32 *bf) {
+    int k;
+    if (prog == 2 && kh1_natfar_key == 1 && kh1_natmap_sc && (k = nm_sc_k(sc)) >= 0 && !(k && sgn)) {
+        memcpy(bsc, nm_one, 16);
+        *bf = f;
+        return k;
+    }
+    memcpy(bsc, sc, 16);
+    *bf = f;
+    return -1;
+}
+/* (#317) plan k drawn with the key bsc / bf from now on: its set for that key, or a new one read from the block's words;
+ * 0 when the block is refused (counted) */
+static int nf_replan(u32 k, const u32 *data, u32 qwc, int prog, const f32 *bsc, u32 bf) {
+    KH1NatFarStats *st = &kh1_natfar_stats;
+    u32 v, i, s0, old = nf_tab[k].stub0;
+    for (v = 0; v < nf_tab[k].nvar; v++)
+        if (nf_tab[k].var[v].f == bf && !memcmp(nf_tab[k].var[v].sc, bsc, sizeof nf_tab[k].var[v].sc)) break;
+    if (v < nf_tab[k].nvar) {
+        s0 = nf_tab[k].var[v].stub0;
+        kh1_natfar_key_n[1]++;
+    } else {
+        int r, same;
+        same = nm_hash(data, qwc) == nf_tab[k].hash;
+        if (same) {
+            nm_far = 1;
+            nm_dbl = prog == 4;
+            nf_ntmp = 0;
+            r = kh1_natmap_cell(data, qwc, 0, &sh_cell);
+            nm_far = nm_dbl = 0;
+            same = r == KH1_NATMAP_OK && sh_cell.nb == nf_tab[k].nstub && nf_ntmp == nf_tab[k].nitem;
+            for (i = 0; same && i < nf_ntmp; i++)
+                same = nf_tmp[i].p == nf_item[k][i].p && (nf_tmp[i].p ? nf_tmp[i].n : old + nf_tmp[i].n) == nf_item[k][i].n;
+        }
+        if (!same) { /* (its words changed: the walk's from now on) */
+            nf_tab[k].state = 2;
+            st->refused++;
+            st->r_changed++;
+            kh1_natfar_key_n[4]++;
+            return 0;
+        }
+        if (!nf_gpu(&sh_cell, bsc, bf, &s0, prog == 2, 0)) { /* (the positions are the plan's: natfarclip's copy kept) */
+            st->refused++;
+            st->r_gpu++;
+            kh1_natfar_key_n[5]++;
+            return 0;
+        }
+        if (nf_tab[k].nvar < NF_VARS) v = nf_tab[k].nvar++;
+        else
+            for (v = 0, i = 1; i < NF_VARS; i++)
+                if (nf_clock - nf_tab[k].var[i].used > nf_clock - nf_tab[k].var[v].used) v = i;
+        memcpy(nf_tab[k].var[v].sc, bsc, sizeof nf_tab[k].var[v].sc);
+        nf_tab[k].var[v].f = bf;
+        nf_tab[k].var[v].stub0 = s0;
+        kh1_natfar_key_n[0]++;
+    }
+    nf_tab[k].var[v].used = nf_clock;
+    for (i = 0; i < nf_tab[k].nitem; i++)
+        if (!nf_item[k][i].p) nf_item[k][i].n = nf_item[k][i].n - old + s0;
+    nf_tab[k].stub0 = s0;
+    nf_tab[k].f = bf;
+    memcpy(nf_tab[k].sc, bsc, sizeof nf_tab[k].sc);
+    return 1;
+}
 int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct)(void *ctx, const u32 *q, u32 n),
                      void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl) {
     KH1NatFarStats *st = &kh1_natfar_stats;
     static const u32 (*run[1024])[4];
     static u32 rtw[1024];
-    f32 sc[4];
-    u32 f, i, k, nrun = 0, seq;
-    int prog;
+    f32 sc[4], bsc[4];
+    u32 f, bf, i, k, nrun = 0, seq;
+    int prog, sck, km;
     if (!kh1_natfar || kh1_natmap < 2 || !sh_init()) return 0;
+    km = nf_key_mode();
     if (nm_stale(gen)) {
         if (nm_behind()) { st->stale++; return 0; }
         sh_reset(gen);
@@ -1895,8 +2002,6 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
         nf_tab[k].data = data;
         nf_tab[k].qwc = qwc;
         nf_tab[k].hash = nm_hash(data, qwc);
-        nf_tab[k].f = f;
-        memcpy(nf_tab[k].sc, sc, sizeof sc);
         nf_tab[k].state = 2;
         nf_tab[k].prog = (u8)prog;
         nm_far = 1;
@@ -1904,8 +2009,10 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
         nf_ntmp = 0;
         r = kh1_natmap_cell(data, qwc, 0, &sh_cell);
         nm_far = nm_dbl = 0;
+        if (r == KH1_NATMAP_OK) nf_tab[k].sgn = nm_sgn(&sh_cell);
+        nf_bake(prog, nf_tab[k].sgn, sc, f, nf_tab[k].sc, &nf_tab[k].f); /* (#317: P2's scale 1 with natfarkey=1) */
         if (r != KH1_NATMAP_OK || !sh_cell.nb ||
-            !nf_gpu(&sh_cell, sc, f, &nf_tab[k].stub0, prog == 2, prog == 2 ? nf_bv[k] : 0)) {
+            !nf_gpu(&sh_cell, nf_tab[k].sc, nf_tab[k].f, &nf_tab[k].stub0, prog == 2, prog == 2 ? nf_bv[k] : 0)) {
             if (prog == 2) kh1_vu1_grid_unready();
             st->refused++;
             if (r != KH1_NATMAP_OK || !sh_cell.nb) st->r_read++;
@@ -1921,11 +2028,31 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
         nf_tab[k].cl = (u8)sh_cell.cl;
         nf_tab[k].wl = (u8)sh_cell.wl;
         nf_tab[k].state = 1;
+        memcpy(nf_tab[k].var[0].sc, nf_tab[k].sc, sizeof nf_tab[k].sc);
+        nf_tab[k].var[0].f = nf_tab[k].f;
+        nf_tab[k].var[0].stub0 = nf_tab[k].stub0;
+        nf_tab[k].var[0].used = nf_clock;
+        nf_tab[k].nvar = 1;
         st->built++;
     }
-    if (nf_tab[k].state != 1 || nf_tab[k].f != f || memcmp(nf_tab[k].sc, sc, sizeof sc) ||
+    sck = nf_bake(prog, nf_tab[k].sgn, sc, f, bsc, &bf);
+    if (km && nf_tab[k].state == 1 && (nf_tab[k].f != bf || memcmp(nf_tab[k].sc, bsc, sizeof bsc))) {
+        /* (#317, natfarkey: its words sampled below as any call's) */
+        if (!(kh1_host_frame && ((u32)kh1_host_frame() + k) % 8u) && nf_tab[k].hash != nm_hash(data, qwc)) {
+            nf_tab[k].state = 2;
+            st->r_changed++;
+            st->refused++;
+            if (prog == 2) kh1_vu1_grid_unready();
+            return 0;
+        }
+        if (!nf_replan(k, data, qwc, prog, bsc, bf)) {
+            if (prog == 2) kh1_vu1_grid_unready();
+            return 0;
+        }
+    }
+    if (nf_tab[k].state != 1 || nf_tab[k].f != bf || memcmp(nf_tab[k].sc, bsc, sizeof bsc) ||
         (!(kh1_host_frame && ((u32)kh1_host_frame() + k) % 8u) && nf_tab[k].hash != nm_hash(data, qwc))) {
-        if (nf_tab[k].state == 1 && (nf_tab[k].f != f || memcmp(nf_tab[k].sc, sc, sizeof sc))) st->key++; /* (baked in) */
+        if (nf_tab[k].state == 1 && (nf_tab[k].f != bf || memcmp(nf_tab[k].sc, bsc, sizeof bsc))) st->key++; /* (baked in) */
         else {
             if (nf_tab[k].state == 1) {
                 nf_tab[k].state = 2; /* (its words changed: the walk's from now on) */
@@ -1964,7 +2091,13 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
             kh1_natfar_clip_stats.blocks++;
             kh1_natfar_clip_stats.batches += ncut;
         }
-        kh1_vu1_map_sc(nm_one, 0, 0); /* (the colour scale baked into the vertices) */
+        if (sck >= 0) { /* (#317: the chain's scale applied by the map shader, the plan's colours scale 1) */
+            kh1_vu1_map_sc(sc, sck, 1);
+            kh1_natfar_key_n[2]++;
+        } else {
+            if (km == 1 && nf_tab[k].sgn) kh1_natfar_key_n[3]++;
+            kh1_vu1_map_sc(nm_one, 0, 0); /* (the colour scale baked into the vertices) */
+        }
     }
     for (i = 0; i <= nf_tab[k].nitem; i++) {
         int dir = i < nf_tab[k].nitem && nf_item[k][i].p;
