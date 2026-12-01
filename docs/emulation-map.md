@@ -149,7 +149,7 @@ ms of a 2 s window on the console. Five columns: tt event / tt walk / dj fight /
 | 5 | **The GPU thread's reads of GS memory** | GPU | uploads into targets written by the CPU 90 / 121 / 67 / 88 / 15 ms; CLUT readbacks 984 a window, 36 ms (tt walk; 2 of its 7 windows print `gpu ops`) | L282 `uploads into targets written by the CPU`, `gpu ops` | targets read from their sources; CLUTs answered from bookkeeping |
 | 6 | **The IOP driver and the SPU2** | sound threads | ticks 105 / 106, mix 220 / 217, out 44 / 44 (tt event / walk) | L282 `threads` | **stays by design** (owner, 2026-11-24) |
 | 7 | Translated VU0 builder `ab0e0` | game | 33-38 calls a window (tt); time not measured on the console | L282 `vu0r=` | a hand-written form |
-| 8 | Translated VU1 P17, P19, P20 | game | not measured: no console route is known to reach them | | native forms in `start_run` |
+| 8 | Translated VU1 P17, P19, P20 | game | 0 runs on batch 82's ten gate routes (79,000 frames, 13.3 M VU1 runs) and in the host censuses (16 routes, ~276,000 frames); see [#315](native-objects-renderer.md#p17--p19--p20-counted-not-reached-315-2026-12-01) | | native forms in `start_run` |
 
 Two things this says:
 
@@ -186,7 +186,7 @@ console; no fixed-frame console picture comparison of them is recorded.
 | The VU state replay per part | `host/port/vu1.c` `kh1_vu1_obj_draw`, `kh1_vu1_obj_x13` | **new** (e.g. `natobjvs=`): the state a later walked chain reads written once, not per packet | not measured apart (inside natobj's own ms; B's walk rows are ~0) | host digests; a counter of parts whose state was replayed |
 | B programs paid on the VU for native parts (di3: as many as natobj13's skinned parts) | `host/null/dmawalk.c:2939-2950` (`bowe`, `kh1_vu1_b_paid`); `natobj.c:370` | **new**: the colour / F / flags read from the header's data for P13 as well (DV step 3's mapping) | di3: 1,910 programs run a window (L282 `bowe=2`); inside the 30 ms of `vu1:` | `bowe=2`'s "programs run" 0; host digests |
 | The header and program (`func_0015f798`, `func_0015fc00`) owed, then paid | `dmawalk.c:2816` (natbsend), `:2939` (bowe), `:3055` (bcall) | `bowe=2`, `bcall=1`; **new**: not owed when every part of the model is native (DV step 3) | paid 0-260 a window (tt event 260, 30 replayed; L282) | `bowe` paid 0; P10's RGBAQ packet at its place (DV step 3); host digests |
-| P17 (skinned, flat colour, clipped), P19 / P20 (object scripts) | `vu1.c:1897-1912` (no `nd_*` case); translated in `out/gen/vu1_tr.c` | **new** `natp17=`, `natp19=` | not measured: no console route reaches them (tz12, he03 / he07, pc05 / pc15) | first a counter (runs a window by program); then host `KH1_HOST_NATPCHECK` against the program; a console picture |
+| P17 (skinned, flat colour, clipped), P19 / P20 (object scripts) | `vu1.c:1897-1912` (no `nd_*` case); translated in `out/gen/vu1_tr.c` | **new** `natp17=`, `natp19=` | 0 runs on batch 82's ten gate routes (79,000 frames, 13.3 M VU1 runs) and in the host censuses (16 routes, ~276,000 frames); the rooms that would reach them (tz12, he03 / he07, pc05 / pc15) are not on any route, see [#315](native-objects-renderer.md#p17--p19--p20-counted-not-reached-315-2026-12-01) | first a counter (runs a window by program); then host `KH1_HOST_NATPCHECK` against the program; a console picture |
 | Parts refused for other reasons (plan, F, program, VU entry, async) | `natobj.c:1100-1140` (`no_draw`) | existing | 0 in every 0.8.282 scene (L282) | stays 0 |
 
 ### 3b. Channel-1 senders still walked or paid through the VU model, and channel 2
