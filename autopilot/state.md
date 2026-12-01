@@ -617,10 +617,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "job": {
     "kind": "batch",
     "issue": null,
-    "step": 1,
-    "pid": 83683,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-82.log",
-    "started_at": "2026-12-01T15:53:46Z"
+    "step": 5,
+    "pid": 40210,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-82-gummi.log",
+    "started_at": "2026-12-01T16:48:31Z"
   },
   "batch": {
     "n": 82,
@@ -908,3 +908,4 @@ continue.
 - 2026-11-27T16:04Z owner: merged origin/main (#353 Guard Armor fixes, decomp ed1686c2, encore-docker) into develop at 8e0c8565; make test PASS; built 0.8.294 (VPK SHA-1 10574a15); installed on the Vita by put-eboot, eboot bbe2c680 read back identical (param.sfo still the earlier upload's: version text only). Vita3K gate routes not rerun on 8e0c8565; batch 82 base predates it.
 - 2026-12-01T15:52Z vita 7+8: loop resumed; env.sh got run_bash; merged origin/main (#366 GS worker/GIF memory) into develop 57eb0ad5; batch 82 rebuilt on it with #339 #317 and #335 (in-scope, keys_natobj.c doc conflict with #353 resolved keeping both), old partial runs kept as runs/vita/batch-82-stopped; batch-run started
 - 2026-12-01T16:05Z vita 7+8: batch 82 first build failed setup (MAIN/build/deps/vitagl.json named MAIN's vitaGL after the owner's make deps; the batch worktree's build/ links there): env.sh exports VITAGL=$MAIN/third_party/vitaGL, batch-run restarted (setup, no attempt). #293 unblocked by the owner (console draws the flight right): Done when written, dispatched. #364 Depends on: #335 fixed (waits for batch 82). kb lines added to #293 #364
+- 2026-12-01T16:40Z vita 7+8: batch 82 (0.8.295, 57022d96): 10 routes rc=0; perf FAIL only gummi-warp-hole-flight (ppp.effects +84%, gs.blocks +42%, draws +3.7%: more effects in frames 7200-8100; other scenes same or better, gpu.gsreads -57..-100% from #366); base batch-81 predates the main merge. Rerunning gummi on batch 82 and on batch 81's VPK (tmp/batch-82-gummi.sh)
