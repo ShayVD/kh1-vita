@@ -51,18 +51,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "acd3a7af85075b33e"
     },
     {
-      "issue": 368,
-      "branch": "docs/368-emulation-map-cite-315-s-zero-counts-for",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-368",
-      "started_at": "2026-12-01T20:48:12Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/emulation-map.md"
-      ],
-      "agent": "a8e3beda2f1b4bc00",
-      "reported": true
-    },
-    {
       "issue": 369,
       "branch": "test/369-measure-vu1-p17-p19-p20-in-tz12-he07-and",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-369",
@@ -685,7 +673,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 84,
+    "lane": 7,
+    "branch": "batch/84",
+    "base": "2a23c324064c9ea83afea7ed34ac921bcf433bb2",
+    "issues": [
+      368
+    ],
+    "merges": [
+      "a39b3cccceca6d2cd8b319c4b84838558e78168e"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -968,3 +968,4 @@ continue.
 - 2026-12-01T20:47Z vita 7+8: batch 83 PASS merged 4a65f61b, closed #315 #293 #364 #357 #318; gummi pair with #293's keys identical, new gummi baseline; baseline batch-83, last_good 4a65f61b; queued #318 natmapcall console A/B (2 queued); make test-linux still queued, merged on the macOS gates + #318's ARM build
 - 2026-12-01T20:48Z vita 7+8: dispatched #321 #372 #337 #368 #369 (decomp/ initialised by the coordinator; brief §13 added: remove game-file copies before reporting; kb: none on #337)
 - 2026-12-01T21:19Z vita 7+8: stopped my make test-linux (batch 83 head): it held the test lock while waiting ~2 h in the shared docker queue behind spyro-vita, blocking every gate (#368's). Linux selftest of 4a65f61b still owed: rerun outside testlock's hold when the docker queue is free. #368 reported (worker hand-back only 'pending'; branch read by hand), gating
+- 2026-12-01T21:21Z vita 7+8: #368 gate PASS (waited 1817 s for the test lock), opened batch/84 with it
