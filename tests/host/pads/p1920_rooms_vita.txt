@@ -1,0 +1,79 @@
+# p1920_rooms_vita.txt (2026-12-01, #369; docs/native-objects-renderer.md "P17 / P19 / P20"): a room census
+# for VU1 P17 / P19 / P20 on the Vita card (mc=ux0:data/kh1/mc-autopilot, the copy the gate routes load).
+# dj_fight_vita.txt's load of save 06 (Agrabah: Storage; five DOWNs past 01 and the empty 02 / 03), then config
+# goto=W,R,E jumps to the room under test (tz12 goto=5,11,E; he07 goto=11,6,E; pc05 goto=14,4,E: the world numbers
+# read from the run's "loaded XX.ard" lines). waitplayer holds the clock until the new room has its player; then the
+# left stick walks forward 200 frames and back 200, with CIRCLE every 200 frames (talk, dialog, attacks), so the
+# room's objects run. Vita3K, one key an arg:
+#   PAD=tests/host/pads/p1920_rooms_vita.txt ap_gate run --target vita --game tools/vita/hw.game OUT 900
+#   goto=5,11,0 mc=ux0:data/kh1/mc-autopilot skipscenes=1 cdasync=0 snd=0 frames=6000
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2420 DOWN
+2422 -
+2460 DOWN
+2462 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+2890 - waitplayer
+3000 - 128 128 128 0
+3100 CIRCLE 128 128 128 0
+3104 - 128 128 128 0
+3200 - 128 128 128 255
+3300 CIRCLE 128 128 128 255
+3304 - 128 128 128 255
+3400 - 128 128 128 0
+3500 CIRCLE 128 128 128 0
+3504 - 128 128 128 0
+3600 - 128 128 128 255
+3700 CIRCLE 128 128 128 255
+3704 - 128 128 128 255
+3800 - 128 128 128 0
+3900 CIRCLE 128 128 128 0
+3904 - 128 128 128 0
+4000 - 128 128 128 255
+4100 CIRCLE 128 128 128 255
+4104 - 128 128 128 255
+4200 - 128 128 128 0
+4300 CIRCLE 128 128 128 0
+4304 - 128 128 128 0
+4400 - 128 128 128 255
+4500 CIRCLE 128 128 128 255
+4504 - 128 128 128 255
+4600 - 128 128 128 0
+4700 CIRCLE 128 128 128 0
+4704 - 128 128 128 0
+4800 - 128 128 128 255
+4900 CIRCLE 128 128 128 255
+4904 - 128 128 128 255
+5000 - 128 128 128 0
+5100 CIRCLE 128 128 128 0
+5104 - 128 128 128 0
+5200 - 128 128 128 255
+5300 CIRCLE 128 128 128 255
+5304 - 128 128 128 255
+5400 - 128 128 128 0
+5500 CIRCLE 128 128 128 0
+5504 - 128 128 128 0
+5600 - 128 128 128 255
+5700 CIRCLE 128 128 128 255
+5704 - 128 128 128 255
+5800 - 128 128 128 0
+5900 CIRCLE 128 128 128 0
+5904 - 128 128 128 0
+6000 -
