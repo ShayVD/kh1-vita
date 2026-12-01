@@ -22,7 +22,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/gsregs.c",
         "docs/dma-vif-native.md"
       ],
-      "agent": "a5eb8b437457bf6ee"
+      "agent": ""
     },
     {
       "issue": 372,
@@ -36,7 +36,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/natmap_test.c",
         "docs/native-map-renderer.md"
       ],
-      "agent": "aaea926602afe6c98"
+      "agent": ""
     },
     {
       "issue": 337,
@@ -48,7 +48,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "tests/port_selftest.sh"
       ],
-      "agent": "acd3a7af85075b33e"
+      "agent": ""
     },
     {
       "issue": 370,
@@ -61,10 +61,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/gsqueue.c",
         "docs/host-container.md"
       ],
-      "agent": "ac6f24316ae1c260a"
+      "agent": ""
     }
   ],
-  "last_good": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f",
+  "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -674,21 +674,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 84,
-    "lane": 7,
-    "branch": "batch/84",
-    "base": "2a23c324064c9ea83afea7ed34ac921bcf433bb2",
-    "issues": [
-      368,
-      369
-    ],
-    "merges": [
-      "a39b3cccceca6d2cd8b319c4b84838558e78168e",
-      "eb591501b12f01a2d12b2432eab71c7f48b21df0"
-    ],
-    "step": "open"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -760,7 +746,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-83",
         "commit": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f"
       },
-      "last_good": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f"
+      "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13"
     }
   },
   "lanes": [
@@ -975,3 +961,4 @@ continue.
 - 2026-12-01T21:40Z owner: Vita (0.8.295) froze in Destiny Islands (world 1 room 2) ~23 s after a skipped event (kh1-skip frame 19385, then di04_n031.evm); game loop stopped presenting at ~frame 20750, sound on, no kh1 dump (the newest dump is spyro-vita's). Log in runtime/hw-crash-di-0.8.295/ (NOTES.md).
 - 2026-12-01T21:45Z vita 7+8: #369 reported done (P17/P19/P20 0 in tz12/he07/pc05: cloaked models not loaded from the card's saves), gating; filed #373 needs-owner (saves before those events); dispatched #370
 - 2026-12-01T22:05Z vita 7+8: #369 gate PASS into batch/84 (#368 #369)
+- 2026-12-01T22:26Z owner (via the coordinator session): stop the loop, PRs and retro. Workers #321 #372 #337 #370 stopped with work committed on their branches (worktrees kept, entries kept with agent empty for a resume; reports runtime/autopilot/reports/N-1.md; #372 waits on a dmawalk.c patch outside Files). Batch 84 (#368 #369, docs + pads only) merged 9e9d85fd after make test, no VPK build (nothing in the VPK changed); closed #368 #369.
