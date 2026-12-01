@@ -4024,7 +4024,7 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
     vlog("kh1-vita: primprep=%d (reuse primitive preparation, default 1)\n",kh1_pipes_primprep);
-    { extern int kh1_vu0r_nat; vlog("kh1-vita: vu0rnat=0x%x (native VU0 builders, default 0x50)\n", kh1_vu0r_nat); }
+    { extern int kh1_vu0r_nat; vlog("kh1-vita: vu0rnat=0x%x (native VU0 builders: 0x01 ab0e0, 0x10 b3870, 0x40 b8198, 0x100 TEX0 slot; default 0x151)\n", kh1_vu0r_nat); }
     vlog("kh1-vita: texslots=%u texindex=%d texkey=%d (defaults 256/1/1; texture byte budget unchanged)\n",
          kh1_texcache_capacity,kh1_texcache_indexed,kh1_texcache_srckey);
     vlog("kh1-vita: clutkept=%d (kept CLUTs, default 512)\n", kh1_gsmem_clutkept);
