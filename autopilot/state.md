@@ -9,23 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 318,
-      "branch": "feat/318-natmap-at-grideff-s-draw-call-map-chains",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-318",
-      "started_at": "2026-12-01T16:57:07Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natmap.c",
-        "host/null/dmawalk.c",
-        "host/ovr/",
-        "tests/host/natmap_test.c",
-        "docs/native-map-renderer.md"
-      ],
-      "agent": "ad0d8295143af71ec"
-    }
-  ],
+  "workers": [],
   "last_good": "b0b4fe41bba3d4c53983159457d31106e742ccee",
   "hardware_runs": [
     {
@@ -626,15 +610,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       315,
       293,
       364,
-      357
+      357,
+      318
     ],
     "merges": [
       "e764034be3cc3d9dc089fc7d2f713dde77de11c5",
       "9be4c593b4a9906cdd98e8b1e8398d7a28207c23",
       "014f979d93195a2b98168cd1da50ceaf7b36c921",
-      "7e391c5ad00fd14aec74ca27710293c32425e3aa"
+      "7e391c5ad00fd14aec74ca27710293c32425e3aa",
+      "976714c6d2cf7ab901c5ec33710086dc47c156c5"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -913,3 +899,4 @@ continue.
 - 2026-12-01T18:06Z vita 7+8: #364 gate PASS into batch/83 (#315 #293 #364); its worker fixed the patch's missing per-window reset
 - 2026-12-01T18:20Z vita 7+8: #357 gate PASS into batch/83 (#315 #293 #364 #357); filed host wait/work split follow-up; #318 still running
 - 2026-12-01T20:10Z owner: Vita now at 192.168.1.11 (tools/vita/hw.env); installed 0.8.295 (develop b0b4fe41, batch 82 + #366; VPK SHA-1 4acdbdfe) by put-eboot, eboot 0e5bd699 read back identical (param.sfo still the earlier upload's).
+- 2026-12-01T20:05Z vita 7+8: #318 gate PASS into batch/83 (#315 #293 #364 #357 #318); filed #371 #372 from its report; batch 83 testing via batch-run, plus make test-linux in the batch worktree (#318's never ran: docker queue)
