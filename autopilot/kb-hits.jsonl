@@ -1,0 +1,3 @@
+{"date": "2026-12-01", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "a reason the doc gives for writing no blind native form", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#315"}
+{"date": "2026-12-01", "id": "emulator-broken-frame-check-console-shots", "note": "console shots right and identical, so only the Vita3K route gets the keys", "outcome": "used", "phase": 8, "port": "kh1", "ref": "#293"}
+{"date": "2026-12-01", "id": "refused-worker-patch-becomes-follow-up-issue", "note": "#335's out-of-Files patch applied here under the worker's own permission check, fixed the per-window reset", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#364"}
