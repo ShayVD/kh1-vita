@@ -64,6 +64,7 @@ const KH1GsState *kh1_gs_state(void);
 /* session 150: moves on every write that changes a state register's value (set()) and on kh1_gs_reset: equal
  * values twice, nothing in the state changed in between */
 extern u32 kh1_gs_gen;
+extern u32 kh1_gs_gen_reg, kh1_gs_gen_old[2], kh1_gs_gen_new[2]; /* (0.0.230: the last write that moved it) */
 /* the distinct draw states since the last kh1_gs_reset / kh1_gs_clear_draws, in the order first
  * drawn (at most 256 kept; the kicks of a state past them go to KH1GsState.lost).  Fills up to
  * max and returns the count. */

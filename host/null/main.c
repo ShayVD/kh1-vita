@@ -1327,6 +1327,22 @@ static void summary(void) {
         fprintf(stderr, "kh1-host: pppsprite=%d: %u sprite loops decoded in bulk (%u with their vertices one by one); "
                 "check mode: %u loops compared, %u with differences\n", kh1_dma_pppsprite, kh1_dma_spr_loops,
                 kh1_gs_spr_slow, kh1_gs_spr_chk_n, kh1_gs_spr_chk_bad);
+        {
+            extern int kh1_dma_hudquad;
+            extern u32 kh1_gs_hq_loops, kh1_gs_hq_slow, kh1_gs_hq_chk_n, kh1_gs_hq_chk_bad;
+            fprintf(stderr, "kh1-host: hudquad=%d: %u HUD quad loops a loop at a time (%u with their vertices one by one); "
+                    "check mode: %u loops compared, %u with differences\n", kh1_dma_hudquad, kh1_gs_hq_loops,
+                    kh1_gs_hq_slow, kh1_gs_hq_chk_n, kh1_gs_hq_chk_bad);
+        }
+        {
+            extern int kh1_dma_hudrun;
+            extern u32 kh1_dma_hr_blocks, kh1_dma_hr_loops, kh1_dma_hr_refused, kh1_dma_hr_runs, kh1_dma_hr_tris,
+                kh1_dma_hr_chk[3];
+            fprintf(stderr, "kh1-host: hudrun=%d: %u HUD triangles in %u recording ops (%u blocks, %u loops; %u blocks "
+                    "refused a run); check mode: %u triangles joined compared, %u put or looked up, %u not the same "
+                    "bytes\n", kh1_dma_hudrun, kh1_dma_hr_tris, kh1_dma_hr_runs, kh1_dma_hr_blocks, kh1_dma_hr_loops,
+                    kh1_dma_hr_refused, kh1_dma_hr_chk[0], kh1_dma_hr_chk[1], kh1_dma_hr_chk[2]);
+        }
         fprintf(stderr, "kh1-host: pppskip=%d: %u CLUT loads repeated with no lookup, %u palette answers repeated; check "
                 "mode: %u / %u repeats done in full, %u / %u of them not the same\n", kh1_dma_pppskip, kh1_gsmem_rep_n,
                 kh1_pipes_rep_n, kh1_gsmem_rep_chk, kh1_pipes_rep_chk, kh1_gsmem_rep_bad, kh1_pipes_rep_bad);
@@ -2115,9 +2131,43 @@ int main(int argc, char **argv) {
             kh1_dma_pppprof = atoi(getenv("KH1_HOST_PPPPROF")) != 0;
             kh1_dma_pppprof_pipes = kh1_dma_pppprof ? kh1_pipes_pppprof : 0;
         }
+        if (getenv("KH1_HOST_GRECPROF")) { /* 2026-11-26: config grecprof= (dmawalk.c w_grec's parts; KH1_HOST_CLOCK) */
+            extern int kh1_dma_grecprof;
+            extern void (*kh1_dma_grecprof_pipes)(int in, u32 *out);
+            kh1_dma_grecprof = atoi(getenv("KH1_HOST_GRECPROF")) != 0;
+            kh1_dma_grecprof_pipes = kh1_dma_grecprof ? kh1_pipes_pppprof : 0;
+        }
         if (getenv("KH1_HOST_PPPSPRITE")) { /* issue 223: config pppsprite= (dmawalk.c, gsregs.c) */
             extern int kh1_dma_pppsprite;
             kh1_dma_pppsprite = atoi(getenv("KH1_HOST_PPPSPRITE"));
+        }
+        if (getenv("KH1_HOST_PALCYCLE")) { /* 0.0.227: config palcycle= (pipes.c) */
+            extern int kh1_pipes_palcycle;
+            kh1_pipes_palcycle = atoi(getenv("KH1_HOST_PALCYCLE"));
+        }
+        if (getenv("KH1_HOST_HUDRUN")) { /* 0.0.228: config hudrun= (dmawalk.c, pipes.c's pppgpu runs) */
+            extern int kh1_dma_hudrun;
+            kh1_dma_hudrun = atoi(getenv("KH1_HOST_HUDRUN"));
+        }
+        if (getenv("KH1_HOST_CLUTBOUND")) { /* 2026-11-27: config clutbound= (pipes.c) */
+            extern int kh1_pipes_clutbound;
+            kh1_pipes_clutbound = atoi(getenv("KH1_HOST_CLUTBOUND"));
+        }
+        if (getenv("KH1_HOST_GRLOOK")) { /* 2026-11-27: config grlook= (pipes.c) */
+            extern int kh1_pipes_grlook;
+            kh1_pipes_grlook = atoi(getenv("KH1_HOST_GRLOOK"));
+        }
+        if (getenv("KH1_HOST_GRSPAN")) { /* 2026-11-27: config grspan= (pipes.c) */
+            extern int kh1_pipes_grspan;
+            kh1_pipes_grspan = atoi(getenv("KH1_HOST_GRSPAN"));
+        }
+        if (getenv("KH1_HOST_HRSTATE")) { /* 0.0.230: config hrstate= (pipes.c) */
+            extern int kh1_pipes_hrstate;
+            kh1_pipes_hrstate = atoi(getenv("KH1_HOST_HRSTATE"));
+        }
+        if (getenv("KH1_HOST_HUDQUAD")) { /* 2026-11-25: config hudquad= (dmawalk.c, gsregs.c kh1_gs_packed_quad) */
+            extern int kh1_dma_hudquad;
+            kh1_dma_hudquad = atoi(getenv("KH1_HOST_HUDQUAD"));
         }
         if (getenv("KH1_HOST_PPPSKIP")) { /* issue 223: config pppskip= (dmawalk.c, gsmem.c, pipes.c) */
             extern int kh1_dma_pppskip;

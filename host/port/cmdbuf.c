@@ -168,7 +168,8 @@ static void new_pass(KH1CmdRec *r, const KH1BatchKey *k, const KH1RenderPass *rp
     p->cmd0 = r->ncmd;
     t = tgt_find(r, tgt_key(k->rt, k->fbp, k->fbw), 1);
     p->tgt = t == ~0u ? 0xFF : (u8)t;
-    if (t != ~0u) r->tsw[t] = rp->ox != 0.0f && rp->scale > 0.0f ? (f32)rp->w / rp->scale : 0.0f;
+    /* (0.0.225: target.c's vm, not ox: a capture has the view's margin with ox 0) */
+    if (t != ~0u) r->tsw[t] = rp->vm && rp->scale > 0.0f ? (f32)rp->w / rp->scale : 0.0f;
     if (t != ~0u) { /* the GS pages it spans: FBW by its rows (the pass's height unscaled) */
         u32 rows = (u32)(rp->scale > 0.0f ? rp->h / rp->scale + 0.5f : (f32)rp->h), n = (k->fbw ? k->fbw : 1) * ((rows + 31) / 32);
         if (n > r->tpages[t]) r->tpages[t] = n;
@@ -1147,7 +1148,7 @@ static void vb_boundary_before(KH1CmdRec *r) {
  * observed by the incoming draw; "state compatible" additionally means the
  * draws pass vb_join's state checks, before matrix/span/ring checks. */
 static void vb_clut_boundary(const KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, u32 cull, u32 skin,
-                             const u8 *all) {
+                             const u8 *all, u32 home) {
     const KH1Cmd *c, *q;
     KH1BatchKey k;
     int same, single, redundant;
@@ -1168,6 +1169,16 @@ static void vb_clut_boundary(const KH1CmdRec *r, const KH1DrawState *d, const KH
     /* A non-indexed incoming draw does not observe pslot. */
     redundant = single && !q->x.src && !q->x.fill &&
                 (d->pipe[0].shader.tex < KH1_TEXFMT_P8 || same);
+    /* 2026-11-29: a palette change that alone keeps the draws apart (a palette chosen in the shader would join them) */
+    if (single && !q->x.src && !q->x.fill && !same && d->pipe[0].shader.tex >= KH1_TEXFMT_P8 && !r->split &&
+        r->held < 0 && c->kind == KH1_CMD_DRAW && c->nmat && !c->lost && c->xv && c->sk == 0.0f &&
+        c->pass + 1 == r->npass && all && c->xi32 != 2 && c->cull == (cull & ~KH1_NAT_LIN) && c->skin == skin &&
+        c->tslot == r->tslot && !memcmp(key_of(r, d, p, &k), c->k, sizeof k)) {
+        kh1_cmd_natvb_clut[KH1_NATVB_CLUT_PAL_COMPAT]++;
+        if (d->pipe[0].shader.tex == KH1_TEXFMT_P4) kh1_cmd_natvb_clut[KH1_NATVB_CLUT_PAL_P4]++;
+        if (d->sampler.linear) kh1_cmd_natvb_clut[KH1_NATVB_CLUT_PAL_LINEAR]++;
+        if (r->in_same || home < c->nmat) kh1_cmd_natvb_clut[KH1_NATVB_CLUT_PAL_SHARED]++;
+    }
     if (!redundant) return;
     kh1_cmd_natvb_clut[KH1_NATVB_CLUT_REDUNDANT]++;
     if (r->dropped || r->split || r->held >= 0 || c->kind != KH1_CMD_DRAW || !c->nmat || c->lost || !c->xv || c->sk != 0.0f ||
@@ -1264,7 +1275,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     u8 *u;
     u32 *o;
     if (r->cur < 0 || r->dropped || (u32)r->cur + 1 != r->ncmd || r->split || r->held >= 0) {
-        vb_clut_boundary(r, d, p, cull, skin, all);
+        vb_clut_boundary(r, d, p, cull, skin, all, home);
         vb_boundary_before(r);
         return 0;
     }

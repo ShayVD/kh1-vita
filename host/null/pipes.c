@@ -104,6 +104,38 @@ static void mark_pal(s32 slot, int fill) {
 static KH1PalCache *pal;
 static KH1TexCache *tex;
 static int tex_ok, tex_look = 1; /* tex_look: a transfer since the last lookup */
+/* 2026-11-25 (docs/gs-worker-ops.md "What arms the HUD's lookups"; 0.0.226): what armed tex_look last (TL_*), and the
+ * lookups by it: [0] all, [1] / [2] those inside gsregs.c's HUD quad loops (kh1_pipes_hq_in: 1 a quad's first
+ * loop, 2 a loop with the same A+D as the one before) */
+enum { TL_START, TL_XFER, TL_CLUT, TL_OBJTEX, TL_STATE, TL_FRAME, TL_N };
+static int tl_why;
+int kh1_pipes_hq_in;
+u32 kh1_pipes_tl_why[3][TL_N];
+/* and in those loops, the CLUT loads by why rp_same did not take them as repeats (RW_*: the first test that failed) */
+enum { RW_REP, RW_NOMEMO, RW_T1, RW_TEX0, RW_TEXA, RW_OC, RW_SLOT, RW_USE, RW_FRAME, RW_KEY0, RW_N = RW_KEY0 + 6 };
+u32 kh1_pipes_hq_clut[2][RW_N]; /* ([0] first loops, [1] repeats of the loop before) */
+/* 0.0.227 (docs/gs-worker-ops.md "The palette cycle"; config palcycle=, host KH1_HOST_PALCYCLE; 1 the default): the HUD's
+ * quads load their CLUT again each triangle, and each time the lookup after the load (tex_lookup's tail, session 136)
+ * binds the draw's own palette instead (its entries at the draw's CSA are not the loaded slot's), clearing oc_ok, so the
+ * next identical load is put again: a CLUT load, a lookup and two palette binds a triangle that leave what was there.
+ * The cycle is kept (pc_*) when a lookup armed by a CLUT load put (tl_why) rebinds: the load's TEX0 / TEXA, and once its
+ * primitive is put (kh1_pipes_prim), the ring's position, the palette cache's use and frame, the slot bound and
+ * gsmem.c's repeat key.  The same load again with all of them unchanged (nothing put, no palette used, the CLUT buffer,
+ * stores and draw marks as they were) would end in the same slot and texture: it is left out, tex_look not armed.
+ * 0 the off switch; 2 the check mode: the load done in full, and the lookup after it compared (the slot it binds, the
+ * texture it finds).  The counts: [0] left out, [1] checked, [2] checked and not the same; misses by the first test that
+ * failed: TEXA, ring position, palette use, palette frame, slot, oc_ok, key */
+int kh1_pipes_palcycle = 1;
+u32 kh1_pipes_pc_n[3], kh1_pipes_pc_miss[7];
+/* (a sample of the rebinds inside the HUD's loops, for the log: TEX0 lo / hi, the loaded slot's entries, the draw's, the
+ * loaded slot's pal_known answer, and whether the colours were the same; [6] 0 asks for the next) */
+u32 kh1_pipes_pc_smp[7];
+static int pc_c, pc_fin, pc_ok, pc_chk, pc_ref;
+static int pg_kind; /* pppgpu's open run (pg_flush below): 0 none, 1 primitives (r_prim_c), 2 strips (r_strip_c) */
+extern u32 kh1_pipes_hr_clut_close; /* (hudrun's breaks: below) */
+static u32 pc_lo, pc_hi, pc_ta, pc_tb, pc_pos, pc_use, pc_frame, pc_key[6];
+static s16 pc_slot;
+static const void *pc_tex;
 /* 2026-11-02 (docs/native-plan.md "Texture lookups by page lists"): the last lookup's TEX0, stamp and target and
  * its answer (lt_ok: one since the frame op), and pal_look: a CLUT load since the palette's last check */
 static int lt_ok, pal_look = 1;
@@ -235,6 +267,8 @@ static void on_xfer(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 r
     nat_flush(); /* a joined native op first (2026-10-31) */
     kh1_recq_put(r_upload, a, 7, 0, 0);
     tex_look = 1;
+    tl_why = TL_XFER;
+    pc_ok = 0;
     oc_ok = 0;
 }
 
@@ -343,6 +377,24 @@ static u32 rp_first;
 static int pal_known(u32 id, u32 n);
 static u32 rp_ok, rp_lo, rp_hi, rp_ta, rp_tb, rp_use, rp_frame, rp_cls, rp_key[6];
 static s16 rp_slot;
+static void rp_why(u32 lo, u32 hi, const KH1GsState *s) { /* (0.0.226: rp_same's tests one by one, for the count) */
+    u32 k[6], i, w;
+    if (!rp_ok) w = RW_NOMEMO;
+    else if (t1_in) w = RW_T1;
+    else if (lo != rp_lo || hi != rp_hi) w = RW_TEX0;
+    else if (s->texa.lo != rp_ta || s->texa.hi != rp_tb) w = RW_TEXA;
+    else if (!oc_ok) w = RW_OC;
+    else if (a_pslot != rp_slot) w = RW_SLOT;
+    else if (pal->use != rp_use) w = RW_USE;
+    else if (pal->frame != rp_frame) w = RW_FRAME;
+    else {
+        kh1_gsmem_rep_key(k);
+        for (i = 0; i < 6 && k[i] == rp_key[i]; i++)
+            ;
+        w = i < 6 ? RW_KEY0 + i : RW_REP;
+    }
+    kh1_pipes_hq_clut[kh1_pipes_hq_in - 1][w]++;
+}
 static int rp_same(u32 lo, u32 hi, const KH1GsState *s) {
     u32 k[6];
     if (!rp_ok || t1_in || lo != rp_lo || hi != rp_hi || s->texa.lo != rp_ta || s->texa.hi != rp_tb || !oc_ok ||
@@ -351,15 +403,66 @@ static int rp_same(u32 lo, u32 hi, const KH1GsState *s) {
     kh1_gsmem_rep_key(k);
     return !memcmp(k, rp_key, sizeof k);
 }
+/* 2026-11-27 (docs/gs-worker-ops.md "The CLUT loads"): the GS worker's CLUT loads by the op that made them (dmawalk.c
+ * kh1_dma_opk: 0 other, 1 w_grec, 2 w_ppp, 3 w_block): [0] loads, [1] left out (palcycle, pppskip, clutskip), and of
+ * those put: [2] the palette already bound (pal_get's slot the bound one, no fill), [3] another kept palette, [4] a
+ * palette filled, [5] no palette; [6] puts that came right after the last CLUT put (no op put between them: the load
+ * before drew nothing), [7] the put loads' us */
+extern u32 kh1_dma_opk __attribute__((weak));
+extern u32 kh1_recq_puts;
+u32 kh1_pipes_clop[4][8];
+/* 2026-11-27 (docs/gs-worker-ops.md "The CLUT loads"; config.txt clutbound=, host KH1_HOST_CLUTBOUND; 1 the default):
+ * a CLUT load whose palette is the one bound already (pal_get's slot a_pslot, nothing filled) and whose entries are in
+ * no drawn page (no readback: clutskip's rule) is not put: the GPU's CLUT command would only break the batch and bind
+ * the same slot.  Everything else the load does stays (the palette's mark, oc_*, the lookup armed, the cycle's and the
+ * repeat's keys).  0 the off switch; 2 the check mode: put as before, counted.  kh1_pipes_cb_n: [0] loads not put,
+ * [1] check mode's candidates */
+int kh1_pipes_clutbound = 1;
+u32 kh1_pipes_cb_n[2];
+static int cb_put; /* (a CLUT or palette command put this frame: the bound slot is this frame's; kh1_pipes_frame clears it) */
+static u32 cl_after;
+static int cl_valid;
+static u32 cl_opk(void) { return &kh1_dma_opk ? kh1_dma_opk & 3 : 0; }
 static void on_clut(u32 lo, u32 hi) {
     const KH1GsState *s = kh1_gs_state();
-    u32 t0, n, a[4], id;
+    u32 t0, n, a[4], id, *co = kh1_pipes_clop[cl_opk()];
     int fill = 0, slot, chk = 0;
+    co[0]++;
+    if (kh1_pipes_hq_in) rp_why(lo, hi, s);
+    if (kh1_pipes_palcycle && pc_ok && !t1_in && lo == pc_lo && hi == pc_hi) { /* (0.0.227: the palette cycle) */
+        u32 k[6], w = 7;
+        if (s->texa.lo != pc_ta || s->texa.hi != pc_tb) w = 0;
+        else if (kh1_recq_pos() != pc_pos) w = 1;
+        else if (pal->use != pc_use) w = 2;
+        else if (pal->frame != pc_frame) w = 3;
+        else if (a_pslot != pc_slot) w = 4;
+        else if (oc_ok) w = 5;
+        else {
+            kh1_gsmem_rep_key(k);
+            if (memcmp(k, pc_key, sizeof k)) w = 6;
+        }
+        if (w < 7) {
+            kh1_pipes_pc_miss[w]++;
+            pc_ok = 0;
+        } else if (kh1_pipes_palcycle == 1) {
+            kh1_pipes_clut_n++;
+            kh1_pipes_cls_n[0][cls_clut(lo, hi)]++;
+            kh1_pipes_clut_skipped++;
+            co[1]++;
+            kh1_pipes_pc_n[0]++;
+            pc_ref = 1; /* (pc_ok stays; its primitive moves the ring's position on: kh1_pipes_prim) */
+            return;
+        } else {
+            pc_chk = 1; /* (the check mode: done in full, the lookup after it compared) */
+            kh1_pipes_pc_n[1]++;
+        }
+    }
     if (kh1_gsmem_pppskip && rp_same(lo, hi, s)) {
         if (kh1_gsmem_pppskip == 1) {
             kh1_pipes_clut_n++;
             kh1_pipes_cls_n[0][rp_cls]++;
             kh1_pipes_clut_skipped++;
+            co[1]++;
             kh1_pipes_rep_n++;
             kh1_pipes_rep1_n += rp_first; /* (issue 229: kept from a load that was put) */
             rp_first = 0;
@@ -384,6 +487,7 @@ static void on_clut(u32 lo, u32 hi) {
         if (cpsm == 1) cpsm = 0; /* CT24 read as CT32 (gsmem.c cpsm_of) */
         if (!kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) && !kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1)) {
             kh1_pipes_clut_skipped++;
+            co[1]++;
             if (!t1_in && pal->slot[slot].use == pal->use) { /* issue 223: kept (rp_same) */
                 rp_ok = 1;
                 rp_first = 0;
@@ -421,10 +525,41 @@ static void on_clut(u32 lo, u32 hi) {
     a[2] = (u32)slot;
     a[3] = (u32)fill;
     mark_pal(slot, fill);
-    nat_flush(); /* a joined native op first (2026-10-31) */
-    kh1_recq_put(r_clut, a, 4, 0, 0);
+    if (kh1_pipes_hq_in && pg_kind) kh1_pipes_hr_clut_close++; /* (0.0.230: hudrun's line) */
+    co[slot < 0 ? 5 : fill ? 4 : slot == a_pslot ? 2 : 3]++;
+    {
+        int bound = 0;
+        if (kh1_pipes_clutbound && cb_put && !t1_in && slot >= 0 && !fill && slot == a_pslot) {
+            u32 cpsm = hi >> 19 & 15, cbp = hi >> 5 & 0x3FFF, b8 = (lo >> 20 & 7) == 3;
+            if (cpsm == 1) cpsm = 0;
+            bound = !kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) && !kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1);
+            if (bound && kh1_pipes_clutbound == 2) {
+                kh1_pipes_cb_n[1]++;
+                bound = 0;
+            }
+        }
+        if (bound) {
+            kh1_pipes_cb_n[0]++;
+            if (kh1_vu1_clock) co[7] += kh1_vu1_clock() - t0;
+        } else {
+            nat_flush(); /* a joined native op first (2026-10-31) */
+            if (cl_valid && kh1_recq_puts == cl_after) co[6]++;
+            if (kh1_vu1_clock) co[7] += kh1_vu1_clock() - t0;
+            kh1_recq_put(r_clut, a, 4, 0, 0);
+            cl_after = kh1_recq_puts;
+            cl_valid = 1;
+            cb_put = 1;
+        }
+    }
     a_pslot = (s16)slot;
     tex_look = pal_look = 1;
+    tl_why = TL_CLUT;
+    pc_ok = 0; /* (0.0.227: a new cycle's load, kept by the lookup after it) */
+    pc_c = 1;
+    pc_lo = lo;
+    pc_hi = hi;
+    pc_ta = s->texa.lo;
+    pc_tb = s->texa.hi;
     /* issue 229 (kh1_gsmem_pppskip1): the same load next, with nothing read above changed, would be left out by clutskip:
      * the same id and TEX0 / TEXA as oc_*, pal_get's answer the slot just bound (pal_known, a hit on the newest slot,
      * no fill), its source in no drawn page.  Kept here, so a run of identical loads is left out from its second */
@@ -539,16 +674,40 @@ static void tex_lookup(u32 lo, u32 hi) {
             kh1_palcache_use(pal, a_pslot); /* session 141: bound from an earlier frame's load (CLD 0) */
         } else {
             int fill = 0;
+            if (kh1_pipes_hq_in && !kh1_pipes_pc_smp[6]) { /* (0.0.227: a sample for the log) */
+                kh1_pipes_pc_smp[0] = lo;
+                kh1_pipes_pc_smp[1] = hi;
+                kh1_pipes_pc_smp[2] = p ? p->n : 0xFFFF;
+                kh1_pipes_pc_smp[3] = pal_n;
+                kh1_pipes_pc_smp[4] = (u32)pal_known(kh1_gsmem_clut_id(), pal_n) & 0xFFFF;
+                kh1_pipes_pc_smp[5] = p && p->n == pal_n ? (u32)kh1_bytes_same(p->col, pal_draw, pal_n * 4) : 2;
+                kh1_pipes_pc_smp[6] = 1;
+            }
             slot = pal_get(pal_draw, pal_n, &fill);
             a[2] = (u32)slot;
             a[3] = (u32)fill;
             mark_pal(slot, fill);
             nat_flush(); /* a joined native op first (2026-10-31) */
             kh1_recq_put(r_palette, a, 4, 0, 0);
+            cb_put = 1;
             a_pslot = (s16)slot;
             oc_ok = 0;
+            if (pc_c && tl_why == TL_CLUT && !t1_in && slot >= 0) { /* (0.0.227: the cycle, kept once its prim is put) */
+                if (pc_chk) {
+                    kh1_pipes_pc_n[2] += a_pslot != pc_slot || lt_tex != pc_tex;
+                    pc_chk = 0;
+                }
+                pc_fin = 1;
+                pc_slot = a_pslot;
+                pc_tex = lt_tex;
+            }
         }
     }
+    if (pc_chk) { /* (the check mode's load came to no rebind: not the same) */
+        kh1_pipes_pc_n[2]++;
+        pc_chk = 0;
+    }
+    pc_c = 0;
 }
 
 /* session 126: the recorder and its two rings, made at the first use (only KH1_HOST_TRACE=5 runs use them);
@@ -1431,6 +1590,7 @@ static int ot_bind(u32 lo, u32 hi) {
         mark_pal(ps, fill);
         nat_flush();
         kh1_recq_put(r_palette, a, 4, 0, 0);
+        cb_put = 1;
         a_pslot = (s16)ps;
         kh1_pipes_ot_pal_ops++;
     }
@@ -1473,7 +1633,7 @@ static void ot_check(u32 lo, u32 hi) {
         kh1_pipes_ot_chk_pal++;
     }
 }
-static void ot_new(void) { tex_look = pal_look = 1; }
+static void ot_new(void) { tex_look = pal_look = 1; tl_why = TL_OBJTEX; }
 
 /* the GS worker's side: the registers compared with the last kick's, a new state op when they moved; the texture
  * lookup (it reads GS memory) */
@@ -1542,6 +1702,7 @@ static void prim_state(u32 prim) {
         last_scissor[1] = c->scissor.hi;
         have_last = 1;
         tex_look = pal_look = 1;
+        tl_why = TL_STATE;
     }
 same:
     if (tex_look && prim >> 4 & 1) { /* session 127: the binding may have moved: the texture cache's answer */
@@ -1557,6 +1718,8 @@ same:
         tex_lookup(c->tex0.lo, c->tex0.hi);
         tex_look = 0;
         kh1_pipes_tex_n++;
+        kh1_pipes_tl_why[0][tl_why]++;
+        if (kh1_pipes_hq_in) kh1_pipes_tl_why[kh1_pipes_hq_in][tl_why]++;
         if (kh1_ndt_cur) {
             kh1_ndt[KH1_NDT_TEX] += kh1_vu1_clock ? kh1_vu1_clock() - t0 : 0;
             kh1_ndt[KH1_NDT_TEXN]++;
@@ -1600,20 +1763,30 @@ static void pp_mark(int part) {
 
 /* then the primitive op */
 void kh1_pipes_prim(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
-    u32 a[2];
-    int pp = pp_in;
+    u32 a[2], p1, tn = kh1_pipes_tex_n;
+    int pp = pp_in, ref = pc_ref;
     (void)state;
     if (pp) pp_mark(-1);
+    pc_fin = pc_ref = 0;
     prim_state(prim);
     if (pp) pp_mark(0);
     nat_flush(); /* a joined native op first (2026-10-31) */
-    if (gc_on && gc_prim(prim, v, n)) { /* 2026-11-16 (gsconv): the GPU vertices made here */
-        if (pp) pp_mark(1);
-        return;
+    p1 = kh1_recq_pos();
+    if (!(gc_on && gc_prim(prim, v, n))) { /* 2026-11-16 (gsconv): the GPU vertices made there */
+        a[0] = prim;
+        a[1] = n;
+        kh1_recq_put(r_prim, a, 2, (const u32 *)v, n * (u32)(sizeof *v / 16));
     }
-    a[0] = prim;
-    a[1] = n;
-    kh1_recq_put(r_prim, a, 2, (const u32 *)v, n * (u32)(sizeof *v / 16));
+    if (pc_fin) { /* 0.0.227: the palette cycle kept, after its primitive (the ring's position past it) */
+        pc_fin = 0;
+        pc_ok = 1;
+        pc_pos = kh1_recq_pos();
+        pc_use = pal->use;
+        pc_frame = pal->frame;
+        kh1_gsmem_rep_key(pc_key);
+    } else if (ref && pc_ok && p1 == pc_pos && kh1_pipes_tex_n == tn && pal->use == pc_use) {
+        pc_pos = kh1_recq_pos(); /* (a left-out load's primitive, with no op or lookup before it: the cycle holds) */
+    }
     if (pp) pp_mark(1);
 }
 
@@ -1658,20 +1831,57 @@ u32 kh1_pipes_pg_runs, kh1_pipes_pg_prims, kh1_pipes_pg_chk_n, kh1_pipes_pg_chk_
  * primitive ops carried), not PPP's makers (pppsprconv, pppconv); the runs and check counts are gifrec's */
 static int pg_gr;
 u32 kh1_pipes_gr_runs, kh1_pipes_gr_prims, kh1_pipes_gr_chk[3]; /* check mode: looked at, put or looked up, bytes */
+/* 2026-11-27 (docs/gs-worker-ops.md "w_grec's runs across its ops"; config.txt grspan=, host KH1_HOST_GRSPAN; 1 the
+ * default): w_grec's open run is not put at its op's end but kept (pg_held) until the next w_grec op's primitives
+ * join it or anything is put to the recording queue (gsqueue.c kh1_recq_before: the run first, so the ops' order is
+ * the same); a w_grec op was ~1 run (165,241 ops, 141,508 runs on the host's Wonderland route).  The joins' rules are
+ * pg_joins' (the same GS state generation, PRIM and size, no lookup waiting, no objtex), and hrstate's join after a
+ * state move (prim_state putting and looking up nothing) applies to w_grec's runs too.  0 the off switch (each op's
+ * run put at its end, hrstate for the HUD loops only).  kh1_pipes_gr_why: a w_grec primitive's new run (no run open,
+ * PRIM / n, generation, lookup, objtex, full); kh1_pipes_gr_span: [0] runs kept past an op, [1] of them joined by the
+ * next op, [2] hrstate joins in w_grec, [3] hrstate's prim_state put */
+int kh1_pipes_grspan = 1;
+u32 kh1_pipes_gr_why[6], kh1_pipes_gr_span[4];
+/* 2026-11-27 (config.txt grlook=, host KH1_HOST_GRLOOK; 1 the default): in w_grec's runs, hrstate's look also when a
+ * lookup waits (a CLUT load, a transfer, a state op armed it), and its join also when prim_state looked up but put
+ * nothing (the run still open after it: every put there puts the run first), the texture and palette bound being
+ * the run's.  0: hrstate as 0.0.230 (no lookup).  kh1_pipes_gl_n: [0] such joins, [1] looks that put */
+int kh1_pipes_grlook = 1;
+u32 kh1_pipes_gl_n[2];
+static int pg_held, pg_rungr; /* (a w_grec run kept past its op; the open run's pg_gr) */
+extern void (*kh1_recq_before)(void);
 #define PG_CHK (pg_gr ? pg_gr == 2 : kh1_pipes_pppgpu == 2)
 #define PG_QW 4096
 static u32 pg_buf[PG_QW * 4], pg_chk[GC_STRIP_QW * 4];
-static int pg_kind, pg_strips; /* the open run: 0 none, 1 primitives (r_prim_c), 2 strips (r_strip_c) */
+static int pg_strips; /* (pg_kind, the open run: above) */
 static u32 pg_prim, pg_n, pg_gen, pg_qw, pg_cnt;
 static KH1VertCtx pg_vc;
+u32 kh1_pipes_hr_why[6]; /* 0.0.229: a HUD triangle's new run: no run open, PRIM / n, generation, lookup, objtex, full */
+/* 0.0.230: the generation's moves by the register written (gsregs.c kh1_gs_gen_reg; 0x100 the stretch, 0x101 a reset),
+ * the last one's values (register, old lo / hi, new lo / hi, the loop's kh1_pipes_hq_in), the no-run opens in a loop with
+ * the loop before's A+D (kh1_pipes_hq_in 2), and the runs a HUD CLUT load's put closed */
+u32 kh1_pipes_hr_reg[0x102], kh1_pipes_hr_smp[6], kh1_pipes_hr_norun2, kh1_pipes_hr_clut_close;
+/* 0.0.230 (config hrstate=, host KH1_HOST_HRSTATE; 1 the default, 0 off): a HUD triangle whose run's GS state moved
+ * (kh1_gs_gen) joins it when prim_state puts nothing and looks nothing up; [0] joined so, [1] prim_state put */
+int kh1_pipes_hrstate = 1;
+u32 kh1_pipes_hr_restate[2];
 static void pg_flush(void) {
-    u32 a[2];
+    u32 a[2], p0;
+    if (pg_held) {
+        pg_held = 0;
+        kh1_recq_before = 0;
+    }
     if (!pg_kind) return;
     a[0] = pg_prim;
     a[1] = pg_n;
+    p0 = kh1_recq_pos();
     kh1_recq_put(pg_kind == 1 ? r_prim_c : r_strip_c, a, 2, pg_buf, pg_qw);
+    /* 0.0.229 (hudrun): a palette cycle kept where this run starts holds past it (the run's ops are draws only, as
+     * kh1_pipes_prim moves pc_pos past a primitive's): 0.0.228 put each HUD block's run at its end and so lost the
+     * cycle kept by a quad's second triangle before the next quad's same load */
+    if (pc_ok && pc_pos == p0) pc_pos = kh1_recq_pos();
     pg_kind = 0;
-    if (pg_gr) {
+    if (pg_rungr) {
         kh1_pipes_gr_runs++;
         kh1_pipes_gr_prims += pg_cnt;
     } else {
@@ -1682,17 +1892,31 @@ static void pg_flush(void) {
 }
 /* the run goes on: prim_state would do nothing (pipes' last state is this one, no lookup waits) and the chunk fits */
 static int pg_joins(int kind, u32 prim, u32 n, u32 need) {
-    return pg_kind == kind && prim == pg_prim && (kind == 2 || n == pg_n) && kh1_gs_gen == pg_gen &&
+    return pg_kind == kind && pg_rungr == pg_gr && prim == pg_prim && (kind == 2 || n == pg_n) && kh1_gs_gen == pg_gen &&
            !(tex_look && prim >> 4 & 1) && !kh1_gsmem_ot && pg_qw + need <= PG_QW;
 }
-static void pg_open(int kind, u32 prim, u32 n) {
+/* stated: prim_state ran already for this primitive (pg_prim_hook's hrstate; no pp_in), its put closed the run */
+static void pg_open(int kind, u32 prim, u32 n, int stated) {
     int pp = pp_in;
     pg_flush();
-    if (pp) pp_mark(-1);
-    prim_state(prim);
-    if (pp) pp_mark(0);
+    if (!stated) {
+        if (pp) pp_mark(-1);
+        pc_fin = pc_ref = 0;
+        prim_state(prim);
+        if (pp) pp_mark(0);
+    }
     nat_flush();
+    if (pc_fin) { /* 0.0.228 (hudrun): the palette cycle kept as kh1_pipes_prim keeps it; the ring's position is the run's
+                   * start (the run is put whole later, by the next op's nat_flush: the ring moves then and the cycle ends) */
+        pc_fin = 0;
+        pc_ok = 1;
+        pc_pos = kh1_recq_pos();
+        pc_use = pal->use;
+        pc_frame = pal->frame;
+        kh1_gsmem_rep_key(pc_key);
+    }
     pg_kind = kind;
+    pg_rungr = pg_gr;
     pg_prim = prim;
     pg_n = n;
     pg_gen = kh1_gs_gen;
@@ -1712,14 +1936,58 @@ static void pg_check_state(u32 prim) {
 }
 static void pg_prim_hook(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
     u32 nper = (prim & 7) == 6 ? 6 : n, need = 1 + nper * GC_GQ, nq, t0 = 0, timed;
-    int pp = pp_in;
+    int pp = pp_in, stated, grl, look;
     if (!n || nper > 6) {
         pg_flush();
         kh1_pipes_prim(prim, v, n, state);
         return;
     }
     if (PG_CHK && pg_joins(1, prim, n, need)) pg_check_state(prim); /* (a put there closed the run) */
-    if (!pg_joins(1, prim, n, need)) pg_open(1, prim, n);
+    stated = 0;
+    grl = pg_gr && kh1_pipes_grspan && kh1_pipes_grlook;
+    look = tex_look && prim >> 4 & 1;
+    if (kh1_pipes_hrstate && (kh1_pipes_hq_in || (pg_gr && kh1_pipes_grspan)) && !pp && pg_kind == 1 && prim == pg_prim && n == pg_n &&
+        (kh1_gs_gen != pg_gen || (grl && look)) && (grl || !look) && pg_rungr == pg_gr && !kh1_gsmem_ot &&
+        pg_qw + need <= PG_QW) {
+        /* 0.0.230 (hrstate): the GS state moved inside a HUD run: prim_state decides; nothing put (the registers it
+         * reads are the run's) and nothing looked up, the triangle joins; else its put closed the run first */
+        u32 pos = kh1_recq_pos(), tn = kh1_pipes_tex_n;
+        pc_fin = pc_ref = 0;
+        prim_state(prim);
+        if (pg_kind == 1 && kh1_recq_pos() == pos && (grl || kh1_pipes_tex_n == tn) && !pc_fin) {
+            pg_gen = kh1_gs_gen;
+            kh1_pipes_hr_restate[0]++;
+            if (pg_gr) kh1_pipes_gr_span[2]++;
+            if (kh1_pipes_tex_n != tn) kh1_pipes_gl_n[0]++;
+        } else {
+            stated = 1;
+            kh1_pipes_hr_restate[1]++;
+            if (pg_gr) kh1_pipes_gr_span[3]++;
+            if (look && grl) kh1_pipes_gl_n[1]++;
+        }
+    }
+    if (stated || !pg_joins(1, prim, n, need)) {
+        if (pg_gr) /* (grspan's line: why a w_grec primitive opened a run) */
+            kh1_pipes_gr_why[pg_kind != 1 ? 0 : prim != pg_prim || n != pg_n ? 1 : kh1_gs_gen != pg_gen ? 2 :
+                             tex_look && prim >> 4 & 1 ? 3 : kh1_gsmem_ot ? 4 : 5]++;
+        if (kh1_pipes_hq_in) { /* (0.0.229: why a HUD triangle opened a run: hudrun line) */
+            u32 w = pg_kind != 1 ? 0 : prim != pg_prim || n != pg_n ? 1 : kh1_gs_gen != pg_gen ? 2 :
+                    tex_look && prim >> 4 & 1 ? 3 : kh1_gsmem_ot ? 4 : 5;
+            kh1_pipes_hr_why[w]++;
+            if (w == 0 && kh1_pipes_hq_in == 2) kh1_pipes_hr_norun2++;
+            if (w == 2) {
+                kh1_pipes_hr_reg[kh1_gs_gen_reg < 0x102 ? kh1_gs_gen_reg : 0x101]++;
+                kh1_pipes_hr_smp[0] = kh1_gs_gen_reg;
+                kh1_pipes_hr_smp[1] = kh1_gs_gen_old[0];
+                kh1_pipes_hr_smp[2] = kh1_gs_gen_old[1];
+                kh1_pipes_hr_smp[3] = kh1_gs_gen_new[0];
+                kh1_pipes_hr_smp[4] = kh1_gs_gen_new[1];
+                kh1_pipes_hr_smp[5] = (u32)kh1_pipes_hq_in;
+            }
+        }
+        pg_open(1, prim, n, stated);
+    }
+    pc_ref = 0; /* (0.0.228: a left-out load's triangle joined: the ring has not moved, the cycle holds) */
     if (pp) pp_mark(-1);
     timed = kh1_vu1_clock && !(++gc_seq & 7);
     if (timed) t0 = kh1_vu1_clock();
@@ -1767,7 +2035,7 @@ static void pg_strip_hook(u32 prim, const u32 *d, u32 n, u32 nq) {
         return;
     }
     if (PG_CHK && pg_joins(2, prim, n, need)) pg_check_state(prim); /* (a put there closed the run) */
-    if (!pg_joins(2, prim, n, need)) pg_open(2, prim, n);
+    if (!pg_joins(2, prim, n, need)) pg_open(2, prim, n, 0);
     if (pp) pp_mark(-1);
     timed = kh1_vu1_clock && !(++gc_seq & 7);
     if (timed) t0 = kh1_vu1_clock();
@@ -1907,7 +2175,7 @@ static u32 pq_hook(int step, u32 prim, const u32 *q, u32 n, u32 nq, u32 *d, s32 
     case 0: {
         u32 need = 1 + (n + 3) / 4 + (n > 2 ? n - 2 : 0) * 3 * GC_GQ;
         if (kh1_pipes_pppgpu == 2 && pg_joins(2, prim, n, need)) pg_check_state(prim); /* (pg_strip_hook's) */
-        if (!pg_joins(2, prim, n, need)) pg_open(2, prim, n);
+        if (!pg_joins(2, prim, n, need)) pg_open(2, prim, n, 0);
         return 0;
     }
     case 1:
@@ -1980,6 +2248,7 @@ int kh1_pipes_ppp_begin(void) {
         atexit(pc_report);
     }
 #endif
+    if (pg_held) pg_flush(); /* (grspan: a w_grec run kept past its op ends before the effects' own) */
     if (!kh1_pipes_pppgpu || !rec || !gc_on || kh1_gs_prim_hook != kh1_pipes_prim ||
         (kh1_gs_strip_hook && kh1_gs_strip_hook != kh1_pipes_strip))
         return 0;
@@ -2006,13 +2275,24 @@ int kh1_pipes_grec_begin(int check) {
     if (!rec || !gc_on || kh1_gs_prim_hook != kh1_pipes_prim || (kh1_gs_strip_hook && kh1_gs_strip_hook != kh1_pipes_strip))
         return 0;
     pg_strips = kh1_gs_strip_hook != 0;
+    if (pg_held) { /* (grspan: the run kept past the op before goes on in this one) */
+        pg_held = 0;
+        kh1_recq_before = 0;
+        kh1_pipes_gr_span[1]++;
+    }
     pg_gr = check ? 2 : 1;
     kh1_gs_prim_hook = pg_prim_hook;
     if (pg_strips) kh1_gs_strip_hook = pg_strip_hook;
     return 1;
 }
+static void pg_release(void) { pg_flush(); } /* (kh1_recq_before: the kept run put before another op's put) */
 void kh1_pipes_grec_end(void) {
-    pg_flush();
+    if (kh1_pipes_grspan && pg_kind && pg_rungr) { /* grspan: kept for the next w_grec op */
+        pg_held = 1;
+        kh1_recq_before = pg_release;
+        kh1_pipes_gr_span[0]++;
+    } else
+        pg_flush();
     kh1_gs_prim_hook = kh1_pipes_prim;
     if (pg_strips) kh1_gs_strip_hook = kh1_pipes_strip;
     pg_gr = 0;
@@ -3451,6 +3731,8 @@ static void frame_end(void) {
     kh1_palcache_frame(pal);
     if (tex_ok) kh1_texcache_frame(tex);
     tex_look = pal_look = 1;
+    tl_why = TL_FRAME;
+    pc_ok = 0;
     lt_ok = 0; /* the frame's first lookup marks its entry the frame's (kh1_texcache_get) */
 }
 
@@ -4066,6 +4348,8 @@ static int rq_frame(void) {
     kh1_palcache_frame(pal);
     if (tex_ok) kh1_texcache_frame(tex);
     tex_look = pal_look = 1;
+    tl_why = TL_FRAME;
+    pc_ok = 0;
     lt_ok = 0; /* the frame's first lookup marks its entry the frame's (kh1_texcache_get) */
     pr_mark(KH1_REST_END);
     pf_mark(5);
@@ -4094,6 +4378,7 @@ void kh1_pipes_frame(void) {
         if ((e = getenv("KH1_HOST_SNAPLOG")) != 0) snap_log_n = (u32)strtoul(e, 0, 0);
     }
     oc_ok = 0; /* the next frame's first CLUT load is sent (on_clut) */
+    cb_put = 0; /* (clutbound: and its first bound one too) */
     pf_mark(-1);
     nat_flush();
     pf_mark(0);
