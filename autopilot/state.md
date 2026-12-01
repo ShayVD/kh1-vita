@@ -10,7 +10,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "game": "kh1",
   "phase": 5,
   "workers": [],
-  "last_good": "b0b4fe41bba3d4c53983159457d31106e742ccee",
+  "last_good": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -401,6 +401,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
           "natfarkey=0"
         ]
       }
+    },
+    {
+      "issue": 318,
+      "title": "natmapcall=3: map grid chains taken at grideff draw task",
+      "expected": "grid P0/P3 walk rows gone (P0 34-111, P3 4-76 ms a window on 0.8.282)",
+      "needs": "hardware",
+      "status": "queued",
+      "target": "vita",
+      "ab": "tt and di3 (island heavy view): natmapcall=3 (default) vs natmapcall=2; read the walk rows, game thread ms a window, pictures/s",
+      "hw": {
+        "routes": [
+          "tt",
+          "di3"
+        ],
+        "b": [
+          "natmapcall=2"
+        ],
+        "a": []
+      }
     }
   ],
   "owner_decisions": [
@@ -601,27 +620,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 83,
-    "lane": 7,
-    "branch": "batch/83",
-    "base": "9247770983f9b975f9797167f1aad77df406452e",
-    "issues": [
-      315,
-      293,
-      364,
-      357,
-      318
-    ],
-    "merges": [
-      "e764034be3cc3d9dc089fc7d2f713dde77de11c5",
-      "9be4c593b4a9906cdd98e8b1e8398d7a28207c23",
-      "014f979d93195a2b98168cd1da50ceaf7b36c921",
-      "7e391c5ad00fd14aec74ca27710293c32425e3aa",
-      "976714c6d2cf7ab901c5ec33710086dc47c156c5"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -690,10 +689,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-82",
-        "commit": "b0b4fe41bba3d4c53983159457d31106e742ccee"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-83",
+        "commit": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f"
       },
-      "last_good": "b0b4fe41bba3d4c53983159457d31106e742ccee"
+      "last_good": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f"
     }
   },
   "lanes": [
@@ -901,3 +900,4 @@ continue.
 - 2026-12-01T20:10Z owner: Vita now at 192.168.1.11 (tools/vita/hw.env); installed 0.8.295 (develop b0b4fe41, batch 82 + #366; VPK SHA-1 4acdbdfe) by put-eboot, eboot 0e5bd699 read back identical (param.sfo still the earlier upload's).
 - 2026-12-01T20:05Z vita 7+8: #318 gate PASS into batch/83 (#315 #293 #364 #357 #318); filed #371 #372 from its report; batch 83 testing via batch-run, plus make test-linux in the batch worktree (#318's never ran: docker queue)
 - 2026-12-01T20:41Z vita 7+8: batch 83 (0.8.296, 35b8015c) batch-run PASS: 10 routes rc=0, 9 scenes same vs batch-82. batch-run read MAIN's config, so gummi ran without #293's keys (kept as batch-83/gummi-nokeys); running gummi twice with natvbreb=0 gumhome=-8 for the moved baseline (tmp/batch-83-gummi.sh). make test-linux still queued (docker, behind spyro-vita)
+- 2026-12-01T20:47Z vita 7+8: batch 83 PASS merged 4a65f61b, closed #315 #293 #364 #357 #318; gummi pair with #293's keys identical, new gummi baseline; baseline batch-83, last_good 4a65f61b; queued #318 natmapcall console A/B (2 queued); make test-linux still queued, merged on the macOS gates + #318's ARM build
