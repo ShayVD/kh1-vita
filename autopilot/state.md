@@ -51,19 +51,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "acd3a7af85075b33e"
     },
     {
-      "issue": 369,
-      "branch": "test/369-measure-vu1-p17-p19-p20-in-tz12-he07-and",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-369",
-      "started_at": "2026-12-01T20:48:14Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/native-objects-renderer.md",
-        "tests/host/pads/"
-      ],
-      "agent": "a87d0e97f1a378e08",
-      "reported": true
-    },
-    {
       "issue": 370,
       "branch": "test/370-host-op-split-separate-the-frame-op-s",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-370",
@@ -693,10 +680,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/84",
     "base": "2a23c324064c9ea83afea7ed34ac921bcf433bb2",
     "issues": [
-      368
+      368,
+      369
     ],
     "merges": [
-      "a39b3cccceca6d2cd8b319c4b84838558e78168e"
+      "a39b3cccceca6d2cd8b319c4b84838558e78168e",
+      "eb591501b12f01a2d12b2432eab71c7f48b21df0"
     ],
     "step": "open"
   },
@@ -985,3 +974,4 @@ continue.
 - 2026-12-01T21:21Z vita 7+8: #368 gate PASS (waited 1817 s for the test lock), opened batch/84 with it
 - 2026-12-01T21:40Z owner: Vita (0.8.295) froze in Destiny Islands (world 1 room 2) ~23 s after a skipped event (kh1-skip frame 19385, then di04_n031.evm); game loop stopped presenting at ~frame 20750, sound on, no kh1 dump (the newest dump is spyro-vita's). Log in runtime/hw-crash-di-0.8.295/ (NOTES.md).
 - 2026-12-01T21:45Z vita 7+8: #369 reported done (P17/P19/P20 0 in tz12/he07/pc05: cloaked models not loaded from the card's saves), gating; filed #373 needs-owner (saves before those events); dispatched #370
+- 2026-12-01T22:05Z vita 7+8: #369 gate PASS into batch/84 (#368 #369)
