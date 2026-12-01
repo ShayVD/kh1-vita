@@ -5071,7 +5071,8 @@ int kh1_dma_nmc_call(u32 chcr, u32 tadr) {
     kh1_dma_nmc_cn[0]++;
     t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
     bo_other(chcr, tadr, nmc_where);
-    kh1_dma_cur_kind = 3 + g; /* (as kh1_dma_walk sets it: vu1.c's feed counts by kind) */
+    if (kh1_vu1_clock) kh1_dma_cur_kind = 3 + g; /* (as kh1_dma_walk sets it: vu1.c's feed counts by kind) */
+    ph_on = 0; /* (no walk phases: the last walk's sampling flag would time this draw into its kind's rows) */
     if (nmc_send(g, tadr, nmc_where)) {
         kh1_dma_nmc_cn[1]++;
         kh1_dma_walk(1, chcr, tadr, nmc_where); /* (counts it, retries nmc_send, which refuses it again: not taken) */
