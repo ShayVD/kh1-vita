@@ -9,7 +9,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 293,
+      "branch": "feat/293-vita3k-joined-draws-whose-stream-starts",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-293",
+      "started_at": "2026-12-01T15:53:27Z",
+      "last_commit_at": null,
+      "files": [
+        "autopilot/config.json",
+        "host/port/cmdbuf.c",
+        "docs/gummi-flight-profile.md"
+      ],
+      "agent": "a5a5784f261ed8ad3"
+    }
+  ],
   "last_good": "8e0c8565",
   "hardware_runs": [
     {
@@ -590,8 +604,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "197": 1
   },
   "blocked": [
-    260,
-    293
+    260
   ],
   "issues_filed": {
     "date": "2026-11-19",
@@ -601,7 +614,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": null,
+    "step": 1,
+    "pid": 83683,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-82.log",
+    "started_at": "2026-12-01T15:53:46Z"
+  },
   "batch": {
     "n": 82,
     "lane": 7,
@@ -887,3 +907,4 @@ continue.
 - 2026-11-27T14:47Z owner: 'Yes, install 0.8.293': put-eboot KH-Vita-0.8.293.vpk on the Vita, eboot SHA-1 87b92f5d read back identical (was 0.8.287 ed725521).
 - 2026-11-27T16:04Z owner: merged origin/main (#353 Guard Armor fixes, decomp ed1686c2, encore-docker) into develop at 8e0c8565; make test PASS; built 0.8.294 (VPK SHA-1 10574a15); installed on the Vita by put-eboot, eboot bbe2c680 read back identical (param.sfo still the earlier upload's: version text only). Vita3K gate routes not rerun on 8e0c8565; batch 82 base predates it.
 - 2026-12-01T15:52Z vita 7+8: loop resumed; env.sh got run_bash; merged origin/main (#366 GS worker/GIF memory) into develop 57eb0ad5; batch 82 rebuilt on it with #339 #317 and #335 (in-scope, keys_natobj.c doc conflict with #353 resolved keeping both), old partial runs kept as runs/vita/batch-82-stopped; batch-run started
+- 2026-12-01T16:05Z vita 7+8: batch 82 first build failed setup (MAIN/build/deps/vitagl.json named MAIN's vitaGL after the owner's make deps; the batch worktree's build/ links there): env.sh exports VITAGL=$MAIN/third_party/vitaGL, batch-run restarted (setup, no attempt). #293 unblocked by the owner (console draws the flight right): Done when written, dispatched. #364 Depends on: #335 fixed (waits for batch 82). kb lines added to #293 #364
