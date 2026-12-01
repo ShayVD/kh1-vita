@@ -9,7 +9,60 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 321,
+      "branch": "feat/321-channel-2-don-t-send-renderer-b-texture",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-321",
+      "started_at": "2026-12-01T20:48:08Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/dmawalk.c",
+        "host/null/pipes.c",
+        "host/null/gsregs.c",
+        "docs/dma-vif-native.md"
+      ],
+      "agent": "a5eb8b437457bf6ee"
+    },
+    {
+      "issue": 372,
+      "branch": "feat/372-natmap-native-visible-cell-lists-no-ref",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-372",
+      "started_at": "2026-12-01T20:48:09Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "host/ovr/",
+        "tests/host/natmap_test.c",
+        "docs/native-map-renderer.md"
+      ],
+      "agent": "aaea926602afe6c98"
+    },
+    {
+      "issue": 337,
+      "branch": "chore/337-vu0rnat-update-main-c-s-default-text-to",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-337",
+      "started_at": "2026-12-01T20:48:11Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/main.c",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "acd3a7af85075b33e"
+    },
+    {
+      "issue": 369,
+      "branch": "test/369-measure-vu1-p17-p19-p20-in-tz12-he07-and",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-369",
+      "started_at": "2026-12-01T20:48:14Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/native-objects-renderer.md",
+        "tests/host/pads/"
+      ],
+      "agent": "a87d0e97f1a378e08"
+    }
+  ],
   "last_good": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f",
   "hardware_runs": [
     {
@@ -620,7 +673,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 84,
+    "lane": 7,
+    "branch": "batch/84",
+    "base": "2a23c324064c9ea83afea7ed34ac921bcf433bb2",
+    "issues": [
+      368
+    ],
+    "merges": [
+      "a39b3cccceca6d2cd8b319c4b84838558e78168e"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -901,3 +966,7 @@ continue.
 - 2026-12-01T20:05Z vita 7+8: #318 gate PASS into batch/83 (#315 #293 #364 #357 #318); filed #371 #372 from its report; batch 83 testing via batch-run, plus make test-linux in the batch worktree (#318's never ran: docker queue)
 - 2026-12-01T20:41Z vita 7+8: batch 83 (0.8.296, 35b8015c) batch-run PASS: 10 routes rc=0, 9 scenes same vs batch-82. batch-run read MAIN's config, so gummi ran without #293's keys (kept as batch-83/gummi-nokeys); running gummi twice with natvbreb=0 gumhome=-8 for the moved baseline (tmp/batch-83-gummi.sh). make test-linux still queued (docker, behind spyro-vita)
 - 2026-12-01T20:47Z vita 7+8: batch 83 PASS merged 4a65f61b, closed #315 #293 #364 #357 #318; gummi pair with #293's keys identical, new gummi baseline; baseline batch-83, last_good 4a65f61b; queued #318 natmapcall console A/B (2 queued); make test-linux still queued, merged on the macOS gates + #318's ARM build
+- 2026-12-01T20:48Z vita 7+8: dispatched #321 #372 #337 #368 #369 (decomp/ initialised by the coordinator; brief §13 added: remove game-file copies before reporting; kb: none on #337)
+- 2026-12-01T21:19Z vita 7+8: stopped my make test-linux (batch 83 head): it held the test lock while waiting ~2 h in the shared docker queue behind spyro-vita, blocking every gate (#368's). Linux selftest of 4a65f61b still owed: rerun outside testlock's hold when the docker queue is free. #368 reported (worker hand-back only 'pending'; branch read by hand), gating
+- 2026-12-01T21:21Z vita 7+8: #368 gate PASS (waited 1817 s for the test lock), opened batch/84 with it
+- 2026-12-01T21:40Z owner: Vita (0.8.295) froze in Destiny Islands (world 1 room 2) ~23 s after a skipped event (kh1-skip frame 19385, then di04_n031.evm); game loop stopped presenting at ~frame 20750, sound on, no kh1 dump (the newest dump is spyro-vita's). Log in runtime/hw-crash-di-0.8.295/ (NOTES.md).
