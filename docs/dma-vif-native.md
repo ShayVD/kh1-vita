@@ -1229,3 +1229,69 @@ left with `natobjvs=1` are not per-packet replays: they are bowe's program repla
 default (1) and has no off switch. The console pair (natobjvs=1 against 0, di3 / tt) checks that `vu1.replayed` reads
 ~0 a window with the new path; the time saved is inside natobj's own ms and is small.
 
+
+## Step 4, tenth: natfar's key-changed blocks planned again at the call (#317, 2026-11-27, `natfarkey=1`)
+
+**Why.** natfar bakes a block's key into its stubs when it plans the block: the F and colour scale (P4: I and vf31, or
+raset's owed state; P2: vf27 or C2's scale). When a later send came with another key, the block was walked: "key" in
+natfar's host line, counted in perfcount's `natfar.walked`. On the host's Traverse Town route (`tt_vita.txt`, goto
+3,0,0, 7,000 frames) this happened 2,329 times, all of them P2 blocks. The scale moved between 1 and 0.546875 and in
+steps of 1/32 (a fade). The first change came at frame 3,544.
+
+**The change (`natfarkey=1`, the default; config `natfarkey=` with the keys patch below, host `KH1_HOST_NATFARKEY`).**
+`natmap.c kh1_natfar_block` no longer walks such a block:
+- **P2:** the block is planned with colour scale 1. The chain's scale goes to the map shader with each draw
+  (`kh1_vu1_map_sc(sc, k, 1)`), as natmapsc (#153) does for the map's own P2 cells. A new scale is just another draw
+  from the same plan. A block with a negative signed colour byte (`nm_sgn`) under a scale that is not 1 is excepted, and
+  so is a scale the shader would not turn into nd0_vert_c's bytes (`nm_sc_k` < 0). Those blocks keep the scale baked in
+  and are planned again, as below.
+- **Any other block** (P4, and the P2 exceptions): its words are read again at the call (`nf_replan`). They must hash
+  the same (`nm_hash`, the whole block) and give the same DIRECTs and batches in the same order. The batches are then
+  laid out again in natmap's reserve with the new key baked in. A block keeps up to four such sets (`NF_VARS`), and a
+  key it has seen before is drawn from its set. When all four are used, the oldest set is replaced. Its stubs stay in
+  the reserve until the room's reset, because a draw may still read them.
+- A block whose words changed becomes the walk's from then on (refused, `r_changed`). A reserve too full for a new set
+  walks that call only (refused, `r_gpu`). Neither is counted as "key".
+
+`natfarkey=0` is the old path: a key change is walked. `natfarkey=2` keeps the re-plan but bakes P2's scale in, as with 0,
+for comparison. The host prints `natfarkey=N: blocks planned again for a new key ..., drawn from a key's plan kept ...;
+P2 draws scaled by the shader ..., baked for a signed colour ...; re-plans refused: words changed ..., reserve full ...;
+key changed walked ...` at exit.
+
+**Checks.**
+- natmap_test (`far_key_test`, a made-up block of one DIRECT and one 8-vertex batch) covers these cases:
+  - P4 with a new scale is planned again and drawn, and so is P4 with a new F. Back at the first key, the block is drawn
+    from its kept set.
+  - With natfarkey=0, a new key is walked and counted as "key".
+  - P2 hands its scale to the shader, and a new scale is drawn from the same plan.
+  - A P2 block with signed colours is planned again with the scale baked in. natfarkey=2 does the same for any P2 block.
+  - A block whose words changed is refused.
+- Host (ARM host under qemu-arm, one binary, `KH1_HOST_VITALIKE=1 TRACE=2 QUIET=1 GSQ=1 GPUQ=1 RECQ=1 VU1=1 VU1TR=1
+  NATIVE=1 WIDE=1 CLOCK=1 GSQ_CHECK=1`, a GS digest every frame), Traverse Town (`tt_vita.txt`, 7,000 frames):
+
+| | natfarkey=0 | natfarkey=1 |
+|---|---|---|
+| natfar drawn (P2) | 4,499 (4,499) | **6,828** (6,828) |
+| walked: key | 2,329 | **0** |
+| walked: not ready / refused | 4,314 / 0 | 4,314 / 0 |
+| P2 draws with the scale in the shader | - | 6,828 |
+| sets built again / drawn from a kept set | - | 0 / 0 |
+
+Each side's run repeated gives the same digests on all 7,000 frames, so the runs are deterministic.
+
+**Digests: 6,492 of 7,000 frames identical; on frames 6,493-7,000 one register differs.** Over the last 508 frames the
+`state` and `registers` hashes differ, but the memory hash and the command counts are the same. A dump of the GS
+register file (`KH1GsState`) at frames 6,493 and 6,600 shows exactly one difference: `st`, the last ST written to the
+vertex being built. A walked P2 batch leaves its last vertex's ST in the GS model. Natfar's native draw leaves the ST
+of the GS model's last walked vertex before it. After frame 6,493 nothing written through the GS model sets ST again,
+so the leftover value stays. No primitive reads it: every textured vertex writes its own ST before its kick.
+
+This is not new with natfarkey. natfar=2 against natfar=1 (P2 blocks walked), both with natfarkey=0, also differs from
+frame 6,479 to the end: 522 frames, the memory hash equal, the register not dumped. Any P2 block that natfar draws
+instead of the walk can change the leftover ST.
+
+**On the Vita.** The key is read in `host/vita/keys/keys_natmap.c`, outside this change's files. The patch
+`runtime/autopilot/runs/issue-317-1/keys_natmap-natfarkey.patch` adds `natfarkey=` there; keydump shows one new key,
+`natfarkey`, with default 1. Without the patch the Vita runs with the default (1) and has no off switch. The Vita's
+natfar log line still prints `key` (it should read 0). A console pair (natfarkey=1 against 0, Traverse Town) checks that
+`natfar.walked` falls by the key-changed blocks: 98 a window in tt walk (docs/emulation-map.md row 2b).

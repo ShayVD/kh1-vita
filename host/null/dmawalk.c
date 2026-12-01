@@ -3837,7 +3837,9 @@ int kh1_dma_bcall = 1;
 extern u32 kh1_dma_ch_sends[3];
 extern int kh1_dma_skipobj;
 u32 kh1_dma_bc_n[2]; /* headers / programs taken at the call */
+static KH1DmaWhere nmc_where; /* (natmapcall=3, kh1_dma_nmc_call) the sends' where, from the last walked or taken send */
 int kh1_dma_b_take(u32 chcr, u32 tadr, KH1DmaWhere where) {
+    nmc_where = where;
     if (!kh1_dma_bcall || !kh1_dma_bowe || kh1_dma_natbsend != 1 || !kh1_dma_vu1 || !kh1_vu1_draw || !(chcr & 0x40) ||
         !b_hdr || !kh1_dma_quiet || kh1_host_trace != 2 || kh1_host_texdump || kh1_natmap_c1 ||
         (kh1_dma_after_send && kh1_dma_after_send_reads) || kh1_dma_skipobj)
@@ -3877,14 +3879,17 @@ static void ph_mark(int k) {
  *     the PATH2 stream published (gs_send_done).
  * natmapcall=1: 1a, the set-up tags run through VIF1 / VU1 first, as the walk runs them (C2 / C3).  Host A/B on Destiny
  * Islands (2,921 chains taken): GS digests 140 of 140 identical to natmapcall=0.
- * natmapcall=2, the default: 1b, the set-up (VU qw 0-47, the set-up program's run, BASE / OFFSET, tag 2's GIF tag and
+ * natmapcall=3, the default since #318 (2026-12-01): 2's draw, taken at grideff.c's draw task (host/ovr/grideff.c ->
+ * kh1_dma_nmc_call below) instead of at the send, so the chain is never sent nor seen by kh1_dma_walk; a port build
+ * without the override (the x86 host census) and a chain kh1_dma_nmc_call refuses still go through 2 at the send.
+ * natmapcall=2: 1b, the set-up (VU qw 0-47, the set-up program's run, BASE / OFFSET, tag 2's GIF tag and
  * MSCNT entry) run only when something in the chain is walked, just before it (nmc_need), grid_ready taking the state
  * from the game's data (vu1.c kh1_vu1_map_lazy); the two PATH1 marks the set-up's MSCAL and tag 2's MSCNT put on the GS
  * worker are put at the chain's start all the same.  Without the marks 78 of 140 digests differed; with them and no VU
  * work at all, 0 of 140 (the hunt, 2026-11-18): no later sender reads the VU state a map chain's set-up leaves, only
  * the marks' place in the GS worker's order mattered.  0: the walk's grid path, as before.  -1 from nmc_send: not taken (another shape, a switch or a trace that needs the walk);
  * the walk then does it all, nothing having been done */
-int kh1_dma_natmapcall = 2;
+int kh1_dma_natmapcall = 3;
 u32 kh1_dma_nmc_n[5]; /* chains taken, of them set-ups left out, cells walked in them, set-ups run late; not taken */
 static int nmc_lazy; /* the set-up still owed (natmapcall=1) */
 static const u32 (*nmc_tags)[2]; /* (the chain's tags, for a set-up VIF1 refuses: then its tags are walked) */
@@ -4366,6 +4371,24 @@ static int p1_send(u32 tadr, KH1DmaWhere where) {
     gs_send_done(&v.gif);
     return 0;
 }
+static int nmc_gate(u32 chcr) { /* a VIF1 send nmc_send may take (the switches and traces that need the walk off) */
+    return kh1_dma_natmapcall && kh1_natmap >= 3 && kh1_vu1_c2 >= 5 && kh1_dma_vu1 && kh1_vu1_draw && !(chcr & 0x40) &&
+           kh1_dma_quiet && kh1_host_trace < 3 && !kh1_host_texdump && !kh1_natmap_c1 &&
+           (!kh1_dma_after_send || !kh1_dma_after_send_reads);
+}
+static void bo_other(u32 chcr, u32 tadr, KH1DmaWhere where) { /* (any other VIF1 send: what was owed paid first) */
+    int by;
+    if (!bo_hdr && !bo_prog) return;
+    by = grid_of(tadr) >= 0 ? 0 : b_kind(chcr, tadr, where) >= 0 ? (b_kind(chcr, tadr, where) == 2 ? 1 : 2)
+                                                                 : 3 + ov_shape(tadr, where);
+    kh1_dma_bo_by[by]++;
+    if (kh1_dma_bowe >= 2 && by != 1 && by != 2) { /* (2: no replay; only the parts' VU effects put back) */
+        kh1_vu1_b_paid();
+        bo_hdr = bo_prog = 0;
+        kh1_dma_bo_light++;
+    } else
+        bo_pay();
+}
 static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     static const char *const ids[8] = { "refe", "cnt", "next", "ref", "refs", "call", "ret", "end" };
     static u32 tags[4096][2];
@@ -4390,17 +4413,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         kh1_host_trace < 3 && !kh1_host_texdump && (!kh1_dma_after_send || !kh1_dma_after_send_reads) &&
         bo_send(tadr, where)) /* 2026-11-19 (step 3): renderer B's header / program owed */
         return 0;
-    if (ch == 1 && (bo_hdr || bo_prog)) { /* (any other VIF1 send: what was owed paid first) */
-        int by = grid_of(tadr) >= 0 ? 0 : b_kind(chcr, tadr, where) >= 0 ? (b_kind(chcr, tadr, where) == 2 ? 1 : 2)
-                                                                           : 3 + ov_shape(tadr, where);
-        kh1_dma_bo_by[by]++;
-        if (kh1_dma_bowe >= 2 && by != 1 && by != 2) { /* (2: no replay; only the parts' VU effects put back) */
-            kh1_vu1_b_paid();
-            bo_hdr = bo_prog = 0;
-            kh1_dma_bo_light++;
-        } else
-            bo_pay();
-    }
+    if (ch == 1) bo_other(chcr, tadr, where);
     if (ch == 1 && kh1_dma_vu1 && kh1_vu1_draw && kh1_dma_quiet && kh1_host_trace < 3 && !kh1_host_texdump &&
         !kh1_natmap_c1 && (!kh1_dma_after_send || !kh1_dma_after_send_reads)) { /* 2026-11-18: raset / natp1call */
         int g = grid_of(tadr);
@@ -4419,9 +4432,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             if (tadr == b_prog[i]) k = 1, kh1_dma_b_last = (u32)i;
         if (k >= 0 && bs_send(k, tadr, where)) return 0;
     }
-    if (ch == 1 && kh1_dma_natmapcall && kh1_natmap >= 3 && kh1_vu1_c2 >= 5 && kh1_dma_vu1 && kh1_vu1_draw && !(chcr & 0x40) &&
-        kh1_dma_quiet && kh1_host_trace < 3 && !kh1_host_texdump && !kh1_natmap_c1 &&
-        (!kh1_dma_after_send || !kh1_dma_after_send_reads)) { /* 2026-11-18: the map's chains at their send (nmc_send) */
+    if (ch == 1 && nmc_gate(chcr)) { /* 2026-11-18: the map's chains at their send (nmc_send) */
         int g = grid_of(tadr);
         if (g >= 0) {
             if (!nmc_send(g, tadr, where)) return 0;
@@ -4968,6 +4979,7 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     u32 t0 = 0, d = 0, w0, x;
     int r, kind, g, timed;
     u32 vu0;
+    nmc_where = where; /* (natmapcall=3: the send's where, for the chains taken at the call) */
     if (ch >= 0 && ch <= 2) kh1_dma_ch_sends[ch]++;
     if (ch == 1 && (kh1_dma_skipmap || kh1_dma_skipobj)) {
         if (kh1_dma_skipmap && grid_of(tadr) >= 0) {
@@ -5029,4 +5041,45 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     kh1_dma_walk_us += d;
     if (ch >= 0 && ch <= 2) kh1_dma_ch_us[ch] += d;
     return r;
+}
+
+/* 2026-12-01 (#318, docs/native-map-renderer.md "C2 at the call"; config natmapcall=3, the default, host
+ * KH1_HOST_NATMAPCALL=3): a map grid chain taken at grideff.c's draw, not sent.  host/ovr/grideff.c's
+ * func_00107d30 queues the grid's draw task with its own callback, which calls this in place of the chain's
+ * PlatDmaPutVif1Chcr(0x105) (dmapool.c func_00106db0).  What the send did around the walk is kept, in its order: the
+ * GS state pending flushed (plat_null.c kh1_dma_send_skipped phase 0), ppp's barrier, renderer B's owed header /
+ * program paid (bo_other), nmc_send's draw (the PATH1 marks at the chain's start, natmap over its cells), then the
+ * channel's interrupt status and handlers (phase 1), so the draw list goes on to its next task as before.  Left out:
+ * kh1_dma_walk's classification and clocks, so the walk's grid rows (P0 / P2 / P3) stay 0; natmap's time goes to
+ * kh1_grid_us (the watchdog's grid line).  A chain nmc_send refuses is walked here (kh1_dma_walk, as the send would
+ * have).  0 (nothing done: the caller sends it as before) with natmapcall < 3, a trace or switch nmc_send's gate
+ * refuses, the walker thread on (dmaasync), map skips on, no send walked yet (plat_null.c's one-time B chain notes),
+ * or a chain that is not a grid chain */
+extern int kh1_walkq_on;
+void kh1_dma_send_skipped(int ch, int phase) __attribute__((weak));
+u32 kh1_dma_nmc_cn[2]; /* chains taken at the call; of them refused by nmc_send and walked */
+int kh1_dma_nmc_call(u32 chcr, u32 tadr) {
+    u32 t0;
+    int g;
+    if (kh1_dma_natmapcall < 3 || !nmc_where || !kh1_dma_send_skipped || kh1_host_trace != 2 || kh1_walkq_on ||
+        kh1_dma_skipmap || !nmc_gate(chcr))
+        return 0;
+    g = grid_of(tadr);
+    if (g < 0) return 0;
+    kh1_dma_send_skipped(1, 0);
+    if (kh1_pppnative) kh1_ppp_barrier();
+    kh1_dma_nmc_cn[0]++;
+    t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    bo_other(chcr, tadr, nmc_where);
+    if (kh1_vu1_clock) kh1_dma_cur_kind = 3 + g; /* (as kh1_dma_walk sets it: vu1.c's feed counts by kind) */
+    ph_on = 0; /* (no walk phases: the last walk's sampling flag would time this draw into its kind's rows) */
+    if (nmc_send(g, tadr, nmc_where)) {
+        kh1_dma_nmc_cn[1]++;
+        kh1_dma_walk(1, chcr, tadr, nmc_where); /* (counts it, retries nmc_send, which refuses it again: not taken) */
+    } else {
+        kh1_dma_ch_sends[1]++;
+        if (kh1_vu1_clock) kh1_grid_us[g] += kh1_vu1_clock() - t0;
+    }
+    kh1_dma_send_skipped(1, 1);
+    return 1;
 }

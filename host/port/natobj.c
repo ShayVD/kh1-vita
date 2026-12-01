@@ -715,6 +715,12 @@ u32 kh1_natobj_reserve_mb = 8; /* (config natobjmb=; 2026-11-17: the lit form's 
 int kh1_natobj_evict = 1;
 u32 kh1_natobj_evict_n[5];
 KH1NatObjDraw kh1_natobj_drawn;
+/* #364 (#335's [O4] split): of kh1_natobj_drawn.no[2] (a part refused for its bones, counted at each draw in no_draw),
+ * the P13 skinned parts' (a vertex over natobj13's bones); the rest are P18 / P11 / P15 / P10 parts over their bone
+ * groups.  The [O4] lines (host/vita and host/null main.c) print the two apart, reading this as a weak symbol.  The
+ * Vita's watchdog zeroes kh1_natobj_drawn each window after its [O4] and flips lines: kh1_natobj_flip_line, called
+ * there once a window, zeroes this with it (the host prints its totals once, at the end, and never calls it) */
+u32 kh1_natobj_no2p13;
 extern int kh1_b3870_gpu __attribute__((weak)); /* 2026-11-17 (b3870mesh.c, config b3870gpu=): its meshes share this reserve */
 u32 kh1_natobj_reserve(u32 arena_bytes) {
     u32 r = (kh1_natobj_reserve_mb < 255 ? kh1_natobj_reserve_mb : 255) << 20; /* (4 r within 32 bits) */
@@ -1336,6 +1342,7 @@ int kh1_natobj_flip_line(char *b, int n) {
     memset(fl_fb, 0, sizeof fl_fb);
     memset(fl_col, 0, sizeof fl_col);
     memset(fl_fbw, 0, sizeof fl_fbw);
+    kh1_natobj_no2p13 = 0; /* (#364: the window's, as kh1_natobj_drawn.no[2] it splits) */
     return len;
 }
 /* 2026-11-19 (natobjf=, docs/dma-vif-native.md step 4, fourth): the part's F by draw, not by vertex.  The colour block's
@@ -1623,8 +1630,12 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
         no_res_reset();
         if (no_res_full) { s->no[3]++; *why = (int)(3); return 0; }
     }
-    if (m->state == 0 && !no_mesh_build(e, m, rgba, f, lin)) { s->no[m->why < 8 ? m->why : 7]++; *why = (int)(m->why < 8 ? m->why : 7); return 0; }
-    if (m->state != 1) { s->no[m->why < 8 ? m->why : 7]++; *why = (int)(m->why < 8 ? m->why : 7); return 0; }
+    if ((m->state == 0 && !no_mesh_build(e, m, rgba, f, lin)) || m->state != 1) {
+        s->no[m->why < 8 ? m->why : 7]++;
+        if (m->why == 2 && (e->g & 1)) kh1_natobj_no2p13++; /* (#364: of no[2], P13's skinned parts refused for bones) */
+        *why = (int)(m->why < 8 ? m->why : 7);
+        return 0;
+    }
     /* 2026-11-17 (issue 155): the colour is the draw's (the colour block below), so only F and the program's z rule are
      * the mesh's: another one falls back */
     if ((m->fm == 3 && m->f != f && !kh1_natobj_fdraw) || m->lin != lin) { s->no[4]++; *why = (int)(4); return 0; }

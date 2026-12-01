@@ -36,7 +36,8 @@
  *                             chain, 13 one of five bones a vertex, 14 one of more than two; 15 the meshes built, the
  *                             parts on their chains; 16 drawn, the VU's registers left as they were; 17 as 2; 18 the I
  *                             register set after too, as before 0.0.218: Sora's legs gone in the Guard Armor fight.
- *                             They were 2-8 on 0.0.214-0.0.218)
+ *                             They were 2-8 on 0.0.214-0.0.218); the "[O4] natobj=2" line's "p13 bones" counts the
+ *                             parts still refused for bones (#335)
  *       natobjsk=1            2026-11-25 (#353, a diagnostic): the "[O4] natobj13 parts" line, the skinned parts drawn
  *                             natively, a row a mesh, each draw's bone matrices checked (natobj.c no_sk_seen); 0, the
  *                             default: no table, no line

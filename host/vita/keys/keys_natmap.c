@@ -38,6 +38,9 @@
  *                             default: a cell or batch across the near plane only drawn whole, the GPU clipping it
  *       natfar=0              2026-11-18 (docs/dma-vif-native.md 4a): renderer A's far meshes walked (as before); 1: the
  *                             P4 far meshes drawn from the room's data; 2, the default: P2's room objects too
+ *       natfarkey=0           #317: a planned far block whose key (its F and colour scale) changed walked (as before);
+ *                             1, the default: planned again at the call (P2's scale handed to the map shader, any
+ *                             other block's batches laid out again with the new key); 2: the re-plan alone
  *       natmap=1              2026-11-13: the native map renderer's shadow mode (natmap.c): each grid chain's cells
  *                             found in / built into the room and gathered as its draws would be; drawn as before; the
  *                             `natmap=` line counts it (docs/native-map-renderer.md M3a); 2: P0's chain drawn from the
@@ -70,6 +73,7 @@ int kh1_keys_natmap(char *line, char *v) {
     else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
     else if (strcmp(line, "natmapc5") == 0) kh1_natmap_c5 = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 1c): cut P2 / P3 batches drawn whole, the GPU clipping */
     else if (strcmp(line, "natfar") == 0) kh1_natfar = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 4a): the far meshes from natmap's room */
+    else if (strcmp(line, "natfarkey") == 0) { extern int kh1_natfar_key; kh1_natfar_key = atoi(v); } /* #317: key-changed far blocks planned again (natmap.c) */
     else if (strcmp(line, "natmapmemo") == 0) { extern int kh1_natmap_memo; kh1_natmap_memo = atoi(v); } /* 2026-11-20: P0's chain as the frame before handed it on (natmap.c) */
     else if (strcmp(line, "natmapop") == 0) { extern int kh1_dma_natmapop; kh1_dma_natmapop = atoi(v); } /* 2026-11-22: a map chain's hand-over as one GS queue op (dmawalk.c nmo_*) */
     else if (strcmp(line, "natmapcall") == 0) { extern int kh1_dma_natmapcall; kh1_dma_natmapcall = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b): the map's chains at their send; 2 the default (1a + 1b), 1 1a alone, 0 the walk */
