@@ -100,6 +100,8 @@
         "mc=ux0:data/kh1/mc-autopilot",
         "cdasync=0",
         "snd=0",
+        "natvbreb=0",
+        "gumhome=-8",
         "frames=9000"
       ]
     },

@@ -453,6 +453,61 @@ vb_join.
 > Files: `autopilot/config.json` (coordinator), `host/port/cmdbuf.c` (only if the console is wrong),
 > `docs/gummi-flight-profile.md`.
 
+## Vita3K captures of the flight need `natvbreb=0 gumhome=-8` (#293)
+
+**The console draws the flight right with the defaults; only Vita3K draws it wrong.** The autopilot's Vita3K `gummi`
+route therefore runs with `natvbreb=0 gumhome=-8` (`autopilot/config.json`). The console's defaults are unchanged:
+`natvbreb=1` and #207's `gumhome` reorder stay on. The two keys appear only in that one route's config lines.
+
+**Why.** Both defaults let a joined draw's vertex stream start before natvb data that is written into the ring later.
+`natvbreb=1` moves a joined draw's base back to an earlier cached entry. `gumhome`'s reorder copies a Gummi hit's entry
+again at the ring head. Vita3K reads such a stream's later data stale, most likely because it caches a vertex stream by
+its address. This is the same fault `natvbrel=1` worked around (`docs/native-plan-stages-0-5.md`). The section above
+bisected it to these two switches. `natvbreb=0 gumhome=-8` keeps every joined stream ahead of later writes, so
+Vita3K draws the flight right. Without the keys, a Vita3K picture of the flight shows the emulator's fault, not the
+port's. The route's picture checks then mean nothing, and a real Gummi regression would be hidden behind the stray
+triangles.
+
+**Console check (0.8.287, 2026-11-25).** The owner ran the `gummi` route on the Vita twice with `shot=` at
+7,400 / 7,520 / 7,640. One run used the defaults and the other used `natvbreb=0 gumhome=-8` (`runtime/hw-0.8.287/`,
+`gummi-shot` and `gummi-shot-natvb`, `RESULTS.md`). The 12 pictures were fetched into `runtime/hw-0.8.287/shots/`.
+In each pair, the display picture and the 3D picture are byte for byte the same between the two runs. All of them show
+the ship, the crystals and the HUD with no stray triangles. So `vb_join` stays as it is (`host/port/cmdbuf.c` is not
+changed), and the "console is wrong" branch of the follow-up does not apply.
+
+**Vita3K, the current build (#293).** The VPK is batch 81's `39b6af67`
+(`runtime/autopilot/artifacts/vita/39b6af67.vpk`). Each route ran through the autopilot's runner (`ap_gate run`)
+with that route's own pad and config, plus `hold=`. A window capture was taken 2 s into each hold, as `win-F.png`.
+Run folders are under `runtime/autopilot/runs/vita/issue-293-1/` (`cap.sh` there, `<route>-def` and `<route>-keys`).
+All 20 runs exited 0 at their stop line, with 0 invalid accesses.
+
+| route | holds | default | `natvbreb=0 gumhome=-8` | `shots_cmp --tol 16 --edge 8` |
+| --- | --- | --- | --- | --- |
+| **`gummi`** | 7,400 / 7,520 / 7,650 | **7,400 and 7,650 bad**: no ship, large flat or stretched triangles (white wedges at 7,650), HUD digits clipped; 7,520 right | all three right: ship, crystals, blocks, HUD as on the console | 7,520 same; 7,400 / 7,650 over (63 % / 62 % of pixels) |
+| `tt` | 4,500 / 6,500 | right | right | 2 same |
+| `tt2` | 4,300 | as before (see below) | the same | 1 same |
+| `dj` | 3,500 / 3,800 | right | right | 2 same |
+| `di3scene` | 4,000 / 6,500 | right | right | 2 same |
+| `po7` | 5,000 / 6,500 | right | right | 1 same, 1 within (0 px) |
+| `dcscene` | 3,700 / 11,000 | right | right | 2 same |
+| `di3skip` | 4,000 | right | right | 1 same |
+| `dc2skip` | 4,000 | right | right | 1 within (0 px) |
+| `di` | 8,000 / 16,000 | right | right | 8,000 within (0 px); 16,000 over: a different moment of the fight, both right (`di` has no `cdasync=0 snd=0`, so its timing moves between runs) |
+
+The keys change only the `gummi` route's pictures, so only `gummi` gets them. In every other route the two settings
+draw the same picture. `tt2` is the same either way, and Vita3K's own fault on that scene ("folded triangles",
+`docs/autopilot-routes.md`) is not this one. No other autopilot route has a Gummi flight, and the stray triangles need
+the Gummi joins (`gummore=0`'s UV-scroll batches through `natvbreb` / `gumhome`). The gate does not compare pictures yet
+(`shots.enabled: false`, and Vita3K's `shot=` pictures are black). The keys are there so that the route's pictures,
+and any window capture of the route, are right when it starts comparing them.
+
+**The `gummi` route's baseline moves on purpose.** With the keys, its natvb joins and Gummi copies follow the old
+placement, so its `vpk-perfcount` counters move too: frames 7,501-7,800 have draws 84,163 -> 85,563 and `vtx.kib`
+11,379 -> 11,361 in `gummi-def` against `gummi-keys`. Its pictures also differ from a default run. The first batch with
+this config takes the new numbers as `gummi`'s baseline. The console's flight is measured on the Vita with the
+defaults, as before. To look at the flight in Vita3K with the console's settings, drop the two keys and expect the
+broken frames.
+
 ## #319: Gummi batches drawn at the call (`gumcall=3`)
 
 Candidate 3 above, on top of #280 (`gumcall=1`, a CALLed chain replayed from its record) and #295 (`gumfast`, the
