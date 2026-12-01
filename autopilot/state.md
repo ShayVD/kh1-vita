@@ -60,7 +60,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-objects-renderer.md",
         "tests/host/pads/"
       ],
-      "agent": "a87d0e97f1a378e08"
+      "agent": "a87d0e97f1a378e08",
+      "reported": true
+    },
+    {
+      "issue": 370,
+      "branch": "test/370-host-op-split-separate-the-frame-op-s",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-370",
+      "started_at": "2026-12-01T21:45:19Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/main.c",
+        "host/null/gsqueue.c",
+        "docs/host-container.md"
+      ],
+      "agent": "ac6f24316ae1c260a"
     }
   ],
   "last_good": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f",
@@ -970,3 +984,4 @@ continue.
 - 2026-12-01T21:19Z vita 7+8: stopped my make test-linux (batch 83 head): it held the test lock while waiting ~2 h in the shared docker queue behind spyro-vita, blocking every gate (#368's). Linux selftest of 4a65f61b still owed: rerun outside testlock's hold when the docker queue is free. #368 reported (worker hand-back only 'pending'; branch read by hand), gating
 - 2026-12-01T21:21Z vita 7+8: #368 gate PASS (waited 1817 s for the test lock), opened batch/84 with it
 - 2026-12-01T21:40Z owner: Vita (0.8.295) froze in Destiny Islands (world 1 room 2) ~23 s after a skipped event (kh1-skip frame 19385, then di04_n031.evm); game loop stopped presenting at ~frame 20750, sound on, no kh1 dump (the newest dump is spyro-vita's). Log in runtime/hw-crash-di-0.8.295/ (NOTES.md).
+- 2026-12-01T21:45Z vita 7+8: #369 reported done (P17/P19/P20 0 in tz12/he07/pc05: cloaked models not loaded from the card's saves), gating; filed #373 needs-owner (saves before those events); dispatched #370
