@@ -2454,12 +2454,22 @@ static int watchdog(SceSize args, void *argp) {
                             extern volatile u32 kh1_vita_pictures;
                             static unsigned pic0;
                             KH1NatObjDraw *w = &kh1_natobj_drawn;
+                            /* #335: no[2] (refused for bones, at each draw) split: P13's skinned parts over natobj13's
+                             * bones a vertex (natobj.c kh1_natobj_no2p13, #311), the rest P18 / P11 / P15 / P10 parts over
+                             * their bone groups; a build without that counter prints the sum, named as such */
+                            extern u32 kh1_natobj_no2p13 __attribute__((weak));
+                            char bb[96];
+                            if (&kh1_natobj_no2p13)
+                                snprintf(bb, sizeof bb, "p18 over groups %u, p13 bones %u", w->no[2] - kh1_natobj_no2p13,
+                                         kh1_natobj_no2p13);
+                            else
+                                snprintf(bb, sizeof bb, "over the bones (p18 groups + p13 bones) %u", w->no[2]);
                             vlog("kh1-vita: [O4] natobj=2: %u parts drawn natively (%u packets not sent), %u meshes built (%u "
-                                 "ms); sent as before: not a P18 / P11 / P15 part %u, its plan %u, over 31 bones %u, reserve full %u, "
+                                 "ms); sent as before: not a P18 / P11 / P15 part %u, its plan %u, %s, reserve full %u, "
                                  "another F / program %u, VU not at the program's entry %u, walker async %u, build failed %u; "
                                  "reserve %u of %u KiB, "
                                  "%u resets; natobjpack=%d: %u more draws for parts in bone groups\n", w->drawn, w->packets,
-                                 w->built, w->mesh_us / 1000, w->no[0], w->no[1], w->no[2],
+                                 w->built, w->mesh_us / 1000, w->no[0], w->no[1], bb,
                                  w->no[3], w->no[4], w->no[5], w->no[6], w->no[7], w->reserve_used >> 10, w->reserve_bytes >> 10,
                                  w->resets, kh1_natobj_pack, w->groups);
                             { /* 2026-11-23 (step 2's leftovers): "not a P18 / P11 / P15 part" by why and program */
