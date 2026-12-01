@@ -9,21 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 335,
-      "branch": "chore/335-natobj-split-the-o4-line-s-p13-bone",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-335",
-      "started_at": "2026-11-26T22:17:56Z",
-      "files": [
-        "host/vita/main.c",
-        "host/null/main.c",
-        "host/vita/keys/keys_natobj.c"
-      ],
-      "agent": "a755f8adbba83b9e8",
-      "reported": true
-    }
-  ],
+  "workers": [],
   "last_good": "8e0c8565",
   "hardware_runs": [
     {
@@ -620,16 +606,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "n": 82,
     "lane": 7,
     "branch": "batch/82",
-    "base": "ab67c6ab42f74816f99ea48a505e81f772aa8d81",
+    "base": "57eb0ad5a49e0c837f87ba10505c19d12e5072ee",
     "issues": [
       339,
-      317
+      317,
+      335
     ],
     "merges": [
-      "6c54a03b22c6b26200d97cc0f3ebc73c45474bd1",
-      "fc1c1f23bded346e592b53b7086b48dc91bc9bcd"
+      "b6683bc1507f6cd1b71865805af9987d1a90c631",
+      "c572d91885216b2b364579567ba4a4c8ce8ffd6f",
+      "a2cc554aec3c79d049f189f24eb485e5dfc4c26c"
     ],
-    "step": "stopped"
+    "step": "testing"
   },
   "external": [
     164
@@ -898,3 +886,4 @@ continue.
 - 2026-11-27T14:37Z hw session (owner: 'Yes, run it', run.sh 84cd013fd3ef): 23/23 rc=0, eboot ed725521 put back identical. 0.8.292 A/Bs #329 #324 #344 #325 #314: no console gain, defaults kept (#314 replays 8.5k->2 confirmed). PR #353 smoke no crash, legs path not exercised (0 P13 native). Table runtime/hw-0.8.292/RESULTS.md.
 - 2026-11-27T14:47Z owner: 'Yes, install 0.8.293': put-eboot KH-Vita-0.8.293.vpk on the Vita, eboot SHA-1 87b92f5d read back identical (was 0.8.287 ed725521).
 - 2026-11-27T16:04Z owner: merged origin/main (#353 Guard Armor fixes, decomp ed1686c2, encore-docker) into develop at 8e0c8565; make test PASS; built 0.8.294 (VPK SHA-1 10574a15); installed on the Vita by put-eboot, eboot bbe2c680 read back identical (param.sfo still the earlier upload's: version text only). Vita3K gate routes not rerun on 8e0c8565; batch 82 base predates it.
+- 2026-12-01T15:52Z vita 7+8: loop resumed; env.sh got run_bash; merged origin/main (#366 GS worker/GIF memory) into develop 57eb0ad5; batch 82 rebuilt on it with #339 #317 and #335 (in-scope, keys_natobj.c doc conflict with #353 resolved keeping both), old partial runs kept as runs/vita/batch-82-stopped; batch-run started
