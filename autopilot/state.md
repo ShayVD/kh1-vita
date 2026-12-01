@@ -22,7 +22,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/gsregs.c",
         "docs/dma-vif-native.md"
       ],
-      "agent": ""
+      "agent": "a5eb8b437457bf6ee"
     },
     {
       "issue": 372,
@@ -36,7 +36,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/natmap_test.c",
         "docs/native-map-renderer.md"
       ],
-      "agent": ""
+      "agent": "aaea926602afe6c98"
     },
     {
       "issue": 337,
@@ -48,7 +48,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "tests/port_selftest.sh"
       ],
-      "agent": ""
+      "agent": "acd3a7af85075b33e"
     },
     {
       "issue": 368,
@@ -59,7 +59,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "docs/emulation-map.md"
       ],
-      "agent": ""
+      "agent": "a8e3beda2f1b4bc00"
     },
     {
       "issue": 369,
@@ -71,7 +71,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-objects-renderer.md",
         "tests/host/pads/"
       ],
-      "agent": ""
+      "agent": "a87d0e97f1a378e08"
     }
   ],
   "last_good": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f",
