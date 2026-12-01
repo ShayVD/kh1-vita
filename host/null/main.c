@@ -2214,15 +2214,17 @@ int main(int argc, char **argv) {
         if(getenv("KH1_HOST_PRIMPREP"))kh1_pipes_primprep=atoi(getenv("KH1_HOST_PRIMPREP"))!=0;
         printf("kh1-host: primprep=%d\n",kh1_pipes_primprep);
         { /* config.txt's skipscenes= (host/port/sceneskip.c): START skips a cutscene */
-            extern int kh1_skip_scenes;
+            extern int kh1_skip_scenes, kh1_skip_guard;
             if (getenv("KH1_HOST_SKIPSCENES")) kh1_skip_scenes = atoi(getenv("KH1_HOST_SKIPSCENES"));
+            /* config.txt's skipguard= (docs/skip-run-stalls.md): a stalled skip run is lifted */
+            if (getenv("KH1_HOST_SKIPGUARD")) kh1_skip_guard = atoi(getenv("KH1_HOST_SKIPGUARD")) != 0;
         }
         /* config.txt's pppffwd= (issue 186, host/ovr/pppstep.c: a skip run's effects stepped once a step) */
         if (getenv("KH1_HOST_PPPFFWD")) kh1_ppp_ffwd = atoi(getenv("KH1_HOST_PPPFFWD")) != 0;
         { /* config.txt's scenetime= and scenelog= (host/ovr/scenetime.c: event scenes in time when pictures are late) */
             extern int kh1_scene_time, kh1_scene_log;
             if (getenv("KH1_HOST_SCENETIME")) kh1_scene_time = atoi(getenv("KH1_HOST_SCENETIME")) != 0;
-            if (getenv("KH1_HOST_SCENELOG")) kh1_scene_log = atoi(getenv("KH1_HOST_SCENELOG")) != 0;
+            if (getenv("KH1_HOST_SCENELOG")) kh1_scene_log = atoi(getenv("KH1_HOST_SCENELOG")); /* 2: code dumps */
         }
         if (getenv("KH1_HOST_T4BAND")) kh1_gsmem_t4band = atoi(getenv("KH1_HOST_T4BAND")); /* 2026-11-04: config t4band= */
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */

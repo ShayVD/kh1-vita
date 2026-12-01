@@ -417,6 +417,21 @@ sed 's/if ((u32)k < VM_LIB_N) return func_001dcad0/if ((u32)k <= VM_LIB_N) retur
 gcc "${LIB763CC[@]}" -o "$W/lib763_mut" "$ROOT/tests/host/lib763_test.c" "$W/sceneskip_mut.c"
 if "$W/lib763_mut" > "$W/lib763_mut.log"; then echo "lib763_test: mutant 763-to-dispatcher not caught" >&2; exit 1; fi
 echo "lib763_test: the mutant caught (763 sent to the game's dispatcher)"
+# The skip run's guard (host/port/sceneskip.c, config skipguard=, docs/skip-run-stalls.md; Vita 0.8.295's Destiny
+# Islands freeze): the name entry (lib 392) lifts a skip run and keeps START from starting one, a skip run whose VMs do
+# not move for 300 frames is lifted, skipguard=0 leaves both alone.  Built as snapchunk_test is (32-bit when gcc -m32
+# links, else natively), with sceneskip.c alone; then against a copy of sceneskip.c with the guard off by default, which
+# must fail it.
+SKIPGUARDCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${SKIPGUARDCC[@]}" -o "$W/skipguard_test" "$ROOT/tests/host/skipguard_test.c" "$ROOT/host/port/sceneskip.c"
+"$W/skipguard_test" > "$W/skipguard.log" || { grep -v '^kh1-skip' "$W/skipguard.log"; exit 1; }
+tail -n 1 "$W/skipguard.log"
+sed 's/^int kh1_skip_guard = 1;/int kh1_skip_guard = 0;/' "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_sgmut.c"
+[ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_sgmut.c" | grep -c '^>')" = 1 ] ||
+  { echo "selftest: skipguard mutant no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+gcc "${SKIPGUARDCC[@]}" -o "$W/skipguard_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_sgmut.c"
+if "$W/skipguard_mut" > "$W/skipguard_mut.log" 2>&1; then echo "skipguard_test: mutant guard-off not caught" >&2; exit 1; fi
+echo "skipguard_test: the mutant caught (the guard off by default)"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the
