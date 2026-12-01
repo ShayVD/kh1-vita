@@ -642,7 +642,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
     arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0RN -o "$W/vu0r_native_arm" $VU0RN_SRC -lm
     qemu-arm "$W/vu0r_native_arm" 4000 > "$W/vu0r_native_arm.log" || { cat "$W/vu0r_native_arm.log"; exit 1; }
     tail -n 1 "$W/vu0r_native_arm.log"
-    for k in 1 2 3 4 5 6 7 8 9 10; do
+    for k in $(breaks 10); do
       arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0RN -DKH1_VU0RN_BREAK=$k \
           -o "$W/vu0r_native_arm_b" $VU0RN_SRC -lm
       if qemu-arm "$W/vu0r_native_arm_b" 2000 > /dev/null; then echo "vu0r_native_test (ARM): break $k not caught"; exit 1; fi
