@@ -11,20 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 293,
-      "branch": "feat/293-vita3k-joined-draws-whose-stream-starts",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-293",
-      "started_at": "2026-12-01T15:53:27Z",
-      "last_commit_at": null,
-      "files": [
-        "autopilot/config.json",
-        "host/port/cmdbuf.c",
-        "docs/gummi-flight-profile.md"
-      ],
-      "agent": "a5a5784f261ed8ad3",
-      "reported": true
-    },
-    {
       "issue": 318,
       "branch": "feat/318-natmap-at-grideff-s-draw-call-map-chains",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-318",
@@ -661,10 +647,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/83",
     "base": "9247770983f9b975f9797167f1aad77df406452e",
     "issues": [
-      315
+      315,
+      293
     ],
     "merges": [
-      "e764034be3cc3d9dc089fc7d2f713dde77de11c5"
+      "e764034be3cc3d9dc089fc7d2f713dde77de11c5",
+      "9be4c593b4a9906cdd98e8b1e8398d7a28207c23"
     ],
     "step": "open"
   },
@@ -941,3 +929,4 @@ continue.
 - 2026-12-01T17:00Z vita 7+8: batch 82 PASS merged b0b4fe41 (#339 #317 #335), closed; gummi-warp-hole-flight ppp.effects +84% / gs.blocks +42% reproduced exactly on two batch-82 runs, base spread 0: baseline move from main (#366 c1e6e848 -fno-aggressive-loop-optimizations, the Gummi weapons fire), not the batch; baseline batch-82, last_good b0b4fe41. Dispatched #318 #315 #357 #364 (kb: none on #357); #293 still running
 - 2026-12-01T17:15Z vita 7+8: #315 reported done (doc only: P17/P19/P20 0 runs on all gate routes, stay translated); gate FAIL ignored (worker left LIBSSL.IRX/SLPS_251.98 copies in its worktree root: setup, removed, no attempt), regating; filed #368 (emulation map cites #315) #369 (measure P17/P19/P20 in tz12/he07/pc05); kb hit #315 recorded
 - 2026-12-01T17:45Z vita 7+8: #315 gate PASS, opened batch/83 with it; #293 reported done (gummi route natvbreb=0 gumhome=-8, gummi baseline moves on purpose), gating
+- 2026-12-01T18:02Z vita 7+8: #293 gate PASS after initialising decomp/ in its worktree (setup, no attempt), into batch/83 (#315 #293; lanes share one build, so mixing 7 and 8 is fine)
