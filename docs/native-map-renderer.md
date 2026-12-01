@@ -1613,3 +1613,51 @@ routes give one hash each and no waits. The default ring's memory and register d
 not change the hash: the `NATEPOCH=0` runs give the same hash and digests. The hashes and `state` digests differ from
 #247's tables, so other code merged since #247 changed them. The runs took
 1,000 to 1,200 s, two at a time under qemu. The logs are in the worktree's `build/r250/` and are not kept in Git.
+
+### C2 at the call: the chains taken at grideff.c's draw (`natmapcall=3`, #318, 2026-12-01)
+
+Until #318 the map's six grid chains were drawn by natmap at their send (`natmapcall=2`, `host/null/dmawalk.c`
+`nmc_send`): field.c `func_00100988` queued each list's draw task through grideff.c `func_00107d30`, the task's
+callback (dmapool.c `func_00106db0`) wrote VIF1's TADR and CHCR 0x105, and the port's send started `kh1_dma_walk`,
+which classified the chain (`grid_of`), timed it in the walk's grid rows and handed it to `nmc_send`.
+
+`natmapcall=3` (the default) takes the chain one step earlier, at the game's draw task:
+
+- `host/ovr/grideff.c` overrides `func_00107d30` (`host/ovr/overrides.tsv`, no mask bit). With `natmapcall` 3 it
+  queues the same task with its own callback, `grid_task`, and the same payload (the chain's head for this frame's
+  buffer). Below 3 it runs the game's C (`kh1c_func_00107d30`) as before.
+- `grid_task` does `func_00106db0`'s register writes (QWC, TADR, STAT 2, the cache flush) and then calls
+  `dmawalk.c kh1_dma_nmc_call` instead of the CHCR write.
+- `kh1_dma_nmc_call` does what the send did around the walk, in the same order: the pending GS state flushed
+  (`kh1_dma_send_skipped` phase 0), ppp's barrier, renderer B's owed header or program paid (`bo_other`, the same
+  code the walk runs), then `nmc_send`, unchanged. `nmc_send` puts the set-up's two PATH1 marks at the chain's start
+  and draws the cells from the room. Then the channel's status and handlers (`kh1_dma_send_skipped` phase 1), so the
+  draw list moves to its next task exactly as before. A chain `nmc_send` refuses is walked there with
+  `kh1_dma_walk`, as the send would have done.
+- Not taken (the chain is sent as before, so `natmapcall=2` behaviour): a trace or switch that `nmc_send`'s gate
+  refuses (`nmc_gate`, shared with the walk), `trace` other than 2, the walker thread on (`dmaasync`), `skipmap`,
+  no send walked yet, or a head that is not one of the six grid chains.
+
+What is left out: `kh1_dma_walk`'s classification and clocks. So the walk's `grid P0` / `grid P2` / `grid P3` rows
+stay at 0 sends. natmap's time goes into `kh1_grid_us` (the watchdog's grid line) instead. The REF lists are still
+built by `func_00107548` (cheap game code) and read in place by natmap. A native list of visible cells (the original
+C3) is still not done.
+
+Counters: `kh1_dma_nmc_cn[0]` counts chains taken at the call, `[1]` those `nmc_send` refused (walked).
+`kh1_grideff_task_n[0]` counts tasks queued with `grid_task`, `[1]` those sent. None of these are printed yet; the
+watchdog's `natmapcall=` line keeps its counts from `nmc_send`. Off switch: `natmapcall=2` (host
+`KH1_HOST_NATMAPCALL=2`), one config line.
+
+**Host check** (ARM Linux `kh1-arm-gxm` under qemu-arm, #317's flags: `KH1_HOST_VITALIKE=1 TRACE=2 GSQ=1 GPUQ=1
+RECQ=1 VU1=1 VU1TR=1 NATIVE=1 WIDE=1 CLOCK=1 GSQ_CHECK=50`), `natmapcall=3` against `KH1_HOST_NATMAPCALL=2`:
+
+| route | pictures (stand-in's display target) | GS digests | walk rows, `natmapcall=2` | walk rows, `natmapcall=3` | `natmapcall=` line (both) |
+| --- | --- | --- | --- | --- | --- |
+| `tt` (Traverse Town, 7,000 frames) | 16 at frames 3,249-6,999 every 250, and 4 at 3,995-6,992 every 999: all identical | 140 of 140 identical | grid P0 2,157 sends, grid P3 2,157 | no grid rows | 4,314 chains taken, 0 not taken |
+| `di` (Destiny Islands, 6,000 frames) | 11 at frames 4,499-5,999 every 150: all identical | 120 of 120 identical | grid P0 1,515, grid P3 1,515 | no grid rows | 3,030 chains taken, 0 not taken |
+
+Two more runs with `KH1_HOST_SUBHASH=1` (a hash of every GPU submission, every frame) gave the same hash both ways:
+`044c8a46` on `tt` and `8b645a88` on `di` (`tools/host/hashsum.sh`: `first-diff: none`). The PATH1 marks' order
+is unchanged, because the digests (the GS worker's state, memory and registers every 50 frames) are identical. Not
+yet checked: the Vita (a console pair, `natmapcall=3` against `natmapcall=2`, at the island's heavy view and in Traverse
+Town). The time natmap now spends outside the walk is in the grid line's ms.
