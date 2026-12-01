@@ -96,6 +96,11 @@
  *   KH1_HOST_GPUQ=1     (session 142) the frame's GPU work (the recorder's hook: tools/vita/gxmcheck.sh's GXM
  *                       stand-in) on a thread of its own from a copy of the frame (host/null/pipes.c), as the
  *                       Vita's third core runs it; 2: the copy without the thread (the same reads, in order)
+ *   KH1_HOST_SUBHASH=1  (2026-11-09, with KH1_HOST_GPUQ) each frame handed to the hook counted and hashed (a
+ *                       "subhash:" line at exit); #357: it runs before the hook it found (the GXM stand-in's
+ *                       picture hashes), not instead of it
+ *   KH1_HOST_OPSPLIT=FROM:TO  (#357) at exit, the GS worker's and the recording's time and count by op over
+ *                       frames FROM to TO ("opsplit" lines, the ops named as tools/vita/gsops.py names the Vita's)
  *   KH1_HOST_GSQ_CHECK=N  (session 141) the Vita's frame order: the recorder takes each kick and a
  *                       frame's commands end at each vblank, and every N frames a "gsq digest" line
  *                       hashes the register file, all of GS memory and the frame's commands, to
@@ -185,7 +190,7 @@ static void sh_bytes(const u8 *p, u32 n) {
     }
     for (; i < n; i++) sh_mix(p[i]);
 }
-static void host_sub_hook(const KH1CmdRec *r) {
+static void sub_hash(const KH1CmdRec *r) {
     const u8 *vb = r->vring.base + r->vring.cur * r->vring.slot, *ub = r->uring.base + r->uring.cur * r->uring.slot;
     u32 i;
     sh_frames++;
@@ -257,6 +262,21 @@ static void host_sub_hook(const KH1CmdRec *r) {
     sh_bytes(ub, r->uring.head);
     sh_vbytes += r->vring.head;
 }
+/* #357: the hook it replaced (the GXM stand-in's, tests/host/gxm_mock.c: picture hashes) still runs after it, so one run
+ * prints both the subhash line and the pictures */
+static void (*sh_next)(const KH1CmdRec *r);
+static void host_sub_hook(const KH1CmdRec *r) {
+    sub_hash(r);
+    if (sh_next) sh_next(r);
+}
+
+/* #357: printed at exit whether or not KH1_HOST_CLOCK is set (it was part of host_clock_report) */
+static void sub_report(void) {
+    kh1_recq_drain(); /* the last frame's recording and submit done */
+    printf("kh1-host: subhash: %u frames handed to the hook (%u drawn): %u render passes, %u commands (%u draws), "
+           "%u texels, %u KiB of vertices; hash %08x\n", sh_frames, sh_drawn, sh_passes, sh_cmds, sh_draws,
+           sh_texels, sh_vbytes >> 10, sh_h);
+}
 
 static void host_clock_report(void) {
     kh1_recq_drain(); /* item B: the last frame's recording and submit done */
@@ -265,10 +285,6 @@ static void host_clock_report(void) {
            "submits before changing the frame copies\n", kh1_recq_thread, kh1_recq_us_busy / 1000,
            kh1_pipes_sub_wait_us / 1000, kh1_pipes_sub_copy_us / 1000, kh1_pipes_sub_us / 1000, kh1_pipes_sub_n,
            kh1_gpuq_us_busy / 1000, kh1_pipes_cp_wait_us / 1000);
-    if (sh_on)
-        printf("kh1-host: subhash: %u frames handed to the hook (%u drawn): %u render passes, %u commands (%u draws), "
-               "%u texels, %u KiB of vertices; hash %08x\n", sh_frames, sh_drawn, sh_passes, sh_cmds, sh_draws,
-               sh_texels, sh_vbytes >> 10, sh_h);
     printf("kh1-host: the frame op: %u ms the native flush, %u waiting for the recording, %u the passes, %u waiting "
            "for the GPU thread, %u the copies for it, %u the rest; %u the passes on the GPU thread\n",
            kh1_pipes_frame_us[0] / 1000, kh1_pipes_frame_us[1] / 1000, kh1_pipes_frame_us[2] / 1000,
@@ -1540,6 +1556,97 @@ static void snd_report(void) {
         printf("kh1-host: sender %08x: %u us, %u blocks, %u qwords: %u tags, %u packed, %u A+D, %u reglist, %u image\n",
                t[i].who, t[i].us, t[i].blocks, t[i].qw, t[i].tags, t[i].pk, t[i].ad, t[i].rl, t[i].img);
 }
+/* #357: KH1_HOST_OPSPLIT=FROM:TO, the GS worker's time by op over frames FROM to TO, printed at exit as the Vita's
+ * watchdog `gs worker ops:` / `recording ops:` lines (gsqueue.h kh1_gsq_ops_take), with the handlers named as
+ * tools/vita/gsops.py names them (w_block, w_nmap, w_gpu_frame ...: the binary's own symbol table) and every op
+ * kept, not only those over 1 ms.  It sets kh1_vu1_clock (KH1_HOST_CLOCK's), without which no op is timed; 1 op in 8
+ * is timed and its time counted 8 times (gsqueue.c GSQ_SAMPLE), the counts are exact.  The two ends wait for the
+ * worker and the recording (as KH1_HOST_SENDERS does), so the window holds exactly the ops of those frames */
+static unsigned long ops_from, ops_to, ops_end; /* ops_end: the frame the window was closed at (0: still open) */
+static u32 ops_fn[2][KH1_GSQ_OPS], ops_us[2][KH1_GSQ_OPS], ops_n[2][KH1_GSQ_OPS];
+static int ops_k[2];
+static void ops_take(void) {
+    kh1_gsq_sync();
+    kh1_recq_drain();
+    ops_k[0] = kh1_gsq_ops_take(ops_fn[0], ops_us[0], ops_n[0]);
+    ops_k[1] = kh1_recq_ops_take(ops_fn[1], ops_us[1], ops_n[1]);
+}
+static void ops_frame(void) {
+    if (!ops_to || ops_end) return;
+    if (frames == ops_from) ops_take(); /* the ops before the window dropped */
+    if (frames == ops_to) ops_take(), ops_end = frames;
+}
+/* the name of the function at address a in /proc/self/exe's .symtab (an ELF32: the x86 -m32 and ARM host runners,
+ * both linked -no-pie; a Thumb function's symbol and address both carry bit 0); 0 when it has none */
+#include <elf.h>
+static char *ops_img;
+static const Elf32_Sym *ops_sym;
+static u32 ops_nsym;
+static const char *ops_str;
+static const char *ops_name(u32 a) {
+    u32 i;
+    if (!ops_img) {
+        FILE *f = fopen("/proc/self/exe", "rb");
+        long n = 0;
+        const Elf32_Ehdr *e;
+        const Elf32_Shdr *sh;
+        ops_img = "";
+        if (!f) return 0;
+        if (fseek(f, 0, SEEK_END) == 0 && (n = ftell(f)) > (long)sizeof *e && fseek(f, 0, SEEK_SET) == 0) {
+            char *b = malloc(n);
+            if (b && fread(b, 1, n, f) == (size_t)n) ops_img = b;
+            else free(b);
+        }
+        fclose(f);
+        e = (const Elf32_Ehdr *)ops_img;
+        if (n <= (long)sizeof *e || memcmp(e->e_ident, ELFMAG, SELFMAG) || e->e_ident[EI_CLASS] != ELFCLASS32 ||
+            e->e_shoff + (u32)e->e_shnum * sizeof *sh > (u32)n)
+            return 0;
+        sh = (const Elf32_Shdr *)(ops_img + e->e_shoff);
+        for (i = 0; i < e->e_shnum; i++)
+            if (sh[i].sh_type == SHT_SYMTAB && sh[i].sh_link < e->e_shnum && sh[i].sh_offset + sh[i].sh_size <= (u32)n &&
+                sh[sh[i].sh_link].sh_offset + sh[sh[i].sh_link].sh_size <= (u32)n) {
+                ops_sym = (const Elf32_Sym *)(ops_img + sh[i].sh_offset);
+                ops_nsym = sh[i].sh_size / sizeof *ops_sym;
+                ops_str = ops_img + sh[sh[i].sh_link].sh_offset;
+            }
+    }
+    for (i = 0; i < ops_nsym; i++)
+        if (ELF32_ST_TYPE(ops_sym[i].st_info) == STT_FUNC && (ops_sym[i].st_value | 1) == (a | 1) && ops_sym[i].st_name)
+            return ops_str + ops_sym[i].st_name;
+    return 0;
+}
+static void ops_line(const char *what, int q) {
+    int i, j, k = ops_k[q];
+    u32 tot = 0, n = 0;
+    for (i = 1; i < k; i++) /* by time, the most first (insertion: at most KH1_GSQ_OPS) */
+        for (j = i; j > 0 && ops_us[q][j] > ops_us[q][j - 1]; j--) {
+            u32 f = ops_fn[q][j], u = ops_us[q][j], c = ops_n[q][j];
+            ops_fn[q][j] = ops_fn[q][j - 1], ops_us[q][j] = ops_us[q][j - 1], ops_n[q][j] = ops_n[q][j - 1];
+            ops_fn[q][j - 1] = f, ops_us[q][j - 1] = u, ops_n[q][j - 1] = c;
+        }
+    printf("kh1-host: opsplit %s:", what);
+    for (i = 0; i < k; i++) {
+        const char *s = ops_name(ops_fn[q][i]);
+        if (!ops_n[q][i]) continue;
+        if (s) printf(" %s %u ms (%u),", s, ops_us[q][i] / 1000, ops_n[q][i]);
+        else printf(" %08x %u ms (%u),", ops_fn[q][i], ops_us[q][i] / 1000, ops_n[q][i]);
+        tot += ops_us[q][i];
+        n += ops_n[q][i];
+    }
+    printf(" all %u ms (%u)\n", tot / 1000, n);
+}
+static void ops_report(void) {
+    if (frames < ops_from) {
+        printf("kh1-host: opsplit: the run ended at frame %lu, before KH1_HOST_OPSPLIT's %lu\n", frames, ops_from);
+        return;
+    }
+    if (!ops_end) ops_take(), ops_end = frames; /* the run ended inside the window: up to its last frame */
+    printf("kh1-host: opsplit frames %lu-%lu (KH1_HOST_OPSPLIT=%lu:%lu; 1 op in 8 timed, x8)\n", ops_from, ops_end,
+           ops_from, ops_to);
+    ops_line("gs worker ops", 0);
+    ops_line("recording ops", 1);
+}
 /* KH1_HOST_SHOT's set-up: at the start, or (KH1_HOST_SHOT_FROM=N, session 145) at frame N, with the chain
  * walk and the GS memory model off until then: much faster, but the model holds only what is sent from N
  * on (a texture uploaded before is missing from the shots) */
@@ -1891,6 +1998,7 @@ static void vblank_one(void) {
           printf("kh1-host: frame %lu: %s\n",frames,prep); }
     }
     if (snd_to && (frames == snd_from || frames == snd_to)) snd_report();
+    ops_frame();
     if (kh1_host_trace >= 5) {
         kh1_gsq_sync(); /* session 141: the GS side's worker done with the frame's sends (gsqueue.h) */
         kh1_pipes_frame(); /* session 124: the frame's batches */
@@ -2629,6 +2737,14 @@ int main(int argc, char **argv) {
             snd_from = strtoul(getenv("KH1_HOST_SENDERS"), &e, 0);
             snd_to = *e == ':' ? strtoul(e + 1, 0, 0) : snd_from + 300;
         }
+        if (getenv("KH1_HOST_OPSPLIT")) { /* #357: FROM:TO, the GS worker's ops over those frames (ops_report) */
+            char *e;
+            ops_from = strtoul(getenv("KH1_HOST_OPSPLIT"), &e, 0);
+            ops_to = *e == ':' ? strtoul(e + 1, 0, 0) : ops_from + 300;
+            if (ops_to <= ops_from) ops_to = ops_from + 1;
+            if (!kh1_vu1_clock) kh1_vu1_clock = host_us; /* (KH1_HOST_CLOCK below may set it again) */
+            atexit(ops_report);
+        }
         if (getenv("KH1_HOST_CLOCK")) { /* 2026-10-31: kh1_vu1_clock on the host (the frame op's parts at the end) */
             kh1_vu1_clock = host_us;
             if (atoi(getenv("KH1_HOST_CLOCK")) == 2) host_clk = CLOCK_THREAD_CPUTIME_ID;
@@ -2672,7 +2788,9 @@ int main(int argc, char **argv) {
             }
             if (getenv("KH1_HOST_SUBHASH") && atoi(getenv("KH1_HOST_SUBHASH"))) {
                 sh_on = 1;
+                sh_next = kh1_pipes_frame_hook; /* #357: chained, not replaced */
                 kh1_pipes_frame_hook = host_sub_hook;
+                atexit(sub_report);
             }
         }
         if (getenv("KH1_HOST_GSQ") && atoi(getenv("KH1_HOST_GSQ")) && /* a power of two > 1: the ring's bytes */
