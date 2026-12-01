@@ -21,7 +21,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/cmdbuf.c",
         "docs/gummi-flight-profile.md"
       ],
-      "agent": "a5a5784f261ed8ad3"
+      "agent": "a5a5784f261ed8ad3",
+      "reported": true
     },
     {
       "issue": 318,
@@ -37,22 +38,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-map-renderer.md"
       ],
       "agent": "ad0d8295143af71ec"
-    },
-    {
-      "issue": 315,
-      "branch": "feat/315-count-vu1-p17-p19-p20-runs-then-give-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-315",
-      "started_at": "2026-12-01T16:57:08Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/vu1.c",
-        "host/port/vu1_draw.h",
-        "host/port/vu1_draw_rest.h",
-        "host/vita/main.c",
-        "docs/native-objects-renderer.md"
-      ],
-      "agent": "a3cc70476f06a4144",
-      "reported": true
     },
     {
       "issue": 357,
@@ -670,7 +655,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 83,
+    "lane": 7,
+    "branch": "batch/83",
+    "base": "9247770983f9b975f9797167f1aad77df406452e",
+    "issues": [
+      315
+    ],
+    "merges": [
+      "e764034be3cc3d9dc089fc7d2f713dde77de11c5"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -943,3 +940,4 @@ continue.
 - 2026-12-01T16:40Z vita 7+8: batch 82 (0.8.295, 57022d96): 10 routes rc=0; perf FAIL only gummi-warp-hole-flight (ppp.effects +84%, gs.blocks +42%, draws +3.7%: more effects in frames 7200-8100; other scenes same or better, gpu.gsreads -57..-100% from #366); base batch-81 predates the main merge. Rerunning gummi on batch 82 and on batch 81's VPK (tmp/batch-82-gummi.sh)
 - 2026-12-01T17:00Z vita 7+8: batch 82 PASS merged b0b4fe41 (#339 #317 #335), closed; gummi-warp-hole-flight ppp.effects +84% / gs.blocks +42% reproduced exactly on two batch-82 runs, base spread 0: baseline move from main (#366 c1e6e848 -fno-aggressive-loop-optimizations, the Gummi weapons fire), not the batch; baseline batch-82, last_good b0b4fe41. Dispatched #318 #315 #357 #364 (kb: none on #357); #293 still running
 - 2026-12-01T17:15Z vita 7+8: #315 reported done (doc only: P17/P19/P20 0 runs on all gate routes, stay translated); gate FAIL ignored (worker left LIBSSL.IRX/SLPS_251.98 copies in its worktree root: setup, removed, no attempt), regating; filed #368 (emulation map cites #315) #369 (measure P17/P19/P20 in tz12/he07/pc05); kb hit #315 recorded
+- 2026-12-01T17:45Z vita 7+8: #315 gate PASS, opened batch/83 with it; #293 reported done (gummi route natvbreb=0 gumhome=-8, gummi baseline moves on purpose), gating
