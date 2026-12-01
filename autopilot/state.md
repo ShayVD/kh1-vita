@@ -912,3 +912,4 @@ continue.
 - 2026-12-01T18:02Z vita 7+8: #293 gate PASS after initialising decomp/ in its worktree (setup, no attempt), into batch/83 (#315 #293; lanes share one build, so mixing 7 and 8 is fine)
 - 2026-12-01T18:06Z vita 7+8: #364 gate PASS into batch/83 (#315 #293 #364); its worker fixed the patch's missing per-window reset
 - 2026-12-01T18:20Z vita 7+8: #357 gate PASS into batch/83 (#315 #293 #364 #357); filed host wait/work split follow-up; #318 still running
+- 2026-12-01T20:10Z owner: Vita now at 192.168.1.11 (tools/vita/hw.env); installed 0.8.295 (develop b0b4fe41, batch 82 + #366; VPK SHA-1 4acdbdfe) by put-eboot, eboot 0e5bd699 read back identical (param.sfo still the earlier upload's).
