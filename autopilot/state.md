@@ -22,9 +22,63 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gummi-flight-profile.md"
       ],
       "agent": "a5a5784f261ed8ad3"
+    },
+    {
+      "issue": 318,
+      "branch": "feat/318-natmap-at-grideff-s-draw-call-map-chains",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-318",
+      "started_at": "2026-12-01T16:57:07Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "host/null/dmawalk.c",
+        "host/ovr/",
+        "tests/host/natmap_test.c",
+        "docs/native-map-renderer.md"
+      ],
+      "agent": "ad0d8295143af71ec"
+    },
+    {
+      "issue": 315,
+      "branch": "feat/315-count-vu1-p17-p19-p20-runs-then-give-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-315",
+      "started_at": "2026-12-01T16:57:08Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "host/port/vu1_draw_rest.h",
+        "host/vita/main.c",
+        "docs/native-objects-renderer.md"
+      ],
+      "agent": "a3cc70476f06a4144"
+    },
+    {
+      "issue": 357,
+      "branch": "test/357-host-kh1-host-opsplit-op-split-and",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-357",
+      "started_at": "2026-12-01T16:57:09Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/main.c",
+        "host/null/gsqueue.c",
+        "docs/host-container.md"
+      ],
+      "agent": "acc7a514e4753b361"
+    },
+    {
+      "issue": 364,
+      "branch": "chore/364-natobj-define-kh1-natobj-no2p13-so-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-364",
+      "started_at": "2026-12-01T16:57:10Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natobj.c"
+      ],
+      "agent": "a70a10d032c8aa560"
     }
   ],
-  "last_good": "8e0c8565",
+  "last_good": "b0b4fe41bba3d4c53983159457d31106e742ccee",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -614,31 +668,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": null,
-    "step": 5,
-    "pid": 40210,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-82-gummi.log",
-    "started_at": "2026-12-01T16:48:31Z"
-  },
-  "batch": {
-    "n": 82,
-    "lane": 7,
-    "branch": "batch/82",
-    "base": "57eb0ad5a49e0c837f87ba10505c19d12e5072ee",
-    "issues": [
-      339,
-      317,
-      335
-    ],
-    "merges": [
-      "b6683bc1507f6cd1b71865805af9987d1a90c631",
-      "c572d91885216b2b364579567ba4a4c8ce8ffd6f",
-      "a2cc554aec3c79d049f189f24eb485e5dfc4c26c"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -707,10 +738,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-81",
-        "commit": "39b6af67ff81541ac469a9f63c37d3798316d525"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-82",
+        "commit": "b0b4fe41bba3d4c53983159457d31106e742ccee"
       },
-      "last_good": "cea52220b8df47936f58babf0f7ecbf4ac420bc8"
+      "last_good": "b0b4fe41bba3d4c53983159457d31106e742ccee"
     }
   },
   "lanes": [
@@ -909,3 +940,4 @@ continue.
 - 2026-12-01T15:52Z vita 7+8: loop resumed; env.sh got run_bash; merged origin/main (#366 GS worker/GIF memory) into develop 57eb0ad5; batch 82 rebuilt on it with #339 #317 and #335 (in-scope, keys_natobj.c doc conflict with #353 resolved keeping both), old partial runs kept as runs/vita/batch-82-stopped; batch-run started
 - 2026-12-01T16:05Z vita 7+8: batch 82 first build failed setup (MAIN/build/deps/vitagl.json named MAIN's vitaGL after the owner's make deps; the batch worktree's build/ links there): env.sh exports VITAGL=$MAIN/third_party/vitaGL, batch-run restarted (setup, no attempt). #293 unblocked by the owner (console draws the flight right): Done when written, dispatched. #364 Depends on: #335 fixed (waits for batch 82). kb lines added to #293 #364
 - 2026-12-01T16:40Z vita 7+8: batch 82 (0.8.295, 57022d96): 10 routes rc=0; perf FAIL only gummi-warp-hole-flight (ppp.effects +84%, gs.blocks +42%, draws +3.7%: more effects in frames 7200-8100; other scenes same or better, gpu.gsreads -57..-100% from #366); base batch-81 predates the main merge. Rerunning gummi on batch 82 and on batch 81's VPK (tmp/batch-82-gummi.sh)
+- 2026-12-01T17:00Z vita 7+8: batch 82 PASS merged b0b4fe41 (#339 #317 #335), closed; gummi-warp-hole-flight ppp.effects +84% / gs.blocks +42% reproduced exactly on two batch-82 runs, base spread 0: baseline move from main (#366 c1e6e848 -fno-aggressive-loop-optimizations, the Gummi weapons fire), not the batch; baseline batch-82, last_good b0b4fe41. Dispatched #318 #315 #357 #364 (kb: none on #357); #293 still running
