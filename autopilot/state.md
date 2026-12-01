@@ -51,7 +51,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "docs/native-objects-renderer.md"
       ],
-      "agent": "a3cc70476f06a4144"
+      "agent": "a3cc70476f06a4144",
+      "reported": true
     },
     {
       "issue": 357,
@@ -941,3 +942,4 @@ continue.
 - 2026-12-01T16:05Z vita 7+8: batch 82 first build failed setup (MAIN/build/deps/vitagl.json named MAIN's vitaGL after the owner's make deps; the batch worktree's build/ links there): env.sh exports VITAGL=$MAIN/third_party/vitaGL, batch-run restarted (setup, no attempt). #293 unblocked by the owner (console draws the flight right): Done when written, dispatched. #364 Depends on: #335 fixed (waits for batch 82). kb lines added to #293 #364
 - 2026-12-01T16:40Z vita 7+8: batch 82 (0.8.295, 57022d96): 10 routes rc=0; perf FAIL only gummi-warp-hole-flight (ppp.effects +84%, gs.blocks +42%, draws +3.7%: more effects in frames 7200-8100; other scenes same or better, gpu.gsreads -57..-100% from #366); base batch-81 predates the main merge. Rerunning gummi on batch 82 and on batch 81's VPK (tmp/batch-82-gummi.sh)
 - 2026-12-01T17:00Z vita 7+8: batch 82 PASS merged b0b4fe41 (#339 #317 #335), closed; gummi-warp-hole-flight ppp.effects +84% / gs.blocks +42% reproduced exactly on two batch-82 runs, base spread 0: baseline move from main (#366 c1e6e848 -fno-aggressive-loop-optimizations, the Gummi weapons fire), not the batch; baseline batch-82, last_good b0b4fe41. Dispatched #318 #315 #357 #364 (kb: none on #357); #293 still running
+- 2026-12-01T17:15Z vita 7+8: #315 reported done (doc only: P17/P19/P20 0 runs on all gate routes, stay translated); gate FAIL ignored (worker left LIBSSL.IRX/SLPS_251.98 copies in its worktree root: setup, removed, no attempt), regating; filed #368 (emulation map cites #315) #369 (measure P17/P19/P20 in tz12/he07/pc05); kb hit #315 recorded
