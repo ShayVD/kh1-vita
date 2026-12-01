@@ -55,3 +55,6 @@ wm_00f2c518	-	host/ovr/gumshot.c	gumshot: the flight's setup (buttons, boost kin
 wm_00f2fa68	-	host/ovr/gumshot.c	gumshot: the boost (counted)
 wm_00f2fcf8	-	host/ovr/gumshot.c	gumshot: the brake (counted)
 wm_00f2fc50	-	host/ovr/gumshot.c	gumshot: the brake's release (counted)
+# #318 (docs/native-map-renderer.md "C2 at the call"; config natmapcall=3, not the neon= mask): the map grid's chains
+# drawn at the call (dmawalk.c kh1_dma_nmc_call), not sent; natmapcall=2 or lower runs the game's C as it is
+func_00107d30	-	host/ovr/grideff.c	grideff: a grid list's draw task, its chain handed to natmap at the task, not sent

@@ -24,19 +24,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-map-renderer.md"
       ],
       "agent": "ad0d8295143af71ec"
-    },
-    {
-      "issue": 357,
-      "branch": "test/357-host-kh1-host-opsplit-op-split-and",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-357",
-      "started_at": "2026-12-01T16:57:09Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/main.c",
-        "host/null/gsqueue.c",
-        "docs/host-container.md"
-      ],
-      "agent": "acc7a514e4753b361"
     }
   ],
   "last_good": "b0b4fe41bba3d4c53983159457d31106e742ccee",
@@ -638,12 +625,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       315,
       293,
-      364
+      364,
+      357
     ],
     "merges": [
       "e764034be3cc3d9dc089fc7d2f713dde77de11c5",
       "9be4c593b4a9906cdd98e8b1e8398d7a28207c23",
-      "014f979d93195a2b98168cd1da50ceaf7b36c921"
+      "014f979d93195a2b98168cd1da50ceaf7b36c921",
+      "7e391c5ad00fd14aec74ca27710293c32425e3aa"
     ],
     "step": "open"
   },
@@ -922,3 +911,5 @@ continue.
 - 2026-12-01T17:45Z vita 7+8: #315 gate PASS, opened batch/83 with it; #293 reported done (gummi route natvbreb=0 gumhome=-8, gummi baseline moves on purpose), gating
 - 2026-12-01T18:02Z vita 7+8: #293 gate PASS after initialising decomp/ in its worktree (setup, no attempt), into batch/83 (#315 #293; lanes share one build, so mixing 7 and 8 is fine)
 - 2026-12-01T18:06Z vita 7+8: #364 gate PASS into batch/83 (#315 #293 #364); its worker fixed the patch's missing per-window reset
+- 2026-12-01T18:20Z vita 7+8: #357 gate PASS into batch/83 (#315 #293 #364 #357); filed host wait/work split follow-up; #318 still running
+- 2026-12-01T20:10Z owner: Vita now at 192.168.1.11 (tools/vita/hw.env); installed 0.8.295 (develop b0b4fe41, batch 82 + #366; VPK SHA-1 4acdbdfe) by put-eboot, eboot 0e5bd699 read back identical (param.sfo still the earlier upload's).
