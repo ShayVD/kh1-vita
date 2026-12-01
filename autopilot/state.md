@@ -37,17 +37,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/host-container.md"
       ],
       "agent": "acc7a514e4753b361"
-    },
-    {
-      "issue": 364,
-      "branch": "chore/364-natobj-define-kh1-natobj-no2p13-so-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-364",
-      "started_at": "2026-12-01T16:57:10Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natobj.c"
-      ],
-      "agent": "a70a10d032c8aa560"
     }
   ],
   "last_good": "b0b4fe41bba3d4c53983159457d31106e742ccee",
@@ -648,11 +637,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "9247770983f9b975f9797167f1aad77df406452e",
     "issues": [
       315,
-      293
+      293,
+      364
     ],
     "merges": [
       "e764034be3cc3d9dc089fc7d2f713dde77de11c5",
-      "9be4c593b4a9906cdd98e8b1e8398d7a28207c23"
+      "9be4c593b4a9906cdd98e8b1e8398d7a28207c23",
+      "014f979d93195a2b98168cd1da50ceaf7b36c921"
     ],
     "step": "open"
   },
@@ -930,3 +921,4 @@ continue.
 - 2026-12-01T17:15Z vita 7+8: #315 reported done (doc only: P17/P19/P20 0 runs on all gate routes, stay translated); gate FAIL ignored (worker left LIBSSL.IRX/SLPS_251.98 copies in its worktree root: setup, removed, no attempt), regating; filed #368 (emulation map cites #315) #369 (measure P17/P19/P20 in tz12/he07/pc05); kb hit #315 recorded
 - 2026-12-01T17:45Z vita 7+8: #315 gate PASS, opened batch/83 with it; #293 reported done (gummi route natvbreb=0 gumhome=-8, gummi baseline moves on purpose), gating
 - 2026-12-01T18:02Z vita 7+8: #293 gate PASS after initialising decomp/ in its worktree (setup, no attempt), into batch/83 (#315 #293; lanes share one build, so mixing 7 and 8 is fine)
+- 2026-12-01T18:06Z vita 7+8: #364 gate PASS into batch/83 (#315 #293 #364); its worker fixed the patch's missing per-window reset
