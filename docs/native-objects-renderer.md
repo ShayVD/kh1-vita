@@ -762,3 +762,63 @@ The `natobjevict` line counts b3870 sets retired (a few a window where b3870gpu 
 district changes. Meshes built a window should fall where the resets used to rebuild everything. GPU memory is the same
 (the same reserve inside natvb's arena), so `heapinfo` and "creations failed" should not move. Vita3K counts show work
 removed, never speed. The console pair (`natobjevict=1` against `0`) is the owner's.
+
+## P17 / P19 / P20: counted, not reached (#315, 2026-12-01)
+
+Renderer B's last three programs with no native form are P17 (skinned, flat colour, full clipping) and P19 / P20
+(three models' object scripts). `vu1.c`'s dispatch has no `nd_*` case for them, so wherever they run they run as the
+translated microcode (`out/gen/vu1_tr.c`). Phase 7's rule is to give a program a native form only once a route reaches
+it, so the first step is to count them.
+
+**The counters.** Already there since #310: the perfcount line's `vu1.p17`, `vu1.p19` and `vu1.p20`
+(host/vita/perfcount.c `vu1_runs(prog)`). Each reads `kh1_vu1_prog_stats`, the per-program runs that `vu1.c`'s
+`start_run` adds to whenever the Vita's clock is set, which it always is on the Vita. They count every run of the
+translated program, whichever path asked for it, and are not sampled. Nothing new was added for this issue.
+
+**Could a native path hide one?** No. natobj (the only native path that takes renderer B's parts without a VU run)
+takes P10, P11, P13, P15 and P18 parts only (natobj.c, the program test before "sent as before"). A P17 part would be
+refused, counted in `natobj.chain` and in the `[O4]` line's "by program" list, and sent to the VU, where `vu1.p17`
+counts it. On every batch-82 route the `[O4]` line reads "by program: none" in every window.
+
+**Batch 82 (Vita3K, the gate's ten routes, commit 57022d96).** Sums of the perfcount lines (one line every 300 frames):
+
+| Route | Rooms (world / room: file) | Frames | vu1.runs | vu1.p17 | vu1.p19 | vu1.p20 |
+| --- | --- | --- | --- | --- | --- | --- |
+| di | the Dive (0 / 0-1) | 17,000 | 1,197,778 | 0 | 0 | 0 |
+| dc2skip | Disney Castle (2 / 1, 2 / 4) | 4,500 | 253,367 | 0 | 0 | 0 |
+| dcscene | Disney Castle (2 / 0, 2 / 3) | 12,500 | 2,478,832 | 0 | 0 | 0 |
+| di3skip | Destiny Islands (1 / 1, 1 / 3), then 2 / 0 | 5,000 | 566,573 | 0 | 0 | 0 |
+| di3scene | Destiny Islands (1 / 1, 1 / 3) | 7,500 | 1,347,223 | 0 | 0 | 0 |
+| tt | Traverse Town (3 / 0: tw01) | 7,000 | 1,591,256 | 0 | 0 | 0 |
+| tt2 | Traverse Town (3 / 1: tw02) | 5,000 | 960,309 | 0 | 0 | 0 |
+| dj | Deep Jungle (5 / 2: tz03) | 4,500 | 233,948 | 0 | 0 | 0 |
+| po7 | 100 Acre Wood (6 / 7: po08) | 7,000 | 3,332,770 | 0 | 0 | 0 |
+| gummi | Agrabah (8 / 7: al08), the Gummi flight | 9,000 | 1,362,003 | 0 | 0 | 0 |
+
+That is 79,000 frames and 13.3 M VU1 program runs, and none of them was P17, P19 or P20.
+The two host censuses (docs/native-plan-stages-0-5.md, "Stages 2 and 3" and "Stage 2: P14": 16 routes, ~276,000 frames,
+every program on the VU) found none either.
+
+**Which rooms reach them** (renderer-spec 2.3.1, the game's C; a room's file number is its room index + 1, so
+`goto=W,R,E` reaches room R + 1 of world W, as `goto=5,2,6` reaches tz03 and `goto=6,7,9` po08):
+- **P19 / P20**: the object scripts of two models. xa_tz_3020 is in Deep Jungle's tz12 (world 5, room 11) and
+  Olympus' he03 and he07. xa_ex_2430 is in pc05 / pc15. The script has to set the part bit that selects the program:
+  he_en.txt's he03 (the arena) never did. No gate route enters world 5 past tz03, Olympus or the pc rooms.
+- **P17**: no room is known. The game picks it for a skinned part (`g & 1`) of an unlit draw whose spawn record has
+  bit 4 of `x4` (full clipping). With a light the same part goes to P14 instead, and lit full-clipping parts in the
+  lit Dive went to P14, not P17. No route on the host or in Vita3K has run it.
+
+**Decision: no native form, no switch.** `natp17=` / `natp19=` are not added and there is no `KH1_HOST_NATPCHECK`
+case for them, because nothing they would replace runs on any route we test. A form written blind could not be checked
+against the program (NATPCHECK needs runs to compare) or with pictures at fixed frames (the kb trap "a GPU path for a
+CPU model builder can drop effects while counters look like a trade"). The translated programs stay the path. The
+trigger to come back is a perfcount line with `vu1.p17`, `vu1.p19` or `vu1.p20` above 0 on any route. Then the room
+gets a route, and the program gets a native form behind its own switch, NATPCHECK on the host and a picture pair at
+fixed frames. P17's stream is P13's with the index pointer, the lane's return address and the palette base in
+vi06 / vi07 / vi08 instead of P13's vi08 / vi09 / vi06, so its form is nd_13's parse with those registers remapped.
+P19 / P20 need their listings read first (`tools/vu/find_vu1.py --disasm 19`).
+
+**What would settle the rooms.** A host or Vita3K route that loads a save past Deep Jungle's tz12 and Olympus' he07
+(or pc05) and reaches them with `goto=` (5,11,E; he07 and pc05 need their world numbers from a room-change line),
+with the census on (`KH1_HOST_VU1CENSUS=100`) or the perfcount line read. No route has such a save yet; whether a
+`goto=` from an earlier save loads those rooms' object scripts is not tested.
