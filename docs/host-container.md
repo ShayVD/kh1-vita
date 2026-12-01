@@ -256,6 +256,31 @@ is a gcc -m32 pass over the game's C, and vu0r_native_test already runs 1000 cas
 background. The 3600 s limit (#358) leaves about 18 minutes over a busy run. #253's
 runs took 50 to 90 minutes. They were full runs, and part of that time was probably the shared VM.
 
+## Host runner switches for the GS worker (#357)
+
+Two `KH1_HOST_*` switches of the host runner (host/null/main.c) for A/B work on the GS worker, in the container or
+under qemu-arm (`out/armlinux/kh1-arm-gxm`):
+
+- `KH1_HOST_OPSPLIT=FROM:TO` prints, at exit, the GS worker's time and count by op over frames FROM to TO, in the
+  names the Vita's op split uses (`gs worker ops:` in the watchdog log, named by `tools/vita/gsops.py`; the ops are
+  listed in docs/gs-worker-ops.md: `w_block`, `w_nmap`, `w_gpu_frame`, `w_native_dir`, ...). The runner names each
+  handler from its own ELF symbol table (`/proc/self/exe`), so no `nm` step is needed. Two lines, the GS queue's and
+  the recording queue's, most time first, every op (not only those over 1 ms), and a total:
+
+      kh1-host: opsplit frames 3000-3300 (KH1_HOST_OPSPLIT=3000:3300; 1 op in 8 timed, x8)
+      kh1-host: opsplit gs worker ops: w_block 812 ms (9120), w_nmap 640 ms (330), ... all 2950 ms (15873)
+      kh1-host: opsplit recording ops: ...
+
+  It turns the op timing on (`kh1_vu1_clock`, as `KH1_HOST_CLOCK=1` does). As on the Vita, 1 op in 8 is timed and
+  counted 8 times; the counts are exact. At FROM and TO the game thread waits for the worker and the recording to
+  finish (as `KH1_HOST_SENDERS` does), so the window holds exactly those frames' ops. A run that ends inside the
+  window reports up to its last frame; one that ends before FROM says so. The times are host times (under qemu, far
+  slower than a Vita): use them to compare two host runs, never as a console figure.
+- `KH1_HOST_SUBHASH=1` (with `KH1_HOST_GPUQ`) hashes each frame handed to the frame hook (the `subhash:` line at
+  exit). Before #357 it replaced the hook, so a run with the GXM stand-in (`KH1_HOST_GXM`) printed no picture
+  hashes. It now runs first and then calls the hook it found, so one run prints both the `subhash:` line and the
+  `kh1-gxm-mock: frame N: ... target` hashes. The hashes are unchanged by it.
+
 ## Known failures
 
 Checked 2026-11-22 (image `kh1-host-test:1`, kh1fast): the full run and the quick set pass. Before that, the

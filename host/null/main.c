@@ -270,6 +270,14 @@ static void host_sub_hook(const KH1CmdRec *r) {
     if (sh_next) sh_next(r);
 }
 
+/* #357: printed at exit whether or not KH1_HOST_CLOCK is set (it was part of host_clock_report) */
+static void sub_report(void) {
+    kh1_recq_drain(); /* the last frame's recording and submit done */
+    printf("kh1-host: subhash: %u frames handed to the hook (%u drawn): %u render passes, %u commands (%u draws), "
+           "%u texels, %u KiB of vertices; hash %08x\n", sh_frames, sh_drawn, sh_passes, sh_cmds, sh_draws,
+           sh_texels, sh_vbytes >> 10, sh_h);
+}
+
 static void host_clock_report(void) {
     kh1_recq_drain(); /* item B: the last frame's recording and submit done */
     printf("kh1-host: recthread=%d: recording %u ms on its thread (%u of it waiting for the submit before, %u copying "
@@ -277,10 +285,6 @@ static void host_clock_report(void) {
            "submits before changing the frame copies\n", kh1_recq_thread, kh1_recq_us_busy / 1000,
            kh1_pipes_sub_wait_us / 1000, kh1_pipes_sub_copy_us / 1000, kh1_pipes_sub_us / 1000, kh1_pipes_sub_n,
            kh1_gpuq_us_busy / 1000, kh1_pipes_cp_wait_us / 1000);
-    if (sh_on)
-        printf("kh1-host: subhash: %u frames handed to the hook (%u drawn): %u render passes, %u commands (%u draws), "
-               "%u texels, %u KiB of vertices; hash %08x\n", sh_frames, sh_drawn, sh_passes, sh_cmds, sh_draws,
-               sh_texels, sh_vbytes >> 10, sh_h);
     printf("kh1-host: the frame op: %u ms the native flush, %u waiting for the recording, %u the passes, %u waiting "
            "for the GPU thread, %u the copies for it, %u the rest; %u the passes on the GPU thread\n",
            kh1_pipes_frame_us[0] / 1000, kh1_pipes_frame_us[1] / 1000, kh1_pipes_frame_us[2] / 1000,
@@ -2786,6 +2790,7 @@ int main(int argc, char **argv) {
                 sh_on = 1;
                 sh_next = kh1_pipes_frame_hook; /* #357: chained, not replaced */
                 kh1_pipes_frame_hook = host_sub_hook;
+                atexit(sub_report);
             }
         }
         if (getenv("KH1_HOST_GSQ") && atoi(getenv("KH1_HOST_GSQ")) && /* a power of two > 1: the ring's bytes */
