@@ -962,3 +962,4 @@ continue.
 - 2026-12-01T21:45Z vita 7+8: #369 reported done (P17/P19/P20 0 in tz12/he07/pc05: cloaked models not loaded from the card's saves), gating; filed #373 needs-owner (saves before those events); dispatched #370
 - 2026-12-01T22:05Z vita 7+8: #369 gate PASS into batch/84 (#368 #369)
 - 2026-12-01T22:26Z owner (via the coordinator session): stop the loop, PRs and retro. Workers #321 #372 #337 #370 stopped with work committed on their branches (worktrees kept, entries kept with agent empty for a resume; reports runtime/autopilot/reports/N-1.md; #372 waits on a dmawalk.c patch outside Files). Batch 84 (#368 #369, docs + pads only) merged 9e9d85fd after make test, no VPK build (nothing in the VPK changed); closed #368 #369.
+- 2026-12-01T22:29Z retro 7 (fourth, batches 82-84): +4 entries, 3 bumped (seen/matches), 0 signatures, branch retro/kh1-vita-phase-7d (ShayVD/encore#156, draft); kb-hits ledger port renamed kh1 -> kh1-vita to match the kb
