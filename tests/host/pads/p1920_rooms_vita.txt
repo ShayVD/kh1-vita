@@ -1,7 +1,7 @@
 # p1920_rooms_vita.txt (2026-12-01, #369; docs/native-objects-renderer.md "P17 / P19 / P20"): a room census
 # for VU1 P17 / P19 / P20 on the Vita card (mc=ux0:data/kh1/mc-autopilot, the copy the gate routes load).
 # dj_fight_vita.txt's load of save 06 (Agrabah: Storage; five DOWNs past 01 and the empty 02 / 03), then config
-# goto=W,R,E jumps to the room under test (tz12 goto=5,11,E; he07 goto=11,6,E; pc05 goto=14,4,E: the world numbers
+# goto=W,R,E jumps to the room under test (tz12 goto=5,11,E; he07 goto=11,6,E; pc05 goto=15,4,E: the world numbers
 # read from the run's "loaded XX.ard" lines). waitplayer holds the clock until the new room has its player; then the
 # left stick walks forward 200 frames and back 200, with CIRCLE every 200 frames (talk, dialog, attacks), so the
 # room's objects run. Vita3K, one key an arg:
