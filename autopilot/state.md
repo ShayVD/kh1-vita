@@ -59,7 +59,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "docs/emulation-map.md"
       ],
-      "agent": "a8e3beda2f1b4bc00"
+      "agent": "a8e3beda2f1b4bc00",
+      "reported": true
     },
     {
       "issue": 369,
@@ -966,3 +967,4 @@ continue.
 - 2026-12-01T20:41Z vita 7+8: batch 83 (0.8.296, 35b8015c) batch-run PASS: 10 routes rc=0, 9 scenes same vs batch-82. batch-run read MAIN's config, so gummi ran without #293's keys (kept as batch-83/gummi-nokeys); running gummi twice with natvbreb=0 gumhome=-8 for the moved baseline (tmp/batch-83-gummi.sh). make test-linux still queued (docker, behind spyro-vita)
 - 2026-12-01T20:47Z vita 7+8: batch 83 PASS merged 4a65f61b, closed #315 #293 #364 #357 #318; gummi pair with #293's keys identical, new gummi baseline; baseline batch-83, last_good 4a65f61b; queued #318 natmapcall console A/B (2 queued); make test-linux still queued, merged on the macOS gates + #318's ARM build
 - 2026-12-01T20:48Z vita 7+8: dispatched #321 #372 #337 #368 #369 (decomp/ initialised by the coordinator; brief §13 added: remove game-file copies before reporting; kb: none on #337)
+- 2026-12-01T21:19Z vita 7+8: stopped my make test-linux (batch 83 head): it held the test lock while waiting ~2 h in the shared docker queue behind spyro-vita, blocking every gate (#368's). Linux selftest of 4a65f61b still owed: rerun outside testlock's hold when the docker queue is free. #368 reported (worker hand-back only 'pending'; branch read by hand), gating
