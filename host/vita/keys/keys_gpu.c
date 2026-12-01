@@ -76,6 +76,15 @@
  *                             for that scene (as before 2026-11-01); 1, the default: the GPU writes them at the start
  *                             of the target's next scene, with no wait (gxm.c put_fill / put_draw; vitagl.c since
  *                             0.0.15: a staging copy drawn into the target, pend_gpu_target)
+ *       pendkeep=0            2026-11-27 (docs/gs-clut-readback.md "pendkeep"): a scene's own target's pending blocks
+ *                             written by the CPU (or pendgpu's copy scene) as before; 1, the default: drawn by the GPU
+ *                             as the scene's first draws from kept copies that hold them by id (no CPU write when a
+ *                             copy holds the block already); 2: on, each block drawn from a copy compared first
+ *       pkmemo=0              2026-11-27 (docs/gs-clut-readback.md "pkmemo"): pendkeep's flushes test and place each
+ *                             block every time (as 0.0.234); 1, the default: a flush whose pending blocks and ids are the
+ *                             last one's for that target, with its copies unchanged, replays the last one's quads with no
+ *                             per-block work (and pendkeep's flushes skip upstamp / pendunder's tests); 2: on, each
+ *                             replayed block checked against its copy first
  *       pendfast=0            uploads into targets written by the CPU a word at a time (as before 2026-11-02); 1, the
  *                             default: a whole block inside the target as 8 rows of 8 pixels (gxm.c pend_write)
  *       regmap=0              2026-11-15: an indexed texture's region windows through the shader's clamp or taps (as
@@ -245,6 +254,8 @@ int kh1_keys_gpu(char *line, char *v) {
     }
     else if (strcmp(line, "present") == 0) kh1_vita_present_direct = atoi(v);
     else if (strcmp(line, "pendgpu") == 0) kh1_vita_pendgpu = atoi(v);
+    else if (strcmp(line, "pendkeep") == 0) { extern int kh1_vita_pendkeep; kh1_vita_pendkeep = atoi(v); } /* 2026-11-27 (vitagl.c) */
+    else if (strcmp(line, "pkmemo") == 0) { extern int kh1_vita_pkmemo; kh1_vita_pkmemo = atoi(v); } /* 2026-11-27 (vitagl.c) */
     else if (strcmp(line, "pendfast") == 0) kh1_vita_pendfast = atoi(v);
     else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
     else if (strcmp(line, "fxcheap") == 0) { extern int kh1_vita_fxcheap; kh1_vita_fxcheap = atoi(v); } /* 2026-11-17 (vitagl.c, diagnostic) */

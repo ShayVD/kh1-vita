@@ -146,9 +146,13 @@ static void viewport(void) {
     kh1_target_ndc(&p, 0x8000, 0x7400 + 384 * 16, &nx, &ny);
     CHECK("... the canvas's centre at NDC x 0, the bottom at 1", nx > -0.002f && nx < 0.002f && near(ny, 1.0f));
     pass_of(&sends[3], &c, 1.0f, &p);
-    kh1_target_map(&p, 0x7000 + c.vx0 / 2, 0x7400, &x, &y);
-    CHECK("a capture: half the view wide, its left edge at half the margin", near16(x, 0.0f) &&
+    /* 0.0.225: a capture's X run from its buffer's left edge (fullscreen.h KH1_FS_XS, sceneeff's C), as GS
+     * memory's model has them: 0x7000 is its pixel 0, 0x7000 + the view's half its right edge */
+    kh1_target_map(&p, 0x7000, 0x7400, &x, &y);
+    CHECK("a capture: half the view wide, its left edge at X 0x7000", near16(x, 0.0f) && p.ox == 0.0f && p.vm &&
           p.w == (u32)((c.vw / 32.0f) + 0.999f) && p.h == 192);
+    kh1_target_map(&p, 0x7000 + c.vw / 2, 0x7400, &x, &y);
+    CHECK("... its right edge the target's", x > (f32)p.w - 1.0f && x <= (f32)p.w);
     pass_of(&sends[5], &c, 1.0f, &p);
     CHECK("the off-screen buffer keeps the PS2's 256 x 256", p.w == 256 && p.h == 256 && p.ox == 0.0f);
     pass_of(&sends[7], &c, 1.0f, &p);
@@ -172,6 +176,11 @@ static void scissor(void) {
     CHECK("a scissor past the target is clipped to it", p.sx1 == (s32)p.w && p.sy1 == (s32)p.h);
     kh1_target_of(0x401B0, 0, 0x31000070, 1, 0x30000, sc_lo(0, 511), sc_hi(0, 383), 0x7000, 0x7400, &c, 1.0f, &p);
     CHECK("a capture's full scissor is half the view", p.sx0 == 0 && p.sx1 == (s32)p.w);
+    kh1_target_of(0x801B0, 0, 0x31000070, 1, 0x30000, sc_lo(0, 255), sc_hi(0, 191), 0x7000, 0x7400, &c, 1.0f, &p);
+    CHECK("... and its scissor over the PS2's half (0 .. 255) too", p.sx0 == 0 && p.sx1 == (s32)p.w);
+    kh1_target_of(0x401B0, 0, 0x31000070, 1, 0x30000, sc_lo(0, 511), sc_hi(0, 383), 0x7800, 0x7800, &c, 1.0f, &p);
+    CHECK("a slot draw away from the origin (the shadow's window copy): no margin", p.ox == 0.0f && !p.vm &&
+          p.w == 256);
 }
 
 static void alias(void) {

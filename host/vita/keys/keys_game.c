@@ -27,9 +27,37 @@ int kh1_keys_game(char *line, char *v) {
 
 /* The watchdog's lines of these keys (#342): host/vita/main.c's watchdog calls kh1_keys_game_log_window(PART)
  * every 2 s at the place each part had there, so the log keeps its order; a new line goes in its part */
+/* 0.0.231 (Wonderland's black field, docs/black-after-scenes.md): the player's place and the view a window, as the host's
+ * KH1_HOST_POSLOG: a NaN or a view looking away shows here (whole units; "nan" for a NaN, "-" with no player) */
+extern u8 *D_002E26A0[];
+extern f32 D_002E2780[4], D_002E2790[4], D_002E27A0, D_002E27A4;
+extern s32 D_0037A378;
+static const char *vw_num(char *b, f32 f) {
+    u32 w;
+    memcpy(&w, &f, 4);
+    if ((w & 0x7F800000u) == 0x7F800000u) return (w & 0x7FFFFFu) ? "nan" : "inf";
+    snprintf(b, 16, "%d", (int)f);
+    return b;
+}
+static void view_line(void) {
+    char b[11][16];
+    const f32 *q = D_002E26A0[0] ? (const f32 *)(D_002E26A0[0] + 0x10) : 0;
+    u32 k, nan = 0;
+    if (q) {
+        const u32 *w = (const u32 *)D_002E26A0[0];
+        for (k = 0; k < 0x180; k++)
+            if ((w[k] & 0x7F800000u) == 0x7F800000u && (w[k] & 0x7FFFFFu)) nan++;
+    }
+    vlog("kh1-vita: view: player %s %s %s (%u NaN words); eye %s %s %s, target %s %s %s, fov x100 %s, roll x1000 %s; "
+         "event bits %x\n", q ? vw_num(b[0], q[0]) : "-", q ? vw_num(b[1], q[1]) : "-", q ? vw_num(b[2], q[2]) : "-", nan,
+         vw_num(b[3], D_002E2780[0]), vw_num(b[4], D_002E2780[1]), vw_num(b[5], D_002E2780[2]),
+         vw_num(b[6], D_002E2790[0]), vw_num(b[7], D_002E2790[1]), vw_num(b[8], D_002E2790[2]),
+         vw_num(b[9], D_002E27A0 * 100.0f), vw_num(b[10], D_002E27A4 * 1000.0f), (unsigned)D_0037A378);
+}
 void kh1_keys_game_log_window(int part) {
     switch (part) {
     case 1:
+        view_line();
         { /* 2026-11-15 (host/ovr/scenetime.c): an event's script against the clock */
             static u32 s0[5];
             u32 s[5], i;

@@ -41,9 +41,13 @@ TITLE_ID = "KHDC00001"
 VERSION = os.environ.get("KH1_APP_VER", "00.01")
 
 # census.py's host flags for ARM: gnu89 and the gcc 2.96 leniencies, char signed as on the EE
-# (ARM's is unsigned), no fused multiply-add (portability rule 7)
+# (ARM's is unsigned), no fused multiply-add (portability rule 7).  -fno-aggressive-loop-optimizations
+# (2026-11-26, 0.0.229: the Gummi ship never fired): the game declares tables as `extern T x` with a
+# trailing `ent[1]` and loops `ent[i]` for i < n; gcc 15 took ent[1]'s bound as the loop's trip count
+# (more is undefined behaviour) and kept one pass (wm.x func_00f2f400 looked at the first piece only).
 CFLAGS = [
     "-std=gnu89", "-g", "-w", "-fsigned-char", "-fno-strict-aliasing", "-ffp-contract=off",
+    "-fno-aggressive-loop-optimizations",
     "-Iinclude", "-Ihost/include", "-Isrc", "-I" + census.KIT + "ucontext/std", "-Ihost/null", "-Ihost/vita",
     "-Wno-error=implicit-function-declaration", "-Wno-error=int-conversion",
     "-Wno-error=incompatible-pointer-types", "-Wno-error=implicit-int",

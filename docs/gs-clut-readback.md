@@ -121,3 +121,189 @@ since the 0.0.158 pair, where the GPU thread's CPU work was the limit and the GP
 doc left it for: the GPU busy the whole window. Next run: 0.0.219 with `shcopy=1` (rbdisp=0, gputime=0). Compare the
 fight's pictures a window, its 3D scenes a picture (~5 before), and the `shcopy=1` watchdog line's checks (more than 5
 captures in a frame is check 2).
+
+## Where the GPU thread's time goes in the fight (0.0.233, 2026-11-27)
+
+Room 3:2 (Second District with the Guard Armor fight), 91 windows of 0.0.233's log, means a window. The GPU thread runs
+1,556 ms of CPU a window (`threads`), at 54.6 pictures; with `recthread=0` that is the recording (705 ms of wall time)
+and the submit (1,027 ms of wall time, ~86 frame ops). The GS worker waits 466 ms a window for it in its frame op.
+
+**The submit by op** (`gpu ops:`, ms a window and calls):
+
+| op | ms | calls | what |
+| --- | --- | --- | --- |
+| draw | 295 | 11,933 | ~25 us a draw, vitaGL's own work per draw |
+| begin | 205 | 798 | of it ~189 ms the flushes of pending uploads into the scene's own target (`upstamp=` line: 105 flushes, 189 ms) |
+| texture | 100 | 9,531 | ~10 us a bind |
+| pal readback | 91 | 928 | 80 of it the `gpu waits ... for CLUT readbacks` (15 waits, ~5 ms each: the display target's two CLUTs above) |
+| end | 87 | 798 | `glFlush` and the fences, ~110 us a scene |
+| target upload | 44 | 4,232 | the uploads noted (`pend_add`), not written |
+| the rest | ~205 | | programs, uniforms, the vertex copy, the passes' bookkeeping |
+
+**By pass** (`gpu passes`, submission time): 3D 439 ms (62 scenes, 10,570 draws), off-screen 212 ms (245 scenes, 870
+draws), slot capture 162 ms (245 scenes, 245 draws), other 39 ms (192 scenes), display 20 ms. Each picture draws ~4.5
+shadows, and each shadow is an off-screen scene (~3.5 draws), a slot capture scene (one draw) and (`shcopy=1`) a copy:
+~1.7 ms of the GPU thread a shadow, ~410 ms a window. The 3D target is ~1 scene a picture now (shcopy's hoist works).
+
+**The shadows' scenes are mostly the uploads into their targets.** At each shadow scene's begin the CPU writes the
+blocks pending in its own target: ~20,200 blocks a window (slot capture 11,900, off-screen 8,250) in 133 ms
+(`uploads into targets written by the CPU`, ~6.6 us a block), and pendgpu draws another ~8,900 through its staging copy
+and an extra GXM scene each (`vglBindSharedDepthBuffer` marks the framebuffer dirty, so its copy is a scene of its own).
+`upstamp` already leaves ~29,000 blocks a window out (the target still holds them); the rest it cannot leave out,
+because each shadow's draws go over the blocks the game uploaded before it. Those uploads are the same images every
+time: `small uploads on the gs worker` counts ~530 16 KiB and ~50-100 64 KiB uploads a window, all but a few unchanged.
+
+## pendkeep (config `pendkeep=`, default 1; 2026-11-27)
+
+The CPU converts each such block once, into a **kept copy** of the target (a target of the same size, never drawn
+into), and records the id it was written with (upstamp's three words, `kh1_gsmem_snap_id`, and CT24). A pending block
+whose id a kept copy already holds at its place is not written at all: it becomes a quad from that copy. The quads are
+drawn as the scene's **first draws** (no blend, depth, stencil or scissor; `state_reset` after), so they cost no extra
+GXM scene the way pendgpu's copy does. Up to 4 copies a target (`PK_N`), made only when every made one is still read
+by a scene in flight; a block no copy holds is written into the least recently used copy the GPU is done with, then
+drawn from it. With no free copy, the flush goes the way before (pendgpu, or the CPU after a wait).
+
+Where it applies (`vitagl.c` `pend_keep_target`, `pk_draw`, `pk_pay`; the flush in `pend_flush_sel`):
+- only the flush at a scene's begin for its own target (`pend_site` 1), every pending block of it whole and inside;
+- not for a scene with a CLUT readback, a blit, an upload into a target, or a bind of its own target (any of those
+  could see the target before the quads); not for a target at another resolution scale (as pendgpu);
+- upstamp's and pendunder's tests run first, as before: a block the target holds is left out the same way;
+- if the scene does not begin after all (the shared depth allocation fails), the blocks are written by the CPU after
+  the target's last scene (`pk_pay`), and the next begin does the same for anything left.
+
+The target's memory and the kept copies are both only written by the CPU when no scene in flight uses them, and the
+copies' pixels are the same `pend_px` values the CPU would write, sampled at texel centres with GL_NEAREST (pendgpu's
+own copy, `pend_gpu_draw`). The pictures should not change.
+
+`pendkeep=0` is the path before exactly (the hook returns before touching anything). **`pendkeep=2`** compares every
+block about to be drawn from a copy with the words it stands for (the frame copy's, or its source's rows) and counts,
+logs (the first 16: `kh1-vgl: pendkeep check`) and writes again a block that differs.
+
+The log line, a window:
+`kh1-vita: pendkeep=1: N blocks drawn from a kept copy with no CPU write, N written into a copy, in N flushes (N quads,
+N ms on the GPU thread); left to the path before: N flushes no copy was free for, N with a block not whole or outside,
+N scenes that see their target; N copies made so far, N blocks written after all (the scene did not begin); check mode
+(pendkeep=2) so far: N compared, N differed`.
+
+**What to look for on the Vita (0.0.234, the fight):** the `pendkeep` line's "drawn from a kept copy" near the ~20,000
+blocks `written by the CPU` was in 0.0.233, with "written into a copy" small (only new contents); the line `uploads into
+targets written by the CPU` falling from 133 ms toward 0, the `upstamp=` line's flush time from ~189 ms, and `gpu ops:
+begin` from ~205 ms; `uploads into targets the GPU wrote (pendgpu=1)` should fall too (fewer extra copy scenes). The
+gain is GPU-thread time, ~150 ms a window at best of the 1,556; the shadows' pictures (Sora's and the Guard Armor's)
+must look as before. A run with `pendkeep=2` once: "differed" must stay 0. CDRAM: each copy is the target's size
+(256 x 256 and 256 x 192 here, ~250 KiB each, at most 4 a target); watch `vitaGL memory free`.
+
+Not done here (the rest of the 1,556 ms): the draws themselves (295 ms, vitaGL's per-draw work), the CLUT readback
+waits (80 ms; rbdisp=1 removed them but showed texture faults in 0.0.219), and the shadows' three scenes each (fewer
+scenes a shadow, shadow-copies.md's last paragraph). The host has no vitaGL backend, so `pendkeep` is checked by the
+Vita toolchain's compile and the host selftest only.
+
+## 0.0.234 on the Vita: pendkeep works, the GPU thread does not fall (2026-11-27)
+
+Room 3:2, 93 windows, means a window, 0.0.233 → 0.0.234: pictures 54.6 → 54.7; GPU thread 1,561 → 1,555 ms; CPU writes
+into targets 133 → 20 ms; `gpu ops: begin` 205 → 180, draw 295 → 304, pal readback 91 → 100; pendkeep 18,098 blocks a
+window from kept copies (5,234 quads), 4 written into a copy, check 0. No visual problem reported. pendkeep's own timer
+(the pass over the blocks in `pend_keep_target`, not the quads' drawing) was **95 ms**: the writes went, the per-block
+work stayed.
+
+**Is the submit GPU-bound? No.** `gpu: 1,017 ms submitting (97 ms of it in 19 waits for the GPU)`; `framewait`: 42 of
+55 frames submitted while the frame before was still drawing, yet waits for it ~3 ms. The GPU keeps up; the thread is
+CPU work. Threads (CPU a window): game 1,219 (core 0), GS worker 1,106 (core 1, with sound mix 415 beside it), GPU 1,555
+(core 2; 1,758 ms of wall time: recording 722 + submit 1,036, ~200 ms preempted). Core 3 is refused to the app.
+
+Where the 1,555 ms go (0.0.234, ops resolved on its ELF: recording ops at offset 0x39000, `r_frame` = 81148501):
+
+| part | ms a window | count | note |
+| --- | --- | --- | --- |
+| recording: `r_nat_dir` (native draws) | 468 | 8,878 | the joins' tests and joins 212, batcher and new commands 119, records' assembly 73, fold 30, matrices 22 |
+| recording: `r_prim_c` / `r_state_c` / `r_strip_c` / `r_nat_dend` | 112 / 54 / 39 / 31 | | the GS path |
+| submit: draw | 304 | 12,586 | ~24 µs each |
+| submit: begin / end | 180 / 95 | 862 scenes | begin holds pendkeep's 95 and the quads; ~16 scenes a picture |
+| submit: pal readback | 100 | 922 | ~80 of it waiting for the GPU (108 read, the rest kept) |
+| submit: texture / target upload / programs / uniforms | 97 / 45 / 15 / 8 | | |
+
+By pass (submission time): 3D ~440, off-screen 214 (265 scenes), slot capture 140 (265), shcopy's copies 44 (213),
+display 20. A scene with one draw and no uploads (the copies) costs ~0.2 ms; the slot capture's ~0.33 ms more each and
+the off-screen's ~0.5 ms more are their uploads (the flushes: `upstamp`'s line, 108 flushes 158 ms a window) and their
+draws.
+
+The joins' 6,976 "after another command" refusals a window are 6,762 CLUT commands between two draws: a palette slot
+change with no GPU work (the slot already holds it). Those draws cannot join while a draw binds one palette
+(`vglTexturePalettePointer`); the palette cache already keys slots by their entries, so the slots differ in content.
+Joining them needs the palette chosen in the shader (an index texture plus a palette row), a larger change left out
+here.
+
+## pkmemo (config `pkmemo=`, default 1; 2026-11-27, for the VPK after 0.0.234)
+
+The pending blocks of the slot capture and the off-screen buffer are the same ones with the same ids every frame (one
+flush each a frame: 108 a window, ~500 blocks each, ~1.46 ms a flush with the tests). `vitagl.c pk_replay`: a pendkeep
+flush that went the whole way is kept per target (the blocks in pending-list order, each one's id and CT24 bit, the copy
+it was drawn from, and the quads per copy). The next flush of that target replays it when:
+
+- the target's pending blocks are the kept ones, in the same order, each whole, not `pendlazy`-suspect, with the same id;
+- every copy the quads read has had no id changed since (`PkCopy.gen`: bumped by a write into the copy, its ids reset
+  for a new size or place, a copy made again, or pendkeep=2's check clearing one);
+- the target has the same FBP, FBW and size.
+
+Then the only per-block work is clearing the block's pending bit and owing it (`pk_owed`, for `pk_pay` if the scene does
+not begin); the quads are the kept ones, drawn by `pk_draw` as before. Anything else goes the whole way and keeps the
+new result.
+
+With pkmemo on, pendkeep's flushes also leave out `ps_test` / `ps_store` (upstamp, pendunder): every block of the target
+is drawn from a copy, including the ~26,000 a window pendunder left out under the capture's sprite (the sprite keeps
+only red's lowest bit, and the quad puts the right words in every bit, so the pixels are the same). The target's held
+blocks are forgotten as they are drawn over (`ps_forget_block`), so a later flush through the path before writes them.
+The first frame writes those blocks into a copy once; after that they are hits.
+
+- `pkmemo=0`: pendkeep as in 0.0.234. `pkmemo=2`: each replayed block is checked first: the copy must hold its id at
+  its place, and with `pendkeep=2` too its pixels must be its words; a failure is counted, logged (`kh1-vgl: pkmemo
+  check:`), and the flush goes the whole way.
+- Log, each window: `kh1-vita: pkmemo=N: R pendkeep flushes replayed (B blocks with no per-block work), K kept from the
+  whole way; not replayed: D other blocks or ids, G a copy or the target changed; Q ms drawing pendkeep's quads; check
+  mode (pkmemo=2) so far: C blocks checked, X not held by their copy`.
+- The host has no vitaGL backend: compile-checked with the Vita toolchain only.
+
+**What to look for on the Vita:** `pkmemo` R near pendkeep's flushes (~108 a window) and D / G small; pendkeep's
+`ms on the GPU thread` from ~95 to ~15; `pendkeep`'s "written into a copy" a few hundred blocks once (the first frames),
+then ~0; `gpu ops: begin` down by about the same; `Q ms drawing pendkeep's quads` (new: the quads' cost, which pkmemo
+does not change). The shadows must look as before. One run with `pkmemo=2 pendkeep=2`: X must stay 0. Expected gain
+~80 ms a window of the GPU thread (~5 %); with `upstamp`'s other flushes it is at most the 158 ms the flushes take.
+
+## Joins across palette changes: census first (2026-11-29, for the VPK after 0.0.235)
+
+0.0.235 (Wonderland 4:1 / 4:3 / 4:4 / 4:5) confirmed pkmemo: ~100-110 flushes replayed a window, pendkeep's quads
+30-34 ms, `gpu ops: begin` 76-79 ms, GPU thread ~1,150-1,230 ms, ~60 pictures a window. The fight (3:2) was not
+played again.
+
+The next lever named above is joining the native draws that a CLUT command keeps apart (6,762 a window in the fight;
+`natvb CLUT boundary`: all no-ops, all a changed slot). The existing counter only asks whether the draws are state
+compatible when the slot is the *same*, so it says nothing about how many of the changed-slot ones would join if the
+palette were chosen in the shader. What decides the work:
+
+- **P8 or P4.** A palette in the shader reads the texture's indices raw. P8 reads as a `U8` view of the same texels
+  (swizzled or linear, the same layout). P4 has no 4-bit GXM format: it would read `U4U4U4U4` texels and pick the
+  nibble, a different shader.
+- **Bilinear.** The GXM P8 sampler filters after the palette lookup. In the shader, a bilinear sample is four index
+  reads and four palette reads and the lerp; point sampling is one of each.
+- **Matrix slots shared with the draw before** (`natvboverlap`, `natvbmap`'s own matrices). A palette per run would
+  ride on the matrix slot (a per-slot palette row in a second uniform array, read in the vertex shader by the vertex's
+  matrix index): two runs sharing a slot with different palettes cannot be joined that way.
+
+`cmdbuf.c vb_clut_boundary` now counts, for a single no-op CLUT command with a changed slot, the draws that pass every
+`vb_join` state check but the palette's (same texture slot, batch key, cull, skin, pass, a native draw before), and of
+them the 4-bit, the bilinear and the matrix-sharing ones. Log, each window:
+`kh1-vita: paljoin census: N native draws kept apart by a palette change alone (P of them 4-bit, L bilinear, S sharing
+matrix slots with the draw before)`. Counters only: nothing joins differently, no switch.
+
+**The build after the census** (`paljoin=`), sized by it:
+
+1. Palettes in one 256 x 256 RGBA texture (`pal[i]` its row i; 256 KiB): the palette cache's slots are the rows.
+2. A vitaGL entry (fork, `custom_shaders.c`) binding an alias of a cache texture with format `U8` (its texels, its
+   swizzle) on a second sampler, and the palette texture on a third.
+3. A shader variant (shadergen.c): the vertex shader passes `u_pr[mi]` (the run's palette row by matrix slot), the
+   fragment shader reads the index then the row; bilinear by hand only if L is large.
+4. `vb_join` across a single no-op CLUT command when the texture slot is the same and no matrix slot is shared, the
+   command's per-slot rows recorded; the submit uploads `u_pr` with the matrices.
+5. Check mode: the joined draw split back into its runs with the GXM palette (the old way) on a sampled frame.
+
+If N is mostly P4 or S, the plan changes (P4: the nibble shader; S: give each run its own matrix copies).

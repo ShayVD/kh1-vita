@@ -2234,7 +2234,7 @@ static float pgv[512 * 24];
 static int pend_gpu_allow;
 static u8 ps_res[0x4000]; /* pend_gpu_target: ps_test's answer by the block's place in the pending list */
 static void state_reset(void);
-static void pend_gpu_draw(const Target *t, const Target *s, u32 q) {
+static void pend_gpu_draw(const Target *t, const Target *s, const u16 (*qd)[4], u32 q) {
     f32 fw = 2.0f / t->w, fh = 2.0f / t->h, uw = 1.0f / t->w, vh = 1.0f / t->h;
     u32 i, k;
     for (i = 0; i < q; i++) {
@@ -2242,7 +2242,7 @@ static void pend_gpu_draw(const Target *t, const Target *s, u32 q) {
                         cy[6] = { 1, 1, 3, 1, 3, 3 };
         f32 *v = pgv + i * 24;
         for (k = 0; k < 6; k++) {
-            f32 x = pgq[i][cx[k]], y = pgq[i][cy[k]];
+            f32 x = qd[i][cx[k]], y = qd[i][cy[k]];
             v[k * 4 + 0] = x * fw - 1.0f;
             v[k * 4 + 1] = y * fh - 1.0f;
             v[k * 4 + 2] = x * uw;
@@ -2332,7 +2332,7 @@ static int pend_gpu_target(u32 j) {
                         pgq[q - 1][2] = (u16)x1;
                     else {
                         if (q == 512) {
-                            pend_gpu_draw(t, s, q);
+                            pend_gpu_draw(t, s, (const u16 (*)[4])pgq, q);
                             q = 0;
                         }
                         pgq[q][0] = (u16)bx;
@@ -2349,7 +2349,7 @@ static int pend_gpu_target(u32 j) {
     }
     pend_n = k;
     if (q)
-        pend_gpu_draw(t, s, q);
+        pend_gpu_draw(t, s, (const u16 (*)[4])pgq, q);
     state_reset();
     t->used = s->used = ++scene_no;
     t->wused = t->used;
@@ -2359,6 +2359,462 @@ static int pend_gpu_target(u32 j) {
     kh1_vita_put_blocks += n;
     kh1_vita_pend_us += (u32)(sceKernelGetProcessTimeWide() - t0);
     return 1;
+}
+
+/* 2026-11-27 (config pendkeep=, default 1; 0 off, the path before; 2 on with its check; docs/gs-clut-readback.md
+ * "pendkeep"): a scene's own target's pending whole blocks drawn by the GPU inside that scene from kept copies, not
+ * written by the CPU.  The Second District's fight writes ~20,000 blocks a window into the slot capture and the
+ * off-screen buffer at their scenes' begins (~6.6 us a block, 133 ms of the GPU thread a window): the game uploads the
+ * same small images into them before each shadow (`small uploads on the gs worker`: all unchanged), and each shadow's
+ * draws go over them, so upstamp cannot leave them out.  Per target, up to PK_N kept copies (targets of the same size,
+ * never drawn into) hold blocks as the CPU converted them once, each with the id it was written with
+ * (kh1_gsmem_snap_id, upstamp's three words, and ct24).  A pending block whose id one copy holds at its place costs no
+ * write: a quad from that copy.  A block no copy holds is written into a copy whose last scene is done (the least
+ * recently used one), then drawn from it; with no such copy the flush goes the way before (pendgpu, or the CPU).
+ * The quads are drawn as the scene's first draws (no blend, no depth, no scissor), so no extra GXM scene as pendgpu's
+ * copies have (vglBindSharedDepthBuffer marks the framebuffer dirty).  Only for a scene that does not sample its own
+ * target, read a CLUT or blit, or upload into a target (those could see the target before the copies).  pendkeep=2:
+ * every block drawn from a copy is compared with the words it stands for first (a difference is counted, logged, and
+ * the block written into a copy again) */
+int kh1_vita_pendkeep = 1;
+volatile u32 kh1_vita_pk_kept, kh1_vita_pk_put, kh1_vita_pk_flushes, kh1_vita_pk_quads, kh1_vita_pk_busy,
+    kh1_vita_pk_not, kh1_vita_pk_scenes_off, kh1_vita_pk_checked, kh1_vita_pk_bad, kh1_vita_pk_paid, kh1_vita_pk_us,
+    kh1_vita_pk_made;
+#define PK_N 4
+#define PK_Q 1024
+typedef struct {
+    Target t;
+    u32 (*id)[4]; /* by the block's place in the target: the id it holds ([3]: 1 held, | 2 written as CT24) */
+    u32 nb, fbp, fbw, w, h, lru;
+    u32 gen; /* (pkmemo) bumped whenever an id it holds changes */
+} PkCopy;
+static PkCopy pkc[KH1_CMD_TARGETS][PK_N];
+static u16 pkq[PK_N][PK_Q][4];
+static u32 pkq_n[PK_N];
+static u16 pk_owed[0x4000]; /* the blocks the copies' quads stand for (| 0x8000: CT24), owed if the scene is not begun */
+static u32 pk_owed_n, pk_owed_t = ~0u, pk_scene = ~0u, pk_tick;
+/* the place of block b in target t, its top left pixel; 0 when not wholly inside */
+static int pk_place(const Target *t, u32 b, u32 *rel, u32 *bx, u32 *by) {
+    u32 r = (b - t->fbp * 32) & 0x3FFF, pg = r >> 5, a = (r & 31) * 64, x0 = pg % t->fbw * 64, y0 = pg / t->fbw * 32;
+    *rel = r;
+    *bx = x0 + inv_x[a];
+    *by = y0 + inv_y[a];
+    return x0 < t->w && y0 < t->h && *bx + 8 <= t->w && *by + 8 <= t->h;
+}
+/* the copy's own place for its ids: the target's buffer as it is now (a target made again or moved forgets them) */
+static int pk_ready(PkCopy *k, const Target *t) {
+    u32 nb = t->fbw * ((t->h + 31) / 32) * 32;
+    if (nb > 0x4000)
+        return 0;
+    if (k->id && k->nb == nb && k->fbp == t->fbp && k->fbw == t->fbw && k->w == t->w && k->h == t->h)
+        return 1;
+    if (k->nb < nb || !k->id) {
+        u32 (*n)[4] = realloc(k->id, nb * sizeof *n);
+        if (!n)
+            return 0;
+        k->id = n;
+    }
+    memset(k->id, 0, nb * sizeof *k->id);
+    k->gen++;
+    k->nb = nb;
+    k->fbp = t->fbp;
+    k->fbw = t->fbw;
+    k->w = t->w;
+    k->h = t->h;
+    return 1;
+}
+static int pk_has(const PkCopy *k, u32 rel, const u32 *id, u32 want) {
+    return k->id && k->t.mem && rel < k->nb && k->id[rel][3] == want && k->id[rel][0] == id[0] &&
+           k->id[rel][1] == id[1] && k->id[rel][2] == id[2];
+}
+/* pendkeep=2: the copy's pixels of block b against the words they stand for */
+static int pk_check(const PkCopy *k, u32 b, u32 bx, u32 by, int ct24) {
+    u32 sw = 0, y, c, d = 0;
+    const u32 *s = kh1_gsmem_pendsrc ? kh1_gsmem_snap_src32(b, &sw) : 0, *w = s ? 0 : kh1_gsmem_snap_block(b);
+    for (y = 0; y < 8; y++)
+        for (c = 0; c < 8; c++)
+            d += ((const u32 *)k->t.mem)[(by + y) * k->t.stride + bx + c] !=
+                 pend_px(s ? s[y * sw + c] : w[blk_word[y * 8 + c]], ct24);
+    kh1_vita_pk_checked++;
+    if (d && kh1_vita_pk_bad++ < 16)
+        kh1_vita_log("kh1-vgl: pendkeep check: game frame %u: block %04x kept (at %u, %u) with id %08x %08x %u has %u pixels "
+                     "other than its words\n", kh1_vita_game_frame, b & 0x3FFF, bx, by, kh1_gsmem_snap_id[b & 0x3FFF][0],
+                     kh1_gsmem_snap_id[b & 0x3FFF][1], kh1_gsmem_snap_id[b & 0x3FFF][2], d);
+    return !d;
+}
+static void pk_quad(u32 ci, u32 bx, u32 by) {
+    u32 q = pkq_n[ci];
+    if (q && pkq[ci][q - 1][1] == by && pkq[ci][q - 1][3] == by + 8 && pkq[ci][q - 1][2] == bx)
+        pkq[ci][q - 1][2] = (u16)(bx + 8);
+    else {
+        pkq[ci][q][0] = (u16)bx;
+        pkq[ci][q][1] = (u16)by;
+        pkq[ci][q][2] = (u16)(bx + 8);
+        pkq[ci][q][3] = (u16)(by + 8);
+        pkq_n[ci] = q + 1;
+    }
+}
+/* 2026-11-27 (config pkmemo=, default 1; 0 = as pendkeep was; 2 = with its check): pendkeep's flush replayed.  On the
+ * Vita (0.0.234, the Guard Armor fight) pendkeep took the CPU writes out (133 -> 20 ms a window) but its own pass over
+ * the blocks cost 95 ms: ~500 blocks a frame into the slot capture and the off-screen buffer, each placed, tested by
+ * upstamp / pendunder (ps_test) and stored (ps_store), and every frame the same blocks with the same ids, drawn from
+ * the same copies.  With pkmemo, a target's flush that went the whole way is kept: its pending blocks in order, the id
+ * each had, the copy each was drawn from and the quads.  The next flush of that target whose pending blocks are the same
+ * ones in the same order with the same ids (and whole, not suspect), while none of those copies has had an id changed
+ * since (PkCopy.gen) and the target has the same place and size, takes the kept quads with no per-block work but
+ * clearing its pending bit.  The blocks a copy holds are the words they stand for (pendkeep=2 checks the pixels), so
+ * the quads are the ones the whole way would draw.
+ * pkmemo also leaves ps_test / ps_store out of pendkeep's flushes (every block is drawn from a copy, the ones pendunder
+ * or upstamp would have left out too: a few more quads, the same pixels; the target's held blocks are forgotten as
+ * they are drawn over).  pkmemo=2: each replayed block is checked against its copy's id first (a copy not holding it
+ * is counted and the flush goes the whole way) */
+int kh1_vita_pkmemo = 1;
+volatile u32 kh1_vita_pkm_hits, kh1_vita_pkm_blocks, kh1_vita_pkm_kept, kh1_vita_pkm_diff, kh1_vita_pkm_gen,
+    kh1_vita_pkm_checked, kh1_vita_pkm_bad, kh1_vita_pk_draw_us;
+typedef struct {
+    u32 ok, n, cap, fbp, fbw, w, h, gen[PK_N], qn[PK_N];
+    u16 *b;
+    u32 (*id)[4];
+    u8 *ci;
+    u16 (*q)[PK_Q][4];
+} PkMemo;
+static PkMemo pkm[KH1_CMD_TARGETS];
+static int pkm_room; /* (pk_memo_note: the memo has room for this flush's blocks) */
+static void pk_memo_begin(u32 j) {
+    pkm[j].ok = 0;
+    pkm[j].n = 0;
+    pkm_room = 1;
+}
+static void pk_memo_note(u32 j, u32 b, u32 ci) {
+    PkMemo *m = &pkm[j];
+    const u32 *id = kh1_gsmem_snap_id[b & 0x3FFF];
+    if (!pkm_room)
+        return;
+    if (m->n == m->cap) {
+        u32 c = m->cap ? m->cap * 2 : 512;
+        u16 *nb = c <= 0x4000 ? realloc(m->b, c * sizeof *nb) : 0;
+        u32 (*ni)[4] = nb ? realloc(m->id, c * sizeof *ni) : 0;
+        u8 *nc;
+        if (nb)
+            m->b = nb;
+        if (ni)
+            m->id = ni;
+        nc = ni ? realloc(m->ci, c) : 0;
+        if (nc)
+            m->ci = nc;
+        if (!nc) {
+            pkm_room = 0;
+            return;
+        }
+        m->cap = c;
+    }
+    m->b[m->n] = (u16)b;
+    m->id[m->n][0] = id[0];
+    m->id[m->n][1] = id[1];
+    m->id[m->n][2] = id[2];
+    m->id[m->n][3] = 1 | (pend_24[b] ? 2 : 0);
+    m->ci[m->n] = (u8)ci;
+    m->n++;
+}
+/* the whole way's flush of target t (j) just ended with every block drawn from a copy: kept for the next one */
+static void pk_memo_keep(u32 j, const Target *t) {
+    PkMemo *m = &pkm[j];
+    u32 ci, i;
+    if (!pkm_room || !m->n || pk_owed_n != m->n)
+        return;
+    for (i = 0; i < m->n; i++) /* (a block whose id the copy does not keep, a suspect one or no id: not replayable) */
+        if (!(m->id[i][2] & 3) || lz_suspect[m->b[i] & 0x3FFF] || !pkc[j][m->ci[i]].id)
+            return;
+    if (!m->q && !(m->q = malloc(PK_N * sizeof *m->q)))
+        return;
+    for (ci = 0; ci < PK_N; ci++) {
+        m->qn[ci] = pkq_n[ci];
+        m->gen[ci] = pkc[j][ci].gen;
+        if (pkq_n[ci])
+            memcpy(m->q[ci], pkq[ci], pkq_n[ci] * sizeof pkq[ci][0]);
+    }
+    m->fbp = t->fbp;
+    m->fbw = t->fbw;
+    m->w = t->w;
+    m->h = t->h;
+    m->ok = 1;
+    kh1_vita_pkm_kept++;
+}
+/* 1: target j's pending blocks are the kept flush's: its quads owed for the scene about to begin */
+static int pk_replay(u32 j, Target *t) {
+    PkMemo *m = &pkm[j];
+    u32 i, k, n = 0, ci, rel, bx, by;
+    if (!m->ok)
+        return 0;
+    if (m->fbp != t->fbp || m->fbw != t->fbw || m->w != t->w || m->h != t->h) {
+        m->ok = 0;
+        kh1_vita_pkm_gen++;
+        return 0;
+    }
+    for (ci = 0; ci < PK_N; ci++)
+        if (m->qn[ci] && (!pkc[j][ci].t.mem || pkc[j][ci].gen != m->gen[ci])) {
+            m->ok = 0;
+            kh1_vita_pkm_gen++;
+            return 0;
+        }
+    for (i = 0; i < pend_n; i++) {
+        u32 b = pend_list[i];
+        const u32 *id;
+        if (!(pend_own[b] >> j & 1))
+            continue;
+        id = kh1_gsmem_snap_id[b & 0x3FFF];
+        if (n >= m->n || m->b[n] != b || pend_mask[b] != ~0ull || lz_suspect[b & 0x3FFF] || m->id[n][0] != id[0] ||
+            m->id[n][1] != id[1] || m->id[n][2] != id[2] || m->id[n][3] != (1 | (pend_24[b] ? 2u : 0u))) {
+            kh1_vita_pkm_diff++;
+            return 0;
+        }
+        if (kh1_vita_pkmemo >= 2) { /* (check: the copy holds that id at that place, and with pendkeep=2 those words) */
+            const PkCopy *c = &pkc[j][m->ci[n]];
+            int good = pk_place(t, b, &rel, &bx, &by) && pk_has(c, rel, id, m->id[n][3]) &&
+                       (kh1_vita_pendkeep < 2 || pk_check(c, b, bx, by, pend_24[b]));
+            kh1_vita_pkm_checked++;
+            if (!good) {
+                if (kh1_vita_pkm_bad++ < 16)
+                    kh1_vita_log("kh1-vgl: pkmemo check: game frame %u: block %04x of target %u not held by copy %u as "
+                                 "kept\n", kh1_vita_game_frame, b & 0x3FFF, j, m->ci[n]);
+                m->ok = 0;
+                return 0;
+            }
+        }
+        n++;
+    }
+    if (n != m->n) {
+        kh1_vita_pkm_diff++;
+        return 0;
+    }
+    if (PS_ON)
+        ps_sync(j, t);
+    for (i = k = 0; i < pend_n; i++) {
+        u32 b = pend_list[i];
+        if (pend_own[b] >> j & 1) {
+            if (PS_ON)
+                ps_forget_block(j, t, b);
+            pk_owed[pk_owed_n++] = (u16)((b & 0x3FFF) | (pend_24[b] ? 0x8000 : 0));
+            pend_own[b] &= ~(1u << j);
+        }
+        if (pend_own[b])
+            pend_list[k++] = (u16)b;
+    }
+    pend_n = k;
+    kh1_vita_pend_rt[t->rt < 8 ? t->rt : 7] += n;
+    kh1_vita_pend_site_w[pend_site] += n;
+    kh1_vita_pend_full += n;
+    pk_tick++;
+    for (ci = k = 0; ci < PK_N; ci++) {
+        pkq_n[ci] = m->qn[ci];
+        if (m->qn[ci]) {
+            memcpy(pkq[ci], m->q[ci], m->qn[ci] * sizeof pkq[ci][0]);
+            pkc[j][ci].lru = pk_tick;
+            k += m->qn[ci];
+        }
+    }
+    pk_owed_t = j;
+    t->wver++;
+    t->pend = 0;
+    kh1_vita_pk_flushes++;
+    kh1_vita_pk_quads += k;
+    kh1_vita_pk_kept += n;
+    kh1_vita_pkm_hits++;
+    kh1_vita_pkm_blocks += n;
+    return 1;
+}
+/* 1: target j's pending blocks taken (held already, or owed as quads for the scene about to begin); 0: nothing done */
+static int pend_keep_target(u32 j) {
+    Target *t = &tgt[j];
+    u32 i, k, n = 0, miss = 0, ci, wc = ~0u, rel, bx, by, q, wgen = 0;
+    int memo = kh1_vita_pkmemo != 0;
+    static u8 hit[0x4000]; /* by the block's place in the pending list: 1 + the copy that holds it, 0 a miss */
+    SceUInt64 t0;
+    pend_tables();
+    if (!kh1_vita_pendkeep || !kh1_vita_pendfast || !blk_ok || !kh1_pipes_snap || !t->mem || !t->fbo || !t->fbw ||
+        pk_owed_n)
+        return 0;
+    if (t->sc > 0.0f && t->sc != 1.0f)
+        return 0;
+    t0 = sceKernelGetProcessTimeWide();
+    if (memo && pk_replay(j, t)) {
+        kh1_vita_pk_us += (u32)(sceKernelGetProcessTimeWide() - t0);
+        return 1;
+    }
+    if (memo)
+        pk_memo_begin(j);
+    for (i = 0; i < pend_n; i++) {
+        u32 b = pend_list[i];
+        if (pend_own[b] >> j & 1) {
+            if (pend_mask[b] != ~0ull || !pk_place(t, b, &rel, &bx, &by)) {
+                kh1_vita_pk_not++;
+                return 0;
+            }
+            n++;
+        }
+    }
+    if (!n)
+        return 0;
+    for (ci = 0; ci < PK_N; ci++)
+        if (pkc[j][ci].t.mem && !pk_ready(&pkc[j][ci], t))
+            return 0;
+    /* held by a copy, or a miss (before ps_test, which counts and owes what it leaves out: a flush given back to the
+     * path before must not have run it) */
+    for (i = 0; i < pend_n; i++) {
+        u32 b = pend_list[i], want;
+        const u32 *id = kh1_gsmem_snap_id[b & 0x3FFF];
+        if (!(pend_own[b] >> j & 1))
+            continue;
+        pk_place(t, b, &rel, &bx, &by);
+        want = 1 | (pend_24[b] ? 2 : 0);
+        hit[i] = 0;
+        if ((id[2] & 3) && !lz_suspect[b & 0x3FFF])
+            for (ci = 0; ci < PK_N; ci++)
+                if (pk_has(&pkc[j][ci], rel, id, want)) {
+                    if (kh1_vita_pendkeep >= 2 && !pk_check(&pkc[j][ci], b, bx, by, pend_24[b])) {
+                        pkc[j][ci].id[rel][3] = 0;
+                        pkc[j][ci].gen++;
+                        continue;
+                    }
+                    hit[i] = (u8)(1 + ci);
+                    break;
+                }
+        miss += !hit[i];
+    }
+    if (miss) { /* a copy the GPU is done with, the least recently used; else one not made yet */
+        for (ci = 0; ci < PK_N; ci++) {
+            PkCopy *c = &pkc[j][ci];
+            if (c->t.mem && (!c->t.used || scene_done(c->t.used)) && (wc == ~0u || c->lru < pkc[j][wc].lru))
+                wc = ci;
+        }
+        for (ci = 0; ci < PK_N && wc == ~0u; ci++)
+            if (!pkc[j][ci].t.mem)
+                wc = ci;
+        if (wc == ~0u) {
+            kh1_vita_pk_busy++;
+            goto before;
+        }
+        {
+            PkCopy *c = &pkc[j][wc];
+            GLuint was = c->t.texture;
+            if (!target_make(&c->t, t->rt, t->w, t->h))
+                goto before;
+            if (c->t.texture != was) {
+                kh1_vita_pk_made++;
+                c->nb = 0; /* (made again: its ids forgotten) */
+            }
+            if (!pk_ready(c, t))
+                goto before;
+            wgen = c->gen; /* (the first write of this flush bumps it once) */
+        }
+    }
+    /* the writes into the copy, and the quads */
+    for (ci = 0; ci < PK_N; ci++)
+        pkq_n[ci] = 0;
+    if (memo && PS_ON)
+        ps_sync(j, t);
+    for (i = k = 0; i < pend_n; i++) {
+        u32 b = pend_list[i];
+        if (pend_own[b] >> j & 1) {
+            if (!memo && PS_ON && ps_test(j, t, b, pend_24[b]))
+                ;
+            else {
+                pk_place(t, b, &rel, &bx, &by);
+                if (!memo)
+                    ps_store(j, t, b, pend_24[b]);
+                else if (PS_ON)
+                    ps_forget_block(j, t, b); /* (pkmemo: no test, so nothing held is kept either) */
+                if (hit[i]) {
+                    ci = hit[i] - 1u;
+                    kh1_vita_pk_kept++;
+                } else {
+                    PkCopy *c = &pkc[j][wc];
+                    Target fake = *t;
+                    fake.mem = c->t.mem;
+                    fake.stride = c->t.stride;
+                    pend_write(&fake, b, ~0ull, pend_24[b]);
+                    memcpy(c->id[rel], kh1_gsmem_snap_id[b & 0x3FFF], 12);
+                    c->gen += c->gen == wgen; /* (once a flush) */
+                    c->id[rel][3] = (kh1_gsmem_snap_id[b & 0x3FFF][2] & 3) && !lz_suspect[b & 0x3FFF]
+                                        ? 1 | (pend_24[b] ? 2 : 0) : 0;
+                    ci = wc;
+                    kh1_vita_pk_put++;
+                }
+                if (pkq_n[ci] == PK_Q) { /* (never with a 2048-wide target's rows merged; the CPU then) */
+                    wait_scene(t->used, 1);
+                    pend_write(t, b, ~0ull, pend_24[b]);
+                    kh1_vita_pk_not++;
+                    memo = 0;
+                } else {
+                    pk_quad(ci, bx, by);
+                    pk_owed[pk_owed_n++] = (u16)((b & 0x3FFF) | (pend_24[b] ? 0x8000 : 0));
+                    if (memo)
+                        pk_memo_note(j, b, ci);
+                }
+                kh1_vita_pend_rt[t->rt < 8 ? t->rt : 7]++;
+                kh1_vita_pend_site_w[pend_site]++;
+                kh1_vita_pend_full++;
+            }
+            pend_own[b] &= ~(1u << j);
+        }
+        if (pend_own[b])
+            pend_list[k++] = (u16)b;
+    }
+    pend_n = k;
+    if (memo)
+        pk_memo_keep(j, t);
+    pk_tick++;
+    for (ci = q = 0; ci < PK_N; ci++)
+        if (pkq_n[ci]) {
+            pkc[j][ci].lru = pk_tick;
+            q += pkq_n[ci];
+        }
+    pk_owed_t = pk_owed_n ? j : ~0u;
+    t->wver++;
+    t->pend = 0;
+    kh1_vita_pk_flushes++;
+    kh1_vita_pk_quads += q;
+    kh1_vita_pk_us += (u32)(sceKernelGetProcessTimeWide() - t0);
+    return 1;
+before:
+    kh1_vita_pk_us += (u32)(sceKernelGetProcessTimeWide() - t0);
+    return 0;
+}
+/* the copies' quads, as the first draws of the scene just begun on target cur (pend_keep_target's) */
+static void pk_draw(Target *cur) {
+    u32 ci, j = pk_owed_t;
+    SceUInt64 t0;
+    if (!pk_owed_n || j >= KH1_CMD_TARGETS || cur != &tgt[j])
+        return;
+    t0 = sceKernelGetProcessTimeWide();
+    for (ci = 0; ci < PK_N; ci++) {
+        u32 q = pkq_n[ci], o;
+        for (o = 0; o < q; o += 512)
+            pend_gpu_draw(cur, &pkc[j][ci].t, (const u16 (*)[4])pkq[ci] + o, q - o < 512 ? q - o : 512);
+        if (q)
+            pkc[j][ci].t.used = cur->used;
+        pkq_n[ci] = 0;
+    }
+    state_reset();
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(0, 0, cur->w, cur->h);
+    pk_owed_n = 0;
+    pk_owed_t = ~0u;
+    kh1_vita_pk_draw_us += (u32)(sceKernelGetProcessTimeWide() - t0);
+}
+/* the scene the quads were for did not begin: the blocks written by the CPU (after the target's last scene) */
+static void pk_pay(void) {
+    u32 i, j = pk_owed_t;
+    if (pk_owed_n && j < KH1_CMD_TARGETS && tgt[j].mem) {
+        wait_scene(tgt[j].used, 1);
+        for (i = 0; i < pk_owed_n; i++)
+            pend_write(&tgt[j], pk_owed[i] & 0x3FFF, ~0ull, pk_owed[i] >> 15);
+        kh1_vita_pk_paid += pk_owed_n;
+    }
+    for (i = 0; i < PK_N; i++)
+        pkq_n[i] = 0;
+    pk_owed_n = 0;
+    pk_owed_t = ~0u;
 }
 
 int kh1_vita_pendskip = 1;
@@ -2385,6 +2841,13 @@ static void pend_flush_sel(u32 sel, int at) {
         }
     }
     ta = sceKernelGetProcessTimeWide();
+    if (pk_scene < KH1_CMD_TARGETS && sel >> pk_scene & 1 && tgt[pk_scene].pend) { /* pendkeep: the scene's own target */
+        pend_site = 1;
+        if (pend_keep_target(pk_scene))
+            sel &= ~(1u << pk_scene);
+        pend_site = site;
+    }
+    pk_scene = ~0u;
     if (pend_gpu_allow)
         for (i = 0; i < KH1_CMD_TARGETS; i++) {
             pend_site = site == 1 && i != pend_scene_tgt ? 2 : site;
@@ -3966,6 +4429,22 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         rec.call[j].src && rec.call[j].src <= KH1_CMD_TARGETS &&
                         tgt[rec.call[j].src - 1].pend)
                         need |= 1u << (rec.call[j].src - 1);
+                if (pk_owed_n) /* (a scene the copies' quads were for that never began) */
+                    pk_pay();
+                if (need >> c->tgt & 1 && kh1_vita_pendkeep) { /* pendkeep: only for a scene that cannot see its target
+                                                                 * before the quads are drawn */
+                    int ok = 1;
+                    for (j = i + 1; j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE && ok; j++) {
+                        const KH1GxmCall *q = &rec.call[j];
+                        if (q->op == KH1_GXM_PAL_READBACK || q->op == KH1_GXM_BLIT || q->op == KH1_GXM_TARGET_UPLOAD ||
+                            (q->op == KH1_GXM_SET_TEXTURE && q->src && q->src - 1u == c->tgt))
+                            ok = 0;
+                    }
+                    if (ok)
+                        pk_scene = c->tgt;
+                    else
+                        kh1_vita_pk_scenes_off++;
+                }
                 if (need) {
                     pend_scene_tgt = c->tgt;
                     pend_gpu_allow = 1;
@@ -3978,11 +4457,13 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     pend_gpu_allow = 0;
                     pend_scene_tgt = ~0u;
                 }
+                pk_scene = ~0u;
                 st(ST_BEGIN_PEND);
                 glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
                 st(ST_BEGIN_FB);
                 if (!vglBindSharedDepthBuffer(cur->fbo, group, c->w, c->h)) {
                     skip("shared depth allocation");
+                    pk_pay();
                     cur = 0;
                     break;
                 }
@@ -4071,6 +4552,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 sampled = 0;
                 using_pal_rb = 0;
                 bound_pal = -1;
+                if (pk_owed_n) /* pendkeep: the kept copies' quads, the scene's first draws */
+                    pk_draw(cur);
                 st(ST_BEGIN_STATE);
                 break;
             }
