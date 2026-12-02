@@ -445,6 +445,25 @@ sed 's/^        } else if (!live) {$/        } else if (1) {/' "$ROOT/host/port/
 gcc "${SKIPGUARDCC[@]}" -o "$W/scenepause_mut" "$ROOT/tests/host/scenepause_test.c" "$W/sceneskip_spmut.c"
 if "$W/scenepause_mut" > "$W/scenepause_mut.log" 2>&1; then echo "scenepause_test: mutant live-START-skips not caught" >&2; exit 1; fi
 echo "scenepause_test: the mutant caught (a live START skipping at once)"
+
+# The skip run's effect fast-forward (host/ovr/pppstep.c, config pppffwd= / pppffwdchk=, docs/ppp-heap.md "Skip runs
+# filled the heap"; 0.0.68's crash in Disney Castle's hangar): with pppffwdchk=1 a fast-forwarded effect's checks run
+# in full, so its instances age and end as with pppffwd=0, while its later steps are still left out; with the
+# time-only checks they pile up.  pppstep.c alone with stand-ins for the stepper and one effect; then against a copy
+# whose checks ignore pppffwdchk, which must fail it.  ppp.c must keep pppffwdchk=1 the default.
+grep -q '^int kh1_ppp_ffwd_chk=1;' "$ROOT/host/port/ppp.c" ||
+  { echo "pppffwd_test: FAIL pppffwdchk=1 is not ppp.c's default" >&2; exit 1; }
+PPPFFWDCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include"
+  -I"$ROOT/host/ovr")
+gcc "${PPPFFWDCC[@]}" -o "$W/pppffwd_test" "$ROOT/tests/host/pppffwd_test.c" "$ROOT/host/ovr/pppstep.c"
+"$W/pppffwd_test" > "$W/pppffwd.log" || { cat "$W/pppffwd.log"; exit 1; }
+tail -n 2 "$W/pppffwd.log"
+sed 's/!kh1_ppp_ffwd_chk && //' "$ROOT/host/ovr/pppstep.c" > "$W/pppstep_mut.c"
+[ "$(diff "$ROOT/host/ovr/pppstep.c" "$W/pppstep_mut.c" | grep -c '^>')" = 1 ] ||
+  { echo "selftest: pppffwd mutant no longer applies to host/ovr/pppstep.c" >&2; exit 1; }
+gcc "${PPPFFWDCC[@]}" -o "$W/pppffwd_mut" "$ROOT/tests/host/pppffwd_test.c" "$W/pppstep_mut.c"
+if "$W/pppffwd_mut" > "$W/pppffwd_mut.log" 2>&1; then echo "pppffwd_test: mutant time-only checks not caught" >&2; exit 1; fi
+echo "pppffwd_test: the mutant caught (the checks cut to their time)"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the

@@ -1,0 +1,33 @@
+# dc_hangar_skip_vita.txt (2026-12-02; docs/ppp-heap.md "Skip runs filled the heap"): Disney Castle at the second
+# day's end, three skips in a row as in the owner's 0.0.68 play that crashed: the courtyard (world 2 room 1, START at
+# 3,330 as dc2_skip_vita.txt), the next scene (world 2 room 4 from 3,476, START at 3,660) and the hangar (world 2
+# room 5 from 3,984, START at 5,700).  The hangar's skip run is over at 5,830 (world 2 room 8 at 5,824).  With the
+# time-only checks (pppffwdchk=0) one effect's instances went from 105 to 1,868 and the effects' heap to 712 KiB in
+# that skip run on the host (the Vita, whose START came later in the event, ran out of its 1 MiB); with
+# pppffwdchk=1 the heap stays at 65 KiB at the most.
+# Host (ARM Linux):
+#   KH1_HOST_MC=<a copy of the card> KH1_HOST_GOTO=2,1,1 KH1_HOST_SKIPSCENES=1 KH1_HOST_SCENELOG=2 KH1_HOST_VITALIKE=1
+#   KH1_HOST_FRAMES=6900
+# Vita3K / Vita: pad=dc_hangar_skip_vita.txt goto=2,1,1 skipscenes=1 scenelog=2 frames=6900 (one key a line)
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3330 START
+3332 -
+3660 START
+3662 -
+5700 START
+5702 -
