@@ -124,3 +124,18 @@ effect, modelled on the game's. It checks:
 
 A copy of `pppstep.c` whose checks ignore `pppffwdchk` must fail it. The selftest also checks that `ppp.c` keeps
 `pppffwdchk=1` as the default.
+
+### Vita3K
+
+VPK `KH-Vita-0.0.69.vpk`, built from this branch. The runs went through vita-port-kit's `v3k_run.sh` under the
+autopilot's test lock: `dc_hangar_skip_vita.txt`, `goto=2,1,1`, `mc=ux0:data/kh1/mc-autopilot`, `skipscenes=1`,
+`scenelog=2`, `cdasync=0`, `snd=0`, `frames=6900`. The logs are in the worktree's `build/r-dcskip/v3k/` (not in Git).
+
+| run | result |
+| --- | --- |
+| `chk1` (`pppffwdchk=1`) | stop at 6,900; the hangar's skip run is over at 5,830; heap peak in it 88 KiB |
+| `chk0` (`pppffwdchk=0`) | stop at 6,900; the same room changes and skip lines; heap peak in it 292 KiB |
+
+Vita3K's START came at a gentler point than the owner's, so `chk0` did not run out here. The Vita run to ask the owner
+for: this branch's VPK, `skipscenes=1`, and the second day's end with Disney Castle's three events skipped. Expected:
+no crash, and the `ppp heap:` lines' "most so far" stay near 100 KiB.
