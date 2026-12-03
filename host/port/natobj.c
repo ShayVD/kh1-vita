@@ -714,6 +714,8 @@ u32 kh1_natobj_reserve_mb = 8; /* (config natobjmb=; 2026-11-17: the lit form's 
  * found nothing the GPU is past (the mesh, or b3870's, refused), 4 meshes evicted for room in the merged-slot pool */
 int kh1_natobj_evict = 1;
 u32 kh1_natobj_evict_n[5];
+KH1NatObjEvicted kh1_natobj_evlog[8]; /* (2026-12-01: the first 8 meshes evicted since the window's line; natobj.h) */
+u32 kh1_natobj_evlog_n;
 KH1NatObjDraw kh1_natobj_drawn;
 extern int kh1_b3870_gpu __attribute__((weak)); /* 2026-11-17 (b3870mesh.c, config b3870gpu=): its meshes share this reserve */
 u32 kh1_natobj_reserve(u32 arena_bytes) {
@@ -894,6 +896,13 @@ static int no_ev_room(u32 vsz, u32 vb, u32 ib, u32 *voff, u32 *ioff) {
             NoFr *fr = o < -2 ? &no_fr[-3 - o] : 0;
             if (!no_ev_past(m ? m->seq : fr ? fr->seq : no_ext[i].seq)) continue;
             if (m) {
+                if (kh1_natobj_evlog_n < 8) { /* (2026-12-01, the Trickmaster log: which parts lost their meshes) */
+                    KH1NatObjEvicted *v = &kh1_natobj_evlog[kh1_natobj_evlog_n++];
+                    v->chain = no_tab[o >> 1].chain;
+                    v->age = no_tick - m->tick;
+                    v->kib = (no_ext[i].a1 - no_ext[i].a0) >> 10;
+                    v->lin = (u8)(o & 1);
+                }
                 no_ev_mgfree(m);
                 m->state = 0;
                 kh1_natobj_evict_n[0]++;
@@ -1277,8 +1286,9 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
 int kh1_natobj_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base) {
     NoEnt *e = 0;
     int why = -1, r;
-    u32 rgba = 0, f = 0, i, out;
+    u32 rgba = 0, f = 0, i, out, rbt = KH1_RBP_T0(); /* (2026-12-02, docs/native-rb.md: rbprof's state 4) */
     r = no_draw(chain, bones, f1, f2, base, &e, &why, &rgba, &f);
+    KH1_RBP_ADD(KH1_RBP_DRAW, rbt);
     if (e) {
         i = (u32)(e - no_tab);
         out = r ? 1u : 2u + (u32)(why >= 0 && why < 8 ? why : 7);

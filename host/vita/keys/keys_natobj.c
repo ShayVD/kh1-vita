@@ -47,9 +47,20 @@
  *                             runs would leave for a native part (the double buffer's swaps, TOP / ITOP, the PATH1
  *                             marks) replayed packet by packet, as before, each part and pay counted in vu1.replayed;
  *                             1 (the default) written once (host/port/vu1.c ob_swaps)
+ *       rbprof=0              2026-12-02 (docs/native-rb.md step 1): no [RB] lines; 1, the default: renderer B's cost on
+ *                             the game thread (the part task by state, the model draws), the GS worker (natobj's
+ *                             payloads, w_objtex) and the GPU thread (natobj's ops recorded, its submit), 1 in 8 timed
+ *       rbtex=0               2026-12-02 (docs/native-rb.md step 1): renderer B's texture send (func_0015ff78's state 2)
+ *                             walked as before; 1, the default: taken at the game's call, the chain read in place, the
+ *                             same ops put with no DMA walk (dmawalk.c kh1_dma_ot_take); 2 also the walk's tag list made
+ *                             and compared
+ *       rbop=0                2026-12-02 (docs/native-rb.md step 2): a part's texture send and its native draw as the
+ *                             three GS queue ops of before (w_send, w_objtex, w_native_dir); 1, the default: as one
+ *                             op (dmawalk.c w_rbpart), the same calls in the same order on the GS worker
  *
  * Not part of the PS2 build. */
 #include "keys.h"
+#include "../../ovr/ovr.h" /* (natrb-4: the skeleton line) */
 
 int kh1_keys_natobj(char *line, char *v) {
     if (strcmp(line, "natobjpack") == 0) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(v); } /* 2026-11-19: one matrix a bone, 62 bones a part */
@@ -58,6 +69,9 @@ int kh1_keys_natobj(char *line, char *v) {
     else if (strcmp(line, "natobjvs") == 0) { extern int kh1_vu1_natobjvs; kh1_vu1_natobjvs = atoi(v); } /* #314: 0 a part's VU state replayed per packet */
     else if (strcmp(line, "natobjfd") == 0) { extern int kh1_natobj_fdlate; kh1_natobj_fdlate = atoi(v); } /* 2026-11-22: func_0015fd20's copy only for a part that goes on its chain */
     else if (strcmp(line, "natobj13") == 0) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(v); } /* 2026-11-20: P13's skinned parts native (natobj.c kh1_natobj_skmesh) */
+    else if (strcmp(line, "rbprof") == 0) kh1_rbprof = atoi(v); /* 2026-12-02 (docs/native-rb.md): the [RB] lines */
+    else if (strcmp(line, "rbop") == 0) { extern int kh1_dma_rbop; kh1_dma_rbop = atoi(v); } /* 2026-12-02: one op a part */
+    else if (strcmp(line, "rbtex") == 0) { extern int kh1_dma_rbtex; kh1_dma_rbtex = atoi(v); } /* 2026-12-02: state 2 at the call */
     else if (strcmp(line, "natobjsk") == 0) kh1_natobj_skseen_on = atoi(v); /* 2026-11-25 (#353): the [O4] natobj13 parts table */
     else if (strcmp(line, "natobj") == 0) { /* 2026-11-13: host/port/natobj.c, the objects' shadow mode (O3) */
         extern int kh1_natobj;
@@ -86,6 +100,104 @@ int kh1_keys_natobj(char *line, char *v) {
 void kh1_keys_natobj_log_window(int part) {
     switch (part) {
     case 1:
+        if (kh1_rbprof) { /* 2026-12-02 (docs/native-rb.md step 1): renderer B's cost by thread, this window */
+            extern int kh1_dma_rbtex;
+            extern int kh1_dma_rbop, kh1_dma_rbop_pub;
+            extern u32 kh1_dma_rbo_n[4];
+            static u32 o0[4];
+            u32 o[4];
+            extern u32 kh1_dma_rbt_n[5], kh1_dma_rbw_us[3], kh1_dma_rbw_n[3], kh1_pipes_rbr_n, kh1_pipes_rbr_us;
+            extern volatile u32 kh1_vita_rbs_us[KH1_GXM_OPS], kh1_vita_rbs_n[KH1_GXM_OPS];
+            static u32 g0[2][KH1_RBP_N], t0[5], w0[2][3], r0[2], s0[2][KH1_GXM_OPS];
+            u32 g[2][KH1_RBP_N], t[5], w[2][3], r[2], sb[2][KH1_GXM_OPS], ot[2] = { 0, 0 }, j;
+            for (j = 0; j < KH1_RBP_N; j++) {
+                g[0][j] = kh1_rbp_us[j] - g0[0][j], g0[0][j] = kh1_rbp_us[j];
+                g[1][j] = kh1_rbp_n[j] - g0[1][j], g0[1][j] = kh1_rbp_n[j];
+            }
+            for (j = 0; j < 5; j++) t[j] = kh1_dma_rbt_n[j] - t0[j], t0[j] = kh1_dma_rbt_n[j];
+            for (j = 0; j < 3; j++) {
+                w[0][j] = kh1_dma_rbw_us[j] - w0[0][j], w0[0][j] = kh1_dma_rbw_us[j];
+                w[1][j] = kh1_dma_rbw_n[j] - w0[1][j], w0[1][j] = kh1_dma_rbw_n[j];
+            }
+            for (j = 0; j < 4; j++) o[j] = kh1_dma_rbo_n[j] - o0[j], o0[j] = kh1_dma_rbo_n[j];
+            r[0] = kh1_pipes_rbr_us - r0[0], r0[0] = kh1_pipes_rbr_us;
+            r[1] = kh1_pipes_rbr_n - r0[1], r0[1] = kh1_pipes_rbr_n;
+            for (j = 0; j < KH1_GXM_OPS; j++) {
+                u32 us = kh1_vita_rbs_us[j], n = kh1_vita_rbs_n[j];
+                sb[0][j] = us - s0[0][j], s0[0][j] = us;
+                sb[1][j] = n - s0[1][j], s0[1][j] = n;
+                if (j != KH1_GXM_DRAW && j != KH1_GXM_SET_UNIFORMS && j != KH1_GXM_SET_PROGRAMS && j != KH1_GXM_SET_TEXTURE)
+                    ot[0] += sb[0][j], ot[1] += sb[1][j];
+            }
+            vlog("kh1-vita: [RB] rbprof=1 game thread (1 in 8 timed): part tasks %u ms (%u calls); in them header / program "
+                 "sends %u ms (%u), texture sends %u ms (%u), natobj draws %u ms (%u); model draws %u ms (%u); rbtex=%d: %u "
+                 "texture sends taken at the call, not taken %u (shape) %u (switch); check %u compared, %u differ\n",
+                 g[0][KH1_RBP_TASK] / 1000, g[1][KH1_RBP_TASK], g[0][KH1_RBP_HDR] / 1000, g[1][KH1_RBP_HDR],
+                 g[0][KH1_RBP_TEX] / 1000, g[1][KH1_RBP_TEX], g[0][KH1_RBP_DRAW] / 1000, g[1][KH1_RBP_DRAW],
+                 g[0][KH1_RBP_MDL] / 1000, g[1][KH1_RBP_MDL], kh1_dma_rbtex, t[0], t[1], t[2], t[3], t[4]);
+            vlog("kh1-vita: [RB] rbprof=1 gs worker (1 in 8 timed): natobj payloads %u ms (%u), the other native payloads "
+                 "%u ms (%u), w_objtex %u ms (%u); gpu thread: natobj ops recorded %u ms (%u, 1 in 8 timed); submit in "
+                 "natobj's forms: draws %u ms (%u), uniforms %u ms (%u), programs %u ms (%u), textures %u ms (%u), "
+                 "other %u ms (%u)\n",
+                 w[0][0] / 1000, w[1][0], w[0][1] / 1000, w[1][1], w[0][2] / 1000, w[1][2], r[0] / 1000, r[1],
+                 sb[0][KH1_GXM_DRAW] / 1000, sb[1][KH1_GXM_DRAW], sb[0][KH1_GXM_SET_UNIFORMS] / 1000,
+                 sb[1][KH1_GXM_SET_UNIFORMS], sb[0][KH1_GXM_SET_PROGRAMS] / 1000, sb[1][KH1_GXM_SET_PROGRAMS],
+                 sb[0][KH1_GXM_SET_TEXTURE] / 1000, sb[1][KH1_GXM_SET_TEXTURE], ot[0] / 1000, ot[1]);
+            /* (natrb-4: the other ops while natobj's form is set, by kind; a scene's begin waits for the GPU) */
+            vlog("kh1-vita: [RB] the other ops in natobj's forms: begin %u ms (%u), end %u ms (%u), tex upload %u ms (%u), "
+                 "pal fill %u ms (%u), pal readback %u ms (%u), target upload %u ms (%u), blit %u ms (%u), region %u ms "
+                 "(%u)\n", sb[0][KH1_GXM_BEGIN_SCENE] / 1000, sb[1][KH1_GXM_BEGIN_SCENE], sb[0][KH1_GXM_END_SCENE] / 1000,
+                 sb[1][KH1_GXM_END_SCENE], sb[0][KH1_GXM_TEX_UPLOAD] / 1000, sb[1][KH1_GXM_TEX_UPLOAD],
+                 sb[0][KH1_GXM_PAL_FILL] / 1000, sb[1][KH1_GXM_PAL_FILL], sb[0][KH1_GXM_PAL_READBACK] / 1000,
+                 sb[1][KH1_GXM_PAL_READBACK], sb[0][KH1_GXM_TARGET_UPLOAD] / 1000, sb[1][KH1_GXM_TARGET_UPLOAD],
+                 sb[0][KH1_GXM_BLIT] / 1000, sb[1][KH1_GXM_BLIT], sb[0][KH1_GXM_SET_REGION] / 1000,
+                 sb[1][KH1_GXM_SET_REGION]);
+            vlog("kh1-vita: [RB] rbop=%d: %u parts put as one GS queue op, %u holds put alone (another op first), %u PATH1 "
+                 "marks taken in, %u payloads not natobj's\n", kh1_dma_rbop, o[0], o[1], o[2], o[3]);
+            { /* natrb-7 (docs/native-rb.md): natobj's cached runs in the recording (cmdbuf.c kh1_cmd_rbj_n), apart from
+               * natvbjoin's line, which counts the map's runs too */
+                extern u32 kh1_cmd_rbj_n[7];
+                static u32 b0[7];
+                u32 b[7];
+                for (j = 0; j < 7; j++) b[j] = kh1_cmd_rbj_n[j] - b0[j], b0[j] = kh1_cmd_rbj_n[j];
+                vlog("kh1-vita: [RB] natobj's runs: %u drawn, %u joined into the draw before (%u KiB of indices, %u KiB of "
+                     "matrices written); a command of their own: %u after a CLUT command, %u after another command, %u "
+                     "another reason\n", b[0], b[1], b[5] >> 10, b[6] >> 10, b[2], b[3], b[4]);
+            }
+            { /* natrb-6 (docs/native-rb.md natrb-5): the GS worker's idles and the pool frees they put on the recording
+               * queue (pipes.c nat_idle), the ops that end the GPU thread's joins of natobj's draws */
+                extern u32 kh1_pipes_idle_n[2];
+                static u32 i0[2];
+                u32 id[2];
+                for (j = 0; j < 2; j++) id[j] = kh1_pipes_idle_n[j] - i0[j], i0[j] = kh1_pipes_idle_n[j];
+                vlog("kh1-vita: [RB] gs worker idle %u times, %u of them putting a pool free on the recording queue "
+                     "(rbop=%d, publish a part %d)\n", id[0], id[1], kh1_dma_rbop, kh1_dma_rbop_pub);
+            }
+            { /* natrb-4 (docs/native-rb.md step 3): the recording of natobj's ops by part (pipes.c kh1_pipes_rbn_us, as
+               * the "recording's native draws" line) */
+                extern volatile u32 kh1_pipes_rbn_us[7];
+                static u32 n0[7];
+                u32 d[7];
+                for (j = 0; j < 7; j++) d[j] = kh1_pipes_rbn_us[j] - n0[j], n0[j] = kh1_pipes_rbn_us[j];
+                vlog("kh1-vita: [RB] recording of natobj's ops: %u ms the records' assembly, %u the matrices' fold, %u the "
+                     "draws' joins, %u the batcher and new commands, %u the matrices into the ring, %u the rest\n",
+                     d[3] / 1000, d[0] / 1000, d[4] / 1000, d[5] / 1000, d[6] / 1000, (d[1] + d[2]) / 1000);
+            }
+            { /* natrb-4 (docs/native-rb.md step 5): the skeleton's pass (host/ovr/ik.c) and forms.h's cos / sin memo */
+                extern u32 kh1_ovr_ik_n[10], kh1_ovr_cs_n[2];
+                static u32 k0[10], c0[2], ic0;
+                u32 k[10], c[2], ic = kh1_ovr_calls[OVR_IK] - ic0;
+                for (j = 0; j < 10; j++) k[j] = kh1_ovr_ik_n[j] - k0[j], k0[j] = kh1_ovr_ik_n[j];
+                for (j = 0; j < 2; j++) c[j] = kh1_ovr_cs_n[j] - c0[j], c0[j] = kh1_ovr_cs_n[j];
+                ic0 = kh1_ovr_calls[OVR_IK];
+                if (k[9]) /* (neonprof=1: the timed passes' us scaled to every pass) */
+                    for (j = 6; j < 9; j++) k[j] = (u32)((unsigned long long)k[j] * ic / k[9] / 1000);
+                vlog("kh1-vita: [RB] skeleton: %u ik passes; bones %u plain, %u to a target, %u two-bone IK (%u ground "
+                     "rays), %u other; %u func_00163150; est. ms (neonprof=1, %u passes timed): plain %u, other bones %u, "
+                     "func_00163150 %u; cos / sin memo %u calls, %u misses\n", ic, k[0], k[1], k[2], k[3], k[4], k[5],
+                     k[9], k[6], k[7], k[8], c[0], c[1]);
+            }
+        }
         if (kh1_objstat)
             vlog("kh1-vita: [O1] objstat=1: %u model draws (%u skinned), %u distinct models (%u more past the "
                  "table), %u draws unmoved since their model's last; %u bones, %u parts, %u of them drawn\n",
@@ -101,6 +213,18 @@ void kh1_keys_natobj_log_window(int part) {
                 vlog("kh1-vita: [O4] b3870room=%d: reserve peak %u KiB (now %u of %u); b3870gpu rooms made %u, replaced %u, "
                      "given back %u, evicted in use %u, refused %u\n", kh1_b3870_room, pk >> 10,
                      kh1_natobj_drawn.reserve_used >> 10, kh1_natobj_drawn.reserve_bytes >> 10, d[0], d[1], d[2], d[3], d[4]);
+        }
+        if (kh1_natobj_evlog_n) { /* 2026-12-01 (docs/trickmaster-0.0.238.md): the parts whose meshes were evicted, so
+                                   * a part missing on screen after an eviction can be told from a model no longer drawn */
+            char b[512];
+            u32 j, n = 0, k = kh1_natobj_evlog_n < 8 ? kh1_natobj_evlog_n : 8;
+            for (j = 0; j < k && n < sizeof b - 48; j++) {
+                const KH1NatObjEvicted *v = &kh1_natobj_evlog[j];
+                n += (u32)snprintf(b + n, sizeof b - n, " %08x%s (%u draws ago, %u KiB)", (unsigned)v->chain,
+                                   v->lin ? "/z" : "", (unsigned)v->age, (unsigned)v->kib);
+            }
+            vlog("kh1-vita: [O4] natobjevict parts (first %u):%s\n", (unsigned)k, b);
+            kh1_natobj_evlog_n = 0;
         }
         break;
     case 2:
