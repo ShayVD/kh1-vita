@@ -209,7 +209,12 @@ volatile u32 kh1_vita_pc[KH1_PC_PASSES][PC_N], kh1_vita_stp_us[9][ST_N];
 static u32 st_pass = 8;
 #define PC(x) (kh1_vita_pc[st_pass][x]++)
 int kh1_vita_subtime;
-volatile u32 kh1_vita_rbs_us[KH1_GXM_OPS], kh1_vita_rbs_n[KH1_GXM_OPS]; /* 2026-12-02 (docs/native-rb.md, rbprof): natobj's submit by op */
+volatile u32 kh1_vita_rbs_us[KH1_GXM_OPS], kh1_vita_rbs_n[KH1_GXM_OPS];
+/* natrb-10 (docs/native-rb.md step 3): the texture sets in natobj's forms by their way: [0] nothing bound, [1] a target's
+ * picture, [2] a cache slot's texture, [3] a loose texture (loose_texture: GS memory read and compared), [4] of them with a
+ * palette pointer set, [5] with the parameters set (texp missed); kh1_vita_rbt_us: the same ways' us */
+volatile u32 kh1_vita_rbt_n[6], kh1_vita_rbt_us[4];
+static u8 rbt_way, rbt_pal, rbt_par; /* 2026-12-02 (docs/native-rb.md, rbprof): natobj's submit by op */
 volatile u32 kh1_vita_st_us[ST_N], kh1_vita_st_n[ST_N];
 static SceUInt64 st_t;
 static inline void st_mark(void) {
@@ -4984,6 +4989,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 tm_lo = c->tex0_lo;
                 tm_hi = c->tex0_hi;
                 tm_slot = (u32)c->slot;
+                rbt_way = c->src ? 1 : c->slot >= 0 && c->slot < KH1_TEXCACHE_SLOTS ? 2 : 3; /* (natrb-10) */
+                rbt_pal = rbt_par = 0;
                 if (c->src) {
                     Target *s =
                         c->src <= KH1_CMD_TARGETS ? &tgt[c->src - 1] : 0;
@@ -5079,6 +5086,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                             bound_pal = c->pslot;
                         tb = TB_T();
                         bound_palp = p;
+                        rbt_pal = 1;
                         vglTexturePalettePointer(GL_TEXTURE_2D, p);
                         TB_ADD(5, tb);
                     }
@@ -5099,6 +5107,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         break;
                     }
                     kh1_vita_texp_set++;
+                    rbt_par = 1;
                     rep_ok = 0; /* (drawrep: the texture's parameters changed) */
                     PC(PC_TEXMODE);
                     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mode & 1 ? GL_LINEAR : GL_NEAREST);
@@ -5579,6 +5588,13 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 c->op < KH1_GXM_OPS) { /* (natrb-4: by gxmrec.h's op) */
                 kh1_vita_rbs_us[c->op] += dt;
                 kh1_vita_rbs_n[c->op]++;
+                if (c->op == KH1_GXM_SET_TEXTURE) { /* (natrb-10: by its way) */
+                    u32 w = bound_texture ? rbt_way : 0;
+                    kh1_vita_rbt_n[w]++;
+                    kh1_vita_rbt_us[w] += dt;
+                    kh1_vita_rbt_n[4] += rbt_pal;
+                    kh1_vita_rbt_n[5] += rbt_par;
+                }
             }
         }
         kh1_profile_flow_end(flow_role,command_flow);

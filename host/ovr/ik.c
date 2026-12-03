@@ -100,7 +100,31 @@ u32 kh1_ovr_ik_plain, kh1_ovr_ik_bones;
  * target), [2] case 2 / 3 (the two-bone IK), [3] their ground rays (func_00118590), [4] the default's other bones,
  * [5] func_00163150's calls; in the calls neonprof times (1 in OVR_SAMPLE): [6] us in runs of plain bones, [7] us in
  * the other bones, [8] us in func_00163150, [9] the calls so timed */
-u32 kh1_ovr_ik_n[10];
+u32 kh1_ovr_ik_n[16];
+/* natrb-8 (docs/native-rb.md step 5, config ikpf=, host KH1_HOST_IKPF): the next bones' rows asked for ahead (PLD), as
+ * the Vita's plain bone (~2.6 us, ~1,150 cycles for ~150 of NEON) waits on its rows coming from memory.  Only loads
+ * hinted: no value read or written changes.  1 the default, 0 off, 2 the A/B: neonprof's timed passes (and every pass
+ * by the same parity) alternate it, and kh1_ovr_ik_n[10..15] keep the timed passes' plain bones apart: [10] / [11] us
+ * with / without, [12] / [13] their plain bones, [14] / [15] the passes */
+int kh1_ovr_ikpf = 1;
+#define IK_PF 3 /* bones ahead */
+static __inline__ __attribute__((always_inline)) void ik_pf(const IkObj *o, const IkBone *bn, s32 i, s32 n) {
+    if (i + IK_PF < n) {
+        const char *b = (const char *)(bn + IK_PF), *x = (const char *)&o->x150[i + IK_PF],
+                   *l = (const char *)&o->x158[i + IK_PF], *w = (const char *)&o->x154[i + IK_PF],
+                   *t = (const char *)&D_00351E10[i + IK_PF];
+        __builtin_prefetch(b);
+        __builtin_prefetch(b + 32);
+        __builtin_prefetch(x);
+        __builtin_prefetch(x + 32);
+        __builtin_prefetch(l);
+        __builtin_prefetch(l + 32);
+        __builtin_prefetch(w, 1);
+        __builtin_prefetch(w + 32, 1);
+        __builtin_prefetch(t, 1);
+        __builtin_prefetch(t + 32, 1);
+    }
+}
 static u32 ik_tt;
 static int ik_tk;
 #define IK_SECT(k)                                                                                                     \
@@ -220,7 +244,9 @@ static void ik_form(IkObj *o, IkAnim *an)
     IkMtx *wm;
     s32 n;
     IkMtx *src;
-    int tim;
+    int tim, pf;
+    s32 nb;
+    u32 ik_p0 = 0, ik_u0 = 0;
 
     h = (*o->mdl)->h;
     flg = (o->xC >> 4) & 1;
@@ -232,12 +258,20 @@ static void ik_form(IkObj *o, IkAnim *an)
     bn = (*o->mdl)->bones;
     kh1_ovr_ik_bones += (*o->mdl)->n;
     tim = kh1_ovr_prof && ((kh1_ovr_calls[OVR_IK] - 1) & (OVR_SAMPLE - 1)) == 0; /* (natrb-4: OVR_DISPATCH's timed call) */
+    /* (natrb-8: ikpf=2 by the timed passes' parity, every pass between them as the last timed one) */
+    pf = kh1_ovr_ikpf == 1 || (kh1_ovr_ikpf == 2 && !(kh1_ovr_ik_n[9] & 1));
     if (tim) {
         kh1_ovr_ik_n[9]++;
         ik_tt = kh1_ovr_now_us();
         ik_tk = 0;
+        ik_p0 = kh1_ovr_ik_n[0];
+        ik_u0 = kh1_ovr_ik_n[6];
     }
+    nb = (*o->mdl)->n;
+    if (pf) /* (the first bones' rows too) */
+        for (i = 0; i < IK_PF && i < nb; i++) ik_pf(o, bn + i - IK_PF, i - IK_PF, nb);
     for (i = 0; i < (*o->mdl)->n; i++, bn++) {
+        if (pf) ik_pf(o, bn, i, nb);
         f = an->fl[i];
         if ((f >> 26) & 1) continue;
         /* #217: a plain bone (the default case with f & 3 == 0, no bit 23 / 24, no bone number in s0) */
@@ -504,7 +538,14 @@ static void ik_form(IkObj *o, IkAnim *an)
         trow[0] = 0.0f, trow[1] = 0.0f, trow[2] = 0.0f, trow[3] = 1.0f; /* vf0 */
         if (o->xC & 0xC) IK_163150(o, i);
     }
-    if (tim) kh1_ovr_ik_n[6 + ik_tk] += kh1_ovr_now_us() - ik_tt;
+    if (tim) {
+        kh1_ovr_ik_n[6 + ik_tk] += kh1_ovr_now_us() - ik_tt;
+        if (kh1_ovr_ikpf == 2) { /* (the pass's plain bones' us and count, by its side of the A/B) */
+            kh1_ovr_ik_n[pf ? 10 : 11] += kh1_ovr_ik_n[6] - ik_u0;
+            kh1_ovr_ik_n[pf ? 12 : 13] += kh1_ovr_ik_n[0] - ik_p0;
+            kh1_ovr_ik_n[pf ? 14 : 15]++;
+        }
+    }
 }
 #undef IK_SECT
 #undef IK_163150

@@ -58,6 +58,11 @@
  *       rbop=0                2026-12-02 (docs/native-rb.md step 2): a part's texture send and its native draw as the
  *                             three GS queue ops of before (w_send, w_objtex, w_native_dir); 1, the default: as one
  *                             op (dmawalk.c w_rbpart), the same calls in the same order on the GS worker
+ *       ikpf=0                natrb-8 (docs/native-rb.md step 5): the skeleton's pass without asking for the next
+ *                             bones' rows ahead (host/ovr/ik.c); 1, the default: asked for; 2 the A/B (neonprof=1's
+ *                             timed passes alternate, the [RB] skeleton line gives us a plain bone with and without)
+ *       mopf=0                natrb-9: the same for the motion's own loops (host/ovr/motion.c: the curves' keys and rows,
+ *                             the joints); 1, the default; 2 the A/B (the [RB] motion line: us a curve with and without)
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -72,6 +77,8 @@ int kh1_keys_natobj(char *line, char *v) {
     else if (strcmp(line, "natobj13") == 0) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(v); } /* 2026-11-20: P13's skinned parts native (natobj.c kh1_natobj_skmesh) */
     else if (strcmp(line, "rbprof") == 0) kh1_rbprof = atoi(v); /* 2026-12-02 (docs/native-rb.md): the [RB] lines */
     else if (strcmp(line, "rbop") == 0) { extern int kh1_dma_rbop; kh1_dma_rbop = atoi(v); } /* 2026-12-02: one op a part */
+    else if (strcmp(line, "ikpf") == 0) { extern int kh1_ovr_ikpf; kh1_ovr_ikpf = atoi(v); } /* natrb-8: ik's prefetch */
+    else if (strcmp(line, "mopf") == 0) { extern int kh1_ovr_mopf; kh1_ovr_mopf = atoi(v); } /* natrb-9: motion's */
     else if (strcmp(line, "rbtex") == 0) { extern int kh1_dma_rbtex; kh1_dma_rbtex = atoi(v); } /* 2026-12-02: state 2 at the call */
     else if (strcmp(line, "natobjsk") == 0) kh1_natobj_skseen_on = atoi(v); /* 2026-11-25 (#353): the [O4] natobj13 parts table */
     else if (strcmp(line, "natobj") == 0) { /* 2026-11-13: host/port/natobj.c, the objects' shadow mode (O3) */
@@ -155,6 +162,16 @@ void kh1_keys_natobj_log_window(int part) {
                  sb[1][KH1_GXM_SET_REGION]);
             vlog("kh1-vita: [RB] rbop=%d: %u parts put as one GS queue op, %u holds put alone (another op first), %u PATH1 "
                  "marks taken in, %u payloads not natobj's\n", kh1_dma_rbop, o[0], o[1], o[2], o[3]);
+            { /* natrb-10 (docs/native-rb.md step 3): natobj's texture sets by their way (vitagl.c kh1_vita_rbt_*) */
+                extern volatile u32 kh1_vita_rbt_n[6], kh1_vita_rbt_us[4];
+                static u32 x0[6], y0[4];
+                u32 x[6], y[4];
+                for (j = 0; j < 6; j++) x[j] = kh1_vita_rbt_n[j] - x0[j], x0[j] = kh1_vita_rbt_n[j];
+                for (j = 0; j < 4; j++) y[j] = kh1_vita_rbt_us[j] - y0[j], y0[j] = kh1_vita_rbt_us[j];
+                vlog("kh1-vita: [RB] natobj's texture sets: %u ms (%u) a cache slot's, %u ms (%u) loose (GS memory read), "
+                     "%u ms (%u) a target's, %u ms (%u) nothing bound; %u with a palette, %u with the parameters set\n",
+                     y[2] / 1000, x[2], y[3] / 1000, x[3], y[1] / 1000, x[1], y[0] / 1000, x[0], x[4], x[5]);
+            }
             { /* natrb-7 (docs/native-rb.md): natobj's cached runs in the recording (cmdbuf.c kh1_cmd_rbj_n), apart from
                * natvbjoin's line, which counts the map's runs too */
                 extern u32 kh1_cmd_rbj_n[7];
@@ -185,7 +202,7 @@ void kh1_keys_natobj_log_window(int part) {
                      d[3] / 1000, d[0] / 1000, d[4] / 1000, d[5] / 1000, d[6] / 1000, (d[1] + d[2]) / 1000);
             }
             { /* natrb-4 (docs/native-rb.md step 5): the skeleton's pass (host/ovr/ik.c) and forms.h's cos / sin memo */
-                extern u32 kh1_ovr_ik_n[10], kh1_ovr_cs_n[2];
+                extern u32 kh1_ovr_ik_n[16], kh1_ovr_cs_n[2];
                 static u32 k0[10], c0[2], ic0;
                 u32 k[10], c[2], ic = kh1_ovr_calls[OVR_IK] - ic0;
                 for (j = 0; j < 10; j++) k[j] = kh1_ovr_ik_n[j] - k0[j], k0[j] = kh1_ovr_ik_n[j];
@@ -197,6 +214,29 @@ void kh1_keys_natobj_log_window(int part) {
                      "rays), %u other; %u func_00163150; est. ms (neonprof=1, %u passes timed): plain %u, other bones %u, "
                      "func_00163150 %u; cos / sin memo %u calls, %u misses\n", ic, k[0], k[1], k[2], k[3], k[4], k[5],
                      k[9], k[6], k[7], k[8], c[0], c[1]);
+                { /* natrb-8: ikpf=2's A/B, the timed passes' plain bones with and without the prefetch */
+                    extern int kh1_ovr_ikpf;
+                    static u32 a0[6];
+                    u32 a[6];
+                    for (j = 0; j < 6; j++) a[j] = kh1_ovr_ik_n[10 + j] - a0[j], a0[j] = kh1_ovr_ik_n[10 + j];
+                    {
+                        extern int kh1_ovr_mopf;
+                        extern u32 kh1_ovr_mo_ab[6];
+                        static u32 m0[6];
+                        u32 mm[6], q;
+                        for (q = 0; q < 6; q++) mm[q] = kh1_ovr_mo_ab[q] - m0[q], m0[q] = kh1_ovr_mo_ab[q];
+                        if (kh1_ovr_mopf == 2)
+                            vlog("kh1-vita: [RB] motion mopf=2 A/B (timed passes, the curves and joints): %u ns a curve "
+                                 "with the prefetch (%u curves, %u passes), %u ns without (%u curves, %u passes)\n",
+                                 mm[2] ? (u32)((unsigned long long)mm[0] * 1000 / mm[2]) : 0, mm[2], mm[4],
+                                 mm[3] ? (u32)((unsigned long long)mm[1] * 1000 / mm[3]) : 0, mm[3], mm[5]);
+                    }
+                    if (kh1_ovr_ikpf == 2)
+                        vlog("kh1-vita: [RB] skeleton ikpf=2 A/B (timed passes): a plain bone %u ns with the prefetch (%u "
+                             "bones, %u passes), %u ns without (%u bones, %u passes)\n",
+                             a[2] ? (u32)((unsigned long long)a[0] * 1000 / a[2]) : 0, a[2], a[4],
+                             a[3] ? (u32)((unsigned long long)a[1] * 1000 / a[3]) : 0, a[3], a[5]);
+                }
             }
         }
         if (kh1_objstat)

@@ -234,3 +234,74 @@ So the joins of 0.0.246 (natvbjoin 7,564 -> 17,363 a window) and the 153 ms of j
 the map's runs (natvbmap's P2 / P3 entries, P13's), which rbop's timing reached through the worker's idles (natrb-5).
 A cap on natobj's joins would change nothing; a cut in the joins' cost belongs to the map's recording (cmdbuf.c
 vb_join on map runs: the overlap compare, the base moved back, the index list written), a step of its own.
+
+## Step 5, first: the skeleton's rows asked for ahead (natrb-8, `ikpf`)
+
+0.0.247's census (natrb-4's `[RB] skeleton` line, neonprof=1), per window:
+
+| | Destiny Islands 1:0 (horizon included) | Wonderland 4:3 / 4:4 |
+| --- | --- | --- |
+| ik passes | 887 | 457 |
+| bones: plain / to a target / two-bone IK (ground rays) / other | 48,890 / 799 / 730 (62) / 2,987 | 34,984 / 287 / 690 (183) / 2,838 |
+| est. ms: plain bones / other bones | 126 / 41 | 84 / 34 |
+| cos / sin memo: calls / misses | 69,868 / 29,094 | 33,209 / 14,757 |
+| neon= line: motion (ik inside) / ik / clip8 / aabb / nodes | 368 / 273 / 116 / 66 / 59 | 278 / 205 / 115 / 81 / 71 |
+
+So the skeleton's pass is the game thread's largest piece (ik ~190-260 us a pass, motion's own ~70-90 us more), and in
+it the plain bones: ~2.6 us each on the Vita (~1,150 cycles at 444 MHz), where their NEON arithmetic (the fused
+apply / P21 / product / scale of host/ovr/ik.c `ik_plain`) is ~150-300 cycles and the libm misses (~0.6 a plain bone,
+two calls each) a few ms a window. A plain bone reads and writes ten 32-byte lines in five arrays (the bone's 48-byte
+record, its x150 transform, its x158 local matrix, its x154 world matrix, its D_00351E10 row), sequential by bone and
+cold each frame: ~10 misses at the Vita's memory latency is the cost. (The x86 host has the caches and qemu-arm models
+none of it: on both the NEON block's own cost is what shows.)
+
+`ikpf=1` (config `ikpf=`, host `KH1_HOST_IKPF`; 1 the default, 0 off, 2 the A/B): `ik_form` asks for bone i + 3's ten
+lines (PLD) as it starts bone i, and for the first three bones' before the loop. A prefetch reads nothing the code
+reads and writes nothing: every value is the same by construction. `ikpf=2` alternates it by neonprof's timed passes
+(odd / even, the passes between them as the last timed one), and the `[RB] skeleton ikpf=2 A/B` line gives a timed
+pass's plain bone in ns with and without it, at the same spots.
+
+Checks (host, the island route): 140 of 140 digests the same as the build before, for ikpf 0, 1 and 2;
+`KH1_HOST_IKCHECK=1` 23,864 passes compared, 0 differ; the selftest. The host's A/B (x86, large caches, its clock read a
+system call) gives 4.69 against 4.85 us a plain bone: it shows the A/B's working, not the Vita's gain.
+
+On the Vita: run `ikpf=2 neonprof=1` on the island (the horizon) and in Wonderland, read the A/B line; then `ikpf=1`
+against `ikpf=0` for the `neon=` line's ik and motion ms. If the plain bone falls well below 2.6 us, the same is next
+for motion's own loops (the curves' keys, the joints) and clip8 / aabb / nodes.
+
+### natrb-9: the same for motion's own loops (`mopf`)
+
+motion's own part (the pose builder without the skeleton's pass inside it) is ~70-90 us a pass on the Vita (0.0.247:
+368 - 273 ms a window on the island, 278 - 205 in Wonderland): ~48 key curves a pass (each a channel record, its first
+and last keys, a binary search in its keys, one row written: o->p150's pose or b->p30's joint), then the joints (each a
+40-byte record and a 64-byte row of D_00573F10, its parent's row). `mopf=1` (config `mopf=`, host `KH1_HOST_MOPF`; 1 the
+default, 0 off, 2 the A/B) asks for curve i + 3's channel, first and last keys and row as curve i starts, and joint
+j + 3's record and row as joint j starts (the first three's before each loop). Only loads hinted; no value changes.
+`mopf=2` alternates it by neonprof's timed passes and times each such pass from its start to the skeleton's pass:
+`[RB] motion mopf=2 A/B (timed passes, the curves and joints): N ns a curve with the prefetch, M ns without`.
+
+Checks (host, the island route): 140 of 140 digests the same for mopf 0, 1 and 2; `KH1_HOST_MOTIONCHECK=1`: 23,864
+passes compared, 0 differ; the selftest. The host's A/B (x86, 470 against 419 ns a curve) shows the A/B's working, and
+that on a host whose caches hold all of it the hints are a small cost: the Vita's line decides (with `ikpf=2`'s, in one
+run: `ikpf=2 mopf=2 neonprof=1`).
+
+## Step 3, again: what limits now (0.0.248-0.0.250) and natrb-10's census
+
+The skeleton's A/B (natrb-8 / 9) is in 0.0.253. The logs since (0.0.248 Destiny Islands with the horizon, 0.0.249
+Wonderland, 0.0.250 Traverse Town) put the GPU thread first on every scene: busy 1,231 / 1,280 / 1,470 ms a window on
+average against the game thread's ~1,000, 1,517-1,853 in the heaviest windows. clip8 / aabb / nodes (~200-250 ms a
+window on the game thread) are the map's grid and collision (grideff, mapcoll), not renderer B's.
+
+Renderer B's share of the GPU thread a window (0.0.248, the island): its ops recorded 64 ms (2,664: the batcher and new
+commands 31, the records' assembly 18, the matrices' fold 15, the matrices into the ring 8, the joins 8), and in the
+submit in its forms: draws 74 ms (2,579, ~29 us each), texture sets **42 ms (2,168, ~19 us each)**, programs 3, other 67
+(a scene's begin 37 and end 22, which wait for the GPU, and target uploads 10).
+
+A texture set's own GL calls (glBindTexture, vitaGL's palette pointer, the parameters when they change) are cheap; ~19 us
+says most sets take the loose way (loose_texture: the texture's GS memory read and compared with the kept texels) or wait
+on something. natrb-10 counts it: vitagl.c `kh1_vita_rbt_*`, the texture sets in natobj's forms by their way (a cache
+slot's, loose, a target's picture, nothing bound), with their us, and how many set a palette pointer and how many set
+the parameters. Vita line: `[RB] natobj's texture sets: N ms (n) a cache slot's, N ms (n) loose (GS memory read), N ms
+(n) a target's, N ms (n) nothing bound; n with a palette, n with the parameters set`. With `drawsplit=1` (a packed draw
+in ~8 timed by phase) and `subtime=1` (the submit by step and the texture bind by part) in the same run, the draws' ~29 us
+and the sets' ~19 us split, and the next cut follows.
