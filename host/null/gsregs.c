@@ -209,9 +209,11 @@ static void g_draw(const KH1GsContext *c) {
     if (kh1_gs_kick_prof) kh1_gs_draw_us += (kh1_vu1_clock() - t) * kh1_gs_kick_prof;
     if (ck) ck_put(3, a, 7, 0, 0, 0);
 }
+u32 kh1_gs_spr_calls; /* (2026-12-01, dmawalk.c grecrep: the sprite models' calls) */
 static int g_spr(KH1GsSprite *s, int flat) {
     u32 a[9];
     s32 r;
+    kh1_gs_spr_calls++;
     if (ck) {
         a[0] = s->prim; a[1] = s->xy[0]; a[2] = s->xy[1]; a[3] = s->uv[0]; a[4] = s->uv[1];
         a[5] = s->rgba; a[6] = s->z; a[7] = s->tex0_lo; a[8] = s->tex0_hi;
@@ -1206,3 +1208,148 @@ void kh1_gs_sprite_check(int step, int bad) { ck_step(step, bad, &kh1_gs_spr_chk
 /* (hudquad=2: the same steps for the HUD's quad loops, counted apart) */
 u32 kh1_gs_hq_chk_n, kh1_gs_hq_chk_bad;
 void kh1_gs_quad_check(int step, int bad) { ck_step(step, bad, &kh1_gs_hq_chk_n, &kh1_gs_hq_chk_bad); }
+
+/* docs/ppp-natively.md (pppnat, platform/pppnat.h): a native packet into the GS model.  Its state qwords are the
+ * register writes the GIF form made (kh1_gs_write); its primitives the loops the GIF form's bulk decoders took
+ * (dmawalk.c: spr_loops' kh1_gs_packed_sprite for the sprites, gifbulk's kh1_gs_packed_stq_xyzf for the quads' four
+ * vertices after their TEX0 and A+D), so the model, GS memory and the recorder see the same calls in the same order */
+#include "platform/pppnat.h"
+int kh1_pppnat = 1;
+u32 kh1_np_drawn, kh1_np_drawn_prims, kh1_np_gifn;
+static void np_state(const u32 *e) {
+    switch (e[3]) {
+    case KH1_NPS_TAG: kh1_gs_giftag(e[0] != 0, e[1] & 0x7FF); return;
+    case KH1_NPS_REG: kh1_gs_write(e[2] & 0xFF, e[0], e[1]); return;
+    }
+}
+/* step 2 (docs/ppp-natively.md): a native packet's quad as gs_strip1 takes its PACKED form (kh1_gs_packed_stq_xyzf ->
+ * gs_strip -> gs_strip1 -> gs_strip1_pass and pipes.c's pq_strip), with the hook's step 4 (pn_strip) reading the native
+ * vertices (two qwords each) in place: the same GS model words, counts, queue, draw bits, chunk and GS memory marks,
+ * without the vertices made into PACKED qwords first.  Taken where gs_strip1 would be (gs_strip's conditions); else 0 */
+u32 kh1_np_fast, kh1_np_slow;
+static int np_strip(const u32 *c, u32 n) {
+    u32 p = gs_prim(), nq, i, t, nd, quad = 0;
+    const u32 *l = c + (n - 1) * 8;
+    KH1GsDraw *k;
+    KH1GsContext *ctx;
+    KH1GsVert *v = (KH1GsVert *)(strip_buf + KH1_GS_STRIP_MASK);
+    s32 sx[8];
+    if (!kh1_gs_strip1_hook || !kh1_gs_strip_hook || kh1_gs_strip1_chk || (p & 7) != 4 || l[7] >> 15 & 1 ||
+        (gs_sw && gs_swhat & (KH1_FS_X | KH1_FS_XS)))
+        return 0;
+    if (cur == ~0u && !gs.nvert) gs_find(p); /* (kh1_gs_packed_stq_xyzf's, issue 251) */
+    if (cur >= DRAWS || gs.nvert + n < 3 || gs.nvert + n > KH1_GS_STRIP_MAX) return 0;
+    k = &draws[cur];
+    ctx = &gs.ctx[p >> 9 & 1];
+    nq = gs.nvert;
+    if (relook) { /* (gs_strip's) */
+        relook = 0;
+        if (p >> 4 & 1 && !k->target) k->target = kh1_gsmem_tex_target(k->ctx.tex0.lo, k->ctx.tex0.hi);
+    }
+    kh1_gs_strip1_hook(0, p, 0, nq + n, nq, 0, 0);
+    for (i = 0; i < nq; i++) v[i] = vq[i];
+    sx[0] = gs_xshift;
+    sx[1] = (s32)(ctx->xyoffset.lo & 0xFFFF);
+    sx[2] = (s32)(ctx->xyoffset.hi & 0xFFFF);
+    sx[3] = k->x0, sx[4] = k->x1, sx[5] = k->y0, sx[6] = k->y1;
+    sx[7] = (s32)gs.uv.lo;
+    nd = kh1_gs_strip1_hook(4, p, c, n, nq, strip_buf, sx);
+    k->x0 = sx[3], k->x1 = sx[4], k->y0 = sx[5], k->y1 = sx[6];
+    k->kicks += n;
+    for (t = nq; t < nq + n && nsv < 4; t++) { /* (gs_strip1_pass's) */
+        sv[nsv++] = v[t];
+        if (nsv == 4 && t >= 2 && !(c[(t - nq) * 8 + 7] >> 15 & 1)) quad = t;
+    }
+    gs_q = l[2];
+    gs.st.lo = l[0];
+    gs.st.hi = l[1];
+    gs.rgbaq.lo = l[3];
+    gs.rgbaq.hi = l[2];
+    for (i = 0; i < 3; i++) vq[i] = v[nq + n - 3 + i];
+    gs.nvert = 3;
+    gs_strip_draws(p, nd, quad);
+    return 1;
+}
+#ifndef __vita__
+extern u32 kh1_np_built __attribute__((weak)), kh1_np_built_prims __attribute__((weak)), kh1_np_bad __attribute__((weak));
+int printf(const char *, ...);
+int atexit(void (*)(void));
+static void np_report(void) {
+    printf("kh1-host: pppnat=%d: %u native packets built (%u primitives); %u drawn natively (%u primitives), %u through "
+           "their GIF form (check mode), %u refused; quads %u in one pass, %u through PACKED qwords\n", kh1_pppnat,
+           &kh1_np_built ? kh1_np_built : 0, &kh1_np_built_prims ? kh1_np_built_prims : 0, kh1_np_drawn,
+           kh1_np_drawn_prims, kh1_np_gifn, &kh1_np_bad ? kh1_np_bad : 0, kh1_np_fast, kh1_np_slow);
+}
+void kh1_np_report_once(void) {
+    static int rep;
+    if (!rep) {
+        rep = 1;
+        atexit(np_report);
+    }
+}
+#else
+void kh1_np_report_once(void) {}
+#endif
+u32 kh1_gs_np_draw(const u32 *p, u32 n) {
+    u32 form = p[1] & 0x7FFF, cnt = p[2], npre = p[3] & 0xFF, npost = p[3] >> 8 & 0xFF, ad = p[3] >> 16 & 0xFF, i;
+    const u32 *e = p + 4;
+    kh1_np_report_once();
+    if (!kh1_np_ok(p, n)) return 0;
+    if (npre) kh1_gs_giftag(0, 0); /* (the tag that wraps it, its state's: kh1_np_gif's form) */
+    for (i = 0; i < npre; i++, e += 4) np_state(e);
+    if (form == KH1_NP_STATE) {
+        kh1_np_drawn++;
+        return 1;
+    }
+    kh1_gs_giftag(p[1] >> 15 & 1, p[1] >> 16 & 0x7FF);
+    if (form == KH1_NP_SPRITES) {
+        u32 l[28];
+        for (i = 0; i < cnt; i++, e += 20) {
+            const u32 *v0 = e + 4, *v1 = e + 12;
+            l[0] = e[0], l[1] = e[1], l[2] = l[3] = 0; /* TEX0_1 (PACKED) */
+            l[4] = e[2], l[5] = e[3], l[6] = ad, l[7] = 0; /* A+D */
+            kh1_np_packed(v0, l + 8); /* ST, RGBAQ, XYZF2 */
+            l[20] = v1[0], l[21] = v1[1], l[22] = v1[2], l[23] = 0; /* ST */
+            l[24] = v1[4], l[25] = v1[5], l[26] = v1[6], l[27] = v1[7]; /* XYZF2 */
+            if (!kh1_gs_packed_sprite(l, 1, 6)) { /* (an ADC or another A+D: register by register, as gif_qword) */
+                kh1_gs_packed(6, l);
+                kh1_gs_packed(0xE, l + 4);
+                kh1_gs_packed(2, l + 8);
+                kh1_gs_packed(1, l + 12);
+                kh1_gs_packed(4, l + 16);
+                kh1_gs_packed(2, l + 20);
+                kh1_gs_packed(4, l + 24);
+            }
+        }
+    } else if (form == KH1_NP_STRIP4) { /* (one strip of all the quads, as gifbulk takes the PACKED loops) */
+        u32 nv = cnt * 4;
+        if (!(kh1_pppnat != 3 && nv && np_strip(e, nv))) {
+            static u32 l[KH1_GS_STRIP_MAX * 12];
+            for (i = 0; i < nv && i < KH1_GS_STRIP_MAX; i++) kh1_np_packed(e + i * 8, l + i * 12);
+            kh1_np_slow += cnt;
+            kh1_gs_packed_stq_xyzf(l, i);
+        } else
+            kh1_np_fast += cnt;
+        e += nv * 8;
+    } else {
+        u32 l[48];
+        for (i = 0; i < cnt; i++, e += 36) {
+            kh1_gs_write(6, e[0], e[1]); /* (TEX0_1, PACKED) */
+            kh1_gs_write(ad, e[2], e[3]); /* (A+D) */
+            if (kh1_pppnat != 3 && np_strip(e + 4, 4)) { /* (step 2; pppnat=3: step 1's way, for the A / B) */
+                kh1_np_fast++;
+                continue;
+            }
+            kh1_np_slow++;
+            kh1_np_packed(e + 4, l);
+            kh1_np_packed(e + 12, l + 12);
+            kh1_np_packed(e + 20, l + 24);
+            kh1_np_packed(e + 28, l + 36);
+            kh1_gs_packed_stq_xyzf(l, 4);
+        }
+    }
+    for (i = 0; i < npost; i++, e += 4) np_state(e);
+    kh1_np_drawn++;
+    kh1_np_drawn_prims += cnt;
+    return cnt;
+}
