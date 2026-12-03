@@ -1113,6 +1113,15 @@ void kh1_keys_gs_log_window(int part) {
                 mn0 = kh1_pipes_mfr_n;
                 mu0 = kh1_pipes_mfr_us;
             }
+            { /* natra-3: their recording by part (pipes.c kh1_pipes_mfn_us, as the "recording's native draws" line) */
+                extern volatile u32 kh1_pipes_mfn_us[7];
+                static u32 f0[7];
+                u32 d[7], j;
+                for (j = 0; j < 7; j++) d[j] = kh1_pipes_mfn_us[j] - f0[j], f0[j] = kh1_pipes_mfn_us[j];
+                vlog("kh1-vita: natra: the map form's ops by part: %u ms the matrices' fold, %u natjc's lookup (the listing in other ops), %u "
+                     "the draws' joins, %u the batcher and new commands, %u the matrices into the ring, %u the rest\n", d[0] / 1000, d[1] / 1000, d[4] / 1000, d[5] / 1000, d[6] / 1000,
+                     (d[2] + d[3]) / 1000);
+            }
         }
         break;
     case 20:

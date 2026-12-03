@@ -2703,8 +2703,9 @@ static f32 nat_m[KH1_NAT_MATS * 16];
  * vertices into the ring), the matrices into the ring */
 volatile u32 kh1_pipes_nat_us[7];
 volatile u32 kh1_pipes_rbn_us[7]; /* natrb-4 (docs/native-rb.md step 3): the same parts, natobj's ops only */
+volatile u32 kh1_pipes_mfn_us[7]; /* 2026-12-03 (natra-3, docs/native-renderer-a.md): the same parts, the map form's ops */
 static u32 nt_t, nt_op;
-static int nt_rb;
+static int nt_rb, nt_mf;
 static void nt_mark(int part) {
     u32 t;
     if (!kh1_recq_timed || !kh1_vu1_clock) return;
@@ -2712,6 +2713,7 @@ static void nt_mark(int part) {
     if (part >= 0 && nt_op == kh1_recq_timed) {
         kh1_pipes_nat_us[part] += (t - nt_t) * 8;
         if (nt_rb) kh1_pipes_rbn_us[part] += (t - nt_t) * 8;
+        if (nt_mf) kh1_pipes_mfn_us[part] += (t - nt_t) * 8;
     }
     nt_op = kh1_recq_timed;
     nt_t = t;
@@ -3076,8 +3078,9 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
     }
     t0 = kh1_vu1_clock();
     nt_rb = rb;
+    nt_mf = p == KH1_NAT_MAP_PROG;
     r_native_op_in(a, h, mats, sg, nsg);
-    nt_rb = 0;
+    nt_rb = nt_mf = 0;
     kh1_cmd_in_rb = 0;
     dt = (kh1_vu1_clock() - t0) * 8;
     kh1_pipes_op_us[k] += dt;

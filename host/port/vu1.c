@@ -2611,13 +2611,21 @@ u32 kh1_vu1_map23_max(void) { return (ND_QW - 2 - KH1_NAT_MAP_MATS * 4) / 2; }
  * the chain's matrix is not worked out or a corner's w is not > 0 (no bound) */
 int kh1_vu1_map23_rect(const f32 *box, f32 *r) {
     u32 i;
+    f32 px[2][3], py[2][3], pz[2][3]; /* (natra: each axis' products, once: the same products and sums as per corner) */
     if (grid_rdy < 1) return 0;
+    for (i = 0; i < 2; i++) {
+        f32 x = box[i ? 3 : 0], y = box[i ? 4 : 1], z = box[i ? 5 : 2];
+        px[i][0] = grid_m[0][3] * x, px[i][1] = grid_m[0][0] * x, px[i][2] = grid_m[0][1] * x;
+        py[i][0] = grid_m[1][3] * y, py[i][1] = grid_m[1][0] * y, py[i][2] = grid_m[1][1] * y;
+        pz[i][0] = grid_m[2][3] * z, pz[i][1] = grid_m[2][0] * z, pz[i][2] = grid_m[2][1] * z;
+    }
     for (i = 0; i < 8; i++) {
-        f32 x = box[i & 1 ? 3 : 0], y = box[i & 2 ? 4 : 1], z = box[i & 4 ? 5 : 2], sx, sy, w;
-        w = ((grid_m[0][3] * x + grid_m[1][3] * y) + grid_m[2][3] * z) + grid_m[3][3];
+        const f32 *ax = px[i & 1], *ay = py[i >> 1 & 1], *az = pz[i >> 2 & 1];
+        f32 sx, sy, w;
+        w = ((ax[0] + ay[0]) + az[0]) + grid_m[3][3];
         if (!(w > 1e-6f)) return 0;
-        sx = (((grid_m[0][0] * x + grid_m[1][0] * y) + grid_m[2][0] * z) + grid_m[3][0]) / w;
-        sy = (((grid_m[0][1] * x + grid_m[1][1] * y) + grid_m[2][1] * z) + grid_m[3][1]) / w;
+        sx = (((ax[1] + ay[1]) + az[1]) + grid_m[3][0]) / w;
+        sy = (((ax[2] + ay[2]) + az[2]) + grid_m[3][1]) / w;
         if (!(sx > -1e30f && sx < 1e30f && sy > -1e30f && sy < 1e30f)) return 0;
         if (!i || sx < r[0]) r[0] = sx;
         if (!i || sy < r[1]) r[1] = sy;

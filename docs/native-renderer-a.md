@@ -54,6 +54,12 @@ counts, all of GS memory, the recorder's command count, the registers) are the s
 id alone (gsmem.c took the kept CLUT's slot again with the same entries: the palette slot, the recorder's op, is the
 same; the id only names it for `clutskip`'s and `pal_known`'s tests). `tests/port_selftest.sh`: PASS.
 
+**On the Vita (0.0.247, 2026-12-03).** Destiny Islands 1:0 (30 windows, through the horizon, 56.7 pictures a window):
+every map DIRECT given its material's answer (4,500-5,600 a window; 0 the GS way once learned), ~180 CLUT loads replayed
+and ~4,500 left out a window. `w_nmap`'s parts against 0.0.245: the map's DIRECT words 65 -> 39 ms (their CLUT loads
+32 -> 17), payloads 113 -> 102 (lookups 51 -> 41); `w_nmap` 179 -> 149 ms a window (1,551 -> 1,347 us an op); the
+worker's work 771 -> 710. Wonderland 4:4 (44 windows): DIRECT words 29, payloads 82. No picture fault reported.
+
 ## The map's joins on the GPU thread (`natvbjcap=512`, natra-2)
 
 The renderer B track's 0.0.246 log at the island's horizon (-1550, -472, -2540), where the GPU thread is the limit:
@@ -86,3 +92,36 @@ what the draw it saves does. `tests/port_selftest.sh`: PASS.
 Also in natra-2 (measuring): pipes.c counts the map form's ops on the GPU thread (`KH1_NAT_MAP_PROG`: P0 with its colour
 scale, P2 / P3, natfar's P2 objects) and their time; the Vita prints `natra: the map form's ops on the gpu thread` after
 the `native ops on the gpu thread` line (they are in its "other").
+
+## What a map group changes from the one before (host census, natra-3)
+
+Could the GPU thread draw consecutive map groups as one draw, the region window (REGION_CLAMP / REPEAT) done in the
+shader? Host, the island route (`raclut=1`, the groups given their material's answer, each against the group before it
+in the same `w_nmap` op): of 49,724 groups, the same TEX0 and CLAMP 1, the same TEX0 with another CLAMP **0**, the
+same texels with another palette 3,738, another texture 43,069. A map group's DIRECT is a texture change, so a draw
+across groups needs several textures in one draw (texture units chosen per vertex), not a window in the shader; and
+the P3 groups' order is the blend order. Not taken further until the Vita says how much of the GPU thread the map
+form's ops are (natra-2's `natra: the map form's ops on the gpu thread` line).
+
+Also in natra-3: `vu1.c kh1_vu1_map23_rect` (natp3sort's screen rectangles, ~43 ms a window of the game thread on the
+island in "bounds") takes each axis' products once (two values an axis, 18 products in place of 72) and sums them per
+corner in the same order: the same floats (`-ffp-contract=off`). Host: the 140 digests and natp3sort's counts the same.
+
+## The map form's ops on the GPU thread (0.0.248-0.0.251 logs; natra-3's measuring)
+
+natra-2's `natra: the map form's ops on the gpu thread` line, means of each log's windows (no island log with it yet):
+
+| log | windows | the map form's ops a window | their ms (us an op) | all "other" native ops | GPU thread run |
+| --- | --- | --- | --- | --- | --- |
+| 0.0.248 Wonderland | 181 | 1,513 | 75 (50) | 4,310 (143 ms) | 1,154 |
+| 0.0.249 Wonderland | 123 | 1,862 | 110 (59) | 4,643 (175 ms) | 1,189 |
+| 0.0.250 Traverse Town | 221 | 2,662 | 148 (56) | 5,514 (220 ms) | 1,340 |
+| 0.0.251 world 11 | 67 | 674 | 33 (50) | 2,719 (80 ms) | 894 |
+
+The map form's ops are a third of the "other" ops and two thirds of their time: 50-59 us each, against ~23 us for the
+rest. natvbjcap=512 refused nothing in these rooms (their joins were never the costly kind). natra-3 splits that time:
+pipes.c `kh1_pipes_mfn_us` takes the recording's parts (as the `recording's native draws` line) for the map form's ops
+alone, and cmdbuf.c marks the end of natjc's lookup (part 1, which natjc's path never used: the listing of uncached
+triangles), so the Vita line `natra: the map form's ops by part` gives the matrices' fold, natjc's lookup, the draws'
+joins, the batcher and new commands, the matrices into the ring and the rest. In the `recording's native draws` line
+natjc's lookups now count as "the triangles' listing" (they were in "the joins").

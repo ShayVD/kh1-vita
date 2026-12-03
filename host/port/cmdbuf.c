@@ -2124,6 +2124,7 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
         hint->ent = (u32)(e - jce);
         hint->gen = e->gen;
     }
+    if (kh1_cmd_mark) kh1_cmd_mark(1); /* (natra-3: natjc's lookup timed as part 1, the listing's, which this path has none of) */
     e->last = jc_frame;
     kh1_cmd_natjc_used = jc_pool[0].gpu.used + jc_pool[1].gpu.used;
     kh1_cmd_natjc_entries = jc_pool[0].n + jc_pool[1].n;
