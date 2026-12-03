@@ -1038,6 +1038,15 @@ u32 kh1_cmd_natvb_far_why[4];
  * 16,384 indices, more; the largest; the refusals for the cap */
 u32 kh1_cmd_natvbrebmax = 16384;
 u32 kh1_cmd_natvb_reb_hist[5], kh1_cmd_natvb_reb_top, kh1_cmd_natvb_reb_cap;
+/* 2026-12-03 (natra, docs/native-renderer-a.md "The map's joins on the GPU thread"; config natvbjcap=, host
+ * KH1_HOST_NATVBJCAP; 512 the default, 0 no cap): a join whose one-time cost is the draw so far is refused when that
+ * draw already holds more than N indices: a natjc kept list materialized (copied out of natjc's memory into the ring,
+ * its bound read back from the copy) or a move-back (natvbreb: every index so far raised in the ring).  0.0.246 at the
+ * island's horizon: 2,438 kept lists materialized a window (3,834 KiB copied) and 1.4 M indices raised to save ~170
+ * draws, the joins 392 ms of the GPU thread.  A refused run is a draw of its own, as any run that does not join: the
+ * same triangles in the same order with the same state.  Counted: [0] materializations refused, [1] move-backs refused */
+u32 kh1_cmd_natvbjcap = 512;
+u32 kh1_cmd_natvbjcap_n[2];
 #ifndef KH1_VITA
 char *getenv(const char *);
 int atexit(void (*)(void));
@@ -1053,6 +1062,9 @@ static void vb_reb_report(void) {
            "%u; %u move-backs refused for the cap\n", kh1_cmd_natvbrebmax, kh1_cmd_natvb_reb_hist[0],
            kh1_cmd_natvb_reb_hist[1], kh1_cmd_natvb_reb_hist[2], kh1_cmd_natvb_reb_hist[3], kh1_cmd_natvb_reb_hist[4],
            kh1_cmd_natvb_reb_top, kh1_cmd_natvb_reb_cap);
+    printf("kh1-host: natvbjcap=%u: joins refused for the draw's size: %u kept lists not materialized, %u move-backs; "
+           "natjcext: %u lists materialized (%u KiB), %u runs joined\n", kh1_cmd_natvbjcap, kh1_cmd_natvbjcap_n[0],
+           kh1_cmd_natvbjcap_n[1], kh1_cmd_natjcext_lists, kh1_cmd_natjcext_bytes >> 10, kh1_cmd_natjcext_joins);
 }
 #endif
 #ifndef KH1_VITA
@@ -1073,6 +1085,7 @@ static void vb_reb_env(void) {
         atexit(vb_reb_report);
     }
     if (getenv("KH1_HOST_NATVBREBMAX")) kh1_cmd_natvbrebmax = (u32)atoi(getenv("KH1_HOST_NATVBREBMAX"));
+    if (getenv("KH1_HOST_NATVBJCAP")) kh1_cmd_natvbjcap = (u32)atoi(getenv("KH1_HOST_NATVBJCAP"));
     if (getenv("KH1_HOST_NATVBCHECK") || getenv("KH1_HOST_GUMHOME")) atexit(vb_groom_report); /* (#207) */
 #endif
 }
@@ -1367,6 +1380,16 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
                 kh1_cmd_natvb_far_before++;
                 return 0;
             }
+            if (c->xi32 && kh1_cmd_natvbjcap && c->nv > kh1_cmd_natvbjcap &&
+                !(kh1_cmd_natvbrebmax && c->nv > kh1_cmd_natvbrebmax)) { /* (natra: natvbjcap, the raise's cost) */
+                kh1_cmd_natvbjcap_n[1]++;
+                kh1_cmd_natvb_far_why[3]++;
+                VB_GROOM(home0 ? 4 : 3);
+                VB_NOJOIN(3);
+                kh1_cmd_natvb_far++;
+                kh1_cmd_natvb_far_before++;
+                return 0;
+            }
             if (c->xi32 && kh1_cmd_natvbrebmax && c->nv > kh1_cmd_natvbrebmax) { /* (#233: the raise's cost capped) */
                 kh1_cmd_natvb_reb_cap++;
                 kh1_cmd_natvb_far_why[3]++;
@@ -1396,6 +1419,12 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
          * run fit.  natjc memory is already CPU-addressable (its check mode
          * compares it directly). */
         u32 bytes = c->nv * 4u;
+        if (kh1_cmd_natvbjcap && c->nv > kh1_cmd_natvbjcap) { /* (natra: natvbjcap, the copy's cost) */
+            kh1_cmd_natvbjcap_n[0]++;
+            VB_GROOM(7);
+            VB_NOJOIN(3);
+            return 0;
+        }
         if (c->xoff > kh1_natjc_bytes || bytes > kh1_natjc_bytes - c->xoff ||
             (c->nv + n) * 4u + 32u > r->vring.slot - r->vring.head) {
             kh1_cmd_natjcext_noroom++;
@@ -1559,9 +1588,16 @@ int kh1_cmd_native_vb(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
                       u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq) {
     return kh1_cmd_native_vbs(r, d, p, xv, xi, n, mats, nmat, home, cull, seq, 0);
 }
+/* natrb-7 (docs/native-rb.md): natobj's cached runs (pipes.c sets kh1_cmd_in_rb around its ops): [0] runs, [1] joined into
+ * the draw before, [2] a command of their own after a CLUT command, [3] after another command, [4] for another reason
+ * (state, matrices' home, room), [5] the index bytes the joins wrote into the vertex ring, [6] the uniform bytes */
+int kh1_cmd_in_rb;
+u32 kh1_cmd_rbj_n[7];
 int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u16 *xi, u32 n,
                        const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin) {
     int drawn;
+    u32 rb_nc = r->ncmd, rb_last = r->cur >= 0 && (u32)r->cur + 1 != r->ncmd ? 1u + r->cmd[r->ncmd - 1].kind : 0,
+        rb_vh = r->vring.head, rb_uh = r->uring.head;
     if (!n || !xi || home + nmat > KH1_NAT_MATS || skin > 6) return 0; /* (2026-11-12: 5, the five-bone entries; 6 PPP's) */
     if (kh1_cmd_natvbcheck && (!skin || skin == 4)) vb_check((const KH1GpuVert *)xv, xi, n, nmat, home, r);
     if (kh1_cmd_natvbcheck && skin == 3) vb_check_lit((const u8 *)xv, xi, n, nmat, home, r);
@@ -1569,6 +1605,15 @@ int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass 
     r->in_xi = xi;
     r->in_home = home;
     drawn = native(r, d, p, (const KH1GpuVert *)xv, n, mats, nmat, cull, skin);
+    if (kh1_cmd_in_rb && drawn) {
+        kh1_cmd_rbj_n[0]++;
+        if (r->ncmd == rb_nc) { /* (no new command: joined) */
+            kh1_cmd_rbj_n[1]++;
+            kh1_cmd_rbj_n[5] += r->vring.head - rb_vh;
+            kh1_cmd_rbj_n[6] += r->uring.head - rb_uh;
+        } else
+            kh1_cmd_rbj_n[rb_last == 1u + KH1_CMD_CLUT ? 2 : rb_last ? 3 : 4]++;
+    }
     if (drawn && kh1_cmd_natvbcheck && skin == 3) vb_check_mats(r, mats, nmat, home);
     r->in_xi = 0;
     r->in_home = 0;

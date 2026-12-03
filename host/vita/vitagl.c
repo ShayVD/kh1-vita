@@ -209,6 +209,7 @@ volatile u32 kh1_vita_pc[KH1_PC_PASSES][PC_N], kh1_vita_stp_us[9][ST_N];
 static u32 st_pass = 8;
 #define PC(x) (kh1_vita_pc[st_pass][x]++)
 int kh1_vita_subtime;
+volatile u32 kh1_vita_rbs_us[KH1_GXM_OPS], kh1_vita_rbs_n[KH1_GXM_OPS]; /* 2026-12-02 (docs/native-rb.md, rbprof): natobj's submit by op */
 volatile u32 kh1_vita_st_us[ST_N], kh1_vita_st_n[ST_N];
 static SceUInt64 st_t;
 static inline void st_mark(void) {
@@ -606,7 +607,8 @@ static u32 pal_used[KH1_PALCACHE_SLOTS]; /* (framewait=0) the last scene whose d
  * until the last scene whose draws used it is done (a readback no longer ends
  * the scene, so its earlier draws still read the buffer they bound) */
 #define RB_RING 8
-static u32 *pal_rbs[RB_RING], rb_used_g[RB_RING], rb_idx;
+#define RBG_N 8 /* (rbgpu: the palette buffers the GPU draws, after the ring's: pal_rbs[RB_RING + x]) */
+static u32 *pal_rbs[RB_RING + RBG_N], rb_used_g[RB_RING + RBG_N], rb_idx;
 static u32 loose_frame;
 static u32 format(u32 psm) {
     switch (kh1_texfmt_of(psm)) {
@@ -4038,6 +4040,155 @@ static u32 rb_blocks(const Target *s, u32 key, u32 cbp, u32 *ox, u32 *oy) {
     }
     return in;
 }
+/* 2026-11-30 (config rbgpu=, default 1; 0 off, the path before; 2 on with its check; docs/gs-clut-readback.md
+ * "rbgpu"): a CLUT read back from the display target is drawn by the GPU into a palette buffer of its own, not waited
+ * for and read by the CPU.  In the Guard Armor fight the two CLUTs at CBP 0x0000 / 0x0002 of the display target are its
+ * top-left pixels, a new picture's every time (rbstale cannot keep them), and each read waited for the scene that last
+ * drew the display, the picture before (0.0.236: ~98 ms a window in 19 waits).  rbdisp=1 read them with no wait and
+ * showed texture faults; here the entries are the ones the wait would have read: the GPU draws them after that scene in
+ * its own order.
+ * At a scene's begin (before its target is bound, so no scene is broken) each readback in the scene from the display
+ * target is looked at: when the display is not the scene's own target, has no uploads pending, and nothing in the
+ * scene before the readback blits or uploads into it, its four 8 x 8 blocks are drawn into a 16 x 17 target (256
+ * texels from its first 64-byte boundary the palette, entry e at texel off + e, stride 16; 0.0.237: a 16 x 16 one at
+ * its own start was never 64-byte aligned, so nothing was drawn) as 64 quads of 4 x 1 texels sampled at texel centres, alpha times
+ * 128 / 255 (kh1_blend_load_alpha's rounding: (a * 128 + 127) / 255 is a * 128 / 255 to the nearest, never a half).
+ * The readback then takes that buffer (rb_idx RB_RING + x) when the display's write version is still the one drawn.
+ * A readback with no scene open is drawn there.  Anything else goes the way before */
+int kh1_vita_rbgpu = 1;
+volatile u32 kh1_vita_rbg_hoist, kh1_vita_rbg_now, kh1_vita_rbg_used, kh1_vita_rbg_off, kh1_vita_rbg_fail,
+    kh1_vita_rbg_chk, kh1_vita_rbg_bad;
+static Target rbg_t[RBG_N];
+static struct {
+    const Target *src;
+    u32 ver, w, h, cbp, key, scene;
+} rbg_tag[RBG_N];
+static u32 rbg_next;
+#define RBG_H 17 /* (16 rows and the 64-byte alignment's slack) */
+static float rbg_v[64 * 24];
+static int rbg_find(const Target *s, u32 cbp, u32 key) {
+    u32 x;
+    for (x = 0; x < RBG_N; x++)
+        if (rbg_tag[x].src == s && rbg_tag[x].ver == s->wver && rbg_tag[x].w == s->w && rbg_tag[x].h == s->h &&
+            rbg_tag[x].cbp == cbp && rbg_tag[x].key == key)
+            return (int)x;
+    return -1;
+}
+static int rbg_ok(const Target *s, u32 cbp, u32 key) {
+    u32 bx[4], by[4];
+    return s->mem && s->texture && s->rt == KH1_RT_DISPLAY && !s->pend && rb_blocks(s, key, cbp, bx, by) == 15;
+}
+/* the CLUT at cbp in s drawn by the GPU into the next buffer; its index, or -1 (nothing drawn) */
+static int rbg_make(Target *s, u32 cbp, u32 key) {
+    static const u8 cx[6] = { 0, 2, 0, 2, 2, 0 }, cy[6] = { 1, 1, 3, 1, 3, 3 };
+    static const float tint[4] = { 1.0f, 1.0f, 1.0f, 128.0f / 255.0f };
+    static int said;
+    u32 bx[4], by[4], x = rbg_next, y, h, q, k, off;
+    f32 sw = 1.0f / s->w, sh = 1.0f / s->h;
+    Target *p = &rbg_t[x];
+    rb_blocks(s, key, cbp, bx, by);
+    /* 0.0.237: a texture's data is only 16-byte aligned in vitaGL (MEM_ALIGNMENT), a palette must be 64-byte aligned:
+     * the target is 16 x 17 and the palette starts at its first 64-byte boundary, texel off (0, 4, 8 or 12) */
+    if (!target_make(p, KH1_RT_COUNT, 16, RBG_H) || ((unsigned long)p->mem & 15) || p->stride != 16) {
+        if (!said++)
+            kh1_vita_log("kh1-vgl: rbgpu: no palette buffer (mem %p, stride %u)\n", p->mem, p->stride);
+        kh1_vita_rbg_fail++;
+        return -1;
+    }
+    off = (u32)((64 - ((unsigned long)p->mem & 63)) & 63) / 4;
+    if (rb_used_g[RB_RING + x] && !scene_done(rb_used_g[RB_RING + x])) /* (draws that bound it: normally long done) */
+        wait_scene(rb_used_g[RB_RING + x], 2);
+    glBindFramebuffer(GL_FRAMEBUFFER, p->fbo);
+    if (!vglBindSharedDepthBuffer(p->fbo, KH1_DS_NONE, 16, RBG_H)) {
+        if (!said++)
+            kh1_vita_log("kh1-vgl: rbgpu: no depth binding for the palette buffer\n");
+        kh1_vita_rbg_fail++;
+        return -1;
+    }
+    if (kh1_vita_dls && KH1_DLS_HAVE)
+        vglSharedDepthLoadStoreKH1(KH1_DS_NONE, GL_FALSE, GL_FALSE);
+    rbg_next = (x + 1) % RBG_N;
+    pal_rbs[RB_RING + x] = (u32 *)p->mem + off;
+    glViewport(0, 0, 16, RBG_H);
+    glBindTexture(GL_TEXTURE_2D, s->texture); /* (texel centres, nearest: the texels as they are) */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    texp_forget(s->texture);
+    for (y = 0; y < 16; y++)
+        for (h = 0; h < 2; h++)
+            for (q = 0; q < 2; q++) { /* entries y*16 + h*8 + q*4 .. + 3: block i's row r, texels q*4 .. + 3 */
+                u32 i = (y & 1) | (y >> 3 & 1) << 1, r = h | (y >> 1 & 3) << 1, l = off + y * 16 + h * 8 + q * 4;
+                f32 d[4], t[4], *v = rbg_v + ((y * 2 + h) * 2 + q) * 24;
+                d[0] = (f32)(l & 15); /* (off and l multiples of 4: a piece never crosses a row) */
+                d[1] = (f32)(l >> 4);
+                d[2] = d[0] + 4.0f;
+                d[3] = d[1] + 1.0f;
+                t[0] = (f32)(bx[i] + q * 4);
+                t[1] = (f32)(by[i] + r);
+                t[2] = t[0] + 4.0f;
+                t[3] = t[1] + 1.0f;
+                for (k = 0; k < 6; k++) {
+                    v[k * 4 + 0] = d[cx[k]] * (2.0f / 16.0f) - 1.0f;
+                    v[k * 4 + 1] = d[cy[k]] * (2.0f / (f32)RBG_H) - 1.0f;
+                    v[k * 4 + 2] = t[cx[k]] * sw;
+                    v[k * 4 + 3] = t[cy[k]] * sh;
+                }
+            }
+    kh1_vgl_copy_tris_tint(s->texture, rbg_v, 64 * 6, tint);
+    state_reset();
+    p->used = p->wused = ++scene_no;
+    p->wver++;
+    rbg_tag[x].src = s;
+    rbg_tag[x].ver = s->wver;
+    rbg_tag[x].w = s->w;
+    rbg_tag[x].h = s->h;
+    rbg_tag[x].cbp = cbp;
+    rbg_tag[x].key = key;
+    rbg_tag[x].scene = p->used;
+    return (int)x;
+}
+/* at the begin of the scene at rec.call[i] (own: its target), before its target is bound */
+static void rbg_hoist(const KH1CmdRec *r, u32 i, u32 own) {
+    u32 j, wrote = 0, made = 0;
+    for (j = i + 1; j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++) {
+        const KH1GxmCall *q = &rec.call[j];
+        Target *s;
+        u32 cbp, key;
+        if ((q->op == KH1_GXM_BLIT || q->op == KH1_GXM_TARGET_UPLOAD) && q->tgt && q->tgt <= KH1_CMD_TARGETS)
+            wrote |= 1u << (q->tgt - 1);
+        if (q->op != KH1_GXM_PAL_READBACK || !q->src || q->src > KH1_CMD_TARGETS)
+            continue;
+        s = &tgt[q->src - 1];
+        cbp = q->tex0_hi >> 5 & 0x3FFF;
+        key = r->tgt[q->src - 1];
+        if (q->src - 1u == own || wrote >> (q->src - 1) & 1 || !rbg_ok(s, cbp, key) || made >= RBG_N / 2) {
+            if (s->rt == KH1_RT_DISPLAY)
+                kh1_vita_rbg_off++;
+            continue;
+        }
+        if (rbg_find(s, cbp, key) >= 0)
+            continue;
+        if (rbg_make(s, cbp, key) >= 0) {
+            kh1_vita_rbg_hoist++;
+            made++; /* (at most half the buffers a scene: none drawn over before the scene's readbacks take it) */
+        }
+    }
+}
+/* check mode (rbgpu=2): the entries the CPU's wait and read give, against the buffer the GPU drew */
+static void rbg_check(Target *s, u32 cbp, u32 key, u32 x) {
+    u32 e[256], n, d = 0, first = 0;
+    const u32 *g = pal_rbs[RB_RING + x];
+    wait_scene(s->wused, 2);
+    rb_entries(s, key, cbp, e);
+    wait_scene(rbg_tag[x].scene, 2);
+    for (n = 0; n < 256; n++)
+        if (e[n] != g[n] && !d++)
+            first = n;
+    kh1_vita_rbg_chk++;
+    if (d && kh1_vita_rbg_bad++ < 16)
+        kh1_vita_log("kh1-vgl: rbgpu check: CLUT at CBP %04x of the display (FBP %03x): %u of 256 entries differ, the "
+                     "first %u: read %08x, drawn %08x\n", cbp, key >> 8 & 0xFFF, d, first, e[first], g[first]);
+}
 /* #257: set while fdump= prints this GPU frame: each readback's blocks and entries' hash go into the log as it runs */
 static int fdump_live;
 /* 0.0.23 (config fdump=FIRST[,STEP[,COUNT]]): a GPU frame's structure into the
@@ -4458,6 +4609,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     pend_scene_tgt = ~0u;
                 }
                 pk_scene = ~0u;
+                if (kh1_vita_rbgpu) /* rbgpu: the scene's readbacks from the display drawn first */
+                    rbg_hoist(r, i, c->tgt);
                 st(ST_BEGIN_PEND);
                 glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
                 st(ST_BEGIN_FB);
@@ -4610,6 +4763,20 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 pal_rb_slot = c->slot;
                 cbp = c->tex0_hi >> 5 & 0x3FFF;
                 key = r->tgt[c->src - 1];
+                if (kh1_vita_rbgpu) { /* rbgpu: the buffer the GPU drew at the scene's begin, or drawn now (no scene) */
+                    int x = rbg_find(s, cbp, key);
+                    if (x < 0 && !cur && rbg_ok(s, cbp, key) && (x = rbg_make(s, cbp, key)) >= 0)
+                        kh1_vita_rbg_now++;
+                    if (x >= 0) {
+                        rb_idx = RB_RING + (u32)x;
+                        pal_rb = pal_rbs[rb_idx];
+                        kh1_vita_rbg_used++;
+                        if (kh1_vita_rbgpu == 2)
+                            rbg_check(s, cbp, key, (u32)x);
+                        st(ST_RB_READ);
+                        break;
+                    }
+                }
                 /* 0.0.23 (rbcache=1): pal_rb already holds this target's
                  * entries when nothing wrote it since they were read (#257:
                  * and from the same CBP: two CLUTs in one target are two reads) */
@@ -5405,6 +5572,13 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
             if (c->op < KH1_GXM_OPS) {
                 kh1_vita_op_us[c->op] += dt;
                 kh1_vita_op_n[c->op]++;
+            }
+            /* 2026-12-02 (docs/native-rb.md step 1, rbprof): the submit's draws, uniforms and program sets in natobj's
+             * vertex forms (the lit variants and the five-bone skinned ones; P12's lit entries count here too) */
+            if (((vi >= KH1_VERT_LIT && vi < KH1_VERT_MAP) || (vi >= KH1_VERT_SKIN5 && vi < KH1_VERT_PPP)) &&
+                c->op < KH1_GXM_OPS) { /* (natrb-4: by gxmrec.h's op) */
+                kh1_vita_rbs_us[c->op] += dt;
+                kh1_vita_rbs_n[c->op]++;
             }
         }
         kh1_profile_flow_end(flow_role,command_flow);

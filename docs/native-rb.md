@@ -1,0 +1,236 @@
+# Renderer B, 100% native (the `natrb` track, 2026-12-02)
+
+Renderer B draws the animated 3D characters and objects: Sora, Tidus, enemies, props. Since 0.0.167 `natobj=2` draws
+every part from a native mesh (the 0.0.242 / 0.0.243 logs: ~3,250 parts a window on Destiny Islands 1:0, ~2,500 in
+Wonderland 4:4, 0 refusals). But a part still passes through the PS2 model on its way to the GPU:
+
+| per part, per frame | where | thread |
+| --- | --- | --- |
+| state 0 / 1: header and program sends, taken at the call and owed (`bcall`, `bowe=3`) | plat_null.c, dmawalk.c | game |
+| state 2: the texture's GIF chain (CLUT and picture uploads by REF, nine A+D registers) built, then **walked** | mdlgs.nostrict.c func_0015f488 / func_0015f8c8, dmawalk.c `ot_try` | game |
+| `w_send` + `w_objtex`: the registers written into the GS model, the uploads held back (`ot_q`) | dmawalk.c | GS worker |
+| state 4: natobj's payload (header, stub, colour block, the bones copied), the VU1 model's state written | natobj.c, vu1.c `kh1_vu1_obj_draw` | game |
+| `w_native_dir`: PRIM write, `gs_find`, GS memory's draw marks, `prim_state` (a state op, objtex's bind) | dmawalk.c `nat_one`, pipes.c `nat_direct` | GS worker |
+| `r_state`, `r_texture`, `r_palette`, `r_nat_dir`: the draw state derived from GS registers, the bones folded, the draw recorded | pipes.c (recording) | GPU thread |
+| the recorded draw submitted: `glUniform4fv` of every bone, `vglDrawElementsPackedKH1` | vitagl.c | GPU thread |
+
+What the logs say (0.0.243 island 1:0, 136 windows, 58.8 pictures a window; `tools/vita/gsops.py`, the `recording ops`
+line resolved with the 0.0.243 ELF):
+
+- Threads: game 1,278 ms a window, GS worker 758, GPU thread 1,324. At the heavy spot (-1450, -470, -2572) the GPU
+  thread is the limit (~1,750).
+- GS worker: `w_native_dir` 98 ms (3,921 calls, 25 us), `w_objtex` 39 ms (2,592, 15 us). Most of both are renderer B's.
+- GPU thread: `r_nat_dir` 343 ms (6,106 calls, 56 us), `r_state_c` 31, `r_texture` 9, `r_palette` 5, plus the draws'
+  share of `r_frame`'s submit (672 ms a window for all ~10,000 draws). renderer B is ~3,450 of the `r_nat_dir` ops.
+- The skeleton and motion math already run as hand-written native C with NEON (host/ovr ik.c, motion.c; `neon=` bits
+  10-12). The 0.0.203 profile put them at 10-22 % of the game thread.
+
+## Done means
+
+Objects and characters drawn with no GS model, VU1 or GIF / DMA packet work for them; their textures and palettes
+bound natively; the animation math native (NEON) or proven not worth more with numbers; pictures the same; the Vita
+log showing the gain on the island and in Wonderland. Each step: on by default, a config.txt off switch, a check mode
+(`=2`) where one can exist, host tests and digests before each VPK.
+
+## The steps
+
+1. **`rbprof` + `rbtex` (VPK 0.0.300).** A census of renderer B's cost on each thread (below), and state 2's GIF chain
+   taken at the game's call: the chain the game built is read in place and put as the same `w_objtex` op, with no
+   DMA walk (`rbtex=1`).
+2. **One op a part on the worker** (`rbop`): state 2's texture and state 4's payload as one op, the GS registers and
+   GS memory's marks written once a run of parts, not once a part; no `w_send` / `w_objtex` / `w_native_dir` for a
+   part.
+3. **The GPU thread** (`rbgpu`, by the census): the draw state and texture of a part resolved once (a material kept
+   by the part), the bones folded once a model, not once a part.
+4. **The VU1 model left alone** for native parts (its state written only when a walked chain needs it).
+5. **The skeleton**: `neonprof=1` numbers, then more NEON or the numbers that say it is not worth it.
+
+## Step 1: `rbprof` and `rbtex`
+
+**`rbprof=1`** (config `rbprof=`, host `KH1_HOST_RBPROF`; 1 the default, 0 no lines). Every call is counted; 1 in 8
+is timed (x8), so the cost is two clock reads in eight calls. Two `[RB]` watchdog lines a window:
+
+- game thread (host/null/plat_null.c `kh1_rbp_t0` / `kh1_rbp_add`): the part task `func_0015ff78` whole (every state),
+  in it the header / program sends (`kh1_dma_b_call`), the texture sends (`kh1_dma_ot_call`), natobj's draws
+  (`kh1_natobj_draw`); and mdldraw's model draws (`func_001606d0`, host/ovr/mdl.c, its natobj shadow included). The
+  `rbtex` counts are on the same line.
+- GS worker (dmawalk.c `kh1_dma_rbw_*`): `w_native_dir`'s payloads split into natobj's (its lit forms,
+  `KH1_NAT_LITP_PROG` / `KH1_NAT_LIT_PROG`) and the rest; `w_objtex`.
+- GPU thread: natobj's ops in the recording (pipes.c `r_native_op`, the recording's 1-in-8 timed ops, x8); the submit's
+  commands while the vertex form is one of natobj's (the lit variants and the five-bone skinned ones; vitagl.c) by
+  kind: draws, uniforms, programs, textures, other. P12's lit entries would count with them; the island and
+  Wonderland draw none.
+
+**`rbtex=1`** (config `rbtex=`, host `KH1_HOST_RBTEX`; 1 the default, 0 the walk as before, 2 the check mode). State 2
+of a part's task sends its texture chain from `D_00573E40` on the GIF channel (a CALL into `D_00573AC0`'s CNT 6 + REF
+pairs for the CLUT, the picture and up to four patches, a RET, an END with the nine registers). `objtex` already
+turned that chain into one `w_objtex` op, but only after the DMA walk had collected its tags (a `where()` test on each)
+and run its per-send set-up and stats. With `rbtex=1` the game's call (`mdlgs.nostrict.c OT_SEND` ->
+`plat_null.c kh1_dma_ot_call` -> `dmawalk.c kh1_dma_ot_take`) reads the chain in place and puts the ops the walk would
+put, in the same order: `w_send`, `w_objtex` (the same `ot_build` words), natmapop's held ops if any, the publish
+(`gs_send_done`), the after-send hook. PlatDmaSend's own steps (the sender, the GS state pending flushed, ppp's
+barrier, the channel's handlers) are kept. Any other shape, a switch or a trace that needs the walk: walked as before,
+nothing done first. Check mode: the tags are also collected the walk's way (with `where()`) and compared.
+
+Checks (host, PT-BR build with overrides, the island route: `KH1_HOST_WARP=runtime/di_start.sav`, `di_jump.txt`,
+7,000 frames, `KH1_HOST_QUIET=1 VITALIKE=1 NATIVE=1 VU1=1 VU1TR=1 NATP0NEAR=0 NATOBJ=2 NATVB13=2 TRACE=2 GSQ=1
+GSQ_CHECK=50 CLOCK=1`):
+
+| `rbtex` | texture sends taken at the call | walked | check mode | GS digests against `rbtex=0` |
+| --- | --- | --- | --- | --- |
+| 0 | 0 | 45,638 | - | (the reference) |
+| 1 | 45,638 | 0 | - | **140 of 140 the same** |
+| 2 | 45,638 | 0 | 45,638 tag lists compared, **0 differ** | **140 of 140 the same** |
+
+objtex's own counts are the same in the three runs (45,638 textures, 43,903 left in the file, 80,068 uploads never
+done, 43,902 binds from the file); natobj drew 51,133 parts natively.
+
+What the Vita should show: the `[RB]` lines' texture sends falling against `rbtex=0` (the walk's share: the
+`walk split` GIF ms and sends fall by ~2,600 sends a window on the island), every other line the same.
+
+## Step 2, first: a part's texture and draw as one GS queue op (`rbop=1`)
+
+With `rbtex` a part's state 2 put `w_send` and `w_objtex` on the GS queue, and its state 4 (natobj) put its PATH1
+marks and its payload (`w_native_dir`, the marks held inside it by `natgsdirect`): three ops a part, ~3,250 parts a
+window on the island, each with the queue's put on the game thread and its dispatch on the worker.
+
+`rbop=1` (config `rbop=`, host `KH1_HOST_RBOP`; 1 the default, 0 the three ops as before) holds state 2's two ops on
+the game thread with gsqueue.h's held-ops hook (`kh1_gsq_pend = rbo_flush`, the hook natmapop and natgsdirect use):
+whatever touches the queue first (another op, a publish, a sync, a position) puts them first, in their place. The
+PATH1 marks that come next are kept with them (`path1_put`), and natobj's payload (`nat_put`, its lit forms) takes
+them all into one `w_rbpart` op. The worker runs it as `w_send`, `w_objtex`, the marks, the payload: the same calls in
+the same order as the three ops, so the GS model, the recording and the pictures are the same by construction. A
+payload of another kind, or anything else first, puts the held ops alone (`[RB] rbop` line: parts put as one op,
+holds put alone, marks taken in, payloads not natobj's). The publish that ended the texture send's walk is left to
+the next put or publish: only when the worker sees the ops moves, never their order.
+
+This is the step's structure: later cuts (the GS registers and marks written once a run of parts, the state op and
+bind resolved once a part) work inside `w_rbpart`.
+
+Checks (host, the same island route): `rbop=0` and `rbop=1` (with `rbtex=1`) give 140 of 140 identical digests;
+45,594 parts put as one op, 44 holds put alone, 489,567 PATH1 marks taken in, 0 payloads not natobj's.
+
+Against the build before it (step 1's), with every new switch off (`rbtex=0 rbop=0`), 2 of the 140 digests differ:
+GS memory only, frames 4,900 and 4,950 (state, commands and registers the same; three 8 KiB pages near blocks
+0x3800-0x3D00). A log of every transfer into blocks 0x3000-0x3FFF over frames 4,700-4,950 (the host's temporary
+`KH1_HOST_TRXLOG`) shows the same 6,111 transfers in the same order in both builds; only the game frame they fall in
+moves by one or two around a load. Each build is repeatable (two runs of one build: 0 differ). So it is the host
+route's timing sensitivity around a load (the code's speed or layout), not a change in what is sent. (Found
+with a page hash of the digest's 4 MiB; the main tree's `KH1_HOST_GSQDUMP=FRAME` dumps it for the same purpose.)
+
+### natrb-3: `rbop` on the Vita (0.0.245's logs)
+
+0.0.245's logs (the island, 94 windows; Wonderland, 87) showed `rbtex` taking every texture send (258,056 on the island,
+0 not taken, 0 check differences) but `rbop` holding none: `0 parts put as one GS queue op, 0 holds put alone` in every
+window. Its gate asked for no after-send hook (`!kh1_dma_after_send`), and the Vita always has one: host/vita/display.c
+`count_send`, which only counts the sends and their address (`kh1_dma_after_send_reads = 0`). The host has none without
+`KH1_HOST_SHOT`, so the host runs never met it.
+
+The fix: `rbop` takes the same gate as `rbtex` (a hook that reads the GS model sends the chain to the walk before
+either), and calls the hook at the hold, as the send's last step, where the put path calls it after its ops. A hook
+that reads nothing sees the same address in the same order of sends.
+
+`KH1_HOST_SENDHOOK=1` (host/null/main.c) installs a hook like the Vita's (counts only, `after_send_reads = 0`), so the
+host runs the Vita's gates. Checks, the island route: `rbop` 0 and 1, with and without the hook, give 140 of 140 identical
+digests in every pair; with the hook, 45,594 parts put as one op, 44 holds put alone, 489,567 marks taken in, the same
+as without it.
+
+What 0.0.245 measured for the next steps (per window, the island; Wonderland close to it): renderer B's part tasks 128
+ms of the game thread (header / program sends 22, texture sends 25, natobj's draws 64; mdldraw's model draws 51); the
+worker's natobj payloads 68 ms (3,320) and `w_objtex` 42 (2,745); the GPU thread's recording of natobj's ops 80 ms and
+its submit in natobj's forms 230 (draws 94, textures 16, other commands 118). `neonprof`: ik 268 ms, motion 376, clip8
+129, aabb 65, nodes 58 a window (game thread 1,415 ms; to check for nesting before step 5).
+
+### natrb-4: where steps 3 and 5 spend their time (census lines)
+
+0.0.245's lines left two questions the logs could not answer.
+
+- **The GPU thread.** The submit's "other" ops in natobj's forms (118 ms, 2,937 a window on the island) are every op but
+  draws, uniforms, programs and textures while natobj's vertex form is set: a scene's begin and end (a begin waits for
+  the GPU), the uploads into a target, the palette fills. The `gpu ops` line suggests target uploads (~3,000 a window)
+  and begins (108-215 ms over ~340), but it cannot split them. The recording's native parts are kept for all native
+  ops together (the `recording's native draws` line: joins 123 ms, the batcher 111, the assembly 70, the fold 33 a
+  window, the map's ops with natobj's).
+- **The skeleton.** `neonprof`'s ik is 268 ms a window on the island (1,561 passes, 172 us each, ~76 bones a pass:
+  ~2.3 us a bone) and motion 376 ms with ik inside it (motion.c runs the skeleton's pass). ik's plain bones (72 %)
+  already run as one NEON piece; the rest run the draft's code. The x86 host's profile (`KH1_HOST_PCPROF`, frames
+  2,000-6,500 of the island route) puts `ik_form` first (19 % of the game thread, self), but its hot lines are the
+  scalar C forms the Vita runs in NEON, and the first read of the parent bone (memory latency). forms.h's cos / sin
+  memo misses 40 % of its calls on the host route (842,346 of 2,102,991): ~120 libm pairs a frame, a few ms a window,
+  not ik's cost.
+
+So natrb-4 adds census lines only (no change to what is drawn or computed):
+
+- `[RB] the other ops in natobj's forms: begin, end, tex upload, pal fill, pal readback, target upload, blit, region`
+  (vitagl.c's counts now by gxmrec.h's op; the `[RB] ... submit` line's "other" is their sum, as before).
+- `[RB] recording of natobj's ops: the records' assembly, the matrices' fold, the draws' joins, the batcher and new
+  commands, the matrices into the ring, the rest` (pipes.c `kh1_pipes_rbn_us`: the `recording's native draws` parts,
+  natobj's ops only).
+- `[RB] skeleton: ik passes; bones plain, to a target (case 1), two-bone IK (cases 2 / 3) with their ground rays, other;
+  func_00163150's calls; est. ms (neonprof=1) in runs of plain bones, the other bones, func_00163150; the cos / sin
+  memo's calls and misses` (ik.c `kh1_ovr_ik_n`, forms.h `kh1_ovr_cs_n`). The counts are always kept; the times only in
+  the passes neonprof already times (1 in 16), with a clock read where a pass changes between plain and other bones
+  and around func_00163150, so the timed passes run a little slower than the rest.
+
+Checks (host, the island route): 140 of 140 digests the same as natrb-3's build, with and without `KH1_HOST_NEONPROF=1`;
+`KH1_HOST_IKCHECK=1`: 23,864 passes compared, 0 differ. Host route make-up: 2,287,801 bones, 1,687,482 plain.
+
+### natrb-5: rbop's publish a part (0.0.246: the horizon 28 -> 24 fps)
+
+0.0.246 (natrb-3: rbop on the Vita, 4,821 parts a window as one op) dropped the island's heavy spot (the horizon,
+(-1550, -472, -2540)) from ~28 fps to ~24, the GPU thread its limit (~29.5 -> ~36 ms a picture). Against a 0.0.245 run at
+the same spot, per window: the recording's joins 153 -> 434 ms, the vertex copy 21 -> 63 ms, the native-draw recording
+op 42 -> 67 us a call, and `natvbjoin`'s natobj runs joined into the draw before **7,564 -> 17,363** (the other
+refusals about the same: 11,297 / 11,227 after another command). So rbop did not break the GPU thread's joins: it made
+~2.3 times as many, and each join (natvboverlap's matrix compare, the index list written into the ring, the base moved
+back) cost more than the draws it saved.
+
+What changed: the worker runs the same calls in the same order (w_rbpart is w_send, w_objtex, the marks, w_native_dir),
+so the recording's ops are the same but for what depends on timing. The texture send's walk ended with `gs_send_done`,
+whose `kh1_gsq_flush` publishes the GS queue; rbop's hold left that publish to the next put or publish, so the queue
+was published about once a part less. With fewer publishes the worker runs dry less often, and each time it does
+(gsqueue.c) it puts natref's pool free still held (pipes.c `nat_idle`, an `r_nat_ref` op) and publishes the recording
+queue: those are the ops that come between natobj's draws on the GPU thread and end a join. (The likely mechanism: the
+Vita's log has no count of the worker's idles, and the host's route cannot show it, see below.)
+
+The fix: rbop publishes where the send did, once a part: `rbo_part` after its `w_rbpart`, `rbo_flush` after `w_objtex`
+(before the marks, as the walk's end came before them). `kh1_dma_rbop_pub` (host `KH1_HOST_RBOPPUB=0`) leaves it out, to
+measure.
+
+On the host the effect cannot be seen: the island route's natobj runs almost never join (136 in the whole route; 94,754
+refused after a CLUT command, which the Vita's scenes seldom have between parts), and the host's pool puts no free from
+the worker's idle (`kh1-host: natrb-5:` line: 1,223 / 1,133 / 1,118 idles for rbop 0 / rbop 1 without the publish /
+rbop 1 with it, 0 frees each). So the host checks exactness (140 of 140 digests the same as natrb-4's build, with and
+without the Vita's recording queue: `KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 KH1_HOST_SENDHOOK=1`), and the Vita checks the
+speed: at the horizon, `rbop=1` against `rbop=0`, the `natvbjoin` joined count and the `recording's native draws` joins
+and vertex copy should be back near rbop=0's.
+
+If the joins are still the cost with rbop=0 too (153 ms a window at the horizon), that is natvbjoin's own policy (a cap
+on a natobj draw's joins, or joins only where no index needs writing), a change to what both settings record: a step of
+its own, measured on its own.
+
+natrb-6 adds the Vita's line for it: `[RB] gs worker idle N times, M of them putting a pool free on the recording queue
+(rbop=, publish a part)` (pipes.c `kh1_pipes_idle_n`), so the A/B at the horizon (rbop 0 against 1, with natrb-5) shows
+whether the idles and the frees between natobj's draws follow the joins.
+
+### natrb-7: natobj's runs do not join (the joins are the map's)
+
+To cap natobj's joins, natrb-7 first counts them on their own: cmdbuf.c `kh1_cmd_rbj_n` (pipes.c sets `kh1_cmd_in_rb`
+around natobj's recording ops): runs drawn, joined into the draw before (and the index and matrix bytes the joins
+wrote), and for the runs that took a command of their own, why: after a CLUT command, after another command, another
+reason. Host exit line `kh1-host: natobj's runs: ...`; Vita line `[RB] natobj's runs: ...`.
+
+What they show:
+
+- the island route: 58,711 natobj runs, **136** joined; 39,741 after a CLUT command (the part's palette bind), 18,541
+  another reason;
+- the card route (`summon_fight_vita.txt` with a copy of `runtime/vita-mc0`; its extra saves take it to Traverse Town):
+  119,266 natobj runs, **0** joined; 87,423 after a CLUT command. natvbjoin's own line in the same run: 8,173 cached
+  runs joined (the map's);
+- the Vita, from the logs already there: natobj's draws in the submit equal its recorded ops (0.0.245 at the horizon
+  3,149 ops / 3,145 draws a window; 0.0.246 2,403 / 2,400), so natobj's runs did not join there either.
+
+So the joins of 0.0.246 (natvbjoin 7,564 -> 17,363 a window) and the 153 ms of joins at the horizon with rbop=0 are
+the map's runs (natvbmap's P2 / P3 entries, P13's), which rbop's timing reached through the worker's idles (natrb-5).
+A cap on natobj's joins would change nothing; a cut in the joins' cost belongs to the map's recording (cmdbuf.c
+vb_join on map runs: the overlap compare, the base moved back, the index list written), a step of its own.

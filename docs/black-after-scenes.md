@@ -131,3 +131,77 @@ draws and the rate, and from Vita3K's window above. The owner's own look is the 
 Why the grid's P3 walk costs ~1,000 ms a window in the scene's last part before the event's end (frames
 12,984-13,311 of the 0.7.0 log: 10 pictures/s with every batch drawn natively); it was not looked at here. A run
 with START skips on the hardware was not made (Vita3K's is whole).
+
+## Wonderland, 0.0.237 (2026-11-30)
+
+The owner's log (`kh1.log.1` of 0.0.237, Wonderland from the card's save 08): the event `aw05_r011.evm` in room 4:4
+(entrance 13) ran from frame 25,530 to 27,128. Then `xl_limit.dat` / `.x` loaded and the player stood at (-3, 0, -2800),
+and the next window's `view:` line (frame ~27,268) had the player NaN (61 NaN words, then 86) and the eye's y and the
+target NaN to the log's end. The owner saw Sora fall into a void, a black picture, and on START a model with parts
+missing. No GPU memory failure, texture OOM or bad DMA send in that log.
+
+The host did not reproduce it: save 08, `KH1_HOST_GOTO=4,4,13`, the same event (it ends at host frame 4,270 with the
+player at (-77, 0, -2974), as on the Vita), then ~7,000 frames walking and jumping in 8 directions (four pads
+`aw_nan_w0-3.txt`, and two of them again with `KH1_HOST_VITALIKE=1 NATIVE=1 VU0RNAT=0x151`, the Vita's set-up): 0
+NaN frames. What the owner did between the event's end and the NaN is not known.
+
+`nanwatch=` (keys_game.c, called from main.c's `vblank_tick`) looks at the player's actor and the camera every game
+frame. On the first NaN frame it prints the words that became NaNs with their last good values, so the next run
+names the fields (and from them the code). With `nanwatch=2` (the default) it puts those words, the eye and the
+target back, so the game goes on.
+
+## Wonderland, 0.0.245 (2026-12-02)
+
+The owner's log (`build/hw/0.0.245-wl-nan/kh1.log`) shows the same thing in room 4:8 (entrance 30). At frame 11,737
+the player stood still at (1101, -451, -946), and the camera's eye sat at x/z (614, -875) while its y rose from -392 to
+-620. Then the player's place, its velocity-like words (20 / 28 / 30 / 38, the copies at 50 / 100 / 260 / 2e0 / 320,
+then 44 words in all) and the eye went NaN in the same frame. `nanwatch=2` put the player and the eye back, but the NaN
+came back every other frame to the log's end (13-60 frames a window), so the source is state nanwatch does not
+restore: most likely the field camera's.
+
+On the host, 0.0.245's code did not reproduce it:
+- Standing at that exact place (`fx place`, below) for 3,000 frames: no NaN.
+- Walking routes `aw_nan_w0-3` in 4:4.
+- The island route.
+- With flush-to-zero (`KH1_HOST_FTZ=1`, as the Vita and the EE) and the invalid-operation trap
+  (`KH1_HOST_FPTRAP=1`): not one NaN made in those six runs.
+
+What was added:
+- **`eemath=1`** (config, host `KH1_HOST_EEMATH`; tools/host/census.py `EE_MATH`, host/port/sdk_host.c): the game's
+  `acosf` / `asinf` out of [-1, 1] answer +FLT_MAX, as the SDK's fdlibm did on the EE, where its `(x - x) / (x - x)`
+  is a 0 / 0 that the EE's FPU (no NaN) makes +FLT_MAX. The port's libm gave a NaN. lookat.nostrict.c's
+  `func_0014fe48` (`acosf` of two unit vectors' dot product, then `if (lim < a) a = lim`) and vmath.c's slerp
+  `func_001bf710` rely on it. 0 such calls in the six host runs, and the island's 140 digests are the same with
+  `eemath` 0 and 1. The watchdog's `eemath:` line counts the calls on the Vita.
+- **The camera's NaN words**: nanwatch's first line is followed by `nanwatch: the camera's NaN words:`, the PS2
+  addresses of the NaN words in the field camera's state (D_00362400-D_0036273F, D_00575810-D_00575A0F). They name the
+  variable, and from it the code.
+- **Host tools**: `fx place X Y Z` in a pad script (host/null/pad.c) puts the player there. `KH1_HOST_FTZ=1` and
+  `KH1_HOST_FPTRAP=1|2` (host/null/main.c) set MXCSR's flush-to-zero and unmask the invalid (2: and divide-by-zero)
+  exception, so SIGFPE's backtrace names the line that made the first NaN.
+
+## Wonderland, 0.0.247 (2026-12-03)
+
+The owner's 0.0.247 log (room 4:4): at frame 9,243 the player at (-540, 0, -826), standing, went NaN again. This time
+nanwatch's new line named the camera's state: of D_00362400-D_0036273F and D_00575810-D_00575A0F, one word was NaN,
+**0x362684: D_00362680.y, the field camera's yaw**. The player's move and facing read the yaw (fieldcam.c's
+`D_00575894->x3c + pi - D_00362680.y`, word 3c among the player's NaNs). nanwatch put the player and the eye back but
+not the yaw, so every frame made them NaN again.
+
+The same log's `eemath:` lines counted 44-195 `acosf` calls a window out of [-1, 1] in Wonderland, against 0 on the
+island. They are NaN inputs: vecutil.c's `func_00121748` (the cosine between two vectors, clamped to [-1, 1] for
+`func_00121840`'s `acosf`) divides by `|a| |b|`, so a zero vector is a 0 / 0. On the EE that is +FLT_MAX: the clamp
+returns 1 and the angle is 0. On the ARM it is a NaN that passes both compares. `eemath` then gave +FLT_MAX for the
+angle, and before 0.0.246 the libm gave a NaN, both unlike the PS2's 0. The field camera's `func_00179d30` (its pull
+toward the player) reads that angle.
+
+0.0.248:
+
+- **`PlatDivf`** (include/platform/math.h): the EE's `div.s`. A quotient by 0 (or a denormal) is the largest float
+  with the XOR of the operands' signs, and an overflow is the largest float. vecutil.c's `func_00121748` divides with
+  it, so a zero vector gives 1 and an angle of 0, as on the PS2. In the PS2 build it is a plain `/`.
+- **nanwatch=2 puts the camera's NaN words back**: those two ranges are kept on each good frame, and each NaN word is
+  put back with the player and the eye. The `nanwatch=2:` line now counts the camera words too.
+
+The yaw's first NaN is still not named; the next run's first `camera's NaN words` line, and whether it recurs with
+`func_00121748` fixed, will say.

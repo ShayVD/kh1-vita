@@ -46,6 +46,90 @@ u32 kh1_vu0rf_func_001b6910(u32, u32);
 extern u32 kh1_vu0rn_b3870_cmds[9], kh1_vu0rn_b3870_tris;
 static u32 b38_normals; /* this case runs the normals' path (its saved s0 is a stack address: not compared) */
 extern u32 kh1_vu0rn_b8198_drawn;
+/* docs/ppp-natively.md (pppnat): with kh1_pppnat_emit on, the native builder writes a native packet (platform/pppnat.h)
+ * where the GIF packet was; each case also runs it so and reads both packets as the GS model would (np_events: every
+ * GIF tag's start with its PRE PRIM and every register write with its values, as gsregs.c's kh1_gs_packed gives them),
+ * the native one through its GIF form (host/port/pppnat.c kh1_np_gif): the two must be the same events */
+#include "platform/pppnat.h"
+extern int kh1_pppnat_emit;
+#define NPEV 8192
+static u32 np_ev[2][NPEV][4], np_nev[2], np_cases, np_packets, np_bad, np_cases3, np_packets3, np_bad3;
+static void np_put(int w, u32 a, u32 b, u32 c, u32 d) {
+    if (np_nev[w] < NPEV) np_ev[w][np_nev[w]][0] = a, np_ev[w][np_nev[w]][1] = b, np_ev[w][np_nev[w]][2] = c,
+                          np_ev[w][np_nev[w]][3] = d;
+    np_nev[w]++;
+}
+/* a GIF stream's events (PACKED and A+D only, as the builders write; anything else an event of its own) */
+static void np_events(int w, const u32 *q, u32 n) {
+    u32 i = 0, gq = 0x3F800000u;
+    while (i < n) {
+        const u32 *t = q + i * 4;
+        u32 nloop = t[0] & 0x7FFF, flg = t[1] >> 26 & 3, nreg = t[1] >> 28 & 15, k, r;
+        u64 regs = (u64)t[2] | (u64)t[3] << 32;
+        if (!nreg) nreg = 16;
+        i++;
+        np_put(w, 1, t[1] >> 14 & 1, t[1] >> 14 & 1 ? t[1] >> 15 & 0x7FF : 0, 0);
+        gq = 0x3F800000u;
+        if (flg) {
+            np_put(w, 9, flg, nloop, 0);
+            return;
+        }
+        for (k = 0; k < nloop * nreg && i < n; k++, i++) {
+            const u32 *d = q + i * 4;
+            switch (r = (u32)(regs >> (k % nreg * 4) & 15)) {
+            case 0: np_put(w, 2, 0, d[0] & 0x7FF, 0); break;
+            case 1: np_put(w, 2, 1, (d[0] & 0xFF) | (d[1] & 0xFF) << 8 | (d[2] & 0xFF) << 16 | (d[3] & 0xFF) << 24, gq); break;
+            case 2: gq = d[2]; np_put(w, 2, 2, d[0], d[1]); break;
+            case 4: case 0xC:
+                np_put(w, 2, r == 0xC || d[3] >> 15 & 1 ? 0xC : 4, (d[0] & 0xFFFF) | (d[1] & 0xFFFF) << 16,
+                       (d[2] >> 4 & 0xFFFFFF) | (d[3] >> 4 & 0xFF) << 24);
+                break;
+            case 6: case 7: case 8: case 9: np_put(w, 2, r, d[0], d[1]); break;
+            case 0xE: np_put(w, 2, d[2] & 0xFF, d[0], d[1]); break;
+            case 0xF: break;
+            default: np_put(w, 8, r, d[0], d[1]); break;
+            }
+        }
+    }
+}
+/* the packet a call wrote: its DMA tag's address (the ordering table's packet buffer, else the chain channel 2 started) */
+#define HWLOG 512
+static u32 hwlog[HWLOG][3], hwn;
+static u32 np_where(int ot, u32 t9ot) {
+    u32 i, t = 0;
+    if (ot) return t9ot;
+    for (i = 0; i < hwn && i < HWLOG; i++)
+        if (hwlog[i][0] && hwlog[i][1] == 0x1000A030u) t = hwlog[i][2] & 0x7FFFFFFFu;
+    return t;
+}
+static u32 np_gif[NPEV * 4];
+static const u8 *np_arena_lo; /* (the arena below: where a packet can be) */
+static u32 np_arena_n;
+static int np_kick = -1; /* (func_001b3870: each channel-2 start's chain read into np_ev[np_kick]) */
+static void np_collect_at(int w, u32 t9);
+static void np_collect(int w, u32 t9) {
+    np_nev[w] = 0;
+    np_collect_at(w, t9);
+}
+static void np_collect_at(int w, u32 t9) {
+    const u32 *d = (const u32 *)(kh1_uptr)t9, *q = d + 4;
+    u32 n, m;
+    if (t9 - (u32)(kh1_uptr)np_arena_lo < 16 || t9 - (u32)(kh1_uptr)np_arena_lo >= np_arena_n - 16) return; /* (no packet) */
+    if ((d[0] & 0xFFFF) * 16 + 16 > np_arena_n - (t9 - (u32)(kh1_uptr)np_arena_lo)) return;
+    n = d[0] & 0xFFFF;
+    if ((m = kh1_np_at(q, n))) {
+        u32 k = KH1_NP_GIF_QW(m) <= NPEV ? kh1_np_gif(q + 4, m, np_gif) : 0;
+        np_packets++;
+        if (!k) {
+            np_put(w, 7, m, 0, 0);
+            return;
+        }
+        np_events(w, np_gif, k);
+        if (m + 1 < n) np_events(w, q + (m + 1) * 4, n - m - 1); /* (anything after it) */
+        return;
+    }
+    np_events(w, q, n);
+}
 
 /* what the translation and vu0r_mat.h need from host/port/vu0r.c */
 int kh1_vu0r_mat = 1;
@@ -98,8 +182,7 @@ static struct {
 #define NMEM (sizeof mem / sizeof mem[0])
 
 /* channel 2's registers as vu0r.c models them, and a log of every access */
-#define HWLOG 512
-static u32 gif_chcr, gif_tadr, hwlog[HWLOG][3], hwn;
+static u32 gif_chcr, gif_tadr;
 static void hw_note(u32 k, u32 a, u32 v) {
     if (hwn < HWLOG) {
         hwlog[hwn][0] = k, hwlog[hwn][1] = a, hwlog[hwn][2] = v;
@@ -121,6 +204,8 @@ void kh1_vu0r_hw_wr(u32 a, u32 v) {
     hw_note(1, a, v);
     if (a == 0x1000A000u) {
         gif_chcr = v;
+        if (np_kick >= 0 && (v & 0x100) && (gif_tadr & 0x80000000u) && gif_tadr != 0xffffffffu)
+            np_collect_at(np_kick, gif_tadr & 0x7fffffffu); /* (pppnat) */
         if (cap_on && (v & 0x100) && (gif_tadr & 0x80000000u) && gif_tadr != 0xffffffffu) {
             const u32 *t = (const u32 *)(kh1_uptr)(gif_tadr & 0x7fffffffu);
             u32 qwc = t[0] & 0xffff, i;
@@ -511,6 +596,8 @@ int main(int argc, char **argv) {
         kh1_vu0r_nflags = atoi(getenv("VU0R_NFLAGS"));
     if (getenv("VU0R_NCLIP"))
         kh1_vu0r_nclip = atoi(getenv("VU0R_NCLIP"));
+    np_arena_lo = arena;
+    np_arena_n = ARENA;
     state_init(&in);
     state_init(&tr.s);
     state_init(&trf.s);
@@ -536,6 +623,32 @@ int main(int argc, char **argv) {
                 break;
             continue;
         }
+        { /* (pppnat: the native packet's events against the translation's GIF packet's) */
+            int ot = *(u16 *)(kh1_uptr)(a1 + 2) >> 7 & 1;
+            u32 t9ot = (*(u32 *)(kh1_uptr)(a1 + 20) + 15) & ~15u;
+            static Out npo;
+            static int npo_init;
+            if (!npo_init) {
+                state_init(&npo.s);
+                npo_init = 1;
+            }
+            run(kh1_vu0r_func_001b8198, 0, &in, a0, a1, a2, &npo);
+            np_collect(0, np_where(ot, t9ot));
+            kh1_pppnat_emit = 1;
+            run(kh1_vu0rn_func_001b8198, 0, &in, a0, a1, a2, &npo);
+            kh1_pppnat_emit = 0;
+            np_collect(1, np_where(ot, t9ot));
+            np_cases++;
+            if (np_nev[0] != np_nev[1] || memcmp(np_ev[0], np_ev[1], (np_nev[0] < NPEV ? np_nev[0] : NPEV) * 16)) {
+                u32 e = 0;
+                while (e < np_nev[0] && e < np_nev[1] && e < NPEV && !memcmp(np_ev[0][e], np_ev[1][e], 16)) e++;
+                printf("case %u: pppnat: the native packet's events differ from the GIF packet's at event %u of %u / %u "
+                       "(%x %x %x %x, the GIF's %x %x %x %x)\n", c, e, np_nev[1], np_nev[0], np_ev[1][e][0], np_ev[1][e][1],
+                       np_ev[1][e][2], np_ev[1][e][3], np_ev[0][e][0], np_ev[0][e][1], np_ev[0][e][2], np_ev[0][e][3]);
+                np_bad++;
+                if (++bad >= 5) break;
+            }
+        }
         /* how much of it drew: the packet pointer moved past the header, or a send */
         if (tr.ret == a0 || tr.hwn == 0)
             early++;
@@ -544,6 +657,9 @@ int main(int argc, char **argv) {
     {
         u32 c8 = c, bad8 = bad;
         printf("vu0r_native_test: func_001b8198: %u cases, %u differ\n", c8, bad8);
+        printf("vu0r_native_test: pppnat: %u cases, %u native packets read as their GIF form, %u differ from the "
+               "translation's GIF packets\n", np_cases, np_packets, np_bad);
+        if (c8 >= 100 && !np_packets) printf("vu0r_native_test: pppnat: no native packet written\n"), bad++;
     }
     for (c = 0; c < cases && bad < 5; c++) {
         u32 k, blk;
@@ -558,6 +674,33 @@ int main(int argc, char **argv) {
                 trf.s.m[NMEM - 1][blk + 1008 + k] = nat.s.m[NMEM - 1][blk + 1008 + k] = tr.s.m[NMEM - 1][blk + 1008 + k];
         if (!same(&tr, &trf, "b3870: the translation's NEON form", c) || !same(&tr, &nat, "b3870: native", c))
             bad++;
+        { /* (pppnat: every chain the call kicked, the native ones read as their GIF form, against the translation's) */
+            static Out npo;
+            static int npo_init;
+            u32 b0 = np_packets;
+            if (!npo_init) {
+                state_init(&npo.s);
+                npo_init = 1;
+            }
+            np_nev[0] = np_nev[1] = 0;
+            np_kick = 0;
+            run(0, kh1_vu0r_func_001b3870, &in, a0, a1, 0, &npo);
+            np_kick = 1;
+            kh1_pppnat_emit = 1;
+            run(0, kh1_vu0rn_func_001b3870, &in, a0, a1, 0, &npo);
+            kh1_pppnat_emit = 0;
+            np_kick = -1;
+            np_cases3++;
+            np_packets3 += np_packets - b0;
+            if (np_nev[0] != np_nev[1] || memcmp(np_ev[0], np_ev[1], (np_nev[0] < NPEV ? np_nev[0] : NPEV) * 16)) {
+                u32 e = 0;
+                while (e < np_nev[0] && e < np_nev[1] && e < NPEV && !memcmp(np_ev[0][e], np_ev[1][e], 16)) e++;
+                printf("case %u: pppnat b3870: the native packets' events differ from the GIF packets' at event %u of %u / "
+                       "%u\n", c, e, np_nev[1], np_nev[0]);
+                np_bad3++;
+                bad++;
+            }
+        }
     }
     { /* 2026-11-17 (docs/native-b3870.md G2): the waterfall's form, the native builder against the mesh's reference */
         static s16 pos[3 * 64];
@@ -713,6 +856,9 @@ int main(int argc, char **argv) {
         if (ca >= 100 && (kh1_vu0rn_ab0e0_prims == p0 || !ab0_copies))
             printf("vu0r_native_test: func_001ab0e0: no primitive written\n"), bad++;
     }
+    printf("vu0r_native_test: pppnat b3870: %u cases, %u native packets read as their GIF form, %u differ from the "
+           "translation's\n", np_cases3, np_packets3, np_bad3);
+    if (np_cases3 >= 100 && !np_packets3) printf("vu0r_native_test: pppnat b3870: no native packet written\n"), bad++;
     printf("vu0r_native_test: func_001b3870: %u cases (commands by type %u/%u/%u/%u %u/%u/%u/%u %u, %u triangles "
            "written)\n", c, kh1_vu0rn_b3870_cmds[0], kh1_vu0rn_b3870_cmds[1], kh1_vu0rn_b3870_cmds[2],
            kh1_vu0rn_b3870_cmds[3], kh1_vu0rn_b3870_cmds[4], kh1_vu0rn_b3870_cmds[5], kh1_vu0rn_b3870_cmds[6],

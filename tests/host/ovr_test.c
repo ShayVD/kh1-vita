@@ -22,6 +22,7 @@
 #include <string.h>
 
 OvrCosSin kh1_ovr_cs[4096];
+u32 kh1_ovr_cs_n[2]; /* (natrb-4: forms.h counts its memo calls) */
 
 /* ---- the references */
 /* host/port/asm_c.c kh1c_func_00162c5c */

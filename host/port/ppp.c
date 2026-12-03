@@ -5,6 +5,7 @@
 #include "../null/gsqueue.h"
 #include "../null/dmawalk.h"
 #include "platform/deep_profile.h"
+#include "platform/pppnat.h"
 #ifdef KH1_VITA
 #include <psp2/kernel/threadmgr.h>
 static SceUID owner;
@@ -24,6 +25,15 @@ long strtol(const char *,char **,int);
 void *memset(void *,int,__SIZE_TYPE__);
 void kh1c_func_00181b30(void);
 int kh1_pppnative=1;
+/* docs/ppp-natively.md (pppnat, platform/pppnat.h): the switch is gsregs.c's and the builders' flag vu0r_native.c's (the
+ * tests link this file without them: weak here); the flag is on only while the PPP draw runs below, on its thread */
+extern int kh1_pppnat __attribute__((weak));
+extern int kh1_pppnat_emit __attribute__((weak));
+/* docs/ppp-natively.md (the pppgame line): the PPP draw's time on the game thread, every call (two clock reads a
+ * picture), and the sends' capture in it (1 in 8 timed, x8), microseconds */
+extern u32 (*kh1_vu1_clock)(void) __attribute__((weak));
+u32 kh1_ppp_draw_us, kh1_ppp_draw_n, kh1_ppp_cap_us;
+static u32 cap_seq;
 u32 kh1_ppp_heap_kib=1024; /* 2026-11-23 (docs/ppp-heap.md; config pppheap=, host KH1_HOST_PPPHEAP): src/ppp/pppsys.nostrict.c func_00182058 */
 /* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md; Vita config skipppp=, host KH1_HOST_SKIPPPP; a diagnostic, 0
  * the default, the picture is wrong with it): the particle / effect draw (func_00181b30) not run at all, its builders
@@ -122,7 +132,11 @@ int kh1_ppp_capture(int ch,u32 chcr,u32 tadr,KH1PppWhere where) {
     before=batch.batches;
     qwords=batch.qwords;
     flushing=1;
-    accepted=kh1_ppp_batch_chain(&batch,tadr,kh1_dma_sender,where);
+    if(&kh1_vu1_clock&&kh1_vu1_clock&&!(++cap_seq&7)) {
+        u32 t0=kh1_vu1_clock();
+        accepted=kh1_ppp_batch_chain(&batch,tadr,kh1_dma_sender,where);
+        kh1_ppp_cap_us+=(kh1_vu1_clock()-t0)*8;
+    } else accepted=kh1_ppp_batch_chain(&batch,tadr,kh1_dma_sender,where);
     flushing=0;
     kh1_ppp_batches+=batch.batches-before;
     if(!accepted) {
@@ -156,6 +170,8 @@ void func_00181b30(void) {
         if(s)kh1_pppnative=atoi(s)!=0;
         s=getenv("KH1_HOST_PPPREF");
         if(s)kh1_pppref=atoi(s);
+        s=getenv("KH1_HOST_PPPNAT");
+        if(s&&&kh1_pppnat)kh1_pppnat=atoi(s);
         s=getenv("KH1_HOST_STACKPOISON");
         stack_poison=s?(int)strtol(s,0,0):-1;
         env_read=1;
@@ -176,7 +192,13 @@ void func_00181b30(void) {
     if(!depth)kh1_walk_sync(KH1_WALK_SYNC_PATH);
     depth++;
     if(stack_poison>=0)poison_stack(stack_poison);
-    kh1c_func_00181b30();
+    if(&kh1_pppnat_emit&&&kh1_pppnat)kh1_pppnat_emit=depth==1&&kh1_pppnat; /* (pppnat: the builders' native packets) */
+    {
+        u32 t0=&kh1_vu1_clock&&kh1_vu1_clock&&depth==1?kh1_vu1_clock():0;
+        kh1c_func_00181b30();
+        if(t0) {kh1_ppp_draw_us+=kh1_vu1_clock()-t0;kh1_ppp_draw_n++;}
+    }
+    if(&kh1_pppnat_emit)kh1_pppnat_emit=0;
     kh1_ppp_barrier();
     depth--;
 done:

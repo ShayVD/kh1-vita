@@ -10,6 +10,7 @@
 #include "platform/math.h"
 #include "ovr.h"
 #include "forms.h"
+#include "platform/natobj.h" /* (2026-12-02: rbprof) */
 
 /* ---- copy: src/model/mdldraw.nostrict.c, the types of func_001606d0 */
 typedef f32 M25[4][4] __attribute__((aligned(16)));
@@ -382,11 +383,13 @@ extern int kh1_natobj __attribute__((weak));
 void kh1_natobj_model(const u8 *mdl, u32 mask) __attribute__((weak));
 DObj25 *func_001606d0(Obj25 *o, M25 m, Prm25 *p, void *arg) {
     DObj25 *r;
+    u32 rbt = KH1_RBP_T0(); /* (2026-12-02, docs/native-rb.md: rbprof's model draws) */
     OVR_DISPATCH(OVR_MDLDRAW, r = mdldraw_neon(o, m, p, arg), r = kh1c_func_001606d0(o, m, p, arg));
     if (kh1_objstat) obj_note(o, p, r);
     if (&kh1_natobj && kh1_natobj && kh1_natobj_model && r && o->x0) {
         Hd25 *h = o->x0;
         kh1_natobj_model((const u8 *)((p->x0 & 1) && h->x8 ? h->x8 : h->x0), (u32)p->x28);
     }
+    KH1_RBP_ADD(KH1_RBP_MDL, rbt);
     return r;
 }
