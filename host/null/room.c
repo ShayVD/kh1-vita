@@ -74,7 +74,18 @@ void PlatRoomChange(s32 kind, s32 world, s32 room, s32 area, s32 entrance) {
 static s32 goto_w = -1, goto_r, goto_e;
 static u32 goto_stood;
 static unsigned long goto_from; /* 2026-11-16: W,R,E@F, not before frame F (a route that plays one world first) */
+static const char *goto_next;   /* 2026-12-01: W,R,E[@F];W,R,E[@F]...: the next jump, armed once one is made */
 int kh1_room_goto_done;
+static void goto_parse(const char *p) {
+    int gw, gr, ge;
+    const char *at = strchr(p, '@'), *semi = strchr(p, ';');
+    goto_next = semi ? semi + 1 : 0;
+    if (at && semi && at > semi) at = 0;
+    goto_from = 0;
+    if (sscanf(p, "%d,%d,%d", &gw, &gr, &ge) == 3) kh1_room_goto_arm(gw, gr, ge);
+    if (at)
+        for (at++; *at >= '0' && *at <= '9'; at++) goto_from = goto_from * 10 + (unsigned long)(*at - '0');
+}
 void kh1_room_goto_arm(s32 world, s32 room, s32 entrance) {
     goto_w = world;
     goto_r = room;
@@ -95,6 +106,10 @@ static void goto_poll(void) {
            (int)goto_e, (int)area, kh1_host_frame());
     PlatRoomChange(2, goto_w, goto_r, area, goto_e);
     func_00112b48(goto_w, goto_r, area, goto_e);
+    if (goto_next && strchr(goto_next, ',')) { /* the next jump of a chain, from its own frame */
+        goto_parse(goto_next);
+        kh1_room_goto_done = 0;
+    }
 }
 
 static const u8 *warp_img;
@@ -141,11 +156,7 @@ void kh1_room_warp_poll(void) {
             goto_e = -1;
             if (p && strchr(p, ',')) { /* 2026-11-12 (busy-profile): W,R,E is stage6-p13's form (kh1_room_goto_arm); both
                                         * merged under the one key, so the comma tells them apart */
-                int gw, gr, ge;
-                const char *at = strchr(p, '@');
-                if (sscanf(p, "%d,%d,%d", &gw, &gr, &ge) == 3) kh1_room_goto_arm(gw, gr, ge);
-                if (at)
-                    for (at++; *at >= '0' && *at <= '9'; at++) goto_from = goto_from * 10 + (unsigned long)(*at - '0');
+                goto_parse(p);
                 p = 0;
             }
             if (p && *p) {

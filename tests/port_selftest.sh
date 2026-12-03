@@ -403,6 +403,36 @@ for m in "${SNAPOFF_MUT[@]}"; do
   if "$W/snapoff_mut" > "$W/snapoff_mut.log"; then echo "snapoff_test: mutant ${m%%|*} not caught" >&2; exit 1; fi
 done
 echo "snapoff_test: the mutants caught (${#SNAPOFF_MUT[@]} of ${#SNAPOFF_MUT[@]})"
+# #339 (#332, host/port/sceneskip.c's vm_lib_fix / lib_call): the script library's entry 763.  Opcode 24 replaced by
+# the constructor, 5 / 762 to the game's dispatcher, 763 to func_001dca88, 900 / -1 logged with the VM stopped (bit 8)
+# and 4.  Built as snapchunk_test is (32-bit when gcc -m32 links, else natively), with sceneskip.c alone; then against
+# a copy of sceneskip.c that sends 763 to the game's dispatcher, which must fail it.
+LIB763CC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${LIB763CC[@]}" -o "$W/lib763_test" "$ROOT/tests/host/lib763_test.c" "$ROOT/host/port/sceneskip.c"
+"$W/lib763_test" > "$W/lib763.log" || { cat "$W/lib763.log"; exit 1; }
+tail -n 1 "$W/lib763.log"
+sed 's/if ((u32)k < VM_LIB_N) return func_001dcad0/if ((u32)k <= VM_LIB_N) return func_001dcad0/' \
+  "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_mut.c"
+[ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_mut.c" | grep -c '^>')" = 1 ] ||
+  { echo "selftest: lib763 mutant no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+gcc "${LIB763CC[@]}" -o "$W/lib763_mut" "$ROOT/tests/host/lib763_test.c" "$W/sceneskip_mut.c"
+if "$W/lib763_mut" > "$W/lib763_mut.log"; then echo "lib763_test: mutant 763-to-dispatcher not caught" >&2; exit 1; fi
+echo "lib763_test: the mutant caught (763 sent to the game's dispatcher)"
+# The skip run's guard (host/port/sceneskip.c, config skipguard=, docs/skip-run-stalls.md; Vita 0.8.295's Destiny
+# Islands freeze): the name entry (lib 392) lifts a skip run and keeps START from starting one, a skip run whose VMs do
+# not move for 300 frames is lifted, skipguard=0 leaves both alone.  Built as snapchunk_test is (32-bit when gcc -m32
+# links, else natively), with sceneskip.c alone; then against a copy of sceneskip.c with the guard off by default, which
+# must fail it.
+SKIPGUARDCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${SKIPGUARDCC[@]}" -o "$W/skipguard_test" "$ROOT/tests/host/skipguard_test.c" "$ROOT/host/port/sceneskip.c"
+"$W/skipguard_test" > "$W/skipguard.log" || { grep -v '^kh1-skip' "$W/skipguard.log"; exit 1; }
+tail -n 1 "$W/skipguard.log"
+sed 's/^int kh1_skip_guard = 1;/int kh1_skip_guard = 0;/' "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_sgmut.c"
+[ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_sgmut.c" | grep -c '^>')" = 1 ] ||
+  { echo "selftest: skipguard mutant no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+gcc "${SKIPGUARDCC[@]}" -o "$W/skipguard_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_sgmut.c"
+if "$W/skipguard_mut" > "$W/skipguard_mut.log" 2>&1; then echo "skipguard_test: mutant guard-off not caught" >&2; exit 1; fi
+echo "skipguard_test: the mutant caught (the guard off by default)"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the

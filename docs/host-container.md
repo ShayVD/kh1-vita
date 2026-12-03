@@ -256,6 +256,43 @@ is a gcc -m32 pass over the game's C, and vu0r_native_test already runs 1000 cas
 background. The 3600 s limit (#358) leaves about 18 minutes over a busy run. #253's
 runs took 50 to 90 minutes. They were full runs, and part of that time was probably the shared VM.
 
+## Host runner switches for the GS worker (#357)
+
+Two `KH1_HOST_*` switches of the host runner (host/null/main.c) for A/B work on the GS worker, in the container or
+under qemu-arm (`out/armlinux/kh1-arm-gxm`):
+
+- `KH1_HOST_OPSPLIT=FROM:TO` prints, at exit, the GS worker's time and count by op over frames FROM to TO, in the
+  names the Vita's op split uses (`gs worker ops:` in the watchdog log, named by `tools/vita/gsops.py`; the ops are
+  listed in docs/gs-worker-ops.md: `w_block`, `w_nmap`, `w_gpu_frame`, `w_native_dir`, ...). The runner names each
+  handler from its own ELF symbol table (`/proc/self/exe`), so no `nm` step is needed. Two lines, the GS queue's and
+  the recording queue's, most time first, every op (not only those over 1 ms), and a total:
+
+      kh1-host: opsplit frames 3000-3600 (KH1_HOST_OPSPLIT=3000:3600; 1 op in 8 timed, x8)
+      kh1-host: opsplit gs worker ops: w_gsq_frame 4576 ms (600), w_nmap 373 ms (4193), w_grec 325 ms (8203),
+        w_bdraw 299 ms (9600), w_native_dir 183 ms (6171), ... all 6349 ms (128429)
+      kh1-host: opsplit recording ops: r_frame 3094 ms (600), r_nat_dir 387 ms (21792), ... all 4427 ms (160854)
+
+  (one line each in the log; Traverse Town, `tests/host/pads/tt_vita.txt`, the ARM runner under qemu-arm.) The frame
+  ops (`w_gsq_frame` on the host, `w_gpu_frame` on the Vita, and `r_frame`) include their waits for the GPU frame's
+  thread: with the GXM stand-in drawing pictures (`KH1_HOST_GXM`) those waits dominate, so read the other ops.
+
+  It turns the op timing on (`kh1_vu1_clock`, as `KH1_HOST_CLOCK=1` does). As on the Vita, 1 op in 8 is timed and
+  counted 8 times; the counts are exact. At FROM and TO the game thread waits for the worker and the recording to
+  finish (as `KH1_HOST_SENDERS` does), so the window holds exactly those frames' ops. A run that ends inside the
+  window reports up to its last frame; one that ends before FROM says so. The times are host times (under qemu, far
+  slower than a Vita): use them to compare two host runs, never as a console figure.
+- `KH1_HOST_SUBHASH=1` (with `KH1_HOST_GPUQ`) hashes each frame handed to the frame hook (the `subhash:` line at
+  exit). Before #357 it replaced the hook, so a run with the GXM stand-in (`KH1_HOST_GXM`) printed no picture
+  hashes. It now runs first and then calls the hook it found, so one run prints both the `subhash:` line and the
+  `kh1-gxm-mock: frame N: ... target` hashes. The `subhash:` line is printed at exit with or without
+  `KH1_HOST_CLOCK` (it used to need it).
+
+Checked 2026-12-01 (`runtime/autopilot/runs/issue-357-1/`): Traverse Town to frame 3,700 with the GXM stand-in
+(`KH1_HOST_GXM=201 KH1_HOST_GXM_START=3001 KH1_HOST_GXM_HASH=1`, `KH1_HOST_GSQ_CHECK=50`), once with neither switch
+and once with `KH1_HOST_SUBHASH=1 KH1_HOST_OPSPLIT=3000:3600`. Both printed the same 12 picture hashes and the same
+74 `gsq digest` lines; the second also printed the `subhash:` and `opsplit` lines. Two runs with the switches gave
+the same op counts (their times differ with the VM's load).
+
 ## Known failures
 
 Checked 2026-11-22 (image `kh1-host-test:1`, kh1fast): the full run and the quick set pass. Before that, the
