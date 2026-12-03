@@ -307,3 +307,76 @@ matrix slots with the draw before)`. Counters only: nothing joins differently, n
 5. Check mode: the joined draw split back into its runs with the GXM palette (the old way) on a sampled frame.
 
 If N is mostly P4 or S, the plan changes (P4: the nibble shader; S: give each run its own matrix copies).
+
+## 0.0.236 in the fight: two regimes, and the census (2026-11-30)
+
+Room 3:2, 138 windows. `paljoin census` is 0 a window in the fight (6 nonzero windows in the whole log): the draws on
+both sides of the CLUT boundaries differ in more than the palette, so joins across palette changes are not a lever.
+
+The mean `gpu waits ... at the frame's start` of 138 ms a window (0.0.234: 5) is not spread over the fight. Those
+waits are `wait_scene(frame_last[1])` (framewait=0: the frame before last), and they fall in two regimes:
+
+| windows | frame-start waits | pictures | scenes / draws a window | GPU thread run |
+| --- | --- | --- | --- | --- |
+| 78 CPU-bound (waits < 50 ms) | ~6 ms | 56.4 | 887 / 12,856 | 1,556 ms |
+| ~25 GPU-bound (lines 50,495-58,654 of the log) | 350-940 ms, ~38 waits | 43-60 | ~570 / ~7,500 | ~920-1,100 ms |
+
+The GPU-bound stretch is one fixed camera (`view: eye 166 -47 651`, fov 30.03 against 53-65 elsewhere), 44 pictures a
+window, `gpu: 1,581 ms submitting (1,090 ms of it in 44 waits for the GPU)`: the GPU needs ~45 ms a picture there and
+the CPU sits idle. Its log has `dlsro`'s 44 read-only depth scenes and `fastfs`'s 44 draws of a target at another scale
+read through the view (one a picture each), and every frame captures into more than one shadow slot. Which scene costs
+the GPU there needs `gputime=1` (the per-kind `gpu time:` line) on that camera.
+
+In the CPU-bound windows nothing moved from 0.0.234: GPU thread 1,556 ms; submit 992 (draw 302 for 12,856 draws,
+begin 120, end 98, texture 107, pal readback 109 with 98 of it the readback waits, target upload 47); recording 723
+(`r_nat_dir`'s joins 217, batcher 117, assembly 73). pkmemo's gain is in begin (180 → 120).
+
+## rbgpu (config `rbgpu=`, default 1; 2026-11-30, for the VPK after 0.0.236)
+
+The CLUT readback waits are the one wait in the CPU-bound windows: ~19 a window, ~5 ms each, ~98 ms. They are the
+display target's two CLUTs (CBP 0x0000 / 0x0002, its top-left pixels, a new picture's each time), read during the 3D
+scene, each waiting for the scene that last drew the display (the picture before). rbdisp=1 removed the wait by reading
+stale pixels and showed texture faults (0.0.219).
+
+`vitagl.c rbg_make`: the GPU draws the CLUT into a palette buffer of its own, a 16 x 16 RGBA target whose 256 texels
+are the palette (stride 16, 64-byte aligned, checked at the first use), as 32 quads of 8 x 1 texels from the display's
+texture at texel centres (nearest), in `rb_entries`' entry order, alpha times 128 / 255 through the UI program's tint
+(`vgl_ui.c kh1_vgl_copy_tris_tint`; `kh1_blend_load_alpha` rounds `a * 128 / 255` to the nearest and is never at a
+half, so the two agree). The GPU draws it after the display's last scene in its own order, so the entries are the ones
+the wait would have read.
+
+- When: at a scene's begin, before its target is bound (`rbg_hoist`, so no scene is broken), for each readback in the
+  scene whose source is the display target, not the scene's own target, with no uploads pending, all four blocks
+  inside, and no blit or upload into it earlier in the scene; at most 4 a scene (8 buffers). A readback with no scene
+  open is drawn at the readback.
+- The readback takes the buffer (`rb_idx` = RB_RING + x, so the draws' `rb_used_g` marks it) when the display's write
+  version is still the one drawn (`rbg_find`); later readbacks of the same CLUT and version take it too. Anything else
+  goes the way before (rbcache, rbstale, the wait and read).
+- A buffer is drawn again only once the draws that bound it are done (`rb_used_g`, normally long done).
+- `rbgpu=0`: the path before exactly. **`rbgpu=2`**: each readback that takes a GPU-drawn buffer also waits and reads as
+  before and compares the 256 entries (a wait, so slower); a difference is counted and logged (the first 16: `kh1-vgl:
+  rbgpu check:`).
+- Log, each window: `kh1-vita: rbgpu=N: H display CLUTs drawn by the GPU at a scene's begin, W with no scene open; U
+  readbacks took them with no wait; left to the wait and read: O (...), F no buffer; check mode (rbgpu=2) so far: C
+  compared, X differed`.
+- The host has no vitaGL backend: compile-checked with the Vita toolchain only.
+
+**What to look for on the Vita (the fight, CPU-bound windows):** `gpu waits ... for CLUT readbacks` from ~98 ms to ~0,
+H ~19 a window, U the ~19 plus the readbacks rbcache kept before (~900), O and F 0; pictures up by ~2-3 a window where
+the GPU thread is the limit. The colours must look as before (rbdisp's faults were here). One run with `rbgpu=2`: X must
+stay 0. If F is nonzero from the start, the 16 x 16 target is not 64-byte aligned or not stride 16: tell me.
+
+### 0.0.237: rbgpu never drew (palette alignment), fixed
+
+In the Guard Armor fight every window logged `0 display CLUTs drawn ... ~990-1062 no buffer`; the readback waits stayed
+(126 ms a window). The buffer was made, but its check refused it: a GXM palette must start on a 64-byte boundary
+(the readback ring and the palette cache are `vglForceAllocAligned(64, 1024)`), and vitaGL places a texture's data
+on 16 bytes only (`MEM_ALIGNMENT`), so `p->mem & 63` was never 0 for the 16 x 16 target and every make failed, with
+no log (no allocation had failed). CDRAM fragmentation had nothing to do with it.
+
+Now the target is 16 x 17 and the palette starts at its first 64-byte boundary, texel `off` = 0, 4, 8 or 12. The
+entries are drawn as 64 quads of 4 x 1 texels (entry e at texel off + e; a 4-texel piece never crosses a row since
+off is a multiple of 4), and `pal_rbs[RB_RING + x]` is `mem + off`. A make that still fails logs once:
+`kh1-vgl: rbgpu: no palette buffer (mem ..., stride ...)` or `kh1-vgl: rbgpu: no depth binding for the palette
+buffer`. What to look for is unchanged: the `rbgpu=1:` line's drawn/taken counts near the readback count and `no
+buffer` 0, the CLUT readback waits near 0, and one run with rbgpu=2 with 0 differed.

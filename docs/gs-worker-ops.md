@@ -563,6 +563,32 @@ help, and a memo across frames would skip the change check that the samples are.
 What is left on the worker is spread: `w_grec` 216, `w_nmap` 184, `w_native_dir` 180, `w_ppp_ref` 123,
 `w_gpu_frame` 112, each made of parts of 10-60 ms; no single cut left is worth more than ~50 ms a window.
 
+## Object textures bound by their source (`otkeep=1`, 0.0.237)
+
+In the Guard Armor fight renderer B's binds from the model's file (pipes.c `ot_bind`: objtex) were 2,900-5,000 a
+window and 98-135 ms: the key (a sample of the picture, the patches hashed whole), the texture cache's key lookup,
+and the palette (the CLUT hashed whole, 1 KiB) every frame, because most textures are bound once a frame and the
+samples' memo (`ot_smp`) is a frame's.
+
+`otkeep=1` (pipes.c; host `KH1_HOST_OTKEEP`) keeps each bind's answer (the texture cache's slot and its `sgen`, the
+palette slot and its `gen`) by its sources (the CLUT's, the picture's and the patches' addresses and sizes in the
+file, and the TEX0). The same sources bound again take that answer, with the caches' use marks set as the lookups
+would set them and the same ops put, while:
+
+- neither cache dropped it (the slot's `sgen`, the palette's `gen`);
+- a 12-word sample (eight CLUT words, four of the picture) is the same, checked every bind;
+- its turn has not come: the whole bind is done again every `per` frames, 1 doubling to 16 while it gives the same
+  answer, back to 1 when it differs. A texture changed in place that the sample misses is seen at the latest then.
+
+0 is the off switch; 2 the check mode (every bind whole, the kept answer compared). The `otkeep=` line a window:
+binds from a kept answer, whole binds on their turn (and how many gave another answer), answers kept, the check
+mode's compares and differences.
+
+Host (the Wonderland route with the pause menu, 7,500 frames): `otkeep=0`, `1` and `2` give the same GS digests,
+commands included, on every frame; `otkeep=2` compared 2,848 binds, 0 different. The host's runs without the
+recorder's thread do not move the texture cache's frame, so the turns are seen on the Vita only. The full selftest
+passes.
+
 ## Next
 
 1. `w_grec`'s decode: a block (or a run of one sender's blocks) whose words and incoming GS state equal the frame
@@ -571,3 +597,353 @@ What is left on the worker is spread: `w_grec` 216, `w_nmap` 184, `w_native_dir`
 2. `w_native_dir` / `w_nmap`: the native ops' GS side (road-to-30.md section 5, item 2).
 3. The GPU thread's readers of GS memory (CLUT readbacks, uploads into targets), then the frame copy off; then the
    `gsworker=2` pair.
+
+## `gsworker=2` on the Vita again (0.0.238, 2026-12-01)
+
+The first console run of the GS ops on the game thread since 0.6.0 (road-to-30.md section 5, condition 5). Host
+first: the Wonderland route (4:4 entrance 13, 6,000 frames, Vita-like) gives the same 120 `gsq digest` lines with
+`KH1_HOST_GSWORKER=1` and `=2`. On the Vita, one run a side, read with the scratchpad's per-room script and
+`tools/vita/gsops.py` (`gsworker=1`: build/logs/0.0.238; `gsworker=2`: build/logs/0.0.238-gsw2):
+
+| room | fps 1 / 2 | game thread ms a window 1 / 2 | worker | GPU thread 1 / 2 |
+| --- | --- | --- | --- | --- |
+| Wonderland 4:4 e13 | 29.7 / 27.3 | 947 / 1,772 | 868 / - | 1,205 / 1,351 |
+| Wonderland 4:3 e11 | 31.3 / 26.2 | 884 / 1,691 | 1,045 / - | 1,069 / 1,246 |
+| Traverse Town 3:0 e5 | 26.2 / 26.3 | 1,049 / 1,766 | 906 / - | 1,236 / 1,243 |
+
+- The ops cost less inline: 750 ms a window in 4:4 against the worker's 867 (its waits left out).
+- But the game thread had 713 ms a window of vblank wait in 4:4 with the worker, and 59 without: the ops fill
+  it, the game thread is full, and the room drops under 30. Traverse Town's 3:0 ties in pictures a second but
+  not as played (the user felt it heavier): the `gametime=1` line gives the game 1.49 vblanks a hook against 1.16
+  with the worker, and 56 of 86 windows have a frame of 3 vblanks or more (6 of 10 with the worker). The game's
+  frames come later and catch up in bigger steps; pictures a second alone hide it. Read `gametime` with fps.
+- The inline ops in 4:4, ms a window: `w_grec` 241, `w_nmap` 111, `w_gpu_frame` 95, `w_native_dir` 93,
+  `w_ppp_ref` 70, `w_load_gen` 36, `w_objtex` 31, `w_load_big` 26, `w_block_ref` 22; frame copies 32.
+- To tie in Wonderland the game thread needs ~250-300 ms a window back. `w_grec` (item 1 of "Next" above) is
+  the largest single piece; then the frame op and its copies (condition 4).
+
+`gsworker=1` stays the default; the Vita's config is back to it.
+
+## `w_grec` replayed: the ceiling (`grecrep=1`, measuring, host, 2026-12-01)
+
+dmawalk.c `grecrep=1` (host `KH1_HOST_GRECREP=1`; off by default, no Vita key yet) keys each `w_grec` op by its
+sender, its words and the GS registers it starts from (KH1GsState up to the counters), and hashes its outcome: every
+recording put made while it runs (gsqueue.c `kh1_recq_tap`: function, args, data) and the registers it leaves. The
+Wonderland route (4:4 entrance 13, 6,000 frames, Vita-like, `GSQ_CHECK=50`; the 120 digests the same as without it):
+
+- 208,726 ops, 4,383 K qwords.
+- Key seen before, the same outcome: 165,704 ops (79 %), 2,948 K qwords (67 %).
+- Key seen before, another outcome: 2,384 ops (1.1 %), 15 K qwords: a key of words and registers alone is not
+  enough; the recorder's own state (its last state, the open run, the lookups waiting, the caches) must be in it.
+- Key not seen: 40,638 ops, 1,420 K qwords (32 %).
+
+What stands in the way of a replay at the op: `grspan` keeps 155,275 runs past their op and 133,335 of them are
+joined by the next op, so an op's puts are mostly another op's run. A replay must append its recorded chunks to the
+open run under `pg_joins`' rules, set the recorder's state (`last_*`, `tex_look`, `pal_look`, the palette cycle) as
+it was left, touch the caches' use marks as the lookups would, and make GS memory's side (draw marks, CLUT loads,
+sprite models) the same. Upper bound on the Vita's 4:4 (`w_grec` 241 ms a window inline): ~60 % of it, less the
+key's hash (grecprof's hash cost ~12 us an op, ~30 ms a window).
+
+### What a simple replay would cover (the same run, `grecrep=1` with the op's class counted)
+
+An op is "clean" when, while it runs, nothing is put to the recording queue, no texture is looked up, no CLUT load
+is put, no sprite model is called (gsregs.c `kh1_gs_spr_calls`) and no run is opened (pipes.c
+`kh1_pipes_pg_opens`): its whole outcome is chunks added to the open run, the registers and GS memory's draw marks.
+
+- Clean: 43,183 ops, 159 K qwords (4 %); of the same-outcome hits, 30,317 ops and 114 K qwords (4 % of the
+  hits' qwords).
+- The others, by cause (an op can have several): sprite models 120,508, puts 87,054, CLUT loads put 70,752, runs
+  opened 60,622, lookups 47,389.
+
+So a replay of the clean ops alone is worth ~4 % of `w_grec`. The 67 % ceiling needs a replay of the recorder's
+own work: the state ops and runs it opens (their order against the `grspan` run kept from the op before), the
+CLUT loads put (`on_clut`: the palette cache, `clutbound`, the palette cycle and repeat keys), the lookups (the
+texture cache's use marks) and the sprite models' calls, with the recorder's and GS memory's state put back as the
+op left it. Not built (2026-12-01): see the session's decision.
+
+## `w_nmap`, the frame op and the texture work without the worker (0.0.238 `gsworker=2`, 2026-12-01)
+
+From the logs of the `gsworker=2` run (ms a window, per room; scratchpad scripts over the window lines):
+
+- `w_nmap` (4:4 entrance 13): the map's DIRECT words 46 (CLUT loads 18 of it), payloads 64 (texture lookups 24);
+  ~2,400 records a window at ~20 us. Traverse Town 3:0: 61 + 68.
+- The frame op: the copies for the GPU thread ~30, "the rest" 60-67 (split by `frameparts=1`: run pending).
+- The texture work by GS address (4:4): the map's pages 6,781 CLUT loads (37 ms) and 2,104 lookups (29 ms); the
+  rest (HUD, effects, objects' GS path) 5,293 CLUT loads (24 ms) and 4,583 lookups (97 ms).
+- The lookups' parts: the pages' stamp 3-6 ms, the texture cache's get 40-94 ms (4:4: 69 mean). The cache's
+  answers (`texver=2` line, 4:4, a window): 7,471 lookups, 3,272 stamp hits, 812 version hits, 465 signature hits,
+  **2,350 hashed hits**, 3 decodes. Traverse Town 3:0: 6,405, 2,945, 645, 320, **2,110**, 3. Lookups whose pages'
+  stamp moved (an upload rewrote the same texels) are answered by hashing: the likely bulk of the get's time, and a
+  candidate for an answer kept by the upload's source.
+
+## The frame op's "rest" is the copy check (0.0.238 `frameparts=1`, 2026-12-01)
+
+With the worker on, Wonderland, ms a window: the copy check 58-102 (4:4 74, the boss room 4:1 entrance 2 102), the
+recording queue's put 1, everything else 0. With `snapoff=1` that "check" is the take's GS memory half
+(`kh1_gsmem_snap_changed`, `kh1_gsmem_snap_flush` = `take_flush`: `sig_flush` and `lz_keep_src`) and
+`kh1_gsmem_snap_need`, not `kh1_gsmem_snap_same` alone. The `snapoff=` line in the boss room: 1,607 pages taken a
+window, 512 of 512 pages wanted (so `snapoff` leaves none out), 4,031 of 4,043 uploads into targets' pages read.
+So the frame copy costs the copies (~30) plus this (~70-100) a window.
+
+For VPK 0.0.239: gsmem.c `kh1_gsmem_tf_us` / `kh1_gsmem_tf_n` time the signatures' stores, the waiting blocks and
+`snap_need`, with their counts, on a `the copy check's parts (frameparts=1)` line.
+
+## The copy check's parts (0.0.239 `frameparts=1`, 2026-12-01)
+
+Wonderland, ms a window (2 s), from the `the copy check's parts` line:
+
+| Room | Signatures' stores | Waiting blocks | `snap_need` | Blocks looked at | Takes' flushes |
+|---|---|---|---|---|---|
+| 4:3 | 8 (1,825 blocks) | 33 | 1 | 49,559 | 60 |
+| 4:1 (boss room) | 13 (9,492 blocks) | **65** | 2 | 96,705 | 60 |
+
+The waiting blocks' part is `lz_keep_src`. It stores almost no source block: 2 blocks a window aged out, 0 large
+uploads, ~400 notes. Its work is copying the kept blocks (`kblazy`, `lz_s`) into GS memory at every take. The
+`kblazy` line in 4:1 shows ~65,000 kept blocks left to copy a window and ~33,000 copied, nearly all at the takes.
+That is ~8 MB of 256-byte copies a window. On the same window the GPU thread read 76 blocks of the frame copy
+(`gsreadsrc` line). The 4:1 room's other worker costs: texture lookups 114 ms (the cache's get 56: stamp scan 13,
+signatures 8, versions 7, decodes 7), CLUT loads 72. In 4:1 the GPU thread is the busiest (1,465 ms a window, 795 of
+it the frame's commands); the worker is at 978.
+
+## Kept blocks noted in the frame copy (`kbnote=1`, 2026-12-01)
+
+`kbnote=1` (the default; config `kbnote=`, host `KH1_HOST_KBNOTE`) stops copying the waiting kept blocks at the take:
+
+- `lz_keep_src` leaves a waiting kept block in `lz_list`, once.
+- The take notes its kept bytes as it notes a source's block: `snp_src` points at the `kb_pool` slot, with
+  `snp_psm` = `SNP_RAW`. `snp_decode` copies a raw note's 256 bytes. So `snp_put` and `kh1_gsmem_snap_src_block`
+  read it, and the CT32 / rectangle source readers refuse it, so their callers read the copy through `snp_put`.
+- Pages not wanted (`snapoff`) are left out as for a source's block. `snap_need` also asks for a take when a wanted
+  waiting kept block is not noted at its slot.
+
+Why a note stays good: a `kb_pool` slot is written only by `kb_keep`, after the pool's reset. With a raw note made
+since the last reset (`kbn_any`), `kb_keep` does not reset the pool. It leaves the upload unkept and marks the reset
+pending (`kb_rs_pend`). The next take (`kh1_gsmem_snap_take_into`, when no reader reads the copy) then:
+
+1. copies every raw note into the copy;
+2. copies the waiting kept blocks into GS memory (`lz_all`);
+3. empties the pool.
+
+`take_flush` alone (`kh1_gsmem_snap_flush`, which can run while the GPU thread reads the copy) never resets the pool.
+`kbnote` is on only with `kblazy`, `snapsrc` 1 or 3, `texsrc=1` and `snap2=0`, the same conditions as `lz_keep_src`.
+
+`kbnote=2` is the check mode: each raw note's bytes are hashed when noted and compared when a reader copies them, to
+catch a pool slot written under a note. The Vita prints a `kbnote=` line a window and the host prints one at exit:
+- blocks left waiting past a take's flush;
+- notes made;
+- pool resets waited for a take, and the notes copied in at those;
+- the check's blocks and differences.
+
+When no take comes, the pool's reset must not wait forever:
+- a take that leaves no note at all clears `kbn_any`;
+- `kh1_gsmem_lz_off` (the copy given up) copies the raw notes into the copy and drops a pending reset.
+
+The take's id check (`idchk`) skips a waiting kept block in a copied page: GS memory still holds its old bytes. The
+note loop checks the kept bytes instead.
+
+Tests (2026-12-01):
+- `gsfast_test lz` (small pool) runs the `kblazy` 0 / 1 comparison three times: with `kbnote=1`, `kbnote=2` and
+  `kbnote=0`. Every read of GS memory and of the frame copy is the same. Check mode: 1,112 notes, 330 compared,
+  0 differ, 4 pool resets waited for a take.
+- `gsfast_test`, `id` and `sig` pass.
+- Host route 4:4 (6,000 frames): the 120 `gsq digest` lines are the same with `kbnote=2` and `kbnote=0`. The host
+  route takes no frame copy (`snapoff` line: 0 pages), so the Vita run is what measures the cut.
+
+### On the Vita (0.0.240, Wonderland and Destiny Islands, 2026-12-01)
+
+Averages a window (ms, the worker's frame op), against 0.0.239:
+
+| room | build | the copy check's waiting blocks | the take's copies | pages copied |
+|---|---|---|---|---|
+| Wonderland 4:1 | 0.0.239 | 65 | 44 | 1,668 |
+| Wonderland 4:3 (steady) | 0.0.239 | 43 | ~31 | ~1,260 |
+| Wonderland 4:3 | 0.0.240 | 5 | ~68 | ~1,230 |
+| Wonderland 4:4 / 4:8 / 4:9 | 0.0.240 | 5-7 | 62-73 | 1,200-1,500 |
+| Destiny Islands 1:0 | 0.0.240 | 6.5 | 83 | 1,495 |
+
+- The waiting blocks' part went from 43-65 ms to ~5. Check mode was off; the run shows 0 differences in what it
+  counts, and no picture fault was reported.
+- The take's copies grew by about as much (~31 → ~68 ms in 4:3 at the same page count): the take's loop over the
+  kept blocks (~40,000 noted a window) costs about what their copies did. Net, the worker gained little.
+- 0.0.241: a kept block whose note stands from an earlier take (same slot, page unchanged) is passed over in that
+  loop; and the `frameparts=1` line times the take's two loops (`the take's copy: N ms its pages, N its waiting
+  blocks`) to see what is left there.
+
+## Retiring the worker (`gsworker=2`): where it stands (2026-12-02)
+
+`gsworker=2` (the GS queue's ops on the game thread) gives the same pictures, but on the Vita's 0.0.240 log of
+Destiny Islands (1:0) the worker's own work is ~830 ms a window and the game thread already runs ~1,170 (~1,600 at
+the heavy spot near the player at -1449, -470, -2572, where the GPU thread is at ~1,800). The ops inline would fill
+the game thread. Retiring the worker needs the ops to shrink first; the gain then is core 1, where the recording
+(`recthread=1`: ~509 ms of the GPU thread's ~1,800 at that spot) can go.
+
+The worker's ops on the island (0.0.240, ms a window, `tools/vita/gsops.py`): `w_nmap` 234, the frame op 234 (its
+copies 76, the copy check 29, waiting for the GPU thread ~127), `w_grec` 210, `w_native_dir` 83, `w_ppp_ref` 53,
+`w_load_gen` 45, `w_objtex` 33. `w_nmap`'s parts: the map's DIRECT words 79 (CLUT loads 33), payloads 111 (lookups
+41): ~4,200 DIRECTs and ~4,200 payloads a window, ~19 and ~26 us each.
+
+### `w_nmap`'s census (`nmcensus=1`, measuring, 0.0.241)
+
+dmawalk.c `nmcensus=1` (host `KH1_HOST_NMCENSUS`; off by default) counts the map's texture DIRECTs: repeats of the
+one before, a memo's hits keyed by the record's address, qwords and natgrid's generation (the bytes stay while it
+holds) with their outcome (context 2's TEX0 / CLAMP / TEX1 and the bound palette slot and generation), the CLUT
+loads that stored, the A+D registers written, and the DIRECTs' time in parts (the whole, the TEX0's CLUT load, the
+recorder's CLUT hook inside it).
+
+Host, the island (`di_jump.txt`, 7,000 frames; the 140 digests the same with it on and off):
+
+- 8,250 map DIRECTs, every one 3 qwords: a GIF tag, `TEX0_2` and `CLAMP_2` (registers 07 and 09 only).
+- 8,243 keys seen before, **all 8,243 with the same outcome**: a memo by record is exact on the island.
+- 7,865 reload the CLUT buffer (the groups alternate palettes); 0 repeat the DIRECT before with nothing changed.
+
+So the natmap T3 cut (docs/native-map-renderer.md "The map's textures natively") can key on the record: per group the
+registers' values, the palette slot and the texture slot are known. What it must keep right is the CLUT buffer of
+the GS model (a later `CLD 0` draw or a lookup's `pal_of` reads it): the loads it leaves out are owed to whatever
+reads the buffer next, as `clutlazy` already does for one load. The Vita's `nmcensus=1` line times the parts to say
+how much of the ~19 us a DIRECT that cut can take.
+
+Host timing of the same route (`KH1_HOST_CLOCK=1`, without `GPUQ`, which with the clock hung a run for hours): the
+map's DIRECTs 77 ms in all, 67 of it the TEX0's CLUT load (gsmem.c), 53 of that the recorder's CLUT hook (pipes.c
+`on_clut`: the conversion's copy, `pal_get`, the op put); the GIF words and registers ~10. On the host the cut's
+target is the hook; the Vita's ratios (qemu's are not the A9's) come from its `nmcensus=1` line.
+
+### What a T3 can take exactly (2026-12-02, read against the code)
+
+A map DIRECT on the worker: the GIF tag and two A+D writes (`gif_qword`, `kh1_gs_write`), `set` of `TEX0_2` (the GS
+state's generation moves), `kh1_gsmem_tex0` (the CLUT load: `clut_kept` finds the palette by its blocks' hashes,
+`cluthash`, and the buffer's copy waits, `clutlazy`), and the recorder's hook `on_clut` (the conversion copied out of
+its kept slot, `pal_get` by the conversion's id, the `clutskip` / `clutbound` tests, the `r_clut` op). Its payload then
+makes a new state op (the TEX0 moved) and a texture lookup (a hinted stamp hit) whose tail copies the CLUT entries
+again to check the bound palette.
+
+Leaving the DIRECT out entirely is not exact: the CLUT buffer a later lookup's palette check reads, the recorder's
+state (`oc_*`, `a_pslot`, `lt_*`, the palette cycle's and repeats' keys) and the caches' use marks would all have to be
+replayed (the same wall as `w_grec`'s replay, above). Validating the packet costs about what parsing three qwords
+does, so a GIF skip is not worth it either. Two exact cuts are:
+
+- **`clutpeek=1`** (pipes.c, gsmem.c `kh1_gsmem_clut_peek`; host `KH1_HOST_CLUTPEEK`; 1 the default, 0 off, 2 the check
+  mode): a CLUT load, and a lookup's bound-palette check, ask gsmem.c for its kept answer without the 1 KiB copy; when
+  the conversion's id names a palette slot that still holds it (`pal_known`), that slot is the answer, as `pal_get` /
+  the bound check would give it. The `clutpeek=` line counts them and the check mode's differences.
+- **`tmsmp=1`** (pipes.c, texcache.c; host `KH1_HOST_TMSMP`; 1 the default, 0 every one timed): the CLUT loads' and
+  lookups' always-on timers read the clock for 1 in 8 and count it x8. A clock read is ~0.68 us on the Vita
+  (docs/gpu-thread-0.0.140.md); a lookup took ~8 (prim_state's, tex_lookup's three, texcache.c's paths), a load ~3:
+  on the island (~8,000 lookups and ~11,400 loads a window) ~60 ms a window of the worker. The counts stay exact.
+
+Host, the island (`di_jump.txt`, 7,000 frames, `GSQ_CHECK=50`): `clutpeek=0`, `1` and `2` give the same 140 digests as
+before the change. `clutpeek=1`: 159,220 CLUT loads and 77,833 lookups' palette checks answered by the known slot with
+no copy; `clutpeek=2`: 237,053 compared, 0 different.
+
+### On the Vita (0.0.242, `clutpeek=1 tmsmp=1`, 2026-12-02)
+
+Destiny Islands 1:0 (53 windows, through the heavy spot at -1450, -470, -2570) and Wonderland 4:3 / 4:4, against
+0.0.240 (the island) and 0.0.241 (Wonderland), `tools/vita/gsops.py` and the `w_nmap's parts` line:
+
+| | build | a map DIRECT | its payload | `w_nmap` ms a window |
+|---|---|---|---|---|
+| island 1:0 | 0.0.240 | ~19 us | ~26 us | 234 (~4,200 DIRECTs) |
+| island 1:0 | 0.0.242 | ~13 us | ~21 us | 177 (~5,400 DIRECTs) |
+| Wonderland 4:4 | 0.0.241 | ~22 us | ~46 us | 142 |
+| Wonderland 4:4 | 0.0.242 | ~17 us | ~23 us | 88 |
+
+- `clutpeek=1` on the island: ~7,600 CLUT loads and ~4,600 palette checks a window answered with no copy (4:4:
+  ~6,850 and ~2,500). No picture fault reported.
+- At the island's rates of 0.0.240, 0.0.242's DIRECTs would have cost ~240 ms; they cost ~183: ~55 ms a window.
+- The heavy spot: 46-54 pictures a window, the game ~1,550 ms and the GPU thread ~1,750 (as on 0.0.240); the worker
+  waits ~470 ms a window for the GPU thread. There the worker is not the limit: the GPU thread is, and its recording
+  is what retiring the worker would let move to core 1.
+- `kbnote`'s pass-over of blocks already noted does nothing on the Vita: ~48 of ~40,000 notes a window (the note
+  stands for another slot). The take's copy is its pages: 75 ms a window for ~1,450 pages on the island (54 for
+  ~1,400 in 4:4); its kept-block walk is 15 ms.
+- The worker's work on the island is still ~870 ms a window (`w_grec` 187, the frame op 179 without its waits,
+  `w_nmap` 177, `w_native_dir` 109, `w_ppp_ref` 57, `w_objtex` 49): `gsworker=2` would still fill the game thread.
+
+## The frame copy by blocks (`snapblk=1`, 2026-12-02)
+
+The 0.0.242 island log: the takes copied ~1,450 pages a window (~12 MiB, 75 ms of the worker), while the GPU thread
+read from the copy a few dozen blocks a window (`gsreadsrc` line: 0-1,700 blocks, most windows under 60). Its target
+uploads (~4,000 a window) go by the blocks' ids (`upstamp`: ~90,000 ids taken at the frame copies, the uploads left
+out by an id they already hold), and the pages are those uploads' (`snap_want` stays set once a page is wanted: 400
+pages). A page is dirtied by any store, even of the same bytes (`TOUCHED`, a kept block of the same hash), and copied
+whole.
+
+gsmem.c `snapblk=1` (host `KH1_HOST_SNAPBLK`; 1 the default, 0 whole pages, 2 the check mode): each of the two copies
+keeps, per block, the id (`blk_id`) of the bytes it holds; a take copies a page's block only when its id moved since
+that copy got it. The ids are upstamp's (the same three words: the same 256 bytes, which `idchk` checks), so a block
+left out holds the bytes it would have been given. A block waiting in a source or as a kept block (GS memory's bytes
+there are not its own; the copy notes it) is copied as before and its id forgotten, and so is a block a reader decoded
+into the copy (`snp_put`) or a kept block's note copied in at the pool's reset (`kbn_flush`). Check mode compares each
+block left out with GS memory and copies it when they differ. The watchdog's `snapblk=` line counts the blocks copied
+and left; `frameparts=1`'s "the take's copy: N ms its pages" is the take's time.
+
+Host: the island route (`di_jump.txt`) takes no frame copy on the host (0 pages), so its digests say nothing here.
+`snapoff_test` (random pixel stores over 16 pages, one copy and two, every wanted page compared with GS memory at the
+take) passes with `snapblk` 1, 2 and 0. With 2, 376,779 blocks were left and compared, 0 different (61,066 copied,
+737,398 left in all). A gsmem.c whose take skips a block on a held id without comparing it (the selftest's
+`snapblk-ignores-id` mutant) fails it (13,621 different). `gsfast_test` passes. What the Vita gains is its
+`frameparts=1` "the take's copy: N ms its pages" against 0.0.242's 75 ms a window on the island (54 in 4:4), and the
+`snapblk=` line's blocks copied and left.
+
+### On the Vita (0.0.243) and the waiting blocks (0.0.244)
+
+The 0.0.243 island (1:0, 136 windows): 29.4 fps. The worker's work went from ~870 to ~742 ms a window, and its frame
+op without waits from 179 to 108 ms. The take's pages, though, were still 75 ms for ~1,480 pages: `snapblk=1` copied
+~40,400 blocks a window and left only ~7,000 by their id. The upstamp line says why. All the ids at the frame copies
+are content hashes (~94,000), and no target upload was left out by its id. The images (~10.7 MB a window, 720
+pieces) are bound to their sources (`texsrc`), and the take notes them (~53,600 notes). Their blocks are the ones
+copied: GS memory's bytes there are not theirs, and every reader decodes the note over them first (`SNP_BLOCK`,
+`snp_rect`, `snap_src32` / `src_block`).
+
+0.0.244: a waiting block (in a source or as a kept block) is no longer copied, since the take notes every waiting
+block of a page it takes. In check mode it is copied, and the take counts each one left with no note.
+`gsfast_test` (texsrc uploads read back from the copy): PASS with `snapblk` 0, 1 and 2. With 1, 7,311 waiting
+blocks were not copied; with 2, 0 waiting with no note and 202,746 compared with 0 different. The `snapblk=` line now
+also counts the waiting blocks left to their note.
+
+## 0.0.244: the override and IPA-RA (a crash entering Destiny Islands, 2026-12-02)
+
+0.0.244 stopped with a data abort on the game thread when the island loaded (psp2core, `tools/vita/psp2dmp_threads.py
+--code-off 0x6c000`):
+- The fault: `func_00104eb0` (mapdata.c) read triangle `0x02B230AC`, far past the table. That index is a clock value
+  (~45 s in us).
+- The stack: the field camera (`func_00178468`) → `func_001191c8.constprop.1` (mapcoll.c) → `func_00119128` →
+  `func_00104eb0`.
+- In `func_001191c8` the face id sits in `r0` for `func_00115940(id)`, and the call `func_00119128(id, ...)` after it
+  does not load `r0` again. gcc's IPA-RA (on at -O2 / -O3) knew that the game's own `func_00115940`, in the same file,
+  leaves `r0` alone.
+- `tools/vita/build.py` makes that name weak after the compile, so host/ovr's form takes the call. With `neonprof=1`
+  (config, the profile the renderer B track asked for), that form's timed path (`OVR_DISPATCH`) returns with
+  `r0 = kh1_ovr_now_us()`.
+
+The same can happen with any override that uses a caller-saved register (r0-r3, r12, d0-d7, d16-d31) its game form
+does not: a NEON form, a profiled path. Since then `tools/vita/build.py` (`noipa`) compiles each game file that
+defines a function of the override table with `-fno-ipa-ra`. That is 12 files, one of them a draft: vu0.c,
+mapcoll.c, mdlgs.nostrict.c, mdldraw.nostrict.c, motion.nostrict.c, pppsys.c, pppsys.nostrict.c, pppapi.c,
+script_vm.c, gspkt.nostrict_nofill.c, voice.nofill.c, and the draft of `func_001636d0`. Calls from other files were
+never at risk: the game is not built with LTO.
+
+### On the Vita (0.0.245: snapblk with the waiting blocks, natrb-1/2, natppp-1/2, `-fno-ipa-ra`)
+
+Destiny Islands 1:0 (91 windows of exploring and fights): 29.6 fps; game 1,415, worker 778 and GPU thread 1,386 ms a
+window. `snapblk=1`: ~6,400 blocks a window left by their id and ~34,600 waiting blocks left to their note. The frame
+op without its waits fell from 108 (0.0.243) to 39 ms, and the take's copies from 95 to 38 ms. The worker now waits
+~324 ms a window for the GPU thread, so on the island the GPU thread is the limit. `pppnat=1`: 291,919 native
+packets built and drawn, 0 refused. `rbtex=1`: 258,056 texture sends taken at the call. `rbop=1`: 0 parts, with the
+cause left to the renderer B track. Wonderland (kh1.log): a player NaN at frame 11,737 in 4:8 made the picture black.
+This is the 0.0.237 case of docs/black-after-scenes.md, which predates these changes.
+
+### 0.0.246: `rbop` on the Vita cost the GPU thread (2026-12-03)
+
+0.0.246 added natrb-3, which made `rbop` take effect on the Vita for the first time: 4,821 parts a window put as one
+op. At the island's horizon, (-1550, -472, -2540), 0.0.246 drew 47-50 pictures a window against 55-60 for 0.0.245 at
+the same spot, run again right after. The GPU thread is the limit, and its cost per picture went from ~29.5 to
+~36 ms. Per heavy window, 0.0.245 → 0.0.246:
+
+- the native draws' joins: 153 → 434 ms;
+- `native ops on the gpu thread … other`: 479 → 724 ms;
+- the native-draw recording op: 42 → 67 us a call;
+- the vertex copy: 21 → 63 ms;
+- the worker's wait for the recording: 863 → 1,118 ms.
+
+One op a part breaks the GPU thread's joining of renderer B's draws. `rbop` now defaults to 0 (dmawalk.c), and the
+Vita config has `rbop=0` until renderer B's track fixes it.

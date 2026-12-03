@@ -393,6 +393,7 @@ SNAPOFF_MUT=(
   'stale-not-learnt|/^        kh1_gsmem_snap_stale++;$/{n;s/^        snap_want\[p\] = 1;$/        ;/;}'
   'take-skips-wanted|s/want\[p\] = full || snap_want\[p\];/want[p] = full;/'
   'snapoff0-leaves-out|s/int full = 0, off = kh1_gsmem_snapoff;/int full = 0, off = 1;/'
+  'snapblk-ignores-id|s/if (c\[b\]\[2\] \&\& c\[b\]\[0\] == id\[0\] \&\& c\[b\]\[1\] == id\[1\] \&\& c\[b\]\[2\] == id\[2\])/if (c[b][2])/'
 )
 for m in "${SNAPOFF_MUT[@]}"; do
   sed "${m#*|}" "$ROOT/host/null/gsmem.c" > "$W/gsmem_mut.c"
@@ -620,7 +621,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # the seven builders is made here (never committed)
   python3 -I "$ROOT/tools/host/vu0r_translate.py" "$W/vu0r_tr.c" --root "$ROOT/decomp" > /dev/null
   VU0RN="-std=gnu89 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST -DKH1_VU0R_TR -I$ROOT/include -I$ROOT/host/include -I$ROOT/host/port -I$W"
-  VU0RN_SRC="$ROOT/tests/host/vu0r_native_test.c $ROOT/tests/host/vu0r_native_tr.c $ROOT/host/port/vu0r_fast.c $ROOT/host/port/vu0r_native.c $ROOT/host/port/vu0.c $ROOT/host/port/b3870mesh.c"
+  VU0RN_SRC="$ROOT/tests/host/vu0r_native_test.c $ROOT/tests/host/vu0r_native_tr.c $ROOT/host/port/vu0r_fast.c $ROOT/host/port/vu0r_native.c $ROOT/host/port/vu0.c $ROOT/host/port/b3870mesh.c $ROOT/host/port/pppnat.c"
   gcc -m32 -malign-double -msse2 -mfpmath=sse -O1 $VU0RN -o "$W/vu0r_native_test" $VU0RN_SRC -lm
   later "$W/vu0r_native.log" "$W/vu0r_native_test" "$(quick_n 4000 1000)"
   if arm_ok "vu0r_native_test (ARM)"; then
