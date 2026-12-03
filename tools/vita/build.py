@@ -202,6 +202,28 @@ def assemble_data(asm, out):
     return objs
 
 
+# 2026-12-02 (0.0.244's crash, docs/gs-worker-ops.md "0.0.244: the override and IPA-RA"): a game file that defines a
+# function of the override table is compiled with -fno-ipa-ra.  apply_overrides makes the name weak after the compile,
+# so host/ovr's form takes the calls, but gcc's IPA-RA had already let the same file's callers keep values in the
+# registers the game's own form leaves alone (r0-r3, r12, d0-d7, d16-d31) across the call.  0.0.244: mapcoll.c's
+# func_001191c8 kept the face id in r0 across func_00115940, whose host/ovr form (neonprof=1's timed path) returns with
+# r0 = kh1_ovr_now_us(): the id became a clock value and func_00104eb0 read past the triangles (a data abort)
+OVR_NAMES = None
+
+
+def noipa(path):
+    global OVR_NAMES
+    if OVR_NAMES is None:
+        OVR_NAMES = set(override_table())
+    try:
+        text = open(os.path.join(ROOT, path), errors="replace").read()
+    except OSError:
+        return []
+    # (a definition: at the start of a line, a return type, the name, its parameters, then the body's brace)
+    return ["-fno-ipa-ra"] if any(re.search(r"^[A-Za-z_][\w \t*]*\b%s\s*\([^;{]*\)\s*\{" % re.escape(n), text, re.M)
+                                  for n in OVR_NAMES) else []
+
+
 def compile_game(cc, files, ovl, out):
     calls = {}
     # 2026-11-16 (triage ticket 2, tools/vita/returncheck.py): the game files without -w and with gcc's two warnings of
@@ -220,7 +242,7 @@ def compile_game(cc, files, ovl, out):
             text, calls[path] = ovl_rewrite(p.stdout)
             src = os.path.join(out, path + ".i")
             open(src, "w").write(text)
-        p = subprocess.run([cc] + cflags + census.game_flags(path) + FNPROF + UNIT_OPT.get(path, []) + (UNIT_INC.get(path, []) if path not in ovl else []) + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
+        p = subprocess.run([cc] + cflags + census.game_flags(path) + FNPROF + UNIT_OPT.get(path, []) + (UNIT_INC.get(path, []) if path not in ovl else []) + noipa(path) + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
                            env=dict(os.environ, LC_ALL="C"))
         found.extend(returncheck.hits(p.stderr))
         errs = census.first_error(p.stderr)
