@@ -24,6 +24,7 @@ float asinf(float);
  * acosf / asinf as the EE ran them.  Out of [-1, 1] (or a NaN's bits, which the EE's FPU reads as a large number) they
  * return (x - x) / (x - x), a 0 / 0, which the EE's FPU makes +FLT_MAX (sign of 0 ^ 0); in range they are the libm's
  * (the same fdlibm code) */
+unsigned int kh1_nan_kept[32]; /* (include/platform/math.h PlatKeepf: the camera yaw's stores that would have been NaN) */
 u32 kh1_ee_math_n[2]; /* acosf, asinf calls out of [-1, 1] (the watchdog's eemath line) */
 int kh1_ee_math = 1;   /* config eemath=, host KH1_HOST_EEMATH; 0: the libm's NaN, as before */
 float kh1_ee_acosf(float x) {
@@ -50,6 +51,14 @@ __attribute__((constructor)) static void ee_math_env(void) {
 __attribute__((destructor)) static void ee_math_report(void) {
     printf("kh1-host: eemath=%d: %u acosf and %u asinf calls out of [-1, 1] answered +FLT_MAX (the EE's 0 / 0)\n",
            kh1_ee_math, kh1_ee_math_n[0], kh1_ee_math_n[1]);
+    {
+        unsigned i, n = 0;
+        for (i = 0; i < 32; i++) n += kh1_nan_kept[i];
+        printf("kh1-host: nankeep: %u camera yaw stores kept from a NaN", n);
+        for (i = 0; i < 32; i++)
+            if (kh1_nan_kept[i]) printf(" #%u:%u", i, kh1_nan_kept[i]);
+        printf("\n");
+    }
 }
 #endif
 

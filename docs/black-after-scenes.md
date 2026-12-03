@@ -205,3 +205,16 @@ toward the player) reads that angle.
 
 The yaw's first NaN is still not named; the next run's first `camera's NaN words` line, and whether it recurs with
 `func_00121748` fixed, will say.
+
+## Wonderland, 0.0.249 (2026-12-03): the yaw kept from a NaN
+
+0.0.249 (room 4:8, frame 13,444, the player at (151, 0, 685)): the camera's NaN word was again only `0x362684`. The
+field camera's internal eye and target (D_005758D0 / D_005758E0) were finite in the same dump. With nanwatch putting
+the camera back too, the yaw went NaN again 24-61 frames a window (up to 360 camera words put back a window): one of
+its stores makes a NaN from finite inputs, every few frames.
+
+The EE has no NaN, so a NaN in the yaw is always a port divergence. Every store of the yaw (26 of them, in
+camctl.c, fieldcam.c, fieldcam.nostrict.c and campath.c) now goes through `PlatKeepf(id, old, x)`
+(include/platform/math.h): a NaN keeps the yaw it had and counts `kh1_nan_kept[id]`. The PS2 build keeps the plain
+expression. The watchdog's `nankeep:` line names the stores that were kept, by id, in source order: camctl.c 1-6,
+fieldcam.c 7-24, fieldcam.nostrict.c 25, campath.c 26.
