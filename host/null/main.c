@@ -736,7 +736,7 @@ static void host_clock_report(void) {
                         {
                             extern u32 kh1_ovr_cs_n[2] __attribute__((weak));
                             extern u32 kh1_ovr_ik_plain __attribute__((weak)), kh1_ovr_ik_bones __attribute__((weak));
-                            extern u32 kh1_ovr_ik_n[10] __attribute__((weak));
+                            extern u32 kh1_ovr_ik_n[16] __attribute__((weak));
                             if (kh1_ovr_cs_n)
                                 printf("kh1-host: skeleton: cos / sin memo %u calls, %u misses (libm); ik %u of %u bones "
                                        "plain\n", kh1_ovr_cs_n[0], kh1_ovr_cs_n[1], &kh1_ovr_ik_plain ? kh1_ovr_ik_plain : 0,
@@ -747,6 +747,19 @@ static void host_clock_report(void) {
                                        "func_00163150 %u\n", kh1_ovr_ik_n[0], kh1_ovr_ik_n[1], kh1_ovr_ik_n[2],
                                        kh1_ovr_ik_n[3], kh1_ovr_ik_n[4], kh1_ovr_ik_n[5], kh1_ovr_ik_n[9], kh1_ovr_ik_n[6],
                                        kh1_ovr_ik_n[7], kh1_ovr_ik_n[8]);
+                            {
+                                extern u32 kh1_ovr_mo_ab[6] __attribute__((weak));
+                                if (kh1_ovr_mo_ab && (kh1_ovr_mo_ab[4] || kh1_ovr_mo_ab[5]))
+                                    printf("kh1-host: motion mopf=2 A/B (timed passes, curves and joints): %u us over %u "
+                                           "curves with the prefetch (%u passes), %u us over %u without (%u passes)\n",
+                                           kh1_ovr_mo_ab[0], kh1_ovr_mo_ab[2], kh1_ovr_mo_ab[4], kh1_ovr_mo_ab[1],
+                                           kh1_ovr_mo_ab[3], kh1_ovr_mo_ab[5]);
+                            }
+                            if (kh1_ovr_ik_n && (kh1_ovr_ik_n[14] || kh1_ovr_ik_n[15]))
+                                printf("kh1-host: skeleton ikpf=2 A/B (timed passes): plain bones %u us over %u with the "
+                                       "prefetch (%u passes), %u us over %u without (%u passes)\n", kh1_ovr_ik_n[10],
+                                       kh1_ovr_ik_n[12], kh1_ovr_ik_n[14], kh1_ovr_ik_n[11], kh1_ovr_ik_n[13],
+                                       kh1_ovr_ik_n[15]);
                         }
                     }
                     printf("kh1-host: bowe=%d: owed %u headers, %u programs (%u P10 packets put); %u paid (%u programs "
@@ -2478,6 +2491,12 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_SNAPSRC")) kh1_gsmem_snapsrc = atoi(getenv("KH1_HOST_SNAPSRC")); /* stage 4 part 2: snapsrc= */
         if (getenv("KH1_HOST_KBNOTE")) kh1_gsmem_kbnote = atoi(getenv("KH1_HOST_KBNOTE")); /* 2026-12-01: kbnote= */
         if (getenv("KH1_HOST_SNAPBLK")) kh1_gsmem_snapblk = atoi(getenv("KH1_HOST_SNAPBLK")); /* 2026-12-02: snapblk= */
+        { /* 2026-12-03 (docs/command-triangle.md): trictx=, and an action shown to look at the triangle's drawing */
+            extern int kh1_trictx;
+            extern s32 kh1_tri_force;
+            if (getenv("KH1_HOST_TRICTX")) kh1_trictx = atoi(getenv("KH1_HOST_TRICTX"));
+            if (getenv("KH1_HOST_TRIFORCE")) kh1_tri_force = atoi(getenv("KH1_HOST_TRIFORCE"));
+        }
         if (getenv("KH1_HOST_LDSMALL")) { /* stage 4 finish: config ldsmall= (gsimage.c) */
             extern int kh1_gs_ldsmall;
             kh1_gs_ldsmall = atoi(getenv("KH1_HOST_LDSMALL"));

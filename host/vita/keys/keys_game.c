@@ -13,6 +13,10 @@
  *                             keep the PS2's timing against the voices; and the vblanks over the cap are given to
  *                             the script (a hitch; not a load's stall).  0: the game's drivers as they are.  scenelog=1 prints
  *                             each event's start and end and each voice clip's frame
+ *       trictx=0              2026-12-03 (docs/command-triangle.md): the command menu as the game had it (the 4th
+ *                             entry the context actions, the summons in the magic list); 1, the default: as the HD
+ *                             remaster, the context actions on the triangle (shown above the menu) and the 4th entry
+ *                             the summons, a dash when none is learnt
  *       eemath=0              2026-12-02 (docs/black-after-scenes.md "Wonderland, 0.0.245"): the game's acosf / asinf
  *                             out of [-1, 1] give the libm's NaN (as before); 1, the default: +FLT_MAX, the EE's 0 / 0
  *                             in the SDK's fdlibm (host/port/sdk_host.c; the watchdog's eemath line counts them)
@@ -33,6 +37,7 @@ int kh1_keys_game(char *line, char *v) {
     else if (strcmp(line, "cdasync") == 0) { extern int kh1_cd_async; kh1_cd_async = atoi(v); } /* 2026-11-16: plat_null.c PlatCdRead */
     else if (strcmp(line, "nanwatch") == 0) kh1_nan_watch = atoi(v); /* 2026-11-30 */
     else if (strcmp(line, "eemath") == 0) { extern int kh1_ee_math; kh1_ee_math = atoi(v); } /* 2026-12-02 (sdk_host.c) */
+    else if (strcmp(line, "trictx") == 0) { extern int kh1_trictx; kh1_trictx = atoi(v); } /* 2026-12-03 (cmdmenu) */
     else if (strcmp(line, "scenetime") == 0) kh1_scene_time = atoi(v) != 0; /* 2026-11-15 (host/ovr/scenetime.c) */
     else return 0;
     return 1;
@@ -189,6 +194,21 @@ void kh1_keys_game_log_window(int part) {
                      "a NaN\n", (unsigned)(kh1_ee_math_n[0] - e0[0]), (unsigned)(kh1_ee_math_n[1] - e0[1]));
             e0[0] = kh1_ee_math_n[0];
             e0[1] = kh1_ee_math_n[1];
+        }
+        { /* 2026-12-03 (include/platform/math.h PlatKeepf): the camera yaw's stores kept from a NaN, by store (#id: the
+           * order in docs/black-after-scenes.md "Wonderland, 0.0.249") */
+            extern unsigned int kh1_nan_kept[32];
+            static unsigned int k0[32];
+            char b[400];
+            int len = snprintf(b, sizeof b, "kh1-vita: nankeep: camera yaw stores kept from a NaN:");
+            unsigned i, n = 0;
+            for (i = 0; i < 32; i++)
+                if (kh1_nan_kept[i] != k0[i]) {
+                    len += snprintf(b + len, sizeof b - len, " #%u:%u", i, kh1_nan_kept[i] - k0[i]);
+                    k0[i] = kh1_nan_kept[i];
+                    n++;
+                }
+            if (n) vlog("%s\n", b);
         }
         if (nw_frames) {
             vlog("kh1-vita: nanwatch=%d: %u frames with the player's place a NaN, %u put back (%u camera words)\n",
