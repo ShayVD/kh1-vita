@@ -104,10 +104,15 @@
  *                             screen; 0 the 4:3 picture in black bars, as before (widescreen=N: the same)
  *       fps=1                 the mod menu's FPS counter (host/vita/menu.c), the pictures a second; 0 (the default)
  *                             off
- *       swapox=1              swaps circle and cross (cross confirms); reartouch=0 turns the rear pad's L2 / R2 /
- *                             L3 / R3 off; volume=N the sound's level, 0-100 (all three: the mod menu's, menu.c)
- *       skipscenes=1          START skips an event scene or a script movie (host/port/sceneskip.c; the mod menu's);
- *                             0 (the default) off
+ *       swapox=1              swaps circle and cross for the whole game (cross confirms, the western layout);
+ *                             reartouch=0 turns the rear pad's L2 / R2 / L3 / R3 off; volume=N the sound's level,
+ *                             0-100 (all three: the port menu's, menu.c; docs/port-menu.md)
+ *       scenepause=0          START in a cutscene is the game's; 1 (the default) it pauses the scene and opens the
+ *                             port's "skip / continue" menu (host/port/sceneskip.c, menu.c)
+ *       menuopen=N            how the port menu opens: 3 (the default) a tap at the screen's centre or L + R +
+ *                             START, 1 the tap only, 2 the buttons only
+ *       skipscenes=1          a pad script's START skips an event scene or a script movie at once (the pad routes;
+ *                             host/port/sceneskip.c); 0 (the default) off
  *       strip=1               keeps the status strip (the alive square, the read / frame bars) over a full-screen
  *                             picture; by default it shows there only while no picture is
  *       logkeep=N             #212: the earlier launches' logs kept: at start, before the log opens, kh1.log becomes
@@ -515,16 +520,17 @@ extern int kh1_vita_snd_core_set; /* audio.c: config.txt had a sndcore= line */
 #define snd_core_set kh1_vita_snd_core_set
 static u32 walk_frame_end;
 
+static int menu_which; /* kh1_vita_menu_poll's answer */
 static volatile int awake_paused; /* awake= (below): the mod menu open, the console may sleep there */
 /* the mod menu, the game paused: the GS worker, the recorder and the GPU frame's thread finish their queues
  * first, so the menu's options may change the GS side's parameters and the menu draws the last picture itself */
-static void menu_pause(void) {
+static void menu_pause(int which) {
     kh1_walk_sync(KH1_WALK_SYNC_GS);
     if (gpu_on && kh1_gsq_on) kh1_gsq_sync();
     if (kh1_recq_on) kh1_recq_sync();
     if (kh1_gpuq_on) kh1_gpuq_wait();
     awake_paused = 1; /* awake=: the console may dim and sleep on the menu */
-    kh1_vita_menu_run(kh1_vita_draw);
+    kh1_vita_menu_run(kh1_vita_draw, which); /* 1 the port's menu, 2 the cutscene pause menu */
     awake_paused = 0;
 }
 
@@ -760,8 +766,8 @@ void kh1_host_vblank(void) {
     else if (gpu_on) /* session 136: the frame's GS draws on the GPU */
         gpu_frame(kh1_vita_frame_copied());
     kh1_vita_status(frames, kh1_host_cd_reads);
-    if (kh1_vita_menu_poll()) { /* the mod menu (menu.c): the game waits here until it is closed */
-        menu_pause();
+    if ((menu_which = kh1_vita_menu_poll())) { /* the port's menus (menu.c): the game waits here until closed */
+        menu_pause(menu_which);
         woke = 0; /* the paused time is not made up */
     }
     {
@@ -4172,7 +4178,7 @@ int main(int argc, char **argv) {
         kh1_null_hud_wide(kh1_view_side16);
     }
     kh1_vita_display_mode(wide == 1 || wide == 2 ? wide : 0, strip_always);
-    kh1_vita_menu_init(&wide, &late_wait, &use_native, &strip_always, gpu_on);
+    kh1_vita_menu_init(&wide, &late_wait, &strip_always, gpu_on);
     { extern f32 kh1_render_scale; if (kh1_render_scale != 1.0f) vlog("kh1-vita: rscale=%.2f: the 3D, display and Z-as-colour targets at %.0f%% of the PS2's size\n", (double)kh1_render_scale, (double)(kh1_render_scale * 100.0f)); }
     vlog("kh1-vita: screen: %s\n", wide == 1 ? "16:9, the wide view (wide=1)" : wide == 2 ? "4:3 stretched to 16:9 (wide=2)"
                                                                                : "4:3 in black bars (wide=0)");

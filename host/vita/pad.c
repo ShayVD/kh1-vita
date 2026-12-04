@@ -12,10 +12,13 @@
  * both axes handed to func_00178e10 through PlatCamStick (left / right turns, up / down pitches; rcaminv=1 flips
  * up / down) and kept from the game; rcam=-1 the same with left / right the other way.  rcam=2, the older way:
  * the x past half way sent as R2 (right) or L2 (left), held, never pulsed (each press also steps the lock-on
- * target), the y left as it was.  rcam=0 sends the stick as it is.  The mod menu (menu.c) adds
- * swapox=1 (circle and cross swapped), reartouch=0 (the rear pad's quarters off) and skipscenes=1 (START skips a
- * cutscene: host/port/sceneskip.c), and keeps its own presses from the game.  Not part of the PS2
- * build. */
+ * target), the y left as it was.  rcam=0 sends the stick as it is.  The port menu (menu.c, docs/port-menu.md)
+ * adds swapox=1 (circle and cross swapped for the whole game: its menus and the field read these bits, through
+ * padread's table D_002C5990, so cross does what circle did and the other way round: cross confirms, the western
+ * layout),
+ * reartouch=0 (the rear pad's quarters off), menuopen='s L + R + START (START then kept from the game) and
+ * scenepause=1 (START in a cutscene opens the port's pause menu: host/port/sceneskip.c), and keeps its own presses
+ * from the game.  Not part of the PS2 build. */
 #include <psp2/ctrl.h>
 #include <psp2/touch.h>
 #include "common.h"
@@ -133,7 +136,8 @@ int PlatPadGetButtonProfile(int socket, void *profile) {
     return 4;
 }
 volatile u32 kh1_vita_pad_reads; /* main.c's padlog= */
-void kh1_sceneskip_pad(u8 *data); /* host/port/sceneskip.c: skipscenes=1's START */
+void kh1_sceneskip_pad(u8 *data); /* host/port/sceneskip.c: skipscenes=1's START (a pad script's) */
+void kh1_sceneskip_pad_live(u8 *data, int live); /* the player's START: the cutscene pause menu (scenepause=) */
 int PlatPadRead(int socket, u8 *data) {
     u8 stick[4];
     unsigned int b;
@@ -151,6 +155,8 @@ int PlatPadRead(int socket, u8 *data) {
     free_cam(stick);
     if (kh1_vita_swap_ox && (b & (PAD_CIRCLE | PAD_CROSS)) && (b & (PAD_CIRCLE | PAD_CROSS)) != (PAD_CIRCLE | PAD_CROSS))
         b ^= PAD_CIRCLE | PAD_CROSS; /* swapox=1 (menu.c): cross confirms */
+    if ((kh1_vita_menu_open & 2) && (b & (PAD_L1 | PAD_R1)) == (PAD_L1 | PAD_R1))
+        b &= ~PAD_START; /* menuopen=: L + R + START opens the port menu (menu.c's poll), START is not the game's */
     if (kh1_vita_menu_swallow(b)) { /* the mod menu's own presses, until let go */
         b = 0;
         stick[0] = stick[1] = stick[2] = stick[3] = 128;
@@ -162,7 +168,7 @@ int PlatPadRead(int socket, u8 *data) {
     data[3] = stick[1];
     data[4] = stick[2];
     data[5] = stick[3];
-    kh1_sceneskip_pad(data);
+    kh1_sceneskip_pad_live(data, 1);
     return 6;
 }
 int PlatVibSetActParam(int socket, int psize, u8 *profile, int dsize, void *data) { return 0; }
