@@ -1,36 +1,50 @@
-/* The Vita's mod menu (docs/vita-build.md "The mod menu"): a tap in the middle of the front touch screen pauses
- * the game and opens a list of the port's own options, most of them config.txt's keys, changed live where the
- * port can and written back to ux0:data/kh1/config.txt when the menu closes.  The game never reads the front
- * touch screen (the PS2 had none), so the tap takes nothing from it.
+/* The Vita port's own menu (docs/port-menu.md; before 2026-12-03 "the mod menu", docs/vita-build.md): it pauses the
+ * game and lists the port's options, most of them config.txt's keys, changed live where the port can and written back
+ * to ux0:data/kh1/config.txt when the menu closes.  It opens with a tap in the middle of the front touch screen (the
+ * game never reads it: the PS2 had none) or with L + R + START (menuopen=, the Settings tab).  Three tabs, L / R (or
+ * a tap on a tab's name) from one to the next:
  *
- *   Widescreen          wide=: the 16:9 wide view (1), 4:3 stretched (2), 4:3 in black bars (0); live (the view,
- *                       the HUD's anchors and the present are only parameters: host/port/view.c, plat_null.c)
- *   Right stick camera  rcam=: free (1: left / right and up / down), left / right only (2: as L2 / R2), off (0,
- *                       the PS2's right stick); live (pad.c, fieldcam.c)
- *   Camera up / down    rcaminv=1: the free camera's up / down the other way; live
- *   FPS counter         fps=1: the pictures a second, top right; live
- *   Swap circle / cross swapox=1: the Japanese disc's circle-confirms swapped to cross-confirms; live (pad.c)
- *   Rear touch L2/R2/L3/R3 reartouch=0: the rear pad's quarters off (no presses from the hands holding it); live
- *   Volume              volume=0..100: the sound's output level (audio.c); live
- *   Frame catch-up      latewait=: on (0, frames after a late one run without waiting) or off (1); live
- *   Renderer            renderer=native or gs: needs a restart (its shaders and the recorder are set up at start)
- *   Status strip        strip=1; live
- *   Skip cutscenes      skipscenes=1: START skips an event scene (the game's own skip run) or a script movie
- *                       (host/port/sceneskip.c); off (0) by default; live
- *   Restart / Quit      sceAppMgrLoadExec of the app's own eboot / sceKernelExitProcess (unsaved progress is lost)
+ *   Settings
+ *     Widescreen          wide=: the 16:9 wide view (1), 4:3 stretched (2), 4:3 in black bars (0); live (the view,
+ *                         the HUD's anchors and the present are only parameters: host/port/view.c, plat_null.c)
+ *     FPS counter         fps=1: the pictures a second, top right; live
+ *     Volume              volume=0..100: the sound's output level (audio.c); live
+ *     Frame catch-up      latewait=: on (0, frames after a late one run without waiting) or off (1); live
+ *     Status strip        strip=1; live
+ *     Open this menu      menuopen=: 3 (the default) the centre tap or L + R + START, 1 the tap only, 2 the
+ *                         buttons only; live (pad.c keeps START from the game while L + R are held, when 2 is in)
+ *   Gameplay (the controls)
+ *     Confirm button      swapox=: circle (0, the Japanese disc's layout) or cross (1, the western one); for the
+ *                         whole game, its menus and the field (pad.c swaps the two bits before the game reads them)
+ *                         and this menu; live
+ *     START in cutscenes  scenepause=: 1 (the default) START in an event scene or a script movie pauses it and
+ *                         opens the cutscene pause menu below; 0 START is the game's (its own event pause); live
+ *     Right stick camera  rcam=: free (1: left / right and up / down), left / right only (2: as L2 / R2), off (0,
+ *                         the PS2's right stick); live (pad.c, fieldcam.c)
+ *     Camera up / down    rcaminv=1: the free camera's up / down the other way; live
+ *     Rear touch          reartouch=0: the rear pad's quarters off (no presses from the hands holding it); live
+ *   Debug
+ *     Skip movies         skipmovies=1: every movie (the opening, the title's demo, the endings) ends as it opens,
+ *                         as movies=0's stub does; live, and turned on while a movie plays it ends that one
+ *     Destiny Islands     distart=1 (0.0.46): from the next boot, the game plays itself (main.c di_start) from the
+ *       debug start       title through the Dive into the Destiny Islands room, then hands over the controls
+ *   every tab, at its end: Restart game / Quit game (each asks for a second press: unsaved progress is lost;
+ *     sceAppMgrLoadExec of the app's own eboot / sceKernelExitProcess) and Close.
  *
- * 0.0.45: two tabs, Main (the list above) and Debug, L / R (or a tap on a tab's name) to go from one to the other:
- *   Skip movies         skipmovies=1: every movie (the opening, the title's demo, the endings) ends as it opens, as
- *                       movies=0's stub does, so a new game goes from the title straight to the Dive's first room;
- *                       live, and turned on while a movie plays it ends that one (host/port/movie.c)
- *   Destiny Islands     distart=1 (0.0.46): from the next boot, the game plays itself (main.c di_start) from the title
- *     debug start       through the Dive (sword kept, shield given up) into the Destiny Islands room, then hands over
- *                       the controls; the tab's "Restart game" saves and restarts into it
+ * 2026-12-03: the renderer (renderer=) and the 3D internal resolution (rscale=) are no longer the menu's: config.txt
+ * still takes both, and the menu leaves their lines alone.
  *
- * While it is open the game thread waits here, inside its vblank (main.c), after the GS worker and the GPU
+ * The cutscene pause menu (kh1_vita_menu_run's which 2): START in a scene (host/port/sceneskip.c, scenepause=1)
+ * asks for it; the game, the movie (host/port/movie.c kh1_movie_hold) and the game's sound (audio.c
+ * kh1_vita_snd_hold) are held while two choices stand in the middle of the screen, "skip the scene" (what START's
+ * skip did: sceneskip.c runs it at the next pad read) and "continue" (the cursor's start, as are START and the cancel
+ * button).  pt-BR builds (KH1_LANG_PTBR) say "Pular cena" / "Continuar".
+ *
+ * While a menu is open the game thread waits here, inside its vblank (main.c), after the GS worker and the GPU
  * frame's thread have finished their queues, so the options can change the GS side's parameters and the menu
- * draws the last picture itself.  The sound's threads go on.  Its buttons are kept from the game until all are
- * released.  Touch: a tap on a row changes it (its left third steps back), a tap outside the panel closes it.
+ * draws the last picture itself.  Its buttons are kept from the game until all are released.  The confirm button
+ * (circle, or cross with swapox=1) changes a row or does its action, the other one, START and triangle close.
+ * Touch: a tap on a row changes it (its left third steps back), a tap outside the panel closes it.
  * Not part of the PS2 build. */
 #include <psp2/appmgr.h>
 #include <psp2/ctrl.h>
@@ -57,44 +71,39 @@ unsigned long kh1_host_frame(void);     /* main.c */
 int kh1_vita_fps_osd;         /* config.txt's fps= */
 int kh1_vita_di_start;        /* 0.0.46: config.txt's distart= (main.c di_start) */
 static int di_start_at_boot = -1;
-/* 0.0.62: the Debug tab's 3D internal resolution, config.txt's rscale= (main.c; pipes.c kh1_render_scale: the 3D, display
- * and Z-as-colour targets' size against the PS2's 448 rows), from the next boot: the targets are made at the boot's.
- * 0 keeps the boot's value; SD the PS2's 448 rows (rscale 1), qHD the Vita screen's 544, HD 720 */
-extern f32 kh1_render_scale;
-#define RES_N 4
-static const char *const res_names[RES_N] = { "Current", "SD 448p (PS2)", "qHD 544p (Vita screen)", "HD 720p" };
-static const f32 res_vals[RES_N] = { 0.0f, 1.0f, 544.0f / 448.0f, 720.0f / 448.0f };
-static int res_pick;
-static f32 res_boot = 1.0f;
-static f32 res_scale(void) { return res_pick ? res_vals[res_pick] : res_boot; }
 int kh1_vita_swap_ox;         /* config.txt's swapox= (pad.c) */
 int kh1_vita_rear_touch = 1;  /* config.txt's reartouch= (pad.c) */
-extern int kh1_skip_scenes;   /* config.txt's skipscenes= (host/port/sceneskip.c) */
+int kh1_vita_menu_open = 3;   /* config.txt's menuopen=: 1 the centre tap, 2 L + R + START (pad.c), 3 both */
+extern int kh1_skip_scenes;   /* config.txt's skipscenes= (host/port/sceneskip.c): a pad script's START */
 extern int kh1_skip_guard;    /* config.txt's skipguard= (host/port/sceneskip.c, default 1) */
+extern int kh1_scene_pause;   /* config.txt's scenepause= (host/port/sceneskip.c, default 1) */
+extern volatile int kh1_scene_pause_ask;  /* sceneskip.c: START in a scene asks for the pause menu */
+void kh1_sceneskip_choose(int skip);       /* sceneskip.c: the pause menu's answer */
 volatile u32 kh1_vita_pictures; /* whole pictures made (main.c's GPU frame, display.c's software present) */
 
-static int *p_wide, *p_late, *p_native, *p_strip; /* main.c's own (kh1_vita_menu_init) */
-static int gpu, native_at_start;
-static volatile int open_; /* the menu is up (display.c draws it) */
+static int *p_wide, *p_late, *p_strip; /* main.c's own (kh1_vita_menu_init) */
+static int gpu;
+static volatile int open_; /* 1 the port menu is up, 2 the cutscene pause menu (display.c draws either) */
 static int sel, dirty, swallow;
+static int confirm = -1; /* Restart / Quit pressed once: the next press does it */
 static vita2d_pgf *font;
 
-enum { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_SKIPMOV, I_SKIP, I_DISTART, I_RES,
+enum { I_WIDE, I_FPS, I_VOL, I_PACE, I_STRIP, I_OPEN, I_SWAP, I_SCENE, I_RCAM, I_RINV, I_REAR, I_SKIPMOV, I_DISTART,
        I_RESTART, I_QUIT, I_CLOSE, I_N };
-static const char *const names[I_N] = { "Widescreen", "Right stick camera", "Camera up / down", "FPS counter", "Swap circle / cross",
-                                        "Rear touch as L2 / R2 / L3 / R3", "Volume", "Frame catch-up", "Renderer",
-                                        "Status strip", "Skip movies (CGs)", "Skip cutscenes (START)",
-                                        "Destiny Islands: debug choice scenario", "3D internal resolution", "Restart game",
-                                        "Quit game", "Close" };
+static const char *const names[I_N] = { "Widescreen", "FPS counter", "Volume", "Frame catch-up", "Status strip",
+                                        "Open this menu", "Confirm button", "START in cutscenes", "Right stick camera",
+                                        "Camera up / down", "Rear touch as L2 / R2 / L3 / R3", "Skip movies (CGs)",
+                                        "Destiny Islands: debug choice scenario", "Restart game", "Quit game", "Close" };
 /* an item's value changes with left / right (the rest are actions) */
 #define I_VALUE(i) ((i) < I_RESTART)
 
-/* 0.0.45: the tabs and their rows, L / R between them */
-enum { T_MAIN, T_DEBUG, T_N };
-static const char *const tab_names[T_N] = { "Main", "Debug" };
+/* the tabs and their rows, L / R between them */
+enum { T_SETTINGS, T_GAMEPLAY, T_DEBUG, T_N };
+static const char *const tab_names[T_N] = { "Settings", "Gameplay", "Debug" };
 static const signed char tab_rows[T_N][I_N + 1] = {
-    { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_RESTART, I_QUIT, I_CLOSE, -1 },
-    { I_SKIPMOV, I_SKIP, I_DISTART, I_RES, I_RESTART, I_CLOSE, -1 },
+    { I_WIDE, I_FPS, I_VOL, I_PACE, I_STRIP, I_OPEN, I_RESTART, I_QUIT, I_CLOSE, -1 },
+    { I_SWAP, I_SCENE, I_RCAM, I_RINV, I_REAR, I_RESTART, I_QUIT, I_CLOSE, -1 },
+    { I_SKIPMOV, I_DISTART, I_RESTART, I_QUIT, I_CLOSE, -1 },
 };
 static int tab, tab_sel[T_N];
 static int rows_of(int t) {
@@ -104,32 +113,35 @@ static int rows_of(int t) {
 }
 
 /* config.txt's keys the menu writes (the menu's own and main.c's it changes); widescreen= is wide='s other name */
-static const char *const keys[] = { "wide", "rcam", "rcaminv", "fps", "swapox", "reartouch", "volume", "latewait", "renderer", "strip",
-                                    "skipmovies", "distart", "skipscenes", "rscale" };
+static const char *const keys[] = { "wide", "rcam", "rcaminv", "fps", "swapox", "reartouch", "volume", "latewait", "strip",
+                                    "skipmovies", "distart", "scenepause", "menuopen" };
 #define NKEYS (int)(sizeof keys / sizeof keys[0])
 
-void kh1_vita_menu_init(int *wide, int *late_wait, int *native, int *strip, int gpu_on) {
+void kh1_vita_menu_init(int *wide, int *late_wait, int *strip, int gpu_on) {
     p_wide = wide;
     p_late = late_wait;
-    p_native = native;
     p_strip = strip;
     gpu = gpu_on;
-    native_at_start = *native;
-    res_boot = kh1_render_scale; /* (0.0.62: main.c read rscale= before this) */
     if (kh1_vita_volume != 100) kh1_vita_audio_volume(kh1_vita_volume);
+    kh1_vita_log("kh1-vita: menu: swapox=%d (%s confirms), scenepause=%d, menuopen=%d\n", kh1_vita_swap_ox,
+                 kh1_vita_swap_ox ? "cross" : "circle", kh1_scene_pause, kh1_vita_menu_open);
 }
 
 /* main.c's config(): the menu's own keys; 1 when the key was one */
 int kh1_vita_menu_config(const char *k, const char *v) {
     if (strcmp(k, "fps") == 0) kh1_vita_fps_osd = atoi(v) != 0;
     else if (strcmp(k, "rcaminv") == 0) kh1_vita_rcam_inv = atoi(v);
-    else if (strcmp(k, "swapox") == 0) kh1_vita_swap_ox = atoi(v);
+    else if (strcmp(k, "swapox") == 0) kh1_vita_swap_ox = atoi(v) != 0;
     else if (strcmp(k, "reartouch") == 0) kh1_vita_rear_touch = atoi(v);
     else if (strcmp(k, "skipmovies") == 0) kh1_movie_skipall = atoi(v) != 0;
     else if (strcmp(k, "distart") == 0) kh1_vita_di_start = atoi(v) != 0;
     else if (strcmp(k, "skipscenes") == 0) kh1_skip_scenes = atoi(v) != 0;
     else if (strcmp(k, "skipguard") == 0) kh1_skip_guard = atoi(v) != 0; /* docs/skip-run-stalls.md */
-    else if (strcmp(k, "volume") == 0) {
+    else if (strcmp(k, "scenepause") == 0) kh1_scene_pause = atoi(v) != 0;
+    else if (strcmp(k, "menuopen") == 0) {
+        kh1_vita_menu_open = atoi(v);
+        if (kh1_vita_menu_open < 1 || kh1_vita_menu_open > 3) kh1_vita_menu_open = 3;
+    } else if (strcmp(k, "volume") == 0) {
         kh1_vita_volume = atoi(v);
         if (kh1_vita_volume < 0) kh1_vita_volume = 0;
         if (kh1_vita_volume > 100) kh1_vita_volume = 100;
@@ -147,12 +159,11 @@ static void value_of(int k, char *b, int n) {
     case 5: snprintf(b, n, "%d", kh1_vita_rear_touch); break;
     case 6: snprintf(b, n, "%d", kh1_vita_volume); break;
     case 7: snprintf(b, n, "%d", *p_late); break;
-    case 8: snprintf(b, n, "%s", *p_native ? "native" : "gs"); break;
-    case 9: snprintf(b, n, "%d", *p_strip); break;
-    case 10: snprintf(b, n, "%d", kh1_movie_skipall); break;
-    case 11: snprintf(b, n, "%d", kh1_vita_di_start); break;
-    case 12: snprintf(b, n, "%d", kh1_skip_scenes); break;
-    default: snprintf(b, n, "%.4f", (double)res_scale()); break;
+    case 8: snprintf(b, n, "%d", *p_strip); break;
+    case 9: snprintf(b, n, "%d", kh1_movie_skipall); break;
+    case 10: snprintf(b, n, "%d", kh1_vita_di_start); break;
+    case 11: snprintf(b, n, "%d", kh1_scene_pause); break;
+    default: snprintf(b, n, "%d", kh1_vita_menu_open); break;
     }
 }
 
@@ -207,7 +218,7 @@ static void apply_wide(int w) {
 }
 
 static void change(int i, int dir) {
-    static const int wides[3] = { 1, 2, 0 }, rcams[3] = { 1, 2, 0 };
+    static const int wides[3] = { 1, 2, 0 }, rcams[3] = { 1, 2, 0 }, opens[3] = { 3, 1, 2 };
     int j;
     switch (i) {
     case I_WIDE:
@@ -222,7 +233,19 @@ static void change(int i, int dir) {
         break;
     case I_RINV: kh1_vita_rcam_inv = !kh1_vita_rcam_inv; break;
     case I_FPS: kh1_vita_fps_osd = !kh1_vita_fps_osd; break;
-    case I_SWAP: kh1_vita_swap_ox = !kh1_vita_swap_ox; break;
+    case I_SWAP:
+        kh1_vita_swap_ox = !kh1_vita_swap_ox;
+        kh1_vita_log("kh1-vita: menu: swapox=%d (%s confirms)\n", kh1_vita_swap_ox, kh1_vita_swap_ox ? "cross" : "circle");
+        break;
+    case I_SCENE:
+        kh1_scene_pause = !kh1_scene_pause;
+        kh1_vita_log("kh1-vita: menu: scenepause=%d\n", kh1_scene_pause);
+        break;
+    case I_OPEN:
+        for (j = 0; j < 3 && opens[j] != kh1_vita_menu_open; j++) {}
+        kh1_vita_menu_open = opens[(j + (dir < 0 ? 2 : 1)) % 3];
+        kh1_vita_log("kh1-vita: menu: menuopen=%d\n", kh1_vita_menu_open);
+        break;
     case I_REAR: kh1_vita_rear_touch = !kh1_vita_rear_touch; break;
     case I_VOL:
         kh1_vita_volume += dir < 0 ? -10 : 10;
@@ -231,7 +254,6 @@ static void change(int i, int dir) {
         kh1_vita_audio_volume(kh1_vita_volume);
         break;
     case I_PACE: *p_late = !*p_late; break;
-    case I_REND: *p_native = !*p_native; break;
     case I_STRIP:
         *p_strip = !*p_strip;
         kh1_vita_display_mode(*p_wide, *p_strip);
@@ -244,21 +266,21 @@ static void change(int i, int dir) {
         kh1_movie_skipall = !kh1_movie_skipall;
         kh1_vita_log("kh1-vita: menu: skipmovies=%d\n", kh1_movie_skipall);
         break;
-    case I_RES:
-        res_pick = (res_pick + (dir < 0 ? RES_N - 1 : 1)) % RES_N;
-        kh1_vita_log("kh1-vita: menu: rscale=%.4f (%s, from the next boot)\n", (double)res_scale(), res_names[res_pick]);
-        break;
-    case I_SKIP:
-        kh1_skip_scenes = !kh1_skip_scenes;
-        kh1_vita_log("kh1-vita: menu: skipscenes=%d\n", kh1_skip_scenes);
-        break;
     case I_RESTART:
+        if (confirm != I_RESTART) { /* a second press restarts */
+            confirm = I_RESTART;
+            return;
+        }
         if (dirty) save();
         kh1_vita_log("kh1-vita: menu: restart\n");
         kh1_vita_quit(-1);
         sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL);
         return;
     case I_QUIT:
+        if (confirm != I_QUIT) {
+            confirm = I_QUIT;
+            return;
+        }
         if (dirty) save();
         kh1_vita_log("kh1-vita: menu: quit\n");
         kh1_vita_quit(0);
@@ -276,32 +298,25 @@ static const char *shown_value(int i, char *b, int n) {
              : kh1_vita_rcam == 2 ? "Left / right only" : "Off (PS2 layout)";
     case I_RINV: return kh1_vita_rcam_inv ? "Inverted" : "Normal";
     case I_FPS: return kh1_vita_fps_osd ? "On" : "Off";
-    case I_SWAP: return kh1_vita_swap_ox ? "Cross confirms" : "Circle confirms";
+    case I_SWAP: return kh1_vita_swap_ox ? "Cross (western)" : "Circle (Japanese)";
+    case I_SCENE: return kh1_scene_pause ? "Pause menu (skip / continue)" : "The game's own";
+    case I_OPEN:
+        return kh1_vita_menu_open == 1 ? "Centre touch only" : kh1_vita_menu_open == 2 ? "L + R + START only"
+                                                                                      : "Centre touch or L + R + START";
     case I_REAR: return kh1_vita_rear_touch ? "On" : "Off";
     case I_VOL: snprintf(b, n, "%d%%", kh1_vita_volume); return b;
     case I_PACE: return *p_late ? "Off" : "On";
-    case I_REND:
-        snprintf(b, n, "%s%s", *p_native ? "Native" : "GS path", *p_native != native_at_start ? " (after restart)" : "");
-        return b;
     case I_STRIP: return *p_strip ? "On" : "Off";
     case I_SKIPMOV: return kh1_movie_skipall ? "On" : "Off";
-    case I_SKIP: return kh1_skip_scenes ? "START skips" : "Off";
-    case I_RES:
-        if (!res_pick)
-            snprintf(b, n, "Current: %dp (rscale %.2f)", (int)(448.0f * res_boot + 0.5f), (double)res_boot);
-        else
-            snprintf(b, n, "%s%s", res_names[res_pick], res_scale() != res_boot ? " (after restart)" : "");
-        return b;
     case I_DISTART:
         if (di_start_at_boot < 0) di_start_at_boot = kh1_vita_di_start;
         return kh1_vita_di_start ? kh1_vita_di_start != di_start_at_boot ? "On (after restart)" : "On" : "Off";
     case I_RESTART:
-        return *p_native != native_at_start ? "Applies the renderer"
-               : res_scale() != res_boot ? "Applies the resolution"
-               : di_start_at_boot >= 0 && kh1_vita_di_start != di_start_at_boot ? "Applies the start"
-                                                                                 : "Unsaved progress is lost";
-    case I_QUIT: return "Unsaved progress is lost";
-    default: return "Start / Triangle";
+        if (confirm == I_RESTART) return "Press again to restart";
+        return di_start_at_boot >= 0 && kh1_vita_di_start != di_start_at_boot ? "Applies the start"
+                                                                              : "Unsaved progress is lost";
+    case I_QUIT: return confirm == I_QUIT ? "Press again to quit" : "Unsaved progress is lost";
+    default: return "START / Triangle";
     }
 }
 
@@ -334,10 +349,38 @@ static int tap(int *tx, int *ty) {
     return 1;
 }
 
-/* each vblank (main.c, the game thread): 1 when a tap in the middle of the screen asks for the menu */
+/* the scene pause menu's two choices: skip, continue; its box in the middle of the screen, screen pixels */
+#ifdef KH1_LANG_PTBR
+static const char *const scene_names[2] = { "Pular cena", "Continuar" };
+static const char *const scene_title = "Cena pausada";
+#else
+static const char *const scene_names[2] = { "Skip scene", "Continue" };
+static const char *const scene_title = "Scene paused";
+#endif
+#define SBW 340
+#define SBX ((960 - SBW) / 2)
+#define SBY 172
+#define SROW 52
+#define SRY(i) (SBY + 66 + (i) * SROW)
+#define SBH (SRY(2) - SBY + 14)
+static int scene_sel;
+
+/* each vblank (main.c, the game thread): 1 when a tap in the middle of the screen or L + R + START (menuopen=) asks
+ * for the port menu, 2 when START in a scene asked for the cutscene pause menu (host/port/sceneskip.c) */
 int kh1_vita_menu_poll(void) {
-    int x, y;
-    return tap(&x, &y) && x >= 320 && x < 640 && y >= 136 && y < 408;
+    static int combo_was;
+    SceCtrlData c;
+    int x, y, combo = 0, tapped = tap(&x, &y);
+    if ((kh1_vita_menu_open & 2) && sceCtrlPeekBufferPositive(0, &c, 1) >= 0)
+        combo = (c.buttons & (SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER | SCE_CTRL_START)) ==
+                (SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER | SCE_CTRL_START);
+    if (combo && !combo_was) {
+        combo_was = combo;
+        return 1;
+    }
+    combo_was = combo;
+    if ((kh1_vita_menu_open & 1) && tapped && x >= 320 && x < 640 && y >= 136 && y < 408) return 1;
+    return kh1_scene_pause_ask ? 2 : 0;
 }
 
 /* pad.c: 1 while the game should see no buttons (the menu's own, until every one is let go) */
@@ -346,14 +389,58 @@ int kh1_vita_menu_swallow(unsigned int held) {
     return swallow;
 }
 
-/* the menu, paused in the game's vblank (main.c has emptied the GS side's queues); redraw draws the last picture
- * with the menu over it (display.c) */
-void kh1_vita_menu_run(void (*redraw)(void)) {
+/* the confirm button and the other one: circle and cross, or cross and circle with swapox=1, as the game's */
+static unsigned int ok_button(void) { return kh1_vita_swap_ox ? SCE_CTRL_CROSS : SCE_CTRL_CIRCLE; }
+static unsigned int back_button(void) { return kh1_vita_swap_ox ? SCE_CTRL_CIRCLE : SCE_CTRL_CROSS; }
+
+/* the cutscene pause menu: the game, the movie and the game's sound held; skip or continue */
+static void scene_run(void (*redraw)(void)) {
+    SceCtrlData c;
+    unsigned int old = ~0u;
+    int x, y, skip = -1;
+    kh1_vita_log("kh1-vita: scene pause at frame %lu (%s)\n", kh1_host_frame(), kh1_scene_pause_ask == 1 ? "a movie" : "an event");
+    kh1_movie_hold(1);
+    kh1_vita_snd_hold = 1;
+    scene_sel = 1; /* "continue": a second START or a stray press loses nothing */
+    open_ = 2;
+    while (skip < 0) {
+        unsigned int b, press;
+        if (sceCtrlPeekBufferPositive(0, &c, 1) < 0) c.buttons = 0;
+        b = c.buttons;
+        press = b & ~old;
+        old = b;
+        if (press & (SCE_CTRL_UP | SCE_CTRL_DOWN)) scene_sel ^= 1;
+        if (press & ok_button()) skip = scene_sel == 0;
+        else if (press & (back_button() | SCE_CTRL_START)) skip = 0;
+        if (tap(&x, &y) && x >= SBX && x < SBX + SBW) {
+            int i;
+            for (i = 0; i < 2; i++)
+                if (y >= SRY(i) - 10 && y < SRY(i) + SROW - 14) skip = i == 0;
+        }
+        redraw();
+        sceDisplayWaitVblankStart();
+    }
+    open_ = 0;
+    kh1_sceneskip_choose(skip);
+    kh1_vita_snd_hold = 0;
+    kh1_movie_hold(0);
+    swallow = 1;
+    kh1_vita_log("kh1-vita: scene pause closed: %s\n", skip ? "skip" : "continue");
+}
+
+/* a menu, paused in the game's vblank (main.c has emptied the GS side's queues): which 1 the port menu, 2 the
+ * cutscene pause menu; redraw draws the last picture with the menu over it (display.c) */
+void kh1_vita_menu_run(void (*redraw)(void), int which) {
     SceCtrlData c;
     unsigned int old = ~0u, rep = 0;
     int held_for = 0, x, y;
+    if (which == 2) {
+        scene_run(redraw);
+        return;
+    }
     kh1_vita_log("kh1-vita: menu: open at frame %lu\n", kh1_host_frame());
     open_ = 1;
+    confirm = -1;
     while (open_) {
         unsigned int b, press;
         int nr = rows_of(tab), it;
@@ -368,7 +455,7 @@ void kh1_vita_menu_run(void (*redraw)(void)) {
             held_for = 0;
         }
         old = b;
-        if (press & (SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER)) { /* 0.0.45: the tabs, each keeping its row */
+        if (press & (SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER)) { /* the tabs, each keeping its row */
             tab_sel[tab] = sel;
             tab = (tab + (press & SCE_CTRL_LTRIGGER ? T_N - 1 : 1)) % T_N;
             sel = tab_sel[tab];
@@ -377,10 +464,11 @@ void kh1_vita_menu_run(void (*redraw)(void)) {
         if (press & SCE_CTRL_UP) sel = (sel + nr - 1) % nr;
         if (press & SCE_CTRL_DOWN) sel = (sel + 1) % nr;
         it = tab_rows[tab][sel];
+        if (it != confirm) confirm = -1; /* Restart / Quit's second press must follow the first */
         if (press & SCE_CTRL_LEFT && I_VALUE(it)) change(it, -1);
         if (press & SCE_CTRL_RIGHT && I_VALUE(it)) change(it, 1);
-        if (press & (SCE_CTRL_CIRCLE | SCE_CTRL_CROSS)) change(it, 1);
-        if (press & (SCE_CTRL_START | SCE_CTRL_TRIANGLE)) open_ = 0;
+        if (press & ok_button()) change(it, 1);
+        else if (press & (back_button() | SCE_CTRL_START | SCE_CTRL_TRIANGLE)) open_ = 0;
         if (tap(&x, &y)) {
             int i = (y - RY(0) + 8) / ROW, t;
             if (x < PX || x >= PX + PW || y < TOP || y >= RY(nr) + 8) open_ = 0;
@@ -394,6 +482,7 @@ void kh1_vita_menu_run(void (*redraw)(void)) {
             } else if (y >= RY(0) - 8 && i >= 0 && i < nr) {
                 sel = i;
                 it = tab_rows[tab][i];
+                if (it != confirm) confirm = -1;
                 change(it, x < PX + PW / 3 && I_VALUE(it) ? -1 : 2);
             }
         }
@@ -447,6 +536,21 @@ void kh1_vita_menu_draw(void) {
     }
     if (kh1_vita_fps_osd) fps_osd();
     if (!open_) return;
+    if (open_ == 2) { /* the cutscene pause menu, in the middle of the screen */
+        vita2d_draw_rectangle(0.0f, 0.0f, 960.0f, 544.0f, RGBA8(0, 0, 0, 120));
+        vita2d_draw_rectangle((float)SBX, (float)SBY, (float)SBW, (float)SBH, RGBA8(16, 20, 40, 235));
+        vita2d_draw_rectangle((float)SBX, (float)SBY, (float)SBW, 3.0f, RGBA8(250, 200, 60, 255));
+        t = vita2d_pgf_text_width(font, 1.0f, scene_title);
+        vita2d_pgf_draw_text(font, SBX + (SBW - t) / 2, SBY + 38, RGBA8(250, 210, 90, 255), 1.0f, scene_title);
+        for (i = 0; i < 2; i++) {
+            int w = vita2d_pgf_text_width(font, 1.1f, scene_names[i]), y = SRY(i);
+            if (i == scene_sel)
+                vita2d_draw_rectangle((float)SBX + 16, (float)(y - 10), (float)SBW - 32, (float)SROW - 14, RGBA8(60, 80, 150, 255));
+            vita2d_pgf_draw_text(font, SBX + (SBW - w) / 2, y + 20, i == scene_sel ? RGBA8(255, 225, 120, 255) : RGBA8(235, 235, 245, 255),
+                                 1.1f, scene_names[i]);
+        }
+        return;
+    }
     vita2d_draw_rectangle(0.0f, 0.0f, 960.0f, 544.0f, RGBA8(0, 0, 0, 110));
     vita2d_draw_rectangle((float)PX, (float)TOP, (float)PW, (float)(RY(nr) - TOP + 8), RGBA8(16, 20, 40, 235));
     vita2d_draw_rectangle((float)PX, (float)TOP, (float)PW, 3.0f, RGBA8(250, 200, 60, 255));
