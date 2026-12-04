@@ -1065,6 +1065,14 @@ static void vb_reb_report(void) {
     printf("kh1-host: natvbjcap=%u: joins refused for the draw's size: %u kept lists not materialized, %u move-backs; "
            "natjcext: %u lists materialized (%u KiB), %u runs joined\n", kh1_cmd_natvbjcap, kh1_cmd_natvbjcap_n[0],
            kh1_cmd_natvbjcap_n[1], kh1_cmd_natjcext_lists, kh1_cmd_natjcext_bytes >> 10, kh1_cmd_natjcext_joins);
+    printf("kh1-host: natjcown=%d: %u natjc chunks, %u of them drawn the plain way (%u runs)\n", kh1_cmd_natjcown,
+           kh1_cmd_jcown_n[0], kh1_cmd_jcown_n[1], kh1_cmd_jcown_n[2]);
+    {
+        extern u32 kh1_natmap_bm_n[4] __attribute__((weak));
+        if (kh1_natmap_bm_n)
+            printf("kh1-host: natmapbm: %u cells from their kept plane tests, %u outcomes kept; check mode: %u compared, %u "
+                   "differ\n", kh1_natmap_bm_n[0], kh1_natmap_bm_n[1], kh1_natmap_bm_n[2], kh1_natmap_bm_n[3]);
+    }
     printf("kh1-host: natjcrid=%d: %u map runs found by their id, %u ids kept; check mode: %u compared, %u differ\n",
            kh1_cmd_natjcrid, kh1_cmd_jcrid_n[0], kh1_cmd_jcrid_n[1], kh1_cmd_jcrid_n[2], kh1_cmd_jcrid_n[3]);
     {
@@ -1095,6 +1103,7 @@ static void vb_reb_env(void) {
     if (getenv("KH1_HOST_NATVBREBMAX")) kh1_cmd_natvbrebmax = (u32)atoi(getenv("KH1_HOST_NATVBREBMAX"));
     if (getenv("KH1_HOST_NATVBJCAP")) kh1_cmd_natvbjcap = (u32)atoi(getenv("KH1_HOST_NATVBJCAP"));
     if (getenv("KH1_HOST_NATJCRID")) kh1_cmd_natjcrid = atoi(getenv("KH1_HOST_NATJCRID"));
+    if (getenv("KH1_HOST_NATJCOWN")) kh1_cmd_natjcown = atoi(getenv("KH1_HOST_NATJCOWN"));
     if (getenv("KH1_HOST_NATVBCHECK") || getenv("KH1_HOST_GUMHOME")) atexit(vb_groom_report); /* (#207) */
 #endif
 }
@@ -1288,11 +1297,23 @@ static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
         for (; j < k; j++) o[i + j] = b + t[j];
     }
 }
+/* 2026-12-04 (natra-5, docs/native-renderer-a.md "natjc's chunks drawn whole"; config natjcown=, host KH1_HOST_NATJCOWN;
+ * 1 the default, 0 off): a natjc chunk's first run joined the draw before it (most often by natvbreb's move-back: the
+ * chunk began where its entry lies before the draw's), and then every other run of the chunk was joined one by one
+ * (jc_plain: each run's indices widened into the ring, its matrices put), not drawn from the chunk's kept list.  0.0.256
+ * at the island's horizon: ~1,400 such chunks a window, ~25,000 runs joined, the map form's ops' joins 199 ms of the GPU
+ * thread.  With natjcown the chunk's first run makes a draw of its own, which the kept list then fills: one draw more,
+ * the same triangles in the same order with the same state.  Counted: [0] chunks, [1] of them drawn the plain way (their
+ * first run joined or no draw), [2] runs drawn the plain way */
+int kh1_cmd_natjcown = 1;
+u32 kh1_cmd_jcown_n[3];
+static int jc_own_now; /* (set around a chunk's first run: vb_join joins nothing) */
 static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *xv, const u16 *xi, u32 n,
                    const f32 *mats, u32 nmat, u32 home, u32 cull, u32 skin) {
     KH1Cmd *c;
     KH1BatchKey k;
     const u8 *all = kh1_natvb_mem;
+    if (jc_own_now) return 0;
     u32 mend, gap, b, vs = sk_stride(skin), overlapped = 0, home0 = home, keptjc = 0, back = 0;
     u8 *u;
     u32 *o;
@@ -2217,13 +2238,18 @@ rid_hit:
                 }
             end = j;
             r->in_same = 0;
+            jc_own_now = kh1_cmd_natjcown; /* (natra-5: the chunk's first run a draw of its own) */
             ok = kh1_cmd_native_vbs(r, d, p, (const void *)(unsigned long)q[4], JC_XI(q, pass), cnt, mats, nmat, 0, cull, seq,
                                     skin);
+            jc_own_now = 0;
+            kh1_cmd_jcown_n[0]++;
             if (!ok || r->cur < 0 || (u32)r->cur + 1 != r->ncmd || (cm = &r->cmd[r->cur])->xi32 || cm->xi != JC_XI(q, pass) ||
                 cm->xv != (const KH1GpuVert *)(unsigned long)q[4] || cm->nv != cnt || cm->prims != 1) {
                 /* (no command made, or not a cached draw of its own: the wide view's sampled target): as before */
                 ++*draws;
                 *tris += cnt / 3;
+                kh1_cmd_jcown_n[1]++;
+                kh1_cmd_jcown_n[2] += c[1];
                 if (ridhit) { /* (natra-4: the payload's own records for the plain way, read as before) */
                     u32 j2;
                     for (j2 = 0; j2 < n; j2++) rec[j2] = sp[0] + j2 * 8;

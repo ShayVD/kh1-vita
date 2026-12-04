@@ -2666,6 +2666,28 @@ static int m23_far_pt(const f32 (*cm)[4], f32 x, f32 y, f32 z) {
     f32 cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
     return cw > 0.0f && !(cz <= cw - cw * (1.0f / 4096.0f));
 }
+/* 2026-12-04 (natra-5, natmap.c natmapbm): a number that moves whenever what the map's plane tests read moves
+ * (map23_box_in's grid_cm / grid_sw, map23_pts_in's matrix and row, map23_far_ok's grid_cm, grid_rdy), compared bit for
+ * bit; 0 (no memo) off the grid_once path those tests take */
+u32 kh1_vu1_map23_tgen(void) {
+    static f32 lc[4][4], lsw[4], lpc[4][4], lpsw[4];
+    static int lrdy;
+    static u32 gen;
+    f32 pc[4][4], psw[4];
+    if (!(kh1_vu1_grid_once && grid_rdy > 0)) return 0;
+    if (c2_use(grid_rdy)) nd3_box_mat_of(pc, psw, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])c2_w);
+    else nd3_box_mat(pc, psw);
+    if (!gen || lrdy != grid_rdy || memcmp(lc, grid_cm, sizeof lc) || memcmp(lsw, grid_sw, sizeof lsw) ||
+        memcmp(lpc, pc, sizeof lpc) || memcmp(lpsw, psw, sizeof lpsw)) {
+        lrdy = grid_rdy;
+        memcpy(lc, grid_cm, sizeof lc);
+        memcpy(lsw, grid_sw, sizeof lsw);
+        memcpy(lpc, pc, sizeof lpc);
+        memcpy(lpsw, psw, sizeof lpsw);
+        if (!++gen) gen = 1;
+    }
+    return gen;
+}
 int kh1_vu1_map23_far_ok(const f32 *box, const void *verts, u32 n) {
     const KH1GpuVert *v = (const KH1GpuVert *)verts;
     f32 cm[4][4], sw[4];

@@ -425,9 +425,11 @@ static u32 nm_rid(const u32 (*const *sp)[4], u32 n) {
     kh1_natmap_rid_n[2]++;
     return 0;
 }
+static void bm_reset(void);
 static void gpu_reset(void) {
     u32 r = kh1_natvb_mem ? kh1_natmap_reserve(kh1_natvb_bytes) : 0, p, sz;
     rid_reset();
+    bm_reset(); /* (natra-5: the cells' slots are the next room's) */
     sh_gpu_off = (kh1_natvb_bytes - r + 31) & ~31u;
     kh1_natmap_gpu.gpu_bytes = r ? kh1_natvb_bytes - sh_gpu_off : 0;
     kh1_natmap_gpu.gpu_used = 0;
@@ -1502,6 +1504,22 @@ static u32 m23_cell_get(const u32 *data, u32 qwc, int kind, const f32 *sc) {
     }
     return h;
 }
+/* 2026-12-04 (natra-5, docs/native-renderer-a.md "The plane tests kept"; config natmapbm=, host KH1_HOST_NATMAPBM; 1
+ * the default, 0 off, 2 the check mode): a P2 / P3 cell's plane tests (its box, else each batch's box, vertices and the
+ * far plane: the phases' "bounds", ~76 ms a window of the game thread at the island's horizon on 0.0.256) are a
+ * function of the cell's room data and of what the tests read (vu1.c kh1_vu1_map23_tgen: the matrices and rows, compared
+ * bit for bit, taken once a chain).  While that number stands the outcome is kept by the cell: inside, drawn whole by
+ * C5, or every batch passing (none cut); a cut cell or one walked is tested each time.  The check mode tests every cell
+ * and compares the kept outcome.  Counted: [0] cells from their kept outcome, [1] outcomes kept, [2] compared, [3] differ */
+int kh1_natmap_bm = 1;
+u32 kh1_natmap_bm_n[4];
+static u32 bm_gen[SH_CELLS], bm_g;
+static u8 bm_res[SH_CELLS];
+static u16 bm_nc5[SH_CELLS];
+static int bm_have;
+static void bm_reset(void) { memset(bm_gen, 0, sizeof bm_gen); }
+#pragma weak kh1_vu1_map23_tgen
+u32 kh1_vu1_map23_tgen(void);
 int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, void *ctx,
                       void (*direct)(void *ctx, const u32 *q, u32 n), void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl,
                       u32 *nb, u32 *nd) {
@@ -1557,6 +1575,28 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     if (h == ~0u || sh_tab[h].state != 1 || !sh_tab[h].nstub) goto walk;
     if (sck && sh_tab[h].sgn) { st->scsign++; goto walk; } /* (#153: its colours under this scale not the shader's) */
     ncut = 0;
+    { /* (natra-5, natmapbm: the plane tests' outcome kept by the cell while what they read stands) */
+        u32 bg = 0, c5b0 = kh1_natmap_c5_batches, c5c0 = kh1_natmap_c5_cells;
+        u8 res = 1;
+        int hit = 0;
+        if (kh1_natmap_bm) {
+            if (first || !bm_have) {
+                bm_g = kh1_vu1_map23_tgen ? kh1_vu1_map23_tgen() : 0;
+                bm_have = 1;
+            }
+            bg = bm_g;
+        }
+        if (bg && bm_gen[h] == bg && kh1_natmap_bm == 1) {
+            hit = 1;
+            kh1_natmap_bm_n[0]++;
+            if (bm_res[h] == 2) kh1_natmap_c5_cells++;
+            else if (bm_res[h] == 3) {
+                kh1_natmap_c5_batches += bm_nc5[h];
+                st->bybatch23++;
+                if (tm) kh1_natmap_ph[8] += 4;
+            }
+        }
+        if (!hit) {
     if (!kh1_vu1_map23_box_in(sh_tab[h].box) &&
         !(kh1_natmap_c5 && kh1_vu1_map23_far_ok(sh_tab[h].box, 0, 0) && (kh1_natmap_c5_cells++, 1))) {
         /* the cell's bounds cross a plane: each batch's own (natgrid tests by batch); C5: unless none of it is past the
@@ -1576,8 +1616,22 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
             ncut++;
         }
         if (b < sh_tab[h].nstub) goto walk;
+        res = ncut ? 0 : 3;
         if (!ncut) st->bybatch23++;
         if (tm) kh1_natmap_ph[8] += 4;
+    }
+            if (res == 1 && kh1_natmap_c5_cells != c5c0) res = 2;
+            if (bg && res) {
+                if (kh1_natmap_bm == 2 && bm_gen[h] == bg) { /* (check mode: the kept outcome against this one) */
+                    kh1_natmap_bm_n[2]++;
+                    kh1_natmap_bm_n[3] += bm_res[h] != res || (res == 3 && bm_nc5[h] != kh1_natmap_c5_batches - c5b0);
+                }
+                bm_gen[h] = bg;
+                bm_res[h] = res;
+                bm_nc5[h] = (u16)(kh1_natmap_c5_batches - c5b0);
+                kh1_natmap_bm_n[1]++;
+            }
+        }
     }
     if (tm) {
         u32 t1 = sh_clock();

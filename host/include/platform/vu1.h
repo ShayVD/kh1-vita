@@ -398,5 +398,6 @@ u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n);
  * the run's id (its stubs' list, exact within natmap's room: id | epoch << 16), written with the run's last sequence
  * number into a map form payload's header (ob[1][1], ob[1][3]) for cmdbuf.c's natjc lookup */
 extern u32 kh1_vu1_map_rid;
+u32 kh1_vu1_map23_tgen(void); /* (natra-5: natmap.c natmapbm's key) */
 u32 kh1_vu1_map23_max(void);
 #endif

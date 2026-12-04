@@ -71,6 +71,7 @@ int kh1_keys_natmap(char *line, char *v) {
     else if (strcmp(line, "natsetup") == 0) { extern int kh1_vu1_natsetup; kh1_vu1_natsetup = atoi(v); } /* 2026-11-13, C2 step 2 */
     else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
     else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
+    else if (strcmp(line, "natmapbm") == 0) { extern int kh1_natmap_bm; kh1_natmap_bm = atoi(v); } /* natra-5 */
     else if (strcmp(line, "natmapc5") == 0) kh1_natmap_c5 = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 1c): cut P2 / P3 batches drawn whole, the GPU clipping */
     else if (strcmp(line, "natfar") == 0) kh1_natfar = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 4a): the far meshes from natmap's room */
     else if (strcmp(line, "natfarkey") == 0) { extern int kh1_natfar_key; kh1_natfar_key = atoi(v); } /* #317: key-changed far blocks planned again (natmap.c) */

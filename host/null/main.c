@@ -2726,6 +2726,7 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NATMAPKEY")) { extern int kh1_natmap_keydiag; kh1_natmap_keydiag = atoi(getenv("KH1_HOST_NATMAPKEY")); }
                 if (getenv("KH1_HOST_NATMAPC4")) { extern int kh1_natmap_c4; kh1_natmap_c4 = atoi(getenv("KH1_HOST_NATMAPC4")); }
                 if (getenv("KH1_HOST_NATMAPC5")) { extern int kh1_natmap_c5; kh1_natmap_c5 = atoi(getenv("KH1_HOST_NATMAPC5")); }
+                if (getenv("KH1_HOST_NATMAPBM")) { extern int kh1_natmap_bm; kh1_natmap_bm = atoi(getenv("KH1_HOST_NATMAPBM")); }
                 if (getenv("KH1_HOST_NATMAPCALL")) { extern int kh1_dma_natmapcall; kh1_dma_natmapcall = atoi(getenv("KH1_HOST_NATMAPCALL")); }
                 if (getenv("KH1_HOST_NATFAR")) kh1_natfar = atoi(getenv("KH1_HOST_NATFAR"));
                 if (getenv("KH1_HOST_NATOBJPACK")) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(getenv("KH1_HOST_NATOBJPACK")); }

@@ -295,6 +295,8 @@ extern int kh1_cmd_natvbbulk; /* 2026-11-03: 1 (the default) vb_join reads natvb
  * pipes.c around kh1_cmd_native_jc; config natjcrid= (1 the default, 0 off, 2 the check mode) and its counts */
 extern int kh1_cmd_natjcrid;
 extern u32 kh1_cmd_jc_rid, kh1_cmd_jc_rid_last, kh1_cmd_jcrid_n[4];
+extern int kh1_cmd_natjcown; /* (natra-5, cmdbuf.c: a natjc chunk's first run a draw of its own) */
+extern u32 kh1_cmd_jcown_n[3];
 extern void (*kh1_cmd_mark)(int part); /* 2026-11-03: native()'s parts timed by the caller (cmdbuf.c), 0 none */
 extern int kh1_cmd_tgtclamp;   /* 2026-11-12: a target's texture checked for uploads over the target's columns only (1) */
 extern int kh1_cmd_natjoin;    /* 2026-11-01: 1 (the default) a native run joins the native draw before it (cmdbuf.c

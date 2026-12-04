@@ -170,3 +170,44 @@ runs with the old lookup, 0 differ; the 140 digests (state, memory, the command 
 `tests/port_selftest.sh`: PASS. What it saves on the Vita is the `natra: the map form's ops by part` line's natjc
 lookup, 64-100 ms a window at the horizon on 0.0.255, and some of the draws' parts (the records' lines no longer
 read cold); the clean benchmark is the next VPK without the profiling keys.
+
+## 0.0.256 at the horizon; natra-5: natjc's chunks drawn whole, the plane tests kept
+
+**0.0.256** (no profiling keys), the island's horizon (-1447, -470, -2580), its heaviest windows: 56 pictures, game
+1,760-1,785 ms, GPU thread 1,773-1,786. Both threads are the limit there, and renderer A is a large part of each:
+
+- GPU thread: the map form's ops 7,785 a window, 441 ms; by part: the fold 16, natjc's lookup 86 (natjcrid: 7,578 runs
+  found by their id), **the draws' joins 199**, the batcher and new commands 93, the matrices 17, the rest 40.
+  natvbjoin joined 23,000-25,600 cached runs a window; natvbreb moved 1,160-1,441 draws' bases back.
+- Game thread: grid P3 279 ms (16,320 cells, 21,752 batches), grid P0 115, the far mesh 55 (VU1 12). natmap's phases:
+  P2 / P3 state and key 27, lookup and check 34, **bounds 76** (7,668 of the cells tested batch by batch), hand-over 41;
+  P0 lookups and tests 37, hand-over 70; the payloads' parts: written 130, pool room 33, handed over 42.
+
+**natjcown (`natjcown=`, config; host `KH1_HOST_NATJCOWN`; 1 the default, 0 off).** natjc cuts an op's runs into
+chunks where a run's entry lies before the draw's (natvbrel's rule), each chunk one draw from its kept list. Since
+natvbreb, the chunk's first run can join the draw before it by moving that draw's base back; the chunk is then not
+the kept list's draw, and `jc_plain` joins every other run of it one by one (each run's indices widened into the ring,
+its matrices put). That is the ~1,400 move-backs and the ~25,000 joined runs a window at the horizon. With natjcown the
+chunk's first run makes a draw of its own (vb_join joins nothing for it), which the kept list fills: a draw more a
+chunk, the same triangles in the same order with the same state. The Vita's `natra-5:` line counts the chunks and those
+still drawn the plain way.
+
+**natmapbm (`natmapbm=`, config; host `KH1_HOST_NATMAPBM`; 1 the default, 0 off, 2 the check mode).** A P2 / P3 cell's
+plane tests (its box against the z planes, else each batch's box, then its vertices, then the far plane: C4 / C5) are
+a function of the cell's room data (static between two `gpu_reset`s) and of what the tests read: vu1.c
+`kh1_vu1_map23_tgen` returns a number that moves when map23_box_in's matrix and row, map23_pts_in's, or grid_rdy move,
+compared bit for bit (0 off the `grid_once` path those tests take), taken once a chain. While it stands, the cell's
+outcome (inside; drawn whole by C5; every batch passing, none cut) is kept and replayed with its counts; a cut cell or
+one walked is tested each time. The check mode tests every cell and compares the kept outcome.
+
+Host (the island route, `KH1_HOST_NATVBREB=1` as the Vita, 7,000 frames, `GSQ_CHECK=50`):
+
+| | natjcown=0 natmapbm=0 | natjcown=1 natmapbm=1 (the defaults) | natjcown=0 natmapbm=2 (check) |
+| --- | --- | --- | --- |
+| natjc chunks / drawn the plain way (runs) | 66,293 / 9,967 (174,282) | 66,293 / **0** (0) | 66,293 / 9,967 (174,282) |
+| natvbjoin's joined runs | 174,418 | **136** | 174,418 |
+| natvbreb's move-backs (indices raised) | 9,967 (956,934) | 0 (0) | 9,967 (956,934) |
+| cells from their kept plane tests | 0 | 50,652 (18,640 kept) | 50,652 compared, **0 differ** |
+| 140 digests against natjcown=0 natmapbm=0 | | state, memory, registers the same (the command count is the draws') | the same, the command count too |
+
+So the joins natvbjoin made were nearly all natjc chunks drawn the plain way. `tests/port_selftest.sh`: PASS.
