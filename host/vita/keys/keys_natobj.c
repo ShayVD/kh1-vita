@@ -61,6 +61,12 @@
  *       ikpf=0                natrb-8 (docs/native-rb.md step 5): the skeleton's pass without asking for the next
  *                             bones' rows ahead (host/ovr/ik.c); 1, the default: asked for; 2 the A/B (neonprof=1's
  *                             timed passes alternate, the [RB] skeleton line gives us a plain bone with and without)
+ *       rbmat=0               natrb-11 (docs/native-rb.md): natobj's draws through matdedup's compare and copy of their
+ *                             matrices as before; 1, the default: set without them (vitagl.c); 2 the check (the compare
+ *                             made and counted: the [RB] matrices line's "kept under rbmat=0")
+ *       opsample=1            natrb-11: every op of the GPU thread's submit timed (two clock reads each) as before; 8,
+ *                             the default: one in 8 (pseudo-random), its us x8 in the gpu ops / gpu parts / [RB] sums;
+ *                             0 none (those lines' ms 0); subtime=1 times every op
  *       mopf=0                natrb-9: the same for the motion's own loops (host/ovr/motion.c: the curves' keys and rows,
  *                             the joints); 1, the default; 2 the A/B (the [RB] motion line: us a curve with and without)
  *
@@ -79,6 +85,12 @@ int kh1_keys_natobj(char *line, char *v) {
     else if (strcmp(line, "rbop") == 0) { extern int kh1_dma_rbop; kh1_dma_rbop = atoi(v); } /* 2026-12-02: one op a part */
     else if (strcmp(line, "ikpf") == 0) { extern int kh1_ovr_ikpf; kh1_ovr_ikpf = atoi(v); } /* natrb-8: ik's prefetch */
     else if (strcmp(line, "mopf") == 0) { extern int kh1_ovr_mopf; kh1_ovr_mopf = atoi(v); } /* natrb-9: motion's */
+    else if (strcmp(line, "rbmat") == 0) { extern int kh1_vita_rbmat; kh1_vita_rbmat = atoi(v); } /* natrb-11 */
+    else if (strcmp(line, "opsample") == 0) { /* natrb-11: 0, 1 or a power of two */
+        extern int kh1_vita_opsample;
+        int n = atoi(v);
+        kh1_vita_opsample = n <= 1 ? n : n & (n - 1) ? 8 : n;
+    }
     else if (strcmp(line, "rbtex") == 0) { extern int kh1_dma_rbtex; kh1_dma_rbtex = atoi(v); } /* 2026-12-02: state 2 at the call */
     else if (strcmp(line, "natobjsk") == 0) kh1_natobj_skseen_on = atoi(v); /* 2026-11-25 (#353): the [O4] natobj13 parts table */
     else if (strcmp(line, "natobj") == 0) { /* 2026-11-13: host/port/natobj.c, the objects' shadow mode (O3) */
@@ -162,6 +174,16 @@ void kh1_keys_natobj_log_window(int part) {
                  sb[1][KH1_GXM_SET_REGION]);
             vlog("kh1-vita: [RB] rbop=%d: %u parts put as one GS queue op, %u holds put alone (another op first), %u PATH1 "
                  "marks taken in, %u payloads not natobj's\n", kh1_dma_rbop, o[0], o[1], o[2], o[3]);
+            { /* natrb-11 (docs/native-rb.md): natobj's matrices set without matdedup (vitagl.c kh1_vita_rbm_n) */
+                extern int kh1_vita_rbmat, kh1_vita_opsample;
+                extern volatile u32 kh1_vita_rbm_n[3];
+                static u32 z0[3];
+                u32 z[3];
+                for (j = 0; j < 3; j++) z[j] = kh1_vita_rbm_n[j] - z0[j], z0[j] = kh1_vita_rbm_n[j];
+                vlog("kh1-vita: [RB] rbmat=%d: %u natobj draws' matrices set without matdedup's compare and copy; check: "
+                     "%u compared, %u kept under rbmat=0 (opsample=%d: the submit's ops timed one in %d)\n", kh1_vita_rbmat,
+                     z[0], z[1], z[2], kh1_vita_opsample, kh1_vita_opsample > 1 ? kh1_vita_opsample : 1);
+            }
             { /* natrb-10 (docs/native-rb.md step 3): natobj's texture sets by their way (vitagl.c kh1_vita_rbt_*) */
                 extern volatile u32 kh1_vita_rbt_n[6], kh1_vita_rbt_us[4];
                 static u32 x0[6], y0[4];

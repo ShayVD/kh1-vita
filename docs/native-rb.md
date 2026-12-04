@@ -305,3 +305,42 @@ the parameters. Vita line: `[RB] natobj's texture sets: N ms (n) a cache slot's,
 (n) a target's, N ms (n) nothing bound; n with a palette, n with the parameters set`. With `drawsplit=1` (a packed draw
 in ~8 timed by phase) and `subtime=1` (the submit by step and the texture bind by part) in the same run, the draws' ~29 us
 and the sets' ~19 us split, and the next cut follows.
+
+## natrb-11: the horizon in 0.0.255, and two cuts on the GPU thread
+
+0.0.255 at the island's horizon (config `ikpf=2 mopf=2 drawsplit=1 subtime=1 neonprof=1`): 47-52 pictures a window, the
+GPU thread 1,709-1,848 ms busy; 0.0.247 at the same spot: 56-58 pictures, 1,725-1,791 ms. The GPU thread is as busy, so
+its work a picture grew: 30.5 -> 36 ms. Of that:
+
+- **the profiling**: subtime reads the clock at each submit step, ~150,000 reads a window at the horizon at 678 ns each,
+  **~100-110 ms a window** (~2.1 ms a picture); drawsplit's samples a few ms more; neonprof's are on the game thread;
+- **renderer B's ops per picture are the same** (107 / 111 natobj ops; 5,200-5,600 a window, against ~2,600 on the
+  island's average), and its GPU-thread work a picture (~7.8 ms with the profiling's share in it, 6.1 before) moved by
+  about that share; the other ~3 ms a picture are outside renderer B's lines (the same builds also carry natra-1..3 and
+  the command menu's triangle).
+
+The ikpf / mopf A/B (timed passes, all windows, weighted by bones / curves): ik's plain bone **2,210 against 2,406 ns**
+(island, -8.1 %) and 2,239 against 2,333 (world 11, -4.0 %); motion's curve **1,046 against 1,107 ns** (-5.5 %) and 1,058
+against 1,243 (-14.9 %). Both stay on (the defaults 1).
+
+Renderer B's GPU-thread work at the horizon, a window: its ops recorded ~136 ms (5,600), in the submit its draws ~189 ms,
+its texture sets ~42 (4,500, all a cache slot's with a palette pointer, none setting parameters). drawsplit: a natobj draw
+~27 us in the port's part (matrices the largest step) and ~13 us in vitaGL's call.
+
+natrb-11's two changes (host/vita/vitagl.c, both leaving every GL call's arguments as they were):
+
+- **`opsample=8`** (config `opsample=`; 1 every op as before, 0 none, a power of two otherwise): the submit timed every
+  op with two clock reads for the `gpu ops`, `gpu parts` and `[RB]` lines' sums, ~51,000 ops a window at the horizon,
+  **~69 ms a window**, profiling or not. Now one op in 8 is timed (a pseudo-random pick, as drawsplit's) and its us x8;
+  the counts stay exact. subtime=1 still times every op.
+- **`rbmat=1`** (config `rbmat=`; 0 as before, 2 the check): natobj's draws (its vertex forms) set their matrices without
+  matdedup's compare and its copy into the program's kept matrices (~768 bytes each way a draw, ~5,200 draws a window at
+  the horizon): a part's bones are its own, so the compare finds them the same almost never. The rows set are marked not
+  kept, so no later draw takes stale ones. `rbmat=2` makes the compare (and keeps the copy) and counts what rbmat=0 would
+  have kept: `[RB] rbmat=N: n natobj draws' matrices set without matdedup's compare and copy; check: n compared, n kept
+  under rbmat=0`. If that count is not ~0, rbmat=0.
+
+Checks: both are Vita code (host/vita, not built on the host): arm-vita-eabi-gcc with -Wall, no warnings in the new code;
+the per-op sums are read only by the log lines (main.c's gpu ops / gpu parts lines and keys_natobj.c's [RB] lines).
+On the Vita: the next run without the profiling keys gives the clean count; `rbmat=2` once (any scene with characters)
+for the check line.

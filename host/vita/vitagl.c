@@ -3302,6 +3302,19 @@ u32 kh1_vita_ds_n, kh1_vita_ds_prep_us, kh1_vita_ds_call_us, kh1_vita_ds_kind[3]
  * draw: [0] glUseProgram, [1] pipeline(), [2] stencil(), [3] cull */
 u32 kh1_vita_ds_part[5], kh1_vita_ds_set[4];
 static u32 ds_ctr;
+/* natrb-11 (docs/native-rb.md, config opsample=): the submit's ops timed one in opsample, pseudo-random (as drawsplit's
+ * sample), their us scaled by it for the per-op sums (the gpu ops, gpu parts and [RB] lines): two clock reads an op
+ * (~0.68 us each) were ~69 ms a window at the island's horizon (~51,000 ops).  1 every op (as before), 0 none; a power of
+ * two otherwise (8 the default); subtime=1 times every op (its steps start at the op's time) */
+int kh1_vita_opsample = 8;
+static u32 op_ctr;
+/* natrb-11 (config rbmat=): natobj's draws (its vertex forms) set their matrices without matdedup's compare and copy:
+ * a part's bones are its own, so the compare finds them kept almost never (0.0.255's horizon: ~5,200 natobj draws a
+ * window, ~768 bytes compared and copied each).  1 the default, 0 matdedup for them too, 2 the check: the compare made
+ * and counted, the matrices set all the same.  kh1_vita_rbm_n: [0] natobj draws set this way, [1] the check's
+ * compares, [2] of them the same (kept under rbmat=0) */
+int kh1_vita_rbmat = 1;
+volatile u32 kh1_vita_rbm_n[3];
 /* 2026-11-14 (docs/vita-gpu-draw-submission.md, the precomputed draws' proof of concept): by kind (0 the map: its
  * variants and natjc's kept lists, 1 other native, 2 the vertex ring) the sampled draws' port and call time, and over
  * every draw how many set nothing (program, pipeline, stencil, cull, texture, the 4-float uniforms, the matrices all
@@ -4533,7 +4546,11 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                              c->op==KH1_GXM_BLIT ? 6
                            : c->op==KH1_GXM_DRAW ? 8 : 7;
         Kh1ProfileFlow command_flow=kh1_profile_flow_begin(flow_role);
-        SceUInt64 t = sceKernelGetProcessTimeWide();
+        /* (natrb-11: opsample's choice of the ops timed) */
+        u32 op_scale = kh1_vita_subtime || kh1_vita_opsample == 1 ? 1u
+                       : kh1_vita_opsample > 1 && ((++op_ctr * 2654435761u) >> 16) % (u32)kh1_vita_opsample == 0
+                           ? (u32)kh1_vita_opsample : 0u;
+        SceUInt64 t = op_scale ? sceKernelGetProcessTimeWide() : 0;
         u32 part = 4;
         drew = 0;
         if (c->op != KH1_GXM_DRAW && c->op != KH1_GXM_SET_UNIFORMS && c->op != KH1_GXM_SET_PROGRAMS &&
@@ -5360,7 +5377,14 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     u32 lo = k ? k->mlo : 0, nm = c->nmat > lo ? c->nmat - lo : 0,
                         want = nm >= 32 ? ~0u : ((1u << nm) - 1u) << lo;
                     const f32 *src = (const f32 *)(ub + c->moff);
-                    if (kh1_vita_matdedup && prog->mlast && nm && lo + nm <= KH1_NAT_MATS &&
+                    int rbm = kh1_vita_rbmat && ((vi >= KH1_VERT_LIT && vi < KH1_VERT_MAP) ||
+                                                 (vi >= KH1_VERT_SKIN5 && vi < KH1_VERT_PPP)); /* (natrb-11) */
+                    if (rbm == 1 && kh1_vita_rbmat == 2 && kh1_vita_matdedup && prog->mlast && nm &&
+                        lo + nm <= KH1_NAT_MATS) { /* (rbmat=2: the compare matdedup would make, counted) */
+                        kh1_vita_rbm_n[1]++;
+                        kh1_vita_rbm_n[2] += (prog->mvalid & want) == want && !memcmp(prog->mlast[lo], src, nm * 64u);
+                    }
+                    if (!rbm && kh1_vita_matdedup && prog->mlast && nm && lo + nm <= KH1_NAT_MATS &&
                         (prog->mvalid & want) == want && !memcmp(prog->mlast[lo], src, nm * 64u))
                         kh1_vita_mat_kept++, PC(PC_MAT_KEPT);
                     else {
@@ -5374,7 +5398,11 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         uni_dirty = 1;
                         kh1_vita_mat_set++;
                         PC(PC_MAT_SET);
-                        if (kh1_vita_matdedup && nm && lo + nm <= KH1_NAT_MATS) {
+                        if (rbm) kh1_vita_rbm_n[0]++;
+                        if (rbm && kh1_vita_rbmat == 1) { /* (natrb-11: the rows set without their copy: no longer
+                                                           * known as kept; rbmat=2 keeps the copy for its compare) */
+                            prog->mvalid &= ~want;
+                        } else if (kh1_vita_matdedup && nm && lo + nm <= KH1_NAT_MATS) {
                             if (!prog->mlast)
                                 prog->mlast = (f32 (*)[16])malloc(KH1_NAT_MATS * 64u);
                             if (prog->mlast) {
@@ -5571,8 +5599,20 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
             else
                 ps_pay();
         }
-        {
-            u32 dt = (u32)(sceKernelGetProcessTimeWide() - t);
+        if (!op_scale) { /* (natrb-11: an op not timed: only the counts and the first draw's mark) */
+            if (drew && first_draw) first_draw = 0;
+            if (c->op < KH1_GXM_OPS) kh1_vita_op_n[c->op]++;
+            if (((vi >= KH1_VERT_LIT && vi < KH1_VERT_MAP) || (vi >= KH1_VERT_SKIN5 && vi < KH1_VERT_PPP)) &&
+                c->op < KH1_GXM_OPS) {
+                kh1_vita_rbs_n[c->op]++;
+                if (c->op == KH1_GXM_SET_TEXTURE) {
+                    kh1_vita_rbt_n[bound_texture ? rbt_way : 0]++;
+                    kh1_vita_rbt_n[4] += rbt_pal;
+                    kh1_vita_rbt_n[5] += rbt_par;
+                }
+            }
+        } else {
+            u32 dt = (u32)(sceKernelGetProcessTimeWide() - t) * op_scale;
             kh1_vita_us_part[part] += dt;
             if (drew && first_draw) {
                 kh1_vita_rt_first_us[scene_rt] += dt;
