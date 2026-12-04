@@ -433,6 +433,18 @@ sed 's/^int kh1_skip_guard = 1;/int kh1_skip_guard = 0;/' "$ROOT/host/port/scene
 gcc "${SKIPGUARDCC[@]}" -o "$W/skipguard_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_sgmut.c"
 if "$W/skipguard_mut" > "$W/skipguard_mut.log" 2>&1; then echo "skipguard_test: mutant guard-off not caught" >&2; exit 1; fi
 echo "skipguard_test: the mutant caught (the guard off by default)"
+# 2026-12-03 (host/port/sceneskip.c's kh1_sceneskip_pad_live, config scenepause=, docs/port-menu.md): the player's
+# START in a cutscene asks for the port's pause menu instead of skipping; its "skip" / "continue"; a pad script's
+# skipscenes=1 START still skips at once.  Then against a copy whose live START skips at once (the old way).
+gcc "${SKIPGUARDCC[@]}" -o "$W/scenepause_test" "$ROOT/tests/host/scenepause_test.c" "$ROOT/host/port/sceneskip.c"
+"$W/scenepause_test" > "$W/scenepause.log" 2>&1 || { grep -v '^kh1-skip' "$W/scenepause.log"; exit 1; }
+tail -n 1 "$W/scenepause.log"
+sed 's/^        } else if (!live) {$/        } else if (1) {/' "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_spmut.c"
+[ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_spmut.c" | grep -c '^>')" = 1 ] ||
+  { echo "selftest: scenepause mutant no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+gcc "${SKIPGUARDCC[@]}" -o "$W/scenepause_mut" "$ROOT/tests/host/scenepause_test.c" "$W/sceneskip_spmut.c"
+if "$W/scenepause_mut" > "$W/scenepause_mut.log" 2>&1; then echo "scenepause_test: mutant live-START-skips not caught" >&2; exit 1; fi
+echo "scenepause_test: the mutant caught (a live START skipping at once)"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the

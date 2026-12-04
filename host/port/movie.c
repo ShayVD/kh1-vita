@@ -194,12 +194,28 @@ void kh1_movie_skip_now(void) {
  * frame, as the title's skip does; the script then goes on as after a full play (status 4, then 5).  1 when it
  * took the press */
 unsigned long kh1_host_frame(void);
+int kh1_movie_skippable(void) {
+    return play && movie_n != 3 && movie_n != 5 && !(flags & (F_HOLD | F_ENDED)) && !skip_frames;
+}
 int kh1_movie_skip(void) {
-    if (!play || movie_n == 3 || movie_n == 5 || (flags & (F_HOLD | F_ENDED)) || skip_frames) return 0;
+    if (!kh1_movie_skippable()) return 0;
     printf("kh1-movie: skipped at picture %d (START, skipscenes=1), frame %lu\n", (int)cur, kh1_host_frame());
     skip_frames = 1;
     play->fade(10);
     return 1;
+}
+
+/* 2026-12-03: the cutscene pause menu (the Vita's menu.c, sceneskip.c's scenepause=1) holds the playing movie, its
+ * picture and its sound, while it is up; the game's own pause (F_PAUSE) is left as it is */
+void kh1_movie_hold(int on) {
+    static int held;
+    if (on && play && !held && !(flags & (F_PAUSE | F_HOLD | F_ENDED))) {
+        held = 1;
+        play->pause(1);
+    } else if (!on && held) {
+        held = 0;
+        if (play && !(flags & (F_PAUSE | F_ENDED))) play->pause(0);
+    }
 }
 
 /* entry 5: the title's skip (func_00f27a78) */
