@@ -3311,8 +3311,17 @@ static void nat_rows(const u32 *rows, u32 nq) {
     recorder();
     kh1_recq_put(r_map_rows, &a, 1, rows, nq);
 }
+/* natrb-12 (docs/native-rb.md, config rbcms=, host KH1_HOST_RBCMS; 1 the default, 0 off, 2 the check): natobj's ops (the
+ * lit forms, KH1_NAT_LIT_PROG / _LITP_PROG) read their matrices where the payload holds them in the pool, not from a copy
+ * in nat_cms.  Such an op never stays open past its payload (r_nat_dir: only P0's, P13's and the Gummi's do) and the
+ * payload's pool room is freed after the op is drawn, so the rows cannot move under it.  rbcms=2 still copies them and,
+ * when the op is drawn, compares the pool's rows with the copy.  [0] ops read in place, [1] compared, [2] differing */
+int kh1_pipes_rbcms = 1;
+u32 kh1_pipes_rbcms_n[3];
+static const u32 *cms_at; /* the open op's matrices in the pool (rbcms), else 0: nat_cms */
 static void r_nat_open(const u32 *a, const u32 *d, u32 nqw) {
     (void)a;
+    cms_at = 0;
     memcpy(nat_op[0], d, 32);
     memcpy(nat_cms, d + 8, d[2] * 64);
     cms_gen = 0;
@@ -3324,6 +3333,7 @@ static void r_nat_open(const u32 *a, const u32 *d, u32 nqw) {
 /* a joined P13 run's matrices (argument their first index in the op), after the op's earlier ones */
 static void r_nat_mats(const u32 *a, const u32 *d, u32 nqw) {
     if (a[0] + nqw / 4 > KH1_NAT_MATS) return;
+    cms_at = 0; /* (never set for a P13 op; nat_cms holds its rows) */
     memcpy(nat_cms + a[0] * 16, d, nqw * 16);
     cms_gen = 0;
     nat_op[0][2] = a[0] + nqw / 4;
@@ -3443,8 +3453,13 @@ static void r_nat_dir_end(const u32 *a) {
     if (nat_cnrec && nat_crq + nmat * 4 <= NAT_QW) {
         nat_op[0][1] = nat_cnrec;
         nat_op[0][3] = nat_crq - 2;
-        r_native_op(a, nat_op[0], nat_cms, nat_seg, nat_nseg);
+        if (cms_at && kh1_pipes_rbcms == 2) {
+            kh1_pipes_rbcms_n[1]++;
+            if (memcmp(cms_at, nat_cms, nmat * 64)) kh1_pipes_rbcms_n[2]++;
+        }
+        r_native_op(a, nat_op[0], cms_at ? cms_at : nat_cms, nat_seg, nat_nseg);
     }
+    cms_at = 0;
     nat_nseg = 0;
     if (dir_held) kh1_pool_free(dir_hold);
     dir_held = 0;
@@ -3459,8 +3474,15 @@ static void r_nat_dend(const u32 *a, const u32 *d, u32 nqw) {
     r_nat_dir_end(a);
 }
 static void dir_op_open(const u32 *h, const u32 *mats, u32 nmat) {
+    u32 prog = h[0] & 0xFF;
     memcpy(nat_op[0], h, 32);
-    memcpy(nat_cms, mats, nmat * 64);
+    cms_at = 0;
+    if (kh1_pipes_rbcms && kh1_pipes_nat_inplace && (prog == KH1_NAT_LIT_PROG || prog == KH1_NAT_LITP_PROG) &&
+        mats != gm_rows) {
+        cms_at = mats; /* (natrb-12: read in place) */
+        kh1_pipes_rbcms_n[0]++;
+    }
+    if (!cms_at || kh1_pipes_rbcms == 2) memcpy(nat_cms, mats, nmat * 64);
     cms_gen = mats == gm_rows ? gm_gen : 0;
     nat_crq = 2;
     nat_cnrec = 0;

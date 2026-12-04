@@ -344,3 +344,71 @@ Checks: both are Vita code (host/vita, not built on the host): arm-vita-eabi-gcc
 the per-op sums are read only by the log lines (main.c's gpu ops / gpu parts lines and keys_natobj.c's [RB] lines).
 On the Vita: the next run without the profiling keys gives the clean count; `rbmat=2` once (any scene with characters)
 for the check line.
+
+## natrb-12: the horizon in 0.0.256, and a copy left out on each thread
+
+0.0.256 at the island's horizon, with no profiling keys: 56-60 pictures a window (0.0.247's level again). The game thread
+is busy 1,697-1,785 ms and the GPU thread 1,700-1,786 ms a window, so both now limit. The GS worker waits ~880 ms a window
+for the GPU thread, and the game waits ~100 ms for the GS worker.
+
+Renderer B's share at the horizon, a window:
+
+| Thread | Work | ms | Count | Each |
+| --- | --- | --- | --- | --- |
+| Game | part tasks (all states) | 215 | 22,347 | |
+| Game | natobj's draws (state 4) | 109 | 5,658 | ~19 us |
+| Game | model draws (mdldraw) | 104 | 1,893 | |
+| Game | skeleton: ik's plain bones (0.0.255, profiled) | 215 | 77,789 bones | ~2.4 us |
+| Game | motion without ik (0.0.255) | ~125 | 68,834 curves | |
+| GPU | natobj ops recorded | 164 | 5,978 | ~27 us |
+| GPU | natobj draws in the submit | 144 | 6,080 | ~24 us |
+
+The host's island route (x86, KH1_HOST_CLOCK, temporary timers, the clock's own ~230 ns a read taken out) splits a natobj
+draw on the game thread, ~5 us there:
+
+- kh1_vu1_obj_draw ~1.8 us (the payload copied into the pool, the hand-over);
+- the part's lookup and checks ~1.3 us;
+- the payload's build ~0.9 us;
+- the later bone groups ~0.45 us.
+
+The GPU thread's recording of a natobj op splits the same way: no single step leads.
+
+- The batcher and the new command take ~2.6 us on the host, spread over the target lookup, the state record, the key
+  and the open.
+- The fold is the largest step on the host (its C form; on the Vita it is NEON).
+
+None of these is one hot spot: the time is in many touches of memory a part. natobj's runs cannot be joined either.
+Each part's matrices sit at home 0, so a run joins only when its bones are the draw before's, and a CLUT command comes
+before 4,765 of 5,978 runs.
+
+natrb-12 takes out one copy of the part's matrices on each thread. Every byte drawn is the same.
+
+- **`rbpay=1`** (config `rbpay=`, host `KH1_HOST_RBPAY`; 0 as before, 2 the check): natobj's payload is written where
+  it is handed over from, the GS queue pool's room (vu1.c `kh1_vu1_obj_room`). Before, it was built in `no_pay` and
+  copied there, ~0.8-2 KiB a part each way.
+  - The first bone group's GS flush (`kh1_dma_send_skipped` phase 0, which may run the DMAC's handlers) now comes
+    before the room is taken.
+  - A part with no program (num < 0) still builds in `no_pay`, where natobj_test reads it.
+  - `rbpay=2` builds both and compares them.
+- **`rbcms=1`** (config `rbcms=`, host `KH1_HOST_RBCMS`; 0 as before, 2 the check): the GPU thread's natobj ops (the
+  lit forms) read their matrices where the payload holds them in the pool (pipes.c `cms_at`). Before, they were copied
+  into `nat_cms` first.
+  - Such an op never stays open past its payload, and the payload's room is freed only after the op is drawn.
+  - `rbcms=2` still copies the matrices and compares them when the op is drawn.
+
+Vita line: `[RB] rbpay=N: n natobj payloads written in the pool's room (no copy); check: n compared, n differ; rbcms=N: n
+natobj ops' matrices read in place; check: n compared, n differ`.
+
+Checks on the host:
+
+- **Island route** (140 GS digests): the same with both off, on and in the check mode.
+- **Check mode**: 58,505 payloads and 58,711 ops compared, 0 differing.
+- **Timing**, two runs of each with KH1_HOST_CLOCK (the `natrb-12: natobj draws` exit line):
+  - natobj's draws on the game thread: 216 / 218 ms off, 200 / 207 ms on (~-6 %);
+  - the recording's assembly of natobj's ops: 76 / 78 ms off, 55 / 57 ms on (~-27 %);
+  - the rest of the recording: unchanged within noise.
+- **Vita**: both files checked with arm-vita-eabi-gcc -Wall, no warnings in the new code.
+
+Expected on the Vita at the horizon: a few ms to ~10 ms a window on each thread. That is a small cut. The larger costs
+(the ~19 us a natobj draw on the game thread, ik's plain bone, the vitaGL draw) are memory-bound spread work that a copy
+less does not remove.

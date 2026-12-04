@@ -727,6 +727,24 @@ static void host_clock_report(void) {
                                        "another command, %u another reason\n", kh1_cmd_rbj_n[0], kh1_cmd_rbj_n[1],
                                        kh1_cmd_rbj_n[5], kh1_cmd_rbj_n[6], kh1_cmd_rbj_n[2], kh1_cmd_rbj_n[3], kh1_cmd_rbj_n[4]);
                         }
+                        { /* natrb-12 */
+                            extern int kh1_natobj_rbpay, kh1_pipes_rbcms;
+                            extern u32 kh1_natobj_rbpay_n[3], kh1_pipes_rbcms_n[3];
+                            printf("kh1-host: natrb-12: rbpay=%d: %u natobj payloads written in the pool's room; check %u "
+                                   "compared, %u differ; rbcms=%d: %u natobj ops' matrices read in place; check %u compared, "
+                                   "%u differ\n", kh1_natobj_rbpay, kh1_natobj_rbpay_n[0], kh1_natobj_rbpay_n[1],
+                                   kh1_natobj_rbpay_n[2], kh1_pipes_rbcms, kh1_pipes_rbcms_n[0], kh1_pipes_rbcms_n[1],
+                                   kh1_pipes_rbcms_n[2]);
+                            { /* (KH1_HOST_CLOCK=1: rbprof's natobj draws on the game thread, natobj's ops recorded) */
+                                extern volatile u32 kh1_pipes_rbn_us[7];
+                                extern u32 kh1_pipes_rbr_n, kh1_pipes_rbr_us;
+                                printf("kh1-host: natrb-12: natobj draws %u ms (%u, 1 in 8 timed); natobj ops recorded %u ms "
+                                       "(%u): assembly %u, fold %u, joins %u, batcher %u, ring %u\n",
+                                       kh1_rbp_us[KH1_RBP_DRAW] / 1000, kh1_rbp_n[KH1_RBP_DRAW], kh1_pipes_rbr_us / 1000,
+                                       kh1_pipes_rbr_n, kh1_pipes_rbn_us[3] / 1000, kh1_pipes_rbn_us[0] / 1000,
+                                       kh1_pipes_rbn_us[4] / 1000, kh1_pipes_rbn_us[5] / 1000, kh1_pipes_rbn_us[6] / 1000);
+                            }
+                        }
                         {
                             extern u32 kh1_pipes_idle_n[2] __attribute__((weak));
                             if (kh1_pipes_idle_n)
@@ -2780,6 +2798,8 @@ int main(int argc, char **argv) {
             extern int kh1_dma_rbop;
             kh1_dma_rbop = atoi(getenv("KH1_HOST_RBOP"));
         }
+        if (getenv("KH1_HOST_RBPAY")) { extern int kh1_natobj_rbpay; kh1_natobj_rbpay = atoi(getenv("KH1_HOST_RBPAY")); } /* natrb-12 */
+        if (getenv("KH1_HOST_RBCMS")) { extern int kh1_pipes_rbcms; kh1_pipes_rbcms = atoi(getenv("KH1_HOST_RBCMS")); } /* natrb-12 */
         if (getenv("KH1_HOST_RBOPPUB")) { /* natrb-5: 0 leaves out rbop's publish a part (0.0.246's way), to measure */
             extern int kh1_dma_rbop_pub;
             kh1_dma_rbop_pub = atoi(getenv("KH1_HOST_RBOPPUB"));

@@ -67,6 +67,11 @@
  *       opsample=1            natrb-11: every op of the GPU thread's submit timed (two clock reads each) as before; 8,
  *                             the default: one in 8 (pseudo-random), its us x8 in the gpu ops / gpu parts / [RB] sums;
  *                             0 none (those lines' ms 0); subtime=1 times every op
+ *       rbpay=0               natrb-12 (docs/native-rb.md): natobj's payload built in no_pay and copied into the GS
+ *                             queue's pool as before; 1, the default: written in the pool's room (natobj.c / vu1.c);
+ *                             2 the check (both built, compared: the [RB] payload line)
+ *       rbcms=0               natrb-12: natobj's ops' matrices copied into the GPU thread's op as before; 1, the
+ *                             default: read where the payload holds them (pipes.c); 2 the check (copied, compared)
  *       mopf=0                natrb-9: the same for the motion's own loops (host/ovr/motion.c: the curves' keys and rows,
  *                             the joints); 1, the default; 2 the A/B (the [RB] motion line: us a curve with and without)
  *
@@ -86,6 +91,8 @@ int kh1_keys_natobj(char *line, char *v) {
     else if (strcmp(line, "ikpf") == 0) { extern int kh1_ovr_ikpf; kh1_ovr_ikpf = atoi(v); } /* natrb-8: ik's prefetch */
     else if (strcmp(line, "mopf") == 0) { extern int kh1_ovr_mopf; kh1_ovr_mopf = atoi(v); } /* natrb-9: motion's */
     else if (strcmp(line, "rbmat") == 0) { extern int kh1_vita_rbmat; kh1_vita_rbmat = atoi(v); } /* natrb-11 */
+    else if (strcmp(line, "rbpay") == 0) { extern int kh1_natobj_rbpay; kh1_natobj_rbpay = atoi(v); } /* natrb-12 */
+    else if (strcmp(line, "rbcms") == 0) { extern int kh1_pipes_rbcms; kh1_pipes_rbcms = atoi(v); } /* natrb-12 */
     else if (strcmp(line, "opsample") == 0) { /* natrb-11: 0, 1 or a power of two */
         extern int kh1_vita_opsample;
         int n = atoi(v);
@@ -183,6 +190,19 @@ void kh1_keys_natobj_log_window(int part) {
                 vlog("kh1-vita: [RB] rbmat=%d: %u natobj draws' matrices set without matdedup's compare and copy; check: "
                      "%u compared, %u kept under rbmat=0 (opsample=%d: the submit's ops timed one in %d)\n", kh1_vita_rbmat,
                      z[0], z[1], z[2], kh1_vita_opsample, kh1_vita_opsample > 1 ? kh1_vita_opsample : 1);
+            }
+            { /* natrb-12 (docs/native-rb.md): natobj's payloads built in the pool's room, its ops' matrices read in place */
+                extern int kh1_natobj_rbpay, kh1_pipes_rbcms;
+                extern u32 kh1_natobj_rbpay_n[3], kh1_pipes_rbcms_n[3];
+                static u32 a0[3], b0[3];
+                u32 a[3], b[3];
+                for (j = 0; j < 3; j++) {
+                    a[j] = kh1_natobj_rbpay_n[j] - a0[j], a0[j] = kh1_natobj_rbpay_n[j];
+                    b[j] = kh1_pipes_rbcms_n[j] - b0[j], b0[j] = kh1_pipes_rbcms_n[j];
+                }
+                vlog("kh1-vita: [RB] rbpay=%d: %u natobj payloads written in the pool's room (no copy); check: %u compared, "
+                     "%u differ; rbcms=%d: %u natobj ops' matrices read in place; check: %u compared, %u differ\n",
+                     kh1_natobj_rbpay, a[0], a[1], a[2], kh1_pipes_rbcms, b[0], b[1], b[2]);
             }
             { /* natrb-10 (docs/native-rb.md step 3): natobj's texture sets by their way (vitagl.c kh1_vita_rbt_*) */
                 extern volatile u32 kh1_vita_rbt_n[6], kh1_vita_rbt_us[4];

@@ -3984,11 +3984,25 @@ void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) {
     }
     bd_key(num, rgba, f, fl);
 }
+/* natrb-12 (docs/native-rb.md, natobj.c rbpay): the room the next payload is handed over from (nd_out's: the pool's, or
+ * nd_buf), for natobj to build its payload in place.  kh1_vu1_obj_draw / _more given that room as pay take it as written
+ * (no copy); any other pay is copied into a room of their own, as before */
+static u32 (*ob_room)[4];
+u32 (*kh1_vu1_obj_room(void))[4] { return ob_room = nd_out(); }
+static u32 (*ob_out(u32 (*pay)[4], u32 nqw))[4] {
+    u32 (*ob)[4];
+    if (ob_room && pay == ob_room) ob = pay; /* (built there: nd_out's room and nd_pooled are this payload's) */
+    else {
+        ob = nd_out();
+        memcpy(ob, pay, nqw * 16);
+    }
+    ob_room = 0;
+    return ob;
+}
 void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub) {
     u32 (*ob)[4], i, seq;
     if (nqw > ND_QW) return;
-    ob = nd_out();
-    memcpy(ob, pay, nqw * 16);
+    ob = ob_out(pay, nqw);
     for (i = 0; i < nstub; i++) {
         seq = ++kh1_natvb_seq;
         if (!seq) seq = ++kh1_natvb_seq;
@@ -4024,8 +4038,7 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
             }
         ob_lastw = lastw;
         ob_ntops = 0; /* (P13's tops: known when paid, kh1_vu1_b_paid) */
-        ob = nd_out();
-        memcpy(ob, pay, nqw * 16);
+        ob = ob_out(pay, nqw);
         for (i = 0; i < nstub; i++) {
             seq = ++kh1_natvb_seq;
             if (!seq) seq = ++kh1_natvb_seq;
@@ -4062,8 +4075,7 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
     ob_ntops = npk;
     for (k = 0; k < 3; k++)
         if (slotm[k]) memcpy(vf[sbase[k]], slotm[k], 64);
-    ob = nd_out();
-    memcpy(ob, pay, nqw * 16);
+    ob = ob_out(pay, nqw);
     for (i = 0; i < nstub; i++) {
         seq = ++kh1_natvb_seq;
         if (!seq) seq = ++kh1_natvb_seq;
