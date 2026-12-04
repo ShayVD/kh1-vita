@@ -122,6 +122,9 @@
  *       natvbreb=0            2026-11-20 (#214): a cached run whose entry is before the joined draw's first one is a draw
  *                             of its own (as before); 1, the default: it joins when the draw still spans fewer than
  *                             65536 vertices, the draw's base moved back to its entry (cmdbuf.c vb_join)
+ *       natjcrid=0            2026-12-03 (natra-4, docs/native-renderer-a.md): natjc finds a map run's kept list by
+ *                             hashing and comparing its records as before; 1, the default: by the run's id from
+ *                             natmap.c, no record read; 2 the check mode (cmdbuf.c; the `natjcrid=` line)
  *       natvbjcap=N           2026-12-03 (natra, docs/native-renderer-a.md): a join that would copy a natjc kept list or
  *                             raise a draw's indices is refused when the draw already holds more than N indices (512
  *                             the default; 0 no cap; cmdbuf.c; the `natvbjcap=` line)
@@ -419,6 +422,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "zstore") == 0) { extern int kh1_gs_zstore; kh1_gs_zstore = atoi(v); } /* 2026-11-13 (gsimage.c) */
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbreb") == 0) kh1_cmd_natvbreb = atoi(v); /* 2026-11-20 (#214), cmdbuf.c vb_join */
+    else if (strcmp(line, "natjcrid") == 0) { extern int kh1_cmd_natjcrid; kh1_cmd_natjcrid = atoi(v); } /* natra-4 */
     else if (strcmp(line, "natvbjcap") == 0) { extern u32 kh1_cmd_natvbjcap; kh1_cmd_natvbjcap = (u32)strtoul(v, 0, 0); } /* natra */
     else if (strcmp(line, "natvbrebmax") == 0) { extern u32 kh1_cmd_natvbrebmax; kh1_cmd_natvbrebmax = (u32)strtoul(v, 0, 0); } /* #233 */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
@@ -583,6 +587,18 @@ void kh1_keys_gs_log_window(int part) {
                 vlog("kh1-vita: natvbjcap=%u: joins refused for the draw's size: %u kept lists not materialized, %u "
                      "move-backs\n", kh1_cmd_natvbjcap, kh1_cmd_natvbjcap_n[0] - j0[0], kh1_cmd_natvbjcap_n[1] - j0[1]);
                 memcpy(j0, kh1_cmd_natvbjcap_n, sizeof j0);
+            }
+            { /* natra-4 (natjcrid, cmdbuf.c; natmap.c's run ids) */
+                extern int kh1_cmd_natjcrid;
+                extern u32 kh1_cmd_jcrid_n[4], kh1_natmap_rid_n[3];
+                static u32 q0[4], m0[3];
+                vlog("kh1-vita: natjcrid=%d: %u map runs found by their id, %u ids kept; check mode: %u compared, %u "
+                     "differ; natmap's run ids: %u seen before, %u new, %u not given (table full)\n", kh1_cmd_natjcrid,
+                     kh1_cmd_jcrid_n[0] - q0[0], kh1_cmd_jcrid_n[1] - q0[1], kh1_cmd_jcrid_n[2] - q0[2],
+                     kh1_cmd_jcrid_n[3] - q0[3], kh1_natmap_rid_n[0] - m0[0], kh1_natmap_rid_n[1] - m0[1],
+                     kh1_natmap_rid_n[2] - m0[2]);
+                memcpy(q0, kh1_cmd_jcrid_n, sizeof q0);
+                memcpy(m0, kh1_natmap_rid_n, sizeof m0);
             }
             rb0 = kh1_cmd_natvb_reb;
             ri0 = kh1_cmd_natvb_reb_idx;

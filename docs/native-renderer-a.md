@@ -125,3 +125,48 @@ alone, and cmdbuf.c marks the end of natjc's lookup (part 1, which natjc's path 
 triangles), so the Vita line `natra: the map form's ops by part` gives the matrices' fold, natjc's lookup, the draws'
 joins, the batcher and new commands, the matrices into the ring and the rest. In the `recording's native draws` line
 natjc's lookups now count as "the triangles' listing" (they were in "the joins").
+
+## 0.0.255 at the horizon, and natjc by the run's id (`natjcrid=1`, natra-4)
+
+**The horizon on 0.0.255** (-1482, -471, -2528; 10 windows; config with `ikpf=2 mopf=2 drawsplit=1 subtime=1
+neonprof=1`) against 0.0.247 at the same spot (-1553, -470, -2614), a window:
+
+| | 0.0.247 | 0.0.255 |
+| --- | --- | --- |
+| pictures | 56-58 | 47-51 |
+| GPU thread run | 1,707-1,791 | 1,709-1,848 |
+| its recording | 883-948 | 765-826 |
+| its submit | 1,056-1,120 | 1,178-1,207 |
+| native draws (vgldirect) | 15,716-16,686 | 13,532-14,728 |
+| submit's `texture` ops | 51 ms | 128-138 ms |
+| natvbjcap=512 refusals | (none: not in) | 0 lists, 47-52 move-backs |
+
+The recording fell and so did the draws; the submit rose ~110 ms, its texture ops alone ~80 ms: `subtime=1` times
+each submit op's parts (clock reads on the GPU thread) and `drawsplit=1` splits the draws' time. natvbjcap refused
+~50 joins a window (50 more draws of ~13,700). So the lower picture rate is the profiling's, not natvbjcap's; the next
+VPK without the profiling keys is the benchmark.
+
+**The map form's ops at the horizon** (6,440-7,200 a window, 302-374 ms, ~50 us each; `natra: the map form's ops by
+part`): the matrices' fold 13-22 ms, natjc's lookup 64-100, the draws' joins 57-149, the batcher and new commands
+71-104, the matrices into the ring 13-24, the rest 31-42. natjc's lookup reads every record of the payload (written on
+the game's core, each line a cache miss here), hashes them and compares them with the kept copy: ~12 us an op.
+
+**natra-4 (`natjcrid=`, config; host `KH1_HOST_NATJCRID`; 1 the default, 0 off, 2 the check mode).** natmap.c gives
+each map draw's run an id: the list of the room's stub indices it draws, kept in a table on the game thread and
+compared whole there (exact while the room's stubs are, which are only appended between two `gpu_reset`s; the epoch in
+the id's high half). vu1.c writes the id and the run's last sequence number into the map form payload's header
+(words 5 and 7, which the map form never used). On the GPU thread, cmdbuf.c `kh1_cmd_native_jc` finds the run's kept
+list by the id (its entry's gen, live, of n records, its natvb pages' sum standing): no hash, no compare, and none of
+the payload's records read. The words natjc reads of them (3-6) come from the kept copy (`jc_cpu`), the sequence
+numbers from the last one (a payload's are consecutive; one that wrapped past 0 is looked up the old way). A run the
+lookup draws the plain way (`jc_plain`) gets the payload's own records back first. The check mode looks every run up
+the old way too and compares the entry and each record's words 3-7. The Vita prints a `natjcrid=` line (runs found by
+their id, ids kept, the check's compares and differences, natmap's ids seen before / new / not given).
+
+Host (the island route with `KH1_HOST_NATVBREB=1` as the Vita, 7,000 frames): `natjcrid=1` found 50,457 of the 50,733
+map form runs by their id (276 ids kept, natmap's ids 50,463 seen before and 270 new); `natjcrid=2` compared 50,444
+runs with the old lookup, 0 differ; the 140 digests (state, memory, the command count, registers) the same as
+`natjcrid=0`'s. (The host reads `KH1_HOST_NATJCRID` at natvbreb's first join, so its first few ops run the default.)
+`tests/port_selftest.sh`: PASS. What it saves on the Vita is the `natra: the map form's ops by part` line's natjc
+lookup, 64-100 ms a window at the horizon on 0.0.255, and some of the draws' parts (the records' lines no longer
+read cold); the clean benchmark is the next VPK without the profiling keys.

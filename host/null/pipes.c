@@ -3119,12 +3119,18 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
             static const u32 *jp[1024];
             static u32 jn[1024];
             u32 dr = 0, tr = 0;
+            int ok;
             for (n = 0; n < nsg; n++) {
                 jp[n] = sg[n].p;
                 jn[n] = sg[n].nrec;
             }
-            if (kh1_cmd_native_jc(rec, &last_d, &last_p, jp, jn, nsg, nat_m, map ? nmat : 1, kh1_pipes_nat_cull | KH1_NAT_LIN,
-                                  KH1_NAT_CULL_NONE | KH1_NAT_LIN, map ? 4 : 0, &dr, &tr)) {
+            /* (natra-4: a map form payload's run id and last sequence number, header words 5 and 7: natmap.c / vu1.c) */
+            kh1_cmd_jc_rid = map && nsg == 1 && jn[0] == nrec ? h[5] : 0;
+            kh1_cmd_jc_rid_last = h[7];
+            ok = kh1_cmd_native_jc(rec, &last_d, &last_p, jp, jn, nsg, nat_m, map ? nmat : 1, kh1_pipes_nat_cull | KH1_NAT_LIN,
+                                   KH1_NAT_CULL_NONE | KH1_NAT_LIN, map ? 4 : 0, &dr, &tr);
+            kh1_cmd_jc_rid = 0;
+            if (ok) {
                 nt_mark(2);
                 kh1_pipes_nat_draws += dr;
                 kh1_pipes_nat_tris += tr;

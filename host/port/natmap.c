@@ -373,8 +373,61 @@ u32 kh1_natmap_reserve(u32 arena_bytes) {
     u32 r = kh1_natmap_reserve_mb << 20;
     return kh1_natmap >= 2 && r && arena_bytes > 2 * r ? r : 0;
 }
+/* 2026-12-03 (natra-4, docs/native-renderer-a.md "natjc by the run's id"; config natjcrid=, cmdbuf.c): each map draw's
+ * run (the list of the room's stubs it draws, in order) gets an id, exact while the room's stubs are (they are only
+ * appended between two gpu_reset): id | epoch << 16, 0 when the table or its arena is full.  vu1.c writes it into the
+ * payload's header (kh1_vu1_map_rid), and the GPU thread's natjc finds the run's kept list by it */
+extern int kh1_cmd_natjcrid __attribute__((weak));
+#define RID_SLOTS 16384u
+#define RID_ARENA (1u << 18)
+static struct { u32 h, at, n, id; } *rid_tab;
+static u32 *rid_ids, rid_used, rid_next, rid_epoch = 1;
+u32 kh1_natmap_rid_n[3]; /* runs given an id: seen before, new; none (table full) */
+static void rid_reset(void) {
+    rid_epoch = (rid_epoch + 1) & 0xFFFF;
+    if (!rid_epoch) rid_epoch = 1;
+    rid_used = rid_next = 0;
+    if (rid_tab) memset(rid_tab, 0, RID_SLOTS * sizeof *rid_tab);
+}
+static u32 nm_rid(const u32 (*const *sp)[4], u32 n) {
+    static u32 ix[1024];
+    u32 i, h = 0x811C9DC5u ^ n, k;
+    if (!&kh1_cmd_natjcrid || !kh1_cmd_natjcrid || !n || n > 1024) return 0;
+    if (!rid_tab) {
+        rid_tab = malloc(RID_SLOTS * sizeof *rid_tab);
+        rid_ids = (u32 *)malloc(RID_ARENA * 4);
+        if (!rid_tab || !rid_ids) return 0;
+        memset(rid_tab, 0, RID_SLOTS * sizeof *rid_tab);
+    }
+    for (i = 0; i < n; i++) {
+        ix[i] = (u32)((const u32(*)[2][4])(const void *)sp[i] - sh_stub);
+        h = (h ^ ix[i]) * 0x01000193u;
+    }
+    h ^= h >> 15;
+    for (k = 0; k < 8; k++) {
+        u32 s2 = (h + k) & (RID_SLOTS - 1);
+        if (!rid_tab[s2].id) {
+            if (rid_next >= 0xFFFFu || rid_used + n > RID_ARENA) break;
+            rid_tab[s2].h = h;
+            rid_tab[s2].n = n;
+            rid_tab[s2].at = rid_used;
+            rid_tab[s2].id = ++rid_next;
+            memcpy(rid_ids + rid_used, ix, n * 4);
+            rid_used += n;
+            kh1_natmap_rid_n[1]++;
+            return rid_tab[s2].id | rid_epoch << 16;
+        }
+        if (rid_tab[s2].h == h && rid_tab[s2].n == n && !memcmp(rid_ids + rid_tab[s2].at, ix, n * 4)) {
+            kh1_natmap_rid_n[0]++;
+            return rid_tab[s2].id | rid_epoch << 16;
+        }
+    }
+    kh1_natmap_rid_n[2]++;
+    return 0;
+}
 static void gpu_reset(void) {
     u32 r = kh1_natvb_mem ? kh1_natmap_reserve(kh1_natvb_bytes) : 0, p, sz;
+    rid_reset();
     sh_gpu_off = (kh1_natvb_bytes - r + 31) & ~31u;
     kh1_natmap_gpu.gpu_bytes = r ? kh1_natvb_bytes - sh_gpu_off : 0;
     kh1_natmap_gpu.gpu_used = 0;
@@ -1106,7 +1159,9 @@ hand:
                 path1(ctx, m);
                 if (tm) kh1_natmap_ph[13] += (sh_clock() - t1) * 8;
                 MAP_TM(tm);
+                kh1_vu1_map_rid = nm_rid(dr_sp, m);
                 sh_last_seq = kh1_vu1_map_draw(dr_sp, dr_tw, m, f);
+                kh1_vu1_map_rid = 0;
                 MAP_TM(0);
                 if (tm) kh1_natmap_ph[10] += (sh_clock() - t1) * 8;
             }
@@ -1357,7 +1412,9 @@ static void m23_run_flush(void) {
     if (tm) kh1_natmap_ph[13] += (sh_clock() - t1) * 8;
     kh1_vu1_map_sc(m23_sc, m23_sck, kh1_natmap_sc);
     MAP_TM(tm);
+    kh1_vu1_map_rid = nm_rid(sp, m23_n);
     sh_last_seq = kh1_vu1_map23_draw(sp, m23_tw, m23_n);
+    kh1_vu1_map_rid = 0;
     MAP_TM(0);
     if (tm) kh1_natmap_ph[12] += (sh_clock() - t1) * 8;
     kh1_vu1_grid_kind = (int)k;
@@ -2103,7 +2160,9 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
         int dir = i < nf_tab[k].nitem && nf_item[k][i].p;
         if ((i == nf_tab[k].nitem || dir || nrun == 1024) && nrun) { /* the batches so far: their MSCNTs' marks, one payload */
             path1(ctx, nrun);
+            if (prog != 4) kh1_vu1_map_rid = nm_rid(run, nrun);
             seq = prog == 4 ? kh1_vu1_far_draw(run, nrun, f) : kh1_vu1_map23_draw(run, rtw, nrun);
+            kh1_vu1_map_rid = 0;
             if (seq) sh_last_seq = seq;
             st->batches += nrun;
             st->runs++;

@@ -291,6 +291,10 @@ extern u32 kh1_cmd_shcopy_capmax; /* 2026-11-25: the most captures into one slot
 extern int kh1_cmd_rbjoin;
 extern int kh1_cmd_fastrot;
 extern int kh1_cmd_natvbbulk; /* 2026-11-03: 1 (the default) vb_join reads natvb's indices in bulk (cmdbuf.c) */
+/* 2026-12-03 (natra-4, cmdbuf.c natjcrid): a map form payload's run id (0 none) and last sequence number, set by
+ * pipes.c around kh1_cmd_native_jc; config natjcrid= (1 the default, 0 off, 2 the check mode) and its counts */
+extern int kh1_cmd_natjcrid;
+extern u32 kh1_cmd_jc_rid, kh1_cmd_jc_rid_last, kh1_cmd_jcrid_n[4];
 extern void (*kh1_cmd_mark)(int part); /* 2026-11-03: native()'s parts timed by the caller (cmdbuf.c), 0 none */
 extern int kh1_cmd_tgtclamp;   /* 2026-11-12: a target's texture checked for uploads over the target's columns only (1) */
 extern int kh1_cmd_natjoin;    /* 2026-11-01: 1 (the default) a native run joins the native draw before it (cmdbuf.c

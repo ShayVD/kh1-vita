@@ -394,5 +394,9 @@ int kh1_vu1_prog_num(void);
 int kh1_vu1_p1_block(const u32 (*q)[4], u32 nqw);
 int kh1_vu1_p1_ready(void); /* (natp1call without raset) the VU at P1 as nd_1 takes a run */
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n);
+/* 2026-12-03 (natra-4, docs/native-renderer-a.md "natjc by the run's id"): set by natmap.c around a map draw (0 none):
+ * the run's id (its stubs' list, exact within natmap's room: id | epoch << 16), written with the run's last sequence
+ * number into a map form payload's header (ob[1][1], ob[1][3]) for cmdbuf.c's natjc lookup */
+extern u32 kh1_vu1_map_rid;
 u32 kh1_vu1_map23_max(void);
 #endif

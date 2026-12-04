@@ -1065,6 +1065,14 @@ static void vb_reb_report(void) {
     printf("kh1-host: natvbjcap=%u: joins refused for the draw's size: %u kept lists not materialized, %u move-backs; "
            "natjcext: %u lists materialized (%u KiB), %u runs joined\n", kh1_cmd_natvbjcap, kh1_cmd_natvbjcap_n[0],
            kh1_cmd_natvbjcap_n[1], kh1_cmd_natjcext_lists, kh1_cmd_natjcext_bytes >> 10, kh1_cmd_natjcext_joins);
+    printf("kh1-host: natjcrid=%d: %u map runs found by their id, %u ids kept; check mode: %u compared, %u differ\n",
+           kh1_cmd_natjcrid, kh1_cmd_jcrid_n[0], kh1_cmd_jcrid_n[1], kh1_cmd_jcrid_n[2], kh1_cmd_jcrid_n[3]);
+    {
+        extern u32 kh1_natmap_rid_n[3] __attribute__((weak));
+        if (kh1_natmap_rid_n)
+            printf("kh1-host: natmap's run ids: %u seen before, %u new, %u not given\n", kh1_natmap_rid_n[0],
+                   kh1_natmap_rid_n[1], kh1_natmap_rid_n[2]);
+    }
 }
 #endif
 #ifndef KH1_VITA
@@ -1086,6 +1094,7 @@ static void vb_reb_env(void) {
     }
     if (getenv("KH1_HOST_NATVBREBMAX")) kh1_cmd_natvbrebmax = (u32)atoi(getenv("KH1_HOST_NATVBREBMAX"));
     if (getenv("KH1_HOST_NATVBJCAP")) kh1_cmd_natvbjcap = (u32)atoi(getenv("KH1_HOST_NATVBJCAP"));
+    if (getenv("KH1_HOST_NATJCRID")) kh1_cmd_natjcrid = atoi(getenv("KH1_HOST_NATJCRID"));
     if (getenv("KH1_HOST_NATVBCHECK") || getenv("KH1_HOST_GUMHOME")) atexit(vb_groom_report); /* (#207) */
 #endif
 }
@@ -1968,6 +1977,28 @@ static int jc_records_same(const JcEnt *e, const u32 *const *rec, u32 n) {
     }
     return 1;
 }
+/* 2026-12-03 (natra-4, docs/native-renderer-a.md "natjc by the run's id"; config natjcrid=, host KH1_HOST_NATJCRID; 1 the
+ * default, 0 off, 2 the check mode): a map form payload whose header names its run (natmap.c nm_rid: the list of the
+ * room's stubs it draws, exact within a room; pipes.c hands it on as kh1_cmd_jc_rid, with the run's last sequence
+ * number) finds its kept list by that id: no hash of the records, no compare with the kept copy, and none of the
+ * payload's records read (they were written on the game's core: each a cache miss here).  The records' words natjc
+ * reads (3-6) are its kept copy's (jc_cpu), the sequence numbers the payload's (consecutive: the last one less the
+ * distance).  Taken only while the entry is the one the id was kept for (its gen), live and of n records, and its
+ * pages' sum stands (natvb's pages not freed since).  The check mode looks the run up the old way too and compares
+ * the entry and every record's words 3-7.  Counted: [0] found by the id, [1] ids kept, [2] compared, [3] differing */
+int kh1_cmd_natjcrid = 1;
+u32 kh1_cmd_jc_rid, kh1_cmd_jc_rid_last;
+u32 kh1_cmd_jcrid_n[4];
+#define JCR_SLOTS 16384u
+static struct { u32 rid, ent, gen; } jcr_tab[JCR_SLOTS];
+static u32 jcr_slot(u32 rid) { return (rid * 2654435761u) >> 18 & (JCR_SLOTS - 1); }
+static JcEnt *jcr_find(u32 rid, u32 n) {
+    u32 k = jcr_slot(rid);
+    JcEnt *e;
+    if (jcr_tab[k].rid != rid || jcr_tab[k].ent >= JC_ENTRIES) return 0;
+    e = &jce[jcr_tab[k].ent];
+    return e->gen == jcr_tab[k].gen && e->live && e->inmap && !e->kind && e->nrec == n ? e : 0;
+}
 static JcEnt *jc_plan_find(const u32 *const *rec, u32 n) {
     JcPlanHint *h = &jc_plan[jc_plan_slot(rec, n)];
     JcEnt *e = &jce[h->ent];
@@ -1977,6 +2008,9 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
                       u32 nsg, const f32 *mats, u32 nmat, u32 cull0, u32 cull1, u32 skin, u32 *draws, u32 *tris) {
     static const u32 *rec[JC_MAX_REC];
     static u32 ch[2][JC_MAX_REC][4], tmp[VB_JOIN_MAX_I / 4];
+    static u32 vq[JC_MAX_REC][8]; /* (natra-4: the records' words from the kept copy) */
+    JcEnt *er = 0;
+    int ridhit = 0;
     u32 n = 0, s, i, k, pass, h = 0x811C9DC5u ^ skin, vs = sk_stride(skin), nch[2], total = 0;
     const u8 *mem = kh1_natvb_mem;
     s32 x;
@@ -1988,6 +2022,26 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
     if (jcw_pending) { /* (the arenas are being emptied: drawn as with natjc off) */
         kh1_cmd_natjc_waits++;
         return 0;
+    }
+    if (kh1_cmd_natjcrid && kh1_cmd_jc_rid && nsg == 1 && sn[0] && sn[0] <= JC_MAX_REC &&
+        kh1_cmd_jc_rid_last >= sn[0] && (er = jcr_find(kh1_cmd_jc_rid, sn[0])) != 0 && kh1_cmd_natjcrid == 1 &&
+        jc_psum(er->pages) == er->psum) { /* (natra-4: the run found by its id) */
+        n = sn[0];
+        for (i = 0; i < n; i++) {
+            const u32 *w = jc_cpu[er->coff + i];
+            vq[i][3] = w[0];
+            vq[i][4] = w[1];
+            vq[i][5] = w[2];
+            vq[i][6] = w[3];
+            vq[i][7] = kh1_cmd_jc_rid_last - (n - 1 - i);
+            rec[i] = vq[i];
+        }
+        e = er;
+        h = er->hash;
+        ridhit = 1;
+        kh1_cmd_natjc_ops++;
+        kh1_cmd_jcrid_n[0]++;
+        goto rid_hit;
     }
     for (s = 0; s < nsg; s++) {
         const u32 *q = sp[s];
@@ -2029,11 +2083,25 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
         kh1_cmd_jclook_recs[lk] += n;
     }
     if (lt0) kh1_cmd_jclook_us[lk] += (kh1_vu1_clock() - lt0) * 8;
+    if (er && kh1_cmd_natjcrid == 2) { /* (natra-4's check mode: the id's entry against the lookup's, the records' words) */
+        kh1_cmd_jcrid_n[2]++;
+        if (er != e) kh1_cmd_jcrid_n[3]++;
+        else
+            for (i = 0; i < n; i++) {
+                const u32 *w = jc_cpu[er->coff + i];
+                if (w[0] != rec[i][3] || w[1] != rec[i][4] || w[2] != rec[i][5] || w[3] != rec[i][6] ||
+                    rec[i][7] != kh1_cmd_jc_rid_last - (n - 1 - i)) {
+                    kh1_cmd_jcrid_n[3]++;
+                    break;
+                }
+            }
+    }
     if (e && jc_psum(e->pages) != e->psum) { /* an entry its records name was freed since: its memory may be another's */
         jc_unmap(e);
         kh1_cmd_natjc_stale++;
         e = 0;
     }
+rid_hit:
     if (e) {
         if (plan_hit) {
             kh1_cmd_jcplan_hits++;
@@ -2124,6 +2192,13 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
         hint->ent = (u32)(e - jce);
         hint->gen = e->gen;
     }
+    if (kh1_cmd_natjcrid && kh1_cmd_jc_rid && nsg == 1 && !ridhit) { /* (natra-4: the id kept for the entry) */
+        u32 k2 = jcr_slot(kh1_cmd_jc_rid);
+        jcr_tab[k2].rid = kh1_cmd_jc_rid;
+        jcr_tab[k2].ent = (u32)(e - jce);
+        jcr_tab[k2].gen = e->gen;
+        kh1_cmd_jcrid_n[1]++;
+    }
     if (kh1_cmd_mark) kh1_cmd_mark(1); /* (natra-3: natjc's lookup timed as part 1, the listing's, which this path has none of) */
     e->last = jc_frame;
     kh1_cmd_natjc_used = jc_pool[0].gpu.used + jc_pool[1].gpu.used;
@@ -2149,6 +2224,11 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
                 /* (no command made, or not a cached draw of its own: the wide view's sampled target): as before */
                 ++*draws;
                 *tris += cnt / 3;
+                if (ridhit) { /* (natra-4: the payload's own records for the plain way, read as before) */
+                    u32 j2;
+                    for (j2 = 0; j2 < n; j2++) rec[j2] = sp[0] + j2 * 8;
+                    ridhit = 0;
+                }
                 jc_plain(r, d, p, rec, c[0] + 1, end, pass, mats, nmat, cull, skin, ok ? r->ncmd : 0, draws, tris);
                 continue;
             }

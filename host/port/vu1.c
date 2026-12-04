@@ -2308,6 +2308,7 @@ static void map_tmark(int k) {
 }
 int (*kh1_vu1_map_rowsref)(const u32 (*rows)[4], u32 nq);
 static u32 map_rows[KH1_NAT_MAP_MATS * 4][4]; /* (natmapop: a payload's rows built here, then offered) */
+u32 kh1_vu1_map_rid; /* (natra-4, vu1.h) */
 u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
     u32 (*ob)[4], i, seq = 0, nm = map_sc_on ? KH1_NAT_MAP_MATS : 1;
     if (!n || 2 + 2 * n + 4 * nm > ND_QW) return 0;
@@ -2332,6 +2333,10 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
         if (!seq) seq = ++kh1_natvb_seq;
         memcpy(ob[2 + 2 * i], stub[i], 32);
         ob[3 + 2 * i][3] = seq;
+    }
+    if (kh1_vu1_map_rid && map_sc_on) { /* (natra-4: the map form's run id and last sequence number) */
+        ob[1][1] = kh1_vu1_map_rid;
+        ob[1][3] = seq;
     }
     if (nd_pooled && kh1_vu1_map_rowsref) { /* (natmapop: the rows by reference when the chain's are the same) */
         memcpy(map_rows[0], grid_m, 64);
@@ -2717,6 +2722,10 @@ u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
         if (!seq) seq = ++kh1_natvb_seq;
         memcpy(ob[2 + 2 * i], stub[i], 32);
         ob[3 + 2 * i][3] = seq;
+    }
+    if (kh1_vu1_map_rid) { /* (natra-4: the run id and last sequence number) */
+        ob[1][1] = kh1_vu1_map_rid;
+        ob[1][3] = seq;
     }
     if (nd_pooled && kh1_vu1_map_rowsref) { /* (natmapop: the rows by reference when the chain's are the same) */
         memcpy(map_rows[0], grid_m, 64);

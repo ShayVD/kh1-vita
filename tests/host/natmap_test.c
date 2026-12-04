@@ -38,6 +38,7 @@ int kh1_vu1_map_ready(f32 *sc, u32 *f) {
 }
 int kh1_vu1_map_box_side(const f32 *box) { (void)box; return 1; }
 void kh1_vu1_map_set_tw(u32 tw) { (void)tw; }
+u32 kh1_vu1_map_rid; /* (natra-4: natmap.c sets it around its draws) */
 u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
     u32 i;
     (void)f;
