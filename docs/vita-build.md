@@ -115,8 +115,9 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
    - `fps=1` shows the FPS counter, `swapox=1` swaps circle and cross,
      `reartouch=0` turns the rear pad's L2 / R2 / L3 / R3 off, `volume=N` sets the sound's level (0-100). All four
      are the mod menu's ("The mod menu" below), which also writes the keys above it changes.
-   - `skipscenes=1` (off by default, the mod menu's "Skip cutscenes"): START during an event scene or a movie the
-     event script plays skips it ("Skipping cutscenes" below).
+   - `scenepause=1` (the default since 2026-12-03): START during an event scene or a movie the event script plays
+     pauses it and opens the port's "Pular cena / Continuar" menu (docs/port-menu.md); `skipscenes=1` now only
+     makes a pad script's START skip at once ("Skipping cutscenes" below). `menuopen=` picks how the port menu opens.
    - `pad=ux0:data/kh1/dive.txt` replays a host pad script (the format of `tests/host/pads/*.txt`, frame numbers counted the same way) in place of the Vita buttons, so an unattended run gets past the title into Dive to the Heart (the movies play from the disc image, which would put the scripts' frames out of line: with `pad=` they stay off unless `movies=1` is given). A file that fails to load leaves the real pad in charge. Its `waitplayer` / `waittitle` / `waitcard` / `waitslots` lines (2026-11-03 / 11-04) hold the script's clock until the field has a player / the title menu takes CIRCLE / the load screen has seen the card / its slot list is open, so a script's later lines count from those points whatever the Vita's load times (tests/host/pads/gbx_en.txt reaches gb.x in Vita3K that way).
    - `padlog=LO-HI` (2026-11-03) logs every 16th frame from LO to HI: the game's pad reads and decoded buttons, the player's position and facing, each command object's range test (cmdmenu.nostrict.c func_0012cd10) and the command menu's top list (the 4th slot's id: 0x36 Save, 0 "?"). For a pad script that goes wrong on the Vita but not on the host (docs/native-overlays.md "The Vita's save-point route").
 4. `ux0:data/kh1/kh1.log` gets what the host runner prints, a line every 60 frames and, from a
@@ -268,6 +269,11 @@ state op's new word is 0 as before. Checked with gxmcheck's hashes (`KH1_HOST_GX
 dive_en.txt to 3,000 frames, no `KH1_HOST_WIDE`): all 24 hashes (the display and 3D targets at 12 frames) equal to main's.
 
 ## The mod menu (2026-10-31)
+
+**2026-12-03: superseded by docs/port-menu.md.** The menu now has three tabs (Settings, Gameplay, Debug), opens by
+the centre tap or L + R + START (`menuopen=`), no longer has the Renderer and 3D internal resolution rows, and asks
+for a second press on Restart / Quit. START in a cutscene opens the cutscene pause menu instead of skipping
+(`scenepause=1`). The text below is the history of the 2026-10-31 to 2026-12-02 menu.
 
 A tap in the middle of the front touch screen (the middle third each way, let go within 0.6 s) pauses the game and
 opens the port's options (host/vita/menu.c). The PS2 had no touch screen, so the game never reads the front one.
