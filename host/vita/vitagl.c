@@ -319,7 +319,18 @@ typedef struct {
                   wrote it since) */
 } Target;
 extern f32 kh1_render_scale;
-static Target tgt[KH1_CMD_TARGETS], snapshot, shown;
+static Target tgt[KH1_CMD_TARGETS], shown;
+/* 2026-12-06 (snapsize=, docs/target-snapshots.md): the snapshot a sampled target is copied into, one of SNAP_N kept
+ * by the source's size (snap_pick); `snapshot' names the one picked last */
+#define SNAP_N 4
+static struct SnapEnt {
+    Target t;
+    const Target *src; /* snapreuse: the source the copy holds, as it was (mem, wver, ndraw, w, h) */
+    const void *mem;
+    u32 wver, ndraw, w, h, last;
+} snaps[SNAP_N];
+static struct SnapEnt *snap_cur = &snaps[0];
+#define snapshot (snap_cur->t)
 /* 2026-11-14 (config dls=, default 1; 0 = every scene loads and stores its depth and stencil, as vitaGL's
  * STORE_DEPTH_STENCIL build does): a scene's depth load and store chosen from the recorder's dload / dstore, as the
  * GXM backend chose them (gxm.c), through the fork's vglSharedDepthLoadStoreKH1.  A scene on the spare buffer (no depth,
@@ -1112,8 +1123,9 @@ void kh1_vita_gxm_meminfo(void) {
             gs += tgt[i].stride * 4 * tgt[i].h;
             gn++;
         }
-    if (snapshot.mem)
-        gs += snapshot.stride * 4 * snapshot.h;
+    for (i = 0; i < SNAP_N; i++)
+        if (snaps[i].t.mem)
+            gs += snaps[i].t.stride * 4 * snaps[i].t.h;
     kh1_vita_log("kh1-vita: port's GPU memory: cache textures %u KiB (%u slots), loose %u KiB (%u), tile copies %u KiB (%u; "
                  "tileage=%u: %u given back so far, %u KiB), targets %u KiB (%u and the snapshot); %u creations failed "
                  "(%u KiB); gpushed=%d: %u tile copies given back after one (%u KiB); vglunsafe=%d\n",
@@ -3846,19 +3858,63 @@ volatile u32 kh1_vita_snap_n, kh1_vita_snap_kept, kh1_vita_snap_us;
  * entrance, where thin black lines flashed.  snapreuse keeps the copy as for 0 */
 int kh1_vita_snapgpu = 2;
 volatile u32 kh1_vita_snap_gpu;
-static const Target *snap_src;
-static const void *snap_mem;
-static u32 snap_wver, snap_ndraw, snap_w, snap_h;
+/* 2026-12-06 (config snapsize=, default 1; docs/target-snapshots.md): a snapshot for each source size.  With one
+ * snapshot, an effect that samples two targets of different sizes while they are drawn (world 5's Sonic Blade on Sora,
+ * ~2 sizes a picture by the counts; most likely the 3D target and the off-screen one) made the snapshot again at every turn: target_make's glFinish (a
+ * wait for every scene in flight), a new texture, framebuffer, GXM render target and depth buffer, and the new
+ * texture's ~1 MiB cleared in uncached memory.  0.0.257's slow windows: 23-32 of them a window (the "uploads into
+ * targets" GPU waits), ~1.8 s of the GPU thread's texture op, 16-27 pictures against 50-59 with as many snapshots of
+ * one size.  Now up to SNAP_N snapshots are kept, one per size, the least recently used made again when a fifth size
+ * comes; each keeps its own snapreuse state.  The copy and what is sampled are the same pixels either way.
+ * snapsize=0 has the one snapshot, as before */
+int kh1_vita_snapsize = 1;
+volatile u32 kh1_vita_snap_made;
+static u32 snap_tick;
+static void snap_pick(const Target *source) {
+    u32 i, n = kh1_vita_snapsize ? SNAP_N : 1;
+    struct SnapEnt *e = 0;
+    for (i = 0; i < n && !e; i++)
+        if (snaps[i].t.mem && snaps[i].t.w == source->w && snaps[i].t.h == source->h)
+            e = &snaps[i];
+    for (i = 0; i < n && !e; i++)
+        if (!snaps[i].t.mem)
+            e = &snaps[i];
+    if (!e)
+        for (e = &snaps[0], i = 1; i < n; i++)
+            if (snaps[i].last < e->last)
+                e = &snaps[i];
+    if (!(e->t.mem && e->t.w == source->w && e->t.h == source->h)) {
+        e->src = 0;
+        if (e->t.mem)
+            kh1_vita_snap_made++;
+    }
+    e->last = ++snap_tick;
+    snap_cur = e;
+}
+static int snap_same(const Target *source) {
+    const struct SnapEnt *e = snap_cur;
+    return kh1_vita_snapreuse && e->src == source && e->mem == source->mem && e->wver == source->wver &&
+           e->ndraw == source->ndraw && e->w == source->w && e->h == source->h;
+}
+static void snap_note(const Target *source) {
+    struct SnapEnt *e = snap_cur;
+    e->src = source;
+    e->mem = source->mem;
+    e->wver = source->wver;
+    e->ndraw = source->ndraw;
+    e->w = source->w;
+    e->h = source->h;
+}
 static int snapshot_of(Target *source) {
     u32 y;
     SceUInt64 t0;
-    if (kh1_vita_snapreuse && snap_src == source && snap_mem == source->mem && snap_wver == source->wver && snap_ndraw == source->ndraw &&
-        snap_w == source->w && snap_h == source->h) {
+    snap_pick(source);
+    if (snap_same(source)) {
         kh1_vita_snap_kept++;
         return 1;
     }
     t0 = sceKernelGetProcessTimeWide();
-    snap_src = 0;
+    snap_cur->src = 0;
     wait_scene(source->used > snapshot.used ? source->used : snapshot.used, 2);
     if (!target_make(&snapshot, source->rt, source->w, source->h))
         return 0;
@@ -3866,12 +3922,7 @@ static int snapshot_of(Target *source) {
     for (y = 0; y < source->h; y++)
         memcpy(snapshot.mem + y * snapshot.stride * 4,
                source->mem + y * source->stride * 4, source->w * 4);
-    snap_src = source;
-    snap_mem = source->mem;
-    snap_wver = source->wver;
-    snap_ndraw = source->ndraw;
-    snap_w = source->w;
-    snap_h = source->h;
+    snap_note(source);
     kh1_vita_snap_n++;
     kh1_vita_snap_us += (u32)(sceKernelGetProcessTimeWide() - t0);
     return 1;
@@ -3879,24 +3930,19 @@ static int snapshot_of(Target *source) {
 /* snapgpu=2: the copy by the GPU, in its queue's order (after the scenes that drew the target, before those that sample
  * it); its scene's draw re-sets nothing the port's own draws rely on (vitaGL re-sets programs and textures each draw) */
 static int snapshot_gpu(Target *source) {
-    if (kh1_vita_snapreuse && snap_src == source && snap_mem == source->mem && snap_wver == source->wver && snap_ndraw == source->ndraw &&
-        snap_w == source->w && snap_h == source->h) {
+    snap_pick(source);
+    if (snap_same(source)) {
         kh1_vita_snap_kept++;
         return 1;
     }
-    snap_src = 0;
+    snap_cur->src = 0;
     if (!target_make(&snapshot, source->rt, source->w, source->h))
         return 0;
     snapshot.sc = source->sc;
     glBlitNamedFramebuffer(source->fbo, snapshot.fbo, 0, 0, (GLint)source->w, (GLint)source->h, 0, 0, (GLint)source->w,
                            (GLint)source->h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     snapshot.wver++;
-    snap_src = source;
-    snap_mem = source->mem;
-    snap_wver = source->wver;
-    snap_ndraw = source->ndraw;
-    snap_w = source->w;
-    snap_h = source->h;
+    snap_note(source);
     kh1_vita_snap_gpu++;
     return 1;
 }

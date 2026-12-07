@@ -1257,9 +1257,10 @@ static int watchdog(SceSize args, void *argp) {
                     {
                         extern volatile u32 kh1_vita_rb_read, kh1_vita_rb_kept, kh1_vita_attr_set, kh1_vita_attr_kept,
                             kh1_vita_mat_set, kh1_vita_mat_kept, kh1_vita_uni_draws, kh1_vita_snap_n, kh1_vita_snap_kept,
-                            kh1_vita_snap_us, kh1_vita_snap_gpu;
+                            kh1_vita_snap_us, kh1_vita_snap_gpu, kh1_vita_snap_made;
                         extern int kh1_vita_rbcache, kh1_vita_attrcache, kh1_vita_matdedup, kh1_vita_unirows,
-                            kh1_vita_snapreuse, kh1_vita_snapgpu;
+                            kh1_vita_snapreuse, kh1_vita_snapgpu, kh1_vita_snapsize;
+                        static u32 smd0; /* (snapsize: snapshots made again at another size) */
                         extern u32 vgl_kh1_vrow_copies, vgl_kh1_vrow_bytes;
                         static u32 rr0, rk0, as0, ak0, ms0, mk0, ud0, vc0, vb0, sn0, sk0, su0, sg0, af0;
                         extern u32 kh1_vita_attr_fast; /* 0.0.46: of the sets, only the pointers (attrfast=1) */
@@ -1269,7 +1270,8 @@ static int watchdog(SceSize args, void *argp) {
                              "(attrcache=%d); native matrices %u set, "
                              "%u kept (matdedup=%d); %u draws with a uniform upload; vertex rows %u partial copies, %u KiB "
                              "(unirows=%d); target snapshots %u copied (%u ms), %u kept "
-                             "(snapreuse=%d), %u by a scene break (snapgpu=%d: 2 copied by the GPU)\n", line, kh1_vita_tex_kib - tk0,
+                             "(snapreuse=%d), %u by a scene break (snapgpu=%d: 2 copied by the GPU), %u made again at another size "
+                             "(snapsize=%d)\n", line, kh1_vita_tex_kib - tk0,
                              kh1_vita_uni_set - us0, kh1_vita_uni_kept - uk0, kh1_vita_unidedup, kh1_vita_rb_read - rr0,
                              kh1_vita_rb_kept - rk0, kh1_vita_rbcache, kh1_vita_attr_set - as0, kh1_vita_attr_fast - af0,
                              kh1_vita_attrfast, kh1_vita_attr_kept - ak0,
@@ -1277,7 +1279,9 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_vita_uni_draws - ud0, vgl_kh1_vrow_copies - vc0,
                              (vgl_kh1_vrow_bytes - vb0) / 1024, kh1_vita_unirows,
                              kh1_vita_snap_n - sn0, (kh1_vita_snap_us - su0) / 1000,
-                             kh1_vita_snap_kept - sk0, kh1_vita_snapreuse, kh1_vita_snap_gpu - sg0, kh1_vita_snapgpu);
+                             kh1_vita_snap_kept - sk0, kh1_vita_snapreuse, kh1_vita_snap_gpu - sg0, kh1_vita_snapgpu,
+                             kh1_vita_snap_made - smd0, kh1_vita_snapsize);
+                        smd0 = kh1_vita_snap_made;
                         sg0 = kh1_vita_snap_gpu;
                         sn0 = kh1_vita_snap_n;
                         sk0 = kh1_vita_snap_kept;

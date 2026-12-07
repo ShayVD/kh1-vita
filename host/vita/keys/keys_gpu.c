@@ -150,6 +150,9 @@
  *                             (1 let an effect read tiles already redrawn: thin black lines at camera cuts)
  *       snapreuse=0           0.0.32: a target sampled while drawn copied every time; 1 (the default) keeps the copy
  *                             when nothing wrote that target since (vitagl.c snapshot_of)
+ *       snapsize=0            2026-12-06: one snapshot for every sampled target, made again at each size change (a GPU
+ *                             finish and a new render target each time); 1 (the default) keeps one per source size, up
+ *                             to 4 (docs/target-snapshots.md: Sonic Blade's ~10 fps in world 5)
  *       matdedup=N            0.0.26: 1 (the default) leaves out a native draw's matrices when its program already holds
  *                             them (vitaGL then copies no uniform buffer for that draw); 0 sets them every draw
  *       unirows=N             0.0.96: 1 (the default) copies only the vertex-uniform rows a draw reads into vitaGL's
@@ -281,6 +284,7 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "matdedup") == 0) { extern int kh1_vita_matdedup; kh1_vita_matdedup = atoi(v); } /* 0.0.26, vitagl.c */
     else if (strcmp(line, "snapreuse") == 0) { extern int kh1_vita_snapreuse; kh1_vita_snapreuse = atoi(v); } /* 0.0.32 */
     else if (strcmp(line, "snapgpu") == 0) { extern int kh1_vita_snapgpu; kh1_vita_snapgpu = atoi(v); } /* 0.0.33 */
+    else if (strcmp(line, "snapsize") == 0) { extern int kh1_vita_snapsize; kh1_vita_snapsize = atoi(v); } /* 2026-12-06 */
     else if (strcmp(line, "rbcache") == 0) { extern int kh1_vita_rbcache; kh1_vita_rbcache = atoi(v); } /* 0.0.23, vitagl.c */
     else if (strcmp(line, "rbstale") == 0) { extern int kh1_vita_rbstale; kh1_vita_rbstale = atoi(v); } /* 2026-11-23, vitagl.c */
     else if (strcmp(line, "rbdisp") == 0) { extern int kh1_vita_rbdisp; kh1_vita_rbdisp = atoi(v); } /* 2026-11-24, vitagl.c */
