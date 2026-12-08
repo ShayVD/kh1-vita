@@ -36,7 +36,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/port_selftest.sh",
         "host/vita/keys/keys_vu.c"
       ],
-      "agent": "ad68c25627b05cfcb"
+      "agent": "ad68c25627b05cfcb",
+      "reported": true
     },
     {
       "issue": 370,
@@ -960,3 +961,4 @@ continue.
 - 2026-12-01T22:30Z main PR #375 (feat/autopilot-phase7-batches82-84 at 2dea3673, batches 82-84, state kept). Linux selftest on the PR head queued behind spyro-vita in the docker queue (runs/pr-82-84-linux.log); the PR body says so. Loop stopped.
 - 2026-12-01T23:17Z owner: 'fix conflicts and merge 375'. Merged origin/main (#374 skipguard) into develop 3e0537aa: port_selftest.sh kept both test blocks, lib763_test.c got stand-ins for kh1_host_cd_reads and func_0024d490 (#374's sceneskip.c names them); make test PASS. PR #375 merged into main (ab9e0141) after CI tools + GitGuardian passed. Linux selftest (make test-linux) still not run on it: both tries were stuck in the docker queue and stopped.
 - 2026-12-08T16:37Z vita 7+8: loop restarted by the owner. Kit fast-forwarded to Encore a3b25c63 (#158); env.sh runlock/testlock copied from the template (env-check ok); third_party/encore-docker re-vendored (testlock yield); config.worktree_setup set. Merged origin/main (#376 #377) into develop e1c2e823, make test PASS; but main's decomp pointer 3dbaea73 is on no remote or local clone (asked the owner), so MAIN keeps decomp at ed1686c2 and no VPK batch can build develop yet. #321 re-scoped to gspktrec (#377 rbtex covers objtexsend), worker dropped, branch kept. Worker worktrees had been deleted: recreated from their branches with worktree-setup, recovered #372 (Files widened to dmawalk.c for its patch), #337 (+keys_vu.c), #370.
+- 2026-12-08T18:37Z vita 7+8: #337 reported incomplete for the machine only: its break-10 ARM run waited 7200 s in the Encore docker queue behind pid 40233 (a spyro-vita docker run from worktree 279-pc-options-menu, holding the queue for 11 days, likely hung; not ours, asked the owner). #337 kept reported (no attempt) until the queue moves. decomp 3dbaea73 still not on the remote.
