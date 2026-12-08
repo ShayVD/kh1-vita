@@ -670,6 +670,7 @@ static void vblank_tick(void) {
     kh1_vita_perfcount_frame(frames); /* issue 168: the frame's work counters (perfcount.c) */
     kh1_null_iop_frame();
     if (kh1_vsync_cb) ((int (*)(int))kh1_vsync_cb)(2);
+    kh1_keys_game_frame((u32)frames); /* 2026-11-30: nanwatch= */
 }
 
 /* 2026-11-14 (docs/native-plan.md "Game speed when pictures are late"): is the clock's count on?  Not while a pad
@@ -1898,6 +1899,20 @@ static int watchdog(SceSize args, void *argp) {
                 vlog("kh1-vita: paljoin census: %u native draws kept apart by a palette change alone (%u of them 4-bit, "
                      "%u bilinear, %u sharing matrix slots with the draw before)\n", q[0], q[1], q[2], q[3]);
             }
+            { /* 2026-11-30 (rbgpu=, vitagl.c rbg_make; docs/gs-clut-readback.md "rbgpu") */
+                extern int kh1_vita_rbgpu;
+                extern volatile u32 kh1_vita_rbg_hoist, kh1_vita_rbg_now, kh1_vita_rbg_used, kh1_vita_rbg_off,
+                    kh1_vita_rbg_fail, kh1_vita_rbg_chk, kh1_vita_rbg_bad;
+                static u32 g0[5];
+                u32 g[5] = { kh1_vita_rbg_hoist, kh1_vita_rbg_now, kh1_vita_rbg_used, kh1_vita_rbg_off, kh1_vita_rbg_fail };
+                vlog("kh1-vita: rbgpu=%d: %u display CLUTs drawn by the GPU at a scene's begin, %u with no scene open; %u "
+                     "readbacks took them with no wait; left to the wait and read: %u (the scene's own target, written in "
+                     "the scene, uploads pending, a block outside, or more than 4 in a scene), %u no buffer; check mode "
+                     "(rbgpu=2) so far: %u compared, %u differed\n",
+                     kh1_vita_rbgpu, g[0] - g0[0], g[1] - g0[1], g[2] - g0[2], g[3] - g0[3], g[4] - g0[4],
+                     kh1_vita_rbg_chk, kh1_vita_rbg_bad);
+                memcpy(g0, g, sizeof g0);
+            }
             /* the rest of the 2 s (less the vblank wait) is the game and the GS model's chain walk */
             vlog("kh1-vita: cpu: %u ms recording, %u ms the frame's commands (the submit in it), %u ms present; "
                  "slowest frame %u.%u ms\n", (us_record - rec0) / 1000, (us_frame - frame0) / 1000,
@@ -2884,6 +2899,27 @@ static int watchdog(SceSize args, void *argp) {
                             f0 = kh1_gsmem_src_forgot;
                             r0 = kh1_gsmem_src_freed;
                         }
+                        { /* 2026-12-01: kept blocks noted in the frame copy (gsmem.c kbnote) */
+                            static u32 q[7];
+                            u32 v[7] = {kh1_gsmem_kbn_left, kh1_gsmem_kbn_noted, kh1_gsmem_kbn_deferred, kh1_gsmem_kbn_flushed,
+                                        kh1_gsmem_kbn_checked, kh1_gsmem_kbn_bad, kh1_gsmem_kbn_same};
+                            vlog("kh1-vita: kbnote=%d: %u kept blocks left waiting past a take's flush, %u noted in the frame "
+                                 "copy (%u already noted, passed over), %u pool resets waited for a take (%u notes copied in "
+                                 "there); check: %u blocks, %u differ\n",
+                                 kh1_gsmem_kbnote, v[0] - q[0], v[1] - q[1], v[6] - q[6], v[2] - q[2], v[3] - q[3],
+                                 v[4] - q[4], v[5] - q[5]);
+                            memcpy(q, v, sizeof q);
+                        }
+                        { /* 2026-12-02: the frame copy by blocks (gsmem.c snapblk) */
+                            static u32 q[6];
+                            vlog("kh1-vita: snapblk=%d: the takes copied %u blocks, left %u as the copy held them (the "
+                                 "same id) and %u waiting ones to their note; check: %u compared, %u different, %u waiting "
+                                 "with no note\n",
+                                 kh1_gsmem_snapblk, kh1_gsmem_sbk_n[0] - q[0], kh1_gsmem_sbk_n[1] - q[1],
+                                 kh1_gsmem_sbk_n[4] - q[4], kh1_gsmem_sbk_n[2] - q[2], kh1_gsmem_sbk_n[3] - q[3],
+                                 kh1_gsmem_sbk_n[5] - q[5]);
+                            memcpy(q, kh1_gsmem_sbk_n, sizeof q);
+                        }
                         { /* stage 4 finish: blocks stored from a source by the reader that wanted them (gsmem.h) */
                             static const char *const wn[] = KH1_SBW_NAMES;
                             static u32 w0[KH1_SBW_KINDS];
@@ -3293,6 +3329,22 @@ static int watchdog(SceSize args, void *argp) {
                              r[2] / 1000, r[3] / 1000, r[4] / 1000, d[5] > named ? (d[5] - named) / 1000 : 0,
                              kh1_pipes_snapchunk, kh1_pipes_ck_bytes >> 10, kh1_pipes_ck_allocs - ca0,
                              kh1_pipes_ck_checked - cc0, kh1_pipes_ck_bad - cb0, given);
+                        { /* 2026-12-01: the copy check by part (gsmem.c kh1_gsmem_tf_us) */
+                            extern u32 kh1_gsmem_tf_us[5], kh1_gsmem_tf_n[5];
+                            static u32 tu0[5], tn0[5];
+                            u32 tu[5], tn[5];
+                            for (j = 0; j < 5; j++) {
+                                tu[j] = kh1_gsmem_tf_us[j] - tu0[j];
+                                tu0[j] += tu[j];
+                                tn[j] = kh1_gsmem_tf_n[j] - tn0[j];
+                                tn0[j] += tn[j];
+                            }
+                            vlog("kh1-vita: the copy check's parts (frameparts=1): %u ms the signatures' stores (%u blocks), "
+                                 "%u the waiting blocks (%u looked at), %u the take's need (in %u flushes); the take's "
+                                 "copy: %u ms its pages (%u copied), %u its waiting blocks (%u kept ones walked)\n",
+                                 tu[0] / 1000, tn[0], tu[1] / 1000, tn[1], tu[2] / 1000, tn[2], tu[3] / 1000, tn[3],
+                                 tu[4] / 1000, tn[4]);
+                        }
                         rf0 = kh1_pipes_rest_frames;
                         ca0 = kh1_pipes_ck_allocs;
                         cc0 = kh1_pipes_ck_checked;

@@ -126,6 +126,23 @@ over at 4,414, 4,836 and 5,456, with no `skipguard` line. Their skip runs moved 
 entry's lift, START in the open name entry, the stall's lift after about 300 frames, a moving skip run kept, and
 `skipguard=0`. A copy of sceneskip.c with the guard off by default must fail it.
 
+## Vita3K
+
+VPK `KH-Vita-pr374-2dbd1b09.vpk`, built from this branch. The runs went through vita-port-kit's `v3k_run.sh` under the
+autopilot's test lock, using the Vita3K card `mc-autopilot`, with `cdasync=0 snd=0`. The logs are in the worktree's
+`build/r-diskip/v3k/` (not in Git).
+
+| run | config | result |
+| --- | --- | --- |
+| `raft1` | `di_raft_skip_vita.txt`, `skipguard=1`, `frames=12500` | stop line after 220 s. Matches the host frame for frame: Cove 6,840, event 7,206, START 10,724, VMs 0 / 1 on variable 2348 from 11,026, `skipguard: ... lifted` and `skip run is over` 11,594, event bits back to 2. The watchdog's `shown` grows by 60 every 120 frames to the end (7,539 at 12,500) |
+| `raft0` | the same, `skipguard=0`, `frames=12000` | the stall: no `skip run is over` after the START at 10,724; VMs 0 / 1 still on variable 2348 at 11,926 |
+| `gummi1` / `gummi0` | `gummi_vita.txt` (no skip), `skipguard=1` / `0` | both stop at 9,000, with the same room changes and no `skipguard` line |
+
+From frame 2,701 on (the field and the Gummi flight), the two `gummi` runs' 21 `vpk-perfcount` windows differ only in
+`gs.stores` / `gs.store.qw` (6 windows) and `vtx.kib` (1). A second `skipguard=1` run (`gummi1b`) differs from `gummi1`
+in more counters (draws, vertices, scenes and others in 2 windows, the GS stores in 8). So the differences are
+run-to-run noise, not the guard. The title and load screen's windows (900-2,700) vary between any two runs.
+
 ## Vita
 
 Not run on the console yet. The run to ask the owner for: this branch's VPK, `skipscenes=1`, the owner's card, the

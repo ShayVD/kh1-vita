@@ -13,10 +13,45 @@ float cosf(float);
 float sinf(float);
 float tanf(float);
 float acosf(float);
+float kh1_ee_acosf(float);
 float atan2f(float, float);
 float fmodf(float, float);
 int printf(const char *, ...);
 void abort(void);
+
+float asinf(float);
+/* 2026-12-02 (tools/host/census.py EE_MATH, docs/black-after-scenes.md "Wonderland, 0.0.245"): the SDK's fdlibm
+ * acosf / asinf as the EE ran them.  Out of [-1, 1] (or a NaN's bits, which the EE's FPU reads as a large number) they
+ * return (x - x) / (x - x), a 0 / 0, which the EE's FPU makes +FLT_MAX (sign of 0 ^ 0); in range they are the libm's
+ * (the same fdlibm code) */
+u32 kh1_ee_math_n[2]; /* acosf, asinf calls out of [-1, 1] (the watchdog's eemath line) */
+int kh1_ee_math = 1;   /* config eemath=, host KH1_HOST_EEMATH; 0: the libm's NaN, as before */
+float kh1_ee_acosf(float x) {
+    u32 w;
+    __builtin_memcpy(&w, &x, 4);
+    if ((w & 0x7FFFFFFFu) <= 0x3F800000u) return acosf(x);
+    kh1_ee_math_n[0]++; /* (counted with eemath=0 too) */
+    return kh1_ee_math ? 3.40282347e38f : acosf(x);
+}
+float kh1_ee_asinf(float x) {
+    u32 w;
+    __builtin_memcpy(&w, &x, 4);
+    if ((w & 0x7FFFFFFFu) <= 0x3F800000u) return asinf(x);
+    kh1_ee_math_n[1]++; /* (counted with eemath=0 too) */
+    return kh1_ee_math ? 3.40282347e38f : asinf(x);
+}
+#ifndef KH1_VITA
+int printf(const char *, ...);
+char *getenv(const char *);
+int atoi(const char *);
+__attribute__((constructor)) static void ee_math_env(void) {
+    if (getenv("KH1_HOST_EEMATH")) kh1_ee_math = atoi(getenv("KH1_HOST_EEMATH"));
+}
+__attribute__((destructor)) static void ee_math_report(void) {
+    printf("kh1-host: eemath=%d: %u acosf and %u asinf calls out of [-1, 1] answered +FLT_MAX (the EE's 0 / 0)\n",
+           kh1_ee_math, kh1_ee_math_n[0], kh1_ee_math_n[1]);
+}
+#endif
 
 /* libc / libm (0x0024f318 ... 0x0026b9c0) */
 void *func_0024f318(const void *key, const void *base, size_t_ n, size_t_ size,
@@ -27,7 +62,7 @@ void *func_00250054(void *d, int c, size_t_ n) { return memset(d, c, n); } /* me
 float func_0026b6f8(float x) { return cosf(x); }
 float func_0026b7d0(float x) { return sinf(x); }
 float func_0026b8b8(float x) { return tanf(x); }
-float func_0026b978(float x) { return acosf(x); }
+float func_0026b978(float x) { return kh1_ee_acosf(x); } /* (2026-12-02: the EE's answer, below) */
 float func_0026b9a8(float y, float x) { return atan2f(y, x); }
 float func_0026b9c0(float x, float y) { return fmodf(x, y); }
 

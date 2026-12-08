@@ -147,6 +147,17 @@ int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out);
  * blocks and differences, bindings forgotten, buffers freed */
 extern u32 kh1_gsmem_src_tag;
 extern int kh1_gsmem_snapsrc;
+/* 2026-12-01 (config kbnote=, host KH1_HOST_KBNOTE; 1 the default): the frame copy notes the kept blocks still waiting
+ * (kblazy) instead of the take copying them into GS memory; 2 check mode; 0 as before.  Counts: blocks left waiting
+ * past a take's flush, notes made, pool resets waited for a take, notes copied in at those, check mode's blocks and
+ * differences */
+extern int kh1_gsmem_kbnote;
+/* 2026-12-02 (config snapblk=, host KH1_HOST_SNAPBLK; 1 the default): a take copies only the blocks whose id moved
+ * since the copy got them; 2 check mode; 0 whole pages.  Counts: blocks copied, left, check's compared, different */
+extern int kh1_gsmem_snapblk;
+extern u32 kh1_gsmem_sbk_n[6]; /* [4] waiting blocks left to their note, [5] check: with no note */
+extern u32 kh1_gsmem_kbn_same, kh1_gsmem_kbn_noted, kh1_gsmem_kbn_left, kh1_gsmem_kbn_deferred, kh1_gsmem_kbn_flushed, kh1_gsmem_kbn_checked,
+    kh1_gsmem_kbn_bad;
 extern u32 kh1_gsmem_snp_left, kh1_gsmem_snp_aged, kh1_gsmem_snp_put, kh1_gsmem_snp_checked, kh1_gsmem_snp_bad;
 extern u32 kh1_gsmem_snp_big; /* large uploads' blocks stored at a frame copy (snapsrc=1; 3 notes them) */
 extern u32 kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_src_undrawn, kh1_gsmem_snp_takes; /* (undrawn: the same binding again over pages a draw
@@ -192,6 +203,9 @@ int kh1_gsmem_read_tex(u32 tex0_lo, u32 tex0_hi, u32 texa_lo, u32 texa_hi, u32 *
 /* session 116: the palette the TEX0 reads from the CLUT buffer (256 entries for T8 / T8H, CSA's 16 for
  * the 4-bit PSMs) as RGBA8 words; returns the count, 0 for one the model does not have */
 int kh1_gsmem_clut(u32 tex0_lo, u32 tex0_hi, u32 texa_lo, u32 texa_hi, u32 *out);
+/* 2026-12-02 (pipes.c clutpeek): kh1_gsmem_clut's answer when one is kept (its count, nothing copied; conv_last set),
+ * 0 as it answers 0, -1 when it would read the CLUT buffer */
+int kh1_gsmem_clut_peek(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi);
 /* session 147d: nonzero when the last kh1_gsmem_clut answer is a kept one: the same id, the same entries (ids are
  * never reused) */
 u32 kh1_gsmem_clut_id(void);

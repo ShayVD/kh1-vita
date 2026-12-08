@@ -25,6 +25,7 @@
  * (host/null/gsmem.c, session 80), and KH1_HOST_TRACE=5 also prints each send's uploads. */
 #include "common.h"
 #include "dmawalk.h"
+#include "platform/pppnat.h"
 #include "gsregs.h"
 #include "gsmem.h"
 #include "gsqueue.h"
@@ -570,12 +571,44 @@ static u32 hq_loops(GifStream *g, const u32 *q, u32 v) {
     return m;
 }
 
+/* docs/ppp-natively.md (pppnat, platform/pppnat.h): a native packet the effects' builders wrote where their GIF packet
+ * was, drawn by gsregs.c kh1_gs_np_draw (pppnat=1, the default); with the check mode (pppnat=2) through the GIF form it
+ * stands for (kh1_np_gif) and this file's GIF path, as before the builders wrote it */
+#define NP_BUF_QW 16384u
+static u32 np_buf[NP_BUF_QW * 4];
+u32 kh1_np_bad;
+static void gif_block(GifStream *g, const u32 *q, u32 n);
+void kh1_np_report_once(void);
+/* (host/port/pppnat.c's; the tests that link this file without it have no native packets) */
+extern u32 kh1_np_gif(const u32 *p, u32 n, u32 *out) __attribute__((weak));
+static void np_block(GifStream *g, const u32 *p, u32 m) {
+    kh1_np_report_once(); /* (the host's pppnat line at the end) */
+    if (kh1_pppnat == 2 && &kh1_np_gif && KH1_NP_GIF_QW(m) <= NP_BUF_QW) {
+        u32 k = kh1_np_gif(p, m, np_buf);
+        if (k) {
+            kh1_np_gifn++;
+            gif_block(g, np_buf, k);
+            return;
+        }
+    }
+    PP_TO(KH1_PPPPROF_VERTS);
+    if (!kh1_gs_np_draw(p, m)) kh1_np_bad++;
+}
 static void gif_block(GifStream *g, const u32 *q, u32 n) {
     u32 i;
     if (!n) return;
     g->blocks++;
     if (g->left) g->mid++;
     for (i = 0; i < n; i++, q += 4) {
+        if (!g->left && n - i >= 2 && q[1] == KH1_NP_TAG1) { /* (pppnat: a native packet, above) */
+            u32 m = kh1_np_at(q, n - i);
+            if (m) {
+                np_block(g, q + 4, m);
+                i += m;
+                q += m * 4;
+                continue;
+            }
+        }
         /* session 137v (the Dive's speed on a Vita): an IMAGE packet's qwords in this block at once, and
          * skipped whole when it is the same rectangle's same bytes again (host/null/gsmem.c) */
         if (g->left && g->flg >= 2) {
@@ -827,6 +860,9 @@ static void gs_xstretch(s32 x0, s32 w, u32 what) {
  * loads go pppskip's way (gsmem.c kh1_gsmem_tex0, pipes.c on_clut: a load whose outcome's every input is unchanged is
  * counted and its hooks called with no lookup), as inside w_ppp, under pppskip= / pppskip1= (2 checks them) */
 int kh1_dma_gifrec = 1;
+extern int kh1_dma_grecrep; /* (2026-12-01: see w_grec) */
+extern u32 kh1_dma_grecrep_n[6];
+extern u32 kh1_dma_grecrep_c[13];
 u32 kh1_dma_grec_n[5]; /* blocks taken; their qwords; w_grec ops run (the worker's); blocks left to w_block (IMAGE);
                         * CLUT loads repeated inside w_grec */
 extern int kh1_dma_pppskip, kh1_dma_pppskip1, kh1_gsmem_pppskip, kh1_gsmem_pppskip1;
@@ -870,6 +906,18 @@ static void grec_report(void) {
                "n, generation, lookup, objtex, full) %u %u %u %u %u %u\n", kh1_pipes_grspan, kh1_pipes_gr_span[0],
                kh1_pipes_gr_span[1], kh1_pipes_gr_span[2], kh1_pipes_gr_span[3], kh1_pipes_gr_why[0], kh1_pipes_gr_why[1],
                kh1_pipes_gr_why[2], kh1_pipes_gr_why[3], kh1_pipes_gr_why[4], kh1_pipes_gr_why[5]);
+    if (kh1_dma_grecrep)
+        printf("kh1-host: grecrep=%d: %u w_grec ops keyed (sender, words, GS registers in); key seen before: %u the same "
+               "outcome (%u qwords), %u another (%u qwords); not seen: %u qwords\n", kh1_dma_grecrep,
+               kh1_dma_grecrep_n[0], kh1_dma_grecrep_n[1], kh1_dma_grecrep_n[3], kh1_dma_grecrep_n[2],
+               kh1_dma_grecrep_n[4], kh1_dma_grecrep_n[5]);
+    if (kh1_dma_grecrep) {
+        u32 *c = kh1_dma_grecrep_c;
+        printf("kh1-host: grecrep=%d: clean ops (no put, lookup, CLUT put, sprite model, run opened) %u (%u qwords), others "
+               "%u (%u qwords; put %u, lookup %u, CLUT %u, sprite %u, run opened %u); same-outcome hits: clean %u (%u "
+               "qwords), others %u (%u qwords)\n", kh1_dma_grecrep, c[0], c[2], c[1], c[3], c[4], c[5], c[6], c[7], c[8],
+               c[9], c[11], c[10], c[12]);
+    }
     if (kh1_dma_grecprof) {
         u32 *u = kh1_dma_grecprof_us, *c = kh1_dma_grecprof_n;
         printf("kh1-host: grecprof=1: w_grec %u ms (%u ops, %u K qwords; %u ops seen before, %u K qwords; %u the same "
@@ -892,6 +940,8 @@ static int grec_on(void) {
         const char *e = getenv("KH1_HOST_GIFREC");
         init = 1;
         if (e) kh1_dma_gifrec = atoi(e);
+        e = getenv("KH1_HOST_GRECREP");
+        if (e) kh1_dma_grecrep = atoi(e);
         e = getenv("KH1_HOST_GRECPROF");
         if (e) kh1_dma_grecprof = atoi(e);
         e = getenv("KH1_HOST_PPPSKIP1"); /* (w_ppp reads it at its first op; w_grec may come first) */
@@ -927,7 +977,82 @@ static void gp_seen(u32 sender, const u32 *d, u32 n) {
     gp_snd[k] = sender;
     gp_last[k] = h;
 }
-static void w_grec(const u32 *a, const u32 *d, u32 n) { /* a[0] the sender; a[1] 0 (joined) or a block's number */
+/* 2026-12-01 (docs/gs-worker-ops.md "w_grec replayed": measuring; config.txt grecrep=, host KH1_HOST_GRECREP; 0 the
+ * default).  1: each w_grec op keyed by its sender, its words and the GS registers it starts from (the state, not
+ * the counters), and its outcome hashed: every recording put made while it runs (function, args, data; a run kept
+ * from the op before and put inside it counts too) and the registers it leaves.  A table of keys seen before
+ * (direct-mapped) counts the ops whose key came before with the same outcome (a replay's real ceiling) and with
+ * another (what a replay keyed so would get wrong), and their qwords */
+int kh1_dma_grecrep;
+u32 kh1_dma_grecrep_n[6]; /* ops keyed; hits same outcome; hits another; their qwords (same, another); misses' qwords */
+extern u32 *kh1_recq_tap;
+/* (weak: the host tests that link this file without pipes.c) */
+extern u32 kh1_recq_puts, kh1_gs_spr_calls;
+extern u32 kh1_pipes_tex_n __attribute__((weak)), kh1_pipes_clop[4][8] __attribute__((weak)),
+    kh1_pipes_pg_opens __attribute__((weak));
+/* clean ops (no put, no lookup, no CLUT load put, no sprite model, no run opened): [0] ops [1] others, [2] [3] their
+ * qwords; the others by cause [4] put [5] lookup [6] CLUT [7] sprite [8] run opened; hits with the same outcome:
+ * [9] clean [10] others, [11] [12] their qwords */
+u32 kh1_dma_grecrep_c[13];
+#define GR_TAB 8192u
+static u32 gr_key[GR_TAB], gr_out[GR_TAB];
+static u32 gr_regs(u32 h) {
+    const KH1GsState *st = kh1_gs_state();
+    const u32 *w = (const u32 *)st;
+    u32 i, nw = (u32)(__builtin_offsetof(KH1GsState, dropped) / 4);
+    for (i = 0; i < nw; i++) h = (h ^ w[i]) * 16777619u;
+    return h;
+}
+static void w_grec_run(const u32 *a, const u32 *d, u32 n);
+static void w_grec(const u32 *a, const u32 *d, u32 n) {
+    u32 k, h, i, out, slot, c0[5];
+    int clean;
+    if (!kh1_dma_grecrep) {
+        w_grec_run(a, d, n);
+        return;
+    }
+    h = (2166136261u ^ a[0]) * 16777619u;
+    for (i = 0; i < n * 4; i++) h = (h ^ d[i]) * 16777619u;
+    k = gr_regs(h ^ n);
+    if (!k) k = 1;
+    out = 2166136261u;
+    if (!&kh1_pipes_tex_n || !&kh1_pipes_pg_opens || !kh1_pipes_clop) {
+        w_grec_run(a, d, n);
+        return;
+    }
+    c0[0] = kh1_recq_puts; c0[1] = kh1_pipes_tex_n; c0[2] = kh1_pipes_clop[1][0] - kh1_pipes_clop[1][1];
+    c0[3] = kh1_gs_spr_calls; c0[4] = kh1_pipes_pg_opens;
+    kh1_recq_tap = &out;
+    w_grec_run(a, d, n);
+    kh1_recq_tap = 0;
+    clean = kh1_recq_puts == c0[0] && kh1_pipes_tex_n == c0[1] && kh1_pipes_clop[1][0] - kh1_pipes_clop[1][1] == c0[2] &&
+            kh1_gs_spr_calls == c0[3] && kh1_pipes_pg_opens == c0[4];
+    kh1_dma_grecrep_c[clean ? 0 : 1]++;
+    kh1_dma_grecrep_c[clean ? 2 : 3] += n;
+    if (!clean) {
+        kh1_dma_grecrep_c[4] += kh1_recq_puts != c0[0];
+        kh1_dma_grecrep_c[5] += kh1_pipes_tex_n != c0[1];
+        kh1_dma_grecrep_c[6] += kh1_pipes_clop[1][0] - kh1_pipes_clop[1][1] != c0[2];
+        kh1_dma_grecrep_c[7] += kh1_gs_spr_calls != c0[3];
+        kh1_dma_grecrep_c[8] += kh1_pipes_pg_opens != c0[4];
+    }
+    out = gr_regs(out);
+    slot = (k ^ k >> 13) & (GR_TAB - 1);
+    kh1_dma_grecrep_n[0]++;
+    if (gr_key[slot] == k) {
+        int same = gr_out[slot] == out;
+        if (same) {
+            kh1_dma_grecrep_c[clean ? 9 : 10]++;
+            kh1_dma_grecrep_c[clean ? 11 : 12] += n;
+        }
+        kh1_dma_grecrep_n[same ? 1 : 2]++;
+        kh1_dma_grecrep_n[same ? 3 : 4] += n;
+    } else
+        kh1_dma_grecrep_n[5] += n;
+    gr_key[slot] = k;
+    gr_out[slot] = out;
+}
+static void w_grec_run(const u32 *a, const u32 *d, u32 n) { /* a[0] the sender; a[1] 0 (joined) or a block's number */
     int tm = w_smp_on(), pg, gp = kh1_dma_grecprof && kh1_vu1_clock && !pp_on;
     u32 t0, r0 = kh1_gsmem_rep_n, gt0 = 0, p0[5], p1[5], i, gs0[4];
     if (gp) {
@@ -1151,6 +1276,12 @@ static void w_native_dir(const u32 *a, const u32 *d, u32 n);
 static void w_p13(const u32 *a, const u32 *d, u32 n);
 static void w_bdraw(const u32 *a, const u32 *d, u32 n);
 static void w_objtex(const u32 *a, const u32 *d, u32 n);
+static void w_rbpart(const u32 *a, const u32 *d, u32 n);
+/* (rbop's state: kh1_dma_ot_take's held ops; docs/native-rb.md step 2, below kh1_dma_ot_take) */
+int kh1_dma_rbop = 0; /* 0.0.247: off by default until the GPU thread's joins are fixed (0.0.246: 153 -> 434 ms a window at the horizon) */
+u32 kh1_dma_rbo_n[4];
+static u32 rbo_w[(11 + KH1_OT_IMG * 7 + 2) * 4], rbo_wn, rbo_snd, rbo_seq, rbo_marks;
+static void rbo_flush(void);
 static void w_nmap(const u32 *a, const u32 *d, u32 n);
 static int nmo_draws(const u32 *d, u32 n);
 /* gsqueue.h's kh1_gsq_guard_fn: the ops that only draw (the recorder's prim_state looks at each draw's texture) or
@@ -1188,7 +1319,7 @@ static int ot_kick_draws(const u32 *d, u32 n) {
 static void ot_guard(KH1GsqFn fn, const u32 *args, const u32 *data, u32 nqw) {
     u32 i;
     (void)args;
-    if (fn == w_bdraw || fn == w_objtex || fn == w_send || fn == w_path1 || fn == w_native_dir || fn == w_p13 ||
+    if (fn == w_bdraw || fn == w_objtex || fn == w_send || fn == w_path1 || fn == w_native_dir || fn == w_p13 || fn == w_rbpart ||
         fn == w_path1n || fn == w_native_ref || fn == w_native || fn == w_xshift || fn == w_xstretch ||
         (fn == w_kick && ot_kick_draws(data, nqw)) || (fn == w_nmap && nmo_draws(data, nqw)))
         return;
@@ -1209,7 +1340,16 @@ static int ot_drawn(u32 w, u32 h) {
 }
 /* a[0] the sender (a[1]: never joined); d: the state's ten qwords, then a qword {images, 0, 0, 0}, then for each image its six header
  * qwords and a qword {where, qwords, x | y << 16, w | h << 16} */
+static void w_objtex_in(const u32 *a, const u32 *d, u32 n);
+static u32 rbw_t0(void);
+extern u32 kh1_dma_rbw_us[3], kh1_dma_rbw_n[3];
 static void w_objtex(const u32 *a, const u32 *d, u32 n) {
+    u32 t0 = rbw_t0();
+    w_objtex_in(a, d, n);
+    kh1_dma_rbw_n[2]++;
+    if (t0) kh1_dma_rbw_us[2] += (kh1_vu1_clock() - t0) * 8;
+}
+static void w_objtex_in(const u32 *a, const u32 *d, u32 n) {
     static KH1ObjTex chk;
     KH1ObjTex *e;
     const KH1GsState *gs = kh1_gs_state();
@@ -1282,10 +1422,11 @@ static void w_objtex(const u32 *a, const u32 *d, u32 n) {
 }
 /* the walk's side: tags (their addresses and ids) are a send from D_00573E40 on the GIF channel.  1 when the chain
  * has the shape above and went as one op */
-static int ot_try(u32 (*tags)[2], u32 ntags, KH1DmaWhere where) {
-    static u32 w[(11 + KH1_OT_IMG * 7) * 4];
+static u32 ot_w[(11 + KH1_OT_IMG * 7) * 4], ot_wn; /* (ot_build's op: its words, its qwords) */
+static int ot_build(u32 (*tags)[2], u32 ntags, KH1DmaWhere where) {
+    u32 *w = ot_w;
     const u32 *t, *q, *st;
-    u32 nimg, i, a[2], tw, th, *o;
+    u32 nimg, i, tw, th, *o;
     if (ntags < 7 || !(ntags & 1) || (nimg = (ntags - 3) / 2) > KH1_OT_IMG) return 0;
     t = (const u32 *)(unsigned long)tags[0][0];
     if (tags[0][1] != 5 || (t[0] & 0xFFFF)) return 0; /* CALL, no data */
@@ -1342,9 +1483,18 @@ static int ot_try(u32 (*tags)[2], u32 ntags, KH1DmaWhere where) {
         o[27] = iw | ih << 16;
         o += 28;
     }
+    ot_wn = (u32)(o - w) / 4;
+    return 1;
+}
+static void ot_put(void) {
+    u32 a[2];
     a[0] = kh1_dma_sender;
     a[1] = block_seq++; /* (never joined) */
-    kh1_gsq_put(w_objtex, a, 2, w, (u32)(o - w) / 4);
+    kh1_gsq_put(w_objtex, a, 2, ot_w, ot_wn);
+}
+static int ot_try(u32 (*tags)[2], u32 ntags, KH1DmaWhere where) {
+    if (!ot_build(tags, ntags, where)) return 0;
+    ot_put();
     return 1;
 }
 
@@ -1536,12 +1686,27 @@ static void nat_one(const u32 *p, u32 nqw, u32 end, const u32 *s) {
 }
 /* two qwords a payload: the reference (w_native_ref's, its word 3 the PATH1 marks held before it: natgsdirect) and the
  * summary (nat_sum's, or zeros) */
+/* 2026-12-02 (docs/native-rb.md step 1, rbprof): the GS worker's side of renderer B, 1 in 8 timed (x8), each counted:
+ * [0] w_native_dir's natobj payloads (its lit forms, KH1_NAT_LITP_PROG / KH1_NAT_LIT_PROG), [1] its other payloads,
+ * [2] w_objtex */
+extern int kh1_rbprof __attribute__((weak)); /* (plat_null.c; the unit tests link without it) */
+u32 kh1_dma_rbw_us[3], kh1_dma_rbw_n[3];
+static u32 rbw_smp;
+static u32 rbw_t0(void) {
+    if (!&kh1_rbprof || !kh1_rbprof || !kh1_vu1_clock) return 0;
+    if ((rbw_smp = rbw_smp * 1664525u + 1013904223u) >> 29) return 0;
+    return kh1_vu1_clock() | 1u;
+}
 static void w_native_dir(const u32 *a, const u32 *d, u32 n) {
     (void)a;
     for (; n >= 2; n -= 2, d += 8) {
+        const u32 *p = (const u32 *)(unsigned long)d[0];
+        u32 t0 = rbw_t0(), k = (p[0] & 0xFF) == KH1_NAT_LITP_PROG || (p[0] & 0xFF) == KH1_NAT_LIT_PROG ? 0 : 1;
         if (d[3] == 1) kh1_gs_path1();
         else if (d[3]) kh1_gs_path1_n(d[3]);
-        nat_one((const u32 *)(unsigned long)d[0], d[1], d[2], d + 4);
+        nat_one(p, d[1], d[2], d + 4);
+        kh1_dma_rbw_n[k]++;
+        if (t0) kh1_dma_rbw_us[k] += (kh1_vu1_clock() - t0) * 8;
     }
 }
 /* 0.0.17 (natp13w=1): a P13 run's payload parsed here from the VU qwords the game thread copied after its room
@@ -1570,11 +1735,13 @@ static void p13_put(u32 *p, u32 outqw, u32 end) {
 }
 static int nmo_take(const u32 *p, u32 nqw, u32 end);
 static int nmo_rows_cb(const u32 (*rows)[4], u32 nq);
+static int rbo_part(const u32 *p, u32 nqw, u32 end);
 static void nat_put(const u32 *p, u32 nqw, u32 end) {
     if (ak_cmd && ak_shape >= 0) { /* (akprobe: a run's native payload) */
         kh1_dma_ak_draws[ak_shape][ak_ri]++;
         kh1_dma_ak_dqw[ak_shape][ak_ri] += nqw;
     }
+    if (kh1_gsq_pend == rbo_flush && kh1_dma_natdirect && rbo_part(p, nqw, end)) return; /* (rbop: one op a part) */
     if (nmo_take(p, nqw, end)) return; /* (natmapop: held with the map chain's other ops) */
     u32 r[8];
     r[0] = (u32)(unsigned long)p;
@@ -2485,6 +2652,35 @@ u32 kh1_dma_ngd_n[4]; /* marks held; of them handed over in a payload's op, in a
 static u32 pm_n;
 #ifdef KH1_HOST
 int atexit(void (*)(void));
+extern int kh1_dma_nmcensus;
+extern u32 kh1_dma_nmc[7], kh1_dma_nmc_reg[0x81], kh1_dma_nmc_us[3];
+extern int kh1_pipes_clutpeek __attribute__((weak));
+extern u32 kh1_pipes_cpk_n[4] __attribute__((weak));
+static void nmc_report(void) {
+    u32 i;
+    if (&kh1_pipes_clutpeek && kh1_pipes_cpk_n) /* (2026-12-02, pipes.c clutpeek) */
+        printf("kh1-host: clutpeek=%d: %u CLUT loads and %u lookups' palette checks answered by the known slot with no "
+               "copy; check mode: %u compared, %u different\n", kh1_pipes_clutpeek, kh1_pipes_cpk_n[0],
+               kh1_pipes_cpk_n[1], kh1_pipes_cpk_n[3], kh1_pipes_cpk_n[2]);
+    if (!kh1_dma_nmcensus) return;
+    printf("kh1-host: nmcensus=1: %u map DIRECTs (%u qwords); %u repeat the one before changing nothing, %u the same words; "
+           "key seen before %u, of them the same outcome %u; %u stored a CLUT; registers:", kh1_dma_nmc[0], kh1_dma_nmc[6],
+           kh1_dma_nmc[1], kh1_dma_nmc[2], kh1_dma_nmc[3], kh1_dma_nmc[4], kh1_dma_nmc[5]);
+    for (i = 0; i < 0x81; i++)
+        if (kh1_dma_nmc_reg[i]) printf(" %02x:%u", i, kh1_dma_nmc_reg[i]);
+    printf("; %u ms the DIRECTs, %u of it the TEX0's CLUT load, %u of that the recorder's CLUT hook\n",
+           kh1_dma_nmc_us[0] / 1000, kh1_dma_nmc_us[1] / 1000, kh1_dma_nmc_us[2] / 1000);
+}
+extern int kh1_dma_raclut;
+extern u32 kh1_dma_rac_n[14];
+static void rac_report(void) {
+    const u32 *r = kh1_dma_rac_n;
+    printf("kh1-host: raclut=%d: %u map DIRECTs given their material's answer, %u materials learned; the GS way: no "
+           "material %u, words %u, load held %u, TEXA %u, CLUT pages %u, slot gone %u, not learnable %u; CLUT loads "
+           "replayed %u, left out %u; check mode: %u compared, %u differ (%u by the id alone), %u with no answer\n",
+           kh1_dma_raclut, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[12], r[13], r[11] >> 16,
+           r[11] & 0xFFFF);
+}
 static void ngd_report(void) {
     printf("kh1-host: natgsdirect=%d: %u PATH1 marks held, %u of them handed over in a payload's op, %u in a map chain's; "
            "%u ops of marks alone\n", kh1_dma_natgsdirect, kh1_dma_ngd_n[0], kh1_dma_ngd_n[1], kh1_dma_ngd_n[2],
@@ -2499,6 +2695,10 @@ static int ngd_on(void) {
         init = 1;
         if (e) kh1_dma_natgsdirect = atoi(e);
         atexit(ngd_report);
+        if ((e = getenv("KH1_HOST_NMCENSUS")) != 0) kh1_dma_nmcensus = atoi(e);
+        atexit(nmc_report);
+        if ((e = getenv("KH1_HOST_RACLUT")) != 0) kh1_dma_raclut = atoi(e);
+        atexit(rac_report);
     }
 #endif
     return kh1_dma_natgsdirect && kh1_gsq_on;
@@ -2525,6 +2725,11 @@ static void path1_put(u32 n) {
     if (!n) return;
     if (ngd_on()) {
         kh1_dma_ngd_n[0] += n;
+        if (kh1_gsq_pend == rbo_flush) { /* (rbop: a part's texture ops held; the marks go in its op, after them) */
+            rbo_marks += n;
+            kh1_dma_rbo_n[2] += n;
+            return;
+        }
         if (kh1_gsq_pend == nmo_flush) { /* (a map chain's ops held: a record of theirs) */
             u32 *r = nmo_room(1);
             r[0] = 2;
@@ -2623,16 +2828,342 @@ static void nm_part(int tm, u32 k, u32 t0, u32 c0, u32 x0) {
     kh1_dma_nm_us[k][2] += (SP_PIPES(kh1_pipes_clut_us) - c0) * w_smp_x;
     kh1_dma_nm_us[k][3] += (SP_PIPES(kh1_pipes_tex_us) - x0) * w_smp_x;
 }
+/* 2026-12-02 (docs/gs-worker-ops.md "w_nmap's census"; config.txt nmcensus=, host KH1_HOST_NMCENSUS; 0 the default,
+ * measuring): what a memo of the map's texture DIRECTs (natmap T3) could leave out.  For each DIRECT record:
+ * [0] records, [1] the same words as the map's DIRECT just before with the GS registers (kh1_gs_gen) and GS memory's
+ * CLUT keys (kh1_gsmem_rep_key) unchanged since it (a repeat that changes nothing), [2] the same words as the one
+ * before at all, [3] its key (address, qwords, natgrid's generation) seen before, [4] of those with the same outcome
+ * (context 2's TEX0 / CLAMP / TEX1 and the bound palette slot and its generation), [5] the CLUT keys moved during it (a
+ * CLUT load that stored), [6] its qwords; the A+D registers written, by address (kh1_dma_nmc_reg, [0x80] the others) */
+int kh1_dma_nmcensus;
+u32 kh1_dma_nmc[7], kh1_dma_nmc_reg[0x81];
+/* us: [0] the DIRECTs whole, [1] of it the TEX0's GS memory side (gsmem.c kh1_gsmem_tex0, the CLUT load), [2] of that
+ * the recorder's CLUT hook (pipes.c on_clut) */
+u32 kh1_dma_nmc_us[3];
+u32 kh1_pipes_nm_bound(void) __attribute__((weak));
+#define NMC_TAB 2048u
+#define NMC_QW 16u
+static struct { u32 q, n, gen, out[7]; } nmc_tab[NMC_TAB];
+static u32 nmc_pw[NMC_QW * 4], nmc_pn, nmc_pgen_after, nmc_pkey[6], nmc_pok;
+static void nmc_out(u32 *o) {
+    const KH1GsState *st = kh1_gs_state();
+    o[0] = st->ctx[1].tex0.lo;
+    o[1] = st->ctx[1].tex0.hi;
+    o[2] = st->ctx[1].clamp.lo;
+    o[3] = st->ctx[1].clamp.hi;
+    o[4] = st->ctx[1].tex1.lo;
+    o[5] = st->ctx[1].tex1.hi;
+    o[6] = &kh1_pipes_nm_bound ? kh1_pipes_nm_bound() : 0;
+}
+void kh1_gsmem_rep_key(u32 *k);
+static void nmc_regs(const u32 *q, u32 n) {
+    u32 i = 0;
+    while (i < n) {
+        u32 nloop = q[i * 4] & 0x7FFF, flg = q[i * 4 + 1] >> 26 & 3, nreg = q[i * 4 + 1] >> 28, l, r, regs_lo, regs_hi;
+        if (!nreg) nreg = 16;
+        regs_lo = q[i * 4 + 2];
+        regs_hi = q[i * 4 + 3];
+        i++;
+        if (flg != 0) { /* (not PACKED: counted as other, the rest of the packet left) */
+            kh1_dma_nmc_reg[0x80]++;
+            return;
+        }
+        for (l = 0; l < nloop; l++)
+            for (r = 0; r < nreg && i < n; r++, i++) {
+                u32 desc = (r < 8 ? regs_lo >> (r * 4) : regs_hi >> ((r - 8) * 4)) & 15, a = q[i * 4 + 2] & 0xFF;
+                kh1_dma_nmc_reg[desc == 0xE && a < 0x80 ? a : 0x80]++;
+            }
+    }
+}
+static void nmc_direct(const u32 *q, u32 n) {
+    u32 key[6], same_w;
+    kh1_dma_nmc[0]++;
+    kh1_dma_nmc[6] += n;
+    kh1_gsmem_rep_key(key);
+    same_w = nmc_pok && n == nmc_pn && !memcmp(q, nmc_pw, n * 16);
+    kh1_dma_nmc[2] += same_w;
+    if (same_w && kh1_gs_gen == nmc_pgen_after && !memcmp(key, nmc_pkey, sizeof key)) kh1_dma_nmc[1]++;
+    nmc_regs(q, n);
+}
+static void nmc_after(const u32 *q, u32 n, u32 gen, const u32 *key0) {
+    u32 key[6], o[7], k = ((u32)(unsigned long)q >> 4 ^ n * 2654435761u ^ gen) & (NMC_TAB - 1);
+    kh1_gsmem_rep_key(key);
+    if (memcmp(key, key0, sizeof key)) kh1_dma_nmc[5]++;
+    nmc_out(o);
+    if (nmc_tab[k].q == (u32)(unsigned long)q && nmc_tab[k].n == n && nmc_tab[k].gen == gen) {
+        kh1_dma_nmc[3]++;
+        kh1_dma_nmc[4] += !memcmp(o, nmc_tab[k].out, sizeof o);
+    }
+    nmc_tab[k].q = (u32)(unsigned long)q;
+    nmc_tab[k].n = n;
+    nmc_tab[k].gen = gen;
+    memcpy(nmc_tab[k].out, o, sizeof o);
+    nmc_pok = n <= NMC_QW;
+    if (nmc_pok) memcpy(nmc_pw, q, n * 16);
+    nmc_pn = n;
+    nmc_pgen_after = kh1_gs_gen;
+    memcpy(nmc_pkey, key, sizeof key);
+}
+/* 2026-12-02 (natra step 1, docs/native-renderer-a.md; config raclut=, host KH1_HOST_RACLUT; 1 the default): the map's
+ * texture DIRECTs (a GIF tag, TEX0_2 with CLD 1, CLAMP_2: nmcensus) without the GS model's CLUT load.  Each DIRECT
+ * record is a material, keyed by its address, qwords and natgrid's generation, its three qwords kept.  Its first time
+ * it goes the GS way and pipes.c's on_clut says what it found (kh1_pipes_ra_cap: the conversion's id, count, palette
+ * slot and the slot's gen); after that, while its words, TEXA, the CLUT's pages (their stamp, none drawn) and the
+ * palette slot (its gen) are as then, the two registers are written with the load held (kh1_gsmem_tex0_hold) and the
+ * answer given to on_clut (kh1_pipes_ra_clut), which puts the recorder's CLUT op as the load would have.  The loads left
+ * out are owed to GS memory's CLUT buffer: before any DIRECT that goes the GS way and at the op's end the buffer is
+ * made as they would have left it, by the last of them that fills it whole (8-bit, CT32) and those after it, done with
+ * no recorder hook (the recorder had its ops), and the rest counted as done (kh1_gsmem_clut_count).  0: every DIRECT
+ * the GS way; 2 the check mode: every DIRECT the GS way, a learned material's answer compared with what it found */
+int kh1_dma_raclut = 1;
+/* fast DIRECTs; learned; the GS way for: no material, words, held load, TEXA, CLUT pages, slot gone, not learnable;
+ * loads replayed, left out; check mode compared, differing */
+u32 kh1_dma_rac_n[14];
+/* (pipes.c's and gsmem.c's; weak: the unit tests link dmawalk.c without them, and raclut is then off) */
+void kh1_pipes_ra_clut(u32 lo, u32 hi, u32 id, u32 n, s32 slot) __attribute__((weak));
+void kh1_pipes_ra_off(void) __attribute__((weak));
+int kh1_pipes_ra_pal_ok(s32 slot, u32 gen, u32 n) __attribute__((weak));
+extern u32 kh1_pipes_ra_cap[7] __attribute__((weak));
+void kh1_gsmem_clut_count(u32 n) __attribute__((weak));
+static int rac_on(void) { return kh1_dma_raclut && kh1_pipes_ra_clut && kh1_gsmem_clut_count && kh1_pipes_ra_cap; }
+static void rac_off(void) {
+    if (kh1_pipes_ra_off) kh1_pipes_ra_off();
+}
+#define RAC_TAB 1024u
+typedef struct {
+    const u32 *q;
+    u32 gen, w[12];
+    u32 lo, hi, clo, chi, id, pn, pgen, cstamp, ta, tb;
+    s32 slot;
+    u8 st; /* 0 empty, 1 learned, 2 the GS way's (not this shape) */
+} RacMat;
+static RacMat rac_tab[RAC_TAB];
+#define RAC_PEND 256u
+static struct { u32 lo, hi, gen; } rac_pend[RAC_PEND];
+static u32 rac_np;
+static int rac_indexed(u32 lo) { u32 p = lo >> 20 & 63; return p == 0x13 || p == 0x14 || p == 0x1B || p == 0x24 || p == 0x2C; }
+static u32 rac_cstamp(u32 hi) { /* the CLUT's pages' stamp: a 16 x 16 of its CPSM at CBP */
+    u32 cbp = hi >> 5 & 0x3FFF, cpsm = hi >> 19 & 15;
+    if (cpsm == 1) cpsm = 0;
+    return kh1_gsmem_tex_stamp(cbp | 1u << 14 | cpsm << 20 | 4u << 26, 1);
+}
+static int rac_drawn(u32 lo, u32 hi) {
+    u32 cpsm = hi >> 19 & 15, cbp = hi >> 5 & 0x3FFF, b8 = (lo >> 20 & 7) == 3;
+    if (cpsm == 1) cpsm = 0;
+    return kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) || kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1);
+}
+static RacMat *rac_find(const u32 *q, u32 gen, int add) {
+    u32 h = ((u32)(unsigned long)q >> 4 ^ gen * 2654435761u) & (RAC_TAB - 1), k;
+    for (k = 0; k < 8; k++) {
+        RacMat *m = &rac_tab[(h + k) & (RAC_TAB - 1)];
+        if (m->st && m->q == q && m->gen == gen) return m;
+        if (!m->st) {
+            if (!add) return 0;
+            memset(m, 0, sizeof *m);
+            m->q = q;
+            m->gen = gen;
+            return m;
+        }
+    }
+    if (!add) return 0;
+    {
+        RacMat *m = &rac_tab[(h + (gen & 7)) & (RAC_TAB - 1)]; /* (full around it: one taken over) */
+        memset(m, 0, sizeof *m);
+        m->q = q;
+        m->gen = gen;
+        return m;
+    }
+}
+/* the CLUT buffer as the loads left out would have left it (see above) */
+/* the buffer's 32 parts of 16 halfwords a load writes (gsmem.c kh1_gsmem_tex0, clut_put8): 8-bit CT32 all, 8-bit CT16
+ * 0-15, 4-bit CT32 CSA's in both halves, 4-bit CT16 CSA's */
+static u32 rac_parts(u32 lo, u32 hi) {
+    u32 cpsm = hi >> 19 & 15, csa = hi >> 24 & 31;
+    if (cpsm == 1) cpsm = 0;
+    if ((lo >> 20 & 7) == 3) return cpsm ? 0xFFFFu : 0xFFFFFFFFu;
+    return cpsm ? 1u << csa : (1u << (csa & 15)) | (1u << ((csa & 15) + 16));
+}
+static void rac_sync(void) {
+    static u8 need[RAC_PEND];
+    u32 i, cov = 0, nr = 0;
+    void (*hook)(u32, u32) = kh1_gsmem_clut_hook;
+    if (!rac_np) return;
+    for (i = rac_np; i-- > 0;) { /* (the last load of each part, and none whose parts later ones all wrote) */
+        u32 p = rac_parts(rac_pend[i].lo, rac_pend[i].hi);
+        need[i] = (p & ~cov) != 0;
+        cov |= p;
+    }
+    kh1_gsmem_clut_hook = 0;
+    for (i = 0; i < rac_np; i++)
+        if (need[i]) {
+            kh1_gsmem_stable_gen = rac_pend[i].gen;
+            kh1_gsmem_tex0(rac_pend[i].lo, rac_pend[i].hi);
+            nr++;
+        }
+    kh1_gsmem_stable_gen = 0;
+    kh1_gsmem_clut_hook = hook;
+    kh1_gsmem_clut_count(rac_np - nr);
+    kh1_dma_rac_n[9] += nr;
+    kh1_dma_rac_n[10] += rac_np - nr;
+    rac_np = 0;
+}
+/* 1 when the DIRECT record d (w_nmap's {1, q, n, gen}) was given its material's answer */
+static int rac_fast(const u32 *d) {
+    const u32 *q = (const u32 *)(unsigned long)d[1];
+    const KH1GsState *st;
+    RacMat *m;
+    int h0;
+    if (d[2] != 3) return 0;
+    m = rac_find(q, d[3], 0);
+    if (!m || m->st != 1) {
+        kh1_dma_rac_n[2]++;
+        return 0;
+    }
+    if (memcmp(q, m->w, 48)) {
+        kh1_dma_rac_n[3]++;
+        return 0;
+    }
+    if (kh1_gsmem_tex0_hold) {
+        kh1_dma_rac_n[4]++;
+        return 0;
+    }
+    st = kh1_gs_state();
+    if (m->pn) {
+        if (st->texa.lo != m->ta || st->texa.hi != m->tb) {
+            kh1_dma_rac_n[5]++;
+            return 0;
+        }
+        if (rac_cstamp(m->hi) != m->cstamp || rac_drawn(m->lo, m->hi)) {
+            kh1_dma_rac_n[6]++;
+            return 0;
+        }
+        if (!kh1_pipes_ra_pal_ok(m->slot, m->pgen, m->pn)) {
+            kh1_dma_rac_n[7]++;
+            return 0;
+        }
+        if (rac_np == RAC_PEND) rac_sync();
+    }
+    h0 = kh1_gsmem_tex0_hold;
+    kh1_gsmem_tex0_hold = 1;
+    kh1_gs_write(0x07, m->lo, m->hi);
+    kh1_gs_write(0x09, m->clo, m->chi);
+    kh1_gsmem_tex0_hold = h0;
+    if (m->pn) {
+        rac_pend[rac_np].lo = m->lo;
+        rac_pend[rac_np].hi = m->hi;
+        rac_pend[rac_np++].gen = d[3];
+        kh1_pipes_ra_clut(m->lo, m->hi, m->id, m->pn, m->slot);
+    } else
+        rac_off();
+    kh1_dma_rac_n[0]++;
+    return 1;
+}
+/* after a DIRECT the GS way: its material learned from what it did (or, check mode, compared) */
+static void rac_learn(const u32 *d) {
+    const u32 *q = (const u32 *)(unsigned long)d[1];
+    const KH1GsState *st = kh1_gs_state();
+    RacMat *m;
+    u32 lo, hi;
+    if (d[2] != 3) return;
+    if ((q[1] >> 26 & 3) || (q[1] >> 14 & 1) || /* (tag: PACKED, no PRE, two A+D writes in one or two loops) */
+        !(((q[0] & 0x7FFF) == 2 && (q[1] >> 28) == 1 && (q[2] & 15) == 0xE) ||
+          ((q[0] & 0x7FFF) == 1 && (q[1] >> 28) == 2 && (q[2] & 0xFF) == 0xEE)) ||
+        (q[6] & 0xFF) != 0x07 || (q[10] & 0xFF) != 0x09) { /* (tag: NLOOP 2, PACKED, A+D, no PRE) */
+        m = rac_find(q, d[3], 1);
+        if (m->st != 1) m->st = 2;
+        kh1_dma_rac_n[8]++;
+#ifdef KH1_HOST
+        if (kh1_dma_rac_n[8] <= 2)
+            printf("kh1-host: raclut: a DIRECT not of the shape: %08x %08x %08x %08x / %08x %08x %08x %08x / %08x %08x %08x %08x\n",
+                   q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], q[10], q[11]);
+#endif
+        return;
+    }
+    lo = q[4];
+    hi = q[5];
+    m = rac_find(q, d[3], 1);
+    if (kh1_dma_raclut == 2 && m->st == 1 && !memcmp(q, m->w, 48) && m->pn) { /* (check: what the GS way found) */
+        if (!kh1_pipes_ra_cap[0] || kh1_pipes_ra_cap[1] != lo || kh1_pipes_ra_cap[2] != hi)
+            kh1_dma_rac_n[11]++; /* (the GS way's load left out by its own memo: no answer to compare) */
+        else if (st->texa.lo == m->ta && st->texa.hi == m->tb && rac_cstamp(hi) == m->cstamp && !rac_drawn(lo, hi) &&
+                 kh1_pipes_ra_pal_ok(m->slot, m->pgen, m->pn)) {
+            kh1_dma_rac_n[12]++;
+            if (kh1_pipes_ra_cap[4] != m->pn || (s32)kh1_pipes_ra_cap[5] != m->slot || kh1_pipes_ra_cap[6] != m->pgen)
+                kh1_dma_rac_n[13]++;
+            else if (kh1_pipes_ra_cap[3] != m->id)
+                kh1_dma_rac_n[11] += 0x10000; /* (the conversion's id alone: a kept CLUT's slot taken again) */
+        }
+    }
+    m->st = 0;
+    memcpy(m->w, q, 48);
+    m->lo = lo;
+    m->hi = hi;
+    m->clo = q[8];
+    m->chi = q[9];
+    m->pn = 0;
+    if (rac_indexed(lo) && (hi >> 29 & 7) != 0) {
+        if ((hi >> 29 & 7) != 1 || !kh1_pipes_ra_cap[0] || kh1_pipes_ra_cap[1] != lo || kh1_pipes_ra_cap[2] != hi) {
+            m->st = 2 * ((hi >> 29 & 7) != 1); /* (CLD other than 1: never; no answer found: learned next time) */
+            kh1_dma_rac_n[8]++;
+            return;
+        }
+        m->id = kh1_pipes_ra_cap[3];
+        m->pn = kh1_pipes_ra_cap[4];
+        m->slot = (s32)kh1_pipes_ra_cap[5];
+        m->pgen = kh1_pipes_ra_cap[6];
+        m->cstamp = rac_cstamp(hi);
+        m->ta = st->texa.lo;
+        m->tb = st->texa.hi;
+    }
+    m->st = 1;
+    kh1_dma_rac_n[1]++;
+}
+static void w_nmap_in(const u32 *a, const u32 *d, u32 n);
 static void w_nmap(const u32 *a, const u32 *d, u32 n) {
+    w_nmap_in(a, d, n);
+    if (rac_np) rac_sync();
+    rac_off();
+}
+static void w_nmap_in(const u32 *a, const u32 *d, u32 n) {
     int tm = w_smp_on();
     (void)a;
     while (n) {
         u32 k = d[0] & 0xFF, t0 = tm ? kh1_vu1_clock() : 0, c0 = tm ? SP_PIPES(kh1_pipes_clut_us) : 0,
             x0 = tm ? SP_PIPES(kh1_pipes_tex_us) : 0;
         if (k == 1) {
+            u32 ck[6], kp = kh1_gs_kick_prof, c1 = 0, g1 = 0, c2 = 0;
+            if (kh1_dma_raclut == 1 && rac_on() && !kh1_dma_nmcensus && !kh1_natmapt1 && rac_fast(d)) { /* (natra: raclut) */
+                nm_part(tm, 0, t0, c0, x0);
+                d += 4;
+                n--;
+                continue;
+            }
+            if (rac_np) rac_sync();
+            rac_off();
+            if (kh1_dma_nmcensus) {
+                nmc_direct((const u32 *)(unsigned long)d[1], d[2]);
+                kh1_gsmem_rep_key(ck);
+                if (kh1_vu1_clock) { /* (its parts timed: the TEX0's GS memory side, the CLUT hook inside it) */
+                    kh1_gs_kick_prof = 1;
+                    c1 = SP_PIPES(kh1_pipes_clut_us);
+                    g1 = kh1_gs_tex0_us;
+                    c2 = kh1_vu1_clock();
+                }
+            }
+            if (rac_on()) kh1_pipes_ra_cap[0] = 0;
             kh1_gsmem_stable_gen = d[3];
             w_qwords(0, (const u32 *)(unsigned long)d[1], d[2]);
             kh1_gsmem_stable_gen = 0;
+            if (rac_on() && !kh1_dma_nmcensus && !kh1_natmapt1) rac_learn(d);
+            if (kh1_dma_nmcensus) {
+                if (kh1_vu1_clock) {
+                    kh1_dma_nmc_us[0] += kh1_vu1_clock() - c2;
+                    kh1_dma_nmc_us[1] += kh1_gs_tex0_us - g1;
+                    kh1_dma_nmc_us[2] += SP_PIPES(kh1_pipes_clut_us) - c1;
+                    kh1_gs_kick_prof = kp;
+                }
+                nmc_after((const u32 *)(unsigned long)d[1], d[2], d[3], ck);
+            }
             nm_part(tm, 0, t0, c0, x0);
             d += 4;
             n--;
@@ -3848,6 +4379,160 @@ int kh1_dma_b_take(u32 chcr, u32 tadr, KH1DmaWhere where) {
     kh1_dma_ch_sends[1]++;
     kh1_dma_bc_n[tadr == b_hdr ? 0 : 1]++;
     return 1;
+}
+
+/* 2026-12-02 (docs/native-rb.md step 1; config rbtex=, host KH1_HOST_RBTEX; 1 the default): renderer B's texture
+ * chain (func_0015ff78's state 2, D_00573E40 on the GIF channel) taken at the game's call (mdlgs.nostrict.c OT_SEND ->
+ * plat_null.c kh1_dma_ot_call), not walked.  The chain's tags are read in place, with none of the walk's per-tag
+ * where() tests (the tags are the game image's static packets D_00573E40 / D_00573AC0; ot_build still asks where() of
+ * each REF's data, gifref's rule), and the same ops are put as the walk puts for it: w_send (the send's start), then
+ * w_objtex (ot_build's words), then the publish (gs_send_done).  hud_send runs as the walk runs it.  A chain of any
+ * other shape, or a switch or trace that needs the walk, is not taken (0, before anything is put): the walk does it all.
+ * 2: the check mode: the tags are also collected the walk's way (where() on each) and compared.
+ * kh1_dma_rbt_n: [0] taken, [1] not taken (shape), [2] not taken (a switch), [3] check mode's compares, [4] of them
+ * different */
+int kh1_dma_rbtex = 1;
+u32 kh1_dma_rbt_n[5];
+static u32 rbt_tags(u32 tadr, u32 (*tags)[2], u32 max, KH1DmaWhere where) {
+    u32 tag = tadr, asr[2], n = 0;
+    int asp = 0;
+    while (n < max) {
+        const u32 *t = (const u32 *)(unsigned long)tag;
+        u32 w0, qwc, id, next = tag + 16;
+        if (where && !where(tag, 16)) return 0;
+        w0 = t[0];
+        qwc = w0 & 0xFFFF;
+        id = w0 >> 28 & 7;
+        tags[n][0] = tag;
+        tags[n++][1] = id;
+        switch (id) {
+        case 1: next = tag + 16 + qwc * 16; break;
+        case 3: break; /* (REF: its data's where() is ot_build's) */
+        case 5:
+            if (asp == 2) return 0;
+            asr[asp++] = tag + 16 + qwc * 16;
+            next = t[1];
+            break;
+        case 6:
+            if (!asp) return 0; /* (a RET with nothing pushed ends the chain: not this shape) */
+            next = asr[--asp];
+            break;
+        case 7: return n;
+        default: return 0; /* (REFE, NEXT, REFS: not this shape) */
+        }
+        if (where && (id == 1 || id == 5 || id == 6) && qwc && !where(tag + 16, qwc * 16)) return 0;
+        tag = next;
+    }
+    return 0;
+}
+int kh1_dma_ot_take(u32 chcr, u32 tadr, KH1DmaWhere where) {
+    static u32 tags[16][2], wt[16][2];
+    u32 n;
+    (void)chcr;
+    if (!kh1_dma_rbtex || tadr != ot_tadr || !kh1_dma_objtex || !kh1_gsq_on || !kh1_dma_gifref || !kh1_dma_quiet ||
+        kh1_host_trace != 2 || kh1_host_texdump || (kh1_dma_after_send && kh1_dma_after_send_reads)) {
+        kh1_dma_rbt_n[2]++;
+        return 0;
+    }
+    if (!(n = rbt_tags(tadr, tags, 16, 0)) || !ot_build(tags, n, where)) {
+        kh1_dma_rbt_n[1]++;
+        return 0;
+    }
+    if (kh1_dma_rbtex == 2) {
+        u32 m = rbt_tags(tadr, wt, 16, where);
+        kh1_dma_rbt_n[3]++;
+        if (m != n || memcmp(wt, tags, n * sizeof tags[0])) kh1_dma_rbt_n[4]++;
+    }
+    kh1_dma_ch_sends[2]++;
+    kh1_dma_rbt_n[0]++;
+    hud_send(tadr);
+    /* (rbop: held, see rbo_flush.  An after-send hook that reads no GS, the gate above, is kept: the Vita always has
+     * one, display.c count_send; it is called at the hold, as the send's last step) */
+    if (kh1_dma_rbop && kh1_dma_natdirect && ngd_on()) {
+        if (kh1_gsq_pend) { /* (what another holder has: before this send's ops, as w_send's put would do) */
+            void (*f)(void) = kh1_gsq_pend;
+            kh1_gsq_pend = 0;
+            f();
+        }
+        memcpy(rbo_w, ot_w, ot_wn * 16);
+        rbo_wn = ot_wn;
+        rbo_snd = kh1_dma_sender;
+        rbo_seq = block_seq++;
+        rbo_marks = 0;
+        kh1_gsq_pend = rbo_flush;
+        if (kh1_dma_after_send) kh1_dma_after_send(tadr);
+        return 1;
+    }
+    kh1_gsq_put(w_send, 0, 0, 0, 0);
+    ot_put();
+    if (kh1_gsq_pend == nmo_flush) nmo_flush(); /* (as the walk's end: natmapop's held ops) */
+    {
+        GifStream g = { 0 };
+        gs_send_done(&g);
+    }
+    if (kh1_dma_after_send) kh1_dma_after_send(tadr);
+    return 1;
+}
+
+/* 2026-12-02 (docs/native-rb.md step 2; config rbop=, host KH1_HOST_RBOP; 1 the default): a part's texture send
+ * (rbtex) and its native draw (natobj, state 4) as ONE GS queue op.  kh1_dma_ot_take holds the ops the send would put
+ * (w_send, w_objtex: rbo_w) on the game thread as gsqueue.h's held ops (kh1_gsq_pend = rbo_flush), so anything else
+ * that touches the queue first (another op, a publish, a sync, a position) puts them first, in their place (rbo_flush).
+ * The PATH1 marks that come next (path1_put) are kept with them (rbo_marks), and natobj's payload (nat_put: its lit
+ * forms) takes them all into one w_rbpart, which the worker runs as w_send, w_objtex, the marks, w_native_dir's
+ * payload: the same calls in the same order as the three ops.  0: the ops as before (rbtex's).
+ * kh1_dma_rbo_n: [0] parts put as one op, [1] holds put alone (something else came first), [2] marks taken in, [3]
+ * payloads that were not natobj's (held ops put first) */
+int kh1_dma_rbop_pub = 1; /* natrb-5: the texture send's publish, once a part (rbo_part, below) */
+static void rbo_flush(void) {
+    u32 a[2], m = rbo_marks;
+    if (kh1_gsq_pend == rbo_flush) kh1_gsq_pend = 0;
+    rbo_marks = 0;
+    kh1_dma_rbo_n[1]++;
+    kh1_gsq_put(w_send, 0, 0, 0, 0);
+    a[0] = rbo_snd;
+    a[1] = rbo_seq;
+    kh1_gsq_put(w_objtex, a, 2, rbo_w, rbo_wn);
+    if (kh1_dma_rbop_pub) kh1_gsq_flush(); /* (natrb-5: the send's publish, gs_send_done's, where the send made it) */
+    if (m) { /* (the marks as pm_flush puts them) */
+        kh1_dma_ngd_n[3]++;
+        if (m == 1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+        else kh1_gsq_put(w_path1n, &m, 1, 0, 0);
+    }
+}
+static int rbo_part(const u32 *p, u32 nqw, u32 end) {
+    u32 a[3], *r = rbo_w + rbo_wn * 4;
+    if ((p[0] & 0xFF) != KH1_NAT_LITP_PROG && (p[0] & 0xFF) != KH1_NAT_LIT_PROG) {
+        kh1_dma_rbo_n[3]++;
+        return 0; /* (nat_put goes on; its own put flushes the hold first) */
+    }
+    kh1_gsq_pend = 0;
+    r[0] = (u32)(unsigned long)p;
+    r[1] = nqw;
+    r[2] = end;
+    r[3] = rbo_marks;
+    if (!nat_sum(p, nqw, r + 4)) r[4] = r[5] = r[6] = r[7] = 0;
+    kh1_dma_ngd_n[1] += rbo_marks;
+    rbo_marks = 0;
+    a[0] = rbo_snd;
+    a[1] = rbo_seq;
+    a[2] = rbo_wn;
+    kh1_gsq_put(w_rbpart, a, 3, rbo_w, rbo_wn + 2);
+    /* natrb-5 (0.0.246: the horizon 28 -> 24 fps): the texture send's publish (gs_send_done's kh1_gsq_flush), which the
+     * hold had left to the next put, made once a part again.  Without it the worker ran dry far less often, so far
+     * fewer of nat_idle's pool frees went between natobj's ops on the recording queue, and the GPU thread joined
+     * ~2.3 times as many of natobj's draws (natvbjoin), each join's matrix compare and index copy costing more than
+     * the draws it saved: the recording's joins 153 -> 434 ms a window, the vertex copy 21 -> 63.  (kh1_dma_rbop_pub 0,
+     * host KH1_HOST_RBOPPUB=0: without it, 0.0.246's way, to measure) */
+    if (kh1_dma_rbop_pub) kh1_gsq_flush();
+    kh1_dma_rbo_n[0]++;
+    return 1;
+}
+static void w_rbpart(const u32 *a, const u32 *d, u32 n) {
+    (void)n;
+    w_send(0, 0, 0);
+    w_objtex(a, d, a[2]);
+    w_native_dir(0, d + a[2] * 4, 2);
 }
 
 /* 2026-11-09 (tt-perf): one send in 8 timed by phase (x8): 0 the set-up ops and the tag list, 1 the data (the natcall /

@@ -100,16 +100,19 @@ typedef struct {
     f32 c, s;
 } OvrCosSin;
 extern OvrCosSin kh1_ovr_cs[4096];
+extern u32 kh1_ovr_cs_n[2]; /* (natrb-4: the memo's calls and misses) */
 OVR_INLINE void ovr_cossin(f32 a, f32 *c, f32 *s) {
     union { f32 f; u32 u; } k;
     u32 i;
     k.f = a;
     i = (k.u * 2654435761u) >> 20;
+    kh1_ovr_cs_n[0]++;
     if (kh1_ovr_cs[i].ok && (kh1_ovr_cs[i].key == k.u || KH1_OVR_BREAK == 3)) {
         *c = kh1_ovr_cs[i].c;
         *s = kh1_ovr_cs[i].s;
         return;
     }
+    kh1_ovr_cs_n[1]++;
     *c = cosf(a);
     *s = sinf(a);
     kh1_ovr_cs[i].key = k.u;

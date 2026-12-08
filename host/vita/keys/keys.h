@@ -123,5 +123,6 @@ void kh1_keys_ppp_log_window(int part);
 void kh1_keys_gs_log_window(int part);
 void kh1_keys_gpu_log_window(int part);
 void kh1_keys_game_log_window(int part);
+void kh1_keys_game_frame(u32 frame); /* 2026-11-30: nanwatch= (keys_game.c), every game frame */
 
 #endif

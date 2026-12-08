@@ -15,6 +15,7 @@ void kh1_vgl_sample_rgb(const char *stage, unsigned frame, const void *data,
                         unsigned width, unsigned height, unsigned stride);
 void kh1_vgl_ui_quad(GLuint,float,float,float,float,float,float,float,float,unsigned,int);
 void kh1_vgl_copy_tris(GLuint,const float *,unsigned);
+void kh1_vgl_copy_tris_tint(GLuint,const float *,unsigned,const float *);
 int vita2d_init(void);
 void vita2d_set_vblank_wait(int);
 void vita2d_set_clear_color(unsigned);

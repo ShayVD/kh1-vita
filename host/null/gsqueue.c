@@ -1026,8 +1026,17 @@ void kh1_q_wait_count(volatile u32 *c, u32 want) {
  * op is put first, so it keeps its place before whatever any other op records); it clears itself */
 void (*kh1_recq_before)(void);
 u32 kh1_recq_puts; /* (2026-11-27: the puts so far, with or without the queue: pipes.c's CLUT counts) */
+/* 2026-12-01 (dmawalk.c grecrep's measure): when set, every put's function, args and data mixed into it */
+u32 *kh1_recq_tap;
 void kh1_recq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const u32 *data, u32 nqw) {
     if (kh1_recq_before) kh1_recq_before();
+    if (kh1_recq_tap) {
+        u32 h = *kh1_recq_tap, i;
+        h = (h ^ (u32)(unsigned long)fn) * 16777619u;
+        for (i = 0; i < nargs; i++) h = (h ^ args[i]) * 16777619u;
+        for (i = 0; i < nqw * 4; i++) h = (h ^ data[i]) * 16777619u;
+        *kh1_recq_tap = h ^ nqw;
+    }
     kh1_recq_puts++;
     if (!kh1_recq_on) fn(args, data, nqw);
     else q_put(&recq, fn, args, nargs, data, nqw * 16, 1);
