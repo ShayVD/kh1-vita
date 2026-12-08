@@ -23,20 +23,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "ad68c25627b05cfcb",
       "reported": true
-    },
-    {
-      "issue": 321,
-      "branch": "feat/321-channel-2-take-the-gs-packet-builder-s-2",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-321",
-      "started_at": "2026-12-08T22:19:19Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/null/pipes.c",
-        "host/null/gsregs.c",
-        "docs/dma-vif-native.md"
-      ],
-      "agent": "a88439dc355e94417"
     }
   ],
   "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13",
@@ -655,10 +641,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/85",
     "base": "7554a9160c3745311b97333079c4deb5bef95acd",
     "issues": [
-      370
+      370,
+      321
     ],
     "merges": [
-      "9fc2f7fa534d16f3920faf06321fa5094152601c"
+      "9fc2f7fa534d16f3920faf06321fa5094152601c",
+      "b4dfd1bef43e49324178679923436808d33876db"
     ],
     "step": "open"
   },
@@ -965,3 +953,4 @@ continue.
 - 2026-12-08T22:18Z vita 7+8: origin/main moved 18 commits (natch, port menu, rbpay, v0.3 notes); merged into develop, make test PASS. Main's decomp pointer is now dc48a215, also not on the remote. #372 closed not planned: main's natch (47452619) overrides the same functions for the same job; batch 85 rebuilt with #370 alone (9fc2f7fa), branch kept.
 - 2026-12-08T22:19Z vita 7+8: dispatched #321 attempt 2 (gspktrec only; told to check first whether main's work already covers it)
 - 2026-12-08T22:53Z vita 7+8: merged origin/main (README, build scripts: 403790ab 53530433) into develop, make test rc above; #321 worker committed gspktrec WIP; decomp dc48a215 still not on the remote, pid 40233 still holds the docker queue
+- 2026-12-08T23:19Z vita 7+8: #321 attempt 2 (gspktrec) gate PASS after widening Files to keys_dma.c, into batch/85 (#370 #321); filed #379 #380; batch 85 waits for decomp dc48a215 on the remote
