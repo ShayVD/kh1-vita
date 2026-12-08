@@ -78,7 +78,7 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
 
 ## Run (on a Vita with HENkaku / Ensō, or Vita3K)
 
-1. Install out/vita/kh1-decomp.vpk with VitaShell (title id KHDC00001, "Kingdom Hearts (kh1-decomp)").
+1. Install out/vita/kh1-decomp.vpk with VitaShell (title id KHDC00001, "Kingdom Hearts - VITA REMIX").
 2. Copy your own disc image to `ux0:data/kh1/kh1.iso` (2048-byte sectors; a raw 2352-byte image as
    `kh1.bin`). Without one the app shows a red screen until START. The English fan patch's ISO works
    too: the app sees the patch's ELF on it and runs in English (docs/english-patch.md).
