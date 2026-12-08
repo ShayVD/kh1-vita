@@ -41,7 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import returncheck  # noqa: E402
 
 # KH1_TITLE / KH1_APP_VER: scripts/build_vpk.py's versioned archives override them.
-TITLE = os.environ.get("KH1_TITLE", "Kingdom Hearts (kh1-decomp)")
+TITLE = os.environ.get("KH1_TITLE", "Kingdom Hearts - VITA REMIX")
 TITLE_ID = "KHDC00001"
 VERSION = os.environ.get("KH1_APP_VER", "00.01")
 
