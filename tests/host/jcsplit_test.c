@@ -18,6 +18,7 @@ int main(int argc, char **argv) {
     EXPECT(kh1_cmd_jc_split() == 1);
     EXPECT(!kh1_cmd_jc_split_set(2));
     EXPECT(kh1_cmd_jc_capacity_set(cap));
+    kh1_cmd_natjcmap = 4; /* (natra-7: the halves this test was written for; the map's share is checked at the end) */
     kh1_natjc_mem = gpu; kh1_natjc_bytes = 128; kh1_cmd_jcdiag = 1;
     jc_reset();
     EXPECT(!kh1_cmd_jc_split_set(0));
@@ -101,6 +102,19 @@ int main(int argc, char **argv) {
     kh1_natjc_bytes = 16; jc_reset();
     EXPECT(!put(16, 1, 0));
     EXPECT(put(16, 1, 2));
+    /* natra-7 (natjcmap=7): the map's pool takes 7 eighths of the bytes and CPU words, the chains' the rest, the
+     * entries still halves; both pools still allocate inside their own ranges */
+    kh1_cmd_natjcmap = 7;
+    kh1_natjc_bytes = 1024; jc_reset();
+    EXPECT(jc_pool[0].gpu.size == 896 && jc_pool[1].gpu_base == 896 && jc_pool[1].gpu.size == 128);
+    EXPECT(jc_pool[0].cpu.size == JC_CPU_QW / 8 * 7 && jc_pool[1].cpu_base == JC_CPU_QW / 8 * 7);
+    EXPECT(jc_pool[0].capacity == cap / 2 && jc_pool[1].capacity == cap / 2);
+    a = put(896, 1, 0);
+    EXPECT(a && a->goff == 0);
+    b = put(128, 1, 2);
+    EXPECT(b && b->goff == 896 && b->coff == JC_CPU_QW / 8 * 7);
+    EXPECT(!put(16, 1, 2));
+    kh1_cmd_natjcmap = 4;
     printf("jcsplit_test: cap=%u %s\n", cap, fails ? "FAIL" : "PASS");
     return fails != 0;
 }

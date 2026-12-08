@@ -116,9 +116,57 @@ static void nw_cam_fix(void) {
         if (nw_isnan(w)) { memcpy(D_00575810 + i * 4, &nw_cam1[i], 4); nw_camfixed++; }
     }
 }
+/* 2026-12-07 (docs/black-after-scenes.md "Deep Jungle, 0.0.259"): 0.0.259's NaN in tz00 came back every game frame
+ * with the player and the camera put back, so its source sat in another state.  Every live actor of the table
+ * (D_002C64A0, 96 records of 0x4B0 bytes, live when bits 32-33 of +0x370 are 1, as func_001230a0 walks it) is kept
+ * on a frame its place (+0x10) is finite; one whose place is a NaN is logged (the first 8, with the words gone NaN)
+ * and, with nanwatch=2, gets its NaN words back.  The player is one of them, so the player's own lines stay as
+ * before */
+#define NW_ACTORS 96
+#define NW_AW (0x4B0 / 4)
+extern u8 D_002C64A0[];
+static u32 nw_act[NW_ACTORS][NW_AW];
+static u8 nw_act_have[NW_ACTORS];
+static u32 nw_act_lines, nw_act_frames, nw_act_fixed, nw_act_first = ~0u;
+static void nw_actors(u32 frame) {
+    u32 i, k, *a;
+    u64 fl;
+    for (i = 0; i < NW_ACTORS; i++) {
+        a = (u32 *)(D_002C64A0 + i * 0x4B0);
+        memcpy(&fl, (u8 *)a + 0x370, 8);
+        if ((fl & 0x300000000ull) != 0x100000000ull) { nw_act_have[i] = 0; continue; }
+        if ((u8 *)a == D_002E26A0[0]) continue; /* the player: kh1_keys_game_frame's own lines and put-back */
+        if (!nw_isnan(a[4]) && !nw_isnan(a[5]) && !nw_isnan(a[6])) {
+            memcpy(nw_act[i], a, sizeof nw_act[i]);
+            nw_act_have[i] = 1;
+            continue;
+        }
+        nw_act_frames++;
+        if (nw_act_first == ~0u) nw_act_first = i;
+        if (nw_act_lines < 8) {
+            char b[900];
+            int len = snprintf(b, sizeof b, "kh1-vita: nanwatch: frame %u actor %u (%08x%s, +0x0 %08x) has a NaN place;"
+                               " words gone NaN:", (unsigned)frame, (unsigned)i, (unsigned)(uintptr_t)a, "",
+                               (unsigned)a[0]);
+            u32 m = 0;
+            for (k = 0; k < NW_AW; k++)
+                if (nw_isnan(a[k]) && (!nw_act_have[i] || !nw_isnan(nw_act[i][k]))) {
+                    if (m < 40 && len < (int)sizeof b - 16) len += snprintf(b + len, sizeof b - len, " %x", (unsigned)k * 4);
+                    m++;
+                }
+            vlog("%s (%u)%s\n", b, (unsigned)m, nw_act_have[i] ? "" : "; no good frame kept");
+            nw_act_lines++;
+        }
+        if (kh1_nan_watch < 2 || !nw_act_have[i]) continue;
+        for (k = 0; k < NW_AW; k++)
+            if (nw_isnan(a[k]) && !nw_isnan(nw_act[i][k])) a[k] = nw_act[i][k];
+        nw_act_fixed++;
+    }
+}
 void kh1_keys_game_frame(u32 frame) {
     u32 *w, k;
     if (!kh1_nan_watch) return;
+    nw_actors(frame);
     w = (u32 *)D_002E26A0[0];
     if (!w) return;
     if ((const u8 *)w != nw_actor) { nw_actor = (const u8 *)w; nw_have = 0; }
@@ -209,6 +257,29 @@ void kh1_keys_game_log_window(int part) {
                     n++;
                 }
             if (n) vlog("%s\n", b);
+        }
+        if (nw_act_frames) {
+            vlog("kh1-vita: nanwatch=%d: other actors: %u NaN places (the first actor %u), %u put back\n", kh1_nan_watch,
+                 (unsigned)nw_act_frames, (unsigned)nw_act_first, (unsigned)nw_act_fixed);
+            nw_act_frames = nw_act_fixed = 0;
+            nw_act_first = ~0u;
+        }
+        { /* 2026-12-07: the out-of-range acosf / asinf calls by caller (sdk_host.c ee_note) */
+            extern u32 kh1_ee_math_n[2], kh1_ee_math_nan[2];
+            extern struct kh1_ee_caller { const void *ra; u32 fn, n, nan; } kh1_ee_callers[8];
+            static u32 shown;
+            char b[600];
+            int len, i;
+            if (kh1_ee_math_n[0] + kh1_ee_math_n[1] != shown) {
+                shown = kh1_ee_math_n[0] + kh1_ee_math_n[1];
+                len = snprintf(b, sizeof b, "kh1-vita: eemath callers (so far; NaN arguments acosf %u asinf %u):",
+                               (unsigned)kh1_ee_math_nan[0], (unsigned)kh1_ee_math_nan[1]);
+                for (i = 0; i < 8 && kh1_ee_callers[i].ra; i++)
+                    len += snprintf(b + len, sizeof b - len, " %s %08x x%u (%u NaN)", kh1_ee_callers[i].fn ? "asinf" : "acosf",
+                                    (unsigned)(uintptr_t)kh1_ee_callers[i].ra, (unsigned)kh1_ee_callers[i].n,
+                                    (unsigned)kh1_ee_callers[i].nan);
+                vlog("%s\n", b);
+            }
         }
         if (nw_frames) {
             vlog("kh1-vita: nanwatch=%d: %u frames with the player's place a NaN, %u put back (%u camera words)\n",

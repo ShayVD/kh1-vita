@@ -2643,12 +2643,14 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP15")) kh1_vu1_draw_p15 = atoi(getenv("KH1_HOST_NATP15")); /* 0.0.24: 0 P15 on the VU */
         if (getenv("KH1_HOST_NATP23")) kh1_vu1_draw_p23 = atoi(getenv("KH1_HOST_NATP23")); /* 0.0.27: 0 P2 / P3 on the VU */
         if (getenv("KH1_HOST_NATP12")) kh1_vu1_draw_p12 = atoi(getenv("KH1_HOST_NATP12")); /* 0.0.34: 0 P12 on the VU */
+        if (getenv("KH1_HOST_CLOAKALPHA")) kh1_vu1_cloakalpha = atoi(getenv("KH1_HOST_CLOAKALPHA")); /* 2026-12-08: vu1.h */
         if (getenv("KH1_HOST_NATP14")) kh1_vu1_draw_p14 = atoi(getenv("KH1_HOST_NATP14")); /* 2026-11-10: 0 P14 on the VU */
-        { /* 2026-11-09 (natp-rest, vu1_draw_rest.h): KH1_HOST_NATP5 / 6 / 7 / 8 / 16 = 0 puts that program back on the VU */
-            static const int nums[5] = { 5, 6, 7, 8, 16 };
+        { /* 2026-11-09 (natp-rest, vu1_draw_rest.h): KH1_HOST_NATP5 / 6 / 7 / 8 / 16 / 19 / 20 = 0 puts that program back
+           * on the VU */
+            static const int nums[7] = { 5, 6, 7, 8, 16, 19, 20 };
             char nm[32];
             int k;
-            for (k = 0; k < 5; k++) {
+            for (k = 0; k < 7; k++) {
                 snprintf(nm, sizeof nm, "KH1_HOST_NATP%d", nums[k]);
                 if (getenv(nm)) kh1_vu1_draw_rest = atoi(getenv(nm)) ? kh1_vu1_draw_rest | 1 << nums[k]
                                                                     : kh1_vu1_draw_rest & ~(1 << nums[k]);
@@ -2890,6 +2892,8 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATMATS")) kh1_nat_mats_set(atoi(getenv("KH1_HOST_NATMATS"))); /* 2026-11-16: natdraw.h */
         if (getenv("KH1_HOST_HOIST")) kh1_cmd_hoist = atoi(getenv("KH1_HOST_HOIST")); /* 2026-10-31: cmdbuf.c hoist */
         if (getenv("KH1_HOST_SHCOPY")) kh1_cmd_shcopy = atoi(getenv("KH1_HOST_SHCOPY")); /* 2026-11-16: cmdbuf.c shcopy */
+        if (getenv("KH1_HOST_GRABJOIN")) kh1_cmd_grabjoin = atoi(getenv("KH1_HOST_GRABJOIN")); /* 2026-12-08: cmdbuf.c grabjoin */
+        if (getenv("KH1_HOST_GRABCANVAS")) kh1_cmd_grabcanvas = atoi(getenv("KH1_HOST_GRABCANVAS")); /* 2026-12-08: cmdbuf.c */
         if (getenv("KH1_HOST_RECFAST")) { /* 2026-11-01: 0 the GPU thread's recording as before (natdraw.c, cmdbuf.c) */
             extern int kh1_nat_once;
             kh1_cmd_fastrot = kh1_nat_once = atoi(getenv("KH1_HOST_RECFAST"));

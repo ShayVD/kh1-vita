@@ -43,6 +43,12 @@ extern int kh1_vita_gputime;
 extern volatile unsigned int kh1_vita_gt_us[KH1_GT_KINDS], kh1_vita_gt_n[KH1_GT_KINDS], kh1_vita_gt_small_us,
     kh1_vita_gt_small_n, kh1_vita_gt_polls;
 int kh1_vita_gputime_thread(unsigned int args, void *argp);
+/* vitagl.c (2026-12-07, natra-8): config.txt's gpuprobe=, a class of draws left out a window at a time (vitagl.c) */
+enum { KH1_GP_NONE, KH1_GP_MAPOPAQUE, KH1_GP_MAPATEST, KH1_GP_MAPBLEND, KH1_GP_NATIVE, KH1_GP_GS, KH1_GP_TARGETS,
+       KH1_GP_NODISCARD, KH1_GP_MAPGEOM, KH1_GP_CLASSES };
+extern int kh1_vita_gpuprobe;
+extern volatile unsigned int kh1_vita_gp_cls;
+extern unsigned int kh1_vita_gp_n[KH1_GP_CLASSES][2], kh1_vita_gp_cut[2], kh1_vita_gp_form[2][4];
 
 /* pad.c: the buttons as sceCtrl read them this frame (for main.c's own screens) */
 unsigned int kh1_vita_buttons(void);

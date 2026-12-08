@@ -60,6 +60,9 @@
  *       natmapsc=1            #153, the default: natmap's room keeps its colours with scale 1 and each draw hands the
  *                             chain's colour scale and P0's F to the map shader, so the game's colour pulse no longer
  *                             starts the room again (0: the scale in the room, a new one walks the chain, as before)
+ *       natch=1               natra-chains, the default: the map grid's P0 and P3 lists kept as pointers into the map
+ *                             file's cell table and drawn from it, no REF chain written or walked (host/ovr/natch.c);
+ *                             0 the chains as before; 2 the check mode (both, each list compared with its chain)
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -81,6 +84,7 @@ int kh1_keys_natmap(char *line, char *v) {
     else if (strcmp(line, "natp2sort") == 0) kh1_natmap_p2sort = atoi(v); /* 2026-11-17 (#156), P2 grouped by texture */
     else if (strcmp(line, "natp3sort") == 0) { extern int kh1_natmap_p3sort; kh1_natmap_p3sort = atoi(v); } /* #233 */
     else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
+    else if (strcmp(line, "natch") == 0) { extern int kh1_natch; kh1_natch = atoi(v); } /* natra-chains: P0 / P3 lists from the cell table (host/ovr/natch.c) */
     else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
     else if (strcmp(line, "natgridsort") == 0) kh1_natgrid_sort = atoi(v); /* 0.0.44, natgrid.h */
     else if (strcmp(line, "natgridplan") == 0) kh1_natgrid_plan = atoi(v) != 0;
@@ -153,6 +157,10 @@ void kh1_keys_natmap_log_window(int part) {
             md0 = kh1_natgrid_mdirects;
             mr0 = kh1_natgrid_mruns;
             memcpy(u0, kh1_natgrid_us, sizeof u0);
+        }
+        { /* natra-chains (host/ovr/natch.c) */
+            extern void kh1_natch_log_window(void (*vl)(const char *fmt, ...));
+            kh1_natch_log_window(kh1_vita_log);
         }
         break;
     case 3:

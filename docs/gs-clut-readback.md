@@ -380,3 +380,125 @@ off is a multiple of 4), and `pal_rbs[RB_RING + x]` is `mem + off`. A make that 
 `kh1-vgl: rbgpu: no palette buffer (mem ..., stride ...)` or `kh1-vgl: rbgpu: no depth binding for the palette
 buffer`. What to look for is unchanged: the `rbgpu=1:` line's drawn/taken counts near the readback count and `no
 buffer` 0, the CLUT readback waits near 0, and one run with rbgpu=2 with 0 differed.
+
+## Stealth Sneak (Deep Jungle tz12, 0.0.265; config `rbgall=`, `natp19=`, `natp20=`, 2026-12-08)
+
+**What the log shows.** `logs/0.0.265/kh1.log`, the fight (room 5:11, windows 162,124-164,645): 14-19 pictures a
+second, where the windows around it run at 30. A slow window (163,562) against a fast one (165,247):
+
+| | slow | fast |
+| --- | --- | --- |
+| CLUT readbacks (ops) / taken by rbgpu / waited | 588 / 560 / **28 (1,027 ms)** | 0 waited |
+| scenes a window: 3D / slot capture / off-screen | 400 / 400 / 130 | |
+| `vu1` P20 (translated) | **2,970 runs, 393 ms** | 0 |
+| threads: game / GS worker / GPU | 1,015 / 909 / 898 ms | |
+| `[O4] natobj not a P18/P11/P15 part` | 270 (~10 a picture: the cloaked parts) | 0 |
+
+Two costs, each enough to keep the fight under 30: about one waited readback a picture (~37 ms each), and the
+chameleon's see-through parts run as translated VU1 microcode on the game thread (P20 ~393 ms a window).
+
+**The readback.** rbgpu (above) drew only CLUTs read from the display target. These are not: renderer B's default
+texture state (mdlgs `func_0015f388`: TEX0 `0x2006E005DD313600`, TBP0 0x3600 PSMT8 TBW 4, CBP **0x3700**, CLD 1) and
+each part's texture upload (`func_0015f8c8`: the image at 0x3600, the CLUT at 0x3700) land in the pages of the slot
+capture target (FBP 0x1B0, 256 x 192, blocks 0x3600-0x3BFF, the shadow captures' target: 15 a picture here). Once the
+GPU has drawn those pages, a CLUT load at 0x3700 is a readback (`cmdbuf.c clut_cmd`: `cpu_pages` false, `tgt_at` the
+slot), and rbgpu left it to the wait. In this fight the slot is drawn every picture, so the wait is every picture.
+
+**`rbgall=1` (default; `vitagl.c`):** rbgpu for a readback from any target kind, not only the display (`rbg_ok`). The
+GPU draws the 256 entries from the source target's texture into the palette buffer at the reading scene's begin, in
+GPU order after the slot's last scene, so the entries are the ones the wait would read; nothing else changes (the same
+refusals: the scene's own target, uploads pending, a blit or upload into the source earlier in the scene, a block
+outside, more than 4 a scene). `rbgall=0`: the display alone, as before. Check mode is rbgpu's: `rbgpu=2` waits, reads
+and compares every buffer taken (the message now names the source's kind). The first 8 readbacks from a non-display
+target that still wait are logged: `kh1-vgl: CLUT readback waited and read: CBP .... in target kind K (FBP, FBW,
+w x h, pending), rbgpu N rbgall N`. Each window:
+
+    kh1-vita: rbgall=1: CLUT readbacks by their target (taken from the GPU's buffer / waited and read): display U / W,
+    3D U / W, slot U / W, off-screen U / W, CLUT pass U / W, other U / W
+
+**P19 / P20 native (`natp19=`, `natp20=`, default 1; `vu1_draw_rest.h`).** renderer-spec 2.3: when an object script
+sets a part's bit in `o->x394` (commands 136 / 137), the part draws with P19 (its box inside the guard band: no
+clipping) or P20 (with the clip test), which write screen-mapped texture coordinates: `S = (x/w - 2048) / 512 + 0.5`,
+`T = (y/w - 2048) / 384 + 0.5`, `Q = 1`, and the colour 0x80 x 4 (the part shows the bound texture stretched over the
+screen: the see-through look). The native form (`ndr_1920_build`) reads the run's records from VU memory (as P11's:
+8-qword matrix records into slots 0 / 1 / 2, 3-qword vertices), projects each vertex with the VU's operation order and
+writes P18's payload (P19) or P11's (P20) with `t = (S w, T w, w)`, so the shader's projective lookup gives the
+screen-linear S, T the GS path gives. P20's clip test (the triangle is dropped, ADC, when any vertex has `w < 1` or S
+or T outside 0..1: CLIPW against 0.5 of S - 0.5, T - 0.5) is kept: such a vertex gets matrix index 0xFFFF, past the
+run's, so natdraw.c leaves out every triangle using it. The back face goes to the GPU's cull as P11's / P18's.
+`KH1_HOST_NATPCHECK=1` compares each vertex (the position after the payload's matrix, S/Q, T/Q, the colour, F) and
+each triangle against the program's own kicks.
+
+**Host check.** The fight cannot be reached from the card's saves on the host (save 11 + `goto=5,11,30` loads
+xa_tz_3000, not the chameleon's xa_tz_3020: story progress). The proxy: tz12 with the player's parts forced to P19 /
+P20 by a pad line, `fx parts MASK` (host/null/pad.c; MASK into `o->x394` every frame; MASK bit 31 also sets
+`o->x370` bit 49 so the box test is skipped and the parts take P20).
+
+- P19 (`fx parts 0xffffffff`, 6,000 frames): 80,655 runs, 4,399,518 vertices: **0 positions, 0 colours, 0 ST, 0 F,
+  0 counts differ**; triangles the program draws: 1,108,513, all drawn natively (program only 0); 1,292,459 more
+  that the program drops as back faces go to the GPU's cull; by the screen-space winding
+  rule natdraw.c's order gives, 2,371,143 triangles agree with the program's back-face ADC and 9,296 (0.4%) do not
+  (not inspected; P18's native form, the same cull, is on by default).
+- P20 (`fx parts 0xbffffcff`: bit 31, no 0x100 / 0x200, 6,000 frames): 80,655 runs, 4,399,518 vertices: **0
+  positions, 0 colours, 0 ST, 0 F, 0 counts differ**; triangles the program draws: 1,108,204, all drawn natively
+  (program only 0); 409 dropped by both (the clip test: off the screen or w < 1); the winding rule agrees on
+  2,371,071 and not on 9,777.
+- `KH1_HOST_NATP19=0 KH1_HOST_NATP20=0` puts them back on the translated program. The island route never runs P19 /
+  P20 (its `gsq digest` lines are below).
+
+**The look against the PS2.** The see-through parts are meant: the PS2 draws them with P19 / P20 (the screen-mapped
+texture), so the chameleon turning translucent is the game's effect, not a fault. What the texture is: renderer B's
+default TEX0 (0x3600 PSMT8, CLUT 0x3700) or the part's own upload, sampled at screen positions. Where 0x3600 holds
+the slot capture's pixels, the PS2 reads them as 8-bit indices through the CLUT at 0x3700; the port's draws that
+sample a target bind its RGBA texture and ignore PSMT8 and the palette (`SET_TEXTURE` with `c->src`), so the colours
+inside the cloak can differ from the PS2's (a smooth copy of the capture instead of a remapped one). Not changed
+here: it needs a picture from the console or the PS2 to compare first.
+
+**The 3D splits (~15 scenes a picture).** They are the slot captures between 3D draws (15 a picture: one per shadow
+caster). shcopy (docs/shadow-copies.md) would keep the 3D scene open, but it refuses frames with more than 9 captures
+(check 22, `SHCOPY_MAX 8`): "frames left alone by check: 22 x27, at most 15 captures into one slot in a frame". The
+copy target's key holds k in 4 bits, so up to 16 would fit; raising it is a separate change (not in this one).
+
+**What to look for on the Vita (the fight):**
+- `rbgall=1:` line: the slot's U near its readbacks (~28 a window), W ~0; `gpu waits ... for CLUT readbacks` from
+  ~1,000 ms to ~0. No `CLUT readback waited and read` lines (if there are, they name the kind and why).
+- `natp-rest=...: P19 N / 0, P20 N / 0 (D vertices dropped off the screen)`: N ~3,000 a window, the `vu1` P20 time
+  ~0 and the game thread down by ~400 ms a window.
+- Pictures a second back towards 30 in the fight. The cloak must look as in 0.0.265.
+- One run with `rbgpu=2`: 0 differed. `rbgall=0` / `natp20=0` / `natp19=0` restore the 0.0.265 paths one by one.
+
+### The cloak's look and cost (0.0.266, 2026-12-08; config `cloakalpha=`, `grabjoin=`, `grabcanvas=`)
+
+0.0.266 took the readbacks away (the CLUT fix above). The cloak phase was still slow (~21 pictures a second,
+docs/shadow-copies.md "The cloak's grabs": one 3D scene a cloaked part) and looked wrong: "a mirror", reflecting
+rather than showing what is behind the boss.
+
+**The look: the parts' alpha (`cloakalpha=1`, default; `vu1_draw_rest.h`).** The part draws with TEX0 on the slot
+(CT32 128 x 128, TCC 1, MODULATE) and ALPHA 0x44, `(Cs - Cd) As + Cd`, with P19's colour 0x80 x 4. On the PS2 the slot
+holds the grab, alpha At ≤ 0x80, so As = 0x80 and the part draws the grab itself: the blurred scene behind it.
+
+A GPU target keeps GS alpha 0x80 as 255 (blend.c `kh1_blend_store_alpha`). A draw sampling the target reads that
+texel back as 0xFF, so As came out ~2.0. The shader's pre-scale (`pre 1,0`: Cs x As / 0x80) then drew twice the grab,
+clamped, with nothing of Cd: white and shiny over the sky.
+
+On the host's gxmcheck picture (the proxy, frame 3,302), Sora's cloaked pixels against the frame with no cloak:
+
+| | pure white pixels | mean difference |
+| --- | --- | --- |
+| cloakalpha=0 | 1,112 of 1,133 | 104.7 |
+| cloakalpha=1 | 0 | 22.7 (the grab's blur) |
+
+With cloakalpha=1, P19 / P20's colour alpha is taken x 128 / 255 (`kh1_blend_load_alpha`'s rounding, 0x80 -> 0x40),
+so As is the target's 0x80 again. P19 / P20 draw only this effect, and their texture is always the slot's grab.
+`natpcheck` compares the colour against the program's with the same change. `cloakalpha=0` keeps the program's
+colour. The GS path (`natp19=0` / `natp20=0`) is not changed and still looks as before. `grabcanvas=1` puts the grab
+on the canvas's columns, so the parts read the scene at their own place (above).
+
+**What to look for on the Vita** (the cloak windows):
+
+- `grabjoin=1: G screen grabs ..., J joined (dropped)`: J ~ G - pictures, 3D scenes ~2-4 a picture, pictures ~60 a
+  window.
+- `shcopy=1:` copying the shadows (no check 22).
+- The `natp-rest` line ends `cloakalpha=1`.
+- The boss shows the scene behind it, blurred.
+- One run each with `cloakalpha=0`, `grabjoin=0` and `grabcanvas=0` restores the old path for that switch.

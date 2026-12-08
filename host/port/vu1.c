@@ -4720,3 +4720,4 @@ const char *kh1_vif1_differs(int slot) {
         if (r[i] != k->r[i] && i != 15 /* cyc: a native run keeps no time */) return vk_names[i];
     return 0;
 }
+#include "vu1_rasmall.h" /* 2026-12-07 (natra-small): renderer A P1 set-ups written directly */

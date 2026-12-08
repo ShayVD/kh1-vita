@@ -3259,6 +3259,35 @@ int kh1_vita_shaderstat;
  * map's native variants), to bound what drawing them cheaper could give */
 int kh1_vita_skipblend;
 u32 kh1_vita_skipblend_n;
+/* 2026-12-07 (natra-8, config gpuprobe=, a diagnostic, 0 the default; docs/native-renderer-a.md "Where the GPU's time
+ * goes"): vitaGL has no per-draw GPU time, so the probe takes one class of draws out a 2 s window at a time and the
+ * windows' frame-start waits and pictures show what that class costs the GPU.  The classes (KH1_GP_*): 1 the map form's
+ * opaque draws (natjc's kept lists, no blend, no discard), 2 its alpha-tested ones (a discard, no blend), 3 its blended
+ * ones, 4 the other native draws (objects, far meshes, shadows, natvb), 5 the GS path's draws, all four kinds into the
+ * 3D target; 6 every draw into the slot capture, off-screen, Z-as-colour and other targets; 7 not a cut: the native
+ * opaque draws' programs built with no alpha test (no discard), so the GPU's hidden-surface removal takes them; 8 not a
+ * cut either: the map form's draws (1-3) sent under a 1 x 1 scissor, so the GPU still runs their vertices and bins their
+ * triangles but shades no pixel of them (their geometry's cost; 1 + 2 + 3 less it, their pixels').  1 cycles 0 (none),
+ * 1 .. 8, a window each (the watchdog moves kh1_vita_gp_cls); 2 + N holds class N.  Every window the
+ * draws and indices of each class are counted (the census) whatever is cut.  The picture is wrong while it runs; the
+ * programs class 7 makes are not noted in progkeys.bin */
+int kh1_vita_gpuprobe;
+volatile u32 kh1_vita_gp_cls;
+u32 kh1_vita_gp_n[KH1_GP_CLASSES][2], kh1_vita_gp_cut[2], kh1_vita_gp_form[2][4];
+static u32 gp_nonote, gp_sc; /* (gp_sc: class 8's 1 x 1 scissor is set, put back at the next draw) */
+static u32 gp_class(const Target *t, const KH1PipeKey *pk, const KH1Cmd *k, u32 vi) {
+    u32 map;
+    if (t->rt == KH1_RT_SLOT || t->rt == KH1_RT_OFFSCREEN || t->rt == KH1_RT_ZCOLOR || t->rt == KH1_RT_OTHER)
+        return KH1_GP_TARGETS;
+    if (t->rt != KH1_RT_MAIN)
+        return 0;
+    if (!(k && k->xv))
+        return KH1_GP_GS;
+    map = (k->xi32 == 2 && k->xkeep == KH1_KEEP_JC) || (vi >= KH1_VERT_MAP && vi < KH1_VERT_VARIANTS);
+    if (!map)
+        return KH1_GP_NATIVE;
+    return pk->blend || pk->shader.fetch == 1 ? KH1_GP_MAPBLEND : pk->shader.discard ? KH1_GP_MAPATEST : KH1_GP_MAPOPAQUE;
+}
 void kh1_vita_shaderstat_lines(void (*out)(const char *line)) {
     static char text[16384];
     char line[400];
@@ -3441,7 +3470,7 @@ static volatile u32 pk_saving;
 static SceUID pk_sema = -1;
 static u32 pf_salt, prog_floor, frag_floor; /* #164 progfresh (below) */
 static void pk_note(const KH1ShaderKey *sk, u32 vi) {
-    if (!kh1_vita_progwarm || pk_n == PROGRAMS || pf_salt) /* (#164 progfresh: the same keys again) */
+    if (!kh1_vita_progwarm || pk_n == PROGRAMS || pf_salt || gp_nonote) /* (#164 progfresh: the same keys again) */
         return;
     kh1_progkeys_set(pk_recs, pk_n++, sk, sizeof *sk, vi);
     pk_dirty = 1;
@@ -3627,6 +3656,12 @@ static Program *program_of(const KH1PipeKey *key, u32 vi, u32 fast) {
         if (kh1_vita_fxcheap & 4) sk.texa = 0;
         if (kh1_vita_fxcheap & 8) sk.su = sk.sv = KH1_SHADER_NONE;
         sk.fast = 2;
+    }
+    gp_nonote = 0;
+    if (kh1_vita_gpuprobe && kh1_vita_gp_cls == KH1_GP_NODISCARD && vi >= KH1_VERT_NAT && !key->blend &&
+        sk.fetch != 1 && sk.discard) { /* (natra-8 gpuprobe, above: not noted in progkeys.bin) */
+        sk.discard = sk.atst = 0;
+        gp_nonote = 1;
     }
     sk.fast = (u8)kh1_shader_fast(&sk); /* the keys the fast form does not take: the exact program, once */
     return program_key(&sk, vi);
@@ -4122,6 +4157,18 @@ static u32 rb_blocks(const Target *s, u32 key, u32 cbp, u32 *ox, u32 *oy) {
 int kh1_vita_rbgpu = 1;
 volatile u32 kh1_vita_rbg_hoist, kh1_vita_rbg_now, kh1_vita_rbg_used, kh1_vita_rbg_off, kh1_vita_rbg_fail,
     kh1_vita_rbg_chk, kh1_vita_rbg_bad;
+/* 2026-12-08 (config rbgall=, default 1; 0: the display alone, as before; docs/gs-clut-readback.md "Stealth Sneak"):
+ * rbgpu for a readback from any target, not only the display.  In Deep Jungle's Stealth Sneak fight (tz12) the
+ * chameleon's see-through parts (renderer B's P19, the screen-mapped texture) draw with renderer B's default texture
+ * state (mdlgs func_0015f388: TEX0 0x3600 PSMT8 with its CLUT loaded from CBP 0x3700), and 0x3700 lies in the slot
+ * target (FBP 0x1B0), which the GPU drew: one readback a picture waited for the slot's last scene, ~37 ms each in
+ * 0.0.265 (14-19 pictures a second).  The GPU draws those entries the same way as the display's: its texels as they
+ * are at the readback, in the GPU's own order, so the palette is the one the wait would have read.
+ * Counts by target kind (KH1_RT_*; [KH1_RT_COUNT] anything else): the readbacks the GPU-drawn buffers took, and the
+ * ones read by the CPU after the wait */
+int kh1_vita_rbgall = 1;
+volatile u32 kh1_vita_rbg_usedk[KH1_RT_COUNT + 1], kh1_vita_rb_readk[KH1_RT_COUNT + 1];
+static u32 rb_kind(const Target *s) { return s->rt < KH1_RT_COUNT ? s->rt : KH1_RT_COUNT; }
 static Target rbg_t[RBG_N];
 static struct {
     const Target *src;
@@ -4140,7 +4187,8 @@ static int rbg_find(const Target *s, u32 cbp, u32 key) {
 }
 static int rbg_ok(const Target *s, u32 cbp, u32 key) {
     u32 bx[4], by[4];
-    return s->mem && s->texture && s->rt == KH1_RT_DISPLAY && !s->pend && rb_blocks(s, key, cbp, bx, by) == 15;
+    return s->mem && s->texture && (s->rt == KH1_RT_DISPLAY || (kh1_vita_rbgall && s->rt < KH1_RT_COUNT)) && !s->pend &&
+           rb_blocks(s, key, cbp, bx, by) == 15;
 }
 /* the CLUT at cbp in s drawn by the GPU into the next buffer; its index, or -1 (nothing drawn) */
 static int rbg_make(Target *s, u32 cbp, u32 key) {
@@ -4226,7 +4274,7 @@ static void rbg_hoist(const KH1CmdRec *r, u32 i, u32 own) {
         cbp = q->tex0_hi >> 5 & 0x3FFF;
         key = r->tgt[q->src - 1];
         if (q->src - 1u == own || wrote >> (q->src - 1) & 1 || !rbg_ok(s, cbp, key) || made >= RBG_N / 2) {
-            if (s->rt == KH1_RT_DISPLAY)
+            if (s->rt == KH1_RT_DISPLAY || kh1_vita_rbgall)
                 kh1_vita_rbg_off++;
             continue;
         }
@@ -4250,8 +4298,8 @@ static void rbg_check(Target *s, u32 cbp, u32 key, u32 x) {
             first = n;
     kh1_vita_rbg_chk++;
     if (d && kh1_vita_rbg_bad++ < 16)
-        kh1_vita_log("kh1-vgl: rbgpu check: CLUT at CBP %04x of the display (FBP %03x): %u of 256 entries differ, the "
-                     "first %u: read %08x, drawn %08x\n", cbp, key >> 8 & 0xFFF, d, first, e[first], g[first]);
+        kh1_vita_log("kh1-vgl: rbgpu check: CLUT at CBP %04x of target kind %u (FBP %03x): %u of 256 entries differ, "
+                     "the first %u: read %08x, drawn %08x\n", cbp, s->rt, key >> 8 & 0xFFF, d, first, e[first], g[first]);
 }
 /* #257: set while fdump= prints this GPU frame: each readback's blocks and entries' hash go into the log as it runs */
 static int fdump_live;
@@ -4839,6 +4887,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         rb_idx = RB_RING + (u32)x;
                         pal_rb = pal_rbs[rb_idx];
                         kh1_vita_rbg_used++;
+                        kh1_vita_rbg_usedk[rb_kind(s)]++;
                         if (kh1_vita_rbgpu == 2)
                             rbg_check(s, cbp, key, (u32)x);
                         st(ST_RB_READ);
@@ -4982,6 +5031,14 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     rbst[i].vpend = 0;
                 }
                 kh1_vita_rb_read++;
+                kh1_vita_rb_readk[rb_kind(s)]++;
+                if (s->rt != KH1_RT_DISPLAY) { /* (rbgall: which target's CLUTs are still waited for; the first 8) */
+                    static u32 said;
+                    if (said++ < 8)
+                        kh1_vita_log("kh1-vgl: CLUT readback waited and read: CBP %04x in target kind %u (FBP %03x FBW %u, "
+                                     "%u x %u, pending %u), rbgpu %d rbgall %d\n", cbp, s->rt, key >> 8 & 0xFFF,
+                                     key >> 20 & 63, s->w, s->h, s->pend, kh1_vita_rbgpu, kh1_vita_rbgall);
+                }
                 st(ST_RB_READ);
                 break;
             }
@@ -5231,6 +5288,35 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     (kh1_vita_skipblend == 1 || (vi >= KH1_VERT_MAP && vi < KH1_VERT_VARIANTS))) {
                     kh1_vita_skipblend_n++; /* (diagnostic: the translucent draw not sent) */
                     break;
+                }
+                if (gp_sc) { /* (natra-8 gpuprobe class 8: the region back after the draw before) */
+                    glScissor(ps_r[0], ps_r[1], ps_r[2] - ps_r[0], ps_r[3] - ps_r[1]);
+                    gp_sc = 0;
+                }
+                if (kh1_vita_gpuprobe) { /* (natra-8 gpuprobe, above: the census, and the window's class left out) */
+                    u32 gc = gp_class(cur, pk, k, vi);
+                    kh1_vita_gp_n[gc][0]++;
+                    kh1_vita_gp_n[gc][1] += c->nv;
+                    if (gc >= KH1_GP_MAPOPAQUE && gc <= KH1_GP_GS) /* ([0] the map's, [1] the others': exact, fast,
+                                                                     * direct form; a clamp / taps step on u or v) */
+                        kh1_vita_gp_form[gc > KH1_GP_MAPBLEND][prog->key.fast < 3 ? prog->key.fast : 0]++,
+                            kh1_vita_gp_form[gc > KH1_GP_MAPBLEND][3] += prog->key.su || prog->key.sv;
+                    if (gc && gc == kh1_vita_gp_cls) {
+                        kh1_vita_gp_cut[0]++;
+                        kh1_vita_gp_cut[1] += c->nv;
+                        break;
+                    }
+                    if (kh1_vita_gp_cls == KH1_GP_NODISCARD && vi >= KH1_VERT_NAT && !pk->blend && pk->shader.fetch != 1 &&
+                        pk->shader.discard) {
+                        kh1_vita_gp_cut[0]++; /* (class 7: counted as the draws drawn with no discard) */
+                        kh1_vita_gp_cut[1] += c->nv;
+                    }
+                    if (kh1_vita_gp_cls == KH1_GP_MAPGEOM && gc >= KH1_GP_MAPOPAQUE && gc <= KH1_GP_MAPBLEND) {
+                        glScissor(0, 0, 1, 1); /* (class 8: the map's geometry, no pixel) */
+                        gp_sc = 1;
+                        kh1_vita_gp_cut[0]++;
+                        kh1_vita_gp_cut[1] += c->nv;
+                    }
                 }
                 if (c->nmat > KH1_NAT_MATS ||
                     (!!c->nmat) != (vi >= KH1_VERT_NAT) ||
@@ -5616,6 +5702,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     st(first_draw ? ST_DRAW_FIRST : ST_DRAW_RING);
                 }
             drawn:
+                if (gp_sc) { /* (natra-8 gpuprobe class 8: the region back) */
+                    glScissor(ps_r[0], ps_r[1], ps_r[2] - ps_r[0], ps_r[3] - ps_r[1]);
+                    gp_sc = 0;
+                }
                 draws++;
                 kh1_vita_ds_kind[!(k && k->xv) ? 2 : vi >= KH1_VERT_MAP && vi < KH1_VERT_VARIANTS ? 0 : 1]++;
                 if (kh1_vita_drawsplit) {

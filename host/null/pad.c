@@ -113,6 +113,7 @@ typedef struct {
     int summon;       /* 2026-11-06: start summon N once at this line (-1: none) */
     int fx;           /* 2026-11-09 (natp-rest): start an effect once at this line: 1 pointlight, 2 grid, 3 lens (0 none) */
     float fa, fb, fc; /* (2026-12-02: fc, place's Z) */
+    u32 fm;           /* (fx parts' mask) */
     int end;          /* 0.0.46: the script ends here: the Vita's own controls from this line on */
     u32 wa, wv;       /* wm-native (2026-11-11): wait 5 (waitword ADDR VALUE) holds the clock until the memory map's word
                        * at ADDR equals VALUE (an overlay's frame counter: tools/host/pcsx2pad.py waits for the same) */
@@ -263,9 +264,10 @@ int kh1_null_pad_load(const char *path) {
                 if (!word(s, &j, w, sizeof w) || !word(s, &j, w2, sizeof w2))
                     return fclose(f), bad(path, ln, "fx pointlight R | fx grid I N | fx lens A B", s) - 1;
                 L.fx = strcmp(w, "pointlight") == 0 ? 1 : strcmp(w, "grid") == 0 ? 2 : strcmp(w, "lens") == 0 ? 3 :
-                       strcmp(w, "place") == 0 ? 4 : 0;
-                if (!L.fx) return fclose(f), bad(path, ln, "fx: pointlight, grid, lens or place", w) - 1;
+                       strcmp(w, "place") == 0 ? 4 : strcmp(w, "parts") == 0 ? 5 : 0;
+                if (!L.fx) return fclose(f), bad(path, ln, "fx: pointlight, grid, lens, place or parts", w) - 1;
                 L.fa = (float)strtod(w2, 0);
+                L.fm = (u32)strtoul(w2, 0, 0);
                 L.fb = word(s, &j, w3, sizeof w3) ? (float)strtod(w3, 0) : 0.0f;
                 L.fc = word(s, &j, w3, sizeof w3) ? (float)strtod(w3, 0) : 0.0f;
                 for (k = 0; k < 4; k++) L.stick[k] = 128;
@@ -599,6 +601,13 @@ typedef struct { s32 kind; u32 flags; s32 c; f32 radius; f32 pos[4], dir[4], col
 NullLight *func_001226f0(s32 a, s32 b, s32 c);
 void func_00108650(s32 i, s32 n);
 void func_00104268(f32 a, f32 b);
+static u32 fx_parts; /* (fx parts: the mask, bit 30 once set) */
+static void fx_parts_put(void) {
+    u8 *o = (u8 *)D_002E26A0[0];
+    if (!(fx_parts >> 30 & 1) || !o) return;
+    *(u32 *)(o + 0x394) = fx_parts & ~(3u << 30);
+    if (fx_parts >> 31) *(u64 *)(o + 0x370) |= 1ull << 49;
+}
 static void fx(const NullPadLine *L) {
     static const NullPadLine *done;
     if (L == done || !D_002E26A0[0]) return;
@@ -619,6 +628,15 @@ static void fx(const NullPadLine *L) {
         }
         printf("kh1-host: pad %lu fx pointlight %.0f at %.1f %.1f %.1f: %s\n", kh1_host_frame(), L->fa, p[0], p[1], p[2],
                e ? "made" : "no free light record");
+    } else if (L->fx == 5) {
+        /* fx parts MASK (2026-12-08, docs/gs-clut-readback.md "Stealth Sneak"): the player's part mask o->x394, which
+         * the object scripts' commands 136 / 137 set (obj/damage.c), so the parts it names draw with renderer B's P19 /
+         * P20 (the screen-mapped texture) as the Deep Jungle chameleon's parts do in its fight (tz12).
+         * MASK's bit 31 also sets o->x370 bit 49 (func_00136428 then skips the box test, so no 0x100: P20, not P19),
+         * and the two are set again every frame from then on (the game's own scripts may change them) */
+        u32 m = L->fm;
+        fx_parts = m | 1u << 30; /* (bit 30: set) */
+        printf("kh1-host: pad %lu fx parts %08x\n", kh1_host_frame(), m);
     } else if (L->fx == 4) {
         /* fx place X Y Z (2026-12-02, docs/black-after-scenes.md "Wonderland, 0.0.245"): the player's position and
          * the copies of it nanwatch saw (0x10, 0x50, 0x100, 0x260, 0x2e0, 0x320) set, to stand where a Vita log says */
@@ -658,6 +676,7 @@ int PlatPadRead(int socket, u8 *data) {
     if (L->go) steer(L, data);
     if (L->summon >= 0) summon(L);
     if (L->fx) fx(L);
+    fx_parts_put();
     { /* 0.0.49 (host/null/room.c): the left stick pushed, for the Destiny Islands start's jump */
         int dx = (int)data[4] - 128, dy = (int)data[5] - 128;
         kh1_room_warp_stick(dx * dx + dy * dy > 40 * 40);

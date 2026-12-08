@@ -136,6 +136,8 @@ typedef struct {
     u8 xi32;           /* 2026-11-02 (natvbjoin): cached runs joined: nv 32-bit indices in the frame's vertex slot from
                         * v0 x 32 bytes, into the vertices from xv (the first run's entry; natvbrel=0: natvb's start) */
     u8 xkeep;          /* 0.0.100: KH1_KEEP_* producer when xi32 == 2 (uses existing structure padding) */
+    u8 atlo, athi;     /* natra-10 (cmdbuf.c atfree, the GS path): the texel alpha's range when it was made, lo > hi
+                        * not known (existing padding) */
     u32 moff;
     /* 2026-11-02 (natdraw.h natvb): a cached native draw's vertices and nv 16-bit indices in natvb's GPU memory (xv 0:
      * the ring's, from v0); with xi32, xi is 0 and the indices are in the ring */
@@ -144,6 +146,8 @@ typedef struct {
     u32 xoff;          /* 0.0.55 (xi32 2, cmdbuf.c natjc): the nv 32-bit indices at this byte offset in kh1_natjc_mem */
     u32 xspan;         /* 2026-11-20 (#214, natvbreb): a cached draw's indices are all below this (counted from xv, an
                         * upper bound: each run's entry start plus KH1_CMD_VB_ENTRY_V); 0 unknown (no base moved back) */
+    f32 sof;           /* 2026-12-08 (grabcanvas, cmdbuf.c): with sk, s (and the shader's region on u) taken as (s + sof) sk:
+                        * the view's margin over 2^TW, so a canvas u reads the canvas's texels of a wide target */
 } KH1Cmd;
 
 enum { KH1_KEEP_NONE, KH1_KEEP_BJK, KH1_KEEP_JC, KH1_KEEP_JCB };
@@ -202,7 +206,7 @@ typedef struct {
     KH1BatchKey k;
     KH1DrawState d;
     u32 uoff;          /* its uniforms' slot (uok), for the stretch usk */
-    f32 usk;
+    f32 usk, usof;     /* (usof 2026-12-08: and grabcanvas's offset) */
     u8 uok;
     u8 refs;
 } KH1CmdState;
@@ -283,6 +287,20 @@ extern u32 kh1_cmd_shcopy_n, kh1_cmd_shcopy_frames; /* captures copied, frames w
 extern int kh1_cmd_shcopy_one; /* 2026-11-24: 1 (the default) frames capturing into several slots copy the busiest one's */
 extern u32 kh1_cmd_shcopy_slots; /* frames with captures into more than one slot */
 extern u32 kh1_cmd_shcopy_capmax; /* 2026-11-25: the most captures into one slot in a frame (22: more than 9, left alone) */
+/* 2026-12-08 (cmdbuf.c grabjoin; docs/shadow-copies.md "The cloak's grabs"; config grabjoin=, host KH1_HOST_GRABJOIN):
+ * Stealth Sneak's cloak grabs the whole 3D target into the slot before each cloaked part, which ends the 3D scene each
+ * time (~11-14 scenes a frame).  1 (the default): a grab the same as the one before it (draw state, vertices, slot, 3D
+ * target) with only draws on that 3D target between is dropped, and the 3D passes on its two sides joined, so every
+ * part samples the first grab; shcopy leaves grabs out of its captures.  2: counted only.  0: the game's passes */
+extern int kh1_cmd_grabjoin;
+/* 2026-12-08 (cmdbuf.c; docs/shadow-copies.md "The cloak's grabs"; config grabcanvas=, host KH1_HOST_GRABCANVAS): 1 (the
+ * default) a draw sampling a target with the view's margin (wtex) with no full-screen u stretch in force, its u a
+ * texel coordinate (UV) under a REGION_CLAMP inside TW, reads the canvas's texels: s + the margin.  The cloak's grab
+ * (u 0 .. 512 of the 3D target into the slot, its parts' S from the canvas) took the view's left 512 columns, canvas
+ * -82.8 .. 429: the boss showed the scene 83 pixels to its left.  0: as before (texel 0 the view's left edge) */
+extern int kh1_cmd_grabcanvas;
+extern u32 kh1_cmd_grabcanvas_n;
+extern u32 kh1_cmd_grabjoin_seen, kh1_cmd_grabjoin_n, kh1_cmd_grabjoin_frames, kh1_cmd_grabjoin_max;
 /* 0.0.23: 1 a CLUT load from another target than the open pass's (the Dive's CLUTs at the display's pages, read back
  * ~14 times a picture) neither splits the pass (cmdbuf.c clut_cmd) nor ends its scene (gxmrec.c): the readback reads
  * a target none of the pass's draws write, and the next textured draw binds its palette again.  0 (the default, the
@@ -297,6 +315,8 @@ extern int kh1_cmd_natjcrid;
 extern u32 kh1_cmd_jc_rid, kh1_cmd_jc_rid_last, kh1_cmd_jcrid_n[4];
 extern int kh1_cmd_natjcown; /* (natra-5, cmdbuf.c: a natjc chunk's first run a draw of its own) */
 extern u32 kh1_cmd_jcown_n[3];
+extern int kh1_cmd_natjcspan; /* (natra-6, cmdbuf.c: natjc's chunks cut by their entries' span) */
+extern u32 kh1_cmd_jcspan_n[2];
 extern void (*kh1_cmd_mark)(int part); /* 2026-11-03: native()'s parts timed by the caller (cmdbuf.c), 0 none */
 extern int kh1_cmd_tgtclamp;   /* 2026-11-12: a target's texture checked for uploads over the target's columns only (1) */
 extern int kh1_cmd_natjoin;    /* 2026-11-01: 1 (the default) a native run joins the native draw before it (cmdbuf.c

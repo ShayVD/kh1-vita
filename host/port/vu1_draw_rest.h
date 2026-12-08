@@ -28,6 +28,19 @@
  *        tag has no FGE).
  *   P16  P12 (lit, rigid) with P15's polygon clipper: the same stream, set-up and lighting, entered at 00a.  Handed
  *        over as nd_12 does P12 (P11's payload with each vertex's lit colour, the GPU's own clipping; culled).
+ *   P19  2026-12-08 (docs/gs-clut-readback.md "Stealth Sneak"): the screen-mapped texture (renderer-spec 2.3: the parts
+ *   P20  an object script selects, Deep Jungle's chameleon in its fight).  P18's / P11's stream (matrix records of 8
+ *        qwords, 3-qword vertices, vi05 the parity, vi13's ADC for the back face); the set-up at 000 puts 0x80 x 4 into
+ *        qw1 (vf01, the colour) and loads vf09 = qw7 (2048, 2048, 1 / 512, 1 / 384).  Per vertex c = M p (the slot's
+ *        matrix), Q = 1 / c.w, XYZ = FTOI4(c x Q) as P18 / P11, and STQ = (S, T, 1) with S = (c.x Q - vf09.x) vf09.z + 0.5,
+ *        T = (c.y Q - vf09.y) vf09.w + 0.5: the bound texture stretched over the 512 x 384 screen.  P20 also drops (ADC)
+ *        every triangle with a vertex whose w < 1 or whose S - 0.5 or T - 0.5 is past +-0.5 (CLIPW against 0.5: off the
+ *        screen, not the guard band), P19 nothing but the back face.  Entered at 00d, idle 00d.  -> P20 as P11's payload
+ *        and P19 as P18's, the colour vf01's bytes; each vertex's (s, t, q) = (S c.w, T c.w, c.w), so the GPU's
+ *        perspective-correct interpolation and the shader's S / Q (tex2Dproj) give S and T linear in the screen, as the
+ *        GS interpolates the program's Q = 1 STQ; a vertex P20 drops gets a matrix index past the run's, so natdraw.c
+ *        leaves out every triangle it is in (kh1_nat_tris_at's rule), as the program's ADC does.  A P19 vertex with
+ *        c.w <= 0, or a non-finite c.w, goes to the program.
  *
  * Switches: kh1_vu1_draw_rest bit N for PN (config natpN=, host KH1_HOST_NATPN; vu1.h).  A batch that cannot be drawn
  * this way runs the program (counted in kh1_vu1_ndr_back).  What a run leaves: the idle PC, P6's qw48.y, P16's slots;
@@ -37,9 +50,9 @@
  * runs as usual and its kicks are compared with it, vertex by vertex (screen position within 1/8 pixel after the payload's matrix, colour, ST / Q, F,
  * and the triangles each side draws).  Not part of the PS2 build */
 
-/* bit N: PN handed over (5, 6, 7, 8, 16); the default all of them */
-int kh1_vu1_draw_rest = (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 16);
-u32 kh1_vu1_ndr_runs[17], kh1_vu1_ndr_back[17]; /* by program: runs handed over; runs given to the program */
+/* bit N: PN handed over (5, 6, 7, 8, 16, 19, 20); the default all of them */
+int kh1_vu1_draw_rest = (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 16) | (1 << 19) | (1 << 20);
+u32 kh1_vu1_ndr_runs[21], kh1_vu1_ndr_back[21]; /* by program: runs handed over; runs given to the program */
 int kh1_vu1_natpcheck;
 
 /* P5 / P8 vertex flag: drawn, no back-face test (natdraw.c kh1_nat_tris0's double-sided list) */
@@ -279,7 +292,7 @@ static void ndr_walk(void) {
             }
     }
 }
-static u32 nck_runs[17], nck_v[17], nck_pos[17], nck_col[17], nck_st[17], nck_f[17], nck_tri[17][4], nck_cnt[17];
+static u32 nck_runs[21], nck_v[21], nck_pos[21], nck_col[21], nck_st[21], nck_f[21], nck_tri[21][4], nck_cnt[21];
 static void nck_report(u32 num) {
     printf("kh1-vu1: natpcheck P%u: %u runs, %u vertices; differ: %u positions (> 1/8 px), %u colours, %u ST, %u F, %u counts; "
            "triangles both %u, neither %u, program only %u, native only %u; clipped fans %u\n",
@@ -568,9 +581,9 @@ static int nd_23_check(int p3, u32 pc, int prog) {
     return ran;
 }
 void kh1_vu1_natpcheck_report(void) {
-    static const u32 nums[5] = { 5, 6, 7, 8, 16 };
+    static const u32 nums[7] = { 5, 6, 7, 8, 16, 19, 20 };
     u32 k;
-    for (k = 0; k < 5; k++)
+    for (k = 0; k < 7; k++)
         if (nck_runs[nums[k]]) nck_report(nums[k]);
     if (nck_runs[2]) nck_report(2);
     if (nck_runs[3]) nck_report(3);
@@ -578,8 +591,191 @@ void kh1_vu1_natpcheck_report(void) {
 }
 
 /* ------------------------------------------------------------------------------------------------- the runs */
-static u32 ndr_entry(u32 num) { return num == 5 ? 0xe : num == 6 ? 0xc : num == 7 ? 0xd : num == 8 ? 0x14 : 0xa; }
-static u32 ndr_idle(u32 num) { return num == 5 ? 0x44 : num == 6 ? 0x66 : num == 7 ? 0x51 : num == 8 ? 0x4b : 0xa; }
+static u32 ndr_entry(u32 num) {
+    return num == 5 ? 0xe : num == 6 ? 0xc : num == 7 ? 0xd : num == 8 ? 0x14 : num >= 19 ? 0xd : 0xa;
+}
+static u32 ndr_idle(u32 num) {
+    return num == 5 ? 0x44 : num == 6 ? 0x66 : num == 7 ? 0x51 : num == 8 ? 0x4b : num >= 19 ? 0xd : 0xa;
+}
+
+/* P19 / P20 (the header's note): the run's records from VU memory (neither is a natchain reader) into P18's / P11's
+ * payload with the screen-mapped (s, t, q); 0 to run the program */
+#define NDR_DROP 0xFFFFu /* (a matrix index past any run's: natdraw.c leaves out the triangles with this vertex) */
+u32 kh1_vu1_nd20_drop; /* P20's vertices dropped (off the screen or w < 1), for the log */
+/* 2026-12-08 (vu1.h kh1_vu1_cloakalpha; docs/gs-clut-readback.md "The cloak's look"): P19 / P20's colour alpha on the
+ * sampled target's scale.  Their texture is the slot holding the cloak's grab of the 3D target, and a GPU target keeps
+ * GS alpha 0x80 as 255 (blend.c kh1_blend_store_alpha), which the shader reads back as 0xFF: the parts' As (MODULATE,
+ * At x Av / 0x80) came out ~2.0, so ALPHA 0x44's (Cs - Cd) As + Cd drew twice the grab, clamped (white, shiny: "a
+ * mirror") where the PS2 draws the grab itself (As 0x80: the blurred scene behind).  1 (the default): Av x 128 / 255
+ * (kh1_blend_load_alpha), so As is the target's 0x80 again; 0: the program's colour as it is */
+int kh1_vu1_cloakalpha = 1;
+static u32 cloak_rgba(u32 rgba) {
+    return kh1_vu1_cloakalpha ? (rgba & 0xFFFFFFu) | ((rgba >> 24) * 128 + 127) / 255 << 24 : rgba;
+}
+#define R1920(o) mem[(top + (o)) & (DATA_QW - 1)] /* (the run's qword o in VU memory) */
+static u32 ndr_1920_build(u32 num, u32 (*ob)[4], u32 *nrec_o, s32 *last) {
+    u32 o = 0, rq = 2, nrec = 0, nmat = 0, k, drop = 0;
+    s32 cur[3] = { -1, -1, -1 };
+    static const int base[3] = { 5, 12, 19 };
+    const f32 c0 = fin(vf[9][0]), c1 = fin(vf[9][1]), kx = fin(vf[9][2]), ky = fin(vf[9][3]);
+    for (;;) {
+        const u32 *h = R1920(o);
+        u32 op = h[0] & 0xFFFF, nv, j, par;
+        if (!op) { /* a matrix into slot z (0, 1, else 2), 8 qwords as P11's */
+            u32 sl = (h[2] & 0xFFFF) == 0 ? 0 : (h[2] & 0xFFFF) == 1 ? 1 : 2;
+            if (nmat == KH1_NAT_MATS) return 0;
+            for (k = 0; k < 4; k++) memcpy(nd_mat[nmat][k], R1920(o + 1 + k), 16);
+            cur[sl] = last[sl] = (s32)nmat++;
+            o += 8;
+            continue;
+        }
+        if (op != 1) break;
+        nv = h[2] & 0xFFFF;
+        par = h[3] & 0xFFFF;
+        if (!nv || nv * 3u + 2 + o > DATA_QW) return 0;
+        if (rq + 1 + nv * 2 + 2 > ND_QW - KH1_NAT_MATS * 4) return 0;
+        ob[rq][0] = R1920(o + 1)[0]; /* the GIF tag's low words */
+        ob[rq][1] = R1920(o + 1)[1];
+        ob[rq][2] = nv;
+        ob[rq][3] = par;
+        rq++;
+        o += 2;
+        for (j = 0; j < nv; j++, o += 3) {
+            const u32 *n = R1920(o), *p = R1920(o + 1);
+            u32 sl = (n[3] & 0xFFFF) == 0 ? 0 : (n[3] & 0xFFFF) == 1 ? 1 : 2, bad = 0, i;
+            const u32 (*m)[4];
+            f32 x = fin(p[0]), y = fin(p[1]), z = fin(p[2]), w = fin(p[3]), c[4], q, sx, sy, st, tt;
+            if (cur[sl] < 0) { /* the slot's matrix as the registers hold it now */
+                if (nmat == KH1_NAT_MATS) return 0;
+                for (k = 0; k < 4; k++) memcpy(nd_mat[nmat][k], vf[base[sl] + k], 16);
+                cur[sl] = (s32)nmat++;
+            }
+            if (p[3] != 0x3F800000u) return 0; /* (w 1, as P18's: the shader's) */
+            m = (const u32 (*)[4])nd_mat[cur[sl]];
+            for (i = 0; i < 4; i++) /* MULAX / MADDAY / MADDAZ / MADDW */
+                c[i] = ((fin(m[0][i]) * x + fin(m[1][i]) * y) + fin(m[2][i]) * z) + fin(m[3][i]) * w;
+            if (num == 20 && !(c[3] - 1.0f >= 0.0f)) /* (P20: w < 1, the MAC sign of w - 1) */
+                bad = 1;
+            else if (!(c[3] > 0.0f) || c[3] - c[3] != 0.0f)
+                return 0;
+            q = bad ? 0.0f : 1.0f / c[3];
+            sx = (c[0] * q - c0) * kx;
+            sy = (c[1] * q - c1) * ky;
+            st = sx + 0.5f;
+            tt = sy + 0.5f;
+            if (num == 20 && !bad) { /* CLIPW of (S - 0.5, T - 0.5) against 0.5 */
+                f32 ds = st - 0.5f, dt = tt - 0.5f;
+                bad = !(ds <= 0.5f && ds >= -0.5f && dt <= 0.5f && dt >= -0.5f);
+            }
+            ob[rq][0] = p[0];
+            ob[rq][1] = p[1];
+            ob[rq][2] = p[2];
+            ob[rq][3] = bad ? NDR_DROP : (u32)cur[sl];
+            if (bad) {
+                ob[rq + 1][0] = ob[rq + 1][1] = 0;
+                ob[rq + 1][2] = 0x3F800000u;
+                drop++;
+            } else {
+                f32 t3[3];
+                t3[0] = st * c[3];
+                t3[1] = tt * c[3];
+                t3[2] = c[3];
+                memcpy(ob[rq + 1], t3, 12);
+            }
+            ob[rq + 1][3] = 0;
+            rq += 2;
+        }
+        nrec++;
+    }
+    if (!nrec) return 0; /* (loads only: the program does them) */
+    ob[0][0] = KH1_NAT_MAGIC | (num == 20 ? 11 : 18); /* (P20: the GPU clips nothing it keeps; P11's z rule) */
+    ob[0][1] = nrec;
+    ob[0][2] = nmat;
+    ob[0][3] = rq - 2;
+    ob[1][0] = cloak_rgba((vf[1][0] & 0xFF) | (vf[1][1] & 0xFF) << 8 | (vf[1][2] & 0xFF) << 16 | (vf[1][3] & 0xFF) << 24);
+    ob[1][1] = vi[12] >> 4 & 0xFF;
+    ob[1][2] = vi[12] >> 15 & 1;
+    ob[1][3] = vi[13] >> 15 & 1;
+    memcpy(ob[rq], nd_mat, nmat * 64);
+    *nrec_o = nrec;
+    kh1_vu1_nd20_drop += drop;
+    return rq + nmat * 4;
+}
+#undef R1920
+/* natpcheck for P19 / P20: each payload vertex against the program's kick, in order: the screen position (the payload's
+ * matrix, as nck_p0), S / Q and T / Q, the colour and F; and each triangle the program draws (no ADC) against the
+ * payload's (no dropped vertex, and the winding natdraw.c gives by the parity: counted both ways, as the GPU's cull
+ * picks one) */
+static u32 nck20_wind[21][2];
+static void nck_p1920(u32 num, const u32 (*ob)[4]) {
+    u32 nrec = ob[0][1], nmat = ob[0][2], r, j, o = 0, rq = 2;
+    const f32 (*mats)[4][4] = (const f32 (*)[4][4])(ob + 2 + ob[0][3]);
+    nck_runs[num]++;
+    for (r = 0; r < nrec; r++) {
+        u32 nv = ob[rq][2], par = ob[rq][3] & 0xFFFF, kept = 0;
+        for (j = 0; j < nv; j++, o++) {
+            const u32 *p = ob[rq + 1 + 2 * j], *a = ob[rq + 2 + 2 * j];
+            const NdrV *v;
+            nck_v[num]++;
+            if (o >= ndr_nout) {
+                nck_cnt[num]++;
+                continue;
+            }
+            v = &ndr_out[o];
+            kept = kept >> 1 | (p[3] < nmat) << 2;
+            if (p[3] < nmat) {
+                const f32 *m = &mats[p[3]][0][0];
+                f32 x = fin(p[0]), y = fin(p[1]), z = fin(p[2]);
+                f32 cx = ((m[0] * x + m[4] * y) + m[8] * z) + m[12], cy = ((m[1] * x + m[5] * y) + m[9] * z) + m[13];
+                f32 cw = ((m[3] * x + m[7] * y) + m[11] * z) + m[15];
+                f32 ex = cx / cw * 16.0f - (f32)(s32)v->x, ey = cy / cw * 16.0f - (f32)(s32)v->y;
+                f32 ps = fin(a[0]) / fin(a[2]), pt = fin(a[1]) / fin(a[2]), gs, gt, ds, dt;
+                while (ex > 32768.0f) ex -= 65536.0f;
+                while (ex < -32768.0f) ex += 65536.0f;
+                while (ey > 32768.0f) ey -= 65536.0f;
+                while (ey < -32768.0f) ey += 65536.0f;
+                if ((ex > 2.0f || ex < -2.0f || ey > 2.0f || ey < -2.0f) && nck_pos[num]++ < 4 && ndr_shown++ < 40)
+                    printf("kh1-vu1: natpcheck P%u: vertex %u at %.2f,%.2f (12.4), the program %u,%u\n", num, o,
+                           cx / cw * 16.0f, cy / cw * 16.0f, v->x, v->y);
+                if (v->have_st) {
+                    gs = fin(v->st[0]) / fin(v->st[2]);
+                    gt = fin(v->st[1]) / fin(v->st[2]);
+                    ds = ps - gs;
+                    dt = pt - gt;
+                    if (ds * ds + dt * dt > 1e-9f && nck_st[num]++ < 4 && ndr_shown++ < 40)
+                        printf("kh1-vu1: natpcheck P%u: vertex %u S/Q T/Q %g %g, the program %g %g\n", num, o, ps, pt, gs, gt);
+                }
+                if (ob[1][0] != cloak_rgba(v->rgba) && nck_col[num]++ < 4 && ndr_shown++ < 40)
+                    printf("kh1-vu1: natpcheck P%u: vertex %u colour %08x, the program %08x\n", num, o, ob[1][0], v->rgba);
+                if ((ob[1][1] & 0xFF) != v->f && (ob[rq][1] >> 15 & 0x20) && nck_f[num]++ < 4 && ndr_shown++ < 40)
+                    printf("kh1-vu1: natpcheck P%u: vertex %u F %u, the program %u\n", num, o, ob[1][1] & 0xFF, v->f);
+            }
+            if (j >= 2) {
+                int vu = !v->adc, nat = kept == 7, k;
+                /* the winding: the program's own screen points, ordered as natdraw.c orders them */
+                const NdrV *A = &ndr_out[o - 2], *B = &ndr_out[o - 1];
+                f32 cr = ((f32)B->x - A->x) * ((f32)v->y - A->y) - ((f32)B->y - A->y) * ((f32)v->x - A->x);
+                if (!((par + j) & 1)) cr = -cr;
+                for (k = 0; k < 2; k++) { /* k 0: kept when cr > 0; 1: when cr < 0 */
+                    int n2 = nat && (k ? cr < 0.0f : cr > 0.0f);
+                    if (vu == n2) nck20_wind[num][k]++;
+                }
+                if (vu && !nat && nck_tri[num][2]++ < 4 && ndr_shown++ < 40)
+                    printf("kh1-vu1: natpcheck P%u: triangle at vertex %u drawn by the program, dropped here\n", num, o);
+                if (!vu && nat) nck_tri[num][3]++; /* (back faces among them) */
+                if (vu && nat) nck_tri[num][0]++;
+                if (!vu && !nat) nck_tri[num][1]++;
+            }
+        }
+        rq += 1 + 2 * nv;
+    }
+    if (o != ndr_nout && nck_cnt[num]++ < 4) printf("kh1-vu1: natpcheck P%u: payload %u vertices, the program %u\n", num, o, ndr_nout);
+    if (!(nck_runs[num] % 2000)) {
+        nck_report(num);
+        printf("kh1-vu1: natpcheck P%u: triangles agreeing with the program's ADC by the winding rule: %u (front cr > 0), "
+               "%u (cr < 0)\n", num, nck20_wind[num][0], nck20_wind[num][1]);
+    }
+}
 
 /* the payload of program num's batch at top into ob: its qwords, 0 to run the program; *tw P6's template word */
 static u32 ndr_build(u32 num, u32 (*ob)[4], u32 *tw, s32 *last) {
@@ -599,6 +795,8 @@ static u32 ndr_build(u32 num, u32 (*ob)[4], u32 *tw, s32 *last) {
         n = nd_12_build(ob, 0, 0, &nrec, last);
         if (n && !nrec) n = 0; /* (loads only: the program does them) */
         break;
+    case 19:
+    case 20: n = ndr_1920_build(num, ob, &nrec, last); break;
     }
     return n;
 }
@@ -607,7 +805,7 @@ static int nd_rest(u32 num, u32 pc, int prog) {
     u32 (*ob)[4], n, tw = 0, k;
     s32 last[3] = { -1, -1, -1 };
     static const int base[3] = { 5, 12, 19 };
-    if (num > 16 || !(kh1_vu1_draw_rest >> num & 1)) return 0;
+    if (num > 20 || !(kh1_vu1_draw_rest >> num & 1)) return 0;
     if (pc != ndr_entry(num) && pc != ndr_idle(num)) return 0;
     if (kh1_vu1_natpcheck) { /* (host) built, the program run, the two compared; the program's output drawn */
         int ran;
@@ -624,6 +822,7 @@ static int nd_rest(u32 num, u32 pc, int prog) {
         kh1_vu1_kick = ndr_kick_sv;
         ndr_walk();
         if (num == 16) nck_p16((const u32 (*)[4])nd_buf);
+        else if (num >= 19) nck_p1920(num, (const u32 (*)[4])nd_buf);
         else nck_p0(num, (const u32 (*)[4])nd_buf, n, num == 8);
         return ran;
     }
@@ -642,6 +841,9 @@ static int nd_rest(u32 num, u32 pc, int prog) {
                 memcpy(vf[base[k]], nd_mat[last[k]], 64);
                 memcpy(vf[base[k] + 4], nd_lit[last[k]], 48);
             }
+    if (num >= 19)
+        for (k = 0; k < 3; k++) /* the slots' matrices as the program's loads leave them */
+            if (last[k] >= 0) memcpy(vf[base[k]], nd_mat[last[k]], 64);
     kh1_vu1_drawn++;
     kh1_vu1_ndr_runs[num]++;
     tpc = ndr_idle(num) & (MICRO_N - 1);

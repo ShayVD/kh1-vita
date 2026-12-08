@@ -386,4 +386,25 @@ typedef struct {
 int kh1_gsmem_log(KH1GsUpload *out, int max);
 void kh1_gsmem_clear_log(void);
 
+/* 2026-12-07 (natra-nmap; docs/native-renderer-a.md "The map's materials carry their answers"): the groups of 8 pages
+ * (64 KiB; natra-nmap2: the pages themselves) a texture's pages lie in and their change counts (kh1_gsmem_pgv: they
+ * move at every write that changes a page's stamp, drawn bits or target), so an answer read from those pages (a stamp, a target, drawn bits) holds while
+ * kh1_gsmem_pgv_same.  take: adds TEX0 (lo, hi)'s groups with their counts now; 0 for a format the model does not
+ * keep or more than KH1_GS_PGV groups in all */
+#define KH1_GS_PGV 32
+typedef struct {
+    u32 n;
+    u16 g[KH1_GS_PGV];
+    u32 v[KH1_GS_PGV];
+} KH1GsPgv;
+extern u32 kh1_gsmem_pgv[512];
+int kh1_gsmem_pgv_take(KH1GsPgv *k, u32 tex0_lo, u32 tex0_hi);
+static inline int kh1_gsmem_pgv_same(const KH1GsPgv *k) {
+    u32 i;
+    if (!k->n) return 0;
+    for (i = 0; i < k->n; i++)
+        if (kh1_gsmem_pgv[k->g[i]] != k->v[i]) return 0;
+    return 1;
+}
+
 #endif

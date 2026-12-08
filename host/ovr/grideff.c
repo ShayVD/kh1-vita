@@ -22,19 +22,23 @@ extern s32 D_00351BD0;
 extern u8 D_0046E120[], D_00472160[], D_004761A0[], D_0047A1E0[], D_0047E220[], D_00482260[];
 extern int kh1_dma_natmapcall;
 int kh1_dma_nmc_call(u32 chcr, u32 tadr) __attribute__((weak));
+int kh1_natch_task(u32 tadr); /* (natch.c: P0's and P3's lists from the map's cell table) */
+void kh1_natch_time(u32 tadr, u32 us);
+u32 kh1_natch_clock(void);
 u32 kh1_grideff_task_n[2]; /* grid tasks queued with grid_task; of them sent (not taken at the call) */
 
 /* dmapool.c func_00106db0's body, the CHCR write left to kh1_dma_nmc_call when it takes the chain */
 static s32 grid_task(GridTask *r) {
-    u32 tadr = PLAT_DMA_ADDR(r->p);
+    u32 tadr = PLAT_DMA_ADDR(r->p), c0 = kh1_natch_clock();
     PlatDmaPutVif1Qwc(0);
     PlatDmaPutVif1Tadr(tadr);
     PlatDmaPutStat(2);
     PlatIFlushCache(0);
-    if (!kh1_dma_nmc_call || !kh1_dma_nmc_call(0x105, tadr)) {
+    if (!kh1_natch_task(tadr) && (!kh1_dma_nmc_call || !kh1_dma_nmc_call(0x105, tadr))) {
         kh1_grideff_task_n[1]++;
         PlatDmaPutVif1Chcr(0x105);
     }
+    kh1_natch_time(tadr, kh1_natch_clock() - c0);
     return 2;
 }
 

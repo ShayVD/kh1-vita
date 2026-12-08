@@ -10,6 +10,7 @@ void *memset(void *, int, __SIZE_TYPE__);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
 int memcmp(const void *, const void *, __SIZE_TYPE__);
 void *malloc(__SIZE_TYPE__);
+void *calloc(__SIZE_TYPE__, __SIZE_TYPE__);
 #include "platform/vu1.h" /* (kh1_vu1_clock) */
 
 #define NM_VU_QW 1024u
@@ -425,6 +426,46 @@ static u32 nm_rid(const u32 (*const *sp)[4], u32 n) {
     kh1_natmap_rid_n[2]++;
     return 0;
 }
+/* 2026-12-07 (natra-9, platform/atfree.h; cmdbuf.c atfree): each batch's vertex alpha range, by where its vertices lie
+ * in the reserve.  gpu_cell / nf_gpu note a batch as they copy its vertices; a draw's vertices are its batch's (the
+ * stub's vertex pointer), so the batch's range holds every vertex its indices reach.  natra-10: a table with a word for
+ * every 128 bytes of the reserve (va_tab, allocated with it: 4 MiB, 128 KiB): batches are appended between two
+ * gpu_reset, so the words stay while natjc's kept lists draw them (0.0.262: natra-9's hashed table lost a batch in six to
+ * slot collisions, and a chunk with one lost run was refused); a word holds the range and the batch's offset / 32 mod 4
+ * (two short batches in 128 bytes: the second takes the word, the first reads as not known).  Read by the GPU thread's
+ * recording (kh1_natmap_valpha) after the payloads that draw the batch are put */
+static volatile u32 *va_tab; /* (lo | hi << 8 | (offset / 32 mod 4) << 16 | 1 << 31; 0 none) */
+static u32 va_n;             /* (its words) */
+u32 kh1_natmap_va_n[3];      /* batches noted, of them taking the word of another batch, lookups not known */
+static void va_note(const KH1GpuVert *gv, const KH1GpuVert *v, u32 nv) {
+    u32 j, lo = 255, hi = 0, o = (u32)((const u8 *)gv - kh1_natvb_mem) - sh_gpu_off, w, old;
+    if (!nv || !va_tab || o / 128 >= va_n) return;
+    for (j = 0; j < nv; j++) {
+        u32 a = v[j].rgba[3];
+        if (a < lo) lo = a;
+        if (a > hi) hi = a;
+    }
+    w = lo | hi << 8 | (o >> 5 & 3) << 16 | 0x80000000u;
+    old = va_tab[o / 128];
+    if (old && (old >> 16 & 3) != (o >> 5 & 3)) kh1_natmap_va_n[1]++;
+    va_tab[o / 128] = w;
+    kh1_natmap_va_n[0]++;
+}
+int kh1_natmap_valpha(const void *xv, u32 *vmin, u32 *vmax) {
+    u32 o, w;
+    if (!kh1_natvb_mem || !kh1_natmap_gpu.gpu_bytes || !va_tab || (const u8 *)xv < kh1_natvb_mem + sh_gpu_off ||
+        (const u8 *)xv >= kh1_natvb_mem + kh1_natvb_bytes || ((const u8 *)xv - kh1_natvb_mem) & 31)
+        return 0; /* (not the reserve's vertices: natvb3's entries, or no reserve) */
+    o = (u32)((const u8 *)xv - kh1_natvb_mem) - sh_gpu_off;
+    w = o / 128 < va_n ? va_tab[o / 128] : 0;
+    if (!w || (w >> 16 & 3) != (o >> 5 & 3)) {
+        kh1_natmap_va_n[2]++;
+        return 0;
+    }
+    *vmin = w & 0xFF;
+    *vmax = w >> 8 & 0xFF;
+    return 1;
+}
 static void bm_reset(void);
 static void gpu_reset(void) {
     u32 r = kh1_natvb_mem ? kh1_natmap_reserve(kh1_natvb_bytes) : 0, p, sz;
@@ -433,6 +474,10 @@ static void gpu_reset(void) {
     sh_gpu_off = (kh1_natvb_bytes - r + 31) & ~31u;
     kh1_natmap_gpu.gpu_bytes = r ? kh1_natvb_bytes - sh_gpu_off : 0;
     kh1_natmap_gpu.gpu_used = 0;
+    if (r && !va_tab) { /* (natra-10: atfree's vertex alphas, a word a 128 bytes; once: the reserve's size is the run's) */
+        va_tab = (volatile u32 *)calloc(kh1_natmap_gpu.gpu_bytes / 128 + 1, 4);
+        if (va_tab) va_n = kh1_natmap_gpu.gpu_bytes / 128 + 1;
+    }
     sh_nstub = 0;
     sz = kh1_natvb_bytes / KH1_NATVB_PAGES;
     if (r && sz) /* (natjc: lists made over these pages are not the same memory any more) */
@@ -474,6 +519,7 @@ static int gpu_cell(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, u3
             tv[j].pad[1] = 0;
         }
         memcpy(gv, tv, bt->nv * 32); /* (one store pass into GPU memory) */
+        va_note(gv, tv, bt->nv); /* (natra-9: atfree's vertex alphas) */
         for (j = 0; j < nc; j++) ix[j] = c->idx[bt->t0[0] + j];
         for (j = 0; j < nd; j++) ix[nc + j] = c->idx[bt->t0[1] + j];
         memcpy(kh1_natvb_mem + off + bt->nv * 32, ix, (nc + nd) * 2);
@@ -1844,6 +1890,7 @@ static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int 
             }
         }
         memcpy(gv, tv, bt->nv * 32);
+        va_note(gv, tv, bt->nv); /* (natra-9: atfree's vertex alphas) */
         if (bv && b < NF_BATCHES) { /* (#290: the far-plane test's copy) */
             if (!nf_xyz) nf_xyz = (f32(*)[3])malloc(NF_VERTS * sizeof *nf_xyz);
             if (nf_xyz && nf_nvert + bt->nv <= NF_VERTS) {

@@ -31,6 +31,12 @@
  *       raset=0               2026-11-18 (docs/dma-vif-native.md step 4): renderer A's set-ups run on VIF1 / VU1 (as
  *                             before); 1, the default since 2026-11-19: owed, paid before anything that runs on them
  *       natp1call=0           2026-11-18: the shadows' END blocks walked (as before); 1, the default: drawn natively
+ *       rasmall=1             2026-12-07 (natra-small, dmawalk.c rasmall.h): renderer A's programs alone and P1 set-ups
+ *                             taken at their send without the walk or VU1 starts; 0 off (as before); 2 the check mode
+ *       rafar=0               2026-12-07 (natra-far, platform/rafar.h): with raset=4, the far meshes' / P2 objects' set-ups
+ *                             natfar draws written into VU1 at their send (as before); 1, the default: not written (a
+ *                             block natfar refuses writes it then); 2 the check mode: written, and VU1's registers
+ *                             compared with the state the draws take from the game's data (the log's rafar= line)
  *       gumcall=0             #280: every Gummi batch's CALLed chain walked code by code (as before; the A/B switch); 1,
  *                             the default before #319: a CALLed chain seen before, while a Gummi program is in micro
  *                             memory, has its tag and code words compared with its record and the recorded calls made
@@ -74,6 +80,7 @@
 int kh1_keys_dma(char *line, char *v) {
     if (strcmp(line, "gifbulk") == 0) { extern int kh1_dma_gifbulk; kh1_dma_gifbulk = atoi(v); } /* ppp-native (b) */
     else if (strcmp(line, "raset") == 0) { extern int kh1_dma_raset; kh1_dma_raset = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md step 4 second) */
+    else if (strcmp(line, "rafar") == 0) { extern int kh1_rafar; kh1_rafar = atoi(v); } /* 2026-12-07 (natra-far, platform/rafar.h) */
     else if (strcmp(line, "natp1call") == 0) { extern int kh1_dma_natp1call; kh1_dma_natp1call = atoi(v); } /* 2026-11-18: the shadows' END blocks */
     else if (strcmp(line, "gumcall") == 0) { /* #280: Gummi batches' CALLed chains replayed (0 walked, 2 check);
                                                 * #319 / #349: 3 read and drawn at the call, 4 its check; else 1 */
@@ -98,6 +105,7 @@ int kh1_keys_dma(char *line, char *v) {
     else if (strcmp(line, "gifref") == 0) { extern int kh1_dma_gifref; kh1_dma_gifref = atoi(v); }
     else if (strcmp(line, "objtex") == 0) { extern int kh1_dma_objtex; kh1_dma_objtex = atoi(v); } /* 2026-11-14 */
     else if (strcmp(line, "p2ref") == 0) { extern int kh1_dma_p2ref; kh1_dma_p2ref = atoi(v); }
+    else if (strcmp(line, "rasmall") == 0) { extern int kh1_dma_rasmall; kh1_dma_rasmall = atoi(v); } /* 2026-12-07 natra-small: 0 off, 2 check */
     else return 0;
     return 1;
 }
@@ -193,6 +201,18 @@ void kh1_keys_dma_log_window(int part) {
                  "cnt-tag elsewhere %u, natgrid's recording %u, short runs %u\n", (kh1_dma_p2px_qw - a0) >> 6, d[0], d[1],
                  d[2], d[3], d[4], d[5]);
             a0 = kh1_dma_p2px_qw;
+        }
+        { /* 2026-12-07 (natra-small, dmawalk.c rasmall.h): renderer A's small sends at their send */
+            extern int kh1_dma_rasmall;
+            extern u32 kh1_dma_rs_n[8], kh1_vu1_rs_n[4];
+            extern const char *kh1_dma_rs_what;
+            static u32 r0[8], v0[4];
+            u32 j, d[8], e[4];
+            for (j = 0; j < 8; j++) { d[j] = kh1_dma_rs_n[j] - r0[j]; r0[j] = kh1_dma_rs_n[j]; }
+            for (j = 0; j < 4; j++) { e[j] = kh1_vu1_rs_n[j] - v0[j]; v0[j] = kh1_vu1_rs_n[j]; }
+            vlog("kh1-vita: rasmall=%d: programs alone taken %u (shapes learned %u, changed %u); P1 set-ups taken %u (written "
+                 "directly %u, by ra_write %u); check: %u compared, %u differ (first: %s)\n", kh1_dma_rasmall, d[0], d[3], d[4],
+                 d[1], e[0], d[2], d[5], d[6], kh1_dma_rs_what ? kh1_dma_rs_what : "none");
         }
         break;
     }

@@ -182,7 +182,11 @@ extern u32 kh1_vu1_nd14_runs, kh1_vu1_nd14_back, kh1_vu1_nd14_verts;
  * for PN (config natpN=, host KH1_HOST_NATPN); by program the runs handed over and those given to the program.
  * kh1_vu1_natpcheck (host KH1_HOST_NATPCHECK=1): each batch's payload compared with the program's kicks instead */
 extern int kh1_vu1_draw_rest, kh1_vu1_natpcheck;
-extern u32 kh1_vu1_ndr_runs[17], kh1_vu1_ndr_back[17];
+extern u32 kh1_vu1_ndr_runs[21], kh1_vu1_ndr_back[21]; /* (2026-12-08: P19, P20 too) */
+extern u32 kh1_vu1_nd20_drop; /* P20's vertices dropped (off the screen or w < 1) */
+/* 2026-12-08 (vu1_draw_rest.h; config cloakalpha=, host KH1_HOST_CLOAKALPHA): 1 (the default) P19 / P20's colour alpha
+ * x 128 / 255, the slot grab's alpha being on a GPU target's scale (0x80 kept as 255); 0 the program's colour */
+extern int kh1_vu1_cloakalpha;
 void kh1_vu1_natpcheck_report(void);
 /* 0.0.30 (host/port/natgrid.c): the map cells replayed.  While kh1_vu1_grid_rec is set, a run that is nd_0's natvbmap hit
  * sets kh1_vu1_grid_hit and what it read; kh1_vu1_grid_ready (P0 can replay now, its matrix and F taken), _find (a

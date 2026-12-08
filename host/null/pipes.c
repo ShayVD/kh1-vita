@@ -705,14 +705,14 @@ static void tex_read(u32 lo, u32 hi, u32 *out, void *ctx) {
 u32 kh1_pipes_tex_part_us[2];
 static u32 tl_t0, tl_w; /* (tl_w: the lookup's timing weight, prim_state's tm_w) */
 #include "texrefuse.h" /* #179 / #188: texrefuse=, the refusals kept (kh1_pipes_texrefuse, tr_refused, tr_note) */
+#include "nmapmat.h" /* 2026-12-07 (natra-nmap): nmat=, the map materials' kept page answers (nm_stamp) */
 static void tex_lookup(u32 lo, u32 hi) {
     const u32 *t = 0;
     int decoded = 0;
     s32 slot = -1, i;
     u32 a[5], stamp, target;
     tl_t0 = tm_now(tl_w);
-    stamp = kh1_gsmem_tex_stamp(lo, hi);
-    target = kh1_gsmem_tex_target(lo, hi);
+    nm_stamp(lo, hi, &stamp, &target); /* (natra-nmap: a map material's kept answer, else the scan) */
     if (kh1_gsmem_texsrc == 2 && !target) src_check(lo, hi); /* 2026-11-10 */
     if (lt_ok && lo == lt_lo && hi == lt_hi && stamp == lt_stamp && target == lt_tgt) {
         kh1_pipes_tex_same++;
@@ -898,6 +898,7 @@ const KH1PalCache *kh1_pipes_palcache(void) { recorder(); return pal; }
 const KH1TexCache *kh1_pipes_texcache(void) { recorder(); return tex_ok ? tex : 0; }
 /* 2026-11-03: the same, 0 when no recorder was made (the end-of-run counts) */
 const KH1TexCache *kh1_pipes_texcache_if(void) { return rec && tex_ok ? tex : 0; }
+const KH1PalCache *kh1_pipes_palcache_if(void) { return rec ? pal : 0; } /* (natra-9: cmdbuf.c atfree) */
 
 int memcmp(const void *, const void *, __SIZE_TYPE__);
 

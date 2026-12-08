@@ -1,0 +1,386 @@
+/* 2026-12-07 (natra-chains, docs/native-renderer-a.md "The map's P0 / P3 lists without their chains"; config natch=,
+ * host KH1_HOST_NATCH; 1 the default, 0 off, 2 the check mode): the map grid's P0 and P3 cell lists read from the
+ * game's map data, not built as DMA chains and recognised at the draw.
+ *
+ * Today (natmapcall=3) grideff.c's func_00107548 writes, for each cell inside the view, the cell's REF tag (two words
+ * of the map file's cell table) into P0's chain buffer, func_00107c48 does the same for P3 (the cell's mesh B), and the
+ * draw task (host/ovr/grideff.c grid_task) hands the chain to dmawalk.c kh1_dma_nmc_call, which walks it tag by tag
+ * (each tag and its data checked against the game's memory, the ids read, up to the END tag) before natmap reads the
+ * cells.  With natch=1 the two functions below run the game's own tests (the same calls, the same writes to the cells'
+ * states, counts, key groups and z keys) but keep each listed cell as a pointer to its entry in the map file's cell
+ * table (the entry's two words are the REF the chain would have held); P0's list is sorted by the game's z rule
+ * (func_001072c0's, applied to the pointers).  No REF is written into P0's or P3's chain buffer and no END tag.  At the
+ * draw task the list goes straight to natmap (dmawalk.c kh1_dma_natch_call: nmc_send's draw with its rows given, no
+ * walk, no checks against memory).  P2's list (the clipped cells) is still built as before: it is not this step's.
+ *
+ * Wherever the chain is still needed (natmapcall < 3, a trace or switch, the walker thread, map skips, a chain natmap
+ * refuses) it is written from the list at the task, exactly as the game would have left it (each REF, then the END),
+ * and goes the old way.  natch=2: the lists kept and the chains written as before; at each task the list is compared
+ * with the chain, word by word, and the chain goes the old way (the digests are then natch=0's).
+ *
+ * Counted (kh1_natch_n): [0] P0 lists kept, [1] P3 lists kept, [2] P0 cells, [3] P3 cells, [4] lists drawn from the
+ * table, [5] lists written out as a chain (the old way), [6] check: lists compared, [7] of them differing; the time of
+ * the two builders and of P0's and P3's draw tasks, whatever the mode (kh1_natch_us: builders, P0 tasks, P3 tasks).  Not part of the PS2 build. */
+#include "common.h"
+#include "platform/vu.h"
+#include "data/pieces/D_002BC0A8.h"
+
+void *memset(void *, int, __SIZE_TYPE__);
+void *memcpy(void *, const void *, __SIZE_TYPE__);
+int memcmp(const void *, const void *, __SIZE_TYPE__);
+char *getenv(const char *);
+int atoi(const char *);
+
+/* the game's (src/gfx/grideff.c, data/bss_0049) */
+void *func_00122048(s32, s32);
+void func_001220b8(void *);
+s32 func_00107ab8(f32 (*)[4], void *);
+s32 func_00107520(s32);
+void func_001072c0(s32, s32 *);
+void func_001073f0(s32, s32 *);
+void kh1c_func_00107548(f32 (*mtx)[4], void *src);
+s32 kh1c_func_00107c48(s32 arg);
+extern s32 D_00351BD0, D_0029B2F4, D_0029B2F8, D_0029B2FC, D_0029B300, D_00494BA0, D_00494BA4, D_00494BB0;
+extern s32 D_00494AA0[], D_00494B20[], D_00494BE0;
+extern f32 D_002BBFE0[4][4];
+extern s32 D_0047A1D0[2], D_00472150[2];                          /* (P0 / P3's END tag, P2's) */
+extern s32 D_004761A0[], D_0047A1E0[], D_0047E220[], D_00482260[]; /* (the chains' heads: P0's two, P3's two) */
+extern s32 D_004761D0[], D_0047A210[], D_0046E150[], D_00472190[]; /* (P0's and P2's REF lists, the two buffers) */
+extern s32 D_0047E250[], D_00482290[];                             /* (P3's) */
+typedef struct { u8 pad[8]; s32 key, state; } NcEnt;               /* (D_00494BA8: a cell's key and state) */
+extern NcEnt *D_00494BA8;
+extern u8 *D_00494BAC; /* (a cell's centre: x at 8, y at 12, z at 24, 32 bytes a cell) */
+extern int kh1_dma_natmapcall;
+extern u32 (*kh1_vu1_clock)(void);
+int kh1_dma_natch_call(u32 chcr, u32 tadr, u32 (*rows)[2], u32 nrows, void (*chain)(void)) __attribute__((weak));
+
+int kh1_natch = 1;
+u32 kh1_natch_n[8], kh1_natch_us[3];
+
+#define NC_CELLS 1024u /* (D_00494BB0: the grid's cells, 1,024 at most) */
+typedef struct {
+    u32 rows[NC_CELLS + 4][2]; /* the set-up's three tags, a row per cell (its table entry, id 3), the END */
+    u32 n;                     /* cells */
+    s32 *head, *list;          /* the chain it stands for: its head, where its REFs would start */
+    const s32 *end;            /* its END tag's two words */
+    int kept;                  /* 1 kept by the builder this mode, not yet written out */
+    int bad;                   /* a cell's REF not a REF (id 3): the list goes the old way */
+} NcList;
+static NcList nc_l[2][2]; /* [P0, P3][buffer] */
+static f32 nc_z[NC_CELLS];
+
+static u32 nc_clock(void) { return kh1_vu1_clock ? kh1_vu1_clock() : 0; }
+
+#ifndef __vita__
+int printf(const char *, ...);
+int atexit(void (*)(void));
+static void nc_report(void) {
+    printf("kh1-host: natch=%d: P0 lists kept %u (%u cells), P3 lists kept %u (%u cells); drawn from the map's cell "
+           "table %u, written out as chains %u; check mode: %u compared, %u differ; ms: builders %u, P0 tasks %u, P3 "
+           "tasks %u\n", kh1_natch, kh1_natch_n[0], kh1_natch_n[2], kh1_natch_n[1], kh1_natch_n[3], kh1_natch_n[4],
+           kh1_natch_n[5], kh1_natch_n[6], kh1_natch_n[7], kh1_natch_us[0] / 1000, kh1_natch_us[1] / 1000,
+           kh1_natch_us[2] / 1000);
+}
+#endif
+/* the mode of this frame's lists: 0 the game's C, 1 lists, 2 lists and chains (the check) */
+static int nc_mode(void) {
+    static int init;
+    if (!init) {
+        const char *e = getenv("KH1_HOST_NATCH");
+        init = 1;
+        if (e) kh1_natch = atoi(e);
+#ifndef __vita__
+        atexit(nc_report);
+#endif
+    }
+    if (kh1_natch == 1 && kh1_dma_natmapcall < 3) return 2; /* (the game's own task sends the chain: it is written) */
+    return kh1_natch < 0 || kh1_natch > 2 ? 0 : kh1_natch;
+}
+
+/* func_00107120's order (grideff.c), the values one word each: the same comparisons and swaps, so the same order */
+static void nc_sort(s32 *k, u32 (*v)[2], s32 n) {
+    s32 *lk, *pk, cnt = 0, i, m, t;
+    u32 (*lv)[2], (*pv)[2], u;
+#define NC_SW(a, b, c, d) (t = *(a), *(a) = *(b), *(b) = t, u = (*(c))[0], (*(c))[0] = (*(d))[0], (*(d))[0] = u)
+    if (n < 2) return;
+    pk = k + 1;
+    pv = v + 1;
+    if (n == 2) {
+        if (k[0] < k[1]) NC_SW(k, pk, v, pv);
+        return;
+    }
+    m = n >> 1;
+    NC_SW(k, k + m, v, v + m);
+    lk = k;
+    lv = v;
+    for (i = 1; i < n; i++) {
+        if (k[0] < *pk) {
+            lk++;
+            lv++;
+            cnt++;
+            if (pk != lk) NC_SW(pk, lk, pv, lv);
+        }
+        pk++;
+        pv++;
+    }
+    if (lk != k) NC_SW(k, lk, v, lv);
+#undef NC_SW
+    nc_sort(k, v, cnt);
+    nc_sort(lk + 1, lv + 1, n - cnt - 1);
+}
+
+static void nc_begin(NcList *l, s32 *head, s32 *list, const s32 *end) {
+    l->n = 0;
+    l->head = head;
+    l->list = list;
+    l->end = end;
+    l->bad = 0;
+    l->kept = 0;
+}
+static void nc_add(NcList *l, s32 *ent) {
+    if (((u32)ent[0] >> 28 & 7) != 3) l->bad = 1;
+    l->rows[3 + l->n][0] = (u32)(unsigned long)ent;
+    l->rows[3 + l->n][1] = 3;
+    l->n++;
+}
+
+/* grideff.c func_00107548 (the cells through the camera; P0's list inside the view, P2's clipped), as the game's C
+ * does it, P0's REFs kept as table entries when mode is 1 (and written as well when 2) */
+typedef struct { f32 v[4]; f32 p[3]; f32 w; f32 m[4][4]; s32 *t0; s32 *t1; u8 pad68[8]; } NcWork;
+void func_00107548(f32 (*mtx)[4], void *src) {
+    NcWork *w;
+    f32 *z0, *z1;
+    s32 *tbl, last0 = 0, last1 = 0, i, k, r, b;
+    NcList *l;
+    int mode = nc_mode(), tags;
+    u32 c0 = nc_clock();
+    if (!mode) {
+        kh1c_func_00107548(mtx, src);
+        kh1_natch_us[0] += nc_clock() - c0;
+        return;
+    }
+    tags = mode == 2;
+    w = (NcWork *)func_00122048(0x70, 0x10);
+    z0 = (f32 *)func_00122048(0x1000, 4);
+    z1 = (f32 *)func_00122048(0x1000, 4);
+    b = D_00351BD0 != 0;
+    w->t0 = b ? D_0047A210 : D_004761D0;
+    w->t1 = b ? D_00472190 : D_0046E150;
+    l = &nc_l[0][b];
+    nc_begin(l, b ? D_0047A1E0 : D_004761A0, w->t0, D_0047A1D0);
+    D_0029B2F4 = 0;
+    D_0029B2F8 = 0;
+    D_0029B2FC = 0;
+    D_0029B300 = 0;
+    w->w = 1.0f;
+    PlatVu0MulMatrix(w->m, D_002BBFE0, mtx);
+    tbl = (s32 *)(((s32 *)src)[1] + (u8 *)src);
+    D_00494BA0 = 0;
+    D_00494BA4 = 0;
+    D_00494AA0[0] = 0;
+    D_00494B20[0] = 0;
+    for (i = 0; i < D_00494BB0; i++) {
+        NcEnt *e = &D_00494BA8[i];
+        k = (i + 1) * 4;
+        if (!func_00107520(i)) {
+            e->state = 0;
+            continue;
+        }
+        r = func_00107ab8(w->m, (u8 *)src + 16 + i * 128);
+        e->state = 2;
+        if (r == 0 || r == 1) {
+            if (!tbl[k]) continue;
+            e->state = 1;
+            if (D_002BC0A8.flags_3.b2) {
+                const u8 *pt = D_00494BAC + i * 32;
+                s32 *n = r ? &D_0029B2F4 : &D_0029B2FC, *grp = r ? D_00494B20 : D_00494AA0, *ng = r ? &D_00494BA4 : &D_00494BA0,
+                    *last = r ? &last1 : &last0;
+                w->p[0] = *(const f32 *)(pt + 8);
+                w->p[1] = *(const f32 *)(pt + 12);
+                w->p[2] = *(const f32 *)(pt + 24);
+                PlatVu0ApplyMatrix(w->v, w->m, w->p);
+                (r ? z1 : z0)[*n] = w->v[2] * 16.0f;
+                if (*last != e->key) grp[++*ng] = 0;
+                grp[*ng - 1]++;
+                *last = e->key;
+            }
+            if (r) { /* (P2: its REF list as before) */
+                s32 *d = w->t1 + D_0029B2F4 * 4;
+                d[0] = tbl[k];
+                d[1] = tbl[k + 1];
+                D_0029B2F4++;
+            } else {
+                if (tags) {
+                    s32 *d = w->t0 + D_0029B2FC * 4;
+                    d[0] = tbl[k];
+                    d[1] = tbl[k + 1];
+                }
+                nc_add(l, &tbl[k]);
+                D_0029B2FC++;
+            }
+        } else
+            e->state = 0;
+    }
+    {
+        s32 *d = w->t1 + D_0029B2F4 * 4;
+        d[0] = D_00472150[0];
+        d[1] = D_00472150[1];
+        D_00494BE0 = 0;
+        if (tags) {
+            d = w->t0 + D_0029B2FC * 4;
+            d[0] = D_0047A1D0[0];
+            d[1] = D_0047A1D0[1];
+        }
+    }
+    if (D_002BC0A8.flags_3.b2) {
+        if (D_0029B2FC != 0) { /* (func_001072c0's groups: the list's z keys sorted in each, the table entries with them) */
+            s32 a = 0, g;
+            if (tags) memcpy(nc_z, z0, D_0029B2FC * sizeof *z0);
+            for (g = 0; g < D_00494BA0; g++) {
+                nc_sort((s32 *)(tags ? nc_z : z0) + a, &l->rows[3 + a], D_00494AA0[g]);
+                a += D_00494AA0[g];
+            }
+            if (tags) func_001072c0(D_0029B2FC, (s32 *)z0);
+        }
+        if (D_0029B2F4 != 0) func_001073f0(D_0029B2F4, (s32 *)z1);
+    }
+    func_001220b8(z1);
+    func_001220b8(z0);
+    func_001220b8(w);
+    l->kept = 1;
+    kh1_natch_n[0]++;
+    kh1_natch_n[2] += l->n;
+    kh1_natch_us[0] += nc_clock() - c0;
+}
+
+/* grideff.c func_00107c48 (P3's list: each visible cell's mesh B, the second REF of its table entry), as the game's C
+ * does it, the REFs kept as table entries when mode is 1 (and written as well when 2) */
+s32 func_00107c48(s32 arg) {
+    s32 *base, *tbl, i, n = 0, b;
+    NcList *l;
+    int mode = nc_mode(), tags;
+    u32 c0 = nc_clock();
+    if (!mode) {
+        n = kh1c_func_00107c48(arg);
+        kh1_natch_us[0] += nc_clock() - c0;
+        return n;
+    }
+    tags = mode == 2;
+    b = D_00351BD0 != 0;
+    base = b ? D_00482290 : D_0047E250;
+    l = &nc_l[1][b];
+    nc_begin(l, b ? D_00482260 : D_0047E220, base, D_0047A1D0);
+    tbl = (s32 *)(((s32 *)(unsigned long)arg)[1] + arg);
+    for (i = 0; i < D_00494BB0; i++) {
+        s32 *p = &D_00494BA8[i].state, *q;
+        if (!*p) continue;
+        q = (s32 *)((u8 *)tbl + (i + 1) * 16);
+        if (!q[2]) continue;
+        *p = 3;
+        if (tags) {
+            base[n * 4] = q[2];
+            base[n * 4 + 1] = q[3];
+        }
+        nc_add(l, &q[2]);
+        n++;
+    }
+    if (tags) {
+        base[n * 4] = D_0047A1D0[0];
+        base[n * 4 + 1] = D_0047A1D0[1];
+    }
+    l->kept = 1;
+    kh1_natch_n[1]++;
+    kh1_natch_n[3] += l->n;
+    kh1_natch_us[0] += nc_clock() - c0;
+    return n;
+}
+
+/* the list a task's chain head stands for (kept and not yet used), 0 none */
+static NcList *nc_of(u32 tadr) {
+    u32 k, b;
+    for (k = 0; k < 2; k++)
+        for (b = 0; b < 2; b++)
+            if (nc_l[k][b].kept && (u32)(unsigned long)nc_l[k][b].head == tadr) return &nc_l[k][b];
+    return 0;
+}
+static NcList *nc_cur; /* (the list being drawn: nc_chain writes it out) */
+/* the chain as the game would have written it: each cell's REF from its table entry, then the END */
+static void nc_chain(void) {
+    NcList *l = nc_cur;
+    s32 *d;
+    u32 j;
+    if (!l || !l->kept) return;
+    for (j = 0, d = l->list; j < l->n; j++, d += 4) {
+        const s32 *e = (const s32 *)(unsigned long)l->rows[3 + j][0];
+        d[0] = e[0];
+        d[1] = e[1];
+    }
+    d[0] = l->end[0];
+    d[1] = l->end[1];
+    l->kept = 0;
+    kh1_natch_n[5]++;
+}
+/* (check mode) the chain written by the game's way against the list, word by word; 1 the same */
+static int nc_same(const NcList *l) {
+    const s32 *d = l->list;
+    u32 j;
+    for (j = 0; j < l->n; j++, d += 4) {
+        const s32 *e = (const s32 *)(unsigned long)l->rows[3 + j][0];
+        if (d[0] != e[0] || d[1] != e[1]) return 0;
+    }
+    return d[0] == l->end[0] && d[1] == l->end[1];
+}
+
+/* host/ovr/grideff.c grid_task: the task of a grid chain whose head is tadr.  1 when it is done here (drawn from the
+ * list, or written out and taken by dmawalk.c's walk); 0 the caller goes on as before (the chain, if it was not
+ * written, written first) */
+int kh1_natch_task(u32 tadr) {
+    NcList *l = nc_of(tadr);
+    u32 j;
+    int r = 0;
+    if (!l) return 0;
+    nc_cur = l;
+    if (kh1_natch == 2 || nc_mode() == 2) { /* (the chain was written as well: compared, then the old way) */
+        if (kh1_natch == 2) {
+            kh1_natch_n[6]++;
+            kh1_natch_n[7] += !nc_same(l);
+        }
+        l->kept = 0;
+        nc_cur = 0;
+        return 0;
+    }
+    for (j = 0; j < 3; j++) { /* (the set-up's tags in the chain's head, as the game left them) */
+        const u32 *t = (const u32 *)(unsigned long)(tadr + j * 16);
+        l->rows[j][0] = tadr + j * 16;
+        l->rows[j][1] = t[0] >> 28 & 7;
+    }
+    l->rows[3 + l->n][0] = (u32)(unsigned long)l->end;
+    l->rows[3 + l->n][1] = (u32)l->end[0] >> 28 & 7;
+    if (!l->bad && !((u32)l->end[0] & 0xFFFF) && l->rows[3 + l->n][1] == 7 && &kh1_dma_natch_call &&
+        (r = kh1_dma_natch_call(0x105, tadr, l->rows, l->n + 4, nc_chain)) != 0) {
+        if (l->kept) kh1_natch_n[4]++; /* (not written out: drawn from the table) */
+        l->kept = 0;
+    } else
+        nc_chain(); /* (the old way: the chain first) */
+    nc_cur = 0;
+    return r;
+}
+/* grid_task's time for a P0 or P3 head (any mode: today's path's too), into kh1_natch_us[1] / [2] */
+void kh1_natch_time(u32 tadr, u32 us) {
+    if (tadr == (u32)(unsigned long)D_004761A0 || tadr == (u32)(unsigned long)D_0047A1E0) kh1_natch_us[1] += us;
+    else if (tadr == (u32)(unsigned long)D_0047E220 || tadr == (u32)(unsigned long)D_00482260) kh1_natch_us[2] += us;
+}
+u32 kh1_natch_clock(void) { return nc_clock(); }
+
+/* the Vita's window line (host/vita/keys/keys_natmap.c, part 2) */
+void kh1_natch_log_window(void (*vl)(const char *fmt, ...)) {
+    static u32 n0[8], u0[3];
+    vl("kh1-vita: natch=%d: P0 lists %u (%u cells), P3 lists %u (%u cells) kept from the map's cell table; %u drawn from "
+       "it, %u written out as chains (the old way); check mode %u compared, %u differ; ms: builders %u, P0 tasks %u, P3 "
+       "tasks %u\n", kh1_natch, kh1_natch_n[0] - n0[0], kh1_natch_n[2] - n0[2], kh1_natch_n[1] - n0[1],
+       kh1_natch_n[3] - n0[3], kh1_natch_n[4] - n0[4], kh1_natch_n[5] - n0[5], kh1_natch_n[6] - n0[6],
+       kh1_natch_n[7] - n0[7], (kh1_natch_us[0] - u0[0]) / 1000, (kh1_natch_us[1] - u0[1]) / 1000,
+       (kh1_natch_us[2] - u0[2]) / 1000);
+    memcpy(n0, kh1_natch_n, sizeof n0);
+    memcpy(u0, kh1_natch_us, sizeof u0);
+}

@@ -211,3 +211,535 @@ Host (the island route, `KH1_HOST_NATVBREB=1` as the Vita, 7,000 frames, `GSQ_CH
 | 140 digests against natjcown=0 natmapbm=0 | | state, memory, registers the same (the command count is the draws') | the same, the command count too |
 
 So the joins natvbjoin made were nearly all natjc chunks drawn the plain way. `tests/port_selftest.sh`: PASS.
+
+## Deep Jungle's horizon (0.0.258) and natjc's chunks by their span (`natjcspan=1`, natra-6)
+
+**0.0.258, Deep Jungle 5:5** (the user's second reference scene with the island; `logs/0.0.258/r55.log`, window 19,
+44 pictures, ~22 fps): the GPU thread is the limit. Recording 1,972 ms of the window's 2,005 (the GS worker waited
+1,205 ms for it, the game 772 for the worker); the submit 1,270 (447 of it waiting for the GPU at the frame's start),
+25,981 draws. Renderer A there:
+
+- the fogged mesh A (grid P2): 60,032 batches a window in 44 flushes, **1,320 texture groups** (natp2sort: ~30 a
+  picture, ~45 batches each); the translucent mesh B (P3): 14,327 batches in 9,156 runs (10,698 texture changes in the
+  game's order; natp3sort moved 1,837); P0 1,622 cells.
+- the map form's ops on the GPU thread: 11,617 a window, 341 ms (29 us an op): the fold 23, natjc's lookup 47, the
+  joins 43, **the batcher and new commands 158**, the matrices 31, the rest 57. natjc: 11,875 map ops, **18,063
+  chunks** (one draw each), 24,441 native draws a window.
+
+A natjc chunk ended wherever a run's entry lay before the chunk's first run's entry (the list's indices counted from
+that entry). A P2 group's ~45 batches come in the game's cell order, and their entries lie in the room's reserve in
+the order the cells were first built, so most groups were cut into several chunks and drawn in several draws.
+
+**natjcspan (`natjcspan=`, config; host `KH1_HOST_NATJCSPAN`; 1 the default, 0 off).** A chunk's list now counts from
+its lowest entry (its run kept in the chunk's word 1, high half: `JC_BASE`; the chunk's draw takes that entry as its
+vertex base), and a run starts a new chunk only when the chunk's entries would span `VB_JOIN_SPAN` vertices or more
+(every index still below 65,536) or its indices `VB_JOIN_MAX_I`. The same runs in the same order with the same state,
+in fewer draws: the picture is the same. The Vita prints a `natra-6:` line (chunks made, of them cut by the span or
+size).
+
+Host (the island route, `KH1_HOST_NATVBREB=1`, 7,000 frames; the island has no fogged mesh A, so only P0 / P3 ops):
+natjc's chunks made 361 -> 301 (the 60 cut by an entry before the first all gone, none cut by the span); the 140
+digests' state, memory and registers the same as `natjcspan=0`'s (41 of them with fewer commands: the draws).
+`KH1_HOST_NATJC=2` (natjc's check: every list against the indices the joins would write, from its base) 0 differing;
+`KH1_HOST_NATVBCHECK=1` 51.4 M indices checked, 0 outside their run's matrices. `tests/port_selftest.sh`: PASS.
+
+## Deep Jungle on 0.0.259 (natra-6 measured) and natjc's map arena (`natjcmap=7`, natra-7)
+
+**natra-6 on the Vita (0.0.259, Deep Jungle 5:5, the main session's means):** the GPU thread's recording 1,859 ->
+1,286 ms a window, its draws 25,425 -> 13,305 (draw time 386 -> 227 ms), 22-28 -> 24-30 fps (the last ten windows
+28.5-30.5).
+
+**What the slow windows still show** (r55.log windows 3-9, 49-56 pictures): the recording ~2,000 ms with the GS worker
+waiting ~1,000-1,200 ms for it; the map form's ops 8,800-14,000 a window, 335-448 ms (natjc's lookup 83-133, the
+batcher 102-145); **natjc made 500-1,070 lists a window and drew 148-783 map ops the plain way for no room**, with
+~3.3-3.9 MiB of natjc's 8 MiB in use. With `natjcsplit=1` the map's lists (pool 0) have half of natjc's GPU bytes and
+CPU words, and renderer B's chains (natbjoin / natbjk, pool 1) the other half; but since natobj draws renderer B's parts,
+pool 1 is empty (`natbjoin=1: 0 chains`, `natbjk=1: 0 chain lists` in every window). The map's half fills: an op whose
+list does not fit is drawn record by record, and lists evicted are made again.
+
+**natjcmap (`natjcmap=`, config, read before rendering; host `KH1_HOST_NATJCMAP`; 7 the default, 4 the halves as
+before).** With natjcsplit=1 the map's pool takes N eighths of natjc's GPU bytes and CPU words (7 MiB and 112 K qwords
+of the 8 MiB and 128 K), the chains' pool the rest; the entries stay halves (4,096 each; ~700-1,300 in use). No draw
+changes when a list fits either way; fewer ops go the plain way and fewer lists are made again. The Vita's start lines
+print `natjcmap=`; the `natjc=1:` line's "lists made" and "no room" are what it moves.
+
+Host: the island route (`KH1_HOST_NATVBREB=1`) with `natjcmap=4` and `=7`: the 140 digests the same (the island's
+lists use ~1.2 MiB, so nothing is evicted either way). Two of natjc's unit tests were written for the halves:
+`tests/host/jcsplit_test.c` now runs its checks with `natjcmap=4` and adds a `natjcmap=7` case (pool 0 7/8 of the bytes
+and CPU words, pool 1 the rest, the entries halves, each pool allocating in its own range), and
+`tests/host/jcahead_test.c` (natjcahead's stall, sized for a 64 KiB pool 0) sets `natjcmap=4`.
+`tests/port_selftest.sh`: PASS.
+
+## Deep Jungle on 0.0.260 (natra-6 + natra-7) and where the GPU's time goes (`gpuprobe=`, natra-8)
+
+**0.0.260, Deep Jungle 5:5 (r55.log, 124 windows):** mostly 30 fps (mean 58.5 pictures a window, 0.0.259 54.1).
+natjc: 91.0% of the map ops from kept lists, 8.5% lists made, 0.66% no room (0.0.259 2.5%). Every 60-picture window
+waits 0 ms for the GPU at the frame's start, the slow ones (42-57 pictures) 200-800 ms, with every frame submitted
+while the one before is still drawing (`framewait=0: 51 of 51`): **the slow windows are GPU-bound.**
+
+What separates them is the map's geometry, not the draw count (means a picture, 27 slow windows against 93 at 59-61):
+
+| a picture | slow | 30 fps |
+|---|---|---|
+| triangles (native renderer) | 32,663 | 19,560 |
+| P2 batches drawn (natp23) | 650 | 215 |
+| P3 batches | 213 | 125 |
+| natjc runs from kept lists | 1,161 | 645 |
+| natobj parts | 43.9 | 30.5 |
+| far meshes (P0 / P4 ops) | 9.9 | 9.1 |
+
+The slow views look across the jungle: three times the P2 cells, ~13,000 more triangles a picture. The 3D target is
+the PS2's size (no `rscale=`), so a pixel cost would come from the shaders and the layers, not from the resolution;
+the triangles point at the vertices and the binning as much as at the pixels. vitaGL gives no time per draw, so natra-8
+measures it by taking work out.
+
+**The probe (`gpuprobe=`, config, a diagnostic, 0 the default; the picture is wrong while it runs; Vita only,
+host/vita/vitagl.c).** The draws are put in classes on the GPU thread: 1 the map form's opaque draws (natjc's kept
+lists and the map variants, no blend, no discard), 2 its alpha-tested ones (a discard), 3 its blended ones, 4 the other
+native draws (objects, far meshes, shadows), 5 the GS path's draws, all into the 3D target; 6 every draw into the slot
+capture, off-screen, Z-as-colour and other targets. `gpuprobe=1` leaves out one class a 2 s window at a time, cycling
+0 (nothing) .. 8; `gpuprobe=2+N` holds class N. Two classes cut nothing: 7 draws the native opaque draws with
+programs built with no alpha test (no discard: what the GPU's hidden-surface removal would gain if the test could be
+dropped), 8 sends the map's draws (1-3) under a 1 x 1 scissor (the GPU runs their vertices and bins their triangles
+but shades none of their pixels: the geometry's cost; classes 1 + 2 + 3 less it is their pixels'). Class 7's programs
+are not written into progkeys.bin. Each window logs one line:
+
+    kh1-vita: gpuprobe=1: cut 2 (map alpha test): N draws (M indices) not sent; P pictures, W ms waiting at the
+    frame's start; census (draws / K indices): display etc. .., map opaque .., map alpha test .., map blended ..,
+    other native .., GS path .., other targets ..; the map's fragment forms: exact .., fast .., direct ..; region
+    steps ..; the other 3D draws' fragment forms: ...
+
+The census counts every window whatever is cut. With `gputime=1` too (vitagl.c's scene fences, polled; the `gpu time:`
+line by target kind; DEBUG.md's note that it is off under vitaGL is out of date) each window also has the 3D target's
+GPU time. `tools/vita/gpuprobe_avg.py kh1.log [first last]` averages the windows by class against class 0: pictures,
+frame-start wait, 3D GPU ms, and the census. Run: stand still at Deep Jungle 5:5's slow view (or the island's horizon)
+for ~40 s (two cycles of nine windows) with `gpuprobe=1` and `gputime=1`.
+
+**What each class would point at, and what a cut there changes on screen:**
+
+1. **Geometry (class 8 close to classes 1 + 2 + 3).** The map's vertices and binning: fewer triangles (P2 cells past
+   the fog's end drawn as one colour, or a cheaper far form), fewer varyings in the native map vertex shader (the lin
+   path's colour and fog multiplied by w), or the parameter buffer (`parambuf=`, 16 MiB now: a config-only try at 32;
+   a full buffer makes the GPU render a scene in parts). Exact: the varyings and the buffer; a fog-colour stand-in for
+   fully fogged cells is not exact (what is behind them shows where the PS2 drew fog).
+2. **The alpha test (class 7 much faster than 0).** The map's opaque draws keep a discard while their texture and
+   vertex alpha can never fail it: a program with no discard for them is exact and nothing changes on screen. It needs
+   each texture's alpha range (the texture cache, at its decode) and the draw's vertex alpha.
+3. **Map pixels (classes 1-3 well above class 8).** The fragment forms the census shows: a draw on the exact form or
+   with a region step where the fast or direct form would give the same texel; front-to-back order of the opaque
+   alpha-tested cells (the depth test then stops hidden pixels before their shader; only pixels at equal depths
+   could differ: GEQUAL keeps the later of two, GREATER the first).
+4. **Blended layers (class 3).** The P3 layers (water, mist): a cheaper fragment form or fewer layers; any cut there
+   shows (the water's shine, the fog's layers).
+5. **Other targets (class 6).** The slot capture's and off-screen scenes (~138 each a window): each scene loads and
+   stores its tiles. `pendsame=0` in the log: the slot capture's unchanged blocks are drawn again each picture
+   (pendkeep's quads, ~7,000-8,000 a window); `pendsame=1` with its check mode (`=2`) would say whether they can be
+   left.
+
+**natjcmb=12 (config only): not safe in Deep Jungle.** natjc's buffer is allocated once at the start from vitaGL's GPU
+memory (CDRAM); 12 takes 4 MiB more for the whole run. r55.log's windows have 3.0-3.5 MiB of CDRAM free, the heap's
+largest block 0.8 MiB (heapinfo, 300 frames into the room): 4 MiB less would fail texture and tile allocations there
+(vitaGL's unsafe allocation retries, or textures refused). The no room left (0.66% of the ops) is small next to that.
+There is room to take from instead: natvb's 24 MiB arena holds natmap's 4 MiB reserve, natobj's 8 MiB and natvb's ring,
+~12 MiB that every window of all three 0.0.260 logs leaves empty (`natvb=2: 0 entries made, 0 KiB of 24576 in use`).
+`natvbmb=20` + `natjcmb=12` keeps the total, but natobj's reserve needs an arena three times its size
+(natobj.c kh1_natobj_reserve), so at 20 it would drop to 6 MiB; a code change (the reserve sized from the arena less
+the ring natvb uses) would be needed first, and only if the probe says no room still matters.
+
+Also seen: `skipblend=2` (the P2 / P3 layers only) picks the draws with the map vertex variants (KH1_VERT_MAP ..,
+natvb3's entries); 0.0.260 made no such entry (`natvb3=1: 0 ... entries made`) and the map's layers come through
+natjc's lists, so it would cut nothing of the map now. The probe's class 3 takes its place.
+
+Host: the probe is the Vita backend's (vitagl.c, main.c, keys_debug.c); it compiles with vitasdk's gcc (`-Wall`, no
+error). `tests/port_selftest.sh`: PASS (the host build is unchanged by it).
+
+## The alpha test that cannot fail (`atfree=1`, natra-9)
+
+0.0.261's probe (Deep Jungle 5:5, the slow view): every map draw is alpha-tested (2,780 draws, 1.9 M indices a window,
+no map draw is opaque), and drawing the native non-blended draws with no discard (class 7) took 475 ms of 3D GPU time
+off a window and the frame-start wait with it. The SGX turns off its hidden-surface removal and early depth for a
+draw whose shader can discard; a discard that never fires costs all of that for nothing.
+
+**What atfree does.** At recording (cmdbuf.c native(), the natjc map form: skin 4), a draw with the test's discard (one
+draw, KEEP, no destination alpha test) is drawn with the same state less the discard when its fragments' alpha can
+never fail the test (host/port/atfree.c, include/platform/atfree.h):
+- the texel alpha's range: an indexed texture's palette alphas at the indices its texels use (a summary kept by the
+  texture cache slot and its hash: a mask of the indices used), a CT32 texture's alpha bytes, CT24 / CT16's TEXA
+  (TA0, TA1, 0 for a black texel with AEM). A CLUT read from a render target is refused (its slot is not what the GPU
+  reads); a texture narrower than 8 texels counts its rows' padding (index 0);
+- the vertex alpha's range: the draw's batch's, noted by natmap as it copies the batch into its reserve (natmap.c
+  va_note: one word a slot, by the batch's offset; a slot taken by a batch at another offset makes the first unknown,
+  refused). A natjc chunk takes the union over the batches of all its runs. A draw whose vertices are not in natmap's
+  reserve is refused, and so is a payload with its colour scale on (KH1_NAT_MAP_SC: the scaled alpha can wrap);
+- the texture function (MODULATE T*V/128, HIGHLIGHT T+V, DECAL / HIGHLIGHT2 T, no TCC V; texfunc.h) is monotonic, so
+  the fragment's range is f(Tmin, Vmin) .. f(Tmax, Vmax); the test must pass over it widened by 1 each side (the
+  GPU's filtering and interpolation). The island's map draws test GREATER 16: an opaque texture (0x80) with every
+  vertex of its batch at alpha 18 or more is taken (MODULATE).
+
+Exactness: a fragment that always passed is written the same with or without the discard, so the picture is the same
+pixel for pixel. tests/host/atfree_test.c checks the range test against atest.c's kh1_atest for every ATST, a spread of
+AREFs, TFX / TCC and texel / vertex ranges (their ends and points between, one past each end), and the texture
+summaries.
+
+Keys: `atfree=1` (default; host `KH1_HOST_ATFREE`), `0` as before, `2` check mode: nothing changes on screen; each draw
+that would be taken has its texel range read again from the texture (no memo) and its runs' own vertex alphas compared
+with natmap's range (natjc's whole chunk). Log a window (`kh1-vita: natra-9: atfree=...`): draws and indices taken,
+draws asked, and why the rest were not (no vertex range, the texture, the palette, a colour scale, the test can fail),
+natmap's TEX0 table (batches noted, of an unknown shape, entries), and in check mode the draws compared and differing
+(must be 0).
+
+Host (the island route, di_jump, 7,000 frames, `KH1_HOST_ATFREE=0/1/2`): 51,121 alpha-tested map draws asked, 17,955
+taken (35%; 15.2 M indices with their chunks' other runs); not taken: the test can fail 31,212, vertex range not known
+1,954 (82 slot collisions in natmap's table); textures and palettes always known. Check mode: 17,955 compared, 0
+differing. The GS digests (140 a run) are the same for 0, 1 and 2. A first form keyed the vertex range by TEX0 took
+nothing: one TEX0's batches include vertices of alpha 0 (the map's faded edges, GREATER 16 there), so the range must be
+the batch's own. With the draw's own runs scanned instead, 19,809 would pass (39%): the per-batch range loses little.
+
+What to look for on hardware (Deep Jungle 5:5's slow view, gputime=1 if wanted): the share taken (draws taken against
+asked; the rest is mostly "the test can fail": real cutouts) and the 3D GPU time against 0.0.261's class 0. Class 7
+was the bound: what atfree takes is the part of it that is exact.
+
+**Textures with cutouts (the jungle's foliage: ask 2).** Their draws keep the discard; exact cheaper forms:
+1. *Per triangle, not per draw.* A cutout texture is often opaque over most of its area (a leaf's middle, a trunk's
+   bark) with the holes at the edges. A per-texture block map of the minimum alpha (e.g. 8 x 8 texel blocks, made at
+   the summary) and each triangle's UV bounding box (plus a texel for the filter) say which triangles sample only
+   opaque texels; those go to a second index list with no discard. natjc's lists are kept per chunk, so the split is
+   made once a chunk, not per frame. Exact by the same argument as atfree; the win depends on how many triangles of a
+   cutout mesh stay inside its opaque area (to measure: a host census of the triangles that would split).
+2. *Draw order (opaque-able first).* On the SGX a discarding draw still has its pixels depth-tested before the shader
+   runs when the depth already in the tile is nearer; what it loses is the deferral (later opaque draws cannot hide
+   it). Drawing every no-discard draw (atfree's and the split triangles) before the discarding ones lets HSR resolve
+   the opaque ones and lets the cutouts behind them fail early depth. It is exact for depth-tested, depth-writing,
+   unblended draws except where two draws meet at equal depth (GEQUAL keeps the later of two, GREATER the first), and
+   blended P2 / P3 layers must keep their place. Needs a check mode (render both orders, compare) before trusting it;
+   it is the next step after atfree's numbers, not part of natra-9.
+3. Alpha to coverage, or alpha blending instead of the test, are not exact (edges change) and are not proposed.
+
+**The GS path's big draws (ask 3).** 0.0.261's census for the GS path: 1,379 draws and 41 K indices a window in the
+slow view, ~30 indices a draw: quads and short strips, not meshes. Cutting them took ~400 ms, the second-largest cut,
+so their cost is in pixels, not vertices: large screen-space sprites (sky, the canopy's light shafts, mist, fog and
+overlay layers drawn through the GS path, mostly blended). A blended draw gains little from losing its discard (blending
+already keeps it out of HSR), and the log does not say which program they use. To
+name them: `fillstat=1` (0.0.68's key, off in 0.0.261's config) prints the GS path's pixel cover a window, blended and
+not, and the invisible part (alpha 0, a blend that keeps the colour); a draw that writes nothing visible is a cut that
+is exact. atfree is not applied to the GS path in natra-9: its draws come with their vertices from the GS's queue, not
+from natmap's reserve, and the census says they are few and large, so the vertex range would be per draw (a scan of
+~30 vertices) — cheap, and the next step if fillstat shows many of them alpha-tested and unblended.
+
+## atfree on 0.0.262, its vertex ranges kept, and the GS path (natra-10)
+
+0.0.262 (Deep Jungle 5:5, r55.log, 59 windows): 41,594 of 190,036 alpha-tested map draws taken (22%); refused for the
+vertex range 103,390 (54%), the test can fail 45,052 (24%). The first window noted 1,729 batches, 275 of them into a
+slot another batch held; later windows note none (natjc draws its kept lists, natmap lays nothing out) while 1,700-3,400
+lookups a window are not known. natra-9's table was hashed by offset (16,384 words): a batch that lost its word stayed
+lost for the room, and a natjc chunk is refused when one of its runs is. The GPU showed no gain (3D ~1,555 ms against
+0.0.261's ~1,492 ms at a similar view; the views may differ).
+
+**Vertex ranges kept (natmap.c va_tab).** A word for every 128 bytes of natmap's reserve (4 MiB: 32 K words, 128
+KiB, allocated with the reserve once), indexed by the batch's offset; the word holds the range and the offset / 32 mod 4,
+so two batches starting in the same 128 bytes (only short ones can) leave the first not known, never wrong. Batches are
+appended between two gpu_reset, so a word stays while natjc's kept lists draw its batch. The log's natmap part:
+`batches noted, over another's slot` (now: two batches in 128 bytes) `, lookups not known`.
+
+**The GS path (cmdbuf.c atf_gs_new / atf_gs_frame).** Its primitives reach the recorder one op at a time (bulk puts,
+prepared keys, a draw going on across transfers: xjoin), so the decision is the draw command's, when the frame is done:
+- the texel range is taken when the command is made (new_cmd), from the texture and palette bound then (KH1Cmd.atlo /
+  athi, two bytes of existing padding); a later upload into the same slot ends the command (xjoin refuses a texture
+  upload into its slot and a CLUT fill into its palette slot), so the range holds every primitive the command gets;
+- the vertex range is the command's own vertices in the frame's vertex slot (every vertex it draws);
+- a command that cannot fail has its state record changed to no discard (a shared record copied first, st_own).
+The analysis passes (clears, loads, stores) run before it, on the state as recorded. Draws with no texture take the
+vertex range alone. Log: `kh1-vita: natra-10: atfree's GS path: ... draw commands with no discard (... vertices) of ...
+asked; not: texture, the test can fail, no record; check mode ... texel ranges read again, ... differing`. Check mode
+(atfree=2) changes nothing; each GS command's texel range is read again with no memo and compared.
+
+Host (the island route, 7,000 frames, `KH1_HOST_ATFREE=0/1/2`): the map's draws taken 19,809 of 51,121 (39%; natra-9
+took 17,955), vertex range not known 0 (55 batches shared their 128 bytes with another; no draw looked one up); that is the bound a scan of
+each draw's own runs gave (19,809). The GS path: 7,942 of 45,433 draw commands taken (59,898 vertices); not: the texture
+6,259 (a CLUT from a target, or not kept), the test can fail 31,232. Check mode: the map's 19,809 compared, 0 differing;
+the GS path's 31,346 texel ranges read again, 0 differing. The GS digests (140) are the same for 0, 1 and 2.
+
+**How much of class 7 these can reach (ask 3).** Class 7 (every native non-blended draw with no discard) took 475 ms
+of 3D time; its census was the map's alpha-tested draws (~1.15 M indices a window) and the other native draws (~1.25 M:
+characters and objects), so the map's share is about half, ~240 ms, if the gain goes with the indices. With every
+vertex range known, 0.0.262's known draws pass at 48% (41,594 of 86,646), the host's island at 35-39%: about half the
+map's draws, so ~100-150 ms if the gain were linear. It is likely less than linear: the SGX's hidden-surface removal
+works a tile at a time in the order of submission, and a discarding draw has to be shaded before the depth it leaves is
+known, which (by PowerVR's own guidance: opaque first, alpha-tested after) breaks the deferral for the draws around it
+in that tile; so the gain needs the no-discard draws together, ahead of the discarding ones. That is why 22% showed nothing, and why the draw order (no-discard first; natra-9's
+note, ask 2) is the step that cashes it in. The GS path: fillstat says ~30-38 M unblended pixels a window; it was not
+in class 7, so its share of the -475 ms is none, and what it gives depends on how many of its draws are alpha-tested
+(the new line's `asked`) and hidden by what follows them.
+
+## The map's materials carry their page answers (`nmat=1`, natra-nmap)
+
+What `w_nmap` still did per map group after raclut (the 0.0.262 Deep Jungle log, r55.log, ~13,000 groups a window):
+the DIRECT's checks of its CLUT (`rac_cstamp`: a scan of the CLUT's pages for their newest stamp; `rac_drawn`: two
+drawn-bit reads), the two register writes, and for the group's payload the texture lookup, whose first step scans the
+texture's pages for their newest stamp and the target they lie in (`kh1_gsmem_tex_stamp` / `_target`) before the
+texture cache's get. The map's lookups were 13,109 a window, 62 ms (`gs worker's texture work by GS address`).
+
+**natra-nmap.** Each material (raclut's: the DIRECT record's address, qwords and natgrid's generation) keeps, once
+learned, the answers read from GS memory's pages, and holds them while those pages are unchanged:
+
+- GS memory (gsmem.c) keeps a change count for each group of 8 pages (64 KiB, `kh1_gsmem_pgv[64]`), moved at every
+  write of a page's stamp, drawn bits or target (every such write site, and the reset). An answer read from pages
+  (a stamp, a target, drawn bits) holds while the counts of the groups its pages lie in are as when it was read
+  (`KH1GsPgv`: up to 6 groups, `kh1_gsmem_pgv_take` / `kh1_gsmem_pgv_same`). The invalidation is exact by
+  construction: nothing changes those pages without moving their group's count.
+- The CLUT: raclut's material keeps its CLUT pages' groups (`cg`) when its full check passes; while they hold, the
+  stamp scan and the drawn reads are left out.
+- The texture: dmawalk.c tells the recorder which material's answer it just gave (`kh1_pipes_nm_mat`: raclut's table
+  index and the learning's count, cleared at the next DIRECT and at the op's end); the lookups of that material's TEX0
+  take its kept stamp and target (pipes.c `nmapmat.h`, `nm_stamp`) with no scan. The first use, and a use after its
+  pages moved, scans and keeps the answer.
+
+Everything after the stamp (the texture cache's get with its marks, the palette, the ops put) is as before, so the
+recorder's ops and both caches' state are the same. Config `nmat=` (0 every lookup and CLUT check scans the pages as
+before, 1 the default, 2 the check mode: every kept answer used is also scanned and compared), host `KH1_HOST_NMAT`.
+The Vita prints a line a window:
+
+    kh1-vita: nmat=1: map lookups given their material's page answer N, answers kept N, scanned again (pages moved) N,
+    another TEX0 N, not keepable N; CLUT pages checked by their groups N, in full N; check mode: N + N compared, N + N differ
+
+**Host (the island, `tests/host/pads/di_jump.txt`, 7,000 frames, `KH1_HOST_GSQ_CHECK=50`).** `nmat=1` and `nmat=2`:
+the 140 `gsq digest` lines identical to `nmat=0`'s. Of 49,724 map lookups, 45,221 took the material's answer, 4,503
+scanned (75 first uses, 4,440 after the pages' groups moved: uploads into the same 64 KiB); of 49,724 CLUT checks
+49,661 by the groups, 63 in full. Check mode: 45,221 + 49,661 compared, 0 differ. `w_nmap`'s parts (1 op in 8 timed,
+x8; the host is emulated amd64, three runs side by side, so a guide only): the map's DIRECT words 1,016 -> 566 ms,
+the payloads' lookups 681 -> 539 ms, the payloads 4,420 -> 3,891 ms. `tests/port_selftest.sh`: PASS.
+
+**What is left of the GS model in `w_nmap` (not done here).** Per group, the two register writes (`TEX0_2`,
+`CLAMP_2`, with the load held) and per payload `kh1_gs_native_sum` (the draw record's `gs_find`, which keys on those
+registers, and GS memory's draw marks): the registers are in the digest and the draw records are found by them, so
+taking them out needs the registers owed to the op's end and the draw record kept by material and frame. The texture
+cache's get (its hinted stamp hit, ~0.75 us on the Vita), the state op (statememo already keeps its derivation) and
+the ops put remain the recorder's hand-over.
+
+## The map's materials carry their GS model answers (`nmat=1`, natra-nmap2)
+
+What natra-nmap left of the GS model in `w_nmap`: per group the two register writes (`TEX0_2`, `CLAMP_2`, each a
+`kh1_gs_write` dispatch), and per payload `kh1_gs_native_sum`, whose `gs_find` builds the draw state's key (a
+`KH1GsDraw`: PRIM, the context's registers, TEXA, FOGCOL), hashes it and probes the records, then scans the texture's
+pages for a render target (`g_target`) when the record has none.
+
+**natra-nmap2.** The material (raclut's `RacMat`, new field `dr`: `KH1GsNmRec`, gsnmap.h) also keeps its GS model
+answers, and `w_nmap` hands its draws over with them (gsregs.c `gsregs_nmap.h`):
+
+- The registers: `kh1_gs_nm_tex2` sets `TEX0_2` and `CLAMP_2` as `kh1_gs_write(0x07)` / `(0x09)` do (the same
+  `set()`: register file, `kh1_gs_gen`, draw state, TEX0's GS memory side) with no address dispatch. The registers are
+  still stored: the digest hashes them, `gs_find` keys on them and pipes reads them, so owing them to the op's end
+  would change `kh1_gs_gen`'s and the draw record's meaning for no gain. A CLAMP stretch (`gs_sw`) and the check
+  shadow take the GS way.
+- The draw record: the material keeps the record its payload found (`idx`), the key and hash it was found by, the
+  PRIM and TEX0 / CLAMP. While the records were not cleared (`nm_epoch`, moved by `kh1_gs_clear_draws` and the
+  shadow's restore) and the key holds, the record is given with no search. After a clear (every frame) the record is
+  found or made from the kept key and hash (the same probe and insert as `gs_find`, the scissor rule included) with no
+  key built or hashed. The key holds while no key register changed (`nm_base`, moved in `set()` only when a value of a
+  register other than PRIM and context 2's TEX0 / CLAMP changes, and at a reset), else when its fields equal the
+  registers (`nm_key_same`: those the PRIM reads; another draw's registers come and go between a material's uses).
+- The render-target scan: a record with no target keeps the TEX0 scanned and its pages' change counts (`tg`); while
+  they are unchanged the scan is left out (no page of the texture became drawn).
+- GS memory's change counts are now per page and move only on a real change (`kh1_gsmem_pgv[512]`, the
+  `PW_SET` / `PW_AND` / `PW_OR` writes): natra-nmap's per-64 KiB counts also moved at a write of an unchanged value
+  and at a neighbour page's write. An answer keeps up to 32 pages (`KH1_GS_PGV`).
+
+Config `nmat=` as natra-nmap's (0 off, 1 default, 2 check mode: every record given is also looked up as `gs_find`
+would, every left-out target scan made and compared); host `KH1_HOST_NMAT`. The Vita prints a second line a window:
+
+    kh1-vita: nmat=1 (GS side): rescans with the same answer N; TEX0_2 / CLAMP_2 set with no dispatch N (N the GS way);
+    draw records given by the material N, found or made from its key N, with a key built N; render-target scans left
+    out N, made N; check mode: N compared, N differ
+
+**Host (the island, as natra-nmap's).** `nmat=1` and `nmat=2`: the 140 `gsq digest` lines identical to `nmat=0`'s;
+`tests/port_selftest.sh` PASS. Of 49,724 map draws: 49,724 register pairs set with no dispatch; draw records 13,001
+given by the material, 34,195 from its kept key, 2,528 with a key built; render-target scans 45,221 left out, 4,503
+made. Check mode: 94,945 compared, 0 differ. `w_nmap`'s DIRECT words 380 -> 232 ms (x8 sampled; emulated host,
+three runs side by side, a guide only); the payloads within noise (1,349 -> 1,389 ms).
+
+**"Scanned again (pages moved)".** With per-page, change-only counts the island's rescans stay 4,440 of 49,724, and
+none of them found the same stamp and target (`rescans with the same answer 0`): the pages were really written (the
+textures uploaded again into the same pages), so no exact invalidation keeps those answers. Deep Jungle's 900 of
+2,100 a window is likely the same; the Vita line's first count says so on hardware (0: every move was a real upload).
+
+## The map's P0 / P3 lists without their chains (`natch=1`, natra-chains)
+
+Before this step (natmapcall=3) the game built P0's and P3's lists as VIF1 DMA chains: grideff.c's func_00107548 wrote,
+for each cell inside the view, the cell's REF tag (the two words of its entry in the map file's cell table) into P0's
+chain buffer, and func_00107c48 did the same for P3 (the entry's second REF: the cell's mesh B), each list ended by an
+END tag. At the draw task (host/ovr/grideff.c grid_task) dmawalk.c kh1_dma_nmc_call took the chain and nmc_send walked
+it tag by tag (each tag and its data checked against the game's memory, the ids read, up to the END) before natmap read
+the cells.
+
+`host/ovr/natch.c` overrides the two builders (host/ovr/overrides.tsv, no neon= bit). They make the game's own calls and
+writes (the clip test func_00107ab8, the cells' states, the counts D_0029B2FC / D_0029B2F4 / D_0029B2F0, the key groups,
+the z keys) but keep each listed P0 / P3 cell as a pointer to its entry in the map file's cell table: no REF is written
+into P0's or P3's chain buffer, and no END tag. P0's z order (func_001072c0 per key group) is applied to the pointers
+by a copy of func_00107120's comparisons and swaps, so the order is the same. P2's list (the clipped cells) is still a
+chain: not this step's. At the draw task the list goes to dmawalk.c `kh1_dma_natch_call`: everything kh1_dma_nmc_call
+does around the draw (the GS state flushed, ppp's barrier, renderer B's owed set-up paid, the channel's end and
+handlers, so the draw list goes on), with nmc_send reading the list's rows (the head's three set-up tags, a row per cell
+pointing at its table entry, the END template) in place of walking a chain. natmap reads each cell's REF in place in
+the cell table, so its lookups, memo (natmapmemo), tests and hand-over are unchanged.
+
+Where a chain is still needed (natmapcall < 3, a trace or switch nmc_send's gate refuses, the walker thread, map skips,
+a set-up natmap refuses, a cell entry that is not a REF), natch writes the chain from the list at the task, exactly as
+the game would have (each REF, then the END), and it goes the old way (counted as "written out as chains").
+
+Config `natch=` (keys_natmap.c; 1 the default, 0 the game's C as before, 2 the check mode: the lists kept and the
+chains written as before, each list compared word by word with its chain at the task, then the chain the old way),
+host `KH1_HOST_NATCH`. The Vita prints a line a window (keys_natmap.c part 2, after the natgridmerge line):
+
+    kh1-vita: natch=1: P0 lists N (cells), P3 lists N (cells) kept from the map's cell table; N drawn from it,
+    N written out as chains (the old way); check mode N compared, N differ; ms: builders, P0 tasks, P3 tasks
+
+"drawn from it" should equal the P0 + P3 lists with "written out" 0; "builders" is func_00107548 + func_00107c48 (the
+clip tests are most of it), "P0 / P3 tasks" grid_task's whole time for those lists (natmap's draw included), measured
+the same way with natch=0.
+
+**Host (the island, `di_jump.txt`, 7,000 frames, `KH1_HOST_GSQ_CHECK=50`).** natch=0, 1 and 2: the same 140 `gsq
+digest` lines. natch=1: 1,901 P0 lists (37,456 cells) and 1,901 P3 lists (69,359 cells) kept; 2,921 lists drawn from
+the cell table (the 1,900 P0 and 1,021 P3 lists the draw list ran), 0 written out. natch=2: 2,921 compared, 0 differ.
+Cost (two runs each, ms over the route; runs in parallel containers, noise ~10 %): P0 tasks 429 / 491 (natch=0) and
+432 / 488 (natch=1), P3 tasks 534 / 596 and 533 / 563, builders 1,716 / 2,000 and 1,878 / 1,892. The chain's walk and
+its tag writes were a small part of the 240 ms a window: the change is below the host's noise. The time stays in
+natmap (the island's phases: P0 lookups and tests ~145, hand-over ~210; P3 state and key ~90, lookup ~63, bounds ~95,
+hand-over ~88 over the route) and in the payloads' hand-over to the GS worker. `tests/port_selftest.sh`: PASS.
+
+What of P0 / P3 still goes through the PS2 model after natch: the set-up's three tags are read from the chain's head
+(written once by the game; kh1_natmap_setup checks their VIF codes and copies VU qwords 0-47 for kh1_vu1_grid_game, from
+which kh1_vu1_map_ready / map23_ready read the colour scale and F), the two PATH1 marks a chain put on the GS worker,
+STCYCL and VIF1's end (kh1_vif1_code / kh1_vif1_end), the PATH2 publish, and the payloads through vu1.c's pool to
+w_nmap (the GS worker's session). Next exact steps on the game thread, in natmap.c: (1) cells looked up by their index
+in the cell table (a slot per index, set at the room's layout) in place of hashing their data address; (2) P3's state
+and key read once per list, not per cell (kh1_vu1_map23_ready, ~90 ms of the route), with a check mode; (3) the set-up
+read from the game's tables (D_0048BFD8 ...) in place of the head's REF data.
+
+## Renderer A's small sends at their send (`rasmall=1`, natra-small)
+
+**What was left (0.0.260 / 0.0.262, Deep Jungle 5:5, `other VIF1 by shape`, ms a window):** program alone 5-14 ms /
+~150 sends (VU1 0), set-up only 6-15 / ~150 (VU1 3-7), END block 7-13 / ~150 (VU1 0). The three shapes
+(dmawalk.c `ov_shape` 1-3) and what each still did:
+
+| shape | sender | before natra-small | after |
+|---|---|---|---|
+| program alone: REF to a program's words, END | the grid programs' uploads (P0, P3) before the map chains | the DMA walk: tag loop, `vif_block` / `vif_word` over its codes, the GS worker's send start (`w_send`) and flush | recognised once by its address (`rs_memo`), its codes (NOPs, FLUSHes, MPGs) handed to VIF1 as learned, the MPGs' words in one call each; no walk, nothing put on the GS queue |
+| set-up only: REF P1's MPG, REF 9, REF 42, REF header, END | the shadows' receivers (`func_001274c8`) | `ra_send` (raset=4): tags 1-3 through VIF1's code calls and two VU1 starts (`start_run`: program search over micro memory after the MPG changed it, the run dispatch, then P1's set-up as C) | the same send (marks, raset's state for natp1call) with tags 1-3 written by `vu1.c kh1_vu1_rs_p1`: the 48 qwords and the GIF tag copied, the register codes set, P1's two set-up entries (`nat_setup_c(1, 0)`, `(1, 4)`) called directly with each start's TOPS swap; the program known from tag 0's MPGs by a memo |
+| END block: one END tag with P1's batches | the shadows' batches (`func_00127500`) | already native (natp1call: words read in place, `kh1_vu1_p1_block`) | unchanged |
+
+natfar's set-up and far-mesh chains (`ov_shape` 0, P4 / P2) are left to ra_send / natfar.
+
+**What is kept, and why.** Micro memory stays written at the program's send: the map chains' own set-ups (natmap, C2)
+and every walked fallback start a VU1 run that finds its program there (`tr_find`). The VU registers and memory a P1
+set-up leaves are written in full (not dropped): raset's drop rule diverged in 78 of 140 digests (dma-vif-native.md,
+step 4 third), so the state is written, only without the walk and the starts. The program search after a P1 upload is
+replaced by a memo (`rs_known`): tag 0's MPG pieces (contiguous from micro word 0) keyed by the first piece's address and
+the pieces' hashes (natone's `mpg_hash`), the answer worked out once from the table of programs against micro memory;
+it is not used when a longer program starts with the same words (what is after them in micro memory would decide).
+`kh1_vu1_rs_p1` refuses (and ra_write takes the send as before) whenever start_run would do more than the C set-up:
+the interpreter or translation checks (`vu1tr`, `vu1nat=2`, verbose, dumps), gumskip=2, gumparts, nd_rest on P1, a
+held unpack, STMOD set, another code shape. The walk's other work around a program alone is kept: the HUD shift's op
+(`hud_send`), raset's pay of a live or owed set-up, the after-send hook. Its `w_send` + flush are left out: they put no
+GS state (w_send clears the per-send logs, which the next send's start clears again) — the island digests below are
+the check.
+
+**Files.** `host/null/rasmall.h` (included in dmawalk.c before `dma_walk`; one hook line in dma_walk's raset /
+natp1call block), `host/port/vu1_rasmall.h` (included at the end of vu1.c), the key and the log line in
+`host/vita/keys/keys_dma.c`.
+
+**Keys.** Config `rasmall=` (host `KH1_HOST_RASMALL`): 1 the default; 0 off (the walk / ra_send as before); 2 the
+check mode: each send taken is also made today's way from the same VIF1 / VU1 state (the program alone through
+`vif_block`, the set-up through `ra_write`) and the two states compared with `kh1_vif1_differs` (VU memory, VF / VI /
+ACC, ROW / COL, held unpacks, micro memory, VIF1 / VU1 registers incl. TOPS, DBF, TPC, micro_gen, tr_gen); today's
+result is kept.
+
+**Vita log line** (every 2 s, after `path2 pixels`):
+
+    kh1-vita: rasmall=1: programs alone taken N (shapes learned N, changed N); P1 set-ups taken N (written directly N,
+    by ra_write N); check: N compared, N differ (first: none)
+
+`other VIF1 by shape` keeps measuring the three shapes: program alone and set-up only should fall, set-up only's VU1
+column to 0.
+
+**Host checks** (island route `di_jump.txt`, 7,000 frames, `VITALIKE=1 NATIVE=1 VU1=1 VU1TR=1 NATP0NEAR=0 NATOBJ=2
+NATVB13=2 TRACE=2 GSQ=1 GSQ_CHECK=50 CLOCK=1`, one binary, `KH1_HOST_RASMALL` per run):
+
+| | rasmall=0 | rasmall=1 | rasmall=2 (check) |
+|---|---|---|---|
+| programs alone taken | 0 | 2,921 (4 shapes learned, 0 changed) | 2,921 |
+| P1 set-ups taken / written directly | 0 | 4,616 / 4,616 (MPG memo: 1 learned, 0 undecided) | 4,616 / 4,616 |
+| check | | | 7,537 compared, **0 differ** |
+| `gsq digest` lines | 140 | **140, identical** | **140, identical** |
+
+(4,617 set-up chains: the first one of the route is walked once to learn its program, as ra_send does.)
+
+**Host cost** (`other VIF1 by shape`, the whole 7,000-frame route, every send timed: `KH1_HOST_CLOCKSMP=0`; two
+off / on pairs run one after the other, ms for the route; the sampled runs, 1 send in 8, were too noisy with other
+sessions' containers on the machine):
+
+| shape (sends) | rasmall=0 | rasmall=1 | change |
+|---|---|---|---|
+| program alone (2,921) | 63.5 / 65.8 | 34.2 / 31.5 | **-50 %** (22 -> 11 us a send) |
+| set-up only (4,617) | 211.7 / 204.3, of it VU1 91.3 / 88.4 | 196.7 / 192.7, VU1 **0** | -6 % (~3 us a send) |
+| END block (4,618) | 155.8 / 155.7 | 164.6 / 169.6 | none (unchanged path; noise) |
+
+The set-up's VU1 column was mostly its own clock: with every send timed, each start read the clock twice; what the
+direct write saves on the run itself is ~3 us a set-up. What is left in a set-up send (~42 us on the host) is the send's
+own work: ra_shape and natmap's copy of the 48 qwords, the P1 MPG compared and copied into micro memory (P0 / P3 / P4 /
+P1 alternate there every frame), raset's matrix fold for natp1call, the PATH1 marks and the GS worker's send start.
+`tests/port_selftest.sh`: **PASS** (dmawalk_test links the VU stub, which has no `kh1_vu1_rs_p1`: rasmall.h takes it
+weak and falls back to ra_write). The Vita
+files (dmawalk.c, vu1.c, keys_dma.c) compile with arm-vita-eabi-gcc `-Wall` with no warning from the new code.
+
+**Not done / left.** The END blocks were already native and keep their cost (the draw itself: P1's payload built and
+handed over). The MPG upload into micro memory stays (a model of micro memory as a program id would need every reader
+of micro memory, the fallbacks included, to go through it: step 5, which the walk / VU model's role as fallback rules
+out for now). No mutant was run for the check mode; it uses raset=5's comparison (`kh1_vif1_differs`), which #346's
+vi13 mutant proved sees a change in the C set-up's registers.
+
+## The map's no-discard draws first (`atorder=1`, natra-11)
+
+0.0.263 (Deep Jungle 5:5): atfree takes 830,430 of 1,359,045 map draws (61%), 0 refused for the vertex range; the
+slow view's frame-start wait fell from ~400 to ~112 ms, and the 5:4 cutscene (windows 319-333) stays at 20-23 fps with a
+750-1,180 ms wait, GPU-bound on renderer A's geometry. The SGX hides hidden surfaces a tile at a time in the order of
+submission; a draw that can discard is shaded before the depth it leaves is known, which ends the deferral for what
+follows it in the tile (PowerVR's guidance: opaque first, alpha-tested after). atfree made ~60% of the map's draws
+opaque, but they stay interleaved with the discarding ones in the game's order.
+
+**What moves (cmdbuf.c atorder, after atf_gs_frame in kh1_cmd_frame).** In each pass, a stretch is a run of map draws
+(skin 4, nmat) that test and write depth, with no blend, no stencil, no frame read, one write mask, discard none or
+the alpha test's, and the transfers among them that only fill a texture or palette slot, bind one (a CLUT with no fill)
+or touch GS memory alone. Each no-discard draw moves up past the discarding draws (and those transfers) before it,
+to just ahead of the first discarding draw it passes; it stops at the stretch's start, at the no-discard draw before it
+(their order is kept), or at a transfer into its own texture or palette slot (hoist's slot_clash: it sees what it
+saw). A no-discard draw with a texture but no texture cache entry stays. Any other draw or transfer (a blended map
+draw, a non-map draw, a target upload, a palette read back from a target) ends the stretch. The game interleaves a CLUT
+command (mostly a bind) between nearly every two map draws, so stretches without the transfers held one draw each.
+
+**Exactness.** Within a stretch every draw tests and writes depth and none blends, so a pixel ends up with the nearest
+fragment that passed, whatever the order. Where two of them meet at the same depth the depth function picks by
+order (GEQUAL the later, GREATER the first), so such a pixel can differ: the only inexact case. Blended layers never
+move and nothing moves across them. The analysis passes (loads, stores, clears, drawstats) run before it, on the order
+as recorded; the GS model does not see it.
+
+**Keys.** Config `atorder=` (host `KH1_HOST_ATORDER`): 1 the default; 0 off; 2 check mode (nothing moves; the stretches
+and the draws that would move counted). Vita log line (every window, after natra-10's):
+
+    kh1-vita: natra-11: atorder=1: N stretches of map draws with no-discard draws moved up, N moved (N map draws in
+    them, N with no discard); N stretches with both kinds and none moved, N map draws ending a stretch, N held back
+    by a transfer into their slot
+
+**Host.** Island route (7,000 frames): 9,479 draws moved in 1,020 stretches (25,071 map draws in them, 13,819 with no
+discard); 20,154 map draws end a stretch (blended; 19,220 of the map's 51,121 draws write no depth); 19 held back by a
+slot. Check mode counts the same. The 140 `gsq digest` lines are identical for atorder 0, 1 and 2. Deep Jungle on the
+host (card mc-aw08, pad tz_nan/tz.txt, `KH1_HOST_GOTO=5,5,1`, 3,600 frames): 7,343 moved in 443 stretches (15,140 map
+draws, 7,359 with no discard; 16,917 end a stretch). `tests/port_selftest.sh`: PASS. The Vita files (cmdbuf.c,
+keys_gs.c, main.c) compile with arm-vita-eabi-gcc `-Wall -Wextra` with no warning from the new code.
+
+**What is left of the GPU wait.** Not measured on the host: the gxm mock's deferred-GPU count (KH1_HOST_GXM_CALLS,
+`kh1-gxm-tbdr`) counts a discarded fragment before its depth test, so it can only show a lower bound; that run follows
+as a note. The Vita's numbers to read: the slow view's frame-start wait (~112 ms on 0.0.263) and the 5:4 cutscene's
+750-1,180 ms, with `atorder=0` against `1` in the same place. What it can reach: the discarding draws' fragments behind
+an opaque map draw no longer shaded (atfree's no-discard draws are ~60% of the map's), and the opaque draws' deferral
+kept up to the first discarding draw of each stretch. The blended map draws (about 40% of the map's on the island)
+and the draws that write no depth are untouched.

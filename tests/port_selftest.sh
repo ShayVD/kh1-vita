@@ -844,6 +844,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/atest_test" \
       "$ROOT/tests/host/atest_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c"
   later "$W/atest.log" "$W/atest_test"
+  # natra-9: the alpha test that cannot fail (host/port/atfree.c)
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/atfree_test" \
+      "$ROOT/tests/host/atfree_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/atfree.c" \
+      "$ROOT/host/port/texfmt.c"
+  later "$W/atfree.log" "$W/atfree_test"
   # the depth state, fog and primitive assembly a port's GPU runs (renderer-spec 4.13 "Session 122")
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/depth_test" \
       "$ROOT/tests/host/depth_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/depth.c" "$ROOT/host/port/atest.c"

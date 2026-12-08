@@ -89,6 +89,9 @@
  *                             waits for its scene and is read by the CPU (as 0.0.236); 1, the default: the GPU draws it
  *                             into a palette buffer of its own at the scene's begin, no wait; 2: on, each such palette
  *                             compared with the CPU's wait and read
+ *       rbgall=0              2026-12-08 (docs/gs-clut-readback.md "Stealth Sneak"): rbgpu for the display target's
+ *                             CLUTs only (as 0.0.265); 1, the default: for a readback from any target (the slot
+ *                             capture's 0x3700 in Deep Jungle's Stealth Sneak fight)
  *       pendfast=0            uploads into targets written by the CPU a word at a time (as before 2026-11-02); 1, the
  *                             default: a whole block inside the target as 8 rows of 8 pixels (gxm.c pend_write)
  *       regmap=0              2026-11-15: an indexed texture's region windows through the shader's clamp or taps (as
@@ -264,6 +267,7 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "pendkeep") == 0) { extern int kh1_vita_pendkeep; kh1_vita_pendkeep = atoi(v); } /* 2026-11-27 (vitagl.c) */
     else if (strcmp(line, "pkmemo") == 0) { extern int kh1_vita_pkmemo; kh1_vita_pkmemo = atoi(v); } /* 2026-11-27 (vitagl.c) */
     else if (strcmp(line, "rbgpu") == 0) { extern int kh1_vita_rbgpu; kh1_vita_rbgpu = atoi(v); } /* 2026-11-30 (vitagl.c) */
+    else if (strcmp(line, "rbgall") == 0) { extern int kh1_vita_rbgall; kh1_vita_rbgall = atoi(v); } /* 2026-12-08 (vitagl.c) */
     else if (strcmp(line, "pendfast") == 0) kh1_vita_pendfast = atoi(v);
     else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
     else if (strcmp(line, "fxcheap") == 0) { extern int kh1_vita_fxcheap; kh1_vita_fxcheap = atoi(v); } /* 2026-11-17 (vitagl.c, diagnostic) */
