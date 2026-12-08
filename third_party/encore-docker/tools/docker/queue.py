@@ -20,14 +20,32 @@ Older locks (ENCORE_DOCKER_ALSO_LOCK, a ':'-separated list; default spyro-vita's
 empty for none) are queued for and held too, in the same ticket format, so a game still on its own copy of the old
 queue and a game on this one never run beside each other, and keep their first-come order between them.
 
-ENCORE_DQ=0 runs CMD straight away (a quick look inside a container, or one that must run beside another). Inside a
-command that already holds the queue (ENCORE_DQ_HELD names its lock) a nested call runs straight away too, so a
-script that holds the queue can start several containers without waiting for itself. ENCORE_DQ_LABEL names the job
+ENCORE_DQ=0 runs CMD straight away (a quick look inside a container, or one that must run beside another), with
+ENCORE_DQ_HELD set to "none" if it was empty, so a script that wraps itself in this queue does not wrap itself again.
+Inside a command that already holds the queue (ENCORE_DQ_HELD names its lock) a nested call runs straight away too,
+so a script that holds the queue can start several containers without waiting for itself. ENCORE_DQ_LABEL names the job
 in the lock file and in what waiters print (default: the command's last arguments). ENCORE_DQ_POLL is the waiters'
 poll interval in seconds (default 1).
+
+ENCORE_DQ_WAITLOG names a file to which a waiter appends, as plain lines '<pid> begin <unix time>' and '<pid> end
+<unix time>', each stretch of its wait spent behind a job of another session (the holder's session id, getsid(2),
+differs from the waiter's, or the holder cannot be read). Waiting behind a job of its own session (a ctest -j whose
+tests share the queue) is not logged: that is the caller's own work. port-autopilot's gate sets it, one file per
+command, so its --timeout counts only the time the command ran, not the time it queued behind another port's batch.
+
+AP_YIELD (set by port-autopilot's testlock, runlock's 'yield': SLOTS:TICKET:PID:LOCK) names the test slot the
+caller holds. A waiter that has waited ENCORE_DQ_YIELD_AFTER seconds (default 60) behind a job that is not one of
+the caller's own (the holder is not a descendant of PID) gives that slot up, so the machine's other tests run
+meanwhile; at its turn it leaves the queue, takes a slot back in the runlock's order with the runlock's own first
+ticket (TICKET.PID in LOCK.q: ahead of everyone who came after it), and queues again with its first ticket, so no
+job holds the Docker queue while it waits for a test slot. The wait for the slot is logged to ENCORE_DQ_WAITLOG
+like a wait behind another session's job. ENCORE_DQ_YIELD=0 keeps the slot. kh1-vita's make test-linux held the test
+lock for 2 h behind another port's container while every gate waited on it (kb test-lock-held-while-queued-for-docker).
 """
+import contextlib
 import fcntl
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -143,6 +161,192 @@ def holder(fd, path):
     return held if path is None else "%s [%s]" % (held, path)
 
 
+def holder_pid(fd):
+    try:
+        return int(os.pread(fd, 400, 0).decode("utf-8", "replace").split()[1])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def foreign(pid):
+    """is the job holding the queue another session's (or unknown)? Ours shares our session id"""
+    if not pid or not alive(pid):
+        return True
+    try:
+        return os.getsid(pid) != os.getsid(0)
+    except OSError:
+        return True
+
+
+class WaitLog:
+    """ENCORE_DQ_WAITLOG: the stretches of this waiter's wait spent behind another session's job (begin/end lines)"""
+
+    def __init__(self, path):
+        self.path, self.open = path, False
+
+    def mark(self, waiting):
+        if not self.path or waiting == self.open:
+            return
+        self.open = waiting
+        try:
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            try:
+                os.write(fd, ("%d %s %.3f\n" % (os.getpid(), "begin" if waiting else "end", time.time())).encode())
+            finally:
+                os.close(fd)
+        except OSError:  # a log that cannot be written only loses the caller its accounting
+            pass
+
+
+def parent_of(pid):
+    try:
+        r = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+        return int(r.stdout.split()[0])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return 0
+
+
+def descends(pid, ancestor):
+    """is pid ancestor or one of its descendants?"""
+    for _ in range(64):
+        if pid == ancestor:
+            return True
+        if pid <= 1:
+            return False
+        pid = parent_of(pid)
+    return False
+
+
+class TestSlot:
+    """AP_YIELD: the port-autopilot test slot (env.sh.tmpl's runlock) the caller holds, given up while this waits
+    behind another job and taken back at its turn. Speaks runlock's protocol: slot directories LOCK, LOCK.1, ...
+    holding the holder's PID in pid; tickets LOCK.q/<%020d ns>.<pid>, the oldest live one taking a free slot."""
+
+    def __init__(self, spec, after, poll):
+        n, self.ticket, pid, self.lock = spec.split(":", 3)
+        self.n, self.pid = int(n), int(pid)
+        if self.n < 1 or not self.ticket.isdigit() or not self.lock:
+            raise ValueError(spec)
+        self.after, self.poll = after, poll
+        self.since, self.given, self.t0 = None, False, None
+        self.mine_ticket = os.path.join(self.lock + ".q", "%s.%d" % (self.ticket, self.pid))
+
+    @classmethod
+    def from_env(cls, poll):
+        spec = os.environ.get("AP_YIELD")
+        if not spec or os.environ.get("ENCORE_DQ_YIELD", "1") == "0":
+            return None
+        try:
+            return cls(spec, float(os.environ.get("ENCORE_DQ_YIELD_AFTER", "60")), poll)
+        except ValueError:
+            sys.stderr.write("%s: AP_YIELD=%r is not SLOTS:TICKET:PID:LOCK; keeping the test slot\n" % (TAG, spec))
+            return None
+
+    def slots(self):
+        return [self.lock] + ["%s.%d" % (self.lock, k) for k in range(1, self.n)]
+
+    def held(self):
+        """the slot directory the caller holds, or None"""
+        for d in self.slots():
+            try:
+                with open(os.path.join(d, "pid")) as f:
+                    if f.read().strip() == str(self.pid):
+                        return d
+            except OSError:
+                pass
+        return None
+
+    @contextlib.contextmanager
+    def guard(self):
+        """one waiter of the caller's at a time (a ctest -j's containers share the caller's slot)"""
+        fd = os.open(self.lock + ".yield", os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+    def waiting(self, holder):
+        """called while this waits in the queue; gives the slot up once it has waited long enough behind a job
+        that is not the caller's own"""
+        if self.given or not alive(self.pid):
+            return
+        if holder and alive(holder) and descends(holder, self.pid):
+            self.since = None
+            return
+        now = time.time()
+        if self.since is None:
+            self.since = now
+        if now - self.since < self.after:
+            return
+        with self.guard():
+            d = self.held()
+            if d:
+                shutil.rmtree(d, ignore_errors=True)
+                sys.stderr.write("%s: gave the test slot up (%s) after %.0f s behind another job\n"
+                                 % (TAG, os.path.basename(d), now - self.since))
+        self.given, self.t0 = True, now
+
+    def take_back(self):
+        """at this waiter's turn: wait for a slot in runlock's order, with the runlock's first ticket"""
+        while True:
+            if not alive(self.pid):  # the caller is gone: nothing to hold the slot for
+                self.drop()
+                self.given = False
+                return
+            with self.guard():
+                d = self.held()
+                if not d:
+                    d = self.try_take()
+                if d:
+                    self.drop()
+                    sys.stderr.write("%s: took a test slot back (%s) after %.0f s without it\n"
+                                     % (TAG, os.path.basename(d), time.time() - self.t0))
+                    self.given, self.since = False, None
+                    return
+            time.sleep(self.poll)
+
+    def try_take(self):
+        q = self.lock + ".q"
+        os.makedirs(q, exist_ok=True)
+        if not os.path.exists(self.mine_ticket):
+            open(self.mine_ticket, "a").close()
+        for n in os.listdir(q):
+            try:
+                ok = alive(int(n.rsplit(".", 1)[1]))
+            except (ValueError, IndexError):
+                ok = True  # not runlock's: leave it
+            if not ok:
+                drop(q, n)
+        first = sorted(os.listdir(q))
+        if not first or os.path.join(q, first[0]) != self.mine_ticket:
+            return None
+        for d in self.slots():
+            try:
+                os.mkdir(d)
+            except FileExistsError:
+                try:
+                    with open(os.path.join(d, "pid")) as f:
+                        p = int(f.read().strip())
+                    if not alive(p):
+                        shutil.rmtree(d, ignore_errors=True)  # a dead holder: free from the next look
+                except (OSError, ValueError):
+                    with contextlib.suppress(OSError):
+                        if time.time() - os.stat(d).st_mtime > 60:  # no pid, over a minute old (as runlock)
+                            shutil.rmtree(d, ignore_errors=True)
+                continue
+            except OSError:
+                continue
+            with open(os.path.join(d, "pid"), "w") as f:
+                f.write("%d\n" % self.pid)
+            return d
+        return None
+
+    def drop(self):
+        with contextlib.suppress(OSError):
+            os.remove(self.mine_ticket)
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         sys.stdout.write(__doc__)
@@ -150,6 +354,11 @@ def main(argv):
     paths = lock_paths()
     nested = os.environ.get("ENCORE_DQ_HELD")
     if os.environ.get("ENCORE_DQ", "1") == "0" or (nested and os.path.abspath(nested) == paths[0]):
+        # A script that wraps itself (README "Using it from a game") re-runs only while ENCORE_DQ_HELD is empty, so
+        # skipping the queue sets it too, else the script would exec itself through here for ever. "none" names no
+        # lock: a child that sets ENCORE_DQ=1 again still queues, in this copy and in every older one.
+        if not nested:
+            os.environ["ENCORE_DQ_HELD"] = "none"
         os.execvp(argv[0], argv)
     poll = float(os.environ.get("ENCORE_DQ_POLL", "1"))
     label = os.environ.get("ENCORE_DQ_LABEL") or " ".join(argv[-6:])[:200]
@@ -165,12 +374,22 @@ def main(argv):
         write_ticket(q, me, my_stamp)
     held = [False] * len(paths)
     said = None
+    waitlog = WaitLog(os.environ.get("ENCORE_DQ_WAITLOG"))
+    slot = TestSlot.from_env(poll)
     for sig in (signal.SIGTERM, signal.SIGHUP):  # leave no ticket behind (exec resets these to the default)
         signal.signal(sig, lambda n, _f: sys.exit(128 + n))
     try:
         while True:
             lines = [live(q, me, my_stamp) for q in queues]
             blocked = None
+            if slot and slot.given and all(t[0] == me for t in lines):
+                # our turn, but the test slot went while we waited: leave the queue (so no one waits on us while
+                # we wait for a slot), take a slot back, then queue again with our first ticket
+                for q in queues:
+                    drop(q, me)
+                waitlog.mark(True)
+                slot.take_back()
+                continue
             if all(t[0] == me for t in lines):
                 for i, fd in enumerate(fds):
                     if not held[i]:
@@ -182,18 +401,26 @@ def main(argv):
                             break
                 if all(held):
                     break
+            i = 0 if blocked is None else blocked
+            hp = holder_pid(fds[i])
+            waitlog.mark(foreign(hp))
+            if slot:
+                slot.waiting(hp)
             ahead = max(t.index(me) for t in lines)
             state = (ahead, blocked)
             if said != state:
-                i = 0 if blocked is None else blocked
                 sys.stderr.write("%s: %d waiting ahead; running: %s\n"
                                  % (TAG, ahead, holder(fds[i], None if i == 0 else paths[i])))
                 said = state
             time.sleep(poll)
     except BaseException:
+        waitlog.mark(False)
         for q in queues:
             drop(q, me)
+        if slot:
+            slot.drop()
         raise
+    waitlog.mark(False)
     if said is not None:
         sys.stderr.write("%s: running\n" % TAG)
     for q in queues:

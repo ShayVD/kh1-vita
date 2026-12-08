@@ -30,6 +30,7 @@
 void *memset(void *, int, __SIZE_TYPE__);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
 void *malloc(__SIZE_TYPE__);
+void *calloc(__SIZE_TYPE__, __SIZE_TYPE__);
 void free(void *);
 
 #define VM_BYTES (4u << 20)
@@ -1403,6 +1404,9 @@ static u32 kb_bh[KB_BLKS][2]; /* and its content hash (blk_h0 / blk_h1's) */
 static struct { u32 psm, bp, bw, x, y, w, h, hs[2], first, n, next; } kb_e[KB_ENTS];
 static u32 kb_head[KB_ENTS], kb_n, kb_used; /* kb_head: 1 + the first entry of hs[0]'s chain */
 static u32 kb_seen[KB_SEEN];
+/* (kbnote, below the frame copy's notes) a SNP_RAW note made since the pool's reset; a reset waiting for the take */
+static u8 kbn_any, kb_rs_pend;
+extern u32 kh1_gsmem_kbn_deferred;
 
 /* 2026-11-07: the waiting kept blocks (lz_s) copied in: one, those in [b0, b1), all */
 static void lz_block(u32 b) {
@@ -1446,7 +1450,9 @@ static void lz_all(void) {
     kh1_gsmem_lz_flushes++;
 }
 /* gsmem.h: every waiting block copied in, and none left to wait from now on */
+void kh1_gsmem_kbn_off(void);
 void kh1_gsmem_lz_off(void) {
+    kh1_gsmem_kbn_off(); /* 2026-12-01 (kbnote) */
     if (lz_n) lz_all();
     kh1_gsmem_kblazy = 0;
     kh1_gsmem_texsrc = 0; /* 2026-11-10: nor an upload bound to its source */
@@ -1682,6 +1688,12 @@ static void kb_keep(const u32 *hs) {
     }
     if (n > KB_BLKS || kb_find(hs) >= 0) return;
     if (kb_n == KB_ENTS || kb_used + n > KB_BLKS) {
+        if (kb_rs_pend) return;
+        if (kbn_any) { /* kbnote: a frame copy's note may point into the pool: the reset waits for the take */
+            kb_rs_pend = 1;
+            kh1_gsmem_kbn_deferred++;
+            return;
+        }
         if (lz_n) lz_all(); /* 2026-11-07: the waiting blocks' kept bytes are about to go */
         kb_n = kb_used = 0;
         memset(kb_head, 0, sizeof kb_head);
@@ -2970,6 +2982,12 @@ int kh1_gsmem_pppskip1;
 u32 kh1_gsmem_rep1_n, kh1_gsmem_rep1_chk;
 static u32 rep_first;
 /* the stamps a repeated load's outcome (here and in pipes.c's on_clut) reads, for pipes.c's memo */
+/* 2026-12-02 (natra step 1, dmawalk.c raclut): CLUT loads a map chain left out (their buffer's end replayed by the
+ * loads that make it), counted as done (the digest's st.clut_loads) */
+void kh1_gsmem_clut_count(u32 n) {
+    st.clut_loads += n;
+    clut_seq += n;
+}
 void kh1_gsmem_rep_key(u32 *k) {
     k[0] = wst_now;
     k[1] = lz_n;
@@ -3122,7 +3140,16 @@ static u32 texel_rgba(u32 psm, u32 tbp, u32 tbw, u32 cpsm, u32 csa, u32 x, u32 y
  * port's palette cache, host/port/palcache.c, takes these): 256 entries for an 8-bit PSM, CSA's 16
  * for a 4-bit one.  Returns the count, or 0 for a PSM that is not indexed or a CLUT the model does not
  * have. */
+/* 2026-12-02 (docs/gs-worker-ops.md "w_nmap: the palettes known", pipes.c clutpeek): with peek set, only the two kept
+ * answers are tried (the last one, a kept conversion) and nothing is copied: their count (and conv_last / conv_at as
+ * the call would leave them), 0 as the call answers 0, or -1 when the call would have to read the CLUT buffer (then
+ * nothing else was changed: the call itself follows) */
+static int clut_answer(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out, int peek);
 int kh1_gsmem_clut(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
+    return clut_answer(lo, hi, texa_lo, texa_hi, out, 0);
+}
+int kh1_gsmem_clut_peek(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi) { return clut_answer(lo, hi, texa_lo, texa_hi, 0, 1); }
+static int clut_answer(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out, int peek) {
     sb_why = SBW_CLUT;
     /* session 147c: the last answer kept, with the CLUT buffer's version (clut_ver: a load that stored) and how it
      * was asked (CT32 ignores TEXA): the title menu's glyphs ask for the same palette ~60 times a frame */
@@ -3136,7 +3163,7 @@ int kh1_gsmem_clut(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
     if (cpsm != KH1_PSMCT32) texa_lo &= 0x80FF, texa_hi &= 0xFF; /* rgba16's TA0, AEM and TA1 */
     else texa_lo = texa_hi = 0;
     if (how == memo_how && memo_ver == clut_ver && memo_ta == texa_lo && memo_tb == texa_hi) {
-        memcpy(out, memo, n * 4);
+        if (!peek) memcpy(out, memo, n * 4);
         conv_last = memo_id;
         conv_at = memo_at;
         return (int)n;
@@ -3144,12 +3171,13 @@ int kh1_gsmem_clut(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
     if (clut_src >= 0 && clut_src_ver == clut_ver && how == clut_src_how) {
         struct ClutKept *k = &clut_k[clut_src];
         if (k->conv_ok && k->conv_how == how && k->conv_ta == texa_lo && k->conv_tb == texa_hi) {
-            memcpy(out, k->conv, n * 4);
+            if (!peek) memcpy(out, k->conv, n * 4);
             conv_last = k->conv_id;
             conv_at = (u32)clut_src;
             return (int)n;
         }
     }
+    if (peek) return -1;
     CLUT_READ();
     for (i = 0; i < n; i++) {
         e = n == 256 ? i : (cpsm == KH1_PSMCT32 ? csa & 15 : csa) * 16 + i;
@@ -3754,6 +3782,31 @@ static u8 snp_psm[16384];
 static u16 snp_pc[512];  /* notes in each page */
 static u32 snp_n;        /* notes in all */
 static u32 lz_mark[16384];
+/* 2026-12-01 (docs/gs-worker-ops.md "Kept blocks noted in the frame copy"; config kbnote=, host KH1_HOST_KBNOTE; 1 the
+ * default): a kept block still waiting (kblazy, lz_s) is not copied into GS memory at the take: the frame copy notes
+ * its kept bytes (kb_pool's slot, SNP_RAW) as it notes a source's, and a reader copies them in when it reaches it.
+ * The 0.0.239 log's Wonderland 4:1 copied ~33,000 kept blocks a window at the takes (~65 ms on the GS worker), while
+ * the GPU thread read ~76 blocks of the copy.  A pool slot is written only by kb_keep after the pool's reset, so a
+ * note stays good until then: with a note made (kbn_any) the reset waits for the next take, which first copies the
+ * notes into the copy (the readers never read during a take).  2: check mode, each note's bytes hashed when noted
+ * and compared when a reader copies them.  0: copied at the take, as before */
+int kh1_gsmem_kbnote = 1;
+u32 kh1_gsmem_kbn_same, kh1_gsmem_kbn_noted, kh1_gsmem_kbn_left, kh1_gsmem_kbn_deferred, kh1_gsmem_kbn_flushed, kh1_gsmem_kbn_checked,
+    kh1_gsmem_kbn_bad;
+#define SNP_RAW 0xFF /* (snp_psm: a note of 256 bytes as GS memory holds them, a kept block's) */
+#define KBNOTE_ON (kh1_gsmem_kbnote && kh1_gsmem_kblazy && SNAPSRC_ON && kh1_gsmem_texsrc == 1 && !kh1_gsmem_snap2)
+static u32 kbn_h[16384];        /* (kbnote=2) each note's bytes' hash */
+static u8 kbn_hok[16384];       /* (and whether its note was hashed: one made before check mode is not compared) */
+static u32 kbn_hash(const u8 *d) {
+    u32 h = 2166136261u, i;
+    for (i = 0; i < 256; i++) h = (h ^ d[i]) * 16777619u;
+    return h;
+}
+static void kbn_check(u32 b, const u8 *d) {
+    if (!kbn_hok[b]) return;
+    kh1_gsmem_kbn_checked++;
+    if (kbn_hash(d) != kbn_h[b]) kh1_gsmem_kbn_bad++;
+}
 #define SNP_FREE 64
 static void *snp_free[SNP_FREE];
 static u32 snp_nfree;
@@ -3797,6 +3850,59 @@ static void blk_id(u32 b, u32 *o) {
     o[1] = 0;
     o[2] = 3;
 }
+/* 2026-12-02 (docs/gs-worker-ops.md "The frame copy by blocks"; config snapblk=, host KH1_HOST_SNAPBLK; 1 the default):
+ * a take copied each page it took whole (8 KiB), though the stores that dirty a page often put the same bytes back
+ * (an upload into a target's pages every frame) and the GPU thread reads few blocks of the copy.  With snapblk each
+ * copy keeps, per block, the id (blk_id) of the bytes it holds; a take copies a block only when its id moved since,
+ * as upstamp already trusts the ids (the same three words: the same 256 bytes; idchk checks that).  A block waiting
+ * in a source or as a kept block (its GS memory bytes not its own, the copy notes it) is copied as before and its id
+ * forgotten, and a reader's decode into the copy (snp_put) only writes such blocks.  2: check mode, every block left
+ * as the copy held it compared with GS memory (and copied when it differs).  0: whole pages, as before.
+ * Counts: blocks copied, blocks left, check mode's compared and different */
+int kh1_gsmem_snapblk = 1;
+u32 kh1_gsmem_sbk_n[6]; /* (0.0.244: [4] waiting blocks left to their note, [5] check mode's with no note) */
+static u32 (*snap_cid[2])[3];
+static u16 sbk_w[16384]; /* (check mode: the waiting blocks the take must note) */
+static u32 sbk_wn;
+static void snap_page(int k, u32 p) {
+    u8 *d = snap_vmb[k] + p * 8192;
+    const u8 *s = vm + p * 8192;
+    u32 b, o, id[4], (*c)[3] = snap_cid[k];
+    if (!kh1_gsmem_snapblk || !c) {
+        memcpy(d, s, 8192);
+        if (c)
+            for (b = p * 32; b < p * 32 + 32; b++) c[b][2] = 0;
+        return;
+    }
+    for (b = p * 32, o = 0; o < 8192; b++, o += 256) {
+        if (!sb_of[b] && !lz_s[b]) {
+            blk_id(b, id);
+            if (c[b][2] && c[b][0] == id[0] && c[b][1] == id[1] && c[b][2] == id[2]) {
+                kh1_gsmem_sbk_n[1]++;
+                if (kh1_gsmem_snapblk != 2) continue;
+                kh1_gsmem_sbk_n[2]++;
+                if (!memcmp(d + o, s + o, 256)) continue;
+                kh1_gsmem_sbk_n[3]++;
+            }
+            c[b][0] = id[0];
+            c[b][1] = id[1];
+            c[b][2] = id[2];
+        } else {
+            /* 0.0.244: a block waiting in a source or as a kept block: GS memory's bytes there are not its own, and the
+             * take notes it (the lz loop: every waiting block of a page taken), so every reader decodes the note over
+             * them first (SNP_BLOCK, snp_rect, snap_src32 / src_block).  Its old bytes are not copied; check mode
+             * copies them and the take checks that the note was made (sbk_n[5]) */
+            c[b][2] = 0;
+            if (kh1_gsmem_snapblk != 2) {
+                kh1_gsmem_sbk_n[4]++;
+                continue;
+            }
+            if (sbk_wn < 16384) sbk_w[sbk_wn++] = (u16)b;
+        }
+        memcpy(d + o, s + o, 256);
+        kh1_gsmem_sbk_n[0]++;
+    }
+}
 static void idc_block(u32 b, const u8 *bytes) {
     if (!idc_vm) {
         idc_vm = (u8 *)malloc(VM_BYTES);
@@ -3821,6 +3927,9 @@ static void idc_block(u32 b, const u8 *bytes) {
 static void snp_decode(u8 *d, u32 psm, const u8 *s, u32 stride) {
     u32 g, o;
     switch (psm) {
+    case SNP_RAW: /* (kbnote: a kept block's bytes) */
+        memcpy(d, s, 256);
+        break;
     case KH1_PSMT8:
         for (g = 0; g < 4; g++, d += 64, s += 4 * stride)
             for (o = 0; o < 64; o++) d[o] = s[(t8_src[g & 1][o] >> 4) * stride + (t8_src[g & 1][o] & 15)];
@@ -3862,6 +3971,8 @@ static void snp_decode(u8 *d, u32 psm, const u8 *s, u32 stride) {
 /* the copy's block b from its note (a reader's thread) */
 static void snp_put(u32 b) {
     snp_decode(snap_vm + b * 256, snp_psm[b], snp_src[b], snp_st[b]);
+    if (snp_psm[b] == SNP_RAW && kh1_gsmem_kbnote == 2) kbn_check(b, snap_vm + b * 256);
+    if (snap_cid[snap_r]) snap_cid[snap_r][b][2] = 0; /* (snapblk: the copy's bytes there no longer the id's) */
     snp_src[b] = 0;
     snp_pc[b >> 5]--;
     snp_n--;
@@ -3900,9 +4011,16 @@ static void snp_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
 /* the take's flush with snapsrc=1: kept blocks copied in, bindings older than the last take (or check mode's) stored,
  * the rest left waiting; lz_list keeps those, once each */
 static void lz_keep_src(void) {
-    u32 i, n = 0, b, j, mk = snap_takes + 1;
+    u32 i, n = 0, b, j, mk = snap_takes + 1, kn = KBNOTE_ON;
     for (i = 0; i < lz_n; i++) {
         b = lz_list[i];
+        if (lz_s[b] && kn && !sb_of[b]) { /* kbnote: left waiting, the take notes its kept bytes */
+            if (lz_mark[b] == mk) continue;
+            lz_mark[b] = mk;
+            lz_list[n++] = (u16)b;
+            kh1_gsmem_kbn_left++;
+            continue;
+        }
         if (lz_s[b]) lz_block(b);
         if (!sb_of[b] || lz_mark[b] == mk) continue;
         j = sb_of[b] - 1u;
@@ -3923,6 +4041,38 @@ static void lz_keep_src(void) {
         lz_list[n++] = (u16)b;
     }
     lz_n = n;
+}
+
+/* kbnote: the kept pool's reset, waited for (kb_keep) until a take: the notes into the pool copied into copy k (no
+ * reader reads during a take), the waiting kept blocks copied into GS memory, then the pool emptied */
+static void kbn_flush(u8 *copy) {
+    u32 b;
+    for (b = 0; snp_n && b < 16384; b++)
+        if (snp_src[b] && snp_psm[b] == SNP_RAW) {
+            if (copy) {
+                memcpy(copy + b * 256, snp_src[b], 256);
+                if (copy == snap_vmb[0] && snap_cid[0]) snap_cid[0][b][2] = 0; /* (snapblk) */
+                if (copy == snap_vmb[1] && snap_cid[1]) snap_cid[1][b][2] = 0;
+                if (kh1_gsmem_kbnote == 2) kbn_check(b, copy + b * 256);
+            }
+            snp_src[b] = 0;
+            snp_pc[b >> 5]--;
+            snp_n--;
+            kh1_gsmem_kbn_flushed++;
+        }
+    kbn_any = 0;
+}
+void kh1_gsmem_kbn_off(void) { /* (kh1_gsmem_lz_off: the copy is no longer read; its notes into the pool copied in) */
+    if (kbn_any) kbn_flush(snap_vmb[snap_w]);
+    kb_rs_pend = 0;
+}
+static void kb_reset_at_take(int k) {
+    kbn_flush(snap_vmb[k]);
+    if (lz_n) lz_all();
+    kb_n = kb_used = 0;
+    memset(kb_head, 0, sizeof kb_head);
+    kh1_gsmem_kb_resets++;
+    kb_rs_pend = 0;
 }
 
 /* snapsrc=2: each waiting block decoded as a reader would, then (lz_all) compared with what its store left */
@@ -3956,9 +4106,22 @@ static void snp_check_after(void) {
  * by the copy half), and the take's number.  Touches only the model, never the copy or its notes, so it may run while
  * the GPU thread reads the copy (#329: at a frame op with no take, kh1_gsmem_snap_flush) */
 static u32 flush_seq[512]; /* (page_seq at the last take_flush) */
+/* 2026-12-01 (docs/gs-worker-ops.md "The frame copy's check"; the Vita's frameparts=1 line): the frame op's copy check
+ * by part, us: [0] the signatures' stores (sig_flush), [1] the waiting blocks (lz_keep_src / lz_all), [2]
+ * kh1_gsmem_snap_need; counts: [0] signature blocks looked at, [1] waiting blocks looked at, [2] takes' flushes.
+ * 0.0.241: the take's copy half too, [3] its page loop (count: pages copied), [4] its loop over the waiting blocks
+ * (count: kept blocks walked there, kbnote) */
+u32 kh1_gsmem_tf_us[5], kh1_gsmem_tf_n[5];
+static u32 tf_clock(void) { return &kh1_vu1_clock && kh1_vu1_clock ? kh1_vu1_clock() : 0; }
 static void take_flush(void) {
+    u32 t0 = tf_clock(), t1;
     sb_why = SBW_TAKE;
+    kh1_gsmem_tf_n[2]++;
+    kh1_gsmem_tf_n[0] += sig_n;
     if (sig_n) sig_flush(); /* #291 (srcsig=2): the signatures' stores, of the blocks still waiting where they were */
+    t1 = tf_clock();
+    kh1_gsmem_tf_us[0] += t1 - t0;
+    kh1_gsmem_tf_n[1] += lz_n;
     if (lz_n) { /* 2026-11-07: the copy holds every block's bytes; stage 4 part 2: or notes where they are */
         if (SNAPSRC_ON && kh1_gsmem_texsrc == 1 && !kh1_gsmem_snap2) lz_keep_src();
         else {
@@ -3970,15 +4133,17 @@ static void take_flush(void) {
     snap_takes++;
     snap_touch = 0; /* (#329: kh1_gsmem_snap_changed from here) */
     memcpy(flush_seq, page_seq, sizeof flush_seq);
+    kh1_gsmem_tf_us[1] += tf_clock() - t1;
 }
 
 int kh1_gsmem_snap_take_into(int k) {
-    u32 p, n = 0, i, b, st, left = 0;
+    u32 p, n = 0, i, b, st, left = 0, t0, t1;
     int full = 0, off = kh1_gsmem_snapoff;
     u8 want[512];
     k &= 1;
     if (!snap_vmb[k]) {
         if (!(snap_vmb[k] = (u8 *)malloc(VM_BYTES))) return -1;
+        if (!snap_cid[k]) snap_cid[k] = (u32 (*)[3])calloc(16384, sizeof *snap_cid[k]); /* (snapblk: none held yet; none: pages whole) */
         memset(snap_pend[k], 1, sizeof snap_pend[k]); /* (every page, the first time) */
         memset(snap_leftb[k], 0, sizeof snap_leftb[k]);
         full = 1; /* (#329: every page, wanted or not: no page of a copy is left unwritten) */
@@ -3986,8 +4151,10 @@ int kh1_gsmem_snap_take_into(int k) {
     in_tables(); /* the copy's read_rect uses them on the GPU thread */
     if (!snap_flushed) take_flush();
     snap_flushed = 0;
+    if (kb_rs_pend) kb_reset_at_take(k);
     sb_why = SBW_TAKE;
     kh1_gsmem_snp_takes++;
+    t0 = tf_clock();
     if (off)
         for (p = 0; p < 512; p++) want[p] = full || snap_want[p]; /* (#329: one answer a page for the whole take) */
     for (p = 0; p < 512; p++) {
@@ -4009,7 +4176,7 @@ int kh1_gsmem_snap_take_into(int k) {
             continue;
         }
         if (dirty_pg[p]) {
-            memcpy(snap_vmb[k] + p * 8192, vm + p * 8192, 8192);
+            snap_page(k, p);
             dirty_pg[p] = 0;
             snap_verb[k][p] = snap_takes;
             snap_pend[k][p] = 0;
@@ -4022,7 +4189,8 @@ int kh1_gsmem_snap_take_into(int k) {
             for (b = p * 32; b < p * 32 + 32; b++) { /* 2026-11-15: the blocks' ids (a waiting one's again below) */
                 blk_id(b, kh1_gsmem_snap_id[b]);
                 kh1_gsmem_id_kind[kh1_gsmem_snap_id[b][2]]++;
-                if (kh1_gsmem_idchk && !sb_of[b]) idc_block(b, vm + b * 256);
+                /* (kbnote: a kept block still waiting has its kept bytes checked where the take notes them, below) */
+                if (kh1_gsmem_idchk && !sb_of[b] && !lz_s[b]) idc_block(b, vm + b * 256);
             }
             if (snp_pc[p]) { /* (the page's bytes are memory's now: its notes go) */
                 for (b = p * 32; b < p * 32 + 32; b++)
@@ -4033,23 +4201,58 @@ int kh1_gsmem_snap_take_into(int k) {
                 snp_pc[p] = 0;
             }
         } else if (snap_pend[k][p]) {
-            memcpy(snap_vmb[k] + p * 8192, vm + p * 8192, 8192);
+            snap_page(k, p);
             snap_verb[k][p] = snap_pver[k][p] ? snap_pver[k][p] : snap_takes;
             snap_pend[k][p] = 0;
             snap_leftb[k][p] = 0;
             n++;
         } else if (snap_leftb[k][p]) { /* #329: left out before (a waiting block not noted), wanted now */
-            memcpy(snap_vmb[k] + p * 8192, vm + p * 8192, 8192);
+            snap_page(k, p);
             snap_verb[k][p] = snap_takes;
             snap_leftb[k][p] = 0;
             for (b = p * 32; b < p * 32 + 32; b++) blk_id(b, kh1_gsmem_snap_id[b]);
             n++;
         }
     }
+    t1 = tf_clock();
+    kh1_gsmem_tf_us[3] += t1 - t0;
+    kh1_gsmem_tf_n[3] += n;
     for (i = 0; i < lz_n; i++) { /* (snapsrc=1: only waiting source blocks are left in the list) */
         const u8 *at;
         b = lz_list[i];
-        if (!sb_of[b]) continue;
+        if (!sb_of[b]) {
+            if (!lz_s[b]) continue;
+            p = b >> 5; /* kbnote: a kept block left waiting (lz_keep_src), its kept bytes noted */
+            if (off && !want[p]) {
+                if (!snap_leftb[k][p]) left++;
+                snap_leftb[k][p] = 1;
+                continue;
+            }
+            at = kb_pool[lz_s[b] - 1];
+            kh1_gsmem_tf_n[4]++;
+            if (snp_src[b] == at && snap_seqb[k][p] == page_seq[p]) {
+                /* 0.0.241: noted at an earlier take and nothing changed since (the slot's bytes stay until the pool's
+                 * reset, which a take carries out first): the note, its id and the page's version stand */
+                kh1_gsmem_kbn_same++;
+                continue;
+            }
+            if (snp_src[b] != at || snap_seqb[k][p] != page_seq[p]) snap_verb[k][p] = snap_takes;
+            if (!snp_src[b]) {
+                snp_pc[p]++;
+                snp_n++;
+            }
+            if (snp_src[b] != at) kh1_gsmem_kbn_noted++;
+            snp_src[b] = at;
+            snp_st[b] = 0;
+            snp_psm[b] = SNP_RAW;
+            kbn_any = 1;
+            kbn_hok[b] = kh1_gsmem_kbnote == 2;
+            if (kbn_hok[b]) kbn_h[b] = kbn_hash(at);
+            blk_id(b, kh1_gsmem_snap_id[b]);
+            kh1_gsmem_id_kind[kh1_gsmem_snap_id[b][2]]++;
+            if (kh1_gsmem_idchk) idc_block(b, at);
+            continue;
+        }
         p = b >> 5;
         if (off && !want[p]) { /* #329: a page no reader reads: the block not noted, the page's copy older than it */
             if (!snap_leftb[k][p]) left++;
@@ -4073,7 +4276,12 @@ int kh1_gsmem_snap_take_into(int k) {
             idc_block(b, t);
         }
     }
+    kh1_gsmem_tf_us[4] += tf_clock() - t1;
+    for (i = 0; i < sbk_wn; i++) /* (snapblk=2: a waiting block of a page taken whole is noted) */
+        if (!snp_src[sbk_w[i]] && !snap_leftb[k][sbk_w[i] >> 5]) kh1_gsmem_sbk_n[5]++;
+    sbk_wn = 0;
     kh1_gsmem_snp_left += snp_n;
+    if (!snp_n) kbn_any = 0; /* (kbnote: no note left, so none into the pool) */
     if (!off) memcpy(snap_seqb[k], page_seq, sizeof snap_seqb[k]);
     else
         for (p = 0; p < 512; p++)
@@ -4097,7 +4305,14 @@ void kh1_gsmem_snap_flush(void) {
 /* #329: 1 when a take into copy k now (after kh1_gsmem_snap_flush) would change what a reader of the copy can read: a
  * wanted page stored to, still to come from the other copy or left out before, or a waiting block on a wanted page the
  * copy does not note where it now is.  0: the frame op may go without a take (kh1_gsmem_snap_skip) */
+static int snap_need_in(int k);
 int kh1_gsmem_snap_need(int k) {
+    u32 t0 = tf_clock();
+    int r = snap_need_in(k);
+    kh1_gsmem_tf_us[2] += tf_clock() - t0;
+    return r;
+}
+static int snap_need_in(int k) {
     u32 p, i, b, st;
     k &= 1;
     if (!kh1_gsmem_snapoff || !snap_vmb[k]) return 1;
@@ -4106,8 +4321,9 @@ int kh1_gsmem_snap_need(int k) {
     for (i = 0; i < lz_n; i++) {
         b = lz_list[i];
         if (sb_of[b] && snap_want[b >> 5] && snp_src[b] != sb_at(b, &st)) return 1;
+        if (lz_s[b] && !sb_of[b] && snap_want[b >> 5] && snp_src[b] != kb_pool[lz_s[b] - 1]) return 1; /* kbnote */
     }
-    return 0;
+    return kb_rs_pend; /* (kbnote: the pool's reset waits for a take) */
 }
 /* #329: 1 when a page was stored to or its stamp moved since the take's GS memory half last ran (snap_same's question
  * without the copy: the frame ops that took a copy before #329 run that half, and no other) */
@@ -4259,6 +4475,7 @@ int kh1_gsmem_snap_src_block(u32 b, u32 *out) {
     b &= 16383;
     if (!snp_n || !snp_src[b]) return 0;
     snp_decode((u8 *)out, snp_psm[b], snp_src[b], snp_st[b]);
+    if (snp_psm[b] == SNP_RAW && kh1_gsmem_kbnote == 2) kbn_check(b, (const u8 *)out);
     return 1;
 }
 /* kh1_gsmem_snap_read_rect's answer from the notes alone: 0 when every block the rectangle lies in is noted in the PSM

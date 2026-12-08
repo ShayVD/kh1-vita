@@ -70,6 +70,7 @@ static f32 res_scale(void) { return res_pick ? res_vals[res_pick] : res_boot; }
 int kh1_vita_swap_ox;         /* config.txt's swapox= (pad.c) */
 int kh1_vita_rear_touch = 1;  /* config.txt's reartouch= (pad.c) */
 extern int kh1_skip_scenes;   /* config.txt's skipscenes= (host/port/sceneskip.c) */
+extern int kh1_skip_guard;    /* config.txt's skipguard= (host/port/sceneskip.c, default 1) */
 volatile u32 kh1_vita_pictures; /* whole pictures made (main.c's GPU frame, display.c's software present) */
 
 static int *p_wide, *p_late, *p_native, *p_strip; /* main.c's own (kh1_vita_menu_init) */
@@ -127,6 +128,7 @@ int kh1_vita_menu_config(const char *k, const char *v) {
     else if (strcmp(k, "skipmovies") == 0) kh1_movie_skipall = atoi(v) != 0;
     else if (strcmp(k, "distart") == 0) kh1_vita_di_start = atoi(v) != 0;
     else if (strcmp(k, "skipscenes") == 0) kh1_skip_scenes = atoi(v) != 0;
+    else if (strcmp(k, "skipguard") == 0) kh1_skip_guard = atoi(v) != 0; /* docs/skip-run-stalls.md */
     else if (strcmp(k, "volume") == 0) {
         kh1_vita_volume = atoi(v);
         if (kh1_vita_volume < 0) kh1_vita_volume = 0;

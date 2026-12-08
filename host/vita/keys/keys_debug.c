@@ -143,7 +143,7 @@ int kh1_keys_debug(char *line, char *v) {
     }
     else if (strcmp(line, "shaderlog") == 0) kh1_vita_shaderlog = atoi(v);
     else if (strcmp(line, "shadertest") == 0) kh1_vita_shadertest = atoi(v);
-    else if (strcmp(line, "scenelog") == 0) kh1_scene_log = atoi(v) != 0;
+    else if (strcmp(line, "scenelog") == 0) kh1_scene_log = atoi(v); /* 2: skip runs' code dumps */
     else return 0;
     return 1;
 }

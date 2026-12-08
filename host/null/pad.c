@@ -112,7 +112,7 @@ typedef struct {
                        * slot list is open (3), until the load screen sees the card in slot 1 (4) */
     int summon;       /* 2026-11-06: start summon N once at this line (-1: none) */
     int fx;           /* 2026-11-09 (natp-rest): start an effect once at this line: 1 pointlight, 2 grid, 3 lens (0 none) */
-    float fa, fb;
+    float fa, fb, fc; /* (2026-12-02: fc, place's Z) */
     int end;          /* 0.0.46: the script ends here: the Vita's own controls from this line on */
     u32 wa, wv;       /* wm-native (2026-11-11): wait 5 (waitword ADDR VALUE) holds the clock until the memory map's word
                        * at ADDR equals VALUE (an overlay's frame counter: tools/host/pcsx2pad.py waits for the same) */
@@ -262,10 +262,12 @@ int kh1_null_pad_load(const char *path) {
                 char w2[32], w3[32];
                 if (!word(s, &j, w, sizeof w) || !word(s, &j, w2, sizeof w2))
                     return fclose(f), bad(path, ln, "fx pointlight R | fx grid I N | fx lens A B", s) - 1;
-                L.fx = strcmp(w, "pointlight") == 0 ? 1 : strcmp(w, "grid") == 0 ? 2 : strcmp(w, "lens") == 0 ? 3 : 0;
-                if (!L.fx) return fclose(f), bad(path, ln, "fx: pointlight, grid or lens", w) - 1;
+                L.fx = strcmp(w, "pointlight") == 0 ? 1 : strcmp(w, "grid") == 0 ? 2 : strcmp(w, "lens") == 0 ? 3 :
+                       strcmp(w, "place") == 0 ? 4 : 0;
+                if (!L.fx) return fclose(f), bad(path, ln, "fx: pointlight, grid, lens or place", w) - 1;
                 L.fa = (float)strtod(w2, 0);
                 L.fb = word(s, &j, w3, sizeof w3) ? (float)strtod(w3, 0) : 0.0f;
+                L.fc = word(s, &j, w3, sizeof w3) ? (float)strtod(w3, 0) : 0.0f;
                 for (k = 0; k < 4; k++) L.stick[k] = 128;
                 null_pad_lines = realloc(null_pad_lines, (n + 1) * sizeof *null_pad_lines);
                 null_pad_lines[n++] = L;
@@ -617,6 +619,18 @@ static void fx(const NullPadLine *L) {
         }
         printf("kh1-host: pad %lu fx pointlight %.0f at %.1f %.1f %.1f: %s\n", kh1_host_frame(), L->fa, p[0], p[1], p[2],
                e ? "made" : "no free light record");
+    } else if (L->fx == 4) {
+        /* fx place X Y Z (2026-12-02, docs/black-after-scenes.md "Wonderland, 0.0.245"): the player's position and
+         * the copies of it nanwatch saw (0x10, 0x50, 0x100, 0x260, 0x2e0, 0x320) set, to stand where a Vita log says */
+        static const u32 offs[] = { 0x10, 0x50, 0x100, 0x260, 0x2e0, 0x320 };
+        u32 i;
+        for (i = 0; i < sizeof offs / sizeof offs[0]; i++) {
+            float *q = (float *)(D_002E26A0[0] + offs[i]);
+            q[0] = L->fa;
+            q[1] = L->fb;
+            q[2] = L->fc;
+        }
+        printf("kh1-host: pad %lu fx place %g %g %g\n", kh1_host_frame(), L->fa, L->fb, L->fc);
     } else if (L->fx == 2) {
         func_00108650((s32)L->fa, (s32)L->fb);
         printf("kh1-host: pad %lu fx grid %d %d\n", kh1_host_frame(), (int)L->fa, (int)L->fb);

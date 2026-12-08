@@ -128,6 +128,22 @@ int main(void) {
     /* 3. random streams, one copy and two */
     run(0, 3000);
     run(1, 3000);
+    /* 4. 2026-12-02 (snapblk): the takes above copied only the blocks whose id moved (1, the default); some left, and
+     * the check mode finds none of those different; snapblk 0 (whole pages) gives the same reads */
+    {
+        u32 left0 = kh1_gsmem_sbk_n[1];
+        CHECK("snapblk: blocks left as the copy held them", left0 > 0);
+        kh1_gsmem_snapblk = 2;
+        run(0, 3000);
+        run(1, 3000);
+        printf("snapoff_test: snapblk=2: %u blocks copied, %u left, %u compared, %u different\n", kh1_gsmem_sbk_n[0],
+               kh1_gsmem_sbk_n[1], kh1_gsmem_sbk_n[2], kh1_gsmem_sbk_n[3]);
+        CHECK("snapblk=2: blocks compared", kh1_gsmem_sbk_n[2] > 0);
+        CHECK("snapblk=2: none different", kh1_gsmem_sbk_n[3] == 0);
+        kh1_gsmem_snapblk = 0;
+        run(1, 3000);
+        kh1_gsmem_snapblk = 1;
+    }
     printf("snapoff_test: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }

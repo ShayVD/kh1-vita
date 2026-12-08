@@ -36,6 +36,7 @@ extern int kh1_texcache_kalias_on;
  * (read and compared), 5 the decode (the texels read, hashed, compared or stored) */
 #define KH1_TEXCACHE_PATHS 6
 extern u32 (*kh1_texcache_clock)(void);
+extern u32 kh1_texcache_w; /* (2026-12-02, pipes.c tmsmp: the times' weight, 1 or 8) */
 extern u32 kh1_texcache_us[KH1_TEXCACHE_PATHS];
 #define KH1_TEXCACHE_TEXELS (4u << 20) /* texels kept at most (16 MB); a 1024 x 1024 texture is 1M */
 /* 0.0.53 (docs/native-plan.md "Stage 7, the texture cache's evictions"): the budget the cache keeps to, texels (the Vita:

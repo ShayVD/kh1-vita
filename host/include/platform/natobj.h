@@ -209,6 +209,30 @@ int kh1_natobj_fx_live(u32 id);
 void kh1_natobj_fx_drawn(u32 id);
 void kh1_natobj_fx_free(u32 id);
 u32 kh1_natobj_res_peak(void);
+/* 2026-12-01 (docs/trickmaster-0.0.238.md): the meshes natobjevict evicted, the first 8 since the watchdog's last line
+ * (kh1_natobj_evlog_n, which the line sets back to 0): the part's chain, how many draws ago its mesh was last drawn
+ * (natobj's turn counter), its room's KiB and its z rule (1 P11 / P15's) */
+typedef struct {
+    u32 chain, age, kib;
+    u8 lin;
+} KH1NatObjEvicted;
+extern KH1NatObjEvicted kh1_natobj_evlog[8];
+extern u32 kh1_natobj_evlog_n;
+/* 2026-12-02 (docs/native-rb.md step 1, rbprof): renderer B's cost on the game thread (host/null/plat_null.c; weak, so
+ * the unit tests link without it): each call counted, 1 in 8 timed (x8) */
+enum { KH1_RBP_HDR, KH1_RBP_TEX, KH1_RBP_DRAW, KH1_RBP_MDL, KH1_RBP_TASK, KH1_RBP_N };
+extern int kh1_rbprof;
+extern u32 kh1_rbp_us[KH1_RBP_N], kh1_rbp_n[KH1_RBP_N];
+#ifdef KH1_RBP_DEF /* (plat_null.c, which defines them: a weak declaration there would make its definitions weak, and
+                    * the Vita build refuses weak code in the link, tools/vita/build.py) */
+u32 kh1_rbp_t0(void);
+void kh1_rbp_add(int k, u32 t0);
+#else
+u32 kh1_rbp_t0(void) __attribute__((weak));
+void kh1_rbp_add(int k, u32 t0) __attribute__((weak));
+#endif
+#define KH1_RBP_T0() (kh1_rbp_t0 ? kh1_rbp_t0() : 0u)
+#define KH1_RBP_ADD(k, t) do { if (kh1_rbp_add) kh1_rbp_add((k), (t)); } while (0)
 
 #endif
 #endif

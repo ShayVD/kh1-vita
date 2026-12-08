@@ -25,6 +25,8 @@
  *
  * A START that skips is kept from the game until it is let go (the event pause would open on it).  START in
  * the event pause, a menu, a battle or a choice screen (mode 3) is the game's as before.  Off by default.
+ * A skip run that reaches what only the player can answer (the raft's name entry, its race) is lifted by the
+ * guard below (skipguard=, on by default; docs/skip-run-stalls.md).
  * Not part of the PS2 build. */
 #include <stdio.h>
 #include "common.h"
@@ -60,9 +62,33 @@ void func_001caae0(void);       /* msgwin.c: the message windows' bookkeeping re
 
 static int armed, hiding, old_start;
 
+/* The skip run's guard (config.txt skipguard=, 1 the default; KH1_HOST_SKIPGUARD; docs/skip-run-stalls.md): a skip
+ * run that reaches what only the player can answer is lifted so the player can answer it.  Vita 0.8.295 (Destiny
+ * Islands' second day, the Cove): the raft's event was skipped after its name entry, and the skip run reached the
+ * race, whose scripts wait for the race's result (script variable 2348) that only a race run by the player gives;
+ * skipped earlier, the skip run waits in the name entry's own wait (script library 497) behind a black screen.
+ * Three parts, each off with skipguard=0:
+ *   - the name entry (script library 392, nameentry.c's func_0024d418) is the player's: it lifts a skip run that
+ *     reaches it at once, and while it is open START is its own (the cursor to "end") and skips nothing;
+ *   - a skip run in which no script VM moves (the same code, pc and stack in both VM tables) and no disc read ends
+ *     for SKIP_STALL_FRAMES frames is lifted, with the waiting VMs in the log;
+ *   - lifting clears the skip run's bit as the script's own end of a skip does (D_0037A378 bit 0), so the event goes
+ *     on as played from where its scripts wait, and START can skip its rest again. */
+int kh1_skip_guard = 1;
+#define SKIP_STALL_FRAMES 300
+static int naming; /* script library 392 opened the name entry and it has not closed */
+static u32 lifted; /* skip runs lifted */
+s32 func_0024d490(void); /* nameentry.c: D_0046A53C, 1 once the name entry has closed */
+
+static int naming_open(void) {
+    if (naming && func_0024d490()) naming = 0;
+    return naming;
+}
+
 /* an event, in the field, no menu or pause up, and no choice waiting for its answer (D_00389C90.f3070 bit 32,
  * func_001cac98 / func_001cac60): a skip run would never answer it */
 static int event_skippable(void) {
+    if (kh1_skip_guard && naming_open()) return 0;
     return (D_0037A378 & 2) && !(D_0037A378 & (1 | 8)) && D_002BBDE0 == 3 && !D_002C1308 && !D_002C130C &&
            !D_004D9330 && !D_004D9340 && !((*(u64 *)(D_00389C90 + 0x3070) >> 32) & 1);
 }
@@ -114,6 +140,8 @@ static void free_taken_down(void) {
  * skip run that does not end names what its script waits for (issue 243). */
 extern s32 D_0039A570, D_003A7980, D_003B4D90, D_003C21A0; /* the VM tables' counts */
 extern VmRec D_0038D170[], D_0039A580[], D_003A7990[], D_003B4DA0[];
+#define VM_ARG(c) ((int)((c)[0] | ((c)[1] << 8) | ((s8)(c)[2] << 16))) /* an instruction's 24-bit argument */
+static void vm_code(const char *set, s32 k, VmRec *v);
 static void vm_dump(const char *set, VmRec *v, s32 n) {
     s32 i;
     for (i = 0; i < n && i < 64; i++, v++) {
@@ -122,23 +150,123 @@ static void vm_dump(const char *set, VmRec *v, s32 n) {
         c = (const u8 *)v->code + v->pc * 4;
         if (c[3] == 9) continue;
         printf("kh1-skip: frame %lu: %s VM %d: pc %d instruction %d argument %d, stack top %d, flags %08x\n",
-               kh1_host_frame(), set, (int)i, (int)v->pc, (int)(s8)c[3], (int)(c[0] | (c[1] << 8) | ((s8)c[2] << 16)),
+               kh1_host_frame(), set, (int)i, (int)v->pc, (int)(s8)c[3], VM_ARG(c),
                v->sp >= 0 && v->sp < 33 ? (int)v->stk[v->sp] : -1, (unsigned)v->fl.i[0]);
+        if (kh1_scene_log >= 2) vm_code(set, i, v);
+    }
+}
+
+/* the room's and the second script's VM tables (the manager's 0x3034 / 0x3038 pick one of two) */
+static VmRec *room_vms(s32 *n) {
+    s32 room = *(s32 *)(D_00389C90 + 0x3034);
+    *n = room == 0 ? D_0039A570 : D_003A7980;
+    return room == 0 ? D_0038D170 : D_0039A580;
+}
+static VmRec *second_vms(s32 *n) {
+    s32 second = *(s32 *)(D_00389C90 + 0x3038);
+    *n = second == 0 ? D_003B4D90 : D_003C21A0;
+    return second == 0 ? D_003A7990 : D_003B4DA0;
+}
+
+/* scenelog=2: a waiting VM's code from its label to just past its pc ("pc: instruction argument"), and when it waits
+ * on a variable (16 push32), the VMs of both tables whose code writes it (17 pop32), so the log names what the
+ * skip run did not do.  The code's length is not known: the scan for writers stops 64 words past the last label. */
+static void vm_code(const char *set, s32 k, VmRec *v) {
+    const u8 *c = (const u8 *)v->code;
+    s32 from = 0, j, n, t;
+    char line[512];
+    int len = 0;
+    for (j = 0; j < 64 && j < v->n; j++)
+        if (v->lbl[j] <= v->pc && v->lbl[j] > from) from = v->lbl[j];
+    if (v->pc - from > 24) from = v->pc - 24;
+    for (j = from; j <= v->pc + 3 && len < (int)sizeof line - 32; j++)
+        len += snprintf(line + len, sizeof line - len, " %d:%d/%d", (int)j, (int)(s8)c[j * 4 + 3], VM_ARG(c + j * 4));
+    printf("kh1-skip: frame %lu: %s VM %d code from %d:%s\n", kh1_host_frame(), set, (int)k, (int)from, line);
+    if ((s8)c[v->pc * 4 + 3] != 16) return;
+    t = VM_ARG(c + v->pc * 4);
+    for (j = 0; j < 2; j++) {
+        VmRec *w = j ? second_vms(&n) : room_vms(&n);
+        s32 i, p, end;
+        for (i = 0; i < n && i < 64; i++, w++) {
+            const u8 *d = (const u8 *)w->code;
+            if (!d) continue;
+            for (end = 0, p = 0; p < 64 && p < w->n; p++)
+                if (w->lbl[p] > end) end = w->lbl[p];
+            for (p = 0; p < end + 64; p++)
+                if ((s8)d[p * 4 + 3] == 17 && VM_ARG(d + p * 4) == t)
+                    printf("kh1-skip: frame %lu: variable %d written by %s VM %d at pc %d (it is at pc %d, instruction %d)\n",
+                           kh1_host_frame(), (int)t, j ? "second" : "room", (int)i, (int)p, (int)w->pc,
+                           (int)(s8)d[w->pc * 4 + 3]);
+        }
     }
 }
 
 static void skip_log(void) {
     static unsigned long next;
     unsigned long f = kh1_host_frame();
-    s32 room, second;
+    VmRec *v;
+    s32 n;
     if (!kh1_scene_log || !armed || f < next) return;
     next = f + 300;
-    room = *(s32 *)(D_00389C90 + 0x3034);
-    second = *(s32 *)(D_00389C90 + 0x3038);
     printf("kh1-skip: frame %lu: in the skip run: event bits %x, windows %d %d %d %d, %u slots freed so far\n", f,
            (unsigned)D_0037A378, D_00389C90[0], D_00389C90[1], D_00389C90[2], D_00389C90[3], (unsigned)freed);
-    vm_dump("room", room == 0 ? D_0038D170 : D_0039A580, room == 0 ? D_0039A570 : D_003A7980);
-    vm_dump("second", second == 0 ? D_003A7990 : D_003B4DA0, second == 0 ? D_003B4D90 : D_003C21A0);
+    v = room_vms(&n);
+    vm_dump("room", v, n);
+    v = second_vms(&n);
+    vm_dump("second", v, n);
+}
+
+/* skipguard's stall test: a hash of both VM tables' code, pc and stack depth, the event bits and the disc reads
+ * (a skip run that waits for a file is not stalled) */
+extern unsigned int kh1_host_cd_reads; /* host/null/main.c, host/vita/main.c */
+static u32 skip_sig(void) {
+    u32 h = 2166136261u;
+    s32 j, i, n;
+    for (j = 0; j < 2; j++) {
+        VmRec *v = j ? second_vms(&n) : room_vms(&n);
+        h = (h ^ (u32)n) * 16777619u;
+        for (i = 0; i < n && i < 64; i++, v++) {
+            h = (h ^ (u32)(unsigned long)v->code) * 16777619u;
+            h = (h ^ (u32)v->pc) * 16777619u;
+            h = (h ^ (u32)v->sp) * 16777619u;
+        }
+    }
+    h = (h ^ (u32)D_0037A378) * 16777619u;
+    return (h ^ kh1_host_cd_reads) * 16777619u;
+}
+
+/* lift the skip run (skipguard): the bit the script's own end of a skip clears (lib 477, func_001d87d8); the pad's
+ * read then ends it as before ("the event's skip run is over": the windows' bookkeeping reset) */
+static void skip_lift(const char *why) {
+    VmRec *v;
+    s32 n;
+    lifted++;
+    printf("kh1-skip: frame %lu: skipguard: %s: skip run lifted (%u so far), the event goes on as played\n",
+           kh1_host_frame(), why, (unsigned)lifted);
+    v = room_vms(&n);
+    vm_dump("room", v, n);
+    v = second_vms(&n);
+    vm_dump("second", v, n);
+    D_0037A378 &= ~1;
+}
+
+static void skip_stall(void) {
+    static u32 sig, same;
+    u32 s;
+    if (!kh1_skip_guard || !armed || !(D_0037A378 & 1)) {
+        same = 0;
+        return;
+    }
+    s = skip_sig();
+    if (s != sig) {
+        sig = s;
+        same = 0;
+        return;
+    }
+    if (++same >= SKIP_STALL_FRAMES) {
+        same = 0;
+        skip_lift("no script moved for 300 frames");
+    }
 }
 
 /* Issue 332: the script library's entry 763.  The script instruction `lib k` (opcode 24, D_0037A198[24] = vm_lib.c's
@@ -159,7 +287,12 @@ typedef s32 (*VmOpFn)(VmRec *vm, s32 arg);
 extern VmOpFn D_0037A198[];
 static u32 lib763; /* lib 763 calls so far */
 
+#define VM_LIB_NAMEENTRY 392 /* func_001d6600: func_0024d418, the name entry (the raft's, Destiny Islands) */
 static s32 lib_call(VmRec *vm, s32 k) {
+    if (k == VM_LIB_NAMEENTRY) { /* skipguard: the name is the player's */
+        naming = 1;
+        if (kh1_skip_guard && (D_0037A378 & 1)) skip_lift("the name entry (script library 392)");
+    }
     if ((u32)k < VM_LIB_N) return func_001dcad0(vm, k);
     if (k == VM_LIB_N) {
         if (!lib763++)
@@ -179,8 +312,15 @@ __attribute__((constructor)) static void vm_lib_fix(void) {
 
 void kh1_sceneskip_pad(u8 *data) {
     int start;
+    static int said;
+    if (!said) {
+        said = 1;
+        printf("kh1-skip: skipguard=%d (a skip run that reaches the name entry or stalls %d frames is lifted)\n",
+               kh1_skip_guard, SKIP_STALL_FRAMES);
+    }
     if (armed && (D_0037A378 & 1)) free_taken_down();
     skip_log();
+    skip_stall();
     if (armed && !(D_0037A378 & 1)) { /* the script (or a room load) ended the skip run */
         printf("kh1-skip: frame %lu: the event's skip run is over\n", kh1_host_frame());
         skip_over();

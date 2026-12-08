@@ -51,6 +51,12 @@
  *                             chunk's GPU vertices and triangles made in one pass from the packed qwords; 2: check mode,
  *                             each such strip also made the old way from the same state and compared, both timed (the
  *                             pppquad line)
+ *       pppnat=0              docs/ppp-natively.md: the effects' builders write GIF packets the GS worker reads back
+ *                             register by register (as before); 1, the default: they write native packets (the same
+ *                             values, no GIF tags or A+D words) drawn natively, a quad's vertices in one pass; 2: check
+ *                             mode, the native packets drawn through the GIF form they stand for; 3: drawn natively
+ *                             with each quad's vertices made into PACKED qwords first (step 1, for an A / B); 4: as 1,
+ *                             each native vertex's GPU form also made the old way and compared (the pppnat line)
  *       pppheap=N             2026-11-23 (docs/ppp-heap.md): the effects' heap in KiB, 1024 the default (at most 1024);
  *                             512 or less the game's own 512 KiB buffer (0.0.212's crash in the Second District)
  *
@@ -74,6 +80,7 @@ int kh1_keys_ppp(char *line, char *v) {
         kh1_dma_pppprof = atoi(v) == 2 ? 2 : atoi(v) != 0; /* (issue 244: 2 the whole time only) */
         kh1_dma_pppprof_pipes = kh1_dma_pppprof == 1 ? kh1_pipes_pppprof : 0;
     }
+    else if (strcmp(line, "pppnat") == 0) { extern int kh1_pppnat; kh1_pppnat = atoi(v); } /* docs/ppp-natively.md */
     else if (strcmp(line, "pppstrip") == 0) { extern int kh1_gs_pppstrip; kh1_gs_pppstrip = atoi(v); } /* ppp-native (b) */
     else if (strcmp(line, "skipppp") == 0) { extern int kh1_ppp_skip; kh1_ppp_skip = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
     else return 0;
@@ -93,6 +100,28 @@ void kh1_keys_ppp_log_window(int part) {
                  kh1_ppp_ref_checked-r0[3],kh1_ppp_ref_bad-r0[4]);
             r0[0]=kh1_ppp_ref_batches;r0[1]=kh1_ppp_ref_qwords;r0[2]=kh1_ppp_ref_busy;r0[3]=kh1_ppp_ref_checked;
             r0[4]=kh1_ppp_ref_bad;
+        }
+        { /* docs/ppp-natively.md (pppnat, platform/pppnat.h): the builders' native packets and how they were drawn */
+            extern int kh1_pppnat;
+            extern u32 kh1_np_built, kh1_np_built_prims, kh1_np_drawn, kh1_np_drawn_prims, kh1_np_gifn, kh1_np_bad;
+            extern u32 kh1_np_fast, kh1_np_slow, kh1_pipes_pn_conv_n, kh1_pipes_pn_conv_bad;
+            static u32 n0[10];
+            vlog("kh1-vita: pppnat=%d: %u native packets built (%u primitives); %u drawn natively (%u primitives), %u "
+                 "through their GIF form (check mode), %u refused; quads %u in one pass, %u through PACKED qwords; "
+                 "check (pppnat=4) %u vertices, %u not pc_vert's bytes\n",
+                 kh1_pppnat, kh1_np_built - n0[0], kh1_np_built_prims - n0[1], kh1_np_drawn - n0[2],
+                 kh1_np_drawn_prims - n0[3], kh1_np_gifn - n0[4], kh1_np_bad - n0[5], kh1_np_fast - n0[6],
+                 kh1_np_slow - n0[7], kh1_pipes_pn_conv_n - n0[8], kh1_pipes_pn_conv_bad - n0[9]);
+            n0[8] = kh1_pipes_pn_conv_n; n0[9] = kh1_pipes_pn_conv_bad;
+            n0[0] = kh1_np_built; n0[1] = kh1_np_built_prims; n0[2] = kh1_np_drawn; n0[3] = kh1_np_drawn_prims;
+            n0[4] = kh1_np_gifn; n0[5] = kh1_np_bad; n0[6] = kh1_np_fast; n0[7] = kh1_np_slow;
+        }
+        { /* docs/ppp-natively.md: the PPP draw's time on the game thread (host/port/ppp.c) */
+            extern u32 kh1_ppp_draw_us, kh1_ppp_draw_n, kh1_ppp_cap_us;
+            static u32 g0[3];
+            vlog("kh1-vita: pppgame: %u ms in the PPP draw (%u calls), of it %u ms capturing its sends (sampled)\n",
+                 (kh1_ppp_draw_us - g0[0]) / 1000, kh1_ppp_draw_n - g0[1], (kh1_ppp_cap_us - g0[2]) / 1000);
+            g0[0] = kh1_ppp_draw_us; g0[1] = kh1_ppp_draw_n; g0[2] = kh1_ppp_cap_us;
         }
         { /* issue 186 (host/ovr/pppstep.c): the skip runs' effects stepped once a step, not 64 times */
             static u32 f0[2];

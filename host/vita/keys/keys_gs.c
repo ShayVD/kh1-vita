@@ -122,6 +122,9 @@
  *       natvbreb=0            2026-11-20 (#214): a cached run whose entry is before the joined draw's first one is a draw
  *                             of its own (as before); 1, the default: it joins when the draw still spans fewer than
  *                             65536 vertices, the draw's base moved back to its entry (cmdbuf.c vb_join)
+ *       natvbjcap=N           2026-12-03 (natra, docs/native-renderer-a.md): a join that would copy a natjc kept list or
+ *                             raise a draw's indices is refused when the draw already holds more than N indices (512
+ *                             the default; 0 no cap; cmdbuf.c; the `natvbjcap=` line)
  *       natvbrebmax=N         #233: a move-back that would raise more than N of the draw's indices is refused (the run a
  *                             draw of its own); 16384 the default, 0 no cap (cmdbuf.c)
  *       natvbbulk=0           with natvbjoin on, a join reads the cached run's indices one by one from natvb's uncached
@@ -223,9 +226,25 @@
  *                             no drawn page, not put (it only broke the batch); 2 the check mode (put, counted)
  *       grlook=0              2026-11-27: hrstate in w_grec's runs only with no lookup waiting (as 0.0.233); 1, the
  *                             default: also after a lookup that put nothing (the run's texture and palette unchanged)
+ *       otkeep=0              2026-11-30: every renderer B bind from the model's file keyed, looked up and its palette
+ *                             hashed (as before); 1, the default: the same sources bound again take the last answer
+ *                             while the caches hold it and a 12-word sample is the same, the whole bind redone every
+ *                             1-16 frames; 2 the check mode (pipes.c ot_bind; the `otkeep=` line)
  *       grecprof=1            2026-11-26, measuring: w_grec's parts timed (as pppprof=1's for w_ppp) and its ops'
  *                             words hashed to count the ops seen before; a `grecprof=1:` line a window (0 the default;
  *                             docs/gs-worker-ops.md "w_grec's parts")
+ *       clutpeek=0            2026-12-02 (natmap T3's first part): a CLUT load and a lookup's bound-palette check
+ *                             copy the kept conversion's 1 KiB as before; 1, the default: when its id names the palette
+ *                             slot, the slot is the answer with no copy; 2 the check mode (pipes.c; the `clutpeek=` line)
+ *       raclut=0              2026-12-02 (natra step 1, docs/native-renderer-a.md): the map's texture DIRECTs through the
+ *                             GS model's CLUT load as before; 1, the default: a known material's answer given with no
+ *                             load; 2 the check mode (dmawalk.c; the `raclut=` line)
+ *       tmsmp=0               2026-12-02: the GS worker's CLUT loads and texture lookups each timed (as before); 1, the
+ *                             default: 1 in 8 timed and counted x8, the counts exact (pipes.c; ~60 ms a window of
+ *                             clock reads on the island)
+ *       nmcensus=1            2026-12-02, measuring: the map's texture DIRECTs on the GS worker counted (repeats, a
+ *                             memo's hits, the registers they write); an `nmcensus=1:` line a window (0 the default;
+ *                             dmawalk.c w_nmap, docs/gs-worker-ops.md "w_nmap's census")
  *       fasthalf=0            2026-11-12: the fast fragment form all in float (as before); 1, the default: its colour
  *                             registers half4 (FP16), coordinates, alpha-test steps and divides float (shadergen.c)
  *       snapsrc=0            stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
@@ -235,6 +254,13 @@
  *                             first decoded as a reader would and compared (the watchdog's snapsrc line); 3: as 1
  *                             but the large uploads' blocks noted too (0.0.983; 1 stores those at the take, since
  *                             the GPU thread's target uploads read them every frame)
+ *       kbnote=0              2026-12-01: the take copies every kept block still waiting (kblazy) into GS memory (as
+ *                             before); 1, the default: the frame copy notes their kept bytes and its readers copy
+ *                             them in when they reach them; 2: check mode, the bytes hashed when noted and compared
+ *                             when read (the watchdog's kbnote line; docs/gs-worker-ops.md)
+ *       snapblk=0             2026-12-02: the frame copy's take copies every page it takes whole (as before); 1, the
+ *                             default: only the blocks whose id (upstamp's) moved since that copy got them; 2: check
+ *                             mode, the blocks left compared with GS memory (the watchdog's snapblk line)
  *       ldsrc=0               stage 4 part 2: large uploads (gsimage.c load_big) from their kept copy's kept blocks,
  *                             the default (after 0.0.984); 1: with texsrc=1 bound to the kept copy as renderer B's
  *                             uploads are to theirs, a copy replaced by a new buffer, not overwritten (the default
@@ -322,6 +348,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "clutkept") == 0) kh1_gsmem_clutkept = atoi(v) == 64 ? 64 : 512; /* 2026-11-12 (gsmem.c) */
     else if (strcmp(line, "tgtclamp") == 0) kh1_cmd_tgtclamp = atoi(v); /* 2026-11-12 (cmdbuf.c sampled) */
     else if (strcmp(line, "otalias") == 0) kh1_texcache_kalias_on = atoi(v); /* 2026-11-23: texcache.c's key aliases */
+    else if (strcmp(line, "otkeep") == 0) { extern int kh1_pipes_otkeep; kh1_pipes_otkeep = atoi(v); } /* 2026-11-30 (pipes.c) */
     else if (strcmp(line, "otsmp") == 0) kh1_pipes_otsmp = atoi(v); /* 2026-11-23: objtex's frame samples, 1024 slots (0: 64) */
     else if (strcmp(line, "snapchunk") == 0) { extern int kh1_pipes_snapchunk; kh1_pipes_snapchunk = atoi(v); } /* #182 */
     else if (strcmp(line, "snapback") == 0) { extern int kh1_pipes_snapback; kh1_pipes_snapback = atoi(v) != 0; } /* #204 */
@@ -334,6 +361,10 @@ int kh1_keys_gs(char *line, char *v) {
         kh1_dma_grecprof = atoi(v) != 0;
         kh1_dma_grecprof_pipes = kh1_dma_grecprof ? kh1_pipes_pppprof : 0;
     }
+    else if (strcmp(line, "raclut") == 0) { extern int kh1_dma_raclut; kh1_dma_raclut = atoi(v); } /* 2026-12-02 natra */
+    else if (strcmp(line, "clutpeek") == 0) { extern int kh1_pipes_clutpeek; kh1_pipes_clutpeek = atoi(v); } /* 2026-12-02 */
+    else if (strcmp(line, "tmsmp") == 0) { extern int kh1_pipes_tmsmp; kh1_pipes_tmsmp = atoi(v) != 0; } /* 2026-12-02 */
+    else if (strcmp(line, "nmcensus") == 0) { extern int kh1_dma_nmcensus; kh1_dma_nmcensus = atoi(v) != 0; } /* 2026-12-02 */
     else if (strcmp(line, "snap2") == 0) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(v); } /* 2026-11-14, item B: two frame copies */
     else if (strcmp(line, "fasthalf") == 0) { extern int kh1_shader_half; kh1_shader_half = atoi(v) ? 1 : 0; } /* 2026-11-12, shadergen.c */
     else if (strcmp(line, "natcull") == 0) kh1_pipes_nat_cull = (u32)atoi(v);
@@ -388,6 +419,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "zstore") == 0) { extern int kh1_gs_zstore; kh1_gs_zstore = atoi(v); } /* 2026-11-13 (gsimage.c) */
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbreb") == 0) kh1_cmd_natvbreb = atoi(v); /* 2026-11-20 (#214), cmdbuf.c vb_join */
+    else if (strcmp(line, "natvbjcap") == 0) { extern u32 kh1_cmd_natvbjcap; kh1_cmd_natvbjcap = (u32)strtoul(v, 0, 0); } /* natra */
     else if (strcmp(line, "natvbrebmax") == 0) { extern u32 kh1_cmd_natvbrebmax; kh1_cmd_natvbrebmax = (u32)strtoul(v, 0, 0); } /* #233 */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "natvbcheck") == 0) { extern int kh1_cmd_natvbcheck; kh1_cmd_natvbcheck = atoi(v); }
@@ -424,6 +456,8 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "kblazy") == 0) kh1_gsmem_kblazy = atoi(v);
     else if (strcmp(line, "texsrc") == 0) kh1_gsmem_texsrc = atoi(v); /* 2026-11-10: stage 4 (gsmem.c) */
     else if (strcmp(line, "snapsrc") == 0) kh1_gsmem_snapsrc = atoi(v); /* stage 4 part 2 (gsmem.c) */
+    else if (strcmp(line, "kbnote") == 0) kh1_gsmem_kbnote = atoi(v); /* 2026-12-01 (gsmem.c) */
+    else if (strcmp(line, "snapblk") == 0) kh1_gsmem_snapblk = atoi(v); /* 2026-12-02 (gsmem.c) */
     else if (strcmp(line, "ldsrc") == 0) { extern int kh1_gs_ldsrc; kh1_gs_ldsrc = atoi(v); } /* stage 4 part 2 (gsimage.c) */
     else if (strcmp(line, "ldsmall") == 0) { extern int kh1_gs_ldsmall; kh1_gs_ldsmall = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "texmulti") == 0) { extern int kh1_gsmem_texmulti; kh1_gsmem_texmulti = atoi(v); } /* stage 4 finish */
@@ -542,6 +576,13 @@ void kh1_keys_gs_log_window(int part) {
                 memcpy(h0, kh1_cmd_natvb_reb_hist, sizeof h0);
                 cp0 = kh1_cmd_natvb_reb_cap;
                 kh1_cmd_natvb_reb_top = 0;
+            }
+            { /* 2026-12-03 (natra: natvbjcap, cmdbuf.c) */
+                extern u32 kh1_cmd_natvbjcap, kh1_cmd_natvbjcap_n[2];
+                static u32 j0[2];
+                vlog("kh1-vita: natvbjcap=%u: joins refused for the draw's size: %u kept lists not materialized, %u "
+                     "move-backs\n", kh1_cmd_natvbjcap, kh1_cmd_natvbjcap_n[0] - j0[0], kh1_cmd_natvbjcap_n[1] - j0[1]);
+                memcpy(j0, kh1_cmd_natvbjcap_n, sizeof j0);
             }
             rb0 = kh1_cmd_natvb_reb;
             ri0 = kh1_cmd_natvb_reb_idx;
@@ -1064,6 +1105,14 @@ void kh1_keys_gs_log_window(int part) {
                  (kh1_pipes_op_us[2] - u0[2]) / 1000, kh1_pipes_op_n[3] - n0[3], (kh1_pipes_op_us[3] - u0[3]) / 1000);
             memcpy(n0, kh1_pipes_op_n, sizeof n0);
             memcpy(u0, kh1_pipes_op_us, sizeof u0);
+            { /* 2026-12-03 (natra): the map form's ops among "other" */
+                extern u32 kh1_pipes_mfr_n, kh1_pipes_mfr_us;
+                static u32 mn0, mu0;
+                vlog("kh1-vita: natra: the map form's ops on the gpu thread (in \"other\" above): %u (%u ms)\n",
+                     kh1_pipes_mfr_n - mn0, (kh1_pipes_mfr_us - mu0) / 1000);
+                mn0 = kh1_pipes_mfr_n;
+                mu0 = kh1_pipes_mfr_us;
+            }
         }
         break;
     case 20:
@@ -1109,6 +1158,39 @@ void kh1_keys_gs_log_window(int part) {
             p0[1] = kh1_pipes_gr_runs;
             memcpy(c0, kh1_pipes_gr_chk, sizeof c0);
         }
+        { /* 2026-11-30 (otkeep=, pipes.c ot_bind): renderer B's binds from a kept answer */
+            extern int kh1_pipes_otkeep;
+            extern u32 kh1_pipes_ok_n[6];
+            static u32 k0[6];
+            vlog("kh1-vita: otkeep=%d: %u objtex binds from a kept answer; %u done whole on their turn (%u of them another "
+                 "answer); %u answers kept; check mode: %u compared, %u different\n", kh1_pipes_otkeep,
+                 kh1_pipes_ok_n[0] - k0[0], kh1_pipes_ok_n[1] - k0[1], kh1_pipes_ok_n[2] - k0[2], kh1_pipes_ok_n[5] - k0[5],
+                 kh1_pipes_ok_n[3] - k0[3], kh1_pipes_ok_n[4] - k0[4]);
+            memcpy(k0, kh1_pipes_ok_n, sizeof k0);
+        }
+        { /* 2026-12-02 (clutpeek=, pipes.c): palettes answered by their known slot with no copy */
+            extern int kh1_pipes_clutpeek, kh1_pipes_tmsmp;
+            extern u32 kh1_pipes_cpk_n[4];
+            static u32 p0[4];
+            vlog("kh1-vita: clutpeek=%d: %u CLUT loads and %u lookups' palette checks answered by the known slot with no "
+                 "copy; check mode: %u compared, %u different; tmsmp=%d\n", kh1_pipes_clutpeek,
+                 kh1_pipes_cpk_n[0] - p0[0], kh1_pipes_cpk_n[1] - p0[1], kh1_pipes_cpk_n[3] - p0[3],
+                 kh1_pipes_cpk_n[2] - p0[2], kh1_pipes_tmsmp);
+            memcpy(p0, kh1_pipes_cpk_n, sizeof p0);
+        }
+        { /* 2026-12-02 (natra step 1, raclut=, dmawalk.c): the map's DIRECTs with no CLUT load */
+            extern int kh1_dma_raclut;
+            extern u32 kh1_dma_rac_n[14];
+            static u32 r0[14];
+            u32 r[14], i;
+            for (i = 0; i < 14; i++) r[i] = kh1_dma_rac_n[i] - r0[i];
+            vlog("kh1-vita: raclut=%d: %u map DIRECTs given their material's answer, %u materials learned; the GS way: no "
+                 "material %u, words %u, load held %u, TEXA %u, CLUT pages %u, slot gone %u, not learnable %u; CLUT loads "
+                 "replayed %u, left out %u; check mode: %u compared, %u differ (%u by the id alone), %u with no answer\n",
+                 kh1_dma_raclut, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[12], r[13],
+                 r[11] >> 16, r[11] & 0xFFFF);
+            memcpy(r0, kh1_dma_rac_n, sizeof r0);
+        }
         { /* 2026-11-27 (dmawalk.c w_nmap): its records' time by kind, 1 op in 8 timed */
             extern u32 kh1_dma_nm_us[3][4];
             static u32 m0[3][4];
@@ -1119,6 +1201,29 @@ void kh1_keys_gs_log_window(int part) {
                  "lookups %u), payloads %u ms (%u; CLUT loads %u, lookups %u), rows %u ms (%u)\n", m[0][0] / 1000, m[0][1],
                  m[0][2] / 1000, m[0][3] / 1000, m[1][0] / 1000, m[1][1], m[1][2] / 1000, m[1][3] / 1000, m[2][0] / 1000,
                  m[2][1]);
+        }
+        { /* 2026-12-02 (nmcensus=1, dmawalk.c w_nmap): the map's texture DIRECTs counted */
+            extern int kh1_dma_nmcensus;
+            extern u32 kh1_dma_nmc[7], kh1_dma_nmc_reg[0x81], kh1_dma_nmc_us[3];
+            static u32 n0[7], r0[0x81], u0[3];
+            if (kh1_dma_nmcensus) {
+                char b[512];
+                int o = 0;
+                u32 i;
+                for (i = 0; i < 0x81 && o < 400; i++)
+                    if (kh1_dma_nmc_reg[i] != r0[i]) o += snprintf(b + o, sizeof b - o, " %02x:%u", i, kh1_dma_nmc_reg[i] - r0[i]);
+                b[o] = 0;
+                vlog("kh1-vita: nmcensus=1: %u map DIRECTs (%u qwords); %u repeat the one before changing nothing, %u the same "
+                     "words; key seen before %u, of them the same outcome %u; %u stored a CLUT; registers:%s; %u ms the "
+                     "DIRECTs, %u of it the TEX0's CLUT load, %u of that the recorder's CLUT hook\n",
+                     kh1_dma_nmc[0] - n0[0], kh1_dma_nmc[6] - n0[6], kh1_dma_nmc[1] - n0[1], kh1_dma_nmc[2] - n0[2],
+                     kh1_dma_nmc[3] - n0[3], kh1_dma_nmc[4] - n0[4], kh1_dma_nmc[5] - n0[5], b,
+                     (kh1_dma_nmc_us[0] - u0[0]) / 1000, (kh1_dma_nmc_us[1] - u0[1]) / 1000,
+                     (kh1_dma_nmc_us[2] - u0[2]) / 1000);
+            }
+            memcpy(n0, kh1_dma_nmc, sizeof n0);
+            memcpy(r0, kh1_dma_nmc_reg, sizeof r0);
+            memcpy(u0, kh1_dma_nmc_us, sizeof u0);
         }
         { /* 2026-11-27 (pipes.c kh1_pipes_clop): the CLUT loads by op, what the put ones bound, and the dead puts */
             extern u32 kh1_pipes_clop[4][8];

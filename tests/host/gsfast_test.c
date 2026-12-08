@@ -354,6 +354,7 @@ static void lz_test(int small) {
         u32 got[256], n, r1 = kh1_gsmem_kb_resets, w0 = kh1_gsmem_lz_blocks, bad = 0;
         kh1_gsmem_reset();
         kh1_gsmem_fast(1);
+        kh1_gsmem_snap_take(); /* (2026-12-01, kbnote: the copy's notes into the kept pool go, so the pool may start again) */
         for (n = 0; n < 5; n++) /* A, B, A, B, A: the last two from kept blocks, A's blocks waiting */
             up(1, KH1_PSMCT32, 0x3A00, 1, 0, 0, 16, 16, tbytes[n & 1 ? 1 : 0], 1024);
         CHECK("the CLUT's blocks wait", kh1_gsmem_lz_blocks - w0 >= 4);
@@ -848,6 +849,27 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && argv[1][0] == 'l' && argv[1][1] == 'z') { /* 2026-11-07: kblazy only, with a small kept pool */
         lz_test(1);
+        { /* 2026-12-01 (gsmem.c kbnote): the same runs with the frame copy's notes of kept blocks checked (kbnote=2:
+           * each note's bytes hashed when noted, compared when read), then with the take copying them (kbnote=0) */
+            u32 n0 = kh1_gsmem_kbn_noted, d0 = kh1_gsmem_kbn_deferred, f0 = kh1_gsmem_kbn_flushed;
+            u32 c0 = kh1_gsmem_kbn_checked, b0 = kh1_gsmem_kbn_bad, s0 = kh1_gsmem_kbn_same;
+            kh1_gsmem_kbnote = 2;
+            lz_test(1);
+            CHECK("kbnote: kept blocks were noted in the frame copy", kh1_gsmem_kbn_noted - n0 > 100);
+            CHECK("kbnote: notes were read back and checked", kh1_gsmem_kbn_checked - c0 > 20);
+            CHECK("kbnote: pool resets waited for a take", kh1_gsmem_kbn_deferred - d0 > 0);
+            CHECK("kbnote: no note read other bytes than noted", kh1_gsmem_kbn_bad == b0);
+            CHECK("kbnote: notes standing from an earlier take were passed over", kh1_gsmem_kbn_same - s0 > 0);
+            printf("gsfast_test: kbnote 2: %u notes (%u passed over), %u checked (%u differ), %u resets waited (%u notes "
+                   "copied in)\n", kh1_gsmem_kbn_noted - n0, kh1_gsmem_kbn_same - s0, kh1_gsmem_kbn_checked - c0,
+                   kh1_gsmem_kbn_bad - b0,
+                   kh1_gsmem_kbn_deferred - d0, kh1_gsmem_kbn_flushed - f0);
+            n0 = kh1_gsmem_kbn_noted;
+            kh1_gsmem_kbnote = 0;
+            lz_test(1);
+            CHECK("kbnote=0: no note made", kh1_gsmem_kbn_noted == n0);
+            kh1_gsmem_kbnote = 1;
+        }
         src_test();
         printf("gsfast_test: %s (lz: kept blocks copied when read, texsrc)\n", fails ? "FAIL" : "PASS");
         return fails != 0;

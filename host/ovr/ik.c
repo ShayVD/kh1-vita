@@ -96,6 +96,33 @@ void kh1c_func_00162c5c(f32 (*d)[4], f32 (*a)[4], f32 (*b)[4]);
 
 /* bones done here (plain) and all bones, over the run (the coverage: neonprof=1's "ik" calls are the passes) */
 u32 kh1_ovr_ik_plain, kh1_ovr_ik_bones;
+/* natrb-4 (docs/native-rb.md step 5): the pass's make-up, counted always: [0] plain bones, [1] case 1 (one bone to a
+ * target), [2] case 2 / 3 (the two-bone IK), [3] their ground rays (func_00118590), [4] the default's other bones,
+ * [5] func_00163150's calls; in the calls neonprof times (1 in OVR_SAMPLE): [6] us in runs of plain bones, [7] us in
+ * the other bones, [8] us in func_00163150, [9] the calls so timed */
+u32 kh1_ovr_ik_n[10];
+static u32 ik_tt;
+static int ik_tk;
+#define IK_SECT(k)                                                                                                     \
+    do {                                                                                                               \
+        if (tim && ik_tk != (k)) {                                                                                     \
+            u32 ik_now = kh1_ovr_now_us();                                                                             \
+            kh1_ovr_ik_n[6 + ik_tk] += ik_now - ik_tt;                                                                 \
+            ik_tt = ik_now;                                                                                            \
+            ik_tk = (k);                                                                                               \
+        }                                                                                                              \
+    } while (0)
+#define IK_163150(o, i)                                                                                                \
+    do {                                                                                                               \
+        kh1_ovr_ik_n[5]++;                                                                                             \
+        if (tim) {                                                                                                     \
+            int ik_k0 = ik_tk;                                                                                         \
+            IK_SECT(2);                                                                                                \
+            func_00163150(o, i);                                                                                       \
+            IK_SECT(ik_k0);                                                                                            \
+        } else                                                                                                         \
+            func_00163150(o, i);                                                                                       \
+    } while (0)
 
 /* a plain bone: the steps the draft takes for it, in its order (see the header) */
 static __inline__ __attribute__((always_inline)) void ik_plain(IkObj *o, IkBone *bn, s32 i, u32 f) {
@@ -193,6 +220,7 @@ static void ik_form(IkObj *o, IkAnim *an)
     IkMtx *wm;
     s32 n;
     IkMtx *src;
+    int tim;
 
     h = (*o->mdl)->h;
     flg = (o->xC >> 4) & 1;
@@ -203,16 +231,26 @@ static void ik_form(IkObj *o, IkAnim *an)
     }
     bn = (*o->mdl)->bones;
     kh1_ovr_ik_bones += (*o->mdl)->n;
+    tim = kh1_ovr_prof && ((kh1_ovr_calls[OVR_IK] - 1) & (OVR_SAMPLE - 1)) == 0; /* (natrb-4: OVR_DISPATCH's timed call) */
+    if (tim) {
+        kh1_ovr_ik_n[9]++;
+        ik_tt = kh1_ovr_now_us();
+        ik_tk = 0;
+    }
     for (i = 0; i < (*o->mdl)->n; i++, bn++) {
         f = an->fl[i];
         if ((f >> 26) & 1) continue;
         /* #217: a plain bone (the default case with f & 3 == 0, no bit 23 / 24, no bone number in s0) */
         if (!(f & 0x01E00003u) && !(((f >> 19) & 0x200) | ((f >> 11) & 0x1FF))) {
+            IK_SECT(0);
             ik_plain(o, bn, i, f);
             kh1_ovr_ik_plain++;
-            if (o->xC & 0xC) func_00163150(o, i);
+            kh1_ovr_ik_n[0]++;
+            if (o->xC & 0xC) IK_163150(o, i);
             continue;
         }
+        IK_SECT(1);
+        kh1_ovr_ik_n[(f >> 21 & 3) == 1 ? 1 : (f >> 21 & 2) ? 2 : 4]++;
         j = i;
         k = bn->u.p.par & 0x3FF;
         if (k == 0x3FF) {
@@ -295,6 +333,7 @@ static void ik_form(IkObj *o, IkAnim *an)
                 ray.p1[3] = 1.0f;
                 ray.p1[2] = 0.0f;
                 ray.p1[1] = (b2->u.t[0] + b2->u.t[0] + hl) * D_00574F20[1];
+                kh1_ovr_ik_n[3]++;
                 func_00118590(&ray, flg);
                 if (ray.id != -1 && ((o->xC & 2) || ray.hit[1] < (pos[1] + hl) * D_00574F20[1] + D_00574F10[1])) {
                     ray.hit[1] = (ray.hit[1] - D_00574F10[1]) / D_00574F20[1] - hl;
@@ -463,9 +502,12 @@ static void ik_form(IkObj *o, IkAnim *an)
             break;
         }
         trow[0] = 0.0f, trow[1] = 0.0f, trow[2] = 0.0f, trow[3] = 1.0f; /* vf0 */
-        if (o->xC & 0xC) func_00163150(o, i);
+        if (o->xC & 0xC) IK_163150(o, i);
     }
+    if (tim) kh1_ovr_ik_n[6 + ik_tk] += kh1_ovr_now_us() - ik_tt;
 }
+#undef IK_SECT
+#undef IK_163150
 
 #ifndef KH1_VITA
 #include <stdio.h>

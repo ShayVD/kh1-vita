@@ -12,6 +12,7 @@ void kh1c_func_00162848(f32 *d, f32 (*m)[4], const f32 *v);
 void kh1c_func_00162cd0(const f32 *rot, const f32 *t, f32 (*m)[4]);
 
 OvrCosSin kh1_ovr_cs[4096];
+u32 kh1_ovr_cs_n[2];
 
 /* #235: forms.h's cos / sin memo is the game thread's alone, as libvu0.c's (no lock).  On the host each override that
  * reaches it (P21 here, the skeleton's pass in ik.c, the motion's joints in motion.c) says so once a call: the first

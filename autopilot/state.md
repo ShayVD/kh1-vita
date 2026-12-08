@@ -11,59 +11,49 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 321,
-      "branch": "feat/321-channel-2-don-t-send-renderer-b-texture",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-321",
-      "started_at": "2026-12-01T20:48:08Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/null/pipes.c",
-        "host/null/gsregs.c",
-        "docs/dma-vif-native.md"
-      ],
-      "agent": "a5eb8b437457bf6ee"
-    },
-    {
       "issue": 372,
       "branch": "feat/372-natmap-native-visible-cell-lists-no-ref",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-372",
-      "started_at": "2026-12-01T20:48:09Z",
+      "started_at": "2026-12-08T16:37:04Z",
       "last_commit_at": null,
       "files": [
         "host/port/natmap.c",
         "host/ovr/",
         "tests/host/natmap_test.c",
-        "docs/native-map-renderer.md"
+        "docs/native-map-renderer.md",
+        "host/null/dmawalk.c"
       ],
-      "agent": "aaea926602afe6c98"
+      "agent": "a129478b576d5de06"
     },
     {
       "issue": 337,
       "branch": "chore/337-vu0rnat-update-main-c-s-default-text-to",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-337",
-      "started_at": "2026-12-01T20:48:11Z",
+      "started_at": "2026-12-08T16:37:04Z",
       "last_commit_at": null,
       "files": [
         "host/vita/main.c",
-        "tests/port_selftest.sh"
+        "tests/port_selftest.sh",
+        "host/vita/keys/keys_vu.c"
       ],
-      "agent": "acd3a7af85075b33e"
+      "agent": "ad68c25627b05cfcb",
+      "reported": true
     },
     {
-      "issue": 369,
-      "branch": "test/369-measure-vu1-p17-p19-p20-in-tz12-he07-and",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-369",
-      "started_at": "2026-12-01T20:48:14Z",
+      "issue": 370,
+      "branch": "test/370-host-op-split-separate-the-frame-op-s",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-370",
+      "started_at": "2026-12-08T16:37:04Z",
       "last_commit_at": null,
       "files": [
-        "docs/native-objects-renderer.md",
-        "tests/host/pads/"
+        "host/null/main.c",
+        "host/null/gsqueue.c",
+        "docs/host-container.md"
       ],
-      "agent": "a87d0e97f1a378e08"
+      "agent": "a08bb185f8dbded31"
     }
   ],
-  "last_good": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f",
+  "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -673,19 +663,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 84,
-    "lane": 7,
-    "branch": "batch/84",
-    "base": "2a23c324064c9ea83afea7ed34ac921bcf433bb2",
-    "issues": [
-      368
-    ],
-    "merges": [
-      "a39b3cccceca6d2cd8b319c4b84838558e78168e"
-    ],
-    "step": "open"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -757,7 +735,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-83",
         "commit": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f"
       },
-      "last_good": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f"
+      "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13"
     }
   },
   "lanes": [
@@ -774,7 +752,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "feat/autopilot-phase7-batches80-81",
       "commit": "ec98d79b",
       "pr": 365,
-      "merged_at": null
+      "merged_at": "2026-11-27T09:03:57Z"
+    },
+    {
+      "branch": "feat/autopilot-phase7-batches82-84",
+      "commit": "2dea3673",
+      "pr": 375,
+      "merged_at": "2026-12-01T23:17:09Z"
     }
   ]
 }
@@ -970,3 +954,11 @@ continue.
 - 2026-12-01T21:19Z vita 7+8: stopped my make test-linux (batch 83 head): it held the test lock while waiting ~2 h in the shared docker queue behind spyro-vita, blocking every gate (#368's). Linux selftest of 4a65f61b still owed: rerun outside testlock's hold when the docker queue is free. #368 reported (worker hand-back only 'pending'; branch read by hand), gating
 - 2026-12-01T21:21Z vita 7+8: #368 gate PASS (waited 1817 s for the test lock), opened batch/84 with it
 - 2026-12-01T21:40Z owner: Vita (0.8.295) froze in Destiny Islands (world 1 room 2) ~23 s after a skipped event (kh1-skip frame 19385, then di04_n031.evm); game loop stopped presenting at ~frame 20750, sound on, no kh1 dump (the newest dump is spyro-vita's). Log in runtime/hw-crash-di-0.8.295/ (NOTES.md).
+- 2026-12-01T21:45Z vita 7+8: #369 reported done (P17/P19/P20 0 in tz12/he07/pc05: cloaked models not loaded from the card's saves), gating; filed #373 needs-owner (saves before those events); dispatched #370
+- 2026-12-01T22:05Z vita 7+8: #369 gate PASS into batch/84 (#368 #369)
+- 2026-12-01T22:26Z owner (via the coordinator session): stop the loop, PRs and retro. Workers #321 #372 #337 #370 stopped with work committed on their branches (worktrees kept, entries kept with agent empty for a resume; reports runtime/autopilot/reports/N-1.md; #372 waits on a dmawalk.c patch outside Files). Batch 84 (#368 #369, docs + pads only) merged 9e9d85fd after make test, no VPK build (nothing in the VPK changed); closed #368 #369.
+- 2026-12-01T22:29Z retro 7 (fourth, batches 82-84): +4 entries, 3 bumped (seen/matches), 0 signatures, branch retro/kh1-vita-phase-7d (ShayVD/encore#156, draft); kb-hits ledger port renamed kh1 -> kh1-vita to match the kb
+- 2026-12-01T22:30Z main PR #375 (feat/autopilot-phase7-batches82-84 at 2dea3673, batches 82-84, state kept). Linux selftest on the PR head queued behind spyro-vita in the docker queue (runs/pr-82-84-linux.log); the PR body says so. Loop stopped.
+- 2026-12-01T23:17Z owner: 'fix conflicts and merge 375'. Merged origin/main (#374 skipguard) into develop 3e0537aa: port_selftest.sh kept both test blocks, lib763_test.c got stand-ins for kh1_host_cd_reads and func_0024d490 (#374's sceneskip.c names them); make test PASS. PR #375 merged into main (ab9e0141) after CI tools + GitGuardian passed. Linux selftest (make test-linux) still not run on it: both tries were stuck in the docker queue and stopped.
+- 2026-12-08T16:37Z vita 7+8: loop restarted by the owner. Kit fast-forwarded to Encore a3b25c63 (#158); env.sh runlock/testlock copied from the template (env-check ok); third_party/encore-docker re-vendored (testlock yield); config.worktree_setup set. Merged origin/main (#376 #377) into develop e1c2e823, make test PASS; but main's decomp pointer 3dbaea73 is on no remote or local clone (asked the owner), so MAIN keeps decomp at ed1686c2 and no VPK batch can build develop yet. #321 re-scoped to gspktrec (#377 rbtex covers objtexsend), worker dropped, branch kept. Worker worktrees had been deleted: recreated from their branches with worktree-setup, recovered #372 (Files widened to dmawalk.c for its patch), #337 (+keys_vu.c), #370.
+- 2026-12-08T18:37Z vita 7+8: #337 reported incomplete for the machine only: its break-10 ARM run waited 7200 s in the Encore docker queue behind pid 40233 (a spyro-vita docker run from worktree 279-pc-options-menu, holding the queue for 11 days, likely hung; not ours, asked the owner). #337 kept reported (no attempt) until the queue moves. decomp 3dbaea73 still not on the remote.
