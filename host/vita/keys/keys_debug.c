@@ -67,6 +67,13 @@
  *                             walked (dmawalk.c); skipobj=1 renderer B's sends; skipppp=1 the effect draw (ppp.c)
  *       skipblend=1 / 2       2026-11-12, diagnostic (0 the default; the picture is wrong with it): translucent draws
  *                             into the 3D target not sent, 1 all of them, 2 only the P2 / P3 map layers (vitagl.c)
+ *       gpuprobe=1 / 2+N      2026-12-07 (natra-8, diagnostic, 0 the default; the picture is wrong with it): one
+ *                             class of draws left out a 2 s window at a time (vitagl.c; docs/native-renderer-a.md
+ *                             "Where the GPU's time goes"): 1 cycles 0 nothing, 1 map opaque, 2 map alpha test, 3 map
+ *                             blended, 4 other native, 5 GS path (all into the 3D target), 6 the other targets' draws,
+ *                             7 native opaque draws with no discard, 8 the map's draws under a 1 x 1 scissor (their
+ *                             geometry's cost alone); 2 + N holds class N.  The `gpuprobe=` line each
+ *                             window: the class, pictures, frame-start waits and the draws by class
  *       shaderstat=1          2026-11-12 (diagnostic, 0 the default): each window the fragment programs with the most
  *                             P2 / P3 map draws and the most draws, with their keys (vitagl.c)
  *       goto=E@F              2026-11-12 (measurement runs; goto=W,R,E above is another form): once, from frame F with a player on the field, entrance E of
@@ -88,6 +95,7 @@ int kh1_keys_debug(char *line, char *v) {
     else if (strcmp(line, "skipmap") == 0) { extern int kh1_dma_skipmap; kh1_dma_skipmap = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
     else if (strcmp(line, "skipobj") == 0) { extern int kh1_dma_skipobj; kh1_dma_skipobj = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
     else if (strcmp(line, "skipblend") == 0) { extern int kh1_vita_skipblend; kh1_vita_skipblend = atoi(v); } /* 2026-11-12, diagnostic */
+    else if (strcmp(line, "gpuprobe") == 0) { extern int kh1_vita_gpuprobe; kh1_vita_gpuprobe = atoi(v); } /* 2026-12-07, natra-8, vitagl.c */
     else if (strcmp(line, "shaderstat") == 0) { extern int kh1_vita_shaderstat; kh1_vita_shaderstat = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
     else if (strcmp(line, "goto") == 0) { /* 2026-11-12: ENTRANCE@FRAME or W,R,E, host/null/room.c's room jump
                                             * (measurement runs; the comma tells the forms apart there) */

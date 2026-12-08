@@ -705,14 +705,14 @@ static void tex_read(u32 lo, u32 hi, u32 *out, void *ctx) {
 u32 kh1_pipes_tex_part_us[2];
 static u32 tl_t0, tl_w; /* (tl_w: the lookup's timing weight, prim_state's tm_w) */
 #include "texrefuse.h" /* #179 / #188: texrefuse=, the refusals kept (kh1_pipes_texrefuse, tr_refused, tr_note) */
+#include "nmapmat.h" /* 2026-12-07 (natra-nmap): nmat=, the map materials' kept page answers (nm_stamp) */
 static void tex_lookup(u32 lo, u32 hi) {
     const u32 *t = 0;
     int decoded = 0;
     s32 slot = -1, i;
     u32 a[5], stamp, target;
     tl_t0 = tm_now(tl_w);
-    stamp = kh1_gsmem_tex_stamp(lo, hi);
-    target = kh1_gsmem_tex_target(lo, hi);
+    nm_stamp(lo, hi, &stamp, &target); /* (natra-nmap: a map material's kept answer, else the scan) */
     if (kh1_gsmem_texsrc == 2 && !target) src_check(lo, hi); /* 2026-11-10 */
     if (lt_ok && lo == lt_lo && hi == lt_hi && stamp == lt_stamp && target == lt_tgt) {
         kh1_pipes_tex_same++;
@@ -898,6 +898,7 @@ const KH1PalCache *kh1_pipes_palcache(void) { recorder(); return pal; }
 const KH1TexCache *kh1_pipes_texcache(void) { recorder(); return tex_ok ? tex : 0; }
 /* 2026-11-03: the same, 0 when no recorder was made (the end-of-run counts) */
 const KH1TexCache *kh1_pipes_texcache_if(void) { return rec && tex_ok ? tex : 0; }
+const KH1PalCache *kh1_pipes_palcache_if(void) { return rec ? pal : 0; } /* (natra-9: cmdbuf.c atfree) */
 
 int memcmp(const void *, const void *, __SIZE_TYPE__);
 
@@ -2703,8 +2704,9 @@ static f32 nat_m[KH1_NAT_MATS * 16];
  * vertices into the ring), the matrices into the ring */
 volatile u32 kh1_pipes_nat_us[7];
 volatile u32 kh1_pipes_rbn_us[7]; /* natrb-4 (docs/native-rb.md step 3): the same parts, natobj's ops only */
+volatile u32 kh1_pipes_mfn_us[7]; /* 2026-12-03 (natra-3, docs/native-renderer-a.md): the same parts, the map form's ops */
 static u32 nt_t, nt_op;
-static int nt_rb;
+static int nt_rb, nt_mf;
 static void nt_mark(int part) {
     u32 t;
     if (!kh1_recq_timed || !kh1_vu1_clock) return;
@@ -2712,6 +2714,7 @@ static void nt_mark(int part) {
     if (part >= 0 && nt_op == kh1_recq_timed) {
         kh1_pipes_nat_us[part] += (t - nt_t) * 8;
         if (nt_rb) kh1_pipes_rbn_us[part] += (t - nt_t) * 8;
+        if (nt_mf) kh1_pipes_mfn_us[part] += (t - nt_t) * 8;
     }
     nt_op = kh1_recq_timed;
     nt_t = t;
@@ -3076,8 +3079,9 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
     }
     t0 = kh1_vu1_clock();
     nt_rb = rb;
+    nt_mf = p == KH1_NAT_MAP_PROG;
     r_native_op_in(a, h, mats, sg, nsg);
-    nt_rb = 0;
+    nt_rb = nt_mf = 0;
     kh1_cmd_in_rb = 0;
     dt = (kh1_vu1_clock() - t0) * 8;
     kh1_pipes_op_us[k] += dt;
@@ -3116,12 +3120,18 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
             static const u32 *jp[1024];
             static u32 jn[1024];
             u32 dr = 0, tr = 0;
+            int ok;
             for (n = 0; n < nsg; n++) {
                 jp[n] = sg[n].p;
                 jn[n] = sg[n].nrec;
             }
-            if (kh1_cmd_native_jc(rec, &last_d, &last_p, jp, jn, nsg, nat_m, map ? nmat : 1, kh1_pipes_nat_cull | KH1_NAT_LIN,
-                                  KH1_NAT_CULL_NONE | KH1_NAT_LIN, map ? 4 : 0, &dr, &tr)) {
+            /* (natra-4: a map form payload's run id and last sequence number, header words 5 and 7: natmap.c / vu1.c) */
+            kh1_cmd_jc_rid = map && nsg == 1 && jn[0] == nrec ? h[5] : 0;
+            kh1_cmd_jc_rid_last = h[7];
+            ok = kh1_cmd_native_jc(rec, &last_d, &last_p, jp, jn, nsg, nat_m, map ? nmat : 1, kh1_pipes_nat_cull | KH1_NAT_LIN,
+                                   KH1_NAT_CULL_NONE | KH1_NAT_LIN, map ? 4 : 0, &dr, &tr);
+            kh1_cmd_jc_rid = 0;
+            if (ok) {
                 nt_mark(2);
                 kh1_pipes_nat_draws += dr;
                 kh1_pipes_nat_tris += tr;
@@ -3302,8 +3312,17 @@ static void nat_rows(const u32 *rows, u32 nq) {
     recorder();
     kh1_recq_put(r_map_rows, &a, 1, rows, nq);
 }
+/* natrb-12 (docs/native-rb.md, config rbcms=, host KH1_HOST_RBCMS; 1 the default, 0 off, 2 the check): natobj's ops (the
+ * lit forms, KH1_NAT_LIT_PROG / _LITP_PROG) read their matrices where the payload holds them in the pool, not from a copy
+ * in nat_cms.  Such an op never stays open past its payload (r_nat_dir: only P0's, P13's and the Gummi's do) and the
+ * payload's pool room is freed after the op is drawn, so the rows cannot move under it.  rbcms=2 still copies them and,
+ * when the op is drawn, compares the pool's rows with the copy.  [0] ops read in place, [1] compared, [2] differing */
+int kh1_pipes_rbcms = 1;
+u32 kh1_pipes_rbcms_n[3];
+static const u32 *cms_at; /* the open op's matrices in the pool (rbcms), else 0: nat_cms */
 static void r_nat_open(const u32 *a, const u32 *d, u32 nqw) {
     (void)a;
+    cms_at = 0;
     memcpy(nat_op[0], d, 32);
     memcpy(nat_cms, d + 8, d[2] * 64);
     cms_gen = 0;
@@ -3315,6 +3334,7 @@ static void r_nat_open(const u32 *a, const u32 *d, u32 nqw) {
 /* a joined P13 run's matrices (argument their first index in the op), after the op's earlier ones */
 static void r_nat_mats(const u32 *a, const u32 *d, u32 nqw) {
     if (a[0] + nqw / 4 > KH1_NAT_MATS) return;
+    cms_at = 0; /* (never set for a P13 op; nat_cms holds its rows) */
     memcpy(nat_cms + a[0] * 16, d, nqw * 16);
     cms_gen = 0;
     nat_op[0][2] = a[0] + nqw / 4;
@@ -3434,8 +3454,13 @@ static void r_nat_dir_end(const u32 *a) {
     if (nat_cnrec && nat_crq + nmat * 4 <= NAT_QW) {
         nat_op[0][1] = nat_cnrec;
         nat_op[0][3] = nat_crq - 2;
-        r_native_op(a, nat_op[0], nat_cms, nat_seg, nat_nseg);
+        if (cms_at && kh1_pipes_rbcms == 2) {
+            kh1_pipes_rbcms_n[1]++;
+            if (memcmp(cms_at, nat_cms, nmat * 64)) kh1_pipes_rbcms_n[2]++;
+        }
+        r_native_op(a, nat_op[0], cms_at ? cms_at : nat_cms, nat_seg, nat_nseg);
     }
+    cms_at = 0;
     nat_nseg = 0;
     if (dir_held) kh1_pool_free(dir_hold);
     dir_held = 0;
@@ -3450,8 +3475,15 @@ static void r_nat_dend(const u32 *a, const u32 *d, u32 nqw) {
     r_nat_dir_end(a);
 }
 static void dir_op_open(const u32 *h, const u32 *mats, u32 nmat) {
+    u32 prog = h[0] & 0xFF;
     memcpy(nat_op[0], h, 32);
-    memcpy(nat_cms, mats, nmat * 64);
+    cms_at = 0;
+    if (kh1_pipes_rbcms && kh1_pipes_nat_inplace && (prog == KH1_NAT_LIT_PROG || prog == KH1_NAT_LITP_PROG) &&
+        mats != gm_rows) {
+        cms_at = mats; /* (natrb-12: read in place) */
+        kh1_pipes_rbcms_n[0]++;
+    }
+    if (!cms_at || kh1_pipes_rbcms == 2) memcpy(nat_cms, mats, nmat * 64);
     cms_gen = mats == gm_rows ? gm_gen : 0;
     nat_crq = 2;
     nat_cnrec = 0;

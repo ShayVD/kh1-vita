@@ -24,7 +24,10 @@
  *     game's own (any button / START skips them: gamestate.c 13 / 18), so START goes to the game there.
  *
  * A START that skips is kept from the game until it is let go (the event pause would open on it).  START in
- * the event pause, a menu, a battle or a choice screen (mode 3) is the game's as before.  Off by default.
+ * the event pause, a menu, a battle or a choice screen (mode 3) is the game's as before.  Off by default for a pad
+ * script (skipscenes=1 turns it on).  2026-12-03: the player's own START no longer skips at once: it opens the
+ * port's cutscene pause menu (scenepause=1, the default; kh1_sceneskip_pad_live below), whose "skip" runs the
+ * same skip.
  * A skip run that reaches what only the player can answer (the raft's name entry, its race) is lifted by the
  * guard below (skipguard=, on by default; docs/skip-run-stalls.md).
  * Not part of the PS2 build. */
@@ -310,8 +313,38 @@ __attribute__((constructor)) static void vm_lib_fix(void) {
     if (D_0037A198[24] == func_001dcad0) D_0037A198[24] = lib_call;
 }
 
-void kh1_sceneskip_pad(u8 *data) {
-    int start;
+/* skip what START was pressed in: a script movie (ended after its sound's fade) or an event (the game's skip run);
+ * 1 when there was one */
+static int skip_it(void) {
+    if (kh1_movie_skip()) return 1;
+    if (!event_skippable()) return 0;
+    D_0037A378 |= 1;
+    armed = 1;
+    printf("kh1-skip: frame %lu: event skipped (the script runs to its end in the game's skip run)\n", kh1_host_frame());
+    return 1;
+}
+
+/* The cutscene pause menu (2026-12-03, config.txt scenepause=, 1 the default; the Vita's menu.c draws it): a live
+ * pad's START in a scene START could skip no longer skips it at once.  It is kept from the game and asks the port
+ * for its pause menu (kh1_scene_pause_ask, read in the Vita's vblank), which pauses the game, the movie and the
+ * sound and offers "skip the scene" / "continue"; a skip is done here at the next pad read, through skip_it, as
+ * START's own skip was.  A pad script's START (the host's KH1_HOST_SKIPSCENES, the Vita's pad routes) still skips
+ * at once with skipscenes=1: no one is there to choose. */
+int kh1_scene_pause = 1;
+volatile int kh1_scene_pause_ask; /* 1 movie, 2 event: the port opens its pause menu, then calls kh1_sceneskip_choose */
+static int skip_asked;            /* the pause menu chose "skip": done at the next pad read */
+extern int kh1_movie_skippable(void); /* movie.c: a script movie START could skip */
+
+void kh1_sceneskip_choose(int skip) {
+    printf("kh1-skip: frame %lu: the pause menu: %s\n", kh1_host_frame(), skip ? "skip the scene" : "continue");
+    kh1_scene_pause_ask = 0;
+    skip_asked = skip;
+    hiding = 1; /* a START still held from the menu stays the port's until let go */
+}
+
+/* live: the player's own pad (the pause menu's START); 0 a pad script's (skipscenes=1 skips at once) */
+void kh1_sceneskip_pad_live(u8 *data, int live) {
+    int start, on = live ? kh1_scene_pause : kh1_skip_scenes;
     static int said;
     if (!said) {
         said = 1;
@@ -329,24 +362,34 @@ void kh1_sceneskip_pad(u8 *data) {
         printf("kh1-skip: frame %lu: the event ended in its skip run: skip run off\n", kh1_host_frame());
         skip_over();
     }
-    if (kh1_skip_scenes || kh1_scene_log) { /* the log's trace of the events START could skip */
+    if (on || kh1_scene_log) { /* the log's trace of the events START could skip */
         static int was;
         int ev = (D_0037A378 & 2) != 0;
         if (ev != was) printf("kh1-skip: frame %lu: event %s\n", kh1_host_frame(), ev ? "starts" : "ends");
         was = ev;
     }
-    if (!kh1_skip_scenes) {
-        hiding = 0;
+    start = !(data[0] & PAD_START_BIT);
+    if (skip_asked) { /* the pause menu's "skip" (its START, if still held, stays the port's) */
+        skip_asked = 0;
+        if (!skip_it()) printf("kh1-skip: frame %lu: nothing left to skip\n", kh1_host_frame());
+        hiding = 1;
+    }
+    if (!on) {
+        if (!start) hiding = 0;
+        old_start = start;
+        if (hiding) data[0] |= PAD_START_BIT;
         return;
     }
-    start = !(data[0] & PAD_START_BIT);
     if (start && !old_start && !hiding) {
-        if (kh1_movie_skip()) {
+        if (kh1_scene_pause_ask) {
+            hiding = 1; /* the menu is on its way: this START is the port's too */
+        } else if (!live) {
+            if (skip_it()) hiding = 1;
+        } else if (kh1_movie_skippable() || event_skippable()) {
+            kh1_scene_pause_ask = kh1_movie_skippable() ? 1 : 2;
             hiding = 1;
-        } else if (event_skippable()) {
-            D_0037A378 |= 1;
-            armed = hiding = 1;
-            printf("kh1-skip: frame %lu: event skipped (the script runs to its end in the game's skip run)\n", kh1_host_frame());
+            printf("kh1-skip: frame %lu: START in a %s: the pause menu\n", kh1_host_frame(),
+                   kh1_scene_pause_ask == 1 ? "movie" : "event");
         }
     }
     old_start = start;
@@ -355,3 +398,5 @@ void kh1_sceneskip_pad(u8 *data) {
         else hiding = 0;
     }
 }
+
+void kh1_sceneskip_pad(u8 *data) { kh1_sceneskip_pad_live(data, 0); }

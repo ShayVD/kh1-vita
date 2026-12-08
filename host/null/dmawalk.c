@@ -28,8 +28,10 @@
 #include "platform/pppnat.h"
 #include "gsregs.h"
 #include "gsmem.h"
+#include "gsnmap.h"
 #include "gsqueue.h"
 #include "platform/vu1.h"
+#include "platform/rafar.h"
 #include "platform/natdraw.h"
 #include "platform/natgrid.h"
 #include "platform/natmap.h"
@@ -335,6 +337,9 @@ static int w_smp_on(void) {
 /* 2026-11-10 (stage 4, gsmem.c texsrc): gif_block runs on a block given by reference (w_block_ref: the game's own
  * memory, which stays as it is), so a whole IMAGE packet there can be bound to its source; the uploads bound */
 static int blk_by_ref;
+static int rf_img_in; /* (natra-far2, rafar.h: the worker's op is natfar's DIRECT: its IMAGE pieces counted) */
+#pragma weak kh1_rafar_img
+void kh1_rafar_img(u32 qw, int bound, u32 us);
 u32 kh1_dma_img_src;
 void kh1_gsmem_trx_desc(u32 *o);
 char *getenv(const char *);
@@ -388,6 +393,7 @@ static void img_piece(GifStream *g, const u32 *q, u32 k, int try_same) {
             kh1_dma_img_same_qw += k;
         }
     }
+    if (rf_img_in && &kh1_rafar_img) kh1_rafar_img(k, same == 2, tm ? (kh1_vu1_clock() - t0) * w_smp_x : 0);
     kh1_dma_img_n++;
     kh1_dma_img_qw += k;
     cs->img += k;
@@ -1659,13 +1665,18 @@ static int nat_sum(const u32 *d, u32 nqw, u32 *s) {
     s[3] = nrec | (d[0] & 0xFF) << 24;
     return 1;
 }
+/* 2026-12-08 (natra-nmap2, gsnmap.h): while a map material's answer is in force (raclut's rac_fast to the next DIRECT or
+ * the op's end), its kept draw record (nm_dr) and whether the check mode compares it (nm_chk) */
+static KH1GsNmRec *nm_dr;
+static int nm_chk;
 /* one pooled payload p of nqw qwords (end: the pool position after it) with its summary s (nat_sum's, or zeros) */
 static void nat_one(const u32 *p, u32 nqw, u32 end, const u32 *s) {
     if (s[2] >> 17 & 1) {
         u32 prim, t0 = 0;
         /* ndtime (gsregs.h kh1_ndt): 1 payload in 4 timed, its parts in gsregs.c / gsmem.c / pipes.c */
         if (kh1_ndt_on && !(kh1_ndt_smp++ & 3) && (t0 = kh1_ndt_clock()) != 0) kh1_ndt_cur = 1;
-        prim = kh1_gs_native_sum(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF);
+        prim = nm_dr ? kh1_gs_native_sum_nm(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF, nm_dr, nm_chk)
+                     : kh1_gs_native_sum(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF);
         path1_packets += s[3] & 0xFFFFFF;
         kh1_dma_nat_direct_n++;
         if (!kh1_gs_nat_direct || !kh1_gs_nat_direct(prim, s[3] >> 24, p, nqw, end)) kh1_pool_free(end);
@@ -1932,6 +1943,7 @@ static void direct_qwords(VifStream *v, const u32 *q, u32 n) {
  * natgrid's recording and the queue off are copied as before.  2: check mode, each run hashed when put and again when
  * the worker reads it, the differences counted */
 int kh1_dma_p2ref = 1;
+static int nf_dir_in; /* (natra-far2) the game thread is in natfar's DIRECT callback (nf_direct_cb) */
 #define P2REF_MIN 16u
 u32 kh1_dma_p2ref_n, kh1_dma_p2ref_qw, kh1_dma_p2ref_checked, kh1_dma_p2ref_bad;
 static void w_qwords_p2ref(const u32 *a, const u32 *d, u32 n) { /* a[0] where, a[1] qwords, a[2] the hash (check mode) */
@@ -1943,14 +1955,16 @@ static void w_qwords_p2ref(const u32 *a, const u32 *d, u32 n) { /* a[0] where, a
         if (ref_hash(q, a[1]) != a[2]) kh1_dma_p2ref_bad++;
     }
     blk_by_ref = 1; /* (stage 4's texsrc: the game's own words, so a whole IMAGE packet here can be bound to its source) */
+    rf_img_in = a[3] == 1; /* (natra-far2: natfar's) */
     w_qwords(0, q, a[1]);
+    rf_img_in = 0;
     blk_by_ref = 0;
 }
 /* n whole qwords of a DIRECT's data at q: the IMAGE pixels by reference, the rest through direct_qwords */
 static void direct_run(VifStream *v, const u32 *q, u32 n) {
     while (n) {
         GifStream g = v->gif;
-        u32 c = 0, a[3];
+        u32 c = 0, a[4];
         while (c < n && !(g.left && g.flg >= 2)) skim_qword(&g, q + c++ * 4); /* the qwords up to the next pixels */
         if (c) {
             while (c) { /* (at most 1024 qwords an op, as vif_block's) */
@@ -1974,9 +1988,10 @@ static void direct_run(VifStream *v, const u32 *q, u32 n) {
             a[0] = (u32)(unsigned long)q;
             a[1] = c;
             a[2] = kh1_dma_p2ref == 2 ? ref_hash(q, c) : 0;
+            a[3] = v->cls == KH1_P2_REF_IMG && nf_dir_in; /* (natra-far2: natfar's DIRECT, counted by the worker) */
             kh1_dma_p2ref_n++;
             kh1_dma_p2ref_qw += c;
-            kh1_gsq_put(w_qwords_p2ref, a, 3, 0, 0);
+            kh1_gsq_put(w_qwords_p2ref, a, 4, 0, 0);
         }
         q += c * 4;
         n -= c;
@@ -2681,6 +2696,27 @@ static void rac_report(void) {
            kh1_dma_raclut, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[12], r[13], r[11] >> 16,
            r[11] & 0xFFFF);
 }
+extern int kh1_pipes_nmat __attribute__((weak));
+extern u32 kh1_pipes_nm_n[8] __attribute__((weak));
+extern u32 kh1_dma_nmat_n[4];
+extern u32 kh1_dma_nm_us[3][4];
+static void nmat_report(void) { /* (natra-nmap, pipes.c nmapmat.h) */
+    const u32 *t = &kh1_pipes_nm_n ? kh1_pipes_nm_n : 0, *c = kh1_dma_nmat_n;
+    if (!t || !&kh1_pipes_nmat) return;
+    printf("kh1-host: nmat=%d: map lookups given their material's page answer %u, answers kept %u, scanned again (pages "
+           "moved) %u, another TEX0 %u, not keepable %u; CLUT pages checked by their groups %u, in full %u; check mode: "
+           "%u + %u compared, %u + %u differ\n", kh1_pipes_nmat, t[0], t[1], t[3], t[2], t[4], c[0], c[1], t[5], c[2],
+           t[6], c[3]);
+    printf("kh1-host: nmat=%d: answers scanned again with the same stamp and target %u; TEX0_2 / CLAMP_2 set with no "
+           "dispatch %u (%u the GS way); draw records given by the material %u, found or made from its key %u, with a "
+           "key built %u; render-target scans left out %u, made %u; check mode: %u compared, %u differ\n",
+           kh1_pipes_nmat, t[7], kh1_gs_nm_n[0], kh1_gs_nm_n[1], kh1_gs_nm_n[2], kh1_gs_nm_n[3], kh1_gs_nm_n[8],
+           kh1_gs_nm_n[4], kh1_gs_nm_n[5], kh1_gs_nm_n[6], kh1_gs_nm_n[7]);
+    printf("kh1-host: w_nmap's parts (1 op in 8, x8): the map's DIRECT words %u us (%u records sampled; CLUT loads %u, "
+           "lookups %u), payloads %u us (%u; CLUT loads %u, lookups %u)\n", kh1_dma_nm_us[0][0], kh1_dma_nm_us[0][1],
+           kh1_dma_nm_us[0][2], kh1_dma_nm_us[0][3], kh1_dma_nm_us[1][0], kh1_dma_nm_us[1][1], kh1_dma_nm_us[1][2],
+           kh1_dma_nm_us[1][3]);
+}
 static void ngd_report(void) {
     printf("kh1-host: natgsdirect=%d: %u PATH1 marks held, %u of them handed over in a payload's op, %u in a map chain's; "
            "%u ops of marks alone\n", kh1_dma_natgsdirect, kh1_dma_ngd_n[0], kh1_dma_ngd_n[1], kh1_dma_ngd_n[2],
@@ -2699,6 +2735,8 @@ static int ngd_on(void) {
         atexit(nmc_report);
         if ((e = getenv("KH1_HOST_RACLUT")) != 0) kh1_dma_raclut = atoi(e);
         atexit(rac_report);
+        if ((e = getenv("KH1_HOST_NMAT")) != 0 && &kh1_pipes_nmat) kh1_pipes_nmat = atoi(e);
+        atexit(nmat_report);
     }
 #endif
     return kh1_dma_natgsdirect && kh1_gsq_on;
@@ -2926,8 +2964,19 @@ int kh1_pipes_ra_pal_ok(s32 slot, u32 gen, u32 n) __attribute__((weak));
 extern u32 kh1_pipes_ra_cap[7] __attribute__((weak));
 void kh1_gsmem_clut_count(u32 n) __attribute__((weak));
 static int rac_on(void) { return kh1_dma_raclut && kh1_pipes_ra_clut && kh1_gsmem_clut_count && kh1_pipes_ra_cap; }
+/* 2026-12-07 (natra-nmap, pipes.c nmapmat.h; config nmat=, host KH1_HOST_NMAT): a material's kept answers for the pages
+ * it reads.  The CLUT's pages (rac_cstamp's stamp, rac_drawn's bits) are checked by the change counts of their groups
+ * of pages (gsmem.h KH1GsPgv, cg below: taken when the full check passed) with no scan; the recorder is told which
+ * material's TEX0 the group's draws read (kh1_pipes_nm_mat), whose lookups take its texture pages' answer the same
+ * way.  kh1_dma_nmat_n: CLUT checks answered by the counts, made in full, check mode compared, differing */
+extern int kh1_pipes_nmat __attribute__((weak));
+void kh1_pipes_nm_mat(u32 idx, u32 id) __attribute__((weak));
+u32 kh1_dma_nmat_n[4];
+static int nmat_of(void) { return &kh1_pipes_nmat ? kh1_pipes_nmat : 0; }
 static void rac_off(void) {
+    nm_dr = 0;
     if (kh1_pipes_ra_off) kh1_pipes_ra_off();
+    if (kh1_pipes_nm_mat) kh1_pipes_nm_mat(~0u, 0);
 }
 #define RAC_TAB 1024u
 typedef struct {
@@ -2935,9 +2984,13 @@ typedef struct {
     u32 gen, w[12];
     u32 lo, hi, clo, chi, id, pn, pgen, cstamp, ta, tb;
     s32 slot;
+    u32 ng;       /* (natra-nmap: the learning that made it, one count for all) */
+    KH1GsPgv cg;  /* (natra-nmap: its CLUT pages' groups, when the full check last passed) */
+    KH1GsNmRec dr; /* (natra-nmap2: its payloads' draw record in the GS model, gsnmap.h) */
     u8 st; /* 0 empty, 1 learned, 2 the GS way's (not this shape) */
 } RacMat;
 static RacMat rac_tab[RAC_TAB];
+static u32 rac_ng;
 #define RAC_PEND 256u
 static struct { u32 lo, hi, gen; } rac_pend[RAC_PEND];
 static u32 rac_np;
@@ -3033,9 +3086,29 @@ static int rac_fast(const u32 *d) {
             kh1_dma_rac_n[5]++;
             return 0;
         }
-        if (rac_cstamp(m->hi) != m->cstamp || rac_drawn(m->lo, m->hi)) {
-            kh1_dma_rac_n[6]++;
-            return 0;
+        {
+            int nm = nmat_of(), kept = nm && kh1_gsmem_pgv_same(&m->cg);
+            if (kept) kh1_dma_nmat_n[0]++;
+            if (!kept || nm == 2) {
+                int bad = rac_cstamp(m->hi) != m->cstamp || rac_drawn(m->lo, m->hi);
+                if (kept) { /* (check mode: the counts' answer against the scan) */
+                    kh1_dma_nmat_n[2]++;
+                    kh1_dma_nmat_n[3] += bad;
+                } else
+                    kh1_dma_nmat_n[1]++;
+                if (bad) {
+                    m->cg.n = 0;
+                    kh1_dma_rac_n[6]++;
+                    return 0;
+                }
+                if (nm && !kept) {
+                    u32 cpsm = m->hi >> 19 & 15;
+                    if (cpsm == 1) cpsm = 0;
+                    m->cg.n = 0;
+                    if (!kh1_gsmem_pgv_take(&m->cg, (m->hi >> 5 & 0x3FFF) | 1u << 14 | cpsm << 20 | 4u << 26, 1))
+                        m->cg.n = 0;
+                }
+            }
         }
         if (!kh1_pipes_ra_pal_ok(m->slot, m->pgen, m->pn)) {
             kh1_dma_rac_n[7]++;
@@ -3045,8 +3118,12 @@ static int rac_fast(const u32 *d) {
     }
     h0 = kh1_gsmem_tex0_hold;
     kh1_gsmem_tex0_hold = 1;
-    kh1_gs_write(0x07, m->lo, m->hi);
-    kh1_gs_write(0x09, m->clo, m->chi);
+    if (nmat_of()) /* (natra-nmap2: set with no write dispatch) */
+        kh1_gs_nm_tex2(m->lo, m->hi, m->clo, m->chi);
+    else {
+        kh1_gs_write(0x07, m->lo, m->hi);
+        kh1_gs_write(0x09, m->clo, m->chi);
+    }
     kh1_gsmem_tex0_hold = h0;
     if (m->pn) {
         rac_pend[rac_np].lo = m->lo;
@@ -3055,6 +3132,11 @@ static int rac_fast(const u32 *d) {
         kh1_pipes_ra_clut(m->lo, m->hi, m->id, m->pn, m->slot);
     } else
         rac_off();
+    if (kh1_pipes_nm_mat) kh1_pipes_nm_mat((u32)(m - rac_tab), m->ng);
+    if (nmat_of()) { /* (natra-nmap2: rac_off above cleared it; the payloads up to the next DIRECT are this material's) */
+        nm_dr = &m->dr;
+        nm_chk = nmat_of() == 2;
+    }
     kh1_dma_rac_n[0]++;
     return 1;
 }
@@ -3116,6 +3198,9 @@ static void rac_learn(const u32 *d) {
         m->tb = st->texa.hi;
     }
     m->st = 1;
+    m->ng = ++rac_ng;
+    m->cg.n = 0;
+    memset(&m->dr, 0, sizeof m->dr);
     kh1_dma_rac_n[1]++;
 }
 static void w_nmap_in(const u32 *a, const u32 *d, u32 n);
@@ -4611,6 +4696,7 @@ static void nmc_need(VifStream *v) { /* something is about to be walked: the set
  * reference, the rest copied), counted as the walk counts it */
 static void nf_direct_cb(void *ctx, const u32 *q, u32 n) {
     VifStream *v = (VifStream *)ctx;
+    nf_dir_in = 1; /* (natra-far2: its IMAGE pieces counted by the worker, rafar.h) */
     v->direct++;
     walk_dqw += n;
     v->cls = KH1_P2_REF_IMG;
@@ -4622,17 +4708,20 @@ static void nf_direct_cb(void *ctx, const u32 *q, u32 n) {
             q += c * 4;
             n -= c;
         }
+    nf_dir_in = 0;
 }
 static void nmc_walk_words(void *ctx, const u32 *w, u32 n, u32 clwl) {
     nmc_need((VifStream *)ctx);
     nm_walk_words(ctx, w, n, clwl);
 }
+static u32 (*nmc_rows)[2], nmc_nrows; /* (natch: the chain's rows given, kh1_dma_natch_call) */
 static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
-    static u32 tags[4096][2];
+    static u32 tagbuf[4096][2];
+    u32 (*tags)[2] = nmc_rows ? nmc_rows : tagbuf;
     VifStream v = { 0 };
-    u32 tag = tadr, ntags = 0, i;
-    /* the chain in place: three set-up REFs, the cells' REFs, one END */
-    for (;;) {
+    u32 tag = tadr, ntags = nmc_nrows, i;
+    /* the chain in place: three set-up REFs, the cells' REFs, one END (natch: its rows given, from the map's table) */
+    for (; !nmc_rows;) {
         u32 w0, qwc, id;
         if (ntags == 4096 || !where(tag, 16)) return -1;
         w0 = ((u32 *)(unsigned long)tag)[0];
@@ -4917,10 +5006,18 @@ static int ra_shape(u32 tadr, KH1DmaWhere where, u32 (*t)[2], u32 *nt, int *num)
     }
     return 1;
 }
+/* natra-far (platform/rafar.h; weak: the unit tests link this file without rafar.c, rafar then off) */
+#pragma weak kh1_rafar_mode
+#pragma weak kh1_rafar_check
+#pragma weak kh1_rafar_note
+static int rf_mode(void) { return &kh1_rafar_mode ? kh1_rafar_mode() : 0; }
+static void rf_note(int k, int num) {
+    if (&kh1_rafar_note) kh1_rafar_note(k, num);
+}
 static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (nothing done) */
     static u32 t[6][2];
     u32 nt = 0, i;
-    int num, wr;
+    int num, wr, rf;
     VifStream v = { 0 };
     if (!ra_shape(tadr, where, t, &nt, &num)) return -1;
     if (num == -100) { /* (walked once: the program it leaves in micro memory learned after) */
@@ -4942,10 +5039,15 @@ static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (not
     }
     path1_put(1);
     for (i = 0; i < 4; i++) ra_tag[i] = t[i][0];
-    if (wr) { /* (#316: raset=4, its state written now; 5 also compared with the walk's) */
+    if (nt == 6 && (num == 2 || num == 4)) rf_note(0, num);
+    rf = wr && nt == 6 && (num == 2 || num == 4) && kh1_dma_raset == 4 && rf_mode() == 1;
+    if (rf) /* (natra-far, rafar.h: the set-up not written; natfar draws from the game's data, a refused block writes it) */
+        ra_live = 1;
+    else if (wr) { /* (#316: raset=4, its state written now; 5 also compared with the walk's) */
         if (kh1_dma_raset == 5) kh1_vif1_keep(0);
         ra_write();
         if (kh1_dma_raset == 5) ra_check(num);
+        if (kh1_dma_raset == 4 && nt == 6 && (num == 2 || num == 4) && rf_mode() == 2) kh1_rafar_check(num, (const u32(*)[4])ra_q);
         ra_live = 1;
         kh1_dma_ra_w[0]++;
     } else {
@@ -4977,7 +5079,13 @@ static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (not
             v.wl = wl;
             kh1_vif1_code(0x01000000u | wl << 8 | cl);
             kh1_dma_ra_n[3]++;
+            if (rf) rf_note(1, num);
         } else {
+            if (rf) { /* (rafar: the set-up the walk needs, written now: nothing has touched VIF1 / VU1 since its send) */
+                ra_write();
+                kh1_dma_ra_w[0]++;
+                rf_note(2, num);
+            }
             ra_pay();
             v.pos = 0;
             v.ref = 1;
@@ -5074,6 +5182,7 @@ static void bo_other(u32 chcr, u32 tadr, KH1DmaWhere where) { /* (any other VIF1
     } else
         bo_pay();
 }
+#include "rasmall.h" /* 2026-12-07 (natra-small): renderer A's small sends at their send */
 static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     static const char *const ids[8] = { "refe", "cnt", "next", "ref", "refs", "call", "ret", "end" };
     static u32 tags[4096][2];
@@ -5102,6 +5211,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     if (ch == 1 && kh1_dma_vu1 && kh1_vu1_draw && kh1_dma_quiet && kh1_host_trace < 3 && !kh1_host_texdump &&
         !kh1_natmap_c1 && (!kh1_dma_after_send || !kh1_dma_after_send_reads)) { /* 2026-11-18: raset / natp1call */
         int g = grid_of(tadr);
+        if (g < 0 && tadr != b_hdr && !rs_send(chcr, tadr, where)) return 0; /* (natra-small, rasmall.h) */
         if (kh1_dma_raset && g < 0 && tadr != b_hdr && !ra_send(tadr, where)) return 0;
         if (kh1_dma_natp1call && g < 0 && tadr != b_hdr && !p1_send(tadr, where)) return 0; /* (2026-11-19: raset or not) */
         if ((ra_owed || ra_live) && g < 0 && tadr != b_hdr) { /* (the map's chains and renderer B's header keep it owed) */
@@ -5761,6 +5871,42 @@ int kh1_dma_nmc_call(u32 chcr, u32 tadr) {
     if (nmc_send(g, tadr, nmc_where)) {
         kh1_dma_nmc_cn[1]++;
         kh1_dma_walk(1, chcr, tadr, nmc_where); /* (counts it, retries nmc_send, which refuses it again: not taken) */
+    } else {
+        kh1_dma_ch_sends[1]++;
+        if (kh1_vu1_clock) kh1_grid_us[g] += kh1_vu1_clock() - t0;
+    }
+    kh1_dma_send_skipped(1, 1);
+    return 1;
+}
+
+/* 2026-12-07 (natra-chains; host/ovr/natch.c, config natch=): a P0 / P3 list given as rows (the set-up's three tags in
+ * the chain's head, a row per cell pointing at its REF in the map file's cell table, the END), not as a chain: drawn as
+ * kh1_dma_nmc_call draws a chain, with nmc_send reading the rows in place of walking the tags.  0 nothing done (the
+ * caller writes the chain and goes on as before); a list nmc_send refuses is written out (chain) and walked here */
+int kh1_dma_natch_call(u32 chcr, u32 tadr, u32 (*rows)[2], u32 nrows, void (*chain)(void)) {
+    u32 t0;
+    int g, r;
+    if (kh1_dma_natmapcall < 3 || !nmc_where || !kh1_dma_send_skipped || kh1_host_trace != 2 || kh1_walkq_on ||
+        kh1_dma_skipmap || !nmc_gate(chcr) || nrows > 4096)
+        return 0;
+    g = grid_of(tadr);
+    if (g < 0) return 0;
+    kh1_dma_send_skipped(1, 0);
+    if (kh1_pppnative) kh1_ppp_barrier();
+    kh1_dma_nmc_cn[0]++;
+    t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    bo_other(chcr, tadr, nmc_where);
+    if (kh1_vu1_clock) kh1_dma_cur_kind = 3 + g;
+    ph_on = 0;
+    nmc_rows = rows;
+    nmc_nrows = nrows;
+    r = nmc_send(g, tadr, nmc_where);
+    nmc_rows = 0;
+    nmc_nrows = 0;
+    if (r) {
+        kh1_dma_nmc_cn[1]++;
+        chain();
+        kh1_dma_walk(1, chcr, tadr, nmc_where);
     } else {
         kh1_dma_ch_sends[1]++;
         if (kh1_vu1_clock) kh1_grid_us[g] += kh1_vu1_clock() - t0;

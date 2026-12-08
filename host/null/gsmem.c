@@ -142,6 +142,15 @@ static u32 page_drawn[512];          /* the word bits a draw changed and no uplo
 static int flat_on, flat_raw;        /* session 95: kh1_gsmem_flat's switch; a flat sprite's writes in progress */
 static u8 page_tgt[512];             /* 1 + the target that drew there last */
 static u32 marks;                    /* session 135: moves with page_seq / page_drawn / page_tgt (tex_scan's memo) */
+/* 2026-12-07 (natra-nmap, pipes.c nmapmat.h; natra-nmap2 2026-12-08: a count a page, moved only by a real change): a
+ * count for each page that moves at every write that changes its page_seq / page_drawn / page_tgt, so a map
+ * material's kept answers read from pages (a texture's or CLUT's stamp, target and drawn bits) hold while the counts
+ * of the pages they lie in are as they were */
+u32 kh1_gsmem_pgv[512];
+#define PGV(pg) (kh1_gsmem_pgv[(u32)(pg) & 511]++)
+#define PW_SET(a, i, v) ((void)((a)[i] != (v) ? ((a)[i] = (v), PGV(i)) : 0))
+#define PW_AND(a, i, m) ((void)(((a)[i] & (m)) != (a)[i] ? ((a)[i] &= (m), PGV(i)) : 0))
+#define PW_OR(a, i, m) ((void)(((a)[i] | (m)) != (a)[i] ? ((a)[i] |= (m), PGV(i)) : 0))
 
 /* the transfer in progress */
 static struct {
@@ -190,6 +199,7 @@ void kh1_gsmem_reset(void) {
     memset(clut, 0, sizeof clut);
     clut_reset_lazy();
     memset(page_seq, 0, sizeof page_seq);
+    for (i = 0; i < 512; i++) kh1_gsmem_pgv[i]++; /* (natra-nmap: every page moved) */
     for (i = 0; i < 512; i++) page_ver[i] = ver_now; /* every page's bytes are new */
     for (i = 0; i < 16384; i++) blk_ver[i] = ver_now;
     memset(blk_hok, 0, sizeof blk_hok);
@@ -310,9 +320,9 @@ static u32 rd32(u32 w) { const u8 *p = vm + w * 4; return p[0] | p[1] << 8 | p[2
  * again each frame, the same bytes; a texture's stamp, kh1_gsmem_tex_stamp, then stays and the
  * present's cache hits without reading the texels back: docs/vita-build.md "Speed") */
 static void mark(u32 pg, int changed, u32 bits) {
-    if (changed) page_seq[pg] = seq;
+    if (changed) PW_SET(page_seq, pg, seq);
     else if (!(page_drawn[pg] & bits)) return;
-    page_drawn[pg] &= ~bits;
+    PW_AND(page_drawn, pg, ~bits);
     marks++;
 }
 /* bits: the word bits the write stores, no longer a draw's */
@@ -762,7 +772,7 @@ static int cp_blocks(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 dbp, u32 dbw
         u32 sb = sl[i], db = dl[i], pg = db >> 5 & 511;
         if (memcmp(vm + db * 256, vm + sb * 256, 256)) {
             memcpy(vm + db * 256, vm + sb * 256, 256);
-            page_seq[pg] = seq;
+            PW_SET(page_seq, pg, seq);
             STORED(db);
             if (blk_hok[sb]) { /* (the same bytes: the same hash, as a signature would find it) */
                 blk_h0[db] = blk_h0[sb];
@@ -773,7 +783,7 @@ static int cp_blocks(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 dbp, u32 dbw
             TOUCHED(pg);
             if (!page_drawn[pg]) continue;
         }
-        page_drawn[pg] = 0;
+        PW_SET(page_drawn, pg, 0);
         moved = 1;
     }
     marks += moved;
@@ -1005,7 +1015,7 @@ int kh1_gsmem_image_same(const void *src, u32 bytes) {
     bits = psm_bits(trx.psm);
     for (p = at_key[k].plo; p <= at_key[k].phi; p++)
         if (at_key[k].pg[p >> 5] >> (p & 31) & 1 && !(only_pg[p >> 5] >> (p & 31) & 1) && page_drawn[p] & bits) {
-            page_drawn[p] &= ~bits;
+            PW_AND(page_drawn, p, ~bits);
             marks++;
         }
     if (newer && kh1_gsmem_biggen && kh1_gsmem_image_gen && at_key[k].ghok && !only_on && kb_ok(bytes)) {
@@ -1374,12 +1384,12 @@ static u32 band_t4(u32 base, const u8 *src, u32 stride) {
 static int band_mark(u32 b, u32 changed) {
     u32 pg = b >> 5 & 511;
     if (changed) {
-        page_seq[pg] = seq;
+        PW_SET(page_seq, pg, seq);
         STORED(b);
     }
     bh_keep(b & 16383, band_h); /* the block holds what band_* stored, changed or not */
     if (!changed && !page_drawn[pg]) return 0;
-    page_drawn[pg] = 0;
+    PW_SET(page_drawn, pg, 0);
     return 1;
 }
 
@@ -1805,7 +1815,7 @@ static void kb_apply(int e, const u32 *hs, u32 bytes, const u32 *only) {
             lz_s[b] = (u16)(s + 1);
             if (ch) {
                 kh1_gsmem_lz_blocks++;
-                page_seq[pg] = seq;
+                PW_SET(page_seq, pg, seq);
                 STORED(b);
             } else {
                 dirty_pg[pg] = 1;
@@ -1816,7 +1826,7 @@ static void kb_apply(int e, const u32 *hs, u32 bytes, const u32 *only) {
             blk_h1[b] = kb_bh[s][1];
             blk_hok[b] = 1;
             if (ch || page_drawn[pg]) {
-                page_drawn[pg] = 0;
+                PW_SET(page_drawn, pg, 0);
                 moved = 1;
             }
             continue;
@@ -1835,7 +1845,7 @@ static void kb_apply(int e, const u32 *hs, u32 bytes, const u32 *only) {
                 if (!lz_s[b]) lz_list[lz_n++] = (u16)b; /* (sb_of[b] is 0 here) */
                 lz_s[b] = (u16)(s + 1);
                 kh1_gsmem_lz_blocks++;
-                page_seq[pg] = seq;
+                PW_SET(page_seq, pg, seq);
                 STORED(b);
             } else {
                 kh1_gsmem_kb_same++;
@@ -1844,7 +1854,7 @@ static void kb_apply(int e, const u32 *hs, u32 bytes, const u32 *only) {
             blk_h1[b] = kb_bh[s][1];
             blk_hok[b] = 1;
             if (ch || page_drawn[pg]) {
-                page_drawn[pg] = 0;
+                PW_SET(page_drawn, pg, 0);
                 moved = 1;
             }
             continue;
@@ -1858,7 +1868,7 @@ static void kb_apply(int e, const u32 *hs, u32 bytes, const u32 *only) {
         /* a block already holding the bytes (its hash known and the same) is left alone */
         ch = !(blk_hok[b] && blk_h0[b] == kb_bh[s][0] && blk_h1[b] == kb_bh[s][1]) && kb_put(vm + b * 256, kb_pool[s]);
         if (ch) {
-            page_seq[pg] = seq;
+            PW_SET(page_seq, pg, seq);
             STORED(b);
         } else {
             kh1_gsmem_kb_same++;
@@ -1867,7 +1877,7 @@ static void kb_apply(int e, const u32 *hs, u32 bytes, const u32 *only) {
         blk_h1[b] = kb_bh[s][1];
         blk_hok[b] = 1;
         if (ch || page_drawn[pg]) {
-            page_drawn[pg] = 0;
+            PW_SET(page_drawn, pg, 0);
             moved = 1;
         }
     }
@@ -2107,7 +2117,7 @@ static void sb_unwait(u32 b) {
     kh1_gsmem_src_dropped++;
     /* (GS memory's bytes there are older than the binding's: the upload may find them unchanged, so the block counts as
      * stored now - its stamp, version and page for the frame copy move as a store's do; gsimage_test's frame copy) */
-    page_seq[b >> 5 & 511] = seq;
+    PW_SET(page_seq, b >> 5 & 511, seq);
     STORED(b);
     marks++;
 }
@@ -2171,7 +2181,7 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
             sb_xy[b] = bx | by << 16;
             if (chk) continue; /* (a kept block waiting there holds the upload's bytes: it stays) */
             lz_s[b] = 0; /* (a kept block's bytes waiting there: overwritten whole) */
-            page_seq[pg] = seq;
+            PW_SET(page_seq, pg, seq);
             wr_pg[pg] = seq;
             page_ver[pg] = blk_ver[b] = ver_now;
             blk_hok[b] = 0;
@@ -2195,7 +2205,7 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
                     kh1_gsmem_srchash_miss++;
                 }
             }
-            if (page_drawn[pg]) page_drawn[pg] = 0;
+            if (page_drawn[pg]) PW_SET(page_drawn, pg, 0);
             moved = 1;
         }
     marks += moved;
@@ -2275,7 +2285,7 @@ int kh1_gsmem_image_src(const void *src, u32 bytes) {
                 for (bx = 0; bx < trx.w; bx += bw) drawn |= page_drawn[(trx.at[by * trx.w + bx] >> lg) >> 5 & 511];
             if (drawn && SNAPSRC_ON) {
                 for (by = 0; by < trx.h; by += bh)
-                    for (bx = 0; bx < trx.w; bx += bw) page_drawn[(trx.at[by * trx.w + bx] >> lg) >> 5 & 511] = 0;
+                    for (bx = 0; bx < trx.w; bx += bw) PW_SET(page_drawn, (trx.at[by * trx.w + bx] >> lg) >> 5 & 511, 0);
                 marks++;
                 kh1_gsmem_src_undrawn++;
                 drawn = 0;
@@ -2514,11 +2524,11 @@ static int trx_bulk(const u32 *w, u32 n) {
                 o = ld32(a);
                 if (o != v) {
                     st32(a, v);
-                    page_seq[a >> 11] = seq;
+                    PW_SET(page_seq, a >> 11, seq);
                 } else if (!page_drawn[a >> 11]) {
                     continue;
                 }
-                page_drawn[a >> 11] = 0;
+                PW_SET(page_drawn, a >> 11, 0);
                 marks++;
             }
         }
@@ -2567,12 +2577,12 @@ static int trx_bulk(const u32 *w, u32 n) {
                 vm[a] = (u8)v;
             }
             if (d) {
-                page_seq[pg] = seq;
+                PW_SET(page_seq, pg, seq);
                 STORED(at[j] >> 8); /* the run is in one block */
-                page_drawn[pg] = 0;
+                PW_SET(page_drawn, pg, 0);
                 moved = 1;
             } else if (page_drawn[pg]) {
-                page_drawn[pg] = 0;
+                PW_SET(page_drawn, pg, 0);
                 moved = 1;
             }
             x += run;
@@ -2605,12 +2615,12 @@ static int trx_bulk(const u32 *w, u32 n) {
             pg = a >> 14;
             if (o != nv) {
                 vm[a >> 1] = (u8)nv;
-                page_seq[pg] = seq;
+                PW_SET(page_seq, pg, seq);
                 STORED(a >> 9);
             } else if (!page_drawn[pg]) {
                 continue;
             }
-            page_drawn[pg] = 0;
+            PW_SET(page_drawn, pg, 0);
             moved = 1;
         }
         marks += moved;
@@ -2648,11 +2658,11 @@ static void trx_bulk24(const u32 *w, u32 n) {
         pg = a >> 11;                                                                \
         if (o != v) {                                                                \
             st32(a, v);                                                              \
-            page_seq[pg] = seq;                                                      \
+            PW_SET(page_seq, pg, seq);                                                      \
         } else if (!(page_drawn[pg] & 0x00FFFFFF)) {                                 \
             break;                                                                   \
         }                                                                            \
-        page_drawn[pg] &= 0xFF000000u;                                               \
+        PW_AND(page_drawn, pg, 0xFF000000u);                                               \
         marks++;                                                                     \
     } while (0)
     /* a pixel begun in the last piece, then whole pixels three bytes at a time */
@@ -4574,6 +4584,20 @@ u32 kh1_gsmem_tex_cells(u32 lo, u32 hi, u16 *page, u32 max, u32 *cw, u32 *ch) {
     return n;
 }
 
+/* (natra-nmap, gsmem.h KH1GsPgv) */
+int kh1_gsmem_pgv_take(KH1GsPgv *k, u32 lo, u32 hi) {
+    u32 seen[512 / 32], p, i;
+    if (!tex_seen(lo, hi, seen)) return 0;
+    for (p = 0; p < 512; p++) {
+        if (!(seen[p >> 5] >> (p & 31) & 1)) continue;
+        for (i = 0; i < k->n && k->g[i] != p; i++) {}
+        if (i < k->n) continue;
+        if (k->n == KH1_GS_PGV) return 0;
+        k->g[k->n] = (u16)p;
+        k->v[k->n++] = kh1_gsmem_pgv[p];
+    }
+    return k->n != 0;
+}
 u32 kh1_gsmem_tex_target(u32 lo, u32 hi) {
     u32 t;
     tex_scan(lo, hi, &t);
@@ -4638,18 +4662,18 @@ static int draw_into(u32 fbp, u32 bw, u32 psm, u32 cols, u32 h, u32 mask) {
     if (tgt_pl_n[i] < PL_MAX) {
         for (r = 0; r < tgt_pl_n[i]; r++) {
             u32 p = tgt_pl[i][r];
-            page_drawn[p] |= t->mask;
-            page_tgt[p] = i + 1;
-            page_seq[p] = seq;
+            PW_OR(page_drawn, p, t->mask);
+            PW_SET(page_tgt, p, i + 1);
+            PW_SET(page_seq, p, seq);
         }
         marks += tgt_pl_n[i];
     } else
         for (r = 0; r < (t->h + ph - 1) / ph; r++)
             for (c = 0; c < cols; c++) {
                 u32 p = page_of(psm, kh1_gsmem_addr(psm, fbp * 32, bw, c * 64, r * ph));
-                page_drawn[p] |= t->mask;
-                page_tgt[p] = i + 1;
-                page_seq[p] = seq;
+                PW_OR(page_drawn, p, t->mask);
+                PW_SET(page_tgt, p, i + 1);
+                PW_SET(page_seq, p, seq);
                 marks++;
             }
     tgt_useq[i] = useq;

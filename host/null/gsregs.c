@@ -35,6 +35,9 @@ static u32 ndraws, cur = ~0u; /* cur: the draw state of the last kick, ~0 once t
  * target check (relook).  A view change since cur was found (view_moved) still makes it look again, as any write
  * did before */
 static int relook, view_moved;
+/* 2026-12-08 (natra-nmap2, gsregs_nmap.h): the draw records' clear count, and a count of the changes to the registers of
+ * gs_find's key other than PRIM and context 2's TEX0 / CLAMP (a map material's kept record holds while both are the same) */
+static u32 nm_epoch = 1, nm_base = 1;
 /* session 141 (the Vita's speed): the draw states by a hash of their key (the fields before kicks), where
  * every kick after a state write searched the list with memcmp; open addressing, index + 1 (0 empty) */
 #define DRAW_SLOTS 512
@@ -56,6 +59,7 @@ static s32 gs_vx0, gs_vw = 8192; /* session 93: the view the scissor rule reads 
  * environment the game sends writes (renderer-spec 5.1) */
 void kh1_gs_reset(void) {
     memset(&gs, 0, sizeof gs);
+    nm_base++;
     kh1_gs_gen++;
     kh1_gs_gen_reg = 0x101;
     gs.prmodecont.lo = 1;
@@ -103,6 +107,7 @@ void kh1_gs_clear_draws(void) {
     for (i = 0; i < ndraws; i++) draw_slot[draw_sl[i]] = 0;
     ndraws = 0;
     cur = ~0u;
+    nm_epoch++;
 }
 
 static u32 draw_key_hash(const KH1GsDraw *d) {
@@ -452,6 +457,7 @@ static void set(KH1GsReg *r, u32 lo, u32 hi) {
         return;
     }
     if (r->lo != lo || r->hi != hi) {
+        if (r != &gs.prim && r != &gs.ctx[1].tex0 && r != &gs.ctx[1].clamp) nm_base++;
         kh1_gs_gen++;
         kh1_gs_gen_reg = wreg;
         kh1_gs_gen_old[0] = r->lo;
@@ -1154,6 +1160,8 @@ static void ck_load(const struct CkState *t) {
     u32 i;
     gs = t->gs;
     gs_q = t->gs_q;
+    nm_base++;
+    nm_epoch++;
     ndraws = t->ndraws;
     cur = t->cur;
     kh1_gs_gen = t->gen;
@@ -1353,3 +1361,6 @@ u32 kh1_gs_np_draw(const u32 *p, u32 n) {
     kh1_np_drawn_prims += cnt;
     return cnt;
 }
+
+#include "gsnmap.h"
+#include "gsregs_nmap.h" /* 2026-12-08 (natra-nmap2): a map material's draw record and TEX0_2 / CLAMP_2 */

@@ -1,5 +1,7 @@
 # What runs natively on the Vita, and what is still emulated PS2 (2026-11-24)
 
+> Current summary (2026-12-08): [native-status.md](native-status.md). This file keeps the 2026-11-24 detail.
+
 A study of kh1-decomp against the port: for each PS2 component the game uses, whether the Vita runs it as native
 code, as a thin model, or as an emulation fed the game's original packets or instructions. Nothing was built or run
 for this document. Phase 7 (native) files its backlog from section 3.

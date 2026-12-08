@@ -77,6 +77,23 @@ void kh1c_func_001655e0(f32 (*pos)[4], MoMdl *o, f32 f, MoBits *b);
 
 /* the coverage (neonprof=1's watchdog line, the host's line at the end): the passes done here and their curves */
 u32 kh1_ovr_mo_passes, kh1_ovr_mo_curves;
+/* natrb-9 (docs/native-rb.md step 5, config mopf=, host KH1_HOST_MOPF): ik.c's ikpf for the pose builder's own loops: curve
+ * i + MO_PF's channel, its first and last keys and the row it writes, and joint j + MO_PF's record and matrix row, asked
+ * for (PLD) as curve i / joint j starts.  Only loads hinted: no value changes.  1 the default, 0 off, 2 the A/B (neonprof's
+ * timed passes alternate it): kh1_ovr_mo_ab [0] / [1] us from the pass's start to the skeleton's pass (the curves and
+ * the joints) with / without, [2] / [3] their curves, [4] / [5] the passes */
+int kh1_ovr_mopf = 1;
+u32 kh1_ovr_mo_ab[6];
+static u32 mo_abn;
+#define MO_PF 3
+static __inline__ __attribute__((always_inline)) void mo_pf_ch(const MoKey *keys, const MoCh *ch, const void *rows,
+                                                                 u32 rowsz) {
+    const MoCurve *c = (const MoCurve *)ch;
+    const MoKey *a = keys + c->c.start;
+    __builtin_prefetch(a);
+    if (c->b.n > 1) __builtin_prefetch(a + c->b.n - 1);
+    __builtin_prefetch((const char *)rows + (u32)ch->idx * rowsz, 1);
+}
 
 /* ---- func_00164768, the game's code as it is (inlined into the pose builder's two curve loops) ---- */
 OVR_INLINE f32 mo_curve(MoKey *k, MoCurve *c, s32 t) {
@@ -269,7 +286,12 @@ static void mo_form(f32 (*pos)[4], MoMdl *o, f32 f, MoBits *b) {
     MoJnt *jp;
     s32 j;
     MoKey *keys;
+    int tim, pf;
+    u32 t0 = 0;
 
+    tim = kh1_ovr_mopf == 2 && kh1_ovr_prof && ((kh1_ovr_calls[OVR_MOTION] - 1) & (OVR_SAMPLE - 1)) == 0;
+    pf = kh1_ovr_mopf == 1 || (kh1_ovr_mopf == 2 && !(mo_abn & 1));
+    if (tim) t0 = kh1_ovr_now_us();
     fi = f * 256.0f;
     D_00574F20[0] = PlatSqrtf(PlatVu0InnerProduct(pos[0], pos[0]));
     D_00574F20[1] = PlatSqrtf(PlatVu0InnerProduct(pos[1], pos[1]));
@@ -296,8 +318,11 @@ static void mo_form(f32 (*pos)[4], MoMdl *o, f32 f, MoBits *b) {
     keys = (MoKey *)b->p28;
     kh1_ovr_mo_passes++;
     kh1_ovr_mo_curves += (u32)(b->n18 > 0 ? b->n18 : 0) + (u32)(b->n20 > 0 ? b->n20 : 0);
+    if (pf)
+        for (i = 0; i < MO_PF && i < b->n18; i++) mo_pf_ch(keys, &b->p1C[i], o->p150, sizeof(MoPose));
     for (i = 0; i < b->n18; i++) {
         MoCh *ch = &b->p1C[i];
+        if (pf && i + MO_PF < b->n18) mo_pf_ch(keys, ch + MO_PF, o->p150, sizeof(MoPose));
         v = mo_curve(keys, (MoCurve *)ch, fi);
         k = ch->type & 0xF;
         switch (k) {
@@ -313,8 +338,11 @@ static void mo_form(f32 (*pos)[4], MoMdl *o, f32 f, MoBits *b) {
             break;
         }
     }
+    if (pf)
+        for (i = 0; i < MO_PF && i < b->n20; i++) mo_pf_ch(keys, &b->p24[i], b->p30, sizeof(MoJnt));
     for (i = 0; i < b->n20; i++) {
         MoCh *ch = &b->p24[i];
+        if (pf && i + MO_PF < b->n20) mo_pf_ch(keys, ch + MO_PF, b->p30, sizeof(MoJnt));
         v = mo_curve(keys, (MoCurve *)ch, fi);
         k = ch->type & 0xF;
         switch (k) {
@@ -332,6 +360,12 @@ static void mo_form(f32 (*pos)[4], MoMdl *o, f32 f, MoBits *b) {
     }
     jp = &b->p30[1];
     for (j = 1; j < b->n2C; j++, jp++) {
+        if (pf && j + MO_PF < b->n2C) {
+            __builtin_prefetch(jp + MO_PF);
+            __builtin_prefetch((const char *)(jp + MO_PF) + 32);
+            __builtin_prefetch(D_00573F10[j + MO_PF], 1);
+            __builtin_prefetch((const char *)D_00573F10[j + MO_PF] + 32, 1);
+        }
 #ifdef OVR_NEON
         if (OVR_ON(OVR_MOFUSE) && OVR_ON(OVR_MTXMUL) && mo_joint_fused(jp, D_00573F10[j], D_00573F10[jp->parent])) {
             kh1_ovr_mo_fused++;
@@ -344,6 +378,13 @@ static void mo_form(f32 (*pos)[4], MoMdl *o, f32 f, MoBits *b) {
     o->vA0[0] = D_00573F10[b->n2C - 1][3][0] * D_00574F20[0];
     o->vA0[1] = D_00573F10[b->n2C - 1][3][1] * D_00574F20[1];
     o->vA0[2] = D_00573F10[b->n2C - 1][3][2] * D_00574F20[2];
+    if (tim) { /* (natrb-9: mopf=2's A/B, the curves and joints of a timed pass) */
+        u32 k2 = pf ? 0 : 1;
+        kh1_ovr_mo_ab[k2] += kh1_ovr_now_us() - t0;
+        kh1_ovr_mo_ab[2 + k2] += (u32)(b->n18 > 0 ? b->n18 : 0) + (u32)(b->n20 > 0 ? b->n20 : 0);
+        kh1_ovr_mo_ab[4 + k2]++;
+        mo_abn++;
+    }
     func_001636d0(o, b);
     func_00165450(o, b, f);
     if (fabsf(D_00574F20[0] - 1.0f) > 0.005f || fabsf(D_00574F20[1] - 1.0f) > 0.005f

@@ -859,3 +859,12 @@ known room (above).
 The decision above stands: no native form for P17 / P19 / P20, no switch. What would settle P19 / P20 is a save just
 before tz12's, he07's or pc05's event; with one on the card, the same pads (the load list's DOWNs edited) and the
 perfcount line answer it.
+
+### P19 / P20 reached: the Stealth Sneak fight (0.0.265, 2026-12-08)
+
+The trigger above came: the user's 0.0.265 log of Deep Jungle's Stealth Sneak fight (tz12, xa_tz_3020 loaded mid-room)
+has `vu1` P20 at ~2,970 runs and ~393 ms a window, translated, on the game thread (14-19 pictures a second). P19 and
+P20 now have native forms in `vu1_draw_rest.h` (natp-rest), `natp19=` / `natp20=` (default 1), checked with
+`KH1_HOST_NATPCHECK=1` on a host proxy (the player's parts forced to the two programs with the pad line `fx parts`):
+0 differences in position, ST, colour and F over 80,655 runs each, and no triangle the program draws left out. Details
+and the readback half of the fight's cost: docs/gs-clut-readback.md, "Stealth Sneak". P17 is still not reached.

@@ -32,6 +32,7 @@ VmRec D_0038D170[1], D_0039A580[1], D_003A7990[1], D_003B4DA0[1];
 void func_001caae0(void) {}
 unsigned long kh1_host_frame(void) { return 7; }
 int kh1_movie_skip(void) { return 0; }
+int kh1_movie_skippable(void) { return 0; } /* the cutscene pause menu (2026-12-03; not called here) */
 unsigned int kh1_host_cd_reads; /* the ports' main.c (#374's skipguard reads it) */
 s32 func_0024d490(void) { return 1; } /* the name entry closed (#374's skipguard; not called here) */
 

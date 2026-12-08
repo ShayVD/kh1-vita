@@ -2308,6 +2308,7 @@ static void map_tmark(int k) {
 }
 int (*kh1_vu1_map_rowsref)(const u32 (*rows)[4], u32 nq);
 static u32 map_rows[KH1_NAT_MAP_MATS * 4][4]; /* (natmapop: a payload's rows built here, then offered) */
+u32 kh1_vu1_map_rid; /* (natra-4, vu1.h) */
 u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
     u32 (*ob)[4], i, seq = 0, nm = map_sc_on ? KH1_NAT_MAP_MATS : 1;
     if (!n || 2 + 2 * n + 4 * nm > ND_QW) return 0;
@@ -2332,6 +2333,10 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
         if (!seq) seq = ++kh1_natvb_seq;
         memcpy(ob[2 + 2 * i], stub[i], 32);
         ob[3 + 2 * i][3] = seq;
+    }
+    if (kh1_vu1_map_rid && map_sc_on) { /* (natra-4: the map form's run id and last sequence number) */
+        ob[1][1] = kh1_vu1_map_rid;
+        ob[1][3] = seq;
     }
     if (nd_pooled && kh1_vu1_map_rowsref) { /* (natmapop: the rows by reference when the chain's are the same) */
         memcpy(map_rows[0], grid_m, 64);
@@ -2611,13 +2616,21 @@ u32 kh1_vu1_map23_max(void) { return (ND_QW - 2 - KH1_NAT_MAP_MATS * 4) / 2; }
  * the chain's matrix is not worked out or a corner's w is not > 0 (no bound) */
 int kh1_vu1_map23_rect(const f32 *box, f32 *r) {
     u32 i;
+    f32 px[2][3], py[2][3], pz[2][3]; /* (natra: each axis' products, once: the same products and sums as per corner) */
     if (grid_rdy < 1) return 0;
+    for (i = 0; i < 2; i++) {
+        f32 x = box[i ? 3 : 0], y = box[i ? 4 : 1], z = box[i ? 5 : 2];
+        px[i][0] = grid_m[0][3] * x, px[i][1] = grid_m[0][0] * x, px[i][2] = grid_m[0][1] * x;
+        py[i][0] = grid_m[1][3] * y, py[i][1] = grid_m[1][0] * y, py[i][2] = grid_m[1][1] * y;
+        pz[i][0] = grid_m[2][3] * z, pz[i][1] = grid_m[2][0] * z, pz[i][2] = grid_m[2][1] * z;
+    }
     for (i = 0; i < 8; i++) {
-        f32 x = box[i & 1 ? 3 : 0], y = box[i & 2 ? 4 : 1], z = box[i & 4 ? 5 : 2], sx, sy, w;
-        w = ((grid_m[0][3] * x + grid_m[1][3] * y) + grid_m[2][3] * z) + grid_m[3][3];
+        const f32 *ax = px[i & 1], *ay = py[i >> 1 & 1], *az = pz[i >> 2 & 1];
+        f32 sx, sy, w;
+        w = ((ax[0] + ay[0]) + az[0]) + grid_m[3][3];
         if (!(w > 1e-6f)) return 0;
-        sx = (((grid_m[0][0] * x + grid_m[1][0] * y) + grid_m[2][0] * z) + grid_m[3][0]) / w;
-        sy = (((grid_m[0][1] * x + grid_m[1][1] * y) + grid_m[2][1] * z) + grid_m[3][1]) / w;
+        sx = (((ax[1] + ay[1]) + az[1]) + grid_m[3][0]) / w;
+        sy = (((ax[2] + ay[2]) + az[2]) + grid_m[3][1]) / w;
         if (!(sx > -1e30f && sx < 1e30f && sy > -1e30f && sy < 1e30f)) return 0;
         if (!i || sx < r[0]) r[0] = sx;
         if (!i || sy < r[1]) r[1] = sy;
@@ -2652,6 +2665,28 @@ static int m23_far_pt(const f32 (*cm)[4], f32 x, f32 y, f32 z) {
     f32 cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
     f32 cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
     return cw > 0.0f && !(cz <= cw - cw * (1.0f / 4096.0f));
+}
+/* 2026-12-04 (natra-5, natmap.c natmapbm): a number that moves whenever what the map's plane tests read moves
+ * (map23_box_in's grid_cm / grid_sw, map23_pts_in's matrix and row, map23_far_ok's grid_cm, grid_rdy), compared bit for
+ * bit; 0 (no memo) off the grid_once path those tests take */
+u32 kh1_vu1_map23_tgen(void) {
+    static f32 lc[4][4], lsw[4], lpc[4][4], lpsw[4];
+    static int lrdy;
+    static u32 gen;
+    f32 pc[4][4], psw[4];
+    if (!(kh1_vu1_grid_once && grid_rdy > 0)) return 0;
+    if (c2_use(grid_rdy)) nd3_box_mat_of(pc, psw, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])c2_w);
+    else nd3_box_mat(pc, psw);
+    if (!gen || lrdy != grid_rdy || memcmp(lc, grid_cm, sizeof lc) || memcmp(lsw, grid_sw, sizeof lsw) ||
+        memcmp(lpc, pc, sizeof lpc) || memcmp(lpsw, psw, sizeof lpsw)) {
+        lrdy = grid_rdy;
+        memcpy(lc, grid_cm, sizeof lc);
+        memcpy(lsw, grid_sw, sizeof lsw);
+        memcpy(lpc, pc, sizeof lpc);
+        memcpy(lpsw, psw, sizeof lpsw);
+        if (!++gen) gen = 1;
+    }
+    return gen;
 }
 int kh1_vu1_map23_far_ok(const f32 *box, const void *verts, u32 n) {
     const KH1GpuVert *v = (const KH1GpuVert *)verts;
@@ -2709,6 +2744,10 @@ u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
         if (!seq) seq = ++kh1_natvb_seq;
         memcpy(ob[2 + 2 * i], stub[i], 32);
         ob[3 + 2 * i][3] = seq;
+    }
+    if (kh1_vu1_map_rid) { /* (natra-4: the run id and last sequence number) */
+        ob[1][1] = kh1_vu1_map_rid;
+        ob[1][3] = seq;
     }
     if (nd_pooled && kh1_vu1_map_rowsref) { /* (natmapop: the rows by reference when the chain's are the same) */
         memcpy(map_rows[0], grid_m, 64);
@@ -3945,11 +3984,25 @@ void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) {
     }
     bd_key(num, rgba, f, fl);
 }
+/* natrb-12 (docs/native-rb.md, natobj.c rbpay): the room the next payload is handed over from (nd_out's: the pool's, or
+ * nd_buf), for natobj to build its payload in place.  kh1_vu1_obj_draw / _more given that room as pay take it as written
+ * (no copy); any other pay is copied into a room of their own, as before */
+static u32 (*ob_room)[4];
+u32 (*kh1_vu1_obj_room(void))[4] { return ob_room = nd_out(); }
+static u32 (*ob_out(u32 (*pay)[4], u32 nqw))[4] {
+    u32 (*ob)[4];
+    if (ob_room && pay == ob_room) ob = pay; /* (built there: nd_out's room and nd_pooled are this payload's) */
+    else {
+        ob = nd_out();
+        memcpy(ob, pay, nqw * 16);
+    }
+    ob_room = 0;
+    return ob;
+}
 void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub) {
     u32 (*ob)[4], i, seq;
     if (nqw > ND_QW) return;
-    ob = nd_out();
-    memcpy(ob, pay, nqw * 16);
+    ob = ob_out(pay, nqw);
     for (i = 0; i < nstub; i++) {
         seq = ++kh1_natvb_seq;
         if (!seq) seq = ++kh1_natvb_seq;
@@ -3985,8 +4038,7 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
             }
         ob_lastw = lastw;
         ob_ntops = 0; /* (P13's tops: known when paid, kh1_vu1_b_paid) */
-        ob = nd_out();
-        memcpy(ob, pay, nqw * 16);
+        ob = ob_out(pay, nqw);
         for (i = 0; i < nstub; i++) {
             seq = ++kh1_natvb_seq;
             if (!seq) seq = ++kh1_natvb_seq;
@@ -4023,8 +4075,7 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
     ob_ntops = npk;
     for (k = 0; k < 3; k++)
         if (slotm[k]) memcpy(vf[sbase[k]], slotm[k], 64);
-    ob = nd_out();
-    memcpy(ob, pay, nqw * 16);
+    ob = ob_out(pay, nqw);
     for (i = 0; i < nstub; i++) {
         seq = ++kh1_natvb_seq;
         if (!seq) seq = ++kh1_natvb_seq;
@@ -4669,3 +4720,4 @@ const char *kh1_vif1_differs(int slot) {
         if (r[i] != k->r[i] && i != 15 /* cyc: a native run keeps no time */) return vk_names[i];
     return 0;
 }
+#include "vu1_rasmall.h" /* 2026-12-07 (natra-small): renderer A P1 set-ups written directly */

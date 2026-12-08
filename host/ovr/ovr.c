@@ -41,6 +41,16 @@ void kh1_ovr_env(void) {
     const char *m = getenv("KH1_HOST_NEON"), *p = getenv("KH1_HOST_NEONPROF"), *c = getenv("KH1_HOST_NEONCAP");
     if (m) kh1_ovr_mask = (u32)strtoul(m, 0, 0);
     if (p) kh1_ovr_prof = (int)strtoul(p, 0, 0);
+    { /* natrb-8: KH1_HOST_IKPF (config ikpf=, host/ovr/ik.c) */
+        extern int kh1_ovr_ikpf;
+        const char *f = getenv("KH1_HOST_IKPF");
+        if (f) kh1_ovr_ikpf = atoi(f);
+    }
+    { /* natrb-9: KH1_HOST_MOPF (config mopf=, host/ovr/motion.c) */
+        extern int kh1_ovr_mopf;
+        const char *f = getenv("KH1_HOST_MOPF");
+        if (f) kh1_ovr_mopf = atoi(f);
+    }
     if (c) { /* DIR[:N] */
         static char dir[512];
         char *k;

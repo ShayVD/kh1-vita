@@ -122,6 +122,31 @@
  *       natvbreb=0            2026-11-20 (#214): a cached run whose entry is before the joined draw's first one is a draw
  *                             of its own (as before); 1, the default: it joins when the draw still spans fewer than
  *                             65536 vertices, the draw's base moved back to its entry (cmdbuf.c vb_join)
+ *       atfree=0              2026-12-07 (natra-9, docs/native-renderer-a.md "The alpha test that cannot fail"): a map
+ *                             form draw that discards where its alpha test fails is drawn with no discard when its texels'
+ *                             and vertices' alphas cannot fail the test (the same pixels; the GPU keeps its hidden-surface
+ *                             removal); 1 the default, 0 as before, 2 check mode (nothing changed, each such draw's ranges
+ *                             compared: texels read again, each run's vertices against natmap's range; the `natra-9:` line);
+ *                             natra-10: the GS path's draw commands too, decided when the frame is done from the texels
+ *                             bound when each was made and its own vertices (the `natra-10:` line)
+ *       atorder=0             2026-12-08 (natra-11, docs/native-renderer-a.md "The map's no-discard draws first"): in a
+ *                             stretch of consecutive opaque depth-writing map draws, those with no discard (atfree's) are
+ *                             drawn before the discarding ones; exact but where two meet at the same depth; 1 the
+ *                             default, 0 as recorded, 2 check mode (nothing moved, counted; the `natra-11:` line)
+ *       natjcmap=N            2026-12-06 (natra-7, docs/native-renderer-a.md): with natjcsplit=1, the map's kept lists
+ *                             get N eighths of natjc's GPU bytes and CPU words, renderer B's chains the rest (7 the
+ *                             default; 4 the halves as before; read before rendering)
+ *       natjcspan=0           2026-12-06 (natra-6, docs/native-renderer-a.md): a natjc chunk ends where a run's entry lies
+ *                             before its first (as before); 1, the default: only where the chunk's entries would span
+ *                             too many vertices, the list counting from its lowest entry (cmdbuf.c; the `natra-6:` line)
+ *       natjcown=0            2026-12-04 (natra-5, docs/native-renderer-a.md): a natjc chunk's first run may join the
+ *                             draw before (then the chunk is joined run by run) as before; 1, the default: it starts a
+ *                             draw of its own, filled from the kept list (cmdbuf.c; the `natra-5:` line)
+ *       natmapbm=0            2026-12-04 (natra-5): a P2 / P3 cell's plane tests made every time; 1, the default: their
+ *                             outcome kept by the cell while the matrices they read stand; 2 the check mode (natmap.c)
+ *       natjcrid=0            2026-12-03 (natra-4, docs/native-renderer-a.md): natjc finds a map run's kept list by
+ *                             hashing and comparing its records as before; 1, the default: by the run's id from
+ *                             natmap.c, no record read; 2 the check mode (cmdbuf.c; the `natjcrid=` line)
  *       natvbjcap=N           2026-12-03 (natra, docs/native-renderer-a.md): a join that would copy a natjc kept list or
  *                             raise a draw's indices is refused when the draw already holds more than N indices (512
  *                             the default; 0 no cap; cmdbuf.c; the `natvbjcap=` line)
@@ -239,6 +264,9 @@
  *       raclut=0              2026-12-02 (natra step 1, docs/native-renderer-a.md): the map's texture DIRECTs through the
  *                             GS model's CLUT load as before; 1, the default: a known material's answer given with no
  *                             load; 2 the check mode (dmawalk.c; the `raclut=` line)
+ *       nmat=0                2026-12-07 (natra-nmap, docs/native-renderer-a.md): the map's lookups and CLUT checks scan
+ *                             the pages as before; 1, the default: a material's kept page answers while its pages' groups
+ *                             are unchanged; 2 the check mode (pipes.c nmapmat.h, dmawalk.c; the `nmat=` line)
  *       tmsmp=0               2026-12-02: the GS worker's CLUT loads and texture lookups each timed (as before); 1, the
  *                             default: 1 in 8 timed and counted x8, the counts exact (pipes.c; ~60 ms a window of
  *                             clock reads on the island)
@@ -306,6 +334,14 @@
  *       shcopyone=0           2026-11-24 (docs/shadow-copies.md "Guard Armor fight"): with shcopy=1, a frame capturing
  *                             into more than one slot left alone (check 3, as before); 1, the default: the slot with the
  *                             most captures copied
+ *       grabjoin=0            2026-12-08 (docs/shadow-copies.md "The cloak's grabs"): Stealth Sneak's cloak grabs the
+ *                             3D target into the slot once per cloaked part, each ending the 3D scene (as before); 1,
+ *                             the default: a grab identical to the one before it with only 3D draws between is dropped
+ *                             and the 3D passes on its sides joined (every part sees the first grab); 2 counts them only
+ *       grabcanvas=0          2026-12-08 (same section): under the wide view the cloak's grab takes the view's left 512
+ *                             columns (as before: the boss shows the scene 83 pixels to its left); 1, the default: a
+ *                             UV draw under a REGION_CLAMP sampling a wide target with no full-screen stretch reads the
+ *                             canvas's columns (u + the margin), as the PS2's 512
  *       hudskip=0             2026-11-25 (docs/gs-worker-ops.md): the GIF blocks' CLUT loads (the HUD's: each quad
  *                             writes its TEX0 twice) all looked up (as before); 1, the default: pppskip's repeat memo
  *                             also while w_block runs (dmawalk.h); 2 the check mode: each repeat done in full and
@@ -362,6 +398,7 @@ int kh1_keys_gs(char *line, char *v) {
         kh1_dma_grecprof_pipes = kh1_dma_grecprof ? kh1_pipes_pppprof : 0;
     }
     else if (strcmp(line, "raclut") == 0) { extern int kh1_dma_raclut; kh1_dma_raclut = atoi(v); } /* 2026-12-02 natra */
+    else if (strcmp(line, "nmat") == 0) { extern int kh1_pipes_nmat; kh1_pipes_nmat = atoi(v); } /* 2026-12-07 natra-nmap */
     else if (strcmp(line, "clutpeek") == 0) { extern int kh1_pipes_clutpeek; kh1_pipes_clutpeek = atoi(v); } /* 2026-12-02 */
     else if (strcmp(line, "tmsmp") == 0) { extern int kh1_pipes_tmsmp; kh1_pipes_tmsmp = atoi(v) != 0; } /* 2026-12-02 */
     else if (strcmp(line, "nmcensus") == 0) { extern int kh1_dma_nmcensus; kh1_dma_nmcensus = atoi(v) != 0; } /* 2026-12-02 */
@@ -384,6 +421,8 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "hoist") == 0) kh1_cmd_hoist = atoi(v);
     else if (strcmp(line, "shcopy") == 0) kh1_cmd_shcopy = atoi(v); /* 2026-11-16: cmdbuf.h shcopy */
     else if (strcmp(line, "shcopyone") == 0) kh1_cmd_shcopy_one = atoi(v); /* 2026-11-24: cmdbuf.h shcopy */
+    else if (strcmp(line, "grabjoin") == 0) kh1_cmd_grabjoin = atoi(v); /* 2026-12-08: cmdbuf.h grabjoin */
+    else if (strcmp(line, "grabcanvas") == 0) kh1_cmd_grabcanvas = atoi(v); /* 2026-12-08: cmdbuf.h grabcanvas */
     else if (strcmp(line, "hudskip") == 0) { extern int kh1_dma_hudskip; kh1_dma_hudskip = atoi(v); } /* 2026-11-25 */
     else if (strcmp(line, "hudquad") == 0) { extern int kh1_dma_hudquad; kh1_dma_hudquad = atoi(v); } /* 2026-11-25 */
     else if (strcmp(line, "hudrun") == 0) { extern int kh1_dma_hudrun; kh1_dma_hudrun = atoi(v); } /* 0.0.228 */
@@ -419,6 +458,12 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "zstore") == 0) { extern int kh1_gs_zstore; kh1_gs_zstore = atoi(v); } /* 2026-11-13 (gsimage.c) */
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbreb") == 0) kh1_cmd_natvbreb = atoi(v); /* 2026-11-20 (#214), cmdbuf.c vb_join */
+    else if (strcmp(line, "atfree") == 0) { extern int kh1_cmd_atfree; kh1_cmd_atfree = atoi(v); } /* natra-9 */
+    else if (strcmp(line, "atorder") == 0) { extern int kh1_cmd_atorder; kh1_cmd_atorder = atoi(v); } /* natra-11 */
+    else if (strcmp(line, "natjcmap") == 0) { extern u32 kh1_cmd_natjcmap; kh1_cmd_natjcmap = (u32)atoi(v); } /* natra-7 */
+    else if (strcmp(line, "natjcspan") == 0) { extern int kh1_cmd_natjcspan; kh1_cmd_natjcspan = atoi(v); } /* natra-6 */
+    else if (strcmp(line, "natjcown") == 0) { extern int kh1_cmd_natjcown; kh1_cmd_natjcown = atoi(v); } /* natra-5 */
+    else if (strcmp(line, "natjcrid") == 0) { extern int kh1_cmd_natjcrid; kh1_cmd_natjcrid = atoi(v); } /* natra-4 */
     else if (strcmp(line, "natvbjcap") == 0) { extern u32 kh1_cmd_natvbjcap; kh1_cmd_natvbjcap = (u32)strtoul(v, 0, 0); } /* natra */
     else if (strcmp(line, "natvbrebmax") == 0) { extern u32 kh1_cmd_natvbrebmax; kh1_cmd_natvbrebmax = (u32)strtoul(v, 0, 0); } /* #233 */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
@@ -583,6 +628,74 @@ void kh1_keys_gs_log_window(int part) {
                 vlog("kh1-vita: natvbjcap=%u: joins refused for the draw's size: %u kept lists not materialized, %u "
                      "move-backs\n", kh1_cmd_natvbjcap, kh1_cmd_natvbjcap_n[0] - j0[0], kh1_cmd_natvbjcap_n[1] - j0[1]);
                 memcpy(j0, kh1_cmd_natvbjcap_n, sizeof j0);
+            }
+            { /* natra-9 (atfree, cmdbuf.c; natmap.c's vertex alphas) */
+                extern int kh1_cmd_atfree;
+                extern u32 kh1_cmd_atfree_n[10], kh1_natmap_va_n[3];
+                static u32 f0[10], v0[3];
+                const u32 *f = kh1_cmd_atfree_n;
+                vlog("kh1-vita: natra-9: atfree=%d: %u map draws with no discard (%u indices) of %u asked; not: vertex range "
+                     "%u, texture %u, palette %u, colour scale %u, the test can fail %u; check mode %u compared, %u "
+                     "differing; natmap's vertex alphas: %u batches noted, %u over another's slot, %u lookups not "
+                     "known\n", kh1_cmd_atfree,
+                     f[0] - f0[0], f[1] - f0[1], f[2] - f0[2], f[3] - f0[3], f[4] - f0[4], f[5] - f0[5], f[6] - f0[6],
+                     f[7] - f0[7], f[8] - f0[8], f[9] - f0[9], kh1_natmap_va_n[0] - v0[0], kh1_natmap_va_n[1] - v0[1],
+                     kh1_natmap_va_n[2] - v0[2]);
+                memcpy(f0, kh1_cmd_atfree_n, sizeof f0);
+                memcpy(v0, kh1_natmap_va_n, sizeof v0);
+            }
+            { /* natra-10 (atfree on the GS path, cmdbuf.c atf_gs_frame) */
+                extern u32 kh1_cmd_atfree_gs[8];
+                static u32 g0[8];
+                const u32 *g = kh1_cmd_atfree_gs;
+                vlog("kh1-vita: natra-10: atfree's GS path: %u draw commands with no discard (%u vertices) of %u asked; "
+                     "not: texture %u, the test can fail %u, no record %u; check mode %u texel ranges read again, %u "
+                     "differing\n", g[1] - g0[1], g[2] - g0[2], g[0] - g0[0], g[3] - g0[3], g[4] - g0[4], g[5] - g0[5],
+                     g[6] - g0[6], g[7] - g0[7]);
+                memcpy(g0, kh1_cmd_atfree_gs, sizeof g0);
+            }
+            { /* natra-11 (atorder, cmdbuf.c) */
+                extern int kh1_cmd_atorder;
+                extern u32 kh1_cmd_atorder_n[7];
+                static u32 o0[7];
+                const u32 *o = kh1_cmd_atorder_n;
+                vlog("kh1-vita: natra-11: atorder=%d: %u stretches of map draws with no-discard draws moved up, %u moved "
+                     "(%u map draws in them, %u with no discard); %u stretches with both kinds and none moved, %u map "
+                     "draws ending a stretch, %u held back by a transfer into their slot\n", kh1_cmd_atorder,
+                     o[0] - o0[0], o[1] - o0[1], o[2] - o0[2], o[3] - o0[3], o[4] - o0[4], o[5] - o0[5], o[6] - o0[6]);
+                memcpy(o0, kh1_cmd_atorder_n, sizeof o0);
+            }
+            { /* natra-6 (natjcspan, cmdbuf.c) */
+                extern int kh1_cmd_natjcspan;
+                extern u32 kh1_cmd_jcspan_n[2];
+                static u32 s0[2];
+                vlog("kh1-vita: natra-6: natjcspan=%d: %u natjc chunks made, %u of them cut by the span or the size\n",
+                     kh1_cmd_natjcspan, kh1_cmd_jcspan_n[0] - s0[0], kh1_cmd_jcspan_n[1] - s0[1]);
+                memcpy(s0, kh1_cmd_jcspan_n, sizeof s0);
+            }
+            { /* natra-5 (natjcown, cmdbuf.c; natmapbm, natmap.c) */
+                extern int kh1_cmd_natjcown, kh1_natmap_bm;
+                extern u32 kh1_cmd_jcown_n[3], kh1_natmap_bm_n[4];
+                static u32 o0[3], b0[4];
+                vlog("kh1-vita: natra-5: natjcown=%d: %u natjc chunks, %u drawn the plain way (%u runs); natmapbm=%d: %u "
+                     "cells from their kept plane tests, %u outcomes kept; check mode: %u compared, %u differ\n",
+                     kh1_cmd_natjcown, kh1_cmd_jcown_n[0] - o0[0], kh1_cmd_jcown_n[1] - o0[1], kh1_cmd_jcown_n[2] - o0[2],
+                     kh1_natmap_bm, kh1_natmap_bm_n[0] - b0[0], kh1_natmap_bm_n[1] - b0[1], kh1_natmap_bm_n[2] - b0[2],
+                     kh1_natmap_bm_n[3] - b0[3]);
+                memcpy(o0, kh1_cmd_jcown_n, sizeof o0);
+                memcpy(b0, kh1_natmap_bm_n, sizeof b0);
+            }
+            { /* natra-4 (natjcrid, cmdbuf.c; natmap.c's run ids) */
+                extern int kh1_cmd_natjcrid;
+                extern u32 kh1_cmd_jcrid_n[4], kh1_natmap_rid_n[3];
+                static u32 q0[4], m0[3];
+                vlog("kh1-vita: natjcrid=%d: %u map runs found by their id, %u ids kept; check mode: %u compared, %u "
+                     "differ; natmap's run ids: %u seen before, %u new, %u not given (table full)\n", kh1_cmd_natjcrid,
+                     kh1_cmd_jcrid_n[0] - q0[0], kh1_cmd_jcrid_n[1] - q0[1], kh1_cmd_jcrid_n[2] - q0[2],
+                     kh1_cmd_jcrid_n[3] - q0[3], kh1_natmap_rid_n[0] - m0[0], kh1_natmap_rid_n[1] - m0[1],
+                     kh1_natmap_rid_n[2] - m0[2]);
+                memcpy(q0, kh1_cmd_jcrid_n, sizeof q0);
+                memcpy(m0, kh1_natmap_rid_n, sizeof m0);
             }
             rb0 = kh1_cmd_natvb_reb;
             ri0 = kh1_cmd_natvb_reb_idx;
@@ -788,6 +901,20 @@ void kh1_keys_gs_log_window(int part) {
                  kh1_cmd_shcopy, kh1_cmd_shcopy_n - sc0, kh1_cmd_shcopy_frames - sf0, n ? wl : " none",
                  kh1_cmd_shcopy_one, kh1_cmd_shcopy_slots - ss0, kh1_cmd_shcopy_capmax);
             kh1_cmd_shcopy_capmax = 0;
+            { /* 2026-12-08 (cmdbuf.h grabjoin): the cloak's grabs seen, dropped (2: would be), frames, most in a frame */
+                static u32 gs0, gn0, gf0;
+                static u32 gc0;
+                vlog("kh1-vita: grabjoin=%d: %u screen grabs into the slot, %u joined (%s) in %u frames, at most %u in a frame; "
+                     "grabcanvas=%d: %u draws read the canvas's columns\n",
+                     kh1_cmd_grabjoin, kh1_cmd_grabjoin_seen - gs0, kh1_cmd_grabjoin_n - gn0,
+                     kh1_cmd_grabjoin == 1 ? "dropped" : "counted only", kh1_cmd_grabjoin_frames - gf0, kh1_cmd_grabjoin_max,
+                     kh1_cmd_grabcanvas, kh1_cmd_grabcanvas_n - gc0);
+                gc0 = kh1_cmd_grabcanvas_n;
+                kh1_cmd_grabjoin_max = 0;
+                gs0 = kh1_cmd_grabjoin_seen;
+                gn0 = kh1_cmd_grabjoin_n;
+                gf0 = kh1_cmd_grabjoin_frames;
+            }
             sc0 = kh1_cmd_shcopy_n;
             sf0 = kh1_cmd_shcopy_frames;
             ss0 = kh1_cmd_shcopy_slots;
@@ -1113,6 +1240,15 @@ void kh1_keys_gs_log_window(int part) {
                 mn0 = kh1_pipes_mfr_n;
                 mu0 = kh1_pipes_mfr_us;
             }
+            { /* natra-3: their recording by part (pipes.c kh1_pipes_mfn_us, as the "recording's native draws" line) */
+                extern volatile u32 kh1_pipes_mfn_us[7];
+                static u32 f0[7];
+                u32 d[7], j;
+                for (j = 0; j < 7; j++) d[j] = kh1_pipes_mfn_us[j] - f0[j], f0[j] = kh1_pipes_mfn_us[j];
+                vlog("kh1-vita: natra: the map form's ops by part: %u ms the matrices' fold, %u natjc's lookup (the listing in other ops), %u "
+                     "the draws' joins, %u the batcher and new commands, %u the matrices into the ring, %u the rest\n", d[0] / 1000, d[1] / 1000, d[4] / 1000, d[5] / 1000, d[6] / 1000,
+                     (d[2] + d[3]) / 1000);
+            }
         }
         break;
     case 20:
@@ -1190,6 +1326,31 @@ void kh1_keys_gs_log_window(int part) {
                  kh1_dma_raclut, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[12], r[13],
                  r[11] >> 16, r[11] & 0xFFFF);
             memcpy(r0, kh1_dma_rac_n, sizeof r0);
+        }
+        { /* 2026-12-07 (natra-nmap, nmat=, pipes.c nmapmat.h / dmawalk.c): the map materials' kept page answers */
+            extern int kh1_pipes_nmat;
+            extern u32 kh1_pipes_nm_n[8], kh1_dma_nmat_n[4];
+            static u32 t0[8], c0[4];
+            u32 t[8], c[4], i;
+            for (i = 0; i < 8; i++) t[i] = kh1_pipes_nm_n[i] - t0[i];
+            for (i = 0; i < 4; i++) c[i] = kh1_dma_nmat_n[i] - c0[i];
+            vlog("kh1-vita: nmat=%d: map lookups given their material's page answer %u, answers kept %u, scanned again "
+                 "(pages moved) %u, another TEX0 %u, not keepable %u; CLUT pages checked by their groups %u, in full %u; "
+                 "check mode: %u + %u compared, %u + %u differ\n", kh1_pipes_nmat, t[0], t[1], t[3], t[2], t[4], c[0],
+                 c[1], t[5], c[2], t[6], c[3]);
+            { /* 2026-12-08 (natra-nmap2, gsregs_nmap.h): the GS model's side of the map's groups */
+                extern u32 kh1_gs_nm_n[9];
+                static u32 g0[9];
+                u32 g[9];
+                for (i = 0; i < 9; i++) g[i] = kh1_gs_nm_n[i] - g0[i];
+                vlog("kh1-vita: nmat=%d (GS side): rescans with the same answer %u; TEX0_2 / CLAMP_2 set with no dispatch "
+                     "%u (%u the GS way); draw records given by the material %u, found or made from its key %u, with a "
+                     "key built %u; render-target scans left out %u, made %u; check mode: %u compared, %u differ\n",
+                     kh1_pipes_nmat, t[7], g[0], g[1], g[2], g[3], g[8], g[4], g[5], g[6], g[7]);
+                memcpy(g0, kh1_gs_nm_n, sizeof g0);
+            }
+            memcpy(t0, kh1_pipes_nm_n, sizeof t0);
+            memcpy(c0, kh1_dma_nmat_n, sizeof c0);
         }
         { /* 2026-11-27 (dmawalk.c w_nmap): its records' time by kind, 1 op in 8 timed */
             extern u32 kh1_dma_nm_us[3][4];

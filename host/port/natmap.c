@@ -10,6 +10,7 @@ void *memset(void *, int, __SIZE_TYPE__);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
 int memcmp(const void *, const void *, __SIZE_TYPE__);
 void *malloc(__SIZE_TYPE__);
+void *calloc(__SIZE_TYPE__, __SIZE_TYPE__);
 #include "platform/vu1.h" /* (kh1_vu1_clock) */
 
 #define NM_VU_QW 1024u
@@ -373,11 +374,110 @@ u32 kh1_natmap_reserve(u32 arena_bytes) {
     u32 r = kh1_natmap_reserve_mb << 20;
     return kh1_natmap >= 2 && r && arena_bytes > 2 * r ? r : 0;
 }
+/* 2026-12-03 (natra-4, docs/native-renderer-a.md "natjc by the run's id"; config natjcrid=, cmdbuf.c): each map draw's
+ * run (the list of the room's stubs it draws, in order) gets an id, exact while the room's stubs are (they are only
+ * appended between two gpu_reset): id | epoch << 16, 0 when the table or its arena is full.  vu1.c writes it into the
+ * payload's header (kh1_vu1_map_rid), and the GPU thread's natjc finds the run's kept list by it */
+extern int kh1_cmd_natjcrid __attribute__((weak));
+#define RID_SLOTS 16384u
+#define RID_ARENA (1u << 18)
+static struct { u32 h, at, n, id; } *rid_tab;
+static u32 *rid_ids, rid_used, rid_next, rid_epoch = 1;
+u32 kh1_natmap_rid_n[3]; /* runs given an id: seen before, new; none (table full) */
+static void rid_reset(void) {
+    rid_epoch = (rid_epoch + 1) & 0xFFFF;
+    if (!rid_epoch) rid_epoch = 1;
+    rid_used = rid_next = 0;
+    if (rid_tab) memset(rid_tab, 0, RID_SLOTS * sizeof *rid_tab);
+}
+static u32 nm_rid(const u32 (*const *sp)[4], u32 n) {
+    static u32 ix[1024];
+    u32 i, h = 0x811C9DC5u ^ n, k;
+    if (!&kh1_cmd_natjcrid || !kh1_cmd_natjcrid || !n || n > 1024) return 0;
+    if (!rid_tab) {
+        rid_tab = malloc(RID_SLOTS * sizeof *rid_tab);
+        rid_ids = (u32 *)malloc(RID_ARENA * 4);
+        if (!rid_tab || !rid_ids) return 0;
+        memset(rid_tab, 0, RID_SLOTS * sizeof *rid_tab);
+    }
+    for (i = 0; i < n; i++) {
+        ix[i] = (u32)((const u32(*)[2][4])(const void *)sp[i] - sh_stub);
+        h = (h ^ ix[i]) * 0x01000193u;
+    }
+    h ^= h >> 15;
+    for (k = 0; k < 8; k++) {
+        u32 s2 = (h + k) & (RID_SLOTS - 1);
+        if (!rid_tab[s2].id) {
+            if (rid_next >= 0xFFFFu || rid_used + n > RID_ARENA) break;
+            rid_tab[s2].h = h;
+            rid_tab[s2].n = n;
+            rid_tab[s2].at = rid_used;
+            rid_tab[s2].id = ++rid_next;
+            memcpy(rid_ids + rid_used, ix, n * 4);
+            rid_used += n;
+            kh1_natmap_rid_n[1]++;
+            return rid_tab[s2].id | rid_epoch << 16;
+        }
+        if (rid_tab[s2].h == h && rid_tab[s2].n == n && !memcmp(rid_ids + rid_tab[s2].at, ix, n * 4)) {
+            kh1_natmap_rid_n[0]++;
+            return rid_tab[s2].id | rid_epoch << 16;
+        }
+    }
+    kh1_natmap_rid_n[2]++;
+    return 0;
+}
+/* 2026-12-07 (natra-9, platform/atfree.h; cmdbuf.c atfree): each batch's vertex alpha range, by where its vertices lie
+ * in the reserve.  gpu_cell / nf_gpu note a batch as they copy its vertices; a draw's vertices are its batch's (the
+ * stub's vertex pointer), so the batch's range holds every vertex its indices reach.  natra-10: a table with a word for
+ * every 128 bytes of the reserve (va_tab, allocated with it: 4 MiB, 128 KiB): batches are appended between two
+ * gpu_reset, so the words stay while natjc's kept lists draw them (0.0.262: natra-9's hashed table lost a batch in six to
+ * slot collisions, and a chunk with one lost run was refused); a word holds the range and the batch's offset / 32 mod 4
+ * (two short batches in 128 bytes: the second takes the word, the first reads as not known).  Read by the GPU thread's
+ * recording (kh1_natmap_valpha) after the payloads that draw the batch are put */
+static volatile u32 *va_tab; /* (lo | hi << 8 | (offset / 32 mod 4) << 16 | 1 << 31; 0 none) */
+static u32 va_n;             /* (its words) */
+u32 kh1_natmap_va_n[3];      /* batches noted, of them taking the word of another batch, lookups not known */
+static void va_note(const KH1GpuVert *gv, const KH1GpuVert *v, u32 nv) {
+    u32 j, lo = 255, hi = 0, o = (u32)((const u8 *)gv - kh1_natvb_mem) - sh_gpu_off, w, old;
+    if (!nv || !va_tab || o / 128 >= va_n) return;
+    for (j = 0; j < nv; j++) {
+        u32 a = v[j].rgba[3];
+        if (a < lo) lo = a;
+        if (a > hi) hi = a;
+    }
+    w = lo | hi << 8 | (o >> 5 & 3) << 16 | 0x80000000u;
+    old = va_tab[o / 128];
+    if (old && (old >> 16 & 3) != (o >> 5 & 3)) kh1_natmap_va_n[1]++;
+    va_tab[o / 128] = w;
+    kh1_natmap_va_n[0]++;
+}
+int kh1_natmap_valpha(const void *xv, u32 *vmin, u32 *vmax) {
+    u32 o, w;
+    if (!kh1_natvb_mem || !kh1_natmap_gpu.gpu_bytes || !va_tab || (const u8 *)xv < kh1_natvb_mem + sh_gpu_off ||
+        (const u8 *)xv >= kh1_natvb_mem + kh1_natvb_bytes || ((const u8 *)xv - kh1_natvb_mem) & 31)
+        return 0; /* (not the reserve's vertices: natvb3's entries, or no reserve) */
+    o = (u32)((const u8 *)xv - kh1_natvb_mem) - sh_gpu_off;
+    w = o / 128 < va_n ? va_tab[o / 128] : 0;
+    if (!w || (w >> 16 & 3) != (o >> 5 & 3)) {
+        kh1_natmap_va_n[2]++;
+        return 0;
+    }
+    *vmin = w & 0xFF;
+    *vmax = w >> 8 & 0xFF;
+    return 1;
+}
+static void bm_reset(void);
 static void gpu_reset(void) {
     u32 r = kh1_natvb_mem ? kh1_natmap_reserve(kh1_natvb_bytes) : 0, p, sz;
+    rid_reset();
+    bm_reset(); /* (natra-5: the cells' slots are the next room's) */
     sh_gpu_off = (kh1_natvb_bytes - r + 31) & ~31u;
     kh1_natmap_gpu.gpu_bytes = r ? kh1_natvb_bytes - sh_gpu_off : 0;
     kh1_natmap_gpu.gpu_used = 0;
+    if (r && !va_tab) { /* (natra-10: atfree's vertex alphas, a word a 128 bytes; once: the reserve's size is the run's) */
+        va_tab = (volatile u32 *)calloc(kh1_natmap_gpu.gpu_bytes / 128 + 1, 4);
+        if (va_tab) va_n = kh1_natmap_gpu.gpu_bytes / 128 + 1;
+    }
     sh_nstub = 0;
     sz = kh1_natvb_bytes / KH1_NATVB_PAGES;
     if (r && sz) /* (natjc: lists made over these pages are not the same memory any more) */
@@ -419,6 +519,7 @@ static int gpu_cell(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, u3
             tv[j].pad[1] = 0;
         }
         memcpy(gv, tv, bt->nv * 32); /* (one store pass into GPU memory) */
+        va_note(gv, tv, bt->nv); /* (natra-9: atfree's vertex alphas) */
         for (j = 0; j < nc; j++) ix[j] = c->idx[bt->t0[0] + j];
         for (j = 0; j < nd; j++) ix[nc + j] = c->idx[bt->t0[1] + j];
         memcpy(kh1_natvb_mem + off + bt->nv * 32, ix, (nc + nd) * 2);
@@ -1106,7 +1207,9 @@ hand:
                 path1(ctx, m);
                 if (tm) kh1_natmap_ph[13] += (sh_clock() - t1) * 8;
                 MAP_TM(tm);
+                kh1_vu1_map_rid = nm_rid(dr_sp, m);
                 sh_last_seq = kh1_vu1_map_draw(dr_sp, dr_tw, m, f);
+                kh1_vu1_map_rid = 0;
                 MAP_TM(0);
                 if (tm) kh1_natmap_ph[10] += (sh_clock() - t1) * 8;
             }
@@ -1357,7 +1460,9 @@ static void m23_run_flush(void) {
     if (tm) kh1_natmap_ph[13] += (sh_clock() - t1) * 8;
     kh1_vu1_map_sc(m23_sc, m23_sck, kh1_natmap_sc);
     MAP_TM(tm);
+    kh1_vu1_map_rid = nm_rid(sp, m23_n);
     sh_last_seq = kh1_vu1_map23_draw(sp, m23_tw, m23_n);
+    kh1_vu1_map_rid = 0;
     MAP_TM(0);
     if (tm) kh1_natmap_ph[12] += (sh_clock() - t1) * 8;
     kh1_vu1_grid_kind = (int)k;
@@ -1445,6 +1550,22 @@ static u32 m23_cell_get(const u32 *data, u32 qwc, int kind, const f32 *sc) {
     }
     return h;
 }
+/* 2026-12-04 (natra-5, docs/native-renderer-a.md "The plane tests kept"; config natmapbm=, host KH1_HOST_NATMAPBM; 1
+ * the default, 0 off, 2 the check mode): a P2 / P3 cell's plane tests (its box, else each batch's box, vertices and the
+ * far plane: the phases' "bounds", ~76 ms a window of the game thread at the island's horizon on 0.0.256) are a
+ * function of the cell's room data and of what the tests read (vu1.c kh1_vu1_map23_tgen: the matrices and rows, compared
+ * bit for bit, taken once a chain).  While that number stands the outcome is kept by the cell: inside, drawn whole by
+ * C5, or every batch passing (none cut); a cut cell or one walked is tested each time.  The check mode tests every cell
+ * and compares the kept outcome.  Counted: [0] cells from their kept outcome, [1] outcomes kept, [2] compared, [3] differ */
+int kh1_natmap_bm = 1;
+u32 kh1_natmap_bm_n[4];
+static u32 bm_gen[SH_CELLS], bm_g;
+static u8 bm_res[SH_CELLS];
+static u16 bm_nc5[SH_CELLS];
+static int bm_have;
+static void bm_reset(void) { memset(bm_gen, 0, sizeof bm_gen); }
+#pragma weak kh1_vu1_map23_tgen
+u32 kh1_vu1_map23_tgen(void);
 int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, void *ctx,
                       void (*direct)(void *ctx, const u32 *q, u32 n), void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl,
                       u32 *nb, u32 *nd) {
@@ -1500,6 +1621,28 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     if (h == ~0u || sh_tab[h].state != 1 || !sh_tab[h].nstub) goto walk;
     if (sck && sh_tab[h].sgn) { st->scsign++; goto walk; } /* (#153: its colours under this scale not the shader's) */
     ncut = 0;
+    { /* (natra-5, natmapbm: the plane tests' outcome kept by the cell while what they read stands) */
+        u32 bg = 0, c5b0 = kh1_natmap_c5_batches, c5c0 = kh1_natmap_c5_cells;
+        u8 res = 1;
+        int hit = 0;
+        if (kh1_natmap_bm) {
+            if (first || !bm_have) {
+                bm_g = kh1_vu1_map23_tgen ? kh1_vu1_map23_tgen() : 0;
+                bm_have = 1;
+            }
+            bg = bm_g;
+        }
+        if (bg && bm_gen[h] == bg && kh1_natmap_bm == 1) {
+            hit = 1;
+            kh1_natmap_bm_n[0]++;
+            if (bm_res[h] == 2) kh1_natmap_c5_cells++;
+            else if (bm_res[h] == 3) {
+                kh1_natmap_c5_batches += bm_nc5[h];
+                st->bybatch23++;
+                if (tm) kh1_natmap_ph[8] += 4;
+            }
+        }
+        if (!hit) {
     if (!kh1_vu1_map23_box_in(sh_tab[h].box) &&
         !(kh1_natmap_c5 && kh1_vu1_map23_far_ok(sh_tab[h].box, 0, 0) && (kh1_natmap_c5_cells++, 1))) {
         /* the cell's bounds cross a plane: each batch's own (natgrid tests by batch); C5: unless none of it is past the
@@ -1519,8 +1662,22 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
             ncut++;
         }
         if (b < sh_tab[h].nstub) goto walk;
+        res = ncut ? 0 : 3;
         if (!ncut) st->bybatch23++;
         if (tm) kh1_natmap_ph[8] += 4;
+    }
+            if (res == 1 && kh1_natmap_c5_cells != c5c0) res = 2;
+            if (bg && res) {
+                if (kh1_natmap_bm == 2 && bm_gen[h] == bg) { /* (check mode: the kept outcome against this one) */
+                    kh1_natmap_bm_n[2]++;
+                    kh1_natmap_bm_n[3] += bm_res[h] != res || (res == 3 && bm_nc5[h] != kh1_natmap_c5_batches - c5b0);
+                }
+                bm_gen[h] = bg;
+                bm_res[h] = res;
+                bm_nc5[h] = (u16)(kh1_natmap_c5_batches - c5b0);
+                kh1_natmap_bm_n[1]++;
+            }
+        }
     }
     if (tm) {
         u32 t1 = sh_clock();
@@ -1733,6 +1890,7 @@ static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int 
             }
         }
         memcpy(gv, tv, bt->nv * 32);
+        va_note(gv, tv, bt->nv); /* (natra-9: atfree's vertex alphas) */
         if (bv && b < NF_BATCHES) { /* (#290: the far-plane test's copy) */
             if (!nf_xyz) nf_xyz = (f32(*)[3])malloc(NF_VERTS * sizeof *nf_xyz);
             if (nf_xyz && nf_nvert + bt->nv <= NF_VERTS) {
@@ -2103,7 +2261,9 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
         int dir = i < nf_tab[k].nitem && nf_item[k][i].p;
         if ((i == nf_tab[k].nitem || dir || nrun == 1024) && nrun) { /* the batches so far: their MSCNTs' marks, one payload */
             path1(ctx, nrun);
+            if (prog != 4) kh1_vu1_map_rid = nm_rid(run, nrun);
             seq = prog == 4 ? kh1_vu1_far_draw(run, nrun, f) : kh1_vu1_map23_draw(run, rtw, nrun);
+            kh1_vu1_map_rid = 0;
             if (seq) sh_last_seq = seq;
             st->batches += nrun;
             st->runs++;

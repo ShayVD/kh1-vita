@@ -89,6 +89,7 @@ __attribute__((weak)) volatile u32 kh1_natvb_done;
 __attribute__((weak)) volatile u32 kh1_natvb_page_epoch[KH1_NATVB_PAGES];
 int kh1_vu1_map_ready(f32 *sc, u32 *f) { (void)sc; (void)f; none("kh1_vu1_map_ready"); return 0; }
 int kh1_vu1_map_box_side(const f32 *box) { (void)box; none("kh1_vu1_map_box_side"); return 0; }
+u32 kh1_vu1_map_rid; /* (natra-4: natmap.c sets it around its draws) */
 void kh1_vu1_map_set_tw(u32 tw) { (void)tw; none("kh1_vu1_map_set_tw"); }
 u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
     (void)stub; (void)tw; (void)n; (void)f;

@@ -190,6 +190,8 @@ void kh1_vu1_b_paid(void);
 int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw);
 /* (2026-11-19, natobjpack) a part's next bone group: its payload handed over as obj_draw's is, the VU state left alone */
 void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub);
+/* natrb-12 (natobj.c rbpay): the room the next obj_draw / obj_more payload goes in; built there, it is not copied */
+u32 (*kh1_vu1_obj_room(void))[4];
 /* 2026-11-20 (natobjf, natobj.c no_cb_f): the colour block's row 3 y that makes shadergen.c's lit variant take its F
  * from row 3 x: no colour block of the game's holds it (a colour is a byte's scale; a negative light colour is small) */
 #define KH1_NATOBJ_FMARK (-4096.0f)

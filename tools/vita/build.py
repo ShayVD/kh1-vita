@@ -18,6 +18,9 @@ linker script places (defs_host.c) and the functions.tsv aliases (aliases.ld).
 the host build does): it is build output for your own Vita, never to be shared or committed.
 The game's disc image is not in it; the Vita reads it from ux0:data/kh1/ (host/vita/main.c).
 
+For custom launcher art, put icon0.png, bg.png, startup.png, pic0.png and template.xml in
+runtime/vita-art/. The images must be 8-bit indexed PNGs at the Vita's dimensions.
+
 What runs and what does not: docs/vita-build.md.
 """
 import argparse
@@ -26,12 +29,14 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tools", "host"))
 import census  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "third_party", "vita-port-kit", "vita", "tools"))
 import vpk_pack  # noqa: E402
+import livearea_png  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import returncheck  # noqa: E402
 
@@ -347,12 +352,34 @@ def code_gap(b, elf):
     return None
 
 
+def package_art(out):
+    """Use the local Vita artwork when installed, otherwise generate the default LiveArea."""
+    folder = Path(ROOT) / "runtime" / "vita-art"
+    if not folder.exists():
+        return list(vpk_pack.placeholder_livearea(os.path.join(out, "sce_sys")))
+
+    paths = {**livearea_png.IN_VPK, "pic0.png": "sce_sys/pic0.png",
+             "template.xml": "sce_sys/livearea/contents/template.xml"}
+    sizes = {**livearea_png.SIZES, "pic0.png": (960, 544)}
+    art = []
+    for name, destination in paths.items():
+        source = folder / name
+        if not source.is_file():
+            raise vpk_pack.PackError(f"missing local Vita artwork: {source}")
+        if name in sizes:
+            error = livearea_png.check_png_bytes(source.read_bytes(), sizes[name], str(source))
+            if error:
+                raise vpk_pack.PackError(error)
+        art.append((str(source), destination))
+    return art
+
+
 def package(b, out, elf):
     """The VPK: vita-port-kit's vita/tools/vpk_pack.py (the process-parameter check, vita-elf-create, make-fself,
-    mksfoex with ATTRIBUTE2=12, pack-vpk) with its plain placeholder art; the work files stay in out/."""
+    mksfoex with ATTRIBUTE2=12, pack-vpk); the work files stay in out/."""
     vpk = os.path.join(out, "kh1-decomp.vpk")
     try:
-        art = list(vpk_pack.placeholder_livearea(os.path.join(out, "sce_sys")))
+        art = package_art(out)
         if os.environ.get("KH1_DEEP_PROFILE") == "1":
             cpu_build = os.environ["KH1_LIBPERF_BUILD"]
             gpu_build = os.environ["KH1_GPUPROF_BUILD"]

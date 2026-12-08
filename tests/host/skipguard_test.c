@@ -32,6 +32,7 @@ void func_001caae0(void) { resets++; }
 static unsigned long frame;
 unsigned long kh1_host_frame(void) { return frame; }
 int kh1_movie_skip(void) { return 0; }
+int kh1_movie_skippable(void) { return 0; } /* the cutscene pause menu (2026-12-03) */
 static s32 name_closed = 1;
 s32 func_0024d490(void) { return name_closed; }
 unsigned int kh1_host_cd_reads; /* the ports' main.c */

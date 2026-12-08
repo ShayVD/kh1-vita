@@ -24,7 +24,11 @@
  *                             default: with NEON (natdraw.c kh1_nat_fold); 2 both, compared, the scalar form's kept
  *       natp23=0              0.0.27: P2 / P3 (the fogged map strips and the cells' translucent layer: water, glass) back on
  *                             their VU1 programs; 1 (the default) hands them over as P0's payload with F per vertex
- *       natp5=0 .. natp16=0   natp-rest: P5, P6, P7, P8 or P16 back on its VU1 program (vu1_draw_rest.h; all on by default)
+ *       natp5=0 .. natp20=0   natp-rest: P5, P6, P7, P8, P16, P19 or P20 back on its VU1 program (vu1_draw_rest.h; all on by
+ *                             default; P19 / P20: the Stealth Sneak fight's see-through parts, 2026-12-08)
+ *       cloakalpha=0          2026-12-08 (docs/gs-clut-readback.md "The cloak's look"): P19 / P20's colour as the program
+ *                             writes it: the parts read the slot grab's alpha (a GPU target's 255 for 0x80) as ~2.0 and
+ *                             draw it twice over, white; 1, the default: their alpha x 128 / 255, the PS2's look
  *       natp1=0               0.0.38: P1 (renderer A's float-STQ draws: the projected-shadow receivers) back on its
  *                             VU1 program; 1 (the default) hands it over as P0's payload
  *       natp23clip=0          0.0.39: a P2 / P3 batch crossing the VU's z planes back on the program; 1 (the default)
@@ -284,9 +288,11 @@ int kh1_keys_vu(char *line, char *v) {
     else if (strcmp(line, "natvb13b5") == 0) kh1_vu1_natvb13b5 = atoi(v) ? 1 : 0; /* 2026-11-12 */
     else if (strcmp(line, "natp0near") == 0) kh1_vu1_nd0_near = atoi(v); /* 2026-11-10 */
     else if (strcmp(line, "natp12") == 0) kh1_vu1_draw_p12 = atoi(v); /* 0.0.34 */
+    else if (strcmp(line, "cloakalpha") == 0) kh1_vu1_cloakalpha = atoi(v); /* 2026-12-08: vu1.h */
     else if (strcmp(line, "natp14") == 0) kh1_vu1_draw_p14 = atoi(v); /* 2026-11-10 */
     else if (strncmp(line, "natp", 4) == 0 && (atoi(line + 4) == 5 || atoi(line + 4) == 6 || atoi(line + 4) == 7 ||
-                                               atoi(line + 4) == 8 || atoi(line + 4) == 16)) { /* natp-rest: vu1_draw_rest.h */
+                                               atoi(line + 4) == 8 || atoi(line + 4) == 16 || atoi(line + 4) == 19 ||
+                                               atoi(line + 4) == 20)) { /* natp-rest: vu1_draw_rest.h (19, 20: 2026-12-08) */
         int n = atoi(line + 4);
         kh1_vu1_draw_rest = atoi(v) ? kh1_vu1_draw_rest | 1 << n : kh1_vu1_draw_rest & ~(1 << n);
     }

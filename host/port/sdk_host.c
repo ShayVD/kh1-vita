@@ -24,20 +24,40 @@ float asinf(float);
  * acosf / asinf as the EE ran them.  Out of [-1, 1] (or a NaN's bits, which the EE's FPU reads as a large number) they
  * return (x - x) / (x - x), a 0 / 0, which the EE's FPU makes +FLT_MAX (sign of 0 ^ 0); in range they are the libm's
  * (the same fdlibm code) */
+unsigned int kh1_nan_kept[32]; /* (include/platform/math.h PlatKeepf: the camera yaw's stores that would have been NaN) */
 u32 kh1_ee_math_n[2]; /* acosf, asinf calls out of [-1, 1] (the watchdog's eemath line) */
 int kh1_ee_math = 1;   /* config eemath=, host KH1_HOST_EEMATH; 0: the libm's NaN, as before */
+/* 2026-12-07 (docs/black-after-scenes.md "Deep Jungle, 0.0.259"): who calls out of range, and with what: a NaN
+ * argument (a NaN made before the call) or a finite one past 1 (the call's own 0 / 0).  The first 8 callers by
+ * return address, each with its counts; the watchdog's eemath line prints them (address - the log's code base + the
+ * ELF's link address, then addr2line) */
+u32 kh1_ee_math_nan[2]; /* of kh1_ee_math_n: NaN arguments */
+struct kh1_ee_caller { const void *ra; u32 fn, n, nan; } kh1_ee_callers[8];
+static void ee_note(int fn, u32 w, const void *ra) {
+    int i, nan = (w & 0x7F800000u) == 0x7F800000u && (w & 0x7FFFFFu);
+    kh1_ee_math_n[fn]++; /* (counted with eemath=0 too) */
+    if (nan) kh1_ee_math_nan[fn]++;
+    for (i = 0; i < 8; i++)
+        if (!kh1_ee_callers[i].ra || (kh1_ee_callers[i].ra == ra && kh1_ee_callers[i].fn == (u32)fn)) {
+            kh1_ee_callers[i].ra = ra;
+            kh1_ee_callers[i].fn = (u32)fn;
+            kh1_ee_callers[i].n++;
+            if (nan) kh1_ee_callers[i].nan++;
+            return;
+        }
+}
 float kh1_ee_acosf(float x) {
     u32 w;
     __builtin_memcpy(&w, &x, 4);
     if ((w & 0x7FFFFFFFu) <= 0x3F800000u) return acosf(x);
-    kh1_ee_math_n[0]++; /* (counted with eemath=0 too) */
+    ee_note(0, w, __builtin_return_address(0));
     return kh1_ee_math ? 3.40282347e38f : acosf(x);
 }
 float kh1_ee_asinf(float x) {
     u32 w;
     __builtin_memcpy(&w, &x, 4);
     if ((w & 0x7FFFFFFFu) <= 0x3F800000u) return asinf(x);
-    kh1_ee_math_n[1]++; /* (counted with eemath=0 too) */
+    ee_note(1, w, __builtin_return_address(0));
     return kh1_ee_math ? 3.40282347e38f : asinf(x);
 }
 #ifndef KH1_VITA
@@ -50,6 +70,14 @@ __attribute__((constructor)) static void ee_math_env(void) {
 __attribute__((destructor)) static void ee_math_report(void) {
     printf("kh1-host: eemath=%d: %u acosf and %u asinf calls out of [-1, 1] answered +FLT_MAX (the EE's 0 / 0)\n",
            kh1_ee_math, kh1_ee_math_n[0], kh1_ee_math_n[1]);
+    {
+        unsigned i, n = 0;
+        for (i = 0; i < 32; i++) n += kh1_nan_kept[i];
+        printf("kh1-host: nankeep: %u camera yaw stores kept from a NaN", n);
+        for (i = 0; i < 32; i++)
+            if (kh1_nan_kept[i]) printf(" #%u:%u", i, kh1_nan_kept[i]);
+        printf("\n");
+    }
 }
 #endif
 

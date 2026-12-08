@@ -111,12 +111,21 @@ static int tick_thread(SceSize args, void *argp) {
     return 0;
 }
 
+/* 2026-12-03: the cutscene pause menu (menu.c) holds the game's sound: the mixer stops taking ticks, so the tick
+ * thread, which runs at most SND_AHEAD ticks ahead of it (host/port/snd.c), stops too and nothing is made up after;
+ * the output plays silence meanwhile */
+volatile int kh1_vita_snd_hold;
+
 static int mix_thread(SceSize args, void *argp) {
     static s16 buf[200 * 2] __attribute__((aligned(64)));
     (void)args;
     (void)argp;
     for (;;) {
         u32 level = vpk_audio_ring_level(&ring), t0, n;
+        if (kh1_vita_snd_hold) {
+            sceKernelDelayThread(5000);
+            continue;
+        }
         if (level > RING - 200 || level >= LEAD) {
             SceUInt timeout = 20000;
             sceKernelWaitSema(room, 1, &timeout);
@@ -140,7 +149,7 @@ static int mix_thread(SceSize args, void *argp) {
  * not fill it, silence played in the gap */
 static void out_pulled(void *user, int got, const VpkAudioRing *r) {
     (void)user;
-    if (got < AUDIO_GRAIN) kh1_vita_snd_under++;
+    if (got < AUDIO_GRAIN && !kh1_vita_snd_hold) kh1_vita_snd_under++;
     kh1_vita_snd_queued = r->last_level;
     sceKernelSignalSema(room, 1);
     kh1_vita_snd_bufs++;
