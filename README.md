@@ -18,6 +18,22 @@ translated to C at build time from your own ELF, and the disc's sound driver run
 This repository contains code only. You need your own legally dumped copy of the game. A VPK built here
 holds bytes of your ELF, so **never share one**.
 
+## Installing on the Vita
+
+1. **Prepare the Vita.** Use a Vita with homebrew enabled (HENkaku / Ensō) and VitaShell installed. Put
+   `libshacccg.suprx` at `ur0:data/libshacccg.suprx`; the game compiles its shaders with it.
+2. **Build the VPK** from your own disc (see [Building](#building)). Release names are
+   `make vpk RELEASE=0.3.0 NAME=KH_VITA_REMIX_0.3_EN` and `... NAME=KH_VITA_REMIX_0.3_PT-BR LANG=ptbr`.
+3. **Install it.** Copy the VPK to the Vita and install it with VitaShell. The bubble is "Kingdom Hearts - VITA
+   REMIX" (title ID `KHDC00001`).
+4. **Add your disc image.** Copy your own ISO to `ux0:data/kh1/kh1.iso`. The EN VPK reads the English-patched
+   ISO (or the Japanese one); the PT-BR VPK reads the PT-BR ISO it was built from.
+5. **Configure it (optional).** No config file is needed: the defaults are the tuned settings, and the native
+   renderer paths are on. To change a setting, write `key=value` lines in `ux0:data/kh1/config.txt`. For example,
+   `wide=0` gives 4:3 and `swapox=1` swaps Circle and Cross. Most settings are also in the in-game port menu.
+6. **Play.** Saves go to `ux0:data/kh1/mc0/`; keep that folder when you update the VPK. The first runs pause
+   briefly while shaders compile and are cached.
+
 ## Renderer: vitaGL
 
 The renderer runs on [vitaGL](https://github.com/Rinnegatamante/vitaGL), through the fork
@@ -78,7 +94,7 @@ the VPK:
   PT-BR ELF (`scripts/cut_ptbr_pieces.py`) and the overlays are extracted from the ISO, so the PT-BR data is
   embedded in the VPK.
 - The port is compiled with `KH1_LANG_PTBR`: `host/port/lang.c` turns on the western-font path only for that
-  exact ELF. The SFO title is `Kingdom Hearts Vita x.y.z`.
+  exact ELF. The SFO title is `Kingdom Hearts - VITA REMIX`.
 - Packages go to `build/VPK/KH-Vita-x.y.z.vpk`, logs to `build/logs/`, a report (hashes, vitaGL commit,
   translation) to `build/reports/`. The Vita's `APP_VER` is a separate package counter, recorded in the report.
 

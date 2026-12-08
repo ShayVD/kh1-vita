@@ -99,7 +99,7 @@ def no_gummi_error(detail):
             "Gummi programs as C")
 
 
-def archive(version, log, lang, title, elf_sha, gummi="interpreter"):
+def archive(version, log, lang, title, elf_sha, gummi="interpreter", name=None):
     vpk = SOURCE / "out/vita/kh1-decomp.vpk"
     vita_elf = SOURCE / "out/vita/kh1.elf"
     if not vita_elf.is_file():
@@ -130,10 +130,13 @@ def archive(version, log, lang, title, elf_sha, gummi="interpreter"):
                                f"expected KHDC00001 {title!r}")
     folder = BUILD / "VPK"
     folder.mkdir(parents=True, exist_ok=True)
-    destination = folder / f"KH-Vita-{version}.vpk"
-    symbols = BUILD / "symbols" / version
+    # --name (make vpk NAME=...): a release package's own file name, e.g. KH_VITA_REMIX_0.3_EN; its symbols,
+    # report and log are kept under the same name so two languages of one version do not collide.
+    key = name or version
+    destination = folder / (f"{name}.vpk" if name else f"KH-Vita-{version}.vpk")
+    symbols = BUILD / "symbols" / key
     if destination.exists() or symbols.exists():
-        raise FileExistsError(f"Archive for version {version} already exists")
+        raise FileExistsError(f"Archive {destination.name} (symbols {key}) already exists")
     symbols.mkdir(parents=True)
     # Exclusive creation protects older packages from accidental overwrites.
     with destination.open("xb") as output, vpk.open("rb") as original:
@@ -168,7 +171,7 @@ def archive(version, log, lang, title, elf_sha, gummi="interpreter"):
                         "ptbr-embedded: PT-BR data pieces and overlays embedded, western-font C path; "
                         "gameplay requires testing"),
     }
-    (reports / f"{version}.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (reports / f"{key}.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"VPK ready: {destination}")
     return destination
 
@@ -176,6 +179,7 @@ def archive(version, log, lang, title, elf_sha, gummi="interpreter"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version")
+    parser.add_argument("--name", help="the package's file name without .vpk (default KH-Vita-<version>)")
     parser.add_argument("--source", type=Path, default=ROOT / "decomp")
     parser.add_argument("--iso", type=Path, help="en: the disc image to read wm.x / gb.x from at build time "
                         "(default $KH1_ISO, runtime/ux0/data/kh1/kh1.iso, out/en.iso)")
@@ -183,10 +187,16 @@ def main():
                         help="en (default): retail ELF from decomp/, English at runtime; "
                              "ptbr: PT-BR ELF and data from runtime/ux0/data/kh1/kh1.iso")
     args = parser.parse_args()
-    version = next_version(args.version)
+    if args.name and not re.fullmatch(r"[A-Za-z0-9_.-]+", args.name):
+        parser.error("--name takes letters, digits, '_', '.' and '-' only")
+    if args.name and (BUILD / "VPK" / f"{args.name}.vpk").exists():
+        parser.error(f"build/VPK/{args.name}.vpk already exists; pick another name")
+    if args.name and args.version and not re.fullmatch(r"\d+\.\d+\.\d+", args.version):
+        parser.error("Use a version like 0.3.0")
+    version = args.version if args.name and args.version else next_version(args.version)
     logs = BUILD / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    log = logs / f"{version}.log"
+    log = logs / f"{args.name or version}.log"
     sdk = Path(os.environ.get("VITASDK", Path.home() / "vitasdk"))
     deps = BUILD / "deps/vita"
     if not (sdk / "bin/arm-vita-eabi-gcc").is_file():
@@ -208,14 +218,14 @@ def main():
         if elf_sha != expected:
             parser.error(f"decomp/SLPS_251.98 is not the retail target: SHA-256 {elf_sha}, "
                          f"decomp/kh1.toml [target] pins {expected}")
-        title = "Kingdom Hearts (kh1-decomp)"
+        title = "Kingdom Hearts - VITA REMIX"
         # Before the build starts: an en VPK without wm.x / gb.x measures the Gummi scenes wrongly (#265).
         if gummi_overlays(args.iso) is None and not allow_no_gummi():
             raise SystemExit(no_gummi_error(NO_GUMMI))
     else:
         if not ISO.is_file():
             parser.error(f"The PT-BR build reads the disc image {ISO.relative_to(ROOT)}")
-        elf_sha, title = PTBR_ELF_SHA, f"Kingdom Hearts Vita {version}"
+        elf_sha, title = PTBR_ELF_SHA, "Kingdom Hearts - VITA REMIX"
     env = dict(os.environ, VITASDK=str(sdk), VITAGL=str(vgl), KH1_VITA_DEPS=str(deps),
                KH1_BUILD_VERSION=version, KH1_LANG=args.lang, KH1_TITLE=title, LC_ALL="C",
                PATH=str(sdk / "bin") + os.pathsep + os.environ.get("PATH", ""))
@@ -299,7 +309,7 @@ def main():
                     if not output.exists() or output.read_bytes() != item.read_bytes():
                         shutil.copy2(item, output)
         run([sys.executable, "-u", "-I", "tools/vita/build.py"])
-    archive(version, log, args.lang, title, elf_sha, gummi)
+    archive(version, log, args.lang, title, elf_sha, gummi, args.name)
 
 
 if __name__ == "__main__":

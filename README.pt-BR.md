@@ -79,7 +79,7 @@ VPK:
   PT-BR (`scripts/cut_ptbr_pieces.py`) e os overlays são extraídos da ISO, então os dados PT-BR ficam
   incorporados ao VPK.
 - O port é compilado com `KH1_LANG_PTBR`: `host/port/lang.c` ativa o caminho de fonte ocidental apenas para
-  esse ELF exato. O título no SFO é `Kingdom Hearts Vita x.y.z`.
+  esse ELF exato. O título no SFO é `Kingdom Hearts - VITA REMIX`.
 - Os pacotes ficam em `build/VPK/KH-Vita-x.y.z.vpk`, os logs em `build/logs/` e um relatório (hashes, commit da
   vitaGL, tradução) em `build/reports/`. O `APP_VER` do Vita é um contador de pacotes separado, registrado no
   relatório.
