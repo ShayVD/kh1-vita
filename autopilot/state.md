@@ -21,9 +21,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/ovr/",
         "tests/host/natmap_test.c",
         "docs/native-map-renderer.md",
-        "host/null/dmawalk.c"
+        "host/null/dmawalk.c",
+        "host/vita/keys/keys_natmap.c"
       ],
-      "agent": "a129478b576d5de06"
+      "agent": "a129478b576d5de06",
+      "reported": true
     },
     {
       "issue": 337,
@@ -38,19 +40,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "ad68c25627b05cfcb",
       "reported": true
-    },
-    {
-      "issue": 370,
-      "branch": "test/370-host-op-split-separate-the-frame-op-s",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-370",
-      "started_at": "2026-12-08T16:37:04Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/main.c",
-        "host/null/gsqueue.c",
-        "docs/host-container.md"
-      ],
-      "agent": "a08bb185f8dbded31"
     }
   ],
   "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13",
@@ -663,7 +652,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 85,
+    "lane": 7,
+    "branch": "batch/85",
+    "base": "84137b2e6c534677d69b5167f5a5c64986bb7768",
+    "issues": [
+      370
+    ],
+    "merges": [
+      "37b3f6ac4902c09fe8d3c3d49732d135c20b1153"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -962,3 +963,4 @@ continue.
 - 2026-12-01T23:17Z owner: 'fix conflicts and merge 375'. Merged origin/main (#374 skipguard) into develop 3e0537aa: port_selftest.sh kept both test blocks, lib763_test.c got stand-ins for kh1_host_cd_reads and func_0024d490 (#374's sceneskip.c names them); make test PASS. PR #375 merged into main (ab9e0141) after CI tools + GitGuardian passed. Linux selftest (make test-linux) still not run on it: both tries were stuck in the docker queue and stopped.
 - 2026-12-08T16:37Z vita 7+8: loop restarted by the owner. Kit fast-forwarded to Encore a3b25c63 (#158); env.sh runlock/testlock copied from the template (env-check ok); third_party/encore-docker re-vendored (testlock yield); config.worktree_setup set. Merged origin/main (#376 #377) into develop e1c2e823, make test PASS; but main's decomp pointer 3dbaea73 is on no remote or local clone (asked the owner), so MAIN keeps decomp at ed1686c2 and no VPK batch can build develop yet. #321 re-scoped to gspktrec (#377 rbtex covers objtexsend), worker dropped, branch kept. Worker worktrees had been deleted: recreated from their branches with worktree-setup, recovered #372 (Files widened to dmawalk.c for its patch), #337 (+keys_vu.c), #370.
 - 2026-12-08T18:37Z vita 7+8: #337 reported incomplete for the machine only: its break-10 ARM run waited 7200 s in the Encore docker queue behind pid 40233 (a spyro-vita docker run from worktree 279-pc-options-menu, holding the queue for 11 days, likely hung; not ours, asked the owner). #337 kept reported (no attempt) until the queue moves. decomp 3dbaea73 still not on the remote.
+- 2026-12-08T19:34Z vita 7+8: #370 gate PASS, opened batch/85; filed #378 (host recording sync on digest frames only); worktree_setup copies build/work/data (Docker cannot follow the link); #372 gate FAIL scope on keys_natmap.c (the brief sent the key there): Files widened, regating, no attempt

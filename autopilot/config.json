@@ -279,13 +279,13 @@
     "submodules": [
       "decomp"
     ],
-    "link": [
-      "build/work/data"
-    ],
     "clean": [
       "SLPS_*",
       "LIBSSL.IRX",
       "*.iso"
+    ],
+    "copy": [
+      "build/work/data"
     ]
   }
 }
