@@ -639,14 +639,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "n": 85,
     "lane": 7,
     "branch": "batch/85",
-    "base": "84137b2e6c534677d69b5167f5a5c64986bb7768",
+    "base": "7554a9160c3745311b97333079c4deb5bef95acd",
     "issues": [
-      370,
-      372
+      370
     ],
     "merges": [
-      "37b3f6ac4902c09fe8d3c3d49732d135c20b1153",
-      "a27b9410d1d0404039a72c84f56ca4bb9db10c08"
+      "9fc2f7fa534d16f3920faf06321fa5094152601c"
     ],
     "step": "open"
   },
@@ -950,3 +948,4 @@ continue.
 - 2026-12-08T18:37Z vita 7+8: #337 reported incomplete for the machine only: its break-10 ARM run waited 7200 s in the Encore docker queue behind pid 40233 (a spyro-vita docker run from worktree 279-pc-options-menu, holding the queue for 11 days, likely hung; not ours, asked the owner). #337 kept reported (no attempt) until the queue moves. decomp 3dbaea73 still not on the remote.
 - 2026-12-08T19:34Z vita 7+8: #370 gate PASS, opened batch/85; filed #378 (host recording sync on digest frames only); worktree_setup copies build/work/data (Docker cannot follow the link); #372 gate FAIL scope on keys_natmap.c (the brief sent the key there): Files widened, regating, no attempt
 - 2026-12-08T19:36Z vita 7+8: #372 gate PASS into batch/85 (#370 #372); batch 85 waits for decomp 3dbaea73 on the remote before it can build
+- 2026-12-08T22:18Z vita 7+8: origin/main moved 18 commits (natch, port menu, rbpay, v0.3 notes); merged into develop, make test PASS. Main's decomp pointer is now dc48a215, also not on the remote. #372 closed not planned: main's natch (47452619) overrides the same functions for the same job; batch 85 rebuilt with #370 alone (9fc2f7fa), branch kept.
