@@ -23,6 +23,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "ad68c25627b05cfcb",
       "reported": true
+    },
+    {
+      "issue": 321,
+      "branch": "feat/321-channel-2-take-the-gs-packet-builder-s-2",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-321",
+      "started_at": "2026-12-08T22:19:19Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/dmawalk.c",
+        "host/null/pipes.c",
+        "host/null/gsregs.c",
+        "docs/dma-vif-native.md"
+      ],
+      "agent": "a88439dc355e94417"
     }
   ],
   "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13",
@@ -949,3 +963,4 @@ continue.
 - 2026-12-08T19:34Z vita 7+8: #370 gate PASS, opened batch/85; filed #378 (host recording sync on digest frames only); worktree_setup copies build/work/data (Docker cannot follow the link); #372 gate FAIL scope on keys_natmap.c (the brief sent the key there): Files widened, regating, no attempt
 - 2026-12-08T19:36Z vita 7+8: #372 gate PASS into batch/85 (#370 #372); batch 85 waits for decomp 3dbaea73 on the remote before it can build
 - 2026-12-08T22:18Z vita 7+8: origin/main moved 18 commits (natch, port menu, rbpay, v0.3 notes); merged into develop, make test PASS. Main's decomp pointer is now dc48a215, also not on the remote. #372 closed not planned: main's natch (47452619) overrides the same functions for the same job; batch 85 rebuilt with #370 alone (9fc2f7fa), branch kept.
+- 2026-12-08T22:19Z vita 7+8: dispatched #321 attempt 2 (gspktrec only; told to check first whether main's work already covers it)
