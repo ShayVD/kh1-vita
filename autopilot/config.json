@@ -274,5 +274,18 @@
         "frames=8600"
       ]
     }
-  ]
+  ],
+  "worktree_setup": {
+    "submodules": [
+      "decomp"
+    ],
+    "link": [
+      "build/work/data"
+    ],
+    "clean": [
+      "SLPS_*",
+      "LIBSSL.IRX",
+      "*.iso"
+    ]
+  }
 }

@@ -1,13 +1,14 @@
 # tools/docker: one Docker queue per machine
 
 Several ports share one Mac and its colima VM. Two containers that each expect the whole VM halve each other's
-CPUs, and a 4-CPU VM building three games at once takes hours for what takes minutes alone. These two scripts give
-the machine one queue that every port joins.
+CPUs, and a 4-CPU VM building three games at once takes hours for what takes minutes alone. These scripts give the
+machine one queue that every port joins, on one VM.
 
 | Script | What it does |
 |---|---|
 | `run.sh ARGS...` | `docker run ARGS...`: picks the VM, adds the CPU and memory limits and `--pull never`, waits its turn, runs |
 | `queue.py CMD...` | waits its turn, then runs any command holding the queue (a script that starts containers itself) |
+| `. env.sh` | sourced: reads the settings and points `DOCKER_HOST` at the VM `run.sh` uses, for a script's own `docker build` |
 
 From spyro-vita `tools/docker/run.sh` @ 663ceeb: PR #253 (one container at a time, on the 4-CPU Rosetta VM) and
 #255 (first come, first served). Here the lock is not named after a game, and spyro's values are settings.
@@ -26,20 +27,38 @@ From spyro-vita `tools/docker/run.sh` @ 663ceeb: PR #253 (one container at a tim
 - **While waiting** it prints how many tickets are ahead and what is running:
   `encore docker queue: 1 waiting ahead; running: pid 47083 since 09:38:59 in /Users/me/Projects/spyro-vita: ...`.
 - **No waiting**: `ENCORE_DQ=0` runs straight away (a quick look inside a container, or a container that must run
-  beside another, such as a `--serve` a second container talks to). A call made inside a command that already holds
-  the queue runs straight away too (`ENCORE_DQ_HELD`), so a script wrapped in `queue.py` can start several
-  containers without waiting for itself.
+  beside another, such as a `--serve` a second container talks to); it sets `ENCORE_DQ_HELD=none` when that is
+  empty, so a script that wraps itself (below) does not wrap itself again. A call made inside a command that already
+  holds the queue runs straight away too (`ENCORE_DQ_HELD` names its lock), so a script wrapped in `queue.py` can
+  start several containers without waiting for itself. `none` names no lock: a child that sets `ENCORE_DQ=1` again
+  still queues.
 - `ENCORE_DQ_LABEL` names the job in the lock file and in what waiters print (default: the command's last
   arguments).
+- **The wait log**: with `ENCORE_DQ_WAITLOG` set to a file, a waiter appends `<pid> begin <unix time>` and
+  `<pid> end <unix time>` around each stretch of its wait spent behind another session's job (the holder's session
+  id differs from its own, or the holder cannot be read). A wait behind a job of its own session (one `ctest -j`'s
+  containers queued behind each other) is the caller's own work and is not logged. port-autopilot's gate sets it
+  for each command, so its `--timeout` counts the time a command runs and not the time it queued behind another
+  port's batch (spyro-vita #245). Nothing changes for a caller that does not set it.
+
+- **Giving a test slot up**: with `AP_YIELD` set (port-autopilot's `testlock` sets it for its command: `SLOTS:TICKET:PID:LOCK`,
+  the runlock's test slot), a waiter that has waited `ENCORE_DQ_YIELD_AFTER` seconds (default 60) behind a job that
+  is not the command's own (the holder is not a descendant of `PID`) removes the slot `PID` holds, so the
+  port's other tests and gates run while it waits. At its turn it leaves this queue, takes a slot back in runlock's
+  order with runlock's first ticket (`TICKET.PID` in `LOCK.q/`: ahead of later arrivals), then queues again with its
+  own first ticket, so it never holds this queue while it waits for a slot. Both waits go to `ENCORE_DQ_WAITLOG`.
+  `ENCORE_DQ_YIELD=0` keeps the slot. kh1-vita's `make test-linux` held the test slot 2 h behind another port's
+  container, and every gate waited on it (kb `test-lock-held-while-queued-for-docker`).
 
 Every copy of these scripts on a machine shares one protocol: the lock path, the `.q` directory beside it, the
 ticket name (`%020d-%d`, nanoseconds then PID) and its contents (the start time `ps -o lstart=` prints, or nothing).
 Games vendor different Encore commits, so a change to any of these must stay readable by the copies already out.
 
-## The VM and the limits (`run.sh`)
+## The VM and the limits (`run.sh`, `env.sh`)
 
 Settings come from the environment, else from `~/.config/encore/docker.env` (`ENCORE_DOCKER_CONFIG`): `KEY=VALUE`
-lines, one machine's choices for every port. A leading `~` is the home directory; nothing else is expanded.
+lines, one machine's choices for every port; the first line for a key wins. A leading `~` is the home directory;
+nothing else is expanded. `env.sh` holds the reading of this file and the choice of endpoint; `run.sh` sources it.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -75,8 +94,29 @@ limit that stops the container) wraps itself once instead:
 
 ```bash
 q=$root/third_party/encore/tools/docker/queue.py
-[ -n "${ENCORE_DQ_HELD:-}" ] || ENCORE_DQ_LABEL="my-game: $*" exec python3 -I "$q" "$0" "$@"
+[ -n "${ENCORE_DQ_HELD:-}" ] || [ "${ENCORE_DQ:-1}" = 0 ] || ENCORE_DQ_LABEL="my-game: $*" exec python3 -I "$q" "$0" "$@"
 ```
+
+Both tests matter: `queue.py` as first shipped (Encore PR #101) skips the queue under `ENCORE_DQ=0` without setting
+`ENCORE_DQ_HELD`, and a script guarded on that alone re-execs itself for ever.
+
+A script that also runs its own `docker build`, `docker image inspect` or `docker info` sources `env.sh` first, so
+those use the VM `run.sh` will run the container on (else an image is built on one VM and `run.sh --pull never`
+looks for it on another):
+
+```bash
+. "$root/third_party/encore/tools/docker/env.sh"
+docker image inspect my-image > /dev/null 2>&1 || docker build -t my-image tools/docker
+"$root/third_party/encore/tools/docker/run.sh" --rm -v "$PWD:$PWD" -w "$PWD" my-image make
+```
+
+Sourcing it exports the settings file's `ENCORE_*` settings the environment lacks, then sets `DOCKER_HOST` to
+`ENCORE_DOCKER_HOST`, else to the socket of the colima profile `ENCORE_COLIMA_PROFILE` when that profile is running
+(saying so when it is not), else leaves it alone. It has no `docker run` arguments, so it does not check bind
+mounts; `run.sh` does, and falls back to `DOCKER_HOST` from before the switch (kept in `_ENCORE_DOCKER_PREV_HOST`)
+when a mount is outside the profile's folders. It is
+safe under `set -euo pipefail`, ignores the sourcing script's own arguments and defines only `encore_docker_*`
+names (bash; `encore_docker_endpoint ARGS...` takes `docker run` arguments for the mount check).
 
 CI runners need neither the VM choice nor the queue: a game's workflow keeps its bare `docker run`.
 
@@ -96,15 +136,19 @@ they could before.
 - **kh1-vita**: `tools/host/docker/run.sh` wraps itself in `queue.py` as above (it runs `docker run` in the
   background under its own traps, and keeps `KH1_DOCKER_HOST`); `tools/host/docker/build.sh` likewise.
 - **atv2-vita**: `tools/decomp/harness/{build,test,run}.sh` and `tools/gsreplay/docker/run.sh` call `run.sh`
-  instead of `docker run` (or wrap themselves in `queue.py` where they build an image first).
+  instead of `docker run` (or wrap themselves in `queue.py` where they build an image first). Its own
+  `tools/docker/vm.sh` (the endpoint for its `docker build`) can source `env.sh` once it vendors a kit with it.
 - **Afterwards**, once no spyro checkout has the old `run.sh` (every worktree merged or gone), the default of
   `ENCORE_DOCKER_ALSO_LOCK` becomes empty.
 
 ## Test
 
-`tools/test/docker_queue_test.sh` runs both scripts with private locks and a fake `docker`: three queued jobs run
+`tools/test/docker_queue_test.sh` runs the scripts with private locks and a fake `docker`: three queued jobs run
 one at a time in arrival order; a killed holder, a dead waiter's ticket, a ticket whose PID now names another
 process and a malformed ticket are cleared; an older-queue ticket and an older-queue `flock` holder are waited for,
-and a running job holds the older lock too; a nested call and `ENCORE_DQ=0` do not wait; `run.sh` picks the profile
-only when every bind mount is inside its folders, reads the settings file (the environment wins) and adds the
-limits. It starts no container.
+and a running job holds the older lock too; a nested call and `ENCORE_DQ=0` do not wait, and a script that wraps
+itself runs once under `ENCORE_DQ=0`; `run.sh` picks the profile only when every bind mount is inside its folders,
+reads the settings file (the environment wins) and adds the limits; the wait log has a wait behind another
+session's job and not one behind the waiter's own session; `env.sh` points a fake `docker build` at the same
+VM, ignoring the sourcing script's arguments, and a `run.sh` started after it still falls back. It starts no
+container.
