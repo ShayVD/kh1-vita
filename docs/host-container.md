@@ -267,14 +267,33 @@ under qemu-arm (`out/armlinux/kh1-arm-gxm`):
   handler from its own ELF symbol table (`/proc/self/exe`), so no `nm` step is needed. Two lines, the GS queue's and
   the recording queue's, most time first, every op (not only those over 1 ms), and a total:
 
-      kh1-host: opsplit frames 3000-3600 (KH1_HOST_OPSPLIT=3000:3600; 1 op in 8 timed, x8)
+      kh1-host: opsplit frames 3000-3600 (KH1_HOST_OPSPLIT=3000:3600; 1 op in 8 timed, x8)   (#357, before #370)
       kh1-host: opsplit gs worker ops: w_gsq_frame 4576 ms (600), w_nmap 373 ms (4193), w_grec 325 ms (8203),
         w_bdraw 299 ms (9600), w_native_dir 183 ms (6171), ... all 6349 ms (128429)
       kh1-host: opsplit recording ops: r_frame 3094 ms (600), r_nat_dir 387 ms (21792), ... all 4427 ms (160854)
 
-  (one line each in the log; Traverse Town, `tests/host/pads/tt_vita.txt`, the ARM runner under qemu-arm.) The frame
-  ops (`w_gsq_frame` on the host, `w_gpu_frame` on the Vita, and `r_frame`) include their waits for the GPU frame's
-  thread: with the GXM stand-in drawing pictures (`KH1_HOST_GXM`) those waits dominate, so read the other ops.
+  (one line each in the log; Traverse Town, `tests/host/pads/tt_vita.txt`, the ARM runner under qemu-arm; the line
+  above is #357's, before the split below.) The frame ops (`w_gsq_frame` on the host, `w_gpu_frame` on the Vita, and
+  `r_frame`) include their waits for the GPU frame's thread. Since #370 the gs worker line splits the host's frame op
+  as `tools/vita/gsops.py` splits the Vita's: `w_gsq_frame (no wait)` is the op's own work and `waiting for the GPU
+  thread` its wait. On the host the wait has two parts: pipes.c `kh1_pipes_frame_us[3]` (the "waiting for the GPU
+  thread" of the `the frame op:` line, as on the Vita's `gs worker's frame op:` line), and the runner's
+  `kh1_pipes_recorder()` call at the top of the frame op. That call syncs the recording queue. With
+  `recthread=0` (the GXM stand-in's default) the queue runs on the GPU frame's thread, so the call waits for that
+  thread's frame. The Vita's `w_gpu_frame` has no such call. Both are timed on every frame op, not 1 in 8. The wait
+  has no call count of its own (its calls are the frame op's). `all` still counts it, and the line ends with the
+  worker's work without it. Checked 2026-12-08 (`runtime/autopilot/runs/issue-370-2/run-on.log`, same route and
+  window as above):
+
+      kh1-host: opsplit frames 3000-3600 (KH1_HOST_OPSPLIT=3000:3600; 1 op in 8 timed, x8; the frame op every op)
+      kh1-host: opsplit gs worker ops: waiting for the GPU thread 359121 ms, w_grec 225 ms (8203), w_nmap 224 ms (4193),
+        w_gsq_frame (no wait) 209 ms (600), w_bdraw 139 ms (9600), w_native_dir 114 ms (6171), ...
+        all 360344 ms (128429); the worker's work, its waits left out: 1223 ms
+
+  Nearly all the wait falls on the picture frames (3016, 3216, 3418 and 3618 with `KH1_HOST_GXM=201`): each
+  waited 54 to 192 s under qemu-arm while the stand-in drew and hashed the picture. #357's 1-in-8 sample
+  (4,576 ms) probably missed most of those four frames. The frame op's own work is 209 ms (0.35 ms a frame), below
+  `w_grec` and `w_nmap`. `r_frame` on the recording line still includes its wait for the submits before it.
 
   It turns the op timing on (`kh1_vu1_clock`, as `KH1_HOST_CLOCK=1` does). As on the Vita, 1 op in 8 is timed and
   counted 8 times; the counts are exact. At FROM and TO the game thread waits for the worker and the recording to
@@ -292,6 +311,10 @@ Checked 2026-12-01 (`runtime/autopilot/runs/issue-357-1/`): Traverse Town to fra
 and once with `KH1_HOST_SUBHASH=1 KH1_HOST_OPSPLIT=3000:3600`. Both printed the same 12 picture hashes and the same
 74 `gsq digest` lines; the second also printed the `subhash:` and `opsplit` lines. Two runs with the switches gave
 the same op counts (their times differ with the VM's load).
+
+Checked 2026-12-08 (#370, `runtime/autopilot/runs/issue-370-2/`): the same route with the split, once with no switch
+and once with `KH1_HOST_OPSPLIT=3000:3600`. Both printed the same 74 `gsq digest` lines and the same 4 picture hashes
+(`kh1-gxm-mock: frame N: display target`, frames 3014, 3215, 3416, 3617).
 
 ## Known failures
 

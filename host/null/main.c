@@ -1512,9 +1512,15 @@ static u32 fnv(u32 h, const void *p, u32 n) {
     while (n--) h = (h ^ *b++) * 16777619u;
     return h;
 }
+/* #370: the time gsq_frame waits in kh1_pipes_recorder for the recording queue, which with the GPU frame's thread
+ * (recthread=0, KH1_HOST_GXM) is a wait for that thread's frame: on tt the picture frames' waits are most of the frame
+ * op (one picture frame ~54-192 s under qemu-arm). The Vita's w_gpu_frame has no such call; its wait is part 3 alone */
+static u32 gsq_frame_rec_us;
 static void gsq_frame(unsigned long frame) {
+    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
     const KH1CmdRec *r = kh1_pipes_recorder();
     u32 ncmd = r->ncmd, npass = r->npass, h;
+    if (kh1_vu1_clock) gsq_frame_rec_us += kh1_vu1_clock() - t0;
     kh1_pipes_frame();
     if (frame % gsq_check) return;
     h = fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState));
@@ -1527,7 +1533,13 @@ static void gsq_frame(unsigned long frame) {
 }
 /* with the worker: the frame's op after its sends, the vblank waiting for the op before the last (host/vita/main.c's
  * order, session 145) */
-static void w_gsq_frame(const u32 *a, const u32 *d, u32 n) { gsq_frame(a[0]); }
+/* #370: the frame op's own time on every call (the op split's 1 in 8 is a sample; its wait below is exact) */
+static u32 gsq_frame_us;
+static void w_gsq_frame(const u32 *a, const u32 *d, u32 n) {
+    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    gsq_frame(a[0]);
+    if (kh1_vu1_clock) gsq_frame_us += kh1_vu1_clock() - t0;
+}
 static u32 gsq_frame_end[2];
 
 /* sceGsSyncVCallback's handler (host/port/sdk_host.c), an INTC handler: int (*)(int cause) */
@@ -1565,9 +1577,17 @@ static void snd_report(void) {
 static unsigned long ops_from, ops_to, ops_end; /* ops_end: the frame the window was closed at (0: still open) */
 static u32 ops_fn[2][KH1_GSQ_OPS], ops_us[2][KH1_GSQ_OPS], ops_n[2][KH1_GSQ_OPS];
 static int ops_k[2];
+/* #370: the frame op split as tools/vita/gsops.py splits the Vita's w_gpu_frame: its wait for the GPU thread
+ * (pipes.c kh1_pipes_frame_us[3], the watchdog's "waiting for the GPU thread", and on the host gsq_frame's wait for
+ * the recording queue, gsq_frame_rec_us) is not work, so the line prints
+ * "w_gsq_frame (no wait)" and "waiting for the GPU thread" apart.  Both are exact (every frame op timed): the
+ * frame op's time (gsq_frame_us) and its wait over the window, the differences of the counters at its ends */
+static u32 ops_fus[2], ops_fwait[2]; /* [0] at FROM, [1] at TO */
 static void ops_take(void) {
     kh1_gsq_sync();
     kh1_recq_drain();
+    ops_fus[0] = ops_fus[1], ops_fwait[0] = ops_fwait[1];
+    ops_fus[1] = gsq_frame_us, ops_fwait[1] = kh1_pipes_frame_us[3] + gsq_frame_rec_us;
     ops_k[0] = kh1_gsq_ops_take(ops_fn[0], ops_us[0], ops_n[0]);
     ops_k[1] = kh1_recq_ops_take(ops_fn[1], ops_us[1], ops_n[1]);
 }
@@ -1618,7 +1638,17 @@ static const char *ops_name(u32 a) {
 }
 static void ops_line(const char *what, int q) {
     int i, j, k = ops_k[q];
-    u32 tot = 0, n = 0;
+    u32 tot = 0, n = 0, fwait = 0;
+    if (q == 0) /* #370: w_gsq_frame's exact time less its wait, and the wait as its own entry (ops_fus) */
+        for (i = 0; i < k; i++)
+            if (ops_fn[q][i] == (u32)(uintptr_t)w_gsq_frame && ops_n[q][i]) {
+                u32 fus = ops_fus[1] - ops_fus[0];
+                fwait = ops_fwait[1] - ops_fwait[0];
+                if (fwait > fus) fwait = fus;
+                ops_us[q][i] = fus - fwait;
+                if (k < KH1_GSQ_OPS) ops_fn[q][k] = 0, ops_us[q][k] = fwait, ops_n[q][k] = ops_n[q][i], k++;
+                break;
+            }
     for (i = 1; i < k; i++) /* by time, the most first (insertion: at most KH1_GSQ_OPS) */
         for (j = i; j > 0 && ops_us[q][j] > ops_us[q][j - 1]; j--) {
             u32 f = ops_fn[q][j], u = ops_us[q][j], c = ops_n[q][j];
@@ -1627,14 +1657,21 @@ static void ops_line(const char *what, int q) {
         }
     printf("kh1-host: opsplit %s:", what);
     for (i = 0; i < k; i++) {
-        const char *s = ops_name(ops_fn[q][i]);
+        const char *s;
         if (!ops_n[q][i]) continue;
+        tot += ops_us[q][i];
+        if (!ops_fn[q][i]) { /* #370: the frame op's wait (its calls are w_gsq_frame's, counted once) */
+            printf(" waiting for the GPU thread %u ms,", ops_us[q][i] / 1000);
+            continue;
+        }
+        s = ops_fn[q][i] == (u32)(uintptr_t)w_gsq_frame ? "w_gsq_frame (no wait)" : ops_name(ops_fn[q][i]);
         if (s) printf(" %s %u ms (%u),", s, ops_us[q][i] / 1000, ops_n[q][i]);
         else printf(" %08x %u ms (%u),", ops_fn[q][i], ops_us[q][i] / 1000, ops_n[q][i]);
-        tot += ops_us[q][i];
         n += ops_n[q][i];
     }
-    printf(" all %u ms (%u)\n", tot / 1000, n);
+    printf(" all %u ms (%u)", tot / 1000, n);
+    if (q == 0) printf("; the worker's work, its waits left out: %u ms", (tot - fwait) / 1000);
+    printf("\n");
 }
 static void ops_report(void) {
     if (frames < ops_from) {
@@ -1642,7 +1679,7 @@ static void ops_report(void) {
         return;
     }
     if (!ops_end) ops_take(), ops_end = frames; /* the run ended inside the window: up to its last frame */
-    printf("kh1-host: opsplit frames %lu-%lu (KH1_HOST_OPSPLIT=%lu:%lu; 1 op in 8 timed, x8)\n", ops_from, ops_end,
+    printf("kh1-host: opsplit frames %lu-%lu (KH1_HOST_OPSPLIT=%lu:%lu; 1 op in 8 timed, x8; the frame op every op)\n", ops_from, ops_end,
            ops_from, ops_to);
     ops_line("gs worker ops", 0);
     ops_line("recording ops", 1);
