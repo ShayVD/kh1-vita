@@ -15,8 +15,7 @@ translated to C at build time from your own ELF, and the disc's sound driver run
 
 ## No game data in this repository
 
-This repository contains code only. You need your own legally dumped copy of the game. A VPK built here
-holds bytes of your ELF, so **never share one**.
+This repository contains code only. You need your own legally dumped copy of the game.
 
 ## Installing on the Vita
 
