@@ -99,7 +99,7 @@ def no_gummi_error(detail):
             "Gummi programs as C")
 
 
-def archive(version, log, lang, title, elf_sha, gummi="interpreter", name=None):
+def archive(version, log, lang, title, elf_sha, gummi="interpreter", pkg_name=None):
     vpk = SOURCE / "out/vita/kh1-decomp.vpk"
     vita_elf = SOURCE / "out/vita/kh1.elf"
     if not vita_elf.is_file():
@@ -132,8 +132,8 @@ def archive(version, log, lang, title, elf_sha, gummi="interpreter", name=None):
     folder.mkdir(parents=True, exist_ok=True)
     # --name (make vpk NAME=...): a release package's own file name, e.g. KH_VITA_REMIX_0.3_EN; its symbols,
     # report and log are kept under the same name so two languages of one version do not collide.
-    key = name or version
-    destination = folder / (f"{name}.vpk" if name else f"KH-Vita-{version}.vpk")
+    key = pkg_name or version
+    destination = folder / (f"{pkg_name}.vpk" if pkg_name else f"KH-Vita-{version}.vpk")
     symbols = BUILD / "symbols" / key
     if destination.exists() or symbols.exists():
         raise FileExistsError(f"Archive {destination.name} (symbols {key}) already exists")
@@ -183,7 +183,7 @@ def main():
     parser.add_argument("--source", type=Path, default=ROOT / "decomp")
     parser.add_argument("--iso", type=Path, help="en: the disc image to read wm.x / gb.x from at build time "
                         "(default $KH1_ISO, runtime/ux0/data/kh1/kh1.iso, out/en.iso)")
-    parser.add_argument("--lang", choices=("en", "ptbr"), default="en",
+    parser.add_argument("--lang", choices=("en", "ptbr", "eniso"), default="en",
                         help="en (default): retail ELF from decomp/, English at runtime; "
                              "ptbr: PT-BR ELF and data from runtime/ux0/data/kh1/kh1.iso")
     args = parser.parse_args()
@@ -222,6 +222,22 @@ def main():
         # Before the build starts: an en VPK without wm.x / gb.x measures the Gummi scenes wrongly (#265).
         if gummi_overlays(args.iso) is None and not allow_no_gummi():
             raise SystemExit(no_gummi_error(NO_GUMMI))
+    elif args.lang == "eniso":
+        # eniso: the PT-BR flow run on an English-patched disc image of any patch version (--iso / $KH1_ISO):
+        # its ELF's data pieces and overlays are embedded, and the VPK turns the western-font path on only for
+        # that exact ELF (KH1_LANG_EMBED). No pinned hash: the ELF only has to share the retail layout.
+        disc = args.iso or (Path(os.environ["KH1_ISO"]) if os.environ.get("KH1_ISO") else None)
+        if not disc or not Path(disc).is_file():
+            parser.error("LANG=eniso needs the English disc image: KH1_ISO=/path/to/en.iso")
+        sys.path.insert(0, str(SOURCE / "tools/shift"))
+        from extract_kingdom import Image
+        image = Image(Path(disc))
+        try:
+            entries = image.root_files()
+            elf_sha = hashlib.sha256(image.read_bytes(*entries["SLPS_251.98"])).hexdigest()
+        finally:
+            image.f.close()
+        title = "Kingdom Hearts - VITA REMIX"
     else:
         if not ISO.is_file():
             parser.error(f"The PT-BR build reads the disc image {ISO.relative_to(ROOT)}")
@@ -229,6 +245,8 @@ def main():
     env = dict(os.environ, VITASDK=str(sdk), VITAGL=str(vgl), KH1_VITA_DEPS=str(deps),
                KH1_BUILD_VERSION=version, KH1_LANG=args.lang, KH1_TITLE=title, LC_ALL="C",
                PATH=str(sdk / "bin") + os.pathsep + os.environ.get("PATH", ""))
+    if args.lang == "eniso":
+        env["KH1_EMBED_ELF_SHA256"] = elf_sha
     # Vita APP_VER has two components; keep semantic versions in filenames
     # and titles, and use a monotonically increasing package counter in SFO.
     previous = []
@@ -281,27 +299,31 @@ def main():
                     raise SystemExit(no_gummi_error(detail))
                 print(f"Warning (KH1_ALLOW_NO_GUMMI): {detail}", flush=True)
         else:
+            disc_image = Path(disc) if args.lang == "eniso" else ISO
             sys.path.insert(0, str(SOURCE / "tools/shift"))
             from extract_kingdom import Image
-            image = Image(ISO)
+            image = Image(disc_image)
             try:
                 entries = image.root_files()
                 for name in ("SLPS_251.98", "LIBSSL.IRX"):
                     raw = image.read_bytes(*entries[name])
-                    if name == "SLPS_251.98" and hashlib.sha256(raw).hexdigest() != PTBR_ELF_SHA:
+                    if (name == "SLPS_251.98" and args.lang == "ptbr"
+                            and hashlib.sha256(raw).hexdigest() != PTBR_ELF_SHA):
                         raise RuntimeError("The ISO's SLPS_251.98 is not the pinned PT-BR ELF")
                     output = SOURCE / name
                     if not output.exists() or output.read_bytes() != raw:
                         output.write_bytes(raw)
             finally:
                 image.f.close()
-            run([sys.executable, str(ROOT / "scripts/audit_ptbr.py")], ROOT)
+            if args.lang == "ptbr":
+                run([sys.executable, str(ROOT / "scripts/audit_ptbr.py")], ROOT)
             run([sys.executable, "-I", "tools/kh1tool.py", "gen"])
             pieces = sorted(str(p.relative_to(SOURCE)) for p in (SOURCE / "src/data").glob("data_*.s"))
-            run([sys.executable, "-I", str(ROOT / "scripts/cut_ptbr_pieces.py"), "--stamp", "out/data/pieces.stamp"] + pieces)
+            run([sys.executable, "-I", str(ROOT / "scripts/cut_ptbr_pieces.py"), "--stamp", "out/data/pieces.stamp"]
+                + (["--any-elf"] if args.lang == "eniso" else []) + pieces)
             with tempfile.TemporaryDirectory(prefix="overlays-", dir=BUILD) as temporary:
                 run([sys.executable, "-I", "tools/shift/extract_kingdom.py",
-                     str(ISO), "--overlays", "--out", temporary])
+                     str(disc_image), "--overlays", "--out", temporary])
                 overlays = SOURCE / "out/overlays"
                 overlays.mkdir(exist_ok=True)
                 for item in Path(temporary).glob("*.x"):
