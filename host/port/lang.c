@@ -40,6 +40,13 @@ void kh1_lang_detect(void) {
             printf("kh1-lang: PT-BR disc detected; western font, embedded PT-BR data\n");
         } else
 #endif
+#ifdef KH1_LANG_EMBED
+        /* LANG=eniso: this VPK embeds an English disc's data pieces; the western-font path for that ELF only. */
+        if (strcmp(hex, KH1_EMBED_ELF_SHA256) == 0) {
+            kh1_lang_en = 1;
+            printf("kh1-lang: the build's English disc detected; western font, embedded English data\n");
+        } else
+#endif
         if (strcmp(hex, KH1_EN_ELF_SHA256) == 0) {
             for (i = 0; i < sizeof kh1_en_runs / sizeof kh1_en_runs[0]; i++) {
                 memcpy(kh1_en_runs[i].piece + kh1_en_runs[i].off, elf + kh1_en_runs[i].at, kh1_en_runs[i].len);

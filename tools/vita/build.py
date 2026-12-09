@@ -62,6 +62,10 @@ CFLAGS.append('-DKH1_BUILD_VERSION="' + os.environ.get("KH1_BUILD_VERSION", "dev
 # KH1_LANG=ptbr (scripts/build_vpk.py --lang ptbr): the PT-BR disc detection in host/port/lang.c.
 if os.environ.get("KH1_LANG") == "ptbr":
     CFLAGS.append("-DKH1_LANG_PTBR")
+# KH1_LANG=eniso (scripts/build_vpk.py --lang eniso): an English disc's data pieces embedded, the western-font path
+# turned on for that exact ELF (host/port/lang.c KH1_LANG_EMBED).
+if os.environ.get("KH1_LANG") == "eniso":
+    CFLAGS += ["-DKH1_LANG_EMBED", '-DKH1_EMBED_ELF_SHA256="%s"' % os.environ["KH1_EMBED_ELF_SHA256"]]
 # The optimisation (`--opt`, or KH1_VITA_OPT): the game's flags, the platform's (host/null, host/port, host/vita:
 # the VU1 programs, the GS worker, the GPU thread) and the link's.  vitasdk's gcc already targets the Vita's A9
 # by default (armv7-a, -mtune=cortex-a9, -mfpu=neon, hard float, Thumb-2: `arm-vita-eabi-gcc -v`), so -mcpu /
@@ -433,7 +437,7 @@ def run_by_build_vpk():
 def check_gummi_overlays(name):
     """Stop an English build without wm.x / gb.x unless KH1_ALLOW_NO_GUMMI=1 (#282 for --linux-arm, #283 for the
     Vita when this script runs on its own).  The PT-BR flow has them in out/overlays; build_vpk.py checks its own."""
-    if os.environ.get("KH1_LANG") == "ptbr" or (name == "vita" and run_by_build_vpk()):
+    if os.environ.get("KH1_LANG") in ("ptbr", "eniso") or (name == "vita" and run_by_build_vpk()):
         return
     ovl_dir, lost = gummi_overlays_missing()
     if not lost:
