@@ -9,22 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 337,
-      "branch": "chore/337-vu0rnat-update-main-c-s-default-text-to",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-337",
-      "started_at": "2026-12-08T16:37:04Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/main.c",
-        "tests/port_selftest.sh",
-        "host/vita/keys/keys_vu.c"
-      ],
-      "agent": "ad68c25627b05cfcb",
-      "reported": true
-    }
-  ],
+  "workers": [],
   "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13",
   "hardware_runs": [
     {
@@ -642,11 +627,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "7554a9160c3745311b97333079c4deb5bef95acd",
     "issues": [
       370,
-      321
+      321,
+      337
     ],
     "merges": [
       "9fc2f7fa534d16f3920faf06321fa5094152601c",
-      "b4dfd1bef43e49324178679923436808d33876db"
+      "b4dfd1bef43e49324178679923436808d33876db",
+      "b9004bd67cd13fb17cc855de7e1680e90a786d10"
     ],
     "step": "open"
   },
@@ -955,3 +942,4 @@ continue.
 - 2026-12-08T22:53Z vita 7+8: merged origin/main (README, build scripts: 403790ab 53530433) into develop, make test rc above; #321 worker committed gspktrec WIP; decomp dc48a215 still not on the remote, pid 40233 still holds the docker queue
 - 2026-12-08T23:19Z vita 7+8: #321 attempt 2 (gspktrec) gate PASS after widening Files to keys_dma.c, into batch/85 (#370 #321); filed #379 #380; batch 85 waits for decomp dc48a215 on the remote
 - 2026-12-08T23:55Z owner: 'you do it'. Stopped the stuck spyro-vita job: docker run pid 40233 (TERM ignored, then KILL) and its hung container blissful_khorana on colima-kh1fast (docker stop); the Encore docker queue is empty. #337 resumed for its break-10 run. The decomp commits 3dbaea73 / dc48a215 are Gustavo Garcia's (ggdrn), on no GitHub repo (ShayVD/kh1-decomp, forks) and in no local clone: they can't be pushed from here; batch 85 still waits.
+- 2026-12-09T00:02Z vita 7+8: #337 done (ARM breaks 1-10 caught once the docker queue was free), gate PASS into batch/85 (#370 #321 #337); batch 85 waits for Gustavo's decomp commits
