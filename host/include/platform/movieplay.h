@@ -28,5 +28,9 @@ extern const KH1MoviePlayer *kh1_movie_player;
  * with the back end left set up; kh1_movie_skip_now ends the one playing (the game thread's, between frames) */
 extern int kh1_movie_skipall;
 void kh1_movie_skip_now(void);
+/* 2026-12-03: the cutscene pause menu (host/port/sceneskip.c scenepause=): a script movie START could skip, and the
+ * playing movie held (1) or let go on (0) while the menu is up */
+int kh1_movie_skippable(void);
+void kh1_movie_hold(int on);
 
 #endif

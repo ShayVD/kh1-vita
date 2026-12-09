@@ -393,6 +393,7 @@ SNAPOFF_MUT=(
   'stale-not-learnt|/^        kh1_gsmem_snap_stale++;$/{n;s/^        snap_want\[p\] = 1;$/        ;/;}'
   'take-skips-wanted|s/want\[p\] = full || snap_want\[p\];/want[p] = full;/'
   'snapoff0-leaves-out|s/int full = 0, off = kh1_gsmem_snapoff;/int full = 0, off = 1;/'
+  'snapblk-ignores-id|s/if (c\[b\]\[2\] \&\& c\[b\]\[0\] == id\[0\] \&\& c\[b\]\[1\] == id\[1\] \&\& c\[b\]\[2\] == id\[2\])/if (c[b][2])/'
 )
 for m in "${SNAPOFF_MUT[@]}"; do
   sed "${m#*|}" "$ROOT/host/null/gsmem.c" > "$W/gsmem_mut.c"
@@ -417,6 +418,33 @@ sed 's/if ((u32)k < VM_LIB_N) return func_001dcad0/if ((u32)k <= VM_LIB_N) retur
 gcc "${LIB763CC[@]}" -o "$W/lib763_mut" "$ROOT/tests/host/lib763_test.c" "$W/sceneskip_mut.c"
 if "$W/lib763_mut" > "$W/lib763_mut.log"; then echo "lib763_test: mutant 763-to-dispatcher not caught" >&2; exit 1; fi
 echo "lib763_test: the mutant caught (763 sent to the game's dispatcher)"
+# The skip run's guard (host/port/sceneskip.c, config skipguard=, docs/skip-run-stalls.md; Vita 0.8.295's Destiny
+# Islands freeze): the name entry (lib 392) lifts a skip run and keeps START from starting one, a skip run whose VMs do
+# not move for 300 frames is lifted, skipguard=0 leaves both alone.  Built as snapchunk_test is (32-bit when gcc -m32
+# links, else natively), with sceneskip.c alone; then against a copy of sceneskip.c with the guard off by default, which
+# must fail it.
+SKIPGUARDCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${SKIPGUARDCC[@]}" -o "$W/skipguard_test" "$ROOT/tests/host/skipguard_test.c" "$ROOT/host/port/sceneskip.c"
+"$W/skipguard_test" > "$W/skipguard.log" || { grep -v '^kh1-skip' "$W/skipguard.log"; exit 1; }
+tail -n 1 "$W/skipguard.log"
+sed 's/^int kh1_skip_guard = 1;/int kh1_skip_guard = 0;/' "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_sgmut.c"
+[ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_sgmut.c" | grep -c '^>')" = 1 ] ||
+  { echo "selftest: skipguard mutant no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+gcc "${SKIPGUARDCC[@]}" -o "$W/skipguard_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_sgmut.c"
+if "$W/skipguard_mut" > "$W/skipguard_mut.log" 2>&1; then echo "skipguard_test: mutant guard-off not caught" >&2; exit 1; fi
+echo "skipguard_test: the mutant caught (the guard off by default)"
+# 2026-12-03 (host/port/sceneskip.c's kh1_sceneskip_pad_live, config scenepause=, docs/port-menu.md): the player's
+# START in a cutscene asks for the port's pause menu instead of skipping; its "skip" / "continue"; a pad script's
+# skipscenes=1 START still skips at once.  Then against a copy whose live START skips at once (the old way).
+gcc "${SKIPGUARDCC[@]}" -o "$W/scenepause_test" "$ROOT/tests/host/scenepause_test.c" "$ROOT/host/port/sceneskip.c"
+"$W/scenepause_test" > "$W/scenepause.log" 2>&1 || { grep -v '^kh1-skip' "$W/scenepause.log"; exit 1; }
+tail -n 1 "$W/scenepause.log"
+sed 's/^        } else if (!live) {$/        } else if (1) {/' "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_spmut.c"
+[ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_spmut.c" | grep -c '^>')" = 1 ] ||
+  { echo "selftest: scenepause mutant no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+gcc "${SKIPGUARDCC[@]}" -o "$W/scenepause_mut" "$ROOT/tests/host/scenepause_test.c" "$W/sceneskip_spmut.c"
+if "$W/scenepause_mut" > "$W/scenepause_mut.log" 2>&1; then echo "scenepause_test: mutant live-START-skips not caught" >&2; exit 1; fi
+echo "scenepause_test: the mutant caught (a live START skipping at once)"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the
@@ -635,7 +663,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # the seven builders is made here (never committed)
   python3 -I "$ROOT/tools/host/vu0r_translate.py" "$W/vu0r_tr.c" --root "$ROOT/decomp" > /dev/null
   VU0RN="-std=gnu89 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST -DKH1_VU0R_TR -I$ROOT/include -I$ROOT/host/include -I$ROOT/host/port -I$W"
-  VU0RN_SRC="$ROOT/tests/host/vu0r_native_test.c $ROOT/tests/host/vu0r_native_tr.c $ROOT/host/port/vu0r_fast.c $ROOT/host/port/vu0r_native.c $ROOT/host/port/vu0.c $ROOT/host/port/b3870mesh.c"
+  VU0RN_SRC="$ROOT/tests/host/vu0r_native_test.c $ROOT/tests/host/vu0r_native_tr.c $ROOT/host/port/vu0r_fast.c $ROOT/host/port/vu0r_native.c $ROOT/host/port/vu0.c $ROOT/host/port/b3870mesh.c $ROOT/host/port/pppnat.c"
   gcc -m32 -malign-double -msse2 -mfpmath=sse -O1 $VU0RN -o "$W/vu0r_native_test" $VU0RN_SRC -lm
   later "$W/vu0r_native.log" "$W/vu0r_native_test" "$(quick_n 4000 1000)"
   if arm_ok "vu0r_native_test (ARM)"; then
@@ -816,6 +844,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/atest_test" \
       "$ROOT/tests/host/atest_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c"
   later "$W/atest.log" "$W/atest_test"
+  # natra-9: the alpha test that cannot fail (host/port/atfree.c)
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/atfree_test" \
+      "$ROOT/tests/host/atfree_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/atfree.c" \
+      "$ROOT/host/port/texfmt.c"
+  later "$W/atfree.log" "$W/atfree_test"
   # the depth state, fog and primitive assembly a port's GPU runs (renderer-spec 4.13 "Session 122")
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/depth_test" \
       "$ROOT/tests/host/depth_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/depth.c" "$ROOT/host/port/atest.c"

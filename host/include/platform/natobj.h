@@ -190,6 +190,8 @@ void kh1_vu1_b_paid(void);
 int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw);
 /* (2026-11-19, natobjpack) a part's next bone group: its payload handed over as obj_draw's is, the VU state left alone */
 void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub);
+/* natrb-12 (natobj.c rbpay): the room the next obj_draw / obj_more payload goes in; built there, it is not copied */
+u32 (*kh1_vu1_obj_room(void))[4];
 /* 2026-11-20 (natobjf, natobj.c no_cb_f): the colour block's row 3 y that makes shadergen.c's lit variant take its F
  * from row 3 x: no colour block of the game's holds it (a colour is a byte's scale; a negative light colour is small) */
 #define KH1_NATOBJ_FMARK (-4096.0f)
@@ -209,6 +211,30 @@ int kh1_natobj_fx_live(u32 id);
 void kh1_natobj_fx_drawn(u32 id);
 void kh1_natobj_fx_free(u32 id);
 u32 kh1_natobj_res_peak(void);
+/* 2026-12-01 (docs/trickmaster-0.0.238.md): the meshes natobjevict evicted, the first 8 since the watchdog's last line
+ * (kh1_natobj_evlog_n, which the line sets back to 0): the part's chain, how many draws ago its mesh was last drawn
+ * (natobj's turn counter), its room's KiB and its z rule (1 P11 / P15's) */
+typedef struct {
+    u32 chain, age, kib;
+    u8 lin;
+} KH1NatObjEvicted;
+extern KH1NatObjEvicted kh1_natobj_evlog[8];
+extern u32 kh1_natobj_evlog_n;
+/* 2026-12-02 (docs/native-rb.md step 1, rbprof): renderer B's cost on the game thread (host/null/plat_null.c; weak, so
+ * the unit tests link without it): each call counted, 1 in 8 timed (x8) */
+enum { KH1_RBP_HDR, KH1_RBP_TEX, KH1_RBP_DRAW, KH1_RBP_MDL, KH1_RBP_TASK, KH1_RBP_N };
+extern int kh1_rbprof;
+extern u32 kh1_rbp_us[KH1_RBP_N], kh1_rbp_n[KH1_RBP_N];
+#ifdef KH1_RBP_DEF /* (plat_null.c, which defines them: a weak declaration there would make its definitions weak, and
+                    * the Vita build refuses weak code in the link, tools/vita/build.py) */
+u32 kh1_rbp_t0(void);
+void kh1_rbp_add(int k, u32 t0);
+#else
+u32 kh1_rbp_t0(void) __attribute__((weak));
+void kh1_rbp_add(int k, u32 t0) __attribute__((weak));
+#endif
+#define KH1_RBP_T0() (kh1_rbp_t0 ? kh1_rbp_t0() : 0u)
+#define KH1_RBP_ADD(k, t) do { if (kh1_rbp_add) kh1_rbp_add((k), (t)); } while (0)
 
 #endif
 #endif

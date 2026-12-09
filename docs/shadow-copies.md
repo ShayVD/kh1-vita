@@ -242,3 +242,54 @@ went from 40-51 to 47-57 pictures (53.2 on average). They still take ~19 GPU sce
 off-screen scene, its capture and now its copy, and the GPU thread's time grows ~250 ms a window per shadow. Going
 further means fewer scenes a shadow (the capture drawn straight into its own target instead of the slot plus a copy);
 left for later, the fight closed here (2026-11-25).
+
+## The cloak's grabs (Stealth Sneak, 0.0.266; config `grabjoin=`, `grabcanvas=`, 2026-12-08)
+
+Deep Jungle's chameleon (tz12, room 5:11) has a cloak phase. Each cloaked part sends mdlgs.c's `D_00351C40` (case 2,
+`fl & 8`) before it draws. That packet grabs the whole 3D target into the slot (TEX0 `0x664021A00`, 512 x 384 at UV
+0.5 .. 511.5 / 383.5 under a REGION_CLAMP, a sprite to slot pixels 0 .. 127). The part then draws with P19 / P20,
+sampling the slot at its own screen position. Each grab samples the 3D target, so the 3D scene ends before every one.
+In 0.0.266's cloak windows (frames 19,930 .. 22,682 of `logs/0.0.266/boss.log`) that is ~600 3D scenes a window,
+28-47 pictures and the GPU thread ~1,460 ms of 2,000. shcopy left them all alone (check 22: at most 14 captures into
+one slot, the grabs counted as captures).
+
+**`grabjoin=1` (default; `cmdbuf.c grabjoin`, before shcopy).** A grab is a slot pass with one draw sampling a
+`KH1_RT_MAIN` target. A grab is dropped when all of these hold:
+
+- it is the same as the chain's first grab: draw state, key, vertices, slot and 3D target;
+- between the two there are only draws on that 3D target (and grabs dropped already): no transfer, no other pass;
+- 3D passes lie on its two sides.
+
+Those two 3D passes are joined, and the commands are compacted in place. Every part then samples the frame's first
+grab. What a later part misses is the earlier cloaked parts drawn over the background (the PS2 shows them through
+it); the background itself is the same. shcopy leaves grabs out of its captures, so the shadows' captures are copied
+as before. `grabjoin=2` counts only; `grabjoin=0` keeps the game's passes. Watchdog line, next to shcopy's:
+
+    kh1-vita: grabjoin=1: G screen grabs into the slot, J joined (dropped) in F frames, at most M in a frame;
+    grabcanvas=1: N draws read the canvas's columns
+
+**`grabcanvas=1` (default).** Under the wide view the 3D target is 678 wide, and texel 0 is the view's left edge.
+The grab's u (0 .. 512, no full-screen stretch in force) therefore took view columns 0 .. 511: canvas -82.8 .. 429.
+The parts' S is taken from the canvas (`(x - 2048) / 512 + 0.5`), so the boss showed the scene 83 pixels to its left.
+Now the margin is added for any draw that:
+
+- samples a target with the margin (`wtex`),
+- has a UV texture coordinate under a REGION_CLAMP inside TW,
+- has no `ustr` stretch in force.
+
+The draw's s and the shader's u region become `(s + margin / 2^TW) x sk` (`KH1Cmd.sof`). The full-screen packets
+(`ustr`) and the depth blur and menu blur are unchanged. `grabcanvas=0` goes back to before.
+
+**Host check** (the proxy: tz12 with Sora's parts forced to P19 by `fx parts`, `KH1_HOST_WIDE=1`, `KH1_HOST_SHCOPY=1`,
+frame 3,303):
+
+| | before | grabjoin=1 |
+| --- | --- | --- |
+| passes | 30 | 14 |
+| 3D target passes | 14 | 4 |
+| grab passes | 9 | 1 |
+
+The 4 3D passes are: the scene up to the grab, the parts after it, and the two tail passes the frame had already.
+shcopy now copies the shadows: one 3D scene before the grab, where there were 3. The gxmcheck picture's cloaked pixels
+are against the scene behind them: mean difference 22.7 with grabcanvas=1 and 33.4 with grabcanvas=0. The island
+route's 140 GSQ digests are the same with all three switches on and off, and port_selftest passes.

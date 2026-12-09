@@ -131,9 +131,18 @@ def first_error(stderr):
     return lines
 
 
+# 2026-12-02 (docs/black-after-scenes.md "Wonderland, 0.0.245"): the game's acosf / asinf are the SDK's fdlibm
+# (src/sdk/libm/ef_acos.c, ef_asin.c), whose |x| > 1 answer is (x - x) / (x - x): 0 / 0, which the EE's FPU (no NaN)
+# makes +FLT_MAX.  The port's libm gives a NaN, and the game leans on the EE's answer: lookat.nostrict.c's
+# func_0014fe48 takes acosf of two unit vectors' dot product (1.0000001 once the head looks where it aims) and clamps
+# it with `if (lim < a) a = lim`, which a NaN passes through.  host/port/sdk_host.c's kh1_ee_acosf / kh1_ee_asinf
+# answer as the EE did; every game file calls them in place of the libm's
+EE_MATH = ["-Dacosf=kh1_ee_acosf", "-Dasinf=kh1_ee_asinf"]
+
+
 def game_flags(path):
     # Keep the matching PPP draw intact under a port-only scope wrapper.
-    return ["-Dfunc_00181b30=kh1c_func_00181b30"] if path == "src/ppp/pppsys.c" else []
+    return EE_MATH + (["-Dfunc_00181b30=kh1c_func_00181b30"] if path == "src/ppp/pppsys.c" else [])
 
 
 def compile_one(cc, path):

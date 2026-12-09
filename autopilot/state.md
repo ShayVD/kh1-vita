@@ -9,8 +9,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
-  "last_good": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f",
+  "workers": [
+    {
+      "issue": 337,
+      "branch": "chore/337-vu0rnat-update-main-c-s-default-text-to",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-337",
+      "started_at": "2026-12-08T16:37:04Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/main.c",
+        "tests/port_selftest.sh",
+        "host/vita/keys/keys_vu.c"
+      ],
+      "agent": "ad68c25627b05cfcb",
+      "reported": true
+    }
+  ],
+  "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -620,7 +635,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 85,
+    "lane": 7,
+    "branch": "batch/85",
+    "base": "7554a9160c3745311b97333079c4deb5bef95acd",
+    "issues": [
+      370,
+      321
+    ],
+    "merges": [
+      "9fc2f7fa534d16f3920faf06321fa5094152601c",
+      "b4dfd1bef43e49324178679923436808d33876db"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -692,7 +721,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-83",
         "commit": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f"
       },
-      "last_good": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f"
+      "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13"
     }
   },
   "lanes": [
@@ -709,7 +738,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "feat/autopilot-phase7-batches80-81",
       "commit": "ec98d79b",
       "pr": 365,
-      "merged_at": null
+      "merged_at": "2026-11-27T09:03:57Z"
+    },
+    {
+      "branch": "feat/autopilot-phase7-batches82-84",
+      "commit": "2dea3673",
+      "pr": 375,
+      "merged_at": "2026-12-01T23:17:09Z"
     }
   ]
 }
@@ -901,3 +936,22 @@ continue.
 - 2026-12-01T20:05Z vita 7+8: #318 gate PASS into batch/83 (#315 #293 #364 #357 #318); filed #371 #372 from its report; batch 83 testing via batch-run, plus make test-linux in the batch worktree (#318's never ran: docker queue)
 - 2026-12-01T20:41Z vita 7+8: batch 83 (0.8.296, 35b8015c) batch-run PASS: 10 routes rc=0, 9 scenes same vs batch-82. batch-run read MAIN's config, so gummi ran without #293's keys (kept as batch-83/gummi-nokeys); running gummi twice with natvbreb=0 gumhome=-8 for the moved baseline (tmp/batch-83-gummi.sh). make test-linux still queued (docker, behind spyro-vita)
 - 2026-12-01T20:47Z vita 7+8: batch 83 PASS merged 4a65f61b, closed #315 #293 #364 #357 #318; gummi pair with #293's keys identical, new gummi baseline; baseline batch-83, last_good 4a65f61b; queued #318 natmapcall console A/B (2 queued); make test-linux still queued, merged on the macOS gates + #318's ARM build
+- 2026-12-01T20:48Z vita 7+8: dispatched #321 #372 #337 #368 #369 (decomp/ initialised by the coordinator; brief §13 added: remove game-file copies before reporting; kb: none on #337)
+- 2026-12-01T21:19Z vita 7+8: stopped my make test-linux (batch 83 head): it held the test lock while waiting ~2 h in the shared docker queue behind spyro-vita, blocking every gate (#368's). Linux selftest of 4a65f61b still owed: rerun outside testlock's hold when the docker queue is free. #368 reported (worker hand-back only 'pending'; branch read by hand), gating
+- 2026-12-01T21:21Z vita 7+8: #368 gate PASS (waited 1817 s for the test lock), opened batch/84 with it
+- 2026-12-01T21:40Z owner: Vita (0.8.295) froze in Destiny Islands (world 1 room 2) ~23 s after a skipped event (kh1-skip frame 19385, then di04_n031.evm); game loop stopped presenting at ~frame 20750, sound on, no kh1 dump (the newest dump is spyro-vita's). Log in runtime/hw-crash-di-0.8.295/ (NOTES.md).
+- 2026-12-01T21:45Z vita 7+8: #369 reported done (P17/P19/P20 0 in tz12/he07/pc05: cloaked models not loaded from the card's saves), gating; filed #373 needs-owner (saves before those events); dispatched #370
+- 2026-12-01T22:05Z vita 7+8: #369 gate PASS into batch/84 (#368 #369)
+- 2026-12-01T22:26Z owner (via the coordinator session): stop the loop, PRs and retro. Workers #321 #372 #337 #370 stopped with work committed on their branches (worktrees kept, entries kept with agent empty for a resume; reports runtime/autopilot/reports/N-1.md; #372 waits on a dmawalk.c patch outside Files). Batch 84 (#368 #369, docs + pads only) merged 9e9d85fd after make test, no VPK build (nothing in the VPK changed); closed #368 #369.
+- 2026-12-01T22:29Z retro 7 (fourth, batches 82-84): +4 entries, 3 bumped (seen/matches), 0 signatures, branch retro/kh1-vita-phase-7d (ShayVD/encore#156, draft); kb-hits ledger port renamed kh1 -> kh1-vita to match the kb
+- 2026-12-01T22:30Z main PR #375 (feat/autopilot-phase7-batches82-84 at 2dea3673, batches 82-84, state kept). Linux selftest on the PR head queued behind spyro-vita in the docker queue (runs/pr-82-84-linux.log); the PR body says so. Loop stopped.
+- 2026-12-01T23:17Z owner: 'fix conflicts and merge 375'. Merged origin/main (#374 skipguard) into develop 3e0537aa: port_selftest.sh kept both test blocks, lib763_test.c got stand-ins for kh1_host_cd_reads and func_0024d490 (#374's sceneskip.c names them); make test PASS. PR #375 merged into main (ab9e0141) after CI tools + GitGuardian passed. Linux selftest (make test-linux) still not run on it: both tries were stuck in the docker queue and stopped.
+- 2026-12-08T16:37Z vita 7+8: loop restarted by the owner. Kit fast-forwarded to Encore a3b25c63 (#158); env.sh runlock/testlock copied from the template (env-check ok); third_party/encore-docker re-vendored (testlock yield); config.worktree_setup set. Merged origin/main (#376 #377) into develop e1c2e823, make test PASS; but main's decomp pointer 3dbaea73 is on no remote or local clone (asked the owner), so MAIN keeps decomp at ed1686c2 and no VPK batch can build develop yet. #321 re-scoped to gspktrec (#377 rbtex covers objtexsend), worker dropped, branch kept. Worker worktrees had been deleted: recreated from their branches with worktree-setup, recovered #372 (Files widened to dmawalk.c for its patch), #337 (+keys_vu.c), #370.
+- 2026-12-08T18:37Z vita 7+8: #337 reported incomplete for the machine only: its break-10 ARM run waited 7200 s in the Encore docker queue behind pid 40233 (a spyro-vita docker run from worktree 279-pc-options-menu, holding the queue for 11 days, likely hung; not ours, asked the owner). #337 kept reported (no attempt) until the queue moves. decomp 3dbaea73 still not on the remote.
+- 2026-12-08T19:34Z vita 7+8: #370 gate PASS, opened batch/85; filed #378 (host recording sync on digest frames only); worktree_setup copies build/work/data (Docker cannot follow the link); #372 gate FAIL scope on keys_natmap.c (the brief sent the key there): Files widened, regating, no attempt
+- 2026-12-08T19:36Z vita 7+8: #372 gate PASS into batch/85 (#370 #372); batch 85 waits for decomp 3dbaea73 on the remote before it can build
+- 2026-12-08T22:18Z vita 7+8: origin/main moved 18 commits (natch, port menu, rbpay, v0.3 notes); merged into develop, make test PASS. Main's decomp pointer is now dc48a215, also not on the remote. #372 closed not planned: main's natch (47452619) overrides the same functions for the same job; batch 85 rebuilt with #370 alone (9fc2f7fa), branch kept.
+- 2026-12-08T22:19Z vita 7+8: dispatched #321 attempt 2 (gspktrec only; told to check first whether main's work already covers it)
+- 2026-12-08T22:53Z vita 7+8: merged origin/main (README, build scripts: 403790ab 53530433) into develop, make test rc above; #321 worker committed gspktrec WIP; decomp dc48a215 still not on the remote, pid 40233 still holds the docker queue
+- 2026-12-08T23:19Z vita 7+8: #321 attempt 2 (gspktrec) gate PASS after widening Files to keys_dma.c, into batch/85 (#370 #321); filed #379 #380; batch 85 waits for decomp dc48a215 on the remote
+- 2026-12-08T23:55Z owner: 'you do it'. Stopped the stuck spyro-vita job: docker run pid 40233 (TERM ignored, then KILL) and its hung container blissful_khorana on colima-kh1fast (docker stop); the Encore docker queue is empty. #337 resumed for its break-10 run. The decomp commits 3dbaea73 / dc48a215 are Gustavo Garcia's (ggdrn), on no GitHub repo (ShayVD/kh1-decomp, forks) and in no local clone: they can't be pushed from here; batch 85 still waits.

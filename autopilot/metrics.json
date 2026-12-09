@@ -3,11 +3,12 @@
   "phases": {
     "7": {
       "attempts": 25,
-      "ended": "2026-11-27T08:49:13+00:00",
-      "hours": 66.46,
-      "issues_closed": 24,
-      "kb_hits": 0,
-      "kb_new": 11,
+      "blocked": 2,
+      "ended": "2026-12-01T22:28:10+00:00",
+      "hours": 176.11,
+      "issues_closed": 34,
+      "kb_hits": 2,
+      "kb_new": 15,
       "started": "2026-11-24T14:21:31+00:00"
     }
   },

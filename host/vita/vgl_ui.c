@@ -188,6 +188,17 @@ void kh1_vgl_copy_tris(GLuint texture,const float *v,unsigned n){
     glDisable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glDisable(GL_STENCIL_TEST);glDisable(GL_CULL_FACE);glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);glDisable(GL_BLEND);
     glDrawArrays(GL_TRIANGLES,0,n);
 }
+/* (2026-11-30, vitagl.c rbgpu) the same, each texel times tint */
+void kh1_vgl_copy_tris_tint(GLuint texture,const float *v,unsigned n,const float *tint){
+    float control[4]={0,0,0,0};unsigned i;
+    glUseProgram(ui_program);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,texture);
+    glUniform1i(ui_sampler,0);glUniform4fv(ui_tint,1,tint);glUniform4fv(ui_control,1,control);
+    glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+    for(i=0;i<7;i++){if(i<2)glEnableVertexAttribArray(i);else glDisableVertexAttribArray(i);}
+    glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,16,v);glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,16,v+2);
+    glDisable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glDisable(GL_STENCIL_TEST);glDisable(GL_CULL_FACE);glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);glDisable(GL_BLEND);
+    glDrawArrays(GL_TRIANGLES,0,n);
+}
 void vita2d_draw_rectangle(float x,float y,float w,float h,unsigned color){kh1_vgl_ui_quad(white,x,y,w,h,0,0,1,1,color,0);}
 vita2d_texture *vita2d_create_empty_texture_format(unsigned w,unsigned h,SceGxmTextureFormat format){vita2d_texture *t=calloc(1,sizeof *t);if(!t)return 0;t->width=w;t->height=h;glGenTextures(1,&t->id);glBindTexture(GL_TEXTURE_2D,t->id);glTexImage2D(GL_TEXTURE_2D,0,format==SCE_GXM_TEXTURE_FORMAT_U8_R111?GL_ALPHA:GL_RGBA,w,h,0,format==SCE_GXM_TEXTURE_FORMAT_U8_R111?GL_ALPHA:GL_RGBA,GL_UNSIGNED_BYTE,0);t->data=vglGetTexDataPointer(GL_TEXTURE_2D);t->stride=vglGetTextureStride(GL_TEXTURE_2D);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);return t;}
 void vita2d_texture_set_filters(vita2d_texture *t,SceGxmTextureFilter min,SceGxmTextureFilter mag){glBindTexture(GL_TEXTURE_2D,t->id);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,min==SCE_GXM_TEXTURE_FILTER_LINEAR?GL_LINEAR:GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,mag==SCE_GXM_TEXTURE_FILTER_LINEAR?GL_LINEAR:GL_NEAREST);}

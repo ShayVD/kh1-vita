@@ -714,6 +714,8 @@ u32 kh1_natobj_reserve_mb = 8; /* (config natobjmb=; 2026-11-17: the lit form's 
  * found nothing the GPU is past (the mesh, or b3870's, refused), 4 meshes evicted for room in the merged-slot pool */
 int kh1_natobj_evict = 1;
 u32 kh1_natobj_evict_n[5];
+KH1NatObjEvicted kh1_natobj_evlog[8]; /* (2026-12-01: the first 8 meshes evicted since the window's line; natobj.h) */
+u32 kh1_natobj_evlog_n;
 KH1NatObjDraw kh1_natobj_drawn;
 /* #364 (#335's [O4] split): of kh1_natobj_drawn.no[2] (a part refused for its bones, counted at each draw in no_draw),
  * the P13 skinned parts' (a vertex over natobj13's bones); the rest are P18 / P11 / P15 / P10 parts over their bone
@@ -900,6 +902,13 @@ static int no_ev_room(u32 vsz, u32 vb, u32 ib, u32 *voff, u32 *ioff) {
             NoFr *fr = o < -2 ? &no_fr[-3 - o] : 0;
             if (!no_ev_past(m ? m->seq : fr ? fr->seq : no_ext[i].seq)) continue;
             if (m) {
+                if (kh1_natobj_evlog_n < 8) { /* (2026-12-01, the Trickmaster log: which parts lost their meshes) */
+                    KH1NatObjEvicted *v = &kh1_natobj_evlog[kh1_natobj_evlog_n++];
+                    v->chain = no_tab[o >> 1].chain;
+                    v->age = no_tick - m->tick;
+                    v->kib = (no_ext[i].a1 - no_ext[i].a0) >> 10;
+                    v->lin = (u8)(o & 1);
+                }
                 no_ev_mgfree(m);
                 m->state = 0;
                 kh1_natobj_evict_n[0]++;
@@ -1283,8 +1292,9 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
 int kh1_natobj_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base) {
     NoEnt *e = 0;
     int why = -1, r;
-    u32 rgba = 0, f = 0, i, out;
+    u32 rgba = 0, f = 0, i, out, rbt = KH1_RBP_T0(); /* (2026-12-02, docs/native-rb.md: rbprof's state 4) */
     r = no_draw(chain, bones, f1, f2, base, &e, &why, &rgba, &f);
+    KH1_RBP_ADD(KH1_RBP_DRAW, rbt);
     if (e) {
         i = (u32)(e - no_tab);
         out = r ? 1u : 2u + (u32)(why >= 0 && why < 8 ? why : 7);
@@ -1426,6 +1436,37 @@ int kh1_natobj_sk_line(char *b, int n, int clear) {
  * reads for a bone are the next one's, times the normal, 0 in every natobj vertex), the stub the mesh's vertices and
  * the group's indices.  The first group's hand-over is kh1_vu1_obj_draw's (the chain's VU state as natone leaves it);
  * the others' only their payloads (kh1_vu1_obj_more).  Built before the VU's test, so natobj_test checks group 0 */
+/* natrb-12: a bone group's payload (the packed lit form, natvb's stub and the group's matrices) written at pay: no_pay, or
+ * the room it is handed over from (rbpay) */
+int kh1_natobj_rbpay = 1;
+u32 kh1_natobj_rbpay_n[3]; /* payloads built in their room; check (rbpay=2): compared, differing */
+static void no_grp_build(u32 (*pay)[4], const NoMesh *m, u32 g, u32 (*cb)[4], u32 f, u32 fl, u32 bones, s32 base,
+                         u32 stride) {
+    u32 b0 = m->g_b0[g], nb = m->g_b0[g + 1] - b0, k;
+    pay[0][0] = KH1_NAT_MAGIC | KH1_NAT_LITP_PROG; /* (the packed lit form: every bone folded, pipes.c) */
+    pay[0][1] = 1;
+    pay[0][2] = 2 + nb;
+    pay[0][3] = 2;
+    pay[1][0] = 0x80808080u;
+    pay[1][1] = f;
+    pay[1][2] = fl & 1;
+    pay[1][3] = fl >> 1 & 1;
+    pay[2][0] = m->tag[0];
+    pay[2][1] = m->tag[1];
+    pay[2][2] = 0;
+    pay[2][3] = KH1_NAT_VB | KH1_NAT_VB_SKW(m->fm); /* (3 the lit form; a skinned part's its own, natobj13) */
+    pay[3][0] = (u32)(unsigned long)(kh1_natvb_mem + m->voff);
+    pay[3][1] = (u32)(unsigned long)(kh1_natvb_mem + m->ioff + m->g_i0[g] * 2);
+    pay[3][2] = m->g_ni[g];
+    pay[3][3] = 0;
+    memcpy(pay[4], cb, 64);
+    for (k = 0; k < nb; k++)
+        if ((u32)m->bone[b0 + k] >= NO_SK_MERGE) /* (#311: a merged slot's matrix, made from its bones) */
+            no_sk_mergemat(&no_mg[m->mg0 + (u32)m->bone[b0 + k] - NO_SK_MERGE], bones, base, stride, pay + 8 + k * 4);
+        else
+            memcpy(pay[8 + k * 4], (const u8 *)(unsigned long)(bones + (u32)(m->bone[b0 + k] + base) * stride), 64);
+    memset(pay[8 + nb * 4], 0, 64);
+}
 static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones, s32 base, u32 stride, KH1NatObjDraw *s,
                           int *why) {
     const u32 *slotm[3];
@@ -1458,41 +1499,38 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
     for (k = 0; k < 3; k++)
         slotm[k] = m->last[k] >= 0 ? (const u32 *)(unsigned long)(bones + (u32)(m->last[k] + base) * stride) : 0;
     for (g = 0; g < m->ng; g++) {
-        u32 b0 = m->g_b0[g], nb = m->g_b0[g + 1] - b0;
-        no_pay[0][0] = KH1_NAT_MAGIC | KH1_NAT_LITP_PROG; /* (the packed lit form: every bone folded, pipes.c) */
-        no_pay[0][1] = 1;
-        no_pay[0][2] = 2 + nb;
-        no_pay[0][3] = 2;
-        no_pay[1][0] = 0x80808080u;
-        no_pay[1][1] = f;
-        no_pay[1][2] = fl & 1;
-        no_pay[1][3] = fl >> 1 & 1;
-        no_pay[2][0] = m->tag[0];
-        no_pay[2][1] = m->tag[1];
-        no_pay[2][2] = 0;
-        no_pay[2][3] = KH1_NAT_VB | KH1_NAT_VB_SKW(m->fm); /* (3 the lit form; a skinned part's its own, natobj13) */
-        no_pay[3][0] = (u32)(unsigned long)(kh1_natvb_mem + m->voff);
-        no_pay[3][1] = (u32)(unsigned long)(kh1_natvb_mem + m->ioff + m->g_i0[g] * 2);
-        no_pay[3][2] = m->g_ni[g];
-        no_pay[3][3] = 0;
-        memcpy(no_pay[4], cb, 64);
-        for (k = 0; k < nb; k++)
-            if ((u32)m->bone[b0 + k] >= NO_SK_MERGE) /* (#311: a merged slot's matrix, made from its bones) */
-                no_sk_mergemat(&no_mg[m->mg0 + (u32)m->bone[b0 + k] - NO_SK_MERGE], bones, base, stride, no_pay + 8 + k * 4);
-            else
-                memcpy(no_pay[8 + k * 4], (const u8 *)(unsigned long)(bones + (u32)(m->bone[b0 + k] + base) * stride), 64);
-        memset(no_pay[8 + nb * 4], 0, 64);
+        u32 nb = m->g_b0[g + 1] - m->g_b0[g];
+        /* natrb-12 (rbpay): the group's payload written in the room it is handed over from (the GS queue's pool), not
+         * built in no_pay and copied there.  The first group's send owes its GS flush first (kh1_dma_send_skipped's
+         * phase 0, which may run the DMAC's handlers) and only then takes the room.  num < 0 (no program: the part
+         * falls back) builds in no_pay as before, where natobj_test reads it.  rbpay=2 builds both and compares */
+        u32 (*pay)[4] = no_pay;
+        int sent = 0;
+        if (kh1_natobj_rbpay && (g || num >= 0)) {
+            if (!g) {
+                if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 0);
+                sent = 1;
+            }
+            pay = kh1_vu1_obj_room();
+        }
+        no_grp_build(pay, m, g, cb, f, fl, bones, base, stride);
         nq = 4 + (2 + nb) * 4;
+        if (kh1_natobj_rbpay == 2 && pay != no_pay) { /* (the check: no_pay built as before, the room's bytes against it) */
+            no_grp_build(no_pay, m, g, cb, f, fl, bones, base, stride);
+            kh1_natobj_rbpay_n[1]++;
+            if (memcmp(pay, no_pay, nq * 16)) kh1_natobj_rbpay_n[2]++;
+        }
+        if (pay != no_pay) kh1_natobj_rbpay_n[0]++;
         if (!g) {
             if (num < 0) { s->no[5]++; *why = (int)(5); return 0; }
-            if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 0);
-            if (!kh1_vu1_obj_draw((u32)num, no_pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; *why = (int)(5); return 0; }
+            if (kh1_dma_send_skipped && !sent) kh1_dma_send_skipped(1, 0);
+            if (!kh1_vu1_obj_draw((u32)num, pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; *why = (int)(5); return 0; }
             /* (P13's vi06 / vi08 / vi09 as its last run leaves them.  2026-11-24: not the I register: nd13_hit's
              * 0x44ffc000 left by a native part took Sora's legs in the Guard Armor fight away (0.0.217, natobj13=7, now 17);
              * natobj13=18 sets it as before) */
             if (m->fm != 3 && kh1_natobj_p13 != 16) kh1_vu1_obj_x13(m->x13, m->recs != 0 && kh1_natobj_p13 == 18);
         } else
-            kh1_vu1_obj_more(no_pay, nq, 1);
+            kh1_vu1_obj_more(pay, nq, 1);
     }
     if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 1);
     no_res_seq = kh1_natvb_seq;

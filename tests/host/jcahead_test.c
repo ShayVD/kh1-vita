@@ -69,6 +69,7 @@ static u32 run(int ahead, u32 stay, u32 join, u32 *made_out) {
 }
 int main(void) {
     u32 off, on, made_off, made_on, a0;
+    kh1_cmd_natjcmap = 4; /* (natra-7: the halves this test's stall is sized for) */
     kh1_natjc_mem = gpu;
     kh1_natjc_bytes = sizeof gpu;
     EXPECT(kh1_cmd_natjcahead == 4); /* (on by default) */

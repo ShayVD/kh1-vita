@@ -3,6 +3,7 @@
  * (tools/host/census.py). Nothing is read, drawn or played: the calls succeed
  * and answer "done" or "nothing there". Not part of the PS2 build (it lives
  * outside src/). The Vita build replaces it with src/vita/. */
+#define KH1_RBP_DEF /* (natobj.h: kh1_rbp_t0 / kh1_rbp_add defined here, not weak) */
 #include "common.h"
 #include "platform/costack.h"
 #include "platform/cd.h"
@@ -20,6 +21,7 @@
 #include "gsqueue.h"
 #include "platform/vu1.h"
 #include "../port/ppp_batch.h"
+#include "platform/natobj.h" /* (2026-12-02, docs/native-rb.md: rbprof) */
 
 /* the 16 KiB scratchpad (dma.h: PLAT_SPR_BASE / PLAT_SPR_END) */
 u8 PlatSpr[0x4000] ALIGNED(16);
@@ -222,10 +224,28 @@ void PlatDmaSend(PlatDmaChan *ch, void *tag) {
 int kh1_dma_b_take(u32 chcr, u32 tadr, KH1DmaWhere where);
 static void null_b_sends(void);
 static const char *null_dma_where(u32 a, u32 n);
+/* 2026-12-02 (docs/native-rb.md step 1, config rbprof=, host KH1_HOST_RBPROF; 1 the default): renderer B's cost on the
+ * game thread by the part task's state (mdlgs.nostrict.c func_0015ff78) and the model draw: each call counted, 1 in 8
+ * timed (x8).  [0] states 0 / 1, the header and program sends; [1] state 2, the texture's GIF send; [2] state 4,
+ * natobj's draw; [3] mdldraw's model draw (host/ovr/mdl.c); [4] the part's whole task (states 0-5, every call).  The
+ * GS worker's and the GPU thread's sides are in dmawalk.c (kh1_dma_rbw_*) and pipes.c / vitagl.c */
+int kh1_rbprof = 1;
+u32 kh1_rbp_us[KH1_RBP_N], kh1_rbp_n[KH1_RBP_N];
+static u32 rb_smp;
+u32 kh1_rbp_t0(void) {
+    if (!kh1_rbprof || !kh1_vu1_clock) return 0;
+    if ((rb_smp = rb_smp * 1664525u + 1013904223u) >> 29) return 0;
+    return kh1_vu1_clock() | 1u;
+}
+void kh1_rbp_add(int k, u32 t0) {
+    kh1_rbp_n[k]++;
+    if (t0) kh1_rbp_us[k] += (kh1_vu1_clock() - t0) * 8;
+}
 int kh1_dma_b_call(void *chan, void *tag) {
     PlatDmaChan *ch = (PlatDmaChan *)chan;
-    u32 tadr = (u32)(unsigned long)tag;
+    u32 tadr = (u32)(unsigned long)tag, t0;
     if ((struct PlatDmaChan *)ch - null_chan != 1 || kh1_host_trace != 2 || kh1_walkq_on) return 0;
+    t0 = kh1_rbp_t0();
     kh1_dma_sender = (u32)(unsigned long)__builtin_return_address(0);
     kh1_counts_sample();
     null_gs_send("PlatDmaSend ch 1", 1);
@@ -234,6 +254,32 @@ int kh1_dma_b_call(void *chan, void *tag) {
         if (!kh1_dma_b_take(ch->words[0], tadr, null_dma_where)) kh1_dma_walk(1, ch->words[0], tadr, null_dma_where);
     }
     null_dmac_done(1);
+    kh1_rbp_add(KH1_RBP_HDR, t0);
+    return 1;
+}
+/* 2026-12-02 (docs/native-rb.md step 1): renderer B's texture send (func_0015ff78's state 2, D_00573E40 on the GIF
+ * channel) from the game's call (mdlgs.nostrict.c OT_SEND).  PlatDmaSend's steps kept (the sender, the counts, the GS
+ * state pending flushed, ppp's barrier, the B chains noted, the channel's handlers); with rbtex=1 dmawalk.c
+ * kh1_dma_ot_take puts the chain's ops with no walk, else (a switch, another shape, the walker thread) it is walked as
+ * before.  Always 1: the send is done here either way (timed for rbprof) */
+int kh1_dma_ot_take(u32 chcr, u32 tadr, KH1DmaWhere where);
+int kh1_dma_ot_call(void *chan, void *tag) {
+    PlatDmaChan *ch = (PlatDmaChan *)chan;
+    int n = (struct PlatDmaChan *)ch - null_chan;
+    u32 tadr = (u32)(unsigned long)tag, t0 = kh1_rbp_t0();
+    kh1_dma_sender = (u32)(unsigned long)__builtin_return_address(0);
+    if (kh1_dma_sender_up) kh1_dma_sender = kh1_dma_sender_up;
+    kh1_counts_sample();
+    null_gs_send(n == 1 ? "PlatDmaSend ch 1" : n == 2 ? "PlatDmaSend ch 2" : 0, 1);
+    if (n == 2 && kh1_host_trace == 2 && !kh1_walkq_on) {
+        if (!(kh1_pppnative && kh1_ppp_capture(2, ch->words[0], tadr, null_dma_where))) { /* (as null_dma_walk) */
+            null_b_sends();
+            if (!kh1_dma_ot_take(ch->words[0], tadr, null_dma_where)) kh1_dma_walk(2, ch->words[0], tadr, null_dma_where);
+        }
+    } else if (kh1_host_trace >= 2)
+        null_dma_walk(n, ch->words[0], tadr);
+    null_dmac_done(n);
+    kh1_rbp_add(KH1_RBP_TEX, t0);
     return 1;
 }
 /* 2026-11-16 (natobj=2, docs/native-objects-renderer.md O4): a send the port draws another way (a model part from

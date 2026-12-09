@@ -228,6 +228,7 @@ static void keep_src(KH1TexCache *c, KH1TexSlot *s, u32 has, const u32 *key) {
  * for the rest.  The answer is the scan's: at most one slot holds a layout's stamp (a hit would have found it) */
 /* 0.0.46: the lookups' time by the path that answered them (texcache.h kh1_texcache_us), when the caller gives a clock */
 u32 (*kh1_texcache_clock)(void);
+u32 kh1_texcache_w = 1; /* (2026-12-02, pipes.c tmsmp: the weight of this lookup's times) */
 u32 kh1_texcache_us[KH1_TEXCACHE_PATHS];
 static u32 tc_t;
 #define TC_START() (tc_t = kh1_texcache_clock ? kh1_texcache_clock() : 0)
@@ -235,7 +236,7 @@ static u32 tc_t;
     do {                                                                                                                 \
         if (kh1_texcache_clock) {                                                                                        \
             u32 t_ = kh1_texcache_clock();                                                                               \
-            kh1_texcache_us[k] += t_ - tc_t;                                                                             \
+            kh1_texcache_us[k] += (t_ - tc_t) * kh1_texcache_w;                                                         \
             tc_t = t_;                                                                                                   \
         }                                                                                                                \
     } while (0)

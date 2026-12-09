@@ -20,6 +20,7 @@
 #include "vu0r_ops.h"
 #include "vu0r_v4.h"
 #include "platform/b3870mesh.h"
+#include "platform/pppnat.h"
 /* #226 (KH1_HOST_B3870GPU, b3870mesh.c): the host's stand-in for b3870gpu=1 in profiles */
 extern int kh1_b3870_host;
 const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm);
@@ -143,6 +144,101 @@ V4_INL int n8_clip2(V4 v5, V4 v6, f32 a12) { return v4_z(v5) < -a12 || (KH1_VU0R
         SD(t8 + 24, 66);                                                                                               \
     } while (0)
 
+/* docs/ppp-natively.md (pppnat, platform/pppnat.h): host/port/ppp.c sets this while the PPP draw runs with pppnat on;
+ * the builders' native packets and their primitives, counted */
+int kh1_pppnat_emit;
+u32 kh1_np_built, kh1_np_built_prims;
+/* docs/ppp-natively.md (pppnat, platform/pppnat.h): with kh1_pppnat_emit on, each loop the code below writes at t8 in
+ * the GIF form (TEX0 and A+D at +0 / +16, then ST, RGBAQ, XYZF2 qwords: [ST RGBAQ XYZF2 ST XYZF2] a sprite,
+ * [ST RGBAQ XYZF2] x 4 a quad) is packed where it stands into the native packet's form (the same words: the TEX0 and
+ * A+D values, each vertex's ST words, RGBAQ's low bytes and XYZF2's words), 80 bytes for 112 or 144 for 224.  Returns
+ * the bytes it takes */
+/* a state qword: [lo, hi, the register's word, kind] (an A+D qword's layout: the word at +8 is what the priority below
+ * reads at t8 - 8 after the tail, as from the GIF form) */
+static void np_ent(u32 a, u32 kind, u32 reg, u32 lo, u32 hi) {
+    SW(a, lo);
+    SW(a + 4, hi);
+    SW(a + 8, reg);
+    SW(a + 12, kind);
+}
+static u32 np_vert(u32 *o, u32 st, u32 rgbaq, u32 xyz) {
+    o[0] = LW(st);
+    o[1] = LW(st + 4);
+    o[2] = LW(st + 8);
+    o[3] = (LW(rgbaq) & 0xFF) | (LW(rgbaq + 4) & 0xFF) << 8 | (LW(rgbaq + 8) & 0xFF) << 16 | (LW(rgbaq + 12) & 0xFF) << 24;
+    o[4] = LW(xyz);
+    o[5] = LW(xyz + 4);
+    o[6] = LW(xyz + 8);
+    o[7] = LW(xyz + 12);
+    return 8;
+}
+static u32 np_pack(u32 t8, int quad) {
+    u32 w[36], i, k = 4;
+    w[0] = LW(t8);
+    w[1] = LW(t8 + 4);
+    w[2] = LW(t8 + 16);
+    w[3] = LW(t8 + 20);
+    if (quad)
+        for (i = 0; i < 4; i++) k += np_vert(w + k, t8 + 32 + i * 48, t8 + 48 + i * 48, t8 + 64 + i * 48);
+    else {
+        k += np_vert(w + k, t8 + 32, t8 + 48, t8 + 64);
+        k += np_vert(w + k, t8 + 80, t8 + 48, t8 + 96); /* (no RGBAQ of its own: the sprite's second vertex reads none) */
+    }
+    for (i = 0; i < k; i++) SW(t8 + i * 4, w[i]);
+    kh1_np_built_prims++;
+    return k * 4;
+}
+
+/* pppnat (docs/ppp-natively.md): func_001b3870's batch of t quads of a textured type (6, 7: [ST RGBAQ XYZF2] x 4 a
+ * loop, 48 bytes a vertex from b + 32, its GIF tag at b + 16, the DMA tag at b) packed where it stands into a native
+ * packet of form KH1_NP_STRIP4 (the tag's PRE and PRIM, two qwords a vertex).  Returns the DMA tag's QWC */
+static u32 np_b3870(u32 b, u32 t) {
+    u32 w1 = LW(b + 20), i, n = t * 4, v[8];
+    for (i = 0; i < n; i++) { /* (vertex i's words read before it is written: 32 bytes a vertex in, 48 out) */
+        np_vert(v, b + 32 + i * 48, b + 48 + i * 48, b + 64 + i * 48);
+        SW(b + 48 + i * 32, v[0]), SW(b + 52 + i * 32, v[1]), SW(b + 56 + i * 32, v[2]), SW(b + 60 + i * 32, v[3]);
+        SW(b + 64 + i * 32, v[4]), SW(b + 68 + i * 32, v[5]), SW(b + 72 + i * 32, v[6]), SW(b + 76 + i * 32, v[7]);
+    }
+    SW(b + 32, KH1_NP_MAGIC);
+    SW(b + 36, KH1_NP_STRIP4 | (w1 >> 14 & 1) << 15 | (w1 >> 15 & 0x7FF) << 16);
+    SW(b + 40, t);
+    SW(b + 44, 0);
+    SW(b + 16, KH1_NP_TAG0(1 + n * 2));
+    SW(b + 20, KH1_NP_TAG1);
+    SW(b + 24, KH1_NP_TAG2);
+    SW(b + 28, KH1_NP_TAG3);
+    kh1_np_built++;
+    kh1_np_built_prims += t;
+    return 2 + n * 2;
+}
+
+/* pppnat (docs/ppp-natively.md "Step 3"): func_001b3870's per-command set-up (the chain at b + 256: an END tag, a
+ * GIF tag of NREG 4 or 5 A+D, TEX0 / ALPHA / TEST / CLAMP ...) as a native packet of state alone, written where no batch
+ * reaches (the first batch half's last 128 bytes: a batch ends 1,568 bytes into its half at most), since the set-up
+ * itself is rewritten in place for each command.  Returns the chain's address to kick (the set-up's own when its GIF
+ * tag is not that form) */
+static u32 np_b3870_hdr(u32 b) {
+    u32 g0 = LW(b + 272), g1 = LW(b + 276), r0 = LW(b + 280), n = g1 >> 28, h = b + 4096 - 128, i;
+    if (!n || n > 5 || (g0 & 0x7FFF) != 1 || (g1 & 0x0FFFFFFFu) || (r0 & (0xFFFFFFFFu >> ((8 - n) * 4))) != (0xEEEEEEEEu >> ((8 - n) * 4)))
+        return b + 256;
+    for (i = 0; i < n; i++) /* (A+D: [lo, hi, the register's word, 0] -> a state qword [lo, hi, the word, REG]) */
+        np_ent(h + 48 + i * 16, KH1_NPS_REG, LW(b + 296 + i * 16), LW(b + 288 + i * 16), LW(b + 292 + i * 16));
+    SW(h, 0x70000000u | (2 + n)); /* (END, the NP's tag, its first qword, n state qwords) */
+    SW(h + 4, 0);
+    SW(h + 8, 0);
+    SW(h + 12, 0);
+    SW(h + 16, KH1_NP_TAG0(1 + n));
+    SW(h + 20, KH1_NP_TAG1);
+    SW(h + 24, KH1_NP_TAG2);
+    SW(h + 28, KH1_NP_TAG3);
+    SW(h + 32, KH1_NP_MAGIC);
+    SW(h + 36, KH1_NP_STATE);
+    SW(h + 40, 0);
+    SW(h + 44, n);
+    kh1_np_built++;
+    return h;
+}
+
 /* the sprites the native func_001b8198 wrote (the log's vu0r line) */
 u32 kh1_vu0rn_b8198_drawn;
 
@@ -154,7 +250,7 @@ u32 kh1_vu0rn_func_001b8198(u32 src, u32 prm, u32 n) {
     V4 M28[4], M8[4], v0, v1, v2, v3, v4, v5, v6, v7, v12, v13, v14, v15, v18, v19;
     V4 v20, v21, v22, v23, v24, v25, v26, v27, acc, lastf;
     f32 q, qp, a12, a13, a14;
-    int flagged = 0, clipped = 0;
+    int flagged = 0, clipped = 0, np = kh1_pppnat_emit;
     V4Sticky stk;
 
     if (a3 & 0x80) {
@@ -308,7 +404,7 @@ u32 kh1_vu0rn_func_001b8198(u32 src, u32 prm, u32 n) {
             SQ(t8 + 32, v1);
             SQ(t8 + 80, v4);
             cnt++;
-            t8 += 112;
+            t8 += np ? np_pack(t8, 0) : 112;
         next0:
             a2 += 16;
             a1 += 8;
@@ -371,7 +467,7 @@ u32 kh1_vu0rn_func_001b8198(u32 src, u32 prm, u32 n) {
             SQ(t8 + 32, v1);
             SQ(t8 + 80, v4);
             cnt++;
-            t8 += 112;
+            t8 += np ? np_pack(t8, 0) : 112;
         next1:
             a2 += 16;
             a1 += 8;
@@ -508,7 +604,7 @@ u32 kh1_vu0rn_func_001b8198(u32 src, u32 prm, u32 n) {
             SQ(t8 + 128, v3);
             SQ(t8 + 176, v4);
             cnt++;
-            t8 += 224;
+            t8 += np ? np_pack(t8, 1) : 224;
         next3:
             a2 += 24;
             a1 += 8;
@@ -582,7 +678,7 @@ u32 kh1_vu0rn_func_001b8198(u32 src, u32 prm, u32 n) {
             SQ(t8 + 128, v3);
             SQ(t8 + 176, v4);
             cnt++;
-            t8 += 224;
+            t8 += np ? np_pack(t8, 1) : 224;
         next5:
             a2 += 24;
             a1 += 8;
@@ -626,7 +722,34 @@ u32 kh1_vu0rn_func_001b8198(u32 src, u32 prm, u32 n) {
         s32 d, qwc;
         if (!nl)
             goto done;
-        if (a3 & 0x10) {
+        if (np) { /* (pppnat: the native packet's header and state in the GIF form's room, its tail as the GIF form's) */
+            u32 e = t9 + 48, npost = 0, c = ADR(D_0061E830), z = ADR(D_0061E860);
+            np_ent(e, KH1_NPS_REG, 8, 5, 0); /* CLAMP_1 5 (PACKED) */
+            e += 16;
+            if (a3 & 0x10) {
+                np_ent(e, KH1_NPS_REG, 71, 0x3000D, 0); /* TEST_1 (A+D 71) */
+                e += 16;
+            }
+            if (a3 & 0x80)
+                np_ent(e, KH1_NPS_NONE, 0, 0, 0); /* (NOP) */
+            else
+                np_ent(e, KH1_NPS_REG, LW(c + 8), LW(c), LW(c + 4)); /* (A+D: the register in the low byte) */
+            if (a3 & 0x10) { /* the tail: a tag and the A+D of D_0061E860 */
+                np_ent(t8, KH1_NPS_TAG, 0, 0, 0);
+                np_ent(t8 + 16, KH1_NPS_REG, LW(z + 8), LW(z), LW(z + 4));
+                t8 += 32;
+                npost = 2;
+            }
+            SW(t9 + 16, KH1_NP_TAG0((t8 - t9 - 32) >> 4));
+            SW(t9 + 20, KH1_NP_TAG1);
+            SW(t9 + 24, KH1_NP_TAG2);
+            SW(t9 + 28, KH1_NP_TAG3);
+            SW(t9 + 32, KH1_NP_MAGIC);
+            SW(t9 + 36, (quad ? KH1_NP_QUADS : KH1_NP_SPRITES) | 1u << 15 | (fge | (quad ? 0x54u : 0x56u)) << 16);
+            SW(t9 + 40, nl);
+            SW(t9 + 44, (a3 & 0x10 ? 3u : 2u) | npost << 8 | 66u << 16);
+            kh1_np_built++;
+        } else if (a3 & 0x10) {
             SD(t9 + 16, 0x3000000000000001ull);
             SD(t9 + 24, a3 & 0x80 ? 4072 : 3816);
             SD(t9 + 32, 5);
@@ -913,6 +1036,8 @@ static u32 n3_texoff(s32 size, u32 tbl) {
                 SQW(b_, 0, 0);                                                                                         \
                 P8(b_)[3] = 112;                                                                                       \
                 *(u16 *)VR_P(b_) = (u16)(n_ * t6 + 1);                                                                 \
+                if (NV == 4 && TEX && np3)                                                                             \
+                    *(u16 *)VR_P(b_) = (u16)np_b3870(b_, t6); /* (pppnat) */                                            \
                 if (kh1_vu0r_hw_rd(0x1000A030u) != 0xffffffffu)                                                        \
                     kh1_vu0r_hw_wr(0x1000A030u, b_ | 0x80000000u);                                                     \
                 kh1_vu0r_hw_wr(0x1000A020u, 0);                                                                        \
@@ -922,6 +1047,7 @@ static u32 n3_texoff(s32 size, u32 tbl) {
     } while (0)
 
 u32 kh1_vu0rn_func_001b3870(u32 s2, u32 prm) {
+    int np3 = kh1_pppnat_emit; /* (pppnat: the textured quads' batches as native packets) */
     u32 s4, s6, s7, s0, s5, s1 = 0, t3, t8, t9, k;
     s32 i8;
     V4 v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23,
@@ -1252,7 +1378,7 @@ header:
             SD(s6 + 360, 6);
             SW(s6 + 356, LW(t8 + 20));
         }
-        n3_kick(s4 + 256);
+        n3_kick(np3 ? np_b3870_hdr(s4) : s4 + 256);
         s3 = LH(t8 + 2);
         why_q += s3 > 0 ? (u32)s3 : 0, why_c++;
         t8 += ty == 8 ? 32 : 16;

@@ -20,7 +20,8 @@ extern int kh1_room_warp_done;
 /* 2026-11-12 (feat/stage6-p13): a one-shot jump to a world / room / entrance (roomload.c's func_00112b48, as a door
  * asks), once the player has stood KH1_ROOM_GOTO_WAIT frames in a row in the field: a measuring route into a room a
  * save does not open in (the Destiny Islands' room 3 from the card's Seaside Shack save).  Vita config.txt goto=W,R,E;
- * host KH1_HOST_GOTO=W,R,E.  Off (world < 0) by default */
+ * host KH1_HOST_GOTO=W,R,E.  W,R,E@F waits for frame F; jumps joined by ';' (1,3,10;1,2,7@6500) are made one after
+ * the other, each armed once the one before is made.  Off (world < 0) by default */
 #define KH1_ROOM_GOTO_WAIT 120
 void kh1_room_goto_arm(s32 world, s32 room, s32 entrance);
 extern int kh1_room_goto_done;

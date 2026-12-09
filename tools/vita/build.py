@@ -18,6 +18,9 @@ linker script places (defs_host.c) and the functions.tsv aliases (aliases.ld).
 the host build does): it is build output for your own Vita, never to be shared or committed.
 The game's disc image is not in it; the Vita reads it from ux0:data/kh1/ (host/vita/main.c).
 
+For custom launcher art, put icon0.png, bg.png, startup.png, pic0.png and template.xml in
+runtime/vita-art/. The images must be 8-bit indexed PNGs at the Vita's dimensions.
+
 What runs and what does not: docs/vita-build.md.
 """
 import argparse
@@ -26,17 +29,19 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tools", "host"))
 import census  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "third_party", "vita-port-kit", "vita", "tools"))
 import vpk_pack  # noqa: E402
+import livearea_png  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import returncheck  # noqa: E402
 
 # KH1_TITLE / KH1_APP_VER: scripts/build_vpk.py's versioned archives override them.
-TITLE = os.environ.get("KH1_TITLE", "Kingdom Hearts (kh1-decomp)")
+TITLE = os.environ.get("KH1_TITLE", "Kingdom Hearts - VITA REMIX")
 TITLE_ID = "KHDC00001"
 VERSION = os.environ.get("KH1_APP_VER", "00.01")
 
@@ -202,6 +207,28 @@ def assemble_data(asm, out):
     return objs
 
 
+# 2026-12-02 (0.0.244's crash, docs/gs-worker-ops.md "0.0.244: the override and IPA-RA"): a game file that defines a
+# function of the override table is compiled with -fno-ipa-ra.  apply_overrides makes the name weak after the compile,
+# so host/ovr's form takes the calls, but gcc's IPA-RA had already let the same file's callers keep values in the
+# registers the game's own form leaves alone (r0-r3, r12, d0-d7, d16-d31) across the call.  0.0.244: mapcoll.c's
+# func_001191c8 kept the face id in r0 across func_00115940, whose host/ovr form (neonprof=1's timed path) returns with
+# r0 = kh1_ovr_now_us(): the id became a clock value and func_00104eb0 read past the triangles (a data abort)
+OVR_NAMES = None
+
+
+def noipa(path):
+    global OVR_NAMES
+    if OVR_NAMES is None:
+        OVR_NAMES = set(override_table())
+    try:
+        text = open(os.path.join(ROOT, path), errors="replace").read()
+    except OSError:
+        return []
+    # (a definition: at the start of a line, a return type, the name, its parameters, then the body's brace)
+    return ["-fno-ipa-ra"] if any(re.search(r"^[A-Za-z_][\w \t*]*\b%s\s*\([^;{]*\)\s*\{" % re.escape(n), text, re.M)
+                                  for n in OVR_NAMES) else []
+
+
 def compile_game(cc, files, ovl, out):
     calls = {}
     # 2026-11-16 (triage ticket 2, tools/vita/returncheck.py): the game files without -w and with gcc's two warnings of
@@ -220,7 +247,7 @@ def compile_game(cc, files, ovl, out):
             text, calls[path] = ovl_rewrite(p.stdout)
             src = os.path.join(out, path + ".i")
             open(src, "w").write(text)
-        p = subprocess.run([cc] + cflags + census.game_flags(path) + FNPROF + UNIT_OPT.get(path, []) + (UNIT_INC.get(path, []) if path not in ovl else []) + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
+        p = subprocess.run([cc] + cflags + census.game_flags(path) + FNPROF + UNIT_OPT.get(path, []) + (UNIT_INC.get(path, []) if path not in ovl else []) + noipa(path) + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
                            env=dict(os.environ, LC_ALL="C"))
         found.extend(returncheck.hits(p.stderr))
         errs = census.first_error(p.stderr)
@@ -325,12 +352,34 @@ def code_gap(b, elf):
     return None
 
 
+def package_art(out):
+    """Use the local Vita artwork when installed, otherwise generate the default LiveArea."""
+    folder = Path(ROOT) / "runtime" / "vita-art"
+    if not folder.exists():
+        return list(vpk_pack.placeholder_livearea(os.path.join(out, "sce_sys")))
+
+    paths = {**livearea_png.IN_VPK, "pic0.png": "sce_sys/pic0.png",
+             "template.xml": "sce_sys/livearea/contents/template.xml"}
+    sizes = {**livearea_png.SIZES, "pic0.png": (960, 544)}
+    art = []
+    for name, destination in paths.items():
+        source = folder / name
+        if not source.is_file():
+            raise vpk_pack.PackError(f"missing local Vita artwork: {source}")
+        if name in sizes:
+            error = livearea_png.check_png_bytes(source.read_bytes(), sizes[name], str(source))
+            if error:
+                raise vpk_pack.PackError(error)
+        art.append((str(source), destination))
+    return art
+
+
 def package(b, out, elf):
     """The VPK: vita-port-kit's vita/tools/vpk_pack.py (the process-parameter check, vita-elf-create, make-fself,
-    mksfoex with ATTRIBUTE2=12, pack-vpk) with its plain placeholder art; the work files stay in out/."""
+    mksfoex with ATTRIBUTE2=12, pack-vpk); the work files stay in out/."""
     vpk = os.path.join(out, "kh1-decomp.vpk")
     try:
-        art = list(vpk_pack.placeholder_livearea(os.path.join(out, "sce_sys")))
+        art = package_art(out)
         if os.environ.get("KH1_DEEP_PROFILE") == "1":
             cpu_build = os.environ["KH1_LIBPERF_BUILD"]
             gpu_build = os.environ["KH1_GPUPROF_BUILD"]

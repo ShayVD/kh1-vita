@@ -12,6 +12,7 @@ all: vita
 
 help:
 	@echo "make vpk RELEASE=0.0.4 build a versioned VPK into build/VPK/ (never overwrites an existing one)"
+	@echo "make vpk RELEASE=0.3.0 NAME=KH_VITA_REMIX_0.3_EN   the same, with the package named NAME.vpk"
 	@echo "                      English needs your disc image for wm.x / gb.x: KH1_ISO=/path/en.iso or out/en.iso"
 	@echo "                      (KH1_ALLOW_NO_GUMMI=1 builds without them, the Gummi programs on the interpreter)"
 	@echo "make deps             build the local vitaGL (fork ggdrn/vitaGL-KH1) without installing it into the SDK"
@@ -59,7 +60,7 @@ check-assets:
 
 .PHONY: vpk deps import
 vpk:
-	@$(PY) scripts/build_vpk.py --lang $(KH1_LANG) $(if $(RELEASE),--version "$(RELEASE)",)
+	@$(PY) scripts/build_vpk.py --lang $(KH1_LANG) $(if $(RELEASE),--version "$(RELEASE)",) $(if $(NAME),--name "$(NAME)",)
 deps:
 	@$(PY) scripts/prepare_vitagl.py
 import:
