@@ -9,7 +9,73 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 348,
+      "branch": "refactor/348-move-main-c-s-last-11-subsystem-watchdog",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-348",
+      "started_at": "2026-12-11T15:49:53Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/main.c",
+        "host/vita/keys/"
+      ],
+      "agent": "a739625b12791bc8d"
+    },
+    {
+      "issue": 378,
+      "branch": "test/378-host-call-the-recording-queue-sync-only",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-378",
+      "started_at": "2026-12-11T15:49:55Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/main.c",
+        "host/null/gsqueue.c",
+        "docs/host-container.md"
+      ],
+      "agent": "ad9239ac07e3e6f7b"
+    },
+    {
+      "issue": 379,
+      "branch": "docs/379-docs-and-a-dmawalk-test-case-for",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-379",
+      "started_at": "2026-12-11T15:49:58Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/native-status.md",
+        "docs/emulation-map.md",
+        "tests/host/dmawalk_test.c"
+      ],
+      "agent": "a53ddbf23b534a42d"
+    },
+    {
+      "issue": 327,
+      "branch": "feat/327-key-image-loads-clut-loads-and-lookups",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-327",
+      "started_at": "2026-12-11T15:54:02Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/null/dmawalk.c",
+        "docs/target-uploads.md"
+      ],
+      "agent": "ac09dea39c6721871"
+    },
+    {
+      "issue": 362,
+      "branch": "fix/362-natfar-leave-the-gs-model-s-st-as-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-362",
+      "started_at": "2026-12-11T15:54:08Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "host/null/gsregs.c",
+        "tests/host/natmap_test.c"
+      ],
+      "agent": "a7d0e542704584543"
+    }
+  ],
   "last_good": "f7c56aa6fb1670f129ed084b9bb7b9bfe2daf65d",
   "hardware_runs": [
     {
@@ -951,3 +1017,5 @@ continue.
 - 2026-12-11T09:31Z vita 7+8: resumed - decomp dc48a215 now on ShayVD/kh1-decomp; decomp updated in MAIN and batch worktree, develop merged into batch/85, batch-run started (#370 #321 #337); pick: everything held behind the batch's files
 - 2026-12-11T11:21Z vita 7+8: batch 85 build ok, 10/10 routes rc=0; perf FAIL in 5 scenes against batch-83 (which predates batch 84 and two main merges; gummi's natobj/dma.v1 counters new). Rebuilding the baseline on develop head 35626653 (base-35626653) before judging; Vita3K: 0 own failures
 - 2026-12-11T15:48Z vita 7+8: batch 85 PASS against develop-head baseline base-7469296f (all scenes same, dj gpu.gsreads -24%); the batch-83 compare's 5 worse scenes were develop's main merges. Merged f7c56aa6, closed #370 #321 #337, baseline = batch-85, queued #321 gspktrec A/B (3 of 10). Vita3K: 0 own failures
+- 2026-12-11T15:50Z vita 7+8: dispatched #326 #348 #378 #379 (attempt 1 each); brief §13 updated (decomp pointer on the remote again); #348 given kb: none
+- 2026-12-11T15:54Z vita 7+8: #326 attempt 1 out of scope (blocked on emulation-map rows 1d/1e), no attempt counted; now depends on #327 (filed #387 first, closed as its duplicate). Dispatched #327 #362. Running: #348 #378 #379 #327 #362
