@@ -20,7 +20,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "host/vita/keys/"
       ],
-      "agent": "a739625b12791bc8d"
+      "agent": "a739625b12791bc8d",
+      "reported": true
     },
     {
       "issue": 378,
@@ -1021,3 +1022,4 @@ continue.
 - 2026-12-11T15:50Z vita 7+8: dispatched #326 #348 #378 #379 (attempt 1 each); brief §13 updated (decomp pointer on the remote again); #348 given kb: none
 - 2026-12-11T15:54Z vita 7+8: #326 attempt 1 out of scope (blocked on emulation-map rows 1d/1e), no attempt counted; now depends on #327 (filed #387 first, closed as its duplicate). Dispatched #327 #362. Running: #348 #378 #379 #327 #362
 - 2026-12-11T16:05Z vita 7+8: harness security flag on #327's worker checked: own container (kh1-327-arm, --init, timeout 7000, MAIN .git read-only) for an ARM host build under buildlock, own PIDs, no pushes, no Vita3K data touched; uncommitted edits in host/null/main.c and keys_gs.c (outside Files) to watch at the gate. Let it go on. #379 reported done, gating
+- 2026-12-11T18:09Z vita 7+8: the single-VPK session reported $MAIN/decomp/SLPS_251.98 held the PT-BR ELF 17:17:54-18:08Z (restored, sha256 1993a4da). #348/#379 make test ran before it (16:11, 15:57); #327's worktree has its own retail copy; told #327 #362 #378 to rerun any check that read MAIN's ELF or build data in that window. #379 gate still queued on buildlock
