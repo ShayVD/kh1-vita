@@ -87,6 +87,13 @@ static u32 psm_size(u32 psm) {
     }
 }
 
+/* #327 (phase 7, docs/target-uploads.md "Image loads and CLUT loads by source"): ldsrc=1 is the default again and
+ * takes ldgen's small loads too (their kept copies, sml[], replaced by a new buffer as the large ones are, never
+ * overwritten or freed while a binding may wait in them: w_big_drop gives them up on the worker).  An upload so bound
+ * stores nothing into GS memory; its blocks wait in the copy until something reads them back (a lookup the source
+ * cannot answer, the frame copy's notes, a store over part of a block).  Since 0.0.984 the frame copy notes waiting
+ * blocks instead of storing them (snapsrc, pendsrc) and #329 takes only the pages its readers read, which is why
+ * 0.0.984's finding (slower on the Vita) is tried again.  ldsrc=0: the path before, every load stored */
 /* Stage 4 part 2 (docs/native-plan.md; config ldsrc=, host KH1_HOST_LDSRC): a large upload's kept copy (load_big's
  * big[k].copy) is the upload's source as gifref's blocks are the game's own: with texsrc=1 the worker binds the
  * upload to it (gsmem.c kh1_gsmem_image_src, tagged with the copy's generation), so the same bytes again change
@@ -96,8 +103,11 @@ static u32 psm_size(u32 psm) {
  * the default after 0.0.984: on the Vita the binding cost more than it saved (the frame copy stores these blocks every
  * frame, since the GPU thread's target uploads read them; docs/native-plan.md, stage 4 part 2).  With texsrc=2 the
  * uploads are stored as before and checked as bindings (pipes.c's texsrc check) */
-int kh1_gs_ldsrc = 0;
+int kh1_gs_ldsrc = 1;
 u32 kh1_gs_ld_src, kh1_gs_ld_drops;
+/* #327: the uploads (large, small, through the ring) whose bytes were stored into GS memory, and their bytes: what
+ * ldsrc takes away (bound, or the same bytes again, store nothing) */
+u32 kh1_gs_ld_stores, kh1_gs_ld_store_bytes;
 
 /* the upload itself: BITBLTBUF's upper word bb, TRXPOS and TRXREG, then the bytes; 1 when the bytes were
  * the same as the last time and nothing was stored.  tag: nonzero when s is a kept copy that is never overwritten
@@ -125,6 +135,8 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
         }
         return 1;
     }
+    kh1_gs_ld_stores++;
+    kh1_gs_ld_store_bytes += bytes;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
     /* session 148: a word-aligned source's whole words in one piece (the worker's copies in the ring are), so the
      * T8 / CT32 block paths (gsmem.c band_*) see whole bands of rows; the tail as before */
@@ -337,6 +349,24 @@ static u32 key_hash(const u32 *a) {
     for (i = 0; i < 6; i++) h = (h ^ a[i]) * 0x01000193u;
     return h;
 }
+/* stage 4 part 2: kept copy e, which bindings may wait in (own), given up: the worker gives up its bindings after every
+ * op put before (the queue is in order) and frees it once no frame copy's note points into it.  #327: a small one's
+ * budget given back now */
+static void kept_drop(KeptLoad *e, int small) {
+    unsigned long long p = (unsigned long)e->copy;
+    u32 d[3];
+    d[0] = (u32)p;
+    d[1] = (u32)(p >> 32);
+    d[2] = e->bytes;
+    kh1_gsq_put(w_big_drop, d, 3, 0, 0);
+    kh1_gs_ld_drops++;
+    if (small) {
+        sml_bytes -= e->cap;
+        e->cap = 0;
+    }
+    e->copy = 0;
+    e->own = 0;
+}
 /* the table t (n entries; small: ldgen's) */
 static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *src) {
     u32 i, k = nt, b[11], same = 0, h = small ? key_hash(a) : 0;
@@ -373,16 +403,7 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: the GS queue and t[k].pos the game thread's (the walker done) */
         for (i = k = 0; i < nt; i++)
             if (!t[i].copy || (t[k].copy && t[i].use < t[k].use)) k = i;
-        if (!small && t[k].copy && (t[k].own || (kh1_gs_ldsrc && kh1_gsmem_texsrc))) { /* stage 4 part 2: bindings may wait in it: a new one */
-            unsigned long long p = (unsigned long)t[k].copy;
-            u32 d[3];
-            d[0] = (u32)p;
-            d[1] = (u32)(p >> 32);
-            d[2] = t[k].bytes;
-            kh1_gsq_put(w_big_drop, d, 3, 0, 0); /* (after every op that reads it: the queue is in order) */
-            kh1_gs_ld_drops++;
-            t[k].copy = 0;
-        }
+        if (t[k].copy && t[k].own) kept_drop(&t[k], small); /* stage 4 part 2 (#327: small too): bindings may wait in it: a new one */
         if (t[k].copy) kh1_gsq_wait(t[k].pos); /* no op still reads this copy */
         if (small) {
             if (t[k].copy) kh1_gs_lg_evict += t[k].keyed && k != old;
@@ -397,13 +418,16 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
                 for (j = 0; j < nt; j++)
                     if (j != k && t[j].copy && (v == nt || t[j].use < t[v].use)) v = j;
                 if (v == nt) break;
-                kh1_gsq_wait(t[v].pos);
-                free(t[v].copy);
-                sml_bytes -= t[v].cap;
                 kh1_gs_lg_evict += t[v].keyed;
-                t[v].copy = 0;
+                if (t[v].own) kept_drop(&t[v], 1); /* (#327: bindings may wait in it: given up on the worker) */
+                else {
+                    kh1_gsq_wait(t[v].pos);
+                    free(t[v].copy);
+                    sml_bytes -= t[v].cap;
+                    t[v].copy = 0;
+                    t[v].cap = 0;
+                }
                 t[v].keyed = 0;
-                t[v].cap = 0;
             }
             if (!t[k].copy) {
                 t[k].copy = (u8 *)malloc(cap);
@@ -430,7 +454,7 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         t[k].h = h;
         t[k].bytes = a[5];
         t[k].keyed = 1;
-        t[k].own = !small && kh1_gs_ldsrc && kh1_gsmem_texsrc; /* (replaced by a new buffer, never overwritten) */
+        t[k].own = kh1_gs_ldsrc && kh1_gsmem_texsrc; /* (replaced by a new buffer, never overwritten; #327: small too) */
         memcpy(t[k].copy, src, a[5]);
         t[k].gen = ++big_gen;
         t[k].tok = 0;
