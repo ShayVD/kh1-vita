@@ -16,6 +16,26 @@ interpretador MIPS.
 Este repositório contém apenas código. Você precisa de uma cópia do jogo extraída legalmente do seu próprio
 disco. Um VPK gerado aqui contém bytes do seu ELF, então **nunca compartilhe um**.
 
+## Instalação no Vita
+
+1. **Prepare o Vita.** Use um Vita com homebrew (HENkaku / Ensō) e o VitaShell instalado. Coloque
+   `libshacccg.suprx` em `ur0:data/libshacccg.suprx`; o jogo compila os shaders com ele.
+2. **Compile o VPK** (veja [Compilar](#compilar)). Desde a 0.4 há **um VPK só para todos os discos suportados**:
+   `make vpk RELEASE=0.4.0`. Não existem mais builds por idioma.
+3. **Instale.** Copie o VPK para o Vita e instale pelo VitaShell. A bolha é "Kingdom Hearts - VITA REMIX x.y.z",
+   com a versão do build (title ID `KHDC00001`).
+4. **Coloque a imagem do disco.** Copie a sua própria ISO para `ux0:data/kh1/kh1.iso`. Pode ser o Final Mix
+   japonês, o patch em inglês ou a tradução PT-BR (veja [Discos suportados](#discos-suportados)). O VPK carrega os
+   dados do jogo dessa ISO no boot e escolhe o idioma por ela. Para trocar de idioma, troque a ISO; os saves em
+   `mc0/` continuam. Um disco que o build não conhece mostra uma tela âmbar, e o `kh1.log` diz o motivo.
+5. **Configure (opcional).** Nenhum arquivo de configuração é necessário: os padrões já são os ajustados. Para mudar
+   algo, escreva linhas `chave=valor` em `ux0:data/kh1/config.txt` (por exemplo, `wide=0` para 4:3 e `swapox=1`
+   para trocar Bola e X). A maioria das opções também está no menu do port, dentro do jogo.
+6. **Jogue.** Os saves ficam em `ux0:data/kh1/mc0/`; guarde essa pasta ao atualizar o VPK. Na primeira execução,
+   se a pasta não existir, o port a cria como um cartão de memória vazio e formatado, e o jogo já pode salvar (uma
+   pasta existente e seus saves nunca são tocados; `mcauto=0` no `config.txt` desliga isso). As primeiras execuções
+   pausam um pouco enquanto os shaders são compilados e guardados.
+
 ## Renderer: vitaGL
 
 O renderer usa a [vitaGL](https://github.com/Rinnegatamante/vitaGL), através do fork
@@ -46,45 +66,38 @@ make deps
 make vita
 ```
 
-`SLPS_251.98` precisa ser o ELF japonês original fixado em `decomp/kh1.toml` (`[target] sha256`); o build
-confere. O build de PS2 precisa de Linux (ou um contêiner Linux) e gera tabelas que o port lê; só precisa ser
-refeito quando os dados do jogo mudam. `make vita` (inglês, o padrão) gera `out/vita/kh1-decomp.vpk` e guarda
-uma cópia versionada em `build/VPK/` (`make vpk RELEASE=x.y.z` escolhe a versão; um pacote existente nunca é
-sobrescrito). Nenhuma imagem de disco é necessária para compilar. O build precisa de Python 3.11 ou superior e
-de `$VITASDK`.
+O build do PS2 (`make -C decomp`) precisa do `SLPS_251.98` japonês original fixado em `decomp/kh1.toml`
+(`[target] sha256`). `make vita` / `make vpk RELEASE=x.y.z` lê uma imagem de disco suportada para os programas
+traduzidos no build (os programas da VU1, o driver de som e os programas do Gummi): `KH1_ISO=/caminho/da/sua.iso`,
+ou a primeira de `runtime/iso/*.iso` e `runtime/ux0/data/kh1/kh1.iso` (fora do Git). Qualquer disco suportado
+serve, e o resultado é o mesmo. O build gera `out/vita/kh1-decomp.vpk` e guarda uma cópia versionada em
+`build/VPK/` (um pacote existente nunca é sobrescrito), com logs em `build/logs/` e um relatório (hashes, commit
+da vitaGL, disco do build) em `build/reports/`. O `APP_VER` do Vita é um contador de pacotes à parte, registrado
+no relatório. O build do PS2 precisa de Linux (ou de um contêiner Linux) e gera tabelas que o port lê; só precisa
+ser refeito quando os dados do jogo mudam. Compilar exige Python 3.11 ou mais novo e `$VITASDK`. `make help` lista
+os outros alvos, e [docs/vita-build.md](docs/vita-build.md) explica como rodar no Vita.
 
-`make vita LANG=ptbr` é o build em português do Brasil: veja [Build PT-BR](#build-pt-br). `make help` lista os
-outros alvos, e [docs/vita-build.md](docs/vita-build.md) explica como rodar no Vita.
+## Discos suportados
 
-## Jogar em inglês
+O VPK não traz nenhum dado do jogo: as peças de dados vão zeradas, e no boot o `host/port/lang.c` as carrega do
+`SLPS_251.98` do seu disco, pelos símbolos da decompilação. O disco é reconhecido pelo hash do ELF, ou do código
+dele, em `tools/vita/discs.tsv`:
 
-Crie você mesmo a ISO em inglês, a partir do seu próprio disco, com o patch de tradução inglesa da comunidade:
-<https://gamebanana.com/mods/365725>. Coloque essa ISO no Vita no lugar da japonesa. O port detecta o disco
-com o patch durante a execução (compara o hash do `SLPS_251.98` do disco com `[english]` em
-`decomp/kh1.toml`) e passa a usar o texto em inglês do patch e a fonte ocidental; qualquer outro disco roda em
-japonês. O mesmo VPK serve para os dois: nada específico de idioma é incorporado. Veja
-[decomp/docs/english-patch.md](decomp/docs/english-patch.md).
+| disco (feito a partir da sua própria cópia) | texto | fonte | menus do port |
+|---|---|---|---|
+| Kingdom Hearts Final Mix, japonês original | japonês | japonesa | inglês |
+| patch em inglês da comunidade (<https://gamebanana.com/mods/365725>), v2.001 ou o build de 2026-02-26 | inglês | ocidental | inglês |
+| tradução PT-BR | português | ocidental | português |
+| outro build desses patches (mesmo código, outros dados) | o dele | ocidental | inglês |
 
-## Build PT-BR
+Um disco com outro código ou outro layout mostra a tela âmbar de "disco não suportado". `discany=1` no
+`config.txt` tenta mesmo assim, e `western=0|1` escolhe a fonte. `python3 -I tools/vita/discmap.py --check sua.iso`
+diz de antemão se um disco vai carregar. Detalhes, incluindo o que um patch de fã pode mover:
+[docs/disc-support.md](docs/disc-support.md) (em inglês).
 
-`make vita LANG=ptbr` (ou `make vpk LANG=ptbr RELEASE=x.y.z`) incorpora a tradução em português do Brasil ao
-VPK:
-
-- Coloque a ISO PT-BR, criada a partir do seu próprio disco, em `runtime/ux0/data/kh1/kh1.iso` (fora do Git).
-  O build extrai dela `SLPS_251.98` e `LIBSSL.IRX` e exige o ELF PT-BR fixado
-  (`b447ee707f1f3ad36d70b4b3c2909632e69b242f6d6fcaabaa0d5a48f1c82485`). **O ELF extraído é gravado em
-  `decomp/SLPS_251.98`, substituindo o original que estiver lá**: guarde uma cópia do ELF original para voltar
-  ao `make vita`.
-- `scripts/audit_ptbr.py` confere as referências de texto ocidental da tradução, os dados são cortados do ELF
-  PT-BR (`scripts/cut_ptbr_pieces.py`) e os overlays são extraídos da ISO, então os dados PT-BR ficam
-  incorporados ao VPK.
-- O port é compilado com `KH1_LANG_PTBR`: `host/port/lang.c` ativa o caminho de fonte ocidental apenas para
-  esse ELF exato. O título no SFO é `Kingdom Hearts - VITA REMIX`.
-- Os pacotes ficam em `build/VPK/KH-Vita-x.y.z.vpk`, os logs em `build/logs/` e um relatório (hashes, commit da
-  vitaGL, tradução) em `build/reports/`. O `APP_VER` do Vita é um contador de pacotes separado, registrado no
-  relatório.
-
-O build PT-BR está em desenvolvimento; o `wm.x` da tradução ainda exige validação própria. Notas de instalação:
+Desde a 0.3.9 o VPK não traz nenhum byte do disco: os programas da VU1 são reconhecidos por hashes, a tradução
+do driver de som guarda só endereços e C, e todo build confere o ELF inteiro, o LIBSSL.IRX e os overlays contra o
+pacote (`tools/vita/nodata_check.py`, docs/disc-support.md "Phase 2"). Notas de instalação:
 [docs/INSTALACAO.md](docs/INSTALACAO.md), [docs/DEBUG.md](docs/DEBUG.md).
 
 ## Vídeos

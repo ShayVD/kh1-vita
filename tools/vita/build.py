@@ -59,13 +59,11 @@ CFLAGS = [
 ]
 CFLAGS += ["-Ithird_party/vita2d-font", "-mfp16-format=ieee"]
 CFLAGS.append('-DKH1_BUILD_VERSION="' + os.environ.get("KH1_BUILD_VERSION", "development") + '"')
-# KH1_LANG=ptbr (scripts/build_vpk.py --lang ptbr): the PT-BR disc detection in host/port/lang.c.
-if os.environ.get("KH1_LANG") == "ptbr":
-    CFLAGS.append("-DKH1_LANG_PTBR")
-# KH1_LANG=eniso (scripts/build_vpk.py --lang eniso): an English disc's data pieces embedded, the western-font path
-# turned on for that exact ELF (host/port/lang.c KH1_LANG_EMBED).
-if os.environ.get("KH1_LANG") == "eniso":
-    CFLAGS += ["-DKH1_LANG_EMBED", '-DKH1_EMBED_ELF_SHA256="%s"' % os.environ["KH1_EMBED_ELF_SHA256"]]
+# 2026-12-11 (docs/disc-support.md): one VPK for every supported disc.  The Vita build holds no byte of the disc's ELF:
+# the data pieces (src/data/*.s) and defs_host.c's blocks are zeros, filled at boot from the user's own disc by
+# host/port/lang.c (out/gen/discmap.c).  KH1_EMBED_PIECES=1 embeds the build ELF's bytes as before (the comparison;
+# the disc's bytes still replace them at boot).  The ARM Linux build keeps the bytes (its tests run without a disc).
+DISC_ZERO = os.environ.get("KH1_EMBED_PIECES", "") in ("", "0")
 # The optimisation (`--opt`, or KH1_VITA_OPT): the game's flags, the platform's (host/null, host/port, host/vita:
 # the VU1 programs, the GS worker, the GPU thread) and the link's.  vitasdk's gcc already targets the Vita's A9
 # by default (armv7-a, -mtune=cortex-a9, -mfpu=neon, hard float, Thumb-2: `arm-vita-eabi-gcc -v`), so -mcpu /
@@ -191,6 +189,13 @@ def assemble_data(asm, out):
     os.makedirs(d, exist_ok=True)
     inc = open(os.path.join(ROOT, "include", "data", "piece.inc")).read().replace("@progbits", "%progbits") \
         .replace("@object", "%object")
+    if census.DISC_ZERO:
+        # the pieces as zeros of their sizes (docs/disc-support.md): PIECE_END still checks each size
+        a = '.incbin "out/data/pieces/\\name\\().bin", \\off, \\len'
+        b = '.incbin "out/data/pieces/\\name\\().bin"\n'
+        if a not in inc or b not in inc:
+            sys.exit("vita: include/data/piece.inc changed: the zero pieces need its two .incbin lines")
+        inc = inc.replace(a, ".fill \\len, 1, 0").replace(b, ".fill \\size, 1, 0\n")
     open(os.path.join(d, "piece.inc"), "w").write(inc)
     for f in sorted(os.listdir(os.path.join(ROOT, "src", "data"))):
         if not f.endswith(".s"):
@@ -391,9 +396,11 @@ def package(b, out, elf):
                     (os.path.join(cpu_build, "libperf.skprx"), "libperf.skprx"),
                     (os.path.join(gpu_build, "psp2_gpuprof.skprx"), "psp2_gpuprof.skprx")]
         # 0.0.47: the Destiny Islands start's save image (host/null/room.c), made from the user's own disc by a host run
-        # (KH1_HOST_SAVEDUMP): packed when present, never committed (runtime/ stays out of git, as the ISO)
+        # (KH1_HOST_SAVEDUMP), never committed (runtime/ stays out of git, as the ISO).  2026-12-11 (docs/disc-support.md,
+        # phase 2): not packed by default, so the VPK holds nothing made from a disc; KH1_PACK_DISTART=1 packs it as
+        # before.  distart=1 also reads it from ux0:data/kh1/di_start.sav (host/vita/main.c di_start)
         di = os.path.join(ROOT, "runtime", "di_start.sav")
-        if os.path.isfile(di):
+        if os.environ.get("KH1_PACK_DISTART") == "1" and os.path.isfile(di):
             art.append((di, "data/di_start.sav"))
             print("vita: packing runtime/di_start.sav as app0:data/di_start.sav (the Destiny Islands start)")
         return vpk_pack.pack(elf, vpk, TITLE_ID, VERSION, TITLE, art, work=out, b=b)
@@ -436,8 +443,8 @@ def run_by_build_vpk():
 
 def check_gummi_overlays(name):
     """Stop an English build without wm.x / gb.x unless KH1_ALLOW_NO_GUMMI=1 (#282 for --linux-arm, #283 for the
-    Vita when this script runs on its own).  The PT-BR flow has them in out/overlays; build_vpk.py checks its own."""
-    if os.environ.get("KH1_LANG") in ("ptbr", "eniso") or (name == "vita" and run_by_build_vpk()):
+    Vita when this script runs on its own).  build_vpk.py extracts them from its build disc into out/overlays."""
+    if name == "vita" and run_by_build_vpk():
         return
     ovl_dir, lost = gummi_overlays_missing()
     if not lost:
@@ -534,6 +541,9 @@ def main():
     census.PLATFORM_DIRS = t["dirs"]
     census.platform_flags = vita_platform_flags if name == "vita" else armlinux_platform_flags
     census.assemble_data = lambda: assemble_data(b + t["prefix"] + "as", out)
+    census.DISC_ZERO = DISC_ZERO and name == "vita"
+    print("%s: data pieces %s" % (name, "zeros, loaded from the disc at boot (docs/disc-support.md)" if census.DISC_ZERO
+                                  else "with the build ELF's bytes (the disc's replace them at boot)"))
     os.makedirs(out, exist_ok=True)
 
     files = census.game_files() + census.draft_files()
@@ -620,9 +630,23 @@ def main():
         print("linux-arm: run it as the host runner: KH1_HOST_ISO=... QEMU_LD_PREFIX=/usr/arm-linux-gnueabihf "
               "qemu-arm %s" % os.path.relpath(elf, ROOT))
         return 0
+    if census.DISC_ZERO:
+        # docs/disc-support.md: no data piece or defs block may carry the build ELF's bytes
+        # phase 2: the whole ELF, LIBSSL.IRX and the overlays, in any symbol (KH1_NODATA_PIECES=1: pieces only)
+        ovl_dir = os.environ.get("KH1_OVERLAYS", os.path.join(ROOT, "out", "overlays"))
+        also = [os.path.join(ROOT, "LIBSSL.IRX")] + sorted(
+            os.path.join(ovl_dir, f) for f in (os.listdir(ovl_dir) if os.path.isdir(ovl_dir) else []) if f.endswith(".x"))
+        chk = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "vita", "nodata_check.py"), elf,
+                              os.path.join(ROOT, "SLPS_251.98"), "--nm", census.NM, "--also"] + also
+                             + (["--pieces-only"] if os.environ.get("KH1_NODATA_PIECES") == "1" else []),
+                             cwd=ROOT, capture_output=True, text=True)
+        print(chk.stdout.strip() or chk.stderr.strip())
+        if chk.returncode:
+            return 1
     vpk = package(b, out, elf)
-    print("vita: %s (%d KiB): your own build, never share it (docs/vita-build.md)"
-          % (os.path.relpath(vpk, ROOT), os.path.getsize(vpk) // 1024))
+    print("vita: %s (%d KiB)%s" % (os.path.relpath(vpk, ROOT), os.path.getsize(vpk) // 1024,
+          ": no bytes of the disc (nodata_check)" if census.DISC_ZERO and os.environ.get("KH1_NODATA_PIECES") != "1"
+          and os.environ.get("KH1_PACK_DISTART") != "1" else ": holds bytes of your disc, never share it"))
     return 0
 
 

@@ -1146,6 +1146,25 @@ static void host_clock_report(void) {
         printf("kh1-host: snapblk=%d: the takes copied %u blocks, left %u as the copy held them and %u waiting ones to their "
                "note; check: %u compared, %u different, %u waiting with no note\n", kh1_gsmem_snapblk, kh1_gsmem_sbk_n[0],
                kh1_gsmem_sbk_n[1], kh1_gsmem_sbk_n[4], kh1_gsmem_sbk_n[2], kh1_gsmem_sbk_n[3], kh1_gsmem_sbk_n[5]);
+        if (kh1_gsmem_gsprov) { /* 2026-12-09 (gsprov): GS memory's blocks by their last writer at the end (the Vita
+                                  * counts the GPU thread's reads of the frame copy; the host has neither) */
+            static u32 c[KH1_GSPROV_N + 1];
+            u32 b, i, t;
+            for (b = 0; b < 16384; b++) c[kh1_gsmem_prov_block(b) % (KH1_GSPROV_N + 1)]++;
+            printf("kh1-host: gsprov=%d: %u writers known; GS memory's blocks by last writer:\n", kh1_gsmem_gsprov,
+                   kh1_gsmem_prov_keys);
+            for (t = 0; t < 8; t++) {
+                u32 best = 0;
+                for (i = 1; i <= KH1_GSPROV_N; i++) if (c[i] > c[best]) best = i;
+                if (!c[best]) break;
+                if (best)
+                    printf("kh1-host: gsprov:   %5u blocks: op %08x sender %08x store %u\n", c[best],
+                           kh1_gsmem_prov_key[best - 1][0], kh1_gsmem_prov_key[best - 1][1], kh1_gsmem_prov_key[best - 1][2]);
+                else
+                    printf("kh1-host: gsprov:   %5u blocks: writer not known\n", c[best]);
+                c[best] = 0;
+            }
+        }
         extern u32 kh1_pipes_tex_us, kh1_pipes_clut_us, kh1_gsmem_src_put_us;
         printf("kh1-host: gs worker: busy %u ms; image pieces %u qw in %u ms (bound %u ms, kept blocks %u ms, other same "
                "bytes %u ms); texture lookups %u ms, CLUT loads %u ms; blocks stored from a source ~%u ms\n",
@@ -1217,6 +1236,13 @@ static void host_clock_report(void) {
                "whole), %u new bytes, %u keys evicted; check: %u taken that differed\n", kh1_gs_ldgen, kh1_gs_lg_n,
                kh1_gs_lg_bytes >> 10, kh1_gs_lg_same, kh1_gs_lg_trusted, kh1_gs_lg_full, kh1_gs_lg_new, kh1_gs_lg_evict,
                kh1_gs_lg_bad);
+        {
+            extern int kh1_gs_smlsrc;
+            extern u32 kh1_gs_sml_n[4];
+            printf("kh1-host: smlsrc=%d: %u small loads bound to their own copy, %u own copies given up; check: %u "
+                   "compared, %u differ\n", kh1_gs_smlsrc, kh1_gs_sml_n[0], kh1_gs_sml_n[1], kh1_gs_sml_n[2],
+                   kh1_gs_sml_n[3]);
+        }
     }
     { /* stage 4 finish: large uploads taken as unchanged by their sample (gsimage.c ldtrust) */
         extern int kh1_gs_ldtrust;
@@ -1610,6 +1636,20 @@ static void gsq_frame(unsigned long frame) {
      * upload undone moves; `registers` is the register file alone */
     printf("kh1-host: gsq digest frame %lu: state %08x, memory %08x, %u commands in %u passes, registers %08x\n", frame, h,
            fnv(2166136261u, gsq_mem, sizeof gsq_mem), ncmd, npass, fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState)));
+    { /* 2026-12-09 (natrec, docs/gs-worker-ops.md; opt-in): KH1_HOST_GSQDRAWS=1 also prints a running hash of every
+       * send's draw records (gsregs.c kh1_gs_dhash: taken at each clear) and of the ones held now, which the digest
+       * does not hold; a change to how draws find their record, or to their counts, shows here */
+        extern int kh1_gs_dhash_on;
+        extern u32 kh1_gs_dhash, kh1_gs_dhash_n;
+        static int dr = -1;
+        static KH1GsDraw dl[256];
+        if (dr < 0) kh1_gs_dhash_on = dr = getenv("KH1_HOST_GSQDRAWS") ? atoi(getenv("KH1_HOST_GSQDRAWS")) : 0;
+        if (dr) {
+            int nd = kh1_gs_draws(dl, 256);
+            printf("kh1-host: gsq draws frame %lu: %u cleared, %08x; %d held, %08x\n", frame, kh1_gs_dhash_n, kh1_gs_dhash,
+                   nd, fnv(2166136261u, dl, (u32)(nd < 256 ? nd : 256) * sizeof dl[0]));
+        }
+    }
     { /* 2026-12-02 (docs/ppp-natively.md; a host look, opt-in): KH1_HOST_GSQDUMP=FRAME writes that digest's 4 MiB of
        * GS memory (CT32 rows of 1024, as hashed) to gsqmem.FRAME, to find which pages two builds' digests differ in */
         const char *e = getenv("KH1_HOST_GSQDUMP");
@@ -2508,6 +2548,12 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_SNAPSRC")) kh1_gsmem_snapsrc = atoi(getenv("KH1_HOST_SNAPSRC")); /* stage 4 part 2: snapsrc= */
         if (getenv("KH1_HOST_KBNOTE")) kh1_gsmem_kbnote = atoi(getenv("KH1_HOST_KBNOTE")); /* 2026-12-01: kbnote= */
+        if (getenv("KH1_HOST_SIGCT32")) { extern int kh1_gsmem_sigct32; kh1_gsmem_sigct32 = atoi(getenv("KH1_HOST_SIGCT32")); } /* 2026-12-11 */
+        if (getenv("KH1_HOST_SIGANY")) { extern int kh1_gsmem_sigany; kh1_gsmem_sigany = atoi(getenv("KH1_HOST_SIGANY")); } /* natrec-8 */
+        if (getenv("KH1_HOST_SNAPVER")) { extern int kh1_gsmem_snapver; kh1_gsmem_snapver = atoi(getenv("KH1_HOST_SNAPVER")); } /* 2026-12-11 */
+        if (getenv("KH1_HOST_SNAPAGE")) { extern int kh1_gsmem_snapage; kh1_gsmem_snapage = atoi(getenv("KH1_HOST_SNAPAGE")); } /* 2026-12-11 */
+        if (getenv("KH1_HOST_SRCANY")) kh1_gsmem_srcany = atoi(getenv("KH1_HOST_SRCANY")); /* 2026-12-10: srcany= */
+        if (getenv("KH1_HOST_GSPROV")) kh1_gsmem_gsprov = atoi(getenv("KH1_HOST_GSPROV")); /* 2026-12-09: gsprov= */
         if (getenv("KH1_HOST_SNAPBLK")) kh1_gsmem_snapblk = atoi(getenv("KH1_HOST_SNAPBLK")); /* 2026-12-02: snapblk= */
         { /* 2026-12-03 (docs/command-triangle.md): trictx=, and an action shown to look at the triangle's drawing */
             extern int kh1_trictx;
@@ -2547,6 +2593,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_LDSRC")) { /* stage 4 part 2: config ldsrc= */
             extern int kh1_gs_ldsrc;
             kh1_gs_ldsrc = atoi(getenv("KH1_HOST_LDSRC"));
+        }
+        if (getenv("KH1_HOST_SMLSRC")) { /* 2026-12-10: config smlsrc= */
+            extern int kh1_gs_smlsrc;
+            kh1_gs_smlsrc = atoi(getenv("KH1_HOST_SMLSRC"));
         }
         if (getenv("KH1_HOST_TEXCHECK")) { /* 2026-11-07: config texcheck= */
             extern int kh1_pipes_texcheck;

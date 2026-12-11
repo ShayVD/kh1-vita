@@ -83,6 +83,32 @@ static void mc_path(int port, const char *name, char *out, int n) {
     mc_host(port, card, out, n);
 }
 
+/* 0.4: a first launch's card.  DIR (the Vita's ux0:data/kh1/mc0 or config.txt's mc=) that does not
+ * exist is made, its parents first: an empty directory is a formatted card with room (PlatMcGetInfo
+ * above: type 2, format 1, -1 "new formatted card" once), as a real PS2 card fresh from sceMcFormat
+ * holds no files, so the game saves to slot 1 with no "no card" / "not formatted" prompt.  A DIR that
+ * exists is not touched (nothing written, its saves byte for byte as they were).  Returns 1 found,
+ * 2 made, 0 not made (no card, as before; the caller logs it).  "ux0:" style device prefixes are
+ * kept whole: the walk makes each part after the first '/'. */
+int kh1_mc_prepare(const char *dir) {
+    char p[256];
+    struct stat st;
+    size_t i, n;
+    if (!dir || !*dir || strlen(dir) >= sizeof p) return 0;
+    if (stat(dir, &st) == 0) return S_ISDIR(st.st_mode) ? 1 : 0;
+    snprintf(p, sizeof p, "%s", dir);
+    n = strlen(p);
+    while (n > 1 && p[n - 1] == '/') p[--n] = 0;
+    for (i = 1; i < n; i++) {
+        if (p[i] != '/' || p[i - 1] == ':' || p[i - 1] == '/') continue;
+        p[i] = 0;
+        if (stat(p, &st) != 0) mkdir(p, 0777); /* a parent that fails shows as the last stat below */
+        p[i] = '/';
+    }
+    mkdir(p, 0777);
+    return stat(p, &st) == 0 && S_ISDIR(st.st_mode) ? 2 : 0;
+}
+
 int PlatMcInit(void) { return 0; }
 int PlatMcGetSlotMax(int port) { return 1; }
 

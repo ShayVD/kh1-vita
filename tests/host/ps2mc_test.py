@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """tools/host/ps2mc.py on a made-up card image (no game data), then host/port/mc_dir.c on what it
-copied out (tests/host/mc_test.c, gcc -m32 when that works).  tests/port_selftest.sh runs it.
+copied out (tests/host/mc_test.c, gcc -m32 when that works), and the first-launch card
+(tests/host/mcprep_test.c).  tests/port_selftest.sh runs it.
 
 The card: an 8 MB image with the spare areas (and once without), a root of ".", "..", a save
 directory BISLPS-25198-07 holding a 3,000-byte data file (four clusters, chained out of order) and
@@ -97,6 +98,17 @@ def main():
             cc = [c for c in cc if c != "-m32"]
             subprocess.run(cc, check=True)
         p = subprocess.run([exe, os.path.join(w, "mc1")], capture_output=True, text=True)
+        sys.stdout.write(p.stdout)
+        fails += p.returncode != 0
+        # 0.4: the Vita's first-launch card (kh1_mc_prepare, tests/host/mcprep_test.c): made when absent, an
+        # existing card byte for byte as it was
+        exe = os.path.join(w, "mcprep_test")
+        cc = [c if c != os.path.join(ROOT, "tests", "host", "mc_test.c") else os.path.join(ROOT, "tests", "host", "mcprep_test.c")
+              for c in cc]
+        cc[cc.index("-o") + 1] = exe
+        subprocess.run(cc, check=True)
+        os.mkdir(os.path.join(w, "prep"))
+        p = subprocess.run([exe, os.path.join(w, "prep")], capture_output=True, text=True)
         sys.stdout.write(p.stdout)
         fails += p.returncode != 0
     finally:
