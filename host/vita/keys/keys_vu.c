@@ -207,8 +207,9 @@
  *                             nothing drawn (as before 2026-11-09)
  *       vu0rfast=0            those builders with their VU0 ops as calls (as before 2026-11-10); 1, the default:
  *                             the ops inline and in NEON (host/port/vu0r_fast.c, the same results)
- *       vu0rnat=0x50          the builders written as native C (host/port/vu0r_native.c) by vu0r='s bits: 0x10
- *                             func_001b3870, 0x40 func_001b8198; 0 for the translation (the same output)
+ *       vu0rnat=0x151         the builders written as native C (host/port/vu0r_native.c) by vu0r='s bits: 0x01
+ *                             func_001ab0e0 (ab0e0 native, #322; 0x150 its off switch), 0x10 func_001b3870, 0x40
+ *                             func_001b8198, 0x100 issue 263's TEX0 slot; 0 for the translation (the same output)
  *       vu0rnatab=1           (opt-in) vu0rnat flipped between 0 and its mask each log window: an A/B in one run
  *       b3870gpu=0            2026-11-17 (on by default on the Vita since 0.0.181; docs/native-b3870.md): PPP's flag-4 quads
  *                             of the waterfall's form drawn on the GPU from meshes kept in natobj's reserve (the vu0r

@@ -1295,3 +1295,45 @@ instead of the walk can change the leftover ST.
 `natfarkey`, with default 1. Without the patch the Vita runs with the default (1) and has no off switch. The Vita's
 natfar log line still prints `key` (it should read 0). A console pair (natfarkey=1 against 0, Traverse Town) checks that
 `natfar.walked` falls by the key-changed blocks: 98 a window in tt walk (docs/emulation-map.md row 2b).
+
+## Channel 2: the one-END sends before the walk (#321, 2026-12-08, `gspktrec=1`)
+
+The GS packet builder (gfx/gspkt `func_00237018`: the HUD, the damage numbers, the markers, prim.c, drawlist.c, and
+timload's texture flush through it) closes a GIF packet in place and sends it on channel 2 as one END tag with its
+data. Renderer B's texture chain is already taken at the game's call (`rbtex`, docs/native-rb.md), so this was the
+GIF channel's largest sender still going through `kh1_dma_walk`.
+
+`host/null/dmawalk.c` `gpk_take`, called first in `kh1_dma_walk` for channel 2, takes a send whose first tag is an
+END tag with data (any sender, not only gspkt's: the walk does the same for every send of that shape). It runs the
+walk's steps for that shape, in the walk's order:
+`hud_send` (the wide view's shift / stretch), the send's `w_send` op, `gs_block` on the data (a `w_grec` op under
+gifrec, a `w_block` when the data carries IMAGE pixels: the walk's `gs_block_ref` of an END tag's data is `gs_block`),
+natmapop's held ops, `gs_send_done`, `kh1_dma_after_send`. It skips the tag reader, the 4,096-tag list, the walk's
+phases, clocks and per-sender books. Taken sends are not counted in `kh1_dma_ch_sends[2]` (perfcount's
+`dma.gif.sends`, the walk split's GIF sends). It is only taken with the quiet walk at trace 2, with no texture dump
+and no after-send hook that reads the model. A tag or data outside the image, any other shape, or the switch off:
+walked as before. A send that ends inside a GIF packet is counted as a bad send, as the walk counts it.
+
+Switch: `gspktrec=` (`host/vita/keys/keys_dma.c`; host `KH1_HOST_GSPKTREC`): 1 the default, 0 the walk as before.
+Counters: the Vita watchdog line `gspktrec=%d: N one-END GIF sends taken before the walk (ms; the GS packet
+builder's, ending inside a packet, K qwords)`; on the host, the exit line `gspktrec=` with the GIF sends still
+counted.
+
+Host A/B (ARM host build under qemu-arm, `--gxm`, one binary, `KH1_HOST_VITALIKE=1 TRACE=2 QUIET=1 GSQ=1 GPUQ=1 RECQ=1
+VU1=1 VU1TR=1 NATIVE=1 WIDE=1 CLOCK=1 GSQ_CHECK=50 SUBHASH=1`, `KH1_HOST_GSPKTREC=0` against the default; scripts and
+logs in `runtime/autopilot/runs/issue-321-2/`):
+
+| route | | gspktrec=0 | gspktrec=1 |
+|---|---|---|---|
+| tt (`tt_vita.txt`, `goto=3,0,0`, 7,000 frames) | GIF sends counted (`dma.gif.sends`) | 305,332 | **132,955** |
+| | one-END sends taken (of them gspkt's) | 0 | 172,377 (19,601) |
+| | GS digests / pictures (every 250 from 3,249) / subhash | 140 / 48 / 37c50cc1 | identical |
+| di (`tt_vita.txt`, 6,000 frames) | GIF sends counted | 283,783 | **68,201** |
+| | one-END sends taken (of them gspkt's) | 0 | 215,582 (20,211) |
+| | GS digests / pictures (every 150 from 4,499) / subhash | 120 / 33 / 52ffcc41 | identical |
+
+No send taken ended inside a GIF packet. Most sends taken are not gspkt's; the exit line does not split the others by
+sender. The GS worker gets the same ops either way, so the change saves only the walk's own cost on the game thread
+(the taken sends' time is 513 ms on tt and 604 ms on di under qemu, from the 1-in-8 sampled clock). That is not a
+measured gain. A console pair (`gspktrec=1` against 0, Traverse Town) is still needed: `dma.gif.sends` should fall
+and the walk split's GIF time should fall with it.
