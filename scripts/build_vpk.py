@@ -200,7 +200,10 @@ def main():
     print(f"Build disc: {disc}\n" + "\n".join("  " + ln for ln in report.splitlines()), flush=True)
     if not ok:
         parser.error(f"{disc}: its SLPS_251.98 is not a disc tools/vita/discs.tsv knows (see above)")
-    title = f"Kingdom Hearts - VITA REMIX {version}"
+    # A release (x.y.0, e.g. 0.4.0) has the plain title and an APP_VER read from its version (0.4.0 -> 00.40);
+    # a development build (0.3.7) carries its version in the title and a package counter in APP_VER.
+    release = re.fullmatch(r"(\d+)\.(\d)\.0", version)
+    title = "Kingdom Hearts - VITA REMIX" if release else f"Kingdom Hearts - VITA REMIX {version}"
     env = dict(os.environ, VITASDK=str(sdk), VITAGL=str(vgl), KH1_VITA_DEPS=str(deps),
                KH1_BUILD_VERSION=version, KH1_TITLE=title, LC_ALL="C",
                PATH=str(sdk / "bin") + os.pathsep + os.environ.get("PATH", ""))
@@ -215,7 +218,8 @@ def main():
     package_number = max(previous, default=0) + 1
     if package_number > 9999:
         parser.error("APP_VER limit of 9999 packages reached")
-    env["KH1_APP_VER"] = f"{package_number // 100:02d}.{package_number % 100:02d}"
+    env["KH1_APP_VER"] = (f"{int(release.group(1)):02d}.{release.group(2)}0" if release
+                          else f"{package_number // 100:02d}.{package_number % 100:02d}")
     embed = os.environ.get("KH1_EMBED_PIECES", "") not in ("", "0")
     with log.open("w") as stream:
         def run(command, cwd=SOURCE):
