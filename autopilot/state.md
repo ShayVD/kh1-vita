@@ -11,19 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 348,
-      "branch": "refactor/348-move-main-c-s-last-11-subsystem-watchdog",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-348",
-      "started_at": "2026-12-11T15:49:53Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/main.c",
-        "host/vita/keys/"
-      ],
-      "agent": "a739625b12791bc8d",
-      "reported": true
-    },
-    {
       "issue": 378,
       "branch": "test/378-host-call-the-recording-queue-sync-only",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-378",
@@ -700,10 +687,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/86",
     "base": "4448443b2dfda91adbdee19a4500fe2a1413e189",
     "issues": [
-      379
+      379,
+      348
     ],
     "merges": [
-      "5ac45d9d9a3d8d342fcac8db122c126576b9d511"
+      "5ac45d9d9a3d8d342fcac8db122c126576b9d511",
+      "294a282bc181f36927cc12f0851fd40daf6ed62b"
     ],
     "step": "open"
   },
@@ -1025,3 +1014,4 @@ continue.
 - 2026-12-11T18:39Z vita 7+8: #379 gate PASS (waited 7793 s for buildlock), opened batch/86 with it; gating #348
 - 2026-12-11T18:40Z vita 7+8: #327 reported incomplete with 3 checked patches outside Files (keys_gs.c, host/null/main.c, tests/host/gsfast_test.c); widen-and-apply waits: keys_gs.c is under #348's files (gating), host/null/main.c under #378's (running). Entry kept reported
 - 2026-12-11T20:31Z vita 7+8: stall check flagged #362 and #378 (no commit in ~4.7 h, both alive, waiting on buildlock); asked both for a WIP commit, no attempt counted. #348 gate still queued on buildlock
+- 2026-12-11T21:39Z vita 7+8: #348 gate PASS (waited 10515 s for buildlock) into batch/86 (#379 #348); fixed #348's body (its kb line sat under Files:). #327's patches still wait: keys_gs.c is in batch 86's files, host/null/main.c in #378's
