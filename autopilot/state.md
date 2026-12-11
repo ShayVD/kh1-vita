@@ -11,24 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 327,
-      "branch": "feat/327-key-image-loads-clut-loads-and-lookups",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-327",
-      "started_at": "2026-12-11T15:54:02Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "host/null/dmawalk.c",
-        "docs/target-uploads.md",
-        "host/vita/keys/keys_gs.c",
-        "host/null/main.c",
-        "tests/host/gsfast_test.c"
-      ],
-      "agent": "ac09dea39c6721871",
-      "reported": true
-    },
-    {
       "issue": 362,
       "branch": "fix/362-natfar-leave-the-gs-model-s-st-as-the",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-362",
@@ -679,14 +661,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       379,
       348,
-      378
+      378,
+      327
     ],
     "merges": [
       "5ac45d9d9a3d8d342fcac8db122c126576b9d511",
       "294a282bc181f36927cc12f0851fd40daf6ed62b",
-      "d5909945bd48543d89a9afeb080bd7439847ec33"
+      "d5909945bd48543d89a9afeb080bd7439847ec33",
+      "dd15eef6e8de32dfbcae420c7e2665d4b0729aca"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -1008,3 +992,4 @@ continue.
 - 2026-12-11T20:31Z vita 7+8: stall check flagged #362 and #378 (no commit in ~4.7 h, both alive, waiting on buildlock); asked both for a WIP commit, no attempt counted. #348 gate still queued on buildlock
 - 2026-12-11T21:39Z vita 7+8: #348 gate PASS (waited 10515 s for buildlock) into batch/86 (#379 #348); fixed #348's body (its kb line sat under Files:). #327's patches still wait: keys_gs.c is in batch 86's files, host/null/main.c in #378's
 - 2026-12-11T23:51Z vita 7+8: #378 reported done and gate PASS, merged into batch/86 (#379 #348 #378). #327's overlaps cleared: Files widened (keys_gs.c, host/null/main.c, tests/host/gsfast_test.c), its three patches applied as 258fb70c, gating. #362 still working
+- 2026-12-11T23:57Z vita 7+8: #327 gate PASS into batch/86 (#379 #348 #378 #327); every other workable issue is held on batch 86's files, so batch 86 testing now (runs/batch-86.log). #327's batch check: watchdog line clutnostore=1/ldsrc=1 vs clutnostore=0 ldsrc=0, and check modes clutnostore=2 texsrc=2 clutsrc=2. #362 still working, goes to batch 87
