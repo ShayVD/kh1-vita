@@ -620,12 +620,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": {
-    "kind": "batch",
+    "kind": "baseline",
     "issue": 85,
     "step": 1,
-    "pid": 94497,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-85.log",
-    "started_at": "2026-12-11T09:31:24Z"
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/base-35626653.log",
+    "started_at": "2026-12-11T11:21:57Z"
   },
   "batch": {
     "n": 85,
@@ -953,3 +953,4 @@ continue.
 - 2026-12-09T01:02Z vita 7+8: merged origin/main 720b7c2c (build: LANG=eniso) into develop (build scripts only); decomp dc48a215 still not on the remote, batch 85 waits
 - 2026-12-09T03:59Z vita 7+8: loop paused (no progress possible): batch 85 (#370 #321 #337, all gated) cannot build until Gustavo's decomp commits 3dbaea73 / dc48a215 are on ShayVD/kh1-decomp; every other ready issue waits on batch 85's files or issues. Restart the loop once they are pushed: build batch 85 (make vpk), then #378 #379 #380 #371 and the rest.
 - 2026-12-11T09:31Z vita 7+8: resumed - decomp dc48a215 now on ShayVD/kh1-decomp; decomp updated in MAIN and batch worktree, develop merged into batch/85, batch-run started (#370 #321 #337); pick: everything held behind the batch's files
+- 2026-12-11T11:21Z vita 7+8: batch 85 build ok, 10/10 routes rc=0; perf FAIL in 5 scenes against batch-83 (which predates batch 84 and two main merges; gummi's natobj/dma.v1 counters new). Rebuilding the baseline on develop head 35626653 (base-35626653) before judging; Vita3K: 0 own failures
