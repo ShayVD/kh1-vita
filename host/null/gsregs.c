@@ -30,7 +30,6 @@ static KH1GsState gs = { { 0, 0 }, { 1, 0 } };
 static u32 gs_q = 0x3F800000; /* the PACKED Q (ST's third word), 1.0 at each GIF tag */
 static KH1GsDraw draws[DRAWS];
 static u32 ndraws, cur = ~0u; /* cur: the draw state of the last kick, ~0 once the state changes */
-u32 kh1_gs_st_src, kh1_gs_st_n, kh1_gs_st_tag; /* DIAG362 */
 /* session 147: a state register written with the value it held (the Dive's VU1 kicks: a GIF tag's PRE PRIM per
  * strip of ~4 vertices) keeps cur; the next kick only redoes what the lookup did beyond the key, the render
  * target check (relook).  A view change since cur was found (view_moved) still makes it look again, as any write
@@ -477,7 +476,7 @@ void kh1_gs_write(u32 reg, u32 lo, u32 hi) {
     switch (reg) {
     case 0x00: set(&gs.prim, lo & 0x7FF, 0); gs.nvert = 0; nsv = 0; return;
     case 0x01: gs.rgbaq.lo = lo; gs.rgbaq.hi = hi; return;
-    case 0x02: kh1_gs_st_src = 1 | kh1_gs_st_tag; kh1_gs_st_n++; gs.st.lo = lo; gs.st.hi = hi; return;
+    case 0x02: gs.st.lo = lo; gs.st.hi = hi; return;
     case 0x03: /* UV: a full-screen copy's u stretched with its X (session 93) */
         if (gs_sw && gs_swhat & KH1_FS_U) lo = (lo & ~0x3FFFu) | ((u32)kh1_canvas_stretch_u(lo & 0x3FFF, gs_sw) & 0x3FFF);
         gs.uv.lo = lo; gs.uv.hi = hi; return;
@@ -616,7 +615,7 @@ static u32 gs_strip_loop(const u32 *q, u32 n, u32 p, int xyz2, u32 *quad_out) {
     k->x0 = x0, k->x1 = x1, k->y0 = y0, k->y1 = y1;
     k->kicks += n;
     gs_q = q[2];
-    kh1_gs_st_src = 2 | kh1_gs_st_tag; kh1_gs_st_n++; gs.st.lo = q[0];
+    gs.st.lo = q[0];
     gs.st.hi = q[1];
     gs.rgbaq.lo = rgba;
     gs.rgbaq.hi = q[2];
@@ -685,7 +684,7 @@ static u32 gs_strip1_pass(const u32 *q, u32 n, u32 p, u32 *quad_out) {
         if (nsv == 4 && t >= 2 && !(q[(t - nq) * 12 + 11] >> 15 & 1)) quad = t;
     }
     gs_q = l[2];
-    kh1_gs_st_src = 3 | kh1_gs_st_tag; kh1_gs_st_n++; gs.st.lo = l[0];
+    gs.st.lo = l[0];
     gs.st.hi = l[1];
     gs.rgbaq.lo = (l[4] & 0xFF) | (l[5] & 0xFF) << 8 | (l[6] & 0xFF) << 16 | (l[7] & 0xFF) << 24;
     gs.rgbaq.hi = l[2];
@@ -887,7 +886,7 @@ void kh1_gs_packed_stq_xyzf(const u32 *q, u32 n) {
         }
         n--;
         gs_q = q[2];
-        kh1_gs_st_src = 4 | kh1_gs_st_tag; kh1_gs_st_n++; gs.st.lo = q[0];
+        gs.st.lo = q[0];
         gs.st.hi = q[1];
         gs.rgbaq.lo = (q[4] & 0xFF) | (q[5] & 0xFF) << 8 | (q[6] & 0xFF) << 16 | (q[7] & 0xFF) << 24;
         gs.rgbaq.hi = gs_q;
@@ -948,7 +947,7 @@ void kh1_gs_packed_stq_xyz2(const u32 *q, u32 n) {
         }
         n--;
         kh1_gs_pppkick_v++;
-        kh1_gs_st_src = 5 | kh1_gs_st_tag; kh1_gs_st_n++; gs_q=q[2];gs.st.lo=q[0];gs.st.hi=q[1];
+        gs_q=q[2];gs.st.lo=q[0];gs.st.hi=q[1];
         gs.rgbaq.lo=(q[4]&255)|(q[5]&255)<<8|(q[6]&255)<<16|(q[7]&255)<<24;
         gs.rgbaq.hi=gs_q;
         xy=gs_xs((q[8]&0xffff)|(q[9]&0xffff)<<16);
@@ -1040,13 +1039,13 @@ u32 kh1_gs_packed_sprite(const u32 *q, u32 nloop, u32 desc0) {
         k = &draws[cur];
         c = &gs.ctx[p >> 9 & 1];
         gs_q = q[10];
-        kh1_gs_st_src = 6 | kh1_gs_st_tag; kh1_gs_st_n++; gs.st.lo = q[8];
+        gs.st.lo = q[8];
         gs.st.hi = q[9];
         gs.rgbaq.lo = (q[12] & 0xFF) | (q[13] & 0xFF) << 8 | (q[14] & 0xFF) << 16 | (q[15] & 0xFF) << 24;
         gs.rgbaq.hi = gs_q;
         spr_vert(k, c, &vq[0], q + 16);
         gs_q = q[22];
-        kh1_gs_st_src = 7 | kh1_gs_st_tag; kh1_gs_st_n++; gs.st.lo = q[20];
+        gs.st.lo = q[20];
         gs.st.hi = q[21];
         spr_vert(k, c, &vq[1], q + 24);
         gs.nvert = 2;
@@ -1270,7 +1269,7 @@ static int np_strip(const u32 *c, u32 n) {
         if (nsv == 4 && t >= 2 && !(c[(t - nq) * 8 + 7] >> 15 & 1)) quad = t;
     }
     gs_q = l[2];
-    kh1_gs_st_src = 8 | kh1_gs_st_tag; kh1_gs_st_n++; gs.st.lo = l[0];
+    gs.st.lo = l[0];
     gs.st.hi = l[1];
     gs.rgbaq.lo = l[3];
     gs.rgbaq.hi = l[2];
