@@ -1465,5 +1465,161 @@ void kh1_keys_gs_log_window(int part) {
             g0[3] = kh1_gsmem_bg_keeps;
         }
         break;
+    case 21:
+        {
+            static u32 pw0, pn0; /* 2026-11-01: natref's pool, its room waited for */
+            vlog("kh1-vita: gs worker%s: %u ms busy; the game waited %u ms for it (%u waits); native payloads %s, "
+                 "%u ms waiting for pool room (%u waits)\n", kh1_gsq_gq ? " (gsworker=0: its ops on the gpu thread)" : kh1_gsq_inline ? " (gsworker=2: its ops on the game thread)" : "",
+                 (kh1_gsq_us_busy - kh1_vita_wd0(KH1_WD_GBUSY)) / 1000,
+                 (kh1_gsq_us_wait - kh1_vita_wd0(KH1_WD_GWAIT)) / 1000, kh1_gsq_waits - kh1_vita_wd0(KH1_WD_GWAITS),
+                 kh1_pool_on && kh1_dma_natref ? kh1_dma_natbulk ? "by reference, counted in bulk (natref=1)"
+                                                                 : "by reference (natref=1 natbulk=0)"
+                                               : "copied (natref=0)",
+                 (kh1_pool_us_wait - pw0) / 1000, kh1_pool_waits - pn0);
+            pw0 = kh1_pool_us_wait;
+            pn0 = kh1_pool_waits;
+        }
+        break;
+    case 22:
+        if (kh1_ndt_on) { /* 2026-11-22 (ndtime): w_native_dir's parts, gsregs.h KH1_NDT_* (1 payload in 4, x4) */
+            static u32 n0[KH1_NDT_N];
+            u32 d[KH1_NDT_N], i;
+            for (i = 0; i < KH1_NDT_N; i++) {
+                d[i] = kh1_ndt[i] - n0[i];
+                n0[i] = kh1_ndt[i];
+            }
+#define NDT_MS(k) (d[k] * 4 / 1000)
+            vlog("kh1-vita: ndtime=1: w_native_dir's payloads (1 in 4 timed, x4; ms): all %u; PRIM write %u, draw "
+                 "lookup %u, GS memory's targets %u (found again %u); open op ended %u (%u), state %u (of it: "
+                 "objtex waits done %u (%u), new state ops %u (%u), texture lookups %u (%u)); the GPU thread's op "
+                 "put %u; %u payloads\n",
+                 NDT_MS(KH1_NDT_ALL), NDT_MS(KH1_NDT_PRIM), NDT_MS(KH1_NDT_FIND), NDT_MS(KH1_NDT_GSMEM),
+                 d[KH1_NDT_DMISS] * 4, NDT_MS(KH1_NDT_FLUSH), d[KH1_NDT_FLUSHN] * 4, NDT_MS(KH1_NDT_STATE),
+                 NDT_MS(KH1_NDT_OT), d[KH1_NDT_OTN] * 4, NDT_MS(KH1_NDT_SPUT), d[KH1_NDT_SNEW] * 4,
+                 NDT_MS(KH1_NDT_TEX), d[KH1_NDT_TEXN] * 4, NDT_MS(KH1_NDT_PUT), d[KH1_NDT_PAYLOADS] * 4);
+#undef NDT_MS
+            {
+                static u32 o0[KH1_PIPES_OTB_N];
+                u32 e[KH1_PIPES_OTB_N];
+                for (i = 0; i < KH1_PIPES_OTB_N; i++) {
+                    e[i] = kh1_pipes_otb[i] - o0[i];
+                    o0[i] = kh1_pipes_otb[i];
+                }
+                static u32 k0[KH1_TCK_N];
+                u32 kp[KH1_TCK_N];
+                for (i = 0; i < KH1_TCK_N; i++) {
+                    kp[i] = kh1_texcache_kpath[i] - k0[i];
+                    k0[i] = kh1_texcache_kpath[i];
+                }
+                vlog("kh1-vita: otsmp=%d: objtex's binds (ms): the key %u, the cache's lookup %u, the palette %u, "
+                     "the ops put %u; samples asked %u, hashed %u (%u KiB of them whole); patches keyed %u; "
+                     "otalias=%d: lookups answered by the key's index %u, an alias %u, the slot scan %u, an "
+                     "entry's bytes %u (its key another address %u, another sample %u, other %u), a decode %u\n",
+                     kh1_pipes_otsmp, e[KH1_OTB_KEY] / 1000, e[KH1_OTB_GET] / 1000, e[KH1_OTB_PAL] / 1000,
+                     e[KH1_OTB_PUT] / 1000, e[KH1_OTB_ASKED], e[KH1_OTB_HASHED], e[KH1_OTB_BYTES] / 1024,
+                     e[KH1_OTB_PATCHES], kh1_texcache_kalias_on, kp[KH1_TCK_SIDX], kp[KH1_TCK_ALIAS],
+                     kp[KH1_TCK_SCAN], kp[KH1_TCK_BYTES_A] + kp[KH1_TCK_BYTES_S] + kp[KH1_TCK_BYTES_O],
+                     kp[KH1_TCK_BYTES_A], kp[KH1_TCK_BYTES_S], kp[KH1_TCK_BYTES_O], kp[KH1_TCK_DECODE]);
+            }
+        }
+        break;
+    case 23:
+        if (kh1_gpuq_on) /* session 142: the frame's GPU work on the third core (the commands and present above) */
+            vlog("kh1-vita: gpu thread: %u ms busy; the GS worker waited %u ms for it (%u waits); %u GS memory pages "
+                 "copied\n", (kh1_gpuq_us_busy - kh1_vita_wd0(KH1_WD_QBUSY)) / 1000,
+                 (kh1_gpuq_us_wait - kh1_vita_wd0(KH1_WD_QWAIT)) / 1000,
+                 kh1_gpuq_waits - kh1_vita_wd0(KH1_WD_QWAITS), kh1_gsmem_snap_pages - kh1_vita_wd0(KH1_WD_QPAGES));
+        break;
+    case 24:
+        if (kh1_recq_on) /* session 146: the recording on the GPU frame's thread (the `cpu:` line's is then 0) */
+            vlog("kh1-vita: recording: %u ms on the %s thread; the GS worker waited %u ms for it (%u waits)\n",
+                 (kh1_recq_us_busy - kh1_vita_wd0(KH1_WD_RBUSY)) / 1000, kh1_recq_thread ? "rec" : "gpu",
+                 (kh1_recq_us_wait - kh1_vita_wd0(KH1_WD_RWAIT)) / 1000, kh1_recq_waits - kh1_vita_wd0(KH1_WD_RWAITS));
+        if (kh1_recq_on) { /* 2026-11-09 (item B): the GPU frame's two stages, recording and submit, a window */
+            extern volatile u32 kh1_pipes_sub_us, kh1_pipes_sub_n, kh1_pipes_sub_wait_us, kh1_pipes_cp_wait_us,
+                kh1_pipes_sub_copy_us;
+            static u32 s0[5];
+            u32 su = kh1_pipes_sub_us - s0[0], sn = kh1_pipes_sub_n - s0[1], sw = kh1_pipes_sub_wait_us - s0[2],
+                cw = kh1_pipes_cp_wait_us - s0[3], sc = kh1_pipes_sub_copy_us - s0[4],
+                rb = kh1_recq_us_busy - kh1_vita_wd0(KH1_WD_RBUSY);
+            /* the recording thread's busy time holds its waits for the submit (recthread=1) or the submits
+             * themselves (recthread=0: the hook runs inside the frame op) */
+            u32 rr = kh1_recq_thread ? (rb > sw ? rb - sw : 0) : (rb > su ? rb - su : 0);
+            s0[0] += su;
+            s0[1] += sn;
+            s0[2] += sw;
+            s0[3] += cw;
+            s0[4] += sc;
+            vlog("kh1-vita: rec/submit (recthread=%d): recording %u ms%s (%u of it copying the frame for the submit), "
+                 "submit %u ms (%u frames) on the gpu thread; the recording waited %u ms for the submit before, the GS "
+                 "worker %u ms for the submits (its frame copies)\n", kh1_recq_thread, rr / 1000,
+                 kh1_recq_thread ? " on its own thread" : " on the gpu thread", sc / 1000, su / 1000, sn, sw / 1000,
+                 cw / 1000);
+        }
+        break;
+    case 25:
+        { /* 2026-10-31: the frame op (w_gpu_frame) by part (pipes.c kh1_pipes_frame_us) */
+            extern volatile u32 kh1_pipes_frame_us[7];
+            static u32 pf0[7];
+            u32 d[7], j;
+            for (j = 0; j < 7; j++) {
+                d[j] = kh1_pipes_frame_us[j] - pf0[j];
+                pf0[j] += d[j];
+            }
+            vlog("kh1-vita: gs worker's frame op: %u ms the native flush, %u waiting for the recording, %u the "
+                 "passes, %u waiting for the GPU thread, %u the copies for it, %u the rest; %u the passes on the "
+                 "GPU thread\n", d[0] / 1000, d[1] / 1000, d[2] / 1000, d[3] / 1000, d[4] / 1000, d[5] / 1000,
+                 d[6] / 1000);
+            if (kh1_vita_frameparts_on()) { /* #182 (docs/gs-frame-op.md): "the rest" by part (pipes.c pr_mark) */
+                extern volatile u32 kh1_pipes_rest_us[5], kh1_pipes_rest_frames, kh1_pipes_ck_bytes,
+                    kh1_pipes_ck_allocs, kh1_pipes_ck_checked, kh1_pipes_ck_bad, kh1_pipes_snap_fail_frame;
+                extern int kh1_pipes_snapchunk;
+                static u32 r0[5], rf0, ca0, cc0, cb0;
+                u32 r[5], named = 0;
+                char given[48] = "kept";
+                if (kh1_pipes_snap_fail_frame)
+                    snprintf(given, sizeof given, "given up at the GS worker's frame %u", kh1_pipes_snap_fail_frame);
+                for (j = 0; j < 5; j++) {
+                    r[j] = kh1_pipes_rest_us[j] - r0[j];
+                    r0[j] += r[j];
+                    named += r[j];
+                }
+                vlog("kh1-vita: gs worker's frame op's rest (frameparts=1): %u ms the GPU frame on the GS worker "
+                     "(%u frames), %u the posts to the GPU thread, %u the frame's end, %u the recording queue's "
+                     "put, %u the copy check, %u other; snapchunk=%d: %u KiB in chunks, %u allocated, %u checked "
+                     "(%u changed); the copies %s\n", r[0] / 1000, kh1_pipes_rest_frames - rf0, r[1] / 1000,
+                     r[2] / 1000, r[3] / 1000, r[4] / 1000, d[5] > named ? (d[5] - named) / 1000 : 0,
+                     kh1_pipes_snapchunk, kh1_pipes_ck_bytes >> 10, kh1_pipes_ck_allocs - ca0,
+                     kh1_pipes_ck_checked - cc0, kh1_pipes_ck_bad - cb0, given);
+                { /* 2026-12-01: the copy check by part (gsmem.c kh1_gsmem_tf_us) */
+                    extern u32 kh1_gsmem_tf_us[5], kh1_gsmem_tf_n[5];
+                    static u32 tu0[5], tn0[5];
+                    u32 tu[5], tn[5];
+                    for (j = 0; j < 5; j++) {
+                        tu[j] = kh1_gsmem_tf_us[j] - tu0[j];
+                        tu0[j] += tu[j];
+                        tn[j] = kh1_gsmem_tf_n[j] - tn0[j];
+                        tn0[j] += tn[j];
+                    }
+                    vlog("kh1-vita: the copy check's parts (frameparts=1): %u ms the signatures' stores (%u blocks), "
+                         "%u the waiting blocks (%u looked at), %u the take's need (in %u flushes); the take's "
+                         "copy: %u ms its pages (%u copied), %u its waiting blocks (%u kept ones walked)\n",
+                         tu[0] / 1000, tn[0], tu[1] / 1000, tn[1], tu[2] / 1000, tn[2], tu[3] / 1000, tn[3],
+                         tu[4] / 1000, tn[4]);
+                }
+                rf0 = kh1_pipes_rest_frames;
+                ca0 = kh1_pipes_ck_allocs;
+                cc0 = kh1_pipes_ck_checked;
+                cb0 = kh1_pipes_ck_bad;
+            }
+        }
+        break;
+    case 26:
+        /* session 147: of the rest, the large LoadImages the game thread stores itself (gsimage.c LOAD_HERE) */
+        vlog("kh1-vita: large uploads: %u ms on the game thread, %u of them (%u unchanged), %u KiB\n",
+             (kh1_gs_load_us - kh1_vita_wd0(KH1_WD_LD + 0)) / 1000, kh1_gs_loads - kh1_vita_wd0(KH1_WD_LD + 1),
+             kh1_gs_loads_same - kh1_vita_wd0(KH1_WD_LD + 2),
+             (kh1_gs_load_bytes - kh1_vita_wd0(KH1_WD_LD + 3)) >> 10);
+        break;
     }
 }
