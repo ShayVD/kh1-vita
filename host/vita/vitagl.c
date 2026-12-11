@@ -48,9 +48,16 @@ volatile u32 kh1_vita_gsreads, kh1_vita_gsreads_k[2], kh1_vita_gsreads_src, kh1_
     kh1_vita_gsreadsrc_bad;
 int kh1_gsmem_snap_src_block(u32 b, u32 *out);
 int kh1_gsmem_snap_src_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride);
+/* 2026-12-09 (gsmem.h gsprov, config gsprov=, 0 the default): the blocks counted in kh1_vita_gsreads_k, each by its last
+ * writer at the take (kh1_gsmem_snap_id[b][3]: 1 + its slot in kh1_gsmem_prov_key, 0 not known); the watchdog's gsprov
+ * line names the largest */
+volatile u32 kh1_vita_gsprov_n[2][KH1_GSPROV_N + 1];
+#define GSPROV_BLK(k, b) \
+    (kh1_gsmem_gsprov ? (void)kh1_vita_gsprov_n[k][kh1_gsmem_snap_id[(b) & 0x3FFF][3] % (KH1_GSPROV_N + 1)]++ : (void)0)
 static void gs_read_block(u32 b, u32 *out) {
     kh1_vita_gsreads++;
     kh1_vita_gsreads_k[0]++;
+    GSPROV_BLK(0, b);
     if (kh1_pipes_snap)
         kh1_gsmem_snap_read_block(b, out);
     else
@@ -74,9 +81,15 @@ volatile u32 kh1_vita_vcopy_kib, kh1_vita_pend_smp, kh1_vita_pend_smp_read_ns,
 static int gs_read_rect(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h,
                         u32 *out, u32 stride) {
     u32 nb = gs_rect_blocks(psm, x, y, w, h);
-    if (kh1_pipes_snap && kh1_vita_gsreadsrc &&
-        !kh1_gsmem_snap_src_rect(psm, bp, bw, x, y, w, h, out, stride)) {
-        kh1_vita_gsreads_src += nb;
+    int r;
+    kh1_gsmem_prov_cnt = kh1_gsmem_gsprov ? kh1_vita_gsprov_n[1] : 0; /* (srcany's blocks from the copy, by writer) */
+    r = kh1_pipes_snap && kh1_vita_gsreadsrc ? kh1_gsmem_snap_src_rect(psm, bp, bw, x, y, w, h, out, stride) : 1;
+    kh1_gsmem_prov_cnt = 0;
+    if (!r) {
+        u32 nc = kh1_gsmem_srcany_copied; /* (srcany: blocks of it read from the copy, not noted) */
+        kh1_vita_gsreads_src += nb > nc ? nb - nc : 0;
+        kh1_vita_gsreads += nc;
+        kh1_vita_gsreads_k[1] += nc;
         if (kh1_vita_gsreadsrc == 2) { /* (check: the copy's answer, the notes decoded into it) */
             static u32 *chk;
             u32 r;
@@ -96,6 +109,7 @@ static int gs_read_rect(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h,
     }
     kh1_vita_gsreads += nb;
     kh1_vita_gsreads_k[1] += nb;
+    if (kh1_gsmem_gsprov && kh1_pipes_snap) kh1_gsmem_prov_rect(psm, bp, bw, x, y, w, h, kh1_vita_gsprov_n[1]);
     return kh1_pipes_snap
                ? kh1_gsmem_snap_read_rect(psm, bp, bw, x, y, w, h, out, stride)
                : kh1_gsmem_read_rect(psm, bp, bw, x, y, w, h, out, stride);
@@ -1776,6 +1790,7 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
             b); /* 0.0.11: in place, not copied out (~2 us a block of misses) */
         kh1_vita_gsreads++;
         kh1_vita_gsreads_k[0]++;
+        GSPROV_BLK(0, b);
     } else
         gs_read_block(b, words);
     if (sample)

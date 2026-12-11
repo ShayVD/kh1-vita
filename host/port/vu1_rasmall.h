@@ -15,16 +15,25 @@ u32 kh1_vu1_rs_n[4]; /* P1 set-ups written here; refused (shape, switches); MPG 
  * and the pieces' hashes; idx the program tr_find finds in micro memory after them, -2 when the words written do not
  * decide it (a longer program starts with them: what is after them in micro memory would count) */
 static struct { const u32 *w; u32 span, h; int ovl, idx; } rs_mm[4];
+/* 2026-12-11 (docs/disc-support.md, phase 2): by the programs' hashes (vu1.c tr_step), not their words.  A program the
+ * MPGs' words hold whole, when they are exactly its words, is decided by its `pre` (a longer program starting with all
+ * of them would count what follows in micro memory); any other span is undecided (-2) when a longer program's first 16
+ * words could be these (the caller then goes on as ra_write does) */
 static int rs_prog_of(u32 span) { /* (micro memory holds the MPGs' words now) */
-    int i, best = -1;
-    for (i = 0; i < TR_PROGS; i++) {
-        if (!(kh1_vu1_tr_ovl || tr_progs[i].num < 100)) continue;
-        if (tr_progs[i].n * 2 > span) {
-            if (!memcmp(micro, tr_progs[i].w, span * 4)) return -2;
-            continue;
-        }
-        if ((best < 0 || tr_progs[i].n > tr_progs[best].n) && !memcmp(micro, tr_progs[i].w, tr_progs[i].n * 8)) best = i;
+    int i = 0, best = -1;
+    u32 j;
+    u64 a = 0xcbf29ce484222325ull, b = 0x9e3779b97f4a7c15ull, h16 = 0;
+    const u32 *m = &micro[0][0];
+    for (j = 0; j < span; j++) {
+        tr_step(&a, &b, m[j]);
+        if (j + 1 == 16) h16 = a;
+        for (; i < TR_PROGS && tr_progs[i].n * 2 <= j + 1; i++)
+            if (tr_progs[i].n * 2 == j + 1 && (kh1_vu1_tr_ovl || tr_progs[i].num < 100) &&
+                (j + 1 <= 16 || tr_progs[i].h16 == h16) && tr_progs[i].ha == a && tr_progs[i].hb == b) best = i;
     }
+    if (best >= 0 && tr_progs[best].n * 2 == span) return tr_progs[best].pre ? -2 : best;
+    for (; i < TR_PROGS; i++)
+        if ((kh1_vu1_tr_ovl || tr_progs[i].num < 100) && (span < 16 || tr_progs[i].h16 == h16)) return -2;
     return best;
 }
 static int rs_known(const u32 *const *pw, const u32 *pat, const u32 *pn, u32 np) {

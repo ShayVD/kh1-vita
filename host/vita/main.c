@@ -3019,6 +3019,91 @@ static int watchdog(SceSize args, void *argp) {
                                      "differ\n", kh1_vita_gsreadsrc, g - r0, g0 - r1, g1 - r2, gs - r3, gc - r4, gb - r5);
                                 r0 = g, r1 = g0, r2 = g1, r3 = gs, r4 = gc, r5 = gb;
                             }
+                            { /* 2026-12-10 (gsmem.c src_rect_any, srcany=): loose textures from notes in any PSM */
+                                static u32 a0, a1, a2, a3;
+                                u32 n0 = kh1_gsmem_srcany_n[0], n1 = kh1_gsmem_srcany_n[1], n2 = kh1_gsmem_srcany_n[2],
+                                    n3 = kh1_gsmem_srcany_n[3];
+                                vlog("kh1-vita: srcany=%d: %u rectangles answered from notes in another PSM, off a block's "
+                                     "corner or noted in part: %u blocks from notes, %u from the copy (not noted); %u "
+                                     "rectangles with no block noted read from the copy\n",
+                                     kh1_gsmem_srcany, n0 - a0, n1 - a1, n3 - a3, n2 - a2);
+                                a0 = n0, a1 = n1, a2 = n2, a3 = n3;
+                            }
+                            { /* 2026-12-11 (gsmem.c snapage=): the frame copy's wanted pages by frame */
+                                extern int kh1_gsmem_snapage;
+                                extern volatile u32 kh1_gsmem_snapage_n[2];
+                                extern u32 kh1_gsmem_snp_takes;
+                                static u32 w0, w1, t0;
+                                u32 w = kh1_gsmem_snapage_n[0], c = kh1_gsmem_snapage_n[1], t = kh1_gsmem_snp_takes;
+                                vlog("kh1-vita: snapage=%d: %u takes, %u pages wanted a take; check: %u reads of a page the "
+                                     "frame's own set left out\n", kh1_gsmem_snapage, t - t0, t - t0 ? (w - w0) / (t - t0) : 0,
+                                     c - w1);
+                                w0 = w, w1 = c, t0 = t;
+                            }
+                            { /* 2026-12-11 (gsmem.c snapver=): a page's version moves only with its bytes */
+                                extern int kh1_gsmem_snapver;
+                                extern u32 kh1_gsmem_snapver_n[3];
+                                extern volatile u32 kh1_loose_same_n;
+                                static u32 v0, v1, v2, ls;
+                                vlog("kh1-vita: snapver=%d: %u pages taken with no block changed kept their version; "
+                                     "loose textures read back equal: %u; check: %u pages compared, %u differ\n",
+                                     kh1_gsmem_snapver, kh1_gsmem_snapver_n[0] - v0, kh1_loose_same_n - ls,
+                                     kh1_gsmem_snapver_n[1] - v1, kh1_gsmem_snapver_n[2] - v2);
+                                v0 = kh1_gsmem_snapver_n[0], v1 = kh1_gsmem_snapver_n[1], v2 = kh1_gsmem_snapver_n[2];
+                                ls = kh1_loose_same_n;
+                            }
+                            { /* 2026-12-11 (gsmem.c sigct32=): a signature's CT32 blocks left in their source */
+                                extern int kh1_gsmem_sigct32, kh1_gsmem_sigany;
+                                extern u32 kh1_gsmem_sigct32_n[2], kh1_gsmem_srcsig_n, kh1_gsmem_sigany_n[2][3];
+                                static u32 g0, g1, s0, a0[2][3];
+                                u32 ad[2][3], j, q;
+                                for (q = 0; q < 2; q++)
+                                    for (j = 0; j < 3; j++) ad[q][j] = kh1_gsmem_sigany_n[q][j] - a0[q][j], a0[q][j] += ad[q][j];
+                                vlog("kh1-vita: sigct32=%d sigany=%d: signature-noted blocks left in their source at the "
+                                     "take: CT32 %u, T8 %u, T4 %u, other %u (count mode: CT32 %u, T8 %u, T4 %u, other %u); "
+                                     "%u blocks stored for signatures\n", kh1_gsmem_sigct32, kh1_gsmem_sigany,
+                                     kh1_gsmem_sigct32_n[0] - g0, ad[0][0], ad[0][1], ad[0][2], kh1_gsmem_sigct32_n[1] - g1,
+                                     ad[1][0], ad[1][1], ad[1][2], kh1_gsmem_srcsig_n - s0);
+                                g0 = kh1_gsmem_sigct32_n[0], g1 = kh1_gsmem_sigct32_n[1], s0 = kh1_gsmem_srcsig_n;
+                            }
+                            if (kh1_gsmem_gsprov) { /* 2026-12-09 (gsprov=1, profiling): those blocks by their last writer */
+                                extern volatile u32 kh1_vita_gsprov_n[2][KH1_GSPROV_N + 1];
+                                static u32 was[2][KH1_GSPROV_N + 1];
+                                u32 k, i, j, top[8], tn, d[KH1_GSPROV_N + 1], keys = kh1_gsmem_prov_keys;
+                                for (k = 0; k < 2; k++) {
+                                    u32 all = 0;
+                                    for (i = 0; i <= KH1_GSPROV_N; i++) {
+                                        u32 v = kh1_vita_gsprov_n[k][i];
+                                        d[i] = v - was[k][i];
+                                        was[k][i] = v;
+                                        all += d[i];
+                                    }
+                                    for (tn = 0; tn < 8; tn++) { /* the eight largest */
+                                        u32 best = ~0u;
+                                        for (i = 0; i <= KH1_GSPROV_N; i++)
+                                            if (d[i] && (best == ~0u || d[i] > d[best])) best = i;
+                                        if (best == ~0u) break;
+                                        top[tn] = best | d[best] << 8;
+                                        d[best] = 0;
+                                    }
+                                    vlog("kh1-vita: gsprov=1: %s: %u blocks read from the copy, by last writer (%u writers "
+                                         "known)%s\n", k ? "loose textures" : "uploads into targets", all, keys,
+                                         tn ? ":" : "");
+                                    for (j = 0; j < tn; j++) {
+                                        i = top[j] & 255;
+                                        if (!i)
+                                            vlog("kh1-vita: gsprov=1:   %7u blocks: writer not known (written before "
+                                                 "gsprov or not at a take)\n", top[j] >> 8);
+                                        else
+                                            vlog("kh1-vita: gsprov=1:   %7u blocks: op %08x sender %08x store %u (%s)\n",
+                                                 top[j] >> 8, kh1_gsmem_prov_key[i - 1][0], kh1_gsmem_prov_key[i - 1][1],
+                                                 kh1_gsmem_prov_key[i - 1][2],
+                                                 (const char *[]){"changed bytes", "pixel store", "source binding",
+                                                                  "upload", "", "", "", "", "", "the rest"}
+                                                     [kh1_gsmem_prov_key[i - 1][2] % 10]);
+                                    }
+                                }
+                            }
                             {
                                 extern int kh1_gsmem_clutsrc;
                                 extern u32 kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same, kh1_gsmem_clutsrc_bad;
@@ -3463,6 +3548,15 @@ static int watchdog(SceSize args, void *argp) {
                 g0[4] = kh1_gs_lg_trusted; g0[5] = kh1_gs_lg_full; g0[6] = kh1_gs_lg_new; g0[7] = kh1_gs_lg_evict;
                 g0[8] = kh1_gs_lg_bad;
             }
+            { /* 2026-12-10 (gsimage.c smlsrc): the small loads bound to their own copies */
+                extern int kh1_gs_smlsrc;
+                extern u32 kh1_gs_sml_n[4];
+                static u32 m0[4];
+                vlog("kh1-vita: smlsrc=%d: %u small loads bound to their own copy, %u own copies given up; check: %u "
+                     "compared, %u differ\n", kh1_gs_smlsrc, kh1_gs_sml_n[0] - m0[0], kh1_gs_sml_n[1] - m0[1],
+                     kh1_gs_sml_n[2] - m0[2], kh1_gs_sml_n[3] - m0[3]);
+                memcpy(m0, kh1_gs_sml_n, sizeof m0);
+            }
             { /* stage 4 finish: of them, taken as unchanged by their sample (gsimage.c ldtrust) */
                 extern int kh1_gs_ldtrust;
                 extern u32 kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol;
@@ -3807,6 +3901,8 @@ static int watchdog(SceSize args, void *argp) {
  * another directory; no card when it does not exist */
 static char mc_dir[128];
 extern const char *kh1_mc_root[2];
+int kh1_mc_prepare(const char *dir); /* 0.4: mc_dir.c, a first launch's empty (formatted) card */
+static int mc_auto = 1; /* config.txt mcauto=0: no card made when mc_dir does not exist (the old behaviour) */
 
 /* #342: the subsystems' key tables (host/vita/keys/keys.h): a key config_key does not take itself goes to each in
  * turn, then to the mod menu */
@@ -3852,6 +3948,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);
     else if (strcmp(line, "awake") == 0) awake = atoi(v); /* 2026-11-14: the power ticks */
     else if (strcmp(line, "mc") == 0) snprintf(mc_dir, sizeof mc_dir, "%s", v);
+    else if (strcmp(line, "mcauto") == 0) mc_auto = atoi(v) != 0;
     else if (strcmp(line, "gsq") == 0) use_gsq = atoi(v);
     else if (strcmp(line, "gpuq") == 0) use_gpuq = atoi(v);
     else if (strcmp(line, "latewait") == 0) late_wait = atoi(v);
@@ -4041,6 +4138,17 @@ static void no_disc(const char *iso) {
     sceKernelExitProcess(0);
 }
 
+/* 2026-12-11 (docs/disc-support.md): a disc image whose SLPS_251.98 this build does not know (host/port/lang.c refused
+ * it): an amber screen until START, then exit.  config discany=1 tries such a disc anyway */
+static void disc_not_supported(void) {
+    extern char kh1_disc_why[];
+    vlog("kh1-vita: disc not supported: %s (kh1.log has its hashes; docs/disc-support.md)\n", kh1_disc_why);
+    fflush(stdout);
+    kh1_vita_fill(0xFF0090FFu);
+    while (!(kh1_vita_buttons() & 0x0008)) sceDisplayWaitVblankStart();
+    sceKernelExitProcess(0);
+}
+
 int main(int argc, char **argv) {
     char iso[256], log[128];
     /* the EE's FPU flushes denormals to zero (portability rule 7): the VFP's FZ bit (FPSCR bit 24);
@@ -4206,12 +4314,23 @@ int main(int argc, char **argv) {
     kh1_mc_root[0] = mc_dir;
     {
         SceIoStat st;
-        vlog("kh1-vita: memory card 1: %s (%s)\n", mc_dir, sceIoGetstat(mc_dir, &st) >= 0 ? "found" : "none");
+        int made = 0;
+        if (mc_auto && sceIoGetstat(mc_dir, &st) < 0) {
+            made = kh1_mc_prepare(mc_dir);
+            if (made != 2)
+                vlog("kh1-vita: memory card 1: could not create %s (no card, as before; make the folder by hand)\n", mc_dir);
+        }
+        vlog("kh1-vita: memory card 1: %s (%s, mcauto=%d)\n", mc_dir,
+             made == 2 ? "created, empty and formatted" : sceIoGetstat(mc_dir, &st) >= 0 ? "found" : "none", mc_auto);
     }
     if (!kh1_cd_image_open(iso)) {
         vlog("kh1-vita: %s: not found or not readable\n", iso);
         snprintf(iso, sizeof iso, "%s/kh1.bin", kh1_vita_dir);
         if (!kh1_cd_image_open(iso)) no_disc(iso);
+    }
+    {
+        extern int kh1_disc_refused; /* host/port/lang.c */
+        if (kh1_disc_refused) disc_not_supported();
     }
     { /* session 137v: its size, against the copy on the PC (a short copy stops the loads where it ends) */
         SceIoStat st;

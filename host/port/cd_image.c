@@ -30,7 +30,7 @@ int kh1_cd_image_open(const char *path) {
 #ifndef KH1_VITA
     if (getenv("KH1_HOST_CDBULK")) kh1_cd_bulk = atoi(getenv("KH1_HOST_CDBULK")); /* config cdbulk= */
 #endif
-    kh1_lang_detect(); /* lang.c: the English patch's disc */
+    kh1_lang_detect(); /* lang.c: the disc's own data, by its SLPS_251.98 (docs/disc-support.md) */
     return 1;
 }
 

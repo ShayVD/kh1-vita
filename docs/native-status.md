@@ -1,4 +1,4 @@
-# What is still not native (2026-12-08, v0.3 pre-release, VPK 0.0.267)
+# What is still not native (2026-12-09, after v0.3, VPK 0.3.1)
 
 This is the short answer to "what still goes through the PS2 path?". It lists every component, function and data path
 of the port that still runs on a PS2 model (DMA/VIF walk, VU1 / VU0 model, GS register and memory model, IOP/SPU2)
@@ -44,8 +44,8 @@ packet, image upload and native op still passes through the GS register model. W
 | op | what it still does | next native step |
 | --- | --- | --- |
 | `w_block`, `w_block_ref`, `w_qwords` | 2D, HUD, text, GS-path primitives decoded from GIF packets | record the builders' primitives directly |
-| `w_nmap` | the map's per-group `TEX0_2` / `CLAMP_2` writes and `gs_find` (nmat/nmap2 removed most lookups) | hand the map ops to the recorder with no GS state |
-| `w_native_dir`, `w_path1` | native payloads' GS side; PATH1 marks (order only) | same |
+| `w_nmap` | `natrec=1` (0.3.1): a material's groups go to the recorder with the registers and marks owed and settled once per op (gs-worker-ops.md "The map's ops straight to the recorder"); left: the draw record per payload (from the material), groups whose DIRECT goes the GS way (new materials; Deep Jungle's CLUT pages, below) | the draw list kept per material and frame; raclut for Deep Jungle's CLUTs |
+| `w_native_dir`, `w_path1` | native payloads' GS side (PRIM, `gs_find` on registers the GIF senders wrote); PATH1 marks outside the map (order only) | needs the GIF senders recorded from their builders (step 3): their registers come from GIF A+D words |
 | `w_ppp_ref` | PPP particles (GS side native since `pppnat=1`, still queued on the worker) | pppgpu runs straight to the recorder |
 | `w_load_gen`, `w_load_big`, `w_objtex`, `w_qwords_p2ref` | image loads and texture slots stored into GS memory (natfar's inline IMAGEs too) | bind uploads to their EE source, no GS store unless read back |
 | CLUT loads, texture lookups | `kh1_gsmem_clut`, texture cache keys (`clutsrc`, `texsrc` do part) | key by source only |
@@ -88,7 +88,9 @@ no chains), natfar=2, raset=4, rasmall, rafar, nmat / nmap2, raclut, natjc*, atf
 
 Left:
 - the P2 list's chain and the set-up tags read from the chain head (section 4);
-- `w_nmap`'s per-group register writes and `gs_find` (section 2);
+- `w_nmap`: `natrec=1` owes its registers and marks; the draw record per payload and the GS-way DIRECTs are left
+  (section 2). Deep Jungle rooms 5:0 / 5:1 / 5:2 / 5:11 / 5:12 fail raclut's "CLUT pages" test on almost every group
+  (0.0.265-0.0.266 logs: 5:11 15,246 fast against 406,932 failed), so there `w_nmap` still runs the GS way;
 - natfar's hand-over through `kh1_vu1_far_draw` / `kh1_vu1_map23_draw`, and its DIRECTs + inline IMAGEs through GS
   memory (`p2ref`). Native far textures were measured and judged not worth it (~13 ms a window);
 - natmap called from the game's draw (grideff.c) so no chain is built at all;
@@ -136,7 +138,8 @@ Details: [ppp-natively.md](ppp-natively.md) "What is left".
 
 ## Order, if work resumes
 
-1. GS worker: map / native ops straight to the recorder (removes `w_nmap`, `w_native_dir` GS state).
+1. GS worker: map / native ops straight to the recorder. `w_nmap`: done for raclut's materials (`natrec=1`);
+   `w_native_dir` waits for step 3 (its state comes from GIF register writes).
 2. Uploads bound to their EE source; then drop the frame copy once nothing on the GPU thread reads GS memory.
 3. GIF senders (menus, gspkt, HUD) recorded from their builders.
 4. Gummi batches from GPU meshes at their CALL.

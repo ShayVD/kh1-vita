@@ -523,7 +523,7 @@ static void src_test_one(void) {
     u32 chk_seen = 0, bad = 0, view_seen = 0, sprites_drawn = 0, multi_seen = 0, keybad = 0, kt_n = 0;
     static u32 kt[256][6];
     extern u32 kh1_gsmem_src_multi;
-    u32 gr_n = 0, gr_bad = 0, gb_n = 0, gb_bad = 0;
+    u32 gr_n = 0, gr_bad = 0, gb_n = 0, gb_bad = 0, ga_n = 0, ga_bad = 0;
     for (run = 0; run < 12; run++) {
         u32 hv[3][300], k, sl[3][7], cs[300];
         for (k = 0; k < 3; k++) { /* psm, bp, bw, x, y, w, h: slots 0 and 1 share pages in most runs */
@@ -605,6 +605,20 @@ static void src_test_one(void) {
                             if (memcmp(ta, tb, q[5] * q[6] * 4) && gr_bad++ < 4)
                                 printf("gsfast_test: gsreadsrc: run %u op %u: psm %x rectangle from its notes differs\n", run,
                                        op, psm);
+                        }
+                        { /* 2026-12-10 (srcany): the same blocks read in another PSM, anywhere in them */
+                            static const u32 ps[4] = { KH1_PSMCT32, KH1_PSMT8, KH1_PSMT4, KH1_PSMCT16 };
+                            u32 p2 = ps[R() % 4], bw2 = q[2] < 2 ? 2 : q[2] & ~1u, x2 = R() % 40, y2 = R() % 40,
+                                w2 = 1 + R() % 64, h2 = 1 + R() % 64;
+                            memset(ta, 0, sizeof ta);
+                            if (p2 != psm && !kh1_gsmem_snap_src_rect(p2, q[1], bw2, x2, y2, w2, h2, ta, w2)) {
+                                memset(tb, 0, sizeof tb);
+                                kh1_gsmem_snap_read_rect(p2, q[1], bw2, x2, y2, w2, h2, tb, w2);
+                                ga_n++;
+                                if (memcmp(ta, tb, w2 * h2 * 4) && ga_bad++ < 4)
+                                    printf("gsfast_test: srcany: run %u op %u: psm %x read as %x at %u,%u %ux%u differs\n",
+                                           run, op, psm, p2, x2, y2, w2, h2);
+                            }
                         }
                         if (kh1_gsmem_snap_src_block(bb, wb)) {
                             kh1_gsmem_snap_read_block(bb, wc);
@@ -719,7 +733,12 @@ static void src_test_one(void) {
     if (kh1_gsmem_snapsrc == 1) {
         CHECK("gsreadsrc: rectangles and blocks answered from the copy's notes", gr_n > 4 && gb_n > 4);
         CHECK("gsreadsrc: the same texels and words as the copy's", gr_bad == 0 && gb_bad == 0);
+        if (kh1_gsmem_srcany) {
+            CHECK("srcany: rectangles in other PSMs answered from the notes", ga_n > 4);
+            CHECK("srcany: the same texels as the copy's", ga_bad == 0);
+        }
     }
+    printf("gsfast_test: srcany=%d: %u rectangles in another PSM from notes (%u differ)\n", kh1_gsmem_srcany, ga_n, ga_bad);
     printf("gsfast_test: gsreadsrc: %u rectangles from notes (%u differ), %u blocks (%u differ)\n", gr_n, gr_bad, gb_n,
            gb_bad);
     printf("gsfast_test: texsrc: %u views decoded from a source, %u sprites drawn\n", view_seen, sprites_drawn);
@@ -825,6 +844,130 @@ static void srcsig_test(void) {
     kh1_gsmem_texsrc = sm;
     kh1_gsmem_snapsrc = sn;
 }
+/* 2026-12-11 (gsmem.c sigct32): srcsig=2 with a CT32 binding, as the PPP reloads.  sigct32 0 stores the signature's
+ * waiting blocks at the take; 1 leaves them waiting, noted, and a reader of the copy has their rows from the source
+ * (kh1_gsmem_snap_src32) - the same words as memory's and as sigct32 0's copy */
+extern int kh1_gsmem_sigct32;
+extern u32 kh1_gsmem_sigct32_n[2], kh1_gsmem_srcsig_n;
+static void sigct32_test(void) {
+    static u32 cp[2][32][64];
+    u32 sv, bp = 0x200, nb = 64 * 32 * 4, lo = 0x200 | 1u << 14 | (u32)KH1_PSMCT32 << 20 | 6u << 26 | 1u << 30, hi = 1, i;
+    int ss = kh1_gsmem_srcsig, sh = kh1_gsmem_srchash, sm = kh1_gsmem_texsrc, sn = kh1_gsmem_snapsrc, sc = kh1_gsmem_sigct32;
+    for (i = 0; i < nb; i++) sp_pool[0][i] = (u8)(i * 7 + 3), sp_pool[1][i] = (u8)(i * 13 + 5);
+    for (sv = 0; sv < 2; sv++) {
+        u32 n0, g0, b, bad = 0, fromsrc = 0, sg[2];
+        kh1_gsmem_srcsig = 2;
+        kh1_gsmem_sigct32 = (int)sv;
+        kh1_gsmem_srchash = 1;
+        kh1_gsmem_texsrc = 1;
+        kh1_gsmem_snapsrc = 1;
+        kh1_gsmem_reset();
+        kh1_gsmem_src_reset();
+        kh1_gsmem_fast(1);
+        CHECK("sigct32: the first upload is bound to its source", up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, sp_pool[0], nb) == 2);
+        CHECK("sigct32: the first signature", kh1_gsmem_tex_sig(lo, hi, sg));
+        kh1_gsmem_snap_take();
+        up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, sp_pool[1], nb);
+        kh1_gsmem_snap_take();
+        n0 = kh1_gsmem_srcsig_n;
+        g0 = kh1_gsmem_sigct32_n[0];
+        CHECK("sigct32: bound again", up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, sp_pool[0], nb) == 2);
+        CHECK("sigct32: the signature", kh1_gsmem_tex_sig(lo, hi, sg));
+        kh1_gsmem_snap_take();
+        for (b = 0; b < 32; b++) { /* (CT32 64 x 32 at bw 1: blocks bp..bp+31) */
+            u32 live[64], sw = 0, y, x;
+            const u32 *s = kh1_gsmem_snap_src32(bp + b, &sw);
+            if (s) { /* (the source's rows: pixel (x, y) of the block at s[y * sw + x], memory's word order) */
+                u32 bx, by;
+                fromsrc++;
+                kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, (u32 *)cp[sv], 64); /* (memory's whole page) */
+                bx = (s - (const u32 *)(const void *)sp_pool[0]) % 64;
+                by = (u32)(s - (const u32 *)(const void *)sp_pool[0]) / 64;
+                for (y = 0; y < 8; y++)
+                    for (x = 0; x < 8; x++) bad += s[y * sw + x] != ((const u32 *)cp[sv])[(by + y) * 64 + bx + x];
+            }
+            kh1_gsmem_snap_read_block(bp + b, cp[sv][b]);
+            kh1_gsmem_read_block(bp + b, live);
+            bad += memcmp(live, cp[sv][b], 256) != 0;
+        }
+        CHECK("sigct32: the copy (and the source's rows) hold what memory holds", bad == 0);
+        if (sv) {
+            CHECK("sigct32 1: none stored for the signature", kh1_gsmem_srcsig_n == n0);
+            CHECK("sigct32 1: the blocks left waiting", kh1_gsmem_sigct32_n[0] - g0 >= 8);
+            CHECK("sigct32 1: their rows from the source", fromsrc >= 8);
+        } else {
+            CHECK("sigct32 0: the signature's blocks stored", kh1_gsmem_srcsig_n - n0 >= 8);
+            CHECK("sigct32 0: none read from the source", fromsrc == 0);
+        }
+        printf("gsfast_test: sigct32 %u: %u blocks stored for the signature, %u left waiting, %u read from the source, "
+               "%u differ\n", sv, kh1_gsmem_srcsig_n - n0, kh1_gsmem_sigct32_n[0] - g0, fromsrc, bad);
+    }
+    kh1_gsmem_srcsig = ss;
+    kh1_gsmem_srchash = sh;
+    kh1_gsmem_texsrc = sm;
+    kh1_gsmem_snapsrc = sn;
+    kh1_gsmem_sigct32 = sc;
+}
+/* natrec-8 (gsmem.c sigany): the same with a T8 binding, as func_00180ab8's PPP textures.  sigany 0 stores the
+ * signature's waiting blocks at the take; 1 leaves them waiting, noted, and a reader of the copy has each block decoded
+ * from its source (kh1_gsmem_snap_src_block, as gsreadsrc) - the same bytes as memory's and as sigany 0's copy */
+extern int kh1_gsmem_sigany;
+extern u32 kh1_gsmem_sigany_n[2][3];
+static void sigany_test(void) {
+    static u32 cp[2][32][64];
+    u32 sv, bp = 0x400, nb = 128 * 64, hi = 1, i;
+    u32 lo = 0x400 | 2u << 14 | (u32)KH1_PSMT8 << 20 | 7u << 26 | 2u << 30; /* (T8 128 x 64, tbw 2: one page) */
+    int ss = kh1_gsmem_srcsig, sh = kh1_gsmem_srchash, sm = kh1_gsmem_texsrc, sn = kh1_gsmem_snapsrc, sa = kh1_gsmem_sigany;
+    for (i = 0; i < nb; i++) sp_pool[2][i] = (u8)(i * 11 + 1), sp_pool[3][i] = (u8)(i * 5 + 9);
+    for (sv = 0; sv < 2; sv++) {
+        u32 n0, g0, b, bad = 0, fromsrc = 0, sg[2];
+        kh1_gsmem_srcsig = 2;
+        kh1_gsmem_sigany = (int)sv;
+        kh1_gsmem_srchash = 1;
+        kh1_gsmem_texsrc = 1;
+        kh1_gsmem_snapsrc = 1;
+        kh1_gsmem_reset();
+        kh1_gsmem_src_reset();
+        kh1_gsmem_fast(1);
+        CHECK("sigany: the first upload is bound to its source", up_m(KH1_PSMT8, bp, 2, 0, 0, 128, 64, sp_pool[2], nb) == 2);
+        CHECK("sigany: the first signature", kh1_gsmem_tex_sig(lo, hi, sg));
+        kh1_gsmem_snap_take();
+        up_m(KH1_PSMT8, bp, 2, 0, 0, 128, 64, sp_pool[3], nb);
+        kh1_gsmem_snap_take();
+        n0 = kh1_gsmem_srcsig_n;
+        g0 = kh1_gsmem_sigany_n[0][0];
+        CHECK("sigany: bound again", up_m(KH1_PSMT8, bp, 2, 0, 0, 128, 64, sp_pool[2], nb) == 2);
+        CHECK("sigany: the signature", kh1_gsmem_tex_sig(lo, hi, sg));
+        kh1_gsmem_snap_take();
+        for (b = 0; b < 32; b++) { /* (T8 128 x 64 at bw 2: blocks bp..bp+31) */
+            u32 live[64], dec[64];
+            if (kh1_gsmem_snap_src_block(bp + b, dec)) { /* (the note decoded from the source: gsreadsrc's answer) */
+                fromsrc++;
+                kh1_gsmem_read_block(bp + b, live);
+                bad += memcmp(live, dec, 256) != 0;
+            }
+            kh1_gsmem_snap_read_block(bp + b, cp[sv][b]);
+            kh1_gsmem_read_block(bp + b, live);
+            bad += memcmp(live, cp[sv][b], 256) != 0;
+        }
+        CHECK("sigany: the copy (and the decoded notes) hold what memory holds", bad == 0);
+        if (sv) {
+            CHECK("sigany 1: none stored for the signature", kh1_gsmem_srcsig_n == n0);
+            CHECK("sigany 1: the T8 blocks left waiting", kh1_gsmem_sigany_n[0][0] - g0 >= 8);
+            CHECK("sigany 1: decoded from the source", fromsrc >= 8);
+        } else {
+            CHECK("sigany 0: the signature's blocks stored", kh1_gsmem_srcsig_n - n0 >= 8);
+            CHECK("sigany 0: none decoded from the source", fromsrc == 0);
+        }
+        printf("gsfast_test: sigany %u: %u blocks stored for the signature, %u T8 left waiting, %u decoded from the "
+               "source, %u differ\n", sv, kh1_gsmem_srcsig_n - n0, kh1_gsmem_sigany_n[0][0] - g0, fromsrc, bad);
+    }
+    kh1_gsmem_srcsig = ss;
+    kh1_gsmem_srchash = sh;
+    kh1_gsmem_texsrc = sm;
+    kh1_gsmem_snapsrc = sn;
+    kh1_gsmem_sigany = sa;
+}
 int main(int argc, char **argv) {
     u32 it, h0, h1, drawn = 0, x, y, hits = 0;
     /* #262: the selftest's quick set (KH1_SELFTEST_QUICK=1, the emulated Linux container) draws 100 sprites, not 600 */
@@ -838,6 +981,8 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "sig")) { /* 2026-11-16: srcsig */
         srcsig_test();
+        sigct32_test();
+        sigany_test();
         printf("gsfast_test: %s (sig: a memo-hashed signature's waiting blocks and the frame copy)\n", fails ? "FAIL" : "PASS");
         return fails != 0;
     }

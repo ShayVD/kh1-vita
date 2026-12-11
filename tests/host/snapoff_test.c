@@ -22,6 +22,10 @@ int kh1_gsmem_snap_need(int k);
 void kh1_gsmem_snap_skip(void);
 int kh1_gsmem_snap_changed(void);
 int kh1_gsmem_snap_wanted(u32 p);
+extern int kh1_gsmem_snapage;
+extern int kh1_gsmem_snapver; /* 2026-12-11: a page's version moves only with its bytes (part 5's versions) */
+extern u32 kh1_gsmem_snapver_n[3];
+u32 kh1_gsmem_snap_tex_ver(u32 lo, u32 hi); /* 2026-12-11: 1 a page wanted by the frame it is handed in (part 5) */
 extern u32 kh1_gsmem_snap_left, kh1_gsmem_snap_skips;
 extern volatile u32 kh1_gsmem_snap_reads, kh1_gsmem_snap_stale;
 
@@ -88,8 +92,71 @@ static void run(int two, u32 rounds) {
     CHECK("some takes", takes > 0);
 }
 
+/* 5. 2026-12-11 (snapage=1): each frame its readers' pages are handed (want_rect) and only those are read; every page
+ * so read equals GS memory now (as at the take into the copy read), no read of one is stale, and pages handed in
+ * earlier frames only are left out of takes */
+static u32 lastv[NP], lastb[NP][64 * 32];
+static void run_age(int two, u32 rounds) {
+    u32 r, i, p, k = 0, bad = 0, stale = 0, nread = 0, left0, sel[NP], vbad = 0, vkept = 0, stood0 = kh1_gsmem_snapver_n[0];
+    kh1_gsmem_reset();
+    memset(lastv, 0, sizeof lastv);
+    kh1_gsmem_snap2 = two;
+    kh1_gsmem_snapoff = 1;
+    kh1_gsmem_snapage = 1;
+    kh1_gsmem_snap_take_into(0);
+    if (two) kh1_gsmem_snap_take_into(1);
+    left0 = kh1_gsmem_snap_left;
+    for (r = 0; r < rounds; r++) {
+        u32 n = R() % 6, nk;
+        for (i = 0; i < n; i++) kh1_gsmem_write_pixel(KH1_PSMCT32, PG(R() % NP), 1, R() % 64, R() % 32, R());
+        for (i = R() % 8; i; i--) { /* (snapver: pixels stored again with the bits they hold, the page touched) */
+            u32 x = R() % 64, y = R() % 32, v;
+            p = R() % NP;
+            kh1_gsmem_read_rect(KH1_PSMCT32, PG(p), 1, x, y, 1, 1, &v, 1);
+            kh1_gsmem_write_pixel(KH1_PSMCT32, PG(p), 1, x, y, v);
+        }
+        for (p = 0; p < NP; p++) /* (this frame's readers: a page in four) */
+            if ((sel[p] = R() % 4 == 0)) kh1_gsmem_snap_want_rect(KH1_PSMCT32, PG(p), 1, R() % 64, R() % 32, 1, 1);
+        nk = two ? k ^ 1 : 0;
+        if (kh1_gsmem_snap_changed()) kh1_gsmem_snap_flush();
+        if (kh1_gsmem_snap_need((int)nk)) {
+            kh1_gsmem_snap_take_into((int)nk);
+            k = nk;
+        } else
+            kh1_gsmem_snap_skip();
+        kh1_gsmem_snap_select((int)k);
+        for (p = 0; p < NP; p++) {
+            u32 s0 = kh1_gsmem_snap_stale, v;
+            if (!sel[p]) continue;
+            /* (the page as a 64 x 32 CT32 texture: its version standing, its texels as when last read) */
+            v = kh1_gsmem_snap_tex_ver(PG(p) | 1u << 14 | 6u << 26 | 1u << 30, 1);
+            kh1_gsmem_snap_read_rect(KH1_PSMCT32, PG(p), 1, 0, 0, 64, 32, buf, 64);
+            if (r && v == lastv[p]) {
+                vkept++;
+                vbad += memcmp(buf, lastb[p], sizeof buf) != 0;
+            }
+            lastv[p] = v;
+            memcpy(lastb[p], buf, sizeof buf);
+            page_now(p, cur);
+            bad += memcmp(buf, cur, sizeof buf) != 0;
+            stale += kh1_gsmem_snap_stale != s0;
+            nread++;
+        }
+    }
+    printf("snapoff_test: snapage=1 snap2=%d: %u rounds, %u pages read, %u wrong, %u stale, %u pages left out; snapver=1: "
+           "%u reads at a version read before (%u of them other texels), %u versions stood at a take\n", two, rounds,
+           nread, bad, stale, kh1_gsmem_snap_left - left0, vkept, vbad, kh1_gsmem_snapver_n[0] - stood0);
+    CHECK("snapver: a version read again, the same texels", vbad == 0);
+    CHECK("snapver: versions stood at takes", kh1_gsmem_snapver_n[0] - stood0 > 0);
+    CHECK("snapage: the frame's pages as GS memory is", bad == 0);
+    CHECK("snapage: no stale read of a frame's page", stale == 0);
+    CHECK("snapage: pages of earlier frames left out", kh1_gsmem_snap_left - left0 > 0);
+    kh1_gsmem_snapage = 0;
+}
+
 int main(void) {
     u32 p, s0, l0;
+    kh1_gsmem_snapage = 0; /* (parts 1-4: a page handed once wanted for good, the rule before snapage) */
     /* 1. a page left out: its read counted, then wanted and copied at the next take */
     kh1_gsmem_reset();
     kh1_gsmem_snapoff = 1;
@@ -125,6 +192,9 @@ int main(void) {
     kh1_gsmem_write_pixel(KH1_PSMCT32, PG(10), 1, 1, 1, 1);
     kh1_gsmem_snap_take_into(0);
     CHECK("snapoff 0: both pages copied", kh1_gsmem_snap_pages - p >= 2);
+    /* 5 here: only pages 1 and 2 are wanted for good so far (snap_want is not reset; parts 3-4 want every page) */
+    run_age(0, 3000);
+    run_age(1, 3000);
     /* 3. random streams, one copy and two */
     run(0, 3000);
     run(1, 3000);

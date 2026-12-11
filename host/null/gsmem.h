@@ -287,6 +287,22 @@ const u32 *kh1_gsmem_snap_block(u32 b);
  * block a take copies or notes compared with its bytes at the take before when its id is the same (checked, differed,
  * the last one that did: block | kind << 16); kh1_gsmem_id_kind: ids set at takes by kind */
 extern u32 kh1_gsmem_snap_id[16384][4];
+/* 2026-12-09 (gsmem.c blk_pv; config gsprov=, 0 the default, profiling): kh1_gsmem_snap_id[b][3] is 1 + block b's last
+ * writer's slot in kh1_gsmem_prov_key ({GS worker op, sender, store kind}), 0 not known; kh1_gsmem_prov_keys slots set */
+#define KH1_GSPROV_N 128
+/* 2026-12-10 (gsmem.c src_rect_any; config srcany=, 1 the default): kh1_gsmem_snap_src_rect answers a rectangle whose
+ * blocks are noted in another PSM, or not at a block's corner, from its notes' bytes; [0] rectangles, [1] their blocks,
+ * [2] rectangles read from the copy, a block not noted */
+extern int kh1_gsmem_srcany;
+extern volatile u32 kh1_gsmem_srcany_n[4];
+/* (natrec-5) blocks the last kh1_gsmem_snap_src_rect answer read from the copy (a rectangle partly noted), [3] their sum;
+ * kh1_gsmem_prov_cnt: where to count them by last writer (gsprov), 0 not counted */
+extern u32 kh1_gsmem_srcany_copied;
+extern volatile u32 *kh1_gsmem_prov_cnt;
+extern int kh1_gsmem_gsprov;
+extern u32 kh1_gsmem_prov_fn, kh1_gsmem_prov_snd, kh1_gsmem_prov_key[KH1_GSPROV_N][3], kh1_gsmem_prov_keys;
+u32 kh1_gsmem_prov_block(u32 b);
+void kh1_gsmem_prov_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, volatile u32 *cnt);
 extern int kh1_gsmem_idchk;
 extern u32 kh1_gsmem_idchk_n, kh1_gsmem_idchk_bad, kh1_gsmem_idchk_bad_b, kh1_gsmem_id_kind[4];
 void kh1_gsmem_snap_prefetch(u32 b);
@@ -325,6 +341,9 @@ typedef struct {
 void kh1_gsmem_draw(u32 frame_lo, u32 frame_hi, u32 zbuf_lo, u32 zbuf_hi, u32 scissor_lo, u32 scissor_hi,
                     u32 test_lo);
 /* session 151: n of them at once (the same as n calls of kh1_gsmem_draw) */
+/* natrec (2026-12-09): a draw with these registers now only counts; n such draws counted (gsmem.c) */
+int kh1_gsmem_draw_memo(u32 frame_lo, u32 frame_hi, u32 zbuf_lo, u32 zbuf_hi, u32 sc_lo, u32 sc_hi, u32 test_lo);
+void kh1_gsmem_draw_count(u32 n);
 void kh1_gsmem_draw_n(u32 frame_lo, u32 frame_hi, u32 zbuf_lo, u32 zbuf_hi, u32 scissor_lo, u32 scissor_hi,
                       u32 test_lo, u32 n);
 /* 0, or 1 + the target that last drew into a page the texture TEX0 names reads, in bits it reads
