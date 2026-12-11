@@ -139,3 +139,59 @@ autopilot's test lock: `dc_hangar_skip_vita.txt`, `goto=2,1,1`, `mc=ux0:data/kh1
 Vita3K's START came at a gentler point than the owner's, so `chk0` did not run out here. The Vita run to ask the owner
 for: this branch's VPK, `skipscenes=1`, and the second day's end with Disney Castle's three events skipped. Expected:
 no crash, and the `ppp heap:` lines' "most so far" stay near 100 KiB.
+
+## v0.3 on the Vita (2026-12-11): the same crash
+
+The fix above was never merged, so the v0.3 pre-release (tag `v0.3`, commit `720b7c2c`) still had the time-only
+checks. The owner's log, config and dump are in the main checkout's `runtime/hw-crash-20261211/` (not in Git).
+
+- Build 0.3.0, `skipscenes=1`, `pppheap=1024`, the English patch's disc.
+- Disney Castle's three events were skipped again: room 1 (START at 45,840, over at 46,071), then room 4 (START at
+  46,196). Room 4's skip run stalled on room VM 1 (pc 233, instruction 24, argument 409), and `skipguard` lifted it at
+  46,864. Then the hangar, room 5 (START at 47,196), whose skip run never ended.
+- `ppp heap:` went from 59 KiB at frame 47,220 to 313 KiB (1,152 blocks) at 47,340. The 1 MiB heap was still too small.
+- `psp2core-1796983101` shows the same data abort in `KHDC00001`: a write to `0xc`, `pc` at seg0+`0xa820c`,
+  `func_00182588+0x2c` (`pppsys.nostrict.c:497`).
+- `psp2dmp.py --stack` gives the same chain as on 2026-12-02: `func_00184918` <- `pppVertexApFrame` <-
+  `func_00182ec0` <- `func_00183840` (`host/ovr/pppstep.c`, the fast-forwarded step) <- `func_00181738` <- the main
+  loop.
+
+### The symbols
+
+A rebuild of `720b7c2c` does not give the installed eboot (SHA-1 `da4082ec…`). The two copies of the code differ
+from `kh1_lang_detect` (`host/port/lang.c`) on:
+
+- the installed `kh1_lang_detect` is 0x48 bytes longer;
+- its data segment holds the English patch's text, like a `LANG=eniso` build's.
+
+A `LANG=eniso` rebuild from `out/en.iso` matches the installed data except for code pointers and one counter. The
+owner's log takes the plain English branch at runtime ("the disc's ELF is the English patch's"). So the owner's VPK
+was most likely an eniso build made from an English disc image other than the one on the Vita, perhaps another patch
+version. That build compiles both branches of `kh1_lang_detect`.
+
+Everything below `kh1_lang_detect` (0x811ca3a0), the ppp code included, sits at the same addresses. The installed
+`func_00182588` is byte for byte the rebuild's, so the symbols above are sure. The `pppstep.c` frames sit above the
+shift, but they are the same as the 2026-12-02 dump's.
+
+### Host, the fix on v0.3
+
+The ARM Linux build of this branch, `dc_hangar_skip_vita.txt`'s START times (3,330, 3,660, 5,700), the Vita3K card
+copied, `KH1_HOST_VITALIKE=1`, 6,900 frames. Both runs have the same room changes and skip windows (over at 3,488,
+3,992, 5,830). The heap figures come from the skip-run census lines:
+
+| run | heap peak | most in use at a census |
+| --- | --- | --- |
+| `KH1_HOST_PPPFFWDCHK=1` | 88 KiB | 64 KiB |
+| `KH1_HOST_PPPFFWDCHK=0` | 712 KiB | 535 KiB |
+
+### Vita3K, the fix on v0.3
+
+`KH-Vita-0.3.1-pppffwdchk.vpk`: `720b7c2c` with the fix, `LANG=en`. Same route and arguments as above:
+
+| run | result |
+| --- | --- |
+| `chk1` (`pppffwdchk=1`) | stop at 6,900; skip runs over at 3,488, 3,992, 5,830; heap peak 88 KiB |
+| `chk0` (`pppffwdchk=0`) | stop at 6,900; the same room changes and skip lines; heap peak 217 KiB |
+
+The hardware run is still needed: the owner's route (Disney Castle's three events skipped, with the room-4 stall
+that `skipguard` lifts) on a VPK with `pppffwdchk=1`. Expected: no crash, and "most so far" near 100 KiB.
