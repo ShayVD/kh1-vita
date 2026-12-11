@@ -4,3 +4,4 @@
 {"date": "2026-12-01", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "fixed-frame pictures and submission hashes vs natmapcall=2, all identical", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#318"}
 {"date": "2026-12-01", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "fixed-frame pictures and digests vs off switch (partial)", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#372"}
 {"date": "2026-12-01", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "planned fixed-frame pairs, not completed", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#321"}
+{"date": "2026-12-11", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "no draw-path change was made (it would apply to a later re-scoped attempt: fixed-frame picture check against the off switch)", "outcome": "irrelevant", "phase": 7, "port": "kh1-vita", "ref": "#326"}
