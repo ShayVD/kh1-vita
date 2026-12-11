@@ -619,7 +619,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": 85,
+    "step": 1,
+    "pid": 94497,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-85.log",
+    "started_at": "2026-12-11T09:31:24Z"
+  },
   "batch": {
     "n": 85,
     "lane": 7,
@@ -635,7 +642,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "b4dfd1bef43e49324178679923436808d33876db",
       "b9004bd67cd13fb17cc855de7e1680e90a786d10"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -945,3 +952,4 @@ continue.
 - 2026-12-09T00:02Z vita 7+8: #337 done (ARM breaks 1-10 caught once the docker queue was free), gate PASS into batch/85 (#370 #321 #337); batch 85 waits for Gustavo's decomp commits
 - 2026-12-09T01:02Z vita 7+8: merged origin/main 720b7c2c (build: LANG=eniso) into develop (build scripts only); decomp dc48a215 still not on the remote, batch 85 waits
 - 2026-12-09T03:59Z vita 7+8: loop paused (no progress possible): batch 85 (#370 #321 #337, all gated) cannot build until Gustavo's decomp commits 3dbaea73 / dc48a215 are on ShayVD/kh1-decomp; every other ready issue waits on batch 85's files or issues. Restart the loop once they are pushed: build batch 85 (make vpk), then #378 #379 #380 #371 and the rest.
+- 2026-12-11T09:31Z vita 7+8: resumed - decomp dc48a215 now on ShayVD/kh1-decomp; decomp updated in MAIN and batch worktree, develop merged into batch/85, batch-run started (#370 #321 #337); pick: everything held behind the batch's files
