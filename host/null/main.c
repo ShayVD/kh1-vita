@@ -1690,11 +1690,14 @@ static int ops_k[2];
  * "w_gsq_frame (no wait)" and "waiting for the GPU thread" apart.  Both are exact (every frame op timed): the
  * frame op's time (gsq_frame_us) and its wait over the window, the differences of the counters at its ends */
 static u32 ops_fus[2], ops_fwait[2]; /* [0] at FROM, [1] at TO */
+static u32 ops_frec[2]; /* #378: the wait's part in gsq_frame's kh1_pipes_recorder call (gsq_frame_rec_us) */
 static void ops_take(void) {
     kh1_gsq_sync();
     kh1_recq_drain();
     ops_fus[0] = ops_fus[1], ops_fwait[0] = ops_fwait[1];
+    ops_frec[0] = ops_frec[1];
     ops_fus[1] = gsq_frame_us, ops_fwait[1] = kh1_pipes_frame_us[3] + gsq_frame_rec_us;
+    ops_frec[1] = gsq_frame_rec_us;
     ops_k[0] = kh1_gsq_ops_take(ops_fn[0], ops_us[0], ops_n[0]);
     ops_k[1] = kh1_recq_ops_take(ops_fn[1], ops_us[1], ops_n[1]);
 }
@@ -1789,6 +1792,12 @@ static void ops_report(void) {
     printf("kh1-host: opsplit frames %lu-%lu (KH1_HOST_OPSPLIT=%lu:%lu; 1 op in 8 timed, x8; the frame op every op)\n", ops_from, ops_end,
            ops_from, ops_to);
     ops_line("gs worker ops", 0);
+    { /* #378: the wait's two parts: the runner's recording-queue sync and pipes.c's own (part 3) */
+        u32 rec = ops_frec[1] - ops_frec[0], all = ops_fwait[1] - ops_fwait[0];
+        printf("kh1-host: opsplit the frame op's wait: %u ms syncing the recording queue for the digest (%s), %u ms "
+               "waiting in pipes.c's frame op (part 3)\n", rec / 1000,
+               gsq_rec_every ? "every frame op, KH1_HOST_GSQREC=1" : "digest frames only", (all - rec) / 1000);
+    }
     ops_line("recording ops", 1);
 }
 /* KH1_HOST_SHOT's set-up: at the start, or (KH1_HOST_SHOT_FROM=N, session 145) at frame N, with the chain
