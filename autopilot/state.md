@@ -10,7 +10,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "game": "kh1",
   "phase": 5,
   "workers": [],
-  "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13",
+  "last_good": "f7c56aa6fb1670f129ed084b9bb7b9bfe2daf65d",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -420,6 +420,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         ],
         "a": []
       }
+    },
+    {
+      "issue": 321,
+      "title": "gspktrec=1: GS packet builder one-END-tag sends taken before the channel-2 walk",
+      "expected": "fewer channel-2 walk steps in GS-packet-heavy scenes; game thread ms down",
+      "needs": "hardware",
+      "status": "queued",
+      "target": "vita",
+      "ab": "tt and dj: gspktrec=1 (default) vs gspktrec=0; read the walk rows, game thread ms a window, pictures/s",
+      "hw": {
+        "routes": [
+          "tt",
+          "dj"
+        ],
+        "b": [
+          "gspktrec=0"
+        ],
+        "a": []
+      }
     }
   ],
   "owner_decisions": [
@@ -619,31 +638,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "baseline",
-    "issue": 85,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/base-35626653.log",
-    "started_at": "2026-12-11T11:21:57Z"
-  },
-  "batch": {
-    "n": 85,
-    "lane": 7,
-    "branch": "batch/85",
-    "base": "7554a9160c3745311b97333079c4deb5bef95acd",
-    "issues": [
-      370,
-      321,
-      337
-    ],
-    "merges": [
-      "9fc2f7fa534d16f3920faf06321fa5094152601c",
-      "b4dfd1bef43e49324178679923436808d33876db",
-      "b9004bd67cd13fb17cc855de7e1680e90a786d10"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -712,8 +708,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-83",
-        "commit": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-85",
+        "commit": "f7c56aa6fb1670f129ed084b9bb7b9bfe2daf65d"
       },
       "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13"
     }
@@ -954,3 +950,4 @@ continue.
 - 2026-12-09T03:59Z vita 7+8: loop paused (no progress possible): batch 85 (#370 #321 #337, all gated) cannot build until Gustavo's decomp commits 3dbaea73 / dc48a215 are on ShayVD/kh1-decomp; every other ready issue waits on batch 85's files or issues. Restart the loop once they are pushed: build batch 85 (make vpk), then #378 #379 #380 #371 and the rest.
 - 2026-12-11T09:31Z vita 7+8: resumed - decomp dc48a215 now on ShayVD/kh1-decomp; decomp updated in MAIN and batch worktree, develop merged into batch/85, batch-run started (#370 #321 #337); pick: everything held behind the batch's files
 - 2026-12-11T11:21Z vita 7+8: batch 85 build ok, 10/10 routes rc=0; perf FAIL in 5 scenes against batch-83 (which predates batch 84 and two main merges; gummi's natobj/dma.v1 counters new). Rebuilding the baseline on develop head 35626653 (base-35626653) before judging; Vita3K: 0 own failures
+- 2026-12-11T15:48Z vita 7+8: batch 85 PASS against develop-head baseline base-7469296f (all scenes same, dj gpu.gsreads -24%); the batch-83 compare's 5 worse scenes were develop's main merges. Merged f7c56aa6, closed #370 #321 #337, baseline = batch-85, queued #321 gspktrec A/B (3 of 10). Vita3K: 0 own failures
