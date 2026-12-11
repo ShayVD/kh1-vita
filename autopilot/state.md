@@ -48,7 +48,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/dmawalk.c",
         "docs/target-uploads.md"
       ],
-      "agent": "ac09dea39c6721871"
+      "agent": "ac09dea39c6721871",
+      "reported": true
     },
     {
       "issue": 362,
@@ -1022,3 +1023,4 @@ continue.
 - 2026-12-11T16:05Z vita 7+8: harness security flag on #327's worker checked: own container (kh1-327-arm, --init, timeout 7000, MAIN .git read-only) for an ARM host build under buildlock, own PIDs, no pushes, no Vita3K data touched; uncommitted edits in host/null/main.c and keys_gs.c (outside Files) to watch at the gate. Let it go on. #379 reported done, gating
 - 2026-12-11T18:09Z vita 7+8: the single-VPK session reported $MAIN/decomp/SLPS_251.98 held the PT-BR ELF 17:17:54-18:08Z (restored, sha256 1993a4da). #348/#379 make test ran before it (16:11, 15:57); #327's worktree has its own retail copy; told #327 #362 #378 to rerun any check that read MAIN's ELF or build data in that window. #379 gate still queued on buildlock
 - 2026-12-11T18:39Z vita 7+8: #379 gate PASS (waited 7793 s for buildlock), opened batch/86 with it; gating #348
+- 2026-12-11T18:40Z vita 7+8: #327 reported incomplete with 3 checked patches outside Files (keys_gs.c, host/null/main.c, tests/host/gsfast_test.c); widen-and-apply waits: keys_gs.c is under #348's files (gating), host/null/main.c under #378's (running). Entry kept reported
