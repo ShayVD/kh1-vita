@@ -11,21 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 326,
-      "branch": "feat/326-ppp-record-particles-straight-from",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-326",
-      "started_at": "2026-12-11T15:49:49Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/null/pipes.c",
-        "host/null/gsregs.c",
-        "host/port/ppp.c",
-        "docs/ppp-native.md"
-      ],
-      "agent": "a7aea460167ace361"
-    },
-    {
       "issue": 348,
       "branch": "refactor/348-move-main-c-s-last-11-subsystem-watchdog",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-348",
@@ -62,6 +47,33 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/dmawalk_test.c"
       ],
       "agent": "a53ddbf23b534a42d"
+    },
+    {
+      "issue": 327,
+      "branch": "feat/327-key-image-loads-clut-loads-and-lookups",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-327",
+      "started_at": "2026-12-11T15:54:02Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/null/dmawalk.c",
+        "docs/target-uploads.md"
+      ],
+      "agent": "ac09dea39c6721871"
+    },
+    {
+      "issue": 362,
+      "branch": "fix/362-natfar-leave-the-gs-model-s-st-as-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-362",
+      "started_at": "2026-12-11T15:54:08Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "host/null/gsregs.c",
+        "tests/host/natmap_test.c"
+      ],
+      "agent": "a7d0e542704584543"
     }
   ],
   "last_good": "f7c56aa6fb1670f129ed084b9bb7b9bfe2daf65d",
@@ -1006,3 +1018,4 @@ continue.
 - 2026-12-11T11:21Z vita 7+8: batch 85 build ok, 10/10 routes rc=0; perf FAIL in 5 scenes against batch-83 (which predates batch 84 and two main merges; gummi's natobj/dma.v1 counters new). Rebuilding the baseline on develop head 35626653 (base-35626653) before judging; Vita3K: 0 own failures
 - 2026-12-11T15:48Z vita 7+8: batch 85 PASS against develop-head baseline base-7469296f (all scenes same, dj gpu.gsreads -24%); the batch-83 compare's 5 worse scenes were develop's main merges. Merged f7c56aa6, closed #370 #321 #337, baseline = batch-85, queued #321 gspktrec A/B (3 of 10). Vita3K: 0 own failures
 - 2026-12-11T15:50Z vita 7+8: dispatched #326 #348 #378 #379 (attempt 1 each); brief §13 updated (decomp pointer on the remote again); #348 given kb: none
+- 2026-12-11T15:54Z vita 7+8: #326 attempt 1 out of scope (blocked on emulation-map rows 1d/1e), no attempt counted; now depends on #327 (filed #387 first, closed as its duplicate). Dispatched #327 #362. Running: #348 #378 #379 #327 #362
