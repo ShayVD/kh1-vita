@@ -37,20 +37,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "ad9239ac07e3e6f7b"
     },
     {
-      "issue": 379,
-      "branch": "docs/379-docs-and-a-dmawalk-test-case-for",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-379",
-      "started_at": "2026-12-11T15:49:58Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/native-status.md",
-        "docs/emulation-map.md",
-        "tests/host/dmawalk_test.c"
-      ],
-      "agent": "a53ddbf23b534a42d",
-      "reported": true
-    },
-    {
       "issue": 327,
       "branch": "feat/327-key-image-loads-clut-loads-and-lookups",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-327",
@@ -707,7 +693,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 86,
+    "lane": 7,
+    "branch": "batch/86",
+    "base": "4448443b2dfda91adbdee19a4500fe2a1413e189",
+    "issues": [
+      379
+    ],
+    "merges": [
+      "5ac45d9d9a3d8d342fcac8db122c126576b9d511"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -1023,3 +1021,4 @@ continue.
 - 2026-12-11T15:54Z vita 7+8: #326 attempt 1 out of scope (blocked on emulation-map rows 1d/1e), no attempt counted; now depends on #327 (filed #387 first, closed as its duplicate). Dispatched #327 #362. Running: #348 #378 #379 #327 #362
 - 2026-12-11T16:05Z vita 7+8: harness security flag on #327's worker checked: own container (kh1-327-arm, --init, timeout 7000, MAIN .git read-only) for an ARM host build under buildlock, own PIDs, no pushes, no Vita3K data touched; uncommitted edits in host/null/main.c and keys_gs.c (outside Files) to watch at the gate. Let it go on. #379 reported done, gating
 - 2026-12-11T18:09Z vita 7+8: the single-VPK session reported $MAIN/decomp/SLPS_251.98 held the PT-BR ELF 17:17:54-18:08Z (restored, sha256 1993a4da). #348/#379 make test ran before it (16:11, 15:57); #327's worktree has its own retail copy; told #327 #362 #378 to rerun any check that read MAIN's ELF or build data in that window. #379 gate still queued on buildlock
+- 2026-12-11T18:39Z vita 7+8: #379 gate PASS (waited 7793 s for buildlock), opened batch/86 with it; gating #348
