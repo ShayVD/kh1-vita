@@ -274,7 +274,9 @@ under qemu-arm (`out/armlinux/kh1-arm-gxm`):
 
   (one line each in the log; Traverse Town, `tests/host/pads/tt_vita.txt`, the ARM runner under qemu-arm; the line
   above is #357's, before the split below.) The frame ops (`w_gsq_frame` on the host, `w_gpu_frame` on the Vita, and
-  `r_frame`) include their waits for the GPU frame's thread. Since #370 the gs worker line splits the host's frame op
+  `r_frame`) include their waits for the GPU frame's thread. Since #378 the runner makes the `kh1_pipes_recorder()`
+  call described below only on digest frames (frame % `KH1_HOST_GSQ_CHECK` == 0); `KH1_HOST_GSQREC=1` makes it on
+  every frame op again, as before #378 (see "Checked 2026-12-11 (#378)" below). Since #370 the gs worker line splits the host's frame op
   as `tools/vita/gsops.py` splits the Vita's: `w_gsq_frame (no wait)` is the op's own work and `waiting for the GPU
   thread` its wait. On the host the wait has two parts: pipes.c `kh1_pipes_frame_us[3]` (the "waiting for the GPU
   thread" of the `the frame op:` line, as on the Vita's `gs worker's frame op:` line), and the runner's

@@ -1602,11 +1602,18 @@ static u32 fnv(u32 h, const void *p, u32 n) {
  * (recthread=0, KH1_HOST_GXM) is a wait for that thread's frame: on tt the picture frames' waits are most of the frame
  * op (one picture frame ~54-192 s under qemu-arm). The Vita's w_gpu_frame has no such call; its wait is part 3 alone */
 static u32 gsq_frame_rec_us;
+/* #378: KH1_HOST_GSQREC=1 makes that call on every frame op again (before #378); by default (0) only the digest
+ * frames (frame % gsq_check == 0) make it, as they alone print ncmd/npass, so the other frame ops wait as the Vita's
+ * w_gpu_frame does (kh1_pipes_frame's own nat_flush and, off the rq_frame path, its frame_op's recq sync) */
+static int gsq_rec_every;
 static void gsq_frame(unsigned long frame) {
-    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
-    const KH1CmdRec *r = kh1_pipes_recorder();
-    u32 ncmd = r->ncmd, npass = r->npass, h;
-    if (kh1_vu1_clock) gsq_frame_rec_us += kh1_vu1_clock() - t0;
+    u32 ncmd = 0, npass = 0, h;
+    if (gsq_rec_every || frame % gsq_check == 0) {
+        u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        const KH1CmdRec *r = kh1_pipes_recorder();
+        ncmd = r->ncmd, npass = r->npass;
+        if (kh1_vu1_clock) gsq_frame_rec_us += kh1_vu1_clock() - t0;
+    }
     kh1_pipes_frame();
     if (frame % gsq_check) return;
     h = fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState));
@@ -2955,6 +2962,7 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_GSQ_CHECK") && kh1_host_trace >= 2 && kh1_host_trace < 5) {
             gsq_check = strtoul(getenv("KH1_HOST_GSQ_CHECK"), 0, 0);
+            if (getenv("KH1_HOST_GSQREC")) gsq_rec_every = atoi(getenv("KH1_HOST_GSQREC")) != 0; /* #378 */
             if (gsq_check) {
                 kh1_gs_prim_hook = kh1_pipes_prim;
                 if (gs_strip) kh1_gs_strip_hook = kh1_pipes_strip;
