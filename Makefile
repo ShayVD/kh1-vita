@@ -5,7 +5,7 @@ PY ?= python3
 DECOMP := decomp
 # The build's language: `make vita` (English, the default) or `make vita LANG=ptbr`. LANG is usually the
 # shell's locale (en_US.UTF-8 and so on), so anything but ptbr means en.
-KH1_LANG := $(if $(filter ptbr,$(LANG)),ptbr,en)
+KH1_LANG := $(if $(filter ptbr,$(LANG)),ptbr,$(if $(filter eniso,$(LANG)),eniso,en))
 
 .PHONY: all help decomp-inputs host-census vita vita-armcheck test test-linux test-linux-full check-assets
 all: vita

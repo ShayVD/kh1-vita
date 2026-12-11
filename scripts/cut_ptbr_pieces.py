@@ -32,6 +32,8 @@ def main() -> int:
     ap.add_argument("--elf", type=Path, help="the original ELF (default: kh1.toml target.elf)")
     ap.add_argument("--out-dir", type=Path, default=K.OUT / "data" / "pieces")
     ap.add_argument("--stamp", type=Path, help="touch this file when done (make target)")
+    ap.add_argument("--any-elf", action="store_true",
+                    help="cut from an ELF of the retail layout with no pinned hash (build_vpk.py --lang eniso)")
     a = ap.parse_args()
     cfg = K.load_config()
     path = a.elf or K.orig_path(cfg)
@@ -40,7 +42,7 @@ def main() -> int:
     # for checking the KH1_EN_TARGET variants against it, never for the matching build
     pins = (cfg["target"]["sha256"].lower(), cfg.get("english", {}).get("sha256", "").lower(),
             "b447ee707f1f3ad36d70b4b3c2909632e69b242f6d6fcaabaa0d5a48f1c82485")
-    if hashlib.sha256(raw).hexdigest() not in pins:
+    if not a.any_elf and hashlib.sha256(raw).hexdigest() not in pins:
         sys.exit(f"error: {path}: SHA-256 does not match kh1.toml")
     elf = Elf(raw, path)
     a.out_dir.mkdir(parents=True, exist_ok=True)
