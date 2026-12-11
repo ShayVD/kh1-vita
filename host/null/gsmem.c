@@ -2950,21 +2950,23 @@ static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
  * read order, as kh1_gsmem_read_rect / _read_pixel give them) read from its blocks decoded from their sources, nothing
  * stored; 0 when they cannot be (not such a miss, or a block no longer waiting in its binding) */
 static int clut_from_src(u32 cpsm, u32 cbp, int b8, u32 *out) {
-    u8 t[4][256] __attribute__((aligned(16)));
+    u8 t[4 * 256] __attribute__((aligned(16))); /* (one array: the reads below index across blocks) */
     u32 nb = clut_miss_nb, j, x, y, w = b8 ? 16 : 8, h = b8 ? 16 : 2, wm = cpsm == KH1_PSMCT32 ? 63 : 127, st;
     clut_miss_nb = 0;
     if (!kh1_gsmem_clutnostore || !nb) return 0;
     for (j = 0; j < nb; j++) {
         u32 k = clut_miss_b[j], i = sb_of[k] - 1u;
+        const u8 *at;
         if (!sb_of[k] || sbd[i].chk || lz_s[k]) return 0;
-        snp_decode(t[j], sbd[i].psm, sb_at(k, &st), st);
+        at = sb_at(k, &st); /* (st set before it is read: not in the same argument list) */
+        snp_decode(t + j * 256, sbd[i].psm, at, st);
     }
     for (y = 0; y < h; y++)
         for (x = 0; x < w; x++) {
             u32 a = kh1_gsmem_addr(cpsm, cbp, 1, x, y), blk = blk_of(cpsm, a);
             for (j = 0; j < nb && clut_miss_b[j] != blk; j++) ;
             if (j == nb) return 0; /* (never: clut_blocks found every block the rectangle lies in) */
-            out[y * w + x] = at_in(t[0], cpsm, (a & wm) + j * (wm + 1));
+            out[y * w + x] = at_in(t, cpsm, (a & wm) + j * (wm + 1));
         }
     kh1_gsmem_clutnostore_n++;
     return 1;
