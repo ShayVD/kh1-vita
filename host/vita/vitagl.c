@@ -121,6 +121,10 @@ int kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
 int kh1_vita_gxm_lit_ok; /* 0.0.42: the lit variants (vertex.h KH1_VERT_LIT) compiled: natvb12 is off without them */
 int kh1_vita_gxm_map_ok; /* 0.0.45: the map variants (vertex.h KH1_VERT_MAP): natvb3 is off without them */
 extern int kh1_b3870_dbg; /* (#270 diagnostic: b3870mesh.c, config b3870dbg=; the PPP draws below logged with 32) */
+/* #294 diagnostic bits, read once at kh1_vita_gxm_init (they overlap the W / model field 2048 and 32768 read from
+ * b3870dbg >> 16: not with those) */
+#define KH1_B3870_DBG_QUAD_CN 0x40000000u /* b3870dbg=1073741824: the PPP draws a fixed quad, corner from cn */
+#define KH1_B3870_DBG_QUAD_IX 0x20000000u /* b3870dbg=536870912: the same, corner from the vertex index */
 u32 kh1_vita_ppp_n[4];
 char kh1_vita_ppp_s[3][640]; /* #270 diagnostic: PPP draws seen, from natvb, from the ring, their vertices */
 /* #272 diagnostic (b3870dbg=32): the sampler the last SET_TEXTURE bound (its GL wrap and filter mode and the draw
@@ -6056,8 +6060,22 @@ int kh1_vita_gxm_init(void) {
             kh1_vita_gxm_sk5_ok = 0;
         }
     /* 2026-11-17 (docs/native-b3870.md G3b): the PPP flag-4 variant (b3870gpu) the same way */
-    kh1_vita_gxm_ppp_ok = kh1_shader_vert_cg(KH1_VERT_PPP, shader_text, sizeof shader_text) &&
-                          (vertex_shader[KH1_VERT_PPP] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text)) != 0;
+    kh1_vita_gxm_ppp_ok = 0;
+    { /* #294 diagnostic (b3870dbg bit 2^30: the corner from cn, else bit 2^29: from the vertex index; 0 the default):
+       * the PPP draws as a fixed flat quad over the screen's middle (shadergen.c kh1_shader_vert_ppp_dbg); one that
+       * does not compile leaves the real shader */
+        extern u32 kh1_shader_vert_ppp_dbg(u32 mode, char *buf, u32 cap);
+        u32 pd = (u32)kh1_b3870_dbg & KH1_B3870_DBG_QUAD_CN ? 1u : (u32)kh1_b3870_dbg & KH1_B3870_DBG_QUAD_IX ? 2u : 0u;
+        if (pd) {
+            kh1_vita_gxm_ppp_ok = kh1_shader_vert_ppp_dbg(pd, shader_text, sizeof shader_text) &&
+                                  (vertex_shader[KH1_VERT_PPP] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text)) != 0;
+            kh1_vita_log("kh1-vgl: b3870dbg: the PPP vertex shader is the diagnostic quad, corner from %s: %s\n",
+                         pd == 1 ? "cn" : "the vertex index", kh1_vita_gxm_ppp_ok ? "compiled" : "did not compile, the real one used");
+        }
+    }
+    if (!kh1_vita_gxm_ppp_ok)
+        kh1_vita_gxm_ppp_ok = kh1_shader_vert_cg(KH1_VERT_PPP, shader_text, sizeof shader_text) &&
+                              (vertex_shader[KH1_VERT_PPP] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text)) != 0;
     if (!kh1_vita_gxm_ppp_ok) kh1_vita_log("kh1-vgl: the PPP vertex shader unavailable: b3870gpu is off\n");
     glGenBuffers(1, &ring_vbo);
     glBindBuffer(GL_ARRAY_BUFFER, ring_vbo);
