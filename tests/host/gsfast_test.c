@@ -793,6 +793,49 @@ static void multi_test(void) {
 #undef HALVES
 }
 
+/* #327 (gsmem.c srcrect): two rectangles of one base (a CT32 64 x 64 texture's halves) uploaded in turn from the same
+ * sources, as ldsrc's small loads fill Traverse Town's event texture piece by piece: with srcrect=1 the second round
+ * binds nothing (each half finds its own binding again, the base's newest being the other half's) and the texture's
+ * version stays; srcrect=0 binds the first half again.  The texels read as GS memory's either way */
+static void srcrect_test(void) {
+    extern int kh1_gsmem_srcrect, kh1_gsmem_texmulti;
+    extern u32 kh1_gsmem_srcrect_repeats;
+    static u32 ta[64 * 64], tb[64 * 64];
+    const u32 bp = 0x1000, lo = bp | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30, hi = 6u >> 2;
+    u32 n, on;
+    for (on = 0; on < 2; on++) {
+        u32 b0, r0, rr0, v0;
+        kh1_gsmem_srcrect = (int)(1 - on);
+        kh1_gsmem_texsrc = 1;
+        kh1_gsmem_snapsrc = 1;
+        kh1_gsmem_texmulti = 1;
+        kh1_gsmem_reset();
+        kh1_gsmem_src_reset();
+        kh1_gsmem_fast(1);
+        for (n = 0; n < 2 * 32 * 64 * 4; n++) sp_pool[n / (32 * 64 * 4)][n % (32 * 64 * 4)] = (u8)(n * 11 + 5);
+#define HALVES() (up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, sp_pool[0], 64 * 32 * 4), \
+                  up_m(KH1_PSMCT32, bp, 1, 0, 32, 64, 32, sp_pool[1], 64 * 32 * 4))
+        HALVES();
+        b0 = kh1_gsmem_src_binds;
+        r0 = kh1_gsmem_src_repeats;
+        rr0 = kh1_gsmem_srcrect_repeats;
+        v0 = kh1_gsmem_tex_ver(lo, hi);
+        HALVES();
+        if (!on) {
+            CHECK("srcrect: both halves again bind nothing", kh1_gsmem_src_binds == b0 && kh1_gsmem_src_repeats == r0 + 2);
+            CHECK("srcrect: the first half found by its rectangle", kh1_gsmem_srcrect_repeats == rr0 + 1);
+            CHECK("srcrect: the texture's version stays", kh1_gsmem_tex_ver(lo, hi) == v0);
+        } else {
+            CHECK("srcrect=0: the first half bound again", kh1_gsmem_src_binds == b0 + 1 && kh1_gsmem_srcrect_repeats == rr0);
+        }
+        CHECK("srcrect: read from its sources", kh1_gsmem_tex_src_read(lo, hi, ta) == 0);
+        kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, tb, 64);
+        CHECK("srcrect: its texels as GS memory's", memcmp(ta, tb, sizeof ta) == 0);
+#undef HALVES
+    }
+    kh1_gsmem_srcrect = 1;
+}
+
 /* 2026-11-16 (docs/road-to-30.md step 11, docs/gs-ops-wait.md; gsmem.c srcsig): a texture bound to its source again
  * under the same key takes its blocks' hashes from srchash's memo; its signature then leaves the blocks waiting
  * (srcsig 0: notes in the frame copy, decoded by the copy's reader) or stores them on the worker (srcsig 1: no notes).
@@ -1230,6 +1273,7 @@ int main(int argc, char **argv) {
     lz_test(0);
     src_test();
     multi_test();
+    srcrect_test();
     /* tex_scan's memo: a write into the texture's pages, or a draw into them, is seen at once */
     kh1_gsmem_reset();
     {

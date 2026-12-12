@@ -1948,10 +1948,26 @@ static u16 sb_h[SB_H]; /* by BITBLTBUF's DBP, DPSM and DBW: 1 + the newest bindi
 static u32 sb_next;
 static struct { u32 ok, psm, bp, bw, x0, y0, w, h; const u32 *at; } sb_up; /* check mode: the upload noted */
 static u32 sb_key(u32 bp, u32 psm, u32 bw) { return (bp * 2654435761u ^ psm * 0x9E3779B1u ^ bw * 0x85EBCA77u) >> 22; }
+/* #327 (config srcrect=, host KH1_HOST_SRCRECT; 1 the default, 0 off): the newest binding of each whole rectangle
+ * (DBP, DPSM, DBW, the position and size), 1 + it.  sb_h keeps only the newest binding at a base, so with ldsrc's small
+ * loads (#327) uploads into several rectangles of one base in turn (Traverse Town's first district event: a 256 x 256
+ * texture filled piece by piece every frame from ldgen's kept copies, the same bytes each time) never found their own
+ * binding again: each was bound anew, its pages' versions moved, and the GPU thread read the whole texture back from
+ * the frame copy (loose textures: ~61,000 blocks a window, gpu.gsreads 27 -> 131 a frame) though loosesame then found
+ * it unchanged.  The repeat test now also tries the rectangle's own newest binding.  0: the base's newest only */
+int kh1_gsmem_srcrect = 1;
+u32 kh1_gsmem_srcrect_repeats; /* (the repeats found only by the rectangle's binding) */
+#define SB_HR 2048u
+static u16 sb_hr[SB_HR];
+static u32 sb_rkey(u32 bp, u32 psm, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
+    return (fmix(bp * 2654435761u ^ psm * 0x9E3779B1u ^ bw * 0x85EBCA77u) ^ fmix(x0 | y0 << 16) * 3 ^ fmix(w | h << 16) * 5) >>
+           21;
+}
 
 void kh1_gsmem_src_reset(void) {
     memset(sb_of, 0, sizeof sb_of);
     memset(sb_h, 0, sizeof sb_h);
+    memset(sb_hr, 0, sizeof sb_hr);
     memset(sbd, 0, sizeof sbd);
     sb_up.ok = 0;
 }
@@ -2165,6 +2181,7 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
     sbd[i].tk = snap_takes;
     sbd[i].tag = kh1_gsmem_src_tag;
     sb_h[sb_key(sb_up.bp, sb_up.psm, sb_up.bw)] = (u16)(i + 1);
+    sb_hr[sb_rkey(sb_up.bp, sb_up.psm, sb_up.bw, sb_up.x0, sb_up.y0, sb_up.w, sb_up.h)] = (u16)(i + 1); /* (#327) */
     sbd[i].boff = sb_bpos;
     sbd[i].hid = 0;
     if (kh1_gsmem_srchash && !chk && (sbd[i].hm = sbm_get(i)) != ~0u) { /* 2026-11-13 (gs-ops): its blocks' hashes */
@@ -2260,43 +2277,53 @@ static int sb_valid(u32 i, const u32 *at) {
     return 1;
 }
 
+/* binding i the upload in progress again (the same source over the same rectangle, all of it still waiting): 1 when
+ * taken as a repeat, nothing bound */
+static int sb_repeat(u32 i, const void *src, u32 bytes) {
+    if (sbd[i].src == (const u8 *)src && sbd[i].bytes == bytes && !sbd[i].chk && sbd[i].tag == kh1_gsmem_src_tag &&
+        sbd[i].psm == trx.psm && sbd[i].bp == trx.bp && sbd[i].bw == trx.bw && sbd[i].x0 == trx.x0 &&
+        sbd[i].y0 == trx.y0 && sbd[i].w == trx.w && sbd[i].h == trx.h && sb_valid(i, trx.at) &&
+        trust_sample(src, bytes) == sbd[i].ts) {
+        /* (a page a draw marked since: bound again below, as a store clears the marks.  Stage 4 part 2: with
+         * snapsrc the marks are cleared as a store of the same bytes clears them (band_mark: no stamp, no version,
+         * the blocks' hashes kept), the binding kept: the Dive's slot capture upload, drawn over every frame, was
+         * bound again each time and its 1,024 blocks stored and hashed again for the texture's signature) */
+        u32 lg = kb_lg(trx.psm), bw = blk_w(trx.psm), bh = blk_h(trx.psm), bx, by, drawn = 0;
+        for (by = 0; by < trx.h && !drawn; by += bh)
+            for (bx = 0; bx < trx.w; bx += bw) drawn |= page_drawn[(trx.at[by * trx.w + bx] >> lg) >> 5 & 511];
+        if (drawn && SNAPSRC_ON) {
+            for (by = 0; by < trx.h; by += bh)
+                for (bx = 0; bx < trx.w; bx += bw) PW_SET(page_drawn, (trx.at[by * trx.w + bx] >> lg) >> 5 & 511, 0);
+            marks++;
+            kh1_gsmem_src_undrawn++;
+            drawn = 0;
+        }
+        if (!drawn) {
+            kh1_gsmem_src_repeats++;
+            sbd[i].tk = snap_takes; /* (sent again: the source is the game's still) */
+            sb_done(bytes);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* gsmem.h: texsrc=1, the upload in progress (its IMAGE data whole at src, bytes long, the game's own memory) bound to
  * its source: 1 when done so (nothing to store), 0 to upload it as before */
 int kh1_gsmem_image_src(const void *src, u32 bytes) {
-    u32 k;
+    u32 k, kr;
     sb_why = SBW_UPLOAD;
     if (kh1_gsmem_texsrc != 1 || !sb_ok(src, bytes)) return 0;
     sb_up.psm = trx.psm; sb_up.bp = trx.bp; sb_up.bw = trx.bw;
     sb_up.x0 = trx.x0; sb_up.y0 = trx.y0; sb_up.w = trx.w; sb_up.h = trx.h;
     sb_up.at = trx.at;
     k = sb_h[sb_key(trx.bp, trx.psm, trx.bw)];
-    if (k) { /* the newest binding there again: the same source over the same rectangle, all of it still waiting */
-        const u32 i = k - 1;
-        if (sbd[i].src == (const u8 *)src && sbd[i].bytes == bytes && !sbd[i].chk && sbd[i].tag == kh1_gsmem_src_tag &&
-            sbd[i].psm == trx.psm && sbd[i].bp == trx.bp && sbd[i].bw == trx.bw && sbd[i].x0 == trx.x0 &&
-            sbd[i].y0 == trx.y0 && sbd[i].w == trx.w && sbd[i].h == trx.h && sb_valid(i, trx.at) &&
-            trust_sample(src, bytes) == sbd[i].ts) {
-            /* (a page a draw marked since: bound again below, as a store clears the marks.  Stage 4 part 2: with
-             * snapsrc the marks are cleared as a store of the same bytes clears them (band_mark: no stamp, no version,
-             * the blocks' hashes kept), the binding kept: the Dive's slot capture upload, drawn over every frame, was
-             * bound again each time and its 1,024 blocks stored and hashed again for the texture's signature) */
-            u32 lg = kb_lg(trx.psm), bw = blk_w(trx.psm), bh = blk_h(trx.psm), bx, by, drawn = 0;
-            for (by = 0; by < trx.h && !drawn; by += bh)
-                for (bx = 0; bx < trx.w; bx += bw) drawn |= page_drawn[(trx.at[by * trx.w + bx] >> lg) >> 5 & 511];
-            if (drawn && SNAPSRC_ON) {
-                for (by = 0; by < trx.h; by += bh)
-                    for (bx = 0; bx < trx.w; bx += bw) PW_SET(page_drawn, (trx.at[by * trx.w + bx] >> lg) >> 5 & 511, 0);
-                marks++;
-                kh1_gsmem_src_undrawn++;
-                drawn = 0;
-            }
-            if (!drawn) {
-                kh1_gsmem_src_repeats++;
-                sbd[i].tk = snap_takes; /* (sent again: the source is the game's still) */
-                sb_done(bytes);
-                return 1;
-            }
-        }
+    if (k && sb_repeat(k - 1, src, bytes)) return 1; /* the newest binding there again */
+    /* #327 (srcrect): else the rectangle's own newest binding again (another rectangle of the base bound since) */
+    kr = kh1_gsmem_srcrect ? sb_hr[sb_rkey(trx.bp, trx.psm, trx.bw, trx.x0, trx.y0, trx.w, trx.h)] : 0;
+    if (kr && kr != k && sb_repeat(kr - 1, src, bytes)) {
+        kh1_gsmem_srcrect_repeats++;
+        return 1;
     }
     seq++; /* the upload's one piece (kh1_gsmem_image's) */
     sb_bind(src, bytes, 0);

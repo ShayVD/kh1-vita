@@ -1178,6 +1178,12 @@ static void host_clock_report(void) {
                        "given-up copies kept past a full list\n", kh1_gsmem_clutnostore, kh1_gsmem_clutnostore_n,
                        kh1_gsmem_clut_stores, kh1_gsmem_clutnostore_bad, kh1_gs_ldsrc, kh1_gs_ld_stores,
                        kh1_gs_ld_store_bytes >> 10, kh1_gsmem_src_kept_late);
+                {
+                    extern int kh1_gsmem_srcrect;
+                    extern u32 kh1_gsmem_srcrect_repeats;
+                    printf("kh1-host: srcrect=%d: %u uploads found their rectangle's binding again (not the base's "
+                           "newest), nothing bound\n", kh1_gsmem_srcrect, kh1_gsmem_srcrect_repeats);
+                }
             }
             printf("kh1-host: srchash=%d: %u bound blocks took their hash from the memo, %u had none; %u not stored under "
                    "an upload from kept blocks; check: %u differ; the memo started again %u times; srcsig=%d: %u waiting "
@@ -2589,6 +2595,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_CLUTSRC")) { /* stage 4 finish: config clutsrc= (gsmem.c) */
             extern int kh1_gsmem_clutsrc;
             kh1_gsmem_clutsrc = atoi(getenv("KH1_HOST_CLUTSRC"));
+        }
+        if (getenv("KH1_HOST_SRCRECT")) { /* #327: config srcrect= (gsmem.c) */
+            extern int kh1_gsmem_srcrect;
+            kh1_gsmem_srcrect = atoi(getenv("KH1_HOST_SRCRECT"));
         }
         if (getenv("KH1_HOST_CLUTNOSTORE")) { /* #327: config clutnostore= (gsmem.c) */
             extern int kh1_gsmem_clutnostore;
