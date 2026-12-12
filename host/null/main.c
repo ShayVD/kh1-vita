@@ -1169,16 +1169,6 @@ static void host_clock_report(void) {
             printf("kh1-host: clutsrc=%d: %u CLUT loads compared with their blocks' source, %u of them the same (nothing "
                    "stored); check: %u blocks differ\n", kh1_gsmem_clutsrc, kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same,
                    kh1_gsmem_clutsrc_bad);
-            {
-                extern int kh1_gsmem_clutnostore, kh1_gs_ldsrc;
-                extern u32 kh1_gsmem_clutnostore_n, kh1_gsmem_clutnostore_bad, kh1_gsmem_clut_stores, kh1_gs_ld_stores,
-                    kh1_gs_ld_store_bytes, kh1_gsmem_src_kept_late;
-                printf("kh1-host: clutnostore=%d: %u CLUT loads read from their blocks' sources, %u blocks stored from a "
-                       "source by CLUT loads; check: %u differ; ldsrc=%d: %u uploads stored into GS memory (%u KiB); %u "
-                       "given-up copies kept past a full list\n", kh1_gsmem_clutnostore, kh1_gsmem_clutnostore_n,
-                       kh1_gsmem_clut_stores, kh1_gsmem_clutnostore_bad, kh1_gs_ldsrc, kh1_gs_ld_stores,
-                       kh1_gs_ld_store_bytes >> 10, kh1_gsmem_src_kept_late);
-            }
             printf("kh1-host: srchash=%d: %u bound blocks took their hash from the memo, %u had none; %u not stored under "
                    "an upload from kept blocks; check: %u differ; the memo started again %u times; srcsig=%d: %u waiting "
                    "blocks stored for a signature\n", kh1_gsmem_srchash,
@@ -2589,10 +2579,6 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_CLUTSRC")) { /* stage 4 finish: config clutsrc= (gsmem.c) */
             extern int kh1_gsmem_clutsrc;
             kh1_gsmem_clutsrc = atoi(getenv("KH1_HOST_CLUTSRC"));
-        }
-        if (getenv("KH1_HOST_CLUTNOSTORE")) { /* #327: config clutnostore= (gsmem.c) */
-            extern int kh1_gsmem_clutnostore;
-            kh1_gsmem_clutnostore = atoi(getenv("KH1_HOST_CLUTNOSTORE"));
         }
         if (getenv("KH1_HOST_ZSTORE")) { /* 2026-11-13: config zstore= (gsimage.c) */
             extern int kh1_gs_zstore;

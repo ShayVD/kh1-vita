@@ -289,11 +289,10 @@
  *       snapblk=0             2026-12-02: the frame copy's take copies every page it takes whole (as before); 1, the
  *                             default: only the blocks whose id (upstamp's) moved since that copy got them; 2: check
  *                             mode, the blocks left compared with GS memory (the watchdog's snapblk line)
- *       ldsrc=0               stage 4 part 2: large and small uploads (gsimage.c load_kept) stored into GS memory from
- *                             their kept copy (the default 0.0.985-#327); 1, the default again since #327: with
- *                             texsrc=1 bound to the kept copy as renderer B's uploads are to theirs, ldgen's small
- *                             loads too, a copy replaced by a new buffer, not overwritten, nothing stored until read
- *                             back (docs/target-uploads.md "Image loads and CLUT loads by source")
+ *       ldsrc=0               stage 4 part 2: large uploads (gsimage.c load_big) from their kept copy's kept blocks,
+ *                             the default (after 0.0.984); 1: with texsrc=1 bound to the kept copy as renderer B's
+ *                             uploads are to theirs, a copy replaced by a new buffer, not overwritten (the default
+ *                             in 0.0.98-0.0.984; slower on the Vita: the frame copy stores those blocks every frame)
  *       ldsmall=0             stage 4 finish: a small upload (below 64 KiB, its bytes copied into the GS worker's ring) is
  *                             compared whole with what the rectangle held (as before); 1, the default: its op names the
  *                             game's buffer and the worker's imgtrust takes an unchanged one from the same buffer by a
@@ -304,10 +303,6 @@
  *       clutsrc=0             stage 4 finish: a CLUT load stores the blocks it reads that still wait in a source (as
  *                             before); 1, the default: it compares its kept entries' words with those blocks decoded
  *                             from the source, storing nothing when they are the same; 2: check mode
- *       clutnostore=0         #327: a CLUT load clutsrc keys by its blocks' sources but does not find kept reads its
- *                             entries after storing those blocks into GS memory (as before); 1, the default: from the
- *                             blocks decoded from their sources, nothing stored; 2: check mode, read both ways and
- *                             compared (kh1-host's clutnostore line)
  *       pendsrc=0             stage 4 finish: the GPU thread's uploads into targets read every block from the frame copy
  *                             (a block it only noted decoded into it first; the large uploads' blocks stored at the take
  *                             as before); 1, the default: a whole CT32 block noted from its source goes in from the
@@ -512,7 +507,6 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "ldsmall") == 0) { extern int kh1_gs_ldsmall; kh1_gs_ldsmall = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "texmulti") == 0) { extern int kh1_gsmem_texmulti; kh1_gsmem_texmulti = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
-    else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
     else if (strcmp(line, "ldgen") == 0) { extern int kh1_gs_ldgen; kh1_gs_ldgen = atoi(v); } /* stage 7 (gsimage.c) */
     else if (strcmp(line, "ldtrust") == 0) { extern int kh1_gs_ldtrust; kh1_gs_ldtrust = atoi(v); } /* stage 4 finish (gsimage.c) */
@@ -528,24 +522,6 @@ int kh1_keys_gs(char *line, char *v) {
 void kh1_keys_gs_log_window(int part) {
     switch (part) {
     case 1:
-        { /* #327 (gsmem.c clutnostore, gsimage.c ldsrc): the GS memory stores the CLUT loads and the uploads still make */
-            extern int kh1_gsmem_clutnostore, kh1_gs_ldsrc;
-            extern u32 kh1_gsmem_clutnostore_n, kh1_gsmem_clutnostore_bad, kh1_gsmem_clut_stores, kh1_gs_ld_stores,
-                kh1_gs_ld_store_bytes, kh1_gs_ld_src, kh1_gsmem_src_kept_late;
-            static u32 c0[7];
-            vlog("kh1-vita: clutnostore=%d: %u CLUT loads read from their blocks' sources, %u blocks stored from a source by "
-                 "CLUT loads, check: %u differ; ldsrc=%d: %u uploads bound to their kept copy, %u stored into GS memory (%u "
-                 "KiB); %u given-up copies kept past a full list\n", kh1_gsmem_clutnostore, kh1_gsmem_clutnostore_n - c0[0],
-                 kh1_gsmem_clut_stores - c0[1], kh1_gsmem_clutnostore_bad - c0[2], kh1_gs_ldsrc, kh1_gs_ld_src - c0[3],
-                 kh1_gs_ld_stores - c0[4], (kh1_gs_ld_store_bytes - c0[5]) >> 10, kh1_gsmem_src_kept_late - c0[6]);
-            c0[0] = kh1_gsmem_clutnostore_n;
-            c0[1] = kh1_gsmem_clut_stores;
-            c0[2] = kh1_gsmem_clutnostore_bad;
-            c0[3] = kh1_gs_ld_src;
-            c0[4] = kh1_gs_ld_stores;
-            c0[5] = kh1_gs_ld_store_bytes;
-            c0[6] = kh1_gsmem_src_kept_late;
-        }
         { /* 2026-11-14 (gsqueue.c qwake) */
             static u32 w0[6];
             vlog("kh1-vita: qwake=%d: a waiting producer signalled %u times by the GS worker (%u ops sent none), %u "

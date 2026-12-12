@@ -515,29 +515,6 @@ static void src_test(void) {
         printf("gsfast_test: clutsrc: %u CLUT loads compared from a source, %u the same; check mode %u, %u differ\n", n0, s0,
                kh1_gsmem_clutsrc_n - n0, kh1_gsmem_clutsrc_bad);
     }
-    { /* #327 (clutnostore): the missed CLUT loads above read from their blocks' sources (their palettes hashed into the
-       * texsrc runs' state, compared with texsrc=0's), then once more in check mode (read both ways) and once with it off */
-        extern int kh1_gsmem_clutnostore;
-        extern u32 kh1_gsmem_clutnostore_n, kh1_gsmem_clutnostore_bad, kh1_gsmem_clut_stores;
-        u32 n0 = kh1_gsmem_clutnostore_n, st0, st1, n1;
-        CHECK("clutnostore: CLUT loads read from their sources", n0 > 10);
-        kh1_gsmem_clutnostore = 2;
-        src_test_one();
-        n1 = kh1_gsmem_clutnostore_n;
-        kh1_gsmem_clutnostore = 1;
-        CHECK("clutnostore=2: the entries as the stored blocks give them", n1 > n0 && kh1_gsmem_clutnostore_bad == 0);
-        st0 = kh1_gsmem_clut_stores;
-        src_test_one();
-        st0 = kh1_gsmem_clut_stores - st0;
-        kh1_gsmem_clutnostore = 0;
-        st1 = kh1_gsmem_clut_stores;
-        src_test_one();
-        st1 = kh1_gsmem_clut_stores - st1;
-        kh1_gsmem_clutnostore = 1;
-        CHECK("clutnostore: fewer blocks stored by CLUT loads than with it off", st0 < st1);
-        printf("gsfast_test: clutnostore: %u CLUT loads from their sources, check mode %u, %u differ; blocks stored by CLUT "
-               "loads a pass %u (off: %u)\n", n0, n1 - n0, kh1_gsmem_clutnostore_bad, st0, st1);
-    }
 }
 static void src_test_one(void) {
     static const u32 tps[] = { KH1_PSMCT32, KH1_PSMZ32, KH1_PSMT8, KH1_PSMT4 };
