@@ -312,6 +312,10 @@
  *                             only when it is the newest binding at its base (as before); 1, the default: or its own
  *                             rectangle's newest binding (ldsrc's small loads fill several rectangles of one base in
  *                             turn: Traverse Town's event texture read back whole from the frame copy every few frames)
+ *       ldalias=0             #327: a kept-copy upload (ldsrc) over another kept-copy upload's blocks is bound as any
+ *                             other (attempt 1 of #327: Traverse Town's event, a CT32 256 x 256 and T8 images over it
+ *                             every frame, moved every block's version each frame, gpu.gsreads 27 -> 131); 1, the
+ *                             default: such rectangles are marked and their uploads stored for 300 worker frames
  *       pendsrc=0             stage 4 finish: the GPU thread's uploads into targets read every block from the frame copy
  *                             (a block it only noted decoded into it first; the large uploads' blocks stored at the take
  *                             as before); 1, the default: a whole CT32 block noted from its source goes in from the
@@ -516,6 +520,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "ldsmall") == 0) { extern int kh1_gs_ldsmall; kh1_gs_ldsmall = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "texmulti") == 0) { extern int kh1_gsmem_texmulti; kh1_gsmem_texmulti = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
+    else if (strcmp(line, "ldalias") == 0) { extern int kh1_gsmem_ldalias; kh1_gsmem_ldalias = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "srcrect") == 0) { extern int kh1_gsmem_srcrect; kh1_gsmem_srcrect = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
@@ -558,6 +563,15 @@ void kh1_keys_gs_log_window(int part) {
             vlog("kh1-vita: srcrect=%d: %u uploads found their rectangle's binding again (not the base's newest), nothing "
                  "bound\n", kh1_gsmem_srcrect, kh1_gsmem_srcrect_repeats - r0);
             r0 = kh1_gsmem_srcrect_repeats;
+        }
+        { /* #327 (gsmem.c ldalias) */
+            extern int kh1_gsmem_ldalias;
+            extern u32 kh1_gsmem_ldalias_marks, kh1_gsmem_ldalias_stored;
+            static u32 a0[2];
+            vlog("kh1-vita: ldalias=%d: %u kept-copy rectangles marked as over another's blocks, %u of their uploads "
+                 "stored, not bound\n", kh1_gsmem_ldalias, kh1_gsmem_ldalias_marks - a0[0], kh1_gsmem_ldalias_stored - a0[1]);
+            a0[0] = kh1_gsmem_ldalias_marks;
+            a0[1] = kh1_gsmem_ldalias_stored;
         }
         { /* 2026-11-14 (gsqueue.c qwake) */
             static u32 w0[6];

@@ -836,6 +836,51 @@ static void srcrect_test(void) {
     kh1_gsmem_srcrect = 1;
 }
 
+/* #327 (gsmem.c ldalias): two kept-copy uploads (a nonzero kh1_gsmem_src_tag, as gsimage.c's ldsrc binds them) into
+ * the same blocks every round, the same bytes: a CT32 64 x 64 and a T8 128 x 64 over its first page (Traverse Town's
+ * event: a CT32 256 x 256 and T8 images over it).  With ldalias=1 the first round marks both and later rounds store
+ * them: the CT32 texture's version stays.  ldalias=0 binds both every round and the version moves.  GS memory reads
+ * the same either way */
+static void ldalias_test(void) {
+    extern int kh1_gsmem_ldalias;
+    extern u32 kh1_gsmem_ldalias_marks, kh1_gsmem_ldalias_stored, kh1_gsmem_src_tag;
+    static u32 got[2][64 * 64];
+    const u32 bp = 0x1000, lo = bp | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30, hi = 6u >> 2;
+    u32 n, on;
+    for (on = 0; on < 2; on++) {
+        u32 m0, s0, b0, v0, r;
+        kh1_gsmem_ldalias = (int)(1 - on);
+        kh1_gsmem_texsrc = 1;
+        kh1_gsmem_snapsrc = 1;
+        kh1_gsmem_reset();
+        kh1_gsmem_src_reset();
+        kh1_gsmem_fast(1);
+        for (n = 0; n < 64 * 64 * 4; n++) sp_pool[0][n] = (u8)(n * 7 + 3);
+        for (n = 0; n < 128 * 64; n++) sp_pool[1][n] = (u8)(n * 13 + 1);
+#define ROUND() (kh1_gsmem_src_tag = 11, up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[0], 64 * 64 * 4), \
+                 kh1_gsmem_src_tag = 12, up_m(KH1_PSMT8, bp, 2, 0, 0, 128, 64, sp_pool[1], 128 * 64), kh1_gsmem_src_tag = 0)
+        m0 = kh1_gsmem_ldalias_marks;
+        ROUND();
+        ROUND();
+        s0 = kh1_gsmem_ldalias_stored;
+        b0 = kh1_gsmem_src_binds;
+        v0 = kh1_gsmem_tex_ver(lo, hi);
+        for (r = 0; r < 3; r++) ROUND();
+        if (!on) {
+            CHECK("ldalias: the overlapping rectangles marked", kh1_gsmem_ldalias_marks >= m0 + 2);
+            CHECK("ldalias: later rounds stored, not bound", kh1_gsmem_ldalias_stored == s0 + 6 && kh1_gsmem_src_binds == b0);
+            CHECK("ldalias: the texture's version stays", kh1_gsmem_tex_ver(lo, hi) == v0);
+        } else {
+            CHECK("ldalias=0: bound every round", kh1_gsmem_src_binds == b0 + 6 && kh1_gsmem_ldalias_marks == m0);
+            CHECK("ldalias=0: the version moves", kh1_gsmem_tex_ver(lo, hi) != v0);
+        }
+        kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, got[on], 64);
+#undef ROUND
+    }
+    CHECK("ldalias: GS memory reads the same either way", memcmp(got[0], got[1], sizeof got[0]) == 0);
+    kh1_gsmem_ldalias = 1;
+}
+
 /* 2026-11-16 (docs/road-to-30.md step 11, docs/gs-ops-wait.md; gsmem.c srcsig): a texture bound to its source again
  * under the same key takes its blocks' hashes from srchash's memo; its signature then leaves the blocks waiting
  * (srcsig 0: notes in the frame copy, decoded by the copy's reader) or stores them on the worker (srcsig 1: no notes).
@@ -1274,6 +1319,7 @@ int main(int argc, char **argv) {
     src_test();
     multi_test();
     srcrect_test();
+    ldalias_test();
     /* tex_scan's memo: a write into the texture's pages, or a draw into them, is seen at once */
     kh1_gsmem_reset();
     {

@@ -1963,11 +1963,34 @@ static u32 sb_rkey(u32 bp, u32 psm, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
     return (fmix(bp * 2654435761u ^ psm * 0x9E3779B1u ^ bw * 0x85EBCA77u) ^ fmix(x0 | y0 << 16) * 3 ^ fmix(w | h << 16) * 5) >>
            21;
 }
+/* #327 (config ldalias=, host KH1_HOST_LDALIAS; 1 the default, 0 off): kept-copy uploads (gsimage.c's ldsrc, a nonzero
+ * kh1_gsmem_src_tag) over the same blocks as another kept-copy upload of another rectangle are stored, not bound.  In
+ * Traverse Town's first district event the game sends a CT32 256 x 256 image at 0x3600 every frame and then some twenty
+ * T8 images into the same blocks (0x3600-0x39FF), the same bytes each time.  Stored, the same bits leave the pages'
+ * versions as they were; bound, each binding overwrote the other's blocks, so none was ever a repeat, every block's
+ * version moved every frame and the GPU thread read the 256 x 256 loose texture back from the frame copy each frame
+ * (~60,000 blocks a window: gpu.gsreads 27 -> 131 a frame, though loosesame found it unchanged).  sb_bind marks both
+ * rectangles when it finds this (sb_al, by sb_rkey, with the worker's frame); a marked rectangle's uploads are stored
+ * for LDALIAS_AGE frames, then tried as bindings again (one frame of new bindings when the overlap is still there).  0:
+ * bound as attempt 1 of #327 bound them */
+int kh1_gsmem_ldalias = 1;
+u32 kh1_gsmem_ldalias_marks, kh1_gsmem_ldalias_stored;
+#define LDALIAS_AGE 300u
+static u32 sb_al[SB_HR]; /* (1 + the worker's frame it was marked at; 0 none) */
+static void sb_al_mark(u32 bp, u32 psm, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
+    sb_al[sb_rkey(bp, psm, bw, x0, y0, w, h)] = kh1_gsmem_frames + 1;
+    kh1_gsmem_ldalias_marks++;
+}
+static int sb_al_on(u32 bp, u32 psm, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
+    u32 m = sb_al[sb_rkey(bp, psm, bw, x0, y0, w, h)];
+    return m && kh1_gsmem_frames + 1 - m < LDALIAS_AGE;
+}
 
 void kh1_gsmem_src_reset(void) {
     memset(sb_of, 0, sizeof sb_of);
     memset(sb_h, 0, sizeof sb_h);
     memset(sb_hr, 0, sizeof sb_hr);
+    memset(sb_al, 0, sizeof sb_al);
     memset(sbd, 0, sizeof sbd);
     sb_up.ok = 0;
 }
@@ -2158,6 +2181,7 @@ static int sb_ok(const void *src, u32 bytes) {
 /* the binding of (src, bytes) over the rectangle sb_up names; chk: the check mode's (the upload already stored) */
 static void sb_bind(const void *src, u32 bytes, int chk) {
     u32 lg = kb_lg(sb_up.psm), bw = blk_w(sb_up.psm), bh = blk_h(sb_up.psm), bx, by, i, moved = 0, nj = 0;
+    u32 al = 0, al_j = ~0u; /* (#327 ldalias) */
     u32 why = sb_why;
     u32 (*hp)[2] = 0;
     sb_why = SBW_BIND;
@@ -2192,7 +2216,19 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
         for (bx = 0; bx < sb_up.w; bx += bw) {
             u32 b = sb_up.at[by * sb_up.w + bx] >> lg & 16383, pg = b >> 5 & 511, j = nj++;
             sb_blk[sb_bpos++ & (SB_BLK - 1)] = (u16)b;
-            if (sb_of[b]) sbd[sb_of[b] - 1].own--; /* the earlier binding's block, overwritten whole */
+            if (sb_of[b]) { /* the earlier binding's block, overwritten whole */
+                const u32 j = sb_of[b] - 1u;
+                sbd[j].own--;
+                if (kh1_gsmem_ldalias && sbd[i].tag && sbd[j].tag && !sbd[j].chk && !chk &&
+                    (sbd[j].psm != sbd[i].psm || sbd[j].bp != sbd[i].bp || sbd[j].bw != sbd[i].bw ||
+                     sbd[j].x0 != sbd[i].x0 || sbd[j].y0 != sbd[i].y0 || sbd[j].w != sbd[i].w || sbd[j].h != sbd[i].h)) {
+                    /* #327 (ldalias): two kept-copy uploads of other rectangles over the same blocks */
+                    if (!al) sb_al_mark(sbd[i].bp, sbd[i].psm, sbd[i].bw, sbd[i].x0, sbd[i].y0, sbd[i].w, sbd[i].h);
+                    if (j != al_j) sb_al_mark(sbd[j].bp, sbd[j].psm, sbd[j].bw, sbd[j].x0, sbd[j].y0, sbd[j].w, sbd[j].h);
+                    al = 1;
+                    al_j = j;
+                }
+            }
             else if (!lz_s[b]) lz_list[lz_n++] = (u16)b;
             sb_of[b] = (u16)(i + 1);
             sb_xy[b] = bx | by << 16;
@@ -2319,6 +2355,11 @@ int kh1_gsmem_image_src(const void *src, u32 bytes) {
     sb_up.at = trx.at;
     k = sb_h[sb_key(trx.bp, trx.psm, trx.bw)];
     if (k && sb_repeat(k - 1, src, bytes)) return 1; /* the newest binding there again */
+    /* #327 (ldalias): a kept copy's rectangle marked as overlapping another's: stored (the caller), not bound */
+    if (kh1_gsmem_ldalias && kh1_gsmem_src_tag && sb_al_on(trx.bp, trx.psm, trx.bw, trx.x0, trx.y0, trx.w, trx.h)) {
+        kh1_gsmem_ldalias_stored++;
+        return 0;
+    }
     /* #327 (srcrect): else the rectangle's own newest binding again (another rectangle of the base bound since) */
     kr = kh1_gsmem_srcrect ? sb_hr[sb_rkey(trx.bp, trx.psm, trx.bw, trx.x0, trx.y0, trx.w, trx.h)] : 0;
     if (kr && kr != k && sb_repeat(kr - 1, src, bytes)) {

@@ -1183,6 +1183,13 @@ static void host_clock_report(void) {
                     extern u32 kh1_gsmem_srcrect_repeats;
                     printf("kh1-host: srcrect=%d: %u uploads found their rectangle's binding again (not the base's "
                            "newest), nothing bound\n", kh1_gsmem_srcrect, kh1_gsmem_srcrect_repeats);
+                    {
+                        extern int kh1_gsmem_ldalias;
+                        extern u32 kh1_gsmem_ldalias_marks, kh1_gsmem_ldalias_stored;
+                        printf("kh1-host: ldalias=%d: %u kept-copy rectangles marked as over another's blocks, %u of their "
+                               "uploads stored, not bound\n", kh1_gsmem_ldalias, kh1_gsmem_ldalias_marks,
+                               kh1_gsmem_ldalias_stored);
+                    }
                 }
             }
             printf("kh1-host: srchash=%d: %u bound blocks took their hash from the memo, %u had none; %u not stored under "
@@ -2595,6 +2602,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_CLUTSRC")) { /* stage 4 finish: config clutsrc= (gsmem.c) */
             extern int kh1_gsmem_clutsrc;
             kh1_gsmem_clutsrc = atoi(getenv("KH1_HOST_CLUTSRC"));
+        }
+        if (getenv("KH1_HOST_LDALIAS")) { /* #327: config ldalias= (gsmem.c) */
+            extern int kh1_gsmem_ldalias;
+            kh1_gsmem_ldalias = atoi(getenv("KH1_HOST_LDALIAS"));
         }
         if (getenv("KH1_HOST_SRCRECT")) { /* #327: config srcrect= (gsmem.c) */
             extern int kh1_gsmem_srcrect;
