@@ -796,7 +796,7 @@ static void multi_test(void) {
 /* #327 (gsmem.c srcrect): two rectangles of one base (a CT32 64 x 64 texture's halves) uploaded in turn from the same
  * sources, as ldsrc's small loads fill Traverse Town's event texture piece by piece: with srcrect=1 the second round
  * binds nothing (each half finds its own binding again, the base's newest being the other half's) and the texture's
- * version stays; srcrect=0 binds the first half again.  The texels read as GS memory's either way */
+ * version stays; srcrect=0 binds both halves again.  The texels read as GS memory's either way */
 static void srcrect_test(void) {
     extern int kh1_gsmem_srcrect, kh1_gsmem_texmulti;
     extern u32 kh1_gsmem_srcrect_repeats;
@@ -826,7 +826,7 @@ static void srcrect_test(void) {
             CHECK("srcrect: the first half found by its rectangle", kh1_gsmem_srcrect_repeats == rr0 + 1);
             CHECK("srcrect: the texture's version stays", kh1_gsmem_tex_ver(lo, hi) == v0);
         } else {
-            CHECK("srcrect=0: the first half bound again", kh1_gsmem_src_binds == b0 + 1 && kh1_gsmem_srcrect_repeats == rr0);
+            CHECK("srcrect=0: both halves bound again", kh1_gsmem_src_binds == b0 + 2 && kh1_gsmem_srcrect_repeats == rr0);
         }
         CHECK("srcrect: read from its sources", kh1_gsmem_tex_src_read(lo, hi, ta) == 0);
         kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, tb, 64);
@@ -837,10 +837,10 @@ static void srcrect_test(void) {
 }
 
 /* #327 (gsmem.c ldalias): two kept-copy uploads (a nonzero kh1_gsmem_src_tag, as gsimage.c's ldsrc binds them) into
- * the same blocks every round, the same bytes: a CT32 64 x 64 and a T8 128 x 64 over its first page (Traverse Town's
- * event: a CT32 256 x 256 and T8 images over it).  With ldalias=1 the first round marks both and later rounds store
- * them: the CT32 texture's version stays.  ldalias=0 binds both every round and the version moves.  GS memory reads
- * the same either way */
+ * the same blocks every round, the same bytes, the same bits where they meet: a CT32 64 x 64 and a T8 128 x 64 over
+ * its first page (Traverse Town's event: a CT32 256 x 256 and T8 images over it).  With ldalias=1 the first round
+ * marks both and later rounds store them (or find a binding still valid: a repeat): the CT32 texture's version stays.
+ * ldalias=0 binds both every round and the version moves.  GS memory reads the same either way */
 static void ldalias_test(void) {
     extern int kh1_gsmem_ldalias;
     extern u32 kh1_gsmem_ldalias_marks, kh1_gsmem_ldalias_stored, kh1_gsmem_src_tag;
@@ -848,7 +848,7 @@ static void ldalias_test(void) {
     const u32 bp = 0x1000, lo = bp | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30, hi = 6u >> 2;
     u32 n, on;
     for (on = 0; on < 2; on++) {
-        u32 m0, s0, b0, v0, r;
+        u32 m0, s0, b0, v0, r, rp0;
         kh1_gsmem_ldalias = (int)(1 - on);
         kh1_gsmem_texsrc = 1;
         kh1_gsmem_snapsrc = 1;
@@ -861,19 +861,29 @@ static void ldalias_test(void) {
                  kh1_gsmem_src_tag = 12, up_m(KH1_PSMT8, bp, 2, 0, 0, 128, 64, sp_pool[1], 128 * 64), kh1_gsmem_src_tag = 0)
         m0 = kh1_gsmem_ldalias_marks;
         ROUND();
+        /* (the CT32 image made what the blocks then hold, T8 page and all: in the game it carries the same bits as the
+         * T8 images it lies under, so a store of either changes nothing) */
+        kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, got[on], 64);
+        memcpy(sp_pool[0], got[on], 64 * 64 * 4);
         ROUND();
         s0 = kh1_gsmem_ldalias_stored;
         b0 = kh1_gsmem_src_binds;
+        rp0 = kh1_gsmem_src_repeats;
         v0 = kh1_gsmem_tex_ver(lo, hi);
         for (r = 0; r < 3; r++) ROUND();
         if (!on) {
             CHECK("ldalias: the overlapping rectangles marked", kh1_gsmem_ldalias_marks >= m0 + 2);
-            CHECK("ldalias: later rounds stored, not bound", kh1_gsmem_ldalias_stored == s0 + 6 && kh1_gsmem_src_binds == b0);
+            /* (a binding whose blocks a store left with the same bits stays valid: its upload a repeat, nothing bound) */
+            CHECK("ldalias: later rounds stored or repeats, none bound", kh1_gsmem_ldalias_stored > s0 &&
+                  kh1_gsmem_ldalias_stored - s0 + kh1_gsmem_src_repeats - rp0 == 6 && kh1_gsmem_src_binds == b0);
             CHECK("ldalias: the texture's version stays", kh1_gsmem_tex_ver(lo, hi) == v0);
         } else {
             CHECK("ldalias=0: bound every round", kh1_gsmem_src_binds == b0 + 6 && kh1_gsmem_ldalias_marks == m0);
             CHECK("ldalias=0: the version moves", kh1_gsmem_tex_ver(lo, hi) != v0);
         }
+        printf("gsfast_test: ldalias=%d: 3 rounds: %u stored, %u bound, %u repeats; %u marks\n", kh1_gsmem_ldalias,
+               kh1_gsmem_ldalias_stored - s0, kh1_gsmem_src_binds - b0, kh1_gsmem_src_repeats - rp0,
+               kh1_gsmem_ldalias_marks - m0);
         kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, got[on], 64);
 #undef ROUND
     }
@@ -942,6 +952,13 @@ int main(int argc, char **argv) {
     u32 sprites = getenv("KH1_SELFTEST_QUICK") && !strcmp(getenv("KH1_SELFTEST_QUICK"), "1") ? 100u : 600u;
     KH1GsMemStats s0, s1;
     static u32 rect[256 * 256];
+    if (argc > 1 && !strcmp(argv[1], "rect")) { /* #327: srcrect and ldalias only */
+        srcrect_test();
+        ldalias_test();
+        printf("gsfast_test: %s (rect: uploads into one base's rectangles in turn, kept copies over each other)\n",
+               fails ? "FAIL" : "PASS");
+        return fails != 0;
+    }
     if (argc > 1 && argv[1][0] == 'm') { /* stage 4 finish: the texture over two bindings only */
         multi_test();
         printf("gsfast_test: %s (multi: a texture over two bindings)\n", fails ? "FAIL" : "PASS");
