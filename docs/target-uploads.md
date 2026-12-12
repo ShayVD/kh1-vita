@@ -46,6 +46,58 @@ from the copy; with T4's nibble order broken in `kh1_gsmem_snap_src_rect` the sa
 fails. Host pictures cannot move: the host's renderer is `gxm.c`, which #328 does not touch, and the gsmem.c functions
 added are read only by `vitagl.c`. The gate's figure is `gpu.gsreads` on the console routes against `gsreadsrc=0`.
 
+## Image loads and CLUT loads by source (`ldsrc=`, `clutnostore=`, #327, 2026-12-11)
+
+Phase 7 (emulation-map.md section 3c, rows 1d and 1e): an upload or a CLUT load should not write GS memory unless
+something reads that memory back. Two switches, both on by default, both one config line from the path before.
+
+**`ldsrc=1` (default again; `0` off; host `KH1_HOST_LDSRC`).** `host/null/gsimage.c`. The game thread keeps every
+upload's bytes in a kept copy (`load_kept`: the large loads in `big[]`, ldgen's small loads in `sml[]`). With
+`ldsrc=1` and `texsrc=1` the GS worker binds the upload to that copy (`kh1_gsmem_image_src`, tagged with the copy's
+generation) instead of storing it: the blocks wait in the copy, the texture cache answers from it (`texsrc`), and GS
+memory gets the bytes only when a reader needs them there (a texture the source cannot answer, the frame copy's
+notes, a store over part of a block). A copy a binding may wait in is never overwritten or freed by the game thread:
+new bytes go into a new buffer and the old one goes to the worker (`kept_drop` -> `w_big_drop` ->
+`kh1_gsmem_src_forget`), which gives up its bindings and frees it once no frame copy's note points into it.
+
+- 0.0.98-0.0.984 had `ldsrc=1` for the large loads only, and it was slower on the Vita: the frame copy stored every
+  waiting block at each take, because the GPU thread's uploads into targets read them. The frame copy now notes
+  waiting blocks (`snapsrc`, `pendsrc`), its readers answer notes from the source (`gsreadsrc`, above), and #329 takes
+  only the pages its readers read, so the trade is tried again.
+- **New: the small loads.** `sml[]` copies were overwritten in place and freed under the 8 MiB budget; with
+  `ldsrc=1` both go through `kept_drop` (the budget given back at once, the buffer freed by the worker later). PPP's
+  per-draw texture reloads (`w_load_gen`, #326's report) are these loads.
+- **The free list.** The worker frees given-up copies at the next frame copy. Small loads give up many more of them,
+  and #329's frame ops may go without a take, so the list (`snp_free`, 64 -> 256) is cleaned when full: a buffer no
+  note of the copy points into is freed at once (`snp_free_unref`; the reader clears a note with a release store after
+  its decode). One still noted when the list is full is kept, not freed (`kh1_gsmem_src_kept_late`, expected 0).
+- Uploads through the GS queue's ring (`ldgen=0`), uploads in pieces and uploads over part of a block are not bound
+  (no source that outlives the call, or `sb_ok` refuses them): those still store.
+- Counter: `kh1_gs_ld_stores` / `kh1_gs_ld_store_bytes`, the uploads (any path) whose bytes were stored into GS memory.
+
+**`clutnostore=1` (default; `0` off; `2` check mode; host `KH1_HOST_CLUTNOSTORE`).** `host/null/gsmem.c`. A CLUT
+load whose blocks all wait in sources is keyed by those sources (`clutsrc`). When the key is not found (a new palette,
+or its slot taken), the load read its entries through `kh1_gsmem_read_rect` / `_read_pixel`, which first stored every
+one of its blocks from its source into GS memory. Now `clut_from_src` decodes each block from its source into a
+scratch block (`snp_decode`: the bytes a store would leave) and reads the entries at the places CBP names in the
+CLUT's layout (each entry's word from `kh1_gsmem_addr`, its block by `blk_of`: kb
+`gs-clut-readback-honours-cbp-block-offset`), so the blocks keep waiting. `2` reads the entries both ways and counts
+the loads that differ (`kh1_gsmem_clutnostore_bad`). Counter: `kh1_gsmem_clut_stores`, blocks stored from a source by
+CLUT loads (the source-keyed miss and the blocks a content-hash load stores first).
+
+Not changed: CLUT loads whose blocks do not all wait in sources (kept blocks, GS memory's own bytes) go by their
+content hashes (`cluthash`) as before, and texture lookups stay `texsrc` / `texmulti` / `srcsig`'s.
+
+**What reads these counters.** Host: the `clutnostore=` line at exit (`host/null/main.c`). Vita: the watchdog's
+`clutnostore=` line every 2 s (`host/vita/keys/keys_gs.c`, part 1). Both, and the config key `clutnostore=`, come
+with #327's patch outside its files (see the issue's report).
+
+**Checked.** Host only; numbers in the issue's report. `tests/host/gsfast_test.c`'s texsrc stream hashes the
+palettes of CLUT loads over waiting blocks into its state and compares texsrc=1 against texsrc=0: this caught a
+stride read before it was set (an argument-order bug that only x86 gcc showed, as stage 4 part 2's did). Its new
+clutnostore block (in the patch) checks the check mode finds 0 differences and that fewer blocks are stored than
+with the switch off. `tests/host/gsimage_test.c` runs its ldgen and ldsrc sections with the new default.
+
 ## Stamps: the cut without reading the block (`upstamp=`, 2026-11-15, `feat/upload-stamps`, VPK 0.7.70-0.7.71)
 
 config.txt `upstamp=` (default 1; 0 off; 2 with its checks; 3 the checks' own test); host `KH1_HOST_UPSTAMP`. The
