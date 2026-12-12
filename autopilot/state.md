@@ -23,6 +23,36 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a7d0e542704584543",
       "reported": true
+    },
+    {
+      "issue": 327,
+      "branch": "feat/327-key-image-loads-clut-loads-and-lookups-2",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-327",
+      "started_at": "2026-12-12T02:26:14Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/null/dmawalk.c",
+        "docs/target-uploads.md",
+        "host/vita/keys/keys_gs.c",
+        "host/null/main.c",
+        "tests/host/gsfast_test.c"
+      ],
+      "attempt": 2,
+      "agent": "a9ba93eaa310b5d1d"
+    },
+    {
+      "issue": 345,
+      "branch": "perf/345-traverse-town-arrival-event-two-windows",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-345",
+      "started_at": "2026-12-12T02:26:14Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/main.c",
+        "docs/road-to-30.md"
+      ],
+      "agent": "a2dcbbda1e73c65a3"
     }
   ],
   "last_good": "1f29a53d24507ac2c266fa9d2c0b9acd50b9bbb8",
@@ -984,3 +1014,4 @@ continue.
 - 2026-12-12T01:14Z vita 7+8: batch 86's gsreads rise is #327 (tt with clutnostore=0 ldsrc=0 on the batch VPK: 27.189; its check modes 0 differ). Reverted #327's merge from batch/86 (f2aca297), attempt 1 failed (comment on #327), rerunning batch 86 with #379 #348 #378 (with-#327 run kept as batch-86-with327)
 - 2026-12-12T02:21Z vita 7+8: batch 86 rerun (66a9151f, #379 #348 #378): 10 routes rc=0; perf FAIL only on dj-bamboo-thicket-fight gpu.gsreads 1.493 -> 1.573 (+5.4%); that counter has moved 2.100/1.973/1.493 across earlier runs, so rerunning dj on the same VPK for its spread (runs/batch-86-dj-r2.log)
 - 2026-12-12T02:24Z vita 7+8: batch 86 PASS: dj gpu.gsreads +5.4% is noise (dj-r2 on the same VPK differs 2.9%, +2.3% over batch-85; the counter moved 2.100/1.973/1.493 on earlier builds). Merged 1f29a53d, closed #379 #348 #378, baseline = batch-86. Adding gpu.gsreads to dj's perf ignore list was refused by the permission check: left for the owner. #327 back in the pool (attempt 1 failed), #362 waits for the owner on its vu1.c patch
+- 2026-12-12T02:26Z vita 7+8: dispatched #327 attempt 2 (branch -2 = develop + attempt 1, via a revert of batch 86's revert; task: remove tt's added gsreads) and #345 (tt arrival hitch, kb notes added). Pool: #327 #345 working, #362 held for the owner. Everything else waits on their files
