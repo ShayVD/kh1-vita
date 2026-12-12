@@ -21,7 +21,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/gsregs.c",
         "tests/host/natmap_test.c"
       ],
-      "agent": "a7d0e542704584543"
+      "agent": "a7d0e542704584543",
+      "reported": true
     }
   ],
   "last_good": "f7c56aa6fb1670f129ed084b9bb7b9bfe2daf65d",
@@ -994,3 +995,6 @@ continue.
 - 2026-12-11T23:51Z vita 7+8: #378 reported done and gate PASS, merged into batch/86 (#379 #348 #378). #327's overlaps cleared: Files widened (keys_gs.c, host/null/main.c, tests/host/gsfast_test.c), its three patches applied as 258fb70c, gating. #362 still working
 - 2026-12-11T23:57Z vita 7+8: #327 gate PASS into batch/86 (#379 #348 #378 #327); every other workable issue is held on batch 86's files, so batch 86 testing now (runs/batch-86.log). #327's batch check: watchdog line clutnostore=1/ldsrc=1 vs clutnostore=0 ldsrc=0, and check modes clutnostore=2 texsrc=2 clutsrc=2. #362 still working, goes to batch 87
 - 2026-12-12T00:00Z vita 7+8: batch 86 build failed twice before compiling: vitaGL left unbuilt by another session (make deps fixed it), then the batch's decomp/ (re-checked-out 18:38) lacked SLPS_251.98 and LIBSSL.IRX: hard-linked MAIN's retail copies (sha 1993a4da). Rerunning; failed runs set aside as batch-86-fail1/-fail2
+- 2026-12-12T00:01Z vita 7+8: batch 86's third build failed on a missing disc image: the batch worktree re-created 18:38 lacks out/en.iso and out/gen (out -> build/work). Linked en.iso and cloned out/gen from MAIN (both ignored); rerunning, failed run set aside as batch-86-fail3. Follow-up: add en.iso/gen and decomp's SLPS/IRX to config.worktree_setup for the batch worktree
+- 2026-12-12T00:05Z vita 7+8: #362 reported incomplete: natfarback fix committed (7f390047) but it needs kh1_vu1_map23_back_xyz in host/port/vu1.c (outside Files); the worker's vu1.c edits were refused twice by the permission check, so the patch (runs/issue-362-1/vu1-map23-back-xyz.patch) is not applied: held for the owner, no attempt counted, worktree kept
+- 2026-12-12T01:09Z vita 7+8: batch 86 (6256bda7): build ok, 10 routes rc=0; perf FAIL on one counter: tt-first-district-event gpu.gsreads 27.186 -> 131.512 (+384%; deterministic: base-7469296f and batch-85 equal). Everything else same or better (dma.gif.sends -19..-46% on all scenes, gs.snap.pages -99.7% on 9). Attributing: tt on the batch VPK with clutnostore=0 ldsrc=0 and with #327's check modes (runs/batch-86-327.log). Note: batch VPK version is 0.0.68 (batch worktree's own build/ counter)
