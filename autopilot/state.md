@@ -640,7 +640,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     }
   ],
   "attempts": {
-    "197": 1
+    "197": 1,
+    "327": 1
   },
   "blocked": [
     260
@@ -662,14 +663,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       379,
       348,
-      378,
-      327
+      378
     ],
     "merges": [
       "5ac45d9d9a3d8d342fcac8db122c126576b9d511",
       "294a282bc181f36927cc12f0851fd40daf6ed62b",
-      "d5909945bd48543d89a9afeb080bd7439847ec33",
-      "dd15eef6e8de32dfbcae420c7e2665d4b0729aca"
+      "d5909945bd48543d89a9afeb080bd7439847ec33"
     ],
     "step": "testing"
   },
@@ -998,3 +997,4 @@ continue.
 - 2026-12-12T00:01Z vita 7+8: batch 86's third build failed on a missing disc image: the batch worktree re-created 18:38 lacks out/en.iso and out/gen (out -> build/work). Linked en.iso and cloned out/gen from MAIN (both ignored); rerunning, failed run set aside as batch-86-fail3. Follow-up: add en.iso/gen and decomp's SLPS/IRX to config.worktree_setup for the batch worktree
 - 2026-12-12T00:05Z vita 7+8: #362 reported incomplete: natfarback fix committed (7f390047) but it needs kh1_vu1_map23_back_xyz in host/port/vu1.c (outside Files); the worker's vu1.c edits were refused twice by the permission check, so the patch (runs/issue-362-1/vu1-map23-back-xyz.patch) is not applied: held for the owner, no attempt counted, worktree kept
 - 2026-12-12T01:09Z vita 7+8: batch 86 (6256bda7): build ok, 10 routes rc=0; perf FAIL on one counter: tt-first-district-event gpu.gsreads 27.186 -> 131.512 (+384%; deterministic: base-7469296f and batch-85 equal). Everything else same or better (dma.gif.sends -19..-46% on all scenes, gs.snap.pages -99.7% on 9). Attributing: tt on the batch VPK with clutnostore=0 ldsrc=0 and with #327's check modes (runs/batch-86-327.log). Note: batch VPK version is 0.0.68 (batch worktree's own build/ counter)
+- 2026-12-12T01:14Z vita 7+8: batch 86's gsreads rise is #327 (tt with clutnostore=0 ldsrc=0 on the batch VPK: 27.189; its check modes 0 differ). Reverted #327's merge from batch/86 (f2aca297), attempt 1 failed (comment on #327), rerunning batch 86 with #379 #348 #378 (with-#327 run kept as batch-86-with327)
