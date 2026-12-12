@@ -98,45 +98,39 @@ stride read before it was set (an argument-order bug that only x86 gcc showed, a
 clutnostore block (in the patch) checks the check mode finds 0 differences and that fewer blocks are stored than
 with the switch off. `tests/host/gsimage_test.c` runs its ldgen and ldsrc sections with the new default.
 
-### Attempt 2: uploads that overwrite each other (`notesame=`, `srcrect=`, 2026-12-12)
+### Attempt 2: a given-up buffer no longer dirties page 0 (`freeclean=`, `srcrect=`, 2026-12-12)
 
 Batch 86 measured attempt 1 on Vita3K's tt route: `gs.snap.pages` fell 12.5 -> 1.0 a frame, but `gpu.gsreads` rose
-27 -> 131 a frame in the first district event (frames 3600-5700); `clutnostore=0 ldsrc=0` put it back, and `ldsrc=0`
-alone does too (and loses the `snap.pages` gain: it is ldsrc's). The watchdog's `gsreadsrc=` line showed where: the
-GPU thread's loose textures read ~61,000 blocks a window (0 before), and the `loose textures:` line said ~60 of them a
-window were read back equal to their GPU copy (`loosesame`), 256 KiB each. So a 256 x 256 CT32 texture's stamp in the
-frame copy (`kh1_gsmem_snap_tex_ver`: the take that last changed each page, `snap_ver`) moved every frame while its
-texels did not.
+27 -> 131 a frame in the first district event (frames 3600-5700). `ldsrc=0` alone puts it back and loses the
+`snap.pages` gain, which is ldsrc's (clutnostore alone changes neither). The watchdog's `gsreadsrc=` line showed the
+reads were the GPU thread's loose textures (~61,000 blocks a window, 0 before), and the `loose textures:` line that
+~60 a window were read back equal to their GPU copy (`loosesame`), 256 KiB each: a 256 x 256 texture whose stamp in
+the frame copy (`kh1_gsmem_snap_tex_ver`, the take that last changed each of its pages, `snap_ver`) moved every frame
+while its texels did not.
 
-A temporary log of every kept-copy upload bound anew (not a repeat), with the reason its rectangle's earlier binding
-was not taken again, found the cause. Each frame of the event the game sends a CT32 256 x 256 image at 0x3600 (262,144
-bytes, a large load) and then about twenty T8 images (1-48 KiB, ldgen's small loads) into the same blocks,
-0x3600-0x39FF, the same bytes from the same kept copies every frame. Bound, each upload overwrites the others' waiting
-blocks, so `sb_valid` fails for each at its next upload (307 of 400 sampled new bindings), each is bound anew, and a
-binding moves its pages' `page_seq`. The take moved a page's `snap_ver` whenever its `page_seq` had moved, although
-every block of it was noted at the same place in the same source as at the take before. Before #327 these uploads were
-compared on the game thread and nothing was stored. A smaller share (43 of 400) were uploads into several rectangles of
-one base in turn: the repeat test looked only at the base's newest binding (`sb_h`).
+A temporary log of the stamp's moves (the texture, the page whose version moved, and which branch of the take moved
+it) named the texture and the cause: TEX0 `21b10000 00000006`, a T8H 256 x 256 at TBP 0 (pages 0-31), and page 0
+moved by the take's "stored to" branch every frame. `kh1_gsmem_src_forget` (a kept copy given up: `w_big_drop`,
+`kept_drop` in gsimage.c) set `dirty_pg[0]` so that `kh1_gsmem_snap_same` would let a take come and free the buffer.
+The take then copied page 0 and gave it a new version. With ldsrc's small loads a kept copy is given up several times
+a frame (240 a window in the event), so every texture over page 0 was read again from the copy every frame.
 
-- **`notesame=1`** (default; `0` off; host `KH1_HOST_NOTESAME`). `pg_bseq[k][p]` is `page_seq` as the take into copy
-  k left it, moved on by `sb_bind` alone (a binding that finds it equal to `page_seq` moves both). At the take, a page
-  whose `page_seq` moved only that way, each waiting block noted again with the same source address, row stride and
-  PSM, keeps its `snap_ver`: the copy's bytes there are the ones the readers saw. Any other write into the page (a
-  store, a draw's mark, a kept block) moves `page_seq` without `pg_bseq` and the version moves as before; a stored page
-  is copied as before. Counter: `kh1_gsmem_notesame_n` (the watchdog's and kh1-host's `notesame=` line).
-- **`srcrect=1`** (default; `0` off; host `KH1_HOST_SRCRECT`). The repeat test also tries the rectangle's own newest
-  binding (`sb_hr`, by the whole rectangle) when the base's newest is another rectangle's, while every block of it
-  still waits (a binding whose blocks were stored is bound again as before, which texmulti's keys need). Counter:
-  `kh1_gsmem_srcrect_repeats`.
+- **`freeclean=1`** (default; `0` off; host `KH1_HOST_FREECLEAN`). `kh1_gsmem_src_forget` no longer marks page 0;
+  `kh1_gsmem_snap_same` says no while buffers wait to be freed (`snp_nfree`), so the take still comes. With #329's
+  frame ops a take may still be skipped; `snp_free_unref` (attempt 1) frees unreferenced buffers when the list fills.
+- **`srcrect=1`** (default; `0` off; host `KH1_HOST_SRCRECT`). Found by the same logs: uploads into several rectangles
+  of one base in turn never found their own binding again (the repeat test looked only at the base's newest binding,
+  `sb_h`), so each was bound anew. The repeat test now also tries the rectangle's own newest binding (`sb_hr`, by the
+  whole rectangle) while every block of it still waits (a binding whose blocks were stored is bound again as before,
+  which texmulti's keys need). Counter: `kh1_gsmem_srcrect_repeats` (the watchdog's and kh1-host's `srcrect=` line).
 - **`ldsrcsmall=1`, `ldsrclarge=1`** (defaults; host `KH1_HOST_LDSRCSMALL`, `KH1_HOST_LDSRCLARGE`): with `ldsrc=1`, 0
   stores ldgen's small loads, or the large loads, as before #327 (the A/B for each half of ldsrc).
-- Tried and dropped: storing kept-copy uploads that overlap another's rectangle (`ldalias`, marked for 300 frames).
-  The stores touched the pages, so `snap_ver` moved anyway (`gpu.gsreads` 132 a frame) and `gs.snap.pages` went back
-  to 12.4.
+- Tried and dropped, both measured on tt: storing kept-copy uploads that overlap another kept copy's rectangle
+  (`gpu.gsreads` 132, `gs.snap.pages` back to 12.4: the stores dirtied the pages), and keeping a page's version when
+  only bindings had moved its `page_seq` (with freeclean, 10.3 without it against 10.6 with it: no gain).
 - `tests/host/gsfast_test.c`: `srcrect_test` (two halves of one base in turn: the second round binds nothing and the
-  texture's version stays; 0 binds both again) and `notesame_test` (a CT32 64 x 64 and a T8 128 x 64 over its first
-  page, both kept-copy uploads, every frame with a take: both bound anew each frame, the copy's version stays with 1
-  and moves every frame with 0, the copy reads the same). `gsfast_test rect` runs just these two.
+  texture's version stays; 0 binds both again) and `freeclean_test` (a buffer given up: the take still comes, and
+  page 0's version in the copy stays with 1 and moves with 0). `gsfast_test rect` runs just these two.
 
 The measurements are in the issue's report.
 

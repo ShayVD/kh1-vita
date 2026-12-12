@@ -124,7 +124,6 @@ static u32 clut_ver = 1; /* session 147c: moved by every load that stores into t
 static u32 rep_ok, rep_lo, rep_hi, rep_wst, rep_lz, rep_ver, clut_cgen;
 static u32 cbp0, cbp1;
 static u32 seq, page_seq[512], clut_seq;
-static u32 pg_bseq[2][512]; /* #327 notesame: page_seq at each copy's take, moved on by sb_bind */
 static KH1GsMemStats st;
 static KH1GsUpload log_[LOG];
 static u32 nlog;
@@ -200,7 +199,6 @@ void kh1_gsmem_reset(void) {
     memset(clut, 0, sizeof clut);
     clut_reset_lazy();
     memset(page_seq, 0, sizeof page_seq);
-    memset(pg_bseq, 0, sizeof pg_bseq);
     for (i = 0; i < 512; i++) kh1_gsmem_pgv[i]++; /* (natra-nmap: every page moved) */
     for (i = 0; i < 512; i++) page_ver[i] = ver_now; /* every page's bytes are new */
     for (i = 0; i < 16384; i++) blk_ver[i] = ver_now;
@@ -2201,12 +2199,7 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
             sb_xy[b] = bx | by << 16;
             if (chk) continue; /* (a kept block waiting there holds the upload's bytes: it stays) */
             lz_s[b] = 0; /* (a kept block's bytes waiting there: overwritten whole) */
-            {
-                const u32 was = page_seq[pg];
-                PW_SET(page_seq, pg, seq);
-                if (pg_bseq[0][pg] == was) pg_bseq[0][pg] = seq; /* (#327 notesame: moved by a binding) */
-                if (pg_bseq[1][pg] == was) pg_bseq[1][pg] = seq;
-            }
+            PW_SET(page_seq, pg, seq);
             wr_pg[pg] = seq;
             page_ver[pg] = blk_ver[b] = ver_now;
             blk_hok[b] = 0;
@@ -3845,17 +3838,6 @@ static u8 *snap_vmb[2];
 static u32 snap_seqb[2][512];
 /* session 146: the take that last copied each page (its bytes in the copy unchanged since), and the takes */
 static u32 snap_verb[2][512], snap_takes;
-/* #327 attempt 2 (config notesame=, host KH1_HOST_NOTESAME; 1 the default, 0 off): page_seq as the take into each copy
- * left it, moved on by bindings only (sb_bind); a page whose page_seq moved since that take by bindings alone, every
- * waiting block of it noted again at the same place in the same source (address, row stride and PSM), holds the bytes
- * the copy noted then, so its version (snap_ver, the loose textures' stamp) stays.  Traverse Town's first district
- * event sends a CT32 256 x 256 image and some twenty T8 images into the same blocks (0x3600-0x39FF) every frame, the
- * same bytes from the same kept copies (ldsrc); each binding overwrote the others' blocks, so each was bound anew and
- * moved its pages' page_seq, and the loose texture at 0x3600 (1,024 blocks) was read back from the frame copy every
- * frame though its notes were the same (gpu.gsreads 27 -> 131 a frame with attempt 1).  0: any page_seq move moves the
- * version, as before */
-int kh1_gsmem_notesame = 1;
-u32 kh1_gsmem_notesame_n; /* (pages whose version a take kept so; pg_bseq above) */
 static u8 snap_pend[2][512];
 static u32 snap_pver[2][512];
 static int snap_w, snap_r; /* the copy the last take wrote; the one the readers read */
@@ -4275,7 +4257,7 @@ static void take_flush(void) {
 }
 
 int kh1_gsmem_snap_take_into(int k) {
-    u32 p, n = 0, i, b, st, left = 0, t0, t1, ns_pg = ~0u;
+    u32 p, n = 0, i, b, st, left = 0, t0, t1;
     int full = 0, off = kh1_gsmem_snapoff;
     u8 want[512];
     k &= 1;
@@ -4398,15 +4380,7 @@ int kh1_gsmem_snap_take_into(int k) {
             continue;
         }
         at = sb_at(b, &st);
-        if (snp_src[b] != at || snap_seqb[k][p] != page_seq[p]) {
-            /* (#327 notesame: page_seq moved by bindings alone, the block noted as before: not a change) */
-            if (kh1_gsmem_notesame && snp_src[b] == at && pg_bseq[k][p] == page_seq[p] && snp_st[b] == (u16)st &&
-                snp_psm[b] == (u8)sbd[sb_of[b] - 1].psm) {
-                if (snap_verb[k][p] != snap_takes && ns_pg != p) kh1_gsmem_notesame_n++, ns_pg = p;
-            } else {
-                snap_verb[k][p] = snap_takes;
-            }
-        }
+        if (snp_src[b] != at || snap_seqb[k][p] != page_seq[p]) snap_verb[k][p] = snap_takes;
         if (!snp_src[b]) {
             snp_pc[p]++;
             snp_n++;
@@ -4432,7 +4406,6 @@ int kh1_gsmem_snap_take_into(int k) {
     else
         for (p = 0; p < 512; p++)
             if (!snap_leftb[k][p]) snap_seqb[k][p] = page_seq[p];
-    for (p = 0; p < 512; p++) pg_bseq[k][p] = snap_seqb[k][p]; /* (#327 notesame) */
     snap_w = k;
     kh1_gsmem_snap_pages += n;
     kh1_gsmem_snap_left += left;
