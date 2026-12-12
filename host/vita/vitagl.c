@@ -125,6 +125,9 @@ extern int kh1_b3870_dbg; /* (#270 diagnostic: b3870mesh.c, config b3870dbg=; th
  * b3870dbg >> 16: not with those) */
 #define KH1_B3870_DBG_QUAD_CN 0x40000000u /* b3870dbg=1073741824: the PPP draws a fixed quad, corner from cn */
 #define KH1_B3870_DBG_QUAD_IX 0x20000000u /* b3870dbg=536870912: the same, corner from the vertex index */
+#define KH1_B3870_DBG_QUAD_IN 0x10000000u /* b3870dbg=268435456: the cn quad coloured by the corner's input tests */
+#define KH1_B3870_DBG_QUAD_UM 0x08000000u /* b3870dbg=134217728: the cn quad coloured by the uniform row tests */
+#define KH1_B3870_DBG_PPP_ZW1 0x04000000u /* b3870dbg=67108864: the real PPP shader with clip z 0.99 and w 1 */
 u32 kh1_vita_ppp_n[4];
 char kh1_vita_ppp_s[3][640]; /* #270 diagnostic: PPP draws seen, from natvb, from the ring, their vertices */
 /* #272 diagnostic (b3870dbg=32): the sampler the last SET_TEXTURE bound (its GL wrap and filter mode and the draw
@@ -6061,16 +6064,22 @@ int kh1_vita_gxm_init(void) {
         }
     /* 2026-11-17 (docs/native-b3870.md G3b): the PPP flag-4 variant (b3870gpu) the same way */
     kh1_vita_gxm_ppp_ok = 0;
-    { /* #294 diagnostic (b3870dbg bit 2^30: the corner from cn, else bit 2^29: from the vertex index; 0 the default):
+    { /* #294 diagnostic (b3870dbg bit 2^30: the corner from cn, else 2^29: from the vertex index, else 2^28 / 2^27:
+       * from cn, coloured by the corner's input / the uniform tests, else 2^26: the real shader, clip z 0.99, w 1; 0 the
+       * default):
        * the PPP draws as a fixed flat quad over the screen's middle (shadergen.c kh1_shader_vert_ppp_dbg); one that
        * does not compile leaves the real shader */
         extern u32 kh1_shader_vert_ppp_dbg(u32 mode, char *buf, u32 cap);
-        u32 pd = (u32)kh1_b3870_dbg & KH1_B3870_DBG_QUAD_CN ? 1u : (u32)kh1_b3870_dbg & KH1_B3870_DBG_QUAD_IX ? 2u : 0u;
+        u32 b = (u32)kh1_b3870_dbg, pd = b & KH1_B3870_DBG_QUAD_CN ? 1u : b & KH1_B3870_DBG_QUAD_IX ? 2u
+                                        : b & KH1_B3870_DBG_QUAD_IN ? 3u : b & KH1_B3870_DBG_QUAD_UM ? 4u
+                                        : b & KH1_B3870_DBG_PPP_ZW1 ? 5u : 0u;
+        static const char *pdn[6] = { "", "cn", "the vertex index", "cn, the corner's input tests", "cn, the uniform tests",
+                                      "none (the real shader, clip z 0.99 and w 1)" };
         if (pd) {
             kh1_vita_gxm_ppp_ok = kh1_shader_vert_ppp_dbg(pd, shader_text, sizeof shader_text) &&
                                   (vertex_shader[KH1_VERT_PPP] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text)) != 0;
             kh1_vita_log("kh1-vgl: b3870dbg: the PPP vertex shader is the diagnostic quad, corner from %s: %s\n",
-                         pd == 1 ? "cn" : "the vertex index", kh1_vita_gxm_ppp_ok ? "compiled" : "did not compile, the real one used");
+                         pdn[pd], kh1_vita_gxm_ppp_ok ? "compiled" : "did not compile, the real one used");
         }
     }
     if (!kh1_vita_gxm_ppp_ok)
