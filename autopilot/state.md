@@ -53,7 +53,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "docs/gs-ops-wait.md"
       ],
-      "agent": "a56fc5afd0c163183"
+      "agent": "a56fc5afd0c163183",
+      "reported": true
     }
   ],
   "last_good": "1f29a53d24507ac2c266fa9d2c0b9acd50b9bbb8",
@@ -1054,3 +1055,4 @@ continue.
 - 2026-12-12T05:08Z vita 7+8: #327 attempt 2 reported done: freeclean fixes attempt 1's gsreads rise (a given-up buffer dirtied page 0); Vita3K tt gpu.gsreads 27.19 -> 10.63, gs.snap.pages 12.59 -> 0.86, check modes 0 differ. ('within 2%' in the brief meant not worse; lower is fine.) Gating
 - 2026-12-12T05:08Z vita 7+8: #327 attempt 2 gate FAIL refused (the report names a refused temporary vitagl.c log edit, reverted; branch diff is only its 6 Files). Held for the owner, not merged; worktree kept
 - 2026-12-12T05:28Z vita 7+8: #294 reported done (Vita3K loses VDP.gtzero's destination; port shader unchanged) and gate PASS into batch/87 (#345 #294); #294's Files narrowed to what it changed (main.c dropped). Dispatched #296 (srcsig text; keys_gs.c comment as a patch since #327 holds that file). Pool: #296 working; #327 and #362 held for the owner
+- 2026-12-12T05:36Z vita 7+8: #296 reported incomplete: main.c line and docs done (179b813c, make test ok, relink ok), but the keys_gs.c comment patch was refused by the permission check: held for the owner, not gated, worktree kept. Pool: no worker running; #296 #327 #362 held for the owner; batch 87 (#345 #294) open
