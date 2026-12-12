@@ -57,7 +57,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     }
   ],
-  "last_good": "1f29a53d24507ac2c266fa9d2c0b9acd50b9bbb8",
+  "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -705,21 +705,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 87,
-    "lane": 8,
-    "branch": "batch/87",
-    "base": "a468ffd46ec77e01ddf10153c86f8f834fd7208d",
-    "issues": [
-      345,
-      294
-    ],
-    "merges": [
-      "afd2f2e8cdee770b423e68bb691b6df3a339c153",
-      "ce1865657cdb7953def379e15ce83c9820ecf193"
-    ],
-    "step": "open"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -788,10 +774,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-86",
-        "commit": "1f29a53d24507ac2c266fa9d2c0b9acd50b9bbb8"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-87",
+        "commit": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72"
       },
-      "last_good": "1f29a53d24507ac2c266fa9d2c0b9acd50b9bbb8"
+      "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72"
     }
   },
   "lanes": [
@@ -1056,3 +1042,4 @@ continue.
 - 2026-12-12T05:08Z vita 7+8: #327 attempt 2 gate FAIL refused (the report names a refused temporary vitagl.c log edit, reverted; branch diff is only its 6 Files). Held for the owner, not merged; worktree kept
 - 2026-12-12T05:28Z vita 7+8: #294 reported done (Vita3K loses VDP.gtzero's destination; port shader unchanged) and gate PASS into batch/87 (#345 #294); #294's Files narrowed to what it changed (main.c dropped). Dispatched #296 (srcsig text; keys_gs.c comment as a patch since #327 holds that file). Pool: #296 working; #327 and #362 held for the owner
 - 2026-12-12T05:36Z vita 7+8: #296 reported incomplete: main.c line and docs done (179b813c, make test ok, relink ok), but the keys_gs.c comment patch was refused by the permission check: held for the owner, not gated, worktree kept. Pool: no worker running; #296 #327 #362 held for the owner; batch 87 (#345 #294) open
+- 2026-12-12T06:40Z vita 7+8: batch 87 PASS (judged): 10 routes rc=0; only dj gpu.gsreads +28.8% (1.573 -> 2.027), the timing-dependent counter (1.49-2.10 across unchanged runs; nothing in the batch runs by default). Merged 599a9d12, closed #345 #294, baseline = batch-87. Pool: none working; #296 #327 #362 held for the owner, hw plan 0.8.299 waiting
