@@ -25,7 +25,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     }
   ],
-  "last_good": "f7c56aa6fb1670f129ed084b9bb7b9bfe2daf65d",
+  "last_good": "1f29a53d24507ac2c266fa9d2c0b9acd50b9bbb8",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -655,23 +655,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 86,
-    "lane": 7,
-    "branch": "batch/86",
-    "base": "4448443b2dfda91adbdee19a4500fe2a1413e189",
-    "issues": [
-      379,
-      348,
-      378
-    ],
-    "merges": [
-      "5ac45d9d9a3d8d342fcac8db122c126576b9d511",
-      "294a282bc181f36927cc12f0851fd40daf6ed62b",
-      "d5909945bd48543d89a9afeb080bd7439847ec33"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -740,10 +724,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-85",
-        "commit": "f7c56aa6fb1670f129ed084b9bb7b9bfe2daf65d"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-86",
+        "commit": "1f29a53d24507ac2c266fa9d2c0b9acd50b9bbb8"
       },
-      "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13"
+      "last_good": "1f29a53d24507ac2c266fa9d2c0b9acd50b9bbb8"
     }
   },
   "lanes": [
@@ -999,3 +983,4 @@ continue.
 - 2026-12-12T01:09Z vita 7+8: batch 86 (6256bda7): build ok, 10 routes rc=0; perf FAIL on one counter: tt-first-district-event gpu.gsreads 27.186 -> 131.512 (+384%; deterministic: base-7469296f and batch-85 equal). Everything else same or better (dma.gif.sends -19..-46% on all scenes, gs.snap.pages -99.7% on 9). Attributing: tt on the batch VPK with clutnostore=0 ldsrc=0 and with #327's check modes (runs/batch-86-327.log). Note: batch VPK version is 0.0.68 (batch worktree's own build/ counter)
 - 2026-12-12T01:14Z vita 7+8: batch 86's gsreads rise is #327 (tt with clutnostore=0 ldsrc=0 on the batch VPK: 27.189; its check modes 0 differ). Reverted #327's merge from batch/86 (f2aca297), attempt 1 failed (comment on #327), rerunning batch 86 with #379 #348 #378 (with-#327 run kept as batch-86-with327)
 - 2026-12-12T02:21Z vita 7+8: batch 86 rerun (66a9151f, #379 #348 #378): 10 routes rc=0; perf FAIL only on dj-bamboo-thicket-fight gpu.gsreads 1.493 -> 1.573 (+5.4%); that counter has moved 2.100/1.973/1.493 across earlier runs, so rerunning dj on the same VPK for its spread (runs/batch-86-dj-r2.log)
+- 2026-12-12T02:24Z vita 7+8: batch 86 PASS: dj gpu.gsreads +5.4% is noise (dj-r2 on the same VPK differs 2.9%, +2.3% over batch-85; the counter moved 2.100/1.973/1.493 on earlier builds). Merged 1f29a53d, closed #379 #348 #378, baseline = batch-86. Adding gpu.gsreads to dj's perf ignore list was refused by the permission check: left for the owner. #327 back in the pool (attempt 1 failed), #362 waits for the owner on its vu1.c patch
