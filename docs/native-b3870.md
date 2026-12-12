@@ -928,6 +928,91 @@ reaches the rasteriser at one point, or the draw never reaches Vita3K's renderer
 - `b3870gpu` keeps its default. The console draws the effects (0.8.268), so Vita3K pictures still cannot judge
   them: use `b3870gpu=0` as the reference there. `b3870tri` became the Vita's default in #292 (below).
 
+## Why Vita3K draws no `KH1_VERT_PPP` draw: found (#294, 2026-12-12)
+
+**Vita3K's fault, not the port's.** The PPP vertex shader's four w tests, `g = P.w > 0.0 ? 1.0 : 0.0`, compile to
+`VDP.gtzero` instructions. Each one computes a corner's `P.w` (row 3 . (q, 1)) and writes the test's predicate. The
+shader's divide `P.xy / (P.w + 1 - g)` then reads the dot product from that same instruction's destination register.
+In Vita3K the predicate is right (w > 0 passes), but the divide gets a non-finite or huge `s.xy` at every corner. It
+behaves as if the destination register were never written: `P.w` read as 0 gives a divisor of `0 + 1 - 1 = 0`. The
+guard-band tests then drop every quad. Written without a comparison, the same shader draws in Vita3K: the pedestal's
+light pillars, orb flare and sword glow come back, and the pictures are close to `b3870gpu=0`'s run-to-run spread.
+The console has always drawn these effects (0.8.268), so the port's real shader is not changed. The likely fault is
+how Vita3K translates a USSE test instruction that also has a destination. Vita3K's source was not checked; the
+evidence is below.
+
+### The diagnostic: `b3870dbg` bits 2^22 to 2^30 (Vita, read once at start, 0 the default)
+
+host/port/shadergen.c `kh1_shader_vert_ppp_dbg` makes the variant, and host/vita/vitagl.c `kh1_vita_gxm_init`
+compiles it in place of the PPP vertex shader. A variant that does not compile leaves the real shader. The log line
+is `kh1-vgl: b3870dbg: the PPP vertex shader is the diagnostic quad, ...`. These bits overlap the W / model field
+that 2048 and 32768 read from `b3870dbg >> 16`, so do not combine them with those two. Add 32 to any of them for the
+per-window PPP draw counts. The key is still parsed by `keys_debug.c` (`atoi`), so no key changed.
+
+| bit (value) | the PPP vertex shader |
+| --- | --- |
+| 2^30 (1073741824) | a fixed square over the screen's middle (clip x, y -0.5 .. 0.5, z 0.99, w 1), the corner from `cn`; flat white, ST 0 .. 1 over the texture |
+| 2^29 (536870912) | the same, the corner from the vertex index (`INDEX` semantic, mod 4; not run) |
+| 2^28 (268435456) | the `cn` square coloured by the corner's tests: r its position input in range, g its P.w > 0, b the real drop is 0 |
+| 2^27 (134217728) | the `cn` square coloured by uniform tests: r rows 0-3 sum of \|.\| in 1e-6 .. 1e7, g row 13.x in range, b row 9.w > 0 |
+| 2^26 (67108864) | the real shader with clip z 0.99 and w 1 |
+| 2^25 (33554432) | the `cn` square coloured by the drop's terms: r cull, g inner guard band (a28), b outer guard band (a29) |
+| 2^24 (16777216) | the `cn` square: r the z band (a27), g any corner's s.z not finite (at least 1e30), b the same for s.x, s.y |
+| 2^23 (8388608) | the `cn` square: r P.xy finite, g the w select exactly 1, b P.xy / P.w divided directly finite (**crashes Vita3K**, below) |
+| 2^22 (4194304) | the real shader with `g0` .. `g3` as `saturate(P.w x 1e30)`: no comparison (only 0 < w <= 1e-30 differs) |
+
+Every square variant still reads every input and the uniforms (a test no real value passes changes the alpha or the
+green), so the vertex layout, the stream and the uniform rows stay the real shader's.
+
+### What the runs showed
+
+Vita3K, the `di` route with `frames=6000 hold=5400,5520,5640,5760 b3870tri=0 b3870gpu=1` plus the bit (+ 32). The
+run's own Vita3K window was grabbed once a second. Runs are in `runtime/autopilot/runs/issue-294-1/`: `run.sh`, one
+folder a run, grabs in `<run>/g/<s>-f<frame>.png`. `q1.vpk` is this branch's `make vpk`; `q2.vpk` to `q5.vpk` are
+the later commits relinked against it.
+
+| run | bits | what the square / picture showed | so |
+| --- | --- | --- | --- |
+| qcn | 2^30 | **the square shows** at every hold, textured; 122 PPP draws a window reach vitagl.c, all natvb | the draw reaches Vita3K's renderer; the vertex stream and `cn` are fetched right |
+| qin | 2^28 | yellow: r 1, g 1, **b 0** | the corners' inputs are sane and w > 0, but the real shader **drops every quad** |
+| qum | 2^27 | cyan: r 0, g 1, b 1 | row 13 and row 9.w are right; r 0 is the test's bound (rows 0-3 sum above 1e7), not a fault |
+| qzw | 2^26 | no effect drawn | z and w are not the cause: the drop is |
+| qd1 | 2^25 | mixed; the outer guard band (b) fires almost everywhere, the other two in parts | the guard-band terms fire |
+| qd2 | 2^24 | blue: r 0, g 0, **b 1** at every corner | **s.xy is not finite**; s.z is, and the z band passes |
+| qd3 | 2^23 | Vita3K aborts at the first PPP draw: MoltenVK `Shader library compile failed`, a cast from a bool4 to float | a second Vita3K translator fault (in its MSL), on this test shader only |
+| qg9 | 2^22 | **the effects are drawn** | the w select's comparison is what Vita3K gets wrong |
+
+`shots_cmp.py --tol 8 --edge 4` on the holds' middle grabs (`h/<run>/h1..h4`), g0 and g1 being plain `b3870gpu=0`
+and `=1` on `q5.vpk`:
+
+| pair | 5,400 | 5,520 | 5,640 | 5,760 |
+| --- | --- | --- | --- | --- |
+| g0 against g1 | 0 | 17.0 % | 31.9 % | 8.3 % |
+| g0 against qg9 (`gpu=1`, bit 2^22) | 0 | 12.0 % | 5.0 % | 5.5 % |
+| g1 against qg9 | 0 | 15.2 % | 31.8 % | 8.4 % |
+
+g0 against g1 repeats #284's numbers (15-16 / 31.9 / 8.1-8.5 %). g0 against qg9 is close to `gpu=0`'s own spread
+(0 / 12.5 / 3.6 / 5.4 %, #284). At 5,640 the pillars are in qg9 and missing in g1.
+
+**Vita3K's dumps** (`shaderlog/KHDC00001/eboot.bin/`). The real shader's dump (`vk15-e4f0daf6...`, 264
+instructions) has four `VDP.gtzero.f32 p0 sa18.x ...` (row 3, `sa0 + 48`). Each is followed by
+`VADD i1.x <reg>.x sa16.y`, `VMAD i1.x i0.1 -g i1.x` and `VRCP`: the divisor `P.w + 1 - g`, read from a register
+(`pa22`, `o0`, `pa2`, `pa8`) that only the test instruction writes. Every variant run here that computes the real
+drop has the four `VDP.gtzero` (qin 275 instructions, qzw 259, qd1 200, qd2 199, qd3 166). Bit 2^22's dump
+(`vk15-e406fde4...`, 243 instructions) has none, and it draws. #286's s4 build took the predicates out of the drop
+but not out of the w tests, so the dot-with-test stayed. That is why it changed nothing.
+
+### Left as it is, and next
+
+- The real shader is unchanged and every new bit is opt-in, because the console draws these effects today.
+  `b3870gpu=0` stays the Vita3K reference for pictures.
+- To let Vita3K pictures judge `b3870gpu=1`, bit 2^22's `saturate` w select could become the PPP shader's own form.
+  That needs a console pair first: bit 2^22 against plain `b3870gpu=1` at the pedestal and at the Deep Jungle
+  fight. Then it needs a switch of its own, with an off value.
+- Vita3K's two translator faults are worth a Vita3K issue with these shaders' `.gxp` files: a test instruction's
+  destination dropped, and the bool4-to-float cast that crashes MoltenVK on bit 2^23's shader.
+- The Xcode Metal capture the issue offered was not taken: it needs an interactive Xcode session.
+
 ## The default: `b3870tri=1` on the Vita (#292, 2026-11-24)
 
 ### Default

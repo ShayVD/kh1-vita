@@ -40,20 +40,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/gsfast_test.c"
       ],
       "attempt": 2,
-      "agent": "a9ba93eaa310b5d1d"
+      "agent": "a9ba93eaa310b5d1d",
+      "reported": true
     },
     {
-      "issue": 345,
-      "branch": "perf/345-traverse-town-arrival-event-two-windows",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-345",
-      "started_at": "2026-12-12T02:26:14Z",
+      "issue": 294,
+      "branch": "feat/294-vita3k-find-why-kh1-vert-ppp-draws-never",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-294",
+      "started_at": "2026-12-12T02:48:20Z",
       "last_commit_at": null,
       "files": [
+        "host/port/shadergen.c",
         "host/vita/main.c",
-        "docs/road-to-30.md"
+        "host/vita/vitagl.c",
+        "docs/native-b3870.md"
       ],
-      "agent": "a2dcbbda1e73c65a3",
-      "reported": true
+      "agent": "a80331289b216e298"
     }
   ],
   "last_good": "1f29a53d24507ac2c266fa9d2c0b9acd50b9bbb8",
@@ -704,7 +706,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 87,
+    "lane": 8,
+    "branch": "batch/87",
+    "base": "a468ffd46ec77e01ddf10153c86f8f834fd7208d",
+    "issues": [
+      345
+    ],
+    "merges": [
+      "afd2f2e8cdee770b423e68bb691b6df3a339c153"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -1035,3 +1049,7 @@ continue.
 - 2026-12-12T02:24Z vita 7+8: batch 86 PASS: dj gpu.gsreads +5.4% is noise (dj-r2 on the same VPK differs 2.9%, +2.3% over batch-85; the counter moved 2.100/1.973/1.493 on earlier builds). Merged 1f29a53d, closed #379 #348 #378, baseline = batch-86. Adding gpu.gsreads to dj's perf ignore list was refused by the permission check: left for the owner. #327 back in the pool (attempt 1 failed), #362 waits for the owner on its vu1.c patch
 - 2026-12-12T02:26Z vita 7+8: dispatched #327 attempt 2 (branch -2 = develop + attempt 1, via a revert of batch 86's revert; task: remove tt's added gsreads) and #345 (tt arrival hitch, kb notes added). Pool: #327 #345 working, #362 held for the owner. Everything else waits on their files
 - 2026-12-12T02:43Z vita 7+8: #345 reported done (note only: the tt arrival windows were single-snapshot remakes, fixed on develop by snapsize=1 29d890b5); gating. Queued hw A/B #345 snapsize (4 of 10: hardware session due); building a numbered develop VPK in MAIN for hw-plan (runs/hw-vpk-build.log)
+- 2026-12-12T02:48Z vita 7+8: #345 gate PASS into new batch/87 (lane 8); #345's Files narrowed to docs/road-to-30.md (what it changed), freeing main.c. Dispatched #294 (PPP draws in Vita3K). Pool: #327 #294 working, #362 held for the owner
+- 2026-12-12T03:37Z vita 7+8: hardware session due: built develop 0.8.299 in MAIN (source as of a468ffd4, batch 86 included), plan runtime/hw-0.8.299/CHECKLIST.md (9 runs, ~225 min max, #317 #318 #321 #345; script SHA-1 fe7dd0ed4253). Asked the owner; nothing ran
+- 2026-12-12T05:08Z vita 7+8: #327 attempt 2 reported done: freeclean fixes attempt 1's gsreads rise (a given-up buffer dirtied page 0); Vita3K tt gpu.gsreads 27.19 -> 10.63, gs.snap.pages 12.59 -> 0.86, check modes 0 differ. ('within 2%' in the brief meant not worse; lower is fine.) Gating
+- 2026-12-12T05:08Z vita 7+8: #327 attempt 2 gate FAIL refused (the report names a refused temporary vitagl.c log edit, reverted; branch diff is only its 6 Files). Held for the owner, not merged; worktree kept
