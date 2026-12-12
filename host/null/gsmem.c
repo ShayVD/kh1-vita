@@ -1954,7 +1954,8 @@ static u32 sb_key(u32 bp, u32 psm, u32 bw) { return (bp * 2654435761u ^ psm * 0x
  * texture filled piece by piece every frame from ldgen's kept copies, the same bytes each time) never found their own
  * binding again: each was bound anew, its pages' versions moved, and the GPU thread read the whole texture back from
  * the frame copy (loose textures: ~61,000 blocks a window, gpu.gsreads 27 -> 131 a frame) though loosesame then found
- * it unchanged.  The repeat test now also tries the rectangle's own newest binding.  0: the base's newest only */
+ * it unchanged.  The repeat test now also tries the rectangle's own newest binding while all its blocks wait there.
+ * 0: the base's newest only */
 int kh1_gsmem_srcrect = 1;
 u32 kh1_gsmem_srcrect_repeats; /* (the repeats found only by the rectangle's binding) */
 #define SB_HR 2048u
@@ -2360,9 +2361,11 @@ int kh1_gsmem_image_src(const void *src, u32 bytes) {
         kh1_gsmem_ldalias_stored++;
         return 0;
     }
-    /* #327 (srcrect): else the rectangle's own newest binding again (another rectangle of the base bound since) */
+    /* #327 (srcrect): else the rectangle's own newest binding again (another rectangle of the base bound since), every
+     * block still waiting in it (one whose blocks were stored is bound again, as before: texmulti keys a texture over
+     * several bindings only while its blocks wait) */
     kr = kh1_gsmem_srcrect ? sb_hr[sb_rkey(trx.bp, trx.psm, trx.bw, trx.x0, trx.y0, trx.w, trx.h)] : 0;
-    if (kr && kr != k && sb_repeat(kr - 1, src, bytes)) {
+    if (kr && kr != k && sbd[kr - 1].own == sbd[kr - 1].n && sb_repeat(kr - 1, src, bytes)) {
         kh1_gsmem_srcrect_repeats++;
         return 1;
     }
