@@ -40,7 +40,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/gsfast_test.c"
       ],
       "attempt": 2,
-      "agent": "a9ba93eaa310b5d1d"
+      "agent": "a9ba93eaa310b5d1d",
+      "reported": true
     },
     {
       "issue": 294,
@@ -1050,3 +1051,4 @@ continue.
 - 2026-12-12T02:43Z vita 7+8: #345 reported done (note only: the tt arrival windows were single-snapshot remakes, fixed on develop by snapsize=1 29d890b5); gating. Queued hw A/B #345 snapsize (4 of 10: hardware session due); building a numbered develop VPK in MAIN for hw-plan (runs/hw-vpk-build.log)
 - 2026-12-12T02:48Z vita 7+8: #345 gate PASS into new batch/87 (lane 8); #345's Files narrowed to docs/road-to-30.md (what it changed), freeing main.c. Dispatched #294 (PPP draws in Vita3K). Pool: #327 #294 working, #362 held for the owner
 - 2026-12-12T03:37Z vita 7+8: hardware session due: built develop 0.8.299 in MAIN (source as of a468ffd4, batch 86 included), plan runtime/hw-0.8.299/CHECKLIST.md (9 runs, ~225 min max, #317 #318 #321 #345; script SHA-1 fe7dd0ed4253). Asked the owner; nothing ran
+- 2026-12-12T05:08Z vita 7+8: #327 attempt 2 reported done: freeclean fixes attempt 1's gsreads rise (a given-up buffer dirtied page 0); Vita3K tt gpu.gsreads 27.19 -> 10.63, gs.snap.pages 12.59 -> 0.86, check modes 0 differ. ('within 2%' in the brief meant not worse; lower is fine.) Gating
