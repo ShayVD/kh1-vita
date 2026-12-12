@@ -458,8 +458,8 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         t[k].h = h;
         t[k].bytes = a[5];
         t[k].keyed = 1;
-        t[k].own = kh1_gs_ldsrc && kh1_gsmem_texsrc && (small ? kh1_gs_ldsrc_small : kh1_gs_ldsrc_large); /* (replaced by a new buffer, never
-                                                                                     * overwritten; #327: small too) */
+        /* (replaced by a new buffer, never overwritten; #327: small too, ldsrcsmall / ldsrclarge their off switches) */
+        t[k].own = kh1_gs_ldsrc && kh1_gsmem_texsrc && (small ? kh1_gs_ldsrc_small : kh1_gs_ldsrc_large);
         memcpy(t[k].copy, src, a[5]);
         t[k].gen = ++big_gen;
         t[k].tok = 0;
