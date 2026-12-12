@@ -1184,11 +1184,11 @@ static void host_clock_report(void) {
                     printf("kh1-host: srcrect=%d: %u uploads found their rectangle's binding again (not the base's "
                            "newest), nothing bound\n", kh1_gsmem_srcrect, kh1_gsmem_srcrect_repeats);
                     {
-                        extern int kh1_gsmem_notesame, kh1_gs_ldsrc_small, kh1_gs_ldsrc_large;
+                        extern int kh1_gsmem_notesame, kh1_gs_ldsrc_small, kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
                         extern u32 kh1_gsmem_notesame_n;
                         printf("kh1-host: notesame=%d: %u pages kept their version in the frame copy (moved by bindings "
-                               "alone, noted as before); ldsrcsmall=%d ldsrclarge=%d\n", kh1_gsmem_notesame,
-                               kh1_gsmem_notesame_n, kh1_gs_ldsrc_small, kh1_gs_ldsrc_large);
+                               "alone, noted as before); ldsrcsmall=%d ldsrclarge=%d freeclean=%d\n", kh1_gsmem_notesame,
+                               kh1_gsmem_notesame_n, kh1_gs_ldsrc_small, kh1_gs_ldsrc_large, kh1_gsmem_freeclean);
                     }
                 }
             }
@@ -2602,6 +2602,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_CLUTSRC")) { /* stage 4 finish: config clutsrc= (gsmem.c) */
             extern int kh1_gsmem_clutsrc;
             kh1_gsmem_clutsrc = atoi(getenv("KH1_HOST_CLUTSRC"));
+        }
+        if (getenv("KH1_HOST_FREECLEAN")) { /* #327: config freeclean= (gsmem.c) */
+            extern int kh1_gsmem_freeclean;
+            kh1_gsmem_freeclean = atoi(getenv("KH1_HOST_FREECLEAN"));
         }
         if (getenv("KH1_HOST_NOTESAME")) { /* #327: config notesame= (gsmem.c) */
             extern int kh1_gsmem_notesame;

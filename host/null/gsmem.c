@@ -3935,6 +3935,14 @@ static void kbn_check(u32 b, const u8 *d) {
     kh1_gsmem_kbn_checked++;
     if (kbn_hash(d) != kbn_h[b]) kh1_gsmem_kbn_bad++;
 }
+/* #327 attempt 2 (config freeclean=, host KH1_HOST_FREECLEAN; 1 the default, 0 off): a buffer given up
+ * (kh1_gsmem_src_forget) marked page 0 dirty so that a take would come and free it (kh1_gsmem_snap_same saw a stored
+ * page).  The take then copied page 0 and moved its version in the copy, and every texture over page 0 was read again
+ * from the copy by the GPU thread.  With ldsrc's small loads (#327) a kept copy is given up several times a frame, and
+ * in Traverse Town's first district event a T8H 256 x 256 texture at TBP 0 (1,024 blocks, read as a loose texture)
+ * was read back every frame, its texels the same (gpu.gsreads 27 -> 131 a frame with attempt 1).  Now
+ * kh1_gsmem_snap_same says no while buffers wait (snp_nfree) and page 0 is left alone.  0: page 0 marked as before */
+int kh1_gsmem_freeclean = 1;
 #define SNP_FREE 256 /* (#327: 64 before ldsrc took the small loads) */
 static void *snp_free[SNP_FREE];
 static u32 snp_free_n[SNP_FREE]; /* (#327: each one's bytes, for snp_free_unref) */
@@ -4561,7 +4569,7 @@ void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it) {
     }
     snp_free_n[snp_nfree] = bytes;
     snp_free[snp_nfree++] = (void *)src;
-    dirty_pg[0] = 1; /* (a take comes: kh1_gsmem_snap_same says no) */
+    if (!kh1_gsmem_freeclean) dirty_pg[0] = 1; /* (a take comes: kh1_gsmem_snap_same says no; #327: by snp_nfree) */
     snap_touch = 1;
 }
 
@@ -4569,6 +4577,7 @@ void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it) {
 int kh1_gsmem_snap_same(void) {
     u32 p;
     if (!snap_vmb[snap_w]) return 0;
+    if (kh1_gsmem_freeclean && snp_nfree) return 0; /* (#327 freeclean: buffers wait for a take to be freed) */
     for (p = 0; p < 512; p++)
         if (dirty_pg[p]) return 0;
     return memcmp(snap_seqb[snap_w], page_seq, sizeof snap_seqb[snap_w]) == 0; /* (the copy the last take wrote) */

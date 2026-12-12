@@ -312,6 +312,10 @@
  *                             only when it is the newest binding at its base (as before); 1, the default: or its own
  *                             rectangle's newest binding (ldsrc's small loads fill several rectangles of one base in
  *                             turn: Traverse Town's event texture read back whole from the frame copy every few frames)
+ *       freeclean=0           #327: a kept copy given up (ldsrc) marks page 0 dirty so a take comes to free it (as
+ *                             before; the take moves page 0's version, so textures over page 0 are read again from the
+ *                             frame copy); 1, the default: the take comes by the buffers waiting (snap_same), page 0
+ *                             left alone (Traverse Town's event: a T8H 256 x 256 at TBP 0 read back every frame)
  *       notesame=0            #327: a page of the frame copy whose page_seq moved since the last take takes a new
  *                             version (its loose textures read again), as before; 1, the default: not when bindings
  *                             alone moved it and every waiting block is noted at the same place in the same source
@@ -528,6 +532,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_ldsrc_small; kh1_gs_ldsrc_small = atoi(v); } /* #327 (gsimage.c) */
     else if (strcmp(line, "ldsrclarge") == 0) { extern int kh1_gs_ldsrc_large; kh1_gs_ldsrc_large = atoi(v); } /* #327 (gsimage.c) */
+    else if (strcmp(line, "freeclean") == 0) { extern int kh1_gsmem_freeclean; kh1_gsmem_freeclean = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "notesame") == 0) { extern int kh1_gsmem_notesame; kh1_gsmem_notesame = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "srcrect") == 0) { extern int kh1_gsmem_srcrect; kh1_gsmem_srcrect = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */
@@ -576,8 +581,9 @@ void kh1_keys_gs_log_window(int part) {
             extern int kh1_gsmem_notesame;
             extern u32 kh1_gsmem_notesame_n;
             static u32 n0;
+            extern int kh1_gsmem_freeclean;
             vlog("kh1-vita: notesame=%d: %u pages kept their version in the frame copy (moved by bindings alone, noted as "
-                 "before)\n", kh1_gsmem_notesame, kh1_gsmem_notesame_n - n0);
+                 "before); freeclean=%d\n", kh1_gsmem_notesame, kh1_gsmem_notesame_n - n0, kh1_gsmem_freeclean);
             n0 = kh1_gsmem_notesame_n;
         }
         { /* 2026-11-14 (gsqueue.c qwake) */
