@@ -6,3 +6,4 @@
 {"date": "2026-12-01", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "planned fixed-frame pairs, not completed", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#321"}
 {"date": "2026-12-11", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "no draw-path change was made (it would apply to a later re-scoped attempt: fixed-frame picture check against the off switch)", "outcome": "irrelevant", "phase": 7, "port": "kh1-vita", "ref": "#326"}
 {"date": "2026-12-11", "id": "gs-clut-readback-honours-cbp-block-offset", "note": "each entry read at its own word in the block CBP's layout puts it in (kh1_gsmem_addr then blk_of); compared with GS memory's read in check mode.", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#327"}
+{"date": "2026-12-12", "id": "ps2-scratchpad-word-leaks-into-gs-state", "outcome": "irrelevant", "phase": 7, "port": "kh1-vita", "ref": "#362"}

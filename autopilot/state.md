@@ -21,7 +21,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/gsregs.c",
         "tests/host/natmap_test.c"
       ],
-      "agent": "a7d0e542704584543"
+      "agent": "a7d0e542704584543",
+      "reported": true
     }
   ],
   "last_good": "f7c56aa6fb1670f129ed084b9bb7b9bfe2daf65d",
@@ -995,3 +996,4 @@ continue.
 - 2026-12-11T23:57Z vita 7+8: #327 gate PASS into batch/86 (#379 #348 #378 #327); every other workable issue is held on batch 86's files, so batch 86 testing now (runs/batch-86.log). #327's batch check: watchdog line clutnostore=1/ldsrc=1 vs clutnostore=0 ldsrc=0, and check modes clutnostore=2 texsrc=2 clutsrc=2. #362 still working, goes to batch 87
 - 2026-12-12T00:00Z vita 7+8: batch 86 build failed twice before compiling: vitaGL left unbuilt by another session (make deps fixed it), then the batch's decomp/ (re-checked-out 18:38) lacked SLPS_251.98 and LIBSSL.IRX: hard-linked MAIN's retail copies (sha 1993a4da). Rerunning; failed runs set aside as batch-86-fail1/-fail2
 - 2026-12-12T00:01Z vita 7+8: batch 86's third build failed on a missing disc image: the batch worktree re-created 18:38 lacks out/en.iso and out/gen (out -> build/work). Linked en.iso and cloned out/gen from MAIN (both ignored); rerunning, failed run set aside as batch-86-fail3. Follow-up: add en.iso/gen and decomp's SLPS/IRX to config.worktree_setup for the batch worktree
+- 2026-12-12T00:05Z vita 7+8: #362 reported incomplete: natfarback fix committed (7f390047) but it needs kh1_vu1_map23_back_xyz in host/port/vu1.c (outside Files); the worker's vu1.c edits were refused twice by the permission check, so the patch (runs/issue-362-1/vu1-map23-back-xyz.patch) is not applied: held for the owner, no attempt counted, worktree kept
