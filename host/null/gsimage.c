@@ -105,6 +105,10 @@ static u32 psm_size(u32 psm) {
  * uploads are stored as before and checked as bindings (pipes.c's texsrc check) */
 int kh1_gs_ldsrc = 1;
 u32 kh1_gs_ld_src, kh1_gs_ld_drops;
+/* #327 attempt 2 (config ldsrcsmall=, host KH1_HOST_LDSRCSMALL): 1 ldgen's small loads bound with ldsrc as the large
+ * ones are; 0 only the large ones bound (the small stored, as before #327) */
+int kh1_gs_ldsrc_small = 1;
+int kh1_gs_ldsrc_large = 1; /* (config ldsrclarge=: 0 the large loads stored, the small as ldsrcsmall says) */
 /* #327: the uploads (large, small, through the ring) whose bytes were stored into GS memory, and their bytes: what
  * ldsrc takes away (bound, or the same bytes again, store nothing) */
 u32 kh1_gs_ld_stores, kh1_gs_ld_store_bytes;
@@ -454,7 +458,8 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         t[k].h = h;
         t[k].bytes = a[5];
         t[k].keyed = 1;
-        t[k].own = kh1_gs_ldsrc && kh1_gsmem_texsrc; /* (replaced by a new buffer, never overwritten; #327: small too) */
+        t[k].own = kh1_gs_ldsrc && kh1_gsmem_texsrc && (small ? kh1_gs_ldsrc_small : kh1_gs_ldsrc_large); /* (replaced by a new buffer, never
+                                                                                     * overwritten; #327: small too) */
         memcpy(t[k].copy, src, a[5]);
         t[k].gen = ++big_gen;
         t[k].tok = 0;

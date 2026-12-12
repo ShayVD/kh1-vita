@@ -520,6 +520,8 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "ldsmall") == 0) { extern int kh1_gs_ldsmall; kh1_gs_ldsmall = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "texmulti") == 0) { extern int kh1_gsmem_texmulti; kh1_gsmem_texmulti = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
+    else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_ldsrc_small; kh1_gs_ldsrc_small = atoi(v); } /* #327 (gsimage.c) */
+    else if (strcmp(line, "ldsrclarge") == 0) { extern int kh1_gs_ldsrc_large; kh1_gs_ldsrc_large = atoi(v); } /* #327 (gsimage.c) */
     else if (strcmp(line, "ldalias") == 0) { extern int kh1_gsmem_ldalias; kh1_gsmem_ldalias = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "srcrect") == 0) { extern int kh1_gsmem_srcrect; kh1_gsmem_srcrect = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */

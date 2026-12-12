@@ -2603,6 +2603,10 @@ int main(int argc, char **argv) {
             extern int kh1_gsmem_clutsrc;
             kh1_gsmem_clutsrc = atoi(getenv("KH1_HOST_CLUTSRC"));
         }
+        if (getenv("KH1_HOST_LDSRCSMALL")) { /* #327: config ldsrcsmall= (gsimage.c) */
+            extern int kh1_gs_ldsrc_small;
+            kh1_gs_ldsrc_small = atoi(getenv("KH1_HOST_LDSRCSMALL"));
+        }
         if (getenv("KH1_HOST_LDALIAS")) { /* #327: config ldalias= (gsmem.c) */
             extern int kh1_gsmem_ldalias;
             kh1_gsmem_ldalias = atoi(getenv("KH1_HOST_LDALIAS"));
