@@ -599,7 +599,9 @@ u32 kh1_shader_frag_cg(const KH1ShaderKey *k, char *buf, u32 cap) {
  * Modes 6 and 7 split mode 3's drop into its terms (1: the term drops the quad): mode 6 r the cull (row 9.z x the
  * winding test), g the inner guard band (a28), b the outer (a29); mode 7 r the z band (a27), g any corner's s.z not
  * below 1e30 in size (inf or NaN included), b the same for s.x, s.y.  Mode 8: r the corner's P.x, P.y below 1e30
- * in size, g its w select g exactly 1 (P.w > 0), b P.xy / P.w divided directly below 1e30 in size */
+ * in size, g its w select g exactly 1 (P.w > 0), b P.xy / P.w divided directly below 1e30 in size.  Mode 9 is the
+ * real shader with its w selects g0 .. g3 as saturate(P.w x 1e30) instead of P.w > 0 ? 1 : 0 (no comparison: a w
+ * at most 1e-30 above 0 is the only one that differs) */
 u32 kh1_shader_vert_ppp_dbg(u32 mode, char *buf, u32 cap);
 u32 kh1_shader_vert_ppp_dbg(u32 mode, char *buf, u32 cap) {
     Gen g;
@@ -607,16 +609,22 @@ u32 kh1_shader_vert_ppp_dbg(u32 mode, char *buf, u32 cap) {
     g.cap = cap;
     g.n = g.over = 0;
     if (cap) buf[0] = 0;
-    if (mode == 5) { /* the real text, its position line's "z, 1.0) * w;" made "0.99, 1.0);" */
-        static const char from[] = " z, 1.0) * w;\n", to[] = " 0.99, 1.0);\n";
-        u32 n = kh1_shader_vert_cg(KH1_VERT_PPP, buf, cap), lf = sizeof from - 1, lt = sizeof to - 1, i, j;
+    if (mode == 5 || mode == 9) { /* the real text with one line changed */
+        static const char f5[] = " z, 1.0) * w;\n", t5[] = " 0.99, 1.0);\n",
+            f9[] = "    float g0 = P0.w > 0.0 ? 1.0 : 0.0, g1 = P1.w > 0.0 ? 1.0 : 0.0, g2 = P2.w > 0.0 ? 1.0 : 0.0, g3 = P3.w > 0.0 ? 1.0 : 0.0;\n",
+            t9[] = "    float g0 = saturate(P0.w * 1e30), g1 = saturate(P1.w * 1e30), g2 = saturate(P2.w * 1e30), g3 = saturate(P3.w * 1e30);\n";
+        const char *from = mode == 5 ? f5 : f9, *to = mode == 5 ? t5 : t9;
+        u32 n = kh1_shader_vert_cg(KH1_VERT_PPP, buf, cap), lf = mode == 5 ? sizeof f5 - 1 : sizeof f9 - 1,
+            lt = mode == 5 ? sizeof t5 - 1 : sizeof t9 - 1, i, j;
+        if (!n || n + lt + 1 > cap + lf) return 0;
         for (i = 0; i + lf <= n; i++) {
             for (j = 0; j < lf && buf[i + j] == from[j]; j++)
                 ;
             if (j < lf) continue;
+            if (lt <= lf) for (j = i + lf; j <= n; j++) buf[j - (lf - lt)] = buf[j]; /* (the rest and its 0 moved) */
+            else for (j = n + 1; j-- > i + lf;) buf[j + (lt - lf)] = buf[j];
             for (j = 0; j < lt; j++) buf[i + j] = to[j];
-            for (j = i + lf; j <= n; j++) buf[j - (lf - lt)] = buf[j]; /* (the rest and its 0 moved up) */
-            return n - (lf - lt);
+            return n - lf + lt;
         }
         return 0;
     }
