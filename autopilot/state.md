@@ -44,18 +44,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     },
     {
-      "issue": 294,
-      "branch": "feat/294-vita3k-find-why-kh1-vert-ppp-draws-never",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-294",
-      "started_at": "2026-12-12T02:48:20Z",
+      "issue": 296,
+      "branch": "feat/296-srcsig-2-update-main-c-s-default-text",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-296",
+      "started_at": "2026-12-12T05:28:28Z",
       "last_commit_at": null,
       "files": [
-        "host/port/shadergen.c",
         "host/vita/main.c",
-        "host/vita/vitagl.c",
-        "docs/native-b3870.md"
+        "docs/gs-ops-wait.md"
       ],
-      "agent": "a80331289b216e298"
+      "agent": "a56fc5afd0c163183"
     }
   ],
   "last_good": "1f29a53d24507ac2c266fa9d2c0b9acd50b9bbb8",
@@ -712,10 +710,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/87",
     "base": "a468ffd46ec77e01ddf10153c86f8f834fd7208d",
     "issues": [
-      345
+      345,
+      294
     ],
     "merges": [
-      "afd2f2e8cdee770b423e68bb691b6df3a339c153"
+      "afd2f2e8cdee770b423e68bb691b6df3a339c153",
+      "ce1865657cdb7953def379e15ce83c9820ecf193"
     ],
     "step": "open"
   },
@@ -1053,3 +1053,4 @@ continue.
 - 2026-12-12T03:37Z vita 7+8: hardware session due: built develop 0.8.299 in MAIN (source as of a468ffd4, batch 86 included), plan runtime/hw-0.8.299/CHECKLIST.md (9 runs, ~225 min max, #317 #318 #321 #345; script SHA-1 fe7dd0ed4253). Asked the owner; nothing ran
 - 2026-12-12T05:08Z vita 7+8: #327 attempt 2 reported done: freeclean fixes attempt 1's gsreads rise (a given-up buffer dirtied page 0); Vita3K tt gpu.gsreads 27.19 -> 10.63, gs.snap.pages 12.59 -> 0.86, check modes 0 differ. ('within 2%' in the brief meant not worse; lower is fine.) Gating
 - 2026-12-12T05:08Z vita 7+8: #327 attempt 2 gate FAIL refused (the report names a refused temporary vitagl.c log edit, reverted; branch diff is only its 6 Files). Held for the owner, not merged; worktree kept
+- 2026-12-12T05:28Z vita 7+8: #294 reported done (Vita3K loses VDP.gtzero's destination; port shader unchanged) and gate PASS into batch/87 (#345 #294); #294's Files narrowed to what it changed (main.c dropped). Dispatched #296 (srcsig text; keys_gs.c comment as a patch since #327 holds that file). Pool: #296 working; #327 and #362 held for the owner
