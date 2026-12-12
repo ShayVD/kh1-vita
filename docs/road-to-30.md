@@ -40,7 +40,7 @@ pictures/s; a thread's share a picture is its ms a window over the pictures in t
 
 | scene (route, frames) | pictures/s: 0.8.282 (0.8.274, 0.8.261) | worst window | ms a picture | game / GS worker / GPU, ms a window | the same a picture | what holds it under 30 |
 | --- | --- | --- | --- | --- | --- | --- |
-| tt arrival event (`tt_vita.txt goto=3,0,0 skipscenes=1`, 3,600-5,700) | 26.7 (26.7, 26.7) (R282, R274, R261) | 8.5 | 37.5 | 1,099 / 756 / 1,270 (R282) | 20.6 / 14.2 / 23.8 | no thread full: the game waits 398 ms a window for the GS worker, the GPU thread 310 for the GPU, and the range holds load windows (worst 8.5) (L282 `split:`, `gpu:`) |
+| tt arrival event (`tt_vita.txt goto=3,0,0 skipscenes=1`, 3,600-5,700) | 26.7 (26.7, 26.7) (R282, R274, R261) | 8.5 | 37.5 | 1,099 / 756 / 1,270 (R282) | 20.6 / 14.2 / 23.8 | no thread full: the game waits 398 ms a window for the GS worker, the GPU thread 310 for the GPU, and the range's worst windows (14.5 and 8.5) are snapshot remakes, not loads: see "The tt arrival event's two slow windows" below (L282 `split:`, `gpu:`) |
 | tt walk (the same route, 6,000-6,900) | 30.0 (29.9, 30.0) | 29.4 | 33.3 | 1,131 / 872 / 1,344 | 18.9 / 14.5 / 22.4 | at the cap: the game waits 785 ms a window for the vblank (L282 `split:`) |
 | dj fight (`dj_fight_vita.txt goto=5,2,6`, 3,000-4,500) | 28.8 (28.5, 29.0) | 25.9 | 34.7 | 763 / 844 / 1,072 | 13.2 / 14.7 / 18.6 | waits: the game for the GS worker 518 ms a window, the GPU thread for the GPU 427 (L282) |
 | di3 cutscene (`di3_scene_vita.txt goto=1,3,10`, 2,900-7,500) | 29.2 (28.1, 28.4) | 13.5 | 34.2 | 1,364 / 886 / 1,203 | 23.4 / 15.2 / 20.6 | not split further: its worst windows (13.5) are stalls; the game thread's own code is 1,198 ms of the `split:` line (L282) |
@@ -61,6 +61,56 @@ What the table says for phase 7:
    other goal (section 5).
 3. **The old stretches below** (frames ranges of `tt_vita.txt` without `goto=`, the island's busier view, `distart=1`)
    are not on the console routes any more; their figures are from 0.6.x-0.8.220 and are kept as history.
+
+### The tt arrival event's two slow windows (#345, 2026-12-12)
+
+In every console run of the tt route up to 0.8.292, the arrival event has two slow windows, 14.5 and 8.5 pictures/s,
+with no thread full. In `runtime/hw-0.8.284/tt/kh1.log` they are the windows that end at 85,795 and 87,800 ms
+(frames 4,591-4,688, shown count 3,593-3,639). In those windows the game thread is 49 and 32 % busy, the GS worker 33
+and 20 %, and the GPU thread 70 and 60 %. The cause is **the one target snapshot being made again at every scene
+break**. A wait for the GPU follows from it, and the wait passes back to every thread (L284 = that log):
+
+| figure in the window (L284) | 83,790 (normal, 61 shown) | 85,795 (29 shown) | 87,800 (17 shown) | 89,805 (52 shown) |
+| --- | --- | --- | --- | --- |
+| target snapshots by a scene break (`gpu ops`) | 0 | 18 | 34 | 55 |
+| `gpu waits ... for uploads into targets` | 0 (0) | 203 ms (19) | 363 ms (33) | 89 ms (8) |
+| `uploads into targets: ... waits for one scene` | 0 | 0 | 0 | 0 |
+| GPU thread's `texture` op | 70 ms (9,722) | 634 ms (5,088) | 1,129 ms (3,264) | 329 ms (9,297) |
+| GS worker's frame op waiting for the GPU thread | 0 ms | 679 ms | 1,517 ms | 591 ms |
+| the game waiting for the GS worker | 0 ms (0) | 597 ms (13) | 1,317 ms (17) | 476 ms (13) |
+| `port's GPU memory: targets` | 4,320 KiB (7) | 4,512 (8 and the snapshot) | 3,748 (8) | 3,748 (8) |
+
+- In the event, an effect samples the target it is drawn into: the `SET_TEXTURE` with `src` set to the current
+  target, `snapgpu=2`, so `snapshot_gpu`. In the slow windows it samples targets of two sizes, about two scene
+  breaks a picture (34 in the 17-picture window).
+- Before `snapsize` there was one snapshot target, and `target_make` keeps a target only at the same size. So nearly
+  every scene break made it again (`docs/target-snapshots.md`): `finish_at(1)` (a `glFinish`: ~11 ms each here,
+  363 ms over 33 **(arith.)**), a new texture, framebuffer and GXM render target, and ~1 MiB cleared in uncached
+  memory. These are all inside the `texture` op, which takes 66 ms a picture in the 8.5 window **(arith.)**.
+- The `uploads into targets` wait counter is index 1 of `finish_at` / `wait_scene`, which `target_make` and the
+  pending-upload flush share. In these windows the flush's own scene waits are 0 (`waits for one scene`), so all 33
+  are remakes. The targets figure changes size from window to window, as remakes do.
+- It is not a disc read or a load. The windows have 2 and 0 disc reads (8 KiB in 17 ms, `cdasync` on the read
+  thread), 2 and 0 texture-cache decodes, and one 1 MiB loose texture converted once. The 0.8.282 table's "load windows" was
+  wrong.
+- It repeats: 0.8.284 `tt` and `tt-bowe2`, and 0.8.292 `tt`, `tt-314`, `tt-324`, `tt-325`, `tt-325-a` and `tt-329`
+  all show the pair, with 16-22 and 32-34 scene breaks against 17-22 and 31-33 remake waits.
+
+**Already fixed on develop: `snapsize=1`** (default on since 29d890b5, 2026-12-06, after the last tt console run;
+`snapsize=0` keeps the one snapshot as before). It keeps one snapshot per source size (up to 4). The Vita3K tt route,
+whose counts can be read but whose times cannot:
+
+| Vita3K tt, the event's windows | scene breaks | snapshots made again | `uploads into targets` waits | `texture` op |
+| --- | --- | --- | --- | --- |
+| batch 72 (before `snapsize`, frames 4,434-4,675) | 66 + 60 | (not counted) | 60 | 485 ms (10,707) |
+| batch 86 (develop, frames 4,482-4,728) | 1 + 91 + 58 | 0 | 2 (the two sizes' first making) | 58 ms (11,712) |
+
+**What a console run of develop should show** (the tt route, the same frames): `0 made again at another size` in
+those windows' `gpu ops` lines; `gpu waits ... for uploads into targets` at ~0 after the first two; the `texture` op
+back near the 70-330 ms of the windows around it; and no window below ~45 pictures/s there. The scene breaks remain
+(each is a tile store and reload on the GPU). 0.8.284's window at 89,805 (55 breaks, 8 remakes) ran 52 pictures, so
+the breaks alone should not hold the event under 30. Nothing more is fixable from `host/vita/main.c`: the snapshot
+code is in `host/vita/vitagl.c`. Pictures/s are not judged from Vita3K, so this needs the owner's console run.
 
 ### The stretches of 2026-11-15 (history)
 
