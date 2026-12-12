@@ -52,7 +52,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "docs/road-to-30.md"
       ],
-      "agent": "a2dcbbda1e73c65a3"
+      "agent": "a2dcbbda1e73c65a3",
+      "reported": true
     }
   ],
   "last_good": "1f29a53d24507ac2c266fa9d2c0b9acd50b9bbb8",
@@ -481,6 +482,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         ],
         "b": [
           "gspktrec=0"
+        ],
+        "a": []
+      }
+    },
+    {
+      "issue": 345,
+      "title": "snapsize=1: one snapshot target per size, no remakes at scene breaks (tt arrival event hitch)",
+      "expected": "tt event frames 4,500-4,800: 0 made again at another size, uploads-into-targets waits near 0, GPU texture op ~70-330 ms, no window under ~45 pictures/s",
+      "needs": "hardware",
+      "status": "queued",
+      "target": "vita",
+      "ab": "tt: snapsize=1 (default) vs snapsize=0; read the gpu ops remake count, gpu waits for uploads into targets, texture op ms and pictures/s in the two windows",
+      "hw": {
+        "routes": [
+          "tt"
+        ],
+        "b": [
+          "snapsize=0"
         ],
         "a": []
       }
@@ -1015,3 +1034,4 @@ continue.
 - 2026-12-12T02:21Z vita 7+8: batch 86 rerun (66a9151f, #379 #348 #378): 10 routes rc=0; perf FAIL only on dj-bamboo-thicket-fight gpu.gsreads 1.493 -> 1.573 (+5.4%); that counter has moved 2.100/1.973/1.493 across earlier runs, so rerunning dj on the same VPK for its spread (runs/batch-86-dj-r2.log)
 - 2026-12-12T02:24Z vita 7+8: batch 86 PASS: dj gpu.gsreads +5.4% is noise (dj-r2 on the same VPK differs 2.9%, +2.3% over batch-85; the counter moved 2.100/1.973/1.493 on earlier builds). Merged 1f29a53d, closed #379 #348 #378, baseline = batch-86. Adding gpu.gsreads to dj's perf ignore list was refused by the permission check: left for the owner. #327 back in the pool (attempt 1 failed), #362 waits for the owner on its vu1.c patch
 - 2026-12-12T02:26Z vita 7+8: dispatched #327 attempt 2 (branch -2 = develop + attempt 1, via a revert of batch 86's revert; task: remove tt's added gsreads) and #345 (tt arrival hitch, kb notes added). Pool: #327 #345 working, #362 held for the owner. Everything else waits on their files
+- 2026-12-12T02:43Z vita 7+8: #345 reported done (note only: the tt arrival windows were single-snapshot remakes, fixed on develop by snapsize=1 29d890b5); gating. Queued hw A/B #345 snapsize (4 of 10: hardware session due); building a numbered develop VPK in MAIN for hw-plan (runs/hw-vpk-build.log)
