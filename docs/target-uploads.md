@@ -98,38 +98,45 @@ stride read before it was set (an argument-order bug that only x86 gcc showed, a
 clutnostore block (in the patch) checks the check mode finds 0 differences and that fewer blocks are stored than
 with the switch off. `tests/host/gsimage_test.c` runs its ldgen and ldsrc sections with the new default.
 
-### Attempt 2: uploads that overwrite each other (`ldalias=`, `srcrect=`, 2026-12-12)
+### Attempt 2: uploads that overwrite each other (`notesame=`, `srcrect=`, 2026-12-12)
 
 Batch 86 measured attempt 1 on Vita3K's tt route: `gs.snap.pages` fell 12.5 -> 1.0 a frame, but `gpu.gsreads` rose
-27 -> 131 a frame in the first district event (frames 3600-5700); `clutnostore=0 ldsrc=0` put it back. The watchdog's
-`gsreadsrc=` line showed where: the GPU thread's loose textures read ~61,000 blocks a window (0 before), and the
-`loose textures:` line said ~60 of them a window were read back equal to their GPU copy (`loosesame`), 256 KiB each.
-So a 256 x 256 CT32 texture's stamp (the frame copy's page versions) moved every frame while its texels did not.
+27 -> 131 a frame in the first district event (frames 3600-5700); `clutnostore=0 ldsrc=0` put it back, and `ldsrc=0`
+alone does too (and loses the `snap.pages` gain: it is ldsrc's). The watchdog's `gsreadsrc=` line showed where: the
+GPU thread's loose textures read ~61,000 blocks a window (0 before), and the `loose textures:` line said ~60 of them a
+window were read back equal to their GPU copy (`loosesame`), 256 KiB each. So a 256 x 256 CT32 texture's stamp in the
+frame copy (`kh1_gsmem_snap_tex_ver`: the take that last changed each page, `snap_ver`) moved every frame while its
+texels did not.
 
-A temporary log of every kept-copy upload that was bound anew (not a repeat), and why the earlier binding of its
-rectangle was not taken again, found the cause. Each frame of the event the game sends a CT32 256 x 256 image at
-0x3600 (262,144 bytes, a large load) and then about twenty T8 images (1-48 KiB, ldgen's small loads) into the same
-blocks, 0x3600-0x39FF, the same bytes every frame. Stored, as before #327, the same bits leave the pages' versions as
-they were (a store compares). Bound, each upload overwrites the other uploads' waiting blocks, so `sb_valid` fails for
-every one of them at its next upload (307 of 400 sampled new bindings), each is bound anew, and binding moves the
-version of every block it covers. The loose texture at 0x3600 then reads all 1,024 blocks from the frame copy each
-frame. A smaller share (43 of 400) were uploads into several rectangles of one base in turn: the repeat test looked
-only at the base's newest binding (`sb_h`).
+A temporary log of every kept-copy upload bound anew (not a repeat), with the reason its rectangle's earlier binding
+was not taken again, found the cause. Each frame of the event the game sends a CT32 256 x 256 image at 0x3600 (262,144
+bytes, a large load) and then about twenty T8 images (1-48 KiB, ldgen's small loads) into the same blocks,
+0x3600-0x39FF, the same bytes from the same kept copies every frame. Bound, each upload overwrites the others' waiting
+blocks, so `sb_valid` fails for each at its next upload (307 of 400 sampled new bindings), each is bound anew, and a
+binding moves its pages' `page_seq`. The take moved a page's `snap_ver` whenever its `page_seq` had moved, although
+every block of it was noted at the same place in the same source as at the take before. Before #327 these uploads were
+compared on the game thread and nothing was stored. A smaller share (43 of 400) were uploads into several rectangles of
+one base in turn: the repeat test looked only at the base's newest binding (`sb_h`).
 
-- **`ldalias=1`** (default; `0` off; host `KH1_HOST_LDALIAS`). `sb_bind` notes when a kept-copy upload (a nonzero
-  `kh1_gsmem_src_tag`) overwrites blocks waiting in another kept-copy binding of another rectangle, and marks both
-  rectangles (`sb_al`, by the rectangle's hash, with the worker's frame). For `LDALIAS_AGE` (300) worker frames a
-  marked rectangle's uploads are not bound: `kh1_gsmem_image_src` returns 0 and `load_image` compares and stores them
-  as before #327. After that they are tried as bindings again, which costs one frame of new bindings if the overlap
-  is still there. Renderer B's uploads (tag 0) are not affected. Counters: `kh1_gsmem_ldalias_marks`,
-  `kh1_gsmem_ldalias_stored` (the watchdog's and kh1-host's `ldalias=` line).
+- **`notesame=1`** (default; `0` off; host `KH1_HOST_NOTESAME`). `pg_bseq[k][p]` is `page_seq` as the take into copy
+  k left it, moved on by `sb_bind` alone (a binding that finds it equal to `page_seq` moves both). At the take, a page
+  whose `page_seq` moved only that way, each waiting block noted again with the same source address, row stride and
+  PSM, keeps its `snap_ver`: the copy's bytes there are the ones the readers saw. Any other write into the page (a
+  store, a draw's mark, a kept block) moves `page_seq` without `pg_bseq` and the version moves as before; a stored page
+  is copied as before. Counter: `kh1_gsmem_notesame_n` (the watchdog's and kh1-host's `notesame=` line).
 - **`srcrect=1`** (default; `0` off; host `KH1_HOST_SRCRECT`). The repeat test also tries the rectangle's own newest
-  binding (`sb_hr`, by the whole rectangle) when the base's newest is another rectangle's. Counter:
+  binding (`sb_hr`, by the whole rectangle) when the base's newest is another rectangle's, while every block of it
+  still waits (a binding whose blocks were stored is bound again as before, which texmulti's keys need). Counter:
   `kh1_gsmem_srcrect_repeats`.
+- **`ldsrcsmall=1`, `ldsrclarge=1`** (defaults; host `KH1_HOST_LDSRCSMALL`, `KH1_HOST_LDSRCLARGE`): with `ldsrc=1`, 0
+  stores ldgen's small loads, or the large loads, as before #327 (the A/B for each half of ldsrc).
+- Tried and dropped: storing kept-copy uploads that overlap another's rectangle (`ldalias`, marked for 300 frames).
+  The stores touched the pages, so `snap_ver` moved anyway (`gpu.gsreads` 132 a frame) and `gs.snap.pages` went back
+  to 12.4.
 - `tests/host/gsfast_test.c`: `srcrect_test` (two halves of one base in turn: the second round binds nothing and the
-  texture's version stays; 0 binds the first half again) and `ldalias_test` (a CT32 64 x 64 and a T8 128 x 64 over its
-  first page, both kept-copy uploads, every round: with 1 the later rounds are stored (or repeats) and the version stays, with 0
-  both are bound every round and the version moves; GS memory reads the same either way).
+  texture's version stays; 0 binds both again) and `notesame_test` (a CT32 64 x 64 and a T8 128 x 64 over its first
+  page, both kept-copy uploads, every frame with a take: both bound anew each frame, the copy's version stays with 1
+  and moves every frame with 0, the copy reads the same). `gsfast_test rect` runs just these two.
 
 The measurements are in the issue's report.
 

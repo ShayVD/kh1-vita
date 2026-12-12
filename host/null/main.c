@@ -1184,11 +1184,11 @@ static void host_clock_report(void) {
                     printf("kh1-host: srcrect=%d: %u uploads found their rectangle's binding again (not the base's "
                            "newest), nothing bound\n", kh1_gsmem_srcrect, kh1_gsmem_srcrect_repeats);
                     {
-                        extern int kh1_gsmem_ldalias;
-                        extern u32 kh1_gsmem_ldalias_marks, kh1_gsmem_ldalias_stored;
-                        printf("kh1-host: ldalias=%d: %u kept-copy rectangles marked as over another's blocks, %u of their "
-                               "uploads stored, not bound\n", kh1_gsmem_ldalias, kh1_gsmem_ldalias_marks,
-                               kh1_gsmem_ldalias_stored);
+                        extern int kh1_gsmem_notesame, kh1_gs_ldsrc_small, kh1_gs_ldsrc_large;
+                        extern u32 kh1_gsmem_notesame_n;
+                        printf("kh1-host: notesame=%d: %u pages kept their version in the frame copy (moved by bindings "
+                               "alone, noted as before); ldsrcsmall=%d ldsrclarge=%d\n", kh1_gsmem_notesame,
+                               kh1_gsmem_notesame_n, kh1_gs_ldsrc_small, kh1_gs_ldsrc_large);
                     }
                 }
             }
@@ -2603,13 +2603,17 @@ int main(int argc, char **argv) {
             extern int kh1_gsmem_clutsrc;
             kh1_gsmem_clutsrc = atoi(getenv("KH1_HOST_CLUTSRC"));
         }
+        if (getenv("KH1_HOST_NOTESAME")) { /* #327: config notesame= (gsmem.c) */
+            extern int kh1_gsmem_notesame;
+            kh1_gsmem_notesame = atoi(getenv("KH1_HOST_NOTESAME"));
+        }
+        if (getenv("KH1_HOST_LDSRCLARGE")) { /* #327: config ldsrclarge= (gsimage.c) */
+            extern int kh1_gs_ldsrc_large;
+            kh1_gs_ldsrc_large = atoi(getenv("KH1_HOST_LDSRCLARGE"));
+        }
         if (getenv("KH1_HOST_LDSRCSMALL")) { /* #327: config ldsrcsmall= (gsimage.c) */
             extern int kh1_gs_ldsrc_small;
             kh1_gs_ldsrc_small = atoi(getenv("KH1_HOST_LDSRCSMALL"));
-        }
-        if (getenv("KH1_HOST_LDALIAS")) { /* #327: config ldalias= (gsmem.c) */
-            extern int kh1_gsmem_ldalias;
-            kh1_gsmem_ldalias = atoi(getenv("KH1_HOST_LDALIAS"));
         }
         if (getenv("KH1_HOST_SRCRECT")) { /* #327: config srcrect= (gsmem.c) */
             extern int kh1_gsmem_srcrect;

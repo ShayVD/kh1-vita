@@ -836,20 +836,22 @@ static void srcrect_test(void) {
     kh1_gsmem_srcrect = 1;
 }
 
-/* #327 (gsmem.c ldalias): two kept-copy uploads (a nonzero kh1_gsmem_src_tag, as gsimage.c's ldsrc binds them) into
- * the same blocks every round, the same bytes, the same bits where they meet: a CT32 64 x 64 and a T8 128 x 64 over
- * its first page (Traverse Town's event: a CT32 256 x 256 and T8 images over it).  With ldalias=1 the first round
- * marks both and later rounds store them (or find a binding still valid: a repeat): the CT32 texture's version stays.
- * ldalias=0 binds both every round and the version moves.  GS memory reads the same either way */
-static void ldalias_test(void) {
-    extern int kh1_gsmem_ldalias;
-    extern u32 kh1_gsmem_ldalias_marks, kh1_gsmem_ldalias_stored, kh1_gsmem_src_tag;
+/* #327 (gsmem.c notesame): two kept-copy uploads (a nonzero kh1_gsmem_src_tag, as gsimage.c's ldsrc binds them) into
+ * the same blocks every frame, the same bytes from the same sources: a CT32 64 x 64 and a T8 128 x 64 over its first
+ * page (Traverse Town's event: a CT32 256 x 256 and T8 images over it), a frame copy after each frame.  Each binds anew
+ * every frame (the other overwrote its blocks), but the take notes every block where it noted it the frame before:
+ * with notesame=1 the CT32 texture's version in the copy (kh1_gsmem_snap_tex_ver, the loose textures' stamp) stays;
+ * notesame=0 moves it every frame.  The copy reads the same either way */
+static void notesame_test(void) {
+    extern int kh1_gsmem_notesame;
+    extern u32 kh1_gsmem_notesame_n, kh1_gsmem_src_tag;
     static u32 got[2][64 * 64];
     const u32 bp = 0x1000, lo = bp | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30, hi = 6u >> 2;
     u32 n, on;
+    int sm = kh1_gsmem_texsrc, sn = kh1_gsmem_snapsrc;
     for (on = 0; on < 2; on++) {
-        u32 m0, s0, b0, v0, r, rp0;
-        kh1_gsmem_ldalias = (int)(1 - on);
+        u32 b0, n0, v0, r, moved = 0;
+        kh1_gsmem_notesame = (int)(1 - on);
         kh1_gsmem_texsrc = 1;
         kh1_gsmem_snapsrc = 1;
         kh1_gsmem_reset();
@@ -857,38 +859,36 @@ static void ldalias_test(void) {
         kh1_gsmem_fast(1);
         for (n = 0; n < 64 * 64 * 4; n++) sp_pool[0][n] = (u8)(n * 7 + 3);
         for (n = 0; n < 128 * 64; n++) sp_pool[1][n] = (u8)(n * 13 + 1);
-#define ROUND() (kh1_gsmem_src_tag = 11, up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[0], 64 * 64 * 4), \
-                 kh1_gsmem_src_tag = 12, up_m(KH1_PSMT8, bp, 2, 0, 0, 128, 64, sp_pool[1], 128 * 64), kh1_gsmem_src_tag = 0)
-        m0 = kh1_gsmem_ldalias_marks;
-        ROUND();
-        /* (the CT32 image made what the blocks then hold, T8 page and all: in the game it carries the same bits as the
-         * T8 images it lies under, so a store of either changes nothing) */
-        kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, got[on], 64);
-        memcpy(sp_pool[0], got[on], 64 * 64 * 4);
-        ROUND();
-        s0 = kh1_gsmem_ldalias_stored;
+#define FRAME() (kh1_gsmem_src_tag = 11, up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[0], 64 * 64 * 4), \
+                 kh1_gsmem_src_tag = 12, up_m(KH1_PSMT8, bp, 2, 0, 0, 128, 64, sp_pool[1], 128 * 64), \
+                 kh1_gsmem_src_tag = 0, kh1_gsmem_snap_take())
+        FRAME();
+        (void)kh1_gsmem_snap_tex_ver(lo, hi); /* (a reader of these pages) */
+        FRAME();
+        v0 = kh1_gsmem_snap_tex_ver(lo, hi);
         b0 = kh1_gsmem_src_binds;
-        rp0 = kh1_gsmem_src_repeats;
-        v0 = kh1_gsmem_tex_ver(lo, hi);
-        for (r = 0; r < 3; r++) ROUND();
-        if (!on) {
-            CHECK("ldalias: the overlapping rectangles marked", kh1_gsmem_ldalias_marks >= m0 + 2);
-            /* (a binding whose blocks a store left with the same bits stays valid: its upload a repeat, nothing bound) */
-            CHECK("ldalias: later rounds stored or repeats, none bound", kh1_gsmem_ldalias_stored > s0 &&
-                  kh1_gsmem_ldalias_stored - s0 + kh1_gsmem_src_repeats - rp0 == 6 && kh1_gsmem_src_binds == b0);
-            CHECK("ldalias: the texture's version stays", kh1_gsmem_tex_ver(lo, hi) == v0);
-        } else {
-            CHECK("ldalias=0: bound every round", kh1_gsmem_src_binds == b0 + 6 && kh1_gsmem_ldalias_marks == m0);
-            CHECK("ldalias=0: the version moves", kh1_gsmem_tex_ver(lo, hi) != v0);
+        n0 = kh1_gsmem_notesame_n;
+        for (r = 0; r < 3; r++) {
+            FRAME();
+            moved += kh1_gsmem_snap_tex_ver(lo, hi) != v0;
+            v0 = kh1_gsmem_snap_tex_ver(lo, hi);
         }
-        printf("gsfast_test: ldalias=%d: 3 rounds: %u stored, %u bound, %u repeats; %u marks\n", kh1_gsmem_ldalias,
-               kh1_gsmem_ldalias_stored - s0, kh1_gsmem_src_binds - b0, kh1_gsmem_src_repeats - rp0,
-               kh1_gsmem_ldalias_marks - m0);
-        kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, got[on], 64);
-#undef ROUND
+        CHECK("notesame: both uploads bound anew every frame", kh1_gsmem_src_binds - b0 == 6);
+        if (!on) {
+            CHECK("notesame: the texture's version in the copy stays", moved == 0);
+            CHECK("notesame: pages kept", kh1_gsmem_notesame_n > n0);
+        } else {
+            CHECK("notesame=0: the version moves every frame", moved == 3 && kh1_gsmem_notesame_n == n0);
+        }
+        printf("gsfast_test: notesame=%d: 3 frames: %u bound, version moved %u times, %u pages kept\n",
+               kh1_gsmem_notesame, kh1_gsmem_src_binds - b0, moved, kh1_gsmem_notesame_n - n0);
+        CHECK("notesame: the copy reads", kh1_gsmem_snap_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, got[on], 64) == 0);
+#undef FRAME
     }
-    CHECK("ldalias: GS memory reads the same either way", memcmp(got[0], got[1], sizeof got[0]) == 0);
-    kh1_gsmem_ldalias = 1;
+    CHECK("notesame: the copy reads the same either way", memcmp(got[0], got[1], sizeof got[0]) == 0);
+    kh1_gsmem_notesame = 1;
+    kh1_gsmem_texsrc = sm;
+    kh1_gsmem_snapsrc = sn;
 }
 
 /* 2026-11-16 (docs/road-to-30.md step 11, docs/gs-ops-wait.md; gsmem.c srcsig): a texture bound to its source again
@@ -952,9 +952,9 @@ int main(int argc, char **argv) {
     u32 sprites = getenv("KH1_SELFTEST_QUICK") && !strcmp(getenv("KH1_SELFTEST_QUICK"), "1") ? 100u : 600u;
     KH1GsMemStats s0, s1;
     static u32 rect[256 * 256];
-    if (argc > 1 && !strcmp(argv[1], "rect")) { /* #327: srcrect and ldalias only */
+    if (argc > 1 && !strcmp(argv[1], "rect")) { /* #327: srcrect and notesame only */
         srcrect_test();
-        ldalias_test();
+        notesame_test();
         printf("gsfast_test: %s (rect: uploads into one base's rectangles in turn, kept copies over each other)\n",
                fails ? "FAIL" : "PASS");
         return fails != 0;
@@ -1336,7 +1336,7 @@ int main(int argc, char **argv) {
     src_test();
     multi_test();
     srcrect_test();
-    ldalias_test();
+    notesame_test();
     /* tex_scan's memo: a write into the texture's pages, or a draw into them, is seen at once */
     kh1_gsmem_reset();
     {

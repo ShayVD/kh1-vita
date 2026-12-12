@@ -312,7 +312,13 @@
  *                             only when it is the newest binding at its base (as before); 1, the default: or its own
  *                             rectangle's newest binding (ldsrc's small loads fill several rectangles of one base in
  *                             turn: Traverse Town's event texture read back whole from the frame copy every few frames)
- *       ldalias=0             #327: a kept-copy upload (ldsrc) over another kept-copy upload's blocks is bound as any
+ *       notesame=0            #327: a page of the frame copy whose page_seq moved since the last take takes a new
+ *                             version (its loose textures read again), as before; 1, the default: not when bindings
+ *                             alone moved it and every waiting block is noted at the same place in the same source
+ *                             (Traverse Town's event: kept-copy uploads over each other every frame, the 256 x 256
+ *                             loose texture at 0x3600 read back each frame, gpu.gsreads 27 -> 131 with #327 attempt 1)
+ *       ldsrcsmall=0          #327: with ldsrc=1, ldgen's small loads stored as before #327; 1, the default: bound too
+ *       ldsrclarge=0          #327: with ldsrc=1, the large loads stored as in 0.0.985-#327; 1, the default: bound
  *                             other (attempt 1 of #327: Traverse Town's event, a CT32 256 x 256 and T8 images over it
  *                             every frame, moved every block's version each frame, gpu.gsreads 27 -> 131); 1, the
  *                             default: such rectangles are marked and their uploads stored for 300 worker frames
@@ -522,7 +528,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_ldsrc_small; kh1_gs_ldsrc_small = atoi(v); } /* #327 (gsimage.c) */
     else if (strcmp(line, "ldsrclarge") == 0) { extern int kh1_gs_ldsrc_large; kh1_gs_ldsrc_large = atoi(v); } /* #327 (gsimage.c) */
-    else if (strcmp(line, "ldalias") == 0) { extern int kh1_gsmem_ldalias; kh1_gsmem_ldalias = atoi(v); } /* #327 (gsmem.c) */
+    else if (strcmp(line, "notesame") == 0) { extern int kh1_gsmem_notesame; kh1_gsmem_notesame = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "srcrect") == 0) { extern int kh1_gsmem_srcrect; kh1_gsmem_srcrect = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
@@ -566,14 +572,13 @@ void kh1_keys_gs_log_window(int part) {
                  "bound\n", kh1_gsmem_srcrect, kh1_gsmem_srcrect_repeats - r0);
             r0 = kh1_gsmem_srcrect_repeats;
         }
-        { /* #327 (gsmem.c ldalias) */
-            extern int kh1_gsmem_ldalias;
-            extern u32 kh1_gsmem_ldalias_marks, kh1_gsmem_ldalias_stored;
-            static u32 a0[2];
-            vlog("kh1-vita: ldalias=%d: %u kept-copy rectangles marked as over another's blocks, %u of their uploads "
-                 "stored, not bound\n", kh1_gsmem_ldalias, kh1_gsmem_ldalias_marks - a0[0], kh1_gsmem_ldalias_stored - a0[1]);
-            a0[0] = kh1_gsmem_ldalias_marks;
-            a0[1] = kh1_gsmem_ldalias_stored;
+        { /* #327 (gsmem.c notesame) */
+            extern int kh1_gsmem_notesame;
+            extern u32 kh1_gsmem_notesame_n;
+            static u32 n0;
+            vlog("kh1-vita: notesame=%d: %u pages kept their version in the frame copy (moved by bindings alone, noted as "
+                 "before)\n", kh1_gsmem_notesame, kh1_gsmem_notesame_n - n0);
+            n0 = kh1_gsmem_notesame_n;
         }
         { /* 2026-11-14 (gsqueue.c qwake) */
             static u32 w0[6];
