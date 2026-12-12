@@ -274,7 +274,9 @@ under qemu-arm (`out/armlinux/kh1-arm-gxm`):
 
   (one line each in the log; Traverse Town, `tests/host/pads/tt_vita.txt`, the ARM runner under qemu-arm; the line
   above is #357's, before the split below.) The frame ops (`w_gsq_frame` on the host, `w_gpu_frame` on the Vita, and
-  `r_frame`) include their waits for the GPU frame's thread. Since #370 the gs worker line splits the host's frame op
+  `r_frame`) include their waits for the GPU frame's thread. Since #378 the runner makes the `kh1_pipes_recorder()`
+  call described below only on digest frames (frame % `KH1_HOST_GSQ_CHECK` == 0); `KH1_HOST_GSQREC=1` makes it on
+  every frame op again, as before #378 (see "Checked 2026-12-11 (#378)" below). Since #370 the gs worker line splits the host's frame op
   as `tools/vita/gsops.py` splits the Vita's: `w_gsq_frame (no wait)` is the op's own work and `waiting for the GPU
   thread` its wait. On the host the wait has two parts: pipes.c `kh1_pipes_frame_us[3]` (the "waiting for the GPU
   thread" of the `the frame op:` line, as on the Vita's `gs worker's frame op:` line), and the runner's
@@ -315,6 +317,34 @@ the same op counts (their times differ with the VM's load).
 Checked 2026-12-08 (#370, `runtime/autopilot/runs/issue-370-2/`): the same route with the split, once with no switch
 and once with `KH1_HOST_OPSPLIT=3000:3600`. Both printed the same 74 `gsq digest` lines and the same 4 picture hashes
 (`kh1-gxm-mock: frame N: display target`, frames 3014, 3215, 3416, 3617).
+
+Checked 2026-12-11 (#378, `runtime/autopilot/runs/issue-378-1/`): the runner's frame op (`gsq_frame`) now calls
+`kh1_pipes_recorder()` only on digest frames, the only frames that print its `ncmd`/`npass`. `KH1_HOST_GSQREC=1`
+calls it on every frame op again, as before #378. The opsplit report has a third line that splits the frame op's
+wait into the runner's recording-queue sync and pipes.c's own wait (part 3, the Vita's "waiting for the GPU
+thread"):
+
+    kh1-host: opsplit the frame op's wait: 731 ms syncing the recording queue for the digest (digest frames only),
+      1126726 ms waiting in pipes.c's frame op (part 3)
+
+Two routes with the GXM stand-in, `KH1_HOST_GSQ_CHECK=50` and `KH1_HOST_OPSPLIT=3000:3600`: Traverse Town to frame
+3,700 (`KH1_HOST_GXM_START=3001`) and di_jump to frame 6,000 (`KH1_HOST_GXM_START=5001`). Each route ran twice with
+the default and twice with `KH1_HOST_GSQREC=1`. Every run printed the same 74 (tt) or 120 (di) `gsq digest` lines
+and the same 12 or 15 picture hashes. Waits over the window (second round; four runs shared the VM):
+
+| route | switch | recording-queue sync | part 3 | total wait |
+| --- | --- | --- | --- | --- |
+| tt | `GSQREC=1` | 1,141,099 ms | 3 ms | 1,141,103 ms |
+| tt | default | 731 ms | 1,126,726 ms | 1,127,457 ms |
+| di | `GSQREC=1` | 16,096 ms | 3 ms | 16,099 ms |
+| di | default | 482 ms | 4,405 ms | 4,887 ms |
+
+On tt the total wait does not change; it moves into part 3. #370 was right that the Vita's `w_gpu_frame` makes no such
+call, but the host's split did not overstate the wait. With the frame op on the GPU thread (`recframe=1`, pipes.c
+`rq_frame`), a frame op that must change the frame copies waits for the last frame op (`kh1_recq_wait(rq_pos)`),
+which includes the picture the stand-in draws. Before #378 the runner's sync took that same wait one step earlier.
+On di the total wait drops (16 s to 5 s here; 20 s to 9 s in the first round): frame ops whose copies do not change no
+longer wait at all. The host times are qemu-arm times on a shared VM, not console figures.
 
 ## Known failures
 

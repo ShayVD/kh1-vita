@@ -102,6 +102,20 @@ extern u32 kh1_dma_grec_n[5];
 extern u32 kh1_pipes_gr_runs, kh1_pipes_gr_prims, kh1_pipes_gr_chk[3];
 extern int kh1_natgumhome;
 
+/* #348: main.c's watchdog window's starting counts (the watchdog's own copies, kept between windows), which the
+ * subsystems' lines take their window's share from: kh1_vita_wd0(KH1_WD_GPU) is the watchdog's gpu0,
+ * kh1_vita_wd0(KH1_WD_PART + 1) its part0[1] */
+enum {
+    KH1_WD_GPU, KH1_WD_FIN, KH1_WD_NFIN, KH1_WD_VU, KH1_WD_KICK, KH1_WD_GBUSY, KH1_WD_GWAIT, KH1_WD_GWAITS,
+    KH1_WD_QBUSY, KH1_WD_QWAIT, KH1_WD_QWAITS, KH1_WD_QPAGES, KH1_WD_RBUSY, KH1_WD_RWAIT, KH1_WD_RWAITS,
+    KH1_WD_PART, KH1_WD_FAT = KH1_WD_PART + 5, KH1_WD_NFAT = KH1_WD_FAT + 4, KH1_WD_LD = KH1_WD_NFAT + 4
+};
+u32 kh1_vita_wd0(int which);
+int kh1_vita_frameparts_on(void); /* main.c's frameparts= */
+extern u32 kh1_gs_load_us, kh1_gs_loads, kh1_gs_loads_same, kh1_gs_load_bytes; /* host/null/gsimage.c */
+extern volatile u32 kh1_vita_us_gpu, kh1_vita_us_finish, kh1_vita_finishes, kh1_vita_us_part[5]; /* host/vita/gxm.c */
+extern volatile u32 kh1_vita_us_finish_at[4], kh1_vita_finishes_at[4]; /* host/vita/gxm.c */
+
 /* the subsystems' tables, in the order main.c's key_tables asks them */
 int kh1_keys_natobj(char *line, char *v);
 int kh1_keys_natmap(char *line, char *v);

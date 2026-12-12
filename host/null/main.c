@@ -1602,11 +1602,18 @@ static u32 fnv(u32 h, const void *p, u32 n) {
  * (recthread=0, KH1_HOST_GXM) is a wait for that thread's frame: on tt the picture frames' waits are most of the frame
  * op (one picture frame ~54-192 s under qemu-arm). The Vita's w_gpu_frame has no such call; its wait is part 3 alone */
 static u32 gsq_frame_rec_us;
+/* #378: KH1_HOST_GSQREC=1 makes that call on every frame op again (before #378); by default (0) only the digest
+ * frames (frame % gsq_check == 0) make it, as they alone print ncmd/npass, so the other frame ops wait as the Vita's
+ * w_gpu_frame does (kh1_pipes_frame's own nat_flush and, off the rq_frame path, its frame_op's recq sync) */
+static int gsq_rec_every;
 static void gsq_frame(unsigned long frame) {
-    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
-    const KH1CmdRec *r = kh1_pipes_recorder();
-    u32 ncmd = r->ncmd, npass = r->npass, h;
-    if (kh1_vu1_clock) gsq_frame_rec_us += kh1_vu1_clock() - t0;
+    u32 ncmd = 0, npass = 0, h;
+    if (gsq_rec_every || frame % gsq_check == 0) {
+        u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        const KH1CmdRec *r = kh1_pipes_recorder();
+        ncmd = r->ncmd, npass = r->npass;
+        if (kh1_vu1_clock) gsq_frame_rec_us += kh1_vu1_clock() - t0;
+    }
     kh1_pipes_frame();
     if (frame % gsq_check) return;
     h = fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState));
@@ -1683,11 +1690,14 @@ static int ops_k[2];
  * "w_gsq_frame (no wait)" and "waiting for the GPU thread" apart.  Both are exact (every frame op timed): the
  * frame op's time (gsq_frame_us) and its wait over the window, the differences of the counters at its ends */
 static u32 ops_fus[2], ops_fwait[2]; /* [0] at FROM, [1] at TO */
+static u32 ops_frec[2]; /* #378: the wait's part in gsq_frame's kh1_pipes_recorder call (gsq_frame_rec_us) */
 static void ops_take(void) {
     kh1_gsq_sync();
     kh1_recq_drain();
     ops_fus[0] = ops_fus[1], ops_fwait[0] = ops_fwait[1];
+    ops_frec[0] = ops_frec[1];
     ops_fus[1] = gsq_frame_us, ops_fwait[1] = kh1_pipes_frame_us[3] + gsq_frame_rec_us;
+    ops_frec[1] = gsq_frame_rec_us;
     ops_k[0] = kh1_gsq_ops_take(ops_fn[0], ops_us[0], ops_n[0]);
     ops_k[1] = kh1_recq_ops_take(ops_fn[1], ops_us[1], ops_n[1]);
 }
@@ -1782,6 +1792,12 @@ static void ops_report(void) {
     printf("kh1-host: opsplit frames %lu-%lu (KH1_HOST_OPSPLIT=%lu:%lu; 1 op in 8 timed, x8; the frame op every op)\n", ops_from, ops_end,
            ops_from, ops_to);
     ops_line("gs worker ops", 0);
+    { /* #378: the wait's two parts: the runner's recording-queue sync and pipes.c's own (part 3) */
+        u32 rec = ops_frec[1] - ops_frec[0], all = ops_fwait[1] - ops_fwait[0];
+        printf("kh1-host: opsplit the frame op's wait: %u ms syncing the recording queue for the digest (%s), %u ms "
+               "waiting in pipes.c's frame op (part 3)\n", rec / 1000,
+               gsq_rec_every ? "every frame op, KH1_HOST_GSQREC=1" : "digest frames only", (all - rec) / 1000);
+    }
     ops_line("recording ops", 1);
 }
 /* KH1_HOST_SHOT's set-up: at the start, or (KH1_HOST_SHOT_FROM=N, session 145) at frame N, with the chain
@@ -2955,6 +2971,7 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_GSQ_CHECK") && kh1_host_trace >= 2 && kh1_host_trace < 5) {
             gsq_check = strtoul(getenv("KH1_HOST_GSQ_CHECK"), 0, 0);
+            if (getenv("KH1_HOST_GSQREC")) gsq_rec_every = atoi(getenv("KH1_HOST_GSQREC")) != 0; /* #378 */
             if (gsq_check) {
                 kh1_gs_prim_hook = kh1_pipes_prim;
                 if (gs_strip) kh1_gs_strip_hook = kh1_pipes_strip;
