@@ -13,6 +13,7 @@ map, LIBSSL.IRX (the sound driver) and wm.x / gb.x (the Gummi programs).  Those 
   make vpk RELEASE=0.3.8 PY=/opt/homebrew/bin/python3.12
 """
 import argparse
+import atexit
 import hashlib
 import json
 import os
@@ -62,6 +63,13 @@ def next_version(requested=None):
         major, minor, patch = map(int, version.split("."))
         version = f"{major}.{minor}.{patch + 1}"
     return version
+
+
+def restore_link(path, target):
+    """Put back a root link to decomp/ that the build replaced with the build disc's file."""
+    if path.is_symlink() or path.exists():
+        path.unlink()
+    path.symlink_to(target)
 
 
 def build_disc(requested):
@@ -243,9 +251,21 @@ def main():
                     elf_sha = hashlib.sha256(raw).hexdigest()
                 output = SOURCE / name
                 if not output.exists() or output.read_bytes() != raw:
+                    if output.is_symlink():
+                        # import_decomp's link points at decomp/'s file, the owner's retail ELF (in a worktree
+                        # often a hardlink shared with the main checkout): never write through it. The disc's file
+                        # takes its place for this build; the link comes back at exit, failure included, as
+                        # import_decomp expects on the next run.
+                        target = os.readlink(output)
+                        output.unlink()
+                        atexit.register(restore_link, output, target)
                     output.write_bytes(raw)
         finally:
             image.f.close()
+        # tools/kh1tool.py (gen, cut_ptbr_pieces) resolves kh1.toml's target.elf inside decomp/ (kh1.toml and
+        # kh1tool.py are links there); census.py and tools/vita read the root name. Point them all at the build
+        # disc's file: before, they read it only because it had been written into decomp/'s file.
+        env["KH1_ORIG"] = str(SOURCE / "SLPS_251.98")
         run([sys.executable, "-I", "tools/kh1tool.py", "gen"])
         if embed:
             # KH1_EMBED_PIECES=1 (the comparison build): the build disc's bytes in the pieces, as before 0.3.8
