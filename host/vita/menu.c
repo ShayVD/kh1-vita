@@ -38,7 +38,8 @@
  * asks for it; the game, the movie (host/port/movie.c kh1_movie_hold) and the game's sound (audio.c
  * kh1_vita_snd_hold) are held while two choices stand in the middle of the screen, "skip the scene" (what START's
  * skip did: sceneskip.c runs it at the next pad read) and "continue" (the cursor's start, as are START and the cancel
- * button).  On the PT-BR translation's disc (host/port/lang.c kh1_disc_ui_pt) it says "Pular cena" / "Continuar".
+ * button).  On the PT-BR translation's disc (host/port/lang.c kh1_disc_ui) it says "Pular cena" / "Continuar", on the Spanish one
+ * "Saltar escena" / "Continuar".
  *
  * While a menu is open the game thread waits here, inside its vblank (main.c), after the GS worker and the GPU
  * frame's thread have finished their queues, so the options can change the GS side's parameters and the menu
@@ -61,6 +62,7 @@
 #include "common.h"
 #include "platform/view.h"
 #include "platform/movieplay.h"
+#include "platform/discmap.h"
 #include "vita.h"
 #include "../../third_party/vita-port-kit/vita/runtime/modmenu/vpk_menu.h"
 
@@ -90,16 +92,30 @@ static vita2d_pgf *font;
 
 enum { I_WIDE, I_FPS, I_VOL, I_PACE, I_STRIP, I_OPEN, I_SWAP, I_SCENE, I_RCAM, I_RINV, I_REAR, I_SKIPMOV, I_DISTART,
        I_RESTART, I_QUIT, I_CLOSE, I_N };
-static const char *const names[I_N] = { "Widescreen", "FPS counter", "Volume", "Frame catch-up", "Status strip",
-                                        "Open this menu", "Confirm button", "START in cutscenes", "Right stick camera",
-                                        "Camera up / down", "Rear touch as L2 / R2 / L3 / R3", "Skip movies (CGs)",
-                                        "Destiny Islands: debug choice scenario", "Restart game", "Quit game", "Close" };
+/* the menu's words in the disc's language (host/port/lang.c kh1_disc_ui: the disc's row in tools/vita/discs.tsv):
+ * the Spanish translation's disc has them in Spanish, every other disc in English */
+extern int kh1_disc_ui;
+#define UI_ES (kh1_disc_ui == KH1_UI_ES)
+#define TR(en, es) (UI_ES ? (es) : (en))
+static const char *const names_en[I_N] = { "Widescreen", "FPS counter", "Volume", "Frame catch-up", "Status strip",
+                                           "Open this menu", "Confirm button", "START in cutscenes", "Right stick camera",
+                                           "Camera up / down", "Rear touch as L2 / R2 / L3 / R3", "Skip movies (CGs)",
+                                           "Destiny Islands: debug choice scenario", "Restart game", "Quit game", "Close" };
+static const char *const names_es[I_N] = { "Pantalla panorámica", "Contador de FPS", "Volumen", "Recuperar fotogramas",
+                                           "Barra de estado", "Abrir este menú", "Botón de confirmar", "START en escenas",
+                                           "Cámara con stick derecho", "Cámara arriba / abajo",
+                                           "Panel trasero como L2 / R2 / L3 / R3", "Saltar vídeos (CG)",
+                                           "Islas del Destino: escenario de depuración", "Reiniciar juego", "Salir del juego",
+                                           "Cerrar" };
+#define names (UI_ES ? names_es : names_en)
 /* an item's value changes with left / right (the rest are actions) */
 #define I_VALUE(i) ((i) < I_RESTART)
 
 /* the tabs and their rows, L / R between them */
 enum { T_SETTINGS, T_GAMEPLAY, T_DEBUG, T_N };
-static const char *const tab_names[T_N] = { "Settings", "Gameplay", "Debug" };
+static const char *const tab_names_en[T_N] = { "Settings", "Gameplay", "Debug" };
+static const char *const tab_names_es[T_N] = { "Ajustes", "Juego", "Depuración" };
+#define tab_names (UI_ES ? tab_names_es : tab_names_en)
 static const signed char tab_rows[T_N][I_N + 1] = {
     { I_WIDE, I_FPS, I_VOL, I_PACE, I_STRIP, I_OPEN, I_RESTART, I_QUIT, I_CLOSE, -1 },
     { I_SWAP, I_SCENE, I_RCAM, I_RINV, I_REAR, I_RESTART, I_QUIT, I_CLOSE, -1 },
@@ -290,33 +306,37 @@ static void change(int i, int dir) {
     dirty = 1;
 }
 
+#define V_ON TR("On", "Sí")
+#define V_OFF TR("Off", "No")
 static const char *shown_value(int i, char *b, int n) {
     switch (i) {
-    case I_WIDE: return *p_wide == 1 ? "16:9 wide view" : *p_wide == 2 ? "4:3 stretched" : "4:3 black bars";
+    case I_WIDE: return *p_wide == 1 ? TR("16:9 wide view", "16:9 panorámica") : *p_wide == 2 ? TR("4:3 stretched", "4:3 estirada")
+                                                                       : TR("4:3 black bars", "4:3 con bandas negras");
     case I_RCAM:
-        return kh1_vita_rcam == 1 ? "Free" : kh1_vita_rcam == -1 ? "Free, left / right flipped"
-             : kh1_vita_rcam == 2 ? "Left / right only" : "Off (PS2 layout)";
-    case I_RINV: return kh1_vita_rcam_inv ? "Inverted" : "Normal";
-    case I_FPS: return kh1_vita_fps_osd ? "On" : "Off";
-    case I_SWAP: return kh1_vita_swap_ox ? "Cross (western)" : "Circle (Japanese)";
-    case I_SCENE: return kh1_scene_pause ? "Pause menu (skip / continue)" : "The game's own";
+        return kh1_vita_rcam == 1 ? TR("Free", "Libre") : kh1_vita_rcam == -1 ? TR("Free, left / right flipped", "Libre, izq. / der. invertidas")
+             : kh1_vita_rcam == 2 ? TR("Left / right only", "Solo izquierda / derecha") : TR("Off (PS2 layout)", "No (como en PS2)");
+    case I_RINV: return kh1_vita_rcam_inv ? TR("Inverted", "Invertida") : "Normal";
+    case I_FPS: return kh1_vita_fps_osd ? V_ON : V_OFF;
+    case I_SWAP: return kh1_vita_swap_ox ? TR("Cross (western)", "Cruz (occidental)") : TR("Circle (Japanese)", "Círculo (japonés)");
+    case I_SCENE: return kh1_scene_pause ? TR("Pause menu (skip / continue)", "Menú de pausa (saltar / continuar)") : TR("The game's own", "El del juego");
     case I_OPEN:
-        return kh1_vita_menu_open == 1 ? "Centre touch only" : kh1_vita_menu_open == 2 ? "L + R + START only"
-                                                                                      : "Centre touch or L + R + START";
-    case I_REAR: return kh1_vita_rear_touch ? "On" : "Off";
+        return kh1_vita_menu_open == 1 ? TR("Centre touch only", "Solo toque central")
+             : kh1_vita_menu_open == 2 ? TR("L + R + START only", "Solo L + R + START")
+                                       : TR("Centre touch or L + R + START", "Toque central o L + R + START");
+    case I_REAR: return kh1_vita_rear_touch ? V_ON : V_OFF;
     case I_VOL: snprintf(b, n, "%d%%", kh1_vita_volume); return b;
-    case I_PACE: return *p_late ? "Off" : "On";
-    case I_STRIP: return *p_strip ? "On" : "Off";
-    case I_SKIPMOV: return kh1_movie_skipall ? "On" : "Off";
+    case I_PACE: return *p_late ? V_OFF : V_ON;
+    case I_STRIP: return *p_strip ? V_ON : V_OFF;
+    case I_SKIPMOV: return kh1_movie_skipall ? V_ON : V_OFF;
     case I_DISTART:
         if (di_start_at_boot < 0) di_start_at_boot = kh1_vita_di_start;
-        return kh1_vita_di_start ? kh1_vita_di_start != di_start_at_boot ? "On (after restart)" : "On" : "Off";
+        return kh1_vita_di_start ? kh1_vita_di_start != di_start_at_boot ? TR("On (after restart)", "Sí (al reiniciar)") : V_ON : V_OFF;
     case I_RESTART:
-        if (confirm == I_RESTART) return "Press again to restart";
-        return di_start_at_boot >= 0 && kh1_vita_di_start != di_start_at_boot ? "Applies the start"
-                                                                              : "Unsaved progress is lost";
-    case I_QUIT: return confirm == I_QUIT ? "Press again to quit" : "Unsaved progress is lost";
-    default: return "START / Triangle";
+        if (confirm == I_RESTART) return TR("Press again to restart", "Pulsa otra vez para reiniciar");
+        return di_start_at_boot >= 0 && kh1_vita_di_start != di_start_at_boot ? TR("Applies the start", "Aplica el inicio")
+                                                                              : TR("Unsaved progress is lost", "Se pierde lo no guardado");
+    case I_QUIT: return confirm == I_QUIT ? TR("Press again to quit", "Pulsa otra vez para salir") : TR("Unsaved progress is lost", "Se pierde lo no guardado");
+    default: return TR("START / Triangle", "START / Triángulo");
     }
 }
 
@@ -350,12 +370,13 @@ static int tap(int *tx, int *ty) {
 }
 
 /* the scene pause menu's two choices: skip, continue; its box in the middle of the screen, screen pixels */
-/* in the disc's language (2026-12-11, host/port/lang.c kh1_disc_ui_pt: the PT-BR translation's disc) */
-extern int kh1_disc_ui_pt;
-static const char *const scene_names_pt[2] = { "Pular cena", "Continuar" };
-static const char *const scene_names_en[2] = { "Skip scene", "Continue" };
-#define scene_names (kh1_disc_ui_pt ? scene_names_pt : scene_names_en)
-#define scene_title (kh1_disc_ui_pt ? "Cena pausada" : "Scene paused")
+/* in the disc's language (host/port/lang.c kh1_disc_ui: the disc's row in tools/vita/discs.tsv) */
+static const char *const scene_names_ui[3][2] = { { "Skip scene", "Continue" }, { "Pular cena", "Continuar" },
+                                                  { "Saltar escena", "Continuar" } };
+static const char *const scene_title_ui[3] = { "Scene paused", "Cena pausada", "Escena en pausa" };
+#define scene_ui ((unsigned)kh1_disc_ui < 3 ? kh1_disc_ui : 0)
+#define scene_names (scene_names_ui[scene_ui])
+#define scene_title (scene_title_ui[scene_ui])
 #define SBW 340
 #define SBX ((960 - SBW) / 2)
 #define SBY 172
@@ -553,8 +574,8 @@ void kh1_vita_menu_draw(void) {
     vita2d_draw_rectangle(0.0f, 0.0f, 960.0f, 544.0f, RGBA8(0, 0, 0, 110));
     vita2d_draw_rectangle((float)PX, (float)TOP, (float)PW, (float)(RY(nr) - TOP + 8), RGBA8(16, 20, 40, 235));
     vita2d_draw_rectangle((float)PX, (float)TOP, (float)PW, 3.0f, RGBA8(250, 200, 60, 255));
-    vita2d_pgf_draw_text(font, PX + 20, TOP + 34, RGBA8(250, 210, 90, 255), 1.1f, "kh1-decomp options");
-    vita2d_pgf_draw_text(font, PX + PW - 190, TOP + 32, RGBA8(150, 150, 170, 255), 0.75f, "game paused");
+    vita2d_pgf_draw_text(font, PX + 20, TOP + 34, RGBA8(250, 210, 90, 255), 1.1f, TR("kh1-decomp options", "Opciones de kh1-decomp"));
+    vita2d_pgf_draw_text(font, PX + PW - 190, TOP + 32, RGBA8(150, 150, 170, 255), 0.75f, TR("game paused", "juego en pausa"));
     for (t = 0; t < T_N; t++) { /* 0.0.45: the tabs, L / R */
         int w = vita2d_pgf_text_width(font, 0.95f, tab_names[t]);
         vita2d_draw_rectangle((float)TABX(t), (float)(TOP + 56), (float)TABW, (float)(TABH - 6),
@@ -562,7 +583,9 @@ void kh1_vita_menu_draw(void) {
         vita2d_pgf_draw_text(font, TABX(t) + (TABW - w) / 2, TOP + 56 + 21, t == tab ? RGBA8(20, 20, 30, 255) : RGBA8(200, 205, 225, 255),
                              0.95f, tab_names[t]);
     }
-    vita2d_pgf_draw_text(font, PX + PW - 150, TOP + 56 + 21, RGBA8(150, 150, 170, 255), 0.75f, "L / R: tabs");
+    t = vita2d_pgf_text_width(font, 0.75f, TR("L / R: tabs", "L / R: pestañas"));
+    vita2d_pgf_draw_text(font, t > 130 ? PX + PW - 20 - t : PX + PW - 150, TOP + 56 + 21, RGBA8(150, 150, 170, 255), 0.75f,
+                         TR("L / R: tabs", "L / R: pestañas"));
     for (i = 0; i < nr; i++) {
         int it = tab_rows[tab][i];
         const char *v = shown_value(it, b, sizeof b);

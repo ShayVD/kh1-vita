@@ -31,7 +31,7 @@ static u32 now_us(void) { return 0; }
 int kh1_lang_en;
 int kh1_disc_any;
 int kh1_disc_western = -1;
-int kh1_disc_ui_pt;
+int kh1_disc_ui;
 int kh1_disc_refused;
 char kh1_disc_why[160];
 
@@ -91,7 +91,7 @@ void kh1_lang_detect(void) {
     if (getenv("KH1_HOST_WESTERN")) kh1_disc_western = atoi(getenv("KH1_HOST_WESTERN")); /* config western= */
 #endif
     kh1_lang_en = 0;
-    kh1_disc_ui_pt = 0;
+    kh1_disc_ui = KH1_UI_EN;
     kh1_disc_refused = 0;
     kh1_disc_why[0] = 0;
     if (!kh1_cd_image_search("\\SLPS_251.98;1", &lsn, &size) || size < 0x100 || size > ELF_MAX) {
@@ -191,7 +191,7 @@ void kh1_lang_detect(void) {
             copied += n;
         }
     kh1_lang_en = kh1_disc_western >= 0 ? kh1_disc_western != 0 : known ? known->western : 1;
-    kh1_disc_ui_pt = known ? known->ui_pt : 0;
+    kh1_disc_ui = known ? known->ui : KH1_UI_EN;
     printf("kh1-disc: %u data pieces and %u blocks loaded from the disc (%u bytes, %u pointers retargeted) in %u us; "
            "%s font path%s\n", (unsigned)kh1_disc_piece_count, &kh1_disc_defs_count ? (unsigned)kh1_disc_defs_count : 0u,
            (unsigned)copied, (unsigned)moved, (unsigned)(now_us() - t0), kh1_lang_en ? "western" : "Japanese",
