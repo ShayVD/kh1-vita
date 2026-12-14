@@ -41,21 +41,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/gsfast_test.c"
       ],
       "attempt": 2,
-      "agent": "a9ba93eaa310b5d1d",
-      "reported": true
-    },
-    {
-      "issue": 296,
-      "branch": "feat/296-srcsig-2-update-main-c-s-default-text",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-296",
-      "started_at": "2026-12-12T05:28:28Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/main.c",
-        "docs/gs-ops-wait.md"
-      ],
-      "agent": "a56fc5afd0c163183",
-      "reported": true
+      "agent": "add85b3376a031fc6",
+      "reported": false
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -722,7 +709,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 88,
+    "lane": 8,
+    "branch": "batch/88",
+    "base": "2e28f7a622dd73b87aa43c0335d8c34b17c7d821",
+    "issues": [
+      296
+    ],
+    "merges": [
+      "8cb03ba535c8e160adcc97ca4fbd2ec11574cde1"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -1069,3 +1068,4 @@ continue.
 - 2026-12-12T08:39Z vita 7+8: loop paused: no worker running, nothing pickable; waiting for the owner on #296 (batch without the keys_gs.c comment?), #327 attempt 2 (batch?), #362 (vu1.c patch), dj gpu.gsreads ignore, hw plan 0.8.299 (runtime/hw-0.8.299, script fe7dd0ed4253). Resume with the /loop command after answering
 - 2026-12-14T12:10Z vita 7+8: owner-asked console session on develop 1e666b2e (0.8.300, main merged in): 10/10 rc=0; #391 hangar skip no crash (ppp heap 88 KiB); #345 gain, #317 #318 #321 no gain. Results docs/hardware-0.8.300.md; release PR to main
 - 2026-12-14T13:00Z vita 7+8: PR #396 merged (published recorded). Owner settled the held issues: #327 "Merge it as it is", #296 "Merge without the comment" (gating both now), #362 "Allow vu1.c edits" (Files widened, patch applied 3afb5f82, worker resumed to build and test), dj gpu.gsreads stays judged ("No, keep judging it")
+- 2026-12-14T13:25Z vita 7+8: #296 gate PASS into new batch/88 (lane 8); batch 87's leftover worktree removed, batch/86 and batch/87 branches deleted (both merged). #327 gate FAIL merge (gsimage.c, gsmem.c conflict with main's v0.4.0 merge; not the change's fault, no attempt counted): worker resumed to merge develop. #362 worker building with the vu1.c patch. Filed #397 (#296's comments). Pool: #327 #362 working; the rest wait on main.c (batch 88) and their files
