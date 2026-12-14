@@ -11,18 +11,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 356,
-      "branch": "perf/356-gs-worker-let-native-payload-ops-join",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-356",
-      "started_at": "2026-12-14T20:10:00Z",
+      "issue": 399,
+      "branch": "fix/399-check-natmapc5-for-362-s-st-divergence",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-399",
+      "started_at": "2026-12-14T21:40:00Z",
       "last_commit_at": null,
       "files": [
-        "host/null/dmawalk.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/gs-frame-op.md"
+        "host/port/natmap.c",
+        "host/port/vu1.c",
+        "tests/host/natmap_test.c"
       ],
-      "agent": "a276e8bd3bf89496e",
-      "reported": true
+      "agent": "a06252472383f05c6"
+    },
+    {
+      "issue": 410,
+      "branch": "test/410-vita3k-let-hold-write-the-capture",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-410",
+      "started_at": "2026-12-14T21:40:00Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/main.c",
+        "docs/autopilot-routes.md"
+      ],
+      "agent": "a394d465b24af5609"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -758,10 +769,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-90",
-        "commit": "5d0b87503b4c5e352e87c99b458335ff6608905c"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-91",
+        "commit": "359e8dc47d007d6c393c8eb1185a5d6fc5cc8d4c"
       },
-      "last_good": "5d0b87503b4c5e352e87c99b458335ff6608905c"
+      "last_good": "359e8dc47d007d6c393c8eb1185a5d6fc5cc8d4c"
     }
   },
   "lanes": [
@@ -1048,3 +1059,6 @@ continue.
 - 2026-12-14T20:12Z vita 7+8: #403 done (save point is TRIANGLE since trictx; 18 pads fixed; Vita3K gummi route had missed the flight since batch 85, its scene measured Agrabah's Storage), gate PASS into batch/90, testing (gummi scene moves on purpose, compare with batch 84). Filed #407 (p1: fail a route that misses its scene) and #408 (Dive pads). Closed #351 (gs.snap.pages on dc library now 0.028 after #327). Dispatched #356
 - 2026-12-14T21:02Z vita 7+8: batch 90 PASS (judged): 10 routes rc=0; gummi scene moved on purpose (reaches the flight again: draws 67 -> 270.8); repeat run on the same VPK identical but gs.stores +0.03%; vs batch 83's flight nothing worse (dma.gif.sends -77.9%, gs.snap.pages -63.9%). Merged 5d0b8750, closed #403, baseline = batch-90. Dispatched #407 (p1) beside #356: other container down to ~23%
 - 2026-12-14T21:30Z vita 7+8: #356 done (natgsdirect=2: renderer B's texture send rides in w_native_dir's payload records; Vita3K tt w_native_dir 2,603 -> 863 ops/window; pictures 4/4, host digests/subhash/pictures identical), gating; console A/B at the horizon (natrb-5 publish) needs the owner's hardware yes. Filed #409 (w_bdraw fold), #410 (hold= writes the capture request). #407 incomplete: game half on its branch (route need lists, e1a2ddc8, unmerged); runner half is a kit patch filed as ShayVD/encore#159; #407 labelled blocked
+- 2026-12-14T21:42Z vita 7+8: dispatched #399 (natmapc5 ST divergence) and #410 (hold= capture request); other container idle; #356 gating
+- 2026-12-14T21:52Z vita 7+8: #356 gate PASS into batch/91, testing; #399 #410 working
+- 2026-12-14T22:45Z vita 7+8: batch 91 PASS (10 routes rc=0; perf PASS, tt event gs.snap.pages -20%). Merged 359e8dc4, closed #356, baseline = batch-91. Pending owner: console A/B natgsdirect=1 vs 2 at the horizon. #399 #410 working
