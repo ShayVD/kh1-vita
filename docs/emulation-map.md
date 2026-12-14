@@ -137,7 +137,7 @@ ms of a 2 s window on the console. Five columns: tt event / tt walk / dj fight /
 | 1b | - native payloads' and map ops' GS side (`w_native_dir` + `w_nmap` + `w_path1`) | GS worker | 311 / 373 / 185 / 367 / 105 | same | the native ops handed to the recorder without the GS register model (only the PATH1 marks' order kept) |
 | 1c | - PPP particles (`w_ppp_ref`) | GS worker | 106 / 66 / 65 / 63 / 4 | same | PPP draws recorded from pppgpu's runs, no GIF decode |
 | 1d | - image loads (`w_load_gen` + `w_load_big`) and texture slots (`w_objtex` + `w_qwords_p2ref`) | GS worker | 128 / 140 / 103 / 108 / 83 | same | uploads bound to their EE source, no GS memory store unless read back |
-| 1e | - CLUT loads; texture lookups | GS worker | CLUT 58 / 64 / 76 / 35 / 46 ms (14,080 / 13,695 / 17,010 / 9,376 / 10,873 loads); lookups 76 / 135 / 128 / 130 / 124 ms | L282 `gs worker's CLUT loads` | CLUTs and textures keyed by source only (`clutsrc`, `texsrc` already do part) |
+| 1e | - CLUT loads; texture lookups | GS worker | CLUT 58 / 64 / 76 / 35 / 46 ms (14,080 / 13,695 / 17,010 / 9,376 / 10,873 loads); lookups 76 / 135 / 128 / 130 / 124 ms | L282 `gs worker's CLUT loads` | CLUTs and textures keyed by source only (`clutsrc`, `texsrc` already do part; loads by source since #327); the lookups' half: section 3c, "Source-keyed lookups" (#401) |
 | 1f | - the frame copy of GS memory for the GPU thread (in `w_gpu_frame`) | GS worker | copies 83 / 90 / 106 / 100 / 38 ms; 1,333 / 1,408 / 1,366 / 1,440 / 510 pages | L282 `gs worker's frame op`, `gpu thread:` | goes when nothing on the GPU thread reads GS memory |
 | 1g | - local copies (texanim) | GS worker | 0 / 0 / 0 / 2 (53 copies) / 0 (7) | L282 `lzcopy` | copies done on the GPU or from sources |
 | 2 | **The DMA walk** (all senders, both channels) | game | 304 / 273 / 165 / 254 / 174; VIF1 234 / 204 / 77 / 172 / 56, GIF 69 / 69 / 88 / 83 / 118 | L282 `split:`, `walk split` (arith.) | native calls per sender; section 3b |
@@ -219,11 +219,98 @@ console; no fixed-frame console picture comparison of them is recorded.
 | `w_native_dir`, `w_nmap`, `w_path1` (native payloads, the map's ops, PATH1 marks) | `dmawalk.c:1160`, `:2120`, `:585` | `natdirect=1` (`dmawalk.c:1104`), `natmapop=1`, `natrec=1` (2026-12-09: `w_nmap`'s material groups with the registers and marks owed, gs-worker-ops.md); **new**: `w_native_dir` after the GIF senders | 311 / 373 / 185 / 367 / 105 | host digests |
 | Image loads (`w_load_gen`, `w_load_big`) and texture slots (`w_objtex`, `w_qwords_p2ref`) | `host/null/gsimage.c:295`, `:307`, `:468`; `dmawalk.c:834`, `:1358` | `ldgen=1`, `ldtrust=1`, `ldsrc=0`, `objtex=1`, `p2ref=1` | 128 / 140 / 103 / 108 / 83 | host digests; `ldtrust`'s check |
 | CLUT loads | `host/null/gsmem.c:3122` (`kh1_gsmem_clut`), `:2759-2942` | `clutsrc=1`, `cluthash`, `clutskip` | 58 / 64 / 76 / 35 / 46 | `clutsrc`'s check |
-| Texture lookups | `gsmem.c:1897` (`texsrc`) and the texture cache | `texsrc=1`, `texskip`, `srcsig=2` | 76 / 135 / 128 / 130 / 124 | `texcheck` |
+| Texture lookups | `gsmem.c:1897` (`texsrc`) and the texture cache; `pipes.c` `prim_state` -> `tex_lookup`, `on_clut` | `texsrc=1`, `texskip`, `srcsig=2`; profile `lkop=1` (#401, below) | 76 / 135 / 128 / 130 / 124 | `texcheck`; the design and its steps: [Source-keyed lookups](#source-keyed-lookups-owned-by-the-recording-thread-401-2026-12-14) |
 | texanim's local copies | `gsmem.c:672-720` (`cpfast`) | `lzcopy=1`, `cpfast=1`, `cpblk=1` | 0 / 0 / 0 / 2 / 0 | host digests |
 | The frame copy (`kh1_pipes_snap`) | `host/null/pipes.c:3407`, `:3490` (`snap_texels`), `:3564` (`snap_frame`); `gsmem.c:3923` (`kh1_gsmem_snap_take_into`); `host/vita/main.c:1261` (`w_gpu_frame`) | `snapsrc=1`, `snapchunk` | copies 83 / 90 / 106 / 100 / 38; 510-1,440 pages | goes with the next row |
 | What on the GPU thread reads GS memory | `host/vita/vitagl.c:37` (`gs_read_block`), `:51` (`gs_read_rect`: loose textures at `:1279`, `:1428`), `:1639` / `:1668` (`pend_src`, `pend_write`: uploads into targets), `:3957` (`KH1_GXM_TEX_UPLOAD`, `kh1_pipes_frame_texels`, `pipes.c:3634`), `:3977` (`KH1_GXM_PAL_READBACK`), `:4097` (`KH1_GXM_TARGET_UPLOAD`) | `upstamp=1`, `pendsrc=1`, `loosepart=1`, `rbcache` | uploads into targets 90 / 121 / 67 / 88 / 15 ms on the GPU thread | each reader answered from sources: 0 frame-copy reads a window (a new counter) |
 | The worker itself | `host/vita/main.c:1152` (`use_gsworker`), `:6337-6340` | `gsworker=1` (2: the ops on the game thread) | 621-886 ms of CPU (R282) | road-to-30.md section 5's measurement |
+
+### Source-keyed lookups owned by the recording thread (#401, 2026-12-14)
+
+Row 1e's lookup half, and what #326 (PPP recorded off the GS worker, runtime/autopilot/reports/326-2.md) and stage 7's
+retirement of the worker (#330) wait on. #327 keyed the uploads and CLUT loads by their sources; the lookups that read
+them are still the worker's. This is the design note, with what was measured and what still has to be.
+
+**What a lookup reads today** (`pipes.c`, all on the GS worker, in the GS queue's order):
+
+| step | reads | owned by |
+| --- | --- | --- |
+| `prim_state` | the register file (`kh1_gs_state()`: TEX0, TEXA, the context), `kh1_gs_gen` | the GIF decode (worker) |
+| `kh1_gsmem_ot_sync` / `ot_bind` (objtex) | the uploads waiting with renderer B's texture | worker (`dmawalk.c` `ot_q`) |
+| `tex_lookup`: `nm_stamp` | the texture's pages' stamp and target (`kh1_gsmem_tex_stamp` / `_target`: every store, binding and draw mark moves them) | GS memory model (worker) |
+| `tex_lookup`: the last one's again (`texskip`) | TEX0, that stamp and target | recorder (worker) |
+| `kh1_texcache_get` | the stamp hint; `srcdirect` / `src` (`kh1_gsmem_tex_src`: `sb_of`, `sbd`, `sb_h`, `sb_hr`, `tex_blocks`); else the pages' version, signature or words, then `tex_read` (GS memory) | the texture cache (recorder) over `gsmem.c`'s binding tables (worker) |
+| the palette half: `clutpeek`, natra's answer, `pal_of` | `kh1_gsmem_clut_peek` / `kh1_gsmem_clut` (the CLUT buffer, `clut_k`, `clutsrc`'s keys over `sb_of`), the palette cache | `gsmem.c` (worker), palette cache (recorder) |
+| `on_clut` (a CLUT load) | the memo (`rp_same`, palcycle: `kh1_gsmem_rep_key`, gsmem.c's stamps), `clutpeek`, `kh1_gsmem_clut` | worker |
+
+The recorded ops (`kh1_recq_put`: texture, palette, CLUT) carry the answers (slots) to the GPU thread; nothing there
+looks anything up again.
+
+**What a source-keyed lookup needs.**
+
+1. *The key, without GS memory.* A texture whose every block waits in a source is a function of each block's binding
+   (source address, size, sample, kept copy's generation, PSM, row length) and the block's place in it: exactly
+   `kh1_gsmem_tex_src`'s key (1: one binding is the texture, `srcdirect`; 2: a view, or `texmulti`'s several
+   bindings). A CLUT whose blocks wait in sources is keyed the same way (`clut_kept`'s `sk[3]`, `clutsrc`), with CBP,
+   CPSM, CSA and TEXA (the conversion's alpha) beside it (kb `gs-clut-readback-honours-cbp-block-offset`: the entries
+   are read at the blocks CBP names). Nothing in those keys is GS memory; all of it is the binding tables.
+2. *The binding tables on the recording thread.* `sb_of` / `sbd` are written by the worker when it runs an upload
+   (`kh1_gsmem_image_src`, from `w_load_gen` / `w_load_big`). A recorder on another thread needs its own map from a
+   GS block to the binding that last covered it, written in the order that thread records: for PPP that is the game
+   thread at the send, where `gsimage.c` already holds every upload's bytes in a kept copy (`load_kept`, BITBLTBUF /
+   TRXPOS / TRXREG parsed). The map is small (16,384 blocks, a binding id each) and only its owner writes it.
+3. *Who owns the caches.* The texture and palette caches hand out slots the GPU thread binds. Two ways:
+   (a) a cache per recording thread (duplicated GPU textures, a second budget), or (b) **the recording thread makes
+   only keys, and the slot is found where the ops are consumed** (the GPU frame's thread already runs the recorder's
+   ops, `kh1_recq`): a texture op carries the source key and the source's pointer and generation, and the GPU thread
+   decodes from the source on a miss. (b) is the one this note proposes: one cache, one owner, no lock. It needs the
+   kept copy to live until the GPU thread has consumed the op that names it, so the kept copy's release
+   (`kept_drop` -> `w_big_drop`) moves from the worker's queue to the consumer's.
+4. *What stays out.* A lookup with no source key (a render target: the pages' draw marks; blocks stored from GS
+   memory's own bytes: ring uploads `ldgen=0`, uploads in pieces, texanim's local copies; a binding stored since)
+   cannot be answered from a key. It needs the GS memory model at that point of the queue, i.e. the worker, or a
+   fence that waits for it (no gain). The profile below counts them (`GS memory only`, `a target`).
+
+**What ordering the recording queue must keep.** Per GS block, the order of: (i) an upload's binding before every
+lookup or CLUT load that reads the block, and a later upload over it after them (the map in point 2 is written in
+the recording thread's own order, so this holds by construction for one thread; across the PPP thread and the
+worker it holds only when they never share blocks: PPP's texture and CLUT pages have to be shown disjoint from the
+others', or each shared block handed over with a sequence number); (ii) draws into a page before a lookup that reads
+it as a texture (targets stay on the worker's path); (iii) CLUT loads in register order (the CLUT buffer is one piece
+of state: CLD, CBP / CSA); (iv) the frame op after every op that names a kept copy. The memo that leaves out PPP's
+repeated CLUT loads (`pppskip`, `rp_same`) keys by `kh1_gsmem_rep_key`, gsmem.c's stamps: off the worker it must key
+by the CLUT's source key and the palette cache's state instead.
+
+**Measured.** Vita3K, tt route, the First District event (frames 3600-5700, 18 watchdog windows), counters only, from
+the `CLUT loads by op` and `gs worker's CLUT loads` lines of #327's final run (runs/vita/issue-327-2b/final/kh1.log,
+`develop` with #327): the worker made 279,997 CLUT loads, 168,899 of them inside `w_ppp` (60 %; 50-76 % a window in
+the event, 9-13 % in the three windows with few effects), and 156,712 of w_ppp's (93 %) were left out by the memo;
+12,187 went through `kh1_gsmem_clut`. The worker made 116,332 texture lookups in the same frames (5,363-8,395 a
+window); how many of them are `w_ppp`'s, and how many have a source key, is what the new profile counts:
+
+- **`lkop=1`** (pipes.c `kh1_pipes_lkop`, 0 the default; host `KH1_HOST_LKOP`): `kh1_pipes_lk_tex[op][]` and
+  `kh1_pipes_lk_clut[op][]` by `kh1_dma_opk` (other, w_grec, w_ppp, w_block): lookups by what answered them (the last
+  one's, the cache's stamp, source key, source read, GS contents, decoded from a source, from GS memory, no entry),
+  what could key each (one binding, a view or several, a target, GS memory only), the palette half (known with no
+  copy, CLUT buffer read, put); CLUT loads by memo, natra, source, hash, GS memory, and those peeked. Off, the
+  lookup and the load run exactly as before (one test each). The config key and the watchdog's `lkop=` lines are in
+  `host/vita/keys/keys_gs.c`, outside #401's files: the patch is runs/issue-401-1/lkop-keys_gs.patch (and
+  lkop-host-main.patch for the host's variable).
+- Not run in #401: the relink against the batch's build was refused (the batch's vitaGL was rebuilt since, relink_kh1
+  asks for `make vpk`), so the `w_ppp` lookup share waits for a batch build with the patch and a tt run with `lkop=1`.
+
+**The steps** (each behind its own switch, the old path one line away):
+
+1. Measure: the batch build with the `lkop` patch, tt and dj with `lkop=1`. Decides whether PPP's lookups are worth
+   moving (if most are `the last one's` or `a target`, the lookup is not what holds PPP on the worker).
+2. A send-side block map (gsimage.c, the game thread): each kept-copy upload's binding id per block, with a check mode
+   comparing it to the worker's `sb_of` at each `w_ppp` lookup (0 differ on tt and dj).
+3. PPP's CLUT memo keyed by source (the palette's source key and TEXA, not `kh1_gsmem_rep_key`), check mode against
+   `rp_same`.
+4. Texture ops that carry a source key, resolved on the GPU thread (texcache owned there), with the kept copies
+   released by the consumer; check mode: the worker's slot and the GPU thread's key give the same texels.
+5. Then #326: w_ppp recorded on the game thread for draws whose textures and CLUTs all have keys; the rest stay.
+
 
 ### 3d. Counters (perfcount) for the emulated work
 

@@ -88,6 +88,10 @@ CLUT loads (the source-keyed miss and the blocks a content-hash load stores firs
 Not changed: CLUT loads whose blocks do not all wait in sources (kept blocks, GS memory's own bytes) go by their
 content hashes (`cluthash`) as before, and texture lookups stay `texsrc` / `texmulti` / `srcsig`'s.
 
+The lookups' half (texture lookups and the palettes they bind, keyed by source and owned by the thread that records)
+is #401's design note: emulation-map.md section 3c, "Source-keyed lookups owned by the recording thread", with the
+`lkop=1` profile (pipes.c) that counts the lookups and CLUT loads by op and by what could key them.
+
 **What reads these counters.** Host: the `clutnostore=` line at exit (`host/null/main.c`). Vita: the watchdog's
 `clutnostore=` line every 2 s (`host/vita/keys/keys_gs.c`, part 1). Both, and the config key `clutnostore=`, come
 with #327's patch outside its files (see the issue's report).
