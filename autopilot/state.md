@@ -21,7 +21,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/vu1.c",
         "tests/host/natmap_test.c"
       ],
-      "agent": "a06252472383f05c6"
+      "agent": "a06252472383f05c6",
+      "reported": true
     },
     {
       "issue": 410,
@@ -31,9 +32,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": null,
       "files": [
         "host/vita/main.c",
-        "docs/autopilot-routes.md"
+        "docs/autopilot-routes.md",
+        "tools/vita/relink.game"
       ],
-      "agent": "a394d465b24af5609"
+      "agent": "a394d465b24af5609",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -682,6 +685,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-25T13:37Z",
       "decision": "Owner: yes, fetch the #293 Gummi flight pictures from the Vita (hw_ftp.py get, read-only); fetched 12 PPMs into runtime/hw-0.8.287/shots/"
+    },
+    {
+      "issue": 411,
+      "question": "natmapc5back on or off by default",
+      "taken": "off (C5 kept; ST divergence in 282 tt frames)",
+      "switch": "natmapc5=2 / natmapc5=1",
+      "date": "2026-12-14"
     }
   ],
   "attempts": {
@@ -1062,3 +1072,4 @@ continue.
 - 2026-12-14T21:42Z vita 7+8: dispatched #399 (natmapc5 ST divergence) and #410 (hold= capture request); other container idle; #356 gating
 - 2026-12-14T21:52Z vita 7+8: #356 gate PASS into batch/91, testing; #399 #410 working
 - 2026-12-14T22:45Z vita 7+8: batch 91 PASS (10 routes rc=0; perf PASS, tt event gs.snap.pages -20%). Merged 359e8dc4, closed #356, baseline = batch-91. Pending owner: console A/B natgsdirect=1 vs 2 at the horizon. #399 #410 working
+- 2026-12-14T23:15Z vita 7+8: #399 done (natmapc5 has #362's ST divergence; fix natmapc5back is opt-in, default off: on, it sends 4,624 of 4,631 C5 batches back), gating; owner decision filed #411. #410 done (shot_hold protocol; CAPTURE grabs byte-identical, no watcher), relink.game comment added (Files widened), gating. Filed #412 (empty decomp/out breaks fresh worktree setup)
