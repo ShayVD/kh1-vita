@@ -443,6 +443,26 @@ int kh1_pipes_tmsmp = 1;
  * so, [2] differing in check mode, [3] check mode's compares */
 int kh1_pipes_clutpeek = 1;
 u32 kh1_pipes_cpk_n[4];
+/* #401 (docs/emulation-map.md "Source-keyed lookups"; a profile, 0 the default; the Vita's lkop=, host KH1_HOST_LKOP):
+ * the recorder's texture lookups and CLUT loads by the op that made them (kh1_dma_opk, as kh1_pipes_clop) and by what
+ * answered them, to say how many a recorder off the GS worker could answer from source keys alone.  Texture lookups
+ * (kh1_pipes_lk_tex[op][LKT_*]): every lookup; the last one's again (texskip: TEX0 and the pages' stamp); else the
+ * texture cache's path (the pages' stamp; a source key; the source read and found held; GS memory's contents: version,
+ * signature, words or hash; decoded from a source; decoded from GS memory; no entry: a target or a loose texture).
+ * Each lookup is also asked what could key it (kh1_gsmem_tex_src, read only but for its view / multi counters): one
+ * binding exactly, a view or several bindings, a render target (the pages' draw marks), nothing but GS memory.  The
+ * palette half of a lookup: the bound slot known with no copy (clutpeek, natra), the CLUT buffer read (pal_of), a
+ * palette put.  CLUT loads (kh1_pipes_lk_clut[op][LKC_*]): every load; left out by a memo (pppskip, palcycle: keyed by
+ * gsmem.c's stamps); natra's answer; keyed by its blocks' sources (clutsrc); by their content hashes (cluthash); else
+ * read from GS memory; and, of all of them, those clutpeek answered with no copy.  0: none of it (not one test) */
+enum { LKT_ALL, LKT_SAME, LKT_STAMP, LKT_SRCHIT, LKT_SRCREAD, LKT_GSHIT, LKT_SRCDEC, LKT_GSDEC, LKT_NONE, LKT_KEY1,
+       LKT_KEY2, LKT_TGT, LKT_NOKEY, LKT_PKNOWN, LKT_PREAD, LKT_PPUT, LKT_N };
+enum { LKC_ALL, LKC_MEMO, LKC_RA, LKC_SRC, LKC_HASH, LKC_GS, LKC_PEEK, LKC_N };
+int kh1_pipes_lkop;
+u32 kh1_pipes_lk_tex[4][LKT_N], kh1_pipes_lk_clut[4][LKC_N];
+extern u32 kh1_gsmem_clutsrc_n;
+static int lk_pal; /* (the lookup's palette half: 0 none, LKT_PKNOWN, LKT_PREAD; put: lk_put) */
+static int lk_put;
 static u32 tm_seq;
 static u32 tm_w(void) { /* (the weight of this load's or lookup's times: 0 not timed) */
     if (!kh1_vu1_clock) return 0;
@@ -486,7 +506,29 @@ static void ra_cap_set(u32 lo, u32 hi, u32 id, u32 n, s32 slot) {
     kh1_pipes_ra_cap[5] = (u32)slot;
     kh1_pipes_ra_cap[6] = slot >= 0 ? pal->slot[slot].gen : 0;
 }
+static void on_clut_do(u32 lo, u32 hi);
 static void on_clut(u32 lo, u32 hi) {
+    u32 m0, r0, s0, h0, p0, *k;
+    if (!kh1_pipes_lkop) {
+        on_clut_do(lo, hi);
+        return;
+    }
+    k = kh1_pipes_lk_clut[cl_opk()]; /* (#401: lkop, what answered it) */
+    m0 = kh1_pipes_rep_n + kh1_pipes_pc_n[0];
+    r0 = (u32)ra_on;
+    s0 = kh1_gsmem_clutsrc_n;
+    h0 = kh1_gsmem_cluthash_n;
+    p0 = kh1_pipes_cpk_n[0];
+    on_clut_do(lo, hi);
+    k[LKC_ALL]++;
+    if (kh1_pipes_rep_n + kh1_pipes_pc_n[0] != m0) k[LKC_MEMO]++;
+    else if (r0) k[LKC_RA]++;
+    else if (kh1_gsmem_clutsrc_n != s0) k[LKC_SRC]++;
+    else if (kh1_gsmem_cluthash_n != h0) k[LKC_HASH]++;
+    else k[LKC_GS]++;
+    k[LKC_PEEK] += kh1_pipes_cpk_n[0] != p0;
+}
+static void on_clut_do(u32 lo, u32 hi) {
     const KH1GsState *s = kh1_gs_state();
     u32 t0, n, a[4], id, *co = kh1_pipes_clop[cl_opk()], tw;
     int fill = 0, slot, chk = 0;
@@ -706,13 +748,46 @@ u32 kh1_pipes_tex_part_us[2];
 static u32 tl_t0, tl_w; /* (tl_w: the lookup's timing weight, prim_state's tm_w) */
 #include "texrefuse.h" /* #179 / #188: texrefuse=, the refusals kept (kh1_pipes_texrefuse, tr_refused, tr_note) */
 #include "nmapmat.h" /* 2026-12-07 (natra-nmap): nmat=, the map materials' kept page answers (nm_stamp) */
+static u32 lk_tgt; /* (#401: the lookup's target, for lkop's probe) */
+static void tex_lookup_do(u32 lo, u32 hi);
 static void tex_lookup(u32 lo, u32 hi) {
+    u32 *k, q0, sh0, sk0, ss0, hh0, dd0, key[3];
+    int w;
+    if (!kh1_pipes_lkop) {
+        tex_lookup_do(lo, hi);
+        return;
+    }
+    k = kh1_pipes_lk_tex[cl_opk()]; /* (#401: lkop, what answered it and what could key it) */
+    q0 = kh1_pipes_tex_same;
+    sh0 = tex->stamp_hits;
+    sk0 = tex->src_hits;
+    ss0 = tex->src_decodes;
+    hh0 = tex->hash_hits;
+    dd0 = tex->decodes;
+    lk_pal = lk_put = 0;
+    lk_tgt = 0;
+    tex_lookup_do(lo, hi);
+    k[LKT_ALL]++;
+    if (kh1_pipes_tex_same != q0) k[LKT_SAME]++;
+    else if (tex->stamp_hits != sh0) k[LKT_STAMP]++;
+    else if (tex->src_hits != sk0) k[LKT_SRCHIT]++;
+    else if (tex->src_decodes != ss0) k[tex->decodes != dd0 ? LKT_SRCDEC : LKT_SRCREAD]++;
+    else if (tex->hash_hits != hh0) k[LKT_GSHIT]++;
+    else if (tex->decodes != dd0) k[LKT_GSDEC]++;
+    else k[LKT_NONE]++;
+    w = lk_tgt ? 0 : kh1_gsmem_tex_src(lo, hi, key);
+    k[lk_tgt ? LKT_TGT : w == 1 ? LKT_KEY1 : w ? LKT_KEY2 : LKT_NOKEY]++;
+    if (lk_pal) k[lk_pal]++;
+    k[LKT_PPUT] += lk_put;
+}
+static void tex_lookup_do(u32 lo, u32 hi) {
     const u32 *t = 0;
     int decoded = 0;
     s32 slot = -1, i;
     u32 a[5], stamp, target;
     tl_t0 = tm_now(tl_w);
     nm_stamp(lo, hi, &stamp, &target); /* (natra-nmap: a map material's kept answer, else the scan) */
+    lk_tgt = target;
     if (kh1_gsmem_texsrc == 2 && !target) src_check(lo, hi); /* 2026-11-10 */
     if (lt_ok && lo == lt_lo && hi == lt_hi && stamp == lt_stamp && target == lt_tgt) {
         kh1_pipes_tex_same++;
@@ -760,6 +835,7 @@ static void tex_lookup(u32 lo, u32 hi) {
     pal_look = 0;
     if (ra_on && lo == ra_lo && hi == ra_hi) { /* (natra: the map DIRECT's answer, as the check below would find it) */
         pal_n = ra_n;
+        lk_pal = LKT_PKNOWN;
         if (a_pslot >= 0 && a_pslot == ra_slot) {
             kh1_palcache_use(pal, a_pslot);
             goto palette_done;
@@ -769,6 +845,7 @@ static void tex_lookup(u32 lo, u32 hi) {
         mark_pal(ra_slot, 0);
         nat_flush();
         kh1_recq_put(r_palette, a, 4, 0, 0);
+        lk_put = 1;
         cb_put = 1;
         a_pslot = (s16)ra_slot;
         oc_ok = 0;
@@ -797,11 +874,13 @@ static void tex_lookup(u32 lo, u32 hi) {
             }
             pal_n = (u32)pn;
             kh1_palcache_use(pal, a_pslot);
+            lk_pal = LKT_PKNOWN;
             goto palette_done;
         }
     }
     /* session 136: an indexed draw reads the CLUT buffer at its own CSA, loaded or not (the GS's rule, and
      * present.c's pal_for): when its entries are not the bound slot's, bind theirs */
+    lk_pal = LKT_PREAD; /* (#401: the CLUT buffer read, indexed or not) */
     if (pal_of(lo, hi)) {
         const KH1PalSlot *p = a_pslot >= 0 ? &pal->slot[a_pslot] : 0;
         if (p && p->n == pal_n &&
@@ -824,6 +903,7 @@ static void tex_lookup(u32 lo, u32 hi) {
             mark_pal(slot, fill);
             nat_flush(); /* a joined native op first (2026-10-31) */
             kh1_recq_put(r_palette, a, 4, 0, 0);
+            lk_put = 1;
             cb_put = 1;
             a_pslot = (s16)slot;
             oc_ok = 0;
