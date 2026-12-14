@@ -2506,6 +2506,10 @@ int main(int argc, char **argv) {
             extern int kh1_dma_hudrun;
             kh1_dma_hudrun = atoi(getenv("KH1_HOST_HUDRUN"));
         }
+        if (getenv("KH1_HOST_LKOP")) { /* #401: config lkop= (pipes.c) */
+            extern int kh1_pipes_lkop;
+            kh1_pipes_lkop = atoi(getenv("KH1_HOST_LKOP"));
+        }
         if (getenv("KH1_HOST_CLUTBOUND")) { /* 2026-11-27: config clutbound= (pipes.c) */
             extern int kh1_pipes_clutbound;
             kh1_pipes_clutbound = atoi(getenv("KH1_HOST_CLUTBOUND"));
