@@ -90,6 +90,7 @@ code, against `tools/vita/discs.tsv`:
 | Kingdom Hearts Final Mix, Japanese retail | Japanese | Japanese | English |
 | English fan patch (<https://gamebanana.com/mods/365725>), v2.001 or the 2026-02-26 build | English | western | English |
 | PT-BR translation | Portuguese | western | Portuguese |
+| Spanish fan patch (<https://gamebanana.com/mods/756658>), v1.0 | Spanish | western | Spanish |
 | another build of those patches (same code, other data) | its own | western | English |
 
 A disc with other code or another layout gets the "disc not supported" amber screen. `discany=1` in `config.txt`

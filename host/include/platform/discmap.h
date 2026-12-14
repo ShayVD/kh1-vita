@@ -11,8 +11,9 @@ typedef struct { u32 off, ps2; } KH1DiscSlot;
 typedef struct { u8 *dst; u32 vaddr, size, slot, nslot; } KH1DiscPiece;
 /* a run of bytes copied as they are (defs_host.c's blocks) */
 typedef struct { u8 *dst; u32 vaddr, size; } KH1DiscRun;
-/* a recognised disc: code 0 = the whole ELF's SHA-256, 1 = its code bytes'; ui_pt: the port's menus in PT-BR */
-typedef struct { u8 code, western, ui_pt; u8 sha[32]; const char *name; } KH1DiscKnown;
+/* a recognised disc: code 0 = the whole ELF's SHA-256, 1 = its code bytes'; ui: the port's menus (KH1_UI_EN / _PT / _ES) */
+enum { KH1_UI_EN, KH1_UI_PT, KH1_UI_ES };
+typedef struct { u8 code, western, ui; u8 sha[32]; const char *name; } KH1DiscKnown;
 
 extern const KH1DiscSlot kh1_disc_slots[];
 extern const KH1DiscPiece kh1_disc_pieces[];
@@ -25,7 +26,7 @@ extern const u32 kh1_disc_code_start, kh1_disc_code_end;
 extern int kh1_lang_en;       /* the western-font path (include/lang.h KH1_EN) */
 extern int kh1_disc_any;      /* config discany=1: load a disc no row of tools/vita/discs.tsv names */
 extern int kh1_disc_western;  /* config western=0/1: force the font path; -1 (the default): the disc's row */
-extern int kh1_disc_ui_pt;    /* the port's own menus in PT-BR (host/vita/menu.c): the disc's row */
+extern int kh1_disc_ui;       /* the language of the port's own menus (host/vita/menu.c, KH1_UI_*): the disc's row */
 extern int kh1_disc_refused;  /* the disc's ELF was not loaded: host/vita/main.c shows the "not supported" screen */
 extern char kh1_disc_why[160];
 

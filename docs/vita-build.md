@@ -43,7 +43,7 @@ held your ELF's bytes, as out/host/kh1-host still does (`KH1_EMBED_PIECES=1` bui
    For the world map's speed, put your disc's `wm.x` and `gb.x` in out/overlays/ (or `$KH1_OVERLAYS`) first:
    without them the Gummi programs run on the interpreter ("The world map's Gummi programs as C" below).
    Since 0.3.8 (2026-12-11, docs/disc-support.md) `make vpk RELEASE=x.y.z` builds **one VPK for every supported
-   disc** (Japanese retail, the English fan patch, PT-BR): no `LANG=` any more. It reads one supported disc image
+   disc** (Japanese retail, the English fan patch, PT-BR, Spanish): no `LANG=` any more. It reads one supported disc image
    (`KH1_ISO=/path/to/x.iso`, else the first of runtime/iso/*.iso, runtime/ux0/data/kh1/kh1.iso, out/en.iso) for
    what is translated at build time (SLPS_251.98's VU1 programs, LIBSSL.IRX, wm.x / gb.x into out/overlays), and
    stops if no image is found or tools/vita/discs.tsv does not know its ELF. The data pieces are zeros in the VPK and

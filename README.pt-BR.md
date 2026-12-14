@@ -89,6 +89,7 @@ dele, em `tools/vita/discs.tsv`:
 | Kingdom Hearts Final Mix, japonês original | japonês | japonesa | inglês |
 | patch em inglês da comunidade (<https://gamebanana.com/mods/365725>), v2.001 ou o build de 2026-02-26 | inglês | ocidental | inglês |
 | tradução PT-BR | português | ocidental | português |
+| patch em espanhol da comunidade (<https://gamebanana.com/mods/756658>), v1.0 | espanhol | ocidental | espanhol |
 | outro build desses patches (mesmo código, outros dados) | o dele | ocidental | inglês |
 
 Um disco com outro código ou outro layout mostra a tela âmbar de "disco não suportado". `discany=1` no
