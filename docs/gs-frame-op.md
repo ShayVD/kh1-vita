@@ -469,3 +469,28 @@ the console's; the op counts are the point.
 `w_native_dir`'s ops fell by two thirds (2,603 -> 863). The `natgsdirect=2:` line: ~1,150-2,200 texture sends folded
 a window. Pictures: a second pair with `hold=1501,3001,4501,6001` and Vita3K window captures at the holds: **4 of 4
 byte-identical** (`shots_cmp.py`: 4 same).
+
+### Host (2026-12-14)
+
+ARM `kh1-arm-gxm` under qemu (the kh1fast VM), `KH1_HOST_GSQ=1 GPUQ=1 RECQ=1 VITALIKE=1 TRACE=2`, Traverse Town
+(`tt_vita.txt`, `goto=3,0,0`, 7,000 frames), GS digests every 50 frames; `KH1_HOST_NATGSDIRECT=1` against `2`, the
+same binary. Run script and logs: `runtime/autopilot/runs/issue-356-1/` (`hostrun.sh`, `run-g1/g2/p1/p2.log`).
+
+| | natgsdirect=1 | natgsdirect=2 |
+| --- | --- | --- |
+| GS digests (140) | | 140 of 140 identical |
+| submitted frames (`KH1_HOST_SUBHASH=1`) | `ced58948` | `ced58948` |
+| picture hashes every 501 frames from 3,001 (`KH1_HOST_GXM_HASH=1`, display / 3D / slot targets, a second pair) | | 24 of 24 identical (digests 140 of 140 too) |
+| texture sends folded over the run | 0 | 87,299 |
+| ops of marks alone over the run | 120,777 | 33,478 |
+| worker ops, frames 4,000-6,000 (`KH1_HOST_OPSPLIT`): `w_native_dir` | 20,467 | 66,605 |
+| `w_objtex` | 46,138 | - |
+| `w_send` | 138,687 | 92,549 |
+| `w_path1` | 52,114 | 5,976 |
+| every op | 478,591 | 386,316 |
+
+On the host's route renderer B's parts mostly draw through `w_bdraw` (natone's mesh chains, 38,131 ops), not a
+natobj payload op, so a folded texture record has no payload op to join and is a `w_native_dir` op of its own (the
+`w_objtex` ops become `w_native_dir` ops one for one); what goes is each part's `w_send` op and the marks' ops. On
+Vita3K (and so the console's route) the parts are natobj payloads and the records join them (above). Folding the
+texture record into `w_bdraw`'s op too would be a step of its own.
