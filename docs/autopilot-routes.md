@@ -293,3 +293,26 @@ same frames, and two VPKs' counters were the same in both benchmark scenes:
 - `dc-library-shadow-chains` (10,800-11,400): up to five shadow chains a picture, 5.2 scenes a frame.
 
 See docs/disney-castle-gpu.md.
+
+## Fixed-frame pictures in Vita3K (#410)
+
+Counters do not show a draw that went missing (kb `gpu-path-can-drop-effects-while-counters-trade`): a draw-path
+change also needs pictures of the same frames before and after. Take them with Encore's `v3k_run.sh` and `CAPTURE=1`,
+the route's own pad and config, `hold=` at the frames wanted and `frames=` just past the last one:
+
+    CAPTURE=1 PAD=tests/host/pads/tt_vita.txt VPK=build/work/vita/kh1-decomp.vpk HW_GAME=tools/vita/hw.game \
+      $KIT/targets/vita/tools/v3k_run.sh $RUNS/NAME 900 goto=3,0,0 mc=ux0:data/kh1/mc-autopilot skipscenes=1 \
+      cdasync=0 snd=0 hold=1501,3001 frames=3100
+
+`CAPTURE=1` adds `shot_hold=20000` to the run's config.txt. With it, at each `hold=` frame the game thread stops,
+waits 2 s for the GS worker and the GPU thread to show that frame, writes `ux0:data/kh1/hold.req` (the frame's number),
+and waits (at most `shot_hold=` ms) for the `hold.ack` that v3k_run.sh writes once it has grabbed the window; the game
+then removes `hold.ack` and goes on (host/vita/main.c, the spyro-vita `shot_hold` protocol v3k_run.sh was written for).
+The grabs are `OUT/win-N.png`, N the frame the hold took place at (the first frame at or past the `hold=` value; up to
+8 holds a run), and `OUT/capture.log` lists any grab that failed. The log line `kh1-vita: hold at frame N: captured`
+(or `no hold.ack`) follows each one. Compare two runs' grabs with `cmp` or Encore's `shots_cmp.py`.
+
+Without `shot_hold=` (hardware runs: `hw_run.sh` never sets it) `hold=` writes no file and stands still 8 s as before,
+and the watchers earlier issues used (#177's `watch.sh`, #356's `holdwatch.sh`, which read the `hold at frame` line)
+are no longer needed. v3k_run.sh grabs the window of the Vita3K it started (its PID), so another project's Vita3K
+does not get in the way. The holds count as game time: take no timings from a capture run.

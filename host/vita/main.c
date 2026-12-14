@@ -85,6 +85,11 @@
  *                             by default; a new folder is a cold cache)
  *       hold=F1,F2,...        0.0.972: the game thread stops 8 s at each of these frames (up to 8, in order), the
  *                             picture left on the screen: for comparing window captures in Vita3K (docs/gpu-fill.md)
+ *       shot_hold=MS          #410 (Vita3K captures; Encore's v3k_run.sh CAPTURE=1 adds shot_hold=20000): at each
+ *                             hold= frame, 2 s for the picture to reach the window, then ux0:data/kh1/hold.req (the
+ *                             frame's number) and a wait of at most MS ms for hold.ack, which is removed; the hold is
+ *                             that wait instead of 8 s.  0, the default: no files (hardware runs; hw_run.sh never
+ *                             sets it), the 8 s hold as before (docs/autopilot-routes.md "Fixed-frame pictures")
  *       sndcore=N             pins the sound's tick thread and mixer to core N (0, 1 or 2); -1 lets them run on any
  *                             of cores 0-2 (at sndprio's priority); 3, the default since 0.0.13, puts all three sound
  *                             threads on the fourth core (shared with the system).  Refused (no CapUnlocker): with
@@ -239,6 +244,7 @@ static int use_gpuq = 1; /* session 142: config.txt's gpuq= */
 static int late_wait;    /* session 145: config.txt's latewait= */
 static unsigned long hold_at[8]; /* 0.0.972: config.txt's hold= */
 static unsigned hold_n, hold_i;
+static int shot_hold; /* #410: config.txt's shot_hold= (ms), v3k_run.sh's hold.req / hold.ack */
 #define CATCH_UP 4 /* session 149: the vblanks late frames may still make up (kh1_host_vblank) */
 /* 2026-11-14: config.txt's gametime=, gametimecap=, vbpat= (kh1_host_vblank); the watchdog's line: hooks, the vblanks
  * given, the vblanks dropped over the cap, the most given to one hook */
@@ -802,7 +808,25 @@ void kh1_host_vblank(void) {
         vlog("kh1-vita: hold at frame %lu (%u of %u)\n", frames, hold_i + 1, hold_n);
         fflush(stdout);
         hold_i++;
-        sceKernelDelayThread(8 * 1000 * 1000);
+        if (shot_hold > 0) { /* #410: ask v3k_run.sh's CAPTURE for a window grab, as spyro-vita's shot_hold */
+            char path[48], buf[16];
+            SceIoStat st;
+            SceUID fd;
+            int ms, n = snprintf(buf, sizeof buf, "%lu\n", frames);
+            sceKernelDelayThread(2 * 1000 * 1000); /* the GS worker and the GPU thread finish and show the frame */
+            snprintf(path, sizeof path, "%s/hold.req", kh1_vita_dir);
+            fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+            if (fd >= 0) {
+                sceIoWrite(fd, buf, n);
+                sceIoClose(fd);
+            }
+            snprintf(path, sizeof path, "%s/hold.ack", kh1_vita_dir);
+            for (ms = 0; ms < shot_hold && sceIoGetstat(path, &st) < 0; ms += 20)
+                sceKernelDelayThread(20 * 1000);
+            vlog("kh1-vita: hold at frame %lu: %s\n", frames, ms < shot_hold ? "captured" : "no hold.ack");
+            sceIoRemove(path);
+        } else
+            sceKernelDelayThread(8 * 1000 * 1000);
     }
     { extern void kh1_fnprof_frame(u32 f); kh1_fnprof_frame((u32)frames); } /* 2026-11-22: fnprof's sections by room */
     if (max_frames && frames >= max_frames) {
@@ -3849,6 +3873,7 @@ static void config_key(char *line, char *v, void *user) {
             while (*q == ',' || *q == ' ') q++;
         }
     }
+    else if (strcmp(line, "shot_hold") == 0) shot_hold = atoi(v); /* #410 */
     else if (strcmp(line, "recq") == 0) use_recq = atoi(v);
     else if (strcmp(line, "recthread") == 0) use_recthread = atoi(v);
     else if (strcmp(line, "reccore") == 0) rec_core = atoi(v);
