@@ -11,18 +11,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 341,
-      "branch": "perf/341-gummi-owe-the-absolute-6c-unpacks-so",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-341",
-      "started_at": "2026-12-14T15:10:00Z",
+      "issue": 343,
+      "branch": "perf/343-renderer-b-the-island-s-1-357-programs",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-343",
+      "started_at": "2026-12-14T16:45:00Z",
       "last_commit_at": null,
       "files": [
         "host/null/dmawalk.c",
-        "host/port/vu1_draw.h",
         "host/port/vu1.c",
-        "docs/gummi-flight-profile.md"
+        "host/port/natobj.c",
+        "docs/dma-vif-native.md"
       ],
-      "agent": "ab598f14001c9b169"
+      "agent": "a512b93b3cbc60ca6"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1040,3 +1040,4 @@ continue.
 - 2026-12-14T14:40Z vita 7+8: #362 gate PASS (owner-allowed vu1.c patch; TT digests identical over 7,000 frames) and #327 gate PASS (develop merged, smlsrc/ldsrcsmall one rule; tt gsreads -19.9%, snap pages -89.5% vs develop) into batch/88 (#296 #362 #327), testing. First batch-run failed setup (the recreated batch worktree had no vitaGL: make deps there, rerunning). Baseline batch-87 predates the main merge (kb baseline-predates-integration-merge-of-main): counter moves from 0.4.0 are main's. Filed #398 #399 #400. Pool: nothing pickable until batch 88 ends
 - 2026-12-14T14:58Z vita 7+8: batch 88 PASS (judged): 10 routes rc=0; tt-first-district-walk worse vs batch-87 (vtx.kib +6.8%, gs.blocks +3.4%, gs.cluts +5.1%) is main's v0.4.0 (batch-87 predates the merge); against develop's 0.8.300 build only vu1.kicks 0 -> 0.009 (#362's natfarback by design, gone with natfar=5). Merged d99ddb57, closed #296 #362 #327, baseline = batch-88. Batch setup needed make deps in the batch worktree and KH1_ISO (env.sh) for v0.4.0's build_vpk. Dispatched #326 (one worker: another session's container at ~80% CPU, load 18); #399 #363 #398 #400 wait
 - 2026-12-14T15:12Z vita 7+8: #326 reported out of scope (not counted): #327 left the recorder's texture/palette lookups on the GS worker; filed #401 (source-keyed lookups owned by the recording thread), #326 now depends on it; worktree and branch removed. Dispatched #341 (Gummi 6c unpacks; #319 closed, worker checks it first). One worker: another session's container ~60% CPU, load 16
+- 2026-12-14T16:47Z vita 7+8: #341 out of scope (not counted): every absolute 6c unpack is read by the next set-up run before another lands (0 covered of 298,691); closed not planned, branch kept with the doc finding. Filed #402 (native Gummi set-up run) and #403 (host gummi route needs KH1_HOST_TRICTX=0 since 5d5702da). Dispatched #343 (renderer B island programs). One worker: another session's container ~80% CPU
