@@ -249,6 +249,10 @@
  *       clutbound=0           2026-11-27: every CLUT load that is not left out put to the recorder (as before); 1, the
  *                             default: a load whose palette is the one bound already, nothing filled, its entries in
  *                             no drawn page, not put (it only broke the batch); 2 the check mode (put, counted)
+ *       lkop=1                #401: a profile (0, the default, off): the recorder's texture lookups and CLUT loads by
+ *                             the GS worker's op and by what answered them, each lookup asked what could key it
+ *                             (pipes.c kh1_pipes_lk_tex / _clut; the `lkop=` lines; docs/emulation-map.md
+ *                             "Source-keyed lookups")
  *       grlook=0              2026-11-27: hrstate in w_grec's runs only with no lookup waiting (as 0.0.233); 1, the
  *                             default: also after a lookup that put nothing (the run's texture and palette unchanged)
  *       otkeep=0              2026-11-30: every renderer B bind from the model's file keyed, looked up and its palette
@@ -492,6 +496,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "hrstate") == 0) { extern int kh1_pipes_hrstate; kh1_pipes_hrstate = atoi(v); } /* 0.0.230 */
     else if (strcmp(line, "grspan") == 0) { extern int kh1_pipes_grspan; kh1_pipes_grspan = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "clutbound") == 0) { extern int kh1_pipes_clutbound; kh1_pipes_clutbound = atoi(v); } /* 2026-11-27 */
+    else if (strcmp(line, "lkop") == 0) { extern int kh1_pipes_lkop; kh1_pipes_lkop = atoi(v); } /* #401 */
     else if (strcmp(line, "grlook") == 0) { extern int kh1_pipes_grlook; kh1_pipes_grlook = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "palcycle") == 0) { extern int kh1_pipes_palcycle; kh1_pipes_palcycle = atoi(v); } /* 0.0.227 */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
@@ -1515,6 +1520,24 @@ void kh1_keys_gs_log_window(int part) {
                 if (o >= (int)sizeof b) o = (int)sizeof b - 1;
             }
             vlog("kh1-vita: CLUT loads by op:%s\n", b);
+        }
+        { /* #401 (lkop=, pipes.c kh1_pipes_lk_tex / _clut): lookups and CLUT loads by op and by what answered them */
+            extern int kh1_pipes_lkop;
+            extern u32 kh1_pipes_lk_tex[4][16], kh1_pipes_lk_clut[4][7];
+            static u32 t0[4][16], c0[4][7];
+            static const char *nm[4] = { "other", "w_grec", "w_ppp", "w_block" };
+            int k, i;
+            for (k = 0; kh1_pipes_lkop && k < 4; k++) {
+                u32 t[16], c[7];
+                for (i = 0; i < 16; i++) { t[i] = kh1_pipes_lk_tex[k][i] - t0[k][i]; t0[k][i] = kh1_pipes_lk_tex[k][i]; }
+                for (i = 0; i < 7; i++) { c[i] = kh1_pipes_lk_clut[k][i] - c0[k][i]; c0[k][i] = kh1_pipes_lk_clut[k][i]; }
+                vlog("kh1-vita: lkop=%d %s: %u lookups: %u the last one's, cache: %u stamp, %u source key, %u source read, "
+                     "%u GS contents, %u decoded from a source, %u from GS memory, %u no entry; keyed by: %u one binding, "
+                     "%u a view or bindings, %u a target, %u GS memory only; palette: %u known, %u buffer read, %u put; "
+                     "%u CLUT loads: %u memo, %u natra, %u by source, %u by hash, %u GS memory; %u peeked\n",
+                     kh1_pipes_lkop, nm[k], t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], t[10], t[11], t[12],
+                     t[13], t[14], t[15], c[0], c[1], c[2], c[3], c[4], c[5], c[6]);
+            }
         }
         { /* 2026-11-27 (clutbound=, grlook=, pipes.c) */
             extern int kh1_pipes_clutbound, kh1_pipes_grlook;
