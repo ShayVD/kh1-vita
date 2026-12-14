@@ -11,60 +11,53 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 321,
-      "branch": "feat/321-channel-2-don-t-send-renderer-b-texture",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-321",
-      "started_at": "2026-12-01T20:48:08Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/null/pipes.c",
-        "host/null/gsregs.c",
-        "docs/dma-vif-native.md"
-      ],
-      "agent": ""
-    },
-    {
-      "issue": 372,
-      "branch": "feat/372-natmap-native-visible-cell-lists-no-ref",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-372",
-      "started_at": "2026-12-01T20:48:09Z",
+      "issue": 362,
+      "branch": "fix/362-natfar-leave-the-gs-model-s-st-as-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-362",
+      "started_at": "2026-12-11T15:54:08Z",
       "last_commit_at": null,
       "files": [
         "host/port/natmap.c",
-        "host/ovr/",
-        "tests/host/natmap_test.c",
-        "docs/native-map-renderer.md"
+        "host/null/gsregs.c",
+        "tests/host/natmap_test.c"
       ],
-      "agent": ""
+      "agent": "a7d0e542704584543",
+      "reported": true
     },
     {
-      "issue": 337,
-      "branch": "chore/337-vu0rnat-update-main-c-s-default-text-to",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-337",
-      "started_at": "2026-12-01T20:48:11Z",
+      "issue": 327,
+      "branch": "feat/327-key-image-loads-clut-loads-and-lookups-2",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-327",
+      "started_at": "2026-12-12T02:26:14Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/null/dmawalk.c",
+        "docs/target-uploads.md",
+        "host/vita/keys/keys_gs.c",
+        "host/null/main.c",
+        "tests/host/gsfast_test.c"
+      ],
+      "attempt": 2,
+      "agent": "a9ba93eaa310b5d1d",
+      "reported": true
+    },
+    {
+      "issue": 296,
+      "branch": "feat/296-srcsig-2-update-main-c-s-default-text",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-296",
+      "started_at": "2026-12-12T05:28:28Z",
       "last_commit_at": null,
       "files": [
         "host/vita/main.c",
-        "tests/port_selftest.sh"
+        "docs/gs-ops-wait.md"
       ],
-      "agent": ""
-    },
-    {
-      "issue": 370,
-      "branch": "test/370-host-op-split-separate-the-frame-op-s",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-370",
-      "started_at": "2026-12-01T21:45:19Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/main.c",
-        "host/null/gsqueue.c",
-        "docs/host-container.md"
-      ],
-      "agent": ""
+      "agent": "a56fc5afd0c163183",
+      "reported": true
     }
   ],
-  "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13",
+  "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -283,6 +276,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "result": "23/23 rc=0; #329 #324 #344 #325 #314 no console gain in pictures/s or thread ms (defaults kept; #314 replays 8.5k -> 2, #329 pages -2..6%); PR #353 smoke tt/dj/di3 no crash on defaults but 0 P13 parts native on those routes (legs fix not exercised: Guard Armor needs a hand run); shots stayed on the Vita",
       "owner": "Yes, run it (run.sh 84cd013fd3ef)",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pr353 + runtime/hw-0.8.292"
+    },
+    {
+      "target": "vita",
+      "date": "2026-12-14",
+      "vpk": "0.8.300 (develop 1e666b2e: batches 85-87 + main v0.4.0, #391 #392 #395)",
+      "sha1": "43c04515",
+      "eboot_sha1": "put back after every run, read back identical",
+      "commit": "1e666b2e",
+      "fps": {
+        "tt-first-district-event": 37.3,
+        "di3-day-end-cutscene": 36.9,
+        "dj-fight": 43.8
+      },
+      "result": "10/10 rc=0; dc hangar skip route (#391 pppffwdchk) no crash, ppp heap peak 88 KiB of 1024; #345 snapsize gain (tt event 4486-4950: 29.3 pics/s worst 25.4 vs 22.8 worst 7.5 with snapsize=0); #317 #318 #321 no console gain (within 0.1 pics/s; A/B timings differ by a few frames)",
+      "owner": "vita is on, you install and test everything (2026-12-14)",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-1e666b2e"
     }
   ],
   "perf_candidates": [
@@ -444,7 +453,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "expected": "natfar.walked down by the key-changed blocks (98 a window per emulation-map row 2b) in TT",
       "issue": 317,
       "needs": "hardware",
-      "status": "queued",
+      "status": "no-gain",
       "target": "vita",
       "ab": "tt event and walk: natfarkey=1 (default) vs natfarkey=0; read natfar.walked a window, game thread ms, pictures/s",
       "hw": {
@@ -461,7 +470,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "title": "natmapcall=3: map grid chains taken at grideff draw task",
       "expected": "grid P0/P3 walk rows gone (P0 34-111, P3 4-76 ms a window on 0.8.282)",
       "needs": "hardware",
-      "status": "queued",
+      "status": "no-gain",
       "target": "vita",
       "ab": "tt and di3 (island heavy view): natmapcall=3 (default) vs natmapcall=2; read the walk rows, game thread ms a window, pictures/s",
       "hw": {
@@ -471,6 +480,43 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         ],
         "b": [
           "natmapcall=2"
+        ],
+        "a": []
+      }
+    },
+    {
+      "issue": 321,
+      "title": "gspktrec=1: GS packet builder one-END-tag sends taken before the channel-2 walk",
+      "expected": "fewer channel-2 walk steps in GS-packet-heavy scenes; game thread ms down",
+      "needs": "hardware",
+      "status": "no-gain",
+      "target": "vita",
+      "ab": "tt and dj: gspktrec=1 (default) vs gspktrec=0; read the walk rows, game thread ms a window, pictures/s",
+      "hw": {
+        "routes": [
+          "tt",
+          "dj"
+        ],
+        "b": [
+          "gspktrec=0"
+        ],
+        "a": []
+      }
+    },
+    {
+      "issue": 345,
+      "title": "snapsize=1: one snapshot target per size, no remakes at scene breaks (tt arrival event hitch)",
+      "expected": "tt event frames 4,500-4,800: 0 made again at another size, uploads-into-targets waits near 0, GPU texture op ~70-330 ms, no window under ~45 pictures/s",
+      "needs": "hardware",
+      "status": "gain",
+      "target": "vita",
+      "ab": "tt: snapsize=1 (default) vs snapsize=0; read the gpu ops remake count, gpu waits for uploads into targets, texture op ms and pictures/s in the two windows",
+      "hw": {
+        "routes": [
+          "tt"
+        ],
+        "b": [
+          "snapsize=0"
         ],
         "a": []
       }
@@ -660,7 +706,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     }
   ],
   "attempts": {
-    "197": 1
+    "197": 1,
+    "327": 1
   },
   "blocked": [
     260
@@ -743,10 +790,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-83",
-        "commit": "4a65f61b0eac6ef8417b7bef47a0b2d59931d64f"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-87",
+        "commit": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72"
       },
-      "last_good": "9e9d85fdc7b98550b43f808b92bbd2437aeb4a13"
+      "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72"
     }
   },
   "lanes": [
@@ -769,7 +816,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "feat/autopilot-phase7-batches82-84",
       "commit": "2dea3673",
       "pr": 375,
-      "merged_at": null
+      "merged_at": "2026-12-01T23:17:09Z"
     }
   ]
 }
@@ -970,3 +1017,47 @@ continue.
 - 2026-12-01T22:26Z owner (via the coordinator session): stop the loop, PRs and retro. Workers #321 #372 #337 #370 stopped with work committed on their branches (worktrees kept, entries kept with agent empty for a resume; reports runtime/autopilot/reports/N-1.md; #372 waits on a dmawalk.c patch outside Files). Batch 84 (#368 #369, docs + pads only) merged 9e9d85fd after make test, no VPK build (nothing in the VPK changed); closed #368 #369.
 - 2026-12-01T22:29Z retro 7 (fourth, batches 82-84): +4 entries, 3 bumped (seen/matches), 0 signatures, branch retro/kh1-vita-phase-7d (ShayVD/encore#156, draft); kb-hits ledger port renamed kh1 -> kh1-vita to match the kb
 - 2026-12-01T22:30Z main PR #375 (feat/autopilot-phase7-batches82-84 at 2dea3673, batches 82-84, state kept). Linux selftest on the PR head queued behind spyro-vita in the docker queue (runs/pr-82-84-linux.log); the PR body says so. Loop stopped.
+- 2026-12-01T23:17Z owner: 'fix conflicts and merge 375'. Merged origin/main (#374 skipguard) into develop 3e0537aa: port_selftest.sh kept both test blocks, lib763_test.c got stand-ins for kh1_host_cd_reads and func_0024d490 (#374's sceneskip.c names them); make test PASS. PR #375 merged into main (ab9e0141) after CI tools + GitGuardian passed. Linux selftest (make test-linux) still not run on it: both tries were stuck in the docker queue and stopped.
+- 2026-12-08T16:37Z vita 7+8: loop restarted by the owner. Kit fast-forwarded to Encore a3b25c63 (#158); env.sh runlock/testlock copied from the template (env-check ok); third_party/encore-docker re-vendored (testlock yield); config.worktree_setup set. Merged origin/main (#376 #377) into develop e1c2e823, make test PASS; but main's decomp pointer 3dbaea73 is on no remote or local clone (asked the owner), so MAIN keeps decomp at ed1686c2 and no VPK batch can build develop yet. #321 re-scoped to gspktrec (#377 rbtex covers objtexsend), worker dropped, branch kept. Worker worktrees had been deleted: recreated from their branches with worktree-setup, recovered #372 (Files widened to dmawalk.c for its patch), #337 (+keys_vu.c), #370.
+- 2026-12-08T18:37Z vita 7+8: #337 reported incomplete for the machine only: its break-10 ARM run waited 7200 s in the Encore docker queue behind pid 40233 (a spyro-vita docker run from worktree 279-pc-options-menu, holding the queue for 11 days, likely hung; not ours, asked the owner). #337 kept reported (no attempt) until the queue moves. decomp 3dbaea73 still not on the remote.
+- 2026-12-08T19:34Z vita 7+8: #370 gate PASS, opened batch/85; filed #378 (host recording sync on digest frames only); worktree_setup copies build/work/data (Docker cannot follow the link); #372 gate FAIL scope on keys_natmap.c (the brief sent the key there): Files widened, regating, no attempt
+- 2026-12-08T19:36Z vita 7+8: #372 gate PASS into batch/85 (#370 #372); batch 85 waits for decomp 3dbaea73 on the remote before it can build
+- 2026-12-08T22:18Z vita 7+8: origin/main moved 18 commits (natch, port menu, rbpay, v0.3 notes); merged into develop, make test PASS. Main's decomp pointer is now dc48a215, also not on the remote. #372 closed not planned: main's natch (47452619) overrides the same functions for the same job; batch 85 rebuilt with #370 alone (9fc2f7fa), branch kept.
+- 2026-12-08T22:19Z vita 7+8: dispatched #321 attempt 2 (gspktrec only; told to check first whether main's work already covers it)
+- 2026-12-08T22:53Z vita 7+8: merged origin/main (README, build scripts: 403790ab 53530433) into develop, make test rc above; #321 worker committed gspktrec WIP; decomp dc48a215 still not on the remote, pid 40233 still holds the docker queue
+- 2026-12-08T23:19Z vita 7+8: #321 attempt 2 (gspktrec) gate PASS after widening Files to keys_dma.c, into batch/85 (#370 #321); filed #379 #380; batch 85 waits for decomp dc48a215 on the remote
+- 2026-12-08T23:55Z owner: 'you do it'. Stopped the stuck spyro-vita job: docker run pid 40233 (TERM ignored, then KILL) and its hung container blissful_khorana on colima-kh1fast (docker stop); the Encore docker queue is empty. #337 resumed for its break-10 run. The decomp commits 3dbaea73 / dc48a215 are Gustavo Garcia's (ggdrn), on no GitHub repo (ShayVD/kh1-decomp, forks) and in no local clone: they can't be pushed from here; batch 85 still waits.
+- 2026-12-09T00:02Z vita 7+8: #337 done (ARM breaks 1-10 caught once the docker queue was free), gate PASS into batch/85 (#370 #321 #337); batch 85 waits for Gustavo's decomp commits
+- 2026-12-09T01:02Z vita 7+8: merged origin/main 720b7c2c (build: LANG=eniso) into develop (build scripts only); decomp dc48a215 still not on the remote, batch 85 waits
+- 2026-12-09T03:59Z vita 7+8: loop paused (no progress possible): batch 85 (#370 #321 #337, all gated) cannot build until Gustavo's decomp commits 3dbaea73 / dc48a215 are on ShayVD/kh1-decomp; every other ready issue waits on batch 85's files or issues. Restart the loop once they are pushed: build batch 85 (make vpk), then #378 #379 #380 #371 and the rest.
+- 2026-12-11T09:31Z vita 7+8: resumed - decomp dc48a215 now on ShayVD/kh1-decomp; decomp updated in MAIN and batch worktree, develop merged into batch/85, batch-run started (#370 #321 #337); pick: everything held behind the batch's files
+- 2026-12-11T11:21Z vita 7+8: batch 85 build ok, 10/10 routes rc=0; perf FAIL in 5 scenes against batch-83 (which predates batch 84 and two main merges; gummi's natobj/dma.v1 counters new). Rebuilding the baseline on develop head 35626653 (base-35626653) before judging; Vita3K: 0 own failures
+- 2026-12-11T15:48Z vita 7+8: batch 85 PASS against develop-head baseline base-7469296f (all scenes same, dj gpu.gsreads -24%); the batch-83 compare's 5 worse scenes were develop's main merges. Merged f7c56aa6, closed #370 #321 #337, baseline = batch-85, queued #321 gspktrec A/B (3 of 10). Vita3K: 0 own failures
+- 2026-12-11T15:50Z vita 7+8: dispatched #326 #348 #378 #379 (attempt 1 each); brief §13 updated (decomp pointer on the remote again); #348 given kb: none
+- 2026-12-11T15:54Z vita 7+8: #326 attempt 1 out of scope (blocked on emulation-map rows 1d/1e), no attempt counted; now depends on #327 (filed #387 first, closed as its duplicate). Dispatched #327 #362. Running: #348 #378 #379 #327 #362
+- 2026-12-11T16:05Z vita 7+8: harness security flag on #327's worker checked: own container (kh1-327-arm, --init, timeout 7000, MAIN .git read-only) for an ARM host build under buildlock, own PIDs, no pushes, no Vita3K data touched; uncommitted edits in host/null/main.c and keys_gs.c (outside Files) to watch at the gate. Let it go on. #379 reported done, gating
+- 2026-12-11T18:09Z vita 7+8: the single-VPK session reported $MAIN/decomp/SLPS_251.98 held the PT-BR ELF 17:17:54-18:08Z (restored, sha256 1993a4da). #348/#379 make test ran before it (16:11, 15:57); #327's worktree has its own retail copy; told #327 #362 #378 to rerun any check that read MAIN's ELF or build data in that window. #379 gate still queued on buildlock
+- 2026-12-11T18:39Z vita 7+8: #379 gate PASS (waited 7793 s for buildlock), opened batch/86 with it; gating #348
+- 2026-12-11T18:40Z vita 7+8: #327 reported incomplete with 3 checked patches outside Files (keys_gs.c, host/null/main.c, tests/host/gsfast_test.c); widen-and-apply waits: keys_gs.c is under #348's files (gating), host/null/main.c under #378's (running). Entry kept reported
+- 2026-12-11T20:31Z vita 7+8: stall check flagged #362 and #378 (no commit in ~4.7 h, both alive, waiting on buildlock); asked both for a WIP commit, no attempt counted. #348 gate still queued on buildlock
+- 2026-12-11T21:39Z vita 7+8: #348 gate PASS (waited 10515 s for buildlock) into batch/86 (#379 #348); fixed #348's body (its kb line sat under Files:). #327's patches still wait: keys_gs.c is in batch 86's files, host/null/main.c in #378's
+- 2026-12-11T23:51Z vita 7+8: #378 reported done and gate PASS, merged into batch/86 (#379 #348 #378). #327's overlaps cleared: Files widened (keys_gs.c, host/null/main.c, tests/host/gsfast_test.c), its three patches applied as 258fb70c, gating. #362 still working
+- 2026-12-11T23:57Z vita 7+8: #327 gate PASS into batch/86 (#379 #348 #378 #327); every other workable issue is held on batch 86's files, so batch 86 testing now (runs/batch-86.log). #327's batch check: watchdog line clutnostore=1/ldsrc=1 vs clutnostore=0 ldsrc=0, and check modes clutnostore=2 texsrc=2 clutsrc=2. #362 still working, goes to batch 87
+- 2026-12-12T00:00Z vita 7+8: batch 86 build failed twice before compiling: vitaGL left unbuilt by another session (make deps fixed it), then the batch's decomp/ (re-checked-out 18:38) lacked SLPS_251.98 and LIBSSL.IRX: hard-linked MAIN's retail copies (sha 1993a4da). Rerunning; failed runs set aside as batch-86-fail1/-fail2
+- 2026-12-12T00:01Z vita 7+8: batch 86's third build failed on a missing disc image: the batch worktree re-created 18:38 lacks out/en.iso and out/gen (out -> build/work). Linked en.iso and cloned out/gen from MAIN (both ignored); rerunning, failed run set aside as batch-86-fail3. Follow-up: add en.iso/gen and decomp's SLPS/IRX to config.worktree_setup for the batch worktree
+- 2026-12-12T00:05Z vita 7+8: #362 reported incomplete: natfarback fix committed (7f390047) but it needs kh1_vu1_map23_back_xyz in host/port/vu1.c (outside Files); the worker's vu1.c edits were refused twice by the permission check, so the patch (runs/issue-362-1/vu1-map23-back-xyz.patch) is not applied: held for the owner, no attempt counted, worktree kept
+- 2026-12-12T01:09Z vita 7+8: batch 86 (6256bda7): build ok, 10 routes rc=0; perf FAIL on one counter: tt-first-district-event gpu.gsreads 27.186 -> 131.512 (+384%; deterministic: base-7469296f and batch-85 equal). Everything else same or better (dma.gif.sends -19..-46% on all scenes, gs.snap.pages -99.7% on 9). Attributing: tt on the batch VPK with clutnostore=0 ldsrc=0 and with #327's check modes (runs/batch-86-327.log). Note: batch VPK version is 0.0.68 (batch worktree's own build/ counter)
+- 2026-12-12T01:14Z vita 7+8: batch 86's gsreads rise is #327 (tt with clutnostore=0 ldsrc=0 on the batch VPK: 27.189; its check modes 0 differ). Reverted #327's merge from batch/86 (f2aca297), attempt 1 failed (comment on #327), rerunning batch 86 with #379 #348 #378 (with-#327 run kept as batch-86-with327)
+- 2026-12-12T02:21Z vita 7+8: batch 86 rerun (66a9151f, #379 #348 #378): 10 routes rc=0; perf FAIL only on dj-bamboo-thicket-fight gpu.gsreads 1.493 -> 1.573 (+5.4%); that counter has moved 2.100/1.973/1.493 across earlier runs, so rerunning dj on the same VPK for its spread (runs/batch-86-dj-r2.log)
+- 2026-12-12T02:24Z vita 7+8: batch 86 PASS: dj gpu.gsreads +5.4% is noise (dj-r2 on the same VPK differs 2.9%, +2.3% over batch-85; the counter moved 2.100/1.973/1.493 on earlier builds). Merged 1f29a53d, closed #379 #348 #378, baseline = batch-86. Adding gpu.gsreads to dj's perf ignore list was refused by the permission check: left for the owner. #327 back in the pool (attempt 1 failed), #362 waits for the owner on its vu1.c patch
+- 2026-12-12T02:26Z vita 7+8: dispatched #327 attempt 2 (branch -2 = develop + attempt 1, via a revert of batch 86's revert; task: remove tt's added gsreads) and #345 (tt arrival hitch, kb notes added). Pool: #327 #345 working, #362 held for the owner. Everything else waits on their files
+- 2026-12-12T02:43Z vita 7+8: #345 reported done (note only: the tt arrival windows were single-snapshot remakes, fixed on develop by snapsize=1 29d890b5); gating. Queued hw A/B #345 snapsize (4 of 10: hardware session due); building a numbered develop VPK in MAIN for hw-plan (runs/hw-vpk-build.log)
+- 2026-12-12T02:48Z vita 7+8: #345 gate PASS into new batch/87 (lane 8); #345's Files narrowed to docs/road-to-30.md (what it changed), freeing main.c. Dispatched #294 (PPP draws in Vita3K). Pool: #327 #294 working, #362 held for the owner
+- 2026-12-12T03:37Z vita 7+8: hardware session due: built develop 0.8.299 in MAIN (source as of a468ffd4, batch 86 included), plan runtime/hw-0.8.299/CHECKLIST.md (9 runs, ~225 min max, #317 #318 #321 #345; script SHA-1 fe7dd0ed4253). Asked the owner; nothing ran
+- 2026-12-12T05:08Z vita 7+8: #327 attempt 2 reported done: freeclean fixes attempt 1's gsreads rise (a given-up buffer dirtied page 0); Vita3K tt gpu.gsreads 27.19 -> 10.63, gs.snap.pages 12.59 -> 0.86, check modes 0 differ. ('within 2%' in the brief meant not worse; lower is fine.) Gating
+- 2026-12-12T05:08Z vita 7+8: #327 attempt 2 gate FAIL refused (the report names a refused temporary vitagl.c log edit, reverted; branch diff is only its 6 Files). Held for the owner, not merged; worktree kept
+- 2026-12-12T05:28Z vita 7+8: #294 reported done (Vita3K loses VDP.gtzero's destination; port shader unchanged) and gate PASS into batch/87 (#345 #294); #294's Files narrowed to what it changed (main.c dropped). Dispatched #296 (srcsig text; keys_gs.c comment as a patch since #327 holds that file). Pool: #296 working; #327 and #362 held for the owner
+- 2026-12-12T05:36Z vita 7+8: #296 reported incomplete: main.c line and docs done (179b813c, make test ok, relink ok), but the keys_gs.c comment patch was refused by the permission check: held for the owner, not gated, worktree kept. Pool: no worker running; #296 #327 #362 held for the owner; batch 87 (#345 #294) open
+- 2026-12-12T06:40Z vita 7+8: batch 87 PASS (judged): 10 routes rc=0; only dj gpu.gsreads +28.8% (1.573 -> 2.027), the timing-dependent counter (1.49-2.10 across unchanged runs; nothing in the batch runs by default). Merged 599a9d12, closed #345 #294, baseline = batch-87. Pool: none working; #296 #327 #362 held for the owner, hw plan 0.8.299 waiting
+- 2026-12-12T08:39Z vita 7+8: loop paused: no worker running, nothing pickable; waiting for the owner on #296 (batch without the keys_gs.c comment?), #327 attempt 2 (batch?), #362 (vu1.c patch), dj gpu.gsreads ignore, hw plan 0.8.299 (runtime/hw-0.8.299, script fe7dd0ed4253). Resume with the /loop command after answering
+- 2026-12-14T12:10Z vita 7+8: owner-asked console session on develop 1e666b2e (0.8.300, main merged in): 10/10 rc=0; #391 hangar skip no crash (ppp heap 88 KiB); #345 gain, #317 #318 #321 no gain. Results docs/hardware-0.8.300.md; release PR to main

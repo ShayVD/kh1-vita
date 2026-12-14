@@ -5819,11 +5819,76 @@ static int ov_shape(u32 tadr, KH1DmaWhere where) {
     }
     return 4;
 }
+/* #321 (docs/dma-vif-native.md "Channel 2: the one-END sends before the walk"; config.txt gspktrec=, host
+ * KH1_HOST_GSPKTREC; 1 the default, 0 the off switch): a GIF send of one END tag and its data, the shape the GS packet
+ * builder sends (gfx/gspkt func_00237018: the HUD, the damage numbers, the markers, prim.c, drawlist.c; host/ovr/gspkt.c
+ * names its caller; timload's texture flush goes through it too) and any other send of that shape, taken before the
+ * DMA walk: no tag reader, no 4,096-tag list, no walk phases, clocks or per-sender walk books, and not counted as a
+ * walked GIF send (kh1_dma_ch_sends[2], perfcount's dma.gif.sends, the walk split's GIF sends).  What the walk does
+ * for that shape is kept, in its order: hud_send (the wide view's shift / stretch), the send's w_send op, the data as
+ * gs_block's op(s) (a w_grec recording op under gifrec, a w_block with IMAGE data: the walk's gs_block_ref of an END
+ * tag's data is gs_block), natmapop's held ops, gs_send_done (the ring handed on), kh1_dma_after_send.  So the GS
+ * worker gets the same ops in the same order.  Only with the quiet walk at trace 2 (no send line, no texture dump, no
+ * hook that reads the model); any other shape, a tag or data outside the image, or the switch off: walked as before.
+ * A send that ends inside a GIF packet is counted as the walk's bad sends are.  kh1_dma_gpk_n: [0] taken, [1] of them
+ * from the GS packet builder (kh1_dma_sender_up set), [2] ending inside a packet, [3] their qwords; kh1_dma_gpk_us
+ * their time (1 send in 8 timed with clocksmp, as the walk's) */
+int kh1_dma_gspktrec = 1;
+u32 kh1_dma_gpk_n[4], kh1_dma_gpk_us;
+#ifdef KH1_HOST
+static void gpk_report(void) {
+    printf("kh1-host: gspktrec=%d (#321): %u one-END GIF sends taken before the walk (%u of them the GS packet "
+           "builder's, %u ending inside a packet, %u K qwords, %u ms); %u GIF sends counted (dma.gif.sends)\n",
+           kh1_dma_gspktrec, kh1_dma_gpk_n[0], kh1_dma_gpk_n[1], kh1_dma_gpk_n[2], kh1_dma_gpk_n[3] / 1000,
+           kh1_dma_gpk_us / 1000, kh1_dma_ch_sends[2]);
+}
+#endif
+static int gpk_take(u32 tadr, KH1DmaWhere where) {
+    GifStream g = { 0 };
+    const u32 *t;
+    u32 qwc, t0 = 0;
+    int timed;
+#ifdef KH1_HOST
+    static int init;
+    if (!init) {
+        const char *e = getenv("KH1_HOST_GSPKTREC");
+        init = 1;
+        if (e) kh1_dma_gspktrec = atoi(e);
+        atexit(gpk_report);
+    }
+#endif
+    if (!kh1_dma_gspktrec || !kh1_gsq_on || !kh1_dma_quiet || kh1_host_trace != 2 || kh1_host_texdump ||
+        (kh1_dma_after_send && kh1_dma_after_send_reads) || !where(tadr, 16))
+        return 0;
+    t = (const u32 *)(unsigned long)tadr;
+    qwc = t[0] & 0xFFFF;
+    if ((t[0] >> 28 & 7) != 7 || !qwc || !where(tadr + 16, qwc * 16)) return 0;
+    timed = kh1_vu1_clock && (!kh1_clocksmp || ((wk_smp = wk_smp * 1664525u + 1013904223u) >> 29) == 0);
+    if (timed) t0 = kh1_vu1_clock();
+    if (kh1_vu1_clock) kh1_dma_cur_kind = 7; /* (the GIF channel's kind, as the walk sets it) */
+    kh1_dma_gpk_n[0]++;
+    if (kh1_dma_sender_up) kh1_dma_gpk_n[1]++;
+    kh1_dma_gpk_n[3] += qwc;
+    hud_send(tadr);
+    kh1_gsq_put(w_send, 0, 0, 0, 0);
+    gs_block(&g, t + 4, qwc);
+    if (kh1_gsq_pend == nmo_flush) nmo_flush(); /* (natmapop's held ops, as the walk's end) */
+    gs_send_done(&g);
+    if (g.left) { /* (the walk's KH1_DMA_GIF_SHORT) */
+        kh1_dma_gpk_n[2]++;
+        if (++kh1_dma_bad_sends <= KH1_DMA_BAD_SHOWN)
+            printf("kh1-host: dma ch 2 tadr %08x: one END tag, %u qwords: ENDS INSIDE A PACKET (gspktrec)\n", tadr, qwc);
+    }
+    if (kh1_dma_after_send) kh1_dma_after_send(tadr);
+    if (timed) kh1_dma_gpk_us += (kh1_vu1_clock() - t0) * (kh1_clocksmp ? 8 : 1);
+    return 1;
+}
 int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     u32 t0 = 0, d = 0, w0, x;
     int r, kind, g, timed;
     u32 vu0;
     nmc_where = where; /* (natmapcall=3: the send's where, for the chains taken at the call) */
+    if (ch == 2 && gpk_take(tadr, where)) return 0; /* #321 gspktrec: before the count and the walk */
     if (ch >= 0 && ch <= 2) kh1_dma_ch_sends[ch]++;
     if (ch == 1 && (kh1_dma_skipmap || kh1_dma_skipobj)) {
         if (kh1_dma_skipmap && grid_of(tadr) >= 0) {

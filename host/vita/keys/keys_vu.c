@@ -207,8 +207,9 @@
  *                             nothing drawn (as before 2026-11-09)
  *       vu0rfast=0            those builders with their VU0 ops as calls (as before 2026-11-10); 1, the default:
  *                             the ops inline and in NEON (host/port/vu0r_fast.c, the same results)
- *       vu0rnat=0x50          the builders written as native C (host/port/vu0r_native.c) by vu0r='s bits: 0x10
- *                             func_001b3870, 0x40 func_001b8198; 0 for the translation (the same output)
+ *       vu0rnat=0x151         the builders written as native C (host/port/vu0r_native.c) by vu0r='s bits: 0x01
+ *                             func_001ab0e0 (ab0e0 native, #322; 0x150 its off switch), 0x10 func_001b3870, 0x40
+ *                             func_001b8198, 0x100 issue 263's TEX0 slot; 0 for the translation (the same output)
  *       vu0rnatab=1           (opt-in) vu0rnat flipped between 0 and its mask each log window: an A/B in one run
  *       b3870gpu=0            2026-11-17 (on by default on the Vita since 0.0.181; docs/native-b3870.md): PPP's flag-4 quads
  *                             of the waterfall's form drawn on the GPU from meshes kept in natobj's reserve (the vu0r
@@ -657,6 +658,12 @@ void kh1_keys_vu_log_window(int part) {
     case 11:
         { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
           vlog("kh1-vita: %s\n",coverage); }
+        break;
+    case 12:
+        /* session 137v: of the rest, the VU1 programs (the kicks they hand on included, then alone) */
+        vlog("kh1-vita: vu1: %u ms in programs, %u ms of it passing their kicks on\n",
+             (kh1_vu1_us - kh1_vita_wd0(KH1_WD_VU)) / 1000,
+             (kh1_vu1_kick_us - kh1_vita_wd0(KH1_WD_KICK)) / 1000);
         break;
     }
 }
