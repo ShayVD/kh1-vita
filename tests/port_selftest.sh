@@ -338,8 +338,10 @@ python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
 # against the one buffer, on a ~48 MiB cache with room loads and a 3 MiB allocation cap. Built 32-bit like the
 # Vita when gcc -m32 links, else natively (macOS: pipes.c's weak references left to run time).
 SNAPCC=(); echo 'int main(void) { return 0; }' > "$W/snapm32.c"
-gcc -m32 -o "$W/snapm32" "$W/snapm32.c" 2> /dev/null && SNAPCC=(-m32 -malign-double)
-[[ "$(uname -s)" == Darwin ]] && SNAPCC+=(-Wl,-undefined,dynamic_lookup)
+M32=0; gcc -m32 -o "$W/snapm32" "$W/snapm32.c" 2> /dev/null && { SNAPCC=(-m32 -malign-double); M32=1; }
+# Leaving symbols unresolved at link: GNU ld's flag; macOS's ld64 takes -undefined dynamic_lookup (in SNAPCC) instead
+LDIGN=(-Wl,--unresolved-symbols=ignore-all)
+[[ "$(uname -s)" == Darwin ]] && { SNAPCC+=(-Wl,-undefined,dynamic_lookup); LDIGN=(); }
 gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
     -I"$ROOT/host/null" -o "$W/snapchunk_test" \
     "$ROOT/tests/host/snapchunk_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
@@ -419,7 +421,7 @@ ardalign_build() { # CC... -> "$W/ardalign_$1"
   "$@" -std=gnu99 -Wall -Wextra -Werror -o "$W/ardalign_$k" "$ROOT/tests/host/ardalign_test.c" "$W/ardalign_ro_$k.o" \
     "$W/ardalign_ovl_$k.o" -Wl,--unresolved-symbols=ignore-all
 }
-if [ ${#SNAPCC[@]} -gt 0 ]; then
+if [ "$M32" = 1 ]; then # SNAPCC alone is not enough: on macOS it holds the link flag
   ardalign_build x86 gcc -m32 -malign-double -O1 -no-pie
   "$W/ardalign_x86" > "$W/ardalign.log" || { cat "$W/ardalign.log"; exit 1; }
   tail -n 1 "$W/ardalign.log"
@@ -441,11 +443,11 @@ fi
 # slot case needs 32-bit pointers: gcc -m32 when it links), and host/port/ovl.c's native overlay C by the code hash
 DISCCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu99 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
 gcc "${DISCCC[@]}" -DKH1_DISCMAP -I"$ROOT/tests/host/discload" -o "$W/discload_test" "$ROOT/tests/host/discload_test.c" \
-  "$ROOT/host/port/lang.c" "$ROOT/host/port/ovl.c" -Wl,--unresolved-symbols=ignore-all
+  "$ROOT/host/port/lang.c" "$ROOT/host/port/ovl.c" ${LDIGN[@]+"${LDIGN[@]}"}
 "$W/discload_test" > "$W/discload.log" || { cat "$W/discload.log"; exit 1; }
 tail -n 1 "$W/discload.log"
 gcc "${DISCCC[@]}" -o "$W/ovlcode_test" "$ROOT/tests/host/ovlcode_test.c" "$ROOT/host/port/ovl.c" \
-  -Wl,--unresolved-symbols=ignore-all
+  ${LDIGN[@]+"${LDIGN[@]}"}
 "$W/ovlcode_test" > "$W/ovlcode.log" || { cat "$W/ovlcode.log"; exit 1; }
 tail -n 1 "$W/ovlcode.log"
 # #339 (#332, host/port/sceneskip.c's vm_lib_fix / lib_call): the script library's entry 763.  Opcode 24 replaced by
@@ -734,7 +736,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
     arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0RN -o "$W/vu0r_native_arm" $VU0RN_SRC -lm
     qemu-arm "$W/vu0r_native_arm" 4000 > "$W/vu0r_native_arm.log" || { cat "$W/vu0r_native_arm.log"; exit 1; }
     tail -n 1 "$W/vu0r_native_arm.log"
-    for k in 1 2 3 4 5 6 7 8 9; do
+    for k in $(breaks 10); do
       arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0RN -DKH1_VU0RN_BREAK=$k \
           -o "$W/vu0r_native_arm_b" $VU0RN_SRC -lm
       if qemu-arm "$W/vu0r_native_arm_b" 2000 > /dev/null; then echo "vu0r_native_test (ARM): break $k not caught"; exit 1; fi

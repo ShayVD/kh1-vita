@@ -68,6 +68,10 @@
  *       gifref=0              the GIF channel's texture pixels copied into the GS worker's ring (as before 2026-11-09);
  *                             1, the default: a block of only IMAGE pixels from the game's image handed over by where
  *                             it is (dmawalk.c gs_block_ref); 2: check mode, hashed when put and when read
+ *       gspktrec=0            #321: a GIF send of one END tag and its data (gfx/gspkt func_00237018's: the HUD, the
+ *                             damage numbers, the markers) walked as every GIF send (as before); 1, the default: taken
+ *                             before the walk, the same GS queue ops put directly and not counted in dma.gif.sends
+ *                             (dmawalk.c gpk_take)
  *       p2ref=0               a DIRECT's texture pixels copied into the GS worker's ring (as before stage 6); 1, the
  *                             default: IMAGE pixels from the game's image under a REF tag handed over by where they
  *                             are (dmawalk.c direct_run); 2: check mode, hashed when put and when read
@@ -104,6 +108,7 @@ int kh1_keys_dma(char *line, char *v) {
     else if (strcmp(line, "p2join") == 0) kh1_dma_p2join = atoi(v);
     else if (strcmp(line, "gifref") == 0) { extern int kh1_dma_gifref; kh1_dma_gifref = atoi(v); }
     else if (strcmp(line, "objtex") == 0) { extern int kh1_dma_objtex; kh1_dma_objtex = atoi(v); } /* 2026-11-14 */
+    else if (strcmp(line, "gspktrec") == 0) { extern int kh1_dma_gspktrec; kh1_dma_gspktrec = atoi(v) ? 1 : 0; } /* #321 */
     else if (strcmp(line, "p2ref") == 0) { extern int kh1_dma_p2ref; kh1_dma_p2ref = atoi(v); }
     else if (strcmp(line, "rasmall") == 0) { extern int kh1_dma_rasmall; kh1_dma_rasmall = atoi(v); } /* 2026-12-07 natra-small: 0 off, 2 check */
     else return 0;
@@ -158,6 +163,17 @@ void kh1_keys_dma_log_window(int part) {
             fw0 = kh1_dma_feed_words;
             gp0 = kh1_gsq_puts;
             gb0 = kh1_gsq_put_bytes_n;
+        }
+        { /* #321: the one-END GIF sends taken before the walk (dmawalk.c gpk_take) */
+            extern int kh1_dma_gspktrec;
+            extern u32 kh1_dma_gpk_n[4], kh1_dma_gpk_us;
+            static u32 n0[4], u0;
+            vlog("kh1-vita: gspktrec=%d: %u one-END GIF sends taken before the walk (%u ms; %u the GS packet builder's, "
+                 "%u ending inside a packet, %u K qwords)\n", kh1_dma_gspktrec, kh1_dma_gpk_n[0] - n0[0],
+                 (kh1_dma_gpk_us - u0) / 1000, kh1_dma_gpk_n[1] - n0[1], kh1_dma_gpk_n[2] - n0[2],
+                 (kh1_dma_gpk_n[3] - n0[3]) / 1000);
+            memcpy(n0, kh1_dma_gpk_n, sizeof n0);
+            u0 = kh1_dma_gpk_us;
         }
         { /* #349: gumcall=3's counters (#319, dmawalk.c kh1_dma_gd_n, vu1_draw.h kh1_vu1_gd_n), and gum.walked
            * (perfcount.c: kh1_dma_gc_n[1] + [2], the chains still walked) beside them */
