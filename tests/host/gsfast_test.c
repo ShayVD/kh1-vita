@@ -858,15 +858,18 @@ static void srcrect_test(void) {
 /* #327 (gsmem.c freeclean): a buffer given up (kh1_gsmem_src_forget, free_it) waits for the next take to be freed.
  * It marked page 0 dirty for that, so the take copied page 0 and moved its version, and a texture over page 0 was read
  * again from the copy (Traverse Town: a T8H 256 x 256 at TBP 0 every frame).  With freeclean=1 the take still comes
- * (kh1_gsmem_snap_same says no) and page 0's version stays; 0 moves it */
+ * (kh1_gsmem_snap_same says no) and page 0's version stays; 0 marks page 0, and its version moves with snapver=0 (since
+ * 0.4.0's snapver=1 a page's version moves only when a block of it was copied, so it stays there too) */
 static void freeclean_test(void) {
-    extern int kh1_gsmem_freeclean;
+    extern int kh1_gsmem_freeclean, kh1_gsmem_snapver;
     const u32 lo = 0 | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30, hi = 6u >> 2;
+    int sv = kh1_gsmem_snapver;
     u32 on;
-    for (on = 0; on < 2; on++) {
+    for (on = 0; on < 3; on++) {
         u32 v0;
         void *buf = malloc(4096);
-        kh1_gsmem_freeclean = (int)(1 - on);
+        kh1_gsmem_freeclean = on == 0;
+        kh1_gsmem_snapver = on == 2 ? 1 : 0;
         kh1_gsmem_reset();
         kh1_gsmem_fast(1);
         kh1_gsmem_snap_take();
@@ -876,11 +879,13 @@ static void freeclean_test(void) {
         kh1_gsmem_src_forget(buf, 4096, 1);
         CHECK("freeclean: a buffer to free, a take comes", !kh1_gsmem_snap_same());
         kh1_gsmem_snap_take();
-        if (!on) CHECK("freeclean: page 0's version stays", kh1_gsmem_snap_tex_ver(lo, hi) == v0);
-        else CHECK("freeclean=0: page 0's version moves", kh1_gsmem_snap_tex_ver(lo, hi) != v0);
+        if (on == 0) CHECK("freeclean: page 0's version stays", kh1_gsmem_snap_tex_ver(lo, hi) == v0);
+        else if (on == 1) CHECK("freeclean=0 snapver=0: page 0's version moves", kh1_gsmem_snap_tex_ver(lo, hi) != v0);
+        else CHECK("freeclean=0 snapver=1: page 0's version stays", kh1_gsmem_snap_tex_ver(lo, hi) == v0);
         CHECK("freeclean: then nothing new again", kh1_gsmem_snap_same());
     }
     kh1_gsmem_freeclean = 1;
+    kh1_gsmem_snapver = sv;
 }
 
 /* 2026-11-16 (docs/road-to-30.md step 11, docs/gs-ops-wait.md; gsmem.c srcsig): a texture bound to its source again
