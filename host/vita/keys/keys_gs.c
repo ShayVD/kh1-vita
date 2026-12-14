@@ -232,10 +232,13 @@
  *                             the loose textures'), and no copy at all in a frame op that changed none of them
  *                             (host/null/gsmem.c, pipes.c; docs/gs-frame-op.md); 2: every upload's pages kept too
  *       natgsdirect=0         #324: every PATH1 mark (a VU1 program start on VIF1) a GS queue op of its own (as before);
- *                             1, the default: the marks held on the game thread and handed to the GS worker inside the
- *                             op that follows them (a natdirect payload's, a map chain's, or one op of n marks), the
- *                             same calls in the same order (host/null/dmawalk.c pm_*; docs/gs-frame-op.md "The native
- *                             ops' GS side")
+ *                             1: the marks held on the game thread and handed to the GS worker inside the op that
+ *                             follows them (a natdirect payload's, a map chain's, or one op of n marks), the same calls
+ *                             in the same order (host/null/dmawalk.c pm_*; docs/gs-frame-op.md "The native ops' GS
+ *                             side"); 2, the default (#356): that, and renderer B's texture send (rbtex) put as a record
+ *                             of the payload ops' own instead of its w_send and w_objtex ops and a publish, so a run
+ *                             of parts is one w_native_dir op (docs/gs-frame-op.md "Renderer B's texture sends in the
+ *                             payload ops")
  *       gifrec=0              #325: every GIF channel block a w_block op on the GS worker and every primitive it kicks
  *                             a recording op of its own (as before); 1, the default: the blocks with no IMAGE data
  *                             (the 2D, the HUD, the menus, the text) one w_grec op a run of a sender's blocks, their
@@ -1377,12 +1380,16 @@ void kh1_keys_gs_log_window(int part) {
                  s1[5] - s0[5], s1[6] - s0[6], s1[7] - s0[7], kh1_gsmem_snap_nwant);
             memcpy(s0, s1, sizeof s0);
         }
-        { /* #324 (natgsdirect=, dmawalk.c pm_*): the PATH1 marks and the ops that carried them */
-            static u32 m0[4];
+        { /* #324 (natgsdirect=, dmawalk.c pm_*): the PATH1 marks and the ops that carried them; #356: the texture
+           * sends folded into the payload ops */
+            extern u32 kh1_dma_ngd_fold;
+            static u32 m0[4], f0;
             vlog("kh1-vita: natgsdirect=%d: %u PATH1 marks held, %u of them handed over in a payload's op, %u in a map "
-                 "chain's; %u ops of marks alone\n", kh1_dma_natgsdirect, kh1_dma_ngd_n[0] - m0[0],
-                 kh1_dma_ngd_n[1] - m0[1], kh1_dma_ngd_n[2] - m0[2], kh1_dma_ngd_n[3] - m0[3]);
+                 "chain's; %u ops of marks alone; %u renderer B texture sends folded into the payload ops\n",
+                 kh1_dma_natgsdirect, kh1_dma_ngd_n[0] - m0[0], kh1_dma_ngd_n[1] - m0[1], kh1_dma_ngd_n[2] - m0[2],
+                 kh1_dma_ngd_n[3] - m0[3], kh1_dma_ngd_fold - f0);
             memcpy(m0, kh1_dma_ngd_n, sizeof m0);
+            f0 = kh1_dma_ngd_fold;
         }
         { /* #325 (gifrec=, dmawalk.c w_grec / pipes.c's run hooks): the GS path's blocks with no IMAGE data */
             static u32 r0[5], p0[2], c0[3];
