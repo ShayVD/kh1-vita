@@ -316,3 +316,8 @@ Without `shot_hold=` (hardware runs: `hw_run.sh` never sets it) `hold=` writes n
 and the watchers earlier issues used (#177's `watch.sh`, #356's `holdwatch.sh`, which read the `hold at frame` line)
 are no longer needed. v3k_run.sh grabs the window of the Vita3K it started (its PID), so another project's Vita3K
 does not get in the way. The holds count as game time: take no timings from a capture run.
+
+Checked (#410, `runtime/autopilot/runs/issue-410-1/`): the `tt` route's config with `hold=1501,3001 frames=3100`, a
+`make vpk` of the branch (`build/VPK/KH-Vita-0.4.0.vpk`, the same as `build/work/vita/kh1-decomp.vpk`), twice
+(`v3k-r1`, `v3k-r2`): both exit 0 in ~73 s, `win-1501.png` (the title) and `win-3001.png` (Traverse Town's opening
+scene) in each, the two runs' grabs byte-identical, and every hold logged `captured`. No watcher ran.
