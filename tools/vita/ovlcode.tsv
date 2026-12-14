@@ -1,0 +1,18 @@
+# The overlays' code (docs/disc-support.md): the native C of an overlay (tools/host/ovlnative.py) also runs a file whose
+# size is the pinned one's (ovl/overlays.tsv) and whose bytes up to code_end (the end of its last function,
+# ovl/NAME/layout.tsv) hash to code_sha256, a fan patch that changed only the data after the code; its relocs.tsv
+# words are checked at the load (host/port/ovl.c).  Measured on the English v2.001 and PT-BR discs (same code).
+# Hashes only: no game bytes.
+name	size	code_end	code_sha256
+dkmovie	34192	0x8268	d247cfc28c167d8ff31263c66ef177c19552a3d375c16224b3e731a1528c095c
+dktitle	30139	0x6ccc	f3b6acaf584458cd5c5a15fe601faf4a1dcd8390e5ef6a1ff480f999861d8545
+gb	344488	0x31594	52855db477d2750bd88c389d4cb7e19a3e1b49509adf484e56b02d4a89ea8b52
+wm	632810	0x5f81c	cb813081b850219f1e6528785436da4577b9fb1668b36fc6774bc15e7cca452e
+xl_limit	13381	0x316c	548b499a8aa5f373194623b21ebb3ca696bad3697298f809736e0f4131d5b488
+xs_bambi	2460	0x884	ef7486070b72ebbdbf6f659a7a6e17409b2b1a6ed772c3877f3bfe2fdeb61b82
+xs_dh_break	70148	0xd30	5ad864274e6d23fb7eb976c1d5d8cae2ee4bb33a462cea98289566a8349d0034
+xs_dumbo	117296	0x318c	1fe683ccfb9eaa77ca97fbcdd6f41187854b3a22c575f77941bbf23d0542a547
+xs_genie	659128	0x2e04	ddf0141a8c712f7c8ad1bdf1083c6631662c7723b344f8be292ec8e54a33cf59
+xs_mushu	5020	0x12fc	da5498d98c5a88f6b6467542405f0545a440e65fae9f176e0e622d55d9d7de9d
+xs_simba	551444	0x1b1c	ba4065a3ac606f25827c2e81cb936bea8f87d28734d02353afd9f5a3ab2417ef
+xs_tink	3613	0xd44	accae6bfaf424b01eeb50609de1946031f6d728332f1fc42dcb4661b338ff9b5

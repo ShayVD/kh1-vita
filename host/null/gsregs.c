@@ -102,8 +102,24 @@ static u32 gs_xs(u32 xy) {
     return (xy & 0xFFFF0000u) | ((x + (u32)gs_xshift) & 0xFFFF);
 }
 
+#ifdef KH1_HOST
+/* 2026-12-09 (natrec; host/null/main.c KH1_HOST_GSQDRAWS, opt-in): every send's draw records (their keys, kicks,
+ * primitives, extents, targets) hashed as they are cleared, which the GS digest does not hold */
+int kh1_gs_dhash_on;
+u32 kh1_gs_dhash = 2166136261u, kh1_gs_dhash_n;
+static void dhash_take(void) {
+    const unsigned char *b = (const unsigned char *)draws;
+    u32 n = (ndraws < DRAWS ? ndraws : DRAWS) * (u32)sizeof draws[0], h = kh1_gs_dhash;
+    while (n--) h = (h ^ *b++) * 16777619u;
+    kh1_gs_dhash = (h ^ ndraws) * 16777619u;
+    kh1_gs_dhash_n += ndraws;
+}
+#endif
 void kh1_gs_clear_draws(void) {
     u32 i;
+#ifdef KH1_HOST
+    if (kh1_gs_dhash_on) dhash_take();
+#endif
     for (i = 0; i < ndraws; i++) draw_slot[draw_sl[i]] = 0;
     ndraws = 0;
     cur = ~0u;

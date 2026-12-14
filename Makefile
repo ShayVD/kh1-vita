@@ -3,22 +3,21 @@
 # tools see one tree. Put your own SLPS_251.98 and LIBSSL.IRX in decomp/ (they are never committed).
 PY ?= python3
 DECOMP := decomp
-# The build's language: `make vita` (English, the default) or `make vita LANG=ptbr`. LANG is usually the
-# shell's locale (en_US.UTF-8 and so on), so anything but ptbr means en.
-KH1_LANG := $(if $(filter ptbr,$(LANG)),ptbr,$(if $(filter eniso,$(LANG)),eniso,en))
+# One VPK for every supported disc (docs/disc-support.md): the language comes from the user's disc at boot. LANG is
+# not read (it is usually the shell's locale anyway).
 
 .PHONY: all help decomp-inputs host-census vita vita-armcheck test test-linux test-linux-full check-assets
 all: vita
 
 help:
-	@echo "make vpk RELEASE=0.0.4 build a versioned VPK into build/VPK/ (never overwrites an existing one)"
-	@echo "make vpk RELEASE=0.3.0 NAME=KH_VITA_REMIX_0.3_EN   the same, with the package named NAME.vpk"
-	@echo "                      English needs your disc image for wm.x / gb.x: KH1_ISO=/path/en.iso or out/en.iso"
-	@echo "                      (KH1_ALLOW_NO_GUMMI=1 builds without them, the Gummi programs on the interpreter)"
+	@echo "make vpk RELEASE=0.3.8 build a versioned VPK into build/VPK/ (never overwrites an existing one): one VPK for"
+	@echo "                      every supported disc, its data loaded from the user's disc at boot (docs/disc-support.md)"
+	@echo "make vpk RELEASE=0.3.8 NAME=KH_VITA_REMIX_0.3.8   the same, with the package named NAME.vpk"
+	@echo "                      reads one supported disc image for the translated programs: KH1_ISO=/path/x.iso, else"
+	@echo "                      the first of runtime/iso/*.iso, runtime/ux0/data/kh1/kh1.iso, out/en.iso"
 	@echo "make deps             build the local vitaGL (fork ggdrn/vitaGL-KH1) without installing it into the SDK"
 	@echo "make import           check the decomp submodule pin and the build/work/ output area"
-	@echo "make vita             out/vita/kh1-decomp.vpk, English (needs VITASDK and make deps; docs/vita-build.md)"
-	@echo "make vita LANG=ptbr   the PT-BR build (reads runtime/ux0/data/kh1/kh1.iso)"
+	@echo "make vita             the same as make vpk (needs VITASDK and make deps; docs/vita-build.md)"
 	@echo "make host-census      compile the game C with gcc -m32 (KH1_HOST), link out/host/kh1-host"
 	@echo "make vita-armcheck    the same code for ARM Linux, out/armlinux/kh1-arm, for qemu-arm"
 	@echo "make test             the port's self-tests (no game data needed)"
@@ -60,7 +59,7 @@ check-assets:
 
 .PHONY: vpk deps import
 vpk:
-	@$(PY) scripts/build_vpk.py --lang $(KH1_LANG) $(if $(RELEASE),--version "$(RELEASE)",) $(if $(NAME),--name "$(NAME)",)
+	@$(PY) scripts/build_vpk.py $(if $(RELEASE),--version "$(RELEASE)",) $(if $(NAME),--name "$(NAME)",) $(if $(KH1_ISO),--iso "$(KH1_ISO)",)
 deps:
 	@$(PY) scripts/prepare_vitagl.py
 import:

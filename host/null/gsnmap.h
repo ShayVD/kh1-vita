@@ -30,4 +30,23 @@ void kh1_gs_nm_tex2(u32 tex0_lo, u32 tex0_hi, u32 clamp_lo, u32 clamp_hi);
 /* kh1_gs_native_sum for a map material's payload: the draw record from r while it holds (chk: also searched and
  * compared), else searched and kept in r */
 u32 kh1_gs_native_sum_nm(int pre, u32 prim, u32 kicks, u32 nd, u32 nrec, KH1GsNmRec *r, int chk);
+/* 2026-12-09 (natrec): w_nmap's groups with the registers owed (gsregs_nmap.h).  kh1_gs_nr_begin enters it (0: the
+ * GS way must be taken), kh1_gs_nr_tex2 / _draw / _path1 are kh1_gs_nm_tex2 / kh1_gs_native_sum_nm / kh1_gs_path1_n
+ * on the shadows, kh1_gs_nr_end settles.  kh1_gs_nr_view: the context the recorder reads for context 2 while it is
+ * on (0 off).  Counts: [0] groups' TEX0_2 / CLAMP_2 owed, [1] payloads, [2] PATH1 marks, [3] settles, [4] draws only
+ * counted, [5] draws marked in GS memory, [6] check mode compared, [7] differing */
+extern const KH1GsContext *kh1_gs_nr_view;
+extern u32 kh1_gs_nr_n[10];
+int kh1_gs_nr_begin(void);
+int kh1_gs_nr_active(void);
+void kh1_gs_nr_tex2(u32 tex0_lo, u32 tex0_hi, u32 clamp_lo, u32 clamp_hi);
+u32 kh1_gs_nr_draw(int pre, u32 prim, u32 kicks, u32 nd, u32 nrec, KH1GsNmRec *r, int chk);
+void kh1_gs_nr_path1(u32 n);
+void kh1_gs_nr_end(void);
+/* natrec=2: the old path's writes followed and compared */
+void kh1_gs_nrc_begin(void);
+void kh1_gs_nrc_tex2(u32 tex0_lo, u32 tex0_hi, u32 clamp_lo, u32 clamp_hi);
+void kh1_gs_nrc_draw(int pre, u32 prim);
+void kh1_gs_nrc_path1(u32 n);
+void kh1_gs_nrc_end(void);
 #endif

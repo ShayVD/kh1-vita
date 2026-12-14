@@ -26,17 +26,27 @@
  *                             they held the last good frame (8 such lines a run).  2 (the default): those words,
  *                             the eye and the target are then put back to their last good values, so Sora does not
  *                             fall out of the room and the picture does not go black; 1: only the line; 0: off
+ *       discany=1             2026-12-11 (docs/disc-support.md): load a disc whose SLPS_251.98 this build does not know
+ *                             (another patch's code) when its layout matches; 0, the default: the "not supported" screen
+ *       western=0|1           the font path for such a disc (or to override a known one); -1, the default: the disc's row
+ *       ardalign=0            2026-12-11 (docs/ard-align.md): a room's area set (.ard) block that a fan patch left
+ *                             unaligned is parsed where it lies (a data abort, as 0.3.0 at the Coliseum's third barrel
+ *                             trial); 1, the default: from an aligned copy (host/port/ovl.c PlatArdAlign)
  *
  * Not part of the PS2 build. */
 #include "keys.h"
 
 extern int kh1_nan_watch; /* below: nanwatch= */
+extern int kh1_ardalign; /* ardalign= (host/port/ovl.c) */
 
 int kh1_keys_game(char *line, char *v) {
     if (strcmp(line, "cdbulk") == 0) { extern int kh1_cd_bulk; kh1_cd_bulk = atoi(v); } /* cd_image.c */
     else if (strcmp(line, "cdasync") == 0) { extern int kh1_cd_async; kh1_cd_async = atoi(v); } /* 2026-11-16: plat_null.c PlatCdRead */
     else if (strcmp(line, "nanwatch") == 0) kh1_nan_watch = atoi(v); /* 2026-11-30 */
     else if (strcmp(line, "eemath") == 0) { extern int kh1_ee_math; kh1_ee_math = atoi(v); } /* 2026-12-02 (sdk_host.c) */
+    else if (strcmp(line, "ardalign") == 0) kh1_ardalign = atoi(v); /* 2026-12-11 (host/port/ovl.c) */
+    else if (strcmp(line, "discany") == 0) { extern int kh1_disc_any; kh1_disc_any = atoi(v); } /* 2026-12-11 (lang.c) */
+    else if (strcmp(line, "western") == 0) { extern int kh1_disc_western; kh1_disc_western = atoi(v); } /* lang.c */
     else if (strcmp(line, "trictx") == 0) { extern int kh1_trictx; kh1_trictx = atoi(v); } /* 2026-12-03 (cmdmenu) */
     else if (strcmp(line, "scenetime") == 0) kh1_scene_time = atoi(v) != 0; /* 2026-11-15 (host/ovr/scenetime.c) */
     else return 0;

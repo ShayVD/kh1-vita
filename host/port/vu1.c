@@ -1435,16 +1435,19 @@ static __inline__ void vu_ftoi(u32 *t, const u32 *a, int sc) {
 int kh1_vu1_tr = 1;   /* 0: always the interpreter; 2: both, every run, compared (kh1_vu1_tr_check) */
 int kh1_vu1_tr_ovl = 1; /* 2026-11-03: 0 leaves the overlays' programs (P100-P104, wm.x / gb.x's Gummi C0-C4) to the interpreter */
 static int tr_lost;   /* a JR went somewhere the translation did not expect */
+/* 2026-12-11 (docs/disc-support.md, phase 2): a program is known by hashes of its words, not the words (no microcode
+ * in the build): h16 of its first 16 words, ha / hb of all 2n (tr_step); out/gen/vu1_tr.c lists them shortest first */
 typedef struct {
-    const u32 *w;
-    u32 n;
+    u64 h16, ha, hb;
+    u32 n; /* pairs */
     int (*run)(u32 pc);
     int num; /* the program's number (tools/vu/find_vu1.py's list) */
+    int pre; /* a longer translated program starts with all of this one's words (vu1_rasmall.h rs_prog_of) */
 } TrProg;
 #ifdef KH1_VU1_TR
 #include "vu1_tr.c"
 #else
-static const TrProg tr_progs[1] = { { 0, 0, 0, 0 } };
+static const TrProg tr_progs[1] = { { 0, 0, 0, 0, 0, 0, 0 } };
 #define TR_PROGS 0
 #endif
 
@@ -1661,13 +1664,32 @@ int kh1_vu1_prog_stats(int i, int *num, u32 *us, u32 *runs, u32 *pairs) {
 static int tr_cur = -1;
 static u32 tr_gen = ~0u;
 
+/* tools/vu/vu1_translate.py tr_hashes: 64-bit FNV-1a (a) and a multiply-xorshift (b) over the u32 words */
+static inline void tr_step(u64 *a, u64 *b, u32 w) {
+    *a = (*a ^ w) * 0x100000001b3ull;
+    *b = (*b ^ w) * 0xff51afd7ed558ccdull;
+    *b ^= *b >> 33;
+}
+/* the longest translated program micro memory starts with: one pass over its words, as far as the longest program
+ * whose first 16 words' hash matches (a miss costs 16 words) */
 static int tr_find(void) {
-    int i, best = -1;
+    int i = 0, k, best = -1;
+    u32 j, want = 16;
+    u64 a = 0xcbf29ce484222325ull, b = 0x9e3779b97f4a7c15ull, h16 = 0;
+    const u32 *m = &micro[0][0];
     if (tr_gen == micro_gen) return tr_cur;
     tr_gen = micro_gen;
-    for (i = 0; i < TR_PROGS; i++)
-        if ((best < 0 || tr_progs[i].n > tr_progs[best].n) && (kh1_vu1_tr_ovl || tr_progs[i].num < 100) &&
-            !memcmp(micro, tr_progs[i].w, tr_progs[i].n * 8)) best = i;
+    for (j = 0; j < want && j < MICRO_N * 2; j++) {
+        tr_step(&a, &b, m[j]);
+        if (j + 1 == 16) {
+            h16 = a;
+            for (k = 0; k < TR_PROGS; k++)
+                if (tr_progs[k].n * 2 > want && tr_progs[k].h16 == h16) want = tr_progs[k].n * 2;
+        }
+        for (; i < TR_PROGS && tr_progs[i].n * 2 <= j + 1; i++)
+            if (tr_progs[i].n * 2 == j + 1 && (j + 1 <= 16 || tr_progs[i].h16 == h16) && tr_progs[i].ha == a &&
+                tr_progs[i].hb == b && (kh1_vu1_tr_ovl || tr_progs[i].num < 100)) best = i;
+    }
     return tr_cur = best;
 }
 

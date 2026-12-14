@@ -68,6 +68,18 @@ def extra_pins(name):
     return out
 
 
+def code_pins():
+    """tools/vita/ovlcode.tsv (docs/disc-support.md): name -> (size, code_end, code_sha256), the overlays' code hashes"""
+    out = {}
+    path = os.path.join(ROOT, "tools", "vita", "ovlcode.tsv")
+    if os.path.exists(path):
+        for line in open(path):
+            if line.strip() and not line.startswith(("#", "name")):
+                name, size, end, sha = line.rstrip("\n").split("\t")[:4]
+                out[name] = (int(size), int(end, 16), sha)
+    return out
+
+
 def layout(name):
     funcs = []
     for line in open(os.path.join(ROOT, "ovl", name, "layout.tsv")):
@@ -246,6 +258,13 @@ def build(cc, cflags, out, nm):
         for name, (size, sha), entry, fix, data in gen:
             f.write('    {"%s.x", %d, "%s", (int (*)(int, int))%s, %s_fix, %d},\n' % (name, size, sha, entry, name, len(fix)))
         f.write("    {0, 0, 0, 0, 0, 0}\n};\nconst int kh1_ovl_module_count = %d;\n" % len(gen))
+        # docs/disc-support.md: the linked overlays' code hashes (tools/vita/ovlcode.tsv), for a file no pin names
+        cp = code_pins()
+        rows = [(n,) + cp[n] for n in linked if n in cp]
+        f.write('#include "platform/ovlcode.h"\nconst KH1OvlCode kh1_ovl_codes[] = {\n')
+        for n, size, end, sha in rows:
+            f.write('    {"%s.x", %d, 0x%x, "%s"},\n' % (n, size, end, sha))
+        f.write("    {0, 0, 0, 0}\n};\nconst int kh1_ovl_code_count = %d;\n" % len(rows))
     obj = os.path.join(out, "ovl", "modules.o")
     r = subprocess.run([cc] + cflags + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True)
     if r.returncode:

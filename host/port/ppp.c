@@ -51,6 +51,10 @@ u32 kh1_ppp_steps_total,kh1_ppp_effects_total,kh1_ppp_parts_total;
  * effects fast-forwarded (once a pass each) and the steps left out, as running totals for the watchdog's line */
 int kh1_ppp_ffwd=1;
 u32 kh1_ppp_ffwd_total,kh1_ppp_ffwd_steps;
+/* 2026-12-02 (host/ovr/pppstep.c, docs/ppp-heap.md "Skip runs filled the heap"; config pppffwdchk=, host
+ * KH1_HOST_PPPFFWDCHK; 1 the default): a fast-forwarded effect's later checks run in full, only its later steps are
+ * left out; 0: the later checks only move its time on (as before) */
+int kh1_ppp_ffwd_chk=1;
 static KH1PppBatch batch;
 static int depth,flushing;
 static int owner_bound;
