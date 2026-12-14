@@ -255,7 +255,14 @@
  *       lkop=1                #401: a profile (0, the default, off): the recorder's texture lookups and CLUT loads by
  *                             the GS worker's op and by what answered them, each lookup asked what could key it
  *                             (pipes.c kh1_pipes_lk_tex / _clut; the `lkop=` lines; docs/emulation-map.md
- *                             "Source-keyed lookups")
+ *                             "Source-keyed lookups"), and the loads that reached the CLUT memo by its first test that
+ *                             failed (the `lkop=` memo lines)
+ *       rpsrc=0               #405: the memo that leaves out a repeated CLUT load (pppskip, hudskip) keyed by gsmem.c's
+ *                             stamps, which any store, binding or draw mark moves (as before); 1, the default: by the
+ *                             CLUT's source key (its blocks' bindings, or their content hashes, with CBP / CPSM) and
+ *                             TEXA, the palette cache's state as before; 2 the check mode: the stamps decide, the source
+ *                             key compared on every load, a load only it would leave out done in full and checked
+ *                             (pipes.c kh1_pipes_rpsrc; the `rpsrc=` line; docs/emulation-map.md "Source-keyed lookups")
  *       grlook=0              2026-11-27: hrstate in w_grec's runs only with no lookup waiting (as 0.0.233); 1, the
  *                             default: also after a lookup that put nothing (the run's texture and palette unchanged)
  *       otkeep=0              2026-11-30: every renderer B bind from the model's file keyed, looked up and its palette
@@ -500,6 +507,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "grspan") == 0) { extern int kh1_pipes_grspan; kh1_pipes_grspan = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "clutbound") == 0) { extern int kh1_pipes_clutbound; kh1_pipes_clutbound = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "lkop") == 0) { extern int kh1_pipes_lkop; kh1_pipes_lkop = atoi(v); } /* #401 */
+    else if (strcmp(line, "rpsrc") == 0) { extern int kh1_pipes_rpsrc; kh1_pipes_rpsrc = atoi(v); } /* #405 */
     else if (strcmp(line, "grlook") == 0) { extern int kh1_pipes_grlook; kh1_pipes_grlook = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "palcycle") == 0) { extern int kh1_pipes_palcycle; kh1_pipes_palcycle = atoi(v); } /* 0.0.227 */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
@@ -1544,6 +1552,24 @@ void kh1_keys_gs_log_window(int part) {
                      "%u CLUT loads: %u memo, %u natra, %u by source, %u by hash, %u GS memory; %u peeked\n",
                      kh1_pipes_lkop, nm[k], t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], t[10], t[11], t[12],
                      t[13], t[14], t[15], c[0], c[1], c[2], c[3], c[4], c[5], c[6]);
+            }
+        }
+        { /* #405 (rpsrc=, pipes.c kh1_pipes_rs_n; lkop's memo lines, kh1_pipes_lk_rw) */
+            extern int kh1_pipes_rpsrc, kh1_pipes_lkop;
+            extern u32 kh1_pipes_rs_n[5], kh1_pipes_lk_rw[4][12];
+            static u32 s0[5], w0[4][12];
+            static const char *nm[4] = { "other", "w_grec", "w_ppp", "w_block" };
+            u32 r[5], w[12];
+            int k, i;
+            for (i = 0; i < 5; i++) r[i] = kh1_pipes_rs_n[i] - s0[i], s0[i] = kh1_pipes_rs_n[i];
+            vlog("kh1-vita: rpsrc=%d: %u CLUT loads left out by their source key that the stamps would have looked up; "
+                 "check: %u both, %u the source key only (%u of them not left out in full), %u the stamps only\n",
+                 kh1_pipes_rpsrc, r[0], r[1], r[2], r[4], r[3]);
+            for (k = 1; kh1_pipes_lkop && k < 4; k++) {
+                for (i = 0; i < 12; i++) w[i] = kh1_pipes_lk_rw[k][i] - w0[k][i], w0[k][i] = kh1_pipes_lk_rw[k][i];
+                vlog("kh1-vita: lkop=%d %s memo: %u taken, %u off, %u none kept, %u T1, %u TEX0, %u TEXA, %u bound "
+                     "moved, %u slot, %u palette use, %u palette frame, %u source key, %u stamps\n", kh1_pipes_lkop,
+                     nm[k], w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11]);
             }
         }
         { /* 2026-11-27 (clutbound=, grlook=, pipes.c) */
