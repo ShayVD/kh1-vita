@@ -31,9 +31,9 @@
 3102 -
 3400 - goto -456 282 12
 4400 -
-4600 UP
-4610 -
-4800 CIRCLE
+# 2026-12-14 (#403): the Save Menu is the triangle's context action since trictx=1 (5d5702da, docs/command-triangle.md);
+# the old UP + CIRCLE now opens the 4th entry's summons. With trictx=0 put back 4600 UP / 4800 CIRCLE.
+4800 TRIANGLE
 4810 -
 5300 DOWN
 5310 -
