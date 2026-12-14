@@ -227,6 +227,34 @@ Vita3K started with this run's `vita3k-config.yml` (`pgrep -f "Vita3K.*-c $out/v
 
 On the Vita the route needs the same card (save 06 five DOWNs from 01) and has not been run there.
 
+### The Save Menu on the triangle (#403)
+
+Since 5d5702da (trictx, docs/command-triangle.md; `trictx=1` is the default on the Vita and the host) the save
+point's Save is the triangle's context action, and the command menu's 4th entry holds the summons. The pads' old
+`4600 UP` / `4800 CIRCLE` then opened the summons (or the dash) instead of the Save Menu, so the run stayed in
+Agrabah's Storage (world 8 room 7) to its end: no wm.x, no flight.
+
+**Vita3K did not reach the flight either.** The `gummi` route's Vita3K config (autopilot/config.json: `mc=ux0:data/kh1/mc-autopilot
+cdasync=0 snd=0 natvbreb=0 gumhome=-8 frames=9000`, pad `gummi_vita.txt`) has no `trictx=` line, so it ran the
+same menu. Its exit code stayed 0 (the run stops at `frames=`), but from batch 85 (the first batch with trictx) its
+log has only the title's and the save's room changes (`runs/vita/batch-85/gummi/kh1.log` to `batch-88`), and the
+`gummi-warp-hole-flight` scene measured the Storage instead: 67 draws a frame against 271 in batch 84
+(`batch-85.log` reported it as -75 % "better"). Batches 85-88's numbers for that scene are not a flight.
+
+**The fix** is in the pads, not the switch: every pad that walks onto the Agrabah save point (`gummi_*`, `wm*`,
+`gbx_*`, `garage*`, `shop_*`, `aw_*`, `he_*`, `dj_en.txt` / `dj_vita.txt`) presses `4800 TRIANGLE` in place of
+`4600 UP` / `4800 CIRCLE`, so the routes keep the game's default menu and the Vita3K route and the host route stay
+in step with no extra config line. A run with `trictx=0` (host `KH1_HOST_TRICTX=0`) needs the old two presses back.
+The check (`runtime/autopilot/runs/issue-403-1/`, the ARM host runner `out/armlinux/kh1-arm` at develop 3d0cecb6,
+`gummi_vita.txt` on a copy of `runtime/vita-mc0`, `KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1 KH1_HOST_FRAMES=9000`):
+with the old pad (`run-old.log`) the run stays in world 8 room 7 and `gumcall=3` replays 0 chains; with the new
+one (`run-new.log`) wm.x loads (its entry returns at 6,327), the `gumi/` files load and `gumcall=3` replays
+235,062 CALLed chains by 9,000. The next batch's `gummi-warp-hole-flight` numbers compare with batch 84's, not
+with 85-88's.
+
+The Dive pads (`dive.txt`, `dive_en.txt`, `fight_en.txt`) also choose the 4th entry with UP + CIRCLE (the chest
+and the door at 18,600-27,040, the log at 72,400); no route plays them that far, and they are left as they are.
+
 ## The tt and tt2 routes with cdasync=0 snd=0 (#193)
 
 Batches 5 and 6 had to rerun `tt` / `tt2` and lean on the noise rule: between runs of the same VPK their texture
