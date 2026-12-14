@@ -25,6 +25,27 @@ identity once its layout and code are recognised. No function matching per ELF i
 addresses. If a patch ever moves data, a per-disc offset table keyed by its code hash would go in
 `tools/vita/discmap.py`.
 
+### Against the Japanese retail ELF (measured, 2026-12-13)
+
+The same four ELFs, compared by function (`layout.tsv`) and by piece (`tools/host/en_ranges.py`'s list):
+
+| | retail vs English (ISOMaker) | retail vs PT-BR | English vs PT-BR | ISOMaker vs v2.001 |
+|---|---|---|---|---|
+| bytes in functions | 384, in 66 functions | 384, in the same 66 | 0 | 0 |
+| bytes in data pieces | 42,257, in 206 pieces | 45,070, in 210 pieces | 39,108, in 190 pieces | 2, in 1 piece |
+| bytes in pointer slots | 0 | 0 | 0 | 0 |
+| elsewhere in the segment | 22 (0x257D10-0x257D2B, 0x4917F8) | 23 (also 0x491818) | 2 | 1 |
+
+- Both patches change the same 66 retail functions in the same way, among them the glyph-cell words at 0x1F00EC
+  and 0x1F0104 (`li a1, 0x12` -> `0x18`). The port has those changes as the C variants behind `KH1_EN`
+  (`include/lang.h`), which the disc's `western` column turns on.
+- `wm.x` (632,810 bytes on every disc; code 0xF20000-0xF7F81C): retail vs English 262 bytes, retail vs PT-BR 279,
+  English vs PT-BR 207, none inside a function. They are the world names at 0xF87BE0-0xF87DF8 and their offsets at
+  0xFB4ECC-0xFB4F2D. `LIBSSL.IRX` is the same file (`5d69c946…`) on all three discs.
+- The retail ELF's code hash (`tools/vita/discmap.py --check`) is `ec3aedb17951802af0cd8c8bb78a642f4afc280295bf58d57a7e704c966e50de`.
+  It is not a `code` row in `discs.tsv`: the retail disc has one ELF, matched by its `elf` row, and no data-only
+  variant of it is known.
+
 ## How it works
 
 - **The map** (build time). `tools/vita/discmap.py` reads `src/data/data_*.s` into `out/gen/discmap.c`. The output
@@ -36,6 +57,12 @@ addresses. If a patch ever moves data, a per-disc offset table keyed by its code
 
   `tools/host/census.py host_defs` adds `kh1_disc_defs[]` to `defs_host.c`: the D_ blocks that only the PS2 linker
   script places.
+- **The build disc** (`scripts/build_vpk.py`). `scripts/import_decomp.py` links the root `SLPS_251.98` and
+  `LIBSSL.IRX` to `decomp/`'s files, the owner's retail ELF, which in a worktree is often a hardlink shared with the
+  main checkout. When the build disc's file differs, build_vpk replaces the link with that file for the build and
+  restores it at exit (on failure too). It never writes through the link. `KH1_ORIG` points `tools/kh1tool.py`
+  (`gen`, `cut_ptbr_pieces.py`) at the same file, since it would otherwise resolve `kh1.toml`'s ELF inside `decomp/`.
+  Up to 0.4.0, a build from a patched disc wrote that disc's ELF over `decomp/SLPS_251.98`.
 - **The VPK** (`tools/vita/build.py`). The pieces are assembled as `.fill` zeros and the defs blocks as zero arrays.
   `tools/vita/nodata_check.py` fails the build if any 64-byte window of the build ELF's data blob shows up in a piece or
   a defs block of the linked `kh1.elf`. `KH1_EMBED_PIECES=1` embeds the build disc's bytes as before, for comparisons;
@@ -66,10 +93,11 @@ addresses. If a patch ever moves data, a per-disc offset table keyed by its code
 
 | match | western | menus | disc |
 |---|---|---|---|
-| ELF `1993a4…` | 0 | en | Japanese retail (the decomp's target; its code hash is still to be measured: no copy on the build Mac) |
+| ELF `1993a4…` | 0 | en | Japanese retail (the decomp's target; code `ec3aed…`, not a row: see below) |
 | ELF `53eca2…` | 1 | en | English fan patch, ISOMaker 2026-02-26 build |
 | ELF `ef2a55…` | 1 | en | English fan patch v2.001 |
 | ELF `b447ee…` | 1 | pt | PT-BR translation |
+| ELF `864fc4…` | 1 | es | Spanish translation (supersora22) |
 | code `884dc4…` | 1 | en | any variant of those patches with the same code |
 
 To add a disc, run `python3 -I tools/vita/discmap.py --check /path/to/disc.iso`. It prints both hashes, whether the
