@@ -74,11 +74,18 @@ static int armed, hiding, old_start;
  *   - the name entry (script library 392, nameentry.c's func_0024d418) is the player's: it lifts a skip run that
  *     reaches it at once, and while it is open START is its own (the cursor to "end") and skips nothing;
  *   - a skip run in which no script VM moves (the same code, pc and stack in both VM tables) and no disc read ends
- *     for SKIP_STALL_FRAMES frames is lifted, with the waiting VMs in the log;
+ *     for skipstall= frames (120) is lifted, with the waiting VMs in the log;
  *   - lifting clears the skip run's bit as the script's own end of a skip does (D_0037A378 bit 0), so the event goes
  *     on as played from where its scripts wait, and START can skip its rest again. */
 int kh1_skip_guard = 1;
-#define SKIP_STALL_FRAMES 300
+/* config.txt skipstall= (KH1_HOST_SKIPSTALL): the frames a skip run may stand still before it is lifted.  300 until
+ * 2026-12-12; a player's report (v0.3, "Now Loading" frozen with the sound on after a skip, Olympus after Hades' scene)
+ * and the owner's 0.3.7 Dive skip (1,076 frames of black, 300 of them standing still) showed that at the field's 15-30
+ * pictures a second 300 frames is 10-20 s of the skip run's black "Now Loading", read as a hang.  A skip run's scripted
+ * waits end in the frame they start (128 vblanks a frame) and a disc read moves the signature, so 120 still frames are
+ * a wait for the player; one lifted too early only plays the rest of its event. */
+int kh1_skip_stall = 120;
+#define SKIP_STALL_FRAMES (kh1_skip_stall > 0 ? kh1_skip_stall : 1)
 static int naming; /* script library 392 opened the name entry and it has not closed */
 static u32 lifted; /* skip runs lifted */
 s32 func_0024d490(void); /* nameentry.c: D_0046A53C, 1 once the name entry has closed */
@@ -255,6 +262,7 @@ static void skip_lift(const char *why) {
 
 static void skip_stall(void) {
     static u32 sig, same;
+    char why[48];
     u32 s;
     if (!kh1_skip_guard || !armed || !(D_0037A378 & 1)) {
         same = 0;
@@ -268,7 +276,8 @@ static void skip_stall(void) {
     }
     if (++same >= SKIP_STALL_FRAMES) {
         same = 0;
-        skip_lift("no script moved for 300 frames");
+        snprintf(why, sizeof why, "no script moved for %d frames", SKIP_STALL_FRAMES);
+        skip_lift(why);
     }
 }
 
@@ -367,6 +376,10 @@ void kh1_sceneskip_pad_live(u8 *data, int live) {
         int ev = (D_0037A378 & 2) != 0;
         if (ev != was) printf("kh1-skip: frame %lu: event %s\n", kh1_host_frame(), ev ? "starts" : "ends");
         was = ev;
+    }
+    { /* host/ovr/scenetime.c: the event's voice clips and the windows left up, at its end */
+        void kh1_scene_voice_edge(int ev);
+        kh1_scene_voice_edge((D_0037A378 & 2) != 0);
     }
     start = !(data[0] & PAD_START_BIT);
     if (skip_asked) { /* the pause menu's "skip" (its START, if still held, stays the port's) */

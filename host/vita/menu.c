@@ -72,10 +72,12 @@ int kh1_vita_fps_osd;         /* config.txt's fps= */
 int kh1_vita_di_start;        /* 0.0.46: config.txt's distart= (main.c di_start) */
 static int di_start_at_boot = -1;
 int kh1_vita_swap_ox;         /* config.txt's swapox= (pad.c) */
+extern int kh1_vita_swap_ox_l1; /* config.txt's swapoxl1= (pad.c, default 1): L1's shortcuts keep the circle */
 int kh1_vita_rear_touch = 1;  /* config.txt's reartouch= (pad.c) */
 int kh1_vita_menu_open = 3;   /* config.txt's menuopen=: 1 the centre tap, 2 L + R + START (pad.c), 3 both */
 extern int kh1_skip_scenes;   /* config.txt's skipscenes= (host/port/sceneskip.c): a pad script's START */
 extern int kh1_skip_guard;    /* config.txt's skipguard= (host/port/sceneskip.c, default 1) */
+extern int kh1_skip_stall;    /* config.txt's skipstall= (host/port/sceneskip.c, default 120 frames) */
 extern int kh1_scene_pause;   /* config.txt's scenepause= (host/port/sceneskip.c, default 1) */
 extern volatile int kh1_scene_pause_ask;  /* sceneskip.c: START in a scene asks for the pause menu */
 void kh1_sceneskip_choose(int skip);       /* sceneskip.c: the pause menu's answer */
@@ -132,11 +134,13 @@ int kh1_vita_menu_config(const char *k, const char *v) {
     if (strcmp(k, "fps") == 0) kh1_vita_fps_osd = atoi(v) != 0;
     else if (strcmp(k, "rcaminv") == 0) kh1_vita_rcam_inv = atoi(v);
     else if (strcmp(k, "swapox") == 0) kh1_vita_swap_ox = atoi(v) != 0;
+    else if (strcmp(k, "swapoxl1") == 0) kh1_vita_swap_ox_l1 = atoi(v) != 0;
     else if (strcmp(k, "reartouch") == 0) kh1_vita_rear_touch = atoi(v);
     else if (strcmp(k, "skipmovies") == 0) kh1_movie_skipall = atoi(v) != 0;
     else if (strcmp(k, "distart") == 0) kh1_vita_di_start = atoi(v) != 0;
     else if (strcmp(k, "skipscenes") == 0) kh1_skip_scenes = atoi(v) != 0;
     else if (strcmp(k, "skipguard") == 0) kh1_skip_guard = atoi(v) != 0; /* docs/skip-run-stalls.md */
+    else if (strcmp(k, "skipstall") == 0) kh1_skip_stall = atoi(v); /* docs/skip-run-stalls.md */
     else if (strcmp(k, "scenepause") == 0) kh1_scene_pause = atoi(v) != 0;
     else if (strcmp(k, "menuopen") == 0) {
         kh1_vita_menu_open = atoi(v);

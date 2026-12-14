@@ -52,7 +52,18 @@ The disc is the Japanese one: circle confirms and cross cancels. With `swapox=1`
 bits in the libpad2 bytes the game reads (`PlatPadRead`), before padread's table `D_002C5990` turns them into the
 game's bits. The swap therefore covers the whole game, its menus and the field, and also this menu's own confirm and
 close buttons. When both buttons are held at once, nothing is swapped. A pad script's reads (`pad=`) are never
-swapped. The game's on-screen button prompts are the disc's own: they still show the Japanese layout.
+swapped.
+
+`swapicons=` (config.txt only, default 1; 2026-12-13): with `swapox=1`, the HUD's circle and cross icons swap too
+(host/ovr/hudicons.c). The HUD atlas, `command2/uitex.bin` image 1, holds all four face buttons on its last row. A
+HUD sprite drawn from the circle's cell is drawn from the cross's cell, and the other way round. The L1 shortcuts'
+frame then shows cross, triangle and square, and cross casts the first shortcut. Prompts drawn from other textures
+(the text's own glyphs, the menus' pictures) are not covered. `swapicons=0` keeps the disc's icons.
+
+`swapoxl1=` (config.txt only; 1 the default from 2026-12-12, 0 since 2026-12-13): with `swapox=1`, a circle or cross
+pressed while L1 is held in the field (game state 3, field menu closed) is not swapped, so circle casts the first
+shortcut as the disc's icon said. The owner wants cross to cast it, with the icon changed instead (`swapicons=`), so
+it is off by default. Each button keeps the mapping it was pressed with until it is let go.
 
 ## The cutscene pause menu (`scenepause=1`, the default)
 
