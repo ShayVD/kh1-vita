@@ -3,6 +3,7 @@
  * must answer (and, for one, the state values it keeps). */
 #include "common.h"
 #include "../../host/null/dmawalk.h"
+#include "../../host/null/gsqueue.h"
 
 int printf(const char *, ...);
 
@@ -11,6 +12,9 @@ int kh1_dma_bo_learns(int bowe, int pn, int p13);
 void kh1_dma_bo_key(const u32 *h, u32 ix, u32 num, u32 fl1, u32 *rgba, u32 *f, u32 *fl);
 int kh1_dma_ra_tag0_ok(const u32 *d, u32 qwc);
 void *memset(void *, int, __SIZE_TYPE__);
+void *memcpy(void *, const void *, __SIZE_TYPE__);
+extern int kh1_dma_gspktrec;           /* #321 gspktrec= */
+extern u32 kh1_dma_ch_sends[3], kh1_dma_gpk_n[4];
 
 static u32 mem[64][4] ALIGNED(16);
 
@@ -26,6 +30,54 @@ static void gt(int i, u32 nloop, u32 eop, u32 flg, u32 nreg) {
 }
 
 static int fails;
+
+/* #379: the GS queue's ops as the consumer runs them (kh1_gsq_guard_fn, the queue inline): the op function, its
+ * qword count and a hash of its data, in order */
+#define OPS_MAX 32
+typedef struct { KH1GsqFn fn; u32 nqw, h; } Op;
+static Op ops[OPS_MAX];
+static int ops_n;
+static void op_seen(KH1GsqFn fn, const u32 *args, const u32 *data, u32 nqw) {
+    u32 h = 2166136261u, i;
+    (void)args;
+    for (i = 0; i < nqw * 4; i++) h = (h ^ data[i]) * 16777619u;
+    if (ops_n < OPS_MAX) { ops[ops_n].fn = fn; ops[ops_n].nqw = nqw; ops[ops_n].h = h; }
+    ops_n++;
+}
+/* one send with gspktrec=on: its ops (run by the time the walk returns), its walk result and the GIF sends counted */
+static int gpk_send(int on, Op *out, int *n, u32 *counted, u32 *taken) {
+    u32 c0 = kh1_dma_ch_sends[2], t0 = kh1_dma_gpk_n[0];
+    int r;
+    kh1_dma_gspktrec = on;
+    ops_n = 0;
+    r = kh1_dma_walk(2, 0x104, A(0), where);
+    *n = ops_n;
+    memcpy(out, ops, sizeof ops);
+    *counted = kh1_dma_ch_sends[2] - c0;
+    *taken = kh1_dma_gpk_n[0] - t0;
+    return r;
+}
+static void gpk_case(const char *name) {
+    static Op a[OPS_MAX], b[OPS_MAX];
+    int na, nb, ra, rb, i;
+    u32 ca, cb, ta, tb;
+    ra = gpk_send(1, a, &na, &ca, &ta);
+    rb = gpk_send(0, b, &nb, &cb, &tb);
+    if (ra || rb) { printf("dmawalk_test: gspktrec %s: walk %#x / %#x\n", name, ra, rb); fails++; }
+    if (ta != 1 || ca != 0) { printf("dmawalk_test: gspktrec %s: on: taken %u, counted %u\n", name, ta, ca); fails++; }
+    if (tb != 0 || cb != 1) { printf("dmawalk_test: gspktrec %s: off: taken %u, counted %u\n", name, tb, cb); fails++; }
+    if (!nb || na != nb || nb > OPS_MAX) {
+        printf("dmawalk_test: gspktrec %s: %d ops on, %d off\n", name, na, nb);
+        fails++;
+        return;
+    }
+    for (i = 0; i < nb; i++)
+        if (a[i].fn != b[i].fn || a[i].nqw != b[i].nqw || a[i].h != b[i].h) {
+            printf("dmawalk_test: gspktrec %s: op %d differs (%u / %u qwords)\n", name, i, a[i].nqw, b[i].nqw);
+            fails++;
+            return;
+        }
+}
 static void expect(const char *name, int ch, u32 chcr, int tag, int want) {
     int got = kh1_dma_walk(ch, chcr, A(tag), where);
     if (got != want) { printf("dmawalk_test: %s: got %#x, want %#x\n", name, got, want); fails++; }
@@ -180,6 +232,34 @@ int main(void) {
         memset(d, 0, sizeof d); /* MPG 256 (num 0): 512 words, more than 8 qwords */
         d[0] = 0x4A000000;
         if (kh1_dma_ra_tag0_ok(d, 8)) { printf("dmawalk_test: ra_tag0_ok mpg 256 short\n"); fails++; }
+    }
+    /* #321 / #379 (gspktrec): a GIF send of one END tag and its data, taken before the walk (dmawalk.c gpk_take), puts
+     * the GS queue the same ops in the same order as the walk does and is not counted as a walked GIF send.  Only
+     * with the queue on and the quiet walk at trace 2, so last: the cases above walk with the queue off */
+    if (kh1_gsq_start_inline(1u << 20)) {
+        printf("dmawalk_test: gspktrec: no GS queue\n");
+        fails++;
+    } else {
+        kh1_dma_quiet = 1;
+        kh1_gsq_guard_fn = op_seen;
+        kh1_gsq_guard = 1;
+        /* END 3: a PACKED GIFtag of 1 x 2 regs (A+D, A+D) with EOP, then TEST_1 and PRIM */
+        for (i = 0; i < 64; i++) q(i, 0, 0, 0, 0);
+        q(0, 0x70000003, 0, 0, 0);
+        gt(1, 1, 1, 0, 2);
+        mem[1][2] = 0xEE;
+        q(2, 0x30003, 0, 0x47, 0);
+        q(3, 0x6, 0, 0x00, 0);
+        gpk_case("packed");
+        /* END 4: an IMAGE GIFtag of 3 qwords with EOP */
+        q(0, 0x70000004, 0, 0, 0);
+        gt(1, 3, 1, 2, 0);
+        q(2, 0x11111111, 0x22222222, 0x33333333, 0x44444444);
+        q(3, 0x55555555, 0x66666666, 0x77777777, 0x88888888);
+        q(4, 0x99999999, 0xAAAAAAAA, 0xBBBBBBBB, 0xCCCCCCCC);
+        gpk_case("image");
+        kh1_gsq_guard = 0;
+        kh1_dma_quiet = 0;
     }
     if (fails) { printf("dmawalk_test: %d failed\n", fails); return 1; }
     printf("dmawalk_test: PASS\n");

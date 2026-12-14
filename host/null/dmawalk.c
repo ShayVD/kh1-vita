@@ -141,6 +141,7 @@ u32 kh1_dma_img_src_qw, kh1_dma_img_src_us; /* 2026-11-10: and those bound to th
 u32 kh1_dma_sender, kh1_dma_sender_up;
 static KH1DmaSender snd[KH1_DMA_SENDERS], snd_none;
 static KH1DmaSender *cs = &snd_none; /* the w_block being run's slot (counts outside w_block go to snd_none) */
+u32 kh1_dma_prov_who(void) { return cs->who; } /* (gsmem.c gsprov: the running w_block's sender, 0 outside one) */
 static KH1DmaSender *snd_slot(u32 who) {
     u32 i;
     for (i = 0; i < KH1_DMA_SENDERS - 1 && snd[i].who && snd[i].who != who; i++) ;
@@ -1669,14 +1670,24 @@ static int nat_sum(const u32 *d, u32 nqw, u32 *s) {
  * the op's end), its kept draw record (nm_dr) and whether the check mode compares it (nm_chk) */
 static KH1GsNmRec *nm_dr;
 static int nm_chk;
+int kh1_dma_natrec = 1; /* (natrec, below at rac_fast) */
+u32 kh1_dma_nr_n[4];
+static int wm_in; /* (inside w_nmap) */
 /* one pooled payload p of nqw qwords (end: the pool position after it) with its summary s (nat_sum's, or zeros) */
 static void nat_one(const u32 *p, u32 nqw, u32 end, const u32 *s) {
     if (s[2] >> 17 & 1) {
         u32 prim, t0 = 0;
         /* ndtime (gsregs.h kh1_ndt): 1 payload in 4 timed, its parts in gsregs.c / gsmem.c / pipes.c */
         if (kh1_ndt_on && !(kh1_ndt_smp++ & 3) && (t0 = kh1_ndt_clock()) != 0) kh1_ndt_cur = 1;
-        prim = nm_dr ? kh1_gs_native_sum_nm(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF, nm_dr, nm_chk)
-                     : kh1_gs_native_sum(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF);
+        if (nm_dr && kh1_gs_nr_active()) /* (natrec: the registers owed, the recorder reads the shadows) */
+            prim = kh1_gs_nr_draw(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF, nm_dr, nm_chk);
+        else {
+            kh1_gs_nr_end();
+            kh1_dma_nr_n[wm_in ? 1 : 3]++;
+            prim = nm_dr ? kh1_gs_native_sum_nm(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF, nm_dr, nm_chk)
+                         : kh1_gs_native_sum(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF);
+            if (nm_dr && kh1_dma_natrec == 2) kh1_gs_nrc_draw(s[2] >> 16 & 1, s[2] & 0x7FF);
+        }
         path1_packets += s[3] & 0xFFFFFF;
         kh1_dma_nat_direct_n++;
         if (!kh1_gs_nat_direct || !kh1_gs_nat_direct(prim, s[3] >> 24, p, nqw, end)) kh1_pool_free(end);
@@ -1687,6 +1698,8 @@ static void nat_one(const u32 *p, u32 nqw, u32 end, const u32 *s) {
         }
         return;
     }
+    kh1_gs_nr_end(); /* (natrec: the model read record by record) */
+    kh1_dma_nr_n[wm_in ? 1 : 3]++;
     kh1_dma_nat_mixed_n++;
     kh1_gs_nat_pooled = 1;
     kh1_gs_nat_free = end;
@@ -2717,6 +2730,15 @@ static void nmat_report(void) { /* (natra-nmap, pipes.c nmapmat.h) */
            kh1_dma_nm_us[0][2], kh1_dma_nm_us[0][3], kh1_dma_nm_us[1][0], kh1_dma_nm_us[1][1], kh1_dma_nm_us[1][2],
            kh1_dma_nm_us[1][3]);
 }
+extern int kh1_dma_natrec;
+extern u32 kh1_dma_nr_n[4];
+static void nr_report(void) { /* (natrec, gsregs_nmap.h) */
+    const u32 *g = kh1_gs_nr_n, *m = kh1_dma_nr_n;
+    printf("kh1-host: natrec=%d: straight to the recorder: map groups %u, payloads %u, PATH1 marks %u (settles %u; draws "
+           "counted %u, marked %u); through the GS model: map DIRECTs %u, map payloads %u, map PATH1 marks %u, other "
+           "payloads %u; check mode: %u compared, %u differ\n", kh1_dma_natrec, g[0], g[1], g[2], g[3], g[4], g[5], m[0],
+           m[1], m[2], m[3], g[6], g[7]);
+}
 static void ngd_report(void) {
     printf("kh1-host: natgsdirect=%d: %u PATH1 marks held, %u of them handed over in a payload's op, %u in a map chain's; "
            "%u ops of marks alone\n", kh1_dma_natgsdirect, kh1_dma_ngd_n[0], kh1_dma_ngd_n[1], kh1_dma_ngd_n[2],
@@ -2737,6 +2759,8 @@ static int ngd_on(void) {
         atexit(rac_report);
         if ((e = getenv("KH1_HOST_NMAT")) != 0 && &kh1_pipes_nmat) kh1_pipes_nmat = atoi(e);
         atexit(nmat_report);
+        if ((e = getenv("KH1_HOST_NATREC")) != 0) kh1_dma_natrec = atoi(e);
+        atexit(nr_report);
     }
 #endif
     return kh1_dma_natgsdirect && kh1_gsq_on;
@@ -2973,6 +2997,14 @@ extern int kh1_pipes_nmat __attribute__((weak));
 void kh1_pipes_nm_mat(u32 idx, u32 id) __attribute__((weak));
 u32 kh1_dma_nmat_n[4];
 static int nmat_of(void) { return &kh1_pipes_nmat ? kh1_pipes_nmat : 0; }
+/* 2026-12-09 (docs/gs-worker-ops.md "The map's ops straight to the recorder"; config natrec=, host KH1_HOST_NATREC;
+ * 1 the default): a map material's groups go to the recorder with the GS model's registers and marks owed (gsnmap.h,
+ * gsregs_nmap.h): its TEX0_2 / CLAMP_2 and its payloads' PRIM into shadows the recorder reads, its PATH1 marks and
+ * draws' GS memory marks counted, all settled once at the op's end or before a record that goes the GS way.  Needs
+ * nmat (the payloads' draw record from the material).  0: written as before; 2 the check mode: written as before and
+ * the shadows followed and compared (gsregs_nmap.h kh1_gs_nrc_*).  kh1_dma_nr_n: through the GS model inside w_nmap:
+ * [0] DIRECTs, [1] payloads, [2] PATH1 marks; [3] w_native_dir's (and the other ops') payloads */
+static int nr_use(void) { return kh1_dma_natrec == 1 && nmat_of() && kh1_gs_nr_begin(); }
 static void rac_off(void) {
     nm_dr = 0;
     if (kh1_pipes_ra_off) kh1_pipes_ra_off();
@@ -3118,9 +3150,13 @@ static int rac_fast(const u32 *d) {
     }
     h0 = kh1_gsmem_tex0_hold;
     kh1_gsmem_tex0_hold = 1;
-    if (nmat_of()) /* (natra-nmap2: set with no write dispatch) */
+    if (nr_use()) /* (natrec: owed, the recorder reads the shadows) */
+        kh1_gs_nr_tex2(m->lo, m->hi, m->clo, m->chi);
+    else if (nmat_of()) { /* (natra-nmap2: set with no write dispatch) */
+        if (kh1_dma_natrec == 2) kh1_gs_nrc_begin();
         kh1_gs_nm_tex2(m->lo, m->hi, m->clo, m->chi);
-    else {
+        if (kh1_dma_natrec == 2) kh1_gs_nrc_tex2(m->lo, m->hi, m->clo, m->chi);
+    } else {
         kh1_gs_write(0x07, m->lo, m->hi);
         kh1_gs_write(0x09, m->clo, m->chi);
     }
@@ -3205,7 +3241,11 @@ static void rac_learn(const u32 *d) {
 }
 static void w_nmap_in(const u32 *a, const u32 *d, u32 n);
 static void w_nmap(const u32 *a, const u32 *d, u32 n) {
+    wm_in = 1;
     w_nmap_in(a, d, n);
+    wm_in = 0;
+    kh1_gs_nr_end(); /* (natrec: the owed registers and marks settled) */
+    kh1_gs_nrc_end();
     if (rac_np) rac_sync();
     rac_off();
 }
@@ -3223,6 +3263,9 @@ static void w_nmap_in(const u32 *a, const u32 *d, u32 n) {
                 n--;
                 continue;
             }
+            kh1_gs_nr_end(); /* (natrec: the GS way reads the model) */
+            kh1_gs_nrc_end();
+            kh1_dma_nr_n[0]++;
             if (rac_np) rac_sync();
             rac_off();
             if (kh1_dma_nmcensus) {
@@ -3253,8 +3296,14 @@ static void w_nmap_in(const u32 *a, const u32 *d, u32 n) {
             d += 4;
             n--;
         } else if (k == 2) {
-            if (d[1] == 1) kh1_gs_path1();
-            else kh1_gs_path1_n(d[1]);
+            if (kh1_gs_nr_active()) /* (natrec: counted, settled at the op's end) */
+                kh1_gs_nr_path1(d[1]);
+            else {
+                if (d[1] == 1) kh1_gs_path1();
+                else kh1_gs_path1_n(d[1]);
+                kh1_gs_nrc_path1(d[1]);
+                kh1_dma_nr_n[2] += d[1];
+            }
             d += 4;
             n--;
         } else if (k == 3 && n >= 2) {

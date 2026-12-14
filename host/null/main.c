@@ -1146,6 +1146,25 @@ static void host_clock_report(void) {
         printf("kh1-host: snapblk=%d: the takes copied %u blocks, left %u as the copy held them and %u waiting ones to their "
                "note; check: %u compared, %u different, %u waiting with no note\n", kh1_gsmem_snapblk, kh1_gsmem_sbk_n[0],
                kh1_gsmem_sbk_n[1], kh1_gsmem_sbk_n[4], kh1_gsmem_sbk_n[2], kh1_gsmem_sbk_n[3], kh1_gsmem_sbk_n[5]);
+        if (kh1_gsmem_gsprov) { /* 2026-12-09 (gsprov): GS memory's blocks by their last writer at the end (the Vita
+                                  * counts the GPU thread's reads of the frame copy; the host has neither) */
+            static u32 c[KH1_GSPROV_N + 1];
+            u32 b, i, t;
+            for (b = 0; b < 16384; b++) c[kh1_gsmem_prov_block(b) % (KH1_GSPROV_N + 1)]++;
+            printf("kh1-host: gsprov=%d: %u writers known; GS memory's blocks by last writer:\n", kh1_gsmem_gsprov,
+                   kh1_gsmem_prov_keys);
+            for (t = 0; t < 8; t++) {
+                u32 best = 0;
+                for (i = 1; i <= KH1_GSPROV_N; i++) if (c[i] > c[best]) best = i;
+                if (!c[best]) break;
+                if (best)
+                    printf("kh1-host: gsprov:   %5u blocks: op %08x sender %08x store %u\n", c[best],
+                           kh1_gsmem_prov_key[best - 1][0], kh1_gsmem_prov_key[best - 1][1], kh1_gsmem_prov_key[best - 1][2]);
+                else
+                    printf("kh1-host: gsprov:   %5u blocks: writer not known\n", c[best]);
+                c[best] = 0;
+            }
+        }
         extern u32 kh1_pipes_tex_us, kh1_pipes_clut_us, kh1_gsmem_src_put_us;
         printf("kh1-host: gs worker: busy %u ms; image pieces %u qw in %u ms (bound %u ms, kept blocks %u ms, other same "
                "bytes %u ms); texture lookups %u ms, CLUT loads %u ms; blocks stored from a source ~%u ms\n",
@@ -1217,6 +1236,13 @@ static void host_clock_report(void) {
                "whole), %u new bytes, %u keys evicted; check: %u taken that differed\n", kh1_gs_ldgen, kh1_gs_lg_n,
                kh1_gs_lg_bytes >> 10, kh1_gs_lg_same, kh1_gs_lg_trusted, kh1_gs_lg_full, kh1_gs_lg_new, kh1_gs_lg_evict,
                kh1_gs_lg_bad);
+        {
+            extern int kh1_gs_smlsrc;
+            extern u32 kh1_gs_sml_n[4];
+            printf("kh1-host: smlsrc=%d: %u small loads bound to their own copy, %u own copies given up; check: %u "
+                   "compared, %u differ\n", kh1_gs_smlsrc, kh1_gs_sml_n[0], kh1_gs_sml_n[1], kh1_gs_sml_n[2],
+                   kh1_gs_sml_n[3]);
+        }
     }
     { /* stage 4 finish: large uploads taken as unchanged by their sample (gsimage.c ldtrust) */
         extern int kh1_gs_ldtrust;
@@ -1458,8 +1484,8 @@ static void summary(void) {
                 "mode: %u / %u repeats done in full, %u / %u of them not the same\n", kh1_dma_pppskip, kh1_gsmem_rep_n,
                 kh1_pipes_rep_n, kh1_gsmem_rep_chk, kh1_pipes_rep_chk, kh1_gsmem_rep_bad, kh1_pipes_rep_bad);
     }
-    fprintf(stderr,"kh1-host: pppffwd=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u steps left "
-            "out\n",kh1_ppp_ffwd,kh1_ppp_ffwd_total,kh1_ppp_ffwd_steps);
+    fprintf(stderr,"kh1-host: pppffwd=%d pppffwdchk=%d: %u effects fast-forwarded in skip runs (stepped once a step), "
+            "%u steps left out\n",kh1_ppp_ffwd,kh1_ppp_ffwd_chk,kh1_ppp_ffwd_total,kh1_ppp_ffwd_steps);
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
             kh1_host_cd_sectors);
     if (kh1_host_trace >= 5 || kh1_gs_pending_sends || kh1_gs_list_waits)
@@ -1602,11 +1628,18 @@ static u32 fnv(u32 h, const void *p, u32 n) {
  * (recthread=0, KH1_HOST_GXM) is a wait for that thread's frame: on tt the picture frames' waits are most of the frame
  * op (one picture frame ~54-192 s under qemu-arm). The Vita's w_gpu_frame has no such call; its wait is part 3 alone */
 static u32 gsq_frame_rec_us;
+/* #378: KH1_HOST_GSQREC=1 makes that call on every frame op again (before #378); by default (0) only the digest
+ * frames (frame % gsq_check == 0) make it, as they alone print ncmd/npass, so the other frame ops wait as the Vita's
+ * w_gpu_frame does (kh1_pipes_frame's own nat_flush and, off the rq_frame path, its frame_op's recq sync) */
+static int gsq_rec_every;
 static void gsq_frame(unsigned long frame) {
-    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
-    const KH1CmdRec *r = kh1_pipes_recorder();
-    u32 ncmd = r->ncmd, npass = r->npass, h;
-    if (kh1_vu1_clock) gsq_frame_rec_us += kh1_vu1_clock() - t0;
+    u32 ncmd = 0, npass = 0, h;
+    if (gsq_rec_every || frame % gsq_check == 0) {
+        u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        const KH1CmdRec *r = kh1_pipes_recorder();
+        ncmd = r->ncmd, npass = r->npass;
+        if (kh1_vu1_clock) gsq_frame_rec_us += kh1_vu1_clock() - t0;
+    }
     kh1_pipes_frame();
     if (frame % gsq_check) return;
     h = fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState));
@@ -1616,6 +1649,20 @@ static void gsq_frame(unsigned long frame) {
      * upload undone moves; `registers` is the register file alone */
     printf("kh1-host: gsq digest frame %lu: state %08x, memory %08x, %u commands in %u passes, registers %08x\n", frame, h,
            fnv(2166136261u, gsq_mem, sizeof gsq_mem), ncmd, npass, fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState)));
+    { /* 2026-12-09 (natrec, docs/gs-worker-ops.md; opt-in): KH1_HOST_GSQDRAWS=1 also prints a running hash of every
+       * send's draw records (gsregs.c kh1_gs_dhash: taken at each clear) and of the ones held now, which the digest
+       * does not hold; a change to how draws find their record, or to their counts, shows here */
+        extern int kh1_gs_dhash_on;
+        extern u32 kh1_gs_dhash, kh1_gs_dhash_n;
+        static int dr = -1;
+        static KH1GsDraw dl[256];
+        if (dr < 0) kh1_gs_dhash_on = dr = getenv("KH1_HOST_GSQDRAWS") ? atoi(getenv("KH1_HOST_GSQDRAWS")) : 0;
+        if (dr) {
+            int nd = kh1_gs_draws(dl, 256);
+            printf("kh1-host: gsq draws frame %lu: %u cleared, %08x; %d held, %08x\n", frame, kh1_gs_dhash_n, kh1_gs_dhash,
+                   nd, fnv(2166136261u, dl, (u32)(nd < 256 ? nd : 256) * sizeof dl[0]));
+        }
+    }
     { /* 2026-12-02 (docs/ppp-natively.md; a host look, opt-in): KH1_HOST_GSQDUMP=FRAME writes that digest's 4 MiB of
        * GS memory (CT32 rows of 1024, as hashed) to gsqmem.FRAME, to find which pages two builds' digests differ in */
         const char *e = getenv("KH1_HOST_GSQDUMP");
@@ -1683,11 +1730,14 @@ static int ops_k[2];
  * "w_gsq_frame (no wait)" and "waiting for the GPU thread" apart.  Both are exact (every frame op timed): the
  * frame op's time (gsq_frame_us) and its wait over the window, the differences of the counters at its ends */
 static u32 ops_fus[2], ops_fwait[2]; /* [0] at FROM, [1] at TO */
+static u32 ops_frec[2]; /* #378: the wait's part in gsq_frame's kh1_pipes_recorder call (gsq_frame_rec_us) */
 static void ops_take(void) {
     kh1_gsq_sync();
     kh1_recq_drain();
     ops_fus[0] = ops_fus[1], ops_fwait[0] = ops_fwait[1];
+    ops_frec[0] = ops_frec[1];
     ops_fus[1] = gsq_frame_us, ops_fwait[1] = kh1_pipes_frame_us[3] + gsq_frame_rec_us;
+    ops_frec[1] = gsq_frame_rec_us;
     ops_k[0] = kh1_gsq_ops_take(ops_fn[0], ops_us[0], ops_n[0]);
     ops_k[1] = kh1_recq_ops_take(ops_fn[1], ops_us[1], ops_n[1]);
 }
@@ -1782,6 +1832,12 @@ static void ops_report(void) {
     printf("kh1-host: opsplit frames %lu-%lu (KH1_HOST_OPSPLIT=%lu:%lu; 1 op in 8 timed, x8; the frame op every op)\n", ops_from, ops_end,
            ops_from, ops_to);
     ops_line("gs worker ops", 0);
+    { /* #378: the wait's two parts: the runner's recording-queue sync and pipes.c's own (part 3) */
+        u32 rec = ops_frec[1] - ops_frec[0], all = ops_fwait[1] - ops_fwait[0];
+        printf("kh1-host: opsplit the frame op's wait: %u ms syncing the recording queue for the digest (%s), %u ms "
+               "waiting in pipes.c's frame op (part 3)\n", rec / 1000,
+               gsq_rec_every ? "every frame op, KH1_HOST_GSQREC=1" : "digest frames only", (all - rec) / 1000);
+    }
     ops_line("recording ops", 1);
 }
 /* KH1_HOST_SHOT's set-up: at the start, or (KH1_HOST_SHOT_FROM=N, session 145) at frame N, with the chain
@@ -2381,6 +2437,7 @@ int main(int argc, char **argv) {
         }
         /* config.txt's pppffwd= (issue 186, host/ovr/pppstep.c: a skip run's effects stepped once a step) */
         if (getenv("KH1_HOST_PPPFFWD")) kh1_ppp_ffwd = atoi(getenv("KH1_HOST_PPPFFWD")) != 0;
+        if (getenv("KH1_HOST_PPPFFWDCHK")) kh1_ppp_ffwd_chk = atoi(getenv("KH1_HOST_PPPFFWDCHK")) != 0;
         { /* config.txt's scenetime= and scenelog= (host/ovr/scenetime.c: event scenes in time when pictures are late) */
             extern int kh1_scene_time, kh1_scene_log;
             if (getenv("KH1_HOST_SCENETIME")) kh1_scene_time = atoi(getenv("KH1_HOST_SCENETIME")) != 0;
@@ -2545,6 +2602,12 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_SNAPSRC")) kh1_gsmem_snapsrc = atoi(getenv("KH1_HOST_SNAPSRC")); /* stage 4 part 2: snapsrc= */
         if (getenv("KH1_HOST_KBNOTE")) kh1_gsmem_kbnote = atoi(getenv("KH1_HOST_KBNOTE")); /* 2026-12-01: kbnote= */
+        if (getenv("KH1_HOST_SIGCT32")) { extern int kh1_gsmem_sigct32; kh1_gsmem_sigct32 = atoi(getenv("KH1_HOST_SIGCT32")); } /* 2026-12-11 */
+        if (getenv("KH1_HOST_SIGANY")) { extern int kh1_gsmem_sigany; kh1_gsmem_sigany = atoi(getenv("KH1_HOST_SIGANY")); } /* natrec-8 */
+        if (getenv("KH1_HOST_SNAPVER")) { extern int kh1_gsmem_snapver; kh1_gsmem_snapver = atoi(getenv("KH1_HOST_SNAPVER")); } /* 2026-12-11 */
+        if (getenv("KH1_HOST_SNAPAGE")) { extern int kh1_gsmem_snapage; kh1_gsmem_snapage = atoi(getenv("KH1_HOST_SNAPAGE")); } /* 2026-12-11 */
+        if (getenv("KH1_HOST_SRCANY")) kh1_gsmem_srcany = atoi(getenv("KH1_HOST_SRCANY")); /* 2026-12-10: srcany= */
+        if (getenv("KH1_HOST_GSPROV")) kh1_gsmem_gsprov = atoi(getenv("KH1_HOST_GSPROV")); /* 2026-12-09: gsprov= */
         if (getenv("KH1_HOST_SNAPBLK")) kh1_gsmem_snapblk = atoi(getenv("KH1_HOST_SNAPBLK")); /* 2026-12-02: snapblk= */
         { /* 2026-12-03 (docs/command-triangle.md): trictx=, and an action shown to look at the triangle's drawing */
             extern int kh1_trictx;
@@ -2584,6 +2647,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_LDSRC")) { /* stage 4 part 2: config ldsrc= */
             extern int kh1_gs_ldsrc;
             kh1_gs_ldsrc = atoi(getenv("KH1_HOST_LDSRC"));
+        }
+        if (getenv("KH1_HOST_SMLSRC")) { /* 2026-12-10: config smlsrc= */
+            extern int kh1_gs_smlsrc;
+            kh1_gs_smlsrc = atoi(getenv("KH1_HOST_SMLSRC"));
         }
         if (getenv("KH1_HOST_TEXCHECK")) { /* 2026-11-07: config texcheck= */
             extern int kh1_pipes_texcheck;
@@ -2955,6 +3022,7 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_GSQ_CHECK") && kh1_host_trace >= 2 && kh1_host_trace < 5) {
             gsq_check = strtoul(getenv("KH1_HOST_GSQ_CHECK"), 0, 0);
+            if (getenv("KH1_HOST_GSQREC")) gsq_rec_every = atoi(getenv("KH1_HOST_GSQREC")) != 0; /* #378 */
             if (gsq_check) {
                 kh1_gs_prim_hook = kh1_pipes_prim;
                 if (gs_strip) kh1_gs_strip_hook = kh1_pipes_strip;

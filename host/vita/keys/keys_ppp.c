@@ -67,6 +67,7 @@ int kh1_keys_ppp(char *line, char *v) {
     if (strcmp(line, "pppnative") == 0) kh1_pppnative = atoi(v) != 0;
     else if (strcmp(line, "pppref") == 0) kh1_pppref = atoi(v); /* 2026-11-14 (ppp.c) */
     else if (strcmp(line, "pppffwd") == 0) kh1_ppp_ffwd = atoi(v) != 0; /* issue 186 (host/ovr/pppstep.c) */
+    else if (strcmp(line, "pppffwdchk") == 0) kh1_ppp_ffwd_chk = atoi(v) != 0; /* 2026-12-02 (pppstep.c) */
     else if (strcmp(line, "pppheap") == 0) { extern u32 kh1_ppp_heap_kib; kh1_ppp_heap_kib = (u32)atoi(v); } /* 2026-11-23, KiB */
     else if (strcmp(line, "pppgpu") == 0) kh1_pipes_pppgpu = atoi(v); /* issue 215 (pipes.c pg_*) */
     else if (strcmp(line, "pppconv") == 0) { extern int kh1_pipes_pppconv; kh1_pipes_pppconv = atoi(v); } /* issue 244 */
@@ -125,8 +126,8 @@ void kh1_keys_ppp_log_window(int part) {
         }
         { /* issue 186 (host/ovr/pppstep.c): the skip runs' effects stepped once a step, not 64 times */
             static u32 f0[2];
-            vlog("kh1-vita: pppffwd=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u steps left "
-                 "out\n", kh1_ppp_ffwd, kh1_ppp_ffwd_total - f0[0], kh1_ppp_ffwd_steps - f0[1]);
+            vlog("kh1-vita: pppffwd=%d pppffwdchk=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u "
+                 "steps left out\n", kh1_ppp_ffwd, kh1_ppp_ffwd_chk, kh1_ppp_ffwd_total - f0[0], kh1_ppp_ffwd_steps - f0[1]);
             f0[0] = kh1_ppp_ffwd_total; f0[1] = kh1_ppp_ffwd_steps;
         }
         { /* 2026-11-23 (docs/ppp-heap.md): the effects' heap (src/ppp/pppsys.c func_00183a00 / 183a48 / 183b20, 512 KiB at

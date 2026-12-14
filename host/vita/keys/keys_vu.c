@@ -659,5 +659,11 @@ void kh1_keys_vu_log_window(int part) {
         { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
           vlog("kh1-vita: %s\n",coverage); }
         break;
+    case 12:
+        /* session 137v: of the rest, the VU1 programs (the kicks they hand on included, then alone) */
+        vlog("kh1-vita: vu1: %u ms in programs, %u ms of it passing their kicks on\n",
+             (kh1_vu1_us - kh1_vita_wd0(KH1_WD_VU)) / 1000,
+             (kh1_vu1_kick_us - kh1_vita_wd0(KH1_WD_KICK)) / 1000);
+        break;
     }
 }

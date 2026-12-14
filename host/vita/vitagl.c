@@ -48,9 +48,16 @@ volatile u32 kh1_vita_gsreads, kh1_vita_gsreads_k[2], kh1_vita_gsreads_src, kh1_
     kh1_vita_gsreadsrc_bad;
 int kh1_gsmem_snap_src_block(u32 b, u32 *out);
 int kh1_gsmem_snap_src_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride);
+/* 2026-12-09 (gsmem.h gsprov, config gsprov=, 0 the default): the blocks counted in kh1_vita_gsreads_k, each by its last
+ * writer at the take (kh1_gsmem_snap_id[b][3]: 1 + its slot in kh1_gsmem_prov_key, 0 not known); the watchdog's gsprov
+ * line names the largest */
+volatile u32 kh1_vita_gsprov_n[2][KH1_GSPROV_N + 1];
+#define GSPROV_BLK(k, b) \
+    (kh1_gsmem_gsprov ? (void)kh1_vita_gsprov_n[k][kh1_gsmem_snap_id[(b) & 0x3FFF][3] % (KH1_GSPROV_N + 1)]++ : (void)0)
 static void gs_read_block(u32 b, u32 *out) {
     kh1_vita_gsreads++;
     kh1_vita_gsreads_k[0]++;
+    GSPROV_BLK(0, b);
     if (kh1_pipes_snap)
         kh1_gsmem_snap_read_block(b, out);
     else
@@ -74,9 +81,15 @@ volatile u32 kh1_vita_vcopy_kib, kh1_vita_pend_smp, kh1_vita_pend_smp_read_ns,
 static int gs_read_rect(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h,
                         u32 *out, u32 stride) {
     u32 nb = gs_rect_blocks(psm, x, y, w, h);
-    if (kh1_pipes_snap && kh1_vita_gsreadsrc &&
-        !kh1_gsmem_snap_src_rect(psm, bp, bw, x, y, w, h, out, stride)) {
-        kh1_vita_gsreads_src += nb;
+    int r;
+    kh1_gsmem_prov_cnt = kh1_gsmem_gsprov ? kh1_vita_gsprov_n[1] : 0; /* (srcany's blocks from the copy, by writer) */
+    r = kh1_pipes_snap && kh1_vita_gsreadsrc ? kh1_gsmem_snap_src_rect(psm, bp, bw, x, y, w, h, out, stride) : 1;
+    kh1_gsmem_prov_cnt = 0;
+    if (!r) {
+        u32 nc = kh1_gsmem_srcany_copied; /* (srcany: blocks of it read from the copy, not noted) */
+        kh1_vita_gsreads_src += nb > nc ? nb - nc : 0;
+        kh1_vita_gsreads += nc;
+        kh1_vita_gsreads_k[1] += nc;
         if (kh1_vita_gsreadsrc == 2) { /* (check: the copy's answer, the notes decoded into it) */
             static u32 *chk;
             u32 r;
@@ -96,6 +109,7 @@ static int gs_read_rect(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h,
     }
     kh1_vita_gsreads += nb;
     kh1_vita_gsreads_k[1] += nb;
+    if (kh1_gsmem_gsprov && kh1_pipes_snap) kh1_gsmem_prov_rect(psm, bp, bw, x, y, w, h, kh1_vita_gsprov_n[1]);
     return kh1_pipes_snap
                ? kh1_gsmem_snap_read_rect(psm, bp, bw, x, y, w, h, out, stride)
                : kh1_gsmem_read_rect(psm, bp, bw, x, y, w, h, out, stride);
@@ -121,6 +135,17 @@ int kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
 int kh1_vita_gxm_lit_ok; /* 0.0.42: the lit variants (vertex.h KH1_VERT_LIT) compiled: natvb12 is off without them */
 int kh1_vita_gxm_map_ok; /* 0.0.45: the map variants (vertex.h KH1_VERT_MAP): natvb3 is off without them */
 extern int kh1_b3870_dbg; /* (#270 diagnostic: b3870mesh.c, config b3870dbg=; the PPP draws below logged with 32) */
+/* #294 diagnostic bits, read once at kh1_vita_gxm_init (they overlap the W / model field 2048 and 32768 read from
+ * b3870dbg >> 16: not with those) */
+#define KH1_B3870_DBG_QUAD_CN 0x40000000u /* b3870dbg=1073741824: the PPP draws a fixed quad, corner from cn */
+#define KH1_B3870_DBG_QUAD_IX 0x20000000u /* b3870dbg=536870912: the same, corner from the vertex index */
+#define KH1_B3870_DBG_QUAD_IN 0x10000000u /* b3870dbg=268435456: the cn quad coloured by the corner's input tests */
+#define KH1_B3870_DBG_QUAD_UM 0x08000000u /* b3870dbg=134217728: the cn quad coloured by the uniform row tests */
+#define KH1_B3870_DBG_PPP_ZW1 0x04000000u /* b3870dbg=67108864: the real PPP shader with clip z 0.99 and w 1 */
+#define KH1_B3870_DBG_QUAD_D1 0x02000000u /* b3870dbg=33554432: the cn quad coloured by the drop's cull / guard terms */
+#define KH1_B3870_DBG_QUAD_D2 0x01000000u /* b3870dbg=16777216: the cn quad coloured by the z term / non-finite s */
+#define KH1_B3870_DBG_QUAD_D3 0x00800000u /* b3870dbg=8388608: the cn quad coloured by P.xy, the w select, the divide */
+#define KH1_B3870_DBG_PPP_GSAT 0x00400000u /* b3870dbg=4194304: the real PPP shader, its w selects without a comparison */
 u32 kh1_vita_ppp_n[4];
 char kh1_vita_ppp_s[3][640]; /* #270 diagnostic: PPP draws seen, from natvb, from the ring, their vertices */
 /* #272 diagnostic (b3870dbg=32): the sampler the last SET_TEXTURE bound (its GL wrap and filter mode and the draw
@@ -1776,6 +1801,7 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
             b); /* 0.0.11: in place, not copied out (~2 us a block of misses) */
         kh1_vita_gsreads++;
         kh1_vita_gsreads_k[0]++;
+        GSPROV_BLK(0, b);
     } else
         gs_read_block(b, words);
     if (sample)
@@ -6056,8 +6082,33 @@ int kh1_vita_gxm_init(void) {
             kh1_vita_gxm_sk5_ok = 0;
         }
     /* 2026-11-17 (docs/native-b3870.md G3b): the PPP flag-4 variant (b3870gpu) the same way */
-    kh1_vita_gxm_ppp_ok = kh1_shader_vert_cg(KH1_VERT_PPP, shader_text, sizeof shader_text) &&
-                          (vertex_shader[KH1_VERT_PPP] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text)) != 0;
+    kh1_vita_gxm_ppp_ok = 0;
+    { /* #294 diagnostic (b3870dbg bit 2^30: the corner from cn, else 2^29: from the vertex index, else 2^28 / 2^27:
+       * from cn, coloured by the corner's input / the uniform tests, else 2^26: the real shader, clip z 0.99, w 1, else
+       * 2^25 / 2^24 / 2^23: from cn, coloured by the drop's terms and their parts, else 2^22: the real shader, its w
+       * selects without a comparison; 0 the default):
+       * the PPP draws as a fixed flat quad over the screen's middle (shadergen.c kh1_shader_vert_ppp_dbg); one that
+       * does not compile leaves the real shader */
+        extern u32 kh1_shader_vert_ppp_dbg(u32 mode, char *buf, u32 cap);
+        u32 b = (u32)kh1_b3870_dbg, pd = b & KH1_B3870_DBG_QUAD_CN ? 1u : b & KH1_B3870_DBG_QUAD_IX ? 2u
+                                        : b & KH1_B3870_DBG_QUAD_IN ? 3u : b & KH1_B3870_DBG_QUAD_UM ? 4u
+                                        : b & KH1_B3870_DBG_PPP_ZW1 ? 5u : b & KH1_B3870_DBG_QUAD_D1 ? 6u
+                                        : b & KH1_B3870_DBG_QUAD_D2 ? 7u : b & KH1_B3870_DBG_QUAD_D3 ? 8u
+                                        : b & KH1_B3870_DBG_PPP_GSAT ? 9u : 0u;
+        static const char *pdn[10] = { "", "cn", "the vertex index", "cn, the corner's input tests", "cn, the uniform tests",
+                                      "none (the real shader, clip z 0.99 and w 1)", "cn, the drop's cull and guard band terms",
+                                      "cn, the drop's z term and non-finite s", "cn, P.xy, the w select and the divide",
+                                      "none (the real shader, its w selects as saturate(P.w x 1e30))" };
+        if (pd) {
+            kh1_vita_gxm_ppp_ok = kh1_shader_vert_ppp_dbg(pd, shader_text, sizeof shader_text) &&
+                                  (vertex_shader[KH1_VERT_PPP] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text)) != 0;
+            kh1_vita_log("kh1-vgl: b3870dbg: the PPP vertex shader is the diagnostic quad, corner from %s: %s\n",
+                         pdn[pd], kh1_vita_gxm_ppp_ok ? "compiled" : "did not compile, the real one used");
+        }
+    }
+    if (!kh1_vita_gxm_ppp_ok)
+        kh1_vita_gxm_ppp_ok = kh1_shader_vert_cg(KH1_VERT_PPP, shader_text, sizeof shader_text) &&
+                              (vertex_shader[KH1_VERT_PPP] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text)) != 0;
     if (!kh1_vita_gxm_ppp_ok) kh1_vita_log("kh1-vgl: the PPP vertex shader unavailable: b3870gpu is off\n");
     glGenBuffers(1, &ring_vbo);
     glBindBuffer(GL_ARRAY_BUFFER, ring_vbo);

@@ -338,8 +338,10 @@ python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
 # against the one buffer, on a ~48 MiB cache with room loads and a 3 MiB allocation cap. Built 32-bit like the
 # Vita when gcc -m32 links, else natively (macOS: pipes.c's weak references left to run time).
 SNAPCC=(); echo 'int main(void) { return 0; }' > "$W/snapm32.c"
-gcc -m32 -o "$W/snapm32" "$W/snapm32.c" 2> /dev/null && SNAPCC=(-m32 -malign-double)
-[[ "$(uname -s)" == Darwin ]] && SNAPCC+=(-Wl,-undefined,dynamic_lookup)
+M32=0; gcc -m32 -o "$W/snapm32" "$W/snapm32.c" 2> /dev/null && { SNAPCC=(-m32 -malign-double); M32=1; }
+# Leaving symbols unresolved at link: GNU ld's flag; macOS's ld64 takes -undefined dynamic_lookup (in SNAPCC) instead
+LDIGN=(-Wl,--unresolved-symbols=ignore-all)
+[[ "$(uname -s)" == Darwin ]] && { SNAPCC+=(-Wl,-undefined,dynamic_lookup); LDIGN=(); }
 gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
     -I"$ROOT/host/null" -o "$W/snapchunk_test" \
     "$ROOT/tests/host/snapchunk_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
@@ -389,9 +391,12 @@ gcc "${SNAPOFFCC[@]}" -o "$W/snapoff_test" "$ROOT/tests/host/snapoff_test.c" "$R
 tail -n 1 "$W/snapoff.log"
 # the mutants: NAME|sed expression on gsmem.c (each must change exactly one line)
 SNAPOFF_MUT=(
-  'need-ignores-stores|s/if (snap_want\[p\] \&\& (dirty_pg\[p\] || snap_pend/if (snap_want[p] \&\& (snap_pend/'
+  'need-ignores-stores|s/if (snap_wanted(p) \&\& (dirty_pg\[p\] || snap_pend/if (snap_wanted(p) \&\& (snap_pend/'
   'stale-not-learnt|/^        kh1_gsmem_snap_stale++;$/{n;s/^        snap_want\[p\] = 1;$/        ;/;}'
-  'take-skips-wanted|s/want\[p\] = full || snap_want\[p\];/want[p] = full;/'
+  'take-skips-wanted|s/want\[p\] = full || snap_wanted(p);/want[p] = full;/'
+  'age-ignores-read-copy|s/(kh1_gsmem_snapage == 1 \&\& snap_leftb\[snap_r\]\[p\]))) return 1;/0)) return 1;/'
+  'ver-stands-changed|s/if (n || !kh1_gsmem_snapver || !snap_verb\[k\]\[p\]) return snap_takes;/if (!kh1_gsmem_snapver || !snap_verb[k][p]) return snap_takes;/'
+  'age-misses-frame|s/snap_wtk\[p\] \&\& snap_wtk\[p\] >= snap_takes);/snap_wtk[p] \&\& snap_wtk[p] > snap_takes);/'
   'snapoff0-leaves-out|s/int full = 0, off = kh1_gsmem_snapoff;/int full = 0, off = 1;/'
   'snapblk-ignores-id|s/if (c\[b\]\[2\] \&\& c\[b\]\[0\] == id\[0\] \&\& c\[b\]\[1\] == id\[1\] \&\& c\[b\]\[2\] == id\[2\])/if (c[b][2])/'
 )
@@ -403,6 +408,48 @@ for m in "${SNAPOFF_MUT[@]}"; do
   if "$W/snapoff_mut" > "$W/snapoff_mut.log"; then echo "snapoff_test: mutant ${m%%|*} not caught" >&2; exit 1; fi
 done
 echo "snapoff_test: the mutants caught (${#SNAPOFF_MUT[@]} of ${#SNAPOFF_MUT[@]})"
+# 2026-12-11 (docs/ard-align.md, include/platform/ovl.h PlatArdAlign): the game's func_00132790 on an area set whose room
+# table (and fallback block) a fan patch left 2 bytes off their alignment, as the Olympus Coliseum's he02.ard on a
+# user's English disc: the same list as from the aligned file, parsed from aligned copies (none for the aligned one).
+# 32-bit pointers: with gcc -m32 (skipped natively on 64 bits); on ARM under qemu-arm too, where ardalign=0 must take
+# the Vita's fault (a SIGBUS at the table's ldrd)
+ardalign_build() { # CC... -> "$W/ardalign_$1"
+  local k=$1; shift
+  "$@" -std=gnu89 -w -fno-strict-aliasing -fno-pic -fno-stack-protector -fno-aggressive-loop-optimizations -DKH1_HOST \
+    -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/src" -c "$ROOT/src/obj/roomobj.nostrict.c" -o "$W/ardalign_ro_$k.o"
+  "$@" -std=gnu99 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -c "$ROOT/host/port/ovl.c" -o "$W/ardalign_ovl_$k.o"
+  "$@" -std=gnu99 -Wall -Wextra -Werror -o "$W/ardalign_$k" "$ROOT/tests/host/ardalign_test.c" "$W/ardalign_ro_$k.o" \
+    "$W/ardalign_ovl_$k.o" -Wl,--unresolved-symbols=ignore-all
+}
+if [ "$M32" = 1 ]; then # SNAPCC alone is not enough: on macOS it holds the link flag
+  ardalign_build x86 gcc -m32 -malign-double -O1 -no-pie
+  "$W/ardalign_x86" > "$W/ardalign.log" || { cat "$W/ardalign.log"; exit 1; }
+  tail -n 1 "$W/ardalign.log"
+else
+  echo "selftest: no gcc -m32, ardalign_test skipped (its parse keeps 32-bit pointers)"
+fi
+if arm_ok "ardalign_test (ARM)"; then
+  ardalign_build arm arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mthumb -static
+  qemu-arm "$W/ardalign_arm" > "$W/ardalign_arm.log" || { cat "$W/ardalign_arm.log"; exit 1; }
+  tail -n 1 "$W/ardalign_arm.log"
+  qemu-arm "$W/ardalign_arm" --raw > "$W/ardalign_raw.log" 2>&1 && ar=0 || ar=$?
+  if [ "$ar" -le 128 ]; then
+    echo "ardalign_test (ARM): ardalign=0 parsed the shifted table without the fault (exit $ar)" >&2
+    cat "$W/ardalign_raw.log"; exit 1
+  fi
+  echo "ardalign_test (ARM): ardalign=0 takes the fault, as on the Vita"
+fi
+# 2026-12-11 (docs/disc-support.md): host/port/lang.c's loader of the disc's own data on a made-up disc (its retargeted
+# slot case needs 32-bit pointers: gcc -m32 when it links), and host/port/ovl.c's native overlay C by the code hash
+DISCCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu99 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${DISCCC[@]}" -DKH1_DISCMAP -I"$ROOT/tests/host/discload" -o "$W/discload_test" "$ROOT/tests/host/discload_test.c" \
+  "$ROOT/host/port/lang.c" "$ROOT/host/port/ovl.c" ${LDIGN[@]+"${LDIGN[@]}"}
+"$W/discload_test" > "$W/discload.log" || { cat "$W/discload.log"; exit 1; }
+tail -n 1 "$W/discload.log"
+gcc "${DISCCC[@]}" -o "$W/ovlcode_test" "$ROOT/tests/host/ovlcode_test.c" "$ROOT/host/port/ovl.c" \
+  ${LDIGN[@]+"${LDIGN[@]}"}
+"$W/ovlcode_test" > "$W/ovlcode.log" || { cat "$W/ovlcode.log"; exit 1; }
+tail -n 1 "$W/ovlcode.log"
 # #339 (#332, host/port/sceneskip.c's vm_lib_fix / lib_call): the script library's entry 763.  Opcode 24 replaced by
 # the constructor, 5 / 762 to the game's dispatcher, 763 to func_001dca88, 900 / -1 logged with the VM stopped (bit 8)
 # and 4.  Built as snapchunk_test is (32-bit when gcc -m32 links, else natively), with sceneskip.c alone; then against
@@ -445,6 +492,25 @@ sed 's/^        } else if (!live) {$/        } else if (1) {/' "$ROOT/host/port/
 gcc "${SKIPGUARDCC[@]}" -o "$W/scenepause_mut" "$ROOT/tests/host/scenepause_test.c" "$W/sceneskip_spmut.c"
 if "$W/scenepause_mut" > "$W/scenepause_mut.log" 2>&1; then echo "scenepause_test: mutant live-START-skips not caught" >&2; exit 1; fi
 echo "scenepause_test: the mutant caught (a live START skipping at once)"
+
+# The skip run's effect fast-forward (host/ovr/pppstep.c, config pppffwd= / pppffwdchk=, docs/ppp-heap.md "Skip runs
+# filled the heap"; 0.0.68's crash in Disney Castle's hangar): with pppffwdchk=1 a fast-forwarded effect's checks run
+# in full, so its instances age and end as with pppffwd=0, while its later steps are still left out; with the
+# time-only checks they pile up.  pppstep.c alone with stand-ins for the stepper and one effect; then against a copy
+# whose checks ignore pppffwdchk, which must fail it.  ppp.c must keep pppffwdchk=1 the default.
+grep -q '^int kh1_ppp_ffwd_chk=1;' "$ROOT/host/port/ppp.c" ||
+  { echo "pppffwd_test: FAIL pppffwdchk=1 is not ppp.c's default" >&2; exit 1; }
+PPPFFWDCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include"
+  -I"$ROOT/host/ovr")
+gcc "${PPPFFWDCC[@]}" -o "$W/pppffwd_test" "$ROOT/tests/host/pppffwd_test.c" "$ROOT/host/ovr/pppstep.c"
+"$W/pppffwd_test" > "$W/pppffwd.log" || { cat "$W/pppffwd.log"; exit 1; }
+tail -n 2 "$W/pppffwd.log"
+sed 's/!kh1_ppp_ffwd_chk && //' "$ROOT/host/ovr/pppstep.c" > "$W/pppstep_mut.c"
+[ "$(diff "$ROOT/host/ovr/pppstep.c" "$W/pppstep_mut.c" | grep -c '^>')" = 1 ] ||
+  { echo "selftest: pppffwd mutant no longer applies to host/ovr/pppstep.c" >&2; exit 1; }
+gcc "${PPPFFWDCC[@]}" -o "$W/pppffwd_mut" "$ROOT/tests/host/pppffwd_test.c" "$W/pppstep_mut.c"
+if "$W/pppffwd_mut" > "$W/pppffwd_mut.log" 2>&1; then echo "pppffwd_test: mutant time-only checks not caught" >&2; exit 1; fi
+echo "pppffwd_test: the mutant caught (the checks cut to their time)"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the
@@ -759,6 +825,24 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   later "$W/gsfast_id.log" "$W/gsfast_test" id
   # 2026-11-16 (road step 11, gsmem.c srcsig): a memo-hashed signature's waiting blocks stored, not left as frame-copy notes
   later "$W/gsfast_sig.log" "$W/gsfast_test" sig
+  # 2026-12-11 (gsmem.c sigct32): a copy of gsmem.c whose sig_flush stores the CT32 bindings' blocks too must fail it
+  sed 's/if (kh1_gsmem_sigct32 \&\& sbd\[sb_of\[k\] - 1u\].psm == KH1_PSMCT32) {/if (kh1_gsmem_sigct32 \&\& sbd[sb_of[k] - 1u].psm == 99) {/' \
+    "$ROOT/host/null/gsmem.c" > "$W/gsmem_sigmut.c"
+  [ "$(diff "$ROOT/host/null/gsmem.c" "$W/gsmem_sigmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: sigct32 mutant no longer applies to host/null/gsmem.c" >&2; exit 1; }
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/null" \
+      -o "$W/gsfast_sigmut" "$ROOT/tests/host/gsfast_test.c" "$W/gsmem_sigmut.c"
+  if "$W/gsfast_sigmut" sig > "$W/gsfast_sigmut.log"; then echo "gsfast_test: sigct32 mutant not caught" >&2; exit 1; fi
+  echo "gsfast_test: the sigct32 mutant caught"
+  # natrec-8 (gsmem.c sigany): a copy whose sig_flush stores the other PSMs' bindings' blocks too must fail it
+  sed 's/} else if (kh1_gsmem_sigany \&\& psm != KH1_PSMCT32) {/} else if (kh1_gsmem_sigany \&\& psm == 99) {/' \
+    "$ROOT/host/null/gsmem.c" > "$W/gsmem_sigamut.c"
+  [ "$(diff "$ROOT/host/null/gsmem.c" "$W/gsmem_sigamut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: sigany mutant no longer applies to host/null/gsmem.c" >&2; exit 1; }
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/null" \
+      -o "$W/gsfast_sigamut" "$ROOT/tests/host/gsfast_test.c" "$W/gsmem_sigamut.c"
+  if "$W/gsfast_sigamut" sig > "$W/gsfast_sigamut.log"; then echo "gsfast_test: sigany mutant not caught" >&2; exit 1; fi
+  echo "gsfast_test: the sigany mutant caught"
   # the 2D canvas map and the full-screen rules (host/port/canvas.c, session 93)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/canvas_test" \
       "$ROOT/tests/host/canvas_test.c" "$ROOT/host/port/canvas.c" "$ROOT/host/port/view.c"
