@@ -14,15 +14,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "issue": 362,
       "branch": "fix/362-natfar-leave-the-gs-model-s-st-as-the",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-362",
-      "started_at": "2026-12-11T15:54:08Z",
+      "started_at": "2026-12-14T13:00:00Z",
       "last_commit_at": null,
       "files": [
         "host/port/natmap.c",
         "host/null/gsregs.c",
-        "tests/host/natmap_test.c"
+        "tests/host/natmap_test.c",
+        "host/port/vu1.c"
       ],
-      "agent": "a7d0e542704584543",
-      "reported": true
+      "agent": "abde3b4acbdf4e4f1",
+      "reported": false
     },
     {
       "issue": 327,
@@ -817,6 +818,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "commit": "2dea3673",
       "pr": 375,
       "merged_at": "2026-12-01T23:17:09Z"
+    },
+    {
+      "branch": "feat/autopilot-phase7-batches85-87",
+      "commit": "72b47c24",
+      "pr": 396,
+      "merged_at": "2026-12-14T12:30:48Z"
     }
   ]
 }
@@ -1061,3 +1068,4 @@ continue.
 - 2026-12-12T06:40Z vita 7+8: batch 87 PASS (judged): 10 routes rc=0; only dj gpu.gsreads +28.8% (1.573 -> 2.027), the timing-dependent counter (1.49-2.10 across unchanged runs; nothing in the batch runs by default). Merged 599a9d12, closed #345 #294, baseline = batch-87. Pool: none working; #296 #327 #362 held for the owner, hw plan 0.8.299 waiting
 - 2026-12-12T08:39Z vita 7+8: loop paused: no worker running, nothing pickable; waiting for the owner on #296 (batch without the keys_gs.c comment?), #327 attempt 2 (batch?), #362 (vu1.c patch), dj gpu.gsreads ignore, hw plan 0.8.299 (runtime/hw-0.8.299, script fe7dd0ed4253). Resume with the /loop command after answering
 - 2026-12-14T12:10Z vita 7+8: owner-asked console session on develop 1e666b2e (0.8.300, main merged in): 10/10 rc=0; #391 hangar skip no crash (ppp heap 88 KiB); #345 gain, #317 #318 #321 no gain. Results docs/hardware-0.8.300.md; release PR to main
+- 2026-12-14T13:00Z vita 7+8: PR #396 merged (published recorded). Owner settled the held issues: #327 "Merge it as it is", #296 "Merge without the comment" (gating both now), #362 "Allow vu1.c edits" (Files widened, patch applied 3afb5f82, worker resumed to build and test), dj gpu.gsreads stays judged ("No, keep judging it")
