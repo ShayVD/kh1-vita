@@ -476,17 +476,17 @@ static void far_back_test(void) {
     far_off = 0;
     printf("natmap_test: natfarback: blocks walked %u, vertices tested %u\n", kh1_natfar_back_n, m23_back_v);
 }
-/* #399 (natmapc5back, natmap.c): a made-up P2 cell whose one batch the planes cut, none of it past the far plane
- * (natmapc5's): drawn whole when the walk would draw it natively; when the walk would give it to the program (vu1.c
- * kh1_vu1_map23_back, made up here) the cell is not drawn whole by its box and the batch is walked by C4, as with
- * natmapc5=0; natmapc5=2 and natmapc5back=0 draw it whole as before */
+/* #399 (natmapc5back, natmap.c; a check mode, off by default): a made-up P2 cell whose one batch the planes cut, none
+ * of it past the far plane (natmapc5's): drawn whole by default; with natmapc5back=1 or natmapc5=2, when the walk
+ * would give it to the program (vu1.c kh1_vu1_map23_back, made up here), the cell is not drawn whole by its box and
+ * the batch is walked by C4, as with natmapc5=0; drawn whole again when the walk would draw it natively */
 static u32 cb_w[128] __attribute__((aligned(16)));
 static void c5_back_test(void) {
     u32 q, cl, wl, nb, nd, pass, gen = 70000, w0, c0, b0, n0[2], k0;
     int r, ok[4], was_map = kh1_natmap, was_c4 = kh1_natmap_c4, was_c5 = kh1_natmap_c5;
     void (*was_walk)(void *, const u32 *, u32, u32) = kh1_natmap_walk_words;
-    static const char *what[4] = { "the walk's own: drawn whole", "the program's: walked by C4", "natmapc5=2: drawn whole",
-                                   "natmapc5back=0: drawn whole" };
+    static const char *what[4] = { "off (the default): the program's drawn whole", "natmapc5back=1: the program's walked by C4",
+                                   "natmapc5=2: the program's walked by C4", "natmapc5back=1: the walk's own drawn whole" };
     kh1_natmap = 3;
     kh1_natmap_c4 = 1;
     kh1_natmap_walk_words = c4_walk;
@@ -495,12 +495,9 @@ static void c5_back_test(void) {
     q = fk_block(cb_w, 0);
     kh1_natvb_done = kh1_natvb_seq;
     for (pass = 0; pass < 4; pass++) {
-        m23_back_c5 = pass != 0;
-        if (pass == 2) kh1_natmap_c5 = 2;
-        if (pass == 3) {
-            kh1_natmap_c5 = 1;
-            kh1_natmap_c5back = 0;
-        }
+        m23_back_c5 = pass != 3;
+        kh1_natmap_c5back = pass == 1 || pass == 3;
+        kh1_natmap_c5 = pass == 2 ? 2 : 1;
         w0 = kh1_natmap_c4_walked;
         c0 = kh1_natmap_c5_cells;
         b0 = kh1_natmap_c5_batches;
@@ -510,7 +507,7 @@ static void c5_back_test(void) {
         kh1_natmap23_flush();
         r = kh1_natmap23_cell(cb_w, q, 1, gen, 1, 0, cb_direct, cb_p1, &cl, &wl, &nb, &nd);
         kh1_natmap23_flush();
-        if (pass == 1)
+        if (pass == 1 || pass == 2)
             ok[pass] = r && kh1_natmap_c4_walked == w0 + 1 && c4_count > k0 && kh1_natmap_c5_cells == c0 &&
                        kh1_natmap_c5_batches == b0 && kh1_natmap_c5back_n[0] == n0[0] + 1 && kh1_natmap_c5back_n[1] == n0[1] + 1;
         else
@@ -520,7 +517,7 @@ static void c5_back_test(void) {
               kh1_natmap_c4_walked - w0, kh1_natmap_c5_cells - c0, kh1_natmap_c5_batches - b0,
               kh1_natmap_c5back_n[0] - n0[0], kh1_natmap_c5back_n[1] - n0[1]);
     }
-    kh1_natmap_c5back = 1;
+    kh1_natmap_c5back = 0;
     m23_back_c5 = 0;
     m23_far_mock = 0;
     m23_wmax = 1e30f;
@@ -1030,15 +1027,12 @@ static void shadow_check(const u8 *d, u32 len) {
                            "a plane whole by their box, %u batches by their own test\n", cells5, m23_nseen - s_before,
                            kh1_natmap_c5_cells - c5c0, kh1_natmap_c5_batches - c5b0);
                     { /* #399 (natmapc5back=1): the same cells, every cut batch one the walk would give to the program:
-                       * each walked by C4 in its place, as with natmapc5=0, no cell whole by its box; natmapc5=2 and
-                       * natmapc5back=0 draw them whole again */
+                       * each walked by C4 in its place, as with natmapc5=0, no cell whole by its box; natmapc5=2 the
+                       * same; natmapc5back=0 (the default) draws them whole */
                         u32 pass, w0, s0, n0[2], c0, b0, wk[3], st[3], cw[3], bk[3][2];
                         for (pass = 0; pass < 3; pass++) {
-                            if (pass == 1) kh1_natmap_c5 = 2;
-                            if (pass == 2) {
-                                kh1_natmap_c5 = 1;
-                                kh1_natmap_c5back = 0;
-                            }
+                            kh1_natmap_c5back = pass == 0;
+                            kh1_natmap_c5 = pass == 1 ? 2 : 1;
                             m23_back_c5 = 1;
                             w0 = kh1_natmap_c4_walked;
                             s0 = m23_nseen;
@@ -1063,15 +1057,16 @@ static void shadow_check(const u8 *d, u32 len) {
                             bk[pass][1] = kh1_natmap_c5back_n[1] - n0[1];
                         }
                         m23_back_c5 = 0;
-                        kh1_natmap_c5back = 1;
-                        CHECK(wk[0] == c4_cut_all && st[0] == c4_stubs_all && bk[0][0] == c4_cut_all && bk[0][1] > 0 &&
+                        kh1_natmap_c5back = 0;
+                        kh1_natmap_c5 = 1;
+                        CHECK(wk[1] == c4_cut_all && st[1] == c4_stubs_all && bk[1][0] == c4_cut_all &&
+                                  wk[0] == c4_cut_all && st[0] == c4_stubs_all && bk[0][0] == c4_cut_all && bk[0][1] > 0 &&
                                   c4_cut_all > 0,
-                              "natmapc5back: %u cut batches walked (%u for it, %u cells), %u stubs; C4's %u and %u", wk[0],
+                              "natmapc5back=1: %u cut batches walked (%u for it, %u cells), %u stubs; C4's %u and %u", wk[0],
                               bk[0][0], bk[0][1], st[0], c4_cut_all, c4_stubs_all);
-                        CHECK(!wk[1] && !wk[2] && st[1] == stubs_want && st[2] == stubs_want && !bk[1][0] && !bk[2][0] &&
-                                  cw[1] == cw[2] && cw[1] > 0,
-                              "natmapc5back: natmapc5=2 and natmapc5back=0 draw them whole (%u / %u walked, %u / %u stubs of "
-                              "%u, %u / %u whole)", wk[1], wk[2], st[1], st[2], stubs_want, cw[1], cw[2]);
+                        CHECK(!wk[2] && st[2] == stubs_want && !bk[2][0] && cw[2] > 0,
+                              "natmapc5back=0: drawn whole (%u walked, %u stubs of %u, %u whole)", wk[2], st[2], stubs_want,
+                              cw[2]);
                         printf("natmap_test: natmapc5back: %u cut batches given to C4 in %u cells, as natmapc5=0 walks them\n",
                                bk[0][0], bk[0][1]);
                     }

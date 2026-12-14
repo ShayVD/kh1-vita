@@ -1252,16 +1252,19 @@ static int m23_ng; /* a cell went to natgrid since the last one drawn here: its 
 int kh1_natmap_c4 = 1; /* (config natmapc4; 2026-11-15: on by default, 0 a cut cell walked whole) */
 int kh1_natmap_c5 = 1; /* (config natmapc5, host KH1_HOST_NATMAPC5; 2026-11-18: on by default, 0 every cut batch to C4) */
 u32 kh1_natmap_c5_cells, kh1_natmap_c5_batches;
-/* #399 (natmapc5back; 1 the default, 0 as before; host KH1_HOST_NATMAPC5BACK, the Vita's config natmapc5=2: natmapc5
- * with natmapc5back 0): a cut P2 / P3 batch that C5 would draw whole but that the walk (C4, natmapc5=0) would give to
- * the program (vu1_draw.h nd_23_build: a vertex behind the eye, w <= 0, or a screen w <= 0 short of the near plane) goes
- * to C4 instead, and a cell with such a batch is not drawn whole by its box.  The program draws it through the GS path,
- * which leaves its last vertex's ST in the GS model's registers, so the registers digest of natmapc5=1 parted from
- * natmapc5=0's, as #362 found for natfar (natfarback).  The test is vu1.c kh1_vu1_map23_back on the batch's room
- * vertices (weak: without it, or without a batch's vertices, as before) */
+/* #399 (natmapc5back; a check mode, 0 the default; 1 on: host KH1_HOST_NATMAPC5BACK=1, the Vita's config natmapc5=2,
+ * natmapc5 with it on): a cut P2 / P3 batch that C5 would draw whole but that the walk (C4, natmapc5=0) would give to
+ * the program (vu1_draw.h nd_23_build with natp23eye=0: a vertex behind the eye, w <= 0, or a screen w <= 0 short of
+ * the near plane) goes to C4 instead, and a cell with such a batch is not drawn whole by its box.  The program draws it
+ * through the GS path, which leaves its last vertex's ST in the GS model's registers: the registers digest of
+ * natmapc5=1 parts from natmapc5=0's (tt, 7,000 frames: 282 frames from 5,711), as #362 found for natfar
+ * (natfarback).  With it on the two are identical; but on tt it is 4,624 of the 4,631 batches C5 draws whole, so on it
+ * would send nearly all of C5's work back to the GS path (road-to-30 row 6: C5 keeps P2 / P3 behind the eye native):
+ * off by default, on for a digest pair.  The test is vu1.c kh1_vu1_map23_back on the batch's room vertices (weak:
+ * without it, or without a batch's vertices, as before) */
 #pragma weak kh1_vu1_map23_back
 int kh1_vu1_map23_back(const void *verts, u32 n);
-int kh1_natmap_c5back = 1;
+int kh1_natmap_c5back = 0;
 u32 kh1_natmap_c5back_n[2]; /* [0] cut batches given to C4 for it, [1] cells not drawn whole by their box for it */
 u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked;
 void (*kh1_natmap_walk_words)(void *ctx, const u32 *w, u32 n, u32 clwl);
@@ -1584,7 +1587,7 @@ static void c5back_report(void) {
            "whole by their box for one %u\n", kh1_natmap_c5back, kh1_natmap_c5back_n[0], kh1_natmap_c5back_n[1]);
 }
 #endif
-/* #399 (natmapc5back) the switch in force: natmapc5=2 is natmapc5 with it off */
+/* #399 (natmapc5back) the switch in force: natmapc5=2 is natmapc5 with it on */
 static int c5back_on(void) {
 #ifndef KH1_VITA
     static int done;
@@ -1597,7 +1600,7 @@ static int c5back_on(void) {
         if (kh1_host_frame) atexit(c5back_report); /* (not natmap_test's: its last line PASS) */
     }
 #endif
-    return kh1_natmap_c5back && kh1_natmap_c5 != 2 && kh1_vu1_map23_back;
+    return (kh1_natmap_c5back || kh1_natmap_c5 == 2) && kh1_vu1_map23_back;
 }
 /* 1 when stub s is a batch the planes cut that the walk would give to the program */
 static int c5_back_b(u32 s) {
