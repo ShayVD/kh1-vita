@@ -2748,14 +2748,14 @@ int kh1_vu1_map23_far_ok_xyz(const f32 *box, const f32 *xyz, u32 n) {
  * 0, or the screen w <= 0, without the -z flag natp23clip clips at), past the far plane with natp23far off, any vertex
  * outside with natp23clip off or more vertices than its clipper holds.  The matrix and row as map23_pts_in reads them
  * (C2's when the chain's state is the game's).  Not modelled: z23_clip out of room (a clipped polygon too big) */
-int kh1_vu1_map23_back_xyz(const f32 *xyz, u32 n) {
+static int m23_back(const f32 *p, u32 step, u32 n) { /* (p: the first x; step: floats from one vertex to the next) */
     f32 cm[4][4], sw[4];
     u32 j;
     int far_seen = 0, nf;
     if (c2_use(grid_rdy)) nd3_box_mat_of(cm, sw, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])c2_w);
     else nd3_box_mat(cm, sw);
-    for (j = 0; j < n; j++) {
-        f32 x = xyz[3 * j], y = xyz[3 * j + 1], z = xyz[3 * j + 2], cx, cy, cz, cw, ws;
+    for (j = 0; j < n; j++, p += step) {
+        f32 x = p[0], y = p[1], z = p[2], cx, cy, cz, cw, ws;
         cx = ((cm[0][0] * x + cm[1][0] * y) + cm[2][0] * z) + cm[3][0];
         cy = ((cm[0][1] * x + cm[1][1] * y) + cm[2][1] * z) + cm[3][1];
         cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
@@ -2768,6 +2768,12 @@ int kh1_vu1_map23_back_xyz(const f32 *xyz, u32 n) {
             return 1;
     }
     return 0;
+}
+int kh1_vu1_map23_back_xyz(const f32 *xyz, u32 n) { return m23_back(xyz, 3, n); }
+/* #399 (natmapc5back, natmap.c): the same test on n of the room's vertices (KH1GpuVert, as map23_pts_in reads them):
+ * a cut batch natmapc5 would draw whole that the walk (C4) would give to the program */
+int kh1_vu1_map23_back(const void *verts, u32 n) {
+    return m23_back(&((const KH1GpuVert *)verts)->x, (u32)(sizeof(KH1GpuVert) / sizeof(f32)), n);
 }
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
     u32 (*ob)[4], i, seq = 0, p3 = grid_rdy == 2;
