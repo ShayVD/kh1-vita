@@ -686,29 +686,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 89,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-89.log",
-    "started_at": "2026-12-14T18:30:00Z"
-  },
-  "batch": {
-    "n": 89,
-    "lane": 7,
-    "branch": "batch/89",
-    "base": "1ef59384c8397db218cf592a03050e3446198252",
-    "issues": [
-      343,
-      401
-    ],
-    "merges": [
-      "8659aafdd5b1baea402ecb8871e41db58ee44b1d",
-      "aab9e11af5356f023330196e9cbce4c9a264143a"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -777,10 +756,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-88",
-        "commit": "d99ddb5709788204c9e880a37af823c6ce6b3a28"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-89",
+        "commit": "65ffb0965aaff0d426538c61ca94ef63bede735e"
       },
-      "last_good": "d99ddb5709788204c9e880a37af823c6ce6b3a28"
+      "last_good": "65ffb0965aaff0d426538c61ca94ef63bede735e"
     }
   },
   "lanes": [
@@ -1062,3 +1041,4 @@ continue.
 - 2026-12-14T16:47Z vita 7+8: #341 out of scope (not counted): every absolute 6c unpack is read by the next set-up run before another lands (0 covered of 298,691); closed not planned, branch kept with the doc finding. Filed #402 (native Gummi set-up run) and #403 (host gummi route needs KH1_HOST_TRICTX=0 since 5d5702da). Dispatched #343 (renderer B island programs). One worker: another session's container ~80% CPU
 - 2026-12-14T18:02Z vita 7+8: #343 done doc-only (the 1,357 runs are chain 1 leaving the VU at P12; they stay until natobj draws P12), gate PASS into new batch/89 (lane 7). Filed #404 (natobj12). Dispatched #401 (source-keyed lookups). One worker: another session's container ~60% CPU
 - 2026-12-14T18:35Z vita 7+8: #401 incomplete only for two patches outside Files (lkop key in keys_gs.c, KH1_HOST_LKOP in host/null/main.c): Files widened, patches applied (204c282f), gate PASS into batch/89 (#343 #401), testing (make deps then batch-run). Relinks fail until a new full build (MAIN's vitaGL no longer the batch's). Dispatched #403 (host gummi route after trictx) beside the batch job
+- 2026-12-14T19:05Z vita 7+8: batch 89 PASS (10 routes rc=0, perf PASS). Merged 65ffb096, closed #343 #401, baseline = batch-89, artifact 65ffb096.vpk (relinks work again). Investigating: lkop=1 tt and dj on 65ffb096 (#401's step 1), to size the lookup move before filing its steps. #403 working
