@@ -11,20 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 356,
-      "branch": "perf/356-gs-worker-let-native-payload-ops-join",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-356",
-      "started_at": "2026-12-14T20:10:00Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/gs-frame-op.md"
-      ],
-      "agent": "a276e8bd3bf89496e",
-      "reported": true
-    },
-    {
       "issue": 399,
       "branch": "fix/399-check-natmapc5-for-362-s-st-divergence",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-399",
@@ -713,8 +699,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 91,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-91.log",
+    "started_at": "2026-12-14T21:50:00Z"
+  },
+  "batch": {
+    "n": 91,
+    "lane": 7,
+    "branch": "batch/91",
+    "base": "e679a1883b86ef1786b5cf5eec81b0dc46901674",
+    "issues": [
+      356
+    ],
+    "merges": [
+      "0b7689d294e1f3f872c78f9eab6dd2e7ef124c5f"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1074,3 +1079,4 @@ continue.
 - 2026-12-14T21:02Z vita 7+8: batch 90 PASS (judged): 10 routes rc=0; gummi scene moved on purpose (reaches the flight again: draws 67 -> 270.8); repeat run on the same VPK identical but gs.stores +0.03%; vs batch 83's flight nothing worse (dma.gif.sends -77.9%, gs.snap.pages -63.9%). Merged 5d0b8750, closed #403, baseline = batch-90. Dispatched #407 (p1) beside #356: other container down to ~23%
 - 2026-12-14T21:30Z vita 7+8: #356 done (natgsdirect=2: renderer B's texture send rides in w_native_dir's payload records; Vita3K tt w_native_dir 2,603 -> 863 ops/window; pictures 4/4, host digests/subhash/pictures identical), gating; console A/B at the horizon (natrb-5 publish) needs the owner's hardware yes. Filed #409 (w_bdraw fold), #410 (hold= writes the capture request). #407 incomplete: game half on its branch (route need lists, e1a2ddc8, unmerged); runner half is a kit patch filed as ShayVD/encore#159; #407 labelled blocked
 - 2026-12-14T21:42Z vita 7+8: dispatched #399 (natmapc5 ST divergence) and #410 (hold= capture request); other container idle; #356 gating
+- 2026-12-14T21:52Z vita 7+8: #356 gate PASS into batch/91, testing; #399 #410 working
