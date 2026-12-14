@@ -1429,7 +1429,9 @@ static void w_objtex_in(const u32 *a, const u32 *d, u32 n) {
 }
 /* the walk's side: tags (their addresses and ids) are a send from D_00573E40 on the GIF channel.  1 when the chain
  * has the shape above and went as one op */
-static u32 ot_w[(11 + KH1_OT_IMG * 7) * 4], ot_wn; /* (ot_build's op: its words, its qwords) */
+/* (ot_build's op: its words, its qwords; ot_hw's first qword is room for the header of natgsdirect=2's texture
+ * record, kh1_dma_ot_take, so the record goes on the queue with no copy) */
+static u32 ot_hw[(12 + KH1_OT_IMG * 7) * 4], *const ot_w = ot_hw + 4, ot_wn;
 static int ot_build(u32 (*tags)[2], u32 ntags, KH1DmaWhere where) {
     u32 *w = ot_w;
     const u32 *t, *q, *st;
@@ -1721,16 +1723,37 @@ static u32 rbw_t0(void) {
     if ((rbw_smp = rbw_smp * 1664525u + 1013904223u) >> 29) return 0;
     return kh1_vu1_clock() | 1u;
 }
+/* #356 (natgsdirect=2): a record whose first word is 0 (a payload's reference never is) is renderer B's texture send
+ * folded into the payload ops' stream (kh1_dma_ot_take): {0, nq, the sender, the PATH1 marks held before it}, then
+ * nq qwords of ot_build's words.  The worker runs it as the send's own ops ran: the marks, w_send, w_objtex */
 static void w_native_dir(const u32 *a, const u32 *d, u32 n) {
     (void)a;
-    for (; n >= 2; n -= 2, d += 8) {
+    while (n >= 1) {
         const u32 *p = (const u32 *)(unsigned long)d[0];
-        u32 t0 = rbw_t0(), k = (p[0] & 0xFF) == KH1_NAT_LITP_PROG || (p[0] & 0xFF) == KH1_NAT_LIT_PROG ? 0 : 1;
+        u32 t0, k;
+        if (!d[0]) { /* (a texture record) */
+            u32 nq = d[1], ta[2];
+            if (n < 1 + nq) return;
+            if (d[3] == 1) kh1_gs_path1();
+            else if (d[3]) kh1_gs_path1_n(d[3]);
+            w_send(0, 0, 0);
+            ta[0] = d[2];
+            ta[1] = 0;
+            w_objtex(ta, d + 4, nq);
+            n -= 1 + nq;
+            d += (1 + nq) * 4;
+            continue;
+        }
+        if (n < 2) return;
+        t0 = rbw_t0();
+        k = (p[0] & 0xFF) == KH1_NAT_LITP_PROG || (p[0] & 0xFF) == KH1_NAT_LIT_PROG ? 0 : 1;
         if (d[3] == 1) kh1_gs_path1();
         else if (d[3]) kh1_gs_path1_n(d[3]);
         nat_one(p, d[1], d[2], d + 4);
         kh1_dma_rbw_n[k]++;
         if (t0) kh1_dma_rbw_us[k] += (kh1_vu1_clock() - t0) * 8;
+        n -= 2;
+        d += 8;
     }
 }
 /* 0.0.17 (natp13w=1): a P13 run's payload parsed here from the VU qwords the game thread copied after its room
@@ -2667,16 +2690,23 @@ static void ng_sync(void) { kh1_gsq_sync(); } /* (natgrid.c's reset: no op still
 int kh1_dma_natmapop = 1;
 static void nmo_flush(void);
 static u32 *nmo_room(u32 nq);
-/* 2026-11-25 (#324, docs/gs-frame-op.md "The native ops' GS side"; config natgsdirect=, host KH1_HOST_NATGSDIRECT; 1 the
- * default): a PATH1 mark (a VU1 program start on VIF1: gsregs.c kh1_gs_path1) was a GS queue op of its own, 18,000-32,000
+/* 2026-11-25 (#324, docs/gs-frame-op.md "The native ops' GS side"; config natgsdirect=, host KH1_HOST_NATGSDIRECT; 1 and
+ * up): a PATH1 mark (a VU1 program start on VIF1: gsregs.c kh1_gs_path1) was a GS queue op of its own, 18,000-32,000
  * a 2 s window on the console (0.8.287), each its own dispatch on the GS worker, for a counter and a GS memory target
  * mark.  Only their place among the other ops matters (docs/dma-vif-native.md "The hunt"), so the marks are held here
  * as a count (pm_n) and handed over with the op that comes next: inside a natdirect payload's op (its reference's word
  * 3, w_native_dir), inside a held map chain's op (a {2, n} record, w_nmap), or, before any other op, as one w_path1 /
  * w_path1n (kh1_gsq_pend).  The worker makes the same calls in the same order (n marks with nothing between are
- * kh1_gs_path1_n's), so the GS model, its digests and the pictures are the same.  0: every mark its own op */
-int kh1_dma_natgsdirect = 1;
+ * kh1_gs_path1_n's), so the GS model, its digests and the pictures are the same.  0: every mark its own op.
+ * 2026-12-14 (#356; 2 the default, 1 the marks alone as above): renderer B's texture send (kh1_dma_ot_take, rbtex)
+ * goes on the queue as a record of the payload ops' own (w_native_dir: {0, nq, sender, marks} and ot_build's words),
+ * not as its w_send and w_objtex ops followed by a publish, so the part's payload op that follows joins it, and the
+ * next part's joins that: one w_native_dir op for a run of parts.  The worker makes the same calls in the same order
+ * (the marks, w_send, w_objtex, the marks, the payload).  The send's publish (gs_send_done's) is left to the next
+ * put or publish: only when the worker sees the ops moves (docs/native-rb.md natrb-5 measured what that can do) */
+int kh1_dma_natgsdirect = 2;
 u32 kh1_dma_ngd_n[4]; /* marks held; of them handed over in a payload's op, in a map chain's op; ops of marks alone */
+u32 kh1_dma_ngd_fold; /* (#356: texture sends put as a payload-op record) */
 static u32 pm_n;
 #ifdef KH1_HOST
 int atexit(void (*)(void));
@@ -2741,8 +2771,8 @@ static void nr_report(void) { /* (natrec, gsregs_nmap.h) */
 }
 static void ngd_report(void) {
     printf("kh1-host: natgsdirect=%d: %u PATH1 marks held, %u of them handed over in a payload's op, %u in a map chain's; "
-           "%u ops of marks alone\n", kh1_dma_natgsdirect, kh1_dma_ngd_n[0], kh1_dma_ngd_n[1], kh1_dma_ngd_n[2],
-           kh1_dma_ngd_n[3]);
+           "%u ops of marks alone; %u renderer B texture sends folded into the payload ops\n", kh1_dma_natgsdirect,
+           kh1_dma_ngd_n[0], kh1_dma_ngd_n[1], kh1_dma_ngd_n[2], kh1_dma_ngd_n[3], kh1_dma_ngd_fold);
 }
 #endif
 static int ngd_on(void) {
@@ -4594,6 +4624,21 @@ int kh1_dma_ot_take(u32 chcr, u32 tadr, KH1DmaWhere where) {
         rbo_seq = block_seq++;
         rbo_marks = 0;
         kh1_gsq_pend = rbo_flush;
+        if (kh1_dma_after_send) kh1_dma_after_send(tadr);
+        return 1;
+    }
+    /* (#356, natgsdirect=2: a record of w_native_dir's, the marks held before it in its header, no publish; see
+     * kh1_dma_natgsdirect) */
+    if (ngd_on() && kh1_dma_natgsdirect >= 2 && kh1_dma_natdirect) {
+        u32 *h = ot_hw, m = pm_take();
+        h[0] = 0;
+        h[1] = ot_wn;
+        h[2] = kh1_dma_sender;
+        h[3] = m;
+        block_seq++; /* (as ot_put's a[1]) */
+        kh1_dma_ngd_n[1] += m;
+        kh1_dma_ngd_fold++;
+        kh1_gsq_put(w_native_dir, 0, 0, h, 1 + ot_wn);
         if (kh1_dma_after_send) kh1_dma_after_send(tadr);
         return 1;
     }
