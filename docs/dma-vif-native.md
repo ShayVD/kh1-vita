@@ -1119,6 +1119,44 @@ Not run: the GXM stand-in's pictures (hours under qemu). The digests (the GS mod
 frame) are the picture check here; natobj's payloads are the same parts with the same keys on both sides. The console pair (di3 / tt, bowe=3 against bowe=2) is the check of the speed: the `bowe=`
 line's "programs run" should read ~0 a window where 0.8.282 read 1,910.
 
+**The island's 1,357 programs run, measured (#343, 2026-12-14): P12, the lit program; they stay.** The same ARM host
+route as above (`di_jump.txt`, 7,000 frames, bowe=3), with a temporary count at bo_send's not-learnt path of the chain's
+b_prog index, the program micro memory holds (tr_find's number) and the VU's pc after the run, and the same at natobj's
+`VU not at P18's entry` refusals:
+
+| program chain (b_prog index) | runs | the VU after the run | learnt |
+|---|---|---|---|
+| 0 | 1 | P11, pc 7 (its entry) | yes, owed from then on |
+| 2 | 1 | P13, pc 6 | yes |
+| 4 | 1 | P10, pc 6 | yes |
+| 16 | 1 | P18, pc 7 | yes |
+| 1 (x48 bit 0, the lit form) | **1,353** | **P12, pc 7 (P12's entry)** | no: bd_prog accepts only 18 / 11 / 15 / 10 / 13, so `kh1_vu1_obj_prog` is -1 and the chain is tried again at every send |
+
+natobj's 1,353 refusals are the same parts: each was noted as a P11 part (`e->prog` 11), and at its draw the VU is at
+P12, so `no_draw` takes `num = -11` and refuses it (`VU not at P18's entry`), and its mesh chain is walked (natone's
+`sent per packet: 1353`). One program run per refused part, so the count matches the 1,353 sends back exactly; the other
+4 runs are the four chains' learning runs.
+
+**Why they stay.** P12 is renderer B's *lit* rigid program (docs/native-plan-stages-0-5.md stage 2: P18 plus three
+parallel lights over the vertices' normals), chosen when the game writes the part's light block (`D_00272DA4`) instead of
+its colour. natobj cannot take these parts by any switch inside this issue's reach:
+- **The entry check** cannot let P12 in: natobj's mesh carries no normals (every natobj vertex has a zero normal, which is
+  what natobjpack relies on) and its payload's light rows are zero, so a P12 part drawn by natobj would lose its lighting.
+  Drawing it as P11 (the noted program) would do the same.
+- **Owing chain 1** would save nothing: its parts' mesh chains are walked, and bowe=2 / 3 replays an owed header and
+  program before any walked renderer B mesh chain (that chain's VU run reads the state the set-up leaves). The run would
+  move from the program's send to the pay, and the GS order would be the replay's.
+
+So the 1,357 stay until natobj draws P12's parts itself: its mesh with the vertices' normals and the light block's
+lights / colours in the payload (natvb12's lit form already lights them in the shader, KH1GpuVertLit), then bowe learns
+chain 1 as P12 like the others. That is new work (natobj12), not a switch. Its size on the console: the route draws 27,400
+natobj parts and 1,353 P12 parts in 7,000 frames (~5 %); di3scene has none. The P12 parts are already drawn natively per
+packet by natvb12; what they cost is the walk of their mesh chain and the program's VU run.
+
+This run's counts equal #313's bowe=3 run (27,400 parts drawn natively, 1,353 refused, 1,357 programs run, 4 chains
+learnt), so the route is unaffected by #403 (run with the default `KH1_HOST_TRICTX`; `di_jump.txt` passes no save
+point: it starts with New Game and host/null/room.c puts its save image back at the Dive's door).
+
 ## Step 4, ninth: renderer A's set-ups written, never paid (#316, 2026-11-24, `raset=4`)
 
 **Why.** Since `raset=1` (step 4, third) every owed renderer A set-up was paid: before the next send that reads the VU,
