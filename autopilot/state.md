@@ -11,32 +11,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 399,
-      "branch": "fix/399-check-natmapc5-for-362-s-st-divergence",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-399",
-      "started_at": "2026-12-14T21:40:00Z",
+      "issue": 405,
+      "branch": "perf/405-ppp-key-the-clut-memo-by-source-and-texa",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-405",
+      "started_at": "2026-12-14T23:45:00Z",
       "last_commit_at": null,
       "files": [
-        "host/port/natmap.c",
-        "host/port/vu1.c",
-        "tests/host/natmap_test.c"
+        "host/null/pipes.c",
+        "host/null/gsmem.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/emulation-map.md"
       ],
-      "agent": "a06252472383f05c6",
-      "reported": true
+      "agent": "a4d1e00112408ee61"
     },
     {
-      "issue": 410,
-      "branch": "test/410-vita3k-let-hold-write-the-capture",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-410",
-      "started_at": "2026-12-14T21:40:00Z",
+      "issue": 398,
+      "branch": "docs/398-list-every-natfar-value-in-keys-natmap-c",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-398",
+      "started_at": "2026-12-14T23:45:00Z",
       "last_commit_at": null,
       "files": [
-        "host/vita/main.c",
-        "docs/autopilot-routes.md",
-        "tools/vita/relink.game"
+        "host/vita/keys/keys_natmap.c"
       ],
-      "agent": "a394d465b24af5609",
-      "reported": true
+      "agent": "ae08acf65d9d867a8"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -709,8 +706,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 92,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-92.log",
+    "started_at": "2026-12-14T23:40:00Z"
+  },
+  "batch": {
+    "n": 92,
+    "lane": 7,
+    "branch": "batch/92",
+    "base": "7ad6d417be1c680cc04777e4bcec4e8f8193db93",
+    "issues": [
+      399,
+      410
+    ],
+    "merges": [
+      "1ab6b388414847722eb374a7580a6e4fd21e3a8c",
+      "d372b22a36f35af8967cac7cad1342ae5c2eae5f"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1073,3 +1091,5 @@ continue.
 - 2026-12-14T21:52Z vita 7+8: #356 gate PASS into batch/91, testing; #399 #410 working
 - 2026-12-14T22:45Z vita 7+8: batch 91 PASS (10 routes rc=0; perf PASS, tt event gs.snap.pages -20%). Merged 359e8dc4, closed #356, baseline = batch-91. Pending owner: console A/B natgsdirect=1 vs 2 at the horizon. #399 #410 working
 - 2026-12-14T23:15Z vita 7+8: #399 done (natmapc5 has #362's ST divergence; fix natmapc5back is opt-in, default off: on, it sends 4,624 of 4,631 C5 batches back), gating; owner decision filed #411. #410 done (shot_hold protocol; CAPTURE grabs byte-identical, no watcher), relink.game comment added (Files widened), gating. Filed #412 (empty decomp/out breaks fresh worktree setup)
+- 2026-12-14T23:40Z vita 7+8: #399 and #410 gate PASS into batch/92, testing
+- 2026-12-14T23:47Z vita 7+8: dispatched #405 (PPP CLUT memo by source) and #398 (natmap doc comment, plus natmapc5=2); batch 92 building
