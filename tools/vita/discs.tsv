@@ -1,0 +1,11 @@
+# The discs the port recognises (docs/disc-support.md), read by tools/vita/discmap.py into out/gen/discmap.c.
+# elf: the SHA-256 of the whole SLPS_251.98; code: of its code bytes (0x00100000-0x00272c70), shared by every
+# variant of a patch that only changes data.  western 1: the western-font C path (include/lang.h KH1_EN).  ui: the
+# language of the port's own menus (host/vita/menu.c): en or pt.
+# Hashes only: no game bytes.  A disc matching no row gets the "disc not supported" screen (config discany=1 tries).
+kind	sha256	western	ui	name
+elf	1993a4daa9e90205ebd00d332517c5dace3d2411ba0a3952008048b98f5a6298	0	en	Kingdom Hearts Final Mix (Japanese retail)
+elf	53eca29e315f43f6cb63960f32d1737b2ea3f95e3954d6b7027f4054ca64954d	1	en	English fan patch (ISOMaker, 2026-02-26)
+elf	ef2a55e961fd26f6a542a43a4bc484acee79c8c48cb55b37f30157240deef2f0	1	en	English fan patch v2.001
+elf	b447ee707f1f3ad36d70b4b3c2909632e69b242f6d6fcaabaa0d5a48f1c82485	1	pt	PT-BR translation
+code	884dc43e73b6b497637a10870a13709115c1db5e535da86b93aff44f4f1749c7	1	en	Final Mix fan patch code (English v2.001, PT-BR)

@@ -98,6 +98,22 @@ static u32 psm_size(u32 psm) {
  * uploads are stored as before and checked as bindings (pipes.c's texsrc check) */
 int kh1_gs_ldsrc = 0;
 u32 kh1_gs_ld_src, kh1_gs_ld_drops;
+/* 2026-12-10 (docs/gs-worker-ops.md "The small loads bound to their own copies"; config smlsrc=, host KH1_HOST_SMLSRC; 1
+ * the default): ldsrc's rule for the small loads (ldgen's sml[]): a kept copy is never written again once an op may
+ * have bound to it.  New bytes go into a new buffer and the old one goes to the worker (w_big_drop: its waiting blocks
+ * stored, freed after the next frame copy), and w_load_gen binds the upload to its copy (texsrc=1, tagged with the
+ * generation), so its blocks wait in it, the frame copy notes them and the GPU thread's readers decode them from it.
+ * The PPP effects' reloads (pppsys.c func_00180b40's CLUTs, func_00180ab8's textures), ~1,350 blocks a window the GPU
+ * thread read from the frame copy in Traverse Town's 3:24 (0.3.2, gsprov), are such loads.  0: the copies written
+ * again in place, the loads stored, as before.  2: check mode, each own copy's hash taken when its bytes are copied in
+ * and compared when the copy is found the same again and when it is given up (kh1_gs_sml_n[3]: differed) */
+int kh1_gs_smlsrc = 1;
+u32 kh1_gs_sml_n[4]; /* small loads put bound to their own copy, own copies given up, checked, differed */
+static u32 sml_hash(const u8 *p, u32 n) {
+    u32 h = 0x811C9DC5u, i;
+    for (i = 0; i < n; i++) h = (h ^ p[i]) * 0x01000193u;
+    return h;
+}
 
 /* the upload itself: BITBLTBUF's upper word bb, TRXPOS and TRXREG, then the bytes; 1 when the bytes were
  * the same as the last time and nothing was stored.  tag: nonzero when s is a kept copy that is never overwritten
@@ -174,7 +190,9 @@ static void w_load(const u32 *a, const u32 *d, u32 nqw) {
         kh1_gsmem_trust_id = (const void *)(unsigned long)((unsigned long long)a[7] << 32 | a[6]);
         kh1_gsmem_small_chk = kh1_gs_ldsmall == 2;
     }
+    kh1_gsmem_prov_snd = a[8]; /* (gsprov: the game's call) */
     kh1_gs_small_same[c] += load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)d, a[5], 0);
+    kh1_gsmem_prov_snd = 0;
     kh1_gsmem_trust_id = 0;
     if (t0) kh1_gs_small_us += (kh1_vu1_clock() - t0) * 8;
     kh1_gs_small_n[c]++;
@@ -198,6 +216,7 @@ typedef struct {
     const void *tsrc; u32 ts, tseq, tok, tvol;  /* ldtrust: the source last found the same as the copy, its sample */
     u32 tlvl, tturn;                            /* ldback: the whole compare's period doubled tlvl times; this load its turn */
     u32 cap, h;                                 /* (ldgen) the copy's size; the key's hash */
+    u32 chk;                                    /* (smlsrc=2) the own copy's bytes' hash */
 } KeptLoad;
 static KeptLoad big[BIG_KEPT];
 static u32 big_gen, big_use;
@@ -212,7 +231,9 @@ static u32 big_gen, big_use;
  * thread their copy into the ring.  ldgen=2: check mode, every load taken as the same by its sample compared whole too
  * (the misses counted, and uploaded as new bytes).  0: the bytes copied for the worker as before (ldsmall) */
 int kh1_gs_ldgen = 1;
-#define SML_KEPT 256
+#ifndef SML_KEPT
+#define SML_KEPT 256 /* (a host build may set fewer: smlsrc's copies given up often) */
+#endif
 #define SML_BYTES (8u << 20) /* the copies' budget */
 static KeptLoad sml[SML_KEPT];
 static u32 sml_bytes;
@@ -299,12 +320,21 @@ static void w_load_big(const u32 *a, const u32 *d, u32 nqw) {
     kh1_gsmem_image_gen = a[6];
     /* (stage 4 part 2: the copy this op was put for, by its address: with ldsrc a slot's copy is replaced without a
      * wait, and the old one stays until w_big_drop, which runs after every op put before it) */
+    kh1_gsmem_prov_snd = a[11]; /* (gsprov: the game's call) */
     (void)load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)(unsigned long)p, a[5], a[8] ? a[6] : 0);
+    kh1_gsmem_prov_snd = 0;
     kh1_gsmem_image_gen = 0;
 }
 /* stage 7 (ldgen): a small load from its kept copy by its generation; w_load_big's work, its own name in the worker's
  * op times */
-static void w_load_gen(const u32 *a, const u32 *d, u32 nqw) { w_load_big(a, d, nqw); }
+static void w_load_gen(const u32 *a, const u32 *d, u32 nqw) {
+    u32 n0 = kh1_gs_ld_src;
+    w_load_big(a, d, nqw);
+    if (kh1_gs_ld_src != n0) { /* (smlsrc: bound to its own copy; ld_src stays the large loads') */
+        kh1_gs_ld_src = n0;
+        kh1_gs_sml_n[0]++;
+    }
+}
 /* stage 4 part 2: a kept copy replaced (ldsrc): its bindings given up, the buffer freed after the next frame copy */
 static void w_big_drop(const u32 *a, const u32 *d, u32 nqw) {
     unsigned long long p = (unsigned long long)a[1] << 32 | a[0];
@@ -323,13 +353,13 @@ static void w_big_drop(const u32 *a, const u32 *d, u32 nqw) {
 static void j_big(const u32 *b, const u32 *d, u32 n) {
     (void)d;
     (void)n;
-    kh1_gsq_put(w_load_big, b, 11, 0, 0);
+    kh1_gsq_put(w_load_big, b, 12, 0, 0);
     big[b[7]].pos = kh1_gsq_pos();
 }
 static void j_sml(const u32 *b, const u32 *d, u32 n) {
     (void)d;
     (void)n;
-    kh1_gsq_put_bytes(w_load_gen, b, 11, 0, 0); /* (never joined: a repeat stays its own op) */
+    kh1_gsq_put_bytes(w_load_gen, b, 12, 0, 0); /* (never joined: a repeat stays its own op) */
     sml[b[7]].pos = kh1_gsq_pos();
 }
 static u32 key_hash(const u32 *a) {
@@ -338,8 +368,30 @@ static u32 key_hash(const u32 *a) {
     return h;
 }
 /* the table t (n entries; small: ldgen's) */
+/* a kept copy an op may have bound to (own) given to the worker in order (w_big_drop: its bindings given up, the buffer
+ * freed after the next frame copy), never written again here */
+static void copy_drop(KeptLoad *e, int small) {
+    unsigned long long p = (unsigned long)e->copy;
+    u32 d[3];
+    if (small && kh1_gs_smlsrc == 2 && e->own) { /* (check: the copy as its bytes were copied in) */
+        kh1_gs_sml_n[2]++;
+        kh1_gs_sml_n[3] += sml_hash(e->copy, e->bytes) != e->chk;
+    }
+    d[0] = (u32)p;
+    d[1] = (u32)(p >> 32);
+    d[2] = small ? e->cap : e->bytes;
+    kh1_gsq_put(w_big_drop, d, 3, 0, 0); /* (after every op that reads it: the queue is in order) */
+    if (small) {
+        sml_bytes -= e->cap;
+        e->cap = 0;
+        kh1_gs_sml_n[1]++;
+    } else
+        kh1_gs_ld_drops++;
+    e->copy = 0;
+    e->own = 0;
+}
 static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *src) {
-    u32 i, k = nt, b[11], same = 0, h = small ? key_hash(a) : 0;
+    u32 i, k = nt, b[12], same = 0, h = small ? key_hash(a) : 0;
     for (i = 0; i < nt; i++)
         if (t[i].copy && t[i].keyed && t[i].h == h && t[i].bytes == a[5] && t[i].k[0] == a[0] && t[i].k[1] == a[1] &&
             t[i].k[2] == a[2] && t[i].k[3] == a[3] && t[i].k[4] == a[4]) {
@@ -364,6 +416,10 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         }
         if (trusted && small) kh1_gs_lg_trusted++;
         else if (trusted) kh1_gs_ld_trusted++;
+        if (same && small && t[k].own && kh1_gs_smlsrc == 2) {
+            kh1_gs_sml_n[2]++;
+            kh1_gs_sml_n[3] += sml_hash(t[k].copy, t[k].bytes) != t[k].chk;
+        }
     }
     if (same) {
         if (small) kh1_gs_lg_same++;
@@ -373,15 +429,9 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: the GS queue and t[k].pos the game thread's (the walker done) */
         for (i = k = 0; i < nt; i++)
             if (!t[i].copy || (t[k].copy && t[i].use < t[k].use)) k = i;
-        if (!small && t[k].copy && (t[k].own || (kh1_gs_ldsrc && kh1_gsmem_texsrc))) { /* stage 4 part 2: bindings may wait in it: a new one */
-            unsigned long long p = (unsigned long)t[k].copy;
-            u32 d[3];
-            d[0] = (u32)p;
-            d[1] = (u32)(p >> 32);
-            d[2] = t[k].bytes;
-            kh1_gsq_put(w_big_drop, d, 3, 0, 0); /* (after every op that reads it: the queue is in order) */
-            kh1_gs_ld_drops++;
-            t[k].copy = 0;
+        if (t[k].copy && (t[k].own || (!small && kh1_gs_ldsrc && kh1_gsmem_texsrc))) { /* stage 4 part 2: bindings may wait in it: a new one */
+            if (small) kh1_gs_lg_evict += t[k].keyed && k != old; /* (as below: another key's copy given up) */
+            copy_drop(&t[k], small);
         }
         if (t[k].copy) kh1_gsq_wait(t[k].pos); /* no op still reads this copy */
         if (small) {
@@ -397,10 +447,15 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
                 for (j = 0; j < nt; j++)
                     if (j != k && t[j].copy && (v == nt || t[j].use < t[v].use)) v = j;
                 if (v == nt) break;
+                kh1_gs_lg_evict += t[v].keyed;
+                if (t[v].own) { /* (smlsrc: bindings may wait in it: given to the worker, freed after a frame copy) */
+                    copy_drop(&t[v], 1);
+                    t[v].keyed = 0;
+                    continue;
+                }
                 kh1_gsq_wait(t[v].pos);
                 free(t[v].copy);
                 sml_bytes -= t[v].cap;
-                kh1_gs_lg_evict += t[v].keyed;
                 t[v].copy = 0;
                 t[v].keyed = 0;
                 t[v].cap = 0;
@@ -430,8 +485,9 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         t[k].h = h;
         t[k].bytes = a[5];
         t[k].keyed = 1;
-        t[k].own = !small && kh1_gs_ldsrc && kh1_gsmem_texsrc; /* (replaced by a new buffer, never overwritten) */
+        t[k].own = (small ? kh1_gs_smlsrc : kh1_gs_ldsrc) && kh1_gsmem_texsrc; /* (replaced by a new buffer, never overwritten) */
         memcpy(t[k].copy, src, a[5]);
+        if (t[k].own && small && kh1_gs_smlsrc == 2) t[k].chk = sml_hash(t[k].copy, a[5]);
         t[k].gen = ++big_gen;
         t[k].tok = 0;
         t[k].tlvl = t[k].tturn = 0;
@@ -449,12 +505,13 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         b[9] = (u32)p;
         b[10] = (u32)(p >> 32);
     }
+    b[11] = a[8]; /* (gsprov: the game's call) */
     if (same && kh1_walkq_on) {
-        kh1_walkq_put(small ? j_sml : j_big, b, 11, 0, 0);
+        kh1_walkq_put(small ? j_sml : j_big, b, 12, 0, 0);
         return 1;
     }
-    if (small) kh1_gsq_put_bytes(w_load_gen, b, 11, 0, 0); /* (never joined: a repeat stays its own op) */
-    else kh1_gsq_put(w_load_big, b, 11, 0, 0);
+    if (small) kh1_gsq_put_bytes(w_load_gen, b, 12, 0, 0); /* (never joined: a repeat stays its own op) */
+    else kh1_gsq_put(w_load_big, b, 12, 0, 0);
     t[k].pos = kh1_gsq_pos();
     return 1;
 }
@@ -463,11 +520,11 @@ static int load_big(const u32 *a, const void *src) { return load_kept(big, BIG_K
 /* 0.0.19: a small upload's op, put by the walker with the bytes the game thread copied into the walk queue */
 static void j_load(const u32 *a, const u32 *d, u32 n) {
     (void)n;
-    kh1_gsq_put_bytes(w_load, a, 8, d, a[5]);
+    kh1_gsq_put_bytes(w_load, a, 9, d, a[5]);
 }
 int PlatGsExecLoadImage(void *lp, void *src) {
     const u32 *q = (const u32 *)lp;
-    u32 bb = q[5], w = q[12] & 0xFFF, h = q[13] & 0xFFF, n = psm_size(bb >> 24 & 63), a[8];
+    u32 bb = q[5], w = q[12] & 0xFFF, h = q[13] & 0xFFF, n = psm_size(bb >> 24 & 63), a[9];
     if (kh1_host_trace < 2) return 0;
     /* session 141: the bytes copied for the GS side's worker (gsqueue.h), in order with the sends */
     a[0] = bb;
@@ -478,6 +535,8 @@ int PlatGsExecLoadImage(void *lp, void *src) {
     a[5] = n ? w * h * n : (w * h + 1) / 2;
     a[6] = (u32)(unsigned long)src; /* stage 4 finish (ldsmall): the game's buffer, the source's identity for the trust */
     a[7] = (u32)((unsigned long long)(unsigned long)src >> 32);
+    /* 2026-12-09 (gsmem.h gsprov): the game code that called, the uploads' writer for the GPU thread's reads */
+    a[8] = kh1_gsmem_gsprov ? (u32)(unsigned long)__builtin_return_address(0) : 0;
     /* a large upload (the title menus' backdrops, 288-384 KiB each, every frame) runs here after a sync, as
      * before the worker took the uploads: copied into the ring, its compare and pixels were the worker's on
      * top of the frame's GPU work, and on the Vita the worker became the busier side (3d-w's menus) */
@@ -491,7 +550,10 @@ int PlatGsExecLoadImage(void *lp, void *src) {
         }
         kh1_walk_sync(KH1_WALK_SYNC_GS);
         kh1_gsq_sync();
+        kh1_gsmem_prov_snd = a[8];
+        kh1_gsmem_prov_fn = 0; /* (here, on the game thread: no worker op) */
         kh1_gs_loads_same += load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)src, a[5], 0);
+        kh1_gsmem_prov_snd = 0;
         if (kh1_vu1_clock) kh1_gs_load_us += kh1_vu1_clock() - t0;
         kh1_gs_loads++;
         kh1_gs_load_bytes += a[5];
@@ -512,8 +574,8 @@ int PlatGsExecLoadImage(void *lp, void *src) {
             return 0;
         }
     }
-    if (kh1_walkq_on) kh1_walkq_put(j_load, a, 8, src, a[5]); /* 0.0.19: the bytes copied for the walker */
-    else kh1_gsq_put_bytes(w_load, a, 8, src, a[5]);
+    if (kh1_walkq_on) kh1_walkq_put(j_load, a, 9, src, a[5]); /* 0.0.19: the bytes copied for the walker */
+    else kh1_gsq_put_bytes(w_load, a, 9, src, a[5]);
     return 0;
 }
 

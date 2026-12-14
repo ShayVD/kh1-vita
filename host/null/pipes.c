@@ -1877,9 +1877,10 @@ static void ot_new(void) { tex_look = pal_look = 1; tl_why = TL_OBJTEX; }
 
 /* the GS worker's side: the registers compared with the last kick's, a new state op when they moved; the texture
  * lookup (it reads GS memory) */
+extern const KH1GsContext *kh1_gs_nr_view; /* (gsregs_nmap.h natrec: context 2 while its registers are owed) */
 static void prim_state(u32 prim) {
     const KH1GsState *gs = kh1_gs_state();
-    const KH1GsContext *c = &gs->ctx[prim >> 9 & 1];
+    const KH1GsContext *c = prim >> 9 & 1 && kh1_gs_nr_view ? kh1_gs_nr_view : &gs->ctx[prim >> 9 & 1];
     KH1DrawRegs r;
     int ot = 0;
     recorder();

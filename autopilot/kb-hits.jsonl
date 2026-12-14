@@ -10,3 +10,6 @@
 {"date": "2026-12-12", "id": "counter-win-is-not-console-win", "outcome": "used", "phase": 8, "port": "kh1-vita", "ref": "#345"}
 {"date": "2026-12-12", "id": "console-benchmark-range-spans-windows", "outcome": "used", "phase": 8, "port": "kh1-vita", "ref": "#345"}
 {"date": "2026-12-12", "id": "vita-present-counters-follow-display-clock", "outcome": "used", "phase": 8, "port": "kh1-vita", "ref": "#345"}
+{"date": "2026-12-12", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 8, "port": "kh1-vita", "ref": "#294"}
+{"date": "2026-12-12", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 8, "port": "kh1-vita", "ref": "#294"}
+{"date": "2026-12-12", "id": "host-checks-miss-gpu-path-add-vertex-cache-run", "outcome": "irrelevant", "phase": 8, "port": "kh1-vita", "ref": "#294"}
