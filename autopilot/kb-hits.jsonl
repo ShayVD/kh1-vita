@@ -15,3 +15,5 @@
 {"date": "2026-12-12", "id": "host-checks-miss-gpu-path-add-vertex-cache-run", "outcome": "irrelevant", "phase": 8, "port": "kh1-vita", "ref": "#294"}
 {"date": "2026-12-14", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#401"}
 {"date": "2026-12-14", "id": "gs-clut-readback-honours-cbp-block-offset", "note": "the palette key keeps CBP's block layout (clutsrc's sk)", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#401"}
+{"date": "2026-12-14", "id": "vita-gate-route-goal-levels", "note": "same goal, done as required log lines checked by the runner", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#407"}
+{"date": "2026-12-14", "id": "batch-run-reads-integration-config-not-batch", "note": "the batch must run the changed routes from the batch worktree's config", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#407"}

@@ -21,20 +21,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gs.c",
         "docs/gs-frame-op.md"
       ],
-      "agent": "a276e8bd3bf89496e"
-    },
-    {
-      "issue": 407,
-      "branch": "test/407-routes-fail-a-run-that-never-reaches-its",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-407",
-      "started_at": "2026-12-14T21:00:00Z",
-      "last_commit_at": null,
-      "files": [
-        "autopilot/config.json",
-        "tools/vita/hw.game",
-        "docs/autopilot-routes.md"
-      ],
-      "agent": "ac1f7fb9ba36161f3"
+      "agent": "a276e8bd3bf89496e",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1059,3 +1047,4 @@ continue.
 - 2026-12-14T19:25Z vita 7+8: lkop=1 tt and dj on 65ffb096 (rc=0): w_ppp is 4-5% of texture lookups (32-40% of them unkeyed) but CLUT-load heavy (tt 218,437, 88% memo); most lookups overall are GS-memory-only. Filed #405 (PPP CLUT memo by source+TEXA) and #406 (PPP's unkeyed lookups); #326 now depends on them. #403 working; one worker (other container ~90%)
 - 2026-12-14T20:12Z vita 7+8: #403 done (save point is TRIANGLE since trictx; 18 pads fixed; Vita3K gummi route had missed the flight since batch 85, its scene measured Agrabah's Storage), gate PASS into batch/90, testing (gummi scene moves on purpose, compare with batch 84). Filed #407 (p1: fail a route that misses its scene) and #408 (Dive pads). Closed #351 (gs.snap.pages on dc library now 0.028 after #327). Dispatched #356
 - 2026-12-14T21:02Z vita 7+8: batch 90 PASS (judged): 10 routes rc=0; gummi scene moved on purpose (reaches the flight again: draws 67 -> 270.8); repeat run on the same VPK identical but gs.stores +0.03%; vs batch 83's flight nothing worse (dma.gif.sends -77.9%, gs.snap.pages -63.9%). Merged 5d0b8750, closed #403, baseline = batch-90. Dispatched #407 (p1) beside #356: other container down to ~23%
+- 2026-12-14T21:30Z vita 7+8: #356 done (natgsdirect=2: renderer B's texture send rides in w_native_dir's payload records; Vita3K tt w_native_dir 2,603 -> 863 ops/window; pictures 4/4, host digests/subhash/pictures identical), gating; console A/B at the horizon (natrb-5 publish) needs the owner's hardware yes. Filed #409 (w_bdraw fold), #410 (hold= writes the capture request). #407 incomplete: game half on its branch (route need lists, e1a2ddc8, unmerged); runner half is a kit patch filed as ShayVD/encore#159; #407 labelled blocked
