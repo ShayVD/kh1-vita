@@ -1818,7 +1818,8 @@ static void nm_range(const u32 *data, u32 qwc) {
 }
 
 /* ---- natfar (natmap.h, docs/dma-vif-native.md step 4a): the map's far meshes from the room */
-int kh1_natfar = 2; /* (1 P4 only; 2, the default, P2's objects too; #290: 3 as 2 with natfarclip 0, 4 natfarclip 2) */
+int kh1_natfar = 2; /* (1 P4 only; 2, the default, P2's objects too; #290: 3 as 2 with natfarclip 0, 4 natfarclip 2;
+                     * #362: 5 as 2 with natfarback 0) */
 KH1NatFarStats kh1_natfar_stats;
 #define NF_BLOCKS 16u /* (#290: 8 before; the final boss's arena refused 1-2 blocks a frame with 8, the table full) */
 static struct {
@@ -1847,6 +1848,20 @@ static KH1GpuVert nf_tv[16384];
 static u32 nf_nvert, nf_bv[NF_BLOCKS][NF_BATCHES];
 #pragma weak kh1_vu1_map23_far_ok_xyz /* (vu1.c's; natmap_test has none: the box alone) */
 int kh1_vu1_map23_far_ok_xyz(const f32 *box, const f32 *xyz, u32 n);
+/* #362 (natfarback; 1 the default, 0 as before; host KH1_HOST_NATFARBACK, the Vita's config natfar=5: natfar=2 with
+ * natfarback 0): a P2 block with a cut batch that the walk's nd_23 would give to the program (vu1_draw.h nd_23_build: a
+ * vertex behind the eye, w <= 0, or a screen w <= 0 short of the near plane; more vertices than its clipper takes) is
+ * walked.  The program draws such a batch through the GS path, which leaves its last vertex's ST in the GS model's
+ * registers; natfar's native draw left the ST of whatever wrote it before, so the per-frame registers digest differed
+ * from the walk's to the end of a route (tt: natfar=2 against natfar=1 from frame 6,479, natfarkey=1 against
+ * natfarkey=0 from 6,493: one such batch each, 7 vertices through gs_strip).  Nothing reads that ST, but the digest
+ * then hides any real register difference.  Only such blocks are walked (2 of tt's ~6,800 natfar blocks); batches the
+ * near plane cuts in front of the eye stay natfar's (nd_23 clips those itself, no GS path).  The test is vu1.c's
+ * kh1_vu1_map23_back_xyz on the batch's kept positions (weak: without it, or without a batch's copy, as before) */
+#pragma weak kh1_vu1_map23_back_xyz
+int kh1_vu1_map23_back_xyz(const f32 *xyz, u32 n);
+int kh1_natfar_back = 1;
+u32 kh1_natfar_back_n; /* blocks walked for it */
 static void nf_reset(void) {
     memset(nf_tab, 0, sizeof nf_tab);
     nf_nvert = 0;
@@ -1941,6 +1956,8 @@ static void nf_clip_report(void) {
            "copy %u; natfar refused: table full %u, not read %u, reserve full %u, words changed %u; plans replaced %u\n",
            c->mode, c->blocks, c->batches, c->far, c->checked, c->bad, c->chk_b, nf_nvert, NF_VERTS, c->nocopy,
            f->r_full, f->r_read, f->r_gpu, f->r_changed, f->evicted);
+    printf("kh1-host: natfarback=%d: P2 blocks walked for a batch the program would draw %u\n", kh1_natfar_back,
+           kh1_natfar_back_n);
 }
 #endif
 static int nf_clip_mode(void) {
@@ -1953,6 +1970,7 @@ static int nf_clip_mode(void) {
         int atexit(void (*)(void));
         done = 1;
         if (getenv("KH1_HOST_NATFARCLIP")) kh1_natfar_clip = atoi(getenv("KH1_HOST_NATFARCLIP"));
+        if (getenv("KH1_HOST_NATFARBACK")) kh1_natfar_back = atoi(getenv("KH1_HOST_NATFARBACK"));
         m = kh1_natfar_clip;
         if (kh1_natfar >= 2 && kh1_host_frame) atexit(nf_clip_report); /* (#317: not natmap_test's, its last line PASS) */
     }
@@ -1967,6 +1985,14 @@ static int nf_far_free(u32 k, u32 b) {
     u32 s = nf_tab[k].stub0 + b, v = b < NF_BATCHES ? nf_bv[k][b] : ~0u;
     if (v == ~0u || !nf_xyz || !kh1_vu1_map23_far_ok_xyz) return kh1_vu1_map23_far_ok(sh_sbox[s], 0, 0);
     return kh1_vu1_map23_far_ok_xyz(sh_sbox[s], nf_xyz[v], sh_snv[s]);
+}
+/* #362 (natfarback): 1 when the walk would give batch b of plan k to the program (a cut batch's positions; one
+ * without a copy counts as one, the walk's being the only known answer) */
+static int nf_back(u32 k, u32 b) {
+    u32 s = nf_tab[k].stub0 + b, v = b < NF_BATCHES ? nf_bv[k][b] : ~0u;
+    if (!kh1_natfar_back || kh1_natfar == 5 || !kh1_vu1_map23_back_xyz) return 0;
+    if (v == ~0u || !nf_xyz) return 1;
+    return kh1_vu1_map23_back_xyz(nf_xyz[v], sh_snv[s]);
 }
 /* (natfarclip=2) the block read again from its words now: the same DIRECTs and batches in the same order, each batch's
  * positions and bounds the plan's, and each batch inside the planes or free of the far plane by its own vertices.
@@ -2229,6 +2255,11 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
         for (i = 0; i < nf_tab[k].nstub; i++) {
             if (kh1_vu1_map23_box_in(sh_sbox[nf_tab[k].stub0 + i])) continue;
             if (!cm || !nf_far_free(k, i)) break;
+            if (nf_back(k, i)) { /* (#362: the program's, through the GS path: the whole block walked) */
+                kh1_natfar_back_n++;
+                kh1_vu1_grid_unready();
+                return 0;
+            }
             ncut++;
         }
         if (i < nf_tab[k].nstub) {

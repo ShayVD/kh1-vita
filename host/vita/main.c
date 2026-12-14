@@ -4136,7 +4136,7 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: cluthash=%d (CLUT loads kept by their blocks' hashes, default 1)\n", kh1_gsmem_cluthash);
     { extern int kh1_dma_objtex; vlog("kh1-vita: objtex=%d (renderer B's textures bound from the model's file, default 1; 2 checks)\n", kh1_dma_objtex); }
     vlog("kh1-vita: srchash=%d (source-bound blocks' hashes kept by their source key, default 1)\n", kh1_gsmem_srchash);
-    vlog("kh1-vita: srcsig=%d (a texture's signature stores a waiting block whose hash the memo gave, on the GS worker, default 1)\n",
+    vlog("kh1-vita: srcsig=%d (a texture's signature stores a waiting block whose hash the memo gave, on the GS worker: 2 at the frame copy if still waiting, the default; 1 at once, 0.8.261; 0 none)\n",
          kh1_gsmem_srcsig);
     vlog("kh1-vita: kbpages=%d (an unchanged upload's kept blocks only in the pages stored to since, default 1)\n", kh1_gsmem_kbpages);
     vlog("kh1-vita: clutlazy=%d (an 8-bit CLUT load's buffer copy waits for a reader, default 1)\n", kh1_gsmem_clutlazy);

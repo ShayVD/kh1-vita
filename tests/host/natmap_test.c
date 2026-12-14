@@ -417,6 +417,54 @@ static void far_key_test(void) {
     printf("natmap_test: natfarkey: sets built %u, drawn again %u, P2 draws scaled by the shader %u, refused %u / %u\n",
            kh1_natfar_key_n[0], kh1_natfar_key_n[1], kh1_natfar_key_n[2], kh1_natfar_key_n[4], kh1_natfar_key_n[5]);
 }
+/* #362 (natfarback, natmap.c): a P2 block with a cut batch that the walk would give to the program (vu1.c
+ * kh1_vu1_map23_back_xyz, made up here) is walked, so the GS model's ST is the walk's; the same block is drawn when no
+ * batch is the program's, with natfarback=0 and with natfar=5 (natfar=2 with natfarback 0) */
+extern int kh1_natfar_back;
+extern u32 kh1_natfar_back_n;
+static int m23_back_mock;
+static u32 m23_back_v;
+int kh1_vu1_map23_back_xyz(const f32 *xyz, u32 n) {
+    (void)xyz;
+    m23_back_v += n;
+    return m23_back_mock;
+}
+static u32 fb_w[128] __attribute__((aligned(16)));
+static void far_back_test(void) {
+    u32 q, cl, wl, n0, b0, v0, gen = 60000;
+    int r;
+    far_off = 1; /* (P2) */
+    m23_wmax = -1.0f; /* (every batch cut by the made-up planes) */
+    m23_far_mock = 1; /* (none of it past the far plane: natfarclip's) */
+    q = fk_block(fb_w, 0);
+    kh1_natvb_done = kh1_natvb_seq;
+    n0 = kh1_natfar_back_n;
+    b0 = kh1_natfar_clip_stats.blocks;
+    v0 = m23_back_v;
+    r = kh1_natfar_block(fb_w, q, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1 && kh1_natfar_back_n == n0 && kh1_natfar_clip_stats.blocks == b0 + 1 && m23_back_v == v0 + 8,
+          "natfarback: a cut P2 batch the program would not draw drawn whole (%d; walked %u, tested %u vertices)", r,
+          kh1_natfar_back_n - n0, m23_back_v - v0);
+    m23_back_mock = 1;
+    r = kh1_natfar_block(fb_w, q, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 0 && kh1_natfar_back_n == n0 + 1 && kh1_natfar_clip_stats.blocks == b0 + 1,
+          "natfarback: a cut P2 batch the program would draw: the block walked (%d; walked %u)", r, kh1_natfar_back_n - n0);
+    r = kh1_natfar_block(fb_w, q, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 0 && kh1_natfar_back_n == n0 + 2, "natfarback: walked again at its next call, its plan kept (%d)", r);
+    kh1_natfar_back = 0;
+    r = kh1_natfar_block(fb_w, q, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1 && kh1_natfar_back_n == n0 + 2, "natfarback=0: drawn whole as before (%d)", r);
+    kh1_natfar_back = 1;
+    kh1_natfar = 5;
+    r = kh1_natfar_block(fb_w, q, gen, 0, cb_direct, cb_p1, &cl, &wl);
+    CHECK(r == 1 && kh1_natfar_back_n == n0 + 2, "natfar=5: P2 drawn whole, natfarback off (%d)", r);
+    kh1_natfar = 2;
+    m23_back_mock = 0;
+    m23_far_mock = 0;
+    m23_wmax = 1e30f;
+    far_off = 0;
+    printf("natmap_test: natfarback: blocks walked %u, vertices tested %u\n", kh1_natfar_back_n, m23_back_v);
+}
 static void map_file(const char *path) {
     FILE *f = fopen(path, "rb");
     long len;
@@ -966,6 +1014,7 @@ int main(int argc, char **argv) {
     synthetic();
     setup_test();
     far_key_test();
+    far_back_test();
     for (a = 1; a < argc; a++) map_file(argv[a]);
     if (argc > 1) {
         u32 r, e = 0;

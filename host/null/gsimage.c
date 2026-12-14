@@ -87,6 +87,13 @@ static u32 psm_size(u32 psm) {
     }
 }
 
+/* #327 (phase 7, docs/target-uploads.md "Image loads and CLUT loads by source"): ldsrc=1 is the default again and
+ * takes ldgen's small loads too (their kept copies, sml[], replaced by a new buffer as the large ones are, never
+ * overwritten or freed while a binding may wait in them: w_big_drop gives them up on the worker).  An upload so bound
+ * stores nothing into GS memory; its blocks wait in the copy until something reads them back (a lookup the source
+ * cannot answer, the frame copy's notes, a store over part of a block).  Since 0.0.984 the frame copy notes waiting
+ * blocks instead of storing them (snapsrc, pendsrc) and #329 takes only the pages its readers read, which is why
+ * 0.0.984's finding (slower on the Vita) is tried again.  ldsrc=0: the path before, every load stored */
 /* Stage 4 part 2 (docs/native-plan.md; config ldsrc=, host KH1_HOST_LDSRC): a large upload's kept copy (load_big's
  * big[k].copy) is the upload's source as gifref's blocks are the game's own: with texsrc=1 the worker binds the
  * upload to it (gsmem.c kh1_gsmem_image_src, tagged with the copy's generation), so the same bytes again change
@@ -96,8 +103,17 @@ static u32 psm_size(u32 psm) {
  * the default after 0.0.984: on the Vita the binding cost more than it saved (the frame copy stores these blocks every
  * frame, since the GPU thread's target uploads read them; docs/native-plan.md, stage 4 part 2).  With texsrc=2 the
  * uploads are stored as before and checked as bindings (pipes.c's texsrc check) */
-int kh1_gs_ldsrc = 0;
+int kh1_gs_ldsrc = 1;
 u32 kh1_gs_ld_src, kh1_gs_ld_drops;
+/* #327 attempt 2 (config ldsrcsmall=, host KH1_HOST_LDSRCSMALL): 1 ldgen's small loads bound with ldsrc as the large
+ * ones are; 0 only the large ones bound (the small stored, as before #327).  Since the merge of 0.4.0 the small
+ * loads' rule is smlsrc's (below, the same rule, found on main): a small copy is own when smlsrc and ldsrcsmall are
+ * both 1, whatever ldsrc is; either one 0 turns it off */
+int kh1_gs_ldsrc_small = 1;
+int kh1_gs_ldsrc_large = 1; /* (config ldsrclarge=: 0 the large loads stored, the small as ldsrcsmall says) */
+/* #327: the uploads (large, small, through the ring) whose bytes were stored into GS memory, and their bytes: what
+ * ldsrc takes away (bound, or the same bytes again, store nothing) */
+u32 kh1_gs_ld_stores, kh1_gs_ld_store_bytes;
 /* 2026-12-10 (docs/gs-worker-ops.md "The small loads bound to their own copies"; config smlsrc=, host KH1_HOST_SMLSRC; 1
  * the default): ldsrc's rule for the small loads (ldgen's sml[]): a kept copy is never written again once an op may
  * have bound to it.  New bytes go into a new buffer and the old one goes to the worker (w_big_drop: its waiting blocks
@@ -141,6 +157,8 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
         }
         return 1;
     }
+    kh1_gs_ld_stores++;
+    kh1_gs_ld_store_bytes += bytes;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
     /* session 148: a word-aligned source's whole words in one piece (the worker's copies in the ring are), so the
      * T8 / CT32 block paths (gsmem.c band_*) see whole bands of rows; the tail as before */
@@ -429,7 +447,7 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: the GS queue and t[k].pos the game thread's (the walker done) */
         for (i = k = 0; i < nt; i++)
             if (!t[i].copy || (t[k].copy && t[i].use < t[k].use)) k = i;
-        if (t[k].copy && (t[k].own || (!small && kh1_gs_ldsrc && kh1_gsmem_texsrc))) { /* stage 4 part 2: bindings may wait in it: a new one */
+        if (t[k].copy && t[k].own) { /* stage 4 part 2 (#327, smlsrc: small too): bindings may wait in it: a new one */
             if (small) kh1_gs_lg_evict += t[k].keyed && k != old; /* (as below: another key's copy given up) */
             copy_drop(&t[k], small);
         }
@@ -457,8 +475,8 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
                 free(t[v].copy);
                 sml_bytes -= t[v].cap;
                 t[v].copy = 0;
-                t[v].keyed = 0;
                 t[v].cap = 0;
+                t[v].keyed = 0;
             }
             if (!t[k].copy) {
                 t[k].copy = (u8 *)malloc(cap);
@@ -485,7 +503,9 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         t[k].h = h;
         t[k].bytes = a[5];
         t[k].keyed = 1;
-        t[k].own = (small ? kh1_gs_smlsrc : kh1_gs_ldsrc) && kh1_gsmem_texsrc; /* (replaced by a new buffer, never overwritten) */
+        /* (replaced by a new buffer, never overwritten; #327: ldsrclarge the large ones' off switch, smlsrc and
+         * ldsrcsmall the small ones') */
+        t[k].own = kh1_gsmem_texsrc && (small ? kh1_gs_smlsrc && kh1_gs_ldsrc_small : kh1_gs_ldsrc && kh1_gs_ldsrc_large);
         memcpy(t[k].copy, src, a[5]);
         if (t[k].own && small && kh1_gs_smlsrc == 2) t[k].chk = sml_hash(t[k].copy, a[5]);
         t[k].gen = ++big_gen;
