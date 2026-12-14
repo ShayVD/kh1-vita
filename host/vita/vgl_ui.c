@@ -1,7 +1,10 @@
 /* One vitaGL context for presentation, game rendering and the PGF UI atlas. */
 #include "vgl_ui.h"
+#include "shaderseed.h"
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/kernel/processmgr.h>
 #include <psp2/io/stat.h>
+#include <psp2/io/fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -91,9 +94,67 @@ static GLuint ui_shader(GLenum type,const char *text){GLuint s=glCreateShader(ty
  * wait for the GPU.  On the Vita (0.0.23, dive_en.txt, 3 runs each) rtscenes=8 took the scene ends' time in the Dive's
  * slow fights from ~480 ms a 2 s window to 40-60 ms: 21.4-23.9 pictures/s against 16.8-20.7 */
 static int gxm_rings = 1, gxm_parambuf = 16, gxm_rtscenes = 8;
+int kh1_vita_rtscenes(void) { return gxm_rtscenes; } /* (vitagl.c: the shadow copies' targets are made for one scene) */
 int kh1_vita_vglunsafe = 1; /* 2026-11-22 (vglunsafe=, vita2d_init); 1 the default since 2026-11-24 (fork PR #8) */
 /* #152 (config shadercache=, a test switch): vitaGL's shader cache folder; ux0:data/kh1/shaders-vitagl by default */
 static char shader_cache[128]="ux0:data/kh1/shaders-vitagl";
+/* 0.4.7 (config shaderseed=, docs/shader-cache-plan.md, shaderseed.h): copy the VPK's shader cache seed (app0:shaders/)
+ * into the cache folder, so a new install reads those shaders instead of compiling them.  1 (the default) copies what
+ * the cache lacks once per seed; 0 leaves the cache as it is (a cold-cache comparison: with shadercache= a new folder) */
+static int shader_seed=1;
+/* a whole small file into a malloc'd buffer (*len bytes, zero-ended); 0 when it is missing or over max */
+static char *read_small(const char *path,size_t max,size_t *len){
+    SceUID f=sceIoOpen(path,SCE_O_RDONLY,0);char *b;SceOff sz;
+    *len=0;if(f<0)return 0;
+    sz=sceIoLseek(f,0,SCE_SEEK_END);sceIoLseek(f,0,SCE_SEEK_SET);
+    if(sz<=0||(size_t)sz>max||!(b=malloc((size_t)sz+1))){sceIoClose(f);return 0;}
+    if(sceIoRead(f,b,(SceSize)sz)!=(int)sz){sceIoClose(f);free(b);return 0;}
+    sceIoClose(f);b[sz]=0;*len=(size_t)sz;return b;
+}
+/* buf to path through path.tmp and a rename, so vitaGL never reads half a file */
+static int write_whole(const char *path,const char *buf,size_t len){
+    char tmp[272];SceUID f;int ok;
+    if(snprintf(tmp,sizeof tmp,"%s.tmp",path)>=(int)sizeof tmp)return 0;
+    f=sceIoOpen(tmp,SCE_O_WRONLY|SCE_O_CREAT|SCE_O_TRUNC,0777);if(f<0)return 0;
+    ok=sceIoWrite(f,buf,(SceSize)len)==(int)len;sceIoClose(f);
+    if(ok){sceIoRemove(path);ok=sceIoRename(tmp,path)>=0;}
+    if(!ok)sceIoRemove(tmp);
+    return ok;
+}
+static void seed_shader_cache(void){
+    static const char src_root[]="app0:shaders";
+    char line[96],src[160],dst[256],*seed,*have;size_t slen,clen,pos=0;
+    unsigned listed=0,copied=0,present=0,failed=0;SceUInt64 t0=sceKernelGetProcessTimeWide();SceIoStat st;
+    if(!shader_seed)return;
+    snprintf(src,sizeof src,"%s/seed.txt",src_root);
+    if(!(seed=read_small(src,1<<20,&slen)))return; /* a VPK built with no seed */
+    snprintf(dst,sizeof dst,"%s/seed.txt",shader_cache);
+    have=read_small(dst,1<<20,&clen);
+    if(!kh1_seed_header_ok(seed,slen)||kh1_seed_done(seed,slen,have,have?clen:0)){free(seed);free(have);return;}
+    free(have);
+    kh1_seed_next_line(seed,slen,&pos,line,sizeof line); /* the set's name */
+    while(kh1_seed_next_line(seed,slen,&pos,line,sizeof line)){
+        size_t blen;char *b,*cut;
+        if(!line[0])continue;
+        listed++;
+        if(!kh1_seed_path_ok(line)){failed++;continue;}
+        snprintf(dst,sizeof dst,"%s/%s",shader_cache,line);
+        if(sceIoGetstat(dst,&st)>=0){present++;continue;} /* the console's own (the same source) */
+        snprintf(src,sizeof src,"%s/%s",src_root,line);
+        if(!(b=read_small(src,64<<10,&blen))){failed++;continue;}
+        /* the folders vN, vN/v, vN/f, vN/x/XX (vitaGL makes vN/v and vN/f only with a new vN) */
+        cut=strchr(dst+strlen(shader_cache)+1,'/');*cut=0;sceIoMkdir(dst,0777);
+        *cut='/';cut[2]=0;sceIoMkdir(dst,0777);cut[2]='/';
+        cut[5]=0;sceIoMkdir(dst,0777);cut[5]='/';
+        if(write_whole(dst,b,blen))copied++;else failed++;
+        free(b);
+    }
+    if(!failed){snprintf(dst,sizeof dst,"%s/seed.txt",shader_cache);write_whole(dst,seed,slen);}
+    free(seed);
+    kh1_vita_log("kh1-vgl: shaderseed=1: %u shaders listed in the VPK's cache seed, %u copied into %s, %u already there, "
+                 "%u failed, in %llu ms\n",listed,copied,shader_cache,present,failed,
+                 (unsigned long long)((sceKernelGetProcessTimeWide()-t0)/1000));
+}
 static void ring_config(void){
     FILE *f=fopen("ux0:data/kh1/config.txt","r");char line[160];
     if(!f)return;
@@ -102,6 +163,7 @@ static void ring_config(void){
         else if(!strncmp(line,"parambuf=",9))gxm_parambuf=atoi(line+9);
         else if(!strncmp(line,"rtscenes=",9))gxm_rtscenes=atoi(line+9);
         else if(!strncmp(line,"vglunsafe=",10))kh1_vita_vglunsafe=atoi(line+10);
+        else if(!strncmp(line,"shaderseed=",11))shader_seed=atoi(line+11);
         else if(!strncmp(line,"shadercache=",12)){ /* #152: vitaGL's shader cache folder (a fresh one: a cold-cache run) */
             size_t n=strcspn(line+12,"\r\n");
             if(n>0&&n<sizeof shader_cache){memcpy(shader_cache,line+12,n);shader_cache[n]=0;}
@@ -142,6 +204,7 @@ int vita2d_init(void){
      * fork's PR #8 wait for the garbage collector's jobs instead of sleeping 1 s a cycle; the switch is global (vitaGL's
      * own vglMalloc fallbacks too, whose callers do not all check for NULL), so fail-fast stays opt-in */
     if(!kh1_vita_vglunsafe)vglSetUnsafeAllocator(GL_FALSE);
+    seed_shader_cache(); /* before the first shader is compiled (the UI's below, the game's in kh1_vita_gxm_init) */
     vglWaitVblankStart(GL_FALSE);
     vglSetDisplayCallback(sample_display);
     vs=ui_shader(GL_CG_VERTEX_SHADER_EXT,v);fs=ui_shader(GL_CG_FRAGMENT_SHADER_EXT,f);if(!vs || !fs)return -1;

@@ -35,7 +35,10 @@ wm_00f5dd78	13	host/ovr/wmpose.c	wm.x's Gummi block matrices: the constant RotX(
 # Event scenes in time when pictures are late (docs/game-time.md "Event scenes"; config scenetime=, not the neon= mask):
 func_001c1f80	-	host/ovr/scenetime.c	script_vm: the room script's driver, in passes of the room's own step while an event runs
 func_001c3408	-	host/ovr/scenetime.c	script_vm: the second script set's driver, the same
-func_001e0338	-	host/ovr/scenetime.c	voice: the script's play of a voice clip, logged with scenelog=1
+func_001e0338	-	host/ovr/scenetime.c	voice: the script's play of a voice clip, logged with scenelog=1, its length kept (voicehold=)
+func_001e0528	-	host/ovr/scenetime.c	voice: the script's wait while a clip plays, held while the IOP has not started it (voicehold=1)
+func_001e0498	-	host/ovr/scenetime.c	voice: the script's stop of a clip, logged when before its end
+func_0010cf38	-	host/ovr/scenetime.c	fldtext: a text object's clock, moved by the step's own time (texttime=1)
 # Work counters (issue 187, docs/perfcount.md ppp.*; not the neon= mask): the effect stepper and one effect's step
 func_00181738	-	host/ovr/pppstep.c	ppp: the effect stepper's pass over the effect slots (resets the effects count)
 func_00183840	-	host/ovr/pppstep.c	ppp: one effect's step (ppp.steps, ppp.effects, ppp.parts)
@@ -63,3 +66,6 @@ func_00107d30	-	host/ovr/grideff.c	grideff: a grid list's draw task, its chain h
 # the game's C as it is
 func_00107548	-	host/ovr/natch.c	grideff: the cells through the camera, P0's list kept from the cell table (P2's as before)
 func_00107c48	-	host/ovr/natch.c	grideff: P3's list (the cells' mesh B) kept from the cell table
+# The HUD's button icons with swapox=1 (config swapicons=, not the neon= mask):
+func_0024aa48	-	host/ovr/hudicons.c	ui: a HUD sprite's packet; with swapox=1 the circle icon drawn as the cross and back (swapicons=1)
+func_00244a10	-	host/ovr/hudicons.c	counter: a munny pickup; counts the starts for the Vita's hudadd log (re-armed per start)

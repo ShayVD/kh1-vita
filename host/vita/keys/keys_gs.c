@@ -465,12 +465,15 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "texver") == 0) { extern int kh1_pipes_texver; kh1_pipes_texver = atoi(v); }
     else if (strcmp(line, "hoist") == 0) kh1_cmd_hoist = atoi(v);
     else if (strcmp(line, "shcopy") == 0) kh1_cmd_shcopy = atoi(v); /* 2026-11-16: cmdbuf.h shcopy */
+    else if (strcmp(line, "shcopymax") == 0) kh1_cmd_shcopy_max = atoi(v); /* 2026-12-13: cmdbuf.c SHCOPY_MAX */
     else if (strcmp(line, "shcopyone") == 0) kh1_cmd_shcopy_one = atoi(v); /* 2026-11-24: cmdbuf.h shcopy */
+    else if (strcmp(line, "shchain") == 0) kh1_cmd_shchain = atoi(v); /* 2026-12-14: cmdbuf.c shchain */
     else if (strcmp(line, "grabjoin") == 0) kh1_cmd_grabjoin = atoi(v); /* 2026-12-08: cmdbuf.h grabjoin */
     else if (strcmp(line, "grabcanvas") == 0) kh1_cmd_grabcanvas = atoi(v); /* 2026-12-08: cmdbuf.h grabcanvas */
     else if (strcmp(line, "hudskip") == 0) { extern int kh1_dma_hudskip; kh1_dma_hudskip = atoi(v); } /* 2026-11-25 */
     else if (strcmp(line, "hudquad") == 0) { extern int kh1_dma_hudquad; kh1_dma_hudquad = atoi(v); } /* 2026-11-25 */
     else if (strcmp(line, "hudrun") == 0) { extern int kh1_dma_hudrun; kh1_dma_hudrun = atoi(v); } /* 0.0.228 */
+    else if (strcmp(line, "hudadd") == 0) { extern int kh1_vita_hudadd; kh1_vita_hudadd = atoi(v) != 0; } /* 2026-12-12, diagnostic */
     else if (strcmp(line, "hrstate") == 0) { extern int kh1_pipes_hrstate; kh1_pipes_hrstate = atoi(v); } /* 0.0.230 */
     else if (strcmp(line, "grspan") == 0) { extern int kh1_pipes_grspan; kh1_pipes_grspan = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "clutbound") == 0) { extern int kh1_pipes_clutbound; kh1_pipes_clutbound = atoi(v); } /* 2026-11-27 */
@@ -946,6 +949,16 @@ void kh1_keys_gs_log_window(int part) {
                  kh1_cmd_shcopy, kh1_cmd_shcopy_n - sc0, kh1_cmd_shcopy_frames - sf0, n ? wl : " none",
                  kh1_cmd_shcopy_one, kh1_cmd_shcopy_slots - ss0, kh1_cmd_shcopy_capmax);
             kh1_cmd_shcopy_capmax = 0;
+            { /* 2026-12-14 (cmdbuf.c shchain): frames whose captures went straight into their copies, and those copied the
+               * old way instead (the slot read or written in the stretch) */
+                static u32 hf0, ho0;
+                vlog("kh1-vita: shchain=%d: %u frames chained, %u copied the old way (so far: capture pass %u, slot "
+                     "sampled %u, other slot draw %u, slot transfer %u)\n", kh1_cmd_shchain,
+                     kh1_cmd_shchain_frames - hf0, kh1_cmd_shchain_off - ho0, kh1_cmd_shchain_whyn[0],
+                     kh1_cmd_shchain_whyn[1], kh1_cmd_shchain_whyn[2], kh1_cmd_shchain_whyn[3]);
+                hf0 = kh1_cmd_shchain_frames;
+                ho0 = kh1_cmd_shchain_off;
+            }
             { /* 2026-12-08 (cmdbuf.h grabjoin): the cloak's grabs seen, dropped (2: would be), frames, most in a frame */
                 static u32 gs0, gn0, gf0;
                 static u32 gc0;

@@ -187,6 +187,10 @@ static void start_output(void) {
     room = sceKernelCreateSema("kh1_snd_room", 0, 0, 64, 0);
     ticked = sceKernelCreateSema("kh1_snd_ticked", 0, 0, 64, 0);
     mixed = sceKernelCreateSema("kh1_snd_mixed", 0, 0, 64, 0);
+    { /* 2026-12-13 (docs/spu2-ngs.md): the voices on the audio DSP, before the mixer's first stretch */
+        int kh1_vita_ngs_init(void);
+        kh1_vita_ngs_init();
+    }
     kh1_snd_threads_begin();
     /* the game's threads run at 0x10000100: the tick thread and the mixer below them, the output above */
     t = sceKernelCreateThread("kh1_snd_iop", tick_thread, 0x10000100 + kh1_vita_snd_prio, 0x8000, 0, mix_mask, 0);

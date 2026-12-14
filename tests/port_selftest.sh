@@ -80,6 +80,13 @@ gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
 gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
     "$ROOT/tests/host/progkeys_test.c" -o "$W/progkeys_test"
 "$W/progkeys_test"
+# 0.4.7 (host/vita/shaderseed.h, config shaderseed=): the VPK's shader cache seed list, its paths, copied once a set
+gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
+    "$ROOT/tests/host/shaderseed_test.c" -o "$W/shaderseed_test"
+"$W/shaderseed_test"
+# 0.4.9 (host/vita/fastcmp.c, config fastcmp=): the 16-byte memcmp against the host's
+gcc -std=gnu99 -O2 -Wall -Wextra -Werror "$ROOT/tests/host/fastcmp_test.c" -o "$W/fastcmp_test"
+"$W/fastcmp_test"
 
 # 2026-11-15: the game's square root off the PS2 is the EE's (the root of a negative number's magnitude, no NaN)
 gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
@@ -467,7 +474,7 @@ if "$W/lib763_mut" > "$W/lib763_mut.log"; then echo "lib763_test: mutant 763-to-
 echo "lib763_test: the mutant caught (763 sent to the game's dispatcher)"
 # The skip run's guard (host/port/sceneskip.c, config skipguard=, docs/skip-run-stalls.md; Vita 0.8.295's Destiny
 # Islands freeze): the name entry (lib 392) lifts a skip run and keeps START from starting one, a skip run whose VMs do
-# not move for 300 frames is lifted, skipguard=0 leaves both alone.  Built as snapchunk_test is (32-bit when gcc -m32
+# not move for skipstall= frames (120) is lifted, skipguard=0 leaves both alone.  Built as snapchunk_test is (32-bit when gcc -m32
 # links, else natively), with sceneskip.c alone; then against a copy of sceneskip.c with the guard off by default, which
 # must fail it.
 SKIPGUARDCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")

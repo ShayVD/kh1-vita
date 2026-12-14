@@ -592,7 +592,70 @@ static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
 static Target *target(u32 slot, u32 rt, u32 w, u32 h) {
     return slot < KH1_CMD_TARGETS ? target_make(&tgt[slot], rt, w, h) : 0;
 }
+/* 2026-12-12 (docs/reddit-report-2026-12.md "EXP and munny"; config hudadd=, 1 the default, 0 off; diagnostic): the
+ * munny counter and the EXP labels have never shown on the Vita, while the host's recorder makes their draws with the
+ * same textures and palettes as HUD parts that do show; their one difference is the GS blend Cs x As + Cd (ALPHA
+ * 0x48: GL ONE / ONE, the colour pre-scaled by As) and Z always.  Such draws are counted (seen, drawn, left out) and
+ * the first HUDADD_LOG logged with where they went: the target, the scissor, the texture, the program's form and,
+ * when one was left out, why */
+#define HUDADD_LOG 24
+int kh1_vita_hudadd = 1;
+u32 kh1_vita_hudadd_n[3]; /* seen, drawn, left out (main.c's window line) */
+static const char *skip_why;
+static u32 ha_logged, ha_other;
+/* 2026-12-13 (0.4.4's log: the munny digits drawn, their texture found, yet unseen): after a counter start, the first
+ * HUDADD_DUMPS different textures the additive draws read, once each, to ux0:data/kh1/hudadd_N.bin: a header (magic
+ * 'HADD', TEX0 hi and lo, the slot, width, height, PSM, the palette's bytes, the texels' bytes), the palette as the
+ * GPU reads it (256 RGBA words, or none), then the texels as vitaGL holds them (tools: docs/reddit-report-2026-12.md) */
+#define HUDADD_DUMPS 4
+static GLuint ha_dumped[HUDADD_DUMPS];
+static int ha_dumps;
+static u32 tm_why, tm_lo, tm_hi, tm_slot;
+static void hudadd_dump(GLuint tex, const void *palp) {
+    char path[48];
+    u32 hdr[9], w = 1u << (tm_lo >> 26 & 15), h = 1u << ((tm_lo >> 30 | tm_hi << 2) & 15), psm = tm_lo >> 20 & 0x3F, n;
+    const void *texels;
+    SceUID f;
+    int i;
+    if (ha_dumps >= HUDADD_DUMPS) return;
+    for (i = 0; i < ha_dumps; i++)
+        if (ha_dumped[i] == tex) return;
+    ha_dumped[ha_dumps] = tex;
+    texels = vglGetTexDataPointer(GL_TEXTURE_2D);
+    n = psm == 0x14 || psm == 0x24 || psm == 0x2C ? w * h / 2 : psm == 0x13 || psm == 0x1B ? w * h : w * h * 4;
+    if (n > 0x100000) n = 0x100000;
+    hdr[0] = 0x44444148; /* "HADD" */
+    hdr[1] = tm_hi;
+    hdr[2] = tm_lo;
+    hdr[3] = tm_slot;
+    hdr[4] = w;
+    hdr[5] = h;
+    hdr[6] = psm;
+    hdr[7] = palp ? 1024u : 0u;
+    hdr[8] = texels ? n : 0u;
+    snprintf(path, sizeof path, "ux0:data/kh1/hudadd_%d.bin", ha_dumps);
+    f = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
+    if (f >= 0) {
+        sceIoWrite(f, hdr, sizeof hdr);
+        if (palp) sceIoWrite(f, palp, 1024);
+        if (texels) sceIoWrite(f, texels, n);
+        sceIoClose(f);
+    }
+    kh1_vita_log("kh1-vgl: hudadd: dumped texture %u (tex0 %08x%08x, %u x %u, psm %02x, palette %s) to %s (%s)\n", (u32)tex,
+                 tm_hi, tm_lo, w, h, psm, palp ? "yes" : "none", path, f >= 0 ? "written" : "not opened");
+    ha_dumps++;
+}
+static GLuint ha_tex0;  /* the first such draw's texture (a title-screen glow drawn every frame): the log then wants others */
+static u8 ha_col[4];    /* the draw's first vertex colour (GS 0x80 scale), its alpha the As the colour is scaled by */
+static f32 ha_pos[2];
+static f32 ha_uv[2];
+/* 2026-12-13: hudicons.c counts the munny counter's starts; each of the first HUDADD_ARMS starts logs the next
+ * HUDADD_LOG additive draws whatever their texture, with the texture's TEX0, slot, palette and texmiss reason */
+extern volatile u32 kh1_hud_counter_starts;
+static u32 ha_arm_seen, ha_arms, ha_armed;
+#define HUDADD_ARMS 3
 static void skip(const char *reason) {
+    skip_why = reason;
     if (skipped++ < 16)
         kh1_vita_log("kh1-vgl: skipped draw: %s\n", reason);
 }
@@ -608,7 +671,7 @@ static const char *const tm_name[TM_N] = {
     "loose texture's GS read failed", "loose texture's store failed", "tile copy failed", "palette missing"};
 #define TEXMISS_LOG 4
 u32 kh1_vita_texmiss[TM_N];
-static u32 tm_why, tm_lo, tm_hi, tm_slot;
+/* (tm_why, tm_lo, tm_hi, tm_slot: declared above, with hudadd_dump) */
 static void texmiss_skip(void) {
     u32 w = tm_why < TM_N ? tm_why : TM_NONE;
     skip("texture");
@@ -4567,7 +4630,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     SceUInt64 started, scene_t0 = 0;
     Kh1ProfileFlow expand_flow;
     u32 scene_rt = 7, scene_d0 = 0;
-    int first_draw = 0, drew, ps_r[4] = { 0, 0, 0, 0 }, ps_rdone = 0;
+    int first_draw = 0, drew, ha = 0, ps_r[4] = { 0, 0, 0, 0 }, ps_rdone = 0;
     u32 ps_rnew = 0, ps_rkeep = 0;
     if (!ready)
         return;
@@ -4692,6 +4755,19 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 if (c->depth != KH1_DS_NONE && c->dload != KH1_LOAD_LOAD &&
                     j < rec.n && rec.call[j].dstore == KH1_STORE_DISCARD)
                     group = KH1_DS_NONE;
+                { /* 0.4.9 (0.4.8's crash at Agrabah's 8:19): vitaGL makes an FBO's GXM render target at its first scene,
+                   * for rtscenes (8) scenes a frame.  A shadow copy (alias) is drawn in one scene a frame, and with
+                   * check 11 fixed the room made 15 of them, 256 x 192 each: the 15th render target found no GXM
+                   * memory (SCE_GXM_ERROR_OUT_OF_MEMORY) and the scene on it crashed.  Copies get render targets made
+                   * for one scene; every other target keeps rtscenes */
+                    extern int kh1_vita_rtscenes(void);
+                    static int rts_alias = -1;
+                    int a = c->alias != 0;
+                    if (a != rts_alias) {
+                        vglSetupRenderTargetScenesNum(1, (uint8_t)(a ? 1 : kh1_vita_rtscenes()));
+                        rts_alias = a;
+                    }
+                }
                 cur = target(c->tgt, c->rt, c->w, c->h);
                 if (!cur) {
                     skip("target");
@@ -5280,6 +5356,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 break;
             case KH1_GXM_DRAW: {
                 GLuint texture = bound_texture;
+                /* hudadd (above): an additive draw with no depth test */
+                ha = kh1_vita_hudadd && pk && pk->blend && pk->eq == KH1_BEQ_ADD && pk->fs == KH1_BF_ONE &&
+                     pk->fd == KH1_BF_ONE && pk->ztest == KH1_ZTST_ALWAYS;
+                skip_why = 0;
                 if (vi == KH1_VERT_PPP && kh1_b3870_dbg & 32) kh1_vita_ppp_n[0]++; /* (#270 diagnostic) */
                 /* drawsplit: this draw sampled (its port part split at ds_at, kept only if it reaches the packed call) */
                 int dsm = kh1_vita_drawsplit && ((++ds_ctr * 2654435761u) >> 29) == 0;
@@ -5287,6 +5367,18 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 u32 dk_s0 = kh1_vita_drawsplit ? dk_set() : 0;
                 u32 stride = kh1_vertex_stride(vi),
                     offset = c->v0 * 32, q;
+                if (ha) { /* hudadd: the first vertex as sent */
+                    ha_col[0] = ha_col[1] = ha_col[2] = ha_col[3] = 0xEE;
+                    ha_pos[0] = ha_pos[1] = ha_uv[0] = ha_uv[1] = -1.0f;
+                    if (stride == 32 && (u64)offset + 32 <= r->vring.head) {
+                        const KH1GpuVert *hv = (const KH1GpuVert *)(ring_data + offset);
+                        memcpy(ha_col, hv->rgba, 4);
+                        ha_pos[0] = hv->x;
+                        ha_pos[1] = hv->y;
+                        ha_uv[0] = hv->s;
+                        ha_uv[1] = hv->t;
+                    }
+                }
                 f32 texview[4];
                 part = 3;
                 /* pendsame: the blocks under the draw's scissor rectangle are no longer the words uploaded (once a
@@ -5755,6 +5847,40 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 break;
         }
         if (c->op != KH1_GXM_DRAW && c->op != KH1_GXM_SET_UNIFORMS) st(ST_OTHER);
+        if (ha && c->op == KH1_GXM_DRAW) { /* hudadd (above) */
+            kh1_vita_hudadd_n[0]++;
+            kh1_vita_hudadd_n[drew ? 1 : 2]++;
+            if (!ha_tex0) ha_tex0 = bound_texture;
+            if (kh1_hud_counter_starts != ha_arm_seen) { /* a munny pickup: log what follows */
+                ha_arm_seen = kh1_hud_counter_starts;
+                if (ha_arms < HUDADD_ARMS) {
+                    ha_arms++;
+                    ha_armed = HUDADD_LOG;
+                    kh1_vita_log("kh1-vgl: hudadd: frame %u: munny counter start %u: the next %u additive draws\n", frames,
+                                 ha_arm_seen, HUDADD_LOG);
+                }
+            }
+            /* 2026-12-13: 4 of the first texture's (the title's glow, one a frame), then HUDADD_LOG of any other;
+             * after a counter start, HUDADD_LOG of any texture */
+            if (ha_armed && drew && bound_texture) hudadd_dump(bound_texture, bound_palp);
+            if (ha_armed || (bound_texture == ha_tex0 ? ha_logged < 4 : ha_other < HUDADD_LOG)) {
+                if (ha_armed) ha_armed--;
+                else if (bound_texture == ha_tex0) ha_logged++;
+                else ha_other++;
+                kh1_vita_log("kh1-vgl: hudadd:   tex0 %08x%08x slot %d palette %d texmiss %u, first vertex uv %.3f %.3f\n",
+                             tm_hi, tm_lo, (s32)tm_slot, (int)bound_pal, tm_why, ha_uv[0], ha_uv[1]);
+                kh1_vita_log("kh1-vgl: hudadd: frame %u: %s; %u vertices, class %u, target %s rt %u %u x %u, scissor %d %d "
+                             "%d %d, texture %u, program %s, colour mask %x, first vertex %.0f %.0f rgba %02x %02x %02x %02x | "
+                             "%s\n",
+                             frames, drew ? "drawn" : skip_why ? skip_why : "left out (no vertices, skipblend or a probe)",
+                             c->nv, c->cls, cur ? "bound" : "none", cur ? cur->rt : 0u, cur ? cur->w : 0u, cur ? cur->h : 0u,
+                             ps_r[0], ps_r[1], ps_r[2], ps_r[3], (u32)bound_texture,
+                             !prog ? "none" : prog->fast == 2 ? "fast, direct" : prog->fast ? "fast" : "exact",
+                             pk ? (u32)pk->mask : 0u, ha_pos[0], ha_pos[1], ha_col[0], ha_col[1], ha_col[2], ha_col[3],
+                             pk ? kh1_pipekey_str(pk) : "no pipeline");
+            }
+        }
+        ha = 0;
         if (ps_owed_n && c->op == KH1_GXM_DRAW) { /* pendunder: the draw the blocks were left out for */
             if (drew)
                 ps_owed_n = 0;

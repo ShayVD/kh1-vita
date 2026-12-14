@@ -83,6 +83,9 @@
  *                             them; 0 theirs, as before (it then waits for the GPU thread on the third core)
  *       shadercache=DIR       #152 (vgl_ui.c, a test switch): vitaGL's shader cache folder (ux0:data/kh1/shaders-vitagl
  *                             by default; a new folder is a cold cache)
+ *       shaderseed=0|1        0.4.6 (vgl_ui.c, shaderseed.h, docs/shader-cache-plan.md): 1, the default, copies the VPK's
+ *                             shader cache seed (app0:shaders/, a VPK built with KH1_SHADER_SEED) into the cache once,
+ *                             so a new install reads those shaders instead of compiling them; 0 leaves the cache alone
  *       hold=F1,F2,...        0.0.972: the game thread stops 8 s at each of these frames (up to 8, in order), the
  *                             picture left on the screen: for comparing window captures in Vita3K (docs/gpu-fill.md)
  *       sndcore=N             pins the sound's tick thread and mixer to core N (0, 1 or 2); -1 lets them run on any
@@ -1156,6 +1159,10 @@ static int watchdog(SceSize args, void *argp) {
                 extern int kh1_spu2_prof;
                 void kh1_vita_snd_prof_report(void);
                 if (kh1_spu2_prof) kh1_vita_snd_prof_report();
+            }
+            { /* 2026-12-13: sndngs=1, the audio DSP's side (sndngs.c) */
+                void kh1_vita_ngs_report(void);
+                kh1_vita_ngs_report();
             }
             snd_interp0 = kh1_iop_interp;
             snd_lock0 = kh1_snd_lock_us;
@@ -3316,6 +3323,16 @@ static int watchdog(SceSize args, void *argp) {
                                      "view)\n", kh1_vita_fastfs, kh1_vita_fastfs_draws[0] - fd0[0],
                                      kh1_vita_fastfs_draws[1] - fd0[1], kh1_vita_fastfs_draws[2] - fd0[2],
                                      kh1_vita_fastfs_scaled - fs0);
+                                { /* 2026-12-12 (vitagl.c hudadd, diagnostic): the additive HUD draws this window */
+                                    extern int kh1_vita_hudadd;
+                                    extern u32 kh1_vita_hudadd_n[3];
+                                    static u32 ha0[3];
+                                    if (kh1_vita_hudadd && kh1_vita_hudadd_n[0] != ha0[0])
+                                        vlog("kh1-vita: hudadd=1: additive HUD draws (munny counter, EXP labels) %u: %u drawn, "
+                                             "%u left out\n", kh1_vita_hudadd_n[0] - ha0[0], kh1_vita_hudadd_n[1] - ha0[1],
+                                             kh1_vita_hudadd_n[2] - ha0[2]);
+                                    ha0[0] = kh1_vita_hudadd_n[0], ha0[1] = kh1_vita_hudadd_n[1], ha0[2] = kh1_vita_hudadd_n[2];
+                                }
                                 { /* 2026-11-17 (vitagl.c fxcheap, diagnostic) */
                                     extern int kh1_vita_fxcheap;
                                     extern u32 kh1_vita_fxcheap_progs;
@@ -4082,6 +4099,7 @@ int main(int argc, char **argv) {
     kh1_texcache_budget = 12u << 20; /* 0.0.53: 24 MiB of texels; 0.0.54: 48 (the 0.0.53 log: every decode in the
                                       * landscape an entry dropped for the budget, the heap ~80 of its 160 MiB) */
     config(iso, sizeof iso);
+    { void kh1_vita_crashrep_init(void); kh1_vita_crashrep_init(); } /* 0.4.9 (crashrep=): crashrep.c */
     vlog("kh1-vita: natjcentries=%u metadata=%u bytes (8192 reserved in both modes; buckets=4096, CPU records=2097152 bytes, JC_KEEP=5; GPU budget natjcmb=%u)\n",
          kh1_cmd_jc_capacity(), kh1_cmd_jc_metadata_bytes(), kh1_vita_natjc_mb);
     vlog("kh1-vita: natgridplan=%d natjcplan=%d (P2a opaque planning and validated P0 descriptor hints)\n",

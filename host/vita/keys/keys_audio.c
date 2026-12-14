@@ -26,6 +26,14 @@
  *                             ux0:data/kh1/sndrec.bin (tests/host/snd_test.c replays it); off by default
  *       sndprof=1             2026-11-19 (#216): a "sound by pass" line each window, the mix's time split by pass
  *                             and its voices counted (spu2.c); off by default (it reads the clock per pass and block)
+ *       sndngs=N              2026-12-13 (docs/spu2-ngs.md): 1 (the default) plays the voices on the audio DSP
+ *                             (SceNgs, host/vita/sndngs.c): the ARM keeps the driver, the envelopes and the reverb;
+ *                             0 the ARM mix as before (also what a failed setup falls back to)
+ *       crashrep=N            0.4.9 (host/vita/crashrep.c): 1 (the default) a crash writes ux0:data/kh1/crash.txt
+ *                             (kubridge's exception handlers), then the system's psp2core as before; 2 the game ends
+ *                             after writing it; 0 none.  The next start copies it into kh1.log ("kh1-crash:" lines)
+ *       fastcmp=N             0.4.9 (host/vita/fastcmp.c): 1 (the default) memcmp 16 bytes a pass (--wrap=memcmp,
+ *                             vitaGL's calls included); 0 newlib's
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -37,6 +45,9 @@ int kh1_keys_audio(char *line, char *v) {
     else if (strcmp(line, "iopmem") == 0) kh1_iop_mem_fast = atoi(v); /* 2026-11-11: iop.c's fast translated driver */
     else if (strcmp(line, "sndrec") == 0) kh1_vita_snd_rec = atoi(v); /* 2026-11-11: audio.c's sound recording */
     else if (strcmp(line, "sndprof") == 0) { extern int kh1_spu2_prof; kh1_spu2_prof = atoi(v); } /* #216: the mix by pass */
+    else if (strcmp(line, "sndngs") == 0) { extern int kh1_vita_sndngs; kh1_vita_sndngs = atoi(v); } /* 2026-12-13: sndngs.c */
+    else if (strcmp(line, "crashrep") == 0) { extern int kh1_vita_crashrep; kh1_vita_crashrep = atoi(v); } /* 0.4.9: crashrep.c */
+    else if (strcmp(line, "fastcmp") == 0) { extern int kh1_vita_fastcmp; kh1_vita_fastcmp = atoi(v); } /* 0.4.9: fastcmp.c */
     else if (strcmp(line, "iopcb") == 0) kh1_iop_cb = atoi(v); /* 2026-11-09: iop.c, before the driver loads */
     else return 0;
     return 1;

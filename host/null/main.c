@@ -2430,10 +2430,12 @@ int main(int argc, char **argv) {
         if(getenv("KH1_HOST_PRIMPREP"))kh1_pipes_primprep=atoi(getenv("KH1_HOST_PRIMPREP"))!=0;
         printf("kh1-host: primprep=%d\n",kh1_pipes_primprep);
         { /* config.txt's skipscenes= (host/port/sceneskip.c): START skips a cutscene */
-            extern int kh1_skip_scenes, kh1_skip_guard;
+            extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall;
             if (getenv("KH1_HOST_SKIPSCENES")) kh1_skip_scenes = atoi(getenv("KH1_HOST_SKIPSCENES"));
             /* config.txt's skipguard= (docs/skip-run-stalls.md): a stalled skip run is lifted */
             if (getenv("KH1_HOST_SKIPGUARD")) kh1_skip_guard = atoi(getenv("KH1_HOST_SKIPGUARD")) != 0;
+            /* config.txt's skipstall=: after how many still frames (120) */
+            if (getenv("KH1_HOST_SKIPSTALL")) kh1_skip_stall = atoi(getenv("KH1_HOST_SKIPSTALL"));
         }
         /* config.txt's pppffwd= (issue 186, host/ovr/pppstep.c: a skip run's effects stepped once a step) */
         if (getenv("KH1_HOST_PPPFFWD")) kh1_ppp_ffwd = atoi(getenv("KH1_HOST_PPPFFWD")) != 0;
@@ -2442,6 +2444,10 @@ int main(int argc, char **argv) {
             extern int kh1_scene_time, kh1_scene_log;
             if (getenv("KH1_HOST_SCENETIME")) kh1_scene_time = atoi(getenv("KH1_HOST_SCENETIME")) != 0;
             if (getenv("KH1_HOST_SCENELOG")) kh1_scene_log = atoi(getenv("KH1_HOST_SCENELOG")); /* 2: code dumps */
+            if (getenv("KH1_HOST_SWAPOX")) { extern int kh1_port_swap_ox; kh1_port_swap_ox = atoi(getenv("KH1_HOST_SWAPOX")) != 0; }
+            if (getenv("KH1_HOST_SWAPICONS")) { extern int kh1_hud_swap_icons; kh1_hud_swap_icons = atoi(getenv("KH1_HOST_SWAPICONS")) != 0; }
+            if (getenv("KH1_HOST_TEXTTIME")) { extern int kh1_text_time; kh1_text_time = atoi(getenv("KH1_HOST_TEXTTIME")) != 0; }
+            if (getenv("KH1_HOST_VOICEHOLD")) { extern int kh1_voice_hold; kh1_voice_hold = atoi(getenv("KH1_HOST_VOICEHOLD")) != 0; }
         }
         if (getenv("KH1_HOST_T4BAND")) kh1_gsmem_t4band = atoi(getenv("KH1_HOST_T4BAND")); /* 2026-11-04: config t4band= */
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
@@ -2995,6 +3001,8 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_NATMATS")) kh1_nat_mats_set(atoi(getenv("KH1_HOST_NATMATS"))); /* 2026-11-16: natdraw.h */
         if (getenv("KH1_HOST_HOIST")) kh1_cmd_hoist = atoi(getenv("KH1_HOST_HOIST")); /* 2026-10-31: cmdbuf.c hoist */
+        if (getenv("KH1_HOST_SHCOPYMAX")) kh1_cmd_shcopy_max = atoi(getenv("KH1_HOST_SHCOPYMAX")); /* 2026-12-13 */
+        if (getenv("KH1_HOST_SHCHAIN")) kh1_cmd_shchain = atoi(getenv("KH1_HOST_SHCHAIN")); /* 2026-12-14 */
         if (getenv("KH1_HOST_SHCOPY")) kh1_cmd_shcopy = atoi(getenv("KH1_HOST_SHCOPY")); /* 2026-11-16: cmdbuf.c shcopy */
         if (getenv("KH1_HOST_GRABJOIN")) kh1_cmd_grabjoin = atoi(getenv("KH1_HOST_GRABJOIN")); /* 2026-12-08: cmdbuf.c grabjoin */
         if (getenv("KH1_HOST_GRABCANVAS")) kh1_cmd_grabcanvas = atoi(getenv("KH1_HOST_GRABCANVAS")); /* 2026-12-08: cmdbuf.c */

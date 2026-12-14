@@ -113,8 +113,10 @@ Detalhes em inglês no [README](README.md#movies).
 
 - **Log:** `ux0:data/kh1/kh1.log`, substituído a cada execução.
 - **Saves:** `ux0:data/kh1/mc0/BISLPS-25198-NN/`, com os arquivos originais do cartão de memória do PS2.
-- **Shaders:** compilados no aparelho e guardados em `ux0:data/kh1/shaders-vitagl/`. O VPK não os pré-compila;
-  novas variantes são compiladas conforme aparecem, então pequenas pausas são possíveis até o cache se formar.
+- **Shaders:** compilados no aparelho e guardados em `ux0:data/kh1/shaders-vitagl/`. Um VPK gerado com uma semente de
+  cache (`KH1_SHADER_SEED=DIR`, docs/shader-cache-plan.md) copia seus shaders pré-compilados para essa pasta na primeira
+  execução (`shaderseed=0` no `config.txt` desliga isso); as demais variantes são compiladas conforme aparecem, então
+  pequenas pausas são possíveis até o cache se formar.
   `shaderlog=1` no `config.txt` registra o tempo de preparação de cada shader. `shadertest`, `shacc_ext` e
   `shacc_restart` pertencem ao antigo renderer GXM e são ignorados (com aviso no log) com a vitaGL.
 
