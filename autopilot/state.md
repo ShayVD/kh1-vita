@@ -22,6 +22,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gs-frame-op.md"
       ],
       "agent": "a276e8bd3bf89496e"
+    },
+    {
+      "issue": 407,
+      "branch": "test/407-routes-fail-a-run-that-never-reaches-its",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-407",
+      "started_at": "2026-12-14T21:00:00Z",
+      "last_commit_at": null,
+      "files": [
+        "autopilot/config.json",
+        "tools/vita/hw.game",
+        "docs/autopilot-routes.md"
+      ],
+      "agent": "ac1f7fb9ba36161f3"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -687,27 +700,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 90,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-90.log",
-    "started_at": "2026-12-14T20:00:00Z"
-  },
-  "batch": {
-    "n": 90,
-    "lane": 7,
-    "branch": "batch/90",
-    "base": "f7c4728b07e369e91df3ff91ab86d517ceaf6f73",
-    "issues": [
-      403
-    ],
-    "merges": [
-      "813eabfb08f4b067592ec63c75f6b46a80269f53"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -776,10 +770,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-89",
-        "commit": "65ffb0965aaff0d426538c61ca94ef63bede735e"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-90",
+        "commit": "5d0b87503b4c5e352e87c99b458335ff6608905c"
       },
-      "last_good": "65ffb0965aaff0d426538c61ca94ef63bede735e"
+      "last_good": "5d0b87503b4c5e352e87c99b458335ff6608905c"
     }
   },
   "lanes": [
@@ -1064,3 +1058,4 @@ continue.
 - 2026-12-14T19:05Z vita 7+8: batch 89 PASS (10 routes rc=0, perf PASS). Merged 65ffb096, closed #343 #401, baseline = batch-89, artifact 65ffb096.vpk (relinks work again). Investigating: lkop=1 tt and dj on 65ffb096 (#401's step 1), to size the lookup move before filing its steps. #403 working
 - 2026-12-14T19:25Z vita 7+8: lkop=1 tt and dj on 65ffb096 (rc=0): w_ppp is 4-5% of texture lookups (32-40% of them unkeyed) but CLUT-load heavy (tt 218,437, 88% memo); most lookups overall are GS-memory-only. Filed #405 (PPP CLUT memo by source+TEXA) and #406 (PPP's unkeyed lookups); #326 now depends on them. #403 working; one worker (other container ~90%)
 - 2026-12-14T20:12Z vita 7+8: #403 done (save point is TRIANGLE since trictx; 18 pads fixed; Vita3K gummi route had missed the flight since batch 85, its scene measured Agrabah's Storage), gate PASS into batch/90, testing (gummi scene moves on purpose, compare with batch 84). Filed #407 (p1: fail a route that misses its scene) and #408 (Dive pads). Closed #351 (gs.snap.pages on dc library now 0.028 after #327). Dispatched #356
+- 2026-12-14T21:02Z vita 7+8: batch 90 PASS (judged): 10 routes rc=0; gummi scene moved on purpose (reaches the flight again: draws 67 -> 270.8); repeat run on the same VPK identical but gs.stores +0.03%; vs batch 83's flight nothing worse (dma.gif.sends -77.9%, gs.snap.pages -63.9%). Merged 5d0b8750, closed #403, baseline = batch-90. Dispatched #407 (p1) beside #356: other container down to ~23%
