@@ -8,10 +8,9 @@
 # linked (its report's vitagl source, checked against library_sha256; never the worker's or $MAIN's submodule) and
 # reads SLPS_251.98 (checked against source_elf_sha256) and LIBSSL.IRX from the batch checkout's root or decomp/, then
 # --from's checkout and its runtime/.  The worker's own copies at its root still win.
-# Capturing kh1's holds on Vita3K: config.txt hold=F1,F2,... (up to 8 frames) logs "kh1-vita: hold at frame N" and
-# stands still 8 s; it writes no hold.req, so Encore's v3k_run.sh CAPTURE=1 never grabs.  Watch the run's log
-# (HW_LOG) for that line instead and grab the window within the 8 s with the same grabber CAPTURE builds
-# ($TMPDIR/v3k_window OUT.png VITA3K_PID, from Encore's targets/vita/tools/v3k_window.swift).
+# Capturing kh1's holds on Vita3K: config.txt hold=F1,F2,... (up to 8 frames) with Encore's v3k_run.sh CAPTURE=1,
+# which adds shot_hold=MS: each hold writes ux0:data/kh1/hold.req and waits for hold.ack, and CAPTURE saves
+# OUT/win-N.png (#410, docs/autopilot-routes.md).  Without shot_hold= a hold stands still 8 s and writes nothing.
 RELINK_OUT=build/work
 RELINK_ELF=vita/kh1.elf
 RELINK_EBOOT=vita/eboot.bin
