@@ -19,7 +19,17 @@
  * handlers; its particles are one step on instead of 64 (not seen under the skip run's black).  An effect that ends
  * with its last instance (+0x84 and +0x85 set) is stepped in full (issue 200, ending() below): stepped once a pass its
  * instances died one step a pass, so it ended passes later.  pppffwd=0: every step as the game has it.  Not part of
- * the PS2 build. */
+ * the PS2 build.
+ *
+ * 2026-12-02 (docs/ppp-heap.md "Skip runs filled the heap"; config pppffwdchk=, 1 the default; host
+ * KH1_HOST_PPPFFWDCHK): with the later checks cut to time_only, an effect's instances aged one frame a pass (their
+ * frames move on, and those past their life are freed, in the check's pppStepPrograms) while its emitters went on
+ * making new ones, so they piled up: in Disney Castle's hangar at the second day's end (world 2 room 5) one effect's
+ * instances went from 105 to 1,868 and the effects' heap from ~60 KiB to 712 on the host, and past its 1 MiB on the
+ * Vita, where func_00182588 wrote through the allocator's NULL (0.0.68).  With pppffwdchk=1 every check runs in full
+ * (the game's func_00183878, its draw flag 0 as the stepper passes it) and only the later steps are left out:
+ * instances age and end on the game's schedule (that effect stays at ~96, the heap at 65 KiB at the most).
+ * pppffwdchk=0 keeps the time-only checks. */
 #include <stdio.h>
 #include "common.h"
 #include "../port/ppp_batch.h"
@@ -92,6 +102,14 @@ static int line_add(char *b, int n, int k) {
     return n + snprintf(b + n, sizeof line - n, "...");
 }
 
+/* the effects' heap's manager (src/ppp/pppsys.nostrict.c func_00183a48; docs/ppp-heap.md): +0xC the bytes in use */
+extern u8 D_00615E40[] __asm__("D_00615E40");
+static u32 heap_peak; /* the most bytes in use since the last census */
+
+static u32 heap_used(void) {
+    return ((const u32 *)(void *)D_00615E40)[3];
+}
+
 static void census(const char *when) {
     U00364130 *t = &D_00364130;
     int n;
@@ -126,18 +144,24 @@ static void census(const char *when) {
             h = (h ^ (u32)o->x10) * 16777619u;
         }
     printf("kh1-ppp: frame %lu: %s: pppffwd=%d: %u effects live (%u ended, %u with sound, %u ending with their last "
-           "instance, %u of them with instances), %u sound slots in use (%u following an effect), hash %08x\n", kh1_host_frame(),
-           when, kh1_ppp_ffwd, live, ended, snd, inst, ninst, slots, fx, (unsigned)h);
+           "instance, %u of them with instances), %u sound slots in use (%u following an effect), hash %08x; heap %u KiB "
+           "in use, the most since the last line %u\n", kh1_host_frame(), when, kh1_ppp_ffwd, live, ended, snd, inst, ninst,
+           slots, fx, (unsigned)h, heap_used() >> 10, heap_peak >> 10);
+    heap_peak = heap_used();
     if (live && live <= 24) { /* each: slot, data key, flags (+0x86), time (+0x58), 1 if it has instances (+0x74), * if it ends
-                                 * with its last instance */
+                                 * with its last instance, then / and its instances (2026-12-02) */
         n = snprintf(line, sizeof line, "kh1-ppp: frame %lu: %s: effects:", kh1_host_frame(), when);
         for (i = 0; i < 256; i++) {
             const PObj_364130 *e = &t->pObj[i];
             const PppTimeSys *s = (const PppTimeSys *)e;
+            const PppStepSys *o = (const PppStepSys *)e; /* its instances: the slots' counts */
+            u32 ni = 0;
+            s32 j;
             if (!(e->flags & 1)) continue;
-            n = line_add(line, n, snprintf(line + n, sizeof line - n, " %d:%08x:%x:%x:%d%s", (int)i, (unsigned)e->key,
+            for (j = 0; j < o->nslot; j++) ni += o->slots[j].cnt;
+            n = line_add(line, n, snprintf(line + n, sizeof line - n, " %d:%08x:%x:%x:%d%s/%u", (int)i, (unsigned)e->key,
                                            (unsigned)e->flags, (unsigned)s->time, s->unk74 != 0,
-                                           s->unk84 && s->unk85 ? "*" : ""));
+                                           s->unk84 && s->unk85 ? "*" : "", ni));
         }
         printf("%s\n", line);
     }
@@ -162,6 +186,7 @@ void func_00181738(void) {
     int skip = D_002BC740 == 1;
     if (kh1_scene_log) {
         unsigned long f = kh1_host_frame();
+        if (heap_used() > heap_peak) heap_peak = heap_used();
         if (!skipping && skip) census("skip run starts");
         if (skipping && !skip) {
             skipend = f;
@@ -174,10 +199,11 @@ void func_00181738(void) {
             later = 0;
             census("150 frames after");
         }
+        if (kh1_scene_log >= 2 && skip && skipping && f % 16 == 0) census("in the skip run");
     }
     skipping = skip;
     prev = 0;
-    ffwd = kh1_ppp_ffwd && D_002BC740 == 1;
+    ffwd = kh1_ppp_ffwd && skip;
     kh1c_func_00181738();
     ffwd = 0;
 }
@@ -232,6 +258,6 @@ static s32 time_only(PppTimeSys *s) {
 }
 
 s32 func_00183878(void *e, s32 draw) {
-    if (ffwd && e == prev && nchk++ && !ending(e)) return time_only(e);
+    if (ffwd && !kh1_ppp_ffwd_chk && e == prev && nchk++ && !ending(e)) return time_only(e);
     return kh1c_func_00183878(e, draw);
 }

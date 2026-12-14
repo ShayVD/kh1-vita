@@ -267,6 +267,43 @@
  *       nmat=0                2026-12-07 (natra-nmap, docs/native-renderer-a.md): the map's lookups and CLUT checks scan
  *                             the pages as before; 1, the default: a material's kept page answers while its pages' groups
  *                             are unchanged; 2 the check mode (pipes.c nmapmat.h, dmawalk.c; the `nmat=` line)
+ *       natrec=0              2026-12-09 (docs/gs-worker-ops.md "The map's ops straight to the recorder"): w_nmap's
+ *                             material groups write the GS model's registers and marks per draw again, as before; 1
+ *                             (the default) owes them and settles them once per op, the recorder reading the shadows;
+ *                             2 the check mode (dmawalk.c, gsregs_nmap.h; the `natrec=` line)
+ *       sigct32=0             2026-12-11 (docs/gs-worker-ops.md "The signatures' CT32 blocks left in their source"):
+ *                             a texture signature's waiting CT32 blocks stored at the frame copy (srcsig=2), as
+ *                             before; 1 (the default) left waiting, the take notes them and their readers read the
+ *                             source; 2 stored, the ones 1 leaves counted (gsmem.c; the `sigct32=` line)
+ *       sigany=0              2026-12-11 (docs/gs-worker-ops.md "The signatures' blocks left in their source, any
+ *                             PSM"): a texture signature's waiting T8 / T4 blocks stored at the frame copy, as before
+ *                             (sigct32 still leaves the CT32 ones); 1 (the default) left waiting, the GPU thread
+ *                             decoding them from their source; 2 stored, the ones 1 leaves counted (gsmem.c; the
+ *                             `sigct32=` line)
+ *       snapver=0             2026-12-11 (docs/gs-worker-ops.md "A page's version moves only with its bytes"): a
+ *                             page the frame copy takes moves its version (the loose textures' stamp) though none of
+ *                             its blocks changed, as before; 1 (the default) only when a block changed; 2 the check
+ *                             mode (each page taken unchanged compared with GS memory; gsmem.c; the `snapver=` line)
+ *       snapage=0             2026-12-11 (docs/gs-worker-ops.md "The frame copy's wanted pages by frame"): a page
+ *                             any reader was handed once is wanted by every take from then on, as before; 1 (the
+ *                             default) wants it for the frame it was handed in (a page a reader reached left out stays
+ *                             wanted); 2 the check mode (wanted for good, the reads the frame's own set would have
+ *                             left out counted; gsmem.c; the `snapage=` line)
+ *       smlsrc=0              2026-12-10 (docs/gs-worker-ops.md "The small loads bound to their own copies"): the
+ *                             small loads' kept copies are written again in place and the loads stored, as before; 1
+ *                             (the default) gives each new bytes a buffer of their own and binds the load to it (the
+ *                             PPP effects' CLUT and texture reloads), so the frame copy notes the blocks; 2 the check
+ *                             mode (each own copy's hash compared when found the same and when given up; gsimage.c;
+ *                             the `smlsrc=` line)
+ *       srcany=0              2026-12-10 (docs/gs-worker-ops.md "Reads answered from notes in any PSM"): a loose
+ *                             texture whose blocks are noted in another PSM (the field text's font: CT32 uploaded, T4
+ *                             read), or not at a block's corner, is read from the frame copy, as before; 1 (the
+ *                             default) answers it from the notes' bytes; the check mode is gsreadsrc=2 (gsmem.c
+ *                             src_rect_any; the `srcany=` line)
+ *       gsprov=1              2026-12-09 (docs/gs-worker-ops.md "Who writes the blocks still read"; profiling, 0 the
+ *                             default): each GS memory block's last writer (worker op, sender, store kind) is kept, and
+ *                             the GPU thread's blocks still read from the frame copy are counted by it (gsmem.c blk_pv,
+ *                             vitagl.c; the `gsprov=1:` lines under the `gsreadsrc=` line)
  *       tmsmp=0               2026-12-02: the GS worker's CLUT loads and texture lookups each timed (as before); 1, the
  *                             default: 1 in 8 timed and counted x8, the counts exact (pipes.c; ~60 ms a window of
  *                             clock reads on the island)
@@ -399,6 +436,14 @@ int kh1_keys_gs(char *line, char *v) {
     }
     else if (strcmp(line, "raclut") == 0) { extern int kh1_dma_raclut; kh1_dma_raclut = atoi(v); } /* 2026-12-02 natra */
     else if (strcmp(line, "nmat") == 0) { extern int kh1_pipes_nmat; kh1_pipes_nmat = atoi(v); } /* 2026-12-07 natra-nmap */
+    else if (strcmp(line, "sigct32") == 0) { extern int kh1_gsmem_sigct32; kh1_gsmem_sigct32 = atoi(v); } /* 2026-12-11 */
+    else if (strcmp(line, "sigany") == 0) { extern int kh1_gsmem_sigany; kh1_gsmem_sigany = atoi(v); } /* natrec-8 */
+    else if (strcmp(line, "snapver") == 0) { extern int kh1_gsmem_snapver; kh1_gsmem_snapver = atoi(v); } /* 2026-12-11 */
+    else if (strcmp(line, "snapage") == 0) { extern int kh1_gsmem_snapage; kh1_gsmem_snapage = atoi(v); } /* 2026-12-11 */
+    else if (strcmp(line, "smlsrc") == 0) { extern int kh1_gs_smlsrc; kh1_gs_smlsrc = atoi(v); } /* 2026-12-10 */
+    else if (strcmp(line, "srcany") == 0) { extern int kh1_gsmem_srcany; kh1_gsmem_srcany = atoi(v); } /* 2026-12-10 */
+    else if (strcmp(line, "gsprov") == 0) { extern int kh1_gsmem_gsprov; kh1_gsmem_gsprov = atoi(v); } /* 2026-12-09 */
+    else if (strcmp(line, "natrec") == 0) { extern int kh1_dma_natrec; kh1_dma_natrec = atoi(v); } /* 2026-12-09 natrec */
     else if (strcmp(line, "clutpeek") == 0) { extern int kh1_pipes_clutpeek; kh1_pipes_clutpeek = atoi(v); } /* 2026-12-02 */
     else if (strcmp(line, "tmsmp") == 0) { extern int kh1_pipes_tmsmp; kh1_pipes_tmsmp = atoi(v) != 0; } /* 2026-12-02 */
     else if (strcmp(line, "nmcensus") == 0) { extern int kh1_dma_nmcensus; kh1_dma_nmcensus = atoi(v) != 0; } /* 2026-12-02 */
@@ -1348,6 +1393,21 @@ void kh1_keys_gs_log_window(int part) {
                      "key built %u; render-target scans left out %u, made %u; check mode: %u compared, %u differ\n",
                      kh1_pipes_nmat, t[7], g[0], g[1], g[2], g[3], g[8], g[4], g[5], g[6], g[7]);
                 memcpy(g0, kh1_gs_nm_n, sizeof g0);
+            }
+            { /* 2026-12-09 (natrec, gsregs_nmap.h / dmawalk.c): the map's ops straight to the recorder, and what still
+               * goes through the GS model */
+                extern int kh1_dma_natrec;
+                extern u32 kh1_gs_nr_n[10], kh1_dma_nr_n[4];
+                static u32 n0[10], d0[4];
+                u32 n[10], d[4];
+                for (i = 0; i < 10; i++) n[i] = kh1_gs_nr_n[i] - n0[i];
+                for (i = 0; i < 4; i++) d[i] = kh1_dma_nr_n[i] - d0[i];
+                vlog("kh1-vita: natrec=%d: straight to the recorder: map groups %u, payloads %u, PATH1 marks %u (settles "
+                     "%u; draws counted %u, marked %u); through the GS model: map DIRECTs %u, map payloads %u, map PATH1 "
+                     "marks %u, other payloads %u; check mode: %u compared, %u differ\n", kh1_dma_natrec, n[0], n[1], n[2],
+                     n[3], n[4], n[5], d[0], d[1], d[2], d[3], n[6], n[7]);
+                memcpy(n0, kh1_gs_nr_n, sizeof n0);
+                memcpy(d0, kh1_dma_nr_n, sizeof d0);
             }
             memcpy(t0, kh1_pipes_nm_n, sizeof t0);
             memcpy(c0, kh1_dma_nmat_n, sizeof c0);

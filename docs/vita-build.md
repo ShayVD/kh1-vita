@@ -26,8 +26,10 @@ the Vita's Cortex-A9 with vitasdk and packs `out/vita/kh1-decomp.vpk`:
   - the disc: host/port/cd_image.c reads the user's image with sceIo (64-bit seeks: the image is
     larger than 2 GiB).
 
-**The VPK holds bytes of your own ELF** (the data pieces and defs_host.c's initial values), as
-out/host/kh1-host does. It is build output for your own Vita: never share it, never commit it
+**Since 0.3.9 the VPK holds no bytes of the disc** (docs/disc-support.md): the data pieces and defs_host.c's
+blocks are zeros loaded from the user's disc at boot, the VU1 programs are known by hashes, and every Vita build
+checks the package against the whole ELF, LIBSSL.IRX and the overlays (tools/vita/nodata_check.py). Before 0.3.8 it
+held your ELF's bytes, as out/host/kh1-host still does (`KH1_EMBED_PIECES=1` builds that way). Never commit it
 (.gitignore has `*.vpk`, `*.velf`, `eboot.bin`). The disc image is never in it.
 
 ## Build
@@ -40,19 +42,12 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
    About a minute on 4 cores. Prints `vita: out/vita/kh1-decomp.vpk (... KiB)`.
    For the world map's speed, put your disc's `wm.x` and `gb.x` in out/overlays/ (or `$KH1_OVERLAYS`) first:
    without them the Gummi programs run on the interpreter ("The world map's Gummi programs as C" below).
-   `make vpk` (scripts/build_vpk.py) does this itself since 2026-11-08 when it finds a disc image (`--iso`,
-   `$KH1_ISO`, runtime/ux0/data/kh1/kh1.iso or out/en.iso): only wm.x and gb.x are read, into build/overlays-en.
-   Since 2026-11-22 (#265) an English `make vpk` that finds no disc image, or can't extract wm.x / gb.x from it,
-   stops with an error instead of a warning: such a VPK runs the Gummi programs on the interpreter, `natgummivb`
-   counts nothing and Gummi measurements from it are wrong. A fresh worktree has no disc image (out/ is its own
-   build/work), so give it one either way:
-   - `make vpk KH1_ISO=/path/to/en.iso` (or `export KH1_ISO=...`), or
-   - link it once: `ln -s /path/to/en.iso out/en.iso` (with out -> build/work, the link is build/work/en.iso,
-     outside Git).
-
-   `KH1_ALLOW_NO_GUMMI=1 make vpk` builds without them as before (a warning, the Gummi programs on the
-   interpreter), for builds that don't touch the Gummi scenes. The PT-BR build (`LANG=ptbr`) reads its
-   overlays from runtime/ux0/data/kh1/kh1.iso and is not affected.
+   Since 0.3.8 (2026-12-11, docs/disc-support.md) `make vpk RELEASE=x.y.z` builds **one VPK for every supported
+   disc** (Japanese retail, the English fan patch, PT-BR): no `LANG=` any more. It reads one supported disc image
+   (`KH1_ISO=/path/to/x.iso`, else the first of runtime/iso/*.iso, runtime/ux0/data/kh1/kh1.iso, out/en.iso) for
+   what is translated at build time (SLPS_251.98's VU1 programs, LIBSSL.IRX, wm.x / gb.x into out/overlays), and
+   stops if no image is found or tools/vita/discs.tsv does not know its ELF. The data pieces are zeros in the VPK and
+   are loaded from the user's disc at boot (host/port/lang.c).
 
    Since 2026-11-23 (#282) the host's ARM build (`python3 -I tools/vita/build.py --linux-arm`, out/armlinux/kh1-arm,
    in kh1-armx) checks the same: an English build that finds no wm.x / gb.x in `$KH1_OVERLAYS` (or out/overlays)
@@ -78,7 +73,7 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
 
 ## Run (on a Vita with HENkaku / Ensō, or Vita3K)
 
-1. Install out/vita/kh1-decomp.vpk with VitaShell (title id KHDC00001, "Kingdom Hearts - VITA REMIX").
+1. Install out/vita/kh1-decomp.vpk with VitaShell (title id KHDC00001, "Kingdom Hearts - VITA REMIX x.y.z").
 2. Copy your own disc image to `ux0:data/kh1/kh1.iso` (2048-byte sectors; a raw 2352-byte image as
    `kh1.bin`). Without one the app shows a red screen until START. The English fan patch's ISO works
    too: the app sees the patch's ELF on it and runs in English (docs/english-patch.md).
@@ -88,6 +83,9 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
      Dive to the Heart; `-1` stays in the title state);
    - `frames=N` exit after N frames (0, the default: never);
    - `mc=ux0:...` memory card 1's folder (default `ux0:data/kh1/mc0`);
+   - `mcauto=0` does not create that folder when it is missing (0.4; the default 1 makes it, and its parents, as an
+     empty, formatted card on the first launch: `kh1_mc_prepare` in `host/port/mc_dir.c`; an existing folder is never
+     touched, and a failure logs one `memory card 1: could not create` line and runs with no card, as before);
    - `vu1=0` skips the VIF1 / VU1 path (session 137v, "The 3D path" below; 1, the default, runs it).
    - `awake=1` (the default, 2026-11-14): the console is kept awake while the game runs (a `sceKernelPowerTick` a
      second from its own thread): no screen dimming, screen-off or auto-suspend, with or without button presses.
@@ -1907,8 +1905,8 @@ time the sound needs. Its cost to the frame rate is not measured yet.
 ### The sound's driver as C and a cheaper mix (2026-10-31)
 
 Build with `LIBSSL.IRX` (from your own disc's root) beside the ELF in the repo's root: the build translates the
-driver to C (out/gen/iop_rec.c, never committed; the VPK then holds code made from your disc's driver as well as
-your ELF's bytes, so the same rule applies: never share it). The log says `kh1-iop: the driver runs as C (93
+driver to C (out/gen/iop_rec.c, never committed: code made from your disc's driver, addresses and C, no bytes of
+the IRX since nodata_check covers it in 0.3.9). The log says `kh1-iop: the driver runs as C (93
 functions translated at build time)`; without the file it runs on the interpreter as before. The mixer works in
 passes with NEON for the volumes and sums. Output byte-identical on the host; about 2.5x fewer ARM instructions for
 the two sound threads together (sound-spec 6, "The driver as C and the mix in passes"). Watch the sound line's

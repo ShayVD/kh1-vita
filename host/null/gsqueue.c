@@ -13,6 +13,9 @@
  * Not part of the PS2 build. */
 #include "common.h"
 #include "gsqueue.h"
+/* gsmem.c's (gsprov; weak: the queue's own test links without gsmem.c) */
+extern int kh1_gsmem_gsprov __attribute__((weak));
+extern u32 kh1_gsmem_prov_fn __attribute__((weak));
 #include "platform/vu1.h"
 #include "platform/deep_profile.h"
 
@@ -424,6 +427,7 @@ static void q_run(KH1Q *q, u32 *t, u32 h, KH1QOp *prof, u32 *lcg) {
                 if ((timed = (*lcg >> 29) == 0)) t0 = clock_us(); /* top 3 bits: 1 in 8 */
             }
             if (prof == rops) kh1_recq_timed = timed ? ++rq_seq | 1 : 0; /* a new number each timed op */
+            if (&kh1_gsmem_gsprov && kh1_gsmem_gsprov && q == &gsq) kh1_gsmem_prov_fn = op[0]; /* (gsprov: the stores' writer) */
             if (kh1_gsq_guard && q == &gsq) kh1_gsq_guard_fn((KH1GsqFn)(unsigned long)op[0], op + 4, op + 4 + pa, nqw); /* 2026-11-14 (objtex) */
             ((KH1GsqFn)(unsigned long)op[0])(op + 4, op + 4 + pa, nqw);
             if (prof == rops) kh1_recq_timed = 0;

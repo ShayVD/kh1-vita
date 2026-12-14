@@ -1121,6 +1121,26 @@ def translate(n: int, words, routines=()):
     return pr, pr.emit()
 
 
+M64 = (1 << 64) - 1
+
+
+def tr_hashes(words):
+    """(h16, ha, hb) of a program's words in micro memory order (lower, upper per pair), as host/port/vu1.c tr_step
+    computes them: ha is 64-bit FNV-1a over the u32 words, hb a multiply-xorshift; h16 is ha after the first 16
+    words (tr_find's quick filter)"""
+    a, b, h16 = 0xCBF29CE484222325, 0x9E3779B97F4A7C15, 0
+    k = 0
+    for lo, hi in words:
+        for w in (lo, hi):
+            a = ((a ^ w) * 0x100000001B3) & M64
+            b = ((b ^ w) * 0xFF51AFD7ED558CCD) & M64
+            b ^= b >> 33
+            k += 1
+            if k == 16:
+                h16 = a
+    return h16, a, b
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("elf", type=Path)
@@ -1146,16 +1166,19 @@ def main() -> None:
         except Unsupported as e:
             print(f"vu1_translate: P{n} left to the interpreter: {e}", file=sys.stderr)
             continue
-        ws = ", ".join(f"{lo:#x}u, {hi:#x}u" for lo, hi in words)
-        parts.append(f"static const u32 trw_{n}[] = {{ {ws} }};")
         parts.append(body)
-        table.append((n, len(words)))
+        table.append((n, len(words)) + tr_hashes(words) + (tuple(words),))
         if a.stats:
             print(f"vu1_translate: P{n}: {len(words)} pairs, {len(pr.order)} emitted, entries "
                   f"{','.join(f'{e:#x}' for e in pr.entries)}, {len(pr.mac_nodes)} MAC producers kept", file=sys.stderr)
+    # docs/disc-support.md (phase 2): a program is known by hashes of its words (host/port/vu1.c tr_find), not by the
+    # words themselves, so no microcode is in the build; shortest first, as tr_find's one pass over micro memory wants
     parts.append("static const TrProg tr_progs[] = {")
-    for n, nw in table:
-        parts.append(f"    {{ trw_{n}, {nw}, tr_{n}, {n} }},")
+    # pre: a longer translated program starts with all of this one's words (host/port/vu1_rasmall.h rs_prog_of: an MPG
+    # of exactly these words does not decide the program then)
+    for n, nw, h16, ha, hb, ws in sorted(table, key=lambda t: (t[1], t[0])):
+        pre = int(any(len(o[5]) > nw and o[5][:nw] == ws for o in table))
+        parts.append(f"    {{ {h16:#018x}ull, {ha:#018x}ull, {hb:#018x}ull, {nw}, tr_{n}, {n}, {pre} }},")
     parts.append("};")
     parts.append(f"#define TR_PROGS {len(table)}")
     a.out.parent.mkdir(parents=True, exist_ok=True)

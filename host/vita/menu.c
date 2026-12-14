@@ -38,7 +38,7 @@
  * asks for it; the game, the movie (host/port/movie.c kh1_movie_hold) and the game's sound (audio.c
  * kh1_vita_snd_hold) are held while two choices stand in the middle of the screen, "skip the scene" (what START's
  * skip did: sceneskip.c runs it at the next pad read) and "continue" (the cursor's start, as are START and the cancel
- * button).  pt-BR builds (KH1_LANG_PTBR) say "Pular cena" / "Continuar".
+ * button).  On the PT-BR translation's disc (host/port/lang.c kh1_disc_ui_pt) it says "Pular cena" / "Continuar".
  *
  * While a menu is open the game thread waits here, inside its vblank (main.c), after the GS worker and the GPU
  * frame's thread have finished their queues, so the options can change the GS side's parameters and the menu
@@ -350,13 +350,12 @@ static int tap(int *tx, int *ty) {
 }
 
 /* the scene pause menu's two choices: skip, continue; its box in the middle of the screen, screen pixels */
-#ifdef KH1_LANG_PTBR
-static const char *const scene_names[2] = { "Pular cena", "Continuar" };
-static const char *const scene_title = "Cena pausada";
-#else
-static const char *const scene_names[2] = { "Skip scene", "Continue" };
-static const char *const scene_title = "Scene paused";
-#endif
+/* in the disc's language (2026-12-11, host/port/lang.c kh1_disc_ui_pt: the PT-BR translation's disc) */
+extern int kh1_disc_ui_pt;
+static const char *const scene_names_pt[2] = { "Pular cena", "Continuar" };
+static const char *const scene_names_en[2] = { "Skip scene", "Continue" };
+#define scene_names (kh1_disc_ui_pt ? scene_names_pt : scene_names_en)
+#define scene_title (kh1_disc_ui_pt ? "Cena pausada" : "Scene paused")
 #define SBW 340
 #define SBX ((960 - SBW) / 2)
 #define SBY 172

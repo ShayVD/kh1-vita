@@ -947,3 +947,447 @@ the same spot, run again right after. The GPU thread is the limit, and its cost 
 
 One op a part breaks the GPU thread's joining of renderer B's draws. `rbop` now defaults to 0 (dmawalk.c), and the
 Vita config has `rbop=0` until renderer B's track fixes it.
+
+## The map's ops straight to the recorder (`natrec=1`, 2026-12-09)
+
+Step 1 of retiring the GS worker (native-status.md "Order"): `w_nmap`'s groups, payloads and PATH1 marks go to the
+recorder with no GS register or GS memory model state written per group. The DMA/VIF1 walk and the VU1 model stay as
+the fallback, and a group that cannot take the new path takes the old one.
+
+### What each piece of `w_nmap` still needed from the GS model (natra-nmap2's state, read against the code)
+
+| need | written by (old path) | read by | natrec |
+| --- | --- | --- | --- |
+| `TEX0_2`, `CLAMP_2` | `rac_fast` → `kh1_gs_nm_tex2` (`set()` twice; `g_tex0` with the CLUT load held, so a no-op) | the recorder's `prim_state` (the state op's words, the texture lookup's key); the draw record's key; the digest's register file; whatever op comes next | kept in shadows (`nr_ctx`); the recorder reads them through `kh1_gs_nr_view`; written into the register file once, when the op ends |
+| `PRIM` (a payload's PRE) | `kh1_gs_write(0x00)` | the same, plus `gs_prim()` | a shadow (`nr_prim`), settled at the same time |
+| `kh1_gs_gen` | `set()`, at each change of value | the recorder's change tests (`dir_gen`, `last_gen`: a new state op and a lookup) | moved exactly as `set()` would move it, so the recorder makes the same ops |
+| the draw record (`cur`, `gs_find`) | `kh1_gs_native_sum_nm` | the frame's draw list (`kh1_gs_draws`: the TRACE=5 list, `lost` in the digest), later draws with the same key | kept as before from the material (natra-nmap2), with the shadows as the key's registers; `cur` / `relook` are left exactly as `set()` leaves them |
+| the texture lookup | the recorder (`tex_lookup`, `nm_stamp`) | — | unchanged: it is the recorder's own work, keyed by the shadow `TEX0` |
+| the CLUT binding | raclut (`kh1_pipes_ra_clut`; loads owed to `rac_sync`) | — | unchanged (it was already owed) |
+| PATH1 marks | `kh1_gs_path1` / `_n`: `KH1GsState.path1` and a draw into context 2's targets | the digest (`path1`, GS memory's target counts) | counted; added once when the op ends |
+| the draws' GS memory marks | `kh1_gsmem_draw_n` | GS memory's target counts (digest and statistics); a draw's first marking of a target (pages drawn), read by later texture lookups | owed only while the draw would just count (`kh1_gsmem_draw_memo`: the same registers as the last draw, no upload since). Otherwise the owed counts are added first and the draw is made as before, in the same order |
+
+Only map records run inside `w_nmap`, and they write nothing but `TEX0_2`, `CLAMP_2` and `PRIM`, so the view
+(context 2 as the register file holds it, with the shadows' `TEX0` / `CLAMP`) is what the register file would hold.
+Settlement (`kh1_gs_nr_end`) happens when the op ends, and also before any record inside it that goes the GS way: a
+DIRECT with no fast material (new material, changed words, `TEXA`, CLUT pages), a payload with no one-PRIM summary, or
+a payload with no material. The marks before the op's first fast group still go the old way.
+
+Code: `host/null/gsregs_nmap.h` (`kh1_gs_nr_*`, the check mode `kh1_gs_nrc_*`), `gsnmap.h`, `dmawalk.c` (`rac_fast`,
+`nat_one`, `w_nmap`), `gsmem.c` (`kh1_gsmem_draw_memo`, `kh1_gsmem_draw_count`), `pipes.c` (`prim_state` reads
+`kh1_gs_nr_view`). Config `natrec=` (0 the old path, 1 the default, 2 the check mode: the old path runs, and the
+shadows, the recorder's view of context 2, `PRMODE` / `TEXA`, the generation and the marks' count are compared with the
+model after every write and at the op's end); host `KH1_HOST_NATREC`. Needs `nmat` (the payloads' draw record comes
+from the material). The Vita prints a line every window:
+
+    kh1-vita: natrec=1: straight to the recorder: map groups N, payloads N, PATH1 marks N (settles N; draws counted N,
+    marked N); through the GS model: map DIRECTs N, map payloads N, map PATH1 marks N, other payloads N; check mode:
+    N compared, N differ
+
+"draws counted" and "marked" are GS memory's target draw counts (triangles, as `kh1_gsmem_draw_n` counts them) owed
+and made live. "other payloads" are `w_native_dir`'s and the other ops' `nat_one` payloads, all through the model.
+
+### Host, the island (`tests/host/pads/di_jump.txt`, 7,000 frames, `KH1_HOST_GSQ_CHECK=50`)
+
+- `natrec=0`, `1` and `2`: the 140 `gsq digest` lines are identical. With the new `KH1_HOST_GSQDRAWS=1` (host/null/main.c,
+  gsregs.c `kh1_gs_dhash`: every send's draw records hashed when they are cleared, which the digest does not hold), the
+  140 `gsq draws` lines are identical too (285,297 records). `tests/port_selftest.sh`: PASS.
+- `natrec=1`: 49,724 map groups, 49,724 payloads and 468,339 PATH1 marks went straight to the recorder, with 2,920
+  settlements (2,821 `w_nmap` ops). The draws' GS memory marks were all owed: 15.5 M draw counts, 0 drawn live. Through
+  the GS model inside `w_nmap`: 75 DIRECTs (new materials), their 75 payloads, and 7,483 marks that came before an
+  op's first fast group. Outside it: 72,143 other payloads (`w_native_dir` and the others).
+- `natrec=2`: 102,368 compared (each write's shadows, view, `PRMODE` / `TEXA` and generation, and each op's marks
+  count), 0 differ.
+- Across builds: a build of main and this one differ in 2 of the 140 digests (frames 4,900 and 4,950, memory only),
+  and they do so with `natrec=0` too. `KH1_HOST_GSQDUMP=4900` shows 20 words at x 1-13, y 930-939 (CT32 rows of 1,024).
+  They hold host addresses of game data (`D_00370200` + n), which an upload carries into GS memory. Any change that
+  moves the host's data segment moves them (here by 0x1000), so this predates natrec. Compare digests within one build.
+
+What it costs, `KH1_HOST_OPSPLIT=1000:6900` (the GS worker's ms by op over 5,900 frames, about 49 windows of 2 s),
+`natrec=0` and `=1` run side by side, three pairs (the host is emulated amd64, so this is a guide only):
+
+| pair | `w_nmap` 0 → 1 | `w_native_dir` 0 → 1 | all worker ops 0 → 1 |
+| --- | --- | --- | --- |
+| 1 | 1,881 → 1,930 | 2,065 → 2,086 | 48,121 → 48,139 |
+| 2 | 2,034 → 2,064 | 2,234 → 2,367 | 48,705 → 49,330 |
+| 3 | 1,763 → 1,673 | 2,081 → 2,083 | 46,287 → 47,094 |
+| mean, ms a window | 38.5 → 38.4 | 43.2 → 44.3 | |
+
+On the host, `w_nmap` costs the same with natrec as without: the difference is under the noise (`w_native_dir`,
+which natrec does not touch, varies as much). `KH1_HOST_NDTIME=1` on the old path (1 payload in 4, x4, all `nat_one`
+payloads, 7,000 frames) shows why: of 5,970 ms, the GS model's part is 546 (the PRIM write 105, the draw record 306,
+GS memory's targets 135), and the recorder's is 4,875 (an open op ended 249, the state 1,821 with its 285 ms of new
+state ops and 906 ms of texture lookups, the op put 2,805). natra-nmap2 had already taken most of the record's
+part for the map. What natrec adds is the cut itself: inside `w_nmap`, the GS model's state now comes from the
+material and is settled once per op. The worker's work there is now the recorder's. This is the precondition for
+the later steps (running these ops anywhere other than the worker, the frame copy, `gsworker=2`). On the Vita, the
+`natrec=` line counts the same items. The `w_nmap's parts` line measures the time.
+
+### What is left (not done here)
+
+- **`w_native_dir`** (renderer B, natobj, P13, the walked-to-native payloads). Its draw state comes from registers
+  that the GIF senders (`w_send`, `w_objtex`, gspkt; B textures `func_0015ff78` / `func_0015f388`) write as A+D words
+  through the model, and its `gs_find` keys on those. No material holds them. This waits for step 3 (the GIF senders
+  recorded from their builders), when the state comes from the builder rather than the register file.
+- **`w_path1` / `w_path1n`** outside the map: marks are held and handed over with the next op (`natgsdirect`); each one
+  is a counter plus GS memory's draw count, already memoised (`kh1_gsmem_draw`'s `dl_*`). Owing them across ops would
+  need the next op's registers to be known.
+- **The draw record per map payload** (`gs_native_nm`) is still kept, because the frame's draw list (the
+  `gsq draws` hash, `lost` in the digest, later draws with the same key) reads it. A list kept per material and frame
+  could leave it out.
+- **Groups whose DIRECT goes the GS way.** On the island these are only new materials (75). In Deep Jungle, the
+  0.0.265 and 0.0.266 logs show raclut failing its "CLUT pages" test on almost every group in 5:0, 5:1, 5:2, 5:11 and
+  5:12: in 5:11, 15,246 fast against 406,932 failed, and each failure learns the material again. There `w_nmap` stays
+  the GS way (CLUT load, register writes, a material learned per group), and natrec covers nothing. The CLUT's pages
+  move every frame (palette animation uploads, or drawn bits from the texanim sprites), so a key by the CLUT's content
+  (`clut_kept`'s hash) would be needed rather than the pages' stamp.
+- **The recorder's own cost** is the largest part of `w_nmap`: the op put (`kh1_recq_put`) and the state ops. That
+  work stays wherever the ops run.
+
+## natrec on the Vita (0.3.1), step 1's leftovers and step 2's readers (2026-12-09, measuring)
+
+0.3.1 (natrec-1) on the Vita: the picture is right. Destiny Islands 1:0 went from 55 to 58 pictures a window
+(0.0.263 → 0.3.1), and Deep Jungle 5:5 from 56 to 58. Coverage per room (`natrec=` line, summed): 1:0 166,299 groups
+straight, 124 through the model; 5:14 843,269 / 188; 5:5 286,863 / 53. raclut's "CLUT pages" failures in Deep
+Jungle (0.0.265-0.0.266) are gone in 0.3.1 (5:12: 1 in 42 windows), so those rooms are covered too. The GPU thread
+(~1,410 ms a window) is now the busiest thread. The GS worker does ~780-810 ms.
+
+A one-off: one window of `kh1.log.1` has `w_nmap` at 2,958 ms in 75 calls (35 pictures). Its texture lookups decoded
+2.4 M texels (`texture lookups' parts: ... 914 the cache's get`, 484 ms of decodes, 283 of raw words): new map
+textures after a load, decoded on the worker inside the map's lookups. It is not natrec's work.
+
+### (a) What is left of step 1 in `w_nmap` is not worth a cut
+
+5:5, a window: `w_nmap` 274 ms in 172 ops. Its parts are the DIRECT words 41 ms and the payloads 143 ms, 95 of them
+lookups. Map lookups take the material's page answer 7,728 times a window. All texture lookups: 11,443 a window,
+199 ms. That breaks down into the pages' stamp 24 ms, the cache's get 109 ms (hinted stamp hits 10, stamp scan 22,
+versions 12, signatures 12, raw 9, decodes 14), and the palette check plus the `r_texture` op ~66 ms. The hinted hit
+is a hash and five compares, ~2 us. A material holding its cache slot could leave out only that, plus some of the
+stamp scan: under ~15 ms a window, below what a 2 s window's noise shows. The rest is the recorder's (the op put, the
+palette). The per-payload draw record is the same case: a probe after each frame's clear, already from the
+material's kept key. Not done.
+
+### (b) What the GPU thread still reads of GS memory (0.3.1, a window, gameplay rooms)
+
+| room | frame copy: pages taken | copy on the worker (ms) | copy read (blocks) | GS blocks read: into targets / loose | from sources | target blocks drawn from kept copies (`pendkeep`) | uploads into targets' pages |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1:0 | 1,556 | 38 | 2,419 | 1,708 / 141 | 147 | 55,982 | 4,067 |
+| 5:5 | 1,512 | 37 | 704 | 124 / 119 | 14 | 43,698 | 4,140 |
+| 5:14 | 1,448 | 29 | 769 | 19 / 70 | 0 | 51,658 | 3,745 |
+| 5:12 | 1,446 | 32 | 1,338 | 106 / 800 | 1 | 51,513 | 3,728 |
+
+- `snapoff=1` already copies only the pages a reader can read. What keeps ~1,450-1,550 pages a window wanted is the
+  uploads into targets' pages (~3,700-4,100 a window, the slot-capture and off-screen targets). Their blocks are
+  drawn on the GPU from kept copies (`pendkeep`, ~44,000-56,000 blocks) with no CPU write. The frame copy still gives
+  them their ids (`upstamp`'s hashes are taken at the copy) and the few blocks read whole.
+- The blocks really read from the copy are 89-1,850 a window. Sources answer 0-147 of them (`gsreadsrc`), and
+  `pendsrc` answers none (whole CT32 blocks only).
+- Ceiling of step 2 on these numbers: the copy's 29-38 ms a window on the worker, plus the GPU thread's `target
+  upload` op (24-40 ms) and `pendkeep`'s quads (~62 ms in 1:0). The worker is not the limit now (the GPU thread is),
+  so dropping the frame copy frees about 2 % of the worker and less of the GPU thread.
+- Dropping the copy needs: (1) the target uploads' block ids from the upload's source at the upload, not from the
+  copy; (2) the read blocks of uploads into targets (1:0: ~1,700) and the loose textures (5:12: ~800) from their
+  sources, whose binding (`texsrc`, `snapsrc`) does not cover them today; (3) `pendkeep` / `upstamp` keyed by those
+  ids. Each one needs a Vita (or gxmcheck) measurement of which sender the blocks come from first. The host run has no
+  GPU thread readers.
+
+## Who writes the blocks still read (`gsprov=1`, 2026-12-09, profiling)
+
+Step 2 binds the blocks the GPU thread still reads to the source they come from. First it needs to know which game
+code sends them. `gsprov=1` (config, 0 the default; host `KH1_HOST_GSPROV=1`) keeps, per GS memory block, its last
+writer: the GS worker op that ran the store (`gsqueue.c` `q_run`), the sender of the block that op ran (`dmawalk.c`
+`kh1_dma_prov_who`: the running `w_block`'s sender, the `PlatDmaSend` / `kh1_dma_gif_direct` return address;
+for the uploads, `w_load` / `w_load_gen` / `w_load_big`, the code that called `PlatGsExecLoadImage`, carried in the
+op), and the kind of store:
+
+| store | where | what |
+| --- | --- | --- |
+| 0 changed bytes | `STORED` | a store that changed bytes: local copies, IMAGE pixels, the other writers of `vm` |
+| 1 pixel store | `st32_was` | a draw's or a pixel's word |
+| 2 source binding | `sb_bind` | an upload bound to its source (`texsrc`), its bytes not yet in `vm` |
+| 3 upload | `band_mark` | an upload's block, the same bytes again included |
+
+The writer is 1 + a slot in a 128-slot table (`kh1_gsmem_prov_key`); the last slot takes the rest. `blk_id` puts it
+in the frame copy's fourth id word (`kh1_gsmem_snap_id[b][3]`, unused before). The GPU thread's readers count the
+blocks they still read from the copy by it: `pend_write`'s and `gs_read_block`'s (uploads into targets) and
+`gs_read_rect`'s (loose textures). The watchdog prints the eight largest per reader under the `gsreadsrc=` line:
+
+    kh1-vita: gsprov=1: uploads into targets: 1708 blocks read from the copy, by last writer (37 writers known):
+    kh1-vita: gsprov=1:      1210 blocks: op 8111xxxx sender 81yyyyyy store 3 (upload)
+
+`op` and `sender` are code addresses: name them with `tools/vita/gsops.py` (log address = ELF address + the
+`image: code` offset + 1). A block kept by `snapblk` keeps the writer of its last take. Nothing else reads the
+writer: the stores and the copy are the same as with 0 (host: 140/140 digests the same, `gsprov` 0 against 1, one
+build).
+
+The host has no frame copy and no GPU thread, so its `gsprov=` line counts GS memory's blocks at the end of the run by
+last writer instead. On the island route (7,000 frames), 53 writers were known. The largest:
+
+| blocks | op | sender | store |
+| --- | --- | --- | --- |
+| 5,168 | (never written) | | |
+| 3,807 | `w_load_big` | `func_00100e08` (src/game/roombg.c) | upload |
+| 2,560 | `w_load_big` | `func_00100ef8` (roombg.c) | pixel store |
+| 2,575 | `w_load_big` | `func_00109f88` (src/screen/capture.c, two calls) | pixel store |
+| 935 | `w_load_big` | `func_0010c4b0` (src/text/fldtext.c) | changed bytes |
+| 495 | `w_load_gen` | `func_0010b030` (src/gfx/objwin.c) | pixel store |
+
+These are the blocks in GS memory, not the ones read. Which of them the GPU thread still reads is the Vita's to say.
+
+### What 0.3.2 named (Traverse Town and Agrabah, `gsprov=1`; tools/vita/gsprov.py)
+
+| room | uploads into targets: blocks read a window | the largest writers | loose textures: blocks read a window | the largest writers |
+| --- | --- | --- | --- | --- |
+| 3:24 | 1,573 | the PPP texture reloads (`w_load_gen`: `func_00180b40` 854, `func_00180ab8` 496) | 3,264 | the field text's font (`w_load_big`: `func_0010c4b0` 2,839) |
+| 3:0 | 530 | `func_00180b40` 264, `func_00101048` pixel stores 135 | 562 | `func_0010c4b0` 160 |
+| 8:3 | 8 | | 583 | `func_0010c4b0` 303, `func_00109e20` / `func_00109cd0` pixel stores 164 |
+
+"Writer not known" is 43-120 blocks a window.
+
+## Reads answered from notes in any PSM (`srcany=1`, 2026-12-10)
+
+`func_0010c4b0` (src/text/fldtext.c) uploads the field text's font as CT32 256x256 at block 0x3600 (row length 4).
+Its draws read the same 256 KiB as T4 512x512 (TEX0 `0x2000000665423600`, row length 8). `kh1_gsmem_snap_src_rect`
+answered a loose texture only when every block's note was in the PSM it is read in. So these reads, the largest
+reader left (2,839 of 3,264 blocks a window in 3:24), went to the frame copy.
+
+`srcany=1` (config, the default; 0 as before; host `KH1_HOST_SRCANY`) answers a rectangle whose blocks are all noted
+in another PSM, or that does not start at a block's corner (`gsmem.c` `src_rect_any`):
+
+- Each block's 256 bytes are decoded from its note, as `snp_put` would leave them in the copy (`snp_decode`: a source's
+  rows in its PSM, or a kept block's raw bytes).
+- The texels are taken from those bytes by their place in the block, which depends on the PSM alone (`ib_tab`, built
+  once a PSM from `kh1_gsmem_addr`). T4, T8 and CT32 have their own loops; the other PSMs go through `at_in`.
+- Z formats are left to the copy.
+
+The check mode is `gsreadsrc=2`: every rectangle answered from notes is also read from the copy and compared (the
+`gsreadsrc=` line's "differ"). The watchdog's `srcany=` line counts the rectangles and blocks answered, and the
+rectangles that still went to the copy because one of their blocks had no note (a page copied whole: its bytes are in
+the copy, not noted).
+
+Host: `tests/host/gsfast_test.c` now also reads each copy's blocks in another PSM (CT32, T8, T4, CT16; any corner, 1-64
+texels a side) and compares with the copy. 14 rectangles a run, 0 differ, in the plain, `lz` and `id` runs. A copy of
+`gsmem.c` with the texel's place off by one gives 14 of 14 differ. The host has no GPU thread readers, so how much of
+the 2,839 blocks `srcany` answers is the Vita's to say: the notes cover a block only while it waits (a source's
+binding, or a kept block not yet copied into GS memory) when the copy is taken.
+
+### Next: the PPP reloads (uploads into targets)
+
+The largest readers of uploads into targets are the PPP effects' reloads, small loads (`w_load_gen`) from the game's
+PPP data in EE memory, every frame:
+
+- `func_00180b40` (src/ppp/pppsys.c): the effects' CLUTs, 16x16 or 8x2 CT32 at block 0x3D40 and on.
+- `func_00180ab8`: their textures.
+
+Small loads are never bound to a source (`w_load_big` passes its tag only for `ldsrc`'s own copies), so their blocks
+are stored into GS memory (store 3, "upload") and the GPU thread reads them from the copy. Binding them to the PPP
+data, or to their kept copy, needs that buffer to stay as it is while the binding waits. The kept small copies are
+written again in place.
+
+## The small loads bound to their own copies (`smlsrc=1`, 2026-12-10)
+
+`smlsrc=1` (config, the default; host `KH1_HOST_SMLSRC`) gives the small loads (`ldgen`'s kept copies, `w_load_gen`)
+`ldsrc`'s rule: a kept copy is never written again once an op may have bound to it (`gsimage.c` `copy_drop`):
+
+- New bytes go into a new buffer. The old one goes to the worker in order (`w_big_drop`: its waiting blocks stored, the
+  buffer freed after the next frame copy).
+- A copy evicted for the 8 MiB budget goes the same way. Its bytes leave the budget at once; the buffer is freed after
+  the take.
+- `w_load_gen` passes its generation as the tag, so `load_image` binds the upload to the copy (`texsrc=1`,
+  `kh1_gsmem_image_src`) when `sb_ok` allows it: whole blocks, a PSM `band_*` stores, a word-aligned source. The PPP
+  CLUTs of 16x16 qualify; the 8x2 ones do not, and are stored as before.
+- The blocks then wait in their binding. The frame copy notes them, and the GPU thread's readers decode them from the
+  copy (`pendsrc` for whole CT32 blocks into targets, `gsreadsrc` / `srcany` for the rest).
+- The list of buffers waiting for a take to be freed (`snp_free`) was 64 long, and freed the oldest when full. The small
+  loads give up a few copies a frame and more at a load, so it now grows.
+
+`ldsrc` (the large loads) stays 0. It was turned off in 0.0.984 because the frame copy then stored the bound blocks every
+frame for the GPU thread's target uploads. Since then the take notes waiting blocks (`snapsrc`), and the readers decode
+them (`pendsrc`, `gsreadsrc`, `srcany`).
+
+`smlsrc=2` is the check mode: each own copy's hash is taken when its bytes are copied in, and compared when the copy is
+found the same again and when it is given up (the `smlsrc=` line's "differ"). `gsreadsrc=2` and `pendsrc=2` check the
+readers' answers from the notes. 0: the copies are written again in place and the loads stored, as before.
+
+The watchdog's `smlsrc=` line, under `ldgen=`: small loads bound to their own copy, own copies given up, the check.
+
+Host, the island (7,000 frames, one build): 112,469 small loads, 97,889 of them bound to their own copy. `smlsrc` 0, 1
+and 2 give 140/140 the same digests, as does 1 with `KH1_HOST_GPUQ=1`. The check compared 112,273 copies found the same,
+0 differ. The route gives up no copy (196 new bytes, 256 slots), so a build with an 8-slot table
+(`-DSML_KEPT=8`) gives one up at nearly every load: 112,461 given up and checked, 0 differ, digests the same as
+`smlsrc=0` in that build.
+
+## 0.3.3 (`srcany=1`) on the Vita, and `srcany` for rectangles noted in part (natrec-5)
+
+0.3.3 (Agrabah 8:7, Traverse Town 3:7, 3:0, 3:1, 3:17, 3:24, 3:10): no visual problem. Means a window:
+
+| room | GS blocks read: all / into targets / loose / from sources | `srcany` answered |
+| --- | --- | --- |
+| 3:24 | 1,343 / 1,128 / 214 / 210 (0.3.2: 4,222 / 1,375 / 2,847 / 305) | 0 |
+| 3:17 | 8,252 / 142 / 8,110 / 329 | 291 blocks; 65 rectangles to the copy |
+| 3:0 | 4,711 / 4,486 / 226 / 154 (0.3.2: 1,093 / 530 / 562 / 7) | 0 |
+
+- The fall of 3:24's loose reads is the play's. In these windows the field text was not drawn (loose textures 0 in
+  most windows), so `func_0010c4b0`'s font was never read. `srcany` did not answer it.
+- 3:17's loose textures are noted in part. 76-104 rectangles a window went to the copy because one block of theirs
+  had no note, while the readers decoded 6,500-12,000 notes into the copy for them ("decoded by readers").
+- 3:0's 4,486 blocks into targets are this run's play (0.3.2 had 530). Their writers need `gsprov=1`.
+
+`srcany` now takes a rectangle with some blocks noted and some not: the noted blocks from their notes, the others from
+the copy (`kh1_gsmem_snap_read_block`). Only those count as the copy's reads (`gsreadsrc=`'s "loose textures"), and
+with `gsprov=1` they are counted by their last writer. A rectangle with no block noted is read from the copy as before.
+The `srcany=` line now reads: rectangles answered, blocks from notes, blocks from the copy, rectangles with no block
+noted. Host: `gsfast_test` answers 24 rectangles a run in another PSM (14 before), 0 differ.
+
+## 0.3.4 (`smlsrc=1`), and the frame copy's wanted pages by frame (`snapage=1`, natrec-6)
+
+0.3.4 (Traverse Town 3:10, 3:0, 3:1, 3:24; Agrabah 8:10, 8:7, 8:2, 8:5, 8:3, 8:18): no visual problem. `smlsrc` binds
+~1,700-3,100 small loads a window. The blocks answered from sources went up in Traverse Town (3:24: 1,222 a window,
+0.3.2: 297), and the reads into targets fell where the PPP effects run.
+
+What the frame copy still costs, from 0.3.4's lines in Agrabah 8:5 (a window):
+
+- `snapoff=`: 1,149 pages taken, 0 left out, 504 pages wanted, the copy read 182-190 times.
+- `snapblk=`: the takes copied 22-100 blocks. 5,000-5,200 were left as the copy held them (the same id), and 31,500
+  waiting blocks went to their note.
+- The worker's frame op: 30-32 ms "the copies for it", against ~1,100-1,190 ms waiting for the GPU thread.
+
+So the copy's bytes are already almost gone (`snapblk`, `snapsrc`, `kbnote`). The pages it "takes" are a walk over each
+wanted page's blocks for their ids and notes. What kept that walk at ~1,150-1,550 pages a window is `snap_want`: a page
+handed to a reader once stayed wanted for good. After a few minutes of play, 502-504 of the 512 pages were wanted.
+
+`snapage=1` (config, the default; host `KH1_HOST_SNAPAGE`) wants a page only for the frame it was handed in:
+
+- `want_rect` stamps the page with the coming frame op's number (`snap_wtk`). A take wants the pages stamped for it,
+  and the pages a reader reached left out (`snap_rd`), which stay wanted for good as before.
+- A page not wanted is left out of the take, and copied by the first take that wants it (`snapoff`'s own rules:
+  `snap_leftb`, `snap_pend`).
+- With two copies (`snap2`), a frame op whose take would copy nothing still takes when a wanted page was left out of
+  the copy the readers read now. Without that take they would read the page there.
+
+`snapage=2` is the check mode: a page handed once is wanted for good, as with 0, and the reads of a page the frame's
+own set would have left out are counted (the `snapage=` line's "check"). 0: as before.
+
+Host: `tests/host/snapoff_test.c` has a fifth part. Each of 3,000 frames hands the pages its readers read (one page in
+four) and reads only those. Every read equals GS memory, none is stale, with one copy and with two, and pages of
+earlier frames are left out (2,937 and 4,662). Two more mutants in `port_selftest.sh` must fail it: the take ignoring
+the frame's own stamp (`>` for `>=`), and `snap2` not taking for a page left out of the copy read (14 stale reads).
+
+The watchdog's `snapage=` line: takes, pages wanted a take, and the check. Watch `snapoff=`'s "on a page left out" too.
+It counts reads that found a page left out (stale bytes, one frame), and must stay 0.
+
+## 0.3.4 with gsprov=1: the readers' writers, and natrec-7
+
+The 0.3.4 run with `gsprov=1` (`logs/0.3.5/kh1.log`, summed by `tools/vita/gsprov.py`) named who last wrote the blocks the
+GPU thread read from the frame copy.
+
+### A page's version moves only with its bytes (`snapver=1`)
+
+In 3:1, ~10,800 of 11,100 loose-texture blocks a window were last written by `func_00101048+0x1cf`, a "pixel store".
+That is roombg.c's `func_00100ef8`: the room's 256 x 1024 PSMT8H texture at TBP 0. The `loose textures:` lines of those
+windows show it was never converted: `loosesame=1` read 10-54 of them a window back equal to their GPU copy (~2.5-14 MiB).
+
+The cause: `st32_was` touches a page (`TOUCHED`: `dirty_pg`) even when the store puts back the bits the word held. The
+sprites and pixel stores do that most of the time. The next take copied the page and moved its version (`snap_verb`).
+With `snapblk` it copied none of its blocks, since no block id had moved. The loose textures' stamp
+(`kh1_gsmem_snap_tex_ver`, gxm.c's too) is the newest version of their pages. So every take that found pages 0-31
+touched sent the whole texture back through `gs_read_rect` and `loosesame`'s compare.
+
+`snapver=1` (config, the default; host `KH1_HOST_SNAPVER`) moves a page's version only when `snap_page` copied a block
+of it, or the lz loop changed a note. Otherwise the page keeps the version of the bytes it still holds. With `snap2`,
+the other copy takes that same version (`snap_pver`). `snapver=2` checks it: each page taken with no block copied is
+compared whole with GS memory (its waiting blocks aside), and the line counts the differences. 0: as before.
+
+Host: `snapoff_test` part 5 now stores pixels back with their own bits too. At each read of a page whose version was
+read before, it requires the same texels: 7,023 and 6,212 such reads (one copy, two), none different. A mutant that
+keeps the version though blocks changed fails it.
+
+### Agrabah's loose textures
+
+8:7, 8:2 and 8:0's writers are capture.c's `func_00109f88`, `func_0010a378`, `func_00109cd0` and `func_00109e20`, plus
+pause.c's `func_00102a48`. They load a stored frame back as PSMCT24, 512 x 192 at TBP 0xE00 and 0x1400 (the menu and
+pause backgrounds). The texels are new each time: one conversion of each capture (~1 MiB), in the windows where a menu
+opens. 8:5 had 10 blocks a window this run. A CT24 upload keeps each word's alpha byte, so its blocks are not a source's
+bytes alone, and `sb_ok` does not bind it. Binding them would need a CT24 source kind. That is left for the step that
+drops the frame copy, for ~200 blocks a window at most.
+
+### The signatures' CT32 blocks left in their source (`sigct32=1`)
+
+In 3:24 and 3:0, 420-560 blocks a window into targets were "source binding" blocks of pppsys.c's `func_00180ab8` and
+`func_00180b40` (the CLUTs, 16 x 16 and 8 x 2 CT32), still read from the copy. The `blocks stored from a source, by
+reader` line names why: 2,700-2,900 a window stored for signatures. `srcsig=2` (#291) stores at the take every waiting
+block a texture's signature hashed from the memo, because in 0.6.0 the GPU thread paid to decode the notes otherwise.
+
+A CT32 note needs no decoding. `pendsrc` reads its rows straight from the source, and `kh1_gsmem_snap_src_rect` reads a
+loose texture's. `sigct32=1` (the default; host `KH1_HOST_SIGCT32`) leaves a CT32 binding's blocks waiting at the take,
+noted. 2 stores them as before and counts the ones 1 would leave. 0: as before. The reads from sources are checked by
+`pendsrc=2` and `gsreadsrc=2`.
+
+Host: `gsfast_test sig` runs a CT32 64 x 32 binding under `srcsig=2`. With 0, 32 blocks are stored and none read from
+the source. With 1, none are stored, 32 are left waiting, and 32 are read from the source with the same words as memory.
+A mutant that stores the CT32 blocks too must fail it.
+
+What to watch on the Vita, per window:
+
+- `snapver=`: pages that kept their version. `loose textures: ... read back equal` should fall to ~0 in 3:1 and 3:24.
+- `sigct32=`: blocks left in their source. `pendsrc=1: N blocks into targets from their source` should rise by about
+  that much, and `gsprov=1: uploads into targets` should lose the `func_00180ab8` / `func_00180b40` lines.
+
+## 0.3.6 on the Vita, and natrec-8
+
+0.3.6 (natrec-6 and natrec-7, `gsprov=1`; rooms 8:7, 3:7, 3:0, 3:1, 3:7):
+
+- `snapver=1` works. `loose textures: ... read back equal` is 0, and the check finds 0 pages differing. 3:1's loose reads
+  fell from 5,121 to 206 blocks a window.
+- `snapage=1` works. About 192 pages are wanted a take, against ~500 before, and 0 reads fell on a page left out.
+- `sigct32=1` left no block: 0 CT32 blocks, and 0 in count mode too. 2,700-2,900 blocks a window were still stored for
+  signatures in 3:0, where the uploads into targets read 1,914 blocks a window from the copy: `func_00180ab8` 1,070,
+  `func_00180b40` 341, and w_block_ref's `func_00242c08` 258 and `func_00249a48` 171, all "source binding".
+
+### Why `sigct32` matched nothing
+
+`func_00180ab8` loads a PPP texture with the PSM its header names (`PlatGsSetDefLoadImage(&li, dbp, c, d, ...)`: T8 and
+T4 here), not CT32. The signature's blocks that `sig_flush` stored were those, and w_block_ref's bound textures. CT32 is
+only `func_00180b40`'s CLUTs, and a CLUT is no texture signature's. Those CLUT blocks reach the copy another way, which
+the next log names (below). 3:0 also stores ~430 blocks a window for `rects` (`kh1_gsmem_read_rect` on a binding, e.g.
+`kh1_gsmem_tex_src_read`'s lookups by a view over several bindings).
+
+### The signatures' blocks left in their source, any PSM (`sigany=1`)
+
+`sigany=1` (the default; host `KH1_HOST_SIGANY`) leaves a signature's T8 / T4 binding's blocks waiting at the take, as
+`sigct32` does the CT32 ones. The take notes them. The GPU thread's readers decode them from the source:
+`gsreadsrc` (`kh1_gsmem_snap_src_block`) for the uploads into targets, `srcany` for a loose texture's rectangle. Any
+other reader of the copy decodes the note into the copy first, as for every note, so what is read is unchanged.
+
+The cost #291 saved moves back to the GPU thread's decode. In 0.6.0, ~2,400 notes a window made its target uploads
+~24 ms dearer. Compare the GPU thread's ms in 3:0 with `sigany=0`. 2 stores as before and counts the ones 1 would leave.
+0 leaves only `sigct32`'s CT32 ones.
+
+The watchdog line is now `sigct32=1 sigany=1: signature-noted blocks left in their source at the take: CT32 N, T8 N, T4
+N, other N (count mode: ...); N blocks stored for signatures`.
+
+Host: `gsfast_test sig` adds a T8 128 x 64 binding under `srcsig=2`. With 0, 32 blocks are stored and none decoded from
+the source. With 1, none are stored, 32 T8 blocks are left waiting, and 32 are decoded from their notes with the same
+bytes as memory. A mutant that stores the other PSMs' blocks too must fail it. The host's routes (the island and the
+First District) make no signature stores (`srcsig=2: 0`): the signatures are the Vita texture cache's.
+
+### Who stored the bound blocks (`gsprov=1`)
+
+A bound block stored from its source (`sb_put`) now keeps its binding's writer, with store kind 16 + the reader that
+stored it (`KH1_SBW_*`). `tools/vita/gsprov.py` prints these as `bound, stored: signatures`, `bound, stored: rects`,
+`bound, stored: CLUT`, `bound, stored: take` and so on. So the next `gsprov=1` log says why each "source binding" block
+read from the copy is there, the w_block_ref ones and `func_00180b40`'s CLUTs included. `gsprov=0` is unchanged.
+
+### 3:7's field-text font ("changed bytes")
+
+The 2,152 "changed bytes" blocks a window in 3:7 are fldtext.c's font: `func_0010c4b0` uploads it as CT32 256 x 256 at
+0x3600 (1,024 blocks), and the text is drawn from it as T4 512 x 512. It is about two font uploads a window. The font
+is drawn again into EE memory when a new line of text is shown, so the bytes really change. Neither `srcany` nor
+`snapver` can spare that read: the texels are new.
+
+What stores it is `w_load_big` with `ldsrc=0`. A large upload is stored into GS memory, so the frame copy copies it
+and the loose texture reads it from the copy. With `ldsrc=1` it is bound to its kept copy, the take notes it, and
+`srcany` decodes the T4 rectangle from the CT32 note: the same decode on the GPU thread, but no store and no copy.
+`ldsrc` stays 0 by default (0.0.984's measurement, before `pendsrc` / `gsreadsrc` / `srcany`). An A/B in 3:7 and 3:24
+with `ldsrc=1` tells whether it is worth turning on now: the `snapsrc=1 ldsrc=1` line's large uploads bound, and
+`gsprov=1: loose textures` losing the `func_0010c4b0` lines.
