@@ -11,19 +11,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 326,
-      "branch": "feat/326-ppp-record-particles-straight-from",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-326",
-      "started_at": "2026-12-14T14:55:00Z",
+      "issue": 341,
+      "branch": "perf/341-gummi-owe-the-absolute-6c-unpacks-so",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-341",
+      "started_at": "2026-12-14T15:10:00Z",
       "last_commit_at": null,
       "files": [
         "host/null/dmawalk.c",
-        "host/null/pipes.c",
-        "host/null/gsregs.c",
-        "host/port/ppp.c",
-        "docs/ppp-native.md"
+        "host/port/vu1_draw.h",
+        "host/port/vu1.c",
+        "docs/gummi-flight-profile.md"
       ],
-      "agent": "a3e864a970ead7ff2"
+      "agent": "ab598f14001c9b169"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1040,3 +1039,4 @@ continue.
 - 2026-12-14T13:25Z vita 7+8: #296 gate PASS into new batch/88 (lane 8); batch 87's leftover worktree removed, batch/86 and batch/87 branches deleted (both merged). #327 gate FAIL merge (gsimage.c, gsmem.c conflict with main's v0.4.0 merge; not the change's fault, no attempt counted): worker resumed to merge develop. #362 worker building with the vu1.c patch. Filed #397 (#296's comments). Pool: #327 #362 working; the rest wait on main.c (batch 88) and their files
 - 2026-12-14T14:40Z vita 7+8: #362 gate PASS (owner-allowed vu1.c patch; TT digests identical over 7,000 frames) and #327 gate PASS (develop merged, smlsrc/ldsrcsmall one rule; tt gsreads -19.9%, snap pages -89.5% vs develop) into batch/88 (#296 #362 #327), testing. First batch-run failed setup (the recreated batch worktree had no vitaGL: make deps there, rerunning). Baseline batch-87 predates the main merge (kb baseline-predates-integration-merge-of-main): counter moves from 0.4.0 are main's. Filed #398 #399 #400. Pool: nothing pickable until batch 88 ends
 - 2026-12-14T14:58Z vita 7+8: batch 88 PASS (judged): 10 routes rc=0; tt-first-district-walk worse vs batch-87 (vtx.kib +6.8%, gs.blocks +3.4%, gs.cluts +5.1%) is main's v0.4.0 (batch-87 predates the merge); against develop's 0.8.300 build only vu1.kicks 0 -> 0.009 (#362's natfarback by design, gone with natfar=5). Merged d99ddb57, closed #296 #362 #327, baseline = batch-88. Batch setup needed make deps in the batch worktree and KH1_ISO (env.sh) for v0.4.0's build_vpk. Dispatched #326 (one worker: another session's container at ~80% CPU, load 18); #399 #363 #398 #400 wait
+- 2026-12-14T15:12Z vita 7+8: #326 reported out of scope (not counted): #327 left the recorder's texture/palette lookups on the GS worker; filed #401 (source-keyed lookups owned by the recording thread), #326 now depends on it; worktree and branch removed. Dispatched #341 (Gummi 6c unpacks; #319 closed, worker checks it first). One worker: another session's container ~60% CPU, load 16
