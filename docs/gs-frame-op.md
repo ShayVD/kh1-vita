@@ -412,3 +412,60 @@ ms a window (ops a window). Vita3K's timing is not the console's; the op counts 
 The `natgsdirect=1:` line there: ~20,000 marks a window, ~17,000 of them handed over in a payload's op, ~200 in a map
 chain's, ~2,500 ops of marks alone. In this route the payload ops do not join each other (another op, renderer B's
 texture slot or a send, comes between), so `w_native_dir` keeps its op count; the marks' own ops are what goes.
+
+## Renderer B's texture sends in the payload ops (`natgsdirect=2`, #356, on by default)
+
+### Why
+
+With `natgsdirect=1` the payload ops still did not join on the console routes: each renderer B part is a texture send
+(func_0015ff78's state 2, taken at the call by `rbtex`: `kh1_dma_ot_take`) and then its natobj payload, and the send
+put a `w_send` op and a `w_objtex` op (whose arguments are never the same twice) and published the queue
+(`gs_send_done`). A publish ends the ring's join (gsqueue.c `q_put`: a published op is the worker's), so each part's
+payload op stood alone. Vita3K's Traverse Town route above: `w_native_dir` ~3,400 ops and ~63 ms a window.
+
+### What changed
+
+`host/null/dmawalk.c` (`kh1_dma_ot_take`, `w_native_dir`), config.txt `natgsdirect=2` (host `KH1_HOST_NATGSDIRECT=2`),
+the default; `natgsdirect=1` is #324's order (the fold off), `0` every mark its own op:
+
+- The texture send goes on the queue as a record of the payload ops' own: `w_native_dir`'s data is a run of
+  two-qword payload records (the reference's first word is a pool pointer, never 0); a record whose first word is 0
+  is `{0, nq, the sender, the PATH1 marks held before the send}` and the send's `nq` qwords of `ot_build` words.
+  `ot_w` keeps a qword in front of it (`ot_hw`) for the header, so nothing is copied twice.
+- The worker runs that record as the send's ops ran: the marks (`kh1_gs_path1` / `_n`), `w_send`, `w_objtex`; then
+  the payload records as before (their marks, `nat_one`). The same calls in the same order, so the GS model, GS
+  memory, the recording and the pictures are the same.
+- No publish at the send: the part's payload op joins the texture record, and the next part's records join that, so
+  a run of parts is one `w_native_dir` op (up to gsqueue.c's `PUBLISH`, 16 KiB, or the next op of another kind).
+- `rbop=1` (off by default, docs/native-rb.md step 2) keeps its own way and takes precedence.
+- `objtex`'s guard (`ot_guard`) lets `w_native_dir`, `w_send` and `w_objtex` through alike, so a waiting texture
+  upload is done at the same op boundary as before.
+
+The Vita's `natgsdirect=` watchdog line (`host/vita/keys/keys_gs.c`) and the host's exit line end with `N renderer B
+texture sends folded into the payload ops`.
+
+What could move: only when the worker sees the ops. docs/native-rb.md natrb-5 saw `rbop`'s dropped publish (once a
+part) raise the GPU thread's joins of the map's runs at the island's horizon (28 -> 24 fps on 0.0.246) through the
+worker's idles. This fold drops the same publish. The console A/B (`natgsdirect=1` against `2` at the horizon and on
+the tt route, the `[RB] gs worker idle` and `natvbjoin` lines) decides whether the default stays; `natgsdirect=1` is
+the off switch.
+
+### Vita3K (2026-12-14)
+
+The VPK relinked against batch 90's build (`relink.py`, `kh1-vita-batch/build/work`), Traverse Town (`tt_vita.txt`,
+`goto=3,0,0`, 7,000 frames, `realtime=0`), `natgsdirect=1` against `2`; the `gs worker ops` line averaged over frames
+3,000-7,000 (45 windows), ms a window (ops a window), named against the relinked `kh1.elf`. Vita3K's timing is not
+the console's; the op counts are the point.
+
+| op | natgsdirect=1 | natgsdirect=2 |
+| --- | --- | --- |
+| `w_native_dir` | 29.9 (2,603) | 39.6 (863) |
+| `w_objtex` | 12.4 (1,868) | - (folded) |
+| `w_send` | 3.1 (3,823) | 1.5 (1,924) |
+| `w_path1` + `w_path1n` | 1.2 (1,727) | 0.0 (26) |
+| the five | 46.6 (10,021) | 41.1 (2,813) |
+| every op | 276 (16,057) | 231 (8,783) |
+
+`w_native_dir`'s ops fell by two thirds (2,603 -> 863). The `natgsdirect=2:` line: ~1,150-2,200 texture sends folded
+a window. Pictures: a second pair with `hold=1501,3001,4501,6001` and Vita3K window captures at the holds: **4 of 4
+byte-identical** (`shots_cmp.py`: 4 same).
