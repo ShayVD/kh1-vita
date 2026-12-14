@@ -293,3 +293,133 @@ The 4 3D passes are: the scene up to the grab, the parts after it, and the two t
 shcopy now copies the shadows: one 3D scene before the grab, where there were 3. The gxmcheck picture's cloaked pixels
 are against the scene behind them: mean difference 22.7 with grabcanvas=1 and 33.4 with grabcanvas=0. The island
 route's 140 GSQ digests are the same with all three switches on and off, and port_selftest passes.
+
+## Agrabah's room 8:19, eleven shadows (0.4.6, 2026-12-13; `shcopymax=`)
+
+The owner's 0.4.6 log, standing 20 s in room 8:19 (Sora, Donald, Goofy, two characters and the pots, eleven shadows
+a frame): 22-23.5 pictures a window, 11 3D scenes a picture (and 11 slot captures, 11 off-screen scenes), the GPU
+thread waiting 600-690 ms a window for the GPU at the frame's start, cores at 70 / 46 / 73% (the owner's overlay).
+The rest of Agrabah's rooms: 1-3 scenes a picture, 30 pictures. shcopy left every such frame alone: check 22,
+"at most 11 captures into one slot in a frame (22: more than 9)".
+
+`SHCOPY_MAX` is 15 now (the copy keys' bits 26-29 hold k, so 15 is the most), and config.txt `shcopymax=` (host
+`KH1_HOST_SHCOPYMAX`) sets the cap at run time: 15 the default, 8 the cap before. cmdbuf_test's frame 7b: eleven
+shadows, shcopymax=15 gives one 3D pass and ten copies; shcopymax=8 check 22 and eleven 3D passes. Owed: the same spot
+with shcopymax=15 and 8 (pictures, 3D scenes a picture, the GPU wait, the GPU thread's run clock).
+
+### 0.4.7 at 8:19: check 11, CLUT binds (fixed for 0.4.8)
+
+0.4.7 raised the cap, and the heavy 8:19 frames still split: the `shcopy=` lines show "frames left alone by check: 11
+x41-44" with 11-12 captures a frame. Check 11 refused the stretch when any CLUT command after a 3D draw named the
+draw's palette slot, binds included. The game binds the shadows' CLUT again between shadows (no fill, no source: the
+slot's entries do not change; the palette cache never refills a slot a draw of this frame read), and `slot_clash` and
+the draw join already let such binds pass. Check 11 now counts only a fill or a CLUT read from a target.
+`tests/host/cmdbuf_test.c` frame 7c: three shadows with the palette bound again between them are copied (1 pass of the
+3D target, 2 copies); filled there, they are still left alone (check 11). Untested on the console: another check (12-17)
+may stop the frame next, and its number is on the same line.
+
+### 0.4.8 at 8:19: the copies work, then a crash (fixed for 0.4.9)
+
+0.4.8 copied every capture there ("frames left alone by check: none", 14-15 captures a frame) and the room went from
+20.5-22 pictures a window (0.4.7) to 22-27. Then vitaGL could not make the 15th copy's render target
+("Failed to create a rendertarget of size 256x192 ... SCE_GXM_ERROR_OUT_OF_MEMORY") and the scene on it crashed the
+game (psp2core of 2026-12-14 00:07). vitaGL makes an FBO's GXM render target at its first scene, for the scenes a
+frame rtscenes= says (8, the port's default), out of the driver's own memory. A copy is drawn in one scene a frame:
+host/vita/vitagl.c now sets vglSetupRenderTargetScenesNum's FBO count to 1 before a copy's scene (BEGIN_SCENE alias)
+and back to rtscenes before any other, so the copies' render targets are made for one scene.
+
+### 0.4.9 at 8:19: no crash, still 22-23 with 13 shadows (2026-12-14)
+
+The copies' one-scene render targets held: no render target failed. 8:19's windows with 9-13 copies a frame ran
+22-26.5 pictures; with 10 or fewer, 26-30. A 22.5 window (45 pictures): the GPU thread busy all 2,000 ms (recording
+637, submit 1,363) and the GS worker waiting 1,224 ms for it; the GPU itself waited for 65 ms only. The submit's cost
+is the scenes: 1,935 begins (208 ms) and ends (481 ms) a window, 43 scenes a picture: each shadow is still three
+small scenes (its off-screen pass, its slot capture, its copy: 630 + 630 + 572), about 0.36 ms of the GPU thread
+each. The thread ran 1,589 ms of CPU in those 2,000 (322 times preempted on core 2, which the sound threads share
+without the fourth core). Next: the same spot with CapUnlocker (the sound off core 2); then, if still short, fewer
+scenes per shadow (the shadows' off-screen passes and captures into regions of one target, one scene each).
+
+**Where the frame goes (0.4.9's log, 8:19, by slot captures a frame; 156 windows):**
+
+| captures a frame | windows | pictures a window / 2 | scenes a frame | GPU thread us per scene begin + end |
+| --- | --- | --- | --- | --- |
+| 0-3 | 20 | 28.6-29.9 | 3-11 | 327-399 |
+| 4-7 | 64 | 27.8-29.8 | 14-22 | 265-308 |
+| 8-10 | 23 | 26.3-28.8 | 25-31 | 246-266 |
+| 11-13 | 41 | 23.1-25.1 | 34-40 | 225-262 |
+| 14-15 | 8 | 20.0-22.0 | 43-46 | 234-329 |
+
+A scene costs the GPU thread about the same at 3 or at 46 a frame (no step past rtscenes' 8 scenes a target): the cost
+is per scene, the begin (vitaGL's scene reset) and above all the end (glFlush: sceGxmEndScene, a kernel call that
+hands the scene to the GPU, ~0.25 ms). Each shadow is three scenes (off-screen pass 1 draw, slot capture 1 draw,
+shcopy's copy 1 draw), ~0.8 ms of the GPU thread; 13 shadows ~11 ms of the 33 a picture, while the GPU itself waits
+65 ms a window. The fix is fewer scenes per shadow, not faster ones: the off-screen passes into regions of one
+target (one scene for all), the captures into regions of another (one scene for all, no copies), each sprite reading
+its region. What each capture reads of the slot before it (blended over it: the captures before it, or a cleared
+slot) decides whether the captures can go to separate regions; a host dump of an 8:19 frame shows it.
+
+**With the fourth core (CapUnlocker, 0.4.9, 2026-12-14):** the sound threads ran on core 3 (`sndcore=3`, the mix's
+234-410 ms a window there). 8:19 the same: 15 captures a frame, 16 windows at 21.2 pictures on average; 13 a frame
+24.6; 6 or fewer 28-30. The GPU thread still 1,479-1,688 ms of CPU with recording 617-713 and submit 1,313-1,405 a
+window. The owner's overlay at that spot: core 0 57%, core 1 37%, core 2 80%, core 3 50%, GPU 80%, 21 fps (Sora,
+Donald, Goofy, Jafar, Jasmine and the pots). The fourth core does not lift it: the scenes do.
+
+### Fewer scenes per shadow: what the passes allow (2026-12-14)
+
+From the passes above: each shadow's off-screen pass is cleared in its window, so the off-screen passes do not depend on
+one another; but each capture blends over the slot ((Cs - Cd) x As + Cd, the off-screen buffer's alpha 0 where no
+caster was), so capture k's result is the slot after captures 1 .. k-1 with shadow k over it. The captures are a chain.
+"All captures into regions of one target, no copies" therefore needs each region k to be drawn as the slot before the
+frame's first capture plus captures 1 .. k (k + 1 sprites; 15 shadows: 135 sprites of at most 256 x 256, GPU fill the
+Vita has room for), and every capture needs its own shadow's off-screen picture at that time: the off-screen passes into
+targets (or regions) of their own, one each. The scenes a picture then: N off-screen + 1 (the regions) + 1 (the slot,
+captures 1 .. N, as the game left it for what reads it later) against 3N now: 15 shadows 17 instead of 45, about
+8 ms of the GPU thread. Its costs: N off-screen targets alive at once (256 x 256 RGBA each, 3.75 MiB of CDRAM for 15,
+which has 5.8 MiB free at 8:19), the sprites' sampling moved to their regions (UV and the REGION_CLAMP window offset, or
+a texture aliasing each region), and the capture sprites' positions into the regions.
+
+The host route for this room: the owner's Agrabah card copy (`../al_mc13`, `../al_run.sh`) with
+`KH1_HOST_GOTO=62@3400` reaches 8:19 at frame 3402 (entrance 62). The host build of this checkout's recorder never
+ended a frame there (`KH1_HOST_CMDDUMP` printed frame 1 only, 256 passes and 4,096 commands, with and without
+`KH1_HOST_GSQ` / `KH1_HOST_GPUQ` / `KH1_HOST_GSQ_CHECK`): a frame dump of 8:19 is still owed.
+
+### The chain (`shchain=1`, 2026-12-14, for 0.4.10)
+
+The host route above was fixed (`KH1_HOST_GSQ_CHECK=1` makes the recorder end every frame); frame 3,691 of 8:19 (7
+shadows on the host at that time) has for each shadow: the off-screen pass (its clear sprite, then the casters, some
+sampling the off-screen buffer itself), the capture (one sprite, 1 command, blended over the slot), then the shadow's
+sprite on the 3D target. The game's own code (decomp/src/gfx/shadow.c `func_00128738`) puts every capture in the same
+centred window of the slot (a = (256 - w) / 2), so the captures do accumulate: each sprite must see the chain up to its
+own shadow, which the copies keep.
+
+The atlas above needs, besides the colour regions, a depth buffer for the off-screen regions (the casters test depth;
+vitaGL's shared depth group grows to the largest size bound): ~4.9 MB for 15 regions of 256 x 256, plus ~3.8 MB of
+colour, where 8:19 has 5.8 MiB of CDRAM free. Not taken.
+
+What is done instead needs no new target or memory: each capture is drawn straight into its copy, after a copy of the
+chain so far (the slot as the frame found it for the first shadow, the copy before for the others); the last shadow's
+capture goes into the slot after a copy of the one before. Every copy and the slot end with the same pixels as with
+`shchain=0` (the capture blends over what the copy holds, which is what the slot held at that point), and the copy
+pass and the capture pass are one scene: 2 scenes a shadow instead of 3 (15 shadows: 31 scenes instead of 46).
+Frames where something else in the stretch reads or writes the slot keep the copies as before (`kh1-vita: shchain=1:
+N frames chained, M copied the old way`).
+
+Checked: `tests/host/cmdbuf_test.c` frame 7d (3 shadows: 7 passes against 9; each copy pass and the slot's pass is the
+whole-target copy, of the slot for the first and of the copy before for the others, then the capture; the sprites read
+copy 1, copy 2, the slot; the GXM calls match the passes). Frames 7b / 7c with it on: 11 shadows 23 passes. Not
+checked: the pixels on the host's renderer or on the Vita; the fps at 8:19 (expected ~5 ms of the GPU thread a frame at
+15 shadows, short of 30 fps on its own). `shchain=0` gives the copies as before.
+
+**0.4.10 on the console:** `shchain=1: 0 frames chained, 47 copied the old way`: the first form required each capture
+pass to be its one draw, and on the Vita those passes also hold transfers (the binds before the draw; the pass string
+counts draws, so the host dump showed "1 cmds"). Now a capture pass needs one draw, its transfers stay with it, and the
+log line counts each refusal (capture pass, slot sampled, another draw on the slot, a transfer on the slot). Host test
+as above; Vita compile checked; for 0.4.11.
+
+**0.4.11 on the console:** still `0 frames chained`, every refusal a transfer on the slot (1,664 so far). The game
+stages its effect textures in the slot's GS memory between the shadows: the host's 8:19 frame has 152 uploads into the
+slot, 66 T8 128 x 128 at 0x3600 and 66 CLUTs of 16 x 16 at 0x3700. Those land in the slot's rows 0-31 and its corner
+at (0-15, 64-79); the captures' window is centred (a = (256 - w) / 2), so they miss it but for rows 30-31 of a 196-wide
+window. Uploads into the slot are now let through (they stay in place; the copies hold the chain without them, so those
+two rows can differ there); a transfer that reads the slot still refuses the chain. Host test and Vita compile pass;
+for 0.4.12.

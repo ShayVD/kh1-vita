@@ -284,7 +284,10 @@ extern u32 kh1_cmd_shcopy_why; /* the last frame's: 0 copied (or nothing to do),
 #define KH1_SHCOPY_WHYS 24
 extern u32 kh1_cmd_shcopy_whyn[KH1_SHCOPY_WHYS]; /* frames stopped by each check (2: fewer than two captures, the usual; 22: more than SHCOPY_MAX + 1) */
 extern u32 kh1_cmd_shcopy_n, kh1_cmd_shcopy_frames; /* captures copied, frames with a copy */
+extern int kh1_cmd_shcopy_max; /* 2026-12-13: config shcopymax=, the copies a frame (15, the most; 8 before) */
 extern int kh1_cmd_shcopy_one; /* 2026-11-24: 1 (the default) frames capturing into several slots copy the busiest one's */
+extern int kh1_cmd_shchain; /* 2026-12-14: config shchain=, 1 (the default) each capture drawn into its copy (one scene a shadow fewer) */
+extern u32 kh1_cmd_shchain_frames, kh1_cmd_shchain_off, kh1_cmd_shchain_whyn[4]; /* frames chained; frames shcopy copied the old way instead */
 extern u32 kh1_cmd_shcopy_slots; /* frames with captures into more than one slot */
 extern u32 kh1_cmd_shcopy_capmax; /* 2026-11-25: the most captures into one slot in a frame (22: more than 9, left alone) */
 /* 2026-12-08 (cmdbuf.c grabjoin; docs/shadow-copies.md "The cloak's grabs"; config grabjoin=, host KH1_HOST_GRABJOIN):
