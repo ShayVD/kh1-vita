@@ -9,42 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 362,
-      "branch": "fix/362-natfar-leave-the-gs-model-s-st-as-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-362",
-      "started_at": "2026-12-14T13:00:00Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natmap.c",
-        "host/null/gsregs.c",
-        "tests/host/natmap_test.c",
-        "host/port/vu1.c"
-      ],
-      "agent": "abde3b4acbdf4e4f1",
-      "reported": false
-    },
-    {
-      "issue": 327,
-      "branch": "feat/327-key-image-loads-clut-loads-and-lookups-2",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-327",
-      "started_at": "2026-12-12T02:26:14Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "host/null/dmawalk.c",
-        "docs/target-uploads.md",
-        "host/vita/keys/keys_gs.c",
-        "host/null/main.c",
-        "tests/host/gsfast_test.c"
-      ],
-      "attempt": 2,
-      "agent": "add85b3376a031fc6",
-      "reported": false
-    }
-  ],
+  "workers": [],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -708,19 +673,30 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": 88,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-88.log",
+    "started_at": "2026-12-14T14:30:00Z"
+  },
   "batch": {
     "n": 88,
     "lane": 8,
     "branch": "batch/88",
     "base": "2e28f7a622dd73b87aa43c0335d8c34b17c7d821",
     "issues": [
-      296
+      296,
+      362,
+      327
     ],
     "merges": [
-      "8cb03ba535c8e160adcc97ca4fbd2ec11574cde1"
+      "8cb03ba535c8e160adcc97ca4fbd2ec11574cde1",
+      "b082185b458d2c818c22b5598d914e9c712c9686",
+      "932a80fa6d4c28011e131929ae0689c713587726"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -1069,3 +1045,4 @@ continue.
 - 2026-12-14T12:10Z vita 7+8: owner-asked console session on develop 1e666b2e (0.8.300, main merged in): 10/10 rc=0; #391 hangar skip no crash (ppp heap 88 KiB); #345 gain, #317 #318 #321 no gain. Results docs/hardware-0.8.300.md; release PR to main
 - 2026-12-14T13:00Z vita 7+8: PR #396 merged (published recorded). Owner settled the held issues: #327 "Merge it as it is", #296 "Merge without the comment" (gating both now), #362 "Allow vu1.c edits" (Files widened, patch applied 3afb5f82, worker resumed to build and test), dj gpu.gsreads stays judged ("No, keep judging it")
 - 2026-12-14T13:25Z vita 7+8: #296 gate PASS into new batch/88 (lane 8); batch 87's leftover worktree removed, batch/86 and batch/87 branches deleted (both merged). #327 gate FAIL merge (gsimage.c, gsmem.c conflict with main's v0.4.0 merge; not the change's fault, no attempt counted): worker resumed to merge develop. #362 worker building with the vu1.c patch. Filed #397 (#296's comments). Pool: #327 #362 working; the rest wait on main.c (batch 88) and their files
+- 2026-12-14T14:40Z vita 7+8: #362 gate PASS (owner-allowed vu1.c patch; TT digests identical over 7,000 frames) and #327 gate PASS (develop merged, smlsrc/ldsrcsmall one rule; tt gsreads -19.9%, snap pages -89.5% vs develop) into batch/88 (#296 #362 #327), testing. First batch-run failed setup (the recreated batch worktree had no vitaGL: make deps there, rerunning). Baseline batch-87 predates the main merge (kb baseline-predates-integration-merge-of-main): counter moves from 0.4.0 are main's. Filed #398 #399 #400. Pool: nothing pickable until batch 88 ends
