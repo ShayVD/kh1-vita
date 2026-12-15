@@ -32,6 +32,41 @@ trap 't_line; echo "selftest-time: total $((SECONDS - T_BEGIN))s"; rm -rf "$W"' 
 # ARM NEON ones under qemu-arm, the long runs take fewer cases, the deliberate-break loops try their first and last
 # break, and hw_game_test (as on macOS) runs beside the rest.  Unset (make test, macOS and Linux): everything as before.
 QUICK=${KH1_SELFTEST_QUICK:-0}
+# #420: KH1_SELFTEST_LINK=1 (make test-linux-link, tests/host/linux_selftest.sh --link) builds every test and runs none:
+# the quick set's compiles and links (every gcc, the -m32 ones too; the ARM NEON ones stay with make test-linux-full),
+# in a few minutes, for a merge.  A DEBUG trap with extdebug (set +T: not inside functions or $(...)) skips each
+# top-level command that runs or checks a test: a built program ("$W/..", qemu-arm), a script, python3 (but the
+# translator that writes C a later compile reads), anything that reads a .log, tail / cat / cmp / pc_want / later /
+# wait, a message to the terminal and exit.  The rest runs: gcc, the sed / awk / cat > copies a compile reads (a
+# mutant's), assignments, tests and loops.  Every gcc must succeed (gcc -m32 must link: the probes are not optional).
+LINK=${KH1_SELFTEST_LINK:-0}
+if [ "$LINK" = 1 ]; then
+  QUICK=1 LINK_N=0
+  lo_say() { echo "selftest-link: $*"; }
+  gcc() {
+    LINK_N=$((LINK_N + 1))
+    command gcc "$@" || { lo_say "FAIL: gcc $*" >&2; exit 1; }
+  }
+  lo_skip() {  # CMD -> 0: skip it
+    case $1 in
+      'gcc '*|'arm-linux-gnueabihf-gcc '*|lo_*) return 1 ;;
+      '"$W/'*|'qemu-'*|'"$ROOT/'*|exit*|later*|wait*|tail*|cmp*|pc_want*) return 0 ;;
+      'python3 '*vu0r_translate.py*) return 1 ;;
+      'python3 '*) return 0 ;;
+      *'.log'*) return 0 ;;
+      'cat > '*|'cat >"'*) return 1 ;;
+      'cat '*) return 0 ;;
+      'echo '*'> "$'*|'printf '*'> "$'*) return 1 ;;
+      'echo '*|'printf '*) return 0 ;;
+    esac
+    return 1
+  }
+  lo_say "every test's compile and link, nothing run (KH1_SELFTEST_LINK=1)"
+  echo 'int main(void) { return 0; }' > "$W/linkm32.c"
+  command gcc -m32 -o "$W/linkm32" "$W/linkm32.c" || { lo_say "FAIL: gcc -m32 does not link here" >&2; exit 1; }
+  trap 't_mark "$BASH_COMMAND"; ! lo_skip "$BASH_COMMAND"' DEBUG
+  shopt -s extdebug; set +T +E
+fi
 quick() { [ "$QUICK" = 1 ]; }
 # the cases a long run takes: quick_n FULL QUICK
 quick_n() { if quick; then echo "$2"; else echo "$1"; fi; }
@@ -95,7 +130,8 @@ python3 -I "$ROOT/tools/vita/embed_pad.py" --check
 # 2026-11-16: hw_run.sh pins the pad routes' mod-menu settings (tools/vita/hw.game's hw_config_base: skipscenes=1)
 # against vita-port-kit's pretend Vita (~1 minute; docs/tt-route-skipscenes.md), then tools/vita/hw_run.sh's logkeep=0 (#212,
 # #224): the owner's config.txt and kh1.log .. kh1.log.3 as they were after runs and a killed run's --restore
-if quick; then  # (beside the rest; waited for at the end)
+if [ "$LINK" = 1 ]; then :  # (#420: builds nothing)
+elif quick; then  # (beside the rest; waited for at the end)
   "$ROOT/tests/vita/hw_game_test.sh" > "$W/hw_game.log" 2>&1 & HW_GAME_PID=$!
 else
   "$ROOT/tests/vita/hw_game_test.sh" > "$W/hw_game.log" 2>&1 || { cat "$W/hw_game.log"; exit 1; }
@@ -339,9 +375,10 @@ python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
 # Vita when gcc -m32 links, else natively (macOS: pipes.c's weak references left to run time).
 SNAPCC=(); echo 'int main(void) { return 0; }' > "$W/snapm32.c"
 M32=0; gcc -m32 -o "$W/snapm32" "$W/snapm32.c" 2> /dev/null && { SNAPCC=(-m32 -malign-double); M32=1; }
-# Leaving symbols unresolved at link: GNU ld's flag; macOS's ld64 takes -undefined dynamic_lookup (in SNAPCC) instead
-LDIGN=(-Wl,--unresolved-symbols=ignore-all)
-[[ "$(uname -s)" == Darwin ]] && { SNAPCC+=(-Wl,-undefined,dynamic_lookup); LDIGN=(); }
+# macOS's ld64 leaves pipes.c's weak references to run time (-undefined dynamic_lookup).  #420: on Linux no test leaves
+# a name unresolved (no --unresolved-symbols=ignore-all): each defines or stubs what it links, so a name a linked file
+# starts to need fails the link (make test-linux-link) instead of the run (a 32-bit PIE's R_386_NONE, #416)
+[[ "$(uname -s)" == Darwin ]] && SNAPCC+=(-Wl,-undefined,dynamic_lookup)
 gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
     -I"$ROOT/host/null" -o "$W/snapchunk_test" \
     "$ROOT/tests/host/snapchunk_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
@@ -419,7 +456,7 @@ ardalign_build() { # CC... -> "$W/ardalign_$1"
     -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/src" -c "$ROOT/src/obj/roomobj.nostrict.c" -o "$W/ardalign_ro_$k.o"
   "$@" -std=gnu99 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -c "$ROOT/host/port/ovl.c" -o "$W/ardalign_ovl_$k.o"
   "$@" -std=gnu99 -Wall -Wextra -Werror -o "$W/ardalign_$k" "$ROOT/tests/host/ardalign_test.c" "$W/ardalign_ro_$k.o" \
-    "$W/ardalign_ovl_$k.o" -Wl,--unresolved-symbols=ignore-all
+    "$W/ardalign_ovl_$k.o"
 }
 if [ "$M32" = 1 ]; then # SNAPCC alone is not enough: on macOS it holds the link flag
   ardalign_build x86 gcc -m32 -malign-double -O1 -no-pie
@@ -443,11 +480,10 @@ fi
 # slot case needs 32-bit pointers: gcc -m32 when it links), and host/port/ovl.c's native overlay C by the code hash
 DISCCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu99 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
 gcc "${DISCCC[@]}" -DKH1_DISCMAP -I"$ROOT/tests/host/discload" -o "$W/discload_test" "$ROOT/tests/host/discload_test.c" \
-  "$ROOT/host/port/lang.c" "$ROOT/host/port/ovl.c" ${LDIGN[@]+"${LDIGN[@]}"}
+  "$ROOT/host/port/lang.c" "$ROOT/host/port/ovl.c"
 "$W/discload_test" > "$W/discload.log" || { cat "$W/discload.log"; exit 1; }
 tail -n 1 "$W/discload.log"
-gcc "${DISCCC[@]}" -o "$W/ovlcode_test" "$ROOT/tests/host/ovlcode_test.c" "$ROOT/host/port/ovl.c" \
-  ${LDIGN[@]+"${LDIGN[@]}"}
+gcc "${DISCCC[@]}" -o "$W/ovlcode_test" "$ROOT/tests/host/ovlcode_test.c" "$ROOT/host/port/ovl.c"
 "$W/ovlcode_test" > "$W/ovlcode.log" || { cat "$W/ovlcode.log"; exit 1; }
 tail -n 1 "$W/ovlcode.log"
 # #339 (#332, host/port/sceneskip.c's vm_lib_fix / lib_call): the script library's entry 763.  Opcode 24 replaced by
@@ -1290,4 +1326,5 @@ if [ -n "${HW_GAME_PID:-}" ]; then
   wait "$HW_GAME_PID" || { cat "$W/hw_game.log"; exit 1; }
   echo "hw_game_test: PASS (beside the rest)"
 fi
-echo "port selftest: PASS"
+if [ "$LINK" = 1 ]; then lo_say "PASS ($LINK_N gcc runs, every one built; no test run)"; trap - DEBUG
+else echo "port selftest: PASS"; fi
