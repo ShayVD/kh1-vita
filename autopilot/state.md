@@ -696,27 +696,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 98,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-98.log",
-    "started_at": "2026-12-15T21:25:00Z"
-  },
-  "batch": {
-    "n": 98,
-    "lane": 7,
-    "branch": "batch/98",
-    "base": "d22fcb0ea39488829bff29044ac69e6835dbbe28",
-    "issues": [
-      420
-    ],
-    "merges": [
-      "bcad7d638ff0978e54a09fac54573188e5a57d81"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -785,10 +766,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-97",
-        "commit": "59c9d1729d545e025cede7f04dcd9b8849ea6540"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-98",
+        "commit": "a50d58670c2bccf3a20d46ea9536025cb2703ad9"
       },
-      "last_good": "59c9d1729d545e025cede7f04dcd9b8849ea6540"
+      "last_good": "a50d58670c2bccf3a20d46ea9536025cb2703ad9"
     }
   },
   "lanes": [
@@ -1120,3 +1101,4 @@ continue.
 - 2026-12-15T21:20Z vita 7+8: #420 gate PASS; waits to batch with #320
 - 2026-12-15T21:25Z vita 7+8: batch 98 (#420) testing; #320 told to commit and justify keys_dma.c, perfcount.c, port_selftest.sh
 - 2026-12-15T23:05Z vita 7+8: #320 reported (rablk=1: renderer A small-block chains taken, walked ~0 on di3scene/dcscene, host digests identical); 3 patches outside Files and Vita3K picture pairs owed (screen was locked). Applying after batch 98 merges
+- 2026-12-15T23:55Z vita 7+8: batch 98 PASS . Merged a50d5867, closed #420, baseline = batch-98
