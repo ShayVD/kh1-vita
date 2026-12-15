@@ -34,6 +34,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "scripts/import_decomp.py"
       ],
       "agent": "a7ad960b48996adc7"
+    },
+    {
+      "issue": 363,
+      "branch": "feat/363-print-natfarkey-s-counters-in-the-vita",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-363",
+      "started_at": "2026-12-15T12:02:00Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "agent": "a7f4b051a75f5270c"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1108,3 +1120,5 @@ continue.
 - 2026-12-15T11:32Z vita 7+8: dispatched #412 (fresh worktree decomp/out link); batch 94 building, #402 gate queued
 - 2026-12-15T11:42Z vita 7+8: #412 reported (2a33d3ae: empty decomp/out replaced by its link; make test ok); gate queued after #402's
 - 2026-12-15T11:50Z vita 7+8: #402 gate PASS; waits for batch 95
+- 2026-12-15T12:00Z vita 7+8: #412 gate PASS; waits for batch 95 with #402
+- 2026-12-15T12:03Z vita 7+8: dispatched #363 (Vita natfar line); batch 94 at di3skip, all rc=0 so far (di passes: screen unlocked)
