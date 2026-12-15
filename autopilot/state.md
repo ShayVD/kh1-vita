@@ -29,7 +29,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "test/412-fresh-worktree-import-decomp-py-should",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-412",
       "started_at": "2026-12-15T11:30:00Z",
-      "last_commit_at": null,
+      "last_commit_at": "2026-12-15T11:40:00Z",
       "files": [
         "scripts/import_decomp.py"
       ],
@@ -1106,3 +1106,4 @@ continue.
 - 2026-12-15T11:10Z vita 7+8: #406 gate PASS; batch 94 (#417 docs, #406 texbig) testing
 - 2026-12-15T11:25Z vita 7+8: #402 reported (gumfast=56: 61% of owed 6c unpacks never written, checks 0 diff); gate running. Filed #418 (gumfast Vita line + doc) and #419 (gsmem stored-block identity, KH1_HOST_TEXBIG). Batch 94 testing
 - 2026-12-15T11:32Z vita 7+8: dispatched #412 (fresh worktree decomp/out link); batch 94 building, #402 gate queued
+- 2026-12-15T11:42Z vita 7+8: #412 reported (2a33d3ae: empty decomp/out replaced by its link; make test ok); gate queued after #402's
