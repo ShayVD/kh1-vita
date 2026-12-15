@@ -11,16 +11,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 417,
-      "branch": "test/417-vita3k-di-route-crashes-18-s-in-on-every",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-417",
-      "started_at": "2026-12-15T02:35:00Z",
+      "issue": 402,
+      "branch": "perf/402-gummi-make-the-set-up-run-at-000-native",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-402",
+      "started_at": "2026-12-15T07:15:00Z",
       "last_commit_at": null,
       "files": [
-        "docs/autopilot-routes.md"
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "host/null/dmawalk.c",
+        "docs/gummi-flight-profile.md"
       ],
-      "agent": "a650889706f462bdb",
-      "reported": true
+      "agent": "a9945bd51473eb01e"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -693,8 +695,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 94,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-94.log",
+    "started_at": "2026-12-15T11:10:00Z"
+  },
+  "batch": {
+    "n": 94,
+    "lane": 7,
+    "branch": "batch/94",
+    "base": "5d981920bb94e5640622161e6dfa14ad135b5c93",
+    "issues": [
+      417,
+      406
+    ],
+    "merges": [
+      "37cd96f7df003dbdf82055ecd8c5696a134675a4",
+      "1d7751db2d9b8e5623ef9cd488a87dc68f96c73b"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1066,3 +1089,7 @@ continue.
 - 2026-12-15T03:05Z vita 7+8: #417 cause: Mac screen locked since 00:11 -> CoreAudio refuses output -> Vita3K crashes on di (only sound-on route); di with snd=0 passes on batch 91's VPK. Docs gating; #417 open until an unlocked di pass. Filed ShayVD/encore#160 (runner preflight). Batch 93 building
 - 2026-12-15T04:45Z vita 7+8: #417 docs gate PASS (tests ran 2,115 s under load), waits for batch 94; batch 93 routes running (di rc=2: screen lock)
 - 2026-12-15T07:10Z vita 7+8: batch 93 PASS (judged; di = screen lock #417). Merged ed4fe2e3, closed #398 #405, baseline = batch-93
+- 2026-12-15T07:17Z vita 7+8: dispatched #402 (Gummi set-up native) and #406 (PPP unkeyed lookups); #417 docs gated, waits to ride the next code batch
+- 2026-12-15T07:50Z vita 7+8: #417's worker entry removed (docs commit gated, branch test/417-vita3k-di-route-crashes-18-s-in-on-every kept for the next batch); load 51
+- 2026-12-15T10:55Z vita 7+8: #406 reported (census + texbig patch); Files widened to gsmem.c, keys_gs.c; patch applied as 9b9c6f75; gate running. #402 alive (d751a1af)
+- 2026-12-15T11:10Z vita 7+8: #406 gate PASS; batch 94 (#417 docs, #406 texbig) testing
