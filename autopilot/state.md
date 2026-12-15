@@ -19,7 +19,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "docs/autopilot-routes.md"
       ],
-      "agent": "a650889706f462bdb"
+      "agent": "a650889706f462bdb",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1083,3 +1084,4 @@ continue.
 - 2026-12-15T02:00Z vita 7+8: #405 incomplete (rpsrc=1 source-keyed memo, 0 stale; stamps held only 5% of tt's misses), gating as a step; filed #415 (multi-entry CLUT memo, #326 now depends on it) and #416 (make test-linux PLT reloc). Batch 92: di crashed in Vita3K (null access, 20 s), tt gs.snap.pages +12.3%; reruns queued behind #405's Vita3K runs
 - 2026-12-15T02:30Z vita 7+8: batch 92 PASS (judged): 9 routes rc=0, di crashes on every VPK incl. batch 91's since 00:32 (environment; filed #417 p1); tt event gs.snap.pages/gpu.gsreads noise (same-VPK spread 40.6%/8.2%). Merged 3d0084d5, closed #399 #410, baseline = batch-92 (tt = tt-r2). #398 and #405 gated, waiting for batch 93
 - 2026-12-15T02:40Z vita 7+8: #405 gate PASS; batch 93 (#398 #405) testing; #417 (di crash) dispatched
+- 2026-12-15T03:05Z vita 7+8: #417 cause: Mac screen locked since 00:11 -> CoreAudio refuses output -> Vita3K crashes on di (only sound-on route); di with snd=0 passes on batch 91's VPK. Docs gating; #417 open until an unlocked di pass. Filed ShayVD/encore#160 (runner preflight). Batch 93 building
