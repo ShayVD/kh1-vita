@@ -155,6 +155,7 @@ VM) listed no container in any case:
 ```sh
 make test-linux               # tests/host/linux_selftest.sh: the quick set, 3600 s limit (#275, #358)
 make test-linux-full          # tests/host/linux_selftest.sh --full: every test, 5400 s limit
+make test-linux-link          # tests/host/linux_selftest.sh --link: every compile and link, nothing run, 1200 s (#420)
 LIMIT=900 NAME=kh1-mine tests/host/linux_selftest.sh            # another limit / container name
 tests/host/linux_selftest.sh -- bash -c 'make test 2>&1 | tail'  # another command, same container and limit
 ```
@@ -208,6 +209,16 @@ test, which is what macOS cannot do. It changes only these:
 `KH1_SELFTEST_TIME_MIN` (default 1) seconds or more, and `selftest-time: total Ns` at the end or at a failure. A
 DEBUG trap takes the name from the program a gcc line builds, a `"$W/NAME"` or `qemu-arm "$W/NAME"` run, or a
 `tools/` or `tests/` script. A test's build and run therefore add up under one name.
+
+**The link-only pass for merges (#420).** `make test-linux-link` (`KH1_SELFTEST_LINK=1`) runs the quick set's
+script but only its builds: every `gcc`, the `-m32` ones included, and the copies a compile reads (the mutants'
+`sed` copies, the VU0 translator's C). A DEBUG trap under `extdebug` skips every top-level command that runs or
+checks a test, and any failing `gcc` fails the pass at once. No -m32 test links with
+`--unresolved-symbols=ignore-all` any more (ardalign, discload and ovlcode stub what they reach), so a name that a
+linked file starts to need fails the link here, not the run. This is the target the merge gate should run on every
+merge into develop: macOS `make test` skips every -m32 test (kb `macos-host-tests-skip-m32-link-breaks-merge`), and
+#362, v0.4.0's hashed TrProg and gsmem.c's `psm` all broke the Linux tests unseen. It took 779 s inside the
+container (886 s with the no-assets check) on 2026-12-15; `make test-linux` still runs the tests themselves.
 
 ### How long it takes (kh1fast)
 

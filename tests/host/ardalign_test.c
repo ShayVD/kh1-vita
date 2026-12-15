@@ -21,6 +21,17 @@ extern int kh1_ardalign;
 extern unsigned int kh1_ardalign_copies;
 void func_00132678(unsigned char *p) { (void)p; }
 void func_00132718(unsigned char *p) { (void)p; }
+/* #420: everything else roomobj.nostrict.c and host/port/ovl.c reach, defined so the test links without
+ * --unresolved-symbols=ignore-all: a name either file starts to need fails the link (make test-linux-link), not the
+ * run.  None is reached on the parse tested here; a stub called says so and stops. */
+#define STUB(f) void f(void) { fprintf(stderr, "ardalign_test: stub " #f " called\n"); abort(); }
+STUB(func_001134d8) STUB(func_001200f8) STUB(func_00120190) STUB(func_001238c0) STUB(func_00132260)
+STUB(func_00133578) STUB(func_0013b9c8) STUB(func_0013c2f0) STUB(func_0013c6a8) STUB(func_00146928)
+STUB(func_0014a058) STUB(func_001559a8) STUB(func_001560f8) STUB(func_00157400) STUB(func_00162070)
+STUB(func_001623d0)
+unsigned char D_002BC128[16], D_002BC130[16], D_002BC134[16], D_002E2F28[16], D_00304BE8[16], D_00525298[16];
+unsigned char D_00525354[16], D_00F20000[16], kh1_memmap[16];
+int kh1_host_frame, kh1_host_trace, kh1_ovl_modules[1], kh1_ovl_module_count;
 
 /* the list func_00132790 fills (roomobj.nostrict.c Ou10), 32-bit pointers */
 typedef struct { uint32_t f0, f4, f8, fc, f10, f14, f18, f1c, f20, f24, f28; } Out;
