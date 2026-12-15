@@ -24,3 +24,5 @@
 {"date": "2026-12-15", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "fixed-frame grabs rpsrc 0 vs 1 in dj's fight and tt", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#405"}
 {"date": "2026-12-15", "id": "mutant-on-state-a-later-write-resets", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#402"}
 {"date": "2026-12-15", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#402"}
+{"date": "2026-12-15", "id": "gs-clut-readback-honours-cbp-block-offset", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#415"}
+{"date": "2026-12-15", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#415"}
