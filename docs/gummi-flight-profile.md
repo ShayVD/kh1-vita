@@ -679,3 +679,14 @@ before a run that is not a hit, or before an unheld unpack. The host's walk and 
 from four routes run at once in a loaded VM and are no evidence either way. The console cost these words had (the
 `6c` row above, ~153 ms of a 2 s flight window at 0.8.261) needs a console pair (`gumfast=24` against the default)
 on the flight.
+
+**Vita3K pictures.** `make vpk` of the branch (a relink against `build/work` was refused: the shared vitaGL had been
+rebuilt since that build), the `gummi` route's Vita3K config (`mc=ux0:data/kh1/mc-autopilot cdasync=0 snd=0
+natvbreb=0 gumhome=-8`, pad `gummi_vita.txt`) with `CAPTURE=1 hold=7301,7601,7901 frames=8000`, once with `gumfast=24`
+and once with the default (`runtime/autopilot/runs/issue-402-1/v3k-g24`, `v3k-g56`). Both reach the flight (Run
+WorldMap, the `gumfast=` watchdog lines at 240 replays a window). All three grabs (`win-7301.png`, `win-7601.png`,
+`win-7901.png`: the Warp Hole with the ship, the HUD and the radar) are byte-identical between the two runs. In the
+Vita's `VIF1 data by code` line an owed unpack counts as `held` (as natchain's do), so with the default the `6c` "at
+once" column reads 0 K. The words still written are in the late writes (`nc_flush`). The Vita has no line for
+`kh1_vu1_go_n` yet: its watchdog line belongs in `host/vita/keys/keys_dma.c`. Vita3K's times are no evidence (Encore
+targets/vita/docs/gotchas.md 24), so the console pair is still needed.
