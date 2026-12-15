@@ -58,6 +58,53 @@ int kh1_natvbgum_check(const KH1NatVb *e, u32 r0, u32 n, const u32 *pay, u32 nre
     return 1;
 }
 KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, u32 (*mats)[4], u32 nmat, int same) { return e; }
+/* #416: natvb's own cache (renderer B's P18 / P13 / P12 entries, natp13tpl's templates) and natone's reference
+ * transform, which vu1_draw.h's nd_* and vu1.c's P13 chain reach and natdraw.c holds.  They linked away while nothing
+ * outside the static nd_* chain reached them; since 2026-12-14 (between 3afb5f82~1 and cfada955~1: #362's
+ * kh1_vu1_map23_back_xyz) gcc -O1 keeps that chain, so the Linux selftest's link failed.  Off here, never reached (kh1_vu1_draw is not set): nothing found, nothing made */
+int kh1_natvb_pld, kh1_natvb_dry, kh1_natvb12;
+u32 kh1_natvb_bad, kh1_natvb_unpins, kh1_natvb12_neg;
+void kh1_natvb_pld_entry(const KH1NatVb *e, const u32 *src) {}
+void kh1_natvb_pld_pay1(const KH1NatVb *e) {}
+void kh1_natvb_pld_pay2(const KH1NatVb *e, const u32 *src) {}
+KH1NatVb *kh1_natvb_find(const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags) { return 0; }
+int kh1_natvb_same(KH1NatVb *e, const u32 *src) { return 0; }
+u32 kh1_natvb_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, u32 (*ob)[4], u32 (*mats)[4][4], u32 *nmat,
+                      s32 *last) {
+    return 0;
+}
+void kh1_natvb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pay, const s16 *msrc, u32 mbody,
+                     const s32 *last, u32 lin) {}
+void kh1_natvb_learn13(const u32 *src, u32 lim, u32 flags, const u32 *pay, const s16 *msrc, const s16 *skip, u32 nskip,
+                       const s32 *x13) {}
+const s32 *kh1_natvb_x13(const KH1NatVb *e) { return 0; }
+int kh1_natvb_still_key(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags) { return 0; }
+int kh1_natvb_still_words(const KH1NatVb *e, const u32 *src) { return 0; }
+int kh1_natvb_still_why(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags) { return 0; }
+u32 kh1_natvb_tpl_plan(const KH1NatVb *e, s16 *plan, s32 *last, u32 *gen) { return 0; }
+u32 kh1_natvb_tpl_img(const KH1NatVb *e, u32 (*ob)[4]) { return 0; }
+void kh1_natvb_tpl_seq(KH1NatVb *e, u32 seq) {}
+void kh1_natvb_tpl_seqs(KH1NatVb *const *e, const u32 *seq, u32 n) {}
+u32 kh1_natvb_seq_of(const KH1NatVb *e) { return 0; }
+u32 kh1_natvb_gen(const KH1NatVb *e) { return 0; }
+int kh1_natvb_valid(void) { return 0; }
+u32 kh1_natvb_qw(const KH1NatVb *e) { return 0; }
+int kh1_natvb_cand13(const u32 *src, u32 lim, u32 rgba, u32 f, u32 flags, const s16 *skip, u32 nskip) { return 0; }
+void kh1_natvb_learn13sk(const u32 *src, u32 lim, u32 flags, const u32 *all, const s16 *msrc, const s16 *skip, u32 nskip,
+                         const s32 *x13, u32 form) {}
+u32 kh1_natvb_sk(const KH1NatVb *e) { return 0; }
+int kh1_natvb_check13sk(const KH1NatVb *e, const u32 *all) { return 1; }
+int kh1_natvb_check(const KH1NatVb *e, const u32 *pay, u32 lin) { return 1; }
+KH1NatVb *kh1_natvb12_find(const u32 *src, u32 lim, u32 f, u32 flags) { return 0; }
+void kh1_natvb12_learn(const u32 *src, u32 lim, u32 flags, const u32 *pay, const u32 (*nrm)[3], const s16 *msrc,
+                       const s32 *last) {}
+u32 kh1_natvb12_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, const u32 (*col)[4], u32 (*ob)[4],
+                        s32 *last) {
+    return 0;
+}
+const s16 *kh1_natvb12_msrc(const KH1NatVb *e, u32 *nmat) { return 0; }
+int kh1_natvb12_check(const KH1NatVb *e, const u32 *pay, const u32 (*nrm)[3]) { return 1; }
+void kh1_nat_ref_xyz(const u32 *m, const f32 *pos, f32 out[3]) { out[0] = out[1] = out[2] = 0; }
 
 int atoi(const char *);
 
