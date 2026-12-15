@@ -5080,8 +5080,29 @@ static void ra_check(int num) { /* (5) after ra_write: the walk's state against 
                kh1_host_frame(), s);
 }
 /* the chain at tadr read as raset's shape: its tags (5 or 6) in t, 1; the program known in *num (-1 unknown) */
+/* #320 (docs/dma-vif-native.md "The rest of channel 1 by sender"; config rablk=, host KH1_HOST_RABLK; 1 the default, 0
+ * the off switch): renderer A's node send (dmapool.c func_00106b98) of a far-mesh chain whose block is under 512 qw
+ * (Destiny Islands' day-end cutscene: a 346-qw P4 block, ~1 a frame) taken by ra_send / natfar as the larger blocks are.
+ * 0: a block under 512 qw makes the chain not this shape, so it is walked tag by tag as before #320.  A block natfar
+ * refuses is written and walked inside ra_send, as for the larger ones */
+int kh1_dma_rablk = 1;
+u32 kh1_dma_rablk_n; /* chains taken whose block is under 512 qw */
+#ifdef KH1_HOST
+static void rablk_report(void) {
+    printf("kh1-host: rablk=%d: renderer A chains taken with a block under 512 qw %u\n", kh1_dma_rablk, kh1_dma_rablk_n);
+}
+#endif
 static int ra_shape(u32 tadr, KH1DmaWhere where, u32 (*t)[2], u32 *nt, int *num) {
     u32 i, a = tadr, k;
+#ifdef KH1_HOST
+    static int init;
+    if (!init) {
+        const char *e = getenv("KH1_HOST_RABLK");
+        init = 1;
+        if (e) kh1_dma_rablk = atoi(e);
+        atexit(rablk_report);
+    }
+#endif
     for (i = 0; i < 6; i++, a += 16) {
         const u32 *g;
         u32 id, qwc;
@@ -5098,7 +5119,7 @@ static int ra_shape(u32 tadr, KH1DmaWhere where, u32 (*t)[2], u32 *nt, int *num)
             break;
         }
         if (id != 3 || !qwc || !where(g[1], qwc * 16)) return 0;
-        if (i == 4 && qwc < 512) return 0;
+        if (i == 4 && qwc < 512 && !kh1_dma_rablk) return 0;
     }
     if (i == 6) return 0;
     {
@@ -5168,6 +5189,7 @@ static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (not
     if (nt == 6) { /* the block */
         const u32 *g = (const u32 *)(unsigned long)t[4][0];
         u32 qwc = g[0] & 0xFFFF, cl, wl, ok;
+        if (qwc < 512) kh1_dma_rablk_n++;
         if (num == 2) {
             kh1_vu1_grid_game(1, (const u32(*)[4])ra_q);
             kh1_vu1_map_lazy = 1;
@@ -5337,6 +5359,34 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         if (g >= 0) {
             if (!nmc_send(g, tadr, where)) return 0;
             kh1_dma_nmc_n[4]++;
+        }
+    }
+    if (ch == 1) { /* TEMP320: walked VIF1 sends by sender and shape */
+        static u32 d_who[32], d_sh[32], d_n[32], d_shown[32];
+        static unsigned long d_next = 300;
+        int sh = ov_shape(tadr, where), j;
+        for (j = 0; j < 31 && d_n[j] && !(d_who[j] == kh1_dma_sender && d_sh[j] == (u32)sh); j++) ;
+        d_who[j] = kh1_dma_sender;
+        d_sh[j] = (u32)sh;
+        d_n[j]++;
+        if (d_shown[j] < 2) {
+            u32 tt = tadr, k;
+            d_shown[j]++;
+            printf("kh1-host: T320 first f%lu snd %08x shape %d tadr %08x:", kh1_host_frame(), kh1_dma_sender, sh, tadr);
+            for (k = 0; k < 8 && where(tt, 16); k++) {
+                const u32 *q = (const u32 *)(unsigned long)tt;
+                u32 id = q[0] >> 28 & 7, qc = q[0] & 0xFFFF;
+                printf(" %u/%u/%08x/%08x/%08x", id, qc, q[1], q[2], q[3]);
+                if (id == 7 || id == 0) break;
+                tt = id == 1 ? tt + 16 + qc * 16 : id == 2 || id == 5 ? q[1] : tt + 16;
+            }
+            printf("\n");
+        }
+        if (kh1_host_frame() >= d_next) {
+            d_next = kh1_host_frame() + 300;
+            printf("kh1-host: T320 walked f%lu:", kh1_host_frame());
+            for (j = 0; j < 32 && d_n[j]; j++) printf(" %08x/%u %u;", d_who[j], d_sh[j], d_n[j]);
+            printf("\n");
         }
     }
     ph_on = kh1_vu1_clock && wk_timed && (kh1_clocksmp || !(++ph_smp & 7)); /* (the timed sends: 1 in 8 either way) */
