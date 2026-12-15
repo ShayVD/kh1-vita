@@ -24,20 +24,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a05595775e2e76012",
       "nudged_at": "2026-12-15T18:15:00Z"
-    },
-    {
-      "issue": 420,
-      "branch": "test/420-linux-tests-fail-unresolved-names-at",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-420",
-      "started_at": "2026-12-15T17:05:00Z",
-      "last_commit_at": "2026-12-15T20:55:00Z",
-      "files": [
-        "Makefile",
-        "tests/host/",
-        "tests/port_selftest.sh",
-        "docs/host-container.md"
-      ],
-      "agent": "a1fb004d8ef42709f"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -710,8 +696,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 98,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-98.log",
+    "started_at": "2026-12-15T21:25:00Z"
+  },
+  "batch": {
+    "n": 98,
+    "lane": 7,
+    "branch": "batch/98",
+    "base": "d22fcb0ea39488829bff29044ac69e6835dbbe28",
+    "issues": [
+      420
+    ],
+    "merges": [
+      "bcad7d638ff0978e54a09fac54573188e5a57d81"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1113,3 +1118,4 @@ continue.
 - 2026-12-15T20:40Z vita 7+8: stall check flags #320 (live PIDs, nudged 18:15) and #420 (test-linux just ended exit 0 after 7676 s); both kept another tick
 - 2026-12-15T21:00Z vita 7+8: #420 reported (make test-linux-link, mutant caught; LDIGN gone); docs patch applied 3e90a914 (Files widened); gate running. Filed encore#161 (gate runs the link pass). #320 still running
 - 2026-12-15T21:20Z vita 7+8: #420 gate PASS; waits to batch with #320
+- 2026-12-15T21:25Z vita 7+8: batch 98 (#420) testing; #320 told to commit and justify keys_dma.c, perfcount.c, port_selftest.sh
