@@ -708,29 +708,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 92,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-92.log",
-    "started_at": "2026-12-14T23:40:00Z"
-  },
-  "batch": {
-    "n": 92,
-    "lane": 7,
-    "branch": "batch/92",
-    "base": "7ad6d417be1c680cc04777e4bcec4e8f8193db93",
-    "issues": [
-      399,
-      410
-    ],
-    "merges": [
-      "1ab6b388414847722eb374a7580a6e4fd21e3a8c",
-      "d372b22a36f35af8967cac7cad1342ae5c2eae5f"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -799,10 +778,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-91",
-        "commit": "359e8dc47d007d6c393c8eb1185a5d6fc5cc8d4c"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-92",
+        "commit": "3d0084d5e7a0387fc04eb215e19dd075a26c13ba"
       },
-      "last_good": "359e8dc47d007d6c393c8eb1185a5d6fc5cc8d4c"
+      "last_good": "3d0084d5e7a0387fc04eb215e19dd075a26c13ba"
     }
   },
   "lanes": [
@@ -1097,3 +1076,4 @@ continue.
 - 2026-12-14T23:47Z vita 7+8: dispatched #405 (PPP CLUT memo by source) and #398 (natmap doc comment, plus natmapc5=2); batch 92 building
 - 2026-12-15T00:40Z vita 7+8: #398 gate PASS (waits for batch 93); batch 92 routes running (6/10 rc=0 so far); #405 working
 - 2026-12-15T02:00Z vita 7+8: #405 incomplete (rpsrc=1 source-keyed memo, 0 stale; stamps held only 5% of tt's misses), gating as a step; filed #415 (multi-entry CLUT memo, #326 now depends on it) and #416 (make test-linux PLT reloc). Batch 92: di crashed in Vita3K (null access, 20 s), tt gs.snap.pages +12.3%; reruns queued behind #405's Vita3K runs
+- 2026-12-15T02:30Z vita 7+8: batch 92 PASS (judged): 9 routes rc=0, di crashes on every VPK incl. batch 91's since 00:32 (environment; filed #417 p1); tt event gs.snap.pages/gpu.gsreads noise (same-VPK spread 40.6%/8.2%). Merged 3d0084d5, closed #399 #410, baseline = batch-92 (tt = tt-r2). #398 and #405 gated, waiting for batch 93
