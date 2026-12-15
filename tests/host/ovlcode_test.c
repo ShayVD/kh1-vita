@@ -22,6 +22,10 @@
 u8 kh1_memmap[0x00F20000u - BASE + 0x100];
 u8 D_00F20000[0x80];
 int kh1_host_trace, kh1_host_frame;
+/* ovl.c's KINGDOM.IDX calls (its kh1_host_trace line, never taken here): defined, because a 32-bit PIE that leaves
+ * them unresolved gets R_386_NONE in .rel.plt, which ld.so refuses ("unexpected PLT reloc type 0x00", #416) */
+s32 func_001200f8(s32 name) { (void)name; return 0; }
+void *func_00120190(s32 name) { (void)name; return 0; }
 
 static void t_func(void) {}
 static const KH1OvlFix fix[] = { {0x00F20040u, 0x00F20010u, (void *)t_func}, {0x00F20044u, 0x00F20060u, 0}, {0, 0, 0} };
