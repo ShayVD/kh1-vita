@@ -22,7 +22,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gs.c",
         "docs/emulation-map.md"
       ],
-      "agent": "a4d1e00112408ee61"
+      "agent": "a4d1e00112408ee61",
+      "reported": true
     },
     {
       "issue": 398,
@@ -1095,3 +1096,4 @@ continue.
 - 2026-12-14T23:40Z vita 7+8: #399 and #410 gate PASS into batch/92, testing
 - 2026-12-14T23:47Z vita 7+8: dispatched #405 (PPP CLUT memo by source) and #398 (natmap doc comment, plus natmapc5=2); batch 92 building
 - 2026-12-15T00:40Z vita 7+8: #398 gate PASS (waits for batch 93); batch 92 routes running (6/10 rc=0 so far); #405 working
+- 2026-12-15T02:00Z vita 7+8: #405 incomplete (rpsrc=1 source-keyed memo, 0 stale; stamps held only 5% of tt's misses), gating as a step; filed #415 (multi-entry CLUT memo, #326 now depends on it) and #416 (make test-linux PLT reloc). Batch 92: di crashed in Vita3K (null access, 20 s), tt gs.snap.pages +12.3%; reruns queued behind #405's Vita3K runs
