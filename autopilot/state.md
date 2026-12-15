@@ -15,10 +15,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "test/416-make-test-linux-discload-and-ovlcode",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-416",
       "started_at": "2026-12-15T14:20:00Z",
-      "last_commit_at": null,
+      "last_commit_at": "2026-12-15T15:50:00Z",
       "files": [
         "Makefile",
-        "tests/host/"
+        "tests/host/",
+        "tests/port_selftest.sh"
       ],
       "agent": "ae47ceec8df369c87"
     }
@@ -1107,3 +1108,4 @@ continue.
 - 2026-12-15T14:22Z vita 7+8: #418 gate PASS (waits for a batch with #415); dispatched #416 (test-linux PLT reloc)
 - 2026-12-15T14:57Z vita 7+8: #415 reported (clutmm=1: w_ppp GS-memory CLUT loads tt -71%, dj -78%; check 0 differ; 7/7 pictures); gate running, then batch 96 with #418
 - 2026-12-15T15:05Z vita 7+8: #415 gate PASS; batch 96 (#418 #415) testing
+- 2026-12-15T15:55Z vita 7+8: #416 reported (PLT reloc cause named; make test-linux passes end to end with 4 test fixes); Files widened to tests/port_selftest.sh, patch applied 52e52856; gate running. Filed #420 (link-time failures, link-only pass). Batch 96: 8 routes rc=0
