@@ -9,45 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 402,
-      "branch": "perf/402-gummi-make-the-set-up-run-at-000-native",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-402",
-      "started_at": "2026-12-15T07:15:00Z",
-      "last_commit_at": "2026-12-15T11:15:00Z",
-      "files": [
-        "host/port/vu1.c",
-        "host/port/vu1_draw.h",
-        "host/null/dmawalk.c",
-        "docs/gummi-flight-profile.md"
-      ],
-      "agent": "a9945bd51473eb01e"
-    },
-    {
-      "issue": 412,
-      "branch": "test/412-fresh-worktree-import-decomp-py-should",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-412",
-      "started_at": "2026-12-15T11:30:00Z",
-      "last_commit_at": "2026-12-15T11:40:00Z",
-      "files": [
-        "scripts/import_decomp.py"
-      ],
-      "agent": "a7ad960b48996adc7"
-    },
-    {
-      "issue": 363,
-      "branch": "feat/363-print-natfarkey-s-counters-in-the-vita",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-363",
-      "started_at": "2026-12-15T12:02:00Z",
-      "last_commit_at": "2026-12-15T12:15:00Z",
-      "files": [
-        "host/vita/main.c",
-        "host/null/main.c"
-      ],
-      "agent": "a7f4b051a75f5270c"
-    }
-  ],
+  "workers": [],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -718,8 +680,31 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 95,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-95.log",
+    "started_at": "2026-12-15T12:30:00Z"
+  },
+  "batch": {
+    "n": 95,
+    "lane": 7,
+    "branch": "batch/95",
+    "base": "743331c6d2f23f4205b8ea941171b47a331dc3e7",
+    "issues": [
+      412,
+      363,
+      402
+    ],
+    "merges": [
+      "f8770937ac649b4d6cff90e75a73e06df3be5605",
+      "16681b0800862a2b90ba4b36652285839866bc58",
+      "01ad780db8dcb862580af59fd600a8d8517367a9"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1103,3 +1088,4 @@ continue.
 - 2026-12-15T12:03Z vita 7+8: dispatched #363 (Vita natfar line); batch 94 at di3skip, all rc=0 so far (di passes: screen unlocked)
 - 2026-12-15T12:17Z vita 7+8: #363 reported (b36f746f, Vita natfarkey line); gate running. Batch 94: 8 routes rc=0 incl. di
 - 2026-12-15T12:25Z vita 7+8: batch 94 PASS (judged: tt noise). Merged f9a889c2, closed #417 #406, baseline = batch-94
+- 2026-12-15T12:30Z vita 7+8: #363 gate PASS; batch 95 (#412 #363 #402) testing
