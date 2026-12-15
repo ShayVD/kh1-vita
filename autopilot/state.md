@@ -695,27 +695,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 97,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-97.log",
-    "started_at": "2026-12-15T16:35:00Z"
-  },
-  "batch": {
-    "n": 97,
-    "lane": 7,
-    "branch": "batch/97",
-    "base": "9d6db448a5e211bf5ad9677dcd83e0a08ddf3781",
-    "issues": [
-      416
-    ],
-    "merges": [
-      "88d8bd4ce9baee618083ea28988aea4521491e2b"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -784,10 +765,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-96",
-        "commit": "0f3e87232da59fe5bb9984f6849360b20efb9627"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-97",
+        "commit": "59c9d1729d545e025cede7f04dcd9b8849ea6540"
       },
-      "last_good": "0f3e87232da59fe5bb9984f6849360b20efb9627"
+      "last_good": "59c9d1729d545e025cede7f04dcd9b8849ea6540"
     }
   },
   "lanes": [
@@ -1111,3 +1092,4 @@ continue.
 - 2026-12-15T16:07Z vita 7+8: #416 gate PASS (waits for batch 97); dispatched #320 (rare VIF1 senders); batch 96 at its last route
 - 2026-12-15T16:30Z vita 7+8: batch 96 PASS (judged: tt gsreads noise). Merged 0f3e8723, closed #418 #415, baseline = batch-96
 - 2026-12-15T16:35Z vita 7+8: batch 97 (#416) testing; #420 waits for it
+- 2026-12-15T17:00Z vita 7+8: batch 97 PASS (judged: test-only, tt noise). Merged 59c9d172, closed #416, baseline = batch-97
