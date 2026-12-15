@@ -23,22 +23,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gummi-flight-profile.md"
       ],
       "agent": "a9945bd51473eb01e"
-    },
-    {
-      "issue": 406,
-      "branch": "feat/406-ppp-name-the-texture-lookups-with-no",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-406",
-      "started_at": "2026-12-15T07:15:00Z",
-      "last_commit_at": "2026-12-15T10:50:00Z",
-      "files": [
-        "host/null/pipes.c",
-        "host/null/gsimage.c",
-        "docs/emulation-map.md",
-        "host/null/gsmem.c",
-        "host/vita/keys/keys_gs.c"
-      ],
-      "agent": "ac19b7048028191ce",
-      "nudged_at": "2026-12-15T09:40:00Z"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -711,8 +695,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 94,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-94.log",
+    "started_at": "2026-12-15T11:10:00Z"
+  },
+  "batch": {
+    "n": 94,
+    "lane": 7,
+    "branch": "batch/94",
+    "base": "5d981920bb94e5640622161e6dfa14ad135b5c93",
+    "issues": [
+      417,
+      406
+    ],
+    "merges": [
+      "37cd96f7df003dbdf82055ecd8c5696a134675a4",
+      "1d7751db2d9b8e5623ef9cd488a87dc68f96c73b"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1087,3 +1092,4 @@ continue.
 - 2026-12-15T07:17Z vita 7+8: dispatched #402 (Gummi set-up native) and #406 (PPP unkeyed lookups); #417 docs gated, waits to ride the next code batch
 - 2026-12-15T07:50Z vita 7+8: #417's worker entry removed (docs commit gated, branch test/417-vita3k-di-route-crashes-18-s-in-on-every kept for the next batch); load 51
 - 2026-12-15T10:55Z vita 7+8: #406 reported (census + texbig patch); Files widened to gsmem.c, keys_gs.c; patch applied as 9b9c6f75; gate running. #402 alive (d751a1af)
+- 2026-12-15T11:10Z vita 7+8: #406 gate PASS; batch 94 (#417 docs, #406 texbig) testing
