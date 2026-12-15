@@ -26,3 +26,4 @@
 {"date": "2026-12-15", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#402"}
 {"date": "2026-12-15", "id": "gs-clut-readback-honours-cbp-block-offset", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#415"}
 {"date": "2026-12-15", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#415"}
+{"date": "2026-12-15", "id": "macos-host-tests-skip-m32-link-breaks-merge", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#416"}

@@ -11,19 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 416,
-      "branch": "test/416-make-test-linux-discload-and-ovlcode",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-416",
-      "started_at": "2026-12-15T14:20:00Z",
-      "last_commit_at": "2026-12-15T15:50:00Z",
-      "files": [
-        "Makefile",
-        "tests/host/",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "ae47ceec8df369c87"
-    },
-    {
       "issue": 320,
       "branch": "feat/320-take-the-rare-vif1-senders-at-their-call",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-320",
@@ -708,8 +695,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 97,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-97.log",
+    "started_at": "2026-12-15T16:35:00Z"
+  },
+  "batch": {
+    "n": 97,
+    "lane": 7,
+    "branch": "batch/97",
+    "base": "9d6db448a5e211bf5ad9677dcd83e0a08ddf3781",
+    "issues": [
+      416
+    ],
+    "merges": [
+      "88d8bd4ce9baee618083ea28988aea4521491e2b"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1104,3 +1110,4 @@ continue.
 - 2026-12-15T15:55Z vita 7+8: #416 reported (PLT reloc cause named; make test-linux passes end to end with 4 test fixes); Files widened to tests/port_selftest.sh, patch applied 52e52856; gate running. Filed #420 (link-time failures, link-only pass). Batch 96: 8 routes rc=0
 - 2026-12-15T16:07Z vita 7+8: #416 gate PASS (waits for batch 97); dispatched #320 (rare VIF1 senders); batch 96 at its last route
 - 2026-12-15T16:30Z vita 7+8: batch 96 PASS (judged: tt gsreads noise). Merged 0f3e8723, closed #418 #415, baseline = batch-96
+- 2026-12-15T16:35Z vita 7+8: batch 97 (#416) testing; #420 waits for it
