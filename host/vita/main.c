@@ -3684,6 +3684,19 @@ static int watchdog(SceSize args, void *argp) {
                          "P2 across a plane %u\n", kh1_natfar, f.drawn - f0.drawn, f.p2 - f0.p2, f.batches - f0.batches,
                          f.runs - f0.runs, f.directs - f0.directs, f.built - f0.built, f.notready - f0.notready,
                          f.refused - f0.refused, f.key - f0.key, f.stale - f0.stale, f.planes - f0.planes);
+                    { /* #363: natfarkey's counters (#317, natmap.c kh1_natfar_key_n), in the words of the host's exit line */
+                        extern int kh1_natfar_key;
+                        extern u32 kh1_natfar_key_n[6];
+                        static u32 k0[6];
+                        u32 k[6];
+                        int q;
+                        for (q = 0; q < 6; q++) k[q] = kh1_natfar_key_n[q] - k0[q];
+                        memcpy(k0, kh1_natfar_key_n, sizeof k0);
+                        vlog("kh1-vita: natfarkey=%d: blocks planned again for a new key %u, drawn from a key's plan kept %u; "
+                             "P2 draws scaled by the shader %u, baked for a signed colour %u; re-plans refused: words changed "
+                             "%u, reserve full %u; key changed walked %u\n", kh1_natfar_key, k[0], k[1], k[2], k[3], k[4],
+                             k[5], f.key - f0.key);
+                    }
                     f0 = f;
                 }
                 { /* 2026-11-18 (raset / natp1call, dmawalk.c) */
