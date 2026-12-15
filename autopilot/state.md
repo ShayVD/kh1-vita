@@ -22,6 +22,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/port_selftest.sh"
       ],
       "agent": "ae47ceec8df369c87"
+    },
+    {
+      "issue": 320,
+      "branch": "feat/320-take-the-rare-vif1-senders-at-their-call",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-320",
+      "started_at": "2026-12-15T16:05:00Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/vu1_draw_rest.h",
+        "host/ovr/",
+        "docs/dma-vif-native.md"
+      ],
+      "agent": "a05595775e2e76012"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1109,3 +1123,4 @@ continue.
 - 2026-12-15T14:57Z vita 7+8: #415 reported (clutmm=1: w_ppp GS-memory CLUT loads tt -71%, dj -78%; check 0 differ; 7/7 pictures); gate running, then batch 96 with #418
 - 2026-12-15T15:05Z vita 7+8: #415 gate PASS; batch 96 (#418 #415) testing
 - 2026-12-15T15:55Z vita 7+8: #416 reported (PLT reloc cause named; make test-linux passes end to end with 4 test fixes); Files widened to tests/port_selftest.sh, patch applied 52e52856; gate running. Filed #420 (link-time failures, link-only pass). Batch 96: 8 routes rc=0
+- 2026-12-15T16:07Z vita 7+8: #416 gate PASS (waits for batch 97); dispatched #320 (rare VIF1 senders); batch 96 at its last route
