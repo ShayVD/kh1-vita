@@ -4926,8 +4926,8 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
  *
  * raset: a VIF1 chain of REF program (an MPG), REF 9 qw and REF 42 qw (the grid's C2 shape: VU qw 0-47, MSCAL 0, BASE,
  * OFFSET), REF 2 qw (the header: the GIF tag at TOPS and an MSCNT, C3's shape), then END (the shadows' set-up) or a REF
- * block of 512 qw or more and END (the far meshes, the P2 objects), whose program is known (P1, P2, P4: learned the
- * first time the chain is walked, by its MPG's address).  Its tags 0-3 are owed: their PATH1 marks (the MSCAL's, the
+ * block (512 qw or more before #320; any size with rablk=1, ra_shape) and END (the far meshes, the P2 objects), whose
+ * program is known (P1, P2, P4: learned the first time the chain is walked, by its MPG's address).  Its tags 0-3 are owed: their PATH1 marks (the MSCAL's, the
  * header's MSCNT) are put where they come, the state the native draws need is taken from the game's data
  * (kh1_vu1_ra_set; P2's through C2's slot), and the block goes to natfar.  The owed set-up is replayed through the walk
  * (its marks left out) before anything that would run a VU program on it: a send that does not start with its own MPG
@@ -5079,7 +5079,6 @@ static void ra_check(int num) { /* (5) after ra_write: the walk's state against 
         printf("kh1-host: raset=5: set-up %u (P%d, frame %lu) written differs from the walk: %s\n", kh1_dma_ra_w[2], num,
                kh1_host_frame(), s);
 }
-/* the chain at tadr read as raset's shape: its tags (5 or 6) in t, 1; the program known in *num (-1 unknown) */
 /* #320 (docs/dma-vif-native.md "The rest of channel 1 by sender"; config rablk=, host KH1_HOST_RABLK; 1 the default, 0
  * the off switch): renderer A's node send (dmapool.c func_00106b98) of a far-mesh chain whose block is under 512 qw
  * (Destiny Islands' day-end cutscene: a 346-qw P4 block, ~1 a frame) taken by ra_send / natfar as the larger blocks are.
@@ -5092,6 +5091,7 @@ static void rablk_report(void) {
     printf("kh1-host: rablk=%d: renderer A chains taken with a block under 512 qw %u\n", kh1_dma_rablk, kh1_dma_rablk_n);
 }
 #endif
+/* the chain at tadr read as raset's shape: its tags (5 or 6) in t, 1; the program known in *num (-1 unknown) */
 static int ra_shape(u32 tadr, KH1DmaWhere where, u32 (*t)[2], u32 *nt, int *num) {
     u32 i, a = tadr, k;
 #ifdef KH1_HOST
@@ -5359,34 +5359,6 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         if (g >= 0) {
             if (!nmc_send(g, tadr, where)) return 0;
             kh1_dma_nmc_n[4]++;
-        }
-    }
-    if (ch == 1) { /* TEMP320: walked VIF1 sends by sender and shape */
-        static u32 d_who[32], d_sh[32], d_n[32], d_shown[32];
-        static unsigned long d_next = 300;
-        int sh = ov_shape(tadr, where), j;
-        for (j = 0; j < 31 && d_n[j] && !(d_who[j] == kh1_dma_sender && d_sh[j] == (u32)sh); j++) ;
-        d_who[j] = kh1_dma_sender;
-        d_sh[j] = (u32)sh;
-        d_n[j]++;
-        if (d_shown[j] < 2) {
-            u32 tt = tadr, k;
-            d_shown[j]++;
-            printf("kh1-host: T320 first f%lu snd %08x shape %d tadr %08x:", kh1_host_frame(), kh1_dma_sender, sh, tadr);
-            for (k = 0; k < 8 && where(tt, 16); k++) {
-                const u32 *q = (const u32 *)(unsigned long)tt;
-                u32 id = q[0] >> 28 & 7, qc = q[0] & 0xFFFF;
-                printf(" %u/%u/%08x/%08x/%08x", id, qc, q[1], q[2], q[3]);
-                if (id == 7 || id == 0) break;
-                tt = id == 1 ? tt + 16 + qc * 16 : id == 2 || id == 5 ? q[1] : tt + 16;
-            }
-            printf("\n");
-        }
-        if (kh1_host_frame() >= d_next) {
-            d_next = kh1_host_frame() + 300;
-            printf("kh1-host: T320 walked f%lu:", kh1_host_frame());
-            for (j = 0; j < 32 && d_n[j]; j++) printf(" %08x/%u %u;", d_who[j], d_sh[j], d_n[j]);
-            printf("\n");
         }
     }
     ph_on = kh1_vu1_clock && wk_timed && (kh1_clocksmp || !(++ph_smp & 7)); /* (the timed sends: 1 in 8 either way) */
