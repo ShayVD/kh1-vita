@@ -1375,3 +1375,49 @@ sender. The GS worker gets the same ops either way, so the change saves only the
 (the taken sends' time is 513 ms on tt and 604 ms on di under qemu, from the 1-in-8 sampled clock). That is not a
 measured gain. A console pair (`gspktrec=1` against 0, Traverse Town) is still needed: `dma.gif.sends` should fall
 and the walk split's GIF time should fall with it.
+
+## The rest of channel 1 by sender (#320, 2026-12-15, `rablk=1`)
+
+**Measured first.** Batch 96's gate runs (Vita3K, develop d8e3478e's defaults) gave `dma.v1.walked` (perfcount, the
+whole route) of 4,318 (tt), 2,121 (dj), 7,135 (di3scene), 12,629 (dcscene), 2,967 (di3skip) and 181,912 (gummi). The
+counter is `kh1_dma_ch_sends[1]` less the sends taken at their send, and its list of taken sends left out rasmall's
+programs alone (`kh1_dma_rs_n[0]`, natra-small), which are taken without the walk: on tt, tt2, dj and po7 those were
+all but 6-123 of the count (tt 4,312 of 4,318).
+
+A measuring build (develop + a temporary per-sender count at the point where `dma_walk` starts the tag loop, i.e.
+after every native path refused the send; senders named with addr2line on the build's own ELF, Vita3K's load offset
+0) gave the VIF1 sends that really walk, for the whole route:
+
+| route | sender | shape (first tags) | walked |
+| --- | --- | --- | --- |
+| tt, dj | `func_0015f018` | one END block (boot) | 1 |
+| tt, dj | `func_00106b98`, `func_001274c8` | far mesh / shadow set-up, the first of each (raset learns the program from it) | 1-3 |
+| di3scene | `func_00106b98` (dmapool.c, renderer A's node) | REF P4 (188 qw), REF 9, REF 42, REF header 2, **REF block 346 qw**, END | **2,251** |
+| di3skip | the same | the same (block 346 qw) | 892 |
+| dcscene | the same | the same (block 367 qw) | 1,951 |
+| gummi | `func_0015f388` (mdlgs, the Gummi chains) | REF, REF, END (96,078); REF, REF, CALL, RET, REFE (50,217) | **146,295** |
+| gummi | `func_00106b98` | REF, REF, CALL, RET, REFE (the same Gummi shape) | 4,457 |
+
+The senders the issue named were not walked on these routes: the HUD (gauge.c `func_00242c08`, dmgnum.c), the effects
+P6-P8, `func_00106e18` (grideff.c) and the shadows (`func_00127500` / `func_001274c8`, taken by raset / natp1call /
+rasmall since #316 and natra-small; one learning walk a route). Outside Gummi the only sender left is renderer A's
+far-mesh chain with a block under 512 qw: `ra_shape` took only blocks of 512 qw or more, so these were walked tag by
+tag with their P4 set-up run on the VU model.
+
+**What changed.** `host/null/dmawalk.c` `ra_shape` accepts the far-mesh chain's block at any size with `rablk=1` (the
+default); the chain then goes through `ra_send` as the larger blocks do: the set-up's state from the game's data
+(raset=4, rafar), the block drawn by natfar from its plan, a block natfar refuses written and walked inside `ra_send`.
+`rablk=0` keeps the 512-qw floor (walked as before). Counter: `kh1_dma_rablk_n`, chains taken whose block is under 512
+qw (host exit line `rablk=`; the Vita line needs the keys patch below).
+
+Switch: `rablk=` (config, `host/vita/keys/keys_dma.c`; host `KH1_HOST_RABLK`): 1 the default, 0 the old path.
+
+**Vita3K, the same routes with rablk=1 / rablk=0** (relinked build, the counting diagnostic still in):
+
+| route | rablk=0: walked (small P4 blocks) | rablk=1: walked | chains taken with a small block |
+| --- | --- | --- | --- |
+| di3scene (to frame 7,200) | 2,101 | 0 | 2,133 |
+| dcscene (to frame 7,500) | 1,951 | 0 | 2,032 |
+
+What is still walked on channel 1 after this: the Gummi chains (`func_0015f388`, gumcall's territory, ~150,000 sends a
+flight route; their own row in emulation-map.md 3b) and the few first sends a program is learned from.
