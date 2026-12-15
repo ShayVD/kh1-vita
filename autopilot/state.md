@@ -11,31 +11,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 405,
-      "branch": "perf/405-ppp-key-the-clut-memo-by-source-and-texa",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-405",
-      "started_at": "2026-12-14T23:45:00Z",
+      "issue": 417,
+      "branch": "test/417-vita3k-di-route-crashes-18-s-in-on-every",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-417",
+      "started_at": "2026-12-15T02:35:00Z",
       "last_commit_at": null,
       "files": [
-        "host/null/pipes.c",
-        "host/null/gsmem.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/emulation-map.md"
+        "docs/autopilot-routes.md"
       ],
-      "agent": "a4d1e00112408ee61",
-      "reported": true
-    },
-    {
-      "issue": 398,
-      "branch": "docs/398-list-every-natfar-value-in-keys-natmap-c",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-398",
-      "started_at": "2026-12-14T23:45:00Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/keys/keys_natmap.c"
-      ],
-      "agent": "ae08acf65d9d867a8",
-      "reported": true
+      "agent": "a650889706f462bdb"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -708,8 +692,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 93,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-93.log",
+    "started_at": "2026-12-15T02:40:00Z"
+  },
+  "batch": {
+    "n": 93,
+    "lane": 7,
+    "branch": "batch/93",
+    "base": "070088002abf59e7e6316574a7e4fb100d4b3c1f",
+    "issues": [
+      398,
+      405
+    ],
+    "merges": [
+      "f08ad8455a1c569ec8c2c2f4ac2a38c14b0a58a2",
+      "c3d8b2abaf9bdcbed39b6d4489dcdeee89640cb1"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1077,3 +1082,4 @@ continue.
 - 2026-12-15T00:40Z vita 7+8: #398 gate PASS (waits for batch 93); batch 92 routes running (6/10 rc=0 so far); #405 working
 - 2026-12-15T02:00Z vita 7+8: #405 incomplete (rpsrc=1 source-keyed memo, 0 stale; stamps held only 5% of tt's misses), gating as a step; filed #415 (multi-entry CLUT memo, #326 now depends on it) and #416 (make test-linux PLT reloc). Batch 92: di crashed in Vita3K (null access, 20 s), tt gs.snap.pages +12.3%; reruns queued behind #405's Vita3K runs
 - 2026-12-15T02:30Z vita 7+8: batch 92 PASS (judged): 9 routes rc=0, di crashes on every VPK incl. batch 91's since 00:32 (environment; filed #417 p1); tt event gs.snap.pages/gpu.gsreads noise (same-VPK spread 40.6%/8.2%). Merged 3d0084d5, closed #399 #410, baseline = batch-92 (tt = tt-r2). #398 and #405 gated, waiting for batch 93
+- 2026-12-15T02:40Z vita 7+8: #405 gate PASS; batch 93 (#398 #405) testing; #417 (di crash) dispatched
