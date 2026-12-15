@@ -15,7 +15,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "feat/320-take-the-rare-vif1-senders-at-their-call",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-320",
       "started_at": "2026-12-15T16:05:00Z",
-      "last_commit_at": null,
+      "last_commit_at": "2026-12-15T23:00:00Z",
       "files": [
         "host/null/dmawalk.c",
         "host/port/vu1_draw_rest.h",
@@ -1119,3 +1119,4 @@ continue.
 - 2026-12-15T21:00Z vita 7+8: #420 reported (make test-linux-link, mutant caught; LDIGN gone); docs patch applied 3e90a914 (Files widened); gate running. Filed encore#161 (gate runs the link pass). #320 still running
 - 2026-12-15T21:20Z vita 7+8: #420 gate PASS; waits to batch with #320
 - 2026-12-15T21:25Z vita 7+8: batch 98 (#420) testing; #320 told to commit and justify keys_dma.c, perfcount.c, port_selftest.sh
+- 2026-12-15T23:05Z vita 7+8: #320 reported (rablk=1: renderer A small-block chains taken, walked ~0 on di3scene/dcscene, host digests identical); 3 patches outside Files and Vita3K picture pairs owed (screen was locked). Applying after batch 98 merges
