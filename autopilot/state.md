@@ -22,7 +22,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/ovr/",
         "docs/dma-vif-native.md"
       ],
-      "agent": "a05595775e2e76012"
+      "agent": "a05595775e2e76012",
+      "nudged_at": "2026-12-15T18:15:00Z"
+    },
+    {
+      "issue": 420,
+      "branch": "test/420-linux-tests-fail-unresolved-names-at",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-420",
+      "started_at": "2026-12-15T17:05:00Z",
+      "last_commit_at": "2026-12-15T18:10:00Z",
+      "files": [
+        "Makefile",
+        "tests/host/",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "a1fb004d8ef42709f"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1093,3 +1107,6 @@ continue.
 - 2026-12-15T16:30Z vita 7+8: batch 96 PASS (judged: tt gsreads noise). Merged 0f3e8723, closed #418 #415, baseline = batch-96
 - 2026-12-15T16:35Z vita 7+8: batch 97 (#416) testing; #420 waits for it
 - 2026-12-15T17:00Z vita 7+8: batch 97 PASS (judged: test-only, tt noise). Merged 59c9d172, closed #416, baseline = batch-97
+- 2026-12-15T17:06Z vita 7+8: dispatched #420 (Linux link-time checks); #320 working
+- 2026-12-15T18:15Z vita 7+8: nudged #320 (2.1 h, no commit, no live PID; dmawalk.c modified); #420 wip 312fe965
+- 2026-12-15T20:40Z vita 7+8: stall check flags #320 (live PIDs, nudged 18:15) and #420 (test-linux just ended exit 0 after 7676 s); both kept another tick
