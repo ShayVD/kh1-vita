@@ -35,6 +35,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gummi-flight-profile.md"
       ],
       "agent": "aa2980cde5a9d83ec"
+    },
+    {
+      "issue": 416,
+      "branch": "test/416-make-test-linux-discload-and-ovlcode",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-416",
+      "started_at": "2026-12-15T14:20:00Z",
+      "last_commit_at": null,
+      "files": [
+        "Makefile",
+        "tests/host/"
+      ],
+      "agent": "ae47ceec8df369c87"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1097,3 +1109,4 @@ continue.
 - 2026-12-15T13:30Z vita 7+8: batch 95 PASS . Merged 211dad1b, closed #402 #412 #363, baseline = batch-95
 - 2026-12-15T13:37Z vita 7+8: dispatched #418 (gumfast Vita line); #415 working
 - 2026-12-15T14:07Z vita 7+8: #418 reported (gumgo Vita line; flight ~45 K of ~70 K owed unpacks never written per window); gate running
+- 2026-12-15T14:22Z vita 7+8: #418 gate PASS (waits for a batch with #415); dispatched #416 (test-linux PLT reloc)
