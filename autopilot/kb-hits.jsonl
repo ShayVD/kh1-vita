@@ -20,3 +20,5 @@
 {"date": "2026-12-14", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "fixed-frame pictures checked against the switch off", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#356"}
 {"date": "2026-12-14", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "why the fixed-frame pictures matter", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#410"}
 {"date": "2026-12-14", "id": "baseline-predates-integration-merge-of-main", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#410"}
+{"date": "2026-12-15", "id": "gs-clut-readback-honours-cbp-block-offset", "note": "the memo key is clutsrc's/cluthash's key, which reads entries at the blocks CBP names", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#405"}
+{"date": "2026-12-15", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "fixed-frame grabs rpsrc 0 vs 1 in dj's fight and tt", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#405"}
