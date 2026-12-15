@@ -1252,6 +1252,20 @@ static int m23_ng; /* a cell went to natgrid since the last one drawn here: its 
 int kh1_natmap_c4 = 1; /* (config natmapc4; 2026-11-15: on by default, 0 a cut cell walked whole) */
 int kh1_natmap_c5 = 1; /* (config natmapc5, host KH1_HOST_NATMAPC5; 2026-11-18: on by default, 0 every cut batch to C4) */
 u32 kh1_natmap_c5_cells, kh1_natmap_c5_batches;
+/* #399 (natmapc5back; a check mode, 0 the default; 1 on: host KH1_HOST_NATMAPC5BACK=1, the Vita's config natmapc5=2,
+ * natmapc5 with it on): a cut P2 / P3 batch that C5 would draw whole but that the walk (C4, natmapc5=0) would give to
+ * the program (vu1_draw.h nd_23_build with natp23eye=0: a vertex behind the eye, w <= 0, or a screen w <= 0 short of
+ * the near plane) goes to C4 instead, and a cell with such a batch is not drawn whole by its box.  The program draws it
+ * through the GS path, which leaves its last vertex's ST in the GS model's registers: the registers digest of
+ * natmapc5=1 parts from natmapc5=0's (tt, 7,000 frames: 282 frames from 5,711), as #362 found for natfar
+ * (natfarback).  With it on the two are identical; but on tt it is 4,624 of the 4,631 batches C5 draws whole, so on it
+ * would send nearly all of C5's work back to the GS path (road-to-30 row 6: C5 keeps P2 / P3 behind the eye native):
+ * off by default, on for a digest pair.  The test is vu1.c kh1_vu1_map23_back on the batch's room vertices (weak:
+ * without it, or without a batch's vertices, as before) */
+#pragma weak kh1_vu1_map23_back
+int kh1_vu1_map23_back(const void *verts, u32 n);
+int kh1_natmap_c5back = 0;
+u32 kh1_natmap_c5back_n[2]; /* [0] cut batches given to C4 for it, [1] cells not drawn whole by their box for it */
 u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked;
 void (*kh1_natmap_walk_words)(void *ctx, const u32 *w, u32 n, u32 clwl);
 static u8 m23_cut[1024]; /* (C4) the cell's batches a plane cuts */
@@ -1566,6 +1580,49 @@ static int bm_have;
 static void bm_reset(void) { memset(bm_gen, 0, sizeof bm_gen); }
 #pragma weak kh1_vu1_map23_tgen
 u32 kh1_vu1_map23_tgen(void);
+#ifndef KH1_VITA
+static void c5back_report(void) {
+    int printf(const char *, ...);
+    printf("kh1-host: natmapc5back=%d: cut batches given to C4 for a vertex the program would draw %u, cells not drawn "
+           "whole by their box for one %u\n", kh1_natmap_c5back, kh1_natmap_c5back_n[0], kh1_natmap_c5back_n[1]);
+}
+#endif
+/* #399 (natmapc5back) the switch in force: natmapc5=2 is natmapc5 with it on */
+static int c5back_on(void) {
+#ifndef KH1_VITA
+    static int done;
+    if (!done) {
+        char *getenv(const char *);
+        int atoi(const char *);
+        int atexit(void (*)(void));
+        done = 1;
+        if (getenv("KH1_HOST_NATMAPC5BACK")) kh1_natmap_c5back = atoi(getenv("KH1_HOST_NATMAPC5BACK"));
+        if (kh1_host_frame) atexit(c5back_report); /* (not natmap_test's: its last line PASS) */
+    }
+#endif
+    return (kh1_natmap_c5back || kh1_natmap_c5 == 2) && kh1_vu1_map23_back;
+}
+/* 1 when stub s is a batch the planes cut that the walk would give to the program */
+static int c5_back_b(u32 s) {
+    if (sh_svert[s] == ~0u || !kh1_vu1_map23_back(&sh_room.vert[sh_svert[s]], sh_snv[s])) return 0;
+    kh1_natmap_c5back_n[0]++;
+    return 1;
+}
+/* 1 when a cut batch of cell h is one: the cell is not drawn whole by its box, each batch tested on its own */
+static int c5_back_cell(u32 h) {
+    u32 b;
+    if (!c5back_on()) return 0;
+    for (b = 0; b < sh_tab[h].nstub; b++) {
+        u32 s = sh_tab[h].stub0 + b;
+        if (kh1_vu1_map23_box_in(sh_sbox[s])) continue;
+        if (sh_svert[s] != ~0u && kh1_vu1_map23_pts_in(&sh_room.vert[sh_svert[s]], sh_snv[s])) continue;
+        if (sh_svert[s] != ~0u && kh1_vu1_map23_back(&sh_room.vert[sh_svert[s]], sh_snv[s])) {
+            kh1_natmap_c5back_n[1]++;
+            return 1;
+        }
+    }
+    return 0;
+}
 int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, void *ctx,
                       void (*direct)(void *ctx, const u32 *q, u32 n), void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl,
                       u32 *nb, u32 *nd) {
@@ -1644,7 +1701,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         }
         if (!hit) {
     if (!kh1_vu1_map23_box_in(sh_tab[h].box) &&
-        !(kh1_natmap_c5 && kh1_vu1_map23_far_ok(sh_tab[h].box, 0, 0) && (kh1_natmap_c5_cells++, 1))) {
+        !(kh1_natmap_c5 && kh1_vu1_map23_far_ok(sh_tab[h].box, 0, 0) && !c5_back_cell(h) && (kh1_natmap_c5_cells++, 1))) {
         /* the cell's bounds cross a plane: each batch's own (natgrid tests by batch); C5: unless none of it is past the
          * far plane, then every batch drawn whole */
         for (b = 0; b < sh_tab[h].nstub; b++) { /* (natgrid's test: the batch's bounds, else its own vertices) */
@@ -1653,7 +1710,8 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
             if (kh1_vu1_map23_box_in(sh_sbox[s])) continue;
             if (sh_svert[s] != ~0u && kh1_vu1_map23_pts_in(&sh_room.vert[sh_svert[s]], sh_snv[s])) continue;
             if (kh1_natmap_c5 && kh1_vu1_map23_far_ok(sh_sbox[s], sh_svert[s] != ~0u ? &sh_room.vert[sh_svert[s]] : 0,
-                                                       sh_svert[s] != ~0u ? sh_snv[s] : 0)) {
+                                                       sh_svert[s] != ~0u ? sh_snv[s] : 0) &&
+                !(c5back_on() && c5_back_b(s))) { /* (#399: not one the walk would give to the program) */
                 kh1_natmap_c5_batches++; /* (C5: across the near plane only, drawn whole: the GPU clips it) */
                 continue;
             }
