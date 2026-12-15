@@ -11,18 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 417,
-      "branch": "test/417-vita3k-di-route-crashes-18-s-in-on-every",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-417",
-      "started_at": "2026-12-15T02:35:00Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/autopilot-routes.md"
-      ],
-      "agent": "a650889706f462bdb",
-      "reported": true
-    },
-    {
       "issue": 402,
       "branch": "perf/402-gummi-make-the-set-up-run-at-000-native",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-402",
@@ -1094,3 +1082,4 @@ continue.
 - 2026-12-15T04:45Z vita 7+8: #417 docs gate PASS (tests ran 2,115 s under load), waits for batch 94; batch 93 routes running (di rc=2: screen lock)
 - 2026-12-15T07:10Z vita 7+8: batch 93 PASS (judged; di = screen lock #417). Merged ed4fe2e3, closed #398 #405, baseline = batch-93
 - 2026-12-15T07:17Z vita 7+8: dispatched #402 (Gummi set-up native) and #406 (PPP unkeyed lookups); #417 docs gated, waits to ride the next code batch
+- 2026-12-15T07:50Z vita 7+8: #417's worker entry removed (docs commit gated, branch test/417-vita3k-di-route-crashes-18-s-in-on-every kept for the next batch); load 51
