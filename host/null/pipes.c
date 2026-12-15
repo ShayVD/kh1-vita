@@ -381,6 +381,34 @@ static u32 rp_first;
 static int pal_known(u32 id, u32 n);
 static u32 rp_ok, rp_lo, rp_hi, rp_ta, rp_tb, rp_use, rp_frame, rp_cls, rp_key[6];
 static s16 rp_slot;
+/* #405 (docs/emulation-map.md "Source-keyed lookups", step 3; config rpsrc=, host KH1_HOST_RPSRC; 1 the default): the
+ * memo above keyed its load's outcome by gsmem.c's stamps, which every store, binding, waiting copy or draw mark
+ * anywhere in GS memory moves.  What the outcome reads of GS memory is the CLUT's entries alone, and gsmem.c found
+ * them by a key that is not GS memory's state: the CLUT's blocks' bindings and places with CBP, CPSM and the 8 / 4-bit
+ * read (clutsrc's source key), or their content hashes (cluthash's); with TEX0 (CSA, CLD) and TEXA here, the kept
+ * answers' generation (the conversions) and the CLUT's pages not drawn into (clutskip's test, made again only when a
+ * draw mark moved), that key is the memo's (kh1_gsmem_clut_srckey).  A load read by its address alone keeps the
+ * stamps.  The palette cache's state (bound slot, use, frame) stays in the memo as before.  0 the off switch (the
+ * stamps, as before); 2 the check mode: the stamps decide, the source key is asked beside them on every load and
+ * compared (kh1_pipes_rs_n), and a load only the source key would have left out is done in full and must go the left
+ * out way (clutskip, the memo's slot); pppskip=2 with rpsrc=1 checks every repeat the source key takes the same way.
+ * kh1_pipes_rs_n: [0] repeats taken by the source key that the stamps would have missed; check mode: [1] both took,
+ * [2] the source key only, [3] the stamps only, [4] of [2] those whose full load was not left out (a stale answer) */
+int kh1_pipes_rpsrc = 1;
+u32 kh1_pipes_rs_n[5];
+int kh1_gsmem_clut_srckey(u32 lo, u32 hi, u32 *k);
+static u32 rp_sk[6];
+static int rp_skok, rs_chk;
+static void rp_keep(u32 lo, u32 hi) { /* (the memo's keys: the stamps and the source key) */
+    kh1_gsmem_rep_key(rp_key);
+    rp_skok = kh1_gsmem_clut_srckey(lo, hi, rp_sk);
+}
+/* (#401 / #405, lkop: the loads that reached the memo by op and by its first test that failed, LKR_*: taken, memo off
+ * (outside w_ppp / w_grec / hudskip), none kept, inside natmap T1, another TEX0, TEXA, the bound CLUT moved, the slot,
+ * the palette cache's use, its frame, the source key (or a CLUT page drawn), the stamps (no source key)) */
+enum { LKR_HIT, LKR_OFF, LKR_NOMEMO, LKR_T1, LKR_TEX0, LKR_TEXA, LKR_OC, LKR_SLOT, LKR_USE, LKR_FRAME, LKR_SRC,
+       LKR_STAMPS, LKR_N };
+u32 kh1_pipes_lk_rw[4][LKR_N];
 static void rp_why(u32 lo, u32 hi, const KH1GsState *s) { /* (0.0.226: rp_same's tests one by one, for the count) */
     u32 k[6], i, w;
     if (!rp_ok) w = RW_NOMEMO;
@@ -399,13 +427,66 @@ static void rp_why(u32 lo, u32 hi, const KH1GsState *s) { /* (0.0.226: rp_same's
     }
     kh1_pipes_hq_clut[kh1_pipes_hq_in - 1][w]++;
 }
-static int rp_same(u32 lo, u32 hi, const KH1GsState *s) {
+/* the memo's tests of the recorder's own state (rp_same's first part): LKR_HIT when they all hold */
+static int rp_pre(u32 lo, u32 hi, const KH1GsState *s) {
+    if (!rp_ok) return LKR_NOMEMO;
+    if (t1_in) return LKR_T1;
+    if (lo != rp_lo || hi != rp_hi) return LKR_TEX0;
+    if (s->texa.lo != rp_ta || s->texa.hi != rp_tb) return LKR_TEXA;
+    if (!oc_ok) return LKR_OC;
+    if (a_pslot != rp_slot) return LKR_SLOT;
+    if (pal->use != rp_use) return LKR_USE;
+    if (pal->frame != rp_frame) return LKR_FRAME;
+    return LKR_HIT;
+}
+static int rp_old(void) { /* (the stamps unchanged) */
     u32 k[6];
-    if (!rp_ok || t1_in || lo != rp_lo || hi != rp_hi || s->texa.lo != rp_ta || s->texa.hi != rp_tb || !oc_ok ||
-        a_pslot != rp_slot || pal->use != rp_use || pal->frame != rp_frame)
-        return 0;
     kh1_gsmem_rep_key(k);
     return !memcmp(k, rp_key, sizeof k);
+}
+/* #405: the source key unchanged (1), changed (0), or no source key now or then (-1: the stamps decide) */
+static int rp_new(u32 lo, u32 hi) {
+    u32 k[6];
+    if (!rp_skok || !kh1_gsmem_clut_srckey(lo, hi, k)) return -1;
+    if (memcmp(k, rp_sk, 5 * sizeof k[0])) return 0;
+    if (k[5] != rp_sk[5]) { /* (a draw mark moved: the CLUT's pages tested again, as clutskip does) */
+        u32 cpsm = hi >> 19 & 15, cbp = hi >> 5 & 0x3FFF, b8 = (lo >> 20 & 7) == 3;
+        if (cpsm == 1) cpsm = 0;
+        if (kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) || kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1)) return 0;
+        rp_sk[5] = k[5];
+    }
+    return 1;
+}
+/* the memo's answer for a load whose recorder tests held (rp_pre), by rpsrc's mode, counted */
+static int rp_key_same(u32 lo, u32 hi) {
+    int o, n;
+    if (kh1_pipes_rpsrc == 1) {
+        n = rp_new(lo, hi);
+        if (n < 0) return rp_old();
+        if (n && !rp_old()) kh1_pipes_rs_n[0]++;
+        return n;
+    }
+    o = rp_old();
+    if (kh1_pipes_rpsrc == 2) { /* (check mode: the stamps decide; the source key's answer beside them) */
+        n = rp_new(lo, hi);
+        if (n < 0) n = o;
+        if (n && o) kh1_pipes_rs_n[1]++;
+        else if (n) kh1_pipes_rs_n[2]++, rs_chk = 1;
+        else if (o) kh1_pipes_rs_n[3]++;
+    }
+    return o;
+}
+static int rp_same(u32 lo, u32 hi, const KH1GsState *s) {
+    return rp_pre(lo, hi, s) == LKR_HIT && rp_key_same(lo, hi);
+}
+/* (lkop: the first test that failed, read only but for rp_new's kept draw-mark count) */
+static int rp_whyk(u32 lo, u32 hi, const KH1GsState *s) {
+    int w, n;
+    if (!kh1_gsmem_pppskip) return LKR_OFF;
+    if ((w = rp_pre(lo, hi, s)) != LKR_HIT) return w;
+    n = kh1_pipes_rpsrc == 1 ? rp_new(lo, hi) : -1;
+    if (n >= 0) return n ? LKR_HIT : LKR_SRC;
+    return rp_old() ? LKR_HIT : LKR_STAMPS;
 }
 /* 2026-11-27 (docs/gs-worker-ops.md "The CLUT loads"): the GS worker's CLUT loads by the op that made them (dmawalk.c
  * kh1_dma_opk: 0 other, 1 w_grec, 2 w_ppp, 3 w_block): [0] loads, [1] left out (palcycle, pppskip, clutskip), and of
@@ -563,6 +644,8 @@ static void on_clut_do(u32 lo, u32 hi) {
             kh1_pipes_pc_n[1]++;
         }
     }
+    rs_chk = 0;
+    if (kh1_pipes_lkop && !ra_on) kh1_pipes_lk_rw[cl_opk()][rp_whyk(lo, hi, s)]++; /* (#405) */
     if (!ra_on && kh1_gsmem_pppskip && rp_same(lo, hi, s)) {
         if (kh1_gsmem_pppskip == 1) {
             kh1_pipes_clut_n++;
@@ -632,7 +715,7 @@ static void on_clut_do(u32 lo, u32 hi) {
                 rp_use = pal->use;
                 rp_frame = pal->frame;
                 rp_cls = (u32)cls_clut(lo, hi);
-                kh1_gsmem_rep_key(rp_key);
+                rp_keep(lo, hi);
             }
             if (tw) {
                 u32 dt = (kh1_vu1_clock() - t0) * tw;
@@ -645,6 +728,7 @@ static void on_clut_do(u32 lo, u32 hi) {
         }
     }
     kh1_pipes_rep_bad += chk; /* (issue 223's check: a repeat taken that was not left out) */
+    kh1_pipes_rs_n[4] += (u32)rs_chk; /* (#405's check: only the source key took it, and it was not left out) */
     oc_ok = slot >= 0;
     oc_lo = lo;
     oc_hi = hi;
@@ -709,7 +793,7 @@ static void on_clut_do(u32 lo, u32 hi) {
             rp_use = pal->use;
             rp_frame = pal->frame;
             rp_cls = (u32)cls_clut(lo, hi);
-            kh1_gsmem_rep_key(rp_key);
+            rp_keep(lo, hi);
         }
     }
     if (tw) {
@@ -4871,6 +4955,22 @@ static int rq_frame(void) {
 }
 
 static void frame_op(void);
+#ifndef __vita__
+int atexit(void (*)(void));
+static void rs_report(void) { /* (#405: the host's line at the end) */
+    static const char *nm[4] = { "other", "w_grec", "w_ppp", "w_block" };
+    int k;
+    printf("kh1-host: rpsrc=%d: %u CLUT loads left out by their source key that the stamps would have looked up; "
+           "check: %u both, %u the source key only (%u of them not left out in full), %u the stamps only\n",
+           kh1_pipes_rpsrc, kh1_pipes_rs_n[0], kh1_pipes_rs_n[1], kh1_pipes_rs_n[2], kh1_pipes_rs_n[4], kh1_pipes_rs_n[3]);
+    for (k = 0; kh1_pipes_lkop && k < 4; k++) {
+        const u32 *r = kh1_pipes_lk_rw[k];
+        printf("kh1-host: lkop=%d %s memo: %u taken, %u off, %u none kept, %u T1, %u TEX0, %u TEXA, %u bound moved, "
+               "%u slot, %u palette use, %u palette frame, %u source key, %u stamps\n", kh1_pipes_lkop, nm[k], r[0], r[1],
+               r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11]);
+    }
+}
+#endif
 void kh1_pipes_frame(void) {
     static int once;
     kh1_gsmem_frames++; /* 0.0.64 (gsmem.c imgtrust): the GS worker's frames */
@@ -4890,6 +4990,10 @@ void kh1_pipes_frame(void) {
         if (kh1_pipes_snapoff < 0) kh1_pipes_snapoff = 1;
         kh1_gsmem_snapoff = kh1_pipes_snapoff != 0;
         if ((e = getenv("KH1_HOST_SNAPLOG")) != 0) snap_log_n = (u32)strtoul(e, 0, 0);
+        if ((e = getenv("KH1_HOST_RPSRC")) != 0) kh1_pipes_rpsrc = (int)strtoul(e, 0, 0); /* #405 */
+#ifndef __vita__
+        if (getenv("KH1_HOST_RPSRC") || getenv("KH1_HOST_LKOP")) atexit(rs_report);
+#endif
     }
     oc_ok = 0; /* the next frame's first CLUT load is sent (on_clut) */
     cb_put = 0; /* (clutbound: and its first bound one too) */

@@ -218,7 +218,7 @@ console; no fixed-frame console picture comparison of them is recorded.
 | `w_ppp_ref` (PPP) | `dmawalk.c:1932`, `:2015` | `pppref=1`, `pppgpu=1`; **new**: pppgpu's runs straight to the recorder | 106 / 66 / 65 / 63 / 4 | host digests; a console picture of effects |
 | `w_native_dir`, `w_nmap`, `w_path1` (native payloads, the map's ops, PATH1 marks) | `dmawalk.c:1160`, `:2120`, `:585` | `natdirect=1` (`dmawalk.c:1104`), `natmapop=1`, `natrec=1` (2026-12-09: `w_nmap`'s material groups with the registers and marks owed, gs-worker-ops.md); **new**: `w_native_dir` after the GIF senders | 311 / 373 / 185 / 367 / 105 | host digests |
 | Image loads (`w_load_gen`, `w_load_big`) and texture slots (`w_objtex`, `w_qwords_p2ref`) | `host/null/gsimage.c:295`, `:307`, `:468`; `dmawalk.c:834`, `:1358` | `ldgen=1`, `ldtrust=1`, `ldsrc=0`, `objtex=1`, `p2ref=1` | 128 / 140 / 103 / 108 / 83 | host digests; `ldtrust`'s check |
-| CLUT loads | `host/null/gsmem.c:3122` (`kh1_gsmem_clut`), `:2759-2942` | `clutsrc=1`, `cluthash`, `clutskip` | 58 / 64 / 76 / 35 / 46 | `clutsrc`'s check |
+| CLUT loads | `host/null/gsmem.c:3122` (`kh1_gsmem_clut`), `:2759-2942` | `clutsrc=1`, `cluthash`, `clutskip`, `rpsrc=1` (#405) | 58 / 64 / 76 / 35 / 46 | `clutsrc`'s check |
 | Texture lookups | `gsmem.c:1897` (`texsrc`) and the texture cache; `pipes.c` `prim_state` -> `tex_lookup`, `on_clut` | `texsrc=1`, `texskip`, `srcsig=2`; profile `lkop=1` (#401, below) | 76 / 135 / 128 / 130 / 124 | `texcheck`; the design and its steps: [Source-keyed lookups](#source-keyed-lookups-owned-by-the-recording-thread-401-2026-12-14) |
 | texanim's local copies | `gsmem.c:672-720` (`cpfast`) | `lzcopy=1`, `cpfast=1`, `cpblk=1` | 0 / 0 / 0 / 2 / 0 | host digests |
 | The frame copy (`kh1_pipes_snap`) | `host/null/pipes.c:3407`, `:3490` (`snap_texels`), `:3564` (`snap_frame`); `gsmem.c:3923` (`kh1_gsmem_snap_take_into`); `host/vita/main.c:1261` (`w_gpu_frame`) | `snapsrc=1`, `snapchunk` | copies 83 / 90 / 106 / 100 / 38; 510-1,440 pages | goes with the next row |
@@ -306,11 +306,45 @@ window); how many of them are `w_ppp`'s, and how many have a source key, is what
 2. A send-side block map (gsimage.c, the game thread): each kept-copy upload's binding id per block, with a check mode
    comparing it to the worker's `sb_of` at each `w_ppp` lookup (0 differ on tt and dj).
 3. PPP's CLUT memo keyed by source (the palette's source key and TEXA, not `kh1_gsmem_rep_key`), check mode against
-   `rp_same`.
+   `rp_same`. Done in #405 (below, "The CLUT memo by source key").
 4. Texture ops that carry a source key, resolved on the GPU thread (texcache owned there), with the kept copies
    released by the consumer; check mode: the worker's slot and the GPU thread's key give the same texels.
 5. Then #326: w_ppp recorded on the game thread for draws whose textures and CLUTs all have keys; the rest stay.
 
+#### The CLUT memo by source key (#405, 2026-12-15)
+
+`rpsrc=1` (the default; `pipes.c` `kh1_pipes_rpsrc`, host `KH1_HOST_RPSRC`; config key and the `rpsrc=` line in
+`host/vita/keys/keys_gs.c`): the memo that leaves out a repeated CLUT load (`pppskip`, `rp_same`) no longer keys its
+GS memory half by `kh1_gsmem_rep_key` (every store, binding, waiting copy and draw mark anywhere moves it) but by
+`kh1_gsmem_clut_srckey`: the key `clut_kept` found the load's entries by (`clutsrc`'s source key: the blocks'
+bindings and places with CBP, CPSM and the 8 / 4-bit read; else `cluthash`'s content hashes), with the kept
+conversions' generation and, when a draw mark moved, `clutskip`'s test of the CLUT's pages made again. TEX0 (CSA,
+CLD) and TEXA are compared in `pipes.c` as before, and so is the palette cache's state (the bound slot, its use and
+frame). A load read by its address alone (neither key) keeps the stamps. `rpsrc=0` is the old key; `rpsrc=2` is the
+check mode: the stamps decide, the source key is asked beside them on every load, and a load only the source key
+would have left out is done in full and must be left out by `clutskip` into the memo's slot. `lkop=1` also counts the
+loads that reached the memo by its first test that failed (the `lkop=1 <op> memo:` lines).
+
+Measured in Vita3K (`lkop=1`, the relink of #405 against batch 92, `runtime/autopilot/runs/issue-405-1/`, whole routes,
+w_ppp's CLUT loads):
+
+| route | rpsrc | loads | memo | "GS memory" | memo misses by first failed test |
+| --- | --- | --- | --- | --- | --- |
+| tt | 0 | 218,467 | 191,260 | 27,207 | another TEX0 16,811, palette use moved 9,041, stamps 1,355 |
+| tt | 1 | 218,459 | 192,615 | 25,844 | another TEX0 16,804, palette use moved 9,041, source key 0 |
+| dj | 0 | 53,438 | 36,877 | 16,561 | another TEX0 6,531, palette use moved 9,934, bound CLUT moved 96, stamps 0 |
+| dj | 1 | 53,261 | 36,767 | 16,494 | another TEX0 6,484, palette use moved 9,914, bound CLUT moved 96, source key 0 |
+
+The check mode (`rpsrc=2`): tt 195,136 loads both keys took, 1,355 only the source key took, 0 of them not left out
+in full, 0 only the stamps took; dj 40,255 both, 0 / 0 / 0. Fixed-frame window grabs `rpsrc=0` against `1`: dj 3 of 3
+the same; tt 3 of 4 the same (frame 1501 is Vita3K's own shader-compile overlay in both, at a different count).
+
+What this says: GS memory's stamps held only 1,355 of tt's 27,207 loads the memo missed (5 %) and none of dj's. The
+memo is now off GS memory's state, but w_ppp's "GS memory" loads are not near 0: the memo has one entry, and the
+effects alternate TEX0s (A, B, A: 62 % of tt's misses, 39 % of dj's), and a lookup between two loads moves the palette
+cache's use (33 % / 60 %). Those loads still go through `kh1_gsmem_clut` (most of them answered by `clutpeek` with no
+copy). The next step for them is a memo with an entry per (TEX0, TEXA, source key), whose answer is the palette slot
+checked still held (as natra's `kh1_pipes_ra_pal_ok`) rather than the cache's use count unchanged.
 
 ### 3d. Counters (perfcount) for the emulated work
 
