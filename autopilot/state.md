@@ -15,7 +15,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "perf/415-ppp-a-multi-entry-clut-memo-keyed-by",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-415",
       "started_at": "2026-12-15T12:40:00Z",
-      "last_commit_at": null,
+      "last_commit_at": "2026-12-15T14:55:00Z",
       "files": [
         "host/null/pipes.c",
         "host/vita/keys/keys_gs.c",
@@ -1110,3 +1110,4 @@ continue.
 - 2026-12-15T13:37Z vita 7+8: dispatched #418 (gumfast Vita line); #415 working
 - 2026-12-15T14:07Z vita 7+8: #418 reported (gumgo Vita line; flight ~45 K of ~70 K owed unpacks never written per window); gate running
 - 2026-12-15T14:22Z vita 7+8: #418 gate PASS (waits for a batch with #415); dispatched #416 (test-linux PLT reloc)
+- 2026-12-15T14:57Z vita 7+8: #415 reported (clutmm=1: w_ppp GS-memory CLUT loads tt -71%, dj -78%; check 0 differ; 7/7 pictures); gate running, then batch 96 with #418
