@@ -708,29 +708,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 96,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-96.log",
-    "started_at": "2026-12-15T15:05:00Z"
-  },
-  "batch": {
-    "n": 96,
-    "lane": 7,
-    "branch": "batch/96",
-    "base": "5843793f7c194baa54c038cb2a9a3677fd0a7996",
-    "issues": [
-      418,
-      415
-    ],
-    "merges": [
-      "e93611d1a505ff8e5a7c941fc97b22feaa093e4a",
-      "e58579930dc8b77d716f2568475e6e9be4fa5d54"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -799,10 +778,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-95",
-        "commit": "211dad1b8a106ea8a8ffd6adca041ed7dc91ac1f"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-96",
+        "commit": "0f3e87232da59fe5bb9984f6849360b20efb9627"
       },
-      "last_good": "211dad1b8a106ea8a8ffd6adca041ed7dc91ac1f"
+      "last_good": "0f3e87232da59fe5bb9984f6849360b20efb9627"
     }
   },
   "lanes": [
@@ -1124,3 +1103,4 @@ continue.
 - 2026-12-15T15:05Z vita 7+8: #415 gate PASS; batch 96 (#418 #415) testing
 - 2026-12-15T15:55Z vita 7+8: #416 reported (PLT reloc cause named; make test-linux passes end to end with 4 test fixes); Files widened to tests/port_selftest.sh, patch applied 52e52856; gate running. Filed #420 (link-time failures, link-only pass). Batch 96: 8 routes rc=0
 - 2026-12-15T16:07Z vita 7+8: #416 gate PASS (waits for batch 97); dispatched #320 (rare VIF1 senders); batch 96 at its last route
+- 2026-12-15T16:30Z vita 7+8: batch 96 PASS (judged: tt gsreads noise). Merged 0f3e8723, closed #418 #415, baseline = batch-96
