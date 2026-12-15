@@ -694,31 +694,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 95,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-95.log",
-    "started_at": "2026-12-15T12:30:00Z"
-  },
-  "batch": {
-    "n": 95,
-    "lane": 7,
-    "branch": "batch/95",
-    "base": "743331c6d2f23f4205b8ea941171b47a331dc3e7",
-    "issues": [
-      412,
-      363,
-      402
-    ],
-    "merges": [
-      "f8770937ac649b4d6cff90e75a73e06df3be5605",
-      "16681b0800862a2b90ba4b36652285839866bc58",
-      "01ad780db8dcb862580af59fd600a8d8517367a9"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -787,10 +764,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-94",
-        "commit": "f9a889c24e43ba03ac538f8086fc75706c6a8b39"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-95",
+        "commit": "211dad1b8a106ea8a8ffd6adca041ed7dc91ac1f"
       },
-      "last_good": "f9a889c24e43ba03ac538f8086fc75706c6a8b39"
+      "last_good": "211dad1b8a106ea8a8ffd6adca041ed7dc91ac1f"
     }
   },
   "lanes": [
@@ -1104,3 +1081,4 @@ continue.
 - 2026-12-15T12:25Z vita 7+8: batch 94 PASS (judged: tt noise). Merged f9a889c2, closed #417 #406, baseline = batch-94
 - 2026-12-15T12:30Z vita 7+8: #363 gate PASS; batch 95 (#412 #363 #402) testing
 - 2026-12-15T12:42Z vita 7+8: dispatched #415 (multi-entry CLUT memo); batch 95 building
+- 2026-12-15T13:30Z vita 7+8: batch 95 PASS . Merged 211dad1b, closed #402 #412 #363, baseline = batch-95
