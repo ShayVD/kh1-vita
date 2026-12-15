@@ -11,30 +11,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 415,
-      "branch": "perf/415-ppp-a-multi-entry-clut-memo-keyed-by",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-415",
-      "started_at": "2026-12-15T12:40:00Z",
+      "issue": 416,
+      "branch": "test/416-make-test-linux-discload-and-ovlcode",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-416",
+      "started_at": "2026-12-15T14:20:00Z",
       "last_commit_at": null,
       "files": [
-        "host/null/pipes.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/emulation-map.md"
+        "Makefile",
+        "tests/host/"
       ],
-      "agent": "ad1cc17c949f49abc"
-    },
-    {
-      "issue": 418,
-      "branch": "feat/418-gummi-a-vita-watchdog-line-for-402-s",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-418",
-      "started_at": "2026-12-15T13:35:00Z",
-      "last_commit_at": "2026-12-15T14:05:00Z",
-      "files": [
-        "host/vita/keys/keys_dma.c",
-        "host/vita/main.c",
-        "docs/gummi-flight-profile.md"
-      ],
-      "agent": "aa2980cde5a9d83ec"
+      "agent": "ae47ceec8df369c87"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -707,8 +693,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 96,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-96.log",
+    "started_at": "2026-12-15T15:05:00Z"
+  },
+  "batch": {
+    "n": 96,
+    "lane": 7,
+    "branch": "batch/96",
+    "base": "5843793f7c194baa54c038cb2a9a3677fd0a7996",
+    "issues": [
+      418,
+      415
+    ],
+    "merges": [
+      "e93611d1a505ff8e5a7c941fc97b22feaa093e4a",
+      "e58579930dc8b77d716f2568475e6e9be4fa5d54"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1097,3 +1104,6 @@ continue.
 - 2026-12-15T13:30Z vita 7+8: batch 95 PASS . Merged 211dad1b, closed #402 #412 #363, baseline = batch-95
 - 2026-12-15T13:37Z vita 7+8: dispatched #418 (gumfast Vita line); #415 working
 - 2026-12-15T14:07Z vita 7+8: #418 reported (gumgo Vita line; flight ~45 K of ~70 K owed unpacks never written per window); gate running
+- 2026-12-15T14:22Z vita 7+8: #418 gate PASS (waits for a batch with #415); dispatched #416 (test-linux PLT reloc)
+- 2026-12-15T14:57Z vita 7+8: #415 reported (clutmm=1: w_ppp GS-memory CLUT loads tt -71%, dj -78%; check 0 differ; 7/7 pictures); gate running, then batch 96 with #418
+- 2026-12-15T15:05Z vita 7+8: #415 gate PASS; batch 96 (#418 #415) testing
