@@ -2449,6 +2449,15 @@ static int sb_tex_multi(const u16 *bl, u32 n) {
     sb_mkey[2] = h2;
     return -2;
 }
+/* #406 (docs/emulation-map.md "The lookups with no source key"; config texbig=; 1 the default): a
+ * texture over TB_MAX blocks whose every block waits in a source, over more than one binding, keyed as texmulti keys
+ * the smaller ones (sb_tex_multi over its cells in the texture's order).  Traverse Town's and Deep Jungle's PPP slot
+ * at 0x3600 (256 x 256 T8, filled piece by piece by pppsys.c func_00180ab8's small loads, each bound to its kept copy)
+ * was such a texture: its lookups had no key.  0: the walk wants one binding (as before); 2: check mode, pipes.c
+ * compares each texture a lookup keyed so got with GS memory's decode.  Counts: lookups keyed so */
+int kh1_gsmem_texbig = 1;
+u32 kh1_gsmem_src_big;
+static u16 tb_big[16384];
 static int sb_tex_view(u32 lo, u32 hi) {
     u32 psm = lo >> 20 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, j, i, b;
     const u16 *bl;
@@ -2458,14 +2467,24 @@ static int sb_tex_view(u32 lo, u32 hi) {
     bl = tex_blocks(lo, hi, &n);
     if (!n) return -1;
     if (!bl) { /* (over TB_MAX blocks: its block-sized cells walked here, as tex_blocks lists them) */
-        u32 tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, x, y, k = ~0u;
+        u32 tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, x, y, k = ~0u, m = 0, several = 0;
         u32 bwid = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 ? 16 : 8, bhgt = psm == KH1_PSMCT32 ? 8 : 16;
         for (y = 0; y < 1u << th; y += bhgt)
             for (x = 0; x < 1u << tw; x += bwid) {
                 b = blk_of(psm, kh1_gsmem_addr(psm, tbp, tbw, x, y));
-                if (!sb_of[b] || (k != ~0u && sb_of[b] != k)) return -1;
+                if (!sb_of[b]) return -1;
+                if (k != ~0u && sb_of[b] != k) {
+                    if (!kh1_gsmem_texbig || !kh1_gsmem_texmulti) return -1;
+                    several = 1; /* #406 (texbig): over several bindings, texmulti's key over the cells */
+                }
+                if (kh1_gsmem_texbig && m < 16384) tb_big[m++] = (u16)b;
                 k = sb_of[b];
             }
+        if (several) {
+            int r = sb_tex_multi(tb_big, m);
+            if (r == -2) kh1_gsmem_src_big++;
+            return r;
+        }
         i = k - 1u;
         return sbd[i].chk ? -1 : (int)i;
     }
