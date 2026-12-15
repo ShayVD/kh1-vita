@@ -169,6 +169,9 @@ static u32 clut_ver = 1; /* session 147c: moved by every load that stores into t
  * outcome reads: every block's store stamp, the waiting blocks, the buffer's version), and kh1_gsmem_clut's kept
  * answers' generation (moved when it converts anew) */
 static u32 rep_ok, rep_lo, rep_hi, rep_wst, rep_lz, rep_ver, clut_cgen;
+/* #405 (pipes.c rpsrc): the key clut_kept found the last load's entries by (ck_kind 1: its blocks' sources, clutsrc;
+ * 2: their content hashes, cluthash; 0: neither, by its address), and that load's TEX0 */
+static u32 ck_kind, ck_lo, ck_hi, ck_sk[3];
 static u32 cbp0, cbp1;
 static u32 seq, page_seq[512], clut_seq;
 static KH1GsMemStats st;
@@ -267,6 +270,8 @@ void kh1_gsmem_reset(void) {
     cbp0 = cbp1 = clut_seq = nlog = ntgt = useq = 0;
     dl_ok = 0;
     rep_ok = 0; /* (issue 223) */
+    ck_kind = 0; /* (#405) */
+    clut_cgen++;
     clut_done = 0; /* session 147c: the buffer is cleared */
     clut_ver++;
     /* session 118: seq goes on counting, so a texture cache's stamp from before a reset is never one
@@ -2930,6 +2935,7 @@ static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
     u32 key = cbp | cpsm << 14 | (u32)b8 << 20, i = clut_hash(key), b[4], nb, j;
     clut_k_at = -1;
     clut_miss_nb = 0;
+    ck_kind = 0; /* (#405: set below when a source or hash key finds the slot) */
     if (!fast_on) return 0;
     clut_blocks(cpsm, cbp, b8, b, &nb);
     if (kh1_gsmem_clutsrc && kh1_gsmem_texsrc == 1 && lz_n) {
@@ -2948,6 +2954,10 @@ static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
             i = clut_hash(sk[0] ^ sk[1] * 3 ^ sk[2] * 5);
             clut_k_at = (int)i;
             kh1_gsmem_clutsrc_n++;
+            ck_kind = 1; /* (#405) */
+            ck_sk[0] = sk[0];
+            ck_sk[1] = sk[1];
+            ck_sk[2] = sk[2];
             if (clut_k[i].key == CLUT_SRCKEY && clut_k[i].nb == nb && clut_k[i].sk[0] == sk[0] && clut_k[i].sk[1] == sk[1] &&
                 clut_k[i].sk[2] == sk[2]) {
                 kh1_gsmem_clutsrc_same++;
@@ -2996,6 +3006,10 @@ static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
         i = clut_hash(fmix(sk[0]) ^ sk[1] * 3 ^ sk[2] * 5);
         clut_k_at = (int)i;
         kh1_gsmem_cluthash_n++;
+        ck_kind = 2; /* (#405) */
+        ck_sk[0] = sk[0];
+        ck_sk[1] = sk[1];
+        ck_sk[2] = sk[2];
         if (clut_k[i].key == CLUT_HASHKEY && clut_k[i].nb == nb && clut_k[i].sk[0] == sk[0] && clut_k[i].sk[1] == sk[1] &&
             clut_k[i].sk[2] == sk[2]) {
             kh1_gsmem_cluthash_same++;
@@ -3169,6 +3183,23 @@ void kh1_gsmem_rep_key(u32 *k) {
     k[4] = seq;
     k[5] = marks;
 }
+/* #405 (docs/emulation-map.md "Source-keyed lookups"; pipes.c rpsrc): the key of the CLUT load of TEX0 (lo, hi) just
+ * done, for pipes.c's memo in place of kh1_gsmem_rep_key's stamps: k[0..2] the key clut_kept found its entries by (its
+ * blocks' bindings and places, with CBP, CPSM and the 8 / 4-bit read: clutsrc; else their content hashes: cluthash),
+ * k[3] its kind (1, 2), k[4] kh1_gsmem_clut's kept answers' generation (the conversions, TEXA's included), k[5] the
+ * draw marks' count (a change only asks the caller to test the CLUT's pages again).  0 when the load had no such key
+ * (read by its address: the old stamps must key it).  A load gsmem.c left out as a repeat (pppskip) keeps the key of
+ * the load it repeats: nothing was stored or bound since */
+int kh1_gsmem_clut_srckey(u32 lo, u32 hi, u32 *k) {
+    if (!ck_kind || lo != ck_lo || hi != ck_hi) return 0;
+    k[0] = ck_sk[0];
+    k[1] = ck_sk[1];
+    k[2] = ck_sk[2];
+    k[3] = ck_kind;
+    k[4] = clut_cgen;
+    k[5] = marks;
+    return 1;
+}
 
 void kh1_gsmem_tex0(u32 lo, u32 hi) {
     u32 psm = lo >> 20 & 63, cbp = hi >> 5 & 0x3FFF, cpsm = cpsm_of(hi), csm = hi >> 23 & 1;
@@ -3208,7 +3239,7 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
     how = cpsm | (u32)bits8(psm) << 8 | csa << 16;
     if (bits8(psm)) {
         static u32 c16[256]; /* session 141: the 16 x 16 at once (kh1_gsmem_read_rect's tables), not 256 swizzles */
-        const u32 *c = clut_kept(cpsm, cbp, 1);
+        const u32 *c = (ck_lo = lo, ck_hi = hi, clut_kept(cpsm, cbp, 1));
         if (c && c == clut_done && how == clut_done_how) goto same;
         if (!c) {
             clut_entries(cpsm, cbp, 1, c16); /* (#327: from the blocks' sources with clutnostore) */
@@ -3230,7 +3261,7 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
         }
         if (kh1_gsmem_clutlazy == 2) clut_put8(clut_chk, c, cpsm);
     } else {
-        const u32 *c = clut_kept(cpsm, cbp, 0);
+        const u32 *c = (ck_lo = lo, ck_hi = hi, clut_kept(cpsm, cbp, 0));
         u32 c8[16];
         if (c && c == clut_done && how == clut_done_how) goto same;
         if (!c) {
