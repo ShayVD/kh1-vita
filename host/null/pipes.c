@@ -613,6 +613,68 @@ static void ra_cap_set(u32 lo, u32 hi, u32 id, u32 n, s32 slot) {
     kh1_pipes_ra_cap[5] = (u32)slot;
     kh1_pipes_ra_cap[6] = slot >= 0 ? pal->slot[slot].gen : 0;
 }
+/* #415 (docs/emulation-map.md "The CLUT memo by source key"; config clutmm=, host KH1_HOST_CLUTMM; 1 the default): the
+ * memo above (rp_same) keeps one load, and only while the palette cache's use count stands: the effects alternate
+ * TEX0s (A, B, A) and a lookup between two loads hits a palette, so most of what it misses is a load seen a few loads
+ * before.  This one keeps clutmmn= loads (16; at most MM_MAX), in the memo's mode (pppskip) outside natmap T1, each by
+ * its TEX0, TEXA and the CLUT's source key (kh1_gsmem_clut_srckey's k[0..3]: clutsrc's key, the blocks' bindings and
+ * places with CBP, CPSM and the 8 / 4-bit read, or cluthash's, their contents; and its kind), with its answer: the
+ * conversion's id, its count and the palette slot with that slot's gen.  A load that rp_same did not leave out and
+ * that finds its entry with the slot still holding it (kh1_pipes_ra_pal_ok, as natra asks) takes the answer as
+ * natra's is taken: no kh1_gsmem_clut_peek / _clut, no pal_get, a hit on the slot as pal_get gives it, and the rest
+ * of the load (clutskip, the put) as before.  What the slot holds is the conversion of the entries the source key
+ * names, with CSA (TEX0) and TEXA: the key's, and the slot's gen says it was not refilled since.  The kept
+ * conversions' generation (k[4], which any new conversion anywhere moves: in tt 95 % of the misses of a key with it)
+ * is not in the key: when it moved, gsmem.c may have converted this CLUT again under a new id (the same colours) and
+ * the answer's id is the older one.  An id is one conversion's, so two loads with one id still have one palette
+ * (clutskip's test stays exact); only a skip between this load and a neighbour given the newer id is lost.  0: off,
+ * every such load asks gsmem.c as before; 2: the check mode, a hit is done in full too and its slot, count and fill
+ * compared (kh1_pipes_mm_n[4], must stay 0), its id apart ([9]).  kh1_pipes_mm_n: [0] taken, [1] no entry, [2] an
+ * entry whose slot no longer held it, [3] check mode's compares, [4] those whose slot, count or fill differed,
+ * [5] answers kept, [6] loads with no source key, [7] of [1]: an entry of the same TEX0 and TEXA kept by another
+ * source key, [8] of [0]: taken with the generation moved since kept, [9] of [3]: the id differed */
+#define MM_MAX 64
+int kh1_pipes_clutmm = 1;
+int kh1_pipes_clutmmn = 16; /* (config clutmmn=, host KH1_HOST_CLUTMMN: the entries, 1 to MM_MAX) */
+#define MM_N (kh1_pipes_clutmmn < 1 ? 1 : kh1_pipes_clutmmn > MM_MAX ? MM_MAX : kh1_pipes_clutmmn)
+u32 kh1_pipes_mm_n[10];
+static struct { u32 lo, hi, ta, tb, k[4], cg, id, n, gen; s32 slot; } mm_e[MM_MAX];
+static u32 mm_at, mm_k[6];
+static int mm_kok;
+/* the entry of this load (its key in mm_k), -1 none */
+static int mm_find(u32 lo, u32 hi, u32 ta, u32 tb) {
+    int i;
+    for (i = 0; i < MM_N; i++)
+        if (mm_e[i].n && mm_e[i].lo == lo && mm_e[i].hi == hi && mm_e[i].ta == ta && mm_e[i].tb == tb &&
+            !memcmp(mm_e[i].k, mm_k, sizeof mm_e[i].k))
+            return i;
+    return -1;
+}
+static void mm_why(u32 lo, u32 hi, u32 ta, u32 tb) { /* (a load with no entry: another key of its TEX0 kept?) */
+    int i;
+    kh1_pipes_mm_n[1]++;
+    for (i = 0; i < MM_N; i++)
+        if (mm_e[i].n && mm_e[i].lo == lo && mm_e[i].hi == hi && mm_e[i].ta == ta && mm_e[i].tb == tb) {
+            kh1_pipes_mm_n[7]++;
+            return;
+        }
+}
+static void mm_keep(u32 lo, u32 hi, u32 ta, u32 tb, u32 id, u32 n, s32 slot) {
+    int i;
+    if (!mm_kok || !id || !n || slot < 0 || slot >= KH1_PALCACHE_SLOTS) return;
+    if ((i = mm_find(lo, hi, ta, tb)) < 0) i = (int)(mm_at++ % (u32)MM_N);
+    mm_e[i].lo = lo;
+    mm_e[i].hi = hi;
+    mm_e[i].ta = ta;
+    mm_e[i].tb = tb;
+    memcpy(mm_e[i].k, mm_k, sizeof mm_e[i].k);
+    mm_e[i].cg = mm_k[4];
+    mm_e[i].id = id;
+    mm_e[i].n = n;
+    mm_e[i].slot = slot;
+    mm_e[i].gen = pal->slot[slot].gen;
+    kh1_pipes_mm_n[5]++;
+}
 static void on_clut_do(u32 lo, u32 hi);
 static void on_clut(u32 lo, u32 hi) {
     u32 m0, r0, s0, h0, p0, *k;
@@ -621,14 +683,14 @@ static void on_clut(u32 lo, u32 hi) {
         return;
     }
     k = kh1_pipes_lk_clut[cl_opk()]; /* (#401: lkop, what answered it) */
-    m0 = kh1_pipes_rep_n + kh1_pipes_pc_n[0];
+    m0 = kh1_pipes_rep_n + kh1_pipes_pc_n[0] + kh1_pipes_mm_n[0]; /* (#415: clutmm's answers are the memo's too) */
     r0 = (u32)ra_on;
     s0 = kh1_gsmem_clutsrc_n;
     h0 = kh1_gsmem_cluthash_n;
     p0 = kh1_pipes_cpk_n[0];
     on_clut_do(lo, hi);
     k[LKC_ALL]++;
-    if (kh1_pipes_rep_n + kh1_pipes_pc_n[0] != m0) k[LKC_MEMO]++;
+    if (kh1_pipes_rep_n + kh1_pipes_pc_n[0] + kh1_pipes_mm_n[0] != m0) k[LKC_MEMO]++;
     else if (r0) k[LKC_RA]++;
     else if (kh1_gsmem_clutsrc_n != s0) k[LKC_SRC]++;
     else if (kh1_gsmem_cluthash_n != h0) k[LKC_HASH]++;
@@ -638,7 +700,7 @@ static void on_clut(u32 lo, u32 hi) {
 static void on_clut_do(u32 lo, u32 hi) {
     const KH1GsState *s = kh1_gs_state();
     u32 t0, n, a[4], id, *co = kh1_pipes_clop[cl_opk()], tw;
-    int fill = 0, slot, chk = 0;
+    int fill = 0, slot, chk = 0, mm = -1, mchk = 0;
     co[0]++;
     kh1_pipes_ra_cap[0] = 0;
     if (kh1_pipes_hq_in && !ra_on) rp_why(lo, hi, s);
@@ -692,12 +754,27 @@ static void on_clut_do(u32 lo, u32 hi) {
     tw = tm_w();
     t0 = tm_now(tw);
     slot = -2;
+    mm_kok = 0;
+    if (!ra_on && kh1_pipes_clutmm && kh1_gsmem_pppskip && !t1_in) { /* #415 (clutmm: a kept answer, its slot held) */
+        if (!(mm_kok = kh1_gsmem_clut_srckey(lo, hi, mm_k))) kh1_pipes_mm_n[6]++;
+        else if ((mm = mm_find(lo, hi, s->texa.lo, s->texa.hi)) < 0) mm_why(lo, hi, s->texa.lo, s->texa.hi);
+        else if (!kh1_pipes_ra_pal_ok(mm_e[mm].slot, mm_e[mm].gen, mm_e[mm].n)) kh1_pipes_mm_n[2]++, mm = -1;
+        else if (kh1_pipes_clutmm == 2) kh1_pipes_mm_n[3]++, mchk = 1; /* (check mode: done in full, compared) */
+        else {
+            n = mm_e[mm].n;
+            id = mm_e[mm].id;
+            slot = mm_e[mm].slot;
+            kh1_palcache_hit(pal, slot);
+            kh1_pipes_mm_n[0]++;
+            kh1_pipes_mm_n[8] += mm_e[mm].cg != mm_k[4];
+        }
+    }
     if (ra_on) { /* (natra: the material's answer, its slot checked held) */
         n = ra_n;
         id = ra_id;
         slot = ra_slot;
         kh1_palcache_hit(pal, slot);
-    } else if (kh1_pipes_clutpeek) { /* (clutpeek: a kept answer whose palette slot is known needs no copy) */
+    } else if (slot == -2 && kh1_pipes_clutpeek) { /* (clutpeek: a kept answer whose palette slot is known needs no copy) */
         int pn = kh1_gsmem_clut_peek(lo, hi, s->texa.lo, s->texa.hi);
         if (pn == 0) n = 0, slot = -1, id = kh1_gsmem_clut_id();
         else if (pn > 0 && (slot = pal_known(id = kh1_gsmem_clut_id(), (u32)pn)) >= 0) {
@@ -719,6 +796,11 @@ static void on_clut_do(u32 lo, u32 hi) {
         id = kh1_gsmem_clut_id();
         slot = n ? pal_get(pal_buf, n, &fill) : -1;
     }
+    if (mchk) { /* #415 (clutmm=2's compare) */
+        kh1_pipes_mm_n[4] += n != mm_e[mm].n || slot != mm_e[mm].slot || fill;
+        kh1_pipes_mm_n[9] += id != mm_e[mm].id;
+    }
+    if (mm_kok && (mm < 0 || mchk)) mm_keep(lo, hi, s->texa.lo, s->texa.hi, id, n, slot);
     if (!ra_on) ra_cap_set(lo, hi, id, n, slot);
     kh1_pipes_clut_n++;
     if (t1_in) kh1_pipes_t1.clut_n++; /* (natmap T1: inside a natmap DIRECT; its time below) */
@@ -5087,6 +5169,11 @@ static void rs_report(void) { /* (#405: the host's line at the end) */
     printf("kh1-host: rpsrc=%d: %u CLUT loads left out by their source key that the stamps would have looked up; "
            "check: %u both, %u the source key only (%u of them not left out in full), %u the stamps only\n",
            kh1_pipes_rpsrc, kh1_pipes_rs_n[0], kh1_pipes_rs_n[1], kh1_pipes_rs_n[2], kh1_pipes_rs_n[4], kh1_pipes_rs_n[3]);
+    printf("kh1-host: clutmm=%d: %u CLUT loads answered by a kept slot, %u no entry, %u slot not held, %u no source key; "
+           "%u answers kept; check: %u compared, %u differ (%u ids); %u taken across a new conversion, %u no entry with "
+           "another key kept\n", kh1_pipes_clutmm, kh1_pipes_mm_n[0], kh1_pipes_mm_n[1], kh1_pipes_mm_n[2],
+           kh1_pipes_mm_n[6], kh1_pipes_mm_n[5], kh1_pipes_mm_n[3], kh1_pipes_mm_n[4], kh1_pipes_mm_n[9], kh1_pipes_mm_n[8],
+           kh1_pipes_mm_n[7]); /* #415 */
     for (k = 0; kh1_pipes_lkop && k < 4; k++) {
         const u32 *r = kh1_pipes_lk_rw[k];
         printf("kh1-host: lkop=%d %s memo: %u taken, %u off, %u none kept, %u T1, %u TEX0, %u TEXA, %u bound moved, "
@@ -5116,8 +5203,10 @@ void kh1_pipes_frame(void) {
         kh1_gsmem_snapoff = kh1_pipes_snapoff != 0;
         if ((e = getenv("KH1_HOST_SNAPLOG")) != 0) snap_log_n = (u32)strtoul(e, 0, 0);
         if ((e = getenv("KH1_HOST_RPSRC")) != 0) kh1_pipes_rpsrc = (int)strtoul(e, 0, 0); /* #405 */
+        if ((e = getenv("KH1_HOST_CLUTMM")) != 0) kh1_pipes_clutmm = (int)strtoul(e, 0, 0); /* #415 */
+        if ((e = getenv("KH1_HOST_CLUTMMN")) != 0) kh1_pipes_clutmmn = (int)strtoul(e, 0, 0);
 #ifndef __vita__
-        if (getenv("KH1_HOST_RPSRC") || getenv("KH1_HOST_LKOP")) atexit(rs_report);
+        if (getenv("KH1_HOST_RPSRC") || getenv("KH1_HOST_LKOP") || getenv("KH1_HOST_CLUTMM")) atexit(rs_report);
 #endif
     }
     if (kh1_pipes_lkop >= 2 && kh1_gsmem_frames % NK_EVERY == 0) nk_report("so far"); /* #406 */
