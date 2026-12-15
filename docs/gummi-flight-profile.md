@@ -578,3 +578,48 @@ and `gumcall=0` work as before. The config reader still maps any other non-zero 
 `host/vita/keys/keys_dma.c` on develop since #342), so `gumcall=3` written out and `gumcall=4` (the check mode) need that reader widened to
 0-4; the Vita's `gumcall=` watchdog line counts replays as before, and `gum.walked` (perfcount) should read 0 in the
 flight.
+
+## #341: owing the absolute `6c` unpacks saves nothing (out of scope)
+
+The issue's premise was that each Gummi batch's absolute `6c` unpack (V4-32 without FLG, ~15 qwords) overwrites the
+one before it unread, so owing them as natcall owes renderer B's (`nc_lz`, `nc_cover`) would let only the final write
+land. The host route says otherwise: every one of them is read before the next one comes.
+
+**Where they come from.** None are inside the CALLed batch chains that #319 replays at the call. A counter build on
+the gummi route to frame 7,600 (gumcall=3, the default) found 298,691 absolute `6c` unpacks with a Gummi program in
+micro memory (10.2 M words), all from the walk between the game's CALLs, 0 from `kh1_vif1_gc_play` /
+`kh1_vif1_gc_draw`. So owing them inside the replays (the first form tried) owed nothing.
+
+**Who reads them.** Owed from the walk instead (`kh1_vif1_data_n` with a Gummi program live, CL == WL, writing no
+held unpack's qwords; gumfast bit 32, check mode bit 128), the counts to 7,600 were:
+
+| | count |
+| --- | --- |
+| absolute `6c` unpacks owed | 298,691 |
+| of them covered by a later one before a read (never written) | **0** |
+| owed lists written by a Gummi program's set-up run (`MSCAL 000`) | 63,473 (one for each of the 63,473 replays) |
+| owed lists written at the send's end (`kh1_vif1_end`) | 28,730 |
+| Gummi hits that found owed unpacks | 0 |
+
+Each object's chain unpacks its matrices and lights to fixed absolute addresses (about three unpacks at different
+starts), then `MSCAL 000`. The set-up run (P100 / P101 / P103 at 000, `tr_100` in out/gen/vu1_tr.c) loads them into
+VF registers (`lq` from vi01 = 8 onward: vf05-vf12, the light and colour rows, then the products into vf01-vf04), so
+every unpack is read once before the next object's unpack at the same start. Nothing is overwritten unread, and the
+owed list only moved the same writes later (natchain's "written late" count went from 14,441 to 1,133,157 on the route
+to 9,000, with the same pictures).
+
+**The route to 9,000.** ARM build of the attempt, qemu-arm in the kh1fast VM, the #319 environment plus
+`KH1_HOST_TRICTX=0` (see below): gumfast=24 / 56 / 184 gave 9,000 of 9,000 GS digests the same and the same hand-over
+digest at 9,000 (c385e0fc, 1,718 hand-overs); 1,118,716 owed, 0 never written; check mode 349,794 flushes compared, 0
+differ. The change was not kept (a cost with no saving). Its patch is in the run folder
+(`runtime/autopilot/runs/issue-341-1/owe-attempt.patch`).
+
+**What would save the cost.** The words are needed, but not necessarily in VU memory: a native set-up run that reads
+vf05-vf12 straight from the unpack's EE words (as `nd_gum`'s hits read the batch's held words) would let the absolute
+unpack stay owed until something else reads VU memory there, which on this route is nothing but the next set-up run.
+That is a new candidate (the set-up run native, then the owed unpack dropped), not this issue.
+
+**The host gummi route needs `KH1_HOST_TRICTX=0`.** Since `trictx` (5d5702da, the command menu's triangle context
+actions) the route's save-point triangle no longer opens the Save Menu on the host, so the run stays in Traverse Town
+and never loads wm.x (0 replays to 9,000). `KH1_HOST_TRICTX=0` restores the original menu and the route reaches the
+flight as before (Run WorldMap at ~6,330).

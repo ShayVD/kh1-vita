@@ -176,6 +176,16 @@ extern int kh1_natvb_dry; /* (natdraw.c: a dry pass, which leaves the cache as i
  * would be full; 16 (with 1) as 8, and each flush of owed unpacks made from that list too, the VU memory compared) */
 static NcUp nc_sh[NC_MAX + 1];
 static u32 nc_shn;
+/* #402 (nc_go below, vu1_draw.h ndg_setup): the switch and its check mode are host/null/dmawalk.c's gumfast bits 32 and
+ * 128, 256 the check's mutant (weak: the host tests link vu1.c without the walk); natcall's owed ones mixed in (no
+ * check); the owed unpacks kept whole for the check (the owed list now lives across set-up runs: room for a send's) */
+extern int kh1_dma_gumfast __attribute__((weak));
+#define GO_ON (&kh1_dma_gumfast && (kh1_dma_gumfast & 32) && kh1_vu1_gumskip == 1)
+#define GO_CHK (GO_ON && (kh1_dma_gumfast & 128))
+u32 kh1_vu1_go_n[12]; /* (nc_go's counters, below; [8]-[11] vu1_draw.h ndg_setup's) */
+static int go_mix;
+static NcUp go_sh[8 * NC_MAX];
+static u32 go_shn;
 u32 kh1_vu1_p13chk[2]; /* (bit 16: flushes compared, that differed) */
 static void nc_write(const NcUp *e) {
     cur = e->cmd;
@@ -223,6 +233,20 @@ static void nc_flush(void) {
         memcpy(mem, a, sizeof mem);
     }
     nc_shn = 0;
+    if (go_shn && nl && !go_mix) { /* (#341's check mode: the owed list whole against the cut one, from the same VU memory) */
+        static u32 a[DATA_QW][4], b[DATA_QW][4];
+        memcpy(a, mem, sizeof mem);
+        for (i = 0; i < go_shn; i++) nc_write(&go_sh[i]);
+        memcpy(b, mem, sizeof mem);
+        memcpy(mem, a, sizeof mem);
+        for (i = 0; i < nl; i++) nc_write(&nc_lz[i]);
+        kh1_vu1_go_n[3]++;
+        if (memcmp(b, mem, sizeof mem) && !kh1_vu1_go_n[4]++)
+            printf("kh1-vu1: gumfast check (#341): VU memory after the owed Gummi unpacks differs from the whole list's\n");
+        memcpy(mem, a, sizeof mem);
+    }
+    go_shn = 0;
+    go_mix = 0;
     for (i = 0; i < nl; i++) nc_write(&nc_lz[i]); /* natcall: the owed ones first, they came before */
     for (i = 0; i < n; i++) {
         nc_write(&nc_q[i]);
@@ -277,6 +301,7 @@ static u32 nc_cover(NcUp *l, const NcUp *x, u32 *cut) {
 }
 static void nc_owe_cut(void) {
     u32 i, j, k, c, full = (kh1_vu1_p13hit & 24) ? nc_shn + nc_n > NC_MAX0 : nc_lzn + nc_n > NC_MAX0;
+    if (go_shn) go_mix = 1; /* (#341's check: natcall's owed ones are not in its whole list) */
     if (full) { /* (as nc_owe's) */
         const NcUp keep = nc_q[0];
         u32 n = nc_n;
@@ -333,6 +358,7 @@ static void nc_owe_cut(void) {
  * start, CL == WL both, at least as long) goes unwritten.  Full: the owed ones are written first */
 static void nc_owe(void) {
     u32 i, j, k;
+    if (go_shn) go_mix = 1;
     if (kh1_vu1_p13hit & 1) {
         nc_owe_cut();
         return;
@@ -361,6 +387,77 @@ static void nc_owe(void) {
         kh1_vu1_nc_owed++;
     }
     nc_n = 0;
+}
+/* #402 (host/null/dmawalk.c gumfast bit 32, on by default: gumfast=56; bit 128 its check mode; docs/gummi-flight-
+ * profile.md "#341" and "#402"): while a Gummi program is in micro memory, the walk's absolute V4-32 unpacks (0x6C
+ * without FLG, CL == WL, all their words at once: an object's matrices and lights, about three unpacks of ~5 qwords at
+ * VU qw 0-0x14, written between the game's CALLs of its prebuilt batch chains, never inside them) are owed as natcall's
+ * are (nc_lz) instead of written at their code.  The program's set-up run (MSCAL 000, P100 / P101 / P103) that reads
+ * them runs natively from the owed words (vu1_draw.h ndg_setup) and leaves them owed, so the next object's unpacks
+ * cover them (nc_cover: the same start and at least its length, or its head or tail): dropped or cut, never written.
+ * Of a send's objects only the last one's land, at the send's end.  The owed ones are written in order before
+ * anything else reads or writes VU memory (nc_flush: any unpack that is not held, any run that is not a hit or the
+ * native set-up, a parse, the send's end); a Gummi hit reads them where it reads VU memory (vu1_draw.h ndg_vq,
+ * gm_routine).  An absolute unpack is owed only with gumskip=1 and natchain's switches (nc_can_owe), and when it
+ * writes none of the held unpacks' qwords (the owed ones are written before the held ones).  #341 found that without
+ * the native set-up every owed one was read (written) by the next MSCAL 000 first: nothing saved.  Check mode (gumfast
+ * bit 128): each owed unpack is also kept whole (go_sh); each flush of owed unpacks is made both ways from the same VU
+ * memory (the whole list, then the cut one) and compared, each Gummi hit with owed unpacks compares every qword ndg_vq
+ * gives with VU memory as the whole list and the held unpacks would leave it, and each native set-up is compared with
+ * the translation (ndg_setup).  kh1_vu1_go_n: [0] unpacks owed, [1] of them never written, [2] qwords never written
+ * (dropped or cut), [3] check mode: flushes compared, [4] differ, [5] hits compared, [6] differ, [7] owed unpacks
+ * refused (they write a held unpack's qwords, or the owed list was full) */
+extern u32 kh1_vu1_upk_words[128][4];
+/* the current UNPACK (an absolute V4-32 one, CL == WL, its n words at w) owed; 0 when it is to be written now */
+static int nc_go(const u32 *w, u32 n) {
+    NcUp x, *l;
+    u32 i, j, k, c, num = cur_num ? cur_num : 256;
+    x.w = w;
+    x.cmd = cur;
+    x.imm = cur_imm;
+    x.num = num;
+    x.words = n;
+    x.cl = cl;
+    x.wl = wl;
+    x.addr = cur_imm & 0x3FF;
+    if (GO_CHK && !go_shn && nc_lzn) go_mix = 1; /* (owed ones before the check's whole list began) */
+    for (i = 0; i < nc_n; i++) { /* (a held unpack's qwords: it is written after the owed ones) */
+        const NcUp *h = &nc_q[i];
+        u32 s = (h->addr - x.addr) & (DATA_QW - 1), t = (x.addr - h->addr) & (DATA_QW - 1),
+            span = h->cl >= h->wl ? (h->num + h->wl - 1) / h->wl * h->cl : h->num;
+        if (s < num || t < span) {
+            kh1_vu1_go_n[7]++;
+            return 0;
+        }
+    }
+    if (GO_CHK && go_shn >= sizeof go_sh / sizeof go_sh[0]) {
+        kh1_vu1_go_n[7]++;
+        return 0;
+    }
+    for (j = k = 0; j < nc_lzn; j++) {
+        l = &nc_lz[j];
+        if (nc_cover(l, &x, &c) == 1) {
+            kh1_vu1_go_n[1]++;
+            kh1_vu1_go_n[2] += l->num;
+            st.unpacks++; /* (counted as written, as a hit's dropped ones are) */
+            continue;
+        }
+        kh1_vu1_go_n[2] += c;
+        if (k != j) nc_lz[k] = *l;
+        k++;
+    }
+    nc_lzn = k;
+    if (nc_lzn >= NC_MAX) {
+        kh1_vu1_go_n[7]++;
+        return 0;
+    }
+    nc_lz[nc_lzn++] = x;
+    if (GO_CHK) go_sh[go_shn++] = x;
+    kh1_vu1_go_n[0]++;
+    kh1_vu1_upk_words[cur & 0x7F][0] += n;
+    got = n;
+    need = 0;
+    return 1;
 }
 /* 2026-11-08 (natone=1, docs/native-plan.md "Stage 5, one hand-off a draw"): every renderer B draw's program send carries
  * its program's MPG words, almost always the program micro memory already holds, so each draw compared them all.  An
@@ -4490,6 +4587,12 @@ static int nc_can_hold(void) {
     return kh1_vu1_tr == 1 && !kh1_vu1_verbose && !kh1_vu1_natcheck && kh1_vu1_native != 2 && !kh1_vu1_dump_dir;
 }
 
+/* #341: nc_can_hold's switches, with a Gummi program in micro memory (an absolute unpack is owed only then) */
+static int nc_can_owe(void) {
+    return kh1_vu1_natchain && kh1_vu1_draw && kh1_vu1_tr == 1 && !kh1_vu1_verbose && !kh1_vu1_natcheck &&
+           kh1_vu1_native != 2 && !kh1_vu1_dump_dir && gs_live();
+}
+
 /* session 137v: n of the current code's data words at once (the walk's run of them), as n calls of
  * kh1_vif1_data */
 /* 2026-11-09 (docs/native-plan.md "The Gummi flight on the Vita"): VIF1's data words by the code they belong to (cmd &
@@ -4569,6 +4672,8 @@ static void kh1_vif1_data_n_(const u32 *w, u32 n) {
             nc_hold(w, n);
             return;
         }
+        if ((cur & 0x7F) == 0x6C && !(cur_imm & 0x8000) && !mode && wl && cl == wl && GO_ON && nc_can_owe() && nc_go(w, n))
+            return; /* #341: an absolute V4-32 unpack owed while a Gummi program is in micro memory */
         kh1_vu1_upk_words[cur & 0x7F][1] += n;
         ds = w;
         got = n;
