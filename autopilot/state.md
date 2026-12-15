@@ -15,7 +15,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "perf/402-gummi-make-the-set-up-run-at-000-native",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-402",
       "started_at": "2026-12-15T07:15:00Z",
-      "last_commit_at": null,
+      "last_commit_at": "2026-12-15T11:15:00Z",
       "files": [
         "host/port/vu1.c",
         "host/port/vu1_draw.h",
@@ -1093,3 +1093,4 @@ continue.
 - 2026-12-15T07:50Z vita 7+8: #417's worker entry removed (docs commit gated, branch test/417-vita3k-di-route-crashes-18-s-in-on-every kept for the next batch); load 51
 - 2026-12-15T10:55Z vita 7+8: #406 reported (census + texbig patch); Files widened to gsmem.c, keys_gs.c; patch applied as 9b9c6f75; gate running. #402 alive (d751a1af)
 - 2026-12-15T11:10Z vita 7+8: #406 gate PASS; batch 94 (#417 docs, #406 texbig) testing
+- 2026-12-15T11:25Z vita 7+8: #402 reported (gumfast=56: 61% of owed 6c unpacks never written, checks 0 diff); gate running. Filed #418 (gumfast Vita line + doc) and #419 (gsmem stored-block identity, KH1_HOST_TEXBIG). Batch 94 testing
