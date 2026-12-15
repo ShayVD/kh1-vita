@@ -616,8 +616,8 @@ static void ra_cap_set(u32 lo, u32 hi, u32 id, u32 n, s32 slot) {
 /* #415 (docs/emulation-map.md "The CLUT memo by source key"; config clutmm=, host KH1_HOST_CLUTMM; 1 the default): the
  * memo above (rp_same) keeps one load, and only while the palette cache's use count stands: the effects alternate
  * TEX0s (A, B, A) and a lookup between two loads hits a palette, so most of what it misses is a load seen a few loads
- * before.  This one keeps MM_N loads (in the memo's mode, pppskip, outside natmap T1), each by its TEX0, TEXA and the
- * CLUT's source key (kh1_gsmem_clut_srckey's k[0..4]: clutsrc's or cluthash's key, its kind, and the kept conversions'
+ * before.  This one keeps clutmmn= loads (16; at most MM_MAX), in the memo's mode (pppskip) outside natmap T1, each by
+ * its TEX0, TEXA and the CLUT's source key (kh1_gsmem_clut_srckey's k[0..4]: clutsrc's or cluthash's key, its kind, and the kept conversions'
  * generation, which any new conversion moves), with its answer: the conversion's id, its count and the palette slot
  * (and that slot's gen).  A load that rp_same did not leave out and that finds its entry with the slot still holding
  * that conversion (kh1_pipes_ra_pal_ok, as natra asks) takes the answer as natra's is taken: no kh1_gsmem_clut_peek /
@@ -627,11 +627,14 @@ static void ra_cap_set(u32 lo, u32 hi, u32 id, u32 n, s32 slot) {
  * generation: a new conversion anywhere drops every entry).  0: off, every such load asks gsmem.c as before; 2: the
  * check mode, a hit is done in full too and its id, count, slot and fill compared (kh1_pipes_mm_n[4]).
  * kh1_pipes_mm_n: [0] taken, [1] no entry, [2] an entry whose slot no longer held it, [3] check mode's compares,
- * [4] those that differed, [5] answers kept, [6] loads with no source key */
-#define MM_N 16
+ * [4] those that differed, [5] answers kept, [6] loads with no source key; of [1]: [7] an entry of the same TEX0 and
+ * TEXA kept by another key, [8] of those, one whose source key is the same (the conversions' generation moved) */
+#define MM_MAX 64
 int kh1_pipes_clutmm = 1;
-u32 kh1_pipes_mm_n[7];
-static struct { u32 lo, hi, ta, tb, k[5], id, n, gen; s32 slot; } mm_e[MM_N];
+int kh1_pipes_clutmmn = 16; /* (config clutmmn=, host KH1_HOST_CLUTMMN: the entries, 1 to MM_MAX) */
+#define MM_N (kh1_pipes_clutmmn < 1 ? 1 : kh1_pipes_clutmmn > MM_MAX ? MM_MAX : kh1_pipes_clutmmn)
+u32 kh1_pipes_mm_n[9];
+static struct { u32 lo, hi, ta, tb, k[5], id, n, gen; s32 slot; } mm_e[MM_MAX];
 static u32 mm_at, mm_k[6];
 static int mm_kok;
 /* the entry of this load (its key in mm_k), -1 none */
@@ -643,10 +646,21 @@ static int mm_find(u32 lo, u32 hi, u32 ta, u32 tb) {
             return i;
     return -1;
 }
+static void mm_why(u32 lo, u32 hi, u32 ta, u32 tb) { /* (a load with no entry, counted by what was kept instead) */
+    int i, o = 0, g = 0;
+    kh1_pipes_mm_n[1]++;
+    for (i = 0; i < MM_N; i++)
+        if (mm_e[i].n && mm_e[i].lo == lo && mm_e[i].hi == hi && mm_e[i].ta == ta && mm_e[i].tb == tb) {
+            o = 1;
+            g |= !memcmp(mm_e[i].k, mm_k, 4 * sizeof mm_k[0]);
+        }
+    kh1_pipes_mm_n[7] += (u32)o;
+    kh1_pipes_mm_n[8] += (u32)g;
+}
 static void mm_keep(u32 lo, u32 hi, u32 ta, u32 tb, u32 id, u32 n, s32 slot) {
     int i;
     if (!mm_kok || !id || !n || slot < 0 || slot >= KH1_PALCACHE_SLOTS) return;
-    if ((i = mm_find(lo, hi, ta, tb)) < 0) i = (int)(mm_at++ % MM_N);
+    if ((i = mm_find(lo, hi, ta, tb)) < 0) i = (int)(mm_at++ % (u32)MM_N);
     mm_e[i].lo = lo;
     mm_e[i].hi = hi;
     mm_e[i].ta = ta;
@@ -740,7 +754,7 @@ static void on_clut_do(u32 lo, u32 hi) {
     mm_kok = 0;
     if (!ra_on && kh1_pipes_clutmm && kh1_gsmem_pppskip && !t1_in) { /* #415 (clutmm: a kept answer, its slot held) */
         if (!(mm_kok = kh1_gsmem_clut_srckey(lo, hi, mm_k))) kh1_pipes_mm_n[6]++;
-        else if ((mm = mm_find(lo, hi, s->texa.lo, s->texa.hi)) < 0) kh1_pipes_mm_n[1]++;
+        else if ((mm = mm_find(lo, hi, s->texa.lo, s->texa.hi)) < 0) mm_why(lo, hi, s->texa.lo, s->texa.hi);
         else if (!kh1_pipes_ra_pal_ok(mm_e[mm].slot, mm_e[mm].gen, mm_e[mm].n)) kh1_pipes_mm_n[2]++, mm = -1;
         else if (kh1_pipes_clutmm == 2) kh1_pipes_mm_n[3]++, mchk = 1; /* (check mode: done in full, compared) */
         else {
@@ -5149,8 +5163,9 @@ static void rs_report(void) { /* (#405: the host's line at the end) */
            "check: %u both, %u the source key only (%u of them not left out in full), %u the stamps only\n",
            kh1_pipes_rpsrc, kh1_pipes_rs_n[0], kh1_pipes_rs_n[1], kh1_pipes_rs_n[2], kh1_pipes_rs_n[4], kh1_pipes_rs_n[3]);
     printf("kh1-host: clutmm=%d: %u CLUT loads answered by a kept slot, %u no entry, %u slot not held, %u no source key; "
-           "%u answers kept; check: %u compared, %u differ\n", kh1_pipes_clutmm, kh1_pipes_mm_n[0], kh1_pipes_mm_n[1],
-           kh1_pipes_mm_n[2], kh1_pipes_mm_n[6], kh1_pipes_mm_n[5], kh1_pipes_mm_n[3], kh1_pipes_mm_n[4]); /* #415 */
+           "%u answers kept; check: %u compared, %u differ; no entry: %u another key kept, %u of them by generation\n",
+           kh1_pipes_clutmm, kh1_pipes_mm_n[0], kh1_pipes_mm_n[1], kh1_pipes_mm_n[2], kh1_pipes_mm_n[6], kh1_pipes_mm_n[5],
+           kh1_pipes_mm_n[3], kh1_pipes_mm_n[4], kh1_pipes_mm_n[7], kh1_pipes_mm_n[8]); /* #415 */
     for (k = 0; kh1_pipes_lkop && k < 4; k++) {
         const u32 *r = kh1_pipes_lk_rw[k];
         printf("kh1-host: lkop=%d %s memo: %u taken, %u off, %u none kept, %u T1, %u TEX0, %u TEXA, %u bound moved, "
@@ -5181,6 +5196,7 @@ void kh1_pipes_frame(void) {
         if ((e = getenv("KH1_HOST_SNAPLOG")) != 0) snap_log_n = (u32)strtoul(e, 0, 0);
         if ((e = getenv("KH1_HOST_RPSRC")) != 0) kh1_pipes_rpsrc = (int)strtoul(e, 0, 0); /* #405 */
         if ((e = getenv("KH1_HOST_CLUTMM")) != 0) kh1_pipes_clutmm = (int)strtoul(e, 0, 0); /* #415 */
+        if ((e = getenv("KH1_HOST_CLUTMMN")) != 0) kh1_pipes_clutmmn = (int)strtoul(e, 0, 0);
 #ifndef __vita__
         if (getenv("KH1_HOST_RPSRC") || getenv("KH1_HOST_LKOP") || getenv("KH1_HOST_CLUTMM")) atexit(rs_report);
 #endif
