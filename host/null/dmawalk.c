@@ -3742,8 +3742,13 @@ u32 kh1_dma_gc_n[10], kh1_dma_gd_n[8];
  * batch's gumknown verdict and gumhash key slot on its record (vu1.c kh1_vif1_gc_play's record identity, vu1_draw.h
  * gm_*), so that ndg_skip goes from the batch's key straight to its slots and routine table instead of looking them up;
  * gumfast=8 is the path before it.  64 its check mode: the record's slots and routine verdict compared with the
- * lookups' (kh1_vu1_gm_n) */
-int kh1_dma_gumfast = 24;
+ * lookups' (kh1_vu1_gm_n).
+ * #402 (docs/gummi-flight-profile.md "#341", "#402"): 32 (on by default: gumfast=56) owes the walk's absolute V4-32
+ * unpacks while a Gummi program is in micro memory (vu1.c nc_go) and makes the programs' set-up run (MSCAL 000) natively
+ * from the owed words (vu1_draw.h ndg_setup), so that of a send's objects' same-start unpacks only the last lands;
+ * gumfast=24 is the path before it.  128 its check mode (vu1.c kh1_vu1_go_n: the flushes, the hits and the set-ups
+ * compared), 256 with 128 the set-up check's mutant (every compare should differ) */
+int kh1_dma_gumfast = 56;
 #define GF_N ((u32)kh1_dma_gumfast & 15u)
 u32 kh1_dma_gf_n[5];
 #define GF_FIRST 3u
@@ -4074,8 +4079,14 @@ static void gc_check_end(VifStream *v, u32 tte_hi) {
  * (walked: recorded on the way, or the check mode's walk) */
 int atexit(void (*)(void));
 extern u32 kh1_vu1_gd_n[3] __attribute__((weak)); /* (vu1_draw.h: the batches started at the call) */
+extern u32 kh1_vu1_go_n[12] __attribute__((weak)); /* (#402, vu1.c nc_go: the owed absolute unpacks) */
 static void gd_report(void) {
-    const u32 *d = kh1_dma_gd_n, *b = kh1_vu1_gd_n;
+    const u32 *d = kh1_dma_gd_n, *b = kh1_vu1_gd_n, *g = kh1_vu1_go_n;
+    if (g)
+        printf("kh1-host: gumfast=%d (#402): %u absolute Gummi unpacks owed, %u of them never written, %u qwords not "
+               "written (%u words), %u refused; %u set-up runs made natively (%u of them read owed unpacks); check mode: "
+               "%u flushes compared, %u differ, %u hits compared, %u differ, %u set-ups compared, %u differ\n",
+               kh1_dma_gumfast, g[0], g[1], g[2], g[2] * 4, g[7], g[8], g[9], g[3], g[4], g[5], g[6], g[10], g[11]);
     printf("kh1-host: gumcall=%d (#319): %u records read at the call (not walked), %u chains not readable (walked); %u "
            "replays with the batches drawn at the call (%u Gummi batches started at the call, %u of them handed to their "
            "program, %u MSCNTs through VIF1's code switch); check mode: %u records read and walked, %u differ; %u replays "

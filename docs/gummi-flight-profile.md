@@ -578,3 +578,115 @@ and `gumcall=0` work as before. The config reader still maps any other non-zero 
 `host/vita/keys/keys_dma.c` on develop since #342), so `gumcall=3` written out and `gumcall=4` (the check mode) need that reader widened to
 0-4; the Vita's `gumcall=` watchdog line counts replays as before, and `gum.walked` (perfcount) should read 0 in the
 flight.
+
+## #341: owing the absolute `6c` unpacks saves nothing (out of scope)
+
+The issue's premise was that each Gummi batch's absolute `6c` unpack (V4-32 without FLG, ~15 qwords) overwrites the
+one before it unread, so owing them as natcall owes renderer B's (`nc_lz`, `nc_cover`) would let only the final write
+land. The host route says otherwise: every one of them is read before the next one comes.
+
+**Where they come from.** None are inside the CALLed batch chains that #319 replays at the call. A counter build on
+the gummi route to frame 7,600 (gumcall=3, the default) found 298,691 absolute `6c` unpacks with a Gummi program in
+micro memory (10.2 M words), all from the walk between the game's CALLs, 0 from `kh1_vif1_gc_play` /
+`kh1_vif1_gc_draw`. So owing them inside the replays (the first form tried) owed nothing.
+
+**Who reads them.** Owed from the walk instead (`kh1_vif1_data_n` with a Gummi program live, CL == WL, writing no
+held unpack's qwords; gumfast bit 32, check mode bit 128), the counts to 7,600 were:
+
+| | count |
+| --- | --- |
+| absolute `6c` unpacks owed | 298,691 |
+| of them covered by a later one before a read (never written) | **0** |
+| owed lists written by a Gummi program's set-up run (`MSCAL 000`) | 63,473 (one for each of the 63,473 replays) |
+| owed lists written at the send's end (`kh1_vif1_end`) | 28,730 |
+| Gummi hits that found owed unpacks | 0 |
+
+Each object's chain unpacks its matrices and lights to fixed absolute addresses (about three unpacks at different
+starts), then `MSCAL 000`. The set-up run (P100 / P101 / P103 at 000, `tr_100` in out/gen/vu1_tr.c) loads them into
+VF registers (`lq` from vi01 = 8 onward: vf05-vf12, the light and colour rows, then the products into vf01-vf04), so
+every unpack is read once before the next object's unpack at the same start. Nothing is overwritten unread, and the
+owed list only moved the same writes later (natchain's "written late" count went from 14,441 to 1,133,157 on the route
+to 9,000, with the same pictures).
+
+**The route to 9,000.** ARM build of the attempt, qemu-arm in the kh1fast VM, the #319 environment plus
+`KH1_HOST_TRICTX=0` (see below): gumfast=24 / 56 / 184 gave 9,000 of 9,000 GS digests the same and the same hand-over
+digest at 9,000 (c385e0fc, 1,718 hand-overs); 1,118,716 owed, 0 never written; check mode 349,794 flushes compared, 0
+differ. The change was not kept (a cost with no saving). Its patch is in the run folder
+(`runtime/autopilot/runs/issue-341-1/owe-attempt.patch`).
+
+**What would save the cost.** The words are needed, but not necessarily in VU memory: a native set-up run that reads
+vf05-vf12 straight from the unpack's EE words (as `nd_gum`'s hits read the batch's held words) would let the absolute
+unpack stay owed until something else reads VU memory there, which on this route is nothing but the next set-up run.
+That is a new candidate (the set-up run native, then the owed unpack dropped), not this issue.
+
+**The host gummi route needs `KH1_HOST_TRICTX=0`.** Since `trictx` (5d5702da, the command menu's triangle context
+actions) the route's save-point triangle no longer opens the Save Menu on the host, so the run stays in Traverse Town
+and never loads wm.x (0 replays to 9,000). `KH1_HOST_TRICTX=0` restores the original menu and the route reaches the
+flight as before (Run WorldMap at ~6,330).
+
+## #402: the set-up run native, so the absolute `6c` unpacks stay owed and go unwritten
+
+#341's last paragraph, made: the Gummi programs' set-up run (`MSCAL 000`) now runs as C from the owed unpacks' EE
+words, and the owed list lives on past it, so the next object's unpacks at the same starts drop the last object's
+unwritten.
+
+**What changed.** gumfast bit 32 (on by default: `gumfast=56`; `gumfast=24` is the path before it):
+
+- `host/port/vu1.c` `nc_go` (#341's, kept): while a Gummi program (P100 / P101 / P103) is in micro memory, the walk's
+  absolute V4-32 unpacks (`0x6C` without FLG, CL == WL, all their words at once) are owed (`nc_lz`) instead of written.
+  A later owed unpack that covers an earlier one (`nc_cover`) drops it or cuts it.
+- `host/port/vu1_draw.h` `ndg_setup` (new): `nd_gum` at PC 000 makes the set-up run natively when nothing is held.
+  P100, P101 and P103 have the same 44 instructions at 000-02b (`tr_100` / `tr_101` / `tr_103` in out/gen/vu1_tr.c,
+  checked by diffing the three translations). `ndg_setup_c` does their loads and their MUL / MADD chains in the same
+  order with the translation's helpers (`vu_opbl`, `vu_opbel` and its scalar form). Each of its 21 qwords (VU qw 0-0x14:
+  vf05-08 from 8-11, vf09-12 from 0xd-0x10 and again from 0-3, vf13-16 from 4-7, vf17-20 from 0x11-0x14, vf30 from 0xc)
+  is read through `ndg_vq`, which returns the owed unpacks' words where they cover a qword and VU memory's elsewhere.
+  It leaves vf01-08 (the products), vi01 = 0x0d, MAC from the last MADD and the end PC 02c, as the translation does,
+  and writes no VU memory. So the owed list is not flushed at the set-up, and the walk's next object covers it.
+- The owed ones are still written in order before anything else reads or writes VU memory: any unheld unpack, any
+  run that is not a hit or this set-up, a parse, and the send's end (`kh1_vif1_end`, which also guards the EE words'
+  lifetime). Gummi hits read them through `ndg_vq` and `gm_routine` (#341's changes).
+- Check mode, gumfast bit 128 (`gumfast=184`): #341's flush and hit compares, plus each native set-up compared with
+  the translation from the same state (`kh1_vif1_keep` slot 2, the owed unpacks written on that copy and `tr_100` run).
+  Every VF / VI register, ACC, Q / P / I / R, MAC / clip / status flags, the end PC and the pair and cycle counts are
+  compared. The translation's registers are kept, and VU memory and the owed list are put back. Bit 256 with 128
+  (`gumfast=440`) is the check's mutant: the native vf30.x is changed by one bit before the compare (kb
+  `mutant-on-state-a-later-write-resets`: the compare happens straight after the set-up, before anything rewrites it).
+- `host/null/dmawalk.c`: the default (`kh1_dma_gumfast = 56`) and the host's exit line
+  `kh1-host: gumfast=N (#402): ...` with the counts below.
+
+**The host gummi route to 9,000.** The ARM build (`build.py --linux-arm`) under qemu-arm in the kh1fast VM, `gummi_vita.txt`
+on a copy of `runtime/vita-mc0`, the #319 environment (`KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1 KH1_HOST_VU1TR=1
+KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=1 KH1_HOST_HANDDIG=1 ...`, `runtime/autopilot/runs/issue-402-1/hostrun.sh`). The
+route reaches the flight with the default `trictx` since #403's pads: **`KH1_HOST_TRICTX=0` (#341's note above) now
+stops it in Agrabah** (no Run WorldMap to 9,000), so it is no longer needed.
+
+| | gumfast=24 (off) | gumfast=56 (default) | gumfast=184 (check) |
+| --- | --- | --- | --- |
+| GS digests against gumfast=24 | - | 9,000 / 9,000 the same | 9,000 / 9,000 the same |
+| hand-over digest at 9,000 | c385e0fc (1,718) | c385e0fc (1,718) | c385e0fc (1,718) |
+| absolute `6c` unpacks owed | 0 | 1,118,716 | 1,116,992 (1,724 refused: the check's whole list full) |
+| of them never written | - | **684,564 (61 %)** | 675,944 |
+| qwords not written | - | **6,503,358 (26.0 M words)** | 6,434,398 |
+| set-up runs made natively (with owed unpacks) | 0 | 235,062 (235,062) | 235,062 (235,062) |
+| natchain "unpacks written late" | 14,441 | 448,593 | 1,141,635 |
+| check: flushes / hits / set-ups compared, differ | - | - | 180,377 / 65,403 / 235,062, **0 / 0 / 0** |
+
+The mutant (`gumfast=440`, route to 8,000): 127,029 set-ups compared, **127,029 differ** (every one, as it should), and
+0 flushes or hits differ. Before this change (#341) every one of the 1,118,716 owed unpacks was written at the next
+set-up run. Now 61 % are never written. The rest are written late: the last object's unpacks before the send's end,
+before a run that is not a hit, or before an unheld unpack. The host's walk and feed times in the exit lines come
+from four routes run at once in a loaded VM and are no evidence either way. The console cost these words had (the
+`6c` row above, ~153 ms of a 2 s flight window at 0.8.261) needs a console pair (`gumfast=24` against the default)
+on the flight.
+
+**Vita3K pictures.** `make vpk` of the branch (a relink against `build/work` was refused: the shared vitaGL had been
+rebuilt since that build), the `gummi` route's Vita3K config (`mc=ux0:data/kh1/mc-autopilot cdasync=0 snd=0
+natvbreb=0 gumhome=-8`, pad `gummi_vita.txt`) with `CAPTURE=1 hold=7301,7601,7901 frames=8000`, once with `gumfast=24`
+and once with the default (`runtime/autopilot/runs/issue-402-1/v3k-g24`, `v3k-g56`). Both reach the flight (Run
+WorldMap, the `gumfast=` watchdog lines at 240 replays a window). All three grabs (`win-7301.png`, `win-7601.png`,
+`win-7901.png`: the Warp Hole with the ship, the HUD and the radar) are byte-identical between the two runs. In the
+Vita's `VIF1 data by code` line an owed unpack counts as `held` (as natchain's do), so with the default the `6c` "at
+once" column reads 0 K. The words still written are in the late writes (`nc_flush`). The Vita has no line for
+`kh1_vu1_go_n` yet: its watchdog line belongs in `host/vita/keys/keys_dma.c`. Vita3K's times are no evidence (Encore
+targets/vita/docs/gotchas.md 24), so the console pair is still needed.
