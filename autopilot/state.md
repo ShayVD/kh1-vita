@@ -1112,3 +1112,4 @@ continue.
 - 2026-12-15T18:15Z vita 7+8: nudged #320 (2.1 h, no commit, no live PID; dmawalk.c modified); #420 wip 312fe965
 - 2026-12-15T20:40Z vita 7+8: stall check flags #320 (live PIDs, nudged 18:15) and #420 (test-linux just ended exit 0 after 7676 s); both kept another tick
 - 2026-12-15T21:00Z vita 7+8: #420 reported (make test-linux-link, mutant caught; LDIGN gone); docs patch applied 3e90a914 (Files widened); gate running. Filed encore#161 (gate runs the link pass). #320 still running
+- 2026-12-15T21:20Z vita 7+8: #420 gate PASS; waits to batch with #320
