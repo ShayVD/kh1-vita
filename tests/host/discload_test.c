@@ -28,6 +28,10 @@ extern u8 T_P0[16], T_P1[16];
 u8 D_00F20000[16], kh1_memmap[16];
 int kh1_ovl_modules[1], kh1_ovl_module_count, kh1_host_trace, kh1_host_frame;
 void kh1_lang_detect(void);
+/* ovl.c's KINGDOM.IDX calls (its kh1_host_trace line, never taken here): defined, because a 32-bit PIE that leaves
+ * them unresolved gets R_386_NONE in .rel.plt, which ld.so refuses ("unexpected PLT reloc type 0x00", #416) */
+s32 func_001200f8(s32 name) { (void)name; return 0; }
+void *func_00120190(s32 name) { (void)name; return 0; }
 
 /* the defs_host.c table: one 8-byte block at 0x00272ca0 */
 static u8 defs_blk[8];
