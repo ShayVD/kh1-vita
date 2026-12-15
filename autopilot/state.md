@@ -9,7 +9,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 415,
+      "branch": "perf/415-ppp-a-multi-entry-clut-memo-keyed-by",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-415",
+      "started_at": "2026-12-15T12:40:00Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "ad1cc17c949f49abc"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -1089,3 +1103,4 @@ continue.
 - 2026-12-15T12:17Z vita 7+8: #363 reported (b36f746f, Vita natfarkey line); gate running. Batch 94: 8 routes rc=0 incl. di
 - 2026-12-15T12:25Z vita 7+8: batch 94 PASS (judged: tt noise). Merged f9a889c2, closed #417 #406, baseline = batch-94
 - 2026-12-15T12:30Z vita 7+8: #363 gate PASS; batch 95 (#412 #363 #402) testing
+- 2026-12-15T12:42Z vita 7+8: dispatched #415 (multi-entry CLUT memo); batch 95 building
