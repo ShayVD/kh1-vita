@@ -69,7 +69,8 @@ The VU memory feeds (0.8.261, `VIF1 data by code`, 1 in 8 timed):
 
 A held unpack only records a pointer, so the 6e / 78 time is mostly the call and the timing itself. A timed call reads
 the clock (~0.7 µs) and is scaled ×8, so these rows overstate the work. The 6c "at once" words are real unpacks, about
-15 qwords for each batch.
+15 qwords for each batch. Since #402 (`gumfast=56`, the default) these words are owed instead and count as `held`, so
+the 6c "at once" column reads 0 K: see "Reading the Vita's lines with owed unpacks" under #402.
 
 **Two things stand out on the console.**
 
@@ -619,10 +620,11 @@ vf05-vf12 straight from the unpack's EE words (as `nd_gum`'s hits read the batch
 unpack stay owed until something else reads VU memory there, which on this route is nothing but the next set-up run.
 That is a new candidate (the set-up run native, then the owed unpack dropped), not this issue.
 
-**The host gummi route needs `KH1_HOST_TRICTX=0`.** Since `trictx` (5d5702da, the command menu's triangle context
-actions) the route's save-point triangle no longer opens the Save Menu on the host, so the run stays in Traverse Town
-and never loads wm.x (0 replays to 9,000). `KH1_HOST_TRICTX=0` restores the original menu and the route reaches the
-flight as before (Run WorldMap at ~6,330).
+**Out of date since #403: do not set `KH1_HOST_TRICTX=0`.** At #341's time, after `trictx` (5d5702da, the command
+menu's triangle context actions), the route's save-point triangle no longer opened the Save Menu on the host, so the run
+stayed in Traverse Town and never loaded wm.x (0 replays to 9,000), and `KH1_HOST_TRICTX=0` restored the original menu
+(Run WorldMap at ~6,330). #403 changed the route's pads for `trictx`: the host gummi route now reaches the flight with
+the default, and `KH1_HOST_TRICTX=0` stops it in Agrabah (no Run WorldMap to 9,000; #402's run below).
 
 ## #402: the set-up run native, so the absolute `6c` unpacks stay owed and go unwritten
 
@@ -685,8 +687,28 @@ rebuilt since that build), the `gummi` route's Vita3K config (`mc=ux0:data/kh1/m
 natvbreb=0 gumhome=-8`, pad `gummi_vita.txt`) with `CAPTURE=1 hold=7301,7601,7901 frames=8000`, once with `gumfast=24`
 and once with the default (`runtime/autopilot/runs/issue-402-1/v3k-g24`, `v3k-g56`). Both reach the flight (Run
 WorldMap, the `gumfast=` watchdog lines at 240 replays a window). All three grabs (`win-7301.png`, `win-7601.png`,
-`win-7901.png`: the Warp Hole with the ship, the HUD and the radar) are byte-identical between the two runs. In the
-Vita's `VIF1 data by code` line an owed unpack counts as `held` (as natchain's do), so with the default the `6c` "at
-once" column reads 0 K. The words still written are in the late writes (`nc_flush`). The Vita has no line for
-`kh1_vu1_go_n` yet: its watchdog line belongs in `host/vita/keys/keys_dma.c`. Vita3K's times are no evidence (Encore
-targets/vita/docs/gotchas.md 24), so the console pair is still needed.
+`win-7901.png`: the Warp Hole with the ship, the HUD and the radar) are byte-identical between the two runs. Vita3K's
+times are no evidence (Encore targets/vita/docs/gotchas.md 24), so the console pair is still needed.
+
+### Reading the Vita's lines with owed unpacks (#418)
+
+**`gumgo`.** The watchdog prints `kh1_vu1_go_n` every 2 s window in which it moved (`host/vita/keys/keys_dma.c`, beside
+the `gumcall=3 (#319)` line), with the same counts as the host's exit line:
+
+    kh1-vita: gumgo (gumfast=56, #402): A absolute Gummi unpacks owed, B of them never written, C K qwords not written,
+    D refused; E set-up runs made natively (F of them read owed unpacks); check mode: ...
+
+A is the absolute `6c` unpacks owed in the window, B those a later object's unpack covered before anything wrote them
+(dropped, never written), C the qwords so left out (dropped ones and the cut parts of others), D those refused (they
+would write a held unpack's qwords, or the owed list was full) and so written at once; E and F the native set-up runs.
+The check-mode counts move only with `gumfast=184` / `440`. With `gumfast=24` the line does not print (nothing is
+owed). A console pair reads B and C against the `6c` row's milliseconds.
+
+**The `6c` column.** In `VIF1 data by code` an owed unpack counts as `held` when it is owed (as natchain's held unpacks
+do; vu1.c nc_go adds its words to `kh1_vu1_upk_words[0x6c][0]`), so with the default the `6c` "at once" column reads
+0 K and its "held" column carries the owed words: on the batch-95 Vita3K flight (`gumfast=56`) `6c ... (held 715 K, at
+once 0 K, ...)`, where 0.8.261 had 1,497 K "at once". The `6c` milliseconds are now the owing (a list append) rather
+than the copy. The owed words that are still written are in the line's `held unpacks written late` (`nc_flush`, with
+natchain's), not in the `6c` row, and the ones never written are nowhere but `gumgo`'s B and C. So to compare a
+`gumfast=24` run with the default, add the `6c` row and the late writes on each side, and read `gumgo` for what the
+default left out.
