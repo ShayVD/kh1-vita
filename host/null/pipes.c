@@ -168,6 +168,32 @@ static void tex_check(u32 lo, u32 hi, const u32 *t) {
         kh1_pipes_tc_bad++;
     }
 }
+/* #406 (gsmem.c texbig, docs/emulation-map.md "The lookups with no source key"): texbig=2's check, each texture a
+ * lookup got while gsmem.c keyed a texture over 128 blocks by its bindings compared with GS memory's decode, as
+ * tex_check does: [0] lookups keyed so, [1] checked, [2] differing, [3] texels checked.  Weak: gsmem.c without texbig
+ * leaves it 0 */
+extern int kh1_gsmem_texbig __attribute__((weak));
+extern u32 kh1_gsmem_src_big __attribute__((weak));
+u32 kh1_pipes_tb_n[4];
+static u32 tb_big0;
+static void tb_note(u32 lo, u32 hi, const u32 *t) {
+    static u32 *buf;
+    u32 n = 1u << (lo >> 26 & 15) << ((lo >> 30 | hi << 2) & 15), i, bad = 0;
+    if (!&kh1_gsmem_src_big || kh1_gsmem_src_big == tb_big0) return;
+    tb_big0 = kh1_gsmem_src_big;
+    kh1_pipes_tb_n[0]++;
+    if (kh1_gsmem_texbig != 2 || !t || (lo >> 26 & 15) > 10 || ((lo >> 30 | hi << 2) & 15) > 10) return;
+    if (!buf && !(buf = (u32 *)malloc((1u << 20) * 4))) return;
+    tex_read(lo, hi, buf, 0);
+    for (i = 0; i < n; i++) bad += buf[i] != t[i];
+    kh1_pipes_tb_n[1]++;
+    kh1_pipes_tb_n[3] += n;
+    if (bad) {
+        if (kh1_pipes_tb_n[2] < 16)
+            printf("kh1-host: texbig check: TEX0 %08x %08x: %u of %u texels differ from GS memory's\n", lo, hi, bad, n);
+        kh1_pipes_tb_n[2]++;
+    }
+}
 /* 2026-11-10 (stage 4, gsmem.c texsrc=2): each texture a lookup finds that a source binding is, decoded from the
  * source and compared with gsmem's decode (the upload was stored as before): textures checked, texels, differing */
 u32 kh1_pipes_tsc_n, kh1_pipes_tsc_texels, kh1_pipes_tsc_bad;
@@ -901,6 +927,9 @@ static void nk_report(const char *when) {
     static u8 done[NK_N];
     printf("kh1-host: lkop=2 w_ppp no-key lookups (%s, GS frame %u): %u in %u textures (%u past the table); gsprov=%d\n",
            when, (u32)kh1_gsmem_frames, nk_all, nk_n, nk_lost, kh1_gsmem_gsprov);
+    printf("kh1-host: texbig=%d: %u lookups keyed over several bindings past 128 blocks; check: %u compared, %u differ "
+           "(%u texels)\n", &kh1_gsmem_texbig ? kh1_gsmem_texbig : -1, kh1_pipes_tb_n[0], kh1_pipes_tb_n[1],
+           kh1_pipes_tb_n[2], kh1_pipes_tb_n[3]);
     for (i = 0; i < nk_n; i++) done[i] = 0;
     for (k = 0; k < nk_n && k < 24; k++) {
         const NkTex *t;
@@ -963,6 +992,7 @@ static void tex_lookup_do(u32 lo, u32 hi) {
     s32 slot = -1, i;
     u32 a[5], stamp, target;
     tl_t0 = tm_now(tl_w);
+    if (&kh1_gsmem_src_big) tb_big0 = kh1_gsmem_src_big; /* #406 (texbig: this lookup's keys only) */
     nm_stamp(lo, hi, &stamp, &target); /* (natra-nmap: a map material's kept answer, else the scan) */
     lk_tgt = target;
     if (kh1_gsmem_texsrc == 2 && !target) src_check(lo, hi); /* 2026-11-10 */
@@ -986,6 +1016,7 @@ static void tex_lookup_do(u32 lo, u32 hi) {
         }
         if (tl_w) kh1_pipes_tex_part_us[1] += (kh1_vu1_clock() - c1) * tl_w;
         if (kh1_pipes_texcheck) tex_check(lo, hi, t);
+        if (&kh1_gsmem_src_big && kh1_gsmem_src_big != tb_big0) tb_note(lo, hi, t); /* #406 (texbig) */
         lt_tex = t;
         if (t && tex->last >= 0 && tex->slot[tex->last].tex == t) slot = tex->last; /* 0.0.37: no scan */
         else
