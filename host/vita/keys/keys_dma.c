@@ -68,7 +68,7 @@
  *                             + 128 that one's check mode (gumfast=184: each flush of owed unpacks, each Gummi hit
  *                             with owed unpacks and each native set-up compared with the old path); + 256 with 128
  *                             the set-up check's mutant (gumfast=440: every set-up compare should differ).  The log's
- *                             gumgo= line counts them (vu1.c kh1_vu1_go_n; docs/gummi-flight-profile.md "#402")
+ *                             gumgo line counts them (vu1.c kh1_vu1_go_n; docs/gummi-flight-profile.md "#402")
  *       p2same=0              PATH2's image qwords stored as they come (as before 2026-11-06); 1, the default: a whole
  *                             IMAGE packet there skipped when it brings the same bytes again (dmawalk.c img_piece)
  *       p2join=0              PATH2's IMAGE packets reach the GS worker in 1,024-qword pieces (as before 2026-11-07); 1,
