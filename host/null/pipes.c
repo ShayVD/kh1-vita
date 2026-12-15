@@ -833,6 +833,98 @@ static u32 tl_t0, tl_w; /* (tl_w: the lookup's timing weight, prim_state's tm_w)
 #include "texrefuse.h" /* #179 / #188: texrefuse=, the refusals kept (kh1_pipes_texrefuse, tr_refused, tr_note) */
 #include "nmapmat.h" /* 2026-12-07 (natra-nmap): nmat=, the map materials' kept page answers (nm_stamp) */
 static u32 lk_tgt; /* (#401: the lookup's target, for lkop's probe) */
+/* #406 (docs/emulation-map.md "The lookups with no source key"; lkop=2, a profile: lkop=1's counts and this): w_ppp's
+ * texture lookups that nothing but GS memory could key (no binding, view or target: lkop's `GS memory only`), by
+ * texture (TEX0's TBP0, TBW, PSM, TW, TH), each with its blocks' last writers as gsmem.c's gsprov keeps them (gsprov=1
+ * beside it: the worker op that stored the block, the game code that sent it, the store's kind; 0 writer not known).
+ * A table of NK_N textures (the rest counted), printed every NK_EVERY GS frames (the Vita's log) and at the host's
+ * exit.  Read only: nothing the lookup does changes */
+#define NK_N 64
+#define NK_W 4
+#define NK_EVERY 1000
+typedef struct {
+    u32 lo, hi, n, nblk, f0, f1;
+    u32 wslot[NK_W], wblk[NK_W], wrest; /* (the last census's writers: gsprov slot, its blocks; blocks of the others) */
+} NkTex;
+static NkTex nk_t[NK_N];
+static u32 nk_n, nk_all, nk_lost;
+extern volatile u32 kh1_gsmem_frames;
+static int nk_b16(u32 psm) {
+    return psm == KH1_PSMCT16 || psm == KH1_PSMCT16S || psm == KH1_PSMZ16 || psm == KH1_PSMZ16S;
+}
+static void nk_note(u32 lo, u32 hi) {
+    u32 psm = lo >> 20 & 63, tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15;
+    u32 bwid, bhgt, x, y, i, j, v, a, nb = 0;
+    NkTex *t = 0;
+    nk_all++;
+    for (i = 0; i < nk_n; i++)
+        if (nk_t[i].lo == lo && (nk_t[i].hi & 3) == (hi & 3)) {
+            t = &nk_t[i];
+            break;
+        }
+    if (!t) {
+        if (nk_n == NK_N) {
+            nk_lost++;
+            return;
+        }
+        t = &nk_t[nk_n++];
+        t->lo = lo;
+        t->hi = hi;
+        t->f0 = kh1_gsmem_frames;
+    }
+    t->n++;
+    t->f1 = kh1_gsmem_frames;
+    if (t->n > 1 && (t->n & 15)) return; /* (its writers again one lookup in 16) */
+    for (i = 0; i < NK_W; i++) t->wslot[i] = t->wblk[i] = 0;
+    t->wrest = t->nblk = 0;
+    if (tw > 10 || th > 10) return;
+    bwid = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 || nk_b16(psm) ? 16 : 8;
+    bhgt = psm == KH1_PSMT4 || psm == KH1_PSMT8 ? 16 : 8;
+    for (y = 0; y < 1u << th; y += bhgt)
+        for (x = 0; x < 1u << tw; x += bwid) {
+            if ((a = kh1_gsmem_addr(psm, tbp, tbw, x, y)) == ~0u) continue;
+            a = nk_b16(psm) ? a >> 7 : psm == KH1_PSMT8 ? a >> 8 : psm == KH1_PSMT4 ? a >> 9 : a >> 6;
+            v = kh1_gsmem_prov_block(a & 16383);
+            nb++;
+            for (j = 0; j < NK_W && t->wblk[j] && t->wslot[j] != v; j++) ;
+            if (j == NK_W) {
+                t->wrest++;
+                continue;
+            }
+            t->wslot[j] = v;
+            t->wblk[j]++;
+        }
+    t->nblk = nb;
+}
+static void nk_report(const char *when) {
+    u32 i, j, k, best;
+    static u8 done[NK_N];
+    printf("kh1-host: lkop=2 w_ppp no-key lookups (%s, GS frame %u): %u in %u textures (%u past the table); gsprov=%d\n",
+           when, (u32)kh1_gsmem_frames, nk_all, nk_n, nk_lost, kh1_gsmem_gsprov);
+    for (i = 0; i < nk_n; i++) done[i] = 0;
+    for (k = 0; k < nk_n && k < 24; k++) {
+        const NkTex *t;
+        char b[320];
+        int o;
+        for (best = nk_n, i = 0; i < nk_n; i++)
+            if (!done[i] && (best == nk_n || nk_t[i].n > nk_t[best].n)) best = i;
+        done[best] = 1;
+        t = &nk_t[best];
+        o = snprintf(b, sizeof b, "TEX0 %08x %08x TBP %04x TBW %u PSM %02x %ux%u: %u lookups (GS frames %u-%u), %u blocks:",
+                     t->lo, t->hi, t->lo & 0x3FFF, t->lo >> 14 & 63, t->lo >> 20 & 63, 1u << (t->lo >> 26 & 15),
+                     1u << ((t->lo >> 30 | t->hi << 2) & 15), t->n, t->f0, t->f1, t->nblk);
+        for (j = 0; j < NK_W && t->wblk[j] && o < (int)sizeof b; j++) {
+            u32 s = t->wslot[j];
+            if (s && s <= KH1_GSPROV_N)
+                o += snprintf(b + o, sizeof b - (u32)o, " [%u: op %08x sender %08x store %u]", t->wblk[j],
+                              kh1_gsmem_prov_key[s - 1][0], kh1_gsmem_prov_key[s - 1][1], kh1_gsmem_prov_key[s - 1][2]);
+            else
+                o += snprintf(b + o, sizeof b - (u32)o, " [%u: writer not known]", t->wblk[j]);
+        }
+        if (t->wrest && o < (int)sizeof b) snprintf(b + o, sizeof b - (u32)o, " [%u: others]", t->wrest);
+        printf("kh1-host: lkop=2 w_ppp no-key %s\n", b);
+    }
+}
 static void tex_lookup_do(u32 lo, u32 hi);
 static void tex_lookup(u32 lo, u32 hi) {
     u32 *k, q0, sh0, sk0, ss0, hh0, dd0, key[3];
@@ -861,6 +953,7 @@ static void tex_lookup(u32 lo, u32 hi) {
     else k[LKT_NONE]++;
     w = lk_tgt ? 0 : kh1_gsmem_tex_src(lo, hi, key);
     k[lk_tgt ? LKT_TGT : w == 1 ? LKT_KEY1 : w ? LKT_KEY2 : LKT_NOKEY]++;
+    if (kh1_pipes_lkop >= 2 && !lk_tgt && !w && cl_opk() == 2) nk_note(lo, hi); /* #406 */
     if (lk_pal) k[lk_pal]++;
     k[LKT_PPUT] += lk_put;
 }
@@ -4969,6 +5062,7 @@ static void rs_report(void) { /* (#405: the host's line at the end) */
                "%u slot, %u palette use, %u palette frame, %u source key, %u stamps\n", kh1_pipes_lkop, nm[k], r[0], r[1],
                r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11]);
     }
+    if (kh1_pipes_lkop >= 2) nk_report("the end"); /* #406 */
 }
 #endif
 void kh1_pipes_frame(void) {
@@ -4995,6 +5089,7 @@ void kh1_pipes_frame(void) {
         if (getenv("KH1_HOST_RPSRC") || getenv("KH1_HOST_LKOP")) atexit(rs_report);
 #endif
     }
+    if (kh1_pipes_lkop >= 2 && kh1_gsmem_frames % NK_EVERY == 0) nk_report("so far"); /* #406 */
     oc_ok = 0; /* the next frame's first CLUT load is sent (on_clut) */
     cb_put = 0; /* (clutbound: and its first bound one too) */
     pf_mark(-1);
