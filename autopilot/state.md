@@ -29,13 +29,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "feat/406-ppp-name-the-texture-lookups-with-no",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-406",
       "started_at": "2026-12-15T07:15:00Z",
-      "last_commit_at": null,
+      "last_commit_at": "2026-12-15T10:50:00Z",
       "files": [
         "host/null/pipes.c",
         "host/null/gsimage.c",
-        "docs/emulation-map.md"
+        "docs/emulation-map.md",
+        "host/null/gsmem.c",
+        "host/vita/keys/keys_gs.c"
       ],
-      "agent": "ac19b7048028191ce"
+      "agent": "ac19b7048028191ce",
+      "nudged_at": "2026-12-15T09:40:00Z"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1083,3 +1086,4 @@ continue.
 - 2026-12-15T07:10Z vita 7+8: batch 93 PASS (judged; di = screen lock #417). Merged ed4fe2e3, closed #398 #405, baseline = batch-93
 - 2026-12-15T07:17Z vita 7+8: dispatched #402 (Gummi set-up native) and #406 (PPP unkeyed lookups); #417 docs gated, waits to ride the next code batch
 - 2026-12-15T07:50Z vita 7+8: #417's worker entry removed (docs commit gated, branch test/417-vita3k-di-route-crashes-18-s-in-on-every kept for the next batch); load 51
+- 2026-12-15T10:55Z vita 7+8: #406 reported (census + texbig patch); Files widened to gsmem.c, keys_gs.c; patch applied as 9b9c6f75; gate running. #402 alive (d751a1af)
