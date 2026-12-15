@@ -60,7 +60,15 @@
  *                             batch keeps its gumhash key slot and gumknown verdict slot on the chain's record, so its
  *                             run goes from its key straight to them and reads the routine slots no held unpack writes
  *                             from VU memory directly (gumfast=8 the path before it); + 64 that one's check mode (the
- *                             lookups made too, compared and used; vu1_draw.h kh1_vu1_gm_n)
+ *                             lookups made too, compared and used; vu1_draw.h kh1_vu1_gm_n); + 32 (#402, the default
+ *                             since: gumfast=56; gumfast=24 the path before it): while a Gummi program is in micro
+ *                             memory the walk's absolute V4-32 unpacks are owed instead of written (vu1.c nc_go) and
+ *                             the programs' set-up run (MSCAL 000) is made natively from the owed words (vu1_draw.h
+ *                             ndg_setup), so a later object's unpack at the same start drops the last one unwritten;
+ *                             + 128 that one's check mode (gumfast=184: each flush of owed unpacks, each Gummi hit
+ *                             with owed unpacks and each native set-up compared with the old path); + 256 with 128
+ *                             the set-up check's mutant (gumfast=440: every set-up compare should differ).  The log's
+ *                             gumgo line counts them (vu1.c kh1_vu1_go_n; docs/gummi-flight-profile.md "#402")
  *       p2same=0              PATH2's image qwords stored as they come (as before 2026-11-06); 1, the default: a whole
  *                             IMAGE packet there skipped when it brings the same bytes again (dmawalk.c img_piece)
  *       p2join=0              PATH2's IMAGE packets reach the GS worker in 1,024-qword pieces (as before 2026-11-07); 1,
@@ -93,7 +101,9 @@ int kh1_keys_dma(char *line, char *v) {
         kh1_dma_gumcall = g >= 0 && g <= 4 ? g : 1;
     }
     else if (strcmp(line, "gumfast") == 0) { /* #295: gumcall stage 2, code words 1 frame in N (low 4 bits: 0 off, 1 every
-                                                * frame, 2 check), + 16 the batches' slots on the record, + 64 its check */
+                                                * frame, 2 check), + 16 the batches' slots on the record, + 64 its check;
+                                                * #402: + 32 the set-up native from owed unpacks, + 128 its check,
+                                                * + 256 (with 128) the check's mutant */
         extern int kh1_dma_gumfast;
         kh1_dma_gumfast = atoi(v) < 0 ? 0 : atoi(v);
     }
@@ -193,6 +203,24 @@ void kh1_keys_dma_log_window(int part) {
             memcpy(d0, kh1_dma_gd_n, sizeof d0);
             memcpy(b0, kh1_vu1_gd_n, sizeof b0);
             w0 = w;
+        }
+        { /* #418: #402's owed absolute Gummi unpacks (gumfast bit 32; vu1.c nc_go, vu1_draw.h ndg_setup: kh1_vu1_go_n
+           * [0] owed, [1] never written, [2] qwords not written, [3]-[6] check flushes / hits, [7] refused, [8] native
+           * set-ups, [9] of them with owed unpacks, [10]-[11] check set-ups); the host's exit line in dmawalk.c */
+            extern int kh1_dma_gumfast;
+            extern u32 kh1_vu1_go_n[12];
+            static u32 g0[12];
+            u32 g[12], j, any = 0;
+            for (j = 0; j < 12; j++) {
+                g[j] = kh1_vu1_go_n[j] - g0[j];
+                any |= g[j];
+            }
+            if (any)
+                vlog("kh1-vita: gumgo (gumfast=%d, #402): %u absolute Gummi unpacks owed, %u of them never written, %u K "
+                     "qwords not written, %u refused; %u set-up runs made natively (%u of them read owed unpacks); check "
+                     "mode: %u flushes compared, %u differ, %u hits compared, %u differ, %u set-ups compared, %u differ\n",
+                     kh1_dma_gumfast, g[0], g[1], g[2] >> 10, g[7], g[8], g[9], g[3], g[4], g[5], g[6], g[10], g[11]);
+            memcpy(g0, kh1_vu1_go_n, sizeof g0);
         }
         break;
     case 4:
