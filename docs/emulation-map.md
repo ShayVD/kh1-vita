@@ -346,6 +346,62 @@ cache's use (33 % / 60 %). Those loads still go through `kh1_gsmem_clut` (most o
 copy). The next step for them is a memo with an entry per (TEX0, TEXA, source key), whose answer is the palette slot
 checked still held (as natra's `kh1_pipes_ra_pal_ok`) rather than the cache's use count unchanged.
 
+#### The lookups with no source key (#406, 2026-12-15)
+
+`lkop=2` (a profile, opt-in; `pipes.c` `nk_note` / `nk_report`): `lkop=1`'s counts, plus a census of `w_ppp`'s texture
+lookups that only GS memory could key (`GS memory only`): by texture (TBP, TBW, PSM, size), with the last writer of
+each of its blocks as `gsmem.c`'s `gsprov=1` keeps it (the worker op, the game code that sent it, the store's kind:
+2 a binding, 16 + the reader for a bound block stored from its source). The table is printed every 1,000 GS frames
+(`lkop=2 w_ppp no-key` lines in the Vita's log) and at the host's exit. Run it with `gsprov=1`, or every writer reads
+"not known".
+
+Measured in Vita3K (`lkop=2 gsprov=1`, a `make vpk` of this branch, `runtime/autopilot/runs/issue-406-1/v3k-tt`,
+`v3k-dj`, #405's routes). The watchdog's windows give 3,416 no-key lookups of `w_ppp`'s 10,745 on tt and 3,540 of 8,874
+on dj (#401's share). The census, to its last print (tt frame 7,000, dj 4,000), names 3,443 and 3,067. All of them read
+PPP's texture slots at 0x3600-0x3C00 (PSM T8, two T4 textures), and every block they read was last written by an upload:
+
+| texture | tt | dj | its blocks' last writers |
+| --- | --- | --- | --- |
+| 0x3600, TBW 4, T8 256 x 256 | 1,841 | 2,978 | all 256 bound: `pppsys.c` `func_00180ab8`'s small loads (`w_load_gen`, each bound to its own kept copy, smlsrc) |
+| 0x38C0, TBW 4, T8 256 x 256 | 180 | 0 | 240 bound (224 by `func_00180ab8`, 16 by `fldtext.c` `func_0010c4b0`'s large load), 16 stored from their source |
+| 0x3800-0x3C00, TBW 2, T8 128 x 64 (9 textures), T4 128 x 128 (2) | 1,422 | 89 | some blocks bound (`func_00180ab8`, `func_0010c4b0`); the others stored from their source (by a signature read or the frame copy's age rule), or never written since boot; on dj, one lookup also read a `gauge.nostrict.c` `func_00242c08` block (`w_block_ref`) |
+
+None of them read a render target or a local copy. There are two reasons:
+
+1. **Past 128 blocks.** The 256 x 256 slots are filled piece by piece, and each piece is its own binding. `texmulti`
+   keys a texture over several bindings, but only through `tex_blocks`' list, which stops at `TB_MAX` (128 blocks).
+   Past that, `sb_tex_view` walked the cells and wanted one binding. **`texbig=1`** (`gsmem.c`, config key in
+   `keys_gs.c`; 0 the old walk, 2 the check mode) keys those textures as `texmulti` keys the small ones, over the cells
+   in the texture's order. That change is in `gsmem.c` and `keys_gs.c`, outside #406's files, so it waits as a patch:
+   `runtime/autopilot/runs/issue-406-1/texbig-gsmem-keys.patch`. `pipes.c` has the check and its counts, through weak
+   symbols, so it builds without the patch.
+2. **Blocks with no binding left.** `sb_put` stores a bound block for any reader that wants its bytes in GS memory (a
+   signature, the frame copy for a block past its age, a rectangle read), and it clears the block's binding. Some of
+   the 128 x 64 slots then read some blocks still bound and some stored, and some read blocks that nothing has
+   uploaded since boot. A stored block's bytes are in GS memory only, and no key names them. These lookups go the
+   signature way, which stores the bound half too, so they stay keyed by GS memory and on the worker.
+
+With the patch (`kh1-406-texbig.vpk`, a relink of the patch onto this branch's build; runs `v3k-{tt,dj}-b{0,1,2}`):
+
+| route | texbig | w_ppp lookups | GS memory only | answered by a source key | by GS contents | keyed past 128 blocks |
+| --- | --- | --- | --- | --- | --- | --- |
+| tt | 0 | 10,762 | 3,433 | 3,786 | 2,268 | 0 |
+| tt | 1 | 10,761 | 1,603 | 4,931 | 1,122 | 1,158 |
+| dj | 0 | 8,818 | 3,496 | 375 | 447 | 0 |
+| dj | 1 | 8,807 | 90 | 784 | 31 | 384 |
+
+The check mode (`texbig=2`) compares each texture a lookup got, while a key past 128 blocks answered it, with GS
+memory's decode. tt: 1,158 compared, 0 differ (75.9 M texels). dj: 384 compared, 0 differ. In the check mode the census
+reads as `texbig=0` does, because the compare's GS read stores the blocks. The pictures at fixed frames, `texbig=0`
+against `1` (window grabs, `CAPTURE=1`, tt 1501 / 3001 / 4501 / 6001, dj 3001 / 3501 / 4001), are byte for byte the
+same, 7 of 7.
+
+**What #326 must do with the rest** (with `texbig=1`, tt 1,603 and dj 90). Either the worker answers these lookups, or
+`gsmem.c` keeps a stored block's binding identity until a store changes its bytes. That is "stored, still the
+source's": `sb_put` would keep the key, and `STORED` / `st32_was` would drop it. A texture whose blocks are partly
+waiting and partly stored-clean would then have a key. A block never written since boot would need a key of its own
+(the reset's bytes, one constant). The recording thread's block map (step 2 above) would have to carry the same states.
+
 ### 3d. Counters (perfcount) for the emulated work
 
 Phase 7's card asks for `vpk_perfcount` counters of the emulated work first. What `host/vita/perfcount.c:38-41`

@@ -75,6 +75,35 @@ run). `tt2` stops at 5,000: from ~5,400 Sora has left the town's view and every 
 counters (21 draws a frame to the run's end, in both 10,000-frame tries; see "The tt2 route after 5,000" below),
 and Vita3K draws the Second District as folded triangles in every build, so only its counters are of use.
 
+## What `di` needs from the Mac: a working sound output (#417)
+
+`di` is the one route that runs with the sound on (no `snd=0`), so it is the one that needs the host's CoreAudio to
+start an output queue. When it cannot, Vita3K logs, at its start,
+
+    |E| [init]: SDL audio error: CoreAudio error (AudioQueueStart): -66681
+
+and the run crashes 18-20 s in, once the game opens its sound output: `Unhandled EXC_BAD_ACCESS`, then
+`[signal_handler]: Unhandled access to 0x0`, exit 2, `result=exited`, the log cut at ~77 lines (the async log's
+thread has not written the rest). The other routes carry `snd=0` (the null sound server), never open an output and
+pass with the same error in their `vita3k.txt`.
+
+#417's cause: the Mac's screen locked at 00:11 on 2026-12-15 (`ioreg -l -d1`: `CGSSessionScreenIsLocked=Yes`,
+`CGSSessionScreenLockedTime` 00:11:03), between batch 91's last pass (22:36) and batch 92's first `di` (00:32). With
+the session locked, CoreAudio refuses every new output queue on this machine, not only Vita3K's:
+`afplay -v 0 /System/Library/Sounds/Tink.aiff` fails with `AudioQueueStart failed (-66681)` too. Batch 91's runs
+have no `AudioQueueStart` line; every batch 92 run has one. Runs in `runtime/autopilot/runs/issue-417-1/`, batch 91's
+VPK (359e8dc4), screen locked:
+
+| run | config | result |
+| --- | --- | --- |
+| `di-v91-now` | `frames=17000` (the route) | exited after 20 s, the crash above |
+| `di-v91-mcap` | + `mc=ux0:data/kh1/mc-autopilot` | exited after 18 s, the same crash: not the memory card |
+| `di-v91-snd0` | + `snd=0` | stop at 17,000 after 296 s (batch 91's pass: 294 s); room changes at 19, 11,293, 16,625 |
+
+So `di` needs an unlocked login session (or any state in which `afplay -v 0 ...` exits 0). Before blaming a build
+for a `di` crash, check `vita3k.txt` for the `AudioQueueStart` line and run the `afplay` check. Unlocking the Mac
+restores the route as it is; `snd=0` makes it pass while locked, but leaves out the sound path that only `di` covers.
+
 ## Benchmark scenes
 
 `perf_report.py` counts the 300-frame `vpk-perfcount` windows that lie wholly inside `[min_frame, max_frame]`.

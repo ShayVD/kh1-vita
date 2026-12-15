@@ -352,6 +352,9 @@
  *       texmulti=0            stage 4 finish: a texture whose blocks all wait in sources but over more than one binding
  *                             is found by its blocks' signature, which stores and hashes them (as before); 1, the
  *                             default: it is keyed by its blocks' bindings and places, as a view of one binding is
+ *       texbig=0              #406: texmulti's key only for textures of up to 128 blocks (as before); 1, the default:
+ *                             larger ones too (PPP's 256 x 256 slot at 0x3600); 2: check mode, pipes.c compares each
+ *                             texture keyed so with GS memory's decode (the `texbig=` line under the lkop lines)
  *       clutsrc=0             stage 4 finish: a CLUT load stores the blocks it reads that still wait in a source (as
  *                             before); 1, the default: it compares its kept entries' words with those blocks decoded
  *                             from the source, storing nothing when they are the same; 2: check mode
@@ -585,6 +588,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "ldsrc") == 0) { extern int kh1_gs_ldsrc; kh1_gs_ldsrc = atoi(v); } /* stage 4 part 2 (gsimage.c) */
     else if (strcmp(line, "ldsmall") == 0) { extern int kh1_gs_ldsmall; kh1_gs_ldsmall = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "texmulti") == 0) { extern int kh1_gsmem_texmulti; kh1_gsmem_texmulti = atoi(v); } /* stage 4 finish */
+    else if (strcmp(line, "texbig") == 0) { extern int kh1_gsmem_texbig; kh1_gsmem_texbig = atoi(v); } /* #406 */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_ldsrc_small; kh1_gs_ldsrc_small = atoi(v); } /* #327 (gsimage.c) */
     else if (strcmp(line, "ldsrclarge") == 0) { extern int kh1_gs_ldsrc_large; kh1_gs_ldsrc_large = atoi(v); } /* #327 (gsimage.c) */
