@@ -693,29 +693,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 93,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-93.log",
-    "started_at": "2026-12-15T02:40:00Z"
-  },
-  "batch": {
-    "n": 93,
-    "lane": 7,
-    "branch": "batch/93",
-    "base": "070088002abf59e7e6316574a7e4fb100d4b3c1f",
-    "issues": [
-      398,
-      405
-    ],
-    "merges": [
-      "f08ad8455a1c569ec8c2c2f4ac2a38c14b0a58a2",
-      "c3d8b2abaf9bdcbed39b6d4489dcdeee89640cb1"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -784,10 +763,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-92",
-        "commit": "3d0084d5e7a0387fc04eb215e19dd075a26c13ba"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-93",
+        "commit": "ed4fe2e3a131594be7fc891ed262b15f9094bf5e"
       },
-      "last_good": "3d0084d5e7a0387fc04eb215e19dd075a26c13ba"
+      "last_good": "ed4fe2e3a131594be7fc891ed262b15f9094bf5e"
     }
   },
   "lanes": [
@@ -1086,3 +1065,4 @@ continue.
 - 2026-12-15T02:40Z vita 7+8: #405 gate PASS; batch 93 (#398 #405) testing; #417 (di crash) dispatched
 - 2026-12-15T03:05Z vita 7+8: #417 cause: Mac screen locked since 00:11 -> CoreAudio refuses output -> Vita3K crashes on di (only sound-on route); di with snd=0 passes on batch 91's VPK. Docs gating; #417 open until an unlocked di pass. Filed ShayVD/encore#160 (runner preflight). Batch 93 building
 - 2026-12-15T04:45Z vita 7+8: #417 docs gate PASS (tests ran 2,115 s under load), waits for batch 94; batch 93 routes running (di rc=2: screen lock)
+- 2026-12-15T07:10Z vita 7+8: batch 93 PASS (judged; di = screen lock #417). Merged ed4fe2e3, closed #398 #405, baseline = batch-93
