@@ -263,6 +263,12 @@
  *                             TEXA, the palette cache's state as before; 2 the check mode: the stamps decide, the source
  *                             key compared on every load, a load only it would leave out done in full and checked
  *                             (pipes.c kh1_pipes_rpsrc; the `rpsrc=` line; docs/emulation-map.md "Source-keyed lookups")
+ *       clutmm=0              #415: a CLUT load the pppskip memo did not leave out asks gsmem.c for its palette (as
+ *                             before); 1, the default: 16 loads kept by TEX0, TEXA and the CLUT's source key, a load
+ *                             found there with its palette slot still holding the conversion takes that slot with no
+ *                             GS model read; 2 the check mode: done in full too and compared (pipes.c kh1_pipes_clutmm; the
+ *                             `clutmm=` line; docs/emulation-map.md "The CLUT memo by source key")
+ *       clutmmn=16            #415: clutmm's entries (1 to 64)
  *       grlook=0              2026-11-27: hrstate in w_grec's runs only with no lookup waiting (as 0.0.233); 1, the
  *                             default: also after a lookup that put nothing (the run's texture and palette unchanged)
  *       otkeep=0              2026-11-30: every renderer B bind from the model's file keyed, looked up and its palette
@@ -511,6 +517,8 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "clutbound") == 0) { extern int kh1_pipes_clutbound; kh1_pipes_clutbound = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "lkop") == 0) { extern int kh1_pipes_lkop; kh1_pipes_lkop = atoi(v); } /* #401 */
     else if (strcmp(line, "rpsrc") == 0) { extern int kh1_pipes_rpsrc; kh1_pipes_rpsrc = atoi(v); } /* #405 */
+    else if (strcmp(line, "clutmm") == 0) { extern int kh1_pipes_clutmm; kh1_pipes_clutmm = atoi(v); } /* #415 */
+    else if (strcmp(line, "clutmmn") == 0) { extern int kh1_pipes_clutmmn; kh1_pipes_clutmmn = atoi(v); } /* #415 */
     else if (strcmp(line, "grlook") == 0) { extern int kh1_pipes_grlook; kh1_pipes_grlook = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "palcycle") == 0) { extern int kh1_pipes_palcycle; kh1_pipes_palcycle = atoi(v); } /* 0.0.227 */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
@@ -1569,6 +1577,17 @@ void kh1_keys_gs_log_window(int part) {
             vlog("kh1-vita: rpsrc=%d: %u CLUT loads left out by their source key that the stamps would have looked up; "
                  "check: %u both, %u the source key only (%u of them not left out in full), %u the stamps only\n",
                  kh1_pipes_rpsrc, r[0], r[1], r[2], r[4], r[3]);
+            { /* #415 (clutmm=, pipes.c kh1_pipes_mm_n) */
+                extern int kh1_pipes_clutmm;
+                extern u32 kh1_pipes_mm_n[10];
+                static u32 m0[10];
+                u32 m[10];
+                for (i = 0; i < 10; i++) m[i] = kh1_pipes_mm_n[i] - m0[i], m0[i] = kh1_pipes_mm_n[i];
+                vlog("kh1-vita: clutmm=%d: %u CLUT loads answered by a kept slot, %u no entry, %u slot not held, %u no "
+                     "source key; %u answers kept; check: %u compared, %u differ (%u ids); %u taken across a new "
+                     "conversion, %u no entry with another key kept\n", kh1_pipes_clutmm, m[0], m[1], m[2], m[6], m[5],
+                     m[3], m[4], m[9], m[8], m[7]);
+            }
             for (k = 1; kh1_pipes_lkop && k < 4; k++) {
                 for (i = 0; i < 12; i++) w[i] = kh1_pipes_lk_rw[k][i] - w0[k][i], w0[k][i] = kh1_pipes_lk_rw[k][i];
                 vlog("kh1-vita: lkop=%d %s memo: %u taken, %u off, %u none kept, %u T1, %u TEX0, %u TEXA, %u bound "

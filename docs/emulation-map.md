@@ -218,7 +218,7 @@ console; no fixed-frame console picture comparison of them is recorded.
 | `w_ppp_ref` (PPP) | `dmawalk.c:1932`, `:2015` | `pppref=1`, `pppgpu=1`; **new**: pppgpu's runs straight to the recorder | 106 / 66 / 65 / 63 / 4 | host digests; a console picture of effects |
 | `w_native_dir`, `w_nmap`, `w_path1` (native payloads, the map's ops, PATH1 marks) | `dmawalk.c:1160`, `:2120`, `:585` | `natdirect=1` (`dmawalk.c:1104`), `natmapop=1`, `natrec=1` (2026-12-09: `w_nmap`'s material groups with the registers and marks owed, gs-worker-ops.md); **new**: `w_native_dir` after the GIF senders | 311 / 373 / 185 / 367 / 105 | host digests |
 | Image loads (`w_load_gen`, `w_load_big`) and texture slots (`w_objtex`, `w_qwords_p2ref`) | `host/null/gsimage.c:295`, `:307`, `:468`; `dmawalk.c:834`, `:1358` | `ldgen=1`, `ldtrust=1`, `ldsrc=0`, `objtex=1`, `p2ref=1` | 128 / 140 / 103 / 108 / 83 | host digests; `ldtrust`'s check |
-| CLUT loads | `host/null/gsmem.c:3122` (`kh1_gsmem_clut`), `:2759-2942` | `clutsrc=1`, `cluthash`, `clutskip`, `rpsrc=1` (#405) | 58 / 64 / 76 / 35 / 46 | `clutsrc`'s check |
+| CLUT loads | `host/null/gsmem.c:3122` (`kh1_gsmem_clut`), `:2759-2942` | `clutsrc=1`, `cluthash`, `clutskip`, `rpsrc=1` (#405), `clutmm=1` (#415) | 58 / 64 / 76 / 35 / 46 | `clutsrc`'s check |
 | Texture lookups | `gsmem.c:1897` (`texsrc`) and the texture cache; `pipes.c` `prim_state` -> `tex_lookup`, `on_clut` | `texsrc=1`, `texskip`, `srcsig=2`; profile `lkop=1` (#401, below) | 76 / 135 / 128 / 130 / 124 | `texcheck`; the design and its steps: [Source-keyed lookups](#source-keyed-lookups-owned-by-the-recording-thread-401-2026-12-14) |
 | texanim's local copies | `gsmem.c:672-720` (`cpfast`) | `lzcopy=1`, `cpfast=1`, `cpblk=1` | 0 / 0 / 0 / 2 / 0 | host digests |
 | The frame copy (`kh1_pipes_snap`) | `host/null/pipes.c:3407`, `:3490` (`snap_texels`), `:3564` (`snap_frame`); `gsmem.c:3923` (`kh1_gsmem_snap_take_into`); `host/vita/main.c:1261` (`w_gpu_frame`) | `snapsrc=1`, `snapchunk` | copies 83 / 90 / 106 / 100 / 38; 510-1,440 pages | goes with the next row |
@@ -345,6 +345,44 @@ effects alternate TEX0s (A, B, A: 62 % of tt's misses, 39 % of dj's), and a look
 cache's use (33 % / 60 %). Those loads still go through `kh1_gsmem_clut` (most of them answered by `clutpeek` with no
 copy). The next step for them is a memo with an entry per (TEX0, TEXA, source key), whose answer is the palette slot
 checked still held (as natra's `kh1_pipes_ra_pal_ok`) rather than the cache's use count unchanged.
+
+**The multi-entry memo (#415, 2026-12-15).** `clutmm=1` (the default; `pipes.c` `kh1_pipes_clutmm`, host
+`KH1_HOST_CLUTMM`; config keys `clutmm=` and `clutmmn=` and the `clutmm=` line in `host/vita/keys/keys_gs.c`): a load
+in the memo's mode (`pppskip`: `w_ppp`, and `w_grec` under `hudskip`), outside natmap T1, that `rp_same` did not leave
+out looks in a table of `clutmmn=` entries (16, at most 64) keyed by TEX0, TEXA and the CLUT's source key
+(`kh1_gsmem_clut_srckey`'s k[0..3]: `clutsrc`'s key or `cluthash`'s, and which). An entry holds the answer of the
+last full load of that key: the conversion's id, its count, the palette slot and the slot's gen. When the slot still
+holds that gen and count (`kh1_pipes_ra_pal_ok`, natra's test), the load takes the answer the way natra's is taken:
+no `kh1_gsmem_clut_peek` / `kh1_gsmem_clut`, no `pal_get`. It hits the slot as `pal_get` would, so the palette cache's
+order stays the full load's, and then goes on as before (`clutskip`, the put). A full load keeps its answer
+(round-robin). `lkop=1` counts these loads as `memo`. `clutmm=0` is the off switch. `clutmm=2` is the check mode: a hit
+is done in full as well, and its slot, count and fill are compared (`differ`, must be 0), with its id counted apart.
+
+The kept conversions' generation (`kh1_gsmem_clut_srckey`'s k[4], which any new conversion anywhere moves) is not in
+the key. With it, the first cut missed 95 % of its loads on tt (another key of the same TEX0 kept, only the
+generation moved), and `w_ppp`'s "GS memory" fell only 42 %. Without it, the slot's gen is what says the palette is
+still the one the source key names. When the generation moved, `gsmem.c` may have converted this CLUT again under a
+new id. The colours are the same and so is the slot, but the answer carries the older id. An id belongs to one
+conversion, so two loads with the same id still have the same palette and `clutskip`'s test stays exact. The only
+cost is a skip lost between this load and a neighbour that got the newer id. The check mode counts these ids:
+1,681 of tt's 145,789 compares and 324 of dj's 194,355.
+
+Measured in Vita3K (`lkop=1 rpsrc=1`, `make vpk` of #415's first cut, relinked with the final `pipes.c` /
+`keys_gs.c`, `runtime/autopilot/runs/issue-415-1/`, the same routes as #405, whole runs):
+
+| route | clutmm | w_ppp loads | memo | "GS memory" | w_grec "GS memory" | clutmm taken / no entry |
+| --- | --- | --- | --- | --- | --- | --- |
+| tt | 0 | 218,483 | 192,615 | 25,868 | 134,847 | - |
+| tt | 1 | 218,476 | 211,067 | 7,409 (-71 %) | 7,321 | 148,626 / 14,730 |
+| dj | 0 | 52,220 | 36,180 | 16,040 | 190,344 | - |
+| dj | 1 | 53,450 | 49,964 | 3,486 (-78 %) | 13,309 | 196,780 / 16,795 |
+
+`clutmm` covers `w_grec`'s HUD loads too, because `hudskip` sets `pppskip` there: its "GS memory" loads fall by about
+95 %. The check mode (`clutmm=2`): tt 145,789 hits compared, 0 differ; dj 194,355, 0 differ. Taken hits never found a
+slot no longer held (`slot not held` 0), and no load lacked a source key. Fixed-frame window grabs (`CAPTURE=1` with
+`hold=`, #410), `clutmm=0` against `1` on the same VPK: tt 1501 / 3001 / 4501 / 6001 and dj 3001 / 3501 / 4001,
+7 of 7 byte-identical. The entry count matters little: with the generation in the key, 16 and 64 entries took
+58,847 and 58,558 on tt.
 
 #### The lookups with no source key (#406, 2026-12-15)
 

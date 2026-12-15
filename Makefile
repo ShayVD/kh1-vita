@@ -6,7 +6,7 @@ DECOMP := decomp
 # One VPK for every supported disc (docs/disc-support.md): the language comes from the user's disc at boot. LANG is
 # not read (it is usually the shell's locale anyway).
 
-.PHONY: all help decomp-inputs host-census vita vita-armcheck test test-linux test-linux-full check-assets
+.PHONY: all help decomp-inputs host-census vita vita-armcheck test test-linux test-linux-full test-linux-link check-assets
 all: vita
 
 help:
@@ -23,6 +23,7 @@ help:
 	@echo "make test             the port's self-tests (no game data needed)"
 	@echo "make test-linux       make test in the kh1-host-test container: the quick set (about 19-42 min), 60-minute limit"
 	@echo "make test-linux-full  every test, the ARM NEON ones under qemu-arm too, 90-minute limit"
+	@echo "make test-linux-link  every test's compile and link in the container, nothing run (minutes): run it at merge"
 
 # What the port needs from a PS2 build: the data pieces cut from the ELF and the symbol tables. The
 # links here reach the user's files in decomp/, made locally because the names must never be committed.
@@ -53,6 +54,10 @@ test-linux:
 	@tests/host/linux_selftest.sh
 test-linux-full:
 	@tests/host/linux_selftest.sh --full
+# #420: the quick set's compiles and links alone (gcc -m32 as on the Vita's 32 bits), for a merge: macOS make test skips
+# every -m32 test, so a name a linked file starts to need breaks only the Linux link
+test-linux-link:
+	@tests/host/linux_selftest.sh --link
 
 check-assets:
 	@tools/check_no_assets.sh && echo "no-assets check: PASS"

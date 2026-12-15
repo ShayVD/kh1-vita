@@ -11,17 +11,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 416,
-      "branch": "test/416-make-test-linux-discload-and-ovlcode",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-416",
-      "started_at": "2026-12-15T14:20:00Z",
-      "last_commit_at": "2026-12-15T15:50:00Z",
+      "issue": 320,
+      "branch": "feat/320-take-the-rare-vif1-senders-at-their-call",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-320",
+      "started_at": "2026-12-15T16:05:00Z",
+      "last_commit_at": "2026-12-15T23:00:00Z",
       "files": [
-        "Makefile",
-        "tests/host/",
-        "tests/port_selftest.sh"
+        "host/null/dmawalk.c",
+        "host/port/vu1_draw_rest.h",
+        "host/ovr/",
+        "docs/dma-vif-native.md"
       ],
-      "agent": "ae47ceec8df369c87"
+      "agent": "a05595775e2e76012",
+      "nudged_at": "2026-12-15T18:15:00Z"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -694,29 +696,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 96,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-96.log",
-    "started_at": "2026-12-15T15:05:00Z"
-  },
-  "batch": {
-    "n": 96,
-    "lane": 7,
-    "branch": "batch/96",
-    "base": "5843793f7c194baa54c038cb2a9a3677fd0a7996",
-    "issues": [
-      418,
-      415
-    ],
-    "merges": [
-      "e93611d1a505ff8e5a7c941fc97b22feaa093e4a",
-      "e58579930dc8b77d716f2568475e6e9be4fa5d54"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -785,10 +766,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-95",
-        "commit": "211dad1b8a106ea8a8ffd6adca041ed7dc91ac1f"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-98",
+        "commit": "a50d58670c2bccf3a20d46ea9536025cb2703ad9"
       },
-      "last_good": "211dad1b8a106ea8a8ffd6adca041ed7dc91ac1f"
+      "last_good": "a50d58670c2bccf3a20d46ea9536025cb2703ad9"
     }
   },
   "lanes": [
@@ -1109,3 +1090,15 @@ continue.
 - 2026-12-15T14:57Z vita 7+8: #415 reported (clutmm=1: w_ppp GS-memory CLUT loads tt -71%, dj -78%; check 0 differ; 7/7 pictures); gate running, then batch 96 with #418
 - 2026-12-15T15:05Z vita 7+8: #415 gate PASS; batch 96 (#418 #415) testing
 - 2026-12-15T15:55Z vita 7+8: #416 reported (PLT reloc cause named; make test-linux passes end to end with 4 test fixes); Files widened to tests/port_selftest.sh, patch applied 52e52856; gate running. Filed #420 (link-time failures, link-only pass). Batch 96: 8 routes rc=0
+- 2026-12-15T16:07Z vita 7+8: #416 gate PASS (waits for batch 97); dispatched #320 (rare VIF1 senders); batch 96 at its last route
+- 2026-12-15T16:30Z vita 7+8: batch 96 PASS (judged: tt gsreads noise). Merged 0f3e8723, closed #418 #415, baseline = batch-96
+- 2026-12-15T16:35Z vita 7+8: batch 97 (#416) testing; #420 waits for it
+- 2026-12-15T17:00Z vita 7+8: batch 97 PASS (judged: test-only, tt noise). Merged 59c9d172, closed #416, baseline = batch-97
+- 2026-12-15T17:06Z vita 7+8: dispatched #420 (Linux link-time checks); #320 working
+- 2026-12-15T18:15Z vita 7+8: nudged #320 (2.1 h, no commit, no live PID; dmawalk.c modified); #420 wip 312fe965
+- 2026-12-15T20:40Z vita 7+8: stall check flags #320 (live PIDs, nudged 18:15) and #420 (test-linux just ended exit 0 after 7676 s); both kept another tick
+- 2026-12-15T21:00Z vita 7+8: #420 reported (make test-linux-link, mutant caught; LDIGN gone); docs patch applied 3e90a914 (Files widened); gate running. Filed encore#161 (gate runs the link pass). #320 still running
+- 2026-12-15T21:20Z vita 7+8: #420 gate PASS; waits to batch with #320
+- 2026-12-15T21:25Z vita 7+8: batch 98 (#420) testing; #320 told to commit and justify keys_dma.c, perfcount.c, port_selftest.sh
+- 2026-12-15T23:05Z vita 7+8: #320 reported (rablk=1: renderer A small-block chains taken, walked ~0 on di3scene/dcscene, host digests identical); 3 patches outside Files and Vita3K picture pairs owed (screen was locked). Applying after batch 98 merges
+- 2026-12-15T23:55Z vita 7+8: batch 98 PASS . Merged a50d5867, closed #420, baseline = batch-98
