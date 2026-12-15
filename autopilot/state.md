@@ -40,7 +40,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "feat/363-print-natfarkey-s-counters-in-the-vita",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-363",
       "started_at": "2026-12-15T12:02:00Z",
-      "last_commit_at": null,
+      "last_commit_at": "2026-12-15T12:15:00Z",
       "files": [
         "host/vita/main.c",
         "host/null/main.c"
@@ -1122,3 +1122,4 @@ continue.
 - 2026-12-15T11:50Z vita 7+8: #402 gate PASS; waits for batch 95
 - 2026-12-15T12:00Z vita 7+8: #412 gate PASS; waits for batch 95 with #402
 - 2026-12-15T12:03Z vita 7+8: dispatched #363 (Vita natfar line); batch 94 at di3skip, all rc=0 so far (di passes: screen unlocked)
+- 2026-12-15T12:17Z vita 7+8: #363 reported (b36f746f, Vita natfarkey line); gate running. Batch 94: 8 routes rc=0 incl. di
