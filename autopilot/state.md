@@ -33,7 +33,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/vita/keys/keys_natmap.c"
       ],
-      "agent": "ae08acf65d9d867a8"
+      "agent": "ae08acf65d9d867a8",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1093,3 +1094,4 @@ continue.
 - 2026-12-14T23:15Z vita 7+8: #399 done (natmapc5 has #362's ST divergence; fix natmapc5back is opt-in, default off: on, it sends 4,624 of 4,631 C5 batches back), gating; owner decision filed #411. #410 done (shot_hold protocol; CAPTURE grabs byte-identical, no watcher), relink.game comment added (Files widened), gating. Filed #412 (empty decomp/out breaks fresh worktree setup)
 - 2026-12-14T23:40Z vita 7+8: #399 and #410 gate PASS into batch/92, testing
 - 2026-12-14T23:47Z vita 7+8: dispatched #405 (PPP CLUT memo by source) and #398 (natmap doc comment, plus natmapc5=2); batch 92 building
+- 2026-12-15T00:40Z vita 7+8: #398 gate PASS (waits for batch 93); batch 92 routes running (6/10 rc=0 so far); #405 working
