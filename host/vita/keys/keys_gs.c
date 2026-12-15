@@ -1579,13 +1579,14 @@ void kh1_keys_gs_log_window(int part) {
                  kh1_pipes_rpsrc, r[0], r[1], r[2], r[4], r[3]);
             { /* #415 (clutmm=, pipes.c kh1_pipes_mm_n) */
                 extern int kh1_pipes_clutmm;
-                extern u32 kh1_pipes_mm_n[9];
-                static u32 m0[9];
-                u32 m[9];
-                for (i = 0; i < 9; i++) m[i] = kh1_pipes_mm_n[i] - m0[i], m0[i] = kh1_pipes_mm_n[i];
+                extern u32 kh1_pipes_mm_n[10];
+                static u32 m0[10];
+                u32 m[10];
+                for (i = 0; i < 10; i++) m[i] = kh1_pipes_mm_n[i] - m0[i], m0[i] = kh1_pipes_mm_n[i];
                 vlog("kh1-vita: clutmm=%d: %u CLUT loads answered by a kept slot, %u no entry, %u slot not held, %u no "
-                     "source key; %u answers kept; check: %u compared, %u differ; no entry: %u another key kept, %u of "
-                     "them by generation\n", kh1_pipes_clutmm, m[0], m[1], m[2], m[6], m[5], m[3], m[4], m[7], m[8]);
+                     "source key; %u answers kept; check: %u compared, %u differ (%u ids); %u taken across a new "
+                     "conversion, %u no entry with another key kept\n", kh1_pipes_clutmm, m[0], m[1], m[2], m[6], m[5],
+                     m[3], m[4], m[9], m[8], m[7]);
             }
             for (k = 1; kh1_pipes_lkop && k < 4; k++) {
                 for (i = 0; i < 12; i++) w[i] = kh1_pipes_lk_rw[k][i] - w0[k][i], w0[k][i] = kh1_pipes_lk_rw[k][i];
