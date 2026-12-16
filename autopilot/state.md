@@ -26,23 +26,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a8a174b8517b46805"
     },
     {
-      "issue": 424,
-      "branch": "perf/424-texture-and-palette-ops-resolved-by-source",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-424",
-      "started_at": "2026-12-16T20:14:56Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/pipes.c",
-        "host/port/palcache.c",
-        "host/include/platform/palcache.h",
-        "host/null/gsmem.c",
-        "host/null/gsqueue.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "done"
-    },
-    {
       "issue": 431,
       "branch": "perf/431-gumfast-default-24",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-431",
@@ -748,8 +731,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 104,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-104.log",
+    "started_at": "2026-12-16T22:42:13Z"
+  },
+  "batch": {
+    "n": 104,
+    "lane": 7,
+    "branch": "batch/104",
+    "base": "6f5eec42a0e4515e746b2144d78e80c2361720db",
+    "issues": [
+      424
+    ],
+    "merges": [
+      "074de03827b8927afd4cd2c789d89c1598df8df8"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1195,3 +1197,4 @@ continue.
 - 2026-12-16T22:00Z vita 7+8: owner's play log on 0.8.303 fetched (runtime/hw-0.8.303/play-2158, read-only): DI cutscenes in rooms 7 and 8 at 13-19 pics/s, GPU-chip bound (~50 ms/frame waits, few draws); filed #434. Two 'stalled' lines at frame 11649 are a suspend (no vblank). 4 MiB loose texture failed twice (CDRAM fragmented)
 - 2026-12-16T22:03Z vita 7+8: #424 attempt 2 done (srcop=1: w_ppp CLUT loads by key on the recq consumer; tt/dj 0 to gsmem, check 0 differ, pictures 7/7); gate started. Dispatched #431 (gumfast default 24)
 - 2026-12-16T22:15Z vita 7+8: owner: "no need for a save based route, just create some issues from the log and work through them". #434 rescoped (Vita3K goto= repro + opt-in per-pass GPU timing line; no save route). Filed from the 0.8.303 play log: #435 (CDRAM fragmentation, p1), #436 (DI room 5 game thread), #437 (DI room 8 core 1 / GS worker), #438 (world 2 room 5 GPU thread). Queue for free slots: #434, then #435 (both vitagl.c/keys_gpu.c), #436 and #438 (docs-only) beside them, #437 after #434 (main.c) and #436 (same doc)
+- 2026-12-16T22:42Z vita 7+8: #424 gate PASS; batch 104 (#424) testing
