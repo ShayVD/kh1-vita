@@ -44,6 +44,7 @@ extern u32 kh1_dma_bo_n[8];          /* dmawalk.c bowe: headers / programs owed,
 extern u32 kh1_dma_bs_n[2];          /* dmawalk.c natbsend / bowe: B header / program sends handed over */
 extern u32 kh1_dma_ra_n[8];          /* dmawalk.c raset: taken, dropped, paid, ...; [5] natp1call's END blocks native */
 extern u32 kh1_dma_nmc_n[5];         /* dmawalk.c natmapcall: [0] map chains taken at their send */
+extern u32 kh1_dma_rs_n[8];          /* dmawalk.c rasmall.h: [0] renderer A's programs alone taken at their send */
 extern u32 kh1_dma_gc_n[10];         /* dmawalk.c gumcall: [1] recorded, [2] not recordable (both walked) */
 extern u32 kh1_dma_blk_n;            /* dmawalk.c: the GS worker's GIF blocks (w_block, w_block_ref, w_ppp) */
 extern u32 kh1_ppp_ref_batches, kh1_ppp_ref_busy; /* host/port/ppp.c: PPP batches put by reference / copied */
@@ -129,10 +130,11 @@ static u32 vu0_translated(void) {
 
 /* VIF1 sends taken at their send without the walk: renderer B's header / program owed (bowe) or handed over
  * (natbsend; bcall's are among them), renderer A's set-ups (raset), the shadows' END blocks (natp1call), the map's
- * chains (natmapcall).  kh1_dma_ch_sends[1] counts every send that reached kh1_dma_walk or bcall */
+ * chains (natmapcall), renderer A's programs alone (rasmall; counted as walked before #320).  kh1_dma_ch_sends[1]
+ * counts every send that reached kh1_dma_walk or bcall */
 static u32 v1_native(void) {
     return kh1_dma_bo_n[0] + kh1_dma_bo_n[1] + kh1_dma_bs_n[0] + kh1_dma_bs_n[1] + kh1_dma_ra_n[0] + kh1_dma_ra_n[5] +
-           kh1_dma_nmc_n[0];
+           kh1_dma_nmc_n[0] + kh1_dma_rs_n[0];
 }
 
 static u32 total(int c) {
