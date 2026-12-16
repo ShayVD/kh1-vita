@@ -11,18 +11,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 408,
-      "branch": "test/408-dive-pads-take-the-chest-door-and-log",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-408",
-      "started_at": "2026-12-16T04:50:00Z",
+      "issue": 423,
+      "branch": "perf/423-gs-memory-a-send-side-block-map-on-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-423",
+      "started_at": "2026-12-16T08:05:00Z",
       "last_commit_at": null,
       "files": [
-        "tests/host/pads/dive.txt",
-        "tests/host/pads/dive_en.txt",
-        "tests/host/pads/fight_en.txt"
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/emulation-map.md"
       ],
-      "agent": "a7375f9766f342e90",
-      "nudged_at": "2026-12-16T06:45:00Z"
+      "agent": "aa8e7a5664819c9ed"
+    },
+    {
+      "issue": 425,
+      "branch": "fix/425-di3scene-frame-3601-draws-broken-and",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-425",
+      "started_at": "2026-12-16T11:15:00Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/pads/"
+      ],
+      "agent": "a593cd8e6019bd051"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -765,10 +776,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-100",
-        "commit": "a9477163daa689f64887cb784ad3aeead8be8f32"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-101",
+        "commit": "662aee75bd2fff98a09686c7547edf1c7a652bdc"
       },
-      "last_good": "a9477163daa689f64887cb784ad3aeead8be8f32"
+      "last_good": "662aee75bd2fff98a09686c7547edf1c7a652bdc"
     }
   },
   "lanes": [
@@ -1114,3 +1125,11 @@ continue.
 - 2026-12-16T07:45Z vita 7+8: batch 100 judged (di = screen-lock crash; nothing worse). Merged a9477163, closed #419, baseline = batch-100. Owed: #419 and #320 picture pairs, di recheck
 - 2026-12-16T07:50Z vita 7+8: dispatched #326 attempt 3 (deps #405/#406/#415/#419 landed)
 - 2026-12-16T08:00Z vita 7+8: #326 attempt 3 (not counted) blocked: w_ppp keys all sourced, but recording needs the worker's texcache/palette/recorder queue. Filed #423 (send-side block map) and #424 (ops resolved by source key on the GPU thread); #326 depends on both, Files + gsqueue.c
+- 2026-12-16T08:05Z vita 7+8: dispatched #423 (send-side block map)
+- 2026-12-16T10:00Z vita 7+8: #408 reported (chest/door verified: room 5 at 28,123 as trictx=0; logs owed, runs timed out under load); gate running
+- 2026-12-16T10:25Z vita 7+8: #408 gate PASS; batch 101 (#408) testing (screen unlocked)
+- 2026-12-16T10:30Z vita 7+8: screen unlocked; helper taking the owed picture pairs (#320 rablk, #419 texkept) on a9477163.vpk, queued behind batch 101
+- 2026-12-16T11:00Z vita 7+8: owed pictures taken: #419 7/7 identical, #320 9/10 (di3scene 3601 differs run to run regardless of rablk). Filed #425 for that frame
+- 2026-12-16T11:15Z vita 7+8: dispatched #425 (di3scene 3601 broken frame) while the screen is unlocked
+- 2026-12-16T12:00Z vita 7+8: batch 101 judged (all routes rc=0; tt noise counters within spread). Merged 662aee75, closed #408, baseline = batch-101
+- 2026-12-16T12:25Z vita 7+8: tick; #423 in final Vita3K runs, #425 testing renderer switches; #425 files fixed; load ~30, #421 held
