@@ -202,8 +202,8 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
  * the map kept; 2: check mode, the map's each change also carried by the load op (two words more) into a mirror the
  * worker writes in the queue's order, and gsmem.c compares it, block by block, with the worker's identities at each
  * w_ppp texture lookup (kh1_gsmem_smc, the `smap=` line).  kh1_gs_smap_n: [0] uploads mapped, [1] of them bound, [2]
- * blocks written, [3] the map's time on the game thread (us; 1 upload in 8 timed, x8), [4] bound uploads the map
- * already held (SmOwn: nothing written) */
+ * blocks written, [3] the map's time on the game thread (us; 1 upload in 8 timed, x8), [4] uploads from a kept
+ * copy the map already held (SmOwn: the same generation's write still in every block it reached; nothing written) */
 int kh1_gs_smap = 0; /* (the check differs where the GIF path's bound uploads meet PPP's slots: the doc) */
 extern int kh1_gsmem_texkept;
 u32 kh1_gsmem_trust_sample(const void *src, u32 bytes);
@@ -216,9 +216,9 @@ u32 kh1_gs_smap_n[6]; /* ([5]: smap=2, repeats left unwritten whose blocks did n
 /* a kept copy's blocks in the game thread's map: the generation they were written with, how many of them still hold
  * that write (each later write over one takes it away), how many it wrote.  A repeat of the same generation that still
  * holds every block it wrote changes nothing, and is not written again */
-typedef struct { u32 gen, n, tot; } SmOwn;
-static SmOwn *sm_wo[16384]; /* (sm_g's) each block's writer, and the generation it wrote */
-static u32 sm_wg[16384];
+typedef struct { u32 gen, kind, ep, n, tot; } SmOwn; /* (ep: its write's own number, sm_ep's) */
+static SmOwn *sm_wo[16384]; /* (sm_g's) each block's writer, and the number of the write */
+static u32 sm_wg[16384], sm_ep;
 typedef struct {
     u8 k[16384]; /* 0 never written, 1 an identity (a, c, d, xy), 2 none */
     u32 a[16384], c[16384], d[16384], xy[16384];
@@ -235,17 +235,18 @@ void kh1_gs_smap_reset(void) {
     }
     if (sm_w) memset(sm_w, 0, sizeof *sm_w);
 }
-/* block b written in sm_g: by o (a kept copy's generation gen) or by none */
-static void sm_own(u32 b, SmOwn *o, u32 gen) {
+/* block b written in sm_g: by o (a kept copy's write) or by none */
+static void sm_own(u32 b, SmOwn *o) {
     SmOwn *p = sm_wo[b];
-    if (p && p->gen == sm_wg[b] && p->n) p->n--;
+    if (p && p->ep == sm_wg[b] && p->n) p->n--;
     sm_wo[b] = o;
-    sm_wg[b] = gen;
+    sm_wg[b] = o ? o->ep : 0;
     if (o) o->n++;
 }
 /* an upload (a: BITBLTBUF's upper word, TRXPOS, TRXREG as load_image takes them, a[5] its bytes) into m: kind 1 bound
  * (identity words ia, the size / PSM / row length word from a, id), 2 stored; the blocks written.  In sm_g each block's
  * writer is kept (o: the kept copy's, generation gen; 0 none) */
+static u16 *sm_rec; /* (smap=2's compare of a repeat left unwritten: the blocks a scratch write reaches) */
 static u32 sm_apply(SMap *m, const u32 *a, u32 kind, u32 ia, u32 id, SmOwn *o, u32 gen) {
     u32 psm = a[0] >> 24 & 63, bp = a[0] & 0x3FFF, bw = a[0] >> 16 & 63;
     u32 x0 = a[2] & 2047, y0 = a[2] >> 16 & 2047, w = a[3] & 0xFFF, h = a[4] & 0xFFF;
@@ -253,7 +254,7 @@ static u32 sm_apply(SMap *m, const u32 *a, u32 kind, u32 ia, u32 id, SmOwn *o, u
     int own = m == &sm_g;
     m->ver++;
     if (!w || !h) return 0;
-    if (o && o->gen != gen) o->gen = gen, o->n = 0;
+    if (o) o->gen = gen, o->kind = kind, o->ep = ++sm_ep ? sm_ep : ++sm_ep, o->n = 0; /* (a write of its own) */
     if (kind == 1) { /* (whole blocks: kh1_gsmem_src_bindable said so) */
         c = a[5] ^ psm << 24 ^ w << 8;
         for (y = 0; y < h; y += bht)
@@ -265,7 +266,8 @@ static u32 sm_apply(SMap *m, const u32 *a, u32 kind, u32 ia, u32 id, SmOwn *o, u
                 m->c[b] = c;
                 m->d[b] = id;
                 m->xy[b] = x | y << 16;
-                if (own) sm_own(b, o, gen);
+                if (own) sm_own(b, o);
+                if (sm_rec) sm_rec[n] = (u16)b;
                 n++;
             }
         if (o) o->tot = n;
@@ -276,9 +278,11 @@ static u32 sm_apply(SMap *m, const u32 *a, u32 kind, u32 ia, u32 id, SmOwn *o, u
             b = kh1_gsmem_blk_at(psm, bp, bw, x, y);
             if (b > 16383) continue;
             m->k[b] = 2;
-            if (own) sm_own(b, 0, 0);
+            if (own) sm_own(b, o);
+            if (sm_rec && n < 16384) sm_rec[n] = (u16)b;
             n++;
         }
+    if (o) o->tot = n;
     return n;
 }
 /* 1 when the worker binds the upload a from a copy (own: never overwritten, the tag its generation), else 2 */
@@ -293,25 +297,27 @@ static void sm_send(const u32 *a, u32 kind, u32 ia, u32 id, SmOwn *o, u32 gen) {
     u32 t0 = kh1_vu1_clock && !(++smp & 7) ? kh1_vu1_clock() : 0;
     kh1_gs_smap_n[0]++;
     kh1_gs_smap_n[1] += kind == 1;
-    if (kind == 1 && o && o->gen == gen && o->tot && o->n == o->tot) { /* (its blocks still hold it: unchanged) */
+    if (o && o->gen == gen && o->kind == kind && o->tot && o->n == o->tot) { /* (its blocks still hold it: unchanged) */
         kh1_gs_smap_n[4]++;
         if (kh1_gs_smap == 2) { /* (check mode: written into a scratch map and compared) */
             static SMap *t;
-            u32 psm = a[0] >> 24 & 63, bp = a[0] & 0x3FFF, bw = a[0] >> 16 & 63, wh = kh1_gsmem_blk_wh(psm), x, y, b, bad = 0;
+            static u16 l[16384];
+            u32 j, n, b, bad = 0;
             if (!t && (t = (SMap *)malloc(sizeof *t))) memset(t, 0, sizeof *t);
             if (t) {
-                (void)sm_apply(t, a, 1, ia, id, 0, 0);
-                for (y = 0; y < (a[4] & 0xFFF) && !bad; y += wh >> 16)
-                    for (x = 0; x < (a[3] & 0xFFF) && !bad; x += wh & 0xFFFF) {
-                        b = kh1_gsmem_blk_at(psm, bp, bw, (a[2] & 2047) + x, (a[2] >> 16 & 2047) + y);
-                        bad = b < 16384 && (sm_g.k[b] != 1 || sm_g.a[b] != t->a[b] || sm_g.c[b] != t->c[b] ||
-                                            sm_g.d[b] != t->d[b] || sm_g.xy[b] != t->xy[b]);
-                    }
+                sm_rec = l;
+                n = sm_apply(t, a, kind, ia, id, 0, 0);
+                sm_rec = 0;
+                for (j = 0; j < n && j < 16384 && !bad; j++) {
+                    b = l[j];
+                    bad = sm_g.k[b] != t->k[b] || (t->k[b] == 1 && (sm_g.a[b] != t->a[b] || sm_g.c[b] != t->c[b] ||
+                                                                     sm_g.d[b] != t->d[b] || sm_g.xy[b] != t->xy[b]));
+                }
                 kh1_gs_smap_n[5] += bad;
             }
         }
     } else
-        kh1_gs_smap_n[2] += sm_apply(&sm_g, a, kind, ia, id, kind == 1 ? o : 0, kind == 1 ? gen : 0);
+        kh1_gs_smap_n[2] += sm_apply(&sm_g, a, kind, ia, id, o, gen);
     if (t0) kh1_gs_smap_n[3] += (kh1_vu1_clock() - t0) * 8;
 }
 /* (smap=2) the mirror, in the GS queue's order: the load op's a (w_load_big's: the copy's address in a[9]) */
