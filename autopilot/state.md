@@ -31,8 +31,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-12-16T20:14:56Z",
       "last_commit_at": null,
       "files": [
-        "host/port/texcache.c",
-        "host/vita/vitagl.c",
+        "host/null/pipes.c",
+        "host/port/palcache.c",
+        "host/include/platform/palcache.h",
         "host/null/gsmem.c",
         "host/null/gsqueue.c",
         "host/vita/keys/keys_gs.c",
@@ -717,7 +718,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "attempts": {
     "197": 1,
     "327": 1,
-    "425": 2
+    "425": 2,
+    "424": 1
   },
   "blocked": [
     260
@@ -1171,3 +1173,4 @@ continue.
 - 2026-12-16T19:41Z vita 7+8: hardware session 0.8.301 done, 27/27 rc=0 (runtime/hw-0.8.301/RESULTS.md). gsworker=2 worse on all routes: closed #330 (no console gain). gumfast=24 +0.94 pics/s on the flight: filed #431 (default 24). #411: natmapc5=2 ties, owner "on by default if its better" -> on (exact ST), after #428 (natmap.c). clutmm, natgsdirect, rablk, texkept: no console cost, kept on. hardware_pending cleared
 - 2026-12-16T20:13Z vita 7+8: batch 103 clean pass (all routes rc=0, perf PASS). Merged 08aa3eff, closed #426, baseline = batch-103
 - 2026-12-16T20:15Z vita 7+8: dispatched #424 (source-keyed texture/palette ops, step 4). #431 (gumfast default 24) next when a slot frees
+- 2026-12-16T20:26Z vita 7+8: #424 attempt 1 stopped for Files (answers are made in pipes.c's recording ops); planned step 4 in emulation-map.md. #424 narrowed to 4a (palette; Files + pipes.c, palcache.c/.h), filed #432 (4b texture) and #433 (lkop CLUT columns); #326 depends on #432 too. #424 attempt 2 resumed on its branch
