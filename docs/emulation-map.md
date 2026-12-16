@@ -573,7 +573,8 @@ the map's cost is #427's work, and `smap` stays 0 by default.
 
 #### Step 4's plan: ops that carry keys, the caches on the consumer (#424, 2026-12-16)
 
-A plan only; nothing in the code changed. #424 stopped here because the work is in files outside its list (below).
+The plan, written in #424's first attempt (the line numbers are from before step 4a). Step 4a, the palette half, is
+done (next section); the texture half is #432.
 
 **Where the answers are made and used today.** Everything that answers a texture or a palette is in `pipes.c`, on the
 GS worker: `tex_lookup` calls `kh1_texcache_get` (`pipes.c:1094`); `on_clut_do` (`:700-930`) runs the memos
@@ -634,6 +635,74 @@ by key), `host/vita/keys/keys_gs.c`, and the host's `KH1_HOST_*` variables (`pip
 generations), `host/null/gsimage.c` (`w_big_drop` on the recording queue), `host/null/gsqueue.c` (a release op), and
 `keys_gs.c`. #424's list has neither `pipes.c` nor `palcache.c` nor `gsimage.c`, and every answer above is made in
 `pipes.c`.
+
+#### Step 4a: the palette ops by source key (#424, 2026-12-16)
+
+**`srcop=1`** (the default; `pipes.c` `so_take`, `r_kclut`, host `KH1_HOST_SRCOP`; config keys `srcop=` and `srcopn=`
+and the `srcop=` line in `host/vita/keys/keys_gs.c`). It changes how `w_ppp`'s CLUT loads are answered. It applies to
+a load with a source key (`kh1_gsmem_clut_srckey`: `clutsrc`'s or `cluthash`'s) whose CLUT pages no draw has marked.
+For such a load, the GS worker no longer reads the palette cache or the CLUT buffer.
+
+- **The worker keeps keys.** A table of 512 keys, direct-mapped, holds the source key, how the load reads the buffer
+  (CPSM, 8 or 4 bits, CSA) and TEXA as `kh1_gsmem_clut` masks it. A key's index is its *kid*.
+- **The op.** The load puts an `r_kclut` op with TEX0 and the kid. The first time a kid names its key, the op also
+  carries the palette, from `kh1_gsmem_clut_keyed`. That converts the entries the load's key found (`clut_k`'s `v`,
+  read the way the CLUT buffer gives them back: an 8-bit load's swizzle, a 4-bit load's CSA), and no CLUT buffer read.
+- **The consumer owns a palette cache.** The recording queue's consumer has its own cache (`kpal`), using the last
+  `srcopn=` slots (96 by default) of the GPU's 256 palette slots. The worker's cache keeps the first 160
+  (`kh1_palcache_range`). The consumer keeps each kid's palette and slot, and binds it (`kh1_cmd_clut`).
+- **Fills reach the hook.** A fill's words go into the consumer's copy for that frame (three frames deep), which
+  `kh1_pipes_frame_pal` hands to the frame's hook (`so_rd`: `w_submit`, `w_hook` and the hooks run in place).
+- **The memos are keyed by kid.** The worker's memos for these loads (`rp_same`, `clutmm`, `palcycle`, `clutskip`) do
+  not run. The same kid again, still bound, with the same TEX0 and in the same frame, puts nothing.
+- **Lookups need no palette check.** A lookup that reads the bound kid's palette (the same CPSM, size, CSA and TEXA)
+  skips the palette check. In a new frame it puts the kid again as a palette op, so the consumer's cache marks the
+  slot used.
+
+Everything else goes as before: other ops' loads, loads with no key, drawn CLUT pages, and lookups that read the
+buffer another way.
+
+`srcop=0` is the old path. `srcop=2` is the check mode: the old path runs, every such load is also keyed, and the
+consumer compares the kid's kept palette with the palette the old path bound (`differ`). The worker compares the keyed
+conversion with that palette too (`conversions differ`).
+
+Measured in Vita3K (`lkop=2 gsprov=1 snd=0`, a `make vpk` of this branch, #406's routes, whole runs;
+`runtime/autopilot/runs/issue-424-2/v3k-{tt,dj}-s{0,1}-shot`, totals by `sum.py`). w_ppp's CLUT loads:
+
+| route | srcop | loads | memo | by source key | to `gsmem.c` | copied (`kh1_gsmem_clut`) | lookups' palette by buffer read |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| tt | 0 | 218,440 | 211,031 | 0 | 7,409 | 1,625 | 1,737 of 10,731 |
+| tt | 1 | 218,483 | 0 | 218,483 | 0 | 0 | 0 of 10,774 |
+| dj | 0 | 52,412 | 49,091 | 0 | 3,321 | 384 | 0 of 8,844 |
+| dj | 1 | 53,424 | 0 | 53,424 | 0 | 0 | 0 of 8,937 |
+
+With `srcop=1`:
+
+- tt: 16,827 ops put and 201,656 loads left out (the bound kid); 856 palettes sent; 446 kids taken over by another key.
+  The consumer filled 27 palettes.
+- dj: 6,531 put, 46,893 left out, 150 sent, 40 filled.
+- No load lacked a source key or had drawn CLUT pages, and neither palette cache was ever full.
+- No lookup needed a new frame's palette op.
+
+The lkop `by source` column counts these loads: until #433 it was always 0.
+
+The check mode (`srcop=2`, `v3k-{tt,dj}-s2`): tt compared 218,461 loads and dj 52,077. In both, 0 kept palettes
+differed and 0 conversions differed, and every such load had a palette bound to compare with.
+
+Fixed-frame window grabs (`CAPTURE=1` with `hold=`, the screen unlocked), `srcop=0` against `1` on the same VPK: tt
+1501 / 3001 / 4501 / 6001 and dj 3001 / 3501 / 4001, 7 of 7 byte-identical.
+
+What stays on the worker:
+
+- **`kh1_gsmem_tex0` still runs each load.** It keeps the CLUT buffer for the loads and lookups the key does not answer.
+  It also finds the key, because `clut_kept` keys the entries.
+- **The kept entries come from `gsmem.c`.** They are in `clut_k`, written by the load on the worker. For #326 (PPP
+  recorded on the game thread), the first sighting's entries would have to come from the source itself (the kept
+  copy's bytes, `clutsrc`). A `cluthash` key reads GS memory's blocks.
+- **The draw-mark test.** `kh1_gsmem_drawn` on the CLUT pages, the same test `clutskip` makes.
+
+`cmdbuf.c`'s atfree reads the worker's cache (`kh1_pipes_palcache_if`), so it finds no palette for the consumer's
+slots and keeps the alpha test for those draws (its conservative answer).
 
 ### 3d. Counters (perfcount) for the emulated work
 
