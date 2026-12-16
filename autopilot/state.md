@@ -11,20 +11,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 419,
-      "branch": "perf/419-gs-memory-keep-a-stored-block-s-binding",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-419",
-      "started_at": "2026-12-16T00:42:00Z",
-      "last_commit_at": "2026-12-16T04:20:00Z",
+      "issue": 408,
+      "branch": "test/408-dive-pads-take-the-chest-door-and-log",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-408",
+      "started_at": "2026-12-16T04:50:00Z",
+      "last_commit_at": null,
       "files": [
-        "host/null/gsmem.c",
-        "host/vita/keys/keys_gs.c",
-        "host/null/main.c",
-        "docs/emulation-map.md",
-        "tests/host/gsfast_test.c"
+        "tests/host/pads/dive.txt",
+        "tests/host/pads/dive_en.txt",
+        "tests/host/pads/fight_en.txt"
       ],
-      "agent": "aa2476a2707dbd0c1",
-      "nudged_at": "2026-12-16T03:20:00Z"
+      "agent": "a7375f9766f342e90"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -697,8 +694,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 100,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-100.log",
+    "started_at": "2026-12-16T04:45:00Z"
+  },
+  "batch": {
+    "n": 100,
+    "lane": 7,
+    "branch": "batch/100",
+    "base": "cf493c0ad761b4c148b66efdbea541887adf63d0",
+    "issues": [
+      419
+    ],
+    "merges": [
+      "38d2ee4ff19160688f0e0b7c247116a7cd9c4ea1"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1110,3 +1126,5 @@ continue.
 - 2026-12-16T03:00Z vita 7+8: batch 99 judged (di = screen-lock crash, tt gsreads +9.2% noise; walked->native move intended). Merged 6ceff1cf, closed #320, baseline = batch-99. Owed: #320 picture pairs, di recheck
 - 2026-12-16T03:20Z vita 7+8: #419 nudged (3 h since its WIP commit, PIDs live). Load 64: next dispatch (#326) waits
 - 2026-12-16T04:25Z vita 7+8: #419 reported (texkept=1: tt w_ppp GS-memory-only 1,603 -> 0, dj 90 -> 0; check mode 0 differ). Files widened to tests/host/gsfast_test.c, coordinator applied its patch (0241e7fa); gate running. Pictures owed (screen locked)
+- 2026-12-16T04:45Z vita 7+8: #419 gate PASS; batch 100 (#419) testing
+- 2026-12-16T04:50Z vita 7+8: dispatched #408 (Dive pads after trictx); batch 100 building. #326 waits for #419 to land
