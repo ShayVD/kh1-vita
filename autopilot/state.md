@@ -15,7 +15,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "test/408-dive-pads-take-the-chest-door-and-log",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-408",
       "started_at": "2026-12-16T04:50:00Z",
-      "last_commit_at": null,
+      "last_commit_at": "2026-12-16T08:40:00Z",
       "files": [
         "tests/host/pads/dive.txt",
         "tests/host/pads/dive_en.txt",
@@ -1129,3 +1129,4 @@ continue.
 - 2026-12-16T07:50Z vita 7+8: dispatched #326 attempt 3 (deps #405/#406/#415/#419 landed)
 - 2026-12-16T08:00Z vita 7+8: #326 attempt 3 (not counted) blocked: w_ppp keys all sourced, but recording needs the worker's texcache/palette/recorder queue. Filed #423 (send-side block map) and #424 (ops resolved by source key on the GPU thread); #326 depends on both, Files + gsqueue.c
 - 2026-12-16T08:05Z vita 7+8: dispatched #423 (send-side block map)
+- 2026-12-16T10:00Z vita 7+8: #408 reported (chest/door verified: room 5 at 28,123 as trictx=0; logs owed, runs timed out under load); gate running
