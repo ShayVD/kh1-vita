@@ -1174,3 +1174,4 @@ continue.
 - 2026-12-16T20:13Z vita 7+8: batch 103 clean pass (all routes rc=0, perf PASS). Merged 08aa3eff, closed #426, baseline = batch-103
 - 2026-12-16T20:15Z vita 7+8: dispatched #424 (source-keyed texture/palette ops, step 4). #431 (gumfast default 24) next when a slot frees
 - 2026-12-16T20:26Z vita 7+8: #424 attempt 1 stopped for Files (answers are made in pipes.c's recording ops); planned step 4 in emulation-map.md. #424 narrowed to 4a (palette; Files + pipes.c, palcache.c/.h), filed #432 (4b texture) and #433 (lkop CLUT columns); #326 depends on #432 too. #424 attempt 2 resumed on its branch
+- 2026-12-16T20:32Z vita 7+8: owner asked to put the latest build on the Vita: installed build/VPK/KH-Vita-0.8.303.vpk (= $ARTS/vita/08aa3eff.vpk, develop with batch 103, VPK SHA-1 d43f0a81) via hw_run --put-eboot; eboot SHA-1 01ee1c06 read back identical
