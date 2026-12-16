@@ -23,6 +23,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a7375f9766f342e90",
       "nudged_at": "2026-12-16T06:45:00Z"
+    },
+    {
+      "issue": 423,
+      "branch": "perf/423-gs-memory-a-send-side-block-map-on-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-423",
+      "started_at": "2026-12-16T08:05:00Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "aa8e7a5664819c9ed"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1114,3 +1128,4 @@ continue.
 - 2026-12-16T07:45Z vita 7+8: batch 100 judged (di = screen-lock crash; nothing worse). Merged a9477163, closed #419, baseline = batch-100. Owed: #419 and #320 picture pairs, di recheck
 - 2026-12-16T07:50Z vita 7+8: dispatched #326 attempt 3 (deps #405/#406/#415/#419 landed)
 - 2026-12-16T08:00Z vita 7+8: #326 attempt 3 (not counted) blocked: w_ppp keys all sourced, but recording needs the worker's texcache/palette/recorder queue. Filed #423 (send-side block map) and #424 (ops resolved by source key on the GPU thread); #326 depends on both, Files + gsqueue.c
+- 2026-12-16T08:05Z vita 7+8: dispatched #423 (send-side block map)
