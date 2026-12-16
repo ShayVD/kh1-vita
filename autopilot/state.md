@@ -9,7 +9,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 425,
+      "branch": "fix/425-di3scene-frame-3601-draws-broken-and",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-425",
+      "started_at": "2026-12-16T14:00:12Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsqueue.c",
+        "host/null/gsqueue.h",
+        "host/null/pipes.c",
+        "host/null/main.c",
+        "tests/host/gsqueue_test.c",
+        "tests/host/pads/"
+      ],
+      "agent": "abcc784ba269791f3"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -1130,3 +1147,4 @@ continue.
 - 2026-12-16T13:06Z vita 7+8: #423 reported (smap=0 default; check 24 tt / 1 dj w_ppp lookups differ from a GIF-path writer). Gating. Filed #426 (dmawalk.c writer in the map) and #427 (map cost); #424 now depends on #426. Dispatch held: gate running, load ~33
 - 2026-12-16T13:28Z vita 7+8: #423 gate PASS; batch 102 (#423) testing
 - 2026-12-16T13:40Z vita 7+8: #425 attempt 1 reported, no code: only recq=0 fixes the paopu-tree shot (5/5); host reproduces recq=1 vs 0. Files widened to the recording queue; attempt 2 held (batch 102 building, load ~48). Worktree kept
+- 2026-12-16T14:00Z vita 7+8: batch 102 build done, routes running; dispatched #425 attempt 2 (recq=1 cause, host A/B first), load ~27
