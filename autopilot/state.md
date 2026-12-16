@@ -260,6 +260,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "result": "10/10 rc=0; dc hangar skip route (#391 pppffwdchk) no crash, ppp heap peak 88 KiB of 1024; #345 snapsize gain (tt event 4486-4950: 29.3 pics/s worst 25.4 vs 22.8 worst 7.5 with snapsize=0); #317 #318 #321 no console gain (within 0.1 pics/s; A/B timings differ by a few frames)",
       "owner": "vita is on, you install and test everything (2026-12-14)",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-1e666b2e"
+    },
+    {
+      "target": "vita",
+      "date": "2026-12-16",
+      "vpk": "0.8.301 (develop 8953c867, batches 88-102)",
+      "sha1": "f5a5008a",
+      "eboot_sha1": "28126fb8; the Vita's own put back after every run, read back identical",
+      "commit": "8953c867",
+      "fps": {
+        "tt-first-district-event": 37.5,
+        "dj-fight": 43.8,
+        "di3-day-end-cutscene": 37.0,
+        "dc2skip": 42.2,
+        "gummi-flight": 37.1
+      },
+      "result": "27/27 rc=0; gsworker=2 worse everywhere (-0.9..-2.9, #330 not met); gumfast=24 +0.94 pics/s and -30 ms game on the flight (default to 24); natmapc5=2 ties (owner: on if better; on for exact ST); clutmm, natgsdirect, rablk, texkept no console cost",
+      "owner": "the vita is free for you to test these now / run these too",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.301"
     }
   ],
   "perf_candidates": [
@@ -695,12 +713,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": {
-    "target": "vita",
-    "since": "2026-12-16T16:26:23Z",
-    "commit": "c646dc9212dd5e8afd2ef908d24c2e0d9ec60c84",
-    "step": "run"
-  },
+  "hardware_pending": null,
   "job": {
     "kind": "batch",
     "issue": 103,
@@ -1158,3 +1171,4 @@ continue.
 - 2026-12-16T16:46Z vita 7+8: #426 done (smap=2 0 differ on tt and dj), gating. Vita session 0.8.301 running; main make deps exit 0 (vitaGL lib now 2ccca7bd), main make vpk 0.8.302 building so build/work matches
 - 2026-12-16T17:44Z vita 7+8: main make vpk RELEASE=0.8.302 exit 0 (develop, cce50c4b); its report's vitaGL library 2ccca7bd = third_party/vitaGL/libvitaGL.a, so relinks against MAIN's build match again (owner: "yes fix that")
 - 2026-12-16T18:37Z vita 7+8: #426 gate PASS; batch 103 (#426) testing
+- 2026-12-16T19:41Z vita 7+8: hardware session 0.8.301 done, 27/27 rc=0 (runtime/hw-0.8.301/RESULTS.md). gsworker=2 worse on all routes: closed #330 (no console gain). gumfast=24 +0.94 pics/s on the flight: filed #431 (default 24). #411: natmapc5=2 ties, owner "on by default if its better" -> on (exact ST), after #428 (natmap.c). clutmm, natgsdirect, rablk, texkept: no console cost, kept on. hardware_pending cleared
