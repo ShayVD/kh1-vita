@@ -11,22 +11,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 320,
-      "branch": "feat/320-take-the-rare-vif1-senders-at-their-call",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-320",
-      "started_at": "2026-12-15T16:05:00Z",
-      "last_commit_at": "2026-12-16T00:20:00Z",
+      "issue": 419,
+      "branch": "perf/419-gs-memory-keep-a-stored-block-s-binding",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-419",
+      "started_at": "2026-12-16T00:42:00Z",
+      "last_commit_at": null,
       "files": [
-        "host/null/dmawalk.c",
-        "host/port/vu1_draw_rest.h",
-        "host/ovr/",
-        "docs/dma-vif-native.md",
-        "host/vita/keys/keys_dma.c",
-        "host/vita/perfcount.c",
-        "tests/port_selftest.sh"
+        "host/null/gsmem.c",
+        "host/vita/keys/keys_gs.c",
+        "host/null/main.c",
+        "docs/emulation-map.md"
       ],
-      "agent": "a05595775e2e76012",
-      "nudged_at": "2026-12-15T18:15:00Z"
+      "agent": "aa2476a2707dbd0c1"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -699,8 +695,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 99,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-99.log",
+    "started_at": "2026-12-16T00:40:00Z"
+  },
+  "batch": {
+    "n": 99,
+    "lane": 7,
+    "branch": "batch/99",
+    "base": "905253a728e946216028064887420b9b840de68c",
+    "issues": [
+      320
+    ],
+    "merges": [
+      "73c457e49328681336f86fc7b8a21a8588ee4b02"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1107,3 +1122,5 @@ continue.
 - 2026-12-15T23:55Z vita 7+8: batch 98 PASS . Merged a50d5867, closed #420, baseline = batch-98
 - 2026-12-16T00:00Z vita 7+8: batch 98 merged (#420 closed). #320 Files widened (keys_dma.c, perfcount.c, port_selftest.sh); worker asked to merge develop, commit its patches, make test; picture pairs wait for an unlocked screen (locked now)
 - 2026-12-16T00:25Z vita 7+8: #320 follow-up done (develop merged, patches committed, make test PASS; pictures owed, screen locked); gate running. Filed #421 (Gummi's last walked VIF1 sends)
+- 2026-12-16T00:40Z vita 7+8: #320 gate PASS; batch 99 (#320) testing (screen locked: di judged as environment; Vita3K picture pairs owed)
+- 2026-12-16T00:45Z vita 7+8: dispatched #419 (gsmem stored-block key); batch 99 building
