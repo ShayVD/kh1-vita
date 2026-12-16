@@ -698,27 +698,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 102,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-102.log",
-    "started_at": "2026-12-16T13:28:00Z"
-  },
-  "batch": {
-    "n": 102,
-    "lane": 7,
-    "branch": "batch/102",
-    "base": "4afe9b32d8e7a1945c85d9e926cc57ca8dd029b8",
-    "issues": [
-      423
-    ],
-    "merges": [
-      "9c7573550aea5756290b438f65a519b0bb11c8c1"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -787,10 +768,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-101",
-        "commit": "662aee75bd2fff98a09686c7547edf1c7a652bdc"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-102",
+        "commit": "8953c867c9a24a336212b44efa292fc2deb4daad"
       },
-      "last_good": "662aee75bd2fff98a09686c7547edf1c7a652bdc"
+      "last_good": "8953c867c9a24a336212b44efa292fc2deb4daad"
     }
   },
   "lanes": [
@@ -1148,3 +1129,4 @@ continue.
 - 2026-12-16T13:28Z vita 7+8: #423 gate PASS; batch 102 (#423) testing
 - 2026-12-16T13:40Z vita 7+8: #425 attempt 1 reported, no code: only recq=0 fixes the paopu-tree shot (5/5); host reproduces recq=1 vs 0. Files widened to the recording queue; attempt 2 held (batch 102 building, load ~48). Worktree kept
 - 2026-12-16T14:00Z vita 7+8: batch 102 build done, routes running; dispatched #425 attempt 2 (recq=1 cause, host A/B first), load ~27
+- 2026-12-16T15:13Z vita 7+8: batch 102 clean pass (all routes rc=0, perf PASS). Merged 8953c867, closed #423, baseline = batch-102
