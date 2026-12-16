@@ -242,6 +242,7 @@ static u8 same_pool[SAME_POOL] __attribute__((aligned(16))); /* session 147: eac
 static u32 same_used;
 static const u32 *trx_addrs(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h);
 
+void kh1_gs_smap_reset(void) __attribute__((weak)); /* #423 (gsimage.c smap) */
 void kh1_gsmem_reset(void) {
     u32 i;
     memset(vm, 0, sizeof vm);
@@ -257,6 +258,7 @@ void kh1_gsmem_reset(void) {
     wst_now++; /* (never started again: a stamp from before the reset is not given twice) */
     for (i = 0; i < 16384; i++) blk_wst[i] = wst_now;
     tk_zero = wst_now; /* (#419, texkept: every block is a never written one again) */
+    if (kh1_gs_smap_reset) kh1_gs_smap_reset(); /* (#423: and so in gsimage.c's block maps) */
     memset(lz_s, 0, sizeof lz_s); /* 2026-11-07: no kept block waits to be copied into the cleared memory */
     lz_n = 0;
     kh1_gsmem_src_reset(); /* 2026-11-10: nor a source-bound one */
@@ -2180,8 +2182,9 @@ static int tk_ok(u32 b) {
     if (tk[b].a && tk[b].w == blk_wst[b]) return 1;
     return blk_wst[b] == tk_zero ? 2 : 0;
 }
-/* block b's identity words (a waiting block's from its binding, else tk_ok's), 0 when it has none */
-static int tk_words(u32 b, u32 *a, u32 *c, u32 *d, u32 *xy) {
+/* block b's identity words, read only: 1 a waiting block's (its binding's), 2 a stored one's kept identity, 3 a never
+ * written one's (tk_ok's), 0 none */
+static int tk_peek(u32 b, u32 *a, u32 *c, u32 *d, u32 *xy) {
     if (sb_of[b]) {
         u32 k = sb_of[b] - 1u;
         if (sbd[k].chk) return 0;
@@ -2193,12 +2196,16 @@ static int tk_words(u32 b, u32 *a, u32 *c, u32 *d, u32 *xy) {
     }
     if (!kh1_gsmem_texkept) return 0;
     switch (tk_ok(b)) {
-    case 1: *a = tk[b].a; *c = tk[b].c; *d = tk[b].d; *xy = sb_xy[b]; break;
-    case 2: *a = 0; *c = TK_ZC; *d = TK_ZD; *xy = 0; break;
+    case 1: *a = tk[b].a; *c = tk[b].c; *d = tk[b].d; *xy = sb_xy[b]; return 2;
+    case 2: *a = 0; *c = TK_ZC; *d = TK_ZD; *xy = 0; return 3;
     default: return 0;
     }
-    tk_used = 1;
-    return 1;
+}
+/* block b's identity words (a waiting block's from its binding, else tk_ok's), 0 when it has none */
+static int tk_words(u32 b, u32 *a, u32 *c, u32 *d, u32 *xy) {
+    int r = tk_peek(b, a, c, d, xy);
+    if (r > 1) tk_used = 1;
+    return r != 0;
 }
 /* block b stops waiting in its binding without being stored (kb_apply, srchash): 0 for a check mode binding's */
 static int sb_leave(u32 b) {
@@ -2609,10 +2616,106 @@ static void tk_check(u32 lo, u32 hi, const u32 *key) {
     tkc[e].h[1] = h1;
     tkc[e].ok = 1;
 }
+/* #423 (docs/emulation-map.md "The send-side block map"; gsimage.c smap): what the game thread's block map needs of
+ * the GS memory model, read only and the same on either thread (a rule or an address, no state the worker writes but
+ * band_ok, which it sets once).  kh1_gsmem_blk_at: the block (0-16383) of pixel (x, y) of a buffer (~0 for a
+ * format the model does not lay out); kh1_gsmem_blk_wh: a block's width | height << 16 in psm's pixels;
+ * kh1_gsmem_src_bindable: 1 when an upload of that rectangle and size from a kept copy is bound to it
+ * (kh1_gsmem_image_src's sb_ok and kb_ok, by their rules, not their state) */
+u32 kh1_gsmem_blk_at(u32 psm, u32 bp, u32 bw, u32 x, u32 y) {
+    u32 a = kh1_gsmem_addr(psm, bp, bw, x, y);
+    return a == ~0u ? ~0u : blk_of(psm, a); /* (~0: a format the model does not lay out) */
+}
+u32 kh1_gsmem_blk_wh(u32 psm) { return blk_w(psm) | blk_h(psm) << 16; }
+int kh1_gsmem_src_bindable(u32 psm, u32 x0, u32 y0, u32 w, u32 h, u32 bytes) {
+    u32 lg = kb_lg(psm), bw = blk_w(psm), bh = blk_h(psm), n = w * h;
+    if (kh1_gsmem_texsrc != 1 || !kh1_gsmem_texblk || !fast_on || band_ok <= 0 || !lg || !w || !h || n > AT_POOL) return 0;
+    if (psm == KH1_PSMT4 && (!t4_ok || !kh1_gsmem_t4band)) return 0;
+    if (x0 % bw || y0 % bh || w % bw || h % bh || x0 + w > 2048 || y0 + h > 2048) return 0;
+    return bytes == (lg == 6 ? n * 4 : lg == 8 ? n : n / 2);
+}
+/* #423 (smap=2, the check mode): at each w_ppp texture lookup (kh1_dma_opk 2) the identity of every block the texture
+ * reads, as the worker has it (tk_peek: a waiting block's binding, a stored block's kept identity, a never written
+ * block's constant), compared with the game thread's block map as it was when the w_ppp op was sent (gsimage.c's
+ * mirror, written by the load ops in the GS queue's order).  kh1_gsmem_smc: [0] lookups checked (one TEX0 once while
+ * nothing moved: the texture cache's and lkop's asks of one lookup are one), [1] both keyed it the same, [2] both
+ * keyed it, some block otherwise (differ), [3] the map keyed it and the worker did not (differ), [4] the worker keyed
+ * it and the map did not (missed), [5] neither, [6] as [3] with a draw mark on one of its pages (a target, which only
+ * the worker sees), [7] blocks compared, [8] of them differing.  kh1_gsmem_smc_last: the last differing lookup's TEX0
+ * lo, its first differing block, the worker's kind (0 none, 1 waiting, 2 kept, 3 never written), the map's (0 none,
+ * 1 an identity, 3 never written), the worker's and the map's address word */
+extern int kh1_gs_smap __attribute__((weak));
+int kh1_gs_smap_words(u32 b, u32 *a, u32 *c, u32 *d, u32 *xy) __attribute__((weak));
+u32 kh1_gs_smap_ver(void) __attribute__((weak));
+extern u32 kh1_dma_opk __attribute__((weak));
+u32 kh1_gsmem_smc[9], kh1_gsmem_smc_last[6];
+static u16 smc_bl[16384];
+static void smap_check(u32 lo, u32 hi) {
+    static u32 l_lo, l_hi, l_seq, l_marks, l_ver, l_ok;
+    u32 psm = lo >> 20 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, j, b, v = kh1_gs_smap_ver();
+    u32 wa, wc, wd, wxy, ma, mc, md, mxy, wkeyed = 1, mkeyed = 1, bad = 0, drawn = 0, fb = 0, fw = 0, fm = 0, fwa = 0, fma = 0;
+    const u16 *bl;
+    if (l_ok && l_lo == lo && l_hi == (hi & 3) && l_seq == seq && l_marks == marks && l_ver == v) return;
+    l_ok = 1;
+    l_lo = lo;
+    l_hi = hi & 3;
+    l_seq = seq;
+    l_marks = marks;
+    l_ver = v;
+    if (tw > 10 || th > 10 || (psm != KH1_PSMCT32 && psm != KH1_PSMT8 && psm != KH1_PSMT4)) return;
+    bl = tex_blocks(lo, hi, &n);
+    if (!n) return;
+    if (!bl) { /* (over TB_MAX blocks: the cells in the texture's order, as sb_tex_view walks them) */
+        u32 tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, x, y;
+        u32 bwid = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 ? 16 : 8, bhgt = psm == KH1_PSMCT32 ? 8 : 16;
+        for (n = y = 0; y < 1u << th; y += bhgt)
+            for (x = 0; x < 1u << tw && n < 16384; x += bwid) smc_bl[n++] = (u16)blk_of(psm, kh1_gsmem_addr(psm, tbp, tbw, x, y));
+        bl = smc_bl;
+    }
+    kh1_gsmem_smc[0]++;
+    for (j = 0; j < n; j++) {
+        int wk, mk;
+        b = bl[j];
+        wk = tk_peek(b, &wa, &wc, &wd, &wxy);
+        mk = kh1_gs_smap_words(b, &ma, &mc, &md, &mxy);
+        if (mk == 3) ma = 0, mc = TK_ZC, md = TK_ZD, mxy = 0;
+        if (!wk) wkeyed = 0;
+        if (!mk) mkeyed = 0;
+        if (page_drawn[b >> 5 & 511]) drawn = 1;
+        kh1_gsmem_smc[7]++;
+        if ((!wk) != (!mk) || (wk && (wa != ma || wc != mc || wd != md || wxy != mxy))) {
+            if (!bad) fb = b, fw = (u32)wk, fm = (u32)mk, fwa = wk ? wa : 0, fma = mk ? ma : 0;
+            bad++;
+        }
+    }
+    kh1_gsmem_smc[8] += bad;
+    if (wkeyed && mkeyed) kh1_gsmem_smc[bad ? 2 : 1]++;
+    else if (mkeyed) kh1_gsmem_smc[drawn ? 6 : 3]++;
+    else if (wkeyed) kh1_gsmem_smc[4]++;
+    else kh1_gsmem_smc[5]++;
+    if (bad && mkeyed && (wkeyed || !drawn)) {
+        kh1_gsmem_smc_last[0] = lo;
+        kh1_gsmem_smc_last[1] = fb;
+        kh1_gsmem_smc_last[2] = fw;
+        kh1_gsmem_smc_last[3] = fm;
+        kh1_gsmem_smc_last[4] = fwa;
+        kh1_gsmem_smc_last[5] = fma;
+#if defined(KH1_HOST)
+        if (kh1_gsmem_smc[2] + kh1_gsmem_smc[3] <= 8)
+            printf("kh1-host: smap check: TEX0 %08x %08x: block %u worker kind %u (%08x), map kind %u (%08x)\n", lo, hi, fb,
+                   fw, fwa, fm, fma);
+#endif
+    }
+}
+
 /* texcache.h's KH1TexSrc: TEX0 (lo, hi)'s source key (address, size, sample) when a binding is the texture; a view's
  * key also takes the binding's rectangle (the same source bound elsewhere lays its bytes out otherwise) */
 int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key) {
-    int view, i = sb_tex(lo, hi, &view);
+    int view, i;
+    if (&kh1_gs_smap && kh1_gs_smap == 2 && kh1_gsmem_texkept && kh1_gs_smap_words && kh1_gs_smap_ver && &kh1_dma_opk &&
+        kh1_dma_opk == 2)
+        smap_check(lo, hi); /* #423 */
+    i = sb_tex(lo, hi, &view);
     if (i == -2) { /* stage 4 finish: over several bindings */
         key[0] = sb_mkey[0];
         key[1] = sb_mkey[1];
