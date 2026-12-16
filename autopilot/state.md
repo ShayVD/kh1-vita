@@ -20,7 +20,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/dmawalk.c",
         "host/port/vu1_draw_rest.h",
         "host/ovr/",
-        "docs/dma-vif-native.md"
+        "docs/dma-vif-native.md",
+        "host/vita/keys/keys_dma.c",
+        "host/vita/perfcount.c",
+        "tests/port_selftest.sh"
       ],
       "agent": "a05595775e2e76012",
       "nudged_at": "2026-12-15T18:15:00Z"
@@ -1102,3 +1105,4 @@ continue.
 - 2026-12-15T21:25Z vita 7+8: batch 98 (#420) testing; #320 told to commit and justify keys_dma.c, perfcount.c, port_selftest.sh
 - 2026-12-15T23:05Z vita 7+8: #320 reported (rablk=1: renderer A small-block chains taken, walked ~0 on di3scene/dcscene, host digests identical); 3 patches outside Files and Vita3K picture pairs owed (screen was locked). Applying after batch 98 merges
 - 2026-12-15T23:55Z vita 7+8: batch 98 PASS . Merged a50d5867, closed #420, baseline = batch-98
+- 2026-12-16T00:00Z vita 7+8: batch 98 merged (#420 closed). #320 Files widened (keys_dma.c, perfcount.c, port_selftest.sh); worker asked to merge develop, commit its patches, make test; picture pairs wait for an unlocked screen (locked now)
