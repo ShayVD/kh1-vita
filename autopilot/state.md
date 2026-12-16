@@ -40,7 +40,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gs.c",
         "docs/emulation-map.md"
       ],
-      "agent": "a4b0da653f6a19464"
+      "agent": "done"
+    },
+    {
+      "issue": 431,
+      "branch": "perf/431-gumfast-default-24",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-431",
+      "started_at": "2026-12-16T22:03:43Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "docs/gummi-flight-profile.md"
+      ],
+      "agent": "a0f58f01571d222aa"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1179,3 +1193,4 @@ continue.
 - 2026-12-16T20:32Z vita 7+8: owner asked to put the latest build on the Vita: installed build/VPK/KH-Vita-0.8.303.vpk (= $ARTS/vita/08aa3eff.vpk, develop with batch 103, VPK SHA-1 d43f0a81) via hw_run --put-eboot; eboot SHA-1 01ee1c06 read back identical
 - 2026-12-16T20:38Z vita 7+8: #428 attempt 1: room not at fault; P0's map-form payload (natmapsc=1, KH1_NAT_MAP_PROG) lost on the recording side, natmapsc=0 draws it right. Files widened (cmdbuf.c, shadergen.c, natdraw.c); attempt 2 resumed on its branch
 - 2026-12-16T22:00Z vita 7+8: owner's play log on 0.8.303 fetched (runtime/hw-0.8.303/play-2158, read-only): DI cutscenes in rooms 7 and 8 at 13-19 pics/s, GPU-chip bound (~50 ms/frame waits, few draws); filed #434. Two 'stalled' lines at frame 11649 are a suspend (no vblank). 4 MiB loose texture failed twice (CDRAM fragmented)
+- 2026-12-16T22:03Z vita 7+8: #424 attempt 2 done (srcop=1: w_ppp CLUT loads by key on the recq consumer; tt/dj 0 to gsmem, check 0 differ, pictures 7/7); gate started. Dispatched #431 (gumfast default 24)
