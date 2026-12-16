@@ -31,8 +31,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-12-16T11:15:00Z",
       "last_commit_at": null,
       "files": [
-        "tests/host/pads/",
-        "the"
+        "tests/host/pads/"
       ],
       "agent": "a593cd8e6019bd051"
     }
@@ -1133,3 +1132,4 @@ continue.
 - 2026-12-16T11:00Z vita 7+8: owed pictures taken: #419 7/7 identical, #320 9/10 (di3scene 3601 differs run to run regardless of rablk). Filed #425 for that frame
 - 2026-12-16T11:15Z vita 7+8: dispatched #425 (di3scene 3601 broken frame) while the screen is unlocked
 - 2026-12-16T12:00Z vita 7+8: batch 101 judged (all routes rc=0; tt noise counters within spread). Merged 662aee75, closed #408, baseline = batch-101
+- 2026-12-16T12:25Z vita 7+8: tick; #423 in final Vita3K runs, #425 testing renderer switches; #425 files fixed; load ~30, #421 held
