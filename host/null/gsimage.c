@@ -196,14 +196,15 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
  * rectangle) and keeps it until another upload reaches the block, as the worker's #419 identity is kept when the block
  * is stored from the copy and nothing stored over it since (texkept).  A block an upload stores (not bound: the ring's
  * small loads, a rectangle of part blocks, a copy not own) has none; a block no upload has reached since the reset is
- * never written (one constant).  What the map cannot see: the GIF path's own uploads and copies (dmawalk.c's gifref and
- * image packets) and the draws, all the worker's; the check mode counts where those meet PPP's lookups.  It is kept
+ * never written (one constant).  #426: the GIF path's own uploads and copies are noted by dmawalk.c at their send
+ * (kh1_gs_smap_gif); what the map cannot see is the draws (the worker's) and the writers dmawalk.c names; the check
+ * mode counts where those meet PPP's lookups.  It is kept
  * only with texkept on (the worker's kept state is what it mirrors).  0, the default: no map (the sends as before); 1:
  * the map kept; 2: check mode, the map's each change also carried by the load op (two words more) into a mirror the
  * worker writes in the queue's order, and gsmem.c compares it, block by block, with the worker's identities at each
  * w_ppp texture lookup (kh1_gsmem_smc, the `smap=` line).  kh1_gs_smap_n: [0] uploads mapped, [1] of them bound, [2]
  * blocks written, [3] the map's time on the game thread (us; 1 upload in 8 timed, x8) */
-int kh1_gs_smap = 0; /* (the check differs where the GIF path's bound uploads meet PPP's slots: the doc) */
+int kh1_gs_smap = 0; /* (#426: dmawalk.c notes the GIF path's uploads too, kh1_gs_smap_gif) */
 extern int kh1_gsmem_texkept;
 u32 kh1_gsmem_trust_sample(const void *src, u32 bytes);
 u32 kh1_gsmem_blk_at(u32 psm, u32 bp, u32 bw, u32 x, u32 y);
@@ -277,6 +278,32 @@ static void sm_mirror(const u32 *a, u32 kind, u32 id) {
         memset(sm_w, 0, sizeof *sm_w); /* (every block never written, as the worker's before its first op) */
     }
     (void)sm_apply(sm_w, a, kind, kind == 1 ? a[9] : 0, id);
+}
+/* #426: dmawalk.c's notes of the GIF path's IMAGE packets and copies (n: BITBLTBUF's upper word, TRXPOS's upper word,
+ * TRXREG, the bytes, the kind (1 bound, 2 stored), the bound words' address and sample): the game thread's map at the
+ * send (kh1_gs_smap_gif), and (smap=2) cnt of them, two qwords each, into the mirror by its op on the worker
+ * (kh1_gs_smap_gif_w) */
+static void sm_gif_a(const u32 *n, u32 *a) {
+    a[0] = n[0];
+    a[1] = 0;
+    a[2] = n[1];
+    a[3] = n[2];
+    a[4] = n[3];
+    a[5] = n[4];
+}
+void kh1_gs_smap_gif(const u32 *n) {
+    u32 a[6];
+    if (!SM_ON) return;
+    sm_gif_a(n, a);
+    sm_send(a, n[5], n[6], n[7]);
+}
+void kh1_gs_smap_gif_w(const u32 *d, u32 cnt) {
+    u32 a[10], i;
+    for (i = 0; i < cnt; i++, d += 8) {
+        sm_gif_a(d, a);
+        a[9] = d[6];
+        sm_mirror(a, d[5], d[7]);
+    }
 }
 /* gsmem.c's check: block b in the mirror (0 none, 1 an identity, 3 never written); the mirror's change count */
 int kh1_gs_smap_words(u32 b, u32 *a, u32 *c, u32 *d, u32 *xy) {

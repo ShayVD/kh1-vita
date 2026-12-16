@@ -535,6 +535,42 @@ them, for a reason not found. The first one seen: a 512 x 192 CT32 large load wh
 without taking away its count. That attempt is not in the branch (its runs: `second/`, `third/`, `final/`; the
 diagnostic: `smapdbg.patch`).
 
+#### The GIF path's uploads in the map (#426, 2026-12-16)
+
+`dmawalk.c` now notes the GIF path's IMAGE packets in the same map at their DMA send, on the game thread, with no new
+switch (they are noted whenever `smap` is on). The game thread's GIF streams carry no register state, so `sm_skim`
+reads each block's A+D writes of BITBLTBUF, TRXPOS, TRXREG and TRXDIR before `skim_block` counts it, and follows the
+transfer the GS model will start. Each IMAGE piece is then noted by `img_piece`'s rule:
+
+- **bound**: the packet whole in one piece, from the game's own words (`w_block_ref`'s gifref blocks, `p2ref`'s
+  PATH2 runs, objtex's uploads), word aligned, the transfer's first pixels, and a rectangle and size that
+  `kh1_gsmem_src_bindable` accepts. The blocks take the identity the worker's binding gives them: the words' address;
+  the size, PSM and row length; their sample (`kh1_gsmem_trust_sample`; the GIF path has no generation tag); the
+  block's place in the rectangle.
+- **stored**: anything else (copied blocks, a packet in pieces, a part-block rectangle). It covers the rows the piece
+  reaches. A local copy (TRXDIR 2) is stored over its destination rectangle.
+
+`gsimage.c` takes the notes (`kh1_gs_smap_gif`). In check mode the notes also go to the worker as an op after the
+data's (`w_smn`, which objtex's guard lets pass), and it writes them into the mirror in the queue's order. A PATH2
+packet's notes go once the packet has ended, because an op between its pieces would end p2join's hold. Objtex's
+uploads are noted at the chain's send. The worker does them later, but before any op that is not a draw, so before
+each `w_ppp`. An upload it drops is covered by a later one's rectangle.
+
+Not seen by the map: PATH1 (the worker's VU1 kicks), natgrid's and natmap's own DIRECT ops, and the walker thread
+(`dmaasync`, off by default). With `dmaasync` on, the GIF notes would be written from the walker.
+
+Measured in Vita3K (`lkop=2 gsprov=1 snd=0 smap=2`, a `make vpk` of #426's branch, the same routes;
+`runtime/autopilot/runs/issue-426-1/v3k-{tt,dj}-s2`, totals by `sum.py`):
+
+| route | w_ppp lookups checked | the same | differ | map only / missed / neither / targets | blocks compared / differ |
+| --- | --- | --- | --- | --- | --- |
+| tt | 9,567 | 9,567 | 0 | 0 / 0 / 0 / 0 | 685,920 / 0 |
+| dj | 2,252 | 2,252 | 0 | 0 / 0 / 0 / 0 | 434,560 / 0 |
+
+The gauge's texture (TEX0 `9d30ba00`) now keys the same on both sides. The map writes more with the GIF path's
+notes: tt 187,690 uploads mapped (173,047 bound), 18.1 M blocks; dj 94,677 (81,244 bound), 12.8 M blocks. Cutting
+the map's cost is #427's work, and `smap` stays 0 by default.
+
 ### 3d. Counters (perfcount) for the emulated work
 
 Phase 7's card asks for `vpk_perfcount` counters of the emulated work first. What `host/vita/perfcount.c:38-41`
