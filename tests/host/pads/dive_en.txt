@@ -430,9 +430,11 @@
 17860 CIRCLE
 17864 -
 18100 - goto -8670 -15430 60
-# 2026-12-16 (#408): the context action is the triangle's since trictx=1 (5d5702da, docs/command-triangle.md);
-# the old UP + CIRCLE now chooses the 4th entry's summons. With trictx=0 put back 18600 UP / 18604 - / 18640 CIRCLE.
-18640 TRIANGLE
+# 2026-12-16 (#408): the field icon's tutorial window still closes with UP + CIRCLE under trictx=1 (the 4th entry now
+# holds the summons); a TRIANGLE here leaves it open. The door's しらべる is the TRIANGLE at 19,240.
+18600 UP
+18604 -
+18640 CIRCLE
 18644 -
 18800 CIRCLE
 18804 -
