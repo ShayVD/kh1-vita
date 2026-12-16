@@ -695,27 +695,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 100,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-100.log",
-    "started_at": "2026-12-16T04:45:00Z"
-  },
-  "batch": {
-    "n": 100,
-    "lane": 7,
-    "branch": "batch/100",
-    "base": "cf493c0ad761b4c148b66efdbea541887adf63d0",
-    "issues": [
-      419
-    ],
-    "merges": [
-      "38d2ee4ff19160688f0e0b7c247116a7cd9c4ea1"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -784,10 +765,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-99",
-        "commit": "6ceff1cf8b1d5e6c31d5cf9bcd81f886bcef0d5a"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-100",
+        "commit": "a9477163daa689f64887cb784ad3aeead8be8f32"
       },
-      "last_good": "6ceff1cf8b1d5e6c31d5cf9bcd81f886bcef0d5a"
+      "last_good": "a9477163daa689f64887cb784ad3aeead8be8f32"
     }
   },
   "lanes": [
@@ -1130,3 +1111,4 @@ continue.
 - 2026-12-16T04:45Z vita 7+8: #419 gate PASS; batch 100 (#419) testing
 - 2026-12-16T04:50Z vita 7+8: dispatched #408 (Dive pads after trictx); batch 100 building. #326 waits for #419 to land
 - 2026-12-16T06:45Z vita 7+8: batch 100 6/10 routes in (di rc=2, screen locked); #408 nudged
+- 2026-12-16T07:45Z vita 7+8: batch 100 judged (di = screen-lock crash; nothing worse). Merged a9477163, closed #419, baseline = batch-100. Owed: #419 and #320 picture pairs, di recheck
