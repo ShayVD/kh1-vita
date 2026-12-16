@@ -11,20 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 408,
-      "branch": "test/408-dive-pads-take-the-chest-door-and-log",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-408",
-      "started_at": "2026-12-16T04:50:00Z",
-      "last_commit_at": "2026-12-16T08:40:00Z",
-      "files": [
-        "tests/host/pads/dive.txt",
-        "tests/host/pads/dive_en.txt",
-        "tests/host/pads/fight_en.txt"
-      ],
-      "agent": "a7375f9766f342e90",
-      "nudged_at": "2026-12-16T06:45:00Z"
-    },
-    {
       "issue": 423,
       "branch": "perf/423-gs-memory-a-send-side-block-map-on-the",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-423",
@@ -709,8 +695,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 101,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-101.log",
+    "started_at": "2026-12-16T10:25:00Z"
+  },
+  "batch": {
+    "n": 101,
+    "lane": 7,
+    "branch": "batch/101",
+    "base": "eac1583b01bd8c862094a8e0bfa73e1c85c385ac",
+    "issues": [
+      408
+    ],
+    "merges": [
+      "1128d4257ee49a381443ea2aa43b0a53af12a745"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1130,3 +1135,4 @@ continue.
 - 2026-12-16T08:00Z vita 7+8: #326 attempt 3 (not counted) blocked: w_ppp keys all sourced, but recording needs the worker's texcache/palette/recorder queue. Filed #423 (send-side block map) and #424 (ops resolved by source key on the GPU thread); #326 depends on both, Files + gsqueue.c
 - 2026-12-16T08:05Z vita 7+8: dispatched #423 (send-side block map)
 - 2026-12-16T10:00Z vita 7+8: #408 reported (chest/door verified: room 5 at 28,123 as trictx=0; logs owed, runs timed out under load); gate running
+- 2026-12-16T10:25Z vita 7+8: #408 gate PASS; batch 101 (#408) testing (screen unlocked)
