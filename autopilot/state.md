@@ -9,7 +9,36 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 408,
+      "branch": "test/408-dive-pads-take-the-chest-door-and-log",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-408",
+      "started_at": "2026-12-16T04:50:00Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/pads/dive.txt",
+        "tests/host/pads/dive_en.txt",
+        "tests/host/pads/fight_en.txt"
+      ],
+      "agent": "a7375f9766f342e90",
+      "nudged_at": "2026-12-16T06:45:00Z"
+    },
+    {
+      "issue": 423,
+      "branch": "perf/423-gs-memory-a-send-side-block-map-on-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-423",
+      "started_at": "2026-12-16T08:05:00Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "aa8e7a5664819c9ed"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -680,27 +709,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 100,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-100.log",
-    "started_at": "2026-12-16T04:45:00Z"
-  },
-  "batch": {
-    "n": 100,
-    "lane": 7,
-    "branch": "batch/100",
-    "base": "cf493c0ad761b4c148b66efdbea541887adf63d0",
-    "issues": [
-      419
-    ],
-    "merges": [
-      "38d2ee4ff19160688f0e0b7c247116a7cd9c4ea1"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -769,10 +779,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-99",
-        "commit": "6ceff1cf8b1d5e6c31d5cf9bcd81f886bcef0d5a"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-100",
+        "commit": "a9477163daa689f64887cb784ad3aeead8be8f32"
       },
-      "last_good": "6ceff1cf8b1d5e6c31d5cf9bcd81f886bcef0d5a"
+      "last_good": "a9477163daa689f64887cb784ad3aeead8be8f32"
     }
   },
   "lanes": [
@@ -1113,3 +1123,9 @@ continue.
 - 2026-12-16T03:20Z vita 7+8: #419 nudged (3 h since its WIP commit, PIDs live). Load 64: next dispatch (#326) waits
 - 2026-12-16T04:25Z vita 7+8: #419 reported (texkept=1: tt w_ppp GS-memory-only 1,603 -> 0, dj 90 -> 0; check mode 0 differ). Files widened to tests/host/gsfast_test.c, coordinator applied its patch (0241e7fa); gate running. Pictures owed (screen locked)
 - 2026-12-16T04:45Z vita 7+8: #419 gate PASS; batch 100 (#419) testing
+- 2026-12-16T04:50Z vita 7+8: dispatched #408 (Dive pads after trictx); batch 100 building. #326 waits for #419 to land
+- 2026-12-16T06:45Z vita 7+8: batch 100 6/10 routes in (di rc=2, screen locked); #408 nudged
+- 2026-12-16T07:45Z vita 7+8: batch 100 judged (di = screen-lock crash; nothing worse). Merged a9477163, closed #419, baseline = batch-100. Owed: #419 and #320 picture pairs, di recheck
+- 2026-12-16T07:50Z vita 7+8: dispatched #326 attempt 3 (deps #405/#406/#415/#419 landed)
+- 2026-12-16T08:00Z vita 7+8: #326 attempt 3 (not counted) blocked: w_ppp keys all sourced, but recording needs the worker's texcache/palette/recorder queue. Filed #423 (send-side block map) and #424 (ops resolved by source key on the GPU thread); #326 depends on both, Files + gsqueue.c
+- 2026-12-16T08:05Z vita 7+8: dispatched #423 (send-side block map)
