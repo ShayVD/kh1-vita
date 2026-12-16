@@ -487,6 +487,54 @@ tt 95,087 compared, 0 differ (that run hit Vita3K's 900 s limit at about 9,000 `
 decodes every such texture). The pictures at fixed frames (`texkept=0` against `1`) are still owed: the Mac's screen
 was locked, so the window grabs would have been transparent.
 
+#### The send-side block map (#423, 2026-12-16)
+
+Step 2 above. **`smap=`** (`gsimage.c`, config key in `keys_gs.c`; 0 the default, 1 the map kept, 2 the check mode)
+keeps a map of the 16,384 GS blocks on the game thread, written at each upload's send (`PlatGsExecLoadImage`), in the
+order the sends are made. A block an upload binds to its kept copy (`load_kept`: the copy is `own`, and the rectangle
+is whole blocks of CT32, T8 or T4 that `kh1_gsmem_image_src` would bind, `kh1_gsmem_src_bindable`) takes the identity
+`sb_tex_multi` takes from a waiting block: the copy's address; its size, PSM and row length; its sample and
+generation; the block's place in the rectangle. It keeps that identity until another upload reaches the block. That is
+#419's kept state: on the worker the block waits in the copy, is stored from it and keeps the identity while
+`blk_wst` stands. A block an upload stores (the ring's small loads, a part-block rectangle, a copy that is not `own`)
+has no identity. A block no upload has reached since the reset is never written (one constant). `gsmem.c` gives the
+map the rules and the addresses (`kh1_gsmem_blk_at`, `kh1_gsmem_blk_wh`, `kh1_gsmem_src_bindable`); the map reads no
+worker state.
+
+The check (`smap=2`): the load ops carry the map's change (two words more) and the worker writes it into a mirror in
+the GS queue's order, so at each `w_ppp` op the mirror is the map as it was when that op was sent. At each `w_ppp`
+texture lookup (`kh1_gsmem_tex_src` with `kh1_dma_opk` 2) `gsmem.c` compares every block the texture reads, the
+worker's identity (`tk_peek`: waiting, kept or never written) against the mirror's. The `smap=` watchdog line counts
+the lookups both key the same, both key otherwise (differ), the map only (differ), the worker only (missed), neither,
+and targets (a draw mark, which only the worker sees).
+
+Measured in Vita3K (`lkop=2 gsprov=1 snd=0 smap=2`, a `make vpk` of this branch, #406's routes;
+`runtime/autopilot/runs/issue-423-1/first/v3k-{tt,dj}-s2`, totals by `sum.py`):
+
+| route | w_ppp lookups checked | the same | differ | map only / missed / neither / targets | blocks compared / differ |
+| --- | --- | --- | --- | --- | --- |
+| tt | 9,567 | 9,543 | 24 | 0 / 0 / 0 / 0 | 685,920 / 384 |
+| dj | 2,216 | 2,215 | 1 | 0 / 0 / 0 / 0 | 429,760 / 16 |
+
+A lookup is checked once while nothing moved: the texture cache's ask and the lkop census's ask of one lookup count
+as one. Every differing lookup is one texture, TEX0 `9d30ba00` (0x3A00, TBW 2, T8 128 x 64), whose blocks from 14864
+wait in a source the map never saw: an address in the game's memory, not a kept copy. That is the GIF path's own
+bound upload (`dmawalk.c` `img_piece` under `w_block_ref`, `kh1_gsmem_image_src` on the game's data), #406's
+`gauge.nostrict.c` `func_00242c08` block. The map has the kept copy's identity there on tt and the never-written one on
+dj. So the map is right wherever `gsimage.c` is the last writer, and wrong where the GIF path's uploads meet PPP's
+slots. Those uploads are sent on the game thread too (the DMA send of the gauge's packet), so noting their IMAGE
+packets in the map at the send is `dmawalk.c`'s work, outside #423's files. Until then `smap` stays 0.
+
+The cost on the game thread (`kh1_gs_smap_n`, one upload in 8 timed): tt 150,811 uploads mapped (136,280 bound),
+14.7 M blocks written, 3.87 s over 95 windows (~41 ms a window); dj 84,155 (70,724 bound), 12.3 M blocks, 4.32 s over
+67 windows (~64 ms a window). That is Vita3K's clock, not the console's, but it is too much: most uploads are the same
+copy over the same rectangle again. Leaving such a repeat unwritten while its blocks still hold its write (a writer
+and a count per kept copy) cut the blocks to 8.1 M / 5.8 M. Its own check (each repeat left unwritten was also
+written into a scratch map and compared) found 81-237 repeats on tt and 28-213 on dj whose blocks no longer held
+them, for a reason not found. The first one seen: a 512 x 192 CT32 large load whose block an upload later stored over
+without taking away its count. That attempt is not in the branch (its runs: `second/`, `third/`, `final/`; the
+diagnostic: `smapdbg.patch`).
+
 ### 3d. Counters (perfcount) for the emulated work
 
 Phase 7's card asks for `vpk_perfcount` counters of the emulated work first. What `host/vita/perfcount.c:38-41`
