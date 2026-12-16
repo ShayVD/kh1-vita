@@ -18,11 +18,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": null,
       "files": [
         "host/port/natmap.c",
-        "host/vita/keys/keys_natmap.c",
-        "tests/host/natmap_room_test.c",
-        "tests/host/natmap_test.c"
+        "host/port/cmdbuf.c",
+        "host/port/shadergen.c",
+        "host/port/natdraw.c",
+        "docs/emulation-map.md"
       ],
       "agent": "a8a174b8517b46805"
+    },
+    {
+      "issue": 424,
+      "branch": "perf/424-texture-and-palette-ops-resolved-by-source",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-424",
+      "started_at": "2026-12-16T20:14:56Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/port/palcache.c",
+        "host/include/platform/palcache.h",
+        "host/null/gsmem.c",
+        "host/null/gsqueue.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a4b0da653f6a19464"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -701,7 +719,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "attempts": {
     "197": 1,
     "327": 1,
-    "425": 2
+    "425": 2,
+    "424": 1,
+    "428": 1
   },
   "blocked": [
     260
@@ -1154,3 +1174,8 @@ continue.
 - 2026-12-16T18:37Z vita 7+8: #426 gate PASS; batch 103 (#426) testing
 - 2026-12-16T19:41Z vita 7+8: hardware session 0.8.301 done, 27/27 rc=0 (runtime/hw-0.8.301/RESULTS.md). gsworker=2 worse on all routes: closed #330 (no console gain). gumfast=24 +0.94 pics/s on the flight: filed #431 (default 24). #411: natmapc5=2 ties, owner "on by default if its better" -> on (exact ST), after #428 (natmap.c). clutmm, natgsdirect, rablk, texkept: no console cost, kept on. hardware_pending cleared
 - 2026-12-16T20:13Z vita 7+8: batch 103 clean pass (all routes rc=0, perf PASS). Merged 08aa3eff, closed #426, baseline = batch-103
+- 2026-12-16T20:15Z vita 7+8: dispatched #424 (source-keyed texture/palette ops, step 4). #431 (gumfast default 24) next when a slot frees
+- 2026-12-16T20:26Z vita 7+8: #424 attempt 1 stopped for Files (answers are made in pipes.c's recording ops); planned step 4 in emulation-map.md. #424 narrowed to 4a (palette; Files + pipes.c, palcache.c/.h), filed #432 (4b texture) and #433 (lkop CLUT columns); #326 depends on #432 too. #424 attempt 2 resumed on its branch
+- 2026-12-16T20:32Z vita 7+8: owner asked to put the latest build on the Vita: installed build/VPK/KH-Vita-0.8.303.vpk (= $ARTS/vita/08aa3eff.vpk, develop with batch 103, VPK SHA-1 d43f0a81) via hw_run --put-eboot; eboot SHA-1 01ee1c06 read back identical
+- 2026-12-16T20:38Z vita 7+8: #428 attempt 1: room not at fault; P0's map-form payload (natmapsc=1, KH1_NAT_MAP_PROG) lost on the recording side, natmapsc=0 draws it right. Files widened (cmdbuf.c, shadergen.c, natdraw.c); attempt 2 resumed on its branch
+- 2026-12-16T22:00Z vita 7+8: owner's play log on 0.8.303 fetched (runtime/hw-0.8.303/play-2158, read-only): DI cutscenes in rooms 7 and 8 at 13-19 pics/s, GPU-chip bound (~50 ms/frame waits, few draws); filed #434. Two 'stalled' lines at frame 11649 are a suspend (no vblank). 4 MiB loose texture failed twice (CDRAM fragmented)
