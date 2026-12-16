@@ -269,6 +269,14 @@
  *                             GS model read; 2 the check mode: done in full too and compared (pipes.c kh1_pipes_clutmm; the
  *                             `clutmm=` line; docs/emulation-map.md "The CLUT memo by source key")
  *       clutmmn=16            #415: clutmm's entries (1 to 64)
+ *       srcop=0               #424: a w_ppp CLUT load is answered on the GS worker as before (memos, clutpeek /
+ *                             kh1_gsmem_clut, the palette cache); 1, the default: a load with a source key and undrawn
+ *                             CLUT pages puts its key (the palette the first time) and the recording queue's consumer
+ *                             converts nothing, keeps the palette by key in a cache of its own and binds it; 2 the check
+ *                             mode: as before, the key's palette compared (pipes.c kh1_pipes_srcop; the `srcop=` line;
+ *                             docs/emulation-map.md "Step 4a")
+ *       srcopn=96             #424: srcop=1's palette slots of its own (16 to 128; the worker's cache keeps the rest
+ *                             of the 256)
  *       grlook=0              2026-11-27: hrstate in w_grec's runs only with no lookup waiting (as 0.0.233); 1, the
  *                             default: also after a lookup that put nothing (the run's texture and palette unchanged)
  *       otkeep=0              2026-11-30: every renderer B bind from the model's file keyed, looked up and its palette
@@ -531,6 +539,8 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "rpsrc") == 0) { extern int kh1_pipes_rpsrc; kh1_pipes_rpsrc = atoi(v); } /* #405 */
     else if (strcmp(line, "clutmm") == 0) { extern int kh1_pipes_clutmm; kh1_pipes_clutmm = atoi(v); } /* #415 */
     else if (strcmp(line, "clutmmn") == 0) { extern int kh1_pipes_clutmmn; kh1_pipes_clutmmn = atoi(v); } /* #415 */
+    else if (strcmp(line, "srcop") == 0) { extern int kh1_pipes_srcop; kh1_pipes_srcop = atoi(v); } /* #424 */
+    else if (strcmp(line, "srcopn") == 0) { extern int kh1_pipes_srcopn; kh1_pipes_srcopn = atoi(v); } /* #424 */
     else if (strcmp(line, "grlook") == 0) { extern int kh1_pipes_grlook; kh1_pipes_grlook = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "palcycle") == 0) { extern int kh1_pipes_palcycle; kh1_pipes_palcycle = atoi(v); } /* 0.0.227 */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
@@ -1626,6 +1636,10 @@ void kh1_keys_gs_log_window(int part) {
                      "source key; %u answers kept; check: %u compared, %u differ (%u ids); %u taken across a new "
                      "conversion, %u no entry with another key kept\n", kh1_pipes_clutmm, m[0], m[1], m[2], m[6], m[5],
                      m[3], m[4], m[9], m[8], m[7]);
+            }
+            { /* #424 (srcop=, pipes.c kh1_pipes_so_n) */
+                extern const char *kh1_pipes_so_line(void);
+                vlog("kh1-vita: %s\n", kh1_pipes_so_line());
             }
             for (k = 1; kh1_pipes_lkop && k < 4; k++) {
                 for (i = 0; i < 12; i++) w[i] = kh1_pipes_lk_rw[k][i] - w0[k][i], w0[k][i] = kh1_pipes_lk_rw[k][i];
