@@ -492,6 +492,8 @@ static u32 *sh_svert, *sh_snv; /* (M4) each stub's vertices in the room's CPU co
 static u32 *sh_sw0, *sh_sw1, *sh_sclwl; /* (C4) each stub's batch words in its cell's stream, and its STCYCL */
 static u32 *sh_sw2, *sh_sw3, *sh_sclwl2; /* (the words after the batch's DIRECT) */
 static u32 nm_gc_vbase = ~0u; /* (gpu_cell's caller: where the cell's vertices start in the room) */
+static u8 *nmd_shadow;
+static int nmd_on;
 static int gpu_cell(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, u32 *nstub, int p23) {
     static KH1GpuVert tv[16384];
     u32 b, j, need = 0;
@@ -522,7 +524,9 @@ static int gpu_cell(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, u3
         va_note(gv, tv, bt->nv); /* (natra-9: atfree's vertex alphas) */
         for (j = 0; j < nc; j++) ix[j] = c->idx[bt->t0[0] + j];
         for (j = 0; j < nd; j++) ix[nc + j] = c->idx[bt->t0[1] + j];
+        if (!nmd_shadow && nmd_on > 0) nmd_shadow = (u8 *)calloc(kh1_natmap_gpu.gpu_bytes + 64, 1);
         memcpy(kh1_natvb_mem + off + bt->nv * 32, ix, (nc + nd) * 2);
+        if (nmd_shadow) memcpy(nmd_shadow + off - sh_gpu_off, kh1_natvb_mem + off, gl);
         if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready(); /* (issue #157: made before the first room's cells) */
         if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + off + bt->nv * 32, ix, (nc + nd) * 2);
         st[0][0] = bt->tag[0];
@@ -675,8 +679,56 @@ static int nm_cell_same(u32 h) {
     kh1_natmap_stats.refused++;
     return 0;
 }
+/* TEMP428 diag */
+int printf(const char *, ...);
+char *getenv(const char *);
+static int nmd_on = -1;
+static u32 nmd_f0, nmd_f1, nmd_lastf = ~0u, nmd_r[6];
+static KH1NatMapStats nmd_prev;
+static int nmd_in(void) {
+    u32 fr;
+    if (nmd_on < 0) {
+        const char *s = getenv("KH1_HOST_NMDIAG");
+        nmd_on = s != 0;
+        if (s) {
+            while (*s >= '0' && *s <= '9') nmd_f0 = nmd_f0 * 10 + (u32)(*s++ - '0');
+            if (*s) s++;
+            while (*s >= '0' && *s <= '9') nmd_f1 = nmd_f1 * 10 + (u32)(*s++ - '0');
+        }
+    }
+    if (!nmd_on || !kh1_host_frame) return 0;
+    fr = (u32)kh1_host_frame();
+    return fr >= nmd_f0 && fr <= nmd_f1;
+}
+static void nmd_chk(u32 fr) {
+    u32 i, nd = 0, first = ~0u, last = 0, used = kh1_natmap_gpu.gpu_used;
+    const u8 *m = kh1_natvb_mem + sh_gpu_off;
+    if (!nmd_shadow || !kh1_natvb_mem) return;
+    for (i = 0; i < used; i++)
+        if (m[i] != nmd_shadow[i]) { nd++; if (first == ~0u) first = i; last = i; }
+    printf("NMD chk f%u: reserve used %u, %u bytes differ from what was laid out (%u .. %u)\n", fr, used, nd, first, last);
+}
+static void nmd_tick(void) {
+    u32 fr;
+    const KH1NatMapStats *a = &kh1_natmap_stats, *b = &nmd_prev;
+    if (!nmd_in()) { nmd_prev = kh1_natmap_stats; return; }
+    fr = (u32)kh1_host_frame();
+    if (fr == nmd_lastf) return;
+    nmd_lastf = fr;
+    nmd_chk(fr);
+    printf("NMD f%u: P0 chains %u drawn %u cells %u native %u walked %u pending %u notready %u keymiss %u scbad %u scsign %u resets %u | "
+           "P2 c%u n%u w%u P3 c%u n%u w%u | why23 nost %u cut %u | ncell %u nstub %u last_seq %u done %u gen %u rooms %u/%u\n",
+           fr, a->chains[0] - b->chains[0], a->drawn - b->drawn, a->cells - b->cells, a->ncells - b->ncells, a->wcells - b->wcells,
+           a->pending - b->pending, a->notready - b->notready, a->keymiss - b->keymiss, a->scbad - b->scbad,
+           a->scsign - b->scsign, a->resets - b->resets, a->c23[0] - b->c23[0], a->n23[0] - b->n23[0], a->w23[0] - b->w23[0],
+           a->c23[1] - b->c23[1], a->n23[1] - b->n23[1], a->w23[1] - b->w23[1], nmd_r[0], nmd_r[1], sh_ncell, sh_nstub,
+           sh_last_seq, kh1_natvb_done, sh_gen, sh_rooms, nm_rooms());
+    nmd_r[0] = nmd_r[1] = 0;
+    nmd_prev = kh1_natmap_stats;
+}
 static void nf_reset(void);
 static void sh_reset(u32 gen) {
+    if (nmd_in()) printf("NMD reset f%u gen %u->%u rooms %u->%u last_seq %u done %u\n", (u32)kh1_host_frame(), sh_gen, gen, sh_rooms, nm_rooms(), sh_last_seq, kh1_natvb_done);
     nm_epoch++;
     /* (the GS worker may still hold DIRECTs of this room by reference, dmawalk.c ng_direct: it is waited for first, as
      * natgrid's reset does) */
@@ -952,6 +1004,7 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
         dr_tw = (u32 *)malloc(SH_STUBS * sizeof *dr_tw);
         if (!dr_list || !dr_order || !dr_sp || !dr_tw) return 0;
     }
+    nmd_tick();
     t0 = sh_clock();
     nm_quiet_take();
     if (nm_stale(gen)) {
@@ -1636,6 +1689,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     if (kh1_natmap < 3 || kind < 1 || kind > 2 || !sh_init()) return 0;
     t0 = sh_clock();
     tp = t0;
+    if (first) nmd_tick();
     if (first) { /* (the chain's first cell: the GS state before it is not this run's) */
         nm_quiet_take();
         kh1_natmap23_flush();
@@ -1675,7 +1729,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         kh1_natmap_ph[4] += (t1 - tp) * 4;
         tp = t1;
     }
-    if (h == ~0u || sh_tab[h].state != 1 || !sh_tab[h].nstub) goto walk;
+    if (h == ~0u || sh_tab[h].state != 1 || !sh_tab[h].nstub) { nmd_r[0]++; goto walk; }
     if (sck && sh_tab[h].sgn) { st->scsign++; goto walk; } /* (#153: its colours under this scale not the shader's) */
     ncut = 0;
     { /* (natra-5, natmapbm: the plane tests' outcome kept by the cell while what they read stands) */
@@ -1719,7 +1773,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
             m23_cut[b] = 1; /* (C4: this batch walked in its place, the others drawn from the room) */
             ncut++;
         }
-        if (b < sh_tab[h].nstub) goto walk;
+        if (b < sh_tab[h].nstub) { nmd_r[1]++; goto walk; }
         res = ncut ? 0 : 3;
         if (!ncut) st->bybatch23++;
         if (tm) kh1_natmap_ph[8] += 4;
@@ -1981,7 +2035,9 @@ static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int 
         }
         for (j = 0; j < nc; j++) ix[j] = c->idx[bt->t0[0] + j];
         for (j = 0; j < nd; j++) ix[nc + j] = c->idx[bt->t0[1] + j];
+        if (!nmd_shadow && nmd_on > 0) nmd_shadow = (u8 *)calloc(kh1_natmap_gpu.gpu_bytes + 64, 1);
         memcpy(kh1_natvb_mem + off + bt->nv * 32, ix, (nc + nd) * 2);
+        if (nmd_shadow) memcpy(nmd_shadow + off - sh_gpu_off, kh1_natvb_mem + off, gl);
         if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready();
         if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + off + bt->nv * 32, ix, (nc + nd) * 2);
         st[0][0] = bt->tag[0];
