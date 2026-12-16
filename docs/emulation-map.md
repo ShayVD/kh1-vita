@@ -462,6 +462,31 @@ It counts a key that comes back with other texels.
 Host tests (`gsfast_test.c` `kept_test`, and `multi_test`'s "not keyed once stored" check under `texkept=0`) are a
 patch outside #419's files: `runtime/autopilot/runs/issue-419-1/texkept-gsfast-test.patch`.
 
+Measured in Vita3K (`lkop=2 gsprov=1`, a `make vpk` of this branch, `texkept=0` against `1` on the same VPK, #406's
+routes; `runtime/autopilot/runs/issue-419-1/v3k-{tt,dj}-k{0,1,2}`, totals of the watchdog's windows by `sum.py`):
+
+| route | op | texkept | lookups | GS memory only | answered by a source key | by GS contents | decoded from GS memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| tt | w_ppp | 0 | 10,770 | 1,603 | 4,940 | 1,122 | 16 |
+| tt | w_ppp | 1 | 10,739 | 0 | 5,489 | 542 | 1 |
+| tt | other ops | 0 | 151,566 | 117,249 | 19,606 | 6,611 | 111 |
+| tt | other ops | 1 | 150,295 | 12,684 | 20,814 | 5,093 | 55 |
+| tt | w_grec | 0 | 91,435 | 54,289 | 1,024 | 5,937 | 88 |
+| tt | w_grec | 1 | 90,536 | 40,940 | 1,536 | 5,146 | 74 |
+| dj | w_ppp | 0 | 8,914 | 90 | 833 | 31 | 13 |
+| dj | w_ppp | 1 | 8,945 | 0 | 883 | 1 | 0 |
+| dj | other ops | 0 | 26,488 | 14,126 | 4,428 | 2,710 | 58 |
+| dj | other ops | 1 | 26,877 | 4,625 | 4,536 | 2,728 | 20 |
+| dj | w_grec | 0 | 137,081 | 89,008 | 1,038 | 13,401 | 35 |
+| dj | w_grec | 1 | 138,505 | 75,912 | 3,390 | 11,289 | 13 |
+
+`w_ppp`'s lookups that only GS memory could key go to 0 on both routes (#406 left tt 1,603, dj 90). The key also
+reaches the other ops: textures over stored or never-written blocks outside PPP's slots. Lookups keyed with a kept or
+never-written block: tt 120,495, dj 26,143. The check mode (`texkept=2`): dj 26,060 keys compared again, 0 differ;
+tt 95,087 compared, 0 differ (that run hit Vita3K's 900 s limit at about 9,000 `w_ppp` lookups, because the check
+decodes every such texture). The pictures at fixed frames (`texkept=0` against `1`) are still owed: the Mac's screen
+was locked, so the window grabs would have been transparent.
+
 ### 3d. Counters (perfcount) for the emulated work
 
 Phase 7's card asks for `vpk_perfcount` counters of the emulated work first. What `host/vita/perfcount.c:38-41`
