@@ -203,7 +203,8 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
  * worker writes in the queue's order, and gsmem.c compares it, block by block, with the worker's identities at each
  * w_ppp texture lookup (kh1_gsmem_smc, the `smap=` line).  kh1_gs_smap_n: [0] uploads mapped, [1] of them bound, [2]
  * blocks written, [3] the map's time on the game thread (us; 1 upload in 8 timed, x8), [4] uploads from a kept
- * copy the map already held (SmOwn: the same generation's write still in every block it reached; nothing written) */
+ * copy, bound, the map already held (SmOwn: the same generation's write still in every block it reached; nothing
+ * written), [5] (smap=2) of those, the ones whose blocks did not all hold it (a scratch write compared) */
 int kh1_gs_smap = 0; /* (the check differs where the GIF path's bound uploads meet PPP's slots: the doc) */
 extern int kh1_gsmem_texkept;
 u32 kh1_gsmem_trust_sample(const void *src, u32 bytes);
@@ -278,11 +279,12 @@ static u32 sm_apply(SMap *m, const u32 *a, u32 kind, u32 ia, u32 id, SmOwn *o, u
             b = kh1_gsmem_blk_at(psm, bp, bw, x, y);
             if (b > 16383) continue;
             m->k[b] = 2;
-            if (own) sm_own(b, o);
+            if (own) sm_own(b, 0);
             if (sm_rec && n < 16384) sm_rec[n] = (u16)b;
             n++;
         }
-    if (o) o->tot = n;
+    if (o) o->tot = 0; /* (a stored upload is written each time: leaving its repeats unwritten was wrong in 28 / 81
+                        * of dj's / tt's 64,000 / 103,000 held uploads in the check, for a reason not found) */
     return n;
 }
 /* 1 when the worker binds the upload a from a copy (own: never overwritten, the tag its generation), else 2 */
