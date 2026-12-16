@@ -1133,3 +1133,4 @@ continue.
 - 2026-12-16T11:15Z vita 7+8: dispatched #425 (di3scene 3601 broken frame) while the screen is unlocked
 - 2026-12-16T12:00Z vita 7+8: batch 101 judged (all routes rc=0; tt noise counters within spread). Merged 662aee75, closed #408, baseline = batch-101
 - 2026-12-16T12:25Z vita 7+8: tick; #423 in final Vita3K runs, #425 testing renderer switches; #425 files fixed; load ~30, #421 held
+- 2026-12-16T13:06Z vita 7+8: #423 reported (smap=0 default; check 24 tt / 1 dj w_ppp lookups differ from a GIF-path writer). Gating. Filed #426 (dmawalk.c writer in the map) and #427 (map cost); #424 now depends on #426. Dispatch held: gate running, load ~33
