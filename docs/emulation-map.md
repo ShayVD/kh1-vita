@@ -440,6 +440,28 @@ source's": `sb_put` would keep the key, and `STORED` / `st32_was` would drop it.
 waiting and partly stored-clean would then have a key. A block never written since boot would need a key of its own
 (the reset's bytes, one constant). The recording thread's block map (step 2 above) would have to carry the same states.
 
+#### Stored blocks keep their binding (#419, 2026-12-16)
+
+**`texkept=1`** (`gsmem.c`, the default; config key in `keys_gs.c`, host `KH1_HOST_TEXKEPT`; 0 off, 2 the check mode)
+does the second half of the plan above. When `sb_put` stores a bound block from its source (and the source was still
+as it was bound), the block keeps that binding's identity: the source's address, size, PSM, row length, sample and
+generation, and its place in the rectangle (`sb_xy`, which only a new binding moves). It also keeps `blk_wst` as it was
+then. Every store that changes a byte moves `blk_wst` (`STORED`, `st32_was`, `sb_bind`), so while it is unchanged the
+block still holds the source's bytes and the identity still names them. A block that no store has reached since the
+reset (`blk_wst` still the reset's) holds zeros and gets one constant identity. A block in a page a draw has marked
+gets neither.
+
+`sb_tex_multi` keys a texture from these identities, word for word as it keys a waiting block. So a texture keeps the
+same key when its blocks go from waiting to stored. Its texels are then read from GS memory, as a view's are. A
+texture whose first block is not waiting now goes to `sb_tex_multi` instead of giving up, and the walk past 128
+blocks (`texbig`) takes such blocks too. `texkept=0` is the walk before. The host has `KH1_HOST_TEXBIG` now for #406's
+`texbig`. Counts: `texkept=` lines (the Vita's watchdog, the host's exit): lookups keyed with a kept or never-written
+block. The check mode (`texkept=2`) decodes each such texture from GS memory and keeps its hash under the key and TEX0.
+It counts a key that comes back with other texels.
+
+Host tests (`gsfast_test.c` `kept_test`, and `multi_test`'s "not keyed once stored" check under `texkept=0`) are a
+patch outside #419's files: `runtime/autopilot/runs/issue-419-1/texkept-gsfast-test.patch`.
+
 ### 3d. Counters (perfcount) for the emulated work
 
 Phase 7's card asks for `vpk_perfcount` counters of the emulated work first. What `host/vita/perfcount.c:38-41`
