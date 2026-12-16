@@ -3184,7 +3184,7 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
     ndg_part(pt, 2);
     return 1;
 }
-/* #402 (host/null/dmawalk.c gumfast bit 32, on by default: gumfast=56; docs/gummi-flight-profile.md "#402"): the
+/* #402 (host/null/dmawalk.c gumfast bit 32: gumfast=56, off by default since #431; docs/gummi-flight-profile.md): the
  * Gummi programs' set-up run (MSCAL 000; P100, P101 and P103 have the same 44 instructions at 000-02b, tr_100 in
  * out/gen/vu1_tr.c) as C, reading its 21 qwords (VU qw 0-0x14) through ndg_vq: from the owed absolute unpacks' EE
  * words (vu1.c nc_go) where they cover them, VU memory's elsewhere.  It loads vf05-08 (qw 8-11) and vf09-12 (qw 0xd-0x10)

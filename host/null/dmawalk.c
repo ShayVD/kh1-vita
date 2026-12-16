@@ -3886,12 +3886,14 @@ u32 kh1_dma_gc_n[10], kh1_dma_gd_n[8];
  * gm_*), so that ndg_skip goes from the batch's key straight to its slots and routine table instead of looking them up;
  * gumfast=8 is the path before it.  64 its check mode: the record's slots and routine verdict compared with the
  * lookups' (kh1_vu1_gm_n).
- * #402 (docs/gummi-flight-profile.md "#341", "#402"): 32 (on by default: gumfast=56) owes the walk's absolute V4-32
- * unpacks while a Gummi program is in micro memory (vu1.c nc_go) and makes the programs' set-up run (MSCAL 000) natively
- * from the owed words (vu1_draw.h ndg_setup), so that of a send's objects' same-start unpacks only the last lands;
- * gumfast=24 is the path before it.  128 its check mode (vu1.c kh1_vu1_go_n: the flushes, the hits and the set-ups
- * compared), 256 with 128 the set-up check's mutant (every compare should differ) */
-int kh1_dma_gumfast = 56;
+ * #402 (docs/gummi-flight-profile.md "#341", "#402"): 32 (gumfast=56; off by default since #431) owes the walk's
+ * absolute V4-32 unpacks while a Gummi program is in micro memory (vu1.c nc_go) and makes the programs' set-up run
+ * (MSCAL 000) natively from the owed words (vu1_draw.h ndg_setup), so that of a send's objects' same-start unpacks only
+ * the last lands; gumfast=24 is the path before it.  128 its check mode (vu1.c kh1_vu1_go_n: the flushes, the hits and
+ * the set-ups compared), 256 with 128 the set-up check's mutant (every compare should differ).
+ * #431 (docs/gummi-flight-profile.md "#431"): the default is gumfast=24 again: on the console (0.8.301) bit 32 cost the
+ * Gummi flight 0.94 pictures/s and 30 ms of game thread a 2 s window; gumfast=56 turns it back on */
+int kh1_dma_gumfast = 24;
 #define GF_N ((u32)kh1_dma_gumfast & 15u)
 u32 kh1_dma_gf_n[5];
 #define GF_FIRST 3u

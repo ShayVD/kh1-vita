@@ -69,8 +69,9 @@ The VU memory feeds (0.8.261, `VIF1 data by code`, 1 in 8 timed):
 
 A held unpack only records a pointer, so the 6e / 78 time is mostly the call and the timing itself. A timed call reads
 the clock (~0.7 µs) and is scaled ×8, so these rows overstate the work. The 6c "at once" words are real unpacks, about
-15 qwords for each batch. Since #402 (`gumfast=56`, the default) these words are owed instead and count as `held`, so
-the 6c "at once" column reads 0 K: see "Reading the Vita's lines with owed unpacks" under #402.
+15 qwords for each batch. With #402 on (`gumfast=56`, the default from #402 to #431) these words are owed instead and
+count as `held`, so the 6c "at once" column reads 0 K: see "Reading the Vita's lines with owed unpacks" under #402.
+Since #431 the default is `gumfast=24` again (see "#431" at the end), and the words are written at once as before.
 
 **Two things stand out on the console.**
 
@@ -632,7 +633,8 @@ the default, and `KH1_HOST_TRICTX=0` stops it in Agrabah (no Run WorldMap to 9,0
 words, and the owed list lives on past it, so the next object's unpacks at the same starts drop the last object's
 unwritten.
 
-**What changed.** gumfast bit 32 (on by default: `gumfast=56`; `gumfast=24` is the path before it):
+**What changed.** gumfast bit 32 (`gumfast=56`, on by default until #431 turned it off; `gumfast=24` is the path
+before it):
 
 - `host/port/vu1.c` `nc_go` (#341's, kept): while a Gummi program (P100 / P101 / P103) is in micro memory, the walk's
   absolute V4-32 unpacks (`0x6C` without FLG, CL == WL, all their words at once) are owed (`nc_lz`) instead of written.
@@ -654,7 +656,7 @@ unwritten.
   compared. The translation's registers are kept, and VU memory and the owed list are put back. Bit 256 with 128
   (`gumfast=440`) is the check's mutant: the native vf30.x is changed by one bit before the compare (kb
   `mutant-on-state-a-later-write-resets`: the compare happens straight after the set-up, before anything rewrites it).
-- `host/null/dmawalk.c`: the default (`kh1_dma_gumfast = 56`) and the host's exit line
+- `host/null/dmawalk.c`: the default (`kh1_dma_gumfast = 56`, back to 24 since #431) and the host's exit line
   `kh1-host: gumfast=N (#402): ...` with the counts below.
 
 **The host gummi route to 9,000.** The ARM build (`build.py --linux-arm`) under qemu-arm in the kh1fast VM, `gummi_vita.txt`
