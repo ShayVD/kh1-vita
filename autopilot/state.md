@@ -21,6 +21,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/cmdbuf.c",
         "host/port/shadergen.c",
         "host/port/natdraw.c",
+        "host/vita/gxm.c",
         "docs/emulation-map.md"
       ],
       "agent": "a8a174b8517b46805"
@@ -718,7 +719,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "327": 1,
     "425": 2,
     "424": 1,
-    "428": 1
+    "428": 2
   },
   "blocked": [
     260
@@ -1198,3 +1199,4 @@ continue.
 - 2026-12-16T22:03Z vita 7+8: #424 attempt 2 done (srcop=1: w_ppp CLUT loads by key on the recq consumer; tt/dj 0 to gsmem, check 0 differ, pictures 7/7); gate started. Dispatched #431 (gumfast default 24)
 - 2026-12-16T22:15Z vita 7+8: owner: "no need for a save based route, just create some issues from the log and work through them". #434 rescoped (Vita3K goto= repro + opt-in per-pass GPU timing line; no save route). Filed from the 0.8.303 play log: #435 (CDRAM fragmentation, p1), #436 (DI room 5 game thread), #437 (DI room 8 core 1 / GS worker), #438 (world 2 room 5 GPU thread). Queue for free slots: #434, then #435 (both vitagl.c/keys_gpu.c), #436 and #438 (docs-only) beside them, #437 after #434 (main.c) and #436 (same doc)
 - 2026-12-16T22:42Z vita 7+8: #424 gate PASS; batch 104 (#424) testing
+- 2026-12-16T23:56Z vita 7+8: #428 attempt 2: cause is the host GPU stand-in gxm.c never loading lit/map vertex variants (host drops map-form and lit draws); Vita unaffected. Patch 104431 -> 31 px. Files widened to gxm.c; attempt 3 commits it and re-checks #425 on the host
