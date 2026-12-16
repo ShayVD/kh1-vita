@@ -11,20 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 426,
-      "branch": "perf/426-gs-memory-note-the-gif-path-s-bound-and",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-426",
-      "started_at": "2026-12-16T15:14:22Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "a749c799bf7a5aaa6"
-    },
-    {
       "issue": 428,
       "branch": "fix/428-natmap-3-the-room-cell-drawing-loses",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-428",
@@ -715,8 +701,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "commit": "c646dc9212dd5e8afd2ef908d24c2e0d9ec60c84",
     "step": "run"
   },
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 103,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-103.log",
+    "started_at": "2026-12-16T18:37:00Z"
+  },
+  "batch": {
+    "n": 103,
+    "lane": 7,
+    "branch": "batch/103",
+    "base": "c1d4874d9e8e3a8cd5f859a7183c07f0102a1e3d",
+    "issues": [
+      426
+    ],
+    "merges": [
+      "f84466cafbe31c966560b84958e1aaed56a130d6"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1152,3 +1157,4 @@ continue.
 - 2026-12-16T16:26Z vita 7+8: owner: "the vita is free for you to test these now", "run these too", "yes fix that" (make deps in main), #411 "on by default if its better". hardware_pending set; session runtime/hw-0.8.301/run.sh (sha1 4285beca) on 0.8.301 = develop 8953c867 (f5a5008a): 27 runs, A/Bs gumfast, clutmm, natgsdirect, natmapc5 (#411), gsworker (#330), rablk, texkept. #373 needs owner saves, not a run
 - 2026-12-16T16:46Z vita 7+8: #426 done (smap=2 0 differ on tt and dj), gating. Vita session 0.8.301 running; main make deps exit 0 (vitaGL lib now 2ccca7bd), main make vpk 0.8.302 building so build/work matches
 - 2026-12-16T17:44Z vita 7+8: main make vpk RELEASE=0.8.302 exit 0 (develop, cce50c4b); its report's vitaGL library 2ccca7bd = third_party/vitaGL/libvitaGL.a, so relinks against MAIN's build match again (owner: "yes fix that")
+- 2026-12-16T18:37Z vita 7+8: #426 gate PASS; batch 103 (#426) testing
