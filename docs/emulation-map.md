@@ -571,6 +571,70 @@ The gauge's texture (TEX0 `9d30ba00`) now keys the same on both sides. The map w
 notes: tt 187,690 uploads mapped (173,047 bound), 18.1 M blocks; dj 94,677 (81,244 bound), 12.8 M blocks. Cutting
 the map's cost is #427's work, and `smap` stays 0 by default.
 
+#### Step 4's plan: ops that carry keys, the caches on the consumer (#424, 2026-12-16)
+
+A plan only; nothing in the code changed. #424 stopped here because the work is in files outside its list (below).
+
+**Where the answers are made and used today.** Everything that answers a texture or a palette is in `pipes.c`, on the
+GS worker: `tex_lookup` calls `kh1_texcache_get` (`pipes.c:1094`); `on_clut_do` (`:700-930`) runs the memos
+(`palcycle`, `rp_same`, `clutmm`), then `clutpeek` or `kh1_gsmem_clut`, then `pal_get` (`:322`, the palette cache);
+the palette half of a lookup (`:1150-1200`) runs `clutpeek` or `pal_of` (`kh1_gsmem_clut`) and `pal_get`. The answers
+(slot numbers, fills) go into the recording queue's ops `r_clut`, `r_palette` and `r_texture` (`pipes.c:249-266`).
+Those ops run on the recording queue's consumer (`gsqueue.c` `q_run` of `recq`: the GPU frame's thread, or
+`kh1_recq_thread`'s thread), where `cmdbuf.c` turns the slots into commands for `vitagl.c`. `vitagl.c` itself looks
+nothing up. So "resolved on the GPU thread" means resolved inside these ops, on the recording queue's consumer. The
+caches (`pipes.c`'s `tex` and `pal`) are then touched only there and by the frame op (`kh1_texcache_frame` /
+`kh1_palcache_frame` at `:4535` and `:5152`, the snap's `fr_tex` at `:5091`).
+
+**What w_ppp still asks of gsmem.c** (#426's runs, `runtime/autopilot/runs/issue-426-1/v3k-{tt,dj}-s2`, whole
+routes, `lkop=2`, every default on):
+
+| route | CLUT loads | memo (rp_same, clutmm) | to `gsmem.c` | of them clutpeek (no copy) | copied (`kh1_gsmem_clut`) | lookups' palette by buffer read |
+| --- | --- | --- | --- | --- | --- | --- |
+| tt | 218,460 | 211,051 | 7,409 | 5,504 | 1,905 | 398 of 10,751 |
+| dj | 53,438 | 49,953 | 3,485 | 2,529 | 956 | 1,256 of 8,938 |
+
+`lkop`'s `by source` and `by hash` columns are 0 on every op. The counters they compare (`kh1_gsmem_clutsrc_n`,
+`kh1_gsmem_cluthash_n`) move in `clut_kept`, inside the load (`kh1_gsmem_tex0`), and that runs before
+`kh1_gsmem_clut_hook` calls `on_clut`. So "GS memory" means "not left out by a memo". None of these loads reads GS
+memory: `clutpeek` and `kh1_gsmem_clut` read the CLUT buffer's state (`clut_ver`, `clut_src`, the kept conversions).
+That state is ordered by the worker's loads, though, and that is what keeps them on the worker. `clutmm` found no
+entry for 14,730 loads on tt (every op) and 16,777 on dj; another key of the same TEX0 was kept for 1,692 and 2,660 of
+them. Most of the rest are first sightings of a key, or keys the 16-entry ring pushed out.
+
+**The design.**
+
+- *4a, the palette half.* A CLUT load with a source key (`kh1_gsmem_clut_srckey`: `clutsrc`'s or `cluthash`'s) puts
+  an `r_clut` op carrying the key: TEX0, TEXA, `k[0..3]`, and on the first sighting of the key the kept entries
+  (`clut_k[i].v`, 16 or 256 words in the op's data). The consumer converts them (`rgba16` with TEXA for CT16; CSA's
+  16 for 4-bit) and keeps the palette slot in an index keyed by (key, how, TEXA) in the palette cache. The worker
+  reads neither `clutpeek` nor `kh1_gsmem_clut` nor `pal`. The worker's memos must then key by the source key instead
+  of the slot or the cache's use count: `rp_same`, `clutmm`, `palcycle`, `clutskip` (`oc_*`) and `clutbound` all read
+  `pal->slot[]` or `pal->use` today. A load with no source key (by its address alone) and the lookups' `pal_of`
+  (an indexed draw with no load before it) keep today's op, with the slot answered on the worker. That needs a fence:
+  the cache is the consumer's now. Or the worker converts the entries and the op carries them (a copy of 64 bytes or
+  1 KiB).
+- *4b, the texture half.* A lookup that `kh1_gsmem_tex_src` keys (one binding, a view, `texmulti` / `texbig`, #419's
+  kept blocks) puts an `r_texture` op with the key and, for a decode, each binding's source pointer and generation.
+  The consumer runs `kh1_texcache_get_key` with a fill that decodes from the source (objtex's `ot_fill` path,
+  `pipes.c:2166`, is the pattern). A kept copy's release (`gsimage.c` `w_big_drop`, put on the GS queue after the
+  ops that read it, `gsimage.c:533`) must move to the recording queue, behind the ops that name it, so the buffer
+  lives until the consumer has decoded. A lookup with no key (a target; GS memory only: on tt with `texkept=1` still
+  12,684 for other ops and 40,940 for `w_grec`, #419) decodes on the worker as today, and the op carries the texels or
+  a fenced slot.
+- *Switches.* `srcop=` (4a) and `srctex=` (4b) in `keys_gs.c`: 1 the default, 0 today's path, 2 the check mode (the
+  worker also answers the old way, and the consumer compares the slot's colours or texels: `differ` must be 0).
+- *Done when* (#424's): `w_ppp`'s loads to `gsmem.c` near 0 (`lkop=2`), 0 differ in check mode, fixed-frame pictures
+  equal against the switch off, on tt and dj in Vita3K.
+
+**Files.** 4a: `host/null/pipes.c` (`on_clut_do`, the lookups' palette half, `r_clut` / `r_palette`, the memos),
+`host/port/palcache.c` and `host/include/platform/palcache.h` (the key index), `host/null/gsmem.c` (the kept entries
+by key), `host/vita/keys/keys_gs.c`, and the host's `KH1_HOST_*` variables (`pipes.c`). 4b: `pipes.c` (`tex_lookup`,
+`r_texture`), `host/port/texcache.c` and `host/include/platform/texcache.h`, `gsmem.c` (the bindings' pointers and
+generations), `host/null/gsimage.c` (`w_big_drop` on the recording queue), `host/null/gsqueue.c` (a release op), and
+`keys_gs.c`. #424's list has neither `pipes.c` nor `palcache.c` nor `gsimage.c`, and every answer above is made in
+`pipes.c`.
+
 ### 3d. Counters (perfcount) for the emulated work
 
 Phase 7's card asks for `vpk_perfcount` counters of the emulated work first. What `host/vita/perfcount.c:38-41`
