@@ -212,7 +212,7 @@ u32 kh1_gsmem_blk_wh(u32 psm);
 int kh1_gsmem_src_bindable(u32 psm, u32 x0, u32 y0, u32 w, u32 h, u32 bytes);
 #define SM_ON (kh1_gs_smap && kh1_gsmem_texkept)
 #define SM_NARGS (kh1_gs_smap == 2 ? 14u : 12u) /* (the load ops' words: two more for the check's mirror) */
-u32 kh1_gs_smap_n[5];
+u32 kh1_gs_smap_n[6]; /* ([5]: smap=2, repeats left unwritten whose blocks did not hold them) */
 /* a kept copy's blocks in the game thread's map: the generation they were written with, how many of them still hold
  * that write (each later write over one takes it away), how many it wrote.  A repeat of the same generation that still
  * holds every block it wrote changes nothing, and is not written again */
@@ -293,9 +293,24 @@ static void sm_send(const u32 *a, u32 kind, u32 ia, u32 id, SmOwn *o, u32 gen) {
     u32 t0 = kh1_vu1_clock && !(++smp & 7) ? kh1_vu1_clock() : 0;
     kh1_gs_smap_n[0]++;
     kh1_gs_smap_n[1] += kind == 1;
-    if (kind == 1 && o && o->gen == gen && o->tot && o->n == o->tot) /* (its blocks still hold it: unchanged) */
+    if (kind == 1 && o && o->gen == gen && o->tot && o->n == o->tot) { /* (its blocks still hold it: unchanged) */
         kh1_gs_smap_n[4]++;
-    else
+        if (kh1_gs_smap == 2) { /* (check mode: written into a scratch map and compared) */
+            static SMap *t;
+            u32 psm = a[0] >> 24 & 63, bp = a[0] & 0x3FFF, bw = a[0] >> 16 & 63, wh = kh1_gsmem_blk_wh(psm), x, y, b, bad = 0;
+            if (!t && (t = (SMap *)malloc(sizeof *t))) memset(t, 0, sizeof *t);
+            if (t) {
+                (void)sm_apply(t, a, 1, ia, id, 0, 0);
+                for (y = 0; y < (a[4] & 0xFFF) && !bad; y += wh >> 16)
+                    for (x = 0; x < (a[3] & 0xFFF) && !bad; x += wh & 0xFFFF) {
+                        b = kh1_gsmem_blk_at(psm, bp, bw, (a[2] & 2047) + x, (a[2] >> 16 & 2047) + y);
+                        bad = b < 16384 && (sm_g.k[b] != 1 || sm_g.a[b] != t->a[b] || sm_g.c[b] != t->c[b] ||
+                                            sm_g.d[b] != t->d[b] || sm_g.xy[b] != t->xy[b]);
+                    }
+                kh1_gs_smap_n[5] += bad;
+            }
+        }
+    } else
         kh1_gs_smap_n[2] += sm_apply(&sm_g, a, kind, ia, id, kind == 1 ? o : 0, kind == 1 ? gen : 0);
     if (t0) kh1_gs_smap_n[3] += (kh1_vu1_clock() - t0) * 8;
 }
