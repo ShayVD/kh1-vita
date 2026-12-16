@@ -25,6 +25,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/pads/"
       ],
       "agent": "abcc784ba269791f3"
+    },
+    {
+      "issue": 426,
+      "branch": "perf/426-gs-memory-note-the-gif-path-s-bound-and",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-426",
+      "started_at": "2026-12-16T15:14:22Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/dmawalk.c",
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a749c799bf7a5aaa6"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1130,3 +1144,4 @@ continue.
 - 2026-12-16T13:40Z vita 7+8: #425 attempt 1 reported, no code: only recq=0 fixes the paopu-tree shot (5/5); host reproduces recq=1 vs 0. Files widened to the recording queue; attempt 2 held (batch 102 building, load ~48). Worktree kept
 - 2026-12-16T14:00Z vita 7+8: batch 102 build done, routes running; dispatched #425 attempt 2 (recq=1 cause, host A/B first), load ~27
 - 2026-12-16T15:13Z vita 7+8: batch 102 clean pass (all routes rc=0, perf PASS). Merged 8953c867, closed #423, baseline = batch-102
+- 2026-12-16T15:14Z vita 7+8: dispatched #426 (GIF-path IMAGE packets in the send-side map), load ~24, disk 21 GiB free
