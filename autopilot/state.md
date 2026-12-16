@@ -695,27 +695,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 99,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-99.log",
-    "started_at": "2026-12-16T00:40:00Z"
-  },
-  "batch": {
-    "n": 99,
-    "lane": 7,
-    "branch": "batch/99",
-    "base": "905253a728e946216028064887420b9b840de68c",
-    "issues": [
-      320
-    ],
-    "merges": [
-      "73c457e49328681336f86fc7b8a21a8588ee4b02"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -784,10 +765,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-98",
-        "commit": "a50d58670c2bccf3a20d46ea9536025cb2703ad9"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-99",
+        "commit": "6ceff1cf8b1d5e6c31d5cf9bcd81f886bcef0d5a"
       },
-      "last_good": "a50d58670c2bccf3a20d46ea9536025cb2703ad9"
+      "last_good": "6ceff1cf8b1d5e6c31d5cf9bcd81f886bcef0d5a"
     }
   },
   "lanes": [
@@ -1124,3 +1105,4 @@ continue.
 - 2026-12-16T00:25Z vita 7+8: #320 follow-up done (develop merged, patches committed, make test PASS; pictures owed, screen locked); gate running. Filed #421 (Gummi's last walked VIF1 sends)
 - 2026-12-16T00:40Z vita 7+8: #320 gate PASS; batch 99 (#320) testing (screen locked: di judged as environment; Vita3K picture pairs owed)
 - 2026-12-16T00:45Z vita 7+8: dispatched #419 (gsmem stored-block key); batch 99 building
+- 2026-12-16T03:00Z vita 7+8: batch 99 judged (di = screen-lock crash, tt gsreads +9.2% noise; walked->native move intended). Merged 6ceff1cf, closed #320, baseline = batch-99. Owed: #320 picture pairs, di recheck
