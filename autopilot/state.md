@@ -11,20 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 423,
-      "branch": "perf/423-gs-memory-a-send-side-block-map-on-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-423",
-      "started_at": "2026-12-16T08:05:00Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "aa8e7a5664819c9ed"
-    },
-    {
       "issue": 425,
       "branch": "fix/425-di3scene-frame-3601-draws-broken-and",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-425",
@@ -706,8 +692,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 102,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-102.log",
+    "started_at": "2026-12-16T13:28:00Z"
+  },
+  "batch": {
+    "n": 102,
+    "lane": 7,
+    "branch": "batch/102",
+    "base": "4afe9b32d8e7a1945c85d9e926cc57ca8dd029b8",
+    "issues": [
+      423
+    ],
+    "merges": [
+      "9c7573550aea5756290b438f65a519b0bb11c8c1"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1134,3 +1139,4 @@ continue.
 - 2026-12-16T12:00Z vita 7+8: batch 101 judged (all routes rc=0; tt noise counters within spread). Merged 662aee75, closed #408, baseline = batch-101
 - 2026-12-16T12:25Z vita 7+8: tick; #423 in final Vita3K runs, #425 testing renderer switches; #425 files fixed; load ~30, #421 held
 - 2026-12-16T13:06Z vita 7+8: #423 reported (smap=0 default; check 24 tt / 1 dj w_ppp lookups differ from a GIF-path writer). Gating. Filed #426 (dmawalk.c writer in the map) and #427 (map cost); #424 now depends on #426. Dispatch held: gate running, load ~33
+- 2026-12-16T13:28Z vita 7+8: #423 gate PASS; batch 102 (#423) testing
