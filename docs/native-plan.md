@@ -5377,3 +5377,32 @@ cache; 7 needs 4-6.
 - **The overlays' programs** (gb.x / wm.x's five Gummi programs) are not in the speed stages: they come with track
   A ("Beyond speed" above) once the Gummi ship runs natively, and follow stage 3's pattern then.
 - **Sound exactness**: steps 1-2 of stage 8 keep the output identical or within an LSB; NGS would not.
+
+#### Item B on 0.4.12 (`recthread=1 reccore=1`, CapUnlocker on, 2026-12-14; `logs/rt/`)
+
+| | 8:19 (shadows), `recthread=0` (0.4.11) | 8:19, `recthread=1` | 1:0 horizon, `recthread=1` |
+| --- | --- | --- | --- |
+| pictures a second | 21.1 | 23.5 | 24-25.5 |
+| GPU thread (core 2) | ~1,580 CPU, rec ~630 + submit ~1,380 wall | 1,054 (submit 1,015) | ~1,010 (submit ~980) |
+| recording thread (core 1) | - | 708 | ~800 |
+| GS worker (core 1) | ~685 | ~1,010 (waits 1,277 for the submits) | ~1,010 (waits ~1,170) |
+| game thread | ~1,110 | ~1,225 | ~1,580-1,620 |
+| overlay (cores 0-3, GPU) | 57 / 37 / 80 / 50, GPU 80 % | 66 / 86 / 54 / 51, GPU 85 % | 81 / 91 / 51 / 57, GPU 90 % |
+
+The submit thread now has room, but core 1 holds the GS worker and the recording (~1,700-1,810 ms a window), and the
+worker still waits for the submits before it changes its single frame copies. The horizon lost against 0.4.5's
+heavy windows (27.1, `recthread=0`, not the same views). The overlay's GPU load (85-90 %) is the next ceiling.
+
+#### `reccore=3` (0.4.12, 2026-12-14; `logs/rc3/`) and the default from 0.4.13
+
+| | `recthread=1 reccore=1` | `recthread=1 reccore=3` |
+| --- | --- | --- |
+| 8:19 (shadows), pictures a second | 23.5 | 25.0 (25.5 in most windows) |
+| 1:0 horizon, windows below 29 | 24.2 | 26.0 (all 1:0 windows: 27.1) |
+| core 1 / core 3 / GPU (overlay, 8:19) | 86 % / 51 % / 85 % | 69 % / 93 % / 93 % |
+| 1:0, game thread (slow windows) | 1,512 | 1,650 |
+
+The recording on core 3 is preempted by the sound (~750 times a window) and keeps up. 0.4.13: `recthread=-1`, the
+default, probes core 3 with a thread that is made and deleted, never started: 1 on core 3 when it is made, else 0
+(no CapUnlocker: the recording on core 1 lost on the horizon). What holds next: the GPU itself at 8:19 (93 %), and
+the game thread on the horizon (~1,650 ms a window).

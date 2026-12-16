@@ -584,8 +584,13 @@ static int q_init(KH1Q *q, u32 bytes) {
 }
 
 /* ---- the GS worker ---- */
+/* 2026-12-14 (gsmem.c kh1_gsmem_read_rect_src): 1 on the GS worker's own thread (the recording also runs inline on
+ * the game thread for the native ops, while the worker changes the source bindings) */
+static volatile unsigned long wk_id;
+int kh1_gsq_on_worker(void) { return LOAD(wk_id) && wp_me() == LOAD(wk_id); }
 static void worker(void) {
     u32 t = LOAD(gsq.tail), lcg = 1;
+    STORE(wk_id, wp_me());
     kh1_wp_thread(KH1_WP_WORKER);
     for (;;) {
         kh1_profile_cpu_tick(1);
