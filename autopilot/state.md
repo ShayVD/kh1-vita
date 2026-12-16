@@ -709,7 +709,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": null,
+  "hardware_pending": {
+    "target": "vita",
+    "since": "2026-12-16T16:26:23Z",
+    "commit": "c646dc9212dd5e8afd2ef908d24c2e0d9ec60c84",
+    "step": "run"
+  },
   "job": null,
   "batch": null,
   "external": [
@@ -1144,3 +1149,4 @@ continue.
 - 2026-12-16T15:13Z vita 7+8: batch 102 clean pass (all routes rc=0, perf PASS). Merged 8953c867, closed #423, baseline = batch-102
 - 2026-12-16T15:14Z vita 7+8: dispatched #426 (GIF-path IMAGE packets in the send-side map), load ~24, disk 21 GiB free
 - 2026-12-16T15:46Z vita 7+8: #425 attempt 2 reported: recq=0 only hides it (snap_frame drops xseq, natvb never publishes). Filed #428 (natmap=3 room drawing, host), #429 (natvb reuse, Vita3K), #430 (snap_frame xseq, after both); #425 blocked on them. Dispatched #428
+- 2026-12-16T16:26Z vita 7+8: owner: "the vita is free for you to test these now", "run these too", "yes fix that" (make deps in main), #411 "on by default if its better". hardware_pending set; session runtime/hw-0.8.301/run.sh (sha1 4285beca) on 0.8.301 = develop 8953c867 (f5a5008a): 27 runs, A/Bs gumfast, clutmm, natgsdirect, natmapc5 (#411), gsworker (#330), rablk, texkept. #373 needs owner saves, not a run
