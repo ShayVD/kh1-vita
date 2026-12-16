@@ -714,27 +714,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 103,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-103.log",
-    "started_at": "2026-12-16T18:37:00Z"
-  },
-  "batch": {
-    "n": 103,
-    "lane": 7,
-    "branch": "batch/103",
-    "base": "c1d4874d9e8e3a8cd5f859a7183c07f0102a1e3d",
-    "issues": [
-      426
-    ],
-    "merges": [
-      "f84466cafbe31c966560b84958e1aaed56a130d6"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -803,10 +784,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-102",
-        "commit": "8953c867c9a24a336212b44efa292fc2deb4daad"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-103",
+        "commit": "08aa3eff91981578fcdc6d8f0d45c8cd0f0df4f3"
       },
-      "last_good": "8953c867c9a24a336212b44efa292fc2deb4daad"
+      "last_good": "08aa3eff91981578fcdc6d8f0d45c8cd0f0df4f3"
     }
   },
   "lanes": [
@@ -1172,3 +1153,4 @@ continue.
 - 2026-12-16T17:44Z vita 7+8: main make vpk RELEASE=0.8.302 exit 0 (develop, cce50c4b); its report's vitaGL library 2ccca7bd = third_party/vitaGL/libvitaGL.a, so relinks against MAIN's build match again (owner: "yes fix that")
 - 2026-12-16T18:37Z vita 7+8: #426 gate PASS; batch 103 (#426) testing
 - 2026-12-16T19:41Z vita 7+8: hardware session 0.8.301 done, 27/27 rc=0 (runtime/hw-0.8.301/RESULTS.md). gsworker=2 worse on all routes: closed #330 (no console gain). gumfast=24 +0.94 pics/s on the flight: filed #431 (default 24). #411: natmapc5=2 ties, owner "on by default if its better" -> on (exact ST), after #428 (natmap.c). clutmm, natgsdirect, rablk, texkept: no console cost, kept on. hardware_pending cleared
+- 2026-12-16T20:13Z vita 7+8: batch 103 clean pass (all routes rc=0, perf PASS). Merged 08aa3eff, closed #426, baseline = batch-103
