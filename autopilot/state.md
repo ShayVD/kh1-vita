@@ -9,7 +9,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 408,
+      "branch": "test/408-dive-pads-take-the-chest-door-and-log",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-408",
+      "started_at": "2026-12-16T04:50:00Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/pads/dive.txt",
+        "tests/host/pads/dive_en.txt",
+        "tests/host/pads/fight_en.txt"
+      ],
+      "agent": "a7375f9766f342e90"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -1113,3 +1127,4 @@ continue.
 - 2026-12-16T03:20Z vita 7+8: #419 nudged (3 h since its WIP commit, PIDs live). Load 64: next dispatch (#326) waits
 - 2026-12-16T04:25Z vita 7+8: #419 reported (texkept=1: tt w_ppp GS-memory-only 1,603 -> 0, dj 90 -> 0; check mode 0 differ). Files widened to tests/host/gsfast_test.c, coordinator applied its patch (0241e7fa); gate running. Pictures owed (screen locked)
 - 2026-12-16T04:45Z vita 7+8: #419 gate PASS; batch 100 (#419) testing
+- 2026-12-16T04:50Z vita 7+8: dispatched #408 (Dive pads after trictx); batch 100 building. #326 waits for #419 to land
