@@ -559,6 +559,18 @@ each `w_ppp`. An upload it drops is covered by a later one's rectangle.
 Not seen by the map: PATH1 (the worker's VU1 kicks), natgrid's and natmap's own DIRECT ops, and the walker thread
 (`dmaasync`, off by default). With `dmaasync` on, the GIF notes would be written from the walker.
 
+Measured in Vita3K (`lkop=2 gsprov=1 snd=0 smap=2`, a `make vpk` of #426's branch, the same routes;
+`runtime/autopilot/runs/issue-426-1/v3k-{tt,dj}-s2`, totals by `sum.py`):
+
+| route | w_ppp lookups checked | the same | differ | map only / missed / neither / targets | blocks compared / differ |
+| --- | --- | --- | --- | --- | --- |
+| tt | 9,567 | 9,567 | 0 | 0 / 0 / 0 / 0 | 685,920 / 0 |
+| dj | 2,252 | 2,252 | 0 | 0 / 0 / 0 / 0 | 434,560 / 0 |
+
+The gauge's texture (TEX0 `9d30ba00`) now keys the same on both sides. The map writes more with the GIF path's
+notes: tt 187,690 uploads mapped (173,047 bound), 18.1 M blocks; dj 94,677 (81,244 bound), 12.8 M blocks. Cutting
+the map's cost is #427's work, and `smap` stays 0 by default.
+
 ### 3d. Counters (perfcount) for the emulated work
 
 Phase 7's card asks for `vpk_perfcount` counters of the emulated work first. What `host/vita/perfcount.c:38-41`
