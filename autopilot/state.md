@@ -15,12 +15,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "perf/419-gs-memory-keep-a-stored-block-s-binding",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-419",
       "started_at": "2026-12-16T00:42:00Z",
-      "last_commit_at": null,
+      "last_commit_at": "2026-12-16T04:20:00Z",
       "files": [
         "host/null/gsmem.c",
         "host/vita/keys/keys_gs.c",
         "host/null/main.c",
-        "docs/emulation-map.md"
+        "docs/emulation-map.md",
+        "tests/host/gsfast_test.c"
       ],
       "agent": "aa2476a2707dbd0c1",
       "nudged_at": "2026-12-16T03:20:00Z"
@@ -1108,3 +1109,4 @@ continue.
 - 2026-12-16T00:45Z vita 7+8: dispatched #419 (gsmem stored-block key); batch 99 building
 - 2026-12-16T03:00Z vita 7+8: batch 99 judged (di = screen-lock crash, tt gsreads +9.2% noise; walked->native move intended). Merged 6ceff1cf, closed #320, baseline = batch-99. Owed: #320 picture pairs, di recheck
 - 2026-12-16T03:20Z vita 7+8: #419 nudged (3 h since its WIP commit, PIDs live). Load 64: next dispatch (#326) waits
+- 2026-12-16T04:25Z vita 7+8: #419 reported (texkept=1: tt w_ppp GS-memory-only 1,603 -> 0, dj 90 -> 0; check mode 0 differ). Files widened to tests/host/gsfast_test.c, coordinator applied its patch (0241e7fa); gate running. Pictures owed (screen locked)
