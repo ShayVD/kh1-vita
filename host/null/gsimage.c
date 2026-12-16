@@ -187,23 +187,24 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
     return 0;
 }
 
-/* #423 (docs/emulation-map.md "The send-side block map"; config.txt smap=; 1 the default): step 2 of "Source-keyed
- * lookups".  A recorder off the GS worker (PPP's, #326) needs each GS block's binding identity at its own point of the
- * sends, not the worker's later one.  The game thread keeps that map here, written at each upload's send in the order
- * the sends are made: a block an upload binds to its kept copy (kh1_gsmem_image_src's rule: the copy is own, the
- * rectangle whole blocks of a format the worker binds) takes the identity texmulti's key takes from it (the copy's
- * address; its size, PSM and row length; its sample and generation; the block's place in the rectangle) and keeps it
- * until another upload reaches the block, as the worker's #419 identity is kept when the block is stored from the copy
- * and nothing stored over it since (texkept).  A block an upload stores (not bound: the ring's small loads, a rectangle
- * of part blocks, a copy not own) has none; a block no upload has reached since the reset is never written (one
- * constant).  What the map cannot see: the GIF path's own uploads and copies (dmawalk.c's gifref and image packets)
- * and the draws, all the worker's; the check mode counts where those meet PPP's lookups.  It is kept only with texkept
- * on (the worker's kept state is what it mirrors).  0: no map (the sends as before); 2: check mode, the map's each
- * change also carried by the load op (two words more) into a mirror the worker writes in the queue's order, and
- * gsmem.c compares it, block by block, with the worker's identities at each w_ppp texture lookup (kh1_gsmem_smc,
- * the `smap=` line).  kh1_gs_smap_n: [0] uploads mapped, [1] of them bound, [2] blocks written, [3] the map's time on
- * the game thread (us; 1 upload in 8 timed, x8) */
-int kh1_gs_smap = 1;
+/* #423 (docs/emulation-map.md "The send-side block map"; config.txt smap=; 0 the default until the check passes): step
+ * 2 of "Source-keyed lookups".  A recorder off the GS worker (PPP's, #326) needs each GS block's binding identity at
+ * its own point of the sends, not the worker's later one.  The game thread keeps that map here, written at each
+ * upload's send in the order the sends are made: a block an upload binds to its kept copy (kh1_gsmem_image_src's rule:
+ * the copy is own, the rectangle whole blocks of a format the worker binds) takes the identity texmulti's key takes
+ * from it (the copy's address; its size, PSM and row length; its sample and generation; the block's place in the
+ * rectangle) and keeps it until another upload reaches the block, as the worker's #419 identity is kept when the block
+ * is stored from the copy and nothing stored over it since (texkept).  A block an upload stores (not bound: the ring's
+ * small loads, a rectangle of part blocks, a copy not own) has none; a block no upload has reached since the reset is
+ * never written (one constant).  What the map cannot see: the GIF path's own uploads and copies (dmawalk.c's gifref and
+ * image packets) and the draws, all the worker's; the check mode counts where those meet PPP's lookups.  It is kept
+ * only with texkept on (the worker's kept state is what it mirrors).  0, the default: no map (the sends as before); 1:
+ * the map kept; 2: check mode, the map's each change also carried by the load op (two words more) into a mirror the
+ * worker writes in the queue's order, and gsmem.c compares it, block by block, with the worker's identities at each
+ * w_ppp texture lookup (kh1_gsmem_smc, the `smap=` line).  kh1_gs_smap_n: [0] uploads mapped, [1] of them bound, [2]
+ * blocks written, [3] the map's time on the game thread (us; 1 upload in 8 timed, x8), [4] bound uploads the map
+ * already held (SmOwn: nothing written) */
+int kh1_gs_smap = 0; /* (the check differs where the GIF path's bound uploads meet PPP's slots: the doc) */
 extern int kh1_gsmem_texkept;
 u32 kh1_gsmem_trust_sample(const void *src, u32 bytes);
 u32 kh1_gsmem_blk_at(u32 psm, u32 bp, u32 bw, u32 x, u32 y);
@@ -211,7 +212,13 @@ u32 kh1_gsmem_blk_wh(u32 psm);
 int kh1_gsmem_src_bindable(u32 psm, u32 x0, u32 y0, u32 w, u32 h, u32 bytes);
 #define SM_ON (kh1_gs_smap && kh1_gsmem_texkept)
 #define SM_NARGS (kh1_gs_smap == 2 ? 14u : 12u) /* (the load ops' words: two more for the check's mirror) */
-u32 kh1_gs_smap_n[4];
+u32 kh1_gs_smap_n[5];
+/* a kept copy's blocks in the game thread's map: the generation they were written with, how many of them still hold
+ * that write (each later write over one takes it away), how many it wrote.  A repeat of the same generation that still
+ * holds every block it wrote changes nothing, and is not written again */
+typedef struct { u32 gen, n, tot; } SmOwn;
+static SmOwn *sm_wo[16384]; /* (sm_g's) each block's writer, and the generation it wrote */
+static u32 sm_wg[16384];
 typedef struct {
     u8 k[16384]; /* 0 never written, 1 an identity (a, c, d, xy), 2 none */
     u32 a[16384], c[16384], d[16384], xy[16384];
@@ -220,17 +227,33 @@ typedef struct {
 static SMap sm_g;   /* the game thread's */
 static SMap *sm_w;  /* (smap=2) the mirror, written by the load ops on the worker */
 void kh1_gs_smap_reset(void) {
+    u32 b;
     memset(&sm_g, 0, sizeof sm_g);
+    for (b = 0; b < 16384; b++) {
+        if (sm_wo[b]) sm_wo[b]->tot = 0; /* (a repeat writes again) */
+        sm_wo[b] = 0;
+    }
     if (sm_w) memset(sm_w, 0, sizeof *sm_w);
 }
+/* block b written in sm_g: by o (a kept copy's generation gen) or by none */
+static void sm_own(u32 b, SmOwn *o, u32 gen) {
+    SmOwn *p = sm_wo[b];
+    if (p && p->gen == sm_wg[b] && p->n) p->n--;
+    sm_wo[b] = o;
+    sm_wg[b] = gen;
+    if (o) o->n++;
+}
 /* an upload (a: BITBLTBUF's upper word, TRXPOS, TRXREG as load_image takes them, a[5] its bytes) into m: kind 1 bound
- * (identity words ia, the size / PSM / row length word from a, id), 2 stored; the blocks written */
-static u32 sm_apply(SMap *m, const u32 *a, u32 kind, u32 ia, u32 id) {
+ * (identity words ia, the size / PSM / row length word from a, id), 2 stored; the blocks written.  In sm_g each block's
+ * writer is kept (o: the kept copy's, generation gen; 0 none) */
+static u32 sm_apply(SMap *m, const u32 *a, u32 kind, u32 ia, u32 id, SmOwn *o, u32 gen) {
     u32 psm = a[0] >> 24 & 63, bp = a[0] & 0x3FFF, bw = a[0] >> 16 & 63;
     u32 x0 = a[2] & 2047, y0 = a[2] >> 16 & 2047, w = a[3] & 0xFFF, h = a[4] & 0xFFF;
     u32 wh = kh1_gsmem_blk_wh(psm), bwd = wh & 0xFFFF, bht = wh >> 16, x, y, b, n = 0, c;
+    int own = m == &sm_g;
     m->ver++;
     if (!w || !h) return 0;
+    if (o && o->gen != gen) o->gen = gen, o->n = 0;
     if (kind == 1) { /* (whole blocks: kh1_gsmem_src_bindable said so) */
         c = a[5] ^ psm << 24 ^ w << 8;
         for (y = 0; y < h; y += bht)
@@ -242,8 +265,10 @@ static u32 sm_apply(SMap *m, const u32 *a, u32 kind, u32 ia, u32 id) {
                 m->c[b] = c;
                 m->d[b] = id;
                 m->xy[b] = x | y << 16;
+                if (own) sm_own(b, o, gen);
                 n++;
             }
+        if (o) o->tot = n;
         return n;
     }
     for (y = y0 - y0 % bht; y < y0 + h; y += bht) /* (every block it reaches, a part block too) */
@@ -251,6 +276,7 @@ static u32 sm_apply(SMap *m, const u32 *a, u32 kind, u32 ia, u32 id) {
             b = kh1_gsmem_blk_at(psm, bp, bw, x, y);
             if (b > 16383) continue;
             m->k[b] = 2;
+            if (own) sm_own(b, 0, 0);
             n++;
         }
     return n;
@@ -262,12 +288,15 @@ static u32 sm_kind(int own, const u32 *a) {
                : 2;
 }
 /* the game thread's map at the send */
-static void sm_send(const u32 *a, u32 kind, u32 ia, u32 id) {
+static void sm_send(const u32 *a, u32 kind, u32 ia, u32 id, SmOwn *o, u32 gen) {
     static u32 smp;
     u32 t0 = kh1_vu1_clock && !(++smp & 7) ? kh1_vu1_clock() : 0;
-    kh1_gs_smap_n[2] += sm_apply(&sm_g, a, kind, ia, id);
     kh1_gs_smap_n[0]++;
     kh1_gs_smap_n[1] += kind == 1;
+    if (kind == 1 && o && o->gen == gen && o->tot && o->n == o->tot) /* (its blocks still hold it: unchanged) */
+        kh1_gs_smap_n[4]++;
+    else
+        kh1_gs_smap_n[2] += sm_apply(&sm_g, a, kind, ia, id, kind == 1 ? o : 0, kind == 1 ? gen : 0);
     if (t0) kh1_gs_smap_n[3] += (kh1_vu1_clock() - t0) * 8;
 }
 /* (smap=2) the mirror, in the GS queue's order: the load op's a (w_load_big's: the copy's address in a[9]) */
@@ -276,7 +305,7 @@ static void sm_mirror(const u32 *a, u32 kind, u32 id) {
         if (!(sm_w = (SMap *)malloc(sizeof *sm_w))) return;
         memset(sm_w, 0, sizeof *sm_w); /* (every block never written, as the worker's before its first op) */
     }
-    (void)sm_apply(sm_w, a, kind, kind == 1 ? a[9] : 0, id);
+    (void)sm_apply(sm_w, a, kind, kind == 1 ? a[9] : 0, id, 0, 0);
 }
 /* gsmem.c's check: block b in the mirror (0 none, 1 an identity, 3 never written); the mirror's change count */
 int kh1_gs_smap_words(u32 b, u32 *a, u32 *c, u32 *d, u32 *xy) {
@@ -339,6 +368,7 @@ typedef struct {
     u32 cap, h;                                 /* (ldgen) the copy's size; the key's hash */
     u32 chk;                                    /* (smlsrc=2) the own copy's bytes' hash */
     u32 sts;                                    /* (#423, smap) the own copy's sample, as the worker's binding takes it */
+    SmOwn so;                                   /* (#423, smap) its blocks in the game thread's map */
 } KeptLoad;
 static KeptLoad big[BIG_KEPT];
 static u32 big_gen, big_use;
@@ -636,7 +666,7 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
     if (SM_ON) { /* #423 (smap): the blocks it binds (or stores) in the game thread's map, as the worker will */
         b[13] = t[k].sts ^ t[k].gen * 0x9E3779B1u;
         b[12] = sm_kind(t[k].own, a);
-        sm_send(a, b[12], (u32)(unsigned long)t[k].copy, b[13]);
+        sm_send(a, b[12], (u32)(unsigned long)t[k].copy, b[13], &t[k].so, t[k].gen);
     }
     if (same && kh1_walkq_on) {
         kh1_walkq_put(small ? j_sml : j_big, b, SM_NARGS, 0, 0);
@@ -683,7 +713,7 @@ int PlatGsExecLoadImage(void *lp, void *src) {
         kh1_walk_sync(KH1_WALK_SYNC_GS);
         kh1_gsq_sync();
         if (SM_ON) { /* #423 (smap): stored here, the worker idle */
-            sm_send(a, 2, 0, 0);
+            sm_send(a, 2, 0, 0, 0, 0);
             if (kh1_gs_smap == 2) sm_mirror(a, 2, 0);
         }
         kh1_gsmem_prov_snd = a[8];
@@ -710,7 +740,7 @@ int PlatGsExecLoadImage(void *lp, void *src) {
             return 0;
         }
     }
-    if (SM_ON) sm_send(a, 2, 0, 0); /* #423 (smap): stored by the worker (w_load) */
+    if (SM_ON) sm_send(a, 2, 0, 0, 0, 0); /* #423 (smap): stored by the worker (w_load) */
     if (kh1_walkq_on) kh1_walkq_put(j_load, a, 9, src, a[5]); /* 0.0.19: the bytes copied for the walker */
     else kh1_gsq_put_bytes(w_load, a, 9, src, a[5]);
     return 0;
