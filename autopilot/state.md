@@ -1137,3 +1137,4 @@ continue.
 - 2026-12-16T10:00Z vita 7+8: #408 reported (chest/door verified: room 5 at 28,123 as trictx=0; logs owed, runs timed out under load); gate running
 - 2026-12-16T10:25Z vita 7+8: #408 gate PASS; batch 101 (#408) testing (screen unlocked)
 - 2026-12-16T10:30Z vita 7+8: screen unlocked; helper taking the owed picture pairs (#320 rablk, #419 texkept) on a9477163.vpk, queued behind batch 101
+- 2026-12-16T11:00Z vita 7+8: owed pictures taken: #419 7/7 identical, #320 9/10 (di3scene 3601 differs run to run regardless of rablk). Filed #425 for that frame
