@@ -9,7 +9,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 419,
+      "branch": "perf/419-gs-memory-keep-a-stored-block-s-binding",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-419",
+      "started_at": "2026-12-16T00:42:00Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsmem.c",
+        "host/vita/keys/keys_gs.c",
+        "host/null/main.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "aa2476a2707dbd0c1"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -1108,3 +1123,4 @@ continue.
 - 2026-12-16T00:00Z vita 7+8: batch 98 merged (#420 closed). #320 Files widened (keys_dma.c, perfcount.c, port_selftest.sh); worker asked to merge develop, commit its patches, make test; picture pairs wait for an unlocked screen (locked now)
 - 2026-12-16T00:25Z vita 7+8: #320 follow-up done (develop merged, patches committed, make test PASS; pictures owed, screen locked); gate running. Filed #421 (Gummi's last walked VIF1 sends)
 - 2026-12-16T00:40Z vita 7+8: #320 gate PASS; batch 99 (#320) testing (screen locked: di judged as environment; Vita3K picture pairs owed)
+- 2026-12-16T00:45Z vita 7+8: dispatched #419 (gsmem stored-block key); batch 99 building
