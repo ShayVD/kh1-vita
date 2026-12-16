@@ -301,6 +301,9 @@ int kh1_keys_gpu(char *line, char *v) {
     return 1;
 }
 
+/* 2026-11-12 (shaderstat=1): vitagl.c's lines into the log (#348: from main.c, with its watchdog line) */
+static void shaderstat_out(const char *line) { vlog("%s", line); }
+
 /* The watchdog's lines of these keys (#342): host/vita/main.c's watchdog calls kh1_keys_gpu_log_window(PART)
  * every 2 s at the place each part had there, so the log keeps its order; a new line goes in its part */
 void kh1_keys_gpu_log_window(int part) {
@@ -407,6 +410,47 @@ void kh1_keys_gpu_log_window(int part) {
             b0 = kh1_vita_rbst_bad;
             f0 = kh1_vita_rbst_forced;
         }
+        break;
+    case 7:
+        {
+            u32 f, d, sk, sc;
+            kh1_vita_gxm_stats(&f, &d, &sk, &sc);
+            vlog("kh1-vita: gpu: %u ms submitting (%u ms of it in %u waits for the GPU); %u frames, %u scenes, %u draws, "
+                 "%u skipped\n", (kh1_vita_us_gpu - kh1_vita_wd0(KH1_WD_GPU)) / 1000,
+                 (kh1_vita_us_finish - kh1_vita_wd0(KH1_WD_FIN)) / 1000,
+                 kh1_vita_finishes - kh1_vita_wd0(KH1_WD_NFIN), f, sc, d, sk);
+            { /* 0.0.9: the vertex copy's bytes (vitagl.c) */
+                static u32 kib0;
+                u32 kib = kh1_vita_vcopy_kib, cms = (kh1_vita_us_part[1] - kh1_vita_wd0(KH1_WD_PART + 1)) / 1000;
+                vlog("kh1-vita: vertex copy: %u KiB, %u MB/s\n", kib - kib0, cms ? (kib - kib0) / cms * 1000 / 1024 : 0);
+                kib0 = kib;
+            }
+            vlog("kh1-vita: gpu parts: %u ms the calls from the commands, %u the vertex copy, %u scenes, %u draws, "
+                 "%u transfers\n", (kh1_vita_us_part[0] - kh1_vita_wd0(KH1_WD_PART + 0)) / 1000,
+                 (kh1_vita_us_part[1] - kh1_vita_wd0(KH1_WD_PART + 1)) / 1000,
+                 (kh1_vita_us_part[2] - kh1_vita_wd0(KH1_WD_PART + 2)) / 1000,
+                 (kh1_vita_us_part[3] - kh1_vita_wd0(KH1_WD_PART + 3)) / 1000,
+                 (kh1_vita_us_part[4] - kh1_vita_wd0(KH1_WD_PART + 4)) / 1000);
+        }
+        break;
+    case 8:
+        {
+            extern int kh1_vita_shaderstat;
+            void kh1_vita_shaderstat_lines(void (*out)(const char *line));
+            if (kh1_vita_shaderstat)
+                kh1_vita_shaderstat_lines(shaderstat_out);
+        }
+        break;
+    case 9:
+        vlog("kh1-vita: gpu waits: %u ms at the frame's start (%u), %u for uploads into targets (%u), %u for CLUT "
+             "readbacks (%u), %u for blits (%u)\n", (kh1_vita_us_finish_at[0] - kh1_vita_wd0(KH1_WD_FAT + 0)) / 1000,
+             kh1_vita_finishes_at[0] - kh1_vita_wd0(KH1_WD_NFAT + 0),
+             (kh1_vita_us_finish_at[1] - kh1_vita_wd0(KH1_WD_FAT + 1)) / 1000,
+             kh1_vita_finishes_at[1] - kh1_vita_wd0(KH1_WD_NFAT + 1),
+             (kh1_vita_us_finish_at[2] - kh1_vita_wd0(KH1_WD_FAT + 2)) / 1000,
+             kh1_vita_finishes_at[2] - kh1_vita_wd0(KH1_WD_NFAT + 2),
+             (kh1_vita_us_finish_at[3] - kh1_vita_wd0(KH1_WD_FAT + 3)) / 1000,
+             kh1_vita_finishes_at[3] - kh1_vita_wd0(KH1_WD_NFAT + 3));
         break;
     }
 }

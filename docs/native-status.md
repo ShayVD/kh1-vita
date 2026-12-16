@@ -16,8 +16,9 @@ and feeds it the game's packets. **fallback** = the model is kept only for excep
 game code (6,982 of 6,988 EE functions + 12 overlays, byte-matched C compiled for ARM)   NATIVE
  |- renderer B (characters, mdlgs): natobj draws parts from GPU meshes at the game's call  NATIVE (+ fallback)
  |- renderer A (map, natmap / natch / natfar / rasmall / rafar)                            NATIVE at the send (+ fallback)
- |- Gummi, HUD VIF1, effects P6-P8, func_00106e18, menus, gspkt                            WALKED (DMA/VIF + VU1 model)
+ |- Gummi, HUD VIF1, effects P6-P8, func_00106e18, menus                                   WALKED (DMA/VIF + VU1 model)
  |- GIF (channel 2) packets: B textures, menus, 2D, PPP                                    WALKED -> GS worker
+ |- GIF one-END sends (gspkt, any one END tag + data): taken before the walk (gspktrec=1)  NOT WALKED -> GS worker
  v
 GS worker (core 1): GS registers + 4 MB GS memory model                                    MODEL (largest left)
  v
@@ -79,7 +80,8 @@ Known gap: draws that sample a render target ignore PSMT8 / CLUT indexing (the t
 | Renderer A far blocks whose key changed | natfar (`natmap.c`), `ra_send` | walked |
 | Map P2 list (clipped cells) | grid P2 | still a chain (natch did P0 / P3 only) |
 | Map chains' set-up | P0 / P3 set-up tags | read from the chain's head; natmap still recognised at the send, not at the game's call |
-| Channel 2 (GIF) | B textures `func_0015ff78` / `func_0015f388` (`objtex`), gspkt `func_00237018`, menus `func_001f94f0` (items.c), PPP `func_001aa650` | walked as GIF onto the GS worker |
+| Channel 2 (GIF) | B textures `func_0015ff78` / `func_0015f388` (`objtex`), menus `func_001f94f0` (items.c), PPP `func_001aa650` | walked as GIF onto the GS worker |
+| Channel 2 (GIF), one-END sends | gspkt `func_00237018` and any other send of one END tag with its data | taken before the walk (`dmawalk.c` `gpk_take`, #321): the same GS worker ops, not counted in `dma.gif.sends`; `gspktrec=1` the default, `gspktrec=0` walked as before ([dma-vif-native.md](dma-vif-native.md#channel-2-the-one-end-sends-before-the-walk-321-2026-12-08-gspktrec1)) |
 
 ## 5. Renderer A (map and scenery): what is left
 
