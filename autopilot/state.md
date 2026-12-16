@@ -11,22 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 425,
-      "branch": "fix/425-di3scene-frame-3601-draws-broken-and",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-425",
-      "started_at": "2026-12-16T14:00:12Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsqueue.c",
-        "host/null/gsqueue.h",
-        "host/null/pipes.c",
-        "host/null/main.c",
-        "tests/host/gsqueue_test.c",
-        "tests/host/pads/"
-      ],
-      "agent": "abcc784ba269791f3"
-    },
-    {
       "issue": 426,
       "branch": "perf/426-gs-memory-note-the-gif-path-s-bound-and",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-426",
@@ -39,6 +23,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md"
       ],
       "agent": "a749c799bf7a5aaa6"
+    },
+    {
+      "issue": 428,
+      "branch": "fix/428-natmap-3-the-room-cell-drawing-loses",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-428",
+      "started_at": "2026-12-16T15:46:02Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "host/vita/keys/keys_natmap.c",
+        "tests/host/natmap_room_test.c",
+        "tests/host/natmap_test.c"
+      ],
+      "agent": "a8a174b8517b46805"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -699,7 +697,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "attempts": {
     "197": 1,
     "327": 1,
-    "425": 1
+    "425": 2
   },
   "blocked": [
     260
@@ -1145,3 +1143,4 @@ continue.
 - 2026-12-16T14:00Z vita 7+8: batch 102 build done, routes running; dispatched #425 attempt 2 (recq=1 cause, host A/B first), load ~27
 - 2026-12-16T15:13Z vita 7+8: batch 102 clean pass (all routes rc=0, perf PASS). Merged 8953c867, closed #423, baseline = batch-102
 - 2026-12-16T15:14Z vita 7+8: dispatched #426 (GIF-path IMAGE packets in the send-side map), load ~24, disk 21 GiB free
+- 2026-12-16T15:46Z vita 7+8: #425 attempt 2 reported: recq=0 only hides it (snap_frame drops xseq, natvb never publishes). Filed #428 (natmap=3 room drawing, host), #429 (natvb reuse, Vita3K), #430 (snap_frame xseq, after both); #425 blocked on them. Dispatched #428
