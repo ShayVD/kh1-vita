@@ -28,6 +28,16 @@ static int same(const KH1PalSlot *s, const u32 *col, u32 n) {
 void kh1_palcache_init(KH1PalCache *c) {
     memset(c, 0, sizeof *c);
     c->frame = 1;
+    c->count = KH1_PALCACHE_SLOTS;
+}
+
+void kh1_palcache_range(KH1PalCache *c, u32 first, u32 count) {
+    u32 i;
+    if (first >= KH1_PALCACHE_SLOTS) first = 0;
+    if (!count || count > KH1_PALCACHE_SLOTS - first) count = KH1_PALCACHE_SLOTS - first;
+    c->first = first;
+    c->count = count;
+    for (i = 0; i < 4; i++) c->recent[i] = first;
 }
 
 void kh1_palcache_frame(KH1PalCache *c) { c->frame++; }
@@ -40,7 +50,8 @@ static void recent(KH1PalCache *c, u32 k) {
     c->recent[0] = k;
 }
 
-static u32 gen_seq; /* session 147d: the slots' gens, not reset by kh1_palcache_init */
+static u32 gen_seq; /* session 147d: the slots' gens, not reset by kh1_palcache_init (#424: two caches on two threads
+                     * take them, so atomically) */
 
 void kh1_palcache_hit(KH1PalCache *c, int slot) {
     KH1PalSlot *s = &c->slot[slot];
@@ -52,7 +63,7 @@ void kh1_palcache_hit(KH1PalCache *c, int slot) {
 }
 
 int kh1_palcache_get(KH1PalCache *c, const u32 *col, u32 n, int *fill) {
-    u32 h, i;
+    u32 h, i, end = c->count ? c->first + c->count : KH1_PALCACHE_SLOTS; /* (#424: a zeroed cache has them all) */
     int best = -1;
     *fill = 0;
     if (n != 16 && n != 256) return -1;
@@ -60,14 +71,14 @@ int kh1_palcache_get(KH1PalCache *c, const u32 *col, u32 n, int *fill) {
      * last four gets answered are tried first, and a match is the hit the scan below would find (two slots never
      * hold the same entries: a fill comes only when no slot matched), without the hash and the 256 slots' scan */
     for (i = 0; i < 4; i++)
-        if (c->recent[i] < KH1_PALCACHE_SLOTS && same(&c->slot[c->recent[i]], col, n)) {
+        if (c->recent[i] >= c->first && c->recent[i] < end && same(&c->slot[c->recent[i]], col, n)) {
             int k = (int)c->recent[i];
             kh1_palcache_hit(c, k);
             return k;
         }
     h = fnv(col, n);
     c->use++;
-    for (i = 0; i < KH1_PALCACHE_SLOTS; i++) {
+    for (i = c->first; i < end; i++) {
         KH1PalSlot *s = &c->slot[i];
         if (s->n && s->hash == h && same(s, col, n)) {
             s->frame = c->frame;
@@ -90,7 +101,7 @@ int kh1_palcache_get(KH1PalCache *c, const u32 *col, u32 n, int *fill) {
         s->n = n;
         s->frame = c->frame;
         s->use = c->use;
-        s->gen = ++gen_seq;
+        s->gen = __atomic_add_fetch(&gen_seq, 1, __ATOMIC_RELAXED);
         for (i = 0; i < n; i++) s->col[i] = col[i];
     }
     c->misses++;
