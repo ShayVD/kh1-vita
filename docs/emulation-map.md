@@ -440,6 +440,53 @@ source's": `sb_put` would keep the key, and `STORED` / `st32_was` would drop it.
 waiting and partly stored-clean would then have a key. A block never written since boot would need a key of its own
 (the reset's bytes, one constant). The recording thread's block map (step 2 above) would have to carry the same states.
 
+#### Stored blocks keep their binding (#419, 2026-12-16)
+
+**`texkept=1`** (`gsmem.c`, the default; config key in `keys_gs.c`, host `KH1_HOST_TEXKEPT`; 0 off, 2 the check mode)
+does the second half of the plan above. When `sb_put` stores a bound block from its source (and the source was still
+as it was bound), the block keeps that binding's identity: the source's address, size, PSM, row length, sample and
+generation, and its place in the rectangle (`sb_xy`, which only a new binding moves). It also keeps `blk_wst` as it was
+then. Every store that changes a byte moves `blk_wst` (`STORED`, `st32_was`, `sb_bind`), so while it is unchanged the
+block still holds the source's bytes and the identity still names them. A block that no store has reached since the
+reset (`blk_wst` still the reset's) holds zeros and gets one constant identity. A block in a page a draw has marked
+gets neither.
+
+`sb_tex_multi` keys a texture from these identities, word for word as it keys a waiting block. So a texture keeps the
+same key when its blocks go from waiting to stored. Its texels are then read from GS memory, as a view's are. A
+texture whose first block is not waiting now goes to `sb_tex_multi` instead of giving up, and the walk past 128
+blocks (`texbig`) takes such blocks too. `texkept=0` is the walk before. The host has `KH1_HOST_TEXBIG` now for #406's
+`texbig`. Counts: `texkept=` lines (the Vita's watchdog, the host's exit): lookups keyed with a kept or never-written
+block. The check mode (`texkept=2`) decodes each such texture from GS memory and keeps its hash under the key and TEX0.
+It counts a key that comes back with other texels.
+
+Host tests (`gsfast_test.c` `kept_test`, and `multi_test`'s "not keyed once stored" check under `texkept=0`) are a
+patch outside #419's files: `runtime/autopilot/runs/issue-419-1/texkept-gsfast-test.patch`.
+
+Measured in Vita3K (`lkop=2 gsprov=1`, a `make vpk` of this branch, `texkept=0` against `1` on the same VPK, #406's
+routes; `runtime/autopilot/runs/issue-419-1/v3k-{tt,dj}-k{0,1,2}`, totals of the watchdog's windows by `sum.py`):
+
+| route | op | texkept | lookups | GS memory only | answered by a source key | by GS contents | decoded from GS memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| tt | w_ppp | 0 | 10,770 | 1,603 | 4,940 | 1,122 | 16 |
+| tt | w_ppp | 1 | 10,739 | 0 | 5,489 | 542 | 1 |
+| tt | other ops | 0 | 151,566 | 117,249 | 19,606 | 6,611 | 111 |
+| tt | other ops | 1 | 150,295 | 12,684 | 20,814 | 5,093 | 55 |
+| tt | w_grec | 0 | 91,435 | 54,289 | 1,024 | 5,937 | 88 |
+| tt | w_grec | 1 | 90,536 | 40,940 | 1,536 | 5,146 | 74 |
+| dj | w_ppp | 0 | 8,914 | 90 | 833 | 31 | 13 |
+| dj | w_ppp | 1 | 8,945 | 0 | 883 | 1 | 0 |
+| dj | other ops | 0 | 26,488 | 14,126 | 4,428 | 2,710 | 58 |
+| dj | other ops | 1 | 26,877 | 4,625 | 4,536 | 2,728 | 20 |
+| dj | w_grec | 0 | 137,081 | 89,008 | 1,038 | 13,401 | 35 |
+| dj | w_grec | 1 | 138,505 | 75,912 | 3,390 | 11,289 | 13 |
+
+`w_ppp`'s lookups that only GS memory could key go to 0 on both routes (#406 left tt 1,603, dj 90). The key also
+reaches the other ops: textures over stored or never-written blocks outside PPP's slots. Lookups keyed with a kept or
+never-written block: tt 120,495, dj 26,143. The check mode (`texkept=2`): dj 26,060 keys compared again, 0 differ;
+tt 95,087 compared, 0 differ (that run hit Vita3K's 900 s limit at about 9,000 `w_ppp` lookups, because the check
+decodes every such texture). The pictures at fixed frames (`texkept=0` against `1`) are still owed: the Mac's screen
+was locked, so the window grabs would have been transparent.
+
 ### 3d. Counters (perfcount) for the emulated work
 
 Phase 7's card asks for `vpk_perfcount` counters of the emulated work first. What `host/vita/perfcount.c:38-41`
