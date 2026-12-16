@@ -774,6 +774,8 @@ static void src_test_one(void) {
  * bindings: keyed as one (kh1_gsmem_tex_src 2) only while every block waits, its texels as GS memory then reads them,
  * the same key for the same sources again, another key when a half comes from another source or when the bindings'
  * order leaves other blocks in each */
+extern int kh1_gsmem_texkept;
+extern u32 kh1_gsmem_tk_n;
 static void multi_test(void) {
     extern int kh1_gsmem_texmulti;
     extern u32 kh1_gsmem_src_multi;
@@ -794,7 +796,9 @@ static void multi_test(void) {
     CHECK("texmulti: read from its sources", kh1_gsmem_tex_src_read(lo, hi, ta) == 0);
     kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, tb, 64);
     CHECK("texmulti: its texels as GS memory's", memcmp(ta, tb, sizeof ta) == 0);
+    kh1_gsmem_texkept = 0; /* (#419: texkept keeps a stored block's identity; kept_test) */
     CHECK("texmulti: not keyed once its blocks were stored", kh1_gsmem_tex_src(lo, hi, k2) == 0);
+    kh1_gsmem_texkept = 1;
     HALVES(0, 1);
     CHECK("texmulti: the same sources again, the same key", kh1_gsmem_tex_src(lo, hi, k2) == 2 && !memcmp(k1, k2, sizeof k1));
     HALVES(2, 1);
@@ -810,6 +814,43 @@ static void multi_test(void) {
     CHECK("texmulti=0: not keyed", kh1_gsmem_tex_src(lo, hi, k2) == 0);
     kh1_gsmem_texmulti = 1;
 #undef HALVES
+}
+
+/* #419 (gsmem.c texkept): a texture over two bindings keeps its key once its blocks were stored from their sources
+ * (read back), its texels as GS memory's; a store that changes a block's bytes ends that block's identity; a texture
+ * over blocks never written since the reset is keyed; texkept=0 keys neither */
+static void kept_test(void) {
+    extern int kh1_gsmem_texmulti;
+    static u32 ta[64 * 64], tb[64 * 64];
+    const u32 bp = 0x1000, lo = bp | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30, hi = 6u >> 2;
+    const u32 lz = 0x2000 | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30;
+    u32 k1[3], k2[3], k3[3], n0;
+    kh1_gsmem_texsrc = 1;
+    kh1_gsmem_snapsrc = 1;
+    kh1_gsmem_texmulti = 1;
+    kh1_gsmem_texkept = 1;
+    kh1_gsmem_reset();
+    kh1_gsmem_fast(1);
+    up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, sp_pool[0], 64 * 32 * 4);
+    up_m(KH1_PSMCT32, bp, 1, 0, 32, 64, 32, sp_pool[1], 64 * 32 * 4);
+    CHECK("texkept: keyed while its blocks wait", kh1_gsmem_tex_src(lo, hi, k1) == 2);
+    kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, tb, 64); /* (stores every block from its source) */
+    n0 = kh1_gsmem_tk_n;
+    CHECK("texkept: the same key once its blocks were stored", kh1_gsmem_tex_src(lo, hi, k2) == 2 &&
+          !memcmp(k1, k2, sizeof k1) && kh1_gsmem_tk_n == n0 + 1);
+    CHECK("texkept: read as GS memory reads it", kh1_gsmem_tex_src_read(lo, hi, ta) == 0 && !memcmp(ta, tb, sizeof ta));
+    kh1_gsmem_write_pixel(KH1_PSMCT32, bp, 1, 5, 40, tb[40 * 64 + 5]); /* (the same bits: nothing changed) */
+    CHECK("texkept: the same bits stored again keep the key", kh1_gsmem_tex_src(lo, hi, k2) == 2 && !memcmp(k1, k2, sizeof k1));
+    kh1_gsmem_write_pixel(KH1_PSMCT32, bp, 1, 5, 40, ~tb[40 * 64 + 5]);
+    CHECK("texkept: a changed block ends the key", kh1_gsmem_tex_src(lo, hi, k2) == 0);
+    CHECK("texkept: never written blocks keyed", kh1_gsmem_tex_src(lz, hi, k3) == 2);
+    kh1_gsmem_texkept = 0;
+    CHECK("texkept=0: never written blocks not keyed", kh1_gsmem_tex_src(lz, hi, k3) == 0);
+    up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, sp_pool[0], 64 * 32 * 4);
+    up_m(KH1_PSMCT32, bp, 1, 0, 32, 64, 32, sp_pool[1], 64 * 32 * 4);
+    kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, tb, 64);
+    CHECK("texkept=0: not keyed once its blocks were stored", kh1_gsmem_tex_src(lo, hi, k2) == 0);
+    kh1_gsmem_texkept = 1;
 }
 
 /* #327 (gsmem.c srcrect): two rectangles of one base (a CT32 64 x 64 texture's halves) uploaded in turn from the same
@@ -1082,6 +1123,7 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && argv[1][0] == 'm') { /* stage 4 finish: the texture over two bindings only */
         multi_test();
+        kept_test();
         printf("gsfast_test: %s (multi: a texture over two bindings)\n", fails ? "FAIL" : "PASS");
         return fails != 0;
     }

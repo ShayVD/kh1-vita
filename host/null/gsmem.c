@@ -66,6 +66,7 @@ static u8 snap_touch; /* #329: a page marked dirty since the take's last GS memo
  * every writer of vm goes through one of them or sets the block's hash, bh_keep).  With the hash and the binding's
  * key it names the block's bytes for the frame copy's readers (blk_id, kh1_gsmem_snap_id) */
 static u32 blk_wst[16384], wst_now;
+static u32 tk_zero; /* #419 (texkept, below): blk_wst of the blocks no store has reached since the reset */
 /* 2026-12-09 (docs/gs-worker-ops.md "Who writes the blocks still read"; config gsprov=, host KH1_HOST_GSPROV; 0 the
  * default, profiling): each block's last writer, 1 + its slot in kh1_gsmem_prov_key: {the GS worker op that ran it
  * (gsqueue.c q_run sets kh1_gsmem_prov_fn), the game code that sent the block it ran (dmawalk.c kh1_dma_prov_who: the
@@ -255,6 +256,7 @@ void kh1_gsmem_reset(void) {
     memset(blk_hok, 0, sizeof blk_hok);
     wst_now++; /* (never started again: a stamp from before the reset is not given twice) */
     for (i = 0; i < 16384; i++) blk_wst[i] = wst_now;
+    tk_zero = wst_now; /* (#419, texkept: every block is a never written one again) */
     memset(lz_s, 0, sizeof lz_s); /* 2026-11-07: no kept block waits to be copied into the cleared memory */
     lz_n = 0;
     kh1_gsmem_src_reset(); /* 2026-11-10: nor a source-bound one */
@@ -2155,6 +2157,49 @@ static u32 sbm_get(u32 i) {
     return kk;
 }
 static void snp_decode(u8 *d, u32 psm, const u8 *s, u32 stride);
+/* #419 (docs/emulation-map.md "The lookups with no source key"; config texkept=, host KH1_HOST_TEXKEPT; 1 the default):
+ * a block stored from its binding's source (sb_put) keeps that binding's identity, the words texmulti's key takes from
+ * a waiting block (a: the source's address; c: its size, PSM and row length; d: its sample and generation; the place is
+ * sb_xy[b], which only a new binding moves), with blk_wst as it was then (w).  While blk_wst[b] is still w no store
+ * has changed a byte of the block since (every one moves it: STORED, st32_was, sb_bind), so its bytes are still the
+ * source's as bound and the identity still names them.  PPP's 128 x 64 T8 and 128 x 128 T4 slots at 0x3600-0x3C00
+ * (#406's census) are read after their blocks were stored that way (a signature read, the frame copy's age rule), and
+ * those lookups had no key at all.  A block no store has reached since the reset (blk_wst still tk_zero) holds zeros
+ * and takes one constant identity.  0: only waiting blocks key a texture (as before); 2: check mode, every lookup
+ * keyed with such a block decodes the texture from GS memory and a key seen before with other texels is counted */
+int kh1_gsmem_texkept = 1;
+u32 kh1_gsmem_tk_n, kh1_gsmem_tk_cmp, kh1_gsmem_tk_bad; /* lookups keyed so; check mode: compared, differing */
+static struct { u32 a, c, d, w; } tk[16384];
+static u32 tk_used;   /* (sb_tex_multi: a kept or never written block took part in the key) */
+#define TK_ZC 0x7A3E01C5u /* (a never written block's identity: no source's address is 0) */
+#define TK_ZD 0x51ED27F3u
+/* block b's identity when it can key a texture without waiting in a source: 1 kept from its binding, 2 never written,
+ * 0 neither (or a draw marked its page since: a target's texels are not GS memory's) */
+static int tk_ok(u32 b) {
+    if (page_drawn[b >> 5 & 511]) return 0;
+    if (tk[b].a && tk[b].w == blk_wst[b]) return 1;
+    return blk_wst[b] == tk_zero ? 2 : 0;
+}
+/* block b's identity words (a waiting block's from its binding, else tk_ok's), 0 when it has none */
+static int tk_words(u32 b, u32 *a, u32 *c, u32 *d, u32 *xy) {
+    if (sb_of[b]) {
+        u32 k = sb_of[b] - 1u;
+        if (sbd[k].chk) return 0;
+        *a = (u32)(unsigned long)sbd[k].src;
+        *c = sbd[k].bytes ^ sbd[k].psm << 24 ^ sbd[k].w << 8;
+        *d = sbd[k].ts ^ sbd[k].tag * 0x9E3779B1u;
+        *xy = sb_xy[b];
+        return 1;
+    }
+    if (!kh1_gsmem_texkept) return 0;
+    switch (tk_ok(b)) {
+    case 1: *a = tk[b].a; *c = tk[b].c; *d = tk[b].d; *xy = sb_xy[b]; break;
+    case 2: *a = 0; *c = TK_ZC; *d = TK_ZD; *xy = 0; break;
+    default: return 0;
+    }
+    tk_used = 1;
+    return 1;
+}
 /* block b stops waiting in its binding without being stored (kb_apply, srchash): 0 for a check mode binding's */
 static int sb_leave(u32 b) {
     u32 i = sb_of[b] - 1u;
@@ -2182,6 +2227,14 @@ static void sb_put(u32 b) {
     default: band_c32(b << 6, (const u32 *)(const void *)sbd[i].src + y * sbd[i].w + x, sbd[i].w); break;
     }
     bh_keep(b, band_h);
+    if (kh1_gsmem_texkept && sbd[i].sampled == 1) { /* #419 (texkept): the binding's identity kept with the bytes */
+        tk[b].a = (u32)(unsigned long)sbd[i].src;
+        tk[b].c = sbd[i].bytes ^ sbd[i].psm << 24 ^ sbd[i].w << 8;
+        tk[b].d = sbd[i].ts ^ sbd[i].tag * 0x9E3779B1u;
+        tk[b].w = blk_wst[b];
+    } else {
+        tk[b].a = 0;
+    }
     if (kh1_gsmem_srchash && sbd[i].sampled == 1 && sbd[i].hid && sbm[sbd[i].hm].id == sbd[i].hid) {
         /* (the source as it was bound, its entry still the binding's: the hash is the key's) */
         u32 j = sbm[sbd[i].hm].off + y / blk_h(sbd[i].psm) * (sbd[i].w / blk_w(sbd[i].psm)) + x / blk_w(sbd[i].psm);
@@ -2433,16 +2486,16 @@ int kh1_gsmem_texmulti = 1;
 u32 kh1_gsmem_src_multi;
 static u32 sb_mkey[3];
 static int sb_tex_multi(const u16 *bl, u32 n) {
-    u32 j, b, k, h0 = 0x2545F491u, h1 = 0x9E3779B9u ^ n, h2 = 0x85EBCA77u;
+    u32 j, b, a, c, d, xy, h0 = 0x2545F491u, h1 = 0x9E3779B9u ^ n, h2 = 0x85EBCA77u;
     if (!kh1_gsmem_texmulti) return -1;
+    tk_used = 0;
     for (j = 0; j < n; j++) {
         b = bl[j];
-        if (!sb_of[b]) return -1;
-        k = sb_of[b] - 1u;
-        if (sbd[k].chk) return -1;
-        h0 = fmix(h0 ^ (u32)(unsigned long)sbd[k].src) + j;
-        h1 = fmix(h1 ^ sbd[k].bytes ^ sbd[k].psm << 24 ^ sbd[k].w << 8) * 3 + sb_xy[b];
-        h2 = fmix(h2 ^ sbd[k].ts ^ sbd[k].tag * 0x9E3779B1u) ^ fmix(sb_xy[b] ^ j << 20);
+        /* (a waiting block's binding; #419, texkept: else a stored one's kept identity, or a never written one's) */
+        if (!tk_words(b, &a, &c, &d, &xy)) return -1;
+        h0 = fmix(h0 ^ a) + j;
+        h1 = fmix(h1 ^ c) * 3 + xy;
+        h2 = fmix(h2 ^ d) ^ fmix(xy ^ j << 20);
     }
     sb_mkey[0] = h0;
     sb_mkey[1] = h1;
@@ -2472,8 +2525,11 @@ static int sb_tex_view(u32 lo, u32 hi) {
         for (y = 0; y < 1u << th; y += bhgt)
             for (x = 0; x < 1u << tw; x += bwid) {
                 b = blk_of(psm, kh1_gsmem_addr(psm, tbp, tbw, x, y));
-                if (!sb_of[b]) return -1;
-                if (k != ~0u && sb_of[b] != k) {
+                if (!sb_of[b]) {
+                    /* #419 (texkept): a stored block's kept identity, or a never written one's, as texmulti keys */
+                    if (!kh1_gsmem_texkept || !kh1_gsmem_texbig || !kh1_gsmem_texmulti || !tk_ok(b)) return -1;
+                    several = 1;
+                } else if (k != ~0u && sb_of[b] != k) {
                     if (!kh1_gsmem_texbig || !kh1_gsmem_texmulti) return -1;
                     several = 1; /* #406 (texbig): over several bindings, texmulti's key over the cells */
                 }
@@ -2488,7 +2544,7 @@ static int sb_tex_view(u32 lo, u32 hi) {
         i = k - 1u;
         return sbd[i].chk ? -1 : (int)i;
     }
-    if (!sb_of[bl[0]]) return -1;
+    if (!sb_of[bl[0]]) return kh1_gsmem_texkept ? sb_tex_multi(bl, n) : -1; /* (#419, texkept) */
     i = sb_of[bl[0]] - 1u;
     if (sbd[i].chk) return -1;
     for (j = 1; j < n; j++) {
@@ -2511,6 +2567,48 @@ static int sb_tex(u32 lo, u32 hi, int *view) {
     }
     return (int)i;
 }
+/* #419 (texkept=2, the check mode): each lookup keyed with a kept or never written block decodes its texture from GS
+ * memory; its texels' hash is kept under the key (with TEX0's layout) in a table of TKC_N, and a key found there again
+ * with another hash is counted (kh1_gsmem_tk_bad): a key the texture cache would answer with other texels */
+#define TKC_N 4096u
+static struct { u32 lo, hi, k[3], h[2], ok; } *tkc;
+static u32 *tkc_buf, tkc_cap;
+static void tk_check(u32 lo, u32 hi, const u32 *key) {
+    u32 psm = lo >> 20 & 63, tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, tw = 1u << (lo >> 26 & 15);
+    u32 th = 1u << ((lo >> 30 | hi << 2) & 15), n = tw * th, h0 = 0x811C9DC5u, h1 = 0x2545F491u, j, e;
+    hi &= 3;
+    if (!tkc && !(tkc = calloc(TKC_N, sizeof *tkc))) return;
+    if (n > tkc_cap) {
+        u32 *nb = (u32 *)realloc(tkc_buf, n * 4);
+        if (!nb) return;
+        tkc_buf = nb;
+        tkc_cap = n;
+    }
+    if (kh1_gsmem_read_rect(psm, tbp, tbw, 0, 0, tw, th, tkc_buf, tw)) return;
+    for (j = 0; j < n; j++) {
+        h0 = (h0 ^ tkc_buf[j]) * 0x01000193u;
+        h1 = fmix(h1 ^ tkc_buf[j]) + j;
+    }
+    e = (fmix(lo ^ fmix(hi ^ key[0])) ^ fmix(key[1]) * 3 ^ fmix(key[2]) * 5) & (TKC_N - 1);
+    if (tkc[e].lo == lo && tkc[e].hi == hi && tkc[e].k[0] == key[0] && tkc[e].k[1] == key[1] && tkc[e].k[2] == key[2] &&
+        tkc[e].ok) {
+        kh1_gsmem_tk_cmp++;
+        if (tkc[e].h[0] != h0 || tkc[e].h[1] != h1) {
+#if defined(KH1_HOST)
+            if (kh1_gsmem_tk_bad < 8) printf("kh1-host: texkept check: TEX0 %08x %08x: a key named other texels\n", lo, hi);
+#endif
+            kh1_gsmem_tk_bad++;
+        }
+    }
+    tkc[e].lo = lo;
+    tkc[e].hi = hi;
+    tkc[e].k[0] = key[0];
+    tkc[e].k[1] = key[1];
+    tkc[e].k[2] = key[2];
+    tkc[e].h[0] = h0;
+    tkc[e].h[1] = h1;
+    tkc[e].ok = 1;
+}
 /* texcache.h's KH1TexSrc: TEX0 (lo, hi)'s source key (address, size, sample) when a binding is the texture; a view's
  * key also takes the binding's rectangle (the same source bound elsewhere lays its bytes out otherwise) */
 int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key) {
@@ -2520,6 +2618,10 @@ int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key) {
         key[1] = sb_mkey[1];
         key[2] = sb_mkey[2];
         kh1_gsmem_src_multi++;
+        if (tk_used) { /* #419 (texkept): a kept or never written block in it */
+            kh1_gsmem_tk_n++;
+            if (kh1_gsmem_texkept == 2) tk_check(lo, hi, key);
+        }
         return 2;
     }
     if (i < 0) return 0;

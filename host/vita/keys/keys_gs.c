@@ -361,6 +361,12 @@
  *       texbig=0              #406: texmulti's key only for textures of up to 128 blocks (as before); 1, the default:
  *                             larger ones too (PPP's 256 x 256 slot at 0x3600); 2: check mode, pipes.c compares each
  *                             texture keyed so with GS memory's decode (the `texbig=` line under the lkop lines)
+ *       texkept=0             #419: only blocks still waiting in a source key a texture (as before); 1, the default: a
+ *                             block stored from its source keeps that binding's identity until a store changes its
+ *                             bytes, and a block never written since the reset has a constant one, so PPP's slots at
+ *                             0x3600-0x3C00 are keyed after their blocks were stored; 2: check mode, each lookup keyed
+ *                             so decodes the texture from GS memory and a key seen again with other texels is counted
+ *                             (the `texkept=` line)
  *       clutsrc=0             stage 4 finish: a CLUT load stores the blocks it reads that still wait in a source (as
  *                             before); 1, the default: it compares its kept entries' words with those blocks decoded
  *                             from the source, storing nothing when they are the same; 2: check mode
@@ -597,6 +603,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "ldsmall") == 0) { extern int kh1_gs_ldsmall; kh1_gs_ldsmall = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "texmulti") == 0) { extern int kh1_gsmem_texmulti; kh1_gsmem_texmulti = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "texbig") == 0) { extern int kh1_gsmem_texbig; kh1_gsmem_texbig = atoi(v); } /* #406 */
+    else if (strcmp(line, "texkept") == 0) { extern int kh1_gsmem_texkept; kh1_gsmem_texkept = atoi(v); } /* #419 */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_ldsrc_small; kh1_gs_ldsrc_small = atoi(v); } /* #327 (gsimage.c) */
     else if (strcmp(line, "ldsrclarge") == 0) { extern int kh1_gs_ldsrc_large; kh1_gs_ldsrc_large = atoi(v); } /* #327 (gsimage.c) */
@@ -1087,6 +1094,17 @@ void kh1_keys_gs_log_window(int part) {
             tb0 = kh1_pipes_tsc_bad;
             sp0 = kh1_gsmem_src_put_us;
             (void)sk0;
+        }
+        { /* #419 (gsmem.c texkept): lookups keyed with blocks stored from a source or never written, check mode */
+            extern int kh1_gsmem_texkept;
+            extern u32 kh1_gsmem_tk_n, kh1_gsmem_tk_cmp, kh1_gsmem_tk_bad;
+            static u32 t0[3];
+            vlog("kh1-vita: texkept=%d: %u texture lookups keyed with blocks stored from a source or never written; "
+                 "check: %u compared, %u differ\n", kh1_gsmem_texkept, kh1_gsmem_tk_n - t0[0], kh1_gsmem_tk_cmp - t0[1],
+                 kh1_gsmem_tk_bad - t0[2]);
+            t0[0] = kh1_gsmem_tk_n;
+            t0[1] = kh1_gsmem_tk_cmp;
+            t0[2] = kh1_gsmem_tk_bad;
         }
         break;
     case 14:
