@@ -23,6 +23,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md"
       ],
       "agent": "aa8e7a5664819c9ed"
+    },
+    {
+      "issue": 425,
+      "branch": "fix/425-di3scene-frame-3601-draws-broken-and",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-425",
+      "started_at": "2026-12-16T11:15:00Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/pads/",
+        "the"
+      ],
+      "agent": "a593cd8e6019bd051"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1138,3 +1150,4 @@ continue.
 - 2026-12-16T10:25Z vita 7+8: #408 gate PASS; batch 101 (#408) testing (screen unlocked)
 - 2026-12-16T10:30Z vita 7+8: screen unlocked; helper taking the owed picture pairs (#320 rablk, #419 texkept) on a9477163.vpk, queued behind batch 101
 - 2026-12-16T11:00Z vita 7+8: owed pictures taken: #419 7/7 identical, #320 9/10 (di3scene 3601 differs run to run regardless of rablk). Filed #425 for that frame
+- 2026-12-16T11:15Z vita 7+8: dispatched #425 (di3scene 3601 broken frame) while the screen is unlocked
