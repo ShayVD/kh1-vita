@@ -33,6 +33,8 @@
  *       natp1call=0           2026-11-18: the shadows' END blocks walked (as before); 1, the default: drawn natively
  *       rasmall=1             2026-12-07 (natra-small, dmawalk.c rasmall.h): renderer A's programs alone and P1 set-ups
  *                             taken at their send without the walk or VU1 starts; 0 off (as before); 2 the check mode
+ *       rablk=1               #320 (dmawalk.c ra_shape): renderer A's far-mesh chains whose block is under 512 qw taken
+ *                             by raset / natfar as the larger ones; 0 off (walked tag by tag, as before)
  *       rafar=0               2026-12-07 (natra-far, platform/rafar.h): with raset=4, the far meshes' / P2 objects' set-ups
  *                             natfar draws written into VU1 at their send (as before); 1, the default: not written (a
  *                             block natfar refuses writes it then); 2 the check mode: written, and VU1's registers
@@ -121,6 +123,7 @@ int kh1_keys_dma(char *line, char *v) {
     else if (strcmp(line, "gspktrec") == 0) { extern int kh1_dma_gspktrec; kh1_dma_gspktrec = atoi(v) ? 1 : 0; } /* #321 */
     else if (strcmp(line, "p2ref") == 0) { extern int kh1_dma_p2ref; kh1_dma_p2ref = atoi(v); }
     else if (strcmp(line, "rasmall") == 0) { extern int kh1_dma_rasmall; kh1_dma_rasmall = atoi(v); } /* 2026-12-07 natra-small: 0 off, 2 check */
+    else if (strcmp(line, "rablk") == 0) { extern int kh1_dma_rablk; kh1_dma_rablk = atoi(v) ? 1 : 0; } /* #320: 0 off */
     else return 0;
     return 1;
 }
@@ -257,6 +260,14 @@ void kh1_keys_dma_log_window(int part) {
             vlog("kh1-vita: rasmall=%d: programs alone taken %u (shapes learned %u, changed %u); P1 set-ups taken %u (written "
                  "directly %u, by ra_write %u); check: %u compared, %u differ (first: %s)\n", kh1_dma_rasmall, d[0], d[3], d[4],
                  d[1], e[0], d[2], d[5], d[6], kh1_dma_rs_what ? kh1_dma_rs_what : "none");
+        }
+        { /* #320 (dmawalk.c ra_shape): renderer A's chains with a block under 512 qw taken at their send */
+            extern int kh1_dma_rablk;
+            extern u32 kh1_dma_rablk_n;
+            static u32 b0;
+            vlog("kh1-vita: rablk=%d: renderer A chains taken with a block under 512 qw %u\n", kh1_dma_rablk,
+                 kh1_dma_rablk_n - b0);
+            b0 = kh1_dma_rablk_n;
         }
         break;
     }

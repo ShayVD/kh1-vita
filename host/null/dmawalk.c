@@ -4926,8 +4926,8 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
  *
  * raset: a VIF1 chain of REF program (an MPG), REF 9 qw and REF 42 qw (the grid's C2 shape: VU qw 0-47, MSCAL 0, BASE,
  * OFFSET), REF 2 qw (the header: the GIF tag at TOPS and an MSCNT, C3's shape), then END (the shadows' set-up) or a REF
- * block of 512 qw or more and END (the far meshes, the P2 objects), whose program is known (P1, P2, P4: learned the
- * first time the chain is walked, by its MPG's address).  Its tags 0-3 are owed: their PATH1 marks (the MSCAL's, the
+ * block (512 qw or more before #320; any size with rablk=1, ra_shape) and END (the far meshes, the P2 objects), whose
+ * program is known (P1, P2, P4: learned the first time the chain is walked, by its MPG's address).  Its tags 0-3 are owed: their PATH1 marks (the MSCAL's, the
  * header's MSCNT) are put where they come, the state the native draws need is taken from the game's data
  * (kh1_vu1_ra_set; P2's through C2's slot), and the block goes to natfar.  The owed set-up is replayed through the walk
  * (its marks left out) before anything that would run a VU program on it: a send that does not start with its own MPG
@@ -5079,9 +5079,30 @@ static void ra_check(int num) { /* (5) after ra_write: the walk's state against 
         printf("kh1-host: raset=5: set-up %u (P%d, frame %lu) written differs from the walk: %s\n", kh1_dma_ra_w[2], num,
                kh1_host_frame(), s);
 }
+/* #320 (docs/dma-vif-native.md "The rest of channel 1 by sender"; config rablk=, host KH1_HOST_RABLK; 1 the default, 0
+ * the off switch): renderer A's node send (dmapool.c func_00106b98) of a far-mesh chain whose block is under 512 qw
+ * (Destiny Islands' day-end cutscene: a 346-qw P4 block, ~1 a frame) taken by ra_send / natfar as the larger blocks are.
+ * 0: a block under 512 qw makes the chain not this shape, so it is walked tag by tag as before #320.  A block natfar
+ * refuses is written and walked inside ra_send, as for the larger ones */
+int kh1_dma_rablk = 1;
+u32 kh1_dma_rablk_n; /* chains taken whose block is under 512 qw */
+#ifdef KH1_HOST
+static void rablk_report(void) {
+    printf("kh1-host: rablk=%d: renderer A chains taken with a block under 512 qw %u\n", kh1_dma_rablk, kh1_dma_rablk_n);
+}
+#endif
 /* the chain at tadr read as raset's shape: its tags (5 or 6) in t, 1; the program known in *num (-1 unknown) */
 static int ra_shape(u32 tadr, KH1DmaWhere where, u32 (*t)[2], u32 *nt, int *num) {
     u32 i, a = tadr, k;
+#ifdef KH1_HOST
+    static int init;
+    if (!init) {
+        const char *e = getenv("KH1_HOST_RABLK");
+        init = 1;
+        if (e) kh1_dma_rablk = atoi(e);
+        atexit(rablk_report);
+    }
+#endif
     for (i = 0; i < 6; i++, a += 16) {
         const u32 *g;
         u32 id, qwc;
@@ -5098,7 +5119,7 @@ static int ra_shape(u32 tadr, KH1DmaWhere where, u32 (*t)[2], u32 *nt, int *num)
             break;
         }
         if (id != 3 || !qwc || !where(g[1], qwc * 16)) return 0;
-        if (i == 4 && qwc < 512) return 0;
+        if (i == 4 && qwc < 512 && !kh1_dma_rablk) return 0;
     }
     if (i == 6) return 0;
     {
@@ -5168,6 +5189,7 @@ static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (not
     if (nt == 6) { /* the block */
         const u32 *g = (const u32 *)(unsigned long)t[4][0];
         u32 qwc = g[0] & 0xFFFF, cl, wl, ok;
+        if (qwc < 512) kh1_dma_rablk_n++;
         if (num == 2) {
             kh1_vu1_grid_game(1, (const u32(*)[4])ra_q);
             kh1_vu1_map_lazy = 1;
