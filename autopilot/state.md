@@ -707,27 +707,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 101,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-101.log",
-    "started_at": "2026-12-16T10:25:00Z"
-  },
-  "batch": {
-    "n": 101,
-    "lane": 7,
-    "branch": "batch/101",
-    "base": "eac1583b01bd8c862094a8e0bfa73e1c85c385ac",
-    "issues": [
-      408
-    ],
-    "merges": [
-      "1128d4257ee49a381443ea2aa43b0a53af12a745"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -796,10 +777,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-100",
-        "commit": "a9477163daa689f64887cb784ad3aeead8be8f32"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-101",
+        "commit": "662aee75bd2fff98a09686c7547edf1c7a652bdc"
       },
-      "last_good": "a9477163daa689f64887cb784ad3aeead8be8f32"
+      "last_good": "662aee75bd2fff98a09686c7547edf1c7a652bdc"
     }
   },
   "lanes": [
@@ -1151,3 +1132,4 @@ continue.
 - 2026-12-16T10:30Z vita 7+8: screen unlocked; helper taking the owed picture pairs (#320 rablk, #419 texkept) on a9477163.vpk, queued behind batch 101
 - 2026-12-16T11:00Z vita 7+8: owed pictures taken: #419 7/7 identical, #320 9/10 (di3scene 3601 differs run to run regardless of rablk). Filed #425 for that frame
 - 2026-12-16T11:15Z vita 7+8: dispatched #425 (di3scene 3601 broken frame) while the screen is unlocked
+- 2026-12-16T12:00Z vita 7+8: batch 101 judged (all routes rc=0; tt noise counters within spread). Merged 662aee75, closed #408, baseline = batch-101
