@@ -370,9 +370,9 @@
  *       smap=1                #423: the game thread keeps each GS block's binding identity at the uploads' sends
  *                             (gsimage.c), as the worker's texkept identities are, for a recorder off the worker
  *                             (#326); 0, the default: no map (the GIF path's own bound uploads, which it cannot see,
- *                             still meet PPP's slots: emulation-map.md); 2: check mode, the map
- *                             mirrored into the GS queue's order and compared with the worker's identities at each
- *                             w_ppp texture lookup (the `smap=` line)
+ *                             still meet PPP's slots: emulation-map.md); 2: check mode, the map mirrored into the
+ *                             GS queue's order and compared with the worker's identities at each w_ppp texture
+ *                             lookup (the `smap=` line)
  *       clutsrc=0             stage 4 finish: a CLUT load stores the blocks it reads that still wait in a source (as
  *                             before); 1, the default: it compares its kept entries' words with those blocks decoded
  *                             from the source, storing nothing when they are the same; 2: check mode
@@ -1115,15 +1115,15 @@ void kh1_keys_gs_log_window(int part) {
         }
         { /* #423 (gsimage.c smap): the game thread's block map, its time there, and the check mode's compare */
             extern int kh1_gs_smap;
-            extern u32 kh1_gs_smap_n[6], kh1_gsmem_smc[9], kh1_gsmem_smc_last[6];
-            static u32 n0[6], c0[9];
-            u32 j, dn[6], dc[9];
-            for (j = 0; j < 6; j++) dn[j] = kh1_gs_smap_n[j] - n0[j], n0[j] = kh1_gs_smap_n[j];
+            extern u32 kh1_gs_smap_n[4], kh1_gsmem_smc[9], kh1_gsmem_smc_last[6];
+            static u32 n0[4], c0[9];
+            u32 j, dn[4], dc[9];
+            for (j = 0; j < 4; j++) dn[j] = kh1_gs_smap_n[j] - n0[j], n0[j] = kh1_gs_smap_n[j];
             for (j = 0; j < 9; j++) dc[j] = kh1_gsmem_smc[j] - c0[j], c0[j] = kh1_gsmem_smc[j];
-            vlog("kh1-vita: smap=%d: %u uploads mapped (%u bound, %u held already, %u of them not), %u blocks, %u us on the game thread; check: %u w_ppp "
+            vlog("kh1-vita: smap=%d: %u uploads mapped (%u bound), %u blocks, %u us on the game thread; check: %u w_ppp "
                  "lookups, %u the same, %u differ (%u keyed otherwise, %u keyed by the map only), %u missed by the map, "
                  "%u keyed by neither, %u targets; blocks %u compared, %u differ; last TEX0 %08x block %u worker %u "
-                 "%08x map %u %08x\n", kh1_gs_smap, dn[0], dn[1], dn[4], dn[5], dn[2], dn[3], dc[0], dc[1], dc[2] + dc[3], dc[2], dc[3],
+                 "%08x map %u %08x\n", kh1_gs_smap, dn[0], dn[1], dn[2], dn[3], dc[0], dc[1], dc[2] + dc[3], dc[2], dc[3],
                  dc[4], dc[5], dc[6], dc[7], dc[8], kh1_gsmem_smc_last[0], kh1_gsmem_smc_last[1], kh1_gsmem_smc_last[2],
                  kh1_gsmem_smc_last[4], kh1_gsmem_smc_last[3], kh1_gsmem_smc_last[5]);
         }
