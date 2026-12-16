@@ -22,7 +22,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c",
         "docs/emulation-map.md"
       ],
-      "agent": "aa2476a2707dbd0c1"
+      "agent": "aa2476a2707dbd0c1",
+      "nudged_at": "2026-12-16T03:20:00Z"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1106,3 +1107,4 @@ continue.
 - 2026-12-16T00:40Z vita 7+8: #320 gate PASS; batch 99 (#320) testing (screen locked: di judged as environment; Vita3K picture pairs owed)
 - 2026-12-16T00:45Z vita 7+8: dispatched #419 (gsmem stored-block key); batch 99 building
 - 2026-12-16T03:00Z vita 7+8: batch 99 judged (di = screen-lock crash, tt gsreads +9.2% noise; walked->native move intended). Merged 6ceff1cf, closed #320, baseline = batch-99. Owed: #320 picture pairs, di recheck
+- 2026-12-16T03:20Z vita 7+8: #419 nudged (3 h since its WIP commit, PIDs live). Load 64: next dispatch (#326) waits
