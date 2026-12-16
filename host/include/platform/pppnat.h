@@ -32,6 +32,9 @@
  *   KH1_NP_STRIP4    count quads of four vertices (8 qwords), no state of their own: func_001b3870's batch of a
  *                    textured type, the loop [(ST, RGBAQ, XYZF2) x 4] (NREG 12) of one TRISTRIP, all of them one strip
  *   KH1_NP_STATE     state alone (count 0, no primitives' tag): func_001b3870's per-command A+D set-up
+ *   KH1_NP_FAN       count vertices of one [UV, XYZ2] loop (1 qword each): [UV's word as the GS holds it (U | V << 16),
+ *                    XYZ2's XY word (X | Y << 16), Z, 1 for ADC (XYZ3) else 0]; the PACKED loop [UV, XYZ2] (REGS 0x53)
+ *                    of the primitives' tag: the HUD gauges' arcs (host/ovr/hudfan.c, func_0023e160's TRIFAN)
  *
  * adreg is 66 (ALPHA_1), as func_001b8198 writes it. */
 #include "common.h"
@@ -41,6 +44,7 @@
 #define KH1_NP_QUADS 2u
 #define KH1_NP_STRIP4 3u
 #define KH1_NP_STATE 4u
+#define KH1_NP_FAN 5u
 #define KH1_NPS_NONE 0u
 #define KH1_NPS_TAG 1u
 #define KH1_NPS_REG 2u
@@ -59,7 +63,7 @@ static __inline__ u32 kh1_np_at(const u32 *q, u32 have) {
 }
 /* the qwords a form's primitive takes */
 static __inline__ u32 kh1_np_prim_qw(u32 form) {
-    return form == KH1_NP_SPRITES ? 5 : form == KH1_NP_QUADS ? 9 : form == KH1_NP_STRIP4 ? 8 : 0;
+    return form == KH1_NP_SPRITES ? 5 : form == KH1_NP_QUADS ? 9 : form == KH1_NP_STRIP4 ? 8 : form == KH1_NP_FAN ? 1 : 0;
 }
 
 /* a vertex's three PACKED qwords [ST, RGBAQ, XYZF2] at o from its native two */
