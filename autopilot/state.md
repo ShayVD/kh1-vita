@@ -23,6 +23,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/natmap_test.c"
       ],
       "agent": "a8a174b8517b46805"
+    },
+    {
+      "issue": 424,
+      "branch": "perf/424-texture-and-palette-ops-resolved-by-source",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-424",
+      "started_at": "2026-12-16T20:14:56Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/texcache.c",
+        "host/vita/vitagl.c",
+        "host/null/gsmem.c",
+        "host/null/gsqueue.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a4b0da653f6a19464"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1154,3 +1170,4 @@ continue.
 - 2026-12-16T18:37Z vita 7+8: #426 gate PASS; batch 103 (#426) testing
 - 2026-12-16T19:41Z vita 7+8: hardware session 0.8.301 done, 27/27 rc=0 (runtime/hw-0.8.301/RESULTS.md). gsworker=2 worse on all routes: closed #330 (no console gain). gumfast=24 +0.94 pics/s on the flight: filed #431 (default 24). #411: natmapc5=2 ties, owner "on by default if its better" -> on (exact ST), after #428 (natmap.c). clutmm, natgsdirect, rablk, texkept: no console cost, kept on. hardware_pending cleared
 - 2026-12-16T20:13Z vita 7+8: batch 103 clean pass (all routes rc=0, perf PASS). Merged 08aa3eff, closed #426, baseline = batch-103
+- 2026-12-16T20:15Z vita 7+8: dispatched #424 (source-keyed texture/palette ops, step 4). #431 (gumfast default 24) next when a slot frees
