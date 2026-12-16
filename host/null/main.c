@@ -478,6 +478,14 @@ static void host_clock_report(void) {
             printf("kh1-host: cmdptr=%d: %u draw commands with a record of their own, %u pointing at the one before, %u its "
                    "uniform slot too, %u widened copies\n", kh1_cmd_cmdptr, kh1_cmd_cmdptr_new, kh1_cmd_cmdptr_kept,
                    kh1_cmd_cmdptr_ukept, kh1_cmd_cmdptr_cow);
+            printf("kh1-host: shcopy=%d shchain=%d: %u frames chained (%u not); shatlas=%d: %u frames with the atlas (not: %u %u %u "
+                   "%u %u %u %u %u)\n", kh1_cmd_shcopy, kh1_cmd_shchain, kh1_cmd_shchain_frames, kh1_cmd_shchain_off,
+                   kh1_cmd_shatlas, kh1_cmd_shatlas_frames, kh1_cmd_shatlas_whyn[0], kh1_cmd_shatlas_whyn[1],
+                   kh1_cmd_shatlas_whyn[2], kh1_cmd_shatlas_whyn[3], kh1_cmd_shatlas_whyn[4], kh1_cmd_shatlas_whyn[5],
+                   kh1_cmd_shatlas_whyn[6], kh1_cmd_shatlas_whyn[7]);
+            printf("kh1-host: shatlas check 1: %u %u %u %u %u %u; %s\n", kh1_cmd_shatlas_sub[0], kh1_cmd_shatlas_sub[1],
+                   kh1_cmd_shatlas_sub[2], kh1_cmd_shatlas_sub[3], kh1_cmd_shatlas_sub[4], kh1_cmd_shatlas_sub[5],
+                   kh1_cmd_shatlas_dump);
             { /* 2026-11-16 (pipes.c kh1_pipes_gs_us, gsconv; road-to-30.md step 8) */
                 extern volatile u32 kh1_pipes_gs_us[6], kh1_pipes_gc_us;
                 extern u32 kh1_pipes_gc_prims, kh1_pipes_gc_strips, kh1_pipes_gc_tris, kh1_pipes_gc_short;
@@ -1185,9 +1193,22 @@ static void host_clock_report(void) {
             extern u32 kh1_gsmem_src_multi;
             printf("kh1-host: texmulti=%d: %u texture lookups by a key over several bindings\n", kh1_gsmem_texmulti,
                    kh1_gsmem_src_multi);
-            printf("kh1-host: clutsrc=%d: %u CLUT loads compared with their blocks' source, %u of them the same (nothing "
-                   "stored); check: %u blocks differ\n", kh1_gsmem_clutsrc, kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same,
-                   kh1_gsmem_clutsrc_bad);
+            extern int kh1_gsmem_clutcont;
+            extern u32 kh1_gsmem_clutcont_dec, kh1_gsmem_clutcont_out, kh1_gsmem_clutread_n, kh1_gsmem_clutread_bad;
+            extern int kh1_gsmem_clutread;
+            printf("kh1-host: clutread=%d: %u palettes read from their sources, nothing stored; check: %u differ\n",
+                   kh1_gsmem_clutread, kh1_gsmem_clutread_n, kh1_gsmem_clutread_bad);
+            {
+                extern int kh1_gsmem_rawsrc;
+                extern u32 kh1_gsmem_rawsrc_n, kh1_gsmem_rawsrc_bad, kh1_gsmem_rectsrc_n;
+                printf("kh1-host: rawsrc=%d: %u blocks of textures' raw words and %u of their decodes taken from their "
+                       "sources, nothing stored; check: %u differ\n", kh1_gsmem_rawsrc, kh1_gsmem_rawsrc_n,
+                       kh1_gsmem_rectsrc_n, kh1_gsmem_rawsrc_bad);
+            }
+            printf("kh1-host: clutsrc=%d clutcont=%d: %u CLUT loads compared with their blocks' source, %u of them the "
+                   "same (nothing stored), %u blocks decoded for their content, %u outside their binding's bytes; "
+                   "check: %u blocks differ\n", kh1_gsmem_clutsrc, kh1_gsmem_clutcont, kh1_gsmem_clutsrc_n,
+                   kh1_gsmem_clutsrc_same, kh1_gsmem_clutcont_dec, kh1_gsmem_clutcont_out, kh1_gsmem_clutsrc_bad);
             printf("kh1-host: srchash=%d: %u bound blocks took their hash from the memo, %u had none; %u not stored under "
                    "an upload from kept blocks; check: %u differ; the memo started again %u times; srcsig=%d: %u waiting "
                    "blocks stored for a signature\n", kh1_gsmem_srchash,
@@ -2392,6 +2413,7 @@ int main(int argc, char **argv) {
             if (getenv("KH1_HOST_SCENETIME")) kh1_scene_time = atoi(getenv("KH1_HOST_SCENETIME")) != 0;
             if (getenv("KH1_HOST_SCENELOG")) kh1_scene_log = atoi(getenv("KH1_HOST_SCENELOG")); /* 2: code dumps */
             if (getenv("KH1_HOST_SWAPOX")) { extern int kh1_port_swap_ox; kh1_port_swap_ox = atoi(getenv("KH1_HOST_SWAPOX")) != 0; }
+            if (getenv("KH1_HOST_HUDNAT")) { extern int kh1_hud_nat; kh1_hud_nat = atoi(getenv("KH1_HOST_HUDNAT")) != 0; }
             if (getenv("KH1_HOST_SWAPICONS")) { extern int kh1_hud_swap_icons; kh1_hud_swap_icons = atoi(getenv("KH1_HOST_SWAPICONS")) != 0; }
             if (getenv("KH1_HOST_TEXTTIME")) { extern int kh1_text_time; kh1_text_time = atoi(getenv("KH1_HOST_TEXTTIME")) != 0; }
             if (getenv("KH1_HOST_VOICEHOLD")) { extern int kh1_voice_hold; kh1_voice_hold = atoi(getenv("KH1_HOST_VOICEHOLD")) != 0; }
@@ -2513,6 +2535,22 @@ int main(int argc, char **argv) {
             if (getenv("KH1_HOST_NATFOLD")) kh1_nat_foldfast = atoi(getenv("KH1_HOST_NATFOLD"));
             if (getenv("KH1_HOST_NATRECSKIP")) kh1_cmd_natrecskip = atoi(getenv("KH1_HOST_NATRECSKIP"));
             if (getenv("KH1_HOST_FILLSTAT")) kh1_cmd_fillstat = atoi(getenv("KH1_HOST_FILLSTAT"));
+            if (getenv("KH1_HOST_SPLITS")) { /* 2026-12-15: cmdbuf.c spl_note, F0,F1 */
+                extern u32 kh1_cmd_splits_f0, kh1_cmd_splits_f1;
+                sscanf(getenv("KH1_HOST_SPLITS"), "%u,%u", &kh1_cmd_splits_f0, &kh1_cmd_splits_f1);
+                { extern void kh1_cmd_splits_end(void); atexit(kh1_cmd_splits_end); }
+            }
+            if (getenv("KH1_HOST_HAZECUT")) { /* 2026-12-15: cmdbuf.c hazecut */
+                extern int kh1_cmd_hazecut;
+                extern u32 kh1_cmd_hazecut_n[3];
+                kh1_cmd_hazecut = atoi(getenv("KH1_HOST_HAZECUT"));
+                { extern void kh1_cmd_hazecut_report(void); atexit(kh1_cmd_hazecut_report); }
+            }
+            if (getenv("KH1_HOST_GSFILL")) { /* 2026-12-15: cmdbuf.c gsfill, F0,F1 */
+                extern u32 kh1_cmd_gsfill_f0, kh1_cmd_gsfill_f1;
+                sscanf(getenv("KH1_HOST_GSFILL"), "%u,%u", &kh1_cmd_gsfill_f0, &kh1_cmd_gsfill_f1);
+                { extern void kh1_cmd_gsfill_end(void); atexit(kh1_cmd_gsfill_end); }
+            }
             { /* 2026-11-14 (gxmrec.h bgkeep): the kept background (a backend that sets keep.on: gxm.c on its stand-in) */
                 extern int kh1_gxm_bgkeep;
                 if (getenv("KH1_HOST_BGKEEP")) kh1_gxm_bgkeep = atoi(getenv("KH1_HOST_BGKEEP"));
@@ -2548,8 +2586,10 @@ int main(int argc, char **argv) {
             {
                 extern u32 kh1_gsmem_sbwhy_on;
                 void kh1_gsmem_sbwhy_report(void);
+                void kh1_gsmem_sbok_report(void);
                 kh1_gsmem_sbwhy_on = 1;
                 atexit(kh1_gsmem_sbwhy_report);
+                atexit(kh1_gsmem_sbok_report);
             }
 #endif
         }
@@ -2561,6 +2601,8 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_SNAPAGE")) { extern int kh1_gsmem_snapage; kh1_gsmem_snapage = atoi(getenv("KH1_HOST_SNAPAGE")); } /* 2026-12-11 */
         if (getenv("KH1_HOST_SRCANY")) kh1_gsmem_srcany = atoi(getenv("KH1_HOST_SRCANY")); /* 2026-12-10: srcany= */
         if (getenv("KH1_HOST_GSPROV")) kh1_gsmem_gsprov = atoi(getenv("KH1_HOST_GSPROV")); /* 2026-12-09: gsprov= */
+        if (getenv("KH1_HOST_REGPROV") && (kh1_gs_regprov = atoi(getenv("KH1_HOST_REGPROV"))) != 0)
+            atexit(kh1_gs_regprov_report); /* 2026-12-14: piece 1a's census (gsregs.c) */
         if (getenv("KH1_HOST_SNAPBLK")) kh1_gsmem_snapblk = atoi(getenv("KH1_HOST_SNAPBLK")); /* 2026-12-02: snapblk= */
         { /* 2026-12-03 (docs/command-triangle.md): trictx=, and an action shown to look at the triangle's drawing */
             extern int kh1_trictx;
@@ -2597,6 +2639,9 @@ int main(int argc, char **argv) {
             extern int kh1_gs_ldtrust;
             kh1_gs_ldtrust = atoi(getenv("KH1_HOST_LDTRUST"));
         }
+        if (getenv("KH1_HOST_RAWSRC")) { extern int kh1_gsmem_rawsrc; kh1_gsmem_rawsrc = atoi(getenv("KH1_HOST_RAWSRC")); }
+        if (getenv("KH1_HOST_CLUTREAD")) { extern int kh1_gsmem_clutread; kh1_gsmem_clutread = atoi(getenv("KH1_HOST_CLUTREAD")); }
+        if (getenv("KH1_HOST_CLUTCONT")) { extern int kh1_gsmem_clutcont; kh1_gsmem_clutcont = atoi(getenv("KH1_HOST_CLUTCONT")) != 0; }
         if (getenv("KH1_HOST_LDSRC")) { /* stage 4 part 2: config ldsrc= */
             extern int kh1_gs_ldsrc;
             kh1_gs_ldsrc = atoi(getenv("KH1_HOST_LDSRC"));
@@ -2634,6 +2679,10 @@ int main(int argc, char **argv) {
         /* #226: KH1_HOST_B3870GPU=1 the Vita's b3870gpu=1 stood in for in profiles (b3870_hide above); on by default
          * with KH1_HOST_VITALIKE=1 as the Vita's default, KH1_HOST_B3870GPU=0 turns it off */
         kh1_b3870_host = getenv("KH1_HOST_B3870GPU") ? atoi(getenv("KH1_HOST_B3870GPU")) != 0 : vitalike;
+        { /* 2026-12-15: the Vita's rbjoin=1 (host/vita/main.c) with KH1_HOST_VITALIKE=1; KH1_HOST_RBJOIN overrides */
+            extern int kh1_cmd_rbjoin;
+            kh1_cmd_rbjoin = getenv("KH1_HOST_RBJOIN") ? atoi(getenv("KH1_HOST_RBJOIN")) : vitalike;
+        }
         if (kh1_b3870_host) {
             kh1_b3870_host_hide = b3870_hide;
             atexit(b3870_report);
@@ -2950,6 +2999,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_HOIST")) kh1_cmd_hoist = atoi(getenv("KH1_HOST_HOIST")); /* 2026-10-31: cmdbuf.c hoist */
         if (getenv("KH1_HOST_SHCOPYMAX")) kh1_cmd_shcopy_max = atoi(getenv("KH1_HOST_SHCOPYMAX")); /* 2026-12-13 */
         if (getenv("KH1_HOST_SHCHAIN")) kh1_cmd_shchain = atoi(getenv("KH1_HOST_SHCHAIN")); /* 2026-12-14 */
+        if (getenv("KH1_HOST_SHATLAS")) kh1_cmd_shatlas = atoi(getenv("KH1_HOST_SHATLAS")); /* 2026-12-15 */
         if (getenv("KH1_HOST_SHCOPY")) kh1_cmd_shcopy = atoi(getenv("KH1_HOST_SHCOPY")); /* 2026-11-16: cmdbuf.c shcopy */
         if (getenv("KH1_HOST_GRABJOIN")) kh1_cmd_grabjoin = atoi(getenv("KH1_HOST_GRABJOIN")); /* 2026-12-08: cmdbuf.c grabjoin */
         if (getenv("KH1_HOST_GRABCANVAS")) kh1_cmd_grabcanvas = atoi(getenv("KH1_HOST_GRABCANVAS")); /* 2026-12-08: cmdbuf.c */

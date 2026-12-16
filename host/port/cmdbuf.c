@@ -4,6 +4,8 @@
  * "Session 127"): the transfers, CLUT loads and texture decodes recorded between the draws.  Checked by
  * tests/host/cmdbuf_test.c and run over a host run (host/null/pipes.c, KH1_HOST_TRACE=5) and the ELF's
  * static packets (tools/host/drawpipes.py --passes).  Not part of the PS2 build (it lives outside src/). */
+#include <stdio.h>
+#include <string.h>
 #include "common.h"
 #include "platform/cmdbuf.h"
 #include "platform/natdraw.h"
@@ -33,6 +35,97 @@ u32 kh1_cmd_fill_dkpx[4], kh1_cmd_fill_dn[4], kh1_cmd_fill_adn, kh1_cmd_fill_adk
  * MODULATE texture function (the source alpha the vertex's times the texel's, or the vertex's), a GS blend whose C is
  * As and D is Cd ((A - B) x 0 + Cd), the GS formula (no frame read), no depth write; a0w those of them that write
  * the frame's alpha (the GS writes As there unless FBMSK keeps it: not free to skip without looking further) */
+/* 2026-12-15 (host KH1_HOST_GSFILL=F0,F1; docs/native-renderer-a.md "The GS path's draws"): the GS path's draws into
+ * the 3D target from frame F0 to F1, grouped by texture (TEX0, or the render target sampled), blend formula and state,
+ * with the screen their primitives' bounding boxes cover; printed once at F1.  Host only (kh1_host_frame) */
+u32 kh1_cmd_gsfill_f0, kh1_cmd_gsfill_f1;
+unsigned long kh1_host_frame(void) __attribute__((weak));
+typedef struct { u32 tex0, tex1, samples, abcd, fl, draws, cmds, nv; double kpx; } GfGrp;
+static GfGrp gfg[1024];
+static u32 gfn, gf_done, gf_lost, gf_calls, gf_lastf;
+static double gf_all;
+static void gsfill_report(void) {
+    u32 i, j, nf = kh1_cmd_gsfill_f1 - kh1_cmd_gsfill_f0, top[30], nt = 0;
+    if (!nf) return;
+    for (i = 0; i < 30 && i < gfn; i++) {
+        u32 b = ~0u;
+        for (j = 0; j < gfn; j++) {
+            u32 q, taken = 0;
+            for (q = 0; q < nt; q++) taken |= top[q] == j;
+            if (!taken && (b == ~0u || gfg[j].kpx + gfg[j].cmds * 0.05 > gfg[b].kpx + gfg[b].cmds * 0.05)) b = j;
+        }
+        top[nt++] = b;
+    }
+    printf("kh1-host: gsfill frames %u-%u: the GS path's draws into the 3D target cover %.0f K pixels a frame (bounding "
+           "boxes) in %u groups%s\n", kh1_cmd_gsfill_f0, kh1_cmd_gsfill_f1, gf_all / nf, gfn, gf_lost ? " (groups full)" : "");
+    for (i = 0; i < nt; i++) {
+        const GfGrp *g = &gfg[top[i]];
+        static const char *sn[4] = { "GS", "native(mat)", "native(skin)", "native(idx)" };
+        printf("kh1-host: gsfill %5.1f%% %7.1f Kpx %6.1f draws %7.1f prims %7.0f verts /frame: %s %s tbp %04x psm %02x %ux%u abcd %02x%s%s%s%s\n",
+               100.0 * g->kpx / (gf_all > 0 ? gf_all : 1), g->kpx / nf, (double)g->cmds / nf, (double)g->draws / nf,
+               (double)g->nv / nf, sn[g->fl >> 4 & 3],
+               g->samples ? "target" : "texture", g->tex0 & 0x3fff, g->tex0 >> 20 & 0x3f, 1u << (g->tex0 >> 26 & 15),
+               1u << ((g->tex0 >> 30 | g->tex1 << 2) & 15), g->abcd & 0xff, g->fl & 1 ? " blend" : " opaque",
+               g->fl & 2 ? " discard" : "", g->fl & 4 ? " zwrite" : "", g->fl & 8 ? " ztest" : "");
+    }
+}
+void kh1_cmd_gsfill_end(void) { /* (at exit: the report if frame F1 was never reached) */
+    printf("kh1-host: gsfill: %u GS path primitives seen, the last at frame %u%s\n", gf_calls, gf_lastf,
+           gf_done ? "" : " (F1 not reached: the report so far)");
+    if (!gf_done) {
+        kh1_cmd_gsfill_f1 = gf_lastf > kh1_cmd_gsfill_f0 ? gf_lastf : kh1_cmd_gsfill_f0 + 1;
+        gsfill_report();
+    }
+}
+/* a primitive of the GS path (src 0: its screen box counted) or a native draw kept in the ring (src 1 matrices, 2 skinned,
+ * 3 joined indices: its vertices are not on the screen yet, so its draws and vertices only) */
+static void gsfill(u32 rt, const KH1GpuVert *w, u32 n, const KH1DrawState *d, u32 samples, u32 src, u32 first) {
+    u32 f, j, fl;
+    f32 x0, x1, y0, y1, ar = 0.0f;
+    if (!kh1_cmd_gsfill_f1 || !kh1_host_frame || gf_done || !n) return;
+    f = (u32)kh1_host_frame();
+    gf_calls++;
+    gf_lastf = f;
+    if (f < kh1_cmd_gsfill_f0) return;
+    if (f >= kh1_cmd_gsfill_f1) {
+        gf_done = 1;
+        gsfill_report();
+        return;
+    }
+    if (rt != KH1_RT_MAIN) return;
+    if (!src && w) {
+        x0 = x1 = w[0].x;
+        y0 = y1 = w[0].y;
+        for (j = 1; j < n; j++) {
+            if (w[j].x < x0) x0 = w[j].x;
+            if (w[j].x > x1) x1 = w[j].x;
+            if (w[j].y < y0) y0 = w[j].y;
+            if (w[j].y > y1) y1 = w[j].y;
+        }
+        ar = (x1 - x0) * (y1 - y0);
+        if (!(ar > 0.0f && ar < 1.0e7f)) ar = 0.0f;
+    }
+    fl = (d->pipe[0].blend ? 1u : 0u) | (d->pipe[0].shader.discard ? 2u : 0u) | (d->pipe[0].zwrite ? 4u : 0u) |
+         (d->pipe[0].ztest != KH1_ZTST_ALWAYS ? 8u : 0u) | src << 4;
+    for (j = 0; j < gfn; j++)
+        if (gfg[j].tex0 == d->tex0_lo && gfg[j].tex1 == d->tex0_hi && gfg[j].samples == samples &&
+            gfg[j].abcd == d->u.abcd && gfg[j].fl == fl) break;
+    if (j == gfn) {
+        if (gfn == 1024) { gf_lost++; return; }
+        gfn++;
+        memset(&gfg[j], 0, sizeof gfg[j]);
+        gfg[j].tex0 = d->tex0_lo;
+        gfg[j].tex1 = d->tex0_hi;
+        gfg[j].samples = samples;
+        gfg[j].abcd = d->u.abcd;
+        gfg[j].fl = fl;
+    }
+    gfg[j].draws++;
+    gfg[j].cmds += first;
+    gfg[j].nv += n;
+    gfg[j].kpx += ar / 1024.0;
+    gf_all += ar / 1024.0;
+}
 static void fill_box(const KH1GpuVert *w, u32 n, const KH1DrawState *d) {
     f32 x0 = w[0].x, x1 = w[0].x, y0 = w[0].y, y1 = w[0].y, ar;
     u32 j, a = w[0].rgba[3];
@@ -298,14 +391,62 @@ void kh1_cmd_copy_cmds(KH1CmdRec *dst, const KH1CmdRec *src) {
     }
 }
 
+/* 2026-12-15 (host KH1_HOST_SPLITS=F0,F1, a census; nothing changed): why a pass's scene is split by a transfer, for
+ * frames F0..F1: the cause (1 a draw samples a target this pass wrote, 2 a copy touching a target, 3 an upload into the
+ * open pass's own target, 4 a CLUT read from the open pass's own target) and the transfer's key, and whether the pass
+ * split is the 3D target's */
+u32 kh1_cmd_splits_f0, kh1_cmd_splits_f1;
+volatile u32 kh1_cmd_sum_passes, kh1_cmd_sum_main, kh1_cmd_sum_draws, kh1_cmd_sum_frames;
+static struct { u32 cause, key, rt, n; } spl_g[128];
+static u32 spl_n, spl_frames, spl_passes, spl_main, spl_lastf, spl_hoists, spl_xj;
+unsigned long kh1_host_frame(void) __attribute__((weak));
+static int spl_on(void) {
+    unsigned long f;
+    if (!kh1_cmd_splits_f1 || !kh1_host_frame) return 0;
+    f = kh1_host_frame();
+    return f >= kh1_cmd_splits_f0 && f <= kh1_cmd_splits_f1;
+}
+static void spl_note(KH1CmdRec *r, u32 cause, u32 key) {
+    u32 i, rt;
+    if (!spl_on() || !r->npass) return;
+    rt = r->pass[r->npass - 1].rt;
+    for (i = 0; i < spl_n; i++)
+        if (spl_g[i].cause == cause && spl_g[i].key == key && spl_g[i].rt == rt) break;
+    if (i == spl_n) {
+        if (spl_n == 128) return;
+        spl_n++;
+        spl_g[i].cause = cause, spl_g[i].key = key, spl_g[i].rt = rt, spl_g[i].n = 0;
+    }
+    spl_g[i].n++;
+}
+void kh1_cmd_splits_end(void) {
+    static const char *cn[] = { "?", "sampled a target written in the pass", "copy", "upload into its own target",
+                                "CLUT from its own target" };
+    u32 i, j, f = spl_frames ? spl_frames : 1;
+    printf("kh1-host: splits frames %u-%u: %u frames, %.1f passes a frame (%.1f of the 3D target), %.1f transfers "
+           "joined, %.1f passes hoisted a frame\n", kh1_cmd_splits_f0, kh1_cmd_splits_f1, spl_frames,
+           (double)spl_passes / f, (double)spl_main / f, (double)spl_xj / f, (double)spl_hoists / f);
+    for (i = 0; i < spl_n; i++) /* (largest first) */
+        for (j = i + 1; j < spl_n; j++)
+            if (spl_g[j].n > spl_g[i].n) { u32 t[4]; memcpy(t, &spl_g[i], 16); memcpy(&spl_g[i], &spl_g[j], 16); memcpy(&spl_g[j], t, 16); }
+    { extern u32 kh1_cmd_hoist_no[16];
+      printf("kh1-host: splits hoist refused:");
+      for (i = 0; i < 16; i++) if (kh1_cmd_hoist_no[i]) printf(" [%u] %.2f", i, (double)kh1_cmd_hoist_no[i] / f);
+      printf(" /frame\n"); }
+    for (i = 0; i < spl_n && i < 24; i++)
+        printf("kh1-host: splits %6.2f /frame: rt %u, %s, key %08x\n", (double)spl_g[i].n / f, spl_g[i].rt,
+               cn[spl_g[i].cause < 5 ? spl_g[i].cause : 0], spl_g[i].key);
+}
 static void atf_gs_new(KH1CmdRec *r, KH1Cmd *c, const KH1DrawState *d); /* (natra-10 atfree, below native()) */
+extern int kh1_cmd_hazecut;
+static void hazecut(KH1CmdRec *r); /* (2026-12-15, below) */
 static void new_cmd(KH1CmdRec *r, const KH1BatchKey *k, const KH1DrawState *d, const KH1RenderPass *rp) {
     KH1Cmd *c;
     KH1CmdState *s;
     u8 *u, wtex;
     u32 smp = sampled(r, d, &wtex);
     int same = r->npass && same_pass(&r->pass[r->npass - 1], k);
-    if (same && !r->split && smp && (r->pwrote >> (smp - 1) & 1)) r->split = 1; /* a target written in this pass */
+    if (same && !r->split && smp && (r->pwrote >> (smp - 1) & 1)) r->split = 1, spl_note(r, 1, smp); /* a target written in this pass */
     if (same && r->split) r->frame.splits++;
     if (!same || r->split) {
         new_pass(r, k, rp);
@@ -2811,6 +2952,69 @@ static int atf_ask(const KH1DrawState *d) {
 static int atf_fns(void) {
     return kh1_atfree_test && kh1_atfree_frag && kh1_atfree_tex && kh1_atfree_tex_fresh;
 }
+/* 2026-12-15 (config hazecut=, host KH1_HOST_HAZECUT; 0 the default, a test: the picture changes a little;
+ * docs/native-renderer-a.md "The GS path's draws, by group"): the island's horizon draws ~42 faint quads of haze a
+ * frame (alpha 3-22 %, ~100 x 150 pixels each, about two screens of blended pixels).  A GS path command into the 3D
+ * target of such layers (blended over As with 1 - As, no depth write, triangles, every vertex's alpha at most 32 of
+ * 128; a layer is a quad, two triangles in a row of one colour, or a triangle) keeps every other layer with its
+ * vertices' alpha doubled: two layers of alpha a give
+ * 2a - a^2, one of 2a gives 2a, within a^2 (<5 %) of it.  Half the pixels blended.  kh1_cmd_hazecut_n: [0] commands
+ * cut, [1] quads kept, [2] quads left out */
+int kh1_cmd_hazecut;
+u32 kh1_cmd_hazecut_n[3];
+void kh1_cmd_hazecut_report(void) {
+    printf("kh1-host: hazecut=%d: %u commands of faint layers cut, %u quads kept, %u left out\n", kh1_cmd_hazecut,
+           kh1_cmd_hazecut_n[0], kh1_cmd_hazecut_n[1], kh1_cmd_hazecut_n[2]);
+}
+static void hazecut(KH1CmdRec *r) {
+    u32 i;
+    for (i = 0; i < r->ncmd; i++) {
+        KH1Cmd *c = &r->cmd[i];
+        const KH1DrawState *d = c->d;
+        KH1GpuVert *v;
+        u32 j, q, nq, kept = 0;
+        if (c->kind != KH1_CMD_DRAW || c->nmat || c->skin || c->xi32 || c->xv || !c->hasv || c->lost ||
+            c->pass >= r->npass || r->pass[c->pass].rt != KH1_RT_MAIN)
+            continue;
+        if (d->n != 1 || d->setup || !d->pipe[0].blend || d->pipe[0].zwrite || d->pipe[0].cls != KH1_PA_TRIANGLES ||
+            d->blend.csel != 0 || d->blend.eq != KH1_BEQ_ADD || d->blend.fd != KH1_BF_ONE_MINUS_SRC_ALPHA || c->nv < 12 || c->nv % 3 ||
+            (u64)c->v0 * 32 + (u64)c->nv * 32 > r->vring.head)
+            continue;
+        v = (KH1GpuVert *)(void *)(r->vring.base + r->vring.cur * r->vring.slot + (u64)c->v0 * 32);
+        /* the layers: a quad is two triangles in a row of the same colour (a sprite's halves), else a triangle alone.
+         * Of the faint ones (every vertex's alpha at most 32) every other one is kept, its alpha doubled; the others
+         * stay as they were */
+        nq = 0;
+        {
+            u32 nf = 0, cut = 0;
+            for (q = 0, j = 0; j < c->nv;) {
+                u32 len = 3, t, faint = 1;
+                if (j + 6 <= c->nv && !memcmp(v[j].rgba, v[j + 3].rgba, 4)) len = 6;
+                for (t = 0; t < len; t++)
+                    if (v[j + t].rgba[3] > 32) faint = 0;
+                nq++;
+                if (!faint || !(nf++ & 1)) {
+                    if (q != j) memmove(&v[q], &v[j], len * sizeof *v);
+                    for (t = 0; faint && t < len; t++) {
+                        u32 a = v[q + t].rgba[3] * 2u;
+                        v[q + t].rgba[3] = (u8)(a > 0x80 ? 0x80 : a);
+                    }
+                    q += len;
+                    kept++;
+                } else {
+                    cut++;
+                }
+                j += len;
+            }
+            if (!cut) continue; /* (nothing moved: no faint layer left out) */
+        }
+        kh1_cmd_hazecut_n[0]++;
+        kh1_cmd_hazecut_n[1] += kept;
+        kh1_cmd_hazecut_n[2] += nq - kept;
+        c->nv = q;
+        c->prims = q / 3;
+    }
+}
 static void atf_gs_new(KH1CmdRec *r, KH1Cmd *c, const KH1DrawState *d) {
     u32 tl = 0, th = 255, t2, h2;
     c->atlo = 255;
@@ -2998,11 +3202,12 @@ void kh1_cmd_upload(KH1CmdRec *r, u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32
     c->x.dst = tgt_at(r, bb_hi & 0x3FFF, bb_hi >> 16 & 63, c->x.dx, c->x.dy, c->x.w, c->x.h);
     if (dir == 2) c->x.src = tgt_at(r, bb_lo & 0x3FFF, bb_lo >> 16 & 63, c->x.sx, c->x.sy, c->x.w, c->x.h);
     if (c->x.src || dir == 2) {
-        if (c->x.src || c->x.dst) r->split = 1;
+        if (c->x.src || c->x.dst) r->split = 1, spl_note(r, 2, (bb_hi & 0x3FFF) | (bb_hi >> 24 & 63) << 14 | (u32)(c->x.w >> 4) << 20);
     } else if (c->x.dst) { /* an upload: only into the open pass's own target (cmdbuf.h, 2026-10-31) */
         u32 t = c->x.dst - 1u;
         if (!r->npass || r->pass[r->npass - 1].tgt == t) {
             r->split = 1;
+            spl_note(r, 3, (bb_hi & 0x3FFF) | (bb_hi >> 24 & 63) << 14 | (u32)(c->x.w >> 4) << 20);
         } else {
             r->pwrote |= 1u << t;
             r->frame.xfer_joins++;
@@ -3030,7 +3235,7 @@ static void clut_cmd(KH1CmdRec *r, u32 tex0_lo, u32 tex0_hi, s32 slot, int fill,
     c->x.src = tgt_at(r, tex0_hi >> 5 & 0x3FFF, 1, 0, 0, bits8 ? 16 : 8, bits8 ? 16 : 2);
     atf_clut_src = c->x.src != 0;
     if (c->x.src) {
-        if (!kh1_cmd_rbjoin || !r->npass || r->pass[r->npass - 1].tgt == c->x.src - 1u) r->split = 1;
+        if (!kh1_cmd_rbjoin || !r->npass || r->pass[r->npass - 1].tgt == c->x.src - 1u) r->split = 1, spl_note(r, 4, tex0_hi >> 5 & 0x3FFF);
         else r->frame.xfer_joins++;
     }
 }
@@ -3204,38 +3409,40 @@ static int slot_clash(const KH1Cmd *x, const KH1Cmd *y) { /* x's upload against 
     return 0;
 }
 static u32 hoist_g; /* hoist_ok's G targets (drawn, written or sampled) */
+static u32 hoist_why; /* (KH1_HOST_SPLITS: hoist_ok's refusal, 1.. in order) */
+u32 kh1_cmd_hoist_no[16];
 static int hoist_ok(const KH1CmdRec *r, u32 a, u32 b) {
     const KH1CmdPass *m = &r->pass[a], *t = &r->pass[b];
     u32 s = m->cmd0, mid = m->cmd0 + m->ncmd, e = r->pass[b - 1].cmd0 + r->pass[b - 1].ncmd, i, j, gt = 0, gs = 0;
     u8 T = m->tgt;
-    if (T >= KH1_CMD_TARGETS || t->w != m->w || t->h != m->h) return 0;
+    if (T >= KH1_CMD_TARGETS || t->w != m->w || t->h != m->h) return (hoist_why = 1, 0);
     for (i = a + 1; i < b; i++) {
         const KH1CmdPass *g = &r->pass[i];
-        if (g->tgt >= KH1_CMD_TARGETS || g->tgt == T) return 0;
-        if (g->depth != KH1_DS_NONE && (g->depth == m->depth || g->depth == t->depth)) return 0;
+        if (g->tgt >= KH1_CMD_TARGETS || g->tgt == T) return (hoist_why = 2, 0);
+        if (g->depth != KH1_DS_NONE && (g->depth == m->depth || g->depth == t->depth)) return (hoist_why = 3, 0);
         gt |= 1u << g->tgt;
     }
     for (i = mid; i < e; i++) { /* G (and the transfers before it) */
         const KH1Cmd *c = &r->cmd[i];
         if (c->kind == KH1_CMD_DRAW && c->samples) {
-            if (c->samples - 1u == T) return 0;
+            if (c->samples - 1u == T) return (hoist_why = 4, 0);
             gs |= 1u << (c->samples - 1u);
         }
-        if (c->kind != KH1_CMD_DRAW && ((c->x.src && c->x.src - 1u == T) || (c->x.dst && c->x.dst - 1u == T))) return 0;
+        if (c->kind != KH1_CMD_DRAW && ((c->x.src && c->x.src - 1u == T) || (c->x.dst && c->x.dst - 1u == T))) return (hoist_why = 5, 0);
         if (c->kind != KH1_CMD_DRAW && c->x.dst) gt |= 1u << (c->x.dst - 1u);
     }
     for (i = s; i < mid; i++) { /* T's first pass */
         const KH1Cmd *c = &r->cmd[i];
-        if (c->kind == KH1_CMD_DRAW && c->samples && ((gt | gs) >> (c->samples - 1u) & 1)) return 0;
-        if (c->kind != KH1_CMD_DRAW && c->x.src && ((gt | gs) >> (c->x.src - 1u) & 1)) return 0;
-        if (c->kind != KH1_CMD_DRAW && c->x.dst && ((gt | gs) >> (c->x.dst - 1u) & 1) && !g_upload(c, gt | gs, T)) return 0;
+        if (c->kind == KH1_CMD_DRAW && c->samples && ((gt | gs) >> (c->samples - 1u) & 1)) return (hoist_why = 6, 0);
+        if (c->kind != KH1_CMD_DRAW && c->x.src && ((gt | gs) >> (c->x.src - 1u) & 1)) return (hoist_why = 7, 0);
+        if (c->kind != KH1_CMD_DRAW && c->x.dst && ((gt | gs) >> (c->x.dst - 1u) & 1) && !g_upload(c, gt | gs, T)) return (hoist_why = 8, 0);
         for (j = mid; j < e; j++)
-            if (slot_clash(c, &r->cmd[j]) || slot_clash(&r->cmd[j], c)) return 0;
+            if (slot_clash(c, &r->cmd[j]) || slot_clash(&r->cmd[j], c)) return (hoist_why = 9, 0);
     }
     /* the T passes' join: the transfers between them leave T alone */
     for (i = e; i < t->cmd0; i++) {
         const KH1Cmd *c = &r->cmd[i];
-        if (c->kind != KH1_CMD_DRAW && ((c->x.src && c->x.src - 1u == T) || (c->x.dst && c->x.dst - 1u == T))) return 0;
+        if (c->kind != KH1_CMD_DRAW && ((c->x.src && c->x.src - 1u == T) || (c->x.dst && c->x.dst - 1u == T))) return (hoist_why = 10, 0);
     }
     hoist_g = gt | gs;
     return 1;
@@ -3248,10 +3455,16 @@ static void hoist(KH1CmdRec *r) {
         u32 s, mid, e, n;
         for (b = a + 1; b < r->npass && r->pass[b].tgt != m->tgt; b++) ;
         if (b == r->npass || b == a + 1) continue;
-        if (r->pass[b].rt != m->rt || r->pass[b].psm != m->psm || r->pass[b].fbp != m->fbp || r->pass[b].fbw != m->fbw)
+        if (r->pass[b].rt != m->rt || r->pass[b].psm != m->psm || r->pass[b].fbp != m->fbp || r->pass[b].fbw != m->fbw) {
+            if (spl_on()) kh1_cmd_hoist_no[13]++;
             continue;
-        if (m->depth != KH1_DS_NONE && r->pass[b].depth != KH1_DS_NONE && m->depth != r->pass[b].depth) continue;
-        if (m->cmd0 + m->ncmd > r->pass[a + 1].cmd0 || !hoist_ok(r, a, b)) continue;
+        }
+        if (m->depth != KH1_DS_NONE && r->pass[b].depth != KH1_DS_NONE && m->depth != r->pass[b].depth) {
+            if (spl_on()) kh1_cmd_hoist_no[14]++;
+            continue;
+        }
+        if (m->cmd0 + m->ncmd > r->pass[a + 1].cmd0) { if (spl_on()) kh1_cmd_hoist_no[15]++; continue; }
+        if (!hoist_ok(r, a, b)) { if (spl_on()) kh1_cmd_hoist_no[hoist_why < 15 ? hoist_why : 0]++; continue; }
         s = m->cmd0;
         mid = m->cmd0 + m->ncmd;
         e = r->pass[b - 1].cmd0 + r->pass[b - 1].ncmd;
@@ -3470,6 +3683,308 @@ static void grabjoin(KH1CmdRec *r) {
     for (i = 0; i < r->npass; i++)
         for (j = r->pass[i].cmd0; j < r->pass[i].cmd0 + r->pass[i].ncmd && j < r->ncmd; j++)
             if (r->cmd[j].kind == KH1_CMD_DRAW) r->cmd[j].pass = i;
+}
+/* 2026-12-15 (config shatlas=, host KH1_HOST_SHATLAS; 1 the default, 0 the chain alone; docs/shadow-copies.md "The atlas"):
+ * after a chained frame, each shadow's off-screen pass but the last drawn into a target of its own (the copy target
+ * the chain had for it, its picture kept), and every capture taken out of its pass: the slot's copies become regions
+ * of one target (the atlas, regions H tall one under another, its memory main RAM on the Vita), all drawn in one
+ * scene, region k the slot as the frame found it then captures 0 .. k; the slot's own pass then the frame's N captures
+ * over the slot.  The 3D target's sprites that sampled copy k sample the atlas's region k (sreg).  Every region holds
+ * what copy k held, the slot what it held; 0.4.15's 8:19 (gputime=1): the captures' scenes ~0.5 ms of the GPU each.
+ * Scenes a frame: N off-screen + 2 against 2N.  Off by default since 0.4.20: on the Vita it crashed three builds
+ * running (0.4.17-0.4.19, GXM render targets and depth memory) and 0.4.19 made 8:19 slower (18.5-21.5 fps against
+ * the chain's 25.5), docs/shadow-copies.md */
+int kh1_cmd_shatlas = 0;
+u32 kh1_cmd_shatlas_frames, kh1_cmd_shatlas_whyn[8];
+static u32 shc_pc[SHCOPY_MAX + 1]; /* (shcopy, chained: each capture's pass index after its rebuild) */
+static u32 sha_own[KH1_CMD_MAX];
+#define SHA_NO(w) do { kh1_cmd_shatlas_whyn[w]++; return; } while (0)
+u32 kh1_cmd_shatlas_sub[8]; /* check 1's parts: a: capture passes out of order, b: off-screen / capture layout, c: draws in
+                            * the capture pass, d: capture pass not on its copy, e: stretch too long, f: passes overlap */
+char kh1_cmd_shatlas_dump[1024]; /* the first frame refused by check 1: its stretch's passes */
+static void sha_dump(const KH1CmdRec *r, u32 n, u32 sub, u32 k) {
+    u32 i, o, a, b;
+    kh1_cmd_shatlas_sub[sub]++;
+    if (kh1_cmd_shatlas_dump[0]) return;
+    a = shc_pc[0] ? shc_pc[0] - 1 : 0;
+    b = shc_pc[n - 1];
+    o = (u32)sprintf(kh1_cmd_shatlas_dump, "check 1%c at capture %u of %u; captures' passes", 'a' + (int)sub, k, n);
+    for (i = 0; i < n && o < 300; i++) o += (u32)sprintf(kh1_cmd_shatlas_dump + o, " %u", shc_pc[i]);
+    o += (u32)sprintf(kh1_cmd_shatlas_dump + o, "; passes %u..%u (tgt/draws/cmds/copy):", a, b);
+    for (i = a; i <= b && i < r->npass && o < 700; i++)
+        o += (u32)sprintf(kh1_cmd_shatlas_dump + o, " %u:%u/%u/%u@%u/%u", i, r->pass[i].tgt, r->pass[i].ndraw, r->pass[i].ncmd,
+                          r->pass[i].cmd0, r->pass[i].copy);
+    if (k < n && shc_pc[k] && shc_pc[k] < r->npass) { /* the capture's pass's commands: kind (d draw, t transfer), samples */
+        const KH1CmdPass *P = &r->pass[shc_pc[k]], *O = &r->pass[shc_pc[k] - 1];
+        o += (u32)sprintf(kh1_cmd_shatlas_dump + o, "; cmds %u..%u:", O->cmd0, P->cmd0 + P->ncmd);
+        for (i = O->cmd0; i < P->cmd0 + P->ncmd && i < r->ncmd && o < 750; i++)
+            o += (u32)sprintf(kh1_cmd_shatlas_dump + o, " %c%u", r->cmd[i].kind == KH1_CMD_DRAW ? 'd' : 't',
+                              r->cmd[i].kind == KH1_CMD_DRAW ? r->cmd[i].samples : r->cmd[i].x.dst);
+    }
+}
+#define SHA_N1(sub, k) do { sha_dump(r, n, sub, k); SHA_NO(1); } while (0)
+static int shcopy_state(const KH1CmdPass *p, KH1DrawState *d);
+static void shatlas(KH1CmdRec *r, u32 n, const u32 *ct, u32 x) {
+    u32 k, j, i, q, Bt = ~0u, A, H, W, R0, R1, nreg = n - 1, hreg, nadd, ok = 0, np = 0, pa = 0, total;
+    u32 cap_c[SHCOPY_MAX + 1], cap_d[SHCOPY_MAX + 1], cpv[SHCOPY_MAX], shv[SHCOPY_MAX][SHCOPY_MAX];
+    s32 delta;
+    const KH1CmdPass *S;
+    KH1CmdPass sp;
+    KH1DrawState cd;
+    KH1CmdState *ccs[SHCOPY_MAX], *scs[SHCOPY_MAX][SHCOPY_MAX];
+    u8 *cu;
+    f32 *pu;
+    static const s8 cx[6] = { 0, 1, 0, 1, 1, 0 }, cy[6] = { 0, 0, 1, 0, 1, 1 };
+    if (!kh1_cmd_shatlas || n < 3 || n > SHCOPY_MAX) return;
+    S = &r->pass[shc_pc[n - 1]]; /* the slot's pass: the chain's copy draw, its transfers, the last capture */
+    W = S->w;
+    H = S->h;
+    if (S->tgt != x || S->copy || !W || !H || W > 1024 || H * nreg > 4096) SHA_NO(0);
+    for (k = 0; k < n; k++) {
+        const KH1CmdPass *P = &r->pass[shc_pc[k]], *O;
+        const KH1Cmd *c;
+        u32 nd = 0;
+        if (!shc_pc[k] || (k && shc_pc[k] <= shc_pc[k - 1] + 1)) SHA_N1(0, k);
+        O = &r->pass[shc_pc[k] - 1];
+        /* (the off-screen pass, then the capture's; transfers alone may sit between them, outside both: the chain's rebuild
+         * keeps a pass's old command count, so a pass that gained transfers ends before them.  They keep their place) */
+        if (O->cmd0 + O->ncmd > P->cmd0 || P->ndraw != 2 || O->copy || P->cmd0 + P->ncmd > r->ncmd) SHA_N1(1, k);
+        for (j = O->cmd0 + O->ncmd; j < P->cmd0; j++)
+            if (r->cmd[j].kind == KH1_CMD_DRAW) SHA_N1(1, k);
+        cap_c[k] = cap_d[k] = ~0u;
+        for (j = P->cmd0; j < P->cmd0 + P->ncmd; j++)
+            if (r->cmd[j].kind == KH1_CMD_DRAW) {
+                if (!nd++) cap_c[k] = j;
+                else cap_d[k] = j;
+            }
+        if (nd != 2 || cap_c[k] != P->cmd0 || cap_d[k] + 1 != P->cmd0 + P->ncmd) SHA_N1(2, k);
+        c = &r->cmd[cap_d[k]];
+        if (!c->samples || c->sreg || !c->hasv || c->xv || c->xi32 || c->nmat || c->lost || !c->nv || c->nv > 64 ||
+            c->d->n != 1 || c->d->setup || c->d->pipe[0].shader.tex >= KH1_TEXFMT_P8 || c->sk != 0.0f ||
+            (u64)c->v0 * sizeof(KH1GpuVert) + (u64)c->nv * sizeof(KH1GpuVert) > r->vring.head)
+            SHA_NO(2);
+        if (Bt == ~0u) Bt = c->samples - 1u;
+        else if (c->samples - 1u != Bt) SHA_NO(2);
+        if (O->tgt != Bt) SHA_NO(3);
+        if (k + 1 < n && (P->tgt != ct[k] || ct[k] >= KH1_CMD_TARGETS)) SHA_N1(3, k);
+    }
+    if (Bt >= KH1_CMD_TARGETS || Bt == x) SHA_NO(3);
+    R0 = r->pass[shc_pc[0] - 1].cmd0;
+    R1 = S->cmd0 + S->ncmd;
+    if (R1 - R0 > KH1_CMD_MAX) SHA_N1(4, 0);
+    /* the stretch's commands by pass (~0u: none); passes in order, none overlapping */
+    for (j = R0; j < R1; j++) sha_own[j - R0] = ~0u;
+    for (i = shc_pc[0] - 1; i <= shc_pc[n - 1]; i++) {
+        const KH1CmdPass *p = &r->pass[i];
+        int own = 0;
+        if (i > shc_pc[0] - 1 && p->cmd0 < r->pass[i - 1].cmd0 + r->pass[i - 1].ncmd) SHA_N1(5, i);
+        if (p->cmd0 < R0 || p->cmd0 + p->ncmd > R1) SHA_N1(5, i);
+        for (j = p->cmd0; j < p->cmd0 + p->ncmd; j++) sha_own[j - R0] = i;
+        for (k = 0; k < n; k++)
+            if (i == shc_pc[k] || i + 1 == shc_pc[k]) own = 1;
+        if (!own && (p->tgt == Bt || p->tgt == x)) SHA_NO(4);
+        for (k = 0; !own && k + 1 < n; k++)
+            if (p->tgt == ct[k]) SHA_NO(4);
+    }
+    /* nothing else in the stretch reads B or a copy: B now holds only the last shadow's picture, copy k only its own */
+    for (j = R0; j < R1; j++) {
+        const KH1Cmd *c = &r->cmd[j];
+        u32 pi = sha_own[j - R0];
+        int own = 0;
+        for (k = 0; k < n; k++)
+            if (pi == shc_pc[k] || pi + 1 == shc_pc[k]) own = 1;
+        if (c->kind == KH1_CMD_DRAW) {
+            if (c->samples == Bt + 1 && !own) SHA_NO(4);
+            for (k = 0; k + 1 < n; k++)
+                if (c->samples == ct[k] + 1 && j != cap_c[k + 1]) SHA_NO(4);
+        } else {
+            if (c->x.src == Bt + 1 || c->x.dst == Bt + 1) SHA_NO(4);
+            for (k = 0; k + 1 < n; k++)
+                if (c->x.src == ct[k] + 1 || c->x.dst == ct[k] + 1) SHA_NO(4);
+        }
+    }
+    nadd = nreg + nreg * (nreg + 1) / 2; /* the regions' copies, region k's captures 0 .. k */
+    delta = (s32)(nadd + n) - (s32)(2 * n);
+    if ((s32)r->ncmd + delta > KH1_CMD_MAX || r->npass + 2 > KH1_CMD_PASSES) SHA_NO(5);
+    A = tgt_find(r, tgt_key(S->rt, S->fbp, S->fbw) | 1u << 30 | 15u << 26, 1); /* (bits 26-30: the copies' are 0 .. 14) */
+    if (A == ~0u || A == x || A == Bt) SHA_NO(5);
+    if (!shcopy_state(S, &cd)) SHA_NO(6);
+    /* the atlas pass's uniform, the copies' zeroed one, the regions' vertices and records */
+    pu = (f32 *)kh1_ring_alloc(&r->uring, KH1_RING_UNIFORM_SLOT, KH1_RING_UNIFORM_SLOT);
+    cu = pu ? (u8 *)kh1_ring_alloc(&r->uring, KH1_RING_UNIFORM_SLOT, KH1_RING_UNIFORM_SLOT) : 0;
+    if (!cu) SHA_NO(6);
+    pu[0] = 2.0f / (f32)W;
+    { /* 0.4.17's crash at Agrabah's 8:19: an atlas of nreg regions made the backend allocate a new one (and vitaGL a
+       * new GXM render target, freed 4 frames later) each time the number of shadows changed, 102 times, until GXM
+       * had no render target left (SCE_GXM_ERROR_OUT_OF_RENDER_TARGETS) for a shadow's buffer.  The atlas only grows:
+       * as tall as the most regions it has held at this region height; the regions past nreg are not drawn or read */
+        static u32 sha_hh, sha_hreg;
+        if (H != sha_hh) sha_hh = H, sha_hreg = 0;
+        if (nreg > sha_hreg) sha_hreg = nreg;
+        hreg = sha_hreg;
+    }
+    pu[1] = 2.0f / (f32)(H * hreg);
+    pu[2] = pu[3] = -1.0f;
+    memset(cu, 0, KH1_RING_UNIFORM_SLOT);
+    for (k = 0; k < nreg; k++) {
+        KH1GpuVert *v = (KH1GpuVert *)kh1_ring_alloc(&r->vring, 6u * (u32)sizeof(KH1GpuVert), (u32)sizeof(KH1GpuVert));
+        KH1BatchKey kk;
+        if (!v) SHA_NO(6);
+        for (j = 0; j < 6; j++) { /* past the region's edges all round (its scissor keeps it in), s and t over the slot */
+            f32 mg = 8.0f;
+            memset(&v[j], 0, sizeof v[j]);
+            v[j].x = cx[j] ? (f32)W + mg : -mg;
+            v[j].y = cy[j] ? (f32)H + mg : -mg;
+            v[j].s = v[j].x / (f32)W;
+            v[j].t = v[j].y / (f32)H;
+            v[j].y += (f32)(k * H);
+            v[j].q = 1.0f;
+            v[j].rgba[0] = v[j].rgba[1] = v[j].rgba[2] = v[j].rgba[3] = 0x80;
+        }
+        cpv[k] = (u32)((u8 *)v - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);
+        memset(&kk, 0, sizeof kk);
+        kk.pipe[0] = cd.pipe[0];
+        kk.sampler = cd.sampler;
+        kk.rt = S->rt;
+        kk.psm = S->psm;
+        kk.depth = KH1_DS_NONE;
+        kk.fbp = S->fbp;
+        kk.fbw = S->fbw;
+        kk.sy0 = (s32)(k * H);
+        kk.sx1 = (s32)W;
+        kk.sy1 = (s32)((k + 1) * H);
+        ccs[k] = st_take(r, &kk, &cd);
+        if (!ccs[k]) SHA_NO(6);
+        for (q = 0; q <= k; q++) { /* capture q in region k: its vertices and scissor moved down k regions */
+            const KH1Cmd *c = &r->cmd[cap_d[q]];
+            const KH1GpuVert *sv = (const KH1GpuVert *)(const void *)(r->vring.base + r->vring.cur * r->vring.slot + (u64)c->v0 * sizeof(KH1GpuVert));
+            KH1GpuVert *w = (KH1GpuVert *)kh1_ring_alloc(&r->vring, c->nv * (u32)sizeof(KH1GpuVert), (u32)sizeof(KH1GpuVert));
+            if (!w) SHA_NO(6);
+            for (j = 0; j < c->nv; j++) {
+                w[j] = sv[j];
+                w[j].y += (f32)(k * H);
+            }
+            shv[k][q] = (u32)((u8 *)w - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);
+            kk = *c->k;
+            if (kk.sy0 < 0) kk.sy0 = 0;
+            if (kk.sy1 > (s32)H) kk.sy1 = (s32)H;
+            if (kk.sx0 < 0) kk.sx0 = 0;
+            if (kk.sx1 > (s32)W) kk.sx1 = (s32)W;
+            kk.sy0 += (s32)(k * H);
+            kk.sy1 += (s32)(k * H);
+            scs[k][q] = st_take(r, &kk, c->d);
+            if (!scs[k][q]) SHA_NO(6);
+        }
+    }
+    /* the stretch rebuilt in rot_tmp and its passes in shc_pass */
+    for (i = 0; i < shc_pc[0] - 1; i++) shc_pass[np++] = r->pass[i];
+    for (j = R0; j < R1; j++) {
+        u32 pi = sha_own[j - R0];
+        int kc = -1, ko = -1;
+        const KH1Cmd *c = &r->cmd[j];
+        for (k = 0; k < n; k++) {
+            if (pi == shc_pc[k]) kc = (int)k;
+            if (pi + 1 == shc_pc[k]) ko = (int)k;
+        }
+        if (pi != ~0u && j == r->pass[pi].cmd0 && kc < 0) { /* a pass begins (a capture's commands join the off-screen pass before) */
+            KH1CmdPass p = r->pass[pi];
+            p.cmd0 = R0 + ok;
+            if (ko >= 0 && (u32)ko + 1 < n) {
+                p.tgt = (u8)ct[ko];
+                p.nolook = 1;
+                r->tsw[ct[ko]] = r->tsw[Bt];
+            }
+            shc_pass[np++] = p;
+            pa = np - 1;
+        }
+        if (kc >= 0 && (j == cap_c[kc] || j == cap_d[kc])) {
+            if (j != cap_d[kc] || (u32)kc + 1 < n) continue;
+        } else {
+            KH1Cmd *o = &rot_tmp[ok++];
+            *o = *c;
+            if (ko >= 0 && (u32)ko + 1 < n && o->kind == KH1_CMD_DRAW && o->samples == Bt + 1) o->samples = (u8)(ct[ko] + 1);
+            if (kc >= 0 && pa < np) shc_pass[pa].ncmd++; /* (a capture's transfer: the off-screen pass before it, which it follows) */
+            continue;
+        }
+        /* the last capture: the atlas's pass, then the slot's */
+        {
+            KH1CmdPass a;
+            memset(&a, 0, sizeof a);
+            a.rt = S->rt;
+            a.psm = S->psm;
+            a.depth = KH1_DS_NONE;
+            a.fbp = S->fbp;
+            a.fbw = S->fbw;
+            a.w = W;
+            a.h = H * hreg;
+            a.cmd0 = R0 + ok;
+            a.ncmd = a.ndraw = nadd;
+            a.uoff = (u32)((u8 *)pu - (r->uring.base + r->uring.cur * r->uring.slot));
+            a.tgt = (u8)A;
+            a.copy = (u8)(x + 1);
+            a.atlas = 1;
+            a.rh = (u16)H;
+            r->tsw[A] = r->tsw[x];
+            for (k = 0; k < nreg; k++) {
+                KH1Cmd *o = &rot_tmp[ok++];
+                memset(o, 0, sizeof *o);
+                o->kind = KH1_CMD_DRAW;
+                o->k = &ccs[k]->k;
+                o->d = &ccs[k]->d;
+                o->v0 = cpv[k];
+                o->nv = 6;
+                o->prims = 2;
+                o->hasv = 1;
+                o->uoff = (u32)(cu - (r->uring.base + r->uring.cur * r->uring.slot));
+                o->samples = (u8)(x + 1);
+                o->wtex = 2;
+                o->tslot = o->pslot = -1;
+                for (q = 0; q <= k; q++) {
+                    o = &rot_tmp[ok++];
+                    *o = r->cmd[cap_d[q]];
+                    o->k = &scs[k][q]->k;
+                    o->d = &scs[k][q]->d;
+                    o->v0 = shv[k][q];
+                    o->samples = (u8)(ct[q] + 1);
+                }
+            }
+            shc_pass[np++] = a;
+            sp = *S;
+            sp.cmd0 = R0 + ok;
+            sp.ncmd = sp.ndraw = n;
+            for (q = 0; q < n; q++) {
+                KH1Cmd *o = &rot_tmp[ok++];
+                *o = r->cmd[cap_d[q]];
+                if (q + 1 < n) o->samples = (u8)(ct[q] + 1);
+            }
+            shc_pass[np++] = sp;
+        }
+    }
+    total = ok;
+    if ((s32)total != (s32)(R1 - R0) + delta) SHA_NO(7); /* (cannot happen: nothing written back yet) */
+    for (i = shc_pc[n - 1] + 1; i < r->npass; i++) {
+        shc_pass[np] = r->pass[i];
+        shc_pass[np++].cmd0 = (u32)((s32)r->pass[i].cmd0 + delta);
+    }
+    if (delta) memmove(&r->cmd[R0 + total], &r->cmd[R1], (r->ncmd - R1) * sizeof *r->cmd);
+    memcpy(&r->cmd[R0], rot_tmp, total * sizeof *r->cmd);
+    r->ncmd = (u32)((s32)r->ncmd + delta);
+    memcpy(r->pass, shc_pass, np * sizeof *r->pass);
+    r->npass = np;
+    for (j = R0 + total; j < r->ncmd; j++) { /* the sprites that read copy k read its region */
+        KH1Cmd *c = &r->cmd[j];
+        if (c->kind != KH1_CMD_DRAW || !c->samples) continue;
+        for (k = 0; k < nreg; k++)
+            if (c->samples == ct[k] + 1) {
+                c->samples = (u8)(A + 1);
+                c->sreg = (u8)(k + 1);
+                break;
+            }
+    }
+    for (i = 0; i < r->npass; i++)
+        for (q = r->pass[i].cmd0; q < r->pass[i].cmd0 + r->pass[i].ncmd && q < r->ncmd; q++)
+            if (r->cmd[q].kind == KH1_CMD_DRAW) r->cmd[q].pass = i;
+    kh1_cmd_shatlas_frames++;
 }
 static void shcopy(KH1CmdRec *r) {
     u32 cap[KH1_CMD_PASSES], ncap = 0, i, j, k, x, T, m = ~0u, tn = ~0u, r0, r1, nk = 0, ns = 0, ncopy = 0, np, q;
@@ -3700,6 +4215,7 @@ static void shcopy(KH1CmdRec *r) {
                 if (chain)
                     for (k = 0; k < ncap; k++)
                         if (i == cap[k]) { /* shchain: the copy, then the capture, into the copy's target (the slot's for the last) */
+                            shc_pc[k] = np; /* (shatlas: its index once pushed below) */
                             p.ncmd++;
                             p.ndraw++;
                             if (k + 1 < ncap) {
@@ -3752,6 +4268,7 @@ static void shcopy(KH1CmdRec *r) {
     for (i = 0; i < r->npass; i++)
         for (q = r->pass[i].cmd0; q < r->pass[i].cmd0 + r->pass[i].ncmd && q < r->ncmd; q++)
             if (r->cmd[q].kind == KH1_CMD_DRAW) r->cmd[q].pass = i;
+    if (chain && ncopy == ncap) shatlas(r, ncap, ct, x);
 }
 
 /* 2026-12-08 (natra-11, docs/native-renderer-a.md "The map's no-discard draws first"; config atorder=, host
@@ -3920,6 +4437,70 @@ void kh1_cmd_frame(KH1CmdRec *r) {
         if (dw[i] >= 0) r->ddrawn[i] = 1;
     atf_gs_frame(r); /* (natra-10: the GS path's alpha tests that cannot fail) */
     atorder(r);      /* (natra-11: the map's no-discard draws first) */
+    if (kh1_cmd_hazecut) hazecut(r); /* (2026-12-15: half the faint layers, above) */
+    if (kh1_cmd_gsfill_f1) /* (gsfill: the frame's GS path draws into the 3D target, by primitive) */
+        for (i = 0; i < r->ncmd; i++) {
+            const KH1Cmd *c = &r->cmd[i];
+            const KH1GpuVert *w;
+            u32 q, nper;
+            u32 src;
+            if (c->kind != KH1_CMD_DRAW || c->xv || !c->nv || c->lost || c->pass >= r->npass ||
+                r->pass[c->pass].rt != KH1_RT_MAIN)
+                continue;
+            src = c->xi32 ? 3 : c->skin ? 2 : c->nmat ? 1 : 0;
+            if (src || !c->hasv || !c->prims) { /* (a native draw in the ring: counted, no screen area) */
+                gsfill(KH1_RT_MAIN, 0, c->nv, c->d, c->samples, src ? src : 1, 1);
+                continue;
+            }
+            w = (const KH1GpuVert *)(const void *)(r->vring.base + r->vring.cur * r->vring.slot + (u64)c->v0 * sizeof(KH1GpuVert));
+            nper = c->nv / c->prims;
+            if (!nper) continue;
+            for (q = 0; q < c->prims; q++) gsfill(KH1_RT_MAIN, w + q * nper, nper, c->d, c->samples, 0, q == 0);
+        }
+    { /* 2026-12-15 (the Vita's "frames:" line): passes, 3D-target passes and draw commands recorded, summed */
+        extern volatile u32 kh1_cmd_sum_passes, kh1_cmd_sum_main, kh1_cmd_sum_draws, kh1_cmd_sum_frames;
+        u32 m = 0, dr = 0;
+        for (i = 0; i < r->npass; i++) {
+            if (r->pass[i].rt == KH1_RT_MAIN) m++;
+            dr += r->pass[i].ndraw;
+        }
+        if (r->ncmd) {
+            kh1_cmd_sum_frames++;
+            kh1_cmd_sum_passes += r->npass;
+            kh1_cmd_sum_main += m;
+            kh1_cmd_sum_draws += dr;
+        }
+    }
+    if (spl_on() && r->ncmd && !spl_lastf) { /* (KH1_HOST_SPLITS: the first frame's commands, once) */
+        spl_lastf = 1;
+        for (i = 0; i < r->npass; i++)
+            printf("kh1-host: splpass %2u rt %u tgt %u fbp %04x %ux%u depth %u cmds %u-%u draws %u load %u store %u why %u\n", i,
+                   r->pass[i].rt, r->pass[i].tgt, r->pass[i].fbp, r->pass[i].w, r->pass[i].h, r->pass[i].depth,
+                   r->pass[i].cmd0, r->pass[i].cmd0 + r->pass[i].ncmd, r->pass[i].ndraw, r->pass[i].load,
+                   r->pass[i].store, r->pass[i].why);
+        for (i = 0; i < r->ncmd; i++) {
+            const KH1Cmd *c = &r->cmd[i];
+            const KH1CmdPass *p = &r->pass[c->pass];
+            if (c->kind == KH1_CMD_DRAW)
+                printf("kh1-host: splcmd %3u pass %2u rt %u fbp %04x: draw tex0 %08x prims %u nv %u nmat %u xv %d abe %u "
+                       "smp %u scis %u,%u-%u,%u\n", i, c->pass, p->rt, p->fbp, c->d->tex0_lo, c->prims, c->nv, c->nmat,
+                       c->xv != 0, c->d->pipe[0].blend, c->samples, 0, 0, 0, 0);
+            else
+                printf("kh1-host: splcmd %3u pass %2u rt %u fbp %04x: %s bb %08x %08x src %u dst %u %ux%u at %u,%u tex0 "
+                       "%08x %08x slot %d fill %u\n", i, c->pass, p->rt, p->fbp,
+                       c->kind == KH1_CMD_UPLOAD ? "upload" : c->kind == KH1_CMD_COPY ? "copy" : c->kind == KH1_CMD_CLUT
+                       ? "clut" : "texture", c->x.bb_lo, c->x.bb_hi, c->x.src, c->x.dst, c->x.w, c->x.h, c->x.dx, c->x.dy,
+                       c->x.tex0_lo, c->x.tex0_hi, c->x.slot, c->x.fill);
+        }
+    }
+    if (spl_on()) { /* (KH1_HOST_SPLITS census) */
+        spl_frames++;
+        spl_passes += r->npass;
+        for (i = 0; i < r->npass; i++)
+            if (r->pass[i].rt == KH1_RT_MAIN) spl_main++;
+        spl_hoists += fc->hoists;
+        spl_xj += fc->xfer_joins;
+    }
     fc->frames = 1;
     fc->passes = r->npass;
     fc->cmds = r->ncmd;

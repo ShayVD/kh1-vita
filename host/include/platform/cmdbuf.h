@@ -118,6 +118,8 @@ typedef struct {
     u8 samples;        /* 1 + the KH1CmdRec.tgt index it samples, 0 none */
     u8 wtex;           /* wide screen: the target it samples has the view's margin, so it is sampled its whole width
                         * (its s taken over that width, KH1CmdRec.tsw) */
+    u8 sreg;           /* 2026-12-15 (shatlas, cmdbuf.c): 1 + the region of the target it samples (an atlas of the slot's
+                        * copies, regions rh tall one under another), 0 the whole target */
     f32 sk;            /* wide screen (2026-11-11): the factor its vertices' s (and the shader's region on u) are taken
                         * by, 0 none: 2^TW / tsw with wtex; with a full-screen packet's u stretch (KH1CmdRec.ustr) over
                         * a texture that is not a target with the margin (the held frame loaded back from main memory,
@@ -168,6 +170,9 @@ typedef struct {
     u8 feedback;       /* a command samples this pass's own target */
     u8 zseen, dwhy;    /* a draw used Z already; a later pass needs the depth written here */
     u8 copy;           /* 2026-11-16 (shcopy, below): 1 + the target this pass copies whole (its one draw); 0 a game pass */
+    u8 atlas;          /* 2026-12-15 (shatlas): the slot copies' atlas, regions rh tall (its target in main memory) */
+    u8 nolook;         /* 2026-12-15 (shatlas): a game pass moved to a target of the port's (not one a lookup by kind wants) */
+    u16 rh;            /* (atlas) a region's height */
 } KH1CmdPass;
 
 typedef struct {
@@ -288,6 +293,9 @@ extern int kh1_cmd_shcopy_max; /* 2026-12-13: config shcopymax=, the copies a fr
 extern int kh1_cmd_shcopy_one; /* 2026-11-24: 1 (the default) frames capturing into several slots copy the busiest one's */
 extern int kh1_cmd_shchain; /* 2026-12-14: config shchain=, 1 (the default) each capture drawn into its copy (one scene a shadow fewer) */
 extern u32 kh1_cmd_shchain_frames, kh1_cmd_shchain_off, kh1_cmd_shchain_whyn[4]; /* frames chained; frames shcopy copied the old way instead */
+extern int kh1_cmd_shatlas; /* 2026-12-15: config shatlas=, 1 (the default) a chained frame's copies one atlas scene (cmdbuf.c) */
+extern u32 kh1_cmd_shatlas_frames, kh1_cmd_shatlas_whyn[8]; /* frames made so; why a chained frame was not */
+extern u32 kh1_cmd_shatlas_sub[8]; extern char kh1_cmd_shatlas_dump[1024]; /* check 1 split; the first refused frame */
 extern u32 kh1_cmd_shcopy_slots; /* frames with captures into more than one slot */
 extern u32 kh1_cmd_shcopy_capmax; /* 2026-11-25: the most captures into one slot in a frame (22: more than 9, left alone) */
 /* 2026-12-08 (cmdbuf.c grabjoin; docs/shadow-copies.md "The cloak's grabs"; config grabjoin=, host KH1_HOST_GRABJOIN):

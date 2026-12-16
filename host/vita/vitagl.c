@@ -331,6 +331,8 @@ typedef struct {
                   scenes that sampled it) */
     u32 ndraw; /* 0.0.32: the draws into it (snapshot reuse: with wver, nothing
                   wrote it since) */
+    u8 ram;    /* 2026-12-15 (cmdbuf.c shatlas): the shadow copies' atlas, its texels in main RAM (vglAlloc) */
+    u32 rh;    /* (the atlas) its regions' height */
 } Target;
 extern f32 kh1_render_scale;
 static Target tgt[KH1_CMD_TARGETS], shown;
@@ -580,6 +582,104 @@ static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
 }
 static Target *target(u32 slot, u32 rt, u32 w, u32 h) {
     return slot < KH1_CMD_TARGETS ? target_make(&tgt[slot], rt, w, h) : 0;
+}
+/* 2026-12-15 (cmdbuf.c shatlas; gxmrec.h alias 2): the shadow copies' atlas, regions rh tall one under another, up to
+ * 4096 tall: its texels in main RAM (CDRAM had ~5.8 MiB free at Agrabah's 8:19), a linear texture vitaGL frees as any */
+u32 kh1_vita_atlas_made, kh1_vita_atlas_fail;
+static Target *target_atlas(u32 slot, u32 kind, u32 w, u32 h, u32 rh) {
+    Target *t;
+    void *mem;
+    u32 stride;
+    if (slot >= KH1_CMD_TARGETS || !w || !h || !rh || w > 1024 || h > 4096 || h % rh)
+        return 0;
+    t = &tgt[slot];
+    if (t->mem && t->fbo && t->ram && t->w == w && t->h == h) {
+        t->rh = rh;
+        return t;
+    }
+    finish_at(1);
+    if (t->fbo)
+        glDeleteFramebuffers(1, &t->fbo);
+    if (t->texture)
+        glDeleteTextures(1, &t->texture);
+    {
+        u32 v = t->wver + 1;
+        memset(t, 0, sizeof *t);
+        t->wver = v;
+    }
+    stride = (w + 7u) & ~7u;
+    mem = vglAlloc(stride * 4u * h, VGL_MEM_RAM);
+    if (!mem) {
+        if (kh1_vita_atlas_fail++ < 8)
+            kh1_vita_log("kh1-vgl: shatlas: no main RAM for the atlas (%u x %u); vitaGL free %u KiB of main\n", w, h,
+                         (u32)(vglMemFree(VGL_MEM_RAM) >> 10));
+        return 0;
+    }
+    memset(mem, 0, stride * 4u * h);
+    t->w = w;
+    t->h = h;
+    t->rt = kind;
+    t->ram = 1;
+    t->rh = rh;
+    glGenTextures(1, &t->texture);
+    texp_forget(t->texture);
+    glBindTexture(GL_TEXTURE_2D, t->texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    vglSetupTexture(GL_TEXTURE_2D, mem, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, SCE_GXM_TEXTURE_LINEAR, (GLsizei)w, (GLsizei)h, 1);
+    t->mem = vglGetTexDataPointer(GL_TEXTURE_2D);
+    t->stride = (u32)vglGetTextureStride(GL_TEXTURE_2D) / 4;
+    glGenFramebuffers(1, &t->fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->texture, 0);
+    if (!t->mem || t->stride != stride || glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        if (kh1_vita_atlas_fail++ < 8)
+            kh1_vita_log("kh1-vgl: shatlas: the atlas's framebuffer failed (%u x %u, stride %u)\n", w, h, t->stride);
+        t->mem = 0;
+        return 0;
+    }
+    kh1_vita_atlas_made++;
+    kh1_vita_log("kh1-vgl: shatlas: atlas %u x %u (regions %u tall) in main RAM at %p\n", w, h, rh, mem);
+    return t;
+}
+/* region k of the atlas as a texture of its own (gxmrec.h sreg): a linear texture over the region's rows */
+static Target atv[16];
+static Target *atlas_view(const Target *a, u32 k) {
+    Target *v;
+    u8 *p;
+    if (!a->ram || !a->mem || !a->rh || k >= 16 || (k + 1) * a->rh > a->h)
+        return 0;
+    v = &atv[k];
+    p = a->mem + (size_t)k * a->rh * a->stride * 4u;
+    if (!v->texture) {
+        glGenTextures(1, &v->texture);
+        texp_forget(v->texture);
+        glBindTexture(GL_TEXTURE_2D, v->texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    if (v->mem != p || v->w != a->w || v->h != a->rh) {
+        glBindTexture(GL_TEXTURE_2D, v->texture);
+        vglOverloadTexDataPointer(GL_TEXTURE_2D, NULL); /* (the atlas's memory: vitaGL must not free it) */
+        vglSetupTexture(GL_TEXTURE_2D, p, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, SCE_GXM_TEXTURE_LINEAR, (GLsizei)a->w,
+                        (GLsizei)a->rh, 1);
+        v->mem = p;
+        v->w = a->w;
+        v->h = a->rh;
+    }
+    v->stride = a->stride;
+    v->rt = a->rt;
+    v->sc = 1.0f;
+    v->fbo = 0;
+    v->pend = 0;
+    v->wver = a->wver;
+    v->used = a->used;
+    v->wused = a->wused;
+    return v;
 }
 /* 2026-12-12 (docs/reddit-report-2026-12.md "EXP and munny"; config hudadd=, 1 the default, 0 off; diagnostic): the
  * munny counter and the EXP labels have never shown on the Vita, while the host's recorder makes their draws with the
@@ -4757,7 +4857,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         rts_alias = a;
                     }
                 }
-                cur = target(c->tgt, c->rt, c->w, c->h);
+                cur = c->alias == 2 ? target_atlas(c->tgt, c->rt, c->w, c->h, c->dy) : target(c->tgt, c->rt, c->w, c->h);
                 if (!cur) {
                     skip("target");
                     break;
@@ -4821,13 +4921,27 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 st(ST_BEGIN_PEND);
                 glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
                 st(ST_BEGIN_FB);
-                if (!vglBindSharedDepthBuffer(cur->fbo, group, c->w, c->h)) {
+                if (c->alias == 2) { /* 0.4.18's crash (cmdbuf.c shatlas): the atlas draws no depth, and binding a shared
+                                      * group grew that group to the atlas's size (256 x 2304: 6.5 MB of CDRAM, none left).
+                                      * Its scenes get no depth surface at all, and no load / store modes (which would be
+                                      * left for the group's next scene) */
+#ifdef VGL_KH1_NODEPTH
+                    if (!vglNoDepthBufferKH1(cur->fbo)) {
+#else
+                    { /* (a vitaGL without vglNoDepthBufferKH1: the atlas's scene is skipped; shatlas is 0 by default) */
+#endif
+                        skip("atlas depth");
+                        pk_pay();
+                        cur = 0;
+                        break;
+                    }
+                } else if (!vglBindSharedDepthBuffer(cur->fbo, group, c->w, c->h)) {
                     skip("shared depth allocation");
                     pk_pay();
                     cur = 0;
                     break;
                 }
-                if (kh1_vita_dls && KH1_DLS_HAVE) {
+                if (kh1_vita_dls && KH1_DLS_HAVE && c->alias != 2) {
                     int load = 0, store = 0, brk = 0, ro;
                     u32 upl = 0; /* the targets uploaded into so far in the scene (their binds flush, and may wait) */
                     for (j = i + 1; j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++) {
@@ -5207,6 +5321,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         c->src <= KH1_CMD_TARGETS ? &tgt[c->src - 1] : 0;
                     if (sm && (sm->u.tile || sm->v.tile))
                         kh1_vita_tile_target++; /* (regtile: a target has no tile texture; sampled whole) */
+                    if (s && c->sreg) /* (shatlas: a region of the atlas) */
+                        s = atlas_view(s, c->sreg - 1u);
                     if (!s || !s->mem) {
                         tm_why = TM_TARGET;
                         break;

@@ -423,3 +423,101 @@ at (0-15, 64-79); the captures' window is centred (a = (256 - w) / 2), so they m
 window. Uploads into the slot are now let through (they stay in place; the copies hold the chain without them, so those
 two rows can differ there); a transfer that reads the slot still refuses the chain. Host test and Vita compile pass;
 for 0.4.12.
+
+### The GPU's time by pass kind (0.4.15, `gputime=1`, 2026-12-15) and the atlas re-costed
+
+Median GPU time a 2 s window: 8:19 (24 fps) busy 2,007 ms: off-screen 547 ms (714 scenes), other (the chained
+captures) 463 ms (663), 3D target 462 ms (51), unattributed 421 ms (510; with this many scenes the poll's ring loses
+them, mostly shadows), display 79, slot capture 28. 8:5 (29 fps) busy 1,594 ms: 3D target 852 ms. DI horizon 1:0
+(29 fps) busy 1,688 ms: 3D target 903 ms. So the shadows are ~70% of the GPU at 8:19 and the 3D target is half of it
+everywhere else.
+
+Per scene: a 256 x 256 slot capture ~0.53 ms, a 960 x 544 display scene ~2.0 ms; a line through the two gives ~0.3 ms
+fixed a scene and ~0.2 ms for a 256 x 256 scene's tiles and fill.
+
+GXM's valid region (`sceGxmBeginScene`) has only a max corner in the SDK (`SceGxmValidRegion { xMax, yMax }`), and the
+shadows' windows are centred, so it would not trim their tiles; GXM has no colour load control. Not taken.
+
+The atlas re-costed with those numbers: it keeps the N off-screen scenes and turns the N capture scenes into 2, saving
+~(N - 2) x 0.5 ms (13 shadows: ~5.5 ms), but its region scene draws region k as the slot plus captures 1 .. k
+(N (N + 1) / 2 + N sprites: 104 for 13) and loads and stores N regions: ~4 ms back. Net ~1-2 ms a frame for the
+largest change the shadows have had. Not started.
+
+## The atlas (`shatlas=1`, 2026-12-15, for 0.4.16)
+
+Asked for by the owner after the costing above. After a chained frame (`cmdbuf.c shatlas`, run at the end of
+`shcopy`): each shadow's off-screen pass but the last is drawn into the copy target the chain had made for it (its
+picture kept, the pass marked `nolook` so a lookup by kind still finds the game's buffer), the last into the buffer
+itself; every capture is taken out of its pass (its transfers join the off-screen pass before it). Where the last
+capture was: the atlas pass, one target W x H(N - 1) whose region k is the slot as the frame found it (the copy sprite,
+scissored to the region) then captures 0 .. k moved down k regions, each sampling its shadow's own picture; then the
+slot's pass, captures 0 .. N - 1 over the slot. The 3D target's sprites that read copy k read the atlas's region k
+(`KH1Cmd.sreg`, `KH1GxmCall.sreg`). Each region holds what copy k held and the slot what it held, so the pixels are the
+chain's. Scenes for N shadows: N + 2 against 2N (11 shadows: 13 against 22).
+
+The backend (`vitagl.c target_atlas`, BEGIN_SCENE `alias` 2 with `dy` the region height) makes the atlas a linear
+texture in main RAM (`vglAlloc(VGL_MEM_RAM)`, `vglSetupTexture`), up to 4096 tall; region k is sampled through a
+texture over its rows (`atlas_view`, the atlas's memory with vitaGL told not to free it). The copy targets are reused
+for the off-screen pictures, so CDRAM use does not grow; the atlas is the one new allocation (256 x 3,584 x 4: 3.5 MiB
+of main RAM at 15 shadows).
+
+Left to the chain (counted in `kh1-vita: shatlas=1: ... (so far not: ...)`): fewer than 3 shadows, a capture pass
+not exactly the chain's copy then one capture, a capture with a palette, a native or a scaled draw, the off-screen
+buffer or a copy read or written by anything else in the stretch, no room for the commands or records.
+
+Checked: `tests/host/cmdbuf_test.c` frame 7e (3 shadows: 6 passes against the chain's 7; 11 shadows: 14 against
+23; each region's copy and captures, the slot's captures from each shadow's own picture, the sprites' regions, one
+atlas scene in the GXM calls). The test's software renderer draws by target kind, not index, so the atlas's pixels
+are not compared there. Not checked: the pixels on the Vita, its fps and GPU% at 8:19.
+
+### 0.4.16 on the Vita, and the fix (0.4.17)
+
+0.4.16 at 8:19: the atlas refused every frame on check 1 (capture pass), so the chain drew them (right pictures, 25.5
+fps as 0.4.15); 8:18 took it on every frame. The host route showed the same refusal (84 frames), and the dump
+(`kh1-host: shatlas check 1:` / the Vita's `shatlas first refused frame:`) showed why: the chain's rebuild keeps a
+pass's old command count, so an off-screen pass that gained transfers (uploads into the slot and plain memory) ends
+before them, and they sit between it and the capture's pass in no pass. Check 1 wanted the two passes touching. It now
+takes a gap of transfers alone (a draw there is still refused); the rebuild keeps them in place. Host route after:
+327 of 328 chained frames take the atlas (the other has fewer than 3 shadows), 9,591 scenes against the chain's 10,216,
+at most 11 a frame against 16. The Vita log adds `shatlas check 1 (capture pass): order, layout, draws, copy, length,
+overlap` and the first refused frame's passes, once.
+
+### 0.4.17's crash, and the fix (0.4.18)
+
+0.4.17 took the atlas at Agrabah's 8:19 on every frame (no refusals), then crashed starting the scene. The log
+ends with `gxm.c:749 Failed to create a rendertarget of size 256x256 ... (SCE_GXM_ERROR_OUT_OF_RENDER_TARGETS)`
+and the scene on that framebuffer failing to begin. The atlas was N - 1 regions tall, so the backend
+(`target_atlas`) made a new atlas each time the number of shadows changed: 102 times in the log (256 x 384 up to
+256 x 1344), each a new vitaGL framebuffer whose GXM render target is freed only 4 frames later, plus a GPU wait
+(`finish_at`). With the shadows changing count frame to frame GXM ran out of render targets.
+
+The recorder now keeps the atlas as tall as the most regions it has held at that region height (`shatlas()`,
+`hreg`): it grows at most 15 times a session and is never made again for fewer shadows. The regions past this
+frame's are neither drawn nor sampled. `cmdbuf_test` frame 7e runs 3, 11, then 3 shadows and checks the third
+keeps the 11-shadow height (199 checks pass). Cost: on frames with fewer shadows the scene's store covers the
+unused regions (at most ~0.2 ms of GPU per 256 x 192 region, by the 0.4.15 `gputime` numbers).
+
+### 0.4.18's crash, and the fix (0.4.19)
+
+With the atlas grow-only, 0.4.18 grew it to 12 regions (256 x 2304) at 8:19 and then froze: vitaGL failed to
+allocate 6,488,064 bytes of CDRAM (`gpu_alloc_mapped_aligned_for_gpu`). That is a depth + stencil surface of
+256 x 2304: the backend bound the atlas to the shared depth group `KH1_DS_NONE` like any target, and
+`vglBindSharedDepthBuffer` grows a group to the largest framebuffer bound to it. The atlas draws no depth.
+
+Fix: a vitaGL fork call, `vglNoDepthBufferKH1(fbo)` (gxm.c, vitaGL.h, `VGL_KH1_NODEPTH`), gives a framebuffer no
+depth / stencil surface (`sceGxmBeginScene` gets NULL). The backend uses it for the atlas scene (alias 2) instead of
+the shared group, and skips the depth load / store request for it (that request is for the group's next scene and
+would otherwise be left to another target). The atlas costs only its color, in main RAM (2.9 MB at most, 15
+regions). Needs `make deps` before the VPK.
+
+### 0.4.19: crashed again, and slower. The atlas is off by default (0.4.20)
+
+0.4.19 (atlas without depth) crashed at 8:19 when an event started, again with
+`SCE_GXM_ERROR_OUT_OF_RENDER_TARGETS` on a 256 x 256 framebuffer: the atlas gives each shadow's off-screen pass a
+target of its own (up to 14 of them, each a GXM render target), on top of the targets the chain already keeps.
+And before the crash 8:19 ran at **18.5-21.5 fps against the chain's 25.5** (0.4.16), with the GPU wait up from
+~510 to ~850 ms a 2 s window: the tall atlas in main RAM costs the GPU more than the scenes it saves.
+
+The host could check only the recorder (pass layout, commands, scene counts); the GPU side (render targets, depth,
+main-RAM speed) runs only on the Vita, and each build found a new limit there. With the gain estimated at 1-2 ms at
+best and measured negative, `shatlas` is now 0 by default; the code stays behind `shatlas=1`.

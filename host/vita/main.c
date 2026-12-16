@@ -60,6 +60,8 @@
  *                             before.  The watchdog's `rec/submit` line gives each stage's ms a window.  0.0.123 ("Item
  *                             B again"): three ring slots and a double submit copy, so the recording waits for the
  *                             submit two frames back, not the last one
+ *                             0.4.13: -1, the default, is 1 on core 3 when the fourth core takes a thread (CapUnlocker),
+ *                             else 0
  *       reccore=N             2026-11-09: the recording thread's core, 3 (the default: the fourth core, which the sound
  *                             and the log's threads share at higher priorities; any core when it is refused) or 0-2
  *       gsstrip=N           session 151: 1 (the default, with recq=1) hands the VU1 programs' strips to the recorder
@@ -270,7 +272,18 @@ static int use_recq = 1; /* session 146: config.txt's recq= */
  * of its own, on core reccore= (3, the default: the fourth core's SCE_KERNEL_CPU_MASK_SYSTEM, below the sound threads'
  * and the log's priorities), the GPU frame's thread on the third core left the submits; 0 the recording and the
  * submits on the third core in series, as before */
-static int use_recthread = 0, rec_core = 3;
+static int use_recthread = -1, rec_core = 3;
+/* 0.4.13 (docs/native-plan.md "Item B on 0.4.12"): recthread=-1, the default, is 1 on core 3 when the fourth core takes a
+ * thread (CapUnlocker; 8:19 21 -> 25 pictures a second, the horizon ~24 -> ~26 against reccore=1) and 0 when it refuses
+ * one (the recording on core 1 beside the GS worker lost on the horizon); recthread=0 / 1 as before */
+static int rec_probe_entry(SceSize n, void *p) { (void)n, (void)p; return 0; }
+static int rec_core3_free(void) { /* a thread made on core 3, never started */
+    SceUID t = sceKernelCreateThread("kh1_rec_probe", rec_probe_entry, 0x10000100, 0x1000, 0,
+                                     SCE_KERNEL_CPU_MASK_SYSTEM, 0);
+    if (t < 0) return 0;
+    sceKernelDeleteThread(t);
+    return 1;
+}
 extern int kh1_pipes_rq_frame, kh1_pipes_gxm_count; /* 2026-10-31: config.txt's recframe= (host/null/pipes.c) */
 static int use_gsstrip = 1; /* session 151: config.txt's gsstrip= */
 /* 2026-11-11 (docs/native-plan.md "Stage 7: the GS worker retired"): config.txt's gsworker=0 runs the GS queue's ops (the
@@ -1851,6 +1864,40 @@ static int watchdog(SceSize args, void *argp) {
                 l0 = l;
                 o0 = o;
             }
+            { /* 2026-12-15 (vgl_ui.c's display interval, cmdbuf.c's sums): the presented pictures' interval in the window
+               * (p50 / p95 / p99 / the longest, from 0.1 ms buckets) and, a recorded frame, its scenes on the GPU (dls),
+               * passes, 3D-target passes and draw commands */
+                extern volatile unsigned kh1_vgl_fi_hist[1001], kh1_vgl_fi_max;
+                extern volatile u32 kh1_cmd_sum_passes, kh1_cmd_sum_main, kh1_cmd_sum_draws, kh1_cmd_sum_frames;
+                extern volatile u32 kh1_vita_dls_scenes;
+                static u32 h[1001], f0, p0, m0, d0, s0;
+                u32 i, n = 0, acc = 0, p50 = 0, p95 = 0, p99 = 0, mx = kh1_vgl_fi_max, rf, sc;
+                kh1_vgl_fi_max = 0;
+                for (i = 0; i < 1001; i++) {
+                    h[i] = __atomic_exchange_n(&kh1_vgl_fi_hist[i], 0u, __ATOMIC_RELAXED);
+                    n += h[i];
+                }
+                for (i = 0; i < 1001 && n; i++) {
+                    acc += h[i];
+                    if (!p50 && acc * 100u >= n * 50u) p50 = i + 1;
+                    if (!p95 && acc * 100u >= n * 95u) p95 = i + 1;
+                    if (!p99 && acc * 100u >= n * 99u) p99 = i + 1;
+                }
+                rf = kh1_cmd_sum_frames - f0;
+                sc = kh1_vita_dls_scenes - s0;
+                vlog("kh1-vita: frames: %u presented, interval p50 %u.%u p95 %u.%u p99 %u.%u ms, longest %u.%u ms; a recorded "
+                     "frame (%u): %u.%u scenes, %u.%u passes, %u.%u of the 3D target, %u.%u draws\n", n, p50 / 10, p50 % 10,
+                     p95 / 10, p95 % 10, p99 / 10, p99 % 10, mx / 1000, mx / 100 % 10, rf,
+                     rf ? sc / rf : 0, rf ? sc * 10 / rf % 10 : 0,
+                     rf ? (kh1_cmd_sum_passes - p0) / rf : 0, rf ? (kh1_cmd_sum_passes - p0) * 10 / rf % 10 : 0,
+                     rf ? (kh1_cmd_sum_main - m0) / rf : 0, rf ? (kh1_cmd_sum_main - m0) * 10 / rf % 10 : 0,
+                     rf ? (kh1_cmd_sum_draws - d0) / rf : 0, rf ? (kh1_cmd_sum_draws - d0) * 10 / rf % 10 : 0);
+                f0 = kh1_cmd_sum_frames;
+                p0 = kh1_cmd_sum_passes;
+                m0 = kh1_cmd_sum_main;
+                d0 = kh1_cmd_sum_draws;
+                s0 = kh1_vita_dls_scenes;
+            }
             { /* 2026-11-14 (vitagl.c dls) */
                 extern int kh1_vita_dls;
                 extern const int kh1_vita_dls_have;
@@ -3112,12 +3159,31 @@ static int watchdog(SceSize args, void *argp) {
                                 }
                             }
                             {
-                                extern int kh1_gsmem_clutsrc;
+                                extern int kh1_gsmem_clutsrc, kh1_gsmem_clutcont, kh1_gs_ldsrc;
                                 extern u32 kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same, kh1_gsmem_clutsrc_bad;
-                                static u32 q0, q1, q2;
-                                vlog("kh1-vita: clutsrc=%d: %u CLUT loads compared with their blocks' source, %u of them the "
-                                     "same (nothing stored); check: %u blocks differ\n", kh1_gsmem_clutsrc,
-                                     kh1_gsmem_clutsrc_n - q0, kh1_gsmem_clutsrc_same - q1, kh1_gsmem_clutsrc_bad - q2);
+                                extern u32 kh1_gsmem_clutcont_dec, kh1_gs_ld_src, kh1_gsmem_clutread_n;
+                                extern int kh1_gsmem_clutread;
+                                static u32 q0, q1, q2, q3, q4, q5;
+                                {
+                                    extern int kh1_gsmem_rawsrc;
+                                    extern u32 kh1_gsmem_rawsrc_n, kh1_gsmem_rectsrc_n;
+                                    static u32 q6, q7;
+                                    vlog("kh1-vita: clutread=%d: %u palettes read from their sources, nothing stored; "
+                                         "rawsrc=%d: %u texture blocks' raw words and %u of their decodes taken from "
+                                         "their sources\n", kh1_gsmem_clutread, kh1_gsmem_clutread_n - q5,
+                                         kh1_gsmem_rawsrc, kh1_gsmem_rawsrc_n - q6, kh1_gsmem_rectsrc_n - q7);
+                                    q6 = kh1_gsmem_rawsrc_n;
+                                    q7 = kh1_gsmem_rectsrc_n;
+                                }
+                                q5 = kh1_gsmem_clutread_n;
+                                vlog("kh1-vita: clutsrc=%d clutcont=%d ldsrc=%d: %u CLUT loads compared with their blocks' "
+                                     "source, %u of them the same (nothing stored), %u blocks decoded for their content; "
+                                     "%u large uploads bound to their copy; check: %u blocks differ\n", kh1_gsmem_clutsrc,
+                                     kh1_gsmem_clutcont, kh1_gs_ldsrc, kh1_gsmem_clutsrc_n - q0,
+                                     kh1_gsmem_clutsrc_same - q1, kh1_gsmem_clutcont_dec - q3, kh1_gs_ld_src - q4,
+                                     kh1_gsmem_clutsrc_bad - q2);
+                                q3 = kh1_gsmem_clutcont_dec;
+                                q4 = kh1_gs_ld_src;
                                 {
                                     extern int kh1_gsmem_texmulti;
                                     extern u32 kh1_gsmem_src_multi;
@@ -4432,6 +4498,12 @@ int main(int argc, char **argv) {
                 vlog("kh1-vita: the frame's GPU work: %s\n", kh1_pipes_snap ? "a thread on the third core" : "the GS worker (no thread)");
                 /* session 146: the recording on that thread too (a kick's own time is then not timed: two clock
                  * reads a kick, ~3,000 kicks a drawn frame in the Dive, were a share of the worker's time) */
+                if (use_recthread < 0) { /* 0.4.13: the default, by the fourth core */
+                    use_recthread = rec_core3_free();
+                    if (use_recthread) rec_core = 3;
+                    vlog("kh1-vita: recthread=-1 (default): the fourth core %s, recthread=%d\n",
+                         use_recthread ? "takes a thread" : "refused a thread", use_recthread);
+                }
                 if (kh1_pipes_snap && use_recq) {
                     static const u32 rmasks[4] = { SCE_KERNEL_CPU_MASK_USER_0, SCE_KERNEL_CPU_MASK_USER_1,
                                                    SCE_KERNEL_CPU_MASK_USER_2, SCE_KERNEL_CPU_MASK_SYSTEM };

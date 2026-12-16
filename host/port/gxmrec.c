@@ -59,7 +59,7 @@ typedef struct {
     u8 exact;            /* and the exact form asked for with it (fragcut) */
     int tex;             /* SET_TEXTURE given */
     s16 tslot, pslot;
-    u8 src, wtex;
+    u8 src, wtex, sreg;
     u32 tex0_lo, tex0_hi;
     u32 tile, tile2;     /* (regtile, regmap) the bound texture's tile form on u and on v: tile_of() of the command that set it */
     int region;
@@ -127,7 +127,9 @@ static void begin_scene(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 pass) {
         c->dload = p->depth != KH1_DS_NONE ? p->dload : KH1_LOAD_DONT_CARE;
         c->cleared = p->cleared;
         c->uoff = p->uoff;
-        c->alias = p->copy != 0; /* (cmdbuf.h shcopy: a copy of the slot, not the slot a lookup by kind wants) */
+        c->alias = p->atlas ? 2 : p->copy || p->nolook; /* (cmdbuf.h shcopy: a copy of the slot, not the slot a lookup by kind wants;
+                                                        * shatlas: 2 the copies' atlas, in main memory) */
+        if (p->atlas) c->dy = p->rh;
         if (p->load == KH1_LOAD_LOAD) g->frame.loads++;
     }
     g->frame.scenes++;
@@ -194,13 +196,14 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
     if (n == 1) ps[0] = frag_cut(r, k, &cut, &exact);
     /* the texture: the cache's entry or a target's own (the same for every GPU draw of the command) */
     if (d->pipe[0].shader.tex &&
-        (!b->tex || b->tslot != k->tslot || b->pslot != k->pslot || b->src != src || b->wtex != k->wtex || b->tex0_lo != d->tex0_lo ||
+        (!b->tex || b->tslot != k->tslot || b->pslot != k->pslot || b->src != src || b->sreg != k->sreg || b->wtex != k->wtex || b->tex0_lo != d->tex0_lo ||
          b->tex0_hi != d->tex0_hi || b->tile != tile_of(&d->sampler.u) || b->tile2 != tile_of(&d->sampler.v))) {
         c = emit(g, KH1_GXM_SET_TEXTURE, ci);
         if (c) {
             c->slot = src ? -1 : k->tslot;
             c->pslot = d->pipe[0].shader.tex >= KH1_TEXFMT_P8 ? k->pslot : -1; /* an indexed texture's palette */
             c->src = src;
+            c->sreg = shr_src ? 0 : k->sreg;
             c->wtex = k->wtex;
             c->tex0_lo = d->tex0_lo;
             c->tex0_hi = d->tex0_hi;
@@ -209,6 +212,7 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
         b->tslot = k->tslot;
         b->pslot = k->pslot;
         b->src = src;
+        b->sreg = k->sreg;
         b->wtex = k->wtex;
         b->tex0_lo = d->tex0_lo;
         b->tex0_hi = d->tex0_hi;
