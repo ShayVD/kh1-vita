@@ -725,6 +725,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "taken": "on (natmapc5=2) per owner 'on by default if its better'; hw 0.8.301 tt 37.48 vs 37.46/37.51 pics/s, a tie; exact registers",
       "switch": "natmapc5=1 (off) / natmapc5=2 (on, default)",
       "date": "2026-12-17"
+    },
+    {
+      "issue": 411,
+      "question": "natmapc5back on or off by default",
+      "taken": "stays off (natmapc5=1): natmapc5=2 lost po7 map geometry in Vita3K (C4 in-flush walk unreadies the grid, #452); owner's 'on if better' not met yet, re-judge after #452",
+      "switch": "natmapc5=2 opt-in",
+      "date": "2026-12-17"
     }
   ],
   "attempts": {
@@ -1249,3 +1256,4 @@ continue.
 - 2026-12-17T08:20Z vita 7+8: batch 107 routes all rc=0 but perf FAIL: vu1.kicks new>0 on all routes, draws -21% di3scene / -57% po7. Bisecting by switch on po7 (natmapc5=1, srctex=0, b3870key=0) in runs/vita/batch-107-po7 before judging
 - 2026-12-17T08:28Z vita 7+8: batch 107 rebuilt without #411 (natmapc5=2 cut po7 draws 57%, unchecked pictures): #432 #440 testing
 - 2026-12-17T08:29Z vita 7+8: switch reruns on the batch-107 VPK: natmapc5=1 restores po7 counters exactly; srctex=0, b3870key=0 change nothing. #411 out of batch 107, attempt 2 dispatched (picture check po7/di3scene natmapc5 2 vs 1 vs 0)
+- 2026-12-17T08:52Z vita 7+8: #411 attempt 2: natmapc5=2 drops po7 geometry (C4 in-flush walk unreadies the grid; natmapcall=1 confirms). Default stays 1, branch now comments only; gating. Filed #452 (p1, the C4 walk bug) and #453 (di3scene dark with natmapc5=1 in Vita3K, old)
