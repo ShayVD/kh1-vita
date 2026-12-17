@@ -104,7 +104,7 @@
  *       texarena=N            #435 (docs/emulation-map.md "CDRAM in pieces"): the port's textures up to 256 KiB (cache
  *                             slots, the consumer's, tile copies, loose textures) in chunks of 1 MiB taken from vitaGL's
  *                             CDRAM heap as they are wanted (a buddy allocator each; an empty chunk given back), N MiB
- *                             of chunks at most; default 16 (32 at most); 0: in vitaGL's heap, as before
+ *                             of chunks at most (32 at most; 16 the trial value); 0, the default: in vitaGL's heap, as before
  *       cdramprof=1           #435 (a diagnostic, 0 the default): at each room change, 300 frames into a room and at a
  *                             failed creation, CDRAM's used blocks by owner, the largest free block if each owner's
  *                             were free, the free blocks by size, and the port's creations by size and lifetime

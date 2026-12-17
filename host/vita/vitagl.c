@@ -1122,7 +1122,7 @@ static void bigpool_free(const void *p) {
             return;
         }
 }
-/* #435 (texarena=N, default 16; 0 as before; docs/emulation-map.md "CDRAM in pieces"): the port's small textures (up to
+/* #435 (texarena=N, default 0 = as before, 16 the trial value; docs/emulation-map.md "CDRAM in pieces"): the port's small textures (up to
  * TA_SMALL: cache slots, the consumer's, tile copies, loose textures) placed in chunks of 1 MiB taken from vitaGL's CDRAM
  * heap as they are wanted, N MiB of chunks at most.  vitaGL's heap is first fit over a free list that puts each freed
  * block at its head, so a small texture made after a large block was freed is cut from that block: over a session the
@@ -1134,8 +1134,10 @@ static void bigpool_free(const void *p) {
  * chunk left empty goes back to vitaGL (one empty chunk kept).  Larger textures, a texture no chunk holds when no chunk
  * can be made, the targets and vitaGL's own blocks stay in vitaGL's heap, which then holds few and large blocks.  A
  * fixed arena of 16 MiB taken at the start (this change's first form) left vitaGL's heap 1.3 MiB free at the route's
- * room change while the arena held 4.8 MiB: what the port's textures need changes by room */
-u32 kh1_vita_texarena = 16;
+ * room change while the arena held 4.8 MiB: what the port's textures need changes by room.  Off by default: on Vita3K's
+ * tt route the chunks' own free space (4.5 MiB in pieces) left vitaGL's heap 2.6 MiB free 300 frames into the First
+ * District against 6.4 MiB off (docs/emulation-map.md "CDRAM in pieces") */
+u32 kh1_vita_texarena = 0;
 u32 kh1_vita_ta_made, kh1_vita_ta_kib, kh1_vita_ta_over, kh1_vita_ta_over_kib, kh1_vita_ta_peak, kh1_vita_ta_waits,
     kh1_vita_ta_chunks_made, kh1_vita_ta_chunks_freed, kh1_vita_ta_room_tiles, kh1_vita_ta_room_kib;
 volatile u32 kh1_vita_ta_used, kh1_vita_ta_nchunks;
