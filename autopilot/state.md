@@ -36,6 +36,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/dmawalk.c",
         "host/port/vu1.c",
         "host/port/vu1_draw.h",
+        "host/vita/keys/keys_dma.c",
         "docs/gummi-flight-profile.md"
       ],
       "agent": "a0f58f01571d222aa"
@@ -53,6 +54,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md"
       ],
       "agent": "ad98a1133c26af1a8"
+    },
+    {
+      "issue": 436,
+      "branch": "perf/436-di-room5-game-thread",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-436",
+      "started_at": "2026-12-17T00:40:57Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/destiny-islands-profile.md"
+      ],
+      "agent": "a320d1d6eeec49a82"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1215,3 +1227,6 @@ continue.
 - 2026-12-16T22:42Z vita 7+8: #424 gate PASS; batch 104 (#424) testing
 - 2026-12-16T23:56Z vita 7+8: #428 attempt 2: cause is the host GPU stand-in gxm.c never loading lit/map vertex variants (host drops map-form and lit draws); Vita unaffected. Patch 104431 -> 31 px. Files widened to gxm.c; attempt 3 commits it and re-checks #425 on the host
 - 2026-12-17T00:03Z vita 7+8: #428 attempt 3 done (47f5847a, host gxm.c loads lit/map variants; Vita unchanged); gate started. Filed #439 (host safety net). #425: host renderer B bodies not fixed by #428. Dispatched #434
+- 2026-12-17T00:41Z vita 7+8: #431 done (gumfast=24 default, Vita3K gummi pictures identical; coordinator applied its keys_dma.c usage patch 188525a2, Files widened); gate started. Dispatched #436 (DI room 5 game thread, investigation)
+- 2026-12-17T01:35Z vita 7+8: #428 gate PASS (host gxm.c only); waits for batch 105 with #431 once its gate passes and batch 104 merges
+- 2026-12-17T01:42Z vita 7+8: #431 gate PASS; batch 105 (#428 + #431) after batch 104 merges
