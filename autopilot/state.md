@@ -743,29 +743,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": true,
-  "job": {
-    "kind": "batch",
-    "issue": 108,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-108.log",
-    "started_at": "2026-12-17T09:41:41Z"
-  },
-  "batch": {
-    "n": 108,
-    "lane": 7,
-    "branch": "batch/108",
-    "base": "fbe86f89404236c64ae2741ab0daadc127637108",
-    "issues": [
-      437,
-      439
-    ],
-    "merges": [
-      "5381f6a133d8e455cce91147c3fb84d31a805561",
-      "95830c873951ea02494e7a7000274d89328f15da"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -834,10 +813,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-107",
-        "commit": "4911071d71f91ce1f25e38078f020f193f80ce90"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-108",
+        "commit": "1b247958edb67b57a14bf56adb04430fde913b85"
       },
-      "last_good": "4911071d71f91ce1f25e38078f020f193f80ce90"
+      "last_good": "1b247958edb67b57a14bf56adb04430fde913b85"
     }
   },
   "lanes": [
@@ -1254,3 +1233,4 @@ continue.
 - 2026-12-17T09:42Z vita 7+8: dispatched #435 (CDRAM fragmentation, p1); batch 108 (#437 #439) building
 - 2026-12-17T10:15Z vita 7+8: owner: "vita is free for testing if you need it", then "Yes, run it" to the 10-run plan. Session runtime/hw-0.8.304/run.sh (sha1 c851b7e6) on 0.8.304 = develop 4911071d (VPK 66dd4e8c): tt/dj x2 + srctex=0 (#432), DI room 5 b3870why=1 key 1 vs 0 (#440), di3scene natmapc5=1 vs 2 shots 3600/5000 (#453). Owner merged PR #444 into main (89d2e754) from the review session
 - 2026-12-17T11:02Z vita 7+8: owner: "make sure main change are in develop branch now too": merged origin/main (#422, PR #444 #323 vifmodel=1) into develop as 6300069c; conflicts resolved keeping both sides (gsmem clut_entries + clut_read_src, host exit lines, natfar logs, dma-vif doc); cmdbuf.c's redundant libc prototypes dropped (broke macOS build); make test PASS, Vita compile rc 0. Owner: "remove any unused worktrees etc to free space": removed 6 merged .claude/worktrees, stale v03 scratchpad worktree, closed #312 cores, closed #415/#423 base builds; disk 12 -> 20 GiB. Batch 109 will carry main's changes (expect counter moves)
+- 2026-12-17T11:06Z vita 7+8: batch 108 judged pass (snap.pages noise). Merged 1b247958, closed #437 #439, baseline = batch-108
