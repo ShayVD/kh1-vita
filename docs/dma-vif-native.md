@@ -1558,3 +1558,12 @@ programs, so 44 of the reference's 49 runs fall there. The remaining 5 runs are 
 and 4,960. No gameplay frame on this route draws P12. Most of the 1,357 runs that #343 cites were removed by later
 renderer B work before #404. On the Vita, `distart=1` (with `ux0:data/kh1/di_start.sav`) plays the same route.
 Because P12 appears there only for four vblanks of the transition, a screenshot comparison cannot check it by hand.
+
+**Vita `distart=1` run (0.4.32, `natobj12=1`).** The console played the same `di_jump` route. The room change
+through entrance 7 was logged at frames 4,932 and 4,934, and the pad script ended at 4,934. The log covers the run up
+to frame 16,500 and records no crash. Every window logged `natobj12=1: 0` lit rigid parts, 0 programs run in the
+transition's windows, 0 `never owed` chains and 0 VU-entry refusals. On the host, the 44 P12 parts appear on the
+frames where `host/null/room.c` restores the door's save image, with the player back at the origin. The Vita's jump
+(`host/vita/pad.c`) does not draw those frames. So P12 belongs to the host's warp, not to a scene the console reaches
+on this route. A picture comparison on the Vita therefore has nothing to compare there. The issue's picture check
+needs a scene, not yet found, that draws P12 during play.
