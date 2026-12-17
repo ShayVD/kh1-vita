@@ -724,6 +724,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "taken": "off (C5 kept; ST divergence in 282 tt frames)",
       "switch": "natmapc5=2 / natmapc5=1",
       "date": "2026-12-14"
+    },
+    {
+      "issue": 411,
+      "question": "natmapc5back on or off by default",
+      "taken": "on (natmapc5=2) per owner 'on by default if its better'; hw 0.8.301 tt 37.48 vs 37.46/37.51 pics/s, a tie; exact registers",
+      "switch": "natmapc5=1 (off) / natmapc5=2 (on, default)",
+      "date": "2026-12-17"
     }
   ],
   "attempts": {
@@ -1230,3 +1237,4 @@ continue.
 - 2026-12-17T06:08Z vita 7+8: dispatched #411 (natmapc5back on by default per the owner; hw 0.8.301 tie)
 - 2026-12-17T06:14Z vita 7+8: #440 done (b3870key=1 fast four-lane key default: key 17.5%->7.6% of b3870 GPU path in Vita3K room 5; check mode 0 fast misses on 4 routes; mesh builds ~42% are the largest part, half slot fights = #436 B); gating. Unblocks #441 #442 after merge
 - 2026-12-17T06:23Z vita 7+8: #432 gate PASS (tests ok in 250 s); goes into batch 107 with #440 if it passes
+- 2026-12-17T06:25Z vita 7+8: #411 done (natmapc5=2 default; owner_decisions updated; brief-411 had not been written, worker used the issue); gating
