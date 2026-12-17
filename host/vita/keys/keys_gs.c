@@ -371,6 +371,10 @@
  *       shcopyone=0           2026-11-24 (docs/shadow-copies.md "Guard Armor fight"): with shcopy=1, a frame capturing
  *                             into more than one slot left alone (check 3, as before); 1, the default: the slot with the
  *                             most captures copied
+ *       shatlas=0             2026-12-15 (docs/shadow-copies.md "The atlas"): 0, the default since 0.4.20: a chained
+ *                             frame's shadows as the chain makes them (two scenes a shadow); 1: the off-screen passes
+ *                             into targets of their own and every slot copy one region of an atlas in main RAM, drawn
+ *                             in one scene (N + 2 scenes for N shadows).  Crashed 0.4.17-0.4.19 at 8:19 and was slower
  *       grabjoin=0            2026-12-08 (docs/shadow-copies.md "The cloak's grabs"): Stealth Sneak's cloak grabs the
  *                             3D target into the slot once per cloaked part, each ending the 3D scene (as before); 1,
  *                             the default: a grab identical to the one before it with only 3D draws between is dropped
@@ -468,6 +472,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "shcopymax") == 0) kh1_cmd_shcopy_max = atoi(v); /* 2026-12-13: cmdbuf.c SHCOPY_MAX */
     else if (strcmp(line, "shcopyone") == 0) kh1_cmd_shcopy_one = atoi(v); /* 2026-11-24: cmdbuf.h shcopy */
     else if (strcmp(line, "shchain") == 0) kh1_cmd_shchain = atoi(v); /* 2026-12-14: cmdbuf.c shchain */
+    else if (strcmp(line, "shatlas") == 0) kh1_cmd_shatlas = atoi(v); /* 2026-12-15: cmdbuf.c shatlas */
     else if (strcmp(line, "grabjoin") == 0) kh1_cmd_grabjoin = atoi(v); /* 2026-12-08: cmdbuf.h grabjoin */
     else if (strcmp(line, "grabcanvas") == 0) kh1_cmd_grabcanvas = atoi(v); /* 2026-12-08: cmdbuf.h grabcanvas */
     else if (strcmp(line, "hudskip") == 0) { extern int kh1_dma_hudskip; kh1_dma_hudskip = atoi(v); } /* 2026-11-25 */
@@ -551,6 +556,9 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "snapsrc") == 0) kh1_gsmem_snapsrc = atoi(v); /* stage 4 part 2 (gsmem.c) */
     else if (strcmp(line, "kbnote") == 0) kh1_gsmem_kbnote = atoi(v); /* 2026-12-01 (gsmem.c) */
     else if (strcmp(line, "snapblk") == 0) kh1_gsmem_snapblk = atoi(v); /* 2026-12-02 (gsmem.c) */
+    else if (strcmp(line, "rawsrc") == 0) { extern int kh1_gsmem_rawsrc; kh1_gsmem_rawsrc = atoi(v); } /* 2026-12-14 (gsmem.c) */
+    else if (strcmp(line, "clutread") == 0) { extern int kh1_gsmem_clutread; kh1_gsmem_clutread = atoi(v); } /* 2026-12-14 (gsmem.c) */
+    else if (strcmp(line, "clutcont") == 0) { extern int kh1_gsmem_clutcont; kh1_gsmem_clutcont = atoi(v) != 0; } /* 2026-12-14 (gsmem.c) */
     else if (strcmp(line, "ldsrc") == 0) { extern int kh1_gs_ldsrc; kh1_gs_ldsrc = atoi(v); } /* stage 4 part 2 (gsimage.c) */
     else if (strcmp(line, "ldsmall") == 0) { extern int kh1_gs_ldsmall; kh1_gs_ldsmall = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "texmulti") == 0) { extern int kh1_gsmem_texmulti; kh1_gsmem_texmulti = atoi(v); } /* stage 4 finish */
@@ -958,6 +966,25 @@ void kh1_keys_gs_log_window(int part) {
                      kh1_cmd_shchain_whyn[1], kh1_cmd_shchain_whyn[2], kh1_cmd_shchain_whyn[3]);
                 hf0 = kh1_cmd_shchain_frames;
                 ho0 = kh1_cmd_shchain_off;
+            }
+            { /* 2026-12-15 (cmdbuf.c shatlas): chained frames whose copies were one atlas scene, and why the others were not */
+                static u32 af0;
+                vlog("kh1-vita: shatlas=%d: %u frames with the copies in one atlas scene (so far not: slot pass %u, "
+                     "capture pass %u, capture draw %u, off-screen buffer %u, other reader %u, room %u, records %u)\n",
+                     kh1_cmd_shatlas, kh1_cmd_shatlas_frames - af0, kh1_cmd_shatlas_whyn[0], kh1_cmd_shatlas_whyn[1],
+                     kh1_cmd_shatlas_whyn[2], kh1_cmd_shatlas_whyn[3], kh1_cmd_shatlas_whyn[4], kh1_cmd_shatlas_whyn[5],
+                     kh1_cmd_shatlas_whyn[6]);
+                af0 = kh1_cmd_shatlas_frames;
+                if (kh1_cmd_shatlas_whyn[1]) {
+                    static int dumped;
+                    vlog("kh1-vita: shatlas check 1 (capture pass): order %u, layout %u, draws %u, copy %u, length %u, overlap %u\n",
+                         kh1_cmd_shatlas_sub[0], kh1_cmd_shatlas_sub[1], kh1_cmd_shatlas_sub[2], kh1_cmd_shatlas_sub[3],
+                         kh1_cmd_shatlas_sub[4], kh1_cmd_shatlas_sub[5]);
+                    if (!dumped && kh1_cmd_shatlas_dump[0]) {
+                        dumped = 1;
+                        vlog("kh1-vita: shatlas first refused frame: %s\n", kh1_cmd_shatlas_dump);
+                    }
+                }
             }
             { /* 2026-12-08 (cmdbuf.h grabjoin): the cloak's grabs seen, dropped (2: would be), frames, most in a frame */
                 static u32 gs0, gn0, gf0;

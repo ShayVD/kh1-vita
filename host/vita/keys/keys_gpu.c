@@ -123,6 +123,9 @@
  *                             default: an upload into a target's block of any noted PSM and mask, and a loose texture
  *                             whose blocks are all noted in the PSM it reads, from the notes' sources, the copy untouched;
  *                             2: check mode (each loose rectangle so read compared with the copy's; the gsreads line)
+ *       hazecut=0             2026-12-15 (a test, 0 the default; cmdbuf.c hazecut, docs/native-renderer-a.md): 1 draws
+ *                             every other quad of the faint blended layers (the island's horizon haze) with its alpha
+ *                             doubled: half their pixels, the picture a little different
  *       fxcheap=N             2026-11-17 (diagnostic, off by default; docs/waterfall-fill.md): the GS path's blended
  *                             draws (the effects) with a cheaper fragment shader, a bit a cut: 1 no alpha test, 2 no
  *                             fog, 4 no TEXA, 8 no region clamp; 15 all (0.0.169's 1): the picture may be wrong
@@ -270,6 +273,7 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "rbgall") == 0) { extern int kh1_vita_rbgall; kh1_vita_rbgall = atoi(v); } /* 2026-12-08 (vitagl.c) */
     else if (strcmp(line, "pendfast") == 0) kh1_vita_pendfast = atoi(v);
     else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
+    else if (strcmp(line, "hazecut") == 0) { extern int kh1_cmd_hazecut; kh1_cmd_hazecut = atoi(v); } /* 2026-12-15 (cmdbuf.c hazecut, a test) */
     else if (strcmp(line, "fxcheap") == 0) { extern int kh1_vita_fxcheap; kh1_vita_fxcheap = atoi(v); } /* 2026-11-17 (vitagl.c, diagnostic) */
     else if (strcmp(line, "progwarm") == 0) { extern int kh1_vita_progwarm; kh1_vita_progwarm = atoi(v); } /* #152 (vitagl.c) */
     else if (strcmp(line, "progasync") == 0) { extern int kh1_vita_progasync; kh1_vita_progasync = atoi(v); } /* #164 (vitagl.c) */
@@ -373,6 +377,13 @@ void kh1_keys_gpu_log_window(int part) {
         }
         break;
     case 5:
+        {
+            extern int kh1_cmd_hazecut;
+            extern u32 kh1_cmd_hazecut_n[3];
+            if (kh1_cmd_hazecut)
+                vlog("kh1-vita: hazecut=%d (a test): %u commands of faint layers cut so far, %u quads kept, %u left "
+                     "out\n", kh1_cmd_hazecut, kh1_cmd_hazecut_n[0], kh1_cmd_hazecut_n[1], kh1_cmd_hazecut_n[2]);
+        }
         if (kh1_vita_fxcheap)
             vlog("kh1-vita: fxcheap=%d (diagnostic, the picture may be wrong): the GS path's "
                  "blended draws without%s%s%s%s; %u such programs so far\n", kh1_vita_fxcheap,

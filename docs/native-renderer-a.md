@@ -743,3 +743,60 @@ as a note. The Vita's numbers to read: the slow view's frame-start wait (~112 ms
 an opaque map draw no longer shaded (atfree's no-discard draws are ~60% of the map's), and the opaque draws' deferral
 kept up to the first discarding draw of each stretch. The blended map draws (about 40% of the map's on the island)
 and the draws that write no depth are untouched.
+
+## The probe at the island's horizon and Agrabah's 8:19 (0.4.19, 2026-12-15)
+
+`gpuprobe=1` + `gputime=1`, ~40 s still at each place (logs kept locally, logs/gp). 3D target GPU ms a 2 s window,
+each class against class 0 (`tools/vita/gpuprobe_avg.py`, 7-8 windows a class). Noise: cuts that cannot save time
+read up to +72 ms (map opaque at the horizon), so differences under ~70 ms are not signal.
+
+| class cut | horizon 1:0 | 8:19 |
+|---|---|---|
+| nothing (3D GPU ms) | 704 | 534 |
+| map alpha test | -91 | -69 |
+| map blended | -180 | -51 |
+| other native (characters, objects) | -118 | -107 |
+| **GS path** (draws into the 3D target) | **-185** | **-253** |
+| **native opaque with no discard** (class 7) | -39 (noise) | **-182** |
+| map under a 1 x 1 scissor | -76 | -140 |
+
+Read: at the horizon the discard costs little (class 7 within noise); its 3D time goes to the GS path (1,233 draws,
+53 K indices: pixels, not geometry) and the map's blended layers (4,935 draws). At 8:19 the discard costs about a
+third of the 3D target (-182 ms, ~3.5 ms a picture; the census: 4,904 other-native draws, 2.86 M indices, the
+characters, against the map's 1,560) and the GS path about half (1,884 draws, 54 K indices). The GS path is the
+largest class at both places.
+
+## The GS path's draws, by group (host `KH1_HOST_GSFILL=F0,F1`, 2026-12-15)
+
+`KH1_HOST_GSFILL=F0,F1` (needs `KH1_HOST_GSQ_CHECK=1`, which runs the recorder) groups the draws into the 3D target
+that the probe's class 5 holds (every 3D-target draw not in natvb's cache) by texture, blend and state, from frame F0
+to F1, at the end of each recorded frame (cmdbuf.c `gsfill`). GS path primitives get their screen bounding box; native
+draws kept in the ring (matrices, skinned, joined indices) only their draws and vertices (not transformed yet).
+
+**The beach (beach_still_vita.txt, 1:0, frames 4150-4400).** The GS path covers ~1.03 M pixels a recorded frame; one
+group is 61% of it: ~85 triangles (~42 quads) a frame from texture 0x3600 (PSMT8, 256 x 256, an 8 x 8 sheet of puffs),
+blue-grey (62-74, 102-109, 140), alpha 4-29 of 128, each ~100 x 150 pixels in the middle of the view, z 0 with the
+depth test (GREATER: drawn only where nothing nearer is), no depth write: the horizon's haze / clouds, about 2.2
+screens of overdraw a picture. Its state: alpha test GREATER 0 (a discard where the alpha is 0), blend (Cs - Cd) As + Cd
+(ONE, ONE_MINUS_SRC_ALPHA on colour; alpha written as As, ONE / ZERO). A fragment of alpha 0 leaves the colour as it was,
+so the discard changes only the target's alpha channel there (As 0 written instead of kept). The next groups: a
+128 x 64 sprite of 114 K pixels (one primitive, 0x38a0) and smaller sheets (0x37c0, 0x3920, 0x3940).
+
+**Agrabah 8:19 (frames 3500-3690).** The GS path proper is almost nothing in the 3D target (8 opaque untextured
+primitives, 96 K pixels: clears). Class 5 there is native draws in the ring: ~15 draws / 7,800 vertices a recorded frame
+of one blended, alpha-tested, depth-writing texture (0x3600, 128 x 128), plus the shadows drawn onto the scene from the
+slot's copies (native, sampling a target) and the objects' opaque parts. Their screen area is not known on the host.
+
+### hazecut: half the faint layers (2026-12-15, config `hazecut=`, host `KH1_HOST_HAZECUT`; 0 the default, a test)
+
+At the frame's end (`cmdbuf.c hazecut`), a GS path command into the 3D target that blends with 1 - As (add, no
+depth write, triangles) has its faint layers (a quad: two triangles in a row of one colour; else a triangle; every
+vertex's alpha at most 32/128) thinned: every other one kept with its alpha doubled (two layers of a give 2a - a²,
+one of 2a gives 2a; within a², under 5 %). Layers above that alpha are left as they are. The picture changes a
+little. Host beach route (`beach_still_vita`, frames 4150-4400): the haze group 627 -> 438 Kpx a frame (-30 %), the
+GS path into the 3D target 1027 -> 833 Kpx. Its quads reach 161/128 at their brightest, so only part is faint.
+
+Console (0.4.20, the island's horizon 1:0 standing still; logs/hz/on and logs/hz/off, windows with recording over
+800 ms): hazecut=1 27.76 fps (21 windows), hazecut=0 27.96 fps (28 windows); recording 886 / 888 ms, submit 1120 /
+1101 ms, the GS worker waiting for the GPU thread 371 / 340 ms a 2 s window. No gain: the 30 % fewer haze pixels do
+not show. Left off (0, the default).

@@ -50,8 +50,24 @@ void kh1_vgl_sample_rgb(const char *stage, unsigned frame, const void *data,
 /* Runs on SceGxmDisplayQueue, whose stack is only 4 KiB: never log here (the log
  * formats into a 4.6 KiB stack buffer). Store the result for kh1_vgl_flush_samples. */
 static volatile unsigned display_sample_frame, display_sample_count;
+/* 2026-12-15 (main.c's "frames:" line): the interval between presented pictures, timed where the display queue sets
+ * each one (vitaGL's display callback), in 0.1 ms buckets up to 100 ms (the last: longer); main.c reads and empties it
+ * each 2 s window */
+volatile unsigned kh1_vgl_fi_hist[1001];
+volatile unsigned kh1_vgl_fi_max;
 static void sample_display(void *data) {
     static unsigned frame;
+    {
+        static unsigned last;
+        unsigned now = sceKernelGetProcessTimeLow(), d, b;
+        if (last) {
+            d = now - last;
+            b = d / 100u;
+            __atomic_fetch_add(&kh1_vgl_fi_hist[b > 1000 ? 1000 : b], 1u, __ATOMIC_RELAXED);
+            if (d > kh1_vgl_fi_max) kh1_vgl_fi_max = d;
+        }
+        last = now;
+    }
     if (kh1_vgl_should_sample(++frame) && !__atomic_load_n(&display_sample_frame, __ATOMIC_ACQUIRE)) {
         display_sample_count = count_nonblack(data, 960, 544, 960);
         __atomic_store_n(&display_sample_frame, frame, __ATOMIC_RELEASE);

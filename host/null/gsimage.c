@@ -95,8 +95,11 @@ static u32 psm_size(u32 psm) {
  * stored, then freed once no frame copy points into it).  ldsrc=0 is the path before (kept blocks, biggen) and
  * the default after 0.0.984: on the Vita the binding cost more than it saved (the frame copy stores these blocks every
  * frame, since the GPU thread's target uploads read them; docs/native-plan.md, stage 4 part 2).  With texsrc=2 the
- * uploads are stored as before and checked as bindings (pipes.c's texsrc check) */
-int kh1_gs_ldsrc = 0;
+ * uploads are stored as before and checked as bindings (pipes.c's texsrc check).  2026-12-14 (docs/gs-worker-retire-plan.md
+ * "Step 2: palettes kept by content"): 1 the default again, with gsmem.c's clutcont=1 (a palette in a new copy found
+ * by its content, the cause of 0.3.9's split 3D scenes) and the readers from sources since (pendsrc, gsreadsrc,
+ * srcany, sigany); 0 the off switch */
+int kh1_gs_ldsrc = 1;
 u32 kh1_gs_ld_src, kh1_gs_ld_drops;
 /* 2026-12-10 (docs/gs-worker-ops.md "The small loads bound to their own copies"; config smlsrc=, host KH1_HOST_SMLSRC; 1
  * the default): ldsrc's rule for the small loads (ldgen's sml[]): a kept copy is never written again once an op may

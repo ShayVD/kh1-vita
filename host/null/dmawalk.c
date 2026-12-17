@@ -1688,6 +1688,7 @@ static void nat_one(const u32 *p, u32 nqw, u32 end, const u32 *s) {
                          : kh1_gs_native_sum(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF);
             if (nm_dr && kh1_dma_natrec == 2) kh1_gs_nrc_draw(s[2] >> 16 & 1, s[2] & 0x7FF);
         }
+        if (kh1_gs_regprov) kh1_gs_regprov_note(prim); /* (piece 1a's census) */
         path1_packets += s[3] & 0xFFFFFF;
         kh1_dma_nat_direct_n++;
         if (!kh1_gs_nat_direct || !kh1_gs_nat_direct(prim, s[3] >> 24, p, nqw, end)) kh1_pool_free(end);
