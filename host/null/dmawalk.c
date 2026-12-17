@@ -1407,10 +1407,13 @@ static void w_p13(const u32 *a, const u32 *d, u32 n);
 static void w_bdraw(const u32 *a, const u32 *d, u32 n);
 static void w_objtex(const u32 *a, const u32 *d, u32 n);
 static void w_rbpart(const u32 *a, const u32 *d, u32 n);
+static void w_rbbd(const u32 *a, const u32 *d, u32 n);
+static void w_rbpw(const u32 *a, const u32 *d, u32 n);
 /* (rbop's state: kh1_dma_ot_take's held ops; docs/native-rb.md step 2, below kh1_dma_ot_take) */
-int kh1_dma_rbop = 0; /* 0.0.247: off by default until the GPU thread's joins are fixed (0.0.246: 153 -> 434 ms a window at the horizon) */
-u32 kh1_dma_rbo_n[4];
+int kh1_dma_rbop = 2; /* #409 (0.4.31): 2 the default (0.4.30's waitprof A/B at the horizon: no loss, -2 % threads' run time a picture); 0.0.247-0.4.30: 0 */
+u32 kh1_dma_rbo_n[6];
 static u32 rbo_w[(11 + KH1_OT_IMG * 7 + 2) * 4], rbo_wn, rbo_snd, rbo_seq, rbo_marks;
+static u32 rbo_mw, rbo_marks2; /* (#409, rbop=2: the next walked mesh send's w_send held too, and the marks after it) */
 static void rbo_flush(void);
 static void w_nmap(const u32 *a, const u32 *d, u32 n);
 static int nmo_draws(const u32 *d, u32 n);
@@ -1450,7 +1453,8 @@ static void ot_guard(KH1GsqFn fn, const u32 *args, const u32 *data, u32 nqw) {
     u32 i;
     (void)args;
     if (fn == w_bdraw || fn == w_objtex || fn == w_send || fn == w_path1 || fn == w_native_dir || fn == w_p13 || fn == w_rbpart ||
-        fn == w_path1n || fn == w_native_ref || fn == w_native || fn == w_xshift || fn == w_xstretch || fn == w_smn ||
+        fn == w_rbbd || fn == w_rbpw || fn == w_path1n || fn == w_native_ref || fn == w_native || fn == w_xshift || fn == w_xstretch ||
+        fn == w_smn ||
         (fn == w_kick && ot_kick_draws(data, nqw)) || (fn == w_nmap && nmo_draws(data, nqw)))
         return;
     for (i = 0; i < 7 && ot_end[i].fn && ot_end[i].fn != fn; i++)
@@ -1922,6 +1926,7 @@ static void p13_put(u32 *p, u32 outqw, u32 end) {
 static int nmo_take(const u32 *p, u32 nqw, u32 end);
 static int nmo_rows_cb(const u32 (*rows)[4], u32 nq);
 static int rbo_part(const u32 *p, u32 nqw, u32 end);
+static int rbo_bd(const u32 *r, u32 nq);
 static void nat_put(const u32 *p, u32 nqw, u32 end) {
     if (ak_cmd && ak_shape >= 0) { /* (akprobe: a run's native payload) */
         kh1_dma_ak_draws[ak_shape][ak_ri]++;
@@ -2036,6 +2041,7 @@ static void bd_hand(const u32 *nqw, u32 n, u32 slot, u32 id) {
     }
     if (kh1_vu1_bd_sum) kh1_vu1_bd_sum_ok = 1;
     if (rb) kh1_rb_us[KH1_RB_SUM] += kh1_vu1_clock() - rb;
+    if (kh1_gsq_pend == rbo_flush && rbo_bd(r[0], 1 + 2 * n)) return; /* (#409, rbop=2: one op with the part's texture) */
     kh1_gsq_put(w_bdraw, 0, 0, r[0], 1 + 2 * n);
 }
 static void bd_mark(void) { path1_put(1); }
@@ -2962,7 +2968,8 @@ static void path1_put(u32 n) {
     if (ngd_on()) {
         kh1_dma_ngd_n[0] += n;
         if (kh1_gsq_pend == rbo_flush) { /* (rbop: a part's texture ops held; the marks go in its op, after them) */
-            rbo_marks += n;
+            if (rbo_mw) rbo_marks2 += n; /* (rbop=2: after the mesh send's w_send, held too) */
+            else rbo_marks += n;
             kh1_dma_rbo_n[2] += n;
             return;
         }
@@ -3001,7 +3008,10 @@ static void nmo_flush(void) {
     kh1_dma_nmo_n[0]++;
 }
 static u32 *nmo_room(u32 nq) {
-    u32 *r, m = pm_take();
+    u32 *r, m;
+    if (kh1_gsq_pend == rbo_flush) rbo_flush(); /* (rbop's held ops first, in their place; never expected: a map chain's
+                                                 * walk puts its own w_send first) */
+    m = pm_take();
     if (m) { /* (natgsdirect: the marks held come first, the chain's first record; nothing of it is held yet) */
         if (nmo_n + 1 > NMO_QW) nmo_flush();
         r = nmo_buf[nmo_n++];
@@ -4779,7 +4789,7 @@ int kh1_dma_ot_take(u32 chcr, u32 tadr, KH1DmaWhere where) {
         rbo_wn = ot_wn;
         rbo_snd = kh1_dma_sender;
         rbo_seq = block_seq++;
-        rbo_marks = 0;
+        rbo_marks = rbo_marks2 = rbo_mw = 0;
         kh1_gsq_pend = rbo_flush;
         if (kh1_dma_after_send) kh1_dma_after_send(tadr);
         return 1;
@@ -4820,24 +4830,52 @@ int kh1_dma_ot_take(u32 chcr, u32 tadr, KH1DmaWhere where) {
  * kh1_dma_rbo_n: [0] parts put as one op, [1] holds put alone (something else came first), [2] marks taken in, [3]
  * payloads that were not natobj's (held ops put first) */
 int kh1_dma_rbop_pub = 1; /* natrb-5: the texture send's publish, once a part (rbo_part, below) */
+static void rbo_marks_put(u32 m) { /* (the marks as pm_flush puts them) */
+    if (!m) return;
+    kh1_dma_ngd_n[3]++;
+    if (m == 1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+    else kh1_gsq_put(w_path1n, &m, 1, 0, 0);
+}
 static void rbo_flush(void) {
-    u32 a[2], m = rbo_marks;
+    u32 a[2], m = rbo_marks, m2 = rbo_marks2, mw = rbo_mw;
     if (kh1_gsq_pend == rbo_flush) kh1_gsq_pend = 0;
-    rbo_marks = 0;
+    rbo_marks = rbo_marks2 = rbo_mw = 0;
     kh1_dma_rbo_n[1]++;
     kh1_gsq_put(w_send, 0, 0, 0, 0);
     a[0] = rbo_snd;
     a[1] = rbo_seq;
     kh1_gsq_put(w_objtex, a, 2, rbo_w, rbo_wn);
     if (kh1_dma_rbop_pub) kh1_gsq_flush(); /* (natrb-5: the send's publish, gs_send_done's, where the send made it) */
-    if (m) { /* (the marks as pm_flush puts them) */
-        kh1_dma_ngd_n[3]++;
-        if (m == 1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
-        else kh1_gsq_put(w_path1n, &m, 1, 0, 0);
+    rbo_marks_put(m);
+    if (mw) { /* (rbop=2: the mesh send's start, held, and the marks after it, in their place) */
+        kh1_dma_rbo_n[5]++;
+        kh1_gsq_put(w_send, 0, 0, 0, 0);
+        rbo_marks_put(m2);
     }
 }
 static int rbo_part(const u32 *p, u32 nqw, u32 end) {
     u32 a[3], *r = rbo_w + rbo_wn * 4;
+    if (rbo_mw) { /* (rbop=2: a walked send's start held too: w_rbpw, whatever the payload's kind) */
+        a[0] = rbo_snd;
+        a[1] = rbo_seq;
+        a[2] = rbo_wn;
+        r[0] = (u32)(unsigned long)p;
+        r[1] = nqw;
+        r[2] = end;
+        r[3] = rbo_marks2;
+        if (!nat_sum(p, nqw, r + 4)) r[4] = r[5] = r[6] = r[7] = 0;
+        kh1_dma_ngd_n[1] += rbo_marks + rbo_marks2;
+        {
+            u32 b[4];
+            b[0] = a[0], b[1] = a[1], b[2] = a[2], b[3] = rbo_marks;
+            kh1_gsq_pend = 0;
+            rbo_marks = rbo_marks2 = rbo_mw = 0;
+            kh1_gsq_put(w_rbpw, b, 4, rbo_w, rbo_wn + 2);
+        }
+        if (kh1_dma_rbop_pub) kh1_gsq_flush();
+        kh1_dma_rbo_n[4]++;
+        return 1;
+    }
     if ((p[0] & 0xFF) != KH1_NAT_LITP_PROG && (p[0] & 0xFF) != KH1_NAT_LIT_PROG) {
         kh1_dma_rbo_n[3]++;
         return 0; /* (nat_put goes on; its own put flushes the hold first) */
@@ -4869,6 +4907,63 @@ static void w_rbpart(const u32 *a, const u32 *d, u32 n) {
     w_send(0, 0, 0);
     w_objtex(a, d, a[2]);
     w_native_dir(0, d + a[2] * 4, 2);
+}
+/* #409 (rbop=2, docs/native-rb.md "Step 2, second"): a part whose mesh chain is walked and handed over as one (natone,
+ * bd_hand's w_bdraw) instead of drawn by natobj: its texture send's held ops (rbo_flush) had no payload op to join, so
+ * they went alone, the mesh send's w_send came next and then the chain's w_bdraw.  With rbop=2 the walk of a VIF1 send
+ * that is not a map chain's holds its w_send too while the texture send's ops are held (rbo_walk_send, rbo_mw), and
+ * the PATH1 marks after it apart (rbo_marks2); bd_hand then takes them all into one w_rbbd, which the worker runs as
+ * w_send, w_objtex, the marks, w_send, the marks after it, w_bdraw: the same calls in the same order as the ops.  A
+ * chain natone does not hand over as one but draws packet by packet gives its first payload to the same kind of op
+ * (rbo_part's w_rbpw: w_send, w_objtex, the marks, w_send, the payload with the marks after the w_send in it).
+ * Anything else first puts the held ops as before (rbo_flush), the mesh send's w_send and its marks after them.
+ * kh1_dma_rbo_n [4] parts put as one op with their walked send (w_rbbd or w_rbpw), [5] mesh sends held and put
+ * alone */
+static int rbo_walk_send(u32 ch, u32 chcr, u32 tadr) {
+    if (kh1_dma_rbop < 2 || kh1_gsq_pend != rbo_flush || rbo_mw || ch != 1 || !(chcr & 0x40) || grid_of(tadr) >= 0)
+        return 0;
+    rbo_mw = 1;
+    return 1;
+}
+static int rbo_bd(const u32 *r, u32 nq) {
+    static u32 buf[(sizeof rbo_w / 16 + 1 + 2 * BD_OPS) * 4];
+    u32 a[5];
+    if (kh1_gsq_pend != rbo_flush || !rbo_mw || rbo_wn + nq > sizeof buf / 16) return 0;
+    kh1_gsq_pend = 0;
+    a[0] = rbo_snd;
+    a[1] = rbo_seq;
+    a[2] = rbo_wn;
+    a[3] = rbo_marks;
+    a[4] = rbo_marks2;
+    memcpy(buf, rbo_w, rbo_wn * 16);
+    memcpy(buf + rbo_wn * 4, r, nq * 16);
+    kh1_dma_ngd_n[1] += rbo_marks + rbo_marks2;
+    rbo_marks = rbo_marks2 = rbo_mw = 0;
+    kh1_gsq_put(w_rbbd, a, 5, buf, a[2] + nq);
+    if (kh1_dma_rbop_pub) kh1_gsq_flush(); /* (natrb-5: the texture send's publish, once a part, as rbo_part's) */
+    kh1_dma_rbo_n[4]++;
+    return 1;
+}
+/* (rbop=2: a walked mesh send drawn packet by packet: its first payload with the texture send's ops and its start;
+ * a[3] the marks before the mesh send's w_send, the payload's reference word 3 those after it) */
+static void w_rbpw(const u32 *a, const u32 *d, u32 n) {
+    (void)n;
+    w_send(0, 0, 0);
+    w_objtex(a, d, a[2]);
+    if (a[3] == 1) kh1_gs_path1();
+    else if (a[3]) kh1_gs_path1_n(a[3]);
+    w_send(0, 0, 0);
+    w_native_dir(0, d + a[2] * 4, 2);
+}
+static void w_rbbd(const u32 *a, const u32 *d, u32 n) {
+    w_send(0, 0, 0);
+    w_objtex(a, d, a[2]);
+    if (a[3] == 1) kh1_gs_path1();
+    else if (a[3]) kh1_gs_path1_n(a[3]);
+    w_send(0, 0, 0);
+    if (a[4] == 1) kh1_gs_path1();
+    else if (a[4]) kh1_gs_path1_n(a[4]);
+    w_bdraw(0, d + a[2] * 4, n - a[2]);
 }
 
 /* 2026-11-09 (tt-perf): one send in 8 timed by phase (x8): 0 the set-up ops and the tag list, 1 the data (the natcall /
@@ -5520,7 +5615,8 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     ph_on = kh1_vu1_clock && wk_timed && (kh1_clocksmp || !(++ph_smp & 7)); /* (the timed sends: 1 in 8 either way) */
     if (ph_on) ph_t = kh1_vu1_clock();
     hud_send(tadr);
-    kh1_gsq_put(w_send, 0, 0, 0, 0); /* session 141: on the GS side's worker when it runs (gsqueue.h) */
+    if (!rbo_walk_send(ch, chcr, tadr)) /* (#409, rbop=2: held with the part's texture send, rbo_flush puts it) */
+        kh1_gsq_put(w_send, 0, 0, 0, 0); /* session 141: on the GS side's worker when it runs (gsqueue.h) */
     walk_real = 1; /* 2026-12-15 (#323): this send is walked tag by tag (not taken at its send) */
     while (!done && !bad && ntags < 4096) {
         u32 w0, qwc, id, addr, next = tag + 16;
