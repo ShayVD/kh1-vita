@@ -2132,15 +2132,19 @@ static int watchdog(SceSize args, void *argp) {
                 static const char *const kn[KH1_GT_KINDS] = { "display", "Z as colour", "movie", "3D target", "slot capture",
                                                               "off-screen", "CLUT pass", "other", "?" };
                 static u32 us0[KH1_GT_KINDS], n0[KH1_GT_KINDS], sus0, sn0, polls0;
-                char line[512];
+                extern volatile u32 kh1_vita_gt_max_us[KH1_GT_KINDS], kh1_vita_gt_max_draws[KH1_GT_KINDS];
+                char line[1024];
                 u32 i, all = 0;
                 int len;
                 for (i = 0; i < KH1_GT_KINDS; i++) all += kh1_vita_gt_us[i] - us0[i];
                 len = snprintf(line, sizeof line, "kh1-vita: gpu time: %u ms busy;", all / 1000);
                 for (i = 0; i < KH1_GT_KINDS; i++) {
-                    if (kh1_vita_gt_n[i] != n0[i])
-                        len += snprintf(line + len, sizeof line - len, " %s %u ms (%u scenes),", kn[i],
-                                        (kh1_vita_gt_us[i] - us0[i]) / 1000, kh1_vita_gt_n[i] - n0[i]);
+                    if (kh1_vita_gt_n[i] != n0[i] && len < (int)sizeof line - 100) /* #434: and the kind's longest scene seen done alone, its draws */
+                        len += snprintf(line + len, sizeof line - len, " %s %u ms (%u scenes, the longest %u.%u ms, %u draws),",
+                                        kn[i], (kh1_vita_gt_us[i] - us0[i]) / 1000, kh1_vita_gt_n[i] - n0[i],
+                                        kh1_vita_gt_max_us[i] / 1000, kh1_vita_gt_max_us[i] / 100 % 10,
+                                        kh1_vita_gt_max_draws[i]);
+                    kh1_vita_gt_max_us[i] = 0;
                     us0[i] = kh1_vita_gt_us[i];
                     n0[i] = kh1_vita_gt_n[i];
                 }
