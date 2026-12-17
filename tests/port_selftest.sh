@@ -836,7 +836,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # 2026-11-16 (road step 11, gsmem.c srcsig): a memo-hashed signature's waiting blocks stored, not left as frame-copy notes
   later "$W/gsfast_sig.log" "$W/gsfast_test" sig
   # 2026-12-11 (gsmem.c sigct32): a copy of gsmem.c whose sig_flush stores the CT32 bindings' blocks too must fail it
-  sed 's/if (kh1_gsmem_sigct32 \&\& sbd\[sb_of\[k\] - 1u\].psm == KH1_PSMCT32) {/if (kh1_gsmem_sigct32 \&\& sbd[sb_of[k] - 1u].psm == 99) {/' \
+  sed 's/if (kh1_gsmem_sigct32 \&\& psm == KH1_PSMCT32) {/if (kh1_gsmem_sigct32 \&\& psm == 99) {/' \
     "$ROOT/host/null/gsmem.c" > "$W/gsmem_sigmut.c"
   [ "$(diff "$ROOT/host/null/gsmem.c" "$W/gsmem_sigmut.c" | grep -c '^>')" = 1 ] ||
     { echo "selftest: sigct32 mutant no longer applies to host/null/gsmem.c" >&2; exit 1; }
