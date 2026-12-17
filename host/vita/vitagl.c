@@ -199,6 +199,29 @@ volatile u32 kh1_vita_pend_us, kh1_vita_pend_us_start, kh1_vita_pend_rt[8],
     kh1_vita_pend_full;
 volatile u32 kh1_vita_put_n, kh1_vita_put_blocks;
 int kh1_vita_gputime;
+/* #434 (config passinfo=1, a diagnostic, 0 the default; docs/emulation-map.md "GPU time by pass"): what each pass draws,
+ * for the watchdog's `passinfo` line (keys_gpu.c), so a window whose GPU takes ~50 ms a picture with few draws (Destiny
+ * Islands' rooms 7 and 8 on 0.8.303) names the pass and the kind of work.  By target kind (KH1_RT_*, 7 the rest):
+ * [PI_SCENES] scenes, [PI_RTMAIN] of them on a target whose colour vitaGL placed in main memory, not CDRAM;
+ * [PI_DRAWS] draws, [PI_NAT] of them by the GPU's transform (no screen box known), [PI_BLEND] blended, [PI_FULL] the
+ * screen-space ones whose box covers 90% of the target or more; [PI_TEXV] / [PI_TEXM] / [PI_TEXT] textured draws
+ * whose texture is in CDRAM / main memory / not known; [PI_FETCH] draws whose shader reads the target (a frame read),
+ * [PI_DISCARD] with a discard (the GPU's hidden-surface removal cannot drop what they cover), [PI_TGTTEX] sampling a
+ * target or its snapshot; [PI_W] x [PI_H] the last target's size (pixels).
+ * kh1_vita_pi_px: the screen-space draws' boxes (cut to the scissor) in pixels: [0] all, [1] blended, [2] textured
+ * from main memory.  Each draw reads the bound texture's address (vglGetTexDataPointer, vitaGL's
+ * vgl_mem_get_type_by_addr) and each screen-space draw its vertices: a little GPU-thread time, so opt-in */
+int kh1_vita_passinfo;
+enum { PI_SCENES, PI_RTMAIN, PI_DRAWS, PI_NAT, PI_BLEND, PI_FULL, PI_TEXV, PI_TEXM, PI_TEXT, PI_FETCH, PI_DISCARD, PI_TGTTEX,
+       PI_W, PI_H, PI_N };
+volatile u32 kh1_vita_pi_n[8][PI_N];
+typedef char kh1_pi_n_is_14[PI_N == 14 ? 1 : -1]; /* (keys_gpu.c's passinfo line reads 14) */
+volatile unsigned long long kh1_vita_pi_px[8][3];
+u32 kh1_vita_tgt_main; /* (always counted) targets made whose colour vitaGL placed in main memory: the first 16 logged */
+extern vglMemType vgl_mem_get_type_by_addr(void *addr); /* (vitaGL's utils/mem_utils.c) */
+static int pi_main(const void *p) { /* 1 in main memory, 0 in CDRAM */
+    return p && vgl_mem_get_type_by_addr((void *)p) != VGL_MEM_VRAM;
+}
 /* 2026-11-13 (config subtime=1, opt-in: a timer read at each step's end, ~0.7 us each, so the draws' steps cost more
  * than they do unmeasured): the submit's time by step, for the watchdog's `submit steps` line.  st(b) charges the time
  * since the last mark to step b */
@@ -270,6 +293,8 @@ volatile u32 kh1_vita_gpu_busy_us;
 static volatile u32 gt_fence[GT_RING], gt_kind[GT_RING], gt_draws[GT_RING];
 static volatile SceUInt64 gt_submit[GT_RING];
 volatile u32 kh1_vita_gt_lumped;
+/* #434: each kind's longest scene since the watchdog's last gpu time line (which clears them), and its draws */
+volatile u32 kh1_vita_gt_max_us[KH1_GT_KINDS], kh1_vita_gt_max_draws[KH1_GT_KINDS];
 static void gt_tag(u32 kind, u32 draws, SceUInt64 t) {
     u32 f = vglGetSceneFence(), k = f & (GT_RING - 1);
     gt_kind[k] = kind < KH1_GT_KINDS - 1 ? kind : KH1_GT_KINDS - 2;
@@ -314,6 +339,11 @@ int kh1_vita_gputime_thread(unsigned int a, void *p) {
                 u32 us = (u32)(span / n);
                 kh1_vita_gt_us[kind] += us;
                 kh1_vita_gt_n[kind]++;
+                if (us > kh1_vita_gt_max_us[kind] && n == 1) { /* #434: the window's longest scene of the kind (one
+                                                                * seen done alone: a lumped split is no scene's own) */
+                    kh1_vita_gt_max_us[kind] = us;
+                    kh1_vita_gt_max_draws[kind] = gt_fence[k] == f ? gt_draws[k] : 0;
+                }
                 if (gt_fence[k] == f && gt_draws[k] <= 2) {
                     kh1_vita_gt_small_us += us;
                     kh1_vita_gt_small_n++;
@@ -587,6 +617,10 @@ static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
         gpu_shed();
         return 0;
     }
+    if (pi_main(t->mem) && kh1_vita_tgt_main++ < 16) /* #434: a target the GPU then draws into in main memory */
+        kh1_vita_log("kh1-vgl: target made in main memory, not CDRAM: %u x %u, kind %u, frame %u; vitaGL free %u KiB of "
+                     "CDRAM, %u KiB of main\n", w, h, kind, gxm_frame_no, (u32)(vglMemFree(VGL_MEM_VRAM) >> 10),
+                     (u32)(vglMemFree(VGL_MEM_RAM) >> 10));
     return t;
 }
 static Target *target(u32 slot, u32 rt, u32 w, u32 h) {
@@ -4839,6 +4873,12 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 first_draw = 1;
                 scene_rt = cur->rt < 8 ? cur->rt : 7;
                 scene_d0 = draws;
+                if (kh1_vita_passinfo) { /* #434 (passinfo) */
+                    kh1_vita_pi_n[scene_rt][PI_SCENES]++;
+                    kh1_vita_pi_n[scene_rt][PI_RTMAIN] += pi_main(cur->mem);
+                    kh1_vita_pi_n[scene_rt][PI_W] = cur->w;
+                    kh1_vita_pi_n[scene_rt][PI_H] = cur->h;
+                }
                 kh1_vita_rt_n[scene_rt]++;
                 pk = 0;
                 prog = 0;
@@ -5389,6 +5429,55 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     (u64)offset + (u64)c->nv * 4 > r->vring.head) {
                     skip("index bounds");
                     break;
+                }
+                if (kh1_vita_passinfo) { /* #434 (passinfo): the draw by pass, its box and its texture's memory */
+                    volatile u32 *pn = kh1_vita_pi_n[scene_rt];
+                    u32 tm = 2, area = 0;
+                    pn[PI_DRAWS]++;
+                    pn[PI_BLEND] += pk->blend != 0;
+                    pn[PI_FETCH] += pk->shader.fetch != 0;
+                    pn[PI_DISCARD] += pk->shader.discard != 0;
+                    pn[PI_TGTTEX] += c->stencil == 2 || (pk->shader.tex && sampled);
+                    if (pk->shader.tex && texture) {
+                        GLint b = 0;
+                        const void *p = 0;
+                        if (c->stencil == 2)
+                            p = snapshot.mem;
+                        else {
+                            glGetIntegerv(GL_TEXTURE_BINDING_2D, &b);
+                            if ((GLuint)b == texture)
+                                p = vglGetTexDataPointer(GL_TEXTURE_2D);
+                        }
+                        tm = p ? (u32)pi_main(p) : 2;
+                        pn[tm == 0 ? PI_TEXV : tm == 1 ? PI_TEXM : PI_TEXT]++;
+                    }
+                    if (vi >= KH1_VERT_NAT || c->nmat || (k && (k->xv || k->xi32)) || stride != 32)
+                        pn[PI_NAT]++;
+                    else {
+                        const u8 *vb = c->keep ? ring_data + offset : vsrc + offset;
+                        f32 x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+                        u32 v;
+                        for (v = 0; v < c->nv; v++) {
+                            const KH1GpuVert *gv = (const KH1GpuVert *)(const void *)(vb + v * 32);
+                            x0 = gv->x < x0 ? gv->x : x0;
+                            x1 = gv->x > x1 ? gv->x : x1;
+                            y0 = gv->y < y0 ? gv->y : y0;
+                            y1 = gv->y > y1 ? gv->y : y1;
+                        }
+                        x0 = x0 > (f32)ps_r[0] ? x0 : (f32)ps_r[0];
+                        y0 = y0 > (f32)ps_r[1] ? y0 : (f32)ps_r[1];
+                        x1 = x1 < (f32)ps_r[2] ? x1 : (f32)ps_r[2];
+                        y1 = y1 < (f32)ps_r[3] ? y1 : (f32)ps_r[3];
+                        if (x1 > x0 && y1 > y0)
+                            area = (u32)((x1 - x0) * (y1 - y0));
+                        kh1_vita_pi_px[scene_rt][0] += area;
+                        if (pk->blend)
+                            kh1_vita_pi_px[scene_rt][1] += area;
+                        if (tm == 1)
+                            kh1_vita_pi_px[scene_rt][2] += area;
+                        if ((u64)area * 10 >= (u64)cur->w * cur->h * 9)
+                            pn[PI_FULL]++;
+                    }
                 }
                 /* A readback may have ended this pass; subsequent draws need a
                  * new fence epoch. */
