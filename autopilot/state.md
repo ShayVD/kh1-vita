@@ -740,22 +740,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "step": 1,
     "pid": 0,
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-107.log",
-    "started_at": "2026-12-17T06:45:44Z"
+    "started_at": "2026-12-17T08:28:21Z"
   },
   "batch": {
     "n": 107,
     "lane": 7,
     "branch": "batch/107",
-    "base": "1c2afb7f369cc3dbc599b9920d7fece91c023352",
+    "base": "f35bf3b1d25fe8a6a6903ba8cba897a62d8aadc6",
     "issues": [
       432,
-      440,
-      411
+      440
     ],
     "merges": [
-      "8aed230b538eaf9672321cec0f7d6fdec252658c",
-      "5a0d8050e2458fd2c0509948479f5b67200b1f40",
-      "e284204ddc6df8bc9062ee8107d5c42cc27ec920"
+      "22d088f1b8a1ce9ae0c0baf6c3a6d384264638f9",
+      "ac2a0a9b62704a63f7ffd3898c3506e38bd4d9ce"
     ],
     "step": "testing"
   },
@@ -1237,3 +1235,4 @@ continue.
 - 2026-12-17T08:00Z vita 7+8: #437 gate PASS; next batch after 107
 - 2026-12-17T08:05Z vita 7+8: #439 gate PASS; batch 108 = #437 #439 after 107
 - 2026-12-17T08:20Z vita 7+8: batch 107 routes all rc=0 but perf FAIL: vu1.kicks new>0 on all routes, draws -21% di3scene / -57% po7. Bisecting by switch on po7 (natmapc5=1, srctex=0, b3870key=0) in runs/vita/batch-107-po7 before judging
+- 2026-12-17T08:28Z vita 7+8: batch 107 rebuilt without #411 (natmapc5=2 cut po7 draws 57%, unchecked pictures): #432 #440 testing
