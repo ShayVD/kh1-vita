@@ -219,7 +219,15 @@
  *                             0.8.268): b3870gpu takes type 2's commands (textured triangles) too, each kept as a quad
  *                             with its third corner twice; 0 refuses them, the CPU path (docs/native-b3870.md)
  *       b3870why=1            #268 (opt-in): the b3870why line's time by reason (its calls, vertices and quads by why
- *                             the GPU path takes or refuses them are always on the line); docs/native-b3870.md
+ *                             the GPU path takes or refuses them are always on the line); docs/native-b3870.md;
+ *                             #440: and the GPU path's parts (key, mesh made, rows, barrier and sync, hand-over)
+ *       b3870key=0            #440 (b3870key=1, the default: docs/native-b3870.md "The cheap key"): b3870gpu's key
+ *                             of an unchanged model by a sample (the command headers, every 7th vertex halfword and
+ *                             command-list word) instead of every word hashed; the whole hash every b3870keyn'th
+ *                             picture a slot, and always within 60 frames of a room change or a disc read.  0 hashes
+ *                             every word every call (as before); 2: check mode, every word hashed (0's decision) and
+ *                             the calls the sample would have taken wrongly counted (the b3870why line's misses)
+ *       b3870keyn=16          #440: b3870key=1's period of the whole hash, in pictures (1: every picture)
  *       b3870rep=1            2026-11-17 (opt-in; docs/waterfall-fill.md): whether b3870's calls repeat their model,
  *                             vertices, parameters and matrices from the picture before (the vu0r line's b3870rep)
  *       vu0rflags=0           2026-11-13 (busy-profile): the translated builders' flagged FMACs store the result and
@@ -344,6 +352,8 @@ int kh1_keys_vu(char *line, char *v) {
     else if (strcmp(line, "b3870gpu") == 0) { extern int kh1_b3870_gpu; kh1_b3870_gpu = atoi(v); } /* 2026-11-17 (b3870mesh.c) */
     else if (strcmp(line, "b3870tri") == 0) { extern int kh1_b3870_tri; kh1_b3870_tri = atoi(v) != 0; } /* #268 (b3870mesh.c) */
     else if (strcmp(line, "b3870why") == 0) { extern int kh1_b3870_why_t; kh1_b3870_why_t = atoi(v) != 0; } /* #268 (b3870mesh.c) */
+    else if (strcmp(line, "b3870key") == 0) { extern int kh1_b3870_key; kh1_b3870_key = atoi(v) < 0 || atoi(v) > 2 ? 1 : atoi(v); } /* #440 (b3870mesh.c) */
+    else if (strcmp(line, "b3870keyn") == 0) { extern int kh1_b3870_keyn; kh1_b3870_keyn = atoi(v) > 0 ? atoi(v) : 1; } /* #440 (b3870mesh.c) */
     else if (strcmp(line, "vu0rclip") == 0) { extern int kh1_vu0r_nclip; kh1_vu0r_nclip = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "vu0rflags") == 0) { extern int kh1_vu0r_nflags; kh1_vu0r_nflags = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "vu0inl") == 0) { extern int kh1_vu0_inl; kh1_vu0_inl = atoi(v) != 0; } /* busy-profile */
