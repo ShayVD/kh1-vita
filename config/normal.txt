@@ -18,6 +18,7 @@ vu0rmat=1
 vu0rcover=1
 primprep=1
 natjcsplit=1
+rap3memo=1
 natgridplan=1
 natjcplan=1
 texkey=1

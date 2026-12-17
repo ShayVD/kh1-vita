@@ -965,7 +965,6 @@ int main(int argc, char **argv) {
     int a;
     synthetic();
     setup_test();
-    far_key_test();
     for (a = 1; a < argc; a++) map_file(argv[a]);
     if (argc > 1) {
         u32 r, e = 0;
@@ -997,6 +996,9 @@ int main(int argc, char **argv) {
         printf("natmap_test: natfar: %u far meshes in %u files drawn from their plans (%u batches in %u payloads, %u "
                "DIRECTs over two sends each)\n", far_blocks, far_files, far_stubs, far_calls, kh1_natfar_stats.directs);
     }
+    /* This fixture leaves outstanding GPU sequences and records P2 callbacks.
+     * The first map's shadow/draw checks need a fresh arena and empty counters. */
+    far_key_test();
     printf("natmap_test: %u checks, %u failed\n", checks, fails);
     printf(fails ? "natmap_test: FAIL\n" : "natmap_test: PASS\n");
     return fails != 0;

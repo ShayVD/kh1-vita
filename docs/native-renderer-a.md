@@ -800,3 +800,75 @@ Console (0.4.20, the island's horizon 1:0 standing still; logs/hz/on and logs/hz
 800 ms): hazecut=1 27.76 fps (21 windows), hazecut=0 27.96 fps (28 windows); recording 886 / 888 ms, submit 1120 /
 1101 ms, the GS worker waiting for the GPU thread 371 / 340 ms a 2 s window. No gain: the 30 % fewer haze pixels do
 not show. Left off (0, the default).
+
+## Reusing P3 order on a fixed view (A1, 0.4.33)
+
+The game thread can skip the eight-corner projection, backward run search and stable counting sort
+for an exact repeat of one uncut translucent grid list. This changes CPU work before the draw. It
+does not reduce the number of draws. P0, opaque P2, far blocks and renderer B keep their existing paths.
+
+| Vita config | Host environment | Behavior |
+| --- | --- | --- |
+| `rap3memo=0` | `KH1_HOST_RAP3MEMO=0` | Compute the P3 order on every flush. Keep `natp3sort=1` for the reference. |
+| `rap3memo=1` | `KH1_HOST_RAP3MEMO=1` | Default. Reuse only an exact permutation match. |
+| `rap3memo=2` | `KH1_HOST_RAP3MEMO=2` | Recompute, compare all indices and count deltas, invalidate on any difference and always submit the reference. |
+| `rap3prof=1` | `KH1_HOST_RAP3PROF=1 KH1_HOST_CLOCK=1` | Time ordering and handoff. Off by default. |
+
+`natp3sort=0` bypasses the sorter completely. `natp3sort=2` forces a fresh sort and the original
+swapped-pair overlap audit, even on a hit. A comparison hit still counts in `hits` and `checked`.
+Only a skipped sort contributes to `saved_batches`.
+
+### Why the permutation can be reused
+
+1. [vu1.c](../host/port/vu1.c) supplies the exact 16 floats of `grid_m` only for a ready P3 chain.
+   [natmap.c](../host/port/natmap.c) remembers the first projection and waits for a second bit-identical
+   projection before filling a list. A moving camera usually pays only the matrix check. Even one changed
+   bit starts admission over. The plane-test generation is independent.
+2. The complete list must match in length, stub number at each position, DIRECT group and all six
+   bounding-box floats. The screen-space margin, positive-W threshold, unknown-bound barriers and
+   64-run search stay in the reference sorter. Matching indices and groups imply the same group
+   boundaries, final run and original tail material.
+3. A room or arena reset invalidates the entry before stub IDs are recycled. Refusing a changed cell
+   also clears it. A held C4 cut, a missing projection, a stale room or a list longer than 2,048 batches
+   takes the reference path. The 8,192-batch hold limit is unchanged. The ARM cache occupies 73,816
+   bytes in static storage, with a compile-time ceiling of 96 KiB. No per-frame allocation is required.
+4. A hit restores the permutation into the shared scratch and accounts for the original sort statistics.
+   The normal handoff reads today's DIRECTs, stubs, UV data, matrix, colour scale and sequence numbers.
+   It still sends PATH1 marks, splits payloads at the VU limit, restores the original last DIRECT when
+   necessary and leaves STCYCL as the last cell specified.
+
+### Reading a capture
+
+The `rap3memo` line reports window deltas on Vita and totals at host exit. Compare it with
+`natp3sort` in the same run. `camera` includes cold starts. `size` includes the first fill after a
+stable projection. `list` counts same-length mismatches and `prefix_sum / list` gives the mean first
+differing index when nonzero. `cut` counts whole flushes rejected for C4. `skip` includes disabled
+reuse and other ineligible flushes. `fills` counts newly stored permutations.
+
+With profiling enabled, `order` includes validation, any fill, projection (`rect`), run construction
+(`scan`) and stable scatter. `hand` includes `direct`, including tail restoration. All are microseconds.
+Do not add a component to its parent. `first` and `later` separate the first P3 flush per picture from
+further flushes. Low `later_hits` with frequent later flushes can expose thrashing of the single entry.
+
+Run [the host route](vita-native-pipeline-action-plan.md#12-verification-and-release) with
+`KH1_HOST_RAP3MEMO` set to 0, 2 and 1 in separate runs. Require consecutive digest frames, the same
+submission hash, matching P3 batch/run/move/tail counts, positive comparisons with zero differences
+and positive saved batches in mode 1. [The room test](../tests/host/natmap_room_test.c) also exercises
+the real projection, payload writer, cut callback and tail restoration without disc data.
+
+On Vita compare the same fixed horizon, slow pan, foliage and room re-entry. Collect one diagnostic
+run in mode 2, then compare modes 0 and 1 with profiling disabled for frame pacing. Repeat with
+profiling enabled to isolate order time. A moving camera should reject stale orders. Check translucent
+edges and draw order during the pan. Use `rap3memo=0` to isolate a regression while retaining P3 sorting.
+
+### Host evidence for the first implementation
+
+The 7,000-frame `di_jump.txt` replay loaded `dh00_03.bin` (world 0, room 5, entrance 7). Modes
+0, 1 and 2 matched on all 7,000 GS digests and on submission hash `6da470df`. Each saw 1,021 P3
+flushes, 78,693 batches and 19,220 runs. Mode 2 checked all 755 matches with zero discrepancies.
+Mode 1 skipped ordering for 57,380 batches (72.9%). The 265 cold or changed projections and one
+initial fill account for the other 266 flushes. Total ordering time in these single profiled host
+runs was 79,359 µs in mode 0, 42,156 µs in mode 1 and 100,003 µs in mode 2. Treat those timings
+as diagnostic observations only. There were no C4 cuts or later P3 flushes in this
+route. The synthetic test covers those paths. This run does not establish performance on Vita
+or coverage of the world 1, room 0 horizon in the hardware captures.

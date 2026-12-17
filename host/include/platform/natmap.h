@@ -269,6 +269,10 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
                       void (*direct)(void *ctx, const u32 *q, u32 n), void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl,
                       u32 *nb, u32 *nd);
 void kh1_natmap23_flush(void);
+/* Render A, P3 order only. 0 reference, 1 reuse, 2 compare and submit reference. */
+extern int kh1_natmap_p3memo, kh1_natmap_p3prof;
+void kh1_natmap_p3_summary(char *line, u32 bytes);
+
 /* ---- natp2sort (#156, config natp2sort=1 the default; host KH1_HOST_NATP2SORT): P2 is mesh A with fog, opaque (its
  * PRIM has no ABE on every map of the disc), so its order does not matter to the picture, as P0's does not.  With it on,
  * kh1_natmap23_cell holds a P2 cell's batches instead of handing them over in the game's order, and kh1_natmap23_flush

@@ -57,6 +57,8 @@
  *       natp3sort=1           #233, the default: P3's map batches (translucent mesh B) held for the chain, each joined
  *                             to the latest earlier run of its texture state when its screen box overlaps nothing it
  *                             passes (0: the game's order; 2: as 1, every swapped pair checked; natmap.c)
+ *       rap3memo=1           reuse uncut P3 order on exact matches (0 recompute, 2 compare and use reference)
+ *       rap3prof=0           1 times P3 order, DIRECTs and handoff, including the reference path
  *       natmapsc=1            #153, the default: natmap's room keeps its colours with scale 1 and each draw hands the
  *                             chain's colour scale and P0's F to the map shader, so the game's colour pulse no longer
  *                             starts the room again (0: the scale in the room, a new one walks the chain, as before)
@@ -85,6 +87,8 @@ int kh1_keys_natmap(char *line, char *v) {
     else if (strcmp(line, "natmapop") == 0) { extern int kh1_dma_natmapop; kh1_dma_natmapop = atoi(v); } /* 2026-11-22: a map chain's hand-over as one GS queue op (dmawalk.c nmo_*) */
     else if (strcmp(line, "natmapcall") == 0) { extern int kh1_dma_natmapcall; kh1_dma_natmapcall = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b): the map's chains at their send; 2 the default (1a + 1b), 1 1a alone, 0 the walk */
     else if (strcmp(line, "natp2sort") == 0) kh1_natmap_p2sort = atoi(v); /* 2026-11-17 (#156), P2 grouped by texture */
+    else if (strcmp(line, "rap3memo") == 0) kh1_natmap_p3memo = atoi(v);
+    else if (strcmp(line, "rap3prof") == 0) kh1_natmap_p3prof = atoi(v);
     else if (strcmp(line, "natp3sort") == 0) { extern int kh1_natmap_p3sort; kh1_natmap_p3sort = atoi(v); } /* #233 */
     else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
     else if (strcmp(line, "natch") == 0) { extern int kh1_natch; kh1_natch = atoi(v); } /* natra-chains: P0 / P3 lists from the cell table (host/ovr/natch.c) */
@@ -108,6 +112,11 @@ int kh1_keys_natmap(char *line, char *v) {
 void kh1_keys_natmap_log_window(int part) {
     switch (part) {
     case 1:
+        if (kh1_natmap >= 3 && (kh1_natmap_p3memo || kh1_natmap_p3prof)) {
+            char line[512];
+            kh1_natmap_p3_summary(line, sizeof line);
+            vlog("kh1-vita: %s\n", line);
+        }
         { /* 0.0.44 (natgrid.h kh1_natgrid_sort): the opaque chain's replayed batches grouped by texture state */
             static u32 f0, gr0, b0, d0;
             vlog("kh1-vita: natgridsort=%d: %u flushes, %u batches handed on in %u texture states (the cells had %u "

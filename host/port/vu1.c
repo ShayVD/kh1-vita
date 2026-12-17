@@ -2843,6 +2843,11 @@ int kh1_vu1_map23_box_in(const f32 *box) {
     return nd3_box_in(box);
 }
 u32 kh1_vu1_map23_max(void) { return (ND_QW - 2 - KH1_NAT_MAP_MATS * 4) / 2; }
+int kh1_vu1_map23_projection(f32 out[4][4]) {
+    if (grid_rdy != 2) return 0;
+    memcpy(out, grid_m, sizeof grid_m);
+    return 1;
+}
 /* #233 (natmap.c natp3sort): the box's (min x y z, max x y z) screen rectangle under the chain's matrix (grid_m, P x W,
  * as kh1_vu1_map23_draw hands it to the GPU): r = min x, min y, max x, max y of its corners' x / w, y / w.  With every
  * corner's w > 0 the box's points all project inside it (a projective map keeps convex sets convex where w > 0).  0 when

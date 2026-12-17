@@ -2981,6 +2981,8 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NATFAR")) kh1_natfar = atoi(getenv("KH1_HOST_NATFAR"));
                 if (getenv("KH1_HOST_NATOBJPACK")) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(getenv("KH1_HOST_NATOBJPACK")); }
                 if (getenv("KH1_HOST_NATOBJF")) { extern int kh1_natobj_fdraw; kh1_natobj_fdraw = atoi(getenv("KH1_HOST_NATOBJF")); }
+                if (getenv("KH1_HOST_RAP3MEMO")) kh1_natmap_p3memo = atoi(getenv("KH1_HOST_RAP3MEMO"));
+                if (getenv("KH1_HOST_RAP3PROF")) kh1_natmap_p3prof = atoi(getenv("KH1_HOST_RAP3PROF"));
                 if (getenv("KH1_HOST_NATMAPMEMO")) { extern int kh1_natmap_memo; kh1_natmap_memo = atoi(getenv("KH1_HOST_NATMAPMEMO")); }
                 if (getenv("KH1_HOST_NATMAPOP")) { extern int kh1_dma_natmapop; kh1_dma_natmapop = atoi(getenv("KH1_HOST_NATMAPOP")); }
                 if (getenv("KH1_HOST_PPPHEAP")) { extern u32 kh1_ppp_heap_kib; kh1_ppp_heap_kib = (u32)atoi(getenv("KH1_HOST_PPPHEAP")); } /* 2026-11-23 */
