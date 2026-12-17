@@ -11,48 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 440,
-      "branch": "perf/440-b3870-gpu-path-key",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-440",
-      "started_at": "2026-12-17T01:45:34Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/b3870mesh.c",
-        "host/vita/keys/keys_vu.c",
-        "docs/native-b3870.md"
-      ],
-      "agent": "a75a8081a64c959d0"
-    },
-    {
-      "issue": 432,
-      "branch": "perf/432-texture-ops-by-source-key",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-432",
-      "started_at": "2026-12-17T02:05:56Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/pipes.c",
-        "host/null/gsimage.c",
-        "host/port/texcache.c",
-        "host/include/platform/texcache.h",
-        "host/vita/keys/keys_gs.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "abe0462ce6a8387fd"
-    },
-    {
-      "issue": 411,
-      "branch": "perf/411-natmapc5back-default-on",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-411",
-      "started_at": "2026-12-17T06:08:37Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/keys/keys_natmap.c",
-        "host/port/natmap.c",
-        "docs/decisions.md"
-      ],
-      "agent": "a92ef0e25ffbbd756"
-    },
-    {
       "issue": 439,
       "branch": "fix/439-host-null-variant-fallback",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-439",
@@ -763,8 +721,31 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 107,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-107.log",
+    "started_at": "2026-12-17T06:45:44Z"
+  },
+  "batch": {
+    "n": 107,
+    "lane": 7,
+    "branch": "batch/107",
+    "base": "1c2afb7f369cc3dbc599b9920d7fece91c023352",
+    "issues": [
+      432,
+      440,
+      411
+    ],
+    "merges": [
+      "8aed230b538eaf9672321cec0f7d6fdec252658c",
+      "5a0d8050e2458fd2c0509948479f5b67200b1f40",
+      "e284204ddc6df8bc9062ee8107d5c42cc27ec920"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1234,3 +1215,4 @@ continue.
 - 2026-12-17T06:29Z vita 7+8: #440 gate PASS; batch 107 = #432 + #440 (+ #411 if its gate passes) after batch 106
 - 2026-12-17T06:38Z vita 7+8: #411 gate PASS; batch 107 = #432 #440 #411 after batch 106
 - 2026-12-17T06:45Z vita 7+8: batch 106 judged pass (perf flags known noise). Merged a982531e, #434 stays open (owner play log owed), baseline = batch-106
+- 2026-12-17T06:45Z vita 7+8: batch 107 (#432 #440 #411) testing
