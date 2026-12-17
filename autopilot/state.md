@@ -1234,3 +1234,4 @@ continue.
 - 2026-12-17T07:23Z vita 7+8: dispatched #429 (natvb entry lifetime). #435 still waits for batch 107
 - 2026-12-17T07:27Z vita 7+8: #429 closed, not the cause (natvb never evicts in the failing runs); re-filed as #450 (recq=1 by-reference inputs: natobjfd, natmapop)
 - 2026-12-17T07:55Z vita 7+8: #439 done (host/null fallback; nomap/nolit forced runs match the old path; normal-vs-develop digest left unrun, no-op by construction); gating. Filed #451 (natfar and the map variants)
+- 2026-12-17T08:00Z vita 7+8: #437 gate PASS; next batch after 107
