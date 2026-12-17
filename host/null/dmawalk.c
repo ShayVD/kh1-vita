@@ -4960,6 +4960,8 @@ static void nf_direct_cb(void *ctx, const u32 *q, u32 n) {
         }
     nf_dir_in = 0;
 }
+extern void (*kh1_natmap_walk_need)(void *ctx); /* (natmap.c, #452) */
+static void nmc_need_cb(void *ctx) { nmc_need((VifStream *)ctx); }
 static void nmc_walk_words(void *ctx, const u32 *w, u32 n, u32 clwl) {
     nmc_need((VifStream *)ctx);
     nm_walk_words(ctx, w, n, clwl);
@@ -5012,6 +5014,7 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
         kh1_dma_nmc_n[3]--;
     }
     kh1_natmap_walk_words = nmc_walk_words;
+    kh1_natmap_walk_need = nmc_lazy ? nmc_need_cb : 0; /* (#452: natmap runs the set-up owed before a flush that walks) */
     nm_drew = nm_walked = 0;
     if (kind == 0) {
         kh1_natgrid_flush();
@@ -5057,6 +5060,7 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
     nmc_marked = 0;
     kh1_vu1_map_lazy = 0;
     kh1_natmap_walk_words = nm_walk_words;
+    kh1_natmap_walk_need = 0;
     kh1_vif1_end();
     kh1_vu1_grid_game(-1, 0);
     if (kh1_gsq_pend == nmo_flush) nmo_flush(); /* (natmapop: the chain's held ops) */
