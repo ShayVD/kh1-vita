@@ -40,10 +40,10 @@ thread 1,378, GPU thread 1,207, GS worker 704, sound mix 422, sound ticks 164.
 | 191 | 21,964 | 25.9 | 60 % | 61 % | 30 % | 83 % | 41 % | 61 % |
 | 192 | 22,085 | 25.9 | 75 % | 68 % | 35 % | 86 % | 58 % | 68 % |
 
-The game thread's share looks below 100 %, but core 0 is full: the sound mixer ran on core 0 in these windows
-(`threads:` line: `sound mix 407 ms (core 0, mask 70000, prio 9c)`), at a higher priority than the game (`a0`), which
-it preempts 206-312 times a window. Game plus mixer is 1,835-1,880 ms of core 0 in the worst windows. The rest of
-core 0's window is the game's waits (below).
+The game thread's share stays below 100 %, but core 0 is 83-94 % busy. The sound mixer floats over cores 0-2
+(`sndcore=-1`, the default) and ran on core 0 in these windows (`threads:` line: `sound mix 389-424 ms (core 0, mask
+70000, prio 9c)`). Its priority is higher than the game thread's (`a0`), and the game thread is preempted 206-312 times
+a window. The rest of the game thread's window is waiting (below).
 
 ### The game thread's window, split
 
@@ -101,12 +101,14 @@ A least-squares fit of the PPP draw's ms over all 389 windows of the log with at
 
 The PPP draw's time follows b3870's vertices, about 0.9 us a vertex (~400 cycles at 444 MHz). Mesh builds do not
 add measurable time. The vertex term is collinear with everything that scales with the effect's size (the calls'
-keys, the particles' own code), so this fit says what grows, not which function pays. The Vita3K and host sections
-below look inside it.
+keys, the particles' own code), so this fit says what grows, not which function pays. The Vita3K section
+below looks inside it.
 
-**Cost 2: the rest of the game's code, +136 ms (777 to 913).** The counters that grow with the event: `natch`'s
-builders 78-80 to 78-98 and its P0 / P3 tasks 13-16 / 64-87 to 17-95 / 61-151, `natmap` 42-60 to 60-159, small loads
-kept on the game thread (`ldgen`) 38-39 to 43-84, model draws (`rbprof`) 18-23 to 27-78 (562 model draws a window).
+**Cost 2: the rest of the game's code, +136 ms (777 to 913).** The counters that grow with the event, from the 6
+windows before it to the 8 slow ones: `natch`'s builders 78-81 to 78-98 and its P0 / P3 tasks 13-16 / 64-87 to
+17-95 / 61-151, `natmap` 42-60 to 60-159, small loads kept on the game thread (`ldgen`) 38-39 to 43-84, model draws
+(`rbprof`) 14-26 to 32-78. These are the room's own camera cuts (more of the map and more models in view), each
+tens of ms.
 The effect stepper (`func_00181738`, outside the draw) steps 100 times more particles; the log has no timer for it.
 
 **Cost 3: waits for the GS worker, 0-429 ms a window (5 of 8 windows).** These are not the worker's own work (its
@@ -125,3 +127,115 @@ The GPU thread waits for it before the CPU writes into a target the GPU still re
 capture and off-screen targets) and in its blits. The GS worker waits for the GPU thread, and the game waits for the
 worker. The GPU's load in those windows is the effect: 291,000-363,000 b3870 quads a window, blended, on top of
 the room's 10,000-11,000 native draws. That cost is the GPU's (fill and the target syncs), not the game thread's.
+
+### Vita3K: the event reproduced
+
+The route: `tests/host/pads/di3_scene_vita.txt` (the card's newest save) with `goto=1,5,14`, then the owner's walk
+from the beach to the islet's bridge, steered by the pad's `goto X Z` lines through the view lines' points (frames
+17,180-18,623), with CROSS (jump) pressed every 30 frames on the way. Without the jumps Sora walks off the beach into
+the sea and the game plays `ex00_o011` (a fall) instead. The pad is `runs/issue-436-1/di5_storm_hop_vita.txt` (not
+committed). Config: `awake=1 goto=1,5,14 mc=ux0:data/kh1/mc-autopilot skipscenes=1 cdasync=0 snd=0 scenelog=1
+b3870why=1 vu0rtime=1 frames=10500`; develop's VPK `08aa3eff`; run `runs/issue-436-1/v3k-c/` (exit 0, 194 s).
+
+On Vita3K `di06_n011` plays at 2,858-4,148, the walk reaches the bridge at ~6,480, `di06_n021` / `n022` and
+`di_000.dpp` load at 6,572, and the heavy stretch is frames 9,234-10,353. That matches the console: 2,633 frames
+after `n021` against the console's 2,876. Counts there, per window, against the console's slow windows:
+
+| | Vita3K, 12 windows 9,234-10,353 | console, 8 windows 21,243-22,085 |
+| --- | --- | --- |
+| b3870 calls | 2,625-5,582 | 3,429-5,756 |
+| b3870 vertices | 236,119-524,704 | 296,858-529,405 |
+| b3870 meshes made | 441-1,559 (22 % of calls over the stretch) | 510-1,692 (11-29 %) |
+| PPP particles a 300-frame window | 18,325-21,295 | 16,364-23,714 |
+
+So the route reproduces the event's work. Vita3K's times are not the console's; only their shares are used here.
+Over the 12 windows, with `b3870why=1` (each b3870 call timed whole) and `vu0rtime=1` (each builder timed):
+
+| part of the PPP draw (Vita3K) | ms over 12 windows | share |
+| --- | --- | --- |
+| b3870's calls (all on the GPU path) | 3,652 | **64 %** |
+| b8198's calls | 455 | 8 % |
+| the rest: the effects' own code, the traversal, PPP's batches | 1,602 | 28 % |
+| the PPP draw (`pppgame:`) | 5,709 | 41 % of "the rest (the game's code)" |
+
+b3870 is 76.5 us a call on Vita3K. On the console the fit above gives ~0.9 us a vertex, ~80 us for a call of 90
+vertices. Both point at the b3870 GPU-path calls as the largest single part of the PPP draw.
+
+### What a b3870 GPU-path call does on the game thread
+
+Every call (`kh1_vu0rn_func_001b3870` with `b3870gpu=1`, host/port/vu0r_native.c and b3870mesh.c), with no
+projection on the CPU:
+
+1. **The key** (`gm_key`): walks the command headers and hashes every vertex halfword and every command-list word
+   through guest memory reads, FNV-1a, one serial multiply a word. A 90-vertex, 62-quad call hashes ~270 halfwords
+   and ~620 words, every picture, although 71-89 % of the calls find their mesh unchanged.
+2. **The cache** (`gm_tab`): 128 entries, direct-mapped by model and vertex-list address. 80-110 calls a picture
+   share them. The 822 meshes made in window 21,243 are 18 % of its calls (`b3870room`: 814 of them replaced a mesh
+   in their slot). With ~90 distinct models a picture in 128 slots, ~25 of them are expected to share a slot with
+   another, so part of the rebuilding is two live effects evicting each other, not changed vertices. The log does
+   not tell the two apart. A rebuild redoes the mesh (`kh1_b3870_mesh`, `kh1_b3870_gpu_verts`: 248 vertices of 64
+   bytes) and a room in natobj's reserve.
+3. **The header**: the per-call and per-command GS state (TEX0, ALPHA, TEST) is built and sent on channel 2 as
+   before, captured into PPP's batch.
+4. **The hand-over** (`kh1_b3870_gpu_cmd`): the uniform rows (`gm_rows`), then `kh1_ppp_barrier()` and
+   `kh1_walk_sync()`, then the payload through `kh1_vu1_draw`. The barrier hands PPP's batch so far to the GS worker
+   before every b3870 command, so the draw's batches go from 60 a window (one a picture) before the event to
+   4,348-5,813 a window in it (`pppnative=1: 7482 sends in 4755 batches` at 21,243), about one per b3870 call.
+
+Which of 1, 2 and 4 is the largest is not measured. A timer split of the path (`runs/issue-436-1/b3870-parts-instr.patch`:
+key, build, rows, barrier and sync, hand-over, and rebuilds by reason, in the `b3870why` line under `b3870why=1`)
+was written and compiled. It was not run: the relink against batch `636b4bd3` refused its vitaGL, and a full VPK
+build was not made for it. The first fix issue below starts with that split.
+
+### Ranked
+
+| # | cost | console ms a window (slow windows) | thread | fix issue |
+| --- | --- | --- | --- | --- |
+| 1 | the PPP draw: b3870 GPU-path calls | ~64 % of the PPP draw's 316-900 (Vita3K share): ~200-580 | game | A, B |
+| 2 | the PPP draw: the effects' own code and b8198 | ~36 %: ~110-320 | game | C (after A, B) |
+| 3 | waits for the GS worker, caused by the GPU's waits | 0-429 (median 130) | game (waiting), GPU thread | D |
+| 4 | the room's own map and model work at the event's cuts | +136 over the room's base 777 | game | none (spread over many counters) |
+| 5 | the sound mixer on core 0, preempting the game | 389-424 of core 0 | core 0 | a console A/B of `sndcore=12` |
+
+`sndcore=12` (the sound on cores 1-2) is an existing switch. #218's console A/B of it in the room-3 cutscene showed
+no gain (28.2-28.3 pictures/s either way), so it is a console A/B candidate for this scene, not an issue.
+
+### Proposed fix issues
+
+**A. b3870's GPU path: split its game-thread time, then make the key cheap.** Why: the b3870 GPU-path calls are
+~64 % of the PPP draw in the room-5 event (316-900 ms a window on the console). Every call hashes its whole model
+(~890 words) though 71-89 % of the calls find the mesh unchanged. Do: add the timer split of the path (the patch above:
+key, build, rows, barrier and sync, hand-over; rebuilds by reason) under `b3870why=1`, and run the room-5 route.
+Then make the cheapest key that still sees a change (for example hash a sample of the vertices and the command
+headers every picture and the whole model every N pictures, as `ldtrust` / `imgtrust` do, or a check of the guest
+pages' write stamps), with a check mode that hashes in full and counts the misses. Files: host/port/b3870mesh.c,
+host/vita/keys/keys_vu.c (the switch), docs/native-b3870.md. Done when: the room-5 route on Vita3K shows the split,
+the new key's check mode counts 0 misses over the route and over `di3scene`, `tt`, `dj`, and fixed-frame pictures
+in the room-5 event are byte-identical with the switch off (kb gpu-path-can-drop-effects-while-counters-trade).
+
+**B. b3870's mesh cache: no slot fights.** Why: 11-29 % of b3870's calls rebuild their mesh in the room-5 event
+(510-1,692 a window). `gm_tab` is 128 direct-mapped entries for 80-110 calls a picture, so live effects evict each
+other. Do: count rebuilds by reason (empty slot, another model in the slot, the same model's words changed, room
+gone), then make the table set-associative or larger (for example 512 entries, 4-way, least recently used), keeping
+`b3870room`'s rooms freed as now. Switch with an off value. Files: host/port/b3870mesh.c, host/vita/keys/keys_vu.c,
+docs/native-b3870.md. Done when: on the room-5 route the "another model" rebuilds are near 0 and meshes made fall
+by that amount, natobj's reserve peak stays under its 8 MiB, and pictures as in A.
+
+**C. b3870's payload in PPP's batch: no barrier a command.** Why: each b3870 command calls `kh1_ppp_barrier()` and
+`kh1_walk_sync()` before its payload, so PPP's batches go from 60 to 4,348-5,813 a window in the room-5 event, each a
+hand-over to the GS worker on the game thread. Do: put the payload into PPP's batch as an ordered record (as
+`pppnat`'s native packets are), so it reaches the GS worker after the header in the same batch, and hand the batch
+over once as before the event. Keep the old order behind an off switch, and a check mode. Files: host/port/ppp.c,
+host/port/ppp_batch.c, host/port/b3870mesh.c, host/null/dmawalk.c, host/vita/keys/keys_ppp.c, docs/ppp-natively.md.
+Done when: `pppnative`'s batches a window in the room-5 event fall to about the pictures', the GS digests on the
+host and the event's fixed-frame pictures are unchanged, and A's split shows the barrier and hand-over time gone.
+(Order after A's split: if the barrier is small, drop C.)
+
+**D. The storm event's GPU waits.** Why: in 4 of the 8 slow windows the GPU thread waits 471-702 ms for the GPU (417-548
+of it before CPU writes into targets the GPU still reads, the slot capture and off-screen targets) and its blits take
+334-1,209 ms; the GS worker then waits 988-1,181 ms for the GPU thread and the game 114-429 ms for the worker. The
+fast windows of the same event have none of it. Do: find which targets' pending uploads wait (the `uploads into
+targets` and `pendkeep` lines by window, `subtime=1` / `gputime=1` on Vita3K counts) and whether the event's
+291,000-363,000 b3870 quads a window are the GPU's load there; propose the fix. Files:
+docs/destiny-islands-profile.md. Done when: the cause of the waits is named with numbers from the console log and a
+fix issue is proposed.
