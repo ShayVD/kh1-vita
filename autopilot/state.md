@@ -11,20 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 434,
-      "branch": "perf/434-di-cutscene-gpu-wait",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-434",
-      "started_at": "2026-12-17T00:03:43Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "host/vita/main.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "ad98a1133c26af1a8"
-    },
-    {
       "issue": 440,
       "branch": "perf/440-b3870-gpu-path-key",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-440",
