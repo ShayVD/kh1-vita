@@ -1258,10 +1258,23 @@ mesh for up to 16 pictures. `gm_fast` sees every word, was cheaper than the samp
 ### Checks
 
 - **Check mode (`b3870key=2`) on Vita3K**, the routes with their autopilot configs (`autopilot/config.json`) plus
-  `b3870key=2`: CHECKTABLE
+  `b3870key=2` (runs `k5`, `kd3`, `ktt`, `kdj` on the final code; every run exit 0, the stop line):
+
+  | route | calls keyed | fast key's misses | calls the sample would take | the sample's misses |
+  | --- | --- | --- | --- | --- |
+  | room 5 (the #436 route above, frames=10500) | 70,379 | **0** | 55,516 | 0 |
+  | di3scene | 31,295 | **0** | 28,819 | 0 |
+  | tt | 9,621 | **0** | 5,641 | 0 |
+  | dj | 9,784 | **0** | 7,287 | **1** (frame 3,828, the vertices) |
+
+  (The first build's check mode, `c5`, `cd3`, `ctt`, `cdj`, gave the same sample counts and the same dj miss.)
 - **Pictures** (`CAPTURE=1`, `hold=9301,9601,9901,10201 frames=10300` on the room-5 route, with `b3870dbg=4194304`:
   #294's bit 2^22, the PPP vertex shader with its w selects as `saturate`, so that Vita3K draws the b3870 effects at
-  all): PICTURES
+  all): eight runs, `b3870key=1` (q1, q1b; the first build's sample default p1, p1b), `b3870key=0` (q0; p0, p0b)
+  and `b3870key=2` (p2). The grabs at **9,301, 9,601 and 9,901 are byte-identical in all eight runs** (the storm's
+  darkness tendrils, b3870's effect, are in view). 10,201 differs from run to run whatever the key: two
+  `b3870key=0` runs differ from each other (0.2 %), and so do two `b3870key=1` runs (17 %); seven different grabs in
+  eight runs. That frame is Vita3K's spread (the hold falls in a cut whose timing moves), not the key.
 - **Host:** `make test` (macOS) PASS; the builder test `vu0r_native_test` (gcc -m32, 4,000 cases, links
   b3870mesh.c) PASS in the kh1fast container. A scratch harness (`runs/issue-440-1/h/keytest.c`, not committed)
   drives `kh1_b3870_host_begin` over 200 frames of a synthetic model with words changed: `b3870key=1` remakes the mesh
@@ -1270,9 +1283,9 @@ mesh for up to 16 pictures. `gm_fast` sees every word, was cheaper than the samp
 
 ### Expected on the console, and what it needs
 
-On the console the key is ~0.9 us a vertex's share of the b3870 cost (#436); the fast key should take roughly half
-of the key's part, a few percent of the PPP draw in the storm event (Vita3K: the key's share 17.5 % to 7.6 % of the
-b3870 calls). The bigger parts are the meshes made (#436's B) and the barrier (C). A console pair (`b3870key=0`
+On Vita3K the key fell from 17.5 % to 7.6 % of the b3870 calls' time (7.8 to 3.5 us a call). If the console's shares
+are like Vita3K's, that is ~10 % of b3870's ~64 % of the PPP draw: roughly 20-60 ms of the event's 316-900 ms slow
+windows. Vita3K's timing is not the console's. The bigger parts are the meshes made (#436's B) and the barrier (C). A console pair (`b3870key=0`
 against the default, the room-5 route, `b3870why=1`) would confirm the split's shares and the key's drop; fixed-frame
 console pictures in the event, `b3870key=1` against `0`, are the check that no effect is lost (kb
 `gpu-path-can-drop-effects-while-counters-trade`).
