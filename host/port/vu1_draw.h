@@ -459,11 +459,11 @@ static __inline__ __attribute__((always_inline)) u32 nd_12_build(u32 (*ob)[4], c
 /* 0.0.42 (natvb12, natdraw.h "P12's lit entries"): 1 when the draw's light colours and ambient (vf01-04's xyz) are
  * finite and none negative, so P12's colour is the shader's clamp(C x (n', 1), 0, 255) (a negative one would wrap in
  * FTOI0's low byte, which the shader does not do): only such runs use an entry */
-static int nd12_cols_ok(void) {
+static int nd12_cols_ok(const u32 (*col)[4]) {
     u32 k, j;
-    for (k = 1; k <= 4; k++)
+    for (k = 0; k < 4; k++)
         for (j = 0; j < 3; j++) {
-            u32 w = vf[k][j];
+            u32 w = col[k][j];
             if ((w >> 23 & 0xFF) == 0xFF || ((w & 0x80000000u) && (w & 0x7F800000u))) return 0;
         }
     return 1;
@@ -507,7 +507,7 @@ static int nd_12(u32 pc) {
     if (pc != 7 || !kh1_vu1_draw) return 0;
     ob = nd_out();
     vb = kh1_natvb12 && kh1_natvb && kh1_vu1_natchain == 1 && nc_n && nc_b(&lim) != 0;
-    if (vb && !nd12_cols_ok()) {
+    if (vb && !nd12_cols_ok((const u32 (*)[4])vf[1])) {
         kh1_natvb12_neg++;
         vb = 0;
     }

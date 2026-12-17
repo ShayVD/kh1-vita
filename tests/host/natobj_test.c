@@ -633,6 +633,75 @@ static void model_file(const char *path) {
     free(d);
 }
 
+static void p12_draw(const u32 *q, u32 nqw) {
+    CHECK(nqw == 16 && q[0] == (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG), "P12 GS hand-over");
+}
+
+static void p12_check(void) {
+    static const u32 lights[4][4] = {
+        { 0x3F800000, 0x40000000, 0, 0 },
+        { 0, 0, 0x40400000, 0 },
+        { 0, 0x40800000, 0, 0 },
+        { 0x40A00000, 0, 0, 0x41000000 },
+    };
+    u32 rec[20][4] = { { 0 } }, live[4][4], cb[4][4], raw[28], packed[16][4];
+    KH1NatObjPacket pkt = { 0 };
+    KH1NatObjPart pt = { 0 };
+    KH1NatObjPlan plan = { 0 };
+    KH1NatObjMesh mesh = { 0 };
+    KH1GpuVertLit verts[3];
+    u16 indices[9], nmat;
+    s16 bone;
+    NoMesh m = { 0 };
+    u32 i, n;
+    const u32 *slots[3] = { raw, 0, 0 };
+
+    rec[8][0] = 1;
+    rec[8][1] = 11 * 16;
+    rec[8][2] = 3;
+    rec[9][0] = 3;
+    rec[9][1] = 1u << 14; /* PRE */
+    rec[19][0] = NO_END;
+    for (i = 0; i < 3; i++) {
+        rec[10 + i * 3][i] = 0x3F800000;
+        rec[11 + i * 3][3] = 0x3F800000;
+    }
+    pkt.rec = rec[0]; pkt.nq = 20;
+    pt.pk = &pkt; pt.n = pt.cap = 1;
+    plan.bone = &bone; plan.nmat = &nmat; plan.cap = 1;
+    mesh.v = (KH1GpuVert *)(void *)verts; mesh.vcap = 3;
+    mesh.ix = indices; mesh.icap = 9;
+    mesh.form = 2; mesh.lin = KH1_NAT_LIN;
+    CHECK(kh1_natobj_plan(&pt, &plan) == KH1_NATOBJ_PLAN_OK, "P12 rigid matrix plan");
+    CHECK(kh1_natobj_mesh(&pt, &plan, 0, 0, &mesh) == KH1_NATOBJ_MESH_OK, "P12 rigid mesh");
+    CHECK(mesh.ni == 3 && mesh.nb == 1 && verts[0].pad[0] == (1 | KH1_NAT_LIN) &&
+          verts[0].nx == 1.0f && verts[1].ny == 1.0f && verts[2].nz == 1.0f, "P12 mesh normals and matrix index");
+
+    kh1_natobj = 2;
+    kh1_natobj_p12 = 0;
+    CHECK(!kh1_natobj_takes(12), "P12 switch disables native path");
+    kh1_natobj_p12 = 1;
+    kh1_vu1_draw = p12_draw;
+    kh1_vu1_tr = 1;
+    memcpy(live, lights, sizeof live);
+    kh1_vu1_b_owe(12, 0, 17, 2, live[0]);
+    memset(live, 0, sizeof live);
+    CHECK(kh1_vu1_obj_prog() == 12 && kh1_vu1_obj_light_colours(cb), "P12 owed program and colours");
+    CHECK(cb[0][0] == lights[0][0] && cb[0][3] == lights[3][0] && cb[3][3] == lights[3][3],
+          "P12 transposes the captured header's colours and ambient");
+
+    for (i = 0; i < 28; i++) raw[i] = i + 1;
+    m.lit = 1; m.fm = 3; m.g_b0[1] = 1;
+    n = no_grp_build(packed, &m, 0, cb, 17, 2, (u32)(unsigned long)raw, 0, 128);
+    CHECK(n == 16 && packed[0][0] == (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG) && packed[0][2] == 3 &&
+          !memcmp(packed[8], raw, 64) && packed[12][1] == raw[20] && packed[14][2] == raw[26],
+          "P12 payload includes the bone matrix and transposed light rows");
+    CHECK(kh1_vu1_obj_draw(12, packed, n, 1, 1, slots, 0x17000000u), "P12 owed draw takes the native payload");
+    memset(vf[5], 0, 112);
+    kh1_vu1_b_paid();
+    CHECK(!memcmp(vf[5], raw, 112) && tpc == 7, "P12 restores the matrix and light rows for the next chain");
+}
+
 int main(int argc, char **argv) {
     int a;
     u32 b, k;
@@ -647,6 +716,7 @@ int main(int argc, char **argv) {
             }
     }
     for (a = 1; a < argc; a++) model_file(argv[a]);
+    p12_check();
     printf("natobj_test: %d files, %llu chunks, %llu parts (%llu skinned, %llu xyz-only), %llu packets; records op0 %llu op1 "
            "%llu op2 %llu, %llu vertices\n", argc - 1, (unsigned long long)nchunk, (unsigned long long)nparts,
            (unsigned long long)nskin, (unsigned long long)nxyz, (unsigned long long)npk, (unsigned long long)nop0,

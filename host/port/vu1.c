@@ -4094,7 +4094,8 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
  * i_reg after records) is kept with the rest and set by kh1_vu1_b_paid once the packets' tops are known, as
  * kh1_vu1_obj_x13 sets them for a part drawn with its program run; P13's entry pc is 6 */
 static int ob_owed;
-static u32 ob_num, ob_npk, ob_have, ob_lastw, ob_slot[3][16], ob_key[3];
+static u32 ob_num, ob_npk, ob_have, ob_lastw, ob_slot[3][28], ob_key[3], ob_lights[4][4];
+int kh1_natobj_takes(u32 num) __attribute__((weak));
 static u32 ob_x13_pk0, ob_x13_on, ob_x13_recs; /* (P13 owed: the last part's first packet in ob_npk; x13 kept; i_reg) */
 static s32 ob_x13[5];
 /* 2026-11-20 (natobj13): each packet's top in the last hand-over, for kh1_vu1_obj_x13 */
@@ -4162,19 +4163,33 @@ static void ob_x13_set(const s32 *x13, int recs) {
     if (recs) i_reg = 0x44ffc000u;
 }
 static int ob_num_ok(u32 num) {
+    if (num == 12) return kh1_natobj_takes && kh1_natobj_takes(12);
     if (num == 11) return kh1_vu1_draw_p11;
     if (num == 15) return kh1_vu1_draw_p15;
     if (num == 10) return kh1_vu1_draw_p10;
     if (num == 13) return kh1_vu1_draw_p13 && kh1_vu1_natvb13 && !(kh1_vu1_natvb13 < 2 && kh1_vu1_nat_skin); /* (bd_prog's) */
     return num == 18;
 }
-void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl) { /* (#323 vifmodel: natobj's own state, nothing of the model's) */
+/* Keep P12 out of bd_prog's packet-template paths, which lack its light rows. */
+static int ob_prog(u32 *num, u32 *epc) {
+    u32 ep;
+    int prog = bd_prog(num, &ep, epc);
+    if (prog >= 0 || tpc != 7 || !ob_num_ok(12)) return prog;
+    prog = tr_find();
+    if (prog < 0 || tr_progs[prog].num != 12) return -1;
+    *num = 12;
+    *epc = 7;
+    return prog;
+}
+
+void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl, const u32 *lights) { /* (#323 vifmodel: natobj's own state, nothing of the model's) */
     if (!VM_S2) VM_PAYAT(22);
     ob_owed = 1;
     ob_num = num;
     ob_key[0] = rgba;
     ob_key[1] = f;
     ob_key[2] = fl;
+    if (num == 12) memcpy(ob_lights, lights, sizeof ob_lights);
     ob_npk = ob_have = 0;
     ob_x13_on = 0;
 }
@@ -4183,7 +4198,7 @@ int kh1_vu1_b_owed(void) { return ob_owed; }
 void kh1_vu1_b_paid(void);
 /* #323 vifmodel: the owed part's writes into the log, natobj's state they read copied (the next part reuses it) */
 typedef struct {
-    u32 num, npk, have, lastw, slot[3][16], x13_pk0, x13_on, x13_recs;
+    u32 num, npk, have, lastw, slot[3][28], x13_pk0, x13_on, x13_recs;
     s32 x13[5];
 } ObPaid;
 static void ob_paid_keep(ObPaid *o) {
@@ -4246,7 +4261,7 @@ static void ob_paid_apply(void) {
         ob_rep();
     }
     for (k = 0; k < 3; k++)
-        if (ob_have >> k & 1) memcpy(vf[sbase[k]], ob_slot[k], 64);
+        if (ob_have >> k & 1) memcpy(vf[sbase[k]], ob_slot[k], ob_num == 12 ? 112 : 64);
     if (ob_num == 13 && ob_x13_on) ob_x13_set(ob_x13, ob_x13_recs);
     tpc = (ob_num == 15 ? 8 : ob_num == 10 || ob_num == 13 ? 6 : 7) & (MICRO_N - 1);
     cur = ob_lastw == 0x17000000u ? 0x17 : 0;
@@ -4254,11 +4269,21 @@ static void ob_paid_apply(void) {
 }
 int kh1_vu1_obj_prog(void) {
     if (!ob_owed || !VM_S2) VM_PAYAT(24); /* #323 vifmodel (an owed part reads natobj's own state) */
-    u32 num, ep, epc;
+    u32 num, epc;
     if (ob_owed) { kh1_vu1_mread[0][1]++; return ob_num_ok(ob_num) ? (int)ob_num : -1; }
     kh1_vu1_mread[0][0]++;
-    return bd_prog(&num, &ep, &epc) < 0 ? -1 : (int)num;
+    return ob_prog(&num, &epc) < 0 ? -1 : (int)num;
 }
+
+int kh1_vu1_obj_light_colours(u32 (*cb)[4]) {
+    const u32 (*col)[4];
+    if (!ob_owed || !VM_S2) VM_PAYAT(25);
+    col = ob_owed ? (const u32 (*)[4])ob_lights : (const u32 (*)[4])vf[1];
+    if (!nd12_cols_ok(col)) return 0;
+    kh1_natvb12_colours(cb, col);
+    return 1;
+}
+
 void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) {
     if (!ob_owed || !VM_S2) VM_PAYAT(25); /* #323 vifmodel (an owed part reads natobj's own state) */
     if (ob_owed) { /* (the key dmawalk.c took from the header's data) */
@@ -4270,6 +4295,7 @@ void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) {
     }
     kh1_vu1_mread[1][0]++;
     bd_key(num, rgba, f, fl);
+    if (num == 12) *fl |= 2;
 }
 /* natrb-12 (docs/native-rb.md, natobj.c rbpay): the room the next payload is handed over from (nd_out's: the pool's, or
  * nd_buf), for natobj to build its payload in place.  kh1_vu1_obj_draw / _more given that room as pay take it as written
@@ -4320,7 +4346,7 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
      * are (kh1_vu1_vm_code); only the other path reads the model */
     if (!ob_owed || !VM_S2) VM_PAYAT(28);
     static const int sbase[3] = { 5, 12, 19 };
-    u32 num, ep, epc, i, k, seq;
+    u32 num, epc, i, k, seq;
     u32 (*ob)[4];
     int prog;
     if (!(kh1_vu1_obmax ? bd_gate(npk <= OB_MAX ? 1 : npk) : bd_gate(npk)) || !npk || nqw > ND_QW) {
@@ -4340,7 +4366,7 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
         ob_npk += npk;
         for (k = 0; k < 3; k++)
             if (slotm[k]) {
-                memcpy(ob_slot[k], slotm[k], 64);
+                memcpy(ob_slot[k], slotm[k], want == 12 ? 112 : 64);
                 ob_have |= 1u << k;
             }
         ob_lastw = lastw;
@@ -4358,8 +4384,7 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
         st.tr_runs += npk;
         return 1;
     }
-    if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != want ||
-        (num != 18 && num != 11 && num != 15 && num != 10 && num != 13)) { /* (2026-11-20: P13, natobj13) */
+    if ((prog = ob_prog(&num, &epc)) < 0 || num != want) {
         kh1_vu1_od_no[prog < 0 ? 3 : num != want ? 4 : 5]++;
         return 0;
     }
@@ -4383,7 +4408,7 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
     }
     ob_ntops = npk;
     for (k = 0; k < 3; k++)
-        if (slotm[k]) memcpy(vf[sbase[k]], slotm[k], 64);
+        if (slotm[k]) memcpy(vf[sbase[k]], slotm[k], want == 12 ? 112 : 64);
     ob = ob_out(pay, nqw);
     for (i = 0; i < nstub; i++) {
         seq = ++kh1_natvb_seq;

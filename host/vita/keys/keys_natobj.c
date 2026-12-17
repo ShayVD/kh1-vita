@@ -28,6 +28,7 @@
  *                             part seen under another F back on its chain (as before); 1, the default: F by draw
  *       natobjprog=N          2026-11-18 (issue 155): the programs natobj=2 draws natively, a bit each (bit 18 P18, 11
  *                             P11, 15 P15, 10 P10, 13 P13; default all five, 0x4ac00); a part noted or run as another falls back
+ *       natobj12=0            #404: P12 lit rigid parts back on their chains
  *       natobj13=0            2026-11-20 (docs/dma-vif-native.md step 4, fifth): P13's skinned parts back on their chains
  *                             (natvb13's runs, as before); 1 natobj=2 draws each from a GPU-skinned mesh of the whole
  *                             part, its colour and F by draw (natobj.c kh1_natobj_skmesh); 2 (the default, #311) also
@@ -99,6 +100,7 @@ int kh1_keys_natobj(char *line, char *v) {
     else if (strcmp(line, "obmax") == 0) { extern int kh1_vu1_obmax; kh1_vu1_obmax = atoi(v); } /* #323 */
     else if (strcmp(line, "natobjvs") == 0) { extern int kh1_vu1_natobjvs; kh1_vu1_natobjvs = atoi(v); } /* #314: 0 a part's VU state replayed per packet */
     else if (strcmp(line, "natobjfd") == 0) { extern int kh1_natobj_fdlate; kh1_natobj_fdlate = atoi(v); } /* 2026-11-22: func_0015fd20's copy only for a part that goes on its chain */
+    else if (strcmp(line, "natobj12") == 0) kh1_natobj_p12 = atoi(v) != 0;
     else if (strcmp(line, "natobj13") == 0) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(v); } /* 2026-11-20: P13's skinned parts native (natobj.c kh1_natobj_skmesh) */
     else if (strcmp(line, "rbprof") == 0) kh1_rbprof = atoi(v); /* 2026-12-02 (docs/native-rb.md): the [RB] lines */
     else if (strcmp(line, "rbop") == 0) { extern int kh1_dma_rbop; kh1_dma_rbop = atoi(v); } /* 2026-12-02: one op a part */

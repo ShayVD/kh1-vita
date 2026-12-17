@@ -157,7 +157,7 @@ u32 kh1_natgrid_memo_chain(const u32 (*tags)[2], u32 from, u32 ntags, const KH1N
     return 0;
 }
 /* 2026-11-19 (docs/dma-vif-native.md step 3, dmawalk.c bowe): renderer B's header / program owed */
-void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl) { (void)num; (void)rgba; (void)f; (void)fl; none("kh1_vu1_b_owe"); }
+void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl, const u32 *lights) { (void)num; (void)rgba; (void)f; (void)fl; (void)lights; none("kh1_vu1_b_owe"); }
 void kh1_vu1_b_paid(void) {}
 int kh1_vu1_obj_prog(void) { return -1; }
 void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) { (void)num; *rgba = *f = *fl = 0; }

@@ -386,6 +386,8 @@ static void host_clock_report(void) {
                 if (kh1_natobj >= 2) { /* 2026-11-20 (natobj13) */
                     extern int kh1_natobj_p13;
                     const u32 *q = w->p13no;
+                    printf("kh1-host: [O4] natobj12=%d: %u lit rigid parts drawn natively\n",
+                           kh1_natobj_p12, w->p12);
                     printf("kh1-host: [O4] natobj13=%d: %u skinned parts drawn natively; meshes refused: bones %u, a slot from "
                            "before the part %u, index stream %u, palette %u, weight %u, room %u, PRIM %u, record %u\n",
                            kh1_natobj_p13, w->p13, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]);
@@ -2977,6 +2979,7 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_OTSMP")) kh1_pipes_otsmp = atoi(getenv("KH1_HOST_OTSMP")); /* 2026-11-23 */
                 if (getenv("KH1_HOST_NDTIME")) kh1_ndt_on = atoi(getenv("KH1_HOST_NDTIME")); /* 2026-11-24: opt-in */
                 if (getenv("KH1_HOST_NATOBJFD")) { extern int kh1_natobj_fdlate; kh1_natobj_fdlate = atoi(getenv("KH1_HOST_NATOBJFD")); }
+                if (getenv("KH1_HOST_NATOBJ12")) kh1_natobj_p12 = atoi(getenv("KH1_HOST_NATOBJ12")) != 0;
                 if (getenv("KH1_HOST_NATOBJ13")) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(getenv("KH1_HOST_NATOBJ13")); }
                 if (getenv("KH1_HOST_NATOBJEVICT")) { extern int kh1_natobj_evict; kh1_natobj_evict = atoi(getenv("KH1_HOST_NATOBJEVICT")); } /* #312 */
                 if (getenv("KH1_HOST_NATOBJHDR")) { extern int kh1_natobj_hdrkey; kh1_natobj_hdrkey = atoi(getenv("KH1_HOST_NATOBJHDR")); }

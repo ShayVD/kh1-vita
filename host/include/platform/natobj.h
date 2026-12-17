@@ -98,7 +98,8 @@ typedef struct {
     u32 tag[2];   /* 2026-11-17: the first record's GIF tag words (its PRE and PRIM; MESH_PRIM when it has no PRE or
                    * another record's PRE writes another PRIM): the stub carries them, so the draw is in the part's
                    * PRIM, not the last */
-    u32 form;     /* 2026-11-17 (issue 155): 0 KH1GpuVert, the matrix index the part's bone; 1 KH1GpuVertLit, natvb12's lit
+    u32 form;     /* 2 KH1GpuVertLit with P12 normals.
+                   * 2026-11-17 (issue 155): 0 KH1GpuVert, the matrix index the part's bone; 1 KH1GpuVertLit, natvb12's lit
                    * form (natdraw.h "P12's lit entries"), the matrix index 1 + 2 x the bone (the colour block at 0, each
                    * bone's matrix and its light rows after it), the normal 0, so the vertex shader's colour is the colour
                    * block's ambient row: the header's colour a uniform of the draw, one mesh for every colour */
@@ -139,6 +140,7 @@ int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatOb
 u32 kh1_natobj_skbones(const KH1NatObjPart *pt); /* the most bones a vertex of the part has */
 extern u32 kh1_natobj_no0[5], kh1_natobj_no0p[32], kh1_natobj_vuprog_n, kh1_natobj_vpchk[2], kh1_natobj_vuadd_n;
 extern int kh1_natobj_vuprog; /* (config natobjvu=, host KH1_HOST_NATOBJVU; 1 the default) */ /* (natobj.c: "not a P18 / P11 / P15 part" by why) */
+extern int kh1_natobj_p12; /* #404: default on, config natobj12= */
 extern int kh1_natobj_p13; /* (config natobj13=, host KH1_HOST_NATOBJ13; 2 the default, #311) */
 /* 2026-11-24 (natobj.c no_sk_seen): the skinned parts drawn natively, a row a mesh (natobjsk=1); natobj13=12 / 13 / 14 refusals */
 #define KH1_NATOBJ_SKSEEN 48
@@ -178,13 +180,15 @@ typedef struct {
                                             * build failed */
     u32 reserve_used, reserve_bytes, resets;
     u32 groups; /* (2026-11-19, natobjpack) the bone groups past each drawn part's first: draws more than parts */
+    u32 p12; /* rigid lit parts drawn natively */
     u32 p13, p13no[9]; /* (2026-11-20, natobj13) skinned parts drawn natively; their meshes refused by reason (KH1_NATOBJ_SK_*) */
 } KH1NatObjDraw;
 extern KH1NatObjDraw kh1_natobj_drawn;
 int kh1_vu1_obj_prog(void);
 void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl);
 /* 2026-11-19 (docs/dma-vif-native.md step 3): renderer B's header / program owed (dmawalk.c bo_*); vu1.c */
-void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl);
+void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl, const u32 *lights);
+int kh1_vu1_obj_light_colours(u32 (*cb)[4]);
 int kh1_vu1_b_owed(void);
 void kh1_vu1_b_paid(void);
 int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw);

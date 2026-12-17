@@ -181,6 +181,8 @@ extern u32 kh1_nat_mats;
 void kh1_nat_mats_set(int n); /* (config / host switch: n held to 4 .. KH1_NAT_MATS) */
 /* 1 when the stream's words other than the matrices hash as when the entry was made (else the entry is dropped) */
 int kh1_natvb_same(KH1NatVb *e, const u32 *src);
+void kh1_natvb12_colours(u32 (*cb)[4], const u32 (*col)[4]);
+void kh1_natvb12_matrix(u32 (*dst)[4], const u32 *src);
 /* a hit's payload into ob: header, the stub records, the matrices (from the stream, or mats_reg[slot] for those the run
  * read from the slot registers; also into mats unless it is 0); its matrix count in *nmat, the slots' last loads
  * (payload indices, -1 none) in last; returns the payload's qwords */
