@@ -1170,3 +1170,109 @@ the owner's.
 The same as Vita3K's counters: tt's `[O4] b3870room` line with a peak below `b3870room=0`'s, "replaced" about equal
 to "given back", and the `natobjevict` line's "b3870gpu sets retired" 0. The pictures at fixed frames against
 `b3870room=0` are the check that no b3870 effect is lost.
+
+## The GPU path's time, split, and a cheaper key (#440, 2026-12-17)
+
+#436 (docs/destiny-islands-profile.md, room 5) found the storm-night event's PPP draw at 316-900 ms a window on the
+console, ~64 % of it b3870's GPU-path calls, but could not say which part of a call costs what. This section adds the
+split, then makes the key cheaper.
+
+### The split (`b3870why=1`, opt-in)
+
+With `b3870why=1` the b3870why line now ends with the GPU path's parts on the game thread, timed by the process clock:
+
+- **key**: `gm_walk` (the form and limit checks over the command headers) and the key itself, refused calls too;
+- **made**: a mesh built (`kh1_b3870_mesh`, `kh1_b3870_gpu_verts`, its room in natobj's reserve);
+- **rows**: the payload's shader rows (`gm_rows`);
+- **barrier+sync**: `kh1_ppp_barrier()` (PPP's batch so far handed over) and `kh1_walk_sync()`;
+- **hand-over**: `kh1_vu1_draw` and the reserve's marks.
+
+The time not in those parts is the builder's own: the call's header (its GS state on channel 2, captured into PPP's
+batch), the command walk and the why bookkeeping. Two counts are always on the line, whatever `b3870why` says: the
+meshes made by why (`made N: empty slot, another model, new words, room gone`: the slot was empty, held another model,
+held this model with other words, or its room was gone or the reserve laid out again) and the key's work (below).
+
+**Room 5's storm event on Vita3K** (the #436 route: `tests/host/pads/di3_scene_vita.txt`'s card, `awake=1
+goto=1,5,14`, the steered pad `runs/issue-436-1/di5_storm_hop_vita.txt`, `skipscenes=1 cdasync=0 snd=0 scenelog=1
+b3870why=1 frames=10500`; the heavy stretch, frames 9,234-10,500, 10-12 windows). Vita3K's times are not the
+console's; the shares and counts are what carry over. Runs `runtime/autopilot/runs/issue-440-1/f0`, `f3`, `f1`
+(one VPK, one session):
+
+| part (share of the timed b3870 calls) | `b3870key=0` (the serial hash, as before) | `b3870key=3` (the sample) | `b3870key=1` (fast, the default) |
+| --- | --- | --- | --- |
+| key | **17.5 %** (7.8 us a call) | 11.5 % (5.9 us) | **7.6 %** (3.5 us) |
+| made (meshes built) | 43.8 % | 45.9 % | 41.5 % |
+| rows | 3.5 % | 4.7 % | 3.8 % |
+| barrier+sync | 10.3 % | 9.2 % | 14.2 % |
+| hand-over | 5.5 % | 7.0 % | 8.1 % |
+| the builder's own (the rest) | 19.4 % | 21.7 % | 24.8 % |
+| calls / meshes made | 47,602 / 10,658 | 45,494 / 10,046 | 46,924 / 10,451 |
+
+An earlier pair from the first build of this branch (`s0`, `s1`, another Vita3K session) gave the same order: key
+15.6 % against 9.6 % with the sample, made 42-43 %.
+
+What the split says:
+
+1. **Making meshes is the largest part, ~42-46 %**, not the key. 22 % of the calls make a mesh, and they split
+   about evenly: "another model" 5,133-5,318 (two live effects sharing one of `gm_tab`'s 128 direct-mapped slots and
+   evicting each other) and "new words" 5,217-5,315 (the same model at the same address with other vertex or command
+   words: the effect's geometry animated in place). The first half is #436's fix issue B (a set-associative cache);
+   the second is real work the cache cannot save.
+2. **The key was ~16-18 %**, and the default now takes ~8 %.
+3. **The barrier and sync are ~10-14 %**, the hand-over ~6-8 %: together about as much as the key was. That is #436's
+   fix issue C (the payload inside PPP's batch, no barrier a command).
+4. The builder's own work outside the path is ~20-25 %.
+
+### The cheap key (`b3870key=`, 1 the default)
+
+The full hash (`gm_full`) reads every vertex halfword and every command-list word through guest memory, one serial
+FNV-1a step each: ~890 reads and multiplies a call for room 5's ~90-vertex, ~62-quad models, every picture.
+
+- **`b3870key=1` (the default): `gm_fast`.** The same bytes (the vertex list's 6 a vertex, the command list from its
+  start to its end) read as 32-bit words through one host pointer each, in four FNV-1a lanes (word i into lane
+  i % 4), folded at the end. Each lane's xor-then-multiply by an odd number is one-to-one in each word, so a change
+  of any single word always changes the key, as `gm_full`'s does; the four chains overlap instead of waiting on
+  each other's multiply. No sample and no trust rules: nothing is taken on faith.
+- **`b3870key=3` (opt-in): a sample**, as `ldtrust` / `imgtrust` do for uploads. A slot that holds this model (same
+  model and vertex-list addresses, same command list extent, quads and commands) takes the call as unchanged when a
+  sample matches: the command headers, every 7th vertex halfword and command-list word, and the last of each. The
+  whole hash runs on the slot's frame of `b3870keyn=` (16, staggered by slot), within 60 frames of a room change or
+  disc read, and always for a slot whose whole hash once changed while its sample did not.
+- **`b3870key=2`: check mode.** `gm_full` decides (as 0). `gm_fast` and the sample are judged against it: a call
+  whose fast key, or sample, matched the slot's while `gm_full` did not is a miss. The line counts them (`fast
+  misses`, the sample's `misses` and `blind`), and the first 16 are logged as `b3870keymiss: frame, model, verts,
+  nv, nq, nc: the sample / the fast key, the vertices / command list changed`.
+- **`b3870key=0`**: `gm_full` every call, as before.
+
+The line's part: `b3870key=K/N: keyed, fast, whole; sample: taken (2: would be) (turns), misses, never trusted, not
+quiet, words, blind; fast misses`. The host reads `KH1_HOST_B3870KEY` / `KH1_HOST_B3870KEYN` (its stand-in
+`KH1_HOST_B3870GPU=1` shares the cache and key code).
+
+**Why the sample is not the default.** The first build made the sample the default. Its check mode counted 0 misses
+over room 5 (55,516 calls it would have taken), di3scene (29,992) and tt (5,641), but **1 in Deep Jungle**: the `dj`
+route's frame 3,828, a 51-vertex, 32-quad model whose vertices changed in words the sample does not read
+(`b3870keymiss: ... the sample, the vertices changed`, reproduced on the second build). A missed change draws a stale
+mesh for up to 16 pictures. `gm_fast` sees every word, was cheaper than the sample on the same route (3.5 against
+5.9 us a call on Vita3K), and is the default instead.
+
+### Checks
+
+- **Check mode (`b3870key=2`) on Vita3K**, the routes with their autopilot configs (`autopilot/config.json`) plus
+  `b3870key=2`: CHECKTABLE
+- **Pictures** (`CAPTURE=1`, `hold=9301,9601,9901,10201 frames=10300` on the room-5 route, with `b3870dbg=4194304`:
+  #294's bit 2^22, the PPP vertex shader with its w selects as `saturate`, so that Vita3K draws the b3870 effects at
+  all): PICTURES
+- **Host:** `make test` (macOS) PASS; the builder test `vu0r_native_test` (gcc -m32, 4,000 cases, links
+  b3870mesh.c) PASS in the kh1fast container. A scratch harness (`runs/issue-440-1/h/keytest.c`, not committed)
+  drives `kh1_b3870_host_begin` over 200 frames of a synthetic model with words changed: `b3870key=1` remakes the mesh
+  on each change; `b3870key=3` misses an unsampled change until the slot's turn (then never trusts the slot again);
+  check mode counts and logs that miss and none for the fast key.
+
+### Expected on the console, and what it needs
+
+On the console the key is ~0.9 us a vertex's share of the b3870 cost (#436); the fast key should take roughly half
+of the key's part, a few percent of the PPP draw in the storm event (Vita3K: the key's share 17.5 % to 7.6 % of the
+b3870 calls). The bigger parts are the meshes made (#436's B) and the barrier (C). A console pair (`b3870key=0`
+against the default, the room-5 route, `b3870why=1`) would confirm the split's shares and the key's drop; fixed-frame
+console pictures in the event, `b3870key=1` against `0`, are the check that no effect is lost (kb
+`gpu-path-can-drop-effects-while-counters-trade`).
