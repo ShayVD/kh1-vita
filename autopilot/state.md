@@ -1244,3 +1244,4 @@ continue.
 - 2026-12-17T01:35Z vita 7+8: #428 gate PASS (host gxm.c only); waits for batch 105 with #431 once its gate passes and batch 104 merges
 - 2026-12-17T01:42Z vita 7+8: #431 gate PASS; batch 105 (#428 + #431) after batch 104 merges
 - 2026-12-17T01:45Z vita 7+8: #436 done (DI room 5 = storm event n021/n022; PPP draw 316-900 ms a window, b3870 GPU path ~64%); gate started. Filed #440 (b3870 split + cheap key, p1), #441 (mesh cache, after #440), #442 (payload in PPP batch, after #440), #443 (storm GPU waits, doc). Dispatched #440
+- 2026-12-17T01:55Z vita 7+8: #436 gate PASS (docs only); joins batch 105 with #428 and #431
