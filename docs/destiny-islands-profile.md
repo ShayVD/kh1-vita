@@ -527,3 +527,102 @@ not reach it. Do: a pad route for the room 8 fight that wins it (or a save at it
 new bytes (`gsprov`'s senders), which lookups decode, and why `w_grec`'s lookups find no entry (`lkop=1`: keyed by a
 target). Files: tests/host/pads/ (the route), docs/destiny-islands-profile.md. Done when: the route reaches the fight's
 end on Vita3K and the doc names the senders of the new bytes and the decoding lookups with counts.
+
+## Room 8: the fight's end on Vita3K (#449)
+
+### The route
+
+`tests/host/pads/di8_darkside_win_vita.txt` wins the Darkside fight on Vita3K and runs past its end. It loads the
+card's save 06 (Agrabah: Storage, as `dj_fight_vita.txt` does), and `goto=1,8,20` jumps into room 8. From frame 3,440
+it locks on (R1 every 400 frames) and attacks (CIRCLE every 20 frames). On Vita3K (`d216ae3a`, `cdasync=0 snd=0`) the
+fight's opening event `di09_n011` plays from 2,864 to 3,994. Darkside is beaten and `di09_n021` (the end event, as
+at the console's 37,468) loads at 5,308. The room changes to Traverse Town (world 3) at 6,564, as at the console's
+38,748. Runs: `runtime/autopilot/runs/issue-449-1/r4/` (default counters) and `r5/` (`gsprov=1 lkop=1 tmsmp=0
+frames=7000`); per-window table: `r9.py` in that folder, output in `r4-windows.txt` / `r5-windows.txt`.
+
+The island's own save (`di3_scene_vita.txt`'s load, #437's route) loses this fight. Sora standing still is beaten at
+~7,250 (`ex00_o011`). Attacking (R1 every 400 frames, CIRCLE every 20) he lasts to 13,890 (`r2/`). Attacking while
+walking at the lock, he lasts to 9,690 (`r3/`). Save 06's Sora is stronger, so his own attacks' effects may differ
+from the console player's. Darkside, its effects and the end event are the same.
+
+### What changes at the fight's end
+
+The window table (`r5`; a window is ~120 frames) splits into three phases. The fight before its end runs
+4,026-4,500 (5 windows). The end runs 4,586-5,390 (8 windows: Darkside's last phase and defeat, up to the start of
+`di09_n021`). After it, 5,510-6,465 (9 windows), the event plays.
+
+| per phase | before (5) | **end (8)** | after (9) |
+| --- | --- | --- | --- |
+| small loads (`ldgen`), a frame | 29.8 | **37.2** (peak 48 at 5,150) | 28.7 |
+| of them new bytes | 37 | **3,697** (462 a window, peak 858) | 23 |
+| `smlsrc` own copies given up | 37 | **3,697** (every new-byte load) | 23 |
+| `texsrc` bindings / the same binding again | 23,984 / 9,897 | 44,435 / 17,198 | 40,069 / 17,099 |
+| texture lookups (`texskip`) | 32,020 | 56,346 | 30,881 |
+| of them decoded | 29 | **50** | 5 |
+
+This matches the console's three worst windows (37,246-37,468: 55 small uploads a frame, 594 with new bytes in window
+37,354). #437's standing-still run had 103 new bytes in 117,003 loads.
+
+**The senders of the new bytes.** `gsprov=1` counts the blocks the GPU thread reads from the frame copy, by each
+block's last writer (`op / sender / store`). Over the end's 8 windows that was 3,792 blocks. 98 % came from the
+worker op `810faf1d` (the small uploads' op) for two senders:
+
+| sender (d216ae3a) | blocks at the end | before (5 windows) | after (9 windows) |
+| --- | --- | --- | --- |
+| `810a6da5` (stores: 1,556 at a take, 950 for a signature, 268 for a binding) | 2,774 | 1,955 | 133 |
+| `810a6e05` (415 at a take, 390 pixel stores, 136 for a binding) | 941 | 489 | 457 |
+| `810f2bf1` / `81046803` (another op's upload) | 45 | 11 | 0 |
+
+The two senders are 0x60 apart, as `810a6cf5` / `810a6d55` were in #437's build. That run's ELF named those as
+`pppsys.c` `func_00180ab8` (the effects' textures) and `func_00180b40` (their CLUTs). d216ae3a's ELF was not kept, so
+these two are named by that offset; a build of that commit's tree would confirm it. The new bytes are therefore the
+PPP effects' texture pieces, reloaded into the shared slots. The rise is in the textures' sender (+819 blocks), more
+than in the CLUTs' (+452). `gsprov` counts the blocks read from the copy, not loads, so the 3,697 new-byte loads are
+not split by sender here. `ldgen`'s line has no sender, and a measurement build (a per-sender count of
+`load_kept`'s new-byte loads under `gsprov=1`, `runs/issue-449-1/ns449-measure.patch`) was written but not run. That
+is the follow-up below.
+
+**The lookups that decode.** Few: 50 over the end's 8 windows (6 a window), against 29 in the 5 windows before.
+`lkop=1` splits them by op:
+
+| op (end, 8 windows) | lookups | the last one's | stamp | source key | GS contents | decoded (source / GS) | no entry |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `w_grec` | 28,681 | 17,273 | 6,267 | 807 | 3,316 | 3 / 1 | 1,014 |
+| `w_ppp` | 11,370 | 4,131 | 4,160 | 1,831 | 8 | 21 / 0 | 1,219 |
+| other (`w_native_dir`, `w_objtex`) | 16,295 | 871 | 7,489 | 7,044 | 224 | 22 / 3 | 601 |
+
+`w_ppp`'s lookups grow fivefold at the end (2,154 before, 11,370), and `w_ppp`'s 120,581 CLUT loads there are all
+answered by their source key. The decodes are 21 of `w_ppp`'s (from a source) and 25 of the other ops'. So the
+console's decode times at the fight's end (r -0.69 with pictures/s) come from the effects' textures. Each new-byte
+upload changes the source key, and the next lookup decodes once. The count is small, but each decode is a whole
+texture.
+
+**Why `w_grec`'s lookups find no entry.** All 1,014 of `w_grec`'s `no entry` lookups at the end are keyed by a render
+target (2,134 target-keyed lookups; the rest were answered as the last one's texture). `texcache.h`'s rule (session
+118) is that a texture in a target's pages is the GPU target's own. The cache never keeps it: `kh1_texcache_get`
+returns 0 at once, and the GPU samples the target. So `no entry` here is the designed path, not a miss. It runs ~1 a
+frame before and after the end (120 a window; 1,041 over the 9 windows after) and ~2 a frame at the end. The
+palette half of those lookups reads the CLUT buffer: 20,606 `buffer read` and 17,571 `put` for `w_grec` at the end.
+That palette work is #437's Cost 3, and it has nothing to do with the texture cache. `w_grec`'s other lookups are
+keyed by GS memory only (18,387: no binding or view names them), which is why `source key` answers only 807. `w_ppp`'s
+1,219 `no entry` are different. They are keyed by one binding each (the 1,219 `one binding`) and are loose textures:
+not kept (too large, or refused), read from the frame copy's pages.
+
+### Proposed fix issues (#449)
+
+**G. The new-byte small loads by sender, counted.** Why: the 3,697 new-byte loads at the fight's end are named only
+through `gsprov`'s frame-copy blocks (two `pppsys.c` senders, by offset). Do: under `gsprov=1`, count `ldgen`'s small
+loads by the game's caller (`a[8]`): all, new bytes, KiB. Print a line a window and name the senders with the build's
+ELF. The patch `runs/issue-449-1/ns449-measure.patch` is a start. Files: host/null/gsimage.c, host/vita/main.c,
+host/vita/keys/keys_gs.c, docs/gs-worker-ops.md. Done when: the room 8 route (`di8_darkside_win_vita.txt`) on Vita3K
+names the senders of 90 % of the new-byte loads, with counts.
+
+**H. `w_grec`'s target-keyed lookups: the palette without the CLUT buffer read.** Why: at the fight's end `w_grec`
+reads the CLUT buffer 20,606 times and puts 17,571 palettes in 8 windows, for lookups that are mostly keyed by GS
+memory only or by a target. Do: profile the palette half of `w_grec`'s lookups (target vs GS-memory keyed) on the
+room 8 route, then key the palette by the CLUT load's source (as `w_ppp`'s CLUT loads already are, 100 % by source)
+so a repeat takes the kept palette. Keep the old path behind an off switch, with a check mode. Files: host/null/pipes.c,
+host/vita/keys/keys_gs.c, docs/emulation-map.md. Done when: on the room 8 route `w_grec`'s `buffer read` and `put` fall
+by most of their number, the host's GS digests are unchanged, and the check counts 0 differences.
+
+(#437's E, the effects' slots rebound, stays the main fix for `w_load_gen`. This route is the one to measure it on.)
