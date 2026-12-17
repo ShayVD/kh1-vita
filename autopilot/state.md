@@ -753,29 +753,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 107,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-107.log",
-    "started_at": "2026-12-17T08:28:21Z"
-  },
-  "batch": {
-    "n": 107,
-    "lane": 7,
-    "branch": "batch/107",
-    "base": "f35bf3b1d25fe8a6a6903ba8cba897a62d8aadc6",
-    "issues": [
-      432,
-      440
-    ],
-    "merges": [
-      "22d088f1b8a1ce9ae0c0baf6c3a6d384264638f9",
-      "ac2a0a9b62704a63f7ffd3898c3506e38bd4d9ce"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -844,10 +823,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-106",
-        "commit": "a982531ebe5d71075fc0efa7ad9535e8e7f83ade"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-107",
+        "commit": "4911071d71f91ce1f25e38078f020f193f80ce90"
       },
-      "last_good": "a982531ebe5d71075fc0efa7ad9535e8e7f83ade"
+      "last_good": "4911071d71f91ce1f25e38078f020f193f80ce90"
     }
   },
   "lanes": [
@@ -1259,3 +1238,4 @@ continue.
 - 2026-12-17T08:52Z vita 7+8: #411 attempt 2: natmapc5=2 drops po7 geometry (C4 in-flush walk unreadies the grid; natmapcall=1 confirms). Default stays 1, branch now comments only; gating. Filed #452 (p1, the C4 walk bug) and #453 (di3scene dark with natmapc5=1 in Vita3K, old)
 - 2026-12-17T08:53Z vita 7+8: #411 branch dropped (comments only, natmap.c needed by #452); #411 stays open to re-judge after #452. Dispatched #452 (p1)
 - 2026-12-17T09:24Z vita 7+8: disk 15 GiB: removed closed #294's stale relink build (runs/issue-294-1/base/build/work, 3.5 GB)
+- 2026-12-17T09:41Z vita 7+8: batch 107 judged pass (perf flags = #432's consumer cache fills, small). Merged 4911071d, closed #432 #440, baseline = batch-107
