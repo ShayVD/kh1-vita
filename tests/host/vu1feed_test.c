@@ -7,60 +7,6 @@
 #include <time.h>
 #include "common.h"
 #include "../../host/port/vu1.c"
-/* 2026-11-08: natdraw.c's natvb names vu1.c's native paths use (natgrid's natvbmap since 0.0.30, natone's gate): the
- * cache off here, never reached (kh1_vu1_draw is not set) */
-int kh1_natvb, kh1_natvb_map;
-u32 kh1_natvb_seq; /* (2026-11-13: vu1.c kh1_vu1_map_draw numbers its stubs) */
-/* #198's gummore names, which vu1_draw.h's kh1_vu1_gumvpc_line prints and natdraw.c holds (#253: missing here since
- * #198, so the Linux selftest's link failed) */
-int kh1_natvbgum_more;
-u32 kh1_natvbgum_more_n[6];
-int kh1_natvbgum_cb = 1; /* #279's gumcb, which vu1_draw.h's kh1_vu1_gumvpc_line prints and natdraw.c holds (#300) */
-/* #249's gumhand names, which vu1_draw.h's kh1_vu1_gumhand_line prints and natdraw.c holds (#273: missing here since
- * #249, so the Linux selftest's link failed) */
-int kh1_vu1_gumhand = 1;
-u32 kh1_natgumhand_n[4];
-u32 kh1_natvb0_bad, kh1_natvb0_hits; /* (0.0.52: the P2 / P3 grid replay counts its stubs) */
-/* (0.0.45 / 0.0.52: natvb3's names, nd_23's and the P2 / P3 grid replay's; off here) */
-int kh1_natvb3;
-u32 kh1_natvb3_hits, kh1_natvb3_made, kh1_natvb3_box, kh1_natvb3_not, kh1_natvb3_bad;
-KH1NatVb *kh1_natvb3_find(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 fmt) { return 0; }
-void kh1_natvb3_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 fmt, const u32 *pay, const u32 (*st)[2],
-                      const u8 *fl) {}
-u32 kh1_natvb3_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat, const u32 *fog, const u32 (*scroll)[4]) { return 0; }
-const f32 *kh1_natvb3_box_of(const KH1NatVb *e) { return 0; }
-int kh1_natvb3_check(const KH1NatVb *e, const u32 *pay, const u32 (*st)[2], const u8 *fl) { return 1; }
-KH1NatVb *kh1_natvb0_find(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 f, u32 fmt) { return 0; }
-int kh1_natvb0_same(KH1NatVb *e) { return 0; }
-u32 kh1_natvb0_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat) { return 0; }
-void kh1_natvb0_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 f, u32 fmt, const u32 *pay) {}
-int kh1_natvb0_check(const KH1NatVb *e, const u32 *pay) { return 1; }
-u32 kh1_natvb0_gen(const KH1NatVb *e) { return 0; }              /* (0.0.51: natgrid's pinned cells) */
-int kh1_natvb0_pinned(const KH1NatVb *e, u32 gen) { return 0; }
-void kh1_natvb0_prefetch(const KH1NatVb *e) { (void)e; }
-void kh1_natvb0_stub(KH1NatVb *e, u32 (*dst)[4]) {}
-/* #358: the Gummi cache's names (natgummivb, #197 / #198 / #279), which vu1_draw.h's nd_gum uses and natdraw.c holds,
- * and natmats' limit (2026-11-16): missing here since then, so the Linux selftest's link failed.  The cache off here,
- * never reached (kh1_vu1_draw is not set); the stubs find nothing and make nothing */
-int kh1_natvbgum;
-u32 kh1_natvbgum_hits, kh1_natvbgum_made, kh1_natvbgum_not, kh1_natvbgum_light, kh1_natvbgum_stale, kh1_natvbgum_chk,
-    kh1_natvbgum_bad, kh1_natvbgum_off1, kh1_natvbgum_notw[6];
-int kh1_natvbgum_cbfit = 1, kh1_natgumhome = 8;
-u32 kh1_nat_mats = KH1_NAT_MATS;
-void kh1_natvbgum_more_env(void) {}
-u32 kh1_natvbgum_cbuse(u32 ncbw) { return 0; }
-u32 kh1_natvbgum_nmat(u32 ncbw) { return 0; }
-KH1NatVb *kh1_natvbgum_find(const u32 *src, u32 lim, u32 kind, const u32 *h) { return 0; }
-void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn *l) {}
-u32 kh1_natvbgum_shape(const KH1NatVb *e, const u32 **blk, const u32 **item, const u32 (**kq)[4]) { return 0; }
-u32 kh1_natvbgum_payload(KH1NatVb *e, u32 r0, u32 n, u32 (*ob)[4], const u32 (*mats)[4], u32 nmat) { return 0; }
-int kh1_natvbgum_check(const KH1NatVb *e, u32 r0, u32 n, const u32 *pay, u32 nrec, const u32 (*mats)[4], u32 *off1) {
-    return 1;
-}
-KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, u32 (*mats)[4], u32 nmat, int same) { return e; }
-
-int atoi(const char *);
-
 unsigned long kh1_host_frame(void) { return 0; }
 
 /* ------------------------------------------------------------------ the old reader, verbatim */

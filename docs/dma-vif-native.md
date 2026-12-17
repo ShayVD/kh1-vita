@@ -1505,3 +1505,40 @@ put off, which are already memo'd.
   0.4.29 bisects it: `vmstep=1` keeps step 2's writers paying as before (with vifmodel=0); the log line
   `vifmodel vmstep=N` gives the time paying the log and the calls from another thread than the first (the host's
   routes: 0).
+
+## P12 lit rigid parts and chain 1 (#404)
+
+`natobj12=1` (default, host `KH1_HOST_NATOBJ12`) draws P12's rigid parts with the existing natvb12 shader. The
+mesh caches the original normals and per-strip counts. The draw supplies the header's light colours and ambient,
+and the bone buffer's current matrices and light rows. The shader takes fog from the vertices so the colour
+uniform's alpha row stays available for P12 lighting. Each strip still contributes its original counts to the GS
+model. The recorder can draw a group's contiguous indices together.
+
+With `bowe=3`, renderer B learns chain 1 as P12 once it sees a real setup at PC 7 and the native P12 path is active.
+The deferred setup snapshots all 16 lighting words. The hand-over preserves each loaded slot's matrix and light
+rows. A declined mesh goes through the existing payment and VIF1 fallback. `natobj12=0` keeps P12's program
+executions and mesh sends on the reference path.
+
+**Host A/B.** PT-BR disc, `runtime/di_start.sav`, `tests/host/pads/di_jump.txt`, 7,000 frames, `bowe=3`,
+`KH1_HOST_GSQ_CHECK=1`, `NATOBJ=2`, `NATVB13=2`, `VITALIKE=1`, `NATIVE=1`, `VU1=1`, `VU1TR=1`,
+`NATP0NEAR=0`, `TRACE=2`, `QUIET=1`, `GSQ=1` and `CLOCK=1` (host keys prefixed with `KH1_HOST_`).
+Both modes ran from one x86 executable linked with the #409 baseline objects and the five rebuilt port objects.
+The original executable reported 49 program runs and 44 VU-entry refusals on this route.
+
+| Metric | `natobj12=0` | `natobj12=1` |
+| --- | ---: | ---: |
+| Renderer B program executions | 49 | 6 |
+| Learned program chains | 5 | 6 |
+| VU-entry refusals | 44 | 0 |
+| P12 parts drawn by natobj | 0 | 44 |
+| P12 mesh packets bypassed by natobj | 0 | 396 |
+
+All 7,000 frame-indexed GS digests match for state, memory and registers. The recorder command counts differ on
+four frames. The first comparison exposed an unrelated object-texture synchronization at a natvb arena epoch:
+the reference cache flushed two queued uploads and one CLUT load at frame 4,888. The epoch callback copies recorder
+invalidation counters and has no GS memory dependency, so both modes now let pending uploads stay queued across it.
+That change reduces the upload counters against the original executable while leaving GS memory and registers equal.
+
+**Vita.** Test build `0.4.32` was packaged and checked for ZIP integrity and disc bytes. Compare the same lit scene
+using the same VPK, with `renderer=native`, `bowe=3` and `natobj12=0` or `1`. The watchdog logs native P12 counts
+on the `[O4] natobj12=` line and the renderer B setup counts on the `bowe=` line.
