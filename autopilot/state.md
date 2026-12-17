@@ -1245,3 +1245,4 @@ continue.
 - 2026-12-17T01:42Z vita 7+8: #431 gate PASS; batch 105 (#428 + #431) after batch 104 merges
 - 2026-12-17T01:45Z vita 7+8: #436 done (DI room 5 = storm event n021/n022; PPP draw 316-900 ms a window, b3870 GPU path ~64%); gate started. Filed #440 (b3870 split + cheap key, p1), #441 (mesh cache, after #440), #442 (payload in PPP batch, after #440), #443 (storm GPU waits, doc). Dispatched #440
 - 2026-12-17T01:55Z vita 7+8: #436 gate PASS (docs only); joins batch 105 with #428 and #431
+- 2026-12-17T01:56Z vita 7+8: batch 104 (#424): 10 routes rc=0; perf FAIL: tt event gsreads +3.6% / snap pages +45.7% and dc uni.uploads +2.6% are the known bimodal noise (reverse of batch 103's moves; batch 101 the same); dj gpu.gsreads 0.213 -> 0.247 is new (0.213 exactly for 7 batches): rerunning dj on 5cf146a0 with srcop=1 and srcop=0
