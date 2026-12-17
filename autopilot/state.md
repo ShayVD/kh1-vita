@@ -33,7 +33,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/null/gsmem.c"
       ],
-      "agent": "addb5e58348d17369"
+      "agent": "done"
     },
     {
       "issue": 449,
@@ -46,6 +46,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/destiny-islands-profile.md"
       ],
       "agent": "a911d645139ca8c56"
+    },
+    {
+      "issue": 457,
+      "branch": "fix/457-skipguard-tt-event",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-457",
+      "started_at": "2026-12-17T15:39:53Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/sceneskip.c",
+        "tests/host/skipguard_test.c",
+        "docs/skip-run-stalls.md"
+      ],
+      "agent": "a621a9e23f7272e34"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1252,3 +1265,4 @@ continue.
 - 2026-12-17T13:52Z vita 7+8: #443 gate PASS, docs-only merged 682df657, closed
 - 2026-12-17T13:53Z vita 7+8: dispatched #449 (DI room 8 fight-end route, docs)
 - 2026-12-17T14:37Z vita 7+8: batch 109 judged pass (tt flag = main's skipstall=120, #457). Merged 3ef5fa04, closed #452, baseline = batch-109
+- 2026-12-17T15:39Z vita 7+8: #445 pictures srctex 0/1 identical (tt 4/4, dj 3/3); gate (re-run after worktree-clean of disc root files). Dispatched #457 (p1 skip guard)
