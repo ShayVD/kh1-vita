@@ -25,15 +25,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a2abe4936050e7e1b"
     },
     {
-      "issue": 443,
-      "branch": "perf/443-di-storm-gpu-waits",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-443",
-      "started_at": "2026-12-17T12:32Z",
+      "issue": 445,
+      "branch": "perf/445-srctex-cells",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-445",
+      "started_at": "2026-12-17T12:45:24Z",
       "last_commit_at": null,
       "files": [
+        "host/null/gsmem.c"
+      ],
+      "agent": "addb5e58348d17369"
+    },
+    {
+      "issue": 449,
+      "branch": "perf/449-di-room8-fight-end",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-449",
+      "started_at": "2026-12-17T13:53:07Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/pads/",
         "docs/destiny-islands-profile.md"
       ],
-      "agent": "a1a03dd35a210d63a"
+      "agent": "a911d645139ca8c56"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -741,27 +753,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "job": {
-    "kind": "batch",
-    "issue": 109,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-109.log",
-    "started_at": "2026-12-17T12:39:31Z"
-  },
-  "batch": {
-    "n": 109,
-    "lane": 7,
-    "branch": "batch/109",
-    "base": "d967688832e3e58725f06a435c67787834453605",
-    "issues": [
-      452
-    ],
-    "merges": [
-      "75f142dddbfd1e9b221c21fd0973ae0f340b1fd9"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -830,10 +823,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-108",
-        "commit": "1b247958edb67b57a14bf56adb04430fde913b85"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-109",
+        "commit": "3ef5fa04e493789898c21911aba79ad37cb3f2ac"
       },
-      "last_good": "1b247958edb67b57a14bf56adb04430fde913b85"
+      "last_good": "3ef5fa04e493789898c21911aba79ad37cb3f2ac"
     }
   },
   "lanes": [
@@ -1255,3 +1248,7 @@ continue.
 - 2026-12-17T11:30Z vita 7+8: hw 0.8.304 session done (runtime/hw-0.8.304/RESULTS.md): #432 srctex free on console (tt 35.0/35.0, dj 46.3/46.3); #440 inconclusive (storm runs diverged after f8850); natmapc5=2 loses 12.7% draws on console too (#452); #453 pictures not fetched (hw_run has no shot fetch). Owner eboot put back, readback identical. hardware_pending cleared
 - 2026-12-17T12:33Z vita 7+8: #452 reported done (bbf079dd; report 452-1.md), gate started; #453 widened (wrong polygons with every natmapc5 in Vita3K). Dispatched #443 (storm GPU waits, docs only)
 - 2026-12-17T12:39Z vita 7+8: batch 109 (#452) testing
+- 2026-12-17T12:45Z vita 7+8: #443 reported (d0ddeb3d, docs: slot-capture waits from blits' pend_flush(0), likely); filed #454 (blitsel=1 + waits by caller; waits for #435: vitagl.c/keys_gpu.c) and #455 (console route into the storm event). #443 gating. Dispatched #445 (srctex cells patch)
+- 2026-12-17T13:52Z vita 7+8: #443 gate PASS, docs-only merged 682df657, closed
+- 2026-12-17T13:53Z vita 7+8: dispatched #449 (DI room 8 fight-end route, docs)
+- 2026-12-17T14:37Z vita 7+8: batch 109 judged pass (tt flag = main's skipstall=120, #457). Merged 3ef5fa04, closed #452, baseline = batch-109

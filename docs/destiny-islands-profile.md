@@ -124,10 +124,11 @@ CPU is 30-52 %). In the four worst windows the chain is:
 | 21,725 (fast) | 0 | 0 / 0 | 121 (35) | 0 | 0 |
 
 The GPU itself is behind there (`framewait=0: 48 frames submitted, 46 of them with the frame before still drawing`).
-The GPU thread waits for it before the CPU writes into a target the GPU still reads (pending uploads into the slot
-capture and off-screen targets) and in its blits. The GS worker waits for the GPU thread, and the game waits for the
-worker. The GPU's load in those windows is the effect: 291,000-363,000 b3870 quads a window, blended, on top of
-the room's 10,000-11,000 native draws. That cost is the GPU's (fill and the target syncs), not the game thread's.
+The GPU thread waits for it before the CPU writes into a target the GPU still reads. #443 found that every one of
+those waits is for the slot capture, most likely from the blits' whole flush: see "The GPU thread's waits in the
+event, named" below. The GS worker waits for the GPU thread, and the game waits for the worker. The GPU's load in
+those windows grows with the effect (291,000-363,000 b3870 quads a window, blended, on top of the room's
+10,000-11,000 native draws). The log has no GPU time by pass to say how much of it is b3870's.
 
 ### Vita3K: the event reproduced
 
@@ -188,13 +189,116 @@ key, build, rows, barrier and sync, hand-over, and rebuilds by reason, in the `b
 was written and compiled. It was not run: the relink against batch `636b4bd3` refused its vitaGL, and a full VPK
 build was not made for it. The first fix issue below starts with that split.
 
+### The GPU thread's waits in the event, named (#443)
+
+Sources: the owner's 0.8.303 log (as above), and the two 0.8.304 storm runs of 2026-12-17
+(`runtime/hw-0.8.304/di5-why/` with `b3870key=1`, `di5-why-key0/` with `b3870key=0`; config `awake=1 goto=1,5,14
+skipscenes=1 scenelog=1 frames=10600 b3870why=1`, the #436 pad). Per-window tables: `runs/issue-443-1/303.tsv`,
+`di5-why.tsv`, `di5-why-key0.tsv`, made by `runs/issue-443-1/gw.py` (not committed).
+
+**The 0.8.304 runs did not reach the event.** Neither loaded `di06_n021.evm`. The `b3870key=1` run loaded
+`ex00_o011.evm` at frame ~8,731: Sora fell into the sea, as on Vita3K without the jumps. The `b3870key=0` run kept
+walking. Up to there both show the room's storm before the event: 1,300-1,700 b3870 calls, 51,000-75,000 quads a
+window, 29.9 pictures/s, 0-2 of 60 frames submitted while the frame before was still drawing, and 0-11 ms of upload
+waits a window. The steered pad that reaches the event on Vita3K does not reach it on the console. So the only console
+data on the event is the owner's 0.8.303 play, which ran with no GPU timers (`gputime`, `passinfo`, `fillstat` and
+`subtime` all off).
+
+The event's windows in the 0.8.303 log (`gw.py`):
+
+| frame | pictures/s | frames submitted / with the one before still drawing | frame-start waits ms (n) | upload waits ms (n), all slot capture | CPU upload flushes: waited + not | blits (ms, sampled 1 in 8) | b3870 quads | GS worker waits for GPU thread | game waits for GS worker |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 20,664 | 29.9 | 60 / 0 | 0 (0) | 0 (0) | 0 + 20 | 40 (123) | 0 | 0 | 0 |
+| 20,768 | 23.4 | 47 / 13 | 4 (2) | 21 (4) | 4 + 14 | 33 (138) | 18,114 | 309 | 547 |
+| 20,886 | 29.4 | 59 / 0 | 0 (0) | 0 (0) | 0 + 19 | 36 (53) | 52,640 | 0 | 0 |
+| 21,007 | 28.9 | 59 / 35 | 171 (14) | 300 (12) | 12 + 8 | 39 (611) | 145,054 | 119 | 32 |
+| 21,127 | 30.9 | 61 / 23 | 5 (1) | 65 (6) | 6 + 14 | 37 (221) | 250,606 | 0 | 0 |
+| 21,243 | 27.4 | 56 / 20 | 5 (3) | 2 (2) | 2 + 17 | 38 (50) | 291,276 | 166 | 109 |
+| 21,362 | 23.9 | 48 / 46 | 181 (16) | **521 (17)** | 17 + 2 | 35 (334) | 314,370 | 988 | 429 |
+| 21,483 | 25.9 | 52 / 52 | 98 (10) | **548 (20)** | 20 + 0 | 38 (1,209) | 363,134 | 1,181 | 114 |
+| 21,603 | 26.9 | 53 / 41 | 56 (9) | **483 (18)** | 18 + 4 | 43 (785) | 328,876 | 1,067 | 327 |
+| 21,725 | 29.9 | 60 / 0 | 0 (0) | 0 (0) | 0 + 19 | 35 (121) | 235,889 | 0 | 0 |
+| 21,845 | 29.9 | 61 / 0 | 0 (0) | 0 (0) | 0 + 21 | 40 (88) | 213,091 | 0 | 0 |
+| 21,964 | 25.9 | 52 / 12 | 9 (2) | 85 (5) | 5 + 13 | 35 (81) | 199,295 | 380 | 145 |
+| 22,085 | 25.9 | 51 / 51 | 54 (7) | **417 (19)** | 19 + 1 | 37 (1,127) | 306,624 | 1,093 | 340 |
+| 22,206 | 30.9 | 62 / 22 | 0 (0) | 28 (4) | 4 + 17 | 42 (327) | 342,332 | 250 | 21 |
+
+Columns: `framewait=0:` (frames), `gpu waits:` (frame start, uploads into targets), `the CPU's waits by the target
+waited for:` (every upload wait of the event is for the slot capture's last scene, to the ms), `uploads into targets:`
+(`N writes with no wait` plus the waited ones: the flushes the CPU wrote), `gpu ops:` (blits), `b3870why:`,
+`recording:` and `gs worker:`.
+
+**What waits: the CPU's writes of the slot capture's pending uploads, about 20 a window.** In every room-5 window,
+before the event, in it, and in both 0.8.304 runs, the CPU writes the pending uploads of some target about 20 times a
+window (17-22). The slot capture gets 1,450-2,450 uploads a window (25-40 a picture) throughout. When the GPU keeps
+up, the target's last scene is done and none of those writes waits (20,664, 21,725, 21,845: 0 ms). When the GPU is
+behind, nearly all of them wait: 17 of 19 at 21,362, 20 of 20 at 21,483, 18 of 22 at 21,603, 19 of 20 at 22,085.
+Each wait is 22-31 ms (417-548 ms over 17-20), nearly a whole picture, so the GPU thread drains the GPU and then
+records while the GPU stands idle. The GS worker waits 988-1,181 ms for the GPU thread in those 4 windows, and the
+game 114-429 ms for the worker. Slot-capture waits appear in no other part of the log: 22 windows with any, all in
+room 5 (frames 16,340-26,041), and only these 4 above 300 ms. Room 8's fight runs with the
+GPU behind in many windows (31-100 % of frames) and has no slot-capture waits.
+
+**Which writes: not the ones that already avoid the wait.** At 21,362 the flushes of a scene's own target wrote 41,228
+blocks, all of them through `pendkeep` (40,676 drawn from kept copies, 552 written into copies, 0 refused). Flushes of
+targets a scene samples at its begin wrote 0 blocks. The frame start, CLUT readbacks and stores wrote 0 blocks. That
+leaves two callers in vitagl.c that write a target's blocks by the CPU, after `pend_flush_sel`'s wait for the target's
+last scene. One is a bind of a target inside an open scene (`KH1_GXM_SET_TEXTURE`, `pend_site = 3`). The other is a
+blit (`KH1_GXM_BLIT`), which calls `pend_flush(0)`. That writes the pending blocks of every target, not only the blit's
+source and destination, after a wait for the newest scene among them. The log puts all 23,786 CPU-written blocks
+under "texture bind in a scene", but that label cannot tell the two apart. Under `pendskip`, `pend_flush_sel` returns
+early with nothing pending and leaves `pend_site` unchanged. The blit never sets `pend_site`. So a blit after a target
+bind with nothing pending counts as a bind.
+
+**The blits are the likely callers.** The log does not prove it:
+
+- Room 5 runs 33-43 blits a window (`gpu ops: blit`), in every window, the fast ones too. Room 8's fight has no blits
+  and no slot-capture waits, although its GPU is behind.
+- A blit's own wait (`wait_scene(..., 3)`) counts 0 in every event window (`0 for blits`). That is what follows if
+  its `pend_flush(0)` has already waited for a later scene.
+- The blits' sampled time follows the slot-capture waits. Over the 13 event windows the Pearson r is 0.83. The blits
+  take 50-138 ms where the waits are 0-21 ms, and 334-1,209 ms in the 4 slow windows. The blits are small: the GS
+  model's local copies are 57-63 a window, 313,000 pixels at 21,362 (about 5,500 pixels a copy). Their `memmove`
+  cannot take the 9-32 ms a timed blit shows in the slow windows. In room 3 (frames 9,000-9,237) the 18-24 blits a
+  window sample 0 ms.
+- `opsample=8` times 1 op in 8 and multiplies by 8, so 4-5 timed blits make each window's figure. The 13 windows'
+  blits sum to 5,145 ms, against 2,470 ms of slot-capture waits plus ~1,200 ms of base. That is within the sampling's
+  spread (about ±700 ms), not a match.
+
+**Is the GPU's load b3870's quads?** It is consistent with them but not measured. Over the 13 event windows, the
+share of frames submitted with the frame before still drawing follows b3870's quads (Spearman 0.64). It also follows
+the draws (0.57), the slot-capture scenes (0.51) and the off-screen draws (0.48), which all grow with the event. In 5
+windows at 306,000-363,000 quads the GPU is behind in 35-100 % of frames. In the two 29.9 windows at 213,000-236,000
+quads it is behind in none. 22,206 (342,000 quads, 35 %) and 21,007 (145,000 quads, 59 %) break the order. Fill
+depends on how much of the screen the quads cover, which the camera's cuts change. The log has no counter for that:
+`fillstat` counts the GS path's draws, not b3870's GPU path. The frame-start waits (54-181 ms in the slow windows) wait
+for the frame before last. So the GPU is also behind on its own, by up to two frames. Without the slot-capture waits
+the GPU thread would record ahead, but the GPU would still cap the pictures. How many pictures that gives back is not
+known without the GPU's time per pass.
+
+**Vita3K was not run for this.** Its GPU timing is not the console's (targets/vita/docs/gotchas.md 24), and these
+waits come only from the GPU falling behind. On the host (`KH1_HOST_PENDLOG=1`) every scene is done at once, so
+nothing waits. Neither can name the caller with the counters that exist.
+
+**Missing counters:**
+
+1. The waits by caller: in `pend_flush_sel` (host/vita/vitagl.c), next to `pend_wait_note`, the waits and their
+   µs by caller (frame start, scene begin, bind in a scene, blit, CLUT readback, store, target read). Every caller
+   sets `pend_site`, and the `pendskip` early return restores it. Print them in the line `the CPU's waits by the
+   target waited for` (host/vita/main.c).
+2. The blits: in `case KH1_GXM_BLIT`, the count by source and destination kind, the pixels copied, and µs timed on
+   every blit (not `opsample`'s 1 in 8), split into flush, wait and copy. Print them with the `gpu waits` line
+   (host/vita/keys/keys_gpu.c, case 9).
+3. The GPU's time by pass in the event: `gputime=1 passinfo=1` exist (opt-in), but they need a console route that
+   reaches `di06_n021`.
+
 ### Ranked
 
 | # | cost | console ms a window (slow windows) | thread | fix issue |
 | --- | --- | --- | --- | --- |
 | 1 | the PPP draw: b3870 GPU-path calls | ~64 % of the PPP draw's 316-900 (Vita3K share): ~200-580 | game | A, B |
 | 2 | the PPP draw: the effects' own code and b8198 | ~36 %: ~110-320 | game | C (after A, B) |
-| 3 | waits for the GS worker, caused by the GPU's waits | 0-429 (median 130) | game (waiting), GPU thread | D |
+| 3 | waits for the GS worker, caused by the GPU thread's waits for the slot capture (#443) | 0-429 (median 130) | game (waiting), GPU thread | G, H |
 | 4 | the room's own map and model work at the event's cuts | +136 over the room's base 777 | game | none (spread over many counters) |
 | 5 | the sound mixer on core 0, preempting the game | 389-424 of core 0 | core 0 | a console A/B of `sndcore=12` |
 
@@ -232,14 +336,38 @@ Done when: `pppnative`'s batches a window in the room-5 event fall to about the 
 host and the event's fixed-frame pictures are unchanged, and A's split shows the barrier and hand-over time gone.
 (Order after A's split: if the barrier is small, drop C.)
 
-**D. The storm event's GPU waits.** Why: in 4 of the 8 slow windows the GPU thread waits 471-702 ms for the GPU (417-548
-of it before CPU writes into targets the GPU still reads, the slot capture and off-screen targets) and its blits take
-334-1,209 ms; the GS worker then waits 988-1,181 ms for the GPU thread and the game 114-429 ms for the worker. The
-fast windows of the same event have none of it. Do: find which targets' pending uploads wait (the `uploads into
-targets` and `pendkeep` lines by window, `subtime=1` / `gputime=1` on Vita3K counts) and whether the event's
-291,000-363,000 b3870 quads a window are the GPU's load there; propose the fix. Files:
-docs/destiny-islands-profile.md. Done when: the cause of the waits is named with numbers from the console log and a
-fix issue is proposed.
+**D. The storm event's GPU waits (investigated: #443).** The section "The GPU thread's waits in the event, named"
+above names them. Every upload wait is for the slot capture: 417-548 ms in 17-20 waits in the slow windows. They are
+the CPU's ~20 writes a window of pending uploads that `pendkeep` does not cover, most likely made by the blits' whole
+flush. Fix issues G and H follow from it.
+
+**G. Blits flush only their own targets; the GPU thread's waits counted by caller.** Why: in the room-5 event the GPU
+thread waits 417-548 ms a window (17-20 waits of 22-31 ms) before CPU writes into the slot capture. The GS worker
+then waits 988-1,181 ms for it, and the game 114-429 ms for the worker. The waits follow the blits (r 0.83), and a
+blit calls `pend_flush(0)`, which writes every target's pending blocks after a wait for the newest scene among them.
+Do: (1) add missing counters 1 and 2 above: waits by caller, with `pend_site` set at every caller and restored on
+`pendskip`'s early return, and the blits by source and destination kind, pixels, and unsampled µs split into
+flush, wait and copy. (2) Add `blitsel=1`, on by default (0 = the whole flush, as before): a blit writes only its
+source's and destination's pending blocks (`pend_flush_sel(1 << src | 1 << dst, 1)`). It then waits only for their
+scenes. The other targets' blocks stay pending for `pendkeep` and `pendgpu` at their next scene. (3) If counter 2
+shows the blits' own targets waiting (the slot capture as source or destination), do those blits on the GPU, as
+`pend_gpu_target`'s copy scene does: a copy ordered after the source's scene, with no CPU wait. Put this behind its
+own switch, with a check mode that compares against the CPU copy. Files: host/vita/vitagl.c, host/vita/main.c,
+host/vita/keys/keys_gpu.c, docs/destiny-islands-profile.md. Done when: the counters name the caller of the event's
+slot-capture waits on Vita3K (counts) and on the console. With `blitsel=1` the console's slot-capture waits in the
+event fall to about 0 (H's route, or the owner's next play). Vita3K's fixed-frame pictures of the room-5 route and
+`di3scene` match with `blitsel=0` and `1`, and the host's GS digests do not change.
+
+**H. A console route into the storm event, and its GPU time by pass.** Why: the 0.8.304 storm runs never reached
+`di06_n021`: the `b3870key=1` run fell into the sea (`ex00_o011` at ~8,731), and the `b3870key=0` run never got
+there. So the only console data on the event is the owner's 0.8.303 play, which ran no GPU timers. Whether b3870's
+291,000-363,000 quads a window are what makes the GPU fall behind is not measured. Do: make a route that reaches
+`n021` on the console every time: an entrance of room 5 nearer the islet's bridge for `goto=`, a steered walk that
+does not depend on timing, or a card save at the bridge. Then run it once with `gputime=1 passinfo=1` (opt-in) for the
+GPU's time by pass in the slow windows, and once with G's counters. If b3870's scenes are the GPU's load, file their
+fill as a follow-up (#436's A-C cut only the game thread's time). Files: tests/host/pads/ (the route),
+docs/destiny-islands-profile.md. Done when: two console runs reach `n021` within a few frames of each other, and the
+event's GPU time by pass and its b3870 share are in this file.
 
 ## Room 8 (world 1 room 8, `di09`): the Darkside fight, core 1 (#437)
 
