@@ -35,16 +35,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a108704571d82a9a4"
     },
     {
-      "issue": 411,
-      "branch": "perf/411-natmapc5back-default-on",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-411",
-      "started_at": "2026-12-17T08:28:54Z",
+      "issue": 452,
+      "branch": "fix/452-natmap-c4-walk-grid-ready",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-452",
+      "started_at": "2026-12-17T08:53:15Z",
       "last_commit_at": null,
       "files": [
-        "host/vita/keys/keys_natmap.c",
-        "host/port/natmap.c"
+        "host/port/natmap.c",
+        "host/null/dmawalk.c"
       ],
-      "agent": "a14f0f640ac491c60"
+      "agent": "a4bfb441ddc0a6a45"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1257,3 +1257,4 @@ continue.
 - 2026-12-17T08:28Z vita 7+8: batch 107 rebuilt without #411 (natmapc5=2 cut po7 draws 57%, unchecked pictures): #432 #440 testing
 - 2026-12-17T08:29Z vita 7+8: switch reruns on the batch-107 VPK: natmapc5=1 restores po7 counters exactly; srctex=0, b3870key=0 change nothing. #411 out of batch 107, attempt 2 dispatched (picture check po7/di3scene natmapc5 2 vs 1 vs 0)
 - 2026-12-17T08:52Z vita 7+8: #411 attempt 2: natmapc5=2 drops po7 geometry (C4 in-flush walk unreadies the grid; natmapcall=1 confirms). Default stays 1, branch now comments only; gating. Filed #452 (p1, the C4 walk bug) and #453 (di3scene dark with natmapc5=1 in Vita3K, old)
+- 2026-12-17T08:53Z vita 7+8: #411 branch dropped (comments only, natmap.c needed by #452); #411 stays open to re-judge after #452. Dispatched #452 (p1)
