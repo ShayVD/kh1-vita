@@ -1465,7 +1465,7 @@ put off, which are already memo'd.
   set-ups (rs_write's tag-0 MPG, then `kh1_vu1_rs_p1` split into its decision, made at the send from the codes and the
   MPG memo alone, and `rs_p1_apply`, the writes, replayed). A memo miss pays the log and goes on as before. The MPG
   memo (`mpg_s`) is pointed back at the game's words after a replay.
-- `vifmodel=0` the default; `1` as before; `2` the check: written at the send too, and each pay replays the log on the
+- `vifmodel=1` (as before) the default since the 0.4.28 A/B below; `0` the log, opt-in; `2` the check: written at the send too, and each pay replays the log on the
   state it started from (`kh1_vif1_keep` slot 4) and compares it with the sends' (slot 3).
 - Host, three whole routes (`KH1_HOST_VIFMODEL`): GS digests identical 0 vs 1 on every frame (Agrabah 3,700, Traverse
   Town 3,400, beach 4,410). Logged / replayed 18,592 / 11,578 / 24,801 writes in 2,197 / 1,349 / 2,800 pays, the

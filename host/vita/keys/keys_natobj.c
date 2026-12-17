@@ -45,7 +45,7 @@
  *                             for (no walked chain matched it) goes on its chain, as before; 1 (the default) it takes
  *                             the program the VU is at when the part is drawn
  *       vifmodel=1            #323 (2026-12-16, docs/dma-vif-native.md "vifmodel"): the VIF1 / VU1 model written at
- *                             each send, as before; 0 (the default) rasmall's writes put in an ordered log the model
+ *                             each send, as before (the default); 0 rasmall's writes put in an ordered log the model
  *                             pays before anything else comes into it; 2 the check (written and logged, each pay
  *                             compared)
  *       vmstep=2              #323 (0.4.29): with vifmodel=0, step 2's writers in the log too (natobj, the P1 / P4

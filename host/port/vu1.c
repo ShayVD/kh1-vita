@@ -413,7 +413,10 @@ static void mpg_keep(const u32 *w, u32 at, u32 n) {
  * order they were made: the model is the same as vifmodel=1's whenever anything looks at it.  vifmodel=2, the check:
  * the writes are made at the send too, and at each pay the log is replayed on the state it started from and compared
  * with what the sends made (kh1_vif1_differs), the sends' state kept */
-int kh1_vu1_vifmodel = 0; /* (the default since 2026-12-16: host digests and vifmodel=2 identical on three routes) */
+int kh1_vu1_vifmodel = 1; /* (1 the default: 0.4.28's A/B in Agrabah 8:19 had vifmodel=0 ~2.5 fps slower; 0 opt-in until a
+                           * later step uses the log.  The rule the log rests on: every entry into the VIF1 / VU1 model
+                           * (anything that reads or writes mem, micro, the registers or the VIF1 state) starts with
+                           * VM_PAY / VM_PAYAT, called from the game thread only) */
 u32 kh1_vu1_vm_n[8]; /* writes logged; pays; writes replayed; check pays compared; differing; pays for a full log;
                       * the longest log; P1 set-ups that paid at once (the MPG memo not known yet) */
 const char *kh1_vu1_vm_what;
