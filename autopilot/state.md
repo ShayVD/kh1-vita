@@ -9,58 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 435,
-      "branch": "perf/435-cdram-fragmentation",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-435",
-      "started_at": "2026-12-17T09:42:24Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "host/port/texcache.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "a2abe4936050e7e1b"
-    },
-    {
-      "issue": 445,
-      "branch": "perf/445-srctex-cells",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-445",
-      "started_at": "2026-12-17T12:45:24Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsmem.c"
-      ],
-      "agent": "done"
-    },
-    {
-      "issue": 449,
-      "branch": "perf/449-di-room8-fight-end",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-449",
-      "started_at": "2026-12-17T13:53:07Z",
-      "last_commit_at": null,
-      "files": [
-        "tests/host/pads/",
-        "docs/destiny-islands-profile.md"
-      ],
-      "agent": "a911d645139ca8c56"
-    },
-    {
-      "issue": 457,
-      "branch": "fix/457-skipguard-tt-event",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-457",
-      "started_at": "2026-12-17T15:39:53Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/sceneskip.c",
-        "tests/host/skipguard_test.c",
-        "docs/skip-run-stalls.md"
-      ],
-      "agent": "a621a9e23f7272e34"
-    }
-  ],
+  "workers": [],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -766,8 +715,33 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 110,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-110.log",
+    "started_at": "2026-12-17T16:32:56Z"
+  },
+  "batch": {
+    "n": 110,
+    "lane": 7,
+    "branch": "batch/110",
+    "base": "d9ab2f404223c5fdfdfebd6aba89e7b6fbb771ec",
+    "issues": [
+      445,
+      449,
+      457,
+      435
+    ],
+    "merges": [
+      "6871803eb9134ff9c6e6d3e9f4dfcce6e8e35eb4",
+      "c8e0cb8d8da5ec1b196ed9067ebd655e84a61ae6",
+      "b26de77fbcb93ddfe5593b7b6f5f335f55a295ea",
+      "614f1879d9cf6a64442f26634ad6779dd6571f1e"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1266,3 +1240,4 @@ continue.
 - 2026-12-17T13:53Z vita 7+8: dispatched #449 (DI room 8 fight-end route, docs)
 - 2026-12-17T14:37Z vita 7+8: batch 109 judged pass (tt flag = main's skipstall=120, #457). Merged 3ef5fa04, closed #452, baseline = batch-109
 - 2026-12-17T15:39Z vita 7+8: #445 pictures srctex 0/1 identical (tt 4/4, dj 3/3); gate (re-run after worktree-clean of disc root files). Dispatched #457 (p1 skip guard)
+- 2026-12-17T16:32Z vita 7+8: batch 110 (#445 #449 #457 #435) testing
