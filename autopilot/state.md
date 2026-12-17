@@ -65,6 +65,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/destiny-islands-profile.md"
       ],
       "agent": "a320d1d6eeec49a82"
+    },
+    {
+      "issue": 440,
+      "branch": "perf/440-b3870-gpu-path-key",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-440",
+      "started_at": "2026-12-17T01:45:34Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/b3870mesh.c",
+        "host/vita/keys/keys_vu.c",
+        "docs/native-b3870.md"
+      ],
+      "agent": "a75a8081a64c959d0"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1230,3 +1243,4 @@ continue.
 - 2026-12-17T00:41Z vita 7+8: #431 done (gumfast=24 default, Vita3K gummi pictures identical; coordinator applied its keys_dma.c usage patch 188525a2, Files widened); gate started. Dispatched #436 (DI room 5 game thread, investigation)
 - 2026-12-17T01:35Z vita 7+8: #428 gate PASS (host gxm.c only); waits for batch 105 with #431 once its gate passes and batch 104 merges
 - 2026-12-17T01:42Z vita 7+8: #431 gate PASS; batch 105 (#428 + #431) after batch 104 merges
+- 2026-12-17T01:45Z vita 7+8: #436 done (DI room 5 = storm event n021/n022; PPP draw 316-900 ms a window, b3870 GPU path ~64%); gate started. Filed #440 (b3870 split + cheap key, p1), #441 (mesh cache, after #440), #442 (payload in PPP batch, after #440), #443 (storm GPU waits, doc). Dispatched #440
