@@ -51,6 +51,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/decisions.md"
       ],
       "agent": "a92ef0e25ffbbd756"
+    },
+    {
+      "issue": 439,
+      "branch": "fix/439-host-null-variant-fallback",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-439",
+      "started_at": "2026-12-17T06:25:53Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/main.c"
+      ],
+      "agent": "a0fe0dad89cc35b0f"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1238,3 +1249,4 @@ continue.
 - 2026-12-17T06:14Z vita 7+8: #440 done (b3870key=1 fast four-lane key default: key 17.5%->7.6% of b3870 GPU path in Vita3K room 5; check mode 0 fast misses on 4 routes; mesh builds ~42% are the largest part, half slot fights = #436 B); gating. Unblocks #441 #442 after merge
 - 2026-12-17T06:23Z vita 7+8: #432 gate PASS (tests ok in 250 s); goes into batch 107 with #440 if it passes
 - 2026-12-17T06:25Z vita 7+8: #411 done (natmapc5=2 default; owner_decisions updated; brief-411 had not been written, worker used the issue); gating
+- 2026-12-17T06:26Z vita 7+8: dispatched #439 (host/null variant fallback)
