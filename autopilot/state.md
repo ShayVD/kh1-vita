@@ -11,34 +11,34 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 425,
-      "branch": "fix/425-di3scene-frame-3601-draws-broken-and",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-425",
-      "started_at": "2026-12-16T14:00:12Z",
+      "issue": 428,
+      "branch": "fix/428-natmap-3-the-room-cell-drawing-loses",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-428",
+      "started_at": "2026-12-16T15:46:02Z",
       "last_commit_at": null,
       "files": [
-        "host/null/gsqueue.c",
-        "host/null/gsqueue.h",
-        "host/null/pipes.c",
-        "host/null/main.c",
-        "tests/host/gsqueue_test.c",
-        "tests/host/pads/"
+        "host/port/natmap.c",
+        "host/port/cmdbuf.c",
+        "host/port/shadergen.c",
+        "host/port/natdraw.c",
+        "host/vita/gxm.c",
+        "docs/emulation-map.md"
       ],
-      "agent": "abcc784ba269791f3"
+      "agent": "a8a174b8517b46805"
     },
     {
-      "issue": 426,
-      "branch": "perf/426-gs-memory-note-the-gif-path-s-bound-and",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-426",
-      "started_at": "2026-12-16T15:14:22Z",
+      "issue": 431,
+      "branch": "perf/431-gumfast-default-24",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-431",
+      "started_at": "2026-12-16T22:03:43Z",
       "last_commit_at": null,
       "files": [
         "host/null/dmawalk.c",
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "docs/emulation-map.md"
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "docs/gummi-flight-profile.md"
       ],
-      "agent": "a749c799bf7a5aaa6"
+      "agent": "a0f58f01571d222aa"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -276,6 +276,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "result": "10/10 rc=0; dc hangar skip route (#391 pppffwdchk) no crash, ppp heap peak 88 KiB of 1024; #345 snapsize gain (tt event 4486-4950: 29.3 pics/s worst 25.4 vs 22.8 worst 7.5 with snapsize=0); #317 #318 #321 no console gain (within 0.1 pics/s; A/B timings differ by a few frames)",
       "owner": "vita is on, you install and test everything (2026-12-14)",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-1e666b2e"
+    },
+    {
+      "target": "vita",
+      "date": "2026-12-16",
+      "vpk": "0.8.301 (develop 8953c867, batches 88-102)",
+      "sha1": "f5a5008a",
+      "eboot_sha1": "28126fb8; the Vita's own put back after every run, read back identical",
+      "commit": "8953c867",
+      "fps": {
+        "tt-first-district-event": 37.5,
+        "dj-fight": 43.8,
+        "di3-day-end-cutscene": 37.0,
+        "dc2skip": 42.2,
+        "gummi-flight": 37.1
+      },
+      "result": "27/27 rc=0; gsworker=2 worse everywhere (-0.9..-2.9, #330 not met); gumfast=24 +0.94 pics/s and -30 ms game on the flight (default to 24); natmapc5=2 ties (owner: on if better; on for exact ST); clutmm, natgsdirect, rablk, texkept no console cost",
+      "owner": "the vita is free for you to test these now / run these too",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.301"
     }
   ],
   "perf_candidates": [
@@ -699,7 +717,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "attempts": {
     "197": 1,
     "327": 1,
-    "425": 1
+    "425": 2,
+    "424": 1,
+    "428": 2
   },
   "blocked": [
     260
@@ -712,8 +732,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 104,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-104.log",
+    "started_at": "2026-12-16T22:42:13Z"
+  },
+  "batch": {
+    "n": 104,
+    "lane": 7,
+    "branch": "batch/104",
+    "base": "6f5eec42a0e4515e746b2144d78e80c2361720db",
+    "issues": [
+      424
+    ],
+    "merges": [
+      "074de03827b8927afd4cd2c789d89c1598df8df8"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -782,10 +821,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-102",
-        "commit": "8953c867c9a24a336212b44efa292fc2deb4daad"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-103",
+        "commit": "08aa3eff91981578fcdc6d8f0d45c8cd0f0df4f3"
       },
-      "last_good": "8953c867c9a24a336212b44efa292fc2deb4daad"
+      "last_good": "08aa3eff91981578fcdc6d8f0d45c8cd0f0df4f3"
     }
   },
   "lanes": [
@@ -1145,3 +1184,19 @@ continue.
 - 2026-12-16T14:00Z vita 7+8: batch 102 build done, routes running; dispatched #425 attempt 2 (recq=1 cause, host A/B first), load ~27
 - 2026-12-16T15:13Z vita 7+8: batch 102 clean pass (all routes rc=0, perf PASS). Merged 8953c867, closed #423, baseline = batch-102
 - 2026-12-16T15:14Z vita 7+8: dispatched #426 (GIF-path IMAGE packets in the send-side map), load ~24, disk 21 GiB free
+- 2026-12-16T15:46Z vita 7+8: #425 attempt 2 reported: recq=0 only hides it (snap_frame drops xseq, natvb never publishes). Filed #428 (natmap=3 room drawing, host), #429 (natvb reuse, Vita3K), #430 (snap_frame xseq, after both); #425 blocked on them. Dispatched #428
+- 2026-12-16T16:26Z vita 7+8: owner: "the vita is free for you to test these now", "run these too", "yes fix that" (make deps in main), #411 "on by default if its better". hardware_pending set; session runtime/hw-0.8.301/run.sh (sha1 4285beca) on 0.8.301 = develop 8953c867 (f5a5008a): 27 runs, A/Bs gumfast, clutmm, natgsdirect, natmapc5 (#411), gsworker (#330), rablk, texkept. #373 needs owner saves, not a run
+- 2026-12-16T16:46Z vita 7+8: #426 done (smap=2 0 differ on tt and dj), gating. Vita session 0.8.301 running; main make deps exit 0 (vitaGL lib now 2ccca7bd), main make vpk 0.8.302 building so build/work matches
+- 2026-12-16T17:44Z vita 7+8: main make vpk RELEASE=0.8.302 exit 0 (develop, cce50c4b); its report's vitaGL library 2ccca7bd = third_party/vitaGL/libvitaGL.a, so relinks against MAIN's build match again (owner: "yes fix that")
+- 2026-12-16T18:37Z vita 7+8: #426 gate PASS; batch 103 (#426) testing
+- 2026-12-16T19:41Z vita 7+8: hardware session 0.8.301 done, 27/27 rc=0 (runtime/hw-0.8.301/RESULTS.md). gsworker=2 worse on all routes: closed #330 (no console gain). gumfast=24 +0.94 pics/s on the flight: filed #431 (default 24). #411: natmapc5=2 ties, owner "on by default if its better" -> on (exact ST), after #428 (natmap.c). clutmm, natgsdirect, rablk, texkept: no console cost, kept on. hardware_pending cleared
+- 2026-12-16T20:13Z vita 7+8: batch 103 clean pass (all routes rc=0, perf PASS). Merged 08aa3eff, closed #426, baseline = batch-103
+- 2026-12-16T20:15Z vita 7+8: dispatched #424 (source-keyed texture/palette ops, step 4). #431 (gumfast default 24) next when a slot frees
+- 2026-12-16T20:26Z vita 7+8: #424 attempt 1 stopped for Files (answers are made in pipes.c's recording ops); planned step 4 in emulation-map.md. #424 narrowed to 4a (palette; Files + pipes.c, palcache.c/.h), filed #432 (4b texture) and #433 (lkop CLUT columns); #326 depends on #432 too. #424 attempt 2 resumed on its branch
+- 2026-12-16T20:32Z vita 7+8: owner asked to put the latest build on the Vita: installed build/VPK/KH-Vita-0.8.303.vpk (= $ARTS/vita/08aa3eff.vpk, develop with batch 103, VPK SHA-1 d43f0a81) via hw_run --put-eboot; eboot SHA-1 01ee1c06 read back identical
+- 2026-12-16T20:38Z vita 7+8: #428 attempt 1: room not at fault; P0's map-form payload (natmapsc=1, KH1_NAT_MAP_PROG) lost on the recording side, natmapsc=0 draws it right. Files widened (cmdbuf.c, shadergen.c, natdraw.c); attempt 2 resumed on its branch
+- 2026-12-16T22:00Z vita 7+8: owner's play log on 0.8.303 fetched (runtime/hw-0.8.303/play-2158, read-only): DI cutscenes in rooms 7 and 8 at 13-19 pics/s, GPU-chip bound (~50 ms/frame waits, few draws); filed #434. Two 'stalled' lines at frame 11649 are a suspend (no vblank). 4 MiB loose texture failed twice (CDRAM fragmented)
+- 2026-12-16T22:03Z vita 7+8: #424 attempt 2 done (srcop=1: w_ppp CLUT loads by key on the recq consumer; tt/dj 0 to gsmem, check 0 differ, pictures 7/7); gate started. Dispatched #431 (gumfast default 24)
+- 2026-12-16T22:15Z vita 7+8: owner: "no need for a save based route, just create some issues from the log and work through them". #434 rescoped (Vita3K goto= repro + opt-in per-pass GPU timing line; no save route). Filed from the 0.8.303 play log: #435 (CDRAM fragmentation, p1), #436 (DI room 5 game thread), #437 (DI room 8 core 1 / GS worker), #438 (world 2 room 5 GPU thread). Queue for free slots: #434, then #435 (both vitagl.c/keys_gpu.c), #436 and #438 (docs-only) beside them, #437 after #434 (main.c) and #436 (same doc)
+- 2026-12-16T22:42Z vita 7+8: #424 gate PASS; batch 104 (#424) testing
+- 2026-12-16T23:56Z vita 7+8: #428 attempt 2: cause is the host GPU stand-in gxm.c never loading lit/map vertex variants (host drops map-form and lit draws); Vita unaffected. Patch 104431 -> 31 px. Files widened to gxm.c; attempt 3 commits it and re-checks #425 on the host
