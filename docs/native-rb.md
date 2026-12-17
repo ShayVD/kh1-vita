@@ -94,7 +94,7 @@ With `rbtex` a part's state 2 put `w_send` and `w_objtex` on the GS queue, and i
 marks and its payload (`w_native_dir`, the marks held inside it by `natgsdirect`): three ops a part, ~3,250 parts a
 window on the island, each with the queue's put on the game thread and its dispatch on the worker.
 
-`rbop=1` (config `rbop=`, host `KH1_HOST_RBOP`; 1 the default, 0 the three ops as before) holds state 2's two ops on
+`rbop=1` (config `rbop=`, host `KH1_HOST_RBOP`; 0 the three ops as before; the default is 2 since 0.4.31, below) holds state 2's two ops on
 the game thread with gsqueue.h's held-ops hook (`kh1_gsq_pend = rbo_flush`, the hook natmapop and natgsdirect use):
 whatever touches the queue first (another op, a publish, a sync, a position) puts them first, in their place. The
 PATH1 marks that come next are kept with them (`path1_put`), and natobj's payload (`nat_put`, its lit forms) takes
@@ -234,6 +234,112 @@ So the joins of 0.0.246 (natvbjoin 7,564 -> 17,363 a window) and the 153 ms of j
 the map's runs (natvbmap's P2 / P3 entries, P13's), which rbop's timing reached through the worker's idles (natrb-5).
 A cap on natobj's joins would change nothing; a cut in the joins' cost belongs to the map's recording (cmdbuf.c
 vb_join on map runs: the overlap compare, the base moved back, the index list written), a step of its own.
+
+## Step 2, second: a walked part's texture send in its mesh's op (`rbop=2`, #409)
+
+`rbop=1` joins a part's texture send into the op of natobj's payload. A part whose mesh chain is walked instead (natobj
+off or refused: natone hands the chain over as one `w_bdraw`, or draws it packet by packet) had nothing to join: the
+held `w_send` + `w_objtex` went alone, then the mesh send's own `w_send`, then its chain. On the host's routes
+(natobj off, the host's default) every part goes this way, and it is the console's way for any part natobj refuses.
+
+`rbop=2` (config `rbop=2`, host `KH1_HOST_RBOP=2`; 1 stays the off switch of this step, 0 of the whole hold) also holds
+the `w_send` of the next walked VIF1 send that is not a map chain's (`rbo_walk_send`, `rbo_mw`), with the PATH1 marks
+after it counted apart (`rbo_marks2`). Then:
+
+- natone hands the chain over as one (`bd_hand`): one `w_rbbd` op, run as `w_send`, `w_objtex`, the marks, `w_send`,
+  the marks after it, `w_bdraw` (`rbo_bd`);
+- the chain is drawn packet by packet: its first payload takes them in one `w_rbpw` op (`rbo_part`): `w_send`,
+  `w_objtex`, the marks, `w_send`, then the payload with the marks after the `w_send` in its reference;
+- anything else first: `rbo_flush` puts the held ops as before, the mesh send's `w_send` and its marks after them.
+
+The worker makes the same calls in the same order, so the GS model, its digests and the pictures are the same by
+construction. The publish moves from after `w_objtex` to after the joined op, as `rbo_part`'s already did (natrb-5).
+The `[RB] rbop` line (and the host's exit line) adds two counts: parts put as one op with their walked mesh send, and
+mesh sends held and put alone. `nmo_room` now puts a held texture send first if one is ever still held when a map
+chain's records start (never seen: a map chain's walk puts its own `w_send` first).
+
+Checks (host, one binary, `KH1_HOST_RBOP=1` against `2`; `GSQ=1 GPUQ=1 RECQ=1 SUBHASH=1 SENDHOOK=1`, GS digests every
+50 frames, `KH1_HOST_OPSPLIT=4000:6000`):
+
+| | tt (`tt_vita.txt`, `goto=3,0,0`, 6,500 frames) rbop=1 | rbop=2 | island (`di_jump`, 7,000) rbop=1 | rbop=2 |
+| --- | --- | --- | --- | --- |
+| GS digests | 130 | 130 of 130 identical | 140 | 140 of 140 identical |
+| submitted frames (`subhash`) | `01e69d2c` | `01e69d2c` | `90468ab4` | `90468ab4` |
+| parts joined / holds alone (whole run) | 0 / 84,202 | 84,200 / 2 | 0 / 45,638 | 45,636 / 2 |
+| `w_objtex` ops (4,000-6,000) | 45,233 | 0 | 20,906 | 0 |
+| `w_send` ops | 134,571 | 44,105 | 84,248 | 42,436 |
+| `w_bdraw` + `w_rbbd` | 37,060 | 37,060 | 22,807 | 22,807 |
+| `w_native_dir` + `w_rbpw` | 19,736 | 27,700 | 6,056 | 6,752 |
+| `w_path1` | 46,876 | 46,876 | 23,515 | 23,515 |
+| all the worker's ops | 423,482 | 295,747 (-30 %) | 251,841 | 189,819 (-25 %) |
+
+A chain drawn packet by packet keeps its first payload in `w_rbpw` and the rest in a `w_native_dir` op (they joined
+into one before), so that pair rises while each such part drops its `w_objtex` and two `w_send` ops. The host's op
+times are not comparable between runs (the VM's load); the op counts are the point. The island's digests against
+the build before this change differ in 2 of 140 (both rbop=1), the route's timing sensitivity around a load noted in
+step 2, first; each pair from one binary is identical.
+
+What the console should show with `rbop=2`: the `[RB] rbop` line's "with their walked mesh send" count near the parts
+natobj does not draw, "held and put alone" near 0, and `w_objtex` gone from the `gs worker ops` line; pictures the
+same. rbop's default stays 0 (natrb-5's GPU-thread question is the console's to answer), so the A/B is `rbop=1`
+against `rbop=2` in config.txt.
+
+### 0.4.30 on the console: rbop on (2) against 0.4.29 (rbop=0)
+
+The same session's rooms in both logs (world 8 rooms 18, 5, 19), `tools/vita/gsops.py` with each build's ELF; per
+2 s window, medians of the room's windows:
+
+| room | build (rbop) | pictures | worker busy ms | game waited for it ms | `w_objtex` + `w_native_dir` | `w_rbpart` + `w_native_dir` | recording joins ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 8:19 | 0.4.29 (0) | 50.6 | 1,499 | 412 | 3,161 + 4,348 ops, 160 ms | | 174 |
+| 8:19 | 0.4.30 (2) | 52.4 | 1,295 | 292 | | 2,895 + 1,139 ops, 143 ms | 127 |
+| 8:5 | 0.4.29 (0) | 55.2 | 1,176 | 261 | 2,450 + 3,289 ops, 111 ms | | 171 |
+| 8:5 | 0.4.30 (2) | 57.4 | 1,011 | 151 | | 2,184 + 674 ops, 103 ms | 153 |
+
+natobj draws every part there, so all the joins are `rbop=1`'s (`w_rbpart`, ~2,300-2,900 parts a window, 0 holds
+alone); the walked-mesh joins of `rbop=2` count 0 (no part natobj refuses), as expected. natrb-5's fear did not come
+back: the GPU thread's joins fell instead of rising (0.0.246's 153 -> 434 ms was before natrb-5's publish a part).
+`rbprof=1` was on in 0.4.30 only (its 1-in-8 timing costs a little), so the gain is if anything understated. The open
+check before rbop's default changes: the island's horizon, where 0.0.246 lost 28 -> 24 fps.
+
+The horizon, same build (0.4.30), same spot (Sora standing at about (-1507, -471, -2561)), `rbprof=1` in both:
+
+| | rbop=0 | rbop=2 |
+| --- | --- | --- |
+| horizon windows | 68 | 24 |
+| pictures a second (median, min-max) | 28.9 (27.4-29.9) | 27.4 (25.4-27.9) |
+| recording joins / batcher, ms a window (median) | 298 / 402 | 333 / 425 |
+| room 1:0, pictures a window | 58.2 | 55.4 |
+| room 1:0: the game waited for the worker / the worker for the GPU thread, ms | 85 / 182 | 164 / 307 |
+| room 1:0: `w_objtex` + `w_native_dir` / `w_rbpart` + `w_native_dir`, ms (ops) | 73 + 164 (5,063 + 7,304) | 152 + 44 (4,207 + 1,896) |
+
+So at the island's horizon rbop still costs ~1.5 pictures a second, though far less than 0.0.246's 4. The worker's
+own work falls, but the three threads wait more on each other: a part's texture op now reaches the worker only with its
+draw (the hold publishes after `w_rbpart`), so the worker idles while the game thread builds natobj's payload and the
+GPU thread gets the part's ops later, in bigger steps. World 8 (rooms 5 and 19, against 0.4.29) went the other way
+(+2 pictures a window), so rbop's effect depends on the scene. rbop's default stayed 0 then (see the waits below, which changed that). #409's own part (`rbop=2`'s walked-mesh joins) does nothing on the
+console while natobj draws every part; it is kept for the host and for parts natobj refuses.
+
+**The waits, measured (`waitprof=1`, both runs, same build 0.4.30, the horizon again).** The callers of the threads'
+waits (`tools/vita/waitprof.py` with the 0.4.30 ELF), per 2 s window, room 1:0:
+
+| | rbop=2 | rbop=0 |
+| --- | --- | --- |
+| horizon pictures a second (median) | 27.4 | 26.9 |
+| room 1:0 pictures a window | 56.5 | 55.6 |
+| threads run, game / worker / GPU thread, ms | 1,562 / 946 / 1,037 | 1,561 / 949 / 1,050 |
+| the threads' run time a picture, ms | 62.7 | 64.0 |
+| the game's GS queue waits: `put_frame` (main.c:428) | 128 ms (2.5) | 138 ms (2.5) |
+| the game's GS queue waits: `zstore_fast` (gsimage.c:648) | 12 ms (0.5) | 36 ms (1.1) |
+| the worker's recording queue waits: `rq_frame` (pipes.c:4755) | 122 ms (2.2) | 168 ms (2.8) |
+
+Almost every wait is the pipeline's depth: `put_frame` waits for the worker to finish the frame before the last
+(the game one frame ahead at most), `rq_frame` the same between the worker and the GPU thread. No sync drains the
+queue for nothing (`zstore_fast`, a Z read, is the only other caller). With waitprof on in both runs rbop=2 is not
+slower: the earlier A/B's 28.9 against 27.4 was within the horizon's run-to-run spread (rbop=0 gave 26.9 here). So
+rbop=2 saves ~2 % of the threads' run time a picture at the horizon (~7 % in the first A/B's room numbers) for no
+loss of pictures. From 0.4.31 `rbop=2` is the default (dmawalk.c `kh1_dma_rbop`); `rbop=0` in config.txt turns the
+hold off, `rbop=1` leaves out #409's walked-mesh joins.
 
 ## Step 5, first: the skeleton's rows asked for ahead (natrb-8, `ikpf`)
 
