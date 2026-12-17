@@ -714,3 +714,27 @@ than the copy. The owed words that are still written are in the line's `held unp
 natchain's), not in the `6c` row, and the ones never written are nowhere but `gumgo`'s B and C. So to compare a
 `gumfast=24` run with the default, add the `6c` row and the late writes on each side, and read `gumgo` for what the
 default left out.
+
+## #431: the default back to `gumfast=24` (#402's owed set-up off)
+
+**The console pair.** Vita session 0.8.301 (`runtime/hw-0.8.301/RESULTS.md` in the main checkout, 2026-12-16) ran the
+`gummi` route twice with the default `gumfast=56` and twice with `gumfast=24`, all four in one timing:
+
+| | gumfast=56 (#402 on) | gumfast=24 (#402 off) |
+| --- | --- | --- |
+| pictures/s, two runs | 37.31 / 36.96 (**37.14**) | 37.90 / 38.26 (**38.08**) |
+| game thread, ms a 2 s window | 823 | **793** |
+
+The A runs' spread is 0.35 pictures/s, so the +0.94 is real. On the console, bit 32's owing, the cover tests and the
+native set-up cost more than the `6c` copies they save. The default is now `gumfast=24` (`host/null/dmawalk.c`
+`kh1_dma_gumfast = 24`). `gumfast=56` is the off switch for the comparison: it turns #402 back on. Its check mode
+(`gumfast=184`) and mutant (`gumfast=440`) are unchanged. Of `tools/vita/keydump.py`'s output, only the line
+`default kh1_dma_gumfast` changed (56 -> 24).
+
+**Vita3K.** The issue's build (`make vpk` with a local vitaGL at the pinned 0d5dd9e: the relink was refused because the
+batch's vitaGL had been rebuilt since) ran the `gummi` route's Vita3K config (`mc=ux0:data/kh1/mc-autopilot cdasync=0
+snd=0 natvbreb=0 gumhome=-8`, pad `gummi_vita.txt`) with `CAPTURE=1 hold=7301,7601,7901 frames=9000`. It ran once with
+the new default and once with `gumfast=56` (`runtime/autopilot/runs/issue-431-1/v3k-g24`, `v3k-g56`). Both reach
+`9000 frames: stop` (exit 0). The default run prints no `gumgo` line, because nothing is owed; the `gumfast=56` run
+prints 29. All three window grabs (the Warp Hole with the ship, the HUD and the radar) are byte-identical between the
+two runs. Vita3K's times are no evidence.
