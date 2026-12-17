@@ -41,6 +41,7 @@
 #include "data/pieces/D_003A7990.h"
 #include "data/pieces/D_003B4DA0.h"
 #include "data/pieces/D_0037A378.h"
+#include "data/pieces/D_003DACA0.h"
 
 #define MAX_PASSES 8  /* script passes in one step */
 #define MAX_DEBT 120  /* vblanks owed to the script at most (2 s) */
@@ -229,10 +230,222 @@ static s32 drive(struct drv *d, s32 (*driver)(void), int (*catch_up)(void)) {
 s32 func_001c1f80(void) { return drive(&d0, kh1c_func_001c1f80, catch0); }
 s32 func_001c3408(void) { return drive(&d1, kh1c_func_001c3408, catch1); }
 
+/* ---- the script's voice clips (voice.nofill.c), 2026-12-12 (docs/reddit-report-2026-12.md "Agrabah") ----
+ * A script plays a clip (func_001e0338: the play goes in the sound queue, a wait of 4), then waits while it plays
+ * (func_001e0528: func_0011e340, the clip's slot guard of 2 steps, then the IOP's stream status) and stops it or
+ * plays the next (func_001e0498).  On the Vita the queue goes to the driver's tick thread, and with scenetime's
+ * catch-up passes the wait of 4 can end in the step of the play itself, so the first look at the IOP's status can
+ * come before the driver has started the stream: the wait ends at once, and the script's next line (its stop, the
+ * next clip, the caption's close) cuts a clip that has not been heard.
+ *
+ * voicehold=1 (the default; KH1_HOST_VOICEHOLD): a wait that ends in the first VOICE_HOLD vblanks of a clip's play,
+ * before its length, is held (the op runs again the next step) until the IOP reports it playing and then not, or
+ * VOICE_HOLD has passed.  A clip that ends well before its length (size from the set's table, 44.1 kHz ADPCM) is
+ * printed, held or not; so is a stop before the end, and at each event's end the clips' counts and the message
+ * windows still up (a caption left on the screen).  voicehold=0: the waits as they are (the lines still print). */
+s32 kh1c_func_001e0498(VmRec *vm);
+s32 kh1c_func_001e0528(VmRec *vm);
+int kh1_voice_hold = 1;
+#define VOICE_HOLD 30 /* vblanks: a clip's start the IOP may still be late for */
+#define VOICE_CLIPS 8
+#define VOICE_LINES 48
+typedef struct { void *p; s32 k; u32 at, len; u8 seen, done; } Clip;
+static Clip clips[VOICE_CLIPS];
+static int clip_last = -1;
+static u32 vc_played, vc_short, vc_held, vc_stopped, vc_lines;
+
+static Tbl_3daca0 *vset(void) { return D_003DACA0; }
+
+/* the clip of stk value k (-1: the last played); 0 when not one of the script's own */
+static Clip *clip_of(s32 k) {
+    Tbl_3daca0 *t = vset();
+    void *p;
+    int i;
+    if (k == -1) return clip_last >= 0 ? &clips[clip_last] : 0;
+    if (!t || k < 0 || k >= t->n) return 0;
+    p = (u8 *)t + t->tbl[k + t->n];
+    for (i = 0; i < VOICE_CLIPS; i++)
+        if (clips[i].p == p) return &clips[i];
+    return 0;
+}
+
+static int skip_run(void) { return (D_0037A378 & 1) != 0; }
+
 /* voice.nofill.c: the script plays a voice clip.  With the log on (config.txt's scenelog=1, KH1_HOST_SCENELOG) its
  * frame is printed: a scene's clips against the clock, to compare two runs */
 s32 func_001e0338(VmRec *vm) {
+    Tbl_3daca0 *t = vset();
+    s32 k = vm->stk[vm->sp - 2];
     if (kh1_scene_log)
-        printf("kh1-scene: frame %lu: voice clip %d (script %d)\n", kh1_host_frame(), (int)vm->stk[vm->sp - 2], (int)vm->x0);
+        printf("kh1-scene: frame %lu: voice clip %d (script %d)\n", kh1_host_frame(), (int)k, (int)vm->x0);
+    if (!skip_run() && t && k >= 0 && k < t->n) {
+        int i = (clip_last + 1) % VOICE_CLIPS;
+        clips[i].p = (u8 *)t + t->tbl[k + t->n];
+        clips[i].k = k;
+        clips[i].at = kh1_scene_vblanks;
+        clips[i].len = (u32)t->tbl[k] / 420; /* bytes / 16 * 28 samples at 44.1 kHz, in vblanks */
+        clips[i].seen = clips[i].done = 0;
+        clip_last = i;
+        vc_played++;
+    }
     return kh1c_func_001e0338(vm);
+}
+
+/* Wait while clip stk[sp] (-1: any) plays */
+s32 func_001e0528(VmRec *vm) {
+    Clip *c = clip_of(vm->stk[vm->sp]);
+    s32 r = kh1c_func_001e0528(vm);
+    u32 e;
+    if (!c || c->done || skip_run()) return r;
+    e = kh1_scene_vblanks - c->at;
+    if (r != 2) { /* still playing: past the slot's guard, the IOP's own word */
+        if (e > 10) c->seen = 1; /* (the guard is 2 steps, 10 vblanks at most) */
+        return r;
+    }
+    if (kh1_voice_hold && !c->seen && e < VOICE_HOLD && e < c->len) {
+        if (vc_held++ < VOICE_LINES / 2)
+            printf("kh1-scene: frame %lu: voice clip %d not reported playing %u vblanks after its play (%u long): "
+                   "voicehold=1 waits on\n", kh1_host_frame(), (int)c->k, e, c->len);
+        vm->sp++; /* the op as it was: it runs again next step */
+        return 4;
+    }
+    c->done = 1;
+    if (e + 6 < c->len - c->len / 10) {
+        vc_short++;
+        if (vc_lines++ < VOICE_LINES)
+            printf("kh1-scene: frame %lu: voice clip %d ended after %u vblanks of its %u (%s)\n", kh1_host_frame(),
+                   (int)c->k, e, c->len, c->seen ? "cut" : "never reported playing");
+    }
+    return r;
+}
+
+/* Stop clip stk[sp] (-1: all) */
+s32 func_001e0498(VmRec *vm) {
+    s32 k = vm->stk[vm->sp];
+    Clip *c = clip_of(k);
+    if (c && !c->done && !skip_run()) {
+        u32 e = kh1_scene_vblanks - c->at;
+        c->done = 1;
+        if (e + 6 < c->len - c->len / 10) {
+            vc_stopped++;
+            if (vc_lines++ < VOICE_LINES)
+                printf("kh1-scene: frame %lu: voice clip %d stopped by the script after %u vblanks of its %u\n",
+                       kh1_host_frame(), (int)c->k, e, c->len);
+        }
+    }
+    return kh1c_func_001e0498(vm);
+}
+
+/* host/port/sceneskip.c, each step: at an event's end its clips' counts and the message windows still held (msgwin's
+ * slots D_00389C90 +0, their templates +0x1030: a caption left up) */
+void kh1_scene_voice_edge(int ev) {
+    static int was;
+    static unsigned long start;
+    if (kh1_scene_log && (ev || was)) { /* the windows' states and the page shown, each change (to time captions) */
+        static u8 ow[4], ot[8];
+        static s32 opage = -1;
+        extern s32 D_003C5890; /* msgwin.c: the message id the last page change asked for */
+        int i;
+        for (i = 0; i < 4; i++)
+            if (D_00389C90.wst[i] != ow[i]) {
+                printf("kh1-scene: frame %lu: window %d state %d -> %d (template %d)\n", kh1_host_frame(), i, ow[i],
+                       D_00389C90.wst[i], (int)D_00389C90.ids[i]);
+                ow[i] = D_00389C90.wst[i];
+            }
+        for (i = 0; i < 8; i++)
+            if (D_00389C90.tst[i] != ot[i]) {
+                printf("kh1-scene: frame %lu: template %d state %d -> %d\n", kh1_host_frame(), i, ot[i], D_00389C90.tst[i]);
+                ot[i] = D_00389C90.tst[i];
+            }
+        if (D_003C5890 != opage) {
+            printf("kh1-scene: frame %lu: caption page %d\n", kh1_host_frame(), (int)D_003C5890);
+            opage = D_003C5890;
+        }
+    }
+    if (ev && !was) {
+        start = kh1_host_frame();
+        vc_played = vc_short = vc_held = vc_stopped = 0;
+        clip_last = -1;
+    } else if (!ev && was) {
+        const u8 *m = (const u8 *)&D_00389C90;
+        int i, up = 0;
+        for (i = 0; i < 4; i++) up += m[i] != 0;
+        if (vc_played || up)
+            printf("kh1-scene: event %lu-%lu: %u voice clips, %u ended early, %u held for the IOP (voicehold=%d), %u stopped "
+                   "before their end; %d message windows still up\n", start, kh1_host_frame(), vc_played, vc_short,
+                   vc_held, kh1_voice_hold, vc_stopped, up);
+        for (i = 0; i < 4; i++)
+            if (m[i]) printf("kh1-scene: frame %lu: window %d (template %d) still up at the event's end\n",
+                             kh1_host_frame(), i, (int)(s8)m[0x1030 + i]);
+    }
+    was = ev;
+}
+
+/* ---- the text's clock (fldtext.nogcse_nosib.c func_0010cf38), 2026-12-13 (docs/reddit-report-2026-12.md "Agrabah") ----
+ * A text object (a caption's window) has up to 16 timed entries: a time on its clock x8 and a hold.  The game moves
+ * the clock 2 vblanks a step and, once an entry's time is reached, counts its hold down 1 a step (the page shown
+ * until the hold ends): the PS2's step in a 30 pictures/s room.  gametime=1 gives a late step the 3 to 5 vblanks it
+ * took and the voices play in real time, but the text still moved one step's worth: at 20 pictures/s a caption page
+ * stayed 1.5 times its voice and the captions fell further behind each line (the owner's 0.4.2 log: the Genie scene
+ * ended with two windows still up; host, dc_scene_en.txt under vbpat 3,3,4: a page 250 vblanks against 148 in time,
+ * the steps' ratio).  texttime=1 (the default; KH1_HOST_TEXTTIME): both move by the room's own steps the step stood
+ * for (D_002BBDFC against the step in time), and in an event, as scenetime gives its script, also by the vblanks of
+ * a hitch over the game's cap (not a load's, nor one longer than MAX_DEBT).  texttime=0: the game's own function. */
+typedef struct {
+    u16 x0; u16 x2; u8 pad4[4]; f32 x8; u8 padc[0x1810 - 0xc]; f32 t[16]; f32 v[16];
+} TextSeq;
+void kh1c_func_0010cf38(TextSeq *o, void *a);
+void func_0010cd40(TextSeq *, void *);
+s32 func_0010cf20(void);
+void func_0010ced0(void *, s32);
+int kh1_text_time = 1;
+static f32 text_steps(void) { /* this step in the room's own steps (1 in time), once a step */
+    static u32 vbl, lost, reads;
+    static f32 k = 1.0f;
+    if (kh1_scene_vblanks != vbl) {
+        f32 unit = D_002BBDEC * D_002BBE00, step = (f32)(D_002BBE0C + 1) * unit, dt = D_002BBDFC;
+        u32 l = kh1_scene_lost - lost;
+        if ((D_0037A378 & 3) == 2 && kh1_host_cd_reads == reads && l <= MAX_DEBT) dt += (f32)l * unit;
+        k = step > 0.0f && dt > 0.0f ? dt / step : 1.0f;
+        if (k > (f32)MAX_PASSES) k = (f32)MAX_PASSES;
+        vbl = kh1_scene_vblanks;
+        lost = kh1_scene_lost;
+        reads = kh1_host_cd_reads;
+    }
+    return k;
+}
+void func_0010cf38(TextSeq *o, void *a) {
+    s32 i, n;
+    f32 v, k;
+    if (!kh1_text_time) {
+        kh1c_func_0010cf38(o, a);
+        return;
+    }
+    k = text_steps();
+    o->x8 += 2.0f * k;
+    if (o->x2 == 0) return;
+    n = o->x2;
+    for (i = 0; i < n; i++) {
+        f32 *p = &o->t[i];
+        if (p[0] == 0.0f) continue;
+        if (!(p[0] <= o->x8)) continue;
+        o->x8 = p[0];
+        func_0010cd40(o, a);
+        if (func_0010cf20() && p[16] < 1000000.0f) goto clr;
+        v = p[16];
+        if (v == 123456.0f) return;
+        if (v >= 2000000.0f) {
+            func_0010ced0(a, o->x0);
+            v = p[16] - 2000000.0f;
+        } else if (v >= 1000000.0f) {
+            v -= 1000000.0f;
+        }
+        if (v <= 0.0f) {
+clr:
+            p[0] = 0.0f;
+        } else {
+            p[16] -= v < k ? v : k; /* (the game: 1; not past 0, so the encoded holds keep their kind) */
+        }
+        return;
+    }
 }

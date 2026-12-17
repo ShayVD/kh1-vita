@@ -128,6 +128,9 @@ u32 kh1_gs_native_run(const u32 *d, int bulk);
 /* 2026-11-02 (natdirect): a payload drawn in one PRIM from its summary: the PRIM written when pre, then the counts
  * of nrec records with kicks vertices and nd triangles in all; returns the PRIM in force */
 u32 kh1_gs_native_sum(int pre, u32 prim, u32 kicks, u32 nd, u32 nrec);
+extern int kh1_gs_regprov; /* (piece 1a's census, docs/gs-worker-retire-plan.md; host KH1_HOST_REGPROV) */
+void kh1_gs_regprov_note(u32 prim);
+void kh1_gs_regprov_report(void);
 /* 2026-11-22 (ndtime=1, a measuring build for the Darkside room, docs/dma-vif-native.md "w_native_dir's parts"): the GS
  * worker's time in w_native_dir's payloads, 1 payload in 4 timed (kh1_ndt_cur set while one is), in microseconds:
  * KH1_NDT_* below; kh1_ndt_clock is kh1_vu1_clock or 0 */

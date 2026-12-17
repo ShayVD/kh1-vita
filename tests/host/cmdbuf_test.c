@@ -594,6 +594,8 @@ static void passes(void) {
          * capture is copied into a target of its own, its sprite reads the copy, and hoist moves both shadows ahead:
          * the 3D target is one cleared pass.  Without it the second shadow still splits the 3D target */
         int on, s;
+        kh1_cmd_shchain = 0; /* (the copies' first form; the chain is frame 7d's) */
+        kh1_cmd_shatlas = 0; /* (the chain's frames; the atlas is frame 7e's) */
         for (on = 1; on >= 0; on--) {
             u32 i, mains = 0, smp[2] = { 0, 0 }, ns = 0, slot = ~0u, copies = 0;
             kh1_cmd_shcopy = on;
@@ -630,6 +632,209 @@ static void passes(void) {
             kh1_cmd_reset_frame(&pr);
         }
         kh1_cmd_shcopy = 0; /* (the default) */
+        kh1_cmd_shchain = 1;
+    }
+    {
+        /* frame 7d (2026-12-14, shchain): three shadows.  Each capture is drawn into its copy after a copy of the chain
+         * so far (the slot for the first, the copy before for the others), the last into the slot after a copy of the
+         * one before: off-screen, copy, off-screen, copy, off-screen, slot, then the 3D target, 7 passes against 9
+         * with shchain=0.  Each copy pass is the copy then the capture; the sprites read copy 1, copy 2, the slot */
+        int c, s;
+        for (c = 1; c >= 0; c--) {
+            u32 i, mains = 0, copies = 0, smp[3] = { 0, 0, 0 }, ns = 0, slot = ~0u, okc = 1, cp[2] = { ~0u, ~0u }, nc = 0;
+            kh1_cmd_shcopy = 1;
+            kh1_cmd_shchain = c;
+            psprite(F_MAIN, Z_ALWAYS_W, 0, 0x6, 0, S_MAIN, 0, 0, 512, 384);
+            psprite(F_MAIN, Z_GEQUAL, 0, 0x46, 0, S_MAIN, 10, 10, 100, 100);
+            for (s = 0; s < 3; s++) {
+                psprite(0x1D0 | 4 << 16, 0, 1, 0x6, 0, 255u << 16, 255u << 16, 0, 0, 64, 64);
+                psprite(F_SLOT, 0, 1, 0x156, 0x3A00 | 4 << 14 | 8u << 26, S_SLOT, 0, 0, 64, 64);
+                psprite(F_MAIN, Z_GEQUAL, 0, 0x156, T_SLOT, S_MAIN, 20 + s * 50, 20, 60 + s * 50, 60);
+            }
+            kh1_cmd_frame(&pr);
+            for (i = 0; i < pr.npass; i++) {
+                if (pr.pass[i].rt == KH1_RT_MAIN) mains++;
+                if (pr.pass[i].rt == KH1_RT_SLOT && !pr.pass[i].copy) slot = pr.pass[i].tgt;
+                if (pr.pass[i].copy) {
+                    if (nc < 2) cp[nc] = pr.pass[i].tgt;
+                    nc++;
+                    copies++;
+                }
+            }
+            for (i = 0; i < pr.ncmd; i++)
+                if (pr.cmd[i].kind == KH1_CMD_DRAW && pr.pass[pr.cmd[i].pass].rt == KH1_RT_MAIN && pr.cmd[i].samples && ns < 3)
+                    smp[ns++] = pr.cmd[i].samples - 1u;
+            if (c) { /* the copy passes and the slot's: the copy draw first (whole target, wtex 2), then the capture */
+                u32 seen = 0;
+                for (i = 0; i < pr.npass; i++) {
+                    const KH1CmdPass *p = &pr.pass[i];
+                    if (p->rt != KH1_RT_SLOT) continue;
+                    if (p->ndraw != 2 || pr.cmd[p->cmd0].wtex != 2) okc = 0;
+                    else if (seen == 0 && pr.cmd[p->cmd0].samples - 1u != slot) okc = 0;
+                    else if (seen > 0 && seen <= 2 && pr.cmd[p->cmd0].samples - 1u != cp[seen - 1]) okc = 0;
+                    seen++;
+                }
+                if (seen != 3) okc = 0;
+            }
+            printf("cmdbuf_test: 3 shadows, shchain %d (why %u): %u passes, %u of the 3D target, %u copies; sprites sample %u, %u, %u (slot %u)\n",
+                   c, kh1_cmd_shcopy_why, pr.npass, mains, copies, smp[0], smp[1], smp[2], slot);
+            if (c)
+                CHECK("passes: shchain: 7 passes, each capture into its copy after the chain so far, the 3D target one pass",
+                      pr.npass == 7 && mains == 1 && copies == 2 && okc && ns == 3 && smp[0] == cp[0] && smp[1] == cp[1] &&
+                      smp[2] == slot && pr.pass[6].rt == KH1_RT_MAIN && pr.pass[6].cleared);
+            else
+                CHECK("passes: shchain=0: the copies as before, 9 passes", pr.npass == 9 && mains == 1 && copies == 2);
+            kh1_gxm_frame(&gxp, &pr);
+            CHECK("passes: shchain: and its GXM calls match its passes", gxm_scenes_match(&pr, &gxp));
+            kh1_cmd_reset_frame(&pr);
+        }
+        kh1_cmd_shcopy = 0;
+        kh1_cmd_shchain = 1;
+    }
+    {
+        /* frame 7b (2026-12-13, Agrabah's room 8:19): eleven shadows a frame.  shcopymax=15 (the default) copies ten
+         * captures and the 3D target is one pass; shcopymax=8 (the cap before) leaves the frame alone (check 22) */
+        int m, s;
+        static const int maxes[2] = { 15, 8 };
+        for (m = 0; m < 2; m++) {
+            u32 i, mains = 0, copies = 0;
+            kh1_cmd_shcopy = 1;
+            kh1_cmd_shcopy_max = maxes[m];
+            psprite(F_MAIN, Z_ALWAYS_W, 0, 0x6, 0, S_MAIN, 0, 0, 512, 384);
+            psprite(F_MAIN, Z_GEQUAL, 0, 0x46, 0, S_MAIN, 10, 10, 100, 100);
+            for (s = 0; s < 11; s++) {
+                psprite(0x1D0 | 4 << 16, 0, 1, 0x6, 0, 255u << 16, 255u << 16, 0, 0, 64, 64);
+                psprite(F_SLOT, 0, 1, 0x156, 0x3A00 | 4 << 14 | 8u << 26, S_SLOT, 0, 0, 64, 64);
+                psprite(F_MAIN, Z_GEQUAL, 0, 0x156, T_SLOT, S_MAIN, 20 + s * 30, 20, 40 + s * 30, 60);
+            }
+            kh1_cmd_frame(&pr);
+            for (i = 0; i < pr.npass; i++) {
+                if (pr.pass[i].rt == KH1_RT_MAIN) mains++;
+                if (pr.pass[i].copy) copies++;
+            }
+            printf("cmdbuf_test: 11 shadows, shcopymax=%d (why %u): %u passes, %u of the 3D target, %u copies\n", maxes[m],
+                   kh1_cmd_shcopy_why, pr.npass, mains, copies);
+            if (maxes[m] == 15)
+                CHECK("passes: shcopymax=15: eleven shadows, ten copies, the 3D target one pass", mains == 1 && copies == 10);
+            else
+                CHECK("passes: shcopymax=8: eleven shadows left alone (check 22)", kh1_cmd_shcopy_why == 22 && copies == 0 && mains > 1);
+            kh1_gxm_frame(&gxp, &pr);
+            CHECK("passes: 11 shadows: and its GXM calls match its passes", gxm_scenes_match(&pr, &gxp));
+            kh1_cmd_reset_frame(&pr);
+        }
+        kh1_cmd_shcopy = 0;
+        kh1_cmd_shcopy_max = 15;
+    }
+    {
+        /* frame 7c (2026-12-13, 0.4.7 at Agrabah's 8:19): the shadows' sprites read palette slot 5, and between two
+         * shadows the game binds that CLUT again (no fill, the same entries).  A bind leaves the slot as it was: the
+         * shadows are copied.  A fill there (other entries in the slot) still leaves the frame alone (check 11) */
+        int f, s;
+        for (f = 0; f < 2; f++) {
+            u32 i, mains = 0, copies = 0;
+            kh1_cmd_shcopy = 1;
+            kh1_cmd_palette(&pr, 0x13u << 20, 0x400u << 5, 5, 1);
+            psprite(F_MAIN, Z_ALWAYS_W, 0, 0x6, 0, S_MAIN, 0, 0, 512, 384);
+            psprite(F_MAIN, Z_GEQUAL, 0, 0x46, 0, S_MAIN, 10, 10, 100, 100);
+            for (s = 0; s < 3; s++) {
+                if (s == 1) kh1_cmd_palette(&pr, 0x13u << 20, 0x400u << 5, 5, f);
+                psprite(0x1D0 | 4 << 16, 0, 1, 0x6, 0, 255u << 16, 255u << 16, 0, 0, 64, 64);
+                psprite(F_SLOT, 0, 1, 0x156, 0x3A00 | 4 << 14 | 8u << 26, S_SLOT, 0, 0, 64, 64);
+                psprite(F_MAIN, Z_GEQUAL, 0, 0x156, T_SLOT, S_MAIN, 20 + s * 50, 20, 60 + s * 50, 60);
+            }
+            kh1_cmd_frame(&pr);
+            for (i = 0; i < pr.npass; i++) {
+                if (pr.pass[i].rt == KH1_RT_MAIN) mains++;
+                if (pr.pass[i].copy) copies++;
+            }
+            printf("cmdbuf_test: 3 shadows, palette slot 5 %s between them (why %u): %u of the 3D target, %u copies\n",
+                   f ? "filled" : "bound again", kh1_cmd_shcopy_why, mains, copies);
+            if (!f)
+                CHECK("passes: a CLUT bound again between shadows: they are copied", mains == 1 && copies == 2);
+            else
+                CHECK("passes: a CLUT filled between shadows: left alone (check 11)", kh1_cmd_shcopy_why == 11 && copies == 0);
+            kh1_gxm_frame(&gxp, &pr);
+            CHECK("passes: palette between shadows: and its GXM calls match its passes", gxm_scenes_match(&pr, &gxp));
+            kh1_cmd_reset_frame(&pr);
+        }
+        kh1_cmd_shcopy = 0;
+    }
+    {
+        /* frame 7e (2026-12-15, shatlas): the chained frames again with the atlas.  Three shadows: off-screen 1 and 2
+         * into the copies' targets, off-screen 3 into the buffer, the atlas (region 1: the slot then capture 1;
+         * region 2: the slot then captures 1 and 2), the slot (captures 1, 2, 3), the 3D target: 6 passes against the
+         * chain's 7.  The sprites read the atlas's regions 1 and 2, then the slot.  Eleven shadows: 14 against 23 */
+        int n, s, k;
+        static const int shadows[3] = { 3, 11, 3 }; /* (the third: fewer shadows keep the atlas as tall, 0.4.17) */
+        u32 ah[3] = { 0, 0, 0 }, arh = 0;
+        kh1_cmd_shatlas = 1;
+        for (n = 0; n < 3; n++) {
+            u32 i, mains = 0, atl = ~0u, slot = ~0u, smp[11], sreg[11], ns = 0, nof = 0, ok = 1, of[11];
+            kh1_cmd_shcopy = 1;
+            psprite(F_MAIN, Z_ALWAYS_W, 0, 0x6, 0, S_MAIN, 0, 0, 512, 384);
+            psprite(F_MAIN, Z_GEQUAL, 0, 0x46, 0, S_MAIN, 10, 10, 100, 100);
+            for (s = 0; s < shadows[n]; s++) {
+                psprite(0x1D0 | 4 << 16, 0, 1, 0x6, 0, 255u << 16, 255u << 16, 0, 0, 64, 64);
+                psprite(F_SLOT, 0, 1, 0x156, 0x3A00 | 4 << 14 | 8u << 26, S_SLOT, 0, 0, 64, 64);
+                psprite(F_MAIN, Z_GEQUAL, 0, 0x156, T_SLOT, S_MAIN, 20 + s * 30, 20, 40 + s * 30, 60);
+            }
+            kh1_cmd_frame(&pr);
+            for (i = 0; i < pr.npass; i++) {
+                const KH1CmdPass *p = &pr.pass[i];
+                if (p->rt == KH1_RT_MAIN) mains++;
+                else if (p->atlas) atl = i;
+                else if (p->rt == KH1_RT_SLOT) slot = i;
+                else if (nof < 11) of[nof++] = i;
+            }
+            for (i = 0; i < pr.ncmd; i++)
+                if (pr.cmd[i].kind == KH1_CMD_DRAW && pr.pass[pr.cmd[i].pass].rt == KH1_RT_MAIN && pr.cmd[i].samples && ns < 11) {
+                    smp[ns] = pr.cmd[i].samples - 1u;
+                    sreg[ns++] = pr.cmd[i].sreg;
+                }
+            if (atl == ~0u || slot == ~0u || nof != (u32)shadows[n] || ns != (u32)shadows[n]) ok = 0;
+            else {
+                const KH1CmdPass *a = &pr.pass[atl], *sl = &pr.pass[slot];
+                u32 nreg = (u32)shadows[n] - 1u, c = a->cmd0;
+                if (a->h < nreg * a->rh || a->h % a->rh || a->ndraw != nreg + nreg * (nreg + 1) / 2 || sl->ndraw != (u32)shadows[n] || !a->cleared)
+                    ok = 0;
+                ah[n] = a->h;
+                arh = a->rh;
+                for (k = 0; ok && k < (int)nreg; k++) { /* region k: the slot's copy, then captures 0 .. k, each moved down k regions */
+                    u32 q;
+                    if (pr.cmd[c].samples - 1u != sl->tgt || pr.cmd[c].wtex != 2 || pr.cmd[c].k->sy0 != (s32)(k * a->rh) ||
+                        pr.cmd[c].k->sy1 != (s32)((k + 1) * a->rh)) ok = 0;
+                    c++;
+                    for (q = 0; ok && q <= (u32)k; q++, c++)
+                        if (pr.cmd[c].samples - 1u != pr.pass[of[q]].tgt || pr.cmd[c].k->sy0 < (s32)(k * a->rh) ||
+                            kh1_cmd_verts(&pr, &pr.cmd[c])[0].y < (f32)(k * a->rh)) ok = 0;
+                }
+                for (k = 0; ok && k < shadows[n]; k++) { /* the slot: every capture, each from its own off-screen picture */
+                    if (pr.cmd[sl->cmd0 + k].samples - 1u != pr.pass[of[k]].tgt) ok = 0;
+                    if (k + 1 < shadows[n] && (!pr.pass[of[k]].nolook || pr.pass[of[k]].tgt == pr.pass[of[shadows[n] - 1]].tgt)) ok = 0;
+                    if (k + 1 < shadows[n] ? smp[k] != a->tgt || sreg[k] != (u32)k + 1u : smp[k] != sl->tgt || sreg[k]) ok = 0;
+                }
+                if (atl + 1 != slot || slot + 1 >= pr.npass || pr.pass[slot + 1].rt != KH1_RT_MAIN) ok = 0;
+            }
+            printf("cmdbuf_test: %d shadows, shatlas 1: %u passes, %u of the 3D target, atlas %d; %u atlas frames so far\n",
+                   shadows[n], pr.npass, mains, atl != ~0u, kh1_cmd_shatlas_frames);
+            CHECK("passes: shatlas: N off-screen passes, the atlas, the slot, the 3D target one pass",
+                  ok && mains == 1 && pr.npass == (u32)shadows[n] + 3u);
+            kh1_gxm_frame(&gxp, &pr);
+            CHECK("passes: shatlas: and its GXM calls match its passes", gxm_scenes_match(&pr, &gxp));
+            {
+                u32 sc = 0, sr = 0;
+                for (i = 0; i < gxp.n; i++) {
+                    if (gxp.call[i].op == KH1_GXM_BEGIN_SCENE && gxp.call[i].alias == 2 && gxp.call[i].dy) sc++;
+                    if (gxp.call[i].op == KH1_GXM_SET_TEXTURE && gxp.call[i].sreg) sr++;
+                }
+                CHECK("passes: shatlas: one atlas scene (alias 2, its region height), the sprites' region bindings",
+                      sc == 1 && sr == (u32)shadows[n] - 1u);
+            }
+            kh1_cmd_reset_frame(&pr);
+        }
+        CHECK("passes: shatlas: the atlas grows to the most regions and stays (no new atlas for fewer shadows)",
+              arh && ah[0] == 2u * arh && ah[1] == 10u * arh && ah[2] == ah[1]);
+        kh1_cmd_shcopy = 0;
     }
     kh1_cmd_finish(&pr);
     printf("cmdbuf_test: passes: %u passes, %u load, %u don't care, %u store, %u discard, %u open; depth %u load, %u "

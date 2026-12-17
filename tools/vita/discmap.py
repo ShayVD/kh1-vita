@@ -84,14 +84,14 @@ def parse_pieces(data_dir: Path):
 
 
 def parse_discs(path: Path):
-    """tools/vita/discs.tsv: kind (elf | code), sha256, western (0 | 1), ui (en | pt), name"""
+    """tools/vita/discs.tsv: kind (elf | code), sha256, western (0 | 1), ui (en | pt | es), name"""
     rows = []
     for ln in path.read_text().splitlines():
         if not ln.strip() or ln.startswith("#") or ln.startswith("kind\t"):
             continue
         kind, sha, western, ui, name = ln.split("\t", 4)
         if (kind not in ("elf", "code") or not re.fullmatch(r"[0-9a-f]{64}", sha) or western not in ("0", "1")
-                or ui not in ("en", "pt") or '"' in name or "\\" in name):
+                or ui not in ("en", "pt", "es") or '"' in name or "\\" in name):
             sys.exit(f"error: {path}: bad row {ln!r}")
         rows.append((kind, sha, int(western), ui, name))
     return rows
@@ -198,7 +198,7 @@ def emit(pieces, discs, out: Path) -> None:
     lines += ["};", f"const u32 kh1_disc_piece_count = {len(pieces)};", "",
               "const KH1DiscKnown kh1_disc_known[] = {"]
     for kind, sha, western, ui, name in discs:
-        lines.append(f'    {{{1 if kind == "code" else 0}, {western}, {1 if ui == "pt" else 0}, {c_hex(sha)}, "{name}"}},')
+        lines.append(f'    {{{1 if kind == "code" else 0}, {western}, {("en", "pt", "es").index(ui)}, {c_hex(sha)}, "{name}"}},')
     lines += ["};", f"const u32 kh1_disc_known_count = {len(discs)};",
               f"const u32 kh1_disc_code_start = 0x{CODE_START:08x}u, kh1_disc_code_end = 0x{CODE_END:08x}u;", ""]
     text = "\n".join(lines)

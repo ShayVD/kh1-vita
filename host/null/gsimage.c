@@ -102,7 +102,10 @@ static u32 psm_size(u32 psm) {
  * stored, then freed once no frame copy points into it).  ldsrc=0 is the path before (kept blocks, biggen) and
  * the default after 0.0.984: on the Vita the binding cost more than it saved (the frame copy stores these blocks every
  * frame, since the GPU thread's target uploads read them; docs/native-plan.md, stage 4 part 2).  With texsrc=2 the
- * uploads are stored as before and checked as bindings (pipes.c's texsrc check) */
+ * uploads are stored as before and checked as bindings (pipes.c's texsrc check).  2026-12-14 (docs/gs-worker-retire-plan.md
+ * "Step 2: palettes kept by content"): 1 the default again, with gsmem.c's clutcont=1 (a palette in a new copy found
+ * by its content, the cause of 0.3.9's split 3D scenes) and the readers from sources since (pendsrc, gsreadsrc,
+ * srcany, sigany); 0 the off switch */
 int kh1_gs_ldsrc = 1;
 u32 kh1_gs_ld_src, kh1_gs_ld_drops;
 /* #327 attempt 2 (config ldsrcsmall=, host KH1_HOST_LDSRCSMALL): 1 ldgen's small loads bound with ldsrc as the large
@@ -485,11 +488,17 @@ static void w_load_gen(const u32 *a, const u32 *d, u32 nqw) {
         kh1_gs_sml_n[0]++;
     }
 }
-/* stage 4 part 2: a kept copy replaced (ldsrc): its bindings given up, the buffer freed after the next frame copy */
+/* stage 4 part 2: a kept copy replaced (ldsrc): its bindings given up, the buffer freed after the next frame copy.
+ * #432 (pipes.c srctex, docs/emulation-map.md "Step 4b"): with srctex on, the recording queue's consumer may still
+ * decode a texture from the copy (an op put before this one names it), so the bindings are given up here and the
+ * buffer goes through the recording queue: pipes.c frees it once the consumer has run every op put before (weak: a
+ * build without pipes.c frees it as before) */
+int kh1_pipes_st_drop(const void *p, u32 bytes) __attribute__((weak));
 static void w_big_drop(const u32 *a, const u32 *d, u32 nqw) {
     unsigned long long p = (unsigned long long)a[1] << 32 | a[0];
     (void)d;
     (void)nqw;
+    if (kh1_pipes_st_drop && kh1_pipes_st_drop((const void *)(unsigned long)p, a[2])) return;
     kh1_gsmem_src_forget((const void *)(unsigned long)p, a[2], 1);
 }
 

@@ -118,7 +118,7 @@ int main(void) {
     kh1_lang_detect();
     CHECK(!kh1_disc_refused, "1: the known code was refused");
     CHECK(pieces_loaded(), "1: the pieces / defs run were not copied as the disc has them, or the slot changed");
-    CHECK(kh1_lang_en == 1 && kh1_disc_ui_pt == 1, "1: the known disc's row (western, ui) not applied");
+    CHECK(kh1_lang_en == 1 && kh1_disc_ui == 1, "1: the known disc's row (western, ui) not applied");
 
 #if UINTPTR_MAX == 0xffffffffu
     make_elf(VA), reset_port();
@@ -138,7 +138,7 @@ int main(void) {
     reset_port();
     kh1_disc_any = 1;
     kh1_lang_detect();
-    CHECK(!kh1_disc_refused && pieces_loaded() && kh1_lang_en == 1 && kh1_disc_ui_pt == 0,
+    CHECK(!kh1_disc_refused && pieces_loaded() && kh1_lang_en == 1 && kh1_disc_ui == 0,
           "3: discany=1 did not load the unknown disc with the western path and English menus");
     reset_port();
     kh1_disc_any = 1, kh1_disc_western = 0;

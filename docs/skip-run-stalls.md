@@ -154,3 +154,13 @@ Cove on the second day, and START during the raft's event after the name entry, 
 - then the race on screen, Sora under the player's control.
 
 START in the name entry should move the cursor to "end" and log no `event skipped`.
+
+## 2026-12-12: 120 frames (`skipstall=`)
+
+A player's report (v0.3: "Now Loading" frozen with the sound on after a skip, Olympus after Hades' scene) and the
+owner's 0.3.7 Dive skip (`dh01_t011.evm`, START at 9,840, lifted at 10,916) showed that 300 game frames is 10-20 s of
+the skip run's black "Now Loading" in the heavy rooms. The guard's window is now config.txt `skipstall=` (host
+`KH1_HOST_SKIPSTALL`), 120 frames by default. A skip run's scripted waits end in the frame they start, so a skip run
+standing still for 120 frames waits for the player. One lifted too early only plays the rest of its event.
+`tests/host/skipguard_test.c` checks 120 by default and 300 with `skipstall=300`. See
+[reddit-report-2026-12.md](reddit-report-2026-12.md).

@@ -11,40 +11,30 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 439,
-      "branch": "fix/439-host-null-variant-fallback",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-439",
-      "started_at": "2026-12-17T06:25:53Z",
+      "issue": 452,
+      "branch": "fix/452-natmap-c4-walk-grid-ready",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-452",
+      "started_at": "2026-12-17T08:53:15Z",
       "last_commit_at": null,
       "files": [
-        "host/null/main.c"
+        "host/port/natmap.c",
+        "host/null/dmawalk.c"
       ],
-      "agent": "a0fe0dad89cc35b0f"
+      "agent": "a4bfb441ddc0a6a45"
     },
     {
-      "issue": 437,
-      "branch": "perf/437-di-room8-core1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-437",
-      "started_at": "2026-12-17T06:47:03Z",
+      "issue": 435,
+      "branch": "perf/435-cdram-fragmentation",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-435",
+      "started_at": "2026-12-17T09:42:24Z",
       "last_commit_at": null,
       "files": [
-        "docs/destiny-islands-profile.md",
-        "host/vita/main.c",
-        "host/vita/keys/keys_audio.c"
+        "host/vita/vitagl.c",
+        "host/port/texcache.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/emulation-map.md"
       ],
-      "agent": "a108704571d82a9a4"
-    },
-    {
-      "issue": 411,
-      "branch": "perf/411-natmapc5back-default-on",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-411",
-      "started_at": "2026-12-17T08:28:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/keys/keys_natmap.c",
-        "host/port/natmap.c"
-      ],
-      "agent": "a14f0f640ac491c60"
+      "agent": "a2abe4936050e7e1b"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -752,30 +742,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 107,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-107.log",
-    "started_at": "2026-12-17T08:28:21Z"
-  },
-  "batch": {
-    "n": 107,
-    "lane": 7,
-    "branch": "batch/107",
-    "base": "f35bf3b1d25fe8a6a6903ba8cba897a62d8aadc6",
-    "issues": [
-      432,
-      440
-    ],
-    "merges": [
-      "22d088f1b8a1ce9ae0c0baf6c3a6d384264638f9",
-      "ac2a0a9b62704a63f7ffd3898c3506e38bd4d9ce"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -844,10 +812,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-106",
-        "commit": "a982531ebe5d71075fc0efa7ad9535e8e7f83ade"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-108",
+        "commit": "1b247958edb67b57a14bf56adb04430fde913b85"
       },
-      "last_good": "a982531ebe5d71075fc0efa7ad9535e8e7f83ade"
+      "last_good": "1b247958edb67b57a14bf56adb04430fde913b85"
     }
   },
   "lanes": [
@@ -1257,3 +1225,13 @@ continue.
 - 2026-12-17T08:28Z vita 7+8: batch 107 rebuilt without #411 (natmapc5=2 cut po7 draws 57%, unchecked pictures): #432 #440 testing
 - 2026-12-17T08:29Z vita 7+8: switch reruns on the batch-107 VPK: natmapc5=1 restores po7 counters exactly; srctex=0, b3870key=0 change nothing. #411 out of batch 107, attempt 2 dispatched (picture check po7/di3scene natmapc5 2 vs 1 vs 0)
 - 2026-12-17T08:52Z vita 7+8: #411 attempt 2: natmapc5=2 drops po7 geometry (C4 in-flush walk unreadies the grid; natmapcall=1 confirms). Default stays 1, branch now comments only; gating. Filed #452 (p1, the C4 walk bug) and #453 (di3scene dark with natmapc5=1 in Vita3K, old)
+- 2026-12-17T08:53Z vita 7+8: #411 branch dropped (comments only, natmap.c needed by #452); #411 stays open to re-judge after #452. Dispatched #452 (p1)
+- 2026-12-17T09:24Z vita 7+8: disk 15 GiB: removed closed #294's stale relink build (runs/issue-294-1/base/build/work, 3.5 GB)
+- 2026-12-17T09:41Z vita 7+8: batch 107 judged pass (perf flags = #432's consumer cache fills, small). Merged 4911071d, closed #432 #440, baseline = batch-107
+- 2026-12-17T09:41Z vita 7+8: batch 108 (#437 #439) testing
+- 2026-12-17T09:42Z vita 7+8: dispatched #435 (CDRAM fragmentation, p1); batch 108 (#437 #439) building
+- 2026-12-17T10:15Z vita 7+8: owner: "vita is free for testing if you need it", then "Yes, run it" to the 10-run plan. Session runtime/hw-0.8.304/run.sh (sha1 c851b7e6) on 0.8.304 = develop 4911071d (VPK 66dd4e8c): tt/dj x2 + srctex=0 (#432), DI room 5 b3870why=1 key 1 vs 0 (#440), di3scene natmapc5=1 vs 2 shots 3600/5000 (#453). Owner merged PR #444 into main (89d2e754) from the review session
+- 2026-12-17T11:02Z vita 7+8: owner: "make sure main change are in develop branch now too": merged origin/main (#422, PR #444 #323 vifmodel=1) into develop as 6300069c; conflicts resolved keeping both sides (gsmem clut_entries + clut_read_src, host exit lines, natfar logs, dma-vif doc); cmdbuf.c's redundant libc prototypes dropped (broke macOS build); make test PASS, Vita compile rc 0. Owner: "remove any unused worktrees etc to free space": removed 6 merged .claude/worktrees, stale v03 scratchpad worktree, closed #312 cores, closed #415/#423 base builds; disk 12 -> 20 GiB. Batch 109 will carry main's changes (expect counter moves)
+- 2026-12-17T11:06Z vita 7+8: batch 108 judged pass (snap.pages noise). Merged 1b247958, closed #437 #439, baseline = batch-108
+- 2026-12-17T11:14Z vita 7+8: batch 108 merged onto develop-with-main (keys_audio.c conflict: both key sets kept, Vita compile rc 0); develop 1b247958 make test PASS. Next batch measures main's #422/#323 changes too
+- 2026-12-17T11:30Z vita 7+8: hw 0.8.304 session done (runtime/hw-0.8.304/RESULTS.md): #432 srctex free on console (tt 35.0/35.0, dj 46.3/46.3); #440 inconclusive (storm runs diverged after f8850); natmapc5=2 loses 12.7% draws on console too (#452); #453 pictures not fetched (hw_run has no shot fetch). Owner eboot put back, readback identical. hardware_pending cleared

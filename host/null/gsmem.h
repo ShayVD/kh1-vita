@@ -78,6 +78,9 @@ u32 kh1_gsmem_read_pixel(u32 psm, u32 bp, u32 bw, u32 x, u32 y);
  * kh1_gsmem_read_pixel gives them; -1 for a PSM the model has not or a rectangle past 2048.  Two
  * address tables instead of the swizzle per pixel (the Vita's present) */
 int kh1_gsmem_read_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride);
+/* 2026-12-14 (rawsrc=1): the same for the GS worker's texture decodes, the blocks waiting in sources decoded from
+ * them into a private copy (GS memory not written); the GS worker's thread only */
+int kh1_gsmem_read_rect_src(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride);
 /* session 135: 1 (the default) lets the sprites and kh1_gsmem_read_rect take a rectangle's addresses
  * from two tables where the layout allows; 0 computes every pixel's address (the tests compare) */
 void kh1_gsmem_fast(int on);

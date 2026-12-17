@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "common.h"
+#include "sndngs.h"
 
 int kh1_iop_load(const u8 *irx, u32 size);
 int kh1_iop_rpc(u32 sid, u32 fno, const void *send, int ssize, void *recv, int rsize);
@@ -152,6 +153,10 @@ int main(int argc, char **argv) {
         kh1_iop_rec_write = rec_write;
     }
     kh1_spu2_reset();
+    if (getenv("SNDPLAY_NGS")) { /* 2026-12-13: spu2.c's sndngs path with tools/host/ngsstub.c (link it in) */
+        extern const Kh1NgsOps kh1_ngs_stub;
+        kh1_spu2_ngs = &kh1_ngs_stub;
+    }
     {
         char sd[1024];
         char *slash;

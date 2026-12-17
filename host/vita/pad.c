@@ -15,7 +15,8 @@
  * target), the y left as it was.  rcam=0 sends the stick as it is.  The port menu (menu.c, docs/port-menu.md)
  * adds swapox=1 (circle and cross swapped for the whole game: its menus and the field read these bits, through
  * padread's table D_002C5990, so cross does what circle did and the other way round: cross confirms, the western
- * layout),
+ * layout; the HUD's circle / cross icons follow it, host/ovr/hudicons.c's swapicons=1; swapoxl1=1, 0 the default since
+ * 2026-12-13, leaves a press made with L1 held in the field unswapped; swap_ox below),
  * reartouch=0 (the rear pad's quarters off), menuopen='s L + R + START (START then kept from the game) and
  * scenepause=1 (START in a cutscene opens the port's pause menu: host/port/sceneskip.c), and keeps its own presses
  * from the game.  Not part of the PS2 build. */
@@ -135,6 +136,31 @@ int PlatPadGetButtonProfile(int socket, void *profile) {
     p[0] = p[1] = p[2] = p[3] = 0xFF;
     return 4;
 }
+/* swapox=1: circle and cross swapped for the game.  swapoxl1=1 (the default 2026-12-12, 0 since 2026-12-13: the owner
+ * wants cross to cast, the frame's icon changed instead, host/ovr/hudicons.c): not for a press made while L1
+ * is held in the field.  There L1 opens the shortcuts, whose frame (hud/cmdmenu.nostrict_nofill.c func_0023a490) draws
+ * the Japanese disc's glyphs: circle, triangle, square (padread's D_002C5990: circle 0x80000, triangle 0x100000, square
+ * 0x200000), and it has no cross glyph to draw instead.  A player's report (v0.3): with the western layout the frame
+ * still said circle while cross cast it.  Left unswapped, the circle the frame shows is the circle that casts, and
+ * cross stays the jump it is in the Japanese layout.  Each button keeps the mapping it was pressed with until it is let
+ * go, so a cross held before L1 (an attack) is not turned into a jump.  The field menu and other modes swap as before. */
+int kh1_vita_swap_ox_l1 = 0; /* 2026-12-13: 0 the default (the shortcuts' frame now shows the cross: swapicons=) */
+extern s32 D_002BBDE0; /* the game state: 3 the field */
+extern s32 D_004D9330; /* pause.c: the field menu opening / open */
+static unsigned int swap_ox(unsigned int b) {
+    static unsigned int held, plain; /* circle / cross down last read; of them, those pressed with L1 (not swapped) */
+    unsigned int ox = b & (PAD_CIRCLE | PAD_CROSS), down = ox & ~held, out;
+    if (down && kh1_vita_swap_ox_l1 && (b & PAD_L1) && D_002BBDE0 == 3 && !D_004D9330) plain |= down;
+    else plain &= ~down;
+    held = ox;
+    plain &= ox;
+    out = ox & plain; /* as pressed */
+    if (ox & ~plain & PAD_CIRCLE) out |= PAD_CROSS;
+    if (ox & ~plain & PAD_CROSS) out |= PAD_CIRCLE;
+    if ((ox & ~plain) == (PAD_CIRCLE | PAD_CROSS)) out |= PAD_CIRCLE | PAD_CROSS;
+    return (b & ~(PAD_CIRCLE | PAD_CROSS)) | out;
+}
+
 volatile u32 kh1_vita_pad_reads; /* main.c's padlog= */
 void kh1_sceneskip_pad(u8 *data); /* host/port/sceneskip.c: skipscenes=1's START (a pad script's) */
 void kh1_sceneskip_pad_live(u8 *data, int live); /* the player's START: the cutscene pause menu (scenepause=) */
@@ -153,8 +179,11 @@ int PlatPadRead(int socket, u8 *data) {
     sample(stick);
     b = cur | rcam(stick);
     free_cam(stick);
-    if (kh1_vita_swap_ox && (b & (PAD_CIRCLE | PAD_CROSS)) && (b & (PAD_CIRCLE | PAD_CROSS)) != (PAD_CIRCLE | PAD_CROSS))
-        b ^= PAD_CIRCLE | PAD_CROSS; /* swapox=1 (menu.c): cross confirms */
+    {
+        extern int kh1_port_swap_ox; /* host/ovr/hudicons.c: the HUD's circle / cross icons follow (swapicons=) */
+        kh1_port_swap_ox = kh1_vita_swap_ox;
+    }
+    if (kh1_vita_swap_ox) b = swap_ox(b); /* swapox=1 (menu.c): cross confirms */
     if ((kh1_vita_menu_open & 2) && (b & (PAD_L1 | PAD_R1)) == (PAD_L1 | PAD_R1))
         b &= ~PAD_START; /* menuopen=: L + R + START opens the port menu (menu.c's poll), START is not the game's */
     if (kh1_vita_menu_swallow(b)) { /* the mod menu's own presses, until let go */

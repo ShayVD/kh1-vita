@@ -73,6 +73,9 @@ typedef struct {
                        * which the backend puts at v0 of its copy of the vertex ring */
     u8 alias;         /* 2026-11-16 (cmdbuf.h shcopy): BEGIN_SCENE: the target is a copy of a game target (its kind's, but
                        * not the one a lookup by kind finds: kh1_vita_gxm_target, the shots) */
+    u8 sreg;          /* 2026-12-15 (cmdbuf.c shatlas): SET_TEXTURE: 1 + the region of target src it samples (regions dy
+                       * tall, as its BEGIN_SCENE gave), 0 the whole target; BEGIN_SCENE with alias 2: the atlas, dy its
+                       * regions' height, its memory main RAM */
     s16 slot, pslot;  /* TEX_UPLOAD / PAL_*: the slot; SET_TEXTURE: the texture entry (-1 none) and palette slot */
     s16 sx0, sy0, sx1, sy1; /* SET_REGION */
     u16 fbp, fbw;     /* BEGIN_SCENE */

@@ -486,9 +486,50 @@ static void set(KH1GsReg *r, u32 lo, u32 hi) {
     cur = ~0u;
 }
 
+/* 2026-12-14 (docs/gs-worker-retire-plan.md, piece 1a's census; host KH1_HOST_REGPROV=1, off by default, needs
+ * KH1_HOST_GSPROV=1 for the op): for each register, the queue op and the game's sender (w_block's) that wrote it last;
+ * kh1_gs_regprov_note tallies them for every register a native payload's draw state reads, so the builders that
+ * would have to set that state natively are named */
+int kh1_gs_regprov;
+int printf(const char *, ...);
+extern u32 kh1_gsmem_prov_fn;
+extern u32 kh1_dma_prov_who(void) __attribute__((weak));
+static u32 rp_fn[0x64], rp_who[0x64];
+#define RP_N 512
+static struct { u32 reg, fn, who, n; } rp_t[RP_N];
+void kh1_gs_regprov_note(u32 prim) {
+    static const u8 r1[] = { 0x00, 0x18, 0x40, 0x47, 0x4C, 0x4E }, rt[] = { 0x06, 0x08, 0x14, 0x3B }, ra = 0x42;
+    u8 regs[16];
+    u32 n = 0, i, k, ctx = prim >> 9 & 1;
+    for (i = 0; i < sizeof r1; i++) regs[n++] = (u8)(r1[i] + (r1[i] ? ctx : 0));
+    if (prim >> 4 & 1)
+        for (i = 0; i < sizeof rt; i++) regs[n++] = (u8)(rt[i] + (rt[i] != 0x3B ? ctx : 0));
+    if (prim >> 6 & 1) regs[n++] = (u8)(ra + ctx);
+    if (prim >> 5 & 1) regs[n++] = 0x3D;
+    for (i = 0; i < n; i++) {
+        u32 r = regs[i], h = (r * 2654435761u ^ rp_fn[r] * 40503u ^ rp_who[r] * 2246822519u) % RP_N;
+        for (k = 0; k < RP_N; k++, h = (h + 1) % RP_N) {
+            if (!rp_t[h].n) { rp_t[h].reg = r, rp_t[h].fn = rp_fn[r], rp_t[h].who = rp_who[r]; break; }
+            if (rp_t[h].reg == r && rp_t[h].fn == rp_fn[r] && rp_t[h].who == rp_who[r]) break;
+        }
+        if (k < RP_N) rp_t[h].n++;
+    }
+}
+void kh1_gs_regprov_report(void) {
+    u32 i;
+    for (i = 0; i < RP_N; i++)
+        if (rp_t[i].n)
+            printf("kh1-host: regprov: register %02x written by op %08x sender %08x: read by %u native draws\n",
+                   (unsigned)rp_t[i].reg, (unsigned)rp_t[i].fn, (unsigned)rp_t[i].who, (unsigned)rp_t[i].n);
+}
+
 void kh1_gs_write(u32 reg, u32 lo, u32 hi) {
     KH1GsContext *c = &gs.ctx[reg & 1];
     wreg = reg;
+    if (kh1_gs_regprov && reg < 0x64) {
+        rp_fn[reg] = kh1_gsmem_prov_fn;
+        rp_who[reg] = &kh1_dma_prov_who ? kh1_dma_prov_who() : 0;
+    }
     switch (reg) {
     case 0x00: set(&gs.prim, lo & 0x7FF, 0); gs.nvert = 0; nsv = 0; return;
     case 0x01: gs.rgbaq.lo = lo; gs.rgbaq.hi = hi; return;
@@ -1326,7 +1367,12 @@ u32 kh1_gs_np_draw(const u32 *p, u32 n) {
         return 1;
     }
     kh1_gs_giftag(p[1] >> 15 & 1, p[1] >> 16 & 0x7FF);
-    if (form == KH1_NP_SPRITES) {
+    if (form == KH1_NP_FAN) { /* (hudfan: the GIF form's kh1_gs_packed(3) and (5) a vertex, so the same writes) */
+        for (i = 0; i < cnt; i++, e += 4) {
+            kh1_gs_write(0x03, e[0], 0);
+            kh1_gs_write(e[3] ? 0x0D : 0x05, e[1], e[2]);
+        }
+    } else if (form == KH1_NP_SPRITES) {
         u32 l[28];
         for (i = 0; i < cnt; i++, e += 20) {
             const u32 *v0 = e + 4, *v1 = e + 12;

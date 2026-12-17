@@ -117,6 +117,14 @@ void kh1_keys_ppp_log_window(int part) {
             n0[0] = kh1_np_built; n0[1] = kh1_np_built_prims; n0[2] = kh1_np_drawn; n0[3] = kh1_np_drawn_prims;
             n0[4] = kh1_np_gifn; n0[5] = kh1_np_bad; n0[6] = kh1_np_fast; n0[7] = kh1_np_slow;
         }
+        { /* docs/gs-worker-retire-plan.md (hudnat, host/ovr/hudfan.c): the gauges' arcs written as native packets */
+            extern int kh1_hud_nat;
+            extern u32 kh1_hud_nat_arcs, kh1_hud_nat_verts, kh1_hud_nat_kept;
+            static u32 h0[3];
+            vlog("kh1-vita: hudnat=%d: %u gauge arcs written native (%u vertices), %u left in their GIF form\n",
+                 kh1_hud_nat, kh1_hud_nat_arcs - h0[0], kh1_hud_nat_verts - h0[1], kh1_hud_nat_kept - h0[2]);
+            h0[0] = kh1_hud_nat_arcs; h0[1] = kh1_hud_nat_verts; h0[2] = kh1_hud_nat_kept;
+        }
         { /* docs/ppp-natively.md: the PPP draw's time on the game thread (host/port/ppp.c) */
             extern u32 kh1_ppp_draw_us, kh1_ppp_draw_n, kh1_ppp_cap_us;
             static u32 g0[3];
