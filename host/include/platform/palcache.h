@@ -28,9 +28,14 @@ typedef struct {
     u32 frame, use;
     u32 hits, misses, full; /* full: a load with every slot used this frame (returned -1) */
     u32 recent[4];          /* session 147c: the slots the last gets returned or filled, the newest first */
+    u32 first, count;       /* #424 (pipes.c srcop): the slots this cache fills, [first, first + count); 0 and all of
+                             * them after kh1_palcache_init */
 } KH1PalCache;
 
 void kh1_palcache_init(KH1PalCache *c);
+/* #424 (pipes.c srcop): the cache fills only slots [first, first + count) (two caches, two threads, one slot
+ * numbering: the GPU's palettes are by slot).  Call it after kh1_palcache_init, before the first get */
+void kh1_palcache_range(KH1PalCache *c, u32 first, u32 count);
 /* a new frame: slots used before it may be refilled */
 void kh1_palcache_frame(KH1PalCache *c);
 /* the slot holding these n (16 or 256) entries; *fill is 1 when the slot was filled now (upload it).
