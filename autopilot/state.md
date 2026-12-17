@@ -11,46 +11,28 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 440,
-      "branch": "perf/440-b3870-gpu-path-key",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-440",
-      "started_at": "2026-12-17T01:45:34Z",
+      "issue": 439,
+      "branch": "fix/439-host-null-variant-fallback",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-439",
+      "started_at": "2026-12-17T06:25:53Z",
       "last_commit_at": null,
       "files": [
-        "host/port/b3870mesh.c",
-        "host/vita/keys/keys_vu.c",
-        "docs/native-b3870.md"
+        "host/null/main.c"
       ],
-      "agent": "a75a8081a64c959d0"
+      "agent": "a0fe0dad89cc35b0f"
     },
     {
-      "issue": 432,
-      "branch": "perf/432-texture-ops-by-source-key",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-432",
-      "started_at": "2026-12-17T02:05:56Z",
+      "issue": 437,
+      "branch": "perf/437-di-room8-core1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-437",
+      "started_at": "2026-12-17T06:47:03Z",
       "last_commit_at": null,
       "files": [
-        "host/null/pipes.c",
-        "host/null/gsimage.c",
-        "host/port/texcache.c",
-        "host/include/platform/texcache.h",
-        "host/vita/keys/keys_gs.c",
-        "docs/emulation-map.md"
+        "docs/destiny-islands-profile.md",
+        "host/vita/main.c",
+        "host/vita/keys/keys_audio.c"
       ],
-      "agent": "abe0462ce6a8387fd"
-    },
-    {
-      "issue": 411,
-      "branch": "perf/411-natmapc5back-default-on",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-411",
-      "started_at": "2026-12-17T06:08:37Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/keys/keys_natmap.c",
-        "host/port/natmap.c",
-        "docs/decisions.md"
-      ],
-      "agent": "a92ef0e25ffbbd756"
+      "agent": "a108704571d82a9a4"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -754,22 +736,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "hardware_pending": null,
   "job": {
     "kind": "batch",
-    "issue": 106,
+    "issue": 107,
     "step": 1,
     "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-106.log",
-    "started_at": "2026-12-17T04:51:04Z"
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-107.log",
+    "started_at": "2026-12-17T06:45:44Z"
   },
   "batch": {
-    "n": 106,
+    "n": 107,
     "lane": 7,
-    "branch": "batch/106",
-    "base": "7e73d299d8ebd090dd36605d1e02323578226b0e",
+    "branch": "batch/107",
+    "base": "1c2afb7f369cc3dbc599b9920d7fece91c023352",
     "issues": [
-      434
+      432,
+      440,
+      411
     ],
     "merges": [
-      "e3ff2363098a2e2a2e70cfd95533643162eba4d8"
+      "8aed230b538eaf9672321cec0f7d6fdec252658c",
+      "5a0d8050e2458fd2c0509948479f5b67200b1f40",
+      "e284204ddc6df8bc9062ee8107d5c42cc27ec920"
     ],
     "step": "testing"
   },
@@ -841,10 +827,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-105",
-        "commit": "8f7607c8564e510cde53a8ee450159371b6a1a7b"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-106",
+        "commit": "a982531ebe5d71075fc0efa7ad9535e8e7f83ade"
       },
-      "last_good": "8f7607c8564e510cde53a8ee450159371b6a1a7b"
+      "last_good": "a982531ebe5d71075fc0efa7ad9535e8e7f83ade"
     }
   },
   "lanes": [
@@ -1238,3 +1224,12 @@ continue.
 - 2026-12-17T06:14Z vita 7+8: #440 done (b3870key=1 fast four-lane key default: key 17.5%->7.6% of b3870 GPU path in Vita3K room 5; check mode 0 fast misses on 4 routes; mesh builds ~42% are the largest part, half slot fights = #436 B); gating. Unblocks #441 #442 after merge
 - 2026-12-17T06:23Z vita 7+8: #432 gate PASS (tests ok in 250 s); goes into batch 107 with #440 if it passes
 - 2026-12-17T06:25Z vita 7+8: #411 done (natmapc5=2 default; owner_decisions updated; brief-411 had not been written, worker used the issue); gating
+- 2026-12-17T06:26Z vita 7+8: dispatched #439 (host/null variant fallback)
+- 2026-12-17T06:29Z vita 7+8: #440 gate PASS; batch 107 = #432 + #440 (+ #411 if its gate passes) after batch 106
+- 2026-12-17T06:38Z vita 7+8: #411 gate PASS; batch 107 = #432 #440 #411 after batch 106
+- 2026-12-17T06:45Z vita 7+8: batch 106 judged pass (perf flags known noise). Merged a982531e, #434 stays open (owner play log owed), baseline = batch-106
+- 2026-12-17T06:45Z vita 7+8: batch 107 (#432 #440 #411) testing
+- 2026-12-17T06:47Z vita 7+8: dispatched #437 (DI room 8 core 1). #435 waits for batch 107 (texcache.c, emulation-map.md)
+- 2026-12-17T07:22Z vita 7+8: #437 done (room 8 slow windows = waits on GS worker, driven by w_load_gen rebinding; sndmask= opt-in switch; Files widened to keys_audio.c); gating. Filed #448 (w_load_gen rebinding) and #449 (fight's end route)
+- 2026-12-17T07:23Z vita 7+8: dispatched #429 (natvb entry lifetime). #435 still waits for batch 107
+- 2026-12-17T07:27Z vita 7+8: #429 closed, not the cause (natvb never evicts in the failing runs); re-filed as #450 (recq=1 by-reference inputs: natobjfd, natmapop)
