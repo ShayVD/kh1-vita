@@ -733,6 +733,67 @@ Missing (each is already a running total for a watchdog line, so none adds a hot
 
 The IOP and SPU2 stay by design; an `iop.insns` counter is optional (a floor, not a target).
 
+### 3e. GPU time by pass (#434, 2026-12-17)
+
+**Why.** The owner's 0.8.303 play log (`runtime/hw-0.8.303/play-2158/kh1.log`) has two Destiny Islands stretches at
+13-19 pictures/s with every CPU thread under ~40% of its window: the end of the Secret Place event (world 1 room 7,
+`di08_n011.evm` from frame 26,634, slow from ~27,480 to the room change at 27,874) and the end of the storm night's
+last event (room 8, `di09_n021.evm` from 37,474, slow from ~37,820 to Traverse Town at 38,748). In both, `gpu
+waits ... at the frame's start` go from 0 to 1.1-1.7 s a window (one wait a picture, ~45-65 ms each; `framewait=0`:
+every frame submitted with the frame before still drawing), while the 3D pass has 24-70 draws a scene and its
+submission takes 2-25 ms. So the GPU chip takes ~50 ms a picture there. Room 8's play between the two events (frames
+29,063-37,474) holds 27-30 pictures/s: the cost is the events' own drawing, not the room. The off-screen and slot
+capture passes cannot carry it: window 329 (38,085) has them in 6 of its 39 frames and still waits 1,529 ms. Nothing
+in the log names the pass.
+
+**Vita3K cannot reach those frames.** `goto=1,7,18` (the card's day-one save, `di3_scene_vita.txt`'s load) puts Sora
+in the Secret Place's tunnel. No event follows, because `di08_n011` needs the second day's end. `goto=1,8,20` plays
+room 8's arrival event (`di09_n011`, frames 2,858-3,944 in Vita3K) and then starts the Darkside fight. `di09_n021`
+comes only after the fight is won, and no pad script plays it. No card save holds either point. The owner said no
+save-based route (2026-12-16), so the evidence has to come from the next console play log. Vita3K's timings are not
+evidence anyway.
+
+What Vita3K does show (#434's relinked build, `passinfo=1 gputime=1`; runs/issue-434-1/v3k-r7pi and v3k-r8pi):
+every target's colour and every textured draw's texture is in CDRAM there, because the card's load starts from a
+fresh heap. The passes are display 678 x 448 (one full-screen copy), 3D 678 x 384, slot capture 256 x 192 and
+off-screen 256 x 256. The 3D pass has one near full-screen draw a scene that samples a target. The tunnel draws
+~63 draws a 3D scene. The Darkside fight draws ~220 a scene (11,814 a window, 94% blended, half with a discard), and
+on the console it held 27-30 pictures/s. So draw count is not the events' cost: whatever the events add has to show
+in the console's lines.
+
+**The opt-in lines** (both off by default; neither changes what is drawn):
+
+- `gputime=1` (keys_debug.c; a 0.1 ms fence poll on its own thread, so a run with it is a little slower). The `gpu
+  time` line splits the GPU's busy time by target kind from the scene fences vitaGL writes when a scene's fragments
+  are stored. Since #434 each kind also gives its longest scene of the window (seen done alone: a poll that finds
+  several scenes done splits the interval evenly, and those are left out) and that scene's draws: `3D target 1500 ms
+  (52 scenes, the longest 61.3 ms, 24 draws)`.
+- `passinfo=1` (keys_gpu.c, vitagl.c). The `passinfo=1: by pass` line and one line a pass:
+  - the scenes and the target's size, and how many scenes had their colour in main memory rather than CDRAM;
+  - the draws, split as drawn by the GPU's transform, blended, frame reads (the shader reads the target), with a
+    discard (the GPU's hidden-surface removal cannot drop what they cover), sampling a target or its snapshot, and
+    near full-screen (a screen-space box over 90% of the target);
+  - the textured draws by where vitaGL put the texture: CDRAM, main memory, or not known;
+  - the pixels the screen-space draws' boxes cover in a scene (cut to the scissor), all, blended, and textured from
+    main memory.
+
+  Draws by the GPU's transform (the native map, models and effects) have no screen box, so their fill is not counted.
+- Always on: `kh1-vgl: target made in main memory, not CDRAM` (the first 16), when vitaGL's allocator puts a render
+  target's colour in main memory. It falls back there when CDRAM has no free block big enough (`utils/gpu_utils.c`
+  `gpu_alloc_mapped_aligned_for_gpu_inner`). The passinfo header line gives the running count.
+
+**Candidates the lines decide between.** (1) A target, or the snapshot a DATE draw samples, made again in main memory
+by an event's new size while CDRAM is in pieces (largest free block 110-450 KiB by then, #435): every scene drawn into
+it writes main memory. (2) A large texture the event samples placed in main memory. Twice in the run, `bigpool` found
+its 4 MiB block full, and one 4 MiB loose texture failed outright at frame 3,031. (3) A full-screen effect: few draws
+covering the target many times, blended, or with a discard or a frame read. (4) Something outside the port's draws,
+such as the shared depth buffer, which vitaGL grows on its own (`vglBindSharedDepthBuffer`). The first three show in
+`passinfo` and the 3D or display pass's longest scene in `gpu time`. If (1) or (2), the fix is placement (the CDRAM
+allocator or a reserve, #435). If (3), the fix is in the pass: vitagl.c draws it.
+
+**For the owner's next play** through those events, add `passinfo=1` and `gputime=1`. `gpuprobe=` (natra-8,
+keys_debug.c) can then cut a class of draws to measure its cost on the console.
+
 ## 4. The root cause
 
 What keeps the emulation is mostly the **data**, not the code. The models, maps and textures on the disc are in the
