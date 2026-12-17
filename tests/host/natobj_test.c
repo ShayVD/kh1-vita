@@ -694,6 +694,7 @@ static void p12_check(void) {
     m.lit = 1; m.fm = 3; m.g_b0[1] = 1;
     n = no_grp_build(packed, &m, 0, cb, 17, 2, (u32)(unsigned long)raw, 0, 128);
     CHECK(n == 16 && packed[0][0] == (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG) && packed[0][2] == 3 &&
+          !packed[7][0] && !packed[7][1] && packed[7][3] == lights[3][3] &&
           !memcmp(packed[8], raw, 64) && packed[12][1] == raw[20] && packed[14][2] == raw[26],
           "P12 payload includes the bone matrix and transposed light rows");
     CHECK(kh1_vu1_obj_draw(12, packed, n, 1, 1, slots, 0x17000000u), "P12 owed draw takes the native payload");

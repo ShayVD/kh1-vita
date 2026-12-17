@@ -1134,6 +1134,7 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin, int lit)
     pt.cap = 4096;
     m->state = 2;
     m->lit = (u8)lit;
+    m->f = f;
     if (kh1_natobj_part((const u8 *)(unsigned long)e->chain, e->g, &pt) != KH1_NATOBJ_OK) { m->why = 1; return 0; }
     if (e->g & 1) { /* 2026-11-20 (natobj13): a skinned part, P13's */
         KH1NatObjSkMesh sk;
@@ -1504,7 +1505,9 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
         *why = 5;
         return 0;
     }
-    no_cb_f(cb, f);
+    /* The fog marker occupies two components of the alpha row. P12's
+     * nonzero light coefficients need that row to keep only ambient alpha. */
+    if (!m->lit) no_cb_f(cb, f);
     /* 2026-11-24 (Sora's legs in the Guard Armor fight, no P13 there): natobj13=15 builds a skinned part's mesh but sends
      * the part on its chain (the reserve as with 2, nothing drawn or handed over); 16 draws it but leaves the VU's
      * registers as they were (no kh1_vu1_obj_x13) */
@@ -1696,7 +1699,7 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
         no_res_reset();
         if (no_res_full) { s->no[3]++; *why = (int)(3); return 0; }
     }
-    if (m->state && m->lit != lit) {
+    if (m->state && (m->lit != lit || (lit && m->f != f))) {
         if (kh1_natobj_evict) no_ev_kill(m);
         m->state = 0;
     }
