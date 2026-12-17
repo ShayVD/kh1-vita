@@ -101,10 +101,10 @@
  *                             docs/first-district-gpu.md); tilemb=N: the copies' room in MiB (8)
  *       tileage=N             2026-11-16: a regtile / regmap copy no draw bound for N frames is given back to vitaGL
  *                             (default 150; 0 keeps every copy until its room is wanted, as before; docs/cdram-skips.md)
- *       texarena=N            #435 (docs/emulation-map.md "CDRAM in pieces"): the port's textures (cache slots, the
- *                             consumer's, tile copies, loose textures) in an arena of N MiB taken from vitaGL's CDRAM
- *                             heap in one piece, a buddy allocator (small blocks from the bottom, 256 KiB and up from
- *                             the top); default 16 (a power of two, 32 at most); 0: in vitaGL's heap, as before
+ *       texarena=N            #435 (docs/emulation-map.md "CDRAM in pieces"): the port's textures up to 256 KiB (cache
+ *                             slots, the consumer's, tile copies, loose textures) in chunks of 1 MiB taken from vitaGL's
+ *                             CDRAM heap as they are wanted (a buddy allocator each; an empty chunk given back), N MiB
+ *                             of chunks at most; default 16 (32 at most); 0: in vitaGL's heap, as before
  *       cdramprof=1           #435 (a diagnostic, 0 the default): at each room change, 300 frames into a room and at a
  *                             failed creation, CDRAM's used blocks by owner, the largest free block if each owner's
  *                             were free, the free blocks by size, and the port's creations by size and lifetime

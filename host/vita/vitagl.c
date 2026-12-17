@@ -972,8 +972,7 @@ static int heap_walk(int t, HeapStat *s, u32 need) {
 }
 static void cdram_prof(const char *why);
 extern u32 kh1_vita_texarena;
-static u32 ta_largest_kib(void);
-extern volatile u32 kh1_vita_ta_used;
+extern volatile u32 kh1_vita_ta_used, kh1_vita_ta_nchunks;
 static void heap_log(const char *why) {
     HeapStat v, r;
     int ov, orr;
@@ -986,10 +985,10 @@ static void heap_log(const char *why) {
     orr = heap_walk(VGL_MEM_RAM, &r, 0);
     kh1_vita_log("kh1-vgl: heapinfo (%s, frame %u): CDRAM %s%u KiB free in %u blocks, the largest %u KiB (%u KiB with "
                  "the port's idle copies next to it), %u blocks used; main %s%u KiB free in %u blocks, the largest %u "
-                 "KiB, %u blocks used; texarena=%u: %u KiB used, the largest free block %u KiB\n",
+                 "KiB, %u blocks used; texarena=%u: %u KiB used in %u chunks of 1 MiB\n",
                  why, gxm_frame_no, ov ? "" : "not walked: ", v.free >> 10, v.nfree, v.largest >> 10, v.room >> 10,
                  v.nused, orr ? "" : "not walked: ", r.free >> 10, r.nfree, r.largest >> 10, r.nused, kh1_vita_texarena,
-                 kh1_vita_ta_used >> 10, ta_largest_kib());
+                 kh1_vita_ta_used >> 10, kh1_vita_ta_nchunks);
 }
 /* #302 (bigroom, compile-time default 1; 0 as before): before a large texture (BIG_MIN and up) is made, when no free
  * block of either heap holds it but a run of free blocks and the port's idle copies (big_rel) in CDRAM does, the
@@ -1123,149 +1122,166 @@ static void bigpool_free(const void *p) {
             return;
         }
 }
-/* #435 (texarena=N, default 16; 0 as before; docs/emulation-map.md "CDRAM in pieces"): the port's textures (the cache's
- * slots, the consumer's, the tile copies and the loose textures) placed in an arena of N MiB of its own, taken from
- * vitaGL's CDRAM heap in one piece at the first texture and kept.  vitaGL's heap is first fit over a free list that
- * puts each freed block at its head, so a small texture made after a large one was freed is cut from that large
- * block: over a session the cache's long-lived small blocks sit spread through every hole, and the 0.8.303 play log's
- * 4 MiB loose textures failed with 4-9 MiB free, the largest block 110-450 KiB in 450-700 blocks.  The arena is a
- * buddy allocator (blocks of 2^k bytes, 256 bytes up; the port's textures are powers of two): a block under TA_TOP
- * from the lowest address, a larger one from the highest, so the small ones pack at the bottom and the large ones
- * find whole aligned blocks at the top.  A freed block is reused only when the scene the port was recording at the
- * free is done (the draws before it may still sample it; vitaGL's own frees wait for the frames likewise).  A texture
- * the arena cannot hold goes to vitaGL's heap as before (counted, "went to vitaGL's heap").  The targets and vitaGL's
- * own blocks stay in vitaGL's heap, which then holds few and large blocks.  N is rounded down to a power of two, 32
- * at most */
+/* #435 (texarena=N, default 16; 0 as before; docs/emulation-map.md "CDRAM in pieces"): the port's small textures (up to
+ * TA_SMALL: cache slots, the consumer's, tile copies, loose textures) placed in chunks of 1 MiB taken from vitaGL's CDRAM
+ * heap as they are wanted, N MiB of chunks at most.  vitaGL's heap is first fit over a free list that puts each freed
+ * block at its head, so a small texture made after a large block was freed is cut from that block: over a session the
+ * cache's long-lived small blocks sit spread through every hole (Vita3K's di route: 433 free blocks, 420 of them under
+ * 4 KiB), and the 0.8.303 play log's 4 MiB loose textures failed with 4-9 MiB free, the largest block 110-450 KiB.  A
+ * chunk is a buddy allocator (blocks of 2^k bytes from 256; the port's textures are powers of two), the smallest free
+ * block that holds the texture taken, in the earliest chunk.  A freed block is reused only when the scene recorded at
+ * the free is done (the draws before it may still sample it; vitaGL's own frees wait for the frames likewise), and a
+ * chunk left empty goes back to vitaGL (one empty chunk kept).  Larger textures, a texture no chunk holds when no chunk
+ * can be made, the targets and vitaGL's own blocks stay in vitaGL's heap, which then holds few and large blocks.  A
+ * fixed arena of 16 MiB taken at the start (this change's first form) left vitaGL's heap 1.3 MiB free at the route's
+ * room change while the arena held 4.8 MiB: what the port's textures need changes by room */
 u32 kh1_vita_texarena = 16;
-u32 kh1_vita_ta_made, kh1_vita_ta_kib, kh1_vita_ta_over, kh1_vita_ta_over_kib, kh1_vita_ta_peak, kh1_vita_ta_waits;
-volatile u32 kh1_vita_ta_used;
+u32 kh1_vita_ta_made, kh1_vita_ta_kib, kh1_vita_ta_over, kh1_vita_ta_over_kib, kh1_vita_ta_peak, kh1_vita_ta_waits,
+    kh1_vita_ta_chunks_made, kh1_vita_ta_chunks_freed;
+volatile u32 kh1_vita_ta_used, kh1_vita_ta_nchunks;
 #define TA_LO 8                /* the smallest block: 256 bytes */
-#define TA_ORD 26              /* orders up to 25: 32 MiB */
-#define TA_TOP (256u << 10)    /* blocks from here up come from the top */
+#define TA_HI 20               /* a chunk: 1 MiB */
+#define TA_SMALL (256u << 10)  /* the largest texture placed in a chunk */
+#define TA_CHUNKS 32
 #define TA_PEND 1024
-static u8 *ta_mem;
-static u32 ta_size, ta_hi, ta_tried;
-static u32 *ta_bits[TA_ORD];        /* the free blocks of each order, a bit a block */
-static volatile u32 ta_nfree[TA_ORD];
-static u8 *ta_ord;                  /* the order of the block in use at each 256-byte leaf, else 0 */
+static const u16 ta_woff[TA_HI + 1 - TA_LO] = {0, 128, 192, 224, 240, 248, 252, 254, 255, 256, 257, 258, 259};
+#define TA_WORDS 260
+typedef struct {
+    u8 *mem;                        /* 0: no chunk */
+    u32 bits[TA_WORDS];             /* the free blocks of each order (ta_woff), a bit a block */
+    u16 nfree[TA_HI + 1 - TA_LO];
+    u8 ord[1u << (TA_HI - TA_LO)];  /* the order of the block in use at each 256-byte leaf, else 0 */
+    u32 used;
+} TaChunk;
+static TaChunk ta_c[TA_CHUNKS];
 static struct {
-    u32 off, scene;
+    const u8 *p;
+    u32 scene;
 } ta_pend[TA_PEND];
 static u32 ta_pend_head, ta_pend_n;
 static u32 ta_safe; /* (the frame before last's last scene, waited for at this frame's start: done) */
-static int ta_owns(const void *p) {
-    return ta_mem && (const u8 *)p >= ta_mem && (const u8 *)p < ta_mem + ta_size;
+static TaChunk *ta_chunk_of(const void *p) {
+    u32 i;
+    for (i = 0; i < TA_CHUNKS; i++)
+        if (ta_c[i].mem && (const u8 *)p >= ta_c[i].mem && (const u8 *)p < ta_c[i].mem + (1u << TA_HI))
+            return &ta_c[i];
+    return 0;
 }
-static void ta_set(u32 k, u32 i) {
-    ta_bits[k][i >> 5] |= 1u << (i & 31);
-    ta_nfree[k]++;
+static int ta_owns(const void *p) { return kh1_vita_ta_nchunks && ta_chunk_of(p) != 0; }
+static void ta_set(TaChunk *c, u32 k, u32 i) {
+    c->bits[ta_woff[k - TA_LO] + (i >> 5)] |= 1u << (i & 31);
+    c->nfree[k - TA_LO]++;
 }
-static void ta_clr(u32 k, u32 i) {
-    ta_bits[k][i >> 5] &= ~(1u << (i & 31));
-    ta_nfree[k]--;
+static void ta_clr(TaChunk *c, u32 k, u32 i) {
+    c->bits[ta_woff[k - TA_LO] + (i >> 5)] &= ~(1u << (i & 31));
+    c->nfree[k - TA_LO]--;
 }
-static int ta_isfree(u32 k, u32 i) { return ta_bits[k][i >> 5] >> (i & 31) & 1; }
-static void ta_make(void) {
-    u32 mb = kh1_vita_texarena > 32 ? 32 : kh1_vita_texarena, k = 0, size;
-    void *p;
-    ta_tried = 1;
-    while ((2u << k) <= mb)
-        k++;
-    size = (1u << k) << 20;
-    p = vglForceAllocAligned(4096, size, GL_TRUE);
-    if (!p || pi_main(p)) {
-        if (p)
-            vglFree(p);
-        kh1_vita_log("kh1-vgl: texarena=%u: no block of %u MiB of CDRAM in vitaGL's heap; the textures go there as "
-                     "before\n", kh1_vita_texarena, size >> 20);
-        return;
-    }
-    ta_ord = (u8 *)calloc(size >> TA_LO, 1);
-    for (ta_hi = TA_LO; ta_hi < TA_ORD && (1u << ta_hi) <= size; ta_hi++) {
-        u32 n = size >> ta_hi;
-        ta_bits[ta_hi] = (u32 *)calloc((n + 31) >> 5, 4);
-        if (!ta_bits[ta_hi])
-            ta_ord = 0;
-    }
-    ta_hi--;
-    if (!ta_ord) {
-        kh1_vita_log("kh1-vgl: texarena=%u: no main memory for the arena's tables\n", kh1_vita_texarena);
-        vglFree(p);
-        return;
-    }
-    ta_mem = (u8 *)p;
-    ta_size = size;
-    ta_set(ta_hi, 0);
-    kh1_vita_log("kh1-vgl: texarena=%u: the port's textures in a %u MiB block of vitaGL's CDRAM, frame %u\n",
-                 kh1_vita_texarena, size >> 20, gxm_frame_no);
-}
-/* a free block of order k (the lowest, or with top the highest), or -1 */
-static int ta_find(u32 k, int top) {
-    u32 w = ((ta_size >> k) + 31) >> 5, i, b;
-    if (!ta_nfree[k])
+static int ta_isfree(const TaChunk *c, u32 k, u32 i) { return c->bits[ta_woff[k - TA_LO] + (i >> 5)] >> (i & 31) & 1; }
+/* the lowest free block of order k in the chunk, or -1 */
+static int ta_find(const TaChunk *c, u32 k) {
+    u32 w = (((1u << TA_HI) >> k) + 31) >> 5, i, b;
+    if (!c->nfree[k - TA_LO])
         return -1;
-    if (!top) {
-        for (i = 0; i < w; i++)
-            if ((b = ta_bits[k][i]) != 0)
-                return (int)(i * 32 + (u32)__builtin_ctz(b));
-    } else
-        for (i = w; i-- > 0;)
-            if ((b = ta_bits[k][i]) != 0)
-                return (int)(i * 32 + 31 - (u32)__builtin_clz(b));
+    for (i = 0; i < w; i++)
+        if ((b = c->bits[ta_woff[k - TA_LO] + i]) != 0)
+            return (int)(i * 32 + (u32)__builtin_ctz(b));
     return -1;
 }
-static void ta_release(u32 off) {
-    u32 k = ta_ord[off >> TA_LO], i;
+static TaChunk *ta_chunk_new(void) {
+    u32 i;
+    void *p;
+    for (i = 0; i < TA_CHUNKS && ta_c[i].mem; i++)
+        ;
+    if (i == TA_CHUNKS || (kh1_vita_ta_nchunks + 1) << TA_HI > (kh1_vita_texarena << 20))
+        return 0;
+    p = vglForceAllocAligned(256, 1u << TA_HI, GL_TRUE);
+    if (!p || pi_main(p)) { /* (no CDRAM block of 1 MiB: the textures go to vitaGL's heap, as before) */
+        if (p)
+            vglFree(p);
+        return 0;
+    }
+    memset(&ta_c[i], 0, sizeof ta_c[i]);
+    ta_c[i].mem = (u8 *)p;
+    ta_set(&ta_c[i], TA_HI, 0);
+    kh1_vita_ta_nchunks++;
+    kh1_vita_ta_chunks_made++;
+    if (kh1_vita_ta_chunks_made == 1)
+        kh1_vita_log("kh1-vgl: texarena=%u: the port's textures up to %u KiB in chunks of %u KiB of vitaGL's CDRAM, "
+                     "frame %u\n", kh1_vita_texarena, TA_SMALL >> 10, (1u << TA_HI) >> 10, gxm_frame_no);
+    return &ta_c[i];
+}
+static void ta_release(const u8 *p) {
+    TaChunk *c = ta_chunk_of(p), *e;
+    u32 off, k, i, n = 0;
+    if (!c)
+        return;
+    off = (u32)(p - c->mem);
+    k = c->ord[off >> TA_LO];
     if (!k)
         return;
-    ta_ord[off >> TA_LO] = 0;
+    c->ord[off >> TA_LO] = 0;
+    c->used -= 1u << k;
     kh1_vita_ta_used -= 1u << k;
-    for (i = off >> k; k < ta_hi && ta_isfree(k, i ^ 1); i >>= 1, k++)
-        ta_clr(k, i ^ 1);
-    ta_set(k, i);
+    for (i = off >> k; k < TA_HI && ta_isfree(c, k, i ^ 1); i >>= 1, k++)
+        ta_clr(c, k, i ^ 1);
+    ta_set(c, k, i);
+    if (c->used)
+        return;
+    for (i = 0; i < TA_CHUNKS; i++) /* (an empty chunk: back to vitaGL when another is empty too) */
+        if (ta_c[i].mem && !ta_c[i].used && &ta_c[i] != c)
+            n++;
+    if (!n)
+        return;
+    e = c;
+    vglFree(e->mem); /* (its blocks' scenes are done: nothing samples it) */
+    e->mem = 0;
+    kh1_vita_ta_nchunks--;
+    kh1_vita_ta_chunks_freed++;
 }
 static void ta_reclaim(void) {
     while (ta_pend_n && ((int)(ta_safe - ta_pend[ta_pend_head].scene) >= 0 || scene_done(ta_pend[ta_pend_head].scene))) {
-        ta_release(ta_pend[ta_pend_head].off);
+        ta_release(ta_pend[ta_pend_head].p);
         ta_pend_head = (ta_pend_head + 1) % TA_PEND;
         ta_pend_n--;
     }
 }
 static void *ta_alloc(u32 bytes) {
-    u32 k = TA_LO, j;
-    int i = -1, top = bytes >= TA_TOP;
-    if (!kh1_vita_texarena || !bytes)
-        return 0;
-    if (!ta_tried)
-        ta_make();
-    if (!ta_mem)
+    u32 k = TA_LO, j, n;
+    int i = -1;
+    TaChunk *c = 0;
+    if (!kh1_vita_texarena || !bytes || bytes > TA_SMALL)
         return 0;
     ta_reclaim();
-    while (k < 31 && (1u << k) < bytes)
+    while ((1u << k) < bytes)
         k++;
-    for (j = k; j <= ta_hi && (i = ta_find(j, top)) < 0; j++)
-        ;
-    if (k > ta_hi || i < 0) {
+    for (j = k; j <= TA_HI && i < 0; j++) /* (the smallest free block that holds it, in the earliest chunk) */
+        for (n = 0; n < TA_CHUNKS && i < 0; n++)
+            if (ta_c[n].mem && (i = ta_find(&ta_c[n], j)) >= 0)
+                c = &ta_c[n];
+    if (i >= 0)
+        j--;
+    else if ((c = ta_chunk_new()) != 0) {
+        j = TA_HI;
+        i = 0;
+    } else {
         kh1_vita_ta_over++;
         kh1_vita_ta_over_kib += (bytes + 1023) >> 10;
         return 0;
     }
-    ta_clr(j, (u32)i);
-    while (j > k) { /* (split: the half on the policy's side kept, the other freed) */
+    ta_clr(c, j, (u32)i);
+    while (j > k) { /* (split: the lower half kept, the upper freed) */
         j--;
         i *= 2;
-        if (top)
-            ta_set(j, (u32)i++);
-        else
-            ta_set(j, (u32)i + 1);
+        ta_set(c, j, (u32)i + 1);
     }
-    ta_ord[((u32)i << k) >> TA_LO] = (u8)k;
+    c->ord[((u32)i << k) >> TA_LO] = (u8)k;
+    c->used += 1u << k;
     kh1_vita_ta_used += 1u << k;
     if (kh1_vita_ta_used >> 10 > kh1_vita_ta_peak)
         kh1_vita_ta_peak = kh1_vita_ta_used >> 10;
     kh1_vita_ta_made++;
     kh1_vita_ta_kib += (bytes + 1023) >> 10;
-    return ta_mem + ((u32)i << k);
+    return c->mem + ((u32)i << k);
 }
 static void ta_free(const void *p) {
     if (ta_pend_n == TA_PEND) {
@@ -1278,17 +1294,9 @@ static void ta_free(const void *p) {
     }
     if (ta_pend_n == TA_PEND)
         return; /* (not reached: the wait made the oldest done; else the block stays used) */
-    ta_pend[(ta_pend_head + ta_pend_n) % TA_PEND].off = (u32)((const u8 *)p - ta_mem);
+    ta_pend[(ta_pend_head + ta_pend_n) % TA_PEND].p = (const u8 *)p;
     ta_pend[(ta_pend_head + ta_pend_n) % TA_PEND].scene = scene_no;
     ta_pend_n++;
-}
-/* the arena's largest free block in KiB (0 off) */
-static u32 ta_largest_kib(void) {
-    u32 k;
-    for (k = ta_hi; ta_mem && k >= TA_LO; k--)
-        if (ta_nfree[k])
-            return (1u << k) >> 10;
-    return 0;
 }
 /* #435 (always counted): the port's textures and tile copies vitaGL placed in main memory (its CDRAM had no block for
  * them), for the watchdog's GPU memory line, by window and now */
@@ -1364,6 +1372,9 @@ static void cp_free(const void *p) {
 static int ck_of(uintptr_t u) {
     const void *p = (const void *)u;
     u32 i;
+    for (i = 0; i < TA_CHUNKS; i++) /* (first: a chunk's first texture has the chunk's address) */
+        if ((const void *)ta_c[i].mem == p)
+            return CK_ARENA;
     for (i = 0; i < KH1_TEXCACHE_SLOTS; i++)
         if (tex[i].mem == p)
             return tex_kind(&tex[i]);
@@ -1388,8 +1399,6 @@ static int ck_of(uintptr_t u) {
     for (i = 0; i < 4; i++)
         if (heap_extra[i] == p)
             return CK_PORT;
-    if (ta_mem && (const void *)ta_mem == p)
-        return CK_ARENA;
     return CK_VGL;
 }
 #define CP_BLK 4096
@@ -1443,9 +1452,9 @@ static void cdram_prof(const char *why) {
                       big[k] >> 10);
     kh1_vita_log("kh1-vgl: cdramprof (%s, frame %u): CDRAM's used blocks by owner (count, KiB; the largest free block if "
                  "the owner's were free): %s; the largest free %u KiB; free blocks under 4 KiB %u, 4-64 %u, 64-256 %u, "
-                 "256 KiB-1 MiB %u, 1-4 MiB %u, more %u; texarena: %u KiB used, the largest free %u KiB, %u frees "
-                 "pending\n", why, gxm_frame_no, b, fr >> 10, fsz[0], fsz[1], fsz[2], fsz[3], fsz[4], fsz[5],
-                 kh1_vita_ta_used >> 10, ta_largest_kib(), ta_pend_n);
+                 "256 KiB-1 MiB %u, 1-4 MiB %u, more %u; texarena: %u KiB used in %u chunks, %u frees pending\n", why,
+                 gxm_frame_no, b, fr >> 10, fsz[0], fsz[1], fsz[2], fsz[3], fsz[4], fsz[5], kh1_vita_ta_used >> 10,
+                 kh1_vita_ta_nchunks, ta_pend_n);
     for (k = 0; k < CK_N; k++)
         if (cp_made[k])
             kh1_vita_log("kh1-vgl: cdramprof: %s: %u made (%u KiB), by size up to 1/4/16/64/256 KiB/1/4 MiB/more "
@@ -1582,12 +1591,12 @@ void kh1_vita_gxm_meminfo(void) {
                  kh1_vita_tile_aged_kib, gs >> 10, gn, kh1_vita_gpufail, kh1_vita_gpufail_kib, wf, wm, wmk, mn, mk >> 10,
                  kh1_vita_gpushed, kh1_vita_gpushed_n, kh1_vita_gpushed_kib, kh1_vita_vglunsafe);
     if (kh1_vita_texarena) /* #435 */
-        kh1_vita_log("kh1-vita: texarena=%u: %u KiB of %u used (the most %u KiB), the largest free block %u KiB, %u "
-                     "frees waiting for their scene; %u textures made in it (%u KiB), %u went to vitaGL's heap (%u "
-                     "KiB; %u this window), %u waits for a full list of frees\n",
-                     kh1_vita_texarena, kh1_vita_ta_used >> 10, ta_size >> 10, kh1_vita_ta_peak, ta_largest_kib(),
-                     ta_pend_n, kh1_vita_ta_made, kh1_vita_ta_kib, kh1_vita_ta_over, kh1_vita_ta_over_kib, wo,
-                     kh1_vita_ta_waits);
+        kh1_vita_log("kh1-vita: texarena=%u: %u KiB used in %u chunks of 1 MiB (the most %u KiB; %u chunks made, %u "
+                     "given back), %u frees waiting for their scene; %u textures made in them (%u KiB), %u went to "
+                     "vitaGL's heap with no chunk to hold them (%u KiB; %u this window), %u waits for a full list of "
+                     "frees\n", kh1_vita_texarena, kh1_vita_ta_used >> 10, kh1_vita_ta_nchunks, kh1_vita_ta_peak,
+                     kh1_vita_ta_chunks_made, kh1_vita_ta_chunks_freed, ta_pend_n, kh1_vita_ta_made, kh1_vita_ta_kib,
+                     kh1_vita_ta_over, kh1_vita_ta_over_kib, wo, kh1_vita_ta_waits);
     b[0] = 0;
     for (i = 0; i < TM_N; i++)
         if (kh1_vita_texmiss[i])
