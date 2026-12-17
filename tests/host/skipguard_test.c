@@ -9,7 +9,12 @@
  *     (func_0024d490) START skips again;
  *   - a skip run whose VMs do not move is lifted after about 120 frames (118-122, skipstall='s default; 300 with
  *     skipstall=300); one whose VM moves every frame is not lifted in 1,000; with skipguard=0 a still one is not lifted
- *     in 1,000.
+ *     in 1,000;
+ *   - issue 457 (Traverse Town's first event, Vita3K): a skip run that stands still while a voice clip plays (a stream
+ *     of kind 1 in the sound driver's status block) waits for the clip, not the player.  With skipvoice='s default
+ *     (1200) it is not lifted while the clip plays (the TT case: still 220 frames, then the script moves on), a still one
+ *     is lifted about 120 frames after its clip has ended, an object's sound (kind 0) holds nothing, and a clip that
+ *     never ends holds it for 1200 frames at most; with skipvoice=0 it is lifted after 120 frames, as before.
  * Built (tests/port_selftest.sh): gcc -std=gnu89 -O1 -w -DKH1_HOST -Iinclude -Ihost/include
  * tests/host/skipguard_test.c host/port/sceneskip.c. */
 #include <stdio.h>
@@ -27,6 +32,7 @@ VmOpFn D_0037A198[33] = {[24] = func_001dcad0};
 s32 D_0037A378, D_002BBDE0, D_002C130C, D_004D9330, D_004D9340, D_0039A570, D_003A7980, D_003B4D90, D_003C21A0;
 volatile s32 D_002C1308;
 u8 D_00389C90[0x4000], D_00629E70[0x400];
+u8 D_0063D640[0x2100]; /* the sound driver's status block: streams at +0x1800 (kind +0, used +4), 0x48 bytes each */
 VmRec D_0038D170[2], D_0039A580[1], D_003A7990[1], D_003B4DA0[1];
 static int resets;
 void func_001caae0(void) { resets++; }
@@ -37,7 +43,7 @@ int kh1_movie_skippable(void) { return 0; } /* the cutscene pause menu (2026-12-
 static s32 name_closed = 1;
 s32 func_0024d490(void) { return name_closed; }
 unsigned int kh1_host_cd_reads; /* the ports' main.c */
-extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall;
+extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall, kh1_skip_voice;
 void kh1_sceneskip_pad(u8 *data);
 
 static int fails, checks;
@@ -73,6 +79,31 @@ static void event(void) {
 static void skip(void) {
     pad(1);
     pad(0);
+}
+
+/* stream 1 of the sound driver: a voice clip (kind 1), an object's sound (kind 0), or none */
+static void stream(int used, int kind) {
+    u8 *p = D_0063D640 + 0x1800 + 0x48;
+    p[0] = (u8)kind;
+    p[4] = (u8)used;
+}
+
+/* a skip run, still from its start, with a stream playing for the first `play` frames (-1: for ever); the frame
+ * it is lifted at (-1: not in `n`); `move_at` > 0: the VM moves on at that frame and every frame after */
+static int voiced_run(int play, int kind, int n, int move_at) {
+    int i, at = -1;
+    event();
+    skip();
+    D_0038D170[0].pc = 0;
+    for (i = 1; i <= n && at < 0; i++) {
+        stream(play < 0 || i <= play, kind);
+        if (move_at > 0 && i >= move_at) D_0038D170[0].pc = (i & 31) + 1;
+        pad(0);
+        if (!(D_0037A378 & 1)) at = i;
+    }
+    stream(0, 0);
+    D_0038D170[0].pc = 0;
+    return at;
 }
 
 int main(void) {
@@ -155,6 +186,27 @@ int main(void) {
     skip();
     for (i = 1; i <= 1000; i++) pad(0);
     check((D_0037A378 & 1) != 0, "skipguard=0: a still skip run is not lifted");
+
+    /* issue 457: a voice clip playing in a still skip run */
+    kh1_skip_guard = 1;
+    check(kh1_skip_voice == 1200, "skipvoice 1200 by default");
+    i = voiced_run(300, 1, 1000, 221);
+    snprintf(what, sizeof what, "TT: still 220 frames while a clip plays, then the script moves: not lifted (at %d)", i);
+    check(i < 0, what);
+    i = voiced_run(300, 1, 1000, 0);
+    snprintf(what, sizeof what, "a still skip run lifted about 120 frames after its clip ends at 300 (at %d)", i);
+    check(i >= 418 && i <= 422, what);
+    i = voiced_run(300, 0, 1000, 0);
+    snprintf(what, sizeof what, "an object's sound (kind 0) holds nothing: lifted after about 120 (at %d)", i);
+    check(i >= 118 && i <= 122, what);
+    i = voiced_run(-1, 1, 2000, 0);
+    snprintf(what, sizeof what, "a clip that never ends holds it 1200 frames at most: lifted at about 1320 (at %d)", i);
+    check(i >= 1318 && i <= 1322, what);
+    kh1_skip_voice = 0;
+    i = voiced_run(300, 1, 1000, 221);
+    snprintf(what, sizeof what, "skipvoice=0: the TT case lifted after about 120 frames, as before (at %d)", i);
+    check(i >= 118 && i <= 122, what);
+    kh1_skip_voice = 1200;
 
     printf("skipguard_test: %d of %d checks passed\n", checks - fails, checks);
     return fails != 0;
