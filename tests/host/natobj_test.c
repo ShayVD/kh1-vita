@@ -634,7 +634,7 @@ static void model_file(const char *path) {
 }
 
 static void p12_draw(const u32 *q, u32 nqw) {
-    CHECK(nqw == 16 && q[0] == (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG), "P12 GS hand-over");
+    CHECK(nqw == 18 && q[1] == 2 && q[0] == (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG), "P12 GS hand-over");
 }
 
 static void p12_check(void) {
@@ -644,13 +644,15 @@ static void p12_check(void) {
         { 0, 0x40800000, 0, 0 },
         { 0x40A00000, 0, 0, 0x41000000 },
     };
-    u32 rec[20][4] = { { 0 } }, live[4][4], cb[4][4], raw[28], packed[16][4];
+    u32 rec[31][4] = { { 0 } }, live[4][4], cb[4][4], raw[28], packed[18][4];
     KH1NatObjPacket pkt = { 0 };
     KH1NatObjPart pt = { 0 };
     KH1NatObjPlan plan = { 0 };
     KH1NatObjMesh mesh = { 0 };
-    KH1GpuVertLit verts[3];
-    u16 indices[9], nmat;
+    KH1GpuVertLit verts[6];
+    u16 strip_storage[KH1_NATOBJ_GROUPS + 1 + 4];
+    KH1NatObjLitStrips *strips = (KH1NatObjLitStrips *)(void *)strip_storage;
+    u16 indices[18], nmat;
     s16 bone;
     NoMesh m = { 0 };
     u32 i, n;
@@ -661,20 +663,21 @@ static void p12_check(void) {
     rec[8][2] = 3;
     rec[9][0] = 3;
     rec[9][1] = 1u << 14; /* PRE */
-    rec[19][0] = NO_END;
     for (i = 0; i < 3; i++) {
         rec[10 + i * 3][i] = 0x3F800000;
         rec[11 + i * 3][3] = 0x3F800000;
     }
-    pkt.rec = rec[0]; pkt.nq = 20;
-    pt.pk = &pkt; pt.n = pt.cap = 1;
+    memcpy(rec[19], rec[8], 11 * sizeof rec[0]);
+    rec[30][0] = NO_END;
+    pkt.rec = rec[0]; pkt.nq = 31;
+    pt.pk = &pkt; pt.n = pt.cap = 1; pt.op1 = 2;
     plan.bone = &bone; plan.nmat = &nmat; plan.cap = 1;
-    mesh.v = (KH1GpuVert *)(void *)verts; mesh.vcap = 3;
-    mesh.ix = indices; mesh.icap = 9;
-    mesh.form = 2; mesh.lin = KH1_NAT_LIN;
+    mesh.v = (KH1GpuVert *)(void *)verts; mesh.vcap = 6;
+    mesh.ix = indices; mesh.icap = 18;
+    mesh.form = 2; mesh.lin = KH1_NAT_LIN; mesh.lit_strips = strips;
     CHECK(kh1_natobj_plan(&pt, &plan) == KH1_NATOBJ_PLAN_OK, "P12 rigid matrix plan");
     CHECK(kh1_natobj_mesh(&pt, &plan, 0, 0, &mesh) == KH1_NATOBJ_MESH_OK, "P12 rigid mesh");
-    CHECK(mesh.ni == 3 && mesh.nb == 1 && verts[0].pad[0] == (1 | KH1_NAT_LIN) &&
+    CHECK(mesh.ni == 6 && mesh.nb == 1 && verts[0].pad[0] == (1 | KH1_NAT_LIN) &&
           verts[0].nx == 1.0f && verts[1].ny == 1.0f && verts[2].nz == 1.0f, "P12 mesh normals and matrix index");
 
     kh1_natobj = 2;
@@ -691,13 +694,15 @@ static void p12_check(void) {
           "P12 transposes the captured header's colours and ambient");
 
     for (i = 0; i < 28; i++) raw[i] = i + 1;
-    m.lit = 1; m.fm = 3; m.g_b0[1] = 1;
+    m.lit = 1; m.fm = 3; m.g_b0[1] = 1; m.lit_strips = strips;
     n = no_grp_build(packed, &m, 0, cb, 17, 2, (u32)(unsigned long)raw, 0, 128);
-    CHECK(n == 16 && packed[0][0] == (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG) && packed[0][2] == 3 &&
-          !packed[7][0] && !packed[7][1] && packed[7][3] == lights[3][3] &&
-          !memcmp(packed[8], raw, 64) && packed[12][1] == raw[20] && packed[14][2] == raw[26],
+    CHECK(n == 18 && packed[0][1] == 2 && packed[0][0] == (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG) && packed[0][2] == 3 &&
+          packed[2][2] == 3 && packed[3][2] == 3 && packed[4][2] == 3 && packed[5][2] == 3 &&
+          packed[5][1] - packed[3][1] == 3 * sizeof(u16) &&
+          !packed[9][0] && !packed[9][1] && packed[9][3] == lights[3][3] &&
+          !memcmp(packed[10], raw, 64) && packed[14][1] == raw[20] && packed[16][2] == raw[26],
           "P12 payload includes the bone matrix and transposed light rows");
-    CHECK(kh1_vu1_obj_draw(12, packed, n, 1, 1, slots, 0x17000000u), "P12 owed draw takes the native payload");
+    CHECK(kh1_vu1_obj_draw(12, packed, n, 2, 1, slots, 0x17000000u), "P12 owed draw takes the native payload");
     memset(vf[5], 0, 112);
     kh1_vu1_b_paid();
     CHECK(!memcmp(vf[5], raw, 112) && tpc == 7, "P12 restores the matrix and light rows for the next chain");

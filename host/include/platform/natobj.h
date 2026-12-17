@@ -82,6 +82,11 @@ int kh1_natobj_plan(const KH1NatObjPart *pt, KH1NatObjPlan *o);
  * and the vertex, none ending at or within two of an ADC vertex) as 16-bit indices from the part's first vertex */
 #include "platform/vertex.h"
 #define KH1_NATOBJ_GROUPS 4
+#define KH1_NATOBJ_LIT_STRIPS 512
+typedef struct {
+    u16 group[KH1_NATOBJ_GROUPS + 1]; /* strip ranges for each matrix group */
+    u16 counts[][2]; /* input vertices and output indices for each strip */
+} KH1NatObjLitStrips;
 enum { KH1_NATOBJ_MESH_OK, KH1_NATOBJ_MESH_BONES, KH1_NATOBJ_MESH_ROOM, KH1_NATOBJ_MESH_BUILD, KH1_NATOBJ_MESH_PRIM };
 typedef struct {
     KH1GpuVert *v; /* the caller's arrays and capacities (form 1: v is KH1GpuVertLit's, vcap of them) */
@@ -104,6 +109,7 @@ typedef struct {
                    * bone's matrix and its light rows after it), the normal 0, so the vertex shader's colour is the colour
                    * block's ambient row: the header's colour a uniform of the draw, one mesh for every colour */
     u32 lin;      /* or'd into each vertex's matrix index (KH1_NAT_LIN for P11 / P15: z not clamped, the GPU clips) */
+    KH1NatObjLitStrips *lit_strips; /* form 2, storage for pt->op1 strips */
 } KH1NatObjMesh;
 int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, u32 f, KH1NatObjMesh *m);
 /* ---- 2026-11-20 (docs/dma-vif-native.md step 4, fifth; config natobj13=): a skinned part's mesh (g & 1, P13's stream),
