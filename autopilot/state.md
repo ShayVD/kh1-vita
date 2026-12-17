@@ -38,6 +38,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md"
       ],
       "agent": "abe0462ce6a8387fd"
+    },
+    {
+      "issue": 411,
+      "branch": "perf/411-natmapc5back-default-on",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-411",
+      "started_at": "2026-12-17T06:08:37Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/keys/keys_natmap.c",
+        "host/port/natmap.c",
+        "docs/decisions.md"
+      ],
+      "agent": "a92ef0e25ffbbd756"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1214,3 +1227,4 @@ continue.
 - 2026-12-17T04:50Z vita 7+8: batch 105 clean pass (all routes rc=0, perf PASS). Merged 8f7607c8, closed #428 #431 #436, baseline = batch-105
 - 2026-12-17T04:51Z vita 7+8: batch 106 (#434 opt-in lines) testing; #434 stays open
 - 2026-12-17T06:07Z vita 7+8: #432 attempt 1 reported (srctex=1 default; one-binding textures on the consumer, check mode 0 differ, 7/7 pictures identical); gating. Filed follow-ups #445 (gsmem cells patch), #446 (kept-block textures), #447 (atfree on consumer slots)
+- 2026-12-17T06:08Z vita 7+8: dispatched #411 (natmapc5back on by default per the owner; hw 0.8.301 tie)
