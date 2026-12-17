@@ -3810,6 +3810,7 @@ static int gd_run(u32 w) {
 }
 /* kh1_vif1_gc_play (vu1.c) with each Gummi batch's MSCNT taken by gd_run: the same arguments and result */
 u32 kh1_vif1_gc_draw(const u32 (*o)[3], u32 n, void (*mark)(void), u32 slot, u32 uid, int chk) {
+    VM_PAYAT(49); /* #323 vifmodel */
     u32 k, fed = 0;
     int sl = -1; /* (nc_can_hold's fixed part, as kh1_vif1_gc_play takes it) */
     gm_begin(slot, uid, chk);
@@ -4617,7 +4618,8 @@ static u32 p13w_smp, p13d_smp;
 #define ND13_IN_HEAD 15 /* (top, i6, i8, i9), payload qword 1, the slots (12), (nrec, nmat, rq, runs) */
 
 /* on the GS worker: the payload of outqw qwords built at p from the input after it; 1 when built */
-int kh1_vu1_p13_build(u32 *p, u32 outqw) {
+int kh1_vu1_p13_build(u32 *p, u32 outqw) { /* (#323 vifmodel: no pay here: it runs on the GS worker and reads only its
+                                              * pool copy, never the model) */
     static u32 img[DATA_QW][4];
     static Nd13Ctx x;
     const u32 (*in)[4] = (const u32 (*)[4])(p + outqw * 4), (*sg)[4];

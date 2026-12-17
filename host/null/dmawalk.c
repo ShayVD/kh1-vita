@@ -1828,6 +1828,7 @@ static void nat_one(const u32 *p, u32 nqw, u32 end, const u32 *s) {
                          : kh1_gs_native_sum(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF);
             if (nm_dr && kh1_dma_natrec == 2) kh1_gs_nrc_draw(s[2] >> 16 & 1, s[2] & 0x7FF);
         }
+        if (kh1_gs_regprov) kh1_gs_regprov_note(prim); /* (piece 1a's census) */
         path1_packets += s[3] & 0xFFFFFF;
         kh1_dma_nat_direct_n++;
         if (!kh1_gs_nat_direct || !kh1_gs_nat_direct(prim, s[3] >> 24, p, nqw, end)) kh1_pool_free(end);
@@ -5371,7 +5372,7 @@ static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (not
     return 0;
 }
 /* natp1call: the END block at tadr (one END tag with data) while a P1 set-up is owed; 0 drawn, -1 the walk's */
-#define P1_IMG 1024u
+#define P1_IMG 4096u /* (2026-12-15, #323: 1024 refused Agrabah's shadow END blocks of up to 1,392 qwords) */
 static int p1_send(u32 tadr, KH1DmaWhere where) {
     static u32 img[P1_IMG][4];
     static u32 bat_at[64], bat_n[64];
@@ -5431,7 +5432,12 @@ static int p1_send(u32 tadr, KH1DmaWhere where) {
         path1_put(1); /* (the MSCNT's mark) */
         if (!kh1_vu1_p1_block((const u32(*)[4])img[bat_at[b]], bat_n[b])) kh1_dma_ra_n[6]++; /* (never, by the test above) */
     }
-    kh1_vif1_code(0x01000000u | wl << 8 | cl);
+    { /* (#323 vifmodel: the STCYCL into the model's log with the blocks' swaps, or written) */
+        extern void kh1_vu1_vm_code_w(u32 w) __attribute__((weak));
+        u32 w = 0x01000000u | wl << 8 | cl;
+        if (&kh1_vu1_vm_code_w) kh1_vu1_vm_code_w(w);
+        else kh1_vif1_code(w);
+    }
     kh1_dma_ra_n[5]++;
     gs_send_done(&v.gif);
     return 0;
@@ -5454,6 +5460,7 @@ static void bo_other(u32 chcr, u32 tadr, KH1DmaWhere where) { /* (any other VIF1
     } else
         bo_pay();
 }
+static int walk_real; /* 2026-12-15 (#323): set by dma_walk when the tag reader runs */
 #include "rasmall.h" /* 2026-12-07 (natra-small): renderer A's small sends at their send */
 static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     static const char *const ids[8] = { "refe", "cnt", "next", "ref", "refs", "call", "ret", "end" };
@@ -5510,6 +5517,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     if (ph_on) ph_t = kh1_vu1_clock();
     hud_send(tadr);
     kh1_gsq_put(w_send, 0, 0, 0, 0); /* session 141: on the GS side's worker when it runs (gsqueue.h) */
+    walk_real = 1; /* 2026-12-15 (#323): this send is walked tag by tag (not taken at its send) */
     while (!done && !bad && ntags < 4096) {
         u32 w0, qwc, id, addr, next = tag + 16;
         if (!where(tag, 16)) { bad = KH1_DMA_TAG_OUTSIDE; break; }
@@ -6124,6 +6132,38 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         }
     }
     if (!kh1_vu1_clock) return dma_walk(ch, chcr, tadr, where);
+#ifndef KH1_VITA
+    { /* 2026-12-15 (#323, host only): KH1_HOST_V1DUMP=1 prints each walked channel-0 / 1 chain once (its first tags) */
+        static int on = -1, nseen;
+        static u32 seen[96];
+        int i;
+        if (on < 0) on = getenv("KH1_HOST_V1DUMP") != 0;
+        if (on && ch != 2 && (ch != 1 || (b_kind(chcr, tadr, where) < 0 && grid_of(tadr) < 0))) {
+            for (i = 0; i < nseen && seen[i] != tadr; i++) ;
+            if (i == nseen && nseen < 96) {
+                u32 t = tadr, k;
+                seen[nseen++] = tadr;
+                printf("kh1-host: v1dump ch %d sender %08x tadr %08x:", ch, kh1_dma_sender, tadr);
+                for (k = 0; k < 10 && where(t, 16); k++) {
+                    const u32 *q = (const u32 *)(unsigned long)t;
+                    u32 id = q[0] >> 28 & 7, qwc = q[0] & 0xFFFF;
+                    printf(" [id%u qwc%u addr %08x vif %08x %08x", id, qwc, q[1], q[2], q[3]);
+                    if (id == 3 || id == 4) {
+                        if (where(q[1], 16)) printf(" data %08x %08x %08x %08x", ((const u32 *)(unsigned long)q[1])[0],
+                                                    ((const u32 *)(unsigned long)q[1])[1], ((const u32 *)(unsigned long)q[1])[2],
+                                                    ((const u32 *)(unsigned long)q[1])[3]);
+                    } else if (qwc && where(t + 16, 16))
+                        printf(" data %08x %08x %08x %08x", q[4], q[5], q[6], q[7]);
+                    printf("]");
+                    if (id == 7 || id == 4) break;
+                    t = id == 1 ? t + 16 + qwc * 16 : id == 2 ? q[1] : id == 3 || id == 0 ? (id == 0 ? q[1] : t + 16) : t + 16 + qwc * 16;
+                    if (id == 0) break;
+                }
+                printf("\n");
+            }
+        }
+    }
+#endif
     kind = ch == 1 ? b_kind(chcr, tadr, where) : -1; /* 2026-11-07: renderer B's sends, by kind */
     g = ch == 1 ? grid_of(tadr) : -1;
     vu0 = kh1_vu1_us;
@@ -6136,6 +6176,7 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     x = kh1_clocksmp ? 8 : 1;
     wk_timed = timed;
     if (timed) t0 = kh1_vu1_clock();
+    walk_real = 0;
     r = dma_walk(ch, chcr, tadr, where);
     if (timed) d = (kh1_vu1_clock() - t0) * x;
     wk_timed = 1;
@@ -6162,6 +6203,7 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         }
         if (k >= 6) {
             KH1WalkKind *s = wk_slot(kh1_dma_sender, k);
+            s->real += walk_real; /* (#323: walked tag by tag, not taken at the send) */
             s->n++;
             s->us += d;
             s->vu += kh1_vu1_us - vu0;

@@ -1450,3 +1450,171 @@ sky / sea) is what judges the draw (kb `gpu-path-can-drop-effects-while-counters
 
 What is still walked on channel 1 after this: the Gummi chains (`func_0015f388`, gumcall's territory, ~150,000 sends a
 flight route; their own row in emulation-map.md 3b) and the few first sends a program is learned from.
+
+## #323, first step: the last walked channel-1 sends (2026-12-15)
+
+**What was still walked.** A host count of the sends actually walked tag by tag (`KH1_HOST_WALKSND=1`, per sender;
+`walk_real` in dmawalk.c is set once the tag reader starts, so sends taken at their send no longer look walked) on the
+three routes (beach 4,410 frames, Agrabah 8:19 3,700, Traverse Town 3,400; `KH1_HOST_NATP0NEAR=0`, needed for natfar
+as on the Vita) found, besides ~4 one-off sends at start-up (mdlgs `func_0015f018` once, the dmapool `func_00106b98`
+program sends twice, the shadow set-up `func_001274c8` once):
+
+- Agrabah only: **486 shadow END blocks** of `func_00127500` (P1 on the VU model, ~80 ms of VU1 on the route). natp1call
+  refused them because their batches did not fit its 1,024-qword buffer (blocks of up to 1,392 qwords).
+
+The dmapool sends (`func_00106b98`, renderer A's far meshes, P4) and the shadow set-ups are taken at their send
+(rafar / raset=4); the `walk senders` line counts them because its accounting runs after dma_walk returns.
+
+**Change.** `P1_IMG` 1,024 -> 4,096 qwords. Agrabah: END blocks native 802 -> 1,288, 0 walked; GS digests (state,
+memory, registers) identical on all three routes (the beach's recorder command count differs in 32 frames, timing).
+
+**Why `vifmodel=0` cannot be the next step yet.** With nothing walked, the model still runs: in Agrabah 162,545
+translated VU1 program runs per 300 frames (P0 for the map cells, P18 / P10 / P13 for renderer B), 61,350 unpacks and
+2,700 program loads. The native paths keep their state in the model (MSCAL finds the program by micro memory, natmap
+reads VU memory, bowe's pays put registers back). Retiring it needs those paths to hold their own state first (#323's
+"waits for a3, a4, b1-b5").
+
+### 0.4.22 on the console (2026-12-16, Agrabah 8:7, 8:2, 8:0, 8:1; 8:19 not visited)
+
+- No crash. Shadow END blocks native per window in 8:2: 236 (0.4.21) -> 298.
+- `dma.v1.walked` (~250-290 a 300-frame window) was almost all rasmall's **programs alone**, taken at their send but
+  left out of perfcount.c's `v1_native` (8:1: 19,361 "walked" against 19,379 programs alone). Fixed: `kh1_dma_rs_n[0]`
+  added to the sum.
+- What is really walked on the console: natfar's **refused** far-mesh blocks (rafar's "written for a refused block"):
+  8:2 2,647 in 39 windows, 8:6 2,752 in 51, 8:19 7,336 in 125 (0.4.21). The host routes refuse none, so the reason is
+  not known yet; the next step is to split natfar's refusals by reason on the console.
+- 0.4.23 (for the console): the Vita log prints `natfar refused by reason:` (plan table full, block unreadable, natmap
+  reserve full, words changed, and the new `r_marked`: blocks refused only because an earlier call marked them the
+  walk's after their words changed once; natmap.c, `KH1NatFarStats.r_marked`).
+
+### 0.4.23 on the console (2026-12-16, Agrabah 8:18, 8:5, 8:19)
+
+- No crash. `dma.v1.walked` after the counting fix: 8:18 1 a 300-frame window, 8:5 0, 8:19 ~55.
+- natfar's refusals by reason: **all "natmap reserve full"** (8:5 3,477, 8:19 5,157; plan table, unreadable, words
+  changed and marked-earlier all 0). natmap's `gpu room` line: the 4,096 KiB reserve reached 4,095 KiB in 8:19, and
+  3,555 cells did not fit by the end of the run.
+- Shadow END blocks native in 8:19: 80,566 over 161 windows (~500 a window), 0 refused.
+- The ring beside it never held an allocation (`natvbhot`: 0 held, ring 12,288 KiB).
+
+**Change (0.4.24): `natmapmb=6`** (natmap.c `kh1_natmap_reserve_mb`, was 4; config `natmapmb=`, host
+`KH1_HOST_NATMAPMB`). The ring becomes 10 MiB. The host routes never fill the reserve, so their digests do not move.
+The console check: `natfar refused by reason` 0 in 8:19 and `gpu room` below 6,144 KiB, `dma.v1.walked` ~0.
+
+### 0.4.24 on the console (2026-12-16, Agrabah 8:18, 8:5, 8:19, 8:6)
+
+- No crash. natfar refused **0** in every room (0.4.23: 3,477 in 8:5, 5,157 in 8:19); natmap's reserve peaked at 4,590
+  of 6,144 KiB, 0 cells that did not fit. Shadow END blocks all native. 8:5 30.5 fps (p95 41.7 ms) against 28.6.
+- `dma.v1.walked`: 8:18 / 8:5 / 8:6 ~0; 8:19 still ~77 a 300-frame window. They are renderer B's mesh chains
+  (`walk by kind`: B mesh ~52 a 2 s window, 86 ms of VU1 in them): natobj sends ~50-60 parts a window back with
+  "VU not at the program's entry" (the `[O4]` line), bowe pays the owed program (53 paid, 53 replayed), and the
+  chain runs P13 on the VU model. That is the next step for #323.
+
+### #323: renderer B's parts of more than 64 packets (2026-12-16, VPK 0.4.25)
+
+- 0.4.24's last walks in 8:19 were renderer B mesh chains (~52 a 2 s window, P13 run on the VU model), sent back by
+  natobj as "VU not at the program's entry". The split (`natobj VU-entry refusals` / `natobj gate refusals`, Vita log
+  and host exit) showed on the host's Agrabah route (`KH1_HOST_NATOBJ=2 NATVB13=2`): all 92 were `bd_gate`'s packet
+  limit, parts of up to 81 packets against BD_MAX's 64.
+- Change: `kh1_vu1_obj_draw` takes natobj's parts up to `OB_MAX` 128 packets (vu1.c; `ob_tops` sized by it); the
+  other chains keep BD_MAX. Switch `obmax=1` (default), `obmax=0` as before; host `KH1_HOST_OBMAX`.
+- Host, Agrabah route 3,700 frames, obmax 0 vs 1: B mesh walked 92 -> 0, P13 runs on the model 7,569 -> 25. GS
+  registers and the 4 MiB of GS memory identical in every frame; the `state` digest differs from frame 3517 on, only
+  by gsmem's counters (the parts no longer pass the GS model's primitive count, as every native part already does).
+  The image itself is only checked on the console.
+- Console, 0.4.25 (Agrabah 8:18, 8:5, 8:19; no crash): `dma.v1.walked` 0 in 8:5 and 8:19 (0.4.24: ~77 a window in
+  8:19), B mesh walked 0, the VU-entry and gate refusals 0. 8:19's frame rate at the same scene counts was 1-3 fps
+  under 0.4.24's (another camera and shadows on screen); the game thread ~1,200 ms a window (0.4.24 ~1,360) and the
+  GS worker ~700-900 ms (~1,040) went down, so the change cost no CPU; the GPU time was not measured.
+  With nothing walked on the routes played, what #323 has left is the `vifmodel` switch itself.
+- The VU1 model's program runs on the console (`vu1 programs:` line): 0.4.25 ran none in 153 of 156 windows; the
+  other 3 ran P2 (3-4 K runs) around a room load. 0.4.24 still ran P13 in 8:19 (the parts above). The host's
+  translated runs (162 K per 300 frames on Agrabah) are the host's switches, not the Vita's. So on the Vita the model
+  holds state (unpacks into VU memory, the micro memory MSCAL looks programs up in, registers bowe puts back) and
+  runs nothing: `vifmodel` is about that state.
+
+### #323: what `vifmodel=0` would still have to replace (2026-12-16, read from 0.4.25 and the code)
+
+- The model's cost on the Vita in 8:19: `vu1: 0 ms in programs`, VIF1 feeds 0 ms, `split:` 38 ms of DMA walks a 2 s
+  window (VU1 and recording in them), most of it the GIF senders. `vu1 runs` (~60 K a window) counts native draws as
+  runs (`kh1_vu1_obj_draw`'s `st.runs += npk`), not programs executed.
+- The model is still read by the native paths: natobj's `bd_prog` (the program found in micro memory by `tr_find`,
+  and `tpc` at its entry); natmap's `kh1_vu1_grid_ready` / `map_ready` (`tpc`, `tr_find`, `vf[31]`, `i_reg` when C2
+  is not used); and it is written at the send by rasmall (108 programs alone, 170 P1 set-ups a window in 8:19),
+  raset=4 and natobj's `ob_swaps`.
+- So `vifmodel=0` is not a switch on an idle model: each of those readers needs its own record (the program by the
+  sender's address, the set-up's registers from the game's data), and every fallback walk (Gummi, HUD VIF1, effects
+  P6-P8, a far block's key change) needs the model's state to be right when it happens. The owner's decision of
+  2026-11-23 (no step 5: the walk and the VU model kept as the fallback for exceptions) rests on that.
+
+### #323: the native readers of the VU model, counted (2026-12-16, host, `vifmodel census` line; the Vita prints it too)
+
+Each native reader's answers by source (from the VU model's state / from the game's data or an owed record), whole
+routes (`KH1_HOST_VITALIKE NATIVE NATP0NEAR=0 NATOBJ=2 NATVB13=2`):
+
+| route | natobj program | natobj key | natobj draw | grid set-up | P4 far | P1 blocks | prog_num |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Agrabah 8:19 (3,700 f) | 14 / 16,838 | 10 / 16,757 | 5 / 16,757 | 1 / 917 | 2 / 667 | 10 / 5,655 | 4 |
+| Traverse Town (3,400 f) | 14 / 13,383 | 10 / 13,334 | 5 / 13,334 | 1 / 724 | 2 / 711 | 1 / 637 | 4 |
+| beach (4,410 f) | 11 / 15,365 | 8 / 15,295 | 4 / 15,295 | 1 / 1,890 | 2 / 1,733 | 1 / 1,470 | 4 |
+
+The model's state is read by the native paths only around the start (at most 14 times a route); every later answer
+comes from the game's data (raset, C2) or the owed records (bowe). Walked tag by tag: ~5 sends a route, all at the
+start. What the model still costs is the takes writing into it as they go (rasmall's programs alone, MPG words compared
+by `mpg_same`; the P1 set-ups' 48 qwords and their two set-up runs as C, `vu1_rasmall.h`; natobj's TOPS swaps,
+`ob_swaps`), each already a short in-place write.
+
+Replacing those writes with a lazy model is not a switch: the writers share the model's TOPS double buffer, PC and
+registers, so a write put off must be replayed in the order all of them made theirs (an ordered log of every take,
+with its data copied, paid before any walk, run or model read). That log costs more than the in-place writes it would
+put off, which are already memo'd.
+
+### #323: `vifmodel`, the model's writes in an ordered log (2026-12-16, VPK 0.4.26)
+
+- `host/port/vu1.c` (before `kh1_vif1_end`): `kh1_vu1_vifmodel`, the log (`vm_op[2048]`, `vm_ar[65536]` words), `vm_put`,
+  `vm_pay`, and `kh1_vu1_vm_code` / `kh1_vu1_vm_data_n` for the senders moved to it. `VM_PAY()` at the top of every
+  entry into the model (41: `kh1_vif1_code` / `_data` / `_data_n`, the grid, map, far, P1, B, natobj, Gummi entries,
+  keep / back / differs, the builders): anything that looks at or writes the model pays the log first, in order.
+- Moved to the log so far: rasmall's programs alone (their NOP / FLUSH / MPG codes, the MPG words copied) and the P1
+  set-ups (rs_write's tag-0 MPG, then `kh1_vu1_rs_p1` split into its decision, made at the send from the codes and the
+  MPG memo alone, and `rs_p1_apply`, the writes, replayed). A memo miss pays the log and goes on as before. The MPG
+  memo (`mpg_s`) is pointed back at the game's words after a replay.
+- `vifmodel=1` (as before) the default since the 0.4.28 A/B below; `0` the log, opt-in; `2` the check: written at the send too, and each pay replays the log on the
+  state it started from (`kh1_vif1_keep` slot 4) and compares it with the sends' (slot 3).
+- Host, three whole routes (`KH1_HOST_VIFMODEL`): GS digests identical 0 vs 1 on every frame (Agrabah 3,700, Traverse
+  Town 3,400, beach 4,410). Logged / replayed 18,592 / 11,578 / 24,801 writes in 2,197 / 1,349 / 2,800 pays, the
+  longest log 12, never full; `vifmodel=2`: 6,346 pays compared, 0 differ.
+- What pays the log today is the next entry into the model, mostly natobj's draws and the map's: the writes wait only
+  until then (a log of up to ~12). Moving those senders' own writes into the log is the next step; each moves with
+  its decision split from its writes, as rs_p1 was.
+- Selftest (2026-12-16, Linux container, run past failures): 61 of 66 steps pass, the VU1 ones that build included.
+  Five fail before and after this change: `discload` and `ovlcode` (the container's loader: "unexpected PLT reloc"),
+  `vu1chain` and `vu1one` (the fake `tr_progs` in tests/host/vu1chain/vu1_tr.c no longer matches vu1.c's struct), and
+  `vu1feed` (it links vu1.c without natvb.c / natdraw.c). Three link failures of the 0.4.x work were fixed on the way:
+  perfcount.c's `kh1_dma_rs_n`, gsmem.c's `kh1_gsq_on_worker` and sceneskip.c's `kh1_scene_voice_edge` are weak now.
+
+#### vifmodel step 2 (2026-12-16, VPK 0.4.27): natobj, the shadow blocks, the far draws
+
+- natobj: `kh1_vu1_b_owe` pays nothing (natobj's own state); `obj_prog` / `obj_key` / `obj_x13` / `obj_draw` pay only
+  off the owed path (an owed part reads natobj's state and bd_gate's mode and held unpacks, which the log leaves as
+  they are: `kh1_vu1_vm_code` takes codes only on a model with no unpack held, no mode, no code part-way);
+  `obj_more` pays nothing. `kh1_vu1_b_paid` puts its writes in the log (`VM_OBPAID`, natobj's state copied:
+  `ObPaid`), replayed by `ob_paid_apply` with that state put back for it.
+- The shadow blocks from the game's data (`kh1_vu1_p1_block`, ra) and the far draws (`kh1_vu1_far_draw`) read no model
+  state: their MSCNTs' TOPS swaps, settle and tpc go into the log (`VM_SWAPS`, `vm_swaps` / `vu_swaps`).
+  `kh1_vu1_far_ready`'s raset path pays nothing. p1_send's STCYCL goes into the log too (`kh1_vu1_vm_code_w`; STCYCL
+  added to the codes the log takes).
+- Host, three routes, `vifmodel=0` vs `1`: GS digests identical on every frame; `vifmodel=2`: 2,199 / 1,351 / 2,802
+  pays compared, 0 differ. Writes logged 25,534 / 12,852 / 27,337, the longest log 18, never full.
+- What pays now (host `vifmodel pays by entry`): the map's set-up checks (`kh1_vu1_map_ready`, `map23_ready`: they read
+  micro memory by tr_find and tpc) and the B builders; less than one pay a frame. Those read the model, so the log is
+  paid there; the writes before it wait until then.
+- 0.4.28: the console log prints which entry paid the log each window (`kh1-vita: vifmodel pays by entry:`; the
+  last pay points given their own counters). `kh1_vu1_obj_room` (natobj's output room, no model state) no longer
+  pays: host pays 2,199 -> 1,246 (Agrabah), 1,351 -> 1,070 (Traverse Town), 2,802 -> 2,604 (beach), the longest
+  log 95; digests identical 0 vs 1, `vifmodel=2` 0 differ. What pays now: the map's set-up checks and the VIF1 codes
+  of the sends still walked or written as before.
+- The A/B on the console (0.4.28, Agrabah 8:19, by shadow scenes a frame): `vifmodel=1` 26.5 fps at 15-19 and 24.3
+  at 20-24, `vifmodel=0` 24.0 and 21.4, the GS worker ~7% busier; `vifmodel=1` is where 0.4.26 (step 1 alone) was.
+  0.4.29 bisects it: `vmstep=1` keeps step 2's writers paying as before (with vifmodel=0); the log line
+  `vifmodel vmstep=N` gives the time paying the log and the calls from another thread than the first (the host's
+  routes: 0).
