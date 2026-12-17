@@ -11,30 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 439,
-      "branch": "fix/439-host-null-variant-fallback",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-439",
-      "started_at": "2026-12-17T06:25:53Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/main.c"
-      ],
-      "agent": "a0fe0dad89cc35b0f"
-    },
-    {
-      "issue": 437,
-      "branch": "perf/437-di-room8-core1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-437",
-      "started_at": "2026-12-17T06:47:03Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/destiny-islands-profile.md",
-        "host/vita/main.c",
-        "host/vita/keys/keys_audio.c"
-      ],
-      "agent": "a108704571d82a9a4"
-    },
-    {
       "issue": 452,
       "branch": "fix/452-natmap-c4-walk-grid-ready",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-452",
@@ -753,8 +729,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 108,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-108.log",
+    "started_at": "2026-12-17T09:41:41Z"
+  },
+  "batch": {
+    "n": 108,
+    "lane": 7,
+    "branch": "batch/108",
+    "base": "fbe86f89404236c64ae2741ab0daadc127637108",
+    "issues": [
+      437,
+      439
+    ],
+    "merges": [
+      "5381f6a133d8e455cce91147c3fb84d31a805561",
+      "95830c873951ea02494e7a7000274d89328f15da"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1239,3 +1236,4 @@ continue.
 - 2026-12-17T08:53Z vita 7+8: #411 branch dropped (comments only, natmap.c needed by #452); #411 stays open to re-judge after #452. Dispatched #452 (p1)
 - 2026-12-17T09:24Z vita 7+8: disk 15 GiB: removed closed #294's stale relink build (runs/issue-294-1/base/build/work, 3.5 GB)
 - 2026-12-17T09:41Z vita 7+8: batch 107 judged pass (perf flags = #432's consumer cache fills, small). Merged 4911071d, closed #432 #440, baseline = batch-107
+- 2026-12-17T09:41Z vita 7+8: batch 108 (#437 #439) testing
