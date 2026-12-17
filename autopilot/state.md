@@ -746,8 +746,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 106,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-106.log",
+    "started_at": "2026-12-17T04:51:04Z"
+  },
+  "batch": {
+    "n": 106,
+    "lane": 7,
+    "branch": "batch/106",
+    "base": "7e73d299d8ebd090dd36605d1e02323578226b0e",
+    "issues": [
+      434
+    ],
+    "merges": [
+      "e3ff2363098a2e2a2e70cfd95533643162eba4d8"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1207,3 +1226,4 @@ continue.
 - 2026-12-17T02:06Z vita 7+8: #434 attempt 1: cause not named (events unreachable in Vita3K from the card's saves); opt-in passinfo=1 + gputime longest-scene lines added for the owner's next play log; gate started; #434 stays open. Dispatched #432 (step 4b)
 - 2026-12-17T03:14Z vita 7+8: #434 gate PASS (opt-in passinfo/gputime lines; #434 stays open for the owner's next play log); goes into batch 106
 - 2026-12-17T04:50Z vita 7+8: batch 105 clean pass (all routes rc=0, perf PASS). Merged 8f7607c8, closed #428 #431 #436, baseline = batch-105
+- 2026-12-17T04:51Z vita 7+8: batch 106 (#434 opt-in lines) testing; #434 stays open
