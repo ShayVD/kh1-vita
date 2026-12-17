@@ -44,6 +44,14 @@
  *       natobjvu=0            2026-11-23 (docs/dma-vif-native.md "Step 2, the rest"): a part natobj has no program noted
  *                             for (no walked chain matched it) goes on its chain, as before; 1 (the default) it takes
  *                             the program the VU is at when the part is drawn
+ *       vifmodel=1            #323 (2026-12-16, docs/dma-vif-native.md "vifmodel"): the VIF1 / VU1 model written at
+ *                             each send, as before (the default); 0 rasmall's writes put in an ordered log the model
+ *                             pays before anything else comes into it; 2 the check (written and logged, each pay
+ *                             compared)
+ *       vmstep=2              #323 (0.4.29): with vifmodel=0, step 2's writers in the log too (natobj, the P1 / P4
+ *                             draws' swaps); 1 step 1's only (rasmall's programs and P1 set-ups)
+ *       obmax=0               #323 (2026-12-16): natobj's parts of more than 64 packets go on their chain (VU model, P13 run
+ *                             on it), as before; 1 (the default) up to 128 (vu1.c OB_MAX; Agrabah's go to 81)
  *       natobjvs=0            #314 (docs/dma-vif-native.md "Step 2: the VU state written once"): the VU state natone's
  *                             runs would leave for a native part (the double buffer's swaps, TOP / ITOP, the PATH1
  *                             marks) replayed packet by packet, as before, each part and pay counted in vu1.replayed;
@@ -56,8 +64,11 @@
  *                             same ops put with no DMA walk (dmawalk.c kh1_dma_ot_take); 2 also the walk's tag list made
  *                             and compared
  *       rbop=0                2026-12-02 (docs/native-rb.md step 2): a part's texture send and its native draw as the
- *                             three GS queue ops of before (w_send, w_objtex, w_native_dir); 1, the default: as one
- *                             op (dmawalk.c w_rbpart), the same calls in the same order on the GS worker
+ *                             three GS queue ops of before (w_send, w_objtex, w_native_dir); 1: as one op (dmawalk.c
+ *                             w_rbpart), the same calls in the same order on the GS worker; 2, the default since
+ *                             0.4.31 (#409): also a part whose mesh chain is walked (natone's w_bdraw or packet by
+ *                             packet): its texture send's ops, the mesh send's start and the chain as one op
+ *                             (dmawalk.c w_rbbd / w_rbpw)
  *       ikpf=0                natrb-8 (docs/native-rb.md step 5): the skeleton's pass without asking for the next
  *                             bones' rows ahead (host/ovr/ik.c); 1, the default: asked for; 2 the A/B (neonprof=1's
  *                             timed passes alternate, the [RB] skeleton line gives us a plain bone with and without)
@@ -83,6 +94,9 @@ int kh1_keys_natobj(char *line, char *v) {
     if (strcmp(line, "natobjpack") == 0) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(v); } /* 2026-11-19: one matrix a bone, 62 bones a part */
     else if (strcmp(line, "natobjf") == 0) { extern int kh1_natobj_fdraw; kh1_natobj_fdraw = atoi(v); } /* 2026-11-19: a part's F by draw (natobj.c no_cb_f) */
     else if (strcmp(line, "natobjvu") == 0) kh1_natobj_vuprog = atoi(v); /* 2026-11-23: a part with no noted program takes the VU's */
+    else if (strcmp(line, "vifmodel") == 0) { extern int kh1_vu1_vifmodel; kh1_vu1_vifmodel = atoi(v); } /* #323 */
+    else if (strcmp(line, "vmstep") == 0) { extern int kh1_vu1_vmstep; kh1_vu1_vmstep = atoi(v); } /* #323 bisect */
+    else if (strcmp(line, "obmax") == 0) { extern int kh1_vu1_obmax; kh1_vu1_obmax = atoi(v); } /* #323 */
     else if (strcmp(line, "natobjvs") == 0) { extern int kh1_vu1_natobjvs; kh1_vu1_natobjvs = atoi(v); } /* #314: 0 a part's VU state replayed per packet */
     else if (strcmp(line, "natobjfd") == 0) { extern int kh1_natobj_fdlate; kh1_natobj_fdlate = atoi(v); } /* 2026-11-22: func_0015fd20's copy only for a part that goes on its chain */
     else if (strcmp(line, "natobj13") == 0) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(v); } /* 2026-11-20: P13's skinned parts native (natobj.c kh1_natobj_skmesh) */
@@ -130,9 +144,9 @@ void kh1_keys_natobj_log_window(int part) {
         if (kh1_rbprof) { /* 2026-12-02 (docs/native-rb.md step 1): renderer B's cost by thread, this window */
             extern int kh1_dma_rbtex;
             extern int kh1_dma_rbop, kh1_dma_rbop_pub;
-            extern u32 kh1_dma_rbo_n[4];
-            static u32 o0[4];
-            u32 o[4];
+            extern u32 kh1_dma_rbo_n[6];
+            static u32 o0[6];
+            u32 o[6];
             extern u32 kh1_dma_rbt_n[5], kh1_dma_rbw_us[3], kh1_dma_rbw_n[3], kh1_pipes_rbr_n, kh1_pipes_rbr_us;
             extern volatile u32 kh1_vita_rbs_us[KH1_GXM_OPS], kh1_vita_rbs_n[KH1_GXM_OPS];
             static u32 g0[2][KH1_RBP_N], t0[5], w0[2][3], r0[2], s0[2][KH1_GXM_OPS];
@@ -146,7 +160,7 @@ void kh1_keys_natobj_log_window(int part) {
                 w[0][j] = kh1_dma_rbw_us[j] - w0[0][j], w0[0][j] = kh1_dma_rbw_us[j];
                 w[1][j] = kh1_dma_rbw_n[j] - w0[1][j], w0[1][j] = kh1_dma_rbw_n[j];
             }
-            for (j = 0; j < 4; j++) o[j] = kh1_dma_rbo_n[j] - o0[j], o0[j] = kh1_dma_rbo_n[j];
+            for (j = 0; j < 6; j++) o[j] = kh1_dma_rbo_n[j] - o0[j], o0[j] = kh1_dma_rbo_n[j];
             r[0] = kh1_pipes_rbr_us - r0[0], r0[0] = kh1_pipes_rbr_us;
             r[1] = kh1_pipes_rbr_n - r0[1], r0[1] = kh1_pipes_rbr_n;
             for (j = 0; j < KH1_GXM_OPS; j++) {
@@ -180,7 +194,8 @@ void kh1_keys_natobj_log_window(int part) {
                  sb[0][KH1_GXM_BLIT] / 1000, sb[1][KH1_GXM_BLIT], sb[0][KH1_GXM_SET_REGION] / 1000,
                  sb[1][KH1_GXM_SET_REGION]);
             vlog("kh1-vita: [RB] rbop=%d: %u parts put as one GS queue op, %u holds put alone (another op first), %u PATH1 "
-                 "marks taken in, %u payloads not natobj's\n", kh1_dma_rbop, o[0], o[1], o[2], o[3]);
+                 "marks taken in, %u payloads not natobj's; %u parts put as one op with their walked mesh send (rbop=2), %u "
+                 "mesh sends held and put alone\n", kh1_dma_rbop, o[0], o[1], o[2], o[3], o[4], o[5]);
             { /* natrb-11 (docs/native-rb.md): natobj's matrices set without matdedup (vitagl.c kh1_vita_rbm_n) */
                 extern int kh1_vita_rbmat, kh1_vita_opsample;
                 extern volatile u32 kh1_vita_rbm_n[3];

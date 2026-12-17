@@ -24,6 +24,7 @@
  * the PS2 build. */
 #include "common.h"
 #include "iop.h"
+#include "sndngs.h"
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #include <arm_neon.h>
 #endif
@@ -31,6 +32,7 @@
 int printf(const char *, ...);
 void *memcpy(void *, const void *, unsigned int);
 void *memset(void *, int, unsigned int);
+void *memmove(void *, const void *, unsigned int);
 
 #define SPU_RAM 0x200000
 
@@ -57,6 +59,8 @@ typedef struct {
     int idx;          /* next sample in dec[] (28: decode the next block) */
     s32 hist1, hist2; /* ADPCM history */
     s16 s[4];         /* the last four samples, for the interpolation */
+    u32 ngs_gen;      /* sndngs: the key on's number (ngs_keyons), 0 never keyed on */
+    u32 ngs_t;        /* sndngs: the frame (ngs_mt) the key on came at */
 } Voice;
 
 typedef struct {
@@ -86,6 +90,8 @@ static int rv_have;
 
 static u8 spu_ram[SPU_RAM];
 static Core core[2];
+static u32 ngs_keyons; /* sndngs: key ons so far (never reset, so a voice's number is new after sceSdInit) */
+static u32 ngs_mt;     /* sndngs: the frames the model has mixed */
 
 /* 2026-11-09 (native-plan stage 8 step 2): the mix's NEON passes, config.txt sndneon= (host KH1_HOST_SNDNEON):
  * bit 0 the interpolation over the stretch's samples (wave_pass_lin), bit 1 the reverb of both cores in four lanes
@@ -377,6 +383,8 @@ static void key_on(int c, int n) {
     v->env = 0;
     adsr_phase(v, PH_ATTACK);
     core[c].endx &= ~(1u << n);
+    v->ngs_gen = ++ngs_keyons;
+    v->ngs_t = ngs_mt;
 }
 
 static void key_off(int c, int n) {
@@ -1359,10 +1367,229 @@ static void mix_part(s16 *out, int frames) {
     }
 }
 
+/* ---- sndngs: the voices played by the Vita's audio DSP (2026-12-13, docs/spu2-ngs.md) ----
+ * With a backend (kh1_spu2_ngs, host/vita/sndngs.c on the Vita; tools/host/ngsstub.c's software stand-in on the
+ * host) the model keeps every register, envelope, sweep, ENDX and ENVX as before, but a voice's wave is not decoded,
+ * interpolated or summed here: the backend's voice plays the sample straight from sound RAM (NGS's HE-ADPCM player
+ * reads the SPU's ADPCM blocks: its filters 0-4 are the SPU's, x128), at the voice's pitch, into four busses, a
+ * core's dry and wet sums.  The model gives each voice its gains (volume x envelope, per routing bit) and pitch once
+ * a backend grain; the busses' output fills mix_dry / mix_wet, and mix_tail adds the reverb and master volumes as
+ * before.  Noise voices (NON) are still rendered here.  The block flags are the model's: the backend gets the
+ * sample's intro (SSA up to the loop start) once and its loop (the loop start up to the end block) for ever, or the
+ * whole sample once when the end block does not repeat. */
+const Kh1NgsOps *kh1_spu2_ngs;
+u32 kh1_spu2_ngs_stats[KH1_NGS_STATS];
+typedef struct {
+    u32 gen;      /* the key on it plays (0: none) */
+    u16 pitch;
+    u8 on;
+    float g[4];   /* dry L, dry R, wet L, wet R */
+} NgsShadow;
+static NgsShadow ngs_sh[48];
+#define NGS_FIFO (2 * (KH1_NGS_GRAIN_MAX + MIX_MAX))
+static s16 ngs_fifo[4][NGS_FIFO];
+static s16 ngs_grain[4][2 * KH1_NGS_GRAIN_MAX];
+static int ngs_fifo_n;  /* frames */
+static int ngs_primed; /* the fifo starts a grain of silence ahead: the model's frame t is the busses' t + grain */
+static u32 ngs_out;    /* frames taken from the fifo */
+
+/* the blocks from a to the first with the end flag; *lsa follows the loop-start flags unless the driver set it */
+static u32 ngs_scan(u32 a, u32 *lsa, int manual, int *flags) {
+    u32 n;
+    for (n = 0; a + 16 <= SPU_RAM && n < SPU_RAM / 16; n++, a += 16) {
+        u8 f = spu_ram[a + 1];
+        if ((f & 7) == 7) kh1_spu2_ngs_stats[KH1_NGS_FLAG7]++;
+        if ((f & 4) && !manual) *lsa = a;
+        if (f & 1) {
+            *flags = f;
+            return a;
+        }
+    }
+    *flags = 1; /* ran off sound RAM's end: an end without a repeat */
+    return SPU_RAM - 16;
+}
+
+static void ngs_start(int i, Voice *v, int lead) {
+    u32 s = v->ssa & ~15u, lsa = v->lsa & ~15u, e, e2, lsa2;
+    int f, f2;
+    float scalar = (float)(v->pitch > 0x3FFF ? 0x3FFF : v->pitch ? v->pitch : 1) / 4096.0f;
+    e = ngs_scan(s, &lsa, v->lsa_manual, &f);
+    if (!(f & 2)) /* no repeat: the sample once */
+        kh1_spu2_ngs->start(i, spu_ram + s, e + 16 - s, 0, -1, 0, 0, 0, scalar, lead);
+    else if (lsa == s)
+        kh1_spu2_ngs->start(i, spu_ram + s, e + 16 - s, -1, -1, 0, 0, 0, scalar, lead);
+    else if (lsa > s && lsa <= e)
+        kh1_spu2_ngs->start(i, spu_ram + s, lsa - s, 0, 1, spu_ram + lsa, e + 16 - lsa, -1, scalar, lead);
+    else { /* the loop goes somewhere else: that stretch, looped if it comes back to itself */
+        lsa2 = lsa;
+        e2 = ngs_scan(lsa, &lsa2, v->lsa_manual, &f2);
+        kh1_spu2_ngs->start(i, spu_ram + s, e + 16 - s, 0, 1, spu_ram + lsa, e2 + 16 - lsa,
+                            (f2 & 2) && lsa2 == lsa ? -1 : 0, scalar, lead);
+    }
+    kh1_spu2_ngs_stats[KH1_NGS_STARTS]++;
+}
+
+static int ngs_gain_moved(float now, float was) {
+    float d = now - was, m = (now < 0 ? -now : now) > (was < 0 ? -was : was) ? (now < 0 ? -now : now) : (was < 0 ? -was : was);
+    if (d < 0) d = -d;
+    if ((now == 0.0f) != (was == 0.0f)) return 1;
+    return d > m * 0.01f;
+}
+
+/* before a backend grain that starts at the busses' frame o: start the key ons due in it (a key on at the model's frame t
+ * plays from the busses' t + grain, the backend's lead the frames before it in the grain), stop the voices the model has
+ * ended, push pitches and gains (the model's, a grain or less ahead) */
+static void ngs_sync(u32 o, int grain) {
+    int c, n;
+    for (c = 0; c < 2; c++) {
+        const Core *k = &core[c];
+        for (n = 0; n < 24; n++) {
+            Voice *v = &core[c].v[n];
+            NgsShadow *h = &ngs_sh[c * 24 + n];
+            u32 bit = 1u << n;
+            float g[4], e;
+            int j;
+            if (v->phase == PH_OFF || (k->non & bit)) {
+                if (h->on) {
+                    kh1_spu2_ngs->stop(c * 24 + n);
+                    kh1_spu2_ngs_stats[KH1_NGS_STOPS]++;
+                    h->on = 0;
+                }
+                continue;
+            }
+            if (h->gen != v->ngs_gen || !h->on) {
+                s32 lead = (s32)(v->ngs_t + (u32)grain - o);
+                if (lead >= grain) continue; /* due in a later grain */
+                if (lead < 0) lead = 0;
+                if (h->on) kh1_spu2_ngs->stop(c * 24 + n);
+                ngs_start(c * 24 + n, v, (int)lead);
+                h->gen = v->ngs_gen;
+                h->on = 1;
+                h->pitch = v->pitch;
+                for (j = 0; j < 4; j++) h->g[j] = -2.0f; /* pushed below */
+            } else if (h->pitch != v->pitch) {
+                kh1_spu2_ngs->pitch(c * 24 + n, (float)(v->pitch > 0x3FFF ? 0x3FFF : v->pitch ? v->pitch : 1) / 4096.0f);
+                kh1_spu2_ngs_stats[KH1_NGS_PITCHES]++;
+                h->pitch = v->pitch;
+            }
+            e = (float)v->env * (1.0f / 32768.0f);
+            g[0] = (k->vmixl & bit) ? e * (float)v->vol[0] * (1.0f / 32768.0f) : 0.0f;
+            g[1] = (k->vmixr & bit) ? e * (float)v->vol[1] * (1.0f / 32768.0f) : 0.0f;
+            g[2] = (k->vmixel & bit) ? e * (float)v->vol[0] * (1.0f / 32768.0f) : 0.0f;
+            g[3] = (k->vmixer & bit) ? e * (float)v->vol[1] * (1.0f / 32768.0f) : 0.0f;
+            /* 0.4.5's log: every grain pushed ~15 voices' gains (an envelope or a sweep moves a little each grain), 5,000
+             * pushes a window.  Only a change of more than 1% (or to or from silence) goes now; the pushed value is kept */
+            for (j = 0; j < 4; j += 2)
+                if (ngs_gain_moved(g[j], h->g[j]) || ngs_gain_moved(g[j + 1], h->g[j + 1])) {
+                    kh1_spu2_ngs->gain(c * 24 + n, j / 2, g[j], g[j + 1]);
+                    kh1_spu2_ngs_stats[KH1_NGS_GAINS]++;
+                    h->g[j] = g[j];
+                    h->g[j + 1] = g[j + 1];
+                }
+        }
+    }
+}
+
+/* a voice's stretch with no wave: the envelope (env_pass), the sweeps, and the blocks the pitch counter crosses (their
+ * flags, the loop start, ENDX and the stop at an end without a repeat), as wave_pass steps them, without decoding */
+static void voice_step(Voice *__restrict__ v, int c, int n, int frames) {
+    static s32 env_at[MIX_MAX] __attribute__((aligned(16)));
+    s32 seen;
+    int ph = v->phase, ph_env, i, cnt, sweep_l = v->voll & 0x8000, sweep_r = v->volr & 0x8000, off = 0;
+    s32 e_env;
+    u32 step = v->pitch > 0x3FFF ? 0x3FFF : v->pitch, total, adv;
+    cnt = env_pass(v, frames, env_at, &seen);
+    if (!cnt) return;
+    ph_env = v->phase;
+    e_env = v->env;
+    v->phase = (u8)ph;
+    total = v->counter + step * (u32)cnt;
+    adv = total >> 12;
+    v->counter = total & 0xFFF;
+    while (adv) {
+        u32 take;
+        if (v->idx >= 28) {
+            if (v->idx != 99) {
+                block_end(v, c, n);
+                if (v->phase == PH_OFF) { off = 1; break; }
+            }
+            { /* the block's flags, as decode_block reads them */
+                const u8 *b = spu_ram + (v->nax & (SPU_RAM - 16) & ~15u);
+                v->flags = b[1];
+                if ((v->flags & 4) && !v->lsa_manual) v->lsa = v->nax & ~15u;
+            }
+            v->idx = 0;
+        }
+        take = 28u - (u32)v->idx;
+        if (take > adv) take = adv;
+        v->idx += (int)take;
+        adv -= take;
+    }
+    if (off) {
+        v->env = 0;
+        v->phase = PH_OFF;
+    } else {
+        v->phase = (u8)ph_env;
+        v->env = e_env;
+    }
+    for (i = 0; i < cnt && (sweep_l || sweep_r); i++) {
+        if (sweep_l) vol_tick(v, 0, v->voll);
+        if (sweep_r) vol_tick(v, 1, v->volr);
+    }
+}
+
+static void mix_part_ngs(s16 *out, int frames) {
+    int f, c, n, b, grain = kh1_spu2_ngs->grain;
+    for (c = 0; c < 2; c++) {
+        memset(mix_dry[c], 0, sizeof mix_dry[c]);
+        memset(mix_wet[c], 0, sizeof mix_wet[c]);
+        noise_run(&core[c], mix_noise[c], frames, core[c].non != 0);
+        for (n = 0; n < 24; n++) {
+            Voice *v = &core[c].v[n];
+            if (v->phase == PH_OFF) continue;
+            if (core[c].non & (1u << n)) voice_render(v, c, n, frames, mix_dry[c], mix_wet[c]);
+            else voice_step(v, c, n, frames);
+        }
+    }
+    ngs_mt += (u32)frames;
+    if (!ngs_primed) {
+        memset(ngs_fifo, 0, sizeof ngs_fifo);
+        ngs_fifo_n = grain;
+        ngs_primed = 1;
+    }
+    while (ngs_fifo_n < frames) {
+        s16 *bus[4] = { ngs_grain[0], ngs_grain[1], ngs_grain[2], ngs_grain[3] };
+        ngs_sync(ngs_out + (u32)ngs_fifo_n, grain);
+        if (kh1_spu2_ngs->render(bus) < 0) { /* the DSP failed: the ARM mix from here (the voices' state is the model's) */
+            kh1_spu2_ngs = 0;
+            memset(ngs_grain, 0, sizeof ngs_grain);
+            mix_tail(out, frames);
+            return;
+        }
+        kh1_spu2_ngs_stats[KH1_NGS_GRAINS]++;
+        for (b = 0; b < 4; b++) memcpy(ngs_fifo[b] + 2 * ngs_fifo_n, ngs_grain[b], (unsigned)grain * 4u);
+        ngs_fifo_n += grain;
+    }
+    for (c = 0; c < 2; c++) {
+        const s16 *d = ngs_fifo[2 * c], *w = ngs_fifo[2 * c + 1];
+        for (f = 0; f < frames; f++) {
+            mix_dry[c][0][f] += d[2 * f];
+            mix_dry[c][1][f] += d[2 * f + 1];
+            mix_wet[c][0][f] += w[2 * f];
+            mix_wet[c][1][f] += w[2 * f + 1];
+        }
+    }
+    ngs_fifo_n -= frames;
+    ngs_out += (u32)frames;
+    for (b = 0; b < 4; b++) memmove(ngs_fifo[b], ngs_fifo[b] + 2 * frames, (unsigned)ngs_fifo_n * 4u);
+    mix_tail(out, frames);
+}
+
 void kh1_spu2_mix(s16 *out, int frames) {
     while (frames > 0) {
         int n = frames < MIX_MAX ? frames : MIX_MAX;
-        mix_part(out, n);
+        if (kh1_spu2_ngs) mix_part_ngs(out, n);
+        else mix_part(out, n);
         out += 2 * n;
         frames -= n;
     }

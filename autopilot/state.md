@@ -11,16 +11,54 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 452,
-      "branch": "fix/452-natmap-c4-walk-grid-ready",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-452",
-      "started_at": "2026-12-17T08:53:15Z",
+      "issue": 435,
+      "branch": "perf/435-cdram-fragmentation",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-435",
+      "started_at": "2026-12-17T09:42:24Z",
       "last_commit_at": null,
       "files": [
-        "host/port/natmap.c",
-        "host/null/dmawalk.c"
+        "host/vita/vitagl.c",
+        "host/port/texcache.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/emulation-map.md"
       ],
-      "agent": "a4bfb441ddc0a6a45"
+      "agent": "a2abe4936050e7e1b"
+    },
+    {
+      "issue": 445,
+      "branch": "perf/445-srctex-cells",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-445",
+      "started_at": "2026-12-17T12:45:24Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsmem.c"
+      ],
+      "agent": "done"
+    },
+    {
+      "issue": 449,
+      "branch": "perf/449-di-room8-fight-end",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-449",
+      "started_at": "2026-12-17T13:53:07Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/pads/",
+        "docs/destiny-islands-profile.md"
+      ],
+      "agent": "a911d645139ca8c56"
+    },
+    {
+      "issue": 457,
+      "branch": "fix/457-skipguard-tt-event",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-457",
+      "started_at": "2026-12-17T15:39:53Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/sceneskip.c",
+        "tests/host/skipguard_test.c",
+        "docs/skip-run-stalls.md"
+      ],
+      "agent": "a621a9e23f7272e34"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -728,30 +766,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 108,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-108.log",
-    "started_at": "2026-12-17T09:41:41Z"
-  },
-  "batch": {
-    "n": 108,
-    "lane": 7,
-    "branch": "batch/108",
-    "base": "fbe86f89404236c64ae2741ab0daadc127637108",
-    "issues": [
-      437,
-      439
-    ],
-    "merges": [
-      "5381f6a133d8e455cce91147c3fb84d31a805561",
-      "95830c873951ea02494e7a7000274d89328f15da"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -820,10 +836,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-107",
-        "commit": "4911071d71f91ce1f25e38078f020f193f80ce90"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-109",
+        "commit": "3ef5fa04e493789898c21911aba79ad37cb3f2ac"
       },
-      "last_good": "4911071d71f91ce1f25e38078f020f193f80ce90"
+      "last_good": "3ef5fa04e493789898c21911aba79ad37cb3f2ac"
     }
   },
   "lanes": [
@@ -1237,3 +1253,16 @@ continue.
 - 2026-12-17T09:24Z vita 7+8: disk 15 GiB: removed closed #294's stale relink build (runs/issue-294-1/base/build/work, 3.5 GB)
 - 2026-12-17T09:41Z vita 7+8: batch 107 judged pass (perf flags = #432's consumer cache fills, small). Merged 4911071d, closed #432 #440, baseline = batch-107
 - 2026-12-17T09:41Z vita 7+8: batch 108 (#437 #439) testing
+- 2026-12-17T09:42Z vita 7+8: dispatched #435 (CDRAM fragmentation, p1); batch 108 (#437 #439) building
+- 2026-12-17T10:15Z vita 7+8: owner: "vita is free for testing if you need it", then "Yes, run it" to the 10-run plan. Session runtime/hw-0.8.304/run.sh (sha1 c851b7e6) on 0.8.304 = develop 4911071d (VPK 66dd4e8c): tt/dj x2 + srctex=0 (#432), DI room 5 b3870why=1 key 1 vs 0 (#440), di3scene natmapc5=1 vs 2 shots 3600/5000 (#453). Owner merged PR #444 into main (89d2e754) from the review session
+- 2026-12-17T11:02Z vita 7+8: owner: "make sure main change are in develop branch now too": merged origin/main (#422, PR #444 #323 vifmodel=1) into develop as 6300069c; conflicts resolved keeping both sides (gsmem clut_entries + clut_read_src, host exit lines, natfar logs, dma-vif doc); cmdbuf.c's redundant libc prototypes dropped (broke macOS build); make test PASS, Vita compile rc 0. Owner: "remove any unused worktrees etc to free space": removed 6 merged .claude/worktrees, stale v03 scratchpad worktree, closed #312 cores, closed #415/#423 base builds; disk 12 -> 20 GiB. Batch 109 will carry main's changes (expect counter moves)
+- 2026-12-17T11:06Z vita 7+8: batch 108 judged pass (snap.pages noise). Merged 1b247958, closed #437 #439, baseline = batch-108
+- 2026-12-17T11:14Z vita 7+8: batch 108 merged onto develop-with-main (keys_audio.c conflict: both key sets kept, Vita compile rc 0); develop 1b247958 make test PASS. Next batch measures main's #422/#323 changes too
+- 2026-12-17T11:30Z vita 7+8: hw 0.8.304 session done (runtime/hw-0.8.304/RESULTS.md): #432 srctex free on console (tt 35.0/35.0, dj 46.3/46.3); #440 inconclusive (storm runs diverged after f8850); natmapc5=2 loses 12.7% draws on console too (#452); #453 pictures not fetched (hw_run has no shot fetch). Owner eboot put back, readback identical. hardware_pending cleared
+- 2026-12-17T12:33Z vita 7+8: #452 reported done (bbf079dd; report 452-1.md), gate started; #453 widened (wrong polygons with every natmapc5 in Vita3K). Dispatched #443 (storm GPU waits, docs only)
+- 2026-12-17T12:39Z vita 7+8: batch 109 (#452) testing
+- 2026-12-17T12:45Z vita 7+8: #443 reported (d0ddeb3d, docs: slot-capture waits from blits' pend_flush(0), likely); filed #454 (blitsel=1 + waits by caller; waits for #435: vitagl.c/keys_gpu.c) and #455 (console route into the storm event). #443 gating. Dispatched #445 (srctex cells patch)
+- 2026-12-17T13:52Z vita 7+8: #443 gate PASS, docs-only merged 682df657, closed
+- 2026-12-17T13:53Z vita 7+8: dispatched #449 (DI room 8 fight-end route, docs)
+- 2026-12-17T14:37Z vita 7+8: batch 109 judged pass (tt flag = main's skipstall=120, #457). Merged 3ef5fa04, closed #452, baseline = batch-109
+- 2026-12-17T15:39Z vita 7+8: #445 pictures srctex 0/1 identical (tt 4/4, dj 3/3); gate (re-run after worktree-clean of disc root files). Dispatched #457 (p1 skip guard)

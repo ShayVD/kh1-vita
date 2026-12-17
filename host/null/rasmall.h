@@ -28,6 +28,27 @@ const char *kh1_dma_rs_what;
 extern u32 kh1_vu1_rs_n[4];
 int kh1_vu1_rs_p1(const u32 (*q)[4], const u32 *codes, const u32 *t2, const u32 *const *pw, const u32 *pat, const u32 *pn,
                   u32 np);
+/* #323 (vu1.c vifmodel): the program's and the set-up's VIF1 codes and MPG words into the model's ordered log, or
+ * written as before (vifmodel=1, the tests' VU stub, a code the log does not take) */
+#pragma weak kh1_vu1_vm_code
+#pragma weak kh1_vu1_vm_data_n
+int kh1_vu1_vm_code(u32 w);
+int kh1_vu1_vm_data_n(const u32 *w, u32 n);
+#pragma weak kh1_vu1_vm_eager
+extern int kh1_vu1_vm_eager;
+/* (vifmodel=2 logs it and writes it: that write does not pay the log, which holds it already) */
+static void rs_code(u32 w) {
+    if (&kh1_vu1_vm_code && kh1_vu1_vm_code(w)) return;
+    if (&kh1_vu1_vm_eager) kh1_vu1_vm_eager = 1;
+    kh1_vif1_code(w);
+    if (&kh1_vu1_vm_eager) kh1_vu1_vm_eager = 0;
+}
+static void rs_data(const u32 *w, u32 n) {
+    if (&kh1_vu1_vm_data_n && kh1_vu1_vm_data_n(w, n)) return;
+    if (&kh1_vu1_vm_eager) kh1_vu1_vm_eager = 1;
+    kh1_vif1_data_n(w, n);
+    if (&kh1_vu1_vm_eager) kh1_vu1_vm_eager = 0;
+}
 #define RS_MEMO 32
 #define RS_CODES 8
 static struct {
@@ -104,17 +125,17 @@ static int rs_prog(u32 chcr, u32 tadr, KH1DmaWhere where) {
     hud_send(tadr);
     if (kh1_dma_rasmall == 2) kh1_vif1_keep(0);
     if (chcr & 0x40) { /* (TTE: each tag's upper words go first as codes, NOPs here) */
-        kh1_vif1_code(t[2]);
-        kh1_vif1_code(t[3]);
+        rs_code(t[2]);
+        rs_code(t[3]);
     }
     for (i = 0; i < rs_memo[slot].nc; i++) {
         u32 w = rs_memo[slot].w[i], num = w >> 16 & 0xFF;
-        kh1_vif1_code(w);
-        if ((w >> 24 & 0x7F) == 0x4A) kh1_vif1_data_n(d + rs_memo[slot].at[i] + 1, (num ? num : 256) * 2);
+        rs_code(w);
+        if ((w >> 24 & 0x7F) == 0x4A) rs_data(d + rs_memo[slot].at[i] + 1, (num ? num : 256) * 2);
     }
     if (chcr & 0x40) { /* (the END tag's) */
-        kh1_vif1_code(t[6]);
-        kh1_vif1_code(t[7]);
+        rs_code(t[6]);
+        rs_code(t[7]);
     }
     if (kh1_dma_rasmall == 2) { /* (check: the walk's VIF1 calls from the same state; the walk's kept) */
         VifStream v = { 0 };
@@ -154,7 +175,7 @@ static void rs_write(void) {
     if (&kh1_vu1_ra_nat) kh1_vu1_ra_nat = 1;
     while (i < n) {
         u32 c = d[i] >> 24 & 0x7F, num = d[i] >> 16 & 0xFF;
-        kh1_vif1_code(d[i]);
+        rs_code(d[i]);
         if (c == 0x4A) {
             u32 k = (num ? num : 256) * 2;
             if (nm < 4) {
@@ -163,7 +184,7 @@ static void rs_write(void) {
                 pn[nm] = k;
             }
             nm++;
-            kh1_vif1_data_n(d + i + 1, k);
+            rs_data(d + i + 1, k);
             i += 1 + k;
             continue;
         }

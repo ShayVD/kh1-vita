@@ -695,6 +695,7 @@ u32 kh1_natobj_vuadd_n;    /* (natobjvu: parts read at the draw, not listed by t
 u32 kh1_natobj_progs = 1u << 18 | 1u << 11 | 1u << 15 | 1u << 10 | 1u << 13; /* (2026-11-20: P13, natobj13) */
 /* 2026-11-24 (#313, dmawalk.c bowe=3): 1 when natobj draws parts of program num at the game's call, so its program
  * chain's send can be owed (P13: natobj=2 and natobj13 on) */
+u32 kh1_natobj_noprog; /* #323 (2026-12-16): no[5]'s parts with no program known for their chain (num < 0) */
 int kh1_natobj_takes(u32 num) {
     if (kh1_natobj < 2 || num > 31 || !(kh1_natobj_progs >> num & 1)) return 0;
     return num != 13 || kh1_natobj_p13;
@@ -1522,7 +1523,7 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
         }
         if (pay != no_pay) kh1_natobj_rbpay_n[0]++;
         if (!g) {
-            if (num < 0) { s->no[5]++; *why = (int)(5); return 0; }
+            if (num < 0) { s->no[5]++; kh1_natobj_noprog++; *why = (int)(5); return 0; }
             if (kh1_dma_send_skipped && !sent) kh1_dma_send_skipped(1, 0);
             if (!kh1_vu1_obj_draw((u32)num, pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; *why = (int)(5); return 0; }
             /* (P13's vi06 / vi08 / vi09 as its last run leaves them.  2026-11-24: not the I register: nd13_hit's
@@ -1725,7 +1726,7 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
        * the GS state flushed before, the VIF1 channel's handlers after; weak, so the unit tests link without it */
         extern void kh1_dma_send_skipped(int ch, int phase) __attribute__((weak));
         /* (the payload is built first even when the VU is at no program's entry, so natobj_test checks its bones) */
-        if (num < 0) { s->no[5]++; *why = (int)(5); return 0; }
+        if (num < 0) { s->no[5]++; kh1_natobj_noprog++; *why = (int)(5); return 0; }
         if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 0);
         if (!kh1_vu1_obj_draw((u32)num, no_pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; *why = (int)(5); return 0; }
         if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 1);

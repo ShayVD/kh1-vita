@@ -45,6 +45,14 @@ u32 kh1_np_gif(const u32 *p, u32 n, u32 *out) {
     if (npre) o = np_ents(o, e, npre, 0, 0); /* (no state: the primitives' tag is the packet's first, as the GIF form's) */
     e += npre * 4;
     if (form == KH1_NP_STATE) return (u32)(o - out) / 4;
+    if (form == KH1_NP_FAN) { /* (hudfan: the loop [UV, XYZ2], REGS 0x53) */
+        o = np_tag(o, cnt, p[1] >> 15 & 1, p[1] >> 16, 2, 0x53u, 0);
+        for (i = 0; i < cnt; i++, e += 4, o += 8) {
+            o[0] = e[0] & 0x3FFF, o[1] = e[0] >> 16 & 0x3FFF, o[2] = o[3] = 0;
+            o[4] = e[1] & 0xFFFF, o[5] = e[1] >> 16, o[6] = e[2], o[7] = e[3] ? 0x8000u : 0;
+        }
+        goto post;
+    }
     if (form == KH1_NP_STRIP4) { /* (func_001b3870's batch: the loop [(ST, RGBAQ, XYZF2) x 4], NREG 12) */
         o = np_tag(o, cnt, p[1] >> 15 & 1, p[1] >> 16, 12, 0x12412412u, 0x4124u);
         for (i = 0; i < cnt * 4; i++, o += 12) kh1_np_packed(e + i * 8, o);

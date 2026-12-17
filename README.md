@@ -90,6 +90,7 @@ code, against `tools/vita/discs.tsv`:
 | Kingdom Hearts Final Mix, Japanese retail | Japanese | Japanese | English |
 | English fan patch (<https://gamebanana.com/mods/365725>), v2.001 or the 2026-02-26 build | English | western | English |
 | PT-BR translation | Portuguese | western | Portuguese |
+| Spanish fan patch (<https://gamebanana.com/mods/756658>), v1.0 | Spanish | western | Spanish |
 | another build of those patches (same code, other data) | its own | western | English |
 
 A disc with other code or another layout gets the "disc not supported" amber screen. `discany=1` in `config.txt`
@@ -118,8 +119,10 @@ movies off unless `config.txt` also says `movies=1`.
 
 - **Log:** `ux0:data/kh1/kh1.log`, rewritten on every run.
 - **Saves:** `ux0:data/kh1/mc0/BISLPS-25198-NN/`, the PS2 memory card's own files.
-- **Shaders:** compiled on the device and cached in `ux0:data/kh1/shaders-vitagl/`. The VPK does not
-  precompile them; new variants compile as they appear, so short pauses are possible until the cache fills.
+- **Shaders:** compiled on the device and cached in `ux0:data/kh1/shaders-vitagl/`. A VPK built with a shader cache
+  seed (`KH1_SHADER_SEED=DIR`, docs/shader-cache-plan.md) copies its prebuilt shaders into that folder at the first
+  start (`shaderseed=0` in `config.txt` turns this off); any other variant compiles as it appears, so short pauses are
+  possible until the cache fills.
   `shaderlog=1` in `config.txt` logs each shader's preparation time. `shadertest`, `shacc_ext` and
   `shacc_restart` belong to the old GXM renderer and are ignored (and logged as such) under vitaGL.
 

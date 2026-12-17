@@ -39,6 +39,7 @@ import vpk_pack  # noqa: E402
 import livearea_png  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import returncheck  # noqa: E402
+import shaderseed  # noqa: E402
 
 # KH1_TITLE / KH1_APP_VER: scripts/build_vpk.py's versioned archives override them.
 TITLE = os.environ.get("KH1_TITLE", "Kingdom Hearts - VITA REMIX")
@@ -145,12 +146,13 @@ TARGETS = {
         out="out/vita", prefix="arm-vita-eabi-", defines=["-DKH1_VITA", "-fno-short-enums"],
         dirs=[("null", ("main.c",)), ("port", ()), ("ovr", ()), ("vita", ("gxm.c",)), ("vita/keys", ()), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())]
         + [(census.KIT + m, ()) for m in ("config", "log", "clocks", "watchdog", "procparam", "audioout", "touch", "modmenu", "perfcount")],
-        link=["-Wl,-q", "-Wl,--no-warn-rwx-segments", "-Wl,--no-enum-size-warning"],
+        link=["-Wl,-q", "-Wl,--no-warn-rwx-segments", "-Wl,--no-enum-size-warning",
+              "-Wl,--wrap=memcmp"],  # 0.4.9: host/vita/fastcmp.c in front of every memcmp (fastcmp=)
         libs=["-lvitaGL", "-lstdc++", "-lmathneon", "-lSceAppUtil_stub", "-lvitashark", "-lSceShaccCgExt", "-lSceShaccCg_stub", "-ltaihen_stub", "-lSceKernelDmacMgr_stub", "-lSceDisplay_stub", "-lSceGxm_stub", "-lSceSysmodule_stub", "-lSceCommonDialog_stub",
-              "-lSceAppMgr_stub", "-lScePgf_stub", "-lSceAudio_stub", "-lSceCtrl_stub", "-lSceTouch_stub", "-lSceSysmem_stub", "-lSceKernelModulemgr_stub", "-lScePower_stub", "-lm"]),
+              "-lSceAppMgr_stub", "-lScePgf_stub", "-lSceAudio_stub", "-lSceNgsUser_stub", "-lSceNgs_stub", "-lSceCtrl_stub", "-lSceTouch_stub", "-lSceSysmem_stub", "-lSceKernelModulemgr_stub", "-lScePower_stub", "-lkubridge_stub_weak", "-lm"]),  # (kubridge: crashrep.c)
     "linux-arm": dict(
         out="out/armlinux", prefix="arm-linux-gnueabihf-", defines=["-DKH1_HOST", "-fno-pic", "-fno-stack-protector", "-mfpu=neon"],
-        dirs=[("null", ()), ("port", ()), ("ovr", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c", "log_batch.c", "log_async.c", "vitagl.c", "vgl_ui.c", "movie.c", "perfcount.c")), ("armlinux", ()),
+        dirs=[("null", ()), ("port", ()), ("ovr", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c", "log_batch.c", "log_async.c", "vitagl.c", "vgl_ui.c", "movie.c", "perfcount.c", "crashrep.c", "fastcmp.c")), ("armlinux", ()),
               (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())],
         link=["-no-pie", "-Wl,--no-warn-execstack"], libs=["-lm"]),
 }
@@ -403,6 +405,12 @@ def package(b, out, elf):
         if os.environ.get("KH1_PACK_DISTART") == "1" and os.path.isfile(di):
             art.append((di, "data/di_start.sav"))
             print("vita: packing runtime/di_start.sav as app0:data/di_start.sav (the Destiny Islands start)")
+        # 0.4.6 (docs/shader-cache-plan.md): a vitaGL shader cache from outside the repo (KH1_SHADER_SEED=DIR, else
+        # runtime/shaders-vitagl; KH1_SHADER_SEED=0 none) packed as app0:shaders/; host/vita/shaderseed.h copies it into
+        # ux0:data/kh1/shaders-vitagl at boot (config shaderseed=), so a new install reads its shaders, not compiles them
+        seed, line = shaderseed.art(ROOT, os.environ.get("VITAGL", os.path.join(ROOT, "third_party", "vitaGL")), out)
+        art += seed
+        print(line)
         return vpk_pack.pack(elf, vpk, TITLE_ID, VERSION, TITLE, art, work=out, b=b)
     except vpk_pack.PackError as e:
         print("vita: %s" % e)

@@ -75,7 +75,7 @@ The same four ELFs, compared by function (`layout.tsv`) and by piece (`tools/hos
      nothing is copied.
   2. the pieces and defs blocks are copied.
   3. the disc's row sets `kh1_lang_en`, the western-font path of `include/lang.h`, and the language of the port's own
-     menus (`kh1_disc_ui_pt`, host/vita/menu.c).
+     menus (`kh1_disc_ui`: English, or PT-BR for the scene pause menu, or Spanish for every port menu; host/vita/menu.c).
 
   The log line reads `kh1-disc: SLPS_251.98 sha256 …, code sha256 …: <name>`, then `kh1-disc: N data pieces and M
   blocks loaded …`.
@@ -97,6 +97,7 @@ The same four ELFs, compared by function (`layout.tsv`) and by piece (`tools/hos
 | ELF `53eca2…` | 1 | en | English fan patch, ISOMaker 2026-02-26 build |
 | ELF `ef2a55…` | 1 | en | English fan patch v2.001 |
 | ELF `b447ee…` | 1 | pt | PT-BR translation |
+| ELF `864fc4…` | 1 | es | Spanish translation (supersora22) |
 | code `884dc4…` | 1 | en | any variant of those patches with the same code |
 
 To add a disc, run `python3 -I tools/vita/discmap.py --check /path/to/disc.iso`. It prints both hashes, whether the

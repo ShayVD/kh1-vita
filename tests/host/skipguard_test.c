@@ -7,8 +7,9 @@
  *     is over" next frame); with skipguard=0 the skip run stays;
  *   - while the name entry is open START is the game's (not hidden) and starts no skip run; once it closes
  *     (func_0024d490) START skips again;
- *   - a skip run whose VMs do not move is lifted after about 300 frames (298-302); one whose VM moves every frame is
- *     not lifted in 1,000; with skipguard=0 a still one is not lifted in 1,000.
+ *   - a skip run whose VMs do not move is lifted after about 120 frames (118-122, skipstall='s default; 300 with
+ *     skipstall=300); one whose VM moves every frame is not lifted in 1,000; with skipguard=0 a still one is not lifted
+ *     in 1,000.
  * Built (tests/port_selftest.sh): gcc -std=gnu89 -O1 -w -DKH1_HOST -Iinclude -Ihost/include
  * tests/host/skipguard_test.c host/port/sceneskip.c. */
 #include <stdio.h>
@@ -36,7 +37,7 @@ int kh1_movie_skippable(void) { return 0; } /* the cutscene pause menu (2026-12-
 static s32 name_closed = 1;
 s32 func_0024d490(void) { return name_closed; }
 unsigned int kh1_host_cd_reads; /* the ports' main.c */
-extern int kh1_skip_scenes, kh1_skip_guard;
+extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall;
 void kh1_sceneskip_pad(u8 *data);
 
 static int fails, checks;
@@ -118,17 +119,26 @@ int main(void) {
     name_closed = 1;
     kh1_skip_guard = 1;
 
-    /* a still skip run is lifted after about 300 frames */
-    D_0037A378 = 2;
-    event();
-    skip();
-    lifted_at = -1;
-    for (i = 1; i <= 1000 && lifted_at < 0; i++) {
-        pad(0);
-        if (!(D_0037A378 & 1)) lifted_at = i;
+    /* a still skip run is lifted after about 120 frames (skipstall='s default), 300 with skipstall=300 */
+    {
+        static const int stall[2] = {0, 300};
+        int k;
+        for (k = 0; k < 2; k++) {
+            int want = stall[k] ? stall[k] : 120;
+            if (stall[k]) kh1_skip_stall = stall[k];
+            D_0037A378 = 2;
+            event();
+            skip();
+            lifted_at = -1;
+            for (i = 1; i <= 1000 && lifted_at < 0; i++) {
+                pad(0);
+                if (!(D_0037A378 & 1)) lifted_at = i;
+            }
+            snprintf(what, sizeof what, "a still skip run lifted after about %d frames (at %d)", want, lifted_at);
+            check(lifted_at >= want - 2 && lifted_at <= want + 2, what);
+        }
+        kh1_skip_stall = 120;
     }
-    snprintf(what, sizeof what, "a still skip run lifted after about 300 frames (at %d)", lifted_at);
-    check(lifted_at >= 298 && lifted_at <= 302, what);
 
     /* one that moves is not */
     event();
