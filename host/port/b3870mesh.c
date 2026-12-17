@@ -376,7 +376,7 @@ static unsigned long long why_clock(void) {
 unsigned long long kh1_b3870_part_ns[5];
 u32 kh1_b3870_part_n[5];
 u32 kh1_b3870_made_n[4];
-extern u32 kh1_b3870_key_n[9];
+extern u32 kh1_b3870_key_n[12];
 extern int kh1_b3870_key, kh1_b3870_keyn;
 #define PT() (kh1_b3870_why_t > 0 ? why_clock() : 0ull)
 #define PT_ADD(i, t)                                                                                                   \
@@ -494,28 +494,28 @@ int kh1_b3870_why_line(char *b, int n, int total) {
         }
     }
     { /* #440: the meshes made by why, the key's work, and (b3870why=1) the GPU path's parts */
-        static u32 m0[4], k0[9], pn0[5];
+        static u32 m0[4], k0[12], pn0[5];
         static unsigned long long p0[5];
-        u32 dm[4], dk[9], dn[5];
+        u32 dm[4], dk[12], dn[5];
         unsigned long long dp[5];
         for (i = 0; i < 4; i++) dm[i] = kh1_b3870_made_n[i] - (total ? 0 : m0[i]);
-        for (i = 0; i < 9; i++) dk[i] = kh1_b3870_key_n[i] - (total ? 0 : k0[i]);
+        for (i = 0; i < 12; i++) dk[i] = kh1_b3870_key_n[i] - (total ? 0 : k0[i]);
         for (i = 0; i < 5; i++) dp[i] = kh1_b3870_part_ns[i] - (total ? 0 : p0[i]), dn[i] = kh1_b3870_part_n[i] - (total ? 0 : pn0[i]);
         if ((dm[0] | dm[1] | dm[2] | dm[3]) && o < n)
             o += snprintf(b + o, n - o, "; made %u: empty slot %u, another model %u, new words %u, room gone %u",
                           dm[0] + dm[1] + dm[2] + dm[3], dm[0], dm[1], dm[2], dm[3]);
         if (dk[0] && o < n)
-            o += snprintf(b + o, n - o, "; b3870key=%d/%d: %u keyed, %u by the sample%s, %u whole (%u turns), %u misses, "
-                          "%u never trusted, %u not quiet, %u sample words, %u blind",
-                          kh1_b3870_key, kh1_b3870_keyn, dk[0], dk[1], kh1_b3870_key == 2 ? " (would be)" : "", dk[2],
-                          dk[3], dk[4], dk[5], dk[6], dk[7], dk[8]);
+            o += snprintf(b + o, n - o, "; b3870key=%d/%d: %u keyed, %u fast, %u whole; sample: %u taken%s (%u turns), "
+                          "%u misses, %u never trusted, %u not quiet, %u words, %u blind; fast misses %u",
+                          kh1_b3870_key, kh1_b3870_keyn, dk[0], dk[9], dk[2], dk[1],
+                          kh1_b3870_key == 2 ? " (would be)" : "", dk[3], dk[4], dk[5], dk[6], dk[7], dk[8], dk[10]);
         if (kh1_b3870_why_t > 0 && (dn[0] | dn[2]) && o < n)
             o += snprintf(b + o, n - o, "; parts us: key %llu (%u), made %llu (%u), rows %llu (%u), barrier+sync %llu, "
                           "hand-over %llu", dp[0] / 1000ull, dn[0], dp[1] / 1000ull, dn[1], dp[2] / 1000ull, dn[2],
                           dp[3] / 1000ull, dp[4] / 1000ull);
         if (!total) {
             for (i = 0; i < 4; i++) m0[i] = kh1_b3870_made_n[i];
-            for (i = 0; i < 9; i++) k0[i] = kh1_b3870_key_n[i];
+            for (i = 0; i < 12; i++) k0[i] = kh1_b3870_key_n[i];
             for (i = 0; i < 5; i++) p0[i] = kh1_b3870_part_ns[i], pn0[i] = kh1_b3870_part_n[i];
         }
     }
@@ -563,6 +563,7 @@ struct KH1B3870GpuMesh {
     u32 voff, ioff;
     u32 room; /* (#344, b3870room: its room's id in natobj's reserve, kh1_natobj_fx_alloc's; 0 the set's) */
     u32 samp, send, sok, svol; /* (#440, b3870key: the sample, the command list's end, the sample kept, never trusted) */
+    u32 fh, vh;                /* (#440, b3870key=2: the fast key and gm_full's vertex part, for the misses) */
     KH1B3870Cmd cmd[GM_CMDS];
 };
 static KH1B3870GpuMesh gm_tab[GM_TAB];
@@ -611,22 +612,29 @@ static u32 gm_full(const GmWalk *w) {
 }
 /* #440 (docs/native-b3870.md "The cheap key"; config b3870key=, the host's KH1_HOST_B3870KEY; 1 the default): the
  * full hash above was ~890 guest reads a call of the room-5 storm event's ~90 vertices and ~62 quads, every picture,
- * though most calls find their mesh unchanged.  As ldtrust / imgtrust do for uploads: a slot that holds this model
- * (the same model and vertex-list addresses, the same command list's extent, quads and commands) takes the call as
- * unchanged by a sample: the command headers (read by the walk anyway), every 7th vertex halfword and every 7th
- * command-list word (7: prime to the records' 3 halfwords, 8 and 10 words, so every field of the records is seen
- * across them), and the first and last words of both.  Not taken by the sample: within 60 frames of a room change or
- * a disc read (gsmem.c kh1_gsmem_trust_quiet_at), the slot's frame of b3870keyn (16; staggered by the slot) to be
- * hashed whole, and a slot whose whole hash once changed while its sample did not (never trusted again until another
- * model takes the slot).  2: check mode, the full hash every call (the decision 0's) and the calls the sample would
- * have taken wrongly counted (the b3870why line's "misses").  0: the full hash every call, as before */
+ * one serial FNV-1a step (a multiply's latency) a halfword or word.
+ * 1: gm_fast, the same words (the vertex list's 6 bytes a vertex, the command list from its start to its end) read as
+ *    32-bit words through one host pointer each, in four FNV-1a lanes (word i into lane i % 4), the lanes folded at
+ *    the end.  Each lane's xor-then-multiply by an odd number is one-to-one in each word, so a change of any one word
+ *    always changes the key, as gm_full's; the four chains overlap.  No sample, no trust rules.
+ * 3: (opt-in) a slot that holds this model (the same model and vertex-list addresses, the same command list's extent,
+ *    quads and commands) takes the call as unchanged by a sample: the command headers (read by the walk anyway), every
+ *    7th vertex halfword and every 7th command-list word, and the last of both.  Not taken by the sample: within 60
+ *    frames of a room change or a disc read (gsmem.c kh1_gsmem_trust_quiet_at), the slot's frame of b3870keyn (16,
+ *    staggered by the slot) to be hashed whole, and a slot whose whole hash once changed while its sample did not.
+ *    Check mode found it blind once in Deep Jungle (docs/native-b3870.md), so it is not the default.
+ * 2: check mode: gm_full decides (as 0) and gm_fast and the sample are judged against it: the calls whose fast key
+ *    or sample found the slot's model the same while gm_full did not are counted (the b3870why line's misses), and
+ *    the first 16 of them logged (b3870keymiss: the model, the frame, which part changed).
+ * 0: gm_full every call, as before */
 int kh1_b3870_key = -1;  /* (-1: the host reads KH1_HOST_B3870KEY at the first call, else 1) */
 int kh1_b3870_keyn = 16; /* (the host's KH1_HOST_B3870KEYN) */
-u32 kh1_b3870_key_n[9];  /* keyed calls, taken by the sample, hashed whole, whole on the slot's turn, misses (2: the
-                          * sample took a changed model; 1: a turn found a change the sample did not), slots marked
-                          * never-trusted, not quiet (room change or disc read), the sample's words read, the sample blind (its words the
-                          * same, the whole hash not: any rule) */
+u32 kh1_b3870_key_n[12]; /* keyed calls; 3: taken by the sample (2: would be); gm_full's; 3: whole on the slot's turn;
+                          * the sample's misses (2: it would have taken a changed model; 3: a turn found a change it
+                          * did not); slots marked never-trusted; not quiet; the sample's words read; the sample blind
+                          * (its words the same, gm_full's not, any rule); gm_fast's; gm_fast's misses (2); spare */
 int kh1_gsmem_trust_quiet_at(u32 frame, u32 *was, u32 *since) __attribute__((weak));
+extern void kh1_vita_log(const char *fmt, ...) __attribute__((weak));
 static u32 gk_was = ~0u, gk_since;
 static int key_mode(void) {
     if (kh1_b3870_key < 0) {
@@ -640,6 +648,32 @@ static int key_mode(void) {
     }
     return kh1_b3870_key;
 }
+/* gm_fast's lanes over n bytes at p (a tail of 1-3 bytes zero-padded into lane 1) */
+static void fast_lanes(u32 *l, const u8 *p, u32 n) {
+    u32 a = l[0], b = l[1], c = l[2], d = l[3], i, w0, w1, w2, w3;
+    for (i = 0; i + 16 <= n; i += 16) {
+        __builtin_memcpy(&w0, p + i, 4), __builtin_memcpy(&w1, p + i + 4, 4);
+        __builtin_memcpy(&w2, p + i + 8, 4), __builtin_memcpy(&w3, p + i + 12, 4);
+        a = (a ^ w0) * 16777619u, b = (b ^ w1) * 16777619u, c = (c ^ w2) * 16777619u, d = (d ^ w3) * 16777619u;
+    }
+    for (; i + 4 <= n; i += 4) __builtin_memcpy(&w0, p + i, 4), a = (a ^ w0) * 16777619u;
+    if (i < n) w0 = 0, __builtin_memcpy(&w0, p + i, n - i), b = (b ^ w0 ^ 0x9E3779B9u) * 16777619u;
+    l[0] = a, l[1] = b, l[2] = c, l[3] = d;
+}
+static u32 rotl32(u32 x, u32 r) { return x << r | x >> (32 - r); }
+static u32 gm_fast(const GmWalk *w) {
+    u32 l[4] = {2166136261u, 0x811C9DC6u, 0x27D4EB2Fu, 0x165667B1u};
+    fast_lanes(l, (const u8 *)VR_P(w->vl), w->nv * 6);
+    l[0] = rotl32(l[0], 5) ^ w->nv; /* (the vertices' bytes apart from the commands') */
+    fast_lanes(l, (const u8 *)VR_P(w->t0), w->t8 - w->t0);
+    kh1_b3870_key_n[9]++;
+    return (l[0] ^ rotl32(l[1], 8) ^ rotl32(l[2], 16) ^ rotl32(l[3], 24)) ^ w->nq * 31u ^ w->nc;
+}
+static u32 gm_vpart(const GmWalk *w) { /* (check mode's log: the vertices' part of gm_full) */
+    u32 h = 2166136261u, i;
+    for (i = 0; i < w->nv * 3; i++) h = (h ^ LHU(w->vl + 2 * i)) * 16777619u;
+    return h;
+}
 static u32 gm_sample(const GmWalk *w) {
     u32 h = w->hd ^ w->nq * 31u ^ w->nc, i, nh = w->nv * 3, nw = (w->t8 - w->t0) / 4, r = 4;
     for (i = 0; i < nh; i += 7) h = (h ^ LHU(w->vl + 2 * i)) * 16777619u;
@@ -650,28 +684,32 @@ static u32 gm_sample(const GmWalk *w) {
     kh1_b3870_key_n[7] += r;
     return h;
 }
-/* the call's key for slot g (gm_tab's or hm_tab's index k): the full hash, or the slot's when the sample takes it
- * (*took); *s the sample, kept by gm_keep when the slot holds this mesh after the call */
+/* the call's key for slot g (gm_tab's or hm_tab's index k), and (*took) whether the sample took it as the slot's;
+ * k->s, fh, vh: the sample, the fast key and the vertices' part, kept by gm_keep when the slot holds this mesh */
+typedef struct {
+    u32 s, fh, vh;
+} GmKeep;
 unsigned long kh1_host_frame(void) __attribute__((weak));
-static u32 gm_key(KH1B3870GpuMesh *g, u32 k, u32 s2, const GmWalk *w, u32 *s, int *took) {
-    int mode = key_mode(), same, can, turn = 0;
+static u32 gm_key(KH1B3870GpuMesh *g, u32 k, u32 s2, const GmWalk *w, GmKeep *kp, int *took) {
+    int mode = key_mode(), here, same, can, turn = 0, fsame;
     u32 h, f;
     *took = 0;
-    *s = 0;
+    kp->s = kp->fh = kp->vh = 0;
     kh1_b3870_key_n[0]++;
+    if (mode == 1) return gm_fast(w);
     if (!mode) {
         kh1_b3870_key_n[2]++;
         return gm_full(w);
     }
-    *s = gm_sample(w);
-    same = g->sok && g->model == s2 && g->verts == w->vl && g->send == w->t8 && g->nq == w->nq && g->ncmd == w->nc &&
-           *s == g->samp;
+    here = g->sok && g->model == s2 && g->verts == w->vl && g->send == w->t8 && g->nq == w->nq && g->ncmd == w->nc;
+    kp->s = gm_sample(w);
+    same = here && kp->s == g->samp;
     can = same && !g->svol;
     f = kh1_host_frame ? (u32)kh1_host_frame() : 0;
     if (can && &kh1_gsmem_trust_quiet_at && !kh1_gsmem_trust_quiet_at(f, &gk_was, &gk_since)) can = 0, kh1_b3870_key_n[6]++;
     if (can && (kh1_b3870_keyn <= 1 || !((f + k) % (u32)kh1_b3870_keyn))) can = 0, turn = 1;
     if (can) kh1_b3870_key_n[1]++;
-    if (can && mode == 1) {
+    if (can && mode == 3) {
         *took = 1;
         return g->hash;
     }
@@ -680,18 +718,38 @@ static u32 gm_key(KH1B3870GpuMesh *g, u32 k, u32 s2, const GmWalk *w, u32 *s, in
     if (turn) {
         kh1_b3870_key_n[3]++;
         if (h != g->hash) {
-            if (mode == 1) kh1_b3870_key_n[4]++; /* (found late: the sample took it since its last turn) */
+            if (mode == 3) kh1_b3870_key_n[4]++; /* (found late: the sample took it since its last turn) */
             g->svol = 1, kh1_b3870_key_n[5]++;
         }
     }
-    if (can && h != g->hash) kh1_b3870_key_n[4]++; /* (2: a miss, the sample would have taken a changed model) */
-    if (same && h != g->hash) kh1_b3870_key_n[8]++; /* (the sample blind to a change, whatever the rules) */
+    if (mode != 2) return h;
+    kp->fh = gm_fast(w), kp->vh = gm_vpart(w);
+    fsame = here && kp->fh == g->fh;
+    if (can && h != g->hash) kh1_b3870_key_n[4]++;
+    if (same && h != g->hash) kh1_b3870_key_n[8]++;
+    if (fsame && h != g->hash) kh1_b3870_key_n[10]++;
+    if (((same || fsame) && h != g->hash)) {
+        static u32 said;
+        if (said < 16) {
+            said++;
+#ifdef KH1_VITA
+            if (kh1_vita_log)
+                kh1_vita_log("kh1-vita: b3870keymiss: frame %u model %08x verts %08x nv %u nq %u nc %u: %s%s, the %s changed\n",
+                             f, s2, w->vl, w->nv, w->nq, w->nc, same ? "the sample" : "", fsame ? " the fast key" : "",
+                             kp->vh != g->vh ? "vertices" : "command list");
+#else
+            printf("kh1-host: b3870keymiss: frame %u model %08x verts %08x nv %u nq %u nc %u: %s%s, the %s changed\n", f, s2,
+                   w->vl, w->nv, w->nq, w->nc, same ? "the sample" : "", fsame ? " the fast key" : "",
+                   kp->vh != g->vh ? "vertices" : "command list");
+#endif
+        }
+    }
     return h;
 }
-/* the slot holds the call's mesh (found or just built): its sample kept for the next call */
-static void gm_keep(KH1B3870GpuMesh *g, const GmWalk *w, u32 s, int fresh) {
+/* the slot holds the call's mesh (found or just built): what gm_key needs next time */
+static void gm_keep(KH1B3870GpuMesh *g, const GmWalk *w, const GmKeep *kp, int fresh) {
     if (fresh) g->svol = 0;
-    g->samp = s, g->send = w->t8, g->sok = kh1_b3870_key != 0;
+    g->samp = kp->s, g->fh = kp->fh, g->vh = kp->vh, g->send = w->t8, g->sok = kh1_b3870_key >= 2;
 }
 static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm);
 /* ---- #284 diagnostics (b3870dbg bits, 0 the default; docs/native-b3870.md "b3870gpu=1 against b3870gpu=0") ----
@@ -805,7 +863,8 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
     KH1B3870Mesh m;
     KH1B3870GpuMesh *g;
     GmWalk w;
-    u32 h, k, vb, ib, off, vl, room = 0, smp;
+    u32 h, k, vb, ib, off, vl, room = 0;
+    GmKeep smp;
     int rm, took; /* (#344: rooms one a mesh) */
     unsigned long long t0, t1;
     if (!kh1_b3870_gpu || !&kh1_vita_gxm_ppp_ok || !kh1_vita_gxm_ppp_ok || !&kh1_vu1_draw || !kh1_vu1_draw ||
@@ -877,11 +936,11 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
         g->model = s2, g->verts = vl, g->hash = h, g->gen = &kh1_natobj_res_gen ? kh1_natobj_res_gen : 0;
         g->nq = m.nq, g->ncmd = m.ncmd, g->voff = off, g->ioff = off + vb, g->room = room;
         __builtin_memcpy(g->cmd, m.cmd, m.ncmd * sizeof(KH1B3870Cmd));
-        gm_keep(g, &w, smp, fresh);
+        gm_keep(g, &w, &smp, fresh);
         kh1_b3870_gpu_n[4]++;
         PT_ADD(1, t1);
     } else
-        gm_keep(g, &w, smp, 0);
+        gm_keep(g, &w, &smp, 0);
     kh1_b3870_why_last = B3870_WHY_GPU;
     kh1_b3870_gpu_n[0]++;
     return g;
@@ -1079,7 +1138,8 @@ const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm) {
     KH1B3870Mesh m;
     KH1B3870GpuMesh *g;
     GmWalk w;
-    u32 h, k, vl, smp;
+    u32 h, k, vl;
+    GmKeep smp;
     int took;
     if (!kh1_b3870_host) return 0;
     if (gm_walk(s2, prm, &w)) {
@@ -1108,10 +1168,10 @@ const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm) {
         g->model = s2, g->verts = vl, g->hash = h, g->gen = 0;
         g->nq = m.nq, g->ncmd = m.ncmd, g->voff = g->ioff = 0;
         __builtin_memcpy(g->cmd, m.cmd, m.ncmd * sizeof(KH1B3870Cmd));
-        gm_keep(g, &w, smp, fresh);
+        gm_keep(g, &w, &smp, fresh);
         kh1_b3870_host_n[3]++;
     } else
-        gm_keep(g, &w, smp, 0);
+        gm_keep(g, &w, &smp, 0);
     kh1_b3870_why_last = B3870_WHY_GPU;
     kh1_b3870_host_n[0]++;
     return g;
