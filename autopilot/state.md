@@ -21,6 +21,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/dmawalk.c"
       ],
       "agent": "a4bfb441ddc0a6a45"
+    },
+    {
+      "issue": 435,
+      "branch": "perf/435-cdram-fragmentation",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-435",
+      "started_at": "2026-12-17T09:42:24Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/vitagl.c",
+        "host/port/texcache.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a2abe4936050e7e1b"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1237,3 +1251,4 @@ continue.
 - 2026-12-17T09:24Z vita 7+8: disk 15 GiB: removed closed #294's stale relink build (runs/issue-294-1/base/build/work, 3.5 GB)
 - 2026-12-17T09:41Z vita 7+8: batch 107 judged pass (perf flags = #432's consumer cache fills, small). Merged 4911071d, closed #432 #440, baseline = batch-107
 - 2026-12-17T09:41Z vita 7+8: batch 108 (#437 #439) testing
+- 2026-12-17T09:42Z vita 7+8: dispatched #435 (CDRAM fragmentation, p1); batch 108 (#437 #439) building
