@@ -25,17 +25,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a2abe4936050e7e1b"
     },
     {
-      "issue": 443,
-      "branch": "perf/443-di-storm-gpu-waits",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-443",
-      "started_at": "2026-12-17T12:32Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/destiny-islands-profile.md"
-      ],
-      "agent": "a1a03dd35a210d63a"
-    },
-    {
       "issue": 445,
       "branch": "perf/445-srctex-cells",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-445",
@@ -1267,3 +1256,4 @@ continue.
 - 2026-12-17T12:33Z vita 7+8: #452 reported done (bbf079dd; report 452-1.md), gate started; #453 widened (wrong polygons with every natmapc5 in Vita3K). Dispatched #443 (storm GPU waits, docs only)
 - 2026-12-17T12:39Z vita 7+8: batch 109 (#452) testing
 - 2026-12-17T12:45Z vita 7+8: #443 reported (d0ddeb3d, docs: slot-capture waits from blits' pend_flush(0), likely); filed #454 (blitsel=1 + waits by caller; waits for #435: vitagl.c/keys_gpu.c) and #455 (console route into the storm event). #443 gating. Dispatched #445 (srctex cells patch)
+- 2026-12-17T13:52Z vita 7+8: #443 gate PASS, docs-only merged 682df657, closed
