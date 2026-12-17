@@ -11,37 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 428,
-      "branch": "fix/428-natmap-3-the-room-cell-drawing-loses",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-428",
-      "started_at": "2026-12-16T15:46:02Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natmap.c",
-        "host/port/cmdbuf.c",
-        "host/port/shadergen.c",
-        "host/port/natdraw.c",
-        "host/vita/gxm.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "a8a174b8517b46805"
-    },
-    {
-      "issue": 431,
-      "branch": "perf/431-gumfast-default-24",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-431",
-      "started_at": "2026-12-16T22:03:43Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/port/vu1.c",
-        "host/port/vu1_draw.h",
-        "host/vita/keys/keys_dma.c",
-        "docs/gummi-flight-profile.md"
-      ],
-      "agent": "a0f58f01571d222aa"
-    },
-    {
       "issue": 434,
       "branch": "perf/434-di-cutscene-gpu-wait",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-434",
@@ -54,17 +23,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md"
       ],
       "agent": "ad98a1133c26af1a8"
-    },
-    {
-      "issue": 436,
-      "branch": "perf/436-di-room5-game-thread",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-436",
-      "started_at": "2026-12-17T00:40:57Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/destiny-islands-profile.md"
-      ],
-      "agent": "a320d1d6eeec49a82"
     },
     {
       "issue": 440,
@@ -771,8 +729,31 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 105,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-105.log",
+    "started_at": "2026-12-17T02:04:33Z"
+  },
+  "batch": {
+    "n": 105,
+    "lane": 7,
+    "branch": "batch/105",
+    "base": "a93e91764770bb6a15d0f84709fd6089c8974e0d",
+    "issues": [
+      428,
+      431,
+      436
+    ],
+    "merges": [
+      "7d7f4b33087023891c0b8b24b52fdf2dd30c3ca9",
+      "a8b34893feecabf22786db49440c33b3f1508c58",
+      "ee8ed38cb31d59bea9cddcdaf1f1c3a374ce95c7"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1228,3 +1209,4 @@ continue.
 - 2026-12-17T01:55Z vita 7+8: #436 gate PASS (docs only); joins batch 105 with #428 and #431
 - 2026-12-17T01:56Z vita 7+8: batch 104 (#424): 10 routes rc=0; perf FAIL: tt event gsreads +3.6% / snap pages +45.7% and dc uni.uploads +2.6% are the known bimodal noise (reverse of batch 103's moves; batch 101 the same); dj gpu.gsreads 0.213 -> 0.247 is new (0.213 exactly for 7 batches): rerunning dj on 5cf146a0 with srcop=1 and srcop=0
 - 2026-12-17T02:03Z vita 7+8: batch 104 judged pass (perf flags noise; dj gsreads rerun 0.213 with srcop 1 and 0). Merged f28fe266, closed #424, baseline = batch-104
+- 2026-12-17T02:04Z vita 7+8: batch 105 (#428 #431 #436) testing
