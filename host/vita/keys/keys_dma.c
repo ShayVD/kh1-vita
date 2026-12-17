@@ -62,8 +62,8 @@
  *                             batch keeps its gumhash key slot and gumknown verdict slot on the chain's record, so its
  *                             run goes from its key straight to them and reads the routine slots no held unpack writes
  *                             from VU memory directly (gumfast=8 the path before it); + 64 that one's check mode (the
- *                             lookups made too, compared and used; vu1_draw.h kh1_vu1_gm_n); + 32 (#402, the default
- *                             since: gumfast=56; gumfast=24 the path before it): while a Gummi program is in micro
+ *                             lookups made too, compared and used; vu1_draw.h kh1_vu1_gm_n); + 32 (#402, gumfast=56;
+ *                             off by default since #431, gumfast=24 the path before it): while a Gummi program is in micro
  *                             memory the walk's absolute V4-32 unpacks are owed instead of written (vu1.c nc_go) and
  *                             the programs' set-up run (MSCAL 000) is made natively from the owed words (vu1_draw.h
  *                             ndg_setup), so a later object's unpack at the same start drops the last one unwritten;
