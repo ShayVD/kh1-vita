@@ -35,6 +35,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md"
       ],
       "agent": "a2abe4936050e7e1b"
+    },
+    {
+      "issue": 443,
+      "branch": "perf/443-di-storm-gpu-waits",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-443",
+      "started_at": "2026-12-17T12:32Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/destiny-islands-profile.md"
+      ],
+      "agent": "a1a03dd35a210d63a"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1235,3 +1246,4 @@ continue.
 - 2026-12-17T11:06Z vita 7+8: batch 108 judged pass (snap.pages noise). Merged 1b247958, closed #437 #439, baseline = batch-108
 - 2026-12-17T11:14Z vita 7+8: batch 108 merged onto develop-with-main (keys_audio.c conflict: both key sets kept, Vita compile rc 0); develop 1b247958 make test PASS. Next batch measures main's #422/#323 changes too
 - 2026-12-17T11:30Z vita 7+8: hw 0.8.304 session done (runtime/hw-0.8.304/RESULTS.md): #432 srctex free on console (tt 35.0/35.0, dj 46.3/46.3); #440 inconclusive (storm runs diverged after f8850); natmapc5=2 loses 12.7% draws on console too (#452); #453 pictures not fetched (hw_run has no shot fetch). Owner eboot put back, readback identical. hardware_pending cleared
+- 2026-12-17T12:33Z vita 7+8: #452 reported done (bbf079dd; report 452-1.md), gate started; #453 widened (wrong polygons with every natmapc5 in Vita3K). Dispatched #443 (storm GPU waits, docs only)
