@@ -1137,7 +1137,7 @@ static void bigpool_free(const void *p) {
  * room change while the arena held 4.8 MiB: what the port's textures need changes by room */
 u32 kh1_vita_texarena = 16;
 u32 kh1_vita_ta_made, kh1_vita_ta_kib, kh1_vita_ta_over, kh1_vita_ta_over_kib, kh1_vita_ta_peak, kh1_vita_ta_waits,
-    kh1_vita_ta_chunks_made, kh1_vita_ta_chunks_freed;
+    kh1_vita_ta_chunks_made, kh1_vita_ta_chunks_freed, kh1_vita_ta_room_tiles, kh1_vita_ta_room_kib;
 volatile u32 kh1_vita_ta_used, kh1_vita_ta_nchunks;
 #define TA_LO 8                /* the smallest block: 256 bytes */
 #define TA_HI 20               /* a chunk: 1 MiB */
@@ -1254,13 +1254,14 @@ static void *ta_alloc(u32 bytes) {
     ta_reclaim();
     while ((1u << k) < bytes)
         k++;
-    for (j = k; j <= TA_HI && i < 0; j++) /* (the smallest free block that holds it, in the earliest chunk) */
-        for (n = 0; n < TA_CHUNKS && i < 0; n++)
-            if (ta_c[n].mem && (i = ta_find(&ta_c[n], j)) >= 0)
+    for (j = k; j <= TA_HI && !c; j++) /* (the smallest free block that holds it, in the fullest chunk that has one) */
+        for (n = 0; n < TA_CHUNKS; n++)
+            if (ta_c[n].mem && ta_c[n].nfree[j - TA_LO] && (!c || ta_c[n].used > c->used))
                 c = &ta_c[n];
-    if (i >= 0)
+    if (c) {
         j--;
-    else if ((c = ta_chunk_new()) != 0) {
+        i = ta_find(c, j);
+    } else if ((c = ta_chunk_new()) != 0) {
         j = TA_HI;
         i = 0;
     } else {
@@ -1520,6 +1521,27 @@ static void heap_room(void) {
         at = 0;
     }
 }
+/* #435 (texarena): at a room change the tile copies in chunks no draw bound for BIG_IDLE frames are given back (made
+ * again from their source at their next bind, the same texels), so that the chunks the last room filled can empty and
+ * go back to vitaGL (Vita3K's tt route: 14 chunks held 9.8 MiB, 4.5 MiB of them free in pieces, the tile copies 102
+ * made and 60 freed within 150-1000 frames) */
+static void ta_room(void) {
+    static u32 rc;
+    u32 i;
+    if (kh1_room_changes == rc)
+        return;
+    rc = kh1_room_changes;
+    if (!kh1_vita_texarena || !kh1_vita_ta_nchunks)
+        return;
+    for (i = 0; i < tile_n; i++)
+        if (tile[i].id && ta_owns(tile[i].mem) && gxm_frame_no - tile[i].frame > BIG_IDLE) {
+            kh1_vita_ta_room_tiles++;
+            kh1_vita_ta_room_kib += tile[i].bytes >> 10;
+            tile_free(i);
+        }
+    while (tile_n && !tile[tile_n - 1].id)
+        tile_n--;
+}
 /* 2026-11-22 (docs/vita-gpu-memory-stalls.md, config gpushed=, default 1): when a GPU allocation of the port fails (a
  * texture, a tile copy, a target), every tile copy no draw of this frame bound is given back at once, as tile_age gives
  * back old ones (vitaGL frees each when the frames that drew it are done): up to regmap's 8 MiB, so the next try, a few
@@ -1594,9 +1616,10 @@ void kh1_vita_gxm_meminfo(void) {
         kh1_vita_log("kh1-vita: texarena=%u: %u KiB used in %u chunks of 1 MiB (the most %u KiB; %u chunks made, %u "
                      "given back), %u frees waiting for their scene; %u textures made in them (%u KiB), %u went to "
                      "vitaGL's heap with no chunk to hold them (%u KiB; %u this window), %u waits for a full list of "
-                     "frees\n", kh1_vita_texarena, kh1_vita_ta_used >> 10, kh1_vita_ta_nchunks, kh1_vita_ta_peak,
-                     kh1_vita_ta_chunks_made, kh1_vita_ta_chunks_freed, ta_pend_n, kh1_vita_ta_made, kh1_vita_ta_kib,
-                     kh1_vita_ta_over, kh1_vita_ta_over_kib, wo, kh1_vita_ta_waits);
+                     "frees; %u idle tile copies given back at room changes (%u KiB)\n", kh1_vita_texarena,
+                     kh1_vita_ta_used >> 10, kh1_vita_ta_nchunks, kh1_vita_ta_peak, kh1_vita_ta_chunks_made,
+                     kh1_vita_ta_chunks_freed, ta_pend_n, kh1_vita_ta_made, kh1_vita_ta_kib, kh1_vita_ta_over,
+                     kh1_vita_ta_over_kib, wo, kh1_vita_ta_waits, kh1_vita_ta_room_tiles, kh1_vita_ta_room_kib);
     b[0] = 0;
     for (i = 0; i < TM_N; i++)
         if (kh1_vita_texmiss[i])
@@ -5070,6 +5093,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     loose_age(); /* #289 (loosefit) */
     if (ta_pend_n) /* #435 (texarena) */
         ta_reclaim();
+    ta_room();   /* #435 (texarena) */
     heap_room(); /* #302 (heapinfo) */
     fdump_live = 0;
     if (fdump_on()) {
