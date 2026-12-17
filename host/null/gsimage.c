@@ -485,11 +485,17 @@ static void w_load_gen(const u32 *a, const u32 *d, u32 nqw) {
         kh1_gs_sml_n[0]++;
     }
 }
-/* stage 4 part 2: a kept copy replaced (ldsrc): its bindings given up, the buffer freed after the next frame copy */
+/* stage 4 part 2: a kept copy replaced (ldsrc): its bindings given up, the buffer freed after the next frame copy.
+ * #432 (pipes.c srctex, docs/emulation-map.md "Step 4b"): with srctex on, the recording queue's consumer may still
+ * decode a texture from the copy (an op put before this one names it), so the bindings are given up here and the
+ * buffer goes through the recording queue: pipes.c frees it once the consumer has run every op put before (weak: a
+ * build without pipes.c frees it as before) */
+int kh1_pipes_st_drop(const void *p, u32 bytes) __attribute__((weak));
 static void w_big_drop(const u32 *a, const u32 *d, u32 nqw) {
     unsigned long long p = (unsigned long long)a[1] << 32 | a[0];
     (void)d;
     (void)nqw;
+    if (kh1_pipes_st_drop && kh1_pipes_st_drop((const void *)(unsigned long)p, a[2])) return;
     kh1_gsmem_src_forget((const void *)(unsigned long)p, a[2], 1);
 }
 

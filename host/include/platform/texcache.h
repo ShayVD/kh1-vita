@@ -152,6 +152,11 @@ typedef struct {
     /* 2026-11-20 (texoom): the bytes the entries hold (texels and raw words), the entries dropped because an
      * allocation failed (evict_mem), and the allocations that failed (alloc_fails, retried or not) */
     u32 bytes, evict_mem, alloc_fails;
+    /* #432 (pipes.c srctex; docs/emulation-map.md "Step 4b"): new entries go into slots first .. first + count - 1 only
+     * (kh1_texcache_init: 0 and the capacity), so two caches can number the GPU's textures apart; the budget in texels
+     * this cache keeps to (0: kh1_texcache_budget less cut, the texels another cache keeps); the scratch's texels (a
+     * fill or a read of a larger texture is not kept: full) */
+    u32 first, count, budget, cut, nscratch;
 } KH1TexCache;
 /* 2026-11-20 (texoom=, docs/native-map-renderer.md "The new area's collapse"): 1, an entry's texels that cannot be
  * allocated (the heap full) drop the least recently drawn entry no draw of this frame reads and try again, instead of
@@ -165,6 +170,12 @@ typedef void (*KH1TexRead)(u32 tex0_lo, u32 tex0_hi, u32 *out, void *ctx);
 
 /* 0, or -1 when the scratch buffer cannot be had */
 int kh1_texcache_init(KH1TexCache *c);
+/* #432: as kh1_texcache_init with a scratch of `texels` (at most 1M): a cache that only kh1_texcache_get_key fills */
+int kh1_texcache_init_scratch(KH1TexCache *c, u32 texels);
+/* #432: the slots new entries go into (first, count within the capacity), the budget (0: kh1_texcache_budget less cut) */
+void kh1_texcache_range(KH1TexCache *c, u32 first, u32 count, u32 budget, u32 cut);
+/* #432: the hash an entry keeps of its n texels (KH1TexSlot's hash) */
+u32 kh1_texcache_hash(const u32 *t, u32 n);
 void kh1_texcache_free(KH1TexCache *c);
 /* a new frame: entries drawn before it may be dropped */
 void kh1_texcache_frame(KH1TexCache *c);
