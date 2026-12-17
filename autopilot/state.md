@@ -742,7 +742,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": true,
   "job": null,
   "batch": null,
   "external": [
@@ -1235,3 +1234,4 @@ continue.
 - 2026-12-17T11:02Z vita 7+8: owner: "make sure main change are in develop branch now too": merged origin/main (#422, PR #444 #323 vifmodel=1) into develop as 6300069c; conflicts resolved keeping both sides (gsmem clut_entries + clut_read_src, host exit lines, natfar logs, dma-vif doc); cmdbuf.c's redundant libc prototypes dropped (broke macOS build); make test PASS, Vita compile rc 0. Owner: "remove any unused worktrees etc to free space": removed 6 merged .claude/worktrees, stale v03 scratchpad worktree, closed #312 cores, closed #415/#423 base builds; disk 12 -> 20 GiB. Batch 109 will carry main's changes (expect counter moves)
 - 2026-12-17T11:06Z vita 7+8: batch 108 judged pass (snap.pages noise). Merged 1b247958, closed #437 #439, baseline = batch-108
 - 2026-12-17T11:14Z vita 7+8: batch 108 merged onto develop-with-main (keys_audio.c conflict: both key sets kept, Vita compile rc 0); develop 1b247958 make test PASS. Next batch measures main's #422/#323 changes too
+- 2026-12-17T11:30Z vita 7+8: hw 0.8.304 session done (runtime/hw-0.8.304/RESULTS.md): #432 srctex free on console (tt 35.0/35.0, dj 46.3/46.3); #440 inconclusive (storm runs diverged after f8850); natmapc5=2 loses 12.7% draws on console too (#452); #453 pictures not fetched (hw_run has no shot fetch). Owner eboot put back, readback identical. hardware_pending cleared
