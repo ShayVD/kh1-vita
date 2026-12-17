@@ -738,7 +738,40 @@ whole. `lkop`'s `no entry` column counts the lookups the consumer answers (the w
 also put with the hash of the worker's answer. The consumer fills from the cells and compares (`fills differ`), and
 compares its cache's entry for the key (`entries differ`).
 
-Measurements: to follow (Vita3K, tt and dj).
+**What needs `gsmem.c`.** The cells of a texture over several bindings are `gsmem.c`'s state (`sb_of`, `sbd`,
+`sb_xy`, `tk_ok`), and #432's files do not include `gsmem.c`. `kh1_gsmem_tex_src_cells` is therefore a weak symbol
+in `pipes.c`, and its body is a patch kept beside #432's runs (`runtime/autopilot/runs/issue-432-1/gsmem-cells.patch`).
+Without it only one-binding textures (the key's first word is the source) go to the consumer: on tt, 1,260 of the
+4,964 lookups below.
+
+Measured in Vita3K (`lkop=2 gsprov=1 snd=0`, a `make vpk` of this branch with the `gsmem.c` patch applied, #406's
+routes, whole runs; `runtime/autopilot/runs/issue-432-1/v3k-{tt,dj}-s{0,1,2}`, totals by `sum.py`). w_ppp's texture
+lookups:
+
+| route | srctex | lookups | the last one's | worker cache: stamp | source key | GS contents | decoded | put by key | one binding | by cells | not taken: no cells |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| tt | 0 | 10,760 | 2,054 | 2,633 | 5,510 | 542 | 20 | 0 | | | |
+| tt | 1 | 10,759 | 2,054 | 561 | 2,627 | 541 | 12 | 4,964 | 1,260 | 3,704 | 3,741 |
+| dj | 0 | 8,944 | 6,364 | 1,676 | 882 | 1 | 21 | 0 | | | |
+| dj | 1 | 8,864 | 6,363 | 648 | 223 | 0 | 9 | 1,621 | 225 | 1,396 | 880 |
+
+With `srctex=1` the consumer answered tt's 4,964 by its cache 4,950 times and filled 14 entries; dj's 1,621, 1,608
+and 13. No lookup lacked a source key, none was too large, the consumer's cache was never full and never left a lookup
+with no slot. Kept copies through the consumer: tt 1,416 given up, 1,416 freed after it; dj 230 and 230; none left.
+The worker's cache was full 260 times on tt with either setting (0 on dj).
+
+The check mode (`srctex=2`): tt compared 4,917 lookups and dj 1,562. In both, 0 fills and 0 cache entries differed
+from the worker's answer, and the worker had a texture for every one.
+
+Fixed-frame window grabs (`CAPTURE=1` with `hold=`, the screen unlocked), `srctex=0` against `1` on the same VPK: tt
+1501 / 3001 / 4501 / 6001 and dj 3001 / 3501 / 4001, 7 of 7 byte-identical.
+
+What stays on the worker: about half of the keyed lookups that are not the last one's again (tt 3,741, dj 880) have
+no cells. Their texture has a block stored since its binding (#419's kept blocks: the identity keys it, but the source
+may be freed before the consumer runs) or a binding read in another PSM. The consumer could answer those by key while
+its cache holds the entry, if the worker knew it did; a key with no entry there still needs the worker's decode. The
+key itself (`kh1_gsmem_tex_src`) is still made on the worker from `gsmem.c`'s bindings. `cmdbuf.c`'s atfree reads the
+worker's cache, so it keeps the alpha test for draws of the consumer's textures (its conservative answer).
 
 ### 3d. Counters (perfcount) for the emulated work
 
