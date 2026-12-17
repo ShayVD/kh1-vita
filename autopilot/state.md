@@ -34,6 +34,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/destiny-islands-profile.md"
       ],
       "agent": "a1a03dd35a210d63a"
+    },
+    {
+      "issue": 445,
+      "branch": "perf/445-srctex-cells",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-445",
+      "started_at": "2026-12-17T12:45:24Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsmem.c"
+      ],
+      "agent": "addb5e58348d17369"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1255,3 +1266,4 @@ continue.
 - 2026-12-17T11:30Z vita 7+8: hw 0.8.304 session done (runtime/hw-0.8.304/RESULTS.md): #432 srctex free on console (tt 35.0/35.0, dj 46.3/46.3); #440 inconclusive (storm runs diverged after f8850); natmapc5=2 loses 12.7% draws on console too (#452); #453 pictures not fetched (hw_run has no shot fetch). Owner eboot put back, readback identical. hardware_pending cleared
 - 2026-12-17T12:33Z vita 7+8: #452 reported done (bbf079dd; report 452-1.md), gate started; #453 widened (wrong polygons with every natmapc5 in Vita3K). Dispatched #443 (storm GPU waits, docs only)
 - 2026-12-17T12:39Z vita 7+8: batch 109 (#452) testing
+- 2026-12-17T12:45Z vita 7+8: #443 reported (d0ddeb3d, docs: slot-capture waits from blits' pend_flush(0), likely); filed #454 (blitsel=1 + waits by caller; waits for #435: vitagl.c/keys_gpu.c) and #455 (console route into the storm event). #443 gating. Dispatched #445 (srctex cells patch)
