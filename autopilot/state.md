@@ -746,31 +746,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 105,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-105.log",
-    "started_at": "2026-12-17T02:04:33Z"
-  },
-  "batch": {
-    "n": 105,
-    "lane": 7,
-    "branch": "batch/105",
-    "base": "a93e91764770bb6a15d0f84709fd6089c8974e0d",
-    "issues": [
-      428,
-      431,
-      436
-    ],
-    "merges": [
-      "7d7f4b33087023891c0b8b24b52fdf2dd30c3ca9",
-      "a8b34893feecabf22786db49440c33b3f1508c58",
-      "ee8ed38cb31d59bea9cddcdaf1f1c3a374ce95c7"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -839,10 +816,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-104",
-        "commit": "f28fe2666be43dcc57faca60925160f0623ff357"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-105",
+        "commit": "8f7607c8564e510cde53a8ee450159371b6a1a7b"
       },
-      "last_good": "f28fe2666be43dcc57faca60925160f0623ff357"
+      "last_good": "8f7607c8564e510cde53a8ee450159371b6a1a7b"
     }
   },
   "lanes": [
@@ -1229,3 +1206,4 @@ continue.
 - 2026-12-17T02:04Z vita 7+8: batch 105 (#428 #431 #436) testing
 - 2026-12-17T02:06Z vita 7+8: #434 attempt 1: cause not named (events unreachable in Vita3K from the card's saves); opt-in passinfo=1 + gputime longest-scene lines added for the owner's next play log; gate started; #434 stays open. Dispatched #432 (step 4b)
 - 2026-12-17T03:14Z vita 7+8: #434 gate PASS (opt-in passinfo/gputime lines; #434 stays open for the owner's next play log); goes into batch 106
+- 2026-12-17T04:50Z vita 7+8: batch 105 clean pass (all routes rc=0, perf PASS). Merged 8f7607c8, closed #428 #431 #436, baseline = batch-105
