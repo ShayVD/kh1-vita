@@ -311,7 +311,7 @@ static VertProg vert[KH1_VERT_VARIANTS];
 int kh1_vita_gxm_native_ok;
 int kh1_vita_gxm_skin_ok; /* 2026-11-01: and its skinned variants (KH1_VERT_SKIN) */
 int kh1_vita_gxm_lit_ok; /* 0.0.42: and its lit variants (KH1_VERT_LIT) */
-int kh1_vita_gxm_map_ok; /* 0.0.45: and its map variants (KH1_VERT_MAP): not loaded here, natvb3 off */
+int kh1_vita_gxm_map_ok; /* 0.0.45: and its map variants (KH1_VERT_MAP; #428: loaded here too) */
 int kh1_vita_gxm_sk5_ok; /* 2026-11-12: and its five-bone skinned variants (KH1_VERT_SKIN5) */
 /* 2026-11-02 (natdraw.h natvb): the MiB of GPU memory natvb's entries get (config.txt natvbmb=), and its draws so far */
 u32 kh1_vita_natvb_mb = 24, kh1_vita_natvb_draws; /* (2026-11-19: 24, was 16: natobj's 5 MiB reserve fits under its quarter) */
@@ -2535,6 +2535,21 @@ int kh1_vita_gxm_init(void) {
         if (vert_load(i)) {
             kh1_vita_log("kh1-gxm: skinned vertex shader %u (%s) unavailable: natskin is off\n", i, kh1_vertkey_str(i));
             kh1_vita_gxm_skin_ok = 0;
+        }
+    /* #428: the lit (natvb12, natobj) and map (natvb3, natmap's colour scale) variants on their own, as vitagl.c loads
+     * them: without them their draws were not drawn here at all (no vertex program), so the stand-in's picture lost
+     * natmap=3's P0 (the map form) and the bodies' lit draws */
+    kh1_vita_gxm_lit_ok = kh1_vita_gxm_skin_ok;
+    for (i = KH1_VERT_LIT; i < KH1_VERT_MAP && kh1_vita_gxm_lit_ok; i++)
+        if (vert_load(i)) {
+            kh1_vita_log("kh1-gxm: lit vertex shader %u (%s) unavailable: natvb12 is off\n", i, kh1_vertkey_str(i));
+            kh1_vita_gxm_lit_ok = 0;
+        }
+    kh1_vita_gxm_map_ok = kh1_vita_gxm_native_ok;
+    for (i = KH1_VERT_MAP; i < KH1_VERT_SKIN5 && kh1_vita_gxm_map_ok; i++)
+        if (vert_load(i)) {
+            kh1_vita_log("kh1-gxm: map vertex shader %u (%s) unavailable: natvb3 is off\n", i, kh1_vertkey_str(i));
+            kh1_vita_gxm_map_ok = 0;
         }
     /* 2026-11-12: the five-bone ones (natvb13b5) on their own */
     kh1_vita_gxm_sk5_ok = kh1_vita_gxm_skin_ok;
