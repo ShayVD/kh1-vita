@@ -11,18 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 452,
-      "branch": "fix/452-natmap-c4-walk-grid-ready",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-452",
-      "started_at": "2026-12-17T08:53:15Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natmap.c",
-        "host/null/dmawalk.c"
-      ],
-      "agent": "a4bfb441ddc0a6a45"
-    },
-    {
       "issue": 435,
       "branch": "perf/435-cdram-fragmentation",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-435",
@@ -35,6 +23,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md"
       ],
       "agent": "a2abe4936050e7e1b"
+    },
+    {
+      "issue": 443,
+      "branch": "perf/443-di-storm-gpu-waits",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-443",
+      "started_at": "2026-12-17T12:32Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/destiny-islands-profile.md"
+      ],
+      "agent": "a1a03dd35a210d63a"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -742,8 +741,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 109,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-109.log",
+    "started_at": "2026-12-17T12:39:31Z"
+  },
+  "batch": {
+    "n": 109,
+    "lane": 7,
+    "branch": "batch/109",
+    "base": "d967688832e3e58725f06a435c67787834453605",
+    "issues": [
+      452
+    ],
+    "merges": [
+      "75f142dddbfd1e9b221c21fd0973ae0f340b1fd9"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1235,3 +1253,5 @@ continue.
 - 2026-12-17T11:06Z vita 7+8: batch 108 judged pass (snap.pages noise). Merged 1b247958, closed #437 #439, baseline = batch-108
 - 2026-12-17T11:14Z vita 7+8: batch 108 merged onto develop-with-main (keys_audio.c conflict: both key sets kept, Vita compile rc 0); develop 1b247958 make test PASS. Next batch measures main's #422/#323 changes too
 - 2026-12-17T11:30Z vita 7+8: hw 0.8.304 session done (runtime/hw-0.8.304/RESULTS.md): #432 srctex free on console (tt 35.0/35.0, dj 46.3/46.3); #440 inconclusive (storm runs diverged after f8850); natmapc5=2 loses 12.7% draws on console too (#452); #453 pictures not fetched (hw_run has no shot fetch). Owner eboot put back, readback identical. hardware_pending cleared
+- 2026-12-17T12:33Z vita 7+8: #452 reported done (bbf079dd; report 452-1.md), gate started; #453 widened (wrong polygons with every natmapc5 in Vita3K). Dispatched #443 (storm GPU waits, docs only)
+- 2026-12-17T12:39Z vita 7+8: batch 109 (#452) testing
