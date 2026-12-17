@@ -767,10 +767,11 @@ static void host_clock_report(void) {
                                "(switch); check mode %u compared, %u differ\n", kh1_dma_rbtex, kh1_dma_rbt_n[0],
                                kh1_dma_rbt_n[1], kh1_dma_rbt_n[2], kh1_dma_rbt_n[3], kh1_dma_rbt_n[4]);
                         extern int kh1_dma_rbop;
-                        extern u32 kh1_dma_rbo_n[4];
+                        extern u32 kh1_dma_rbo_n[6];
                         printf("kh1-host: rbop=%d: %u parts put as one op, %u holds put alone, %u PATH1 marks taken in, %u "
-                               "payloads not natobj's\n", kh1_dma_rbop, kh1_dma_rbo_n[0], kh1_dma_rbo_n[1],
-                               kh1_dma_rbo_n[2], kh1_dma_rbo_n[3]);
+                               "payloads not natobj's; %u parts put as one op with their walked mesh send, %u mesh sends held "
+                               "and put alone\n", kh1_dma_rbop, kh1_dma_rbo_n[0], kh1_dma_rbo_n[1], kh1_dma_rbo_n[2],
+                               kh1_dma_rbo_n[3], kh1_dma_rbo_n[4], kh1_dma_rbo_n[5]);
                         {
                             extern u32 kh1_cmd_rbj_n[7] __attribute__((weak));
                             if (kh1_cmd_rbj_n)

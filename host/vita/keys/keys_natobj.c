@@ -64,8 +64,11 @@
  *                             same ops put with no DMA walk (dmawalk.c kh1_dma_ot_take); 2 also the walk's tag list made
  *                             and compared
  *       rbop=0                2026-12-02 (docs/native-rb.md step 2): a part's texture send and its native draw as the
- *                             three GS queue ops of before (w_send, w_objtex, w_native_dir); 1, the default: as one
- *                             op (dmawalk.c w_rbpart), the same calls in the same order on the GS worker
+ *                             three GS queue ops of before (w_send, w_objtex, w_native_dir); 1: as one op (dmawalk.c
+ *                             w_rbpart), the same calls in the same order on the GS worker; 2, the default since
+ *                             0.4.31 (#409): also a part whose mesh chain is walked (natone's w_bdraw or packet by
+ *                             packet): its texture send's ops, the mesh send's start and the chain as one op
+ *                             (dmawalk.c w_rbbd / w_rbpw)
  *       ikpf=0                natrb-8 (docs/native-rb.md step 5): the skeleton's pass without asking for the next
  *                             bones' rows ahead (host/ovr/ik.c); 1, the default: asked for; 2 the A/B (neonprof=1's
  *                             timed passes alternate, the [RB] skeleton line gives us a plain bone with and without)
@@ -141,9 +144,9 @@ void kh1_keys_natobj_log_window(int part) {
         if (kh1_rbprof) { /* 2026-12-02 (docs/native-rb.md step 1): renderer B's cost by thread, this window */
             extern int kh1_dma_rbtex;
             extern int kh1_dma_rbop, kh1_dma_rbop_pub;
-            extern u32 kh1_dma_rbo_n[4];
-            static u32 o0[4];
-            u32 o[4];
+            extern u32 kh1_dma_rbo_n[6];
+            static u32 o0[6];
+            u32 o[6];
             extern u32 kh1_dma_rbt_n[5], kh1_dma_rbw_us[3], kh1_dma_rbw_n[3], kh1_pipes_rbr_n, kh1_pipes_rbr_us;
             extern volatile u32 kh1_vita_rbs_us[KH1_GXM_OPS], kh1_vita_rbs_n[KH1_GXM_OPS];
             static u32 g0[2][KH1_RBP_N], t0[5], w0[2][3], r0[2], s0[2][KH1_GXM_OPS];
@@ -157,7 +160,7 @@ void kh1_keys_natobj_log_window(int part) {
                 w[0][j] = kh1_dma_rbw_us[j] - w0[0][j], w0[0][j] = kh1_dma_rbw_us[j];
                 w[1][j] = kh1_dma_rbw_n[j] - w0[1][j], w0[1][j] = kh1_dma_rbw_n[j];
             }
-            for (j = 0; j < 4; j++) o[j] = kh1_dma_rbo_n[j] - o0[j], o0[j] = kh1_dma_rbo_n[j];
+            for (j = 0; j < 6; j++) o[j] = kh1_dma_rbo_n[j] - o0[j], o0[j] = kh1_dma_rbo_n[j];
             r[0] = kh1_pipes_rbr_us - r0[0], r0[0] = kh1_pipes_rbr_us;
             r[1] = kh1_pipes_rbr_n - r0[1], r0[1] = kh1_pipes_rbr_n;
             for (j = 0; j < KH1_GXM_OPS; j++) {
@@ -191,7 +194,8 @@ void kh1_keys_natobj_log_window(int part) {
                  sb[0][KH1_GXM_BLIT] / 1000, sb[1][KH1_GXM_BLIT], sb[0][KH1_GXM_SET_REGION] / 1000,
                  sb[1][KH1_GXM_SET_REGION]);
             vlog("kh1-vita: [RB] rbop=%d: %u parts put as one GS queue op, %u holds put alone (another op first), %u PATH1 "
-                 "marks taken in, %u payloads not natobj's\n", kh1_dma_rbop, o[0], o[1], o[2], o[3]);
+                 "marks taken in, %u payloads not natobj's; %u parts put as one op with their walked mesh send (rbop=2), %u "
+                 "mesh sends held and put alone\n", kh1_dma_rbop, o[0], o[1], o[2], o[3], o[4], o[5]);
             { /* natrb-11 (docs/native-rb.md): natobj's matrices set without matdedup (vitagl.c kh1_vita_rbm_n) */
                 extern int kh1_vita_rbmat, kh1_vita_opsample;
                 extern volatile u32 kh1_vita_rbm_n[3];

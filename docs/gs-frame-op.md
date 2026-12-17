@@ -412,3 +412,14 @@ ms a window (ops a window). Vita3K's timing is not the console's; the op counts 
 The `natgsdirect=1:` line there: ~20,000 marks a window, ~17,000 of them handed over in a payload's op, ~200 in a map
 chain's, ~2,500 ops of marks alone. In this route the payload ops do not join each other (another op, renderer B's
 texture slot or a send, comes between), so `w_native_dir` keeps its op count; the marks' own ops are what goes.
+
+## Renderer B's texture sends in the payload ops (`rbop=`, #356, #409; `rbop=2` the default since 0.4.31)
+
+A renderer B part's texture send (`w_send` + `w_objtex`) is held on the game thread and joined into the op that draws
+the part (dmawalk.c `rbo_*`, docs/native-rb.md "Step 2"): `rbop=1` into natobj's payload op (`w_rbpart`), `rbop=2`
+(#409) also into a walked mesh chain's op (`w_rbbd` with natone's `w_bdraw`, `w_rbpw` with a packet-by-packet chain's
+first payload), the mesh send's `w_send` and marks inside. The worker makes the same calls in the same order. On the
+host's tt route (frames 4,000-6,000) `rbop=2` takes the worker's ops from 423,482 to 295,747 (`w_objtex` 45,233 -> 0),
+with GS digests and the submitted-frames hash identical to `rbop=1`. #356's `natgsdirect=2` (the autopilot's develop)
+is not in this tree; `rbop` is this tree's form of the same fold.
+
