@@ -29,7 +29,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": null,
       "files": [
         "docs/destiny-islands-profile.md",
-        "host/vita/main.c"
+        "host/vita/main.c",
+        "host/vita/keys/keys_audio.c"
       ],
       "agent": "a108704571d82a9a4"
     }
@@ -1229,3 +1230,4 @@ continue.
 - 2026-12-17T06:45Z vita 7+8: batch 106 judged pass (perf flags known noise). Merged a982531e, #434 stays open (owner play log owed), baseline = batch-106
 - 2026-12-17T06:45Z vita 7+8: batch 107 (#432 #440 #411) testing
 - 2026-12-17T06:47Z vita 7+8: dispatched #437 (DI room 8 core 1). #435 waits for batch 107 (texcache.c, emulation-map.md)
+- 2026-12-17T07:22Z vita 7+8: #437 done (room 8 slow windows = waits on GS worker, driven by w_load_gen rebinding; sndmask= opt-in switch; Files widened to keys_audio.c); gating. Filed #448 (w_load_gen rebinding) and #449 (fight's end route)
