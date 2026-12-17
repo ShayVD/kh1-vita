@@ -26,6 +26,11 @@
  *                             ux0:data/kh1/sndrec.bin (tests/host/snd_test.c replays it); off by default
  *       sndprof=1             2026-11-19 (#216): a "sound by pass" line each window, the mix's time split by pass
  *                             and its voices counted (spu2.c); off by default (it reads the clock per pass and block)
+ *       sndmask=HEX           #437 (host/vita/main.c snd_mask_apply): the three sound threads' CPU mask (hex, of
+ *                             0x70000: 10000 core 0, 20000 core 1, 40000 core 2), set over audio.c's as each thread
+ *                             starts; 50000 keeps them off core 1, the GS worker's, for the console's A/B of
+ *                             Destiny Islands' room 8.  0, the default: as before (sndcore= decides).  Ignored with
+ *                             sndcore=-2 and for a thread on the system's core 3
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -37,6 +42,7 @@ int kh1_keys_audio(char *line, char *v) {
     else if (strcmp(line, "iopmem") == 0) kh1_iop_mem_fast = atoi(v); /* 2026-11-11: iop.c's fast translated driver */
     else if (strcmp(line, "sndrec") == 0) kh1_vita_snd_rec = atoi(v); /* 2026-11-11: audio.c's sound recording */
     else if (strcmp(line, "sndprof") == 0) { extern int kh1_spu2_prof; kh1_spu2_prof = atoi(v); } /* #216: the mix by pass */
+    else if (strcmp(line, "sndmask") == 0) { extern int kh1_vita_snd_mask; kh1_vita_snd_mask = (int)strtoul(v, 0, 16); } /* #437 */
     else if (strcmp(line, "iopcb") == 0) kh1_iop_cb = atoi(v); /* 2026-11-09: iop.c, before the driver loads */
     else return 0;
     return 1;
