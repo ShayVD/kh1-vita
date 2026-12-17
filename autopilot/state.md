@@ -753,27 +753,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "job": {
-    "kind": "batch",
-    "issue": 109,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-109.log",
-    "started_at": "2026-12-17T12:39:31Z"
-  },
-  "batch": {
-    "n": 109,
-    "lane": 7,
-    "branch": "batch/109",
-    "base": "d967688832e3e58725f06a435c67787834453605",
-    "issues": [
-      452
-    ],
-    "merges": [
-      "75f142dddbfd1e9b221c21fd0973ae0f340b1fd9"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -842,10 +823,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-108",
-        "commit": "1b247958edb67b57a14bf56adb04430fde913b85"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-109",
+        "commit": "3ef5fa04e493789898c21911aba79ad37cb3f2ac"
       },
-      "last_good": "1b247958edb67b57a14bf56adb04430fde913b85"
+      "last_good": "3ef5fa04e493789898c21911aba79ad37cb3f2ac"
     }
   },
   "lanes": [
@@ -1270,3 +1251,4 @@ continue.
 - 2026-12-17T12:45Z vita 7+8: #443 reported (d0ddeb3d, docs: slot-capture waits from blits' pend_flush(0), likely); filed #454 (blitsel=1 + waits by caller; waits for #435: vitagl.c/keys_gpu.c) and #455 (console route into the storm event). #443 gating. Dispatched #445 (srctex cells patch)
 - 2026-12-17T13:52Z vita 7+8: #443 gate PASS, docs-only merged 682df657, closed
 - 2026-12-17T13:53Z vita 7+8: dispatched #449 (DI room 8 fight-end route, docs)
+- 2026-12-17T14:37Z vita 7+8: batch 109 judged pass (tt flag = main's skipstall=120, #457). Merged 3ef5fa04, closed #452, baseline = batch-109
