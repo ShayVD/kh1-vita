@@ -1213,3 +1213,4 @@ continue.
 - 2026-12-17T03:14Z vita 7+8: #434 gate PASS (opt-in passinfo/gputime lines; #434 stays open for the owner's next play log); goes into batch 106
 - 2026-12-17T04:50Z vita 7+8: batch 105 clean pass (all routes rc=0, perf PASS). Merged 8f7607c8, closed #428 #431 #436, baseline = batch-105
 - 2026-12-17T04:51Z vita 7+8: batch 106 (#434 opt-in lines) testing; #434 stays open
+- 2026-12-17T06:07Z vita 7+8: #432 attempt 1 reported (srctex=1 default; one-binding textures on the consumer, check mode 0 differ, 7/7 pictures identical); gating. Filed follow-ups #445 (gsmem cells patch), #446 (kept-block textures), #447 (atfree on consumer slots)
