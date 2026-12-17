@@ -494,3 +494,18 @@ natobj payload op, so a folded texture record has no payload op to join and is a
 `w_objtex` ops become `w_native_dir` ops one for one); what goes is each part's `w_send` op and the marks' ops. On
 Vita3K (and so the console's route) the parts are natobj payloads and the records join them (above). Folding the
 texture record into `w_bdraw`'s op too would be a step of its own.
+
+## Renderer B's texture sends in the payload ops (`rbop=`, #356, #409; `rbop=2` the default since 0.4.31)
+
+A renderer B part's texture send (`w_send` + `w_objtex`) is held on the game thread and joined into the op that draws
+the part (dmawalk.c `rbo_*`, docs/native-rb.md "Step 2"): `rbop=1` into natobj's payload op (`w_rbpart`), `rbop=2`
+(#409) also into a walked mesh chain's op (`w_rbbd` with natone's `w_bdraw`, `w_rbpw` with a packet-by-packet chain's
+first payload), the mesh send's `w_send` and marks inside. The worker makes the same calls in the same order. On the
+host's tt route (frames 4,000-6,000) `rbop=2` takes the worker's ops from 423,482 to 295,747 (`w_objtex` 45,233 -> 0),
+with GS digests and the submitted-frames hash identical to `rbop=1`. #356's `natgsdirect=2` (the autopilot's develop)
+is not in this tree; `rbop` is this tree's form of the same fold.
+
+In develop (after merging main's #409, 2026-12-17) both are in the tree: `kh1_dma_ot_take` tries `rbop` first, so with
+`rbop=2` the default every renderer B texture send is held by `rbo_*` and #356's `natgsdirect=2` fold (above) no longer
+runs by default; `rbop=0` brings it back. The autopilot's next batch measures the pair.
+
