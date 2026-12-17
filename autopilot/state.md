@@ -742,7 +742,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": null,
+  "hardware_pending": true,
   "job": {
     "kind": "batch",
     "issue": 108,
@@ -1252,3 +1252,4 @@ continue.
 - 2026-12-17T09:41Z vita 7+8: batch 107 judged pass (perf flags = #432's consumer cache fills, small). Merged 4911071d, closed #432 #440, baseline = batch-107
 - 2026-12-17T09:41Z vita 7+8: batch 108 (#437 #439) testing
 - 2026-12-17T09:42Z vita 7+8: dispatched #435 (CDRAM fragmentation, p1); batch 108 (#437 #439) building
+- 2026-12-17T10:15Z vita 7+8: owner: "vita is free for testing if you need it", then "Yes, run it" to the 10-run plan. Session runtime/hw-0.8.304/run.sh (sha1 c851b7e6) on 0.8.304 = develop 4911071d (VPK 66dd4e8c): tt/dj x2 + srctex=0 (#432), DI room 5 b3870why=1 key 1 vs 0 (#440), di3scene natmapc5=1 vs 2 shots 3600/5000 (#453). Owner merged PR #444 into main (89d2e754) from the review session
