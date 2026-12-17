@@ -1233,3 +1233,4 @@ continue.
 - 2026-12-17T07:22Z vita 7+8: #437 done (room 8 slow windows = waits on GS worker, driven by w_load_gen rebinding; sndmask= opt-in switch; Files widened to keys_audio.c); gating. Filed #448 (w_load_gen rebinding) and #449 (fight's end route)
 - 2026-12-17T07:23Z vita 7+8: dispatched #429 (natvb entry lifetime). #435 still waits for batch 107
 - 2026-12-17T07:27Z vita 7+8: #429 closed, not the cause (natvb never evicts in the failing runs); re-filed as #450 (recq=1 by-reference inputs: natobjfd, natmapop)
+- 2026-12-17T07:55Z vita 7+8: #439 done (host/null fallback; nomap/nolit forced runs match the old path; normal-vs-develop digest left unrun, no-op by construction); gating. Filed #451 (natfar and the map variants)
