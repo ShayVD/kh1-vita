@@ -101,6 +101,14 @@
  *                             docs/first-district-gpu.md); tilemb=N: the copies' room in MiB (8)
  *       tileage=N             2026-11-16: a regtile / regmap copy no draw bound for N frames is given back to vitaGL
  *                             (default 150; 0 keeps every copy until its room is wanted, as before; docs/cdram-skips.md)
+ *       texarena=N            #435 (docs/emulation-map.md "CDRAM in pieces"): the port's textures (cache slots, the
+ *                             consumer's, tile copies, loose textures) in an arena of N MiB taken from vitaGL's CDRAM
+ *                             heap in one piece, a buddy allocator (small blocks from the bottom, 256 KiB and up from
+ *                             the top); default 16 (a power of two, 32 at most); 0: in vitaGL's heap, as before
+ *       cdramprof=1           #435 (a diagnostic, 0 the default): at each room change, 300 frames into a room and at a
+ *                             failed creation, CDRAM's used blocks by owner, the largest free block if each owner's
+ *                             were free, the free blocks by size, and the port's creations by size and lifetime
+ *                             (vitagl.c cdram_prof; `kh1-vgl: cdramprof` lines)
  *       texclamp=0            2026-11-16: a texture whose TEX0 TW or TH is over 10 is refused and its draws skipped, as
  *                             before; 1, the default: read as 1024 texels on that axis (docs/cdram-skips.md)
  *       regtile=0             2026-11-12: REGION_REPEAT draws through the shader's taps (as before); 1, the default: a
@@ -184,6 +192,8 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "regmap") == 0) { extern int kh1_vita_regmap; kh1_vita_regmap = atoi(v) ? 1 : 0; } /* 2026-11-15, vitagl.c */
     else if (strcmp(line, "tilemb") == 0) { extern u32 kh1_vita_tile_mb; kh1_vita_tile_mb = (u32)atoi(v); } /* 2026-11-15 */
     else if (strcmp(line, "gpushed") == 0) { extern int kh1_vita_gpushed; kh1_vita_gpushed = atoi(v); } /* 2026-11-22, vitagl.c */
+    else if (strcmp(line, "texarena") == 0) { extern u32 kh1_vita_texarena; kh1_vita_texarena = (u32)atoi(v); } /* #435, vitagl.c */
+    else if (strcmp(line, "cdramprof") == 0) { extern int kh1_vita_cdramprof; kh1_vita_cdramprof = atoi(v); } /* #435, vitagl.c */
     else if (strcmp(line, "tileage") == 0) { extern u32 kh1_vita_tileage; kh1_vita_tileage = (u32)atoi(v); } /* 2026-11-16, vitagl.c */
     else if (strcmp(line, "texclamp") == 0) { extern int kh1_vita_texclamp; kh1_vita_texclamp = atoi(v); } /* 2026-11-16, vitagl.c */
     else if (strcmp(line, "texswz") == 0) { extern int kh1_vita_texswz; kh1_vita_texswz = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
