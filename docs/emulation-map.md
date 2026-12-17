@@ -704,6 +704,42 @@ What stays on the worker:
 `cmdbuf.c`'s atfree reads the worker's cache (`kh1_pipes_palcache_if`), so it finds no palette for the consumer's
 slots and keeps the alpha test for those draws (its conservative answer).
 
+#### Step 4b: the texture ops by source key (#432, 2026-12-17)
+
+**`srctex=1`** (the default; `pipes.c` `st_take`, `r_ktex`, host `KH1_HOST_SRCTEX`; config keys `srctex=` and
+`srctexn=` and the `srctex=` line in `host/vita/keys/keys_gs.c`). It changes how `w_ppp`'s texture lookups are
+answered. It applies to a lookup that is not a target's, whose texels a source key names (`kh1_gsmem_tex_src`), and
+that the sources can give whole. For such a lookup the GS worker no longer reads the texture cache or GS memory.
+
+- **The worker sends where the texels lie.** One binding that is exactly the texture is one rectangle: the key's
+  first word is its source address. A texture over several bindings (texmulti, texbig) or with never written blocks
+  is a list of its block-sized cells: for each, the source address of the cell's top left texel and the source's row
+  length (`kh1_gsmem_tex_src_cells`, a weak symbol; see "What needs `gsmem.c`" below). Every cell's binding must read
+  its bytes in the texture's own PSM (CT32, T8 or T4). A view in another PSM, a block stored since (#419's kept
+  blocks, whose source may be freed by then) and a block a draw marked leave the lookup to the worker.
+- **The op.** The lookup puts an `r_ktex` op with TEX0, the key and the cells (two words a cell, 1,024 at most;
+  256 K texels at most).
+- **The consumer owns a texture cache.** The recording queue's consumer has its own cache (`ktex`), the last
+  `srctexn=` slots (32 by default) of the GPU's 256 texture slots, with a budget of its own (1 M texels at most, a
+  quarter of the worker's at most) taken off the worker's (`kh1_texcache_range`). It resolves the key with
+  `kh1_texcache_get_key` and fills a new entry from the cells (`st_fill`, objtex's `ot_fill` pattern), then binds it
+  (`kh1_cmd_texture`).
+- **Fills reach the hook.** A fill's texels go into the consumer's copy for that frame (three frames deep, srcop's
+  rotation), which `kh1_pipes_frame_texels` hands to the frame's hook.
+- **Kept copies are freed after the consumer.** A kept copy given up (`gsimage.c` `w_big_drop`) gives its bindings up
+  on the worker as before (`kh1_gsmem_src_forget` with no free), then goes through the recording queue (`r_kdrop`).
+  The consumer hands it back once every op put before it has run, and the worker frees it as `gsmem.c` frees a copy
+  given up (after the frame copy whose notes may point into it; `st_drain`).
+
+Every other lookup goes as before: other ops, targets, lookups with no key, and keyed lookups the sources cannot give
+whole. `lkop`'s `no entry` column counts the lookups the consumer answers (the worker's cache did nothing for them).
+
+`srctex=0` is the old path. `srctex=2` is the check mode: the old path runs, and every lookup `srctex=1` would put is
+also put with the hash of the worker's answer. The consumer fills from the cells and compares (`fills differ`), and
+compares its cache's entry for the key (`entries differ`).
+
+Measurements: to follow (Vita3K, tt and dj).
+
 ### 3d. Counters (perfcount) for the emulated work
 
 Phase 7's card asks for `vpk_perfcount` counters of the emulated work first. What `host/vita/perfcount.c:38-41`
