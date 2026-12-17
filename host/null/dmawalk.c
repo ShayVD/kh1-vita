@@ -1326,11 +1326,15 @@ static int ot_kick_draws(const u32 *d, u32 n) {
     }
     return i == n;
 }
+/* The vertex arena's epoch only invalidates cached recorder indices. It
+ * can pass waiting texture uploads like the draw ops it accompanies. */
+void kh1_natvb_epoch_gs(const u32 *a, const u32 *d, u32 nqw) __attribute__((weak));
 static void ot_guard(KH1GsqFn fn, const u32 *args, const u32 *data, u32 nqw) {
     u32 i;
     (void)args;
     if (fn == w_bdraw || fn == w_objtex || fn == w_send || fn == w_path1 || fn == w_native_dir || fn == w_p13 || fn == w_rbpart ||
         fn == w_rbbd || fn == w_rbpw || fn == w_path1n || fn == w_native_ref || fn == w_native || fn == w_xshift || fn == w_xstretch ||
+        fn == kh1_natvb_epoch_gs ||
         (fn == w_kick && ot_kick_draws(data, nqw)) || (fn == w_nmap && nmo_draws(data, nqw)))
         return;
     for (i = 0; i < 7 && ot_end[i].fn && ot_end[i].fn != fn; i++)

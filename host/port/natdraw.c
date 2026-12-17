@@ -602,7 +602,7 @@ static void vb_epoch_rec(const u32 *a, const u32 *d, u32 nqw) { /* (the recordin
     (void)a;
     if (nqw >= KH1_NATVB_PAGES / 4) memcpy(kh1_natvb_page_epoch_rec, d + (nqw - KH1_NATVB_PAGES / 4) * 4, sizeof kh1_natvb_page_epoch_rec);
 }
-static void vb_epoch_gs(const u32 *a, const u32 *d, u32 nqw) { /* (the GS queue's consumer: the recording queue's producer) */
+void kh1_natvb_epoch_gs(const u32 *a, const u32 *d, u32 nqw) { /* (the GS queue's consumer: the recording queue's producer) */
     if (kh1_recq_put) kh1_recq_put(vb_epoch_rec, a, 0, d, nqw);
     else vb_epoch_rec(a, d, nqw);
 }
@@ -613,8 +613,8 @@ void kh1_natvb_epoch_hand(void) {
     for (i = 0; i < KH1_NATVB_PAGES && sent[i] == kh1_natvb_page_epoch[i]; i++) ;
     if (i == KH1_NATVB_PAGES) return;
     for (i = 0; i < KH1_NATVB_PAGES; i++) sent[i] = kh1_natvb_page_epoch[i];
-    if (kh1_gsq_put_bytes) kh1_gsq_put_bytes(vb_epoch_gs, 0, 0, sent, sizeof sent); /* (never joined: always its data) */
-    else vb_epoch_gs(0, sent, KH1_NATVB_PAGES / 4);
+    if (kh1_gsq_put_bytes) kh1_gsq_put_bytes(kh1_natvb_epoch_gs, 0, 0, sent, sizeof sent); /* (never joined: always its data) */
+    else kh1_natvb_epoch_gs(0, sent, KH1_NATVB_PAGES / 4);
 }
 static void vb_pages_freed(u32 off, u32 len) {
     u32 p, q, sz = kh1_natvb_bytes / KH1_NATVB_PAGES;
