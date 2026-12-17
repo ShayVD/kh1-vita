@@ -60,6 +60,8 @@
  *       natmapsc=1            #153, the default: natmap's room keeps its colours with scale 1 and each draw hands the
  *                             chain's colour scale and P0's F to the map shader, so the game's colour pulse no longer
  *                             starts the room again (0: the scale in the room, a new one walks the chain, as before)
+ *       natmapmb=6            #323 (2026-12-16): natmap's room reserve in the natvb arena, MiB (was 4; it filled in
+ *                             Agrabah 8:19 and natfar's far blocks went back to the walk); 4 as before
  *       natch=1               natra-chains, the default: the map grid's P0 and P3 lists kept as pointers into the map
  *                             file's cell table and drawn from it, no REF chain written or walked (host/ovr/natch.c);
  *                             0 the chains as before; 2 the check mode (both, each list compared with its chain)
@@ -69,6 +71,7 @@
 
 int kh1_keys_natmap(char *line, char *v) {
     if (strcmp(line, "natmap") == 0) { extern int kh1_natmap; kh1_natmap = atoi(v); } /* 2026-11-13, natmap.h */
+    else if (strcmp(line, "natmapmb") == 0) { extern u32 kh1_natmap_reserve_mb; kh1_natmap_reserve_mb = (u32)atoi(v); } /* #323 */
     else if (strcmp(line, "natmapc1") == 0) { extern int kh1_natmap_c1; kh1_natmap_c1 = atoi(v); } /* 2026-11-13, C1 diagnostic */
     else if (strcmp(line, "natmapc2") == 0) { extern int kh1_vu1_c2; kh1_vu1_c2 = atoi(v); } /* 2026-11-13, C2: 1 check, 2 use, 3 / 4 step 2 */
     else if (strcmp(line, "natsetup") == 0) { extern int kh1_vu1_natsetup; kh1_vu1_natsetup = atoi(v); } /* 2026-11-13, C2 step 2 */

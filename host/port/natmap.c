@@ -365,7 +365,8 @@ static u32 sh_gen, sh_ncell, sh_frame_mat[SH_MATS], sh_stamp;
 /* M3b step 1: the room in GPU memory (natmap.h) */
 #include "platform/natdraw.h"
 #pragma weak kh1_natvb_mirror_ready /* (natdraw.c's; the tests link natmap.c without it) */
-u32 kh1_natmap_reserve_mb = 4;
+u32 kh1_natmap_reserve_mb = 6; /* (#323, 2026-12-16: 4 filled in Agrabah 8:19 on 0.4.23, 4,095 of 4,096 KiB, and every far
+                                * block after it was refused to the walk; config natmapmb=, host KH1_HOST_NATMAPMB) */
 KH1NatMapGpu kh1_natmap_gpu;
 #define SH_STUBS 32768u
 static u32 (*sh_stub)[2][4];
@@ -2215,7 +2216,7 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
             if (nf_tab[k].state == 1) {
                 nf_tab[k].state = 2; /* (its words changed: the walk's from now on) */
                 st->r_changed++;
-            }
+            } else st->r_marked++; /* (#323: refused because an earlier call marked it the walk's) */
             st->refused++;
         }
         if (prog == 2) kh1_vu1_grid_unready();

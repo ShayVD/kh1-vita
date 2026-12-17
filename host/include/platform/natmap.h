@@ -193,6 +193,7 @@ typedef struct {
                                            * natmap's reserve full, a block whose words changed (or failed natfarclip's
                                            * check) */
     u32 evicted;                          /* #290: plans idle for 512 calls replaced by a new block (the table full) */
+    u32 r_marked; /* #323 (2026-12-16): refused because an earlier call marked the block the walk's (state 2) */
 } KH1NatFarStats;
 extern KH1NatFarStats kh1_natfar_stats;
 /* ---- natfarclip (#290; 1 the default): natfar=2's P2 blocks with a batch the z

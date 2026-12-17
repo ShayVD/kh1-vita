@@ -342,6 +342,7 @@ int putchar(int c) {
 
 unsigned long kh1_host_frame(void) { return frames; }
 static u32 vita_us(void) { return (u32)sceKernelGetProcessTimeWide(); }
+static u32 vita_tid(void) { return (u32)sceKernelGetThreadId(); }
 
 extern int kh1_counts_on; /* host/null/counts.c */
 void kh1_counts_sample(void);
@@ -2613,6 +2614,75 @@ static int watchdog(SceSize args, void *argp) {
                                  w->built, w->mesh_us / 1000, w->no[0], w->no[1], bb,
                                  w->no[3], w->no[4], w->no[5], w->no[6], w->no[7], w->reserve_used >> 10, w->reserve_bytes >> 10,
                                  w->resets, kh1_natobj_pack, w->groups);
+                            { /* #323 (2026-12-16): "VU not at the program's entry" by reason (vu1.c kh1_vu1_obj_draw) */
+                                extern u32 kh1_vu1_od_no[8], kh1_natobj_noprog;
+                                static u32 o0[6], p0;
+                                vlog("kh1-vita: natobj VU-entry refusals: no program for the chain %u; gate %u; owed, another "
+                                     "program %u (last: P%u wanted, P%u owed); owed, not drawn while owed %u; VU at no entry %u, "
+                                     "at another program's %u, a program natobj does not draw %u\n", kh1_natobj_noprog - p0,
+                                     kh1_vu1_od_no[0] - o0[0], kh1_vu1_od_no[1] - o0[1], kh1_vu1_od_no[6], kh1_vu1_od_no[7],
+                                     kh1_vu1_od_no[2] - o0[2], kh1_vu1_od_no[3] - o0[3], kh1_vu1_od_no[4] - o0[4],
+                                     kh1_vu1_od_no[5] - o0[5]);
+                                {
+                                    extern u32 kh1_vu1_od_gate[6];
+                                    static u32 g0[5];
+                                    if (kh1_vu1_od_no[0] != o0[0])
+                                        vlog("kh1-vita: natobj gate refusals: payload too big %u, packets 0 or over 64 %u (most %u), "
+                                             "unpacks held %u, a VIF mode %u, a switch %u\n", kh1_vu1_od_gate[0] - g0[0],
+                                             kh1_vu1_od_gate[1] - g0[1], kh1_vu1_od_gate[5], kh1_vu1_od_gate[2] - g0[2],
+                                             kh1_vu1_od_gate[3] - g0[3], kh1_vu1_od_gate[4] - g0[4]);
+                                    memcpy(g0, kh1_vu1_od_gate, sizeof g0);
+                                }
+                                { /* #323 (2026-12-16): vifmodel's census, the native readers by source */
+                                    extern u32 kh1_vu1_mread[8][2];
+                                    static u32 m0[8][2];
+                                    u32 d[7][2], i, j;
+                                    for (i = 0; i < 7; i++)
+                                        for (j = 0; j < 2; j++) d[i][j] = kh1_vu1_mread[i][j] - m0[i][j];
+                                    vlog("kh1-vita: vifmodel census (model state / game data or owed): natobj program %u / %u, "
+                                         "key %u / %u, draw %u / %u; grid set-up %u / %u; P4 far %u / %u; P1 blocks %u / %u; "
+                                         "prog_num %u\n", d[0][0], d[0][1], d[1][0], d[1][1], d[2][0], d[2][1], d[3][0],
+                                         d[3][1], d[4][0], d[4][1], d[5][0], d[5][1], d[6][0]);
+                                    memcpy(m0, kh1_vu1_mread, sizeof m0);
+                                    {
+                                        extern int kh1_vu1_vifmodel;
+                                        extern u32 kh1_vu1_vm_n[8];
+                                        static u32 v0[8];
+                                        vlog("kh1-vita: vifmodel=%d: writes logged %u, replayed %u, pays %u (log full %u), "
+                                             "set-ups paid at once %u; longest log %u; check: %u compared, %u differ\n",
+                                             kh1_vu1_vifmodel, kh1_vu1_vm_n[0] - v0[0], kh1_vu1_vm_n[2] - v0[2],
+                                             kh1_vu1_vm_n[1] - v0[1], kh1_vu1_vm_n[5] - v0[5], kh1_vu1_vm_n[7] - v0[7],
+                                             kh1_vu1_vm_n[6], kh1_vu1_vm_n[3] - v0[3], kh1_vu1_vm_n[4] - v0[4]);
+                                        memcpy(v0, kh1_vu1_vm_n, sizeof v0);
+                                    }
+                                    { /* (#323: which entry into the model paid the log, this window) */
+                                        extern u32 kh1_vu1_vm_at[64];
+                                        extern const char *kh1_vu1_vm_at_name[64];
+                                        static u32 a0[64];
+                                        char b[512];
+                                        int k, n = 0;
+                                        for (k = 0; k < 64 && n < (int)sizeof b - 64; k++)
+                                            if (kh1_vu1_vm_at[k] != a0[k])
+                                                n += snprintf(b + n, sizeof b - n, " %s %u",
+                                                              kh1_vu1_vm_at_name[k] ? kh1_vu1_vm_at_name[k] + 4 : "?",
+                                                              kh1_vu1_vm_at[k] - a0[k]);
+                                        if (n) vlog("kh1-vita: vifmodel pays by entry:%s\n", b);
+                                        memcpy(a0, kh1_vu1_vm_at, sizeof a0);
+                                        {
+                                            extern int kh1_vu1_vmstep;
+                                            extern u32 kh1_vu1_vm_t[4];
+                                            static u32 t0[4];
+                                            vlog("kh1-vita: vifmodel vmstep=%d: %u us paying the log (%u pays timed); "
+                                                 "from another thread than the first: %u log calls, %u pays\n",
+                                                 kh1_vu1_vmstep, kh1_vu1_vm_t[0] - t0[0], kh1_vu1_vm_t[1] - t0[1],
+                                                 kh1_vu1_vm_t[2] - t0[2], kh1_vu1_vm_t[3] - t0[3]);
+                                            memcpy(t0, kh1_vu1_vm_t, sizeof t0);
+                                        }
+                                    }
+                                }
+                                memcpy(o0, kh1_vu1_od_no, sizeof o0);
+                                p0 = kh1_natobj_noprog;
+                            }
                             { /* 2026-11-23 (step 2's leftovers): "not a P18 / P11 / P15 part" by why and program */
                                 static u32 a0[5], p0[32];
                                 char pb[256];
@@ -3743,6 +3813,11 @@ static int watchdog(SceSize args, void *argp) {
                          "P2 across a plane %u\n", kh1_natfar, f.drawn - f0.drawn, f.p2 - f0.p2, f.batches - f0.batches,
                          f.runs - f0.runs, f.directs - f0.directs, f.built - f0.built, f.notready - f0.notready,
                          f.refused - f0.refused, f.key - f0.key, f.stale - f0.stale, f.planes - f0.planes);
+                    if (f.refused != f0.refused) /* #323 (2026-12-16): the refusals by reason */
+                        vlog("kh1-vita: natfar refused by reason: plan table full %u (plans evicted %u), block unreadable %u, "
+                             "natmap reserve full %u, words changed %u, marked the walk's earlier %u\n", f.r_full - f0.r_full,
+                             f.evicted - f0.evicted, f.r_read - f0.r_read, f.r_gpu - f0.r_gpu, f.r_changed - f0.r_changed,
+                             f.r_marked - f0.r_marked);
                     f0 = f;
                 }
                 { /* 2026-11-18 (raset / natp1call, dmawalk.c) */
@@ -4162,6 +4237,7 @@ int main(int argc, char **argv) {
     kh1_vu1_natvb13 = 2; /* 0.0.29: P13 GPU-skinned (0.0.27 / 0.0.28 A/B on the Vita: the Dive's P13 stretches ~24 -> ~27.5
                           * fps, P13 -30 to -70 %); config.txt natvb13=0 for the parse every frame */
     kh1_vu1_clock = vita_us;
+    { extern u32 (*kh1_vu1_thread_id)(void); kh1_vu1_thread_id = vita_tid; } /* (#323: the log's thread check) */
     kh1_texcache_budget = 12u << 20; /* 0.0.53: 24 MiB of texels; 0.0.54: 48 (the 0.0.53 log: every decode in the
                                       * landscape an entry dropped for the budget, the heap ~80 of its 160 MiB) */
     config(iso, sizeof iso);

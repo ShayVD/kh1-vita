@@ -130,9 +130,11 @@ static u32 vu0_translated(void) {
 /* VIF1 sends taken at their send without the walk: renderer B's header / program owed (bowe) or handed over
  * (natbsend; bcall's are among them), renderer A's set-ups (raset), the shadows' END blocks (natp1call), the map's
  * chains (natmapcall).  kh1_dma_ch_sends[1] counts every send that reached kh1_dma_walk or bcall */
-static u32 v1_native(void) {
+static u32 v1_native(void) { /* (#323, 2026-12-16: + rasmall's programs alone, rs_n[0], taken at their send but
+                               * counted as walked until 0.4.22: ~250 a window, as many as the line's dma.v1.walked) */
+    extern u32 kh1_dma_rs_n[8] __attribute__((weak)); /* (weak: perfcount_host links this file without dmawalk.c) */
     return kh1_dma_bo_n[0] + kh1_dma_bo_n[1] + kh1_dma_bs_n[0] + kh1_dma_bs_n[1] + kh1_dma_ra_n[0] + kh1_dma_ra_n[5] +
-           kh1_dma_nmc_n[0];
+           kh1_dma_nmc_n[0] + (kh1_dma_rs_n ? kh1_dma_rs_n[0] : 0);
 }
 
 static u32 total(int c) {

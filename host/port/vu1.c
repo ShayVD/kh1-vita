@@ -406,9 +406,164 @@ static void mpg_keep(const u32 *w, u32 at, u32 n) {
     mpg_s[k].h = mpg_hash(w, n);
 }
 
+/* #323 (2026-12-16, docs/dma-vif-native.md "vifmodel"; config vifmodel=, host KH1_HOST_VIFMODEL): the VIF1 / VU1
+ * model's writes put off into an ordered log.  vifmodel=1 writes them at the send, as before.  vifmodel=0: the senders
+ * moved to the log (rasmall's programs alone and P1 set-ups so far, dmawalk.c's rasmall.h) leave their writes in it
+ * (their data copied), and anything else that comes into the model first pays the log, replaying the writes in the
+ * order they were made: the model is the same as vifmodel=1's whenever anything looks at it.  vifmodel=2, the check:
+ * the writes are made at the send too, and at each pay the log is replayed on the state it started from and compared
+ * with what the sends made (kh1_vif1_differs), the sends' state kept */
+int kh1_vu1_vifmodel = 0; /* (the default since 2026-12-16: host digests and vifmodel=2 identical on three routes) */
+u32 kh1_vu1_vm_n[8]; /* writes logged; pays; writes replayed; check pays compared; differing; pays for a full log;
+                      * the longest log; P1 set-ups that paid at once (the MPG memo not known yet) */
+const char *kh1_vu1_vm_what;
+enum { VM_CODE = 1, VM_DATA, VM_RSP1, VM_OBPAID, VM_SWAPS };
+#define VM_OPS 2048
+#define VM_WORDS 65536
+static struct { u32 type, a, off, n; const u32 *src; } vm_op[VM_OPS];
+static u32 vm_ops, vm_words, vm_paying, vm_open, vm_ar[VM_WORDS];
+void kh1_vif1_keep(int slot);
+void kh1_vif1_back(int slot);
+const char *kh1_vif1_differs(int slot);
+void kh1_vif1_code(u32 w);
+void kh1_vif1_data_n(const u32 *w, u32 n);
+static void rs_p1_apply(int prog, int ms, const u32 (*q)[4], const u32 *codes, const u32 *t2);
+extern int kh1_vu1_ra_nat;
+static void vm_ob_paid(const u32 *d);
+static void vu_swaps(u32 n, u32 pc);
+static void vm_thr(int pay);
+u32 kh1_vu1_vm_t[4];
+static void vm_pay(void) {
+    u32 i;
+    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    if (!vm_ops || vm_paying) return;
+    vm_paying = 1;
+    vm_thr(1);
+    kh1_vu1_vm_n[1]++;
+    if (kh1_vu1_vifmodel == 2) {
+        kh1_vif1_keep(3); /* (the sends' state) */
+        kh1_vif1_back(4); /* (the log's start) */
+    }
+    for (i = 0; i < vm_ops; i++) {
+        const u32 *d = vm_ar + vm_op[i].off;
+        switch (vm_op[i].type) {
+        case VM_CODE: kh1_vif1_code(vm_op[i].a); break;
+        case VM_DATA: {
+            u32 k = vm_op[i].a >> 9 & (MPG_SLOTS - 1);
+            kh1_vif1_data_n(d, vm_op[i].n);
+            /* (the MPG memo keeps where the words were: the game's, not the log's, which the next sends reuse) */
+            if (mpg_s[k].w == d)
+                mpg_s[k].w = vm_op[i].src && mpg_hash(vm_op[i].src, vm_op[i].n) == mpg_s[k].h ? vm_op[i].src : 0;
+            break;
+        }
+        case VM_OBPAID: vm_ob_paid(d); break;
+        case VM_SWAPS: vu_swaps(vm_op[i].a, vm_op[i].n); break;
+        case VM_RSP1: { /* (as rasmall.h's rs_write calls it: kh1_vu1_ra_nat set around it) */
+            int rn = kh1_vu1_ra_nat;
+            kh1_vu1_ra_nat = 1;
+            rs_p1_apply((int)vm_op[i].a, (int)vm_op[i].n, (const u32(*)[4])d, d + 192, d + 198);
+            kh1_vu1_ra_nat = rn;
+            break;
+        }
+        }
+    }
+    kh1_vu1_vm_n[2] += vm_ops;
+    if (vm_ops > kh1_vu1_vm_n[6]) kh1_vu1_vm_n[6] = vm_ops;
+    if (kh1_vu1_vifmodel == 2) {
+        const char *w = kh1_vif1_differs(3);
+        kh1_vu1_vm_n[3]++;
+        if (w) {
+            kh1_vu1_vm_n[4]++;
+            if (!kh1_vu1_vm_what) kh1_vu1_vm_what = w;
+        }
+        kh1_vif1_back(3);
+    }
+    vm_ops = vm_words = vm_open = 0;
+    vm_paying = 0;
+    if (kh1_vu1_clock) {
+        kh1_vu1_vm_t[0] += kh1_vu1_clock() - t0;
+        kh1_vu1_vm_t[1]++;
+    }
+}
+/* (kh1_vu1_vm_eager: rasmall's own write of what it just logged, vifmodel=2's; the log is not paid under it) */
+int kh1_vu1_vm_eager;
+/* (#323 bisect, 0.4.29) vmstep=2: step 2's writers in the log too (natobj's owed parts and b_paid, the P1 / P4 draws'
+ * swaps, p1_send's STCYCL, obj_room unpaid); 1: step 1's only (rasmall), the rest paying as before */
+int kh1_vu1_vmstep = 2;
+#define VM_S2 (kh1_vu1_vmstep >= 2)
+u32 (*kh1_vu1_thread_id)(void); /* (the Vita's thread id: the log's calls from another thread than the first counted) */
+extern u32 kh1_vu1_vm_t[4]; /* us in vm_pay; pays timed; log calls from another thread; pays from another thread */
+static u32 vm_tid;
+static void vm_thr(int pay) {
+    u32 t;
+    if (!kh1_vu1_thread_id) return;
+    t = kh1_vu1_thread_id();
+    if (!vm_tid) vm_tid = t;
+    else if (t != vm_tid) kh1_vu1_vm_t[pay ? 3 : 2]++;
+}
+u32 kh1_vu1_vm_at[64]; /* (host census: which entry paid the log) */
+#define VM_PAY() do { if (vm_ops && !vm_paying && !kh1_vu1_vm_eager) { kh1_vu1_vm_at[62]++; vm_pay(); } } while (0)
+const char *kh1_vu1_vm_at_name[64] = {"kh1_vif1_reset","kh1_vu1_grid_ready","kh1_vu1_grid_draw","kh1_vu1_grid_draw_run","kh1_vu1_map_ready","kh1_vu1_map_draw","kh1_vu1_ra_check","kh1_vu1_prog_num","kh1_vu1_p1_ready","kh1_vu1_p1_block","kh1_vu1_far_ready","kh1_vu1_far_draw","kh1_vu1_map_setup","kh1_vu1_map_tag2","kh1_vu1_c1_regs","kh1_vu1_map23_ready","kh1_vu1_map23_draw","kh1_vu1_bdraw_rec_begin","kh1_vu1_bdraw_rec_end","kh1_vu1_p18_build","kh1_vu1_p10_build","kh1_vu1_bdraw_trusted","kh1_vu1_b_owe","kh1_vu1_b_paid","kh1_vu1_obj_prog","kh1_vu1_obj_key","kh1_vu1_obj_more","kh1_vu1_obj_x13","kh1_vu1_obj_draw","kh1_vif1_code","kh1_vif1_data_n","kh1_vif1_data","kh1_vif1_gc_play","kh1_vif1_keep","kh1_vif1_back","kh1_vif1_differs", [40] = "kh1_vu1_map_set_tw", [41] = "kh1_vu1_bd_would", [42] = "kh1_vu1_bdraw", [43] = "kh1_vu1_gumlive", [44] = "kh1_vu1_obj_room", [45] = "kh1_vif1_end", [46] = "kh1_rs_p1 (memo miss)", [47] = "kh1_rs_p1", [48] = "kh1_rs_p1 (refused)", [49] = "kh1_vif1_gc_draw", [50] = "kh1_vu1_p13_build", [62] = "kh1_other (VM_PAY)", [63] = "kh1_code (other code)"};
+#define VM_PAYAT(k) do { if (vm_ops && !vm_paying && !kh1_vu1_vm_eager) { kh1_vu1_vm_at[k]++; vm_pay(); } } while (0)
+void kh1_vu1_vm_pay(void) { VM_PAY(); }
+/* a write into the log: its op, room for n words of data; 0 (the log paid, nothing logged) when it is full */
+static u32 *vm_put(u32 type, u32 a, u32 n) {
+    if (vm_ops == VM_OPS || vm_words + n > VM_WORDS) {
+        kh1_vu1_vm_n[5]++;
+        vm_pay();
+        if (n > VM_WORDS) return 0;
+    }
+    vm_thr(0);
+    if (!vm_ops && kh1_vu1_vifmodel == 2) kh1_vif1_keep(4); /* (the state the log starts from, before the sends write) */
+    vm_op[vm_ops].type = type;
+    vm_op[vm_ops].a = a;
+    vm_op[vm_ops].off = vm_words;
+    vm_op[vm_ops].n = n;
+    vm_op[vm_ops].src = 0;
+    vm_ops++;
+    kh1_vu1_vm_n[0]++;
+    vm_words += n;
+    return vm_ar + vm_words - n;
+}
+/* rasmall's VIF1 codes: 1 put in the log (the caller makes no write; with vifmodel=2 it still makes it), 0 the caller
+ * writes it (the log paid first).  Only codes that start nothing (NOP, STCYCL, FLUSHes) and MPGs; a code's data goes
+ * with it */
+int kh1_vu1_vm_code(u32 w) {
+    u32 c = w >> 24 & 0x7F;
+    vm_open = 0;
+    if (kh1_vu1_vifmodel == 1 || vm_paying) return 0;
+    /* (and only on a model with no unpack held, no mode, no code part-way: the logged codes then change neither, and
+     * what reads only those, natobj's owed parts, need not pay) */
+    if ((c != 0x00 && (c != 0x01 || !VM_S2) && c != 0x10 && c != 0x11 && c != 0x13 && c != 0x4A) || NC_ANY || mode || need) {
+        VM_PAYAT(63);
+        return 0;
+    }
+    if (!vm_put(VM_CODE, w, 0)) return 0;
+    vm_open = c == 0x4A;
+    return kh1_vu1_vifmodel == 0;
+}
+/* a code into the log, or written (with vifmodel=2 both; the write then does not pay the log it is in) */
+void kh1_vu1_vm_code_w(u32 w) {
+    if (kh1_vu1_vm_code(w)) return;
+    kh1_vu1_vm_eager = 1;
+    kh1_vif1_code(w);
+    kh1_vu1_vm_eager = 0;
+}
+int kh1_vu1_vm_data_n(const u32 *w, u32 n) {
+    u32 *d, at = 0;
+    if (!vm_open || vm_paying) return 0;
+    vm_open = 0;
+    at = 2 * (vm_op[vm_ops - 1].a & 0xFFFF); /* (the MPG's micro word: its memo slot) */
+    if (!(d = vm_put(VM_DATA, at, n))) return 0;
+    memcpy(d, w, n * 4);
+    vm_op[vm_ops - 1].src = w;
+    return kh1_vu1_vifmodel == 0;
+}
+
 /* the send ends: its words may change after it (host/null/dmawalk.c) */
 void kh1_vif1_end(void) {
-    if (NC_ANY) {
+    if (NC_ANY) { /* (the log's writes hold nothing: a held unpack is the model's own) */
+        VM_PAYAT(45);
         gs_fc = 6;
         nc_flush();
     }
@@ -433,6 +588,7 @@ void kh1_vu1_first_unknown(u32 *hi, u32 *lo, u32 *pc) {
 }
 
 void kh1_vif1_reset(void) {
+    VM_PAYAT(0); /* #323 vifmodel */
     memset(mem, 0, sizeof mem);
     memset(micro, 0, sizeof micro);
     mpg_wrote(0, 2 * MICRO_N);
@@ -1453,6 +1609,11 @@ static const TrProg tr_progs[1] = { { 0, 0, 0, 0, 0, 0, 0 } };
 
 /* ------------------------------------------------------------------ #196 gumskip (kh1_vu1_gumskip above) */
 static int tr_find(void);
+/* #323 (2026-12-16, vifmodel's census): the native readers' answers by source, [k][0] from the VU model's state (micro
+ * memory, TPC, VF / VI), [k][1] from the game's data or an owed record: 0 natobj's program (obj_prog), 1 natobj's key
+ * (obj_key), 2 natobj's draw (obj_draw's entry check), 3 the grid / map set-up (grid_ready), 4 P4 far (far_ready),
+ * 5 P1 blocks (p1_block), 6 prog_num (dmawalk.c's callers) */
+u32 kh1_vu1_mread[8][2];
 void kh1_vif1_keep(int slot);
 void kh1_vif1_back(int slot);
 extern int kh1_vu1_draw_gum, kh1_vu1_draw_gum3; /* (vu1_draw.h) */
@@ -1468,7 +1629,7 @@ static int gs_live(void) {
     return gs_gum(tr_progs[p].num);
 }
 /* #280 (dmawalk.c gumcall): a Gummi program in micro memory whose batches nd_gum draws, for the walk at a CALL */
-int kh1_vu1_gumlive(void) { return kh1_vu1_tr == 1 && kh1_vu1_draw && gs_live(); }
+int kh1_vu1_gumlive(void) { VM_PAYAT(43); return kh1_vu1_tr == 1 && kh1_vu1_draw && gs_live(); }
 /* check mode: each word of VU memory (qword * 4 + field) that differs from what the skip would have left there (gs_st),
  * that value (gs_sv); the same for the registers a run may have loaded from such a word (VF, VI, ACC: gs_rst, gs_rsv:
  * GS_REGS words).  A run's state before it (gs_r0), after it made dry from the state as written (gs_rb) and as skipped
@@ -2090,6 +2251,7 @@ void kh1_vu1_grid_unready(void) { grid_rdy = -1; }
  * program found in micro memory, and C2's compare against the VU's registers */
 int kh1_vu1_map_lazy;
 int kh1_vu1_grid_ready(void) {
+    VM_PAYAT(1); /* #323 vifmodel */
     int prog, kind = kh1_vu1_grid_kind, lazy;
     static const u32 idle[3] = { 0x4e, 0x51, 0x83 }, entry[3] = { 0xc, 0xd, 0xd }, num[3] = { 0, 2, 3 };
     u32 k;
@@ -2102,6 +2264,7 @@ int kh1_vu1_grid_ready(void) {
     if (kind == 0 ? !kh1_vu1_draw_p0 : !kh1_vu1_draw_p23 || !kh1_natvb3) return 0;
     if (kh1_vu1_grid_once && grid_rdy == kind) return 1;
     grid_rdy = -1;
+    kh1_vu1_mread[3][c2_use(kind) ? 1 : 0]++;
     prog = tr_find();
     if (!lazy && (prog < 0 || (u32)tr_progs[prog].num != num[kind])) return 0;
     if (prog >= 0 && (u32)tr_progs[prog].num == num[kind]) grid_prog = prog;
@@ -2181,6 +2344,7 @@ void kh1_vu1_grid_prefetch(const void *e) { kh1_natvb0_prefetch((const KH1NatVb 
  * template, the tag's w) and the idle PC */
 static void grid_draw_run23(const void *const *e, const u32 *tw, u32 n); /* (0.0.52, below) */
 void kh1_vu1_grid_draw(const void *e, u32 tw) {
+    VM_PAYAT(2); /* #323 vifmodel */
     u32 (*ob)[4], n;
     if (kh1_vu1_grid_kind) {
         grid_draw_run23(&e, &tw, 1);
@@ -2246,6 +2410,7 @@ static void grid_draw_run23(const void *const *e, const u32 *tw, u32 n) {
     if (grid_prog < KH1_VU1_PROGS) tr_runs[grid_prog] += n;
 }
 void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n) {
+    VM_PAYAT(3); /* #323 vifmodel */
     u32 (*ob)[4], i;
     if (!n) return;
     if (kh1_vu1_grid_kind) {
@@ -2291,6 +2456,7 @@ void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n) {
  * matrix), qw48.y the last tw, P0's idle PC; returns the last sequence number (natmap.c waits for the GPU to pass it
  * before a room's memory is laid out again) */
 int kh1_vu1_map_ready(f32 *sc, u32 *f) {
+    VM_PAYAT(4); /* #323 vifmodel */
     int kind = kh1_vu1_grid_kind, ok;
     u32 k;
     kh1_vu1_grid_kind = 0;
@@ -2304,7 +2470,7 @@ int kh1_vu1_map_ready(f32 *sc, u32 *f) {
 int kh1_vu1_map_box_side(const f32 *box) {
     return kh1_vu1_nd0_near & 1 ? nd0_box_side(box, (const f32(*)[4])grid_cm) : 1;
 }
-void kh1_vu1_map_set_tw(u32 tw) { mem[48][1] = tw; }
+void kh1_vu1_map_set_tw(u32 tw) { VM_PAYAT(40); mem[48][1] = tw; }
 static u32 map_sc_on, map_sc_k, map_sc[4];
 void kh1_vu1_map_sc(const f32 *sc, int k, int on) {
     map_sc_on = on != 0;
@@ -2332,6 +2498,7 @@ int (*kh1_vu1_map_rowsref)(const u32 (*rows)[4], u32 nq);
 static u32 map_rows[KH1_NAT_MAP_MATS * 4][4]; /* (natmapop: a payload's rows built here, then offered) */
 u32 kh1_vu1_map_rid; /* (natra-4, vu1.h) */
 u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
+    VM_PAYAT(5); /* #323 vifmodel */
     u32 (*ob)[4], i, seq = 0, nm = map_sc_on ? KH1_NAT_MAP_MATS : 1;
     if (!n || 2 + 2 * n + 4 * nm > ND_QW) return 0;
     map_tmark(-1);
@@ -2427,6 +2594,7 @@ void kh1_vu1_ra_off(void) { kh1_vu1_ra_on = 0; }
 u32 kh1_vu1_ra_chk[8], kh1_vu1_ra_bad[8], kh1_vu1_ra_what[8];
 f32 kh1_vu1_ra_m1[4][4], kh1_vu1_ra_m2[4][4];
 void kh1_vu1_ra_check(int prog, const u32 (*q)[4]) {
+    VM_PAYAT(6); /* #323 vifmodel */
     f32 m[4][4];
     u32 d = 0, p = prog & 7;
     kh1_vu1_ra_set(prog, q);
@@ -2446,7 +2614,9 @@ void kh1_vu1_ra_check(int prog, const u32 (*q)[4]) {
     kh1_vu1_ra_what[p] |= d;
 }
 int kh1_vu1_prog_num(void) {
+    VM_PAYAT(7); /* #323 vifmodel */
     int p = tr_find();
+    kh1_vu1_mread[6][0]++;
     return p < 0 ? -1 : (int)tr_progs[p].num;
 }
 /* (natp1call) P1's batch from an image of its VU memory at TOP (q: the tag, then 3 qwords a vertex), as nd_1 draws it
@@ -2456,25 +2626,61 @@ u32 kh1_vu1_p1_drawn;
 /* (2026-11-19, natp1call without raset) 1 when the VU is at P1 as nd_1 takes a run: P1 in micro memory at its entry
  * (009) or idle (03b, 0f0), nothing held; then p1_block draws with the VU's matrix */
 int kh1_vu1_p1_ready(void) {
+    VM_PAYAT(8); /* #323 vifmodel */
     int p;
     if (!kh1_vu1_draw || !kh1_vu1_draw_p1 || NC_ANY || (tpc != 0x9 && tpc != 0x3b && tpc != 0xf0)) return 0;
     p = tr_find();
     return p >= 0 && tr_progs[p].num == 1;
 }
-int kh1_vu1_p1_block(const u32 (*q)[4], u32 nqw) {
-    u32 (*ob)[4], nv = q[0][0] & 0x7FFF, rq = 2, j, k, pk = q[0][1] >> 14 & 1 ? q[0][1] >> 15 & 7 : 8;
-    f32 vm[4][4];
-    int ra = kh1_vu1_ra_on && kh1_vu1_ra_prog == 1;
-    if (!kh1_vu1_draw || !kh1_vu1_draw_p1 || (!ra && !kh1_vu1_p1_ready())) return 0;
-    if (!ra) nd0_mat(vm);
-    if (pk != 4 || !nv || 1 + 3 * nv > nqw || 3 + nv * 2 + 4 > ND_QW) return 0;
-    for (j = 0; j < nv; j++)
-        if (q[1 + 3 * j][3] != 0x3F800000u) return 0;
-    top = tops; /* (the MSCNT's TOPS swap) */
+/* n MSCNTs' TOPS swaps, then tpc at pc (the native P1 / P4 draws' writes into the model) */
+static void vu_swaps(u32 n, u32 pc) {
+    u32 i;
+    for (i = 0; i < n; i++) {
+        top = tops;
+        itop = itops;
+        if (dbf) { dbf = 0; tops = base; }
+        else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+    }
+    settle();
+    tpc = pc & (MICRO_N - 1);
+}
+/* #323 vifmodel: the swaps into the log when one is open (with vifmodel=2 written now too); else paid and written.  1
+ * when they were written now */
+static int vm_swaps(u32 n, u32 pc) {
+    if (VM_S2 && kh1_vu1_vifmodel != 1 && vm_ops && !vm_paying && vm_put(VM_SWAPS, n, 0)) {
+        vm_op[vm_ops - 1].n = pc;
+        if (kh1_vu1_vifmodel == 0) return 0;
+        kh1_vu1_vm_eager = 1;
+        vu_swaps(n, pc);
+        kh1_vu1_vm_eager = 0;
+        return 1;
+    }
+    VM_PAYAT(11);
+    vu_swaps(n, pc);
+    return 1;
+}
+static void p1_swap(void) { /* (the MSCNT's TOPS swap) */
+    top = tops;
     itop = itops;
     if (dbf) { dbf = 0; tops = base; }
     else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
     settle();
+}
+int kh1_vu1_p1_block(const u32 (*q)[4], u32 nqw) {
+    u32 (*ob)[4], nv = q[0][0] & 0x7FFF, rq = 2, j, k, pk = q[0][1] >> 14 & 1 ? q[0][1] >> 15 & 7 : 8;
+    f32 vm[4][4];
+    int ra = kh1_vu1_ra_on && kh1_vu1_ra_prog == 1;
+    /* #323 vifmodel: from the game's data (ra) the block writes only its TOPS swap into the model: that waits in the
+     * log; the other path reads the model */
+    int logs = VM_S2 && ra && kh1_vu1_vifmodel != 1 && vm_ops && !vm_paying, eager;
+    if (!logs) VM_PAYAT(9);
+    if (!kh1_vu1_draw || !kh1_vu1_draw_p1 || (!ra && !kh1_vu1_p1_ready())) return 0;
+    kh1_vu1_mread[5][ra ? 1 : 0]++;
+    if (!ra) nd0_mat(vm);
+    if (pk != 4 || !nv || 1 + 3 * nv > nqw || 3 + nv * 2 + 4 > ND_QW) return 0;
+    for (j = 0; j < nv; j++)
+        if (q[1 + 3 * j][3] != 0x3F800000u) return 0;
+    eager = logs ? vm_swaps(1, 0x3b) : (p1_swap(), 1);
     ob = nd_out();
     ob[rq][0] = q[0][0];
     ob[rq][1] = q[0][1];
@@ -2510,7 +2716,7 @@ int kh1_vu1_p1_block(const u32 (*q)[4], u32 nqw) {
     kh1_vu1_drawn++;
     kh1_vu1_nd1_runs++;
     kh1_vu1_p1_drawn++;
-    tpc = 0x3b & (MICRO_N - 1);
+    if (!logs) tpc = 0x3b & (MICRO_N - 1); /* (else vm_swaps wrote it, or put it in the log) */
     st.runs++;
     st_runs_all++;
     st.tr_runs++;
@@ -2519,11 +2725,13 @@ int kh1_vu1_p1_block(const u32 (*q)[4], u32 nqw) {
 int kh1_vu1_far_ready(f32 *sc, u32 *f) {
     int prog;
     u32 k;
+    if (!kh1_vu1_ra_on || !VM_S2) VM_PAYAT(10); /* #323 vifmodel (raset's path reads the owed set-up's state, not the model's) */
     if (kh1_vu1_ra_on && kh1_vu1_ra_prog == 4 && kh1_vu1_draw && kh1_vu1_draw_p0 && kh1_vu1_draw_p4 && kh1_natvb &&
         kh1_natvb_map && !(kh1_vu1_nd0_near & 2)) { /* (raset: the owed set-up's state) */
         for (k = 0; k < 4; k++) sc[k] = fin(ra_sc[k]);
         *f = 255;
         memcpy(far_m, ra_m, sizeof far_m);
+        kh1_vu1_mread[4][1]++;
         return 1;
     }
     if (kh1_vu1_ra_on) return 0; /* (owed but not P4: P2 takes C2's slot, the walk the rest) */
@@ -2534,6 +2742,7 @@ int kh1_vu1_far_ready(f32 *sc, u32 *f) {
         return 0;
     }
     if (NC_ANY) { kh1_vu1_far_why[1]++; return 0; }
+    kh1_vu1_mread[4][0]++;
     if (tpc != 0xc && tpc != 0x45) { kh1_vu1_far_why[2]++; kh1_vu1_far_tpc = tpc; return 0; }
     prog = tr_find();
     if (prog < 0 || tr_progs[prog].num != 4) {
@@ -2548,14 +2757,10 @@ int kh1_vu1_far_ready(f32 *sc, u32 *f) {
 }
 u32 kh1_vu1_far_draw(const u32 (*const *stub)[4], u32 n, u32 f) {
     u32 (*ob)[4], i, seq = 0;
+    int eager;
     if (!n || 2 + 2 * n + 4 > ND_QW) return 0;
-    for (i = 0; i < n; i++) { /* each MSCNT's TOPS swap */
-        top = tops;
-        itop = itops;
-        if (dbf) { dbf = 0; tops = base; }
-        else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
-    }
-    settle();
+    /* #323 vifmodel: the draw reads no model state (far_m, the stubs); its MSCNTs' TOPS swaps and tpc wait in the log */
+    eager = vm_swaps(n, 0x45);
     ob = nd_out();
     ob[0][0] = KH1_NAT_MAGIC;
     ob[0][1] = n;
@@ -2574,7 +2779,6 @@ u32 kh1_vu1_far_draw(const u32 (*const *stub)[4], u32 n, u32 f) {
     nd0_p4 = 1;
     nd_give(ob, 2 + 2 * n + 4);
     kh1_vu1_drawn += n;
-    tpc = 0x45 & (MICRO_N - 1);
     st.runs += n;
     st_runs_all += n;
     st.tr_runs += n;
@@ -2587,6 +2791,7 @@ u32 kh1_vu1_far_draw(const u32 (*const *stub)[4], u32 n, u32 f) {
  * after them (MSCAL 0, the program's set-up: nat_map_setup with natsetup=1; BASE; OFFSET; the NOPs).  0, nothing done,
  * when an UNPACK there would not be a plain copy (STMOD set) or a code is still taking words */
 int kh1_vu1_map_setup(const u32 (*q)[4], const u32 *codes, u32 ncodes) {
+    VM_PAYAT(12); /* #323 vifmodel */
     u32 i;
     if (mode || need) return 0;
     kh1_vif1_code(0x01000101u);
@@ -2598,6 +2803,7 @@ int kh1_vu1_map_setup(const u32 (*q)[4], const u32 *codes, u32 ncodes) {
  * UNPACK V4-32 1 +TOPS, the GIF tag; MSCNT, the program's entry as C with natsetup=1; NOP) through the same VIF1 calls
  * the walk makes, word for word.  0 when a code is still taking words */
 int kh1_vu1_map_tag2(const u32 *w, void (*mark)(void)) {
+    VM_PAYAT(13); /* #323 vifmodel */
     if (need) return 0;
     kh1_vif1_code(w[0]);
     kh1_vif1_code(w[1]);
@@ -2609,6 +2815,7 @@ int kh1_vu1_map_tag2(const u32 *w, void (*mark)(void)) {
 }
 /* 2026-11-13 (natmap C1, diagnostic): the registers and VU memory the native map reads after a grid chain's set-up tags */
 void kh1_vu1_c1_regs(u32 (*vfo)[4], u16 *vio, u32 *io, u32 (*memo)[4], u32 mem0, u32 nmem) {
+    VM_PAYAT(14); /* #323 vifmodel */
     u32 k;
     memcpy(vfo, vf, sizeof vf);
     memcpy(vio, vi, sizeof vi);
@@ -2618,6 +2825,7 @@ void kh1_vu1_c1_regs(u32 (*vfo)[4], u16 *vio, u32 *io, u32 (*memo)[4], u32 mem0,
 
 /* 2026-11-13 (natmap.h M4): P2 / P3 from the room (vu1.h) */
 int kh1_vu1_map23_ready(int kind, f32 *sc) {
+    VM_PAYAT(15); /* #323 vifmodel */
     int k = kh1_vu1_grid_kind, ok;
     u32 j;
     kh1_vu1_grid_kind = kind;
@@ -2744,6 +2952,7 @@ int kh1_vu1_map23_far_ok_xyz(const f32 *box, const f32 *xyz, u32 n) {
     return 1;
 }
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
+    VM_PAYAT(16); /* #323 vifmodel */
     u32 (*ob)[4], i, seq = 0, p3 = grid_rdy == 2;
     if (!n || grid_rdy < 1 || 2 + 2 * n + KH1_NAT_MAP_MATS * 4 > ND_QW) return 0;
     map_tmark(-1);
@@ -2892,6 +3101,7 @@ static void bd_key(u32 num, u32 *rgba, u32 *f, u32 *fl) {
     *fl = (vi[12] >> 15 & 1) | ((num == 15 ? 0x8000u : vi[13]) >> 15 & 1) << 1; /* (P15's run sets vi13 first) */
 }
 void kh1_vu1_bdraw_rec_begin(u32 (*tags)[2], u32 n) {
+    VM_PAYAT(17); /* #323 vifmodel */
     u32 num, ep, pc;
     bd_rec = 0;
     if (!bd_gate(n) || bd_prog(&num, &ep, &pc) < 0) {
@@ -2906,6 +3116,7 @@ void kh1_vu1_bdraw_rec_begin(u32 (*tags)[2], u32 n) {
     bd_key(num, &bd_rkey[0], &bd_rkey[1], &bd_rkey[2]);
 }
 void kh1_vu1_bdraw_rec_end(void) {
+    VM_PAYAT(18); /* #323 vifmodel */
     BdChain *c;
     int vol = 0; /* (natonekey: the address's mark, whichever way holds it) */
     if (!bd_rec) return;
@@ -2978,12 +3189,14 @@ void kh1_natobj_chain(u32 first_tag, u32 n, u32 prog) __attribute__((weak));
 /* (natobj.h, O4 step 2a) a P18 packet's payload built from its records in memory (vu1_draw.h nd_18_build: a slot with no
  * matrix in the packet takes the registers' as they are; the part meshes renumber those by the plan) */
 u32 kh1_vu1_p18_build(const u32 *rec, u32 nq, u32 (*ob)[4]) {
+    VM_PAYAT(19); /* #323 vifmodel */
     u32 nrec = 0;
     s32 last[3] = { -1, -1, -1 };
     return nd_18_build(18, ob, (const u32 (*)[4])(const void *)rec, nq, &nrec, last);
 }
 /* 2026-11-17 (issue 155): a P10 packet's (the xyz-only layout: vu1_draw.h nd_10_build, its colour nd_10_setup's) */
 u32 kh1_vu1_p10_build(const u32 *rec, u32 nq, u32 (*ob)[4]) {
+    VM_PAYAT(20); /* #323 vifmodel */
     u32 nrec = 0;
     s32 last[3] = { -1, -1, -1 };
     return nd_10_build(ob, (const u32 (*)[4])(const void *)rec, nq, &nrec, last);
@@ -3291,11 +3504,12 @@ static int bd_would(u32 (*tags)[2], u32 n, int p13) {
     }
     return 1;
 }
-int kh1_vu1_bd_would(u32 (*tags)[2], u32 n) { return bd_would(tags, n, 0); }
-int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) { return bd_draw(tags, n, dry, 1); }
+int kh1_vu1_bd_would(u32 (*tags)[2], u32 n) { VM_PAYAT(41); return bd_would(tags, n, 0); }
+int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) { VM_PAYAT(42); return bd_draw(tags, n, dry, 1); }
 /* before the walk's shape test: 1 only for a chain with a standing template on a frame its hash is left out (P13's too
  * with natp13pre=1) */
 int kh1_vu1_bdraw_trusted(u32 (*tags)[2], u32 n) {
+    VM_PAYAT(21); /* #323 vifmodel */
     if (kh1_vu1_bd_pin != 1) return 0;
     if (kh1_vu1_p13pre == 2) { /* (#232 check mode: the one noted last never came through the shape test) */
         if (bd_pre_n) kh1_vu1_p13pre_n[2]++;
@@ -3881,7 +4095,9 @@ static u32 ob_num, ob_npk, ob_have, ob_lastw, ob_slot[3][16], ob_key[3];
 static u32 ob_x13_pk0, ob_x13_on, ob_x13_recs; /* (P13 owed: the last part's first packet in ob_npk; x13 kept; i_reg) */
 static s32 ob_x13[5];
 /* 2026-11-20 (natobj13): each packet's top in the last hand-over, for kh1_vu1_obj_x13 */
-static u16 ob_tops[BD_MAX];
+#define OB_MAX 128 /* #323 (2026-12-16): natobj's parts by packets (Agrabah's have up to 81; BD_MAX's 64 sent 92 back to the
+                    * walk on the host route, ~50-60 a window on the Vita); the other chains keep BD_MAX */
+static u16 ob_tops[OB_MAX];
 static u32 ob_ntops;
 /* #314 (docs/dma-vif-native.md "Step 2: the VU state written once"; config natobjvs=, host KH1_HOST_NATOBJVS): the VU
  * state natone's runs would leave for a part's packets written once, not packet by packet.  Each packet's MSCNT swaps
@@ -3949,7 +4165,8 @@ static int ob_num_ok(u32 num) {
     if (num == 13) return kh1_vu1_draw_p13 && kh1_vu1_natvb13 && !(kh1_vu1_natvb13 < 2 && kh1_vu1_nat_skin); /* (bd_prog's) */
     return num == 18;
 }
-void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl) {
+void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl) { /* (#323 vifmodel: natobj's own state, nothing of the model's) */
+    if (!VM_S2) VM_PAYAT(22);
     ob_owed = 1;
     ob_num = num;
     ob_key[0] = rgba;
@@ -3961,25 +4178,65 @@ void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl) {
 int kh1_vu1_b_owed(void) { return ob_owed; }
 /* (bowe=2) the owed sends dropped, not replayed: only the parts' kept effects put back */
 void kh1_vu1_b_paid(void);
+/* #323 vifmodel: the owed part's writes into the log, natobj's state they read copied (the next part reuses it) */
+typedef struct {
+    u32 num, npk, have, lastw, slot[3][16], x13_pk0, x13_on, x13_recs;
+    s32 x13[5];
+} ObPaid;
+static void ob_paid_keep(ObPaid *o) {
+    o->num = ob_num; o->npk = ob_npk; o->have = ob_have; o->lastw = ob_lastw;
+    memcpy(o->slot, ob_slot, sizeof o->slot);
+    o->x13_pk0 = ob_x13_pk0; o->x13_on = ob_x13_on; o->x13_recs = ob_x13_recs;
+    memcpy(o->x13, ob_x13, sizeof o->x13);
+}
+static void ob_paid_back(const ObPaid *o) {
+    ob_num = o->num; ob_npk = o->npk; ob_have = o->have; ob_lastw = o->lastw;
+    memcpy(ob_slot, o->slot, sizeof o->slot);
+    ob_x13_pk0 = o->x13_pk0; ob_x13_on = o->x13_on; ob_x13_recs = o->x13_recs;
+    memcpy(ob_x13, o->x13, sizeof o->x13);
+}
+static void ob_paid_apply(void);
+static void vm_ob_paid(const u32 *d) { /* (the log's replay: natobj's state as it was, its writes, the state now back) */
+    ObPaid now;
+    ob_paid_keep(&now);
+    ob_paid_back((const ObPaid *)d);
+    ob_paid_apply();
+    ob_paid_back(&now);
+}
 void kh1_vu1_b_paid(void) {
-    static const int sbase[3] = { 5, 12, 19 };
-    u32 i, k;
     if (!ob_owed) return;
     ob_owed = 0;
     if (!ob_npk) return;
+    if (VM_S2 && kh1_vu1_vifmodel != 1 && vm_ops && !vm_paying) { /* (a log open: this part's writes wait in it too) */
+        u32 *d = vm_put(VM_OBPAID, 0, (sizeof(ObPaid) + 3) / 4);
+        if (d) {
+            ob_paid_keep((ObPaid *)d);
+            if (kh1_vu1_vifmodel == 0) return;
+            kh1_vu1_vm_eager = 1;
+            ob_paid_apply();
+            kh1_vu1_vm_eager = 0;
+            return;
+        }
+    }
+    VM_PAYAT(23);
+    ob_paid_apply();
+}
+static void ob_paid_apply(void) {
+    static const int sbase[3] = { 5, 12, 19 };
+    u32 i, k;
     settle();
     if (ob_num == 15) vi[13] = 0x8000;
     cl = wl = 1;
     ob_ntops = 0;
     if (kh1_vu1_natobjvs) { /* (#314: the swaps of every owed packet at once; the last part's tops by ob_top) */
         ob_swaps(ob_npk, ob_x13_pk0);
-        if (ob_x13_pk0 < ob_npk) ob_ntops = ob_npk - ob_x13_pk0 < BD_MAX ? ob_npk - ob_x13_pk0 : BD_MAX;
+        if (ob_x13_pk0 < ob_npk) ob_ntops = ob_npk - ob_x13_pk0 < OB_MAX ? ob_npk - ob_x13_pk0 : OB_MAX;
     } else {
         ob_tvs = 0;
         for (i = 0; i < ob_npk; i++) {
             top = tops;
             itop = itops;
-            if (i >= ob_x13_pk0 && ob_ntops < BD_MAX) ob_tops[ob_ntops++] = (u16)top; /* (the last part's packets) */
+            if (i >= ob_x13_pk0 && ob_ntops < OB_MAX) ob_tops[ob_ntops++] = (u16)top; /* (the last part's packets) */
             if (dbf) { dbf = 0; tops = base; }
             else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
         }
@@ -3993,24 +4250,29 @@ void kh1_vu1_b_paid(void) {
     cur_imm = cur_num = need = got = 0;
 }
 int kh1_vu1_obj_prog(void) {
+    if (!ob_owed || !VM_S2) VM_PAYAT(24); /* #323 vifmodel (an owed part reads natobj's own state) */
     u32 num, ep, epc;
-    if (ob_owed) return ob_num_ok(ob_num) ? (int)ob_num : -1;
+    if (ob_owed) { kh1_vu1_mread[0][1]++; return ob_num_ok(ob_num) ? (int)ob_num : -1; }
+    kh1_vu1_mread[0][0]++;
     return bd_prog(&num, &ep, &epc) < 0 ? -1 : (int)num;
 }
 void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) {
+    if (!ob_owed || !VM_S2) VM_PAYAT(25); /* #323 vifmodel (an owed part reads natobj's own state) */
     if (ob_owed) { /* (the key dmawalk.c took from the header's data) */
         *rgba = ob_key[0];
         *f = ob_key[1];
         *fl = ob_key[2];
+        kh1_vu1_mread[1][1]++;
         return;
     }
+    kh1_vu1_mread[1][0]++;
     bd_key(num, rgba, f, fl);
 }
 /* natrb-12 (docs/native-rb.md, natobj.c rbpay): the room the next payload is handed over from (nd_out's: the pool's, or
  * nd_buf), for natobj to build its payload in place.  kh1_vu1_obj_draw / _more given that room as pay take it as written
  * (no copy); any other pay is copied into a room of their own, as before */
 static u32 (*ob_room)[4];
-u32 (*kh1_vu1_obj_room(void))[4] { return ob_room = nd_out(); }
+u32 (*kh1_vu1_obj_room(void))[4] { if (!VM_S2) VM_PAYAT(44); return ob_room = nd_out(); } /* (#323 vifmodel: the draw's output room, no pay) */
 static u32 (*ob_out(u32 (*pay)[4], u32 nqw))[4] {
     u32 (*ob)[4];
     if (ob_room && pay == ob_room) ob = pay; /* (built there: nd_out's room and nd_pooled are this payload's) */
@@ -4021,7 +4283,8 @@ static u32 (*ob_out(u32 (*pay)[4], u32 nqw))[4] {
     ob_room = 0;
     return ob;
 }
-void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub) {
+void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub) { /* (#323 vifmodel: the draw's own output, no pay) */
+    if (!VM_S2) VM_PAYAT(26);
     u32 (*ob)[4], i, seq;
     if (nqw > ND_QW) return;
     ob = ob_out(pay, nqw);
@@ -4033,6 +4296,7 @@ void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub) {
     nd_give(ob, nqw);
 }
 void kh1_vu1_obj_x13(const s32 *x13, int recs) {
+    if (!ob_owed || !VM_S2) VM_PAYAT(27); /* #323 vifmodel (an owed part reads natobj's own state) */
     if (ob_owed) { /* (#313: P13 owed, set when paid, the packets' tops known then) */
         memcpy(ob_x13, x13, sizeof ob_x13);
         ob_x13_recs = (u32)recs;
@@ -4041,14 +4305,32 @@ void kh1_vu1_obj_x13(const s32 *x13, int recs) {
     }
     ob_x13_set(x13, recs);
 }
+/* #323 (2026-12-16): kh1_vu1_obj_draw's refusals by reason (natobj's "VU not at the program's entry"): [0] the gate or
+ * the payload's size, [1] owed, another program owed, [2] owed, that program not drawn while owed, [3] not owed, the VU
+ * at no known program's entry, [4] not owed, at another program's, [5] not owed, a program natobj does not draw; [6]
+ * the want of each [1]'s owed program's number, the last one seen (with [7] the program owed) */
+u32 kh1_vu1_od_no[8];
+int kh1_vu1_obmax = 1; /* #323: 1 natobj's parts up to OB_MAX packets; 0 BD_MAX as before (config obmax=, host KH1_HOST_OBMAX) */
+u32 kh1_vu1_od_gate[6]; /* the gate's refusals: payload over ND_QW, packets 0 or over BD_MAX, unpacks held (natchain), a VIF mode, a switch; [5] the most packets seen refused */
 int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw) {
+    /* #323 vifmodel: an owed part reads natobj's state and bd_gate's mode and held unpacks, which the log leaves as they
+     * are (kh1_vu1_vm_code); only the other path reads the model */
+    if (!ob_owed || !VM_S2) VM_PAYAT(28);
     static const int sbase[3] = { 5, 12, 19 };
     u32 num, ep, epc, i, k, seq;
     u32 (*ob)[4];
     int prog;
-    if (!bd_gate(npk) || nqw > ND_QW) return 0;
+    if (!(kh1_vu1_obmax ? bd_gate(npk <= OB_MAX ? 1 : npk) : bd_gate(npk)) || !npk || nqw > ND_QW) {
+        kh1_vu1_od_no[0]++;
+        /* (#323: which part of the gate; [0] counts them all) */
+        kh1_vu1_od_gate[nqw > ND_QW ? 0 : !npk || npk > (kh1_vu1_obmax ? OB_MAX : BD_MAX) ? 1 : (nc_n || nc_lzn) ? 2 : mode ? 3 : 4]++;
+        if (npk > kh1_vu1_od_gate[5]) kh1_vu1_od_gate[5] = npk;
+        return 0;
+    }
+    kh1_vu1_mread[2][ob_owed ? 1 : 0]++;
     if (ob_owed) { /* (the sends owed: the program from its address, the VU's state kept for kh1_vu1_b_paid) */
-        if (want != ob_num || !ob_num_ok(want)) return 0;
+        if (want != ob_num) { kh1_vu1_od_no[1]++; kh1_vu1_od_no[6] = want; kh1_vu1_od_no[7] = ob_num; return 0; }
+        if (!ob_num_ok(want)) { kh1_vu1_od_no[2]++; return 0; }
         ob_marks(npk);
         ob_x13_pk0 = ob_npk; /* (this part's packets start here: P13's x13 is the last part's) */
         ob_x13_on = 0;
@@ -4074,8 +4356,10 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
         return 1;
     }
     if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != want ||
-        (num != 18 && num != 11 && num != 15 && num != 10 && num != 13)) /* (2026-11-20: P13, natobj13) */
+        (num != 18 && num != 11 && num != 15 && num != 10 && num != 13)) { /* (2026-11-20: P13, natobj13) */
+        kh1_vu1_od_no[prog < 0 ? 3 : num != want ? 4 : 5]++;
         return 0;
+    }
     settle();
     if (num == 15) vi[13] = 0x8000;
     cl = wl = 1;
@@ -4088,7 +4372,7 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
             if (kh1_vu1_bd_mark) kh1_vu1_bd_mark();
             top = tops;
             itop = itops;
-            ob_tops[i] = (u16)top; /* (npk <= BD_MAX: bd_gate) */
+            ob_tops[i] = (u16)top; /* (npk <= OB_MAX: ob_gate) */
             if (dbf) { dbf = 0; tops = base; }
             else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
         }
@@ -4414,6 +4698,7 @@ static void unpack_slow(u32 cmd, u32 vn, u32 vl, u32 m, u32 num, u32 usn, u32 ad
 }
 
 void kh1_vif1_code(u32 w) {
+    VM_PAYAT(29); /* #323 vifmodel */
     u32 cmd = w >> 24 & 0x7F, imm = w & 0xFFFF, num = w >> 16 & 0xFF;
     if (kh1_vu1_verbose >= 2 && cmd)
         printf("kh1-vif1: %08x  cl %u wl %u base %03x ofst %03x tops %03x dbf %u\n", w, cl, wl, base, ofst, tops, dbf);
@@ -4495,6 +4780,7 @@ static __inline__ void nc_hold(const u32 *w, u32 n) {
 }
 static void kh1_vif1_data_n_(const u32 *w, u32 n);
 void kh1_vif1_data_n(const u32 *w, u32 n) {
+    VM_PAYAT(30); /* #323 vifmodel */
     u32 k = cur & 0x7F, t0 = 0, timed = kh1_vu1_clock && KH1_TIME_THIS(upk_smp);
     if (timed) t0 = kh1_vu1_clock();
     kh1_vif1_data_n_(w, n);
@@ -4559,6 +4845,7 @@ static void kh1_vif1_data_n_(const u32 *w, u32 n) {
 }
 
 void kh1_vif1_data(u32 w) {
+    VM_PAYAT(31); /* #323 vifmodel */
     if (!need) return;
     need--;
     switch (cur) {
@@ -4597,6 +4884,7 @@ void kh1_vif1_data(u32 w) {
  * place and identity in dmawalk.c (uid 0: none), under which vu1_draw.h keeps its batches' gumhash key slots and
  * gumknown verdict slots (gm_*; chk its check mode) */
 u32 kh1_vif1_gc_play(const u32 (*o)[3], u32 n, void (*mark)(void), u32 slot, u32 uid, int chk) {
+    VM_PAYAT(32); /* #323 vifmodel */
     u32 k, fed = 0;
     gm_begin(slot, uid, chk);
     int sl = -1; /* (nc_can_hold's fixed part: -1 not taken yet, 0 no hold, 1 the switches, 2 and a Gummi program) */
@@ -4662,7 +4950,7 @@ typedef struct {
     u32 micro[MICRO_N][2];
     struct { const u32 *w; u32 at, n, h; } mpg[MPG_SLOTS];
 } VuKeep;
-static VuKeep vk[3]; /* (slot 2: gumskip's check mode, gs_dry) */
+static VuKeep vk[5]; /* (slot 2: gumskip's check mode, gs_dry; 3 and 4: vifmodel=2's) */
 #define VK_REGS(X) X(q_reg) X(q_next) X(q_ready) X(q_busy) X(p_reg) X(p_next) X(p_ready) X(p_busy) X(i_reg) X(r_reg) \
     X(mac_now) X(clip_now) X(clip_last) X(stat_now) X(stat_sticky) X(cyc) X(fq_head) X(fq_n) X(mask) X(mode) X(cl) X(wl) \
     X(base) X(ofst) X(tops) X(top) X(itops) X(itop) X(dbf) X(tpc) X(cur) X(cur_imm) X(cur_num) X(need) X(got) \
@@ -4673,7 +4961,8 @@ static const char *const vk_names[] = {
 #undef VK_NAME
 };
 void kh1_vif1_keep(int slot) {
-    VuKeep *k = &vk[(unsigned)slot < 3 ? slot : 0];
+    VM_PAYAT(33); /* #323 vifmodel */
+    VuKeep *k = &vk[(unsigned)slot < 5 ? slot : 0];
     u32 i = 0;
     memcpy(k->mem, mem, sizeof mem);
     memcpy(k->vf, vf, sizeof vf);
@@ -4699,7 +4988,8 @@ void kh1_vif1_keep(int slot) {
 #undef VK_PUT
 }
 void kh1_vif1_back(int slot) {
-    const VuKeep *k = &vk[(unsigned)slot < 3 ? slot : 0];
+    VM_PAYAT(34); /* #323 vifmodel */
+    const VuKeep *k = &vk[(unsigned)slot < 5 ? slot : 0];
     u32 i = 0;
     memcpy(mem, k->mem, sizeof mem);
     memcpy(vf, k->vf, sizeof vf);
@@ -4726,7 +5016,8 @@ void kh1_vif1_back(int slot) {
 }
 /* 0 when the state now is the one kept in slot, else the first part that differs */
 const char *kh1_vif1_differs(int slot) {
-    const VuKeep *k = &vk[(unsigned)slot < 3 ? slot : 0];
+    VM_PAYAT(35); /* #323 vifmodel */
+    const VuKeep *k = &vk[(unsigned)slot < 5 ? slot : 0];
     u32 i = 0, r[40];
     if (memcmp(k->mem, mem, sizeof mem)) return "VU memory";
     if (memcmp(k->vf, vf, sizeof vf)) return "VF registers";
