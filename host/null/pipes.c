@@ -675,8 +675,276 @@ static void mm_keep(u32 lo, u32 hi, u32 ta, u32 tb, u32 id, u32 n, s32 slot) {
     mm_e[i].gen = pal->slot[slot].gen;
     kh1_pipes_mm_n[5]++;
 }
+/* #424 (docs/emulation-map.md "Step 4a: the palette ops by source key"; config srcop=, srcopn=, host KH1_HOST_SRCOP,
+ * KH1_HOST_SRCOPN; 1 the default): a w_ppp CLUT load whose entries a source key names (kh1_gsmem_clut_srckey:
+ * clutsrc's or cluthash's) and whose CLUT pages no draw has marked is answered by that key, with no palette cache and
+ * no CLUT buffer on the GS worker.  The worker keeps a table of keys (SO_KIDS, direct-mapped: the key, how the load
+ * reads the entries, CPSM / 8 or 4 bits / CSA, and TEXA as kh1_gsmem_clut masks it); a key's index is its kid.  The
+ * load puts an r_kclut op with TEX0 and the kid, and the first time the kid names this key, the palette
+ * (kh1_gsmem_clut_keyed: the kept entries the load's key found, converted as the CLUT buffer would read them back).
+ * The recording queue's consumer owns a palette cache of its own (kpal: the last srcopn= slots of the GPU's palette
+ * numbering, the worker's cache keeps the others), keeps each kid's palette and the slot it was given, and binds it
+ * (kh1_cmd_clut); a fill's 256 words go to a copy of the frame's (SO_FR frames deep), which kh1_pipes_frame_pal hands
+ * to the frame's hook.  The worker's memos for such loads are keyed by the kid: the same kid again, bound, with the
+ * same TEX0 in the same frame, puts nothing (clutskip's rule; its CLUT pages tested as before), and a lookup that reads
+ * the bound kid's palette (the same CPSM, size, CSA and TEXA) needs no palette check (in a new frame it puts the kid
+ * again, as a palette op, so the consumer's cache marks it used).  Everything else (another op's loads, no source key,
+ * drawn CLUT pages, another lookup) goes as before.  0: off, as before (one test); 2: the check mode, every such load
+ * goes as before and is also keyed: the consumer compares the kid's kept palette with the palette the old path bound
+ * (kh1_pipes_so_n[10], must stay 0), and the worker the keyed conversion now with it ([11]).
+ * kh1_pipes_so_n: [0] loads put by key, [1] left out (the bound kid), [2] first sightings (the palette sent), [3] no
+ * source key, [4] CLUT pages drawn, [5] lookups that found the bound kid's palette, [6] of them put again in a new
+ * frame, [7] the consumer's fills, [8] the consumer's loads with no slot (its cache full), [9] check mode's compares,
+ * [10] of them the kept palette differed, [11] the conversion now differed, [12] check mode's loads with no palette
+ * bound to compare, [13] kids taken over by another key */
+int kh1_pipes_srcop = 1;
+int kh1_pipes_srcopn = 96; /* (the consumer's slots, 16 to 128) */
+u32 kh1_pipes_so_n[14];
+int kh1_gsmem_clut_keyed(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out);
+#define SO_SLOT (-7) /* (a_pslot: the bound palette is the keyed one, so_bkid; the consumer knows its slot) */
+#define SO_KIDS 512
+#define SO_FR 3
+static int so_on;           /* (srcop as the recorder was made) */
+static u32 so_base, so_cnt; /* (the consumer's slots) */
+static struct { u32 how, ta, tb, k[4]; } so_w[SO_KIDS];
+static u32 so_seq, so_bkid, so_bhow, so_bta, so_btb, so_blo, so_bhi, so_bframe;
+static KH1PalCache *kpal;
+typedef struct { u32 n, gen; s32 slot; u32 col[256]; } SoPal;
+static SoPal *so_c;            /* (the consumer's: a kid's palette and its slot) */
+static u32 (*so_fr)[256];      /* (the consumer's fills by frame copy and slot, SO_FR x so_cnt) */
+static u8 *so_frh;
+static u32 so_fw, so_last;     /* (the copy the frame being recorded fills; the one the last frame op ended) */
+static volatile u32 so_rd;     /* (the copy the hook running now reads) */
+static u32 so_buf[256], so_cbuf[512];
+static int so_ck_on;
+static u32 so_ck_kid, so_ck_n;
+/* how a TEX0 reads the CLUT buffer (CPSM, entries, CSA; 0: not indexed) and TEXA as the conversion reads it */
+static u32 so_how(u32 lo, u32 hi, u32 *ta, u32 *tb) {
+    u32 psm = lo >> 20 & 63, cpsm = hi >> 19 & 15, csa = hi >> 24 & 31, b8 = psm == 0x13 || psm == 0x1B;
+    if (!(b8 || psm == 0x14 || psm == 0x24 || psm == 0x2C) || hi >> 23 & 1) return 0;
+    if (cpsm == 1) cpsm = 0;
+    if (cpsm) *ta &= 0x80FF, *tb &= 0xFF;
+    else *ta = *tb = 0;
+    return 1u << 31 | cpsm | (b8 ? 256u : 16u) << 4 | csa << 16;
+}
+static u32 so_idx(u32 how, u32 ta, u32 tb, const u32 *k) {
+    u32 h = k[0] ^ k[1] * 3 ^ k[2] * 5 ^ k[3] * 7 ^ how * 9 ^ ta * 11 ^ tb * 13;
+    h ^= h >> 16;
+    h *= 0x85EBCA6Bu;
+    h ^= h >> 13;
+    return h & (SO_KIDS - 1);
+}
+static void r_kclut(const u32 *a, const u32 *d, u32 nqw) {
+    SoPal *e = &so_c[a[2] & (SO_KIDS - 1)];
+    s32 slot = -1;
+    int fill = 0;
+    (void)nqw;
+    if (a[3]) {
+        memcpy(e->col, d, a[3] * 4);
+        e->n = a[3];
+        e->slot = -1;
+    }
+    if (e->n) {
+        if (e->slot >= 0 && kpal->slot[e->slot].gen == e->gen && kpal->slot[e->slot].n == e->n) {
+            slot = e->slot;
+            kh1_palcache_hit(kpal, slot);
+        } else {
+            slot = kh1_palcache_get(kpal, e->col, e->n, &fill);
+            e->slot = slot;
+            e->gen = slot >= 0 ? kpal->slot[slot].gen : 0;
+        }
+    }
+    if (fill) {
+        u32 j = so_fw * so_cnt + (u32)slot - so_base;
+        memcpy(so_fr[j], kpal->slot[slot].col, 1024);
+        so_frh[j] = 1;
+        kh1_pipes_so_n[7]++;
+    }
+    if (slot < 0) kh1_pipes_so_n[8]++;
+    if (a[5] & 1) kh1_cmd_palette(rec, a[0], a[1], slot, fill);
+    else kh1_cmd_clut(rec, a[0], a[1], slot, fill);
+}
+static void r_kchk(const u32 *a, const u32 *d, u32 nqw) {
+    SoPal *e = &so_c[a[0] & (SO_KIDS - 1)];
+    (void)nqw;
+    if (a[1]) {
+        memcpy(e->col, d, a[1] * 4);
+        e->n = a[1];
+        d += a[1];
+    }
+    kh1_pipes_so_n[9]++;
+    kh1_pipes_so_n[10] += e->n != a[2] || memcmp(e->col, d, a[2] * 4) != 0;
+}
+/* the consumer's frame ends (frame_begin, in order with its ops): its cache's frame, and the next copy for fills */
+static void so_frame(void) {
+    if (so_on != 1) return;
+    so_last = so_fw;
+    kh1_palcache_frame(kpal);
+    so_fw = (so_fw + 1) % SO_FR;
+    memset(so_frh + so_fw * so_cnt, 0, so_cnt);
+}
+static void so_init(void) {
+    const char *e;
+#ifndef __vita__
+    if ((e = getenv("KH1_HOST_SRCOP")) != 0) kh1_pipes_srcop = (int)strtoul(e, 0, 0);
+    if ((e = getenv("KH1_HOST_SRCOPN")) != 0) kh1_pipes_srcopn = (int)strtoul(e, 0, 0);
+#else
+    (void)e;
+#endif
+    so_on = kh1_pipes_srcop == 1 || kh1_pipes_srcop == 2 ? kh1_pipes_srcop : 0;
+    if (!so_on) return;
+    so_cnt = (u32)(kh1_pipes_srcopn < 16 ? 16 : kh1_pipes_srcopn > 128 ? 128 : kh1_pipes_srcopn);
+    so_base = KH1_PALCACHE_SLOTS - so_cnt;
+    so_c = (SoPal *)calloc(SO_KIDS, sizeof *so_c);
+    if (so_on == 1) {
+        kpal = (KH1PalCache *)calloc(1, sizeof *kpal);
+        so_fr = (u32 (*)[256])malloc(SO_FR * so_cnt * 1024);
+        so_frh = (u8 *)calloc(SO_FR * so_cnt, 1);
+    }
+    if (!so_c || (so_on == 1 && (!kpal || !so_fr || !so_frh))) {
+        so_on = 0;
+        return;
+    }
+    if (so_on == 1) {
+        kh1_palcache_init(kpal);
+        kh1_palcache_range(kpal, so_base, so_cnt);
+        kh1_palcache_range(pal, 0, so_base);
+    }
+}
+/* the load by its key (1: taken; 0: it goes as before).  chk: the check mode's half, the key found and kept only */
+static int so_take(u32 lo, u32 hi, int chk) {
+    const KH1GsState *s = kh1_gs_state();
+    u32 k[6], ta = s->texa.lo, tb = s->texa.hi, how, i, n = 0, a[6], cpsm, cbp, b8, *co;
+    if (ra_on || !kh1_gsmem_pppskip || t1_in || cl_opk() != 2 || !(how = so_how(lo, hi, &ta, &tb))) return 0;
+    if (!kh1_gsmem_clut_srckey(lo, hi, k)) {
+        kh1_pipes_so_n[3]++;
+        return 0;
+    }
+    cpsm = hi >> 19 & 15;
+    cbp = hi >> 5 & 0x3FFF;
+    b8 = (lo >> 20 & 7) == 3;
+    if (cpsm == 1) cpsm = 0;
+    if (kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) || kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1)) {
+        kh1_pipes_so_n[4]++;
+        return 0;
+    }
+    i = so_idx(how, ta, tb, k);
+    if (so_w[i].how != how || so_w[i].ta != ta || so_w[i].tb != tb || memcmp(so_w[i].k, k, sizeof so_w[i].k)) {
+        if (!(n = (u32)kh1_gsmem_clut_keyed(lo, hi, s->texa.lo, s->texa.hi, so_cbuf))) {
+            kh1_pipes_so_n[3]++;
+            return 0;
+        }
+        kh1_pipes_so_n[13] += so_w[i].how != 0;
+        if (a_pslot == SO_SLOT && so_bkid == i) a_pslot = -1; /* (its palette changes: bound by the old path next) */
+        so_w[i].how = how;
+        so_w[i].ta = ta;
+        so_w[i].tb = tb;
+        memcpy(so_w[i].k, k, sizeof so_w[i].k);
+        kh1_pipes_so_n[2]++;
+    }
+    if (chk) {
+        so_ck_on = 1;
+        so_ck_kid = i;
+        so_ck_n = n;
+        return 0;
+    }
+    co = kh1_pipes_clop[2];
+    co[0]++;
+    kh1_pipes_ra_cap[0] = 0;
+    kh1_pipes_clut_n++;
+    kh1_pipes_cls_n[0][cls_clut(lo, hi)]++;
+    if (!n && a_pslot == SO_SLOT && so_bkid == i && lo == so_blo && hi == so_bhi && pal->frame == so_bframe) {
+        kh1_pipes_clut_skipped++;
+        co[1]++;
+        kh1_pipes_so_n[1]++;
+        return 1;
+    }
+    nat_flush(); /* a joined native op first (2026-10-31) */
+    if (cl_valid && kh1_recq_puts == cl_after) co[6]++;
+    co[3]++;
+    a[0] = lo;
+    a[1] = hi;
+    a[2] = i;
+    a[3] = n;
+    a[4] = ++so_seq; /* (never joined with the op before) */
+    a[5] = 0;
+    kh1_recq_put(r_kclut, a, 6, n ? so_cbuf : 0, n / 4);
+    cl_after = kh1_recq_puts;
+    cl_valid = 1;
+    cb_put = 1;
+    a_pslot = SO_SLOT;
+    so_bkid = i;
+    so_bhow = how;
+    so_bta = ta;
+    so_btb = tb;
+    so_blo = lo;
+    so_bhi = hi;
+    so_bframe = pal->frame;
+    oc_ok = 0;
+    rp_ok = 0;
+    rp_first = 0;
+    pc_ok = 0;
+    pc_c = 0;
+    tex_look = pal_look = 1;
+    tl_why = TL_CLUT;
+    kh1_pipes_so_n[0]++;
+    return 1;
+}
+/* the check mode's other half, the old path done: the palette it bound against the kid's */
+static void so_post(u32 lo, u32 hi) {
+    u32 a[4], n, i;
+    if (!so_ck_on) return;
+    so_ck_on = 0;
+    if (a_pslot < 0 || !(n = pal->slot[a_pslot].n)) {
+        kh1_pipes_so_n[12]++;
+        return;
+    }
+    {
+        const KH1GsState *s = kh1_gs_state();
+        u32 m = (u32)kh1_gsmem_clut_keyed(lo, hi, s->texa.lo, s->texa.hi, so_buf);
+        kh1_pipes_so_n[11] += m != n || memcmp(so_buf, pal->slot[a_pslot].col, n * 4) != 0;
+    }
+    for (i = 0; i < n; i++) so_cbuf[so_ck_n + i] = pal->slot[a_pslot].col[i];
+    a[0] = so_ck_kid;
+    a[1] = so_ck_n;
+    a[2] = n;
+    a[3] = ++so_seq;
+    kh1_recq_put(r_kchk, a, 4, so_cbuf, (so_ck_n + n) / 4);
+}
+/* #424: the srcop= line (the Vita's watchdog by window, from its own copy of the counts; the host's at the end) */
+const char *kh1_pipes_so_line(void) {
+    static char t[640];
+    static u32 l[14], lf[2];
+    u32 n[14], f[2], i;
+    for (i = 0; i < 14; i++) n[i] = kh1_pipes_so_n[i] - l[i], l[i] = kh1_pipes_so_n[i];
+    f[0] = pal ? pal->full : 0;
+    f[1] = kpal ? kpal->full : 0;
+    snprintf(t, sizeof t, "srcop=%d (%u slots of its own): %u w_ppp CLUT loads put by their source key, %u left out (the bound "
+        "key), %u keys sent; not taken: %u no source key, %u CLUT pages drawn; lookups: %u found the bound key's "
+        "palette, %u of them put again in a new frame; the consumer: %u palettes filled, %u loads with no slot; "
+        "palette caches full: worker %u, consumer %u; %u keys taken over; check: %u compared, %u differ, %u "
+        "conversions differ, %u with no palette bound", so_on, so_on == 1 ? so_cnt : 0, n[0], n[1], n[2], n[3],
+        n[4], n[5], n[6], n[7], n[8], f[0] - lf[0], f[1] - lf[1], n[13], n[9], n[10], n[11], n[12]);
+    lf[0] = f[0];
+    lf[1] = f[1];
+    return t;
+}
 static void on_clut_do(u32 lo, u32 hi);
+static void on_clut_lk(u32 lo, u32 hi);
 static void on_clut(u32 lo, u32 hi) {
+    if (so_on == 1 && so_take(lo, hi, 0)) {
+        if (kh1_pipes_lkop) { /* (#401's lkop: answered by its source key) */
+            u32 *k = kh1_pipes_lk_clut[cl_opk()];
+            k[LKC_ALL]++;
+            k[LKC_SRC]++;
+        }
+        return;
+    }
+    if (so_on == 2) so_take(lo, hi, 1);
+    on_clut_lk(lo, hi);
+    if (so_on == 2) so_post(lo, hi);
+}
+static void on_clut_lk(u32 lo, u32 hi) {
     u32 m0, r0, s0, h0, p0, *k;
     if (!kh1_pipes_lkop) {
         on_clut_do(lo, hi);
@@ -1150,6 +1418,30 @@ static void tex_lookup_do(u32 lo, u32 hi) {
         }
         goto palette_done;
     }
+    if (a_pslot == SO_SLOT) { /* #424 (srcop): the bound palette is a kid's; the same reading of the buffer needs no check */
+        const KH1GsState *s = kh1_gs_state();
+        u32 ta = s->texa.lo, tb = s->texa.hi, how = so_how(lo, hi, &ta, &tb);
+        if (how && how == so_bhow && ta == so_bta && tb == so_btb) {
+            lk_pal = LKT_PKNOWN;
+            if (pal->frame != so_bframe) { /* (a new frame: the consumer's cache marks the slot this frame's) */
+                u32 b[6];
+                b[0] = lo;
+                b[1] = hi;
+                b[2] = so_bkid;
+                b[3] = 0;
+                b[4] = ++so_seq;
+                b[5] = 1;
+                nat_flush();
+                kh1_recq_put(r_kclut, b, 6, 0, 0);
+                lk_put = 1;
+                cb_put = 1;
+                so_bframe = pal->frame;
+                kh1_pipes_so_n[6]++;
+            }
+            kh1_pipes_so_n[5]++;
+            goto palette_done;
+        }
+    }
     /* 2026-12-02 (clutpeek): the bound slot known to hold the draw's kept entries, with no copy of them */
     if (kh1_pipes_clutpeek && a_pslot >= 0) {
         const KH1GsState *s = kh1_gs_state();
@@ -1235,6 +1527,7 @@ static KH1CmdRec *recorder(void) {
                      malloc(KH1_RING_FRAMES * KH1_RING_UNIFORM_BYTES), KH1_RING_UNIFORM_BYTES);
         pal = (KH1PalCache *)calloc(1, sizeof *pal);
         kh1_palcache_init(pal);
+        so_init(); /* #424 (srcop) */
         gxm = (KH1GxmRec *)calloc(1, sizeof *gxm);
         kh1_gxm_clear(gxm);
         tex = (KH1TexCache *)calloc(1, sizeof *tex);
@@ -4466,6 +4759,7 @@ static void gt_frame(void);
 static void snap_targets(void); /* #329 (below) */
 static void frame_begin(void) {
     u32 i, h = 2166136261u;
+    so_frame(); /* #424 (srcop): the consumer's palette cache and its fills' copy */
     gt_on(); /* (#208, gumtex=1: the frame's Gummi ops) */
     if (kh1_pipes_gumtex) gt_frame();
     recorder();
@@ -4747,6 +5041,7 @@ static void w_hook(const u32 *a, const u32 *d, u32 n) {
     (void)d;
     (void)n;
     kh1_pipes_job_arg = a[0];
+    so_rd = a[1]; /* #424 (srcop: the fills' copy of this frame) */
     kh1_pipes_frame_hook(snap);
     ck_check(snap_rc);
 }
@@ -4782,6 +5077,10 @@ const u32 *kh1_pipes_frame_texels(s32 slot) {
 /* palette slot `slot`'s 256 words as the frame's palette fill reads them */
 const u32 *kh1_pipes_frame_pal(s32 slot) {
     if (slot < 0 || slot >= KH1_PALCACHE_SLOTS) return 0;
+    if (so_on == 1 && (u32)slot >= so_base) { /* #424 (srcop): the consumer's slots, from its copy of the frame's fills */
+        u32 j = so_rd * so_cnt + (u32)slot - so_base;
+        return so_frh[j] ? so_fr[j] : 0;
+    }
     if (kh1_pipes_snap) return snap_haspalb[snap_rc][slot] ? snap_palb[snap_rc][slot] : 0;
     return pal->slot[slot].col;
 }
@@ -5026,6 +5325,7 @@ static void w_submit(const u32 *a, const u32 *d, u32 n) {
     snap_rc = (int)(a[2] & 1); /* (snap2: the frame's copies, GS memory's and the texels' / palettes') */
     kh1_gsmem_snap_select(snap_rc);
     kh1_pipes_job_arg = a[0];
+    so_rd = a[3]; /* #424 (srcop) */
     kh1_pipes_frame_hook(s);
     if (!kh1_natvb_fenced && s->xseq) kh1_natvb_publish(s->xseq);
     ck_check(snap_rc);
@@ -5039,7 +5339,7 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
     frame_begin();
     if (kh1_vu1_clock) kh1_pipes_frame_us[6] += kh1_vu1_clock() - t0;
     if (kh1_recq_thread && kh1_pipes_gpu_put && kh1_pipes_gpu_wait) {
-        u32 i = rf_n++, b[3];
+        u32 i = rf_n++, b[4];
         t0 = clk();
         /* the submits done with this copy (sub[i & 1]) and with the ring slot the next frame writes: with three slots
          * every submit up to i - 2, with two every one before (i - 1) */
@@ -5054,7 +5354,8 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
             b[0] = a[0];
             b[1] = KH1_RING_FRAMES > 2 ? i & 1 : 0;
             b[2] = a[1]; /* (snap2: the copy rq_frame wrote for this frame) */
-            kh1_pipes_gpu_put(w_submit, b, 3);
+            b[3] = so_last; /* #424 (srcop: the consumer's fills of this frame) */
+            kh1_pipes_gpu_put(w_submit, b, 4);
             kh1_cmd_reset_frame(rec);
             return;
         }
@@ -5065,6 +5366,7 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
     snap_rc = (int)(a[1] & 1);
     kh1_gsmem_snap_select(snap_rc);
     kh1_pipes_job_arg = a[0];
+    so_rd = so_last; /* #424 (srcop) */
     kh1_pipes_frame_hook(rec);
     vb_frame_done();
     ck_check(snap_rc);
@@ -5174,6 +5476,7 @@ static void rs_report(void) { /* (#405: the host's line at the end) */
            "another key kept\n", kh1_pipes_clutmm, kh1_pipes_mm_n[0], kh1_pipes_mm_n[1], kh1_pipes_mm_n[2],
            kh1_pipes_mm_n[6], kh1_pipes_mm_n[5], kh1_pipes_mm_n[3], kh1_pipes_mm_n[4], kh1_pipes_mm_n[9], kh1_pipes_mm_n[8],
            kh1_pipes_mm_n[7]); /* #415 */
+    printf("kh1-host: %s\n", kh1_pipes_so_line()); /* #424 */
     for (k = 0; kh1_pipes_lkop && k < 4; k++) {
         const u32 *r = kh1_pipes_lk_rw[k];
         printf("kh1-host: lkop=%d %s memo: %u taken, %u off, %u none kept, %u T1, %u TEX0, %u TEXA, %u bound moved, "
@@ -5206,7 +5509,8 @@ void kh1_pipes_frame(void) {
         if ((e = getenv("KH1_HOST_CLUTMM")) != 0) kh1_pipes_clutmm = (int)strtoul(e, 0, 0); /* #415 */
         if ((e = getenv("KH1_HOST_CLUTMMN")) != 0) kh1_pipes_clutmmn = (int)strtoul(e, 0, 0);
 #ifndef __vita__
-        if (getenv("KH1_HOST_RPSRC") || getenv("KH1_HOST_LKOP") || getenv("KH1_HOST_CLUTMM")) atexit(rs_report);
+        if (getenv("KH1_HOST_RPSRC") || getenv("KH1_HOST_LKOP") || getenv("KH1_HOST_CLUTMM") || getenv("KH1_HOST_SRCOP"))
+            atexit(rs_report);
 #endif
     }
     if (kh1_pipes_lkop >= 2 && kh1_gsmem_frames % NK_EVERY == 0) nk_report("so far"); /* #406 */
@@ -5232,7 +5536,9 @@ static void frame_op(void) {
     frame_begin();
     pf_mark(2);
     if (kh1_pipes_frame_hook && kh1_pipes_snap) {
-        u32 a = kh1_pipes_frame_arg;
+        u32 a = kh1_pipes_frame_arg, wa[2];
+        wa[0] = a;
+        wa[1] = so_last; /* #424 (srcop: w_hook's fills' copy) */
         if (kh1_pipes_gpu_put && !snap_trying && empty_frame() && (snap_empty || (snap_empty = (KH1CmdRec *)calloc(1, sizeof *snap_empty)))) {
             if (empty_posted && kh1_pipes_gpu_wait) kh1_pipes_gpu_wait(); /* its copy is about to change */
             empty_posted = 1;
@@ -5254,21 +5560,23 @@ static void frame_op(void) {
             snap_give_up();
             pf_mark(3);
             kh1_pipes_job_arg = a;
+            so_rd = so_last; /* #424 (srcop) */
             kh1_pipes_frame_hook(rec);
             kh1_pipes_rest_frames++;
             pr_mark(KH1_REST_WORKER);
         } else if (kh1_pipes_gpu_put) {
             pf_mark(4);
-            kh1_pipes_gpu_put(w_hook, &a, 1);
+            kh1_pipes_gpu_put(w_hook, wa, 2);
             pr_mark(KH1_REST_POST);
         } else {
             pf_mark(4);
-            w_hook(&a, 0, 0);
+            w_hook(wa, 0, 0);
             kh1_pipes_rest_frames++;
             pr_mark(KH1_REST_WORKER);
         }
     } else if (kh1_pipes_frame_hook) {
         kh1_pipes_job_arg = kh1_pipes_frame_arg;
+        so_rd = so_last; /* #424 (srcop) */
         kh1_pipes_frame_hook(rec);
         kh1_pipes_rest_frames++;
         pr_mark(KH1_REST_WORKER);

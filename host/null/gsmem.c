@@ -173,6 +173,8 @@ static u32 rep_ok, rep_lo, rep_hi, rep_wst, rep_lz, rep_ver, clut_cgen;
 /* #405 (pipes.c rpsrc): the key clut_kept found the last load's entries by (ck_kind 1: its blocks' sources, clutsrc;
  * 2: their content hashes, cluthash; 0: neither, by its address), and that load's TEX0 */
 static u32 ck_kind, ck_lo, ck_hi, ck_sk[3];
+/* #424 (pipes.c srcop): the kept entries (a clut_k slot's v, in read order) that load's key found or kept */
+static const u32 *ck_v;
 static u32 cbp0, cbp1;
 static u32 seq, page_seq[512], clut_seq;
 static KH1GsMemStats st;
@@ -3425,6 +3427,26 @@ int kh1_gsmem_clut_srckey(u32 lo, u32 hi, u32 *k) {
     return 1;
 }
 
+static u32 rgba16(u32 v, u32 texa_lo, u32 texa_hi);
+/* #424 (docs/emulation-map.md "Step 4a"; pipes.c srcop): the palette of the CLUT load of TEX0 (lo, hi) just done, as
+ * kh1_gsmem_clut would answer it for that TEX0 and TEXA, converted from the entries the load's source key found or
+ * kept (ck_v: a clut_k slot's v), not from the CLUT buffer: an 8-bit load's entries go into the buffer swizzled
+ * (clut_put8), a 4-bit one's at CSA as they are, and kh1_gsmem_clut reads them back (CT32: both halves; CT16: the low
+ * half through rgba16 with TEXA).  The count (16 or 256), or 0 when the load had no source key (kh1_gsmem_clut_srckey
+ * would answer 0) */
+int kh1_gsmem_clut_keyed(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
+    u32 psm = lo >> 20 & 63, cpsm = cpsm_of(hi), csa = hi >> 24 & 31, i, n, v;
+    if (!ck_kind || !ck_v || lo != ck_lo || hi != ck_hi) return 0;
+    if (!indexed(psm) || hi >> 23 & 1 || !clut_psm(cpsm) || (bits8(psm) && csa)) return 0;
+    n = bits8(psm) ? 256 : 16;
+    if (cpsm != KH1_PSMCT32) texa_lo &= 0x80FF, texa_hi &= 0xFF;
+    for (i = 0; i < n; i++) {
+        v = n == 256 ? ck_v[(i & 0xE7) | (i & 8) << 1 | (i & 0x10) >> 1] : ck_v[i];
+        out[i] = cpsm == KH1_PSMCT32 ? v : rgba16(v & 0xFFFF, texa_lo, texa_hi);
+    }
+    return (int)n;
+}
+
 void kh1_gsmem_tex0(u32 lo, u32 hi) {
     u32 psm = lo >> 20 & 63, cbp = hi >> 5 & 0x3FFF, cpsm = cpsm_of(hi), csm = hi >> 23 & 1;
     u32 csa = hi >> 24 & 31, cld = hi >> 29 & 7, e, p, v, how;
@@ -3464,10 +3486,11 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
     if (bits8(psm)) {
         static u32 c16[256]; /* session 141: the 16 x 16 at once (kh1_gsmem_read_rect's tables), not 256 swizzles */
         const u32 *c = (ck_lo = lo, ck_hi = hi, clut_kept(cpsm, cbp, 1));
+        ck_v = c; /* (#424) */
         if (c && c == clut_done && how == clut_done_how) goto same;
         if (!c) {
             clut_entries(cpsm, cbp, 1, c16); /* (#327: from the blocks' sources with clutnostore) */
-            c = clut_keep(c16, 256);
+            c = ck_v = clut_keep(c16, 256);
         }
         clut_done = clut_k_at < 0 ? 0 : c;
         clut_ver++;
@@ -3487,10 +3510,12 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
     } else {
         const u32 *c = (ck_lo = lo, ck_hi = hi, clut_kept(cpsm, cbp, 0));
         u32 c8[16];
+        ck_v = c; /* (#424) */
         if (c && c == clut_done && how == clut_done_how) goto same;
         if (!c) {
             clut_entries(cpsm, cbp, 0, c8); /* (#327: from the blocks' sources with clutnostore) */
             c = clut_keep(c8, 16);
+            ck_v = clut_k_at >= 0 ? c : 0; /* (c8 is this call's own) */
         }
         clut_done = clut_k_at < 0 ? 0 : c;
         clut_ver++;

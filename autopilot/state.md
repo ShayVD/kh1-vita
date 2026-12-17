@@ -11,34 +11,31 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 428,
-      "branch": "fix/428-natmap-3-the-room-cell-drawing-loses",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-428",
-      "started_at": "2026-12-16T15:46:02Z",
+      "issue": 434,
+      "branch": "perf/434-di-cutscene-gpu-wait",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-434",
+      "started_at": "2026-12-17T00:03:43Z",
       "last_commit_at": null,
       "files": [
-        "host/port/natmap.c",
-        "host/port/cmdbuf.c",
-        "host/port/shadergen.c",
-        "host/port/natdraw.c",
-        "host/vita/gxm.c",
+        "host/vita/vitagl.c",
+        "host/vita/main.c",
+        "host/vita/keys/keys_gpu.c",
         "docs/emulation-map.md"
       ],
-      "agent": "a8a174b8517b46805"
+      "agent": "ad98a1133c26af1a8"
     },
     {
-      "issue": 431,
-      "branch": "perf/431-gumfast-default-24",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-431",
-      "started_at": "2026-12-16T22:03:43Z",
+      "issue": 440,
+      "branch": "perf/440-b3870-gpu-path-key",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-440",
+      "started_at": "2026-12-17T01:45:34Z",
       "last_commit_at": null,
       "files": [
-        "host/null/dmawalk.c",
-        "host/port/vu1.c",
-        "host/port/vu1_draw.h",
-        "docs/gummi-flight-profile.md"
+        "host/port/b3870mesh.c",
+        "host/vita/keys/keys_vu.c",
+        "docs/native-b3870.md"
       ],
-      "agent": "a0f58f01571d222aa"
+      "agent": "a75a8081a64c959d0"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -734,22 +731,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "hardware_pending": null,
   "job": {
     "kind": "batch",
-    "issue": 104,
+    "issue": 105,
     "step": 1,
     "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-104.log",
-    "started_at": "2026-12-16T22:42:13Z"
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-105.log",
+    "started_at": "2026-12-17T02:04:33Z"
   },
   "batch": {
-    "n": 104,
+    "n": 105,
     "lane": 7,
-    "branch": "batch/104",
-    "base": "6f5eec42a0e4515e746b2144d78e80c2361720db",
+    "branch": "batch/105",
+    "base": "a93e91764770bb6a15d0f84709fd6089c8974e0d",
     "issues": [
-      424
+      428,
+      431,
+      436
     ],
     "merges": [
-      "074de03827b8927afd4cd2c789d89c1598df8df8"
+      "7d7f4b33087023891c0b8b24b52fdf2dd30c3ca9",
+      "a8b34893feecabf22786db49440c33b3f1508c58",
+      "ee8ed38cb31d59bea9cddcdaf1f1c3a374ce95c7"
     ],
     "step": "testing"
   },
@@ -821,10 +822,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-103",
-        "commit": "08aa3eff91981578fcdc6d8f0d45c8cd0f0df4f3"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-104",
+        "commit": "f28fe2666be43dcc57faca60925160f0623ff357"
       },
-      "last_good": "08aa3eff91981578fcdc6d8f0d45c8cd0f0df4f3"
+      "last_good": "f28fe2666be43dcc57faca60925160f0623ff357"
     }
   },
   "lanes": [
@@ -1200,3 +1201,12 @@ continue.
 - 2026-12-16T22:15Z vita 7+8: owner: "no need for a save based route, just create some issues from the log and work through them". #434 rescoped (Vita3K goto= repro + opt-in per-pass GPU timing line; no save route). Filed from the 0.8.303 play log: #435 (CDRAM fragmentation, p1), #436 (DI room 5 game thread), #437 (DI room 8 core 1 / GS worker), #438 (world 2 room 5 GPU thread). Queue for free slots: #434, then #435 (both vitagl.c/keys_gpu.c), #436 and #438 (docs-only) beside them, #437 after #434 (main.c) and #436 (same doc)
 - 2026-12-16T22:42Z vita 7+8: #424 gate PASS; batch 104 (#424) testing
 - 2026-12-16T23:56Z vita 7+8: #428 attempt 2: cause is the host GPU stand-in gxm.c never loading lit/map vertex variants (host drops map-form and lit draws); Vita unaffected. Patch 104431 -> 31 px. Files widened to gxm.c; attempt 3 commits it and re-checks #425 on the host
+- 2026-12-17T00:03Z vita 7+8: #428 attempt 3 done (47f5847a, host gxm.c loads lit/map variants; Vita unchanged); gate started. Filed #439 (host safety net). #425: host renderer B bodies not fixed by #428. Dispatched #434
+- 2026-12-17T00:41Z vita 7+8: #431 done (gumfast=24 default, Vita3K gummi pictures identical; coordinator applied its keys_dma.c usage patch 188525a2, Files widened); gate started. Dispatched #436 (DI room 5 game thread, investigation)
+- 2026-12-17T01:35Z vita 7+8: #428 gate PASS (host gxm.c only); waits for batch 105 with #431 once its gate passes and batch 104 merges
+- 2026-12-17T01:42Z vita 7+8: #431 gate PASS; batch 105 (#428 + #431) after batch 104 merges
+- 2026-12-17T01:45Z vita 7+8: #436 done (DI room 5 = storm event n021/n022; PPP draw 316-900 ms a window, b3870 GPU path ~64%); gate started. Filed #440 (b3870 split + cheap key, p1), #441 (mesh cache, after #440), #442 (payload in PPP batch, after #440), #443 (storm GPU waits, doc). Dispatched #440
+- 2026-12-17T01:55Z vita 7+8: #436 gate PASS (docs only); joins batch 105 with #428 and #431
+- 2026-12-17T01:56Z vita 7+8: batch 104 (#424): 10 routes rc=0; perf FAIL: tt event gsreads +3.6% / snap pages +45.7% and dc uni.uploads +2.6% are the known bimodal noise (reverse of batch 103's moves; batch 101 the same); dj gpu.gsreads 0.213 -> 0.247 is new (0.213 exactly for 7 batches): rerunning dj on 5cf146a0 with srcop=1 and srcop=0
+- 2026-12-17T02:03Z vita 7+8: batch 104 judged pass (perf flags noise; dj gsreads rerun 0.213 with srcop 1 and 0). Merged f28fe266, closed #424, baseline = batch-104
+- 2026-12-17T02:04Z vita 7+8: batch 105 (#428 #431 #436) testing
