@@ -69,8 +69,9 @@ The VU memory feeds (0.8.261, `VIF1 data by code`, 1 in 8 timed):
 
 A held unpack only records a pointer, so the 6e / 78 time is mostly the call and the timing itself. A timed call reads
 the clock (~0.7 µs) and is scaled ×8, so these rows overstate the work. The 6c "at once" words are real unpacks, about
-15 qwords for each batch. Since #402 (`gumfast=56`, the default) these words are owed instead and count as `held`, so
-the 6c "at once" column reads 0 K: see "Reading the Vita's lines with owed unpacks" under #402.
+15 qwords for each batch. With #402 on (`gumfast=56`, the default from #402 to #431) these words are owed instead and
+count as `held`, so the 6c "at once" column reads 0 K: see "Reading the Vita's lines with owed unpacks" under #402.
+Since #431 the default is `gumfast=24` again (see "#431" at the end), and the words are written at once as before.
 
 **Two things stand out on the console.**
 
@@ -632,7 +633,8 @@ the default, and `KH1_HOST_TRICTX=0` stops it in Agrabah (no Run WorldMap to 9,0
 words, and the owed list lives on past it, so the next object's unpacks at the same starts drop the last object's
 unwritten.
 
-**What changed.** gumfast bit 32 (on by default: `gumfast=56`; `gumfast=24` is the path before it):
+**What changed.** gumfast bit 32 (`gumfast=56`, on by default until #431 turned it off; `gumfast=24` is the path
+before it):
 
 - `host/port/vu1.c` `nc_go` (#341's, kept): while a Gummi program (P100 / P101 / P103) is in micro memory, the walk's
   absolute V4-32 unpacks (`0x6C` without FLG, CL == WL, all their words at once) are owed (`nc_lz`) instead of written.
@@ -654,7 +656,7 @@ unwritten.
   compared. The translation's registers are kept, and VU memory and the owed list are put back. Bit 256 with 128
   (`gumfast=440`) is the check's mutant: the native vf30.x is changed by one bit before the compare (kb
   `mutant-on-state-a-later-write-resets`: the compare happens straight after the set-up, before anything rewrites it).
-- `host/null/dmawalk.c`: the default (`kh1_dma_gumfast = 56`) and the host's exit line
+- `host/null/dmawalk.c`: the default (`kh1_dma_gumfast = 56`, back to 24 since #431) and the host's exit line
   `kh1-host: gumfast=N (#402): ...` with the counts below.
 
 **The host gummi route to 9,000.** The ARM build (`build.py --linux-arm`) under qemu-arm in the kh1fast VM, `gummi_vita.txt`
@@ -712,3 +714,27 @@ than the copy. The owed words that are still written are in the line's `held unp
 natchain's), not in the `6c` row, and the ones never written are nowhere but `gumgo`'s B and C. So to compare a
 `gumfast=24` run with the default, add the `6c` row and the late writes on each side, and read `gumgo` for what the
 default left out.
+
+## #431: the default back to `gumfast=24` (#402's owed set-up off)
+
+**The console pair.** Vita session 0.8.301 (`runtime/hw-0.8.301/RESULTS.md` in the main checkout, 2026-12-16) ran the
+`gummi` route twice with the default `gumfast=56` and twice with `gumfast=24`, all four in one timing:
+
+| | gumfast=56 (#402 on) | gumfast=24 (#402 off) |
+| --- | --- | --- |
+| pictures/s, two runs | 37.31 / 36.96 (**37.14**) | 37.90 / 38.26 (**38.08**) |
+| game thread, ms a 2 s window | 823 | **793** |
+
+The A runs' spread is 0.35 pictures/s, so the +0.94 is real. On the console, bit 32's owing, the cover tests and the
+native set-up cost more than the `6c` copies they save. The default is now `gumfast=24` (`host/null/dmawalk.c`
+`kh1_dma_gumfast = 24`). `gumfast=56` is the off switch for the comparison: it turns #402 back on. Its check mode
+(`gumfast=184`) and mutant (`gumfast=440`) are unchanged. Of `tools/vita/keydump.py`'s output, only the line
+`default kh1_dma_gumfast` changed (56 -> 24).
+
+**Vita3K.** The issue's build (`make vpk` with a local vitaGL at the pinned 0d5dd9e: the relink was refused because the
+batch's vitaGL had been rebuilt since) ran the `gummi` route's Vita3K config (`mc=ux0:data/kh1/mc-autopilot cdasync=0
+snd=0 natvbreb=0 gumhome=-8`, pad `gummi_vita.txt`) with `CAPTURE=1 hold=7301,7601,7901 frames=9000`. It ran once with
+the new default and once with `gumfast=56` (`runtime/autopilot/runs/issue-431-1/v3k-g24`, `v3k-g56`). Both reach
+`9000 frames: stop` (exit 0). The default run prints no `gumgo` line, because nothing is owed; the `gumfast=56` run
+prints 29. All three window grabs (the Warp Hole with the ship, the HUD and the radar) are byte-identical between the
+two runs. Vita3K's times are no evidence.

@@ -177,8 +177,9 @@ extern int kh1_natvb_dry; /* (natdraw.c: a dry pass, which leaves the cache as i
 static NcUp nc_sh[NC_MAX + 1];
 static u32 nc_shn;
 /* #402 (nc_go below, vu1_draw.h ndg_setup): the switch and its check mode are host/null/dmawalk.c's gumfast bits 32 and
- * 128, 256 the check's mutant (weak: the host tests link vu1.c without the walk); natcall's owed ones mixed in (no
- * check); the owed unpacks kept whole for the check (the owed list now lives across set-up runs: room for a send's) */
+ * 128 (bit 32 off by default since #431: gumfast=24; gumfast=56 turns it on), 256 the check's mutant (weak: the host
+ * tests link vu1.c without the walk); natcall's owed ones mixed in (no check); the owed unpacks kept whole for the
+ * check (the owed list now lives across set-up runs: room for a send's) */
 extern int kh1_dma_gumfast __attribute__((weak));
 #define GO_ON (&kh1_dma_gumfast && (kh1_dma_gumfast & 32) && kh1_vu1_gumskip == 1)
 #define GO_CHK (GO_ON && (kh1_dma_gumfast & 128))
