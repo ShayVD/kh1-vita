@@ -20,6 +20,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c"
       ],
       "agent": "a0fe0dad89cc35b0f"
+    },
+    {
+      "issue": 437,
+      "branch": "perf/437-di-room8-core1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-437",
+      "started_at": "2026-12-17T06:47:03Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/destiny-islands-profile.md",
+        "host/vita/main.c"
+      ],
+      "agent": "a108704571d82a9a4"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1216,3 +1228,4 @@ continue.
 - 2026-12-17T06:38Z vita 7+8: #411 gate PASS; batch 107 = #432 #440 #411 after batch 106
 - 2026-12-17T06:45Z vita 7+8: batch 106 judged pass (perf flags known noise). Merged a982531e, #434 stays open (owner play log owed), baseline = batch-106
 - 2026-12-17T06:45Z vita 7+8: batch 107 (#432 #440 #411) testing
+- 2026-12-17T06:47Z vita 7+8: dispatched #437 (DI room 8 core 1). #435 waits for batch 107 (texcache.c, emulation-map.md)
