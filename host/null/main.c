@@ -2147,6 +2147,7 @@ static u8 vb_pat[16];
 static u32 vb_pat_n, vb_pat_i, vb_hooks, vb_given;
 static unsigned long vb_pat_from; /* KH1_HOST_VBPAT_FROM (the Vita's vbpatfrom=): the pattern from this frame on */
 static unsigned long poslog;
+static int p12log; /* #404: KH1_HOST_P12LOG */
 static void vblank_one(void);
 /* 2026-11-16 (docs/natjc-world-reset.md; KH1_HOST_NATJCLINE=N): natjc's counters since the last line, every N frames
  * (the Vita's watchdog line, for a route's windows on the host) */
@@ -2229,6 +2230,19 @@ static void vblank_one(void) {
                     if (n <= 40) printf(" +0x%x", k * 4);
                 }
             if (n) printf(" (%u)\n", n);
+        }
+    }
+    if (p12log) { /* #404 (KH1_HOST_P12LOG=1): the frames with native P12 parts or renderer B program runs */
+        extern u32 kh1_dma_bo_n[8];
+        static u32 last_p12, last_run;
+        u32 p12 = kh1_natobj_drawn.p12, run = kh1_dma_bo_n[5];
+        if (p12 != last_p12 || run != last_run) {
+            const f32 *q = D_002E26A0[0] ? (const f32 *)(D_002E26A0[0] + 0x10) : 0;
+            printf("kh1-host: p12log %lu: +%u P12 parts, +%u B programs run, player %s %.1f %.1f %.1f\n", frames,
+                   p12 - last_p12, run - last_run, q ? "at" : "none", q ? q[0] : 0.0f, q ? q[1] : 0.0f,
+                   q ? q[2] : 0.0f);
+            last_p12 = p12;
+            last_run = run;
         }
     }
     if (fork_frame && frames == fork_frame) fork_runs();
@@ -2410,6 +2424,7 @@ int main(int argc, char **argv) {
     const char *nf = getenv("KH1_HOST_FRAMES");
     if (getenv("KH1_HOST_SHOT_FROM")) shot_from = strtoul(getenv("KH1_HOST_SHOT_FROM"), 0, 0);
     if (getenv("KH1_HOST_POSLOG")) poslog = strtoul(getenv("KH1_HOST_POSLOG"), 0, 0);
+    if (getenv("KH1_HOST_P12LOG")) p12log = atoi(getenv("KH1_HOST_P12LOG"));
     if (getenv("KH1_HOST_VBPAT_FROM")) vb_pat_from = strtoul(getenv("KH1_HOST_VBPAT_FROM"), 0, 0);
     if (getenv("KH1_HOST_NANTRACE")) nan_from = strtoul(getenv("KH1_HOST_NANTRACE"), 0, 0);
     if (getenv("KH1_HOST_VBPAT")) {

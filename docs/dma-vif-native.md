@@ -1542,3 +1542,19 @@ That change reduces the upload counters against the original executable while le
 **Vita.** Test build `0.4.32` was packaged and checked for ZIP integrity and disc bytes. Compare the same lit scene
 using the same VPK, with `renderer=native`, `bowe=3` and `natobj12=0` or `1`. The watchdog logs native P12 counts
 on the `[O4] natobj12=` line and the renderer B setup counts on the `bowe=` line.
+
+**Vita results (0.4.32, `bowe=3`, `natobj12=0` and `1`).** None of the four console runs reaches P12. In every
+window, `VU not at the program's entry` is 0 and `never owed` is 0. Renderer B runs at most 2 programs a window, all
+of them learning runs. With `natobj12=0`, a chain 1 run at P12 would be marked `never owed` and run every time, so
+its absence shows that these scenes have no P12 parts. The `natobj12=` line stays at 0 parts in both modes. The
+horizon reference (`natobj12=0`) measured a median of 28.4 fps over 31 windows. That scene says nothing about P12. On
+the current host route P12 is also rare: 44 parts in 7,000 frames, against 1,353 in the run #343 cites.
+
+**Where P12 runs on the host route.** `KH1_HOST_P12LOG=1` prints each frame whose native P12 count or renderer B
+program runs changed, with the player's position. On `di_jump` all 44 P12 parts fall in frames 4,888, 4,890, 4,892
+and 4,894, with 11 parts in each. These are the room change through entrance 7 from the Dive's first room to
+Destiny Islands room 5, logged at frames 4,891 and 4,893. With `natobj12=0` the same four frames run the 44
+programs, so 44 of the reference's 49 runs fall there. The remaining 5 runs are learning runs at frames 3,134-3,168
+and 4,960. No gameplay frame on this route draws P12. Most of the 1,357 runs that #343 cites were removed by later
+renderer B work before #404. On the Vita, `distart=1` (with `ux0:data/kh1/di_start.sav`) plays the same route.
+Because P12 appears there only for four vblanks of the transition, a screenshot comparison cannot check it by hand.
