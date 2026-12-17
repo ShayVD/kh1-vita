@@ -33,6 +33,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_audio.c"
       ],
       "agent": "a108704571d82a9a4"
+    },
+    {
+      "issue": 411,
+      "branch": "perf/411-natmapc5back-default-on",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-411",
+      "started_at": "2026-12-17T08:28:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/keys/keys_natmap.c",
+        "host/port/natmap.c"
+      ],
+      "agent": "a14f0f640ac491c60"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1236,3 +1248,4 @@ continue.
 - 2026-12-17T08:05Z vita 7+8: #439 gate PASS; batch 108 = #437 #439 after 107
 - 2026-12-17T08:20Z vita 7+8: batch 107 routes all rc=0 but perf FAIL: vu1.kicks new>0 on all routes, draws -21% di3scene / -57% po7. Bisecting by switch on po7 (natmapc5=1, srctex=0, b3870key=0) in runs/vita/batch-107-po7 before judging
 - 2026-12-17T08:28Z vita 7+8: batch 107 rebuilt without #411 (natmapc5=2 cut po7 draws 57%, unchecked pictures): #432 #440 testing
+- 2026-12-17T08:29Z vita 7+8: switch reruns on the batch-107 VPK: natmapc5=1 restores po7 counters exactly; srctex=0, b3870key=0 change nothing. #411 out of batch 107, attempt 2 dispatched (picture check po7/di3scene natmapc5 2 vs 1 vs 0)
