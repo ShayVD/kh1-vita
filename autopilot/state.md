@@ -21,26 +21,38 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/cmdbuf.c",
         "host/port/shadergen.c",
         "host/port/natdraw.c",
+        "host/vita/gxm.c",
         "docs/emulation-map.md"
       ],
       "agent": "a8a174b8517b46805"
     },
     {
-      "issue": 424,
-      "branch": "perf/424-texture-and-palette-ops-resolved-by-source",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-424",
-      "started_at": "2026-12-16T20:14:56Z",
+      "issue": 431,
+      "branch": "perf/431-gumfast-default-24",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-431",
+      "started_at": "2026-12-16T22:03:43Z",
       "last_commit_at": null,
       "files": [
-        "host/null/pipes.c",
-        "host/port/palcache.c",
-        "host/include/platform/palcache.h",
-        "host/null/gsmem.c",
-        "host/null/gsqueue.c",
-        "host/vita/keys/keys_gs.c",
+        "host/null/dmawalk.c",
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "docs/gummi-flight-profile.md"
+      ],
+      "agent": "a0f58f01571d222aa"
+    },
+    {
+      "issue": 434,
+      "branch": "perf/434-di-cutscene-gpu-wait",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-434",
+      "started_at": "2026-12-17T00:03:43Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/vitagl.c",
+        "host/vita/main.c",
+        "host/vita/keys/keys_gpu.c",
         "docs/emulation-map.md"
       ],
-      "agent": "a4b0da653f6a19464"
+      "agent": "ad98a1133c26af1a8"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -721,7 +733,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "327": 1,
     "425": 2,
     "424": 1,
-    "428": 1
+    "428": 2
   },
   "blocked": [
     260
@@ -734,8 +746,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 104,
+    "step": 1,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-104.log",
+    "started_at": "2026-12-16T22:42:13Z"
+  },
+  "batch": {
+    "n": 104,
+    "lane": 7,
+    "branch": "batch/104",
+    "base": "6f5eec42a0e4515e746b2144d78e80c2361720db",
+    "issues": [
+      424
+    ],
+    "merges": [
+      "074de03827b8927afd4cd2c789d89c1598df8df8"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1179,3 +1210,8 @@ continue.
 - 2026-12-16T20:32Z vita 7+8: owner asked to put the latest build on the Vita: installed build/VPK/KH-Vita-0.8.303.vpk (= $ARTS/vita/08aa3eff.vpk, develop with batch 103, VPK SHA-1 d43f0a81) via hw_run --put-eboot; eboot SHA-1 01ee1c06 read back identical
 - 2026-12-16T20:38Z vita 7+8: #428 attempt 1: room not at fault; P0's map-form payload (natmapsc=1, KH1_NAT_MAP_PROG) lost on the recording side, natmapsc=0 draws it right. Files widened (cmdbuf.c, shadergen.c, natdraw.c); attempt 2 resumed on its branch
 - 2026-12-16T22:00Z vita 7+8: owner's play log on 0.8.303 fetched (runtime/hw-0.8.303/play-2158, read-only): DI cutscenes in rooms 7 and 8 at 13-19 pics/s, GPU-chip bound (~50 ms/frame waits, few draws); filed #434. Two 'stalled' lines at frame 11649 are a suspend (no vblank). 4 MiB loose texture failed twice (CDRAM fragmented)
+- 2026-12-16T22:03Z vita 7+8: #424 attempt 2 done (srcop=1: w_ppp CLUT loads by key on the recq consumer; tt/dj 0 to gsmem, check 0 differ, pictures 7/7); gate started. Dispatched #431 (gumfast default 24)
+- 2026-12-16T22:15Z vita 7+8: owner: "no need for a save based route, just create some issues from the log and work through them". #434 rescoped (Vita3K goto= repro + opt-in per-pass GPU timing line; no save route). Filed from the 0.8.303 play log: #435 (CDRAM fragmentation, p1), #436 (DI room 5 game thread), #437 (DI room 8 core 1 / GS worker), #438 (world 2 room 5 GPU thread). Queue for free slots: #434, then #435 (both vitagl.c/keys_gpu.c), #436 and #438 (docs-only) beside them, #437 after #434 (main.c) and #436 (same doc)
+- 2026-12-16T22:42Z vita 7+8: #424 gate PASS; batch 104 (#424) testing
+- 2026-12-16T23:56Z vita 7+8: #428 attempt 2: cause is the host GPU stand-in gxm.c never loading lit/map vertex variants (host drops map-form and lit draws); Vita unaffected. Patch 104431 -> 31 px. Files widened to gxm.c; attempt 3 commits it and re-checks #425 on the host
+- 2026-12-17T00:03Z vita 7+8: #428 attempt 3 done (47f5847a, host gxm.c loads lit/map variants; Vita unchanged); gate started. Filed #439 (host safety net). #425: host renderer B bodies not fixed by #428. Dispatched #434
