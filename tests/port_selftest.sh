@@ -138,7 +138,7 @@ u32 kh1_ppp_steps_total, kh1_ppp_effects_total, kh1_ppp_parts_total, kh1_ppp_ffw
 unsigned int kh1_host_cd_reads, kh1_host_cd_sectors;
 volatile u32 kh1_vita_gsreads; /* #328 */
 /* #310 */
-u32 kh1_dma_ch_sends[3], kh1_dma_skip_n[2], kh1_dma_bo_n[8], kh1_dma_bs_n[2], kh1_dma_ra_n[8], kh1_dma_nmc_n[5];
+u32 kh1_dma_ch_sends[3], kh1_dma_skip_n[2], kh1_dma_bo_n[8], kh1_dma_bs_n[2], kh1_dma_ra_n[8], kh1_dma_nmc_n[5], kh1_dma_rs_n[8];
 u32 kh1_dma_gc_n[10], kh1_dma_blk_n, kh1_ppp_ref_batches, kh1_ppp_ref_busy, kh1_gs_loads, kh1_gs_load_bytes;
 u32 kh1_gs_small_n[4], kh1_gs_small_bytes[4], kh1_pipes_clut_n, kh1_gsmem_cp_n, kh1_gsmem_snap_pages, kh1_vu0r_calls[7];
 int kh1_vu0r_on = 0xfb, kh1_vu0r_nat = 0x51; /* (builder 2 off: its calls are stubs; 0, 4 and 6 native C) */

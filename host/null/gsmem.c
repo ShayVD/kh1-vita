@@ -3691,13 +3691,14 @@ static int rawsrc_ok(u32 b) {
  * do not know: kh1_gsmem_read_rect.  kh1_gsmem_rectsrc_n: blocks decoded so */
 u32 kh1_gsmem_rectsrc_n;
 static u8 *rs_vm;
-int kh1_gsq_on_worker(void);
+int kh1_gsq_on_worker(void) __attribute__((weak)); /* (weak: snapoff_test links gsmem.c alone; then never the worker) */
+#define GSQ_ON_WORKER() (&kh1_gsq_on_worker && kh1_gsq_on_worker())
 int kh1_gsmem_read_rect_src(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride) {
     u32 bwid, bhgt, x, y, b, st;
     const u8 *at;
     sb_why = SBW_RECT;
     if (!lz_n || !w || !h || kh1_gsmem_rawsrc != 1 || kh1_gsmem_texsrc != 1 || !known(psm) || w * h > 1u << 20 ||
-        !kh1_gsq_on_worker() ||
+        !GSQ_ON_WORKER() ||
         (!rs_vm && (rs_vm = (u8 *)malloc(4u << 20)) == 0))
         return kh1_gsmem_read_rect(psm, bp, bw, x0, y0, w, h, out, stride);
     bwid = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 || bits16(psm) ? 16 : 8;
@@ -3719,7 +3720,7 @@ int kh1_gsmem_read_rect_src(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 
 /* block b's 256 bytes into d as GS memory would hold them, its waiting bytes decoded from the source when it may */
 static void raw_block(u32 b, u8 *d) {
     b &= 16383;
-    if (kh1_gsmem_rawsrc && kh1_gsmem_texsrc == 1 && rawsrc_ok(b) && kh1_gsq_on_worker()) {
+    if (kh1_gsmem_rawsrc && kh1_gsmem_texsrc == 1 && rawsrc_ok(b) && GSQ_ON_WORKER()) {
         u32 x = sb_of[b] - 1u, st;
         const u8 *at = sb_at(b, &st);
         {
@@ -3739,7 +3740,7 @@ static void raw_block(u32 b, u8 *d) {
 static int raw_same(u32 b, const u32 *w) {
     u8 t[256] __attribute__((aligned(16)));
     b &= 16383;
-    if (kh1_gsmem_rawsrc && kh1_gsmem_texsrc == 1 && sb_of[b] && !lz_s[b] && kh1_gsq_on_worker()) {
+    if (kh1_gsmem_rawsrc && kh1_gsmem_texsrc == 1 && sb_of[b] && !lz_s[b] && GSQ_ON_WORKER()) {
         raw_block(b, t);
         return kh1_bytes_same(t, w, 256);
     }

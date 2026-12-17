@@ -36,7 +36,10 @@ static int rs_prog_of(u32 span) { /* (micro memory holds the MPGs' words now) */
         if ((kh1_vu1_tr_ovl || tr_progs[i].num < 100) && (span < 16 || tr_progs[i].h16 == h16)) return -2;
     return best;
 }
-static int rs_known(const u32 *const *pw, const u32 *pat, const u32 *pn, u32 np) {
+static int rs_known_(const u32 *const *pw, const u32 *pat, const u32 *pn, u32 np, int memo_only);
+static int rs_known(const u32 *const *pw, const u32 *pat, const u32 *pn, u32 np) { return rs_known_(pw, pat, pn, np, 0); }
+/* (vifmodel=0: memo_only, -3 when the memo does not know these words yet: micro memory is the log's until it is paid) */
+static int rs_known_(const u32 *const *pw, const u32 *pat, const u32 *pn, u32 np, int memo_only) {
     u32 k, span = 0, h = 0x9E3779B1u, slot;
     if (!np || np > 4) return -2;
     for (k = 0; k < np; k++) {
@@ -47,6 +50,7 @@ static int rs_known(const u32 *const *pw, const u32 *pat, const u32 *pn, u32 np)
     if (span > 2 * MICRO_N) return -2;
     slot = ((u32)(unsigned long)pw[0] >> 4) & 3;
     if (rs_mm[slot].w != pw[0] || rs_mm[slot].span != span || rs_mm[slot].h != h || rs_mm[slot].ovl != kh1_vu1_tr_ovl) {
+        if (memo_only) return -3;
         rs_mm[slot].w = pw[0];
         rs_mm[slot].span = span;
         rs_mm[slot].h = h;
@@ -87,8 +91,16 @@ static int rs_reg_code(u32 w) { /* a code that only sets VIF1 registers here (as
  * word 0, in np pieces: each MPG's words, micro word, count), as tag 0 just wrote them */
 int kh1_vu1_rs_p1(const u32 (*q)[4], const u32 *codes, const u32 *t2, const u32 *const *pw, const u32 *pat, const u32 *pn,
                   u32 np) {
-    int prog, i, ms = -1;
-    if (mode || need || NC_ANY || kh1_vu1_tr != 1 || kh1_vu1_verbose || kh1_vu1_native != 1 || kh1_vu1_dump_dir ||
+    int prog, i, ms = -1, logged = kh1_vu1_vifmodel != 1 && vm_ops && !vm_paying;
+    /* (#323 vifmodel: with the MPG just put in the log, VIF1's codes are done (need 0) and micro memory is the log's:
+     * the program from rs_known's memo alone; a memo miss pays the log and goes on as before) */
+    if (logged && rs_known_(pw, pat, pn, np, 1) == -3) {
+        kh1_vu1_vm_n[7]++;
+        VM_PAYAT(46);
+        logged = 0;
+    }
+    if (!logged) VM_PAYAT(47);
+    if (mode || (need && !logged) || NC_ANY || kh1_vu1_tr != 1 || kh1_vu1_verbose || kh1_vu1_native != 1 || kh1_vu1_dump_dir ||
         kh1_vu1_gumskip == 2 || !kh1_vu1_draw || (kh1_vu1_draw_rest >> 1 & 1) || kh1_vu1_gumparts || !TR_PROGS) {
         kh1_vu1_rs_n[1]++;
         return 0;
@@ -106,8 +118,30 @@ int kh1_vu1_rs_p1(const u32 (*q)[4], const u32 *codes, const u32 *t2, const u32 
     prog = rs_known(pw, pat, pn, np);
     if (prog < 0 || tr_progs[prog].num != 1) {
         kh1_vu1_rs_n[1]++;
+        if (logged) VM_PAYAT(48); /* (the caller writes tags 1-3 the old way, after the log's MPG) */
         return 0;
     }
+    if (logged) { /* the set-up into the log: q, the codes, the header's words */
+        u32 *d = vm_put(VM_RSP1, (u32)prog, 192 + 6 + 8);
+        if (d) {
+            memcpy(d, q, 192 * 4);
+            memcpy(d + 192, codes, 6 * 4);
+            memcpy(d + 198, t2, 8 * 4);
+            vm_op[vm_ops - 1].n = (u32)ms;
+            if (kh1_vu1_vifmodel == 0) {
+                kh1_vu1_rs_n[0]++;
+                return 1;
+            }
+        }
+    }
+    if (logged) kh1_vu1_vm_eager = 1; /* (vifmodel=2: logged and written; the write does not pay the log) */
+    rs_p1_apply(prog, ms, q, codes, t2);
+    kh1_vu1_vm_eager = 0;
+    return 1;
+}
+/* the set-up's writes (tags 1-3), its program and MSCAL's place known */
+static void rs_p1_apply(int prog, int ms, const u32 (*q)[4], const u32 *codes, const u32 *t2) {
+    int i;
     /* tags 1-2: STCYCL 1,1, the 48 qwords, the codes (MSCAL 0's run as C) */
     kh1_vif1_code(0x01000101u);
     memcpy(mem, q, 48 * 16);
@@ -130,7 +164,7 @@ int kh1_vu1_rs_p1(const u32 (*q)[4], const u32 *codes, const u32 *t2, const u32 
         kh1_vif1_data_n(t2 + 2, 4);
         kh1_vif1_code(t2[6]);
         kh1_vif1_code(t2[7]);
-        return 1;
+        return;
     }
     memcpy(mem[tops & (DATA_QW - 1)], t2 + 2, 16);
     cur = 0x17;
@@ -139,6 +173,5 @@ int kh1_vu1_rs_p1(const u32 (*q)[4], const u32 *codes, const u32 *t2, const u32 
     need = got = 0;
     rs_start(prog, tpc);
     kh1_vif1_code(t2[7]);
-    kh1_vu1_rs_n[0]++;
-    return 1;
+    if (!vm_paying) kh1_vu1_rs_n[0]++;
 }

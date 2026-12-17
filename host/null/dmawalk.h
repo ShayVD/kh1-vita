@@ -68,7 +68,7 @@ int kh1_dma_senders_take(KH1DmaSender *out, int max);
 enum { KH1_WK_BHDR, KH1_WK_BPROG, KH1_WK_BMESH, KH1_WK_GRID0, KH1_WK_GRID2, KH1_WK_GRID3, KH1_WK_VIF1, KH1_WK_GIF,
        KH1_WK_VIF0, KH1_WK_KINDS };
 #define KH1_WK_SENDERS 48
-typedef struct { u32 who, kind, n, us, vu, qw, dqw; } KH1WalkKind;
+typedef struct { u32 who, kind, n, us, vu, qw, dqw, real; } KH1WalkKind; /* (real: #323, the sends walked tag by tag) */
 extern KH1WalkKind kh1_dma_wk[KH1_WK_KINDS];
 int kh1_dma_wk_take(KH1WalkKind *out, int max);
 

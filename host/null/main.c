@@ -278,6 +278,50 @@ static void sub_report(void) {
            sh_texels, sh_vbytes >> 10, sh_h);
 }
 
+/* 2026-12-15 (#323, host only): KH1_HOST_WALKSND=1 prints, at exit, the other VIF1 / GIF sends still walked, by the
+ * code that called PlatDmaSend (the Vita's `walk senders` line); resolve the addresses with addr2line on kh1-host */
+static void host_walksnd_end(void) {
+    static KH1WalkKind t[KH1_WK_SENDERS];
+    int n = kh1_dma_wk_take(t, KH1_WK_SENDERS), i;
+    {
+        extern u32 kh1_vu1_od_no[8], kh1_natobj_noprog, kh1_vu1_od_gate[6];
+        extern u32 kh1_vu1_mread[8][2];
+        extern int kh1_vu1_vifmodel;
+        extern u32 kh1_vu1_vm_n[8];
+        extern const char *kh1_vu1_vm_what;
+        { extern u32 kh1_vu1_vm_t[4]; printf("kh1-host: vifmodel thread check: %u log calls, %u pays from another thread\n", kh1_vu1_vm_t[2], kh1_vu1_vm_t[3]); }
+        {
+            extern u32 kh1_vu1_vm_at[64];
+            extern const char *kh1_vu1_vm_at_name[64];
+            int k;
+            printf("kh1-host: vifmodel pays by entry:");
+            for (k = 0; k < 64; k++)
+                if (kh1_vu1_vm_at[k]) printf(" [%d] %s %u", k, kh1_vu1_vm_at_name[k] ? kh1_vu1_vm_at_name[k] : "?", kh1_vu1_vm_at[k]);
+            printf("\n");
+        }
+        printf("kh1-host: vifmodel=%d (#323): writes logged %u, replayed %u, pays %u (log full %u; longest %u), set-ups paid at "
+               "once %u; check: %u pays compared, %u differ (first: %s)\n", kh1_vu1_vifmodel, kh1_vu1_vm_n[0],
+               kh1_vu1_vm_n[2], kh1_vu1_vm_n[1], kh1_vu1_vm_n[5], kh1_vu1_vm_n[6], kh1_vu1_vm_n[7], kh1_vu1_vm_n[3],
+               kh1_vu1_vm_n[4], kh1_vu1_vm_what ? kh1_vu1_vm_what : "none");
+        printf("kh1-host: vifmodel census (#323; model state / game data or owed): natobj program %u / %u, natobj key %u / %u, "
+               "natobj draw %u / %u, grid set-up %u / %u, P4 far %u / %u, P1 blocks %u / %u, prog_num %u\n",
+               kh1_vu1_mread[0][0], kh1_vu1_mread[0][1], kh1_vu1_mread[1][0], kh1_vu1_mread[1][1], kh1_vu1_mread[2][0],
+               kh1_vu1_mread[2][1], kh1_vu1_mread[3][0], kh1_vu1_mread[3][1], kh1_vu1_mread[4][0], kh1_vu1_mread[4][1],
+               kh1_vu1_mread[5][0], kh1_vu1_mread[5][1], kh1_vu1_mread[6][0]);
+        printf("kh1-host: natobj gate refusals (#323): payload too big %u, packets 0 or over %u %u (most %u), unpacks held %u, "
+               "a VIF mode %u, a switch %u\n", kh1_vu1_od_gate[0], 64, kh1_vu1_od_gate[1], kh1_vu1_od_gate[5],
+               kh1_vu1_od_gate[2], kh1_vu1_od_gate[3], kh1_vu1_od_gate[4]);
+        printf("kh1-host: natobj VU-entry refusals (#323): no program %u; gate %u; owed another %u (last P%u wanted, P%u owed); "
+               "owed not drawn %u; no entry %u, another program's %u, not natobj's %u\n", kh1_natobj_noprog, kh1_vu1_od_no[0],
+               kh1_vu1_od_no[1], kh1_vu1_od_no[6], kh1_vu1_od_no[7], kh1_vu1_od_no[2], kh1_vu1_od_no[3], kh1_vu1_od_no[4],
+               kh1_vu1_od_no[5]);
+    }
+    printf("kh1-host: walk senders (#323; ms, VU1 ms, sends, KiB):\n");
+    for (i = 0; i < n; i++)
+        if (t[i].kind != KH1_WK_GIF)
+            printf("kh1-host:   %08x %s %u / %u / %u / %u; walked tag by tag %u\n", t[i].who, t[i].kind == KH1_WK_VIF0 ? "VIF0" : "VIF1",
+                   t[i].us / 1000, t[i].vu / 1000, t[i].n, t[i].qw >> 6, t[i].real);
+}
 static void host_clock_report(void) {
     kh1_recq_drain(); /* item B: the last frame's recording and submit done */
     printf("kh1-host: recthread=%d: recording %u ms on its thread (%u of it waiting for the submit before, %u copying "
@@ -2354,6 +2398,9 @@ static void on_crash(int sig, siginfo_t *si, void *uc) {
 static u32 sendhook_n;
 static void sendhook(u32 tadr) { (void)tadr; sendhook_n++; }
 
+#include <pthread.h>
+static u32 host_tid(void) { return (u32)(unsigned long)pthread_self(); } /* (#323 vifmodel thread check) */
+
 int main(int argc, char **argv) {
     const char *cd = getenv("KH1_HOST_CD");
     const char *iso = getenv("KH1_HOST_ISO");
@@ -2592,6 +2639,7 @@ int main(int argc, char **argv) {
                 extern u32 kh1_cmd_splits_f0, kh1_cmd_splits_f1;
                 sscanf(getenv("KH1_HOST_SPLITS"), "%u,%u", &kh1_cmd_splits_f0, &kh1_cmd_splits_f1);
                 { extern void kh1_cmd_splits_end(void); atexit(kh1_cmd_splits_end); }
+                if (getenv("KH1_HOST_WALKSND")) atexit(host_walksnd_end);
             }
             if (getenv("KH1_HOST_HAZECUT")) { /* 2026-12-15: cmdbuf.c hazecut */
                 extern int kh1_cmd_hazecut;
@@ -2898,6 +2946,11 @@ int main(int argc, char **argv) {
             { /* 2026-11-13 (natmap C1 / C2, docs/native-map-renderer.md) */
                 extern int kh1_natmap_c1, kh1_vu1_c2;
                 if (getenv("KH1_HOST_NATMAPC1")) kh1_natmap_c1 = atoi(getenv("KH1_HOST_NATMAPC1"));
+                { extern int kh1_vu1_obmax; if (getenv("KH1_HOST_OBMAX")) kh1_vu1_obmax = atoi(getenv("KH1_HOST_OBMAX")); }
+                { extern int kh1_vu1_vifmodel; if (getenv("KH1_HOST_VIFMODEL")) kh1_vu1_vifmodel = atoi(getenv("KH1_HOST_VIFMODEL")); }
+                { extern int kh1_vu1_vmstep; if (getenv("KH1_HOST_VMSTEP")) kh1_vu1_vmstep = atoi(getenv("KH1_HOST_VMSTEP")); }
+                { extern u32 (*kh1_vu1_thread_id)(void); kh1_vu1_thread_id = host_tid; }
+                { extern u32 kh1_natmap_reserve_mb; if (getenv("KH1_HOST_NATMAPMB")) kh1_natmap_reserve_mb = (u32)atoi(getenv("KH1_HOST_NATMAPMB")); }
                 if (getenv("KH1_HOST_NATMAPC2")) kh1_vu1_c2 = atoi(getenv("KH1_HOST_NATMAPC2"));
                 if (getenv("KH1_HOST_SNAP2")) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(getenv("KH1_HOST_SNAP2")); }
                 if (getenv("KH1_HOST_NATMAPSCTEST")) { extern int kh1_natmap_sctest; kh1_natmap_sctest = atoi(getenv("KH1_HOST_NATMAPSCTEST")); }
