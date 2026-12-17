@@ -11,20 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 434,
-      "branch": "perf/434-di-cutscene-gpu-wait",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-434",
-      "started_at": "2026-12-17T00:03:43Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "host/vita/main.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "ad98a1133c26af1a8"
-    },
-    {
       "issue": 440,
       "branch": "perf/440-b3870-gpu-path-key",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-440",
@@ -36,6 +22,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-b3870.md"
       ],
       "agent": "a75a8081a64c959d0"
+    },
+    {
+      "issue": 432,
+      "branch": "perf/432-texture-ops-by-source-key",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-432",
+      "started_at": "2026-12-17T02:05:56Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/null/gsimage.c",
+        "host/port/texcache.c",
+        "host/include/platform/texcache.h",
+        "host/vita/keys/keys_gs.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "abe0462ce6a8387fd"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -716,7 +718,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "327": 1,
     "425": 2,
     "424": 1,
-    "428": 2
+    "428": 2,
+    "434": 1
   },
   "blocked": [
     260
@@ -731,26 +734,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "hardware_pending": null,
   "job": {
     "kind": "batch",
-    "issue": 105,
+    "issue": 106,
     "step": 1,
     "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-105.log",
-    "started_at": "2026-12-17T02:04:33Z"
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-106.log",
+    "started_at": "2026-12-17T04:51:04Z"
   },
   "batch": {
-    "n": 105,
+    "n": 106,
     "lane": 7,
-    "branch": "batch/105",
-    "base": "a93e91764770bb6a15d0f84709fd6089c8974e0d",
+    "branch": "batch/106",
+    "base": "7e73d299d8ebd090dd36605d1e02323578226b0e",
     "issues": [
-      428,
-      431,
-      436
+      434
     ],
     "merges": [
-      "7d7f4b33087023891c0b8b24b52fdf2dd30c3ca9",
-      "a8b34893feecabf22786db49440c33b3f1508c58",
-      "ee8ed38cb31d59bea9cddcdaf1f1c3a374ce95c7"
+      "e3ff2363098a2e2a2e70cfd95533643162eba4d8"
     ],
     "step": "testing"
   },
@@ -822,10 +821,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-104",
-        "commit": "f28fe2666be43dcc57faca60925160f0623ff357"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-105",
+        "commit": "8f7607c8564e510cde53a8ee450159371b6a1a7b"
       },
-      "last_good": "f28fe2666be43dcc57faca60925160f0623ff357"
+      "last_good": "8f7607c8564e510cde53a8ee450159371b6a1a7b"
     }
   },
   "lanes": [
@@ -1210,3 +1209,7 @@ continue.
 - 2026-12-17T01:56Z vita 7+8: batch 104 (#424): 10 routes rc=0; perf FAIL: tt event gsreads +3.6% / snap pages +45.7% and dc uni.uploads +2.6% are the known bimodal noise (reverse of batch 103's moves; batch 101 the same); dj gpu.gsreads 0.213 -> 0.247 is new (0.213 exactly for 7 batches): rerunning dj on 5cf146a0 with srcop=1 and srcop=0
 - 2026-12-17T02:03Z vita 7+8: batch 104 judged pass (perf flags noise; dj gsreads rerun 0.213 with srcop 1 and 0). Merged f28fe266, closed #424, baseline = batch-104
 - 2026-12-17T02:04Z vita 7+8: batch 105 (#428 #431 #436) testing
+- 2026-12-17T02:06Z vita 7+8: #434 attempt 1: cause not named (events unreachable in Vita3K from the card's saves); opt-in passinfo=1 + gputime longest-scene lines added for the owner's next play log; gate started; #434 stays open. Dispatched #432 (step 4b)
+- 2026-12-17T03:14Z vita 7+8: #434 gate PASS (opt-in passinfo/gputime lines; #434 stays open for the owner's next play log); goes into batch 106
+- 2026-12-17T04:50Z vita 7+8: batch 105 clean pass (all routes rc=0, perf PASS). Merged 8f7607c8, closed #428 #431 #436, baseline = batch-105
+- 2026-12-17T04:51Z vita 7+8: batch 106 (#434 opt-in lines) testing; #434 stays open
