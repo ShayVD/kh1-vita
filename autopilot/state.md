@@ -34,6 +34,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/gsmem.c"
       ],
       "agent": "addb5e58348d17369"
+    },
+    {
+      "issue": 449,
+      "branch": "perf/449-di-room8-fight-end",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-449",
+      "started_at": "2026-12-17T13:53:07Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/pads/",
+        "docs/destiny-islands-profile.md"
+      ],
+      "agent": "a911d645139ca8c56"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1257,3 +1269,4 @@ continue.
 - 2026-12-17T12:39Z vita 7+8: batch 109 (#452) testing
 - 2026-12-17T12:45Z vita 7+8: #443 reported (d0ddeb3d, docs: slot-capture waits from blits' pend_flush(0), likely); filed #454 (blitsel=1 + waits by caller; waits for #435: vitagl.c/keys_gpu.c) and #455 (console route into the storm event). #443 gating. Dispatched #445 (srctex cells patch)
 - 2026-12-17T13:52Z vita 7+8: #443 gate PASS, docs-only merged 682df657, closed
+- 2026-12-17T13:53Z vita 7+8: dispatched #449 (DI room 8 fight-end route, docs)
