@@ -881,9 +881,32 @@ extern volatile u32 kh1_vita_scene_waits; /* host/vita/gxm.c, session 151 */
 /* native-plan.md stage 0: the port's threads, each one's CPU time per window (the kernel's run clock, so time
  * another thread took from it is not counted), the core it last ran on, and how often it was preempted */
 extern SceUID kh1_vita_snd_gsw_uid, kh1_vita_snd_gpu_uid; /* audio.c: sndcore=-2 reads their run clocks (#218) */
+/* #437 (config.txt sndmask=, keys_audio.c; 0 the default, off): the three sound threads' (ticks, mix, out) CPU mask,
+ * set as each is noted below, over the one audio.c gave them.  In Destiny Islands' room 8 (the Darkside fight, the
+ * owner's 0.8.303 log) the sound floats over cores 0-2 (mask 0x70000) and the mixer ran on core 1, the GS worker's, in
+ * 34 of 61 windows, core 1 then 68-107 % busy (docs/destiny-islands-profile.md, room 8).  sndmask=50000 keeps the
+ * sound on cores 0 and 2, off the worker's core, for the console's A/B.  Only the user cores' bits (0x70000) are
+ * taken; a thread audio.c put on the system's core 3 is left there, and with sndcore=-2 (which moves the tick thread
+ * and the mixer itself each window) the switch is ignored.  Each change is logged once */
+int kh1_vita_snd_mask = 0;
+static void snd_mask_apply(int uid, const char *name) {
+    int was, r;
+    SceUInt m = (SceUInt)kh1_vita_snd_mask & SCE_KERNEL_CPU_MASK_USER_ALL;
+    if (!m || uid < 0 || (strcmp(name, "sound ticks") && strcmp(name, "sound mix") && strcmp(name, "sound out"))) return;
+    was = sceKernelGetThreadCpuAffinityMask(uid);
+    if (kh1_vita_snd_core == -2 || (was > 0 && ((SceUInt)was & SCE_KERNEL_CPU_MASK_SYSTEM))) {
+        vlog("kh1-vita: sndmask=0x%05x: %s left at mask 0x%05x (%s)\n", (unsigned)m, name, (unsigned)was,
+             kh1_vita_snd_core == -2 ? "sndcore=-2 moves it" : "the system's core");
+        return;
+    }
+    r = sceKernelChangeThreadCpuAffinityMask(uid, m);
+    vlog("kh1-vita: sndmask=0x%05x: %s mask 0x%05x -> 0x%05x (0x%08x)\n", (unsigned)m, name, (unsigned)was, (unsigned)m,
+         (unsigned)r);
+}
 void kh1_vita_thread_note(int uid, const char *name) { /* the kit's watchdog module */
     if (uid >= 0 && strcmp(name, "gs worker") == 0) kh1_vita_snd_gsw_uid = uid;
     if (uid >= 0 && strcmp(name, "gpu") == 0) kh1_vita_snd_gpu_uid = uid;
+    snd_mask_apply(uid, name);
     vpk_thread_note(uid, name);
 }
 /* stage 9: the port override table's mask, and with neonprof=1 each override's calls and est. ms (host/ovr/ovr.h) */
