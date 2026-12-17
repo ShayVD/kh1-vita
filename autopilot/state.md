@@ -1251,3 +1251,4 @@ continue.
 - 2026-12-17T06:25Z vita 7+8: #411 done (natmapc5=2 default; owner_decisions updated; brief-411 had not been written, worker used the issue); gating
 - 2026-12-17T06:26Z vita 7+8: dispatched #439 (host/null variant fallback)
 - 2026-12-17T06:29Z vita 7+8: #440 gate PASS; batch 107 = #432 + #440 (+ #411 if its gate passes) after batch 106
+- 2026-12-17T06:38Z vita 7+8: #411 gate PASS; batch 107 = #432 #440 #411 after batch 106
