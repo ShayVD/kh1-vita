@@ -1236,3 +1236,4 @@ continue.
 - 2026-12-17T07:55Z vita 7+8: #439 done (host/null fallback; nomap/nolit forced runs match the old path; normal-vs-develop digest left unrun, no-op by construction); gating. Filed #451 (natfar and the map variants)
 - 2026-12-17T08:00Z vita 7+8: #437 gate PASS; next batch after 107
 - 2026-12-17T08:05Z vita 7+8: #439 gate PASS; batch 108 = #437 #439 after 107
+- 2026-12-17T08:20Z vita 7+8: batch 107 routes all rc=0 but perf FAIL: vu1.kicks new>0 on all routes, draws -21% di3scene / -57% po7. Bisecting by switch on po7 (natmapc5=1, srctex=0, b3870key=0) in runs/vita/batch-107-po7 before judging
