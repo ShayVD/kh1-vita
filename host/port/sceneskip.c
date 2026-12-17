@@ -378,8 +378,8 @@ void kh1_sceneskip_pad_live(u8 *data, int live) {
         was = ev;
     }
     { /* host/ovr/scenetime.c: the event's voice clips and the windows left up, at its end */
-        void kh1_scene_voice_edge(int ev);
-        kh1_scene_voice_edge((D_0037A378 & 2) != 0);
+        void kh1_scene_voice_edge(int ev) __attribute__((weak)); /* (weak: lib763_test links sceneskip.c without it) */
+        if (&kh1_scene_voice_edge) kh1_scene_voice_edge((D_0037A378 & 2) != 0);
     }
     start = !(data[0] & PAD_START_BIT);
     if (skip_asked) { /* the pause menu's "skip" (its START, if still held, stays the port's) */
