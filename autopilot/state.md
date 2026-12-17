@@ -36,6 +36,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-b3870.md"
       ],
       "agent": "a75a8081a64c959d0"
+    },
+    {
+      "issue": 432,
+      "branch": "perf/432-texture-ops-by-source-key",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-432",
+      "started_at": "2026-12-17T02:05:56Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/null/gsimage.c",
+        "host/port/texcache.c",
+        "host/include/platform/texcache.h",
+        "host/vita/keys/keys_gs.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "abe0462ce6a8387fd"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -716,7 +732,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "327": 1,
     "425": 2,
     "424": 1,
-    "428": 2
+    "428": 2,
+    "434": 1
   },
   "blocked": [
     260
@@ -1210,3 +1227,4 @@ continue.
 - 2026-12-17T01:56Z vita 7+8: batch 104 (#424): 10 routes rc=0; perf FAIL: tt event gsreads +3.6% / snap pages +45.7% and dc uni.uploads +2.6% are the known bimodal noise (reverse of batch 103's moves; batch 101 the same); dj gpu.gsreads 0.213 -> 0.247 is new (0.213 exactly for 7 batches): rerunning dj on 5cf146a0 with srcop=1 and srcop=0
 - 2026-12-17T02:03Z vita 7+8: batch 104 judged pass (perf flags noise; dj gsreads rerun 0.213 with srcop 1 and 0). Merged f28fe266, closed #424, baseline = batch-104
 - 2026-12-17T02:04Z vita 7+8: batch 105 (#428 #431 #436) testing
+- 2026-12-17T02:06Z vita 7+8: #434 attempt 1: cause not named (events unreachable in Vita3K from the card's saves); opt-in passinfo=1 + gputime longest-scene lines added for the owner's next play log; gate started; #434 stays open. Dispatched #432 (step 4b)
