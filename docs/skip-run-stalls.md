@@ -164,3 +164,77 @@ the skip run's black "Now Loading" in the heavy rooms. The guard's window is now
 standing still for 120 frames waits for the player. One lifted too early only plays the rest of its event.
 `tests/host/skipguard_test.c` checks 120 by default and 300 with `skipstall=300`. See
 [reddit-report-2026-12.md](reddit-report-2026-12.md).
+
+## 2026-12-17: a voice clip is not the player (`skipvoice=`, issue 457)
+
+Batch 109's Vita3K `tt` route (`goto=3,0,0 skipscenes=1`, `tests/host/pads/tt_vita.txt`, `snd=0`) skips Traverse
+Town's first event at frame 5,700. With `skipstall=300` (batch 108) its skip run ended by itself: `the event ended
+in its skip run: skip run off` at 6,066. With 120 (batch 109, two runs) the guard lifted it at 5,968, and the rest of
+the event played (a close-up at 6,200). The lift's dump:
+
+```
+kh1-skip: frame 5968: room VM 1: pc 354 instruction 24 argument 250, stack top -1, flags 00000000
+kh1-skip: frame 5968: second VM 0: pc 115 instruction 5 argument 16, stack top -1, flags 00000028
+```
+
+What the skip run waits on, read from the code:
+
+- Script library 250 is `event/sound.c`'s `func_001e8608`. It waits while bit 51 of the script manager's sound bits
+  (`D_00389C90 + 0x3070`, `D_0038CD00`) is set.
+- Libraries 249 (`func_001e83f8`) and `func_001e8560` set the bit when the script changes the music. They load
+  `amusic/musicNNN.bgm` (`music109.bgm`, frame 5,718 in both logs). The load's callback (`func_001e8388` /
+  `func_001e84f0`) then waits, through a polled task (`func_001e8338` / `func_001e84a0`), until `func_0011e340(0)`
+  returns 0. Only then does it hand the music to the sound driver (`func_0011eb88`), whose end clears bit 51
+  (`func_001e8308`).
+- `func_0011e340(0)` (`sndctl.c`'s `func_0011e248`) is busy while an object's sound is queued (`func_00157090`), a
+  sound request counts down (`D_004E3A18`), or any stream plays (`snd_rpc.c`'s `func_001ecd08(-1, -1, 0)`).
+- The skip run leaves out new voices, but a voice clip already playing at the START plays to its end. Its stream
+  (kind 1) keeps `func_0011e340(0)` busy, so the music change, and the script with it, waits for the clip.
+- The wait is in the sound driver's time, not the skip run's 128 vblanks a frame. Nothing in the guard's signature
+  moves (no VM, no event bit, no disc read: the `.bgm` was read at 5,718), so 120 frames of it read as a wait for the
+  player. In the batch-108 log, `scenetime=1` counts 0 script passes in every window from 5,820 to 6,060.
+
+The voice clip is the likely holder (an event line was being spoken at the START, window 0 was up and is freed at
+5,702). The other two holders are short in the null server (`snd=0`: an object's sound lasts 60 frames) or count
+down. The new dumps (below) name it on the next run.
+
+### The change (`host/port/sceneskip.c`)
+
+- **`skipvoice=`** (config.txt; host `KH1_HOST_SKIPVOICE`), default **1200**. A frame in which the skip run's scripts
+  stand still while a voice clip plays (a stream of kind 1 in use in the sound driver's status block `D_0063D640`,
+  at +0x1800, as `func_001ecd08` counts them) is not counted toward `skipstall=`. The stall window starts again when
+  the clip ends, so a skip run still waiting after its clip is lifted 120 frames later, as before.
+- The cap: one still stretch is held by voice clips for at most `skipvoice=` frames. A clip that never ends (a stuck
+  stream on the console) cannot keep a skip run black for ever.
+- `skipvoice=0`: the guard as before (every still frame counted).
+- Only voice clips hold the guard. Object sounds (kind 0) and sound effects do not: on the console a looping sound
+  effect plays until something stops it. Script library 409 (`func_001e9048`, wait until every sound has ended) is
+  the Disney Castle room 4 stall the guard lifted on the console (0.3.0 at 46,864, `hw-1e666b2e/hangar` at 4,342). It
+  is still lifted after 120 frames unless a voice clip is what it waits for.
+- `skipstall=` and its default of 120 are unchanged.
+- Diagnostics: every skip-run dump (the lift, `scenelog=1`'s 300-frame lines) ends with a `sound:` line. It lists
+  the streams in use (kind, address), the sound-effect slots in use, the bank transfers pending and the manager's
+  sound-load bits 51-57. A still stretch that a voice holds past the window is logged once: `skipguard: no script
+  moved for N frames while a voice clip plays: not lifted (skipvoice=1200)`.
+
+### Checks
+
+- `tests/host/skipguard_test.c`: 17 of 17 checks (11 before). The new cases use a stand-in status block:
+  - the TT shape (still 220 frames while a clip plays, then the script moves on) is not lifted;
+  - a still run whose clip ends at 300 is lifted at 420;
+  - an object's sound (kind 0) holds nothing (120);
+  - a clip that never ends holds it 1,200 frames at most (1,320);
+  - `skipvoice=0` lifts the TT shape at 120.
+
+  A copy of sceneskip.c with `skipvoice` 0 by default fails 4 of them. `lib763_test` and `scenepause_test` still
+  pass (the status block is a weak reference, so those tests need no stand-in).
+- Vita3K: **not run.** The VPK build was queued behind two other builds and did not start before this branch was
+  wrapped up. Still to do:
+  - the `tt` route with this branch's VPK. Expected: no `lifted`, `skip run off` near 6,066, and the
+    `... while a voice clip plays: not lifted` line near 5,968 whose `sound:` line shows a kind-1 stream. The grabs at
+    hold=5800,6200,6500 (`CAPTURE=1`) should match batch 108's;
+  - the same with `skipvoice=0`. Expected: lifted at 5,968, and its `sound:` line confirms the clip;
+  - the raft route (`di_raft_skip_vita.txt`), still lifted (no voice plays at its race wait).
+- The Olympus and 0.3.7 Dive stalls from 2026-12-12 have no route and no log here, so what they waited on is not
+  known. They stay lifted unless a voice clip played through their whole still stretch. In that case the lift comes
+  when the clip ends plus 120 frames, at the latest 1,320 frames after the stall began.

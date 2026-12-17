@@ -92,8 +92,9 @@ int kh1_skip_stall = 120;
  * many frames (1200 the default; 0: counted, as before).  The skip run leaves a voice clip that was playing at the
  * START to its end, and a script that changes the music waits for every voice to end first (sndctl.c's
  * func_0011e340, polled by event/sound.c's load callbacks; script library 250 waits for the change): Traverse Town's
- * first event, skipped at Vita3K frame 5,700, stood still from 5,848 until its clip ended and then ran to its end at
- * 6,066, but skipstall=120 lifted it at 5,968.  The clip is a stream of kind 1 in the sound driver's status block,
+ * first event, skipped at Vita3K frame 5,700, stood still from 5,848 on library 250 (the music change) and ended by
+ * itself at 6,066 with skipstall=300, but skipstall=120 lifted it at 5,968 (the clip as the holder is read from the
+ * code; the sound: lines below name it on the next run).  The clip is a stream of kind 1 in the sound driver's status block,
  * the one snd_rpc.c's func_001ecd08 counts. */
 int kh1_skip_voice = 1200;
 extern u8 D_0063D640[] __attribute__((weak)); /* src/data/data_0063.s: the sound driver's status block */
