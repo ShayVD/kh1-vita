@@ -863,6 +863,60 @@ allocator or a reserve, #435). If (3), the fix is in the pass: vitagl.c draws it
 **For the owner's next play** through those events, add `passinfo=1` and `gputime=1`. `gpuprobe=` (natra-8,
 keys_debug.c) can then cut a class of draws to measure its cost on the console.
 
+### 3f. CDRAM in pieces (#435, 2026-12-17)
+
+**Why.** The owner's 0.8.303 play log (`runtime/hw-0.8.303/play-2158/kh1.log`) failed to make a 1024 x 1024 loose
+texture (4 MiB) at frame 3,031 with 4,260 KiB of CDRAM free (largest block 448 KiB) and at 22,666 with 8,728 KiB free
+(largest 263 KiB in 618 blocks). vitaGL's heap (`utils/mem_utils.c`, `HAVE_CUSTOM_HEAP`) is first fit over a free
+list that puts each freed block at its head: a small texture made after a large block was freed is cut from that
+block, so the cache's long-lived small textures end up spread through every hole.
+
+**Measured (Vita3K, `cdramprof=1`, this build; `runtime/autopilot/runs/issue-435-1/`).** `cdramprof=1` (opt-in,
+`keys_gpu.c`) walks the CDRAM heap at each room change, 300 frames into a room and at a failed creation, puts each
+used block to its owner and logs, per owner, its blocks, its KiB and the largest free block if its blocks were free;
+the free blocks by size; and, since the start, each owner's creations by size and their lifetimes at the free.
+
+- The port's fixed blocks (the 256 palettes of 1 KiB, the vertex rings, natvb) are 265 blocks and 8.5 MiB, made at
+  the start; their alignment leaves ~280 free blocks under 4 KiB that never matter. vitaGL's own blocks grow from 16
+  (16.3 MiB) to ~30 (18.6-19.1 MiB) over a route.
+- tt route, 300 frames into the First District (frame 3,011, `texarena=0`): 6,413 KiB free, the largest 2,289 KiB;
+  cache textures 158 blocks / 6.9 MiB, tile copies 42 / 2.7 MiB, loose 6 / 1.2 MiB, targets 8 / 4.3 MiB. The cache's
+  blocks pin the heap most (the largest free block with them free: 3,392 KiB). Here the total is short, not only the
+  pieces. Cache textures: 171 made, sizes 16-64 KiB mostly (62 up to 16 KiB, 94 up to 64 KiB, 13 up to 256 KiB),
+  long-lived. Tile copies: 102 made (all 64 KiB), 60 freed within 150-1,000 frames: the churn.
+- di route (the Dive) at its room change (frame ~7,200): `texarena=0` 11,969 KiB free in 435 blocks, the largest
+  5,514 KiB.
+
+**The switch: `texarena=N` (vitagl.c, keys_gpu.c; default 0 = vitaGL's heap as before).** The port's textures up to
+256 KiB (cache slots, the consumer's, tile copies, loose) go into 1 MiB chunks taken from vitaGL's CDRAM heap as they
+are wanted, N MiB of chunks at most. Each chunk is a buddy allocator (the textures are powers of two); a block is
+taken from the fullest chunk that has one of the smallest fitting size; a freed block is reused once the scene
+recorded at its free is done; an empty chunk goes back to vitaGL (one kept); at a room change the idle tile copies in
+chunks are given back (made again at their next bind, the same texels). vitaGL's heap then holds few, large blocks.
+A first form (one 16 MiB arena taken at the start) left vitaGL's heap 1.3 MiB free at di's room change while the
+arena held 4.8 MiB, and was dropped.
+
+| route, point | `texarena=0` free / largest (KiB) | `texarena=16` (chunks) free / largest + chunks used |
+|---|---|---|
+| di room change (~7,200) | 11,969 / 5,514 | 11,884 / 9,537 + 4,084 KiB in 5 chunks |
+| tt room change (2,711) | 10,079 / 9,584 | 9,704 / 8,640 + 9,352 KiB in 10 chunks |
+| tt 300 frames in (3,011) | 6,413 / 2,289 | 2,632 / 1,024 + 9,785 KiB in 14 chunks (4.5 MiB free in them, in pieces) |
+
+No texture creation failed and no texture went to main memory in any of these runs, with either setting. The tt
+pictures (holds at 2,500 / 4,500 / 6,500) are byte-identical with the switch on and off; the di route's are not
+frame-deterministic in Vita3K (two runs with the same setting differ as much).
+
+**Status.** The chunks help where the free memory is in pieces (di: the largest block 5.5 to 9.5 MiB) and cost where
+the total is short (tt mid-room: the chunks' own free space is not usable by a 1 MiB-plus texture). So the default
+stays off until a run with the fuller policy (fullest chunk first, idle tile copies given back at a room change) and
+a console A/B show the trade is a gain. Next candidates: move cache textures out of sparse chunks at a room change
+(they can be repointed: a copy, then `vglSetupTexture` on the new block), or cap `tilemb=` lower, since the tt
+shortage is the total.
+
+**Always on (#435).** The watchdog's `port's GPU memory` line now gives the failed creations of the window and the
+port's textures vitaGL placed in main memory (that window, and held now), and with `texarena` on, a `texarena=` line
+(chunks, used, given back, the textures that found no chunk).
+
 ## 4. The root cause
 
 What keeps the emulation is mostly the **data**, not the code. The models, maps and textures on the disc are in the
