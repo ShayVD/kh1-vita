@@ -1228,3 +1228,4 @@ continue.
 - 2026-12-16T23:56Z vita 7+8: #428 attempt 2: cause is the host GPU stand-in gxm.c never loading lit/map vertex variants (host drops map-form and lit draws); Vita unaffected. Patch 104431 -> 31 px. Files widened to gxm.c; attempt 3 commits it and re-checks #425 on the host
 - 2026-12-17T00:03Z vita 7+8: #428 attempt 3 done (47f5847a, host gxm.c loads lit/map variants; Vita unchanged); gate started. Filed #439 (host safety net). #425: host renderer B bodies not fixed by #428. Dispatched #434
 - 2026-12-17T00:41Z vita 7+8: #431 done (gumfast=24 default, Vita3K gummi pictures identical; coordinator applied its keys_dma.c usage patch 188525a2, Files widened); gate started. Dispatched #436 (DI room 5 game thread, investigation)
+- 2026-12-17T01:35Z vita 7+8: #428 gate PASS (host gxm.c only); waits for batch 105 with #431 once its gate passes and batch 104 merges
