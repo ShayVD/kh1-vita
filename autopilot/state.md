@@ -33,6 +33,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_audio.c"
       ],
       "agent": "a108704571d82a9a4"
+    },
+    {
+      "issue": 429,
+      "branch": "fix/429-natvb-entry-lifetime",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-429",
+      "started_at": "2026-12-17T07:23:08Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natdraw.c",
+        "host/port/cmdbuf.c",
+        "host/vita/vitagl.c",
+        "host/vita/gxm.c",
+        "tests/host/natdraw_test.c"
+      ],
+      "agent": "ae2d802586f2f264a"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1231,3 +1246,4 @@ continue.
 - 2026-12-17T06:45Z vita 7+8: batch 107 (#432 #440 #411) testing
 - 2026-12-17T06:47Z vita 7+8: dispatched #437 (DI room 8 core 1). #435 waits for batch 107 (texcache.c, emulation-map.md)
 - 2026-12-17T07:22Z vita 7+8: #437 done (room 8 slow windows = waits on GS worker, driven by w_load_gen rebinding; sndmask= opt-in switch; Files widened to keys_audio.c); gating. Filed #448 (w_load_gen rebinding) and #449 (fight's end route)
+- 2026-12-17T07:23Z vita 7+8: dispatched #429 (natvb entry lifetime). #435 still waits for batch 107
