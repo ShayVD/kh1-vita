@@ -800,3 +800,482 @@ Console (0.4.20, the island's horizon 1:0 standing still; logs/hz/on and logs/hz
 800 ms): hazecut=1 27.76 fps (21 windows), hazecut=0 27.96 fps (28 windows); recording 886 / 888 ms, submit 1120 /
 1101 ms, the GS worker waiting for the GPU thread 371 / 340 ms a 2 s window. No gain: the 30 % fewer haze pixels do
 not show. Left off (0, the default).
+
+## Reusing P3 order on a fixed view (A1, 0.4.33)
+
+The game thread can skip the eight-corner projection, backward run search and stable counting sort
+for an exact repeat of one uncut translucent grid list. This changes CPU work before the draw. It
+does not reduce the number of draws. P0, opaque P2, far blocks and renderer B keep their existing paths.
+
+| Vita config | Host environment | Behavior |
+| --- | --- | --- |
+| `rap3memo=0` | `KH1_HOST_RAP3MEMO=0` | Compute the P3 order on every flush. Keep `natp3sort=1` for the reference. |
+| `rap3memo=1` | `KH1_HOST_RAP3MEMO=1` | Default. Reuse only an exact permutation match. |
+| `rap3memo=2` | `KH1_HOST_RAP3MEMO=2` | Recompute, compare all indices and count deltas, invalidate on any difference and always submit the reference. |
+| `rap3prof=1` | `KH1_HOST_RAP3PROF=1 KH1_HOST_CLOCK=1` | Time ordering and handoff. Off by default. |
+
+`natp3sort=0` bypasses the sorter completely. `natp3sort=2` forces a fresh sort and the original
+swapped-pair overlap audit, even on a hit. A comparison hit still counts in `hits` and `checked`.
+Only a skipped sort contributes to `saved_batches`.
+
+### Why the permutation can be reused
+
+1. [vu1.c](../host/port/vu1.c) supplies the exact 16 floats of `grid_m` only for a ready P3 chain.
+   [natmap.c](../host/port/natmap.c) remembers the first projection and waits for a second bit-identical
+   projection before filling a list. A moving camera usually pays only the matrix check. Even one changed
+   bit starts admission over. The plane-test generation is independent.
+2. The complete list must match in length, stub number at each position, DIRECT group and all six
+   bounding-box floats. The screen-space margin, positive-W threshold, unknown-bound barriers and
+   64-run search stay in the reference sorter. Matching indices and groups imply the same group
+   boundaries, final run and original tail material.
+3. A room or arena reset invalidates the entry before stub IDs are recycled. Refusing a changed cell
+   also clears it. A held C4 cut, a missing projection, a stale room or a list longer than 2,048 batches
+   takes the reference path. The 8,192-batch hold limit is unchanged. The ARM cache occupies 73,816
+   bytes in static storage, with a compile-time ceiling of 96 KiB. No per-frame allocation is required.
+4. A hit restores the permutation into the shared scratch and accounts for the original sort statistics.
+   The normal handoff reads today's DIRECTs, stubs, UV data, matrix, colour scale and sequence numbers.
+   It still sends PATH1 marks, splits payloads at the VU limit, restores the original last DIRECT when
+   necessary and leaves STCYCL as the last cell specified.
+
+### Reading a capture
+
+The `rap3memo` line reports window deltas on Vita and totals at host exit. Compare it with
+`natp3sort` in the same run. `camera` includes cold starts. `size` includes the first fill after a
+stable projection. `list` counts same-length mismatches and `prefix_sum / list` gives the mean first
+differing index when nonzero. `cut` counts whole flushes rejected for C4. `skip` includes disabled
+reuse and other ineligible flushes. `fills` counts newly stored permutations.
+
+With profiling enabled, `order` includes validation, any fill, projection (`rect`), run construction
+(`scan`) and stable scatter. `hand` includes `direct`, including tail restoration. All are microseconds.
+Do not add a component to its parent. `first` and `later` separate the first P3 flush per picture from
+further flushes. Low `later_hits` with frequent later flushes can expose thrashing of the single entry.
+
+Run [the host route](vita-native-pipeline-action-plan.md#12-verification-and-release) with
+`KH1_HOST_RAP3MEMO` set to 0, 2 and 1 in separate runs. Require consecutive digest frames, the same
+submission hash, matching P3 batch/run/move/tail counts, positive comparisons with zero differences
+and positive saved batches in mode 1. [The room test](../tests/host/natmap_room_test.c) also exercises
+the real projection, payload writer, cut callback and tail restoration without disc data.
+
+On Vita compare the same fixed horizon, slow pan, foliage and room re-entry. Collect one diagnostic
+run in mode 2, then compare modes 0 and 1 with profiling disabled for frame pacing. Repeat with
+profiling enabled to isolate order time. A moving camera should reject stale orders. Check translucent
+edges and draw order during the pan. Use `rap3memo=0` to isolate a regression while retaining P3 sorting.
+
+### Host evidence for the first implementation
+
+The 7,000-frame `di_jump.txt` replay loaded `dh00_03.bin` (world 0, room 5, entrance 7). Modes
+0, 1 and 2 matched on all 7,000 GS digests and on submission hash `6da470df`. Each saw 1,021 P3
+flushes, 78,693 batches and 19,220 runs. Mode 2 checked all 755 matches with zero discrepancies.
+Mode 1 skipped ordering for 57,380 batches (72.9%). The 265 cold or changed projections and one
+initial fill account for the other 266 flushes. Total ordering time in these single profiled host
+runs was 79,359 µs in mode 0, 42,156 µs in mode 1 and 100,003 µs in mode 2. Treat those timings
+as diagnostic observations only. There were no C4 cuts or later P3 flushes in this
+route. The synthetic test covers those paths. This run does not establish performance on Vita
+or coverage of the world 1, room 0 horizon in the hardware captures.
+
+### Console result of A1 (0.4.33)
+
+Two 0.4.33 runs (DI 1:1 → 1:0, then Agrabah 8:5, 8:18 and 8:19; `rap3memo=1`, no `rap3prof`, no
+`rap3memo=0` control) reused the order for 100,041 of 861,137 P3 batches (11.6%) and 87,682 of 782,694
+(11.2%). Every flush with a moving camera counts in `camera`: the projection changes each picture, so reuse
+happens only once the camera has come to rest. The host's 72.9% came from `di_jump.txt`, whose camera barely
+moves. Where reuse was complete (DI 1:0, frames 3680, 3800 and 4154) the P3 task cost about 7.6 µs per batch,
+against about 12.4 µs in the same view without reuse (frame 3445): about 4.8 µs saved per reused batch, or
+about 1 ms per picture while standing still. Over the whole runs that is 0.2–0.5% of the game thread.
+
+## A cheaper P3 sorter for every flush (rap3fast, 0.4.34)
+
+A1 helps only a still camera. `rap3fast` makes the sorter itself cheaper, so every P3 flush gains, with the
+same runs, order and counters as before.
+
+| Vita config | Host environment | Behavior |
+| --- | --- | --- |
+| `rap3fast=0` | `KH1_HOST_RAP3FAST=0` | The float sorter (`p3_order_slow`), as in 0.4.33. |
+| `rap3fast=1` | `KH1_HOST_RAP3FAST=1` | Default. Integer look-back (`p3_order_fast`). |
+| `rap3fast=2` | `KH1_HOST_RAP3FAST=2` | Both sorters on every flush; counts `fast_checked` / `fast_bad` and sends the float sorter's order. |
+
+After the 2-pixel margin, [natmap.c](../host/port/natmap.c) keeps each rectangle as ordered integers
+(`p3_key`, with -0 equal to +0) in the storage of the float arrays, so there is no extra memory. The look-back
+over up to 64 runs then compares integers. On the A9 each float compare must move the VFP flags to the core
+(`vmrs`). A batch or run with no bound is kept as the whole plane, which overlaps everything. This gives the
+reference's barrier without a separate test. `rap3fast` sits under `rap3memo`: a reuse hit skips both sorters.
+The `rap3memo` line ends with `rap3fast=N fast_checked=N fast_bad=N`. `rap3prof=1` splits `order` into
+`rect`, `scan` and `scatter` in every mode.
+
+### Console measurement (0.4.34)
+
+`rap3memo=0` (every flush sorts) and `rap3prof=1`, standing still in DI 1:0 with about 20,000 P3 batches per
+2-second window. Medians over the still windows:
+
+| Per P3 batch | `rap3fast=0` (20 windows) | 4-division rectangles only (29) | Both (74) |
+| --- | ---: | ---: | ---: |
+| `rect` (projection) | 2.857 µs | 2.789 µs | 2.798 µs |
+| `scan` (look-back) | 0.305 µs | 0.255 µs | 0.248 µs |
+| Whole order | 3.21 µs | 3.10 µs | 3.10 µs |
+| Game thread per picture | 30.96 ms | 30.86 ms | 30.91 ms |
+
+The second and third columns used the 0.4.34 test values `rap3fast=3` and `rap3fast=1`. The camera stopped at
+slightly different points in the three runs, so compare per batch.
+
+- The look-back on integers is 16–19% cheaper, a real but small saving: about 0.05 µs per batch, or 0.02 ms
+  per picture.
+- 0.4.34 also tried a rectangle with 4 divisions instead of 16, bit-identical through exact double cross
+  products of the corners' x and w. It cost the same as `kh1_vu1_map23_rect` on the A9, because the double
+  multiplies and compares used up what the 12 divisions saved. It was removed, along with its test value
+  `rap3fast=3`.
+- The whole order costs about 1.1 ms per picture (3.5% of the game thread), and the projection is 89% of it.
+  The P3 task costs about 10.5 µs per batch: order 3.1, hand-over 2.65, and about 4.7 in reading and checking
+  the cells before the sort (`natmap phases`: state and key, lookup and check, bounds). The next P3 target is
+  that cell work, not the sort.
+
+### Host evidence
+
+[natmap_room_test.c](../tests/host/natmap_room_test.c) compares the two sorters (`rap3fast=2`) on 20,000 random
+lists, including negative screen positions, moved batches, boxes without bounds and lists over 64 runs. It also
+compares the `natp3sort=2` pair audit. The test passes on x86 (SSE) and on ARM under qemu-arm, which the
+selftest's ARM section also runs. Mutants that break the order of negative keys or the 64-run window fail. The
+7,000-frame `di_jump.txt` replay matched in all modes on the GS digests and on submission hash `6da470df`, the
+A1 value.
+
+## The P2 / P3 list in one pass (natp3list, 0.4.35)
+
+`dmawalk.c` `nmc_send` hands a chain's P2 or P3 cells to `kh1_natmap23_cell` one at a time. Before 0.4.35, each
+call repeated the chain's checks: room and generation (`nm_stale`), the VU's readiness and colour scale
+(`kh1_vu1_map23_ready`), and the scale key (`nm_sc_k`, or the `vf27` compare). Each call also read the clock
+twice for `st->us`, plus about five more times on the 1 cell in 4 that the `natmap phases` line samples. On the
+Vita a clock read is a system call of about 0.7 µs (`kh1-vita: clock: 699 ns a read`), so the clock alone cost
+about 2.3 µs a cell. At the island's horizon, standing still, the P3 list has about 14,700 cells a window
+(`natch=1: P3 lists 59 (14715 cells)` in the 0.4.34 log), which is about 34 ms a window, or 0.6 ms a picture,
+spent reading the clock.
+
+With `natp3list=1` (the default), `nmc_send` brackets the cells with `kh1_natmap23_list_begin` and `_end`:
+
+- The chain's first cell makes the checks and keeps their answer (the colour scale, its key). The cells after
+  it take that answer.
+- A cell given back to the walk clears the kept answer, because walked words run VU programs and may change what
+  the checks read. The next cell makes the checks again.
+- The cells drawn natively in between change none of what the checks read. The room and the generation move on
+  the game thread outside the draw, and the VU's state moves only through walked words.
+- The clock is read once a list. `st->us` gets the list's whole time, walked cells included.
+- The P2 / P3 phases of the `natmap phases` line are sampled only with `natmapph=1`. With the default they read 0.
+- The `nm_sctest` and `keydiag` diagnostics still run on every cell: with either on, no answer is kept.
+
+`natp3list=0` is the old path. `natp3list=2` makes the checks on every cell, compares each answer with the kept
+one, and uses the cell's own answer. The window log adds one line:
+
+```text
+kh1-vita: natp3list=1: N P2 / P3 lists, M cells on their list's checks; check mode C compared, D differ
+```
+
+### Testing natp3list on the console
+
+Stand still at the island's horizon (DI 1:0) for about a minute, once with each value, the rest of the config
+the same:
+
+```ini
+natp3list=0
+```
+
+```ini
+natp3list=1
+```
+
+Compare `P3 tasks` in the `natch=1` line per P3 cell, and the game thread per picture. One run with
+`natp3list=2` should show `0 differ`.
+
+### Console result of natp3list (0.4.35)
+
+Standing still at the island's horizon (DI 1:0), with both runs at about 15,800 P3 cells a window in 57 to 59
+lists:
+
+| | `natp3list=0` (52 windows) | `natp3list=1` (47 windows) |
+| --- | ---: | ---: |
+| P3 task per P3 cell | 10.52 µs (median 10.42) | **7.25 µs** (median 7.17) |
+| P3 task per picture | 2.81 ms | **2.02 ms** |
+| Game thread per picture | 30.04 ms | **29.38 ms** |
+| GS worker per window | 1,133 ms | 1,076 ms |
+
+The P3 task costs 31% less per cell, about 0.8 ms per picture, more than the 0.6 ms estimated for the clock
+reads alone. The camera stopped at slightly different points in the two runs (`-1665 -680 -2889` and
+`-1768 -695 -2827`), so compare per cell. In the `natp3list=1` run, 741,334 cells used their list's checks.
+
+## P0's chain without the cache misses (natp0fast, 0.4.36)
+
+P0 already goes to natmap as one call a chain (`kh1_natmap_draw`). With the camera still, natmapmemo hands the
+frame before's order on, so `natp3list`'s trick has nothing to cut here. At the island's horizon on 0.4.35, the
+P0 task cost 112 ms a window for 56 chains and about 8,900 cells:
+
+- Lookups and tests: 37 ms a window, about 0.66 ms a chain, on the memo path. The tag compare and the 7 in 8
+  cells that skip their check are cheap. The rest is mostly `nm_hash`. One cell in eight is hashed each frame,
+  and a P0 cell there is about 470 qwords (66 MiB of P0 cells a window). The hash reads one qword in eight, so
+  each hashed cell touches about 60 lines that are not in the cache, one after another.
+- Hand-over: 67 ms a window for about 2,460 payloads, about 27 µs each. vu1.c copies each stub (32 bytes, a
+  line) from `sh_stub` in the order the grouping left, which is scattered. Each payload's run id is also worked
+  out again (`nm_rid`: a hash of its stub indices, probes, and a compare with the kept list).
+
+With `natp0fast=1` (the default) the results are the same, bit for bit:
+
+- `nm_hash` asks for the lines 8 reads ahead (`__builtin_prefetch`, a `pld` on the A9), so the misses overlap.
+  This covers P3 cells as well.
+- P0's hand-over asks for each stub's line while it lists the payload's stubs, before vu1.c copies them.
+- A P0 chain taken from natmapmemo keeps each payload's run id. The ids stay valid while the id table is the
+  one that gave them (`rid_gen`, counted at each `rid_reset`), and while the payloads are split the same way
+  (`max`).
+
+`natp0fast=0` is the old path. `natp0fast=2` works the ids out as before and compares them with the kept ones.
+The window log adds one line:
+
+```text
+kh1-vita: natp0fast=1: P0 payloads' run ids kept N, taken from the memo M; check mode C compared, D differ; cells' qwords hashed Q
+```
+
+### Testing natp0fast on the console
+
+Stand still at the island's horizon (DI 1:0) for about a minute with `natp0fast=0`, then with `natp0fast=1`.
+Compare `P0 tasks` in the `natch=1` line per P0 cell, `P3 tasks` per P3 cell, and the game thread per picture.
+
+### Console result of natp0fast (0.4.36)
+
+Standing still at the island's horizon (DI 1:0). The baseline is the 0.4.35 `natp3list=1` run, which had no
+natp0fast:
+
+| | 0.4.35 (47 windows) | 0.4.36, `natp0fast=1` (53 windows) |
+| --- | ---: | ---: |
+| P0 cells per window | 9,021 | 9,773 |
+| P0 task per P0 cell | 12.41 µs (11.61–13.25) | **8.64 µs** (7.92–9.88) |
+| Lookups and tests per P0 cell | 3.82 µs | **2.19 µs** |
+| Hand-over per P0 payload | 28.0 µs | **21.3 µs** |
+| P0 task per picture | 1.97 ms | **1.44 ms** |
+| P3 task per P3 cell | 7.25 µs | 7.06 µs |
+| Game thread per picture | 29.38 ms | **28.62 ms** |
+
+The P0 task costs 30% less per cell, about 0.5 ms per picture, and the window ranges do not overlap. The second
+run stood at a slightly heavier spot (8% more P0 cells and P3 cells), and still took less time. In it, 2,572
+payloads a window took their run id from the memo.
+
+## The payload hand-over, measured first (0.4.37)
+
+The next target is the map payloads' hand-over: about 21 µs per P0 payload on 0.4.36 (`natmap phases`
+hand-over, timed per chain), and about 2.6 µs per P3 batch. What each side reads of a payload today:
+
+- The GS worker reads none of it. The game thread sums each payload up as it hands it over (`dmawalk.c`
+  `nat_sum`), and with `natdirect` the worker does the GS model's bookkeeping from that summary alone.
+- The recorder reads the header, the rows once a chain (natmapop's rows by reference), and the first stub's word 3.
+  With `natjcrid` it finds the run's kept list by its id and reads none of the other stubs.
+
+So a payload without its stubs, when the recorder already holds the run, would save the stubs' copy on the game
+thread (and its pool lines), not work on the worker. Before that protocol change, 0.4.37 measures the parts
+properly:
+
+- **Sampling fixed.** The payloads' parts and `ph_direct` shared one sample counter, advanced once a group and
+  once a payload. Each kind stayed on one parity, so a payload was timed 1 in 4 but counted ×8 (twice its time),
+  and the DIRECTs were never timed (`DIRECTs ~0`). The payloads now have their own counter (`pay_smp`).
+- **The written part split.** `natmap payloads' parts` now reads `stubs copied` (the stub loop, `kh1_natmap_ph[18]`)
+  and `rows` (the header's id, the rows and the rows-by-reference compare), in place of `written`.
+- **P3's stubs read ahead** (under `natp0fast`), as P0's: `m23_run_flush` asks for each stub's line while it lists
+  the run, before vu1.c copies it.
+
+### Console result of 0.4.37
+
+Standing still at the island's horizon (DI 1:0), 33 windows, about 9,400 P0 cells and 16,600 P3 cells a window.
+The payloads' parts of P0 and P3 together, per window, with the sampling fixed:
+
+| Part | ms a window | Note |
+| --- | ---: | --- |
+| PATH1 marks | 9 | |
+| Pool room | 13 | the TOPS swaps, `settle`, `kh1_pool_room` |
+| Stubs copied | 26 | the stub loop |
+| Rows | 19 | the run id, the rows built and compared with the last ones put |
+| Handed over | 19 | `nd_give`: `nat_put`, natmapop's record, `nat_sum` |
+| DIRECTs (P0 / P3) | 4 / 6 | now timed; 0 before the fix |
+
+Each sampled payload reads the clock about five times (0.7 µs a read), and each part holds one read, so each part
+is over by about 5 ms a window. The P0 task was 8.73 µs per cell (0.4.36: 8.64) and the P3 task 6.87 µs per
+cell (0.4.36: 7.06): P3's stubs read ahead saved about 3% of the P3 task, inside the windows' spread. The game
+thread was 28.57 ms per picture (0.4.36: 28.62).
+
+The hand-over is not one big cost but several small ones. Leaving the stubs out of a payload the recorder knows
+would save at most the stub loop, about 21 ms a window (0.35 ms a picture), plus part of `nat_sum`. Building and
+comparing the rows only when they change would save about 14 ms a window.
+
+## Rows once, payloads without their stubs (rowsonce, natshort, 0.4.38)
+
+0.4.37's corrected parts put the P0 + P3 hand-over at ~26 ms a window copying stubs and ~19 ms building rows
+(standing at DI 1:0, each part ~5 ms over from its clock reads).  Two changes, both exact, each with its switch.
+
+**rowsonce** (`config rowsonce=`, host `KH1_HOST_ROWSONCE`; 1 the default, 0 off, 2 check).  Every map payload built
+its 24 rows (matrix, chain rows, colour scale) and natmapop compared them with the last ones put, though they change
+only when the chain's state does.  `vu1.c map_rows_put` remembers, for the last rows that went by reference: `rows_ver`
+(moved by `kh1_vu1_grid_ready`, the only writer of `grid_m` / `grid_rows` / `grid_f`), `sc_ver` (moved by
+`kh1_vu1_map_sc` when the scale or its switch changes), F, the form, the qword count and natmapop's rows generation
+(`dmawalk.c nmo_rows_gen`, moved each time `nmo_rows` are replaced).  While all match, `nmo_rows_same` checks
+`nmo_rows_cb`'s conditions and sets the payload's rows by reference with nothing built or compared.  Check mode builds
+the rows anyway and compares them with the kept copy before offering them as before.
+
+**natshort** (`config natshort=`, host `KH1_HOST_NATSHORT`; 1 the default, 0 off, 2 check).  A map form payload whose
+run has an id (`natmap.c nm_rid`, natra-4) and whose rows go by reference is handed over as its 2-qword header only,
+word 6 `KH1_NAT_SHORT`, word 5 the run id, word 7 the last sequence number (the numbers are still taken one per stub).
+Its header keeps the record count and length, so the GPU thread's op accounting is as before.
+
+- Summary: the GS worker reads only nat_sum's summary (`w_nmap` -> `nat_one`, direct path).  The first payload of a
+  run goes with its stubs; `map_sum_keep` keeps nat_sum's summary by run id (`kh1_natmap_rid_sum_put`, `rid_by`,
+  valid for the current `rid_gen`), and `nmo_short` puts that summary in place of nat_sum's for the short ones.  The
+  summary depends only on the stubs' words 1-2 and the program, never on the sequence numbers.
+- GPU thread (`pipes.c sr_fix`): when the op will be one whole segment and natjc finds the run by its id
+  (`cmdbuf.c kh1_cmd_jc_rid_ok`, the same tests `kh1_cmd_native_jc` makes first), nothing reads the records.  If the
+  joined draw falls back to the plain way, `kh1_cmd_jc_recs` rebuilds them.  Otherwise the records are rebuilt from
+  natmap's room before the op (`kh1_natmap_rid_recs`: `sh_stub[rid_ids[...]]`, word 7 counted back from the last
+  sequence number, skipping 0).
+- Safety: ids, `rid_by` and stubs are only appended between two `gpu_reset`, and every `sh_reset` waits for the GPU to
+  pass the last payload (`nm_behind`), so a payload's run is intact while the GPU thread reads it.
+- Check mode: every payload carries its stubs and word 6 `KH1_NAT_SHORTCHK`.  The GPU thread rebuilds the records and
+  compares them with the real ones, and a kept summary is compared with nat_sum's.
+
+Window lines: `rowsonce=... rows by reference unbuilt, built; check mode compared, differ` and `natshort=... payloads
+without their stubs, with an id but with them, summaries kept; check mode ...; GPU thread: by the id, rebuilt, records
+compared, differ, not rebuilt`.
+
+Host, DI 7000 frames: rowsonce/natshort 0/0, 1/1 and 2/2 all hash `6da470df` (no frame differs).  1/1: 46,878 of
+50,733 payloads' rows unbuilt, 49,534 payloads without their stubs (265 with them: each run's first), all 49,534 drawn
+by the run's id.  2/2: 46,878 rows compared, 49,534 summaries compared, 50,733 rebuilt record sets compared, 0 differ.
+With natjc=0 (so every short payload's records are rebuilt on the GPU thread): 0/0 and 1/1 both hash `65663c92`,
+49,534 rebuilt.
+
+### Console result of 0.4.38
+
+Standing still at the DI 1:0 horizon (22 windows, eye -1754 -653 -2903; 0.4.37 baseline 33 windows at -1813 -667 -2867,
+~5% more cells).  Every short payload was drawn by its run's id (none rebuilt, none dropped).
+
+| | 0.4.37 | 0.4.38 |
+|---|---:|---:|
+| P0 task | 8.73 us/cell | 6.70 us/cell |
+| P0 hand-over | 20.9 us/payload | 13.4 us/payload |
+| P3 task | 6.87 us/cell | 6.57 us/cell |
+| parts (P0+P3, ms/window): stubs / rows / handed | 26 / 19 / 19 | 8 / 18 / 11 |
+| game thread | 28.57 ms/picture | 28.29 ms/picture |
+
+(0.4.38's rows part is measured from the header to after `map_rows_put` and `map_short`, the old one after the stubs,
+so the two are not the same span.)  Pictures a window 59 -> 55 at the other spot; the log thread was busy (67 vs 6 ms
+a window) with a HUD icon diagnostic repeating (~30 lines a window, host/ovr/hudicons.c, fixed after 0.4.38).
+
+### Console result of 0.4.39 (the HUD log fix)
+
+The log thread is back to ~7 ms a window (4 swapicons lines in the whole log).  Compared window by window with the
+same P3 order reuse (rap3memo hits >= 90%, still camera), since 0.4.38's run was almost all hits and 0.4.39's mixed:
+
+| | 0.4.37 (31 windows) | 0.4.38 (30) | 0.4.39 (15) |
+|---|---:|---:|---:|
+| P0 task | 8.71 us/cell | 6.58 | 6.50 |
+| P3 task | 6.65 us/cell | 6.11 | 6.15 |
+| game thread | 28.52 ms/picture | 27.96 | 27.98 |
+| pictures a window / interval p50 | 59.1 / 33.8 ms | 56.3 / 35.6 | 58.3 / 34.1 |
+| log thread | 6 ms | 65 | 7 |
+
+Without the reuse (camera moving a little, hits <= 10%) P3 costs ~12.5 us/cell in all three builds.
+
+## The other VIF1 sends, measured first (ovparts, 0.4.40)
+
+The "still through the DMA entry" item (88 ms a window at DI 1:0: far mesh 46 ms in 590 sends, set-up only 8 in 295,
+END block 7 in 295, program alone 5 in 118, GIF 22) is not a tag walk any more: these sends are taken at the send
+(`dmawalk.c ra_send`, `rasmall.h rs_send`, `p1_send`), and the far mesh's time includes natfar drawing the block
+(`kh1_natfar_block`: ~3,650 batches in 590 payloads, ~2,950 DIRECTs and their IMAGE pieces a window).  Taking them at
+the game's call instead would only save the entry and the recognising, so 0.4.40 measures those first.
+
+`kh1_dma_ovp[shape][part]` (us x 8, the walk's 1-in-8 timed sends): [0] the entry before the walk's clock (`b_kind`,
+`grid_of`); [1] recognising (`bo_other`, shape tests that did not take the send); [2] `ra_shape`'s tags, MPG and
+set-up read (`kh1_natmap_setup`); [3] the send's state and hand-on (raset's set-up, marks and op, a whole rasmall /
+natp1call take, VIF1's end, `gs_send_done`); [4] `kh1_natfar_block`; [5] after the walk.  Window line `other VIF1
+sends' parts`; host `ovparts` lines at exit.
+
+## The GS worker's map lookups, measured first (palparts, 0.4.40)
+
+The game waits for the GS worker ~100-180 ms a 2 s window at DI 1:0 (0.4.34-0.4.39, 4-7 waits), the worker busy
+~1,300 ms.  `w_nmap` is ~180 ms of it: the map's DIRECT words ~40 ms and its payloads ~140 ms, of which ~80 ms are the
+texture lookups (`prim_state` -> `tex_lookup`, one per map material, ~12 us each).  The existing parts line puts ~0 ms
+in the pages' stamp and the cache's get, so the time is after the texture's answer: the palette and the ops.
+`pipes.c kh1_pipes_pal_part[path][lookups, us]` splits that palette part by how it was answered: the map DIRECT's
+known answer (raclut's `ra_on`), a srcop kid's palette, clutpeek, the CLUT buffer read with the bound slot the same,
+read with a palette got and put (`pal_get`), or no palette.  Window line `texture lookups' palette part`.
+
+### Console result of 0.4.40 (ovparts, palparts)
+
+Standing still at DI 1:0, 40 windows with rap3memo hits >= 90% (logs/0.4.40/kh1.log): 58.6 pictures/window, game
+27.80 ms/picture.  The other VIF1 sends: 69 ms/window (far mesh 45, set-up only 11, END 8, program alone 5); entry +
+recognising + after ~11.5 ms/window (~0.2 ms/picture), natfar's draw 27 ms, the state and hand-on ~26 ms: taking them
+at the game's call would save at most ~0.2 ms/picture, so it is not done.  GS worker: 1,294 ms busy, 236 of it its
+frame op waiting for the GPU thread; the game waited 108 ms (5.5 waits).  Texture lookups 11,307/window, 167 ms: the
+pages' stamp 23, the cache's get 65, the palette part ~24, the rest (the ops) ~55.  Map pages' lookups 7,670, 78 ms
+(~10 us each); their palette is the map DIRECT's known answer (0.9 us).  The costly palette path is the read with a
+palette got (1,387 lookups, 10.8 us each, 15 ms; not the map's).  In a fight (kh1.log.1) the worker's frame op waits
+~190 ms/window for the GPU thread and the worst windows (game waiting 750-880 ms) are GPU-bound, not w_nmap.
+
+### The map materials' lookups split (nmlparts, lkraw; 0.4.41)
+
+Before keeping a map material's whole lookup answer (the plan after 0.4.40), its lookups were split.  Host DI 1:0,
+7000 frames: 49,724 map lookups, 45,379 answered by the texture cache's hinted stamp hit (the get's first test: the
+material's slot is already the hint), 3,933 version hits, 154 other stamp hits, 258 decodes.  The get's time is the
+decodes' (775 of 869 ms on the host); the hinted hits cost about as much as the pages' stamp, the slot's scan, the
+flush and the texture op each.  So a kept answer per material would leave out only the hinted get and the slot scan:
+the hinted get already is that memo.  It is not built.
+
+The Vita's 0.4.40 figure (78 ms/window, ~10 us a map lookup) is from the sampled timing, which reads the clock ~9
+times inside a timed lookup (~0.7 us each), so it overstates them.  lkraw times 1 in 8 of the untimed lookups whole
+with two clock reads (`pipes.c kh1_pipes_lk_raw`, window line `lookups timed whole`), map materials' and the others'
+apart; nmlparts (`kh1_pipes_nml_n / _us / _gus`, window line `map lookups' parts`) gives the answer counts and the
+parts on the Vita.
+
+Console (0.4.41, logs/0.4.41/kh1.log, 54 still windows at DI 1:0): map lookups ~7,660/window, 6.0 us each timed
+whole (lkraw), ~46 ms/window real (the sampled parts say ~120: ~2.5x over).  By answer: hinted stamp hit 7,212,
+another stamp hit 169, version 237, hashed 42, no decode.  Scaled to the whole time, the get is ~20 ms/window, the
+stamp ~8, the slot's scan ~3, the flush ~3, the texture op ~5, the palette ~9.  The other lookups (objects, effects,
+HUD): ~400 x 8 = ~3,200/window at 19-24 us each, ~70 ms/window: four times a map lookup's cost.  The game waited
+37-84 ms/window for the worker (1.8 waits), the worker's frame op 73-154 ms for the GPU thread.
+
+### The other lookups by op (lkop2, 0.4.42)
+
+lkraw's sample of the lookups that are not a map material's is split three ways (`pipes.c kh1_pipes_lk_ops / _ans /
+_pal`): by the GS queue op that made them (`gsqueue.c kh1_gsq_cur_fn`, set before each op runs; addresses as the gs
+worker ops line, out/vita/kh1.elf), with the ones that got and put a palette apart; by what answered the texture (the
+last one's texture, the hinted stamp hit, another stamp hit, a version hit, another hashed hit, a decode, none); and by
+the palette's way.  Window lines `other lookups by op` and `other lookups by answer` (x8, the sample being 1 in 8).
+
+Console (0.4.42, logs/0.4.42/kh1.log, 53 still windows at DI 1:0; addresses from build/symbols/0.4.42/kh1.elf, the
+log's minus 0x4b000): the other lookups ~3,300/window, 19.4 us each whole, ~61 ms/window: w_grec 1,823 (30.8 ms; 1,350
+of them read the CLUT and got a palette, 22.8 ms), w_ppp_ref 268 (16.4 ms, 61 us each: srcop / srctex), w_native_dir
+1,091 (13.8 ms), w_rbpart 111 (0.6 ms).  By answer: the last texture 3.6 us, hinted 13.4, version 29.8, hashed 20.7,
+none (targets, srctex, refusals) 31.1.  The game waited 67 ms/window for the worker; the worker's frame op 171 ms for
+the GPU thread.  With the map's ~46 ms, the worker's lookups are ~107 ms/window in all: each remaining cut is worth
+~0.1-0.3 ms/picture of the worker and less of the game.  (rbfold in the same build: the natobj matrices' fold 142 ->
+94 ms/window, natobj ops recorded 434 -> 380 ms.)
+
+## The cells outside the view by blocks (ncblock, 0.4.43)
+
+The natch builders cost ~122 ms a 2 s window on the Vita at DI 1:0 (~2.07 ms/picture, 0.4.42).  Split (ncparts,
+host DI 7000 frames): P0's builder is all of it (its cell loop 1,106 of 1,121 ms; the sorts, the set-up and P3's
+builder ~1% together).  Per picture it loops ~449 cells, ~409 in the visible set, and the clip test
+(func_00107ab8) answers 2, outside, for ~357 of them (87%), inside for ~52, beyond +z for none.
+
+`host/ovr/natch.c` ncblock (config `ncblock=`, host `KH1_HOST_NCBLOCK`; 1 the default): the cells are put in a tree
+of boxes, made once a grid file (`func_00106ed0`, now in the override table, moves the file's count): each node the
+box around its cells' corners, split at the median of their centres on the widest axis down to leaves of 4 cells (by
+place, not by index: blocks of 16 by index culled 3% of the blocks, leaves of 16 by place 21%).  Each picture the
+tree is tested from its root; a node outside marks its cells.  A node whose box's 8 corners are all beyond one of the planes the test's 2
+counts (x > |w|, x < -|w|, y > |w|, y < -|w|, z < -|w|), by a margin of 1e-5 x the terms' bound, has all its cells
+outside: the region beyond such a plane is convex and the cells' corners lie in the box, and the margin is ~20 times
+the rounding the test's products can make.  Its cells get state 0 (the game's loop's outcome for a cell outside) with
+no call.  0 every cell tested; 2 the check mode (the blocks decided, every cell tested as well, a culled block's cell
+that is not 2 counted).  Window line `ncblock=`, with `natch builders' parts`.
+
+Host DI 7000 frames, ncblock 0 / 1 / 2: hash aece6c76 in all three; the check mode compared 242,922 cells of nodes
+outside, all of them 2.  The tree leaves 277,230 of the 679,684 clip tests that answer 2 untested (41%), with ~240 node
+tests a picture.  The host's time (x86 emulated) does not move with it, so the Vita decides: window line
+`ncblock's parts` gives the tree's ms and the clip test's own cost (1 cell in 16 timed alone, two clock reads).
+
+### Console result of ncblock (0.4.43)
+
+Standing still at the DI horizon (windows 45-96 of logs/0.4.43/kh1.log against logs/0.4.42/kh1.log): the builders went
+from ~122 to ~142 ms/window.  At the horizon only ~26% of the clip tests answer outside (8,400 of 31,920 a window; the
+host's replay had 87%), so the tree culls 1,380 of 24,900 nodes; a node test costs ~1.8 us (scalar, 44 ms/window) and a
+clip test ~2.3-3.0 us (NEON, timed alone with two clock reads), so the 12,120 clips skipped save less than the tree
+costs.  Even a perfect cull would save ~19 ms/window (~0.3 ms/picture) here.  ncblock is kept but off by default
+(`ncblock=0`); `ncblock=1` / `2` still work.  The game thread's time went 1,650 -> 1,700 ms/window with it on.

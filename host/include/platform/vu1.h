@@ -86,6 +86,15 @@ extern void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n, u32 slot, u32 id);
 /* 2026-11-22 (natmapop, host/null/dmawalk.c nmo_rows_cb): a map payload's rows (nq qwords: its matrix and the chain's
  * rows) offered before they are written; 1 when they go by reference and the payload leaves its room for them unwritten */
 extern int (*kh1_vu1_map_rowsref)(const u32 (*rows)[4], u32 nq);
+/* 2026-12-17 (rowsonce / natshort, 0.4.38; dmawalk.c nmo_rows_same ...): rows of generation gen still the last put (1:
+ * the payload's go by reference); the rows' generation; the next payload held with summary s and no records (1); nat_sum's
+ * summary of payload p when it was the last held.  config rowsonce= / natshort=: 1 the default, 0 off, 2 the check mode */
+extern int (*kh1_vu1_map_rowssame)(u32 gen);
+extern u32 (*kh1_vu1_map_rowsgen)(void);
+extern int (*kh1_vu1_map_shortput)(const u32 *s);
+extern int (*kh1_vu1_map_sumlast)(const u32 *p, u32 *s);
+extern int kh1_vu1_rowsonce, kh1_vu1_short;
+extern u32 kh1_vu1_rows_n[4], kh1_vu1_short_n[6];
 extern void (*kh1_vu1_bd_mark)(void);
 /* 2026-11-13 (rb-handover; docs/native-plan.md "Renderer B's mesh hand-over"; config.txt rbtime=, host KH1_HOST_RBTIME):
  * off by default.  1: every renderer B mesh send timed by part (no sampling; ~8 clock reads a send) and the chains sent
@@ -402,6 +411,8 @@ u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n);
  * the run's id (its stubs' list, exact within natmap's room: id | epoch << 16), written with the run's last sequence
  * number into a map form payload's header (ob[1][1], ob[1][3]) for cmdbuf.c's natjc lookup */
 extern u32 kh1_vu1_map_rid;
+/* Exact screen projection used by map23_rect. No snapshot until the chain is ready. */
+int kh1_vu1_map23_projection(f32 out[4][4]);
 u32 kh1_vu1_map23_tgen(void); /* (natra-5: natmap.c natmapbm's key) */
 u32 kh1_vu1_map23_max(void);
 #endif

@@ -2292,6 +2292,7 @@ static u32 grid_f;
  * (natdraw.h "P2 / P3 entries"); grid_rows holds those rows for the chain (u_m[4 ..]) */
 int kh1_vu1_grid_kind;
 static u32 grid_rows[KH1_NAT_MAP_MATS * 4 - 4][4];
+static u32 rows_ver = 1, sc_ver = 1; /* (rowsonce, 0.4.38: moved when grid_m / grid_rows / grid_f, or the scale, change) */
 /* 0.0.63 (natgrid.c natgridchain): what ready works out from the VU's state (the matrix, F, the fog and scroll rows, the
  * P3 box test's matrix) once a chain: the replays between two walks change none of it (natgrid.c calls
  * kh1_vu1_grid_unready from kh1_natgrid_flush, which the walk calls before anything it walks and at each chain's end) */
@@ -2365,6 +2366,7 @@ int kh1_vu1_grid_ready(void) {
     if (kind == 0 ? !kh1_vu1_draw_p0 : !kh1_vu1_draw_p23 || !kh1_natvb3) return 0;
     if (kh1_vu1_grid_once && grid_rdy == kind) return 1;
     grid_rdy = -1;
+    rows_ver++; /* (rowsonce: grid_m, grid_rows and grid_f are written below, only here) */
     kh1_vu1_mread[3][c2_use(kind) ? 1 : 0]++;
     prog = tr_find();
     if (!lazy && (prog < 0 || (u32)tr_progs[prog].num != num[kind])) return 0;
@@ -2574,6 +2576,7 @@ int kh1_vu1_map_box_side(const f32 *box) {
 void kh1_vu1_map_set_tw(u32 tw) { VM_PAYAT(40); mem[48][1] = tw; }
 static u32 map_sc_on, map_sc_k, map_sc[4];
 void kh1_vu1_map_sc(const f32 *sc, int k, int on) {
+    if (map_sc_on != (u32)(on != 0) || map_sc_k != (u32)(k != 0) || memcmp(map_sc, sc, 16)) sc_ver++; /* (rowsonce) */
     map_sc_on = on != 0;
     map_sc_k = k != 0;
     memcpy(map_sc, sc, 16);
@@ -2598,9 +2601,102 @@ static void map_tmark(int k) {
 int (*kh1_vu1_map_rowsref)(const u32 (*rows)[4], u32 nq);
 static u32 map_rows[KH1_NAT_MAP_MATS * 4][4]; /* (natmapop: a payload's rows built here, then offered) */
 u32 kh1_vu1_map_rid; /* (natra-4, vu1.h) */
+/* 2026-12-17 (rowsonce, natshort; config rowsonce= / natshort=, host KH1_HOST_ROWSONCE / KH1_HOST_NATSHORT; 1 the
+ * defaults, 0 off, 2 the check modes; docs/native-renderer-a.md "Rows once, payloads without their stubs").
+ * rowsonce: a map payload built its rows (the matrix, the chain's rows, the scale: 24 qwords) and natmapop compared them
+ * with the last ones put, for every payload, though they change only when the chain's state does (grid_ready, the only
+ * writer of grid_m / grid_rows / grid_f: rows_ver) or the scale (kh1_vu1_map_sc: sc_ver).  While neither moved, F and
+ * the form are the same, and natmapop still holds the rows the last ones went by reference against (its generation),
+ * the payload's go by reference with nothing built or compared.  Check mode: built and compared with the kept copy, and
+ * offered as before.  Counted (kh1_vu1_rows_n): [0] rows by reference unbuilt, [1] built, [2] compared, [3] differing.
+ * natshort: a payload whose run has an id (natmap.c nm_rid) and whose summary natmap keeps (the first payload of the
+ * run: dmawalk.c nat_sum's, kh1_natmap_rid_sum_put) goes without its records when its rows go by reference: header
+ * only, word 6 KH1_NAT_SHORT, the sequence numbers taken as before.  The GS worker reads only the summary (nmo_short);
+ * the recorder finds the run by its id (natjcrid) or rebuilds the records from natmap's room (pipes.c sr_fix).  Check
+ * mode: every payload with its records, word 6 KH1_NAT_SHORTCHK (the recorder compares the rebuilt records), a kept
+ * summary compared with nat_sum's.  Counted (kh1_vu1_short_n): [0] payloads without records, [1] with an id but with
+ * them, [2] summaries kept, [3] compared, [4] differing */
+int kh1_vu1_rowsonce = 1, kh1_vu1_short = 1;
+u32 kh1_vu1_rows_n[4], kh1_vu1_short_n[6];
+int (*kh1_vu1_map_rowssame)(u32 gen);
+u32 (*kh1_vu1_map_rowsgen)(void);
+int (*kh1_vu1_map_shortput)(const u32 *s);
+int (*kh1_vu1_map_sumlast)(const u32 *p, u32 *s);
+#pragma weak kh1_natmap_rid_sum
+int kh1_natmap_rid_sum(u32 rid, u32 prog, u32 n, u32 *s);
+#pragma weak kh1_natmap_rid_sum_put
+void kh1_natmap_rid_sum_put(u32 rid, u32 prog, u32 n, const u32 *s);
+static struct {
+    int ok;
+    u32 ver, sc, f, form, nq, gen;
+    u32 rows[KH1_NAT_MAP_MATS * 4][4];
+} rk;
+/* the payload's rows (form 0 P0's, 1 the map form's of P2 / P3): 1 by reference, 0 written at r */
+static int map_rows_put(u32 (*r)[4], u32 form, u32 f, u32 nq) {
+    int same = kh1_vu1_rowsonce && rk.ok && rk.ver == rows_ver && rk.sc == sc_ver && rk.f == f && rk.form == form &&
+               rk.nq == nq && kh1_vu1_map_rowsgen && kh1_vu1_map_rowsgen() == rk.gen;
+    if (same && kh1_vu1_rowsonce == 1 && kh1_vu1_map_rowssame && kh1_vu1_map_rowssame(rk.gen)) {
+        kh1_vu1_rows_n[0]++;
+        return 1;
+    }
+    memcpy(map_rows[0], grid_m, 64);
+    if (form) {
+        memcpy(map_rows[4], grid_rows, sizeof grid_rows);
+        if (map_sc_on) map_sc_rows(map_rows + 4);
+    } else if (map_sc_on) {
+        memset(map_rows[4], 0, (KH1_NAT_MAP_MATS * 4 - 4) * 16);
+        map_rows[4][0] = fo((f32)f);
+        map_sc_rows(map_rows + 4);
+    }
+    kh1_vu1_rows_n[1]++;
+    if (same && kh1_vu1_rowsonce == 2) {
+        kh1_vu1_rows_n[2]++;
+        kh1_vu1_rows_n[3] += memcmp(map_rows, rk.rows, nq * 16) != 0;
+    }
+    if (kh1_vu1_map_rowsref((const u32(*)[4])map_rows, nq)) {
+        rk.ok = kh1_vu1_map_rowsgen != 0;
+        rk.ver = rows_ver;
+        rk.sc = sc_ver;
+        rk.f = f;
+        rk.form = form;
+        rk.nq = nq;
+        rk.gen = rk.ok ? kh1_vu1_map_rowsgen() : 0;
+        if (kh1_vu1_rowsonce == 2) memcpy(rk.rows, map_rows, nq * 16);
+        return 1;
+    }
+    rk.ok = 0;
+    memcpy(r, map_rows, nq * 16);
+    return 0;
+}
+/* natshort: 1 when the payload of run rid (n records, program prog) goes without them (its rows by reference) */
+static int map_short(u32 rid, u32 prog, u32 n, int ref) {
+    u32 s[4];
+    if (!rid || !ref || kh1_vu1_short != 1 || !kh1_natmap_rid_sum || !kh1_vu1_map_shortput) return 0;
+    if (!kh1_natmap_rid_sum(rid, prog, n, s) || !kh1_vu1_map_shortput(s)) {
+        kh1_vu1_short_n[1]++;
+        return 0;
+    }
+    kh1_vu1_short_n[0]++;
+    return 1;
+}
+/* natshort, after a payload with its records went: nat_sum's summary kept for its run (check mode: compared) */
+static void map_sum_keep(u32 rid, u32 prog, u32 n, const u32 *p) {
+    u32 s[4], k[4];
+    if (!rid || !kh1_vu1_short || !kh1_vu1_map_sumlast || !kh1_natmap_rid_sum_put || !kh1_vu1_map_sumlast(p, s)) return;
+    if (kh1_natmap_rid_sum(rid, prog, n, k)) {
+        if (kh1_vu1_short == 2) {
+            kh1_vu1_short_n[3]++;
+            kh1_vu1_short_n[4] += memcmp(k, s, 16) != 0;
+        }
+        return;
+    }
+    kh1_natmap_rid_sum_put(rid, prog, n, s);
+    kh1_vu1_short_n[2]++;
+}
 u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
     VM_PAYAT(5); /* #323 vifmodel */
-    u32 (*ob)[4], i, seq = 0, nm = map_sc_on ? KH1_NAT_MAP_MATS : 1;
+    u32 (*ob)[4], i, seq = 0, nm = map_sc_on ? KH1_NAT_MAP_MATS : 1, rid;
+    int ref = 0, sh = 0;
     if (!n || 2 + 2 * n + 4 * nm > ND_QW) return 0;
     map_tmark(-1);
     for (i = 0; i < n; i++) { /* each MSCNT's TOPS swap */
@@ -2618,24 +2714,32 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
     ob[0][3] = 2 * n;
     ob[1][0] = map_sc_on ? 0 : f;
     ob[1][1] = ob[1][2] = ob[1][3] = 0;
-    for (i = 0; i < n; i++) {
-        seq = ++kh1_natvb_seq;
-        if (!seq) seq = ++kh1_natvb_seq;
-        memcpy(ob[2 + 2 * i], stub[i], 32);
-        ob[3 + 2 * i][3] = seq;
+    rid = map_sc_on ? kh1_vu1_map_rid : 0; /* (natra-4: the map form's run id) */
+    if (nd_pooled && kh1_vu1_map_rowsref) { /* (natmapop: the rows by reference when the chain's are the same) */
+        ref = map_rows_put(ob + 2 + 2 * n, 0, f, 4 * nm);
+        sh = map_short(rid, ob[0][0] & 0xFF, n, ref);
     }
-    if (kh1_vu1_map_rid && map_sc_on) { /* (natra-4: the map form's run id and last sequence number) */
-        ob[1][1] = kh1_vu1_map_rid;
+    map_tmark(15); /* (0.4.38: the rows, before the stubs) */
+    if (sh) { /* (natshort: the sequence numbers only) */
+        for (i = 0; i < n; i++) {
+            seq = ++kh1_natvb_seq;
+            if (!seq) seq = ++kh1_natvb_seq;
+        }
+        ob[1][2] = KH1_NAT_SHORT;
+    } else
+        for (i = 0; i < n; i++) {
+            seq = ++kh1_natvb_seq;
+            if (!seq) seq = ++kh1_natvb_seq;
+            memcpy(ob[2 + 2 * i], stub[i], 32);
+            ob[3 + 2 * i][3] = seq;
+        }
+    if (rid && !sh && kh1_vu1_short == 2) ob[1][2] = KH1_NAT_SHORTCHK;
+    map_tmark(18); /* (0.4.37: the stubs copied, apart from the rows) */
+    if (rid) { /* (natra-4: the map form's run id and last sequence number) */
+        ob[1][1] = rid;
         ob[1][3] = seq;
     }
-    if (nd_pooled && kh1_vu1_map_rowsref) { /* (natmapop: the rows by reference when the chain's are the same) */
-        memcpy(map_rows[0], grid_m, 64);
-        if (map_sc_on) {
-            memset(map_rows[4], 0, (KH1_NAT_MAP_MATS * 4 - 4) * 16);
-            map_rows[4][0] = fo((f32)f);
-            map_sc_rows(map_rows + 4);
-        }
-        if (!kh1_vu1_map_rowsref((const u32(*)[4])map_rows, 4 * nm)) memcpy(ob[2 + 2 * n], map_rows, 4 * nm * 16);
+    if (nd_pooled && kh1_vu1_map_rowsref) {
     } else {
         memcpy(ob[2 + 2 * n], grid_m, 64);
         if (map_sc_on) { /* u_m[4] (F, 0, 0, 0): the map shader's A + B / w is P0's constant F; no scroll */
@@ -2646,8 +2750,8 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
     }
     nd0_built = 1;
     nd0_p4 = 0;
-    map_tmark(15);
-    nd_give(ob, 2 + 2 * n + 4 * nm);
+    nd_give(ob, sh ? 2 : 2 + 2 * n + 4 * nm);
+    if (!sh) map_sum_keep(rid, ob[0][0] & 0xFF, n, ob[0]);
     map_tmark(16);
     mem[48][1] = tw[n - 1];
     kh1_vu1_drawn += n;
@@ -2941,6 +3045,11 @@ int kh1_vu1_map23_box_in(const f32 *box) {
     return nd3_box_in(box);
 }
 u32 kh1_vu1_map23_max(void) { return (ND_QW - 2 - KH1_NAT_MAP_MATS * 4) / 2; }
+int kh1_vu1_map23_projection(f32 out[4][4]) {
+    if (grid_rdy != 2) return 0;
+    memcpy(out, grid_m, sizeof grid_m);
+    return 1;
+}
 /* #233 (natmap.c natp3sort): the box's (min x y z, max x y z) screen rectangle under the chain's matrix (grid_m, P x W,
  * as kh1_vu1_map23_draw hands it to the GPU): r = min x, min y, max x, max y of its corners' x / w, y / w.  With every
  * corner's w > 0 the box's points all project inside it (a projective map keeps convex sets convex where w > 0).  0 when
@@ -3086,7 +3195,8 @@ int kh1_vu1_map23_back(const void *verts, u32 n) {
 }
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
     VM_PAYAT(16); /* #323 vifmodel */
-    u32 (*ob)[4], i, seq = 0, p3 = grid_rdy == 2;
+    u32 (*ob)[4], i, seq = 0, p3 = grid_rdy == 2, rid = kh1_vu1_map_rid;
+    int ref = 0, sh = 0;
     if (!n || grid_rdy < 1 || 2 + 2 * n + KH1_NAT_MAP_MATS * 4 > ND_QW) return 0;
     map_tmark(-1);
     for (i = 0; i < n; i++) {
@@ -3103,30 +3213,39 @@ u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
     ob[0][2] = KH1_NAT_MAP_MATS;
     ob[0][3] = 2 * n;
     memset(ob[1], 0, 16);
-    for (i = 0; i < n; i++) {
-        seq = ++kh1_natvb_seq;
-        if (!seq) seq = ++kh1_natvb_seq;
-        memcpy(ob[2 + 2 * i], stub[i], 32);
-        ob[3 + 2 * i][3] = seq;
+    if (nd_pooled && kh1_vu1_map_rowsref) { /* (natmapop: the rows by reference when the chain's are the same) */
+        ref = map_rows_put(ob + 2 + 2 * n, 1, 0, KH1_NAT_MAP_MATS * 4);
+        sh = map_short(rid, KH1_NAT_MAP_PROG, n, ref);
     }
-    if (kh1_vu1_map_rid) { /* (natra-4: the run id and last sequence number) */
-        ob[1][1] = kh1_vu1_map_rid;
+    map_tmark(15); /* (0.4.38: the rows, before the stubs) */
+    if (sh) { /* (natshort: the sequence numbers only) */
+        for (i = 0; i < n; i++) {
+            seq = ++kh1_natvb_seq;
+            if (!seq) seq = ++kh1_natvb_seq;
+        }
+        ob[1][2] = KH1_NAT_SHORT;
+    } else
+        for (i = 0; i < n; i++) {
+            seq = ++kh1_natvb_seq;
+            if (!seq) seq = ++kh1_natvb_seq;
+            memcpy(ob[2 + 2 * i], stub[i], 32);
+            ob[3 + 2 * i][3] = seq;
+        }
+    if (rid && !sh && kh1_vu1_short == 2) ob[1][2] = KH1_NAT_SHORTCHK;
+    map_tmark(18); /* (0.4.37: the stubs copied, apart from the rows) */
+    if (rid) { /* (natra-4: the run id and last sequence number) */
+        ob[1][1] = rid;
         ob[1][3] = seq;
     }
-    if (nd_pooled && kh1_vu1_map_rowsref) { /* (natmapop: the rows by reference when the chain's are the same) */
-        memcpy(map_rows[0], grid_m, 64);
-        memcpy(map_rows[4], grid_rows, sizeof grid_rows);
-        if (map_sc_on) map_sc_rows(map_rows + 4);
-        if (!kh1_vu1_map_rowsref((const u32(*)[4])map_rows, KH1_NAT_MAP_MATS * 4))
-            memcpy(ob[2 + 2 * n], map_rows, sizeof map_rows);
+    if (nd_pooled && kh1_vu1_map_rowsref) {
     } else {
         memcpy(ob[2 + 2 * n], grid_m, 64);
         memcpy(ob[2 + 2 * n + 4], grid_rows, sizeof grid_rows);
         if (map_sc_on) map_sc_rows(ob + 2 + 2 * n + 4); /* (#153) */
     }
     nd23_built = 1;
-    map_tmark(15);
-    nd_give(ob, 2 + 2 * n + KH1_NAT_MAP_MATS * 4);
+    nd_give(ob, sh ? 2 : 2 + 2 * n + KH1_NAT_MAP_MATS * 4);
+    if (!sh) map_sum_keep(rid, KH1_NAT_MAP_PROG, n, ob[0]);
     map_tmark(16);
     if (!p3) mem[48][1] = tw[n - 1];
     kh1_vu1_drawn += n;

@@ -1,5 +1,13 @@
 # The sound's default core
 
+## 2026-12-18: cores 1-2 when the recording thread has core 3
+
+With the recording thread on core 3 (the default with CapUnlocker since 0.4.13) and no `sndcore=` line, the sound's
+tick and mix now go to cores 1-2 (`sndcore=12`) and the recording runs above the sound's priority there (`recprio=-5`):
+core 3 could not hold the recording (~1,030 ms a 2 s window) and the sound (~520 ms) beside the system's share. 0.4.43
+at Destiny Islands' horizon: 60 pictures a window, the GS worker never waiting for the recording, 1 short sound buffer
+in the run (docs/native-rb.md "recprio=-5 with sndcore=12"). `sndcore=3` is the off switch.
+
 ## 2026-11-20 (#218): cores 1-2 and a load-following setting, for the console's A/B
 
 **Not a new default.** With no `sndcore=` line the sound still floats over cores 0-2 (#213, below). Two new values are

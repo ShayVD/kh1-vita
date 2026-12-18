@@ -2248,6 +2248,19 @@ int kh1_natmap_valpha(const void *xv, u32 *vmin, u32 *vmax) __attribute__((weak)
 static int atf_jc;           /* (natjc: 1 its chunk's runs' vertex range atf_jlo .. atf_jhi, 2 a run's not known) */
 static u32 atf_jlo, atf_jhi;
 static void atf_check_run(const void *xv, const u16 *xi, u32 n, u32 vlo, u32 vhi);
+/* 2026-12-17 (natshort, 0.4.38; pipes.c sr_fix): 1 when kh1_cmd_native_jc, called next for a map form payload of run
+ * rid (n records, its last sequence number last, one segment), takes the run by its id (natra-4's branch below) and so
+ * reads none of its records: the same tests, nothing changed */
+const u32 *(*kh1_cmd_jc_recs)(void); /* (natshort: set by pipes.c; the records of a payload handed over without them) */
+int kh1_cmd_jc_rid_ok(u32 rid, u32 n, u32 last) {
+    JcEnt *er;
+    if (!kh1_cmd_natjc || !kh1_natjc_mem || !kh1_natjc_bytes || !kh1_cmd_natvbjoin || !kh1_cmd_natvbrel || !kh1_natvb_mem)
+        return 0;
+    if (jc_mem_was != kh1_natjc_mem || jc_bytes_was != kh1_natjc_bytes || jcw_pending) return 0;
+    if (kh1_cmd_natjcrid != 1 || !rid || !n || n > JC_MAX_REC || last < n) return 0;
+    er = jcr_find(rid, n);
+    return er && jc_psum(er->pages) == er->psum;
+}
 int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const u32 *const *sp, const u32 *sn,
                       u32 nsg, const f32 *mats, u32 nmat, u32 cull0, u32 cull1, u32 skin, u32 *draws, u32 *tris) {
     static const u32 *rec[JC_MAX_REC];
@@ -2506,7 +2519,9 @@ rid_hit:
                 kh1_cmd_jcown_n[2] += JC_NR(c);
                 if (ridhit) { /* (natra-4: the payload's own records for the plain way, read as before) */
                     u32 j2;
-                    for (j2 = 0; j2 < n; j2++) rec[j2] = sp[0] + j2 * 8;
+                    const u32 *b = kh1_cmd_jc_recs ? kh1_cmd_jc_recs() : 0; /* (natshort: rebuilt when it had none) */
+                    if (!b) b = sp[0];
+                    for (j2 = 0; j2 < n; j2++) rec[j2] = b + j2 * 8;
                     ridhit = 0;
                 }
                 jc_plain(r, d, p, rec, c[0] + 1, end, pass, mats, nmat, cull, skin, ok ? r->ncmd : 0, draws, tris);

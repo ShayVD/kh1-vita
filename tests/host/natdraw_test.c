@@ -335,6 +335,78 @@ static void foldfast(void) {
     CHECK("natfold: the matrices are counted", kh1_nat_fold_n - n0 == 3u * (2000 / KH1_NAT_MATS) * (KH1_NAT_MATS * (KH1_NAT_MATS + 1) / 2) + 3u * ((2000 % KH1_NAT_MATS) * (2000 % KH1_NAT_MATS + 1) / 2));
 }
 
+/* 2026-12-18 (natdraw.c rbfold): the fold on kept coefficients against the fold computing them every call, bit for bit:
+ * a sequence of calls changing one input of the mapping at a time (width, height, scale, ox, oy, OFX, OFY, the X shift,
+ * the Z format; negative zero and a zero size among them), each folded with rbfold 0, 1 and 2; the lit and packed forms
+ * too.  A kept key missing any of those inputs gives some call the coefficients of the one before it.  Built with SSE
+ * maths as the host's census build (x87's excess precision would round the old path's ax differently from a kept one) */
+extern int kh1_nat_rbfold;
+extern u32 kh1_nat_rbfold_n[4];
+void kh1_nat_fold_lit(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
+void kh1_nat_fold_litp(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
+static void rbfold(void) {
+    static u32 m[KH1_NAT_MATS * 16];
+    static f32 a[KH1_NAT_MATS * 16], b[KH1_NAT_MATS * 16], c[KH1_NAT_MATS * 16];
+    KH1RenderPass p;
+    u32 i, n, t, bad = 0, badchk = 0, badlit = 0, k0, m0, c0, d0, field[9] = {0};
+    s32 xs = 0;
+    u32 zbuf = 0x01000070u;
+    memset(&p, 0, sizeof p);
+    p.w = 960, p.h = 544, p.scale = 1.5f, p.ox = 32.0f, p.oy = 16.0f, p.ofx = 0x7000, p.ofy = 0x7200;
+    k0 = kh1_nat_rbfold_n[0], m0 = kh1_nat_rbfold_n[1], c0 = kh1_nat_rbfold_n[2], d0 = kh1_nat_rbfold_n[3];
+    for (t = 0; t < 6000; t++) {
+        u32 f = t % 11; /* 0 .. 8 one input changed; 9, 10 none (the kept coefficients) */
+        switch (f) {
+        case 0: p.w = t & 64 ? 0 : 512 + (t & 7) * 64; field[0]++; break;
+        case 1: p.h = t & 128 ? 0 : 448 + (t & 3) * 32; field[1]++; break;
+        case 2: p.scale = t & 32 ? -0.0f : t & 16 ? 0.0f : 1.0f + (f32)(t & 7) * 0.125f; field[2]++; break;
+        case 3: p.ox = t & 8 ? -0.0f : (f32)(t & 63); field[3]++; break;
+        case 4: p.oy = t & 8 ? -0.0f : (f32)(t & 31) * 0.5f; field[4]++; break;
+        case 5: p.ofx = 0x7000 + (s32)(t & 15) * 16; field[5]++; break;
+        case 6: p.ofy = 0x7200 - (s32)(t & 15) * 8; field[6]++; break;
+        case 7: xs = t & 4 ? 0 : (s32)(t & 63) - 20; field[7]++; break;
+        case 8: zbuf = (t & 2 ? 0x0A000070u : t & 4 ? 0x02000070u : 0x01000070u); field[8]++; break;
+        }
+        n = 1 + t % KH1_NAT_MATS;
+        for (i = 0; i < n * 16; i++) m[i] = bits_of(rnd(-4096.0f, 4096.0f));
+        if (t % 7 == 0) m[t % (n * 16)] = 0x80000000u;
+        kh1_nat_rbfold = 0;
+        kh1_nat_fold(&p, zbuf, xs, m, n, a);
+        kh1_nat_rbfold = 1;
+        kh1_nat_fold(&p, zbuf, xs, m, n, b);
+        if (memcmp(a, b, n * 64)) bad++;
+        kh1_nat_rbfold = 2;
+        kh1_nat_fold(&p, zbuf, xs, m, n, b);
+        if (memcmp(a, b, n * 64)) badchk++;
+        kh1_nat_rbfold = 0;
+        kh1_nat_fold_lit(&p, zbuf, xs, m, n, a);
+        kh1_nat_fold_litp(&p, zbuf, xs, m, n, c);
+        kh1_nat_rbfold = 1;
+        kh1_nat_fold_lit(&p, zbuf, xs, m, n, b);
+        if (memcmp(a, b, n * 64)) badlit++;
+        kh1_nat_fold_litp(&p, zbuf, xs, m, n, b);
+        if (memcmp(c, b, n * 64)) badlit++;
+    }
+    kh1_nat_rbfold = 1;
+    CHECK("rbfold: the kept coefficients fold the bytes of the computed ones", bad == 0);
+    CHECK("rbfold: check mode's fold the same bytes", badchk == 0);
+    CHECK("rbfold: the lit and packed forms the same bytes", badlit == 0);
+    CHECK("rbfold: check mode found no kept coefficients differing", kh1_nat_rbfold_n[3] == d0);
+    CHECK("rbfold: check mode compared", kh1_nat_rbfold_n[2] - c0 > 1000);
+    CHECK("rbfold: most folds on kept coefficients", kh1_nat_rbfold_n[0] - k0 > 3u * (kh1_nat_rbfold_n[1] - m0));
+    for (i = 0; i < 9; i++) CHECK("rbfold: every input changed", field[i] > 300);
+    { /* a stale key is caught: the coefficients of another width under the same key */
+        f32 x[16], y[16];
+        for (i = 0; i < 16; i++) m[i] = bits_of(rnd(-8.0f, 8.0f));
+        p.scale = 1.5f;
+        p.w = 640;
+        kh1_nat_fold(&p, zbuf, xs, m, 1, x);
+        p.w = 960;
+        kh1_nat_fold(&p, zbuf, xs, m, 1, y);
+        CHECK("rbfold: another width folds other bytes", memcmp(x, y, 64) != 0);
+    }
+}
+
 /* 2026-11-15 (natdraw.h KH1_NAT_FLIFT, docs/di-decal-lift.md): kh1_nat_lift_mat's matrix draws a point with the depth
  * of the point a fraction k of its distance nearer the eye, at the same x, y and w */
 static void lift(void) {
@@ -414,6 +486,7 @@ int main(void) {
     mirror();
     lift();
     foldfast();
+    rbfold();
     skin();
     fold();
     cull();

@@ -335,13 +335,110 @@ static void fold_neon(f32 ax, f32 ay, f32 bx, f32 by, f32 kz, const u32 *mats, u
     }
 }
 #endif
-void kh1_nat_fold(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out) {
+/* 2026-12-18 (rbfold; docs/native-rb.md "The matrices' fold once a mapping, its rows fetched ahead"; config rbfold=,
+ * host KH1_HOST_RBFOLD).  The recording of renderer B's ops (0.4.31-0.4.41 logs, [RB] "recording of natobj's ops") gives
+ * the matrices' fold ~120-150 ms of a 2 s window at the island's horizon, ~20 us an op, where the GPU thread's
+ * recording sits on core 3 all the window (recthread=1).  Before recthread (0.4.3-0.4.11, core 2) it was ~0.6 us a
+ * matrix, ~260 cycles of the A9 for a NEON fold of ~30: the rest is the wait for the matrices' lines, written by the
+ * game thread on another core (rbpay / rbcms read them where they are).  1 (the default): the mapping's five
+ * coefficients are computed once for each distinct pass, X shift and Z format (the same expressions in the same order,
+ * so the same bits: the key holds every input, floats by their bits) and kept while they stand, and the rows are
+ * fetched ahead (PLD) a few matrices before the fold reads them (pipes.c also fetches an op's matrices and records
+ * as it starts).  0: as before.  2: check mode, the coefficients computed again for every call and compared with the
+ * kept ones (kh1_nat_rbfold_n[3] the differing), the call's own used.  Only the recording thread folds.  Counted:
+ * [0] calls on kept coefficients, [1] coefficients computed for a new key, [2] compared, [3] differing */
+int kh1_nat_rbfold = 1;
+u32 kh1_nat_rbfold_n[4];
+typedef struct {
+    u32 w, h, scale, ox, oy; /* (the floats by their bits) */
+    s32 ofx, ofy, xs;
+    u32 zf;
+    f32 ax, ay, bx, by, kz;
+    int ok;
+} FoldCtx;
+static FoldCtx fold_ctx;
+static u32 fbits(f32 f) {
+    u32 b;
+    memcpy(&b, &f, 4);
+    return b;
+}
+static void fold_coef(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, FoldCtx *c) {
+    /* vertex.h's x: ((X - OFX + 8) / 16 + ox) x scale with X = 16 x gx (+ the shift), then x 2 / w - 1 */
+    c->ax = p->w ? 2.0f * p->scale / (f32)p->w : 0.0f;
+    c->ay = p->h ? 2.0f * p->scale / (f32)p->h : 0.0f;
+    c->bx = c->ax * (((f32)(8 + xshift16 - p->ofx)) / 16.0f + p->ox) - 1.0f;
+    c->by = c->ay * (((f32)(8 - p->ofy)) / 16.0f + p->oy) - 1.0f;
+    c->kz = kh1_depth_f32(1, 0x30 | (zbuf_lo >> 24 & 15)); /* Z x 2^-bits */
+}
+static const FoldCtx *fold_get(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16) {
+    FoldCtx *c = &fold_ctx;
+    u32 zf = zbuf_lo >> 24 & 15;
+    if (c->ok && c->w == p->w && c->h == p->h && c->scale == fbits(p->scale) && c->ox == fbits(p->ox) &&
+        c->oy == fbits(p->oy) && c->ofx == p->ofx && c->ofy == p->ofy && c->xs == xshift16 && c->zf == zf) {
+        kh1_nat_rbfold_n[0]++;
+        if (kh1_nat_rbfold == 2) {
+            FoldCtx t;
+            fold_coef(p, zbuf_lo, xshift16, &t);
+            kh1_nat_rbfold_n[2]++;
+            if (fbits(t.ax) != fbits(c->ax) || fbits(t.ay) != fbits(c->ay) || fbits(t.bx) != fbits(c->bx) ||
+                fbits(t.by) != fbits(c->by) || fbits(t.kz) != fbits(c->kz)) {
+                kh1_nat_rbfold_n[3]++;
+                *c = t; /* (the call's own: the key is refreshed below) */
+                goto key;
+            }
+        }
+        return c;
+    }
+    kh1_nat_rbfold_n[1]++;
+    fold_coef(p, zbuf_lo, xshift16, c);
+key:
+    c->w = p->w, c->h = p->h, c->scale = fbits(p->scale), c->ox = fbits(p->ox), c->oy = fbits(p->oy);
+    c->ofx = p->ofx, c->ofy = p->ofy, c->xs = xshift16, c->zf = zf;
+    c->ok = 1;
+    return c;
+}
+/* rbfold: the rows of matrices [i + 3] fetched ahead while matrix i is folded (two 32-byte lines a matrix) */
+#define FOLD_AHEAD 3u
+#if defined(__ARM_NEON)
+static void fold_neon_pld(f32 ax, f32 ay, f32 bx, f32 by, f32 kz, const u32 *mats, u32 nmat, f32 *out) {
+    u32 i;
+    for (i = 0; i < nmat; i++, mats += 16, out += 16) {
+        float32x4_t c0, c1, c2, c3, r0, r1, r2, r3;
+        float32x4x2_t t01, t23;
+        if (i + FOLD_AHEAD < nmat) {
+            __builtin_prefetch(mats + FOLD_AHEAD * 16);
+            __builtin_prefetch(mats + FOLD_AHEAD * 16 + 8);
+        }
+        c0 = vreinterpretq_f32_u32(vld1q_u32(mats)), c1 = vreinterpretq_f32_u32(vld1q_u32(mats + 4));
+        c2 = vreinterpretq_f32_u32(vld1q_u32(mats + 8)), c3 = vreinterpretq_f32_u32(vld1q_u32(mats + 12));
+        t01 = vtrnq_f32(c0, c1), t23 = vtrnq_f32(c2, c3); /* M's rows from its columns (fold_neon's) */
+        r0 = vcombine_f32(vget_low_f32(t01.val[0]), vget_low_f32(t23.val[0]));
+        r1 = vcombine_f32(vget_low_f32(t01.val[1]), vget_low_f32(t23.val[1]));
+        r2 = vcombine_f32(vget_high_f32(t01.val[0]), vget_high_f32(t23.val[0]));
+        r3 = vcombine_f32(vget_high_f32(t01.val[1]), vget_high_f32(t23.val[1]));
+        vst1q_f32(out, vmlaq_n_f32(vmulq_n_f32(r0, ax), r3, bx));
+        vst1q_f32(out + 4, vmlaq_n_f32(vmulq_n_f32(r1, ay), r3, by));
+        vst1q_f32(out + 8, vmulq_n_f32(r2, kz));
+        vst1q_f32(out + 12, r3);
+    }
+}
+#endif
+/* the first matrices' lines fetched (pipes.c, as an op starts: its matrices are read a little later) */
+void kh1_nat_fold_ahead(const u32 *mats, u32 nmat) {
+    u32 i;
+    if (kh1_nat_rbfold != 1 || !mats) return;
+    if (nmat > FOLD_AHEAD) nmat = FOLD_AHEAD;
+    for (i = 0; i < nmat; i++) {
+        __builtin_prefetch(mats + i * 16);
+        __builtin_prefetch(mats + i * 16 + 8);
+    }
+}
+static void fold_old(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out) {
     /* vertex.h's x: ((X - OFX + 8) / 16 + ox) x scale with X = 16 x gx (+ the shift), then x 2 / w - 1 */
     f32 ax = p->w ? 2.0f * p->scale / (f32)p->w : 0.0f, ay = p->h ? 2.0f * p->scale / (f32)p->h : 0.0f;
     f32 bx = ax * (((f32)(8 + xshift16 - p->ofx)) / 16.0f + p->ox) - 1.0f;
     f32 by = ay * (((f32)(8 - p->ofy)) / 16.0f + p->oy) - 1.0f;
     f32 kz = kh1_depth_f32(1, 0x30 | (zbuf_lo >> 24 & 15)); /* Z x 2^-bits */
-    kh1_nat_fold_n += nmat;
 #if defined(__ARM_NEON)
     if (kh1_nat_foldfast == 1) {
         fold_neon(ax, ay, bx, by, kz, mats, nmat, out);
@@ -356,6 +453,30 @@ void kh1_nat_fold(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *
     }
 #endif
     fold_c(ax, ay, bx, by, kz, mats, nmat, out);
+}
+void kh1_nat_fold(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out) {
+    const FoldCtx *c;
+    kh1_nat_fold_n += nmat;
+    if (kh1_nat_rbfold != 1 && kh1_nat_rbfold != 2) {
+        fold_old(p, zbuf_lo, xshift16, mats, nmat, out);
+        return;
+    }
+    c = fold_get(p, zbuf_lo, xshift16);
+#if defined(__ARM_NEON)
+    if (kh1_nat_foldfast == 1) {
+        if (kh1_nat_rbfold == 1) fold_neon_pld(c->ax, c->ay, c->bx, c->by, c->kz, mats, nmat, out);
+        else fold_neon(c->ax, c->ay, c->bx, c->by, c->kz, mats, nmat, out);
+        return;
+    }
+    if (kh1_nat_foldfast == 2 && nmat <= KH1_NAT_MATS) {
+        f32 t[KH1_NAT_MATS * 16];
+        fold_neon(c->ax, c->ay, c->bx, c->by, c->kz, mats, nmat, t);
+        fold_c(c->ax, c->ay, c->bx, c->by, c->kz, mats, nmat, out);
+        if (memcmp(t, out, nmat * 64)) kh1_nat_fold_bad++;
+        return;
+    }
+#endif
+    fold_c(c->ax, c->ay, c->bx, c->by, c->kz, mats, nmat, out);
 }
 
 /* 2026-11-17 (docs/native-b3870.md G3b): KH1_NAT_PPP_PROG's rows: the payload's as they are (bits), then the pass's

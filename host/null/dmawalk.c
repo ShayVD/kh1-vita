@@ -1929,6 +1929,7 @@ static void p13_put(u32 *p, u32 outqw, u32 end) {
 }
 static int nmo_take(const u32 *p, u32 nqw, u32 end);
 static int nmo_rows_cb(const u32 (*rows)[4], u32 nq);
+static void nmo_hooks(void);
 static int rbo_part(const u32 *p, u32 nqw, u32 end);
 static int rbo_bd(const u32 *r, u32 nq);
 static void nat_put(const u32 *p, u32 nqw, u32 end) {
@@ -2327,6 +2328,7 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
             kh1_vu1_bd_room = bd_room;
             kh1_vu1_bd_hand = bd_hand;
         kh1_vu1_map_rowsref = nmo_rows_cb;
+            nmo_hooks();
             bd_hooks();
         }
         if ((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && !ra_nomark) path1_put(1);
@@ -3002,6 +3004,7 @@ u32 kh1_dma_nmo_n[5]; /* ops put, records, rows put, payloads with their rows by
 #define NMO_ROWS (KH1_NAT_MAP_MATS * 4)
 static u32 nmo_buf[NMO_QW][4], nmo_n;
 static u32 nmo_rows[NMO_ROWS][4], nmo_rows_nq, nmo_rowsref; /* the last rows put; the next payload's are those */
+static u32 nmo_rows_gen = 1; /* (rowsonce, 0.4.38: moved each time nmo_rows are replaced) */
 static int nmo_on(void) { return kh1_dma_natmapop && kh1_gsq_on && grid_kind >= 0; }
 static void nmo_flush(void) {
     u32 n = nmo_n;
@@ -3040,6 +3043,7 @@ static int nmo_rows_cb(const u32 (*rows)[4], u32 nq) {
     if (nq != nmo_rows_nq || memcmp(rows, nmo_rows, nq * 16)) {
         memcpy(nmo_rows, rows, nq * 16);
         nmo_rows_nq = nq;
+        nmo_rows_gen++;
         r = nmo_room(1 + nq);
         r[0] = 4;
         r[1] = nq;
@@ -3050,17 +3054,60 @@ static int nmo_rows_cb(const u32 (*rows)[4], u32 nq) {
     nmo_rowsref = 1;
     return 1;
 }
+/* 2026-12-17 (rowsonce and natshort, 0.4.38; vu1.c map_rows_put / map_short, docs/native-renderer-a.md "Rows once,
+ * payloads without their stubs"): vu1.c's questions about natmapop's state.  nmo_rows_same: the rows of generation gen
+ * are still the last ones put and a payload's rows can go by reference (nmo_rows_cb's conditions): the payload's rows
+ * by reference, as nmo_rows_cb would have answered for the same rows, without building or comparing them.  nmo_short:
+ * the next payload is held here (nmo_take) with summary s, its records left out of it: the same conditions plus the
+ * worker's and the recorder's direct path (the worker reads only the summary, w_nmap's {3} record with its rows by
+ * reference); then nmo_take puts s in place of nat_sum's.  nmo_sum_last: nat_sum's summary of payload p, when it was
+ * the last payload nmo_take held */
+static u32 nmo_ss[4], nmo_ss_on, nmo_sl[4];
+static const u32 *nmo_sl_p;
+static int nmo_ref_ok(void) {
+    return nmo_on() && kh1_dma_natdirect && kh1_dma_natref && kh1_pool_on && !ak_cmd && kh1_gsq_pend != rbo_flush;
+}
+static int nmo_rows_same(u32 gen) {
+    if (gen != nmo_rows_gen || !nmo_ref_ok()) return 0;
+    nmo_rowsref = 1;
+    return 1;
+}
+static u32 nmo_rows_gen_of(void) { return nmo_rows_gen; }
+static int nmo_short(const u32 *s) {
+    if (!nmo_ref_ok() || !nmo_rowsref || !kh1_gs_nat_direct || !kh1_gs_nat_rows || !(s[2] >> 17 & 1)) return 0;
+    memcpy(nmo_ss, s, 16);
+    nmo_ss_on = 1;
+    return 1;
+}
+static int nmo_sum_last(const u32 *p, u32 *s) {
+    if (!p || p != nmo_sl_p) return 0;
+    memcpy(s, nmo_sl, 16);
+    return 1;
+}
+static void nmo_hooks(void) {
+    kh1_vu1_map_rowssame = nmo_rows_same;
+    kh1_vu1_map_rowsgen = nmo_rows_gen_of;
+    kh1_vu1_map_shortput = nmo_short;
+    kh1_vu1_map_sumlast = nmo_sum_last;
+}
 /* nat_put's: a payload held as a record (1), or 0 (nat_put's own op) */
 static int nmo_take(const u32 *p, u32 nqw, u32 end) {
-    u32 *r, ref = nmo_rowsref;
+    u32 *r, ref = nmo_rowsref, sh = nmo_ss_on;
     nmo_rowsref = 0;
+    nmo_ss_on = 0;
+    nmo_sl_p = 0;
     if (!kh1_dma_natdirect || !nmo_on()) return 0; /* (never with ref set: nmo_rows_cb asked the same) */
     r = nmo_room(2);
     r[0] = 3 | ref << 8;
     r[1] = (u32)(unsigned long)p;
     r[2] = nqw;
     r[3] = end;
-    if (!nat_sum(p, nqw, r + 4)) r[4] = r[5] = r[6] = r[7] = 0;
+    if (sh) memcpy(r + 4, nmo_ss, 16); /* (natshort: no records to sum; the run's kept summary) */
+    else if (!nat_sum(p, nqw, r + 4)) r[4] = r[5] = r[6] = r[7] = 0;
+    else {
+        memcpy(nmo_sl, r + 4, 16);
+        nmo_sl_p = p;
+    }
     kh1_dma_nmo_n[3] += ref;
     return 1;
 }
@@ -4472,6 +4519,7 @@ static void bs_run(const u32 *w, u32 n, int dry) {
         kh1_vu1_bd_room = bd_room;
         kh1_vu1_bd_hand = bd_hand;
         kh1_vu1_map_rowsref = nmo_rows_cb;
+        nmo_hooks();
         bd_hooks();
     }
     while (i < n) {
@@ -5122,6 +5170,7 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
         kh1_natgrid_flush();
         nm_drew = kh1_natmap_draw((const u32(*)[2])tags, ntags, kh1_natgrid_gen, nm_h, &v, nm_direct_cb, ng_path1, &nm_tail);
     }
+    if (kind > 0) kh1_natmap23_list_begin(); /* (natp3list: the chain's checks and clock once, natmap.c) */
     for (i = 3; i < ntags; i++) {
         const u32 *t = (const u32 *)(unsigned long)tags[i][0];
         u32 qwc = t[0] & 0xFFFF, data = tags[i][1] == 3 ? t[1] : tags[i][0] + 16;
@@ -5150,6 +5199,7 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
         v.cls = KH1_P2_REF_OUT;
         vif_block(&v, (u32 *)(unsigned long)data, qwc, data);
     }
+    if (kind > 0) kh1_natmap23_list_end();
     kh1_natgrid_flush();
     if (nm_drew && nm_tail.last_native) { /* (as the walk leaves a chain whose last cell was drawn from the room) */
         if (nm_walked) nm_direct_cb(&v, nm_tail.direct, nm_tail.ndirect);
@@ -5330,6 +5380,7 @@ static void ra_check(int num) { /* (5) after ra_write: the walk's state against 
         printf("kh1-host: raset=5: set-up %u (P%d, frame %lu) written differs from the walk: %s\n", kh1_dma_ra_w[2], num,
                kh1_host_frame(), s);
 }
+static void ovp_mark(int k); /* (ovparts, 0.4.40: below at kh1_dma_ovp) */
 /* #320 (docs/dma-vif-native.md "The rest of channel 1 by sender"; config rablk=, host KH1_HOST_RABLK; 1 the default, 0
  * the off switch): renderer A's node send (dmapool.c func_00106b98) of a far-mesh chain whose block is under 512 qw
  * (Destiny Islands' day-end cutscene: a 346-qw P4 block, ~1 a frame) taken by ra_send / natfar as the larger blocks are.
@@ -5397,6 +5448,7 @@ static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (not
     int num, wr, rf;
     VifStream v = { 0 };
     if (!ra_shape(tadr, where, t, &nt, &num)) return -1;
+    ovp_mark(2);
     if (num == -100) { /* (walked once: the program it leaves in micro memory learned after) */
         ra_learn = ((const u32 *)(unsigned long)t[0][0])[1];
         kh1_dma_ra_n[7]++;
@@ -5445,8 +5497,10 @@ static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (not
             kh1_vu1_grid_game(1, (const u32(*)[4])ra_q);
             kh1_vu1_map_lazy = 1;
         }
+        ovp_mark(3);
         ok = (num == 2 || num == 4) && kh1_natfar_block((const u32 *)(unsigned long)g[1], qwc, kh1_natgrid_gen, &v,
                                                          nf_direct_cb, ng_path1, &cl, &wl);
+        ovp_mark(4);
         if (num == 2) {
             kh1_vu1_map_lazy = 0;
             kh1_vu1_grid_game(-1, 0);
@@ -5474,6 +5528,7 @@ static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (not
     }
     if (kh1_dma_vu1) kh1_vif1_end();
     gs_send_done(&v.gif);
+    ovp_mark(3);
     return 0;
 }
 /* natp1call: the END block at tadr (one END tag with data) while a P1 set-up is owed; 0 drawn, -1 the walk's */
@@ -5595,9 +5650,19 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     if (ch == 1 && kh1_dma_vu1 && kh1_vu1_draw && kh1_dma_quiet && kh1_host_trace < 3 && !kh1_host_texdump &&
         !kh1_natmap_c1 && (!kh1_dma_after_send || !kh1_dma_after_send_reads)) { /* 2026-11-18: raset / natp1call */
         int g = grid_of(tadr);
-        if (g < 0 && tadr != b_hdr && !rs_send(chcr, tadr, where)) return 0; /* (natra-small, rasmall.h) */
+        ovp_mark(1);
+        if (g < 0 && tadr != b_hdr && !rs_send(chcr, tadr, where)) { /* (natra-small, rasmall.h) */
+            ovp_mark(3);
+            return 0;
+        }
+        ovp_mark(1);
         if (kh1_dma_raset && g < 0 && tadr != b_hdr && !ra_send(tadr, where)) return 0;
-        if (kh1_dma_natp1call && g < 0 && tadr != b_hdr && !p1_send(tadr, where)) return 0; /* (2026-11-19: raset or not) */
+        ovp_mark(1);
+        if (kh1_dma_natp1call && g < 0 && tadr != b_hdr && !p1_send(tadr, where)) { /* (2026-11-19: raset or not) */
+            ovp_mark(3);
+            return 0;
+        }
+        ovp_mark(1);
         if ((ra_owed || ra_live) && g < 0 && tadr != b_hdr) { /* (the map's chains and renderer B's header keep it owed) */
             if (kh1_dma_raset == 3 && ra_first_mpg(tadr, where)) ra_drop(); /* (3: the drop rule, which diverges) */
             else ra_pay();
@@ -6138,6 +6203,22 @@ u32 kh1_dma_skip_n[2];
  * (REFs then END, no REF of 512 or more: the shadows' set-up), 3 one END block with its data (the shadows' batches),
  * 4 anything else; sends, walk microseconds (as kh1_dma_wk's), the VU1 programs' in them, qwords */
 u32 kh1_dma_ovs[5][4];
+/* 2026-12-18 (ovparts, 0.4.40; docs/native-renderer-a.md "The other VIF1 sends, measured first"): a timed other VIF1
+ * send's time (as kh1_dma_ovs's, us x 8 with clocksmp) by part, by the same shape: [0] the entry, before the walk's
+ * clock (b_kind, grid_of); [1] recognising it (bo_other, the shape tests that did not take it, ov_shape's own test
+ * not counted); [2] ra_send's tags and set-up read (ra_shape: the six tags, the MPG and kh1_natmap_setup); [3] the
+ * send's state and its hand-on (raset's set-up, its marks and op, rasmall / natp1call's whole take, VIF1's end,
+ * gs_send_done); [4] natfar's draw of the block (kh1_natfar_block: its plan, payloads and DIRECTs); [5] after the walk */
+u32 kh1_dma_ovp[5][6];
+static u32 ovp_m[6], ovp_t;
+static int ovp_on;
+static void ovp_mark(int k) {
+    u32 t;
+    if (!ovp_on) return;
+    t = kh1_vu1_clock();
+    ovp_m[k] += t - ovp_t;
+    ovp_t = t;
+}
 static int ov_shape(u32 tadr, KH1DmaWhere where) {
     u32 t = tadr, i, big = 0;
     for (i = 0; i < 8; i++, t += 16) {
@@ -6238,6 +6319,12 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         }
     }
     if (!kh1_vu1_clock) return dma_walk(ch, chcr, tadr, where);
+    timed = !kh1_clocksmp || ((wk_smp = wk_smp * 1664525u + 1013904223u) >> 29) == 0;
+    ovp_on = timed && ch == 1;
+    if (ovp_on) {
+        memset(ovp_m, 0, sizeof ovp_m);
+        ovp_t = kh1_vu1_clock();
+    }
 #ifndef KH1_VITA
     { /* 2026-12-15 (#323, host only): KH1_HOST_V1DUMP=1 prints each walked channel-0 / 1 chain once (its first tags) */
         static int on = -1, nseen;
@@ -6278,13 +6365,18 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     w0 = kh1_gsq_us_wait;
     ph_kind = kind >= 0 ? kind : ch == 1 ? (g >= 0 ? 3 + g : 6) : ch == 2 ? 7 : 8;
     kh1_dma_cur_kind = ph_kind;
-    timed = !kh1_clocksmp || ((wk_smp = wk_smp * 1664525u + 1013904223u) >> 29) == 0;
     x = kh1_clocksmp ? 8 : 1;
     wk_timed = timed;
     if (timed) t0 = kh1_vu1_clock();
+    if (ovp_on) {
+        ovp_m[0] += t0 - ovp_t;
+        ovp_t = t0;
+    }
     walk_real = 0;
     r = dma_walk(ch, chcr, tadr, where);
     if (timed) d = (kh1_vu1_clock() - t0) * x;
+    ovp_mark(5);
+    ovp_on = 0;
     wk_timed = 1;
     if (g >= 0) kh1_grid_us[g] += d; /* 0.0.29: the grid's chains' share */
     if (kind >= 0) {
@@ -6301,7 +6393,10 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         c->qw += walk_qw;
         c->dqw += walk_dqw;
         if (k == 6) { /* (step 4a: the other VIF1 sends by shape) */
-            u32 *o = kh1_dma_ovs[ov_shape(tadr, where)];
+            int sh = ov_shape(tadr, where), j;
+            u32 *o = kh1_dma_ovs[sh];
+            if (timed)
+                for (j = 0; j < 6; j++) kh1_dma_ovp[sh][j] += ovp_m[j] * x;
             o[0]++;
             o[1] += d;
             o[2] += kh1_vu1_us - vu0;
