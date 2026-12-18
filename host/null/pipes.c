@@ -3092,7 +3092,7 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
 }
 /* one op: h its header (2 qwords, h[1] the records), mats its matrices, sg its records */
 static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg) {
-    u32 nrec = h[1], nmat = h[2], n, lost, s, w3 = nrec && nsg ? sg[0].p[3] : 0;
+    u32 nrec = h[1], nmat = h[2], n, lost, s, w3 = nrec && nsg && h[6] != KH1_NAT_SHORT ? sg[0].p[3] : 0;
     nt_mark(3);
     if ((h[0] & 0xFF) == 0 || (h[0] & 0xFF) == KH1_NAT_MAP_PROG || (h[0] & 0xFF) == KH1_NAT_GUM_PROG) {
         /* 2026-10-31: P0 (natdraw.h): the culled triangles, then the double-sided ones; 0.0.45: P2 / P3's cached
@@ -3510,12 +3510,63 @@ static void dir_seg(const u32 *rec, u32 nrec, u32 nq, u32 add) {
  * 2 on the host also walks and counts payloads whose header length differs from their records') */
 int kh1_pipes_nat_whole = 1;
 u32 kh1_pipes_nat_wholes, kh1_pipes_nat_wholebad; /* payloads taken whole, for the log; whole=2's misfits */
+/* 2026-12-17 (natshort, 0.4.38; vu1.c map_short, docs/native-renderer-a.md "Rows once, payloads without their stubs"):
+ * a map form payload handed over without its records (header word 6 KH1_NAT_SHORT) keeps its header's count and length,
+ * so the op is opened and ended as before.  When it will be drawn from its run's kept list by the run's id (taken whole
+ * into an op of its own, and cmdbuf.c kh1_cmd_jc_rid_ok), nothing reads its records; otherwise they are rebuilt from
+ * natmap's room (natmap.c kh1_natmap_rid_recs: the stubs and sequence numbers the payload would have held) and the
+ * payload goes on as one with them.  The check mode's payloads (KH1_NAT_SHORTCHK) carry their records, compared with
+ * the rebuilt ones.  Counted (kh1_pipes_short_n): [0] taken by the id, [1] rebuilt, [2] compared, [3] differing, [4]
+ * not rebuilt (dropped: never expected) */
+int kh1_natmap_rid_recs(u32 rid, u32 n, u32 last, u32 (*out)[4]) __attribute__((weak));
+u32 kh1_pipes_short_n[5];
+static u32 sr_buf[4096][4];
+static const u32 *sr_h; /* (the payload drawn by its run's id, its records unread: cmdbuf.c's plain way rebuilds them) */
+static const u32 *sr_recs(void) {
+    if (!sr_h || !kh1_natmap_rid_recs(sr_h[5], sr_h[1], sr_h[7], sr_buf)) return 0;
+    kh1_pipes_short_n[1]++;
+    return sr_buf[0];
+}
+static const u32 *sr_fix(const u32 *h, const u32 *rec, int whole) {
+    u32 n = h[1];
+    if (h[6] == KH1_NAT_SHORTCHK) {
+        kh1_pipes_short_n[2]++;
+        if (n > 2048 || !kh1_natmap_rid_recs || !kh1_natmap_rid_recs(h[5], n, h[7], sr_buf) || memcmp(sr_buf, rec, n * 32))
+            kh1_pipes_short_n[3]++;
+        return rec;
+    }
+    if (whole && n <= 2048 && kh1_natmap_rid_recs && kh1_natmap_rid_recs(h[5], n, h[7], 0) &&
+        kh1_cmd_jc_rid_ok(h[5], n, h[7])) {
+        kh1_pipes_short_n[0]++;
+        kh1_cmd_jc_recs = sr_recs;
+        sr_h = h;
+        return rec;
+    }
+    if (n > 2048 || !kh1_natmap_rid_recs || !kh1_natmap_rid_recs(h[5], n, h[7], sr_buf)) {
+        kh1_pipes_short_n[4]++;
+        return 0;
+    }
+    kh1_pipes_short_n[1]++;
+    return sr_buf[0];
+}
 static void r_nat_dir(const u32 *a, const u32 *d, u32 nqw) {
     nt_mark(-1);
     for (; nqw; nqw--, d += 4) {
         const u32 *h = (const u32 *)(unsigned long)d[0], *rec = h + 8, *mats;
         u32 prog = h[0] & 0xFF, nrec = h[1], nmat = h[2], r;
-        int vb = nrec && (rec[3] & KH1_NAT_VB);
+        int vb, unread = 0;
+        if ((h[6] == KH1_NAT_SHORT || h[6] == KH1_NAT_SHORTCHK) && prog == KH1_NAT_MAP_PROG && nrec) { /* (natshort) */
+            /* (a map form payload opens an op of its own: none stays open across one, and an open P0 one ends below) */
+            int whole = kh1_pipes_nat_whole && kh1_pipes_nat_inplace && nmat <= KH1_NAT_MATS && 2 + h[3] + nmat * 4 <= NAT_QW;
+            rec = sr_fix(h, rec, whole);
+            if (!rec) {
+                kh1_pool_free(d[2]);
+                nt_mark(3);
+                continue;
+            }
+            unread = h[6] == KH1_NAT_SHORT && rec == h + 8;
+        }
+        vb = nrec && (unread || (rec[3] & KH1_NAT_VB));
         mats = d[3] & 1 ? gm_rows : h + (2 + h[3]) * 4; /* (natmapop: the chain's rows, r_map_rows) */
         /* nat_hook's what 0: the joins */
         if (nat_copen && (prog == 0 || prog == KH1_NAT_MAP_PROG || prog == KH1_NAT_GUM_PROG) && (nat_op[0][0] & 0xFF) == prog &&
@@ -3542,7 +3593,7 @@ static void r_nat_dir(const u32 *a, const u32 *d, u32 nqw) {
             (nat_copen ? nat_crq + h[3] + nat_op[0][2] * 4 : 2 + h[3] + nmat * 4) <= NAT_QW) {
             if (!nat_copen) dir_op_open(h, mats, nmat);
             dir_seg(rec, nrec, h[3], nat_cmoff);
-            if (kh1_pipes_nat_whole == 2) { /* (host check: the walk's length against the header's) */
+            if (kh1_pipes_nat_whole == 2 && !unread) { /* (host check: the walk's length against the header's) */
                 u32 q = 0;
                 for (r = 0; r < nrec; r++) q += KH1_NAT_REC_QW(rec + q * 4);
                 if (q != h[3]) kh1_pipes_nat_wholebad++;
@@ -3573,6 +3624,7 @@ static void r_nat_dir(const u32 *a, const u32 *d, u32 nqw) {
             nat_copen = 0;
             r_nat_dir_end(a);
         }
+        sr_h = 0; /* (natshort: its op was drawn just above) */
         if (kh1_pipes_nat_inplace && nat_copen) { /* the open op reads it: freed once it is drawn */
             dir_hold = d[2];
             dir_held = 1;

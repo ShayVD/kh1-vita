@@ -323,6 +323,8 @@ extern int kh1_cmd_natvbbulk; /* 2026-11-03: 1 (the default) vb_join reads natvb
 /* 2026-12-03 (natra-4, cmdbuf.c natjcrid): a map form payload's run id (0 none) and last sequence number, set by
  * pipes.c around kh1_cmd_native_jc; config natjcrid= (1 the default, 0 off, 2 the check mode) and its counts */
 extern int kh1_cmd_natjcrid;
+int kh1_cmd_jc_rid_ok(u32 rid, u32 n, u32 last); /* (natshort, 0.4.38: the next map payload taken by its id) */
+extern const u32 *(*kh1_cmd_jc_recs)(void);       /* (natshort: that payload's records rebuilt, for the plain way) */
 extern u32 kh1_cmd_jc_rid, kh1_cmd_jc_rid_last, kh1_cmd_jcrid_n[4];
 extern int kh1_cmd_natjcown; /* (natra-5, cmdbuf.c: a natjc chunk's first run a draw of its own) */
 extern u32 kh1_cmd_jcown_n[3];

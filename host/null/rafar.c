@@ -30,6 +30,16 @@ static void rafar_report(void) {
         extern u32 kh1_dma_ovs[5][4];
         printf("kh1-host: rafar=%d: far mesh shape sends %u, %u ms (VU1 %u ms)\n", kh1_rafar, kh1_dma_ovs[0][0],
                kh1_dma_ovs[0][1] / 1000, kh1_dma_ovs[0][2] / 1000);
+        { /* 2026-12-18 (ovparts, 0.4.40): the other VIF1 sends' time by part, ms */
+            extern u32 kh1_dma_ovp[5][6];
+            static const char *const on[4] = { "far mesh", "program alone", "set-up only", "END block" };
+            int i;
+            for (i = 0; i < 4; i++)
+                printf("kh1-host: ovparts %s: %u sends; ms entry %u, recognising %u, tags and set-up read %u, state and "
+                       "hand-on %u, natfar's draw %u, after %u\n", on[i], kh1_dma_ovs[i][0], kh1_dma_ovp[i][0] / 1000,
+                       kh1_dma_ovp[i][1] / 1000, kh1_dma_ovp[i][2] / 1000, kh1_dma_ovp[i][3] / 1000,
+                       kh1_dma_ovp[i][4] / 1000, kh1_dma_ovp[i][5] / 1000);
+        }
         printf("kh1-host: rafar: natfar's IMAGE pieces on the GS worker %u (%u KiB), %u bound to their source, %u ms\n",
                kh1_rafar_w[0], kh1_rafar_w[1] >> 6, kh1_rafar_w[2], kh1_rafar_w[3] / 1000);
     }

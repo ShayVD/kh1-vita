@@ -321,6 +321,83 @@ static void p3_test(void) {
     grid_rdy = -1;
 }
 
+/* rap3fast: natmap.c's integer look-back against the float sorter on random lists (natmap.c p3_order_cmp, rap3fast=2) */
+static u32 rs = 0x2545f491u;
+static u32 rnd(void) {
+    rs ^= rs << 13;
+    rs ^= rs >> 17;
+    rs ^= rs << 5;
+    return rs;
+}
+static void rap3fast_test(void) {
+    static u16 group[P2_HOLD];
+    static f32 boxes[P2_HOLD][6];
+    static u32 dummy;
+    u32 it, i, nat = 0, moved = 0, nobox = 0, longrun = 0;
+    grid_rdy = 2;
+    sh_sgroup = group;
+    sh_sbox = boxes;
+    kh1_natmap_p3fast = 2;
+    kh1_natmap_p3sort = 1;
+    for (it = 0; it < 20000; it++) {
+        u32 ng = 1 + rnd() % (it & 1 ? 4 : 120), span = 20 + rnd() % 400, mode = rnd() % 3;
+        u32 m0 = kh1_natmap_p3_moved, n0 = kh1_natmap_p3_nobox, nr;
+        memset(grid_m, 0, sizeof grid_m);
+        for (i = 0; i < 4; i++) grid_m[i][i] = 1;
+        if (mode == 1) grid_m[2][3] = 0.01f; /* (w = z / 100 + 1: some boxes behind the eye) */
+        if (mode == 2) grid_m[0][0] = 0.5f, grid_m[3][0] = 0.25f;
+        p2_n = 1 + rnd() % (it % 10 ? 400 : 3000);
+        for (i = 0; i < p2_n; i++) {
+            /* (negative screen positions too: p3_key's order for negative floats) */
+            f32 x = (f32)((s32)(rnd() % span) - (s32)(span / 2)), y = (f32)((s32)(rnd() % span) - (s32)(span / 3));
+            f32 z = (f32)((s32)(rnd() % 300u) - 150);
+            p2_s[i] = i;
+            group[i] = (u16)(rnd() % ng);
+            boxes[i][0] = x, boxes[i][1] = y, boxes[i][2] = z;
+            boxes[i][3] = x + (f32)(rnd() % 12), boxes[i][4] = y + (f32)(rnd() % 12), boxes[i][5] = z + (f32)(rnd() % 8);
+            p2_data[i] = rnd() % 97 ? 0 : &dummy;
+        }
+        nr = p3_order_ref(0);
+        if (nr > P3_BACK) longrun++;
+        moved += kh1_natmap_p3_moved - m0;
+        nobox += kh1_natmap_p3_nobox - n0;
+        nat++;
+    }
+    CHECK(p3_stat.fchecks >= nat && !p3_stat.fbad, "integer sorter: %u lists compared, %u differed", p3_stat.fchecks,
+          p3_stat.fbad);
+    CHECK(moved > 10000 && nobox > 1000 && longrun > 1000, "integer sorter coverage: %u moved, %u no bound, %u lists over "
+          "%u runs", moved, nobox, longrun, P3_BACK);
+    kh1_natmap_p3sort = 2; /* (the pair audit: the same pairs and overlaps on the integers) */
+    for (it = 0; it < 300; it++) {
+        u32 c0, b0, c1, b1, o1[64], nr0, nr1;
+        p2_n = 2 + rnd() % 60;
+        for (i = 0; i < p2_n; i++) {
+            f32 x = (f32)(rnd() % 80), y = (f32)(rnd() % 80);
+            p2_s[i] = i;
+            group[i] = (u16)(rnd() % 3);
+            boxes[i][0] = x, boxes[i][1] = y, boxes[i][2] = 0, boxes[i][3] = x + 6, boxes[i][4] = y + 6, boxes[i][5] = 1;
+            p2_data[i] = rnd() % 13 ? 0 : &dummy;
+        }
+        c0 = kh1_natmap_p3_checked, b0 = kh1_natmap_p3_bad;
+        kh1_natmap_p3fast = 1;
+        nr1 = p3_order_ref(0);
+        memcpy(o1, p2_order, p2_n * 4);
+        c1 = kh1_natmap_p3_checked - c0, b1 = kh1_natmap_p3_bad - b0;
+        c0 = kh1_natmap_p3_checked, b0 = kh1_natmap_p3_bad;
+        kh1_natmap_p3fast = 0;
+        nr0 = p3_order_ref(0);
+        CHECK(nr0 == nr1 && !memcmp(o1, p2_order, p2_n * 4) && c1 == kh1_natmap_p3_checked - c0 &&
+              b1 == kh1_natmap_p3_bad - b0, "pair audit on the integers (list %u)", it);
+    }
+    for (i = 0; i < P2_HOLD; i++) p2_data[i] = 0;
+    kh1_natmap_p3sort = 1;
+    kh1_natmap_p3fast = 1;
+    p2_n = 0;
+    grid_rdy = -1;
+    printf("natmap_room_test: rap3fast: %u lists sorted both ways, %u moved, %u with no bound, %u lists over %u runs\n",
+           nat, moved, nobox, longrun, P3_BACK);
+}
+
 int main(int argc, char **argv) {
     static const f32 scales[2][4] = { { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.75f, 1.25f, 2.0f, 0.5f } };
     int a, s;
@@ -329,6 +406,7 @@ int main(int argc, char **argv) {
         for (a = 1; a < argc; a++) map_file(argv[a]);
     }
     p3_test();
+    rap3fast_test();
     printf("natmap_room_test: %d map files x 2 colour scales: %llu batches, %llu vertices and %llu triangles compared with "
            "the payloads, %llu batches the builders gave back (%llu the 0x11 sphere map, %llu too many vertices)\n", argc - 1,
            (unsigned long long)nbat, (unsigned long long)nverts, (unsigned long long)ntri, (unsigned long long)nskip,

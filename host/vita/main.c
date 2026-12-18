@@ -1451,18 +1451,18 @@ static int watchdog(SceSize args, void *argp) {
                                         memcpy(q0, q, sizeof q0);
                                     }
                                     { /* 2026-11-20 (natmap.c kh1_natmap_ph): the map chains' phases this window */
-                                        extern u32 kh1_natmap_ph[18];
-                                        static u32 ph0[18];
-                                        u32 *q = kh1_natmap_ph, d[18], j;
-                                        for (j = 0; j < 18; j++) d[j] = q[j] - ph0[j], ph0[j] = q[j];
+                                        extern u32 kh1_natmap_ph[20];
+                                        static u32 ph0[20];
+                                        u32 *q = kh1_natmap_ph, d[20], j;
+                                        for (j = 0; j < 20; j++) d[j] = q[j] - ph0[j], ph0[j] = q[j];
                                         vlog("kh1-vita: natmap phases (ms): P0 cells' lookups and tests %u, grouping %u, hand-over "
                                              "%u (DIRECTs ~%u, payloads ~%u); P2 / P3 cells (1 in 4 timed, %u cells, %u by batch): "
                                              "state and key %u, lookup and check %u, bounds %u, hand-over %u (DIRECTs ~%u, payloads "
                                              "~%u)\n", d[0] / 1000, d[1] / 1000, d[2] / 1000, d[9] / 1000, d[10] / 1000, d[7], d[8],
                                              d[3] / 1000, d[4] / 1000, d[5] / 1000, d[6] / 1000, d[11] / 1000, d[12] / 1000);
-                                        vlog("kh1-vita: natmap payloads' parts (ms, sampled): PATH1 marks %u, pool room %u, written %u, "
-                                             "handed over %u; P0 chains' state read (map_ready) %u\n", d[13] / 1000, d[14] / 1000,
-                                             d[15] / 1000, d[16] / 1000, d[17] / 1000);
+                                        vlog("kh1-vita: natmap payloads' parts (ms, sampled): PATH1 marks %u, pool room %u, stubs "
+                                             "copied %u, rows %u, handed over %u; P0 chains' state read (map_ready) %u\n",
+                                             d[13] / 1000, d[14] / 1000, d[18] / 1000, d[15] / 1000, d[16] / 1000, d[17] / 1000);
                                         {
                                             extern int kh1_natmap_memo;
                                             extern u32 kh1_natmap_memo_n[3];
@@ -3806,6 +3806,25 @@ static int watchdog(SceSize args, void *argp) {
                 }
                 memcpy(o0, kh1_dma_ovs, sizeof o0);
                 vlog("%s\n", line);
+                { /* 2026-12-18 (ovparts, 0.4.40; dmawalk.c kh1_dma_ovp): the same sends' time by part */
+                    extern u32 kh1_dma_ovp[5][6];
+                    static u32 p0[5][6];
+                    int k;
+                    len = snprintf(line, sizeof line, "kh1-vita: other VIF1 sends' parts (ms: entry / recognising / tags and "
+                                                      "set-up read / state and hand-on / natfar's draw / after):");
+                    for (i = 0; i < 4; i++) {
+                        len += snprintf(line + len, sizeof line - len, " %s", on[i]);
+                        for (k = 0; k < 6; k++) {
+                            len += snprintf(line + len, sizeof line - len, "%s%u", k ? " / " : " ",
+                                            (kh1_dma_ovp[i][k] - p0[i][k]) / 1000);
+                            if (len >= (int)sizeof line) len = (int)sizeof line - 1;
+                        }
+                        len += snprintf(line + len, sizeof line - len, ";");
+                        if (len >= (int)sizeof line) len = (int)sizeof line - 1;
+                    }
+                    memcpy(p0, kh1_dma_ovp, sizeof p0);
+                    vlog("%s\n", line);
+                }
                 { /* 2026-11-18 (natfar, natmap.h) */
                     static KH1NatFarStats f0;
                     KH1NatFarStats f = kh1_natfar_stats;

@@ -10,6 +10,7 @@ void *memset(void *, int, __SIZE_TYPE__);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
 int memcmp(const void *, const void *, __SIZE_TYPE__);
 void *malloc(__SIZE_TYPE__);
+void free(void *);
 void *calloc(__SIZE_TYPE__, __SIZE_TYPE__);
 #include "platform/vu1.h" /* (kh1_vu1_clock) */
 
@@ -383,9 +384,14 @@ extern int kh1_cmd_natjcrid __attribute__((weak));
 #define RID_SLOTS 16384u
 #define RID_ARENA (1u << 18)
 static struct { u32 h, at, n, id; } *rid_tab;
+/* (natshort, 0.4.38) by id: the run's place in rid_ids and its length, written before the id is given out (so before
+ * any payload names it), and nat_sum's summary of its payload with rid_gen + 1 when kept (vu1.c map_sum_keep) */
+static struct { u32 at, n, sum[4], sgen; } *rid_by;
 static u32 *rid_ids, rid_used, rid_next, rid_epoch = 1;
 u32 kh1_natmap_rid_n[3]; /* runs given an id: seen before, new; none (table full) */
+static u32 rid_gen; /* (natp0fast: rid_reset's count, 32 bits, for the memo's kept ids) */
 static void rid_reset(void) {
+    rid_gen++;
     rid_epoch = (rid_epoch + 1) & 0xFFFF;
     if (!rid_epoch) rid_epoch = 1;
     rid_used = rid_next = 0;
@@ -398,8 +404,18 @@ static u32 nm_rid(const u32 (*const *sp)[4], u32 n) {
     if (!rid_tab) {
         rid_tab = malloc(RID_SLOTS * sizeof *rid_tab);
         rid_ids = (u32 *)malloc(RID_ARENA * 4);
-        if (!rid_tab || !rid_ids) return 0;
+        rid_by = malloc((RID_SLOTS + 1) * sizeof *rid_by);
+        if (!rid_tab || !rid_ids || !rid_by) {
+            free(rid_tab);
+            free(rid_ids);
+            free(rid_by);
+            rid_tab = 0;
+            rid_ids = 0;
+            rid_by = 0;
+            return 0;
+        }
         memset(rid_tab, 0, RID_SLOTS * sizeof *rid_tab);
+        memset(rid_by, 0, (RID_SLOTS + 1) * sizeof *rid_by);
     }
     for (i = 0; i < n; i++) {
         ix[i] = (u32)((const u32(*)[2][4])(const void *)sp[i] - sh_stub);
@@ -409,12 +425,15 @@ static u32 nm_rid(const u32 (*const *sp)[4], u32 n) {
     for (k = 0; k < 8; k++) {
         u32 s2 = (h + k) & (RID_SLOTS - 1);
         if (!rid_tab[s2].id) {
-            if (rid_next >= 0xFFFFu || rid_used + n > RID_ARENA) break;
+            if (rid_next >= RID_SLOTS || rid_used + n > RID_ARENA) break; /* (natshort: an id is a slot, rid_by's index) */
             rid_tab[s2].h = h;
             rid_tab[s2].n = n;
             rid_tab[s2].at = rid_used;
             rid_tab[s2].id = ++rid_next;
             memcpy(rid_ids + rid_used, ix, n * 4);
+            rid_by[rid_next].at = rid_used;
+            rid_by[rid_next].n = n;
+            rid_by[rid_next].sgen = 0;
             rid_used += n;
             kh1_natmap_rid_n[1]++;
             return rid_tab[s2].id | rid_epoch << 16;
@@ -426,6 +445,44 @@ static u32 nm_rid(const u32 (*const *sp)[4], u32 n) {
     }
     kh1_natmap_rid_n[2]++;
     return 0;
+}
+/* natshort (vu1.c map_short / map_sum_keep, pipes.c sr_fix): run rid's entry by id, 0 when it is not this table's */
+static int rid_of(u32 rid, u32 n) {
+    u32 id = rid & 0xFFFFu;
+    if (!rid_by || !id || id > rid_next || id > RID_SLOTS || rid >> 16 != rid_epoch || rid_by[id].n != n ||
+        rid_by[id].at + n > RID_ARENA)
+        return 0;
+    return (int)id;
+}
+int kh1_natmap_rid_sum(u32 rid, u32 prog, u32 n, u32 *s) {
+    int id = rid_of(rid, n);
+    if (!id || rid_by[id].sgen != rid_gen + 1 || rid_by[id].sum[3] != (n | prog << 24)) return 0;
+    memcpy(s, rid_by[id].sum, 16);
+    return 1;
+}
+void kh1_natmap_rid_sum_put(u32 rid, u32 prog, u32 n, const u32 *s) {
+    int id = rid_of(rid, n);
+    if (!id || s[3] != (n | prog << 24)) return;
+    memcpy(rid_by[id].sum, s, 16);
+    rid_by[id].sgen = rid_gen + 1;
+}
+/* the GPU thread's: run rid's n records as vu1.c's map payloads write them (each stub, its word 7 the sequence number,
+ * the last one last), 1 when rebuilt.  The run's ids and stubs are only appended between two gpu_reset, and a room is
+ * laid out again only once the GPU has passed the last payload drawn from it (nm_behind), so this payload's are there */
+int kh1_natmap_rid_recs(u32 rid, u32 n, u32 last, u32 (*out)[4]) {
+    int id = rid_of(rid, n);
+    u32 i, at, seq = last;
+    if (!id || !sh_stub) return 0;
+    at = rid_by[id].at;
+    if (!out) return 1; /* (only asked whether it can be rebuilt) */
+    for (i = n; i--;) {
+        u32 ix = rid_ids[at + i];
+        if (ix >= SH_STUBS) return 0;
+        memcpy(out[2 * i], sh_stub[ix], 32);
+        out[2 * i + 1][3] = seq;
+        if (!--seq) seq--; /* (as vu1.c's numbers skip 0) */
+    }
+    return 1;
 }
 /* 2026-12-07 (natra-9, platform/atfree.h; cmdbuf.c atfree): each batch's vertex alpha range, by where its vertices lie
  * in the reserve.  gpu_cell / nf_gpu note a batch as they copy its vertices; a draw's vertices are its batch's (the
@@ -638,10 +695,26 @@ static int nm_stale(u32 gen) { return gen != sh_gen || nm_rooms() != sh_rooms; }
  * data while no room changes and nothing is read from the disc, so a found cell's is taken again for NM_QUIET frames
  * after either, and one frame in eight otherwise (the cells in turn).  A cell whose words moved is left to the walk */
 #define NM_QUIET 60u
+/* natp0fast (config natp0fast=1, the default; 0 off; 2 the check mode; host KH1_HOST_NATP0FAST; docs/native-renderer-a.md
+ * "P0's chain without the cache misses"): the same results with the misses overlapped.  nm_hash reads one qword in eight
+ * of a cell (a P0 cell is ~470 qwords at the island: ~60 lines, each a miss on the Vita) and asks for the lines 8 reads
+ * ahead first; P0's hand-over asks for its stubs' lines before vu1.c copies them; a P0 chain taken from natmapmemo keeps
+ * each payload's run id (nm_rid's hash, probes and compare) while the id table is the one that gave it (rid_gen).  The
+ * check mode works the ids out as before and compares them with the kept ones.  Counted (kh1_natmap_p0n): [0] payloads'
+ * ids kept, [1] taken from the memo, [2] compared, [3] differing, [4] qwords hashed (nm_cell_same, P0 and P3) */
+int kh1_natmap_p0fast = 1;
+u32 kh1_natmap_p0n[5];
+#define NM_PF(a) __builtin_prefetch((const void *)(a))
 static u32 nm_hash(const u32 *d, u32 qwc) {
     u32 h0 = 0x811C9DC5u ^ qwc, h1 = 0x6A09E667u, i;
+    const int pf = kh1_natmap_p0fast != 0;
+    if (pf) {
+        for (i = 0; i < qwc && i < 64; i += 8) NM_PF(d + i * 4);
+        if (qwc) NM_PF(d + (qwc - 1) * 4);
+    }
     for (i = 0; i < qwc; i += 8) {
         const u32 *q = d + i * 4;
+        if (pf && i + 64 < qwc) NM_PF(q + 64 * 4);
         h0 = (h0 ^ q[0]) * 0x01000193u;
         h1 = (h1 ^ q[1]) * 0x9E3779B1u;
         h0 = (h0 ^ q[2]) * 0x85EBCA6Bu;
@@ -672,6 +745,7 @@ static int nm_cell_same(u32 h) {
     kh1_natmap_chk[0]++;
     if (nm_q_quiet && (nm_q_fr + h) % 8u) return 1;
     kh1_natmap_chk[1]++;
+    kh1_natmap_p0n[4] += sh_tab[h].qwc;
     if (sh_tab[h].hash == nm_hash(sh_tab[h].data, sh_tab[h].qwc)) return 1;
     sh_tab[h].state = 2; /* (the walk's from now on; the next room reset forgets it) */
     nm_epoch++;
@@ -887,8 +961,12 @@ static u32 dir_of(const u32 *q, u32 n) {
  * [0] the cells' lookups and tests, [1] the grouping by DIRECT, [2] the hand-over (DIRECTs, PATH1 marks, payloads).  P2 /
  * P3 cells (1 in 4 timed, x4): [3] the VU's state read and the key, [4] the cell's lookup and its words' check, [5] its
  * bounds' tests, [6] the hand-over and the rest; [7] the cells timed (x4), [8] of them tested batch by batch */
-u32 kh1_natmap_ph[18]; /* ([17] P0: the chain's state read, kh1_vu1_map_ready, of [0]) */ /* ([13] PATH1 marks, [14] the pool room, [15] the payload written, [16] its hand-over: vu1.c, sampled) */ /* ([9] / [10] P0's DIRECTs / payloads, [11] / [12] P2 / P3's: 1 call in 8 timed, x8) */
+u32 kh1_natmap_ph[20]; /* ([18] the payload's stubs copied: vu1.c, sampled; 0.4.37) */ /* ([17] P0: the chain's state read, kh1_vu1_map_ready, of [0]) */ /* ([13] PATH1 marks, [14] the pool room, [15] the payload written, [16] its hand-over: vu1.c, sampled) */ /* ([9] / [10] P0's DIRECTs / payloads, [11] / [12] P2 / P3's: 1 call in 8 timed, x8) */
 static u32 ph_smp;
+/* (0.4.37) the payloads' parts sampled by their own count: sharing ph_smp with ph_direct, one call each a group and a
+ * payload, kept each kind on one parity, so a payload was timed 1 in 4 (counted x8, twice its time) and the DIRECTs
+ * never */
+static u32 pay_smp;
 extern int kh1_vu1_map_tm __attribute__((weak)); /* (vu1.c: this payload's parts timed into kh1_natmap_ph[14 .. 16]) */
 extern int kh1_vu1_nd0_near __attribute__((weak)); /* (vu1_draw.h natp0near; weak: natmap_test links no vu1.c) */
 #define MAP_TM(v) do { if (&kh1_vu1_map_tm) kh1_vu1_map_tm = (v); } while (0)
@@ -918,6 +996,8 @@ u32 kh1_natmap_memo_n[3]; /* chains from the memo, memos made, chains that diffe
 typedef struct {
     u32 head, ntags, epoch, ncell, sck, near, n, tail_g, tail_stub, last_h, ncells, cells, wcells, scsign;
     u32 *w0, *w1, *ord, *hs;
+    u32 *rid, nrid, rid_gen, rid_max; /* (natp0fast: the payloads' run ids, kept while rid_gen and max are these) */
+    int rid_ok;
     u8 *id, *handled;
 } NmMemo;
 static NmMemo nm_mm[MM_SLOTS];
@@ -936,6 +1016,33 @@ static int mm_same(const NmMemo *m, const u32 (*tags)[2], u32 ntags) {
     }
     return 1;
 }
+/* natp0fast: payload p's run id, from the memo when its ids were worked out under this table (rid_gen) and split (max) */
+static u32 p0_rid(NmMemo *mh, u32 p, const u32 (*const *sp)[4], u32 n, u32 max) {
+    u32 r;
+    if (!mh || !kh1_natmap_p0fast || !&kh1_cmd_natjcrid || !kh1_cmd_natjcrid) return nm_rid(sp, n);
+    if (!mh->rid) {
+        mh->rid = (u32 *)malloc(SH_STUBS * 4);
+        if (!mh->rid) return nm_rid(sp, n);
+    }
+    if (mh->rid_ok && mh->rid_gen == rid_gen && mh->rid_max == max && p < mh->nrid) {
+        u32 w;
+        r = mh->rid[p];
+        if (kh1_natmap_p0fast != 2) {
+            kh1_natmap_p0n[1]++;
+            if (r) kh1_natmap_rid_n[0]++; /* (as nm_rid counts a run seen before, or none) */
+            else if (n && n <= 1024) kh1_natmap_rid_n[2]++;
+            return r;
+        }
+        w = nm_rid(sp, n); /* (check mode: worked out as before and compared) */
+        kh1_natmap_p0n[2]++;
+        kh1_natmap_p0n[3] += r != w;
+        return w;
+    }
+    mh->rid_ok = 0;
+    r = nm_rid(sp, n);
+    if (p < SH_STUBS) mh->rid[p] = r;
+    return r;
+}
 static u32 *dr_list, *dr_order, dr_cnt[DIR_MAX + 1];
 static const u32 (**dr_sp)[4];
 static u32 *dr_tw;
@@ -946,7 +1053,8 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
     const f32 *bsc;
     int sck = 0;
     u32 f, i, n = 0, last_ref = 0, k, g, t0, t0p = 0, max = kh1_natmap_sc ? kh1_vu1_map23_max() : kh1_vu1_map_max(),
-        tail_g = ~0u, tail_stub = ~0u, last_h = 0, c0[5] = { 0, 0, 0, 0, 0 };
+        tail_g = ~0u, tail_stub = ~0u, last_h = 0, c0[5] = { 0, 0, 0, 0, 0 }, np = 0;
+    NmMemo *mh = 0; /* (natp0fast: the memo this chain's order is, for its payloads' ids) */
     tail->last_native = 0;
     if (!sh_init()) return 0;
     if (!dr_list) {
@@ -1002,6 +1110,7 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
             for (j = 0; j < m->ncells && ok; j++)
                 if (!nm_cell_same(m->hs[j])) ok = 0; /* (a cell's words moved: nm_epoch moved, the long way) */
             if (ok && nm_epoch == e0) {
+                mh = m;
                 memcpy(handled, m->handled, ntags);
                 n = m->n;
                 memcpy(dr_order, m->ord, n * sizeof *dr_order);
@@ -1148,6 +1257,8 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
             u32 j, nc = 0;
             m->head = tags[0][0];
             m->ntags = ntags;
+            m->rid_ok = 0;
+            mh = m;
             m->epoch = nm_epoch;
             m->ncell = sh_ncell;
             m->sck = (u32)sck;
@@ -1204,14 +1315,15 @@ hand:
             for (j = 0; j < m; j++) {
                 dr_sp[j] = (const u32(*)[4])sh_stub[dr_order[k + j]];
                 dr_tw[j] = sh_stw[dr_order[k + j]];
+                if (kh1_natmap_p0fast) NM_PF(dr_sp[j]); /* (natp0fast: vu1.c copies the stub next) */
             }
             {
-                const int tm = kh1_vu1_clock && !(++ph_smp & 7);
+                const int tm = kh1_vu1_clock && !(++pay_smp & 7);
                 u32 t1 = tm ? sh_clock() : 0;
                 path1(ctx, m);
                 if (tm) kh1_natmap_ph[13] += (sh_clock() - t1) * 8;
                 MAP_TM(tm);
-                kh1_vu1_map_rid = nm_rid(dr_sp, m);
+                kh1_vu1_map_rid = p0_rid(mh, np++, dr_sp, m, max);
                 sh_last_seq = kh1_vu1_map_draw(dr_sp, dr_tw, m, f);
                 kh1_vu1_map_rid = 0;
                 MAP_TM(0);
@@ -1219,6 +1331,13 @@ hand:
             }
             st->ops++;
         }
+    }
+    if (mh && kh1_natmap_p0fast && mh->rid && &kh1_cmd_natjcrid && kh1_cmd_natjcrid) { /* (natp0fast: the ids kept) */
+        if (!mh->rid_ok) kh1_natmap_p0n[0] += np;
+        mh->nrid = np;
+        mh->rid_gen = rid_gen;
+        mh->rid_max = max;
+        mh->rid_ok = 1;
     }
     if (tail_stub != ~0u) {
         tail->last_native = 1;
@@ -1287,13 +1406,17 @@ u32 kh1_natmap_p3_flush, kh1_natmap_p3_batches, kh1_natmap_p3_runs, kh1_natmap_p
 #pragma weak kh1_vu1_map23_rect /* (vu1.c's; natmap_test has none: the game's order) */
 int kh1_vu1_map23_rect(const f32 *box, f32 *r);
 #define P3_BACK 64u /* runs a batch looks back over for its DIRECT's */
-static f32 p3_r[P2_HOLD][4], p3_rr[P2_HOLD][4]; /* each held batch's rectangle; each run's (their union) */
+/* each held batch's rectangle; each run's (their union).  rap3fast=1 keeps them as ordered integers in the same
+ * storage (p3_key): no second 256 KiB */
+static union { f32 f[P2_HOLD][4]; s32 k[P2_HOLD][4]; } p3_rs, p3_rrs;
+#define p3_r p3_rs.f
+#define p3_rr p3_rrs.f
 static u8 p3_inf[P2_HOLD], p3_rinf[P2_HOLD];    /* no bound */
 static u32 p3_rg[P2_HOLD], p3_ri[P2_HOLD], p3_rn[P2_HOLD];
 /* A1. Only the permutation survives a flush. The input IDs address the current
  * room, never a saved payload. Keep a full proof even if a slot is edited in place. */
 #pragma weak kh1_vu1_map23_projection
-int kh1_natmap_p3memo = 1, kh1_natmap_p3prof;
+int kh1_natmap_p3memo = 1, kh1_natmap_p3prof, kh1_natmap_p3fast = 1;
 #define P3_KEEP 2048u
 static struct {
     f32 matrix[4][4];
@@ -1306,7 +1429,7 @@ static void p3_forget(void) { p3_prev.ready = p3_prev.n = 0; }
 
 static struct {
     u32 hits, saved, checks, bad, camera, size, list, cut, skip, fills;
-    u32 rect, scan, scatter, order, hand, direct, first, later, later_hits, same, prefix;
+    u32 rect, scan, scatter, order, hand, direct, first, later, later_hits, same, prefix, fchecks, fbad;
 } p3_stat;
 
 /* The Vita watchdog reads deltas without resetting the game thread's counters.
@@ -1318,12 +1441,12 @@ void kh1_natmap_p3_summary(char *line, u32 bytes) {
 #define P3_DELTA(k) (now.k - prev.k)
     snprintf(line, bytes, "rap3memo=%d hits=%u saved_batches=%u checked=%u bad=%u fills=%u camera=%u size=%u list=%u "
              "cut=%u skip=%u rap3prof=%d us(order=%u rect=%u scan=%u scatter=%u hand=%u direct=%u) "
-             "first=%u later=%u later_hits=%u same_size=%u prefix_sum=%u",
+             "first=%u later=%u later_hits=%u same_size=%u prefix_sum=%u rap3fast=%d fast_checked=%u fast_bad=%u",
              kh1_natmap_p3memo, P3_DELTA(hits), P3_DELTA(saved), P3_DELTA(checks), P3_DELTA(bad),
              P3_DELTA(fills), P3_DELTA(camera), P3_DELTA(size), P3_DELTA(list), P3_DELTA(cut), P3_DELTA(skip),
              kh1_natmap_p3prof, P3_DELTA(order), P3_DELTA(rect), P3_DELTA(scan), P3_DELTA(scatter),
              P3_DELTA(hand), P3_DELTA(direct), P3_DELTA(first), P3_DELTA(later), P3_DELTA(later_hits),
-             P3_DELTA(same), P3_DELTA(prefix));
+             P3_DELTA(same), P3_DELTA(prefix), kh1_natmap_p3fast, P3_DELTA(fchecks), P3_DELTA(fbad));
 #undef P3_DELTA
     prev = now;
 }
@@ -1339,6 +1462,7 @@ static int p3_on(void) {
         int atexit(void (*)(void));
         done = 1;
         if (getenv("KH1_HOST_NATP3SORT")) kh1_natmap_p3sort = atoi(getenv("KH1_HOST_NATP3SORT"));
+        if (getenv("KH1_HOST_RAP3FAST")) kh1_natmap_p3fast = atoi(getenv("KH1_HOST_RAP3FAST"));
         if (kh1_vu1_map23_rect) atexit(p3_report);
     }
 #endif
@@ -1352,6 +1476,25 @@ static void p3_report(void) {
     if (!kh1_natmap_p3_flush) return;
     kh1_natmap_p3_summary(line, sizeof line);
     printf("kh1-host: %s\n", line);
+    printf("kh1-host: natp3list=%d: %u P2 / P3 lists, %u cells on their list's checks; check mode %u compared, %u differ\n",
+           kh1_natmap_p3list, kh1_natmap_l23[0], kh1_natmap_l23[1], kh1_natmap_l23[2], kh1_natmap_l23[3]);
+    printf("kh1-host: natp0fast=%d: P0 payloads' run ids kept %u, taken from the memo %u; check mode %u compared, %u "
+           "differ; cells' qwords hashed %u\n", kh1_natmap_p0fast, kh1_natmap_p0n[0], kh1_natmap_p0n[1], kh1_natmap_p0n[2],
+           kh1_natmap_p0n[3], kh1_natmap_p0n[4]);
+    { /* (0.4.38: vu1.c / pipes.c, absent from the unit tests) */
+        extern int kh1_vu1_rowsonce __attribute__((weak)), kh1_vu1_short __attribute__((weak));
+        extern u32 kh1_vu1_rows_n[] __attribute__((weak)), kh1_vu1_short_n[] __attribute__((weak)),
+            kh1_pipes_short_n[] __attribute__((weak));
+        if (&kh1_vu1_rowsonce && kh1_vu1_rows_n)
+            printf("kh1-host: rowsonce=%d: map payloads' rows by reference unbuilt %u, built %u; check mode %u compared, %u "
+                   "differ\n", kh1_vu1_rowsonce, kh1_vu1_rows_n[0], kh1_vu1_rows_n[1], kh1_vu1_rows_n[2], kh1_vu1_rows_n[3]);
+        if (&kh1_vu1_short && kh1_vu1_short_n && kh1_pipes_short_n)
+            printf("kh1-host: natshort=%d: map payloads without their stubs %u, with an id but with them %u, summaries kept "
+                   "%u; check mode %u compared, %u differ; GPU thread: by the id %u, rebuilt %u, records compared %u, %u "
+                   "differ, not rebuilt %u\n", kh1_vu1_short, kh1_vu1_short_n[0], kh1_vu1_short_n[1], kh1_vu1_short_n[2],
+                   kh1_vu1_short_n[3], kh1_vu1_short_n[4], kh1_pipes_short_n[0], kh1_pipes_short_n[1],
+                   kh1_pipes_short_n[2], kh1_pipes_short_n[3], kh1_pipes_short_n[4]);
+    }
     printf("kh1-host: natp3sort=%d: %u P3 flushes, %u batches in %u runs (the game's order: %u DIRECTs), %u moved to an "
            "earlier run, %u with no bound, %u last DIRECTs sent again; check: %u pairs, %u overlapping\n",
            kh1_natmap_p3sort, kh1_natmap_p3_flush, kh1_natmap_p3_batches, kh1_natmap_p3_runs, kh1_natmap_p3_game,
@@ -1360,7 +1503,7 @@ static void p3_report(void) {
 #endif
 static int p3_over(const f32 *a, const f32 *b) { return !(a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1]); }
 /* P3's held batches into p2_order, as runs (above); the number of runs */
-static u32 p3_order_ref(int profile) {
+static u32 p3_order_slow(int profile) {
     u32 i, k, nr = 0, at, t = profile ? sh_clock() : 0;
     for (i = 0; i < p2_n; i++) {
         u32 s = p2_s[i];
@@ -1423,6 +1566,130 @@ static u32 p3_order_ref(int profile) {
     }
     kh1_natmap_p3_runs += nr;
     return nr;
+}
+/* rap3fast (config rap3fast=1, the default; 0 p3_order_slow alone; 2 both, compared, the reference's order sent; host
+ * KH1_HOST_RAP3FAST): the same runs and order as p3_order_slow.  After the 2-pixel margin each rectangle is kept as
+ * ordered integers (p3_key), so the look-back over up to 64 runs compares integers, not floats (on the A9 each float
+ * compare waits for the VFP to hand its flags over; console 0.4.34: the look-back 0.305 -> 0.25 us a batch).  A batch
+ * or run with no bound is kept as the whole plane, which overlaps every rectangle: the reference's barrier without its
+ * own test.  (A rectangle with 4 divisions instead of 16, exact through double cross products, cost the A9 the same
+ * as kh1_vu1_map23_rect and was dropped: docs/native-renderer-a.md) */
+#define P3_KMIN (-2147483647 - 1)
+#define P3_KMAX 2147483647
+#define P3_KOVER(a, b) (!((a)[2] < (b)[0] || (b)[2] < (a)[0] || (a)[3] < (b)[1] || (b)[3] < (a)[1]))
+/* a float's order as a signed integer (no NaN here: map23_rect refuses them); -0 is +0, as the float compare has it */
+static s32 p3_key(f32 f) {
+    u32 b;
+    memcpy(&b, &f, 4);
+    if (b == 0x80000000u) b = 0;
+    return (b & 0x80000000u) ? (s32)(b ^ 0x7fffffffu) : (s32)b;
+}
+static u32 p3_order_fast(int profile) {
+    s32(*rk)[4] = p3_rs.k, (*rrk)[4] = p3_rrs.k;
+    u32 i, k, nr = 0, at, t = profile ? sh_clock() : 0, nobox = 0, game = 0, moved = 0;
+    for (i = 0; i < p2_n; i++) {
+        f32 r[4];
+        p3_inf[i] = p2_data[i] || !kh1_vu1_map23_rect(sh_sbox[p2_s[i]], r);
+        if (p3_inf[i]) {
+            nobox++;
+            rk[i][0] = rk[i][1] = P3_KMIN;
+            rk[i][2] = rk[i][3] = P3_KMAX;
+        } else {
+            r[0] -= 2.0f;
+            r[1] -= 2.0f;
+            r[2] += 2.0f;
+            r[3] += 2.0f;
+            rk[i][0] = p3_key(r[0]);
+            rk[i][1] = p3_key(r[1]);
+            rk[i][2] = p3_key(r[2]);
+            rk[i][3] = p3_key(r[3]);
+        }
+    }
+    if (profile) { u32 now = sh_clock(); p3_stat.rect += now - t; t = now; }
+    for (i = 0; i < p2_n; i++) {
+        u32 g = sh_sgroup[p2_s[i]], j = ~0u;
+        const s32 *b = rk[i];
+        if (!i || g != sh_sgroup[p2_s[i - 1]]) game++;
+        if (p3_inf[i]) { /* (passes nothing: only the last run, if it is its DIRECT's) */
+            if (nr && p3_rg[nr - 1] == g) j = nr - 1;
+        } else {
+            u32 stop = nr > P3_BACK ? nr - P3_BACK : 0;
+            for (k = nr; k-- > stop;) {
+                if (p3_rg[k] == g) {
+                    j = k;
+                    break;
+                }
+                if (P3_KOVER(rrk[k], b)) break;
+            }
+        }
+        if (j == ~0u) {
+            j = nr++;
+            p3_rg[j] = g;
+            p3_rn[j] = 0;
+            p3_rinf[j] = p3_inf[i];
+            memcpy(rrk[j], b, sizeof rrk[j]);
+        } else {
+            if (j + 1 != nr) moved++;
+            if (p3_inf[i]) {
+                p3_rinf[j] = 1;
+                memcpy(rrk[j], b, sizeof rrk[j]);
+            } else if (!p3_rinf[j]) {
+                if (b[0] < rrk[j][0]) rrk[j][0] = b[0];
+                if (b[1] < rrk[j][1]) rrk[j][1] = b[1];
+                if (b[2] > rrk[j][2]) rrk[j][2] = b[2];
+                if (b[3] > rrk[j][3]) rrk[j][3] = b[3];
+            }
+        }
+        p3_ri[i] = j;
+        p3_rn[j]++;
+    }
+    if (profile) { u32 now = sh_clock(); p3_stat.scan += now - t; t = now; }
+    for (at = 0, k = 0; k < nr; k++) {
+        u32 c = p3_rn[k];
+        p3_rn[k] = at;
+        at += c;
+    }
+    for (i = 0; i < p2_n; i++) p2_order[p3_rn[p3_ri[i]]++] = i;
+    if (profile) p3_stat.scatter += sh_clock() - t;
+    if (kh1_natmap_p3sort == 2) { /* (p3_order_slow's pair check, on the integers) */
+        static u32 pos[P2_HOLD];
+        for (i = 0; i < p2_n; i++) pos[p2_order[i]] = i;
+        for (i = 0; i < p2_n; i++)
+            for (k = i + 1; k < p2_n; k++) {
+                if (pos[k] > pos[i]) continue;
+                kh1_natmap_p3_checked++;
+                if (p3_inf[i] || p3_inf[k] || P3_KOVER(rk[i], rk[k])) kh1_natmap_p3_bad++;
+            }
+    }
+    kh1_natmap_p3_nobox += nobox;
+    kh1_natmap_p3_game += game;
+    kh1_natmap_p3_moved += moved;
+    kh1_natmap_p3_runs += nr;
+    return nr;
+}
+/* rap3fast=2: both sorters on the same batches; the counters and the order handed on are the reference's */
+static u32 p3_order_cmp(int profile) {
+    static u32 *fo;
+    u32 nr_f, nr, nb = kh1_natmap_p3_nobox, ga = kh1_natmap_p3_game, mo = kh1_natmap_p3_moved, ru = kh1_natmap_p3_runs;
+    u32 ch = kh1_natmap_p3_checked, ba = kh1_natmap_p3_bad, dnb, dga, dmo;
+    if (!fo) fo = (u32 *)malloc(P2_HOLD * sizeof *fo);
+    if (!fo) return p3_order_slow(profile);
+    nr_f = p3_order_fast(0);
+    dnb = kh1_natmap_p3_nobox - nb, dga = kh1_natmap_p3_game - ga, dmo = kh1_natmap_p3_moved - mo;
+    kh1_natmap_p3_nobox = nb, kh1_natmap_p3_game = ga, kh1_natmap_p3_moved = mo, kh1_natmap_p3_runs = ru;
+    kh1_natmap_p3_checked = ch, kh1_natmap_p3_bad = ba;
+    memcpy(fo, p2_order, p2_n * sizeof *fo);
+    nr = p3_order_slow(profile);
+    p3_stat.fchecks++;
+    if (nr != nr_f || dnb != kh1_natmap_p3_nobox - nb || dga != kh1_natmap_p3_game - ga ||
+        dmo != kh1_natmap_p3_moved - mo || memcmp(fo, p2_order, p2_n * sizeof *fo))
+        p3_stat.fbad++;
+    return nr;
+}
+static u32 p3_order_ref(int profile) {
+    if (kh1_natmap_p3fast == 1) return p3_order_fast(profile);
+    if (kh1_natmap_p3fast == 2) return p3_order_cmp(profile);
+    return p3_order_slow(profile);
 }
 /* Called only for held P3. gpu_reset and nm_cell_same invalidate even on epoch
  * wrap. No approximation of the camera, and no assumptions about the order
@@ -1614,9 +1881,12 @@ static void m23_run_flush(void) {
     static const u32 (*sp[M23_RUN])[4];
     u32 j, k = kh1_vu1_grid_kind;
     if (!m23_n) return;
-    const int tm = kh1_vu1_clock && !(++ph_smp & 7);
+    const int tm = kh1_vu1_clock && !(++pay_smp & 7);
     u32 t1 = tm ? sh_clock() : 0;
-    for (j = 0; j < m23_n; j++) sp[j] = (const u32(*)[4])sh_stub[m23_run[j]];
+    for (j = 0; j < m23_n; j++) {
+        sp[j] = (const u32(*)[4])sh_stub[m23_run[j]];
+        if (kh1_natmap_p0fast) NM_PF(sp[j]); /* (natp0fast, 0.4.37: P2 / P3's stubs read ahead too) */
+    }
     kh1_vu1_grid_kind = (int)m23_kind;
     m23_path1(m23_ctx, m23_n);
     if (tm) kh1_natmap_ph[13] += (sh_clock() - t1) * 8;
@@ -1728,6 +1998,44 @@ static int bm_have;
 static void bm_reset(void) { memset(bm_gen, 0, sizeof bm_gen); }
 #pragma weak kh1_vu1_map23_tgen
 u32 kh1_vu1_map23_tgen(void);
+/* natp3list (config natp3list=1, the default; 0 off; 2 the check mode; host KH1_HOST_NATP3LIST; docs/native-renderer-a.md
+ * "The P2 / P3 list in one pass"): dmawalk.c nmc_send hands a chain's P2 / P3 cells to kh1_natmap23_cell one by one,
+ * and each call paid for the chain's checks again (room and generation, the VU's readiness and colour scale, the scale
+ * key) and read the clock twice (st->us) plus four times a sampled cell (the phases): at 0.7 us a read on the Vita
+ * (sceKernelGetProcessTimeWide), about 2 us a cell.  Between kh1_natmap23_list_begin and _end, the checks are made by
+ * the chain's first cell and by the first cell after any cell given back to the walk (a walked cell runs VU programs
+ * and may change what they read); the cells drawn natively in between change none of it (the room and the generation
+ * move on the game thread outside the draw, the VU's state only by walked words), so they take the first one's answer.
+ * The clock is read once a list (st->us: the list's whole time, walked cells included), and the P2 / P3 phases are
+ * sampled only with natmapph=1.  Check mode: every cell makes the checks and its answer is compared with the kept one
+ * (counted), the cell's own answer used.  Counted (kh1_natmap_l23): [0] lists, [1] cells on the list's checks, [2]
+ * compared, [3] differing */
+int kh1_natmap_p3list = 1, kh1_natmap_ph23;
+u32 kh1_natmap_l23[4];
+static int l23_on, l23_ok, l23_kind, l23_sck;
+static f32 l23_sc[4];
+static u32 l23_t0;
+void kh1_natmap23_list_begin(void) {
+#ifndef KH1_VITA
+    static int done;
+    if (!done) {
+        char *getenv(const char *);
+        int atoi(const char *);
+        done = 1;
+        if (getenv("KH1_HOST_NATP3LIST")) kh1_natmap_p3list = atoi(getenv("KH1_HOST_NATP3LIST"));
+        if (getenv("KH1_HOST_NATMAPPH")) kh1_natmap_ph23 = atoi(getenv("KH1_HOST_NATMAPPH"));
+    }
+#endif
+    l23_on = kh1_natmap_p3list == 1 || kh1_natmap_p3list == 2 ? kh1_natmap_p3list : 0;
+    l23_ok = 0;
+    if (!l23_on) return;
+    kh1_natmap_l23[0]++;
+    l23_t0 = sh_clock();
+}
+void kh1_natmap23_list_end(void) {
+    if (l23_on) kh1_natmap_stats.us += sh_clock() - l23_t0;
+    l23_on = l23_ok = 0;
+}
 int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, void *ctx,
                       void (*direct)(void *ctx, const u32 *q, u32 n), void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl,
                       u32 *nb, u32 *nd) {
@@ -1737,10 +2045,17 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     u32 h, t0, b, max = m23_max(), ndir = 0, ncut = 0, tp = 0;
     int hold;
     static u32 smp;
-    const int tm = kh1_vu1_clock && !(++smp & 3); /* (the phases, 1 cell in 4: kh1_natmap_ph) */
+    /* (the phases, 1 cell in 4: kh1_natmap_ph; in a list only with natmapph=1) */
+    const int tm = kh1_vu1_clock && (!l23_on || kh1_natmap_ph23) && !(++smp & 3);
     if (kh1_natmap < 3 || kind < 1 || kind > 2 || !sh_init()) return 0;
-    t0 = sh_clock();
-    tp = t0;
+    t0 = l23_on ? 0 : sh_clock();
+    tp = tm && l23_on ? sh_clock() : t0;
+    if (l23_ok && !first && kind == l23_kind && l23_on == 1) { /* (natp3list: the list's checks, made by a cell before) */
+        memcpy(sc, l23_sc, sizeof sc);
+        sck = l23_sck;
+        kh1_natmap_l23[1]++;
+        goto checked;
+    }
     if (first) { /* (the chain's first cell: the GS state before it is not this run's) */
         nm_quiet_take();
         kh1_natmap23_flush();
@@ -1768,6 +2083,19 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         memcpy(m23_key[kind], sc, sizeof sc);
         m23_key_set[kind] = 1;
     }
+    if (l23_on) {
+        if (l23_on == 2 && l23_ok && !first && kind == l23_kind) { /* (check mode: the kept answer against this one) */
+            kh1_natmap_l23[2]++;
+            kh1_natmap_l23[3] += sck != l23_sck || memcmp(sc, l23_sc, sizeof sc) != 0;
+        }
+        if (!kh1_natmap_sctest && !kh1_natmap_keydiag) { /* (the diagnostics run on every cell) */
+            memcpy(l23_sc, sc, sizeof sc);
+            l23_sck = sck;
+            l23_kind = kind;
+            l23_ok = 1;
+        }
+    }
+checked:
     st->c23[kind - 1]++;
     if (tm) {
         u32 t1 = sh_clock();
@@ -1888,7 +2216,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         st->room_i = sh_room.ni;
         st->room_m = sh_room.nm;
         st->room_cells = sh_ncell;
-        st->us += sh_clock() - t0;
+        if (!l23_on) st->us += sh_clock() - t0;
         if (tm) {
             kh1_natmap_ph[6] += (sh_clock() - tp) * 4;
             kh1_natmap_ph[7] += 4;
@@ -1926,7 +2254,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     st->room_i = sh_room.ni;
     st->room_m = sh_room.nm;
     st->room_cells = sh_ncell;
-    st->us += sh_clock() - t0;
+    if (!l23_on) st->us += sh_clock() - t0;
     if (tm) {
         kh1_natmap_ph[6] += (sh_clock() - tp) * 4;
         kh1_natmap_ph[7] += 4;
@@ -1936,8 +2264,9 @@ walk: /* (natgrid or the walk takes it, in its place: the run so far first, and 
     kh1_natmap23_flush();
     m23_dir = ~0u;
     m23_ng = 1;
+    l23_ok = 0; /* (natp3list: the walk may change what the checks read; the next cell makes them again) */
     st->w23[kind - 1]++;
-    st->us += sh_clock() - t0;
+    if (!l23_on) st->us += sh_clock() - t0;
     return 0;
 }
 
