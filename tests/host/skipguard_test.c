@@ -15,6 +15,12 @@
  *     (1200) it is not lifted while the clip plays (the TT case: still 220 frames, then the script moves on), a still one
  *     is lifted about 120 frames after its clip has ended, an object's sound (kind 0) holds nothing, and a clip that
  *     never ends holds it for 1200 frames at most; with skipvoice=0 it is lifted after 120 frames, as before.
+ *   - issue 463 (Vita 0.8.306, Traverse Town's scene from world 3 room 0 into world 15 and back): a skip run that a room
+ *     load ends (bit 0 and the event bit cleared by the load, the event bit raised again by the new room's script) goes
+ *     on into the new room's event with skipchain='s default (1), and ends where the scene's last part ends ("event
+ *     ends"); it does not when the script ended its skip itself (no room load), when the guard lifted it, when the new
+ *     room has no event, or when its event cannot be skipped (not the field); with skipchain=0 the skip ends at the
+ *     load, as before.
  * Built (tests/port_selftest.sh): gcc -std=gnu89 -O1 -w -DKH1_HOST -Iinclude -Ihost/include
  * tests/host/skipguard_test.c host/port/sceneskip.c. */
 #include <stdio.h>
@@ -43,7 +49,9 @@ int kh1_movie_skippable(void) { return 0; } /* the cutscene pause menu (2026-12-
 static s32 name_closed = 1;
 s32 func_0024d490(void) { return name_closed; }
 unsigned int kh1_host_cd_reads; /* the ports' main.c */
-extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall, kh1_skip_voice;
+u32 kh1_room_changes;           /* host/null/room.c */
+s32 kh1_room_last[5];
+extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall, kh1_skip_voice, kh1_skip_chain;
 void kh1_sceneskip_pad(u8 *data);
 
 static int fails, checks;
@@ -207,6 +215,65 @@ int main(void) {
     snprintf(what, sizeof what, "skipvoice=0: the TT case lifted after about 120 frames, as before (at %d)", i);
     check(i >= 118 && i <= 122, what);
     kh1_skip_voice = 1200;
+
+    /* issue 463: a skip run that a room load ends */
+    check(kh1_skip_chain == 1, "skipchain on by default");
+    for (i = 0; i < 2; i++) {
+        kh1_skip_chain = i == 0;
+        event();
+        skip();
+        pad(0);
+        D_0037A378 = 2; /* the load cleared bits 0 and 1; the new room's script raised 1 again */
+        kh1_room_changes++;
+        kh1_room_last[1] = 15;
+        pad(0);
+        if (i == 0) {
+            check((D_0037A378 & 3) == 3, "skipchain=1: the skip run goes on into the next room's event");
+            pad(0);
+            D_0037A378 = 2; /* the scene's next part in another room: the load again */
+            kh1_room_changes++;
+            kh1_room_last[1] = 3;
+            pad(0);
+            pad(0);
+            check((D_0037A378 & 3) == 3, "skipchain=1: and on over a second load");
+            D_0037A378 &= ~2; /* the scene's last part ends in the skip run */
+            pad(0);
+            check(D_0037A378 == 0, "skipchain=1: the skip run ends with the scene's last part");
+        } else {
+            check((D_0037A378 & 3) == 2, "skipchain=0: the skip ends at the load, the next room's event plays");
+        }
+    }
+    kh1_skip_chain = 1;
+    /* the script's own end of its skip (lib 477), no room load: the event goes on as played */
+    event();
+    skip();
+    D_0037A378 &= ~1;
+    pad(0);
+    check((D_0037A378 & 3) == 2, "skipchain: no room load (the script's own end of its skip): not carried on");
+    /* the guard lifted it, then the room changed */
+    event();
+    skip();
+    D_0037A198[24](&vm, 392);
+    name_closed = 1;
+    kh1_room_changes++;
+    pad(0);
+    check((D_0037A378 & 3) == 2, "skipchain: a lifted skip run is not carried on");
+    /* the new room has no event */
+    event();
+    skip();
+    D_0037A378 = 0;
+    kh1_room_changes++;
+    pad(0);
+    check(D_0037A378 == 0, "skipchain: the new room has no event: the skip ends");
+    /* the new room's event cannot be skipped (not the field) */
+    event();
+    skip();
+    D_0037A378 = 2;
+    D_002BBDE0 = 5;
+    kh1_room_changes++;
+    pad(0);
+    check((D_0037A378 & 3) == 2, "skipchain: the next event out of the field: the skip ends");
+    D_002BBDE0 = 3;
 
     printf("skipguard_test: %d of %d checks passed\n", checks - fails, checks);
     return fails != 0;
