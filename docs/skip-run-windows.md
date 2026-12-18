@@ -169,3 +169,90 @@ and `dc2skip` covers a library-107 wait on a window the skip run took down. The 
 KH1_HOST_MC=<a copy of the card> KH1_HOST_GOTO=1,0,0 KH1_HOST_SKIPSCENES=1 KH1_HOST_SCENELOG=1 KH1_HOST_VITALIKE=1
 KH1_HOST_PAD=tests/host/pads/di_kairi_skip_vita.txt KH1_HOST_FRAMES=9000
 ```
+
+## A skip that a room load ends (#463, `skipchain=`)
+
+2026-12-18, branch `fix/463-skip-load-event-bit`.
+
+### What the log showed
+
+The owner's Vita play of 0.8.306 (`runtime/hw-0.8.306-play/kh1.log`, `skipscenes=1 scenepause=1`): Traverse Town's event
+in world 3 room 0 (`tw01_t021.evm`, from frame 10,992) was skipped from the pause menu at 12,338. Its script changed the
+room to world 15 room 0 (12,418), and at that room's script load the skip run was over (12,475), with no `event ends`.
+The event bit stayed set and the HUD's gauge was not drawn until a second skip ended an event at 18,544. It looked like a
+stale bit.
+
+### The cause: the bit was never stale
+
+A room's script load (`script_vm.c`'s `func_001c2ec8(p, 0)`) clears the skip run's bit 0 *and* the event bit 1
+(`func_001c29d8`). It then runs the room script's first instructions in the same call. A story scene that goes on in the
+next room starts there at once (`func_001cd748` raises bit 1 again). So the pad read after the load sees bit 0 clear and
+bit 1 set, and there is no `event ends` edge.
+
+The log shows that the rest of the scene played, not the field:
+
+- world 15 room 0 loaded `pc01_o041.evm`;
+- world 3 room 4 (15,897) loaded `tw05_t011.evm` and voice set `tw_008`;
+- world 3 room 5 (17,449) loaded `tw06_t011.evm`, `tw06_t012.evm` and `tw_009`;
+- the player's position stayed still in each room while the camera moved and its field of view changed;
+- `kh1-scene: event 10992-18544` counted 10 voice clips.
+
+The gauge was hidden because three more parts of the scene played in full. The owner's second START skipped the last
+part. The game itself treats such a scene as one event: the `dcscene` route's event runs from 3,063 to 12,125 across
+world 2 rooms 0 and 3 and world 1 room 0, with no edge at its loads.
+
+### The fix: the skip goes on into the next room (`skipchain=1`)
+
+`host/port/sceneskip.c`: when a skip run's bit 0 is found clear, the run checks how it ended. If a room change has
+happened since the skip started (`kh1_room_changes`, `host/null/room.c`) and the guard did not lift it, it ended at a
+load. If the new room's script has raised the event bit and `event_skippable()` holds (in the field, no menu or pause, no
+choice waiting, not the name entry), the skip run is started again there. The windows' bookkeeping is reset first, as
+at every skip run's end. One START now skips the whole scene, up to where the player plays. The log has one line a
+room:
+
+```
+kh1-skip: frame N: skipchain: the skip run ended at a room load (world W room R) and that room's script runs the scene on: the skip goes on (K so far)
+```
+
+If the new room's event cannot be skipped at that read, the skip ends there and the log says so (`skipchain: the next
+room's event (bits X) cannot be skipped now: the skip ends`). These cases are not carried on:
+
+- a skip the script ended itself (library 477);
+- a skip run the guard lifted;
+- a load into a room with no event.
+
+The switch is config.txt `skipchain=` (host `KH1_HOST_SKIPCHAIN`), default 1. `skipchain=0` is the old behaviour: the
+skip ends at the load and the next room's part plays.
+
+### Tests
+
+- `tests/host/skipguard_test.c` (26 checks). With skipchain=1, a skip run is carried over a load whose room raised the
+  event bit, carried over a second load, and ended when the scene's last part ends. With skipchain=0 the skip ends at
+  the load. Five cases are not carried: no room load (library 477), a lifted run, a room with no event, an event out of
+  the field, and skipchain=0.
+- Vita3K, VPK `build/VPK/KH-Vita-0.4.0.vpk` from this branch, route `di3skip` (`di3_skip_vita.txt`, `goto=1,3,10`,
+  `skipscenes=1 scenelog=1 frames=9000`). This is Destiny Islands' first day's end, skipped at 4,000; its script loads
+  Disney Castle. Runs are in `runtime/autopilot/runs/issue-463-1/` (not in Git).
+
+| run | after the skip | `event ends` | gauge arcs (`hudnat=1`) |
+| --- | --- | --- | --- |
+| `di3chain` (skipchain=1) | carried at world 2 room 0 (4,414), world 2 room 3 (4,798), world 1 room 0 (5,020); `the event ended in its skip run` at 5,120 | 5,120 | 0 in the skip, then 215-305 a window from 5,220 to 9,000 |
+| `di3nochain` (skipchain=0) | skip run over at 4,414; Disney Castle's scene plays; world 2 room 3 at 8,640 | none by 9,000 | 0 from the skip to 9,000 (bits 2) |
+
+`di3nochain` repeats the owner's case: the skip run ended at a load with no `event ends`, and the bit stayed set
+through the scene's later parts.
+
+The other routes, from the same VPK:
+
+- `dc2skip` (`frames=7000`; the regression route above).
+  - Its expected lines are all still there: START 3,330, window 0 (template 1) freed at 3,332, world 2 room 4 at
+    3,476, skip run over at 3,490.
+  - The skip is now carried on through Disney Castle rooms 4, 5 and 8 and Destiny Islands rooms 9 and 5 (3,490 to
+    3,974).
+  - At 4,250 the guard lifted the skip run in Destiny Islands room 5 (no script moved for 120 frames). The rest of that
+    event played, `event ends` came at 5,264, and the gauge was back at 270-306 arcs a window.
+  - The `dc_hangar_skip_vita.txt` pad's later STARTs (3,660 and 5,700) were timed for one skip a room. With
+    skipchain=1 the first START already skips those rooms.
+- `tt` (`goto=3,0,0`, `frames=7000`): its `kh1-skip` lines are the same as `runs/vita/batch-110/tt/run.log`, line for
+  line. The event is skipped at 5,700, held by a voice at 5,968 (not lifted), and ends in its skip run at 6,066. No room
+  load happens in that skip.
