@@ -30,7 +30,17 @@ typedef struct {
     u32 recent[4];          /* session 147c: the slots the last gets returned or filled, the newest first */
     u32 first, count;       /* #424 (pipes.c srcop): the slots this cache fills, [first, first + count); 0 and all of
                              * them after kh1_palcache_init */
+    /* 0.4.44 (palidx): each slot's hash and n beside the slots, so a get's search reads 1.5 KiB in a row and not
+     * one line of each ~1 KiB slot (256 cache misses a search on the Vita); kept by the fill, the one place a slot's
+     * hash and n change */
+    u32 kh[KH1_PALCACHE_SLOTS];
+    u16 kn[KH1_PALCACHE_SLOTS];
 } KH1PalCache;
+/* 0.4.44 (config palidx=, host KH1_HOST_PALIDX; 1 the default): kh1_palcache_get searches the hashes kept beside the
+ * slots (kh / kn) for its hit; a miss takes the slots' scan as before (the least recently used one).  0 the scan for
+ * hits too; 2 the check mode: both searches, compared (kh1_palcache_idx_n: [0] searched, [1] checked, [2] differ) */
+extern int kh1_palcache_idx;
+extern u32 kh1_palcache_idx_n[5]; /* [3] answered by the recent four, [4] misses (a slot filled) */
 
 void kh1_palcache_init(KH1PalCache *c);
 /* #424 (pipes.c srcop): the cache fills only slots [first, first + count) (two caches, two threads, one slot

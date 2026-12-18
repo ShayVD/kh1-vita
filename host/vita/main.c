@@ -147,6 +147,10 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
+#include <psp2/apputil.h>
+#include <psp2/common_dialog.h>
+#include <psp2/message_dialog.h>
+#include <psp2/system_param.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -4276,6 +4280,59 @@ static void disc_not_supported(void) {
     sceKernelExitProcess(0);
 }
 
+/* 0.4.5 (docs/releases/v0.4.md): the first launch tells the player, in the system's own message dialog, that the port
+ * spreads its work over the Vita's four cores and needs the CapUnlocker kernel plugin to get the fourth (without it
+ * the game still runs, on three).  Shown once: a file in the data folder marks it seen (delete it to see it again) */
+void kh1_vgl_dialog_frame(void);
+static void first_run_notice(void) {
+    static char text[512];
+    char path[160];
+    SceIoStat st;
+    SceAppUtilInitParam ai;
+    SceAppUtilBootParam ab;
+    SceCommonDialogConfigParam cp;
+    SceMsgDialogUserMessageParam um;
+    SceMsgDialogParam mp;
+    SceUID fd;
+    int core3, r;
+    snprintf(path, sizeof path, "%s/notice_4cores.txt", kh1_vita_dir);
+    if (sceIoGetstat(path, &st) >= 0) return;
+    core3 = rec_core3_free();
+    snprintf(text, sizeof text,
+             "Kingdom Hearts - VITA REMIX is optimized to use all four CPU cores of the PS Vita.\n\n"
+             "To unlock the fourth core, install the CapUnlocker kernel plugin (taiHEN) and reboot. Without it the "
+             "game still runs, but slower.\n\nFourth core: %s",
+             core3 ? "available (CapUnlocker found)" : "NOT available (CapUnlocker not found)");
+    memset(&ai, 0, sizeof ai);
+    memset(&ab, 0, sizeof ab);
+    sceAppUtilInit(&ai, &ab);
+    sceCommonDialogConfigParamInit(&cp);
+    sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, (int *)&cp.language);
+    sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON, (int *)&cp.enterButtonAssign);
+    sceCommonDialogSetConfigParam(&cp);
+    memset(&um, 0, sizeof um);
+    um.buttonType = SCE_MSG_DIALOG_BUTTON_TYPE_OK;
+    um.msg = (const SceChar8 *)text;
+    sceMsgDialogParamInit(&mp);
+    mp.mode = SCE_MSG_DIALOG_MODE_USER_MSG;
+    mp.userMsgParam = &um;
+    if ((r = sceMsgDialogInit(&mp)) < 0) {
+        vlog("kh1-vita: first launch notice: the message dialog refused (0x%08x); not marked seen\n", (unsigned)r);
+        return;
+    }
+    while (sceMsgDialogGetStatus() == SCE_COMMON_DIALOG_STATUS_RUNNING) {
+        kh1_vgl_dialog_frame();
+        sceDisplayWaitVblankStart();
+    }
+    sceMsgDialogTerm();
+    if ((fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666)) >= 0) {
+        sceIoWrite(fd, text, strlen(text));
+        sceIoClose(fd);
+    }
+    vlog("kh1-vita: first launch notice shown (fourth core %s); %s marks it seen\n", core3 ? "available" : "refused",
+         path);
+}
+
 int main(int argc, char **argv) {
     char iso[256], log[128];
     /* the EE's FPU flushes denormals to zero (portability rule 7): the VFP's FZ bit (FPSCR bit 24);
@@ -4327,6 +4384,7 @@ int main(int argc, char **argv) {
         vlog("kh1-vita: no framebuffer\n");
         sceKernelExitProcess(1);
     }
+    first_run_notice(); /* 0.4.5: the four cores and CapUnlocker, once */
     snprintf(iso, sizeof iso, "%s/kh1.iso", kh1_vita_dir);
     snprintf(mc_dir, sizeof mc_dir, "%s/mc0", kh1_vita_dir);
     kh1_dma_vu1 = 1; /* the 3D (config.txt's vu1=) */

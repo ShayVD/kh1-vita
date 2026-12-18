@@ -91,9 +91,12 @@
  *       natch=1               natra-chains, the default: the map grid's P0 and P3 lists kept as pointers into the map
  *                             file's cell table and drawn from it, no REF chain written or walked (host/ovr/natch.c);
  *                             0 the chains as before; 2 the check mode (both, each list compared with its chain)
- *       ncblock=1             2026-12-18 (0.4.43, host/ovr/natch.c): P0's builder decides the grid's cells by blocks of
- *                             16 first: a block whose box is outside the view takes every cell's "outside" with no
- *                             clip test; 0 every cell tested as before; 2 the check mode (both, counted)
+ *       ncblock=0             2026-12-18 (0.4.43, host/ovr/natch.c): 1 has P0's builder test a tree of boxes over the
+ *                             grid's cells first: a box outside the view takes its cells' "outside" with no clip test;
+ *                             0, the default since the 0.4.43 console run (a loss at the DI horizon), every cell
+ *                             tested as before; 2 the check mode (both, counted)
+ *       ncpld=1               0.4.44 (host/ovr/natch.c): P0's cell loop reads the cells 3 ahead (prefetch) and tests
+ *                             the visible set in place; 0 as before; 2 the check mode (the visible set both ways)
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -125,6 +128,7 @@ int kh1_keys_natmap(char *line, char *v) {
     else if (strcmp(line, "natp3sort") == 0) { extern int kh1_natmap_p3sort; kh1_natmap_p3sort = atoi(v); } /* #233 */
     else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
     else if (strcmp(line, "ncblock") == 0) { extern int kh1_natch_block; kh1_natch_block = atoi(v); } /* 0.4.43 */
+    else if (strcmp(line, "ncpld") == 0) { extern int kh1_natch_pld; kh1_natch_pld = atoi(v); } /* 0.4.44 */
     else if (strcmp(line, "natch") == 0) { extern int kh1_natch; kh1_natch = atoi(v); } /* natra-chains: P0 / P3 lists from the cell table (host/ovr/natch.c) */
     else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
     else if (strcmp(line, "natgridsort") == 0) kh1_natgrid_sort = atoi(v); /* 0.0.44, natgrid.h */

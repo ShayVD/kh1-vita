@@ -25,6 +25,11 @@ static int same(const KH1PalSlot *s, const u32 *col, u32 n) {
     return 1;
 }
 
+int kh1_palcache_idx = 1;
+u32 kh1_palcache_idx_n[5]; /* (0.4.44: [3] answered by the recent four, [4] misses: a slot filled) */
+char *getenv(const char *);
+int atoi(const char *);
+
 void kh1_palcache_init(KH1PalCache *c) {
     memset(c, 0, sizeof *c);
     c->frame = 1;
@@ -73,11 +78,47 @@ int kh1_palcache_get(KH1PalCache *c, const u32 *col, u32 n, int *fill) {
     for (i = 0; i < 4; i++)
         if (c->recent[i] >= c->first && c->recent[i] < end && same(&c->slot[c->recent[i]], col, n)) {
             int k = (int)c->recent[i];
+            kh1_palcache_idx_n[3]++; /* (0.4.44: answered by the recent four) */
             kh1_palcache_hit(c, k);
             return k;
         }
     h = fnv(col, n);
     c->use++;
+    {
+        static int init;
+        if (!init) {
+            const char *e = getenv("KH1_HOST_PALIDX");
+            init = 1;
+            if (e) kh1_palcache_idx = atoi(e);
+        }
+    }
+    if (kh1_palcache_idx == 1 || kh1_palcache_idx == 2) { /* (palidx: the first slot with this hash and these entries) */
+        int hit = -1;
+        kh1_palcache_idx_n[0]++;
+        for (i = c->first; i < end; i++)
+            if (c->kh[i] == h && c->kn[i] == n && same(&c->slot[i], col, n)) {
+                hit = (int)i;
+                break;
+            }
+        if (kh1_palcache_idx == 2) { /* (check mode: the slots' own scan, compared) */
+            int old = -1;
+            for (i = c->first; i < end; i++)
+                if (c->slot[i].n && c->slot[i].hash == h && same(&c->slot[i], col, n)) {
+                    old = (int)i;
+                    break;
+                }
+            kh1_palcache_idx_n[1]++;
+            kh1_palcache_idx_n[2] += old != hit;
+        }
+        if (hit >= 0) {
+            KH1PalSlot *s = &c->slot[hit];
+            s->frame = c->frame;
+            s->use = c->use;
+            c->hits++;
+            recent(c, (u32)hit);
+            return hit;
+        }
+    }
     for (i = c->first; i < end; i++) {
         KH1PalSlot *s = &c->slot[i];
         if (s->n && s->hash == h && same(s, col, n)) {
@@ -99,12 +140,15 @@ int kh1_palcache_get(KH1PalCache *c, const u32 *col, u32 n, int *fill) {
         KH1PalSlot *s = &c->slot[best];
         s->hash = h;
         s->n = n;
+        c->kh[best] = h;
+        c->kn[best] = (u16)n;
         s->frame = c->frame;
         s->use = c->use;
         s->gen = __atomic_add_fetch(&gen_seq, 1, __ATOMIC_RELAXED);
         for (i = 0; i < n; i++) s->col[i] = col[i];
     }
     c->misses++;
+    kh1_palcache_idx_n[4]++;
     *fill = 1;
     recent(c, (u32)best);
     return best;

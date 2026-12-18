@@ -1279,3 +1279,44 @@ host's replay had 87%), so the tree culls 1,380 of 24,900 nodes; a node test cos
 clip test ~2.3-3.0 us (NEON, timed alone with two clock reads), so the 12,120 clips skipped save less than the tree
 costs.  Even a perfect cull would save ~19 ms/window (~0.3 ms/picture) here.  ncblock is kept but off by default
 (`ncblock=0`); `ncblock=1` / `2` still work.  The game thread's time went 1,650 -> 1,700 ms/window with it on.
+
+## 0.4.44: P0's cell loop read ahead (ncpld) and the palette cache's search by kept hashes (palidx)
+
+**Grid P2 (the clipped cells).**  The action plan's next Render A step was P2's list made natively.  The window line
+`natch builders' parts` counts the cells the clip test sends to P2 (`beyond +z`): 0 in every window of the 0.4.43
+runs (99 and 128 windows: the DI horizon, the walk and a battle).  P2 is left as it is until a route that has its
+cells (the plan names Agrabah 8:18) shows its cost.
+
+**ncpld (`host/ovr/natch.c`, config `ncpld=`, host `KH1_HOST_NCPLD`; 1 the default).**  P0's cell loop is ~120 ms a
+window on the Vita at the DI horizon; ncblock (0.4.43) showed the clip test alone costs ~2.3-3.0 us a cell, far more
+than its ~100 NEON instructions: each cell's 128 bytes of corners (4 cache lines, ~94 KiB of cells a picture) come
+from memory.  ncpld asks for the cell 3 ahead (its corners, its 16-byte entry, its table words) while it tests this
+one, and tests the visible set (`func_00107520`: the cell's key word AND `D_002BCC98`) in place.  A prefetch reads
+only, so nothing it answers changes.  2 the check mode: the visible set both ways.  Host DI 7000 frames, ncpld 0 / 1 /
+2: hash aece6c76 in all three; 854,013 cells compared, 0 differ.  The Vita's `ncblock's parts` line keeps timing the
+clip test alone (1 cell in 16): its ns each against 0.4.43's ~3,000 is ncpld's effect; `natch builders' parts`'s cell
+loop gives the whole.
+
+**palidx (`host/port/palcache.c`, config `palidx=`, host `KH1_HOST_PALIDX`; 1 the default).**  The GS worker's
+lookups that read the CLUT buffer and get a palette (`texture lookups' palette part`: "read, palette got", ~1,600 a
+window, ~20 ms) nearly all have no kept conversion id (`cluthash` line: 1,560 of 1,619 a window; the host the same,
+28,063 of 28,176), so each one goes through `kh1_palcache_get`.  Its search walked the 256 slots in order reading each
+slot's hash, and a slot is ~1 KiB (its 256 entries), so each step was a cache miss.  The cache now keeps each slot's
+hash and n beside the slots (`kh` / `kn`, 1.5 KiB in a row), set by the fill (the one place they change); a get looks
+for its hit there first, and a miss takes the slots' scan as before (it also picks the least recently used slot).  The
+first slot with the hash and the same entries is the one the old scan answered.  2 the check mode: both searches,
+compared.  Host DI 7000 frames, palidx 0 / 1 / 2: hash aece6c76 in all three, 2,839 searches compared, 0 differ;
+`palcache_test` passes in the three modes.  On the host most gets (~90%) are answered by the recent four slots before
+the search, so palidx may move little: the window line `palidx=` counts the gets by answer (recent four, searched,
+filled) and times the "read, palette got" lookups in parts (the CLUT buffer read, the bound slot's check, the palette
+cache, the op put), to show where their ~12 us each go on the Vita.
+
+### Console result of 0.4.44 (ncpld, palidx)
+
+DI horizon standing still (windows with ≥55 P0 lists, medians; logs/0.4.44/kh1.log against logs/0.4.43-snd12 and
+0.4.42): natch builders 122 (0.4.42) / 140 (0.4.43, ncblock on) -> **78 ms a window**; P0's cell loop 136 -> 74 ms; the
+clip test timed alone ~3,100 -> ~2,200 ns.  ncpld saves ~44 ms a window against 0.4.42 (~0.7 ms a picture) on the game
+thread.  palidx: of ~1,535 palette cache gets a window, ~1,234 are answered by the recent four and ~300 by the kept
+hashes, none filled; the "read, palette got" lookups' parts (sampled, ms a window): CLUT read 12, bound check 1,
+palette cache 4, op put 3.  The CLUT buffer read (pal_of: the conversion of the CLUT's entries with no kept
+conversion id) is the next target.

@@ -172,6 +172,9 @@ def main():
     parser.add_argument("--source", type=Path, default=ROOT / "decomp")
     parser.add_argument("--iso", type=Path, help="the disc image read at build time for the translation inputs "
                         "(default $KH1_ISO, else the first of runtime/iso/*.iso, runtime/ux0/data/kh1/kh1.iso, out/en.iso)")
+    parser.add_argument("--public", action="store_true",
+                        help="a public release with a patch number (0.4.5): the plain title and APP_VER 00.45, as "
+                        "x.y.0 releases get")
     parser.add_argument("--lang", help="ignored: one VPK serves every supported disc (docs/disc-support.md)")
     args = parser.parse_args()
     if args.lang:
@@ -210,7 +213,11 @@ def main():
         parser.error(f"{disc}: its SLPS_251.98 is not a disc tools/vita/discs.tsv knows (see above)")
     # A release (x.y.0, e.g. 0.4.0) has the plain title and an APP_VER read from its version (0.4.0 -> 00.40);
     # a development build (0.3.7) carries its version in the title and a package counter in APP_VER.
-    release = re.fullmatch(r"(\d+)\.(\d)\.0", version)
+    # --public (0.4.5): a release with a one-digit patch gets the same, its APP_VER minor the minor and the patch
+    # (0.4.5 -> 00.45).
+    release = re.fullmatch(r"(\d+)\.(\d)\.0", version) or (args.public and re.fullmatch(r"(\d+)\.(\d)\.(\d)", version))
+    if args.public and not release:
+        parser.error("--public takes a version like 0.4.5 (one-digit minor and patch)")
     title = "Kingdom Hearts - VITA REMIX" if release else f"Kingdom Hearts - VITA REMIX {version}"
     env = dict(os.environ, VITASDK=str(sdk), VITAGL=str(vgl), KH1_VITA_DEPS=str(deps),
                KH1_BUILD_VERSION=version, KH1_TITLE=title, LC_ALL="C",
@@ -226,7 +233,8 @@ def main():
     package_number = max(previous, default=0) + 1
     if package_number > 9999:
         parser.error("APP_VER limit of 9999 packages reached")
-    env["KH1_APP_VER"] = (f"{int(release.group(1)):02d}.{release.group(2)}0" if release
+    env["KH1_APP_VER"] = (f"{int(release.group(1)):02d}.{release.group(2)}"
+                          f"{release.group(3) if release.re.groups == 3 else '0'}" if release
                           else f"{package_number // 100:02d}.{package_number % 100:02d}")
     embed = os.environ.get("KH1_EMBED_PIECES", "") not in ("", "0")
     with log.open("w") as stream:

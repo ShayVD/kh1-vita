@@ -1304,11 +1304,15 @@ static void host_clock_report(void) {
             printf("kh1-host: kbpages=%d: %u kept blocks passed over in pages not stored to since\n", kh1_gsmem_kbpages,
                    kh1_gsmem_kbpages_left);
             {
-                extern u32 kh1_pipes_pal_gets, kh1_pipes_pal_noid;
+                extern u32 kh1_pipes_pal_gets, kh1_pipes_pal_noid, kh1_palcache_idx_n[5];
+                extern int kh1_palcache_idx;
                 printf("kh1-host: cluthash=%d: %u CLUT loads by their blocks' hashes, %u of them found kept, %u blocks hashed "
                        "for them; check: %u differ; %u palettes looked up in the palette cache (%u with no kept conversion)\n",
                        kh1_gsmem_cluthash, kh1_gsmem_cluthash_n, kh1_gsmem_cluthash_same, kh1_gsmem_cluthash_blk,
                        kh1_gsmem_cluthash_bad, kh1_pipes_pal_gets, kh1_pipes_pal_noid);
+                printf("kh1-host: palidx=%d: palette cache gets answered by the recent four %u; searches by the kept hashes "
+                       "%u; slots filled %u; check mode %u compared, %u differ\n", kh1_palcache_idx, kh1_palcache_idx_n[3],
+                       kh1_palcache_idx_n[0], kh1_palcache_idx_n[4], kh1_palcache_idx_n[1], kh1_palcache_idx_n[2]);
             }
         }
     }

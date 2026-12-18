@@ -43,6 +43,7 @@ s32 kh1c_func_00107c48(s32 arg);
 extern s32 D_00351BD0, D_0029B2F4, D_0029B2F8, D_0029B2FC, D_0029B300, D_00494BA0, D_00494BA4, D_00494BB0;
 extern s32 D_00494AA0[], D_00494B20[], D_00494BE0;
 extern f32 D_002BBFE0[4][4];
+extern s32 D_002BCC98; /* (func_00107520's visible set: a cell is in it when its key word ANDs with this) */
 extern s32 D_0047A1D0[2], D_00472150[2];                          /* (P0 / P3's END tag, P2's) */
 extern s32 D_004761A0[], D_0047A1E0[], D_0047E220[], D_00482260[]; /* (the chains' heads: P0's two, P3's two) */
 extern s32 D_004761D0[], D_0047A210[], D_0046E150[], D_00472190[]; /* (P0's and P2's REF lists, the two buffers) */
@@ -80,6 +81,14 @@ static u32 nc_cs;
  * that did not come out 2 counted (kh1_natch_bn[4]).  kh1_natch_bn: [0] blocks tested, [1] culled, [2] cells left
  * untested, [3] check mode's cells compared, [4] of them not 2, [5] tables made, [6] blocks not usable (a w not 1) */
 int kh1_natch_block = 0; /* 0.4.43 console: a loss at the DI horizon (+20 ms/window), off */
+/* 0.4.44 (docs/native-renderer-a.md "P0's cell loop: the cells read ahead (ncpld)"; config ncpld=, host KH1_HOST_NCPLD;
+ * 1 the default): the cell loop asks for the cells NCPLD_AHEAD ahead (their 128 bytes of corners, their entry, their
+ * table words) while it tests this one, and tests the visible set (func_00107520's word AND) in place.  Nothing it
+ * answers changes: prefetches only read.  2 the check mode: func_00107520 asked beside the AND, differences counted.
+ * 0 the loop as before.  kh1_natch_pldn: [0] cells by the in-place test, [1] checked, [2] differ */
+int kh1_natch_pld = 1;
+u32 kh1_natch_pldn[3];
+#define NCPLD_AHEAD 3
 u32 kh1_natch_bn[7];
 #define NB 4u
 #define NB_MAX 1024u /* (tree nodes: the grid's 1,024 cells at most, NC_CELLS below, in leaves of NB or fewer) */
@@ -243,6 +252,8 @@ static void nc_report(void) {
            kh1_natch_bn[2], kh1_natch_bn[3], kh1_natch_bn[4], kh1_natch_bn[5], kh1_natch_bn[6]);
     printf("kh1-host: ncblock's parts: the tree %u ms; the clip test timed alone %u calls, %u us\n",
            kh1_natch_tus[0] / 1000, kh1_natch_tus[1], kh1_natch_tus[2]);
+    printf("kh1-host: ncpld=%d: %u cells read ahead; check mode %u compared, %u differ\n", kh1_natch_pld,
+           kh1_natch_pldn[0], kh1_natch_pldn[1], kh1_natch_pldn[2]);
 }
 #endif
 /* the mode of this frame's lists: 0 the game's C, 1 lists, 2 lists and chains (the check) */
@@ -253,6 +264,7 @@ static int nc_mode(void) {
         init = 1;
         if (e) kh1_natch = atoi(e);
         if ((e = getenv("KH1_HOST_NCBLOCK")) != 0) kh1_natch_block = atoi(e);
+        if ((e = getenv("KH1_HOST_NCPLD")) != 0) kh1_natch_pld = atoi(e);
 #ifndef __vita__
         atexit(nc_report);
 #endif
@@ -317,7 +329,7 @@ void func_00107548(f32 (*mtx)[4], void *src) {
     f32 *z0, *z1;
     s32 *tbl, last0 = 0, last1 = 0, i, k, r, b;
     NcList *l;
-    int mode = nc_mode(), tags, nbm;
+    int mode = nc_mode(), tags, nbm, pld;
     u32 c0 = nc_clock();
     if (!mode) {
         kh1c_func_00107548(mtx, src);
@@ -362,9 +374,26 @@ void func_00107548(f32 (*mtx)[4], void *src) {
         if (nb_nbox) nb_walk(w->m, 0);
         kh1_natch_tus[0] += nc_clock() - t0;
     }
+    pld = kh1_natch_pld >= 1 && kh1_natch_pld <= 2 ? kh1_natch_pld : 0;
     for (i = 0; i < D_00494BB0; i++) {
         NcEnt *e = &D_00494BA8[i];
         k = (i + 1) * 4;
+        if (pld) { /* (ncpld: the cell NCPLD_AHEAD on asked for; a prefetch past the cells reads nothing that faults) */
+            if (i + NCPLD_AHEAD < D_00494BB0) {
+                const u8 *c = (const u8 *)src + 16 + (i + NCPLD_AHEAD) * 128;
+                __builtin_prefetch(c);
+                __builtin_prefetch(c + 32);
+                __builtin_prefetch(c + 64);
+                __builtin_prefetch(c + 96);
+                __builtin_prefetch(&D_00494BA8[i + NCPLD_AHEAD]);
+                __builtin_prefetch(&tbl[k + NCPLD_AHEAD * 4]);
+            }
+            kh1_natch_pldn[0]++;
+            if (pld == 2) {
+                kh1_natch_pldn[1]++;
+                kh1_natch_pldn[2] += !(D_002BCC98 & e->key) != !func_00107520(i);
+            }
+        }
         if (nbm && nb_mark[i] == nb_pic) { /* (ncblock: outside by its leaf) */
             if (nbm == 1) {
                 e->state = 0;
@@ -376,7 +405,7 @@ void func_00107548(f32 (*mtx)[4], void *src) {
                 if (func_00107ab8(w->m, (u8 *)src + 16 + i * 128) != 2) kh1_natch_bn[4]++;
             }
         }
-        if (!func_00107520(i)) {
+        if (pld ? !(D_002BCC98 & e->key) : !func_00107520(i)) {
             e->state = 0;
             continue;
         }
@@ -627,5 +656,11 @@ void kh1_natch_log_window(void (*vl)(const char *fmt, ...)) {
         vl("kh1-vita: ncblock's parts: the tree %u ms; the clip test timed alone (1 cell in 16) %u calls, %u ns each\n",
            (kh1_natch_tus[0] - t0[0]) / 1000, n, n ? (kh1_natch_tus[2] - t0[2]) * 1000 / n : 0);
         memcpy(t0, kh1_natch_tus, sizeof t0);
+    }
+    {
+        static u32 p0[3];
+        vl("kh1-vita: ncpld=%d: %u cells read ahead; check mode %u compared, %u differ\n", kh1_natch_pld,
+           kh1_natch_pldn[0] - p0[0], kh1_natch_pldn[1] - p0[1], kh1_natch_pldn[2] - p0[2]);
+        memcpy(p0, kh1_natch_pldn, sizeof p0);
     }
 }

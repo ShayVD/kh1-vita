@@ -1597,6 +1597,10 @@ static void tex_lookup_do(u32 lo, u32 hi);
  * (clutpeek), [3] the CLUT buffer read and the bound slot the same, [4] read and a palette got (pal_get) and put, [5]
  * no palette (not indexed) */
 u32 kh1_pipes_pal_part[6][2];
+/* 0.4.44 (the "read, palette got" lookups in parts, sampled as pal_part): [0] the CLUT buffer read (pal_of), [1] the
+ * bound slot's check, [2] pal_get (the palette cache), [3] the op put (mark_pal, nat_flush, the recording queue);
+ * [4] those lookups, [5] of them a slot filled (an upload) */
+u32 kh1_pipes_pg_us[6];
 /* 2026-12-18 (nmlparts, 0.4.41): the map materials' lookups (nm_cur set: a map DIRECT's material) by what answered
  * them, [0] all, [1] the last one's texture (lt), [2] the cache's hinted stamp hit, [3] another stamp hit (the scan),
  * [4] a version hit, [5] another hashed hit, [6] a decode, [7] none; and their timed parts (us x weight): [0] the
@@ -1831,9 +1835,11 @@ texture_done:
     /* session 136: an indexed draw reads the CLUT buffer at its own CSA, loaded or not (the GS's rule, and
      * present.c's pal_for): when its entries are not the bound slot's, bind theirs */
     lk_pal = LKT_PREAD; /* (#401: the CLUT buffer read, indexed or not) */
+    u32 pg0 = tl_w ? kh1_vu1_clock() : 0, pg1 = 0, pg2 = 0;
     if (pal_of(lo, hi)) {
         pk = 3;
         const KH1PalSlot *p = a_pslot >= 0 ? &pal->slot[a_pslot] : 0;
+        if (tl_w) pg1 = kh1_vu1_clock();
         if (p && p->n == pal_n &&
             (pal_known(kh1_gsmem_clut_id(), pal_n) == a_pslot || kh1_bytes_same(p->col, pal_draw, pal_n * 4))) {
             kh1_palcache_use(pal, a_pslot); /* session 141: bound from an earlier frame's load (CLD 0) */
@@ -1849,7 +1855,17 @@ texture_done:
                 kh1_pipes_pc_smp[6] = 1;
             }
             pk = 4;
+            if (tl_w) pg2 = kh1_vu1_clock();
             slot = pal_get(pal_draw, pal_n, &fill);
+            if (tl_w) {
+                u32 pg3 = kh1_vu1_clock();
+                kh1_pipes_pg_us[0] += (pg1 - pg0) * tl_w;
+                kh1_pipes_pg_us[1] += (pg2 - pg1) * tl_w;
+                kh1_pipes_pg_us[2] += (pg3 - pg2) * tl_w;
+                kh1_pipes_pg_us[4] += tl_w;
+                kh1_pipes_pg_us[5] += fill ? tl_w : 0;
+                pg2 = pg3;
+            }
             a[2] = (u32)slot;
             a[3] = (u32)fill;
             mark_pal(slot, fill);
@@ -1859,6 +1875,7 @@ texture_done:
             cb_put = 1;
             a_pslot = (s16)slot;
             oc_ok = 0;
+            if (tl_w) kh1_pipes_pg_us[3] += (kh1_vu1_clock() - pg2) * tl_w;
             if (pc_c && tl_why == TL_CLUT && !t1_in && slot >= 0) { /* (0.0.227: the cycle, kept once its prim is put) */
                 if (pc_chk) {
                     kh1_pipes_pc_n[2] += a_pslot != pc_slot || lt_tex != pc_tex;
