@@ -715,33 +715,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "job": {
-    "kind": "batch",
-    "issue": 110,
-    "step": 1,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-110.log",
-    "started_at": "2026-12-17T16:32:56Z"
-  },
-  "batch": {
-    "n": 110,
-    "lane": 7,
-    "branch": "batch/110",
-    "base": "d9ab2f404223c5fdfdfebd6aba89e7b6fbb771ec",
-    "issues": [
-      445,
-      449,
-      457,
-      435
-    ],
-    "merges": [
-      "6871803eb9134ff9c6e6d3e9f4dfcce6e8e35eb4",
-      "c8e0cb8d8da5ec1b196ed9067ebd655e84a61ae6",
-      "b26de77fbcb93ddfe5593b7b6f5f335f55a295ea",
-      "614f1879d9cf6a64442f26634ad6779dd6571f1e"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -810,10 +785,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-109",
-        "commit": "3ef5fa04e493789898c21911aba79ad37cb3f2ac"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-110",
+        "commit": "a76459bc06d50dcf41e0737c1cd988c13865d7cb"
       },
-      "last_good": "3ef5fa04e493789898c21911aba79ad37cb3f2ac"
+      "last_good": "a76459bc06d50dcf41e0737c1cd988c13865d7cb"
     }
   },
   "lanes": [
@@ -1241,3 +1216,4 @@ continue.
 - 2026-12-17T14:37Z vita 7+8: batch 109 judged pass (tt flag = main's skipstall=120, #457). Merged 3ef5fa04, closed #452, baseline = batch-109
 - 2026-12-17T15:39Z vita 7+8: #445 pictures srctex 0/1 identical (tt 4/4, dj 3/3); gate (re-run after worktree-clean of disc root files). Dispatched #457 (p1 skip guard)
 - 2026-12-17T16:32Z vita 7+8: batch 110 (#445 #449 #457 #435) testing
+- 2026-12-18T09:28Z vita 7+8: batch 110 judged pass (#457 verified on tt; tex.uploads +4-11 % small). Merged a76459bc, closed #445 #449 #457 #435, baseline = batch-110. Loop stopped on the owner's request
