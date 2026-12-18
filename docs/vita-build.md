@@ -272,8 +272,8 @@ The owner's 0.8.307 run (`wide=1 renderer=native`): the field menu and the save 
 smaller view". Vita3K grabs with tests/host/pads/menus_wide_vita.txt (save 07 from the card's copy `mc-autopilot`;
 the Load Menu at 2,250, the field menu at 3,900, Items at 4,300) showed what stayed 4:3: not the 3D capture or
 blur (neither menu draws one: the field menu's backdrop is opaque) but the menus' **window fills**: the header
-(MENU, the place's name), the footer (munny, time, the help line), the field menu's blue middle tint and the Load
-Menu's dark veil over the title. Under `wide=1` the sides showed the near-black backdrop (field menu) or the
+(MENU, the place's name), the footer (munny, time, the help line) and the Load Menu's
+dark veil over the title. Under `wide=1` the sides showed the near-black backdrop (field menu) or the
 title's white (Load Menu, pixels (245, 245, 245) at x 100 and 1,800 of the 1,920-wide window), while the rules
 between the panels already ran edge to edge (session 101).
 
@@ -284,6 +284,13 @@ windows stay in the centred canvas, unstretched. **`widemenu=1`** (the default) 
 the fills 4:3 for comparisons (host: `KH1_HOST_WIDEMENU=0`). The log says which (`kh1-vita: widemenu=1 ...`,
 under `wide=1` only). `wide=0` and `wide=2` have no margin, so nothing changes there. tests/host/winfill_test.c
 links the two functions and checks the wide, narrow, `widemenu=0`, 4:3 and zoomed cases (it fails before #465).
+
+**Checked in Vita3K** (VPK 0.8.307 + #465 against 0.8.307, the same pad): under `wide=1` the header, footer and veil
+reach both edges (the Load Menu's sides now the veil's grey over the title's white, the field menu's the header's
+and footer's blue), the panels' text and boxes in the same place; `wide=2`, `wide=0` and `wide=1 widemenu=0`
+give the old picture at every sampled pixel. The tt route (goto=3,0,0, tt_vita.txt, 7,000 frames): every
+vpk-perfcount counter within 2 % of batch 110's but gs.snap.pages (0.746 to 0.766 a frame, +2.7 %, a different
+base commit), and the HUD grabs at frames 4,600 and 6,600 byte-identical to 0.8.307's. Not checked on the Vita.
 
 Note for Vita3K pad runs: Encore's v3k_run.sh does not add `skipscenes=1` for a pad (hw_run.sh's hw.game hook
 does), so pass it.
