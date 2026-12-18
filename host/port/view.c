@@ -20,6 +20,7 @@ void sceVu0MulMatrix(Mtx, Mtx, Mtx);
 
 f32 kh1_view_wide = 1.0f;
 s32 kh1_view_side16 = 0; /* the margin in canvas sixteenths (platform/view.h, session 95) */
+s32 kh1_widemenu = 1;    /* #465: the menus' canvas-wide window fills to the view's edges (platform/view.h) */
 extern f32 D_00469F90[4], D_00469FA0[4]; /* the markers' GS-pixel bounds: (1792, 1856, 0, 1), (2304, 2240, 0, 4e8) */
 
 /* aspect: the screen's width over its height (960 / 544 on the Vita); 4 / 3 or less keeps the PS2's */

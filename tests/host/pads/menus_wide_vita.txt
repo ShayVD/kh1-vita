@@ -1,0 +1,48 @@
+# menus_wide_vita.txt (2026-12-18, #465): the title's Load Menu and the field menu, held still for window grabs
+# under the wide views (docs/vita-build.md "Wide screen").  items_vita.txt's load of save 07 (Traverse Town's
+# Accessory Shop, on the Vita's card and its copy mc-autopilot), then START opens the field menu and CIRCLE its
+# first entry (Items).  (tt_vita.txt's route with goto=3,0,0 skipscenes=1 did not open the menu in Vita3K: START
+# at 5,700 lands in the room load, at 7,000 it is not taken.)
+#   HW_GAME=tools/vita/hw.game VPK=... PAD=tests/host/pads/menus_wide_vita.txt CAPTURE=1 \
+#     v3k_run.sh OUT 900 skipscenes=1 mc=ux0:data/kh1/mc-autopilot frames=5000 wide=1 hold=2250,3900,4300
+#   2250  the Load Menu's slot list (waitslots holds the clock until it opens)
+#   3900  the field menu: header and footer panels, the rules, the backdrop
+#   4300  Items -> the party list
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2420 DOWN
+2422 -
+2460 DOWN
+2462 -
+2500 DOWN
+2502 -
+2540 CIRCLE
+2542 -
+2840 CIRCLE
+2842 -
+3140 CIRCLE
+3142 -
+3240 - waitplayer
+3600 START
+3606 -
+4000 CIRCLE
+4006 -
+4400 CIRCLE
+4406 -
+4700 CROSS
+4706 -
+4800 CROSS
+4806 -
