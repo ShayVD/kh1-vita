@@ -2841,6 +2841,40 @@ int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out) {
     return 0;
 }
 
+/* #432 (pipes.c srctex, docs/emulation-map.md "Step 4b"): where TEX0 (lo, hi)'s texels lie in the sources, for the
+ * recording queue's consumer to decode them with no GS memory: the texture's block-sized cells (a block's width and
+ * height in its PSM, or the texture's when smaller) in row order, two words each, the source address of the cell's top
+ * left texel and the source's row length in bytes; a never written block 0, 0 (zeros).  Every cell's block must wait
+ * in a binding that reads its bytes in the texture's own PSM (CT32, T8 or T4), the source as it was bound; a view in
+ * another PSM, a check mode binding, a block stored since (#419's kept blocks: their source may be freed) or a block a
+ * draw marked gives -1.  -2: more than max cells.  Else the cells' count.  Read only */
+int kh1_gsmem_tex_src_cells(u32 lo, u32 hi, u32 *cells, u32 max) {
+    u32 psm = lo >> 20 & 63, tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15;
+    u32 W, H, bw, bh, x, y, b, n = 0, i, stride;
+    if (tw > 10 || th > 10 || (psm != KH1_PSMCT32 && psm != KH1_PSMT8 && psm != KH1_PSMT4)) return -1;
+    W = 1u << tw;
+    H = 1u << th;
+    bw = blk_w(psm) < W ? blk_w(psm) : W;
+    bh = blk_h(psm) < H ? blk_h(psm) : H;
+    if ((W / bw) * (H / bh) > max) return -2;
+    for (y = 0; y < H; y += bh)
+        for (x = 0; x < W; x += bw, n++) {
+            b = blk_of(psm, kh1_gsmem_addr(psm, tbp, tbw, x, y));
+            if (page_drawn[b >> 5 & 511]) return -1;
+            if (sb_of[b]) {
+                i = sb_of[b] - 1u;
+                if (sbd[i].chk || sbd[i].psm != psm || sbd[i].sampled == 2) return -1;
+                cells[2 * n] = (u32)(unsigned long)sb_at(b, &stride);
+                cells[2 * n + 1] = stride;
+            } else if (kh1_gsmem_texkept && tk_ok(b) == 2) {
+                cells[2 * n] = 0;
+                cells[2 * n + 1] = 0;
+            } else
+                return -1;
+        }
+    return (int)n;
+}
+
 /* each block of the band from at on starts a block (2^lg units) and ends in it (b x bh pixels a block) */
 static int band_blocks(const u32 *at, u32 b, u32 bh, u32 lg) {
     u32 bx;

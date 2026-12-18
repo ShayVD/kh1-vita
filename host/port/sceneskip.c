@@ -74,7 +74,8 @@ static int armed, hiding, old_start;
  *   - the name entry (script library 392, nameentry.c's func_0024d418) is the player's: it lifts a skip run that
  *     reaches it at once, and while it is open START is its own (the cursor to "end") and skips nothing;
  *   - a skip run in which no script VM moves (the same code, pc and stack in both VM tables) and no disc read ends
- *     for skipstall= frames (120) is lifted, with the waiting VMs in the log;
+ *     for skipstall= frames (120) is lifted, with the waiting VMs in the log; frames in which a voice clip plays
+ *     are not counted (skipvoice=, below);
  *   - lifting clears the skip run's bit as the script's own end of a skip does (D_0037A378 bit 0), so the event goes
  *     on as played from where its scripts wait, and START can skip its rest again. */
 int kh1_skip_guard = 1;
@@ -86,6 +87,21 @@ int kh1_skip_guard = 1;
  * a wait for the player; one lifted too early only plays the rest of its event. */
 int kh1_skip_stall = 120;
 #define SKIP_STALL_FRAMES (kh1_skip_stall > 0 ? kh1_skip_stall : 1)
+/* config.txt skipvoice= (KH1_HOST_SKIPVOICE; issue 457, docs/skip-run-stalls.md): a skip run whose scripts stand
+ * still while a voice clip plays waits for the sound, not for the player, and is not counted as still for up to this
+ * many frames (1200 the default; 0: counted, as before).  The skip run leaves a voice clip that was playing at the
+ * START to its end, and a script that changes the music waits for every voice to end first (sndctl.c's
+ * func_0011e340, polled by event/sound.c's load callbacks; script library 250 waits for the change): Traverse Town's
+ * first event, skipped at Vita3K frame 5,700, stood still from 5,848 on library 250 (the music change) and ended by
+ * itself at 6,066 with skipstall=300, but skipstall=120 lifted it at 5,968 (the clip as the holder is read from the
+ * code; the sound: lines below name it on the next run).  The clip is a stream of kind 1 in the sound driver's status block,
+ * the one snd_rpc.c's func_001ecd08 counts. */
+int kh1_skip_voice = 1200;
+extern u8 D_0063D640[] __attribute__((weak)); /* src/data/data_0063.s: the sound driver's status block */
+#define SND_STREAMS 0x1800  /* its 4 streams (snd_rpc.c's SndStream): kind +0 (1 a voice), used +4 */
+#define SND_STREAM_SIZE 0x48
+#define SND_SE_SIZE 0xb4    /* its 24 sound-effect slots at +0 (SndSe: used +0) */
+#define SND_PENDING 0x1f00  /* the bank transfers not yet done */
 static int naming; /* script library 392 opened the name entry and it has not closed */
 static u32 lifted; /* skip runs lifted */
 s32 func_0024d490(void); /* nameentry.c: D_0046A53C, 1 once the name entry has closed */
@@ -211,6 +227,36 @@ static void vm_code(const char *set, s32 k, VmRec *v) {
     }
 }
 
+/* skipvoice: a voice clip plays (a stream of kind 1 in use, as func_001ecd08 counts them) */
+static int voice_playing(void) {
+    int i;
+    if (!D_0063D640) return 0;
+    for (i = 0; i < 4; i++) {
+        const u8 *p = D_0063D640 + SND_STREAMS + i * SND_STREAM_SIZE;
+        if ((s8)p[4] && (p[0] & 0x7f) == 1) return 1;
+    }
+    return 0;
+}
+
+/* the sound driver's state in the skip-run dumps: the streams in use (kind 1 a voice clip, 0 an object's sound), the
+ * sound-effect slots in use, the bank transfers not yet done and the script manager's sound-load bits (D_00389C90's
+ * 0x3070 bits 51-57: event/sound.c's music and wave loads; script library 250 waits on bit 51) */
+static void snd_dump(void) {
+    char line[160];
+    int i, len = 0, se = 0;
+    if (!D_0063D640) return;
+    for (i = 0; i < 4; i++) {
+        const u8 *p = D_0063D640 + SND_STREAMS + i * SND_STREAM_SIZE;
+        if ((s8)p[4])
+            len += snprintf(line + len, sizeof line - len, " %d:kind %d addr %x", i, p[0] & 0x7f,
+                            (unsigned)*(const s32 *)(p + 0x10));
+    }
+    for (i = 0; i < 24; i++) se += (s8)D_0063D640[i * SND_SE_SIZE] != 0;
+    printf("kh1-skip: frame %lu: sound: streams in use%s, sound effects %d, transfers pending %d, load bits %x\n",
+           kh1_host_frame(), len ? line : " none", se, (int)*(const s32 *)(D_0063D640 + SND_PENDING),
+           (unsigned)((*(u64 *)(D_00389C90 + 0x3070) >> 51) & 0x7f));
+}
+
 static void skip_log(void) {
     static unsigned long next;
     unsigned long f = kh1_host_frame();
@@ -224,6 +270,7 @@ static void skip_log(void) {
     vm_dump("room", v, n);
     v = second_vms(&n);
     vm_dump("second", v, n);
+    snd_dump();
 }
 
 /* skipguard's stall test: a hash of both VM tables' code, pc and stack depth, the event bits and the disc reads
@@ -257,21 +304,36 @@ static void skip_lift(const char *why) {
     vm_dump("room", v, n);
     v = second_vms(&n);
     vm_dump("second", v, n);
+    snd_dump();
     D_0037A378 &= ~1;
 }
 
+/* same: the still frames counted toward the lift; still: all still frames since the scripts last moved; voiced: those
+ * of them a voice clip kept from being counted (skipvoice=), told once a stretch when they reach the window */
 static void skip_stall(void) {
-    static u32 sig, same;
+    static u32 sig, same, still, voiced, said;
     char why[48];
     u32 s;
     if (!kh1_skip_guard || !armed || !(D_0037A378 & 1)) {
-        same = 0;
+        same = still = voiced = said = 0;
         return;
     }
     s = skip_sig();
     if (s != sig) {
         sig = s;
-        same = 0;
+        same = still = voiced = said = 0;
+        return;
+    }
+    still++;
+    if (kh1_skip_voice > 0 && voiced < (u32)kh1_skip_voice && voice_playing()) {
+        voiced++;
+        same = 0; /* the window starts again when the clip has ended */
+        if (!said && still >= (u32)SKIP_STALL_FRAMES) {
+            said = 1;
+            printf("kh1-skip: frame %lu: skipguard: no script moved for %u frames while a voice clip plays: not lifted "
+                   "(skipvoice=%d)\n", kh1_host_frame(), (unsigned)still, kh1_skip_voice);
+            snd_dump();
+        }
         return;
     }
     if (++same >= SKIP_STALL_FRAMES) {
@@ -357,8 +419,8 @@ void kh1_sceneskip_pad_live(u8 *data, int live) {
     static int said;
     if (!said) {
         said = 1;
-        printf("kh1-skip: skipguard=%d (a skip run that reaches the name entry or stalls %d frames is lifted)\n",
-               kh1_skip_guard, SKIP_STALL_FRAMES);
+        printf("kh1-skip: skipguard=%d (a skip run that reaches the name entry or stalls %d frames is lifted; "
+               "skipvoice=%d)\n", kh1_skip_guard, SKIP_STALL_FRAMES, kh1_skip_voice);
     }
     if (armed && (D_0037A378 & 1)) free_taken_down();
     skip_log();
