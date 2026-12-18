@@ -1143,6 +1143,13 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/port/canvas.c" -lm
   "$W/storeread_test" > "$W/storeread.log" || { cat "$W/storeread.log"; exit 1; }
   tail -n 1 "$W/storeread.log"
+  # #465: the menus' canvas-wide window fills (winpart.nostrict.c func_00205938 / func_00205e30) to the wide view's
+  # edges (widemenu=1), a narrower window, the 4:3 view and widemenu=0 unchanged; --gc-sections keeps the two fills
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -fno-strict-aliasing -ffunction-sections -fdata-sections -DKH1_HOST \
+      -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/src" -Wl,--gc-sections -o "$W/winfill_test" "$ROOT/tests/host/winfill_test.c" \
+      "$ROOT/src/text/winpart.nostrict.c" -lm
+  "$W/winfill_test" > "$W/winfill.log" || { cat "$W/winfill.log"; exit 1; }
+  tail -n 1 "$W/winfill.log"
   # KH1_HOST_COUNTS's high-water marks (host/null/counts.c, session 96)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/counts_test" \
       "$ROOT/tests/host/counts_test.c" "$ROOT/host/null/counts.c"

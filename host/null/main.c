@@ -53,6 +53,8 @@
  *                       Session 97: with KH1_HOST_WIDE the shot line says what the 512-wide model
  *                       cannot show (the view's sides) and the display shot is read back by the
  *                       stretched copy's margin (host/null/present.c, kh1_present_wide).
+ *   KH1_HOST_WIDEMENU=0 (#465) with KH1_HOST_WIDE, the menus' canvas-wide window fills stay in the
+ *                       4:3 canvas (the Vita's widemenu=0); 1, the default, widens them to the view.
  *   KH1_HOST_COUNTS=1   (session 96) the high-water marks of countcheck.py's DATA rows (renderer
  *                       B's lists, the collision candidates, the message pointers, the grid cells,
  *                       the trigger boxes, the windows' message lists), sampled at each vblank, DMA
@@ -1419,6 +1421,7 @@ int kh1_cd_image_open(const char *path);
 void kh1_view_init(float aspect); /* host/port/view.c */
 extern float kh1_view_wide;
 extern int kh1_view_side16;
+extern int kh1_widemenu; /* host/port/view.c, #465 */
 void kh1_null_hud_wide(int margin16); /* host/null/plat_null.c */
 int kh1_present_init(int w, int h, int target, const char *dir, const void *send); /* host/null/present.c */
 void kh1_present_wide(int side16);
@@ -3344,6 +3347,13 @@ int main(int argc, char **argv) {
                    -kh1_view_side16 / 16.0, 512 + kh1_view_side16 / 16.0, kh1_view_side16);
             /* session 92: the HUD's anchored parts move to the wide edges (renderer-spec 5.3.1) */
             kh1_null_hud_wide(kh1_view_side16); /* session 95: the one rounded margin */
+            {
+                const char *wm = getenv("KH1_HOST_WIDEMENU"); /* #465 */
+                if (wm && *wm) {
+                    kh1_widemenu = atoi(wm) != 0;
+                    printf("kh1-host: widemenu=%d\n", kh1_widemenu);
+                }
+            }
         }
     }
     {

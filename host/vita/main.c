@@ -112,6 +112,10 @@
  *                             gauges and command menu at the screen's edges, menus and text in the centred 4:3
  *                             canvas; needs the GPU picture (else 2); 2 the 4:3 picture stretched to the whole
  *                             screen; 0 the 4:3 picture in black bars, as before (widescreen=N: the same)
+ *       widemenu=1            #465 (the default): under wide=1 the menus' window fills that cover the whole 4:3 canvas
+ *                             (the header, footer and backdrop panels of the field menu, the Load / Save Menus, the
+ *                             journal; winpart.nostrict.c) run to the screen's edges like their rules; their text and
+ *                             boxes stay in the centred canvas.  0 keeps those fills 4:3 (before #465)
  *       fps=1                 the mod menu's FPS counter (host/vita/menu.c), the pictures a second; 0 (the default)
  *                             off
  *       swapox=1              swaps circle and cross for the whole game (cross confirms, the western layout);
@@ -4083,6 +4087,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "iopmemab") == 0) iop_mem_ab = atoi(v);
     else if (strcmp(line, "iopcbab") == 0) iop_cb_ab = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);
+    else if (strcmp(line, "widemenu") == 0) kh1_widemenu = atoi(v) != 0; /* #465 */
     else if (strcmp(line, "strip") == 0) strip_always = atoi(v);
     else if (strcmp(line, "logkeep") == 0) { } /* #212: read before the log opens (logkeep_read) */
     else {
@@ -4466,6 +4471,8 @@ int main(int argc, char **argv) {
     { extern f32 kh1_render_scale; if (kh1_render_scale != 1.0f) vlog("kh1-vita: rscale=%.2f: the 3D, display and Z-as-colour targets at %.0f%% of the PS2's size\n", (double)kh1_render_scale, (double)(kh1_render_scale * 100.0f)); }
     vlog("kh1-vita: screen: %s\n", wide == 1 ? "16:9, the wide view (wide=1)" : wide == 2 ? "4:3 stretched to 16:9 (wide=2)"
                                                                                : "4:3 in black bars (wide=0)");
+    if (wide == 1) vlog("kh1-vita: widemenu=%d (the menus' canvas-wide panels %s; #465)\n", (int)kh1_widemenu,
+                        kh1_widemenu ? "to the screen's edges, the default" : "in the 4:3 canvas");
     if (gpu_on) {
         kh1_pipes_start();
         kh1_gs_prim_hook = timed_prim;
