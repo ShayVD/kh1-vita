@@ -649,8 +649,8 @@ For such a load, the GS worker no longer reads the palette cache or the CLUT buf
   carries the palette, from `kh1_gsmem_clut_keyed`. That converts the entries the load's key found (`clut_k`'s `v`,
   read the way the CLUT buffer gives them back: an 8-bit load's swizzle, a 4-bit load's CSA), and no CLUT buffer read.
 - **The consumer owns a palette cache.** The recording queue's consumer has its own cache (`kpal`), using the last
-  `srcopn=` slots (96 by default) of the GPU's 256 palette slots. The worker's cache keeps the first 160
-  (`kh1_palcache_range`). The consumer keeps each kid's palette and slot, and binds it (`kh1_cmd_clut`).
+  `srcopn=` slots (32 by default since #466, 96 before) of the GPU's 256 palette slots. The worker's cache keeps the
+  first 224 (`kh1_palcache_range`). The consumer keeps each kid's palette and slot, and binds it (`kh1_cmd_clut`).
 - **Fills reach the hook.** A fill's words go into the consumer's copy for that frame (three frames deep), which
   `kh1_pipes_frame_pal` hands to the frame's hook (`so_rd`: `w_submit`, `w_hook` and the hooks run in place).
 - **The memos are keyed by kid.** The worker's memos for these loads (`rp_same`, `clutmm`, `palcycle`, `clutskip`) do
@@ -703,6 +703,36 @@ What stays on the worker:
 
 `cmdbuf.c`'s atfree reads the worker's cache (`kh1_pipes_palcache_if`), so it finds no palette for the consumer's
 slots and keeps the alpha test for those draws (its conservative answer).
+
+#### The consumer's slots: 32, not 96 (#466, 2026-12-18)
+
+The worker's cache and the consumer's cache split one slot numbering (the GPU's 256 palettes). A slot the consumer
+keeps is a slot the worker's cache cannot fill, and the worker's cache still answers every load srcop does not take:
+no source key, drawn CLUT pages, other ops' loads, and the lookups' palette binds. With `srcopn=96` the worker had 160
+slots. Busy frames bind more distinct palettes than that. The worker's cache then ran full: `kh1_palcache_get` returned
+-1, and the draw went out with no palette. In the `srcop=` line that is `palette caches full: worker N`.
+
+What it looked like: in Traverse Town's hotel (world 3 room 5, owner's card, `tt_hotel_talk_vita.txt`), Yuffie's speech
+window and its text were not drawn (the window's state was right) and the HP gauge was not drawn. This happened with
+the scene before it skipped, chained or played in full. `srcop=0` drew both. In batch 110's `tt2` route (second
+district) the worker's cache was also full (34,752 loads with no slot over the run), with no grab to show what was lost.
+
+The consumer needs few slots: its cache holds the kids' palettes, and it filled at most 8 in a watchdog window on batch
+110's routes (14 in a whole `tt2` run with 16 slots, 33 in the hotel route). So `srcopn=` is now 32 by default, and the
+worker's cache has 224 slots. `srcopn=` (16 to 128) and `srcop=0` stay as switches.
+
+Measured in Vita3K, the same VPK (`runtime/autopilot/runs/issue-466-1/`, `t11-*`, `t12-*`):
+
+| run | worker full (loads) | consumer fills | consumer full | speech window / HP gauge |
+| --- | --- | --- | --- | --- |
+| hotel, `srcopn=96` | 40,587 | 33 | 0 | not drawn / not drawn |
+| hotel, `srcopn=32` | 0 | 33 | 0 | drawn / drawn |
+| hotel, `srcopn=16` | 0 | - | 0 | drawn / - |
+| `tt2`, `srcopn=96` (batch 110) | 34,752 | - | 0 | - |
+| `tt2`, `srcopn=32` | 0 | 14 | 0 | - |
+
+`tests/host/cmdbuf_test.c` `palroom` loads 200 distinct 16-entry CLUTs in one frame and checks that each gets a slot.
+With `srcopn=96` it fails: 160 filled, the rest with no slot.
 
 #### Step 4b: the texture ops by source key (#432, 2026-12-17)
 

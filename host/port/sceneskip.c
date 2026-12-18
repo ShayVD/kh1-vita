@@ -183,6 +183,48 @@ static void free_taken_down(void) {
     }
 }
 
+/* scenelog=1 (issue 466): the message windows' whole state, at a skip run's start, its end, each skipchain and, for
+ * 3,000 frames after a skip run, every 30 frames while a window is held: the bookkeeping (wst, the template each shows,
+ * tst / cnt of the 8 templates), each window's own state (Win.state +0x18, its close callback +0x14) and its text
+ * object (+0x80: the state +0x92, the glyph buffer +0xa0), and the flags that keep text from being drawn (fldtext.c's
+ * func_0010e4f0: D_002C5958 bit 13, D_002C1304), the skip state the window tasks read (D_002BC740) and the window
+ * tasks started so far (D_00495254) */
+extern s32 D_002C5958 __attribute__((weak)), D_002C1304 __attribute__((weak)), D_002BC740 __attribute__((weak));
+extern s32 D_00495254 __attribute__((weak)), D_002BBE18 __attribute__((weak));
+#define WEAK_S32(x) (&(x) ? (int)(x) : -1)
+static unsigned long win_until;
+static void win_dump(const char *why) {
+    char line[1200];
+    int i, len = 0;
+    const s32 *cnt = (const s32 *)(D_00389C90 + 0x1010);
+    if (!kh1_scene_log) return;
+    for (i = 0; i < 4; i++) {
+        const u8 *w = D_00629E70 + i * MSGWIN_SIZE;
+        len += snprintf(line + len, sizeof line - len, " [%d: wst %d tpl %d state %d cb %x text %d/%d buf %x]", i,
+                        D_00389C90[i], (int)(s8)D_00389C90[0x1030 + i], (int)*(const s32 *)(w + WIN_STATE),
+                        (unsigned)*(const u32 *)(w + 0x14), w[0x91], w[0x92], (unsigned)*(const u32 *)(w + 0xa0));
+        if (D_00389C90[i]) /* the draw's fields (objwin.nostrict.c func_0010b6c0's Win_0b6c0) */
+            len += snprintf(line + len, sizeof line - len,
+                            " {f6 %d anim %d kind %d f1c %.2f pos %.0f,%.0f size %.1fx%.1f s %.2f,%.2f}",
+                            *(const u16 *)(w + 6), *(const u16 *)(w + 8), *(const u16 *)(w + 0xa),
+                            *(const f32 *)(w + 0x1c), *(const f32 *)(w + 0x30), *(const f32 *)(w + 0x34),
+                            *(const f32 *)(w + 0x40), *(const f32 *)(w + 0x44), *(const f32 *)(w + 0x50),
+                            *(const f32 *)(w + 0x54));
+    }
+    printf("kh1-skip: frame %lu: windows (%s): bits %x skiprun %d flags5958 %x gameover %d tasks %d be18 %d;%s\n",
+           kh1_host_frame(), why, (unsigned)D_0037A378, WEAK_S32(D_002BC740), (unsigned)WEAK_S32(D_002C5958),
+           WEAK_S32(D_002C1304), WEAK_S32(D_00495254), WEAK_S32(D_002BBE18), line);
+    for (len = 0, i = 0; i < 8; i++)
+        len += snprintf(line + len, sizeof line - len, " %d/%d", D_00389C90[4 + i], (int)cnt[i]);
+    printf("kh1-skip: frame %lu: templates (tst/cnt):%s\n", kh1_host_frame(), line);
+}
+static void win_watch(void) {
+    unsigned long f = kh1_host_frame();
+    if (!kh1_scene_log || armed || f % 30) return;
+    if (D_00389C90[0] | D_00389C90[1] | D_00389C90[2] | D_00389C90[3])
+        win_dump(f > win_until ? "a window" : "after a skip");
+}
+
 /* With scenelog=1, every 300 frames while a skip run lasts: the event bits, and each script VM that is not idle
  * (instruction 9) with its pc, instruction, argument (24: the script library's entry) and the top of its stack, so a
  * skip run that does not end names what its script waits for (issue 243). */
@@ -417,6 +459,7 @@ static int skip_it(void) {
     arm_rooms = room_changes();
     lift_now = 0;
     printf("kh1-skip: frame %lu: event skipped (the script runs to its end in the game's skip run)\n", kh1_host_frame());
+    win_dump("the skip");
     return 1;
 }
 
@@ -473,14 +516,19 @@ void kh1_sceneskip_pad_live(u8 *data, int live) {
     skip_stall();
     if (armed && !(D_0037A378 & 1)) { /* the script (or a room load) ended the skip run */
         printf("kh1-skip: frame %lu: the event's skip run is over\n", kh1_host_frame());
+        win_dump("the skip run's end");
         skip_over();
-        skip_chain();
+        if (skip_chain()) win_dump("skipchain");
         lift_now = 0;
+        win_until = kh1_host_frame() + 3000;
     } else if (armed && !(D_0037A378 & 2)) { /* the event is over with the skip run still on */
         D_0037A378 &= ~1;
         printf("kh1-skip: frame %lu: the event ended in its skip run: skip run off\n", kh1_host_frame());
+        win_dump("the event's end");
         skip_over();
+        win_until = kh1_host_frame() + 3000;
     }
+    win_watch();
     if (on || kh1_scene_log) { /* the log's trace of the events START could skip */
         static int was;
         int ev = (D_0037A378 & 2) != 0;
