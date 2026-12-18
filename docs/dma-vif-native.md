@@ -1119,6 +1119,44 @@ Not run: the GXM stand-in's pictures (hours under qemu). The digests (the GS mod
 frame) are the picture check here; natobj's payloads are the same parts with the same keys on both sides. The console pair (di3 / tt, bowe=3 against bowe=2) is the check of the speed: the `bowe=`
 line's "programs run" should read ~0 a window where 0.8.282 read 1,910.
 
+**The island's 1,357 programs run, measured (#343, 2026-12-14): P12, the lit program; they stay.** The same ARM host
+route as above (`di_jump.txt`, 7,000 frames, bowe=3), with a temporary count at bo_send's not-learnt path of the chain's
+b_prog index, the program micro memory holds (tr_find's number) and the VU's pc after the run, and the same at natobj's
+`VU not at P18's entry` refusals:
+
+| program chain (b_prog index) | runs | the VU after the run | learnt |
+|---|---|---|---|
+| 0 | 1 | P11, pc 7 (its entry) | yes, owed from then on |
+| 2 | 1 | P13, pc 6 | yes |
+| 4 | 1 | P10, pc 6 | yes |
+| 16 | 1 | P18, pc 7 | yes |
+| 1 (x48 bit 0, the lit form) | **1,353** | **P12, pc 7 (P12's entry)** | no: bd_prog accepts only 18 / 11 / 15 / 10 / 13, so `kh1_vu1_obj_prog` is -1 and the chain is tried again at every send |
+
+natobj's 1,353 refusals are the same parts: each was noted as a P11 part (`e->prog` 11), and at its draw the VU is at
+P12, so `no_draw` takes `num = -11` and refuses it (`VU not at P18's entry`), and its mesh chain is walked (natone's
+`sent per packet: 1353`). One program run per refused part, so the count matches the 1,353 sends back exactly; the other
+4 runs are the four chains' learning runs.
+
+**Why they stay.** P12 is renderer B's *lit* rigid program (docs/native-plan-stages-0-5.md stage 2: P18 plus three
+parallel lights over the vertices' normals), chosen when the game writes the part's light block (`D_00272DA4`) instead of
+its colour. natobj cannot take these parts by any switch inside this issue's reach:
+- **The entry check** cannot let P12 in: natobj's mesh carries no normals (every natobj vertex has a zero normal, which is
+  what natobjpack relies on) and its payload's light rows are zero, so a P12 part drawn by natobj would lose its lighting.
+  Drawing it as P11 (the noted program) would do the same.
+- **Owing chain 1** would save nothing: its parts' mesh chains are walked, and bowe=2 / 3 replays an owed header and
+  program before any walked renderer B mesh chain (that chain's VU run reads the state the set-up leaves). The run would
+  move from the program's send to the pay, and the GS order would be the replay's.
+
+So the 1,357 stay until natobj draws P12's parts itself: its mesh with the vertices' normals and the light block's
+lights / colours in the payload (natvb12's lit form already lights them in the shader, KH1GpuVertLit), then bowe learns
+chain 1 as P12 like the others. That is new work (natobj12), not a switch. Its size on the console: the route draws 27,400
+natobj parts and 1,353 P12 parts in 7,000 frames (~5 %); di3scene has none. The P12 parts are already drawn natively per
+packet by natvb12; what they cost is the walk of their mesh chain and the program's VU run.
+
+This run's counts equal #313's bowe=3 run (27,400 parts drawn natively, 1,353 refused, 1,357 programs run, 4 chains
+learnt), so the route is unaffected by #403 (run with the default `KH1_HOST_TRICTX`; `di_jump.txt` passes no save
+point: it starts with New Game and host/null/room.c puts its save image back at the Dive's door).
+
 ## Step 4, ninth: renderer A's set-ups written, never paid (#316, 2026-11-24, `raset=4`)
 
 **Why.** Since `raset=1` (step 4, third) every owed renderer A set-up was paid: before the next send that reads the VU,
@@ -1337,6 +1375,81 @@ sender. The GS worker gets the same ops either way, so the change saves only the
 (the taken sends' time is 513 ms on tt and 604 ms on di under qemu, from the 1-in-8 sampled clock). That is not a
 measured gain. A console pair (`gspktrec=1` against 0, Traverse Town) is still needed: `dma.gif.sends` should fall
 and the walk split's GIF time should fall with it.
+
+## The rest of channel 1 by sender (#320, 2026-12-15, `rablk=1`)
+
+**Measured first.** Batch 96's gate runs (Vita3K, develop d8e3478e's defaults) gave `dma.v1.walked` (perfcount, the
+whole route) of 4,318 (tt), 2,121 (dj), 7,135 (di3scene), 12,629 (dcscene), 2,967 (di3skip) and 181,912 (gummi). The
+counter is `kh1_dma_ch_sends[1]` less the sends taken at their send, and its list of taken sends left out rasmall's
+programs alone (`kh1_dma_rs_n[0]`, natra-small), which are taken without the walk: on tt, tt2, dj and po7 those were
+all but 6-123 of the count (tt 4,312 of 4,318).
+
+A measuring build (develop + a temporary per-sender count at the point where `dma_walk` starts the tag loop, i.e.
+after every native path refused the send; senders named with addr2line on the build's own ELF, Vita3K's load offset
+0) gave the VIF1 sends that really walk, for the whole route:
+
+| route | sender | shape (first tags) | walked |
+| --- | --- | --- | --- |
+| tt, dj | `func_0015f018` | one END block (boot) | 1 |
+| tt, dj | `func_00106b98`, `func_001274c8` | far mesh / shadow set-up, the first of each (raset learns the program from it) | 1-3 |
+| di3scene | `func_00106b98` (dmapool.c, renderer A's node) | REF P4 (188 qw), REF 9, REF 42, REF header 2, **REF block 346 qw**, END | **2,251** |
+| di3skip | the same | the same (block 346 qw) | 892 |
+| dcscene | the same | the same (block 367 qw) | 1,951 |
+| gummi | `func_0015f388` (mdlgs, the Gummi chains) | REF, REF, END (96,078); REF, REF, CALL, RET, REFE (50,217) | **146,295** |
+| gummi | `func_00106b98` | REF, REF, CALL, RET, REFE (the same Gummi shape) | 4,457 |
+
+The senders the issue named were not walked on these routes: the HUD (gauge.c `func_00242c08`, dmgnum.c), the effects
+P6-P8, `func_00106e18` (grideff.c) and the shadows (`func_00127500` / `func_001274c8`, taken by raset / natp1call /
+rasmall since #316 and natra-small; one learning walk a route). Outside Gummi the only sender left is renderer A's
+far-mesh chain with a block under 512 qw: `ra_shape` took only blocks of 512 qw or more, so these were walked tag by
+tag with their P4 set-up run on the VU model.
+
+**What changed.** `host/null/dmawalk.c` `ra_shape` accepts the far-mesh chain's block at any size with `rablk=1` (the
+default); the chain then goes through `ra_send` as the larger blocks do: the set-up's state from the game's data
+(raset=4, rafar), the block drawn by natfar from its plan, a block natfar refuses written and walked inside `ra_send`.
+`rablk=0` keeps the 512-qw floor (walked as before). Counter: `kh1_dma_rablk_n`, chains taken whose block is under 512
+qw (host exit line `rablk=`; the Vita line `kh1-vita: rablk=%d: renderer A chains taken with a block under 512 qw N`
+comes with the key).
+
+Switch: `rablk=` (config, `host/vita/keys/keys_dma.c`, outside #320's files: a checked patch in the run folder,
+`keys_dma-rablk.patch`, until it is committed; host `KH1_HOST_RABLK`): 1 the default, 0 the old path.
+
+**Vita3K, the same routes with rablk=1 / rablk=0** (relinked build, the counting diagnostic still in):
+
+| route | rablk=0: walked (small P4 blocks) | rablk=1: walked | chains taken with a small block |
+| --- | --- | --- | --- |
+| di3scene (to frame 7,200) | 2,101 | 0 | 2,133 |
+| dcscene (to frame 7,500) | 1,951 | 0 | 2,032 |
+
+With rablk=1 natfar draws the small blocks as it draws the large ones (Vita3K: blocks by natfar 3,946 -> 6,163 on
+di3scene, 2,564 -> 4,632 on dcscene; "key changed walked" 0 in both).
+
+**Host check** (ARM host build under qemu-arm, `--gxm`, one binary, `KH1_HOST_VITALIKE=1 TRACE=2 QUIET=1 GSQ=1 GPUQ=1
+RECQ=1 VU1=1 VU1TR=1 NATIVE=1 WIDE=1 CLOCK=1 GSQ_CHECK=50 NATP0NEAR=0`, `KH1_HOST_RABLK=0` against the default, 4,400
+frames, a picture every 301 frames; scripts and logs in `runtime/autopilot/runs/issue-320-1/`). `NATP0NEAR=0` is the
+Vita's default; the host's own default (7) keeps natfar's P4 not ready, so without it every far block, small or large,
+is walked inside `ra_send` (that pair, `run-di3-*` / `run-dc-*`, was also identical, 88 / 88 digests):
+
+| route | | rablk=0 | rablk=1 |
+| --- | --- | --- | --- |
+| di3scene (`di3_scene_vita.txt`, `goto=1,3,10`) | chains with a small block taken | 0 | 747 |
+| | blocks by natfar (raset line) / walked | 1,868 / 2 | 2,615 / 2 |
+| | GS digests / pictures (5, from 3,009) | 88 / 15 target hashes | identical |
+| dcscene (`dc_scene_en.txt`, `goto=2,0,2`) | chains with a small block taken | 0 | 483 |
+| | blocks by natfar / walked | 1,051 / 5 | 1,534 / 5 |
+| | GS digests / pictures (3, from 3,611) | 88 / 9 target hashes | identical |
+
+**Fixed-frame console pictures are still owed.** The Vita3K capture pair (`CAPTURE=1`, `hold=` at 3,601-7,101 on
+di3scene and 3,701-7,401 on dcscene, rablk=1 against 0: `p-*` in the run folder) ran to the end with every hold
+answered, but each window grab was transparent: the Mac's screen was locked during the runs. Vita3K may not draw every
+GPU path anyway (emulation-map.md section 3), so the console pair (`rablk=1` against `rablk=0`, the day-end cutscene's
+sky / sea) is what judges the draw (kb `gpu-path-can-drop-effects-while-counters-trade`).
+
+**The counter.** perfcount's `dma.v1.walked` still counts rasmall's programs alone until `host/vita/perfcount.c` adds
+`kh1_dma_rs_n[0]` to its taken sends (a patch outside #320's files); with it tt / dj fall from ~1 a frame to ~0.
+
+What is still walked on channel 1 after this: the Gummi chains (`func_0015f388`, gumcall's territory, ~150,000 sends a
+flight route; their own row in emulation-map.md 3b) and the few first sends a program is learned from.
 
 ## #323, first step: the last walked channel-1 sends (2026-12-15)
 

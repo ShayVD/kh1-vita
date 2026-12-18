@@ -1,6 +1,8 @@
 /* tests/host/vu1chain_test.c's stand-in for out/gen/vu1_tr.c (the user's programs, never committed): five one-word
  * "programs" numbered as the native parses' (P18, P11, P10, P0, P4), each told apart by its MPG word; running one
- * records what it reads (vu1chain_test.c fk_run).  No game data. */
+ * records what it reads (vu1chain_test.c fk_run).  No game data.
+ * #416: since v0.4.0 (2026-12-11, docs/disc-support.md) a TrProg is known by hashes of its words (vu1.c tr_step), not
+ * the words: h16 (unread for programs of 16 words or fewer), then ha / hb of fk_w[i]'s two words as tr_find makes them */
 static int fk_run(u32 pc);
 static const u32 fk_w[5][2] = {
     { 0x11110018u, 0x8000033Cu }, { 0x11110011u, 0x8000033Cu }, { 0x11110010u, 0x8000033Cu },

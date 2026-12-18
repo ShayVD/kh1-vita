@@ -66,6 +66,7 @@ static u32 gxm_max_calls, gxm_max_scenes;
 #define batcher (rec->b)
 void *malloc(__SIZE_TYPE__);
 void *calloc(__SIZE_TYPE__, __SIZE_TYPE__);
+void *realloc(void *, __SIZE_TYPE__);
 char *getenv(const char *);
 void free(void *);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
@@ -166,6 +167,32 @@ static void tex_check(u32 lo, u32 hi, const u32 *t) {
         if (kh1_pipes_tc_bad < 16)
             printf("kh1-host: texcheck: TEX0 %08x %08x: %u of %u texels differ from GS memory's\n", lo, hi, bad, n);
         kh1_pipes_tc_bad++;
+    }
+}
+/* #406 (gsmem.c texbig, docs/emulation-map.md "The lookups with no source key"): texbig=2's check, each texture a
+ * lookup got while gsmem.c keyed a texture over 128 blocks by its bindings compared with GS memory's decode, as
+ * tex_check does: [0] lookups keyed so, [1] checked, [2] differing, [3] texels checked.  Weak: gsmem.c without texbig
+ * leaves it 0 */
+extern int kh1_gsmem_texbig __attribute__((weak));
+extern u32 kh1_gsmem_src_big __attribute__((weak));
+u32 kh1_pipes_tb_n[4];
+static u32 tb_big0;
+static void tb_note(u32 lo, u32 hi, const u32 *t) {
+    static u32 *buf;
+    u32 n = 1u << (lo >> 26 & 15) << ((lo >> 30 | hi << 2) & 15), i, bad = 0;
+    if (!&kh1_gsmem_src_big || kh1_gsmem_src_big == tb_big0) return;
+    tb_big0 = kh1_gsmem_src_big;
+    kh1_pipes_tb_n[0]++;
+    if (kh1_gsmem_texbig != 2 || !t || (lo >> 26 & 15) > 10 || ((lo >> 30 | hi << 2) & 15) > 10) return;
+    if (!buf && !(buf = (u32 *)malloc((1u << 20) * 4))) return;
+    tex_read(lo, hi, buf, 0);
+    for (i = 0; i < n; i++) bad += buf[i] != t[i];
+    kh1_pipes_tb_n[1]++;
+    kh1_pipes_tb_n[3] += n;
+    if (bad) {
+        if (kh1_pipes_tb_n[2] < 16)
+            printf("kh1-host: texbig check: TEX0 %08x %08x: %u of %u texels differ from GS memory's\n", lo, hi, bad, n);
+        kh1_pipes_tb_n[2]++;
     }
 }
 /* 2026-11-10 (stage 4, gsmem.c texsrc=2): each texture a lookup finds that a source binding is, decoded from the
@@ -381,6 +408,34 @@ static u32 rp_first;
 static int pal_known(u32 id, u32 n);
 static u32 rp_ok, rp_lo, rp_hi, rp_ta, rp_tb, rp_use, rp_frame, rp_cls, rp_key[6];
 static s16 rp_slot;
+/* #405 (docs/emulation-map.md "Source-keyed lookups", step 3; config rpsrc=, host KH1_HOST_RPSRC; 1 the default): the
+ * memo above keyed its load's outcome by gsmem.c's stamps, which every store, binding, waiting copy or draw mark
+ * anywhere in GS memory moves.  What the outcome reads of GS memory is the CLUT's entries alone, and gsmem.c found
+ * them by a key that is not GS memory's state: the CLUT's blocks' bindings and places with CBP, CPSM and the 8 / 4-bit
+ * read (clutsrc's source key), or their content hashes (cluthash's); with TEX0 (CSA, CLD) and TEXA here, the kept
+ * answers' generation (the conversions) and the CLUT's pages not drawn into (clutskip's test, made again only when a
+ * draw mark moved), that key is the memo's (kh1_gsmem_clut_srckey).  A load read by its address alone keeps the
+ * stamps.  The palette cache's state (bound slot, use, frame) stays in the memo as before.  0 the off switch (the
+ * stamps, as before); 2 the check mode: the stamps decide, the source key is asked beside them on every load and
+ * compared (kh1_pipes_rs_n), and a load only the source key would have left out is done in full and must go the left
+ * out way (clutskip, the memo's slot); pppskip=2 with rpsrc=1 checks every repeat the source key takes the same way.
+ * kh1_pipes_rs_n: [0] repeats taken by the source key that the stamps would have missed; check mode: [1] both took,
+ * [2] the source key only, [3] the stamps only, [4] of [2] those whose full load was not left out (a stale answer) */
+int kh1_pipes_rpsrc = 1;
+u32 kh1_pipes_rs_n[5];
+int kh1_gsmem_clut_srckey(u32 lo, u32 hi, u32 *k);
+static u32 rp_sk[6];
+static int rp_skok, rs_chk;
+static void rp_keep(u32 lo, u32 hi) { /* (the memo's keys: the stamps and the source key) */
+    kh1_gsmem_rep_key(rp_key);
+    rp_skok = kh1_gsmem_clut_srckey(lo, hi, rp_sk);
+}
+/* (#401 / #405, lkop: the loads that reached the memo by op and by its first test that failed, LKR_*: taken, memo off
+ * (outside w_ppp / w_grec / hudskip), none kept, inside natmap T1, another TEX0, TEXA, the bound CLUT moved, the slot,
+ * the palette cache's use, its frame, the source key (or a CLUT page drawn), the stamps (no source key)) */
+enum { LKR_HIT, LKR_OFF, LKR_NOMEMO, LKR_T1, LKR_TEX0, LKR_TEXA, LKR_OC, LKR_SLOT, LKR_USE, LKR_FRAME, LKR_SRC,
+       LKR_STAMPS, LKR_N };
+u32 kh1_pipes_lk_rw[4][LKR_N];
 static void rp_why(u32 lo, u32 hi, const KH1GsState *s) { /* (0.0.226: rp_same's tests one by one, for the count) */
     u32 k[6], i, w;
     if (!rp_ok) w = RW_NOMEMO;
@@ -399,13 +454,66 @@ static void rp_why(u32 lo, u32 hi, const KH1GsState *s) { /* (0.0.226: rp_same's
     }
     kh1_pipes_hq_clut[kh1_pipes_hq_in - 1][w]++;
 }
-static int rp_same(u32 lo, u32 hi, const KH1GsState *s) {
+/* the memo's tests of the recorder's own state (rp_same's first part): LKR_HIT when they all hold */
+static int rp_pre(u32 lo, u32 hi, const KH1GsState *s) {
+    if (!rp_ok) return LKR_NOMEMO;
+    if (t1_in) return LKR_T1;
+    if (lo != rp_lo || hi != rp_hi) return LKR_TEX0;
+    if (s->texa.lo != rp_ta || s->texa.hi != rp_tb) return LKR_TEXA;
+    if (!oc_ok) return LKR_OC;
+    if (a_pslot != rp_slot) return LKR_SLOT;
+    if (pal->use != rp_use) return LKR_USE;
+    if (pal->frame != rp_frame) return LKR_FRAME;
+    return LKR_HIT;
+}
+static int rp_old(void) { /* (the stamps unchanged) */
     u32 k[6];
-    if (!rp_ok || t1_in || lo != rp_lo || hi != rp_hi || s->texa.lo != rp_ta || s->texa.hi != rp_tb || !oc_ok ||
-        a_pslot != rp_slot || pal->use != rp_use || pal->frame != rp_frame)
-        return 0;
     kh1_gsmem_rep_key(k);
     return !memcmp(k, rp_key, sizeof k);
+}
+/* #405: the source key unchanged (1), changed (0), or no source key now or then (-1: the stamps decide) */
+static int rp_new(u32 lo, u32 hi) {
+    u32 k[6];
+    if (!rp_skok || !kh1_gsmem_clut_srckey(lo, hi, k)) return -1;
+    if (memcmp(k, rp_sk, 5 * sizeof k[0])) return 0;
+    if (k[5] != rp_sk[5]) { /* (a draw mark moved: the CLUT's pages tested again, as clutskip does) */
+        u32 cpsm = hi >> 19 & 15, cbp = hi >> 5 & 0x3FFF, b8 = (lo >> 20 & 7) == 3;
+        if (cpsm == 1) cpsm = 0;
+        if (kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) || kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1)) return 0;
+        rp_sk[5] = k[5];
+    }
+    return 1;
+}
+/* the memo's answer for a load whose recorder tests held (rp_pre), by rpsrc's mode, counted */
+static int rp_key_same(u32 lo, u32 hi) {
+    int o, n;
+    if (kh1_pipes_rpsrc == 1) {
+        n = rp_new(lo, hi);
+        if (n < 0) return rp_old();
+        if (n && !rp_old()) kh1_pipes_rs_n[0]++;
+        return n;
+    }
+    o = rp_old();
+    if (kh1_pipes_rpsrc == 2) { /* (check mode: the stamps decide; the source key's answer beside them) */
+        n = rp_new(lo, hi);
+        if (n < 0) n = o;
+        if (n && o) kh1_pipes_rs_n[1]++;
+        else if (n) kh1_pipes_rs_n[2]++, rs_chk = 1;
+        else if (o) kh1_pipes_rs_n[3]++;
+    }
+    return o;
+}
+static int rp_same(u32 lo, u32 hi, const KH1GsState *s) {
+    return rp_pre(lo, hi, s) == LKR_HIT && rp_key_same(lo, hi);
+}
+/* (lkop: the first test that failed, read only but for rp_new's kept draw-mark count) */
+static int rp_whyk(u32 lo, u32 hi, const KH1GsState *s) {
+    int w, n;
+    if (!kh1_gsmem_pppskip) return LKR_OFF;
+    if ((w = rp_pre(lo, hi, s)) != LKR_HIT) return w;
+    n = kh1_pipes_rpsrc == 1 ? rp_new(lo, hi) : -1;
+    if (n >= 0) return n ? LKR_HIT : LKR_SRC;
+    return rp_old() ? LKR_HIT : LKR_STAMPS;
 }
 /* 2026-11-27 (docs/gs-worker-ops.md "The CLUT loads"): the GS worker's CLUT loads by the op that made them (dmawalk.c
  * kh1_dma_opk: 0 other, 1 w_grec, 2 w_ppp, 3 w_block): [0] loads, [1] left out (palcycle, pppskip, clutskip), and of
@@ -443,6 +551,26 @@ int kh1_pipes_tmsmp = 1;
  * so, [2] differing in check mode, [3] check mode's compares */
 int kh1_pipes_clutpeek = 1;
 u32 kh1_pipes_cpk_n[4];
+/* #401 (docs/emulation-map.md "Source-keyed lookups"; a profile, 0 the default; the Vita's lkop=, host KH1_HOST_LKOP):
+ * the recorder's texture lookups and CLUT loads by the op that made them (kh1_dma_opk, as kh1_pipes_clop) and by what
+ * answered them, to say how many a recorder off the GS worker could answer from source keys alone.  Texture lookups
+ * (kh1_pipes_lk_tex[op][LKT_*]): every lookup; the last one's again (texskip: TEX0 and the pages' stamp); else the
+ * texture cache's path (the pages' stamp; a source key; the source read and found held; GS memory's contents: version,
+ * signature, words or hash; decoded from a source; decoded from GS memory; no entry: a target or a loose texture).
+ * Each lookup is also asked what could key it (kh1_gsmem_tex_src, read only but for its view / multi counters): one
+ * binding exactly, a view or several bindings, a render target (the pages' draw marks), nothing but GS memory.  The
+ * palette half of a lookup: the bound slot known with no copy (clutpeek, natra), the CLUT buffer read (pal_of), a
+ * palette put.  CLUT loads (kh1_pipes_lk_clut[op][LKC_*]): every load; left out by a memo (pppskip, palcycle: keyed by
+ * gsmem.c's stamps); natra's answer; keyed by its blocks' sources (clutsrc); by their content hashes (cluthash); else
+ * read from GS memory; and, of all of them, those clutpeek answered with no copy.  0: none of it (not one test) */
+enum { LKT_ALL, LKT_SAME, LKT_STAMP, LKT_SRCHIT, LKT_SRCREAD, LKT_GSHIT, LKT_SRCDEC, LKT_GSDEC, LKT_NONE, LKT_KEY1,
+       LKT_KEY2, LKT_TGT, LKT_NOKEY, LKT_PKNOWN, LKT_PREAD, LKT_PPUT, LKT_N };
+enum { LKC_ALL, LKC_MEMO, LKC_RA, LKC_SRC, LKC_HASH, LKC_GS, LKC_PEEK, LKC_N };
+int kh1_pipes_lkop;
+u32 kh1_pipes_lk_tex[4][LKT_N], kh1_pipes_lk_clut[4][LKC_N];
+extern u32 kh1_gsmem_clutsrc_n;
+static int lk_pal; /* (the lookup's palette half: 0 none, LKT_PKNOWN, LKT_PREAD; put: lk_put) */
+static int lk_put;
 static u32 tm_seq;
 static u32 tm_w(void) { /* (the weight of this load's or lookup's times: 0 not timed) */
     if (!kh1_vu1_clock) return 0;
@@ -486,10 +614,647 @@ static void ra_cap_set(u32 lo, u32 hi, u32 id, u32 n, s32 slot) {
     kh1_pipes_ra_cap[5] = (u32)slot;
     kh1_pipes_ra_cap[6] = slot >= 0 ? pal->slot[slot].gen : 0;
 }
+/* #415 (docs/emulation-map.md "The CLUT memo by source key"; config clutmm=, host KH1_HOST_CLUTMM; 1 the default): the
+ * memo above (rp_same) keeps one load, and only while the palette cache's use count stands: the effects alternate
+ * TEX0s (A, B, A) and a lookup between two loads hits a palette, so most of what it misses is a load seen a few loads
+ * before.  This one keeps clutmmn= loads (16; at most MM_MAX), in the memo's mode (pppskip) outside natmap T1, each by
+ * its TEX0, TEXA and the CLUT's source key (kh1_gsmem_clut_srckey's k[0..3]: clutsrc's key, the blocks' bindings and
+ * places with CBP, CPSM and the 8 / 4-bit read, or cluthash's, their contents; and its kind), with its answer: the
+ * conversion's id, its count and the palette slot with that slot's gen.  A load that rp_same did not leave out and
+ * that finds its entry with the slot still holding it (kh1_pipes_ra_pal_ok, as natra asks) takes the answer as
+ * natra's is taken: no kh1_gsmem_clut_peek / _clut, no pal_get, a hit on the slot as pal_get gives it, and the rest
+ * of the load (clutskip, the put) as before.  What the slot holds is the conversion of the entries the source key
+ * names, with CSA (TEX0) and TEXA: the key's, and the slot's gen says it was not refilled since.  The kept
+ * conversions' generation (k[4], which any new conversion anywhere moves: in tt 95 % of the misses of a key with it)
+ * is not in the key: when it moved, gsmem.c may have converted this CLUT again under a new id (the same colours) and
+ * the answer's id is the older one.  An id is one conversion's, so two loads with one id still have one palette
+ * (clutskip's test stays exact); only a skip between this load and a neighbour given the newer id is lost.  0: off,
+ * every such load asks gsmem.c as before; 2: the check mode, a hit is done in full too and its slot, count and fill
+ * compared (kh1_pipes_mm_n[4], must stay 0), its id apart ([9]).  kh1_pipes_mm_n: [0] taken, [1] no entry, [2] an
+ * entry whose slot no longer held it, [3] check mode's compares, [4] those whose slot, count or fill differed,
+ * [5] answers kept, [6] loads with no source key, [7] of [1]: an entry of the same TEX0 and TEXA kept by another
+ * source key, [8] of [0]: taken with the generation moved since kept, [9] of [3]: the id differed */
+#define MM_MAX 64
+int kh1_pipes_clutmm = 1;
+int kh1_pipes_clutmmn = 16; /* (config clutmmn=, host KH1_HOST_CLUTMMN: the entries, 1 to MM_MAX) */
+#define MM_N (kh1_pipes_clutmmn < 1 ? 1 : kh1_pipes_clutmmn > MM_MAX ? MM_MAX : kh1_pipes_clutmmn)
+u32 kh1_pipes_mm_n[10];
+static struct { u32 lo, hi, ta, tb, k[4], cg, id, n, gen; s32 slot; } mm_e[MM_MAX];
+static u32 mm_at, mm_k[6];
+static int mm_kok;
+/* the entry of this load (its key in mm_k), -1 none */
+static int mm_find(u32 lo, u32 hi, u32 ta, u32 tb) {
+    int i;
+    for (i = 0; i < MM_N; i++)
+        if (mm_e[i].n && mm_e[i].lo == lo && mm_e[i].hi == hi && mm_e[i].ta == ta && mm_e[i].tb == tb &&
+            !memcmp(mm_e[i].k, mm_k, sizeof mm_e[i].k))
+            return i;
+    return -1;
+}
+static void mm_why(u32 lo, u32 hi, u32 ta, u32 tb) { /* (a load with no entry: another key of its TEX0 kept?) */
+    int i;
+    kh1_pipes_mm_n[1]++;
+    for (i = 0; i < MM_N; i++)
+        if (mm_e[i].n && mm_e[i].lo == lo && mm_e[i].hi == hi && mm_e[i].ta == ta && mm_e[i].tb == tb) {
+            kh1_pipes_mm_n[7]++;
+            return;
+        }
+}
+static void mm_keep(u32 lo, u32 hi, u32 ta, u32 tb, u32 id, u32 n, s32 slot) {
+    int i;
+    if (!mm_kok || !id || !n || slot < 0 || slot >= KH1_PALCACHE_SLOTS) return;
+    if ((i = mm_find(lo, hi, ta, tb)) < 0) i = (int)(mm_at++ % (u32)MM_N);
+    mm_e[i].lo = lo;
+    mm_e[i].hi = hi;
+    mm_e[i].ta = ta;
+    mm_e[i].tb = tb;
+    memcpy(mm_e[i].k, mm_k, sizeof mm_e[i].k);
+    mm_e[i].cg = mm_k[4];
+    mm_e[i].id = id;
+    mm_e[i].n = n;
+    mm_e[i].slot = slot;
+    mm_e[i].gen = pal->slot[slot].gen;
+    kh1_pipes_mm_n[5]++;
+}
+/* #424 (docs/emulation-map.md "Step 4a: the palette ops by source key"; config srcop=, srcopn=, host KH1_HOST_SRCOP,
+ * KH1_HOST_SRCOPN; 1 the default): a w_ppp CLUT load whose entries a source key names (kh1_gsmem_clut_srckey:
+ * clutsrc's or cluthash's) and whose CLUT pages no draw has marked is answered by that key, with no palette cache and
+ * no CLUT buffer on the GS worker.  The worker keeps a table of keys (SO_KIDS, direct-mapped: the key, how the load
+ * reads the entries, CPSM / 8 or 4 bits / CSA, and TEXA as kh1_gsmem_clut masks it); a key's index is its kid.  The
+ * load puts an r_kclut op with TEX0 and the kid, and the first time the kid names this key, the palette
+ * (kh1_gsmem_clut_keyed: the kept entries the load's key found, converted as the CLUT buffer would read them back).
+ * The recording queue's consumer owns a palette cache of its own (kpal: the last srcopn= slots of the GPU's palette
+ * numbering, the worker's cache keeps the others), keeps each kid's palette and the slot it was given, and binds it
+ * (kh1_cmd_clut); a fill's 256 words go to a copy of the frame's (SO_FR frames deep), which kh1_pipes_frame_pal hands
+ * to the frame's hook.  The worker's memos for such loads are keyed by the kid: the same kid again, bound, with the
+ * same TEX0 in the same frame, puts nothing (clutskip's rule; its CLUT pages tested as before), and a lookup that reads
+ * the bound kid's palette (the same CPSM, size, CSA and TEXA) needs no palette check (in a new frame it puts the kid
+ * again, as a palette op, so the consumer's cache marks it used).  Everything else (another op's loads, no source key,
+ * drawn CLUT pages, another lookup) goes as before.  0: off, as before (one test); 2: the check mode, every such load
+ * goes as before and is also keyed: the consumer compares the kid's kept palette with the palette the old path bound
+ * (kh1_pipes_so_n[10], must stay 0), and the worker the keyed conversion now with it ([11]).
+ * kh1_pipes_so_n: [0] loads put by key, [1] left out (the bound kid), [2] first sightings (the palette sent), [3] no
+ * source key, [4] CLUT pages drawn, [5] lookups that found the bound kid's palette, [6] of them put again in a new
+ * frame, [7] the consumer's fills, [8] the consumer's loads with no slot (its cache full), [9] check mode's compares,
+ * [10] of them the kept palette differed, [11] the conversion now differed, [12] check mode's loads with no palette
+ * bound to compare, [13] kids taken over by another key */
+int kh1_pipes_srcop = 1;
+int kh1_pipes_srcopn = 96; /* (the consumer's slots, 16 to 128) */
+u32 kh1_pipes_so_n[14];
+int kh1_gsmem_clut_keyed(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out);
+#define SO_SLOT (-7) /* (a_pslot: the bound palette is the keyed one, so_bkid; the consumer knows its slot) */
+#define SO_KIDS 512
+#define SO_FR 3
+static int so_on;           /* (srcop as the recorder was made) */
+static u32 so_base, so_cnt; /* (the consumer's slots) */
+static struct { u32 how, ta, tb, k[4]; } so_w[SO_KIDS];
+static u32 so_seq, so_bkid, so_bhow, so_bta, so_btb, so_blo, so_bhi, so_bframe;
+static KH1PalCache *kpal;
+typedef struct { u32 n, gen; s32 slot; u32 col[256]; } SoPal;
+static SoPal *so_c;            /* (the consumer's: a kid's palette and its slot) */
+static u32 (*so_fr)[256];      /* (the consumer's fills by frame copy and slot, SO_FR x so_cnt) */
+static u8 *so_frh;
+static u32 so_fw, so_last;     /* (the copy the frame being recorded fills; the one the last frame op ended) */
+static volatile u32 so_rd;     /* (the copy the hook running now reads) */
+static u32 so_buf[256], so_cbuf[512];
+static int so_ck_on;
+static u32 so_ck_kid, so_ck_n;
+/* how a TEX0 reads the CLUT buffer (CPSM, entries, CSA; 0: not indexed) and TEXA as the conversion reads it */
+static u32 so_how(u32 lo, u32 hi, u32 *ta, u32 *tb) {
+    u32 psm = lo >> 20 & 63, cpsm = hi >> 19 & 15, csa = hi >> 24 & 31, b8 = psm == 0x13 || psm == 0x1B;
+    if (!(b8 || psm == 0x14 || psm == 0x24 || psm == 0x2C) || hi >> 23 & 1) return 0;
+    if (cpsm == 1) cpsm = 0;
+    if (cpsm) *ta &= 0x80FF, *tb &= 0xFF;
+    else *ta = *tb = 0;
+    return 1u << 31 | cpsm | (b8 ? 256u : 16u) << 4 | csa << 16;
+}
+static u32 so_idx(u32 how, u32 ta, u32 tb, const u32 *k) {
+    u32 h = k[0] ^ k[1] * 3 ^ k[2] * 5 ^ k[3] * 7 ^ how * 9 ^ ta * 11 ^ tb * 13;
+    h ^= h >> 16;
+    h *= 0x85EBCA6Bu;
+    h ^= h >> 13;
+    return h & (SO_KIDS - 1);
+}
+static void r_kclut(const u32 *a, const u32 *d, u32 nqw) {
+    SoPal *e = &so_c[a[2] & (SO_KIDS - 1)];
+    s32 slot = -1;
+    int fill = 0;
+    (void)nqw;
+    if (a[3]) {
+        memcpy(e->col, d, a[3] * 4);
+        e->n = a[3];
+        e->slot = -1;
+    }
+    if (e->n) {
+        if (e->slot >= 0 && kpal->slot[e->slot].gen == e->gen && kpal->slot[e->slot].n == e->n) {
+            slot = e->slot;
+            kh1_palcache_hit(kpal, slot);
+        } else {
+            slot = kh1_palcache_get(kpal, e->col, e->n, &fill);
+            e->slot = slot;
+            e->gen = slot >= 0 ? kpal->slot[slot].gen : 0;
+        }
+    }
+    if (fill) {
+        u32 j = so_fw * so_cnt + (u32)slot - so_base;
+        memcpy(so_fr[j], kpal->slot[slot].col, 1024);
+        so_frh[j] = 1;
+        kh1_pipes_so_n[7]++;
+    }
+    if (slot < 0) kh1_pipes_so_n[8]++;
+    if (a[5] & 1) kh1_cmd_palette(rec, a[0], a[1], slot, fill);
+    else kh1_cmd_clut(rec, a[0], a[1], slot, fill);
+}
+static void r_kchk(const u32 *a, const u32 *d, u32 nqw) {
+    SoPal *e = &so_c[a[0] & (SO_KIDS - 1)];
+    (void)nqw;
+    if (a[1]) {
+        memcpy(e->col, d, a[1] * 4);
+        e->n = a[1];
+        d += a[1];
+    }
+    kh1_pipes_so_n[9]++;
+    kh1_pipes_so_n[10] += e->n != a[2] || memcmp(e->col, d, a[2] * 4) != 0;
+}
+/* the consumer's frame ends (frame_begin, in order with its ops): its cache's frame, and the next copy for fills
+ * (#432: srctex's texture cache and its fills' copy too) */
+static void st_frame(int rotate);
+static void so_frame(void) {
+    st_frame(so_on == 1);
+    if (so_on != 1) return;
+    so_last = so_fw;
+    kh1_palcache_frame(kpal);
+    so_fw = (so_fw + 1) % SO_FR;
+    memset(so_frh + so_fw * so_cnt, 0, so_cnt);
+}
+static void so_init(void) {
+    const char *e;
+#ifndef __vita__
+    if ((e = getenv("KH1_HOST_SRCOP")) != 0) kh1_pipes_srcop = (int)strtoul(e, 0, 0);
+    if ((e = getenv("KH1_HOST_SRCOPN")) != 0) kh1_pipes_srcopn = (int)strtoul(e, 0, 0);
+#else
+    (void)e;
+#endif
+    so_on = kh1_pipes_srcop == 1 || kh1_pipes_srcop == 2 ? kh1_pipes_srcop : 0;
+    if (!so_on) return;
+    so_cnt = (u32)(kh1_pipes_srcopn < 16 ? 16 : kh1_pipes_srcopn > 128 ? 128 : kh1_pipes_srcopn);
+    so_base = KH1_PALCACHE_SLOTS - so_cnt;
+    so_c = (SoPal *)calloc(SO_KIDS, sizeof *so_c);
+    if (so_on == 1) {
+        kpal = (KH1PalCache *)calloc(1, sizeof *kpal);
+        so_fr = (u32 (*)[256])malloc(SO_FR * so_cnt * 1024);
+        so_frh = (u8 *)calloc(SO_FR * so_cnt, 1);
+    }
+    if (!so_c || (so_on == 1 && (!kpal || !so_fr || !so_frh))) {
+        so_on = 0;
+        return;
+    }
+    if (so_on == 1) {
+        kh1_palcache_init(kpal);
+        kh1_palcache_range(kpal, so_base, so_cnt);
+        kh1_palcache_range(pal, 0, so_base);
+    }
+}
+/* the load by its key (1: taken; 0: it goes as before).  chk: the check mode's half, the key found and kept only */
+static int so_take(u32 lo, u32 hi, int chk) {
+    const KH1GsState *s = kh1_gs_state();
+    u32 k[6], ta = s->texa.lo, tb = s->texa.hi, how, i, n = 0, a[6], cpsm, cbp, b8, *co;
+    if (ra_on || !kh1_gsmem_pppskip || t1_in || cl_opk() != 2 || !(how = so_how(lo, hi, &ta, &tb))) return 0;
+    if (!kh1_gsmem_clut_srckey(lo, hi, k)) {
+        kh1_pipes_so_n[3]++;
+        return 0;
+    }
+    cpsm = hi >> 19 & 15;
+    cbp = hi >> 5 & 0x3FFF;
+    b8 = (lo >> 20 & 7) == 3;
+    if (cpsm == 1) cpsm = 0;
+    if (kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) || kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1)) {
+        kh1_pipes_so_n[4]++;
+        return 0;
+    }
+    i = so_idx(how, ta, tb, k);
+    if (so_w[i].how != how || so_w[i].ta != ta || so_w[i].tb != tb || memcmp(so_w[i].k, k, sizeof so_w[i].k)) {
+        if (!(n = (u32)kh1_gsmem_clut_keyed(lo, hi, s->texa.lo, s->texa.hi, so_cbuf))) {
+            kh1_pipes_so_n[3]++;
+            return 0;
+        }
+        kh1_pipes_so_n[13] += so_w[i].how != 0;
+        if (a_pslot == SO_SLOT && so_bkid == i) a_pslot = -1; /* (its palette changes: bound by the old path next) */
+        so_w[i].how = how;
+        so_w[i].ta = ta;
+        so_w[i].tb = tb;
+        memcpy(so_w[i].k, k, sizeof so_w[i].k);
+        kh1_pipes_so_n[2]++;
+    }
+    if (chk) {
+        so_ck_on = 1;
+        so_ck_kid = i;
+        so_ck_n = n;
+        return 0;
+    }
+    co = kh1_pipes_clop[2];
+    co[0]++;
+    kh1_pipes_ra_cap[0] = 0;
+    kh1_pipes_clut_n++;
+    kh1_pipes_cls_n[0][cls_clut(lo, hi)]++;
+    if (!n && a_pslot == SO_SLOT && so_bkid == i && lo == so_blo && hi == so_bhi && pal->frame == so_bframe) {
+        kh1_pipes_clut_skipped++;
+        co[1]++;
+        kh1_pipes_so_n[1]++;
+        return 1;
+    }
+    nat_flush(); /* a joined native op first (2026-10-31) */
+    if (cl_valid && kh1_recq_puts == cl_after) co[6]++;
+    co[3]++;
+    a[0] = lo;
+    a[1] = hi;
+    a[2] = i;
+    a[3] = n;
+    a[4] = ++so_seq; /* (never joined with the op before) */
+    a[5] = 0;
+    kh1_recq_put(r_kclut, a, 6, n ? so_cbuf : 0, n / 4);
+    cl_after = kh1_recq_puts;
+    cl_valid = 1;
+    cb_put = 1;
+    a_pslot = SO_SLOT;
+    so_bkid = i;
+    so_bhow = how;
+    so_bta = ta;
+    so_btb = tb;
+    so_blo = lo;
+    so_bhi = hi;
+    so_bframe = pal->frame;
+    oc_ok = 0;
+    rp_ok = 0;
+    rp_first = 0;
+    pc_ok = 0;
+    pc_c = 0;
+    tex_look = pal_look = 1;
+    tl_why = TL_CLUT;
+    kh1_pipes_so_n[0]++;
+    return 1;
+}
+/* the check mode's other half, the old path done: the palette it bound against the kid's */
+static void so_post(u32 lo, u32 hi) {
+    u32 a[4], n, i;
+    if (!so_ck_on) return;
+    so_ck_on = 0;
+    if (a_pslot < 0 || !(n = pal->slot[a_pslot].n)) {
+        kh1_pipes_so_n[12]++;
+        return;
+    }
+    {
+        const KH1GsState *s = kh1_gs_state();
+        u32 m = (u32)kh1_gsmem_clut_keyed(lo, hi, s->texa.lo, s->texa.hi, so_buf);
+        kh1_pipes_so_n[11] += m != n || memcmp(so_buf, pal->slot[a_pslot].col, n * 4) != 0;
+    }
+    for (i = 0; i < n; i++) so_cbuf[so_ck_n + i] = pal->slot[a_pslot].col[i];
+    a[0] = so_ck_kid;
+    a[1] = so_ck_n;
+    a[2] = n;
+    a[3] = ++so_seq;
+    kh1_recq_put(r_kchk, a, 4, so_cbuf, (so_ck_n + n) / 4);
+}
+/* #424: the srcop= line (the Vita's watchdog by window, from its own copy of the counts; the host's at the end) */
+const char *kh1_pipes_so_line(void) {
+    static char t[640];
+    static u32 l[14], lf[2];
+    u32 n[14], f[2], i;
+    for (i = 0; i < 14; i++) n[i] = kh1_pipes_so_n[i] - l[i], l[i] = kh1_pipes_so_n[i];
+    f[0] = pal ? pal->full : 0;
+    f[1] = kpal ? kpal->full : 0;
+    snprintf(t, sizeof t, "srcop=%d (%u slots of its own): %u w_ppp CLUT loads put by their source key, %u left out (the bound "
+        "key), %u keys sent; not taken: %u no source key, %u CLUT pages drawn; lookups: %u found the bound key's "
+        "palette, %u of them put again in a new frame; the consumer: %u palettes filled, %u loads with no slot; "
+        "palette caches full: worker %u, consumer %u; %u keys taken over; check: %u compared, %u differ, %u "
+        "conversions differ, %u with no palette bound", so_on, so_on == 1 ? so_cnt : 0, n[0], n[1], n[2], n[3],
+        n[4], n[5], n[6], n[7], n[8], f[0] - lf[0], f[1] - lf[1], n[13], n[9], n[10], n[11], n[12]);
+    lf[0] = f[0];
+    lf[1] = f[1];
+    return t;
+}
+/* #432 (docs/emulation-map.md "Step 4b: the texture ops by source key"; config srctex=, srctexn=, host KH1_HOST_SRCTEX,
+ * KH1_HOST_SRCTEXN; 1 the default): a w_ppp texture lookup whose texels a source key names (kh1_gsmem_tex_src) and
+ * that the sources can give whole is answered on the recording queue's consumer, with no texture cache and no GS
+ * memory read on the GS worker.  The worker asks for the key and for where each texel lies in the sources: one
+ * binding that is exactly the texture is one rectangle (its source address is the key's first word); a texture over
+ * several bindings, or with never written blocks, is a list of its block-sized cells, each the source address of the
+ * cell's top left texel and the source's row length (kh1_gsmem_tex_src_cells, weak: a gsmem.c without it leaves those
+ * lookups to the worker).  A cell's binding must read its bytes in the texture's own PSM (CT32, T8 or T4); a view in
+ * another PSM, a block stored since (#419's kept blocks: their source may be freed) and a target are left to the
+ * worker.  The lookup puts an r_ktex op with TEX0, the key and the cells.  The consumer owns a texture cache of its
+ * own (ktex: the last srctexn= slots of the GPU's texture numbering, the worker's cache the others, and a budget of
+ * its own taken from the worker's), resolves the key with kh1_texcache_get_key and fills a new entry from the cells
+ * (st_fill, objtex's ot_fill pattern), and binds it (kh1_cmd_texture); a fill's texels go to a copy of the frame's
+ * (SO_FR frames deep, srcop's rotation), which kh1_pipes_frame_texels hands to the frame's hook.  A kept copy that may
+ * be a cell's source (gsimage.c's w_big_drop) gives its bindings up on the worker as before, and is freed only after
+ * the consumer has run every op put before the drop (r_kdrop hands it back; st_drain frees it as gsmem.c's rule
+ * says).  Every other lookup goes as before.  0: off, as before; 2: the check mode: every lookup goes as before, and
+ * those srctex=1 would put are also put with the hash of the worker's answer: the consumer fills from the cells and
+ * compares (kh1_pipes_st_n[10]), and compares its cache's entry for the key ([11]).
+ * kh1_pipes_st_n: [0] lookups put by key, [1] of them one binding, [2] cells, [3] not taken: no source key, [4] not
+ * taken: no cells (a view, a kept block, no kh1_gsmem_tex_src_cells), [5] not taken: too large, [6] the consumer's
+ * answers by its cache, [7] its fills, [8] its lookups with no slot (cache full), [9] check mode's compares, [10] of
+ * them the fill differed, [11] the entry differed, [12] check mode's lookups the worker kept no texture for, [13] kept
+ * copies given up through the consumer, [14] of them freed after it, [15] left unfreed (the hand back full) */
+int kh1_pipes_srctex = 1;
+int kh1_pipes_srctexn = 32; /* (the consumer's slots, 8 to 128) */
+u32 kh1_pipes_st_n[16];
+int kh1_gsmem_tex_src_cells(u32 lo, u32 hi, u32 *cells, u32 max) __attribute__((weak));
+#define ST_CELLS 1024u           /* (cells an op carries at most) */
+#define ST_TEXELS (256u << 10)   /* (a texture's texels at most: the consumer's scratch) */
+#define ST_BUDGET (1u << 20)     /* (the consumer's budget, texels, at most a quarter of the worker's) */
+#define ST_SLOT (-9)             /* (lt_tex: the consumer's answer) */
+static int st_on;
+static u32 st_base, st_cnt;
+static KH1TexCache *ktex;
+static u32 st_cells[ST_CELLS * 2 + 4];
+static u32 *st_fb[SO_FR], st_fcap[SO_FR], st_fused[SO_FR]; /* (the consumer's fills by frame copy: texels, offsets) */
+static u32 st_foff[SO_FR][128];                           /* (1 + the slot's texels' offset in st_fb; 0 none) */
+static u32 *st_ckbuf;
+#define ST_RING 4096u
+static struct { u32 lo, hi, bytes; } st_ring[ST_RING]; /* (kept copies the consumer is done with, back to the worker) */
+static u32 st_rh, st_rt;
+typedef struct { u32 lo, hi, mode, n; const u32 *c; } StFill;
+static u32 st_bw(u32 psm) { return psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 ? 16 : 8; }
+static u32 st_bh(u32 psm) { return psm == KH1_PSMCT32 ? 8 : 16; }
+/* the texels from the cells (texcache.h's KH1TexFill: as KH1TexRead gives them, CT32's word, T8 / T4's index) */
+static int st_fill(u32 *out, void *ctx) {
+    const StFill *f = (const StFill *)ctx;
+    u32 psm = f->lo >> 20 & 63, W = 1u << (f->lo >> 26 & 15), H = 1u << ((f->lo >> 30 | f->hi << 2) & 15);
+    u32 bw = W, bh = H, cx, cy, k = 0, x, y;
+    if (f->mode) {
+        bw = st_bw(psm) < W ? st_bw(psm) : W;
+        bh = st_bh(psm) < H ? st_bh(psm) : H;
+    }
+    for (cy = 0; cy < H; cy += bh)
+        for (cx = 0; cx < W; cx += bw, k++) {
+            u32 *o = out + cy * W + cx, s = f->c[2 * k + 1];
+            const u8 *p = (const u8 *)(unsigned long)f->c[2 * k];
+            if (k >= f->n) return -1;
+            for (y = 0; y < bh; y++, o += W) {
+                if (!p) { /* (a never written block: zeros) */
+                    memset(o, 0, bw * 4);
+                    continue;
+                }
+                switch (psm) {
+                case KH1_PSMT8:
+                    for (x = 0; x < bw; x++) o[x] = p[x];
+                    break;
+                case KH1_PSMT4:
+                    for (x = 0; x < bw; x++) o[x] = p[x >> 1] >> (x & 1) * 4 & 15;
+                    break;
+                default: memcpy(o, p, bw * 4); break;
+                }
+                p += s;
+            }
+        }
+    return 0;
+}
+/* the consumer: the key resolved in its own cache (srctex=1, bound) or compared (srctex=2) */
+static void r_ktex(const u32 *a, const u32 *d, u32 nqw) {
+    StFill f;
+    const u32 *t;
+    s32 slot = -1;
+    int decoded = 0;
+    (void)nqw;
+    f.lo = a[0];
+    f.hi = a[1];
+    f.mode = a[5] >> 16;
+    f.n = a[5] & 0xFFFF;
+    f.c = d;
+    t = kh1_texcache_get_key(ktex, a[0], a[1], a + 2, st_fill, &f, &decoded);
+    if (t) slot = ktex->last;
+    if (st_on == 2) { /* (check mode: a fill now, and the cache's entry, against the worker's answer) */
+        u32 n = 1u << (a[0] >> 26 & 15) << ((a[0] >> 30 | a[1] << 2) & 15);
+        if (a[8] == ~0u) {
+            kh1_pipes_st_n[12]++;
+            return;
+        }
+        kh1_pipes_st_n[9]++;
+        if (!st_ckbuf || st_fill(st_ckbuf, &f) || n != a[8] || kh1_texcache_hash(st_ckbuf, n) != a[7])
+            kh1_pipes_st_n[10]++;
+        if (slot < 0 || ktex->slot[slot].n != a[8] || ktex->slot[slot].hash != a[7]) kh1_pipes_st_n[11]++;
+        return;
+    }
+    if (slot < 0) kh1_pipes_st_n[8]++;
+    else if (decoded) kh1_pipes_st_n[7]++;
+    else kh1_pipes_st_n[6]++;
+    if (decoded && slot >= 0 && (u32)slot >= st_base && (u32)slot - st_base < st_cnt) {
+        u32 n = ktex->slot[slot].n, w = so_fw, need = st_fused[w] + n;
+        if (need > st_fcap[w]) { /* (the copy the hook reads is another: this one grows in place) */
+            u32 cap = need + (need >> 1) + (64u << 10);
+            u32 *nb = (u32 *)realloc(st_fb[w], cap * 4);
+            if (!nb) {
+                kh1_pipes_st_n[8]++;
+                slot = -1;
+                goto bind;
+            }
+            st_fb[w] = nb;
+            st_fcap[w] = cap;
+        }
+        memcpy(st_fb[w] + st_fused[w], t, n * 4);
+        st_foff[w][(u32)slot - st_base] = 1 + st_fused[w];
+        st_fused[w] = need;
+    }
+bind:
+    kh1_cmd_texture(rec, a[0], a[1], slot, decoded && slot >= 0, decoded && slot >= 0 ? ktex->slot[slot].n : 0);
+}
+/* the consumer: a kept copy no op it has still to run reads, handed back to the worker (st_drain) */
+static void r_kdrop(const u32 *a, const u32 *d, u32 nqw) {
+    u32 h = st_rh;
+    (void)d;
+    (void)nqw;
+    if (h - __atomic_load_n(&st_rt, __ATOMIC_ACQUIRE) >= ST_RING) {
+        kh1_pipes_st_n[15]++; /* (never freed: no op can read it after this, but the worker cannot be told) */
+        return;
+    }
+    st_ring[h % ST_RING].lo = a[0];
+    st_ring[h % ST_RING].hi = a[1];
+    st_ring[h % ST_RING].bytes = a[2];
+    __atomic_store_n(&st_rh, h + 1, __ATOMIC_RELEASE);
+}
+/* the worker: the kept copies the consumer is done with, freed as gsmem.c frees a copy given up (after the frame copy
+ * whose notes may point into it) */
+static void st_drain(void) {
+    u32 t = st_rt, h = __atomic_load_n(&st_rh, __ATOMIC_ACQUIRE);
+    for (; t != h; t++) {
+        unsigned long long p = (unsigned long long)st_ring[t % ST_RING].hi << 32 | st_ring[t % ST_RING].lo;
+        kh1_gsmem_src_forget((const void *)(unsigned long)p, st_ring[t % ST_RING].bytes, 1);
+        kh1_pipes_st_n[14]++;
+    }
+    __atomic_store_n(&st_rt, t, __ATOMIC_RELEASE);
+}
+/* gsimage.c's w_big_drop (weak there): with srctex on, the copy's bindings given up now, the buffer after the consumer */
+int kh1_pipes_st_drop(const void *p, u32 bytes) {
+    u32 a[4];
+    unsigned long long q = (unsigned long)p;
+    if (!st_on || !rec) return 0;
+    kh1_gsmem_src_forget(p, bytes, 0);
+    a[0] = (u32)q;
+    a[1] = (u32)(q >> 32);
+    a[2] = bytes;
+    a[3] = ++so_seq; /* (never joined) */
+    nat_flush();
+    kh1_recq_put(r_kdrop, a, 4, 0, 0);
+    kh1_pipes_st_n[13]++;
+    st_drain();
+    return 1;
+}
+static void st_init(void) {
+    const char *e;
+#ifndef __vita__
+    if ((e = getenv("KH1_HOST_SRCTEX")) != 0) kh1_pipes_srctex = (int)strtoul(e, 0, 0);
+    if ((e = getenv("KH1_HOST_SRCTEXN")) != 0) kh1_pipes_srctexn = (int)strtoul(e, 0, 0);
+#else
+    (void)e;
+#endif
+    st_on = kh1_pipes_srctex == 1 || kh1_pipes_srctex == 2 ? kh1_pipes_srctex : 0;
+    if (!st_on || !tex_ok || sizeof(void *) != 4) { /* (the cells carry 32-bit addresses) */
+        st_on = 0;
+        return;
+    }
+    st_cnt = (u32)(kh1_pipes_srctexn < 8 ? 8 : kh1_pipes_srctexn > 128 ? 128 : kh1_pipes_srctexn);
+    if (st_cnt > tex->capacity / 2) st_cnt = tex->capacity / 2;
+    st_base = tex->capacity - st_cnt;
+    ktex = (KH1TexCache *)calloc(1, sizeof *ktex);
+    if (st_on == 2) st_ckbuf = (u32 *)malloc(ST_TEXELS * 4);
+    if (!ktex || kh1_texcache_init_scratch(ktex, ST_TEXELS) || (st_on == 2 && !st_ckbuf)) {
+        st_on = 0;
+        return;
+    }
+    {
+        u32 b = kh1_texcache_budget / 4 < ST_BUDGET ? kh1_texcache_budget / 4 : ST_BUDGET;
+        if (st_on == 1) {
+            kh1_texcache_range(ktex, st_base, st_cnt, b, 0);
+            kh1_texcache_range(tex, 0, st_base, 0, b); /* (the worker's: the other slots, its budget less the consumer's) */
+        } else
+            kh1_texcache_range(ktex, 0, 0, b, 0); /* (check mode: binds nothing, any slot) */
+    }
+}
+/* the lookup by its key (1: put; 0: it goes as before).  chk: the check mode's half, put with the worker's answer */
+static int st_take(u32 lo, u32 hi, s32 wslot) {
+    u32 key[3], a[9], psm = lo >> 20 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, mode;
+    int w, m;
+    if (ra_on || !kh1_gsmem_pppskip || t1_in || cl_opk() != 2) return 0;
+    if (!(w = kh1_gsmem_tex_src(lo, hi, key))) {
+        kh1_pipes_st_n[3]++;
+        return 0;
+    }
+    if (tw > 10 || th > 10 || (n = 1u << tw << th) > ST_TEXELS) {
+        kh1_pipes_st_n[5]++;
+        return 0;
+    }
+    if (psm != KH1_PSMCT32 && psm != KH1_PSMT8 && psm != KH1_PSMT4) {
+        kh1_pipes_st_n[4]++;
+        return 0;
+    }
+    if (w == 1) { /* (one binding is the texture, in its PSM, from its first byte: key[0]) */
+        mode = 0;
+        st_cells[0] = key[0];
+        st_cells[1] = psm == KH1_PSMT4 ? (1u << tw) / 2 : psm == KH1_PSMT8 ? 1u << tw : 4u << tw;
+        m = 1;
+    } else if (!kh1_gsmem_tex_src_cells) {
+        kh1_pipes_st_n[4]++;
+        return 0;
+    } else {
+        mode = 1;
+        m = kh1_gsmem_tex_src_cells(lo, hi, st_cells, ST_CELLS);
+        if (m == -2) {
+            kh1_pipes_st_n[5]++;
+            return 0;
+        }
+        if (m <= 0) {
+            kh1_pipes_st_n[4]++;
+            return 0;
+        }
+    }
+    a[0] = lo;
+    a[1] = hi;
+    a[2] = key[0];
+    a[3] = key[1];
+    a[4] = key[2];
+    a[5] = mode << 16 | (u32)m;
+    a[6] = ++so_seq; /* (never joined) */
+    a[7] = wslot >= 0 ? tex->slot[wslot].hash : 0;
+    a[8] = wslot >= 0 ? tex->slot[wslot].n : ~0u;
+    st_cells[2 * m] = st_cells[2 * m + 1] = st_cells[2 * m + 2] = st_cells[2 * m + 3] = 0;
+    nat_flush(); /* a joined native op first (2026-10-31) */
+    kh1_recq_put(r_ktex, a, 9, st_cells, (2 * (u32)m + 3) / 4);
+    kh1_pipes_st_n[0]++;
+    kh1_pipes_st_n[mode ? 2 : 1]++;
+    return 1;
+}
+/* the consumer's frame ends (so_frame): its cache's frame, and (srctex=1) the next copy for fills; rotate: srcop moves
+ * the copies itself */
+static void st_frame(int rotate) {
+    if (st_on) kh1_texcache_frame(ktex);
+    if (st_on != 1) return;
+    if (!rotate) {
+        so_last = so_fw;
+        so_fw = (so_fw + 1) % SO_FR;
+    }
+    memset(st_foff[(so_fw + (rotate ? 1 : 0)) % SO_FR], 0, sizeof st_foff[0]);
+    st_fused[(so_fw + (rotate ? 1 : 0)) % SO_FR] = 0;
+}
+/* #432: the srctex= line (the Vita's watchdog by window; the host's at the end) */
+const char *kh1_pipes_st_line(void) {
+    static char t[640];
+    static u32 l[16], lf[2];
+    u32 n[16], f[2], i;
+    for (i = 0; i < 16; i++) n[i] = kh1_pipes_st_n[i] - l[i], l[i] = kh1_pipes_st_n[i];
+    f[0] = tex ? tex->full : 0;
+    f[1] = ktex ? ktex->full : 0;
+    snprintf(t, sizeof t, "srctex=%d (%u slots of its own): %u w_ppp texture lookups put by their source key (%u one binding, "
+        "%u by cells); not taken: %u no source key, %u no cells, %u too large; the consumer: %u answered by its cache, "
+        "%u filled, %u with no slot; texture caches full: worker %u, consumer %u; check: %u compared, %u fills differ, "
+        "%u entries differ, %u with no worker texture; kept copies: %u given up through the consumer, %u freed after it, "
+        "%u left", st_on, st_on == 1 ? st_cnt : 0, n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], f[0] - lf[0],
+        f[1] - lf[1], n[9], n[10], n[11], n[12], n[13], n[14], n[15]);
+    lf[0] = f[0];
+    lf[1] = f[1];
+    return t;
+}
+static void on_clut_do(u32 lo, u32 hi);
+static void on_clut_lk(u32 lo, u32 hi);
 static void on_clut(u32 lo, u32 hi) {
+    if (so_on == 1 && so_take(lo, hi, 0)) {
+        if (kh1_pipes_lkop) { /* (#401's lkop: answered by its source key) */
+            u32 *k = kh1_pipes_lk_clut[cl_opk()];
+            k[LKC_ALL]++;
+            k[LKC_SRC]++;
+        }
+        return;
+    }
+    if (so_on == 2) so_take(lo, hi, 1);
+    on_clut_lk(lo, hi);
+    if (so_on == 2) so_post(lo, hi);
+}
+static void on_clut_lk(u32 lo, u32 hi) {
+    u32 m0, r0, s0, h0, p0, *k;
+    if (!kh1_pipes_lkop) {
+        on_clut_do(lo, hi);
+        return;
+    }
+    k = kh1_pipes_lk_clut[cl_opk()]; /* (#401: lkop, what answered it) */
+    m0 = kh1_pipes_rep_n + kh1_pipes_pc_n[0] + kh1_pipes_mm_n[0]; /* (#415: clutmm's answers are the memo's too) */
+    r0 = (u32)ra_on;
+    s0 = kh1_gsmem_clutsrc_n;
+    h0 = kh1_gsmem_cluthash_n;
+    p0 = kh1_pipes_cpk_n[0];
+    on_clut_do(lo, hi);
+    k[LKC_ALL]++;
+    if (kh1_pipes_rep_n + kh1_pipes_pc_n[0] + kh1_pipes_mm_n[0] != m0) k[LKC_MEMO]++;
+    else if (r0) k[LKC_RA]++;
+    else if (kh1_gsmem_clutsrc_n != s0) k[LKC_SRC]++;
+    else if (kh1_gsmem_cluthash_n != h0) k[LKC_HASH]++;
+    else k[LKC_GS]++;
+    k[LKC_PEEK] += kh1_pipes_cpk_n[0] != p0;
+}
+static void on_clut_do(u32 lo, u32 hi) {
     const KH1GsState *s = kh1_gs_state();
     u32 t0, n, a[4], id, *co = kh1_pipes_clop[cl_opk()], tw;
-    int fill = 0, slot, chk = 0;
+    int fill = 0, slot, chk = 0, mm = -1, mchk = 0;
     co[0]++;
     kh1_pipes_ra_cap[0] = 0;
     if (kh1_pipes_hq_in && !ra_on) rp_why(lo, hi, s);
@@ -521,6 +1286,8 @@ static void on_clut(u32 lo, u32 hi) {
             kh1_pipes_pc_n[1]++;
         }
     }
+    rs_chk = 0;
+    if (kh1_pipes_lkop && !ra_on) kh1_pipes_lk_rw[cl_opk()][rp_whyk(lo, hi, s)]++; /* (#405) */
     if (!ra_on && kh1_gsmem_pppskip && rp_same(lo, hi, s)) {
         if (kh1_gsmem_pppskip == 1) {
             kh1_pipes_clut_n++;
@@ -541,12 +1308,27 @@ static void on_clut(u32 lo, u32 hi) {
     tw = tm_w();
     t0 = tm_now(tw);
     slot = -2;
+    mm_kok = 0;
+    if (!ra_on && kh1_pipes_clutmm && kh1_gsmem_pppskip && !t1_in) { /* #415 (clutmm: a kept answer, its slot held) */
+        if (!(mm_kok = kh1_gsmem_clut_srckey(lo, hi, mm_k))) kh1_pipes_mm_n[6]++;
+        else if ((mm = mm_find(lo, hi, s->texa.lo, s->texa.hi)) < 0) mm_why(lo, hi, s->texa.lo, s->texa.hi);
+        else if (!kh1_pipes_ra_pal_ok(mm_e[mm].slot, mm_e[mm].gen, mm_e[mm].n)) kh1_pipes_mm_n[2]++, mm = -1;
+        else if (kh1_pipes_clutmm == 2) kh1_pipes_mm_n[3]++, mchk = 1; /* (check mode: done in full, compared) */
+        else {
+            n = mm_e[mm].n;
+            id = mm_e[mm].id;
+            slot = mm_e[mm].slot;
+            kh1_palcache_hit(pal, slot);
+            kh1_pipes_mm_n[0]++;
+            kh1_pipes_mm_n[8] += mm_e[mm].cg != mm_k[4];
+        }
+    }
     if (ra_on) { /* (natra: the material's answer, its slot checked held) */
         n = ra_n;
         id = ra_id;
         slot = ra_slot;
         kh1_palcache_hit(pal, slot);
-    } else if (kh1_pipes_clutpeek) { /* (clutpeek: a kept answer whose palette slot is known needs no copy) */
+    } else if (slot == -2 && kh1_pipes_clutpeek) { /* (clutpeek: a kept answer whose palette slot is known needs no copy) */
         int pn = kh1_gsmem_clut_peek(lo, hi, s->texa.lo, s->texa.hi);
         if (pn == 0) n = 0, slot = -1, id = kh1_gsmem_clut_id();
         else if (pn > 0 && (slot = pal_known(id = kh1_gsmem_clut_id(), (u32)pn)) >= 0) {
@@ -568,6 +1350,11 @@ static void on_clut(u32 lo, u32 hi) {
         id = kh1_gsmem_clut_id();
         slot = n ? pal_get(pal_buf, n, &fill) : -1;
     }
+    if (mchk) { /* #415 (clutmm=2's compare) */
+        kh1_pipes_mm_n[4] += n != mm_e[mm].n || slot != mm_e[mm].slot || fill;
+        kh1_pipes_mm_n[9] += id != mm_e[mm].id;
+    }
+    if (mm_kok && (mm < 0 || mchk)) mm_keep(lo, hi, s->texa.lo, s->texa.hi, id, n, slot);
     if (!ra_on) ra_cap_set(lo, hi, id, n, slot);
     kh1_pipes_clut_n++;
     if (t1_in) kh1_pipes_t1.clut_n++; /* (natmap T1: inside a natmap DIRECT; its time below) */
@@ -590,7 +1377,7 @@ static void on_clut(u32 lo, u32 hi) {
                 rp_use = pal->use;
                 rp_frame = pal->frame;
                 rp_cls = (u32)cls_clut(lo, hi);
-                kh1_gsmem_rep_key(rp_key);
+                rp_keep(lo, hi);
             }
             if (tw) {
                 u32 dt = (kh1_vu1_clock() - t0) * tw;
@@ -603,6 +1390,7 @@ static void on_clut(u32 lo, u32 hi) {
         }
     }
     kh1_pipes_rep_bad += chk; /* (issue 223's check: a repeat taken that was not left out) */
+    kh1_pipes_rs_n[4] += (u32)rs_chk; /* (#405's check: only the source key took it, and it was not left out) */
     oc_ok = slot >= 0;
     oc_lo = lo;
     oc_hi = hi;
@@ -667,7 +1455,7 @@ static void on_clut(u32 lo, u32 hi) {
             rp_use = pal->use;
             rp_frame = pal->frame;
             rp_cls = (u32)cls_clut(lo, hi);
-            kh1_gsmem_rep_key(rp_key);
+            rp_keep(lo, hi);
         }
     }
     if (tw) {
@@ -706,13 +1494,143 @@ u32 kh1_pipes_tex_part_us[2];
 static u32 tl_t0, tl_w; /* (tl_w: the lookup's timing weight, prim_state's tm_w) */
 #include "texrefuse.h" /* #179 / #188: texrefuse=, the refusals kept (kh1_pipes_texrefuse, tr_refused, tr_note) */
 #include "nmapmat.h" /* 2026-12-07 (natra-nmap): nmat=, the map materials' kept page answers (nm_stamp) */
+static u32 lk_tgt; /* (#401: the lookup's target, for lkop's probe) */
+/* #406 (docs/emulation-map.md "The lookups with no source key"; lkop=2, a profile: lkop=1's counts and this): w_ppp's
+ * texture lookups that nothing but GS memory could key (no binding, view or target: lkop's `GS memory only`), by
+ * texture (TEX0's TBP0, TBW, PSM, TW, TH), each with its blocks' last writers as gsmem.c's gsprov keeps them (gsprov=1
+ * beside it: the worker op that stored the block, the game code that sent it, the store's kind; 0 writer not known).
+ * A table of NK_N textures (the rest counted), printed every NK_EVERY GS frames (the Vita's log) and at the host's
+ * exit.  Read only: nothing the lookup does changes */
+#define NK_N 64
+#define NK_W 4
+#define NK_EVERY 1000
+typedef struct {
+    u32 lo, hi, n, nblk, f0, f1;
+    u32 wslot[NK_W], wblk[NK_W], wrest; /* (the last census's writers: gsprov slot, its blocks; blocks of the others) */
+} NkTex;
+static NkTex nk_t[NK_N];
+static u32 nk_n, nk_all, nk_lost;
+extern volatile u32 kh1_gsmem_frames;
+static int nk_b16(u32 psm) {
+    return psm == KH1_PSMCT16 || psm == KH1_PSMCT16S || psm == KH1_PSMZ16 || psm == KH1_PSMZ16S;
+}
+static void nk_note(u32 lo, u32 hi) {
+    u32 psm = lo >> 20 & 63, tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15;
+    u32 bwid, bhgt, x, y, i, j, v, a, nb = 0;
+    NkTex *t = 0;
+    nk_all++;
+    for (i = 0; i < nk_n; i++)
+        if (nk_t[i].lo == lo && (nk_t[i].hi & 3) == (hi & 3)) {
+            t = &nk_t[i];
+            break;
+        }
+    if (!t) {
+        if (nk_n == NK_N) {
+            nk_lost++;
+            return;
+        }
+        t = &nk_t[nk_n++];
+        t->lo = lo;
+        t->hi = hi;
+        t->f0 = kh1_gsmem_frames;
+    }
+    t->n++;
+    t->f1 = kh1_gsmem_frames;
+    if (t->n > 1 && (t->n & 15)) return; /* (its writers again one lookup in 16) */
+    for (i = 0; i < NK_W; i++) t->wslot[i] = t->wblk[i] = 0;
+    t->wrest = t->nblk = 0;
+    if (tw > 10 || th > 10) return;
+    bwid = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 || nk_b16(psm) ? 16 : 8;
+    bhgt = psm == KH1_PSMT4 || psm == KH1_PSMT8 ? 16 : 8;
+    for (y = 0; y < 1u << th; y += bhgt)
+        for (x = 0; x < 1u << tw; x += bwid) {
+            if ((a = kh1_gsmem_addr(psm, tbp, tbw, x, y)) == ~0u) continue;
+            a = nk_b16(psm) ? a >> 7 : psm == KH1_PSMT8 ? a >> 8 : psm == KH1_PSMT4 ? a >> 9 : a >> 6;
+            v = kh1_gsmem_prov_block(a & 16383);
+            nb++;
+            for (j = 0; j < NK_W && t->wblk[j] && t->wslot[j] != v; j++) ;
+            if (j == NK_W) {
+                t->wrest++;
+                continue;
+            }
+            t->wslot[j] = v;
+            t->wblk[j]++;
+        }
+    t->nblk = nb;
+}
+static void nk_report(const char *when) {
+    u32 i, j, k, best;
+    static u8 done[NK_N];
+    printf("kh1-host: lkop=2 w_ppp no-key lookups (%s, GS frame %u): %u in %u textures (%u past the table); gsprov=%d\n",
+           when, (u32)kh1_gsmem_frames, nk_all, nk_n, nk_lost, kh1_gsmem_gsprov);
+    printf("kh1-host: texbig=%d: %u lookups keyed over several bindings past 128 blocks; check: %u compared, %u differ "
+           "(%u texels)\n", &kh1_gsmem_texbig ? kh1_gsmem_texbig : -1, kh1_pipes_tb_n[0], kh1_pipes_tb_n[1],
+           kh1_pipes_tb_n[2], kh1_pipes_tb_n[3]);
+    for (i = 0; i < nk_n; i++) done[i] = 0;
+    for (k = 0; k < nk_n && k < 24; k++) {
+        const NkTex *t;
+        char b[320];
+        int o;
+        for (best = nk_n, i = 0; i < nk_n; i++)
+            if (!done[i] && (best == nk_n || nk_t[i].n > nk_t[best].n)) best = i;
+        done[best] = 1;
+        t = &nk_t[best];
+        o = snprintf(b, sizeof b, "TEX0 %08x %08x TBP %04x TBW %u PSM %02x %ux%u: %u lookups (GS frames %u-%u), %u blocks:",
+                     t->lo, t->hi, t->lo & 0x3FFF, t->lo >> 14 & 63, t->lo >> 20 & 63, 1u << (t->lo >> 26 & 15),
+                     1u << ((t->lo >> 30 | t->hi << 2) & 15), t->n, t->f0, t->f1, t->nblk);
+        for (j = 0; j < NK_W && t->wblk[j] && o < (int)sizeof b; j++) {
+            u32 s = t->wslot[j];
+            if (s && s <= KH1_GSPROV_N)
+                o += snprintf(b + o, sizeof b - (u32)o, " [%u: op %08x sender %08x store %u]", t->wblk[j],
+                              kh1_gsmem_prov_key[s - 1][0], kh1_gsmem_prov_key[s - 1][1], kh1_gsmem_prov_key[s - 1][2]);
+            else
+                o += snprintf(b + o, sizeof b - (u32)o, " [%u: writer not known]", t->wblk[j]);
+        }
+        if (t->wrest && o < (int)sizeof b) snprintf(b + o, sizeof b - (u32)o, " [%u: others]", t->wrest);
+        printf("kh1-host: lkop=2 w_ppp no-key %s\n", b);
+    }
+}
+static void tex_lookup_do(u32 lo, u32 hi);
 static void tex_lookup(u32 lo, u32 hi) {
+    u32 *k, q0, sh0, sk0, ss0, hh0, dd0, key[3];
+    int w;
+    if (!kh1_pipes_lkop) {
+        tex_lookup_do(lo, hi);
+        return;
+    }
+    k = kh1_pipes_lk_tex[cl_opk()]; /* (#401: lkop, what answered it and what could key it) */
+    q0 = kh1_pipes_tex_same;
+    sh0 = tex->stamp_hits;
+    sk0 = tex->src_hits;
+    ss0 = tex->src_decodes;
+    hh0 = tex->hash_hits;
+    dd0 = tex->decodes;
+    lk_pal = lk_put = 0;
+    lk_tgt = 0;
+    tex_lookup_do(lo, hi);
+    k[LKT_ALL]++;
+    if (kh1_pipes_tex_same != q0) k[LKT_SAME]++;
+    else if (tex->stamp_hits != sh0) k[LKT_STAMP]++;
+    else if (tex->src_hits != sk0) k[LKT_SRCHIT]++;
+    else if (tex->src_decodes != ss0) k[tex->decodes != dd0 ? LKT_SRCDEC : LKT_SRCREAD]++;
+    else if (tex->hash_hits != hh0) k[LKT_GSHIT]++;
+    else if (tex->decodes != dd0) k[LKT_GSDEC]++;
+    else k[LKT_NONE]++;
+    w = lk_tgt ? 0 : kh1_gsmem_tex_src(lo, hi, key);
+    k[lk_tgt ? LKT_TGT : w == 1 ? LKT_KEY1 : w ? LKT_KEY2 : LKT_NOKEY]++;
+    if (kh1_pipes_lkop >= 2 && !lk_tgt && !w && cl_opk() == 2) nk_note(lo, hi); /* #406 */
+    if (lk_pal) k[lk_pal]++;
+    k[LKT_PPUT] += lk_put;
+}
+static void tex_lookup_do(u32 lo, u32 hi) {
     const u32 *t = 0;
     int decoded = 0;
     s32 slot = -1, i;
     u32 a[5], stamp, target;
     tl_t0 = tm_now(tl_w);
+    if (&kh1_gsmem_src_big) tb_big0 = kh1_gsmem_src_big; /* #406 (texbig: this lookup's keys only) */
     nm_stamp(lo, hi, &stamp, &target); /* (natra-nmap: a map material's kept answer, else the scan) */
+    lk_tgt = target;
     if (kh1_gsmem_texsrc == 2 && !target) src_check(lo, hi); /* 2026-11-10 */
     if (lt_ok && lo == lt_lo && hi == lt_hi && stamp == lt_stamp && target == lt_tgt) {
         kh1_pipes_tex_same++;
@@ -723,6 +1641,18 @@ static void tex_lookup(u32 lo, u32 hi) {
     } else {
         u32 c1 = tm_now(tl_w);
         if (tl_w) kh1_pipes_tex_part_us[0] += (c1 - tl_t0) * tl_w;
+        if (st_on == 1 && !target && st_take(lo, hi, -1)) { /* #432 (srctex): answered by its key on the consumer */
+            lt_tex = 0;
+            lt_ok = kh1_pipes_texskip;
+            lt_lo = lo;
+            lt_hi = hi;
+            lt_stamp = stamp;
+            lt_tgt = target;
+            a[0] = lo;
+            a[1] = hi;
+            if (tl_w) kh1_pipes_tex_part_us[1] += (kh1_vu1_clock() - c1) * tl_w;
+            goto texture_done;
+        }
         if (tex_ok && !(kh1_pipes_texrefuse && !target && tr_refused(lo, hi, stamp))) {
             u32 full0 = tex->full;
             kh1_texcache_clock = tl_w ? kh1_vu1_clock : 0; /* (tmsmp: texcache.c's paths timed with the lookup) */
@@ -734,6 +1664,7 @@ static void tex_lookup(u32 lo, u32 hi) {
         }
         if (tl_w) kh1_pipes_tex_part_us[1] += (kh1_vu1_clock() - c1) * tl_w;
         if (kh1_pipes_texcheck) tex_check(lo, hi, t);
+        if (&kh1_gsmem_src_big && kh1_gsmem_src_big != tb_big0) tb_note(lo, hi, t); /* #406 (texbig) */
         lt_tex = t;
         if (t && tex->last >= 0 && tex->slot[tex->last].tex == t) slot = tex->last; /* 0.0.37: no scan */
         else
@@ -751,15 +1682,18 @@ static void tex_lookup(u32 lo, u32 hi) {
         if (slot < 0) kh1_gsmem_snap_want_tex(lo, hi); /* #329: a loose texture: the GPU thread reads its pages */
         nat_flush(); /* a joined native op first (2026-10-31) */
         kh1_recq_put(r_texture, a, 5, 0, 0);
+        if (st_on == 2 && !target) st_take(lo, hi, t ? slot : -1); /* #432 (srctex=2: the check's op) */
         lt_ok = kh1_pipes_texskip;
         lt_lo = lo;
         lt_hi = hi;
         lt_stamp = stamp;
         lt_tgt = target;
     }
+texture_done:
     pal_look = 0;
     if (ra_on && lo == ra_lo && hi == ra_hi) { /* (natra: the map DIRECT's answer, as the check below would find it) */
         pal_n = ra_n;
+        lk_pal = LKT_PKNOWN;
         if (a_pslot >= 0 && a_pslot == ra_slot) {
             kh1_palcache_use(pal, a_pslot);
             goto palette_done;
@@ -769,6 +1703,7 @@ static void tex_lookup(u32 lo, u32 hi) {
         mark_pal(ra_slot, 0);
         nat_flush();
         kh1_recq_put(r_palette, a, 4, 0, 0);
+        lk_put = 1;
         cb_put = 1;
         a_pslot = (s16)ra_slot;
         oc_ok = 0;
@@ -782,6 +1717,30 @@ static void tex_lookup(u32 lo, u32 hi) {
             pc_tex = lt_tex;
         }
         goto palette_done;
+    }
+    if (a_pslot == SO_SLOT) { /* #424 (srcop): the bound palette is a kid's; the same reading of the buffer needs no check */
+        const KH1GsState *s = kh1_gs_state();
+        u32 ta = s->texa.lo, tb = s->texa.hi, how = so_how(lo, hi, &ta, &tb);
+        if (how && how == so_bhow && ta == so_bta && tb == so_btb) {
+            lk_pal = LKT_PKNOWN;
+            if (pal->frame != so_bframe) { /* (a new frame: the consumer's cache marks the slot this frame's) */
+                u32 b[6];
+                b[0] = lo;
+                b[1] = hi;
+                b[2] = so_bkid;
+                b[3] = 0;
+                b[4] = ++so_seq;
+                b[5] = 1;
+                nat_flush();
+                kh1_recq_put(r_kclut, b, 6, 0, 0);
+                lk_put = 1;
+                cb_put = 1;
+                so_bframe = pal->frame;
+                kh1_pipes_so_n[6]++;
+            }
+            kh1_pipes_so_n[5]++;
+            goto palette_done;
+        }
     }
     /* 2026-12-02 (clutpeek): the bound slot known to hold the draw's kept entries, with no copy of them */
     if (kh1_pipes_clutpeek && a_pslot >= 0) {
@@ -797,11 +1756,13 @@ static void tex_lookup(u32 lo, u32 hi) {
             }
             pal_n = (u32)pn;
             kh1_palcache_use(pal, a_pslot);
+            lk_pal = LKT_PKNOWN;
             goto palette_done;
         }
     }
     /* session 136: an indexed draw reads the CLUT buffer at its own CSA, loaded or not (the GS's rule, and
      * present.c's pal_for): when its entries are not the bound slot's, bind theirs */
+    lk_pal = LKT_PREAD; /* (#401: the CLUT buffer read, indexed or not) */
     if (pal_of(lo, hi)) {
         const KH1PalSlot *p = a_pslot >= 0 ? &pal->slot[a_pslot] : 0;
         if (p && p->n == pal_n &&
@@ -824,6 +1785,7 @@ static void tex_lookup(u32 lo, u32 hi) {
             mark_pal(slot, fill);
             nat_flush(); /* a joined native op first (2026-10-31) */
             kh1_recq_put(r_palette, a, 4, 0, 0);
+            lk_put = 1;
             cb_put = 1;
             a_pslot = (s16)slot;
             oc_ok = 0;
@@ -865,6 +1827,7 @@ static KH1CmdRec *recorder(void) {
                      malloc(KH1_RING_FRAMES * KH1_RING_UNIFORM_BYTES), KH1_RING_UNIFORM_BYTES);
         pal = (KH1PalCache *)calloc(1, sizeof *pal);
         kh1_palcache_init(pal);
+        so_init(); /* #424 (srcop) */
         gxm = (KH1GxmRec *)calloc(1, sizeof *gxm);
         kh1_gxm_clear(gxm);
         tex = (KH1TexCache *)calloc(1, sizeof *tex);
@@ -878,6 +1841,7 @@ static KH1CmdRec *recorder(void) {
         tex->srcdirect = kh1_gsmem_texsrc == 1 ? kh1_gsmem_tex_src_direct : 0; /* 2026-11-12 (texkey) */
         kh1_texcache_clock = kh1_vu1_clock; /* 0.0.46: the lookups' time by path (the watchdog's) */
         tex->ver_check = getenv("KH1_HOST_TEXVERCHECK") != 0; /* the host's check of each version hit */
+        st_init(); /* #432 (srctex) */
         kh1_gsmem_xfer_hook = on_xfer;
         kh1_gsmem_clut_hook = on_clut;
         kh1_gsmem_ot_new = ot_new; /* 2026-11-14 (objtex) */
@@ -4096,6 +5060,7 @@ static void gt_frame(void);
 static void snap_targets(void); /* #329 (below) */
 static void frame_begin(void) {
     u32 i, h = 2166136261u;
+    so_frame(); /* #424 (srcop): the consumer's palette cache and its fills' copy */
     gt_on(); /* (#208, gumtex=1: the frame's Gummi ops) */
     if (kh1_pipes_gumtex) gt_frame();
     recorder();
@@ -4377,6 +5342,7 @@ static void w_hook(const u32 *a, const u32 *d, u32 n) {
     (void)d;
     (void)n;
     kh1_pipes_job_arg = a[0];
+    so_rd = a[1]; /* #424 (srcop: the fills' copy of this frame) */
     kh1_pipes_frame_hook(snap);
     ck_check(snap_rc);
 }
@@ -4404,6 +5370,10 @@ static void w_hook_empty(const u32 *a, const u32 *d, u32 n) {
 /* the texels of texture cache entry `slot` the frame's upload reads (the copy's when the frame was copied) */
 const u32 *kh1_pipes_frame_texels(s32 slot) {
     if (slot < 0 || slot >= KH1_TEXCACHE_SLOTS) return 0;
+    if (st_on == 1 && (u32)slot >= st_base && (u32)slot - st_base < st_cnt) { /* #432 (srctex): the consumer's fills */
+        u32 o = st_foff[so_rd][(u32)slot - st_base];
+        return o ? st_fb[so_rd] + o - 1 : 0;
+    }
     if (kh1_pipes_snap)
         return snap_hastexb[snap_rc][slot] ? snap_texpb[snap_rc][slot] : 0; /* (snap2's copy; #182: its chunk) */
     return tex_ok ? tex->slot[slot].tex : 0;
@@ -4412,6 +5382,10 @@ const u32 *kh1_pipes_frame_texels(s32 slot) {
 /* palette slot `slot`'s 256 words as the frame's palette fill reads them */
 const u32 *kh1_pipes_frame_pal(s32 slot) {
     if (slot < 0 || slot >= KH1_PALCACHE_SLOTS) return 0;
+    if (so_on == 1 && (u32)slot >= so_base) { /* #424 (srcop): the consumer's slots, from its copy of the frame's fills */
+        u32 j = so_rd * so_cnt + (u32)slot - so_base;
+        return so_frh[j] ? so_fr[j] : 0;
+    }
     if (kh1_pipes_snap) return snap_haspalb[snap_rc][slot] ? snap_palb[snap_rc][slot] : 0;
     return pal->slot[slot].col;
 }
@@ -4656,6 +5630,7 @@ static void w_submit(const u32 *a, const u32 *d, u32 n) {
     snap_rc = (int)(a[2] & 1); /* (snap2: the frame's copies, GS memory's and the texels' / palettes') */
     kh1_gsmem_snap_select(snap_rc);
     kh1_pipes_job_arg = a[0];
+    so_rd = a[3]; /* #424 (srcop) */
     kh1_pipes_frame_hook(s);
     if (!kh1_natvb_fenced && s->xseq) kh1_natvb_publish(s->xseq);
     ck_check(snap_rc);
@@ -4669,7 +5644,7 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
     frame_begin();
     if (kh1_vu1_clock) kh1_pipes_frame_us[6] += kh1_vu1_clock() - t0;
     if (kh1_recq_thread && kh1_pipes_gpu_put && kh1_pipes_gpu_wait) {
-        u32 i = rf_n++, b[3];
+        u32 i = rf_n++, b[4];
         t0 = clk();
         /* the submits done with this copy (sub[i & 1]) and with the ring slot the next frame writes: with three slots
          * every submit up to i - 2, with two every one before (i - 1) */
@@ -4684,7 +5659,8 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
             b[0] = a[0];
             b[1] = KH1_RING_FRAMES > 2 ? i & 1 : 0;
             b[2] = a[1]; /* (snap2: the copy rq_frame wrote for this frame) */
-            kh1_pipes_gpu_put(w_submit, b, 3);
+            b[3] = so_last; /* #424 (srcop: the consumer's fills of this frame) */
+            kh1_pipes_gpu_put(w_submit, b, 4);
             kh1_cmd_reset_frame(rec);
             return;
         }
@@ -4695,6 +5671,7 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
     snap_rc = (int)(a[1] & 1);
     kh1_gsmem_snap_select(snap_rc);
     kh1_pipes_job_arg = a[0];
+    so_rd = so_last; /* #424 (srcop) */
     kh1_pipes_frame_hook(rec);
     vb_frame_done();
     ck_check(snap_rc);
@@ -4791,6 +5768,30 @@ static int rq_frame(void) {
 }
 
 static void frame_op(void);
+#ifndef __vita__
+int atexit(void (*)(void));
+static void rs_report(void) { /* (#405: the host's line at the end) */
+    static const char *nm[4] = { "other", "w_grec", "w_ppp", "w_block" };
+    int k;
+    printf("kh1-host: rpsrc=%d: %u CLUT loads left out by their source key that the stamps would have looked up; "
+           "check: %u both, %u the source key only (%u of them not left out in full), %u the stamps only\n",
+           kh1_pipes_rpsrc, kh1_pipes_rs_n[0], kh1_pipes_rs_n[1], kh1_pipes_rs_n[2], kh1_pipes_rs_n[4], kh1_pipes_rs_n[3]);
+    printf("kh1-host: clutmm=%d: %u CLUT loads answered by a kept slot, %u no entry, %u slot not held, %u no source key; "
+           "%u answers kept; check: %u compared, %u differ (%u ids); %u taken across a new conversion, %u no entry with "
+           "another key kept\n", kh1_pipes_clutmm, kh1_pipes_mm_n[0], kh1_pipes_mm_n[1], kh1_pipes_mm_n[2],
+           kh1_pipes_mm_n[6], kh1_pipes_mm_n[5], kh1_pipes_mm_n[3], kh1_pipes_mm_n[4], kh1_pipes_mm_n[9], kh1_pipes_mm_n[8],
+           kh1_pipes_mm_n[7]); /* #415 */
+    printf("kh1-host: %s\n", kh1_pipes_so_line()); /* #424 */
+    printf("kh1-host: %s\n", kh1_pipes_st_line()); /* #432 */
+    for (k = 0; kh1_pipes_lkop && k < 4; k++) {
+        const u32 *r = kh1_pipes_lk_rw[k];
+        printf("kh1-host: lkop=%d %s memo: %u taken, %u off, %u none kept, %u T1, %u TEX0, %u TEXA, %u bound moved, "
+               "%u slot, %u palette use, %u palette frame, %u source key, %u stamps\n", kh1_pipes_lkop, nm[k], r[0], r[1],
+               r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11]);
+    }
+    if (kh1_pipes_lkop >= 2) nk_report("the end"); /* #406 */
+}
+#endif
 void kh1_pipes_frame(void) {
     static int once;
     kh1_gsmem_frames++; /* 0.0.64 (gsmem.c imgtrust): the GS worker's frames */
@@ -4810,7 +5811,17 @@ void kh1_pipes_frame(void) {
         if (kh1_pipes_snapoff < 0) kh1_pipes_snapoff = 1;
         kh1_gsmem_snapoff = kh1_pipes_snapoff != 0;
         if ((e = getenv("KH1_HOST_SNAPLOG")) != 0) snap_log_n = (u32)strtoul(e, 0, 0);
+        if ((e = getenv("KH1_HOST_RPSRC")) != 0) kh1_pipes_rpsrc = (int)strtoul(e, 0, 0); /* #405 */
+        if ((e = getenv("KH1_HOST_CLUTMM")) != 0) kh1_pipes_clutmm = (int)strtoul(e, 0, 0); /* #415 */
+        if ((e = getenv("KH1_HOST_CLUTMMN")) != 0) kh1_pipes_clutmmn = (int)strtoul(e, 0, 0);
+#ifndef __vita__
+        if (getenv("KH1_HOST_RPSRC") || getenv("KH1_HOST_LKOP") || getenv("KH1_HOST_CLUTMM") || getenv("KH1_HOST_SRCOP") ||
+            getenv("KH1_HOST_SRCTEX"))
+            atexit(rs_report);
+#endif
     }
+    if (kh1_pipes_lkop >= 2 && kh1_gsmem_frames % NK_EVERY == 0) nk_report("so far"); /* #406 */
+    if (st_on) st_drain(); /* #432 (srctex): the kept copies the consumer is done with */
     oc_ok = 0; /* the next frame's first CLUT load is sent (on_clut) */
     cb_put = 0; /* (clutbound: and its first bound one too) */
     pf_mark(-1);
@@ -4833,7 +5844,9 @@ static void frame_op(void) {
     frame_begin();
     pf_mark(2);
     if (kh1_pipes_frame_hook && kh1_pipes_snap) {
-        u32 a = kh1_pipes_frame_arg;
+        u32 a = kh1_pipes_frame_arg, wa[2];
+        wa[0] = a;
+        wa[1] = so_last; /* #424 (srcop: w_hook's fills' copy) */
         if (kh1_pipes_gpu_put && !snap_trying && empty_frame() && (snap_empty || (snap_empty = (KH1CmdRec *)calloc(1, sizeof *snap_empty)))) {
             if (empty_posted && kh1_pipes_gpu_wait) kh1_pipes_gpu_wait(); /* its copy is about to change */
             empty_posted = 1;
@@ -4855,21 +5868,23 @@ static void frame_op(void) {
             snap_give_up();
             pf_mark(3);
             kh1_pipes_job_arg = a;
+            so_rd = so_last; /* #424 (srcop) */
             kh1_pipes_frame_hook(rec);
             kh1_pipes_rest_frames++;
             pr_mark(KH1_REST_WORKER);
         } else if (kh1_pipes_gpu_put) {
             pf_mark(4);
-            kh1_pipes_gpu_put(w_hook, &a, 1);
+            kh1_pipes_gpu_put(w_hook, wa, 2);
             pr_mark(KH1_REST_POST);
         } else {
             pf_mark(4);
-            w_hook(&a, 0, 0);
+            w_hook(wa, 0, 0);
             kh1_pipes_rest_frames++;
             pr_mark(KH1_REST_WORKER);
         }
     } else if (kh1_pipes_frame_hook) {
         kh1_pipes_job_arg = kh1_pipes_frame_arg;
+        so_rd = so_last; /* #424 (srcop) */
         kh1_pipes_frame_hook(rec);
         kh1_pipes_rest_frames++;
         pr_mark(KH1_REST_WORKER);

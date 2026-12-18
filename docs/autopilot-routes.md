@@ -75,6 +75,35 @@ run). `tt2` stops at 5,000: from ~5,400 Sora has left the town's view and every 
 counters (21 draws a frame to the run's end, in both 10,000-frame tries; see "The tt2 route after 5,000" below),
 and Vita3K draws the Second District as folded triangles in every build, so only its counters are of use.
 
+## What `di` needs from the Mac: a working sound output (#417)
+
+`di` is the one route that runs with the sound on (no `snd=0`), so it is the one that needs the host's CoreAudio to
+start an output queue. When it cannot, Vita3K logs, at its start,
+
+    |E| [init]: SDL audio error: CoreAudio error (AudioQueueStart): -66681
+
+and the run crashes 18-20 s in, once the game opens its sound output: `Unhandled EXC_BAD_ACCESS`, then
+`[signal_handler]: Unhandled access to 0x0`, exit 2, `result=exited`, the log cut at ~77 lines (the async log's
+thread has not written the rest). The other routes carry `snd=0` (the null sound server), never open an output and
+pass with the same error in their `vita3k.txt`.
+
+#417's cause: the Mac's screen locked at 00:11 on 2026-12-15 (`ioreg -l -d1`: `CGSSessionScreenIsLocked=Yes`,
+`CGSSessionScreenLockedTime` 00:11:03), between batch 91's last pass (22:36) and batch 92's first `di` (00:32). With
+the session locked, CoreAudio refuses every new output queue on this machine, not only Vita3K's:
+`afplay -v 0 /System/Library/Sounds/Tink.aiff` fails with `AudioQueueStart failed (-66681)` too. Batch 91's runs
+have no `AudioQueueStart` line; every batch 92 run has one. Runs in `runtime/autopilot/runs/issue-417-1/`, batch 91's
+VPK (359e8dc4), screen locked:
+
+| run | config | result |
+| --- | --- | --- |
+| `di-v91-now` | `frames=17000` (the route) | exited after 20 s, the crash above |
+| `di-v91-mcap` | + `mc=ux0:data/kh1/mc-autopilot` | exited after 18 s, the same crash: not the memory card |
+| `di-v91-snd0` | + `snd=0` | stop at 17,000 after 296 s (batch 91's pass: 294 s); room changes at 19, 11,293, 16,625 |
+
+So `di` needs an unlocked login session (or any state in which `afplay -v 0 ...` exits 0). Before blaming a build
+for a `di` crash, check `vita3k.txt` for the `AudioQueueStart` line and run the `afplay` check. Unlocking the Mac
+restores the route as it is; `snd=0` makes it pass while locked, but leaves out the sound path that only `di` covers.
+
 ## Benchmark scenes
 
 `perf_report.py` counts the 300-frame `vpk-perfcount` windows that lie wholly inside `[min_frame, max_frame]`.
@@ -227,6 +256,34 @@ Vita3K started with this run's `vita3k-config.yml` (`pgrep -f "Vita3K.*-c $out/v
 
 On the Vita the route needs the same card (save 06 five DOWNs from 01) and has not been run there.
 
+### The Save Menu on the triangle (#403)
+
+Since 5d5702da (trictx, docs/command-triangle.md; `trictx=1` is the default on the Vita and the host) the save
+point's Save is the triangle's context action, and the command menu's 4th entry holds the summons. The pads' old
+`4600 UP` / `4800 CIRCLE` then opened the summons (or the dash) instead of the Save Menu, so the run stayed in
+Agrabah's Storage (world 8 room 7) to its end: no wm.x, no flight.
+
+**Vita3K did not reach the flight either.** The `gummi` route's Vita3K config (autopilot/config.json: `mc=ux0:data/kh1/mc-autopilot
+cdasync=0 snd=0 natvbreb=0 gumhome=-8 frames=9000`, pad `gummi_vita.txt`) has no `trictx=` line, so it ran the
+same menu. Its exit code stayed 0 (the run stops at `frames=`), but from batch 85 (the first batch with trictx) its
+log has only the title's and the save's room changes (`runs/vita/batch-85/gummi/kh1.log` to `batch-88`), and the
+`gummi-warp-hole-flight` scene measured the Storage instead: 67 draws a frame against 271 in batch 84
+(`batch-85.log` reported it as -75 % "better"). Batches 85-88's numbers for that scene are not a flight.
+
+**The fix** is in the pads, not the switch: every pad that walks onto the Agrabah save point (`gummi_*`, `wm*`,
+`gbx_*`, `garage*`, `shop_*`, `aw_*`, `he_*`, `dj_en.txt` / `dj_vita.txt`) presses `4800 TRIANGLE` in place of
+`4600 UP` / `4800 CIRCLE`, so the routes keep the game's default menu and the Vita3K route and the host route stay
+in step with no extra config line. A run with `trictx=0` (host `KH1_HOST_TRICTX=0`) needs the old two presses back.
+The check (`runtime/autopilot/runs/issue-403-1/`, the ARM host runner `out/armlinux/kh1-arm` at develop 3d0cecb6,
+`gummi_vita.txt` on a copy of `runtime/vita-mc0`, `KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1 KH1_HOST_FRAMES=9000`):
+with the old pad (`run-old.log`) the run stays in world 8 room 7 and `gumcall=3` replays 0 chains; with the new
+one (`run-new.log`) wm.x loads (its entry returns at 6,327), the `gumi/` files load and `gumcall=3` replays
+235,062 CALLed chains by 9,000. The next batch's `gummi-warp-hole-flight` numbers compare with batch 84's, not
+with 85-88's.
+
+The Dive pads (`dive.txt`, `dive_en.txt`, `fight_en.txt`) also choose the 4th entry with UP + CIRCLE (the chest
+and the door at 18,600-27,040, the log at 72,400); no route plays them that far, and they are left as they are.
+
 ## The tt and tt2 routes with cdasync=0 snd=0 (#193)
 
 Batches 5 and 6 had to rerun `tt` / `tt2` and lean on the noise rule: between runs of the same VPK their texture
@@ -265,3 +322,31 @@ same frames, and two VPKs' counters were the same in both benchmark scenes:
 - `dc-library-shadow-chains` (10,800-11,400): up to five shadow chains a picture, 5.2 scenes a frame.
 
 See docs/disney-castle-gpu.md.
+
+## Fixed-frame pictures in Vita3K (#410)
+
+Counters do not show a draw that went missing (kb `gpu-path-can-drop-effects-while-counters-trade`): a draw-path
+change also needs pictures of the same frames before and after. Take them with Encore's `v3k_run.sh` and `CAPTURE=1`,
+the route's own pad and config, `hold=` at the frames wanted and `frames=` just past the last one:
+
+    CAPTURE=1 PAD=tests/host/pads/tt_vita.txt VPK=build/work/vita/kh1-decomp.vpk HW_GAME=tools/vita/hw.game \
+      $KIT/targets/vita/tools/v3k_run.sh $RUNS/NAME 900 goto=3,0,0 mc=ux0:data/kh1/mc-autopilot skipscenes=1 \
+      cdasync=0 snd=0 hold=1501,3001 frames=3100
+
+`CAPTURE=1` adds `shot_hold=20000` to the run's config.txt. With it, at each `hold=` frame the game thread stops,
+waits 2 s for the GS worker and the GPU thread to show that frame, writes `ux0:data/kh1/hold.req` (the frame's number),
+and waits (at most `shot_hold=` ms) for the `hold.ack` that v3k_run.sh writes once it has grabbed the window; the game
+then removes `hold.ack` and goes on (host/vita/main.c, the spyro-vita `shot_hold` protocol v3k_run.sh was written for).
+The grabs are `OUT/win-N.png`, N the frame the hold took place at (the first frame at or past the `hold=` value; up to
+8 holds a run), and `OUT/capture.log` lists any grab that failed. The log line `kh1-vita: hold at frame N: captured`
+(or `no hold.ack`) follows each one. Compare two runs' grabs with `cmp` or Encore's `shots_cmp.py`.
+
+Without `shot_hold=` (hardware runs: `hw_run.sh` never sets it) `hold=` writes no file and stands still 8 s as before,
+and the watchers earlier issues used (#177's `watch.sh`, #356's `holdwatch.sh`, which read the `hold at frame` line)
+are no longer needed. v3k_run.sh grabs the window of the Vita3K it started (its PID), so another project's Vita3K
+does not get in the way. The holds count as game time: take no timings from a capture run.
+
+Checked (#410, `runtime/autopilot/runs/issue-410-1/`): the `tt` route's config with `hold=1501,3001 frames=3100`, a
+`make vpk` of the branch (`build/VPK/KH-Vita-0.4.0.vpk`, the same as `build/work/vita/kh1-decomp.vpk`), twice
+(`v3k-r1`, `v3k-r2`): both exit 0 in ~73 s, `win-1501.png` (the title) and `win-3001.png` (Traverse Town's opening
+scene) in each, the two runs' grabs byte-identical, and every hold logged `captured`. No watcher ran.

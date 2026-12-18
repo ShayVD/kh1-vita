@@ -182,11 +182,7 @@ extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims;
 #include <arm_neon.h>
 #endif
 
-void *memset(void *, int, __SIZE_TYPE__);
-void *memcpy(void *, const void *, __SIZE_TYPE__);
-void *memmove(void *, const void *, __SIZE_TYPE__);
-int sprintf(char *, const char *, ...);
-__SIZE_TYPE__ strlen(const char *);
+/* (memset, memcpy, memmove, sprintf, strlen: <string.h> and <stdio.h> above) */
 
 static u32 tgt_key(u32 rt, u32 fbp, u32 fbw) { return rt | fbp << 8 | fbw << 20; }
 

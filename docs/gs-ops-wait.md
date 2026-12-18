@@ -1,5 +1,8 @@
 # The GS-ops cuts' wait: `srchash` handed block decodes to the GPU thread (2026-11-16, `feat/gs-ops-srcsig`, VPK 0.8.210, config.txt `srcsig=`, host `KH1_HOST_SRCSIG`)
 
+Since #291 (batch 60, after 0.8.261) the default is `srcsig=2`, which makes the same stores at the frame copy
+instead of at the signature: section 5.
+
 Road-to-30 step 11 (`docs/road-to-30.md`), ticket 11 of `docs/vita-run-2026-11-16.md`. On 0.6.0, #77's five GS-ops
 cuts (`cluthash clutlazy cpblk srchash kbpages`) turned off together gave **+0.3 pictures/s in the "First District"
 stretch and +0.35 in the busier view**, both runs, while the GS worker's run clock rose 308 ms a window
@@ -65,7 +68,8 @@ contend for, and a Vita3K run shows the counters but not the Vita's timing.
 
 ## 2. The fix: `srcsig`
 
-`srcsig=1` (the default, in `gsmem.c` beside `srchash`): when a texture's signature finds a block still waiting in
+`srcsig=1` (the default from 0.8.210 to 0.8.261, in `gsmem.c` beside `srchash`; since #291 the default is
+`srcsig=2`, section 5): when a texture's signature finds a block still waiting in
 its source and takes its hash from the memo, it stores the block anyway, on the GS worker, as `srchash=0` did
 (`SIG_SRC_PUT`, through `lz_block` -> `sb_put`; the store recomputes the same hash). The frame copy then holds the
 block's bytes and the GPU thread has nothing to decode. The memo keeps the rest of what it saves: CLUT loads by
@@ -227,3 +231,46 @@ On the island, `srcsig` takes the remaining decodes off the GPU thread, the limi
 worker time, with no measurable change in pictures/s either way. Kept on by judgement, as section 3's reading
 foresaw. `srcsig=0` stays for comparisons. Step 11 is closed: the 0.3 pictures/s of 0.6.0 is not there to win
 on 0.8.210.
+
+## 5. `srcsig=2`: the stores wait for the frame copy (#291, the default since batch 60)
+
+**Why.** `srcsig=1` stores a waiting block the moment a texture's signature takes its hash from the memo. Where
+the game streams textures through a few pages, most of those stores are undone before anything reads them. The
+final-boss arena (world 16 room 30, 0.8.261 on the Vita) uploads ~110 textures a frame over the same blocks, and
+each draw's signature stored the blocks it had just bound: ~263,000 stores a 2 s window, ~900 ms of GS-worker
+time (the op `w_native_dir` -> `nat_direct` -> `tex_lookup` -> `kh1_texcache_get` -> `kh1_gsmem_tex_sig`). The
+frame copy kept at most ~20 pages a take; the rest of the stored blocks had been bound over by the next upload
+before any frame copy read them.
+
+**What it does** (`host/null/gsmem.c`, `SIG_SRC_PUT`, `sig_note`, `sig_flush`). With `srcsig=2` the signature
+does not store the block. It notes the block with its binding's version (`sbd[].bver`), once per binding: a block
+noted again in the same binding is not counted again, and one noted again in a later binding takes the new
+version. The frame copy (`kh1_gsmem_snap_take_into`) calls `sig_flush` first, which stores each noted block that
+is still waiting in the binding it was noted in, the same store `srcsig=1` made (`lz_block`). A block bound over
+since its note belongs to that later binding and is left as `srcsig=1` would have left it. So the copy holds the
+same bytes and the same notes as with `srcsig=1`, and the GPU thread still has nothing to decode; only the stores
+that the next upload would have undone are gone.
+
+**The switches.** config.txt `srcsig=`, host `KH1_HOST_SRCSIG`:
+
+| value | behaviour |
+| --- | --- |
+| `2` | the default since #291: noted at the signature, stored at the frame copy if still waiting in that binding |
+| `1` | stored at the signature, on the GS worker (0.8.210-0.8.261); the A/B switch against `2` |
+| `0` | not stored: left waiting, a note in the frame copy that its reader decodes (0.5.32-0.8.0) |
+
+The Vita's startup log prints `kh1-vita: srcsig=N (...)` with these three meanings.
+
+**The counters.** `kh1_gsmem_srcsig_n` counts the stores actually made: at the signature with `srcsig=1`, in
+`sig_flush` with `srcsig=2`. It is the watchdog's `srcsig=N: M waiting blocks stored for a signature` at the end
+of the `srchash=` line (`host/vita/keys/keys_gs.c`) and the same text the host prints at the end of a run, so a
+`srcsig=1` / `srcsig=2` pair compares the stores directly. `kh1_gsmem_srcsig_noted` counts the blocks a signature
+noted with `srcsig=2`, once per binding: the stores `srcsig=1` would have made. It lives in `gsmem.c` only and is
+not printed yet; `srcsig_noted - srcsig_n` would be the stores saved.
+With `frameparts=1` the watchdog's "the copy check's parts" line opens with `N ms the signatures' stores (M
+blocks)`: the time `sig_flush` takes in the frame copy's flush (`take_flush`, `kh1_gsmem_tf_us[0]`) and the noted
+blocks it looked at (`kh1_gsmem_tf_n[0]`), which is where `srcsig=2`'s work now shows instead of in the draws'
+texture lookups.
+
+**Checked.** `tests/host/gsfast_test.c sig` (in `make test`) runs `srcsig` 0 and 1 only; `srcsig=2` runs under
+every other host test as the default. No console pair of `srcsig=1` against `2` in the arena has run yet.

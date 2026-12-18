@@ -101,6 +101,14 @@
  *                             docs/first-district-gpu.md); tilemb=N: the copies' room in MiB (8)
  *       tileage=N             2026-11-16: a regtile / regmap copy no draw bound for N frames is given back to vitaGL
  *                             (default 150; 0 keeps every copy until its room is wanted, as before; docs/cdram-skips.md)
+ *       texarena=N            #435 (docs/emulation-map.md "CDRAM in pieces"): the port's textures up to 256 KiB (cache
+ *                             slots, the consumer's, tile copies, loose textures) in chunks of 1 MiB taken from vitaGL's
+ *                             CDRAM heap as they are wanted (a buddy allocator each; an empty chunk given back), N MiB
+ *                             of chunks at most (32 at most; 16 the trial value); 0, the default: in vitaGL's heap, as before
+ *       cdramprof=1           #435 (a diagnostic, 0 the default): at each room change, 300 frames into a room and at a
+ *                             failed creation, CDRAM's used blocks by owner, the largest free block if each owner's
+ *                             were free, the free blocks by size, and the port's creations by size and lifetime
+ *                             (vitagl.c cdram_prof; `kh1-vgl: cdramprof` lines)
  *       texclamp=0            2026-11-16: a texture whose TEX0 TW or TH is over 10 is refused and its draws skipped, as
  *                             before; 1, the default: read as 1024 texels on that axis (docs/cdram-skips.md)
  *       regtile=0             2026-11-12: REGION_REPEAT draws through the shader's taps (as before); 1, the default: a
@@ -172,6 +180,12 @@
  *                             checked after, a forced read every 8th
  *       rbdisp=1              2026-11-24 (docs/gs-clut-readback.md, a diagnostic: textures go wrong): CLUTs read from
  *                             the display target with no wait; 0, the default, waits
+ *       passinfo=1            #434 (a diagnostic, 0 the default; docs/emulation-map.md "GPU time by pass"): each
+ *                             window, what each pass drew: scenes, target size and whether vitaGL put its colour in
+ *                             main memory, draws (by the GPU's transform, blended, frame reads, discards, sampling a
+ *                             target, near full-screen), textured draws by their texture's memory (CDRAM / main), and
+ *                             the screen-space draws' covered pixels a scene; with gputime=1 (keys_debug.c) the gpu
+ *                             time line also names each kind's longest scene
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -181,6 +195,8 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "regmap") == 0) { extern int kh1_vita_regmap; kh1_vita_regmap = atoi(v) ? 1 : 0; } /* 2026-11-15, vitagl.c */
     else if (strcmp(line, "tilemb") == 0) { extern u32 kh1_vita_tile_mb; kh1_vita_tile_mb = (u32)atoi(v); } /* 2026-11-15 */
     else if (strcmp(line, "gpushed") == 0) { extern int kh1_vita_gpushed; kh1_vita_gpushed = atoi(v); } /* 2026-11-22, vitagl.c */
+    else if (strcmp(line, "texarena") == 0) { extern u32 kh1_vita_texarena; kh1_vita_texarena = (u32)atoi(v); } /* #435, vitagl.c */
+    else if (strcmp(line, "cdramprof") == 0) { extern int kh1_vita_cdramprof; kh1_vita_cdramprof = atoi(v); } /* #435, vitagl.c */
     else if (strcmp(line, "tileage") == 0) { extern u32 kh1_vita_tileage; kh1_vita_tileage = (u32)atoi(v); } /* 2026-11-16, vitagl.c */
     else if (strcmp(line, "texclamp") == 0) { extern int kh1_vita_texclamp; kh1_vita_texclamp = atoi(v); } /* 2026-11-16, vitagl.c */
     else if (strcmp(line, "texswz") == 0) { extern int kh1_vita_texswz; kh1_vita_texswz = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
@@ -297,6 +313,7 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "rbstale") == 0) { extern int kh1_vita_rbstale; kh1_vita_rbstale = atoi(v); } /* 2026-11-23, vitagl.c */
     else if (strcmp(line, "rbdisp") == 0) { extern int kh1_vita_rbdisp; kh1_vita_rbdisp = atoi(v); } /* 2026-11-24, vitagl.c */
     else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);
+    else if (strcmp(line, "passinfo") == 0) { extern int kh1_vita_passinfo; kh1_vita_passinfo = atoi(v); } /* #434, vitagl.c */
     else return 0;
     return 1;
 }
@@ -451,6 +468,42 @@ void kh1_keys_gpu_log_window(int part) {
              kh1_vita_finishes_at[2] - kh1_vita_wd0(KH1_WD_NFAT + 2),
              (kh1_vita_us_finish_at[3] - kh1_vita_wd0(KH1_WD_FAT + 3)) / 1000,
              kh1_vita_finishes_at[3] - kh1_vita_wd0(KH1_WD_NFAT + 3));
+        { /* #434 (passinfo=1, vitagl.c): what each pass drew this window */
+            extern int kh1_vita_passinfo;
+            extern volatile u32 kh1_vita_pi_n[8][14];
+            extern volatile unsigned long long kh1_vita_pi_px[8][3];
+            extern u32 kh1_vita_tgt_main;
+            static const char *const rn[8] = { "display", "Z as colour", "movie", "3D", "slot capture", "off-screen",
+                                               "CLUT pass", "other" };
+            static u32 n0[8][14];
+            static unsigned long long p0[8][3];
+            u32 k, j, n[14];
+            unsigned long long px[3];
+            if (!kh1_vita_passinfo)
+                break;
+            vlog("kh1-vita: passinfo=1: by pass (targets made in main memory so far: %u)\n", kh1_vita_tgt_main);
+            for (k = 0; k < 8; k++) {
+                for (j = 0; j < 14; j++) {
+                    u32 x = kh1_vita_pi_n[k][j];
+                    n[j] = j >= 12 ? x : x - n0[k][j]; /* (12, 13: the target's size, not counts) */
+                    n0[k][j] = x;
+                }
+                for (j = 0; j < 3; j++) {
+                    unsigned long long x = kh1_vita_pi_px[k][j];
+                    px[j] = x - p0[k][j];
+                    p0[k][j] = x;
+                }
+                if (!n[0] && !n[2])
+                    continue;
+                vlog("kh1-vita:   %s: %u scenes on %u x %u (%u with the colour in main memory); %u draws: %u by the "
+                     "GPU's transform, %u blended, %u frame reads, %u with a discard, %u sampling a target, %u near "
+                     "full-screen; textures: %u draws from CDRAM, %u from main memory, %u not known; screen-space draws "
+                     "cover %u K pixels a scene (%u K blended, %u K textured from main memory)\n",
+                     rn[k], n[0], n[12], n[13], n[1], n[2], n[3], n[4], n[9], n[10], n[11], n[5], n[6], n[7], n[8],
+                     (u32)(px[0] / (n[0] ? n[0] : 1) / 1000), (u32)(px[1] / (n[0] ? n[0] : 1) / 1000),
+                     (u32)(px[2] / (n[0] ? n[0] : 1) / 1000));
+            }
+        }
         break;
     }
 }

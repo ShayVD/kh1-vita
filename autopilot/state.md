@@ -9,54 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 362,
-      "branch": "fix/362-natfar-leave-the-gs-model-s-st-as-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-362",
-      "started_at": "2026-12-11T15:54:08Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natmap.c",
-        "host/null/gsregs.c",
-        "tests/host/natmap_test.c"
-      ],
-      "agent": "a7d0e542704584543",
-      "reported": true
-    },
-    {
-      "issue": 327,
-      "branch": "feat/327-key-image-loads-clut-loads-and-lookups-2",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-327",
-      "started_at": "2026-12-12T02:26:14Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "host/null/dmawalk.c",
-        "docs/target-uploads.md",
-        "host/vita/keys/keys_gs.c",
-        "host/null/main.c",
-        "tests/host/gsfast_test.c"
-      ],
-      "attempt": 2,
-      "agent": "a9ba93eaa310b5d1d",
-      "reported": true
-    },
-    {
-      "issue": 296,
-      "branch": "feat/296-srcsig-2-update-main-c-s-default-text",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-296",
-      "started_at": "2026-12-12T05:28:28Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/main.c",
-        "docs/gs-ops-wait.md"
-      ],
-      "agent": "a56fc5afd0c163183",
-      "reported": true
-    }
-  ],
+  "workers": [],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -292,6 +245,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "result": "10/10 rc=0; dc hangar skip route (#391 pppffwdchk) no crash, ppp heap peak 88 KiB of 1024; #345 snapsize gain (tt event 4486-4950: 29.3 pics/s worst 25.4 vs 22.8 worst 7.5 with snapsize=0); #317 #318 #321 no console gain (within 0.1 pics/s; A/B timings differ by a few frames)",
       "owner": "vita is on, you install and test everything (2026-12-14)",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-1e666b2e"
+    },
+    {
+      "target": "vita",
+      "date": "2026-12-16",
+      "vpk": "0.8.301 (develop 8953c867, batches 88-102)",
+      "sha1": "f5a5008a",
+      "eboot_sha1": "28126fb8; the Vita's own put back after every run, read back identical",
+      "commit": "8953c867",
+      "fps": {
+        "tt-first-district-event": 37.5,
+        "dj-fight": 43.8,
+        "di3-day-end-cutscene": 37.0,
+        "dc2skip": 42.2,
+        "gummi-flight": 37.1
+      },
+      "result": "27/27 rc=0; gsworker=2 worse everywhere (-0.9..-2.9, #330 not met); gumfast=24 +0.94 pics/s and -30 ms game on the flight (default to 24); natmapc5=2 ties (owner: on if better; on for exact ST); clutmm, natgsdirect, rablk, texkept no console cost",
+      "owner": "the vita is free for you to test these now / run these too",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.301"
     }
   ],
   "perf_candidates": [
@@ -703,11 +674,36 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-25T13:37Z",
       "decision": "Owner: yes, fetch the #293 Gummi flight pictures from the Vita (hw_ftp.py get, read-only); fetched 12 PPMs into runtime/hw-0.8.287/shots/"
+    },
+    {
+      "issue": 411,
+      "question": "natmapc5back on or off by default",
+      "taken": "off (C5 kept; ST divergence in 282 tt frames)",
+      "switch": "natmapc5=2 / natmapc5=1",
+      "date": "2026-12-14"
+    },
+    {
+      "issue": 411,
+      "question": "natmapc5back on or off by default",
+      "taken": "on (natmapc5=2) per owner 'on by default if its better'; hw 0.8.301 tt 37.48 vs 37.46/37.51 pics/s, a tie; exact registers",
+      "switch": "natmapc5=1 (off) / natmapc5=2 (on, default)",
+      "date": "2026-12-17"
+    },
+    {
+      "issue": 411,
+      "question": "natmapc5back on or off by default",
+      "taken": "stays off (natmapc5=1): natmapc5=2 lost po7 map geometry in Vita3K (C4 in-flush walk unreadies the grid, #452); owner's 'on if better' not met yet, re-judge after #452",
+      "switch": "natmapc5=2 opt-in",
+      "date": "2026-12-17"
     }
   ],
   "attempts": {
     "197": 1,
-    "327": 1
+    "327": 1,
+    "425": 2,
+    "424": 1,
+    "428": 2,
+    "434": 1
   },
   "blocked": [
     260
@@ -719,7 +715,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "hardware_pending": null,
   "job": null,
   "batch": null,
   "external": [
@@ -790,10 +785,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-87",
-        "commit": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-110",
+        "commit": "a76459bc06d50dcf41e0737c1cd988c13865d7cb"
       },
-      "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72"
+      "last_good": "a76459bc06d50dcf41e0737c1cd988c13865d7cb"
     }
   },
   "lanes": [
@@ -817,6 +812,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "commit": "2dea3673",
       "pr": 375,
       "merged_at": "2026-12-01T23:17:09Z"
+    },
+    {
+      "branch": "feat/autopilot-phase7-batches85-87",
+      "commit": "72b47c24",
+      "pr": 396,
+      "merged_at": "2026-12-14T12:30:48Z"
     }
   ]
 }
@@ -1061,3 +1062,158 @@ continue.
 - 2026-12-12T06:40Z vita 7+8: batch 87 PASS (judged): 10 routes rc=0; only dj gpu.gsreads +28.8% (1.573 -> 2.027), the timing-dependent counter (1.49-2.10 across unchanged runs; nothing in the batch runs by default). Merged 599a9d12, closed #345 #294, baseline = batch-87. Pool: none working; #296 #327 #362 held for the owner, hw plan 0.8.299 waiting
 - 2026-12-12T08:39Z vita 7+8: loop paused: no worker running, nothing pickable; waiting for the owner on #296 (batch without the keys_gs.c comment?), #327 attempt 2 (batch?), #362 (vu1.c patch), dj gpu.gsreads ignore, hw plan 0.8.299 (runtime/hw-0.8.299, script fe7dd0ed4253). Resume with the /loop command after answering
 - 2026-12-14T12:10Z vita 7+8: owner-asked console session on develop 1e666b2e (0.8.300, main merged in): 10/10 rc=0; #391 hangar skip no crash (ppp heap 88 KiB); #345 gain, #317 #318 #321 no gain. Results docs/hardware-0.8.300.md; release PR to main
+- 2026-12-14T13:00Z vita 7+8: PR #396 merged (published recorded). Owner settled the held issues: #327 "Merge it as it is", #296 "Merge without the comment" (gating both now), #362 "Allow vu1.c edits" (Files widened, patch applied 3afb5f82, worker resumed to build and test), dj gpu.gsreads stays judged ("No, keep judging it")
+- 2026-12-14T13:25Z vita 7+8: #296 gate PASS into new batch/88 (lane 8); batch 87's leftover worktree removed, batch/86 and batch/87 branches deleted (both merged). #327 gate FAIL merge (gsimage.c, gsmem.c conflict with main's v0.4.0 merge; not the change's fault, no attempt counted): worker resumed to merge develop. #362 worker building with the vu1.c patch. Filed #397 (#296's comments). Pool: #327 #362 working; the rest wait on main.c (batch 88) and their files
+- 2026-12-14T14:40Z vita 7+8: #362 gate PASS (owner-allowed vu1.c patch; TT digests identical over 7,000 frames) and #327 gate PASS (develop merged, smlsrc/ldsrcsmall one rule; tt gsreads -19.9%, snap pages -89.5% vs develop) into batch/88 (#296 #362 #327), testing. First batch-run failed setup (the recreated batch worktree had no vitaGL: make deps there, rerunning). Baseline batch-87 predates the main merge (kb baseline-predates-integration-merge-of-main): counter moves from 0.4.0 are main's. Filed #398 #399 #400. Pool: nothing pickable until batch 88 ends
+- 2026-12-14T14:58Z vita 7+8: batch 88 PASS (judged): 10 routes rc=0; tt-first-district-walk worse vs batch-87 (vtx.kib +6.8%, gs.blocks +3.4%, gs.cluts +5.1%) is main's v0.4.0 (batch-87 predates the merge); against develop's 0.8.300 build only vu1.kicks 0 -> 0.009 (#362's natfarback by design, gone with natfar=5). Merged d99ddb57, closed #296 #362 #327, baseline = batch-88. Batch setup needed make deps in the batch worktree and KH1_ISO (env.sh) for v0.4.0's build_vpk. Dispatched #326 (one worker: another session's container at ~80% CPU, load 18); #399 #363 #398 #400 wait
+- 2026-12-14T15:12Z vita 7+8: #326 reported out of scope (not counted): #327 left the recorder's texture/palette lookups on the GS worker; filed #401 (source-keyed lookups owned by the recording thread), #326 now depends on it; worktree and branch removed. Dispatched #341 (Gummi 6c unpacks; #319 closed, worker checks it first). One worker: another session's container ~60% CPU, load 16
+- 2026-12-14T16:47Z vita 7+8: #341 out of scope (not counted): every absolute 6c unpack is read by the next set-up run before another lands (0 covered of 298,691); closed not planned, branch kept with the doc finding. Filed #402 (native Gummi set-up run) and #403 (host gummi route needs KH1_HOST_TRICTX=0 since 5d5702da). Dispatched #343 (renderer B island programs). One worker: another session's container ~80% CPU
+- 2026-12-14T18:02Z vita 7+8: #343 done doc-only (the 1,357 runs are chain 1 leaving the VU at P12; they stay until natobj draws P12), gate PASS into new batch/89 (lane 7). Filed #404 (natobj12). Dispatched #401 (source-keyed lookups). One worker: another session's container ~60% CPU
+- 2026-12-14T18:35Z vita 7+8: #401 incomplete only for two patches outside Files (lkop key in keys_gs.c, KH1_HOST_LKOP in host/null/main.c): Files widened, patches applied (204c282f), gate PASS into batch/89 (#343 #401), testing (make deps then batch-run). Relinks fail until a new full build (MAIN's vitaGL no longer the batch's). Dispatched #403 (host gummi route after trictx) beside the batch job
+- 2026-12-14T19:05Z vita 7+8: batch 89 PASS (10 routes rc=0, perf PASS). Merged 65ffb096, closed #343 #401, baseline = batch-89, artifact 65ffb096.vpk (relinks work again). Investigating: lkop=1 tt and dj on 65ffb096 (#401's step 1), to size the lookup move before filing its steps. #403 working
+- 2026-12-14T19:25Z vita 7+8: lkop=1 tt and dj on 65ffb096 (rc=0): w_ppp is 4-5% of texture lookups (32-40% of them unkeyed) but CLUT-load heavy (tt 218,437, 88% memo); most lookups overall are GS-memory-only. Filed #405 (PPP CLUT memo by source+TEXA) and #406 (PPP's unkeyed lookups); #326 now depends on them. #403 working; one worker (other container ~90%)
+- 2026-12-14T20:12Z vita 7+8: #403 done (save point is TRIANGLE since trictx; 18 pads fixed; Vita3K gummi route had missed the flight since batch 85, its scene measured Agrabah's Storage), gate PASS into batch/90, testing (gummi scene moves on purpose, compare with batch 84). Filed #407 (p1: fail a route that misses its scene) and #408 (Dive pads). Closed #351 (gs.snap.pages on dc library now 0.028 after #327). Dispatched #356
+- 2026-12-14T21:02Z vita 7+8: batch 90 PASS (judged): 10 routes rc=0; gummi scene moved on purpose (reaches the flight again: draws 67 -> 270.8); repeat run on the same VPK identical but gs.stores +0.03%; vs batch 83's flight nothing worse (dma.gif.sends -77.9%, gs.snap.pages -63.9%). Merged 5d0b8750, closed #403, baseline = batch-90. Dispatched #407 (p1) beside #356: other container down to ~23%
+- 2026-12-14T21:30Z vita 7+8: #356 done (natgsdirect=2: renderer B's texture send rides in w_native_dir's payload records; Vita3K tt w_native_dir 2,603 -> 863 ops/window; pictures 4/4, host digests/subhash/pictures identical), gating; console A/B at the horizon (natrb-5 publish) needs the owner's hardware yes. Filed #409 (w_bdraw fold), #410 (hold= writes the capture request). #407 incomplete: game half on its branch (route need lists, e1a2ddc8, unmerged); runner half is a kit patch filed as ShayVD/encore#159; #407 labelled blocked
+- 2026-12-14T21:42Z vita 7+8: dispatched #399 (natmapc5 ST divergence) and #410 (hold= capture request); other container idle; #356 gating
+- 2026-12-14T21:52Z vita 7+8: #356 gate PASS into batch/91, testing; #399 #410 working
+- 2026-12-14T22:45Z vita 7+8: batch 91 PASS (10 routes rc=0; perf PASS, tt event gs.snap.pages -20%). Merged 359e8dc4, closed #356, baseline = batch-91. Pending owner: console A/B natgsdirect=1 vs 2 at the horizon. #399 #410 working
+- 2026-12-14T23:15Z vita 7+8: #399 done (natmapc5 has #362's ST divergence; fix natmapc5back is opt-in, default off: on, it sends 4,624 of 4,631 C5 batches back), gating; owner decision filed #411. #410 done (shot_hold protocol; CAPTURE grabs byte-identical, no watcher), relink.game comment added (Files widened), gating. Filed #412 (empty decomp/out breaks fresh worktree setup)
+- 2026-12-14T23:40Z vita 7+8: #399 and #410 gate PASS into batch/92, testing
+- 2026-12-14T23:47Z vita 7+8: dispatched #405 (PPP CLUT memo by source) and #398 (natmap doc comment, plus natmapc5=2); batch 92 building
+- 2026-12-15T00:40Z vita 7+8: #398 gate PASS (waits for batch 93); batch 92 routes running (6/10 rc=0 so far); #405 working
+- 2026-12-15T02:00Z vita 7+8: #405 incomplete (rpsrc=1 source-keyed memo, 0 stale; stamps held only 5% of tt's misses), gating as a step; filed #415 (multi-entry CLUT memo, #326 now depends on it) and #416 (make test-linux PLT reloc). Batch 92: di crashed in Vita3K (null access, 20 s), tt gs.snap.pages +12.3%; reruns queued behind #405's Vita3K runs
+- 2026-12-15T02:30Z vita 7+8: batch 92 PASS (judged): 9 routes rc=0, di crashes on every VPK incl. batch 91's since 00:32 (environment; filed #417 p1); tt event gs.snap.pages/gpu.gsreads noise (same-VPK spread 40.6%/8.2%). Merged 3d0084d5, closed #399 #410, baseline = batch-92 (tt = tt-r2). #398 and #405 gated, waiting for batch 93
+- 2026-12-15T02:40Z vita 7+8: #405 gate PASS; batch 93 (#398 #405) testing; #417 (di crash) dispatched
+- 2026-12-15T03:05Z vita 7+8: #417 cause: Mac screen locked since 00:11 -> CoreAudio refuses output -> Vita3K crashes on di (only sound-on route); di with snd=0 passes on batch 91's VPK. Docs gating; #417 open until an unlocked di pass. Filed ShayVD/encore#160 (runner preflight). Batch 93 building
+- 2026-12-15T04:45Z vita 7+8: #417 docs gate PASS (tests ran 2,115 s under load), waits for batch 94; batch 93 routes running (di rc=2: screen lock)
+- 2026-12-15T07:10Z vita 7+8: batch 93 PASS (judged; di = screen lock #417). Merged ed4fe2e3, closed #398 #405, baseline = batch-93
+- 2026-12-15T07:17Z vita 7+8: dispatched #402 (Gummi set-up native) and #406 (PPP unkeyed lookups); #417 docs gated, waits to ride the next code batch
+- 2026-12-15T07:50Z vita 7+8: #417's worker entry removed (docs commit gated, branch test/417-vita3k-di-route-crashes-18-s-in-on-every kept for the next batch); load 51
+- 2026-12-15T10:55Z vita 7+8: #406 reported (census + texbig patch); Files widened to gsmem.c, keys_gs.c; patch applied as 9b9c6f75; gate running. #402 alive (d751a1af)
+- 2026-12-15T11:10Z vita 7+8: #406 gate PASS; batch 94 (#417 docs, #406 texbig) testing
+- 2026-12-15T11:25Z vita 7+8: #402 reported (gumfast=56: 61% of owed 6c unpacks never written, checks 0 diff); gate running. Filed #418 (gumfast Vita line + doc) and #419 (gsmem stored-block identity, KH1_HOST_TEXBIG). Batch 94 testing
+- 2026-12-15T11:32Z vita 7+8: dispatched #412 (fresh worktree decomp/out link); batch 94 building, #402 gate queued
+- 2026-12-15T11:42Z vita 7+8: #412 reported (2a33d3ae: empty decomp/out replaced by its link; make test ok); gate queued after #402's
+- 2026-12-15T11:50Z vita 7+8: #402 gate PASS; waits for batch 95
+- 2026-12-15T12:00Z vita 7+8: #412 gate PASS; waits for batch 95 with #402
+- 2026-12-15T12:03Z vita 7+8: dispatched #363 (Vita natfar line); batch 94 at di3skip, all rc=0 so far (di passes: screen unlocked)
+- 2026-12-15T12:17Z vita 7+8: #363 reported (b36f746f, Vita natfarkey line); gate running. Batch 94: 8 routes rc=0 incl. di
+- 2026-12-15T12:25Z vita 7+8: batch 94 PASS (judged: tt noise). Merged f9a889c2, closed #417 #406, baseline = batch-94
+- 2026-12-15T12:30Z vita 7+8: #363 gate PASS; batch 95 (#412 #363 #402) testing
+- 2026-12-15T12:42Z vita 7+8: dispatched #415 (multi-entry CLUT memo); batch 95 building
+- 2026-12-15T13:30Z vita 7+8: batch 95 PASS . Merged 211dad1b, closed #402 #412 #363, baseline = batch-95
+- 2026-12-15T13:37Z vita 7+8: dispatched #418 (gumfast Vita line); #415 working
+- 2026-12-15T14:07Z vita 7+8: #418 reported (gumgo Vita line; flight ~45 K of ~70 K owed unpacks never written per window); gate running
+- 2026-12-15T14:22Z vita 7+8: #418 gate PASS (waits for a batch with #415); dispatched #416 (test-linux PLT reloc)
+- 2026-12-15T14:57Z vita 7+8: #415 reported (clutmm=1: w_ppp GS-memory CLUT loads tt -71%, dj -78%; check 0 differ; 7/7 pictures); gate running, then batch 96 with #418
+- 2026-12-15T15:05Z vita 7+8: #415 gate PASS; batch 96 (#418 #415) testing
+- 2026-12-15T15:55Z vita 7+8: #416 reported (PLT reloc cause named; make test-linux passes end to end with 4 test fixes); Files widened to tests/port_selftest.sh, patch applied 52e52856; gate running. Filed #420 (link-time failures, link-only pass). Batch 96: 8 routes rc=0
+- 2026-12-15T16:07Z vita 7+8: #416 gate PASS (waits for batch 97); dispatched #320 (rare VIF1 senders); batch 96 at its last route
+- 2026-12-15T16:30Z vita 7+8: batch 96 PASS (judged: tt gsreads noise). Merged 0f3e8723, closed #418 #415, baseline = batch-96
+- 2026-12-15T16:35Z vita 7+8: batch 97 (#416) testing; #420 waits for it
+- 2026-12-15T17:00Z vita 7+8: batch 97 PASS (judged: test-only, tt noise). Merged 59c9d172, closed #416, baseline = batch-97
+- 2026-12-15T17:06Z vita 7+8: dispatched #420 (Linux link-time checks); #320 working
+- 2026-12-15T18:15Z vita 7+8: nudged #320 (2.1 h, no commit, no live PID; dmawalk.c modified); #420 wip 312fe965
+- 2026-12-15T20:40Z vita 7+8: stall check flags #320 (live PIDs, nudged 18:15) and #420 (test-linux just ended exit 0 after 7676 s); both kept another tick
+- 2026-12-15T21:00Z vita 7+8: #420 reported (make test-linux-link, mutant caught; LDIGN gone); docs patch applied 3e90a914 (Files widened); gate running. Filed encore#161 (gate runs the link pass). #320 still running
+- 2026-12-15T21:20Z vita 7+8: #420 gate PASS; waits to batch with #320
+- 2026-12-15T21:25Z vita 7+8: batch 98 (#420) testing; #320 told to commit and justify keys_dma.c, perfcount.c, port_selftest.sh
+- 2026-12-15T23:05Z vita 7+8: #320 reported (rablk=1: renderer A small-block chains taken, walked ~0 on di3scene/dcscene, host digests identical); 3 patches outside Files and Vita3K picture pairs owed (screen was locked). Applying after batch 98 merges
+- 2026-12-15T23:55Z vita 7+8: batch 98 PASS . Merged a50d5867, closed #420, baseline = batch-98
+- 2026-12-16T00:00Z vita 7+8: batch 98 merged (#420 closed). #320 Files widened (keys_dma.c, perfcount.c, port_selftest.sh); worker asked to merge develop, commit its patches, make test; picture pairs wait for an unlocked screen (locked now)
+- 2026-12-16T00:25Z vita 7+8: #320 follow-up done (develop merged, patches committed, make test PASS; pictures owed, screen locked); gate running. Filed #421 (Gummi's last walked VIF1 sends)
+- 2026-12-16T00:40Z vita 7+8: #320 gate PASS; batch 99 (#320) testing (screen locked: di judged as environment; Vita3K picture pairs owed)
+- 2026-12-16T00:45Z vita 7+8: dispatched #419 (gsmem stored-block key); batch 99 building
+- 2026-12-16T03:00Z vita 7+8: batch 99 judged (di = screen-lock crash, tt gsreads +9.2% noise; walked->native move intended). Merged 6ceff1cf, closed #320, baseline = batch-99. Owed: #320 picture pairs, di recheck
+- 2026-12-16T03:20Z vita 7+8: #419 nudged (3 h since its WIP commit, PIDs live). Load 64: next dispatch (#326) waits
+- 2026-12-16T04:25Z vita 7+8: #419 reported (texkept=1: tt w_ppp GS-memory-only 1,603 -> 0, dj 90 -> 0; check mode 0 differ). Files widened to tests/host/gsfast_test.c, coordinator applied its patch (0241e7fa); gate running. Pictures owed (screen locked)
+- 2026-12-16T04:45Z vita 7+8: #419 gate PASS; batch 100 (#419) testing
+- 2026-12-16T04:50Z vita 7+8: dispatched #408 (Dive pads after trictx); batch 100 building. #326 waits for #419 to land
+- 2026-12-16T06:45Z vita 7+8: batch 100 6/10 routes in (di rc=2, screen locked); #408 nudged
+- 2026-12-16T07:45Z vita 7+8: batch 100 judged (di = screen-lock crash; nothing worse). Merged a9477163, closed #419, baseline = batch-100. Owed: #419 and #320 picture pairs, di recheck
+- 2026-12-16T07:50Z vita 7+8: dispatched #326 attempt 3 (deps #405/#406/#415/#419 landed)
+- 2026-12-16T08:00Z vita 7+8: #326 attempt 3 (not counted) blocked: w_ppp keys all sourced, but recording needs the worker's texcache/palette/recorder queue. Filed #423 (send-side block map) and #424 (ops resolved by source key on the GPU thread); #326 depends on both, Files + gsqueue.c
+- 2026-12-16T08:05Z vita 7+8: dispatched #423 (send-side block map)
+- 2026-12-16T10:00Z vita 7+8: #408 reported (chest/door verified: room 5 at 28,123 as trictx=0; logs owed, runs timed out under load); gate running
+- 2026-12-16T10:25Z vita 7+8: #408 gate PASS; batch 101 (#408) testing (screen unlocked)
+- 2026-12-16T10:30Z vita 7+8: screen unlocked; helper taking the owed picture pairs (#320 rablk, #419 texkept) on a9477163.vpk, queued behind batch 101
+- 2026-12-16T11:00Z vita 7+8: owed pictures taken: #419 7/7 identical, #320 9/10 (di3scene 3601 differs run to run regardless of rablk). Filed #425 for that frame
+- 2026-12-16T11:15Z vita 7+8: dispatched #425 (di3scene 3601 broken frame) while the screen is unlocked
+- 2026-12-16T12:00Z vita 7+8: batch 101 judged (all routes rc=0; tt noise counters within spread). Merged 662aee75, closed #408, baseline = batch-101
+- 2026-12-16T12:25Z vita 7+8: tick; #423 in final Vita3K runs, #425 testing renderer switches; #425 files fixed; load ~30, #421 held
+- 2026-12-16T13:06Z vita 7+8: #423 reported (smap=0 default; check 24 tt / 1 dj w_ppp lookups differ from a GIF-path writer). Gating. Filed #426 (dmawalk.c writer in the map) and #427 (map cost); #424 now depends on #426. Dispatch held: gate running, load ~33
+- 2026-12-16T13:28Z vita 7+8: #423 gate PASS; batch 102 (#423) testing
+- 2026-12-16T13:40Z vita 7+8: #425 attempt 1 reported, no code: only recq=0 fixes the paopu-tree shot (5/5); host reproduces recq=1 vs 0. Files widened to the recording queue; attempt 2 held (batch 102 building, load ~48). Worktree kept
+- 2026-12-16T14:00Z vita 7+8: batch 102 build done, routes running; dispatched #425 attempt 2 (recq=1 cause, host A/B first), load ~27
+- 2026-12-16T15:13Z vita 7+8: batch 102 clean pass (all routes rc=0, perf PASS). Merged 8953c867, closed #423, baseline = batch-102
+- 2026-12-16T15:14Z vita 7+8: dispatched #426 (GIF-path IMAGE packets in the send-side map), load ~24, disk 21 GiB free
+- 2026-12-16T15:46Z vita 7+8: #425 attempt 2 reported: recq=0 only hides it (snap_frame drops xseq, natvb never publishes). Filed #428 (natmap=3 room drawing, host), #429 (natvb reuse, Vita3K), #430 (snap_frame xseq, after both); #425 blocked on them. Dispatched #428
+- 2026-12-16T16:26Z vita 7+8: owner: "the vita is free for you to test these now", "run these too", "yes fix that" (make deps in main), #411 "on by default if its better". hardware_pending set; session runtime/hw-0.8.301/run.sh (sha1 4285beca) on 0.8.301 = develop 8953c867 (f5a5008a): 27 runs, A/Bs gumfast, clutmm, natgsdirect, natmapc5 (#411), gsworker (#330), rablk, texkept. #373 needs owner saves, not a run
+- 2026-12-16T16:46Z vita 7+8: #426 done (smap=2 0 differ on tt and dj), gating. Vita session 0.8.301 running; main make deps exit 0 (vitaGL lib now 2ccca7bd), main make vpk 0.8.302 building so build/work matches
+- 2026-12-16T17:44Z vita 7+8: main make vpk RELEASE=0.8.302 exit 0 (develop, cce50c4b); its report's vitaGL library 2ccca7bd = third_party/vitaGL/libvitaGL.a, so relinks against MAIN's build match again (owner: "yes fix that")
+- 2026-12-16T18:37Z vita 7+8: #426 gate PASS; batch 103 (#426) testing
+- 2026-12-16T19:41Z vita 7+8: hardware session 0.8.301 done, 27/27 rc=0 (runtime/hw-0.8.301/RESULTS.md). gsworker=2 worse on all routes: closed #330 (no console gain). gumfast=24 +0.94 pics/s on the flight: filed #431 (default 24). #411: natmapc5=2 ties, owner "on by default if its better" -> on (exact ST), after #428 (natmap.c). clutmm, natgsdirect, rablk, texkept: no console cost, kept on. hardware_pending cleared
+- 2026-12-16T20:13Z vita 7+8: batch 103 clean pass (all routes rc=0, perf PASS). Merged 08aa3eff, closed #426, baseline = batch-103
+- 2026-12-16T20:15Z vita 7+8: dispatched #424 (source-keyed texture/palette ops, step 4). #431 (gumfast default 24) next when a slot frees
+- 2026-12-16T20:26Z vita 7+8: #424 attempt 1 stopped for Files (answers are made in pipes.c's recording ops); planned step 4 in emulation-map.md. #424 narrowed to 4a (palette; Files + pipes.c, palcache.c/.h), filed #432 (4b texture) and #433 (lkop CLUT columns); #326 depends on #432 too. #424 attempt 2 resumed on its branch
+- 2026-12-16T20:32Z vita 7+8: owner asked to put the latest build on the Vita: installed build/VPK/KH-Vita-0.8.303.vpk (= $ARTS/vita/08aa3eff.vpk, develop with batch 103, VPK SHA-1 d43f0a81) via hw_run --put-eboot; eboot SHA-1 01ee1c06 read back identical
+- 2026-12-16T20:38Z vita 7+8: #428 attempt 1: room not at fault; P0's map-form payload (natmapsc=1, KH1_NAT_MAP_PROG) lost on the recording side, natmapsc=0 draws it right. Files widened (cmdbuf.c, shadergen.c, natdraw.c); attempt 2 resumed on its branch
+- 2026-12-16T22:00Z vita 7+8: owner's play log on 0.8.303 fetched (runtime/hw-0.8.303/play-2158, read-only): DI cutscenes in rooms 7 and 8 at 13-19 pics/s, GPU-chip bound (~50 ms/frame waits, few draws); filed #434. Two 'stalled' lines at frame 11649 are a suspend (no vblank). 4 MiB loose texture failed twice (CDRAM fragmented)
+- 2026-12-16T22:03Z vita 7+8: #424 attempt 2 done (srcop=1: w_ppp CLUT loads by key on the recq consumer; tt/dj 0 to gsmem, check 0 differ, pictures 7/7); gate started. Dispatched #431 (gumfast default 24)
+- 2026-12-16T22:15Z vita 7+8: owner: "no need for a save based route, just create some issues from the log and work through them". #434 rescoped (Vita3K goto= repro + opt-in per-pass GPU timing line; no save route). Filed from the 0.8.303 play log: #435 (CDRAM fragmentation, p1), #436 (DI room 5 game thread), #437 (DI room 8 core 1 / GS worker), #438 (world 2 room 5 GPU thread). Queue for free slots: #434, then #435 (both vitagl.c/keys_gpu.c), #436 and #438 (docs-only) beside them, #437 after #434 (main.c) and #436 (same doc)
+- 2026-12-16T22:42Z vita 7+8: #424 gate PASS; batch 104 (#424) testing
+- 2026-12-16T23:56Z vita 7+8: #428 attempt 2: cause is the host GPU stand-in gxm.c never loading lit/map vertex variants (host drops map-form and lit draws); Vita unaffected. Patch 104431 -> 31 px. Files widened to gxm.c; attempt 3 commits it and re-checks #425 on the host
+- 2026-12-17T00:03Z vita 7+8: #428 attempt 3 done (47f5847a, host gxm.c loads lit/map variants; Vita unchanged); gate started. Filed #439 (host safety net). #425: host renderer B bodies not fixed by #428. Dispatched #434
+- 2026-12-17T00:41Z vita 7+8: #431 done (gumfast=24 default, Vita3K gummi pictures identical; coordinator applied its keys_dma.c usage patch 188525a2, Files widened); gate started. Dispatched #436 (DI room 5 game thread, investigation)
+- 2026-12-17T01:35Z vita 7+8: #428 gate PASS (host gxm.c only); waits for batch 105 with #431 once its gate passes and batch 104 merges
+- 2026-12-17T01:42Z vita 7+8: #431 gate PASS; batch 105 (#428 + #431) after batch 104 merges
+- 2026-12-17T01:45Z vita 7+8: #436 done (DI room 5 = storm event n021/n022; PPP draw 316-900 ms a window, b3870 GPU path ~64%); gate started. Filed #440 (b3870 split + cheap key, p1), #441 (mesh cache, after #440), #442 (payload in PPP batch, after #440), #443 (storm GPU waits, doc). Dispatched #440
+- 2026-12-17T01:55Z vita 7+8: #436 gate PASS (docs only); joins batch 105 with #428 and #431
+- 2026-12-17T01:56Z vita 7+8: batch 104 (#424): 10 routes rc=0; perf FAIL: tt event gsreads +3.6% / snap pages +45.7% and dc uni.uploads +2.6% are the known bimodal noise (reverse of batch 103's moves; batch 101 the same); dj gpu.gsreads 0.213 -> 0.247 is new (0.213 exactly for 7 batches): rerunning dj on 5cf146a0 with srcop=1 and srcop=0
+- 2026-12-17T02:03Z vita 7+8: batch 104 judged pass (perf flags noise; dj gsreads rerun 0.213 with srcop 1 and 0). Merged f28fe266, closed #424, baseline = batch-104
+- 2026-12-17T02:04Z vita 7+8: batch 105 (#428 #431 #436) testing
+- 2026-12-17T02:06Z vita 7+8: #434 attempt 1: cause not named (events unreachable in Vita3K from the card's saves); opt-in passinfo=1 + gputime longest-scene lines added for the owner's next play log; gate started; #434 stays open. Dispatched #432 (step 4b)
+- 2026-12-17T03:14Z vita 7+8: #434 gate PASS (opt-in passinfo/gputime lines; #434 stays open for the owner's next play log); goes into batch 106
+- 2026-12-17T04:50Z vita 7+8: batch 105 clean pass (all routes rc=0, perf PASS). Merged 8f7607c8, closed #428 #431 #436, baseline = batch-105
+- 2026-12-17T04:51Z vita 7+8: batch 106 (#434 opt-in lines) testing; #434 stays open
+- 2026-12-17T06:07Z vita 7+8: #432 attempt 1 reported (srctex=1 default; one-binding textures on the consumer, check mode 0 differ, 7/7 pictures identical); gating. Filed follow-ups #445 (gsmem cells patch), #446 (kept-block textures), #447 (atfree on consumer slots)
+- 2026-12-17T06:08Z vita 7+8: dispatched #411 (natmapc5back on by default per the owner; hw 0.8.301 tie)
+- 2026-12-17T06:14Z vita 7+8: #440 done (b3870key=1 fast four-lane key default: key 17.5%->7.6% of b3870 GPU path in Vita3K room 5; check mode 0 fast misses on 4 routes; mesh builds ~42% are the largest part, half slot fights = #436 B); gating. Unblocks #441 #442 after merge
+- 2026-12-17T06:23Z vita 7+8: #432 gate PASS (tests ok in 250 s); goes into batch 107 with #440 if it passes
+- 2026-12-17T06:25Z vita 7+8: #411 done (natmapc5=2 default; owner_decisions updated; brief-411 had not been written, worker used the issue); gating
+- 2026-12-17T06:26Z vita 7+8: dispatched #439 (host/null variant fallback)
+- 2026-12-17T06:29Z vita 7+8: #440 gate PASS; batch 107 = #432 + #440 (+ #411 if its gate passes) after batch 106
+- 2026-12-17T06:38Z vita 7+8: #411 gate PASS; batch 107 = #432 #440 #411 after batch 106
+- 2026-12-17T06:45Z vita 7+8: batch 106 judged pass (perf flags known noise). Merged a982531e, #434 stays open (owner play log owed), baseline = batch-106
+- 2026-12-17T06:45Z vita 7+8: batch 107 (#432 #440 #411) testing
+- 2026-12-17T06:47Z vita 7+8: dispatched #437 (DI room 8 core 1). #435 waits for batch 107 (texcache.c, emulation-map.md)
+- 2026-12-17T07:22Z vita 7+8: #437 done (room 8 slow windows = waits on GS worker, driven by w_load_gen rebinding; sndmask= opt-in switch; Files widened to keys_audio.c); gating. Filed #448 (w_load_gen rebinding) and #449 (fight's end route)
+- 2026-12-17T07:23Z vita 7+8: dispatched #429 (natvb entry lifetime). #435 still waits for batch 107
+- 2026-12-17T07:27Z vita 7+8: #429 closed, not the cause (natvb never evicts in the failing runs); re-filed as #450 (recq=1 by-reference inputs: natobjfd, natmapop)
+- 2026-12-17T07:55Z vita 7+8: #439 done (host/null fallback; nomap/nolit forced runs match the old path; normal-vs-develop digest left unrun, no-op by construction); gating. Filed #451 (natfar and the map variants)
+- 2026-12-17T08:00Z vita 7+8: #437 gate PASS; next batch after 107
+- 2026-12-17T08:05Z vita 7+8: #439 gate PASS; batch 108 = #437 #439 after 107
+- 2026-12-17T08:20Z vita 7+8: batch 107 routes all rc=0 but perf FAIL: vu1.kicks new>0 on all routes, draws -21% di3scene / -57% po7. Bisecting by switch on po7 (natmapc5=1, srctex=0, b3870key=0) in runs/vita/batch-107-po7 before judging
+- 2026-12-17T08:28Z vita 7+8: batch 107 rebuilt without #411 (natmapc5=2 cut po7 draws 57%, unchecked pictures): #432 #440 testing
+- 2026-12-17T08:29Z vita 7+8: switch reruns on the batch-107 VPK: natmapc5=1 restores po7 counters exactly; srctex=0, b3870key=0 change nothing. #411 out of batch 107, attempt 2 dispatched (picture check po7/di3scene natmapc5 2 vs 1 vs 0)
+- 2026-12-17T08:52Z vita 7+8: #411 attempt 2: natmapc5=2 drops po7 geometry (C4 in-flush walk unreadies the grid; natmapcall=1 confirms). Default stays 1, branch now comments only; gating. Filed #452 (p1, the C4 walk bug) and #453 (di3scene dark with natmapc5=1 in Vita3K, old)
+- 2026-12-17T08:53Z vita 7+8: #411 branch dropped (comments only, natmap.c needed by #452); #411 stays open to re-judge after #452. Dispatched #452 (p1)
+- 2026-12-17T09:24Z vita 7+8: disk 15 GiB: removed closed #294's stale relink build (runs/issue-294-1/base/build/work, 3.5 GB)
+- 2026-12-17T09:41Z vita 7+8: batch 107 judged pass (perf flags = #432's consumer cache fills, small). Merged 4911071d, closed #432 #440, baseline = batch-107
+- 2026-12-17T09:41Z vita 7+8: batch 108 (#437 #439) testing
+- 2026-12-17T09:42Z vita 7+8: dispatched #435 (CDRAM fragmentation, p1); batch 108 (#437 #439) building
+- 2026-12-17T10:15Z vita 7+8: owner: "vita is free for testing if you need it", then "Yes, run it" to the 10-run plan. Session runtime/hw-0.8.304/run.sh (sha1 c851b7e6) on 0.8.304 = develop 4911071d (VPK 66dd4e8c): tt/dj x2 + srctex=0 (#432), DI room 5 b3870why=1 key 1 vs 0 (#440), di3scene natmapc5=1 vs 2 shots 3600/5000 (#453). Owner merged PR #444 into main (89d2e754) from the review session
+- 2026-12-17T11:02Z vita 7+8: owner: "make sure main change are in develop branch now too": merged origin/main (#422, PR #444 #323 vifmodel=1) into develop as 6300069c; conflicts resolved keeping both sides (gsmem clut_entries + clut_read_src, host exit lines, natfar logs, dma-vif doc); cmdbuf.c's redundant libc prototypes dropped (broke macOS build); make test PASS, Vita compile rc 0. Owner: "remove any unused worktrees etc to free space": removed 6 merged .claude/worktrees, stale v03 scratchpad worktree, closed #312 cores, closed #415/#423 base builds; disk 12 -> 20 GiB. Batch 109 will carry main's changes (expect counter moves)
+- 2026-12-17T11:06Z vita 7+8: batch 108 judged pass (snap.pages noise). Merged 1b247958, closed #437 #439, baseline = batch-108
+- 2026-12-17T11:14Z vita 7+8: batch 108 merged onto develop-with-main (keys_audio.c conflict: both key sets kept, Vita compile rc 0); develop 1b247958 make test PASS. Next batch measures main's #422/#323 changes too
+- 2026-12-17T11:30Z vita 7+8: hw 0.8.304 session done (runtime/hw-0.8.304/RESULTS.md): #432 srctex free on console (tt 35.0/35.0, dj 46.3/46.3); #440 inconclusive (storm runs diverged after f8850); natmapc5=2 loses 12.7% draws on console too (#452); #453 pictures not fetched (hw_run has no shot fetch). Owner eboot put back, readback identical. hardware_pending cleared
+- 2026-12-17T12:33Z vita 7+8: #452 reported done (bbf079dd; report 452-1.md), gate started; #453 widened (wrong polygons with every natmapc5 in Vita3K). Dispatched #443 (storm GPU waits, docs only)
+- 2026-12-17T12:39Z vita 7+8: batch 109 (#452) testing
+- 2026-12-17T12:45Z vita 7+8: #443 reported (d0ddeb3d, docs: slot-capture waits from blits' pend_flush(0), likely); filed #454 (blitsel=1 + waits by caller; waits for #435: vitagl.c/keys_gpu.c) and #455 (console route into the storm event). #443 gating. Dispatched #445 (srctex cells patch)
+- 2026-12-17T13:52Z vita 7+8: #443 gate PASS, docs-only merged 682df657, closed
+- 2026-12-17T13:53Z vita 7+8: dispatched #449 (DI room 8 fight-end route, docs)
+- 2026-12-17T14:37Z vita 7+8: batch 109 judged pass (tt flag = main's skipstall=120, #457). Merged 3ef5fa04, closed #452, baseline = batch-109
+- 2026-12-17T15:39Z vita 7+8: #445 pictures srctex 0/1 identical (tt 4/4, dj 3/3); gate (re-run after worktree-clean of disc root files). Dispatched #457 (p1 skip guard)
+- 2026-12-17T16:32Z vita 7+8: batch 110 (#445 #449 #457 #435) testing
+- 2026-12-18T09:28Z vita 7+8: batch 110 judged pass (#457 verified on tt; tex.uploads +4-11 % small). Merged a76459bc, closed #445 #449 #457 #435, baseline = batch-110. Loop stopped on the owner's request

@@ -35,9 +35,20 @@
  *                             before); 1: taken at their send, the set-up run first; 2, the default: the set-up run only
  *                             when a cell is walked
  *       natmapc5=0            2026-11-18 (docs/dma-vif-native.md 1c): cut P2 / P3 batches to C4 (as before); 1, the
- *                             default: a cell or batch across the near plane only drawn whole, the GPU clipping it
+ *                             default: a cell or batch across the near plane only drawn whole, the GPU clipping it; 2
+ *                             (#399, #411): as 1 with natmapc5back on: a cut batch C5 would draw whole but the walk
+ *                             would give to the program (a vertex behind the eye, w <= 0) goes to C4, and a cell with
+ *                             one is not drawn whole by its box.  The registers digest then matches natmapc5=0's, but
+ *                             on tt 4,624 of C5's 4,631 batches go back to the GS path, so the default stays 1 (owner
+ *                             decision #411)
  *       natfar=0              2026-11-18 (docs/dma-vif-native.md 4a): renderer A's far meshes walked (as before); 1: the
- *                             P4 far meshes drawn from the room's data; 2, the default: P2's room objects too
+ *                             P4 far meshes drawn from the room's data; 2, the default: P2's room objects too; 3
+ *                             (#290): as 2 with natfarclip 0, a P2 block with a batch the planes cut walked; 4 (#290):
+ *                             as 2 with natfarclip 2, the cut batches drawn whole as by default and each block read
+ *                             again to check them; 5 (#362): as 2 with natfarback off, so a P2 block with a cut batch
+ *                             the walk would give to the program (a vertex behind the eye) is drawn natively, not
+ *                             walked: the off switch for a digest comparison (the GS model's ST then differs from the
+ *                             walk's in those blocks, 2 of tt's ~6,800)
  *       natfarkey=0           #317: a planned far block whose key (its F and colour scale) changed walked (as before);
  *                             1, the default: planned again at the call (P2's scale handed to the map shader, any
  *                             other block's batches laid out again with the new key); 2: the re-plan alone

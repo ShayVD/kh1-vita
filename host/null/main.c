@@ -1240,22 +1240,52 @@ static void host_clock_report(void) {
             extern u32 kh1_gsmem_src_multi;
             printf("kh1-host: texmulti=%d: %u texture lookups by a key over several bindings\n", kh1_gsmem_texmulti,
                    kh1_gsmem_src_multi);
-            extern int kh1_gsmem_clutcont;
-            extern u32 kh1_gsmem_clutcont_dec, kh1_gsmem_clutcont_out, kh1_gsmem_clutread_n, kh1_gsmem_clutread_bad;
-            extern int kh1_gsmem_clutread;
-            printf("kh1-host: clutread=%d: %u palettes read from their sources, nothing stored; check: %u differ\n",
-                   kh1_gsmem_clutread, kh1_gsmem_clutread_n, kh1_gsmem_clutread_bad);
             {
-                extern int kh1_gsmem_rawsrc;
-                extern u32 kh1_gsmem_rawsrc_n, kh1_gsmem_rawsrc_bad, kh1_gsmem_rectsrc_n;
-                printf("kh1-host: rawsrc=%d: %u blocks of textures' raw words and %u of their decodes taken from their "
-                       "sources, nothing stored; check: %u differ\n", kh1_gsmem_rawsrc, kh1_gsmem_rawsrc_n,
-                       kh1_gsmem_rectsrc_n, kh1_gsmem_rawsrc_bad);
+                extern int kh1_gsmem_texkept;
+                extern u32 kh1_gsmem_tk_n, kh1_gsmem_tk_cmp, kh1_gsmem_tk_bad;
+                printf("kh1-host: texkept=%d: %u texture lookups keyed with blocks stored from a source or never written; "
+                       "check: %u compared, %u differ\n", kh1_gsmem_texkept, kh1_gsmem_tk_n, kh1_gsmem_tk_cmp,
+                       kh1_gsmem_tk_bad);
             }
-            printf("kh1-host: clutsrc=%d clutcont=%d: %u CLUT loads compared with their blocks' source, %u of them the "
-                   "same (nothing stored), %u blocks decoded for their content, %u outside their binding's bytes; "
-                   "check: %u blocks differ\n", kh1_gsmem_clutsrc, kh1_gsmem_clutcont, kh1_gsmem_clutsrc_n,
-                   kh1_gsmem_clutsrc_same, kh1_gsmem_clutcont_dec, kh1_gsmem_clutcont_out, kh1_gsmem_clutsrc_bad);
+            {
+                extern int kh1_gsmem_clutcont;
+                extern u32 kh1_gsmem_clutcont_dec, kh1_gsmem_clutcont_out, kh1_gsmem_clutread_n, kh1_gsmem_clutread_bad;
+                extern int kh1_gsmem_clutread;
+                printf("kh1-host: clutread=%d: %u palettes read from their sources, nothing stored; check: %u differ\n",
+                       kh1_gsmem_clutread, kh1_gsmem_clutread_n, kh1_gsmem_clutread_bad);
+                {
+                    extern int kh1_gsmem_rawsrc;
+                    extern u32 kh1_gsmem_rawsrc_n, kh1_gsmem_rawsrc_bad, kh1_gsmem_rectsrc_n;
+                    printf("kh1-host: rawsrc=%d: %u blocks of textures' raw words and %u of their decodes taken from their "
+                           "sources, nothing stored; check: %u differ\n", kh1_gsmem_rawsrc, kh1_gsmem_rawsrc_n,
+                           kh1_gsmem_rectsrc_n, kh1_gsmem_rawsrc_bad);
+                }
+                printf("kh1-host: clutsrc=%d clutcont=%d: %u CLUT loads compared with their blocks' source, %u of them the "
+                       "same (nothing stored), %u blocks decoded for their content, %u outside their binding's bytes; "
+                       "check: %u blocks differ\n", kh1_gsmem_clutsrc, kh1_gsmem_clutcont, kh1_gsmem_clutsrc_n,
+                       kh1_gsmem_clutsrc_same, kh1_gsmem_clutcont_dec, kh1_gsmem_clutcont_out, kh1_gsmem_clutsrc_bad);
+            }
+            {
+                extern int kh1_gsmem_clutnostore, kh1_gs_ldsrc;
+                extern u32 kh1_gsmem_clutnostore_n, kh1_gsmem_clutnostore_bad, kh1_gsmem_clut_stores, kh1_gs_ld_stores,
+                    kh1_gs_ld_store_bytes, kh1_gsmem_src_kept_late;
+                printf("kh1-host: clutnostore=%d: %u CLUT loads read from their blocks' sources, %u blocks stored from a "
+                       "source by CLUT loads; check: %u differ; ldsrc=%d: %u uploads stored into GS memory (%u KiB); %u "
+                       "given-up copies kept past a full list\n", kh1_gsmem_clutnostore, kh1_gsmem_clutnostore_n,
+                       kh1_gsmem_clut_stores, kh1_gsmem_clutnostore_bad, kh1_gs_ldsrc, kh1_gs_ld_stores,
+                       kh1_gs_ld_store_bytes >> 10, kh1_gsmem_src_kept_late);
+                {
+                    extern int kh1_gsmem_srcrect;
+                    extern u32 kh1_gsmem_srcrect_repeats;
+                    printf("kh1-host: srcrect=%d: %u uploads found their rectangle's binding again (not the base's "
+                           "newest), nothing bound\n", kh1_gsmem_srcrect, kh1_gsmem_srcrect_repeats);
+                    {
+                        extern int kh1_gs_ldsrc_small, kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
+                        printf("kh1-host: ldsrcsmall=%d ldsrclarge=%d freeclean=%d\n", kh1_gs_ldsrc_small,
+                               kh1_gs_ldsrc_large, kh1_gsmem_freeclean);
+                    }
+                }
+            }
             printf("kh1-host: srchash=%d: %u bound blocks took their hash from the memo, %u had none; %u not stored under "
                    "an upload from kept blocks; check: %u differ; the memo started again %u times; srcsig=%d: %u waiting "
                    "blocks stored for a signature\n", kh1_gsmem_srchash,
@@ -2516,12 +2546,14 @@ int main(int argc, char **argv) {
         if(getenv("KH1_HOST_PRIMPREP"))kh1_pipes_primprep=atoi(getenv("KH1_HOST_PRIMPREP"))!=0;
         printf("kh1-host: primprep=%d\n",kh1_pipes_primprep);
         { /* config.txt's skipscenes= (host/port/sceneskip.c): START skips a cutscene */
-            extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall;
+            extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall, kh1_skip_voice;
             if (getenv("KH1_HOST_SKIPSCENES")) kh1_skip_scenes = atoi(getenv("KH1_HOST_SKIPSCENES"));
             /* config.txt's skipguard= (docs/skip-run-stalls.md): a stalled skip run is lifted */
             if (getenv("KH1_HOST_SKIPGUARD")) kh1_skip_guard = atoi(getenv("KH1_HOST_SKIPGUARD")) != 0;
             /* config.txt's skipstall=: after how many still frames (120) */
             if (getenv("KH1_HOST_SKIPSTALL")) kh1_skip_stall = atoi(getenv("KH1_HOST_SKIPSTALL"));
+            /* config.txt's skipvoice=: still frames a playing voice clip keeps uncounted (1200; issue 457) */
+            if (getenv("KH1_HOST_SKIPVOICE")) kh1_skip_voice = atoi(getenv("KH1_HOST_SKIPVOICE"));
         }
         /* config.txt's pppffwd= (issue 186, host/ovr/pppstep.c: a skip run's effects stepped once a step) */
         if (getenv("KH1_HOST_PPPFFWD")) kh1_ppp_ffwd = atoi(getenv("KH1_HOST_PPPFFWD")) != 0;
@@ -2577,6 +2609,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_HUDRUN")) { /* 0.0.228: config hudrun= (dmawalk.c, pipes.c's pppgpu runs) */
             extern int kh1_dma_hudrun;
             kh1_dma_hudrun = atoi(getenv("KH1_HOST_HUDRUN"));
+        }
+        if (getenv("KH1_HOST_LKOP")) { /* #401: config lkop= (pipes.c) */
+            extern int kh1_pipes_lkop;
+            kh1_pipes_lkop = atoi(getenv("KH1_HOST_LKOP"));
         }
         if (getenv("KH1_HOST_CLUTBOUND")) { /* 2026-11-27: config clutbound= (pipes.c) */
             extern int kh1_pipes_clutbound;
@@ -2737,9 +2773,37 @@ int main(int argc, char **argv) {
             extern int kh1_gsmem_texmulti;
             kh1_gsmem_texmulti = atoi(getenv("KH1_HOST_TEXMULTI"));
         }
+        if (getenv("KH1_HOST_TEXBIG")) { /* #406: config texbig= (gsmem.c) */
+            extern int kh1_gsmem_texbig;
+            kh1_gsmem_texbig = atoi(getenv("KH1_HOST_TEXBIG"));
+        }
+        if (getenv("KH1_HOST_TEXKEPT")) { /* #419: config texkept= (gsmem.c) */
+            extern int kh1_gsmem_texkept;
+            kh1_gsmem_texkept = atoi(getenv("KH1_HOST_TEXKEPT"));
+        }
         if (getenv("KH1_HOST_CLUTSRC")) { /* stage 4 finish: config clutsrc= (gsmem.c) */
             extern int kh1_gsmem_clutsrc;
             kh1_gsmem_clutsrc = atoi(getenv("KH1_HOST_CLUTSRC"));
+        }
+        if (getenv("KH1_HOST_FREECLEAN")) { /* #327: config freeclean= (gsmem.c) */
+            extern int kh1_gsmem_freeclean;
+            kh1_gsmem_freeclean = atoi(getenv("KH1_HOST_FREECLEAN"));
+        }
+        if (getenv("KH1_HOST_LDSRCLARGE")) { /* #327: config ldsrclarge= (gsimage.c) */
+            extern int kh1_gs_ldsrc_large;
+            kh1_gs_ldsrc_large = atoi(getenv("KH1_HOST_LDSRCLARGE"));
+        }
+        if (getenv("KH1_HOST_LDSRCSMALL")) { /* #327: config ldsrcsmall= (gsimage.c) */
+            extern int kh1_gs_ldsrc_small;
+            kh1_gs_ldsrc_small = atoi(getenv("KH1_HOST_LDSRCSMALL"));
+        }
+        if (getenv("KH1_HOST_SRCRECT")) { /* #327: config srcrect= (gsmem.c) */
+            extern int kh1_gsmem_srcrect;
+            kh1_gsmem_srcrect = atoi(getenv("KH1_HOST_SRCRECT"));
+        }
+        if (getenv("KH1_HOST_CLUTNOSTORE")) { /* #327: config clutnostore= (gsmem.c) */
+            extern int kh1_gsmem_clutnostore;
+            kh1_gsmem_clutnostore = atoi(getenv("KH1_HOST_CLUTNOSTORE"));
         }
         if (getenv("KH1_HOST_ZSTORE")) { /* 2026-11-13: config zstore= (gsimage.c) */
             extern int kh1_gs_zstore;
@@ -3058,6 +3122,24 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATONEHASH")) kh1_vu1_bd_hashn = atoi(getenv("KH1_HOST_NATONEHASH")); /* 2026-11-11 */
         if (getenv("KH1_HOST_NATVB")) kh1_natvb = atoi(getenv("KH1_HOST_NATVB")); /* 2026-11-02: natdraw.h natvb */
         if (getenv("KH1_HOST_NATVBMAP")) kh1_natvb_map = atoi(getenv("KH1_HOST_NATVBMAP")); /* 2026-11-06: P0 / P4 too */
+        { /* #439: the GPU stand-in (gxm.c, started by tests/host/gxm_mock.c's constructor with KH1_HOST_GXM >= 2) without
+           * its lit or map vertex variants draws nothing for those draws (#428): their switches off, as host/vita/main.c
+           * does after kh1_vita_gxm_init, so a missing variant is a log line and the old path, not missing geometry */
+            extern int kh1_vita_gxm_init(void) __attribute__((weak));
+            extern int kh1_vita_gxm_lit_ok __attribute__((weak)), kh1_vita_gxm_map_ok __attribute__((weak));
+            extern int kh1_natmap_sc;
+            const char *gx = getenv("KH1_HOST_GXM");
+            if (kh1_vita_gxm_init && &kh1_vita_gxm_lit_ok && &kh1_vita_gxm_map_ok && gx && atoi(gx) >= 2) {
+                if (!kh1_vita_gxm_lit_ok && (kh1_natvb12 || kh1_natvbgum))
+                    printf("kh1-host: the GPU stand-in has no lit vertex variants: natvb12=%d natvbgum=%d turned off "
+                           "(P12's and the Gummi batches' colours on the CPU)\n", kh1_natvb12, kh1_natvbgum);
+                if (!kh1_vita_gxm_lit_ok) kh1_natvb12 = 0, kh1_natvbgum = 0;
+                if (!kh1_vita_gxm_map_ok && (kh1_natvb3 || kh1_natmap_sc))
+                    printf("kh1-host: the GPU stand-in has no map vertex variants: natvb3=%d natmap_sc=%d turned off "
+                           "(P2 / P3's fog and scroll and natmap's colour scale on the old path)\n", kh1_natvb3, kh1_natmap_sc);
+                if (!kh1_vita_gxm_map_ok) kh1_natvb3 = 0, kh1_natmap_sc = 0;
+            }
+        }
         if (kh1_natvb && !kh1_natvb_mem) { /* the host's stand-in for GPU memory (gxm.c gives its own) */
             u32 mb = getenv("KH1_HOST_NATVBMB") ? (u32)atoi(getenv("KH1_HOST_NATVBMB")) : 24; /* (2026-11-19: 24, as the Vita, natobj's 5 MiB reserve under its quarter) */
             kh1_natvb_bytes = mb << 20;

@@ -1253,6 +1253,20 @@ static int m23_ng; /* a cell went to natgrid since the last one drawn here: its 
 int kh1_natmap_c4 = 1; /* (config natmapc4; 2026-11-15: on by default, 0 a cut cell walked whole) */
 int kh1_natmap_c5 = 1; /* (config natmapc5, host KH1_HOST_NATMAPC5; 2026-11-18: on by default, 0 every cut batch to C4) */
 u32 kh1_natmap_c5_cells, kh1_natmap_c5_batches;
+/* #399 (natmapc5back; a check mode, 0 the default; 1 on: host KH1_HOST_NATMAPC5BACK=1, the Vita's config natmapc5=2,
+ * natmapc5 with it on): a cut P2 / P3 batch that C5 would draw whole but that the walk (C4, natmapc5=0) would give to
+ * the program (vu1_draw.h nd_23_build with natp23eye=0: a vertex behind the eye, w <= 0, or a screen w <= 0 short of
+ * the near plane) goes to C4 instead, and a cell with such a batch is not drawn whole by its box.  The program draws it
+ * through the GS path, which leaves its last vertex's ST in the GS model's registers: the registers digest of
+ * natmapc5=1 parts from natmapc5=0's (tt, 7,000 frames: 282 frames from 5,711), as #362 found for natfar
+ * (natfarback).  With it on the two are identical; but on tt it is 4,624 of the 4,631 batches C5 draws whole, so on it
+ * would send nearly all of C5's work back to the GS path (road-to-30 row 6: C5 keeps P2 / P3 behind the eye native):
+ * off by default, on for a digest pair.  The test is vu1.c kh1_vu1_map23_back on the batch's room vertices (weak:
+ * without it, or without a batch's vertices, as before) */
+#pragma weak kh1_vu1_map23_back
+int kh1_vu1_map23_back(const void *verts, u32 n);
+int kh1_natmap_c5back = 0;
+u32 kh1_natmap_c5back_n[2]; /* [0] cut batches given to C4 for it, [1] cells not drawn whole by their box for it */
 u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked;
 void (*kh1_natmap_walk_words)(void *ctx, const u32 *w, u32 n, u32 clwl);
 static u8 m23_cut[1024]; /* (C4) the cell's batches a plane cuts */
@@ -1260,10 +1274,39 @@ static void *m23_ctx;
 static void (*m23_path1)(void *ctx, u32 n);
 static void (*m23_direct)(void *ctx, const u32 *q, u32 n);
 static void m23_run_flush(void);
+/* #452: batches kh1_vu1_map23_draw refused (0: the grid not ready), dropped; the walks after which the grid had to be
+ * readied again; of them the ones it could not be readied after (the batches after then dropped, counted above) */
+u32 kh1_natmap_m23_drop, kh1_natmap_c4_reready[2];
+#pragma weak kh1_vita_log
+extern void kh1_vita_log(const char *fmt, ...);
+/* #452 (dmawalk.c nmc_send, natmapcall >= 2): the chain's lazy set-up, owed, run now; 0 none (natmapcall 0 / 1, the
+ * walk, natmap_test).  The set-up (tags 0-2: VU qw 0-47, the set-up program, tag 2's GIF tag) leaves GS state of its
+ * own: run inside a DIRECT group it would draw the group's later batches under it, not their DIRECT's.  So it is run
+ * before a flush or a cell that will walk a cut batch, before any of their DIRECTs (as tags 0-2 come before the cells),
+ * and the grid readied again (nmc_need unreadies it) */
+void (*kh1_natmap_walk_need)(void *ctx);
+static void m23_need(void *ctx, int kind) {
+    f32 sc[4];
+    if (!kh1_natmap_walk_need) return;
+    kh1_natmap_walk_need(ctx);
+    if (!kh1_vu1_map23_ready(kind, sc)) kh1_natmap_c4_reready[1]++;
+}
+/* (C4) a cut batch's own words walked: nd_23 clips it.  #452: the walk may run the chain's lazy set-up first
+ * (dmawalk.c nmc_need, natmapcall >= 2), which leaves the grid unready; the batches after it in the same run or flush
+ * are drawn under the same chain's state, so it is readied again here (the same state: C2's, from the game's set-up
+ * data), as the next cell's kh1_vu1_map23_ready would, not dropped by kh1_vu1_map23_draw */
+static void m23_walk(void *ctx, const u32 *data, u32 s, int kind) {
+    f32 sc[4];
+    kh1_natmap_walk_words(ctx, data + sh_sw0[s], sh_sw1[s] - sh_sw0[s], sh_sclwl[s]);
+    if (sh_sw3[s] > sh_sw2[s]) /* (past its DIRECT: the group's own was sent) */
+        kh1_natmap_walk_words(ctx, data + sh_sw2[s], sh_sw3[s] - sh_sw2[s], sh_sclwl2[s]);
+    if (!kh1_vu1_map23_ready(kind, sc)) kh1_natmap_c4_reready[1]++;
+    else kh1_natmap_c4_reready[0]++;
+}
 /* natp2sort (natmap.h, #156): P2's batches held in the game's order, handed over grouped by DIRECT at the flush */
 int kh1_natmap_p2sort = 1;
 #define P2_HOLD 8192u
-static u32 p2_s[P2_HOLD], p2_order[P2_HOLD], p2_n, p2_clwl;
+static u32 p2_s[P2_HOLD], p2_order[P2_HOLD], p2_n, p2_clwl, p2_ncut; /* (p2_ncut: of them cut, walked: C4) */
 static const u32 *p2_data[P2_HOLD]; /* (a cut batch's cell words: walked in its group; 0 a batch drawn from the room) */
 static u32 p2_cnt[DIR_MAX + 1], p2_at[DIR_MAX];
 static int p2_busy;
@@ -1402,6 +1445,7 @@ static void p2_flush(void) {
 hand:
     kh1_vu1_grid_kind = (int)p2_kind;
     m23_kind = p2_kind;
+    if (p2_ncut) m23_need(m23_ctx, (int)p2_kind); /* (#452: the set-up owed before the first DIRECT) */
     for (i = 0; i < p2_n;) {
         u32 e = i, s = p2_s[p2_order[i]];
         g = sh_sgroup[s];
@@ -1415,9 +1459,7 @@ hand:
             s = p2_s[h];
             if (p2_data[h]) { /* (C4) the run so far, then the cut batch's own words: nd_23 clips it */
                 m23_run_flush();
-                kh1_natmap_walk_words(m23_ctx, p2_data[h] + sh_sw0[s], sh_sw1[s] - sh_sw0[s], sh_sclwl[s]);
-                if (sh_sw3[s] > sh_sw2[s])
-                    kh1_natmap_walk_words(m23_ctx, p2_data[h] + sh_sw2[s], sh_sw3[s] - sh_sw2[s], sh_sclwl2[s]);
+                m23_walk(m23_ctx, p2_data[h], s, (int)p2_kind);
                 last_w = p2_data[h] + sh_sw0[s];
                 cut++;
                 continue;
@@ -1443,6 +1485,7 @@ hand:
     kh1_vu1_grid_kind = (int)k;
     m23_dir = tail_g;
     p2_n = 0;
+    p2_ncut = 0;
     p2_busy = 0;
 }
 void kh1_natmap23_flush(void) {
@@ -1463,6 +1506,13 @@ static void m23_run_flush(void) {
     MAP_TM(tm);
     kh1_vu1_map_rid = nm_rid(sp, m23_n);
     sh_last_seq = kh1_vu1_map23_draw(sp, m23_tw, m23_n);
+    if (!sh_last_seq) { /* (#452: refused, the grid not ready: the run is dropped) */
+        u32 was = kh1_natmap_m23_drop;
+        kh1_natmap_m23_drop += m23_n;
+        if (kh1_vita_log && (!was || was >> 12 != kh1_natmap_m23_drop >> 12)) /* (the first, then each 4,096) */
+            kh1_vita_log("kh1-vita: natmap: P%u batches dropped (the grid not ready) %u so far\n", m23_kind + 1,
+                         kh1_natmap_m23_drop);
+    }
     kh1_vu1_map_rid = 0;
     MAP_TM(0);
     if (tm) kh1_natmap_ph[12] += (sh_clock() - t1) * 8;
@@ -1567,6 +1617,51 @@ static int bm_have;
 static void bm_reset(void) { memset(bm_gen, 0, sizeof bm_gen); }
 #pragma weak kh1_vu1_map23_tgen
 u32 kh1_vu1_map23_tgen(void);
+#ifndef KH1_VITA
+static void c5back_report(void) {
+    int printf(const char *, ...);
+    printf("kh1-host: natmapc5back=%d: cut batches given to C4 for a vertex the program would draw %u, cells not drawn "
+           "whole by their box for one %u\n", kh1_natmap_c5back, kh1_natmap_c5back_n[0], kh1_natmap_c5back_n[1]);
+    printf("kh1-host: natmap P2 / P3 batches dropped (the grid not ready) %u; cut batches walked with the grid readied "
+           "after %u, not readied %u\n", kh1_natmap_m23_drop, kh1_natmap_c4_reready[0], kh1_natmap_c4_reready[1]);
+}
+#endif
+/* #399 (natmapc5back) the switch in force: natmapc5=2 is natmapc5 with it on */
+static int c5back_on(void) {
+#ifndef KH1_VITA
+    static int done;
+    if (!done) {
+        char *getenv(const char *);
+        int atoi(const char *);
+        int atexit(void (*)(void));
+        done = 1;
+        if (getenv("KH1_HOST_NATMAPC5BACK")) kh1_natmap_c5back = atoi(getenv("KH1_HOST_NATMAPC5BACK"));
+        if (kh1_host_frame) atexit(c5back_report); /* (not natmap_test's: its last line PASS) */
+    }
+#endif
+    return (kh1_natmap_c5back || kh1_natmap_c5 == 2) && kh1_vu1_map23_back;
+}
+/* 1 when stub s is a batch the planes cut that the walk would give to the program */
+static int c5_back_b(u32 s) {
+    if (sh_svert[s] == ~0u || !kh1_vu1_map23_back(&sh_room.vert[sh_svert[s]], sh_snv[s])) return 0;
+    kh1_natmap_c5back_n[0]++;
+    return 1;
+}
+/* 1 when a cut batch of cell h is one: the cell is not drawn whole by its box, each batch tested on its own */
+static int c5_back_cell(u32 h) {
+    u32 b;
+    if (!c5back_on()) return 0;
+    for (b = 0; b < sh_tab[h].nstub; b++) {
+        u32 s = sh_tab[h].stub0 + b;
+        if (kh1_vu1_map23_box_in(sh_sbox[s])) continue;
+        if (sh_svert[s] != ~0u && kh1_vu1_map23_pts_in(&sh_room.vert[sh_svert[s]], sh_snv[s])) continue;
+        if (sh_svert[s] != ~0u && kh1_vu1_map23_back(&sh_room.vert[sh_svert[s]], sh_snv[s])) {
+            kh1_natmap_c5back_n[1]++;
+            return 1;
+        }
+    }
+    return 0;
+}
 int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, void *ctx,
                       void (*direct)(void *ctx, const u32 *q, u32 n), void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl,
                       u32 *nb, u32 *nd) {
@@ -1645,7 +1740,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         }
         if (!hit) {
     if (!kh1_vu1_map23_box_in(sh_tab[h].box) &&
-        !(kh1_natmap_c5 && kh1_vu1_map23_far_ok(sh_tab[h].box, 0, 0) && (kh1_natmap_c5_cells++, 1))) {
+        !(kh1_natmap_c5 && kh1_vu1_map23_far_ok(sh_tab[h].box, 0, 0) && !c5_back_cell(h) && (kh1_natmap_c5_cells++, 1))) {
         /* the cell's bounds cross a plane: each batch's own (natgrid tests by batch); C5: unless none of it is past the
          * far plane, then every batch drawn whole */
         for (b = 0; b < sh_tab[h].nstub; b++) { /* (natgrid's test: the batch's bounds, else its own vertices) */
@@ -1654,7 +1749,8 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
             if (kh1_vu1_map23_box_in(sh_sbox[s])) continue;
             if (sh_svert[s] != ~0u && kh1_vu1_map23_pts_in(&sh_room.vert[sh_svert[s]], sh_snv[s])) continue;
             if (kh1_natmap_c5 && kh1_vu1_map23_far_ok(sh_sbox[s], sh_svert[s] != ~0u ? &sh_room.vert[sh_svert[s]] : 0,
-                                                       sh_svert[s] != ~0u ? sh_snv[s] : 0)) {
+                                                       sh_svert[s] != ~0u ? sh_snv[s] : 0) &&
+                !(c5back_on() && c5_back_b(s))) { /* (#399: not one the walk would give to the program) */
                 kh1_natmap_c5_batches++; /* (C5: across the near plane only, drawn whole: the GPU clips it) */
                 continue;
             }
@@ -1712,7 +1808,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
             int c = ncut && b < sizeof m23_cut && m23_cut[b];
             p2_s[p2_n] = sh_tab[h].stub0 + b;
             p2_data[p2_n++] = c ? data : 0;
-            if (c) kh1_natmap_c4_walked++;
+            if (c) kh1_natmap_c4_walked++, p2_ncut++;
         }
         p2_clwl = (u32)sh_tab[h].wl << 8 | sh_tab[h].cl;
         if (ncut) kh1_natmap_c4_cells++;
@@ -1733,6 +1829,11 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         }
         return 1;
     }
+    if (ncut && kh1_natmap_walk_need) { /* (#452: the set-up owed before this cell's DIRECTs; the held runs first) */
+        kh1_natmap23_flush();
+        m23_need(ctx, kind);
+        m23_dir = ~0u;
+    }
     for (b = 0; b < sh_tab[h].nstub; b++) {
         u32 s = sh_tab[h].stub0 + b, g = sh_sgroup[s];
         if (g != m23_dir) { /* another texture state: the run so far, then its DIRECT */
@@ -1743,9 +1844,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         }
         if (ncut && m23_cut[b]) { /* (C4) the run so far, then this batch's own words walked: nd_23 clips it */
             kh1_natmap23_flush();
-            kh1_natmap_walk_words(ctx, data + sh_sw0[s], sh_sw1[s] - sh_sw0[s], sh_sclwl[s]);
-            if (sh_sw3[s] > sh_sw2[s]) /* (past its DIRECT: the group's own was sent above) */
-                kh1_natmap_walk_words(ctx, data + sh_sw2[s], sh_sw3[s] - sh_sw2[s], sh_sclwl2[s]);
+            m23_walk(ctx, data, s, kind);
             kh1_natmap_c4_walked++;
             continue;
         }
@@ -1819,7 +1918,8 @@ static void nm_range(const u32 *data, u32 qwc) {
 }
 
 /* ---- natfar (natmap.h, docs/dma-vif-native.md step 4a): the map's far meshes from the room */
-int kh1_natfar = 2; /* (1 P4 only; 2, the default, P2's objects too; #290: 3 as 2 with natfarclip 0, 4 natfarclip 2) */
+int kh1_natfar = 2; /* (1 P4 only; 2, the default, P2's objects too; #290: 3 as 2 with natfarclip 0, 4 natfarclip 2;
+                     * #362: 5 as 2 with natfarback 0) */
 KH1NatFarStats kh1_natfar_stats;
 #define NF_BLOCKS 16u /* (#290: 8 before; the final boss's arena refused 1-2 blocks a frame with 8, the table full) */
 static struct {
@@ -1848,6 +1948,20 @@ static KH1GpuVert nf_tv[16384];
 static u32 nf_nvert, nf_bv[NF_BLOCKS][NF_BATCHES];
 #pragma weak kh1_vu1_map23_far_ok_xyz /* (vu1.c's; natmap_test has none: the box alone) */
 int kh1_vu1_map23_far_ok_xyz(const f32 *box, const f32 *xyz, u32 n);
+/* #362 (natfarback; 1 the default, 0 as before; host KH1_HOST_NATFARBACK, the Vita's config natfar=5: natfar=2 with
+ * natfarback 0): a P2 block with a cut batch that the walk's nd_23 would give to the program (vu1_draw.h nd_23_build: a
+ * vertex behind the eye, w <= 0, or a screen w <= 0 short of the near plane; more vertices than its clipper takes) is
+ * walked.  The program draws such a batch through the GS path, which leaves its last vertex's ST in the GS model's
+ * registers; natfar's native draw left the ST of whatever wrote it before, so the per-frame registers digest differed
+ * from the walk's to the end of a route (tt: natfar=2 against natfar=1 from frame 6,479, natfarkey=1 against
+ * natfarkey=0 from 6,493: one such batch each, 7 vertices through gs_strip).  Nothing reads that ST, but the digest
+ * then hides any real register difference.  Only such blocks are walked (2 of tt's ~6,800 natfar blocks); batches the
+ * near plane cuts in front of the eye stay natfar's (nd_23 clips those itself, no GS path).  The test is vu1.c's
+ * kh1_vu1_map23_back_xyz on the batch's kept positions (weak: without it, or without a batch's copy, as before) */
+#pragma weak kh1_vu1_map23_back_xyz
+int kh1_vu1_map23_back_xyz(const f32 *xyz, u32 n);
+int kh1_natfar_back = 1;
+u32 kh1_natfar_back_n; /* blocks walked for it */
 static void nf_reset(void) {
     memset(nf_tab, 0, sizeof nf_tab);
     nf_nvert = 0;
@@ -1942,6 +2056,8 @@ static void nf_clip_report(void) {
            "copy %u; natfar refused: table full %u, not read %u, reserve full %u, words changed %u; plans replaced %u\n",
            c->mode, c->blocks, c->batches, c->far, c->checked, c->bad, c->chk_b, nf_nvert, NF_VERTS, c->nocopy,
            f->r_full, f->r_read, f->r_gpu, f->r_changed, f->evicted);
+    printf("kh1-host: natfarback=%d: P2 blocks walked for a batch the program would draw %u\n", kh1_natfar_back,
+           kh1_natfar_back_n);
 }
 #endif
 static int nf_clip_mode(void) {
@@ -1954,6 +2070,7 @@ static int nf_clip_mode(void) {
         int atexit(void (*)(void));
         done = 1;
         if (getenv("KH1_HOST_NATFARCLIP")) kh1_natfar_clip = atoi(getenv("KH1_HOST_NATFARCLIP"));
+        if (getenv("KH1_HOST_NATFARBACK")) kh1_natfar_back = atoi(getenv("KH1_HOST_NATFARBACK"));
         m = kh1_natfar_clip;
         if (kh1_natfar >= 2 && kh1_host_frame) atexit(nf_clip_report); /* (#317: not natmap_test's, its last line PASS) */
     }
@@ -1968,6 +2085,14 @@ static int nf_far_free(u32 k, u32 b) {
     u32 s = nf_tab[k].stub0 + b, v = b < NF_BATCHES ? nf_bv[k][b] : ~0u;
     if (v == ~0u || !nf_xyz || !kh1_vu1_map23_far_ok_xyz) return kh1_vu1_map23_far_ok(sh_sbox[s], 0, 0);
     return kh1_vu1_map23_far_ok_xyz(sh_sbox[s], nf_xyz[v], sh_snv[s]);
+}
+/* #362 (natfarback): 1 when the walk would give batch b of plan k to the program (a cut batch's positions; one
+ * without a copy counts as one, the walk's being the only known answer) */
+static int nf_back(u32 k, u32 b) {
+    u32 s = nf_tab[k].stub0 + b, v = b < NF_BATCHES ? nf_bv[k][b] : ~0u;
+    if (!kh1_natfar_back || kh1_natfar == 5 || !kh1_vu1_map23_back_xyz) return 0;
+    if (v == ~0u || !nf_xyz) return 1;
+    return kh1_vu1_map23_back_xyz(nf_xyz[v], sh_snv[s]);
 }
 /* (natfarclip=2) the block read again from its words now: the same DIRECTs and batches in the same order, each batch's
  * positions and bounds the plan's, and each batch inside the planes or free of the far plane by its own vertices.
@@ -2230,6 +2355,11 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
         for (i = 0; i < nf_tab[k].nstub; i++) {
             if (kh1_vu1_map23_box_in(sh_sbox[nf_tab[k].stub0 + i])) continue;
             if (!cm || !nf_far_free(k, i)) break;
+            if (nf_back(k, i)) { /* (#362: the program's, through the GS path: the whole block walked) */
+                kh1_natfar_back_n++;
+                kh1_vu1_grid_unready();
+                return 0;
+            }
             ncut++;
         }
         if (i < nf_tab[k].nstub) {

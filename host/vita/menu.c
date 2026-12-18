@@ -80,6 +80,7 @@ int kh1_vita_menu_open = 3;   /* config.txt's menuopen=: 1 the centre tap, 2 L +
 extern int kh1_skip_scenes;   /* config.txt's skipscenes= (host/port/sceneskip.c): a pad script's START */
 extern int kh1_skip_guard;    /* config.txt's skipguard= (host/port/sceneskip.c, default 1) */
 extern int kh1_skip_stall;    /* config.txt's skipstall= (host/port/sceneskip.c, default 120 frames) */
+extern int kh1_skip_voice;    /* config.txt's skipvoice= (host/port/sceneskip.c, default 1200 frames, issue 457) */
 extern int kh1_scene_pause;   /* config.txt's scenepause= (host/port/sceneskip.c, default 1) */
 extern volatile int kh1_scene_pause_ask;  /* sceneskip.c: START in a scene asks for the pause menu */
 void kh1_sceneskip_choose(int skip);       /* sceneskip.c: the pause menu's answer */
@@ -157,6 +158,7 @@ int kh1_vita_menu_config(const char *k, const char *v) {
     else if (strcmp(k, "skipscenes") == 0) kh1_skip_scenes = atoi(v) != 0;
     else if (strcmp(k, "skipguard") == 0) kh1_skip_guard = atoi(v) != 0; /* docs/skip-run-stalls.md */
     else if (strcmp(k, "skipstall") == 0) kh1_skip_stall = atoi(v); /* docs/skip-run-stalls.md */
+    else if (strcmp(k, "skipvoice") == 0) kh1_skip_voice = atoi(v); /* docs/skip-run-stalls.md, issue 457 */
     else if (strcmp(k, "scenepause") == 0) kh1_scene_pause = atoi(v) != 0;
     else if (strcmp(k, "menuopen") == 0) {
         kh1_vita_menu_open = atoi(v);
