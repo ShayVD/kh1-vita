@@ -30,6 +30,8 @@
  * same skip.
  * A skip run that reaches what only the player can answer (the raft's name entry, its race) is lifted by the
  * guard below (skipguard=, on by default; docs/skip-run-stalls.md).
+ * A skip run that a room load ends goes on into the next room's part of the scene (skipchain=, on by default; issue 463,
+ * docs/skip-run-windows.md).
  * Not part of the PS2 build. */
 #include <stdio.h>
 #include "common.h"
@@ -104,6 +106,26 @@ extern u8 D_0063D640[] __attribute__((weak)); /* src/data/data_0063.s: the sound
 #define SND_PENDING 0x1f00  /* the bank transfers not yet done */
 static int naming; /* script library 392 opened the name entry and it has not closed */
 static u32 lifted; /* skip runs lifted */
+static int lift_now; /* the guard lifted the skip run (its end is not a room load's) */
+
+/* config.txt skipchain= (KH1_HOST_SKIPCHAIN; issue 463, docs/skip-run-windows.md "A skip that a room load ends"): a story
+ * scene that goes on in other rooms is one event to the player, but several to the game.  The skipped event's own script
+ * changes the room; the new room's script load (script_vm.c's func_001c2ec8 with 0) clears the skip run's bit 0 and the
+ * event bit 1 (func_001c29d8), and its first instructions, run in that same call, start the next room's part of the
+ * scene (func_001cd748 sets bit 1 again).  Vita 0.8.306 (Traverse Town, world 3 room 0's tw01_t021, skipped at frame
+ * 12,338): the skip run ended at the load of world 15 room 0 (12,475) and the scene's three more parts played in full,
+ * pc01_o041 there and tw05_t011 / tw06_t011 in world 3 rooms 4 and 5 (voice sets tw_008 and tw_009), the player's
+ * position still and the HUD hidden, until a second START skipped the last part at 18,124.  The event bit was never
+ * stale: each room's script had raised it.  With skipchain=1 (the default) a skip run that a room load ended goes on
+ * when the new room's script has started an event the skip could take (event_skippable: in the field, no menu, no
+ * choice, not the name entry), so one START skips the whole scene to where the player plays; 0: as before, the skip
+ * ends at the load. */
+int kh1_skip_chain = 1;
+extern u32 kh1_room_changes __attribute__((weak));   /* host/null/room.c: the room changes the game asked for */
+extern s32 kh1_room_last[5] __attribute__((weak));  /* kind, world, room, area, entrance */
+static u32 arm_rooms; /* kh1_room_changes when the skip run started */
+static u32 chained;   /* skip runs carried over a room load */
+static u32 room_changes(void) { return &kh1_room_changes ? kh1_room_changes : 0; }
 s32 func_0024d490(void); /* nameentry.c: D_0046A53C, 1 once the name entry has closed */
 
 static int naming_open(void) {
@@ -306,6 +328,7 @@ static void skip_lift(const char *why) {
     vm_dump("second", v, n);
     snd_dump();
     D_0037A378 &= ~1;
+    lift_now = 1;
 }
 
 /* same: the still frames counted toward the lift; still: all still frames since the scripts last moved; voiced: those
@@ -391,7 +414,30 @@ static int skip_it(void) {
     if (!event_skippable()) return 0;
     D_0037A378 |= 1;
     armed = 1;
+    arm_rooms = room_changes();
+    lift_now = 0;
     printf("kh1-skip: frame %lu: event skipped (the script runs to its end in the game's skip run)\n", kh1_host_frame());
+    return 1;
+}
+
+/* skipchain: the skip run that just ended (bit 0 clear, the windows reset) ended at a room load, not by the script's own
+ * end of a skip (lib 477) or the guard, and the new room's script has started an event the skip can take: the skip run
+ * goes on there; 1 when it does */
+static int skip_chain(void) {
+    int loaded = room_changes() != arm_rooms;
+    if (!kh1_skip_chain || lift_now || !loaded || !(D_0037A378 & 2)) return 0;
+    if (!event_skippable()) {
+        printf("kh1-skip: frame %lu: skipchain: the next room's event (bits %x) cannot be skipped now: the skip ends\n",
+               kh1_host_frame(), (unsigned)D_0037A378);
+        return 0;
+    }
+    D_0037A378 |= 1;
+    armed = 1;
+    arm_rooms = room_changes();
+    chained++;
+    printf("kh1-skip: frame %lu: skipchain: the skip run ended at a room load (world %d room %d) and that room's script "
+           "runs the scene on: the skip goes on (%u so far)\n", kh1_host_frame(), &kh1_room_last ? (int)kh1_room_last[1] : -1,
+           &kh1_room_last ? (int)kh1_room_last[2] : -1, (unsigned)chained);
     return 1;
 }
 
@@ -428,6 +474,8 @@ void kh1_sceneskip_pad_live(u8 *data, int live) {
     if (armed && !(D_0037A378 & 1)) { /* the script (or a room load) ended the skip run */
         printf("kh1-skip: frame %lu: the event's skip run is over\n", kh1_host_frame());
         skip_over();
+        skip_chain();
+        lift_now = 0;
     } else if (armed && !(D_0037A378 & 2)) { /* the event is over with the skip run still on */
         D_0037A378 &= ~1;
         printf("kh1-skip: frame %lu: the event ended in its skip run: skip run off\n", kh1_host_frame());
