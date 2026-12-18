@@ -2360,6 +2360,35 @@ static void grspan(void) {
     }
 }
 
+/* #466 (pipes.c srcop's slots): a busy room's frame binds ~200 palettes (Traverse Town's hotel with a speech window
+ * open, its second district).  srcop keeps srcopn of the 256 palette slots for its consumer's cache and the worker's
+ * cache fills the rest; with srcopn 96 the worker had 160 and ran full there (loads with no slot: the speech bubble
+ * and the HP gauge not drawn).  200 distinct 16-entry CLUTs loaded in one frame must each get a slot */
+static void palroom(void) {
+    static u32 pal_t[16], idx[64];
+    const KH1PalCache *pc = kh1_pipes_palcache();
+    u32 i, l, f0 = pc->full, m0 = pc->misses;
+    for (i = 0; i < 64; i++) idx[i] = 0x76543210u ^ i * 0x11111111u;
+    kh1_gsmem_reset();
+    memset(img, 0, sizeof img);
+    env();
+    xupload(0x2A00, 2, KH1_PSMT4, 0, 0, 16, 16, idx, 64);
+    for (l = 0; l < 200; l++) {
+        for (i = 0; i < 16; i++) pal_t[i] = 0x80000000u | l << 8 | i * 16;
+        xupload(0x2900, 1, KH1_PSMCT32, 0, 0, 8, 2, pal_t, 16);
+        W(0x00, 0x15B, 0);
+        W(0x06, TEX16(0x2A00, 2, KH1_PSMT4), TEX16_HI | 0x2900u << 5 | 1u << 29); /* CBP 0x2900, CT32, CLD 1 */
+        for (i = 0; i < 3; i++) {
+            W(0x03, (i & 1) * 256 | (i >> 1) * 256u << 16, 0);
+            W(0x01, 0x80808080, 0x3F800000);
+            W(0x04, x16((s32)(l % 16 * 8 + (i & 1) * 8)) | x16((s32)((i >> 1) * 8)) << 16, 0x10);
+        }
+    }
+    kh1_pipes_frame();
+    printf("cmdbuf_test: palroom: 200 palettes in a frame, %u filled, %u loads with every slot used (slots %u to %u)\n",
+           pc->misses - m0, pc->full - f0, pc->first, pc->first + pc->count);
+    CHECK("palroom: every one of a frame's 200 palettes gets a slot", pc->full == f0 && pc->misses - m0 == 200);
+}
 int main(void) {
     kh1_gs_reset();
     kh1_gsmem_reset();
@@ -2373,6 +2402,7 @@ int main(void) {
     passes();
     transfers();
     palcycle();
+    palroom();
     hudrun();
     grspan();
     upload_join();

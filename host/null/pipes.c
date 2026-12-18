@@ -697,9 +697,16 @@ static void mm_keep(u32 lo, u32 hi, u32 ta, u32 tb, u32 id, u32 n, s32 slot) {
  * source key, [4] CLUT pages drawn, [5] lookups that found the bound kid's palette, [6] of them put again in a new
  * frame, [7] the consumer's fills, [8] the consumer's loads with no slot (its cache full), [9] check mode's compares,
  * [10] of them the kept palette differed, [11] the conversion now differed, [12] check mode's loads with no palette
- * bound to compare, [13] kids taken over by another key */
+ * bound to compare, [13] kids taken over by another key.
+ * #466: srcopn= is 32 by default, not 96.  The two caches split one slot numbering, so every slot the consumer keeps is
+ * one the worker's cache (every load srcop does not take: no source key, drawn CLUT pages, another op's) cannot fill.
+ * With 96 the worker had 160, and a busy frame binds more: Traverse Town's hotel with a speech window open and its
+ * second district ran the worker's cache full ("palette caches full: worker N" in the srcop= line), and a load with no
+ * slot is drawn with no palette: the speech bubble and the HP gauge were not seen.  The consumer's cache holds the kids'
+ * palettes, a few a frame (at most 8 filled in a watchdog window on batch 110's routes, 14 in a whole tt2 run with 16
+ * slots), so 32 leaves the worker 224 (cmdbuf_test palroom: a frame's 200 palettes) */
 int kh1_pipes_srcop = 1;
-int kh1_pipes_srcopn = 96; /* (the consumer's slots, 16 to 128) */
+int kh1_pipes_srcopn = 32; /* (the consumer's slots, 16 to 128) */
 u32 kh1_pipes_so_n[14];
 int kh1_gsmem_clut_keyed(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out);
 #define SO_SLOT (-7) /* (a_pslot: the bound palette is the keyed one, so_bkid; the consumer knows its slot) */

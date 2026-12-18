@@ -256,3 +256,46 @@ The other routes, from the same VPK:
 - `tt` (`goto=3,0,0`, `frames=7000`): its `kh1-skip` lines are the same as `runs/vita/batch-110/tt/run.log`, line for
   line. The event is skipped at 5,700, held by a voice at 5,968 (not lifted), and ends in its skip run at 6,066. No room
   load happens in that skip.
+
+## No speech window after a chained skip: not the skip (#466)
+
+2026-12-18, branch `fix/466-chain-windows`.
+
+### What was reported
+
+After a chained skip (`skipchain=1`) of Traverse Town's `tw01_t021` scene, an NPC talk in the hotel (world 3 room 5,
+Yuffie) showed no speech window or text, and the skip itself took about 20 s.
+
+### What the runs showed
+
+The routes use the owner's card, as its own Vita3K card folder (`ux0:data/kh1/mc-owner466`). The pads are
+`tests/host/pads/tt_hotel_talk_vita.txt` (chained skip), `tt_hotel_talk_nochain_vita.txt` (`skipchain=0`, a second
+START in the next room) and `tt_hotel_talk_noskip_vita.txt` (the scene played in full). Grabs use `CAPTURE=1 hold=`.
+Runs are in `runtime/autopilot/runs/issue-466-1/` (not in Git).
+
+- **The talk was missing in all three routes**, chained, not chained and not skipped. So the skip is not the cause.
+- **The game's window state was right.** The `scenelog=1` window dumps (below) showed the talk's window held, open and
+  placed (`kind 2`, a bubble, `anim 13`, scale 1). The fields matched Riku's window on Destiny Islands
+  (`di_chain_talk_vita.txt`), which is drawn.
+- **Switching the port's keys off one at a time:** only `srcop=0` brought the window back. `srctex=0`, `clutsrc=0`,
+  `clutnostore=0` and `imgtrust=1 ldsrc=0 texsrc=0` did not.
+- **The cause was the palette slots.** With srcop on, the GS worker's palette cache ran full in that room. Its `srcop=`
+  line showed `palette caches full: worker N` in the thousands. A CLUT load with no slot is drawn with no palette.
+  The fix is in docs/emulation-map.md, "The consumer's slots: 32, not 96": `srcopn=` is now 32 by default, so the
+  worker's cache has 224 slots instead of 160.
+- **The HP gauge had the same cause.** It was also not drawn in that room after the scene. With `srcopn=32` it is
+  drawn again (grabs at 7,290).
+
+The 20 s is the game's own skip time, not a fault. A chained room's skip run takes about as long as the same room's
+skip without the chain (about 425 frames against 420). Each room of the scene still runs its script in skip mode, and
+the port does not change the game's skip timing.
+
+### The window dumps (`scenelog=1`, off by default)
+
+`host/port/sceneskip.c` prints the four message-window slots, around each skip run and every 30 frames while a window is
+held:
+
+- the bookkeeping (`wst`, template, state, callback, text, buffer);
+- for a held window, its draw fields (`f6`, `anim`, `kind`, `f1c`, position, size, scale).
+
+With `scenelog=0` nothing is printed.
