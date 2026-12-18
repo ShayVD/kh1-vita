@@ -190,11 +190,11 @@ static void free_taken_down(void) {
  * func_0010e4f0: D_002C5958 bit 13, D_002C1304), the skip state the window tasks read (D_002BC740) and the window
  * tasks started so far (D_00495254) */
 extern s32 D_002C5958 __attribute__((weak)), D_002C1304 __attribute__((weak)), D_002BC740 __attribute__((weak));
-extern s32 D_00495254 __attribute__((weak));
+extern s32 D_00495254 __attribute__((weak)), D_002BBE18 __attribute__((weak));
 #define WEAK_S32(x) (&(x) ? (int)(x) : -1)
 static unsigned long win_until;
 static void win_dump(const char *why) {
-    char line[400];
+    char line[1200];
     int i, len = 0;
     const s32 *cnt = (const s32 *)(D_00389C90 + 0x1010);
     if (!kh1_scene_log) return;
@@ -203,18 +203,26 @@ static void win_dump(const char *why) {
         len += snprintf(line + len, sizeof line - len, " [%d: wst %d tpl %d state %d cb %x text %d/%d buf %x]", i,
                         D_00389C90[i], (int)(s8)D_00389C90[0x1030 + i], (int)*(const s32 *)(w + WIN_STATE),
                         (unsigned)*(const u32 *)(w + 0x14), w[0x91], w[0x92], (unsigned)*(const u32 *)(w + 0xa0));
+        if (D_00389C90[i]) /* the draw's fields (objwin.nostrict.c func_0010b6c0's Win_0b6c0) */
+            len += snprintf(line + len, sizeof line - len,
+                            " {f6 %d anim %d kind %d f1c %.2f pos %.0f,%.0f size %.1fx%.1f s %.2f,%.2f}",
+                            *(const u16 *)(w + 6), *(const u16 *)(w + 8), *(const u16 *)(w + 0xa),
+                            *(const f32 *)(w + 0x1c), *(const f32 *)(w + 0x30), *(const f32 *)(w + 0x34),
+                            *(const f32 *)(w + 0x40), *(const f32 *)(w + 0x44), *(const f32 *)(w + 0x50),
+                            *(const f32 *)(w + 0x54));
     }
-    printf("kh1-skip: frame %lu: windows (%s): bits %x skiprun %d flags5958 %x gameover %d tasks %d;%s\n",
+    printf("kh1-skip: frame %lu: windows (%s): bits %x skiprun %d flags5958 %x gameover %d tasks %d be18 %d;%s\n",
            kh1_host_frame(), why, (unsigned)D_0037A378, WEAK_S32(D_002BC740), (unsigned)WEAK_S32(D_002C5958),
-           WEAK_S32(D_002C1304), WEAK_S32(D_00495254), line);
+           WEAK_S32(D_002C1304), WEAK_S32(D_00495254), WEAK_S32(D_002BBE18), line);
     for (len = 0, i = 0; i < 8; i++)
         len += snprintf(line + len, sizeof line - len, " %d/%d", D_00389C90[4 + i], (int)cnt[i]);
     printf("kh1-skip: frame %lu: templates (tst/cnt):%s\n", kh1_host_frame(), line);
 }
 static void win_watch(void) {
     unsigned long f = kh1_host_frame();
-    if (!kh1_scene_log || armed || f > win_until || f % 30) return;
-    if (D_00389C90[0] | D_00389C90[1] | D_00389C90[2] | D_00389C90[3]) win_dump("after a skip");
+    if (!kh1_scene_log || armed || f % 30) return;
+    if (D_00389C90[0] | D_00389C90[1] | D_00389C90[2] | D_00389C90[3])
+        win_dump(f > win_until ? "a window" : "after a skip");
 }
 
 /* With scenelog=1, every 300 frames while a skip run lasts: the event bits, and each script VM that is not idle
