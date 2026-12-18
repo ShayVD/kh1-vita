@@ -670,3 +670,55 @@ console whose fourth core takes a thread) and no `sndcore=` line, the sound goes
 there. A recording thread that its core refused (any core) keeps the game threads' priority. The startup line:
 `kh1-vita: recprio (default)=-5, the sound's tick and mix off the recording's core (sndcore=12, moved off core 3 by
 default)`. Off switches: `sndcore=3` (as before: recprio then 0) or `recprio=0`.
+
+## B2: the draws' cuts at the CLUT commands (census, 2026-12-18)
+
+0.4.43 at the island's horizon: of ~6,400 natobj runs a window none joins the draw before; 5,163 are a command of their
+own after a CLUT command, 1,253 for another reason. Each is a draw on the GPU thread (~26 us of submit each, the
+`draws` part of the submit line) and on the GPU, which had ~5 % to spare there. The old `paljoin census` line reads 0
+at the horizon: no run is kept apart by its palette alone, so the texture changes too.
+
+`rbcut` (cmdbuf.c `rb_cut`, from vb_join's first refusal; counted with `rbprof=1`) says, for each run a CLUT command
+keeps apart, what else differs from the draw before: the draw before not a cached native draw, cull mode, vertex kind,
+the texture entry (and of those: the key differs only in TEX0; the sampler too; the pipelines or uniforms too; the same
+texture format), the palette slot alone, the key, nothing else; the CLUT command's kind (no-op, CPU fill, readback); the
+run's matrices over the draw's; both draws opaque; and whether a draw among the 16 commands before has the run's
+texture, palette and key (a reorder would join them). The Vita prints it a window:
+
+`kh1-vita: [RB] rbcut (B2 census): N runs after a CLUT command; ...`
+
+What it decides: runs that differ in the texture alone call for a draw that reads several textures (per-run texture
+index, GXM's up to 16 texture units) or an atlas; runs with the same state a few commands back call for a reorder
+(opaque draws only); runs whose key differs beyond TEX0 cannot join without more shader variants. The host's replay
+cannot answer it: natvb (the cached runs) lives in the Vita's GPU memory.
+
+### The census on the console (0.4.44), and what it rules out
+
+0.4.44 at the island's horizon (37 windows of over 4,500 natobj ops), a window: 6,556 natobj runs drawn, none joined;
+5,282 cut after a CLUT command, 1,274 for another reason. Of the 5,282:
+
+| what else differs from the draw before | runs |
+| --- | ---: |
+| the draw before not a cached native draw | 178 |
+| the texture entry | 5,103 |
+| of those: the key differs only in TEX0 | 2,769 |
+| of those: the sampler differs too | 2,320 |
+| of those: the pipelines or uniforms differ too | 14 |
+| of those: the same texture format | 5,103 |
+| the palette alone, the key alone, nothing else | 0, 0, 0 |
+| the CLUT command a no-op (no fill, no readback) | 5,281 |
+| the run's matrices over the draw's (the same home) | 5,103 |
+| both draws opaque | 0 |
+| the same texture, palette and key among the 16 commands before | 598 (none opaque) |
+
+- Every cut is a texture of its own (the same format), half of them with another sampler (wrap or filter), every
+  draw blended or reading the frame, and every run's matrices at the same home as the draw before's.
+- Joining them would take, at once: a draw that samples several textures (each with its palette) and picks one a
+  run, the samplers' differences in the shader, and the runs' matrix indices moved (their vertices are in natvb's
+  memory, read in place: a copy and a rewrite of every vertex, the cost the cached runs exist to avoid). The picking
+  is fragment work on a GPU that had 5-10 % to spare there.
+- A reorder cannot help: no draw is opaque, and only 598 a window have their state a few commands back.
+- So B2's joins are not taken. The CLUT commands are no-ops (no GPU operation), so the cost is the draws themselves:
+  ~28 us of submit each on the GPU thread (`draws` 185 ms for 6,662 at the horizon). The next measure is where that
+  goes (`drawsplit=1`: the port's part against the fork's call), before any change to it.
+- `rbcut=1` (config.txt) runs the census; 0 since (it cost ~3.6 us an op in the recording: the joins part 2.8 -> 6.4).

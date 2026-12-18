@@ -297,6 +297,9 @@
  *       clutpeek=0            2026-12-02 (natmap T3's first part): a CLUT load and a lookup's bound-palette check
  *                             copy the kept conversion's 1 KiB as before; 1, the default: when its id names the palette
  *                             slot, the slot is the answer with no copy; 2 the check mode (pipes.c; the `clutpeek=` line)
+ *       palidx=1              0.4.44 (port/palcache.c): a palette cache get searches its slots' hashes kept beside
+ *                             them, not each ~1 KiB slot (a cache miss a slot); 0 the slots' scan as before; 2 the
+ *                             check mode (both, compared: the `palidx=` line)
  *       raclut=0              2026-12-02 (natra step 1, docs/native-renderer-a.md): the map's texture DIRECTs through the
  *                             GS model's CLUT load as before; 1, the default: a known material's answer given with no
  *                             load; 2 the check mode (dmawalk.c; the `raclut=` line)
@@ -517,6 +520,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "srcany") == 0) { extern int kh1_gsmem_srcany; kh1_gsmem_srcany = atoi(v); } /* 2026-12-10 */
     else if (strcmp(line, "gsprov") == 0) { extern int kh1_gsmem_gsprov; kh1_gsmem_gsprov = atoi(v); } /* 2026-12-09 */
     else if (strcmp(line, "natrec") == 0) { extern int kh1_dma_natrec; kh1_dma_natrec = atoi(v); } /* 2026-12-09 natrec */
+    else if (strcmp(line, "palidx") == 0) { kh1_palcache_idx = atoi(v); } /* 0.4.44 */
     else if (strcmp(line, "clutpeek") == 0) { extern int kh1_pipes_clutpeek; kh1_pipes_clutpeek = atoi(v); } /* 2026-12-02 */
     else if (strcmp(line, "tmsmp") == 0) { extern int kh1_pipes_tmsmp; kh1_pipes_tmsmp = atoi(v) != 0; } /* 2026-12-02 */
     else if (strcmp(line, "nmcensus") == 0) { extern int kh1_dma_nmcensus; kh1_dma_nmcensus = atoi(v) != 0; } /* 2026-12-02 */
@@ -1201,6 +1205,20 @@ void kh1_keys_gs_log_window(int part) {
                  kh1_pipes_pal_noid - g1);
             g0 = kh1_pipes_pal_gets;
             g1 = kh1_pipes_pal_noid;
+            {
+                static u32 x0[5], q0[6];
+                extern u32 kh1_pipes_pg_us[6];
+                u32 q[6], j;
+                for (j = 0; j < 6; j++) q[j] = kh1_pipes_pg_us[j] - q0[j];
+                vlog("kh1-vita: palidx=%d: palette cache gets answered by the recent four %u; searches by the kept "
+                     "hashes %u; slots filled %u; check mode %u compared, %u differ; the \"read, palette got\" lookups "
+                     "(sampled) %u, %u of them filling, ms: CLUT read %u, bound check %u, palette cache %u, op put %u\n",
+                     kh1_palcache_idx, kh1_palcache_idx_n[3] - x0[3], kh1_palcache_idx_n[0] - x0[0],
+                     kh1_palcache_idx_n[4] - x0[4], kh1_palcache_idx_n[1] - x0[1], kh1_palcache_idx_n[2] - x0[2], q[4],
+                     q[5], q[0] / 1000, q[1] / 1000, q[2] / 1000, q[3] / 1000);
+                memcpy(x0, kh1_palcache_idx_n, sizeof x0);
+                memcpy(q0, kh1_pipes_pg_us, sizeof q0);
+            }
             h0 = kh1_gsmem_cluthash_n;
             h1 = kh1_gsmem_cluthash_same;
             h2 = kh1_gsmem_cluthash_blk;

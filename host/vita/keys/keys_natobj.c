@@ -103,6 +103,7 @@ int kh1_keys_natobj(char *line, char *v) {
     else if (strcmp(line, "natobj12") == 0) kh1_natobj_p12 = atoi(v) != 0;
     else if (strcmp(line, "natobj13") == 0) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(v); } /* 2026-11-20: P13's skinned parts native (natobj.c kh1_natobj_skmesh) */
     else if (strcmp(line, "rbprof") == 0) kh1_rbprof = atoi(v); /* 2026-12-02 (docs/native-rb.md): the [RB] lines */
+    else if (strcmp(line, "rbcut") == 0) { extern int kh1_cmd_rbcut_on; kh1_cmd_rbcut_on = atoi(v); } /* 2026-12-18 (B2 census) */
     else if (strcmp(line, "rbop") == 0) { extern int kh1_dma_rbop; kh1_dma_rbop = atoi(v); } /* 2026-12-02: one op a part */
     else if (strcmp(line, "ikpf") == 0) { extern int kh1_ovr_ikpf; kh1_ovr_ikpf = atoi(v); } /* natrb-8: ik's prefetch */
     else if (strcmp(line, "mopf") == 0) { extern int kh1_ovr_mopf; kh1_ovr_mopf = atoi(v); } /* natrb-9: motion's */
@@ -241,6 +242,20 @@ void kh1_keys_natobj_log_window(int part) {
                 vlog("kh1-vita: [RB] natobj's runs: %u drawn, %u joined into the draw before (%u KiB of indices, %u KiB of "
                      "matrices written); a command of their own: %u after a CLUT command, %u after another command, %u "
                      "another reason\n", b[0], b[1], b[5] >> 10, b[6] >> 10, b[2], b[3], b[4]);
+            }
+            { /* 2026-12-18 (B2 census, cmdbuf.c rb_cut; docs/native-rb.md "B2"): natobj's runs a CLUT command keeps
+               * apart from the draw before, by what else differs */
+                extern u32 kh1_cmd_rbcut[20];
+                extern int kh1_cmd_rbcut_on;
+                static u32 c0[20];
+                u32 x[20];
+                for (j = 0; j < 20; j++) x[j] = kh1_cmd_rbcut[j] - c0[j], c0[j] = kh1_cmd_rbcut[j];
+                if (kh1_cmd_rbcut_on) vlog("kh1-vita: [RB] rbcut (B2 census): %u runs after a CLUT command; draw before not cached-native %u, cull "
+                     "%u, vertex kind %u; texture entry %u (key differs only in TEX0 %u, sampler too %u, pipelines/uniforms "
+                     "too %u; same texture format %u), palette slot alone %u, key %u, nothing else %u; CLUT no-op %u, CPU "
+                     "fill %u, readback %u; matrices over the draw's %u; both opaque %u; same state among the 16 before %u "
+                     "(both opaque %u)\n", x[0], x[1], x[2], x[3], x[4], x[8], x[9], x[10], x[15], x[5], x[6], x[7], x[11],
+                     x[12], x[13], x[14], x[16], x[17], x[18]);
             }
             { /* natrb-6 (docs/native-rb.md natrb-5): the GS worker's idles and the pool frees they put on the recording
                * queue (pipes.c nat_idle), the ops that end the GPU thread's joins of natobj's draws */
