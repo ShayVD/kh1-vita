@@ -144,6 +144,11 @@ extern int kh1_nat_once;
  * vertex shader's u_m), for a pass and the draw's ZBUF (its PSM picks depth.h's scale) and the GS's X shift in
  * sixteenths (gsregs.c kh1_gs_xshift) */
 void kh1_nat_fold(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
+/* 2026-12-18 (rbfold, natdraw.c): kh1_nat_fold's coefficients kept by mapping, its rows fetched ahead (1 the default, 0
+ * off, 2 the check mode; [0] kept, [1] made, [2] compared, [3] differing); an op's first matrices fetched as it starts */
+extern int kh1_nat_rbfold;
+extern u32 kh1_nat_rbfold_n[4];
+void kh1_nat_fold_ahead(const u32 *mats, u32 nmat);
 
 /* 2026-11-02 (docs/native-plan.md "Vertex buffers cached by the records' address"; config.txt natvb=, host
  * KH1_HOST_NATVB): renderer B's runs (P18, P11, P10) whose records natchain reads from the chain are cached by the

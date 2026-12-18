@@ -109,6 +109,7 @@ int kh1_keys_natobj(char *line, char *v) {
     else if (strcmp(line, "rbmat") == 0) { extern int kh1_vita_rbmat; kh1_vita_rbmat = atoi(v); } /* natrb-11 */
     else if (strcmp(line, "rbpay") == 0) { extern int kh1_natobj_rbpay; kh1_natobj_rbpay = atoi(v); } /* natrb-12 */
     else if (strcmp(line, "rbcms") == 0) { extern int kh1_pipes_rbcms; kh1_pipes_rbcms = atoi(v); } /* natrb-12 */
+    else if (strcmp(line, "rbfold") == 0) { extern int kh1_nat_rbfold; kh1_nat_rbfold = atoi(v); } /* 2026-12-18 (natdraw.c kh1_nat_fold) */
     else if (strcmp(line, "opsample") == 0) { /* natrb-11: 0, 1 or a power of two */
         extern int kh1_vita_opsample;
         int n = atoi(v);
@@ -259,6 +260,16 @@ void kh1_keys_natobj_log_window(int part) {
                 vlog("kh1-vita: [RB] recording of natobj's ops: %u ms the records' assembly, %u the matrices' fold, %u the "
                      "draws' joins, %u the batcher and new commands, %u the matrices into the ring, %u the rest\n",
                      d[3] / 1000, d[0] / 1000, d[4] / 1000, d[5] / 1000, d[6] / 1000, (d[1] + d[2]) / 1000);
+            }
+            { /* 2026-12-18 (rbfold, natdraw.c kh1_nat_fold): the fold's coefficients kept by mapping, its rows fetched ahead */
+                extern int kh1_nat_rbfold;
+                extern u32 kh1_nat_rbfold_n[4], kh1_nat_fold_n;
+                static u32 f0[4], m0;
+                u32 f[4], m = kh1_nat_fold_n - m0;
+                for (j = 0; j < 4; j++) f[j] = kh1_nat_rbfold_n[j] - f0[j], f0[j] = kh1_nat_rbfold_n[j];
+                m0 = kh1_nat_fold_n;
+                vlog("kh1-vita: [RB] rbfold=%d: %u folds on kept coefficients, %u coefficients made (%u matrices folded); "
+                     "check: %u compared, %u differ\n", kh1_nat_rbfold, f[0], f[1], m, f[2], f[3]);
             }
             { /* natrb-4 (docs/native-rb.md step 5): the skeleton's pass (host/ovr/ik.c) and forms.h's cos / sin memo */
                 extern u32 kh1_ovr_ik_n[16], kh1_ovr_cs_n[2];

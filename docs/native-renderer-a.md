@@ -1186,3 +1186,96 @@ the game's call instead would only save the entry and the recognising, so 0.4.40
 set-up read (`kh1_natmap_setup`); [3] the send's state and hand-on (raset's set-up, marks and op, a whole rasmall /
 natp1call take, VIF1's end, `gs_send_done`); [4] `kh1_natfar_block`; [5] after the walk.  Window line `other VIF1
 sends' parts`; host `ovparts` lines at exit.
+
+## The GS worker's map lookups, measured first (palparts, 0.4.40)
+
+The game waits for the GS worker ~100-180 ms a 2 s window at DI 1:0 (0.4.34-0.4.39, 4-7 waits), the worker busy
+~1,300 ms.  `w_nmap` is ~180 ms of it: the map's DIRECT words ~40 ms and its payloads ~140 ms, of which ~80 ms are the
+texture lookups (`prim_state` -> `tex_lookup`, one per map material, ~12 us each).  The existing parts line puts ~0 ms
+in the pages' stamp and the cache's get, so the time is after the texture's answer: the palette and the ops.
+`pipes.c kh1_pipes_pal_part[path][lookups, us]` splits that palette part by how it was answered: the map DIRECT's
+known answer (raclut's `ra_on`), a srcop kid's palette, clutpeek, the CLUT buffer read with the bound slot the same,
+read with a palette got and put (`pal_get`), or no palette.  Window line `texture lookups' palette part`.
+
+### Console result of 0.4.40 (ovparts, palparts)
+
+Standing still at DI 1:0, 40 windows with rap3memo hits >= 90% (logs/0.4.40/kh1.log): 58.6 pictures/window, game
+27.80 ms/picture.  The other VIF1 sends: 69 ms/window (far mesh 45, set-up only 11, END 8, program alone 5); entry +
+recognising + after ~11.5 ms/window (~0.2 ms/picture), natfar's draw 27 ms, the state and hand-on ~26 ms: taking them
+at the game's call would save at most ~0.2 ms/picture, so it is not done.  GS worker: 1,294 ms busy, 236 of it its
+frame op waiting for the GPU thread; the game waited 108 ms (5.5 waits).  Texture lookups 11,307/window, 167 ms: the
+pages' stamp 23, the cache's get 65, the palette part ~24, the rest (the ops) ~55.  Map pages' lookups 7,670, 78 ms
+(~10 us each); their palette is the map DIRECT's known answer (0.9 us).  The costly palette path is the read with a
+palette got (1,387 lookups, 10.8 us each, 15 ms; not the map's).  In a fight (kh1.log.1) the worker's frame op waits
+~190 ms/window for the GPU thread and the worst windows (game waiting 750-880 ms) are GPU-bound, not w_nmap.
+
+### The map materials' lookups split (nmlparts, lkraw; 0.4.41)
+
+Before keeping a map material's whole lookup answer (the plan after 0.4.40), its lookups were split.  Host DI 1:0,
+7000 frames: 49,724 map lookups, 45,379 answered by the texture cache's hinted stamp hit (the get's first test: the
+material's slot is already the hint), 3,933 version hits, 154 other stamp hits, 258 decodes.  The get's time is the
+decodes' (775 of 869 ms on the host); the hinted hits cost about as much as the pages' stamp, the slot's scan, the
+flush and the texture op each.  So a kept answer per material would leave out only the hinted get and the slot scan:
+the hinted get already is that memo.  It is not built.
+
+The Vita's 0.4.40 figure (78 ms/window, ~10 us a map lookup) is from the sampled timing, which reads the clock ~9
+times inside a timed lookup (~0.7 us each), so it overstates them.  lkraw times 1 in 8 of the untimed lookups whole
+with two clock reads (`pipes.c kh1_pipes_lk_raw`, window line `lookups timed whole`), map materials' and the others'
+apart; nmlparts (`kh1_pipes_nml_n / _us / _gus`, window line `map lookups' parts`) gives the answer counts and the
+parts on the Vita.
+
+Console (0.4.41, logs/0.4.41/kh1.log, 54 still windows at DI 1:0): map lookups ~7,660/window, 6.0 us each timed
+whole (lkraw), ~46 ms/window real (the sampled parts say ~120: ~2.5x over).  By answer: hinted stamp hit 7,212,
+another stamp hit 169, version 237, hashed 42, no decode.  Scaled to the whole time, the get is ~20 ms/window, the
+stamp ~8, the slot's scan ~3, the flush ~3, the texture op ~5, the palette ~9.  The other lookups (objects, effects,
+HUD): ~400 x 8 = ~3,200/window at 19-24 us each, ~70 ms/window: four times a map lookup's cost.  The game waited
+37-84 ms/window for the worker (1.8 waits), the worker's frame op 73-154 ms for the GPU thread.
+
+### The other lookups by op (lkop2, 0.4.42)
+
+lkraw's sample of the lookups that are not a map material's is split three ways (`pipes.c kh1_pipes_lk_ops / _ans /
+_pal`): by the GS queue op that made them (`gsqueue.c kh1_gsq_cur_fn`, set before each op runs; addresses as the gs
+worker ops line, out/vita/kh1.elf), with the ones that got and put a palette apart; by what answered the texture (the
+last one's texture, the hinted stamp hit, another stamp hit, a version hit, another hashed hit, a decode, none); and by
+the palette's way.  Window lines `other lookups by op` and `other lookups by answer` (x8, the sample being 1 in 8).
+
+Console (0.4.42, logs/0.4.42/kh1.log, 53 still windows at DI 1:0; addresses from build/symbols/0.4.42/kh1.elf, the
+log's minus 0x4b000): the other lookups ~3,300/window, 19.4 us each whole, ~61 ms/window: w_grec 1,823 (30.8 ms; 1,350
+of them read the CLUT and got a palette, 22.8 ms), w_ppp_ref 268 (16.4 ms, 61 us each: srcop / srctex), w_native_dir
+1,091 (13.8 ms), w_rbpart 111 (0.6 ms).  By answer: the last texture 3.6 us, hinted 13.4, version 29.8, hashed 20.7,
+none (targets, srctex, refusals) 31.1.  The game waited 67 ms/window for the worker; the worker's frame op 171 ms for
+the GPU thread.  With the map's ~46 ms, the worker's lookups are ~107 ms/window in all: each remaining cut is worth
+~0.1-0.3 ms/picture of the worker and less of the game.  (rbfold in the same build: the natobj matrices' fold 142 ->
+94 ms/window, natobj ops recorded 434 -> 380 ms.)
+
+## The cells outside the view by blocks (ncblock, 0.4.43)
+
+The natch builders cost ~122 ms a 2 s window on the Vita at DI 1:0 (~2.07 ms/picture, 0.4.42).  Split (ncparts,
+host DI 7000 frames): P0's builder is all of it (its cell loop 1,106 of 1,121 ms; the sorts, the set-up and P3's
+builder ~1% together).  Per picture it loops ~449 cells, ~409 in the visible set, and the clip test
+(func_00107ab8) answers 2, outside, for ~357 of them (87%), inside for ~52, beyond +z for none.
+
+`host/ovr/natch.c` ncblock (config `ncblock=`, host `KH1_HOST_NCBLOCK`; 1 the default): the cells are put in a tree
+of boxes, made once a grid file (`func_00106ed0`, now in the override table, moves the file's count): each node the
+box around its cells' corners, split at the median of their centres on the widest axis down to leaves of 4 cells (by
+place, not by index: blocks of 16 by index culled 3% of the blocks, leaves of 16 by place 21%).  Each picture the
+tree is tested from its root; a node outside marks its cells.  A node whose box's 8 corners are all beyond one of the planes the test's 2
+counts (x > |w|, x < -|w|, y > |w|, y < -|w|, z < -|w|), by a margin of 1e-5 x the terms' bound, has all its cells
+outside: the region beyond such a plane is convex and the cells' corners lie in the box, and the margin is ~20 times
+the rounding the test's products can make.  Its cells get state 0 (the game's loop's outcome for a cell outside) with
+no call.  0 every cell tested; 2 the check mode (the blocks decided, every cell tested as well, a culled block's cell
+that is not 2 counted).  Window line `ncblock=`, with `natch builders' parts`.
+
+Host DI 7000 frames, ncblock 0 / 1 / 2: hash aece6c76 in all three; the check mode compared 242,922 cells of nodes
+outside, all of them 2.  The tree leaves 277,230 of the 679,684 clip tests that answer 2 untested (41%), with ~240 node
+tests a picture.  The host's time (x86 emulated) does not move with it, so the Vita decides: window line
+`ncblock's parts` gives the tree's ms and the clip test's own cost (1 cell in 16 timed alone, two clock reads).
+
+### Console result of ncblock (0.4.43)
+
+Standing still at the DI horizon (windows 45-96 of logs/0.4.43/kh1.log against logs/0.4.42/kh1.log): the builders went
+from ~122 to ~142 ms/window.  At the horizon only ~26% of the clip tests answer outside (8,400 of 31,920 a window; the
+host's replay had 87%), so the tree culls 1,380 of 24,900 nodes; a node test costs ~1.8 us (scalar, 44 ms/window) and a
+clip test ~2.3-3.0 us (NEON, timed alone with two clock reads), so the 12,120 clips skipped save less than the tree
+costs.  Even a perfect cull would save ~19 ms/window (~0.3 ms/picture) here.  ncblock is kept but off by default
+(`ncblock=0`); `ncblock=1` / `2` still work.  The game thread's time went 1,650 -> 1,700 ms/window with it on.

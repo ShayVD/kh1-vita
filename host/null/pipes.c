@@ -1591,6 +1591,43 @@ static void nk_report(const char *when) {
     }
 }
 static void tex_lookup_do(u32 lo, u32 hi);
+/* 2026-12-18 (palparts, 0.4.40; docs/native-renderer-a.md "The GS worker's map lookups"): a timed lookup's palette
+ * part (after the texture's answer, to palette_done; us x the lookup's weight) and count, by the way it was answered:
+ * [0] the map DIRECT's known answer (raclut's ra_on), [1] a kid's palette (srcop), [2] the bound slot peeked
+ * (clutpeek), [3] the CLUT buffer read and the bound slot the same, [4] read and a palette got (pal_get) and put, [5]
+ * no palette (not indexed) */
+u32 kh1_pipes_pal_part[6][2];
+/* 2026-12-18 (nmlparts, 0.4.41): the map materials' lookups (nm_cur set: a map DIRECT's material) by what answered
+ * them, [0] all, [1] the last one's texture (lt), [2] the cache's hinted stamp hit, [3] another stamp hit (the scan),
+ * [4] a version hit, [5] another hashed hit, [6] a decode, [7] none; and their timed parts (us x weight): [0] the
+ * pages' stamp (nm_stamp), [1] the cache's get (srctex, texrefuse and kh1_texcache_get), [2] the slot's scan, [3] the
+ * open native op's flush, [4] the texture op's put, [5] the palette part */
+u32 kh1_pipes_nml_n[8], kh1_pipes_nml_us[6], kh1_pipes_nml_gus[8]; /* (gus: the get's part by the answer) */
+static u32 nml_t, nml_get;
+/* 2026-12-18 (lkraw, 0.4.41): a lookup's whole time with two clock reads only: 1 in 8 of the lookups the sampled
+ * timing leaves out (none of their parts timed), [0] the map materials', [1] the others'; [k][0] count, [k][1] us.
+ * The sampled parts read the clock ~9 times a lookup (~0.7 us each on the Vita), which these leave out */
+u32 kh1_pipes_lk_raw[2][2];
+static u32 lk_raw_seq;
+/* 2026-12-18 (lkop2, 0.4.42): lkraw's other lookups (not a map material's) by the GS op that made them (gsqueue.c
+ * kh1_gsq_cur_fn; the addresses are out/vita/kh1.elf's, as the gs worker ops line): {fn, lookups, us, lookups that
+ * got and put a palette, their us}; and by what answered them, [k][0] lookups, [k][1] us: [0] the last one's texture,
+ * [1] the hinted stamp hit, [2] another stamp hit, [3] a version hit, [4] another hashed hit (source, signature, raw,
+ * content), [5] a decode, [6] none of those (a target, srctex, a refusal, no cache); and by the palette's way
+ * (kh1_pipes_pal_part's order, [6] none looked at) */
+#define LK_OPS 16
+u32 kh1_pipes_lk_ops[LK_OPS][5], kh1_pipes_lk_ans[7][2], kh1_pipes_lk_pal[7][2];
+extern u32 kh1_gsq_cur_fn __attribute__((weak));
+static int lk_last_pk;
+static int nml_on;
+static void nml_mark(int k) {
+    if (nml_on) {
+        u32 t = kh1_vu1_clock(), d = (t - nml_t) * tl_w;
+        kh1_pipes_nml_us[k] += d;
+        if (k == 1) nml_get = d;
+        nml_t = t;
+    }
+}
 static void tex_lookup(u32 lo, u32 hi) {
     u32 *k, q0, sh0, sk0, ss0, hh0, dd0, key[3];
     int w;
@@ -1624,18 +1661,41 @@ static void tex_lookup(u32 lo, u32 hi) {
 }
 static void tex_lookup_do(u32 lo, u32 hi) {
     const u32 *t = 0;
-    int decoded = 0;
+    int decoded = 0, pk = 5;
+    u32 pt0;
     s32 slot = -1, i;
     u32 a[5], stamp, target;
+    int nmq = nm_cur >= 0 && kh1_pipes_nmat && tex;
+    u32 nh0 = 0, ns0 = 0, nv0 = 0, nx0 = 0, nd0 = 0, nml_same0 = kh1_pipes_tex_same;
     tl_t0 = tm_now(tl_w);
+    if (nmq) {
+        nml_on = tl_w != 0;
+        nml_t = tl_t0;
+        nml_get = 0;
+        nh0 = tex->hint_hits;
+        ns0 = tex->stamp_hits;
+        nv0 = tex->ver_hits;
+        nx0 = tex->hash_hits;
+        nd0 = tex->decodes;
+    } else
+        nml_on = 0;
     if (&kh1_gsmem_src_big) tb_big0 = kh1_gsmem_src_big; /* #406 (texbig: this lookup's keys only) */
     nm_stamp(lo, hi, &stamp, &target); /* (natra-nmap: a map material's kept answer, else the scan) */
+    nml_mark(0);
     lk_tgt = target;
     if (kh1_gsmem_texsrc == 2 && !target) src_check(lo, hi); /* 2026-11-10 */
     if (lt_ok && lo == lt_lo && hi == lt_hi && stamp == lt_stamp && target == lt_tgt) {
         kh1_pipes_tex_same++;
         if (kh1_pipes_texcheck) tex_check(lo, hi, lt_tex);
-        if (!pal_look) return;
+        if (!pal_look) {
+            lk_last_pk = 6;
+            if (nmq) {
+                nml_on = 0;
+                kh1_pipes_nml_n[0]++;
+                kh1_pipes_nml_n[1]++;
+            }
+            return;
+        }
         a[0] = lo;
         a[1] = hi;
     } else {
@@ -1663,6 +1723,7 @@ static void tex_lookup_do(u32 lo, u32 hi) {
             if (!t && !target && kh1_pipes_texrefuse) tr_note(lo, hi, stamp, full0);
         }
         if (tl_w) kh1_pipes_tex_part_us[1] += (kh1_vu1_clock() - c1) * tl_w;
+        nml_mark(1);
         if (kh1_pipes_texcheck) tex_check(lo, hi, t);
         if (&kh1_gsmem_src_big && kh1_gsmem_src_big != tb_big0) tb_note(lo, hi, t); /* #406 (texbig) */
         lt_tex = t;
@@ -1680,8 +1741,11 @@ static void tex_lookup_do(u32 lo, u32 hi) {
         a[4] = decoded && slot >= 0 ? tex->slot[slot].n : 0;
         if (decoded) mark_tex(slot), kh1_pipes_tex_dec++;
         if (slot < 0) kh1_gsmem_snap_want_tex(lo, hi); /* #329: a loose texture: the GPU thread reads its pages */
+        nml_mark(2);
         nat_flush(); /* a joined native op first (2026-10-31) */
+        nml_mark(3);
         kh1_recq_put(r_texture, a, 5, 0, 0);
+        nml_mark(4);
         if (st_on == 2 && !target) st_take(lo, hi, t ? slot : -1); /* #432 (srctex=2: the check's op) */
         lt_ok = kh1_pipes_texskip;
         lt_lo = lo;
@@ -1691,7 +1755,9 @@ static void tex_lookup_do(u32 lo, u32 hi) {
     }
 texture_done:
     pal_look = 0;
+    pt0 = tm_now(tl_w);
     if (ra_on && lo == ra_lo && hi == ra_hi) { /* (natra: the map DIRECT's answer, as the check below would find it) */
+        pk = 0;
         pal_n = ra_n;
         lk_pal = LKT_PKNOWN;
         if (a_pslot >= 0 && a_pslot == ra_slot) {
@@ -1722,6 +1788,7 @@ texture_done:
         const KH1GsState *s = kh1_gs_state();
         u32 ta = s->texa.lo, tb = s->texa.hi, how = so_how(lo, hi, &ta, &tb);
         if (how && how == so_bhow && ta == so_bta && tb == so_btb) {
+            pk = 1;
             lk_pal = LKT_PKNOWN;
             if (pal->frame != so_bframe) { /* (a new frame: the consumer's cache marks the slot this frame's) */
                 u32 b[6];
@@ -1757,6 +1824,7 @@ texture_done:
             pal_n = (u32)pn;
             kh1_palcache_use(pal, a_pslot);
             lk_pal = LKT_PKNOWN;
+            pk = 2;
             goto palette_done;
         }
     }
@@ -1764,6 +1832,7 @@ texture_done:
      * present.c's pal_for): when its entries are not the bound slot's, bind theirs */
     lk_pal = LKT_PREAD; /* (#401: the CLUT buffer read, indexed or not) */
     if (pal_of(lo, hi)) {
+        pk = 3;
         const KH1PalSlot *p = a_pslot >= 0 ? &pal->slot[a_pslot] : 0;
         if (p && p->n == pal_n &&
             (pal_known(kh1_gsmem_clut_id(), pal_n) == a_pslot || kh1_bytes_same(p->col, pal_draw, pal_n * 4))) {
@@ -1779,6 +1848,7 @@ texture_done:
                 kh1_pipes_pc_smp[5] = p && p->n == pal_n ? (u32)kh1_bytes_same(p->col, pal_draw, pal_n * 4) : 2;
                 kh1_pipes_pc_smp[6] = 1;
             }
+            pk = 4;
             slot = pal_get(pal_draw, pal_n, &fill);
             a[2] = (u32)slot;
             a[3] = (u32)fill;
@@ -1801,6 +1871,20 @@ texture_done:
         }
     }
 palette_done:
+    lk_last_pk = pk;
+    if (tl_w) {
+        kh1_pipes_pal_part[pk][0] += tl_w;
+        kh1_pipes_pal_part[pk][1] += (kh1_vu1_clock() - pt0) * tl_w;
+    }
+    if (nmq) {
+        nml_mark(5);
+        nml_on = 0;
+        kh1_pipes_nml_n[0]++;
+        i = kh1_pipes_tex_same != nml_same0 ? 1 : tex->hint_hits != nh0 ? 2 : tex->stamp_hits != ns0 ? 3
+            : tex->ver_hits != nv0 ? 4 : tex->hash_hits != nx0 ? 5 : tex->decodes != nd0 ? 6 : 7;
+        kh1_pipes_nml_n[i]++;
+        kh1_pipes_nml_gus[i] += nml_get;
+    }
     if (pc_chk) { /* (the check mode's load came to no rebind: not the same) */
         kh1_pipes_pc_n[2]++;
         pc_chk = 0;
@@ -2922,6 +3006,34 @@ same:
         if (kh1_gsmem_ot_chk && !(prim >> 9 & 1) && c->tex0.lo == kh1_gsmem_ot_chk->tex0_lo &&
             c->tex0.hi == kh1_gsmem_ot_chk->tex0_hi)
             ot_check(c->tex0.lo, c->tex0.hi);
+        if (!tw && !kh1_ndt_cur && kh1_vu1_clock && !(++lk_raw_seq & 7)) { /* (lkraw: two clock reads) */
+            int map = nm_cur >= 0 && kh1_pipes_nmat;
+            u32 *r = kh1_pipes_lk_raw[map ? 0 : 1], r0, d, a0 = kh1_pipes_tex_same, a1 = tex ? tex->hint_hits : 0,
+                a2 = tex ? tex->stamp_hits : 0, a3 = tex ? tex->ver_hits : 0, a4 = tex ? tex->hash_hits : 0,
+                a5 = tex ? tex->decodes : 0, fn = &kh1_gsq_cur_fn ? kh1_gsq_cur_fn : 0, j;
+            lk_last_pk = 6;
+            r0 = kh1_vu1_clock();
+            tex_lookup(c->tex0.lo, c->tex0.hi);
+            d = kh1_vu1_clock() - r0;
+            r[1] += d;
+            r[0]++;
+            if (!map) {
+                j = kh1_pipes_tex_same != a0 ? 0 : !tex ? 6 : tex->hint_hits != a1 ? 1 : tex->stamp_hits != a2 ? 2
+                    : tex->ver_hits != a3 ? 3 : tex->hash_hits != a4 ? 4 : tex->decodes != a5 ? 5 : 6;
+                kh1_pipes_lk_ans[j][0]++;
+                kh1_pipes_lk_ans[j][1] += d;
+                kh1_pipes_lk_pal[lk_last_pk][0]++;
+                kh1_pipes_lk_pal[lk_last_pk][1] += d;
+                for (j = 0; j < LK_OPS - 1 && kh1_pipes_lk_ops[j][0] && kh1_pipes_lk_ops[j][0] != fn; j++) ;
+                if (!kh1_pipes_lk_ops[j][0]) kh1_pipes_lk_ops[j][0] = fn; /* (full: the last row takes the rest) */
+                kh1_pipes_lk_ops[j][1]++;
+                kh1_pipes_lk_ops[j][2] += d;
+                if (lk_last_pk == 4) {
+                    kh1_pipes_lk_ops[j][3]++;
+                    kh1_pipes_lk_ops[j][4] += d;
+                }
+            }
+        } else
         tex_lookup(c->tex0.lo, c->tex0.hi);
         tex_look = 0;
         kh1_pipes_tex_n++;
@@ -4056,7 +4168,9 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
 }
 /* one op: h its header (2 qwords, h[1] the records), mats its matrices, sg its records */
 static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg) {
-    u32 nrec = h[1], nmat = h[2], n, lost, s, w3 = nrec && nsg && h[6] != KH1_NAT_SHORT ? sg[0].p[3] : 0;
+    u32 nrec, nmat, n, lost, s, w3;
+    kh1_nat_fold_ahead(mats, h[2]); /* (rbfold: the matrices' first lines on their way while the records are read) */
+    nrec = h[1], nmat = h[2], w3 = nrec && nsg && h[6] != KH1_NAT_SHORT ? sg[0].p[3] : 0;
     nt_mark(3);
     if ((h[0] & 0xFF) == 0 || (h[0] & 0xFF) == KH1_NAT_MAP_PROG || (h[0] & 0xFF) == KH1_NAT_GUM_PROG) {
         /* 2026-10-31: P0 (natdraw.h): the culled triangles, then the double-sided ones; 0.0.45: P2 / P3's cached
@@ -4194,6 +4308,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
             for (i = 0; i < sg[s].nrec; i++, q += 8) {
                 const KH1GpuVert *v = (const KH1GpuVert *)(unsigned long)q[4];
                 const u16 *x = (const u16 *)(unsigned long)q[5];
+                if (kh1_nat_rbfold == 1 && i + 4 < sg[s].nrec) __builtin_prefetch(q + 32); /* (rbfold: a record a line) */
                 if (!(q[3] & KH1_NAT_VB)) { /* (an op is all stubs or none: the one being joined is dropped) */
                     stop = 1;
                     break;

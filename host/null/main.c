@@ -521,6 +521,13 @@ static void host_clock_report(void) {
                        kh1_cmd_keymemo_made, kh1_cmd_keymemo_bad, kh1_pipes_primfirst, kh1_pipes_pf_ops, kh1_pipes_pf_steady,
                        kh1_nat_foldfast, kh1_nat_fold_n, kh1_nat_fold_bad, kh1_cmd_natrecskip, kh1_cmd_natrecskip_n);
             }
+            { /* 2026-12-18 (rbfold, natdraw.c kh1_nat_fold) */
+                extern int kh1_nat_rbfold;
+                extern u32 kh1_nat_rbfold_n[4];
+                printf("kh1-host: rbfold=%d: %u folds on kept coefficients, %u coefficients made; check: %u compared, %u "
+                       "differ\n", kh1_nat_rbfold, kh1_nat_rbfold_n[0], kh1_nat_rbfold_n[1], kh1_nat_rbfold_n[2],
+                       kh1_nat_rbfold_n[3]);
+            }
             printf("kh1-host: cmdptr=%d: %u draw commands with a record of their own, %u pointing at the one before, %u its "
                    "uniform slot too, %u widened copies\n", kh1_cmd_cmdptr, kh1_cmd_cmdptr_new, kh1_cmd_cmdptr_kept,
                    kh1_cmd_cmdptr_ukept, kh1_cmd_cmdptr_cow);
@@ -2687,6 +2694,7 @@ int main(int argc, char **argv) {
             if (getenv("KH1_HOST_KEYMEMO")) kh1_cmd_keymemo = atoi(getenv("KH1_HOST_KEYMEMO"));
             if (getenv("KH1_HOST_CMDPTR")) kh1_cmd_cmdptr = atoi(getenv("KH1_HOST_CMDPTR")); /* 2026-11-16 (cmdbuf.c st_take) */
             if (getenv("KH1_HOST_NATFOLD")) kh1_nat_foldfast = atoi(getenv("KH1_HOST_NATFOLD"));
+            if (getenv("KH1_HOST_RBFOLD")) { extern int kh1_nat_rbfold; kh1_nat_rbfold = atoi(getenv("KH1_HOST_RBFOLD")); } /* 2026-12-18 */
             if (getenv("KH1_HOST_NATRECSKIP")) kh1_cmd_natrecskip = atoi(getenv("KH1_HOST_NATRECSKIP"));
             if (getenv("KH1_HOST_FILLSTAT")) kh1_cmd_fillstat = atoi(getenv("KH1_HOST_FILLSTAT"));
             if (getenv("KH1_HOST_SPLITS")) { /* 2026-12-15: cmdbuf.c spl_note, F0,F1 */

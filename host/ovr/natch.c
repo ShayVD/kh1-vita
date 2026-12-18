@@ -56,6 +56,160 @@ int kh1_dma_natch_call(u32 chcr, u32 tadr, u32 (*rows)[2], u32 nrows, void (*cha
 
 int kh1_natch = 1;
 u32 kh1_natch_n[8], kh1_natch_us[3];
+/* 2026-12-18 (ncparts, 0.4.43): the builders in parts.  kh1_natch_c: [0] the grid's cells looped (P0's builder), [1]
+ * of them in the visible set (func_00107520), [2] the clip test's 0 (inside), [3] 1 (beyond +z: P2), [4] 2 (outside),
+ * [5] z keys made, [6] P3's builder cells looped, [7] P3 rows kept.  kh1_natch_pus (us): [0] P0's builder's set-up,
+ * [1] its cell loop, [2] its sorts and frees, [3] P3's builder */
+u32 kh1_natch_c[8], kh1_natch_pus[4];
+/* (ncblock's parts: [0] the tree's tests, us; [1] / [2] the clip test timed alone, 1 cell in 16: calls, us) */
+u32 kh1_natch_tus[3];
+static u32 nc_cs;
+
+/* 2026-12-18 (ncblock, 0.4.43; docs/native-renderer-a.md "The cells outside the view by blocks"; config ncblock=, host
+ * KH1_HOST_NCBLOCK; 1 the default).  On the DI horizon ~87% of the cells P0's builder tests are outside the view
+ * (func_00107ab8's 2: all eight corners beyond one x / y / -z plane), each a call reading its 128-byte box.  The
+ * grid's cells are taken in blocks of NB cells (by index), each block with the box around its cells' 8 x NB corners,
+ * made once a grid file (func_00106ed0, overridden here: its read moves nb_file).  A block whose box's 8 corners are
+ * all beyond one of those planes, by a margin, has every cell's corners beyond it too (the region beyond a plane,
+ * x > |w| or its kin, is convex, and the cells' corners lie in the box), so each of its cells takes 2: state 0, as the
+ * game's loop leaves a cell outside, with no call.  The margin is 1e-5 x the bound of the terms (the matrix's column
+ * sums of |m| times the box's largest coordinate), ~20 times the rounding the clip test's four products can make, so a
+ * cell near the plane is never decided by the block.  A corner whose w is not 1 leaves its block out of this.  The
+ * cells' boxes are the grid file's, read once: nothing the game does between reads writes them.
+ * 0 every cell tested as before; 2 the check mode: the blocks decided and every cell tested too, a culled block's cells
+ * that did not come out 2 counted (kh1_natch_bn[4]).  kh1_natch_bn: [0] blocks tested, [1] culled, [2] cells left
+ * untested, [3] check mode's cells compared, [4] of them not 2, [5] tables made, [6] blocks not usable (a w not 1) */
+int kh1_natch_block = 0; /* 0.4.43 console: a loss at the DI horizon (+20 ms/window), off */
+u32 kh1_natch_bn[7];
+#define NB 4u
+#define NB_MAX 1024u /* (tree nodes: the grid's 1,024 cells at most, NC_CELLS below, in leaves of NB or fewer) */
+typedef struct { f32 lo[3], hi[3], big; u16 at, n; s16 kid[2]; int ok; } NbBox;
+static NbBox nb_box[NB_MAX];
+static u32 nb_nbox;
+static u16 nb_idx[1024];         /* the cells by node (each node's cells from nb_box[].at) */
+static f32 nb_cbox[1024][6];     /* (a cell's box while the tree is made) */
+static u8 nb_bad[1024];          /* (a cell with a corner whose w is not 1) */
+static u32 nb_mark[1024], nb_pic; /* nb_mark[i] == nb_pic: cell i outside by a node this picture */
+static u32 nb_file = 1, nb_made; /* (nb_file: moved by each grid file read; nb_made: the file the boxes are of) */
+static const void *nb_src;
+static s32 nb_n;
+void kh1c_func_00106ed0(f32 *h, s32 sz);
+void func_00106ed0(f32 *h, s32 sz) {
+    kh1c_func_00106ed0(h, sz);
+    if (!++nb_file) nb_file = 1;
+}
+/* a node for the cells nb_idx[at .. at + n): its box; split at the median of the boxes' centres on the widest axis
+ * until NB or fewer (cells near each other, whatever their indices); its index, -1 when the table is full */
+static s32 nb_split(u32 at, u32 n) {
+    f32 lo[3], hi[3], big = 1.0f;
+    u32 j, k, ax = 0;
+    s32 me;
+    NbBox *x;
+    if (nb_nbox >= NB_MAX) return -1;
+    me = (s32)nb_nbox++;
+    x = &nb_box[me];
+    x->at = (u16)at;
+    x->n = (u16)n;
+    x->ok = 1;
+    x->kid[0] = x->kid[1] = -1;
+    for (j = 0; j < n; j++) {
+        const f32 *c = nb_cbox[nb_idx[at + j]];
+        if (nb_bad[nb_idx[at + j]]) x->ok = 0; /* (a corner's w not 1) */
+        for (k = 0; k < 3; k++) {
+            f32 m = c[k] + c[3 + k];
+            if (!j || c[k] < x->lo[k]) x->lo[k] = c[k];
+            if (!j || c[3 + k] > x->hi[k]) x->hi[k] = c[3 + k];
+            if (!j || m < lo[k]) lo[k] = m;
+            if (!j || m > hi[k]) hi[k] = m;
+        }
+    }
+    for (k = 0; k < 3; k++) {
+        if (-x->lo[k] > big) big = -x->lo[k];
+        if (x->lo[k] > big) big = x->lo[k];
+        if (x->hi[k] > big) big = x->hi[k];
+        if (-x->hi[k] > big) big = -x->hi[k];
+    }
+    x->big = big;
+    kh1_natch_bn[6] += !x->ok && n <= NB;
+    if (n <= NB) return me;
+    if (hi[1] - lo[1] > hi[ax] - lo[ax]) ax = 1;
+    if (hi[2] - lo[2] > hi[ax] - lo[ax]) ax = 2;
+    for (j = 1; j < n; j++) { /* (insertion sort by the centre on ax: n <= 1,024, once a file) */
+        u16 v = nb_idx[at + j];
+        f32 m = nb_cbox[v][ax] + nb_cbox[v][3 + ax];
+        for (k = j; k > 0 && nb_cbox[nb_idx[at + k - 1]][ax] + nb_cbox[nb_idx[at + k - 1]][3 + ax] > m; k--)
+            nb_idx[at + k] = nb_idx[at + k - 1];
+        nb_idx[at + k] = v;
+    }
+    {
+        s32 l = nb_split(at, n / 2), r = nb_split(at + n / 2, n - n / 2);
+        x = &nb_box[me];
+        x->kid[0] = (s16)l;
+        x->kid[1] = (s16)r;
+    }
+    return me;
+}
+static void nb_build(const u8 *src, s32 n) {
+    u32 j, c, k;
+    for (j = 0; j < (u32)n; j++) {
+        const f32 *p = (const f32 *)(src + 16 + j * 128);
+        f32 *b = nb_cbox[j];
+        nb_idx[j] = (u16)j;
+        nb_bad[j] = 0;
+        for (c = 0; c < 8; c++, p += 4) {
+            for (k = 0; k < 3; k++) {
+                if (!c || p[k] < b[k]) b[k] = p[k];
+                if (!c || p[k] > b[3 + k]) b[3 + k] = p[k];
+            }
+            if (p[3] != 1.0f) nb_bad[j] = 1;
+        }
+    }
+    nb_nbox = 0;
+    (void)nb_split(0, (u32)n);
+    memset(nb_mark, 0, sizeof nb_mark);
+    nb_pic = 0;
+    nb_src = src;
+    nb_n = n;
+    nb_made = nb_file;
+    kh1_natch_bn[5]++;
+}
+static f32 nb_abs(f32 v) { return v < 0 ? -v : v; }
+/* 1 when block b's box is beyond one of the planes the clip test's 2 counts (x > |w|, x < -|w|, y > |w|, y < -|w|,
+ * z < -|w|) at all 8 corners, by the margin; the corners through m as func_00107ab8 takes a point (out[c] =
+ * sum_j m[j][c] p[j], p[3] = 1) */
+static int nb_out(f32 (*m)[4], const NbBox *x) {
+    f32 s[4], e[3];
+    u32 c, k, beyond = 0x2f;
+    if (!x->ok) return 0;
+    for (k = 0; k < 4; k++) s[k] = nb_abs(m[0][k]) + nb_abs(m[1][k]) + nb_abs(m[2][k]) + nb_abs(m[3][k]);
+    for (k = 0; k < 3; k++) e[k] = 1e-5f * x->big * (s[k] + s[3]);
+    for (c = 0; c < 8 && beyond; c++) {
+        f32 px = c & 1 ? x->hi[0] : x->lo[0], py = c & 2 ? x->hi[1] : x->lo[1], pz = c & 4 ? x->hi[2] : x->lo[2], o[4], aw;
+        u32 f = 0;
+        for (k = 0; k < 4; k++) o[k] = m[0][k] * px + m[1][k] * py + m[2][k] * pz + m[3][k];
+        aw = nb_abs(o[3]);
+        if (o[0] - aw > e[0]) f |= 1;
+        if (-o[0] - aw > e[0]) f |= 2;
+        if (o[1] - aw > e[1]) f |= 4;
+        if (-o[1] - aw > e[1]) f |= 8;
+        if (-o[2] - aw > e[2]) f |= 0x20;
+        beyond &= f;
+    }
+    return beyond != 0;
+}
+/* the tree from node k: a node outside marks its cells for this picture; else its children are tested */
+static void nb_walk(f32 (*m)[4], s32 k) {
+    const NbBox *x = &nb_box[k];
+    u32 j;
+    kh1_natch_bn[0]++;
+    if (nb_out(m, x)) {
+        kh1_natch_bn[1]++;
+        for (j = 0; j < x->n; j++) nb_mark[nb_idx[x->at + j]] = nb_pic;
+        return;
+    }
+    if (x->kid[0] >= 0) nb_walk(m, x->kid[0]);
+    if (x->kid[1] >= 0) nb_walk(m, x->kid[1]);
+}
 
 #define NC_CELLS 1024u /* (D_00494BB0: the grid's cells, 1,024 at most) */
 typedef struct {
@@ -80,6 +234,15 @@ static void nc_report(void) {
            "tasks %u\n", kh1_natch, kh1_natch_n[0], kh1_natch_n[2], kh1_natch_n[1], kh1_natch_n[3], kh1_natch_n[4],
            kh1_natch_n[5], kh1_natch_n[6], kh1_natch_n[7], kh1_natch_us[0] / 1000, kh1_natch_us[1] / 1000,
            kh1_natch_us[2] / 1000);
+    printf("kh1-host: ncparts: P0 builder cells %u, visible set %u, clip inside %u, beyond +z %u, outside %u, z keys %u; "
+           "P3 builder cells %u, rows %u; ms: P0 set-up %u, cell loop %u, sorts %u, P3 builder %u\n", kh1_natch_c[0],
+           kh1_natch_c[1], kh1_natch_c[2], kh1_natch_c[3], kh1_natch_c[4], kh1_natch_c[5], kh1_natch_c[6], kh1_natch_c[7],
+           kh1_natch_pus[0] / 1000, kh1_natch_pus[1] / 1000, kh1_natch_pus[2] / 1000, kh1_natch_pus[3] / 1000);
+    printf("kh1-host: ncblock=%d: blocks tested %u, culled %u, cells left untested %u; check mode %u compared, %u not "
+           "outside; tables made %u, blocks not usable %u\n", kh1_natch_block, kh1_natch_bn[0], kh1_natch_bn[1],
+           kh1_natch_bn[2], kh1_natch_bn[3], kh1_natch_bn[4], kh1_natch_bn[5], kh1_natch_bn[6]);
+    printf("kh1-host: ncblock's parts: the tree %u ms; the clip test timed alone %u calls, %u us\n",
+           kh1_natch_tus[0] / 1000, kh1_natch_tus[1], kh1_natch_tus[2]);
 }
 #endif
 /* the mode of this frame's lists: 0 the game's C, 1 lists, 2 lists and chains (the check) */
@@ -89,6 +252,7 @@ static int nc_mode(void) {
         const char *e = getenv("KH1_HOST_NATCH");
         init = 1;
         if (e) kh1_natch = atoi(e);
+        if ((e = getenv("KH1_HOST_NCBLOCK")) != 0) kh1_natch_block = atoi(e);
 #ifndef __vita__
         atexit(nc_report);
 #endif
@@ -147,12 +311,13 @@ static void nc_add(NcList *l, s32 *ent) {
 /* grideff.c func_00107548 (the cells through the camera; P0's list inside the view, P2's clipped), as the game's C
  * does it, P0's REFs kept as table entries when mode is 1 (and written as well when 2) */
 typedef struct { f32 v[4]; f32 p[3]; f32 w; f32 m[4][4]; s32 *t0; s32 *t1; u8 pad68[8]; } NcWork;
+static u32 ncb_sum; /* (the parts summed so far: kh1_natch_us[0] gets P0's builder's whole time, as before) */
 void func_00107548(f32 (*mtx)[4], void *src) {
     NcWork *w;
     f32 *z0, *z1;
     s32 *tbl, last0 = 0, last1 = 0, i, k, r, b;
     NcList *l;
-    int mode = nc_mode(), tags;
+    int mode = nc_mode(), tags, nbm;
     u32 c0 = nc_clock();
     if (!mode) {
         kh1c_func_00107548(mtx, src);
@@ -179,14 +344,51 @@ void func_00107548(f32 (*mtx)[4], void *src) {
     D_00494BA4 = 0;
     D_00494AA0[0] = 0;
     D_00494B20[0] = 0;
+    {
+        u32 c1 = nc_clock();
+        kh1_natch_pus[0] += c1 - c0;
+        c0 = c1;
+    }
+    kh1_natch_c[0] += D_00494BB0 > 0 ? (u32)D_00494BB0 : 0;
+    nbm = kh1_natch_block >= 1 && kh1_natch_block <= 2 && D_00494BB0 > 0 && D_00494BB0 <= (s32)NC_CELLS ? kh1_natch_block
+                                                                                                         : 0;
+    if (nbm && (nb_made != nb_file || nb_src != src || nb_n != D_00494BB0)) nb_build((const u8 *)src, D_00494BB0);
+    if (nbm) { /* (ncblock: the tree tested from its root; a node outside marks its cells for this picture) */
+        u32 t0 = nc_clock();
+        if (!++nb_pic) {
+            memset(nb_mark, 0, sizeof nb_mark);
+            nb_pic = 1;
+        }
+        if (nb_nbox) nb_walk(w->m, 0);
+        kh1_natch_tus[0] += nc_clock() - t0;
+    }
     for (i = 0; i < D_00494BB0; i++) {
         NcEnt *e = &D_00494BA8[i];
         k = (i + 1) * 4;
+        if (nbm && nb_mark[i] == nb_pic) { /* (ncblock: outside by its leaf) */
+            if (nbm == 1) {
+                e->state = 0;
+                kh1_natch_bn[2]++;
+                continue;
+            }
+            if (func_00107520(i)) { /* (check mode: tested as well) */
+                kh1_natch_bn[3]++;
+                if (func_00107ab8(w->m, (u8 *)src + 16 + i * 128) != 2) kh1_natch_bn[4]++;
+            }
+        }
         if (!func_00107520(i)) {
             e->state = 0;
             continue;
         }
-        r = func_00107ab8(w->m, (u8 *)src + 16 + i * 128);
+        if (!(++nc_cs & 15) && kh1_vu1_clock) { /* (the clip test alone, 1 cell in 16: two clock reads) */
+            u32 t0 = kh1_vu1_clock();
+            r = func_00107ab8(w->m, (u8 *)src + 16 + i * 128);
+            kh1_natch_tus[2] += kh1_vu1_clock() - t0;
+            kh1_natch_tus[1]++;
+        } else
+            r = func_00107ab8(w->m, (u8 *)src + 16 + i * 128);
+        kh1_natch_c[1]++;
+        kh1_natch_c[r == 0 ? 2 : r == 1 ? 3 : 4]++;
         e->state = 2;
         if (r == 0 || r == 1) {
             if (!tbl[k]) continue;
@@ -199,6 +401,7 @@ void func_00107548(f32 (*mtx)[4], void *src) {
                 w->p[1] = *(const f32 *)(pt + 12);
                 w->p[2] = *(const f32 *)(pt + 24);
                 PlatVu0ApplyMatrix(w->v, w->m, w->p);
+                kh1_natch_c[5]++;
                 (r ? z1 : z0)[*n] = w->v[2] * 16.0f;
                 if (*last != e->key) grp[++*ng] = 0;
                 grp[*ng - 1]++;
@@ -220,6 +423,11 @@ void func_00107548(f32 (*mtx)[4], void *src) {
             }
         } else
             e->state = 0;
+    }
+    {
+        u32 c1 = nc_clock();
+        kh1_natch_pus[1] += c1 - c0;
+        c0 = c1;
     }
     {
         s32 *d = w->t1 + D_0029B2F4 * 4;
@@ -250,7 +458,12 @@ void func_00107548(f32 (*mtx)[4], void *src) {
     l->kept = 1;
     kh1_natch_n[0]++;
     kh1_natch_n[2] += l->n;
-    kh1_natch_us[0] += nc_clock() - c0;
+    {
+        u32 c1 = nc_clock();
+        kh1_natch_pus[2] += c1 - c0;
+        kh1_natch_us[0] += kh1_natch_pus[0] + kh1_natch_pus[1] + kh1_natch_pus[2] - ncb_sum;
+        ncb_sum = kh1_natch_pus[0] + kh1_natch_pus[1] + kh1_natch_pus[2];
+    }
 }
 
 /* grideff.c func_00107c48 (P3's list: each visible cell's mesh B, the second REF of its table entry), as the game's C
@@ -271,6 +484,7 @@ s32 func_00107c48(s32 arg) {
     l = &nc_l[1][b];
     nc_begin(l, b ? D_00482260 : D_0047E220, base, D_0047A1D0);
     tbl = (s32 *)(((s32 *)(unsigned long)arg)[1] + arg);
+    kh1_natch_c[6] += D_00494BB0 > 0 ? (u32)D_00494BB0 : 0;
     for (i = 0; i < D_00494BB0; i++) {
         s32 *p = &D_00494BA8[i].state, *q;
         if (!*p) continue;
@@ -291,7 +505,12 @@ s32 func_00107c48(s32 arg) {
     l->kept = 1;
     kh1_natch_n[1]++;
     kh1_natch_n[3] += l->n;
-    kh1_natch_us[0] += nc_clock() - c0;
+    kh1_natch_c[7] += l->n;
+    {
+        u32 d = nc_clock() - c0;
+        kh1_natch_us[0] += d;
+        kh1_natch_pus[3] += d;
+    }
     return n;
 }
 
@@ -383,4 +602,30 @@ void kh1_natch_log_window(void (*vl)(const char *fmt, ...)) {
        (kh1_natch_us[2] - u0[2]) / 1000);
     memcpy(n0, kh1_natch_n, sizeof n0);
     memcpy(u0, kh1_natch_us, sizeof u0);
+    { /* 2026-12-18 (ncparts, 0.4.43) */
+        static u32 c0[8], p0[4];
+        vl("kh1-vita: natch builders' parts: P0's cells %u, in the visible set %u, clip inside %u, beyond +z %u, "
+           "outside %u, z keys %u; P3's cells %u, rows %u; ms: P0's set-up %u, cell loop %u, sorts %u, P3's builder %u\n",
+           kh1_natch_c[0] - c0[0], kh1_natch_c[1] - c0[1], kh1_natch_c[2] - c0[2], kh1_natch_c[3] - c0[3],
+           kh1_natch_c[4] - c0[4], kh1_natch_c[5] - c0[5], kh1_natch_c[6] - c0[6], kh1_natch_c[7] - c0[7],
+           (kh1_natch_pus[0] - p0[0]) / 1000, (kh1_natch_pus[1] - p0[1]) / 1000, (kh1_natch_pus[2] - p0[2]) / 1000,
+           (kh1_natch_pus[3] - p0[3]) / 1000);
+        memcpy(c0, kh1_natch_c, sizeof c0);
+        memcpy(p0, kh1_natch_pus, sizeof p0);
+    }
+    { /* 2026-12-18 (ncblock, 0.4.43) */
+        static u32 b0[7];
+        vl("kh1-vita: ncblock=%d: blocks tested %u, culled %u, cells left untested %u; check mode %u compared, %u not "
+           "outside; tables made %u, blocks not usable %u\n", kh1_natch_block, kh1_natch_bn[0] - b0[0],
+           kh1_natch_bn[1] - b0[1], kh1_natch_bn[2] - b0[2], kh1_natch_bn[3] - b0[3], kh1_natch_bn[4] - b0[4],
+           kh1_natch_bn[5] - b0[5], kh1_natch_bn[6] - b0[6]);
+        memcpy(b0, kh1_natch_bn, sizeof b0);
+    }
+    {
+        static u32 t0[3];
+        u32 n = kh1_natch_tus[1] - t0[1];
+        vl("kh1-vita: ncblock's parts: the tree %u ms; the clip test timed alone (1 cell in 16) %u calls, %u ns each\n",
+           (kh1_natch_tus[0] - t0[0]) / 1000, n, n ? (kh1_natch_tus[2] - t0[2]) * 1000 / n : 0);
+        memcpy(t0, kh1_natch_tus, sizeof t0);
+    }
 }

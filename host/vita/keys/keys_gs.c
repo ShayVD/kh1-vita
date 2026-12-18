@@ -1369,6 +1369,79 @@ void kh1_keys_gs_log_window(int part) {
             tp0 = kh1_gsmem_tp_built;
             tb0 = kh1_gsmem_tb_built;
         }
+        { /* 2026-12-18 (palparts, 0.4.40; pipes.c kh1_pipes_pal_part): the lookups' palette part by how it was answered */
+            extern u32 kh1_pipes_pal_part[6][2];
+            static u32 q0[6][2];
+            static const char *const pn[6] = { "map DIRECT's known", "srcop kid's", "clutpeek", "read, bound the same",
+                                               "read, palette got", "none" };
+            char line[600];
+            int len = snprintf(line, sizeof line, "kh1-vita: texture lookups' palette part (lookups, ms):"), i;
+            for (i = 0; i < 6; i++) {
+                len += snprintf(line + len, sizeof line - len, " %s %u / %u;", pn[i], kh1_pipes_pal_part[i][0] - q0[i][0],
+                                (kh1_pipes_pal_part[i][1] - q0[i][1]) / 1000);
+                if (len >= (int)sizeof line) len = (int)sizeof line - 1;
+            }
+            memcpy(q0, kh1_pipes_pal_part, sizeof q0);
+            vlog("%s\n", line);
+        }
+        { /* 2026-12-18 (lkraw, 0.4.41; pipes.c kh1_pipes_lk_raw): lookups timed whole with two clock reads */
+            extern u32 kh1_pipes_lk_raw[2][2];
+            static u32 r0[2][2];
+            u32 d[2][2], i, j;
+            for (i = 0; i < 2; i++)
+                for (j = 0; j < 2; j++) d[i][j] = kh1_pipes_lk_raw[i][j] - r0[i][j];
+            memcpy(r0, kh1_pipes_lk_raw, sizeof r0);
+            vlog("kh1-vita: lookups timed whole (lkraw, 1 in 8 of the untimed): map materials' %u, %u us each (x10); "
+                 "the others' %u, %u us each (x10)\n", d[0][0], d[0][0] ? d[0][1] * 10 / d[0][0] : 0, d[1][0],
+                 d[1][0] ? d[1][1] * 10 / d[1][0] : 0);
+        }
+        { /* 2026-12-18 (lkop2, 0.4.42; pipes.c kh1_pipes_lk_ops / _ans / _pal): lkraw's other lookups by op (us x8:
+           * the sample is 1 in 8), by answer and by the palette's way */
+            extern u32 kh1_pipes_lk_ops[16][5], kh1_pipes_lk_ans[7][2], kh1_pipes_lk_pal[7][2];
+            static u32 o0[16][5], a0[7][2], p0[7][2];
+            static const char *const an[7] = { "last texture", "hinted", "other stamp", "version", "hashed", "decode",
+                                               "none" };
+            static const char *const pn[7] = { "map DIRECT's", "srcop", "clutpeek", "read same", "read got", "none",
+                                               "not looked" };
+            char line[1400];
+            int len = snprintf(line, sizeof line, "kh1-vita: other lookups by op (lkraw x8: op lookups ms, of them "
+                               "palette got lookups ms):"), i;
+            for (i = 0; i < 16 && kh1_pipes_lk_ops[i][0] && len < (int)sizeof line - 80; i++) {
+                u32 n = kh1_pipes_lk_ops[i][1] - o0[i][1], u = kh1_pipes_lk_ops[i][2] - o0[i][2],
+                    n4 = kh1_pipes_lk_ops[i][3] - o0[i][3], u4 = kh1_pipes_lk_ops[i][4] - o0[i][4];
+                if (n) len += snprintf(line + len, sizeof line - len, " %08x %u %u, %u %u;", kh1_pipes_lk_ops[i][0], n * 8,
+                                       u * 8 / 1000, n4 * 8, u4 * 8 / 1000);
+            }
+            memcpy(o0, kh1_pipes_lk_ops, sizeof o0);
+            vlog("%s\n", line);
+            len = snprintf(line, sizeof line, "kh1-vita: other lookups by answer (lkraw x8: lookups ms):");
+            for (i = 0; i < 7; i++)
+                len += snprintf(line + len, sizeof line - len, " %s %u %u;", an[i], (kh1_pipes_lk_ans[i][0] - a0[i][0]) * 8,
+                                (kh1_pipes_lk_ans[i][1] - a0[i][1]) * 8 / 1000);
+            len += snprintf(line + len, sizeof line - len, " by palette:");
+            for (i = 0; i < 7; i++)
+                len += snprintf(line + len, sizeof line - len, " %s %u %u;", pn[i], (kh1_pipes_lk_pal[i][0] - p0[i][0]) * 8,
+                                (kh1_pipes_lk_pal[i][1] - p0[i][1]) * 8 / 1000);
+            memcpy(a0, kh1_pipes_lk_ans, sizeof a0);
+            memcpy(p0, kh1_pipes_lk_pal, sizeof p0);
+            vlog("%s\n", line);
+        }
+        { /* 2026-12-18 (nmlparts, 0.4.41; pipes.c kh1_pipes_nml_*): the map materials' lookups by answer and part */
+            extern u32 kh1_pipes_nml_n[8], kh1_pipes_nml_us[6], kh1_pipes_nml_gus[8];
+            static u32 c0[8], u0[6], g0[8];
+            u32 c[8], u[6], g[8], i;
+            for (i = 0; i < 8; i++) c[i] = kh1_pipes_nml_n[i] - c0[i];
+            for (i = 0; i < 8; i++) g[i] = (kh1_pipes_nml_gus[i] - g0[i]) / 1000;
+            memcpy(g0, kh1_pipes_nml_gus, sizeof g0);
+            for (i = 0; i < 6; i++) u[i] = (kh1_pipes_nml_us[i] - u0[i]) / 1000;
+            memcpy(c0, kh1_pipes_nml_n, sizeof c0);
+            memcpy(u0, kh1_pipes_nml_us, sizeof u0);
+            vlog("kh1-vita: map lookups' parts: %u lookups (the last texture %u, hinted stamp hit %u, other stamp hit "
+                 "%u, version %u, other hashed %u, decode %u, none %u); ms the stamp %u, the get %u, the slot's scan %u, "
+                 "the flush %u, the texture op %u, the palette %u; the get's ms by answer: hinted %u, other stamp %u, "
+                 "version %u, hashed %u, decode %u, none %u\n", c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
+                 u[0], u[1], u[2], u[3], u[4], u[5], g[2], g[3], g[4], g[5], g[6], g[7]);
+        }
         { /* 0.0.46: the cache's get by the path that answered (texcache.c kh1_texcache_us) */
             static u32 tp0[KH1_TEXCACHE_PATHS], dc0, dt0;
             const KH1TexCache *tc = kh1_pipes_texcache_if();

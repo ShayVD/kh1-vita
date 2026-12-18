@@ -1017,7 +1017,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   "$W/vertex_test" > "$W/vertex.log" || { cat "$W/vertex.log"; exit 1; }
   tail -n 1 "$W/vertex.log"
   # the native renderer's fold and triangle list against the GS path's vertex and P18's cull (docs/native-renderer.md)
-  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natdraw_test" \
+  gcc -m32 -malign-double -msse2 -mfpmath=sse -ffp-contract=off -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natdraw_test" \
       "$ROOT/tests/host/natdraw_test.c" "$ROOT/host/port/natdraw.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/depth.c"
   "$W/natdraw_test" > "$W/natdraw.log" || { cat "$W/natdraw.log"; exit 1; }
   tail -n 1 "$W/natdraw.log"

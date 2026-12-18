@@ -64,6 +64,10 @@
  *                             else 0
  *       reccore=N             2026-11-09: the recording thread's core, 3 (the default: the fourth core, which the sound
  *                             and the log's threads share at higher priorities; any core when it is refused) or 0-2
+ *       recprio=N             2026-12-18: added to the recording thread's priority (0x10000100, the game threads'):
+ *                             negative is above.  With no line: -5 (above the sound's tick and mix) when the sound is
+ *                             off the recording's core, else 0; 0 is the off switch.  On a core that refused it (any
+ *                             core) the recording keeps 0 (docs/native-rb.md "The recording thread's priority")
  *       gsstrip=N           session 151: 1 (the default, with recq=1) hands the VU1 programs' strips to the recorder
  *                             whole (host/null/gsregs.c's kh1_gs_strip_hook): one op a strip, each vertex turned
  *                             into the GPU's form once; 0 one op a triangle, as before
@@ -102,6 +106,8 @@
  *                             to 0.8.x pinned them to core 1, the GS worker's: sndcore=1 is that off switch).
  *                             #218: 12 (or 1-2) puts them on cores 1-2, never the game thread's core 0; -2 follows
  *                             the load, core 1 while the GS worker leaves room, core 2 otherwise (docs/sndcore-default.md)
+ *                             2026-12-18: with the recording thread on core 3 and no sndcore= line, 12 (the sound off
+ *                             the recording's core; 0.4.43's horizon, docs/sndcore-default.md); sndcore=3 the off switch
  *       iopcbab=1             2026-11-09: iopcb 1 and 0 by turns, a watchdog window each (an A/B in one run)
  *       sndneonab=1           2026-11-09: sndneon= and 0 by turns, each for one watchdog window (an A/B in one run;
  *                             the sound line says which one the window had)
@@ -279,6 +285,12 @@ static int use_recq = 1; /* session 146: config.txt's recq= */
  * and the log's priorities), the GPU frame's thread on the third core left the submits; 0 the recording and the
  * submits on the third core in series, as before */
 static int use_recthread = -1, rec_core = 3;
+/* 2026-12-18 (docs/native-rb.md "The recording thread's priority"): config.txt had a recprio= line.  With none, the
+ * recording thread on core 3 and no sndcore= line, the sound's tick and mix go to cores 1-2 (sndcore=12) and the
+ * recording runs above them (recprio=-5): 0.4.43's horizon held 30 pictures/s with the GS worker never waiting for
+ * the recording and the sound clean; recprio=-5 with the sound left on core 3 starved it (7,714 short buffers), so an
+ * explicit sndcore= on the recording's core keeps recprio 0 */
+static int rec_prio_set;
 /* 0.4.13 (docs/native-plan.md "Item B on 0.4.12"): recthread=-1, the default, is 1 on core 3 when the fourth core takes a
  * thread (CapUnlocker; 8:19 21 -> 25 pictures a second, the horizon ~24 -> ~26 against reccore=1) and 0 when it refuses
  * one (the recording on core 1 beside the GS worker lost on the horizon); recthread=0 / 1 as before */
@@ -4095,6 +4107,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "recq") == 0) use_recq = atoi(v);
     else if (strcmp(line, "recthread") == 0) use_recthread = atoi(v);
     else if (strcmp(line, "reccore") == 0) rec_core = atoi(v);
+    else if (strcmp(line, "recprio") == 0) { extern int kh1_recq_prio; kh1_recq_prio = atoi(v), rec_prio_set = 1; } /* 2026-12-18 (gsqueue.c) */
     else if (strcmp(line, "sndcore") == 0) /* #218: "1-2" is 12, cores 1-2 (atoi would read core 1) */
         kh1_vita_snd_core = strcmp(v, "1-2") == 0 ? 12 : atoi(v), snd_core_set = 1;
     else if (strcmp(line, "sndneonab") == 0) snd_neon_ab = atoi(v);
@@ -4536,6 +4549,15 @@ int main(int argc, char **argv) {
                     vlog("kh1-vita: recthread=-1 (default): the fourth core %s, recthread=%d\n",
                          use_recthread ? "takes a thread" : "refused a thread", use_recthread);
                 }
+                if (kh1_pipes_snap && use_recq && use_recthread) { /* 2026-12-18: the sound off the recording's core */
+                    extern int kh1_recq_prio;
+                    int was = kh1_vita_snd_core;
+                    if (!snd_core_set && rec_core == 3 && kh1_vita_snd_core == 3) kh1_vita_snd_core = 12;
+                    if (!rec_prio_set) kh1_recq_prio = kh1_vita_snd_core == rec_core ? 0 : -5;
+                    vlog("kh1-vita: recprio%s=%d, the sound's tick and mix %s (sndcore=%d%s)\n", rec_prio_set ? "" : " (default)",
+                         kh1_recq_prio, kh1_vita_snd_core == rec_core ? "on the recording's core" : "off the recording's core",
+                         kh1_vita_snd_core, was != kh1_vita_snd_core ? ", moved off core 3 by default" : "");
+                }
                 if (kh1_pipes_snap && use_recq) {
                     static const u32 rmasks[4] = { SCE_KERNEL_CPU_MASK_USER_0, SCE_KERNEL_CPU_MASK_USER_1,
                                                    SCE_KERNEL_CPU_MASK_USER_2, SCE_KERNEL_CPU_MASK_SYSTEM };
@@ -4551,9 +4573,12 @@ int main(int argc, char **argv) {
                 if (kh1_recq_on && !kh1_recq_thread)
                     vlog("kh1-vita: recthread=%d: the recording and the frame's submit in series on the third core%s\n",
                          use_recthread, use_recthread ? " (no recording thread could be made)" : "");
-                else if (kh1_recq_on)
-                    vlog("kh1-vita: recthread=1: the recording on its own thread (%s%d), the frame's submit on the third "
-                         "core\n", kh1_recq_mask ? "reccore=" : "any core, refused by core ", rec_core);
+                else if (kh1_recq_on) {
+                    extern int kh1_recq_prio;
+                    vlog("kh1-vita: recthread=1: the recording on its own thread (%s%d, recprio=%d: priority 0x%08x), the "
+                         "frame's submit on the third core\n", kh1_recq_mask ? "reccore=" : "any core, refused by core ", rec_core,
+                         kh1_recq_prio, 0x10000100 + kh1_recq_prio);
+                }
             }
             if (r == 0 && kh1_vita_dmaasync) { /* 0.0.19: the DMA sends' walks (VIF1, VU1) on a walker thread */
                 static const u32 masks[4] = { SCE_KERNEL_CPU_MASK_USER_0, SCE_KERNEL_CPU_MASK_USER_1,
