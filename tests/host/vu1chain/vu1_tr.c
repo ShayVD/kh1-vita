@@ -8,6 +8,7 @@ static const u32 fk_w[5][2] = {
     { 0x11110018u, 0x8000033Cu }, { 0x11110011u, 0x8000033Cu }, { 0x11110010u, 0x8000033Cu },
     { 0x11110000u, 0x8000033Cu }, { 0x11110004u, 0x8000033Cu },
 };
+/* tr_step's hashes of fk_w, with no 16-word prefix for a one-pair program. */
 static const TrProg tr_progs[] = {
     { 0, 0xce873c7503eec061ull, 0x01ad7ea81cfe48dcull, 1, fk_run, 18, 0 },
     { 0, 0xce66b67503d17920ull, 0xc2c788d87ef9f949ull, 1, fk_run, 11, 0 },

@@ -1449,12 +1449,16 @@ static int ot_kick_draws(const u32 *d, u32 n) {
     }
     return i == n;
 }
+/* The vertex arena's epoch only invalidates cached recorder indices. It
+ * can pass waiting texture uploads like the draw ops it accompanies. */
+void kh1_natvb_epoch_gs(const u32 *a, const u32 *d, u32 nqw) __attribute__((weak));
 static void ot_guard(KH1GsqFn fn, const u32 *args, const u32 *data, u32 nqw) {
     u32 i;
     (void)args;
     if (fn == w_bdraw || fn == w_objtex || fn == w_send || fn == w_path1 || fn == w_native_dir || fn == w_p13 || fn == w_rbpart ||
         fn == w_rbbd || fn == w_rbpw || fn == w_path1n || fn == w_native_ref || fn == w_native || fn == w_xshift || fn == w_xstretch ||
         fn == w_smn ||
+        fn == kh1_natvb_epoch_gs ||
         (fn == w_kick && ot_kick_draws(data, nqw)) || (fn == w_nmap && nmo_draws(data, nqw)))
         return;
     for (i = 0; i < 7 && ot_end[i].fn && ot_end[i].fn != fn; i++)
@@ -4561,7 +4565,7 @@ static int bs_send(int kind, u32 tadr, KH1DmaWhere where) {
 int kh1_dma_bowe = 3;
 u32 kh1_dma_bo_n[8]; /* headers owed, programs owed, P10 packets put, pays, of them programs replayed, programs run (not
                       * learnt / not owable), learnt indices, indices that changed program */
-void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl);
+void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl, const u32 *lights);
 void kh1_vu1_b_paid(void);
 int kh1_vu1_obj_prog(void);
 void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl);
@@ -4575,11 +4579,11 @@ static u32 bo_q(const u32 *c) { return (c[0] & 0xFF) | (c[1] & 0xFF) << 8 | (c[2
 static u32 bo_hdr, bo_prog, bo_num[32];
 int kh1_natobj_takes(u32 num) __attribute__((weak));
 /* 1 when a program chain whose first run left the VU at program pn is owed from then on (bowe's learning): P18 / P11 /
- * P15 / P10 with bowe 1-3; P13 with bowe=3 when natobj draws its parts (p13) */
-int kh1_dma_bo_learns(int bowe, int pn, int p13) {
+ * P15 / P10 with bowe 1-3; P12 / P13 with bowe=3 when natobj draws their parts. */
+int kh1_dma_bo_learns(int bowe, int pn, int native_part) {
     if (!bowe) return 0;
     if (pn == 18 || pn == 11 || pn == 15 || pn == 10) return 1;
-    return pn == 13 && bowe >= 3 && p13;
+    return (pn == 12 || pn == 13) && bowe >= 3 && native_part;
 }
 /* the key an owed program's parts are drawn with, from the header chain's words h (D_00272CF0, as func_0015f798 wrote
  * them) and the program chain's b_prog index ix: the colour from the colour qword x20..x2C (h + 0xA4), or from the light
@@ -4660,8 +4664,9 @@ static int bo_send(u32 tadr, KH1DmaWhere where) {
         bo_prog = tadr;
         {
             u32 rgba, f, fl;
-            kh1_dma_bo_key((const u32 *)(unsigned long)b_hdr, i, num, bo_fl1[i], &rgba, &f, &fl);
-            kh1_vu1_b_owe(num, rgba, f, fl);
+            const u32 *h = (const u32 *)(unsigned long)b_hdr;
+            kh1_dma_bo_key(h, i, num, bo_fl1[i], &rgba, &f, &fl);
+            kh1_vu1_b_owe(num, rgba, f, fl, num == 12 ? h + 0xB4 / 4 : 0);
         }
         kh1_dma_bo_n[1]++;
         if (kh1_dma_after_send) kh1_dma_after_send(tadr);
@@ -4676,7 +4681,8 @@ static int bo_send(u32 tadr, KH1DmaWhere where) {
     kh1_dma_bo_n[5]++;
     if (bo_num[i] != 0xFF) {
         int pn = kh1_vu1_obj_prog();
-        if (kh1_dma_bo_learns(kh1_dma_bowe, pn, pn == 13 && kh1_natobj_takes && kh1_natobj_takes(13))) {
+        int native_part = (pn == 13 || (pn == 12 && i == 1)) && kh1_natobj_takes && kh1_natobj_takes((u32)pn);
+        if (kh1_dma_bo_learns(kh1_dma_bowe, pn, native_part)) {
             u32 r, f, fl;
             kh1_vu1_obj_key((u32)pn, &r, &f, &fl);
             bo_fl1[i] = fl >> 1 & 1;

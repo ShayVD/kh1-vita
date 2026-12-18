@@ -618,7 +618,8 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   "$W/satask_test" > "$W/satask.log" || { cat "$W/satask.log"; exit 1; }
   tail -n 1 "$W/satask.log"
   # session 141: VIF1's data path in blocks (host/port/vu1.c) against the word-at-a-time reader it replaced
-  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/vu1feed_test" "$ROOT/tests/host/vu1feed_test.c" -lm
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/vu1feed_test" "$ROOT/tests/host/vu1feed_test.c" \
+      "$ROOT/host/port/natdraw.c" "$ROOT/host/port/depth.c" -lm
   "$W/vu1feed_test" > "$W/vu1feed.log" || { cat "$W/vu1feed.log"; exit 1; }
   tail -n 1 "$W/vu1feed.log"
   # 2026-11-01: natchain's chain reader (host/port/vu1.c nc_*, vu1_draw.h) against VU memory, natchain 0-3
@@ -716,7 +717,8 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
     done
     # 2026-11-01: the VIF1 data path's NEON unpacks (from the walk's own words, renderer B's and A's formats) too
     arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
-        -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/vu1feed_arm" "$ROOT/tests/host/vu1feed_test.c" -lm
+        -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/vu1feed_arm" "$ROOT/tests/host/vu1feed_test.c" \
+        "$ROOT/host/port/natdraw.c" "$ROOT/host/port/depth.c" -lm
     qemu-arm "$W/vu1feed_arm" > "$W/vu1feed_arm.log" || { cat "$W/vu1feed_arm.log"; exit 1; }
     tail -n 1 "$W/vu1feed_arm.log"
     # 2026-11-01: and natchain's reader with P0's NEON colours

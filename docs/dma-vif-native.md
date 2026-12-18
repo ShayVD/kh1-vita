@@ -1618,3 +1618,65 @@ put off, which are already memo'd.
   0.4.29 bisects it: `vmstep=1` keeps step 2's writers paying as before (with vifmodel=0); the log line
   `vifmodel vmstep=N` gives the time paying the log and the calls from another thread than the first (the host's
   routes: 0).
+
+## P12 lit rigid parts and chain 1 (#404)
+
+`natobj12=1` (default, host `KH1_HOST_NATOBJ12`) draws P12's rigid parts with the existing natvb12 shader. The
+mesh caches the original normals and per-strip counts. The draw supplies the header's light colours and ambient,
+and the bone buffer's current matrices and light rows. The shader takes fog from the vertices so the colour
+uniform's alpha row stays available for P12 lighting. Each strip still contributes its original counts to the GS
+model. The recorder can draw a group's contiguous indices together.
+
+With `bowe=3`, renderer B learns chain 1 as P12 once it sees a real setup at PC 7 and the native P12 path is active.
+The deferred setup snapshots all 16 lighting words. The hand-over preserves each loaded slot's matrix and light
+rows. A declined mesh goes through the existing payment and VIF1 fallback. `natobj12=0` keeps P12's program
+executions and mesh sends on the reference path.
+
+**Host A/B.** PT-BR disc, `runtime/di_start.sav`, `tests/host/pads/di_jump.txt`, 7,000 frames, `bowe=3`,
+`KH1_HOST_GSQ_CHECK=1`, `NATOBJ=2`, `NATVB13=2`, `VITALIKE=1`, `NATIVE=1`, `VU1=1`, `VU1TR=1`,
+`NATP0NEAR=0`, `TRACE=2`, `QUIET=1`, `GSQ=1` and `CLOCK=1` (host keys prefixed with `KH1_HOST_`).
+Both modes ran from one x86 executable linked with the #409 baseline objects and the five rebuilt port objects.
+The original executable reported 49 program runs and 44 VU-entry refusals on this route.
+
+| Metric | `natobj12=0` | `natobj12=1` |
+| --- | ---: | ---: |
+| Renderer B program executions | 49 | 6 |
+| Learned program chains | 5 | 6 |
+| VU-entry refusals | 44 | 0 |
+| P12 parts drawn by natobj | 0 | 44 |
+| P12 mesh packets bypassed by natobj | 0 | 396 |
+
+All 7,000 frame-indexed GS digests match for state, memory and registers. The recorder command counts differ on
+four frames. The first comparison exposed an unrelated object-texture synchronization at a natvb arena epoch:
+the reference cache flushed two queued uploads and one CLUT load at frame 4,888. The epoch callback copies recorder
+invalidation counters and has no GS memory dependency, so both modes now let pending uploads stay queued across it.
+That change reduces the upload counters against the original executable while leaving GS memory and registers equal.
+
+**Vita.** Test build `0.4.32` was packaged and checked for ZIP integrity and disc bytes. Compare the same lit scene
+using the same VPK, with `renderer=native`, `bowe=3` and `natobj12=0` or `1`. The watchdog logs native P12 counts
+on the `[O4] natobj12=` line and the renderer B setup counts on the `bowe=` line.
+
+**Vita results (0.4.32, `bowe=3`, `natobj12=0` and `1`).** None of the four console runs reaches P12. In every
+window, `VU not at the program's entry` is 0 and `never owed` is 0. Renderer B runs at most 2 programs a window, all
+of them learning runs. With `natobj12=0`, a chain 1 run at P12 would be marked `never owed` and run every time, so
+its absence shows that these scenes have no P12 parts. The `natobj12=` line stays at 0 parts in both modes. The
+horizon reference (`natobj12=0`) measured a median of 28.4 fps over 31 windows. That scene says nothing about P12. On
+the current host route P12 is also rare: 44 parts in 7,000 frames, against 1,353 in the run #343 cites.
+
+**Where P12 runs on the host route.** `KH1_HOST_P12LOG=1` prints each frame whose native P12 count or renderer B
+program runs changed, with the player's position. On `di_jump` all 44 P12 parts fall in frames 4,888, 4,890, 4,892
+and 4,894, with 11 parts in each. These are the room change through entrance 7 from the Dive's first room to
+Destiny Islands room 5, logged at frames 4,891 and 4,893. With `natobj12=0` the same four frames run the 44
+programs, so 44 of the reference's 49 runs fall there. The remaining 5 runs are learning runs at frames 3,134-3,168
+and 4,960. No gameplay frame on this route draws P12. Most of the 1,357 runs that #343 cites were removed by later
+renderer B work before #404. On the Vita, `distart=1` (with `ux0:data/kh1/di_start.sav`) plays the same route.
+Because P12 appears there only for four vblanks of the transition, a screenshot comparison cannot check it by hand.
+
+**Vita `distart=1` run (0.4.32, `natobj12=1`).** The console played the same `di_jump` route. The room change
+through entrance 7 was logged at frames 4,932 and 4,934, and the pad script ended at 4,934. The log covers the run up
+to frame 16,500 and records no crash. Every window logged `natobj12=1: 0` lit rigid parts, 0 programs run in the
+transition's windows, 0 `never owed` chains and 0 VU-entry refusals. On the host, the 44 P12 parts appear on the
+frames where `host/null/room.c` restores the door's save image, with the player back at the origin. The Vita's jump
+(`host/vita/pad.c`) does not draw those frames. So P12 belongs to the host's warp, not to a scene the console reaches
+on this route. A picture comparison on the Vita therefore has nothing to compare there. The issue's picture check
+needs a scene, not yet found, that draws P12 during play.

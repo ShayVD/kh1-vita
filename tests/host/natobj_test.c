@@ -633,6 +633,81 @@ static void model_file(const char *path) {
     free(d);
 }
 
+static void p12_draw(const u32 *q, u32 nqw) {
+    CHECK(nqw == 18 && q[1] == 2 && q[0] == (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG), "P12 GS hand-over");
+}
+
+static void p12_check(void) {
+    static const u32 lights[4][4] = {
+        { 0x3F800000, 0x40000000, 0, 0 },
+        { 0, 0, 0x40400000, 0 },
+        { 0, 0x40800000, 0, 0 },
+        { 0x40A00000, 0, 0, 0x41000000 },
+    };
+    u32 rec[31][4] = { { 0 } }, live[4][4], cb[4][4], raw[28], packed[18][4];
+    KH1NatObjPacket pkt = { 0 };
+    KH1NatObjPart pt = { 0 };
+    KH1NatObjPlan plan = { 0 };
+    KH1NatObjMesh mesh = { 0 };
+    KH1GpuVertLit verts[6];
+    u16 strip_storage[KH1_NATOBJ_GROUPS + 1 + 4];
+    KH1NatObjLitStrips *strips = (KH1NatObjLitStrips *)(void *)strip_storage;
+    u16 indices[18], nmat;
+    s16 bone;
+    NoMesh m = { 0 };
+    u32 i, n;
+    const u32 *slots[3] = { raw, 0, 0 };
+
+    rec[8][0] = 1;
+    rec[8][1] = 11 * 16;
+    rec[8][2] = 3;
+    rec[9][0] = 3;
+    rec[9][1] = 1u << 14; /* PRE */
+    for (i = 0; i < 3; i++) {
+        rec[10 + i * 3][i] = 0x3F800000;
+        rec[11 + i * 3][3] = 0x3F800000;
+    }
+    memcpy(rec[19], rec[8], 11 * sizeof rec[0]);
+    rec[30][0] = NO_END;
+    pkt.rec = rec[0]; pkt.nq = 31;
+    pt.pk = &pkt; pt.n = pt.cap = 1; pt.op1 = 2;
+    plan.bone = &bone; plan.nmat = &nmat; plan.cap = 1;
+    mesh.v = (KH1GpuVert *)(void *)verts; mesh.vcap = 6;
+    mesh.ix = indices; mesh.icap = 18;
+    mesh.form = 2; mesh.lin = KH1_NAT_LIN; mesh.lit_strips = strips;
+    CHECK(kh1_natobj_plan(&pt, &plan) == KH1_NATOBJ_PLAN_OK, "P12 rigid matrix plan");
+    CHECK(kh1_natobj_mesh(&pt, &plan, 0, 0, &mesh) == KH1_NATOBJ_MESH_OK, "P12 rigid mesh");
+    CHECK(mesh.ni == 6 && mesh.nb == 1 && verts[0].pad[0] == (1 | KH1_NAT_LIN) &&
+          verts[0].nx == 1.0f && verts[1].ny == 1.0f && verts[2].nz == 1.0f, "P12 mesh normals and matrix index");
+
+    kh1_natobj = 2;
+    kh1_natobj_p12 = 0;
+    CHECK(!kh1_natobj_takes(12), "P12 switch disables native path");
+    kh1_natobj_p12 = 1;
+    kh1_vu1_draw = p12_draw;
+    kh1_vu1_tr = 1;
+    memcpy(live, lights, sizeof live);
+    kh1_vu1_b_owe(12, 0, 17, 2, live[0]);
+    memset(live, 0, sizeof live);
+    CHECK(kh1_vu1_obj_prog() == 12 && kh1_vu1_obj_light_colours(cb), "P12 owed program and colours");
+    CHECK(cb[0][0] == lights[0][0] && cb[0][3] == lights[3][0] && cb[3][3] == lights[3][3],
+          "P12 transposes the captured header's colours and ambient");
+
+    for (i = 0; i < 28; i++) raw[i] = i + 1;
+    m.lit = 1; m.fm = 3; m.g_b0[1] = 1; m.lit_strips = strips;
+    n = no_grp_build(packed, &m, 0, cb, 17, 2, (u32)(unsigned long)raw, 0, 128);
+    CHECK(n == 18 && packed[0][1] == 2 && packed[0][0] == (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG) && packed[0][2] == 3 &&
+          packed[2][2] == 3 && packed[3][2] == 3 && packed[4][2] == 3 && packed[5][2] == 3 &&
+          packed[5][1] - packed[3][1] == 3 * sizeof(u16) &&
+          !packed[9][0] && !packed[9][1] && packed[9][3] == lights[3][3] &&
+          !memcmp(packed[10], raw, 64) && packed[14][1] == raw[20] && packed[16][2] == raw[26],
+          "P12 payload includes the bone matrix and transposed light rows");
+    CHECK(kh1_vu1_obj_draw(12, packed, n, 2, 1, slots, 0x17000000u), "P12 owed draw takes the native payload");
+    memset(vf[5], 0, 112);
+    kh1_vu1_b_paid();
+    CHECK(!memcmp(vf[5], raw, 112) && tpc == 7, "P12 restores the matrix and light rows for the next chain");
+}
+
 int main(int argc, char **argv) {
     int a;
     u32 b, k;
@@ -647,6 +722,7 @@ int main(int argc, char **argv) {
             }
     }
     for (a = 1; a < argc; a++) model_file(argv[a]);
+    p12_check();
     printf("natobj_test: %d files, %llu chunks, %llu parts (%llu skinned, %llu xyz-only), %llu packets; records op0 %llu op1 "
            "%llu op2 %llu, %llu vertices\n", argc - 1, (unsigned long long)nchunk, (unsigned long long)nparts,
            (unsigned long long)nskin, (unsigned long long)nxyz, (unsigned long long)npk, (unsigned long long)nop0,
