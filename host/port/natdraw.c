@@ -602,7 +602,7 @@ static void vb_epoch_rec(const u32 *a, const u32 *d, u32 nqw) { /* (the recordin
     (void)a;
     if (nqw >= KH1_NATVB_PAGES / 4) memcpy(kh1_natvb_page_epoch_rec, d + (nqw - KH1_NATVB_PAGES / 4) * 4, sizeof kh1_natvb_page_epoch_rec);
 }
-static void vb_epoch_gs(const u32 *a, const u32 *d, u32 nqw) { /* (the GS queue's consumer: the recording queue's producer) */
+void kh1_natvb_epoch_gs(const u32 *a, const u32 *d, u32 nqw) { /* (the GS queue's consumer: the recording queue's producer) */
     if (kh1_recq_put) kh1_recq_put(vb_epoch_rec, a, 0, d, nqw);
     else vb_epoch_rec(a, d, nqw);
 }
@@ -613,8 +613,8 @@ void kh1_natvb_epoch_hand(void) {
     for (i = 0; i < KH1_NATVB_PAGES && sent[i] == kh1_natvb_page_epoch[i]; i++) ;
     if (i == KH1_NATVB_PAGES) return;
     for (i = 0; i < KH1_NATVB_PAGES; i++) sent[i] = kh1_natvb_page_epoch[i];
-    if (kh1_gsq_put_bytes) kh1_gsq_put_bytes(vb_epoch_gs, 0, 0, sent, sizeof sent); /* (never joined: always its data) */
-    else vb_epoch_gs(0, sent, KH1_NATVB_PAGES / 4);
+    if (kh1_gsq_put_bytes) kh1_gsq_put_bytes(kh1_natvb_epoch_gs, 0, 0, sent, sizeof sent); /* (never joined: always its data) */
+    else kh1_natvb_epoch_gs(0, sent, KH1_NATVB_PAGES / 4);
 }
 static void vb_pages_freed(u32 off, u32 len) {
     u32 p, q, sz = kh1_natvb_bytes / KH1_NATVB_PAGES;
@@ -1530,13 +1530,9 @@ const s16 *kh1_natvb12_msrc(const KH1NatVb *e, u32 *nmat) {
     return e->msrc;
 }
 
-u32 kh1_natvb12_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, const u32 (*col)[4], u32 (*ob)[4],
-                        s32 *last) {
-    u32 i, k, rq = e->nrec * 2, seq = ++kh1_natvb_seq, (*mo)[4], cb[4][4];
-    if (!seq) seq = ++kh1_natvb_seq;
-    memcpy(ob[2], e->stub, rq * 16);
-    for (i = 0; i < e->nrec; i++) ob[3 + i * 2][3] = seq;
-    /* the colours and ambient, transposed: c = C x (n', 1); row 3 gives max(A.w, 0) (P12's n'.w) */
+/* P12 uniforms use transposed colours and light rows. */
+void kh1_natvb12_colours(u32 (*cb)[4], const u32 (*col)[4]) {
+    u32 k;
     for (k = 0; k < 3; k++) {
         cb[k][0] = col[0][k];
         cb[k][1] = col[1][k];
@@ -1545,19 +1541,33 @@ u32 kh1_natvb12_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg,
     }
     cb[3][0] = cb[3][1] = cb[3][2] = 0;
     cb[3][3] = nf(col[3][3]) > 0.0f ? col[3][3] : 0;
+}
+
+void kh1_natvb12_matrix(u32 (*dst)[4], const u32 *src) {
+    u32 k;
+    memcpy(dst, src, 64);
+    for (k = 0; k < 3; k++) {
+        dst[4 + k][0] = src[16 + k];
+        dst[4 + k][1] = src[20 + k];
+        dst[4 + k][2] = src[24 + k];
+        dst[4 + k][3] = 0;
+    }
+    dst[7][0] = dst[7][1] = dst[7][2] = dst[7][3] = 0;
+}
+
+u32 kh1_natvb12_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, const u32 (*col)[4], u32 (*ob)[4],
+                        s32 *last) {
+    u32 i, rq = e->nrec * 2, seq = ++kh1_natvb_seq, (*mo)[4], cb[4][4];
+    if (!seq) seq = ++kh1_natvb_seq;
+    memcpy(ob[2], e->stub, rq * 16);
+    for (i = 0; i < e->nrec; i++) ob[3 + i * 2][3] = seq;
     mo = ob + 2 + rq;
-    memcpy(mo, cb, 64); /* (the run's colour block first: its vertices' pad[1]) */
+    kh1_natvb12_colours(cb, col);
+    memcpy(mo, cb, 64);
     mo += 4;
     for (i = 0; i < e->nmat; i++, mo += 8) {
-        const u32 *m = e->msrc[i] >= 0 ? src + e->msrc[i] * 4 : mats_reg[-1 - e->msrc[i]]; /* 7 qwords: matrix, lights */
-        memcpy(mo, m, 64);
-        for (k = 0; k < 3; k++) {
-            mo[4 + k][0] = m[16 + k];
-            mo[4 + k][1] = m[20 + k];
-            mo[4 + k][2] = m[24 + k];
-            mo[4 + k][3] = 0;
-        }
-        mo[7][0] = mo[7][1] = mo[7][2] = mo[7][3] = 0;
+        const u32 *m = e->msrc[i] >= 0 ? src + e->msrc[i] * 4 : mats_reg[-1 - e->msrc[i]];
+        kh1_natvb12_matrix(mo, m);
     }
     ob[0][0] = KH1_NAT_MAGIC | KH1_NAT_LIT_PROG;
     ob[0][1] = e->nrec;

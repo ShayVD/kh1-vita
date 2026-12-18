@@ -251,7 +251,14 @@ int kh1_natobj_plan(const KH1NatObjPart *pt, KH1NatObjPlan *o) {
 static u32 nm_pay[4096][4]; /* (vu1_draw.h ND_QW: 2026-11-17, P10's 1-qword vertices take 2 here, so past 1,024) */
 extern u32 kh1_nat_mats; /* (natdraw.c: the matrices a native draw reads) */
 int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, u32 f, KH1NatObjMesh *m) {
+    int lit = m->form == 2, grouped = lit || kh1_natobj_pack;
+    u32 strip = 0;
     u32 i, j, r, at = 0, g = 0, cap = kh1_nat_mats > 2 ? kh1_nat_mats - 2 : 1;
+    if (lit) {
+        if (!m->lit_strips || pt->op1 > KH1_NATOBJ_LIT_STRIPS) return KH1_NATOBJ_MESH_ROOM;
+        cap = (kh1_nat_mats - 1) / 2;
+        m->lit_strips->group[0] = 0;
+    }
     s16 loc[1024];
     static u16 stamp[1024], gen;
     m->nv = m->ni = m->nb = 0;
@@ -259,7 +266,7 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
     m->ng = 1;
     m->g_b0[0] = m->g_v0[0] = m->g_i0[0] = 0;
     for (i = 0; i < 1024; i++) loc[i] = -1;
-    if (!kh1_natobj_pack)
+    if (!grouped)
         for (i = 0; i < pl->n; i++) { /* the part's bones in order of first appearance */
             u32 b = (u32)pl->bone[i] & 1023;
             if (loc[b] >= 0) continue;
@@ -272,7 +279,7 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
         gen = 1;
     }
     for (i = 0; i < pt->n; i++) {
-        const u32 *d;
+        const u32 *d, *rec = pt->pk[i].rec;
         u32 nrec, nmat;
         if (!(pt->g & 2 ? kh1_vu1_p10_build : kh1_vu1_p18_build)(pt->pk[i].rec, pt->pk[i].nq, nm_pay))
             return KH1_NATOBJ_MESH_BUILD;
@@ -281,9 +288,15 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
         if (nmat != pl->nmat[i]) return KH1_NATOBJ_MESH_BUILD;
         d = nm_pay[2];
         for (r = 0; r < nrec; r++) {
-            u32 n = d[2], par = d[3], bad = 0, v0 = m->nv;
+            u32 n = d[2], par = d[3], bad = 0, v0 = m->nv, i0 = m->ni;
             const u32 *w = d + 4;
-            if (kh1_natobj_pack) { /* (the record's bones into the group, or a new group when they do not fit) */
+            if (lit) {
+                if (strip == pt->op1) return KH1_NATOBJ_MESH_BUILD;
+                /* The rigid parser above reads the same record order as P12. */
+                while (!(rec[0] & 0xFFFF)) rec += 8 * 4;
+                rec += 2 * 4;
+            }
+            if (grouped) { /* (the record's bones into the group, or a new group when they do not fit) */
                 u32 nw = 0, k2;
                 static u16 rs[1024], rgen;
                 if (!++rgen) {
@@ -303,6 +316,7 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
                     m->g_b0[g] = m->nb;
                     m->g_v0[g] = m->nv;
                     m->g_i0[g] = m->ni;
+                    if (lit) m->lit_strips->group[g] = (u16)strip;
                     m->ng = g + 1;
                     if (!++gen) {
                         memset(stamp, 0, sizeof stamp);
@@ -336,9 +350,10 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
                 if (mi < nmat) t.pad[0] = (u8)loc[(u32)pl->bone[at + mi] & 1023];
                 if (!m->form && kh1_natobj_pack && mi < nmat) t.pad[0] = (u8)(m->g_b0[g] + t.pad[0]); /* (its place in bone[]) */
                 if (m->form) { /* (natvb12's put_lit: 1 + 2 i, the colour block 0, the normal 0; natobjpack 1 + i) */
-                    if (mi < nmat) t.pad[0] = (u8)(kh1_natobj_pack ? 1 + t.pad[0] : 1 + 2 * t.pad[0]);
+                    if (mi < nmat) t.pad[0] = (u8)(1 + (lit || !grouped ? 2 : 1) * t.pad[0]);
                     t.pad[1] = 0;
                     t.nx = t.ny = t.nz = 0.0f;
+                    if (lit) memcpy(&t.nx, rec + j * 12, 12);
                 }
                 t.pad[0] |= (u8)m->lin;
                 memcpy((u8 *)m->v + (m->nv + j) * (m->form ? sizeof t : sizeof m->v[0]), &t,
@@ -358,12 +373,18 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
                 m->ni += 3;
             }
             m->nv += n;
+            if (lit) {
+                m->lit_strips->counts[strip][0] = (u16)n;
+                m->lit_strips->counts[strip++][1] = (u16)(m->ni - i0);
+                rec += n * 12;
+            }
             d += 4 + n * 8;
         }
         at += nmat;
     }
     m->g_ni[g] = m->ni - m->g_i0[g];
     m->g_b0[g + 1] = m->nb;
+    if (lit) m->lit_strips->group[g + 1] = (u16)strip;
     return KH1_NATOBJ_MESH_OK;
 }
 
@@ -692,12 +713,14 @@ int kh1_natobj_vuprog = 1;
 u32 kh1_natobj_vuprog_n; /* (the parts that took the VU's program) */
 u32 kh1_natobj_vpchk[2];   /* (natobjvu=0: a refused part's VU program, when its chain then noted one: equal, differing) */
 u32 kh1_natobj_vuadd_n;    /* (natobjvu: parts read at the draw, not listed by the model hook) */
-u32 kh1_natobj_progs = 1u << 18 | 1u << 11 | 1u << 15 | 1u << 10 | 1u << 13; /* (2026-11-20: P13, natobj13) */
+int kh1_natobj_p12 = 1; /* #404: natobj12=0 keeps lit rigid parts on their DMA chains. */
+u32 kh1_natobj_progs = 1u << 18 | 1u << 11 | 1u << 15 | 1u << 10 | 1u << 12 | 1u << 13;
 /* 2026-11-24 (#313, dmawalk.c bowe=3): 1 when natobj draws parts of program num at the game's call, so its program
  * chain's send can be owed (P13: natobj=2 and natobj13 on) */
 u32 kh1_natobj_noprog; /* #323 (2026-12-16): no[5]'s parts with no program known for their chain (num < 0) */
 int kh1_natobj_takes(u32 num) {
     if (kh1_natobj < 2 || num > 31 || !(kh1_natobj_progs >> num & 1)) return 0;
+    if (num == 12) return kh1_natobj_p12 && kh1_vu1_draw_p12 && kh1_natvb && kh1_natvb12;
     return num != 13 || kh1_natobj_p13;
 }
 u32 kh1_natobj_reserve_mb = 8; /* (config natobjmb=; 2026-11-17: the lit form's vertices are 44 bytes, 32 before;
@@ -740,9 +763,11 @@ typedef struct {
     u16 npk;
     s16 last[3];
     u32 voff, ioff, ni, rgba, f, lastw;
+    const KH1NatObjLitStrips *lit_strips;
     u32 tag[2]; /* (the part's GIF tag: kh1_natobj_mesh's) */
     s16 bone[256];
-    u8 ng;      /* (natobjpack) its bone groups, as kh1_natobj_mesh's */
+    u8 ng;      /* its bone groups, as kh1_natobj_mesh's */
+    u8 lit;     /* P12 normals and two uniform matrices per bone */
     u32 g_b0[5], g_i0[4], g_ni[4];
     u8 fm;      /* (2026-11-20, natobj13) the stub's vertex form: 3 the lit form, else a skinned part's (KH1NatObjSkMesh) */
     s32 x13[5]; /* (a skinned part's) the registers its last run leaves, kh1_vu1_obj_x13's */
@@ -760,7 +785,7 @@ static NoMesh no_mesh[NO_TAB][2]; /* (2026-11-17: [1] the mesh for P11 / P15's z
 static u32 no_res_base, no_res_size, no_res_used, no_res_seq, no_res_full;
 static s16 no_pl_bone[8192];
 static u16 no_pl_nmat[4096];
-static u32 no_pay[2 + 2 + KH1_NAT_MATS * 4][4];
+static u32 no_pay[2 + 2 * KH1_NATOBJ_LIT_STRIPS + KH1_NAT_MATS * 4][4];
 static void no_ev_kill(NoMesh *m);
 static void no_mesh_drop(const NoEnt *e) {
     if (kh1_natobj_evict) { /* (#312: their rooms dead, given back once the GPU is past their last draw) */
@@ -1113,14 +1138,16 @@ static int no_res_ready(void) {
     kh1_natobj_drawn.reserve_bytes = r;
     return 1;
 }
-static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
+static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin, int lit) {
     KH1NatObjPart pt;
     KH1NatObjPlan pl;
     KH1NatObjMesh me;
-    u32 t0 = no_clock(), vb, ib, r, k, vs = (u32)sizeof(KH1GpuVertLit), voff, ioff, end;
+    u32 t0 = no_clock(), vb, ib, ix_bytes, r, k, vs = (u32)sizeof(KH1GpuVertLit), voff, ioff, end;
     pt.pk = no_pk;
     pt.cap = 4096;
     m->state = 2;
+    m->lit = (u8)lit;
+    m->f = f;
     if (kh1_natobj_part((const u8 *)(unsigned long)e->chain, e->g, &pt) != KH1_NATOBJ_OK) { m->why = 1; return 0; }
     if (e->g & 1) { /* 2026-11-20 (natobj13): a skinned part, P13's */
         KH1NatObjSkMesh sk;
@@ -1225,7 +1252,12 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
     /* 2026-11-17 (issue 155): the lit form (KH1GpuVertLit, 44 bytes), its first vertex at a multiple of 44 from the
      * arena's start (cmdbuf.c counts a stub's vertices from there in its own size, as natvb12's entries) */
     vb = pt.nv * vs;
-    ib = (pt.nv * 3 * 2 + 31) & ~31u; /* (at most 3 indices a vertex: a strip's triangles) */
+    ix_bytes = (pt.nv * 3 * 2 + 31) & ~31u;
+    ib = ix_bytes;
+    if (lit) {
+        if (pt.op1 > KH1_NATOBJ_LIT_STRIPS) { m->why = 7; return 0; }
+        ib += (sizeof(KH1NatObjLitStrips) + pt.op1 * sizeof me.lit_strips->counts[0] + 31) & ~31u;
+    }
     if (kh1_natobj_evict) { /* (#312: a room of its own, others' given back if need be) */
         if (!no_ev_room(vs, vb, ib, &voff, &ioff)) { m->state = 0; m->why = 3; return 0; }
     } else {
@@ -1238,10 +1270,11 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
     me.ix = (u16 *)(void *)(kh1_natvb_mem + ioff);
     me.vcap = pt.nv;
     me.icap = pt.nv * 3;
-    me.form = 1;
+    me.form = lit ? 2 : 1;
+    me.lit_strips = lit ? (KH1NatObjLitStrips *)(void *)(kh1_natvb_mem + ioff + ix_bytes) : 0;
     me.lin = lin;
     r = kh1_natobj_mesh(&pt, &pl, rgba, f, &me);
-    if (r == KH1_NATOBJ_MESH_BONES || (r == KH1_NATOBJ_MESH_OK && !kh1_natobj_pack && 1 + me.nb * 2 > kh1_nat_mats)) {
+    if (r == KH1_NATOBJ_MESH_BONES || (r == KH1_NATOBJ_MESH_OK && !lit && !kh1_natobj_pack && 1 + me.nb * 2 > kh1_nat_mats)) {
         m->why = 2; /* (the colour block and two matrices a bone: at most 31 bones in u_m's 64; natobjpack 62) */
         return 0;
     }
@@ -1259,6 +1292,7 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
     } else
         no_res_used = end - no_res_base;
     m->ni = me.ni;
+    m->lit_strips = me.lit_strips;
     m->tag[0] = me.tag[0];
     m->tag[1] = me.tag[1];
     m->nb = (u8)(me.nb > 255 ? 255 : me.nb);
@@ -1441,32 +1475,50 @@ int kh1_natobj_sk_line(char *b, int n, int clear) {
  * the room it is handed over from (rbpay) */
 int kh1_natobj_rbpay = 1;
 u32 kh1_natobj_rbpay_n[3]; /* payloads built in their room; check (rbpay=2): compared, differing */
-static void no_grp_build(u32 (*pay)[4], const NoMesh *m, u32 g, u32 (*cb)[4], u32 f, u32 fl, u32 bones, s32 base,
+static u32 no_grp_build(u32 (*pay)[4], const NoMesh *m, u32 g, u32 (*cb)[4], u32 f, u32 fl, u32 bones, s32 base,
                          u32 stride) {
     u32 b0 = m->g_b0[g], nb = m->g_b0[g + 1] - b0, k;
-    pay[0][0] = KH1_NAT_MAGIC | KH1_NAT_LITP_PROG; /* (the packed lit form: every bone folded, pipes.c) */
-    pay[0][1] = 1;
-    pay[0][2] = 2 + nb;
-    pay[0][3] = 2;
+    const KH1NatObjLitStrips *strips = m->lit_strips;
+    u32 first = m->lit ? strips->group[g] : 0;
+    u32 nrec = m->lit ? strips->group[g + 1] - first : 1;
+    u32 ix = m->g_i0[g];
+    u32 (*mats)[4] = pay + 2 + 2 * nrec;
+    pay[0][0] = KH1_NAT_MAGIC | (m->lit ? KH1_NAT_LIT_PROG : KH1_NAT_LITP_PROG);
+    pay[0][1] = nrec;
+    pay[0][2] = m->lit ? 1 + 2 * nb : 2 + nb;
+    pay[0][3] = 2 * nrec;
     pay[1][0] = 0x80808080u;
     pay[1][1] = f;
     pay[1][2] = fl & 1;
     pay[1][3] = fl >> 1 & 1;
-    pay[2][0] = m->tag[0];
-    pay[2][1] = m->tag[1];
-    pay[2][2] = 0;
-    pay[2][3] = KH1_NAT_VB | KH1_NAT_VB_SKW(m->fm); /* (3 the lit form; a skinned part's its own, natobj13) */
-    pay[3][0] = (u32)(unsigned long)(kh1_natvb_mem + m->voff);
-    pay[3][1] = (u32)(unsigned long)(kh1_natvb_mem + m->ioff + m->g_i0[g] * 2);
-    pay[3][2] = m->g_ni[g];
-    pay[3][3] = 0;
-    memcpy(pay[4], cb, 64);
-    for (k = 0; k < nb; k++)
-        if ((u32)m->bone[b0 + k] >= NO_SK_MERGE) /* (#311: a merged slot's matrix, made from its bones) */
-            no_sk_mergemat(&no_mg[m->mg0 + (u32)m->bone[b0 + k] - NO_SK_MERGE], bones, base, stride, pay + 8 + k * 4);
+    /* Keep each P12 strip's kick count in the GS model. The recorder can
+     * still issue one draw for the contiguous list of cached indices. */
+    for (k = 0; k < nrec; k++) {
+        u32 (*stub)[4] = pay + 2 + k * 2;
+        u32 indices = m->lit ? strips->counts[first + k][1] : m->g_ni[g];
+        stub[0][0] = m->tag[0];
+        stub[0][1] = m->tag[1];
+        stub[0][2] = m->lit ? strips->counts[first + k][0] : 0;
+        stub[0][3] = KH1_NAT_VB | KH1_NAT_VB_SKW(m->fm);
+        stub[1][0] = (u32)(unsigned long)(kh1_natvb_mem + m->voff);
+        stub[1][1] = (u32)(unsigned long)(kh1_natvb_mem + m->ioff + ix * 2);
+        stub[1][2] = indices;
+        stub[1][3] = 0;
+        ix += indices;
+    }
+    memcpy(mats[0], cb, 64);
+    for (k = 0; k < nb; k++) {
+        u32 (*dst)[4] = mats + 4 + k * (m->lit ? 8 : 4);
+        const u32 *src = (const u32 *)(unsigned long)(bones + (u32)(m->bone[b0 + k] + base) * stride);
+        if (m->lit)
+            kh1_natvb12_matrix(dst, src);
+        else if ((u32)m->bone[b0 + k] >= NO_SK_MERGE)
+            no_sk_mergemat(&no_mg[m->mg0 + (u32)m->bone[b0 + k] - NO_SK_MERGE], bones, base, stride, dst);
         else
-            memcpy(pay[8 + k * 4], (const u8 *)(unsigned long)(bones + (u32)(m->bone[b0 + k] + base) * stride), 64);
-    memset(pay[8 + nb * 4], 0, 64);
+            memcpy(dst, src, 64);
+    }
+    if (!m->lit) memset(mats[4 + nb * 4], 0, 64);
+    return 2 + pay[0][3] + pay[0][2] * 4;
 }
 static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones, s32 base, u32 stride, KH1NatObjDraw *s,
                           int *why) {
@@ -1480,7 +1532,14 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
         if (k < 3) cb[k][3] = c.u;
         else cb[3][3] = c.u;
     }
-    no_cb_f(cb, f);
+    if (m->lit && !kh1_vu1_obj_light_colours(cb)) {
+        s->no[5]++;
+        *why = 5;
+        return 0;
+    }
+    /* The fog marker occupies two components of the alpha row. P12's
+     * nonzero light coefficients need that row to keep only ambient alpha. */
+    if (!m->lit) no_cb_f(cb, f);
     /* 2026-11-24 (Sora's legs in the Guard Armor fight, no P13 there): natobj13=15 builds a skinned part's mesh but sends
      * the part on its chain (the reserve as with 2, nothing drawn or handed over); 16 draws it but leaves the VU's
      * registers as they were (no kh1_vu1_obj_x13) */
@@ -1500,7 +1559,6 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
     for (k = 0; k < 3; k++)
         slotm[k] = m->last[k] >= 0 ? (const u32 *)(unsigned long)(bones + (u32)(m->last[k] + base) * stride) : 0;
     for (g = 0; g < m->ng; g++) {
-        u32 nb = m->g_b0[g + 1] - m->g_b0[g];
         /* natrb-12 (rbpay): the group's payload written in the room it is handed over from (the GS queue's pool), not
          * built in no_pay and copied there.  The first group's send owes its GS flush first (kh1_dma_send_skipped's
          * phase 0, which may run the DMAC's handlers) and only then takes the room.  num < 0 (no program: the part
@@ -1514,8 +1572,7 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
             }
             pay = kh1_vu1_obj_room();
         }
-        no_grp_build(pay, m, g, cb, f, fl, bones, base, stride);
-        nq = 4 + (2 + nb) * 4;
+        nq = no_grp_build(pay, m, g, cb, f, fl, bones, base, stride);
         if (kh1_natobj_rbpay == 2 && pay != no_pay) { /* (the check: no_pay built as before, the room's bytes against it) */
             no_grp_build(no_pay, m, g, cb, f, fl, bones, base, stride);
             kh1_natobj_rbpay_n[1]++;
@@ -1525,13 +1582,13 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
         if (!g) {
             if (num < 0) { s->no[5]++; kh1_natobj_noprog++; *why = (int)(5); return 0; }
             if (kh1_dma_send_skipped && !sent) kh1_dma_send_skipped(1, 0);
-            if (!kh1_vu1_obj_draw((u32)num, pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; *why = (int)(5); return 0; }
+            if (!kh1_vu1_obj_draw((u32)num, pay, nq, pay[0][1], m->npk, slotm, m->lastw)) { s->no[5]++; *why = (int)(5); return 0; }
             /* (P13's vi06 / vi08 / vi09 as its last run leaves them.  2026-11-24: not the I register: nd13_hit's
              * 0x44ffc000 left by a native part took Sora's legs in the Guard Armor fight away (0.0.217, natobj13=7, now 17);
              * natobj13=18 sets it as before) */
             if (m->fm != 3 && kh1_natobj_p13 != 16) kh1_vu1_obj_x13(m->x13, m->recs != 0 && kh1_natobj_p13 == 18);
         } else
-            kh1_vu1_obj_more(pay, nq, 1);
+            kh1_vu1_obj_more(pay, nq, pay[0][1]);
     }
     if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 1);
     no_res_seq = kh1_natvb_seq;
@@ -1544,6 +1601,7 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
     s->drawn++;
     s->packets += m->npk;
     s->groups += m->ng - 1;
+    s->p12 += m->lit;
     return 1;
 }
 /* 2026-11-19 (docs/dma-vif-native.md step 3, task 2; config natobjhdr=, host KH1_HOST_NATOBJHDR; 1 the check): natobj's
@@ -1598,18 +1656,18 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
     NoEnt *e;
     NoMesh *m;
     u32 rgba, f, fl, k, stride, nq, lin, cb[4][4];
-    int num;
+    int num, lit;
     const u32 *slotm[3];
     if (kh1_natobj < 2 || !chain || !bones) return 0;
     if (&kh1_walkq_on && kh1_walkq_on) { s->no[6]++; *why = (int)(6); return 0; }
     e = no_find(chain, 0);
+    num = kh1_vu1_obj_prog();
     /* 2026-11-23 (natobjvu=1): a part the model hook never listed (the 0.0.209 log: ~100 a window in Traverse Town,
      * "no table entry") read here, its flags from the call (bit 1, P10's layout) and the VU's program (13: skinned) */
     if (kh1_natobj_vuprog && (!e || e->chain != chain)) {
-        int n = kh1_vu1_obj_prog();
-        if (n == 18 || n == 11 || n == 15 || n == 10 || n == 13) {
-            u32 g = ((u32)f2 & 2) | (n == 13 ? 1u : 0u);
-            if ((n == 10) == !!(g & 2) && (e = no_add(chain, g)) != 0) kh1_natobj_vuadd_n++;
+        if (num == 18 || num == 11 || num == 15 || num == 10 || num == 13 || num == 12) {
+            u32 g = ((u32)f2 & 2) | (num == 13 ? 1u : 0u);
+            if ((num == 10) == !!(g & 2) && (e = no_add(chain, g)) != 0) kh1_natobj_vuadd_n++;
         }
     }
     if (e && e->chain == chain) *eo = e;
@@ -1617,24 +1675,23 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
      * noted (kh1_natobj_chain: the 0.0.208 log's chains "no part at that address", ~100 a window sent for ever) takes
      * the program the VU is at now, set up for it by the model's program step (state 1) as for its chain's send */
     if (kh1_natobj_vuprog && e && e->chain == chain && e->ok && !e->prog && (e->g & 2) == ((u32)f2 & 2)) {
-        int n = kh1_vu1_obj_prog();
-        if (e->g & 1 ? n == 13 : e->g & 2 ? n == 10 : n == 18 || n == 11 || n == 15) {
-            e->prog = (u8)n;
+        if (e->g & 1 ? num == 13 : e->g & 2 ? num == 10 : num == 18 || num == 11 || num == 15 || num == 12) {
+            e->prog = (u8)num;
             kh1_natobj_vuprog_n++;
         }
     }
     /* (2026-11-17, issue 155: P11 and P15 parts too, P18's stream with z not clamped: the program the VU is at now) */
+    lit = num == 12 && (f1 & 1) && !(f2 & 2) && e && !(e->g & 3);
     /* (and P10's, the shadows' untextured strips in the xyz-only layout: its colour nd_10_setup's, F and flags 0) */
     /* (2026-11-20, natobj13: a skinned part, P13's) */
     if (!e || e->chain != chain || !e->ok || (e->g & 2) != ((u32)f2 & 2) ||
         (e->g & 1 ? e->prog != 13 || !kh1_natobj_p13
-                  : e->g & 2 ? e->prog != 10 : e->prog != 18 && e->prog != 11 && e->prog != 15) ||
-        !(kh1_natobj_progs >> e->prog & 1)) {
+                  : e->g & 2 ? e->prog != 10 : !lit && e->prog != 12 && e->prog != 18 && e->prog != 11 && e->prog != 15) ||
+        (!lit && !(kh1_natobj_progs >> e->prog & 1))) {
         /* 2026-11-23 (step 2's leftovers): why, and the program noted for the part */
         u32 w = !e || e->chain != chain ? 0 : !e->ok ? 1 : (e->g & 2) != ((u32)f2 & 2) ? 2 : 3;
         if (w == 3 && !e->prog) {
-            int n = kh1_vu1_obj_prog();
-            e->vp = (u8)(n > 0 ? n : 0);
+            e->vp = (u8)(num > 0 ? num : 0);
         }
         kh1_natobj_no0[w]++;
         if (w == 3) kh1_natobj_no0p[e->prog & 31]++;
@@ -1644,7 +1701,12 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
     }
     /* (the program the VU is at now; none (the host, a program natone does not replay): the noted one, for the mesh, and
      * the hand-over stops at natone's gate) */
-    if ((num = kh1_vu1_obj_prog()) != (int)e->prog && (e->prog == 10 || e->prog == 13 || (num != 18 && num != 11 && num != 15)))
+    if (num == 12 && !lit) {
+        s->no[5]++;
+        *why = 5;
+        return 0;
+    }
+    if (!lit && num != (int)e->prog && (e->prog == 10 || e->prog == 13 || (num != 18 && num != 11 && num != 15)))
         num = -(int)e->prog;
     if (num > 0 && !(kh1_natobj_progs >> num & 1)) {
         kh1_natobj_no0[4]++;
@@ -1653,7 +1715,7 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
         *why = (int)(0);
         return 0;
     }
-    lin = (num < 0 ? -num : num) == 11 || (num < 0 ? -num : num) == 15 || (num < 0 ? -num : num) == 13 ? KH1_NAT_LIN : 0;
+    lin = lit || (num < 0 ? -num : num) == 11 || (num < 0 ? -num : num) == 15 || (num < 0 ? -num : num) == 13 ? KH1_NAT_LIN : 0;
     /* (pipes.c: P11's z rule; P13's too) */
     if (!no_res_ready()) { s->no[3]++; *why = (int)(3); return 0; }
     /* (2026-11-17: a part run by both z rules, P18 and P11 in one frame in the Second District's fight, has a mesh for
@@ -1669,7 +1731,11 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
         no_res_reset();
         if (no_res_full) { s->no[3]++; *why = (int)(3); return 0; }
     }
-    if ((m->state == 0 && !no_mesh_build(e, m, rgba, f, lin)) || m->state != 1) {
+    if (m->state && (m->lit != lit || (lit && m->f != f))) {
+        if (kh1_natobj_evict) no_ev_kill(m);
+        m->state = 0;
+    }
+    if ((m->state == 0 && !no_mesh_build(e, m, rgba, f, lin, lit)) || m->state != 1) {
         s->no[m->why < 8 ? m->why : 7]++;
         if (m->why == 2 && (e->g & 1)) kh1_natobj_no2p13++; /* (#364: of no[2], P13's skinned parts refused for bones) */
         *why = (int)(m->why < 8 ? m->why : 7);
@@ -1686,7 +1752,7 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
      * light colours and rows are 0 and the vertices' normals 0, so the shader's colour is the block's ambient row, the
      * header's colour as P18 / P11 put it in every vertex (byte k of vf01; c = min(max(c, 0), 255) / 255, the UNORM8
      * the vertex carried) */
-    if (kh1_natobj_pack || m->fm != 3) return no_draw_groups(m, num, rgba, f, fl, bones, base, stride, s, why);
+    if (lit || kh1_natobj_pack || m->fm != 3) return no_draw_groups(m, num, rgba, f, fl, bones, base, stride, s, why);
     no_pay[0][0] = KH1_NAT_MAGIC | KH1_NAT_LIT_PROG;
     no_pay[0][1] = 1;
     no_pay[0][2] = 1 + m->nb * 2u;

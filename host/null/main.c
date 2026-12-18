@@ -386,6 +386,8 @@ static void host_clock_report(void) {
                 if (kh1_natobj >= 2) { /* 2026-11-20 (natobj13) */
                     extern int kh1_natobj_p13;
                     const u32 *q = w->p13no;
+                    printf("kh1-host: [O4] natobj12=%d: %u lit rigid parts drawn natively\n",
+                           kh1_natobj_p12, w->p12);
                     printf("kh1-host: [O4] natobj13=%d: %u skinned parts drawn natively; meshes refused: bones %u, a slot from "
                            "before the part %u, index stream %u, palette %u, weight %u, room %u, PRIM %u, record %u\n",
                            kh1_natobj_p13, w->p13, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]);
@@ -2145,6 +2147,7 @@ static u8 vb_pat[16];
 static u32 vb_pat_n, vb_pat_i, vb_hooks, vb_given;
 static unsigned long vb_pat_from; /* KH1_HOST_VBPAT_FROM (the Vita's vbpatfrom=): the pattern from this frame on */
 static unsigned long poslog;
+static int p12log; /* #404: KH1_HOST_P12LOG */
 static void vblank_one(void);
 /* 2026-11-16 (docs/natjc-world-reset.md; KH1_HOST_NATJCLINE=N): natjc's counters since the last line, every N frames
  * (the Vita's watchdog line, for a route's windows on the host) */
@@ -2227,6 +2230,19 @@ static void vblank_one(void) {
                     if (n <= 40) printf(" +0x%x", k * 4);
                 }
             if (n) printf(" (%u)\n", n);
+        }
+    }
+    if (p12log) { /* #404 (KH1_HOST_P12LOG=1): the frames with native P12 parts or renderer B program runs */
+        extern u32 kh1_dma_bo_n[8];
+        static u32 last_p12, last_run;
+        u32 p12 = kh1_natobj_drawn.p12, run = kh1_dma_bo_n[5];
+        if (p12 != last_p12 || run != last_run) {
+            const f32 *q = D_002E26A0[0] ? (const f32 *)(D_002E26A0[0] + 0x10) : 0;
+            printf("kh1-host: p12log %lu: +%u P12 parts, +%u B programs run, player %s %.1f %.1f %.1f\n", frames,
+                   p12 - last_p12, run - last_run, q ? "at" : "none", q ? q[0] : 0.0f, q ? q[1] : 0.0f,
+                   q ? q[2] : 0.0f);
+            last_p12 = p12;
+            last_run = run;
         }
     }
     if (fork_frame && frames == fork_frame) fork_runs();
@@ -2408,6 +2424,7 @@ int main(int argc, char **argv) {
     const char *nf = getenv("KH1_HOST_FRAMES");
     if (getenv("KH1_HOST_SHOT_FROM")) shot_from = strtoul(getenv("KH1_HOST_SHOT_FROM"), 0, 0);
     if (getenv("KH1_HOST_POSLOG")) poslog = strtoul(getenv("KH1_HOST_POSLOG"), 0, 0);
+    if (getenv("KH1_HOST_P12LOG")) p12log = atoi(getenv("KH1_HOST_P12LOG"));
     if (getenv("KH1_HOST_VBPAT_FROM")) vb_pat_from = strtoul(getenv("KH1_HOST_VBPAT_FROM"), 0, 0);
     if (getenv("KH1_HOST_NANTRACE")) nan_from = strtoul(getenv("KH1_HOST_NANTRACE"), 0, 0);
     if (getenv("KH1_HOST_VBPAT")) {
@@ -2977,6 +2994,7 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_OTSMP")) kh1_pipes_otsmp = atoi(getenv("KH1_HOST_OTSMP")); /* 2026-11-23 */
                 if (getenv("KH1_HOST_NDTIME")) kh1_ndt_on = atoi(getenv("KH1_HOST_NDTIME")); /* 2026-11-24: opt-in */
                 if (getenv("KH1_HOST_NATOBJFD")) { extern int kh1_natobj_fdlate; kh1_natobj_fdlate = atoi(getenv("KH1_HOST_NATOBJFD")); }
+                if (getenv("KH1_HOST_NATOBJ12")) kh1_natobj_p12 = atoi(getenv("KH1_HOST_NATOBJ12")) != 0;
                 if (getenv("KH1_HOST_NATOBJ13")) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(getenv("KH1_HOST_NATOBJ13")); }
                 if (getenv("KH1_HOST_NATOBJEVICT")) { extern int kh1_natobj_evict; kh1_natobj_evict = atoi(getenv("KH1_HOST_NATOBJEVICT")); } /* #312 */
                 if (getenv("KH1_HOST_NATOBJHDR")) { extern int kh1_natobj_hdrkey; kh1_natobj_hdrkey = atoi(getenv("KH1_HOST_NATOBJHDR")); }

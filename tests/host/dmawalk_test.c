@@ -8,7 +8,7 @@
 int printf(const char *, ...);
 
 int kh1_host_trace = 2;
-int kh1_dma_bo_learns(int bowe, int pn, int p13);
+int kh1_dma_bo_learns(int bowe, int pn, int native_part);
 void kh1_dma_bo_key(const u32 *h, u32 ix, u32 num, u32 fl1, u32 *rgba, u32 *f, u32 *fl);
 int kh1_dma_ra_tag0_ok(const u32 *d, u32 qwc);
 void *memset(void *, int, __SIZE_TYPE__);
@@ -187,9 +187,9 @@ int main(void) {
             for (k = 0; k < (int)(sizeof pns / sizeof pns[0]); k++)
                 for (p13 = 0; p13 <= 1; p13++) {
                     want = b && (pns[k] == 18 || pns[k] == 11 || pns[k] == 15 || pns[k] == 10 ||
-                                 (pns[k] == 13 && b >= 3 && p13));
+                                 ((pns[k] == 12 || pns[k] == 13) && b >= 3 && p13));
                     if (kh1_dma_bo_learns(b, pns[k], p13) != want) {
-                        printf("dmawalk_test: bo_learns(bowe %d, P%d, p13 %d) != %d\n", b, pns[k], p13, want);
+                        printf("dmawalk_test: bo_learns(bowe %d, P%d, native part %d) != %d\n", b, pns[k], p13, want);
                         fails++;
                     }
                 }

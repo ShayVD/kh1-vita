@@ -2703,6 +2703,7 @@ static int watchdog(SceSize args, void *argp) {
                                 vn0 = kh1_natobj_vuprog_n;
                                 va0 = kh1_natobj_vuadd_n;
                             }
+                            vlog("kh1-vita: [O4] natobj12=%d: %u lit rigid parts drawn natively\n", kh1_natobj_p12, w->p12);
                             { /* 2026-11-20 (natobj13): the skinned parts (P13's) */
                                 extern int kh1_natobj_p13;
                                 const u32 *q = w->p13no;
