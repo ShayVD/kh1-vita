@@ -430,30 +430,32 @@
 17860 CIRCLE
 17864 -
 18100 - goto -8670 -15430 60
+# 2026-12-16 (#408): the field icon's tutorial window still closes with UP + CIRCLE under trictx=1 (the 4th entry now
+# holds the summons); a TRIANGLE here leaves it open. The door's しらべる is the TRIANGLE at 19,240.
 18600 UP
 18604 -
 18640 CIRCLE
 18644 -
 18800 CIRCLE
 18804 -
-19200 UP
-19204 -
-19240 CIRCLE
+# 2026-12-16 (#408): the context action is the triangle's since trictx=1 (5d5702da, docs/command-triangle.md);
+# the old UP + CIRCLE now chooses the 4th entry's summons. With trictx=0 put back 19200 UP / 19204 - / 19240 CIRCLE.
+19240 TRIANGLE
 19244 -
 19400 CIRCLE
 19404 -
 19500 - goto -8670 -14250 80
-20200 UP
-20204 -
-20240 CIRCLE
+# 2026-12-16 (#408): the context action is the triangle's since trictx=1 (5d5702da, docs/command-triangle.md);
+# the old UP + CIRCLE now chooses the 4th entry's summons. With trictx=0 put back 20200 UP / 20204 - / 20240 CIRCLE.
+20240 TRIANGLE
 20244 -
 20500 CIRCLE
 20504 -
 20800 CIRCLE
 20804 -
-21000 UP
-21004 -
-21040 CIRCLE
+# 2026-12-16 (#408): the context action is the triangle's since trictx=1 (5d5702da, docs/command-triangle.md);
+# the old UP + CIRCLE now chooses the 4th entry's summons. With trictx=0 put back 21000 UP / 21004 - / 21040 CIRCLE.
+21040 TRIANGLE
 21044 -
 21300 CIRCLE
 21304 -
@@ -532,14 +534,14 @@
 25310 CIRCLE
 25314 -
 25400 - goto vm 2 90
-26000 UP
-26004 -
-26040 CIRCLE
+# 2026-12-16 (#408): the context action is the triangle's since trictx=1 (5d5702da, docs/command-triangle.md);
+# the old UP + CIRCLE now chooses the 4th entry's summons. With trictx=0 put back 26000 UP / 26004 - / 26040 CIRCLE.
+26040 TRIANGLE
 26044 -
 26300 - goto -8670 -15300 30
-27000 UP
-27004 -
-27040 CIRCLE
+# 2026-12-16 (#408): the context action is the triangle's since trictx=1 (5d5702da, docs/command-triangle.md);
+# the old UP + CIRCLE now chooses the 4th entry's summons. With trictx=0 put back 27000 UP / 27004 - / 27040 CIRCLE.
+27040 TRIANGLE
 27044 -
 27300 CIRCLE
 27304 -
@@ -1879,9 +1881,9 @@
 72400 - goto 2700 2300 40
 72749 - goto 2700 1000 40
 73194 - goto vm 16 60
-73508 UP
-73512 -
-73548 CIRCLE
+# 2026-12-16 (#408): the context action is the triangle's since trictx=1 (5d5702da, docs/command-triangle.md);
+# the old UP + CIRCLE now chooses the 4th entry's summons. With trictx=0 put back 73508 UP / 73512 - / 73548 CIRCLE.
+73548 TRIANGLE
 73552 -
 73808 CIRCLE
 73812 -
@@ -1936,9 +1938,9 @@
 76172 CROSS goto vm 15 60
 76176 - goto vm 15 60
 76212 - goto vm 15 60
-76362 UP
-76366 -
-76402 CIRCLE
+# 2026-12-16 (#408): the context action is the triangle's since trictx=1 (5d5702da, docs/command-triangle.md);
+# the old UP + CIRCLE now chooses the 4th entry's summons. With trictx=0 put back 76362 UP / 76366 - / 76402 CIRCLE.
+76402 TRIANGLE
 76406 -
 76662 CIRCLE
 76666 -

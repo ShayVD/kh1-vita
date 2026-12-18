@@ -66,6 +66,7 @@ static u8 snap_touch; /* #329: a page marked dirty since the take's last GS memo
  * every writer of vm goes through one of them or sets the block's hash, bh_keep).  With the hash and the binding's
  * key it names the block's bytes for the frame copy's readers (blk_id, kh1_gsmem_snap_id) */
 static u32 blk_wst[16384], wst_now;
+static u32 tk_zero; /* #419 (texkept, below): blk_wst of the blocks no store has reached since the reset */
 /* 2026-12-09 (docs/gs-worker-ops.md "Who writes the blocks still read"; config gsprov=, host KH1_HOST_GSPROV; 0 the
  * default, profiling): each block's last writer, 1 + its slot in kh1_gsmem_prov_key: {the GS worker op that ran it
  * (gsqueue.c q_run sets kh1_gsmem_prov_fn), the game code that sent the block it ran (dmawalk.c kh1_dma_prov_who: the
@@ -169,6 +170,11 @@ static u32 clut_ver = 1; /* session 147c: moved by every load that stores into t
  * outcome reads: every block's store stamp, the waiting blocks, the buffer's version), and kh1_gsmem_clut's kept
  * answers' generation (moved when it converts anew) */
 static u32 rep_ok, rep_lo, rep_hi, rep_wst, rep_lz, rep_ver, clut_cgen;
+/* #405 (pipes.c rpsrc): the key clut_kept found the last load's entries by (ck_kind 1: its blocks' sources, clutsrc;
+ * 2: their content hashes, cluthash; 0: neither, by its address), and that load's TEX0 */
+static u32 ck_kind, ck_lo, ck_hi, ck_sk[3];
+/* #424 (pipes.c srcop): the kept entries (a clut_k slot's v, in read order) that load's key found or kept */
+static const u32 *ck_v;
 static u32 cbp0, cbp1;
 static u32 seq, page_seq[512], clut_seq;
 static KH1GsMemStats st;
@@ -238,6 +244,7 @@ static u8 same_pool[SAME_POOL] __attribute__((aligned(16))); /* session 147: eac
 static u32 same_used;
 static const u32 *trx_addrs(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h);
 
+void kh1_gs_smap_reset(void) __attribute__((weak)); /* #423 (gsimage.c smap) */
 void kh1_gsmem_reset(void) {
     u32 i;
     memset(vm, 0, sizeof vm);
@@ -252,6 +259,8 @@ void kh1_gsmem_reset(void) {
     memset(blk_hok, 0, sizeof blk_hok);
     wst_now++; /* (never started again: a stamp from before the reset is not given twice) */
     for (i = 0; i < 16384; i++) blk_wst[i] = wst_now;
+    tk_zero = wst_now; /* (#419, texkept: every block is a never written one again) */
+    if (kh1_gs_smap_reset) kh1_gs_smap_reset(); /* (#423: and so in gsimage.c's block maps) */
     memset(lz_s, 0, sizeof lz_s); /* 2026-11-07: no kept block waits to be copied into the cleared memory */
     lz_n = 0;
     kh1_gsmem_src_reset(); /* 2026-11-10: nor a source-bound one */
@@ -267,6 +276,8 @@ void kh1_gsmem_reset(void) {
     cbp0 = cbp1 = clut_seq = nlog = ntgt = useq = 0;
     dl_ok = 0;
     rep_ok = 0; /* (issue 223) */
+    ck_kind = 0; /* (#405) */
+    clut_cgen++;
     clut_done = 0; /* session 147c: the buffer is cleared */
     clut_ver++;
     /* session 118: seq goes on counting, so a texture cache's stamp from before a reset is never one
@@ -2014,10 +2025,27 @@ static u16 sb_h[SB_H]; /* by BITBLTBUF's DBP, DPSM and DBW: 1 + the newest bindi
 static u32 sb_next;
 static struct { u32 ok, psm, bp, bw, x0, y0, w, h; const u32 *at; } sb_up; /* check mode: the upload noted */
 static u32 sb_key(u32 bp, u32 psm, u32 bw) { return (bp * 2654435761u ^ psm * 0x9E3779B1u ^ bw * 0x85EBCA77u) >> 22; }
+/* #327 (config srcrect=, host KH1_HOST_SRCRECT; 1 the default, 0 off): the newest binding of each whole rectangle
+ * (DBP, DPSM, DBW, the position and size), 1 + it.  sb_h keeps only the newest binding at a base, so with ldsrc's small
+ * loads (#327) uploads into several rectangles of one base in turn (Traverse Town's first district event: a 256 x 256
+ * texture filled piece by piece every frame from ldgen's kept copies, the same bytes each time) never found their own
+ * binding again: each was bound anew, its pages' versions moved, and the GPU thread read the whole texture back from
+ * the frame copy (loose textures: ~61,000 blocks a window, gpu.gsreads 27 -> 131 a frame) though loosesame then found
+ * it unchanged.  The repeat test now also tries the rectangle's own newest binding while all its blocks wait there.
+ * 0: the base's newest only */
+int kh1_gsmem_srcrect = 1;
+u32 kh1_gsmem_srcrect_repeats; /* (the repeats found only by the rectangle's binding) */
+#define SB_HR 2048u
+static u16 sb_hr[SB_HR];
+static u32 sb_rkey(u32 bp, u32 psm, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
+    return (fmix(bp * 2654435761u ^ psm * 0x9E3779B1u ^ bw * 0x85EBCA77u) ^ fmix(x0 | y0 << 16) * 3 ^ fmix(w | h << 16) * 5) >>
+           21;
+}
 
 void kh1_gsmem_src_reset(void) {
     memset(sb_of, 0, sizeof sb_of);
     memset(sb_h, 0, sizeof sb_h);
+    memset(sb_hr, 0, sizeof sb_hr);
     memset(sbd, 0, sizeof sbd);
     sb_up.ok = 0;
 }
@@ -2138,6 +2166,54 @@ static u32 sbm_get(u32 i) {
     return kk;
 }
 static void snp_decode(u8 *d, u32 psm, const u8 *s, u32 stride);
+/* #419 (docs/emulation-map.md "The lookups with no source key"; config texkept=, host KH1_HOST_TEXKEPT; 1 the default):
+ * a block stored from its binding's source (sb_put) keeps that binding's identity, the words texmulti's key takes from
+ * a waiting block (a: the source's address; c: its size, PSM and row length; d: its sample and generation; the place is
+ * sb_xy[b], which only a new binding moves), with blk_wst as it was then (w).  While blk_wst[b] is still w no store
+ * has changed a byte of the block since (every one moves it: STORED, st32_was, sb_bind), so its bytes are still the
+ * source's as bound and the identity still names them.  PPP's 128 x 64 T8 and 128 x 128 T4 slots at 0x3600-0x3C00
+ * (#406's census) are read after their blocks were stored that way (a signature read, the frame copy's age rule), and
+ * those lookups had no key at all.  A block no store has reached since the reset (blk_wst still tk_zero) holds zeros
+ * and takes one constant identity.  0: only waiting blocks key a texture (as before); 2: check mode, every lookup
+ * keyed with such a block decodes the texture from GS memory and a key seen before with other texels is counted */
+int kh1_gsmem_texkept = 1;
+u32 kh1_gsmem_tk_n, kh1_gsmem_tk_cmp, kh1_gsmem_tk_bad; /* lookups keyed so; check mode: compared, differing */
+static struct { u32 a, c, d, w; } tk[16384];
+static u32 tk_used;   /* (sb_tex_multi: a kept or never written block took part in the key) */
+#define TK_ZC 0x7A3E01C5u /* (a never written block's identity: no source's address is 0) */
+#define TK_ZD 0x51ED27F3u
+/* block b's identity when it can key a texture without waiting in a source: 1 kept from its binding, 2 never written,
+ * 0 neither (or a draw marked its page since: a target's texels are not GS memory's) */
+static int tk_ok(u32 b) {
+    if (page_drawn[b >> 5 & 511]) return 0;
+    if (tk[b].a && tk[b].w == blk_wst[b]) return 1;
+    return blk_wst[b] == tk_zero ? 2 : 0;
+}
+/* block b's identity words, read only: 1 a waiting block's (its binding's), 2 a stored one's kept identity, 3 a never
+ * written one's (tk_ok's), 0 none */
+static int tk_peek(u32 b, u32 *a, u32 *c, u32 *d, u32 *xy) {
+    if (sb_of[b]) {
+        u32 k = sb_of[b] - 1u;
+        if (sbd[k].chk) return 0;
+        *a = (u32)(unsigned long)sbd[k].src;
+        *c = sbd[k].bytes ^ sbd[k].psm << 24 ^ sbd[k].w << 8;
+        *d = sbd[k].ts ^ sbd[k].tag * 0x9E3779B1u;
+        *xy = sb_xy[b];
+        return 1;
+    }
+    if (!kh1_gsmem_texkept) return 0;
+    switch (tk_ok(b)) {
+    case 1: *a = tk[b].a; *c = tk[b].c; *d = tk[b].d; *xy = sb_xy[b]; return 2;
+    case 2: *a = 0; *c = TK_ZC; *d = TK_ZD; *xy = 0; return 3;
+    default: return 0;
+    }
+}
+/* block b's identity words (a waiting block's from its binding, else tk_ok's), 0 when it has none */
+static int tk_words(u32 b, u32 *a, u32 *c, u32 *d, u32 *xy) {
+    int r = tk_peek(b, a, c, d, xy);
+    if (r > 1) tk_used = 1;
+    return r != 0;
+}
 /* block b stops waiting in its binding without being stored (kb_apply, srchash): 0 for a check mode binding's */
 static int sb_leave(u32 b) {
     u32 i = sb_of[b] - 1u;
@@ -2165,6 +2241,14 @@ static void sb_put(u32 b) {
     default: band_c32(b << 6, (const u32 *)(const void *)sbd[i].src + y * sbd[i].w + x, sbd[i].w); break;
     }
     bh_keep(b, band_h);
+    if (kh1_gsmem_texkept && sbd[i].sampled == 1) { /* #419 (texkept): the binding's identity kept with the bytes */
+        tk[b].a = (u32)(unsigned long)sbd[i].src;
+        tk[b].c = sbd[i].bytes ^ sbd[i].psm << 24 ^ sbd[i].w << 8;
+        tk[b].d = sbd[i].ts ^ sbd[i].tag * 0x9E3779B1u;
+        tk[b].w = blk_wst[b];
+    } else {
+        tk[b].a = 0;
+    }
     if (kh1_gsmem_srchash && sbd[i].sampled == 1 && sbd[i].hid && sbm[sbd[i].hm].id == sbd[i].hid) {
         /* (the source as it was bound, its entry still the binding's: the hash is the key's) */
         u32 j = sbm[sbd[i].hm].off + y / blk_h(sbd[i].psm) * (sbd[i].w / blk_w(sbd[i].psm)) + x / blk_w(sbd[i].psm);
@@ -2265,6 +2349,7 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
     sbd[i].tk = snap_takes;
     sbd[i].tag = kh1_gsmem_src_tag;
     sb_h[sb_key(sb_up.bp, sb_up.psm, sb_up.bw)] = (u16)(i + 1);
+    sb_hr[sb_rkey(sb_up.bp, sb_up.psm, sb_up.bw, sb_up.x0, sb_up.y0, sb_up.w, sb_up.h)] = (u16)(i + 1); /* (#327) */
     sbd[i].boff = sb_bpos;
     sbd[i].hid = 0;
     if (kh1_gsmem_srchash && !chk && (sbd[i].hm = sbm_get(i)) != ~0u) { /* 2026-11-13 (gs-ops): its blocks' hashes */
@@ -2361,43 +2446,55 @@ static int sb_valid(u32 i, const u32 *at) {
     return 1;
 }
 
+/* binding i the upload in progress again (the same source over the same rectangle, all of it still waiting): 1 when
+ * taken as a repeat, nothing bound */
+static int sb_repeat(u32 i, const void *src, u32 bytes) {
+    if (sbd[i].src == (const u8 *)src && sbd[i].bytes == bytes && !sbd[i].chk && sbd[i].tag == kh1_gsmem_src_tag &&
+        sbd[i].psm == trx.psm && sbd[i].bp == trx.bp && sbd[i].bw == trx.bw && sbd[i].x0 == trx.x0 &&
+        sbd[i].y0 == trx.y0 && sbd[i].w == trx.w && sbd[i].h == trx.h && sb_valid(i, trx.at) &&
+        trust_sample(src, bytes) == sbd[i].ts) {
+        /* (a page a draw marked since: bound again below, as a store clears the marks.  Stage 4 part 2: with
+         * snapsrc the marks are cleared as a store of the same bytes clears them (band_mark: no stamp, no version,
+         * the blocks' hashes kept), the binding kept: the Dive's slot capture upload, drawn over every frame, was
+         * bound again each time and its 1,024 blocks stored and hashed again for the texture's signature) */
+        u32 lg = kb_lg(trx.psm), bw = blk_w(trx.psm), bh = blk_h(trx.psm), bx, by, drawn = 0;
+        for (by = 0; by < trx.h && !drawn; by += bh)
+            for (bx = 0; bx < trx.w; bx += bw) drawn |= page_drawn[(trx.at[by * trx.w + bx] >> lg) >> 5 & 511];
+        if (drawn && SNAPSRC_ON) {
+            for (by = 0; by < trx.h; by += bh)
+                for (bx = 0; bx < trx.w; bx += bw) PW_SET(page_drawn, (trx.at[by * trx.w + bx] >> lg) >> 5 & 511, 0);
+            marks++;
+            kh1_gsmem_src_undrawn++;
+            drawn = 0;
+        }
+        if (!drawn) {
+            kh1_gsmem_src_repeats++;
+            sbd[i].tk = snap_takes; /* (sent again: the source is the game's still) */
+            sb_done(bytes);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* gsmem.h: texsrc=1, the upload in progress (its IMAGE data whole at src, bytes long, the game's own memory) bound to
  * its source: 1 when done so (nothing to store), 0 to upload it as before */
 int kh1_gsmem_image_src(const void *src, u32 bytes) {
-    u32 k;
+    u32 k, kr;
     sb_why = SBW_UPLOAD;
     if (kh1_gsmem_texsrc != 1 || !sb_ok(src, bytes)) return 0;
     sb_up.psm = trx.psm; sb_up.bp = trx.bp; sb_up.bw = trx.bw;
     sb_up.x0 = trx.x0; sb_up.y0 = trx.y0; sb_up.w = trx.w; sb_up.h = trx.h;
     sb_up.at = trx.at;
     k = sb_h[sb_key(trx.bp, trx.psm, trx.bw)];
-    if (k) { /* the newest binding there again: the same source over the same rectangle, all of it still waiting */
-        const u32 i = k - 1;
-        if (sbd[i].src == (const u8 *)src && sbd[i].bytes == bytes && !sbd[i].chk && sbd[i].tag == kh1_gsmem_src_tag &&
-            sbd[i].psm == trx.psm && sbd[i].bp == trx.bp && sbd[i].bw == trx.bw && sbd[i].x0 == trx.x0 &&
-            sbd[i].y0 == trx.y0 && sbd[i].w == trx.w && sbd[i].h == trx.h && sb_valid(i, trx.at) &&
-            trust_sample(src, bytes) == sbd[i].ts) {
-            /* (a page a draw marked since: bound again below, as a store clears the marks.  Stage 4 part 2: with
-             * snapsrc the marks are cleared as a store of the same bytes clears them (band_mark: no stamp, no version,
-             * the blocks' hashes kept), the binding kept: the Dive's slot capture upload, drawn over every frame, was
-             * bound again each time and its 1,024 blocks stored and hashed again for the texture's signature) */
-            u32 lg = kb_lg(trx.psm), bw = blk_w(trx.psm), bh = blk_h(trx.psm), bx, by, drawn = 0;
-            for (by = 0; by < trx.h && !drawn; by += bh)
-                for (bx = 0; bx < trx.w; bx += bw) drawn |= page_drawn[(trx.at[by * trx.w + bx] >> lg) >> 5 & 511];
-            if (drawn && SNAPSRC_ON) {
-                for (by = 0; by < trx.h; by += bh)
-                    for (bx = 0; bx < trx.w; bx += bw) PW_SET(page_drawn, (trx.at[by * trx.w + bx] >> lg) >> 5 & 511, 0);
-                marks++;
-                kh1_gsmem_src_undrawn++;
-                drawn = 0;
-            }
-            if (!drawn) {
-                kh1_gsmem_src_repeats++;
-                sbd[i].tk = snap_takes; /* (sent again: the source is the game's still) */
-                sb_done(bytes);
-                return 1;
-            }
-        }
+    if (k && sb_repeat(k - 1, src, bytes)) return 1; /* the newest binding there again */
+    /* #327 (srcrect): else the rectangle's own newest binding again (another rectangle of the base bound since), every
+     * block still waiting in it (one whose blocks were stored is bound again, as before: texmulti keys a texture over
+     * several bindings only while its blocks wait) */
+    kr = kh1_gsmem_srcrect ? sb_hr[sb_rkey(trx.bp, trx.psm, trx.bw, trx.x0, trx.y0, trx.w, trx.h)] : 0;
+    if (kr && kr != k && sbd[kr - 1].own == sbd[kr - 1].n && sb_repeat(kr - 1, src, bytes)) {
+        kh1_gsmem_srcrect_repeats++;
+        return 1;
     }
     seq++; /* the upload's one piece (kh1_gsmem_image's) */
     sb_bind(src, bytes, 0);
@@ -2436,22 +2533,31 @@ int kh1_gsmem_texmulti = 1;
 u32 kh1_gsmem_src_multi;
 static u32 sb_mkey[3];
 static int sb_tex_multi(const u16 *bl, u32 n) {
-    u32 j, b, k, h0 = 0x2545F491u, h1 = 0x9E3779B9u ^ n, h2 = 0x85EBCA77u;
+    u32 j, b, a, c, d, xy, h0 = 0x2545F491u, h1 = 0x9E3779B9u ^ n, h2 = 0x85EBCA77u;
     if (!kh1_gsmem_texmulti) return -1;
+    tk_used = 0;
     for (j = 0; j < n; j++) {
         b = bl[j];
-        if (!sb_of[b]) return -1;
-        k = sb_of[b] - 1u;
-        if (sbd[k].chk) return -1;
-        h0 = fmix(h0 ^ (u32)(unsigned long)sbd[k].src) + j;
-        h1 = fmix(h1 ^ sbd[k].bytes ^ sbd[k].psm << 24 ^ sbd[k].w << 8) * 3 + sb_xy[b];
-        h2 = fmix(h2 ^ sbd[k].ts ^ sbd[k].tag * 0x9E3779B1u) ^ fmix(sb_xy[b] ^ j << 20);
+        /* (a waiting block's binding; #419, texkept: else a stored one's kept identity, or a never written one's) */
+        if (!tk_words(b, &a, &c, &d, &xy)) return -1;
+        h0 = fmix(h0 ^ a) + j;
+        h1 = fmix(h1 ^ c) * 3 + xy;
+        h2 = fmix(h2 ^ d) ^ fmix(xy ^ j << 20);
     }
     sb_mkey[0] = h0;
     sb_mkey[1] = h1;
     sb_mkey[2] = h2;
     return -2;
 }
+/* #406 (docs/emulation-map.md "The lookups with no source key"; config texbig=; 1 the default): a
+ * texture over TB_MAX blocks whose every block waits in a source, over more than one binding, keyed as texmulti keys
+ * the smaller ones (sb_tex_multi over its cells in the texture's order).  Traverse Town's and Deep Jungle's PPP slot
+ * at 0x3600 (256 x 256 T8, filled piece by piece by pppsys.c func_00180ab8's small loads, each bound to its kept copy)
+ * was such a texture: its lookups had no key.  0: the walk wants one binding (as before); 2: check mode, pipes.c
+ * compares each texture a lookup keyed so got with GS memory's decode.  Counts: lookups keyed so */
+int kh1_gsmem_texbig = 1;
+u32 kh1_gsmem_src_big;
+static u16 tb_big[16384];
 static int sb_tex_view(u32 lo, u32 hi) {
     u32 psm = lo >> 20 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, j, i, b;
     const u16 *bl;
@@ -2461,18 +2567,31 @@ static int sb_tex_view(u32 lo, u32 hi) {
     bl = tex_blocks(lo, hi, &n);
     if (!n) return -1;
     if (!bl) { /* (over TB_MAX blocks: its block-sized cells walked here, as tex_blocks lists them) */
-        u32 tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, x, y, k = ~0u;
+        u32 tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, x, y, k = ~0u, m = 0, several = 0;
         u32 bwid = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 ? 16 : 8, bhgt = psm == KH1_PSMCT32 ? 8 : 16;
         for (y = 0; y < 1u << th; y += bhgt)
             for (x = 0; x < 1u << tw; x += bwid) {
                 b = blk_of(psm, kh1_gsmem_addr(psm, tbp, tbw, x, y));
-                if (!sb_of[b] || (k != ~0u && sb_of[b] != k)) return -1;
+                if (!sb_of[b]) {
+                    /* #419 (texkept): a stored block's kept identity, or a never written one's, as texmulti keys */
+                    if (!kh1_gsmem_texkept || !kh1_gsmem_texbig || !kh1_gsmem_texmulti || !tk_ok(b)) return -1;
+                    several = 1;
+                } else if (k != ~0u && sb_of[b] != k) {
+                    if (!kh1_gsmem_texbig || !kh1_gsmem_texmulti) return -1;
+                    several = 1; /* #406 (texbig): over several bindings, texmulti's key over the cells */
+                }
+                if (kh1_gsmem_texbig && m < 16384) tb_big[m++] = (u16)b;
                 k = sb_of[b];
             }
+        if (several) {
+            int r = sb_tex_multi(tb_big, m);
+            if (r == -2) kh1_gsmem_src_big++;
+            return r;
+        }
         i = k - 1u;
         return sbd[i].chk ? -1 : (int)i;
     }
-    if (!sb_of[bl[0]]) return -1;
+    if (!sb_of[bl[0]]) return kh1_gsmem_texkept ? sb_tex_multi(bl, n) : -1; /* (#419, texkept) */
     i = sb_of[bl[0]] - 1u;
     if (sbd[i].chk) return -1;
     for (j = 1; j < n; j++) {
@@ -2495,15 +2614,157 @@ static int sb_tex(u32 lo, u32 hi, int *view) {
     }
     return (int)i;
 }
+/* #419 (texkept=2, the check mode): each lookup keyed with a kept or never written block decodes its texture from GS
+ * memory; its texels' hash is kept under the key (with TEX0's layout) in a table of TKC_N, and a key found there again
+ * with another hash is counted (kh1_gsmem_tk_bad): a key the texture cache would answer with other texels */
+#define TKC_N 4096u
+static struct { u32 lo, hi, k[3], h[2], ok; } *tkc;
+static u32 *tkc_buf, tkc_cap;
+static void tk_check(u32 lo, u32 hi, const u32 *key) {
+    u32 psm = lo >> 20 & 63, tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, tw = 1u << (lo >> 26 & 15);
+    u32 th = 1u << ((lo >> 30 | hi << 2) & 15), n = tw * th, h0 = 0x811C9DC5u, h1 = 0x2545F491u, j, e;
+    hi &= 3;
+    if (!tkc && !(tkc = calloc(TKC_N, sizeof *tkc))) return;
+    if (n > tkc_cap) {
+        u32 *nb = (u32 *)realloc(tkc_buf, n * 4);
+        if (!nb) return;
+        tkc_buf = nb;
+        tkc_cap = n;
+    }
+    if (kh1_gsmem_read_rect(psm, tbp, tbw, 0, 0, tw, th, tkc_buf, tw)) return;
+    for (j = 0; j < n; j++) {
+        h0 = (h0 ^ tkc_buf[j]) * 0x01000193u;
+        h1 = fmix(h1 ^ tkc_buf[j]) + j;
+    }
+    e = (fmix(lo ^ fmix(hi ^ key[0])) ^ fmix(key[1]) * 3 ^ fmix(key[2]) * 5) & (TKC_N - 1);
+    if (tkc[e].lo == lo && tkc[e].hi == hi && tkc[e].k[0] == key[0] && tkc[e].k[1] == key[1] && tkc[e].k[2] == key[2] &&
+        tkc[e].ok) {
+        kh1_gsmem_tk_cmp++;
+        if (tkc[e].h[0] != h0 || tkc[e].h[1] != h1) {
+#if defined(KH1_HOST)
+            if (kh1_gsmem_tk_bad < 8) printf("kh1-host: texkept check: TEX0 %08x %08x: a key named other texels\n", lo, hi);
+#endif
+            kh1_gsmem_tk_bad++;
+        }
+    }
+    tkc[e].lo = lo;
+    tkc[e].hi = hi;
+    tkc[e].k[0] = key[0];
+    tkc[e].k[1] = key[1];
+    tkc[e].k[2] = key[2];
+    tkc[e].h[0] = h0;
+    tkc[e].h[1] = h1;
+    tkc[e].ok = 1;
+}
+/* #423 (docs/emulation-map.md "The send-side block map"; gsimage.c smap): what the game thread's block map needs of
+ * the GS memory model, read only and the same on either thread (a rule or an address, no state the worker writes but
+ * band_ok, which it sets once).  kh1_gsmem_blk_at: the block (0-16383) of pixel (x, y) of a buffer (~0 for a
+ * format the model does not lay out); kh1_gsmem_blk_wh: a block's width | height << 16 in psm's pixels;
+ * kh1_gsmem_src_bindable: 1 when an upload of that rectangle and size from a kept copy is bound to it
+ * (kh1_gsmem_image_src's sb_ok and kb_ok, by their rules, not their state) */
+u32 kh1_gsmem_blk_at(u32 psm, u32 bp, u32 bw, u32 x, u32 y) {
+    u32 a = kh1_gsmem_addr(psm, bp, bw, x, y);
+    return a == ~0u ? ~0u : blk_of(psm, a); /* (~0: a format the model does not lay out) */
+}
+u32 kh1_gsmem_blk_wh(u32 psm) { return blk_w(psm) | blk_h(psm) << 16; }
+int kh1_gsmem_src_bindable(u32 psm, u32 x0, u32 y0, u32 w, u32 h, u32 bytes) {
+    u32 lg = kb_lg(psm), bw = blk_w(psm), bh = blk_h(psm), n = w * h;
+    if (kh1_gsmem_texsrc != 1 || !kh1_gsmem_texblk || !fast_on || band_ok <= 0 || !lg || !w || !h || n > AT_POOL) return 0;
+    if (psm == KH1_PSMT4 && (!t4_ok || !kh1_gsmem_t4band)) return 0;
+    if (x0 % bw || y0 % bh || w % bw || h % bh || x0 + w > 2048 || y0 + h > 2048) return 0;
+    return bytes == (lg == 6 ? n * 4 : lg == 8 ? n : n / 2);
+}
+/* #423 (smap=2, the check mode): at each w_ppp texture lookup (kh1_dma_opk 2) the identity of every block the texture
+ * reads, as the worker has it (tk_peek: a waiting block's binding, a stored block's kept identity, a never written
+ * block's constant), compared with the game thread's block map as it was when the w_ppp op was sent (gsimage.c's
+ * mirror, written by the load ops in the GS queue's order).  kh1_gsmem_smc: [0] lookups checked (one TEX0 once while
+ * nothing moved: the texture cache's and lkop's asks of one lookup are one), [1] both keyed it the same, [2] both
+ * keyed it, some block otherwise (differ), [3] the map keyed it and the worker did not (differ), [4] the worker keyed
+ * it and the map did not (missed), [5] neither, [6] as [3] with a draw mark on one of its pages (a target, which only
+ * the worker sees), [7] blocks compared, [8] of them differing.  kh1_gsmem_smc_last: the last differing lookup's TEX0
+ * lo, its first differing block, the worker's kind (0 none, 1 waiting, 2 kept, 3 never written), the map's (0 none,
+ * 1 an identity, 3 never written), the worker's and the map's address word */
+extern int kh1_gs_smap __attribute__((weak));
+int kh1_gs_smap_words(u32 b, u32 *a, u32 *c, u32 *d, u32 *xy) __attribute__((weak));
+u32 kh1_gs_smap_ver(void) __attribute__((weak));
+extern u32 kh1_dma_opk __attribute__((weak));
+u32 kh1_gsmem_smc[9], kh1_gsmem_smc_last[6];
+static u16 smc_bl[16384];
+static void smap_check(u32 lo, u32 hi) {
+    static u32 l_lo, l_hi, l_seq, l_marks, l_ver, l_ok;
+    u32 psm = lo >> 20 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, j, b, v = kh1_gs_smap_ver();
+    u32 wa, wc, wd, wxy, ma, mc, md, mxy, wkeyed = 1, mkeyed = 1, bad = 0, drawn = 0, fb = 0, fw = 0, fm = 0, fwa = 0, fma = 0;
+    const u16 *bl;
+    if (l_ok && l_lo == lo && l_hi == (hi & 3) && l_seq == seq && l_marks == marks && l_ver == v) return;
+    l_ok = 1;
+    l_lo = lo;
+    l_hi = hi & 3;
+    l_seq = seq;
+    l_marks = marks;
+    l_ver = v;
+    if (tw > 10 || th > 10 || (psm != KH1_PSMCT32 && psm != KH1_PSMT8 && psm != KH1_PSMT4)) return;
+    bl = tex_blocks(lo, hi, &n);
+    if (!n) return;
+    if (!bl) { /* (over TB_MAX blocks: the cells in the texture's order, as sb_tex_view walks them) */
+        u32 tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, x, y;
+        u32 bwid = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 ? 16 : 8, bhgt = psm == KH1_PSMCT32 ? 8 : 16;
+        for (n = y = 0; y < 1u << th; y += bhgt)
+            for (x = 0; x < 1u << tw && n < 16384; x += bwid) smc_bl[n++] = (u16)blk_of(psm, kh1_gsmem_addr(psm, tbp, tbw, x, y));
+        bl = smc_bl;
+    }
+    kh1_gsmem_smc[0]++;
+    for (j = 0; j < n; j++) {
+        int wk, mk;
+        b = bl[j];
+        wk = tk_peek(b, &wa, &wc, &wd, &wxy);
+        mk = kh1_gs_smap_words(b, &ma, &mc, &md, &mxy);
+        if (mk == 3) ma = 0, mc = TK_ZC, md = TK_ZD, mxy = 0;
+        if (!wk) wkeyed = 0;
+        if (!mk) mkeyed = 0;
+        if (page_drawn[b >> 5 & 511]) drawn = 1;
+        kh1_gsmem_smc[7]++;
+        if ((!wk) != (!mk) || (wk && (wa != ma || wc != mc || wd != md || wxy != mxy))) {
+            if (!bad) fb = b, fw = (u32)wk, fm = (u32)mk, fwa = wk ? wa : 0, fma = mk ? ma : 0;
+            bad++;
+        }
+    }
+    kh1_gsmem_smc[8] += bad;
+    if (wkeyed && mkeyed) kh1_gsmem_smc[bad ? 2 : 1]++;
+    else if (mkeyed) kh1_gsmem_smc[drawn ? 6 : 3]++;
+    else if (wkeyed) kh1_gsmem_smc[4]++;
+    else kh1_gsmem_smc[5]++;
+    if (bad && mkeyed && (wkeyed || !drawn)) {
+        kh1_gsmem_smc_last[0] = lo;
+        kh1_gsmem_smc_last[1] = fb;
+        kh1_gsmem_smc_last[2] = fw;
+        kh1_gsmem_smc_last[3] = fm;
+        kh1_gsmem_smc_last[4] = fwa;
+        kh1_gsmem_smc_last[5] = fma;
+#if defined(KH1_HOST)
+        if (kh1_gsmem_smc[2] + kh1_gsmem_smc[3] <= 8)
+            printf("kh1-host: smap check: TEX0 %08x %08x: block %u worker kind %u (%08x), map kind %u (%08x)\n", lo, hi, fb,
+                   fw, fwa, fm, fma);
+#endif
+    }
+}
+
 /* texcache.h's KH1TexSrc: TEX0 (lo, hi)'s source key (address, size, sample) when a binding is the texture; a view's
  * key also takes the binding's rectangle (the same source bound elsewhere lays its bytes out otherwise) */
 int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key) {
-    int view, i = sb_tex(lo, hi, &view);
+    int view, i;
+    if (&kh1_gs_smap && kh1_gs_smap == 2 && kh1_gsmem_texkept && kh1_gs_smap_words && kh1_gs_smap_ver && &kh1_dma_opk &&
+        kh1_dma_opk == 2)
+        smap_check(lo, hi); /* #423 */
+    i = sb_tex(lo, hi, &view);
     if (i == -2) { /* stage 4 finish: over several bindings */
         key[0] = sb_mkey[0];
         key[1] = sb_mkey[1];
         key[2] = sb_mkey[2];
         kh1_gsmem_src_multi++;
+        if (tk_used) { /* #419 (texkept): a kept or never written block in it */
+            kh1_gsmem_tk_n++;
+            if (kh1_gsmem_texkept == 2) tk_check(lo, hi, key);
+        }
         return 2;
     }
     if (i < 0) return 0;
@@ -2578,6 +2839,40 @@ int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out) {
         break;
     }
     return 0;
+}
+
+/* #432 (pipes.c srctex, docs/emulation-map.md "Step 4b"): where TEX0 (lo, hi)'s texels lie in the sources, for the
+ * recording queue's consumer to decode them with no GS memory: the texture's block-sized cells (a block's width and
+ * height in its PSM, or the texture's when smaller) in row order, two words each, the source address of the cell's top
+ * left texel and the source's row length in bytes; a never written block 0, 0 (zeros).  Every cell's block must wait
+ * in a binding that reads its bytes in the texture's own PSM (CT32, T8 or T4), the source as it was bound; a view in
+ * another PSM, a check mode binding, a block stored since (#419's kept blocks: their source may be freed) or a block a
+ * draw marked gives -1.  -2: more than max cells.  Else the cells' count.  Read only */
+int kh1_gsmem_tex_src_cells(u32 lo, u32 hi, u32 *cells, u32 max) {
+    u32 psm = lo >> 20 & 63, tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15;
+    u32 W, H, bw, bh, x, y, b, n = 0, i, stride;
+    if (tw > 10 || th > 10 || (psm != KH1_PSMCT32 && psm != KH1_PSMT8 && psm != KH1_PSMT4)) return -1;
+    W = 1u << tw;
+    H = 1u << th;
+    bw = blk_w(psm) < W ? blk_w(psm) : W;
+    bh = blk_h(psm) < H ? blk_h(psm) : H;
+    if ((W / bw) * (H / bh) > max) return -2;
+    for (y = 0; y < H; y += bh)
+        for (x = 0; x < W; x += bw, n++) {
+            b = blk_of(psm, kh1_gsmem_addr(psm, tbp, tbw, x, y));
+            if (page_drawn[b >> 5 & 511]) return -1;
+            if (sb_of[b]) {
+                i = sb_of[b] - 1u;
+                if (sbd[i].chk || sbd[i].psm != psm || sbd[i].sampled == 2) return -1;
+                cells[2 * n] = (u32)(unsigned long)sb_at(b, &stride);
+                cells[2 * n + 1] = stride;
+            } else if (kh1_gsmem_texkept && tk_ok(b) == 2) {
+                cells[2 * n] = 0;
+                cells[2 * n + 1] = 0;
+            } else
+                return -1;
+        }
+    return (int)n;
 }
 
 /* each block of the band from at on starts a block (2^lg units) and ends in it (b x bh pixels a block) */
@@ -2987,9 +3282,25 @@ static void snp_decode(u8 *d, u32 psm, const u8 *src, u32 stride);
 int kh1_gsmem_cluthash = 1;
 u32 kh1_gsmem_cluthash_n, kh1_gsmem_cluthash_same, kh1_gsmem_cluthash_blk, kh1_gsmem_cluthash_bad;
 #define CLUT_HASHKEY 0x80000001u
+/* #327 (phase 7; config clutnostore=, host KH1_HOST_CLUTNOSTORE; 1 the default): a CLUT load clutsrc keys by its blocks'
+ * sources but does not find kept (a new palette, or its slot taken by another) read its entries through
+ * kh1_gsmem_read_rect / _read_pixel, which stored every block from its source into GS memory first: on gameplay routes
+ * the palettes renderer B and PPP send with their textures, a store each block each new palette.  The entries are now
+ * read from the blocks decoded from their sources into a scratch block each (snp_decode, the frame copy's own decode:
+ * the bytes a store would leave), at the places CBP names in the CLUT's layout (kh1_gsmem_addr's word within its
+ * block: kb gs-clut-readback-honours-cbp-block-offset), so the blocks keep waiting in their sources and GS memory gets
+ * them only when something reads it back (the frame copy's notes, a lookup, a store into the page).  2: check mode,
+ * the entries also read as before (the blocks stored) and compared (kh1_gsmem_clutnostore_bad).  0: stored as before */
+int kh1_gsmem_clutnostore = 1;
+u32 kh1_gsmem_clutnostore_n, kh1_gsmem_clutnostore_bad;
+/* #327: blocks stored into GS memory from a source by the CLUT loads (what clutnostore takes away) */
+u32 kh1_gsmem_clut_stores;
+static u32 clut_miss_b[4], clut_miss_nb; /* (clutsrc's last miss: its blocks, all waiting in sources; 0: none) */
 static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
     u32 key = cbp | cpsm << 14 | (u32)b8 << 20, i = clut_hash(key), b[4], nb, j;
     clut_k_at = -1;
+    clut_miss_nb = 0;
+    ck_kind = 0; /* (#405: set below when a source or hash key finds the slot) */
     if (!fast_on) return 0;
     clut_blocks(cpsm, cbp, b8, b, &nb);
     if (kh1_gsmem_clutsrc && kh1_gsmem_texsrc == 1 && lz_n) {
@@ -3030,6 +3341,10 @@ static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
             i = clut_hash(sk[0] ^ sk[1] * 3 ^ sk[2] * 5);
             clut_k_at = (int)i;
             kh1_gsmem_clutsrc_n++;
+            ck_kind = 1; /* (#405) */
+            ck_sk[0] = sk[0];
+            ck_sk[1] = sk[1];
+            ck_sk[2] = sk[2];
             if (clut_k[i].key == CLUT_SRCKEY && clut_k[i].nb == nb && clut_k[i].sk[0] == sk[0] && clut_k[i].sk[1] == sk[1] &&
                 clut_k[i].sk[2] == sk[2]) {
                 kh1_gsmem_clutsrc_same++;
@@ -3050,10 +3365,16 @@ static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
             clut_k[i].sk[1] = sk[1];
             clut_k[i].sk[2] = sk[2];
             clut_k[i].conv_ok = 0;
+            for (j = 0; j < nb; j++) clut_miss_b[j] = b[j] & 16383; /* (#327: the caller may read them from there) */
+            clut_miss_nb = nb;
             return 0;
         }
     }
-    for (j = 0; lz_n && j < nb; j++) lz_block(b[j]); /* 2026-11-07 */
+    if (lz_n) { /* 2026-11-07 */
+        u32 s0 = kh1_gsmem_src_stored;
+        for (j = 0; lz_n && j < nb; j++) lz_block(b[j]);
+        kh1_gsmem_clut_stores += kh1_gsmem_src_stored - s0; /* (#327) */
+    }
     if (kh1_gsmem_cluthash) { /* 2026-11-13 (gs-ops): by its blocks' content hashes, a slot a palette */
         u32 sk[3], h[4];
         sk[0] = key | nb << 24;
@@ -3072,6 +3393,10 @@ static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
         i = clut_hash(fmix(sk[0]) ^ sk[1] * 3 ^ sk[2] * 5);
         clut_k_at = (int)i;
         kh1_gsmem_cluthash_n++;
+        ck_kind = 2; /* (#405) */
+        ck_sk[0] = sk[0];
+        ck_sk[1] = sk[1];
+        ck_sk[2] = sk[2];
         if (clut_k[i].key == CLUT_HASHKEY && clut_k[i].nb == nb && clut_k[i].sk[0] == sk[0] && clut_k[i].sk[1] == sk[1] &&
             clut_k[i].sk[2] == sk[2]) {
             kh1_gsmem_cluthash_same++;
@@ -3115,6 +3440,56 @@ static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
     clut_k[i].conv_ok = 0;
     return 0;
 }
+/* #327 (clutnostore): the entries of the CLUT clut_kept just missed by its sources (16 x 16 for b8, else 8 x 2, in
+ * read order, as kh1_gsmem_read_rect / _read_pixel give them) read from its blocks decoded from their sources, nothing
+ * stored; 0 when they cannot be (not such a miss, or a block no longer waiting in its binding) */
+static int clut_from_src(u32 cpsm, u32 cbp, int b8, u32 *out) {
+    u8 t[4 * 256] __attribute__((aligned(16))); /* (one array: the reads below index across blocks) */
+    u32 nb = clut_miss_nb, j, x, y, w = b8 ? 16 : 8, h = b8 ? 16 : 2, wm = cpsm == KH1_PSMCT32 ? 63 : 127, st;
+    clut_miss_nb = 0;
+    if (!kh1_gsmem_clutnostore || !nb) return 0;
+    for (j = 0; j < nb; j++) {
+        u32 k = clut_miss_b[j], i = sb_of[k] - 1u;
+        const u8 *at;
+        if (!sb_of[k] || sbd[i].chk || lz_s[k]) return 0;
+        at = sb_at(k, &st); /* (st set before it is read: not in the same argument list) */
+        snp_decode(t + j * 256, sbd[i].psm, at, st);
+    }
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            u32 a = kh1_gsmem_addr(cpsm, cbp, 1, x, y), blk = blk_of(cpsm, a);
+            for (j = 0; j < nb && clut_miss_b[j] != blk; j++) ;
+            if (j == nb) return 0; /* (never: clut_blocks found every block the rectangle lies in) */
+            out[y * w + x] = at_in(t, cpsm, (a & wm) + j * (wm + 1));
+        }
+    kh1_gsmem_clutnostore_n++;
+    return 1;
+}
+/* the CLUT's entries as kh1_gsmem_read_rect / _read_pixel read them (its blocks stored first), the stores counted */
+static void clut_read(u32 cpsm, u32 cbp, int b8, u32 *out) {
+    u32 s0 = kh1_gsmem_src_stored, e;
+    if (!clut_read_src(cpsm, cbp, b8, out)) return; /* (main's clutread: waiting blocks decoded for the read) */
+    if (b8) kh1_gsmem_read_rect(cpsm, cbp, 1, 0, 0, 16, 16, out, 16);
+    else
+        for (e = 0; e < 16; e++) out[e] = kh1_gsmem_read_pixel(cpsm, cbp, 1, e & 7, e >> 3);
+    kh1_gsmem_clut_stores += kh1_gsmem_src_stored - s0;
+}
+/* a missed CLUT's entries: from its sources (clutnostore; its check mode reads them as before too and compares) or as
+ * before */
+static void clut_entries(u32 cpsm, u32 cbp, int b8, u32 *out) {
+    static u32 t[256];
+    if (!clut_from_src(cpsm, cbp, b8, out)) {
+        clut_read(cpsm, cbp, b8, out);
+        return;
+    }
+    if (kh1_gsmem_clutnostore != 2) return;
+    clut_read(cpsm, cbp, b8, t);
+    if (memcmp(t, out, (b8 ? 256 : 16) * 4)) {
+        kh1_gsmem_clutnostore_bad++;
+        memcpy(out, t, (b8 ? 256 : 16) * 4);
+    }
+}
+
 /* 2026-11-13 (gs-ops, docs/native-plan.md "The GS ops shrunk"; config clutlazy=, host KH1_HOST_CLUTLAZY; 1 the default):
  * an 8-bit load from a kept slot copied its 256 entries into the CLUT buffer (512 16-bit stores), though with the
  * slot's conversion kept nothing reads the buffer for most loads (kh1_gsmem_clut answers from the slot).  The copy now
@@ -3196,6 +3571,43 @@ void kh1_gsmem_rep_key(u32 *k) {
     k[4] = seq;
     k[5] = marks;
 }
+/* #405 (docs/emulation-map.md "Source-keyed lookups"; pipes.c rpsrc): the key of the CLUT load of TEX0 (lo, hi) just
+ * done, for pipes.c's memo in place of kh1_gsmem_rep_key's stamps: k[0..2] the key clut_kept found its entries by (its
+ * blocks' bindings and places, with CBP, CPSM and the 8 / 4-bit read: clutsrc; else their content hashes: cluthash),
+ * k[3] its kind (1, 2), k[4] kh1_gsmem_clut's kept answers' generation (the conversions, TEXA's included), k[5] the
+ * draw marks' count (a change only asks the caller to test the CLUT's pages again).  0 when the load had no such key
+ * (read by its address: the old stamps must key it).  A load gsmem.c left out as a repeat (pppskip) keeps the key of
+ * the load it repeats: nothing was stored or bound since */
+int kh1_gsmem_clut_srckey(u32 lo, u32 hi, u32 *k) {
+    if (!ck_kind || lo != ck_lo || hi != ck_hi) return 0;
+    k[0] = ck_sk[0];
+    k[1] = ck_sk[1];
+    k[2] = ck_sk[2];
+    k[3] = ck_kind;
+    k[4] = clut_cgen;
+    k[5] = marks;
+    return 1;
+}
+
+static u32 rgba16(u32 v, u32 texa_lo, u32 texa_hi);
+/* #424 (docs/emulation-map.md "Step 4a"; pipes.c srcop): the palette of the CLUT load of TEX0 (lo, hi) just done, as
+ * kh1_gsmem_clut would answer it for that TEX0 and TEXA, converted from the entries the load's source key found or
+ * kept (ck_v: a clut_k slot's v), not from the CLUT buffer: an 8-bit load's entries go into the buffer swizzled
+ * (clut_put8), a 4-bit one's at CSA as they are, and kh1_gsmem_clut reads them back (CT32: both halves; CT16: the low
+ * half through rgba16 with TEXA).  The count (16 or 256), or 0 when the load had no source key (kh1_gsmem_clut_srckey
+ * would answer 0) */
+int kh1_gsmem_clut_keyed(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
+    u32 psm = lo >> 20 & 63, cpsm = cpsm_of(hi), csa = hi >> 24 & 31, i, n, v;
+    if (!ck_kind || !ck_v || lo != ck_lo || hi != ck_hi) return 0;
+    if (!indexed(psm) || hi >> 23 & 1 || !clut_psm(cpsm) || (bits8(psm) && csa)) return 0;
+    n = bits8(psm) ? 256 : 16;
+    if (cpsm != KH1_PSMCT32) texa_lo &= 0x80FF, texa_hi &= 0xFF;
+    for (i = 0; i < n; i++) {
+        v = n == 256 ? ck_v[(i & 0xE7) | (i & 8) << 1 | (i & 0x10) >> 1] : ck_v[i];
+        out[i] = cpsm == KH1_PSMCT32 ? v : rgba16(v & 0xFFFF, texa_lo, texa_hi);
+    }
+    return (int)n;
+}
 
 void kh1_gsmem_tex0(u32 lo, u32 hi) {
     u32 psm = lo >> 20 & 63, cbp = hi >> 5 & 0x3FFF, cpsm = cpsm_of(hi), csm = hi >> 23 & 1;
@@ -3235,11 +3647,12 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
     how = cpsm | (u32)bits8(psm) << 8 | csa << 16;
     if (bits8(psm)) {
         static u32 c16[256]; /* session 141: the 16 x 16 at once (kh1_gsmem_read_rect's tables), not 256 swizzles */
-        const u32 *c = clut_kept(cpsm, cbp, 1);
+        const u32 *c = (ck_lo = lo, ck_hi = hi, clut_kept(cpsm, cbp, 1));
+        ck_v = c; /* (#424) */
         if (c && c == clut_done && how == clut_done_how) goto same;
         if (!c) {
-            if (clut_read_src(cpsm, cbp, 1, c16)) kh1_gsmem_read_rect(cpsm, cbp, 1, 0, 0, 16, 16, c16, 16);
-            c = clut_keep(c16, 256);
+            clut_entries(cpsm, cbp, 1, c16); /* (#327: from the blocks' sources with clutnostore) */
+            c = ck_v = clut_keep(c16, 256);
         }
         clut_done = clut_k_at < 0 ? 0 : c;
         clut_ver++;
@@ -3257,13 +3670,14 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
         }
         if (kh1_gsmem_clutlazy == 2) clut_put8(clut_chk, c, cpsm);
     } else {
-        const u32 *c = clut_kept(cpsm, cbp, 0);
+        const u32 *c = (ck_lo = lo, ck_hi = hi, clut_kept(cpsm, cbp, 0));
         u32 c8[16];
+        ck_v = c; /* (#424) */
         if (c && c == clut_done && how == clut_done_how) goto same;
         if (!c) {
-            if (clut_read_src(cpsm, cbp, 0, c8))
-                for (e = 0; e < 16; e++) c8[e] = kh1_gsmem_read_pixel(cpsm, cbp, 1, e & 7, e >> 3);
+            clut_entries(cpsm, cbp, 0, c8); /* (#327: from the blocks' sources with clutnostore) */
             c = clut_keep(c8, 16);
+            ck_v = clut_k_at >= 0 ? c : 0; /* (c8 is this call's own) */
         }
         clut_done = clut_k_at < 0 ? 0 : c;
         clut_ver++;
@@ -4147,9 +4561,24 @@ static void kbn_check(u32 b, const u8 *d) {
     kh1_gsmem_kbn_checked++;
     if (kbn_hash(d) != kbn_h[b]) kh1_gsmem_kbn_bad++;
 }
+/* #327 attempt 2 (config freeclean=, host KH1_HOST_FREECLEAN; 1 the default, 0 off): a buffer given up
+ * (kh1_gsmem_src_forget) marked page 0 dirty so that a take would come and free it (kh1_gsmem_snap_same saw a stored
+ * page).  The take then copied page 0 and moved its version in the copy, and every texture over page 0 was read again
+ * from the copy by the GPU thread.  With ldsrc's small loads (#327) a kept copy is given up several times a frame, and
+ * in Traverse Town's first district event a T8H 256 x 256 texture at TBP 0 (1,024 blocks, read as a loose texture)
+ * was read back every frame, its texels the same (gpu.gsreads 27 -> 131 a frame with attempt 1).  Now
+ * kh1_gsmem_snap_same says no while buffers wait (snp_nfree) and page 0 is left alone.  0: page 0 marked as before */
+int kh1_gsmem_freeclean = 1;
 /* (2026-12-10, smlsrc: the small loads' own copies are given up a few a frame, and more at a load: the list grows
- * rather than free one a note may still point into) */
-static void **snp_free;
+ * rather than free one a note may still point into; #327: before it grows, those no note points into are freed,
+ * snp_free_unref) */
+typedef struct {
+    void *p;
+    u32 n;   /* (#327: its bytes, for snp_free_unref) */
+    u8 held; /* (snp_free_unref's) */
+} SnpFree;
+static SnpFree *snp_free;
+u32 kh1_gsmem_src_kept_late; /* #327: buffers given up while the list could not grow and every one was still noted */
 static u32 snp_nfree, snp_cfree;
 
 /* ---- 2026-11-15 (docs/target-uploads.md "Stamps"; vitagl.c / gxm.c upstamp) ----
@@ -4340,7 +4769,7 @@ static void snp_put(u32 b) {
     snp_decode(snap_vm + b * 256, snp_psm[b], snp_src[b], snp_st[b]);
     if (snp_psm[b] == SNP_RAW && kh1_gsmem_kbnote == 2) kbn_check(b, snap_vm + b * 256);
     if (snap_cid[snap_r]) snap_cid[snap_r][b][2] = 0; /* (snapblk: the copy's bytes there no longer the id's) */
-    snp_src[b] = 0;
+    __atomic_store_n(&snp_src[b], (const u8 *)0, __ATOMIC_RELEASE); /* (#327: after the decode's reads: snp_free_unref) */
     snp_pc[b >> 5]--;
     snp_n--;
     kh1_gsmem_snp_put++;
@@ -4660,7 +5089,7 @@ int kh1_gsmem_snap_take_into(int k) {
     kh1_gsmem_snap_pages += n;
     kh1_gsmem_snap_left += left;
     while (snp_nfree) { /* (given up before this take: no note points into them now) */
-        free(snp_free[--snp_nfree]);
+        free(snp_free[--snp_nfree].p);
         kh1_gsmem_src_freed++;
     }
     return (int)n;
@@ -4749,6 +5178,29 @@ int kh1_gsmem_snap_take(void) { return kh1_gsmem_snap_take_into(0); }
 /* (snap2) the copy the readers below read: the GPU frame's thread, before a frame's submit */
 void kh1_gsmem_snap_select(int k) { snap_r = k & 1; }
 
+/* #327: the list of buffers given up full (ldsrc's small loads replace a kept copy every time their bytes change, and
+ * #329's frame ops may go without a take for a while): those no note of the frame copy points into are freed now, as
+ * a take frees them all (no reader can reach a buffer but through a note) */
+static void snp_free_unref(void) {
+    u32 b, i, n;
+    for (i = 0; i < snp_nfree; i++) snp_free[i].held = 0;
+    for (b = 0; b < 16384; b++) {
+        const u8 *p = __atomic_load_n(&snp_src[b], __ATOMIC_ACQUIRE);
+        if (!p) continue;
+        for (i = 0; i < snp_nfree; i++)
+            if (p >= (const u8 *)snp_free[i].p && p < (const u8 *)snp_free[i].p + snp_free[i].n) snp_free[i].held = 1;
+    }
+    for (i = n = 0; i < snp_nfree; i++) {
+        if (snp_free[i].held) {
+            snp_free[n++] = snp_free[i];
+            continue;
+        }
+        free(snp_free[i].p);
+        kh1_gsmem_src_freed++;
+    }
+    snp_nfree = n;
+}
+
 /* gsmem.h: the bindings whose source lies in [src, src + bytes) given up: their waiting blocks stored from it, the
  * bindings no longer found; with free_it the buffer is freed once no copy's note can point into it */
 void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it) {
@@ -4767,26 +5219,25 @@ void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it) {
         kh1_gsmem_src_freed++;
         return;
     }
+    if (snp_nfree == snp_cfree && snp_nfree) snp_free_unref(); /* (#327: the ones no note points into freed first) */
     if (snp_nfree == snp_cfree) {
         u32 c = snp_cfree ? snp_cfree * 2 : 64;
-        void **nf = (void **)realloc(snp_free, c * sizeof *nf);
+        SnpFree *nf = (SnpFree *)realloc(snp_free, c * sizeof *nf);
         if (!nf && !snp_nfree) { /* (no list at all: freed now, as with no frame copy) */
             free((void *)src);
             kh1_gsmem_src_freed++;
             return;
         }
-        if (!nf) { /* (no room for the list: the oldest freed, as before) */
-            free(snp_free[0]);
-            memmove(snp_free, snp_free + 1, (snp_nfree - 1) * sizeof *snp_free);
-            snp_nfree--;
-            kh1_gsmem_src_freed++;
-        } else {
-            snp_free = nf;
-            snp_cfree = c;
+        if (!nf) { /* (no room for the list, every one still noted: this one is kept, not freed under a note) */
+            kh1_gsmem_src_kept_late++;
+            return;
         }
+        snp_free = nf;
+        snp_cfree = c;
     }
-    snp_free[snp_nfree++] = (void *)src;
-    dirty_pg[0] = 1; /* (a take comes: kh1_gsmem_snap_same says no) */
+    snp_free[snp_nfree].n = bytes;
+    snp_free[snp_nfree++].p = (void *)src;
+    if (!kh1_gsmem_freeclean) dirty_pg[0] = 1; /* (a take comes: kh1_gsmem_snap_same says no; #327: by snp_nfree) */
     snap_touch = 1;
 }
 
@@ -4794,6 +5245,7 @@ void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it) {
 int kh1_gsmem_snap_same(void) {
     u32 p;
     if (!snap_vmb[snap_w]) return 0;
+    if (kh1_gsmem_freeclean && snp_nfree) return 0; /* (#327 freeclean: buffers wait for a take to be freed) */
     for (p = 0; p < 512; p++)
         if (dirty_pg[p]) return 0;
     return memcmp(snap_seqb[snap_w], page_seq, sizeof snap_seqb[snap_w]) == 0; /* (the copy the last take wrote) */

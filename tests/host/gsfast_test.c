@@ -515,6 +515,29 @@ static void src_test(void) {
         printf("gsfast_test: clutsrc: %u CLUT loads compared from a source, %u the same; check mode %u, %u differ\n", n0, s0,
                kh1_gsmem_clutsrc_n - n0, kh1_gsmem_clutsrc_bad);
     }
+    { /* #327 (clutnostore): the missed CLUT loads above read from their blocks' sources (their palettes hashed into the
+       * texsrc runs' state, compared with texsrc=0's), then once more in check mode (read both ways) and once with it off */
+        extern int kh1_gsmem_clutnostore;
+        extern u32 kh1_gsmem_clutnostore_n, kh1_gsmem_clutnostore_bad, kh1_gsmem_clut_stores;
+        u32 n0 = kh1_gsmem_clutnostore_n, st0, st1, n1;
+        CHECK("clutnostore: CLUT loads read from their sources", n0 > 10);
+        kh1_gsmem_clutnostore = 2;
+        src_test_one();
+        n1 = kh1_gsmem_clutnostore_n;
+        kh1_gsmem_clutnostore = 1;
+        CHECK("clutnostore=2: the entries as the stored blocks give them", n1 > n0 && kh1_gsmem_clutnostore_bad == 0);
+        st0 = kh1_gsmem_clut_stores;
+        src_test_one();
+        st0 = kh1_gsmem_clut_stores - st0;
+        kh1_gsmem_clutnostore = 0;
+        st1 = kh1_gsmem_clut_stores;
+        src_test_one();
+        st1 = kh1_gsmem_clut_stores - st1;
+        kh1_gsmem_clutnostore = 1;
+        CHECK("clutnostore: fewer blocks stored by CLUT loads than with it off", st0 < st1);
+        printf("gsfast_test: clutnostore: %u CLUT loads from their sources, check mode %u, %u differ; blocks stored by CLUT "
+               "loads a pass %u (off: %u)\n", n0, n1 - n0, kh1_gsmem_clutnostore_bad, st0, st1);
+    }
 }
 static void src_test_one(void) {
     static const u32 tps[] = { KH1_PSMCT32, KH1_PSMZ32, KH1_PSMT8, KH1_PSMT4 };
@@ -751,6 +774,8 @@ static void src_test_one(void) {
  * bindings: keyed as one (kh1_gsmem_tex_src 2) only while every block waits, its texels as GS memory then reads them,
  * the same key for the same sources again, another key when a half comes from another source or when the bindings'
  * order leaves other blocks in each */
+extern int kh1_gsmem_texkept;
+extern u32 kh1_gsmem_tk_n;
 static void multi_test(void) {
     extern int kh1_gsmem_texmulti;
     extern u32 kh1_gsmem_src_multi;
@@ -771,7 +796,9 @@ static void multi_test(void) {
     CHECK("texmulti: read from its sources", kh1_gsmem_tex_src_read(lo, hi, ta) == 0);
     kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, tb, 64);
     CHECK("texmulti: its texels as GS memory's", memcmp(ta, tb, sizeof ta) == 0);
+    kh1_gsmem_texkept = 0; /* (#419: texkept keeps a stored block's identity; kept_test) */
     CHECK("texmulti: not keyed once its blocks were stored", kh1_gsmem_tex_src(lo, hi, k2) == 0);
+    kh1_gsmem_texkept = 1;
     HALVES(0, 1);
     CHECK("texmulti: the same sources again, the same key", kh1_gsmem_tex_src(lo, hi, k2) == 2 && !memcmp(k1, k2, sizeof k1));
     HALVES(2, 1);
@@ -787,6 +814,119 @@ static void multi_test(void) {
     CHECK("texmulti=0: not keyed", kh1_gsmem_tex_src(lo, hi, k2) == 0);
     kh1_gsmem_texmulti = 1;
 #undef HALVES
+}
+
+/* #419 (gsmem.c texkept): a texture over two bindings keeps its key once its blocks were stored from their sources
+ * (read back), its texels as GS memory's; a store that changes a block's bytes ends that block's identity; a texture
+ * over blocks never written since the reset is keyed; texkept=0 keys neither */
+static void kept_test(void) {
+    extern int kh1_gsmem_texmulti;
+    static u32 ta[64 * 64], tb[64 * 64];
+    const u32 bp = 0x1000, lo = bp | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30, hi = 6u >> 2;
+    const u32 lz = 0x2000 | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30;
+    u32 k1[3], k2[3], k3[3], n0;
+    kh1_gsmem_texsrc = 1;
+    kh1_gsmem_snapsrc = 1;
+    kh1_gsmem_texmulti = 1;
+    kh1_gsmem_texkept = 1;
+    kh1_gsmem_reset();
+    kh1_gsmem_fast(1);
+    up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, sp_pool[0], 64 * 32 * 4);
+    up_m(KH1_PSMCT32, bp, 1, 0, 32, 64, 32, sp_pool[1], 64 * 32 * 4);
+    CHECK("texkept: keyed while its blocks wait", kh1_gsmem_tex_src(lo, hi, k1) == 2);
+    kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, tb, 64); /* (stores every block from its source) */
+    n0 = kh1_gsmem_tk_n;
+    CHECK("texkept: the same key once its blocks were stored", kh1_gsmem_tex_src(lo, hi, k2) == 2 &&
+          !memcmp(k1, k2, sizeof k1) && kh1_gsmem_tk_n == n0 + 1);
+    CHECK("texkept: read as GS memory reads it", kh1_gsmem_tex_src_read(lo, hi, ta) == 0 && !memcmp(ta, tb, sizeof ta));
+    kh1_gsmem_write_pixel(KH1_PSMCT32, bp, 1, 5, 40, tb[40 * 64 + 5]); /* (the same bits: nothing changed) */
+    CHECK("texkept: the same bits stored again keep the key", kh1_gsmem_tex_src(lo, hi, k2) == 2 && !memcmp(k1, k2, sizeof k1));
+    kh1_gsmem_write_pixel(KH1_PSMCT32, bp, 1, 5, 40, ~tb[40 * 64 + 5]);
+    CHECK("texkept: a changed block ends the key", kh1_gsmem_tex_src(lo, hi, k2) == 0);
+    CHECK("texkept: never written blocks keyed", kh1_gsmem_tex_src(lz, hi, k3) == 2);
+    kh1_gsmem_texkept = 0;
+    CHECK("texkept=0: never written blocks not keyed", kh1_gsmem_tex_src(lz, hi, k3) == 0);
+    up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, sp_pool[0], 64 * 32 * 4);
+    up_m(KH1_PSMCT32, bp, 1, 0, 32, 64, 32, sp_pool[1], 64 * 32 * 4);
+    kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, tb, 64);
+    CHECK("texkept=0: not keyed once its blocks were stored", kh1_gsmem_tex_src(lo, hi, k2) == 0);
+    kh1_gsmem_texkept = 1;
+}
+
+/* #327 (gsmem.c srcrect): two rectangles of one base (a CT32 64 x 64 texture's halves) uploaded in turn from the same
+ * sources, as ldsrc's small loads fill Traverse Town's event texture piece by piece: with srcrect=1 the second round
+ * binds nothing (each half finds its own binding again, the base's newest being the other half's) and the texture's
+ * version stays; srcrect=0 binds both halves again.  The texels read as GS memory's either way */
+static void srcrect_test(void) {
+    extern int kh1_gsmem_srcrect, kh1_gsmem_texmulti;
+    extern u32 kh1_gsmem_srcrect_repeats;
+    static u32 ta[64 * 64], tb[64 * 64];
+    const u32 bp = 0x1000, lo = bp | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30, hi = 6u >> 2;
+    u32 n, on;
+    for (on = 0; on < 2; on++) {
+        u32 b0, r0, rr0, v0;
+        kh1_gsmem_srcrect = (int)(1 - on);
+        kh1_gsmem_texsrc = 1;
+        kh1_gsmem_snapsrc = 1;
+        kh1_gsmem_texmulti = 1;
+        kh1_gsmem_reset();
+        kh1_gsmem_src_reset();
+        kh1_gsmem_fast(1);
+        for (n = 0; n < 2 * 32 * 64 * 4; n++) sp_pool[n / (32 * 64 * 4)][n % (32 * 64 * 4)] = (u8)(n * 11 + 5);
+#define HALVES() (up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, sp_pool[0], 64 * 32 * 4), \
+                  up_m(KH1_PSMCT32, bp, 1, 0, 32, 64, 32, sp_pool[1], 64 * 32 * 4))
+        HALVES();
+        b0 = kh1_gsmem_src_binds;
+        r0 = kh1_gsmem_src_repeats;
+        rr0 = kh1_gsmem_srcrect_repeats;
+        v0 = kh1_gsmem_tex_ver(lo, hi);
+        HALVES();
+        if (!on) {
+            CHECK("srcrect: both halves again bind nothing", kh1_gsmem_src_binds == b0 && kh1_gsmem_src_repeats == r0 + 2);
+            CHECK("srcrect: the first half found by its rectangle", kh1_gsmem_srcrect_repeats == rr0 + 1);
+            CHECK("srcrect: the texture's version stays", kh1_gsmem_tex_ver(lo, hi) == v0);
+        } else {
+            CHECK("srcrect=0: both halves bound again", kh1_gsmem_src_binds == b0 + 2 && kh1_gsmem_srcrect_repeats == rr0);
+        }
+        CHECK("srcrect: read from its sources", kh1_gsmem_tex_src_read(lo, hi, ta) == 0);
+        kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, tb, 64);
+        CHECK("srcrect: its texels as GS memory's", memcmp(ta, tb, sizeof ta) == 0);
+#undef HALVES
+    }
+    kh1_gsmem_srcrect = 1;
+}
+
+/* #327 (gsmem.c freeclean): a buffer given up (kh1_gsmem_src_forget, free_it) waits for the next take to be freed.
+ * It marked page 0 dirty for that, so the take copied page 0 and moved its version, and a texture over page 0 was read
+ * again from the copy (Traverse Town: a T8H 256 x 256 at TBP 0 every frame).  With freeclean=1 the take still comes
+ * (kh1_gsmem_snap_same says no) and page 0's version stays; 0 marks page 0, and its version moves with snapver=0 (since
+ * 0.4.0's snapver=1 a page's version moves only when a block of it was copied, so it stays there too) */
+static void freeclean_test(void) {
+    extern int kh1_gsmem_freeclean, kh1_gsmem_snapver;
+    const u32 lo = 0 | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30, hi = 6u >> 2;
+    int sv = kh1_gsmem_snapver;
+    u32 on;
+    for (on = 0; on < 3; on++) {
+        u32 v0;
+        void *buf = malloc(4096);
+        kh1_gsmem_freeclean = on == 0;
+        kh1_gsmem_snapver = on == 2 ? 1 : 0;
+        kh1_gsmem_reset();
+        kh1_gsmem_fast(1);
+        kh1_gsmem_snap_take();
+        kh1_gsmem_snap_take();
+        v0 = kh1_gsmem_snap_tex_ver(lo, hi);
+        CHECK("freeclean: nothing new, the take would copy nothing", kh1_gsmem_snap_same());
+        kh1_gsmem_src_forget(buf, 4096, 1);
+        CHECK("freeclean: a buffer to free, a take comes", !kh1_gsmem_snap_same());
+        kh1_gsmem_snap_take();
+        if (on == 0) CHECK("freeclean: page 0's version stays", kh1_gsmem_snap_tex_ver(lo, hi) == v0);
+        else if (on == 1) CHECK("freeclean=0 snapver=0: page 0's version moves", kh1_gsmem_snap_tex_ver(lo, hi) != v0);
+        else CHECK("freeclean=0 snapver=1: page 0's version stays", kh1_gsmem_snap_tex_ver(lo, hi) == v0);
+        CHECK("freeclean: then nothing new again", kh1_gsmem_snap_same());
+    }
+    kh1_gsmem_freeclean = 1;
+    kh1_gsmem_snapver = sv;
 }
 
 /* 2026-11-16 (docs/road-to-30.md step 11, docs/gs-ops-wait.md; gsmem.c srcsig): a texture bound to its source again
@@ -974,8 +1114,16 @@ int main(int argc, char **argv) {
     u32 sprites = getenv("KH1_SELFTEST_QUICK") && !strcmp(getenv("KH1_SELFTEST_QUICK"), "1") ? 100u : 600u;
     KH1GsMemStats s0, s1;
     static u32 rect[256 * 256];
+    if (argc > 1 && !strcmp(argv[1], "rect")) { /* #327: srcrect and freeclean only */
+        srcrect_test();
+        freeclean_test();
+        printf("gsfast_test: %s (rect: uploads into one base's rectangles in turn, a given-up buffer and page 0)\n",
+               fails ? "FAIL" : "PASS");
+        return fails != 0;
+    }
     if (argc > 1 && argv[1][0] == 'm') { /* stage 4 finish: the texture over two bindings only */
         multi_test();
+        kept_test();
         printf("gsfast_test: %s (multi: a texture over two bindings)\n", fails ? "FAIL" : "PASS");
         return fails != 0;
     }
@@ -1352,6 +1500,8 @@ int main(int argc, char **argv) {
     lz_test(0);
     src_test();
     multi_test();
+    srcrect_test();
+    freeclean_test();
     /* tex_scan's memo: a write into the texture's pages, or a draw into them, is seen at once */
     kh1_gsmem_reset();
     {

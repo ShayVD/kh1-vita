@@ -1993,7 +1993,7 @@ static void ndg_hash(u32 base, u32 lead, u32 ua, u32 un, u32 i7, u32 e7, u32 *ou
     out[1] = h1 ^ (h3 << 13 | h3 >> 19);
 }
 /* #196 (gumskip, vu1.c kh1_vu1_gumskip): VU address a's qword as the held unpacks (nc_q, in order) will leave it, VU
- * memory's where none of them writes it; each held element decoded as unpack() writes it (MODE 0: the unmasked formats
+ * memory's where none of them writes it (#341: and the owed ones, nc_lz, written before them); each held element decoded as unpack() writes it (MODE 0: the unmasked formats
  * as unpack_fast, the masked 32-bit ones as unpack_mfast with the MASK / ROW / COL kept with them).  The result is one of
  * four buffers, good until the fourth call after */
 static u32 ndg_vqb[4][4], ndg_vqi, ndg_vqstale;
@@ -2027,6 +2027,22 @@ static const u32 *ndg_vq(u32 a) {
             return v;
         }
         i = nc_n; /* (none: VU memory's) */
+    }
+    for (i = 0; i < nc_lzn; i++) { /* #341: the owed unpacks first (they are written before the held ones), in order */
+        const NcUp *e = &nc_lz[i];
+        u32 d = (a - e->addr) & (DATA_QW - 1), c, k;
+        if (e->cl == e->wl) {
+            if ((k = d) >= e->num) continue;
+            c = e->wl == 1 ? 0 : k % e->wl;
+        } else {
+            c = d % e->cl;
+            if (c >= e->wl || (k = d / e->cl * e->wl + c) >= e->num) continue;
+        }
+        if (!v) {
+            v = ndg_vqb[ndg_vqi++ & 3];
+            memcpy(v, mem[a], 16);
+        }
+        ndg_vqel(e, k, c, v);
     }
     for (i = 0; i < nc_n; i++) {
         const NcUp *e = &nc_q[i];
@@ -2970,13 +2986,42 @@ static void gm_set(GmB *m, const GkV *v, u32 base, int fresh) {
 static int gm_routine(const GmB *m, u32 j, const GkV *v, u32 i, u32 c1, u32 c3) {
     u32 a = v->mm[i] & (DATA_QW - 1), vr, sr;
     const u32 *t;
-    if (!(m->none[j] >> i & 1)) return gk_routine(v->mm[i], c1, c3);
+    if (!(m->none[j] >> i & 1) || nc_lzn) return gk_routine(v->mm[i], c1, c3); /* (#341: owed ones through ndg_vq) */
     kh1_vu1_gm_n[3]++;
     t = mem[a];
     vr = t[0] & 0xFFFF & (MICRO_N - 1);
     sr = t[1] & 0xFFFF & (MICRO_N - 1);
     if (c3) return (vr == 0xa2 && sr == 0x105) || (vr == 0xb8 && sr == 0x10d);
     return vr == (c1 ? 0xc3u : 0xc8u) || vr == (c1 ? 0xd7u : 0xdfu);
+}
+/* #341's check mode (vu1.c nc_go): at a Gummi hit with owed unpacks, every qword ndg_vq gives against VU memory as the
+ * owed unpacks kept whole (go_sh) and then the held ones would leave it, written on a copy (the state put back after) */
+void kh1_vif1_keep(int slot);
+void kh1_vif1_back(int slot);
+static void ndg_gocheck(void) {
+    static u32 b[DATA_QW][4];
+    const u32 *s_gk = gk_w;
+    u32 s_ga = gk_addr, s_gn = gk_num, s_w78 = gs_w78, a, bad = 0;
+    KH1Vu1Stats s_st = st;
+    if (!go_shn || go_mix) return;
+    kh1_vif1_keep(2);
+    nc_writing = 1;
+    for (a = 0; a < go_shn; a++) nc_write(&go_sh[a]);
+    for (a = 0; a < nc_n; a++) nc_write(&nc_q[a]);
+    nc_writing = 0;
+    memcpy(b, mem, sizeof mem);
+    kh1_vif1_back(2);
+    gk_w = s_gk;
+    gk_addr = s_ga;
+    gk_num = s_gn;
+    gs_w78 = s_w78;
+    st = s_st;
+    for (a = 0; a < DATA_QW && !bad; a++)
+        if (memcmp(ndg_vq(a), b[a], 16)) bad = a + 1;
+    kh1_vu1_go_n[5]++;
+    if (bad && !kh1_vu1_go_n[6]++)
+        printf("kh1-vu1: gumfast check (#341): a Gummi hit's qword %03x read with owed unpacks differs from VU memory's as "
+               "written\n", bad - 1);
 }
 static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
     u32 base = top & (DATA_QW - 1), c1 = kind == 1, c3 = kind == 3, i, held = 0, lim, o7, len, ncb, nm, wq = 0;
@@ -2987,7 +3032,7 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
     GmB *gm = 0;
     (void)pc;
     *rk = 0;
-    if (kh1_natvbgum != 1 || !kh1_natvb || !kh1_vu1_draw || kh1_vu1_natcheck || !gw || nc_lzn) return 0;
+    if (kh1_natvbgum != 1 || !kh1_natvb || !kh1_vu1_draw || kh1_vu1_natcheck || !gw || (nc_lzn && !GO_ON)) return 0;
     for (i = 0; i < nc_n; i++) held |= nc_q[i].w == gw && (nc_q[i].cmd & 0x7F) == 0x78;
     if (!held) return 0;
     kh1_vu1_gs_held++;
@@ -3120,6 +3165,7 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
         gs_done = 1;
         return 0;
     } else {
+        if (GO_CHK && nc_lzn) ndg_gocheck();
         for (i = 0; i < nc_n; i++) {
             kh1_vu1_gs_qw += nc_q[i].num;
             st.unpacks++;
@@ -3138,6 +3184,152 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
     ndg_part(pt, 2);
     return 1;
 }
+/* #402 (host/null/dmawalk.c gumfast bit 32: gumfast=56, off by default since #431; docs/gummi-flight-profile.md): the
+ * Gummi programs' set-up run (MSCAL 000; P100, P101 and P103 have the same 44 instructions at 000-02b, tr_100 in
+ * out/gen/vu1_tr.c) as C, reading its 21 qwords (VU qw 0-0x14) through ndg_vq: from the owed absolute unpacks' EE
+ * words (vu1.c nc_go) where they cover them, VU memory's elsewhere.  It loads vf05-08 (qw 8-11) and vf09-12 (qw 0xd-0x10)
+ * and makes vf01-04 of them, vf13-16 (qw 4-7) and vf17-20 (qw 0x11-0x14) and makes vf05-08 of those, then vf09-12 again
+ * (qw 0-3) and vf30 (qw 0xc); vi01 0x0d, MAC the last MADD's, its end PC 02c; VU memory is not written.  So the owed
+ * unpacks stay owed past it, and the next object's same-start unpacks drop them unwritten.  The same arithmetic as the
+ * translation (vu_opbl, vu_opbel and its scalar form) in the same order (VU memory read straight when nothing is owed) */
+static void ndg_setup_c(void) {
+#define SQ(a) (nc_lzn ? ndg_vq(a) : (const u32 *)mem[a])
+    u32 m = 0, u[4], k;
+    for (k = 0; k < 4; k++) vu_put(vf[5 + k], SQ(8 + k), 0xf);   /* 001-004 */
+    for (k = 0; k < 4; k++) vu_put(vf[9 + k], SQ(0xd + k), 0xf); /* 006-009 */
+    { u32 *t = acc; vu_opbl(t, K_MUL, vf[5], vf[9], 0, acc, 1, 1, 1); } /* 00a */
+    vu_put(vf[13], SQ(4), 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[6], vf[9], 1, acc, 1, 1, 0); }
+    vu_put(vf[14], SQ(5), 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[7], vf[9], 2, acc, 1, 1, 0); }
+    vu_put(vf[15], SQ(6), 0xf);
+    { u32 *t = vf[1]; vu_opbl(t, K_MADD, vf[8], vf[9], 3, acc, 1, 1, 0); }
+    vu_put(vf[16], SQ(7), 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MUL, vf[5], vf[10], 0, acc, 1, 1, 0); } /* 00e */
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[6], vf[10], 1, acc, 1, 1, 0); }
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[7], vf[10], 2, acc, 1, 1, 0); }
+    vu_put(vf[17], SQ(0x11), 0xf);
+    { u32 *t = vf[2]; vu_opbl(t, K_MADD, vf[8], vf[10], 3, acc, 1, 1, 0); }
+    vu_put(vf[18], SQ(0x12), 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MUL, vf[5], vf[11], 0, acc, 1, 1, 0); } /* 012 */
+    vu_put(vf[19], SQ(0x13), 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[6], vf[11], 1, acc, 1, 1, 0); }
+    vu_put(vf[20], SQ(0x14), 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[7], vf[11], 2, acc, 1, 1, 0); }
+    { u32 *t = vf[3]; vu_opbl(t, K_MADD, vf[8], vf[11], 3, acc, 1, 1, 0); }
+    { u32 *t = acc; vu_opbl(t, K_MUL, vf[5], vf[12], 0, acc, 1, 1, 0); } /* 016 */
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[6], vf[12], 1, acc, 1, 1, 0); }
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[7], vf[12], 2, acc, 1, 1, 0); }
+    { u32 *t = vf[4]; vu_opbl(t, K_MADD, vf[8], vf[12], 3, acc, 1, 1, 0); }
+    { u32 *t = acc; vu_opbl(t, K_MUL, vf[13], vf[17], 0, acc, 1, 1, 0); } /* 01a */
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[14], vf[17], 1, acc, 1, 1, 0); }
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[15], vf[17], 2, acc, 1, 1, 0); }
+    { u32 *t = vf[5]; vu_opbl(t, K_MADD, vf[16], vf[17], 3, acc, 1, 1, 0); }
+    { u32 *t = acc; vu_opbl(t, K_MUL, vf[13], vf[18], 0, acc, 1, 1, 0); } /* 01e */
+    vu_put(vf[9], SQ(0), 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[14], vf[18], 1, acc, 1, 1, 0); }
+    vu_put(vf[10], SQ(1), 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[15], vf[18], 2, acc, 1, 1, 0); }
+    vu_put(vf[11], SQ(2), 0xf);
+    { u32 *t = vf[6]; vu_opbl(t, K_MADD, vf[16], vf[18], 3, acc, 1, 1, 0); }
+    vu_put(vf[12], SQ(3), 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MUL, vf[13], vf[19], 0, acc, 1, 1, 0); } /* 022 */
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[14], vf[19], 1, acc, 1, 1, 0); }
+    vu_put(vf[30], SQ(0xc), 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[15], vf[19], 2, acc, 1, 1, 0); }
+    { u32 *t = vf[7]; vu_opbl(t, K_MADD, vf[16], vf[19], 3, acc, 1, 1, 0); }
+    { u32 *t = acc; vu_opbl(t, K_MUL, vf[13], vf[20], 0, acc, 1, 1, 0); } /* 026 */
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[14], vf[20], 1, acc, 1, 1, 0); }
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[15], vf[20], 2, acc, 1, 1, 0); }
+    if (!vu_opbel(u, K_MADD, vf[16], vf[20], 3, acc, 0xf, &m)) { /* 029 (the translation's scalar form) */
+        f32 r0, r1, r2, r3;
+        r0 = fin(acc[0]) + fin(vf[16][0]) * fin(vf[20][3]);
+        u[0] = fout(r0, 0, &m);
+        r1 = fin(acc[1]) + fin(vf[16][1]) * fin(vf[20][3]);
+        u[1] = fout(r1, 1, &m);
+        r2 = fin(acc[2]) + fin(vf[16][2]) * fin(vf[20][3]);
+        u[2] = fout(r2, 2, &m);
+        r3 = fin(acc[3]) + fin(vf[16][3]) * fin(vf[20][3]);
+        u[3] = fout(r3, 3, &m);
+    }
+    vu_put(vf[8], u, 0xf);
+    vi[1] = 0xd;
+    mac_now = m;
+    tpc = 0x2c & (MICRO_N - 1);
+    st.insns += 44;
+    st.cycles += 44;
+#undef SQ
+}
+/* (ndg_setup's check: the registers a run may change, as one block) */
+typedef struct {
+    u32 vf[32][4], acc[4], r[12];
+    u16 vi[16];
+} NdgSu;
+static void ndg_su_get(NdgSu *s) {
+    memcpy(s->vf, vf, sizeof vf);
+    memcpy(s->acc, acc, sizeof acc);
+    memcpy(s->vi, vi, sizeof vi);
+    s->r[0] = q_reg; s->r[1] = p_reg; s->r[2] = i_reg; s->r[3] = r_reg; s->r[4] = mac_now; s->r[5] = clip_now;
+    s->r[6] = clip_last; s->r[7] = stat_now; s->r[8] = stat_sticky; s->r[9] = tpc; s->r[10] = top; s->r[11] = itop;
+}
+static void ndg_su_put(const NdgSu *s) {
+    memcpy(vf, s->vf, sizeof vf);
+    memcpy(acc, s->acc, sizeof acc);
+    memcpy(vi, s->vi, sizeof vi);
+    q_reg = s->r[0]; p_reg = s->r[1]; i_reg = s->r[2]; r_reg = s->r[3]; mac_now = s->r[4]; clip_now = s->r[5];
+    clip_last = s->r[6]; stat_now = s->r[7]; stat_sticky = s->r[8]; tpc = s->r[9];
+}
+/* 1 when the set-up run (pc 000) was made here.  Only with gumfast bit 32, nothing held (a held unpack is written after
+ * the owed ones: the old path writes them all first) and natchain's switches (as nc_can_owe).  Check mode (gumfast bit
+ * 128): the native run, then from the same state the owed unpacks written and the translation run, every register
+ * compared (VU memory and the owed list put back after: the owed ones stay owed, as without the check); the
+ * translation's registers kept.  Bit 256 (with 128) the check's mutant: the native vf30.x (qw 0xc, which nothing after
+ * the set-up writes before the compare) changed by one bit before the compare, so every compare should differ.
+ * kh1_vu1_go_n [8] set-ups made here, [9] of them with owed unpacks, [10] check mode: compared, [11] differ */
+static int ndg_setup(int prog) {
+    if (!GO_ON || nc_n || kh1_vu1_tr != 1 || kh1_vu1_verbose || kh1_vu1_natcheck || kh1_vu1_native == 2 ||
+        kh1_vu1_dump_dir || prog < 0)
+        return 0;
+    kh1_vu1_go_n[8]++;
+    if (nc_lzn) kh1_vu1_go_n[9]++;
+    if (GO_CHK) {
+        static NdgSu na, ta;
+        static NcUp l[NC_MAX];
+        KH1Vu1Stats s0 = st, sn;
+        const u32 *s_gk = gk_w;
+        u32 s_ga = gk_addr, s_gn = gk_num, s_w78 = gs_w78, n = nc_lzn, i, bad = 0;
+        kh1_vif1_keep(2);
+        ndg_setup_c();
+        ndg_su_get(&na);
+        sn = st;
+        if (kh1_dma_gumfast & 256) na.vf[30][0] ^= 1; /* (the mutant) */
+        kh1_vif1_back(2);
+        st = s0;
+        memcpy(l, nc_lz, n * sizeof *l);
+        nc_lzn = 0; /* (unpack() would flush them) */
+        nc_writing = 1;
+        for (i = 0; i < n; i++) nc_write(&l[i]);
+        nc_writing = 0;
+        tr_progs[prog].run(0);
+        ndg_su_get(&ta);
+        bad = memcmp(&na, &ta, sizeof na) != 0 || st.insns - s0.insns != sn.insns - s0.insns ||
+              st.cycles - s0.cycles != sn.cycles - s0.cycles;
+        kh1_vif1_back(2); /* (VU memory, the owed list, VIF1's state as before the check) */
+        gk_w = s_gk;
+        gk_addr = s_ga;
+        gk_num = s_gn;
+        gs_w78 = s_w78;
+        ndg_su_put(&ta);
+        st = sn;
+        kh1_vu1_go_n[10]++;
+        if (bad && !kh1_vu1_go_n[11]++)
+            printf("kh1-vu1: gumfast check (#402): a Gummi set-up run made natively differs from the translation%s\n",
+                   kh1_dma_gumfast & 256 ? " (the mutant)" : "");
+        return 1;
+    }
+    ndg_setup_c();
+    return 1;
+}
 static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     const u32 *h;
     u32 (*ob)[4] = nd_buf, rq = 2, nrec = 0, k, base = top & (DATA_QW - 1);
@@ -3152,6 +3344,7 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     ndg_lrn = 0;
     ndg_ce = 0;
     if (pc != 0x2c && pc != (c3 ? 0xa0u : c1 ? 0xc1u : 0xc6u)) {
+        if (!pc && ndg_setup(gs_prog)) return 1; /* #402: the set-up run, natively (the owed unpacks stay owed) */
         if (c3 && pc) kh1_vu1_nd_gum3_back[3]++; /* (000 is the set-up run, no batch) */
         return 0;
     }

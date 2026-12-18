@@ -3,7 +3,9 @@
 # that ends the container.
 #   tests/host/linux_selftest.sh            the quick set (KH1_SELFTEST_QUICK=1: tests/port_selftest.sh), limit 3600 s
 #   tests/host/linux_selftest.sh --full     every test, the ARM NEON ones under qemu-arm too, limit 5400 s
-#   tests/host/linux_selftest.sh [--full] -- command...   another command in the same container and limit
+#   tests/host/linux_selftest.sh --link     #420: the quick set's compiles and links, nothing run (KH1_SELFTEST_LINK=1),
+#                                           limit 1200 s: the pass the gate should run at merge
+#   tests/host/linux_selftest.sh [--full|--link] -- command...   another command in the same container and limit
 # LIMIT (seconds), NAME (the container's, default kh1-selftest-<pid>), IMAGE (kh1-host-test:1) and KH1_DOCKER_HOST
 # (default: the kh1fast colima socket) can be set.  An ambient DOCKER_HOST is ignored on purpose: on this Mac it is
 # often set to the default colima VM (2 CPUs, other projects' containers), which also has a kh1-host-test:1 image.
@@ -29,11 +31,12 @@ q=$root/third_party/encore-docker/tools/docker/queue.py
 # ENCORE_DQ=0 is checked here too: queue.py then execs the script without setting ENCORE_DQ_HELD, so the
 # snippet in Encore's README alone would wrap the script again and again.
 [ -n "${ENCORE_DQ_HELD:-}" ] || [ "${ENCORE_DQ:-1}" = 0 ] || ENCORE_DQ_LABEL="kh1-vita: linux_selftest.sh $*" exec python3 -I "$q" "$0" "$@"
-quick=1
-if [ "${1:-}" = --full ]; then quick=0; shift; fi
+quick=1 link=0
+if [ "${1:-}" = --full ]; then quick=0; shift
+elif [ "${1:-}" = --link ]; then link=1; shift; fi
 if [ "${1:-}" = -- ]; then shift; fi
 [ $# -gt 0 ] || set -- make test
-if [ "$quick" = 1 ]; then limit=${LIMIT:-3600}; else limit=${LIMIT:-5400}; fi
+if [ "$link" = 1 ]; then limit=${LIMIT:-1200}; elif [ "$quick" = 1 ]; then limit=${LIMIT:-3600}; else limit=${LIMIT:-5400}; fi
 image=${IMAGE:-kh1-host-test:1}
 name=${NAME:-kh1-selftest-$$}
 export DOCKER_HOST=${KH1_DOCKER_HOST:-unix://$HOME/.colima/kh1fast/docker.sock}
@@ -50,9 +53,9 @@ stop() {
 trap 'stop 15' TERM; trap 'stop 2' INT; trap 'stop 1' HUP; trap 'stop 14' ALRM
 
 start=$SECONDS
-echo "linux_selftest: container $name on $DOCKER_HOST, image $image, KH1_SELFTEST_QUICK=$quick, limit ${limit}s: $*"
+echo "linux_selftest: container $name on $DOCKER_HOST, image $image, KH1_SELFTEST_QUICK=$quick KH1_SELFTEST_LINK=$link, limit ${limit}s: $*"
 docker run --rm --init --name "$name" --platform linux/amd64 "${mounts[@]}" -w "$root" \
-  -e KH1_SELFTEST_QUICK="$quick" -e KH1_SELFTEST_TIME_MIN \
+  -e KH1_SELFTEST_QUICK="$quick" -e KH1_SELFTEST_LINK="$link" -e KH1_SELFTEST_TIME_MIN \
   "$image" timeout -k 30 "$limit" "$@" &
 pid=$!
 rc=0

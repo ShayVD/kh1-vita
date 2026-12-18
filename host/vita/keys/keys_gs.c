@@ -232,10 +232,13 @@
  *                             the loose textures'), and no copy at all in a frame op that changed none of them
  *                             (host/null/gsmem.c, pipes.c; docs/gs-frame-op.md); 2: every upload's pages kept too
  *       natgsdirect=0         #324: every PATH1 mark (a VU1 program start on VIF1) a GS queue op of its own (as before);
- *                             1, the default: the marks held on the game thread and handed to the GS worker inside the
- *                             op that follows them (a natdirect payload's, a map chain's, or one op of n marks), the
- *                             same calls in the same order (host/null/dmawalk.c pm_*; docs/gs-frame-op.md "The native
- *                             ops' GS side")
+ *                             1: the marks held on the game thread and handed to the GS worker inside the op that
+ *                             follows them (a natdirect payload's, a map chain's, or one op of n marks), the same calls
+ *                             in the same order (host/null/dmawalk.c pm_*; docs/gs-frame-op.md "The native ops' GS
+ *                             side"); 2, the default (#356): that, and renderer B's texture send (rbtex) put as a record
+ *                             of the payload ops' own instead of its w_send and w_objtex ops and a publish, so a run
+ *                             of parts is one w_native_dir op (docs/gs-frame-op.md "Renderer B's texture sends in the
+ *                             payload ops")
  *       gifrec=0              #325: every GIF channel block a w_block op on the GS worker and every primitive it kicks
  *                             a recording op of its own (as before); 1, the default: the blocks with no IMAGE data
  *                             (the 2D, the HUD, the menus, the text) one w_grec op a run of a sender's blocks, their
@@ -249,6 +252,39 @@
  *       clutbound=0           2026-11-27: every CLUT load that is not left out put to the recorder (as before); 1, the
  *                             default: a load whose palette is the one bound already, nothing filled, its entries in
  *                             no drawn page, not put (it only broke the batch); 2 the check mode (put, counted)
+ *       lkop=1                #401: a profile (0, the default, off): the recorder's texture lookups and CLUT loads by
+ *                             the GS worker's op and by what answered them, each lookup asked what could key it
+ *                             (pipes.c kh1_pipes_lk_tex / _clut; the `lkop=` lines; docs/emulation-map.md
+ *                             "Source-keyed lookups"), and the loads that reached the CLUT memo by its first test that
+ *                             failed (the `lkop=` memo lines)
+ *       rpsrc=0               #405: the memo that leaves out a repeated CLUT load (pppskip, hudskip) keyed by gsmem.c's
+ *                             stamps, which any store, binding or draw mark moves (as before); 1, the default: by the
+ *                             CLUT's source key (its blocks' bindings, or their content hashes, with CBP / CPSM) and
+ *                             TEXA, the palette cache's state as before; 2 the check mode: the stamps decide, the source
+ *                             key compared on every load, a load only it would leave out done in full and checked
+ *                             (pipes.c kh1_pipes_rpsrc; the `rpsrc=` line; docs/emulation-map.md "Source-keyed lookups")
+ *       clutmm=0              #415: a CLUT load the pppskip memo did not leave out asks gsmem.c for its palette (as
+ *                             before); 1, the default: 16 loads kept by TEX0, TEXA and the CLUT's source key, a load
+ *                             found there with its palette slot still holding the conversion takes that slot with no
+ *                             GS model read; 2 the check mode: done in full too and compared (pipes.c kh1_pipes_clutmm; the
+ *                             `clutmm=` line; docs/emulation-map.md "The CLUT memo by source key")
+ *       clutmmn=16            #415: clutmm's entries (1 to 64)
+ *       srcop=0               #424: a w_ppp CLUT load is answered on the GS worker as before (memos, clutpeek /
+ *                             kh1_gsmem_clut, the palette cache); 1, the default: a load with a source key and undrawn
+ *                             CLUT pages puts its key (the palette the first time) and the recording queue's consumer
+ *                             converts nothing, keeps the palette by key in a cache of its own and binds it; 2 the check
+ *                             mode: as before, the key's palette compared (pipes.c kh1_pipes_srcop; the `srcop=` line;
+ *                             docs/emulation-map.md "Step 4a")
+ *       srcopn=96             #424: srcop=1's palette slots of its own (16 to 128; the worker's cache keeps the rest
+ *                             of the 256)
+ *       srctex=0              #432: a w_ppp texture lookup is answered on the GS worker as before (the texture cache,
+ *                             GS memory); 1, the default: a lookup with a source key that the sources give whole (one
+ *                             binding, or cells of bindings in the texture's PSM) puts its key and the cells, and the
+ *                             recording queue's consumer resolves it in a texture cache of its own, filling a new entry
+ *                             from the sources; 2 the check mode: as before, the consumer's fill and entry compared with
+ *                             the worker's answer (pipes.c kh1_pipes_srctex; the `srctex=` line; docs/emulation-map.md
+ *                             "Step 4b")
+ *       srctexn=32            #432: srctex=1's texture slots of its own (8 to 128; the worker's cache keeps the rest)
  *       grlook=0              2026-11-27: hrstate in w_grec's runs only with no lookup waiting (as 0.0.233); 1, the
  *                             default: also after a lookup that put nothing (the run's texture and palette unchanged)
  *       otkeep=0              2026-11-30: every renderer B bind from the model's file keyed, looked up and its palette
@@ -326,10 +362,11 @@
  *       snapblk=0             2026-12-02: the frame copy's take copies every page it takes whole (as before); 1, the
  *                             default: only the blocks whose id (upstamp's) moved since that copy got them; 2: check
  *                             mode, the blocks left compared with GS memory (the watchdog's snapblk line)
- *       ldsrc=0               stage 4 part 2: large uploads (gsimage.c load_big) from their kept copy's kept blocks,
- *                             the default (after 0.0.984); 1: with texsrc=1 bound to the kept copy as renderer B's
- *                             uploads are to theirs, a copy replaced by a new buffer, not overwritten (the default
- *                             in 0.0.98-0.0.984; slower on the Vita: the frame copy stores those blocks every frame)
+ *       ldsrc=0               stage 4 part 2: large and small uploads (gsimage.c load_kept) stored into GS memory from
+ *                             their kept copy (the default 0.0.985-#327); 1, the default again since #327: with
+ *                             texsrc=1 bound to the kept copy as renderer B's uploads are to theirs, ldgen's small
+ *                             loads too, a copy replaced by a new buffer, not overwritten, nothing stored until read
+ *                             back (docs/target-uploads.md "Image loads and CLUT loads by source")
  *       ldsmall=0             stage 4 finish: a small upload (below 64 KiB, its bytes copied into the GS worker's ring) is
  *                             compared whole with what the rectangle held (as before); 1, the default: its op names the
  *                             game's buffer and the worker's imgtrust takes an unchanged one from the same buffer by a
@@ -337,9 +374,41 @@
  *       texmulti=0            stage 4 finish: a texture whose blocks all wait in sources but over more than one binding
  *                             is found by its blocks' signature, which stores and hashes them (as before); 1, the
  *                             default: it is keyed by its blocks' bindings and places, as a view of one binding is
+ *       texbig=0              #406: texmulti's key only for textures of up to 128 blocks (as before); 1, the default:
+ *                             larger ones too (PPP's 256 x 256 slot at 0x3600); 2: check mode, pipes.c compares each
+ *                             texture keyed so with GS memory's decode (the `texbig=` line under the lkop lines)
+ *       texkept=0             #419: only blocks still waiting in a source key a texture (as before); 1, the default: a
+ *                             block stored from its source keeps that binding's identity until a store changes its
+ *                             bytes, and a block never written since the reset has a constant one, so PPP's slots at
+ *                             0x3600-0x3C00 are keyed after their blocks were stored; 2: check mode, each lookup keyed
+ *                             so decodes the texture from GS memory and a key seen again with other texels is counted
+ *                             (the `texkept=` line)
+ *       smap=1                #423: the game thread keeps each GS block's binding identity at the uploads' sends
+ *                             (gsimage.c), as the worker's texkept identities are, for a recorder off the worker
+ *                             (#326); 0, the default: no map (the GIF path's own bound uploads, which it cannot see,
+ *                             still meet PPP's slots: emulation-map.md); 2: check mode, the map mirrored into the
+ *                             GS queue's order and compared with the worker's identities at each w_ppp texture
+ *                             lookup (the `smap=` line)
  *       clutsrc=0             stage 4 finish: a CLUT load stores the blocks it reads that still wait in a source (as
  *                             before); 1, the default: it compares its kept entries' words with those blocks decoded
  *                             from the source, storing nothing when they are the same; 2: check mode
+ *       clutnostore=0         #327: a CLUT load clutsrc keys by its blocks' sources but does not find kept reads its
+ *                             entries after storing those blocks into GS memory (as before); 1, the default: from the
+ *                             blocks decoded from their sources, nothing stored; 2: check mode, read both ways and
+ *                             compared (kh1-host's clutnostore line)
+ *       srcrect=0             #327: an upload bound to its source is a repeat (nothing bound, its pages' versions kept)
+ *                             only when it is the newest binding at its base (as before); 1, the default: or its own
+ *                             rectangle's newest binding (ldsrc's small loads fill several rectangles of one base in
+ *                             turn: Traverse Town's event texture read back whole from the frame copy every few frames)
+ *       freeclean=0           #327: a kept copy given up (ldsrc) marks page 0 dirty so a take comes to free it (as
+ *                             before; the take moves page 0's version, so textures over page 0 are read again from the
+ *                             frame copy); 1, the default: the take comes by the buffers waiting (snap_same), page 0
+ *                             left alone (Traverse Town's event: a T8H 256 x 256 at TBP 0 read back every frame)
+ *       ldsrcsmall=0          #327: with ldsrc=1, ldgen's small loads stored as before #327; 1, the default: bound too
+ *       ldsrclarge=0          #327: with ldsrc=1, the large loads stored as in 0.0.985-#327; 1, the default: bound
+ *                             other (attempt 1 of #327: Traverse Town's event, a CT32 256 x 256 and T8 images over it
+ *                             every frame, moved every block's version each frame, gpu.gsreads 27 -> 131); 1, the
+ *                             default: such rectangles are marked and their uploads stored for 300 worker frames
  *       pendsrc=0             stage 4 finish: the GPU thread's uploads into targets read every block from the frame copy
  *                             (a block it only noted decoded into it first; the large uploads' blocks stored at the take
  *                             as before); 1, the default: a whole CT32 block noted from its source goes in from the
@@ -482,6 +551,14 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "hrstate") == 0) { extern int kh1_pipes_hrstate; kh1_pipes_hrstate = atoi(v); } /* 0.0.230 */
     else if (strcmp(line, "grspan") == 0) { extern int kh1_pipes_grspan; kh1_pipes_grspan = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "clutbound") == 0) { extern int kh1_pipes_clutbound; kh1_pipes_clutbound = atoi(v); } /* 2026-11-27 */
+    else if (strcmp(line, "lkop") == 0) { extern int kh1_pipes_lkop; kh1_pipes_lkop = atoi(v); } /* #401 */
+    else if (strcmp(line, "rpsrc") == 0) { extern int kh1_pipes_rpsrc; kh1_pipes_rpsrc = atoi(v); } /* #405 */
+    else if (strcmp(line, "clutmm") == 0) { extern int kh1_pipes_clutmm; kh1_pipes_clutmm = atoi(v); } /* #415 */
+    else if (strcmp(line, "clutmmn") == 0) { extern int kh1_pipes_clutmmn; kh1_pipes_clutmmn = atoi(v); } /* #415 */
+    else if (strcmp(line, "srcop") == 0) { extern int kh1_pipes_srcop; kh1_pipes_srcop = atoi(v); } /* #424 */
+    else if (strcmp(line, "srcopn") == 0) { extern int kh1_pipes_srcopn; kh1_pipes_srcopn = atoi(v); } /* #424 */
+    else if (strcmp(line, "srctex") == 0) { extern int kh1_pipes_srctex; kh1_pipes_srctex = atoi(v); } /* #432 */
+    else if (strcmp(line, "srctexn") == 0) { extern int kh1_pipes_srctexn; kh1_pipes_srctexn = atoi(v); } /* #432 */
     else if (strcmp(line, "grlook") == 0) { extern int kh1_pipes_grlook; kh1_pipes_grlook = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "palcycle") == 0) { extern int kh1_pipes_palcycle; kh1_pipes_palcycle = atoi(v); } /* 0.0.227 */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
@@ -562,7 +639,15 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "ldsrc") == 0) { extern int kh1_gs_ldsrc; kh1_gs_ldsrc = atoi(v); } /* stage 4 part 2 (gsimage.c) */
     else if (strcmp(line, "ldsmall") == 0) { extern int kh1_gs_ldsmall; kh1_gs_ldsmall = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "texmulti") == 0) { extern int kh1_gsmem_texmulti; kh1_gsmem_texmulti = atoi(v); } /* stage 4 finish */
+    else if (strcmp(line, "texbig") == 0) { extern int kh1_gsmem_texbig; kh1_gsmem_texbig = atoi(v); } /* #406 */
+    else if (strcmp(line, "texkept") == 0) { extern int kh1_gsmem_texkept; kh1_gsmem_texkept = atoi(v); } /* #419 */
+    else if (strcmp(line, "smap") == 0) { extern int kh1_gs_smap; kh1_gs_smap = atoi(v); } /* #423 (gsimage.c) */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
+    else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_ldsrc_small; kh1_gs_ldsrc_small = atoi(v); } /* #327 (gsimage.c) */
+    else if (strcmp(line, "ldsrclarge") == 0) { extern int kh1_gs_ldsrc_large; kh1_gs_ldsrc_large = atoi(v); } /* #327 (gsimage.c) */
+    else if (strcmp(line, "freeclean") == 0) { extern int kh1_gsmem_freeclean; kh1_gsmem_freeclean = atoi(v); } /* #327 (gsmem.c) */
+    else if (strcmp(line, "srcrect") == 0) { extern int kh1_gsmem_srcrect; kh1_gsmem_srcrect = atoi(v); } /* #327 (gsmem.c) */
+    else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
     else if (strcmp(line, "ldgen") == 0) { extern int kh1_gs_ldgen; kh1_gs_ldgen = atoi(v); } /* stage 7 (gsimage.c) */
     else if (strcmp(line, "ldtrust") == 0) { extern int kh1_gs_ldtrust; kh1_gs_ldtrust = atoi(v); } /* stage 4 finish (gsimage.c) */
@@ -578,6 +663,37 @@ int kh1_keys_gs(char *line, char *v) {
 void kh1_keys_gs_log_window(int part) {
     switch (part) {
     case 1:
+        { /* #327 (gsmem.c clutnostore, gsimage.c ldsrc): the GS memory stores the CLUT loads and the uploads still make */
+            extern int kh1_gsmem_clutnostore, kh1_gs_ldsrc;
+            extern u32 kh1_gsmem_clutnostore_n, kh1_gsmem_clutnostore_bad, kh1_gsmem_clut_stores, kh1_gs_ld_stores,
+                kh1_gs_ld_store_bytes, kh1_gs_ld_src, kh1_gsmem_src_kept_late;
+            static u32 c0[7];
+            vlog("kh1-vita: clutnostore=%d: %u CLUT loads read from their blocks' sources, %u blocks stored from a source by "
+                 "CLUT loads, check: %u differ; ldsrc=%d: %u uploads bound to their kept copy, %u stored into GS memory (%u "
+                 "KiB); %u given-up copies kept past a full list\n", kh1_gsmem_clutnostore, kh1_gsmem_clutnostore_n - c0[0],
+                 kh1_gsmem_clut_stores - c0[1], kh1_gsmem_clutnostore_bad - c0[2], kh1_gs_ldsrc, kh1_gs_ld_src - c0[3],
+                 kh1_gs_ld_stores - c0[4], (kh1_gs_ld_store_bytes - c0[5]) >> 10, kh1_gsmem_src_kept_late - c0[6]);
+            c0[0] = kh1_gsmem_clutnostore_n;
+            c0[1] = kh1_gsmem_clut_stores;
+            c0[2] = kh1_gsmem_clutnostore_bad;
+            c0[3] = kh1_gs_ld_src;
+            c0[4] = kh1_gs_ld_stores;
+            c0[5] = kh1_gs_ld_store_bytes;
+            c0[6] = kh1_gsmem_src_kept_late;
+        }
+        { /* #327 (gsmem.c srcrect) */
+            extern int kh1_gsmem_srcrect;
+            extern u32 kh1_gsmem_srcrect_repeats;
+            static u32 r0;
+            vlog("kh1-vita: srcrect=%d: %u uploads found their rectangle's binding again (not the base's newest), nothing "
+                 "bound\n", kh1_gsmem_srcrect, kh1_gsmem_srcrect_repeats - r0);
+            r0 = kh1_gsmem_srcrect_repeats;
+        }
+        { /* #327 (gsimage.c ldsrcsmall / ldsrclarge, gsmem.c freeclean) */
+            extern int kh1_gs_ldsrc_small, kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
+            vlog("kh1-vita: ldsrcsmall=%d ldsrclarge=%d freeclean=%d\n", kh1_gs_ldsrc_small, kh1_gs_ldsrc_large,
+                 kh1_gsmem_freeclean);
+        }
         { /* 2026-11-14 (gsqueue.c qwake) */
             static u32 w0[6];
             vlog("kh1-vita: qwake=%d: a waiting producer signalled %u times by the GS worker (%u ops sent none), %u "
@@ -1046,6 +1162,31 @@ void kh1_keys_gs_log_window(int part) {
             sp0 = kh1_gsmem_src_put_us;
             (void)sk0;
         }
+        { /* #419 (gsmem.c texkept): lookups keyed with blocks stored from a source or never written, check mode */
+            extern int kh1_gsmem_texkept;
+            extern u32 kh1_gsmem_tk_n, kh1_gsmem_tk_cmp, kh1_gsmem_tk_bad;
+            static u32 t0[3];
+            vlog("kh1-vita: texkept=%d: %u texture lookups keyed with blocks stored from a source or never written; "
+                 "check: %u compared, %u differ\n", kh1_gsmem_texkept, kh1_gsmem_tk_n - t0[0], kh1_gsmem_tk_cmp - t0[1],
+                 kh1_gsmem_tk_bad - t0[2]);
+            t0[0] = kh1_gsmem_tk_n;
+            t0[1] = kh1_gsmem_tk_cmp;
+            t0[2] = kh1_gsmem_tk_bad;
+        }
+        { /* #423 (gsimage.c smap): the game thread's block map, its time there, and the check mode's compare */
+            extern int kh1_gs_smap;
+            extern u32 kh1_gs_smap_n[4], kh1_gsmem_smc[9], kh1_gsmem_smc_last[6];
+            static u32 n0[4], c0[9];
+            u32 j, dn[4], dc[9];
+            for (j = 0; j < 4; j++) dn[j] = kh1_gs_smap_n[j] - n0[j], n0[j] = kh1_gs_smap_n[j];
+            for (j = 0; j < 9; j++) dc[j] = kh1_gsmem_smc[j] - c0[j], c0[j] = kh1_gsmem_smc[j];
+            vlog("kh1-vita: smap=%d: %u uploads mapped (%u bound), %u blocks, %u us on the game thread; check: %u w_ppp "
+                 "lookups, %u the same, %u differ (%u keyed otherwise, %u keyed by the map only), %u missed by the map, "
+                 "%u keyed by neither, %u targets; blocks %u compared, %u differ; last TEX0 %08x block %u worker %u "
+                 "%08x map %u %08x\n", kh1_gs_smap, dn[0], dn[1], dn[2], dn[3], dc[0], dc[1], dc[2] + dc[3], dc[2], dc[3],
+                 dc[4], dc[5], dc[6], dc[7], dc[8], kh1_gsmem_smc_last[0], kh1_gsmem_smc_last[1], kh1_gsmem_smc_last[2],
+                 kh1_gsmem_smc_last[4], kh1_gsmem_smc_last[3], kh1_gsmem_smc_last[5]);
+        }
         break;
     case 14:
         {
@@ -1358,12 +1499,16 @@ void kh1_keys_gs_log_window(int part) {
                  s1[5] - s0[5], s1[6] - s0[6], s1[7] - s0[7], kh1_gsmem_snap_nwant);
             memcpy(s0, s1, sizeof s0);
         }
-        { /* #324 (natgsdirect=, dmawalk.c pm_*): the PATH1 marks and the ops that carried them */
-            static u32 m0[4];
+        { /* #324 (natgsdirect=, dmawalk.c pm_*): the PATH1 marks and the ops that carried them; #356: the texture
+           * sends folded into the payload ops */
+            extern u32 kh1_dma_ngd_fold;
+            static u32 m0[4], f0;
             vlog("kh1-vita: natgsdirect=%d: %u PATH1 marks held, %u of them handed over in a payload's op, %u in a map "
-                 "chain's; %u ops of marks alone\n", kh1_dma_natgsdirect, kh1_dma_ngd_n[0] - m0[0],
-                 kh1_dma_ngd_n[1] - m0[1], kh1_dma_ngd_n[2] - m0[2], kh1_dma_ngd_n[3] - m0[3]);
+                 "chain's; %u ops of marks alone; %u renderer B texture sends folded into the payload ops\n",
+                 kh1_dma_natgsdirect, kh1_dma_ngd_n[0] - m0[0], kh1_dma_ngd_n[1] - m0[1], kh1_dma_ngd_n[2] - m0[2],
+                 kh1_dma_ngd_n[3] - m0[3], kh1_dma_ngd_fold - f0);
             memcpy(m0, kh1_dma_ngd_n, sizeof m0);
+            f0 = kh1_dma_ngd_fold;
         }
         { /* #325 (gifrec=, dmawalk.c w_grec / pipes.c's run hooks): the GS path's blocks with no IMAGE data */
             static u32 r0[5], p0[2], c0[3];
@@ -1501,6 +1646,61 @@ void kh1_keys_gs_log_window(int part) {
                 if (o >= (int)sizeof b) o = (int)sizeof b - 1;
             }
             vlog("kh1-vita: CLUT loads by op:%s\n", b);
+        }
+        { /* #401 (lkop=, pipes.c kh1_pipes_lk_tex / _clut): lookups and CLUT loads by op and by what answered them */
+            extern int kh1_pipes_lkop;
+            extern u32 kh1_pipes_lk_tex[4][16], kh1_pipes_lk_clut[4][7];
+            static u32 t0[4][16], c0[4][7];
+            static const char *nm[4] = { "other", "w_grec", "w_ppp", "w_block" };
+            int k, i;
+            for (k = 0; kh1_pipes_lkop && k < 4; k++) {
+                u32 t[16], c[7];
+                for (i = 0; i < 16; i++) { t[i] = kh1_pipes_lk_tex[k][i] - t0[k][i]; t0[k][i] = kh1_pipes_lk_tex[k][i]; }
+                for (i = 0; i < 7; i++) { c[i] = kh1_pipes_lk_clut[k][i] - c0[k][i]; c0[k][i] = kh1_pipes_lk_clut[k][i]; }
+                vlog("kh1-vita: lkop=%d %s: %u lookups: %u the last one's, cache: %u stamp, %u source key, %u source read, "
+                     "%u GS contents, %u decoded from a source, %u from GS memory, %u no entry; keyed by: %u one binding, "
+                     "%u a view or bindings, %u a target, %u GS memory only; palette: %u known, %u buffer read, %u put; "
+                     "%u CLUT loads: %u memo, %u natra, %u by source, %u by hash, %u GS memory; %u peeked\n",
+                     kh1_pipes_lkop, nm[k], t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], t[10], t[11], t[12],
+                     t[13], t[14], t[15], c[0], c[1], c[2], c[3], c[4], c[5], c[6]);
+            }
+        }
+        { /* #405 (rpsrc=, pipes.c kh1_pipes_rs_n; lkop's memo lines, kh1_pipes_lk_rw) */
+            extern int kh1_pipes_rpsrc, kh1_pipes_lkop;
+            extern u32 kh1_pipes_rs_n[5], kh1_pipes_lk_rw[4][12];
+            static u32 s0[5], w0[4][12];
+            static const char *nm[4] = { "other", "w_grec", "w_ppp", "w_block" };
+            u32 r[5], w[12];
+            int k, i;
+            for (i = 0; i < 5; i++) r[i] = kh1_pipes_rs_n[i] - s0[i], s0[i] = kh1_pipes_rs_n[i];
+            vlog("kh1-vita: rpsrc=%d: %u CLUT loads left out by their source key that the stamps would have looked up; "
+                 "check: %u both, %u the source key only (%u of them not left out in full), %u the stamps only\n",
+                 kh1_pipes_rpsrc, r[0], r[1], r[2], r[4], r[3]);
+            { /* #415 (clutmm=, pipes.c kh1_pipes_mm_n) */
+                extern int kh1_pipes_clutmm;
+                extern u32 kh1_pipes_mm_n[10];
+                static u32 m0[10];
+                u32 m[10];
+                for (i = 0; i < 10; i++) m[i] = kh1_pipes_mm_n[i] - m0[i], m0[i] = kh1_pipes_mm_n[i];
+                vlog("kh1-vita: clutmm=%d: %u CLUT loads answered by a kept slot, %u no entry, %u slot not held, %u no "
+                     "source key; %u answers kept; check: %u compared, %u differ (%u ids); %u taken across a new "
+                     "conversion, %u no entry with another key kept\n", kh1_pipes_clutmm, m[0], m[1], m[2], m[6], m[5],
+                     m[3], m[4], m[9], m[8], m[7]);
+            }
+            { /* #424 (srcop=, pipes.c kh1_pipes_so_n) */
+                extern const char *kh1_pipes_so_line(void);
+                vlog("kh1-vita: %s\n", kh1_pipes_so_line());
+            }
+            { /* #432 (srctex=, pipes.c kh1_pipes_st_n) */
+                extern const char *kh1_pipes_st_line(void);
+                vlog("kh1-vita: %s\n", kh1_pipes_st_line());
+            }
+            for (k = 1; kh1_pipes_lkop && k < 4; k++) {
+                for (i = 0; i < 12; i++) w[i] = kh1_pipes_lk_rw[k][i] - w0[k][i], w0[k][i] = kh1_pipes_lk_rw[k][i];
+                vlog("kh1-vita: lkop=%d %s memo: %u taken, %u off, %u none kept, %u T1, %u TEX0, %u TEXA, %u bound "
+                     "moved, %u slot, %u palette use, %u palette frame, %u source key, %u stamps\n", kh1_pipes_lkop,
+                     nm[k], w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11]);
+            }
         }
         { /* 2026-11-27 (clutbound=, grlook=, pipes.c) */
             extern int kh1_pipes_clutbound, kh1_pipes_grlook;

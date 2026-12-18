@@ -33,6 +33,8 @@
  *       natp1call=0           2026-11-18: the shadows' END blocks walked (as before); 1, the default: drawn natively
  *       rasmall=1             2026-12-07 (natra-small, dmawalk.c rasmall.h): renderer A's programs alone and P1 set-ups
  *                             taken at their send without the walk or VU1 starts; 0 off (as before); 2 the check mode
+ *       rablk=1               #320 (dmawalk.c ra_shape): renderer A's far-mesh chains whose block is under 512 qw taken
+ *                             by raset / natfar as the larger ones; 0 off (walked tag by tag, as before)
  *       rafar=0               2026-12-07 (natra-far, platform/rafar.h): with raset=4, the far meshes' / P2 objects' set-ups
  *                             natfar draws written into VU1 at their send (as before); 1, the default: not written (a
  *                             block natfar refuses writes it then); 2 the check mode: written, and VU1's registers
@@ -60,7 +62,15 @@
  *                             batch keeps its gumhash key slot and gumknown verdict slot on the chain's record, so its
  *                             run goes from its key straight to them and reads the routine slots no held unpack writes
  *                             from VU memory directly (gumfast=8 the path before it); + 64 that one's check mode (the
- *                             lookups made too, compared and used; vu1_draw.h kh1_vu1_gm_n)
+ *                             lookups made too, compared and used; vu1_draw.h kh1_vu1_gm_n); + 32 (#402, gumfast=56;
+ *                             off by default since #431, gumfast=24 the path before it): while a Gummi program is in micro
+ *                             memory the walk's absolute V4-32 unpacks are owed instead of written (vu1.c nc_go) and
+ *                             the programs' set-up run (MSCAL 000) is made natively from the owed words (vu1_draw.h
+ *                             ndg_setup), so a later object's unpack at the same start drops the last one unwritten;
+ *                             + 128 that one's check mode (gumfast=184: each flush of owed unpacks, each Gummi hit
+ *                             with owed unpacks and each native set-up compared with the old path); + 256 with 128
+ *                             the set-up check's mutant (gumfast=440: every set-up compare should differ).  The log's
+ *                             gumgo line counts them (vu1.c kh1_vu1_go_n; docs/gummi-flight-profile.md "#402")
  *       p2same=0              PATH2's image qwords stored as they come (as before 2026-11-06); 1, the default: a whole
  *                             IMAGE packet there skipped when it brings the same bytes again (dmawalk.c img_piece)
  *       p2join=0              PATH2's IMAGE packets reach the GS worker in 1,024-qword pieces (as before 2026-11-07); 1,
@@ -93,7 +103,9 @@ int kh1_keys_dma(char *line, char *v) {
         kh1_dma_gumcall = g >= 0 && g <= 4 ? g : 1;
     }
     else if (strcmp(line, "gumfast") == 0) { /* #295: gumcall stage 2, code words 1 frame in N (low 4 bits: 0 off, 1 every
-                                                * frame, 2 check), + 16 the batches' slots on the record, + 64 its check */
+                                                * frame, 2 check), + 16 the batches' slots on the record, + 64 its check;
+                                                * #402: + 32 the set-up native from owed unpacks, + 128 its check,
+                                                * + 256 (with 128) the check's mutant */
         extern int kh1_dma_gumfast;
         kh1_dma_gumfast = atoi(v) < 0 ? 0 : atoi(v);
     }
@@ -111,6 +123,7 @@ int kh1_keys_dma(char *line, char *v) {
     else if (strcmp(line, "gspktrec") == 0) { extern int kh1_dma_gspktrec; kh1_dma_gspktrec = atoi(v) ? 1 : 0; } /* #321 */
     else if (strcmp(line, "p2ref") == 0) { extern int kh1_dma_p2ref; kh1_dma_p2ref = atoi(v); }
     else if (strcmp(line, "rasmall") == 0) { extern int kh1_dma_rasmall; kh1_dma_rasmall = atoi(v); } /* 2026-12-07 natra-small: 0 off, 2 check */
+    else if (strcmp(line, "rablk") == 0) { extern int kh1_dma_rablk; kh1_dma_rablk = atoi(v) ? 1 : 0; } /* #320: 0 off */
     else return 0;
     return 1;
 }
@@ -194,6 +207,24 @@ void kh1_keys_dma_log_window(int part) {
             memcpy(b0, kh1_vu1_gd_n, sizeof b0);
             w0 = w;
         }
+        { /* #418: #402's owed absolute Gummi unpacks (gumfast bit 32; vu1.c nc_go, vu1_draw.h ndg_setup: kh1_vu1_go_n
+           * [0] owed, [1] never written, [2] qwords not written, [3]-[6] check flushes / hits, [7] refused, [8] native
+           * set-ups, [9] of them with owed unpacks, [10]-[11] check set-ups); the host's exit line in dmawalk.c */
+            extern int kh1_dma_gumfast;
+            extern u32 kh1_vu1_go_n[12];
+            static u32 g0[12];
+            u32 g[12], j, any = 0;
+            for (j = 0; j < 12; j++) {
+                g[j] = kh1_vu1_go_n[j] - g0[j];
+                any |= g[j];
+            }
+            if (any)
+                vlog("kh1-vita: gumgo (gumfast=%d, #402): %u absolute Gummi unpacks owed, %u of them never written, %u K "
+                     "qwords not written, %u refused; %u set-up runs made natively (%u of them read owed unpacks); check "
+                     "mode: %u flushes compared, %u differ, %u hits compared, %u differ, %u set-ups compared, %u differ\n",
+                     kh1_dma_gumfast, g[0], g[1], g[2] >> 10, g[7], g[8], g[9], g[3], g[4], g[5], g[6], g[10], g[11]);
+            memcpy(g0, kh1_vu1_go_n, sizeof g0);
+        }
         break;
     case 4:
         { /* 2026-11-09 (tt-perf): the sends' phases, 1 in 8 timed (dmawalk.c ph_mark) */
@@ -229,6 +260,14 @@ void kh1_keys_dma_log_window(int part) {
             vlog("kh1-vita: rasmall=%d: programs alone taken %u (shapes learned %u, changed %u); P1 set-ups taken %u (written "
                  "directly %u, by ra_write %u); check: %u compared, %u differ (first: %s)\n", kh1_dma_rasmall, d[0], d[3], d[4],
                  d[1], e[0], d[2], d[5], d[6], kh1_dma_rs_what ? kh1_dma_rs_what : "none");
+        }
+        { /* #320 (dmawalk.c ra_shape): renderer A's chains with a block under 512 qw taken at their send */
+            extern int kh1_dma_rablk;
+            extern u32 kh1_dma_rablk_n;
+            static u32 b0;
+            vlog("kh1-vita: rablk=%d: renderer A chains taken with a block under 512 qw %u\n", kh1_dma_rablk,
+                 kh1_dma_rablk_n - b0);
+            b0 = kh1_dma_rablk_n;
         }
         break;
     }

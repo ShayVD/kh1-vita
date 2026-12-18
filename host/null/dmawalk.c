@@ -1110,16 +1110,135 @@ static void w_grec_run(const u32 *a, const u32 *d, u32 n) { /* a[0] the sender; 
     }
 }
 
+/* #426 (docs/emulation-map.md "The send-side block map"; gsimage.c smap): the GIF path's IMAGE packets (and its local
+ * copies) noted in the game thread's block map at their send, as the worker will write the blocks.  The game thread's
+ * streams keep no register state, so sm_skim reads each block's A+D writes of BITBLTBUF, TRXPOS, TRXREG and TRXDIR
+ * into smx (the transfer the GS model will start) before skim_block counts the block, and notes each IMAGE piece:
+ * bound (img_piece's rule: the packet whole in one piece, from the game's own words - w_block_ref's, w_qwords_p2ref's,
+ * objtex's - word aligned, the transfer's first pixels, kh1_gsmem_src_bindable's rectangle and size) with the
+ * identity the worker's binding takes (the words' address; the size, PSM and row length; their sample; the block's
+ * place), else stored over the rows it reaches.  A local copy (TRXDIR 2) is stored over its destination.  smap=2:
+ * the notes also go to the worker as an op after the data's (w_smn), which writes them into the check's mirror in the
+ * queue's order (a PATH2 packet's once it has ended: an op between its pieces would end p2join's hold).  Not seen
+ * here: PATH1 (the worker's VU1 kicks), natgrid's and natmap's own DIRECT ops, the walker thread (dmaasync, off) */
+extern int kh1_gs_smap __attribute__((weak));
+extern int kh1_gsmem_texkept;
+void kh1_gs_smap_gif(const u32 *n) __attribute__((weak));
+void kh1_gs_smap_gif_w(const u32 *d, u32 cnt) __attribute__((weak));
+int kh1_gsmem_src_bindable(u32 psm, u32 x0, u32 y0, u32 w, u32 h, u32 bytes);
+u32 kh1_gsmem_trust_sample(const void *src, u32 bytes);
+static struct { u32 bb, pos, rlo, rhi, on, ai; } smx; /* (the transfer registers as the sends set them; ai: pixels in) */
+#define SMN_MAX 64u
+static u32 smn[SMN_MAX * 8], smn_n; /* (smap=2) the notes not yet put, 8 words each */
+static int sm_gif_on(void) { return &kh1_gs_smap && kh1_gs_smap && kh1_gsmem_texkept && kh1_gsq_on && &kh1_gs_smap_gif; }
+static void w_smn(const u32 *a, const u32 *d, u32 n) { /* the worker: the notes into the check's mirror */
+    (void)a;
+    if (&kh1_gs_smap_gif_w) kh1_gs_smap_gif_w(d, n / 2);
+}
+static void sm_flush(void) {
+    if (!smn_n) return;
+    kh1_gsq_put(w_smn, 0, 0, smn, smn_n * 2);
+    smn_n = 0;
+}
+/* one note: {BITBLTBUF's upper word, TRXPOS's upper word, TRXREG, bytes, kind (1 bound, 2 stored), address, sample} */
+static void sm_note(u32 kind, u32 pos, u32 rlo, u32 rhi, u32 bytes, u32 ia, u32 id) {
+    u32 *o;
+    if (kh1_gs_smap == 2 && smn_n == SMN_MAX) sm_flush();
+    o = kh1_gs_smap == 2 ? smn + smn_n++ * 8 : smn;
+    o[0] = smx.bb;
+    o[1] = pos;
+    o[2] = rlo;
+    o[3] = rhi;
+    o[4] = bytes;
+    o[5] = kind;
+    o[6] = ia;
+    o[7] = id;
+    kh1_gs_smap_gif(o);
+}
+static u32 sm_bits(u32 psm) {
+    switch (psm) {
+    case 0x01: case 0x31: return 24;
+    case 0x02: case 0x0A: case 0x32: case 0x3A: return 16;
+    case 0x13: case 0x1B: return 8;
+    case 0x14: case 0x24: case 0x2C: return 4;
+    default: return 32;
+    }
+}
+/* an IMAGE piece of k qwords at q (whole: the packet in one piece, as img_piece takes it; ref: the game's own words) */
+static void sm_img(const u32 *q, u32 k, int whole, int ref) {
+    u32 psm = smx.bb >> 24 & 63, w = smx.rlo & 0xFFF, h = smx.rhi & 0xFFF, x0 = smx.pos & 2047, y0 = smx.pos >> 16 & 2047;
+    u32 r0, r1;
+    if (!smx.on) return;
+    if (whole && ref && !smx.ai && !((unsigned long)q & 3) && kh1_gsmem_texsrc == 1 &&
+        kh1_gsmem_src_bindable(psm, x0, y0, w, h, k * 16)) {
+        smx.on = 0;
+        sm_note(1, smx.pos, smx.rlo, smx.rhi, k * 16, (u32)(unsigned long)q, kh1_gsmem_trust_sample(q, k * 16));
+        return;
+    }
+    r0 = smx.ai / w;
+    smx.ai += k * 128 / sm_bits(psm);
+    r1 = (smx.ai + w - 1) / w;
+    if (r1 > h) r1 = h;
+    if (r1 > r0) sm_note(2, x0 | (y0 + r0) << 16, w, r1 - r0, 0, 0, 0);
+    if (smx.ai >= w * h) smx.on = 0;
+}
+static void sm_ad(u32 r, const u32 *q) {
+    switch (r) {
+    case 0x50: smx.bb = q[1]; break;
+    case 0x51: smx.pos = q[1]; break;
+    case 0x52: smx.rlo = q[0]; smx.rhi = q[1]; break;
+    case 0x53:
+        smx.on = 0;
+        smx.ai = 0;
+        if ((q[0] & 3) == 0) smx.on = (smx.rlo & 0xFFF) && (smx.rhi & 0xFFF);
+        else if ((q[0] & 3) == 2 && (smx.rlo & 0xFFF) && (smx.rhi & 0xFFF)) sm_note(2, smx.pos, smx.rlo, smx.rhi, 0, 0, 0);
+        break;
+    }
+}
+/* n qwords of stream g at q, before skim_block / skim_qword count them (g's regs and k: the register order, kept
+ * here; ref: the game's own words; p2: PATH2's, w_qwords's whole rule) */
+static void sm_skim(GifStream *g, const u32 *q, u32 n, int ref, int p2) {
+    u32 left = g->left, flg = g->flg, nloop = g->nloop, nreg = g->nreg, k = g->k, i, h;
+    for (i = 0; i < n; i++, q += 4) {
+        if (left) {
+            if (flg >= 2) {
+                u32 c = n - i < left ? n - i : left;
+                sm_img(q, c, left == nloop && c == left && (!p2 || kh1_dma_p2same), ref);
+                left -= c;
+                i += c - 1;
+                q += (c - 1) * 4;
+            } else if (flg == 0) {
+                u32 d = g->regs[k];
+                if (++k == nreg) k = 0;
+                if (d == 0xE) sm_ad(q[2] & 0x7F, q);
+                left--;
+            } else {
+                left = left >= 2 ? left - 2 : 0;
+            }
+            continue;
+        }
+        nloop = q[0] & 0x7FFF;
+        flg = q[1] >> 26 & 3;
+        nreg = q[1] >> 28 & 15;
+        if (!nreg) nreg = 16;
+        for (h = 0; h < nreg; h++) g->regs[h] = q[2 + h / 8] >> (h % 8 * 4) & 15;
+        k = 0;
+        left = flg == 0 ? nloop * nreg : flg == 1 ? (nloop * nreg + 1) & ~1u : nloop;
+    }
+    g->k = k;
+}
+
 /* a block of stream 0 (g the walk's own count) */
 static void gs_block(GifStream *g, const u32 *q, u32 n) {
     u32 a[2], img;
-    int in_img;
+    int in_img, sm;
     if (!kh1_gsq_on) {
         gif_block(g, q, n);
         return;
     }
     in_img = g->left && g->flg >= 2;
     img = g->image;
+    if ((sm = sm_gif_on())) sm_skim(g, q, n, 0, 0); /* #426 */
     skim_block(g, q, n);
     if (!n) return;
     if (grec_on()) {
@@ -1130,6 +1249,7 @@ static void gs_block(GifStream *g, const u32 *q, u32 n) {
             kh1_dma_grec_n[0]++;
             kh1_dma_grec_n[1] += n;
             kh1_gsq_put(w_grec, a, 2, q, n);
+            if (sm) sm_flush();
             return;
         }
         kh1_dma_grec_n[3]++;
@@ -1137,6 +1257,7 @@ static void gs_block(GifStream *g, const u32 *q, u32 n) {
     a[0] = block_seq++;
     a[1] = kh1_dma_sender;
     kh1_gsq_put(w_block, a, 2, q, n);
+    if (sm) sm_flush();
 }
 
 /* 2026-11-09 (tt-perf, docs/native-plan.md "Traverse Town"; config.txt gifref=, host KH1_HOST_GIFREF): the GIF channel's
@@ -1188,6 +1309,7 @@ static void gs_block_ref(GifStream *g, const u32 *q, u32 n, int ok) {
         gs_block(g, q, n);
         return;
     }
+    if (sm_gif_on()) sm_skim(g, q, n, 1, 0); /* #426 */
     skim_block(g, q, n);
     a[0] = block_seq++;
     a[1] = kh1_dma_sender;
@@ -1197,6 +1319,7 @@ static void gs_block_ref(GifStream *g, const u32 *q, u32 n, int ok) {
     kh1_dma_gifref_n++;
     kh1_dma_gifref_qw += n;
     kh1_gsq_put(w_block_ref, a, 5, 0, 0);
+    sm_flush();
 }
 
 /* 2026-11-14 (objtex, docs/native-plan.md "Object textures from the model's file"; config.txt objtex=, host
@@ -1334,6 +1457,7 @@ static void ot_guard(KH1GsqFn fn, const u32 *args, const u32 *data, u32 nqw) {
     (void)args;
     if (fn == w_bdraw || fn == w_objtex || fn == w_send || fn == w_path1 || fn == w_native_dir || fn == w_p13 || fn == w_rbpart ||
         fn == w_rbbd || fn == w_rbpw || fn == w_path1n || fn == w_native_ref || fn == w_native || fn == w_xshift || fn == w_xstretch ||
+        fn == w_smn ||
         fn == kh1_natvb_epoch_gs ||
         (fn == w_kick && ot_kick_draws(data, nqw)) || (fn == w_nmap && nmo_draws(data, nqw)))
         return;
@@ -1436,7 +1560,9 @@ static void w_objtex_in(const u32 *a, const u32 *d, u32 n) {
 }
 /* the walk's side: tags (their addresses and ids) are a send from D_00573E40 on the GIF channel.  1 when the chain
  * has the shape above and went as one op */
-static u32 ot_w[(11 + KH1_OT_IMG * 7) * 4], ot_wn; /* (ot_build's op: its words, its qwords) */
+/* (ot_build's op: its words, its qwords; ot_hw's first qword is room for the header of natgsdirect=2's texture
+ * record, kh1_dma_ot_take, so the record goes on the queue with no copy) */
+static u32 ot_hw[(12 + KH1_OT_IMG * 7) * 4], *const ot_w = ot_hw + 4, ot_wn;
 static int ot_build(u32 (*tags)[2], u32 ntags, KH1DmaWhere where) {
     u32 *w = ot_w;
     const u32 *t, *q, *st;
@@ -1502,9 +1628,24 @@ static int ot_build(u32 (*tags)[2], u32 ntags, KH1DmaWhere where) {
 }
 static void ot_put(void) {
     u32 a[2];
+    int sm = sm_gif_on();
+    if (sm) { /* #426 (smap): its uploads noted at the send, as ot_upload does them (later, before any op that is not a
+               * draw: the w_ppp lookups see them done; one covered by a later one is never done, its blocks the
+               * later one's) */
+        u32 i;
+        for (i = 0; i < ot_w[40]; i++) {
+            const u32 *h = ot_w + 44 + i * 28;
+            GifStream og;
+            memset(&og, 0, sizeof og);
+            sm_skim(&og, h, 6, 0, 0);
+            skim_block(&og, h, 6);
+            sm_skim(&og, (const u32 *)(unsigned long)h[24], h[25], h[25] >= GIFREF_MIN, 0);
+        }
+    }
     a[0] = kh1_dma_sender;
     a[1] = block_seq++; /* (never joined) */
     kh1_gsq_put(w_objtex, a, 2, ot_w, ot_wn);
+    if (sm) sm_flush();
 }
 static int ot_try(u32 (*tags)[2], u32 ntags, KH1DmaWhere where) {
     if (!ot_build(tags, ntags, where)) return 0;
@@ -1729,16 +1870,37 @@ static u32 rbw_t0(void) {
     if ((rbw_smp = rbw_smp * 1664525u + 1013904223u) >> 29) return 0;
     return kh1_vu1_clock() | 1u;
 }
+/* #356 (natgsdirect=2): a record whose first word is 0 (a payload's reference never is) is renderer B's texture send
+ * folded into the payload ops' stream (kh1_dma_ot_take): {0, nq, the sender, the PATH1 marks held before it}, then
+ * nq qwords of ot_build's words.  The worker runs it as the send's own ops ran: the marks, w_send, w_objtex */
 static void w_native_dir(const u32 *a, const u32 *d, u32 n) {
     (void)a;
-    for (; n >= 2; n -= 2, d += 8) {
+    while (n >= 1) {
         const u32 *p = (const u32 *)(unsigned long)d[0];
-        u32 t0 = rbw_t0(), k = (p[0] & 0xFF) == KH1_NAT_LITP_PROG || (p[0] & 0xFF) == KH1_NAT_LIT_PROG ? 0 : 1;
+        u32 t0, k;
+        if (!d[0]) { /* (a texture record) */
+            u32 nq = d[1], ta[2];
+            if (n < 1 + nq) return;
+            if (d[3] == 1) kh1_gs_path1();
+            else if (d[3]) kh1_gs_path1_n(d[3]);
+            w_send(0, 0, 0);
+            ta[0] = d[2];
+            ta[1] = 0;
+            w_objtex(ta, d + 4, nq);
+            n -= 1 + nq;
+            d += (1 + nq) * 4;
+            continue;
+        }
+        if (n < 2) return;
+        t0 = rbw_t0();
+        k = (p[0] & 0xFF) == KH1_NAT_LITP_PROG || (p[0] & 0xFF) == KH1_NAT_LIT_PROG ? 0 : 1;
         if (d[3] == 1) kh1_gs_path1();
         else if (d[3]) kh1_gs_path1_n(d[3]);
         nat_one(p, d[1], d[2], d + 4);
         kh1_dma_rbw_n[k]++;
         if (t0) kh1_dma_rbw_us[k] += (kh1_vu1_clock() - t0) * 8;
+        n -= 2;
+        d += 8;
     }
 }
 /* 0.0.17 (natp13w=1): a P13 run's payload parsed here from the VU qwords the game thread copied after its room
@@ -1941,6 +2103,7 @@ static void direct_qwords(VifStream *v, const u32 *q, u32 n) {
         for (i = 0; i < n; i++) gif_qword(&v->gif, q + i * 4);
         return;
     }
+    if (sm_gif_on()) sm_skim(&v->gif, q, n, 0, 1); /* #426 */
     for (i = 0; i < n; i++) {
         px += v->gif.left && v->gif.flg >= 2;
         skim_qword(&v->gif, q + i * 4);
@@ -1955,6 +2118,7 @@ static void direct_qwords(VifStream *v, const u32 *q, u32 n) {
     kh1_gsq_hold = kh1_dma_p2join && v->gif.left && v->gif.flg >= 2 && v->gif.nloop <= P2JOIN_QW;
     kh1_gsq_put(w_qwords, 0, 0, q, n); /* joined with the last op either way: one stream (w_qwords) */
     kh1_gsq_hold = 0;
+    if (smn_n && !(v->gif.left && v->gif.flg >= 2)) sm_flush(); /* #426 (smap=2: an IMAGE packet's once it has ended) */
 }
 
 /* stage 6 (docs/native-plan.md "Stage 6: renderer A's objects"; config p2ref=, host KH1_HOST_P2REF; 1 the default): a
@@ -2007,6 +2171,8 @@ static void direct_run(VifStream *v, const u32 *q, u32 n) {
             direct_qwords(v, q, c);
             v->cls = k;
         } else {
+            int sm = sm_gif_on();
+            if (sm) sm_img(q, c, v->gif.left == v->gif.nloop && c == v->gif.left && kh1_dma_p2same, 1); /* #426 */
             kh1_dma_p2px_qw += c;
             v->gif.left -= c;
             a[0] = (u32)(unsigned long)q;
@@ -2016,6 +2182,7 @@ static void direct_run(VifStream *v, const u32 *q, u32 n) {
             kh1_dma_p2ref_n++;
             kh1_dma_p2ref_qw += c;
             kh1_gsq_put(w_qwords_p2ref, a, 4, 0, 0);
+            if (sm) sm_flush();
         }
         q += c * 4;
         n -= c;
@@ -2679,16 +2846,23 @@ static void ng_sync(void) { kh1_gsq_sync(); } /* (natgrid.c's reset: no op still
 int kh1_dma_natmapop = 1;
 static void nmo_flush(void);
 static u32 *nmo_room(u32 nq);
-/* 2026-11-25 (#324, docs/gs-frame-op.md "The native ops' GS side"; config natgsdirect=, host KH1_HOST_NATGSDIRECT; 1 the
- * default): a PATH1 mark (a VU1 program start on VIF1: gsregs.c kh1_gs_path1) was a GS queue op of its own, 18,000-32,000
+/* 2026-11-25 (#324, docs/gs-frame-op.md "The native ops' GS side"; config natgsdirect=, host KH1_HOST_NATGSDIRECT; 1 and
+ * up): a PATH1 mark (a VU1 program start on VIF1: gsregs.c kh1_gs_path1) was a GS queue op of its own, 18,000-32,000
  * a 2 s window on the console (0.8.287), each its own dispatch on the GS worker, for a counter and a GS memory target
  * mark.  Only their place among the other ops matters (docs/dma-vif-native.md "The hunt"), so the marks are held here
  * as a count (pm_n) and handed over with the op that comes next: inside a natdirect payload's op (its reference's word
  * 3, w_native_dir), inside a held map chain's op (a {2, n} record, w_nmap), or, before any other op, as one w_path1 /
  * w_path1n (kh1_gsq_pend).  The worker makes the same calls in the same order (n marks with nothing between are
- * kh1_gs_path1_n's), so the GS model, its digests and the pictures are the same.  0: every mark its own op */
-int kh1_dma_natgsdirect = 1;
+ * kh1_gs_path1_n's), so the GS model, its digests and the pictures are the same.  0: every mark its own op.
+ * 2026-12-14 (#356; 2 the default, 1 the marks alone as above): renderer B's texture send (kh1_dma_ot_take, rbtex)
+ * goes on the queue as a record of the payload ops' own (w_native_dir: {0, nq, sender, marks} and ot_build's words),
+ * not as its w_send and w_objtex ops followed by a publish, so the part's payload op that follows joins it, and the
+ * next part's joins that: one w_native_dir op for a run of parts.  The worker makes the same calls in the same order
+ * (the marks, w_send, w_objtex, the marks, the payload).  The send's publish (gs_send_done's) is left to the next
+ * put or publish: only when the worker sees the ops moves (docs/native-rb.md natrb-5 measured what that can do) */
+int kh1_dma_natgsdirect = 2;
 u32 kh1_dma_ngd_n[4]; /* marks held; of them handed over in a payload's op, in a map chain's op; ops of marks alone */
+u32 kh1_dma_ngd_fold; /* (#356: texture sends put as a payload-op record) */
 static u32 pm_n;
 #ifdef KH1_HOST
 int atexit(void (*)(void));
@@ -2753,8 +2927,8 @@ static void nr_report(void) { /* (natrec, gsregs_nmap.h) */
 }
 static void ngd_report(void) {
     printf("kh1-host: natgsdirect=%d: %u PATH1 marks held, %u of them handed over in a payload's op, %u in a map chain's; "
-           "%u ops of marks alone\n", kh1_dma_natgsdirect, kh1_dma_ngd_n[0], kh1_dma_ngd_n[1], kh1_dma_ngd_n[2],
-           kh1_dma_ngd_n[3]);
+           "%u ops of marks alone; %u renderer B texture sends folded into the payload ops\n", kh1_dma_natgsdirect,
+           kh1_dma_ngd_n[0], kh1_dma_ngd_n[1], kh1_dma_ngd_n[2], kh1_dma_ngd_n[3], kh1_dma_ngd_fold);
 }
 #endif
 static int ngd_on(void) {
@@ -3773,7 +3947,14 @@ u32 kh1_dma_gc_n[10], kh1_dma_gd_n[8];
  * batch's gumknown verdict and gumhash key slot on its record (vu1.c kh1_vif1_gc_play's record identity, vu1_draw.h
  * gm_*), so that ndg_skip goes from the batch's key straight to its slots and routine table instead of looking them up;
  * gumfast=8 is the path before it.  64 its check mode: the record's slots and routine verdict compared with the
- * lookups' (kh1_vu1_gm_n) */
+ * lookups' (kh1_vu1_gm_n).
+ * #402 (docs/gummi-flight-profile.md "#341", "#402"): 32 (gumfast=56; off by default since #431) owes the walk's
+ * absolute V4-32 unpacks while a Gummi program is in micro memory (vu1.c nc_go) and makes the programs' set-up run
+ * (MSCAL 000) natively from the owed words (vu1_draw.h ndg_setup), so that of a send's objects' same-start unpacks only
+ * the last lands; gumfast=24 is the path before it.  128 its check mode (vu1.c kh1_vu1_go_n: the flushes, the hits and
+ * the set-ups compared), 256 with 128 the set-up check's mutant (every compare should differ).
+ * #431 (docs/gummi-flight-profile.md "#431"): the default is gumfast=24 again: on the console (0.8.301) bit 32 cost the
+ * Gummi flight 0.94 pictures/s and 30 ms of game thread a 2 s window; gumfast=56 turns it back on */
 int kh1_dma_gumfast = 24;
 #define GF_N ((u32)kh1_dma_gumfast & 15u)
 u32 kh1_dma_gf_n[5];
@@ -4105,8 +4286,14 @@ static void gc_check_end(VifStream *v, u32 tte_hi) {
  * (walked: recorded on the way, or the check mode's walk) */
 int atexit(void (*)(void));
 extern u32 kh1_vu1_gd_n[3] __attribute__((weak)); /* (vu1_draw.h: the batches started at the call) */
+extern u32 kh1_vu1_go_n[12] __attribute__((weak)); /* (#402, vu1.c nc_go: the owed absolute unpacks) */
 static void gd_report(void) {
-    const u32 *d = kh1_dma_gd_n, *b = kh1_vu1_gd_n;
+    const u32 *d = kh1_dma_gd_n, *b = kh1_vu1_gd_n, *g = kh1_vu1_go_n;
+    if (g)
+        printf("kh1-host: gumfast=%d (#402): %u absolute Gummi unpacks owed, %u of them never written, %u qwords not "
+               "written (%u words), %u refused; %u set-up runs made natively (%u of them read owed unpacks); check mode: "
+               "%u flushes compared, %u differ, %u hits compared, %u differ, %u set-ups compared, %u differ\n",
+               kh1_dma_gumfast, g[0], g[1], g[2], g[2] * 4, g[7], g[8], g[9], g[3], g[4], g[5], g[6], g[10], g[11]);
     printf("kh1-host: gumcall=%d (#319): %u records read at the call (not walked), %u chains not readable (walked); %u "
            "replays with the batches drawn at the call (%u Gummi batches started at the call, %u of them handed to their "
            "program, %u MSCNTs through VIF1's code switch); check mode: %u records read and walked, %u differ; %u replays "
@@ -4661,6 +4848,21 @@ int kh1_dma_ot_take(u32 chcr, u32 tadr, KH1DmaWhere where) {
         if (kh1_dma_after_send) kh1_dma_after_send(tadr);
         return 1;
     }
+    /* (#356, natgsdirect=2: a record of w_native_dir's, the marks held before it in its header, no publish; see
+     * kh1_dma_natgsdirect) */
+    if (ngd_on() && kh1_dma_natgsdirect >= 2 && kh1_dma_natdirect) {
+        u32 *h = ot_hw, m = pm_take();
+        h[0] = 0;
+        h[1] = ot_wn;
+        h[2] = kh1_dma_sender;
+        h[3] = m;
+        block_seq++; /* (as ot_put's a[1]) */
+        kh1_dma_ngd_n[1] += m;
+        kh1_dma_ngd_fold++;
+        kh1_gsq_put(w_native_dir, 0, 0, h, 1 + ot_wn);
+        if (kh1_dma_after_send) kh1_dma_after_send(tadr);
+        return 1;
+    }
     kh1_gsq_put(w_send, 0, 0, 0, 0);
     ot_put();
     if (kh1_gsq_pend == nmo_flush) nmo_flush(); /* (as the walk's end: natmapop's held ops) */
@@ -4908,6 +5110,8 @@ static void nf_direct_cb(void *ctx, const u32 *q, u32 n) {
         }
     nf_dir_in = 0;
 }
+extern void (*kh1_natmap_walk_need)(void *ctx); /* (natmap.c, #452) */
+static void nmc_need_cb(void *ctx) { nmc_need((VifStream *)ctx); }
 static void nmc_walk_words(void *ctx, const u32 *w, u32 n, u32 clwl) {
     nmc_need((VifStream *)ctx);
     nm_walk_words(ctx, w, n, clwl);
@@ -4960,6 +5164,7 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
         kh1_dma_nmc_n[3]--;
     }
     kh1_natmap_walk_words = nmc_walk_words;
+    kh1_natmap_walk_need = nmc_lazy ? nmc_need_cb : 0; /* (#452: natmap runs the set-up owed before a flush that walks) */
     nm_drew = nm_walked = 0;
     if (kind == 0) {
         kh1_natgrid_flush();
@@ -5007,6 +5212,7 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
     nmc_marked = 0;
     kh1_vu1_map_lazy = 0;
     kh1_natmap_walk_words = nm_walk_words;
+    kh1_natmap_walk_need = 0;
     kh1_vif1_end();
     kh1_vu1_grid_game(-1, 0);
     if (kh1_gsq_pend == nmo_flush) nmo_flush(); /* (natmapop: the chain's held ops) */
@@ -5021,8 +5227,8 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
  *
  * raset: a VIF1 chain of REF program (an MPG), REF 9 qw and REF 42 qw (the grid's C2 shape: VU qw 0-47, MSCAL 0, BASE,
  * OFFSET), REF 2 qw (the header: the GIF tag at TOPS and an MSCNT, C3's shape), then END (the shadows' set-up) or a REF
- * block of 512 qw or more and END (the far meshes, the P2 objects), whose program is known (P1, P2, P4: learned the
- * first time the chain is walked, by its MPG's address).  Its tags 0-3 are owed: their PATH1 marks (the MSCAL's, the
+ * block (512 qw or more before #320; any size with rablk=1, ra_shape) and END (the far meshes, the P2 objects), whose
+ * program is known (P1, P2, P4: learned the first time the chain is walked, by its MPG's address).  Its tags 0-3 are owed: their PATH1 marks (the MSCAL's, the
  * header's MSCNT) are put where they come, the state the native draws need is taken from the game's data
  * (kh1_vu1_ra_set; P2's through C2's slot), and the block goes to natfar.  The owed set-up is replayed through the walk
  * (its marks left out) before anything that would run a VU program on it: a send that does not start with its own MPG
@@ -5175,9 +5381,30 @@ static void ra_check(int num) { /* (5) after ra_write: the walk's state against 
                kh1_host_frame(), s);
 }
 static void ovp_mark(int k); /* (ovparts, 0.4.40: below at kh1_dma_ovp) */
+/* #320 (docs/dma-vif-native.md "The rest of channel 1 by sender"; config rablk=, host KH1_HOST_RABLK; 1 the default, 0
+ * the off switch): renderer A's node send (dmapool.c func_00106b98) of a far-mesh chain whose block is under 512 qw
+ * (Destiny Islands' day-end cutscene: a 346-qw P4 block, ~1 a frame) taken by ra_send / natfar as the larger blocks are.
+ * 0: a block under 512 qw makes the chain not this shape, so it is walked tag by tag as before #320.  A block natfar
+ * refuses is written and walked inside ra_send, as for the larger ones */
+int kh1_dma_rablk = 1;
+u32 kh1_dma_rablk_n; /* chains taken whose block is under 512 qw */
+#ifdef KH1_HOST
+static void rablk_report(void) {
+    printf("kh1-host: rablk=%d: renderer A chains taken with a block under 512 qw %u\n", kh1_dma_rablk, kh1_dma_rablk_n);
+}
+#endif
 /* the chain at tadr read as raset's shape: its tags (5 or 6) in t, 1; the program known in *num (-1 unknown) */
 static int ra_shape(u32 tadr, KH1DmaWhere where, u32 (*t)[2], u32 *nt, int *num) {
     u32 i, a = tadr, k;
+#ifdef KH1_HOST
+    static int init;
+    if (!init) {
+        const char *e = getenv("KH1_HOST_RABLK");
+        init = 1;
+        if (e) kh1_dma_rablk = atoi(e);
+        atexit(rablk_report);
+    }
+#endif
     for (i = 0; i < 6; i++, a += 16) {
         const u32 *g;
         u32 id, qwc;
@@ -5194,7 +5421,7 @@ static int ra_shape(u32 tadr, KH1DmaWhere where, u32 (*t)[2], u32 *nt, int *num)
             break;
         }
         if (id != 3 || !qwc || !where(g[1], qwc * 16)) return 0;
-        if (i == 4 && qwc < 512) return 0;
+        if (i == 4 && qwc < 512 && !kh1_dma_rablk) return 0;
     }
     if (i == 6) return 0;
     {
@@ -5265,6 +5492,7 @@ static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (not
     if (nt == 6) { /* the block */
         const u32 *g = (const u32 *)(unsigned long)t[4][0];
         u32 qwc = g[0] & 0xFFFF, cl, wl, ok;
+        if (qwc < 512) kh1_dma_rablk_n++;
         if (num == 2) {
             kh1_vu1_grid_game(1, (const u32(*)[4])ra_q);
             kh1_vu1_map_lazy = 1;

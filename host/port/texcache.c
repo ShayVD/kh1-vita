@@ -70,13 +70,21 @@ static u32 fnv(const u32 *t, u32 n) {
     return h;
 }
 
-int kh1_texcache_init(KH1TexCache *c) {
+u32 kh1_texcache_hash(const u32 *t, u32 n) { return fnv(t, n); }
+
+int kh1_texcache_init(KH1TexCache *c) { return kh1_texcache_init_scratch(c, SCRATCH); }
+
+int kh1_texcache_init_scratch(KH1TexCache *c, u32 texels) {
     u32 *s = c->scratch;
     if (s) kh1_texcache_free(c);
     memset(c, 0, sizeof *c);
-    c->scratch = malloc(SCRATCH * 4);
+    if (!texels || texels > SCRATCH) texels = SCRATCH;
+    c->scratch = malloc(texels * 4);
+    c->nscratch = texels;
     c->frame = 1;
     c->capacity=kh1_texcache_capacity==128?128:256;
+    c->first = 0;
+    c->count = c->capacity;
 #ifndef __vita__
     {
         extern char *getenv(const char *);
@@ -100,6 +108,16 @@ void kh1_texcache_free(KH1TexCache *c) {
 }
 
 void kh1_texcache_frame(KH1TexCache *c) { c->frame++; }
+
+/* #432 (texcache.h) */
+void kh1_texcache_range(KH1TexCache *c, u32 first, u32 count, u32 budget, u32 cut) {
+    if (first >= c->capacity) first = 0;
+    if (!count || first + count > c->capacity) count = c->capacity - first;
+    c->first = first;
+    c->count = count;
+    c->budget = budget;
+    c->cut = cut;
+}
 
 u32 kh1_texcache_budget = KH1_TEXCACHE_TEXELS;
 int kh1_texcache_oom = 1;
@@ -151,15 +169,17 @@ static KH1TexSlot *lru(KH1TexCache *c) {
  * least recently drawn one.  0 when none can be had */
 static KH1TexSlot *take(KH1TexCache *c, u32 n) {
     KH1TexSlot *s = 0;
-    u32 i;
-    if (n > kh1_texcache_budget) return 0;
-    while (c->texels + n > kh1_texcache_budget) {
+    u32 i, end = c->first + c->count;
+    /* (#432: a cache's own budget, or the global one less what another cache keeps) */
+    u32 budget = c->budget ? c->budget : kh1_texcache_budget > c->cut * 2 ? kh1_texcache_budget - c->cut : kh1_texcache_budget / 2;
+    if (n > budget) return 0;
+    while (c->texels + n > budget) {
         if (!(s = lru(c))) return 0;
         gone(c, s, 0);
         drop(c, s);
     }
-    for (i = 0; i < c->capacity && c->slot[i].n; i++) ;
-    if (i < c->capacity) s = &c->slot[i];
+    for (i = c->first; i < end && c->slot[i].n; i++) ; /* (#432: its own slots only) */
+    if (i < end) s = &c->slot[i];
     else if ((s = lru(c)) != 0) {
         gone(c, s, 1);
         drop(c, s);
@@ -640,6 +660,10 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
         return s->tex;
     }
     n = 1u << tw << th;
+    if (n > c->nscratch) { /* (#432: a smaller scratch than the texture) */
+        c->full++;
+        return 0;
+    }
     if (fill(c->scratch, ctx)) return 0;
     h = fnv(c->scratch, n);
     c->hashed += n;
