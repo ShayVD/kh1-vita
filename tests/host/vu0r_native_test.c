@@ -757,17 +757,17 @@ int main(int argc, char **argv) {
         u32 kh1_b3870_tab_at(u32 model, u32 verts, u32 frame), kh1_b3870_tab_old(u32 frame);
         void kh1_b3870_tab_set(u32 k, u32 model, u32 verts);
         extern int kh1_b3870_tab, kh1_b3870_tabage;
-        enum { TN = 512, KEYS = 700 };
+        enum { TN = 512, KEYS = 2000 };
         static u32 tm[TN], tv[TN], tt[TN], tf[TN], home[KEYS];
         int tab0 = kh1_b3870_tab, age0 = kh1_b3870_tabage, mode;
-        u32 lost[2] = {0, 0}, turn = 0, tbad = 0, aged = 0, i, n;
-        for (mode = 0; mode < 2; mode++) {
-            u32 made[2] = {0, 0}, f;
-            kh1_b3870_tab = mode, kh1_b3870_tabage = 60;
+        u32 lost[3] = {0, 0, 0}, turn = 0, tbad = 0, aged = 0, i, n;
+        for (mode = 0; mode < 3; mode++) { /* (2: 128 x 4 with 1,200 models at once, so full sets replace) */
+            u32 made[3] = {0, 0, 0}, f, span = mode == 2 ? 1200 : 160;
+            kh1_b3870_tab = mode != 0, kh1_b3870_tabage = 60;
             for (i = 0; i < TN; i++) kh1_b3870_tab_set(i, 0, 0), tm[i] = tv[i] = tt[i] = tf[i] = 0;
             for (i = 0; i < KEYS; i++) home[i] = ~0u;
             for (f = 1; f <= 3000; f++) {
-                /* a picture: 100 of the 160 models of this stretch (a new stretch every 500 pictures); model i is at a
+                /* a picture: 100 calls among the 160 (1,200) models of this stretch (a new stretch every 500 pictures); model i is at a
                  * multiple of 16 with its vertices at a fixed distance, as the game's are */
                 u32 base = f / 500 * 90, k;
                 while ((k = kh1_b3870_tab_old(f)) < TN) {
@@ -775,7 +775,7 @@ int main(int argc, char **argv) {
                     tm[k] = tv[k] = 0, aged++;
                 }
                 for (n = 0; n < 100; n++) {
-                    u32 q = base + rnd() % 160, m = 0x00B40000u + q * 0x5C0u, v = m + 0x40u + (q % 7) * 16, s, held = TN, old = 0;
+                    u32 q = base + rnd() % span, m = 0x00B40000u + q * 0x5C0u, v = m + 0x40u + (q % 7) * 16, s, held = TN, old = 0;
                     k = kh1_b3870_tab_at(m, v, f);
                     if (k >= TN || (!mode && k % 4)) {
                         tbad++;
@@ -803,10 +803,10 @@ int main(int argc, char **argv) {
                 if (mode && f == 2999) /* (nothing not asked for in 60 pictures and a round of the hand is left) */
                     for (i = 0; i < TN; i++) tbad += tm[i] && f - tf[i] > 60 + TN / 16 + 1;
             }
-            printf("vu0r_native_test: b3870 table (b3870tab=%d): %u meshes made, %u of them over another model's\n", mode,
+            printf("vu0r_native_test: b3870 table (b3870tab=%d, %u models): %u meshes made, %u of them over another model's\n", mode != 0, span,
                    made[mode], lost[mode]);
         }
-        if (tbad || !aged || lost[1] * 50 > lost[0]) printf("vu0r_native_test: b3870 table: %u wrong, %u aged\n", tbad, aged), bad++;
+        if (tbad || !aged || lost[1] * 50 > lost[0] || !lost[2]) printf("vu0r_native_test: b3870 table: %u wrong, %u aged\n", tbad, aged), bad++;
         for (i = 0; i < TN; i++) kh1_b3870_tab_set(i, 0, 0);
         kh1_b3870_tab = tab0, kh1_b3870_tabage = age0;
     }
