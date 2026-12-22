@@ -3,7 +3,8 @@
  * overwrite.  This test is that driver in miniature (no disc, no driver needed): it streams numbered clips as the
  * Vita's two sound threads do (the ticks AHEAD of the mix, spu2.c's deferred mode) and checks that the output holds
  * every block once, in order, from the first, on the ARM mix and with the voices on the audio DSP's stand-in
- * (tools/host/ngsstub.c, sndngs=1).
+ * (tools/host/ngsstub.c, sndngs=1).  It then does the same with the two threads short of CPU (starve below): two cores
+ * in virtual time, with a load above the sound's priority on them as the recording thread's is.
  *   cc -std=gnu89 -DKH1_HOST -Iinclude -Ihost/include -Ihost/port -o sndstream_test tests/host/sndstream_test.c \
  *       tools/host/ngsstub.c host/port/spu2.c
  * Not part of the PS2 build. */
@@ -66,12 +67,10 @@ static void load(void) {
     chunk++;
 }
 
-/* plays the clip and compares the output's blocks with the clip's; returns how many are wrong */
-static int play(const char *what, int blocks, int ahead) {
-    static s16 out[2 * TICK * 400];
-    int t, ticks = (blocks * 28) / TICK + ahead + 24, mixed = 0, half = 0, first = -1, k, bad = 0;
+static int half; /* the half NAX was last seen in */
+static void start(int blocks) {
     make_clip(blocks);
-    chunk = 0;
+    chunk = half = 0;
     load();
     load();
     sd(9, V(0x20), BUF + 48); /* SSA past the header, LSA the ring's start */
@@ -82,24 +81,39 @@ static int play(const char *what, int blocks, int ahead) {
     sd(5, V(0x03), 0x00FF); /* attack at once, no decay, a held sustain */
     sd(5, V(0x04), 0x1FC0);
     sd(7, V(0x15), 1);
-    for (t = 0; t < ticks; t++) {
-        if (t) {
-            int h = ((sd(10, V(0x22), 0) - BUF) & HALF) != 0;
-            if (h != half) half = h, load(); /* the half the voice has left */
-        }
-        kh1_spu2_tick_mark();
-        for (; mixed <= t - ahead && kh1_spu2_apply_tick(); mixed++) kh1_spu2_mix(out + 2 * TICK * mixed, TICK);
-    }
-    while (kh1_spu2_apply_tick()) kh1_spu2_mix(out + 2 * TICK * mixed++, TICK);
-    for (k = 0; k < TICK * mixed && first < 0; k++)
+}
+static void poll(void) {
+    int h = ((sd(10, V(0x22), 0) - BUF) & HALF) != 0;
+    if (h != half) half = h, load(); /* the half the voice has left */
+}
+
+/* how many of the clip's blocks are not in their place in out[from..to), counted from its first sound */
+static int check(const char *what, const s16 *out, int from, int to, int blocks) {
+    int first = -1, k, bad = 0;
+    for (k = from; k < to && first < 0; k++)
         if (out[2 * k] > 1000) first = k;
     for (k = 0; k < blocks; k++) {
-        int at = first + 28 * k + 14, v = first >= 0 && at < TICK * mixed ? out[2 * at] : 0;
+        int at = first + 28 * k + 14, v = first >= 0 && at < to ? out[2 * at] : 0;
         int full = 4096 * 0x7FFE / 0x8000 * 0x7FFE / 0x8000, lev = (v + full / 2) / full;
         if (lev != 1 + k % 7) {
             if (bad++ < 3) printf("  %s: block %d plays level %d, not %d\n", what, k, lev, 1 + k % 7);
         }
     }
+    return bad;
+}
+
+/* plays the clip and compares the output's blocks with the clip's; returns how many are wrong */
+static int play(const char *what, int blocks, int ahead) {
+    static s16 out[2 * TICK * 400];
+    int t, ticks = (blocks * 28) / TICK + ahead + 24, mixed = 0, bad;
+    start(blocks);
+    for (t = 0; t < ticks; t++) {
+        if (t) poll();
+        kh1_spu2_tick_mark();
+        for (; mixed <= t - ahead && kh1_spu2_apply_tick(); mixed++) kh1_spu2_mix(out + 2 * TICK * mixed, TICK);
+    }
+    while (kh1_spu2_apply_tick()) kh1_spu2_mix(out + 2 * TICK * mixed++, TICK);
+    bad = check(what, out, 0, TICK * mixed, blocks);
     printf("%s: %d blocks, %d wrong\n", what, blocks, bad);
     sd(7, V(0x16), 1); /* the voice stays where it stopped */
     kh1_spu2_tick_mark();
@@ -123,12 +137,8 @@ static int ssa_ahead(void) {
     return nax != BUF + 48 || sd(10, V(0x22), 0) != BUF + 48;
 }
 
-/* four clips on one voice; *lost: the counter of chunks written over sound not played yet */
-static int run(const char *name, const Kh1NgsOps *ngs, int ahead, u32 *lost) {
-    char what[64];
-    int bad = 0, i;
-    u32 lost0 = kh1_spu2_stream_n[2];
-    static const int blocks[4] = { 700, 450, 880, 390 }; /* ends in both halves: the next clip finds NAX in either */
+static const int blocks[4] = { 700, 450, 880, 390 }; /* ends in both halves: the next clip finds NAX in either */
+static void begin(const Kh1NgsOps *ngs) {
     kh1_spu2_reset();
     kh1_spu2_ngs = ngs;
     sd(5, 0x0900 | 1, 0x3FFF);
@@ -136,6 +146,14 @@ static int run(const char *name, const Kh1NgsOps *ngs, int ahead, u32 *lost) {
     sd(7, 0x1800 | 1, 1);
     sd(7, 0x1A00 | 1, 1);
     kh1_spu2_set_deferred(1);
+}
+
+/* four clips on one voice; *lost: the counter of chunks written over sound not played yet */
+static int run(const char *name, const Kh1NgsOps *ngs, int ahead, u32 *lost) {
+    char what[64];
+    int bad = 0, i;
+    u32 lost0 = kh1_spu2_stream_n[2];
+    begin(ngs);
     for (i = 0; i < 4; i++) {
         sprintf(what, "%s, clip %d", name, i);
         bad += play(what, blocks[i], ahead);
@@ -145,6 +163,80 @@ static int run(const char *name, const Kh1NgsOps *ngs, int ahead, u32 *lost) {
     printf("%s: %u chunks over sound not played yet\n", name, *lost);
     return bad;
 }
+
+/* ---- the two threads short of CPU ----
+ * host/vita/audio.c's tick thread, mixer and output in virtual time, STEP us at a time: the tick thread at most AHEAD
+ * ticks ahead, the mixer filling the ring to LEAD frames, the output taking GRAIN frames when they are due (a grain the
+ * ring cannot fill is "short": silence, a gap).  The load runs above both threads' priority: busy us of every period
+ * us, on `cores` cores at once; the sound has those cores only.  The costs are the console's (0.4.43: ~520 ms of every
+ * 2 s for the two).  What a tick writes to sound RAM and reads of NAX happens as it starts, and its register writes
+ * reach the log as it ends, so a tick the load interrupts is caught half done. */
+#define STEP 50
+#define TICK_US 450
+#define MIX_US 650
+#define AHEAD 8
+#define LEAD 3072
+#define GRAIN 256
+typedef struct { const char *name; int cores, busy, period; } Load;
+static int starve(const char *path, const Kh1NgsOps *ngs, const Load *l, int *shorts, u32 *lost) {
+    static s16 out[2 * TICK * 1200];
+    int from[5], tleft = 0, mleft = 0, ticks = 0, mixed = 0, level = 0, due = 0, played = 0, now, i, t = 0, clip_n = 0;
+    int bad = 0, grains = 0;
+    u32 lost0 = kh1_spu2_stream_n[2];
+    char what[96];
+    *shorts = 0;
+    begin(ngs);
+    for (i = 0; i < 5; i++) from[i] = 0;
+    for (now = 0; clip_n < 4 || mixed < ticks; now += STEP) {
+        int cpu = now % l->period < l->busy ? 0 : l->cores;
+        if (now > 60000000) { printf("  %s, %s: stuck\n", path, l->name); return 1; }
+        /* the tick thread */
+        if (!tleft && clip_n < 4 && ticks - mixed < AHEAD) {
+            int len = blocks[clip_n] * 28 / TICK + AHEAD + 24;
+            if (!t) from[clip_n] = ticks * TICK, start(blocks[clip_n]);
+            else if (t < len) poll();
+            else if (t == len) sd(7, V(0x16), 1);
+            if (++t > len + 12) t = 0, clip_n++; /* a pause, so the key off is out before the next clip */
+            tleft = TICK_US;
+        }
+        if (tleft && cpu) {
+            cpu--;
+            if (!(tleft -= STEP)) kh1_spu2_tick_mark(), ticks++;
+        }
+        /* the mixer */
+        if (!mleft && level < LEAD && mixed < ticks && kh1_spu2_apply_tick()) {
+            kh1_spu2_mix(out + 2 * TICK * mixed, TICK);
+            mleft = MIX_US;
+        }
+        if (mleft && cpu && !(mleft -= STEP)) mixed++, level += TICK;
+        /* the output, from the first full ring on: 48 frames a ms */
+        if (level >= LEAD) played = 1;
+        if (played && (due += 48 * STEP) >= GRAIN * 1000) {
+            due -= GRAIN * 1000, grains++;
+            if (level < GRAIN) ++*shorts, level = 0;
+            else level -= GRAIN;
+        }
+    }
+    from[4] = TICK * mixed;
+    for (i = 0; i < 4; i++) {
+        sprintf(what, "%s, %s, clip %d", path, l->name, i);
+        bad += check(what, out, from[i], from[i + 1], blocks[i]);
+    }
+    kh1_spu2_set_deferred(0);
+    *lost = kh1_spu2_stream_n[2] - lost0;
+    printf("%s, %s: %d blocks wrong, %u lost chunks, %d of %d buffers short\n", path, l->name, bad, *lost, *shorts, grains);
+    return bad;
+}
+
+static const Load loads[] = {
+    { "no load", 2, 0, 16650 },
+    { "load 8.6 of 16.7 ms on both cores", 2, 8600, 16650 }, /* the recording's ~1,030 ms of 2 s, on each */
+    { "load 8.6 of 16.7 ms, one core", 1, 8600, 16650 },
+    { "both cores gone 40 of 100 ms", 2, 40000, 100000 },
+    { "both cores gone 150 of 400 ms", 2, 150000, 400000 },
+    { "load 14 of 16.7 ms, one core", 1, 14000, 16650 }, /* no room for the sound: it must run dry */
+};
+#define ROOM 4 /* the loads that leave the sound enough: no short buffer */
 
 int main(void) {
     u32 lost, all = 0;
@@ -157,6 +249,18 @@ int main(void) {
     if (all) { printf("sndstream_test: FAIL (the counter saw %u lost chunks)\n", all); return 1; }
     if (bad) { printf("sndstream_test: FAIL (%d blocks wrong)\n", bad); return 1; }
     if (ssa_ahead()) { printf("sndstream_test: FAIL (NAX is not the key on's start)\n"); return 1; }
+    /* short of CPU the output may run dry, but what it plays is still every block of the clips in order */
+    {
+        u32 i, j;
+        for (j = 0; j < 2; j++)
+            for (i = 0; i < sizeof loads / sizeof *loads; i++) {
+                int shorts;
+                bad += starve(j ? "sndngs" : "ARM mix", j ? &kh1_ngs_stub : 0, &loads[i], &shorts, &lost);
+                bad += lost;
+                if ((shorts != 0) != (i >= ROOM)) { printf("sndstream_test: FAIL (%s: %d short)\n", loads[i].name, shorts); return 1; }
+            }
+        if (bad) { printf("sndstream_test: FAIL (%d blocks wrong or lost short of CPU)\n", bad); return 1; }
+    }
     /* the off switch is the mix before the fix: the clips lose their start, and the log's counter says so */
     kh1_spu2_naxsync = 0;
     if (!run("sndnax=0, 8 ticks ahead", 0, 8, &lost) || !lost) {
