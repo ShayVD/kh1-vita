@@ -1341,3 +1341,18 @@ whole as before, and the table frees nothing.
   whichever table held them.
 - Without the age, the larger table takes the reserve to 8,063 of its 8,192 KiB. With it the peak is below the old
   table's.
+
+**Traverse Town** (`t0`, `t1`: `tt_vita.txt`, `goto=3,0,0`, 7,000 frames): "another model" 240 to 0, meshes made 2,004
+to 1,786 of ~9,600 keyed calls, 1.01 ways a lookup, reserve peak 5,393 to 5,239 KiB.
+
+**Pictures**, `b3870tab=1` against `0`, with `b3870dbg=4194304` (#294: Vita3K draws the effects): room 5's holds 9301,
+9601 and 9901, two runs a setting, and Traverse Town's 1500, 3000, 4500 and 6000, one run a setting, are byte-identical.
+
+**The table alone**: `tests/host/vu0r_native_test.c` checks it against a plain model (a held key is found where it is, a
+full set gives up its least recently used, only old keys are dropped by age); with the least-recently-used choice
+taken out, the test fails.
+
+### Owed on the console
+
+Room 5's storm event, `b3870why=1`, `b3870tab=0` against the default: the "made" and "key" parts of the b3870why line,
+the `[O4] b3870room` line's peak, and the game thread's time a window.
