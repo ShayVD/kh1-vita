@@ -5746,11 +5746,22 @@ static int gw_same_tags(const GcRec *e) {
     }
     return 1;
 }
+/* the record of the model's chain at a, or 0 (gc_slot without its choice of a slot to reuse, which gc_call's own look
+ * makes: chosen twice, a miss would drop the set's other, live record) */
+static GcRec *gw_rec(u32 a) {
+    u32 x = (a >> 4) ^ (a >> 13), k;
+    x = (x ^ x >> 11) & (GC_N / 2 - 1);
+    for (k = 0; k < 2; k++)
+        if (gc_t[x * 2 + k].ntag && gc_t[x * 2 + k].a == a) {
+            gc_old[x] = (u8)(k ^ 1);
+            return &gc_t[x * 2 + k];
+        }
+    return 0;
+}
 /* the step at g->t, a CALL and its target up to the RET, or the END; 0 for another shape (g->t is left at it) */
 static int gw_unit(GwIt *g, KH1DmaWhere where) {
     const u32 *t = (const u32 *)(unsigned long)g->t, *r;
     u32 a, id, k;
-    int found;
     g->n = g->call = g->model = g->rec = 0;
     if (!where(g->t, 16) || (t[0] & 0xFFFF)) return 0;
     id = t[0] >> 28 & 7;
@@ -5765,8 +5776,8 @@ static int gw_unit(GwIt *g, KH1DmaWhere where) {
     if ((r[0] >> 28 & 7) == 6) { /* (the program, a matrix block) */
         if (!where(a + 16, (r[0] & 0xFFFF) * 16) || !gw_tag(g, r, a + 16) || g->s.need) return 0;
     } else { /* (the model's chain) */
-        const GcRec *e = gc_slot(a, &found);
-        if (found && gw_same_tags(e)) g->rec = e->uid;
+        const GcRec *e = gw_rec(a);
+        if (e && gw_same_tags(e)) g->rec = e->uid;
         else
             for (k = 0, id = 0; id != 6; k++) { /* (its tags sound before any of it is handed on) */
                 u32 q;
@@ -5807,11 +5818,10 @@ static void gw_walk_tag(VifStream *v, u32 a, u32 *tte_hi) {
 static void gw_model(const GwIt *g, VifStream *v, u32 *tte_hi) {
     static u32 tags[GC_TAGS + 1][2];
     u32 a = g->model, n = 0, id;
-    int found;
     if (g->rec && (kh1_dma_gumcall == 3 || kh1_dma_gumcall == 1) && !v->need && !v->pad && !v->in_direct && !v->nq &&
         kh1_vu1_gumlive()) {
-        GcRec *e = gc_slot(a, &found);
-        if (found && e->uid == g->rec && e->cl0 == v->cl && e->wl0 == v->wl && gc_same_codes(e)) {
+        GcRec *e = gw_rec(a);
+        if (e && e->uid == g->rec && e->cl0 == v->cl && e->wl0 == v->wl && gc_same_codes(e)) {
             gc_play(e, v, tte_hi, 0);
             kh1_dma_gw_n[3]++;
             return;
@@ -5914,9 +5924,8 @@ static int gw_next(u32 *o) { /* 0: no call left (or skip set) */
             return 1;
         }
         if (g->model) {
-            int found;
-            GcRec *e = gc_slot(g->model, &found);
-            if (!g->rec || !found || e->uid != g->rec || e->cl0 != g->s.cl || e->wl0 != g->s.wl || !gc_same_codes(e)) {
+            GcRec *e = gw_rec(g->model);
+            if (!g->rec || !e || e->uid != g->rec || e->cl0 != g->s.cl || e->wl0 != g->s.wl || !gc_same_codes(e)) {
                 gw_c.skip = 1;
                 return 0;
             }
