@@ -1409,6 +1409,80 @@ static void vb_clut_boundary(const KH1CmdRec *r, const KH1DrawState *d, const KH
     if (!memcmp(key_of(r, d, p, &k), c->k, sizeof k)) kh1_cmd_natvb_clut[KH1_NATVB_CLUT_STATE_COMPAT]++;
 }
 
+/* 2026-12-18 (B2 census, docs/native-rb.md "B2"): natobj's cached runs that a CLUT command keeps apart from the draw
+ * before, by what else differs: [0] such runs, [1] the draw before not a cached native draw, [2] cull mode, [3] vertex
+ * kind, [4] the texture entry, [5] the palette slot alone (same texture), [6] the batch key (texture and palette the
+ * same), [7] nothing else (the CLUT command alone), [8] of [4]: the key differs only in TEX0, [9] of [4]: the sampler
+ * differs too, [10] of [4]: the pipelines or uniforms differ too, [11] the CLUT command a no-op, [12] a CPU fill, [13] a
+ * readback, [14] the run's matrices over the draw's (home below its last), [15] of [4]+[5]: the same texture format,
+ * [16] of [4]+[5]: both draws opaque (no blend, no frame read), [17] of [4]+[5]: a draw among the 16 commands before the
+ * last one has the run's texture, palette and key (a reorder would join them), [18] of [17]: both opaque */
+u32 kh1_cmd_rbcut[20];
+extern int kh1_cmd_in_rb;
+/* config.txt's rbcut=1 runs the census (0, the default: it cost ~3.6 us an op in the recording, 0.4.44) */
+int kh1_cmd_rbcut_on;
+#ifndef KH1_VITA
+static void rbcut_report(void) {
+    const u32 *x = kh1_cmd_rbcut;
+    printf("kh1-host: rbcut (B2 census): %u natobj runs after a CLUT command; the draw before not cached-native %u; cull %u, "
+           "vertex kind %u; texture entry %u (key differs only in TEX0 %u, sampler too %u, pipelines/uniforms too %u; "
+           "same texture format %u), palette slot alone %u, key %u, nothing else %u; CLUT no-op %u, CPU fill %u, "
+           "readback %u; matrices over the draw's %u; both opaque %u; the same state among the 16 before %u (both opaque %u)\n",
+           x[0], x[1], x[2], x[3], x[4], x[8], x[9], x[10], x[15], x[5], x[6], x[7], x[11], x[12], x[13], x[14], x[16],
+           x[17], x[18]);
+}
+#endif
+static void rb_cut(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, u32 cull, u32 skin, u32 home) {
+    const KH1Cmd *c, *q;
+    KH1BatchKey k, a, b;
+    const KH1BatchKey *nk;
+#ifndef KH1_VITA
+    static int reg;
+    if (!reg) reg = 1, atexit(rbcut_report);
+#endif
+    if (!kh1_cmd_in_rb || !kh1_cmd_rbcut_on || r->cur < 0 || r->dropped || (u32)r->cur + 1 >= r->ncmd) return;
+    q = &r->cmd[r->ncmd - 1];
+    if (q->kind != KH1_CMD_CLUT) return;
+    kh1_cmd_rbcut[0]++;
+    kh1_cmd_rbcut[q->x.src ? 13 : q->x.fill ? 12 : 11]++;
+    c = &r->cmd[r->cur];
+    if (c->kind != KH1_CMD_DRAW || !c->nmat || c->lost || !c->xv || c->sk != 0.0f || c->pass + 1 != r->npass ||
+        c->xi32 == 2) {
+        kh1_cmd_rbcut[1]++;
+        return;
+    }
+    if (c->cull != (cull & ~KH1_NAT_LIN)) { kh1_cmd_rbcut[2]++; return; }
+    if (c->skin != skin) { kh1_cmd_rbcut[3]++; return; }
+    if (home < c->nmat) kh1_cmd_rbcut[14]++;
+    nk = key_of(r, d, p, &k);
+    if (d->pipe[0].shader.tex && (c->tslot != r->tslot || c->pslot != r->pslot)) {
+        int op = !d->pipe[0].blend && !d->pipe[0].shader.fetch, i;
+        if (c->d && c->d->pipe[0].shader.tex == d->pipe[0].shader.tex) kh1_cmd_rbcut[15]++;
+        if (op && c->d && !c->d->pipe[0].blend && !c->d->pipe[0].shader.fetch) kh1_cmd_rbcut[16]++;
+        for (i = r->cur - 1; i >= 0 && i >= r->cur - 16; i--) {
+            const KH1Cmd *x = &r->cmd[i];
+            if (x->kind == KH1_CMD_DRAW && x->xv && x->tslot == r->tslot && x->pslot == r->pslot && x->skin == skin &&
+                !memcmp(nk, x->k, sizeof k)) {
+                kh1_cmd_rbcut[17]++;
+                if (op) kh1_cmd_rbcut[18]++;
+                break;
+            }
+        }
+        if (c->tslot == r->tslot) { kh1_cmd_rbcut[5]++; return; }
+        kh1_cmd_rbcut[4]++;
+        a = *nk, b = *c->k;
+        a.tex0_lo = b.tex0_lo = 0, a.tex0_hi = b.tex0_hi = 0;
+        if (!memcmp(&a, &b, sizeof a)) kh1_cmd_rbcut[8]++;
+        else {
+            if (memcmp(&a.sampler, &b.sampler, sizeof a.sampler)) kh1_cmd_rbcut[9]++;
+            if (memcmp(a.pipe, b.pipe, sizeof a.pipe) || memcmp(&a.u, &b.u, sizeof a.u)) kh1_cmd_rbcut[10]++;
+        }
+        return;
+    }
+    if (memcmp(nk, c->k, sizeof k)) { kh1_cmd_rbcut[6]++; return; }
+    kh1_cmd_rbcut[7]++;
+}
+
 static void vb_boundary_draw(const KH1Cmd *c) {
     u32 why;
     if (c->xi32 == 2)
@@ -1509,6 +1583,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     u32 *o;
     if (r->cur < 0 || r->dropped || (u32)r->cur + 1 != r->ncmd || r->split || r->held >= 0) {
         vb_clut_boundary(r, d, p, cull, skin, all, home);
+        rb_cut(r, d, p, cull, skin, home); /* (2026-12-18, B2 census) */
         vb_boundary_before(r);
         return 0;
     }
@@ -2248,6 +2323,19 @@ int kh1_natmap_valpha(const void *xv, u32 *vmin, u32 *vmax) __attribute__((weak)
 static int atf_jc;           /* (natjc: 1 its chunk's runs' vertex range atf_jlo .. atf_jhi, 2 a run's not known) */
 static u32 atf_jlo, atf_jhi;
 static void atf_check_run(const void *xv, const u16 *xi, u32 n, u32 vlo, u32 vhi);
+/* 2026-12-17 (natshort, 0.4.38; pipes.c sr_fix): 1 when kh1_cmd_native_jc, called next for a map form payload of run
+ * rid (n records, its last sequence number last, one segment), takes the run by its id (natra-4's branch below) and so
+ * reads none of its records: the same tests, nothing changed */
+const u32 *(*kh1_cmd_jc_recs)(void); /* (natshort: set by pipes.c; the records of a payload handed over without them) */
+int kh1_cmd_jc_rid_ok(u32 rid, u32 n, u32 last) {
+    JcEnt *er;
+    if (!kh1_cmd_natjc || !kh1_natjc_mem || !kh1_natjc_bytes || !kh1_cmd_natvbjoin || !kh1_cmd_natvbrel || !kh1_natvb_mem)
+        return 0;
+    if (jc_mem_was != kh1_natjc_mem || jc_bytes_was != kh1_natjc_bytes || jcw_pending) return 0;
+    if (kh1_cmd_natjcrid != 1 || !rid || !n || n > JC_MAX_REC || last < n) return 0;
+    er = jcr_find(rid, n);
+    return er && jc_psum(er->pages) == er->psum;
+}
 int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const u32 *const *sp, const u32 *sn,
                       u32 nsg, const f32 *mats, u32 nmat, u32 cull0, u32 cull1, u32 skin, u32 *draws, u32 *tris) {
     static const u32 *rec[JC_MAX_REC];
@@ -2506,7 +2594,9 @@ rid_hit:
                 kh1_cmd_jcown_n[2] += JC_NR(c);
                 if (ridhit) { /* (natra-4: the payload's own records for the plain way, read as before) */
                     u32 j2;
-                    for (j2 = 0; j2 < n; j2++) rec[j2] = sp[0] + j2 * 8;
+                    const u32 *b = kh1_cmd_jc_recs ? kh1_cmd_jc_recs() : 0; /* (natshort: rebuilt when it had none) */
+                    if (!b) b = sp[0];
+                    for (j2 = 0; j2 < n; j2++) rec[j2] = b + j2 * 8;
                     ridhit = 0;
                 }
                 jc_plain(r, d, p, rec, c[0] + 1, end, pass, mats, nmat, cull, skin, ok ? r->ncmd : 0, draws, tris);

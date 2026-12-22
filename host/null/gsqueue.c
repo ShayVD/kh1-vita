@@ -115,8 +115,12 @@ static int rt_entry(SceSize n, void *p) {
     return 0;
 }
 static int rt_sem_make(void) { return (rt_sem = sceKernelCreateSema("kh1_rec_work", 0, 0, 0x7FFFFFFF, 0)) < 0 ? -1 : 0; }
+/* 2026-12-18 (recprio; docs/native-rb.md "The recording thread's priority"): config.txt's recprio=, added to the
+ * recording thread's priority (0x10000100, the game threads'): 0 as before; negative above them (-5: above the sound's
+ * tick and mix threads, 0x10000100 + sndprio -4, on core 3; still below the sound's output and the log) */
+extern int kh1_recq_prio;
 static int rt_thread_start(u32 mask) {
-    SceUID t = sceKernelCreateThread("kh1_rec", rt_entry, 0x10000100, 0x80000, 0, mask, 0);
+    SceUID t = sceKernelCreateThread("kh1_rec", rt_entry, 0x10000100 + kh1_recq_prio, 0x80000, 0, mask, 0);
     if (t < 0) return -1;
     if (sceKernelStartThread(t, 0, 0) < 0) {
         sceKernelDeleteThread(t);
@@ -381,6 +385,7 @@ static void q_wake_producer(KH1Q *q) {
 /* session 147b: the GS worker's time by op function, for the Vita's watchdog (kh1_gsq_ops_take); the watchdog's
  * take races the worker's adds, so a window's numbers can be a few ops off */
 typedef struct { u32 fn, us, n; } KH1QOp;
+u32 kh1_gsq_cur_fn; /* 2026-12-18 (lkop2, 0.4.42): the GS queue's op running now (its function's address) */
 static KH1QOp ops[KH1_GSQ_OPS], rops[KH1_GSQ_OPS]; /* 2026-11-03: rops, the recording queue's (the GPU thread's) */
 static void op_add(KH1QOp *t, u32 fn, u32 us) {
     u32 i;
@@ -428,6 +433,7 @@ static void q_run(KH1Q *q, u32 *t, u32 h, KH1QOp *prof, u32 *lcg) {
             }
             if (prof == rops) kh1_recq_timed = timed ? ++rq_seq | 1 : 0; /* a new number each timed op */
             if (&kh1_gsmem_gsprov && kh1_gsmem_gsprov && q == &gsq) kh1_gsmem_prov_fn = op[0]; /* (gsprov: the stores' writer) */
+            if (q == &gsq) kh1_gsq_cur_fn = op[0]; /* 2026-12-18 (lkop2, 0.4.42: pipes.c's lookups by op) */
             if (kh1_gsq_guard && q == &gsq) kh1_gsq_guard_fn((KH1GsqFn)(unsigned long)op[0], op + 4, op + 4 + pa, nqw); /* 2026-11-14 (objtex) */
             ((KH1GsqFn)(unsigned long)op[0])(op + 4, op + 4 + pa, nqw);
             if (prof == rops) kh1_recq_timed = 0;
@@ -991,13 +997,15 @@ int kh1_recq_start(u32 bytes) {
     return 0;
 }
 
+int kh1_recq_prio; /* 2026-12-18 (recprio; the comment at rt_thread_start) */
 int kh1_recq_start_thread(u32 bytes, u32 mask) {
     if (kh1_recq_on) return 0;
     if (!kh1_gpuq_on) return -1;
     if (recq_init(bytes)) return -1;
     recq.csleeps = &rt_sleeps;
     recq.cwake = rt_cwake;
-    if (rt_sem_make() == 0 && (rt_thread_start(mask) == 0 || (mask && rt_thread_start(mask = 0) == 0))) {
+    /* 2026-12-18: on any core the recording keeps the game threads' priority (recprio is for its own core) */
+    if (rt_sem_make() == 0 && (rt_thread_start(mask) == 0 || (mask && (kh1_recq_prio = 0, rt_thread_start(mask = 0)) == 0))) {
         kh1_recq_mask = mask; /* 0 when the cores asked for refused the thread and any core took it */
         STORE(kh1_recq_thread, 1);
     } else { /* no thread: the GPU frame's thread runs the ops, as kh1_recq_start */

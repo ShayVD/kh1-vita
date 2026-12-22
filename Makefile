@@ -13,6 +13,8 @@ help:
 	@echo "make vpk RELEASE=0.3.8 build a versioned VPK into build/VPK/ (never overwrites an existing one): one VPK for"
 	@echo "                      every supported disc, its data loaded from the user's disc at boot (docs/disc-support.md)"
 	@echo "make vpk RELEASE=0.3.8 NAME=KH_VITA_REMIX_0.3.8   the same, with the package named NAME.vpk"
+	@echo "make vpk RELEASE=0.4.5 NAME=KH_VITA_REMIX_v0.4.5 PUBLIC=1   a public release: the plain bubble title and"
+	@echo "                      APP_VER from the version (0.4.5 -> 00.45), as x.y.0 releases get by themselves"
 	@echo "                      reads one supported disc image for the translated programs: KH1_ISO=/path/x.iso, else"
 	@echo "                      the first of runtime/iso/*.iso, runtime/ux0/data/kh1/kh1.iso, out/en.iso"
 	@echo "make deps             build the local vitaGL (fork ggdrn/vitaGL-KH1) without installing it into the SDK"
@@ -64,7 +66,7 @@ check-assets:
 
 .PHONY: vpk deps import
 vpk:
-	@$(PY) scripts/build_vpk.py $(if $(RELEASE),--version "$(RELEASE)",) $(if $(NAME),--name "$(NAME)",) $(if $(KH1_ISO),--iso "$(KH1_ISO)",)
+	@$(PY) scripts/build_vpk.py $(if $(RELEASE),--version "$(RELEASE)",) $(if $(NAME),--name "$(NAME)",) $(if $(KH1_ISO),--iso "$(KH1_ISO)",) $(if $(PUBLIC),--public,)
 deps:
 	@$(PY) scripts/prepare_vitagl.py
 import:

@@ -518,3 +518,207 @@ Checks on the host:
 Expected on the Vita at the horizon: a few ms to ~10 ms a window on each thread. That is a small cut. The larger costs
 (the ~19 us a natobj draw on the game thread, ik's plain bone, the vitaGL draw) are memory-bound spread work that a copy
 less does not remove.
+
+## The matrices' fold once a mapping, its rows fetched ahead (`rbfold`, 2026-12-18)
+
+The action plan's B1 ([vita-native-pipeline-action-plan.md](vita-native-pipeline-action-plan.md) §5) asked for the
+fold's coefficients computed once per mapping. Before writing it, the console's own logs were read again: every saved
+window with the `[RB] recording of natobj's ops` line, 0.4.0 to 0.4.41 (KH-Vita/logs and ../logs, `rbprof=1`).
+
+### What the logs say
+
+Median of each log's windows, the recording of natobj's ops by part (ms a 2 s window, sampled 1 op in 8, x8):
+
+| builds | recording | ops | fold | batcher and new commands | fold a op | batcher a op |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.4.3 - 0.4.11 (`recthread=0`, core 2) | 64 - 113 | 2,300 - 3,800 | 18 - 37 | 23 - 40 | 8.0 - 10.5 us | 8.8 - 10.6 us |
+| 0.4.13 - 0.4.41 (`recthread=1`, core 3) | 150 - 440 | 2,600 - 6,500 | 45 - 152 | 55 - 144 | 13.6 - 25.4 us | 16 - 26 us |
+
+- Every part of an op doubled at 0.4.13, together: the work did not change, the thread did. `recthread=1` put the
+  recording on core 3, shared with the sound's mix and ticks (priority 9c, above the recording's a0) and the system.
+- At the island's horizon (windows of over 4,500 natobj ops: 0.4.30 - 0.4.41, 0.4.34's three rap3fast runs) the
+  recording thread is busy the whole window (1,946 - 2,010 ms of 2,000), with 880 - 950 ms of CPU and ~900 - 1,080
+  preemptions; the GS worker waits for it 56 - 334 ms a window. There the recording is on the critical path, and a
+  natobj op's time counts.
+- Before `recthread` the fold was ~0.6 us a matrix, ~260 cycles of the A9 for a NEON fold of ~30 instructions, and the
+  five coefficients (two divides and kh1_depth_f32) once a call. The rest is waiting for the matrices' lines: the game
+  thread writes them on core 0 into the pool's room (`rbpay`), the recording reads them in place (`rbcms`).
+
+So B1 alone (the coefficients) saves little, ~0.1 - 0.3 us an op. The larger part is memory, which fetching the rows
+ahead can hide: a matrix is two 32-byte lines, and the A9 keeps several line fills in flight.
+
+### rbfold
+
+`host/port/natdraw.c` `kh1_nat_fold`, config `rbfold=` (keys_natobj.c), host `KH1_HOST_RBFOLD`:
+
+| value | what |
+| --- | --- |
+| 1 (default) | the coefficients kept for the last mapping (`FoldCtx`: w, h, scale, ox, oy by their bits, OFX, OFY, the X shift, the Z format), computed again only when one changes; the NEON fold fetches matrix i + 3's two lines while folding matrix i; `pipes.c` `r_native_op_in` fetches an op's first three matrices as it starts, and natvb's record loop four records ahead |
+| 0 | as before |
+| 2 | check mode: on a kept key the coefficients are computed again and compared by their bits (counted), the call's own used; no fetching ahead |
+
+- The coefficients are the old expressions in the old order, so the same bits on the Vita (VFP, no excess precision)
+  and on the host's SSE build. x87 would round the old path's `ax` differently before `bx`: `natdraw_test` is now built
+  with `-msse2 -mfpmath=sse -ffp-contract=off`, as census builds the host.
+- Only the recording thread folds (`kh1_nat_fold*` are called from pipes.c alone), so one kept mapping needs no lock.
+  P12's lit form (`kh1_nat_fold_lit`) folds one matrix a call: it gains the most from the kept coefficients.
+- Nothing is read that was not read before; a fetch ahead past an op's last matrix is never issued.
+
+Vita line: `[RB] rbfold=N: n folds on kept coefficients, n coefficients made (n matrices folded); check: n compared,
+n differ`. Host exit line: `kh1-host: rbfold=N: ...`.
+
+Tests: `natdraw_test` `rbfold()` (x86 SSE and ARM NEON under qemu-arm): 6,000 calls changing one input of the mapping
+at a time (zero sizes, negative zero scale / ox / oy, Z16 / Z24 / Z32, X shifts), each folded with rbfold 0, 1 and 2,
+and the lit / packed forms: the same bytes; the check mode finds no kept coefficients differing.
+
+Host, the island's 7,000-frame replay (di_jump, the census build of this tree with rbfold 0, 1 and 2): the same
+submission hash (aece6c76) and every frame's digests the same in the three; rbfold=1 folded 110,291 times on kept
+coefficients and made them 9,235 times (92 % kept); rbfold=2 compared 110,291, 0 differing. The host cannot time the
+A9's line fills: the gain is the console's to measure.
+
+Console test: `rbfold=1` (the default) at the island's horizon, against 0.4.41's log at the same spot. Read the `[RB]
+recording of natobj's ops` fold part per op, the recording thread's CPU (`threads:` rec) and the GS worker's wait for
+it (`recording: ... the GS worker waited`).
+
+### Console result of rbfold (0.4.42)
+
+0.4.42 (`rbfold=1`, `rbprof=1`) at the island's horizon (eye -1766 -629 -2809), against 0.4.41 and 0.4.40 at the same
+spot (eye -1721 -618 -2849). Windows of over 4,500 natobj ops, medians (IQR in brackets):
+
+| | 0.4.40 | 0.4.41 | 0.4.42 rbfold=1 |
+| --- | ---: | ---: | ---: |
+| windows | 79 | 57 | 54 |
+| natobj ops a window | 6,420 | 6,372 | 6,368 |
+| the fold, a op | 21.9 us | 22.0 us (18.1 - 28.0) | **14.6 us** (10.1 - 19.5) |
+| natobj's recording, a op | 61.5 us | 67.3 us | 58.9 us |
+| the batcher and new commands, a op | 22.4 us | 25.0 us | 24.1 us |
+| the recording thread's CPU, a picture | 16.15 ms | 16.02 ms (15.90 - 16.08) | **15.77 ms** (15.68 - 15.86) |
+| the recording thread busy | 1,992 ms | 1,993 ms | 1,990 ms |
+| the GS worker's wait for it | 117 ms | 56 ms | 102 ms |
+| pictures (p50) | 59 (34.1 ms) | 59 (33.7 ms) | 60 (33.7 ms) |
+
+- Folds on kept coefficients 14,475 a window, coefficients made 600 (96 % kept).
+- The fold's part fell ~34 % a op. Those parts are timed on the clock, preemptions included; the thread's own CPU fell
+  ~0.25 ms a picture (~1.5 %), the IQRs apart.
+- The recording thread is still busy the whole window and the GS worker still waits for it (noisy, 56 - 117 ms across
+  builds): the fold was ~1/4 of natobj's recording, and core 3's sharing with the sound is the larger limit.
+- Kept (the user's consumption goal: less CPU a picture). Next on this thread: the batcher and new commands (~24 us
+  an op, plan B2 step 1, measured first) and the recording's place on core 3.
+
+## The recording thread's priority (`recprio`, 2026-12-18)
+
+With `recthread=1` (the default since 0.4.13) the recording runs on core 3 at the game threads' priority (0xa0
+in the `threads:` line), below the sound's tick and mix threads (0x9c, `sndprio=-4`), the sound's output (0x90) and
+the log (0x98). 0.4.42 at the island's horizon (54 windows of over 4,500 natobj ops), core 3's CPU a 2 s window:
+recording 937 ms (916 preemptions), sound mix 374, sound ticks 148, sound out 48, log 7: ~1,514 ms of the app's, the
+rest the system's. The recording thread is busy the whole window and the GS worker waits for it 56 - 117 ms.
+
+`recprio=N` (config.txt, gsqueue.c `kh1_recq_prio`) adds N to the recording thread's priority when it is made: 0 (the
+default) as before; -5 puts it above the sound's tick and mix threads on core 3 (still below the sound's output and the
+log). Priority moves time between threads, it does not cut work: judge it by the GS worker's wait for the recording
+(`recording: ... the GS worker waited`), the pictures and their p95 in the heavy windows, and the sound's short
+buffers (`sound: ... buffers played (N short)`), which a recording above the mixer could starve. The 0.4.42 run was
+at the 30 pictures/s cap at that spot (59 - 60 pictures a window); the windows below the cap show more.
+
+The startup line says it: `kh1-vita: recthread=1: the recording on its own thread (reccore=3, recprio=-5: priority
+0x100000fb), ...`.
+
+### Console result of recprio=-5 (0.4.43, with the parent session's ncblock)
+
+0.4.43 at the island's horizon, windows of over 4,500 natobj ops (0.4.42: 54, 0.4.43: 69), medians:
+
+| | 0.4.42 (recprio 0) | 0.4.43 (recprio -5) |
+| --- | ---: | ---: |
+| the recording thread busy / CPU / preemptions | 1,990 / 937 / 916 | 1,311 / 1,034 / 737 |
+| natobj's recording a op (clock) | 58.9 us | 32.9 us |
+| the GS worker's wait for the recording | 102 ms | **0 ms** |
+| pictures a window (most windows) | 58 | 60 |
+| frame interval p95 / longest | 41.1 / 45.3 ms | 38.6 / 41.7 ms |
+| sound mix / ticks CPU | 374 / 148 ms | 291 / 111 ms |
+| sound buffers short (whole run) | 13 in 86 windows | **7,714 in 99 windows** (77 with some) |
+
+- The recording's CPU a op did not change (~0.15 ms); its clock time halved: the doubling seen since 0.4.13 was the
+  waits behind the sound and the system on core 3, as read above.
+- The worker no longer waits and the horizon held 30 pictures/s (the owner: the first time there), but core 3 is over
+  full: recording ~1,030 + sound ~520 + the system's share do not fit in 2,000 ms, and with the recording above the
+  mixer the sound lost ~120 ms a window and played short (the owner heard it freeze and hiss).
+- The game thread's change in the same VPK (ncblock, the natch builders) lost on its own lines (builders ~122 -> ~142
+  ms a window) and is off by default since: the smoother frames are recprio's.
+- recprio=-5 alone is not kept: the next run moved the sound off core 3.
+
+### recprio=-5 with sndcore=12 (0.4.43, config only), made the default
+
+The same build with `sndcore=12` (the sound's tick and mix on cores 1-2; its output on cores 0-2) and `recprio=-5`,
+65 windows of over 4,500 natobj ops at the horizon, then a fight on the beach:
+
+| | 0.4.42 | 0.4.43 recprio -5 | 0.4.43 recprio -5, sndcore 12 |
+| --- | ---: | ---: | ---: |
+| sound buffers short (whole run) | 13 in 86 windows | 7,714 in 99 | **1 in 128** |
+| the GS worker's wait for the recording | 102 ms | 0 | **0** |
+| pictures a window | 58 | 60 | **60** |
+| frame interval p95 (median) | 41.1 ms | 38.6 | 39.7 |
+| the recording thread busy / CPU | 1,990 / 937 | 1,311 / 1,034 | 1,217 / 1,030 |
+| the sound's tick + mix + output CPU, its core | 570, core 3 | 448, core 3 | 610, core 1 |
+| the GS worker CPU / preemptions | 1,186 / 432 | 1,143 / 186 | 1,169 / 497 |
+
+The owner: the horizon steady at 30 pictures/s, the sound clean, the fight steady, the GPU ~5 % from full. The sound on
+core 1 preempts the GS worker more often but the worker had the room (no wait, no lost pictures).
+
+The default since (main.c, at the recording thread's start): with the recording thread on core 3 (`recthread=-1` on a
+console whose fourth core takes a thread) and no `sndcore=` line, the sound goes to cores 1-2 (`sndcore=12`); with no
+`recprio=` line the recording gets -5 when the sound is off its core and 0 when an explicit `sndcore=` puts the sound
+there. A recording thread that its core refused (any core) keeps the game threads' priority. The startup line:
+`kh1-vita: recprio (default)=-5, the sound's tick and mix off the recording's core (sndcore=12, moved off core 3 by
+default)`. Off switches: `sndcore=3` (as before: recprio then 0) or `recprio=0`.
+
+## B2: the draws' cuts at the CLUT commands (census, 2026-12-18)
+
+0.4.43 at the island's horizon: of ~6,400 natobj runs a window none joins the draw before; 5,163 are a command of their
+own after a CLUT command, 1,253 for another reason. Each is a draw on the GPU thread (~26 us of submit each, the
+`draws` part of the submit line) and on the GPU, which had ~5 % to spare there. The old `paljoin census` line reads 0
+at the horizon: no run is kept apart by its palette alone, so the texture changes too.
+
+`rbcut` (cmdbuf.c `rb_cut`, from vb_join's first refusal; counted with `rbprof=1`) says, for each run a CLUT command
+keeps apart, what else differs from the draw before: the draw before not a cached native draw, cull mode, vertex kind,
+the texture entry (and of those: the key differs only in TEX0; the sampler too; the pipelines or uniforms too; the same
+texture format), the palette slot alone, the key, nothing else; the CLUT command's kind (no-op, CPU fill, readback); the
+run's matrices over the draw's; both draws opaque; and whether a draw among the 16 commands before has the run's
+texture, palette and key (a reorder would join them). The Vita prints it a window:
+
+`kh1-vita: [RB] rbcut (B2 census): N runs after a CLUT command; ...`
+
+What it decides: runs that differ in the texture alone call for a draw that reads several textures (per-run texture
+index, GXM's up to 16 texture units) or an atlas; runs with the same state a few commands back call for a reorder
+(opaque draws only); runs whose key differs beyond TEX0 cannot join without more shader variants. The host's replay
+cannot answer it: natvb (the cached runs) lives in the Vita's GPU memory.
+
+### The census on the console (0.4.44), and what it rules out
+
+0.4.44 at the island's horizon (37 windows of over 4,500 natobj ops), a window: 6,556 natobj runs drawn, none joined;
+5,282 cut after a CLUT command, 1,274 for another reason. Of the 5,282:
+
+| what else differs from the draw before | runs |
+| --- | ---: |
+| the draw before not a cached native draw | 178 |
+| the texture entry | 5,103 |
+| of those: the key differs only in TEX0 | 2,769 |
+| of those: the sampler differs too | 2,320 |
+| of those: the pipelines or uniforms differ too | 14 |
+| of those: the same texture format | 5,103 |
+| the palette alone, the key alone, nothing else | 0, 0, 0 |
+| the CLUT command a no-op (no fill, no readback) | 5,281 |
+| the run's matrices over the draw's (the same home) | 5,103 |
+| both draws opaque | 0 |
+| the same texture, palette and key among the 16 commands before | 598 (none opaque) |
+
+- Every cut is a texture of its own (the same format), half of them with another sampler (wrap or filter), every
+  draw blended or reading the frame, and every run's matrices at the same home as the draw before's.
+- Joining them would take, at once: a draw that samples several textures (each with its palette) and picks one a
+  run, the samplers' differences in the shader, and the runs' matrix indices moved (their vertices are in natvb's
+  memory, read in place: a copy and a rewrite of every vertex, the cost the cached runs exist to avoid). The picking
+  is fragment work on a GPU that had 5-10 % to spare there.
+- A reorder cannot help: no draw is opaque, and only 598 a window have their state a few commands back.
+- So B2's joins are not taken. The CLUT commands are no-ops (no GPU operation), so the cost is the draws themselves:
+  ~28 us of submit each on the GPU thread (`draws` 185 ms for 6,662 at the horizon). The next measure is where that
+  goes (`drawsplit=1`: the port's part against the fork's call), before any change to it.
+- `rbcut=1` (config.txt) runs the census; 0 since (it cost ~3.6 us an op in the recording: the joins part 2.8 -> 6.4).

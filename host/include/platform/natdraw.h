@@ -50,6 +50,11 @@ enum { KH1_NAT_CULL_NONE, KH1_NAT_CULL_CCW, KH1_NAT_CULL_CW };
 /* 0.0.27: a P0 payload's F word (header qword 1, x) when each vertex carries its own F (P2 / P3, vu1_draw.h nd_23):
  * the vertex's q word holds F (0-255) and q is 1 (natdraw.c put0) */
 #define KH1_NAT_FOGV 0x100u
+/* 2026-12-17 (natshort, 0.4.38; vu1.c map_short, pipes.c sr_fix): a map form payload's header word 6 (qword 1, z) when
+ * it was handed over without its records (its run id in word 5 and last sequence number in word 7 name them: natmap.c
+ * kh1_natmap_rid_recs), and when it carries them for the check mode's compare */
+#define KH1_NAT_SHORT 0x53480001u
+#define KH1_NAT_SHORTCHK 0x53480002u
 /* 2026-11-12 (natp23far, vu1_draw.h): in such a vertex's F word (above its 8 bits), the program's Z for it is negative
  * (past the far plane), which the GS clamps to its format's largest; natdraw.c put0 sets KH1_NAT_MI_TOP in its mi, and
  * the vertex shader puts its z at that largest depth (shadergen.c: w x (1 - 2^-24), Z24's) */
@@ -139,6 +144,11 @@ extern int kh1_nat_once;
  * vertex shader's u_m), for a pass and the draw's ZBUF (its PSM picks depth.h's scale) and the GS's X shift in
  * sixteenths (gsregs.c kh1_gs_xshift) */
 void kh1_nat_fold(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
+/* 2026-12-18 (rbfold, natdraw.c): kh1_nat_fold's coefficients kept by mapping, its rows fetched ahead (1 the default, 0
+ * off, 2 the check mode; [0] kept, [1] made, [2] compared, [3] differing); an op's first matrices fetched as it starts */
+extern int kh1_nat_rbfold;
+extern u32 kh1_nat_rbfold_n[4];
+void kh1_nat_fold_ahead(const u32 *mats, u32 nmat);
 
 /* 2026-11-02 (docs/native-plan.md "Vertex buffers cached by the records' address"; config.txt natvb=, host
  * KH1_HOST_NATVB): renderer B's runs (P18, P11, P10) whose records natchain reads from the chain are cached by the

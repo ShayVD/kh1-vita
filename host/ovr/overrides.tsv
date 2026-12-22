@@ -66,6 +66,9 @@ func_00107d30	-	host/ovr/grideff.c	grideff: a grid list's draw task, its chain h
 # the game's C as it is
 func_00107548	-	host/ovr/natch.c	grideff: the cells through the camera, P0's list kept from the cell table (P2's as before)
 func_00107c48	-	host/ovr/natch.c	grideff: P3's list (the cells' mesh B) kept from the cell table
+# ncblock (docs/native-renderer-a.md "The cells outside the view by blocks"; config ncblock=, not the neon= mask): the
+# grid file's read, counted, so natch.c builds its blocks' boxes again
+func_00106ed0	-	host/ovr/natch.c	grideff: the map grid file's read (ncblock's boxes made again after it)
 # The HUD's button icons with swapox=1 (config swapicons=, not the neon= mask):
 func_0024aa48	-	host/ovr/hudicons.c	ui: a HUD sprite's packet; with swapox=1 the circle icon drawn as the cross and back (swapicons=1)
 func_0023e160	-	host/ovr/hudfan.c	gauge: an HP / MP gauge arc; with hudnat=1 written as a native packet (no GIF decode on the GS worker)

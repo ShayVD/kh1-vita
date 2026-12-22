@@ -269,6 +269,20 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
                       void (*direct)(void *ctx, const u32 *q, u32 n), void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl,
                       u32 *nb, u32 *nd);
 void kh1_natmap23_flush(void);
+/* Render A, P3 order only. 0 reference, 1 reuse, 2 compare and submit reference. */
+extern int kh1_natmap_p3memo, kh1_natmap_p3prof;
+/* Render A, P3 sorter cost only. 0 reference, 1 integer look-back, 2 both compared. */
+extern int kh1_natmap_p3fast;
+/* natp3list: a chain's P2 / P3 cells under one set of checks and one clock read (natmap.c). 0 off, 1 on, 2 check. */
+extern int kh1_natmap_p3list, kh1_natmap_ph23;
+extern u32 kh1_natmap_l23[4];
+void kh1_natmap23_list_begin(void);
+void kh1_natmap23_list_end(void);
+/* natp0fast: P0's hash and stubs read ahead, its payloads' run ids kept by natmapmemo (natmap.c). 0 off, 1 on, 2 check. */
+extern int kh1_natmap_p0fast;
+extern u32 kh1_natmap_p0n[5];
+void kh1_natmap_p3_summary(char *line, u32 bytes);
+
 /* ---- natp2sort (#156, config natp2sort=1 the default; host KH1_HOST_NATP2SORT): P2 is mesh A with fog, opaque (its
  * PRIM has no ABE on every map of the disc), so its order does not matter to the picture, as P0's does not.  With it on,
  * kh1_natmap23_cell holds a P2 cell's batches instead of handing them over in the game's order, and kh1_natmap23_flush

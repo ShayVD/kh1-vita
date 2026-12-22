@@ -9,6 +9,7 @@ typedef struct { SceFontLanguageCode code;int (*in_font_group)(unsigned int); } 
 typedef struct vita2d_pgf vita2d_pgf;
 void kh1_vgl_lock(void);
 void kh1_vgl_unlock(void);
+void kh1_vgl_dialog_frame(void); /* 0.4.5: a picture behind a system dialog (main.c first_run_notice) */
 int kh1_vgl_should_sample(unsigned frame);
 void kh1_vgl_flush_samples(void);
 void kh1_vgl_sample_rgb(const char *stage, unsigned frame, const void *data,

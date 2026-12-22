@@ -243,6 +243,13 @@ void vita2d_swap_buffers(void){
     if(kh1_wp_on)kh1_wp_wait(-1,WP_SWAP,0,t0,kh1_wp_clock(),0);
     kh1_vgl_unlock();kh1_vgl_flush_samples();
 }
+/* 0.4.5 (main.c first_run_notice): one picture behind a system dialog: the screen cleared and the dialog drawn over it
+ * by vitaGL's swap (sceCommonDialogUpdate) */
+void kh1_vgl_dialog_frame(void){
+    vita2d_start_drawing();vita2d_clear_screen();
+    vglSwapBuffers(GL_TRUE);
+    kh1_vgl_unlock();
+}
 void vita2d_wait_rendering_done(void){kh1_vgl_lock();glFinish();kh1_vgl_unlock();}
 void kh1_vgl_ui_quad(GLuint texture,float x,float y,float w,float h,float u0,float v0,float u1,float v1,unsigned rgba,int opaque){
     float vertices[16]={x/480-1,1-y/272,u0,v0,(x+w)/480-1,1-y/272,u1,v0,x/480-1,1-(y+h)/272,u0,v1,(x+w)/480-1,1-(y+h)/272,u1,v1};

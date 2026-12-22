@@ -21,6 +21,7 @@ void kh1c_func_0024aa48(UiSpr *a, UiPkt *p, Tex_4268b0 *s);
 int kh1_port_swap_ox;     /* the game's circle and cross swapped (the Vita's swapox=, set by pad.c) */
 int kh1_hud_swap_icons = 1;
 u32 kh1_hud_icons_swapped;
+static u32 kh1_hud_icons_logged;
 
 #define ICON_ROW0 106 /* texels: the icons' row */
 #define CIRCLE_U 56
@@ -36,7 +37,9 @@ void func_0024aa48(UiSpr *a, UiPkt *p, Tex_4268b0 *s) {
     v0 = p->uv[0][1] < p->uv[1][1] ? p->uv[0][1] : p->uv[1][1];
     v1 = p->uv[0][1] < p->uv[1][1] ? p->uv[1][1] : p->uv[0][1];
     if (v0 < ICON_ROW0 * 16 || v1 > 128 * 16 + 16 || u1 - u0 > (ICON_W + 2) * 16) return; /* not one icon's cell */
-    if (kh1_hud_icons_swapped < 4) /* the first few, to check the cells against the atlas */
+    if (kh1_hud_icons_logged < 4 && ++kh1_hud_icons_logged) /* the first few, to check the cells against the atlas
+                                                               (2026-12-17: counted apart; another icon of the row kept
+                                                               logging, ~30 lines a 2 s window in 0.4.38's log) */
         printf("kh1-hud: swapicons: an icon sprite, texels u %d-%d v %d-%d\n", u0 / 16, u1 / 16, v0 / 16, v1 / 16);
     uc = (u0 + u1) / 32; /* the cell's centre, in texels */
     if (uc >= CIRCLE_U && uc < CIRCLE_U + ICON_W) d = (CROSS_U - CIRCLE_U) * 16;

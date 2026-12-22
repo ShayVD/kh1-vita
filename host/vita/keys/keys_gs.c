@@ -298,6 +298,9 @@
  *       clutpeek=0            2026-12-02 (natmap T3's first part): a CLUT load and a lookup's bound-palette check
  *                             copy the kept conversion's 1 KiB as before; 1, the default: when its id names the palette
  *                             slot, the slot is the answer with no copy; 2 the check mode (pipes.c; the `clutpeek=` line)
+ *       palidx=1              0.4.44 (port/palcache.c): a palette cache get searches its slots' hashes kept beside
+ *                             them, not each ~1 KiB slot (a cache miss a slot); 0 the slots' scan as before; 2 the
+ *                             check mode (both, compared: the `palidx=` line)
  *       raclut=0              2026-12-02 (natra step 1, docs/native-renderer-a.md): the map's texture DIRECTs through the
  *                             GS model's CLUT load as before; 1, the default: a known material's answer given with no
  *                             load; 2 the check mode (dmawalk.c; the `raclut=` line)
@@ -518,6 +521,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "srcany") == 0) { extern int kh1_gsmem_srcany; kh1_gsmem_srcany = atoi(v); } /* 2026-12-10 */
     else if (strcmp(line, "gsprov") == 0) { extern int kh1_gsmem_gsprov; kh1_gsmem_gsprov = atoi(v); } /* 2026-12-09 */
     else if (strcmp(line, "natrec") == 0) { extern int kh1_dma_natrec; kh1_dma_natrec = atoi(v); } /* 2026-12-09 natrec */
+    else if (strcmp(line, "palidx") == 0) { kh1_palcache_idx = atoi(v); } /* 0.4.44 */
     else if (strcmp(line, "clutpeek") == 0) { extern int kh1_pipes_clutpeek; kh1_pipes_clutpeek = atoi(v); } /* 2026-12-02 */
     else if (strcmp(line, "tmsmp") == 0) { extern int kh1_pipes_tmsmp; kh1_pipes_tmsmp = atoi(v) != 0; } /* 2026-12-02 */
     else if (strcmp(line, "nmcensus") == 0) { extern int kh1_dma_nmcensus; kh1_dma_nmcensus = atoi(v) != 0; } /* 2026-12-02 */
@@ -1202,6 +1206,20 @@ void kh1_keys_gs_log_window(int part) {
                  kh1_pipes_pal_noid - g1);
             g0 = kh1_pipes_pal_gets;
             g1 = kh1_pipes_pal_noid;
+            {
+                static u32 x0[5], q0[6];
+                extern u32 kh1_pipes_pg_us[6];
+                u32 q[6], j;
+                for (j = 0; j < 6; j++) q[j] = kh1_pipes_pg_us[j] - q0[j];
+                vlog("kh1-vita: palidx=%d: palette cache gets answered by the recent four %u; searches by the kept "
+                     "hashes %u; slots filled %u; check mode %u compared, %u differ; the \"read, palette got\" lookups "
+                     "(sampled) %u, %u of them filling, ms: CLUT read %u, bound check %u, palette cache %u, op put %u\n",
+                     kh1_palcache_idx, kh1_palcache_idx_n[3] - x0[3], kh1_palcache_idx_n[0] - x0[0],
+                     kh1_palcache_idx_n[4] - x0[4], kh1_palcache_idx_n[1] - x0[1], kh1_palcache_idx_n[2] - x0[2], q[4],
+                     q[5], q[0] / 1000, q[1] / 1000, q[2] / 1000, q[3] / 1000);
+                memcpy(x0, kh1_palcache_idx_n, sizeof x0);
+                memcpy(q0, kh1_pipes_pg_us, sizeof q0);
+            }
             h0 = kh1_gsmem_cluthash_n;
             h1 = kh1_gsmem_cluthash_same;
             h2 = kh1_gsmem_cluthash_blk;
@@ -1369,6 +1387,79 @@ void kh1_keys_gs_log_window(int part) {
             p0[1] = kh1_pipes_tex_part_us[1];
             tp0 = kh1_gsmem_tp_built;
             tb0 = kh1_gsmem_tb_built;
+        }
+        { /* 2026-12-18 (palparts, 0.4.40; pipes.c kh1_pipes_pal_part): the lookups' palette part by how it was answered */
+            extern u32 kh1_pipes_pal_part[6][2];
+            static u32 q0[6][2];
+            static const char *const pn[6] = { "map DIRECT's known", "srcop kid's", "clutpeek", "read, bound the same",
+                                               "read, palette got", "none" };
+            char line[600];
+            int len = snprintf(line, sizeof line, "kh1-vita: texture lookups' palette part (lookups, ms):"), i;
+            for (i = 0; i < 6; i++) {
+                len += snprintf(line + len, sizeof line - len, " %s %u / %u;", pn[i], kh1_pipes_pal_part[i][0] - q0[i][0],
+                                (kh1_pipes_pal_part[i][1] - q0[i][1]) / 1000);
+                if (len >= (int)sizeof line) len = (int)sizeof line - 1;
+            }
+            memcpy(q0, kh1_pipes_pal_part, sizeof q0);
+            vlog("%s\n", line);
+        }
+        { /* 2026-12-18 (lkraw, 0.4.41; pipes.c kh1_pipes_lk_raw): lookups timed whole with two clock reads */
+            extern u32 kh1_pipes_lk_raw[2][2];
+            static u32 r0[2][2];
+            u32 d[2][2], i, j;
+            for (i = 0; i < 2; i++)
+                for (j = 0; j < 2; j++) d[i][j] = kh1_pipes_lk_raw[i][j] - r0[i][j];
+            memcpy(r0, kh1_pipes_lk_raw, sizeof r0);
+            vlog("kh1-vita: lookups timed whole (lkraw, 1 in 8 of the untimed): map materials' %u, %u us each (x10); "
+                 "the others' %u, %u us each (x10)\n", d[0][0], d[0][0] ? d[0][1] * 10 / d[0][0] : 0, d[1][0],
+                 d[1][0] ? d[1][1] * 10 / d[1][0] : 0);
+        }
+        { /* 2026-12-18 (lkop2, 0.4.42; pipes.c kh1_pipes_lk_ops / _ans / _pal): lkraw's other lookups by op (us x8:
+           * the sample is 1 in 8), by answer and by the palette's way */
+            extern u32 kh1_pipes_lk_ops[16][5], kh1_pipes_lk_ans[7][2], kh1_pipes_lk_pal[7][2];
+            static u32 o0[16][5], a0[7][2], p0[7][2];
+            static const char *const an[7] = { "last texture", "hinted", "other stamp", "version", "hashed", "decode",
+                                               "none" };
+            static const char *const pn[7] = { "map DIRECT's", "srcop", "clutpeek", "read same", "read got", "none",
+                                               "not looked" };
+            char line[1400];
+            int len = snprintf(line, sizeof line, "kh1-vita: other lookups by op (lkraw x8: op lookups ms, of them "
+                               "palette got lookups ms):"), i;
+            for (i = 0; i < 16 && kh1_pipes_lk_ops[i][0] && len < (int)sizeof line - 80; i++) {
+                u32 n = kh1_pipes_lk_ops[i][1] - o0[i][1], u = kh1_pipes_lk_ops[i][2] - o0[i][2],
+                    n4 = kh1_pipes_lk_ops[i][3] - o0[i][3], u4 = kh1_pipes_lk_ops[i][4] - o0[i][4];
+                if (n) len += snprintf(line + len, sizeof line - len, " %08x %u %u, %u %u;", kh1_pipes_lk_ops[i][0], n * 8,
+                                       u * 8 / 1000, n4 * 8, u4 * 8 / 1000);
+            }
+            memcpy(o0, kh1_pipes_lk_ops, sizeof o0);
+            vlog("%s\n", line);
+            len = snprintf(line, sizeof line, "kh1-vita: other lookups by answer (lkraw x8: lookups ms):");
+            for (i = 0; i < 7; i++)
+                len += snprintf(line + len, sizeof line - len, " %s %u %u;", an[i], (kh1_pipes_lk_ans[i][0] - a0[i][0]) * 8,
+                                (kh1_pipes_lk_ans[i][1] - a0[i][1]) * 8 / 1000);
+            len += snprintf(line + len, sizeof line - len, " by palette:");
+            for (i = 0; i < 7; i++)
+                len += snprintf(line + len, sizeof line - len, " %s %u %u;", pn[i], (kh1_pipes_lk_pal[i][0] - p0[i][0]) * 8,
+                                (kh1_pipes_lk_pal[i][1] - p0[i][1]) * 8 / 1000);
+            memcpy(a0, kh1_pipes_lk_ans, sizeof a0);
+            memcpy(p0, kh1_pipes_lk_pal, sizeof p0);
+            vlog("%s\n", line);
+        }
+        { /* 2026-12-18 (nmlparts, 0.4.41; pipes.c kh1_pipes_nml_*): the map materials' lookups by answer and part */
+            extern u32 kh1_pipes_nml_n[8], kh1_pipes_nml_us[6], kh1_pipes_nml_gus[8];
+            static u32 c0[8], u0[6], g0[8];
+            u32 c[8], u[6], g[8], i;
+            for (i = 0; i < 8; i++) c[i] = kh1_pipes_nml_n[i] - c0[i];
+            for (i = 0; i < 8; i++) g[i] = (kh1_pipes_nml_gus[i] - g0[i]) / 1000;
+            memcpy(g0, kh1_pipes_nml_gus, sizeof g0);
+            for (i = 0; i < 6; i++) u[i] = (kh1_pipes_nml_us[i] - u0[i]) / 1000;
+            memcpy(c0, kh1_pipes_nml_n, sizeof c0);
+            memcpy(u0, kh1_pipes_nml_us, sizeof u0);
+            vlog("kh1-vita: map lookups' parts: %u lookups (the last texture %u, hinted stamp hit %u, other stamp hit "
+                 "%u, version %u, other hashed %u, decode %u, none %u); ms the stamp %u, the get %u, the slot's scan %u, "
+                 "the flush %u, the texture op %u, the palette %u; the get's ms by answer: hinted %u, other stamp %u, "
+                 "version %u, hashed %u, decode %u, none %u\n", c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
+                 u[0], u[1], u[2], u[3], u[4], u[5], g[2], g[3], g[4], g[5], g[6], g[7]);
         }
         { /* 0.0.46: the cache's get by the path that answered (texcache.c kh1_texcache_us) */
             static u32 tp0[KH1_TEXCACHE_PATHS], dc0, dt0;

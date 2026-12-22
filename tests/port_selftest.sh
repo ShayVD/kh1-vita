@@ -685,6 +685,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # session 141: the VU1 programs' four-lane FMACs with the MAC flag / OPMSUB against their scalar form, on
   # ARM with NEON under qemu-arm when the cross gcc and qemu are there (elsewhere the scalar form runs)
   if arm_ok "the VU1 NEON tests (vu0r_mat .. vu1p13vb)"; then
+    # rap3fast: the P3 integer look-back against the float sorter on ARM's VFP
+    arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
+        -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natmap_room_arm" \
+        "$ROOT/tests/host/natmap_room_test.c" -lm
+    qemu-arm "$W/natmap_room_arm" | tail -n 1
     arm-linux-gnueabihf-gcc -std=gnu89 -O2 -fno-tree-vectorize -ffp-contract=off -Wall -Wextra -Werror \
         -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
         "$ROOT/tests/host/vu0r_mat_test.c" -o "$W/vu0r_mat_arm"
@@ -917,7 +922,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   tail -n 1 "$W/natmap.log"
   # M2: the room's geometry against nd_0 / nd_23 + put0 / put3 + kh1_nat_tris0 (with the user's maps as arguments; built
   # and run empty here)
-  gcc -m32 -malign-double -std=gnu89 -O2 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natmap_room_test" \
+  gcc -m32 -malign-double -msse2 -mfpmath=sse -ffp-contract=off -std=gnu89 -O2 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natmap_room_test" \
       "$ROOT/tests/host/natmap_room_test.c" -lm
   "$W/natmap_room_test" > "$W/natmap_room.log" || { cat "$W/natmap_room.log"; exit 1; }
   tail -n 1 "$W/natmap_room.log"
@@ -1012,7 +1017,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   "$W/vertex_test" > "$W/vertex.log" || { cat "$W/vertex.log"; exit 1; }
   tail -n 1 "$W/vertex.log"
   # the native renderer's fold and triangle list against the GS path's vertex and P18's cull (docs/native-renderer.md)
-  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natdraw_test" \
+  gcc -m32 -malign-double -msse2 -mfpmath=sse -ffp-contract=off -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natdraw_test" \
       "$ROOT/tests/host/natdraw_test.c" "$ROOT/host/port/natdraw.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/depth.c"
   "$W/natdraw_test" > "$W/natdraw.log" || { cat "$W/natdraw.log"; exit 1; }
   tail -n 1 "$W/natdraw.log"

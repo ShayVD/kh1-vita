@@ -523,6 +523,13 @@ static void host_clock_report(void) {
                        kh1_cmd_keymemo_made, kh1_cmd_keymemo_bad, kh1_pipes_primfirst, kh1_pipes_pf_ops, kh1_pipes_pf_steady,
                        kh1_nat_foldfast, kh1_nat_fold_n, kh1_nat_fold_bad, kh1_cmd_natrecskip, kh1_cmd_natrecskip_n);
             }
+            { /* 2026-12-18 (rbfold, natdraw.c kh1_nat_fold) */
+                extern int kh1_nat_rbfold;
+                extern u32 kh1_nat_rbfold_n[4];
+                printf("kh1-host: rbfold=%d: %u folds on kept coefficients, %u coefficients made; check: %u compared, %u "
+                       "differ\n", kh1_nat_rbfold, kh1_nat_rbfold_n[0], kh1_nat_rbfold_n[1], kh1_nat_rbfold_n[2],
+                       kh1_nat_rbfold_n[3]);
+            }
             printf("kh1-host: cmdptr=%d: %u draw commands with a record of their own, %u pointing at the one before, %u its "
                    "uniform slot too, %u widened copies\n", kh1_cmd_cmdptr, kh1_cmd_cmdptr_new, kh1_cmd_cmdptr_kept,
                    kh1_cmd_cmdptr_ukept, kh1_cmd_cmdptr_cow);
@@ -644,16 +651,16 @@ static void host_clock_report(void) {
                 extern int kh1_natmap_c4, kh1_natmap_c5;
                 extern u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked, kh1_natmap_c5_cells, kh1_natmap_c5_batches;
                 { /* 2026-11-20 (natmap.c kh1_natmap_ph) */
-                    extern u32 kh1_natmap_ph[18];
+                    extern u32 kh1_natmap_ph[20];
                     const u32 *q = kh1_natmap_ph;
                     printf("kh1-host: natmap phases (ms): P0 cells' lookups and tests %u, grouping %u, hand-over %u (DIRECTs ~%u, "
                            "payloads ~%u); P2 / P3 cells (1 in 4 timed, %u cells, %u by batch): state and key %u, lookup and "
                            "check %u, bounds %u, hand-over %u (DIRECTs ~%u, payloads ~%u)\n", q[0] / 1000, q[1] / 1000,
                            q[2] / 1000, q[9] / 1000, q[10] / 1000, q[7], q[8], q[3] / 1000, q[4] / 1000, q[5] / 1000,
                            q[6] / 1000, q[11] / 1000, q[12] / 1000);
-                    printf("kh1-host: natmap payloads' parts (ms, sampled): PATH1 marks %u, pool room %u, written %u, handed over "
-                           "%u; P0 chains' state read (map_ready) %u\n", q[13] / 1000, q[14] / 1000, q[15] / 1000, q[16] / 1000,
-                           q[17] / 1000);
+                    printf("kh1-host: natmap payloads' parts (ms, sampled): PATH1 marks %u, pool room %u, stubs copied %u, rows "
+                           "%u, handed over %u; P0 chains' state read (map_ready) %u\n", q[13] / 1000, q[14] / 1000,
+                           q[18] / 1000, q[15] / 1000, q[16] / 1000, q[17] / 1000);
                     {
                         extern int kh1_natmap_memo;
                         extern u32 kh1_natmap_memo_n[3];
@@ -1299,11 +1306,15 @@ static void host_clock_report(void) {
             printf("kh1-host: kbpages=%d: %u kept blocks passed over in pages not stored to since\n", kh1_gsmem_kbpages,
                    kh1_gsmem_kbpages_left);
             {
-                extern u32 kh1_pipes_pal_gets, kh1_pipes_pal_noid;
+                extern u32 kh1_pipes_pal_gets, kh1_pipes_pal_noid, kh1_palcache_idx_n[5];
+                extern int kh1_palcache_idx;
                 printf("kh1-host: cluthash=%d: %u CLUT loads by their blocks' hashes, %u of them found kept, %u blocks hashed "
                        "for them; check: %u differ; %u palettes looked up in the palette cache (%u with no kept conversion)\n",
                        kh1_gsmem_cluthash, kh1_gsmem_cluthash_n, kh1_gsmem_cluthash_same, kh1_gsmem_cluthash_blk,
                        kh1_gsmem_cluthash_bad, kh1_pipes_pal_gets, kh1_pipes_pal_noid);
+                printf("kh1-host: palidx=%d: palette cache gets answered by the recent four %u; searches by the kept hashes "
+                       "%u; slots filled %u; check mode %u compared, %u differ\n", kh1_palcache_idx, kh1_palcache_idx_n[3],
+                       kh1_palcache_idx_n[0], kh1_palcache_idx_n[4], kh1_palcache_idx_n[1], kh1_palcache_idx_n[2]);
             }
         }
     }
@@ -2692,6 +2703,7 @@ int main(int argc, char **argv) {
             if (getenv("KH1_HOST_KEYMEMO")) kh1_cmd_keymemo = atoi(getenv("KH1_HOST_KEYMEMO"));
             if (getenv("KH1_HOST_CMDPTR")) kh1_cmd_cmdptr = atoi(getenv("KH1_HOST_CMDPTR")); /* 2026-11-16 (cmdbuf.c st_take) */
             if (getenv("KH1_HOST_NATFOLD")) kh1_nat_foldfast = atoi(getenv("KH1_HOST_NATFOLD"));
+            if (getenv("KH1_HOST_RBFOLD")) { extern int kh1_nat_rbfold; kh1_nat_rbfold = atoi(getenv("KH1_HOST_RBFOLD")); } /* 2026-12-18 */
             if (getenv("KH1_HOST_NATRECSKIP")) kh1_cmd_natrecskip = atoi(getenv("KH1_HOST_NATRECSKIP"));
             if (getenv("KH1_HOST_FILLSTAT")) kh1_cmd_fillstat = atoi(getenv("KH1_HOST_FILLSTAT"));
             if (getenv("KH1_HOST_SPLITS")) { /* 2026-12-15: cmdbuf.c spl_note, F0,F1 */
@@ -3050,6 +3062,13 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NATFAR")) kh1_natfar = atoi(getenv("KH1_HOST_NATFAR"));
                 if (getenv("KH1_HOST_NATOBJPACK")) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(getenv("KH1_HOST_NATOBJPACK")); }
                 if (getenv("KH1_HOST_NATOBJF")) { extern int kh1_natobj_fdraw; kh1_natobj_fdraw = atoi(getenv("KH1_HOST_NATOBJF")); }
+                if (getenv("KH1_HOST_RAP3MEMO")) kh1_natmap_p3memo = atoi(getenv("KH1_HOST_RAP3MEMO"));
+                if (getenv("KH1_HOST_RAP3PROF")) kh1_natmap_p3prof = atoi(getenv("KH1_HOST_RAP3PROF"));
+                if (getenv("KH1_HOST_RAP3FAST")) kh1_natmap_p3fast = atoi(getenv("KH1_HOST_RAP3FAST"));
+                if (getenv("KH1_HOST_NATP3LIST")) kh1_natmap_p3list = atoi(getenv("KH1_HOST_NATP3LIST"));
+                if (getenv("KH1_HOST_NATP0FAST")) kh1_natmap_p0fast = atoi(getenv("KH1_HOST_NATP0FAST"));
+                if (getenv("KH1_HOST_ROWSONCE")) kh1_vu1_rowsonce = atoi(getenv("KH1_HOST_ROWSONCE"));
+                if (getenv("KH1_HOST_NATSHORT")) kh1_vu1_short = atoi(getenv("KH1_HOST_NATSHORT"));
                 if (getenv("KH1_HOST_NATMAPMEMO")) { extern int kh1_natmap_memo; kh1_natmap_memo = atoi(getenv("KH1_HOST_NATMAPMEMO")); }
                 if (getenv("KH1_HOST_NATMAPOP")) { extern int kh1_dma_natmapop; kh1_dma_natmapop = atoi(getenv("KH1_HOST_NATMAPOP")); }
                 if (getenv("KH1_HOST_PPPHEAP")) { extern u32 kh1_ppp_heap_kib; kh1_ppp_heap_kib = (u32)atoi(getenv("KH1_HOST_PPPHEAP")); } /* 2026-11-23 */

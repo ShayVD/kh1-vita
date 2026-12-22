@@ -68,6 +68,21 @@
  *       natp3sort=1           #233, the default: P3's map batches (translucent mesh B) held for the chain, each joined
  *                             to the latest earlier run of its texture state when its screen box overlaps nothing it
  *                             passes (0: the game's order; 2: as 1, every swapped pair checked; natmap.c)
+ *       rap3memo=1           reuse uncut P3 order on exact matches (0 recompute, 2 compare and use reference)
+ *       rap3prof=0           1 times P3 order, DIRECTs and handoff, including the reference path
+ *       rap3fast=1           P3 order's look-back on integer rectangles, same order (0 the float sorter,
+ *                             2 both compared and the float one's order sent)
+ *       natp3list=1          a chain's P2 / P3 cells under the checks of its first cell (again after a walked one)
+ *                             and one clock read (0 each cell its own, 2 each its own and compared with the kept)
+ *       natmapph=0           1 samples the P2 / P3 phases (natmap phases line) inside a list too (natp3list)
+ *       natp0fast=1          P0's cell hash and stubs read ahead, its payloads' run ids kept with natmapmemo's order
+ *                             (0 off, 2 the ids worked out and compared with the kept ones)
+ *       rowsonce=1           a map payload's rows (matrix, chain rows, scale) built and compared only when the chain's
+ *                             state or the scale changed, by reference otherwise (0 every payload, 2 built and compared
+ *                             with the kept copy)
+ *       natshort=1           a map payload whose run has an id and a kept summary handed over without its stubs (the
+ *                             recorder takes the run by its id or rebuilds them; 0 always with them, 2 with them and the
+ *                             rebuilt records and kept summaries compared)
  *       natmapsc=1            #153, the default: natmap's room keeps its colours with scale 1 and each draw hands the
  *                             chain's colour scale and P0's F to the map shader, so the game's colour pulse no longer
  *                             starts the room again (0: the scale in the room, a new one walks the chain, as before)
@@ -76,6 +91,12 @@
  *       natch=1               natra-chains, the default: the map grid's P0 and P3 lists kept as pointers into the map
  *                             file's cell table and drawn from it, no REF chain written or walked (host/ovr/natch.c);
  *                             0 the chains as before; 2 the check mode (both, each list compared with its chain)
+ *       ncblock=0             2026-12-18 (0.4.43, host/ovr/natch.c): 1 has P0's builder test a tree of boxes over the
+ *                             grid's cells first: a box outside the view takes its cells' "outside" with no clip test;
+ *                             0, the default since the 0.4.43 console run (a loss at the DI horizon), every cell
+ *                             tested as before; 2 the check mode (both, counted)
+ *       ncpld=1               0.4.44 (host/ovr/natch.c): P0's cell loop reads the cells 3 ahead (prefetch) and tests
+ *                             the visible set in place; 0 as before; 2 the check mode (the visible set both ways)
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -96,8 +117,18 @@ int kh1_keys_natmap(char *line, char *v) {
     else if (strcmp(line, "natmapop") == 0) { extern int kh1_dma_natmapop; kh1_dma_natmapop = atoi(v); } /* 2026-11-22: a map chain's hand-over as one GS queue op (dmawalk.c nmo_*) */
     else if (strcmp(line, "natmapcall") == 0) { extern int kh1_dma_natmapcall; kh1_dma_natmapcall = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b): the map's chains at their send; 2 the default (1a + 1b), 1 1a alone, 0 the walk */
     else if (strcmp(line, "natp2sort") == 0) kh1_natmap_p2sort = atoi(v); /* 2026-11-17 (#156), P2 grouped by texture */
+    else if (strcmp(line, "rap3memo") == 0) kh1_natmap_p3memo = atoi(v);
+    else if (strcmp(line, "rap3prof") == 0) kh1_natmap_p3prof = atoi(v);
+    else if (strcmp(line, "rap3fast") == 0) kh1_natmap_p3fast = atoi(v);
+    else if (strcmp(line, "natp3list") == 0) kh1_natmap_p3list = atoi(v);
+    else if (strcmp(line, "natmapph") == 0) kh1_natmap_ph23 = atoi(v);
+    else if (strcmp(line, "natp0fast") == 0) kh1_natmap_p0fast = atoi(v);
+    else if (strcmp(line, "rowsonce") == 0) { extern int kh1_vu1_rowsonce; kh1_vu1_rowsonce = atoi(v); } /* 0.4.38, vu1.c */
+    else if (strcmp(line, "natshort") == 0) { extern int kh1_vu1_short; kh1_vu1_short = atoi(v); }       /* 0.4.38, vu1.c */
     else if (strcmp(line, "natp3sort") == 0) { extern int kh1_natmap_p3sort; kh1_natmap_p3sort = atoi(v); } /* #233 */
     else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
+    else if (strcmp(line, "ncblock") == 0) { extern int kh1_natch_block; kh1_natch_block = atoi(v); } /* 0.4.43 */
+    else if (strcmp(line, "ncpld") == 0) { extern int kh1_natch_pld; kh1_natch_pld = atoi(v); } /* 0.4.44 */
     else if (strcmp(line, "natch") == 0) { extern int kh1_natch; kh1_natch = atoi(v); } /* natra-chains: P0 / P3 lists from the cell table (host/ovr/natch.c) */
     else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
     else if (strcmp(line, "natgridsort") == 0) kh1_natgrid_sort = atoi(v); /* 0.0.44, natgrid.h */
@@ -119,6 +150,42 @@ int kh1_keys_natmap(char *line, char *v) {
 void kh1_keys_natmap_log_window(int part) {
     switch (part) {
     case 1:
+        if (kh1_natmap >= 3 && (kh1_natmap_p3memo || kh1_natmap_p3prof || kh1_natmap_p3fast)) {
+            char line[512];
+            kh1_natmap_p3_summary(line, sizeof line);
+            vlog("kh1-vita: %s\n", line);
+        }
+        {
+            static u32 l0[4];
+            vlog("kh1-vita: natp3list=%d: %u P2 / P3 lists, %u cells on their list's checks; check mode %u compared, %u "
+                 "differ\n", kh1_natmap_p3list, kh1_natmap_l23[0] - l0[0], kh1_natmap_l23[1] - l0[1],
+                 kh1_natmap_l23[2] - l0[2], kh1_natmap_l23[3] - l0[3]);
+            memcpy(l0, kh1_natmap_l23, sizeof l0);
+        }
+        {
+            static u32 q0[5];
+            vlog("kh1-vita: natp0fast=%d: P0 payloads' run ids kept %u, taken from the memo %u; check mode %u compared, %u "
+                 "differ; cells' qwords hashed %u\n", kh1_natmap_p0fast, kh1_natmap_p0n[0] - q0[0], kh1_natmap_p0n[1] - q0[1],
+                 kh1_natmap_p0n[2] - q0[2], kh1_natmap_p0n[3] - q0[3], kh1_natmap_p0n[4] - q0[4]);
+            memcpy(q0, kh1_natmap_p0n, sizeof q0);
+        }
+        { /* 0.4.38 (vu1.c map_rows_put / map_short, pipes.c sr_fix) */
+            extern int kh1_vu1_rowsonce, kh1_vu1_short;
+            extern u32 kh1_vu1_rows_n[4], kh1_vu1_short_n[6], kh1_pipes_short_n[5];
+            static u32 r0[4], s0[6], g0[5];
+            vlog("kh1-vita: rowsonce=%d: map payloads' rows by reference unbuilt %u, built %u; check mode %u compared, %u "
+                 "differ\n", kh1_vu1_rowsonce, kh1_vu1_rows_n[0] - r0[0], kh1_vu1_rows_n[1] - r0[1],
+                 kh1_vu1_rows_n[2] - r0[2], kh1_vu1_rows_n[3] - r0[3]);
+            vlog("kh1-vita: natshort=%d: map payloads without their stubs %u, with an id but with them %u, summaries kept %u; "
+                 "check mode %u compared, %u differ; GPU thread: by the id %u, rebuilt %u, records compared %u, %u differ, "
+                 "not rebuilt %u\n", kh1_vu1_short, kh1_vu1_short_n[0] - s0[0], kh1_vu1_short_n[1] - s0[1],
+                 kh1_vu1_short_n[2] - s0[2], kh1_vu1_short_n[3] - s0[3], kh1_vu1_short_n[4] - s0[4],
+                 kh1_pipes_short_n[0] - g0[0], kh1_pipes_short_n[1] - g0[1], kh1_pipes_short_n[2] - g0[2],
+                 kh1_pipes_short_n[3] - g0[3], kh1_pipes_short_n[4] - g0[4]);
+            memcpy(r0, kh1_vu1_rows_n, sizeof r0);
+            memcpy(s0, kh1_vu1_short_n, sizeof s0);
+            memcpy(g0, kh1_pipes_short_n, sizeof g0);
+        }
         { /* 0.0.44 (natgrid.h kh1_natgrid_sort): the opaque chain's replayed batches grouped by texture state */
             static u32 f0, gr0, b0, d0;
             vlog("kh1-vita: natgridsort=%d: %u flushes, %u batches handed on in %u texture states (the cells had %u "
