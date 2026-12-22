@@ -9,7 +9,74 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 421,
+      "branch": "perf/421-gummi-take-func-0015f388-s-and-func",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-421",
+      "started_at": "2026-12-22T13:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/dmawalk.c",
+        "host/vita/keys/keys_dma.c",
+        "docs/emulation-map.md",
+        "docs/gummi-flight-profile.md"
+      ],
+      "agent": "a43554e76a41a7c9e"
+    },
+    {
+      "issue": 447,
+      "branch": "perf/447-atfree-on-the-consumer-s-palette-and",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-447",
+      "started_at": "2026-12-22T13:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/port/texcache.c",
+        "host/include/platform/texcache.h"
+      ],
+      "agent": "aa079cd4866ae9cb8"
+    },
+    {
+      "issue": 448,
+      "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
+      "started_at": "2026-12-22T13:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/null/gsmem.h",
+        "host/vita/keys/keys_gs.c",
+        "docs/gs-worker-ops.md"
+      ],
+      "agent": "a31158e9c6e0e65f0"
+    },
+    {
+      "issue": 451,
+      "branch": "fix/451-natfar-turn-it-off-too-when-the-map",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-451",
+      "started_at": "2026-12-22T13:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "agent": "aba3fc53593beee7e"
+    },
+    {
+      "issue": 453,
+      "branch": "fix/453-di3scene-frames-3600-5000-wrong-polygons",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-453",
+      "started_at": "2026-12-22T13:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "docs/dma-vif-native.md"
+      ],
+      "agent": "a0d1d1f9a355bed34"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -715,7 +782,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "job": null,
+  "job": {
+    "kind": "baseline",
+    "issue": null,
+    "step": 1,
+    "pid": 44676,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/base-32a75871.log",
+    "started_at": "2026-12-22T13:54Z"
+  },
   "batch": null,
   "external": [
     164
@@ -1217,3 +1291,4 @@ continue.
 - 2026-12-17T15:39Z vita 7+8: #445 pictures srctex 0/1 identical (tt 4/4, dj 3/3); gate (re-run after worktree-clean of disc root files). Dispatched #457 (p1 skip guard)
 - 2026-12-17T16:32Z vita 7+8: batch 110 (#445 #449 #457 #435) testing
 - 2026-12-18T09:28Z vita 7+8: batch 110 judged pass (#457 verified on tt; tex.uploads +4-11 % small). Merged a76459bc, closed #445 #449 #457 #435, baseline = batch-110. Loop stopped on the owner's request
+- 2026-12-22T13:54Z vita 7+8: owner: "continue autopilot too". Loop resumed. Merged origin/main (0.4.5, PRs #467 #468) into develop as 32a75871, no conflicts; new baseline base-32a75871 building. Dispatched #421 #447 #448 #451 #453. #411 now waits on #453. #326 #380 (assigned to ggdrn) left out of pick; #469 is with the owner's audio session (fix/469-dialogue-audio)
