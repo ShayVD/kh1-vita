@@ -25,19 +25,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a43554e76a41a7c9e"
     },
     {
-      "issue": 447,
-      "branch": "perf/447-atfree-on-the-consumer-s-palette-and",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-447",
-      "started_at": "2026-12-22T13:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/pipes.c",
-        "host/port/texcache.c",
-        "host/include/platform/texcache.h"
-      ],
-      "agent": "aa079cd4866ae9cb8"
-    },
-    {
       "issue": 448,
       "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
@@ -1291,3 +1278,4 @@ continue.
 - 2026-12-22T13:54Z vita 7+8: owner: "continue autopilot too". Loop resumed. Merged origin/main (0.4.5, PRs #467 #468) into develop as 32a75871, no conflicts; new baseline base-32a75871 building. Dispatched #421 #447 #448 #451 #453. #411 now waits on #453. #326 #380 (assigned to ggdrn) left out of pick; #469 is with the owner's audio session (fix/469-dialogue-audio)
 - 2026-12-22T14:11Z vita 7+8: owner: "vita is not available for a while continue without it". Hardware A/Bs queue; merged develop make test PASS, Linux link check running
 - 2026-12-22T15:22Z vita 7+8: baseline = base-32a75871 (develop with main 0.4.5): 10/10 routes rc=0; against batch-110 every scene same except tt's gsreads / snap.pages (+4..15 %, small; the known bimodal noise plus #466's slot change), worker palette caches full 0. Linux link was broken on main since 0.4.5 (vu1_none.c lacked four callbacks); fixed on develop c4882a94, full link check queued, develop not pushed yet. Five workers running
+- 2026-12-22T21:07Z vita 7+8: #447 closed not planned (consumer-slot draws have no alpha test: 0 of 38,005; report 447-1.md), filed #470 (atfree on other skins, p2) and #471 (possible recframe race, p3). develop pushed as da9639a2 (link check PASS). The Mac's battery ran flat 17:46-21:57, four hours lost; load ~150 after waking (another project's build too), so no new worker until it settles
