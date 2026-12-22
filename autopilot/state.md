@@ -47,9 +47,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/null/pipes.c",
         "host/null/gsqueue.c",
-        "host/port/natobj.c"
+        "host/port/natobj.c",
+        "host/port/natmap.c",
+        "tests/host/natmap_test.c"
       ],
-      "agent": "a54b09c016160cacf"
+      "agent": "a54b09c016160cacf",
+      "reported": true
     },
     {
       "issue": 474,
@@ -1318,3 +1321,4 @@ continue.
 - 2026-12-22T21:47Z vita 7+8: dispatched #474
 - 2026-12-22T21:57Z vita 7+8: #421 gate PASS, merged into batch/111 (opened, 1 issue)
 - 2026-12-22T21:58Z vita 7+8: dispatched #441 (phase-8 lane). 5 worker entries: #441 #448 #450 #453 (gating) #474
+- 2026-12-22T22:13Z vita 7+8: #450 reported: the broken shot is Vita3K's vertex ring (#453), recq=1 and 0 byte-identical with natvbjoin=0; one real gap found by reading (natmap.c sh_last_seq zeroed by a refused draw), Files widened, patch applied by the coordinator as 64d8f9fd (behind_test fails before, passes after), gating. #425 narrowed to the host's renderer B bodies. The patch still needs its batch build and the Linux link check
