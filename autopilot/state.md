@@ -37,19 +37,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a75b7e1d019bd84ac"
     },
     {
-      "issue": 441,
-      "branch": "perf/441-b3870-s-mesh-cache-no-slot-fights-di",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-441",
-      "started_at": "2026-12-22T21:57Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/b3870mesh.c",
-        "host/vita/keys/keys_vu.c",
-        "docs/native-b3870.md"
-      ],
-      "agent": "a3315cd630c285d21"
-    },
-    {
       "issue": 454,
       "branch": "perf/454-blits-flush-only-their-own-targets",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-454",
@@ -554,6 +541,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued",
       "needs": "hardware",
       "note": "Vita3K: dma.v1.walked up to 46,914 a window to 0; time not measured"
+    },
+    {
+      "issue": 441,
+      "what": "b3870tab=1 (effects mesh cache, 128 sets of 4 ways)",
+      "ab": "DI room 5 storm, b3870why=1, b3870tab=0 vs default",
+      "read": "b3870why made and key, [O4] b3870room peak, game thread ms a window, effects all there",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: another-model rebuilds 4,842 to 1, meshes made -30 %; time not measured"
     }
   ],
   "owner_decisions": [
@@ -792,14 +788,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       421,
       453,
-      450
+      450,
+      441
     ],
     "merges": [
       "d31dca364afcffafdcee02f25d986a28f5e2ac03",
       "fdfde5d9eeff52b4f0ed76de7f72ea046acd9b50",
-      "d9e0d2fab1a5e2b08e6c97f2059b20b31cc9da55"
+      "d9e0d2fab1a5e2b08e6c97f2059b20b31cc9da55",
+      "5041a052b7e8c933fc5012e179e9f57bcebd92e2"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -1316,3 +1314,6 @@ continue.
 - 2026-12-22T23:19Z vita 7+8: #453 gate PASS, in batch/111 (docs only; must stay open when the batch closes its issues)
 - 2026-12-22T23:24Z vita 7+8: #450 gate PASS, in batch/111 (3 issues: 421 453 450)
 - 2026-12-22T23:25Z vita 7+8: dispatched #454 (phase-8 lane)
+- 2026-12-22T23:28Z vita 7+8: #441 reported done (b3870tab=1: another-model rebuilds 4,842 to 1, meshes made -30 %, reserve peak -1 MiB; Files widened to its unit test; report 441-1.md), gating; filed #476
+- 2026-12-22T23:32Z vita 7+8: #441 gate PASS, in batch/111 (4 issues: 421 453 450 441)
+- 2026-12-22T23:33Z vita 7+8: batch 111 testing with 4 issues (421 453 450 441), started before the 5th because nearly every open issue waits on it; commands.host_link_check set (make test-linux-link). #448 and #474 go to batch 112

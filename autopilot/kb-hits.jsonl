@@ -41,3 +41,4 @@
 {"date": "2026-12-22", "id": "user-disc-read-in-place-refuse-early", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#450"}
 {"date": "2026-12-22", "id": "vita-pad-mapping-unconfirmable-without-pad-log", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#453"}
 {"date": "2026-12-22", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#453"}
+{"date": "2026-12-22", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "judged by fixed-frame pictures with the effects visible (room 5 and Traverse Town), not by the counters alone", "outcome": "used", "phase": 8, "port": "kh1", "ref": "#441"}
