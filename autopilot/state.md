@@ -45,9 +45,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/port/b3870mesh.c",
         "host/vita/keys/keys_vu.c",
-        "docs/native-b3870.md"
+        "docs/native-b3870.md",
+        "tests/host/vu0r_native_test.c"
       ],
-      "agent": "a3315cd630c285d21"
+      "agent": "a3315cd630c285d21",
+      "reported": true
     },
     {
       "issue": 454,
@@ -554,6 +556,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued",
       "needs": "hardware",
       "note": "Vita3K: dma.v1.walked up to 46,914 a window to 0; time not measured"
+    },
+    {
+      "issue": 441,
+      "what": "b3870tab=1 (effects mesh cache, 128 sets of 4 ways)",
+      "ab": "DI room 5 storm, b3870why=1, b3870tab=0 vs default",
+      "read": "b3870why made and key, [O4] b3870room peak, game thread ms a window, effects all there",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: another-model rebuilds 4,842 to 1, meshes made -30 %; time not measured"
     }
   ],
   "owner_decisions": [
@@ -1316,3 +1327,4 @@ continue.
 - 2026-12-22T23:19Z vita 7+8: #453 gate PASS, in batch/111 (docs only; must stay open when the batch closes its issues)
 - 2026-12-22T23:24Z vita 7+8: #450 gate PASS, in batch/111 (3 issues: 421 453 450)
 - 2026-12-22T23:25Z vita 7+8: dispatched #454 (phase-8 lane)
+- 2026-12-22T23:28Z vita 7+8: #441 reported done (b3870tab=1: another-model rebuilds 4,842 to 1, meshes made -30 %, reserve peak -1 MiB; Files widened to its unit test; report 441-1.md), gating; filed #476
