@@ -1,7 +1,8 @@
 /* sndngs (2026-12-13, docs/spu2-ngs.md): host/port/spu2.c's voices played by the Vita's audio DSP through SceNgs, so
- * the ARM no longer decodes, interpolates and sums them.  config.txt sndngs=1 (the default); sndngs=0, or a failed
- * setup, keeps the ARM mix.  The model (spu2.c) still runs every register, envelope and the reverb; this file only
- * holds the DSP's side (host/port/sndngs.h):
+ * the ARM no longer decodes, interpolates and sums them.  config.txt sndngs=1; off by default since
+ * 2026-12-22 (#469: it saved no CPU worth having on the console and broke the voice clips, which spu2.c now keeps on
+ * the ARM: docs/voice-streams.md); sndngs=0, or a failed setup, is the ARM mix.  The model (spu2.c) still runs every
+ * register, envelope and the reverb; this file only holds the DSP's side (host/port/sndngs.h):
  *   - one system (512-frame grains at 48 kHz), 48 SimpleVoices and 4 MasterBusses (core 0's dry and wet sums,
  *     core 1's), each voice patched to its core's two busses;
  *   - a voice plays the SPU's ADPCM straight from the model's sound RAM as HE-ADPCM (the player's type 1, its filters
@@ -33,7 +34,7 @@ void kh1_vita_log(const char *fmt, ...);
 #define ENVELOPE 2    /* SimpleVoice's envelope module */
 #define BYPASS 2      /* the bypass flag ngsproto 0.2 found (1 is INVALID_ARG) */
 
-int kh1_vita_sndngs = 1; /* config.txt sndngs= */
+int kh1_vita_sndngs = 0; /* config.txt sndngs= */
 static SceNgsHSynSystem sys;
 static SceNgsHRack rack_bus, rack_voice;
 static SceNgsHVoice bus[4], voice[VOICES];
