@@ -468,6 +468,31 @@ void kh1_keys_gpu_log_window(int part) {
              kh1_vita_finishes_at[2] - kh1_vita_wd0(KH1_WD_NFAT + 2),
              (kh1_vita_us_finish_at[3] - kh1_vita_wd0(KH1_WD_FAT + 3)) / 1000,
              kh1_vita_finishes_at[3] - kh1_vita_wd0(KH1_WD_NFAT + 3));
+        { /* #454 (vitagl.c, KH1_GXM_BLIT): the blits by source and destination, and where their time goes */
+            extern volatile u32 kh1_vita_blit_k[8][8][6], kh1_vita_blit_others, kh1_vita_blit_gs;
+            static const char *const kn[8] = { "display", "Z as colour", "movie", "3D", "slot capture", "off-screen",
+                                               "CLUT pass", "other" };
+            static u32 z[8][8][6], o0, g0;
+            char line[900];
+            u32 a, b, q, any = 0, n[6], o = kh1_vita_blit_others, g = kh1_vita_blit_gs;
+            int len = snprintf(line, sizeof line, "kh1-vita: blits:");
+            for (a = 0; a < 8; a++)
+                for (b = 0; b < 8; b++) {
+                    for (q = 0; q < 6; q++) {
+                        u32 x = kh1_vita_blit_k[a][b][q];
+                        n[q] = x - z[a][b][q];
+                        z[a][b][q] = x;
+                    }
+                    if (n[0] && len < (int)sizeof line - 1)
+                        len += snprintf(line + len, sizeof line - len, "%s %s to %s %u (%u K pixels; flush %u us, %u waits "
+                                        "for their own scenes %u us, copy %u us)", any++ ? "," : "", kn[a], kn[b], n[0],
+                                        n[1] / 1000, n[3], n[2], n[4], n[5]);
+                }
+            vlog("%s%s; %u with another target's uploads pending; %u from GS memory\n", line, any ? "" : " none", o - o0,
+                 g - g0);
+            o0 = o;
+            g0 = g;
+        }
         { /* #434 (passinfo=1, vitagl.c): what each pass drew this window */
             extern int kh1_vita_passinfo;
             extern volatile u32 kh1_vita_pi_n[8][14];

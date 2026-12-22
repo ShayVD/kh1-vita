@@ -2548,10 +2548,19 @@ volatile u32 kh1_vita_pend_all_us, kh1_vita_pend_all_n; /* the flushes with some
 #define PS_ON (kh1_vita_upstamp || kh1_vita_pendsame)
 static u32 (*ps_ip[KH1_CMD_TARGETS][512])[4]; /* upstamp: a page's 32 blocks' ids as last written */
 volatile u32 kh1_vita_pendsame_kept, kh1_vita_pendsame_new, kh1_vita_pendsame_forgot, kh1_vita_pendsame_checked,
-    kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px, kh1_vita_pendsame_kept_rt[8], kh1_vita_pend_site_w[6],
-    kh1_vita_pend_site_k[6], kh1_vita_pend_up_rt[8];
-static u32 pend_site; /* who asked for the flush: 0 the frame's start, 1 a scene's begin for its own target, 2 for a
-                         target it samples, 3 a texture bind inside a scene, 4 a CLUT readback, 5 the rest */
+    kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px, kh1_vita_pendsame_kept_rt[8], kh1_vita_pend_site_w[10],
+    kh1_vita_pend_site_k[10], kh1_vita_pend_up_rt[8];
+static u32 pend_site = 5; /* who asked for the flush: 0 the frame's start, 1 a scene's begin for its own target, 2 for a
+                           * target it samples, 3 a texture bind in a scene, 4 a CLUT readback, 5 not named, 6 a blit, 7 a
+                           * store, 8 a target read (kh1_vita_gxm_target), 9 the frame's end (the display's present).  Set
+                           * right before the flush; pend_flush_sel leaves it at 5 on every way out (#454: its pendskip
+                           * return did not, and the next blit's flush was counted under the caller before it) */
+/* #454: the CPU's waits in pend_flush_sel by caller (above) and by the kind of target waited for: count, us */
+volatile u32 kh1_vita_pend_wait_by[10][8][2];
+/* #454: the blits (KH1_GXM_BLIT) by the kinds of source and destination: count, pixels, waits for the two targets' own
+ * scenes, us in the pending uploads' flush, in that wait, in the copy; the last two: blits with another target's
+ * uploads pending, the blits whose source is not a target (GS memory's words: an upload) */
+volatile u32 kh1_vita_blit_k[8][8][6], kh1_vita_blit_others, kh1_vita_blit_gs;
 static u32 *ps_pg[KH1_CMD_TARGETS][512]; /* a page's 32 blocks' words as last written (block or row order: ps_ok) */
 static u8 ps_ok[KH1_CMD_TARGETS][0x4000]; /* by the block's place in the target: 0 not held; 1 held, words in block
                                              order; 2 held, in pixel rows (written from the source); | 4 written as CT24 */
@@ -3508,6 +3517,7 @@ static void pend_flush_sel(u32 sel, int at) {
                 break;
         if (i == KH1_CMD_TARGETS) {
             kh1_vita_pend_skips++;
+            pend_site = 5;
             return;
         }
     }
@@ -3551,10 +3561,16 @@ static void pend_flush_sel(u32 sel, int at) {
                     SceUInt64 t0 = sceKernelGetProcessTimeWide();
                     pend_wait_note(why, at);
                     wait_scene(wait, at);
+                    t0 = sceKernelGetProcessTimeWide() - t0;
                     kh1_vita_pend_wait_us[tgt[why].rt < KH1_RT_COUNT
                                               ? tgt[why].rt
-                                              : KH1_RT_OTHER] +=
-                        (u32)(sceKernelGetProcessTimeWide() - t0);
+                                              : KH1_RT_OTHER] += (u32)t0;
+                    {
+                        volatile u32 *by = kh1_vita_pend_wait_by[site == 1 && why != pend_scene_tgt ? 2 : site]
+                                                                [tgt[why].rt < 8 ? tgt[why].rt : 7];
+                        by[0]++;
+                        by[1] += (u32)t0;
+                    }
                 } else
                     kh1_vita_pend_nowait++;
                 t1 = sceKernelGetProcessTimeWide(); /* 2026-11-04: the writes
@@ -5746,16 +5762,30 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                        *d = c->tgt && c->tgt <= KH1_CMD_TARGETS
                                 ? &tgt[c->tgt - 1]
                                 : 0;
-                u32 y, w;
+                u32 y, w, j, px = 0;
+                volatile u32 *bk;
+                SceUInt64 b0, b1, b2;
                 if (!d || !d->mem || !k)
                     break;
                 if (!s || !s->mem) {
+                    kh1_vita_blit_gs++;
                     pend_add(d, r->tgt[c->tgt - 1], &k->x, c->dx, c->dy, c->w,
                              c->h);
                     break;
                 }
+                bk = kh1_vita_blit_k[s->rt < 8 ? s->rt : 7][d->rt < 8 ? d->rt : 7]; /* #454 */
+                for (j = 0; j < KH1_CMD_TARGETS; j++)
+                    if (tgt[j].pend && &tgt[j] != s && &tgt[j] != d) {
+                        kh1_vita_blit_others++;
+                        break;
+                    }
+                b0 = sceKernelGetProcessTimeWide();
+                pend_site = 6;
                 pend_flush(0);
+                b1 = sceKernelGetProcessTimeWide();
+                bk[2] += !scene_done(s->used > d->used ? s->used : d->used);
                 wait_scene(s->used > d->used ? s->used : d->used, 3);
+                b2 = sceKernelGetProcessTimeWide();
                 d->wver++;
                 ps_reset((u32)(d - tgt)); /* (pendsame: the blit's rows are not followed) */
                 for (y = 0; y < c->h; y++) {
@@ -5770,7 +5800,13 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         w = d->w - c->dx;
                     memmove((u32 *)d->mem + (c->dy + y) * d->stride + c->dx,
                             (u32 *)s->mem + sy * s->stride + sx, w * 4);
+                    px += w;
                 }
+                bk[0]++;
+                bk[1] += px;
+                bk[3] += (u32)(b1 - b0);
+                bk[4] += (u32)(b2 - b1);
+                bk[5] += (u32)(sceKernelGetProcessTimeWide() - b2);
                 break;
             }
             case KH1_GXM_SET_PROGRAMS:
@@ -6567,8 +6603,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     }
     st_mark();
     st_pass = 8;
-    if (display >= 0 && tgt[display].pend)
+    if (display >= 0 && tgt[display].pend) {
+        pend_site = 9;
         pend_flush(&tgt[display]);
+    }
     glFlush();
     fence_scenes();
     frame_last[1] = frame_last[0];
@@ -6636,8 +6674,10 @@ const void *kh1_vita_gxm_target(u32 rt, u32 *w, u32 *h, u32 *stride) {
     s32 i;
     for (i = KH1_CMD_TARGETS - 1; i >= 0; i--)
         if (tgt[i].mem && tgt[i].drawn && tgt[i].rt == rt) {
-            if (tgt[i].pend)
+            if (tgt[i].pend) {
+                pend_site = 8;
                 pend_flush(&tgt[i]);
+            }
             finish_at(2);
             *w = tgt[i].w;
             *h = tgt[i].h;
@@ -6765,8 +6805,10 @@ int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 
         return 0;
     }
     t0 = (u32)sceKernelGetProcessTimeWide();
-    if (t->pend)
+    if (t->pend) {
+        pend_site = 7;
         pend_flush(t);
+    }
     finish_at(2);
     t1 = (u32)sceKernelGetProcessTimeWide();
     kh1_vita_store_us[0] = t1 - t0;
