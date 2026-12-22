@@ -31,3 +31,4 @@
 {"date": "2026-12-16", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#320"}
 {"date": "2026-12-17", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#436"}
 {"date": "2026-12-17", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#440"}
+{"date": "2026-12-22", "id": "ps2-platform-calls-through-plat-wrappers", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#447"}
