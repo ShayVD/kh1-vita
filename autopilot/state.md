@@ -65,6 +65,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/natobj.c"
       ],
       "agent": "a54b09c016160cacf"
+    },
+    {
+      "issue": 474,
+      "branch": "fix/474-host-start-up-turn-off-skinned-and-five",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-474",
+      "started_at": "2026-12-22T21:46Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/main.c"
+      ],
+      "agent": "a75b7e1d019bd84ac"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1294,3 +1305,4 @@ continue.
 - 2026-12-22T21:07Z vita 7+8: #447 closed not planned (consumer-slot draws have no alpha test: 0 of 38,005; report 447-1.md), filed #470 (atfree on other skins, p2) and #471 (possible recframe race, p3). develop pushed as da9639a2 (link check PASS). The Mac's battery ran flat 17:46-21:57, four hours lost; load ~150 after waking (another project's build too), so no new worker until it settles
 - 2026-12-22T21:37Z vita 7+8: #421 reported done (gumsend=3, the flight's walked VIF1 chains 0; report 421-1.md), gating; filed #472 #473. #453 reported: di3scene's wrong polygons are Vita3K's 64 MiB vertex ring (natvbjoin; upstream fix ab107e3a), docs-only branch gating, issue stays open (blocked) for a console picture; #411 no longer waits on it. Dispatched #450 (premise check against #453 first)
 - 2026-12-22T21:46Z vita 7+8: #451 closed not planned (natfar's P2 follows natvb3, P4 uses plain variants; host digests identical with the map variants forced off; report 451-1.md), filed #474 (host skin / five-bone guards, p3). #448 and #450 still on their checks; #421 and #453 gates queue behind #448's Linux tests
+- 2026-12-22T21:47Z vita 7+8: dispatched #474
