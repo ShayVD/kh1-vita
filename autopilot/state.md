@@ -37,21 +37,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a75b7e1d019bd84ac"
     },
     {
-      "issue": 441,
-      "branch": "perf/441-b3870-s-mesh-cache-no-slot-fights-di",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-441",
-      "started_at": "2026-12-22T21:57Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/b3870mesh.c",
-        "host/vita/keys/keys_vu.c",
-        "docs/native-b3870.md",
-        "tests/host/vu0r_native_test.c"
-      ],
-      "agent": "a3315cd630c285d21",
-      "reported": true
-    },
-    {
       "issue": 454,
       "branch": "perf/454-blits-flush-only-their-own-targets",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-454",
@@ -803,12 +788,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       421,
       453,
-      450
+      450,
+      441
     ],
     "merges": [
       "d31dca364afcffafdcee02f25d986a28f5e2ac03",
       "fdfde5d9eeff52b4f0ed76de7f72ea046acd9b50",
-      "d9e0d2fab1a5e2b08e6c97f2059b20b31cc9da55"
+      "d9e0d2fab1a5e2b08e6c97f2059b20b31cc9da55",
+      "5041a052b7e8c933fc5012e179e9f57bcebd92e2"
     ],
     "step": "open"
   },
@@ -1328,3 +1315,4 @@ continue.
 - 2026-12-22T23:24Z vita 7+8: #450 gate PASS, in batch/111 (3 issues: 421 453 450)
 - 2026-12-22T23:25Z vita 7+8: dispatched #454 (phase-8 lane)
 - 2026-12-22T23:28Z vita 7+8: #441 reported done (b3870tab=1: another-model rebuilds 4,842 to 1, meshes made -30 %, reserve peak -1 MiB; Files widened to its unit test; report 441-1.md), gating; filed #476
+- 2026-12-22T23:32Z vita 7+8: #441 gate PASS, in batch/111 (4 issues: 421 453 450 441)
