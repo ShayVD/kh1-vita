@@ -1322,3 +1322,4 @@ continue.
 - 2026-12-22T21:57Z vita 7+8: #421 gate PASS, merged into batch/111 (opened, 1 issue)
 - 2026-12-22T21:58Z vita 7+8: dispatched #441 (phase-8 lane). 5 worker entries: #441 #448 #450 #453 (gating) #474
 - 2026-12-22T22:13Z vita 7+8: #450 reported: the broken shot is Vita3K's vertex ring (#453), recq=1 and 0 byte-identical with natvbjoin=0; one real gap found by reading (natmap.c sh_last_seq zeroed by a refused draw), Files widened, patch applied by the coordinator as 64d8f9fd (behind_test fails before, passes after), gating. #425 narrowed to the host's renderer B bodies. The patch still needs its batch build and the Linux link check
+- 2026-12-22T22:16Z vita 7+8: TEST_SLOTS=2 in env.sh (a gate's macOS make test ran 200 s but waited 1,503 s behind #448's Linux run); the #453 and #450 gates restarted with it. Back to 1 if runs time out
