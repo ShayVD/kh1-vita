@@ -22,7 +22,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md",
         "docs/gummi-flight-profile.md"
       ],
-      "agent": "a43554e76a41a7c9e"
+      "agent": "a43554e76a41a7c9e",
+      "reported": true
     },
     {
       "issue": 448,
@@ -61,7 +62,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/natmap.c",
         "docs/dma-vif-native.md"
       ],
-      "agent": "a0d1d1f9a355bed34"
+      "agent": "a0d1d1f9a355bed34",
+      "reported": true
+    },
+    {
+      "issue": 450,
+      "branch": "fix/450-recq-1-a-recording-reads-its-inputs-by",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-450",
+      "started_at": "2026-12-22T21:37Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/null/gsqueue.c",
+        "host/port/natobj.c"
+      ],
+      "agent": "a54b09c016160cacf"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -545,6 +560,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         ],
         "a": []
       }
+    },
+    {
+      "issue": 421,
+      "what": "gumsend=3 (Gummi VIF1 chains taken at their send)",
+      "ab": "Gummi flight, gumsend=3 vs 0",
+      "read": "game thread ms a window, pictures/s",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: dma.v1.walked up to 46,914 a window to 0; time not measured"
     }
   ],
   "owner_decisions": [
@@ -764,7 +788,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "434": 1
   },
   "blocked": [
-    260
+    260,
+    453
   ],
   "issues_filed": {
     "date": "2026-11-19",
@@ -1279,3 +1304,4 @@ continue.
 - 2026-12-22T14:11Z vita 7+8: owner: "vita is not available for a while continue without it". Hardware A/Bs queue; merged develop make test PASS, Linux link check running
 - 2026-12-22T15:22Z vita 7+8: baseline = base-32a75871 (develop with main 0.4.5): 10/10 routes rc=0; against batch-110 every scene same except tt's gsreads / snap.pages (+4..15 %, small; the known bimodal noise plus #466's slot change), worker palette caches full 0. Linux link was broken on main since 0.4.5 (vu1_none.c lacked four callbacks); fixed on develop c4882a94, full link check queued, develop not pushed yet. Five workers running
 - 2026-12-22T21:07Z vita 7+8: #447 closed not planned (consumer-slot draws have no alpha test: 0 of 38,005; report 447-1.md), filed #470 (atfree on other skins, p2) and #471 (possible recframe race, p3). develop pushed as da9639a2 (link check PASS). The Mac's battery ran flat 17:46-21:57, four hours lost; load ~150 after waking (another project's build too), so no new worker until it settles
+- 2026-12-22T21:37Z vita 7+8: #421 reported done (gumsend=3, the flight's walked VIF1 chains 0; report 421-1.md), gating; filed #472 #473. #453 reported: di3scene's wrong polygons are Vita3K's 64 MiB vertex ring (natvbjoin; upstream fix ab107e3a), docs-only branch gating, issue stays open (blocked) for a console picture; #411 no longer waits on it. Dispatched #450 (premise check against #453 first)
