@@ -762,6 +762,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "taken": "stays off (natmapc5=1): natmapc5=2 lost po7 map geometry in Vita3K (C4 in-flush walk unreadies the grid, #452); owner's 'on if better' not met yet, re-judge after #452",
       "switch": "natmapc5=2 opt-in",
       "date": "2026-12-17"
+    },
+    {
+      "at": "2026-12-22T14:11Z",
+      "what": "\"vita is not available for a while continue without it\": no hardware runs, installs or log pulls until the owner says the Vita is back; hardware A/Bs queue in perf_candidates, work goes on in Vita3K and the host"
     }
   ],
   "attempts": {
@@ -1292,3 +1296,4 @@ continue.
 - 2026-12-17T16:32Z vita 7+8: batch 110 (#445 #449 #457 #435) testing
 - 2026-12-18T09:28Z vita 7+8: batch 110 judged pass (#457 verified on tt; tex.uploads +4-11 % small). Merged a76459bc, closed #445 #449 #457 #435, baseline = batch-110. Loop stopped on the owner's request
 - 2026-12-22T13:54Z vita 7+8: owner: "continue autopilot too". Loop resumed. Merged origin/main (0.4.5, PRs #467 #468) into develop as 32a75871, no conflicts; new baseline base-32a75871 building. Dispatched #421 #447 #448 #451 #453. #411 now waits on #453. #326 #380 (assigned to ggdrn) left out of pick; #469 is with the owner's audio session (fix/469-dialogue-audio)
+- 2026-12-22T14:11Z vita 7+8: owner: "vita is not available for a while continue without it". Hardware A/Bs queue; merged develop make test PASS, Linux link check running
