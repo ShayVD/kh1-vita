@@ -26,22 +26,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a31158e9c6e0e65f0"
     },
     {
-      "issue": 450,
-      "branch": "fix/450-recq-1-a-recording-reads-its-inputs-by",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-450",
-      "started_at": "2026-12-22T21:37Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/pipes.c",
-        "host/null/gsqueue.c",
-        "host/port/natobj.c",
-        "host/port/natmap.c",
-        "tests/host/natmap_test.c"
-      ],
-      "agent": "a54b09c016160cacf",
-      "reported": true
-    },
-    {
       "issue": 474,
       "branch": "fix/474-host-start-up-turn-off-skinned-and-five",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-474",
@@ -793,11 +777,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "6acd14aabb6b8a4eda585d9f473eb16082c228a0",
     "issues": [
       421,
-      453
+      453,
+      450
     ],
     "merges": [
       "d31dca364afcffafdcee02f25d986a28f5e2ac03",
-      "fdfde5d9eeff52b4f0ed76de7f72ea046acd9b50"
+      "fdfde5d9eeff52b4f0ed76de7f72ea046acd9b50",
+      "d9e0d2fab1a5e2b08e6c97f2059b20b31cc9da55"
     ],
     "step": "open"
   },
@@ -1314,3 +1300,4 @@ continue.
 - 2026-12-22T22:16Z vita 7+8: TEST_SLOTS=2 in env.sh (a gate's macOS make test ran 200 s but waited 1,503 s behind #448's Linux run); the #453 and #450 gates restarted with it. Back to 1 if runs time out
 - 2026-12-22T22:48Z vita 7+8: owner said "Open the PR": PR #475 (fix/469-dialogue-audio -> main) is open, mergeable, not merged; merging and any release wait for the owner. kh1fast's 4 cores are full (#448 tests and check run, #474 ARM build), so no new work
 - 2026-12-22T23:19Z vita 7+8: #453 gate PASS, in batch/111 (docs only; must stay open when the batch closes its issues)
+- 2026-12-22T23:24Z vita 7+8: #450 gate PASS, in batch/111 (3 issues: 421 453 450)
