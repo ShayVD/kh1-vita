@@ -11,21 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 421,
-      "branch": "perf/421-gummi-take-func-0015f388-s-and-func",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-421",
-      "started_at": "2026-12-22T13:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/vita/keys/keys_dma.c",
-        "docs/emulation-map.md",
-        "docs/gummi-flight-profile.md"
-      ],
-      "agent": "a43554e76a41a7c9e",
-      "reported": true
-    },
-    {
       "issue": 448,
       "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
@@ -798,7 +783,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 111,
+    "lane": 7,
+    "branch": "batch/111",
+    "base": "6acd14aabb6b8a4eda585d9f473eb16082c228a0",
+    "issues": [
+      421
+    ],
+    "merges": [
+      "d31dca364afcffafdcee02f25d986a28f5e2ac03"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -1306,3 +1303,4 @@ continue.
 - 2026-12-22T21:37Z vita 7+8: #421 reported done (gumsend=3, the flight's walked VIF1 chains 0; report 421-1.md), gating; filed #472 #473. #453 reported: di3scene's wrong polygons are Vita3K's 64 MiB vertex ring (natvbjoin; upstream fix ab107e3a), docs-only branch gating, issue stays open (blocked) for a console picture; #411 no longer waits on it. Dispatched #450 (premise check against #453 first)
 - 2026-12-22T21:46Z vita 7+8: #451 closed not planned (natfar's P2 follows natvb3, P4 uses plain variants; host digests identical with the map variants forced off; report 451-1.md), filed #474 (host skin / five-bone guards, p3). #448 and #450 still on their checks; #421 and #453 gates queue behind #448's Linux tests
 - 2026-12-22T21:47Z vita 7+8: dispatched #474
+- 2026-12-22T21:57Z vita 7+8: #421 gate PASS, merged into batch/111 (opened, 1 issue)
