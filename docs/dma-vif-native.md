@@ -1680,3 +1680,20 @@ frames where `host/null/room.c` restores the door's save image, with the player 
 (`host/vita/pad.c`) does not draw those frames. So P12 belongs to the host's warp, not to a scene the console reaches
 on this route. A picture comparison on the Vita therefore has nothing to compare there. The issue's picture check
 needs a scene, not yet found, that draws P12 during play.
+
+## di3scene 3600 / 5000, wrong polygons in Vita3K (#453, 2026-12-22, work in progress)
+
+Base: develop 32a75871 (0.4.5's renderer A passes included; the pictures at 3600 and 5000 are byte for byte those of
+batch 107, so those passes did not change them). Runs: `runtime/autopilot/runs/issue-453-1/`.
+
+- **The console pictures do not answer it.** The 0.8.305 shots at 3600 and 5000 are clean, but they show another scene:
+  that run had no `mc=ux0:data/kh1/mc-autopilot`, and its log enters world 1 room 3 with area 2, Vita3K's with area 0.
+- **Joined draws are where it shows.** `natvbjoin=0` (a draw a cached run, no kept lists) draws every held frame right
+  in two of two runs (3571-3600, 5000, 6600). With it on, these single switches each still draw wrong polygons in the
+  same run: `natp0near=7` (5000 right, 3600 wrong), `natjc=0` (5000 right, 3581-3600 wrong), `natvbreb=0 gumhome=-8`,
+  `atorder=0`, `natjcown=0`, `natbjoin=0`, `atfree=0`, `natfar=0`.
+- **Not Vita3K's memory mapping.** With `memory-mapping: disabled` 3600 and 5000 are byte for byte the default's.
+- `natjc=2` (check mode) finds 0 differing lists. `natvbcheck=1` reports bad indices, but the draws it names are single
+  cached ones of vertex kinds 20, 27 and 49, so it says nothing yet about the joined ones.
+
+Open: which joined draws, and whether their vertices are wrong or only drawn wrong.
