@@ -9,7 +9,61 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 421,
+      "branch": "perf/421-gummi-take-func-0015f388-s-and-func",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-421",
+      "started_at": "2026-12-22T13:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/dmawalk.c",
+        "host/vita/keys/keys_dma.c",
+        "docs/emulation-map.md",
+        "docs/gummi-flight-profile.md"
+      ],
+      "agent": "a43554e76a41a7c9e"
+    },
+    {
+      "issue": 448,
+      "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
+      "started_at": "2026-12-22T13:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/null/gsmem.h",
+        "host/vita/keys/keys_gs.c",
+        "docs/gs-worker-ops.md"
+      ],
+      "agent": "a31158e9c6e0e65f0"
+    },
+    {
+      "issue": 451,
+      "branch": "fix/451-natfar-turn-it-off-too-when-the-map",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-451",
+      "started_at": "2026-12-22T13:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "agent": "aba3fc53593beee7e"
+    },
+    {
+      "issue": 453,
+      "branch": "fix/453-di3scene-frames-3600-5000-wrong-polygons",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-453",
+      "started_at": "2026-12-22T13:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "docs/dma-vif-native.md"
+      ],
+      "agent": "a0d1d1f9a355bed34"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -695,6 +749,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "taken": "stays off (natmapc5=1): natmapc5=2 lost po7 map geometry in Vita3K (C4 in-flush walk unreadies the grid, #452); owner's 'on if better' not met yet, re-judge after #452",
       "switch": "natmapc5=2 opt-in",
       "date": "2026-12-17"
+    },
+    {
+      "at": "2026-12-22T14:11Z",
+      "what": "\"vita is not available for a while continue without it\": no hardware runs, installs or log pulls until the owner says the Vita is back; hardware A/Bs queue in perf_candidates, work goes on in Vita3K and the host"
     }
   ],
   "attempts": {
@@ -785,8 +843,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-110",
-        "commit": "a76459bc06d50dcf41e0737c1cd988c13865d7cb"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/base-32a75871",
+        "commit": "32a75871ddc6fb12590c0bfd1e0595e12eb265ad"
       },
       "last_good": "a76459bc06d50dcf41e0737c1cd988c13865d7cb"
     }
@@ -1217,3 +1275,7 @@ continue.
 - 2026-12-17T15:39Z vita 7+8: #445 pictures srctex 0/1 identical (tt 4/4, dj 3/3); gate (re-run after worktree-clean of disc root files). Dispatched #457 (p1 skip guard)
 - 2026-12-17T16:32Z vita 7+8: batch 110 (#445 #449 #457 #435) testing
 - 2026-12-18T09:28Z vita 7+8: batch 110 judged pass (#457 verified on tt; tex.uploads +4-11 % small). Merged a76459bc, closed #445 #449 #457 #435, baseline = batch-110. Loop stopped on the owner's request
+- 2026-12-22T13:54Z vita 7+8: owner: "continue autopilot too". Loop resumed. Merged origin/main (0.4.5, PRs #467 #468) into develop as 32a75871, no conflicts; new baseline base-32a75871 building. Dispatched #421 #447 #448 #451 #453. #411 now waits on #453. #326 #380 (assigned to ggdrn) left out of pick; #469 is with the owner's audio session (fix/469-dialogue-audio)
+- 2026-12-22T14:11Z vita 7+8: owner: "vita is not available for a while continue without it". Hardware A/Bs queue; merged develop make test PASS, Linux link check running
+- 2026-12-22T15:22Z vita 7+8: baseline = base-32a75871 (develop with main 0.4.5): 10/10 routes rc=0; against batch-110 every scene same except tt's gsreads / snap.pages (+4..15 %, small; the known bimodal noise plus #466's slot change), worker palette caches full 0. Linux link was broken on main since 0.4.5 (vu1_none.c lacked four callbacks); fixed on develop c4882a94, full link check queued, develop not pushed yet. Five workers running
+- 2026-12-22T21:07Z vita 7+8: #447 closed not planned (consumer-slot draws have no alpha test: 0 of 38,005; report 447-1.md), filed #470 (atfree on other skins, p2) and #471 (possible recframe race, p3). develop pushed as da9639a2 (link check PASS). The Mac's battery ran flat 17:46-21:57, four hours lost; load ~150 after waking (another project's build too), so no new worker until it settles
