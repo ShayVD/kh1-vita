@@ -1289,3 +1289,55 @@ windows. Vita3K's timing is not the console's. The bigger parts are the meshes m
 against the default, the room-5 route, `b3870why=1`) would confirm the split's shares and the key's drop; fixed-frame
 console pictures in the event, `b3870key=1` against `0`, are the check that no effect is lost (kb
 `gpu-path-can-drop-effects-while-counters-trade`).
+
+## The mesh cache, set-associative (#441, 2026-12-23)
+
+#440 counted why b3870gpu makes a mesh: in room 5's storm event about half were "another model", two live effects
+sharing one of the cache's 128 direct-mapped entries.
+
+### The change: `b3870tab=1` (the new default)
+
+- **128 sets of 4 ways** (512 entries). The key is the model's and its vertex list's address, as before. A model is
+  looked for in its set. When it is not there, its mesh goes into an empty way, else over the least recently used one.
+- **The lookup's cost.** A set's four keys are one 32-byte cache line, apart from the meshes (316 bytes each), so a
+  lookup compares at most 4 keys in one line whichever way it hits. The set's turns and frames are the line after it.
+- **`b3870tabage=120`: old meshes dropped.** With more entries, a mesh no longer drawn would keep its room in natobj's
+  reserve until its way was wanted. So a mesh no call asked for in 120 frames is dropped: 16 entries are looked at a
+  picture with b3870 calls, a round in 32. `b3870tabage=0` never drops one.
+- **`b3870tab=0`**: the 128 direct-mapped entries before this, with the old index and no age.
+- The host's stand-in (`KH1_HOST_B3870GPU=1`) uses the same table: `KH1_HOST_B3870TAB`, `KH1_HOST_B3870TABAGE`.
+- The b3870why line's part, always on: `b3870tab=T/AGE: lookups, ways a lookup, meshes held (KiB), dropped by age`.
+
+### Why a dropped mesh is not freed too early
+
+The table never frees bytes. A replaced mesh and one dropped by age both go through `kh1_natobj_fx_free`, as with
+`b3870room=1` before. That marks the room dead with the sequence number of its last draw (`kh1_natobj_fx_drawn`, after
+each hand-over). `no_fr_sweep` gives the bytes back only once `kh1_natvb_done` has reached that number, which is
+published when the GPU has read the last record naming it. A draw still in a recording has not been read, so its number
+is not reached and its room stays. The mesh `gpu_begin` returns is used only by that call's commands, before the next
+lookup, so no lookup can replace it while it is in use. With `b3870room=0` the meshes are natobj's set, retired as a
+whole as before, and the table frees nothing.
+
+### Room 5's storm event on Vita3K
+
+#440's route and frames (9,234-10,500, 10 windows), one VPK, one session; runs `runtime/autopilot/runs/issue-441-1/n0`,
+`n1`, `na`. Vita3K's times are not the console's.
+
+| | `b3870tab=0` | `b3870tab=1` (default) | `b3870tab=1 b3870tabage=0` |
+| --- | --- | --- | --- |
+| calls | 45,753 | 46,658 | 46,434 |
+| meshes made | **10,118** (22.1 %) | **7,032** (15.1 %) | 6,993 (15.1 %) |
+| - another model | **4,842** | **1** | 7 |
+| - new words | 5,226 | 6,849 | 6,848 |
+| - empty entry | 50 | 182 | 138 |
+| ways compared a lookup | 1 | 1.29 | 1.79 |
+| meshes held, most at a window's end | 98 (2,230 KiB) | 75 (1,760 KiB) | 193 (4,235 KiB) |
+| reserve peak, the whole run | 6,388 KiB | **5,416 KiB** | 8,063 KiB |
+| key and lookup, a call | 2.6 us | 2.8 us | 2.6 us |
+| making meshes, a call | 12.8 us | 10.7 us | 11.2 us |
+
+- The slot fights are gone, but the meshes made fall by 3,086, not by all 4,841. The rest moved to "new words" (+1,623)
+  and "empty entry" (+132): models whose words had also changed by the time they came back, so they needed a new mesh
+  whichever table held them.
+- Without the age, the larger table takes the reserve to 8,063 of its 8,192 KiB. With it the peak is below the old
+  table's.
