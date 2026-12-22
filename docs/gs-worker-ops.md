@@ -1391,3 +1391,63 @@ and the loose texture reads it from the copy. With `ldsrc=1` it is bound to its 
 `ldsrc` stays 0 by default (0.0.984's measurement, before `pendsrc` / `gsreadsrc` / `srcany`). An A/B in 3:7 and 3:24
 with `ldsrc=1` tells whether it is worth turning on now: the `snapsrc=1 ldsrc=1` line's large uploads bound, and
 `gsprov=1: loose textures` losing the `func_0010c4b0` lines.
+
+## The effects' uploads taken back (`srcback=1`, #448)
+
+### Why the small loads bound again
+
+`ldprof=1` (config; host `KH1_HOST_LDPROF`; profiling, off by default) times each part of `w_load_gen` and
+`w_big_drop` and counts why a small load is no repeat of its binding. The route is the Darkside fight won on Vita3K
+(`tests/host/pads/di8_darkside_win_vita.txt`, `goto=1,8,20`, docs/destiny-islands-profile.md "Room 8"). With
+`srcback=0`:
+
+| | frames 3,424-4,500 (9 windows) | the fight's end, 4,500-5,300 (6 windows) |
+| --- | --- | --- |
+| small loads | 31,456 | 28,980 |
+| no repeat: another source reached the rectangle since | 14,536 | 11,865 |
+| no repeat: no binding of the source known (new bytes) | 434 | 3,094 |
+| no repeat: stored over / stored from the source / sample moved | 3 / 2 / 0 | 23 / 33 / 0 |
+
+So nearly every new binding was the slot's order: A, B, A, each with the bytes it had before.
+
+### The change
+
+`gsmem.c` keeps each binding in a chain by its source's 4 KiB page. An upload that is no repeat looks there for the
+earlier binding of the same source, generation and rectangle, and takes it back (`sb_back`):
+
+- The rectangle's blocks become that binding's again. Their versions, stamps, hashes and marks move exactly as a new
+  binding moves them, so the texture cache, the signatures and the frame copy see what they saw before.
+- What it saves is the source's sample (a word in 64, read cold), the hash memo's lookup, a new slot in the ring and
+  the blocks' addresses (the binding's own list). The walk over the blocks stays.
+- A kept copy (`ldsrc` / `smlsrc`: a tag that is not 0) is never written while a binding names it, so it is not sampled
+  again, for a plain repeat either. Any other source (the native payloads' textures) is sampled as before.
+- `kh1_gsmem_src_forget` (`w_big_drop`) finds a given-up copy's bindings by the chains. It walked all 2,048.
+- A new binding takes a slot no block waits in and no upload named since the last frame copy but one, when one is
+  within 64 places, so the bindings that are taken back every frame are not pushed out of the ring.
+
+The path is every bound upload's, so the native payloads' textures (A, B, A through natfar's slots) are taken back too.
+
+`srcback=0` is the path before. `srcback=2` is the check mode: a kept copy's whole hash is compared at each repeat and
+each time its binding is taken back, the binding's block list with the upload's addresses, and the chains with the full
+walk. The watchdog's `srcback=` line has the bindings made, repeated and taken back, and the check's counts.
+
+### Measured (Vita3K, one VPK, one run a side)
+
+| | `srcback=0` | `srcback=1` |
+| --- | --- | --- |
+| uploads bound anew, 3,424-4,500 | 24,935 | 52 (24,555 taken back) |
+| uploads bound anew, 4,500-5,300 | 22,160 | 2,808 (18,973 taken back; the new bytes are 2,784) |
+| `w_load_gen`, 3,424-4,500 | 166 ms, 7.2 % of the worker's ops | 130 ms, 6.5 % |
+| `w_load_gen`, 4,500-5,300 | 231 ms, 9.4 % | 186 ms, 9.1 % |
+| `w_big_drop`, 4,500-5,300 | 60 ms (2,784 calls) | 1 ms |
+
+By part, with `ldprof=1` (3,424-4,500): binding 66.8 ms -> 35.9, samples 23.5 ms -> 0.2 (they are inside the other
+parts), repeat tests 55.6 -> 40.8, the registers and address table 76.5 -> 72.5. Vita3K's times are not the Vita's. The
+samples and the 2,048-entry walk are cache misses, which cost more there (`w_big_drop` was 321 us a call on the
+console, 21 us here), but only a console pair can say how much: the room 8 fight with and without `srcback=0`.
+
+What is left of `w_load_gen` is mostly the registers and address table (`kh1_gsmem_trxdir`: 2.3 us a load, 4.0 at the
+fight's end) and the walk over the blocks.
+
+The check run (`srcback=2 smlsrc=2 srchash=2`) found 0 differences. The Vita3K window pictures at frames 3,500, 3,900,
+4,300, 4,700, 4,900, 5,100 and 5,250 are byte for byte the same with `srcback` 0 and 1.
