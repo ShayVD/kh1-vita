@@ -32,3 +32,7 @@
 {"date": "2026-12-17", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#436"}
 {"date": "2026-12-17", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#440"}
 {"date": "2026-12-22", "id": "ps2-platform-calls-through-plat-wrappers", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#447"}
+{"date": "2026-12-22", "id": "missing-build-input-must-fail", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#451"}
+{"date": "2026-12-22", "id": "stale-env-sh-after-kit-update", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#451"}
+{"date": "2026-12-22", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#421"}
+{"date": "2026-12-22", "id": "user-disc-read-in-place-refuse-early", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#421"}
