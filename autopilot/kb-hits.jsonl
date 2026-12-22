@@ -39,3 +39,5 @@
 {"date": "2026-12-22", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#450"}
 {"date": "2026-12-22", "id": "iop-sound-replay-records-every-polled-answer", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#450"}
 {"date": "2026-12-22", "id": "user-disc-read-in-place-refuse-early", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#450"}
+{"date": "2026-12-22", "id": "vita-pad-mapping-unconfirmable-without-pad-log", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#453"}
+{"date": "2026-12-22", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#453"}
