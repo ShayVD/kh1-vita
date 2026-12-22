@@ -26,32 +26,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a31158e9c6e0e65f0"
     },
     {
-      "issue": 453,
-      "branch": "fix/453-di3scene-frames-3600-5000-wrong-polygons",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-453",
-      "started_at": "2026-12-22T13:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natmap.c",
-        "docs/dma-vif-native.md"
-      ],
-      "agent": "a0d1d1f9a355bed34",
-      "reported": true
-    },
-    {
-      "issue": 450,
-      "branch": "fix/450-recq-1-a-recording-reads-its-inputs-by",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-450",
-      "started_at": "2026-12-22T21:37Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/pipes.c",
-        "host/null/gsqueue.c",
-        "host/port/natobj.c"
-      ],
-      "agent": "a54b09c016160cacf"
-    },
-    {
       "issue": 474,
       "branch": "fix/474-host-start-up-turn-off-skinned-and-five",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-474",
@@ -61,6 +35,33 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c"
       ],
       "agent": "a75b7e1d019bd84ac"
+    },
+    {
+      "issue": 441,
+      "branch": "perf/441-b3870-s-mesh-cache-no-slot-fights-di",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-441",
+      "started_at": "2026-12-22T21:57Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/b3870mesh.c",
+        "host/vita/keys/keys_vu.c",
+        "docs/native-b3870.md"
+      ],
+      "agent": "a3315cd630c285d21"
+    },
+    {
+      "issue": 454,
+      "branch": "perf/454-blits-flush-only-their-own-targets",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-454",
+      "started_at": "2026-12-22T23:25Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/vitagl.c",
+        "host/vita/main.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/destiny-islands-profile.md"
+      ],
+      "agent": "a9f5423a185664aa8"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -789,10 +790,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/111",
     "base": "6acd14aabb6b8a4eda585d9f473eb16082c228a0",
     "issues": [
-      421
+      421,
+      453,
+      450
     ],
     "merges": [
-      "d31dca364afcffafdcee02f25d986a28f5e2ac03"
+      "d31dca364afcffafdcee02f25d986a28f5e2ac03",
+      "fdfde5d9eeff52b4f0ed76de7f72ea046acd9b50",
+      "d9e0d2fab1a5e2b08e6c97f2059b20b31cc9da55"
     ],
     "step": "open"
   },
@@ -1304,3 +1309,10 @@ continue.
 - 2026-12-22T21:46Z vita 7+8: #451 closed not planned (natfar's P2 follows natvb3, P4 uses plain variants; host digests identical with the map variants forced off; report 451-1.md), filed #474 (host skin / five-bone guards, p3). #448 and #450 still on their checks; #421 and #453 gates queue behind #448's Linux tests
 - 2026-12-22T21:47Z vita 7+8: dispatched #474
 - 2026-12-22T21:57Z vita 7+8: #421 gate PASS, merged into batch/111 (opened, 1 issue)
+- 2026-12-22T21:58Z vita 7+8: dispatched #441 (phase-8 lane). 5 worker entries: #441 #448 #450 #453 (gating) #474
+- 2026-12-22T22:13Z vita 7+8: #450 reported: the broken shot is Vita3K's vertex ring (#453), recq=1 and 0 byte-identical with natvbjoin=0; one real gap found by reading (natmap.c sh_last_seq zeroed by a refused draw), Files widened, patch applied by the coordinator as 64d8f9fd (behind_test fails before, passes after), gating. #425 narrowed to the host's renderer B bodies. The patch still needs its batch build and the Linux link check
+- 2026-12-22T22:16Z vita 7+8: TEST_SLOTS=2 in env.sh (a gate's macOS make test ran 200 s but waited 1,503 s behind #448's Linux run); the #453 and #450 gates restarted with it. Back to 1 if runs time out
+- 2026-12-22T22:48Z vita 7+8: owner said "Open the PR": PR #475 (fix/469-dialogue-audio -> main) is open, mergeable, not merged; merging and any release wait for the owner. kh1fast's 4 cores are full (#448 tests and check run, #474 ARM build), so no new work
+- 2026-12-22T23:19Z vita 7+8: #453 gate PASS, in batch/111 (docs only; must stay open when the batch closes its issues)
+- 2026-12-22T23:24Z vita 7+8: #450 gate PASS, in batch/111 (3 issues: 421 453 450)
+- 2026-12-22T23:25Z vita 7+8: dispatched #454 (phase-8 lane)
