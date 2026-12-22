@@ -286,7 +286,9 @@
       "*.iso"
     ],
     "copy": [
-      "build/work/data"
+      "build/work/data",
+      "build/work/gen",
+      "build/deps/vitagl.json"
     ]
   }
 }
