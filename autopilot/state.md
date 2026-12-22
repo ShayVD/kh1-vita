@@ -48,6 +48,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-b3870.md"
       ],
       "agent": "a3315cd630c285d21"
+    },
+    {
+      "issue": 454,
+      "branch": "perf/454-blits-flush-only-their-own-targets",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-454",
+      "started_at": "2026-12-22T23:25Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/vitagl.c",
+        "host/vita/main.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/destiny-islands-profile.md"
+      ],
+      "agent": "a9f5423a185664aa8"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1301,3 +1315,4 @@ continue.
 - 2026-12-22T22:48Z vita 7+8: owner said "Open the PR": PR #475 (fix/469-dialogue-audio -> main) is open, mergeable, not merged; merging and any release wait for the owner. kh1fast's 4 cores are full (#448 tests and check run, #474 ARM build), so no new work
 - 2026-12-22T23:19Z vita 7+8: #453 gate PASS, in batch/111 (docs only; must stay open when the batch closes its issues)
 - 2026-12-22T23:24Z vita 7+8: #450 gate PASS, in batch/111 (3 issues: 421 453 450)
+- 2026-12-22T23:25Z vita 7+8: dispatched #454 (phase-8 lane)
