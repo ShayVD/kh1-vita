@@ -61,6 +61,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c"
       ],
       "agent": "a75b7e1d019bd84ac"
+    },
+    {
+      "issue": 441,
+      "branch": "perf/441-b3870-s-mesh-cache-no-slot-fights-di",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-441",
+      "started_at": "2026-12-22T21:57Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/b3870mesh.c",
+        "host/vita/keys/keys_vu.c",
+        "docs/native-b3870.md"
+      ],
+      "agent": "a3315cd630c285d21"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1304,3 +1317,4 @@ continue.
 - 2026-12-22T21:46Z vita 7+8: #451 closed not planned (natfar's P2 follows natvb3, P4 uses plain variants; host digests identical with the map variants forced off; report 451-1.md), filed #474 (host skin / five-bone guards, p3). #448 and #450 still on their checks; #421 and #453 gates queue behind #448's Linux tests
 - 2026-12-22T21:47Z vita 7+8: dispatched #474
 - 2026-12-22T21:57Z vita 7+8: #421 gate PASS, merged into batch/111 (opened, 1 issue)
+- 2026-12-22T21:58Z vita 7+8: dispatched #441 (phase-8 lane). 5 worker entries: #441 #448 #450 #453 (gating) #474
