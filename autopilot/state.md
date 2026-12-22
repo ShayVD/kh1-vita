@@ -41,18 +41,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a31158e9c6e0e65f0"
     },
     {
-      "issue": 451,
-      "branch": "fix/451-natfar-turn-it-off-too-when-the-map",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-451",
-      "started_at": "2026-12-22T13:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/main.c",
-        "host/null/main.c"
-      ],
-      "agent": "aba3fc53593beee7e"
-    },
-    {
       "issue": 453,
       "branch": "fix/453-di3scene-frames-3600-5000-wrong-polygons",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-453",
@@ -1305,3 +1293,4 @@ continue.
 - 2026-12-22T15:22Z vita 7+8: baseline = base-32a75871 (develop with main 0.4.5): 10/10 routes rc=0; against batch-110 every scene same except tt's gsreads / snap.pages (+4..15 %, small; the known bimodal noise plus #466's slot change), worker palette caches full 0. Linux link was broken on main since 0.4.5 (vu1_none.c lacked four callbacks); fixed on develop c4882a94, full link check queued, develop not pushed yet. Five workers running
 - 2026-12-22T21:07Z vita 7+8: #447 closed not planned (consumer-slot draws have no alpha test: 0 of 38,005; report 447-1.md), filed #470 (atfree on other skins, p2) and #471 (possible recframe race, p3). develop pushed as da9639a2 (link check PASS). The Mac's battery ran flat 17:46-21:57, four hours lost; load ~150 after waking (another project's build too), so no new worker until it settles
 - 2026-12-22T21:37Z vita 7+8: #421 reported done (gumsend=3, the flight's walked VIF1 chains 0; report 421-1.md), gating; filed #472 #473. #453 reported: di3scene's wrong polygons are Vita3K's 64 MiB vertex ring (natvbjoin; upstream fix ab107e3a), docs-only branch gating, issue stays open (blocked) for a console picture; #411 no longer waits on it. Dispatched #450 (premise check against #453 first)
+- 2026-12-22T21:46Z vita 7+8: #451 closed not planned (natfar's P2 follows natvb3, P4 uses plain variants; host digests identical with the map variants forced off; report 451-1.md), filed #474 (host skin / five-bone guards, p3). #448 and #450 still on their checks; #421 and #453 gates queue behind #448's Linux tests
