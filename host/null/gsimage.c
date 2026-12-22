@@ -134,13 +134,52 @@ static u32 sml_hash(const u8 *p, u32 n) {
     return h;
 }
 
+/* #448 (docs/gs-worker-ops.md "The effects' uploads taken back"; config ldprof=, host KH1_HOST_LDPROF; profiling, 0 the
+ * default): 1 w_load_gen's and w_big_drop's time by part (gsmem.c kh1_gsmem_ldp_us) and the reasons a load is bound
+ * again (kh1_gsmem_ldp_why): two clock reads a part, every load */
+int kh1_gs_ldprof;
+static void ldp_add(u32 k, u32 t0) {
+    kh1_gsmem_ldp_us[k] += kh1_vu1_clock() - t0;
+    kh1_gsmem_ldp_n[k]++;
+}
+#if defined(KH1_HOST) && !defined(__vita__)
+char *getenv(const char *);
+int atoi(const char *);
+int atexit(void (*)(void));
+int printf(const char *, ...);
+static void ldp_report(void) {
+    const u32 *u = kh1_gsmem_ldp_us, *n = kh1_gsmem_ldp_n, *w = kh1_gsmem_ldp_why;
+    printf("kh1-host: srcback=%d: %u uploads bound anew, %u the same binding again, %u taken back (%u blocks); check: %u "
+           "compared, %u differ\n", kh1_gsmem_srcback, kh1_gsmem_src_binds, kh1_gsmem_src_repeats, kh1_gsmem_src_back[0],
+           kh1_gsmem_src_back[1], kh1_gsmem_src_back[2], kh1_gsmem_src_back[3]);
+    if (kh1_gs_ldprof)
+        printf("kh1-host: ldprof=1: w_load_gen %u us (%u): registers %u, repeat tests %u, samples %u (%u), bound anew %u (%u), "
+               "taken back %u (%u), not bound %u (%u); w_big_drop %u (%u); no repeat: %u no binding known, %u bound over, "
+               "%u stored over, %u stored from the source, %u sample moved, %u other\n", u[7], n[7], u[0], u[1], u[2], n[2],
+               u[3], n[3], u[4], n[4], u[5], n[5], u[6], n[6], w[0], w[1], w[2], w[3], w[4], w[5]);
+}
+static void ldp_env(void) { /* (the switches' host settings, read at the first upload) */
+    static int done;
+    const char *e;
+    if (done) return;
+    done = 1;
+    if ((e = getenv("KH1_HOST_SRCBACK"))) kh1_gsmem_srcback = atoi(e);
+    if ((e = getenv("KH1_HOST_LDPROF"))) kh1_gs_ldprof = atoi(e);
+    if (getenv("KH1_HOST_SRCBACK") || kh1_gs_ldprof) atexit(ldp_report);
+}
+#else
+#define ldp_env() ((void)0)
+#endif
+
 /* the upload itself: BITBLTBUF's upper word bb, TRXPOS and TRXREG, then the bytes; 1 when the bytes were
  * the same as the last time and nothing was stored.  tag: nonzero when s is a kept copy that is never overwritten
  * (bound to it with texsrc, the tag its generation) */
 static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, const u8 *s, u32 bytes, u32 tag) {
     u32 done = 0, buf[64];
     int note = 0;
+    u32 t0 = kh1_gsmem_ldp_on ? kh1_vu1_clock() : 0;
     kh1_gsmem_trxdir(0, 0, bb, pos_lo, pos_hi, reg_lo, reg_hi);
+    if (kh1_gsmem_ldp_on) ldp_add(0, t0);
     if (tag && kh1_gsmem_texsrc == 1) {
         int r;
         kh1_gsmem_src_tag = tag;
@@ -152,12 +191,14 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
         }
     }
     if (tag && kh1_gsmem_texsrc == 2) note = kh1_gsmem_src_note(s, bytes);
+    if (kh1_gsmem_ldp_on) t0 = kh1_vu1_clock();
     if (kh1_gsmem_image_same(s, bytes)) { /* session 137: the title menus' every-frame uploads */
         if (note) {
             kh1_gsmem_src_tag = tag;
             kh1_gsmem_src_after(s, bytes);
             kh1_gsmem_src_tag = 0;
         }
+        if (kh1_gsmem_ldp_on) ldp_add(5, t0);
         return 1;
     }
     kh1_gs_ld_stores++;
@@ -187,6 +228,7 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
         kh1_gsmem_src_after(s, bytes);
         kh1_gsmem_src_tag = 0;
     }
+    if (kh1_gsmem_ldp_on) ldp_add(5, t0);
     return 0;
 }
 
@@ -481,8 +523,12 @@ static void w_load_big(const u32 *a, const u32 *d, u32 nqw) {
 /* stage 7 (ldgen): a small load from its kept copy by its generation; w_load_big's work, its own name in the worker's
  * op times */
 static void w_load_gen(const u32 *a, const u32 *d, u32 nqw) {
-    u32 n0 = kh1_gs_ld_src;
+    u32 n0 = kh1_gs_ld_src, t0;
+    kh1_gsmem_ldp_on = kh1_gs_ldprof && kh1_vu1_clock; /* (#448: its parts timed) */
+    t0 = kh1_gsmem_ldp_on ? kh1_vu1_clock() : 0;
     w_load_big(a, d, nqw);
+    if (kh1_gsmem_ldp_on) ldp_add(7, t0);
+    kh1_gsmem_ldp_on = 0;
     if (kh1_gs_ld_src != n0) { /* (smlsrc: bound to its own copy; ld_src stays the large loads') */
         kh1_gs_ld_src = n0;
         kh1_gs_sml_n[0]++;
@@ -498,8 +544,10 @@ static void w_big_drop(const u32 *a, const u32 *d, u32 nqw) {
     unsigned long long p = (unsigned long long)a[1] << 32 | a[0];
     (void)d;
     (void)nqw;
-    if (kh1_pipes_st_drop && kh1_pipes_st_drop((const void *)(unsigned long)p, a[2])) return;
-    kh1_gsmem_src_forget((const void *)(unsigned long)p, a[2], 1);
+    u32 t0 = kh1_gs_ldprof && kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    if (!kh1_pipes_st_drop || !kh1_pipes_st_drop((const void *)(unsigned long)p, a[2]))
+        kh1_gsmem_src_forget((const void *)(unsigned long)p, a[2], 1);
+    if (kh1_gs_ldprof && kh1_vu1_clock) ldp_add(6, t0); /* (#448) */
 }
 
 /* 1 when the upload went to the worker that way (0: the caller uploads it here).
@@ -694,6 +742,7 @@ int PlatGsExecLoadImage(void *lp, void *src) {
     const u32 *q = (const u32 *)lp;
     u32 bb = q[5], w = q[12] & 0xFFF, h = q[13] & 0xFFF, n = psm_size(bb >> 24 & 63), a[9];
     if (kh1_host_trace < 2) return 0;
+    ldp_env();
     /* session 141: the bytes copied for the GS side's worker (gsqueue.h), in order with the sends */
     a[0] = bb;
     a[1] = q[8];

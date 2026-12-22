@@ -121,6 +121,13 @@ void kh1_gsmem_lz_off(void);
 extern int kh1_gsmem_texsrc;
 extern u32 kh1_gsmem_src_binds, kh1_gsmem_src_repeats, kh1_gsmem_src_blocks, kh1_gsmem_src_stored, kh1_gsmem_src_moved;
 extern u32 kh1_gsmem_src_reused, kh1_gsmem_src_reads;
+/* #448 (config srcback=, host KH1_HOST_SRCBACK; 1 the default): an upload whose rectangle another source reached since takes
+ * its own earlier binding back; 2 check mode; 0 bound anew.  Counts: taken back, their blocks, checked, differed */
+extern int kh1_gsmem_srcback;
+extern u32 kh1_gsmem_src_back[4];
+/* (config ldprof=1, profiling) the small loads' parts, while kh1_gsmem_ldp_on (gsmem.c names them) */
+extern int kh1_gsmem_ldp_on;
+extern u32 kh1_gsmem_ldp_us[8], kh1_gsmem_ldp_n[8], kh1_gsmem_ldp_why[6];
 void kh1_gsmem_src_reset(void);
 int kh1_gsmem_image_src(const void *src, u32 bytes);
 int kh1_gsmem_src_note(const void *src, u32 bytes);

@@ -404,6 +404,12 @@
  *                             only when it is the newest binding at its base (as before); 1, the default: or its own
  *                             rectangle's newest binding (ldsrc's small loads fill several rectangles of one base in
  *                             turn: Traverse Town's event texture read back whole from the frame copy every few frames)
+ *       srcback=0             #448 (docs/gs-worker-ops.md "The effects' uploads taken back"): an upload whose rectangle
+ *                             another source reached since is bound anew, its source sampled, and a given-up copy's
+ *                             bindings found by a walk of all, as before; 1, the default: it takes its source's
+ *                             earlier binding back; 2: check mode (the `srcback=` line)
+ *       ldprof=1              #448: profiling, 0 the default: w_load_gen's and w_big_drop's time by part, and why a
+ *                             small load is no repeat (the `ldprof=` line; every load timed)
  *       freeclean=0           #327: a kept copy given up (ldsrc) marks page 0 dirty so a take comes to free it (as
  *                             before; the take moves page 0's version, so textures over page 0 are read again from the
  *                             frame copy); 1, the default: the take comes by the buffers waiting (snap_same), page 0
@@ -652,6 +658,8 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "ldsrclarge") == 0) { extern int kh1_gs_ldsrc_large; kh1_gs_ldsrc_large = atoi(v); } /* #327 (gsimage.c) */
     else if (strcmp(line, "freeclean") == 0) { extern int kh1_gsmem_freeclean; kh1_gsmem_freeclean = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "srcrect") == 0) { extern int kh1_gsmem_srcrect; kh1_gsmem_srcrect = atoi(v); } /* #327 (gsmem.c) */
+    else if (strcmp(line, "srcback") == 0) kh1_gsmem_srcback = atoi(v); /* #448 (gsmem.c) */
+    else if (strcmp(line, "ldprof") == 0) { extern int kh1_gs_ldprof; kh1_gs_ldprof = atoi(v); } /* #448 (gsimage.c) */
     else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
     else if (strcmp(line, "ldgen") == 0) { extern int kh1_gs_ldgen; kh1_gs_ldgen = atoi(v); } /* stage 7 (gsimage.c) */
@@ -693,6 +701,33 @@ void kh1_keys_gs_log_window(int part) {
             vlog("kh1-vita: srcrect=%d: %u uploads found their rectangle's binding again (not the base's newest), nothing "
                  "bound\n", kh1_gsmem_srcrect, kh1_gsmem_srcrect_repeats - r0);
             r0 = kh1_gsmem_srcrect_repeats;
+        }
+        { /* #448 (gsmem.c srcback, gsimage.c ldprof) */
+            extern int kh1_gs_ldprof;
+            static u32 s0[6], u0[8], n0[8], w0[6];
+            u32 u[8], n[8], w[6], j;
+            vlog("kh1-vita: srcback=%d: %u uploads bound anew, %u the same binding again, %u taken back (%u blocks); check: "
+                 "%u compared, %u differ\n", kh1_gsmem_srcback, kh1_gsmem_src_binds - s0[4], kh1_gsmem_src_repeats - s0[5],
+                 kh1_gsmem_src_back[0] - s0[0], kh1_gsmem_src_back[1] - s0[1], kh1_gsmem_src_back[2] - s0[2],
+                 kh1_gsmem_src_back[3] - s0[3]);
+            memcpy(s0, kh1_gsmem_src_back, sizeof kh1_gsmem_src_back);
+            s0[4] = kh1_gsmem_src_binds;
+            s0[5] = kh1_gsmem_src_repeats;
+            if (kh1_gs_ldprof) {
+                for (j = 0; j < 8; j++) {
+                    u[j] = kh1_gsmem_ldp_us[j] - u0[j];
+                    n[j] = kh1_gsmem_ldp_n[j] - n0[j];
+                    if (j < 6) w[j] = kh1_gsmem_ldp_why[j] - w0[j];
+                }
+                vlog("kh1-vita: ldprof=1: w_load_gen %u us (%u): registers %u, repeat tests %u, samples %u (%u), bound anew "
+                     "%u (%u), taken back %u (%u), not bound %u (%u); w_big_drop %u (%u); no repeat: %u no binding known, "
+                     "%u bound over, %u stored over, %u stored from the source, %u sample moved, %u other\n", u[7], n[7],
+                     u[0], u[1], u[2], n[2], u[3], n[3], u[4], n[4], u[5], n[5], u[6], n[6], w[0], w[1], w[2], w[3], w[4],
+                     w[5]);
+                memcpy(u0, kh1_gsmem_ldp_us, sizeof u0);
+                memcpy(n0, kh1_gsmem_ldp_n, sizeof n0);
+                memcpy(w0, kh1_gsmem_ldp_why, sizeof w0);
+            }
         }
         { /* #327 (gsimage.c ldsrcsmall / ldsrclarge, gsmem.c freeclean) */
             extern int kh1_gs_ldsrc_small, kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
