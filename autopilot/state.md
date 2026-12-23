@@ -1413,3 +1413,4 @@ continue.
 - 2026-12-23T11:18Z vita 7+8: dispatched #480 #484 from local develop; filed #485 (storm's small GPU scenes); 5 workers with #448 #479 #481
 - 2026-12-23T11:43Z vita 7: #481 attempt 1 reported (blits are texture animation, blitmap=1), gate running; tgt_at filed as an issue; #470 no gain on dj's comparable stretch; Vita session 10 of 18 runs done
 - 2026-12-23T11:46Z vita 7: #481 gate PASS; batch/114 open (481)
+- 2026-12-23T11:46Z vita 7: #442 closed as not planned: barrier + sync 24-25 ms of a ~2 s window on the console, storm GPU-bound
