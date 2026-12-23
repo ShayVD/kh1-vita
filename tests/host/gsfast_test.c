@@ -991,6 +991,15 @@ static void srcwait_test(void) {
         CHECK("srcwait: the copy's bytes", !memcmp(ta, sp_pool[0], sizeof ta));
         kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, ta, 64);
         CHECK("srcwait: GS memory's bytes", !memcmp(ta, sp_pool[0], sizeof ta));
+        /* a worker's read each take stores them again: put back once more only 64 takes after the first time */
+        for (n = 0; n < 80; n++) {
+            kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, ta, 64);
+            kh1_gsmem_src_tag = 100;
+            up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[0], 64 * 64 * 4);
+            kh1_gsmem_src_tag = 0;
+            kh1_gsmem_snap_take();
+        }
+        CHECK("srcwait: not back and forth", kh1_gsmem_src_wait[2] == (on ? 128u : 0u) && !kh1_gsmem_src_wait[3]);
     }
     kh1_gsmem_srcback = was;
     kh1_gsmem_srcwait = 1;

@@ -2065,9 +2065,14 @@ u32 kh1_gsmem_src_back[4];
  * Town: 17.2 blocks a frame of an off-screen target's upload, gpu.gsreads 1.07 -> 19.8).  With srcwait a repeat of a
  * binding also named since the last take but one puts those blocks back to wait in their source (sb_wait): the same
  * bytes, so no version, stamp or hash moves.  A rarer upload is left stored: it would only be stored again for its age.
+ * And a binding's blocks are put back at most once in SB_REWAIT takes: small uploads the worker itself reads
+ * (kh1_gsmem_read_rect stores them) went back and forth in the day-end cutscene, a store and a page for the take each
+ * time (gs.snap.pages +9 %).
  * kh1_gsmem_src_wait: [0] repeats with blocks not waiting, [1] those blocks, [2] blocks put back to wait, [3] (srcback=2)
  * blocks whose source is not GS memory's bytes */
 int kh1_gsmem_srcwait = 1;
+#define SB_REWAIT 64u
+static u32 sb_rw[SB_N]; /* (the take from which binding i's blocks may be put back again) */
 u32 kh1_gsmem_src_wait[4];
 /* (config ldprof=1, profiling, 0 the default: gsimage.c w_load_gen and w_big_drop) while kh1_gsmem_ldp_on, the parts of
  * a small load: us [0] the transfer's registers and addresses, [1] the repeat tests, [2] the source's samples (in 1, 3 and
@@ -2502,6 +2507,7 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
     sbd[i].chk = (u32)chk;
     sbd[i].sampled = 0;
     sbd[i].tag = kh1_gsmem_src_tag;
+    sb_rw[i] = snap_takes;
     sb_link(i);
     if (kh1_gsmem_srcback == 2) sb_fh[i] = sb_whole(src, bytes);
     sb_blocks(i, sb_hashes(i), 0);
@@ -2561,6 +2567,8 @@ static void sb_wait(u32 i) {
     kh1_gsmem_src_wait[0]++;
     kh1_gsmem_src_wait[1] += sbd[i].n - sbd[i].own;
     if (!kh1_gsmem_srcwait || !SNAPSRC_ON || snap_takes - sbd[i].tk >= 2 || sbd[i].sampled == 2) return;
+    if ((int)(snap_takes - sb_rw[i]) < 0) return;
+    sb_rw[i] = snap_takes + SB_REWAIT;
     sb_room(sbd[i].n); /* (may store blocks, this binding's too: before the walk) */
     if (!sbd[i].tag) sbd[i].sampled = 0; /* (sampled again when stored) */
     for (by = 0; by < trx.h; by += bh)
