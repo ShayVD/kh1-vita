@@ -53,3 +53,6 @@
 {"date": "2026-12-23", "id": "ps2-platform-calls-through-plat-wrappers", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#454"}
 {"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "note": "explains why `blitgpu=2` cannot compare on Vita3K; the check now has a control that says so", "outcome": "used", "phase": 8, "port": "kh1", "ref": "#454"}
 {"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "note": "compared window grabs, not pictures read back from the GPU target", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#430"}
+{"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#476"}
+{"date": "2026-12-23", "id": "stale-env-sh-after-kit-update", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#476"}
+{"date": "2026-12-23", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#455"}

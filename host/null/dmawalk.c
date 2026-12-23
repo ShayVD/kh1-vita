@@ -5658,12 +5658,47 @@ static void bo_other(u32 chcr, u32 tadr, KH1DmaWhere where) { /* (any other VIF1
 int kh1_dma_gumsend = 3;
 u32 kh1_dma_gw_n[11];
 #define GW_OPS 64
+/* #473 (docs/gummi-flight-profile.md "#473"; config.txt gumfeed=, host KH1_HOST_GUMFEED): each object of a taken chain
+ * CALLs its program's block again (BASE, OFFSET, STCYCL, an UNPACK of the routine table's 2 qwords, its MPGs), and on
+ * the flight 98 objects in 100 have the program micro memory already holds.  Such a block's MPGs, codes and words, are
+ * left out: micro memory is what they would make it, so whatever reads it later (an interpreted run, a walked chain, a
+ * batch handed back to its program, the world map) reads the same words, and nothing has to be made up.  That is so
+ * when the block is the last one gw_play handed on whole (gp_in), nothing has changed micro memory since (vu1.c
+ * kh1_vu1_micro_gen, moved by every write that changes a word, whoever sends it) and the block's own words are as they
+ * were then (gp_same: once a frame, and after a room change or a disc read, a hash of its tag, its codes and one MPG
+ * word in 64 with each MPG's last, the words natone's own test looks at at each feed).  The block's other calls
+ * are made as before, in their order (they set TOPS and VU memory, which the batches change), and so are the matrices,
+ * the colours and the view: the program's set-up run or a batch reads them.
+ * 1 the default; 0 every block fed whole; 2 the check mode: a block to be left out is made both ways from the same
+ * VIF1 / VU1 state, without its MPGs and whole, the two states compared (VU and micro memory, every register), the
+ * whole one's kept; 4 with 2 its mutant: one micro word changed after the shorter way (every compare should differ).
+ * kh1_dma_gp_n: [0] program blocks, [1] of them with their MPGs left out, [2] MPG words fed, [3] MPG words left out,
+ * [4] the chains' other words fed (the head, the routine table, matrices, colours), [5] the models' words handed on
+ * (held by where they are, not copied, for a batch that hits), [6] check mode: compared, [7] differ, [8] blocks fed
+ * because their own words had changed */
+int kh1_dma_gumfeed = 1;
+u32 kh1_dma_gp_n[9];
+extern u32 kh1_vu1_micro_gen(void) __attribute__((weak)); /* (weak: the host tests link tests/host/vu1_none.c) */
+#define GP_N 8
+#define GP_OPS 12
+typedef struct {
+    u32 a, cl, wl;         /* the block's RET tag (0: none kept); STCYCL after it */
+    u32 h, fr, st;         /* gp_hash, the frame and gp_stamp it was last made at */
+    u32 n, nm;             /* its calls without the MPGs; the MPGs */
+    u32 op[GP_OPS][3], mp[GP_OPS][4]; /* (GwIt op's form); an MPG's code: address, word; its data: address, words */
+} GpRec;
+static GpRec gp_t[GP_N];
+static GpRec *gp_in; /* the block micro memory holds, while kh1_vu1_micro_gen is gp_gen */
+static u32 gp_gen, gp_next;
 typedef struct {
     u32 t;          /* the next top-level tag; 0 after the END */
     u32 n, call;    /* the step's calls; 1 when it was a CALL */
     u32 model, rec; /* the model's chain to replay after them (0 none), its record's uid when the tags are the record's */
     u32 op[GW_OPS][3]; /* 1 a code (| 0x100 its PATH1 mark): its address, its word; 3 a run of data, 5 a DIRECT's */
     VifStream s;    /* (cl, wl and need only) */
+    int whole;      /* #473: every block read whole (gumsend's check mode) */
+    u32 block;      /* #473: the step CALLs the RET block here (0: it does not) */
+    const GpRec *left; /* #473: that block's record, its MPGs left out of op */
 } GwIt;
 static int gw_put(GwIt *g, u32 kind, u32 a, u32 b) {
     if (g->n >= GW_OPS) return 0;
@@ -5729,7 +5764,8 @@ static int gw_tag(GwIt *g, const u32 *t, u32 data) {
 /* the head at g->t: its two REFs */
 static int gw_head(GwIt *g, KH1DmaWhere where) {
     const u32 *t = (const u32 *)(unsigned long)g->t;
-    g->n = g->call = g->model = 0;
+    g->n = g->call = g->model = g->block = 0;
+    g->left = 0;
     if ((t[4] >> 28 & 7) != 3 || !where(t[5], (t[4] & 0xFFFF) * 16) || !gw_tag(g, t, t[1]) || !gw_tag(g, t + 4, t[5]) ||
         g->s.need)
         return 0;
@@ -5758,11 +5794,100 @@ static GcRec *gw_rec(u32 a) {
         }
     return 0;
 }
+/* #473: moved when the game may have loaded something over a block's words (as gf_keep's) */
+static u32 gp_stamp(void) {
+    return (&kh1_room_changes ? kh1_room_changes : 0) + (&kh1_host_cd_reads ? kh1_host_cd_reads : 0);
+}
+static u32 gp_hash(const GpRec *e) {
+    const u32 *t = (const u32 *)(unsigned long)e->a;
+    u32 h = 0x811C9DC5u, i, k;
+    for (i = 0; i < 4; i++) h = (h ^ t[i]) * 0x01000193u;
+    for (k = 0; k < e->n; k++)
+        if ((e->op[k][0] & 0xFF) == 1) h = (h ^ *(const u32 *)(unsigned long)e->op[k][1]) * 0x01000193u;
+    for (k = 0; k < e->nm; k++) {
+        const u32 *w = (const u32 *)(unsigned long)e->mp[k][2], n = e->mp[k][3];
+        h = (h ^ *(const u32 *)(unsigned long)e->mp[k][0]) * 0x01000193u;
+        for (i = 0; i < n; i += 64) h = (h ^ w[i]) * 0x01000193u;
+        h = (h ^ w[n - 1]) * 0x9E3779B1u;
+    }
+    return h;
+}
+static int gp_same(GpRec *e) {
+    u32 fr = (u32)kh1_host_frame(), st = gp_stamp();
+    if (e->fr == fr && e->st == st) return 1;
+    if (gp_hash(e) != e->h) {
+        e->a = 0;
+        kh1_dma_gp_n[8]++;
+        return 0;
+    }
+    e->fr = fr;
+    e->st = st;
+    return 1;
+}
+/* the RET block at a, CALLed with nothing before it in the step: its calls but the MPGs into g when micro memory
+ * holds its program already; 0 when it is to be read (and fed) whole */
+static int gp_have(GwIt *g, u32 a) {
+    GpRec *e = gp_in;
+    if (!e || e->a != a || g->whole || g->n || !kh1_dma_gumfeed || !kh1_vu1_micro_gen || kh1_vu1_micro_gen() != gp_gen ||
+        !gp_same(e))
+        return 0;
+    memcpy(g->op, e->op, e->n * sizeof e->op[0]);
+    g->n = e->n;
+    g->s.cl = e->cl;
+    g->s.wl = e->wl;
+    g->left = e;
+    return 1;
+}
+/* the block g just fed whole, when it is a program's: kept, as the one micro memory holds.  Only a block that starts
+ * its codes with none but BASE, OFFSET and STCYCL before an UNPACK (so its reading does not hang on STCYCL before it),
+ * each MPG's words in one run */
+static void gp_keep(const GwIt *g) {
+    GpRec *e = 0;
+    u32 k, cyc = 0;
+    gp_in = 0;
+    if (!kh1_vu1_micro_gen) return;
+    for (k = 0; k < GP_N; k++)
+        if (gp_t[k].a == g->block) e = &gp_t[k];
+    if (!e) e = &gp_t[gp_next++ % GP_N];
+    e->a = 0;
+    e->n = e->nm = 0;
+    for (k = 0; k < g->n; k++) {
+        const u32 *o = g->op[k];
+        u32 c = o[2] >> 24 & 0x7F;
+        if (o[0] == 1 && c == 0x4A) {
+            if (k + 1 >= g->n || g->op[k + 1][0] != 3 || g->op[k + 1][2] != ((o[2] >> 16 & 0xFF ? o[2] >> 16 & 0xFF : 256) * 2) ||
+                e->nm >= GP_OPS)
+                return;
+            e->mp[e->nm][0] = o[1];
+            e->mp[e->nm][1] = o[2];
+            e->mp[e->nm][2] = g->op[k + 1][1];
+            e->mp[e->nm++][3] = g->op[k + 1][2];
+            k++;
+            continue;
+        }
+        if (o[0] == 1) {
+            if (c == 0x01) cyc = 1;
+            else if (c != 0x02 && c != 0x03 && ((c & 0x60) != 0x60 || !cyc)) return;
+        } else if (o[0] != 3) return;
+        if (e->n >= GP_OPS) return;
+        memcpy(e->op[e->n++], o, 12);
+    }
+    if (!e->nm || !cyc) return;
+    e->cl = g->s.cl;
+    e->wl = g->s.wl;
+    e->a = g->block;
+    e->h = gp_hash(e);
+    e->fr = (u32)kh1_host_frame();
+    e->st = gp_stamp();
+    gp_in = e;
+    gp_gen = kh1_vu1_micro_gen();
+}
 /* the step at g->t, a CALL and its target up to the RET, or the END; 0 for another shape (g->t is left at it) */
 static int gw_unit(GwIt *g, KH1DmaWhere where) {
     const u32 *t = (const u32 *)(unsigned long)g->t, *r;
     u32 a, id, k;
-    g->n = g->call = g->model = g->rec = 0;
+    g->n = g->call = g->model = g->rec = g->block = 0;
+    g->left = 0;
     if (!where(g->t, 16) || (t[0] & 0xFFFF)) return 0;
     id = t[0] >> 28 & 7;
     if ((id != 5 && id != 7) || !gw_tag(g, t, 0) || g->s.need) return 0;
@@ -5773,7 +5898,9 @@ static int gw_unit(GwIt *g, KH1DmaWhere where) {
     a = t[1];
     if (!where(a, 16)) return 0;
     r = (const u32 *)(unsigned long)a;
-    if ((r[0] >> 28 & 7) == 6) { /* (the program, a matrix block) */
+    if ((r[0] >> 28 & 7) == 6 && gp_have(g, a)) g->block = a; /* #473: the program micro memory holds */
+    else if ((r[0] >> 28 & 7) == 6) { /* (the program, a matrix block) */
+        g->block = a;
         if (!where(a + 16, (r[0] & 0xFFFF) * 16) || !gw_tag(g, r, a + 16) || g->s.need) return 0;
     } else { /* (the model's chain) */
         const GcRec *e = gw_rec(a);
@@ -5849,16 +5976,19 @@ static void gw_model(const GwIt *g, VifStream *v, u32 *tte_hi) {
     }
     gw_in = 0;
 }
-static void gw_play(const GwIt *g, VifStream *v, u32 *tte_hi) {
-    u32 k;
+static void gw_ops(const GwIt *g, VifStream *v) {
+    u32 k, mpg = 0;
     for (k = 0; k < g->n; k++) {
         const u32 *o = g->op[k];
         const u32 *w = (const u32 *)(unsigned long)o[1];
         if ((o[0] & 0xFF) == 1) {
             if (o[0] & 0x100) path1_put(1);
             kh1_vif1_code(o[2]);
+            mpg = (o[2] >> 24 & 0x7F) == 0x4A;
         } else {
             vif1_feed(w, o[2]);
+            if (mpg) kh1_dma_gp_n[2] += o[2];
+            else if (o[0] == 3) kh1_dma_gp_n[4] += o[2];
             if (o[0] == 5) {
                 v->direct++;
                 walk_dqw += o[2] / 4;
@@ -5866,9 +5996,72 @@ static void gw_play(const GwIt *g, VifStream *v, u32 *tte_hi) {
             }
         }
     }
+}
+/* #473 gumfeed=2: the block g left the MPGs out of, made that way and whole from the same VIF1 / VU1 state (a NOP after
+ * each: only the current code and its count differ until the next code), the states compared, the whole way's kept */
+static void gp_check(const GwIt *g, VifStream *v) {
+    static GwIt w;
+    const GpRec *e = g->left;
+    const char *d;
+    u32 n2 = kh1_dma_gp_n[2], n4 = kh1_dma_gp_n[4];
+    w = *g;
+    w.n = 0;
+    w.whole = 1;
+    w.s.cl = v->cl;
+    w.s.wl = v->wl;
+    w.s.need = w.s.in_direct = 0;
+    kh1_dma_gp_n[6]++;
+    kh1_vif1_keep(0);
+    gw_ops(g, v);
+    if (kh1_dma_gumfeed & 4) { /* (the mutant: the last MPG's first micro word) */
+        const u32 *m = e->mp[e->nm - 1];
+        u32 x[2];
+        x[0] = ~((const u32 *)(unsigned long)m[2])[0];
+        x[1] = ((const u32 *)(unsigned long)m[2])[1];
+        kh1_vif1_code(0x4A010000u | (m[1] & 0xFFFF));
+        kh1_vif1_data_n(x, 2);
+    }
+    kh1_vif1_code(0);
+    kh1_vif1_keep(1);
+    kh1_vif1_back(0);
+    kh1_dma_gp_n[2] = n2;
+    kh1_dma_gp_n[4] = n4;
+    if (gw_tag(&w, (const u32 *)(unsigned long)e->a, e->a + 16) && !w.s.need) {
+        gw_ops(&w, v);
+        kh1_vif1_code(0);
+        d = w.s.cl != g->s.cl || w.s.wl != g->s.wl ? "STCYCL" : kh1_vif1_differs(1);
+        if (!d && kh1_vu1_micro_gen() != gp_gen) d = "micro memory's stamp";
+    } else d = "the block's shape";
+    if (d && kh1_dma_gp_n[7]++ < 8)
+        printf("kh1-host: gumfeed=%d: the program block at %08x (frame %lu) without its MPGs leaves another state: %s\n",
+               kh1_dma_gumfeed, e->a, kh1_host_frame(), d);
+    gp_gen = kh1_vu1_micro_gen();
+}
+static void gw_play(const GwIt *g, VifStream *v, u32 *tte_hi) {
+    if (g->left) {
+        u32 k;
+        kh1_dma_gp_n[0]++;
+        if (kh1_dma_gumfeed & 2) gp_check(g, v);
+        else {
+            gw_ops(g, v);
+            kh1_dma_gp_n[1]++;
+            for (k = 0; k < g->left->nm; k++) kh1_dma_gp_n[3] += g->left->mp[k][3];
+        }
+    } else {
+        u32 m = kh1_dma_gp_n[2];
+        gw_ops(g, v);
+        if (kh1_dma_gp_n[2] != m) { /* (a program's block: MPGs in it) */
+            kh1_dma_gp_n[0]++;
+            if (g->block && kh1_dma_gumfeed) gp_keep(g);
+        }
+    }
     v->cl = g->s.cl;
     v->wl = g->s.wl;
-    if (g->model) gw_model(g, v, tte_hi);
+    if (g->model) {
+        u32 w0 = kh1_dma_feed_words;
+        gw_model(g, v, tte_hi);
+        kh1_dma_gp_n[5] += kh1_dma_feed_words - w0;
+    }
 }
 /* the chain from tag a on, tag by tag as the walk (a step gw_unit does not know): the KH1_DMA_* bits */
 static int gw_rest(u32 a, VifStream *v, u32 *tte_hi, KH1DmaWhere where) {
@@ -5975,6 +6168,11 @@ static void gw_report(void) {
            "left to the walk; check mode: %u compared (%u calls into VIF1), %u differ, %u not comparable; %u VIF1 sends "
            "counted\n", kh1_dma_gumsend, n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[10], n[8], n[9],
            kh1_dma_ch_sends[1]);
+    n = kh1_dma_gp_n;
+    printf("kh1-host: gumfeed=%d (#473): %u Gummi program blocks, %u with their MPGs left out (micro memory holds them); fed "
+           "for the chains taken: %u KiB of MPGs (%u KiB left out), %u KiB of other data; %u KiB of models handed on; %u "
+           "blocks' words had changed; check mode: %u compared, %u differ\n", kh1_dma_gumfeed, n[0], n[1], n[2] >> 8,
+           n[3] >> 8, n[4] >> 8, n[5] >> 8, n[8], n[6], n[7]);
 }
 #endif
 /* #421 gumsend: the Gummi chain at tadr taken (0), or the walk's (-1: nothing done; or the check mode's walk) */
@@ -5991,6 +6189,7 @@ static int gw_send(u32 chcr, u32 tadr, KH1DmaWhere where) {
         const char *e = getenv("KH1_HOST_GUMSEND");
         init = 1;
         if (e) kh1_dma_gumsend = atoi(e);
+        if ((e = getenv("KH1_HOST_GUMFEED")) != 0) kh1_dma_gumfeed = atoi(e);
         atexit(gw_report);
     }
 #endif
@@ -6003,6 +6202,7 @@ static int gw_send(u32 chcr, u32 tadr, KH1DmaWhere where) {
     first = t[8] >> 28 & 7;
     g.t = tadr;
     g.s.cl = g.s.wl = g.s.need = g.s.in_direct = 0;
+    g.whole = 0;
     if ((first != 5 && first != 7) || !(kh1_dma_gumsend & (first == 7 ? 1 : 2)) || chain_log(tadr, chcr, where) ||
         !gw_head(&g, where)) {
         kh1_dma_gw_n[6]++;
@@ -6010,6 +6210,7 @@ static int gw_send(u32 chcr, u32 tadr, KH1DmaWhere where) {
     }
     if ((kh1_dma_gumsend & 4) && (pick = pick * 1664525u + 1013904223u) >> 31) { /* (check: walked, gw_seen compares) */
         gw_c.g = g;
+        gw_c.g.whole = 1;
         gw_c.e = 0;
         gw_c.k = gw_c.calls = 0;
         gw_c.tadr = tadr;
