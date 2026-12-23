@@ -1419,3 +1419,4 @@ continue.
 - 2026-12-23T11:58Z vita 7: #480 counted, not built; gate PASS, in batch 114. Its by-target count: atfobj=1 drops ~nothing in the 3D target (tt 0, dj 52)
 - 2026-12-23T11:59Z vita 7: dispatched #471; 4 workers: #448 #479 #484 #471
 - 2026-12-23T12:03Z vita 7: #470 a loss on the console, atfobj default 0 in batch 114; #484 attempt 1 reported (tt / tt2 / di3 console numbers since 0.8.304 are another scene), gate running
+- 2026-12-23T12:06Z vita 7: #484 gate PASS, to merge into batch 114 once its make test ends. When 114 lands: replace hw_routes tt / tt2 / di3 by ttnew / tt2new / di3new (entries in reports/484-1.md). Owed on the console: those three once, #457's skip guard on ttnew, #481 blitmap
