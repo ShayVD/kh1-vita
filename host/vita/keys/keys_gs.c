@@ -129,6 +129,10 @@
  *                             compared: texels read again, each run's vertices against natmap's range; the `natra-9:` line);
  *                             natra-10: the GS path's draw commands too, decided when the frame is done from the texels
  *                             bound when each was made and its own vertices (the `natra-10:` line)
+ *       atfsafe=0             #471 (cmdbuf.c "atfsafe"): atfree (and atfobj) read the GS worker's texture and palette
+ *                             entries while they record, as before; 1, the default: what they need of an entry comes
+ *                             with its upload, so an entry the worker refills or frees meanwhile cannot give a wrong
+ *                             answer; 2 also compares one range in 8 with the entries (the `atfsafe=` line)
  *       atorder=0             2026-12-08 (natra-11, docs/native-renderer-a.md "The map's no-discard draws first"): in a
  *                             stretch of consecutive opaque depth-writing map draws, those with no discard (atfree's) are
  *                             drawn before the discarding ones; exact but where two meet at the same depth; 1 the
@@ -593,6 +597,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "zstore") == 0) { extern int kh1_gs_zstore; kh1_gs_zstore = atoi(v); } /* 2026-11-13 (gsimage.c) */
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbreb") == 0) kh1_cmd_natvbreb = atoi(v); /* 2026-11-20 (#214), cmdbuf.c vb_join */
+    else if (strcmp(line, "atfsafe") == 0) { extern int kh1_cmd_atfsafe; kh1_cmd_atfsafe = atoi(v); } /* #471 */
     else if (strcmp(line, "atfree") == 0) { extern int kh1_cmd_atfree; kh1_cmd_atfree = atoi(v); } /* natra-9 */
     else if (strcmp(line, "atorder") == 0) { extern int kh1_cmd_atorder; kh1_cmd_atorder = atoi(v); } /* natra-11 */
     else if (strcmp(line, "natjcmap") == 0) { extern u32 kh1_cmd_natjcmap; kh1_cmd_natjcmap = (u32)atoi(v); } /* natra-7 */
@@ -820,6 +825,18 @@ void kh1_keys_gs_log_window(int part) {
                      kh1_natmap_va_n[2] - v0[2]);
                 memcpy(f0, kh1_cmd_atfree_n, sizeof f0);
                 memcpy(v0, kh1_natmap_va_n, sizeof v0);
+            }
+            { /* #471 (cmdbuf.c "atfsafe"; what the GS worker sends: pipes.c atf_tex_data) */
+                extern int kh1_cmd_atfsafe;
+                extern u32 kh1_cmd_atfsafe_n[6], kh1_pipes_atf_n[4];
+                static u32 s0[6], w0[4];
+                const u32 *s = kh1_cmd_atfsafe_n, *w = kh1_pipes_atf_n;
+                vlog("kh1-vita: atfsafe=%d: %u texel ranges asked, not known: %u no values of the texture's, %u no alphas of "
+                     "the palette's; check %u compared, %u differing, %u with the worker a frame ahead; sent: %u textures "
+                     "(%u texels, %u us), %u palettes\n", kh1_cmd_atfsafe, s[0] - s0[0], s[1] - s0[1], s[2] - s0[2],
+                     s[3] - s0[3], s[4] - s0[4], s[5] - s0[5], w[0] - w0[0], w[1] - w0[1], w[2] - w0[2], w[3] - w0[3]);
+                memcpy(s0, kh1_cmd_atfsafe_n, sizeof s0);
+                memcpy(w0, kh1_pipes_atf_n, sizeof w0);
             }
             { /* natra-10 (atfree on the GS path, cmdbuf.c atf_gs_frame) */
                 extern u32 kh1_cmd_atfree_gs[8];

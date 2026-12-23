@@ -1245,6 +1245,16 @@ static void vb_reb_report(void) {
                    g[1], g[2], g[0], g[3], g[4], g[5], g[6], g[7]);
         }
         {
+            extern int kh1_cmd_atfsafe;
+            extern u32 kh1_cmd_atfsafe_n[6], kh1_pipes_atf_n[4] __attribute__((weak));
+            const u32 *s = kh1_cmd_atfsafe_n, *w = kh1_pipes_atf_n;
+            printf("kh1-host: atfsafe=%d: %u texel ranges asked, not known: %u no values of the texture's, %u no alphas of the "
+                   "palette's; check %u compared, %u differing, %u with the worker a frame ahead", kh1_cmd_atfsafe, s[0],
+                   s[1], s[2], s[3], s[4], s[5]);
+            if (w) printf("; sent: %u textures (%u texels), %u palettes", w[0], w[1], w[3]);
+            printf("\n");
+        }
+        {
             extern int kh1_cmd_atfobj;
             extern u32 kh1_cmd_atfobj_n[15];
             const u32 *b = kh1_cmd_atfobj_n;
@@ -1322,6 +1332,7 @@ static void vb_reb_env(void) {
     if (getenv("KH1_HOST_ATFREE")) { extern int kh1_cmd_atfree; kh1_cmd_atfree = atoi(getenv("KH1_HOST_ATFREE")); } /* natra-9 */
     if (getenv("KH1_HOST_ATFOBJ")) { extern int kh1_cmd_atfobj; kh1_cmd_atfobj = atoi(getenv("KH1_HOST_ATFOBJ")); }
     if (getenv("KH1_HOST_ATFSTAT")) { extern int kh1_cmd_atfstat; kh1_cmd_atfstat = atoi(getenv("KH1_HOST_ATFSTAT")); } /* #470 */
+    if (getenv("KH1_HOST_ATFSAFE")) { extern int kh1_cmd_atfsafe; kh1_cmd_atfsafe = atoi(getenv("KH1_HOST_ATFSAFE")); } /* #471 */
     if (getenv("KH1_HOST_ATORDER")) { extern int kh1_cmd_atorder; kh1_cmd_atorder = atoi(getenv("KH1_HOST_ATORDER")); } /* natra-11 */
     if (getenv("KH1_HOST_NATVBCHECK") || getenv("KH1_HOST_GUMHOME")) atexit(vb_groom_report); /* (#207) */
 #endif
@@ -2986,9 +2997,113 @@ int kh1_atfree_tex_fresh(const KH1TexSlot *s, u32 psm, u32 tw, const KH1ShaderKe
                          const KH1DrawUniforms *u, u32 *tmin, u32 *tmax) __attribute__((weak));
 void kh1_atfree_reset(void) __attribute__((weak));
 static int atf_clut_src = 1; /* (clut_cmd: the bound palette slot is not what the GPU reads: a CLUT from a target) */
+/* #471 (config atfsafe=, host KH1_HOST_ATFSAFE; 1 the default): the texture and palette entries atfree asks about are the
+ * GS worker's, which does not wait for the recording (recframe=1): once its frame op is put it may refill or free any
+ * entry the next frame does not use, while the draws that name it are still being recorded.  A torn or new entry's
+ * answer could drop an alpha test that is needed, and its texels may be freed under the read.  1: no entry is read
+ * here: what atfree needs of one (the values its texels take, its palette's alphas) comes with the op that uploads it
+ * (pipes.c atf_tex_data / atf_pal_data) and is kept by slot in the ops' order, so a draw finds what it binds whatever
+ * the worker has done since.  0: the entries read as before (the map's and the GS path's with no guard, the lit draws'
+ * with atf_worker_here's).  2: as 1, and one range in 8 compared with the entries' own while the worker is in the
+ * recorder's frame.  kh1_cmd_atfsafe_n: ranges [0] asked, not known for want of [1] the texture's values, [2] the
+ * palette's alphas; the check modes: [3] compared, [4] differing, [5] asked with the worker a frame ahead (what a guard
+ * that keeps the test would refuse) */
+int kh1_cmd_atfsafe = 1;
+u32 kh1_cmd_atfsafe_n[6];
+static struct { u32 seq, set[8]; u8 psm, tw, ok, primed; } atfs_tex[KH1_TEXCACHE_SLOTS];
+static struct { u32 seq, n; u8 a[256]; } atfs_pal[KH1_PALCACHE_SLOTS];
+static u32 atfs_seq; /* (one more a fill: what atfree.c's memo knows a slot's values by) */
+void kh1_cmd_atf_tex(s32 slot, u32 tex0_lo, const u32 *set) { /* (set 0: not known) */
+    if (slot < 0 || slot >= KH1_TEXCACHE_SLOTS) return;
+    atfs_tex[slot].ok = set != 0;
+    atfs_tex[slot].primed = 0;
+    if (!set) return;
+    memcpy(atfs_tex[slot].set, set, 32);
+    atfs_tex[slot].seq = ++atfs_seq;
+    atfs_tex[slot].psm = tex0_lo >> 20 & 63;
+    atfs_tex[slot].tw = tex0_lo >> 26 & 15;
+}
+void kh1_cmd_atf_pal(s32 slot, u32 n, const u32 *a) { /* (n alpha bytes; a 0: not known) */
+    if (slot < 0 || slot >= KH1_PALCACHE_SLOTS) return;
+    atfs_pal[slot].n = a ? n : 0;
+    if (!a) return;
+    memcpy(atfs_pal[slot].a, a, n);
+    atfs_pal[slot].seq = ++atfs_seq;
+}
+/* atf_tex's answer from what the ops brought.  atfree.c is asked about a texture of one texel a value: the same answer */
+static u32 atfs_range(const KH1CmdRec *r, const KH1DrawState *d, u32 *tmin, u32 *tmax) {
+    static u32 t[256], col[256], col_seq;
+    const KH1ShaderKey *k = &d->pipe[0].shader;
+    u32 np = 0, psm = d->tex0_lo >> 20 & 63, tw = d->tex0_lo >> 26 & 15, i, n = 0, sh;
+    KH1TexSlot s;
+    kh1_cmd_atfsafe_n[0]++;
+    if (k->tex == KH1_TEXFMT_P8 || k->tex == KH1_TEXFMT_P4) {
+        if (r->pslot < 0 || r->pslot >= KH1_PALCACHE_SLOTS || atf_clut_src) return 5;
+        if (!(np = atfs_pal[r->pslot].n)) {
+            kh1_cmd_atfsafe_n[2]++;
+            return 5;
+        }
+        if (col_seq != atfs_pal[r->pslot].seq) {
+            for (i = 0; i < np; i++) col[i] = (u32)atfs_pal[r->pslot].a[i] << 24;
+            col_seq = atfs_pal[r->pslot].seq;
+        }
+    }
+    if (!atfs_tex[r->tslot].ok || atfs_tex[r->tslot].psm != psm || atfs_tex[r->tslot].tw != tw) {
+        kh1_cmd_atfsafe_n[1]++;
+        return 4;
+    }
+    memset(&s, 0, sizeof s);
+    s.hash = atfs_tex[r->tslot].seq;
+    s.tex = t;
+    s.n = 256; /* (one size for all: the memo's test) */
+    if (!atfs_tex[r->tslot].primed) { /* (the memo has another's: the values as texels, and it is made from them) */
+        sh = psm == 0x00 || psm == 0x30 ? 24 : (psm & 7) == 2 ? 15 : 0;
+        for (i = 0; i < 256; i++)
+            if (atfs_tex[r->tslot].set[i >> 5] >> (i & 31) & 1) t[n++] = i << sh;
+        for (; n < 256; n++) t[n] = n ? t[n - 1] : 0;
+        atfs_tex[r->tslot].primed = 1;
+    }
+    return kh1_atfree_tex(r->tslot, &s, psm, tw, k, np ? col : 0, np, &d->u, tmin, tmax) ? 0 : 4;
+}
+extern u32 kh1_gsmem_frames __attribute__((weak));
+/* 1 while the GS worker is still in the frame being recorded (the lit draws' comment below, #470): its count goes up,
+ * and a barrier after it (kh1_pipes_frame), before it changes an entry for the next frame; here a barrier, then the
+ * count.  So an entry read before a call that answers 1 was read before any such change.  That makes the answer
+ * right, not the read itself safe: the texels of an entry freed meanwhile are read all the same (atfsafe=0) */
+static int atf_worker_here(void) {
+    u32 f;
+    if (!&kh1_gsmem_frames) return 0;
+    __atomic_thread_fence(__ATOMIC_ACQUIRE); /* (the entries' reads before the count's) */
+    f = __atomic_load_n(&kh1_gsmem_frames, __ATOMIC_ACQUIRE);
+    return f == atf_frames;
+}
+static u32 atf_tex_cache(const KH1CmdRec *r, const KH1DrawState *d, int fresh, u32 *tmin, u32 *tmax);
 /* the texel alpha's range of the bound texture (r->tslot / r->pslot) as d samples it: 0, else the count it is refused
- * under (4 the texture, 5 the palette) */
+ * under (4 the texture, 5 the palette).  fresh (the check modes): from the entry's texels, no memo */
 static u32 atf_tex(const KH1CmdRec *r, const KH1DrawState *d, int fresh, u32 *tmin, u32 *tmax) {
+    u32 why, w2, lo = 0, hi = 0;
+    if (!kh1_cmd_atfsafe) {
+        if (r->tslot >= 0 && r->tslot < KH1_TEXCACHE_SLOTS) atfs_tex[r->tslot].primed = 0; /* (it takes the memo's place) */
+        return atf_tex_cache(r, d, fresh, tmin, tmax);
+    }
+    if (r->tslot < 0 || r->tslot >= KH1_TEXCACHE_SLOTS) return 4;
+    why = atfs_range(r, d, tmin, tmax);
+    if (!fresh && kh1_cmd_atfsafe != 2) return why;
+    if (!atf_worker_here()) {
+        kh1_cmd_atfsafe_n[5]++;
+        return why;
+    }
+    if (!fresh && kh1_cmd_atfsafe_n[0] & 7) return why;
+    w2 = atf_tex_cache(r, d, 1, &lo, &hi);
+    if (!atf_worker_here()) return why; /* (the entry may have changed under the read: nothing to compare) */
+    kh1_cmd_atfsafe_n[3]++;
+    if (w2 != why || (!why && (lo != *tmin || hi != *tmax))) kh1_cmd_atfsafe_n[4]++;
+    if (!fresh) return why;
+    *tmin = lo; /* (the check modes compare it themselves) */
+    *tmax = hi;
+    return w2;
+}
+static u32 atf_tex_cache(const KH1CmdRec *r, const KH1DrawState *d, int fresh, u32 *tmin, u32 *tmax) {
     const KH1ShaderKey *k = &d->pipe[0].shader;
     const KH1TexCache *tc = kh1_pipes_texcache_if ? kh1_pipes_texcache_if() : 0;
     const KH1PalCache *pc = kh1_pipes_palcache_if ? kh1_pipes_palcache_if() : 0;
@@ -3112,7 +3227,7 @@ static int atf_valpha(const void *xv, const u16 *xi, const u32 *xj, u32 n, const
  * A run only notes what it knows: its fragments' alpha range in its command's KH1Cmd.atlo / athi (a native command's
  * use of them; lo > hi not known), the runs that join the command widening it (atf_note).  lo == hi == 0x80 is a draw
  * whose alpha is 0x80 throughout (#480).
- * The texture and palette entries are the GS worker's.  It does not wait for the recording (recframe=1): once its frame
+ * With atfsafe=0 (else none is read, #471) the texture and palette entries are the GS worker's.  It does not wait for the recording (recframe=1): once its frame
  * op is put it may refill or free any entry the next frame does not use (#471).  While it is in the frame being recorded
  * it cannot: an entry a draw of this frame binds is marked the frame's, and lru() / kh1_palcache_get never take those.
  * So the read counts only when the worker's frame count (kh1_gsmem_frames, raised before the frame op is put) is the
@@ -3125,14 +3240,6 @@ static int atf_valpha(const void *xv, const u16 *xi, const u32 *xj, u32 n, const
  * [10]: [13] as recorded, [14] as chosen */
 int kh1_cmd_atfobj = 1;
 u32 kh1_cmd_atfobj_n[15];
-extern u32 kh1_gsmem_frames __attribute__((weak));
-static int atf_worker_here(void) {
-    u32 f;
-    if (!&kh1_gsmem_frames) return 0;
-    __atomic_thread_fence(__ATOMIC_ACQUIRE); /* (the entries' reads before the count's) */
-    f = __atomic_load_n(&kh1_gsmem_frames, __ATOMIC_ACQUIRE);
-    return f == atf_frames;
-}
 /* check mode: what atf_valpha takes for granted of the run's vertices: the colour block is the run's first (pad[1] its
  * home, no scroll or multiplier row in pad[2]), and with a row 3 that is not (0, 0, 0, A) every normal is 0 */
 static int atf_check_lit(const void *xv, const u16 *xi, u32 n, const f32 *mats, u32 home) {
@@ -3152,7 +3259,7 @@ static void atf_lit(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u3
     int chk = kh1_cmd_atfree == 2 || kh1_cmd_atfobj == 2, fresh = 0;
     /* (atfstat=1 in check mode counts only: reading every vertex keeps the recording behind the worker, and the guard
      * would refuse nine draws in ten) */
-    int count = chk && kh1_cmd_atfstat;
+    int count = chk && kh1_cmd_atfstat, guard = !count && !kh1_cmd_atfsafe;
     *flo = 255;
     *fhi = 0;
     kh1_cmd_atfobj_n[0]++;
@@ -3169,7 +3276,7 @@ static void atf_lit(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u3
         return;
     }
     if (k->tex) {
-        if (!count && !atf_worker_here()) {
+        if (guard && !atf_worker_here()) {
             kh1_cmd_atfobj_n[7]++;
             return;
         }
@@ -3177,7 +3284,7 @@ static void atf_lit(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u3
         /* (the texture read again for one draw in 8: for all, the recording falls a frame behind the worker and most
          * of the draws are refused, not checked) */
         if (!why && chk && !count && (fresh = !(kh1_cmd_atfobj_n[0] & 7))) why = atf_tex(r, d, 1, &t2, &h2);
-        if (!count && !atf_worker_here()) {
+        if (guard && !atf_worker_here()) {
             kh1_atfree_reset();
             kh1_cmd_atfobj_n[7]++;
             return;
