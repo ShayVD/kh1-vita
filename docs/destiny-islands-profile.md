@@ -376,6 +376,46 @@ With `blitmap=1` (default) none reaches the GPU as a blit, and GS memory reads f
 frames 6600-10400); pictures are byte-identical. `blitmap=0` restores the old path; `blitmap=2` checks. Console times
 are still owed.
 
+### Room 5's small scenes (#485)
+
+Every GPU scene of 1 or 2 draws in the event, a picture, plus the shadows' off-screen scenes they depend on. The counts
+are from the storm route on Vita3K (develop 255891b1, `passinfo=1 gputime=1 fdump=`). The times are the console's:
+0.8.310, fitted from `gpu time:` over its windows, so they are estimates, and a scene's fixed cost is not measured apart
+from its one draw.
+
+| scene | a picture | console, each | why it is its own scene |
+| --- | --- | --- | --- |
+| display (678 x 448, 1 draw) | 1 | ~1.8 ms | the game's copy of the 3D picture, 384 lines to 448, filtered |
+| 3D target, 1 draw (678 x 384) | 1 | 0.72-1.2 ms | the event's cinematic bars, see below |
+| off-screen (256 x 256, 3-4 draws) | up to 3 | 0.8-1.1 ms | a shadow's silhouette; the capture samples it |
+| slot capture (256 x 192, 1 draw) | up to 3 | ~0.72 ms | samples the off-screen target just drawn |
+| other (256 x 192, 1 draw) | up to 2 | ~0.47 ms | `shring`'s copy of the slot, which the next capture overwrites |
+| `?`: the present (960 x 544) | 1 | ~1.96 ms | the default framebuffer; samples the display target |
+| `?`: display CLUTs (16 x 17) | 2 | ~0.35 ms | `rbgpu`: one target for each palette |
+
+**The `?` scenes.** `gt_tag` names only the scenes END_SCENE ends, so those begun outside the game's list are `?`. On
+develop they are exactly 3 a picture: the present and two CLUTs. 0.8.310 also had ~0.5 `pendgpu` copies and ~0.35
+blits a picture. #481 removed them; the fit puts 0.8.310's 208 ms window at ~165 ms without them (not measured).
+
+**The bars.** Only in a letterboxed event: the frame's list begins with one draw of 12 vertices on the 3D target, two
+black rectangles (lines 0-33 and 350-383) over the picture finished the frame before. The scene loads and stores the
+whole target for them; the display's copy then samples it.
+
+**The valid region.** vitaGL passes no valid region to `sceGxmBeginScene` and exposes no call for one, so using it
+needs a change in the fork. `SceGxmValidRegion` has only a far corner (`xMax`, `yMax`): it could cut neither the bars
+(top and bottom) nor much of the centred shadow window (30..226 of 256).
+
+**What could be saved, and why nothing was built.** The issue's limit was ~1 ms a picture for a safe change.
+
+| change | estimate | state |
+| --- | --- | --- |
+| both CLUTs in one scene | ~0.3 ms | tried: `?` fell from 180 to 120 scenes in 60 pictures; four held event pictures byte-identical on Vita3K |
+| the bars drawn in the display's scene | ~0.75 ms in the heavy windows, up to ~1.1 | not safe: the copy is filtered, so one display line at each bar's edge mixes bar and picture. Those lines would have to repeat the GPU filter's rounding, which only the console can check |
+| the slot copy as a swap of storage | ~0.7 ms with 3 shadows | design only: the copies' render targets are made for 1 scene a frame, the slot's for `rtscenes` |
+| the display's copy and the present as one | ~1.8 ms | not the same picture: two filtered scalings become one |
+
+The one change shown to be safe is worth ~0.3 ms, so the code is unchanged.
+
 ### A route into the storm event for the console (#455)
 
 **The old pad failed on the console because of the save, not the timing.** The #436 pad loads the card's newest save
