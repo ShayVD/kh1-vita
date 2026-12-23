@@ -1443,9 +1443,10 @@ With `srcback` alone, batch 112 found more GS memory blocks read by the GPU thre
 GS memory holds the same bytes, so no version, stamp or hash moves. An upload not also sent since the last take but
 one stays stored (it would be stored for its age again). While a block waits so, a rectangle or block read on the
 worker takes its bytes from GS memory and leaves it waiting (`sb_in`). Without that, the CLUT uploads that the worker
-itself reads went back and forth in the day-end cutscene, one store and one page of the take each time. `srcwait=0`
-leaves the blocks stored. `srcback=2` compares each block put back with GS memory, then and at each such read. The
-watchdog's `srcwait=` line has the counts.
+itself reads went back and forth in the day-end cutscene, one store and one page of the take each time. Nearly all of
+those stores came from rectangles read in a format `kh1_gsmem_addr` does not know: `lz_rect` then stores every waiting
+block. `srcwait=0` leaves the blocks stored. `srcback=2` compares each block put back with GS memory, then and at each
+such read. The watchdog's `srcwait=` line has the counts.
 
 MEASURED_HERE
 

@@ -1517,11 +1517,11 @@ static void lz_range(u32 b0, u32 b1) {
     if (b1 - b0 < lz_n) { /* stage 4 part 2 (snapsrc: blocks wait past the frame copy, so the list is longer): the range's
                            * blocks themselves when fewer */
         for (i = b0; i < b1; i++)
-            if (sb_of[i & 16383] || lz_s[i & 16383]) lz_block(i & 16383);
+            if ((sb_of[i & 16383] || lz_s[i & 16383]) && !(lz_ro && sb_in_read(i & 16383))) lz_block(i & 16383);
         return;
     }
     for (i = 0; i < lz_n; i++)
-        if (lz_list[i] >= b0 && lz_list[i] < b1) lz_block(lz_list[i]);
+        if (lz_list[i] >= b0 && lz_list[i] < b1 && !(lz_ro && sb_in_read(lz_list[i]))) lz_block(lz_list[i]);
 }
 /* stage 4 part 2: lz_list without the blocks no longer waiting, each once (snapsrc keeps blocks waiting, so the list
  * filled with stale entries and its overflow stored every waiting block); all of them stored when still too long */
@@ -1539,9 +1539,11 @@ static void lz_compact(u32 room) {
     if (lz_n + room > 16384) lz_all();
 }
 static void lz_all(void) {
-    u32 i;
-    for (i = 0; i < lz_n; i++) lz_block(lz_list[i]);
-    lz_n = 0;
+    u32 i, n = 0;
+    for (i = 0; i < lz_n; i++)
+        if (lz_ro && sb_in_read(lz_list[i])) lz_list[n++] = lz_list[i]; /* (#448: a read of a format not known) */
+        else lz_block(lz_list[i]);
+    lz_n = n;
     kh1_gsmem_lz_flushes++;
 }
 /* gsmem.h: every waiting block copied in, and none left to wait from now on */
@@ -2081,7 +2083,8 @@ u32 kh1_gsmem_src_back[4];
  * bytes, so no version, stamp or hash moves.  A rarer upload is left stored: it would only be stored again for its age.
  * GS memory holds a block's bytes while it waits so (sb_in), so the worker's readers read them there and leave it
  * waiting (sb_in_read): stored by each read, the day-end cutscene's CLUT uploads went back and forth, a page for the
- * take each time (gs.snap.pages +9 %).
+ * take each time (gs.snap.pages +9 %; nearly all by a rectangle read in a format kh1_gsmem_addr has not, whose lz_rect
+ * stores every waiting block).
  * kh1_gsmem_src_wait: [0] repeats with blocks not waiting, [1] those blocks, [2] blocks put back to wait, [3] (srcback=2)
  * blocks whose source is not GS memory's bytes, when put back or read so */
 int kh1_gsmem_srcwait = 1;

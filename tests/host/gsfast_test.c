@@ -996,6 +996,7 @@ static void srcwait_test(void) {
             kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, ta, 64);
             CHECK("srcwait: a worker's read", !memcmp(ta, sp_pool[0], sizeof ta));
             kh1_gsmem_read_block(bp + n % 64, w); /* (the CLUTs' read) */
+            kh1_gsmem_read_rect(0x3F, bp, 1, 0, 0, 64, 64, tb, 64); /* (a format not known: every waiting block's flush) */
             kh1_gsmem_src_tag = 100;
             up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[0], 64 * 64 * 4);
             kh1_gsmem_src_tag = 0;
