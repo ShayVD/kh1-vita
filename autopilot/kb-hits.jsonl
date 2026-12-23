@@ -72,3 +72,5 @@
 {"date": "2026-12-23", "id": "vita3k-virtual-time-gate-passes-render-thread-stall", "note": "judged by scene counts and pictures, not Vita3K times", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#485"}
 {"date": "2026-12-23", "id": "draw-counts-can-be-timing-dependent", "note": "compared scenes per picture and fixed-frame holds, not window totals", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#485"}
 {"date": "2026-12-23", "id": "ps2-platform-calls-through-plat-wrappers", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#485"}
+{"date": "2026-12-23", "id": "stale-env-sh-after-kit-update", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#482"}
+{"date": "2026-12-23", "id": "vita-present-counters-follow-display-clock", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#482"}
