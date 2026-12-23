@@ -40,19 +40,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "aa217d847ca1f31a0"
     },
     {
-      "issue": 484,
-      "branch": "test/484-console-routes-that-load-the-newest-save",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-484",
-      "started_at": "2026-12-23T11:17Z",
-      "last_commit_at": null,
-      "files": [
-        "tests/host/pads/",
-        "docs/autopilot-routes.md"
-      ],
-      "agent": "a35c417415298753c",
-      "reported": true
-    },
-    {
       "issue": 471,
       "branch": "fix/471-atfree-reads-the-gs-worker-s-cache",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-471",
@@ -850,11 +837,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "aaddc3c9a0974413ca2ae3053f91cd64947c16f6",
     "issues": [
       481,
-      480
+      480,
+      484
     ],
     "merges": [
       "c015b75a3bc8f7ac67d5522ca3d312584785a9a1",
-      "3291162df9d4bd6c2100aa7bddfbc02096260164"
+      "3291162df9d4bd6c2100aa7bddfbc02096260164",
+      "9d5c641de64245aa5c62322838041dd1a24dd5b7"
     ],
     "step": "open"
   },
@@ -1420,3 +1409,4 @@ continue.
 - 2026-12-23T11:59Z vita 7: dispatched #471; 4 workers: #448 #479 #484 #471
 - 2026-12-23T12:03Z vita 7: #470 a loss on the console, atfobj default 0 in batch 114; #484 attempt 1 reported (tt / tt2 / di3 console numbers since 0.8.304 are another scene), gate running
 - 2026-12-23T12:06Z vita 7: #484 gate PASS, to merge into batch 114 once its make test ends. When 114 lands: replace hw_routes tt / tt2 / di3 by ttnew / tt2new / di3new (entries in reports/484-1.md). Owed on the console: those three once, #457's skip guard on ttnew, #481 blitmap
+- 2026-12-23T12:09Z vita 7: #484 in batch 114 with atfobj=0 (14677a0a); 3 workers: #448 #479 #471
