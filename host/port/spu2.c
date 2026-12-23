@@ -61,6 +61,7 @@ typedef struct {
     s16 s[4];         /* the last four samples, for the interpolation */
     u32 ngs_gen;      /* sndngs: the key on's number (ngs_keyons), 0 never keyed on */
     u32 ngs_t;        /* sndngs: the frame (ngs_mt) the key on came at */
+    u32 start;        /* the SSA it was keyed on with (voice_streams: SSA may be the next clip's already) */
 } Voice;
 
 typedef struct {
@@ -375,7 +376,7 @@ static void key_on(int c, int n) {
     Voice *v = &core[c].v[n];
     v->lsa_manual = v->lsa_written;
     v->lsa_written = 0;
-    v->nax = v->ssa & ~15u;
+    v->nax = v->start = v->ssa & ~15u;
     v->idx = 99; /* decode from SSA without a block end first */
     v->counter = 0;
     v->hist1 = v->hist2 = 0;
@@ -386,6 +387,12 @@ static void key_on(int c, int n) {
     v->ngs_gen = ++ngs_keyons;
     v->ngs_t = ngs_mt;
 }
+
+/* 2026-12-22 (#469, docs/voice-streams.md): a voice the driver streams from the EE: a ring in sound RAM it refills while
+ * the voice plays, the first pass starting past the clip's VAG header (SSA = the ring + 0x30, LSA the ring's start, set
+ * by the driver).  No bank sample is rewritten under a voice; the few whose loop is also below their start are only
+ * treated with the same care */
+static int voice_streams(const Voice *v) { return v->lsa_manual && v->lsa < v->start; }
 
 static void key_off(int c, int n) {
     Voice *v = &core[c].v[n];
@@ -1374,7 +1381,10 @@ static void mix_part(s16 *out, int frames) {
  * reads the SPU's ADPCM blocks: its filters 0-4 are the SPU's, x128), at the voice's pitch, into four busses, a
  * core's dry and wet sums.  The model gives each voice its gains (volume x envelope, per routing bit) and pitch once
  * a backend grain; the busses' output fills mix_dry / mix_wet, and mix_tail adds the reverb and master volumes as
- * before.  Noise voices (NON) are still rendered here.  The block flags are the model's: the backend gets the
+ * before.  Noise voices (NON) are still rendered here, and since 2026-12-22 (#469) streams (voice_streams): the DSP
+ * plays a grain behind the model, so the driver, which refills a half once the model's NAX has left it, overwrote what
+ * the DSP had still to play (a pop each refill), and a loop scanned at the key on is not the one a refilled ring has
+ * (the VAG header's 'A' read as an end flag: the clip went silent after its first 4 KiB).  The block flags are the model's: the backend gets the
  * sample's intro (SSA up to the loop start) once and its loop (the loop start up to the end block) for ever, or the
  * whole sample once when the end block does not repeat. */
 const Kh1NgsOps *kh1_spu2_ngs;
@@ -1436,6 +1446,9 @@ static int ngs_gain_moved(float now, float was) {
     return d > m * 0.01f;
 }
 
+/* a voice of the DSP's mode that is still mixed here */
+static int voice_on_arm(const Core *k, const Voice *v, u32 bit) { return (k->non & bit) || voice_streams(v); }
+
 /* before a backend grain that starts at the busses' frame o: start the key ons due in it (a key on at the model's frame t
  * plays from the busses' t + grain, the backend's lead the frames before it in the grain), stop the voices the model has
  * ended, push pitches and gains (the model's, a grain or less ahead) */
@@ -1449,7 +1462,7 @@ static void ngs_sync(u32 o, int grain) {
             u32 bit = 1u << n;
             float g[4], e;
             int j;
-            if (v->phase == PH_OFF || (k->non & bit)) {
+            if (v->phase == PH_OFF || voice_on_arm(k, v, bit)) {
                 if (h->on) {
                     kh1_spu2_ngs->stop(c * 24 + n);
                     kh1_spu2_ngs_stats[KH1_NGS_STOPS]++;
@@ -1547,7 +1560,7 @@ static void mix_part_ngs(s16 *out, int frames) {
         for (n = 0; n < 24; n++) {
             Voice *v = &core[c].v[n];
             if (v->phase == PH_OFF) continue;
-            if (core[c].non & (1u << n)) voice_render(v, c, n, frames, mix_dry[c], mix_wet[c]);
+            if (voice_on_arm(&core[c], v, 1u << n)) voice_render(v, c, n, frames, mix_dry[c], mix_wet[c]);
             else voice_step(v, c, n, frames);
         }
     }
@@ -1752,7 +1765,12 @@ static int sd_log_n;
  * each tick's end, and the mixer applies one tick's worth before it mixes that tick's 200 samples.
  * The driver's only read of the mix's state, GetParam ENVX (to find voices that have ended), answers
  * the envelope the mixer published after its last tick.  Sound RAM transfers and the reverb's
- * attributes still take effect at once.  The host runs everything on one thread, as before. */
+ * attributes still take effect at once.  The host runs everything on one thread, as before.
+ * 2026-12-22 (#469, #383): GetAddr NAX is read too, by the driver's streams, to know which half of a voice's ring to
+ * refill (docs/voice-streams.md).  Between a key on's push and the mixer applying it, up to 8 ticks later, the voice's
+ * own NAX is still where the clip before it stopped: in the ring's second half, the driver took the first half for
+ * played and wrote the clip's third and fourth chunks over the first two, and the clip began 256 blocks in (163 ms at
+ * 44.1 kHz).  So a NAX read in that time answers the key on's start address, as the console's would (kon_*). */
 typedef struct {
     u32 fn, a0, a1; /* fn 0: the end of a tick */
 } SdCmd;
@@ -1760,6 +1778,46 @@ typedef struct {
 static SdCmd sd_log[SD_LOG];
 static volatile u32 sd_log_head, sd_log_tail, sd_marks_in, sd_marks_out;
 static volatile s32 env_pub[2][24];
+int kh1_spu2_naxsync = 1; /* config.txt sndnax=: 0 answers the mixer's NAX as before 2026-12-22 */
+static u32 kon_ssa[2][24], kon_lsa[2][24]; /* the tick thread's: the last SSA and LSA pushed */
+static u32 kon_at[2][24];                  /* the tick thread's: the SSA at the last key on pushed */
+static u32 kon_in[2][24];                  /* the tick thread's: key ons pushed */
+static volatile u32 kon_out[2][24];        /* the mixer's: key ons applied */
+static u32 koff_mask[2];                   /* the tick thread's: voices keyed off since their last key on */
+/* the streams' counters (the watchdog's "sound streams" line): clips keyed on, chunks written into a ring in use, of
+ * them over sound not played yet (a part of the clip lost: 0 when all is well), NAX reads answered by a key on's start */
+u32 kh1_spu2_stream_n[4];
+
+static int kon_waits(int c, int n) { return sd_deferred && kon_in[c][n] != kon_out[c][n]; }
+
+/* the tick thread, a deferred write: what a NAX read before the mixer takes it must know */
+static void kon_push(u32 fn, u32 p, u32 val) {
+    int c = p & 1, n = (p >> 1) & 31, reg = (p >> 8) & 0xFF;
+    if (fn == 9 && n < 24 && reg == 0x20) kon_ssa[c][n] = val & (SPU_RAM - 1) & ~15u;
+    else if (fn == 9 && n < 24 && reg == 0x21) kon_lsa[c][n] = val & (SPU_RAM - 1) & ~15u;
+    else if (fn == 7 && reg == 0x16) koff_mask[c] |= val;
+    else if (fn == 7 && reg == 0x15) {
+        koff_mask[c] &= ~val;
+        for (n = 0; n < 24; n++)
+            if (val & (1u << n)) kon_at[c][n] = kon_ssa[c][n], kon_in[c][n]++;
+    }
+}
+
+/* a chunk of size bytes on its way to sound RAM at spu: is it a stream's, and over what the voice has yet to play? */
+static void stream_write(u32 spu, u32 size) {
+    int c, n;
+    for (c = 0; c < 2; c++)
+        for (n = 0; n < 24; n++) {
+            const Voice *v = &core[c].v[n];
+            int waits = kon_waits(c, n);
+            if (koff_mask[c] & (1u << n)) continue; /* a clip cut off: its ring is the next one's */
+            u32 ring = waits ? kon_lsa[c][n] : v->lsa, at = waits ? kon_at[c][n] : v->nax;
+            if (waits ? kon_lsa[c][n] >= kon_at[c][n] : v->phase == PH_OFF || !voice_streams(v)) continue;
+            if (spu < ring || spu >= ring + 0x1000) continue; /* the driver's rings are 4 KiB */
+            kh1_spu2_stream_n[1]++;
+            if (at >= spu && at < spu + size) kh1_spu2_stream_n[2]++;
+        }
+}
 
 /* the replay (tests/host/snd_test.c): the ENVX answers a deferred-mode recording holds */
 u32 (*kh1_spu2_replay_env)(u32 param);
@@ -1767,7 +1825,18 @@ u32 (*kh1_spu2_replay_env)(u32 param);
 static void sd_apply(u32 fn, u32 a0, u32 a1) {
     switch (fn) {
     case 5: set_param(a0, a1); break;
-    case 7: set_switch(a0, a1); break;
+    case 7:
+        set_switch(a0, a1);
+        if (((a0 >> 8) & 0xFF) == 0x15) {
+            int n;
+            __sync_synchronize(); /* the voice's NAX first, then the count that lets it be read */
+            for (n = 0; n < 24; n++)
+                if (a1 & (1u << n)) {
+                    kon_out[a0 & 1][n]++;
+                    if (voice_streams(&core[a0 & 1].v[n])) kh1_spu2_stream_n[0]++;
+                }
+        }
+        break;
     case 9: set_addr(a0, a1); break;
     case 11: core_attr(a0, a1); break;
     case 25: memset(&rv[a0 & 1], 0, sizeof rv[0]); break;
@@ -1786,8 +1855,14 @@ static void sd_push(u32 fn, u32 a0, u32 a1) {
 void kh1_spu2_set_deferred(int on) {
     int c, n;
     kh1_iop_rec('D', (u32)on, 0, 0, 0, 0, 0);
+    koff_mask[0] = koff_mask[1] = 0;
     for (c = 0; c < 2; c++)
-        for (n = 0; n < 24; n++) env_pub[c][n] = core[c].v[n].env;
+        for (n = 0; n < 24; n++) {
+            env_pub[c][n] = core[c].v[n].env;
+            kon_ssa[c][n] = core[c].v[n].ssa & ~15u;
+            kon_lsa[c][n] = core[c].v[n].lsa;
+            kon_in[c][n] = kon_out[c][n] = 0;
+        }
     sd_deferred = on;
 }
 
@@ -1826,6 +1901,7 @@ u32 kh1_sd_call(int fn, const u32 *a) {
     if (sd_deferred) {
         switch (fn) {
         case 5: case 7: case 9: case 11: case 25:
+            kon_push((u32)fn, a[0], a[1]);
             sd_push((u32)fn, a[0], a[1]);
             return 0;
         case 6:
@@ -1833,6 +1909,16 @@ u32 kh1_sd_call(int fn, const u32 *a) {
                 u32 e = kh1_spu2_replay_env ? kh1_spu2_replay_env(a[0]) : (u32)env_pub[a[0] & 1][(a[0] >> 1) & 31];
                 kh1_iop_rec('E', a[0], e, 0, 0, 0, 0);
                 return e;
+            }
+            break;
+        case 10:
+            if (((a[0] >> 8) & 0xFF) == 0x22 && ((a[0] >> 1) & 31) < 24) { /* NAX */
+                int c = a[0] & 1, n = (a[0] >> 1) & 31;
+                if (kh1_spu2_naxsync && kon_waits(c, n)) {
+                    kh1_spu2_stream_n[3]++;
+                    return kon_at[c][n];
+                }
+                __sync_synchronize();
             }
             break;
         }
@@ -1855,7 +1941,10 @@ u32 kh1_sd_call(int fn, const u32 *a) {
         if (spu + size > SPU_RAM) size = SPU_RAM - spu;
         if (iop) {
             if (a[1] & 1) memcpy(iop, spu_ram + spu, size);
-            else memcpy(spu_ram + spu, iop, size);
+            else {
+                stream_write(spu, size);
+                memcpy(spu_ram + spu, iop, size);
+            }
         }
         kh1_iop_raise_trans((int)(a[0] & 1));
         return size;

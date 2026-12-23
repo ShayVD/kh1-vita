@@ -233,6 +233,10 @@
  *                             128 direct-mapped entries before it (the b3870why line's b3870tab part)
  *       b3870tabage=120       #441: with b3870tab=1, a mesh no call asked for in this many frames gives its room in
  *                             natobj's reserve back; 0 never (it stays until its way or its room is wanted)
+ *       b3870pos=0            #476 (b3870pos=1, the default: docs/native-b3870.md "Only the positions change"): a
+ *                             b3870gpu mesh whose vertex list alone changed is written straight from the game's words;
+ *                             0 every mesh read and built whole; 2: check mode, those built whole too and compared (the
+ *                             b3870why line's b3870pos part). Only with b3870key=1
  *       b3870rep=1            2026-11-17 (opt-in; docs/waterfall-fill.md): whether b3870's calls repeat their model,
  *                             vertices, parameters and matrices from the picture before (the vu0r line's b3870rep)
  *       vu0rflags=0           2026-11-13 (busy-profile): the translated builders' flagged FMACs store the result and
@@ -361,6 +365,7 @@ int kh1_keys_vu(char *line, char *v) {
     else if (strcmp(line, "b3870keyn") == 0) { extern int kh1_b3870_keyn; kh1_b3870_keyn = atoi(v) > 0 ? atoi(v) : 1; } /* #440 (b3870mesh.c) */
     else if (strcmp(line, "b3870tab") == 0) { extern int kh1_b3870_tab; kh1_b3870_tab = atoi(v) != 0; } /* #441 (b3870mesh.c) */
     else if (strcmp(line, "b3870tabage") == 0) { extern int kh1_b3870_tabage; kh1_b3870_tabage = atoi(v) > 0 ? atoi(v) : 0; } /* #441 (b3870mesh.c) */
+    else if (strcmp(line, "b3870pos") == 0) { extern int kh1_b3870_pos; kh1_b3870_pos = atoi(v) < 0 || atoi(v) > 2 ? 1 : atoi(v); } /* #476 (b3870mesh.c) */
     else if (strcmp(line, "vu0rclip") == 0) { extern int kh1_vu0r_nclip; kh1_vu0r_nclip = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "vu0rflags") == 0) { extern int kh1_vu0r_nflags; kh1_vu0r_nflags = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "vu0inl") == 0) { extern int kh1_vu0_inl; kh1_vu0_inl = atoi(v) != 0; } /* busy-profile */
