@@ -50,9 +50,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/cmdbuf.c",
         "host/null/pipes.c",
         "host/port/texcache.c",
-        "tests/host/atfree_test.c"
+        "tests/host/atfree_test.c",
+        "host/vita/keys/keys_gs.c",
+        "tests/port_selftest.sh",
+        "docs/emulation-map.md",
+        "docs/native-renderer-a.md"
       ],
-      "agent": "a5f77a4745d5aeee9"
+      "agent": "a5f77a4745d5aeee9",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -599,6 +604,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "gain",
       "needs": "hardware",
       "note": "0.8.310 session 2026-12-23 storm: b3870 time 305 to 257 ms a window of the game thread, pictures/s equal (GPU-bound); b3870pos=2: 7,219 checked, 0 differ. Stays on"
+    },
+    {
+      "issue": 471,
+      "what": "atfsafe=1 (atfree facts sent with the upload op)",
+      "ab": "tt and the storm route, atfsafe=1 vs 0, atfobj=0, one VPK; one atfsafe=2 run",
+      "read": "recording thread ms a picture; us in the atfsafe= line at scene loads",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -1416,3 +1428,4 @@ continue.
 - 2026-12-23T13:15Z vita 7+8: origin/develop has the main sync (73fc33f2), merged into local develop. Push HELD until PR 488 (head = develop, to main) is merged, since a push would add commits to it. Then sync, push, and close #455 #470 #476. #448 gate and batch 114's link check wait in the test / Docker queues
 - 2026-12-23T13:16Z vita 7: #448 attempt 2 gate PASS (cd9d700d), waits for batch 115 (its entry stays in workers until then)
 - 2026-12-23T13:18Z vita 7+8: PR 488 merged by the audio session (main 7a3b484e); develop pushed (384faad2); closed #455 #470 #476
+- 2026-12-23T13:40Z vita 7: #471 attempt 1 gate PASS (616e2d0b), waits for batch 115 with #448

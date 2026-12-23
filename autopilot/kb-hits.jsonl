@@ -65,3 +65,4 @@
 {"date": "2026-12-23", "id": "console-reuse-logged-data-before-new-run", "note": "the whole console side of the table came from logs already fetched", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#484"}
 {"date": "2026-12-23", "id": "vita3k-invalid-access-does-not-fail-run", "note": "counted invalid read/write lines in 12 of the 14 runs, 0", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#484"}
 {"date": "2026-12-23", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#484"}
+{"date": "2026-12-23", "id": "ps2-table-read-one-past-its-end", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#471"}
