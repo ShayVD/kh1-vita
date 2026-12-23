@@ -823,23 +823,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 115,
-    "lane": 7,
-    "branch": "batch/115",
-    "base": "5aacfcd8b580a5d450f7877bb96cd881dbf5646d",
-    "issues": [
-      448,
-      471,
-      479
-    ],
-    "merges": [
-      "a7628e5678f206a91ad59409540b8156566d8bef",
-      "91819041d3bea04d92c329489ddfaa52615fbbe9",
-      "6eda8196f41733f96d94d3287de0c0726c988009"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -908,10 +892,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-114",
-        "commit": "255891b12f0c994fce6a743fcd3e42b9bf9d78e7"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-115",
+        "commit": "d694656fdf40a33eb46934cd6b301f261878576d"
       },
-      "last_good": "255891b12f0c994fce6a743fcd3e42b9bf9d78e7"
+      "last_good": "d694656fdf40a33eb46934cd6b301f261878576d"
     }
   },
   "lanes": [
@@ -1413,3 +1397,4 @@ continue.
 - 2026-12-23T13:49Z vita 7: batch/115 open with 448 471 479 (all gated); develop pushed; closed #480 #481 #484
 - 2026-12-23T13:49Z vita 7: dispatched #485 #487; batch 115 (448 471 479) goes to its test once its make test passes
 - 2026-12-23T15:03Z vita 7: batch 115's run: 10 routes rc 0 but two counters worse: tt event gs.ppp +2.5 % (noise: 8336 or ~8541 on one VPK) and tt2 tex.uploads 12 -> 13 in frames 3900-4800 (repeat runs in runs/batch-115-noise). Not merged. #487 attempt 1 gate PASS, waits for batch 116
+- 2026-12-23T15:26Z vita 7: batch 115 landed by hand as d694656f (448 471 479) after batch-run FAIL on two counters, both judged (runs/batch-115-noise): tt event gs.ppp is run-to-run noise (8336 or ~8541 on one VPK); tt2 tex.uploads 12 -> 13 is real, #448's (3 of 3 runs, gone with srcback=0): one 8 KB upload in 900 frames. Accepted: 8 of 8 captured pictures (3950-4300; 4600 not captured) have the same game pixels with srcback=1 and 0, srcback=2 compared 73413 and smlsrc=2 80548, 0 differ
