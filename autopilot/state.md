@@ -22,7 +22,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-b3870.md",
         "tests/host/vu0r_native_test.c"
       ],
-      "agent": "ab332dc5f85899696"
+      "agent": "ab332dc5f85899696",
+      "reported": true
     },
     {
       "issue": 448,
@@ -590,6 +591,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued",
       "needs": "hardware",
       "note": "Vita3K: slot-capture waits 7-84 a run to 0; blitgpu check cannot run on Vita3K; default off if the check differs"
+    },
+    {
+      "issue": 476,
+      "what": "b3870pos=1 (only the positions of an effect mesh rebuilt)",
+      "ab": "DI room 5 storm event (needs #455), b3870why=1, b3870pos=0 vs 1",
+      "read": "made in the b3870why line, [O4] b3870room peak, game thread ms a window, effects all there",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: 57.2 to 21.2 us a mesh, share of b3870 time 44 to 23 %; may be less on the console, the bytes stored are the same"
     }
   ],
   "owner_decisions": [
@@ -1383,3 +1393,4 @@ continue.
 - 2026-12-23T04:34Z vita 7: #411 attempt 3: natmapc5=2 not better (specks, +8.5 to +15 XGKICKs, +12-22 % pipe.sets), default stays 1 by the owner's rule; comments-only branch gating; filed 483. Batch 112: build, link and routes rc=0, storm pictures identical, FAIL on pipe.sets/prog.binds and gpu.gsreads; finding the cause
 - 2026-12-23T04:42Z vita 7: batch 112 FAIL on counters: #470 raises pipe.sets / prog.binds, #448 raises gpu.gsreads (shown with atfobj=0 / srcback=0 on the same VPK); both taken out (attempt 1 failed), batch rebuilt (474 473 454 430 411) and testing; old one kept as batch-112-fail1
 - 2026-12-23T04:42Z vita 7: attempt 2 dispatched for #448 and #470; 3 workers with #476
+- 2026-12-23T05:05Z vita 8: #476 attempt 1 reported (b3870pos=1), gate running; joins batch 113
