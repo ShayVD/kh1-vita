@@ -158,9 +158,13 @@ static void textures(void) {
 /* ---- #471 (the head's "overlap" and "formats").  Weak: a build with atfree.c and gsmem.c alone has the rest only */
 #include "platform/cmdbuf.h"
 #include "../../host/null/gsqueue.h"
+#include "../../host/null/gsregs.h"
 #include "../../host/null/gsmem.h"
 unsigned alarm(unsigned);
 #define WK __attribute__((weak))
+extern void kh1_gs_reset(void) WK;
+extern void kh1_pipes_prim(u32 prim, const KH1GsVert *v, u32 n, u32 state) WK;
+extern void (*kh1_gs_prim_hook)(u32 prim, const KH1GsVert *v, u32 n, u32 state) WK;
 extern void kh1_gs_write(u32 reg, u32 lo, u32 hi) WK;
 extern void kh1_pipes_frame(void) WK;
 extern const KH1CmdRec *kh1_pipes_recorder(void) WK;
@@ -202,6 +206,9 @@ static int ov_start(void) {
     kh1_pipes_gxm_count = 0;
     kh1_pipes_rq_frame = 1;
     kh1_texcache_budget = 64 * 64; /* (one texture: the next one takes its slot) */
+    kh1_gs_reset();
+    kh1_gsmem_reset();
+    kh1_gs_prim_hook = kh1_pipes_prim;
     kh1_pipes_recorder();
     if (kh1_gpuq_start() || kh1_recq_start_thread(1u << 20, 0) || !kh1_recq_thread) return -1;
     kh1_pipes_frame_hook = ov_hook;
@@ -273,6 +280,9 @@ static int ov_run(int safe, int pal, int cutout) {
     __atomic_store_n(&ov_go, 1, __ATOMIC_SEQ_CST);
     kh1_pipes_frame();
     kh1_recq_drain();
+    if (((ov_nf - f) & 3) != 2 || ov_draws[f] != 1)
+        printf("atfree_test: overlap: %u frames, %u draws, slots %u and %u\n", ov_nf - f & 3, ov_draws[f], ov_slot[f],
+               ov_slot[(f + 1) & 3]);
     if (((ov_nf - f) & 3) != 2 || ov_draws[f] != 1 || (!pal && ov_slot[f] != ov_slot[(f + 1) & 3])) return -1;
     return (int)ov_tests[f];
 }
