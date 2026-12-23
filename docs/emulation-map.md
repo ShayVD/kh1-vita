@@ -805,6 +805,21 @@ its cache holds the entry, if the worker knew it did; a key with no entry there 
 key itself (`kh1_gsmem_tex_src`) is still made on the worker from `gsmem.c`'s bindings. `cmdbuf.c`'s atfree reads the
 worker's cache only; the draws of the consumer's textures have no alpha test for it to drop (#447, above).
 
+**The lookups with no cells, measured (#446, 2026-12-23): left on the worker.** On batch 115 (#448 in) tt still has
+~3,740 (some runs ~3,160) and dj 880; #448 did not change them. Most read a view: of tt's 3,736, 2,386 read bindings in
+another PSM, 447 kept blocks, 903 both; of dj's 880, 849, 29 and 2. Answering them on the consumer was not built:
+
+- *The most it could save is small.* All of their worker time, the key included, is 0.43-0.65 % of the GS worker's
+  busy time on tt and 0.11-0.27 % on dj. The key (`kh1_gsmem_tex_src`) would stay on the worker.
+- *On tt many keys are new.* The no-cells lookups name 550 distinct keys, and 541 of them were answered by version or
+  signature (the same bytes under a new key), so a cache by key alone misses there; only 12 needed a decode.
+- *The keyed path costs the worker more than the old one.* The lookups `srctex=1` puts took 19.5-28.5 us each on tt and
+  42-89 us on dj; the same class with `srctex=0` 8.9-11.7 us and 11.4-12.3 us. The key and the cells' walk run at
+  every such lookup, where the worker's cache answers ~2,075 of tt's ~4,950 by the pages' stamp with no key.
+
+Three Vita3K runs a side, two routes, a temporary timer (`runtime/autopilot/runs/issue-446-1/`, `diag.patch`, `dg.py`).
+Vita3K's times are not the console's: the last point needs a console pair, `srctex=0` against `1`.
+
 #### atfree on the lit object draws (#470, `atfobj=`, 2026-12-23)
 
 `atfstat=1` counts what atfree would find for the native draws it did not ask about (Vita3K, `atfstat` lines). Area is in
