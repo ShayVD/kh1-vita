@@ -173,6 +173,20 @@ void kh1_keys_natobj_log_window(int part) {
             if (kh1_cmd_atfstat) /* (the run's totals) */
                 vlog("kh1-vita: atfstat lit draws (so far): screens: cannot fail %u, with no discard %u\n",
                      (u32)kh1_cmd_atfstat_o[0], (u32)kh1_cmd_atfstat_o[1]);
+            if (kh1_cmd_atfstat && kh1_cmd_atfobj == 2) { /* #480's count (the run's totals; screens x 100) */
+                extern u32 kh1_cmd_opq_n[8], kh1_cmd_opq_base, kh1_cmd_opq_pn[6], kh1_cmd_opq_pc[6], kh1_cmd_opq_bn[8], kh1_cmd_opq_bk[8];
+                extern double kh1_cmd_opq_a[8], kh1_cmd_opq_pa[6], kh1_cmd_opq_pu[6], kh1_cmd_opq_ba[8];
+                const u32 *q = kh1_cmd_opq_n;
+                const double *w = kh1_cmd_opq_a;
+                vlog("kh1-vita: opq (so far): frames %u with lit %u; lit %u nofail %u eq80 %u ge80 %u blend %u depth %u; screens/100: "
+                     "%u %u %u %u %u %u; changes as is %u\n", q[7], q[0], q[1], q[2], q[3], q[4], q[5], q[6], (u32)(w[1] * 100),
+                     (u32)(w[2] * 100), (u32)(w[3] * 100), (u32)(w[4] * 100), (u32)(w[5] * 100), (u32)(w[6] * 100), kh1_cmd_opq_base);
+                for (k = 0; k < 6; k++)
+                    vlog("kh1-vita: opq price %u: changes %u opaque %u screens/100 %u uncut %u\n", k, kh1_cmd_opq_pn[k],
+                         kh1_cmd_opq_pc[k], (u32)(kh1_cmd_opq_pa[k] * 100), (u32)(kh1_cmd_opq_pu[k] * 100));
+                for (k = 0; k < 8 && kh1_cmd_opq_bn[k]; k++)
+                    vlog("kh1-vita: opq blend %08x: %u screens/100 %u\n", kh1_cmd_opq_bk[k], kh1_cmd_opq_bn[k], (u32)(kh1_cmd_opq_ba[k] * 100));
+            }
             for (k = 0; kh1_cmd_atfstat && k < 6; k++) { /* #470: totals of the run, not the window's */
                 const u32 *a = kh1_cmd_atfstat_n[k];
                 const double *w = kh1_cmd_atfstat_a[k];

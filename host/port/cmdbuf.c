@@ -3575,6 +3575,113 @@ static void atf_obj_frame(KH1CmdRec *r) {
     }
 }
 
+/* #480 count (atfobj=2 atfstat=1; nothing changed): the lit draws into the 3D target that could be drawn opaque.  At a
+ * fragment alpha of 0x80 or more throughout the shader writes alpha 1.0, so ONE x source + (1 - source alpha) x target is
+ * the source.  A command's state: 0 as it is, 1 no discard, 2 no discard and no blend.  kh1_cmd_opq_n: [0] frames with a
+ * lit draw, [1] lit commands, [2] that cannot fail, [3] alpha exactly 0x80, [4] alpha >= 0x80, [5] of [4] with that blend,
+ * [6] of [5] that write depth under a depth test (what can be drawn opaque), [7] frames; kh1_cmd_opq_a their screens
+ * ([0] every native lit command's).  By price: a program or pipeline change is worth opq_lam screens: _pn changes, _pc
+ * commands drawn opaque, _pa their screens, _pu of them with no translucent draw since the pass's last opaque one before
+ * them (nothing cuts the hiding of what is behind).  _bn / _ba / _bk: the blends of [4] */
+#define OPQ_LAM 6
+u32 kh1_cmd_opq_n[8], kh1_cmd_opq_base, kh1_cmd_opq_pn[OPQ_LAM], kh1_cmd_opq_pc[OPQ_LAM], kh1_cmd_opq_bn[8], kh1_cmd_opq_bk[8];
+double kh1_cmd_opq_a[8], kh1_cmd_opq_pa[OPQ_LAM], kh1_cmd_opq_pu[OPQ_LAM], kh1_cmd_opq_ba[8];
+static const double opq_lam[OPQ_LAM] = { 1e6, 0.02, 0.01, 0.005, 0.002, 0 };
+static struct { u16 ci; u8 st; u8 from[3]; double a; } opq[KH1_CMD_MAX];
+static void opq_pipe(const KH1Cmd *c, u32 last, int st, KH1PipeKey *o) {
+    atf_pipe(c, last, st > 0, o);
+    if (st == 2) o->blend = o->eq = o->fs = o->fd = 0;
+}
+static u32 opq_change(const KH1CmdRec *r, const KH1Cmd *a, int sa, const KH1Cmd *b, int sb) {
+    KH1PipeKey x, y;
+    if (!a || b->d->setup) return 2;
+    opq_pipe(a, 1, sa, &x);
+    opq_pipe(b, 0, sb, &y);
+    return (memcmp(&x.shader, &y.shader, sizeof x.shader) || a->skin != b->skin || !a->nmat != !b->nmat || x.cls != y.cls) +
+           (memcmp(&x, &y, sizeof x) ||
+            (r->pass[a->pass].depth != KH1_DS_NONE) != (r->pass[b->pass].depth != KH1_DS_NONE));
+}
+static void opq_count(KH1CmdRec *r) {
+    u32 i, j, n = 0, any = 0, l, base = 0;
+    const KH1Cmd *pc = 0;
+    kh1_cmd_opq_n[7]++;
+    for (i = 0; i < r->ncmd; i++) {
+        const KH1Cmd *c = &r->cmd[i];
+        const KH1PipeKey *k = &c->d->pipe[0];
+        if (c->kind != KH1_CMD_DRAW || !c->nv || !c->d->n || c->pass >= r->npass) continue;
+        opq[n].ci = (u16)i;
+        opq[n].st = 0;
+        opq[n].a = 0;
+        if (c->skin == 3 && c->nmat && r->pass[c->pass].rt == KH1_RT_MAIN) {
+            u32 why = 1;
+            for (j = 0; atfs_f == atf_frames && j < atfs_n; j++)
+                if (atfs[j].moff == c->moff) { opq[n].a = atfs[j].a; break; }
+            any = 1;
+            if (c->atlo <= c->athi && !c->lost && atf_ask(c->d) &&
+                kh1_atfree_test(c->d->atest.atst, c->d->atest.aref, c->atlo, c->athi)) {
+                why = 2;
+                opq[n].st = 1;
+                if (c->atlo == 0x80 && c->athi == 0x80) kh1_cmd_opq_n[3]++, kh1_cmd_opq_a[3] += opq[n].a;
+                if (c->atlo >= 0x80) {
+                    u32 bk = k->blend | k->eq << 1 | k->fs << 4 | k->fd << 8 | (u32)k->mask << 12 | (u32)k->ztest << 16 |
+                             (u32)k->zwrite << 20 | (u32)(k->shader.fetch != 0) << 21 | (u32)c->d->blend.abcd << 24;
+                    why = 4;
+                    for (j = 0; j < 8 && kh1_cmd_opq_bn[j] && kh1_cmd_opq_bk[j] != bk; j++) {}
+                    if (j < 8) kh1_cmd_opq_bk[j] = bk, kh1_cmd_opq_bn[j]++, kh1_cmd_opq_ba[j] += opq[n].a;
+                    if (k->blend && !k->shader.fetch && k->fs == KH1_BF_ONE && k->fd == KH1_BF_ONE_MINUS_SRC_ALPHA &&
+                        k->eq != KH1_BEQ_REVERSE_SUBTRACT) {
+                        why = 5;
+                        if (k->zwrite && k->ztest != KH1_ZTST_ALWAYS) why = 6, opq[n].st = 2;
+                    }
+                }
+            }
+            for (j = 1; j <= why; j++)
+                if (j != 3) kh1_cmd_opq_n[j]++, kh1_cmd_opq_a[j] += opq[n].a;
+        }
+        base += opq_change(r, pc, 0, c, 0);
+        pc = c;
+        n++;
+    }
+    if (!any) return;
+    kh1_cmd_opq_n[0]++;
+    kh1_cmd_opq_base += base;
+    for (l = 0; l < OPQ_LAM; l++) {
+        double cost[3] = { 0, 1e30, 1e30 };
+        u32 clean = 0, ch = 0;
+        int w, f, ps = 0;
+        for (i = 0, pc = 0; i < n; i++) {
+            const KH1Cmd *c = &r->cmd[opq[i].ci];
+            double to[3] = { 1e30, 1e30, 1e30 };
+            for (w = 0; w <= opq[i].st; w++) {
+                for (f = 0; f < 3; f++) {
+                    double t = cost[f] + opq_lam[l] * opq_change(r, pc, f, c, w) - (w == 2 ? opq[i].a + 1e-9 : 0);
+                    if (cost[f] < 1e29 && t < to[w]) to[w] = t, opq[i].from[w] = (u8)f;
+                }
+            }
+            memcpy(cost, to, sizeof cost);
+            pc = c;
+        }
+        w = cost[1] < cost[0] ? 1 : 0;
+        if (cost[2] < cost[w]) w = 2;
+        for (i = n; i-- > 0;) f = opq[i].from[w], opq[i].from[0] = (u8)w, w = f;
+        for (i = 0, pc = 0; i < n; i++) {
+            const KH1Cmd *c = &r->cmd[opq[i].ci];
+            const KH1PipeKey *k = &c->d->pipe[c->d->n - 1];
+            w = opq[i].from[0];
+            ch += opq_change(r, pc, ps, c, w);
+            if (!pc || pc->pass != c->pass) clean = 0;
+            if (w == 2) {
+                kh1_cmd_opq_pc[l]++;
+                kh1_cmd_opq_pa[l] += opq[i].a;
+                if (clean) kh1_cmd_opq_pu[l] += opq[i].a;
+            } else clean = !k->blend && !k->shader.fetch && !k->shader.discard && k->zwrite;
+            ps = w;
+            pc = c;
+        }
+        kh1_cmd_opq_pn[l] += ch;
+    }
+}
+
 /* 2026-11-03: the native draw's time by part, when the caller times it (host/null/pipes.c nt_mark: 4 the join tests and
  * joins, 5 the batcher and a new command, 6 the matrices); 0, nothing timed */
 void (*kh1_cmd_mark)(int part);
@@ -4937,6 +5044,7 @@ void kh1_cmd_frame(KH1CmdRec *r) {
         if (dw[i] >= 0) r->ddrawn[i] = 1;
     atf_gs_frame(r); /* (natra-10: the GS path's alpha tests that cannot fail) */
     atorder(r);      /* (natra-11: the map's no-discard draws first) */
+    if (kh1_cmd_atfstat && kh1_cmd_atfobj == 2 && kh1_atfree_test) opq_count(r); /* (#480) */
     atf_obj_frame(r); /* (#470: the lit draws' alpha tests that cannot fail, where dropping them adds no change) */
     if (kh1_cmd_hazecut) hazecut(r); /* (2026-12-15: half the faint layers, above) */
     if (kh1_cmd_gsfill_f1) /* (gsfill: the frame's GS path draws into the 3D target, by primitive) */
