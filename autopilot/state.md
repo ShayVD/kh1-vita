@@ -26,21 +26,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     },
     {
-      "issue": 470,
-      "branch": "perf/470-atfree-drop-the-alpha-test-on-native",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-470",
-      "started_at": "2026-12-23T00:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/cmdbuf.c",
-        "host/port/atfree.c",
-        "host/vita/keys/keys_natobj.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "a1dc086e91d79ea6e",
-      "reported": true
-    },
-    {
       "issue": 430,
       "branch": "fix/430-pipes-c-snap-frame-drops-kh1cmdrec-xseq",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-430",
@@ -839,12 +824,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       448,
       474,
-      473
+      473,
+      470
     ],
     "merges": [
       "953b5d5a81bf713d5cd3bd4cca11175f36017664",
       "1d3e4eaf13bfac2f1e8d36fce085bfda09af3abc",
-      "46a8bd199ec57ed3223b63951ef7464ad27e9d91"
+      "46a8bd199ec57ed3223b63951ef7464ad27e9d91",
+      "d43bc78e659881b48f380afb58e3e15b387566f7"
     ],
     "step": "open"
   },
@@ -1380,3 +1367,4 @@ continue.
 - 2026-12-23T02:39Z vita 7: Vita3K runs starved behind #411's loop; workers told to queue with runlock v3k. #476 held until that queue clears
 - 2026-12-23T03:05Z vita 7: #470 attempt 1 reported (atfobj=1), gate running; filed 480 (blend off at alpha 0x80); #471 confirmed by reading, now depends on #470
 - 2026-12-23T03:08Z vita 8: #454 attempt 1 reported (blitsel=1 blitgpu=1, both default on per AGENTS.md), gate running; filed 481 (PSMT4 blits) 482 (pendlazy=2 on tt)
+- 2026-12-23T03:10Z vita 7: #470 gate PASS, merged into batch/112 (448 474 473 470)
