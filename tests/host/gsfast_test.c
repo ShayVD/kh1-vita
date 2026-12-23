@@ -952,6 +952,49 @@ static void srcback_test(void) {
     kh1_gsmem_srcback = was;
 }
 
+/* #448 attempt 2 (gsmem.c srcwait): a kept copy bound, left alone for some takes (its blocks stored for their age), then
+ * sent again every take, as an effect that starts again: its blocks wait again and the frame copy notes them (the GPU
+ * thread reads the source); srcwait=0 leaves every one to the copy.  The bytes read are the same, no version moves */
+static void srcwait_test(void) {
+    static u32 ta[64 * 64];
+    const u32 bp = 0x1000, lo = bp | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30, hi = 6u >> 2;
+    u32 on, n, b, noted, w[64], st[2] = { 0, 0 };
+    int was = kh1_gsmem_srcback, off = kh1_gsmem_snapoff;
+    kh1_gsmem_texsrc = kh1_gsmem_snapsrc = 1;
+    kh1_gsmem_snapoff = 0; /* (every page wanted) */
+    for (n = 0; n < 64 * 64 * 4; n++) sp_pool[0][n] = (u8)(n * 5 + (n >> 8) * 3 + 1);
+    for (on = 0; on < 3; on++) {
+        kh1_gsmem_reset();
+        kh1_gsmem_fast(1);
+        kh1_gsmem_srcback = on == 2 ? 2 : 1;
+        kh1_gsmem_srcwait = on != 0;
+        memset(kh1_gsmem_src_wait, 0, sizeof kh1_gsmem_src_wait);
+        for (n = 0; n < 9; n++) {
+            if (n == 0 || n > 4) {
+                kh1_gsmem_src_tag = 100;
+                up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[0], 64 * 64 * 4);
+                kh1_gsmem_src_tag = 0;
+            }
+            CHECK("srcwait: the copy is taken", kh1_gsmem_snap_take() >= 0);
+            if (n == 4) st[0] = kh1_gsmem_snap_tex_stamp(lo, hi);
+            for (b = noted = 0; b < 64; b++) noted += kh1_gsmem_snap_src_block(bp + b, w);
+            if (n == 0) CHECK("srcwait: a new binding is noted", noted == 64);
+            if (n == 4) CHECK("srcwait: its blocks stored for their age", noted == 0);
+            if (n == 8) CHECK("srcwait: a repeated one's blocks noted again", noted == (on ? 64u : 0u));
+        }
+        st[1] = kh1_gsmem_snap_tex_stamp(lo, hi);
+        CHECK("srcwait: the page's stamp stands", st[0] == st[1]);
+        CHECK("srcwait: counted", kh1_gsmem_src_wait[2] == (on ? 64u : 0u) && !kh1_gsmem_src_wait[3] && !kh1_gsmem_src_back[3]);
+        kh1_gsmem_snap_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, ta, 64);
+        CHECK("srcwait: the copy's bytes", !memcmp(ta, sp_pool[0], sizeof ta));
+        kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, ta, 64);
+        CHECK("srcwait: GS memory's bytes", !memcmp(ta, sp_pool[0], sizeof ta));
+    }
+    kh1_gsmem_srcback = was;
+    kh1_gsmem_srcwait = 1;
+    kh1_gsmem_snapoff = off;
+}
+
 /* #327 (gsmem.c freeclean): a buffer given up (kh1_gsmem_src_forget, free_it) waits for the next take to be freed.
  * It marked page 0 dirty for that, so the take copied page 0 and moved its version, and a texture over page 0 was read
  * again from the copy (Traverse Town: a T8H 256 x 256 at TBP 0 every frame).  With freeclean=1 the take still comes
@@ -1174,6 +1217,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "rect")) { /* #327: srcrect and freeclean only */
         srcrect_test();
         srcback_test();
+        srcwait_test();
         freeclean_test();
         printf("gsfast_test: %s (rect: uploads into one base's rectangles in turn, a given-up buffer and page 0)\n",
                fails ? "FAIL" : "PASS");
@@ -1560,6 +1604,7 @@ int main(int argc, char **argv) {
     multi_test();
     srcrect_test();
     srcback_test();
+    srcwait_test();
     freeclean_test();
     /* tex_scan's memo: a write into the texture's pages, or a draw into them, is seen at once */
     kh1_gsmem_reset();

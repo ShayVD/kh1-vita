@@ -152,6 +152,8 @@ static void ldp_report(void) {
     printf("kh1-host: srcback=%d: %u uploads bound anew, %u the same binding again, %u taken back (%u blocks); check: %u "
            "compared, %u differ\n", kh1_gsmem_srcback, kh1_gsmem_src_binds, kh1_gsmem_src_repeats, kh1_gsmem_src_back[0],
            kh1_gsmem_src_back[1], kh1_gsmem_src_back[2], kh1_gsmem_src_back[3]);
+    printf("kh1-host: srcwait=%d: %u repeats with %u blocks stored since, %u put back to wait, %u differ\n",
+           kh1_gsmem_srcwait, kh1_gsmem_src_wait[0], kh1_gsmem_src_wait[1], kh1_gsmem_src_wait[2], kh1_gsmem_src_wait[3]);
     if (kh1_gs_ldprof)
         printf("kh1-host: ldprof=1: w_load_gen %u us (%u): registers %u, repeat tests %u, samples %u (%u), bound anew %u (%u), "
                "taken back %u (%u), not bound %u (%u); w_big_drop %u (%u); no repeat: %u no binding known, %u bound over, "
@@ -164,6 +166,7 @@ static void ldp_env(void) { /* (the switches' host settings, read at the first u
     if (done) return;
     done = 1;
     if ((e = getenv("KH1_HOST_SRCBACK"))) kh1_gsmem_srcback = atoi(e);
+    if ((e = getenv("KH1_HOST_SRCWAIT"))) kh1_gsmem_srcwait = atoi(e);
     if ((e = getenv("KH1_HOST_LDPROF"))) kh1_gs_ldprof = atoi(e);
     if (getenv("KH1_HOST_SRCBACK") || kh1_gs_ldprof) atexit(ldp_report);
 }

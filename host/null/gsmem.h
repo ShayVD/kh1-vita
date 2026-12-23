@@ -125,6 +125,10 @@ extern u32 kh1_gsmem_src_reused, kh1_gsmem_src_reads;
  * its own earlier binding back; 2 check mode; 0 bound anew.  Counts: taken back, their blocks, checked, differed */
 extern int kh1_gsmem_srcback;
 extern u32 kh1_gsmem_src_back[4];
+/* (config srcwait=, host KH1_HOST_SRCWAIT; 1 the default, 0 off; with srcback) a repeated binding's blocks stored since wait
+ * in their source again, so the frame copy notes them.  Counts: repeats with such blocks, the blocks, put back, differed */
+extern int kh1_gsmem_srcwait;
+extern u32 kh1_gsmem_src_wait[4];
 /* (config ldprof=1, profiling) the small loads' parts, while kh1_gsmem_ldp_on (gsmem.c names them) */
 extern int kh1_gsmem_ldp_on;
 extern u32 kh1_gsmem_ldp_us[8], kh1_gsmem_ldp_n[8], kh1_gsmem_ldp_why[6];

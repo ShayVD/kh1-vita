@@ -2057,6 +2057,18 @@ static u32 sb_rkey(u32 bp, u32 psm, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
  * kh1_gsmem_src_back: [0] uploads taken back, [1] their blocks, [2] checked, [3] differed */
 int kh1_gsmem_srcback = 1;
 u32 kh1_gsmem_src_back[4];
+/* #448 attempt 2 (config srcwait=, host KH1_HOST_SRCWAIT; 1 the default, 0 off; only with srcback): a binding some of
+ * whose blocks were stored since (its age at a take, a reader) is still a repeat for sb_repeat while their versions
+ * stand, and the frame copy notes only waiting blocks: from then on the GPU thread reads those blocks' bytes from GS
+ * memory's copy.  Without srcback the ring of bindings came round every few hundred frames, the upload was bound anew
+ * and its blocks waited again; a binding taken back is never pushed out, so the reads went on for good (Traverse
+ * Town: 17.2 blocks a frame of an off-screen target's upload, gpu.gsreads 1.07 -> 19.8).  With srcwait a repeat of a
+ * binding also named since the last take but one puts those blocks back to wait in their source (sb_wait): the same
+ * bytes, so no version, stamp or hash moves.  A rarer upload is left stored: it would only be stored again for its age.
+ * kh1_gsmem_src_wait: [0] repeats with blocks not waiting, [1] those blocks, [2] blocks put back to wait, [3] (srcback=2)
+ * blocks whose source is not GS memory's bytes */
+int kh1_gsmem_srcwait = 1;
+u32 kh1_gsmem_src_wait[4];
 /* (config ldprof=1, profiling, 0 the default: gsimage.c w_load_gen and w_big_drop) while kh1_gsmem_ldp_on, the parts of
  * a small load: us [0] the transfer's registers and addresses, [1] the repeat tests, [2] the source's samples (in 1, 3 and
  * 4 too), [3] a new binding, [4] a binding taken back, [5] a load not bound (compared or stored), [6] w_big_drop, [7]
@@ -2543,6 +2555,33 @@ static int sb_valid(u32 i, const u32 *at) {
     return 1;
 }
 
+/* #448 (srcwait): binding i, a repeat (sb_valid) of the upload in progress, its blocks stored since put back to wait */
+static void sb_wait(u32 i) {
+    u32 lg = kb_lg(trx.psm), bw = blk_w(trx.psm), bh = blk_h(trx.psm), bx, by, b;
+    kh1_gsmem_src_wait[0]++;
+    kh1_gsmem_src_wait[1] += sbd[i].n - sbd[i].own;
+    if (!kh1_gsmem_srcwait || !SNAPSRC_ON || snap_takes - sbd[i].tk >= 2 || sbd[i].sampled == 2) return;
+    sb_room(sbd[i].n); /* (may store blocks, this binding's too: before the walk) */
+    if (!sbd[i].tag) sbd[i].sampled = 0; /* (sampled again when stored) */
+    for (by = 0; by < trx.h; by += bh)
+        for (bx = 0; bx < trx.w; bx += bw) {
+            b = trx.at[by * trx.w + bx] >> lg & 16383;
+            if (sb_of[b] || lz_s[b]) continue; /* (a kept block waiting there holds the same bytes, noted itself) */
+            sb_of[b] = (u16)(i + 1);
+            sb_xy[b] = bx | by << 16;
+            sbd[i].own++;
+            lz_list[lz_n++] = (u16)b;
+            kh1_gsmem_src_wait[2]++;
+            if (kh1_gsmem_srcback == 2) {
+                u8 t[256] __attribute__((aligned(16)));
+                u32 st;
+                const u8 *at = sb_at(b, &st);
+                snp_decode(t, sbd[i].psm, at, st);
+                kh1_gsmem_src_wait[3] += memcmp(t, vm + b * 256, 256) != 0;
+            }
+        }
+}
+
 /* binding i the upload in progress again (the same source over the same rectangle, all of it still waiting): 1 when
  * taken as a repeat, nothing bound */
 static int sb_repeat(u32 i, const void *src, u32 bytes) {
@@ -2565,6 +2604,7 @@ static int sb_repeat(u32 i, const void *src, u32 bytes) {
         }
         if (!drawn) {
             kh1_gsmem_src_repeats++;
+            if (kh1_gsmem_srcback && sbd[i].own != sbd[i].n) sb_wait(i);
             sbd[i].tk = snap_takes; /* (sent again: the source is the game's still) */
             sb_done(bytes);
             return 1;
