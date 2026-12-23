@@ -36,7 +36,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_natobj.c",
         "docs/emulation-map.md"
       ],
-      "agent": "a1dc086e91d79ea6e"
+      "agent": "a1dc086e91d79ea6e",
+      "reported": true
     },
     {
       "issue": 430,
@@ -581,6 +582,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued",
       "needs": "hardware",
       "note": "Vita3K: KiB fed without models -86 %; 229,140 blocks checked, 0 differ; time not measured, may be small"
+    },
+    {
+      "issue": 470,
+      "what": "atfobj=1 (no alpha test on lit object draws that cannot fail it)",
+      "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0",
+      "read": "3D GPU ms a window; the worker-a-frame-ahead count in the atfobj= line",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: 70 % of tt and 54 % of dj lit draws; all blended, so only the discard cost can go; default to 0 if within noise"
     }
   ],
   "owner_decisions": [
@@ -1358,3 +1368,4 @@ continue.
 - 2026-12-23T02:35Z vita 7: #473 attempt 1 reported (gumfeed=1), gate running
 - 2026-12-23T02:38Z vita 7: #473 gate PASS, merged into batch/112 (448 474 473)
 - 2026-12-23T02:39Z vita 7: Vita3K runs starved behind #411's loop; workers told to queue with runlock v3k. #476 held until that queue clears
+- 2026-12-23T03:05Z vita 7: #470 attempt 1 reported (atfobj=1), gate running; filed 480 (blend off at alpha 0x80); #471 confirmed by reading, now depends on #470
