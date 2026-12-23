@@ -37,6 +37,11 @@ int kh1_vu1_natone;
 u32 *(*kh1_vu1_bd_room)(u32 maxqw);
 void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n, u32 slot, u32 id);
 int (*kh1_vu1_map_rowsref)(const u32 (*rows)[4], u32 nq); /* (2026-11-22, natmapop) */
+/* 2026-12-22: v0.4.5's rowsonce / natshort callbacks (vu1.h), which dmawalk.c sets and only vu1.c calls */
+int (*kh1_vu1_map_rowssame)(u32 gen);
+u32 (*kh1_vu1_map_rowsgen)(void);
+int (*kh1_vu1_map_shortput)(const u32 *s);
+int (*kh1_vu1_map_sumlast)(const u32 *p, u32 *s);
 void (*kh1_vu1_bd_mark)(void);
 int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) { none("kh1_vu1_bdraw"); return 0; }
 void kh1_vu1_bdraw_rec_begin(u32 (*tags)[2], u32 n) { none("kh1_vu1_bdraw_rec_begin"); }

@@ -26,9 +26,13 @@
  *                             ux0:data/kh1/sndrec.bin (tests/host/snd_test.c replays it); off by default
  *       sndprof=1             2026-11-19 (#216): a "sound by pass" line each window, the mix's time split by pass
  *                             and its voices counted (spu2.c); off by default (it reads the clock per pass and block)
- *       sndngs=N              2026-12-13 (docs/spu2-ngs.md): 1 (the default) plays the voices on the audio DSP
+ *       sndngs=N              2026-12-13 (docs/spu2-ngs.md): 1 plays the voices, but the streamed ones, on the audio DSP
  *                             (SceNgs, host/vita/sndngs.c): the ARM keeps the driver, the envelopes and the reverb;
- *                             0 the ARM mix as before (also what a failed setup falls back to)
+ *                             0, the default since 2026-12-22 (#469), the ARM mix (also what a failed setup falls
+ *                             back to)
+ *       sndnax=N              2026-12-22 (#469, #383; docs/voice-streams.md): 1 (the default) a voice clip's NAX reads
+ *                             its start until the mixer has keyed it on; 0 the mixer's own, as before (clips lose
+ *                             their first 163 ms)
  *       crashrep=N            0.4.9 (host/vita/crashrep.c): 1 (the default) a crash writes ux0:data/kh1/crash.txt
  *                             (kubridge's exception handlers), then the system's psp2core as before; 2 the game ends
  *                             after writing it; 0 none.  The next start copies it into kh1.log ("kh1-crash:" lines)
@@ -51,6 +55,7 @@ int kh1_keys_audio(char *line, char *v) {
     else if (strcmp(line, "sndrec") == 0) kh1_vita_snd_rec = atoi(v); /* 2026-11-11: audio.c's sound recording */
     else if (strcmp(line, "sndprof") == 0) { extern int kh1_spu2_prof; kh1_spu2_prof = atoi(v); } /* #216: the mix by pass */
     else if (strcmp(line, "sndngs") == 0) { extern int kh1_vita_sndngs; kh1_vita_sndngs = atoi(v); } /* 2026-12-13: sndngs.c */
+    else if (strcmp(line, "sndnax") == 0) { extern int kh1_spu2_naxsync; kh1_spu2_naxsync = atoi(v); } /* 2026-12-22: spu2.c */
     else if (strcmp(line, "crashrep") == 0) { extern int kh1_vita_crashrep; kh1_vita_crashrep = atoi(v); } /* 0.4.9: crashrep.c */
     else if (strcmp(line, "fastcmp") == 0) { extern int kh1_vita_fastcmp; kh1_vita_fastcmp = atoi(v); } /* 0.4.9: fastcmp.c */
     else if (strcmp(line, "sndmask") == 0) { extern int kh1_vita_snd_mask; kh1_vita_snd_mask = (int)strtoul(v, 0, 16); } /* #437 */

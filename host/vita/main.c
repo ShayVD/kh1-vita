@@ -1237,6 +1237,18 @@ static int watchdog(SceSize args, void *argp) {
                 void kh1_vita_snd_prof_report(void);
                 if (kh1_spu2_prof) kh1_vita_snd_prof_report();
             }
+            { /* 2026-12-22 (#469, docs/voice-streams.md): the voice clips' streams, spu2.c's counters */
+                extern u32 kh1_spu2_stream_n[4];
+                extern int kh1_spu2_naxsync, kh1_vita_sndngs;
+                static u32 st0[4];
+                u32 st[4];
+                int i;
+                for (i = 0; i < 4; i++) st[i] = kh1_spu2_stream_n[i] - st0[i], st0[i] += st[i];
+                if (st[0] | st[1] | st[2])
+                    vlog("kh1-vita: sound streams: %u clips started, %u chunks, %u over sound not played yet (%u so far), "
+                         "%u start addresses answered, sndnax=%d, sndngs=%d\n", st[0], st[1], st[2], st0[2], st[3],
+                         kh1_spu2_naxsync, kh1_vita_sndngs);
+            }
             { /* 2026-12-13: sndngs=1, the audio DSP's side (sndngs.c) */
                 void kh1_vita_ngs_report(void);
                 kh1_vita_ngs_report();
