@@ -381,6 +381,9 @@ pixel for pixel. tests/host/atfree_test.c checks the range test against atest.c'
 AREFs, TFX / TCC and texel / vertex ranges (their ends and points between, one past each end), and the texture
 summaries.
 
+The texel ranges come with each texture's and palette's upload, not from the GS worker's cache, which may be a frame ahead
+(`atfsafe=1`, #471; docs/emulation-map.md "atfree on the lit object draws").
+
 Keys: `atfree=1` (default; host `KH1_HOST_ATFREE`), `0` as before, `2` check mode: nothing changes on screen; each draw
 that would be taken has its texel range read again from the texture (no memo) and its runs' own vertex alphas compared
 with natmap's range (natjc's whole chunk). Log a window (`kh1-vita: natra-9: atfree=...`): draws and indices taken,
