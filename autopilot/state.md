@@ -27,20 +27,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "aa4a8cc1c76f6de53"
     },
     {
-      "issue": 470,
-      "branch": "perf/470-atfree-drop-the-alpha-test-on-native",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-470",
-      "started_at": "2026-12-23T04:42Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/cmdbuf.c",
-        "host/port/atfree.c",
-        "host/vita/keys/keys_natobj.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "a022ef5d8265afb4a"
-    },
-    {
       "issue": 479,
       "branch": "fix/479-natobj-fall-back-when-the-lit-skinned-or",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-479",
@@ -64,19 +50,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gpu.c"
       ],
       "agent": "a022e83e3f927fde7"
-    },
-    {
-      "issue": 455,
-      "branch": "perf/455-a-route-into-di-room-5-s-storm-event",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-455",
-      "started_at": "2026-12-23T06:04Z",
-      "last_commit_at": null,
-      "files": [
-        "tests/host/pads/",
-        "docs/destiny-islands-profile.md"
-      ],
-      "agent": "a4ffbb63066a20aae",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -599,12 +572,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     },
     {
       "issue": 470,
-      "what": "atfobj=1 (no alpha test on lit object draws that cannot fail it)",
-      "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0",
-      "read": "3D GPU ms a window; the worker-a-frame-ahead count in the atfobj= line",
+      "what": "atfobj=1 (lit object draws lose the alpha test only where that adds no program or pipeline change)",
+      "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0 and atfobj=3 vs 0, one VPK",
+      "read": "3D GPU ms a window; the recording thread ms for atfobj=1",
       "status": "queued",
       "needs": "hardware",
-      "note": "Vita3K: 70 % of tt and 54 % of dj lit draws; all blended, so only the discard cost can go; default to 0 if within noise"
+      "note": "Vita3K: 35 % of the droppable area on tt, 50 % on dj; counters equal to atfobj=0. If atfobj=3 gains nothing, turn the feature off; if only 3 gains, weigh it against 3-18 % more pipeline sets"
     },
     {
       "issue": 454,
@@ -861,12 +834,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/113",
     "base": "98de5896702765a7982bfb0c49a1d44f6b7935ee",
     "issues": [
-      476
+      476,
+      455,
+      470
     ],
     "merges": [
-      "1ec5913920174f7488e698ddfbf5f863d502efc3"
+      "1ec5913920174f7488e698ddfbf5f863d502efc3",
+      "2c9c9aee0ae1692396ee26d473b662d02a3cadb9",
+      "4824835934fa0abb9ff4dac9f602e1550dea29e8"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -1413,3 +1390,7 @@ continue.
 - 2026-12-23T06:02Z vita 7+8: batch/113 open (476)
 - 2026-12-23T06:04Z vita 7+8: dispatched #479 #481 #455; 5 workers with #448 #470 (attempt 2)
 - 2026-12-23T07:52Z vita 8: #455 attempt 1 reported: di5_storm_vita.txt, no save needed; the old pad failed on the console's save, not on timing. Gate running. After its merge: add hw_routes di5storm to config.json and hw keys to perf_candidates 441 454 476 (plan S1-S5 in the report). Filed 484. kb candidate for the retro: route-fails-on-console-check-the-save-first
+- 2026-12-23T07:54Z vita 7: #470 attempt 2 reported: atfobj=1 adds no pipe.sets / prog.binds (checked by me: tt dj di3scene po7, +0.0%), stays the default (AGENTS.md: improvements on); its gate runs beside #455's
+- 2026-12-23T08:53Z vita 8: #455 gate PASS, merged into batch/113 (476 455). After batch 113 lands: hw_routes di5storm in config.json, hw keys for 441 454 476; use its pad for the batch's storm check
+- 2026-12-23T08:57Z vita 7: #470 attempt 2 gate PASS, merged into batch/113 (476 455 470)
+- 2026-12-23T08:57Z vita 7+8: batch 113 (476 455 470) testing; nothing free to dispatch before it lands
