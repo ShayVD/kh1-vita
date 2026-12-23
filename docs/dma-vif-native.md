@@ -4,6 +4,13 @@ The first component of [emulation-map.md](emulation-map.md) to take out. A plan 
 costs are copied from the docs named in each row, from builds before `natobj=2` became the Vita's default
 (2026-11-17), so **no figure here is for today's defaults** (step 0).
 
+**Sender names before #472 (2026-12-23).** The walk's census kept the last `PlatDmaSend` caller's name for a chain
+started by a CHCR write. On channel 1, `func_00106b98`, `func_001274c8`, `func_00106e18`, `func_0015f388` and the HUD
+below are such stale names (the first three and the HUD send on channel 2 only). The real senders are mdlpkt.c
+`func_00108d90` (renderer A, the shadows' set-ups) and wm.x `func_00f67170` (the Gummi chains, with
+`func_00f671d8` and gb.x's copies); `func_00127500` (the shadows' END blocks) is right. The tables of the #320
+section are corrected; the older text is as written.
+
 ## What "native" means for this component
 
 The walk (`host/null/dmawalk.c`, `kh1_dma_walk`, called from `host/null/plat_null.c`'s DMA sends) exists because the
@@ -1391,12 +1398,12 @@ after every native path refused the send; senders named with addr2line on the bu
 | route | sender | shape (first tags) | walked |
 | --- | --- | --- | --- |
 | tt, dj | `func_0015f018` | one END block (boot) | 1 |
-| tt, dj | `func_00106b98`, `func_001274c8` | far mesh / shadow set-up, the first of each (raset learns the program from it) | 1-3 |
-| di3scene | `func_00106b98` (dmapool.c, renderer A's node) | REF P4 (188 qw), REF 9, REF 42, REF header 2, **REF block 346 qw**, END | **2,251** |
+| tt, dj | `func_00108d90` | far mesh / shadow set-up, the first of each (raset learns the program from it) | 1-3 |
+| di3scene | `func_00108d90` (mdlpkt.c, renderer A's node) | REF P4 (188 qw), REF 9, REF 42, REF header 2, **REF block 346 qw**, END | **2,251** |
 | di3skip | the same | the same (block 346 qw) | 892 |
 | dcscene | the same | the same (block 367 qw) | 1,951 |
-| gummi | `func_0015f388` (mdlgs, the Gummi chains) | REF, REF, END (96,078); REF, REF, CALL, RET, REFE (50,217) | **146,295** |
-| gummi | `func_00106b98` | REF, REF, CALL, RET, REFE (the same Gummi shape) | 4,457 |
+| gummi | wm.x `func_00f67170` (the Gummi chains; logged as `func_0015f388`) | REF, REF, END (96,078); REF, REF, CALL, RET, REFE (50,217) | **146,295** |
+| gummi | the same (logged as `func_00106b98`) | REF, REF, CALL, RET, REFE (the same Gummi shape) | 4,457 |
 
 The senders the issue named were not walked on these routes: the HUD (gauge.c `func_00242c08`, dmgnum.c), the effects
 P6-P8, `func_00106e18` (grideff.c) and the shadows (`func_00127500` / `func_001274c8`, taken by raset / natp1call /
@@ -1448,7 +1455,7 @@ sky / sea) is what judges the draw (kb `gpu-path-can-drop-effects-while-counters
 **The counter.** perfcount's `dma.v1.walked` still counts rasmall's programs alone until `host/vita/perfcount.c` adds
 `kh1_dma_rs_n[0]` to its taken sends (a patch outside #320's files); with it tt / dj fall from ~1 a frame to ~0.
 
-What is still walked on channel 1 after this: the Gummi chains (`func_0015f388`, gumcall's territory, ~150,000 sends a
+What is still walked on channel 1 after this: the Gummi chains (wm.x `func_00f67170`, gumcall's territory, ~150,000 sends a
 flight route; their own row in emulation-map.md 3b) and the few first sends a program is learned from.
 
 ## #323, first step: the last walked channel-1 sends (2026-12-15)
