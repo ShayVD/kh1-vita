@@ -10,6 +10,7 @@
 #include "common.h"
 #include "../../host/null/gsmem.h"
 int kh1_gsmem_snap_src_block(u32 b, u32 *out); /* #328 (gsmem.c, read by vitagl.c) */
+extern int kh1_gsmem_snapoff; /* #448 (srcwait_test) */
 int kh1_gsmem_snap_src_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride);
 
 int printf(const char *, ...);
@@ -969,6 +970,7 @@ static void srcwait_test(void) {
         kh1_gsmem_srcback = on == 2 ? 2 : 1;
         kh1_gsmem_srcwait = on != 0;
         memset(kh1_gsmem_src_wait, 0, sizeof kh1_gsmem_src_wait);
+        memset(kh1_gsmem_src_back, 0, sizeof kh1_gsmem_src_back);
         for (n = 0; n < 9; n++) {
             if (n == 0 || n > 4) {
                 kh1_gsmem_src_tag = 100;
