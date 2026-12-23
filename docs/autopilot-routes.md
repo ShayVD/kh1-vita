@@ -423,9 +423,63 @@ Against batch 113's old pads, a frame: the `tt` event draws 75.5 (76.7) and 36,4
 and 42,100 (42,000). The parts under the player's control differ (no party): the `tt` walk 73.9 draws (64.9), `tt2` 80.9
 (76.2). So the new routes start their own console series; do not continue the old one with them.
 
-**`dj` and `items` still need the card.** They count DOWNs (five to save 06, six to 07) from the newest save, so they
+**`dj` and `items` still need the card** (#487 below: new pads that do not). They count DOWNs (five to save 06, six to 07) from the newest save, so they
 work only while the newest save is in slot 01, as in every console log so far. With card b `dj_fight_vita.txt` loads
 nothing: the log ends with `world 0 room 0` as its only room (`dj-old-b`), so a failure is plain to see. Two ways round it
 did not work: UP presses to the list's top first (`dj-slot-a`, `-b`: nothing loads, on card a either), and a New Game
 with `goto=5,2,6` (`dj-new-a`, `-b`: the thicket with no fight, 20-28 draws a frame against 52-99). `items` needs a
 save's items.
+
+## The scene's facts in the log (#487)
+
+Every run's `kh1.log` says which scene it played, in one form, always on (host/null/room.c; `grep kh1-facts`):
+
+    kh1-facts: frame 2530: save slot 6: world 8 room 7 entrance 63
+    kh1-facts: frame 2598: room 8 7 entrance 63 asked 2530 player -418 0 288
+    kh1-facts: frame 2864: event starts
+
+The lines: the save loaded, with its slot and room, or `new game`; each room on the first frame it has its player, with
+the frame of its change and the player's whole-unit position; `evm NAME`, a scene file asked for; `event starts`,
+`event ends` and `event ends skipped`; and `saveslot=N: ...` (below). Nothing is printed per frame, and a run prints at
+most 500 of them.
+
+**Compare two runs with the tool, before their numbers:**
+
+    python3 tools/vita/scene_facts.py A/kh1.log B/kh1.log [C/kh1.log ...]
+
+It prints the facts side by side and compares each log with the first. Exit 0: the same scene. 1: the scenes differ; each
+difference is named, and so is the frame of the first one (up to there two runs can still be compared). 2: a log holds too
+little (nothing loaded, or no room change lines). Times may be 60 frames apart; use `--frames 200` for the console
+against Vita3K, whose loads are shorter. When one run stopped earlier, the other's later facts are left out.
+
+A log from before these lines is read from its `room change`, `loaded *.evm`, `kh1-skip: ... event` and `view: player`
+lines. It does not have the save's slot, the `.evm` frames or the exact first positions, and it has the events only with
+`skipscenes=1` or `scenelog=1`; the tool says so. What it found in the old logs:
+
+| logs | answer |
+| --- | --- |
+| `tt` 0.8.301 against 0.8.304 | differ: the save's room, the first position, the scene files, the event's end |
+| `tt` 0.8.304, two runs | the same |
+| `tt` 0.8.301, two runs | the same up to 6,755, where only one run's walk starts another event |
+| batch 113 against batch 114, all ten Vita3K routes | the same |
+| `dj` 0.8.310 against batch 114, `--frames 200` | the same |
+
+## The save slot key (#487)
+
+`saveslot=N` in config.txt (1-99; host `KH1_HOST_SAVESLOT`) opens the load screen's list on save slot N, not on the newest
+save. It is for test routes. Without it, or with 0, the game chooses as before. If the slot is empty or its save cannot
+be read, the log says `nothing is loaded`, and every row of the list is empty, so no press can load another save. The key
+only changes the load screen's tables in memory; it never writes to the card.
+
+| pad | config | reaches |
+| --- | --- | --- |
+| `dj_fight_slot_vita.txt` | `saveslot=6 goto=5,2,6 skipscenes=1 frames=4500` | `dj_fight_vita.txt`'s fight |
+| `items_slot_vita.txt` | `saveslot=7 frames=8600` | `items_vita.txt`'s menus |
+
+They are the old pads without the DOWNs, every other press on its old frame. The old pads stay for the Vita3K baselines.
+
+@@RUNS@@
+
+**Why UP presses did not work (#484).** The list wraps: a fresh UP on the first of its 99 rows goes to row 99
+(`func_001fd858`, winmenu_cursor.nostrict.c). Ten UPs from slot 01 so end near slot 90, and the five DOWNs after them on
+another empty row, where CIRCLE loads nothing. This is read from the code, not watched in a run.
