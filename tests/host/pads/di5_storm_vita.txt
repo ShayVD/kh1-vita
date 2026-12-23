@@ -1,0 +1,40 @@
+# di5_storm_vita.txt (2026-12-23, #455; docs/destiny-islands-profile.md "The console route into the storm event"):
+# Destiny Islands' storm night, world 1 room 5 (entrance 14), into the event at the islet's bridge (di06_n021 / n022).
+# Needs no memory card save: a New Game (dc_scene_en.txt's start, with di_start.txt's waittitle), then goto=1,5,14
+# leaves the Dive.  A new game's story flags let the arrival event di06_n011 play, and only then does the bridge's
+# event wait for the player; a save past the island (the console's newest) arrives with neither.
+# There is no walk from the beach: "fx place" stands Sora on the sand before the bridge, and the goto lines walk him
+# onto it.  They are repeated in case a Heartless holds him; in the event the stick does nothing.
+#   3300-3800  waitplayer: the goto fires after 120 frames of the Dive and the player goes; whichever of these lines
+#              the clock stands on then holds it until room 5 has loaded, however long that takes
+#   5000       n011 is over (about line 4270); place, then walk
+# Vita3K / Vita: pad=di5_storm_vita.txt goto=1,5,14 skipscenes=1 scenelog=1 frames=10000 (one key a line)
+1250 - waittitle
+2000 CIRCLE
+2002 -
+2200 CIRCLE
+2202 -
+2400 CIRCLE
+2402 -
+2600 CIRCLE
+2602 -
+2800 CIRCLE
+2802 -
+3000 CIRCLE
+3002 -
+3200 CIRCLE
+3202 -
+3300 - waitplayer
+3425 - waitplayer
+3450 - waitplayer
+3500 - waitplayer
+3600 - waitplayer
+3700 - waitplayer
+3800 - waitplayer
+5000 - fx place 2250 -480 1265
+5030 - goto 2600 1076 40
+5120 - goto 3132 746 40
+5300 - goto 2303 1261 40
+5400 - goto 2600 1076 40
+5460 - goto 3132 746 40
+5700 -
