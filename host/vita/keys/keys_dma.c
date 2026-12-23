@@ -71,6 +71,17 @@
  *                             with owed unpacks and each native set-up compared with the old path); + 256 with 128
  *                             the set-up check's mutant (gumfast=440: every set-up compare should differ).  The log's
  *                             gumgo line counts them (vu1.c kh1_vu1_go_n; docs/gummi-flight-profile.md "#402")
+ *       gumsend=N             #421 (dmawalk.c gw_send): the Gummi overlays' VIF1 chains taken at their send, without the
+ *                             tag loop, the models in them through gumcall's records: 1 the chains with no object (the
+ *                             view and the GS registers alone), 2 the chains with objects, 3, the default, both; 0 off
+ *                             (walked tag by tag, as before); + 4 the check mode (one such chain in two walked code by
+ *                             code and its calls into VIF1 compared with the taking's); + 8 with 4 the check's mutant
+ *                             (every chain compared should differ).  Off with gumcall=0.  A chain taken is not counted
+ *                             in dma.v1.walked
+ *       gumfeed=N             #473 (dmawalk.c gp_have): in those chains, an object's program block whose program micro
+ *                             memory already holds is handed on without its MPGs: 1, the default; 0 every block whole (as
+ *                             before); 2 the check mode (each such block made both ways, the VIF1 / VU1 states
+ *                             compared, the whole way's kept); 6 the check's mutant (every compare should differ)
  *       p2same=0              PATH2's image qwords stored as they come (as before 2026-11-06); 1, the default: a whole
  *                             IMAGE packet there skipped when it brings the same bytes again (dmawalk.c img_piece)
  *       p2join=0              PATH2's IMAGE packets reach the GS worker in 1,024-qword pieces (as before 2026-11-07); 1,
@@ -109,6 +120,8 @@ int kh1_keys_dma(char *line, char *v) {
         extern int kh1_dma_gumfast;
         kh1_dma_gumfast = atoi(v) < 0 ? 0 : atoi(v);
     }
+    else if (strcmp(line, "gumsend") == 0) { extern int kh1_dma_gumsend; kh1_dma_gumsend = atoi(v) & 15; } /* #421: 0 off, + 4 check */
+    else if (strcmp(line, "gumfeed") == 0) { extern int kh1_dma_gumfeed; kh1_dma_gumfeed = atoi(v) & 7; } /* #473: 0 off, 2 check */
     else if (strcmp(line, "hudmemo") == 0) { extern int kh1_dma_hudmemo; kh1_dma_hudmemo = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "bcall") == 0) { extern int kh1_dma_bcall; kh1_dma_bcall = atoi(v) ? 1 : 0; } /* 2026-11-19, step 3 */
     else if (strcmp(line, "bowe") == 0) { extern int kh1_dma_bowe; kh1_dma_bowe = atoi(v) >= 3 ? 3 : atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; } /* 2026-11-19, step 3; 3: #313 */
@@ -206,6 +219,35 @@ void kh1_keys_dma_log_window(int part) {
             memcpy(d0, kh1_dma_gd_n, sizeof d0);
             memcpy(b0, kh1_vu1_gd_n, sizeof b0);
             w0 = w;
+        }
+        { /* #421: the Gummi chains taken at their send (dmawalk.c gw_send), when there were any */
+            extern int kh1_dma_gumsend;
+            extern u32 kh1_dma_gw_n[11];
+            static u32 g0[11];
+            u32 g[11], j, any = 0;
+            for (j = 0; j < 11; j++) {
+                g[j] = kh1_dma_gw_n[j] - g0[j];
+                any |= g[j];
+            }
+            if (any)
+                vlog("kh1-vita: gumsend=%d (#421): Gummi chains taken at their send: %u with no object, %u with objects (%u "
+                     "CALLs; %u models straight from their record, %u through gumcall), %u of them tag by tag from some "
+                     "step; %u left to the walk; check mode: %u compared (%u calls into VIF1), %u differ, %u not "
+                     "comparable\n", kh1_dma_gumsend, g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7], g[10], g[8], g[9]);
+            memcpy(g0, kh1_dma_gw_n, sizeof g0);
+        }
+        { /* #473: what those chains fed, and their program blocks' MPGs left out (dmawalk.c gp_have) */
+            extern int kh1_dma_gumfeed;
+            extern u32 kh1_dma_gp_n[9];
+            static u32 g0[9];
+            u32 g[9], j;
+            for (j = 0; j < 9; j++) g[j] = kh1_dma_gp_n[j] - g0[j];
+            if (g[0] | g[4])
+                vlog("kh1-vita: gumfeed=%d (#473): %u Gummi program blocks, %u with their MPGs left out; fed %u KiB of MPGs "
+                     "(%u KiB left out), %u KiB of other data, %u KiB of models handed on; %u blocks' words had changed; "
+                     "check mode: %u compared, %u differ\n", kh1_dma_gumfeed, g[0], g[1], g[2] >> 8, g[3] >> 8, g[4] >> 8,
+                     g[5] >> 8, g[8], g[6], g[7]);
+            memcpy(g0, kh1_dma_gp_n, sizeof g0);
         }
         { /* #418: #402's owed absolute Gummi unpacks (gumfast bit 32; vu1.c nc_go, vu1_draw.h ndg_setup: kh1_vu1_go_n
            * [0] owed, [1] never written, [2] qwords not written, [3]-[6] check flushes / hits, [7] refused, [8] native

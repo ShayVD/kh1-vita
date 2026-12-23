@@ -858,6 +858,21 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   "$W/gsqueue_test" plain w > "$W/gsqueue_w.log" || { cat "$W/gsqueue_w.log"; exit 1; }
   "$W/gsqueue_test" thread w > "$W/gsqueue_tw.log" || { cat "$W/gsqueue_tw.log"; exit 1; }
   tail -n 2 "$W/gsqueue_w.log" | head -n 1
+  # #430 (host/null/pipes.c frame_op): the frame op by each of its routes (recq=, recframe=, recthread=) hands the hook the
+  # same frames and natvb numbers, none published before the hook has read its frame.  Linked with
+  # pipes.c and the recorder.
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DKH1_GSQ_FRAMES -I"$ROOT/include" -I"$ROOT/host/include" \
+      -I"$ROOT/host/null" -o "$W/gsqueue_frames" \
+      "$ROOT/tests/host/gsqueue_test.c" "$ROOT/host/null/pipes.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
+      "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+      "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
+      "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c" \
+      "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c" \
+      "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" \
+      "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
+      "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
+  "$W/gsqueue_frames" frames > "$W/gsqueue_frames.log" || { cat "$W/gsqueue_frames.log"; exit 1; }
+  tail -n 1 "$W/gsqueue_frames.log"
   # the GS memory it feeds (host/null/gsmem.c, session 80)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsmem_test" \
       "$ROOT/tests/host/gsmem_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"
@@ -1148,6 +1163,13 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/port/canvas.c" -lm
   "$W/storeread_test" > "$W/storeread.log" || { cat "$W/storeread.log"; exit 1; }
   tail -n 1 "$W/storeread.log"
+  # #465: the menus' canvas-wide window fills (winpart.nostrict.c func_00205938 / func_00205e30) to the wide view's
+  # edges (widemenu=1), a narrower window, the 4:3 view and widemenu=0 unchanged; --gc-sections keeps the two fills
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -fno-strict-aliasing -ffunction-sections -fdata-sections -DKH1_HOST \
+      -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/src" -Wl,--gc-sections -o "$W/winfill_test" "$ROOT/tests/host/winfill_test.c" \
+      "$ROOT/src/text/winpart.nostrict.c" -lm
+  "$W/winfill_test" > "$W/winfill.log" || { cat "$W/winfill.log"; exit 1; }
+  tail -n 1 "$W/winfill.log"
   # KH1_HOST_COUNTS's high-water marks (host/null/counts.c, session 96)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/counts_test" \
       "$ROOT/tests/host/counts_test.c" "$ROOT/host/null/counts.c"

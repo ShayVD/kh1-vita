@@ -661,6 +661,13 @@ int kh1_vu1_vm_data_n(const u32 *w, u32 n) {
     return kh1_vu1_vifmodel == 0;
 }
 
+/* #473 (host/null/dmawalk.c gumfeed): moved by every write that changes micro memory (an MPG of other words, a reset);
+ * the same value as before means micro memory holds what it held then */
+u32 kh1_vu1_micro_gen(void) {
+    VM_PAY(); /* #323 vifmodel */
+    return micro_gen;
+}
+
 /* the send ends: its words may change after it (host/null/dmawalk.c) */
 void kh1_vif1_end(void) {
     if (NC_ANY) { /* (the log's writes hold nothing: a held unpack is the model's own) */
@@ -692,6 +699,7 @@ void kh1_vif1_reset(void) {
     VM_PAYAT(0); /* #323 vifmodel */
     memset(mem, 0, sizeof mem);
     memset(micro, 0, sizeof micro);
+    micro_gen++; /* (#473: micro memory changed: kh1_vu1_micro_gen, tr_find) */
     mpg_wrote(0, 2 * MICRO_N);
     memset(vf, 0, sizeof vf);
     vf[0][3] = 0x3F800000;

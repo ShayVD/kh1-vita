@@ -31,3 +31,27 @@
 {"date": "2026-12-16", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#320"}
 {"date": "2026-12-17", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#436"}
 {"date": "2026-12-17", "id": "gpu-path-can-drop-effects-while-counters-trade", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#440"}
+{"date": "2026-12-22", "id": "ps2-platform-calls-through-plat-wrappers", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#447"}
+{"date": "2026-12-22", "id": "missing-build-input-must-fail", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#451"}
+{"date": "2026-12-22", "id": "stale-env-sh-after-kit-update", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#451"}
+{"date": "2026-12-22", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#421"}
+{"date": "2026-12-22", "id": "user-disc-read-in-place-refuse-early", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#421"}
+{"date": "2026-12-22", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#450"}
+{"date": "2026-12-22", "id": "iop-sound-replay-records-every-polled-answer", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#450"}
+{"date": "2026-12-22", "id": "user-disc-read-in-place-refuse-early", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#450"}
+{"date": "2026-12-22", "id": "vita-pad-mapping-unconfirmable-without-pad-log", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#453"}
+{"date": "2026-12-22", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#453"}
+{"date": "2026-12-22", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "judged by fixed-frame pictures with the effects visible (room 5 and Traverse Town), not by the counters alone", "outcome": "used", "phase": 8, "port": "kh1", "ref": "#441"}
+{"date": "2026-12-23", "id": "vita3k-virtual-time-gate-passes-render-thread-stall", "note": "work counters reported beside the times, and a console pair asked for", "outcome": "used", "phase": 8, "port": "kh1", "ref": "#448"}
+{"date": "2026-12-23", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "judged by fixed-frame pictures of the fight as well as counters", "outcome": "used", "phase": 8, "port": "kh1", "ref": "#448"}
+{"date": "2026-12-23", "id": "mutant-on-state-a-later-write-resets", "note": "the mutant changes a micro memory word compared before anything rewrites it, and its difference count equals the number of blocks compared (230,963)", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#473"}
+{"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#473"}
+{"date": "2026-12-23", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "compared fixed-frame pictures of a fight as well as the counters", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#470"}
+{"date": "2026-12-23", "id": "vita-fragment-shader-equality-compare", "note": "kept atfree's margin of 1 on each side, so an exact-equality test is never dropped", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#470"}
+{"date": "2026-12-23", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "fixed-frame pictures on both routes, plus the on-screen comparison, since counters alone would not show a wrong blit", "outcome": "used", "phase": 8, "port": "kh1", "ref": "#454"}
+{"date": "2026-12-23", "id": "vita3k-virtual-time-gate-passes-render-thread-stall", "note": "counts only are claimed from Vita3K, and the console pair is named as owed", "outcome": "used", "phase": 8, "port": "kh1", "ref": "#454"}
+{"date": "2026-12-23", "id": "ps2-platform-calls-through-plat-wrappers", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#454"}
+{"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "note": "explains why `blitgpu=2` cannot compare on Vita3K; the check now has a control that says so", "outcome": "used", "phase": 8, "port": "kh1", "ref": "#454"}
+{"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "note": "compared window grabs, not pictures read back from the GPU target", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#430"}
+{"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#476"}
+{"date": "2026-12-23", "id": "stale-env-sh-after-kit-update", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#476"}

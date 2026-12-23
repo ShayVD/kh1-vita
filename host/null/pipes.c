@@ -697,9 +697,16 @@ static void mm_keep(u32 lo, u32 hi, u32 ta, u32 tb, u32 id, u32 n, s32 slot) {
  * source key, [4] CLUT pages drawn, [5] lookups that found the bound kid's palette, [6] of them put again in a new
  * frame, [7] the consumer's fills, [8] the consumer's loads with no slot (its cache full), [9] check mode's compares,
  * [10] of them the kept palette differed, [11] the conversion now differed, [12] check mode's loads with no palette
- * bound to compare, [13] kids taken over by another key */
+ * bound to compare, [13] kids taken over by another key.
+ * #466: srcopn= is 32 by default, not 96.  The two caches split one slot numbering, so every slot the consumer keeps is
+ * one the worker's cache (every load srcop does not take: no source key, drawn CLUT pages, another op's) cannot fill.
+ * With 96 the worker had 160, and a busy frame binds more: Traverse Town's hotel with a speech window open and its
+ * second district ran the worker's cache full ("palette caches full: worker N" in the srcop= line), and a load with no
+ * slot is drawn with no palette: the speech bubble and the HP gauge were not seen.  The consumer's cache holds the kids'
+ * palettes, a few a frame (at most 8 filled in a watchdog window on batch 110's routes, 14 in a whole tt2 run with 16
+ * slots), so 32 leaves the worker 224 (cmdbuf_test palroom: a frame's 200 palettes) */
 int kh1_pipes_srcop = 1;
-int kh1_pipes_srcopn = 96; /* (the consumer's slots, 16 to 128) */
+int kh1_pipes_srcopn = 32; /* (the consumer's slots, 16 to 128) */
 u32 kh1_pipes_so_n[14];
 int kh1_gsmem_clut_keyed(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out);
 #define SO_SLOT (-7) /* (a_pslot: the bound palette is the keyed one, so_bkid; the consumer knows its slot) */
@@ -5303,13 +5310,17 @@ static void frame_begin(void) {
 }
 
 /* 2026-11-02 (natdraw.h natvb): with no GPU renderer of its own fencing them (kh1_natvb_fenced), the frame's commands
- * have been read once the frame ends: its cached runs' entries are free to go */
-static void vb_frame_done(void) {
-    if (!kh1_natvb_fenced && rec->xseq) kh1_natvb_publish(rec->xseq);
+ * have been read once its hook has returned: its cached runs' entries are free to go.  r: the frame the hook read.  With
+ * a fencing renderer nothing is published here: it takes r->xseq from the frame it is handed and publishes it once the
+ * GPU has finished that frame's scenes (vitagl.c frame_seq, gxm.c vb_prev) */
+static void vb_frame_done(const KH1CmdRec *r) {
+    if (!kh1_natvb_fenced && r->xseq) kh1_natvb_publish(r->xseq);
 }
 
-static void frame_end(void) {
-    vb_frame_done();
+/* the worker's end of a frame.  posted: its hook was posted to the GPU thread, which may not have read the frame yet,
+ * so that job publishes the frame's number (w_hook, w_hook_empty; #430), not this */
+static void frame_end(int posted) {
+    if (!posted) vb_frame_done(rec);
     kh1_cmd_reset_frame(rec);
     kh1_palcache_frame(pal);
     if (tex_ok) kh1_texcache_frame(tex);
@@ -5499,6 +5510,7 @@ static int snap_frame(void) {
     snap->ncmd = rec->ncmd;
     snap->npass = rec->npass;
     snap->ntgt = rec->ntgt;
+    snap->xseq = rec->xseq; /* #430: natvb's number, as sub_take: without it a fencing renderer never publishes */
     kh1_cmd_copy_cmds(snap, rec); /* (the commands and their records, cmdptr) */
     memcpy(snap->pass, rec->pass, rec->npass * sizeof rec->pass[0]);
     memcpy(snap->tgt, rec->tgt, sizeof rec->tgt);
@@ -5528,6 +5540,7 @@ static void w_hook(const u32 *a, const u32 *d, u32 n) {
     kh1_pipes_job_arg = a[0];
     so_rd = a[1]; /* #424 (srcop: the fills' copy of this frame) */
     kh1_pipes_frame_hook(snap);
+    vb_frame_done(snap); /* (#430: here, not at the worker's frame_end, which runs beside this job) */
     ck_check(snap_rc);
 }
 
@@ -5549,6 +5562,7 @@ static void w_hook_empty(const u32 *a, const u32 *d, u32 n) {
     (void)n;
     kh1_pipes_job_arg = a[0];
     kh1_pipes_frame_hook(snap_empty);
+    vb_frame_done(snap_empty);
 }
 
 /* the texels of texture cache entry `slot` the frame's upload reads (the copy's when the frame was copied) */
@@ -5816,7 +5830,7 @@ static void w_submit(const u32 *a, const u32 *d, u32 n) {
     kh1_pipes_job_arg = a[0];
     so_rd = a[3]; /* #424 (srcop) */
     kh1_pipes_frame_hook(s);
-    if (!kh1_natvb_fenced && s->xseq) kh1_natvb_publish(s->xseq);
+    vb_frame_done(s);
     ck_check(snap_rc);
     sub_ended(t0);
 }
@@ -5857,7 +5871,7 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
     kh1_pipes_job_arg = a[0];
     so_rd = so_last; /* #424 (srcop) */
     kh1_pipes_frame_hook(rec);
-    vb_frame_done();
+    vb_frame_done(rec);
     ck_check(snap_rc);
     sub_ended(t0);
     kh1_cmd_reset_frame(rec);
@@ -6018,6 +6032,7 @@ void kh1_pipes_frame(void) {
 }
 
 static void frame_op(void) {
+    int posted = 0;
     if (kh1_pipes_rq_frame && kh1_pipes_snap && kh1_recq_on && kh1_pipes_frame_hook && rec && !rq_frame()) return;
     memset(fr_tex, 0, sizeof fr_tex);
     memset(fr_pal, 0, sizeof fr_pal);
@@ -6038,10 +6053,11 @@ static void frame_op(void) {
             snap_empty->uring = rec->uring;
             snap_empty->ncmd = snap_empty->npass = 0;
             snap_empty->ntgt = rec->ntgt;
+            snap_empty->xseq = rec->xseq; /* #430: runs whose state draws nothing leave a number and no command */
             memcpy(snap_empty->tgt, rec->tgt, sizeof rec->tgt);
             kh1_pipes_gpu_put(w_hook_empty, &a, 1);
             pr_mark(KH1_REST_POST);
-            frame_end();
+            frame_end(1);
             pr_mark(KH1_REST_END);
             return;
         }
@@ -6059,6 +6075,7 @@ static void frame_op(void) {
         } else if (kh1_pipes_gpu_put) {
             pf_mark(4);
             kh1_pipes_gpu_put(w_hook, wa, 2);
+            posted = 1;
             pr_mark(KH1_REST_POST);
         } else {
             pf_mark(4);
@@ -6073,7 +6090,7 @@ static void frame_op(void) {
         kh1_pipes_rest_frames++;
         pr_mark(KH1_REST_WORKER);
     }
-    frame_end();
+    frame_end(posted);
     pr_mark(KH1_REST_END);
     pf_mark(5);
 }

@@ -118,6 +118,10 @@
  *                             gauges and command menu at the screen's edges, menus and text in the centred 4:3
  *                             canvas; needs the GPU picture (else 2); 2 the 4:3 picture stretched to the whole
  *                             screen; 0 the 4:3 picture in black bars, as before (widescreen=N: the same)
+ *       widemenu=1            #465 (the default): under wide=1 the menus' window fills that cover the whole 4:3 canvas
+ *                             (the header, footer and backdrop panels of the field menu, the Load / Save Menus, the
+ *                             journal; winpart.nostrict.c) run to the screen's edges like their rules; their text and
+ *                             boxes stay in the centred canvas.  0 keeps those fills 4:3 (before #465)
  *       fps=1                 the mod menu's FPS counter (host/vita/menu.c), the pictures a second; 0 (the default)
  *                             off
  *       swapox=1              swaps circle and cross for the whole game (cross confirms, the western layout);
@@ -1870,16 +1874,16 @@ static int watchdog(SceSize args, void *argp) {
                 extern int kh1_vita_pendsame;
                 extern volatile u32 kh1_vita_pendsame_kept, kh1_vita_pendsame_new, kh1_vita_pendsame_forgot,
                     kh1_vita_pendsame_checked, kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px, kh1_vita_pendsame_kept_rt[8],
-                    kh1_vita_pend_site_w[6], kh1_vita_pend_site_k[6], kh1_vita_pend_up_rt[8];
-                static u32 k0, n0, f0, kr0[8], sw0[6], sk0[6], up0[8];
-                u32 k = kh1_vita_pendsame_kept, n = kh1_vita_pendsame_new, f = kh1_vita_pendsame_forgot, kr[8], sw[6], sk[6], up[8], i;
+                    kh1_vita_pend_site_w[10], kh1_vita_pend_site_k[10], kh1_vita_pend_up_rt[8];
+                static u32 k0, n0, f0, kr0[8], sw0[10], sk0[10], up0[8];
+                u32 k = kh1_vita_pendsame_kept, n = kh1_vita_pendsame_new, f = kh1_vita_pendsame_forgot, kr[8], sw[10], sk[10], up[8], i;
                 for (i = 0; i < 8; i++) {
                     kr[i] = kh1_vita_pendsame_kept_rt[i] - kr0[i];
                     kr0[i] += kr[i];
                     up[i] = kh1_vita_pend_up_rt[i] - up0[i];
                     up0[i] += up[i];
                 }
-                for (i = 0; i < 6; i++) {
+                for (i = 0; i < 10; i++) {
                     sw[i] = kh1_vita_pend_site_w[i] - sw0[i];
                     sw0[i] += sw[i];
                     sk[i] = kh1_vita_pend_site_k[i] - sk0[i];
@@ -1892,9 +1896,10 @@ static int watchdog(SceSize args, void *argp) {
                      kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px);
                 vlog("kh1-vita: target uploads by where they were flushed (blocks written / not written): frame start %u / %u, "
                      "scene begin for its own target %u / %u, scene begin for a target it samples %u / %u, texture bind in a "
-                     "scene %u / %u, CLUT readback %u / %u, other %u / %u; uploads by target: slot capture %u, off-screen %u, "
+                     "scene %u / %u, CLUT readback %u / %u, other %u / %u, blit %u / %u, store %u / %u, target read %u / %u, "
+                     "frame's end %u / %u; uploads by target: slot capture %u, off-screen %u, "
                      "3D %u, display %u, other %u\n", sw[0], sk[0], sw[1], sk[1], sw[2], sk[2], sw[3], sk[3], sw[4], sk[4], sw[5],
-                     sk[5], up[4], up[5], up[3], up[0], up[1] + up[2] + up[6] + up[7]);
+                     sk[5], sw[6], sk[6], sw[7], sk[7], sw[8], sk[8], sw[9], sk[9], up[4], up[5], up[3], up[0], up[1] + up[2] + up[6] + up[7]);
                 k0 = k;
                 n0 = n;
                 f0 = f;
@@ -2012,8 +2017,12 @@ static int watchdog(SceSize args, void *argp) {
                * they waited for */
                 static const char *const kn[KH1_RT_COUNT] = { "display", "Z as colour", "movie", "3D target",
                                                               "slot capture", "off-screen", "CLUT pass", "other" };
-                char line[512];
-                u32 k, any = 0;
+                extern volatile u32 kh1_vita_pend_wait_by[10][8][2];
+                static const char *const cn[10] = { "frame start", "scene begin (own)", "scene begin (sampled)",
+                                                    "bind in a scene", "CLUT readback", "not named", "blit", "store",
+                                                    "target read", "frame's end" };
+                char line[1024];
+                u32 k, any = 0, c, by = 0;
                 u32 pn = kh1_vita_put_n, pb = kh1_vita_put_blocks;
                 int len;
                 kh1_vita_put_n -= pn;
@@ -2027,7 +2036,17 @@ static int watchdog(SceSize args, void *argp) {
                     if (n) len += snprintf(line + len, sizeof line - len, "%s %s %u (%u ms)", any++ ? "," : "", kn[k], n,
                                            us / 1000);
                 }
-                vlog("%s%s\n", line, any ? "" : " none");
+                if (!any) len += snprintf(line + len, sizeof line - len, " none");
+                for (c = 0; c < 10; c++) /* #454: the same waits by who asked for the flush */
+                    for (k = 0; k < 8; k++) {
+                        u32 n = kh1_vita_pend_wait_by[c][k][0], us = kh1_vita_pend_wait_by[c][k][1];
+                        kh1_vita_pend_wait_by[c][k][0] -= n;
+                        kh1_vita_pend_wait_by[c][k][1] -= us;
+                        if (n && len < (int)sizeof line - 1)
+                            len += snprintf(line + len, sizeof line - len, "%s %s for %s %u (%u ms)",
+                                            by++ ? "," : "; by caller:", cn[c], kn[k], n, us / 1000);
+                    }
+                vlog("%s\n", line);
             }
             { /* 2026-11-27 (pendkeep=, vitagl.c pend_keep_target; docs/gs-clut-readback.md "pendkeep") */
                 extern int kh1_vita_pendkeep;
@@ -4131,6 +4150,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "iopmemab") == 0) iop_mem_ab = atoi(v);
     else if (strcmp(line, "iopcbab") == 0) iop_cb_ab = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);
+    else if (strcmp(line, "widemenu") == 0) kh1_widemenu = atoi(v) != 0; /* #465 */
     else if (strcmp(line, "strip") == 0) strip_always = atoi(v);
     else if (strcmp(line, "logkeep") == 0) { } /* #212: read before the log opens (logkeep_read) */
     else {
@@ -4568,6 +4588,8 @@ int main(int argc, char **argv) {
     { extern f32 kh1_render_scale; if (kh1_render_scale != 1.0f) vlog("kh1-vita: rscale=%.2f: the 3D, display and Z-as-colour targets at %.0f%% of the PS2's size\n", (double)kh1_render_scale, (double)(kh1_render_scale * 100.0f)); }
     vlog("kh1-vita: screen: %s\n", wide == 1 ? "16:9, the wide view (wide=1)" : wide == 2 ? "4:3 stretched to 16:9 (wide=2)"
                                                                                : "4:3 in black bars (wide=0)");
+    if (wide == 1) vlog("kh1-vita: widemenu=%d (the menus' canvas-wide panels %s; #465)\n", (int)kh1_widemenu,
+                        kh1_widemenu ? "to the screen's edges, the default" : "in the 4:3 canvas");
     if (gpu_on) {
         kh1_pipes_start();
         kh1_gs_prim_hook = timed_prim;

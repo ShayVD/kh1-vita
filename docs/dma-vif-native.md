@@ -1680,3 +1680,48 @@ frames where `host/null/room.c` restores the door's save image, with the player 
 (`host/vita/pad.c`) does not draw those frames. So P12 belongs to the host's warp, not to a scene the console reaches
 on this route. A picture comparison on the Vita therefore has nothing to compare there. The issue's picture check
 needs a scene, not yet found, that draws P12 during play.
+
+## di3scene 3600 / 5000: Vita3K's vertex ring overflows (#453, 2026-12-22)
+
+The large dark polygons at frames 3600 and 5000 come from Vita3K on macOS, not from the port's vertices or from
+clipping. The batches are the map's joined draws (natvbjoin's / natjc's kept lists, vertex kind 41: P0 and P3; this room has no P2
+cells). No code was changed. Runs: `runtime/autopilot/runs/issue-453-1/`, develop 32a75871.
+
+**Cause.** A joined draw's indices count from its lowest entry and may reach 64 K vertices of 32 bytes, so it names a
+range of up to 2 MiB although it uses little of it. The console's GPU reads only the vertices used. Vita3K on macOS never maps
+memory (MoltenVK; its log says `memory mapping method: Disabled`, whatever `memory-mapping:` says) and copies each
+draw's range from vertex 0 to its largest index into one 64 MiB ring. When the ring is full it starts again at 0
+without waiting for the GPU, so later draws replace vertices of earlier ones. Which draws are hit depends on where the
+ring stood, so the picture changes from frame to frame and with timing. Upstream describes and fixes this in
+ab107e3a (2026-11-28, "Never overwrite ring buffer data the GPU has not read yet"). The installed Vita3K is from
+2026-10-25; the ring's size and wrap were read in upstream's source of that date.
+
+**Evidence.** A temporary log (`diag453.patch` there) printed every cached draw at 3571, 3581 and 5000: its range, w,
+and its triangles by how many vertices are behind the near plane.
+
+| Frame 3581, the map's draws (kind 41) | draws | indices | vertex ranges | picture |
+| --- | --- | --- | --- | --- |
+| default | 118 | 75,888 | 72.0 MB | wrong |
+| joins on, span cut from 64,512 to 4,096 vertices | 339 | 75,888 | 9.3 MB | right |
+| `natvbjoin=0` | 1,475 | 75,888 | 1.6 MB | right |
+
+- At 5000 the default's ranges are 65.9 MB, against 1.3 MB with `natvbjoin=0`.
+- The three runs draw the same triangles: the same indices, and the same counts in front of, across and behind the
+  near plane. No position is out of range. So w near 0 or behind the eye is not the cause: those triangles are in the right
+  pictures too.
+- The last two rows' pictures are byte for byte the same at 3571, 3581, 3600 and 5000 (two runs with the span cut).
+- 3571 was right in every run although its ranges are as large as 3581's. That is not explained.
+- 0.4.5's renderer A passes did not change the fault: 3600 and 5000 are byte for byte batch 107's.
+- `natmapc5=0` and `2` looked right before #452 because they dropped map batches.
+
+**Not proved on the console.** The 0.8.305 shots (`runtime/hw-0.8.305/di3-c5-1`) are clean but show another scene: that
+run had no `mc=ux0:data/kh1/mc-autopilot`, and entered world 1 room 3 with area 2 where Vita3K has area 0. A console
+picture of this scene needs that memory card folder on the Vita.
+
+**In Vita3K.** `natvbjoin=0` gives right pictures of this scene; it also changes the draw counters. The console keeps
+`natvbjoin=1`. A Vita3K with ab107e3a should need no key (not tried). `natvbreb=0 gumhome=-8`, `natp0near=7`, `natjc=0`,
+`atorder=0`, `natjcown=0`, `natbjoin=0`, `atfree=0` and `natfar=0` do not fix it. The Gummi flight's stray triangles
+(#293) and `natvbrel=0`'s may have the same cause; neither was run again.
+
+**#425** (this shot drawn differently from run to run) fits the same cause in Vita3K. Its host finding, the near map lost
+with `recq=1`, does not: the host has no such ring.

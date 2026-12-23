@@ -280,6 +280,80 @@ known without the GPU's time per pass.
 waits come only from the GPU falling behind. On the host (`KH1_HOST_PENDLOG=1`) every scene is done at once, so
 nothing waits. Neither can name the caller with the counters that exist.
 
+### Blits flush only their own targets (#454)
+
+**The counters confirm the caller, and correct the picture.** Since #454 the log names who asked for each upload wait
+(`by caller:` at the end of the `CPU's waits by the target` line), and a `blits:` line gives each blit's source and
+destination kinds, pixels, and unsampled flush, wait and copy times. On the room-5 route in Vita3K, with the code as it
+was, every slot-capture wait was a blit's (17 of 17, 240 ms; a rerun 1 of 1). The other upload waits were 2 CLUT
+readbacks of the off-screen target, 0 ms. But the target waited for was the blit's **own destination**: all 1,187 blits
+of the route go into the slot capture (556 from the slot capture itself, 631 from the off-screen target), and its whole
+256 x 192 (768 blocks) is pending at each one sampled. With the finer counter all 103 waits of four runs
+were for the destination's scene, none for the source's or another target's. So flushing fewer targets cannot remove these waits.
+
+Two switches, both on by default; the code as it was is `blitsel=0 blitgpu=0`:
+
+- **`blitsel=1`**: a blit writes only its source's and destination's pending blocks. In this room it leaves the
+  off-screen target's blocks pending at the 556 slot-to-slot blits. It does not remove the waits: `blitsel=2 blitgpu=0`
+  still had 8 (339 ms) for the slot capture.
+- **`blitgpu=1`**: while the GPU still has a scene of either target, the two targets' whole pending blocks go in by
+  `pendgpu`'s copy scene and the blit is a scene of its own, ordered after the scenes before it; no CPU wait. A blit
+  inside one target goes over a third target. With no such scene in flight the CPU copies as before. A partial pending
+  block, or a rectangle copied over itself, still takes the CPU's way.
+
+Vita3K, the room-5 route, one build, the slot-capture waits by the blits a run (its times are not the console's, but
+the counts show the waits going):
+
+| setting | blits' waits for the slot capture | blits made by the GPU |
+| --- | --- | --- |
+| `blitsel=0 blitgpu=0` (3 runs) | 7 (153 ms), 11 (250 ms), 84 (1,899 ms) | 0 |
+| `blitsel=2 blitgpu=0` | 8 (339 ms) | 0 |
+| the default (3 runs) | 0, 0, 0 | 1, 27, 64 |
+
+**What else could see a target that a blit no longer flushes.** Its pixels are used in these places, and each writes
+the target's pending blocks first:
+
+| use | where the blocks are written |
+| --- | --- |
+| a scene that draws into it | the scene's begin (`need`: its own target), before its first draw |
+| a scene that samples it | the same begin (`need`: every target the scene binds); again at the bind for a later upload |
+| a CLUT readback, by the CPU or the GPU (`rbgpu`) | at the readback; the GPU's early draw refuses a target with blocks pending |
+| another blit, as source or destination | that blit's own flush |
+| a store to GS memory, a read of the target (`kh1_vita_gxm_target`) | at the store / read |
+| the present | the frame's end, for the display target |
+| `shot=` (a diagnostic) | not written, as under `pendlazy` before |
+
+The words are read from GS memory's frame copy whenever they are written, so within a frame the moment does not matter.
+Blits are never inside a scene (the recorder ends it). Three cases would still end otherwise than the whole flush, and
+are brought back to it: a new upload that shares a held block's one mask and format with another owner (the older one is
+written first), a target made again at another size (what was held is dropped, as the old memory was), and a target index
+given to another buffer (written at the old place first). None of the three happened on the routes run.
+
+**Checks.** `blitsel=2` compares each held block's words at the blit with those it is written with, and looks at every
+use in the table (but `shot=`) for a held block not written. Room 5 on Vita3K: 144,743 uses looked at, 0 missed; 77,848
+blocks compared, 0 differed. A build that skips the flush at a scene's begin is caught (118 misses). Fixed-frame
+pictures are the same bytes with both switches 0 and at their defaults: room 5 at 9,301, 9,601 and 9,901, and `di3scene`
+(`natvbjoin=0`) at 3,581, 3,600, 5,000 and 6,600. They prove less than they seem to: `di3scene` and Traverse Town make
+no blits at all, and in room 5 the blits' result was never seen to reach the picture. `blitgpu=2` takes the GPU's way for every blit and compares both
+targets, whole, with the CPU's result. **On Vita3K that check says nothing:** the CPU does not see the GPU's pixels there
+(its control pattern reads back 4,096 of 4,096 wrong, with `disable-surface-sync: false`, with the memory mapping off
+and with the OpenGL backend too), so it is owed on the console. In its place a diagnostic build
+(`runs/issue-454-1/diag454.patch`) drew the slot capture after a blit on the screen, the GPU's and the CPU's in turn
+(colour only, not alpha). A slot-to-slot and an off-screen-to-slot blit were identical over the whole target. Another
+off-screen-to-slot blit had every uploaded texel in place and differed only where the GPU had drawn into the source,
+black in the CPU's result because Vita3K's CPU cannot see it.
+
+**The blits copy the wrong pixels, before and after #454.** The four sampled fields say PSMT4: a 128 x 64 rectangle of
+4-bit texels, 16 blocks of the target. The recorder passes the rectangle on in texels, and the backend copies 128 x 64
+**pixels** at the same numbers. The game is moving an animated texture's frame, not a picture; GS memory's own copy is
+right, and the target's blocks are all uploaded again before each blit, so no wrong picture was seen from it. For such a
+copy the destination's blocks could be pended from GS memory, as for a copy whose source is no target. That needs no
+flush, wait or copy at all, and would replace `blitgpu` here. It must first be shown that the source holds no pixels the
+GPU drew.
+
+**Owed on the console:** the storm event with `blitsel=0 blitgpu=0` against the default (the `by caller:` and `blits:`
+lines; the slot capture's 417-548 ms a slow window should be near 0), and once `blitgpu=2` (0 differed).
+
 **Missing counters:**
 
 1. The waits by caller: in `pend_flush_sel` (host/vita/vitagl.c), next to `pend_wait_note`, the waits and their
@@ -339,7 +413,9 @@ host and the event's fixed-frame pictures are unchanged, and A's split shows the
 **D. The storm event's GPU waits (investigated: #443).** The section "The GPU thread's waits in the event, named"
 above names them. Every upload wait is for the slot capture: 417-548 ms in 17-20 waits in the slow windows. They are
 the CPU's ~20 writes a window of pending uploads that `pendkeep` does not cover, most likely made by the blits' whole
-flush. Fix issues G and H follow from it.
+flush. Fix issues G and H follow from it. G is done (#454, "Blits flush only
+their own targets" above): the blits are the callers, but the slot capture is their own destination, so it took the
+blit on the GPU as well.
 
 **G. Blits flush only their own targets; the GPU thread's waits counted by caller.** Why: in the room-5 event the GPU
 thread waits 417-548 ms a window (17-20 waits of 22-31 ms) before CPU writes into the slot capture. The GS worker

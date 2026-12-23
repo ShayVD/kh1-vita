@@ -275,8 +275,9 @@
  *                             converts nothing, keeps the palette by key in a cache of its own and binds it; 2 the check
  *                             mode: as before, the key's palette compared (pipes.c kh1_pipes_srcop; the `srcop=` line;
  *                             docs/emulation-map.md "Step 4a")
- *       srcopn=96             #424: srcop=1's palette slots of its own (16 to 128; the worker's cache keeps the rest
- *                             of the 256)
+ *       srcopn=32             #424: srcop=1's palette slots of its own (16 to 128; the worker's cache keeps the rest
+ *                             of the 256).  #466: 96 until then left the worker 160, which a busy frame ran full (the
+ *                             speech bubble and the HP gauge in Traverse Town's hotel not drawn)
  *       srctex=0              #432: a w_ppp texture lookup is answered on the GS worker as before (the texture cache,
  *                             GS memory); 1, the default: a lookup with a source key that the sources give whole (one
  *                             binding, or cells of bindings in the texture's PSM) puts its key and the cells, and the

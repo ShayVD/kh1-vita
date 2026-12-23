@@ -1324,7 +1324,10 @@ hand:
                 if (tm) kh1_natmap_ph[13] += (sh_clock() - t1) * 8;
                 MAP_TM(tm);
                 kh1_vu1_map_rid = p0_rid(mh, np++, dr_sp, m, max);
-                sh_last_seq = kh1_vu1_map_draw(dr_sp, dr_tw, m, f);
+                {
+                    u32 seq = kh1_vu1_map_draw(dr_sp, dr_tw, m, f);
+                    if (seq) sh_last_seq = seq; /* (#450: 0, not taken: the room's last number stays) */
+                }
                 kh1_vu1_map_rid = 0;
                 MAP_TM(0);
                 if (tm) kh1_natmap_ph[10] += (sh_clock() - t1) * 8;
@@ -1383,8 +1386,10 @@ u32 kh1_natmap_c5_cells, kh1_natmap_c5_batches;
  * natmapc5=1 parts from natmapc5=0's (tt, 7,000 frames: 282 frames from 5,711), as #362 found for natfar
  * (natfarback).  With it on the two are identical; but on tt it is 4,624 of the 4,631 batches C5 draws whole, so on it
  * would send nearly all of C5's work back to the GS path (road-to-30 row 6: C5 keeps P2 / P3 behind the eye native):
- * off by default, on for a digest pair.  The test is vu1.c kh1_vu1_map23_back on the batch's room vertices (weak:
- * without it, or without a batch's vertices, as before) */
+ * off by default, on for a digest pair.  (#411, 2026-12-23, Vita3K, natvbjoin=0: on po7, tt and di3scene its pictures
+ * are natmapc5=0's.  Against 1 they differ by faint shades and by one-pixel specks, most of them 2's (41 of 47 in ten
+ * frames; po7's tree trunks); a frame has 8.5 more XGKICKs on po7, 15.2 on di3scene.)  The test is vu1.c kh1_vu1_map23_back on the batch's
+ * room vertices (weak: without it, or without a batch's vertices, as before) */
 #pragma weak kh1_vu1_map23_back
 int kh1_vu1_map23_back(const void *verts, u32 n);
 int kh1_natmap_c5back = 0;
@@ -1922,7 +1927,7 @@ void kh1_natmap23_flush(void) {
 }
 static void m23_run_flush(void) {
     static const u32 (*sp[M23_RUN])[4];
-    u32 j, k = kh1_vu1_grid_kind;
+    u32 j, k = kh1_vu1_grid_kind, seq;
     if (!m23_n) return;
     const int tm = kh1_vu1_clock && !(++pay_smp & 7);
     u32 t1 = tm ? sh_clock() : 0;
@@ -1936,8 +1941,11 @@ static void m23_run_flush(void) {
     kh1_vu1_map_sc(m23_sc, m23_sck, kh1_natmap_sc);
     MAP_TM(tm);
     kh1_vu1_map_rid = nm_rid(sp, m23_n);
-    sh_last_seq = kh1_vu1_map23_draw(sp, m23_tw, m23_n);
-    if (!sh_last_seq) { /* (#452: refused, the grid not ready: the run is dropped) */
+    seq = kh1_vu1_map23_draw(sp, m23_tw, m23_n);
+    /* (#450: the room's last number stays when a run is dropped: with 0 nm_behind would answer that the GPU has read
+     * every payload, and the next room be laid out over records and runs a recording still reads) */
+    if (seq) sh_last_seq = seq;
+    else { /* (#452: refused, the grid not ready: the run is dropped) */
         u32 was = kh1_natmap_m23_drop;
         kh1_natmap_m23_drop += m23_n;
         if (kh1_vita_log && (!was || was >> 12 != kh1_natmap_m23_drop >> 12)) /* (the first, then each 4,096) */
