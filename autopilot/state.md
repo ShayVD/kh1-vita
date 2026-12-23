@@ -49,7 +49,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/pads/",
         "docs/autopilot-routes.md"
       ],
-      "agent": "a35c417415298753c"
+      "agent": "a35c417415298753c",
+      "reported": true
     },
     {
       "issue": 471,
@@ -589,9 +590,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "atfobj=1 (lit object draws lose the alpha test only where that adds no program or pipeline change)",
       "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0 and atfobj=3 vs 0, one VPK",
       "read": "3D GPU ms a window; the recording thread ms for atfobj=1",
-      "status": "queued",
+      "status": "no-gain",
       "needs": "hardware",
-      "note": "0.8.310 session 2026-12-23 dj, gputime=1: same stretch (frames 961-3390) GPU busy a picture 10.5 / 15.2-15.5 ms with 0, 1 and 3 alike: no gain. After ~3390 the fight plays differently, not comparable (1: 28.2 / 28.3 pictures/s, 0: 28.3, 3: 27.1). tt still to read"
+      "note": "0.8.310 session 2026-12-23, gputime=1: tt recording thread 19.4-19.8 ms a picture off, 26.4-27.5 with 1, 26.6-27.3 with 3; GPU busy about 1 ms less at best, pictures/s equal; dj no gain. Default 0 from batch 114. The tt runs played world 3 room 0 then 9 (Wonderland newest save, #484), the same in all three"
     },
     {
       "issue": 454,
@@ -1417,3 +1418,4 @@ continue.
 - 2026-12-23T11:46Z vita 7: #442 closed as not planned: barrier + sync 24-25 ms of a ~2 s window on the console, storm GPU-bound
 - 2026-12-23T11:58Z vita 7: #480 counted, not built; gate PASS, in batch 114. Its by-target count: atfobj=1 drops ~nothing in the 3D target (tt 0, dj 52)
 - 2026-12-23T11:59Z vita 7: dispatched #471; 4 workers: #448 #479 #484 #471
+- 2026-12-23T12:03Z vita 7: #470 a loss on the console, atfobj default 0 in batch 114; #484 attempt 1 reported (tt / tt2 / di3 console numbers since 0.8.304 are another scene), gate running
