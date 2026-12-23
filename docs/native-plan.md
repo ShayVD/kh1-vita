@@ -4583,7 +4583,7 @@ slot capture, `fdump` at 5,707) over the same pages. The frame copy the check ha
 frame, so it already holds the menu's words while the upload that brought them is still ahead in the frame's list:
 "changed with no new upload" was true at the frame's start and false a few calls later, when that upload pends
 every one of those blocks again. The frame-start flush writes them from the same copy, so both paths end with the
-same words in the target. **The lazy write was not wrong; the check's condition was.** It now tests what matters:
+same words in the target. **The lazy write was not wrong; the check's condition was.** (2026-12-23, #482: it was wrong for a block held over many frames, 28 blocks on the tt route; such a block is now written at the end of the first whole frame that does not use it.) It now tests what matters:
 a held block whose words change is *suspect*; an upload that covers it whole clears that; a suspect block that is
 written is compared, pixel by pixel under its mask, with the words it had at the frame start where the frame-start
 flush would have written it (kept in check mode only, 4 MiB). Vita3K, `pendlazy=2` over the 7,000 frames (the First

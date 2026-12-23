@@ -15,8 +15,10 @@
  *                             before); 1, the default: returns at once
  *       pendlazy=0            2026-11-13: every pending upload into a target is written at the frame's start (as
  *                             before); 1, the default from 2026-11-14: when its target is next drawn into, sampled or
- *                             read; 2 as 1 and checks that no block held on is written with other words than the
- *                             frame-start flush would have written (the pendskip line's counts)
+ *                             read, or (#482) at the end of the first whole frame that did not use it; 2 as 1 and
+ *                             checks that no block held on is written with other words than the frame-start flush would
+ *                             have written (the pendskip line's counts); 3 the check with blocks held for any length, as
+ *                             1 was before #482 (it must report blocks in Traverse Town: the check's own test)
  *       blitsel=0             #454 (docs/destiny-islands-profile.md): a copy between two targets first writes every
  *                             target's pending uploads (as before; in Destiny Islands' storm it waited for the slot
  *                             capture's scene); 1, the default: only its own source's and destination's; 2 as 1 with
