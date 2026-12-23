@@ -206,7 +206,7 @@ extern KH1NatFarStats kh1_natfar_stats;
  * kh1_natfar_clip: 0 as before; 1 on; 2 check mode: on, and each block drawn that way is read again from its words
  * (its DIRECTs, batches, positions and bounds the plan's; each cut batch free of the far plane by its own vertices),
  * a difference sending the block to the walk from then on (counted in bad and in refused).  Host KH1_HOST_NATFARCLIP;
- * the Vita's config through natfar= (natfar=3: natfar=2 with natfarclip 0; natfar=4: with natfarclip 2), its log's
+ * the Vita's config natfarclip= (#298), or natfar=, which wins (3: natfar=2 with natfarclip 0; 4: with 2), its log's
  * "P2 across a plane" counting only the blocks walked for the far plane.  The host prints a natfarclip= line at exit */
 extern int kh1_natfar_clip;
 typedef struct {

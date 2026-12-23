@@ -104,10 +104,10 @@ u32 kh1_vu1_far_draw(const u32 (*const *s)[4], u32 n, u32 f) {
 }
 /* (natmapc5: whether a batch the planes cut is free of the far plane; 0, the default here, keeps C4's sections as they were) */
 static int m23_far_mock;
+static int far_lim_on; /* (#298: a made-up far plane instead, below) */
+static int far_plane(const f32 *box, const KH1GpuVert *v, u32 n);
 int kh1_vu1_map23_far_ok(const f32 *box, const void *verts, u32 n) {
-    (void)box;
-    (void)verts;
-    (void)n;
+    if (far_lim_on) return far_plane(box, (const KH1GpuVert *)verts, n);
     return m23_far_mock;
 }
 /* #399 (natmapc5back, natmap.c): whether a cut batch's room vertices are ones the walk would give to the program (vu1.c
@@ -117,6 +117,33 @@ int kh1_vu1_map23_back(const void *verts, u32 n) {
     (void)verts;
     (void)n;
     return m23_back_c5;
+}
+/* #298 (natfarclip): the same test on a P2 far block's positions kept on the CPU (vu1.c kh1_vu1_map23_far_ok_xyz, made up
+ * here).  far_lim_on 0: the mock's answer; else a made-up far plane x + z > far_lim, the box's corners first and the
+ * vertices only when one is past it, as vu1.c's.  What it was given is recorded */
+static f32 far_lim;
+static int far_plane(const f32 *box, const KH1GpuVert *v, u32 n) { /* (natfar's check mode: the GPU form's vertices) */
+    u32 i;
+    if (box[3] + box[5] <= far_lim) return 1;
+    if (!v) return 0;
+    for (i = 0; i < n; i++)
+        if (v[i].x + v[i].z > far_lim) return 0;
+    return 1;
+}
+static f32 far_xyz_seen[64][3];
+static u32 far_xyz_n, far_xyz_calls;
+int kh1_vu1_map23_far_ok_xyz(const f32 *box, const f32 *xyz, u32 n) {
+    u32 i, k;
+    far_xyz_calls++;
+    far_xyz_n = n;
+    for (i = 0; i < n && i < 64 && xyz; i++)
+        for (k = 0; k < 3; k++) far_xyz_seen[i][k] = xyz[3 * i + k];
+    if (!far_lim_on) return m23_far_mock;
+    if (box[3] + box[5] <= far_lim) return 1;
+    if (!xyz) return 0;
+    for (i = 0; i < n; i++)
+        if (xyz[3 * i] + xyz[3 * i + 2] > far_lim) return 0;
+    return 1;
 }
 extern int kh1_natmap_c5back;
 extern u32 kh1_natmap_m23_drop; /* (#452) */
@@ -478,6 +505,224 @@ static void far_back_test(void) {
     m23_wmax = 1e30f;
     far_off = 0;
     printf("natmap_test: natfarback: blocks walked %u, vertices tested %u\n", kh1_natfar_back_n, m23_back_v);
+}
+/* #298 (natfarclip, #290, natmap.c): a P2 far block with a batch the near plane cuts drawn whole.  Made-up blocks of a
+ * DIRECT and two batches of 8 vertices: batch 0 narrow in x (inside the made-up planes, m23_wmax), batch 1 with x 0..7
+ * (cut), its z 7..1 and then 2, so that x + z is 7 but for the last vertex's 9 while its box's corner is at 14; y names
+ * the block.  Checked: what is handed over (the stubs in order, each batch's vertices in the room, the far test's copy),
+ * the far plane's verdict by the box and by the last vertex, the switches (natfar=3 / 4 over natfarclip), the check mode
+ * finding words the sampled hash does not read, and a full plan table (the plan idle longest replaced after more than 512
+ * calls, not before; its stubs left in the reserve until the room is laid out again) */
+#define FC_BLOCKS 17u
+#define FC_IDLE 512u
+static u32 fc_w[FC_BLOCKS][256] __attribute__((aligned(16)));
+static u32 fc_q[FC_BLOCKS];
+static u32 fc_gen = 65000;
+static u32 fc_bits(f32 f) { union { f32 f; u32 u; } v; v.f = f; return v.u; }
+static f32 fc_pos(u32 blk, u32 b, u32 i, u32 k) {
+    if (k == 1) return (f32)(blk + 1) + 0.25f * (f32)b;
+    if (k == 0) return b ? (f32)i : 0.0625f * (f32)i;
+    return !b ? 1.0f : i < 7 ? (f32)(7 - i) : 2.0f;
+}
+static void fc_block(u32 blk) {
+    u32 n = 8, b, i, k;
+    sn = 0;
+    vif(0x50, 0, 2); /* DIRECT, 2 qwords: a PACKED A+D tag and TEX0_1 */
+    w32(1 | 1u << 15); w32(1u << 28); w32(0xE); w32(0);
+    w32(0x12345678); w32(0x9ABC); w32(6); w32(0);
+    vif(0x01, 0, 0x0103); /* STCYCL cl 3 wl 1 */
+    for (b = 0; b < 2; b++) {
+        vif(0x6C, 1, 0); /* the GIF tag at qw 0 */
+        w32(n | 0x8000);
+        w32((0x1Eu | 1 << 3 | 1 << 4) << 15 | 3u << 28);
+        w32(0x412);
+        w32(0);
+        vif(0x6C, n, 1); /* positions at 1, 4, 7 .. */
+        for (i = 0; i < n; i++) {
+            for (k = 0; k < 3; k++) w32(fc_bits(fc_pos(blk, b, i, k)));
+            w32(i < 2 ? 0 : i & 1 ? 0xBF800020u : 0x3F800020u); /* (a culled triangle from the third vertex on) */
+        }
+        vif(0x6E, n, 2 | 1 << 14); /* colours, USN */
+        for (i = 0; i < n; i++) w32(0x80402010u + i);
+        vif(0x65, n, 3); /* ST V2-16 */
+        for (i = 0; i < n; i++) w32((u32)(200 + i) << 16 | (100 + i));
+        vif(0x17, 0, 0); /* MSCNT */
+    }
+    while (sn & 3) w32(0);
+    for (i = 0; i < sn; i++) fc_w[blk][i] = sw[i];
+    fc_q[blk] = sn / 4;
+}
+static int fc_send(u32 blk) {
+    u32 cl, wl;
+    return kh1_natfar_block(fc_w[blk], fc_q[blk], fc_gen, 0, cb_direct, cb_p1, &cl, &wl);
+}
+/* 1 when the hand-over from stub s0 on is block blk's two batches, whole and in order, with its vertices */
+static int fc_handed(u32 blk, u32 s0) {
+    u32 b, i;
+    if (m23_nseen != s0 + 2) return 0;
+    for (b = 0; b < 2; b++) {
+        const u32 (*st)[4] = m23_seen[s0 + b];
+        const KH1GpuVert *v = (const KH1GpuVert *)(unsigned long)st[1][0];
+        if (st[0][2] != 8 || (st[1][2] & 0xFFF) + (st[1][2] >> 12) != 18) return 0; /* (6 triangles) */
+        for (i = 0; i < 8; i++)
+            if (v[i].x != fc_pos(blk, b, i, 0) || v[i].y != fc_pos(blk, b, i, 1) || v[i].z != fc_pos(blk, b, i, 2)) return 0;
+    }
+    return 1;
+}
+static int fc_copy(u32 blk) { /* the far test was given batch 1's 8 positions */
+    u32 i, k;
+    if (far_xyz_n != 8) return 0;
+    for (i = 0; i < 8; i++)
+        for (k = 0; k < 3; k++)
+            if (far_xyz_seen[i][k] != fc_pos(blk, 1, i, k)) return 0;
+    return 1;
+}
+static void far_clip_test(void) {
+    KH1NatFarStats a;
+    KH1NatFarClipStats c;
+    u32 i, k, s0, x0, g0, st0, d0, bad, last0;
+    int r, was_far = kh1_natfar, was_clip = kh1_natfar_clip;
+    static const struct { int far, clip, mode; } sw_t[8] = { { 2, 0, 0 }, { 3, 1, 0 }, { 3, 2, 0 }, { 5, 0, 0 },
+                                                          { 2, 1, 1 }, { 5, 1, 1 }, { 2, 2, 2 }, { 4, 0, 2 } };
+    far_off = 1; /* (P2) */
+    far_lim_on = 1;
+    m23_wmax = 0.5f; /* (batch 0 inside, batch 1 cut) */
+    m23_nseen = 0;
+    for (i = 0; i < FC_BLOCKS; i++) fc_block(i);
+    kh1_natfar = 2;
+    kh1_natfar_clip = 1;
+    kh1_natvb_done = kh1_natvb_seq;
+    /* the verdict by the box alone, then by the vertices: drawn whole */
+    for (k = 0; k < 2; k++) {
+        far_lim = k ? 10.0f : 14.0f;
+        a = kh1_natfar_stats;
+        c = kh1_natfar_clip_stats;
+        s0 = m23_nseen;
+        x0 = far_xyz_calls;
+        r = fc_send(0);
+        CHECK(r == 1 && fc_handed(0, s0) && kh1_natfar_stats.p2 == a.p2 + 1 && kh1_natfar_stats.planes == a.planes,
+              "natfarclip: a cut batch free of the far plane by its %s drawn whole, in order (%d; %u stubs)",
+              k ? "vertices" : "box", r, m23_nseen - s0);
+        CHECK(kh1_natfar_clip_stats.blocks == c.blocks + 1 && kh1_natfar_clip_stats.batches == c.batches + 1 &&
+              kh1_natfar_clip_stats.far == c.far && far_xyz_calls == x0 + 1 && fc_copy(0),
+              "natfarclip: one cut batch counted, its own positions tested (blocks %u, batches %u, tests %u of %u vertices)",
+              kh1_natfar_clip_stats.blocks - c.blocks, kh1_natfar_clip_stats.batches - c.batches, far_xyz_calls - x0, far_xyz_n);
+    }
+    /* its last vertex alone past the plane: the block walked, nothing handed over, the plan kept */
+    far_lim = 8.0f;
+    a = kh1_natfar_stats;
+    c = kh1_natfar_clip_stats;
+    s0 = m23_nseen;
+    d0 = cb_directs;
+    r = fc_send(0);
+    CHECK(r == 0 && m23_nseen == s0 && cb_directs == d0 && kh1_natfar_stats.planes == a.planes + 1 &&
+          kh1_natfar_stats.refused == a.refused && kh1_natfar_clip_stats.far == c.far + 1 &&
+          kh1_natfar_clip_stats.blocks == c.blocks, "natfarclip: a vertex past the far plane: the block walked (%d; far %u)", r,
+          kh1_natfar_clip_stats.far - c.far);
+    far_lim = 10.0f;
+    s0 = m23_nseen;
+    r = fc_send(0);
+    CHECK(r == 1 && fc_handed(0, s0) && kh1_natfar_stats.built == a.built, "natfarclip: drawn again from its plan after that (%d)", r);
+    /* the switches: natfar=3 / 4 win over natfarclip */
+    for (k = 0; k < 8; k++) {
+        kh1_natfar = sw_t[k].far;
+        kh1_natfar_clip = sw_t[k].clip;
+        a = kh1_natfar_stats;
+        c = kh1_natfar_clip_stats;
+        r = fc_send(0);
+        CHECK(kh1_natfar_clip_stats.mode == sw_t[k].mode && r == (sw_t[k].mode != 0) &&
+              kh1_natfar_clip_stats.blocks == c.blocks + (sw_t[k].mode != 0) &&
+              kh1_natfar_clip_stats.checked == c.checked + (sw_t[k].mode == 2) &&
+              kh1_natfar_clip_stats.chk_b == c.chk_b + (sw_t[k].mode == 2 ? 2 : 0) && kh1_natfar_clip_stats.bad == c.bad &&
+              kh1_natfar_clip_stats.far == c.far && kh1_natfar_stats.planes == a.planes + (sw_t[k].mode == 0),
+              "natfarclip: natfar=%d natfarclip=%d: mode %d, wanted %d (%d; checked %u, differing %u)", sw_t[k].far, sw_t[k].clip,
+              kh1_natfar_clip_stats.mode, sw_t[k].mode, r, kh1_natfar_clip_stats.checked - c.checked,
+              kh1_natfar_clip_stats.bad - c.bad);
+    }
+    /* the check mode: a position changed in a qword the sampled hash does not read is drawn unseen by natfarclip=1 and
+     * found by 2, the block the walk's from then on */
+    for (i = 0, k = ~0u; i < fc_q[1] * 4; i++) /* (batch 1's vertex 3's x, 3.0, in a qword not a multiple of 8) */
+        if (fc_w[1][i] == fc_bits(3.0f) && fc_w[1][i + 2] == fc_bits(4.0f)) k = i;
+    CHECK(k != ~0u && k / 4 % 8 && k / 4 != fc_q[1] - 1, "natfarclip: the changed word is not one the hash samples (qword %u)", k / 4);
+    kh1_natfar = 2;
+    kh1_natfar_clip = 1;
+    r = fc_send(1);
+    CHECK(r == 1, "natfarclip: the second block drawn (%d)", r);
+    fc_w[1][k] = fc_bits(3.5f);
+    r = fc_send(1);
+    CHECK(r == 1, "natfarclip=1: a word the hash does not sample changed: still drawn (%d)", r);
+    kh1_natfar_clip = 2;
+    a = kh1_natfar_stats;
+    c = kh1_natfar_clip_stats;
+    s0 = m23_nseen;
+    r = fc_send(1);
+    CHECK(r == 0 && m23_nseen == s0 && kh1_natfar_clip_stats.checked == c.checked + 1 && kh1_natfar_clip_stats.bad == c.bad + 1 &&
+          kh1_natfar_clip_stats.blocks == c.blocks && kh1_natfar_stats.refused == a.refused + 1 &&
+          kh1_natfar_stats.r_changed == a.r_changed + 1, "natfarclip=2: the same change found, the block walked (%d; differing %u)",
+          r, kh1_natfar_clip_stats.bad - c.bad);
+    kh1_natfar_clip = 1;
+    r = fc_send(1);
+    CHECK(r == 0 && kh1_natfar_stats.r_marked == a.r_marked + 1, "natfarclip: the walk's from then on (%d)", r);
+    fc_w[1][k] = fc_bits(3.0f);
+    /* a full table, in a new room: 16 plans; a 17th block refused until block 0's plan is idle for more than 512 calls */
+    kh1_natvb_done = kh1_natvb_seq;
+    fc_gen++;
+    a = kh1_natfar_stats;
+    last0 = m23_nseen; /* (block 0's first stub) */
+    for (i = 0, bad = 0; i < 16; i++) bad += fc_send(i) != 1;
+    bad += m23_nseen != last0 + 32;
+    CHECK(!bad && kh1_natfar_stats.built == a.built + 16 && kh1_natfar_stats.evicted == a.evicted,
+          "natfar's table: 16 blocks planned (%u not drawn, built %u)", bad, kh1_natfar_stats.built - a.built);
+    r = fc_send(16);
+    CHECK(r == 0 && kh1_natfar_stats.r_full == a.r_full + 1 && kh1_natfar_stats.evicted == a.evicted,
+          "natfar's table: full, no plan idle: refused (%d)", r);
+    r = fc_send(0); /* (call T: block 0's last) */
+    bad = r != 1;
+    for (i = 1; i < FC_IDLE; i++) bad += fc_send(1 + (i - 1) % 15) != 1; /* (T + 1 .. T + 511: the others in turn) */
+    r = fc_send(16); /* (T + 512) */
+    CHECK(!bad && r == 0 && kh1_natfar_stats.r_full == a.r_full + 2 && kh1_natfar_stats.evicted == a.evicted,
+          "natfar's table: a plan idle for 512 calls keeps its place (%d; %u not drawn, replaced %u)", r, bad,
+          kh1_natfar_stats.evicted - a.evicted);
+    g0 = kh1_natmap_gpu.gpu_used;
+    st0 = kh1_natmap_gpu.stubs;
+    s0 = m23_nseen;
+    r = fc_send(16); /* (T + 513) */
+    CHECK(r == 1 && kh1_natfar_stats.evicted == a.evicted + 1 && kh1_natfar_stats.built == a.built + 17 &&
+          kh1_natfar_stats.r_full == a.r_full + 2 && fc_handed(16, s0) && fc_copy(16),
+          "natfar's table: idle for 513 calls, replaced, the new block drawn with its own vertices (%d; replaced %u, built %u)",
+          r, kh1_natfar_stats.evicted - a.evicted, kh1_natfar_stats.built - a.built);
+    CHECK(kh1_natmap_gpu.stubs == st0 + 2 && kh1_natmap_gpu.gpu_used == g0 + g0 / 16,
+          "natfar's table: the replaced plan's part of the reserve is kept (%u bytes and then %u)", g0, kh1_natmap_gpu.gpu_used);
+    for (i = 0, k = m23_nseen < last0 + 2; i < 2 && !k; i++) { /* (a draw may still read them) */
+        const KH1GpuVert *v = (const KH1GpuVert *)(unsigned long)m23_seen[last0 + i][1][0];
+        u32 j;
+        for (j = 0; j < 8; j++) k += v[j].x != fc_pos(0, i, j, 0) || v[j].y != fc_pos(0, i, j, 1) || v[j].z != fc_pos(0, i, j, 2);
+    }
+    CHECK(!k, "natfar's table: the replaced plan's vertices are still in the room (%u differ)", k);
+    for (i = 1, bad = 0; i < 16; i++) {
+        s0 = m23_nseen;
+        bad += fc_send(i) != 1 || !fc_handed(i, s0);
+    }
+    CHECK(!bad && kh1_natfar_stats.built == a.built + 17, "natfar's table: the 15 other plans kept (%u not, built %u)", bad,
+          kh1_natfar_stats.built - a.built);
+    r = fc_send(0);
+    CHECK(r == 0 && kh1_natfar_stats.r_full == a.r_full + 3, "natfar's table: the replaced block refused, none idle (%d)", r);
+    /* the next room: the reserve laid out from its start, block 0 planned again */
+    kh1_natvb_done = kh1_natvb_seq;
+    fc_gen++;
+    s0 = m23_nseen;
+    r = fc_send(0);
+    CHECK(r == 1 && fc_handed(0, s0) && kh1_natmap_gpu.gpu_used == g0 / 16,
+          "natfar's table: a new room gives the reserve back (%d; %u bytes of %u)", r, kh1_natmap_gpu.gpu_used, g0);
+    printf("natmap_test: natfarclip: P2 blocks drawn with a cut batch %u (%u batches), walked for the far plane %u; checked %u, "
+           "differing %u; plans replaced %u\n", kh1_natfar_clip_stats.blocks, kh1_natfar_clip_stats.batches,
+           kh1_natfar_clip_stats.far, kh1_natfar_clip_stats.checked, kh1_natfar_clip_stats.bad, kh1_natfar_stats.evicted);
+    kh1_natvb_done = kh1_natvb_seq;
+    kh1_natfar = was_far;
+    kh1_natfar_clip = was_clip;
+    far_lim_on = 0;
+    m23_wmax = 1e30f;
+    far_off = 0;
 }
 /* #399 (natmapc5back, natmap.c; a check mode, off by default): a made-up P2 cell whose one batch the planes cut, none
  * of it past the far plane (natmapc5's): drawn whole by default; with natmapc5back=1 or natmapc5=2, when the walk
@@ -1197,6 +1442,7 @@ int main(int argc, char **argv) {
      * The first map's shadow/draw checks need a fresh arena and empty counters. */
     far_key_test();
     far_back_test(); /* (#399 / natfarback: after far_key_test, which they build on) */
+    far_clip_test();
     c5_back_test();
     behind_test();
     printf("natmap_test: %u checks, %u failed\n", checks, fails);

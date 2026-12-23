@@ -25,19 +25,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "afe82e229dea7ac39"
     },
     {
-      "issue": 493,
-      "branch": "fix/493-host-digests-the-state-field-depends-on",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-493",
-      "started_at": "2026-12-23T21:34Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/main.c",
-        "tests/host/gxm_mock.c",
-        "docs/gs-worker-ops.md"
-      ],
-      "agent": "a8b12753f59b4e619"
-    },
-    {
       "issue": 460,
       "branch": "perf/460-texarena-verify-the-fullest-chunk-policy",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-460",
@@ -901,8 +888,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "lane": 7,
     "branch": "batch/119",
     "base": "182a471b1dd40b0223b447bce47c4fe882a3eec7",
-    "issues": [],
-    "merges": [],
+    "issues": [
+      493
+    ],
+    "merges": [
+      "b43f373e4f31b58400c19e00e54e2a4ace57303c"
+    ],
     "step": "collecting"
   },
   "external": [
@@ -1495,3 +1486,4 @@ continue.
 - 2026-12-23T22:12Z vita 7+8: owner: "install latest develop on vita": KH-Vita-0.8.311-batch117.vpk (artifact dbbee9c5, batches 114-117 over 0.8.310) installed, READBACK IDENTICAL, runtime/hw-0.8.311-install. The yes was for the install only: the console runs still need one
 - 2026-12-23T22:46Z vita 7: batch 118 landed by hand as 4a1b50d7 (472 486) after batch-run FAIL, both flags noise in gs.snap.pages: tt walk 60 -> 68 pages (batch 117's repeat run: 68 too), gummi 2029 -> 2078 (repeats of 117: 2043, and 2120 with lzfmt=0; #486's own pairs 1815 -> 1794). di's late events start 92 and 290 frames apart; that route also differed between batches 115 and 116. gpu.gsreads tt walk -20 %, gummi -34 % (one run a side), di3scene scenes -5 %
 - 2026-12-23T22:47Z vita 7+8: dispatched #460, #496, #298 (5 workers with #400 and #493)
+- 2026-12-23T23:20Z vita 7: #493 attempt 1 gate PASS, merged into batch/119
