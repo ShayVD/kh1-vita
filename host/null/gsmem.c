@@ -4393,7 +4393,7 @@ static const u8 *lzf_bytes(u32 b) {
     u32 st;
     const u8 *at;
     if (lz_s[b]) return kb_pool[lz_s[b] - 1];
-    if (!rawsrc_ok(b)) return 0;
+    if (!sb_of[b] || sbd[sb_of[b] - 1u].chk) return 0;
     at = sb_at(b, &st); /* (before st is read) */
     snp_decode(t, sbd[sb_of[b] - 1u].psm, at, st);
     return t;
