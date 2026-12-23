@@ -847,8 +847,17 @@ no alpha test is not asked, so its range is not known.
 
 The recorder reads the GS worker's cache entries, and the worker does not wait for it (`recframe=1`, #471): once a frame
 op is put, the worker may refill an entry the recorder still names. `atfobj` therefore counts a read only when the
-worker's frame count is the recorder's before and after it, and keeps the test otherwise. atfree's map and GS path reads
-do not have this guard (#471).
+worker's frame count is the recorder's before and after it, and keeps the test otherwise. That is `atfsafe=0` only.
+
+**`atfsafe=1` (#471, the default): no entry is read.** What atfree needs of an entry goes with the recording op that
+uploads it: the set of values the texture's texels take (256 bits, `texcache.c` `kh1_texcache_alpha_set`) and the
+palette's alpha bytes. The recorder keeps them by slot (`cmdbuf.c` `kh1_cmd_atf_tex` / `kh1_cmd_atf_pal`). The queue's
+order is then the only order that matters: a slot refilled later changes nothing for a draw recorded before that op. No
+draw keeps its test because the worker is ahead, for the map, the GS path and the lit draws alike. The worker pays one
+pass over a texture's texels when it is decoded and 256 bytes when a palette is filled; most frames have neither.
+`atfsafe=0` reads the entries as before (the map's and the GS path's with no guard); `atfsafe=2` compares one range in 8
+with the entries and counts the ranges asked while the worker was a frame ahead. `tests/host/atfree_test.c` forces the
+refill with the recording thread held.
 
 ### 3d. Counters (perfcount) for the emulated work
 
