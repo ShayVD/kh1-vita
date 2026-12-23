@@ -2357,6 +2357,7 @@ int kh1_cmd_atfstat;           /* (#470, its comment below native()) */
 extern double kh1_cmd_atfstat_a[7][4];
 static double atfstat_area(const void *xv, const u16 *xi, const u32 *xj, u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull,
                         u32 skin);
+static void opm_note(const KH1Cmd *c, int joined);
 /* 2026-12-17 (natshort, 0.4.38; pipes.c sr_fix): 1 when kh1_cmd_native_jc, called next for a map form payload of run
  * rid (n records, its last sequence number last, one segment), takes the run by its id (natra-4's branch below) and so
  * reads none of its records: the same tests, nothing changed */
@@ -2650,6 +2651,7 @@ rid_hit:
                     if (JC_CNT(rec[j], pass)) {
                         kh1_cmd_atfstat_a[skin][0] += atfstat_area((const void *)(unsigned long)rec[j][4], JC_XI(rec[j], pass),
                                                                    0, JC_CNT(rec[j], pass), mats, nmat, 0, cull, skin);
+                        opm_note(cm, 1);
                         left--;
                     }
             if (atf_chk)
