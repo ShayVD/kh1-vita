@@ -27,18 +27,56 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "aa4a8cc1c76f6de53"
     },
     {
-      "issue": 470,
-      "branch": "perf/470-atfree-drop-the-alpha-test-on-native",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-470",
-      "started_at": "2026-12-23T04:42Z",
+      "issue": 479,
+      "branch": "fix/479-natobj-fall-back-when-the-lit-skinned-or",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-479",
+      "started_at": "2026-12-23T06:04Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natobj.c",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "agent": "aa217d847ca1f31a0"
+    },
+    {
+      "issue": 481,
+      "branch": "fix/481-storm-event-psmt4-blits-copy-the-wrong",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-481",
+      "started_at": "2026-12-23T06:04Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/vitagl.c",
+        "host/vita/keys/keys_gpu.c"
+      ],
+      "agent": "a022e83e3f927fde7"
+    },
+    {
+      "issue": 480,
+      "branch": "perf/480-lit-object-draws-with-alpha-exactly-0x80",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-480",
+      "started_at": "2026-12-23T11:17Z",
       "last_commit_at": null,
       "files": [
         "host/port/cmdbuf.c",
         "host/port/atfree.c",
         "host/vita/keys/keys_natobj.c",
+        "tests/host/atfree_test.c",
         "docs/emulation-map.md"
       ],
-      "agent": "a022ef5d8265afb4a"
+      "agent": "a9f27b06a237db368"
+    },
+    {
+      "issue": 484,
+      "branch": "test/484-console-routes-that-load-the-newest-save",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-484",
+      "started_at": "2026-12-23T11:17Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/pads/",
+        "docs/autopilot-routes.md"
+      ],
+      "agent": "a35c417415298753c"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -561,30 +599,30 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     },
     {
       "issue": 470,
-      "what": "atfobj=1 (no alpha test on lit object draws that cannot fail it)",
-      "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0",
-      "read": "3D GPU ms a window; the worker-a-frame-ahead count in the atfobj= line",
+      "what": "atfobj=1 (lit object draws lose the alpha test only where that adds no program or pipeline change)",
+      "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0 and atfobj=3 vs 0, one VPK",
+      "read": "3D GPU ms a window; the recording thread ms for atfobj=1",
       "status": "queued",
       "needs": "hardware",
-      "note": "Vita3K: 70 % of tt and 54 % of dj lit draws; all blended, so only the discard cost can go; default to 0 if within noise"
+      "note": "Vita3K: 35 % of the droppable area on tt, 50 % on dj; counters equal to atfobj=0. If atfobj=3 gains nothing, turn the feature off; if only 3 gains, weigh it against 3-18 % more pipeline sets"
     },
     {
       "issue": 454,
       "what": "blitgpu=1 blitsel=1 (slot-capture blits as GPU scenes)",
       "ab": "DI room 5 storm event (needs #455), blitsel=0 blitgpu=0 vs defaults, and one run with blitgpu=2",
       "read": "by caller:, blits:, blitgpu= lines (control 0 wrong pixels, 0 differed); GPU thread wait ms a window; CDRAM",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: slot-capture waits 7-84 a run to 0; blitgpu check cannot run on Vita3K; default off if the check differs"
+      "note": "0.8.310 session 2026-12-23 storm: blit waits 233 ms a window to 0; pictures/s 28.2 / 27.9 against 27.4 (one run, tab=0 too), worst window 25.4 / 24.4 against 22.4; blitgpu=2: control 0, 968 compared, 0 differed. Stays on"
     },
     {
       "issue": 476,
       "what": "b3870pos=1 (only the positions of an effect mesh rebuilt)",
       "ab": "DI room 5 storm event (needs #455), b3870why=1, b3870pos=0 vs 1",
       "read": "made in the b3870why line, [O4] b3870room peak, game thread ms a window, effects all there",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: 57.2 to 21.2 us a mesh, share of b3870 time 44 to 23 %; may be less on the console, the bytes stored are the same"
+      "note": "0.8.310 session 2026-12-23 storm: b3870 time 305 to 257 ms a window of the game thread, pictures/s equal (GPU-bound); b3870pos=2: 7,219 checked, 0 differ. Stays on"
     }
   ],
   "owner_decisions": [
@@ -817,19 +855,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 113,
-    "lane": 7,
-    "branch": "batch/113",
-    "base": "98de5896702765a7982bfb0c49a1d44f6b7935ee",
-    "issues": [
-      476
-    ],
-    "merges": [
-      "1ec5913920174f7488e698ddfbf5f863d502efc3"
-    ],
-    "step": "open"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -898,10 +924,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-112",
-        "commit": "9e8fd64db55ed0bbc3bf955d292b017428b38cdd"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-113",
+        "commit": "2deb46b6933d13b453a8e9e9346af548c8188180"
       },
-      "last_good": "9e8fd64db55ed0bbc3bf955d292b017428b38cdd"
+      "last_good": "2deb46b6933d13b453a8e9e9346af548c8188180"
     }
   },
   "lanes": [
@@ -1373,3 +1399,15 @@ continue.
 - 2026-12-23T05:05Z vita 8: #476 attempt 1 reported (b3870pos=1), gate running; joins batch 113
 - 2026-12-23T06:02Z vita 7+8: batch 112 PASS (0ce7b3ee): link check rc=0, 10 routes rc=0, 9 perf scenes all same; merged 9e8fd64d, closed #474 #473 #454 #430 #411, baseline = batch-112; #476 waits for batch 113
 - 2026-12-23T06:02Z vita 7+8: batch/113 open (476)
+- 2026-12-23T06:04Z vita 7+8: dispatched #479 #481 #455; 5 workers with #448 #470 (attempt 2)
+- 2026-12-23T07:52Z vita 8: #455 attempt 1 reported: di5_storm_vita.txt, no save needed; the old pad failed on the console's save, not on timing. Gate running. After its merge: add hw_routes di5storm to config.json and hw keys to perf_candidates 441 454 476 (plan S1-S5 in the report). Filed 484. kb candidate for the retro: route-fails-on-console-check-the-save-first
+- 2026-12-23T07:54Z vita 7: #470 attempt 2 reported: atfobj=1 adds no pipe.sets / prog.binds (checked by me: tt dj di3scene po7, +0.0%), stays the default (AGENTS.md: improvements on); its gate runs beside #455's
+- 2026-12-23T08:53Z vita 8: #455 gate PASS, merged into batch/113 (476 455). After batch 113 lands: hw_routes di5storm in config.json, hw keys for 441 454 476; use its pad for the batch's storm check
+- 2026-12-23T08:57Z vita 7: #470 attempt 2 gate PASS, merged into batch/113 (476 455 470)
+- 2026-12-23T08:57Z vita 7+8: batch 113 (476 455 470) testing; nothing free to dispatch before it lands
+- 2026-12-23T09:04Z vita 7+8: owner: Vita is back at 192.168.2.20, "audio fix and everything on vita": yes to install one build with PR 475's audio fix and the batch. fix/469-dialogue-audio merged into batch/113 before its build, run restarted. PR 475 itself stays unmerged (owner's)
+- 2026-12-23T10:03Z vita 7+8: KH-Vita-0.8.310-batch113-audio.vpk (batch 113 at 682def5b with PR 475's audio fix) installed on the Vita, readback in runtime/hw-0.8.310-install. Storm pictures 4 of 4 as develop's, talking scene 42 clips 0 lost (Vita3K). Owner heard rc1's audio clean on the console; four-core sound not heard yet (core 3 refused in that run). Batch routes still running
+- 2026-12-23T10:06Z vita 7+8: PR 475 merged into main (4c75adaa) and #469 closed, by the audio session on the owner's word. That session (local_1f17a65d) now syncs develop and main on GitHub for the owner: do NOT push develop until origin/develop has its merge, then fetch and merge refs/remotes/origin/develop first. Batch 113 holds the same audio commits
+- 2026-12-23T10:29Z vita 7+8: owner: "anything else to test on vita and unblock loop? test all now": hardware session on the installed 0.8.310, runtime/hw-0.8.310/run.sh, 18 runs (#454 #441 #476 #470 #473 #421); touch runtime/hw-0.8.310/STOP ends it after the current run
+- 2026-12-23T11:17Z vita 7+8: batch 113 PASS by hand (682def5b: 476 455 470 + PR 475's audio): link check rc=0, 10 routes rc=0; only tt walk gpu.gsreads +6.5 %, shown to be noise (3 runs each in runs/batch-113-noise: develop 861-1022, batch 938-1050 in the window); storm pictures 4 of 4 identical. Merged 2deb46b6 locally, NOT pushed and issues not closed: the audio session's develop sync comes first. Vita: storm GPU-bound (gputime 1985-2023 ms of a ~2 s window, 3D target 72 %, ~300 ms in ~375 scenes of 1-2 draws)
+- 2026-12-23T11:18Z vita 7+8: dispatched #480 #484 from local develop; filed #485 (storm's small GPU scenes); 5 workers with #448 #479 #481

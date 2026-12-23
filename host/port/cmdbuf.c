@@ -1245,6 +1245,33 @@ static void vb_reb_report(void) {
                    g[1], g[2], g[0], g[3], g[4], g[5], g[6], g[7]);
         }
         {
+            extern int kh1_cmd_atfobj;
+            extern u32 kh1_cmd_atfobj_n[15];
+            const u32 *b = kh1_cmd_atfobj_n;
+            extern int kh1_cmd_atfstat;
+            u32 k;
+            printf("kh1-host: atfobj=%d: %u lit object draws with no discard (%u indices) of %u that cannot fail (no record "
+                   "%u), program and pipeline changes %u, with every discard %u; runs: %u cannot fail of %u asked; not: "
+                   "vertex alpha unknown %u, texture %u, palette %u, the test can fail %u, the worker a frame ahead %u; "
+                   "check mode %u compared, %u differing\n", kh1_cmd_atfobj, b[2], b[11], b[10], b[12], b[14], b[13], b[1],
+                   b[0], b[3], b[4], b[5], b[6], b[7], b[8], b[9]);
+            if (kh1_cmd_atfstat) {
+                extern double kh1_cmd_atfstat_o[2];
+                printf("kh1-host: atfstat lit draws: screens: cannot fail %.1f, with no discard %.1f\n", kh1_cmd_atfstat_o[0],
+                       kh1_cmd_atfstat_o[1]);
+            }
+            for (k = 0; kh1_cmd_atfstat && k < 6; k++) { /* #470 */
+                extern double kh1_cmd_atfstat_a[7][4];
+                extern u32 kh1_cmd_atfstat_n[7][9];
+                const u32 *a = kh1_cmd_atfstat_n[k];
+                const double *w = kh1_cmd_atfstat_a[k];
+                printf("kh1-host: atfstat skin %u: %u runs, %u with the discard: %u cannot fail (%u of them blended or no depth "
+                       "write); not: vertex alpha unknown %u, texture %u, palette %u, the vertices' alpha %u, the texels' %u; "
+                       "screens: all %.1f, discard %.1f, cannot fail %.1f, of it opaque %.1f\n", k, a[0], a[1], a[2], a[8],
+                       a[3], a[4], a[5], a[6], a[7], w[0], w[1], w[2], w[3]);
+            }
+        }
+        {
             extern int kh1_cmd_atorder;
             extern u32 kh1_cmd_atorder_n[7];
             const u32 *o = kh1_cmd_atorder_n;
@@ -1293,6 +1320,8 @@ static void vb_reb_env(void) {
     if (getenv("KH1_HOST_NATJCOWN")) kh1_cmd_natjcown = atoi(getenv("KH1_HOST_NATJCOWN"));
     if (getenv("KH1_HOST_NATJCSPAN")) kh1_cmd_natjcspan = atoi(getenv("KH1_HOST_NATJCSPAN"));
     if (getenv("KH1_HOST_ATFREE")) { extern int kh1_cmd_atfree; kh1_cmd_atfree = atoi(getenv("KH1_HOST_ATFREE")); } /* natra-9 */
+    if (getenv("KH1_HOST_ATFOBJ")) { extern int kh1_cmd_atfobj; kh1_cmd_atfobj = atoi(getenv("KH1_HOST_ATFOBJ")); }
+    if (getenv("KH1_HOST_ATFSTAT")) { extern int kh1_cmd_atfstat; kh1_cmd_atfstat = atoi(getenv("KH1_HOST_ATFSTAT")); } /* #470 */
     if (getenv("KH1_HOST_ATORDER")) { extern int kh1_cmd_atorder; kh1_cmd_atorder = atoi(getenv("KH1_HOST_ATORDER")); } /* natra-11 */
     if (getenv("KH1_HOST_NATVBCHECK") || getenv("KH1_HOST_GUMHOME")) atexit(vb_groom_report); /* (#207) */
 #endif
@@ -2323,6 +2352,11 @@ int kh1_natmap_valpha(const void *xv, u32 *vmin, u32 *vmax) __attribute__((weak)
 static int atf_jc;           /* (natjc: 1 its chunk's runs' vertex range atf_jlo .. atf_jhi, 2 a run's not known) */
 static u32 atf_jlo, atf_jhi;
 static void atf_check_run(const void *xv, const u16 *xi, u32 n, u32 vlo, u32 vhi);
+static u32 atf_frames;         /* (#470: frames recorded, kh1_cmd_reset_frame's count) */
+int kh1_cmd_atfstat;           /* (#470, its comment below native()) */
+extern double kh1_cmd_atfstat_a[7][4];
+static double atfstat_area(const void *xv, const u16 *xi, const u32 *xj, u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull,
+                        u32 skin);
 /* 2026-12-17 (natshort, 0.4.38; pipes.c sr_fix): 1 when kh1_cmd_native_jc, called next for a map form payload of run
  * rid (n records, its last sequence number last, one segment), takes the run by its id (natra-4's branch below) and so
  * reads none of its records: the same tests, nothing changed */
@@ -2611,6 +2645,13 @@ rid_hit:
             cm->prims = JC_NR(c);
             cm->xv = (const KH1GpuVert *)(unsigned long)rec[c[0] + JC_BASE(c)][4]; /* (natra-6: the list counts from it) */
             if (atf_took) kh1_cmd_atfree_n[1] += c[2] - cnt; /* (natra-9 atfree: the chunk's other runs, in its state) */
+            if (kh1_cmd_atfstat) /* (#470: the chunk's other runs' area) */
+                for (j = c[0] + 1, left = JC_NR(c) - 1; left; j++)
+                    if (JC_CNT(rec[j], pass)) {
+                        kh1_cmd_atfstat_a[skin][0] += atfstat_area((const void *)(unsigned long)rec[j][4], JC_XI(rec[j], pass),
+                                                                   0, JC_CNT(rec[j], pass), mats, nmat, 0, cull, skin);
+                        left--;
+                    }
             if (atf_chk)
                 for (j = c[0] + 1, left = JC_NR(c) - 1; left; j++)
                     if (JC_CNT(rec[j], pass)) {
@@ -2943,6 +2984,7 @@ int kh1_atfree_tex(s32 slot, const KH1TexSlot *s, u32 psm, u32 tw, const KH1Shad
                    const KH1DrawUniforms *u, u32 *tmin, u32 *tmax) __attribute__((weak));
 int kh1_atfree_tex_fresh(const KH1TexSlot *s, u32 psm, u32 tw, const KH1ShaderKey *k, const u32 *pal, u32 npal,
                          const KH1DrawUniforms *u, u32 *tmin, u32 *tmax) __attribute__((weak));
+void kh1_atfree_reset(void) __attribute__((weak));
 static int atf_clut_src = 1; /* (clut_cmd: the bound palette slot is not what the GPU reads: a CLUT from a target) */
 /* the texel alpha's range of the bound texture (r->tslot / r->pslot) as d samples it: 0, else the count it is refused
  * under (4 the texture, 5 the palette) */
@@ -3018,6 +3060,268 @@ static void atf_check_run(const void *xv, const u16 *xi, u32 n, u32 vlo, u32 vhi
             kh1_cmd_atfree_n[9]++;
             return;
         }
+    }
+}
+
+/* #470 (config atfstat=1, host KH1_HOST_ATFSTAT; opt-in, a diagnostic: it reads every vertex of every native draw): what
+ * atfree would find for the native draws it does not ask about, by vertex kind (KH1Cmd.skin: 0 plain, 1 / 2 / 5 skinned,
+ * 3 lit), nothing changed on screen; the map's (4) only for their area.  kh1_cmd_atfstat_n[skin]: [0] runs, [1] of them
+ * with the shader's discard (one draw, no DATE), of those [2] the test cannot fail; not: [3] the vertices' alpha not
+ * known, [4] the texture, [5] the palette, [6] the vertices' alpha alone can fail it (an opaque texel would), [7] the
+ * texels' can; [8] of [2], blended or with no depth write (no hidden-surface removal to win back).
+ * kh1_cmd_atfstat_a[skin]: the area of their triangles on the target in screens (1.0 the whole target; clipped to it,
+ * the culled ones left out, hidden ones counted: an upper bound of the pixels shaded): [0] every run, [1] with the
+ * discard, [2] cannot fail, [3] cannot fail, not blended, writes depth */
+int kh1_cmd_atfstat;
+u32 kh1_cmd_atfstat_n[7][9];
+double kh1_cmd_atfstat_a[7][4];
+/* the vertices' alpha range of a native run that is not the map form's: a lit run's (3) from its colour block, u_m[4 home
+ * + 3] = (x, y, z, A), the shader's floor(clamp((x, y, z) . n' + A, 0, 255)): known when x, y and z are 0, or with
+ * natobj's fog mark there (its vertices' normals are 0 then: natobj.c no_cb_f, never set on a mesh with normals); the
+ * Gummi's blocks are by vertex: not known.  natobj's skinned runs': the block's A (KH1_NAT_MI_BYDRAW).  Others: read
+ * from the vertices */
+static int atf_valpha(const void *xv, const u16 *xi, const u32 *xj, u32 n, const f32 *mats, u32 skin, int inrb, u32 *lo,
+                      u32 *hi) {
+    u32 i, l = 255, h = 0;
+    if (skin == 3 || (inrb && (skin == 1 || skin == 2 || skin == 5))) {
+        f32 a = mats[15];
+        if (skin == 3 && (kh1_cmd_in_gum || (mats[13] != -4096.0f && (mats[12] != 0.0f || mats[13] != 0.0f || mats[14] != 0.0f))))
+            return 0;
+        if (!(a >= 0.0f && a <= 255.0f)) return 0;
+        *lo = *hi = (u32)a;
+        return 1;
+    }
+    if (skin > 5 || skin == 4) return 0;
+    for (i = 0; i < n; i++) {
+        u32 a = ((const u8 *)xv + (xj ? xj[i] : xi ? xi[i] : i) * sk_stride(skin))[skin ? 31 : 27];
+        if (a < l) l = a;
+        if (a > h) h = a;
+    }
+    if (l > h) return 0;
+    *lo = l;
+    *hi = h;
+    return 1;
+}
+/* #470 (docs/emulation-map.md "atfree on the lit object draws"; config atfobj=, host KH1_HOST_ATFOBJ): atfree for the lit
+ * native runs (skin 3: natobj's parts, natvb12's), under atfree= (0 neither, 2 the check mode for both).  1: the discard
+ * dropped only where that adds no program or pipeline change to the frame (atf_obj_frame); 0: as before; 2: check mode,
+ * nothing changed; 3: dropped wherever the test cannot fail, whatever it adds (batch 112: 3-18 % more pipeline sets; for
+ * the console A/B of what the discard costs).  The vertices' alpha is the colour block's (atf_valpha), the texels' as
+ * the map's.  These draws are blended and write depth, so no hidden-surface removal comes back: what goes is the
+ * discard's own cost.
+ * A run only notes what it knows: its fragments' alpha range in its command's KH1Cmd.atlo / athi (a native command's
+ * use of them; lo > hi not known), the runs that join the command widening it (atf_note).  lo == hi == 0x80 is a draw
+ * whose alpha is 0x80 throughout (#480).
+ * The texture and palette entries are the GS worker's.  It does not wait for the recording (recframe=1): once its frame
+ * op is put it may refill or free any entry the next frame does not use (#471).  While it is in the frame being recorded
+ * it cannot: an entry a draw of this frame binds is marked the frame's, and lru() / kh1_palcache_get never take those.
+ * So the read counts only when the worker's frame count (kh1_gsmem_frames, raised before the frame op is put) is the
+ * recorder's (one kh1_cmd_reset_frame a frame op) before it and still after it; else the test is kept, and what the
+ * memo may have kept from a torn read is dropped.
+ * kh1_cmd_atfobj_n: runs: [0] asked, [1] that cannot fail; not: [3] the vertices' alpha not known, [4] the texture,
+ * [5] the palette, [6] the test can fail, [7] the worker a frame ahead; check mode: [8] compared, [9] differing (or a
+ * frame whose choice costs more than none).  Commands: [10] no run of theirs can fail, [2] drawn with no discard (check
+ * mode: that would be), [11] their indices, [12] no record left; program and pipeline changes in the frames with one of
+ * [10]: [13] as recorded, [14] as chosen */
+int kh1_cmd_atfobj = 1;
+u32 kh1_cmd_atfobj_n[15];
+extern u32 kh1_gsmem_frames __attribute__((weak));
+static int atf_worker_here(void) {
+    u32 f;
+    if (!&kh1_gsmem_frames) return 0;
+    __atomic_thread_fence(__ATOMIC_ACQUIRE); /* (the entries' reads before the count's) */
+    f = __atomic_load_n(&kh1_gsmem_frames, __ATOMIC_ACQUIRE);
+    return f == atf_frames;
+}
+/* check mode: what atf_valpha takes for granted of the run's vertices: the colour block is the run's first (pad[1] its
+ * home, no scroll or multiplier row in pad[2]), and with a row 3 that is not (0, 0, 0, A) every normal is 0 */
+static int atf_check_lit(const void *xv, const u16 *xi, u32 n, const f32 *mats, u32 home) {
+    u32 j;
+    int nz = mats[12] != 0.0f || mats[13] != 0.0f || mats[14] != 0.0f;
+    if (!xi) return 0;
+    for (j = 0; j < n; j++) {
+        const KH1GpuVertLit *v = (const KH1GpuVertLit *)xv + xi[j];
+        if (v->pad[1] != home || v->pad[2] || (nz && (v->nx != 0.0f || v->ny != 0.0f || v->nz != 0.0f))) return 0;
+    }
+    return 1;
+}
+/* a lit run's fragments' alpha range, *flo > *fhi when not known */
+static void atf_lit(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u32 n, const f32 *mats, u32 *flo, u32 *fhi) {
+    const KH1ShaderKey *k = &d->pipe[0].shader;
+    u32 vlo, vhi, tlo = 0, thi = 0, lo, hi, why, t2 = 0, h2 = 0;
+    int chk = kh1_cmd_atfree == 2 || kh1_cmd_atfobj == 2, fresh = 0;
+    /* (atfstat=1 in check mode counts only: reading every vertex keeps the recording behind the worker, and the guard
+     * would refuse nine draws in ten) */
+    int count = chk && kh1_cmd_atfstat;
+    *flo = 255;
+    *fhi = 0;
+    kh1_cmd_atfobj_n[0]++;
+    if (!kh1_atfree_test || !kh1_atfree_frag || !kh1_atfree_tex || !kh1_atfree_tex_fresh || !kh1_atfree_reset ||
+        !atf_valpha(v, r->in_xi, r->in_xj, n, mats, 3, 0, &vlo, &vhi)) {
+        kh1_cmd_atfobj_n[3]++;
+        return;
+    }
+    /* (the vertices' alpha alone fails it with the most opaque texel: nothing of the worker's read) */
+    kh1_atfree_frag(k, 255, 255, vlo, vhi, &lo, &hi);
+    if ((d->atest.atst & 7) >= KH1_ATST_GEQUAL && (d->atest.atst & 7) <= KH1_ATST_GREATER &&
+        !kh1_atfree_test(d->atest.atst, d->atest.aref, lo, hi)) {
+        kh1_cmd_atfobj_n[6]++;
+        return;
+    }
+    if (k->tex) {
+        if (!count && !atf_worker_here()) {
+            kh1_cmd_atfobj_n[7]++;
+            return;
+        }
+        why = atf_tex(r, d, 0, &tlo, &thi);
+        /* (the texture read again for one draw in 8: for all, the recording falls a frame behind the worker and most
+         * of the draws are refused, not checked) */
+        if (!why && chk && !count && (fresh = !(kh1_cmd_atfobj_n[0] & 7))) why = atf_tex(r, d, 1, &t2, &h2);
+        if (!count && !atf_worker_here()) {
+            kh1_atfree_reset();
+            kh1_cmd_atfobj_n[7]++;
+            return;
+        }
+        if (why) {
+            kh1_cmd_atfobj_n[why]++;
+            return;
+        }
+    }
+    kh1_atfree_frag(k, tlo, thi, vlo, vhi, &lo, &hi);
+    if (!kh1_atfree_test(d->atest.atst, d->atest.aref, lo, hi)) {
+        kh1_cmd_atfobj_n[6]++;
+        return;
+    }
+    if (chk) {
+        kh1_cmd_atfobj_n[8]++;
+        if ((fresh && (t2 != tlo || h2 != thi)) || !atf_check_lit(v, r->in_xi, n, mats, r->in_home)) kh1_cmd_atfobj_n[9]++;
+    }
+    kh1_cmd_atfobj_n[1]++;
+    *flo = lo;
+    *fhi = hi;
+}
+/* a lit run's range noted in its command: a new one's, or widening the one it joined (not known: the whole not known) */
+static void atf_note(KH1Cmd *c, int joined, u32 lo, u32 hi) {
+    if (!joined) {
+        c->atlo = (u8)lo;
+        c->athi = (u8)hi;
+    } else if (lo > hi || c->atlo > c->athi) {
+        c->atlo = 255;
+        c->athi = 0;
+    } else {
+        if (lo < c->atlo) c->atlo = (u8)lo;
+        if (hi > c->athi) c->athi = (u8)hi;
+    }
+}
+static double atfstat_area(const void *xv, const u16 *xi, const u32 *xj, u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull,
+                        u32 skin) {
+    double sum = 0;
+    u32 t, k, b, stride = sk_stride(skin);
+    for (t = 0; t + 2 < n; t += 3) {
+        f32 q[2][12][4], ar = 0;
+        u32 m = 3, w = 0, pl, bad = 0;
+        for (k = 0; k < 3; k++) {
+            const u8 *v = (const u8 *)xv + (xj ? xj[t + k] : xi ? xi[t + k] : t + k) * stride;
+            static const u8 po[5] = { 0, 36, 52, 68, 88 };
+            u32 mi[5], nb = skin == 1 ? 2 : skin == 2 ? 4 : skin == 5 ? 5 : 1;
+            f32 *o = q[0][k];
+            o[0] = o[1] = o[2] = o[3] = 0;
+            mi[0] = v[nb > 1 ? 33 : 29] & (skin == 3 || skin == 4 ? 0x7F : 0x3F);
+            mi[1] = v[34], mi[2] = v[35], mi[3] = nb > 2 ? v[84] : 0, mi[4] = nb > 4 ? v[85] : 0;
+            for (b = 0; b < nb; b++) {
+                f32 p[4];
+                const f32 *mm;
+                u32 r2;
+                memcpy(p, v + po[b], nb > 1 ? 16 : 12);
+                if (nb == 1) p[3] = 1.0f;
+                if (mi[b] < home || mi[b] - home >= nmat) { bad = 1; continue; }
+                mm = mats + (mi[b] - home) * 16;
+                for (r2 = 0; r2 < 4; r2++)
+                    o[r2] += mm[r2 * 4] * p[0] + mm[r2 * 4 + 1] * p[1] + mm[r2 * 4 + 2] * p[2] + mm[r2 * 4 + 3] * p[3];
+            }
+        }
+        if (bad) continue;
+        for (pl = 0; pl < 5 && m; pl++) { /* w > 0 and the target's four sides */
+            u32 no = 0;
+            for (k = 0; k < m; k++) {
+                const f32 *a = q[w][k], *c = q[w][(k + 1) % m];
+#define AT_D(v) (pl == 0 ? (v)[3] - 1e-3f : pl == 1 ? (v)[3] - (v)[0] : pl == 2 ? (v)[3] + (v)[0] : pl == 3 ? (v)[3] - (v)[1] : (v)[3] + (v)[1])
+                f32 da = AT_D(a), dc = AT_D(c);
+#undef AT_D
+                if (da >= 0) memcpy(q[!w][no++], a, 16);
+                if ((da >= 0) != (dc >= 0)) {
+                    f32 s = da / (da - dc);
+                    for (b = 0; b < 4; b++) q[!w][no][b] = a[b] + (c[b] - a[b]) * s;
+                    no++;
+                }
+            }
+            m = no;
+            w = !w;
+        }
+        for (k = 1; k + 1 < m; k++) {
+            const f32 *a = q[w][0], *c = q[w][k], *e = q[w][k + 1];
+            f32 ax = a[0] / a[3], ay = a[1] / a[3];
+            ar += (c[0] / c[3] - ax) * (e[1] / e[3] - ay) - (e[0] / e[3] - ax) * (c[1] / c[3] - ay);
+        }
+        ar *= 0.125f; /* (half the cross product, of a 2 x 2 target) */
+        if (!(ar > -2.0f && ar < 2.0f)) continue;
+        cull &= ~KH1_NAT_LIN;
+        /* the cull modes name the winding on the screen (y down), clip space is y up: CCW culled there is ar < 0 here */
+        if (cull == KH1_NAT_CULL_NONE || (cull == KH1_NAT_CULL_CCW) == (ar < 0)) sum += ar < 0 ? -ar : ar;
+    }
+    return sum;
+}
+/* (the lit commands' areas by their matrices' place in the uniform ring, one frame's, for atf_obj_frame's count:
+ * kh1_cmd_atfstat_o: screens of the commands that cannot fail (every run), of those drawn with no discard) */
+double kh1_cmd_atfstat_o[2];
+static struct { u32 moff; double a; } atfs[KH1_CMD_MAX];
+static u32 atfs_n, atfs_f;
+static double atfs_a; /* (the last run's) */
+static void atfstat_lit(const KH1Cmd *c, int joined) {
+    if (atfs_f != atf_frames) atfs_f = atf_frames, atfs_n = 0;
+    if (joined && atfs_n && atfs[atfs_n - 1].moff == c->moff) atfs[atfs_n - 1].a += atfs_a;
+    else if (atfs_n < KH1_CMD_MAX) atfs[atfs_n].moff = c->moff, atfs[atfs_n++].a = atfs_a;
+}
+static void atfstat_pick(const KH1Cmd *c, int taken) {
+    u32 i;
+    for (i = 0; atfs_f == atf_frames && i < atfs_n; i++)
+        if (atfs[i].moff == c->moff) {
+            kh1_cmd_atfstat_o[0] += atfs[i].a;
+            if (taken) kh1_cmd_atfstat_o[1] += atfs[i].a;
+            return;
+        }
+}
+static void atfstat(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u32 n, const f32 *mats, u32 nmat, u32 cull,
+                    u32 skin) {
+    const KH1ShaderKey *k = &d->pipe[0].shader;
+    u32 *c, vlo = 0, vhi = 0, tlo = 0, thi = 0, lo, hi, why, op;
+    double a;
+    if (skin > 5) return;
+    c = kh1_cmd_atfstat_n[skin];
+    a = atfs_a = atfstat_area(v, r->in_xi, r->in_xj, n, mats, nmat, r->in_home, cull, skin);
+    c[0]++;
+    kh1_cmd_atfstat_a[skin][0] += a;
+    if (skin == 4 || d->n != 1 || d->setup || d->atest.date || k->discard != KH1_DISCARD_FAIL || !kh1_atfree_test ||
+        !kh1_atfree_frag || !kh1_atfree_tex)
+        return;
+    c[1]++;
+    kh1_cmd_atfstat_a[skin][1] += a;
+    op = !d->pipe[0].blend && !k->fetch && d->pipe[0].zwrite;
+    if (!atf_valpha(v, r->in_xi, r->in_xj, n, mats, skin, kh1_cmd_in_rb, &vlo, &vhi)) why = 3;
+    else if (k->tex && (why = atf_tex(r, d, 0, &tlo, &thi)) != 0) ;
+    else {
+        kh1_atfree_frag(k, tlo, thi, vlo, vhi, &lo, &hi);
+        why = 2;
+        if (!kh1_atfree_test(d->atest.atst, d->atest.aref, lo, hi)) {
+            kh1_atfree_frag(k, 0x80, 0x80, vlo, vhi, &lo, &hi);
+            why = kh1_atfree_test(d->atest.atst, d->atest.aref, lo, hi) ? 7 : 6;
+        }
+    }
+    c[why]++;
+    if (why == 2) {
+        kh1_cmd_atfstat_a[skin][2] += a;
+        if (op) kh1_cmd_atfstat_a[skin][3] += a;
+        else c[8]++;
     }
 }
 
@@ -3169,6 +3473,108 @@ static void atf_gs_frame(KH1CmdRec *r) {
     }
 }
 
+/* #470: which of the lit commands that cannot fail their test lose the discard.  A draw without it needs another program
+ * and pipeline than the draws beside it with it, so dropping all of them cost the GPU's thread 3-18 % more changes.
+ * Here the frame is done and its order final (after atorder), and the choice is the whole frame's: of all the ways to
+ * drop or keep each, the ones with the fewest program and pipeline changes between the draws in a row (so never more
+ * than with every discard kept), and of those the one that drops the most indices.  Two rows of numbers a draw, one with
+ * its discard and one without; only an eligible draw has the second.  What costs a change is what vitagl.c compares: the
+ * program (the shader's key, the vertex form: the skin and the primitive class) and the pipeline (the key, depth bound).
+ * The record changed is the command's own (st_own); its uniforms stay as they are (aref is read by the discard only) */
+static struct { u16 ci; u8 el, from[2]; } atfo[KH1_CMD_MAX];
+static void atf_pipe(const KH1Cmd *c, u32 last, int drop, KH1PipeKey *o) {
+    *o = c->d->pipe[last ? c->d->n - 1 : 0];
+    if (drop) o->shader.discard = KH1_DISCARD_NONE, o->shader.atst = 0;
+}
+static u32 atf_change(const KH1CmdRec *r, const KH1Cmd *a, int da, const KH1Cmd *b, int db) {
+    KH1PipeKey x, y;
+    if (!a || b->d->setup) return 2; /* (the frame's first; a set-up's own programs come between) */
+    atf_pipe(a, 1, da, &x);
+    atf_pipe(b, 0, db, &y);
+    return (memcmp(&x.shader, &y.shader, sizeof x.shader) || a->skin != b->skin || !a->nmat != !b->nmat || x.cls != y.cls) +
+           (memcmp(&x, &y, sizeof x) ||
+            (r->pass[a->pass].depth != KH1_DS_NONE) != (r->pass[b->pass].depth != KH1_DS_NONE));
+}
+static void atf_obj_frame(KH1CmdRec *r) {
+    const KH1Cmd *pc = 0;
+    const KH1CmdState *src = 0;
+    KH1CmdState *dst = 0;
+    s64 cost[2] = { 0, 0 }; /* (changes << 32, less the indices dropped) */
+    u32 i, n = 0, nel = 0, base = 0;
+    int pel = 0, w;
+    if (!kh1_cmd_atfobj || !kh1_cmd_atfree || !kh1_atfree_test) return;
+    for (i = 0; i < r->ncmd; i++) {
+        const KH1Cmd *c = &r->cmd[i];
+        if (c->kind != KH1_CMD_DRAW || !c->nv || !c->d->n || c->pass >= r->npass) continue;
+        atfo[n].ci = (u16)i;
+        atfo[n].el = c->skin == 3 && c->nmat && c->atlo <= c->athi && !c->lost && atf_ask(c->d) &&
+                     kh1_atfree_test(c->d->atest.atst, c->d->atest.aref, c->atlo, c->athi);
+        nel += atfo[n++].el;
+    }
+    if (!nel) return;
+    kh1_cmd_atfobj_n[10] += nel;
+    for (i = 0; i < n; i++) {
+        const KH1Cmd *c = &r->cmd[atfo[i].ci];
+        s64 to[2] = { 0, 0 };
+        for (w = 0; w <= atfo[i].el; w++) {
+            u32 k = atf_change(r, pc, 0, c, w);
+            if (!w) base += k;
+            to[w] = cost[0] + ((s64)k << 32);
+            atfo[i].from[w] = 0;
+            if (pel) {
+                s64 t = cost[1] + ((s64)atf_change(r, pc, 1, c, w) << 32);
+                if (t < to[w]) to[w] = t, atfo[i].from[w] = 1;
+            }
+            if (w) to[w] -= c->nv;
+        }
+        cost[0] = to[0];
+        cost[1] = to[1];
+        pel = atfo[i].el;
+        pc = c;
+    }
+    w = pel && cost[1] < cost[0];
+    for (i = n; i-- > 0;) { /* (from[0]: chosen) */
+        int f = atfo[i].from[w];
+        atfo[i].from[0] = kh1_cmd_atfobj == 3 ? atfo[i].el : (u8)w;
+        w = f;
+    }
+    kh1_cmd_atfobj_n[13] += base;
+    for (i = 0, pc = 0, w = 0, nel = 0; i < n; i++) { /* (the choice's own changes, counted afresh) */
+        const KH1Cmd *c = &r->cmd[atfo[i].ci];
+        nel += atf_change(r, pc, w, c, atfo[i].from[0]);
+        w = atfo[i].from[0];
+        pc = c;
+    }
+    kh1_cmd_atfobj_n[14] += nel;
+    if (nel > base && kh1_cmd_atfobj != 3) kh1_cmd_atfobj_n[9]++;
+    for (i = 0; i < n; i++) {
+        KH1Cmd *c = &r->cmd[atfo[i].ci];
+        KH1CmdState *s;
+        if (atfo[i].el && kh1_cmd_atfstat) atfstat_pick(c, atfo[i].from[0]);
+        if (!atfo[i].from[0]) continue;
+        if (kh1_cmd_atfree != 2 && kh1_cmd_atfobj != 2) {
+            s = st_of(c);
+            if (s == src && dst) {
+                c->k = &dst->k;
+                c->d = &dst->d;
+                if (dst->refs < 2) dst->refs++;
+            } else {
+                KH1CmdState *o = st_own(r, c);
+                if (!o) {
+                    kh1_cmd_atfobj_n[12]++;
+                    continue;
+                }
+                o->d.pipe[0].shader.discard = o->k.pipe[0].shader.discard = KH1_DISCARD_NONE;
+                o->d.pipe[0].shader.atst = o->k.pipe[0].shader.atst = 0;
+                src = s;
+                dst = o;
+            }
+        }
+        kh1_cmd_atfobj_n[2]++;
+        kh1_cmd_atfobj_n[11] += c->nv;
+    }
+}
+
 /* 2026-11-03: the native draw's time by part, when the caller times it (host/null/pipes.c nt_mark: 4 the join tests and
  * joins, 5 the batcher and a new command, 6 the matrices); 0, nothing timed */
 void (*kh1_cmd_mark)(int part);
@@ -3180,13 +3586,14 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     u32 bytes = nmat * 64;
     static KH1DrawState nd; /* 2026-10-31: a texture, the shader's lin (drawstate.h): r->in_d here */
     KH1BatchKey kt;
-    u32 i;
+    u32 i, flo = 255, fhi = 0;
     if (!n || !nmat || nmat > 255) return 0;
     /* 2026-10-31: every native textured draw is lin, not only KH1_NAT_LIN's: the native textured vertex shader hands
      * its colour over in a TEXCOORD (shadergen.c; a COLOR varying is clamped on the Vita), which only the lin
      * fragment shader reads.  Without mi's bit 7 its w is 1, so the divide changes nothing */
     atf_took = atf_chk = 0;
     vb_reb_env(); /* (natra-9: the host's KH1_HOST_ATFREE before the first draw) */
+    if (kh1_cmd_atfstat) atfstat(r, d, v, n, mats, nmat, cull, skin); /* (#470) */
     if (skin == 4 && kh1_cmd_atfree && d->n == 1 && !d->setup && !d->atest.date &&
         d->pipe[0].shader.discard == KH1_DISCARD_FAIL) { /* (natra-9 atfree, above) */
         u32 vlo, vhi;
@@ -3207,10 +3614,15 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
             }
         }
     }
+    if (skin == 3 && kh1_cmd_atfobj && kh1_cmd_atfree && d->n == 1 && !d->setup && !d->atest.date &&
+        d->pipe[0].shader.discard == KH1_DISCARD_FAIL) /* (#470, above: noted, chosen in atf_obj_frame) */
+        atf_lit(r, d, v, n, mats, &flo, &fhi);
     if (d->pipe[0].shader.tex && !atf_took) d = lin_of(r, d, &nd); /* (2026-11-14, keymemo: once a state) */
     if (r->in_xj ? 0 /* (natbjoin: a chain's draw is a command of its own) */
         : r->in_xi ? kh1_cmd_natvbjoin && skin != 6 && vb_join(r, d, p, v, r->in_xi, n, mats, nmat, r->in_home, cull, skin)
                    : kh1_cmd_natjoin && nat_join(r, d, p, v, n, mats, nmat, cull, skin)) {
+        if (skin == 3) atf_note(&r->cmd[r->cur], 1, flo, fhi); /* (#470) */
+        if (skin == 3 && kh1_cmd_atfstat) atfstat_lit(&r->cmd[r->cur], 1);
         CMD_MARK(4);
         return 1;
     }
@@ -3236,6 +3648,7 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     c->mlo = (u8)r->in_home; /* (0 but for a cached run) */
     c->nmat = (u8)(r->in_home + nmat);
     c->skin = (u8)skin;
+    if (skin == 3) atf_note(c, 0, flo, fhi); /* (#470) */
     c->cull = (u8)(cull & ~KH1_NAT_LIN);
     u = (u8 *)kh1_ring_alloc(&r->uring, bytes, KH1_RING_UNIFORM_SLOT);
     if (u) {
@@ -3244,6 +3657,7 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     } else {
         c->lost = 1;
     }
+    if (skin == 3 && kh1_cmd_atfstat) atfstat_lit(c, 0);
     kh1_batch_break(&r->b); /* nor anything after */
     CMD_MARK(6);
     return !c->lost;
@@ -4523,6 +4937,7 @@ void kh1_cmd_frame(KH1CmdRec *r) {
         if (dw[i] >= 0) r->ddrawn[i] = 1;
     atf_gs_frame(r); /* (natra-10: the GS path's alpha tests that cannot fail) */
     atorder(r);      /* (natra-11: the map's no-discard draws first) */
+    atf_obj_frame(r); /* (#470: the lit draws' alpha tests that cannot fail, where dropping them adds no change) */
     if (kh1_cmd_hazecut) hazecut(r); /* (2026-12-15: half the faint layers, above) */
     if (kh1_cmd_gsfill_f1) /* (gsfill: the frame's GS path draws into the 3D target, by primitive) */
         for (i = 0; i < r->ncmd; i++) {
@@ -4624,6 +5039,7 @@ void kh1_cmd_reset_frame(KH1CmdRec *r) {
     r->pwrote = 0;
     r->open_pending = 0;
     r->xseq = 0;
+    atf_frames++; /* (#470) */
     if (!++jc_frame) jc_frame = 1; /* (0.0.55: natjc's frames) */
     jc_place_poll();               /* (2026-11-16: kh1_cmd_natjcworld) */
     memset(&r->frame, 0, sizeof r->frame);
