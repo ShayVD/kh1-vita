@@ -378,6 +378,8 @@ u32 kh1_b3870_part_n[5];
 u32 kh1_b3870_made_n[4];
 extern u32 kh1_b3870_key_n[12];
 extern int kh1_b3870_key, kh1_b3870_keyn;
+extern int kh1_b3870_pos;
+extern u32 kh1_b3870_pos_n[3];
 #define PT() (kh1_b3870_why_t > 0 ? why_clock() : 0ull)
 #define PT_ADD(i, t)                                                                                                   \
     do {                                                                                                               \
@@ -506,6 +508,14 @@ int kh1_b3870_why_line(char *b, int n, int total) {
             o += snprintf(b + o, n - o, "; made %u: empty slot %u, another model %u, new words %u, room gone %u",
                           dm[0] + dm[1] + dm[2] + dm[3], dm[0], dm[1], dm[2], dm[3]);
         if (dk[0] && o < n) o += tab_line(b + o, n - o, total); /* #441 */
+        if (kh1_b3870_pos_n[0] && o < n) { /* #476 */
+            static u32 q0[3];
+            o += snprintf(b + o, n - o, "; b3870pos=%d: %u made by the positions, %u checked, %u differ", kh1_b3870_pos,
+                          kh1_b3870_pos_n[0] - (total ? 0 : q0[0]), kh1_b3870_pos_n[1] - (total ? 0 : q0[1]),
+                          kh1_b3870_pos_n[2] - (total ? 0 : q0[2]));
+            if (!total)
+                for (i = 0; i < 3; i++) q0[i] = kh1_b3870_pos_n[i];
+        }
         if (dk[0] && o < n)
             o += snprintf(b + o, n - o, "; b3870key=%d/%d: %u keyed, %u fast, %u whole; sample: %u taken%s (%u turns), "
                           "%u misses, %u never trusted, %u not quiet, %u words, %u blind; fast misses %u",
@@ -568,6 +578,7 @@ struct KH1B3870GpuMesh {
     u32 room; /* (#344, b3870room: its room's id in natobj's reserve, kh1_natobj_fx_alloc's; 0 the set's) */
     u32 samp, send, sok, svol; /* (#440, b3870key: the sample, the command list's end, the sample kept, never trusted) */
     u32 fh, vh;                /* (#440, b3870key=2: the fast key and gm_full's vertex part, for the misses) */
+    u32 ch, nv, cok;           /* (#476, b3870pos: the command list's own hash, the vertices, whether ch was taken) */
     KH1B3870Cmd cmd[GM_CMDS];
 };
 static KH1B3870GpuMesh gm_tab[GM_TAB]; /* (set * GM_WAYS + way; the host's stand-in uses it too: never both) */
@@ -748,13 +759,43 @@ static void fast_lanes(u32 *l, const u8 *p, u32 n) {
     l[0] = a, l[1] = b, l[2] = c, l[3] = d;
 }
 static u32 rotl32(u32 x, u32 r) { return x << r | x >> (32 - r); }
+static u32 fast_fold(const u32 *l) { return l[0] ^ rotl32(l[1], 8) ^ rotl32(l[2], 16) ^ rotl32(l[3], 24); }
+/* #476 (docs/native-b3870.md "Only the positions change"; config b3870pos=, the host's KH1_HOST_B3870POS): a mesh whose
+ * vertex list alone changed (98 % of room 5's storm event's builds) is made by pos_make, without kh1_b3870_mesh's copy.
+ * 1 (the default); 0: every mesh by kh1_b3870_mesh and kh1_b3870_gpu_verts, as before; 2: check mode, each such mesh
+ * built whole too and compared.  Only with b3870key=1, whose hash then keeps the command list's part apart */
+int kh1_b3870_pos = -1;  /* (-1: the host reads KH1_HOST_B3870POS at the first call, else 1) */
+u32 kh1_b3870_pos_n[3]; /* meshes made by the positions, checked, differing */
+static int pos_mode(void) {
+    if (kh1_b3870_pos < 0) {
+#ifndef KH1_VITA
+        const char *e = getenv("KH1_HOST_B3870POS");
+        kh1_b3870_pos = e ? atoi(e) : 1;
+#else
+        kh1_b3870_pos = 1;
+#endif
+    }
+    return kh1_b3870_pos;
+}
+/* gm_fast with the two parts hashed apart (*ch the command list's): each part's one-word change changes that part's hash,
+ * so the key, as gm_fast's */
+static u32 gm_fast2(const GmWalk *w, u32 *ch) {
+    u32 l[4] = {2166136261u, 0x811C9DC6u, 0x27D4EB2Fu, 0x165667B1u}, v;
+    fast_lanes(l, (const u8 *)VR_P(w->vl), w->nv * 6);
+    v = (fast_fold(l) ^ w->nv) * 16777619u;
+    l[0] = 2166136261u, l[1] = 0x811C9DC6u, l[2] = 0x27D4EB2Fu, l[3] = 0x165667B1u;
+    fast_lanes(l, (const u8 *)VR_P(w->t0), w->t8 - w->t0);
+    *ch = fast_fold(l) ^ w->nq * 31u ^ w->nc;
+    kh1_b3870_key_n[9]++;
+    return v ^ *ch;
+}
 static u32 gm_fast(const GmWalk *w) {
     u32 l[4] = {2166136261u, 0x811C9DC6u, 0x27D4EB2Fu, 0x165667B1u};
     fast_lanes(l, (const u8 *)VR_P(w->vl), w->nv * 6);
     l[0] = rotl32(l[0], 5) ^ w->nv; /* (the vertices' bytes apart from the commands') */
     fast_lanes(l, (const u8 *)VR_P(w->t0), w->t8 - w->t0);
     kh1_b3870_key_n[9]++;
-    return (l[0] ^ rotl32(l[1], 8) ^ rotl32(l[2], 16) ^ rotl32(l[3], 24)) ^ w->nq * 31u ^ w->nc;
+    return fast_fold(l) ^ w->nq * 31u ^ w->nc;
 }
 static u32 gm_vpart(const GmWalk *w) { /* (check mode's log: the vertices' part of gm_full) */
     u32 h = 2166136261u, i;
@@ -774,15 +815,19 @@ static u32 gm_sample(const GmWalk *w) {
 /* the call's key for slot g (gm_tab's index k), and (*took) whether the sample took it as the slot's;
  * k->s, fh, vh: the sample, the fast key and the vertices' part, kept by gm_keep when the slot holds this mesh */
 typedef struct {
-    u32 s, fh, vh;
+    u32 s, fh, vh, ch, cok; /* (ch, cok: #476) */
 } GmKeep;
 unsigned long kh1_host_frame(void) __attribute__((weak));
 static u32 gm_key(KH1B3870GpuMesh *g, u32 k, u32 s2, const GmWalk *w, GmKeep *kp, int *took) {
     int mode = key_mode(), here, same, can, turn = 0, fsame;
     u32 h, f;
     *took = 0;
-    kp->s = kp->fh = kp->vh = 0;
+    kp->s = kp->fh = kp->vh = kp->ch = kp->cok = 0;
     kh1_b3870_key_n[0]++;
+    if (mode == 1 && pos_mode()) {
+        kp->cok = 1;
+        return gm_fast2(w, &kp->ch);
+    }
     if (mode == 1) return gm_fast(w);
     if (!mode) {
         kh1_b3870_key_n[2]++;
@@ -854,96 +899,120 @@ static int tab_line(char *b, int n, int total) {
 static void gm_keep(KH1B3870GpuMesh *g, const GmWalk *w, const GmKeep *kp, int fresh) {
     if (fresh) g->svol = 0;
     g->samp = kp->s, g->fh = kp->fh, g->vh = kp->vh, g->send = w->t8, g->sok = kh1_b3870_key >= 2;
+    g->ch = kp->ch, g->nv = w->nv, g->cok = kp->cok;
 }
-/* #476 (docs/native-b3870.md "What changes between two builds"; opt-in, b3870why=2 on the Vita): a b3870diff line a mesh
- * made, tools-side summed: which parts of the model differ from the build this entry held before.
- * m: 1 the vertex list, 2 the corners' indices, 4 colours (RGB), 8 alpha, 16 ST words, 32 the command headers, 64 another
- *    count of vertices, quads or commands (0: none of them, only words no mesh keeps);
- * p, c, s: quads with a corner moved, a colour byte changed, an ST word changed, from the old room's vertices (-1: gone);
- * u: 1 every corner moved by one vector, 2 every ST word by one step, 4 the new mesh all one colour;
- * h: 1 the new words were this entry's within its last 8 builds, 2 another held mesh has the same words now;
- * us: the mesh read (kh1_b3870_mesh), its room, its vertices and indices written */
-#define DF_PARTS 6
-static struct {
-    u32 part[DF_PARTS], nv, nq, nc, old[8], n;
-} df[GM_TAB];
-static struct {
-    u32 m, u, h, reason, f, nv;
-    int p, c, s;
-} df_l;
-static u32 df_h(u32 h, u32 w) { return (h ^ w) * 16777619u; }
-/* the new mesh m (hash h) against entry k's last build; voff: the old vertices in natvb's memory, ~0 when gone */
-static void df_take(u32 k, u32 h, const KH1B3870Mesh *m, u32 voff, u32 reason, u32 f) {
-    static const u8 bit[DF_PARTS] = {1, 2, 4, 8, 16, 32};
-    u32 p[DF_PARTS], i, j, c, one = 1, d0[3] = {0, 0, 0}, ds = 0, um = 1, us = 1;
-    __builtin_memset(&df_l, 0, sizeof df_l);
-    df_l.reason = reason, df_l.f = f, df_l.nv = m->nv, df_l.p = df_l.c = df_l.s = -1;
-    for (i = 0; i < DF_PARTS; i++) p[i] = 2166136261u;
-    for (i = 0; i < m->nv * 3; i++) p[0] = df_h(p[0], (u32)(u16)m->pos[i]);
-    for (i = 0; i < m->nq; i++)
-        for (j = 0; j < 4; j++) {
-            const KH1B3870Quad *q = &m->quad[i];
-            p[1] = df_h(p[1], q->idx[j]), p[2] = df_h(p[2], q->col[j] & 0xffffffu), p[3] = df_h(p[3], q->col[j] >> 24);
-            p[4] = df_h(p[4], q->st[j]);
-            if (q->col[j] != m->quad[0].col[0]) one = 0;
-        }
-    for (i = 0; i < m->ncmd; i++)
-        p[5] = df_h(df_h(df_h(p[5], m->cmd[i].nq | (u32)m->cmd[i].pad << 16), m->cmd[i].tex_lo), m->cmd[i].tex_hi);
-    if (one) df_l.u |= 4;
-    if (reason >= 2) {
-        if (df[k].nv != m->nv || df[k].nq != m->nq || df[k].nc != m->ncmd) df_l.m |= 64;
-        for (i = 0; i < DF_PARTS; i++)
-            if (df[k].part[i] != p[i]) df_l.m |= bit[i];
-        for (i = 0; i < 8 && i < df[k].n; i++)
-            if (df[k].old[i] == h) df_l.h |= 1;
-        if (voff != ~0u && !(df_l.m & 64)) {
-            const KH1GpuVertPpp *v = (const KH1GpuVertPpp *)(const void *)(kh1_natvb_mem + voff);
-            df_l.p = df_l.c = df_l.s = 0;
-            for (i = 0; i < m->nq; i++) {
-                const KH1B3870Quad *q = &m->quad[i];
-                u32 dp = 0, dc = 0, dt = 0;
-                for (j = 0; j < 4; j++) {
-                    KH1GpuVertPpp o;
-                    f32 oc[3];
-                    u32 col, st;
-                    __builtin_memcpy(&o, &v[i * 4 + j], sizeof o);
-                    __builtin_memcpy(oc, j == 0 ? o.q0 : j == 1 ? o.q1 : j == 2 ? o.q2 : o.q3, 12);
-                    for (c = 0; c < 3; c++) {
-                        u32 d = (u32)((s32)m->pos[3 * (q->idx[j] < m->nv ? q->idx[j] : 0) + c] - (s32)oc[c]);
-                        dp |= d;
-                        if (!i && !j) d0[c] = d;
-                        else if (d0[c] != d) um = 0;
-                    }
-                    __builtin_memcpy(&col, o.rgba, 4);
-                    dc |= col != q->col[j];
-                    st = (u32)o.s | (u32)o.t << 16;
-                    st = ((q->st[j] & 0xffff) - (st & 0xffff) & 0xffff) | (q->st[j] >> 16) - (st >> 16) << 16;
-                    dt |= st;
-                    if (!i && !j) ds = st;
-                    else if (ds != st) us = 0;
-                }
-                df_l.p += dp != 0, df_l.c += dc != 0, df_l.s += dt != 0;
-            }
-            if (df_l.p && um) df_l.u |= 1;
-            if (df_l.s && us) df_l.u |= 2;
-        }
-    } else
-        df[k].n = 0;
-    for (i = 0; i < GM_TAB; i++)
-        if (i != k && gm_tab[i].nq && gm_tab[i].hash == h) df_l.h |= 2;
-    for (i = 0; i < DF_PARTS; i++) df[k].part[i] = p[i];
-    df[k].nv = m->nv, df[k].nq = m->nq, df[k].nc = m->ncmd;
-    df[k].old[df[k].n++ & 7] = h;
+/* #476: entry g (reason: why its mesh is made, kh1_b3870_made_n's) has this call's command list, so only the vertex list
+ * differs: g->cmd and the index list stay as they are */
+static int pos_can(const KH1B3870GpuMesh *g, const GmWalk *w, const GmKeep *kp, u32 reason) {
+    return reason >= 2 && kp->cok && g->cok && g->ch == kp->ch && g->nv == w->nv && w->nv && !(kh1_b3870_dbg & 128);
 }
-static void df_say(const KH1B3870GpuMesh *g, u32 read, u32 room, u32 wrote) {
-#ifdef KH1_VITA
-    if (kh1_vita_log)
-        kh1_vita_log("kh1-vita: b3870diff: f=%u mdl=%08x:%08x r=%u m=%u nv=%u nq=%u nc=%u p=%d c=%d s=%d u=%u h=%u us=%u,%u,%u\n",
-                     df_l.f, g->model, g->verts, df_l.reason, df_l.m, df_l.nv, g->nq, g->ncmd, df_l.p, df_l.c, df_l.s,
-                     df_l.u, df_l.h, read, room, wrote);
-#else
-    (void)g, (void)read, (void)room, (void)wrote;
+/* the index list of any mesh (kh1_b3870_gpu_verts'), in cached memory */
+static const u16 *pos_ix(void) {
+    static u16 ix[1024 * 6];
+    u32 i;
+    if (!ix[1])
+        for (i = 0; i < 1024; i++) {
+            ix[i * 6] = (u16)(i * 4), ix[i * 6 + 1] = (u16)(i * 4 + 1), ix[i * 6 + 2] = (u16)(i * 4 + 2);
+            ix[i * 6 + 3] = (u16)(i * 4 + 1), ix[i * 6 + 4] = (u16)(i * 4 + 2), ix[i * 6 + 5] = (u16)(i * 4 + 3);
+        }
+    return ix;
+}
+#ifdef __ARM_NEON
+#include <arm_neon.h>
 #endif
+/* the vertices of g's mesh with the vertex list as it is now.  A vertex holds its quad's four corners, so the new room
+ * needs all 64 bytes of each; the 16 that did not change (ST, colour, corner) are taken from the command list's records,
+ * which the key has just read, not from the old room, whose memory the CPU reads uncached */
+static void pos_make(const KH1B3870GpuMesh *g, const GmWalk *w, KH1GpuVertPpp *o) {
+    static f32 pf[1024 + 4][4] __attribute__((aligned(16)));
+    const u8 *p = (const u8 *)VR_P(w->vl), *t = (const u8 *)VR_P(w->t0);
+    u32 i = 0, k, c;
+#ifdef __ARM_NEON
+    static const u32 cn[4] = {0, 1, 2, 3};
+    const uint32x4_t corner = vld1q_u32(cn);
+    for (; i + 4 <= w->nv; i += 4) {
+        int16x4x3_t a = vld3_s16((const s16 *)(const void *)(p + i * 6));
+        float32x4x4_t f;
+        f.val[0] = vcvtq_f32_s32(vmovl_s16(a.val[0])), f.val[1] = vcvtq_f32_s32(vmovl_s16(a.val[1]));
+        f.val[2] = vcvtq_f32_s32(vmovl_s16(a.val[2])), f.val[3] = vdupq_n_f32(0.0f);
+        vst4q_f32(pf[i], f);
+    }
+#endif
+    for (; i < w->nv; i++)
+        for (k = 0; k < 3; k++) {
+            s16 h;
+            __builtin_memcpy(&h, p + i * 6 + k * 2, 2);
+            pf[i][k] = (f32)h;
+        }
+    for (c = 0; c < w->nc; c++) {
+        u32 n = g->cmd[c].nq, tri = g->cmd[c].pad == 2;
+        for (t += 16, i = 0; i < n; i++, t += tri ? 32 : 40, o += 4) {
+            KH1B3870Quad q;
+            const f32 *v[4];
+            if (tri) { /* (kh1_b3870_mesh's: the third corner twice) */
+                __builtin_memcpy(q.col, t, 12), __builtin_memcpy(q.idx, t + 12, 6), __builtin_memcpy(q.st, t + 20, 12);
+                q.col[3] = q.col[2], q.idx[3] = q.idx[2], q.st[3] = q.st[2];
+            } else
+                __builtin_memcpy(q.col, t, 16), __builtin_memcpy(q.idx, t + 16, 8), __builtin_memcpy(q.st, t + 24, 16);
+            for (k = 0; k < 4; k++) v[k] = pf[q.idx[k] < w->nv ? q.idx[k] : 0];
+#ifdef __ARM_NEON
+            {
+                float32x4_t a = vld1q_f32(v[0]), b = vld1q_f32(v[1]), cc = vld1q_f32(v[2]), d = vld1q_f32(v[3]);
+                float32x4_t r0 = vsetq_lane_f32(v[1][0], a, 3);
+                float32x4_t r1 = vcombine_f32(vget_low_f32(vextq_f32(b, b, 1)), vget_low_f32(cc));
+                float32x4_t r2 = vextq_f32(vdupq_lane_f32(vget_high_f32(cc), 0), d, 3);
+                uint16x8_t st = vld1q_u16((const u16 *)(const void *)q.st);
+                float32x4_t s0 = vcvtq_f32_u32(vmovl_u16(vget_low_u16(st))), s1 = vcvtq_f32_u32(vmovl_u16(vget_high_u16(st)));
+                uint32x4x2_t cz = vzipq_u32(vld1q_u32(q.col), corner);
+                float32x4_t z0 = vreinterpretq_f32_u32(cz.val[0]), z1 = vreinterpretq_f32_u32(cz.val[1]);
+                f32 *f = (f32 *)(void *)o;
+#define PUT(at, tail) vst1q_f32(f + (at), r0), vst1q_f32(f + (at) + 4, r1), vst1q_f32(f + (at) + 8, r2), vst1q_f32(f + (at) + 12, tail)
+                PUT(0, vcombine_f32(vget_low_f32(s0), vget_low_f32(z0)));
+                PUT(16, vcombine_f32(vget_high_f32(s0), vget_high_f32(z0)));
+                PUT(32, vcombine_f32(vget_low_f32(s1), vget_low_f32(z1)));
+                PUT(48, vcombine_f32(vget_high_f32(s1), vget_high_f32(z1)));
+#undef PUT
+            }
+#else
+            for (k = 0; k < 4; k++) {
+                __builtin_memcpy(o[k].q0, v[0], 12), __builtin_memcpy(o[k].q1, v[1], 12);
+                __builtin_memcpy(o[k].q2, v[2], 12), __builtin_memcpy(o[k].q3, v[3], 12);
+                o[k].s = (f32)(q.st[k] & 0xffff), o[k].t = (f32)(q.st[k] >> 16);
+                __builtin_memcpy(o[k].rgba, &q.col[k], 4);
+                o[k].corner = (u8)k, o[k].pad[0] = o[k].pad[1] = o[k].pad[2] = 0;
+            }
+#endif
+        }
+    }
+}
+/* check mode (b3870pos=2): the mesh pos_make left at v (its indices at ix, g->cmd) against the whole mesh built aside */
+static void pos_check(const KH1B3870GpuMesh *g, u32 s2, u32 prm, const GmWalk *w, const KH1GpuVertPpp *v, const u16 *ix) {
+    static KH1GpuVertPpp *cv;
+    static u16 *ci;
+    static u32 said;
+    KH1B3870Mesh m;
+    int bad;
+    if (!cv) cv = (KH1GpuVertPpp *)malloc(1024 * 4 * sizeof *cv), ci = (u16 *)malloc(1024 * 6 * 2);
+    if (!cv || !ci) return; /* (not counted as checked) */
+    m.pos = gm_pos, m.cmd = gm_cmds, m.quad = gm_quads, m.vcap = 1024, m.ccap = GM_CMDS, m.qcap = 1024;
+    bad = kh1_b3870_mesh(s2, prm, &m) != KH1_B3870_MESH_OK || m.nq != w->nq || m.ncmd != w->nc ||
+          !kh1_b3870_gpu_verts(&m, cv, 1024 * 4, ci, 1024 * 6);
+    if (!bad)
+        bad = __builtin_memcmp(cv, v, m.nq * 4 * sizeof *cv) ? 2 : __builtin_memcmp(ci, ix, m.nq * 12) ? 3 :
+              __builtin_memcmp(m.cmd, g->cmd, m.ncmd * sizeof *m.cmd) ? 4 : 0;
+    kh1_b3870_pos_n[1]++;
+    if (!bad) return;
+    kh1_b3870_pos_n[2]++;
+    if (said++ < 16) {
+#ifdef KH1_VITA
+        if (kh1_vita_log)
+            kh1_vita_log("kh1-vita: b3870pos: model %08x verts %08x nq %u: the %s differ\n", s2, w->vl, w->nq,
+                         bad == 1 ? "forms" : bad == 2 ? "vertices" : bad == 3 ? "indices" : "commands");
+#else
+        printf("kh1-host: b3870pos: model %08x verts %08x nq %u: the %s differ\n", s2, w->vl, w->nq,
+               bad == 1 ? "forms" : bad == 2 ? "vertices" : bad == 3 ? "indices" : "commands");
+#endif
+    }
 }
 static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm);
 /* ---- #284 diagnostics (b3870dbg bits, 0 the default; docs/native-b3870.md "b3870gpu=1 against b3870gpu=0") ----
@@ -1060,7 +1129,7 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
     u32 h, k, vb, ib, off, vl, room = 0, f;
     GmKeep smp;
     int rm, took; /* (#344: rooms one a mesh) */
-    unsigned long long t0, t1, d0 = 0, d1 = 0, d2 = 0; /* (d*: b3870why=2's, #476) */
+    unsigned long long t0, t1;
     if (!kh1_b3870_gpu || !&kh1_vita_gxm_ppp_ok || !kh1_vita_gxm_ppp_ok || !&kh1_vu1_draw || !kh1_vu1_draw ||
         !&kh1_natobj_res_alloc || !&kh1_natvb_mem || !kh1_natvb_mem) {
         kh1_b3870_why_last = B3870_WHY_OFF;
@@ -1098,7 +1167,7 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
         /* #440: why (the b3870why line's "made": the slot empty, another model in it, this model's words changed, its
          * room gone or the reserve laid out again) */
         u32 reason = !g->nq ? 0 : fresh ? 1 : g->hash != h ? 2 : 3;
-        u32 was = reason >= 2 && (!rm || (g->room && kh1_natobj_fx_live(g->room))) ? g->voff : ~0u;
+        int pos = pos_can(g, &w, &smp, reason); /* (#476) */
         kh1_b3870_made_n[reason]++;
         if (took) h = gm_full(&w); /* (the mesh is built from the words as they are: the hash too) */
         /* #344: the mesh this one replaces (another key in the slot, or its hash moved) gives its room back, once the GPU
@@ -1107,16 +1176,11 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
         if (rm) g->nq = 0, g->room = 0;
         kh1_b3870_tab_set(k, 0, 0); /* (#441: nothing, until the mesh is made) */
         m.pos = gm_pos, m.cmd = gm_cmds, m.quad = gm_quads, m.vcap = 1024, m.ccap = GM_CMDS, m.qcap = 1024;
-        if (kh1_b3870_mesh(s2, prm, &m) != KH1_B3870_MESH_OK || !m.nq || m.nq * 4 > 0x10000) {
+        if (pos) m.nq = w.nq, m.ncmd = w.nc;
+        else if (kh1_b3870_mesh(s2, prm, &m) != KH1_B3870_MESH_OK || !m.nq || m.nq * 4 > 0x10000) {
             kh1_b3870_why_last = kh1_b3870_mesh_why != B3870_WHY_GPU ? kh1_b3870_mesh_why : B3870_WHY_EMPTY;
             kh1_b3870_gpu_n[1]++;
             return 0;
-        }
-        if (kh1_b3870_why_t > 1) { /* (#476: compared outside the parts' time) */
-            d0 = why_clock();
-            df_take(k, h, &m, was, reason, f);
-            d1 = why_clock();
-            d0 -= t1, t1 = d1 - d0; /* (d0: the mesh read; t1 moved past the compare) */
         }
         vb = m.nq * 4 * (u32)sizeof(KH1GpuVertPpp);
         ib = (m.nq * 6 * 2 + 31) & ~31u;
@@ -1125,9 +1189,12 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
             kh1_b3870_gpu_n[2]++;
             return 0;
         }
-        if (kh1_b3870_why_t > 1) d2 = why_clock();
         off = (off + 63) & ~63u; /* (the vertices at a multiple of their size: natdraw.h) */
-        if (!kh1_b3870_gpu_verts(&m, (KH1GpuVertPpp *)(void *)(kh1_natvb_mem + off), m.nq * 4,
+        if (pos) {
+            pos_make(g, &w, (KH1GpuVertPpp *)(void *)(kh1_natvb_mem + off));
+            __builtin_memcpy(kh1_natvb_mem + off + vb, pos_ix(), m.nq * 12);
+            kh1_b3870_pos_n[0]++;
+        } else if (!kh1_b3870_gpu_verts(&m, (KH1GpuVertPpp *)(void *)(kh1_natvb_mem + off), m.nq * 4,
                                  (u16 *)(void *)(kh1_natvb_mem + off + vb), m.nq * 6)) {
             if (room) kh1_natobj_fx_free(room); /* (#344: never drawn, given back) */
             kh1_b3870_why_last = B3870_WHY_EMPTY;
@@ -1142,16 +1209,18 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
                     for (j = m.cmd[c2].q0; j < m.cmd[c2].q0 + m.cmd[c2].nq; j++)
                         ix[j * 6 + 3] = (u16)(j * 4 + 2), ix[j * 6 + 4] = (u16)(j * 4 + 1), ix[j * 6 + 5] = (u16)(j * 4);
         }
-        if (&kh1_natvb_ixm && kh1_natvb_ixm) __builtin_memcpy(kh1_natvb_ixm + off + vb, kh1_natvb_mem + off + vb, m.nq * 12);
+        if (&kh1_natvb_ixm && kh1_natvb_ixm) /* (pos: from the cached list, not read back from the GPU's memory) */
+            __builtin_memcpy(kh1_natvb_ixm + off + vb, pos ? (const u8 *)pos_ix() : kh1_natvb_mem + off + vb, m.nq * 12);
         g->model = s2, g->verts = vl, g->hash = h, g->gen = &kh1_natobj_res_gen ? kh1_natobj_res_gen : 0;
         g->nq = m.nq, g->ncmd = m.ncmd, g->voff = off, g->ioff = off + vb, g->room = room;
         kh1_b3870_tab_set(k, s2, vl);
-        __builtin_memcpy(g->cmd, m.cmd, m.ncmd * sizeof(KH1B3870Cmd));
+        if (!pos) __builtin_memcpy(g->cmd, m.cmd, m.ncmd * sizeof(KH1B3870Cmd));
         gm_keep(g, &w, &smp, fresh);
         kh1_b3870_gpu_n[4]++;
         PT_ADD(1, t1);
-        if (kh1_b3870_why_t > 1)
-            df_say(g, (u32)(d0 / 1000ull), (u32)((d2 - d1) / 1000ull), (u32)((why_clock() - d2) / 1000ull));
+        if (pos && kh1_b3870_pos == 2)
+            pos_check(g, s2, prm, &w, (const KH1GpuVertPpp *)(const void *)(kh1_natvb_mem + off),
+                      (const u16 *)(const void *)(kh1_natvb_mem + off + vb));
     } else
         gm_keep(g, &w, &smp, 0);
     kh1_b3870_why_last = B3870_WHY_GPU;
@@ -1367,16 +1436,24 @@ const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm) {
     h = gm_key(g, k, s2, &w, &smp, &took);
     if (g->model != s2 || g->verts != vl || g->hash != h || !g->nq) {
         int fresh = g->model != s2 || g->verts != vl;
-        kh1_b3870_made_n[!g->nq ? 0 : fresh ? 1 : 2]++;
+        u32 reason = !g->nq ? 0 : fresh ? 1 : 2;
+        int pos = pos_can(g, &w, &smp, reason);
+        kh1_b3870_made_n[reason]++;
         g->nq = 0;
         kh1_b3870_tab_set(k, 0, 0); /* (#441: nothing, until the mesh is made) */
         m.pos = gm_pos, m.cmd = gm_cmds, m.quad = gm_quads, m.vcap = 1024, m.ccap = GM_CMDS, m.qcap = 1024;
-        if (kh1_b3870_mesh(s2, prm, &m) != KH1_B3870_MESH_OK || !m.nq || m.nq * 4 > 0x10000) {
+        if (pos) m.nq = w.nq, m.ncmd = w.nc;
+        else if (kh1_b3870_mesh(s2, prm, &m) != KH1_B3870_MESH_OK || !m.nq || m.nq * 4 > 0x10000) {
             kh1_b3870_why_last = kh1_b3870_mesh_why != B3870_WHY_GPU ? kh1_b3870_mesh_why : B3870_WHY_EMPTY;
             kh1_b3870_host_n[1]++;
             return 0;
         }
-        if (!kh1_b3870_gpu_verts(&m, hm_v, 1024 * 4, hm_ix, 1024 * 6)) {
+        if (pos) {
+            pos_make(g, &w, hm_v);
+            __builtin_memcpy(hm_ix, pos_ix(), m.nq * 12);
+            kh1_b3870_pos_n[0]++;
+            if (kh1_b3870_pos == 2) pos_check(g, s2, prm, &w, hm_v, hm_ix);
+        } else if (!kh1_b3870_gpu_verts(&m, hm_v, 1024 * 4, hm_ix, 1024 * 6)) {
             kh1_b3870_why_last = B3870_WHY_EMPTY;
             kh1_b3870_host_n[1]++;
             return 0;
@@ -1384,7 +1461,7 @@ const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm) {
         g->model = s2, g->verts = vl, g->hash = h, g->gen = 0;
         g->nq = m.nq, g->ncmd = m.ncmd, g->voff = g->ioff = 0;
         kh1_b3870_tab_set(k, s2, vl);
-        __builtin_memcpy(g->cmd, m.cmd, m.ncmd * sizeof(KH1B3870Cmd));
+        if (!pos) __builtin_memcpy(g->cmd, m.cmd, m.ncmd * sizeof(KH1B3870Cmd));
         gm_keep(g, &w, &smp, fresh);
         kh1_b3870_host_n[3]++;
     } else
