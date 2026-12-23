@@ -24,7 +24,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gs-worker-ops.md",
         "tests/host/gsfast_test.c"
       ],
-      "agent": "aa4a8cc1c76f6de53"
+      "agent": "aa4a8cc1c76f6de53",
+      "reported": true
     },
     {
       "issue": 479,
@@ -1412,3 +1413,4 @@ continue.
 - 2026-12-23T12:09Z vita 7: #484 in batch 114 with atfobj=0 (14677a0a); 3 workers: #448 #479 #471
 - 2026-12-23T12:10Z vita 7: batch 114 (481 480 484, atfobj=0) test started (9d5c641d)
 - 2026-12-23T12:36Z vita 7+8: Vita session on 0.8.310 done, 18 of 18 rc 0 (runtime/hw-0.8.310/RESULTS.md): #421 #441 #454 #473 #476 gains and stay on, #470 off. Gummi flight 22 pictures/s, game thread 39 ms a picture: the next CPU target; storm: the GPU. Docker queue long: #448, #479, audio sync, #471, batch 114's link check one after another
+- 2026-12-23T13:15Z vita 7+8: origin/develop has the main sync (73fc33f2), merged into local develop. Push HELD until PR 488 (head = develop, to main) is merged, since a push would add commits to it. Then sync, push, and close #455 #470 #476. #448 gate and batch 114's link check wait in the test / Docker queues
