@@ -3123,7 +3123,7 @@ static int atf_valpha(const void *xv, const u16 *xi, const u32 *xj, u32 n, const
  * frame whose choice costs more than none).  Commands: [10] no run of theirs can fail, [2] drawn with no discard (check
  * mode: that would be), [11] their indices, [12] no record left; program and pipeline changes in the frames with one of
  * [10]: [13] as recorded, [14] as chosen */
-int kh1_cmd_atfobj = 1;
+int kh1_cmd_atfobj = 0; /* off: on the console it costs the recording and gains no GPU time (docs, 2026-12-23) */
 u32 kh1_cmd_atfobj_n[15];
 extern u32 kh1_gsmem_frames __attribute__((weak));
 static int atf_worker_here(void) {

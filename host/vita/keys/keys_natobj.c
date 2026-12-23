@@ -84,8 +84,8 @@
  *                             2 the check (both built, compared: the [RB] payload line)
  *       rbcms=0               natrb-12: natobj's ops' matrices copied into the GPU thread's op as before; 1, the
  *                             default: read where the payload holds them (pipes.c); 2 the check (copied, compared)
- *       atfobj=0              #470 (cmdbuf.c atf_obj_frame): the lit object draws (skin 3) keep the alpha test's
- *                             discard, as before; 1, the default: drawn with none when no fragment can fail the test and
+ *       atfobj=0              #470 (cmdbuf.c atf_obj_frame), the default: the lit object draws (skin 3) keep the alpha
+ *                             test's discard, as before; 1: drawn with none when no fragment can fail the test and
  *                             that adds no program or pipeline change to the frame (needs atfree=1 or 2); 3: whenever none
  *                             can fail it, whatever it adds (a measure); 2, or atfree=2, checks and changes nothing (the
  *                             "atfobj=" line)

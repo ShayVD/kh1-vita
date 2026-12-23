@@ -39,6 +39,8 @@ autopilot's route runner passes only `PAD=`. If the folder is missing, the game 
 finds no save and the route never reaches the field (the run then ends at `frames=` with only title rooms in the log:
 check for `room change 3 at frame ~2850: world 3` when a TT route looks wrong).
 
+On the console "the newest save" is whatever the owner saved last: see "Check the scene before the numbers" below.
+
 `skipscenes=1` is passed as on the hardware routes (`tools/vita/hw.game`): on the Vita's card `goto=3,0,0` lands
 in Traverse Town's arrival event, and `tt_vita.txt`'s START at 5,700 must be the port's scene skip, not the game's
 event pause (docs/tt-route-skipscenes.md). Without it the `tt` run stands still from ~5,750 to its end at ~1 draw
@@ -350,3 +352,80 @@ Checked (#410, `runtime/autopilot/runs/issue-410-1/`): the `tt` route's config w
 `make vpk` of the branch (`build/VPK/KH-Vita-0.4.0.vpk`, the same as `build/work/vita/kh1-decomp.vpk`), twice
 (`v3k-r1`, `v3k-r2`): both exit 0 in ~73 s, `win-1501.png` (the title) and `win-3001.png` (Traverse Town's opening
 scene) in each, the two runs' grabs byte-identical, and every hold logged `captured`. No watcher ran.
+
+## Check the scene before the numbers (#484)
+
+**Before comparing two runs of a route, check that both played the same scene.** A pad that loads the card's newest
+save and jumps with `goto=` plays what that save's story flags give in the room, and the console's newest save changes
+whenever the owner plays. Compare these four in the two logs, in this order:
+
+1. `room change 3 at frame ~2,550`: the save's own room (world, room, entrance);
+2. the first `kh1-vita: view: player X Y Z` with numbers after the goto's room change;
+3. the `loaded *.evm` lines;
+4. the frames of `kh1-skip: frame N: event starts / ends`.
+
+An A/B inside one session, both sides on the same save, stands whatever the scene was, but it measured that scene. A
+comparison with Vita3K, or with a session on the other side of a save change, needs the check first.
+
+**What the console's newest save was** (`runtime/hw-*/**/kh1.log`; sessions with no log left are not judged):
+
+| sessions | newest save's room | the same as Vita3K's `mc-autopilot` |
+| --- | --- | --- |
+| 0.8.282 to 0.8.301 (2026-11-24 to 12-16) | world 1 room 1, entrance 5 (Destiny Islands) | yes |
+| 0.8.304, 0.8.305 (12-17, 12-18) | world 3 room 10, entrance 51 (Traverse Town) | no |
+| 0.4.6-rc1, 0.8.310 (12-23) | world 4 room 3, entrance 8 (Wonderland) | no |
+
+The owner's play of 2026-12-16 (0.8.303) still started from the Destiny Islands save: the change came after it.
+
+**The routes** (Vita3K: `runs/vita/batch-112`, `batch-113`; the console's frames are ~50 later, its loads being slower):
+
+| `hw_routes` | Vita3K | console, same scene | console, another scene |
+| --- | --- | --- | --- |
+| `tt` | -1770 -240 650; `tw01_t011`, `t012`; START skips the event at 5,700 | up to 0.8.301 | 0.8.304, 0.8.305: 100 -240 30; `tw01_t021`, over by itself at ~4,980. 0.8.310: 65 0 -3822, no scene file, an event of ~200 frames, and Sora walks into world 3 room 9 at ~5,026 |
+| `tt2` | 65 0 -3822; no scene file | 0.8.287, 0.8.292 (room and events; those logs have no positions) | not run since the save changed |
+| `di3` | 0 414 0; `di04_n041`, `n043` | up to 0.8.301 | 0.8.304, 0.8.305, 0.4.6-rc1: 1980 -400 1590; `di03_n011`, `n012` |
+| `dj` | save 06; 8386 0 -761; no scene file | every session, 0.8.310 too | none (the fight itself differs from run to run) |
+| `items` | not a Vita3K route | 0.8.292: world 3 room 10 (save 07), as the pad means | not run since |
+| `dc` | New Game; `dh01_t011`, `dc03_a011` | 0.8.284, 0.8.292 | none: no save |
+| `di5storm` | New Game; `di06_n011`, `n021`, `n022` | 0.8.310, all six runs | none: no save |
+
+**Past results this touches:**
+
+- `tt` 35.0-35.1 pictures/s (0.8.304, 0.8.305) is not a drop from 37.5 (0.8.301), nor `di3` 39.4-39.8 a gain on 37.0:
+  other scenes. 0.8.304 against 0.8.305 stands (one save), and so do docs/spu2-ngs.md's figures.
+- 0.8.305's note on #457 ("tt's first event was not lifted by the skip guard on the console; it ended at frame 4997")
+  says nothing about the guard: `tw01_t021` ended before the pad's START at 5,700, so no skip ran. The fix for #457 has
+  not been seen on the console.
+- #453's console shots and counters (0.8.304, 0.8.305 `di3-c5-*`) are of `di03_n012`, not of the scene whose
+  polygons were wrong in Vita3K. The A/B between the two sides stands for that scene only.
+- #440's storm runs (0.8.304): see docs/destiny-islands-profile.md, #455.
+- 0.8.310's `tt` runs (#470, `atfobj`): the A/B stands, but it measured a free walk and then room 9, not the arrival event;
+  do not set its numbers beside any earlier session's `tt` or Vita3K's.
+- Sessions 0.8.282 to 0.8.301 are not affected.
+
+**Routes that need no save.** `tt_new_vita.txt`, `tt2_new_vita.txt` and `di3_scene_new_vita.txt` start a New Game as
+`di5_storm_vita.txt` does and jump out of the Dive; use them on the console. The old pads stay as they are for the
+Vita3K routes and their baselines.
+
+Vita3K, VPK 2deb46b6, `cdasync=0 snd=0`, runs in `runs/issue-484-1/`. Card a is the autopilot's (newest save 01, Destiny
+Islands); card b is a copy without 01, whose newest save is in world 16 room 29:
+
+| pad | card | goto's room | first position | scene files | event |
+| --- | --- | --- | --- | --- | --- |
+| `tt_new` | a, b | 3,373 | -1770 -240 650 | `tw01_t011`, `t012` | skipped at 6,459, over at 6,601 |
+| `tt_vita` (old) | b | 2,837 | 65 0 -3822 | none | over at 2,999 |
+| `tt2_new` | a, b | 3,373 | 65 0 -3822 | none | over at 3,445 |
+| `tt2_vita` (old) | b | 2,837 | 69 0 -3722 | none | over at 3,091; the fight's walk then leaves the floor |
+| `di3_scene_new` | a, b | 3,373 | 0 414 0 | `di04_n041`, `n043` | playing to the end |
+| `di3_scene_vita` (old) | b | 2,837 | 1980 -400 1590 | `di03_n011`, `n012` | leaves for world 2 at 6,731 |
+
+Against batch 113's old pads, a frame: the `tt` event draws 75.5 (76.7) and 36,400 vertices (36,700); `di3` 73.3 (73.5)
+and 42,100 (42,000). The parts under the player's control differ (no party): the `tt` walk 73.9 draws (64.9), `tt2` 80.9
+(76.2). So the new routes start their own console series; do not continue the old one with them.
+
+**`dj` and `items` still need the card.** They count DOWNs (five to save 06, six to 07) from the newest save, so they
+work only while the newest save is in slot 01, as in every console log so far. With card b `dj_fight_vita.txt` loads
+nothing: the log ends with `world 0 room 0` as its only room (`dj-old-b`), so a failure is plain to see. Two ways round it
+did not work: UP presses to the list's top first (`dj-slot-a`, `-b`: nothing loads, on card a either), and a New Game
+with `goto=5,2,6` (`dj-new-a`, `-b`: the thicket with no fight, 20-28 draws a frame against 52-99). `items` needs a
+save's items.
