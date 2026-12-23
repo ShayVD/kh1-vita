@@ -415,6 +415,9 @@
  *       srcwait=0             #448: a repeated binding's blocks stored since stay stored, read by the GPU thread from the
  *                             frame copy from then on; 1, the default: they wait in their source again and the copy
  *                             notes them (only with srcback; the `srcwait=` line)
+ *       lzfmt=0               #489: a rectangle read in a pixel format the GS model has not (a draw's leftover TEX0) stores
+ *                             every block waiting in a source, as before; 1, the default: none, it reaches no block; 2:
+ *                             check mode, the bytes left waiting compared at their later store (the `lzfmt=` line)
  *       ldprof=1              #448: profiling, 0 the default: w_load_gen's and w_big_drop's time by part, and why a
  *                             small load is no repeat (the `ldprof=` line; every load timed)
  *       freeclean=0           #327: a kept copy given up (ldsrc) marks page 0 dirty so a take comes to free it (as
@@ -668,6 +671,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "srcrect") == 0) { extern int kh1_gsmem_srcrect; kh1_gsmem_srcrect = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "srcback") == 0) kh1_gsmem_srcback = atoi(v); /* #448 (gsmem.c) */
     else if (strcmp(line, "srcwait") == 0) kh1_gsmem_srcwait = atoi(v); /* #448 (gsmem.c) */
+    else if (strcmp(line, "lzfmt") == 0) kh1_gsmem_lzfmt = atoi(v); /* #489 (gsmem.c) */
     else if (strcmp(line, "ldprof") == 0) { extern int kh1_gs_ldprof; kh1_gs_ldprof = atoi(v); } /* #448 (gsimage.c) */
     else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
@@ -726,6 +730,13 @@ void kh1_keys_gs_log_window(int part) {
                      kh1_gsmem_srcwait, kh1_gsmem_src_wait[0] - q0[0], kh1_gsmem_src_wait[1] - q0[1],
                      kh1_gsmem_src_wait[2] - q0[2], kh1_gsmem_src_wait[3] - q0[3]);
                 memcpy(q0, kh1_gsmem_src_wait, sizeof q0);
+            }
+            { /* #489 (gsmem.c lzfmt) */
+                static u32 q0[4];
+                const u32 *q = kh1_gsmem_lzfmt_n;
+                vlog("kh1-vita: lzfmt=%d: %u rectangles in a format not known while blocks waited (their lists %u long); check: %u stores "
+                     "compared, %u differ\n", kh1_gsmem_lzfmt, q[0] - q0[0], q[1] - q0[1], q[2] - q0[2], q[3] - q0[3]);
+                memcpy(q0, q, sizeof q0);
             }
             s0[4] = kh1_gsmem_src_binds;
             s0[5] = kh1_gsmem_src_repeats;

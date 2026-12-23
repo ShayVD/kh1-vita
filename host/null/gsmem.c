@@ -1503,6 +1503,26 @@ static u32 kb_seen[KB_SEEN];
 static u8 kbn_any, kb_rs_pend;
 extern u32 kh1_gsmem_kbn_deferred;
 
+/* #489 (docs/gs-worker-ops.md "A rectangle read in a format the model has not"; config lzfmt=, host KH1_HOST_LZFMT; 1 the
+ * default): lz_rect of a rectangle in a format kh1_gsmem_addr does not know stored every waiting block.  No pixel of such
+ * a rectangle has an address (kh1_gsmem_addr is ~0 whatever x and y), so its reader takes no byte of GS memory
+ * (kh1_gsmem_read_rect: -1, kh1_gsmem_read_pixel: 0) and its writer stores none (put_at): it now stores no block, and
+ * each goes on waiting for a reader that does reach it.  2: check mode, the bytes each waiting block would have been
+ * stored with at that read kept, and compared with what its later store leaves.  0: every block stored, as before.
+ * kh1_gsmem_lzfmt_n: [0] such rectangles while blocks waited, [1] the list of waiting blocks' length then (summed), [2] (2) stores
+ * compared, [3] differing */
+int kh1_gsmem_lzfmt = 1;
+u32 kh1_gsmem_lzfmt_n[4];
+static u8 (*lzf_v)[256]; /* (check mode's bytes, 4 MB made at the first; lzf_w: the block's blk_wst then + 1, 0 none) */
+static u32 lzf_w[16384];
+static void lzf_check(u32 b) { /* (block b was just stored from where it waited) */
+    if (lzf_w[b] == blk_wst[b] + 1) {
+        kh1_gsmem_lzfmt_n[2]++;
+        if (memcmp(lzf_v[b], vm + b * 256, 256)) kh1_gsmem_lzfmt_n[3]++;
+    }
+    lzf_w[b] = 0;
+}
+
 /* 2026-11-07: the waiting kept blocks (lz_s) copied in: one, those in [b0, b1), all */
 static void lz_block(u32 b) {
     if (sb_of[b]) sb_put(b); /* 2026-11-10: texsrc */
@@ -1510,6 +1530,7 @@ static void lz_block(u32 b) {
         memcpy(vm + b * 256, kb_pool[lz_s[b] - 1], 256);
         lz_s[b] = 0;
         kh1_gsmem_lz_copied++;
+        if (lzf_w[b]) lzf_check(b);
     }
 }
 static void lz_range(u32 b0, u32 b1) {
@@ -1550,12 +1571,13 @@ static void lz_all(void) {
 void kh1_gsmem_kbn_off(void);
 void kh1_gsmem_lz_off(void) {
     kh1_gsmem_kbn_off(); /* 2026-12-01 (kbnote) */
+    sb_why = SBW_OTHER; /* (#489) */
     if (lz_n) lz_all();
     kh1_gsmem_kblazy = 0;
     kh1_gsmem_texsrc = 0; /* 2026-11-10: nor an upload bound to its source */
 }
 /* the blocks of the pages a rectangle's corners lie between (a rectangle's pages are among those: pages go row by
- * row); all of them when that is more than 64 pages or a PSM the model has not */
+ * row); all of them when that is more than 64 pages, none for a PSM the model has not (lz_unknown, #489) */
 static u32 blk_of(u32 psm, u32 a);
 /* stage 4 part 2 (snapsrc=1): the blocks the rectangle's pixels lie in, a block-sized cell at a time (their pages hold
  * others: a CLUT uploaded beside a texture slot stored the slot's waiting blocks) */
@@ -1591,19 +1613,51 @@ static void lz_upload(void) {
             }
         }
 }
+static int rawsrc_ok(u32 b);
+static const u8 *sb_at(u32 b, u32 *stride);
+static void snp_decode(u8 *d, u32 psm, const u8 *src, u32 stride);
+#if defined(KH1_HOST) && !defined(__vita__)
+char *getenv(const char *);
+int atoi(const char *);
+#endif
+/* #489: a rectangle of a format not known, while blocks wait: 1 when none need be stored */
+static int lz_unknown(void) {
+    u32 i, b, st;
+    const u8 *at;
+#if defined(KH1_HOST) && !defined(__vita__)
+    static int env;
+    const char *e;
+    if (!env && (env = 1, e = getenv("KH1_HOST_LZFMT"))) kh1_gsmem_lzfmt = atoi(e);
+#endif
+    kh1_gsmem_lzfmt_n[0]++;
+    kh1_gsmem_lzfmt_n[1] += lz_n;
+    if (kh1_gsmem_lzfmt != 2) return kh1_gsmem_lzfmt != 0;
+    if (!lzf_v && !(lzf_v = (u8 (*)[256])malloc(sizeof vm))) return 1;
+    for (i = 0; i < lz_n; i++) {
+        b = lz_list[i];
+        if (lzf_w[b] == blk_wst[b] + 1) continue; /* (kept at an earlier one) */
+        if (lz_s[b]) memcpy(lzf_v[b], kb_pool[lz_s[b] - 1], 256);
+        else if (rawsrc_ok(b)) {
+            at = sb_at(b, &st); /* (before st is read) */
+            snp_decode(lzf_v[b], sbd[sb_of[b] - 1u].psm, at, st);
+        } else continue; /* (no longer waiting) */
+        lzf_w[b] = blk_wst[b] + 1;
+    }
+    return 1;
+}
 static void lz_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
     u32 i, a, p, lo = ~0u, hi = 0;
     if (!w || !h) return;
+    if (!known(psm)) {
+        if (!lz_unknown()) lz_all();
+        return;
+    }
     if (SNAPSRC_ON && known(psm) && w * h <= 1u << 20) {
         lz_cells(psm, bp, bw, x0, y0, w, h);
         return;
     }
     for (i = 0; i < 4; i++) {
         a = kh1_gsmem_addr(psm, bp, bw, i & 1 ? x0 + w - 1 : x0, i & 2 ? y0 + h - 1 : y0);
-        if (a == ~0u) {
-            lz_all();
-            return;
-        }
         p = page_of(psm, a);
         if (p < lo) lo = p;
         if (p > hi) hi = p;
@@ -1785,6 +1839,7 @@ static int kb_find(const u32 *hs) {
 static void kb_keep(const u32 *hs) {
     u32 lg = kb_lg(trx.psm), bw = blk_w(trx.psm), bh = blk_h(trx.psm), n = trx.w / bw * (trx.h / bh), bx, by, s, h[4];
     u32 *seen = &kb_seen[hs[0] & (KB_SEEN - 1)];
+    sb_why = SBW_UPLOAD; /* (#489: the upload's own stores may have set a kind of theirs) */
     if (*seen != hs[1]) { /* the first time these bytes came */
         *seen = hs[1];
         return;
@@ -2337,6 +2392,7 @@ static void sb_put(u32 b) {
     case KH1_PSMT4: band_t4(b << 8, sbd[i].src + (y * sbd[i].w + x) / 2, sbd[i].w / 2); break;
     default: band_c32(b << 6, (const u32 *)(const void *)sbd[i].src + y * sbd[i].w + x, sbd[i].w); break;
     }
+    if (lzf_w[b]) lzf_check(b); /* (#489, lzfmt=2) */
     bh_keep(b, band_h);
     if (kh1_gsmem_texkept && sbd[i].sampled == 1) { /* #419 (texkept): the binding's identity kept with the bytes */
         tk[b].a = (u32)(unsigned long)sbd[i].src;
@@ -2586,11 +2642,13 @@ static void sb_in_check(u32 b) {
 }
 /* #448 (srcwait): binding i, a repeat (sb_valid) of the upload in progress, its blocks stored since put back to wait */
 static void sb_wait(u32 i) {
-    u32 lg = kb_lg(trx.psm), bw = blk_w(trx.psm), bh = blk_h(trx.psm), bx, by, b;
+    u32 lg = kb_lg(trx.psm), bw = blk_w(trx.psm), bh = blk_h(trx.psm), bx, by, b, why = sb_why;
     kh1_gsmem_src_wait[0]++;
     kh1_gsmem_src_wait[1] += sbd[i].n - sbd[i].own;
     if (!kh1_gsmem_srcwait || !SNAPSRC_ON || snap_takes - sbd[i].tk >= 2 || sbd[i].sampled == 2) return;
+    sb_why = SBW_BIND; /* (#489) */
     sb_room(sbd[i].n); /* (may store blocks, this binding's too: before the walk) */
+    sb_why = why;
     if (!sbd[i].tag) sbd[i].sampled = 0; /* (sampled again when stored) */
     for (by = 0; by < trx.h; by += bh)
         for (bx = 0; bx < trx.w; bx += bw) {
@@ -5093,6 +5151,7 @@ void kh1_gsmem_kbn_off(void) { /* (kh1_gsmem_lz_off: the copy is no longer read;
 }
 static void kb_reset_at_take(int k) {
     kbn_flush(snap_vmb[k]);
+    sb_why = SBW_TAKE; /* (#489: the take's flush may have been an earlier call's) */
     if (lz_n) lz_all();
     kb_n = kb_used = 0;
     memset(kb_head, 0, sizeof kb_head);
@@ -5961,6 +6020,7 @@ int kh1_gsmem_sprite_lz = 1;
 static int spr_lz_on(void) { return kh1_gsmem_sprite_lz && SNAPSRC_ON; }
 static void spr_lz(const KH1GsSprite *s, s32 px0, s32 px1, s32 py0, s32 py1, int tex) {
     u32 fpsm = s->frame_lo >> 24 & 63, fbp = (s->frame_lo & 0x1FF) * 32, fbw = s->frame_lo >> 16 & 63;
+    sb_why = SBW_SPRITE; /* (#489: the sprite's texel and palette reads set their own) */
     if (px0 < 0 || py0 < 0) {
         lz_all();
         return;
