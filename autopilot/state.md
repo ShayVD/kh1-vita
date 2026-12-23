@@ -32,9 +32,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/null/plat_null.c",
         "docs/gummi-flight-profile.md",
-        "docs/emulation-map.md"
+        "docs/emulation-map.md",
+        "docs/dma-vif-native.md"
       ],
-      "agent": "aaccb0950f85d0ab6"
+      "agent": "aaccb0950f85d0ab6",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1447,3 +1449,4 @@ continue.
 - 2026-12-23T18:52Z vita 7: #478 attempt 1 gate PASS, merged into batch/117; #493 filed
 - 2026-12-23T19:27Z vita 7: #489 attempt 1 gate PASS, merged into batch/117, #494 filed; #482 attempt 1 done (pendlazy held some uploads too long: fixed), gating; expect gpu.gsreads +3-6 % on tt in batch 117 from #482
 - 2026-12-23T19:32Z vita 7: #482 attempt 1 gate PASS, merged into batch/117. Batch 117 (478 489 482) testing; #472 and #486 go to the next batch
+- 2026-12-23T20:00Z vita 7: #472 attempt 1 gate PASS, waits for batch 118 (117 is testing); #495 filed

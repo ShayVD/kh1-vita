@@ -74,3 +74,4 @@
 {"date": "2026-12-23", "id": "ps2-platform-calls-through-plat-wrappers", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#485"}
 {"date": "2026-12-23", "id": "stale-env-sh-after-kit-update", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#482"}
 {"date": "2026-12-23", "id": "vita-present-counters-follow-display-clock", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#482"}
+{"date": "2026-12-23", "id": "refused-worker-patch-becomes-follow-up-issue", "note": "this issue is that follow-up, and the patch applied cleanly from its own worker", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#472"}
