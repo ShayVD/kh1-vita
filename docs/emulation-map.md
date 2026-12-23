@@ -702,8 +702,9 @@ What stays on the worker:
   copy's bytes, `clutsrc`). A `cluthash` key reads GS memory's blocks.
 - **The draw-mark test.** `kh1_gsmem_drawn` on the CLUT pages, the same test `clutskip` makes.
 
-`cmdbuf.c`'s atfree reads the worker's cache (`kh1_pipes_palcache_if`), so it finds no palette for the consumer's
-slots and keeps the alpha test for those draws (its conservative answer).
+`cmdbuf.c`'s atfree reads the worker's cache (`kh1_pipes_palcache_if`), so it would find no palette for the consumer's
+slots. It loses nothing by that: those draws (`w_ppp`'s) have no alpha test to drop (#447: 0 of 19,680 on tt, 0 of
+18,325 on dj).
 
 #### The consumer's slots: 32, not 96 (#466, 2026-12-18)
 
@@ -802,7 +803,7 @@ no cells. Their texture has a block stored since its binding (#419's kept blocks
 may be freed before the consumer runs) or a binding read in another PSM. The consumer could answer those by key while
 its cache holds the entry, if the worker knew it did; a key with no entry there still needs the worker's decode. The
 key itself (`kh1_gsmem_tex_src`) is still made on the worker from `gsmem.c`'s bindings. `cmdbuf.c`'s atfree reads the
-worker's cache, so it keeps the alpha test for draws of the consumer's textures (its conservative answer).
+worker's cache only; the draws of the consumer's textures have no alpha test for it to drop (#447, above).
 
 ### 3d. Counters (perfcount) for the emulated work
 
