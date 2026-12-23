@@ -56,3 +56,6 @@
 {"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#476"}
 {"date": "2026-12-23", "id": "stale-env-sh-after-kit-update", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#476"}
 {"date": "2026-12-23", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#455"}
+{"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "note": "Vita3K's CPU sees no GPU pixels, so the facts come from the GS model and the host run", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#481"}
+{"date": "2026-12-23", "id": "host-checks-miss-gpu-path-add-vertex-cache-run", "note": "compared GPU-path counters and pictures as well as GS bytes, which were the same either way", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#481"}
+{"date": "2026-12-23", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#481"}
