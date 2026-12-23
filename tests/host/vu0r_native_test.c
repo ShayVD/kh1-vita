@@ -810,6 +810,49 @@ int main(int argc, char **argv) {
         for (i = 0; i < TN; i++) kh1_b3870_tab_set(i, 0, 0);
         kh1_b3870_tab = tab0, kh1_b3870_tabage = age0;
     }
+    { /* #476 (docs/native-b3870.md "Only the positions change"): one model's mesh made again after a change of one kind, in
+       * check mode (each mesh made by the positions is built whole too and compared): only a changed vertex list takes
+       * that path, any changed command word the whole build, and neither misses a change */
+        const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm);
+        extern int kh1_b3870_host, kh1_b3870_key, kh1_b3870_pos;
+        extern u32 kh1_b3870_pos_n[3], kh1_b3870_made_n[4];
+        int host0 = kh1_b3870_host, key0 = kh1_b3870_key, pos0 = kh1_b3870_pos;
+        static const char *const what[7] = {"nothing", "positions", "a colour", "an ST word", "a TEX0 word", "positions and a TEX0 word", "an index"};
+        u32 cp, kind, wrong = 0, by[7] = {0, 0, 0, 0, 0, 0, 0}, n0 = kh1_b3870_pos_n[0], c0 = kh1_b3870_pos_n[1], d0 = kh1_b3870_pos_n[2];
+        kh1_b3870_host = 1, kh1_b3870_key = 1, kh1_b3870_pos = 2, b38_only6 = 1;
+        for (cp = 0; cp < cases; cp++) {
+            const KH1B3870GpuMesh *g;
+            u32 nv, t8 = AR(0x800), rec, i;
+            gen_b3870(cp & 1, &a0, &a1);
+            if (!*(u16 *)(kh1_uptr)(t8 + 2)) continue; /* (the first command's first record is the one changed) */
+            nv = *(u16 *)(kh1_uptr)(a0 + 18), rec = t8 + 16;
+            if (!kh1_b3870_host_begin(a0, a1)) continue;
+            for (i = 0; i < 12; i++) {
+                u32 p1 = kh1_b3870_pos_n[0], m1 = kh1_b3870_made_n[2], quad = P8(t8)[1] == 6, w = rnd() % 3;
+                kind = rnd() % 7;
+                if (kind == 1 || kind == 5) *(u16 *)(kh1_uptr)(AR(0x200) + 2 * (rnd() % (3 * nv))) ^= 1 + rnd() % 0xffff;
+                if (kind == 2) *(u32 *)(kh1_uptr)(rec + 4 * w) ^= 1u << rnd() % 32;
+                if (kind == 3) *(u32 *)(kh1_uptr)(rec + (quad ? 24 : 20) + 4 * w) ^= 1u << rnd() % 32;
+                if (kind == 4 || kind == 5) *(u32 *)(kh1_uptr)(t8 + 8 + 4 * (rnd() % 2)) ^= 1u << rnd() % 32;
+                if (kind == 6) *(u16 *)(kh1_uptr)(rec + (quad ? 16 : 12) + 2 * w) ^= 1;
+                g = kh1_b3870_host_begin(a0, a1);
+                if (!g || kh1_b3870_made_n[2] - m1 != (kind != 0) || kh1_b3870_pos_n[0] - p1 != (kind == 1)) {
+                    if (wrong++ < 3) printf("case %u: b3870pos: %s changed: made %u, by the positions %u\n", cp, what[kind],
+                                            kh1_b3870_made_n[2] - m1, kh1_b3870_pos_n[0] - p1);
+                }
+                by[kind]++;
+            }
+        }
+        n0 = kh1_b3870_pos_n[0] - n0, c0 = kh1_b3870_pos_n[1] - c0, d0 = kh1_b3870_pos_n[2] - d0;
+        printf("vu0r_native_test: b3870pos: changes %u/%u/%u/%u/%u/%u/%u, %u meshes made by the positions, %u checked, %u "
+               "differ, %u took the wrong path\n", by[0], by[1], by[2], by[3], by[4], by[5], by[6], n0, c0, d0, wrong);
+        if (wrong || d0 || c0 != n0 || (cases >= 100 && !n0)) bad++;
+        kh1_b3870_pos = 0, n0 = kh1_b3870_pos_n[0]; /* (the off switch: never by the positions) */
+        gen_b3870(0, &a0, &a1), kh1_b3870_host_begin(a0, a1);
+        *(u16 *)(kh1_uptr)AR(0x200) ^= 1, kh1_b3870_host_begin(a0, a1);
+        if (kh1_b3870_pos_n[0] != n0) printf("vu0r_native_test: b3870pos=0 made a mesh by the positions\n"), bad++;
+        kh1_b3870_host = host0, kh1_b3870_key = key0, kh1_b3870_pos = pos0, b38_only6 = 0;
+    }
     { /* 2026-11-17 (docs/native-b3870.md G3a): the vertex shader's float form against the exact reference, on the
        * game-shaped calls (the even cases; the odd ones' any floats are the builder's VU semantics, not the GPU's):
        * the same quads drawn, each vertex's 12.4 X / Y within 1, RGBA the same, S / T x 1/w within 1e-5 relative */

@@ -55,3 +55,14 @@
 {"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "note": "compared window grabs, not pictures read back from the GPU target", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#430"}
 {"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#476"}
 {"date": "2026-12-23", "id": "stale-env-sh-after-kit-update", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#476"}
+{"date": "2026-12-23", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#455"}
+{"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "note": "Vita3K's CPU sees no GPU pixels, so the facts come from the GS model and the host run", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#481"}
+{"date": "2026-12-23", "id": "host-checks-miss-gpu-path-add-vertex-cache-run", "note": "compared GPU-path counters and pictures as well as GS bytes, which were the same either way", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#481"}
+{"date": "2026-12-23", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#481"}
+{"date": "2026-12-23", "id": "draw-counts-can-be-timing-dependent", "note": "quoted each table from one run; the two tt and dj runs differ by about 1%", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#480"}
+{"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#480"}
+{"date": "2026-12-23", "id": "ps2-platform-calls-through-plat-wrappers", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#480"}
+{"date": "2026-12-23", "id": "console-reuse-logged-data-before-new-run", "note": "the whole console side of the table came from logs already fetched", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#484"}
+{"date": "2026-12-23", "id": "vita3k-invalid-access-does-not-fail-run", "note": "counted invalid read/write lines in 12 of the 14 runs, 0", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#484"}
+{"date": "2026-12-23", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#484"}
+{"date": "2026-12-23", "id": "ps2-table-read-one-past-its-end", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#471"}
