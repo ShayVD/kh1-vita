@@ -632,8 +632,14 @@ static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
                      (u32)(vglMemFree(VGL_MEM_RAM) >> 10));
     return t;
 }
+static void bl_forget(u32 ti);
 static Target *target(u32 slot, u32 rt, u32 w, u32 h) {
-    return slot < KH1_CMD_TARGETS ? target_make(&tgt[slot], rt, w, h) : 0;
+    Target *t = &tgt[slot < KH1_CMD_TARGETS ? slot : 0];
+    if (slot >= KH1_CMD_TARGETS)
+        return 0;
+    if (t->pend && (t->w != w || t->h != h)) /* (#454, blitsel: made again below) */
+        bl_forget(slot);
+    return target_make(t, rt, w, h);
 }
 /* 2026-12-15 (cmdbuf.c shatlas; gxmrec.h alias 2): the shadow copies' atlas, regions rh tall one under another, up to
  * 4096 tall: its texels in main RAM (CDRAM had ~5.8 MiB free at Agrabah's 8:19), a linear texture vitaGL frees as any */
@@ -2234,10 +2240,128 @@ static u8 pend_renew[0x4000]; /* pended (again) since the last frame start (pend
 static u8 inv_x[2048],
     inv_y[2048]; /* a CT32 page's word (kh1_gsmem_addr at bp 0) -> its pixel */
 
+/* #454 (config blitsel=, default 1; 0 = a blit writes every target's pending uploads first, as before; 2 = 1 with its
+ * check; docs/destiny-islands-profile.md "Blits flush only their own targets (#454)"): a blit is a CPU copy between two
+ * targets, so only those two targets' pending uploads must be in place.  In Destiny Islands' storm event the others
+ * were the slot capture's, and writing them waited for its newest scene.  They now stay pending until their own target
+ * is next drawn into, sampled, read back, blitted, stored or presented (pendlazy's rule; each of those flushes it).
+ * Three cases where a block held over a blit would end otherwise than the flush at the blit had left it are brought
+ * back to that: an upload that would share the block's one mask and format with an older owner (bl_split: the older
+ * one written first), a target made again (target(): what was held went to the old memory, so it is dropped), and a
+ * target index given to another buffer (pend_add: written at the old place first).
+ * The check (2): the words each block had at the blit are compared with the ones it is written with, and every use of
+ * a target (a draw into it or with it, a readback, a blit, a store, a read, the present) looks for held blocks that
+ * are still not written (a miss: the use saw the target without them) */
+int kh1_vita_blitsel = 1;
+volatile u32 kh1_vita_bl_left, kh1_vita_bl_split, kh1_vita_bl_drop, kh1_vita_bl_moved, kh1_vita_bl_looks, kh1_vita_bl_miss,
+    kh1_vita_bl_checked, kh1_vita_bl_bad;
+static u32 blit_no, pend_bn[0x4000]; /* the blits so far, and the count when a block was pended */
+typedef struct {
+    u32 own, on, w[64]; /* the targets it was held for, and its words at the first blit since each was uploaded */
+    u64 m, fresh;       /* the words held, and those uploaded again since */
+} BlRec;
+static BlRec *bl_rec;
+static u32 bl_key_n, bl_key = ~0u; /* the last draw's targets looked at (nothing pended or flushed since) */
+static int bl_held(u32 b) { return kh1_vita_blitsel && pend_own[b] && pend_bn[b] != blit_no; }
+static void bl_words(u32 b, u32 *w) {
+    if (kh1_pipes_snap)
+        memcpy(w, kh1_gsmem_snap_block(b), 256);
+    else
+        gs_read_block(b, w);
+}
+/* after a blit's flush: the blocks left pending, with the words the flush of them all would have written now */
+static void bl_note(void) {
+    u32 i, c, w[64];
+    if (!bl_rec && !(bl_rec = calloc(0x4000, sizeof *bl_rec)))
+        return;
+    for (i = 0; i < pend_n; i++) {
+        u32 b = pend_list[i];
+        BlRec *e = &bl_rec[b];
+        bl_words(b, w);
+        for (c = 0; c < 64; c++)
+            if (!e->on || (e->fresh >> c & 1))
+                e->w[c] = w[c];
+        e->own = pend_own[b];
+        e->m = pend_mask[b];
+        e->fresh = 0;
+        e->on = 1;
+    }
+    bl_key = ~0u;
+}
+/* block b is about to be written for the targets own: the words it was held with? */
+static void bl_check(u32 b, u32 own) {
+    BlRec *e = bl_rec ? &bl_rec[b] : 0;
+    u32 c, d = 0, w[64];
+    if (!e || !e->on || !(own & e->own & pend_own[b]))
+        return;
+    bl_words(b, w);
+    for (c = 0; c < 64; c++)
+        if ((e->m & ~e->fresh) >> c & 1)
+            d += pend_px(w[c], pend_24[b]) != pend_px(e->w[c], pend_24[b]);
+    kh1_vita_bl_checked++;
+    if (d && kh1_vita_bl_bad++ < 16)
+        kh1_vita_log("kh1-vgl: blitsel check: game frame %u: block %04x written with %u pixels other than at the blit it was "
+                     "held over (targets %08x)\n", kh1_vita_game_frame, b, d, own & pend_own[b]);
+    if (!(e->own &= ~own))
+        e->on = 0;
+}
+/* target t is used now (a draw, a read, a copy): no block held for it over a blit may still be pending */
+static void bl_look(const Target *t, const char *how) {
+    u32 i, ti = (u32)(t - tgt), n = 0;
+    if (kh1_vita_blitsel < 2 || !bl_rec || t < tgt || t >= tgt + KH1_CMD_TARGETS)
+        return;
+    kh1_vita_bl_looks++;
+    for (i = 0; i < pend_n; i++)
+        n += pend_own[pend_list[i]] >> ti & 1 && bl_rec[pend_list[i]].on;
+    if (n && kh1_vita_bl_miss++ < 16)
+        kh1_vita_log("kh1-vgl: blitsel check: game frame %u: target %u (rt %u, fbp %03x) used by a %s with %u blocks held over "
+                     "a blit not written\n", kh1_vita_game_frame, ti, t->rt, t->fbp, how, n);
+}
+static void pend_write(Target *t, u32 b, u64 m, int ct24);
+static void ps_store(u32 ti, Target *t, u32 b, int ct24);
+static void ps_forget_block(u32 ti, const Target *t, u32 b);
+static void wait_scene(u32 n, int at);
+/* an upload of words m for target t meets block b held over a blit: one mask and one format serve all its owners, so
+ * unless the two uploads give each owner what the flush at the blit had, the older one is written first */
+static void bl_split(u32 t, u32 b, u64 m, int ct24) {
+    u32 own = pend_own[b], j, same = (own & ~(1u << t)) == 0;
+    u64 old = pend_mask[b];
+    if (same ? !(old & ~m) || pend_24[b] == ct24 : old == m && pend_24[b] == ct24)
+        return;
+    if (kh1_vita_blitsel >= 2)
+        bl_check(b, own);
+    for (j = 0; j < KH1_CMD_TARGETS; j++)
+        if (own >> j & 1 && tgt[j].mem) {
+            wait_scene(tgt[j].used, 1);
+            if (old == ~0ull)
+                ps_store(j, &tgt[j], b, pend_24[b]);
+            else
+                ps_forget_block(j, &tgt[j], b);
+            pend_write(&tgt[j], b, old, pend_24[b]);
+        }
+    pend_own[b] = 0; /* (its place in the list kept: pend_block names the new owner) */
+    pend_mask[b] = 0;
+    kh1_vita_bl_split++;
+}
 /* a block's words m written for target t (its index); a block two overlapping
  * targets wait for is written to both (the words lie in both one's pages) */
 static void pend_block(u32 t, u32 b, u64 m, int ct24) {
     b &= 0x3FFF;
+    if (bl_held(b)) {
+        bl_split(t, b, m, ct24);
+        if (!(pend_own[b] & ~(1u << t)))
+            pend_bn[b] = blit_no; /* (else still held for another target) */
+        if (bl_rec)
+            bl_rec[b].fresh |= m;
+        if (!pend_own[b]) {
+            pend_own[b] = 1u << t;
+            if (bl_rec)
+                bl_rec[b].on = 0;
+        }
+    } else if (!pend_own[b])
+        pend_bn[b] = blit_no;
+    else if (bl_rec)
+        bl_rec[b].fresh |= m;
     if (!pend_own[b]) {
         pend_mask[b] = 0;
         pend_list[pend_n++] = (u16)b;
@@ -3525,6 +3649,12 @@ static void pend_flush_sel(u32 sel, int at) {
         }
     }
     ta = sceKernelGetProcessTimeWide();
+    if (kh1_vita_blitsel >= 2) {
+        for (i = 0; i < pend_n; i++)
+            if (pend_own[pend_list[i]] & sel)
+                bl_check(pend_list[i], sel);
+        bl_key = ~0u;
+    }
     if (pk_scene < KH1_CMD_TARGETS && sel >> pk_scene & 1 && tgt[pk_scene].pend) { /* pendkeep: the scene's own target */
         pend_site = 1;
         if (pend_keep_target(pk_scene))
@@ -3673,6 +3803,35 @@ static void pend_flush(Target *only) {
     pend_flush_sel(only ? 1u << (u32)(only - tgt) : ~0u, 1);
 }
 
+/* blitsel: target ti is made again: the blocks held for it over a blit were to go into the old memory */
+static void bl_forget(u32 ti) {
+    u32 i, k = 0;
+    for (i = 0; i < pend_n; i++) {
+        u32 b = pend_list[i];
+        if (bl_held(b) && pend_own[b] >> ti & 1) {
+            pend_own[b] &= ~(1u << ti);
+            kh1_vita_bl_drop++;
+        }
+        if (pend_own[b])
+            pend_list[k++] = (u16)b;
+        else if (bl_rec)
+            bl_rec[b].on = 0;
+    }
+    pend_n = k;
+}
+/* blitsel: target t's index now names another buffer: what was held for the old one over a blit is written there */
+static void bl_move(Target *t, u32 key) {
+    u32 i, ti = (u32)(t - tgt);
+    if (!kh1_vita_blitsel || !t->pend || (t->fbp == (key >> 8 & 0xFFF) && t->fbw == (key >> 20 & 63)))
+        return;
+    for (i = 0; i < pend_n; i++)
+        if (pend_own[pend_list[i]] >> ti & 1 && bl_held(pend_list[i])) {
+            kh1_vita_bl_moved++;
+            pend_flush(t);
+            return;
+        }
+}
+
 static int pend_outside(const Target *t, u32 b) {
     u32 pg = ((b & 0x3FFF) - t->fbp * 32) >> 5 & 511;
     return !t->fbw || pg % t->fbw * 64 >= t->w || pg / t->fbw * 32 >= t->h;
@@ -3760,6 +3919,7 @@ static void pend_add(Target *t, u32 key, const KH1CmdXfer *x, u32 dx, u32 dy,
     int ct24 = psm == KH1_PSMCT24;
     if (kh1_gsmem_addr(psm, 0, 1, 0, 0) == ~0u || !w || !h)
         return;
+    bl_move(t, key);
     t->fbp = key >> 8 & 0xFFF;
     t->fbw = key >> 20 & 63;
     kh1_vita_pend_up_rt[t->rt < 8 ? t->rt : 7]++;
@@ -4874,6 +5034,7 @@ static int rbg_make(Target *s, u32 cbp, u32 key) {
     u32 bx[4], by[4], x = rbg_next, y, h, q, k, off;
     f32 sw = 1.0f / s->w, sh = 1.0f / s->h;
     Target *p = &rbg_t[x];
+    bl_look(s, "CLUT drawn by the GPU");
     rb_blocks(s, key, cbp, bx, by);
     /* 0.0.237: a texture's data is only 16-byte aligned in vitaGL (MEM_ALIGNMENT), a palette must be 64-byte aligned:
      * the target is 16 x 17 and the palette starts at its first 64-byte boundary, texel off (0, 4, 8 or 12) */
@@ -5588,6 +5749,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 PC(PC_RB);
                 pend_site = 4;
                 pend_flush(s);
+                bl_look(s, "CLUT readback");
                 st(ST_RB_PEND);
                 pal_rb_slot = c->slot;
                 cbp = c->tex0_hi >> 5 & 0x3FFF;
@@ -5791,19 +5953,17 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 pend_site = 6;
                 blit_s = s;
                 blit_d = d;
-                { /* TEMP454 */
-                    static u32 said, bn;
-                    u32 pd = 0, ps = 0, po = 0, q;
-                    for (q = 0; q < pend_n; q++) {
-                        u32 ow = pend_own[pend_list[q]];
-                        pd += ow >> (d - tgt) & 1; ps += ow >> (s - tgt) & 1; po += (ow & ~(1u << (d - tgt) | 1u << (s - tgt))) != 0;
+                if (kh1_vita_blitsel) { /* only the two targets the copy touches; the rest at their own next use */
+                    pend_flush_sel(1u << (u32)(s - tgt) | 1u << (u32)(d - tgt), 1);
+                    blit_no++;
+                    kh1_vita_bl_left += pend_n;
+                    if (kh1_vita_blitsel >= 2) {
+                        bl_note();
+                        bl_look(s, "blit's source");
+                        bl_look(d, "blit's destination");
                     }
-                    if (++bn % 97 < 6 && said++ < 200)
-                        kh1_vita_log("TEMP454 f %u op %u: blit %d (rt %u fbp %03x fbw %u %ux%u sc %d used %u/%u pend %u) (%u,%u) -> %d (rt %u fbp %03x fbw %u %ux%u sc %d used %u/%u pend %u) (%u,%u) %ux%u; others %u blocks; done to %u scene %u psm %02x %02x\n",
-                            kh1_vita_game_frame, i, (int)(s - tgt), s->rt, s->fbp, s->fbw, s->w, s->h, (int)(s->sc * 100), s->used, s->wused, ps, k->x.sx, k->x.sy,
-                            (int)(d - tgt), d->rt, d->fbp, d->fbw, d->w, d->h, (int)(d->sc * 100), d->used, d->wused, pd, c->dx, c->dy, c->w, c->h, po, finish_seen, scene_no, k->x.bb_lo >> 24 & 63, k->x.bb_hi >> 24 & 63);
-                }
-                pend_flush(0);
+                } else
+                    pend_flush(0);
                 b1 = sceKernelGetProcessTimeWide();
                 bk[2] += !scene_done(s->used > d->used ? s->used : d->used);
                 wait_scene(s->used > d->used ? s->used : d->used, 3);
@@ -6007,6 +6167,16 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 ha = kh1_vita_hudadd && pk && pk->blend && pk->eq == KH1_BEQ_ADD && pk->fs == KH1_BF_ONE &&
                      pk->fd == KH1_BF_ONE && pk->ztest == KH1_ZTST_ALWAYS;
                 skip_why = 0;
+                if (kh1_vita_blitsel >= 2 && cur) { /* (once a target and texture, until something is pended or flushed) */
+                    u32 key = (u32)(cur - tgt) | (sampled ? (u32)(sampled - tgt) & 0xFFFF : 0xFFFF) << 8;
+                    if (key != bl_key || pend_n != bl_key_n) {
+                        bl_look(cur, "draw into it");
+                        if (sampled)
+                            bl_look(sampled, "draw that samples it");
+                        bl_key = key;
+                        bl_key_n = pend_n;
+                    }
+                }
                 if (vi == KH1_VERT_PPP && kh1_b3870_dbg & 32) kh1_vita_ppp_n[0]++; /* (#270 diagnostic) */
                 /* drawsplit: this draw sampled (its port part split at ds_at, kept only if it reaches the packed call) */
                 int dsm = kh1_vita_drawsplit && ((++ds_ctr * 2654435761u) >> 29) == 0;
@@ -6629,6 +6799,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
         pend_site = 9;
         pend_flush(&tgt[display]);
     }
+    if (display >= 0)
+        bl_look(&tgt[display], "present");
     glFlush();
     fence_scenes();
     frame_last[1] = frame_last[0];
@@ -6700,6 +6872,7 @@ const void *kh1_vita_gxm_target(u32 rt, u32 *w, u32 *h, u32 *stride) {
                 pend_site = 8;
                 pend_flush(&tgt[i]);
             }
+            bl_look(&tgt[i], "target read");
             finish_at(2);
             *w = tgt[i].w;
             *h = tgt[i].h;
@@ -6831,6 +7004,7 @@ int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 
         pend_site = 7;
         pend_flush(t);
     }
+    bl_look(t, "store");
     finish_at(2);
     t1 = (u32)sceKernelGetProcessTimeWide();
     kh1_vita_store_us[0] = t1 - t0;

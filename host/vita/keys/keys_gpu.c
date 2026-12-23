@@ -17,6 +17,11 @@
  *                             before); 1, the default from 2026-11-14: when its target is next drawn into, sampled or
  *                             read; 2 as 1 and checks that no block held on is written with other words than the
  *                             frame-start flush would have written (the pendskip line's counts)
+ *       blitsel=0             #454 (docs/destiny-islands-profile.md): a copy between two targets first writes every
+ *                             target's pending uploads (as before; in Destiny Islands' storm it waited for the slot
+ *                             capture's scene); 1, the default: only its own source's and destination's; 2 as 1 with
+ *                             its check (the blocks held over a blit compared when written, and every use of a target
+ *                             looked at for one not written: the blitsel line's counts)
  *       pendmemo=0            2026-11-14: an upload into a target works its block list out each time (as before); 1,
  *                             the default: taken from the list kept for the same upload; 2 as 1, each kept list
  *                             compared with the one worked out
@@ -217,6 +222,10 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "pendskip") == 0) { /* 2026-11-13: vitagl.c pend_flush_sel's early return */
         extern int kh1_vita_pendskip;
         kh1_vita_pendskip = atoi(v);
+    }
+    else if (strcmp(line, "blitsel") == 0) { /* #454: vitagl.c, a blit's flush */
+        extern int kh1_vita_blitsel;
+        kh1_vita_blitsel = atoi(v);
     }
     else if (strcmp(line, "pendsame") == 0) { /* 2026-11-14: vitagl.c, a block its target still holds is not written */
         extern int kh1_vita_pendsame;
@@ -500,6 +509,19 @@ void kh1_keys_gpu_log_window(int part) {
                  o - o0, g - g0, h[0][0], h[0][1], h[1][0], h[1][1], h[2][0], h[2][1]);
             o0 = o;
             g0 = g;
+        }
+        {
+            extern int kh1_vita_blitsel;
+            extern volatile u32 kh1_vita_bl_left, kh1_vita_bl_split, kh1_vita_bl_drop, kh1_vita_bl_moved, kh1_vita_bl_looks,
+                kh1_vita_bl_miss, kh1_vita_bl_checked, kh1_vita_bl_bad;
+            static u32 l0;
+            u32 l = kh1_vita_bl_left;
+            vlog("kh1-vita: blitsel=%d: %u blocks left pending past a blit (summed); so far: %u written early for an upload "
+                 "over them, %u dropped with their target, %u targets moved; check mode (blitsel=2) so far: %u uses of a "
+                 "target looked at, %u missed a held block; %u held blocks compared, %u differed\n", kh1_vita_blitsel, l - l0,
+                 kh1_vita_bl_split, kh1_vita_bl_drop, kh1_vita_bl_moved, kh1_vita_bl_looks, kh1_vita_bl_miss,
+                 kh1_vita_bl_checked, kh1_vita_bl_bad);
+            l0 = l;
         }
         { /* #434 (passinfo=1, vitagl.c): what each pass drew this window */
             extern int kh1_vita_passinfo;
