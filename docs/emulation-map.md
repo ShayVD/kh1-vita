@@ -845,6 +845,41 @@ For #480: a native lit command that had the test keeps its fragments' alpha rang
 athi`: not known), the runs joined into it included. Both 0x80 is a draw whose alpha is 0x80 throughout. A lit draw with
 no alpha test is not asked, so its range is not known.
 
+**Which target** (#480's count, Vita3K, whole route): what `atfobj=1` drops is almost all in the other targets, not in the
+3D one. In the 3D target every lit draw that cannot fail shares its pipeline with a neighbour that can.
+
+| | tt | dj |
+| --- | --- | --- |
+| 3D target: commands that cannot fail / dropped | 48,902 / 0 | 21,810 / 52 |
+| other targets: the same | 8,088 / 8,088 | 8,326 / 8,326 |
+| screens of the 3D target: cannot fail / dropped | 343 / 0 | 146 / 0.3 |
+
+So the 35 % and 50 % above are screens of the smaller targets, and `atfobj=1` can save next to nothing of the 3D pass.
+
+#### Lit draws at alpha 0x80 drawn opaque (#480, counted, not built, 2026-12-23)
+
+At a fragment alpha of 0x80 or more the shader writes alpha 1.0, so `ONE x source + (1 - source alpha) x target` is the
+source: such a draw needs no blend. By the code the source and the written alpha stay the same; no picture was compared.
+On tt every lit draw into the 3D target that cannot fail its test is one (alpha exactly 0x80, ALPHA 0x44, depth tested and
+written), on dj 21,726 of 21,810. No lit draw is without an alpha test. But a blend change is a pipeline change, and with no more
+program and pipeline changes than before **none** can be drawn opaque. What more changes would buy (`price`: the screens
+one change must bring; frames with a lit draw into the 3D target: tt 2,116, dj 852):
+
+| price | tt: changes | commands | screens | hides at most | dj: changes | commands | screens | hides at most |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| no change allowed | 202,727 | 0 | 0 | 0 | 92,688 | 0 | 0 | 0 |
+| 0.02 | +1.8 % | 18,397 | 281 | 135 | +1.7 % | 5,647 | 89 | 50 |
+| 0.005 | +4.4 % | 30,865 | 327 | 157 | +5.5 % | 13,155 | 125 | 77 |
+| every one | +13.2 % | 48,902 | 343 | 165 | +19.7 % | 21,726 | 146 | 92 |
+
+"Hides at most" is what hidden-surface removal could then skip, on a 64 x 36 grid: opaque pixels already drawn there
+with no blended or discarding draw on them since, and the draws' own layers. Depth is not looked at (every draw as if in
+front) and the pass starts as if opaque everywhere, so it is an upper bound. For every one it is 0.08 (tt) and 0.11 (dj)
+of a screen a frame, about 3 % of the native draws' area. The order costs the rest: nearly always some blended draw comes
+between the last opaque map draw and the lit ones, and wherever it covers them the pixels behind are already shaded.
+
+Not built. It is worth another look only if `atfobj=3` gains clearly on the console, since it pays the same changes.
+
 The recorder reads the GS worker's cache entries, and the worker does not wait for it (`recframe=1`, #471): once a frame
 op is put, the worker may refill an entry the recorder still names. `atfobj` therefore counts a read only when the
 worker's frame count is the recorder's before and after it, and keeps the test otherwise. atfree's map and GS path reads

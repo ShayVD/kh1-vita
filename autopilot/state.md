@@ -40,20 +40,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "aa217d847ca1f31a0"
     },
     {
-      "issue": 481,
-      "branch": "fix/481-storm-event-psmt4-blits-copy-the-wrong",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-481",
-      "started_at": "2026-12-23T06:04Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/destiny-islands-profile.md"
-      ],
-      "agent": "a022e83e3f927fde7",
-      "reported": true
-    },
-    {
       "issue": 480,
       "branch": "perf/480-lit-object-draws-with-alpha-exactly-0x80",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-480",
@@ -857,7 +843,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 114,
+    "lane": 7,
+    "branch": "batch/114",
+    "base": "aaddc3c9a0974413ca2ae3053f91cd64947c16f6",
+    "issues": [
+      481
+    ],
+    "merges": [
+      "c015b75a3bc8f7ac67d5522ca3d312584785a9a1"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -1414,3 +1412,5 @@ continue.
 - 2026-12-23T11:17Z vita 7+8: batch 113 PASS by hand (682def5b: 476 455 470 + PR 475's audio): link check rc=0, 10 routes rc=0; only tt walk gpu.gsreads +6.5 %, shown to be noise (3 runs each in runs/batch-113-noise: develop 861-1022, batch 938-1050 in the window); storm pictures 4 of 4 identical. Merged 2deb46b6 locally, NOT pushed and issues not closed: the audio session's develop sync comes first. Vita: storm GPU-bound (gputime 1985-2023 ms of a ~2 s window, 3D target 72 %, ~300 ms in ~375 scenes of 1-2 draws)
 - 2026-12-23T11:18Z vita 7+8: dispatched #480 #484 from local develop; filed #485 (storm's small GPU scenes); 5 workers with #448 #479 #481
 - 2026-12-23T11:43Z vita 7: #481 attempt 1 reported (blits are texture animation, blitmap=1), gate running; tgt_at filed as an issue; #470 no gain on dj's comparable stretch; Vita session 10 of 18 runs done
+- 2026-12-23T11:46Z vita 7: #481 gate PASS; batch/114 open (481)
+- 2026-12-23T11:46Z vita 7: #442 closed as not planned: barrier + sync 24-25 ms of a ~2 s window on the console, storm GPU-bound
