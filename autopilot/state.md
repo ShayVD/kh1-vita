@@ -11,21 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 421,
-      "branch": "perf/421-gummi-take-func-0015f388-s-and-func",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-421",
-      "started_at": "2026-12-22T13:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/vita/keys/keys_dma.c",
-        "docs/emulation-map.md",
-        "docs/gummi-flight-profile.md"
-      ],
-      "agent": "a43554e76a41a7c9e",
-      "reported": true
-    },
-    {
       "issue": 448,
       "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
@@ -36,35 +21,36 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/gsmem.c",
         "host/null/gsmem.h",
         "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md"
+        "docs/gs-worker-ops.md",
+        "tests/host/gsfast_test.c"
       ],
-      "agent": "a31158e9c6e0e65f0"
-    },
-    {
-      "issue": 453,
-      "branch": "fix/453-di3scene-frames-3600-5000-wrong-polygons",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-453",
-      "started_at": "2026-12-22T13:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natmap.c",
-        "docs/dma-vif-native.md"
-      ],
-      "agent": "a0d1d1f9a355bed34",
+      "agent": "a31158e9c6e0e65f0",
       "reported": true
     },
     {
-      "issue": 450,
-      "branch": "fix/450-recq-1-a-recording-reads-its-inputs-by",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-450",
-      "started_at": "2026-12-22T21:37Z",
+      "issue": 474,
+      "branch": "fix/474-host-start-up-turn-off-skinned-and-five",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-474",
+      "started_at": "2026-12-22T21:46Z",
       "last_commit_at": null,
       "files": [
-        "host/null/pipes.c",
-        "host/null/gsqueue.c",
-        "host/port/natobj.c"
+        "host/null/main.c"
       ],
-      "agent": "a54b09c016160cacf"
+      "agent": "a75b7e1d019bd84ac"
+    },
+    {
+      "issue": 454,
+      "branch": "perf/454-blits-flush-only-their-own-targets",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-454",
+      "started_at": "2026-12-22T23:25Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/vitagl.c",
+        "host/vita/main.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/destiny-islands-profile.md"
+      ],
+      "agent": "a9f5423a185664aa8"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -557,6 +543,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued",
       "needs": "hardware",
       "note": "Vita3K: dma.v1.walked up to 46,914 a window to 0; time not measured"
+    },
+    {
+      "issue": 441,
+      "what": "b3870tab=1 (effects mesh cache, 128 sets of 4 ways)",
+      "ab": "DI room 5 storm, b3870why=1, b3870tab=0 vs default",
+      "read": "b3870why made and key, [O4] b3870room peak, game thread ms a window, effects all there",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: another-model rebuilds 4,842 to 1, meshes made -30 %; time not measured"
+    },
+    {
+      "issue": 448,
+      "what": "srcback=1 (effects uploads taken back)",
+      "ab": "room 8 Darkside fight, srcback=0 vs 1",
+      "read": "GS worker ms a window, w_load_gen and w_big_drop shares",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: bound anew 24,935 to 52 and 22,160 to 2,808; time not measured"
     }
   ],
   "owner_decisions": [
@@ -787,7 +791,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 111,
+    "lane": 7,
+    "branch": "batch/111",
+    "base": "6acd14aabb6b8a4eda585d9f473eb16082c228a0",
+    "issues": [
+      421,
+      453,
+      450,
+      441
+    ],
+    "merges": [
+      "d31dca364afcffafdcee02f25d986a28f5e2ac03",
+      "fdfde5d9eeff52b4f0ed76de7f72ea046acd9b50",
+      "d9e0d2fab1a5e2b08e6c97f2059b20b31cc9da55",
+      "5041a052b7e8c933fc5012e179e9f57bcebd92e2"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1294,3 +1316,18 @@ continue.
 - 2026-12-22T21:07Z vita 7+8: #447 closed not planned (consumer-slot draws have no alpha test: 0 of 38,005; report 447-1.md), filed #470 (atfree on other skins, p2) and #471 (possible recframe race, p3). develop pushed as da9639a2 (link check PASS). The Mac's battery ran flat 17:46-21:57, four hours lost; load ~150 after waking (another project's build too), so no new worker until it settles
 - 2026-12-22T21:37Z vita 7+8: #421 reported done (gumsend=3, the flight's walked VIF1 chains 0; report 421-1.md), gating; filed #472 #473. #453 reported: di3scene's wrong polygons are Vita3K's 64 MiB vertex ring (natvbjoin; upstream fix ab107e3a), docs-only branch gating, issue stays open (blocked) for a console picture; #411 no longer waits on it. Dispatched #450 (premise check against #453 first)
 - 2026-12-22T21:46Z vita 7+8: #451 closed not planned (natfar's P2 follows natvb3, P4 uses plain variants; host digests identical with the map variants forced off; report 451-1.md), filed #474 (host skin / five-bone guards, p3). #448 and #450 still on their checks; #421 and #453 gates queue behind #448's Linux tests
+- 2026-12-22T21:47Z vita 7+8: dispatched #474
+- 2026-12-22T21:57Z vita 7+8: #421 gate PASS, merged into batch/111 (opened, 1 issue)
+- 2026-12-22T21:58Z vita 7+8: dispatched #441 (phase-8 lane). 5 worker entries: #441 #448 #450 #453 (gating) #474
+- 2026-12-22T22:13Z vita 7+8: #450 reported: the broken shot is Vita3K's vertex ring (#453), recq=1 and 0 byte-identical with natvbjoin=0; one real gap found by reading (natmap.c sh_last_seq zeroed by a refused draw), Files widened, patch applied by the coordinator as 64d8f9fd (behind_test fails before, passes after), gating. #425 narrowed to the host's renderer B bodies. The patch still needs its batch build and the Linux link check
+- 2026-12-22T22:16Z vita 7+8: TEST_SLOTS=2 in env.sh (a gate's macOS make test ran 200 s but waited 1,503 s behind #448's Linux run); the #453 and #450 gates restarted with it. Back to 1 if runs time out
+- 2026-12-22T22:48Z vita 7+8: owner said "Open the PR": PR #475 (fix/469-dialogue-audio -> main) is open, mergeable, not merged; merging and any release wait for the owner. kh1fast's 4 cores are full (#448 tests and check run, #474 ARM build), so no new work
+- 2026-12-22T23:19Z vita 7+8: #453 gate PASS, in batch/111 (docs only; must stay open when the batch closes its issues)
+- 2026-12-22T23:24Z vita 7+8: #450 gate PASS, in batch/111 (3 issues: 421 453 450)
+- 2026-12-22T23:25Z vita 7+8: dispatched #454 (phase-8 lane)
+- 2026-12-22T23:28Z vita 7+8: #441 reported done (b3870tab=1: another-model rebuilds 4,842 to 1, meshes made -30 %, reserve peak -1 MiB; Files widened to its unit test; report 441-1.md), gating; filed #476
+- 2026-12-22T23:32Z vita 7+8: #441 gate PASS, in batch/111 (4 issues: 421 453 450 441)
+- 2026-12-22T23:33Z vita 7+8: batch 111 testing with 4 issues (421 453 450 441), started before the 5th because nearly every open issue waits on it; commands.host_link_check set (make test-linux-link). #448 and #474 go to batch 112
+- 2026-12-22T23:34Z vita 7+8: batch 111's first build failed on set-up (the new batch worktree lacked build/deps/vitagl.json; also added out/gen, en.iso and decomp's SLPS / IRX, all ignored), no attempt counted; gen and vitagl.json added to worktree_setup. Rerunning; first run kept as batch-111-fail1
+- 2026-12-23T00:12Z vita 7+8: #448 reported (srcback=1: small loads bound anew 24,935 to 52 in the fight; report 448-1.md); its test patch applied with Files widened, gating for batch 112; two follow-ups filed
+- 2026-12-23T00:15Z vita 7+8: #448 gate PASS, waits for batch 112 (batch 111 is testing)

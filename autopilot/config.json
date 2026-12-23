@@ -11,6 +11,7 @@
   "hw_game": "tools/vita/hw.game",
   "build_mode": "batched",
   "commands": {
+    "host_link_check": "make test-linux-link",
     "build": "make vpk",
     "host_tests": "make test",
     "quick_check": "",
@@ -285,7 +286,9 @@
       "*.iso"
     ],
     "copy": [
-      "build/work/data"
+      "build/work/data",
+      "build/work/gen",
+      "build/deps/vitagl.json"
     ]
   }
 }
