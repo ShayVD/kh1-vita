@@ -1333,3 +1333,4 @@ continue.
 - 2026-12-23T00:12Z vita 7+8: #448 reported (srcback=1: small loads bound anew 24,935 to 52 in the fight; report 448-1.md); its test patch applied with Files widened, gating for batch 112; two follow-ups filed
 - 2026-12-23T00:15Z vita 7+8: #448 gate PASS, waits for batch 112 (batch 111 is testing)
 - 2026-12-23T00:20Z vita 7+8: #474 reported done (host guards for the skinned and five-bone variants; report 474-1.md), gating for batch 112; filed the natobj guard issue (Vita default path, p2)
+- 2026-12-23T00:22Z vita 7+8: #474 gate PASS, waits for batch 112 with #448
