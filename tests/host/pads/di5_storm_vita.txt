@@ -7,7 +7,7 @@
 #   3300-3800  waitplayer: the goto fires after 120 frames of the Dive and the player goes; whichever of these lines
 #              the clock stands on holds it until room 5 has loaded, however long that takes
 #   3900       waitword: the event buffer (0x1CE0000) holds di06_n011.evm (its word at +0xC, a section's offset; the
-#              other scene files of the route have another there), so the count runs from the event's load
+#              other scene files of the route have another there), so the count goes on only once the event has loaded
 #   5300       n011 is over (~970 frames after its load); place, then walk: di06_n021 loads ~60 frames later
 #   5890 ...   the same again, only while the buffer still holds n011: once n021 has loaded the script stops at that
 #              waitword to the run's end, with nothing pressed.  A Heartless in the way, or an n011 that takes longer,

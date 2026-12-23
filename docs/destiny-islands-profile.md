@@ -200,7 +200,8 @@ skipscenes=1 scenelog=1 frames=10600 b3870why=1`, the #436 pad). Per-window tabl
 `ex00_o011.evm` at frame ~8,731: Sora fell into the sea, as on Vita3K without the jumps. The `b3870key=0` run kept
 walking. Up to there both show the room's storm before the event: 1,300-1,700 b3870 calls, 51,000-75,000 quads a
 window, 29.9 pictures/s, 0-2 of 60 frames submitted while the frame before was still drawing, and 0-11 ms of upload
-waits a window. The steered pad that reaches the event on Vita3K does not reach it on the console. So the only console
+waits a window. The steered pad that reaches the event on Vita3K does not reach it on the console. (#455: the console's save is
+past the island, see "A route into the storm event for the console".) So the only console
 data on the event is the owner's 0.8.303 play, which ran with no GPU timers (`gputime`, `passinfo`, `fillstat` and
 `subtime` all off).
 
@@ -366,6 +367,103 @@ lines; the slot capture's 417-548 ms a slow window should be near 0), and once `
 3. The GPU's time by pass in the event: `gputime=1 passinfo=1` exist (opt-in), but they need a console route that
    reaches `di06_n021`.
 
+### A route into the storm event for the console (#455)
+
+**The old pad failed on the console because of the save, not the timing.** The #436 pad loads the card's newest save
+and jumps with `goto=1,5,14`. Vita3K's card (`mc-autopilot`) has a Destiny Islands save there, the console's card a
+Traverse Town one (world 3 room 10, entrance 51). A save past the island gets a different room 5: the arrival event
+`di06_n011` does not play, Sora stays at the entrance (1980, 1590) instead of at the beach (-490, -1315) where the pad's
+walk begins, and nothing waits for him at the bridge.
+
+| run | save | arrival event | place at the pad's first line | `di06_n021` |
+| --- | --- | --- | --- | --- |
+| Vita3K, #436 (`v3k-c`) | Destiny Islands | `di06_n011`, 1,290 frames | -490.9, -100.9, -1315.3 | 6,572 |
+| console 0.8.304, both runs | Traverse Town | no scene file, 374 / 376 frames | 1980.2, -400.9, 1590.4 | never |
+| Vita3K, the same pad, save 06 (`x4`) | Agrabah | no scene file, 384 frames | 1980.2, -400.9, 1590.4 | never |
+| Vita3K, save 06, Sora put on the bridge (`x3`) | Agrabah | the same | - | never |
+
+`x4` repeats the console's failure in Vita3K down to the coordinates, and `x3` shows that no walk could have worked with
+such a save. Neither tried the console's own save. The pad's clock is not to blame:
+
+- A pad's frames are vblanks given to the game. Under a script `gametime` is off, so each hook gives one vblank and a
+  late picture slows the game instead of skipping steps.
+- Loads only shift the script (`waitplayer` holds it). The two console runs differ by 2-3 frames at the walk's start.
+- The two console runs walk the same path to 0.1 unit for the first ~440 frames. They part at ~5,460, among the
+  Heartless. From there the fight's randomness decides where Sora goes: one run fell into the sea (`ex00_o011`).
+
+**The new route: `tests/host/pads/di5_storm_vita.txt`, which needs no save and no walk.** Whatever is
+on the console's card does not matter.
+
+1. A New Game (as `dc_scene_en.txt`), then `goto=1,5,14` out of the Dive. A new game's story flags give the storm night
+   as the story does: `di06_n011` plays, and the bridge's event waits. Sora carries the Dive's weapon (`xw_ex_5010`),
+   not the wooden sword.
+2. `waitplayer` lines over the load, then `waitword` until the event buffer holds `di06_n011.evm`.
+3. After `n011`, `fx place` stands Sora on the sand before the bridge and two `goto` lines walk him onto it. `n021`
+   starts ~60 frames later.
+4. Every 600 frames the place and walk are repeated (up to six tries), but only while the buffer still holds `n011`.
+   Once `n021` has loaded, that `waitword` holds the script to the run's end, so the event is never disturbed.
+
+Vita3K, develop's VPK `9e8fd64d`, every run to its last frame (`runs/issue-455-1/`; the summary is `heavy.py`'s):
+
+| run | timing | goto | `n011` ends | place | `n021` starts | windows over 200,000 b3870 quads |
+| --- | --- | --- | --- | --- | --- | --- |
+| `r1`, `r2` | `realtime=0 cdasync=0 snd=0`, twice | 3,371 | 4,705 | 5,735 | 5,795 both | 8,400-9,300 |
+| `rt` | real time, sound on, the disc read a sector at a time (`cdbulk=0`), another card | 3,389 | 4,733 | 5,755 | 5,815 | 8,400-9,600 |
+| `gt2` | `gametime=2 vbpat=1,3` from 3,000: steps of 1 and 3 vblanks | 3,490 | 5,585 | 5,810 | 5,872 | 8,400-9,600 |
+| `vb` | `vbpat=2,3` from the boot: 2.5 vblanks a step | 5,350 | 8,282 | 7,657, again 8,257 | 8,320 | 10,800-12,600 |
+
+`vb` is far from anything the console does under a script, and it is why the route retries: the scene lasts 2.5 times as
+many frames there, the first place fell inside `n011`, and the second worked. The pad's first version, with one place at a
+fixed frame, missed the event in that run (`v1-vb`). A place inside `n011` did no harm. The event is as heavy as on the
+old route (at most ~419,000 quads a window in `r1`, `r2` and `rt`, against 364,000-426,000). **The route has not run on the console.** Its first half has:
+`dc_scene_en.txt`'s New Game and `goto=2,0,2` ran on 0.8.284 and 0.8.292.
+
+Vita3K's frame 10,201 of the *old* route differs from run to run, so fixed-frame pictures on this route also need two runs
+a side before a difference means anything.
+
+#### The console plan
+
+One command a run, each with a build that holds batch 112 (develop `9e8fd64d` or later); `S4` and `S5` also need #476
+(`b3870pos`):
+
+    PAD=tests/host/pads/di5_storm_vita.txt VPK=... tools/vita/hw_run.sh OUT/NAME 1500 CONFIG
+
+The common CONFIG, on one line, is
+
+    awake=1 goto=1,5,14 skipscenes=1 scenelog=1 frames=10000
+
+| run | added config | answers |
+| --- | --- | --- |
+| `S1`, and `S1b` last | `b3870why=1` | the new side of #454, #441 and #476; #443-G's counters (always printed). Twice, for the spread |
+| `S2` | `b3870why=1 blitsel=0 blitgpu=0 b3870tab=0` | the old side of #454 and #441, and of #443-G |
+| `S3` | `gputime=1 passinfo=1` | the GPU's time by pass |
+| `S4` | `b3870why=1 b3870pos=0` | the old side of #476 |
+| `S5` | `blitgpu=2 b3870pos=2` | correctness only: the two check modes |
+
+First check each log: `loaded di06_n021.evm`, and `kh1-skip: frame N: event starts` just before it. **N is the origin:
+the heavy stretch is N + 2,600 to N + 3,800**; compare the same offsets, not the same frames. If `n021` is missing,
+`pad waits for the word` with no `di06_n011.evm` before it means the story flags were wrong, and six `fx place` lines mean
+Sora never got onto the bridge.
+
+What to read there, a watchdog window at a time:
+
+- **#454 and #443-G (`S1` against `S2`)**: `the CPU's waits by the target waited for ... by caller:` (the blits' waits for
+  the slot capture; 417-548 ms a slow window in 0.8.303, near 0 expected with the defaults); the `blits:` line (flush,
+  wait and copy times by kind; whose scene the flush waited for); `blitgpu=1: N blits made by the GPU`; `gs worker:` (the
+  game's waits, 114-429 ms before); pictures/s. Watch CDRAM's free space, which the GPU's copies use.
+- **#441 (`S1` against `S2`)**: `b3870why:` `made N: ... another model N` (near 0 against hundreds), the key's and the
+  mesh-making times, and `[O4] b3870room`'s reserve peak. #441 works on the game thread and #454 on the GPU thread, so
+  these lines separate them. Pictures/s and the game's total time do not: if they move and the split matters, run `S2`
+  again with `b3870tab=0` alone.
+- **#476 (`S1` against `S4`)**: `b3870pos=P: N made by the positions`, the time to make meshes over the meshes made, and
+  the reserve peak.
+- **The GPU's time (`S3`)**: `gpu time: N ms busy;` by target kind with each kind's longest scene, and the `passinfo=1`
+  lines (3D target: blended draws, discards, CDRAM or main memory). The poll slows the run, so take no picture rate from
+  it. b3870's own fill has no counter: compare the 3D target's ms in windows with many and few quads (`b3870why:`' quads
+  are printed without the key too).
+- **`S5`**: `blitgpu check: control: ... 0 of 4096 pixels differ` first, else the check says nothing; then `blitgpu=2 ...
+  0 differed` and `b3870pos=2 ... 0 differ`. No times from this run.
+
 ### Ranked
 
 | # | cost | console ms a window (slow windows) | thread | fix issue |
@@ -434,7 +532,8 @@ slot-capture waits on Vita3K (counts) and on the console. With `blitsel=1` the c
 event fall to about 0 (H's route, or the owner's next play). Vita3K's fixed-frame pictures of the room-5 route and
 `di3scene` match with `blitsel=0` and `1`, and the host's GS digests do not change.
 
-**H. A console route into the storm event, and its GPU time by pass.** Why: the 0.8.304 storm runs never reached
+**H. A console route into the storm event, and its GPU time by pass.** (The route is made: #455, "A route into the
+storm event for the console" above. The console runs are owed.) Why: the 0.8.304 storm runs never reached
 `di06_n021`: the `b3870key=1` run fell into the sea (`ex00_o011` at ~8,731), and the `b3870key=0` run never got
 there. So the only console data on the event is the owner's 0.8.303 play, which ran no GPU timers. Whether b3870's
 291,000-363,000 quads a window are what makes the GPU fall behind is not measured. Do: make a route that reaches
