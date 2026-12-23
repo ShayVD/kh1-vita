@@ -849,3 +849,18 @@ chain and an interpreted run would need it made up.
 2 the check mode (each block to be left out is made both ways from the same VIF1 / VU1 state, the two states compared:
 VU memory, micro memory, every register; the whole way's is kept), 6 its mutant (one micro word changed after the
 shorter way). It acts on the chains `gumsend` takes, so `gumsend=0` or `gumcall=0` turns it off too.
+
+**Vita3K** (`gummi_vita.txt`, frames to 9,000, one relinked package, `runtime/autopilot/runs/issue-473-1/p-f0`, `p-f1`,
+`c-f2`), summed over the watchdog's `gumfeed=` lines (the runs' last windows end at different frames):
+
+| `gumfeed=` | 0 | 1 | 2 (check) |
+| --- | --- | --- | --- |
+| program blocks / with their MPGs left out | 229,193 / 0 | 224,993 / **221,117** | 233,175 / 0 |
+| MPGs fed | 970,574 KiB | **15,618 KiB** (937,190 left out) | 987,196 KiB |
+| the chains' other data fed | 144,194 KiB | 141,523 KiB | 146,730 KiB |
+| fed in all, without the models | 1,114,768 KiB | **157,141 KiB (-86 %)** | |
+| models handed on, held by where they are | 860,316 KiB | 838,394 KiB | 879,255 KiB |
+| blocks made both ways / differ | - | - | 229,140 / **0** |
+
+Counting the models' words too (handed on, but not copied for a batch that hits) the fall is 50 %. Window pictures of
+the held frames 7,301, 7,601 and 7,901 are the same files with `gumfeed=0` and 1.
