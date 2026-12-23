@@ -3239,6 +3239,20 @@ int main(int argc, char **argv) {
             extern int kh1_natobj;
             kh1_natobj = atoi(getenv("KH1_HOST_NATOBJ"));
         }
+        { /* #479: natobj's parts in a form the GPU stand-in has no vertex variant for stay on their chains, as on the
+           * Vita (here, not with #439's guards above: KH1_HOST_NATOBJ is read just now) */
+            extern int kh1_vita_gxm_init(void) __attribute__((weak));
+            extern int kh1_vita_gxm_lit_ok __attribute__((weak)), kh1_vita_gxm_skin_ok __attribute__((weak));
+            extern int kh1_vita_gxm_sk5_ok __attribute__((weak));
+            extern int kh1_natobj_variants(int lit, int skin, int sk5, char *b, int n);
+            const char *gx = getenv("KH1_HOST_GXM");
+            char nob[192];
+            if (kh1_vita_gxm_init && &kh1_vita_gxm_lit_ok && &kh1_vita_gxm_skin_ok && &kh1_vita_gxm_sk5_ok && gx &&
+                atoi(gx) >= 2 &&
+                kh1_natobj_variants(kh1_vita_gxm_lit_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_sk5_ok && kh1_vita_gxm_skin_ok,
+                                    nob, sizeof nob))
+                printf("kh1-host: %s\n", nob);
+        }
         if (getenv("KH1_HOST_NATMATS")) kh1_nat_mats_set(atoi(getenv("KH1_HOST_NATMATS"))); /* 2026-11-16: natdraw.h */
         if (getenv("KH1_HOST_HOIST")) kh1_cmd_hoist = atoi(getenv("KH1_HOST_HOIST")); /* 2026-10-31: cmdbuf.c hoist */
         if (getenv("KH1_HOST_SHCOPYMAX")) kh1_cmd_shcopy_max = atoi(getenv("KH1_HOST_SHCOPYMAX")); /* 2026-12-13 */
