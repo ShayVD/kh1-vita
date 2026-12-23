@@ -22,6 +22,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/decisions.md"
       ],
       "agent": "ad1bdea54f33eda0b"
+    },
+    {
+      "issue": 476,
+      "branch": "perf/476-b3870-rebuild-only-what-changed-in-an",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-476",
+      "started_at": "2026-12-23T03:24Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/b3870mesh.c",
+        "host/vita/keys/keys_vu.c",
+        "docs/native-b3870.md",
+        "tests/host/vu0r_native_test.c"
+      ],
+      "agent": "ab332dc5f85899696"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1348,3 +1362,4 @@ continue.
 - 2026-12-23T03:14Z vita 8: #454 gate PASS, merged into batch/112 (448 474 473 470 454)
 - 2026-12-23T03:20Z vita 7: #430 attempt 1 reported; its port_selftest.sh patch applied by the coordinator, Files widened; gate running
 - 2026-12-23T03:24Z vita 7: #430 gate PASS; batch 112 (448 474 473 470 454 430) testing
+- 2026-12-23T03:24Z vita 7+8: batch 112 test started (44ad995d); dispatched #476; 2 workers: #411 #476
