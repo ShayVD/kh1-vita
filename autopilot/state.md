@@ -1394,3 +1394,4 @@ continue.
 - 2026-12-23T08:53Z vita 8: #455 gate PASS, merged into batch/113 (476 455). After batch 113 lands: hw_routes di5storm in config.json, hw keys for 441 454 476; use its pad for the batch's storm check
 - 2026-12-23T08:57Z vita 7: #470 attempt 2 gate PASS, merged into batch/113 (476 455 470)
 - 2026-12-23T08:57Z vita 7+8: batch 113 (476 455 470) testing; nothing free to dispatch before it lands
+- 2026-12-23T09:04Z vita 7+8: owner: Vita is back at 192.168.2.20, "audio fix and everything on vita": yes to install one build with PR 475's audio fix and the batch. fix/469-dialogue-audio merged into batch/113 before its build, run restarted. PR 475 itself stays unmerged (owner's)
