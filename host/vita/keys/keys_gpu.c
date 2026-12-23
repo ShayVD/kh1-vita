@@ -557,13 +557,14 @@ void kh1_keys_gpu_log_window(int part) {
         { /* #481 (vitagl.c blit_map): the copies between targets by where their blocks really lie */
             extern int kh1_vita_blitmap;
             extern volatile u32 kh1_vita_bm_none, kh1_vita_bm_lost, kh1_vita_bm_gs, kh1_vita_bm_gpu, kh1_vita_bm_checked,
-                kh1_vita_bm_bad, kh1_vita_bm_blk, kh1_vita_bm_blkbad;
+                kh1_vita_bm_bad, kh1_vita_bm_blk, kh1_vita_bm_blkbad, kh1_vita_bm_blkold;
             static u32 a0, b0, c0, d0;
             u32 a = kh1_vita_bm_none, b = kh1_vita_bm_lost, c = kh1_vita_bm_gs, d = kh1_vita_bm_gpu;
             vlog("kh1-vita: blitmap=%d: %u copies in no target's blocks (GS memory's alone), %u from a target to none, %u into "
                  "a target from GS memory, %u between targets (blitsel, blitgpu); check mode (blitmap=2) so far: %u compared, "
-                 "%u differed; %u blocks of the copies in GS memory compared, %u differed\n", kh1_vita_blitmap, a - a0, b - b0,
-                 c - c0, d - d0, kh1_vita_bm_checked, kh1_vita_bm_bad, kh1_vita_bm_blk, kh1_vita_bm_blkbad);
+                 "%u differed; %u samples (16 x 16 texels apart) of the copies in GS memory compared, %u differed, %u in pages "
+                 "the frame copy left out\n", kh1_vita_blitmap, a - a0, b - b0, c - c0, d - d0, kh1_vita_bm_checked,
+                 kh1_vita_bm_bad, kh1_vita_bm_blk, kh1_vita_bm_blkbad, kh1_vita_bm_blkold);
             a0 = a;
             b0 = b;
             c0 = c;

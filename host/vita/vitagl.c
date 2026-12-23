@@ -3999,7 +3999,8 @@ static void bg_compare(Target *s, Target *d) {
  * GS memory with the source's (the model made the copy; a block loaded again later in the same frame also differs) */
 int kh1_vita_blitmap = 1;
 volatile u32 kh1_vita_bm_none, kh1_vita_bm_lost, kh1_vita_bm_gs, kh1_vita_bm_gpu, kh1_vita_bm_checked, kh1_vita_bm_bad,
-    kh1_vita_bm_blk, kh1_vita_bm_blkbad;
+    kh1_vita_bm_blk, kh1_vita_bm_blkbad, kh1_vita_bm_blkold;
+extern volatile u32 kh1_gsmem_snap_stale;
 /* the targets (bit i: r->tgt[i]) with pixels in the pages of a w x h rectangle at (x, y) of the buffer bb (BITBLTBUF's
  * half: BP, BW, PSM), one address every 8 x 8 texels (a block's smallest side: every block is met); ~0u for a format the
  * model does not have */
@@ -4058,10 +4059,16 @@ static void bm_check(const KH1CmdRec *r, const KH1CmdXfer *x, u32 src, u32 dst) 
         return;
     for (yy = 0; yy < x->h; yy += 16) /* (every PSMT8 / PSMT4 block; of the smaller blocks a part) */
         for (xx = 0; xx < x->w; xx += 16) {
-            u32 w[64];
+            u32 w[64], left = kh1_gsmem_snap_stale;
+            int differ;
             memcpy(w, kh1_gsmem_snap_block(bm_block(x->bb_lo, x->sx + xx, x->sy + yy)), 256);
+            differ = memcmp(w, kh1_gsmem_snap_block(bm_block(x->bb_hi, x->dx + xx, x->dy + yy)), 256) != 0;
+            if (kh1_gsmem_snap_stale != left) { /* (a page this take left out, #329: older bytes, wanted from now on) */
+                kh1_vita_bm_blkold++;
+                continue;
+            }
             kh1_vita_bm_blk++;
-            kh1_vita_bm_blkbad += memcmp(w, kh1_gsmem_snap_block(bm_block(x->bb_hi, x->dx + xx, x->dy + yy)), 256) != 0;
+            kh1_vita_bm_blkbad += differ;
         }
 }
 /* the transfer x by its real blocks: 1 done (no target's pixels move), 0 #454's path */
