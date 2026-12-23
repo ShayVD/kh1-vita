@@ -11,20 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 430,
-      "branch": "fix/430-pipes-c-snap-frame-drops-kh1cmdrec-xseq",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-430",
-      "started_at": "2026-12-23T01:56Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/pipes.c",
-        "tests/host/gsqueue_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "a051286f20e219de0",
-      "reported": true
-    },
-    {
       "issue": 411,
       "branch": "feat/411-owner-natmapc5back-on-or-off-by-default",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-411",
@@ -813,16 +799,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       474,
       473,
       470,
-      454
+      454,
+      430
     ],
     "merges": [
       "953b5d5a81bf713d5cd3bd4cca11175f36017664",
       "1d3e4eaf13bfac2f1e8d36fce085bfda09af3abc",
       "46a8bd199ec57ed3223b63951ef7464ad27e9d91",
       "d43bc78e659881b48f380afb58e3e15b387566f7",
-      "26a9a3934a880440945b77c869e0b7f77f142854"
+      "26a9a3934a880440945b77c869e0b7f77f142854",
+      "b27f9de61cded5758b6f1c65721c1fbea693cd2f"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -1359,3 +1347,4 @@ continue.
 - 2026-12-23T03:10Z vita 7: #470 gate PASS, merged into batch/112 (448 474 473 470)
 - 2026-12-23T03:14Z vita 8: #454 gate PASS, merged into batch/112 (448 474 473 470 454)
 - 2026-12-23T03:20Z vita 7: #430 attempt 1 reported; its port_selftest.sh patch applied by the coordinator, Files widened; gate running
+- 2026-12-23T03:24Z vita 7: #430 gate PASS; batch 112 (448 474 473 470 454 430) testing
