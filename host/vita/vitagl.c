@@ -3929,9 +3929,35 @@ static int bg_expect(Target *s, Target *d, u32 sx, u32 sy, u32 dx, u32 dy, u32 w
     }
     return 1;
 }
+/* does the CPU see what the GPU drew?  Once: a pattern drawn into a second target, and from there into a third */
+static void bg_control(void) {
+    static Target a, b, c;
+    static int done;
+    u32 x, y, nb = 0, nc = 0;
+    if (done++ || !target_make(&a, KH1_RT_COUNT, 64, 64) || !target_make(&b, KH1_RT_COUNT, 64, 64) ||
+        !target_make(&c, KH1_RT_COUNT, 64, 64))
+        return;
+#define BG_PAT(x, y) (((x) * 0x01030507u) ^ ((y) * 0x05000B01u) ^ 0x40302010u)
+    for (y = 0; y < 64; y++)
+        for (x = 0; x < 64; x++)
+            ((u32 *)a.mem)[y * a.stride + x] = BG_PAT(x, y);
+    blit_draw(&b, &a, 0, 0, 0, 0, 64, 64);
+    blit_draw(&c, &b, 0, 0, 32, 16, 32, 48);
+    finish_at(3);
+    for (y = 0; y < 64; y++)
+        for (x = 0; x < 64; x++) {
+            nb += ((u32 *)b.mem)[y * b.stride + x] != BG_PAT(x, y);
+            nc += ((u32 *)c.mem)[y * c.stride + x] != (x >= 32 && y >= 16 ? BG_PAT(x - 32, y - 16) : 0);
+        }
+#undef BG_PAT
+    kh1_vita_log("kh1-vgl: blitgpu check: control: a pattern drawn by the GPU and read by the CPU: %u of 4096 pixels differ, "
+                 "drawn on from there: %u%s\n", nb, nc, nb ? " (the CPU does not see the GPU's pixels: the check says nothing)"
+                                                          : "");
+}
 static void bg_compare(Target *s, Target *d) {
     Target *t[2];
     u32 q, x, y, bad = 0, fx = 0, fy = 0;
+    bg_control();
     t[0] = d;
     t[1] = s;
     wait_scene(s->used > d->used ? s->used : d->used, 3);
