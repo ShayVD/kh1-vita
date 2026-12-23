@@ -478,7 +478,17 @@ only changes the load screen's tables in memory; it never writes to the card.
 
 They are the old pads without the DOWNs, every other press on its old frame. The old pads stay for the Vita3K baselines.
 
-@@RUNS@@
+Vita3K, `cdasync=0 snd=0`, runs in `runs/issue-487-1/`. Card a is a copy of the autopilot's (newest save 01, Destiny
+Islands), card b the same without 01 (newest save in world 16 room 29):
+
+| run | card | save loaded | room, first position | events | `scene_facts.py` |
+| --- | --- | --- | --- | --- | --- |
+| `dj-a`, `dj-b` | a, b | 06, both | 5 2 at 2,838 / 2,837; 8386 0 -761 | 2,864-3,024 / 2,863-3,023 | the same scene |
+| `items-a`, `items-b` | a, b | 07, both | 3 10 at 2,570 / 2,569; 478 80 133 | 2,583-2,662 / 2,582-2,661 | the same scene |
+| `dj-empty` (`saveslot=2`) | a | none | stays on the title | none | too little (exit 2) |
+
+`dj` arrived a frame earlier on card b, so its fight was not the same to the draw (3,601-3,900: 25,952 draws against
+29,615). The scene is the same; compare counters only between runs on one card.
 
 **Why UP presses did not work (#484).** The list wraps: a fresh UP on the first of its 99 rows goes to row 99
 (`func_001fd858`, winmenu_cursor.nostrict.c). Ten UPs from slot 01 so end near slot 90, and the five DOWNs after them on
