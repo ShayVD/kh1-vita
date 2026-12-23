@@ -65,19 +65,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gpu.c"
       ],
       "agent": "a022e83e3f927fde7"
-    },
-    {
-      "issue": 455,
-      "branch": "perf/455-a-route-into-di-room-5-s-storm-event",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-455",
-      "started_at": "2026-12-23T06:04Z",
-      "last_commit_at": null,
-      "files": [
-        "tests/host/pads/",
-        "docs/destiny-islands-profile.md"
-      ],
-      "agent": "a4ffbb63066a20aae",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -862,10 +849,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/113",
     "base": "98de5896702765a7982bfb0c49a1d44f6b7935ee",
     "issues": [
-      476
+      476,
+      455
     ],
     "merges": [
-      "1ec5913920174f7488e698ddfbf5f863d502efc3"
+      "1ec5913920174f7488e698ddfbf5f863d502efc3",
+      "2c9c9aee0ae1692396ee26d473b662d02a3cadb9"
     ],
     "step": "open"
   },
@@ -1415,3 +1404,4 @@ continue.
 - 2026-12-23T06:04Z vita 7+8: dispatched #479 #481 #455; 5 workers with #448 #470 (attempt 2)
 - 2026-12-23T07:52Z vita 8: #455 attempt 1 reported: di5_storm_vita.txt, no save needed; the old pad failed on the console's save, not on timing. Gate running. After its merge: add hw_routes di5storm to config.json and hw keys to perf_candidates 441 454 476 (plan S1-S5 in the report). Filed 484. kb candidate for the retro: route-fails-on-console-check-the-save-first
 - 2026-12-23T07:54Z vita 7: #470 attempt 2 reported: atfobj=1 adds no pipe.sets / prog.binds (checked by me: tt dj di3scene po7, +0.0%), stays the default (AGENTS.md: improvements on); its gate runs beside #455's
+- 2026-12-23T08:53Z vita 8: #455 gate PASS, merged into batch/113 (476 455). After batch 113 lands: hw_routes di5storm in config.json, hw keys for 441 454 476; use its pad for the batch's storm check
