@@ -1,0 +1,23 @@
+1250 - waittitle
+2000 CIRCLE
+2002 -
+2200 CIRCLE
+2202 -
+2400 CIRCLE
+2402 -
+2600 CIRCLE
+2602 -
+2800 CIRCLE
+2802 -
+3000 CIRCLE
+3002 -
+3200 CIRCLE
+3202 -
+3300 - waitplayer
+3425 - waitplayer
+3450 - waitplayer
+3500 - waitplayer
+3600 - waitplayer
+3700 - waitplayer
+3800 - waitplayer
+3900 - waitword 0x1CE000C 0x61850
