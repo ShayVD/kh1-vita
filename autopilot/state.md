@@ -21,9 +21,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/gsmem.c",
         "host/null/gsmem.h",
         "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md"
+        "docs/gs-worker-ops.md",
+        "tests/host/gsfast_test.c"
       ],
-      "agent": "a31158e9c6e0e65f0"
+      "agent": "a31158e9c6e0e65f0",
+      "reported": true
     },
     {
       "issue": 474,
@@ -550,6 +552,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued",
       "needs": "hardware",
       "note": "Vita3K: another-model rebuilds 4,842 to 1, meshes made -30 %; time not measured"
+    },
+    {
+      "issue": 448,
+      "what": "srcback=1 (effects uploads taken back)",
+      "ab": "room 8 Darkside fight, srcback=0 vs 1",
+      "read": "GS worker ms a window, w_load_gen and w_big_drop shares",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: bound anew 24,935 to 52 and 22,160 to 2,808; time not measured"
     }
   ],
   "owner_decisions": [
@@ -1318,3 +1329,4 @@ continue.
 - 2026-12-22T23:32Z vita 7+8: #441 gate PASS, in batch/111 (4 issues: 421 453 450 441)
 - 2026-12-22T23:33Z vita 7+8: batch 111 testing with 4 issues (421 453 450 441), started before the 5th because nearly every open issue waits on it; commands.host_link_check set (make test-linux-link). #448 and #474 go to batch 112
 - 2026-12-22T23:34Z vita 7+8: batch 111's first build failed on set-up (the new batch worktree lacked build/deps/vitagl.json; also added out/gen, en.iso and decomp's SLPS / IRX, all ignored), no attempt counted; gen and vitagl.json added to worktree_setup. Rerunning; first run kept as batch-111-fail1
+- 2026-12-23T00:12Z vita 7+8: #448 reported (srcback=1: small loads bound anew 24,935 to 52 in the fight; report 448-1.md); its test patch applied with Files widened, gating for batch 112; two follow-ups filed
