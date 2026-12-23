@@ -540,7 +540,7 @@ static void fc_block(u32 blk) {
         vif(0x6C, n, 1); /* positions at 1, 4, 7 .. */
         for (i = 0; i < n; i++) {
             for (k = 0; k < 3; k++) w32(fc_bits(fc_pos(blk, b, i, k)));
-            w32(i < 2 ? 0x8000 : 0);
+            w32(i < 2 ? 0 : i & 1 ? 0xBF800020u : 0x3F800020u); /* (a culled triangle from the third vertex on) */
         }
         vif(0x6E, n, 2 | 1 << 14); /* colours, USN */
         for (i = 0; i < n; i++) w32(0x80402010u + i);
@@ -668,10 +668,11 @@ static void far_clip_test(void) {
     kh1_natvb_done = kh1_natvb_seq;
     fc_gen++;
     a = kh1_natfar_stats;
+    last0 = m23_nseen; /* (block 0's first stub) */
     for (i = 0, bad = 0; i < 16; i++) bad += fc_send(i) != 1;
+    bad += m23_nseen != last0 + 32;
     CHECK(!bad && kh1_natfar_stats.built == a.built + 16 && kh1_natfar_stats.evicted == a.evicted,
           "natfar's table: 16 blocks planned (%u not drawn, built %u)", bad, kh1_natfar_stats.built - a.built);
-    last0 = m23_nseen - 32; /* (block 0's first stub) */
     r = fc_send(16);
     CHECK(r == 0 && kh1_natfar_stats.r_full == a.r_full + 1 && kh1_natfar_stats.evicted == a.evicted,
           "natfar's table: full, no plan idle: refused (%d)", r);
@@ -692,7 +693,7 @@ static void far_clip_test(void) {
           r, kh1_natfar_stats.evicted - a.evicted, kh1_natfar_stats.built - a.built);
     CHECK(kh1_natmap_gpu.stubs == st0 + 2 && kh1_natmap_gpu.gpu_used == g0 + g0 / 16,
           "natfar's table: the replaced plan's part of the reserve is kept (%u bytes and then %u)", g0, kh1_natmap_gpu.gpu_used);
-    for (i = 0, k = 0; i < 2; i++) { /* (a draw may still read them) */
+    for (i = 0, k = m23_nseen < last0 + 2; i < 2 && !k; i++) { /* (a draw may still read them) */
         const KH1GpuVert *v = (const KH1GpuVert *)(unsigned long)m23_seen[last0 + i][1][0];
         u32 j;
         for (j = 0; j < 8; j++) k += v[j].x != fc_pos(0, i, j, 0) || v[j].y != fc_pos(0, i, j, 1) || v[j].z != fc_pos(0, i, j, 2);
