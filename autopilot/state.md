@@ -50,6 +50,33 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gpu.c"
       ],
       "agent": "a022e83e3f927fde7"
+    },
+    {
+      "issue": 480,
+      "branch": "perf/480-lit-object-draws-with-alpha-exactly-0x80",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-480",
+      "started_at": "2026-12-23T11:17Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/port/atfree.c",
+        "host/vita/keys/keys_natobj.c",
+        "tests/host/atfree_test.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a9f27b06a237db368"
+    },
+    {
+      "issue": 484,
+      "branch": "test/484-console-routes-that-load-the-newest-save",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-484",
+      "started_at": "2026-12-23T11:17Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/pads/",
+        "docs/autopilot-routes.md"
+      ],
+      "agent": "a35c417415298753c"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1383,3 +1410,4 @@ continue.
 - 2026-12-23T10:06Z vita 7+8: PR 475 merged into main (4c75adaa) and #469 closed, by the audio session on the owner's word. That session (local_1f17a65d) now syncs develop and main on GitHub for the owner: do NOT push develop until origin/develop has its merge, then fetch and merge refs/remotes/origin/develop first. Batch 113 holds the same audio commits
 - 2026-12-23T10:29Z vita 7+8: owner: "anything else to test on vita and unblock loop? test all now": hardware session on the installed 0.8.310, runtime/hw-0.8.310/run.sh, 18 runs (#454 #441 #476 #470 #473 #421); touch runtime/hw-0.8.310/STOP ends it after the current run
 - 2026-12-23T11:17Z vita 7+8: batch 113 PASS by hand (682def5b: 476 455 470 + PR 475's audio): link check rc=0, 10 routes rc=0; only tt walk gpu.gsreads +6.5 %, shown to be noise (3 runs each in runs/batch-113-noise: develop 861-1022, batch 938-1050 in the window); storm pictures 4 of 4 identical. Merged 2deb46b6 locally, NOT pushed and issues not closed: the audio session's develop sync comes first. Vita: storm GPU-bound (gputime 1985-2023 ms of a ~2 s window, 3D target 72 %, ~300 ms in ~375 scenes of 1-2 draws)
+- 2026-12-23T11:18Z vita 7+8: dispatched #480 #484 from local develop; filed #485 (storm's small GPU scenes); 5 workers with #448 #479 #481
