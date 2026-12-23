@@ -40,7 +40,8 @@
  *                             would give to the program (a vertex behind the eye, w <= 0) goes to C4, and a cell with
  *                             one is not drawn whole by its box.  The registers digest then matches natmapc5=0's, but
  *                             on tt 4,624 of C5's 4,631 batches go back to the GS path, so the default stays 1 (owner
- *                             decision #411)
+ *                             decision #411; Vita3K, 2026-12-23: 2 draws as 0 does, with more one-pixel specks than 1
+ *                             (po7's tree trunks), and costs po7 3.5 pipeline sets and 8.5 VU1 kicks a frame)
  *       natfar=0              2026-11-18 (docs/dma-vif-native.md 4a): renderer A's far meshes walked (as before); 1: the
  *                             P4 far meshes drawn from the room's data; 2, the default: P2's room objects too; 3
  *                             (#290): as 2 with natfarclip 0, a P2 block with a batch the planes cut walked; 4 (#290):
