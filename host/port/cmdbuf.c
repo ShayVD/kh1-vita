@@ -239,12 +239,11 @@ static u32 tp_blk(u32 kind, u32 x, u32 y) {
     if (kind == 1) return (y & 1) | (x & 1) << 1 | (y & 2) << 1 | (x & 2) << 2 | (y & 4) << 2;
     return (y & 1) | (x & 1) << 1 | (y & 4) | (y & 2) << 2 | (x & 2) << 3;
 }
-/* #486: tgt_at_ct32 by the format's own pages.  A page: 64 x 32 (the 32-bit formats, T8H, T4HL and T4HH in their upper
+/* #486: the pages a rectangle of a buffer lies in, by its format, into pg (512 bits).  A page: 64 x 32 (the 32-bit formats, T8H, T4HL and T4HH in their upper
  * bits), 64 x 64 (16-bit), 128 x 64 (T8), 128 x 128 (T4).  A buffer that starts inside a page (BP's low 5 bits) has
  * its page's last blocks in the next one, so there each block of the rectangle is looked at */
-static u8 tgt_at(const KH1CmdRec *r, u32 bp, u32 bw, u32 psm, u32 x, u32 y, u32 w, u32 h) {
-    u32 kind = 0, lw = 6, lh = 5, lbw = 3, lbh = 3, row = bw, pg[16], cx, cy, bx, by, x1, y1, o = bp & 31;
-    if (!kh1_cmd_tgtpsm) return tgt_at_ct32(r, bp, bw, x, y, w, h);
+void kh1_cmd_rect_pages(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, u32 *pg) {
+    u32 kind = 0, lw = 6, lh = 5, lbw = 3, lbh = 3, row = bw, cx, cy, bx, by, x1, y1, o = bp & 31;
     if ((psm & 0xF) == 2 || (psm & 0xF) == 0xA) kind = psm & 8 ? 2 : 1, lh = 6, lbw = 4;
     else if (psm == 0x13) lw = 7, lh = 6, lbw = 4, lbh = 4, row = bw >> 1;
     else if (psm == 0x14) kind = 1, lw = 7, lh = 7, lbw = 5, lbh = 4, row = bw >> 1;
@@ -252,7 +251,7 @@ static u8 tgt_at(const KH1CmdRec *r, u32 bp, u32 bw, u32 psm, u32 x, u32 y, u32 
     if (!h) h = 1;
     x1 = x + w - 1;
     y1 = y + h - 1;
-    memset(pg, 0, sizeof pg);
+    memset(pg, 0, 16 * sizeof pg[0]);
     for (cy = y >> lh; cy <= y1 >> lh; cy++)
         for (cx = x >> lw; cx <= x1 >> lw; cx++) {
             /* (coordinates wrap at 2048, pages at 512) */
@@ -272,6 +271,11 @@ static u8 tgt_at(const KH1CmdRec *r, u32 bp, u32 bw, u32 psm, u32 x, u32 y, u32 
                     if (o + tp_blk(kind, bx, by) < 32) pg[q >> 5] |= 1u << (q & 31);
                     else pg[q1 >> 5] |= 1u << (q1 & 31);
         }
+}
+static u8 tgt_at(const KH1CmdRec *r, u32 bp, u32 bw, u32 psm, u32 x, u32 y, u32 w, u32 h) {
+    u32 pg[16];
+    if (!kh1_cmd_tgtpsm) return tgt_at_ct32(r, bp, bw, x, y, w, h);
+    kh1_cmd_rect_pages(psm, bp, bw, x, y, w, h, pg);
     return tp_first(r, pg);
 }
 /* tgtpsm=2: the answer `got` against the texels' own addresses, and against tgtpsm=0's (kind: 0 an upload, 1 a copy's
