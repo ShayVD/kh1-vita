@@ -11,54 +11,57 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 448,
-      "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
-      "started_at": "2026-12-23T04:42Z",
+      "issue": 485,
+      "branch": "perf/485-storm-event-375-gpu-scenes-of-1-2-draws",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-485",
+      "started_at": "2026-12-23T13:49Z",
       "last_commit_at": null,
       "files": [
+        "host/vita/vitagl.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/destiny-islands-profile.md"
+      ],
+      "agent": "a553f2ebf739d1216"
+    },
+    {
+      "issue": 446,
+      "branch": "perf/446-srctex-answer-419-kept-block-textures-on",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-446",
+      "started_at": "2026-12-23T15:27Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
         "host/null/gsimage.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a2a686d5c0cea8149"
+    },
+    {
+      "issue": 489,
+      "branch": "perf/489-a-rectangle-read-in-an-unknown-format",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-489",
+      "started_at": "2026-12-23T15:27Z",
+      "last_commit_at": null,
+      "files": [
         "host/null/gsmem.c",
         "host/null/gsmem.h",
         "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md",
-        "tests/host/gsfast_test.c"
+        "tests/host/gsfast_test.c",
+        "docs/gs-worker-ops.md"
       ],
-      "agent": "aa4a8cc1c76f6de53",
-      "reported": true
+      "agent": "a450b9b525873b754"
     },
     {
-      "issue": 479,
-      "branch": "fix/479-natobj-fall-back-when-the-lit-skinned-or",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-479",
-      "started_at": "2026-12-23T06:04Z",
+      "issue": 478,
+      "branch": "fix/478-host-the-gs-memory-digest-differs-run-to",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-478",
+      "started_at": "2026-12-23T15:27Z",
       "last_commit_at": null,
       "files": [
-        "host/port/natobj.c",
-        "host/vita/main.c",
-        "host/null/main.c"
+        "host/null/main.c",
+        "host/vita/gxm.c"
       ],
-      "agent": "aa217d847ca1f31a0",
-      "reported": true
-    },
-    {
-      "issue": 471,
-      "branch": "fix/471-atfree-reads-the-gs-worker-s-cache",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-471",
-      "started_at": "2026-12-23T11:58Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/cmdbuf.c",
-        "host/null/pipes.c",
-        "host/port/texcache.c",
-        "tests/host/atfree_test.c",
-        "host/vita/keys/keys_gs.c",
-        "tests/port_selftest.sh",
-        "docs/emulation-map.md",
-        "docs/native-renderer-a.md"
-      ],
-      "agent": "a5f77a4745d5aeee9",
-      "reported": true
+      "agent": "a49b4b934a2453fb2"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -612,6 +615,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "tt and the storm route, atfsafe=1 vs 0, atfobj=0, one VPK; one atfsafe=2 run",
       "read": "recording thread ms a picture; us in the atfsafe= line at scene loads",
       "status": "queued"
+    },
+    {
+      "issue": 481,
+      "what": "blitmap (texture-animation copies touch no target)",
+      "ab": "di5storm, blitmap=0 vs default, one VPK; one blitmap=2 run",
+      "read": "GPU ms and pictures/s in the storm windows",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -844,7 +854,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 116,
+    "lane": 7,
+    "branch": "batch/116",
+    "base": "0efb4ab52d969041728b338add557f7290f12fda",
+    "issues": [
+      487
+    ],
+    "merges": [
+      "1b25c05f5a6517b9bc759a33a93b4a31d3a8b450"
+    ],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -913,10 +935,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-114",
-        "commit": "255891b12f0c994fce6a743fcd3e42b9bf9d78e7"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-115",
+        "commit": "d694656fdf40a33eb46934cd6b301f261878576d"
       },
-      "last_good": "255891b12f0c994fce6a743fcd3e42b9bf9d78e7"
+      "last_good": "d694656fdf40a33eb46934cd6b301f261878576d"
     }
   },
   "lanes": [
@@ -1415,3 +1437,8 @@ continue.
 - 2026-12-23T13:18Z vita 7+8: PR 488 merged by the audio session (main 7a3b484e); develop pushed (384faad2); closed #455 #470 #476
 - 2026-12-23T13:40Z vita 7: #471 attempt 1 gate PASS (616e2d0b), waits for batch 115 with #448
 - 2026-12-23T13:48Z vita 7+8: batch 114 PASS (481 480 484, atfobj=0), merged 255891b1, baseline = batch-114; hw_routes tt / tt2 / di3 replaced by ttnew / tt2new / di3new; #479 attempt 1 reported, gate running; filed #489 #490
+- 2026-12-23T13:49Z vita 7: batch/115 open with 448 471 479 (all gated); develop pushed; closed #480 #481 #484
+- 2026-12-23T13:49Z vita 7: dispatched #485 #487; batch 115 (448 471 479) goes to its test once its make test passes
+- 2026-12-23T15:03Z vita 7: batch 115's run: 10 routes rc 0 but two counters worse: tt event gs.ppp +2.5 % (noise: 8336 or ~8541 on one VPK) and tt2 tex.uploads 12 -> 13 in frames 3900-4800 (repeat runs in runs/batch-115-noise). Not merged. #487 attempt 1 gate PASS, waits for batch 116
+- 2026-12-23T15:26Z vita 7: batch 115 landed by hand as d694656f (448 471 479) after batch-run FAIL on two counters, both judged (runs/batch-115-noise): tt event gs.ppp is run-to-run noise (8336 or ~8541 on one VPK); tt2 tex.uploads 12 -> 13 is real, #448's (3 of 3 runs, gone with srcback=0): one 8 KB upload in 900 frames. Accepted: 8 of 8 captured pictures (3950-4300; 4600 not captured) have the same game pixels with srcback=1 and 0, srcback=2 compared 73413 and smlsrc=2 80548, 0 differ
+- 2026-12-23T15:27Z vita 7: batch 116 open with #487; dispatched #446, #489, #478 (attempt 1); #485 still working. Owed on the console with the next build: ttnew/tt2new/di3new, djslot/itemsslot, #457 skip guard, #448, #471, #481 (needs the owner's yes)

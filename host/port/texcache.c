@@ -72,6 +72,39 @@ static u32 fnv(const u32 *t, u32 n) {
 
 u32 kh1_texcache_hash(const u32 *t, u32 n) { return fnv(t, n); }
 
+/* #471 (cmdbuf.c atfsafe): what atfree.c's summary reads of an entry's texels, as a set of up to 256 values, a bit each
+ * in set[0..7]: an indexed texture's indices, CT32 / Z32's alpha bytes, CT16's STP bit (0 and 1); CT24 / Z24's texels say
+ * nothing (0 alone).  Made where the entry is decoded and sent with its upload; its texels as set (0: no such entry) */
+u32 kh1_texcache_alpha_set(const KH1TexSlot *s, u32 *set) {
+    static u8 seen[256]; /* (the decoding thread's: the GS worker) */
+    const u32 *t = s->tex;
+    u32 psm = s->lo >> 20 & 63, n = s->n, i, e, k, m, sh, all;
+    memset(set, 0, 32);
+    if (!n || !t) return 0;
+    switch (psm) {
+    case 0x13: case 0x1B: sh = 0, m = 255; break;
+    case 0x14: case 0x24: case 0x2C: sh = 0, m = 15; break;
+    case 0x00: case 0x30: sh = 24, m = 255; break;
+    case 0x02: case 0x0A: case 0x32: case 0x3A: sh = 15, m = 1; break;
+    case 0x01: case 0x31: set[0] = 1; return n;
+    default: return 0;
+    }
+    memset(seen, 0, sizeof seen);
+    for (i = 0; i < n; i = e) {
+        e = i + 1024 < n ? i + 1024 : n;
+        if (sh == 24)
+            for (; i < e; i++) seen[t[i] >> 24] = 1;
+        else if (sh)
+            for (; i < e; i++) seen[t[i] >> 15 & 1] = 1;
+        else
+            for (; i < e; i++) seen[t[i] & m] = 1;
+        for (k = 0, all = 1; m < 255 && k <= m; k++) all &= seen[k];
+        if (m < 255 && all) break; /* (every value seen: the rest adds none) */
+    }
+    for (k = 0; k < 256; k++) set[k >> 5] |= (u32)seen[k] << (k & 31);
+    return n;
+}
+
 int kh1_texcache_init(KH1TexCache *c) { return kh1_texcache_init_scratch(c, SCRATCH); }
 
 int kh1_texcache_init_scratch(KH1TexCache *c, u32 texels) {
