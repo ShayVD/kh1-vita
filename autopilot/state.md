@@ -40,18 +40,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "aa217d847ca1f31a0"
     },
     {
-      "issue": 484,
-      "branch": "test/484-console-routes-that-load-the-newest-save",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-484",
-      "started_at": "2026-12-23T11:17Z",
-      "last_commit_at": null,
-      "files": [
-        "tests/host/pads/",
-        "docs/autopilot-routes.md"
-      ],
-      "agent": "a35c417415298753c"
-    },
-    {
       "issue": 471,
       "branch": "fix/471-atfree-reads-the-gs-worker-s-cache",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-471",
@@ -589,9 +577,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "atfobj=1 (lit object draws lose the alpha test only where that adds no program or pipeline change)",
       "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0 and atfobj=3 vs 0, one VPK",
       "read": "3D GPU ms a window; the recording thread ms for atfobj=1",
-      "status": "queued",
+      "status": "no-gain",
       "needs": "hardware",
-      "note": "0.8.310 session 2026-12-23 dj, gputime=1: same stretch (frames 961-3390) GPU busy a picture 10.5 / 15.2-15.5 ms with 0, 1 and 3 alike: no gain. After ~3390 the fight plays differently, not comparable (1: 28.2 / 28.3 pictures/s, 0: 28.3, 3: 27.1). tt still to read"
+      "note": "0.8.310 session 2026-12-23, gputime=1: tt recording thread 19.4-19.8 ms a picture off, 26.4-27.5 with 1, 26.6-27.3 with 3; GPU busy about 1 ms less at best, pictures/s equal; dj no gain. Default 0 from batch 114. The tt runs played world 3 room 0 then 9 (Wonderland newest save, #484), the same in all three"
     },
     {
       "issue": 454,
@@ -849,13 +837,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "aaddc3c9a0974413ca2ae3053f91cd64947c16f6",
     "issues": [
       481,
-      480
+      480,
+      484
     ],
     "merges": [
       "c015b75a3bc8f7ac67d5522ca3d312584785a9a1",
-      "3291162df9d4bd6c2100aa7bddfbc02096260164"
+      "3291162df9d4bd6c2100aa7bddfbc02096260164",
+      "9d5c641de64245aa5c62322838041dd1a24dd5b7"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -1417,3 +1407,7 @@ continue.
 - 2026-12-23T11:46Z vita 7: #442 closed as not planned: barrier + sync 24-25 ms of a ~2 s window on the console, storm GPU-bound
 - 2026-12-23T11:58Z vita 7: #480 counted, not built; gate PASS, in batch 114. Its by-target count: atfobj=1 drops ~nothing in the 3D target (tt 0, dj 52)
 - 2026-12-23T11:59Z vita 7: dispatched #471; 4 workers: #448 #479 #484 #471
+- 2026-12-23T12:03Z vita 7: #470 a loss on the console, atfobj default 0 in batch 114; #484 attempt 1 reported (tt / tt2 / di3 console numbers since 0.8.304 are another scene), gate running
+- 2026-12-23T12:06Z vita 7: #484 gate PASS, to merge into batch 114 once its make test ends. When 114 lands: replace hw_routes tt / tt2 / di3 by ttnew / tt2new / di3new (entries in reports/484-1.md). Owed on the console: those three once, #457's skip guard on ttnew, #481 blitmap
+- 2026-12-23T12:09Z vita 7: #484 in batch 114 with atfobj=0 (14677a0a); 3 workers: #448 #479 #471
+- 2026-12-23T12:10Z vita 7: batch 114 (481 480 484, atfobj=0) test started (9d5c641d)
