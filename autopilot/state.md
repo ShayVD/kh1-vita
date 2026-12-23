@@ -40,21 +40,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "aa217d847ca1f31a0"
     },
     {
-      "issue": 480,
-      "branch": "perf/480-lit-object-draws-with-alpha-exactly-0x80",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-480",
-      "started_at": "2026-12-23T11:17Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/cmdbuf.c",
-        "host/port/atfree.c",
-        "host/vita/keys/keys_natobj.c",
-        "tests/host/atfree_test.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "a9f27b06a237db368"
-    },
-    {
       "issue": 484,
       "branch": "test/484-console-routes-that-load-the-newest-save",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-484",
@@ -65,6 +50,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/autopilot-routes.md"
       ],
       "agent": "a35c417415298753c"
+    },
+    {
+      "issue": 471,
+      "branch": "fix/471-atfree-reads-the-gs-worker-s-cache",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-471",
+      "started_at": "2026-12-23T11:58Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/null/pipes.c",
+        "host/port/texcache.c",
+        "tests/host/atfree_test.c"
+      ],
+      "agent": "a5f77a4745d5aeee9"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -849,10 +848,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/114",
     "base": "aaddc3c9a0974413ca2ae3053f91cd64947c16f6",
     "issues": [
-      481
+      481,
+      480
     ],
     "merges": [
-      "c015b75a3bc8f7ac67d5522ca3d312584785a9a1"
+      "c015b75a3bc8f7ac67d5522ca3d312584785a9a1",
+      "3291162df9d4bd6c2100aa7bddfbc02096260164"
     ],
     "step": "open"
   },
@@ -1414,3 +1415,5 @@ continue.
 - 2026-12-23T11:43Z vita 7: #481 attempt 1 reported (blits are texture animation, blitmap=1), gate running; tgt_at filed as an issue; #470 no gain on dj's comparable stretch; Vita session 10 of 18 runs done
 - 2026-12-23T11:46Z vita 7: #481 gate PASS; batch/114 open (481)
 - 2026-12-23T11:46Z vita 7: #442 closed as not planned: barrier + sync 24-25 ms of a ~2 s window on the console, storm GPU-bound
+- 2026-12-23T11:58Z vita 7: #480 counted, not built; gate PASS, in batch 114. Its by-target count: atfobj=1 drops ~nothing in the 3D target (tt 0, dj 52)
+- 2026-12-23T11:59Z vita 7: dispatched #471; 4 workers: #448 #479 #484 #471
