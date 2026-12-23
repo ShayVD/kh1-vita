@@ -38,7 +38,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "host/null/main.c"
       ],
-      "agent": "aa217d847ca1f31a0"
+      "agent": "aa217d847ca1f31a0",
+      "reported": true
     },
     {
       "issue": 471,
@@ -843,23 +844,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 114,
-    "lane": 7,
-    "branch": "batch/114",
-    "base": "aaddc3c9a0974413ca2ae3053f91cd64947c16f6",
-    "issues": [
-      481,
-      480,
-      484
-    ],
-    "merges": [
-      "c015b75a3bc8f7ac67d5522ca3d312584785a9a1",
-      "3291162df9d4bd6c2100aa7bddfbc02096260164",
-      "9d5c641de64245aa5c62322838041dd1a24dd5b7"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -928,10 +913,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-113",
-        "commit": "2deb46b6933d13b453a8e9e9346af548c8188180"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-114",
+        "commit": "255891b12f0c994fce6a743fcd3e42b9bf9d78e7"
       },
-      "last_good": "2deb46b6933d13b453a8e9e9346af548c8188180"
+      "last_good": "255891b12f0c994fce6a743fcd3e42b9bf9d78e7"
     }
   },
   "lanes": [
@@ -1429,3 +1414,4 @@ continue.
 - 2026-12-23T13:16Z vita 7: #448 attempt 2 gate PASS (cd9d700d), waits for batch 115 (its entry stays in workers until then)
 - 2026-12-23T13:18Z vita 7+8: PR 488 merged by the audio session (main 7a3b484e); develop pushed (384faad2); closed #455 #470 #476
 - 2026-12-23T13:40Z vita 7: #471 attempt 1 gate PASS (616e2d0b), waits for batch 115 with #448
+- 2026-12-23T13:48Z vita 7+8: batch 114 PASS (481 480 484, atfobj=0), merged 255891b1, baseline = batch-114; hw_routes tt / tt2 / di3 replaced by ttnew / tt2new / di3new; #479 attempt 1 reported, gate running; filed #489 #490
