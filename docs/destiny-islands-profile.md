@@ -330,7 +330,11 @@ written first), a target made again at another size (what was held is dropped, a
 given to another buffer (written at the old place first). None of the three happened on the routes run.
 
 **Checks.** `blitsel=2` compares each held block's words at the blit with those it is written with, and looks at every
-use in the table for a held block not written. MUTANTLINE `blitgpu=2` takes the GPU's way for every blit and compares both
+use in the table (but `shot=`) for a held block not written. Room 5 on Vita3K: 144,743 uses looked at, 0 missed; 77,848
+blocks compared, 0 differed. A build that skips the flush at a scene's begin is caught (118 misses). Fixed-frame
+pictures are the same bytes with both switches 0 and at their defaults: room 5 at 9,301, 9,601 and 9,901, and `di3scene`
+(`natvbjoin=0`) at 3,581, 3,600, 5,000 and 6,600. They prove less than they seem to: `di3scene` and Traverse Town make
+no blits at all, and in room 5 the blits' result was never seen to reach the picture. `blitgpu=2` takes the GPU's way for every blit and compares both
 targets, whole, with the CPU's result. **On Vita3K that check says nothing:** the CPU does not see the GPU's pixels there
 (its control pattern reads back 4,096 of 4,096 wrong, with `disable-surface-sync: false`, with the memory mapping off
 and with the OpenGL backend too), so it is owed on the console. In its place a diagnostic build
