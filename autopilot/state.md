@@ -11,54 +11,32 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 448,
-      "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
-      "started_at": "2026-12-23T04:42Z",
+      "issue": 485,
+      "branch": "perf/485-storm-event-375-gpu-scenes-of-1-2-draws",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-485",
+      "started_at": "2026-12-23T13:49Z",
       "last_commit_at": null,
       "files": [
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "host/null/gsmem.h",
-        "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md",
-        "tests/host/gsfast_test.c"
+        "host/vita/vitagl.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/destiny-islands-profile.md"
       ],
-      "agent": "aa4a8cc1c76f6de53",
-      "reported": true
+      "agent": "a553f2ebf739d1216"
     },
     {
-      "issue": 479,
-      "branch": "fix/479-natobj-fall-back-when-the-lit-skinned-or",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-479",
-      "started_at": "2026-12-23T06:04Z",
+      "issue": 487,
+      "branch": "feat/487-test-routes-pick-the-save-slot-by-a-key",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-487",
+      "started_at": "2026-12-23T13:49Z",
       "last_commit_at": null,
       "files": [
-        "host/port/natobj.c",
-        "host/vita/main.c",
-        "host/null/main.c"
+        "host/null/room.c",
+        "host/vita/keys/keys_game.c",
+        "tools/vita/scene_facts.py",
+        "tests/host/pads/",
+        "docs/autopilot-routes.md"
       ],
-      "agent": "aa217d847ca1f31a0",
-      "reported": true
-    },
-    {
-      "issue": 471,
-      "branch": "fix/471-atfree-reads-the-gs-worker-s-cache",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-471",
-      "started_at": "2026-12-23T11:58Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/cmdbuf.c",
-        "host/null/pipes.c",
-        "host/port/texcache.c",
-        "tests/host/atfree_test.c",
-        "host/vita/keys/keys_gs.c",
-        "tests/port_selftest.sh",
-        "docs/emulation-map.md",
-        "docs/native-renderer-a.md"
-      ],
-      "agent": "a5f77a4745d5aeee9",
-      "reported": true
+      "agent": "ad13a3d7ebb41bf55"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -844,7 +822,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 115,
+    "lane": 7,
+    "branch": "batch/115",
+    "base": "5aacfcd8b580a5d450f7877bb96cd881dbf5646d",
+    "issues": [
+      448,
+      471,
+      479
+    ],
+    "merges": [
+      "a7628e5678f206a91ad59409540b8156566d8bef",
+      "91819041d3bea04d92c329489ddfaa52615fbbe9",
+      "6eda8196f41733f96d94d3287de0c0726c988009"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1415,3 +1409,5 @@ continue.
 - 2026-12-23T13:18Z vita 7+8: PR 488 merged by the audio session (main 7a3b484e); develop pushed (384faad2); closed #455 #470 #476
 - 2026-12-23T13:40Z vita 7: #471 attempt 1 gate PASS (616e2d0b), waits for batch 115 with #448
 - 2026-12-23T13:48Z vita 7+8: batch 114 PASS (481 480 484, atfobj=0), merged 255891b1, baseline = batch-114; hw_routes tt / tt2 / di3 replaced by ttnew / tt2new / di3new; #479 attempt 1 reported, gate running; filed #489 #490
+- 2026-12-23T13:49Z vita 7: batch/115 open with 448 471 479 (all gated); develop pushed; closed #480 #481 #484
+- 2026-12-23T13:49Z vita 7: dispatched #485 #487; batch 115 (448 471 479) goes to its test once its make test passes
