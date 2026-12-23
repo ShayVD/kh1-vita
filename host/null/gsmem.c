@@ -1613,17 +1613,14 @@ static void lz_upload(void) {
             }
         }
 }
-static int rawsrc_ok(u32 b);
-static const u8 *sb_at(u32 b, u32 *stride);
-static void snp_decode(u8 *d, u32 psm, const u8 *src, u32 stride);
+static int lzf_src(u32 b);
 #if defined(KH1_HOST) && !defined(__vita__)
 char *getenv(const char *);
 int atoi(const char *);
 #endif
 /* #489: a rectangle of a format not known, while blocks wait: 1 when none need be stored */
 static int lz_unknown(void) {
-    u32 i, b, st;
-    const u8 *at;
+    u32 i, b;
 #if defined(KH1_HOST) && !defined(__vita__)
     static int env;
     const char *e;
@@ -1637,10 +1634,7 @@ static int lz_unknown(void) {
         b = lz_list[i];
         if (lzf_w[b] == blk_wst[b] + 1) continue; /* (kept at an earlier one) */
         if (lz_s[b]) memcpy(lzf_v[b], kb_pool[lz_s[b] - 1], 256);
-        else if (rawsrc_ok(b)) {
-            at = sb_at(b, &st); /* (before st is read) */
-            snp_decode(lzf_v[b], sbd[sb_of[b] - 1u].psm, at, st);
-        } else continue; /* (no longer waiting) */
+        else if (!lzf_src(b)) continue; /* (no longer waiting) */
         lzf_w[b] = blk_wst[b] + 1;
     }
     return 1;
@@ -4380,6 +4374,15 @@ static int rawsrc_ok(u32 b) {
     if (sbd[x].chk || !sbd[x].n) return 0;
     at = sb_at(b, &st);
     return at >= sbd[x].src && at + (blk_h(sbd[x].psm) - 1) * st + st <= sbd[x].src + sbd[x].bytes;
+}
+/* #489 (lzfmt=2): block b's bytes decoded from its source into lzf_v, 0 when it waits in none */
+static int lzf_src(u32 b) {
+    u32 st;
+    const u8 *at;
+    if (!rawsrc_ok(b)) return 0;
+    at = sb_at(b, &st); /* (before st is read) */
+    snp_decode(lzf_v[b], sbd[sb_of[b] - 1u].psm, at, st);
+    return 1;
 }
 /* 2026-12-14 (docs/gs-worker-retire-plan.md "Step 2, piece 3", rawsrc=1): kh1_gsmem_read_rect for the GS worker's
  * texture decodes (pipes.c tex_read, the source views above).  A rectangle read stored every block still waiting in a
