@@ -11,46 +11,32 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 448,
-      "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
-      "started_at": "2026-12-22T13:54Z",
+      "issue": 411,
+      "branch": "feat/411-owner-natmapc5back-on-or-off-by-default",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-411",
+      "started_at": "2026-12-23T01:56Z",
       "last_commit_at": null,
       "files": [
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "host/null/gsmem.h",
-        "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md",
-        "tests/host/gsfast_test.c"
+        "host/vita/keys/keys_natmap.c",
+        "host/port/natmap.c",
+        "docs/decisions.md"
       ],
-      "agent": "a31158e9c6e0e65f0",
+      "agent": "ad1bdea54f33eda0b",
       "reported": true
     },
     {
-      "issue": 474,
-      "branch": "fix/474-host-start-up-turn-off-skinned-and-five",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-474",
-      "started_at": "2026-12-22T21:46Z",
+      "issue": 476,
+      "branch": "perf/476-b3870-rebuild-only-what-changed-in-an",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-476",
+      "started_at": "2026-12-23T03:24Z",
       "last_commit_at": null,
       "files": [
-        "host/null/main.c"
+        "host/port/b3870mesh.c",
+        "host/vita/keys/keys_vu.c",
+        "docs/native-b3870.md",
+        "tests/host/vu0r_native_test.c"
       ],
-      "agent": "a75b7e1d019bd84ac"
-    },
-    {
-      "issue": 454,
-      "branch": "perf/454-blits-flush-only-their-own-targets",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-454",
-      "started_at": "2026-12-22T23:25Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "host/vita/main.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/destiny-islands-profile.md"
-      ],
-      "agent": "a9f5423a185664aa8"
+      "agent": "ab332dc5f85899696"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -561,6 +547,33 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued",
       "needs": "hardware",
       "note": "Vita3K: bound anew 24,935 to 52 and 22,160 to 2,808; time not measured"
+    },
+    {
+      "issue": 473,
+      "what": "gumfeed=1 (Gummi microcode not re-fed when micro memory holds it)",
+      "ab": "Gummi flight, gumfeed=1 vs 0",
+      "read": "game thread ms a window, pictures/s",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: KiB fed without models -86 %; 229,140 blocks checked, 0 differ; time not measured, may be small"
+    },
+    {
+      "issue": 470,
+      "what": "atfobj=1 (no alpha test on lit object draws that cannot fail it)",
+      "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0",
+      "read": "3D GPU ms a window; the worker-a-frame-ahead count in the atfobj= line",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: 70 % of tt and 54 % of dj lit draws; all blended, so only the discard cost can go; default to 0 if within noise"
+    },
+    {
+      "issue": 454,
+      "what": "blitgpu=1 blitsel=1 (slot-capture blits as GPU scenes)",
+      "ab": "DI room 5 storm event (needs #455), blitsel=0 blitgpu=0 vs defaults, and one run with blitgpu=2",
+      "read": "by caller:, blits:, blitgpu= lines (control 0 wrong pixels, 0 differed); GPU thread wait ms a window; CDRAM",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: slot-capture waits 7-84 a run to 0; blitgpu check cannot run on Vita3K; default off if the check differs"
     }
   ],
   "owner_decisions": [
@@ -792,21 +805,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "job": null,
   "batch": {
-    "n": 111,
+    "n": 112,
     "lane": 7,
-    "branch": "batch/111",
-    "base": "6acd14aabb6b8a4eda585d9f473eb16082c228a0",
+    "branch": "batch/112",
+    "base": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08",
     "issues": [
-      421,
-      453,
-      450,
-      441
+      448,
+      474,
+      473,
+      470,
+      454,
+      430
     ],
     "merges": [
-      "d31dca364afcffafdcee02f25d986a28f5e2ac03",
-      "fdfde5d9eeff52b4f0ed76de7f72ea046acd9b50",
-      "d9e0d2fab1a5e2b08e6c97f2059b20b31cc9da55",
-      "5041a052b7e8c933fc5012e179e9f57bcebd92e2"
+      "953b5d5a81bf713d5cd3bd4cca11175f36017664",
+      "1d3e4eaf13bfac2f1e8d36fce085bfda09af3abc",
+      "46a8bd199ec57ed3223b63951ef7464ad27e9d91",
+      "d43bc78e659881b48f380afb58e3e15b387566f7",
+      "26a9a3934a880440945b77c869e0b7f77f142854",
+      "b27f9de61cded5758b6f1c65721c1fbea693cd2f"
     ],
     "step": "testing"
   },
@@ -878,10 +895,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/base-32a75871",
-        "commit": "32a75871ddc6fb12590c0bfd1e0595e12eb265ad"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-111",
+        "commit": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08"
       },
-      "last_good": "a76459bc06d50dcf41e0737c1cd988c13865d7cb"
+      "last_good": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08"
     }
   },
   "lanes": [
@@ -1330,3 +1347,21 @@ continue.
 - 2026-12-22T23:33Z vita 7+8: batch 111 testing with 4 issues (421 453 450 441), started before the 5th because nearly every open issue waits on it; commands.host_link_check set (make test-linux-link). #448 and #474 go to batch 112
 - 2026-12-22T23:34Z vita 7+8: batch 111's first build failed on set-up (the new batch worktree lacked build/deps/vitagl.json; also added out/gen, en.iso and decomp's SLPS / IRX, all ignored), no attempt counted; gen and vitagl.json added to worktree_setup. Rerunning; first run kept as batch-111-fail1
 - 2026-12-23T00:12Z vita 7+8: #448 reported (srcback=1: small loads bound anew 24,935 to 52 in the fight; report 448-1.md); its test patch applied with Files widened, gating for batch 112; two follow-ups filed
+- 2026-12-23T00:15Z vita 7+8: #448 gate PASS, waits for batch 112 (batch 111 is testing)
+- 2026-12-23T00:20Z vita 7+8: #474 reported done (host guards for the skinned and five-bone variants; report 474-1.md), gating for batch 112; filed the natobj guard issue (Vita default path, p2)
+- 2026-12-23T00:22Z vita 7+8: #474 gate PASS, waits for batch 112 with #448
+- 2026-12-23T00:52Z vita 7+8: batch 111 PASS (ae06e436): link check rc=0, 10 routes rc=0, 9 perf scenes same but gummi dma.v1.walked 132.993 -> 0; merged 67aaeb84, closed #421 #441 #450 (#453 stays open), baseline = batch-111, develop pushed
+- 2026-12-23T00:52Z vita 7+8: batch/112 open (448 474)
+- 2026-12-23T00:54Z vita 7+8: dispatched #470 #473 (with #454: 3 workers)
+- 2026-12-23T01:56Z vita 7+8: dispatched #430 and #411 attempt 3 (natmapc5 2 vs 1 vs 0 pictures); 5 workers: #411 #430 #454 #470 #473
+- 2026-12-23T02:35Z vita 7: #473 attempt 1 reported (gumfeed=1), gate running
+- 2026-12-23T02:38Z vita 7: #473 gate PASS, merged into batch/112 (448 474 473)
+- 2026-12-23T02:39Z vita 7: Vita3K runs starved behind #411's loop; workers told to queue with runlock v3k. #476 held until that queue clears
+- 2026-12-23T03:05Z vita 7: #470 attempt 1 reported (atfobj=1), gate running; filed 480 (blend off at alpha 0x80); #471 confirmed by reading, now depends on #470
+- 2026-12-23T03:08Z vita 8: #454 attempt 1 reported (blitsel=1 blitgpu=1, both default on per AGENTS.md), gate running; filed 481 (PSMT4 blits) 482 (pendlazy=2 on tt)
+- 2026-12-23T03:10Z vita 7: #470 gate PASS, merged into batch/112 (448 474 473 470)
+- 2026-12-23T03:14Z vita 8: #454 gate PASS, merged into batch/112 (448 474 473 470 454)
+- 2026-12-23T03:20Z vita 7: #430 attempt 1 reported; its port_selftest.sh patch applied by the coordinator, Files widened; gate running
+- 2026-12-23T03:24Z vita 7: #430 gate PASS; batch 112 (448 474 473 470 454 430) testing
+- 2026-12-23T03:24Z vita 7+8: batch 112 test started (44ad995d); dispatched #476; 2 workers: #411 #476
+- 2026-12-23T04:34Z vita 7: #411 attempt 3: natmapc5=2 not better (specks, +8.5 to +15 XGKICKs, +12-22 % pipe.sets), default stays 1 by the owner's rule; comments-only branch gating; filed 483. Batch 112: build, link and routes rc=0, storm pictures identical, FAIL on pipe.sets/prog.binds and gpu.gsreads; finding the cause

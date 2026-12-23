@@ -738,3 +738,70 @@ the new default and once with `gumfast=56` (`runtime/autopilot/runs/issue-431-1/
 `9000 frames: stop` (exit 0). The default run prints no `gumgo` line, because nothing is owed; the `gumfast=56` run
 prints 29. All three window grabs (the Warp Hole with the ship, the HUD and the radar) are byte-identical between the
 two runs. Vita3K's times are no evidence.
+
+## #421: the overlays' chains taken at their send (`gumsend=3`)
+
+**Whose sends they are.** #320's census named `func_0015f388` and `func_00106b98` as the senders of the last walked
+VIF1 chains. Neither sends them. The overlays start VIF1 by writing the channel's registers (`PlatDmaPutVif1Chcr`), and
+that call does not set `kh1_dma_sender`, so the log named whoever had called `PlatDmaSend` last. The return address of
+`PlatDmaPutVif1Chcr` (a diagnostic build) is **wm.x `func_00f67170`**, the draw list's node send; the immediate list's
+twin is `func_00f671d8`, and gb.x has its own copies. The same applies to the `walk senders` rows of those two
+functions in every earlier flight log. The fix is one line in `host/null/plat_null.c`, outside this issue's files
+(`runtime/autopilot/runs/issue-421-1/plat_null-sender.patch`).
+
+**The chains.** All have one shape (`func_00f667b8` builds the head, `func_00f66640` each object):
+
+| part | tags | VIF words |
+| --- | --- | --- |
+| head | REF 4 qw, REF 6 or 8 qw | FLUSHA, STCYCL 4,4, UNPACK of 3 qwords to 0x3FA (the view); one DIRECT of 4 or 7 qwords of GS registers |
+| an object | CALL -> RET 143 / 374 / 380 qw | the program: BASE, OFFSET, an UNPACK, its MPGs |
+| | CALL -> RET 12, 8 and 16 qw | the colours and matrices: STCYCL and one UNPACK each, in the tag's upper words |
+| | CALL (MSCAL 0 in its upper word) -> CNT ... RET | the model's prebuilt chain (gumcall's) |
+| end | END | |
+
+Two thirds of the sends are heads with no object. The largest chain at frame 7,203 has 157 objects (1,733 tags).
+
+**What changed.** `host/null/dmawalk.c` `gw_send`, before any other shape test. It knows the head by its words, then reads
+one step at a time (the head, or a CALL and its target, `gw_unit`) into the few calls into VIF1 it makes, and makes them.
+There is no tag list and no pass through the walk's word reader. A model whose tag words are its record's is replayed
+from it (`gc_play`); any other goes through `gc_call` as from the walk. The NOPs and FLUSHes are not handed on: VIF1's
+model does nothing with them. The program's MPGs, the matrices and every other unpack still are, so this removes the
+walk's own cost, not the feeds'. A chain taken is not counted in `kh1_dma_ch_sends[1]` (as `gspktrec`'s are not for
+channel 2), so `dma.v1.walked` falls and `dma.v1.native` does not rise. The time still goes to the walk's "other VIF1"
+row, but its KiB and DIRECT KiB columns no longer count these chains.
+
+**Switch**: `gumsend=` (`host/vita/keys/keys_dma.c`, host `KH1_HOST_GUMSEND`). The two senders the issue named are one, so
+the bits go by shape: 1 the heads alone, 2 the chains with objects, **3 the default**, 0 the walk. `gumcall=0` turns it
+off too. +4 is the check mode: one such chain in two is walked code by code with gumcall off, and each call the walk makes
+into VIF1 (codes with their PATH1 marks, data runs by address and length, NOPs and FLUSHes aside) is compared on the way
+with the one the taking would make. The other half is taken, which keeps the models' records made. +8 with 4 is its mutant.
+
+**Host** (ARM build, qemu-arm, `gummi_vita.txt` to frame 9,000, a GS digest every frame, one binary;
+`runtime/autopilot/runs/issue-421-1/`):
+
+| `gumsend=` | 0 | 3 | 7 (check) | 15 (mutant) |
+| --- | --- | --- | --- | --- |
+| VIF1 sends counted | 401,367 | 222,897 | 312,507 | 312,507 |
+| heads alone / chains with objects taken | 0 | 114,732 / 63,738 | 57,210 / 31,650 | 57,210 / 31,650 |
+| models from their record / through gumcall | - | 234,953 / 109 | 114,522 / 109 | 114,522 / 109 |
+| chains compared (calls into VIF1) / differ | - | - | 89,577 (10,556,876) / **0** | 89,610 / **89,610** |
+| GS digests and hand-over digests unlike `gumsend=0`'s | - | **0 of 9,000** | 0 of 9,000 | 0 of 9,000 |
+
+33 chains could not be compared: a model with no record yet. The host's count includes the sends other native paths take.
+
+**1,228 chains are left to the walk, which drops them.** Two a frame on the world map (frames 6,391-7,010) have a second
+REF whose data range the host does not own, so the walk calls them bad and hands nothing on, with `gumsend` on or off.
+This is on the host only: Vita3K left none to the walk.
+
+**Vita3K** (`gummi_vita.txt`, the relinked package, frames to 9,000). `dma.v1.walked` a 300-frame window:
+
+| window from | 6,301 | 6,601 | 6,901 | 7,201 | 7,501 | 7,801 | 8,101 | 8,401 | 8,701 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `gumsend=0` | 421 | 600 | 1,417 | 27,312 | 45,468 | 46,914 | 23,316 | 3,543 | 30,708 |
+| `gumsend=3` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Window pictures of the held frames 7,301, 7,601 and 7,901 (all in the flight) are the same files with `gumsend=0` and 3.
+`gumsend=7`: 84,843 chains compared (10,004,319 calls into VIF1), **0 differ**, 32 not comparable.
+
+**Not measured**: the time saved. Neither qemu nor Vita3K is evidence for it; it needs a console pair, `gumsend=3`
+against `gumsend=0`, on the flight.
