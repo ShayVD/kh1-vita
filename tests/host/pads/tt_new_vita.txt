@@ -1,0 +1,42 @@
+# tt_new_vita.txt (2026-12-23, #484; docs/autopilot-routes.md "Check the scene before the numbers"): tt_vita.txt's
+# Traverse Town route without a save, for the console, whose newest save changes as the owner plays: a New Game
+# (di5_storm_vita.txt's start), then goto=3,0,0 leaves the Dive for the First District (~3,373 in Vita3K).
+#   3300-3800  waitplayer: whichever line the clock stands on holds it until the First District has loaded
+#   3900       waitword: the event buffer (0x1CE0000) holds tw01_t011.evm (its word at +0xC)
+#   6300 ...   tt_vita.txt from its START at 5,700, 600 later: START skips the event (skipscenes=1), the field
+#              menu opened and closed, the walk
+# Its event is tt_vita.txt's with the autopilot's card (tw01_t011 / t012); the walk after it is not the same
+# work (no party), so its numbers are its own.
+# A log that stops at "pad waits for the word" with no tw01_t011.evm before it did not reach the scene.
+# Vita3K / Vita: pad=tt_new_vita.txt goto=3,0,0 skipscenes=1 frames=7900 (one key a line)
+1250 - waittitle
+2000 CIRCLE
+2002 -
+2200 CIRCLE
+2202 -
+2400 CIRCLE
+2402 -
+2600 CIRCLE
+2602 -
+2800 CIRCLE
+2802 -
+3000 CIRCLE
+3002 -
+3200 CIRCLE
+3202 -
+3300 - waitplayer
+3425 - waitplayer
+3450 - waitplayer
+3500 - waitplayer
+3600 - waitplayer
+3700 - waitplayer
+3800 - waitplayer
+3900 - waitword 0x1CE000C 0xC7D0
+6300 START
+6304 -
+6500 DOWN
+6504 -
+6700 CROSS
+6704 -
+6900 - 128 128 128 255
+7400 -
