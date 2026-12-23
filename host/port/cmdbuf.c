@@ -3213,10 +3213,46 @@ static void atf_note(KH1Cmd *c, int joined, u32 lo, u32 hi) {
         if (hi > c->athi) c->athi = (u8)hi;
     }
 }
+/* (#480 count: a run's cover on a 64 x 36 grid of the target, its samples and those covered more than once) */
+static u64 opm[36];
+extern double kh1_cmd_opq_rta[4];
+extern u32 kh1_cmd_opq_rt[4];
+static u32 opm_dup;
+static struct { u32 moff; u32 dup; u64 m[36]; } opms[KH1_CMD_MAX];
+static u32 opms_n, opms_f;
+static void opm_tri(const f32 *a, const f32 *b, const f32 *c) {
+    f32 x[3] = { (a[0] / a[3] + 1) * 32, (b[0] / b[3] + 1) * 32, (c[0] / c[3] + 1) * 32 };
+    f32 y[3] = { (a[1] / a[3] + 1) * 18, (b[1] / b[3] + 1) * 18, (c[1] / c[3] + 1) * 18 };
+    int i, j, e, y0 = 36, y1 = -1, x0 = 64, x1 = -1;
+    for (e = 0; e < 3; e++) {
+        if (!(x[e] > -1 && x[e] < 65 && y[e] > -1 && y[e] < 37)) return;
+        if ((int)y[e] < y0) y0 = (int)y[e];
+        if ((int)y[e] > y1) y1 = (int)y[e];
+        if ((int)x[e] < x0) x0 = (int)x[e];
+        if ((int)x[e] > x1) x1 = (int)x[e];
+    }
+    if (y0 < 0) y0 = 0;
+    if (x0 < 0) x0 = 0;
+    for (j = y0; j <= y1 && j < 36; j++)
+        for (i = x0; i <= x1 && i < 64; i++) {
+            int pos = 0, neg = 0;
+            for (e = 0; e < 3; e++) {
+                int f = (e + 1) % 3;
+                f32 d = (x[f] - x[e]) * (j + 0.5f - y[e]) - (y[f] - y[e]) * (i + 0.5f - x[e]);
+                /* (an edge's own samples to one side only) */
+                if (d > 0 || (d == 0 && (y[f] > y[e] || (y[f] == y[e] && x[f] > x[e])))) pos++; else neg++;
+            }
+            if (pos && neg) continue;
+            if (opm[j] >> i & 1) opm_dup++;
+            opm[j] |= 1ull << i;
+        }
+}
 static double atfstat_area(const void *xv, const u16 *xi, const u32 *xj, u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull,
                         u32 skin) {
     double sum = 0;
     u32 t, k, b, stride = sk_stride(skin);
+    memset(opm, 0, sizeof opm);
+    opm_dup = 0;
     for (t = 0; t + 2 < n; t += 3) {
         f32 q[2][12][4], ar = 0;
         u32 m = 3, w = 0, pl, bad = 0;
@@ -3267,7 +3303,10 @@ static double atfstat_area(const void *xv, const u16 *xi, const u32 *xj, u32 n, 
         if (!(ar > -2.0f && ar < 2.0f)) continue;
         cull &= ~KH1_NAT_LIN;
         /* the cull modes name the winding on the screen (y down), clip space is y up: CCW culled there is ar < 0 here */
-        if (cull == KH1_NAT_CULL_NONE || (cull == KH1_NAT_CULL_CCW) == (ar < 0)) sum += ar < 0 ? -ar : ar;
+        if (cull == KH1_NAT_CULL_NONE || (cull == KH1_NAT_CULL_CCW) == (ar < 0)) {
+            sum += ar < 0 ? -ar : ar;
+            for (k = 1; k + 1 < m; k++) opm_tri(q[w][0], q[w][k], q[w][k + 1]);
+        }
     }
     return sum;
 }
@@ -3281,6 +3320,17 @@ static void atfstat_lit(const KH1Cmd *c, int joined) {
     if (atfs_f != atf_frames) atfs_f = atf_frames, atfs_n = 0;
     if (joined && atfs_n && atfs[atfs_n - 1].moff == c->moff) atfs[atfs_n - 1].a += atfs_a;
     else if (atfs_n < KH1_CMD_MAX) atfs[atfs_n].moff = c->moff, atfs[atfs_n++].a = atfs_a;
+}
+static void opm_note(const KH1Cmd *c, int joined) {
+    u32 i;
+    if (opms_f != atf_frames) opms_f = atf_frames, opms_n = 0;
+    if (!(joined && opms_n && opms[opms_n - 1].moff == c->moff)) {
+        if (opms_n >= KH1_CMD_MAX) return;
+        memset(&opms[opms_n], 0, sizeof opms[0]);
+        opms[opms_n++].moff = c->moff;
+    }
+    for (i = 0; i < 36; i++) opms[opms_n - 1].m[i] |= opm[i];
+    opms[opms_n - 1].dup += opm_dup;
 }
 static void atfstat_pick(const KH1Cmd *c, int taken) {
     u32 i;
@@ -3550,7 +3600,14 @@ static void atf_obj_frame(KH1CmdRec *r) {
     for (i = 0; i < n; i++) {
         KH1Cmd *c = &r->cmd[atfo[i].ci];
         KH1CmdState *s;
-        if (atfo[i].el && kh1_cmd_atfstat) atfstat_pick(c, atfo[i].from[0]);
+        if (atfo[i].el && kh1_cmd_atfstat) {
+            u32 t = r->pass[c->pass].rt == KH1_RT_MAIN ? 0 : 2;
+            double a0 = kh1_cmd_atfstat_o[0];
+            atfstat_pick(c, atfo[i].from[0]);
+            a0 = kh1_cmd_atfstat_o[0] - a0;
+            kh1_cmd_opq_rt[t]++, kh1_cmd_opq_rta[t] += a0;
+            if (atfo[i].from[0]) kh1_cmd_opq_rt[t + 1]++, kh1_cmd_opq_rta[t + 1] += a0;
+        }
         if (!atfo[i].from[0]) continue;
         if (kh1_cmd_atfree != 2 && kh1_cmd_atfobj != 2) {
             s = st_of(c);
@@ -3601,6 +3658,12 @@ static u32 opq_change(const KH1CmdRec *r, const KH1Cmd *a, int sa, const KH1Cmd 
            (memcmp(&x, &y, sizeof x) ||
             (r->pass[a->pass].depth != KH1_DS_NONE) != (r->pass[b->pass].depth != KH1_DS_NONE));
 }
+/* _hid: samples (of 64 x 36) of earlier opaque draws, not yet cut by a translucent or discarding one at that place, that
+ * the draws made opaque cover (depth not looked at: as if always in front; a draw with no cover known that is opaque
+ * counts as everywhere, a translucent one as nowhere, each pass starts all opaque: an upper bound), _dup: their own
+ * samples covered more than once; _rt: atf_obj_frame's kind of choice by target (3D, others), of what cannot fail */
+double kh1_cmd_opq_hid[OPQ_LAM], kh1_cmd_opq_dup[OPQ_LAM], kh1_cmd_opq_rta[4];
+u32 kh1_cmd_opq_rt[4];
 static void opq_count(KH1CmdRec *r) {
     u32 i, j, n = 0, any = 0, l, base = 0;
     const KH1Cmd *pc = 0;
@@ -3647,6 +3710,7 @@ static void opq_count(KH1CmdRec *r) {
     kh1_cmd_opq_base += base;
     for (l = 0; l < OPQ_LAM; l++) {
         double cost[3] = { 0, 1e30, 1e30 };
+        u64 top[36];
         u32 clean = 0, ch = 0;
         int w, f, ps = 0;
         for (i = 0, pc = 0; i < n; i++) {
@@ -3669,7 +3733,20 @@ static void opq_count(KH1CmdRec *r) {
             const KH1PipeKey *k = &c->d->pipe[c->d->n - 1];
             w = opq[i].from[0];
             ch += opq_change(r, pc, ps, c, w);
-            if (!pc || pc->pass != c->pass) clean = 0;
+            if (!pc || pc->pass != c->pass) clean = 0, memset(top, 255, sizeof top);
+            if (r->pass[c->pass].rt == KH1_RT_MAIN) {
+                int op = w == 2 || (!k->blend && !k->shader.fetch && !k->shader.discard && k->zwrite), hit = 0;
+                u32 y;
+                for (j = 0; c->nmat && opms_f == atf_frames && j < opms_n; j++)
+                    if (opms[j].moff == c->moff) { hit = 1; break; }
+                for (y = 0; y < 36; y++) {
+                    u64 m = hit ? opms[j].m[y] : op ? ~0ull : 0;
+                    if (w == 2 && hit) kh1_cmd_opq_hid[l] += __builtin_popcountll(m & top[y]);
+                    if (op) top[y] |= m;
+                    else top[y] &= ~m;
+                }
+                if (w == 2 && hit) kh1_cmd_opq_dup[l] += opms[j].dup;
+            }
             if (w == 2) {
                 kh1_cmd_opq_pc[l]++;
                 kh1_cmd_opq_pa[l] += opq[i].a;
@@ -3730,6 +3807,7 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
                    : kh1_cmd_natjoin && nat_join(r, d, p, v, n, mats, nmat, cull, skin)) {
         if (skin == 3) atf_note(&r->cmd[r->cur], 1, flo, fhi); /* (#470) */
         if (skin == 3 && kh1_cmd_atfstat) atfstat_lit(&r->cmd[r->cur], 1);
+        if (kh1_cmd_atfstat && skin <= 5) opm_note(&r->cmd[r->cur], 1);
         CMD_MARK(4);
         return 1;
     }
@@ -3765,6 +3843,7 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
         c->lost = 1;
     }
     if (skin == 3 && kh1_cmd_atfstat) atfstat_lit(c, 0);
+    if (kh1_cmd_atfstat && skin <= 5) opm_note(c, 0);
     kh1_batch_break(&r->b); /* nor anything after */
     CMD_MARK(6);
     return !c->lost;

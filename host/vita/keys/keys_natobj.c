@@ -175,15 +175,20 @@ void kh1_keys_natobj_log_window(int part) {
                      (u32)kh1_cmd_atfstat_o[0], (u32)kh1_cmd_atfstat_o[1]);
             if (kh1_cmd_atfstat && kh1_cmd_atfobj == 2) { /* #480's count (the run's totals; screens x 100) */
                 extern u32 kh1_cmd_opq_n[8], kh1_cmd_opq_base, kh1_cmd_opq_pn[6], kh1_cmd_opq_pc[6], kh1_cmd_opq_bn[8], kh1_cmd_opq_bk[8];
-                extern double kh1_cmd_opq_a[8], kh1_cmd_opq_pa[6], kh1_cmd_opq_pu[6], kh1_cmd_opq_ba[8];
+                extern double kh1_cmd_opq_a[8], kh1_cmd_opq_pa[6], kh1_cmd_opq_pu[6], kh1_cmd_opq_ba[8], kh1_cmd_opq_hid[6], kh1_cmd_opq_dup[6], kh1_cmd_opq_rta[4];
+                extern u32 kh1_cmd_opq_rt[4];
                 const u32 *q = kh1_cmd_opq_n;
                 const double *w = kh1_cmd_opq_a;
                 vlog("kh1-vita: opq (so far): frames %u with lit %u; lit %u nofail %u eq80 %u ge80 %u blend %u depth %u; screens/100: "
                      "%u %u %u %u %u %u; changes as is %u\n", q[7], q[0], q[1], q[2], q[3], q[4], q[5], q[6], (u32)(w[1] * 100),
                      (u32)(w[2] * 100), (u32)(w[3] * 100), (u32)(w[4] * 100), (u32)(w[5] * 100), (u32)(w[6] * 100), kh1_cmd_opq_base);
                 for (k = 0; k < 6; k++)
-                    vlog("kh1-vita: opq price %u: changes %u opaque %u screens/100 %u uncut %u\n", k, kh1_cmd_opq_pn[k],
-                         kh1_cmd_opq_pc[k], (u32)(kh1_cmd_opq_pa[k] * 100), (u32)(kh1_cmd_opq_pu[k] * 100));
+                    vlog("kh1-vita: opq price %u: changes %u opaque %u screens/100 %u uncut %u hides at most %u itself %u\n", k, kh1_cmd_opq_pn[k],
+                         kh1_cmd_opq_pc[k], (u32)(kh1_cmd_opq_pa[k] * 100), (u32)(kh1_cmd_opq_pu[k] * 100),
+                         (u32)(kh1_cmd_opq_hid[k] / 23.04), (u32)(kh1_cmd_opq_dup[k] / 23.04));
+                vlog("kh1-vita: opq atfobj by target: 3D cannot fail %u (screens/100 %u) dropped %u (%u); others %u (%u) dropped %u (%u)\n",
+                     kh1_cmd_opq_rt[0], (u32)(kh1_cmd_opq_rta[0] * 100), kh1_cmd_opq_rt[1], (u32)(kh1_cmd_opq_rta[1] * 100),
+                     kh1_cmd_opq_rt[2], (u32)(kh1_cmd_opq_rta[2] * 100), kh1_cmd_opq_rt[3], (u32)(kh1_cmd_opq_rta[3] * 100));
                 for (k = 0; k < 8 && kh1_cmd_opq_bn[k]; k++)
                     vlog("kh1-vita: opq blend %08x: %u screens/100 %u\n", kh1_cmd_opq_bk[k], kh1_cmd_opq_bn[k], (u32)(kh1_cmd_opq_ba[k] * 100));
             }
