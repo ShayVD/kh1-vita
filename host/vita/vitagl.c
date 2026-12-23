@@ -2281,10 +2281,19 @@ static void bl_words(u32 b, u32 *w) {
     else
         gs_read_block(b, w);
 }
+/* the check's memory (4.6 MiB), taken at the first frame: in a loaded room there was once none left, and the check
+ * then ran on nothing without a word */
+static void bl_start(void) {
+    static int done;
+    if (kh1_vita_blitsel < 2 || done++)
+        return;
+    bl_rec = calloc(0x4000, sizeof *bl_rec);
+    kh1_vita_log(bl_rec ? "kh1-vgl: blitsel check: on\n" : "kh1-vgl: blitsel check: no memory, nothing is checked\n");
+}
 /* after a blit's flush: the blocks left pending, with the words the flush of them all would have written now */
 static void bl_note(void) {
     u32 i, c, w[64];
-    if (!bl_rec && !(bl_rec = calloc(0x4000, sizeof *bl_rec)))
+    if (!bl_rec)
         return;
     for (i = 0; i < pend_n; i++) {
         u32 b = pend_list[i];
@@ -5564,6 +5573,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     }
     shot();
     state_reset();
+    bl_start();
     st(ST_FINISH);
     /* (the numbers are kept with frame_last, at the frame's end: a frame skipped after this point names no scenes) */
     if (prev_idle ? frame_seq[0] : frame_seq[1])
