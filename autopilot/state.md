@@ -48,6 +48,32 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c"
       ],
       "agent": "a0e12bafb22fbf0fe"
+    },
+    {
+      "issue": 486,
+      "branch": "feat/486-the-recorder-names-a-transfer-s-targets",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-486",
+      "started_at": "2026-12-23T18:05Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/destiny-islands-profile.md"
+      ],
+      "agent": "a334e205e05a25d79"
+    },
+    {
+      "issue": 472,
+      "branch": "fix/472-dma-census-name-the-sender-of-chains",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-472",
+      "started_at": "2026-12-23T18:05Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/plat_null.c",
+        "docs/gummi-flight-profile.md",
+        "docs/emulation-map.md"
+      ],
+      "agent": "aaccb0950f85d0ab6"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -847,7 +873,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 117,
+    "lane": 7,
+    "branch": "batch/117",
+    "base": "d7272093076cd0affb90ef0e35115613c5aee806",
+    "issues": [],
+    "merges": [],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -1426,3 +1460,4 @@ continue.
 - 2026-12-23T16:21Z vita 7: #485 investigated, doc only, gate PASS, merged into batch/116; its one safe saving (~0.3 ms a picture, estimate) is #491; its Files list cut to the doc. Dispatched #482 (attempt 1)
 - 2026-12-23T16:39Z vita 7: #446 measured, doc only, gate PASS, merged into batch/116; srctex=1 looks dearer than srctex=0 in Vita3K: #492 filed, console pair queued. Batch 116 (487 485 446) testing
 - 2026-12-23T18:04Z vita 7: batch 116 PASS, landed as feb9a738 (487 485 446)
+- 2026-12-23T18:05Z vita 7: hw_routes dj/items replaced by djslot/itemsslot (#487; not yet run on the console); dispatched #486 and #472 (attempt 1); batch 117 open

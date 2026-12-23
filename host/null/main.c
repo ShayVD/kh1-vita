@@ -101,6 +101,9 @@
  *   KH1_HOST_SUBHASH=1  (2026-11-09, with KH1_HOST_GPUQ) each frame handed to the hook counted and hashed (a
  *                       "subhash:" line at exit); #357: it runs before the hook it found (the GXM stand-in's
  *                       picture hashes), not instead of it
+ *   KH1_HOST_GXMWAIT=0  (#478) with KH1_HOST_GXM's comparison (no KH1_HOST_GXM_HASH) the frame op does not wait for
+ *                       the frame's hook, as before #478: the comparison and the digest read the GS model at once
+ *                       and the digests at picture frames are not repeatable (1, the default: it waits)
  *   KH1_HOST_OPSPLIT=FROM:TO  (#357) at exit, the GS worker's and the recording's time and count by op over
  *                       frames FROM to TO ("opsplit" lines, the ops named as tools/vita/gsops.py names the Vita's)
  *   KH1_HOST_GSQ_CHECK=N  (session 141) the Vita's frame order: the recorder takes each kick and a
@@ -1744,6 +1747,21 @@ static u32 gsq_frame_rec_us;
  * frames (frame % gsq_check == 0) make it, as they alone print ncmd/npass, so the other frame ops wait as the Vita's
  * w_gpu_frame does (kh1_pipes_frame's own nat_flush and, off the rq_frame path, its frame_op's recq sync) */
 static int gsq_rec_every;
+/* #478: the GXM stand-in's comparison (KH1_HOST_GXM without KH1_HOST_GXM_HASH, tests/host/gxm_mock.c compare) reads the
+ * live GS model from the hook, on the GPU frame's thread.  kh1_gsmem_read_rect is the GS side's: one pair of address
+ * tables, and it stores waiting blocks.  Beside the digest's own read here the tables changed under it, and `memory`
+ * hashed words read at the comparison's addresses.  So in that mode the frame op waits until its frame's hook has
+ * ended (before the digest and before the next frame's sends): the comparison sees its own frame's model, and nothing
+ * reads the model beside this thread.  The picture hashes read no model, and keep running alongside.
+ * KH1_HOST_GXMWAIT=0: as before #478.  Not with KH1_HOST_GSWORKER=0: this op then runs on the GPU frame's thread itself */
+static void gxm_compared(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char *g = getenv("KH1_HOST_GXM"), *w = getenv("KH1_HOST_GXMWAIT");
+        on = g && atoi(g) >= 2 && !getenv("KH1_HOST_GXM_HASH") && (!w || atoi(w));
+    }
+    if (on && !kh1_gsq_gq) kh1_recq_drain();
+}
 static void gsq_frame(unsigned long frame) {
     u32 ncmd = 0, npass = 0, h;
     if (gsq_rec_every || frame % gsq_check == 0) {
@@ -1753,6 +1771,7 @@ static void gsq_frame(unsigned long frame) {
         if (kh1_vu1_clock) gsq_frame_rec_us += kh1_vu1_clock() - t0;
     }
     kh1_pipes_frame();
+    gxm_compared();
     if (frame % gsq_check) return;
     h = fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState));
     h = fnv(h, kh1_gsmem_stats(), sizeof(KH1GsMemStats));
@@ -2321,6 +2340,7 @@ static void vblank_one(void) {
     if (kh1_host_trace >= 5) {
         kh1_gsq_sync(); /* session 141: the GS side's worker done with the frame's sends (gsqueue.h) */
         kh1_pipes_frame(); /* session 124: the frame's batches */
+        gxm_compared(); /* #478 */
     } else if (gsq_check && kh1_gsq_on) {
         u32 f = (u32)frames;
         kh1_gsq_wait(gsq_frame_end[1]);
