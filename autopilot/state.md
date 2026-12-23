@@ -18,9 +18,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": null,
       "files": [
         "host/null/pipes.c",
-        "tests/host/gsqueue_test.c"
+        "tests/host/gsqueue_test.c",
+        "tests/port_selftest.sh"
       ],
-      "agent": "a051286f20e219de0"
+      "agent": "a051286f20e219de0",
+      "reported": true
     },
     {
       "issue": 411,
@@ -1356,3 +1358,4 @@ continue.
 - 2026-12-23T03:08Z vita 8: #454 attempt 1 reported (blitsel=1 blitgpu=1, both default on per AGENTS.md), gate running; filed 481 (PSMT4 blits) 482 (pendlazy=2 on tt)
 - 2026-12-23T03:10Z vita 7: #470 gate PASS, merged into batch/112 (448 474 473 470)
 - 2026-12-23T03:14Z vita 8: #454 gate PASS, merged into batch/112 (448 474 473 470 454)
+- 2026-12-23T03:20Z vita 7: #430 attempt 1 reported; its port_selftest.sh patch applied by the coordinator, Files widened; gate running
