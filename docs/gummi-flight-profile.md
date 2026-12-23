@@ -864,3 +864,20 @@ shorter way). It acts on the chains `gumsend` takes, so `gumsend=0` or `gumcall=
 
 Counting the models' words too (handed on, but not copied for a batch that hits) the fall is 50 %. Window pictures of
 the held frames 7,301, 7,601 and 7,901 are the same files with `gumfeed=0` and 1.
+
+**Host** (ARM build, qemu-arm, `gummi_vita.txt` to frame 9,000, a GS digest every frame, one binary, `run-f*.log`):
+
+| `gumfeed=` | 0 | 1 | 2 (check) | 6 (mutant) |
+| --- | --- | --- | --- | --- |
+| program blocks / with their MPGs left out | 235,062 / 0 | 235,062 / **230,963** | 235,062 / 0 | 235,062 / 0 |
+| MPGs fed | 993,016 KiB | **16,517 KiB** | 993,016 KiB | 993,016 KiB |
+| the chains' other data fed | 147,933 KiB | 147,933 KiB | 147,933 KiB | 147,933 KiB |
+| blocks made both ways / differ | - | - | 230,963 / **0** | 230,963 / **230,963** |
+| GS digests and hand-over digests unlike `gumfeed=0`'s | - | **0 of 9,000** | 0 of 9,000 | 0 of 9,000 |
+
+No Gummi batch was handed back to its program in these runs, so a run of the interpreter on a block whose MPGs were left
+out was not exercised; the check mode's compare of micro memory is what covers it.
+
+**Not measured**: the time saved. natone already read only one MPG word in 64 at each feed, so the KiB left out are not
+KiB of copying: what goes is that hash, the reading of the block's codes and their dispatch. It needs a console pair on
+the flight, `gumfeed=1` against `gumfeed=0`.
