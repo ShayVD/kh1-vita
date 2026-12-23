@@ -261,19 +261,21 @@
       ]
     },
     {
-      "name": "dj",
-      "pad": "tests/host/pads/dj_fight_vita.txt",
+      "name": "djslot",
+      "pad": "tests/host/pads/dj_fight_slot_vita.txt",
       "timeout": 1500,
       "config": [
+        "saveslot=6",
         "goto=5,2,6",
         "frames=4500"
       ]
     },
     {
-      "name": "items",
-      "pad": "tests/host/pads/items_vita.txt",
+      "name": "itemsslot",
+      "pad": "tests/host/pads/items_slot_vita.txt",
       "timeout": 1500,
       "config": [
+        "saveslot=7",
         "frames=8600"
       ]
     },

@@ -11,32 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 485,
-      "branch": "perf/485-storm-event-375-gpu-scenes-of-1-2-draws",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-485",
-      "started_at": "2026-12-23T13:49Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/destiny-islands-profile.md"
-      ],
-      "agent": "a553f2ebf739d1216"
-    },
-    {
-      "issue": 446,
-      "branch": "perf/446-srctex-answer-419-kept-block-textures-on",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-446",
-      "started_at": "2026-12-23T15:27Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/pipes.c",
-        "host/null/gsimage.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "a2a686d5c0cea8149"
-    },
-    {
       "issue": 489,
       "branch": "perf/489-a-rectangle-read-in-an-unknown-format",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-489",
@@ -52,16 +26,42 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a450b9b525873b754"
     },
     {
-      "issue": 478,
-      "branch": "fix/478-host-the-gs-memory-digest-differs-run-to",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-478",
-      "started_at": "2026-12-23T15:27Z",
+      "issue": 482,
+      "branch": "fix/482-pendlazy-2-reports-28-differing-blocks",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-482",
+      "started_at": "2026-12-23T16:21Z",
       "last_commit_at": null,
       "files": [
-        "host/null/main.c",
-        "host/vita/gxm.c"
+        "host/vita/vitagl.c",
+        "host/vita/main.c"
       ],
-      "agent": "a49b4b934a2453fb2"
+      "agent": "a0e12bafb22fbf0fe"
+    },
+    {
+      "issue": 486,
+      "branch": "feat/486-the-recorder-names-a-transfer-s-targets",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-486",
+      "started_at": "2026-12-23T18:05Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/destiny-islands-profile.md"
+      ],
+      "agent": "a334e205e05a25d79"
+    },
+    {
+      "issue": 472,
+      "branch": "fix/472-dma-census-name-the-sender-of-chains",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-472",
+      "started_at": "2026-12-23T18:05Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/plat_null.c",
+        "docs/gummi-flight-profile.md",
+        "docs/emulation-map.md"
+      ],
+      "agent": "aaccb0950f85d0ab6"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -622,6 +622,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "di5storm, blitmap=0 vs default, one VPK; one blitmap=2 run",
       "read": "GPU ms and pictures/s in the storm windows",
       "status": "queued"
+    },
+    {
+      "issue": 446,
+      "what": "srctex=1 against srctex=0 (texture lookups answered on the consumer)",
+      "ab": "ttnew and dj, srctex=0 vs 1, one VPK",
+      "read": "GS worker busy ms a window and the w_ppp_ref op time, not only pictures/s",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -855,15 +862,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "job": null,
   "batch": {
-    "n": 116,
+    "n": 117,
     "lane": 7,
-    "branch": "batch/116",
-    "base": "0efb4ab52d969041728b338add557f7290f12fda",
+    "branch": "batch/117",
+    "base": "d7272093076cd0affb90ef0e35115613c5aee806",
     "issues": [
-      487
+      478
     ],
     "merges": [
-      "1b25c05f5a6517b9bc759a33a93b4a31d3a8b450"
+      "57823728812189a9ad948c0ba79d145673594d50"
     ],
     "step": "collecting"
   },
@@ -935,10 +942,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-115",
-        "commit": "d694656fdf40a33eb46934cd6b301f261878576d"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-116",
+        "commit": "feb9a7388a8ab6f1bfd2cee8f6b5dcb050a70d22"
       },
-      "last_good": "d694656fdf40a33eb46934cd6b301f261878576d"
+      "last_good": "feb9a7388a8ab6f1bfd2cee8f6b5dcb050a70d22"
     }
   },
   "lanes": [
@@ -1442,3 +1449,8 @@ continue.
 - 2026-12-23T15:03Z vita 7: batch 115's run: 10 routes rc 0 but two counters worse: tt event gs.ppp +2.5 % (noise: 8336 or ~8541 on one VPK) and tt2 tex.uploads 12 -> 13 in frames 3900-4800 (repeat runs in runs/batch-115-noise). Not merged. #487 attempt 1 gate PASS, waits for batch 116
 - 2026-12-23T15:26Z vita 7: batch 115 landed by hand as d694656f (448 471 479) after batch-run FAIL on two counters, both judged (runs/batch-115-noise): tt event gs.ppp is run-to-run noise (8336 or ~8541 on one VPK); tt2 tex.uploads 12 -> 13 is real, #448's (3 of 3 runs, gone with srcback=0): one 8 KB upload in 900 frames. Accepted: 8 of 8 captured pictures (3950-4300; 4600 not captured) have the same game pixels with srcback=1 and 0, srcback=2 compared 73413 and smlsrc=2 80548, 0 differ
 - 2026-12-23T15:27Z vita 7: batch 116 open with #487; dispatched #446, #489, #478 (attempt 1); #485 still working. Owed on the console with the next build: ttnew/tt2new/di3new, djslot/itemsslot, #457 skip guard, #448, #471, #481 (needs the owner's yes)
+- 2026-12-23T16:21Z vita 7: #485 investigated, doc only, gate PASS, merged into batch/116; its one safe saving (~0.3 ms a picture, estimate) is #491; its Files list cut to the doc. Dispatched #482 (attempt 1)
+- 2026-12-23T16:39Z vita 7: #446 measured, doc only, gate PASS, merged into batch/116; srctex=1 looks dearer than srctex=0 in Vita3K: #492 filed, console pair queued. Batch 116 (487 485 446) testing
+- 2026-12-23T18:04Z vita 7: batch 116 PASS, landed as feb9a738 (487 485 446)
+- 2026-12-23T18:05Z vita 7: hw_routes dj/items replaced by djslot/itemsslot (#487; not yet run on the console); dispatched #486 and #472 (attempt 1); batch 117 open
+- 2026-12-23T18:52Z vita 7: #478 attempt 1 gate PASS, merged into batch/117; #493 filed

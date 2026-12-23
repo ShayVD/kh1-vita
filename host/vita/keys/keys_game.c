@@ -26,6 +26,10 @@
  *                             they held the last good frame (8 such lines a run).  2 (the default): those words,
  *                             the eye and the target are then put back to their last good values, so Sora does not
  *                             fall out of the room and the picture does not go black; 1: only the line; 0: off
+ *       saveslot=N            2026-12-23 (#487, docs/autopilot-routes.md "The save slot key"; for test routes only): the load
+ *                             screen's list opens on save slot N (1-99), not on the newest save, so a pad script loads
+ *                             the save it means on any card.  A slot that is empty or cannot be read: the log says so
+ *                             and no save can be loaded.  0, the default: the game's own choice
  *       discany=1             2026-12-11 (docs/disc-support.md): load a disc whose SLPS_251.98 this build does not know
  *                             (another patch's code) when its layout matches; 0, the default: the "not supported" screen
  *       western=0|1           the font path for such a disc (or to override a known one); -1, the default: the disc's row
@@ -45,6 +49,7 @@ int kh1_keys_game(char *line, char *v) {
     else if (strcmp(line, "nanwatch") == 0) kh1_nan_watch = atoi(v); /* 2026-11-30 */
     else if (strcmp(line, "eemath") == 0) { extern int kh1_ee_math; kh1_ee_math = atoi(v); } /* 2026-12-02 (sdk_host.c) */
     else if (strcmp(line, "ardalign") == 0) kh1_ardalign = atoi(v); /* 2026-12-11 (host/port/ovl.c) */
+    else if (strcmp(line, "saveslot") == 0) { extern int kh1_room_saveslot; kh1_room_saveslot = atoi(v); } /* 2026-12-23 (room.c) */
     else if (strcmp(line, "discany") == 0) { extern int kh1_disc_any; kh1_disc_any = atoi(v); } /* 2026-12-11 (lang.c) */
     else if (strcmp(line, "western") == 0) { extern int kh1_disc_western; kh1_disc_western = atoi(v); } /* lang.c */
     else if (strcmp(line, "trictx") == 0) { extern int kh1_trictx; kh1_trictx = atoi(v); } /* 2026-12-03 (cmdmenu) */
