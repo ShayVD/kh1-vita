@@ -39,21 +39,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a1dc086e91d79ea6e"
     },
     {
-      "issue": 473,
-      "branch": "perf/473-gummi-stop-feeding-the-vu1-model-each",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-473",
-      "started_at": "2026-12-23T00:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/port/vu1.c",
-        "host/vita/keys/keys_dma.c",
-        "docs/gummi-flight-profile.md"
-      ],
-      "agent": "adaf7c6376f3c2879",
-      "reported": true
-    },
-    {
       "issue": 430,
       "branch": "fix/430-pipes-c-snap-frame-drops-kh1cmdrec-xseq",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-430",
@@ -833,11 +818,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08",
     "issues": [
       448,
-      474
+      474,
+      473
     ],
     "merges": [
       "953b5d5a81bf713d5cd3bd4cca11175f36017664",
-      "1d3e4eaf13bfac2f1e8d36fce085bfda09af3abc"
+      "1d3e4eaf13bfac2f1e8d36fce085bfda09af3abc",
+      "46a8bd199ec57ed3223b63951ef7464ad27e9d91"
     ],
     "step": "open"
   },
@@ -1369,3 +1356,5 @@ continue.
 - 2026-12-23T00:54Z vita 7+8: dispatched #470 #473 (with #454: 3 workers)
 - 2026-12-23T01:56Z vita 7+8: dispatched #430 and #411 attempt 3 (natmapc5 2 vs 1 vs 0 pictures); 5 workers: #411 #430 #454 #470 #473
 - 2026-12-23T02:35Z vita 7: #473 attempt 1 reported (gumfeed=1), gate running
+- 2026-12-23T02:38Z vita 7: #473 gate PASS, merged into batch/112 (448 474 473)
+- 2026-12-23T02:39Z vita 7: Vita3K runs starved behind #411's loop; workers told to queue with runlock v3k. #476 held until that queue clears
