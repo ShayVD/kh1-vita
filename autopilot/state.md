@@ -11,46 +11,31 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 454,
-      "branch": "perf/454-blits-flush-only-their-own-targets",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-454",
-      "started_at": "2026-12-22T23:25Z",
+      "issue": 430,
+      "branch": "fix/430-pipes-c-snap-frame-drops-kh1cmdrec-xseq",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-430",
+      "started_at": "2026-12-23T01:56Z",
       "last_commit_at": null,
       "files": [
-        "host/vita/vitagl.c",
-        "host/vita/main.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/destiny-islands-profile.md"
+        "host/null/pipes.c",
+        "tests/host/gsqueue_test.c",
+        "tests/port_selftest.sh"
       ],
-      "agent": "a9f5423a185664aa8"
+      "agent": "a051286f20e219de0",
+      "reported": true
     },
     {
-      "issue": 470,
-      "branch": "perf/470-atfree-drop-the-alpha-test-on-native",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-470",
-      "started_at": "2026-12-23T00:54Z",
+      "issue": 411,
+      "branch": "feat/411-owner-natmapc5back-on-or-off-by-default",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-411",
+      "started_at": "2026-12-23T01:56Z",
       "last_commit_at": null,
       "files": [
-        "host/port/cmdbuf.c",
-        "host/port/atfree.c",
-        "host/vita/keys/keys_natobj.c",
-        "docs/emulation-map.md"
+        "host/vita/keys/keys_natmap.c",
+        "host/port/natmap.c",
+        "docs/decisions.md"
       ],
-      "agent": "a1dc086e91d79ea6e"
-    },
-    {
-      "issue": 473,
-      "branch": "perf/473-gummi-stop-feeding-the-vu1-model-each",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-473",
-      "started_at": "2026-12-23T00:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/port/vu1.c",
-        "host/vita/keys/keys_dma.c",
-        "docs/gummi-flight-profile.md"
-      ],
-      "agent": "adaf7c6376f3c2879"
+      "agent": "ad1bdea54f33eda0b"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -561,6 +546,33 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued",
       "needs": "hardware",
       "note": "Vita3K: bound anew 24,935 to 52 and 22,160 to 2,808; time not measured"
+    },
+    {
+      "issue": 473,
+      "what": "gumfeed=1 (Gummi microcode not re-fed when micro memory holds it)",
+      "ab": "Gummi flight, gumfeed=1 vs 0",
+      "read": "game thread ms a window, pictures/s",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: KiB fed without models -86 %; 229,140 blocks checked, 0 differ; time not measured, may be small"
+    },
+    {
+      "issue": 470,
+      "what": "atfobj=1 (no alpha test on lit object draws that cannot fail it)",
+      "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0",
+      "read": "3D GPU ms a window; the worker-a-frame-ahead count in the atfobj= line",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: 70 % of tt and 54 % of dj lit draws; all blended, so only the discard cost can go; default to 0 if within noise"
+    },
+    {
+      "issue": 454,
+      "what": "blitgpu=1 blitsel=1 (slot-capture blits as GPU scenes)",
+      "ab": "DI room 5 storm event (needs #455), blitsel=0 blitgpu=0 vs defaults, and one run with blitgpu=2",
+      "read": "by caller:, blits:, blitgpu= lines (control 0 wrong pixels, 0 differed); GPU thread wait ms a window; CDRAM",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: slot-capture waits 7-84 a run to 0; blitgpu check cannot run on Vita3K; default off if the check differs"
     }
   ],
   "owner_decisions": [
@@ -798,11 +810,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08",
     "issues": [
       448,
-      474
+      474,
+      473,
+      470,
+      454
     ],
     "merges": [
       "953b5d5a81bf713d5cd3bd4cca11175f36017664",
-      "1d3e4eaf13bfac2f1e8d36fce085bfda09af3abc"
+      "1d3e4eaf13bfac2f1e8d36fce085bfda09af3abc",
+      "46a8bd199ec57ed3223b63951ef7464ad27e9d91",
+      "d43bc78e659881b48f380afb58e3e15b387566f7",
+      "26a9a3934a880440945b77c869e0b7f77f142854"
     ],
     "step": "open"
   },
@@ -1332,3 +1350,12 @@ continue.
 - 2026-12-23T00:52Z vita 7+8: batch 111 PASS (ae06e436): link check rc=0, 10 routes rc=0, 9 perf scenes same but gummi dma.v1.walked 132.993 -> 0; merged 67aaeb84, closed #421 #441 #450 (#453 stays open), baseline = batch-111, develop pushed
 - 2026-12-23T00:52Z vita 7+8: batch/112 open (448 474)
 - 2026-12-23T00:54Z vita 7+8: dispatched #470 #473 (with #454: 3 workers)
+- 2026-12-23T01:56Z vita 7+8: dispatched #430 and #411 attempt 3 (natmapc5 2 vs 1 vs 0 pictures); 5 workers: #411 #430 #454 #470 #473
+- 2026-12-23T02:35Z vita 7: #473 attempt 1 reported (gumfeed=1), gate running
+- 2026-12-23T02:38Z vita 7: #473 gate PASS, merged into batch/112 (448 474 473)
+- 2026-12-23T02:39Z vita 7: Vita3K runs starved behind #411's loop; workers told to queue with runlock v3k. #476 held until that queue clears
+- 2026-12-23T03:05Z vita 7: #470 attempt 1 reported (atfobj=1), gate running; filed 480 (blend off at alpha 0x80); #471 confirmed by reading, now depends on #470
+- 2026-12-23T03:08Z vita 8: #454 attempt 1 reported (blitsel=1 blitgpu=1, both default on per AGENTS.md), gate running; filed 481 (PSMT4 blits) 482 (pendlazy=2 on tt)
+- 2026-12-23T03:10Z vita 7: #470 gate PASS, merged into batch/112 (448 474 473 470)
+- 2026-12-23T03:14Z vita 8: #454 gate PASS, merged into batch/112 (448 474 473 470 454)
+- 2026-12-23T03:20Z vita 7: #430 attempt 1 reported; its port_selftest.sh patch applied by the coordinator, Files widened; gate running
