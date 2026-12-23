@@ -1451,3 +1451,8 @@ fight's end) and the walk over the blocks.
 
 The check run (`srcback=2 smlsrc=2 srchash=2`) found 0 differences. The Vita3K window pictures at frames 3,500, 3,900,
 4,300, 4,700, 4,900, 5,100 and 5,250 are byte for byte the same with `srcback` 0 and 1.
+
+Host (the ARM build, the same fight to frame 5,400): the 108 GS digests (GS state, GS memory and registers every 50
+frames) are the same with `srcback` 0 and 1, and so are the 20 picture hashes (every 200 frames from 3,401). Compare
+digests from runs without pictures: with `KH1_HOST_GXM` on, the memory digest at a picture's frame differs between
+two runs of the same setting. `KH1_HOST_SRCBACK=2` found 0 differences in 112,278 checks.
