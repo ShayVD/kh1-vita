@@ -119,13 +119,16 @@ int kh1_vu1_map23_back(const void *verts, u32 n) {
     return m23_back_c5;
 }
 extern int kh1_natmap_c5back;
+extern u32 kh1_natmap_m23_drop; /* (#452) */
 extern u32 kh1_natmap_c5back_n[2];
 static u32 c4_cut_all, c4_stubs_all; /* (the C4 section's cut batches and stubs, which natmapc5back's cells give again) */
 static u32 m23_mock_max = 100, m23_too_long; /* (the P2 sort section uses the Vita's 2,035: vu1.c's (ND_QW - 2 - 24) / 2) */
 u32 kh1_vu1_map23_max(void) { return m23_mock_max; }
+static int m23_refuse; /* (#450: the grid not ready, a run dropped: 0 returned, as vu1.c's) */
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
     u32 i;
     (void)tw;
+    if (m23_refuse) return 0;
     m23_too_long += n > m23_mock_max;
     for (i = 0; i < n && m23_nseen < (1u << 16); i++) {
         m23_seen_dir[m23_nseen] = cb_last_direct; /* (the DIRECT handed over last before it) */
@@ -527,6 +530,43 @@ static void c5_back_test(void) {
     kh1_natmap = was_map;
     printf("natmap_test: natmapc5back: cut batches given to C4 %u, cells not drawn whole by their box %u\n",
            kh1_natmap_c5back_n[0], kh1_natmap_c5back_n[1]);
+}
+/* #450: a payload by reference (its records or its run's id) is read by the recording, later than this thread, so a room
+ * is laid out again only once the GPU is past the room's last payload (natmap.c nm_behind).  A P2 / P3 run dropped
+ * after it (kh1_vu1_map23_draw 0, the grid not ready) must not lose that number: the next room waits all the same */
+static u32 bh_w[128] __attribute__((aligned(16)));
+static void behind_test(void) {
+    u32 q, cl, wl, nb, nd, gen = 80000, r0, p0, d0 = kh1_natmap_m23_drop, was_c5 = (u32)kh1_natmap_c5, seq;
+    int r, was_map = kh1_natmap;
+    kh1_natmap = 3;
+    kh1_natmap_c5 = 0;
+    m23_wmax = 1e30f; /* (nothing cut) */
+    q = fk_block(bh_w, 0);
+    kh1_natvb_done = kh1_natvb_seq;
+    kh1_natmap23_flush();
+    r = kh1_natmap23_cell(bh_w, q, 1, gen, 1, 0, cb_direct, cb_p1, &cl, &wl, &nb, &nd);
+    kh1_natmap23_flush();
+    seq = kh1_natvb_seq;
+    CHECK(r && kh1_natvb_done != seq, "#450: the room's payload handed over (%d), the GPU behind it", r);
+    m23_refuse = 1;
+    r = kh1_natmap23_cell(bh_w, q, 1, gen, 1, 0, cb_direct, cb_p1, &cl, &wl, &nb, &nd);
+    kh1_natmap23_flush();
+    m23_refuse = 0;
+    CHECK(r && kh1_natmap_m23_drop > d0, "#450: a run dropped after it (%d, %u)", r, kh1_natmap_m23_drop - d0);
+    r0 = kh1_natmap_stats.resets;
+    p0 = kh1_natmap_stats.pending;
+    r = kh1_natmap23_cell(bh_w, q, 1, gen + 1, 1, 0, cb_direct, cb_p1, &cl, &wl, &nb, &nd);
+    CHECK(!r && kh1_natmap_stats.resets == r0 && kh1_natmap_stats.pending == p0 + 1,
+          "#450: the next room laid out while the GPU still reads this one's payload (%d; resets %u, waits %u)", r,
+          kh1_natmap_stats.resets - r0, kh1_natmap_stats.pending - p0);
+    kh1_natvb_done = seq;
+    r = kh1_natmap23_cell(bh_w, q, 1, gen + 1, 1, 0, cb_direct, cb_p1, &cl, &wl, &nb, &nd);
+    kh1_natmap23_flush();
+    CHECK(r && kh1_natmap_stats.resets == r0 + 1, "#450: the next room once the GPU is past it (%d, resets %u)", r,
+          kh1_natmap_stats.resets - r0);
+    kh1_natvb_done = kh1_natvb_seq;
+    kh1_natmap_c5 = (int)was_c5;
+    kh1_natmap = was_map;
 }
 static void map_file(const char *path) {
     FILE *f = fopen(path, "rb");
@@ -1158,6 +1198,7 @@ int main(int argc, char **argv) {
     far_key_test();
     far_back_test(); /* (#399 / natfarback: after far_key_test, which they build on) */
     c5_back_test();
+    behind_test();
     printf("natmap_test: %u checks, %u failed\n", checks, fails);
     printf(fails ? "natmap_test: FAIL\n" : "natmap_test: PASS\n");
     return fails != 0;

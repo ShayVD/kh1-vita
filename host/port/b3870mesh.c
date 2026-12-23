@@ -437,6 +437,7 @@ void kh1_b3870_why_end(unsigned long long t0, u32 nv, u32 nq, u32 nc) {
     }
 }
 /* the line (the Vita's watchdog, the host's vu0r cadence): since the last line, or the run's totals with total */
+static int tab_line(char *b, int n, int total);
 int kh1_b3870_why_line(char *b, int n, int total) {
     static const char *const name[B3870_WHY_N] = {"GPU", "float vertices", "light vectors", "lit normals", "another type",
                                                   "over 1024 vertices", "over 1024 quads", "over 16 commands",
@@ -504,6 +505,7 @@ int kh1_b3870_why_line(char *b, int n, int total) {
         if ((dm[0] | dm[1] | dm[2] | dm[3]) && o < n)
             o += snprintf(b + o, n - o, "; made %u: empty slot %u, another model %u, new words %u, room gone %u",
                           dm[0] + dm[1] + dm[2] + dm[3], dm[0], dm[1], dm[2], dm[3]);
+        if (dk[0] && o < n) o += tab_line(b + o, n - o, total); /* #441 */
         if (dk[0] && o < n)
             o += snprintf(b + o, n - o, "; b3870key=%d/%d: %u keyed, %u fast, %u whole; sample: %u taken%s (%u turns), "
                           "%u misses, %u never trusted, %u not quiet, %u words, %u blind; fast misses %u",
@@ -557,7 +559,9 @@ int kh1_b3870_dbg; /* (#270 diagnostic: config b3870dbg=) */
 int kh1_b3870_gpu; /* config b3870gpu= (the host's 0; the Vita's 1 since 0.0.181: host/vita/main.c config) */
 u32 kh1_b3870_gpu_n[6];
 #define GM_CMDS 16
-#define GM_TAB 128
+#define GM_SETS 128u
+#define GM_WAYS 4u
+#define GM_TAB (GM_SETS * GM_WAYS)
 struct KH1B3870GpuMesh {
     u32 model, verts, hash, gen, nq, ncmd;
     u32 voff, ioff;
@@ -566,7 +570,90 @@ struct KH1B3870GpuMesh {
     u32 fh, vh;                /* (#440, b3870key=2: the fast key and gm_full's vertex part, for the misses) */
     KH1B3870Cmd cmd[GM_CMDS];
 };
-static KH1B3870GpuMesh gm_tab[GM_TAB];
+static KH1B3870GpuMesh gm_tab[GM_TAB]; /* (set * GM_WAYS + way; the host's stand-in uses it too: never both) */
+/* #441 (docs/native-b3870.md "The mesh cache, set-associative"; config b3870tab=, the host's KH1_HOST_B3870TAB): which
+ * mesh a call's model has.
+ * 1 (the default): GM_SETS sets of GM_WAYS ways, the least recently used way of a full set replaced.  A set's keys are
+ *   one 32-byte cache line apart from the meshes (316 bytes each), so a lookup reads one line whatever way it hits.
+ * 0: as before, GM_SETS entries of one way (way 0), the old index.
+ * b3870tabage= (0 never): a mesh no call asked for in that many frames is dropped and its room given back as a replaced
+ *   one's is, GM_AGE_STEP entries looked at a picture; only with b3870tab=1.
+ * A way whose key is 0 holds nothing.  A mesh dropped or replaced is never freed here: kh1_natobj_fx_free only marks its
+ * room dead with its last draw's seq, and natobj.c gives the bytes back once the GPU is past that seq (no_fr_sweep) */
+#define GM_AGE_STEP 16u
+typedef struct {
+    u32 model[GM_WAYS], verts[GM_WAYS]; /* the keys */
+    u32 turn[GM_WAYS], frame[GM_WAYS];  /* the last call that asked for it: its number, its frame */
+} GmSet;
+static GmSet gm_set[GM_SETS] __attribute__((aligned(32)));
+int kh1_b3870_tab = -1; /* (-1: the host reads KH1_HOST_B3870TAB at the first call, else 1) */
+int kh1_b3870_tabage = 120;
+u32 kh1_b3870_tab_n[4]; /* lookups, ways compared, meshes dropped by age, spare */
+static u32 gm_turn, gm_age_f, gm_age_k;
+static int tab_mode(void) {
+    if (kh1_b3870_tab < 0) {
+#ifndef KH1_VITA
+        const char *e = getenv("KH1_HOST_B3870TAB"), *a = getenv("KH1_HOST_B3870TABAGE");
+        kh1_b3870_tab = e ? atoi(e) != 0 : 1;
+        if (a) kh1_b3870_tabage = atoi(a);
+#else
+        kh1_b3870_tab = 1;
+#endif
+    }
+    return kh1_b3870_tab;
+}
+/* the entry for (model, verts): the one that holds it, else the one to put it in (an empty way, else the least recently
+ * used); marked as used now.  (Not static: tests/host/vu0r_native_test.c) */
+u32 kh1_b3870_tab_at(u32 model, u32 verts, u32 frame) {
+    GmSet *t;
+    u32 k, i, v;
+    kh1_b3870_tab_n[0]++;
+    if (!tab_mode()) {
+        k = ((model >> 4) ^ (verts >> 4) * 2654435761u) & (GM_SETS - 1);
+        kh1_b3870_tab_n[1]++;
+        t = &gm_set[k], v = 0;
+    } else {
+        /* (verts is most often model + a small offset: both mixed, and the product's high bits taken) */
+        k = (((model >> 4) + (verts >> 4) * 0x9E3779B1u) * 2654435761u) >> 25;
+        t = &gm_set[k];
+        for (i = 0; i < GM_WAYS; i++)
+            if (t->model[i] == model && t->verts[i] == verts) break;
+        kh1_b3870_tab_n[1] += i < GM_WAYS ? i + 1 : GM_WAYS;
+        v = i;
+        if (i == GM_WAYS)
+            for (v = 0, i = 0; i < GM_WAYS; i++) {
+                if (!t->model[i]) {
+                    v = i;
+                    break;
+                }
+                if ((s32)(t->turn[i] - t->turn[v]) < 0) v = i;
+            }
+    }
+    t->turn[v] = ++gm_turn, t->frame[v] = frame;
+    return k * GM_WAYS + v;
+}
+/* entry k holds (model, verts) now, or nothing (0, 0) */
+void kh1_b3870_tab_set(u32 k, u32 model, u32 verts) {
+    gm_set[k / GM_WAYS].model[k % GM_WAYS] = model, gm_set[k / GM_WAYS].verts[k % GM_WAYS] = verts;
+}
+/* the next entry that no call asked for in kh1_b3870_tabage frames (its key taken out), GM_TAB when none of this
+ * picture's GM_AGE_STEP is; called until then */
+u32 kh1_b3870_tab_old(u32 frame) {
+    static u32 left;
+    if (kh1_b3870_tabage <= 0 || !tab_mode()) return GM_TAB;
+    if (frame != gm_age_f) gm_age_f = frame, left = GM_AGE_STEP;
+    while (left) {
+        u32 k = gm_age_k;
+        GmSet *t = &gm_set[k / GM_WAYS];
+        left--, gm_age_k = (k + 1) % GM_TAB;
+        if (t->model[k % GM_WAYS] && frame - t->frame[k % GM_WAYS] > (u32)kh1_b3870_tabage) {
+            kh1_b3870_tab_set(k, 0, 0);
+            kh1_b3870_tab_n[2]++;
+            return k;
+        }
+    }
+    return GM_TAB;
+}
 static s16 gm_pos[3 * 1024];
 static KH1B3870Cmd gm_cmds[GM_CMDS];
 static KH1B3870Quad gm_quads[1024];
@@ -684,7 +771,7 @@ static u32 gm_sample(const GmWalk *w) {
     kh1_b3870_key_n[7] += r;
     return h;
 }
-/* the call's key for slot g (gm_tab's or hm_tab's index k), and (*took) whether the sample took it as the slot's;
+/* the call's key for slot g (gm_tab's index k), and (*took) whether the sample took it as the slot's;
  * k->s, fh, vh: the sample, the fast key and the vertices' part, kept by gm_keep when the slot holds this mesh */
 typedef struct {
     u32 s, fh, vh;
@@ -745,6 +832,23 @@ static u32 gm_key(KH1B3870GpuMesh *g, u32 k, u32 s2, const GmWalk *w, GmKeep *kp
         }
     }
     return h;
+}
+/* #441: the why line's part: the table, the ways compared a call, the meshes it holds now (their vertices' and indices'
+ * bytes) and those dropped by age */
+static int tab_line(char *b, int n, int total) {
+    static u32 n0[4];
+    u32 d[4], i, live = 0, by = 0;
+    for (i = 0; i < 4; i++) d[i] = kh1_b3870_tab_n[i] - (total ? 0 : n0[i]);
+    if (!total)
+        for (i = 0; i < 4; i++) n0[i] = kh1_b3870_tab_n[i];
+    for (i = 0; i < GM_TAB; i++) {
+        const KH1B3870GpuMesh *g = &gm_tab[i];
+        if (!g->nq || (g->room && !kh1_natobj_fx_live(g->room))) continue;
+        live++, by += g->nq * (4 * (u32)sizeof(KH1GpuVertPpp) + 12) + 64;
+    }
+    return snprintf(b, n, "; b3870tab=%d/%d: %u lookups, %u.%02u ways a lookup, %u meshes held (%u KiB), %u dropped by age",
+                    kh1_b3870_tab, kh1_b3870_tabage, d[0], d[0] ? d[1] / d[0] : 0,
+                    d[0] ? (u32)((u64)(d[1] % d[0]) * 100 / d[0]) : 0, live, by >> 10, d[2]);
 }
 /* the slot holds the call's mesh (found or just built): what gm_key needs next time */
 static void gm_keep(KH1B3870GpuMesh *g, const GmWalk *w, const GmKeep *kp, int fresh) {
@@ -863,7 +967,7 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
     KH1B3870Mesh m;
     KH1B3870GpuMesh *g;
     GmWalk w;
-    u32 h, k, vb, ib, off, vl, room = 0;
+    u32 h, k, vb, ib, off, vl, room = 0, f;
     GmKeep smp;
     int rm, took; /* (#344: rooms one a mesh) */
     unsigned long long t0, t1;
@@ -886,12 +990,18 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
         return 0;
     }
     vl = w.vl;
-    k = ((s2 >> 4) ^ (vl >> 4) * 2654435761u) & (GM_TAB - 1);
+    rm = &kh1_natobj_fx_on && kh1_natobj_fx_on();
+    f = kh1_host_frame ? (u32)kh1_host_frame() : 0;
+    while ((k = kh1_b3870_tab_old(f)) < GM_TAB) { /* (#441: a mesh long not asked for: its room given back) */
+        g = &gm_tab[k];
+        if (rm && g->nq && g->room) kh1_natobj_fx_free(g->room);
+        g->nq = 0, g->room = 0, g->model = g->verts = 0;
+    }
+    k = kh1_b3870_tab_at(s2, vl, f);
     g = &gm_tab[k];
     h = gm_key(g, k, s2, &w, &smp, &took);
     t1 = PT();
     PT_ADD(0, t0);
-    rm = &kh1_natobj_fx_on && kh1_natobj_fx_on();
     if (g->model != s2 || g->verts != vl || g->hash != h || !g->nq ||
         (rm ? !g->room || !kh1_natobj_fx_live(g->room) : g->room || g->gen != (&kh1_natobj_res_gen ? kh1_natobj_res_gen : 0))) {
         int fresh = g->model != s2 || g->verts != vl;
@@ -903,6 +1013,7 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
          * is past its last draw (natobj.c no_fr_sweep); a room natobj evicted is gone already (fx_live 0) */
         if (rm && g->nq && g->room) kh1_natobj_fx_free(g->room);
         if (rm) g->nq = 0, g->room = 0;
+        kh1_b3870_tab_set(k, 0, 0); /* (#441: nothing, until the mesh is made) */
         m.pos = gm_pos, m.cmd = gm_cmds, m.quad = gm_quads, m.vcap = 1024, m.ccap = GM_CMDS, m.qcap = 1024;
         if (kh1_b3870_mesh(s2, prm, &m) != KH1_B3870_MESH_OK || !m.nq || m.nq * 4 > 0x10000) {
             kh1_b3870_why_last = kh1_b3870_mesh_why != B3870_WHY_GPU ? kh1_b3870_mesh_why : B3870_WHY_EMPTY;
@@ -935,6 +1046,7 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
         if (&kh1_natvb_ixm && kh1_natvb_ixm) __builtin_memcpy(kh1_natvb_ixm + off + vb, kh1_natvb_mem + off + vb, m.nq * 12);
         g->model = s2, g->verts = vl, g->hash = h, g->gen = &kh1_natobj_res_gen ? kh1_natobj_res_gen : 0;
         g->nq = m.nq, g->ncmd = m.ncmd, g->voff = off, g->ioff = off + vb, g->room = room;
+        kh1_b3870_tab_set(k, s2, vl);
         __builtin_memcpy(g->cmd, m.cmd, m.ncmd * sizeof(KH1B3870Cmd));
         gm_keep(g, &w, &smp, fresh);
         kh1_b3870_gpu_n[4]++;
@@ -1130,7 +1242,6 @@ int kh1_b3870_host;
 u32 kh1_b3870_host_n[4];
 unsigned long long kh1_b3870_host_ns;
 void (*kh1_b3870_host_hide)(int on);
-static KH1B3870GpuMesh hm_tab[GM_TAB];
 static KH1GpuVertPpp hm_v[1024 * 4];
 static u16 hm_ix[1024 * 6];
 static f32 hm_rows[16 * 4] __attribute__((aligned(16)));
@@ -1138,7 +1249,7 @@ const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm) {
     KH1B3870Mesh m;
     KH1B3870GpuMesh *g;
     GmWalk w;
-    u32 h, k, vl;
+    u32 h, k, vl, f;
     GmKeep smp;
     int took;
     if (!kh1_b3870_host) return 0;
@@ -1148,12 +1259,16 @@ const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm) {
         return 0;
     }
     vl = w.vl;
-    k = ((s2 >> 4) ^ (vl >> 4) * 2654435761u) & (GM_TAB - 1);
-    g = &hm_tab[k];
+    f = kh1_host_frame ? (u32)kh1_host_frame() : 0;
+    while ((k = kh1_b3870_tab_old(f)) < GM_TAB) gm_tab[k].nq = 0, gm_tab[k].model = gm_tab[k].verts = 0;
+    k = kh1_b3870_tab_at(s2, vl, f);
+    g = &gm_tab[k];
     h = gm_key(g, k, s2, &w, &smp, &took);
     if (g->model != s2 || g->verts != vl || g->hash != h || !g->nq) {
         int fresh = g->model != s2 || g->verts != vl;
         kh1_b3870_made_n[!g->nq ? 0 : fresh ? 1 : 2]++;
+        g->nq = 0;
+        kh1_b3870_tab_set(k, 0, 0); /* (#441: nothing, until the mesh is made) */
         m.pos = gm_pos, m.cmd = gm_cmds, m.quad = gm_quads, m.vcap = 1024, m.ccap = GM_CMDS, m.qcap = 1024;
         if (kh1_b3870_mesh(s2, prm, &m) != KH1_B3870_MESH_OK || !m.nq || m.nq * 4 > 0x10000) {
             kh1_b3870_why_last = kh1_b3870_mesh_why != B3870_WHY_GPU ? kh1_b3870_mesh_why : B3870_WHY_EMPTY;
@@ -1167,6 +1282,7 @@ const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm) {
         }
         g->model = s2, g->verts = vl, g->hash = h, g->gen = 0;
         g->nq = m.nq, g->ncmd = m.ncmd, g->voff = g->ioff = 0;
+        kh1_b3870_tab_set(k, s2, vl);
         __builtin_memcpy(g->cmd, m.cmd, m.ncmd * sizeof(KH1B3870Cmd));
         gm_keep(g, &w, &smp, fresh);
         kh1_b3870_host_n[3]++;
