@@ -22,7 +22,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gpu.c",
         "docs/destiny-islands-profile.md"
       ],
-      "agent": "a9f5423a185664aa8"
+      "agent": "a9f5423a185664aa8",
+      "reported": true
     },
     {
       "issue": 470,
@@ -591,6 +592,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued",
       "needs": "hardware",
       "note": "Vita3K: 70 % of tt and 54 % of dj lit draws; all blended, so only the discard cost can go; default to 0 if within noise"
+    },
+    {
+      "issue": 454,
+      "what": "blitgpu=1 blitsel=1 (slot-capture blits as GPU scenes)",
+      "ab": "DI room 5 storm event (needs #455), blitsel=0 blitgpu=0 vs defaults, and one run with blitgpu=2",
+      "read": "by caller:, blits:, blitgpu= lines (control 0 wrong pixels, 0 differed); GPU thread wait ms a window; CDRAM",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: slot-capture waits 7-84 a run to 0; blitgpu check cannot run on Vita3K; default off if the check differs"
     }
   ],
   "owner_decisions": [
@@ -1369,3 +1379,4 @@ continue.
 - 2026-12-23T02:38Z vita 7: #473 gate PASS, merged into batch/112 (448 474 473)
 - 2026-12-23T02:39Z vita 7: Vita3K runs starved behind #411's loop; workers told to queue with runlock v3k. #476 held until that queue clears
 - 2026-12-23T03:05Z vita 7: #470 attempt 1 reported (atfobj=1), gate running; filed 480 (blend off at alpha 0x80); #471 confirmed by reading, now depends on #470
+- 2026-12-23T03:08Z vita 8: #454 attempt 1 reported (blitsel=1 blitgpu=1, both default on per AGENTS.md), gate running; filed 481 (PSMT4 blits) 482 (pendlazy=2 on tt)
