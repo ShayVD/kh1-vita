@@ -860,23 +860,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 117,
-    "lane": 7,
-    "branch": "batch/117",
-    "base": "d7272093076cd0affb90ef0e35115613c5aee806",
-    "issues": [
-      478,
-      489,
-      482
-    ],
-    "merges": [
-      "57823728812189a9ad948c0ba79d145673594d50",
-      "70f43d63245d5a2ec3a4cf7d1f08ce69d0e0cdf8",
-      "116a1253cac15a4d26b6b90b5a646158b8f0286c"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -945,10 +929,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-116",
-        "commit": "feb9a7388a8ab6f1bfd2cee8f6b5dcb050a70d22"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-117",
+        "commit": "dbbee9c5530a654db4376ad2c9191025a48e5291"
       },
-      "last_good": "feb9a7388a8ab6f1bfd2cee8f6b5dcb050a70d22"
+      "last_good": "dbbee9c5530a654db4376ad2c9191025a48e5291"
     }
   },
   "lanes": [
@@ -1461,3 +1445,4 @@ continue.
 - 2026-12-23T19:32Z vita 7: #482 attempt 1 gate PASS, merged into batch/117. Batch 117 (478 489 482) testing; #472 and #486 go to the next batch
 - 2026-12-23T20:00Z vita 7: #472 attempt 1 gate PASS, waits for batch 118 (117 is testing); #495 filed
 - 2026-12-23T20:49Z vita 7: #486 attempt 1 gate PASS with its two outside patches (reviewed), waits for batch 118 (117 is testing); #496 filed
+- 2026-12-23T21:33Z vita 7: batch 117 landed by hand as dbbee9c5 (478 489 482) after batch-run FAIL, both flags judged (runs/batch-117-noise): gummi gpu.gsreads 0 -> 1.42 a frame is #482's held blocks written at a frame's end (0 with pendlazy=3, the same with lzfmt=0, 0 on the old VPK), gs.snap.pages there +0.24 a frame; tt event gpu.gsreads +3.2 %: #482 alone gave +3-6 % in 4 of 4 pairs, #489 alone none (the pendlazy=3 rerun does not separate it: its check reads too). 0 GPU waits in Vita3K; the console check is queued
