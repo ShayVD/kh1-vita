@@ -416,6 +416,33 @@ needs a change in the fork. `SceGxmValidRegion` has only a far corner (`xMax`, `
 
 The one change shown to be safe is worth ~0.3 ms, so the code is unchanged.
 
+### A transfer's targets by its own format (#486)
+
+`tgt_at()` (host/port/cmdbuf.c) names the target a transfer touches. It took every buffer for CT32 (64 x 32 a page) and
+every page between the rectangle's first and last for touched. With `tgtpsm=1` (default) the pages come from the
+transfer's own format, block offset included, for uploads, copies and CLUT loads. `tgtpsm=0` restores the old rule;
+`tgtpsm=2` checks each answer against `kh1_gsmem_addr` texel by texel and counts what the old rule named otherwise.
+
+Counts of whole runs on Vita3K (`tgtpsm=2`; 0 of 1,209,745 answers differed from the check):
+
+| route | uploads | put in a target, lie in none | in a target, none named | in another target than named | copies' sources / destinations put in a target, lie in none | scenes not ended |
+| --- | --- | --- | --- | --- | --- | --- |
+| storm (room 5) | 245,786 | 4,370 | 0 | 514 | 1,824 / 957 of 2,871 | 958 |
+| di3scene | 184,808 | 7 | 0 | 0 | 875 / 0 of 2,203 | 652 |
+| tt | 207,901 | 6 | 0 | 1,039 | 65 / 0 of 110 | 34 |
+| dj | 100,306 | 350 | 0 | 135 | no copies | 0 |
+| gummi | 284,729 | 1,214 | 36 | 0 | no copies | 0 |
+
+No CLUT load changed (175,850 on the five routes), and no scene is ended that was not before.
+
+**The targets that were missed** are all the slot capture's (page 0x1b0): textures, nearly all PSMT8, streamed into its
+last pages. No wrong picture came from it: a draw that samples the slot looks for such uploads with `cpu_pages`, which
+already used the format's page size, and then reads GS memory.
+
+**What it saves.** In the storm and in di3scene the texture animation's copies each ended the 3D target's scene, one
+scene in 6 frames (50 in a window of 300). `tgtpsm=0` against 1, whole runs: scenes 29,026 to 28,064 in the storm and
+18,201 to 17,537 in di3scene. Held pictures are byte-identical on all five routes. The console's time is not measured.
+
 ### A route into the storm event for the console (#455)
 
 **The old pad failed on the console because of the save, not the timing.** The #436 pad loads the card's newest save
