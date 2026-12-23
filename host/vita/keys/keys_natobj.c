@@ -86,7 +86,7 @@
  *                             default: read where the payload holds them (pipes.c); 2 the check (copied, compared)
  *       atfobj=0              #470 (cmdbuf.c atf_lit): the lit object draws (skin 3) keep the alpha test's discard, as
  *                             before; 1, the default: drawn with none when no fragment can fail the test (needs
- *                             atfree=1 or 2; atfree=2 checks these too, the "atfobj=" line)
+ *                             atfree=1 or 2); 2, or atfree=2, checks and changes nothing (the "atfobj=" line)
  *       atfstat=1             #470 (cmdbuf.c atfstat; a diagnostic, it reads every native vertex): the native draws atfree
  *                             does not ask about, by vertex kind: how many have the alpha test's discard, how many of
  *                             them could never fail it and what stops the others, and their area on the screen (the

@@ -1248,11 +1248,13 @@ static void vb_reb_report(void) {
             extern int kh1_cmd_atfobj;
             extern u32 kh1_cmd_atfobj_n[10];
             const u32 *b = kh1_cmd_atfobj_n;
+            extern int kh1_cmd_atfstat;
             u32 k;
             printf("kh1-host: atfobj=%d: %u lit object runs with no discard (%u indices) of %u asked; not: vertex alpha "
                    "unknown %u, texture %u, palette %u, the test can fail %u, the worker a frame ahead %u; check mode %u "
                    "compared, %u differing\n", kh1_cmd_atfobj, b[1], b[2], b[0], b[3], b[4], b[5], b[6], b[7], b[8], b[9]);
             for (k = 0; kh1_cmd_atfstat && k < 6; k++) { /* #470 */
+                extern double kh1_cmd_atfstat_a[7][4];
                 extern u32 kh1_cmd_atfstat_n[7][9];
                 const u32 *a = kh1_cmd_atfstat_n[k];
                 const double *w = kh1_cmd_atfstat_a[k];
@@ -1312,7 +1314,7 @@ static void vb_reb_env(void) {
     if (getenv("KH1_HOST_NATJCSPAN")) kh1_cmd_natjcspan = atoi(getenv("KH1_HOST_NATJCSPAN"));
     if (getenv("KH1_HOST_ATFREE")) { extern int kh1_cmd_atfree; kh1_cmd_atfree = atoi(getenv("KH1_HOST_ATFREE")); } /* natra-9 */
     if (getenv("KH1_HOST_ATFOBJ")) { extern int kh1_cmd_atfobj; kh1_cmd_atfobj = atoi(getenv("KH1_HOST_ATFOBJ")); }
-    if (getenv("KH1_HOST_ATFSTAT")) kh1_cmd_atfstat = atoi(getenv("KH1_HOST_ATFSTAT")); /* #470 */
+    if (getenv("KH1_HOST_ATFSTAT")) { extern int kh1_cmd_atfstat; kh1_cmd_atfstat = atoi(getenv("KH1_HOST_ATFSTAT")); } /* #470 */
     if (getenv("KH1_HOST_ATORDER")) { extern int kh1_cmd_atorder; kh1_cmd_atorder = atoi(getenv("KH1_HOST_ATORDER")); } /* natra-11 */
     if (getenv("KH1_HOST_NATVBCHECK") || getenv("KH1_HOST_GUMHOME")) atexit(vb_groom_report); /* (#207) */
 #endif
@@ -3095,7 +3097,7 @@ static int atf_valpha(const void *xv, const u16 *xi, const u32 *xj, u32 n, const
 }
 /* #470 (docs/emulation-map.md "atfree on the lit object draws"; config atfobj=, host KH1_HOST_ATFOBJ; 1 the default, 0 as
  * before): atfree for the lit native runs (skin 3: natobj's parts, natvb12's), under atfree= (0 neither, 2 the check mode
- * for both).  The vertices' alpha is the colour block's (atf_valpha), the texels' as the map's.  These draws are blended
+ * for both; atfobj=2 for these alone).  The vertices' alpha is the colour block's (atf_valpha), the texels' as the map's.  These draws are blended
  * and write depth, so no hidden-surface removal comes back: what goes is the discard's own cost.
  * The texture and palette entries are the GS worker's.  It does not wait for the recording (recframe=1): once its frame
  * op is put it may refill or free any entry the next frame does not use (#471).  While it is in the frame being recorded
@@ -3130,6 +3132,7 @@ static int atf_check_lit(const void *xv, const u16 *xi, u32 n, const f32 *mats, 
 static int atf_lit(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u32 n, const f32 *mats) {
     const KH1ShaderKey *k = &d->pipe[0].shader;
     u32 vlo, vhi, tlo = 0, thi = 0, lo, hi, why, t2 = 0, h2 = 0;
+    int chk = kh1_cmd_atfree == 2 || kh1_cmd_atfobj == 2, fresh = 0;
     kh1_cmd_atfobj_n[0]++;
     if (!kh1_atfree_test || !kh1_atfree_frag || !kh1_atfree_tex || !kh1_atfree_tex_fresh || !kh1_atfree_reset ||
         !atf_valpha(v, r->in_xi, r->in_xj, n, mats, 3, 0, &vlo, &vhi)) {
@@ -3149,7 +3152,9 @@ static int atf_lit(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u32
             return 0;
         }
         why = atf_tex(r, d, 0, &tlo, &thi);
-        if (!why && kh1_cmd_atfree == 2) why = atf_tex(r, d, 1, &t2, &h2);
+        /* (the texture read again for one draw in 8: for all, the recording falls a frame behind the worker and most
+         * of the draws are refused, not checked) */
+        if (!why && chk && (fresh = !(kh1_cmd_atfobj_n[0] & 7))) why = atf_tex(r, d, 1, &t2, &h2);
         if (!atf_worker_here()) {
             kh1_atfree_reset();
             kh1_cmd_atfobj_n[7]++;
@@ -3165,9 +3170,9 @@ static int atf_lit(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u32
         kh1_cmd_atfobj_n[6]++;
         return 0;
     }
-    if (kh1_cmd_atfree == 2) {
+    if (chk) {
         kh1_cmd_atfobj_n[8]++;
-        if ((k->tex && (t2 != tlo || h2 != thi)) || !atf_check_lit(v, r->in_xi, n, mats, r->in_home)) kh1_cmd_atfobj_n[9]++;
+        if ((fresh && (t2 != tlo || h2 != thi)) || !atf_check_lit(v, r->in_xi, n, mats, r->in_home)) kh1_cmd_atfobj_n[9]++;
         return 0;
     }
     kh1_cmd_atfobj_n[1]++;
