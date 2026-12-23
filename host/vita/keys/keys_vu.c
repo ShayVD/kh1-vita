@@ -220,7 +220,8 @@
  *                             with its third corner twice; 0 refuses them, the CPU path (docs/native-b3870.md)
  *       b3870why=1            #268 (opt-in): the b3870why line's time by reason (its calls, vertices and quads by why
  *                             the GPU path takes or refuses them are always on the line); docs/native-b3870.md;
- *                             #440: and the GPU path's parts (key, mesh made, rows, barrier and sync, hand-over)
+ *                             #440: and the GPU path's parts (key, mesh made, rows, barrier and sync, hand-over);
+ *                             2 (#476): also a b3870diff line a mesh made, what differs from the build before it
  *       b3870key=0            #440 (b3870key=1, the default: docs/native-b3870.md "The cheap key"): b3870gpu's key
  *                             as every word hashed in four overlapped FNV lanes (the same words, one change always
  *                             seen); 0 the serial hash of every halfword and word (as before); 3 (opt-in) a sample of
@@ -356,7 +357,7 @@ int kh1_keys_vu(char *line, char *v) {
     else if (strcmp(line, "b3870rep") == 0) { extern int kh1_vu0r_rep; kh1_vu0r_rep = atoi(v); } /* 2026-11-17 (vu0r.c) */
     else if (strcmp(line, "b3870gpu") == 0) { extern int kh1_b3870_gpu; kh1_b3870_gpu = atoi(v); } /* 2026-11-17 (b3870mesh.c) */
     else if (strcmp(line, "b3870tri") == 0) { extern int kh1_b3870_tri; kh1_b3870_tri = atoi(v) != 0; } /* #268 (b3870mesh.c) */
-    else if (strcmp(line, "b3870why") == 0) { extern int kh1_b3870_why_t; kh1_b3870_why_t = atoi(v) != 0; } /* #268 (b3870mesh.c) */
+    else if (strcmp(line, "b3870why") == 0) { extern int kh1_b3870_why_t; kh1_b3870_why_t = atoi(v) == 2 ? 2 : atoi(v) != 0; } /* #268, #476 (b3870mesh.c) */
     else if (strcmp(line, "b3870key") == 0) { extern int kh1_b3870_key; kh1_b3870_key = atoi(v) < 0 || atoi(v) > 3 ? 1 : atoi(v); } /* #440 (b3870mesh.c) */
     else if (strcmp(line, "b3870keyn") == 0) { extern int kh1_b3870_keyn; kh1_b3870_keyn = atoi(v) > 0 ? atoi(v) : 1; } /* #440 (b3870mesh.c) */
     else if (strcmp(line, "b3870tab") == 0) { extern int kh1_b3870_tab; kh1_b3870_tab = atoi(v) != 0; } /* #441 (b3870mesh.c) */

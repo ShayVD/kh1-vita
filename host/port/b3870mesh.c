@@ -855,6 +855,96 @@ static void gm_keep(KH1B3870GpuMesh *g, const GmWalk *w, const GmKeep *kp, int f
     if (fresh) g->svol = 0;
     g->samp = kp->s, g->fh = kp->fh, g->vh = kp->vh, g->send = w->t8, g->sok = kh1_b3870_key >= 2;
 }
+/* #476 (docs/native-b3870.md "What changes between two builds"; opt-in, b3870why=2 on the Vita): a b3870diff line a mesh
+ * made, tools-side summed: which parts of the model differ from the build this entry held before.
+ * m: 1 the vertex list, 2 the corners' indices, 4 colours (RGB), 8 alpha, 16 ST words, 32 the command headers, 64 another
+ *    count of vertices, quads or commands (0: none of them, only words no mesh keeps);
+ * p, c, s: quads with a corner moved, a colour byte changed, an ST word changed, from the old room's vertices (-1: gone);
+ * u: 1 every corner moved by one vector, 2 every ST word by one step, 4 the new mesh all one colour;
+ * h: 1 the new words were this entry's within its last 8 builds, 2 another held mesh has the same words now;
+ * us: the mesh read (kh1_b3870_mesh), its room, its vertices and indices written */
+#define DF_PARTS 6
+static struct {
+    u32 part[DF_PARTS], nv, nq, nc, old[8], n;
+} df[GM_TAB];
+static struct {
+    u32 m, u, h, reason, f, nv;
+    int p, c, s;
+} df_l;
+static u32 df_h(u32 h, u32 w) { return (h ^ w) * 16777619u; }
+/* the new mesh m (hash h) against entry k's last build; voff: the old vertices in natvb's memory, ~0 when gone */
+static void df_take(u32 k, u32 h, const KH1B3870Mesh *m, u32 voff, u32 reason, u32 f) {
+    static const u8 bit[DF_PARTS] = {1, 2, 4, 8, 16, 32};
+    u32 p[DF_PARTS], i, j, c, one = 1, d0[3] = {0, 0, 0}, ds = 0, um = 1, us = 1;
+    __builtin_memset(&df_l, 0, sizeof df_l);
+    df_l.reason = reason, df_l.f = f, df_l.nv = m->nv, df_l.p = df_l.c = df_l.s = -1;
+    for (i = 0; i < DF_PARTS; i++) p[i] = 2166136261u;
+    for (i = 0; i < m->nv * 3; i++) p[0] = df_h(p[0], (u32)(u16)m->pos[i]);
+    for (i = 0; i < m->nq; i++)
+        for (j = 0; j < 4; j++) {
+            const KH1B3870Quad *q = &m->quad[i];
+            p[1] = df_h(p[1], q->idx[j]), p[2] = df_h(p[2], q->col[j] & 0xffffffu), p[3] = df_h(p[3], q->col[j] >> 24);
+            p[4] = df_h(p[4], q->st[j]);
+            if (q->col[j] != m->quad[0].col[0]) one = 0;
+        }
+    for (i = 0; i < m->ncmd; i++)
+        p[5] = df_h(df_h(df_h(p[5], m->cmd[i].nq | (u32)m->cmd[i].pad << 16), m->cmd[i].tex_lo), m->cmd[i].tex_hi);
+    if (one) df_l.u |= 4;
+    if (reason >= 2) {
+        if (df[k].nv != m->nv || df[k].nq != m->nq || df[k].nc != m->ncmd) df_l.m |= 64;
+        for (i = 0; i < DF_PARTS; i++)
+            if (df[k].part[i] != p[i]) df_l.m |= bit[i];
+        for (i = 0; i < 8 && i < df[k].n; i++)
+            if (df[k].old[i] == h) df_l.h |= 1;
+        if (voff != ~0u && !(df_l.m & 64)) {
+            const KH1GpuVertPpp *v = (const KH1GpuVertPpp *)(const void *)(kh1_natvb_mem + voff);
+            df_l.p = df_l.c = df_l.s = 0;
+            for (i = 0; i < m->nq; i++) {
+                const KH1B3870Quad *q = &m->quad[i];
+                u32 dp = 0, dc = 0, dt = 0;
+                for (j = 0; j < 4; j++) {
+                    KH1GpuVertPpp o;
+                    f32 oc[3];
+                    u32 col, st;
+                    __builtin_memcpy(&o, &v[i * 4 + j], sizeof o);
+                    __builtin_memcpy(oc, j == 0 ? o.q0 : j == 1 ? o.q1 : j == 2 ? o.q2 : o.q3, 12);
+                    for (c = 0; c < 3; c++) {
+                        u32 d = (u32)((s32)m->pos[3 * (q->idx[j] < m->nv ? q->idx[j] : 0) + c] - (s32)oc[c]);
+                        dp |= d;
+                        if (!i && !j) d0[c] = d;
+                        else if (d0[c] != d) um = 0;
+                    }
+                    __builtin_memcpy(&col, o.rgba, 4);
+                    dc |= col != q->col[j];
+                    st = (u32)o.s | (u32)o.t << 16;
+                    st = ((q->st[j] & 0xffff) - (st & 0xffff) & 0xffff) | (q->st[j] >> 16) - (st >> 16) << 16;
+                    dt |= st;
+                    if (!i && !j) ds = st;
+                    else if (ds != st) us = 0;
+                }
+                df_l.p += dp != 0, df_l.c += dc != 0, df_l.s += dt != 0;
+            }
+            if (df_l.p && um) df_l.u |= 1;
+            if (df_l.s && us) df_l.u |= 2;
+        }
+    } else
+        df[k].n = 0;
+    for (i = 0; i < GM_TAB; i++)
+        if (i != k && gm_tab[i].nq && gm_tab[i].hash == h) df_l.h |= 2;
+    for (i = 0; i < DF_PARTS; i++) df[k].part[i] = p[i];
+    df[k].nv = m->nv, df[k].nq = m->nq, df[k].nc = m->ncmd;
+    df[k].old[df[k].n++ & 7] = h;
+}
+static void df_say(const KH1B3870GpuMesh *g, u32 read, u32 room, u32 wrote) {
+#ifdef KH1_VITA
+    if (kh1_vita_log)
+        kh1_vita_log("kh1-vita: b3870diff: f=%u mdl=%08x:%08x r=%u m=%u nv=%u nq=%u nc=%u p=%d c=%d s=%d u=%u h=%u us=%u,%u,%u\n",
+                     df_l.f, g->model, g->verts, df_l.reason, df_l.m, df_l.nv, g->nq, g->ncmd, df_l.p, df_l.c, df_l.s,
+                     df_l.u, df_l.h, read, room, wrote);
+#else
+    (void)g, (void)read, (void)room, (void)wrote;
+#endif
+}
 static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm);
 /* ---- #284 diagnostics (b3870dbg bits, 0 the default; docs/native-b3870.md "b3870gpu=1 against b3870gpu=0") ----
  * 256: a line per picture with b3870 calls (b3870pic: the frame, the calls, those on the GPU, those refused for a full
@@ -970,7 +1060,7 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
     u32 h, k, vb, ib, off, vl, room = 0, f;
     GmKeep smp;
     int rm, took; /* (#344: rooms one a mesh) */
-    unsigned long long t0, t1;
+    unsigned long long t0, t1, d0 = 0, d1 = 0, d2 = 0; /* (d*: b3870why=2's, #476) */
     if (!kh1_b3870_gpu || !&kh1_vita_gxm_ppp_ok || !kh1_vita_gxm_ppp_ok || !&kh1_vu1_draw || !kh1_vu1_draw ||
         !&kh1_natobj_res_alloc || !&kh1_natvb_mem || !kh1_natvb_mem) {
         kh1_b3870_why_last = B3870_WHY_OFF;
@@ -1007,7 +1097,9 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
         int fresh = g->model != s2 || g->verts != vl;
         /* #440: why (the b3870why line's "made": the slot empty, another model in it, this model's words changed, its
          * room gone or the reserve laid out again) */
-        kh1_b3870_made_n[!g->nq ? 0 : fresh ? 1 : g->hash != h ? 2 : 3]++;
+        u32 reason = !g->nq ? 0 : fresh ? 1 : g->hash != h ? 2 : 3;
+        u32 was = reason >= 2 && (!rm || (g->room && kh1_natobj_fx_live(g->room))) ? g->voff : ~0u;
+        kh1_b3870_made_n[reason]++;
         if (took) h = gm_full(&w); /* (the mesh is built from the words as they are: the hash too) */
         /* #344: the mesh this one replaces (another key in the slot, or its hash moved) gives its room back, once the GPU
          * is past its last draw (natobj.c no_fr_sweep); a room natobj evicted is gone already (fx_live 0) */
@@ -1020,6 +1112,12 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
             kh1_b3870_gpu_n[1]++;
             return 0;
         }
+        if (kh1_b3870_why_t > 1) { /* (#476: compared outside the parts' time) */
+            d0 = why_clock();
+            df_take(k, h, &m, was, reason, f);
+            d1 = why_clock();
+            d0 -= t1, t1 = d1 - d0; /* (d0: the mesh read; t1 moved past the compare) */
+        }
         vb = m.nq * 4 * (u32)sizeof(KH1GpuVertPpp);
         ib = (m.nq * 6 * 2 + 31) & ~31u;
         if (!(rm ? kh1_natobj_fx_alloc(vb + ib + 64, &off, &room) : kh1_natobj_res_alloc(vb + ib + 64, &off))) {
@@ -1027,6 +1125,7 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
             kh1_b3870_gpu_n[2]++;
             return 0;
         }
+        if (kh1_b3870_why_t > 1) d2 = why_clock();
         off = (off + 63) & ~63u; /* (the vertices at a multiple of their size: natdraw.h) */
         if (!kh1_b3870_gpu_verts(&m, (KH1GpuVertPpp *)(void *)(kh1_natvb_mem + off), m.nq * 4,
                                  (u16 *)(void *)(kh1_natvb_mem + off + vb), m.nq * 6)) {
@@ -1051,6 +1150,8 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
         gm_keep(g, &w, &smp, fresh);
         kh1_b3870_gpu_n[4]++;
         PT_ADD(1, t1);
+        if (kh1_b3870_why_t > 1)
+            df_say(g, (u32)(d0 / 1000ull), (u32)((d2 - d1) / 1000ull), (u32)((why_clock() - d2) / 1000ull));
     } else
         gm_keep(g, &w, &smp, 0);
     kh1_b3870_why_last = B3870_WHY_GPU;
