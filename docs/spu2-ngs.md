@@ -1,5 +1,10 @@
 # SPU2 on the Vita's audio DSP (SceNgs): the prototype (2026-12-13)
 
+**2026-12-22 (#469): `sndngs=0` is the default again**, and with `sndngs=1` the streamed voice clips are mixed on the
+ARM. On the DSP they went silent after 161 ms and popped at each refill (docs/voice-streams.md). The mixer's CPU on
+the same Vita routes, median a 2 s window, 0.8.304 (ARM) against 0.8.305 (NGS): di3 304 / 303 ms, tt 287-294 /
+284-286 ms, dj 324-326 / 295-300 ms.
+
 The owner chose to try a native SPU2: the mix done by the Vita's audio DSP through SceNgs instead of the ARM model
 (`host/port/spu2.c`, 185-263 ms of mix and 43 ms of output a 2 s window in the 0.4.3 logs, on cores 0-2). Step 0 is a
 standalone prototype, before any change to the game.

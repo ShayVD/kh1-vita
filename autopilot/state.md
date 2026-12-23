@@ -11,32 +11,47 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 411,
-      "branch": "feat/411-owner-natmapc5back-on-or-off-by-default",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-411",
-      "started_at": "2026-12-23T01:56Z",
+      "issue": 448,
+      "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
+      "started_at": "2026-12-23T04:42Z",
       "last_commit_at": null,
       "files": [
-        "host/vita/keys/keys_natmap.c",
-        "host/port/natmap.c",
-        "docs/decisions.md"
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/null/gsmem.h",
+        "host/vita/keys/keys_gs.c",
+        "docs/gs-worker-ops.md",
+        "tests/host/gsfast_test.c"
       ],
-      "agent": "ad1bdea54f33eda0b",
-      "reported": true
+      "agent": "aa4a8cc1c76f6de53"
     },
     {
-      "issue": 476,
-      "branch": "perf/476-b3870-rebuild-only-what-changed-in-an",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-476",
-      "started_at": "2026-12-23T03:24Z",
+      "issue": 479,
+      "branch": "fix/479-natobj-fall-back-when-the-lit-skinned-or",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-479",
+      "started_at": "2026-12-23T06:04Z",
       "last_commit_at": null,
       "files": [
-        "host/port/b3870mesh.c",
-        "host/vita/keys/keys_vu.c",
-        "docs/native-b3870.md",
-        "tests/host/vu0r_native_test.c"
+        "host/port/natobj.c",
+        "host/vita/main.c",
+        "host/null/main.c"
       ],
-      "agent": "ab332dc5f85899696"
+      "agent": "aa217d847ca1f31a0"
+    },
+    {
+      "issue": 471,
+      "branch": "fix/471-atfree-reads-the-gs-worker-s-cache",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-471",
+      "started_at": "2026-12-23T11:58Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/null/pipes.c",
+        "host/port/texcache.c",
+        "tests/host/atfree_test.c"
+      ],
+      "agent": "a5f77a4745d5aeee9"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -526,18 +541,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "gumsend=3 (Gummi VIF1 chains taken at their send)",
       "ab": "Gummi flight, gumsend=3 vs 0",
       "read": "game thread ms a window, pictures/s",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: dma.v1.walked up to 46,914 a window to 0; time not measured"
+      "note": "0.8.310 session 2026-12-23: Gummi flight, frames 7000-9000: 22.39 / 22.17 pictures/s on, 20.53 off; game thread 38.7-39.3 ms a picture against 42.6. Stays on"
     },
     {
       "issue": 441,
       "what": "b3870tab=1 (effects mesh cache, 128 sets of 4 ways)",
       "ab": "DI room 5 storm, b3870why=1, b3870tab=0 vs default",
       "read": "b3870why made and key, [O4] b3870room peak, game thread ms a window, effects all there",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: another-model rebuilds 4,842 to 1, meshes made -30 %; time not measured"
+      "note": "0.8.310 session 2026-12-23: storm b3870 301 ms a window off, 256-258 on (game thread); pictures/s equal (28.19 against 28.19 / 27.89), GPU-bound; room peak 4,588 of 8,192 KiB, nothing refused. Stays on"
     },
     {
       "issue": 448,
@@ -553,27 +568,36 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "gumfeed=1 (Gummi microcode not re-fed when micro memory holds it)",
       "ab": "Gummi flight, gumfeed=1 vs 0",
       "read": "game thread ms a window, pictures/s",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: KiB fed without models -86 %; 229,140 blocks checked, 0 differ; time not measured, may be small"
+      "note": "0.8.310 session 2026-12-23: Gummi flight, frames 7000-9000: game thread 38.7-39.3 ms a picture on, 40.16 off; pictures/s 22.39 / 22.17 against 21.84, one run off. Stays on"
     },
     {
       "issue": 470,
-      "what": "atfobj=1 (no alpha test on lit object draws that cannot fail it)",
-      "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0",
-      "read": "3D GPU ms a window; the worker-a-frame-ahead count in the atfobj= line",
-      "status": "queued",
+      "what": "atfobj=1 (lit object draws lose the alpha test only where that adds no program or pipeline change)",
+      "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0 and atfobj=3 vs 0, one VPK",
+      "read": "3D GPU ms a window; the recording thread ms for atfobj=1",
+      "status": "no-gain",
       "needs": "hardware",
-      "note": "Vita3K: 70 % of tt and 54 % of dj lit draws; all blended, so only the discard cost can go; default to 0 if within noise"
+      "note": "0.8.310 session 2026-12-23, gputime=1: tt recording thread 19.4-19.8 ms a picture off, 26.4-27.5 with 1, 26.6-27.3 with 3; GPU busy about 1 ms less at best, pictures/s equal; dj no gain. Default 0 from batch 114. The tt runs played world 3 room 0 then 9 (Wonderland newest save, #484), the same in all three"
     },
     {
       "issue": 454,
       "what": "blitgpu=1 blitsel=1 (slot-capture blits as GPU scenes)",
       "ab": "DI room 5 storm event (needs #455), blitsel=0 blitgpu=0 vs defaults, and one run with blitgpu=2",
       "read": "by caller:, blits:, blitgpu= lines (control 0 wrong pixels, 0 differed); GPU thread wait ms a window; CDRAM",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: slot-capture waits 7-84 a run to 0; blitgpu check cannot run on Vita3K; default off if the check differs"
+      "note": "0.8.310 session 2026-12-23 storm: blit waits 233 ms a window to 0; pictures/s 28.2 / 27.9 against 27.4 (one run, tab=0 too), worst window 25.4 / 24.4 against 22.4; blitgpu=2: control 0, 968 compared, 0 differed. Stays on"
+    },
+    {
+      "issue": 476,
+      "what": "b3870pos=1 (only the positions of an effect mesh rebuilt)",
+      "ab": "DI room 5 storm event (needs #455), b3870why=1, b3870pos=0 vs 1",
+      "read": "made in the b3870why line, [O4] b3870room peak, game thread ms a window, effects all there",
+      "status": "gain",
+      "needs": "hardware",
+      "note": "0.8.310 session 2026-12-23 storm: b3870 time 305 to 257 ms a window of the game thread, pictures/s equal (GPU-bound); b3870pos=2: 7,219 checked, 0 differ. Stays on"
     }
   ],
   "owner_decisions": [
@@ -790,7 +814,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "425": 2,
     "424": 1,
     "428": 2,
-    "434": 1
+    "434": 1,
+    "448": 1,
+    "470": 1
   },
   "blocked": [
     260,
@@ -805,25 +831,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "job": null,
   "batch": {
-    "n": 112,
+    "n": 114,
     "lane": 7,
-    "branch": "batch/112",
-    "base": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08",
+    "branch": "batch/114",
+    "base": "aaddc3c9a0974413ca2ae3053f91cd64947c16f6",
     "issues": [
-      448,
-      474,
-      473,
-      470,
-      454,
-      430
+      481,
+      480,
+      484
     ],
     "merges": [
-      "953b5d5a81bf713d5cd3bd4cca11175f36017664",
-      "1d3e4eaf13bfac2f1e8d36fce085bfda09af3abc",
-      "46a8bd199ec57ed3223b63951ef7464ad27e9d91",
-      "d43bc78e659881b48f380afb58e3e15b387566f7",
-      "26a9a3934a880440945b77c869e0b7f77f142854",
-      "b27f9de61cded5758b6f1c65721c1fbea693cd2f"
+      "c015b75a3bc8f7ac67d5522ca3d312584785a9a1",
+      "3291162df9d4bd6c2100aa7bddfbc02096260164",
+      "9d5c641de64245aa5c62322838041dd1a24dd5b7"
     ],
     "step": "testing"
   },
@@ -895,10 +915,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-111",
-        "commit": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-113",
+        "commit": "2deb46b6933d13b453a8e9e9346af548c8188180"
       },
-      "last_good": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08"
+      "last_good": "2deb46b6933d13b453a8e9e9346af548c8188180"
     }
   },
   "lanes": [
@@ -1365,3 +1385,30 @@ continue.
 - 2026-12-23T03:24Z vita 7: #430 gate PASS; batch 112 (448 474 473 470 454 430) testing
 - 2026-12-23T03:24Z vita 7+8: batch 112 test started (44ad995d); dispatched #476; 2 workers: #411 #476
 - 2026-12-23T04:34Z vita 7: #411 attempt 3: natmapc5=2 not better (specks, +8.5 to +15 XGKICKs, +12-22 % pipe.sets), default stays 1 by the owner's rule; comments-only branch gating; filed 483. Batch 112: build, link and routes rc=0, storm pictures identical, FAIL on pipe.sets/prog.binds and gpu.gsreads; finding the cause
+- 2026-12-23T04:42Z vita 7: batch 112 FAIL on counters: #470 raises pipe.sets / prog.binds, #448 raises gpu.gsreads (shown with atfobj=0 / srcback=0 on the same VPK); both taken out (attempt 1 failed), batch rebuilt (474 473 454 430 411) and testing; old one kept as batch-112-fail1
+- 2026-12-23T04:42Z vita 7: attempt 2 dispatched for #448 and #470; 3 workers with #476
+- 2026-12-23T05:05Z vita 8: #476 attempt 1 reported (b3870pos=1), gate running; joins batch 113
+- 2026-12-23T06:02Z vita 7+8: batch 112 PASS (0ce7b3ee): link check rc=0, 10 routes rc=0, 9 perf scenes all same; merged 9e8fd64d, closed #474 #473 #454 #430 #411, baseline = batch-112; #476 waits for batch 113
+- 2026-12-23T06:02Z vita 7+8: batch/113 open (476)
+- 2026-12-23T06:04Z vita 7+8: dispatched #479 #481 #455; 5 workers with #448 #470 (attempt 2)
+- 2026-12-23T07:52Z vita 8: #455 attempt 1 reported: di5_storm_vita.txt, no save needed; the old pad failed on the console's save, not on timing. Gate running. After its merge: add hw_routes di5storm to config.json and hw keys to perf_candidates 441 454 476 (plan S1-S5 in the report). Filed 484. kb candidate for the retro: route-fails-on-console-check-the-save-first
+- 2026-12-23T07:54Z vita 7: #470 attempt 2 reported: atfobj=1 adds no pipe.sets / prog.binds (checked by me: tt dj di3scene po7, +0.0%), stays the default (AGENTS.md: improvements on); its gate runs beside #455's
+- 2026-12-23T08:53Z vita 8: #455 gate PASS, merged into batch/113 (476 455). After batch 113 lands: hw_routes di5storm in config.json, hw keys for 441 454 476; use its pad for the batch's storm check
+- 2026-12-23T08:57Z vita 7: #470 attempt 2 gate PASS, merged into batch/113 (476 455 470)
+- 2026-12-23T08:57Z vita 7+8: batch 113 (476 455 470) testing; nothing free to dispatch before it lands
+- 2026-12-23T09:04Z vita 7+8: owner: Vita is back at 192.168.2.20, "audio fix and everything on vita": yes to install one build with PR 475's audio fix and the batch. fix/469-dialogue-audio merged into batch/113 before its build, run restarted. PR 475 itself stays unmerged (owner's)
+- 2026-12-23T10:03Z vita 7+8: KH-Vita-0.8.310-batch113-audio.vpk (batch 113 at 682def5b with PR 475's audio fix) installed on the Vita, readback in runtime/hw-0.8.310-install. Storm pictures 4 of 4 as develop's, talking scene 42 clips 0 lost (Vita3K). Owner heard rc1's audio clean on the console; four-core sound not heard yet (core 3 refused in that run). Batch routes still running
+- 2026-12-23T10:06Z vita 7+8: PR 475 merged into main (4c75adaa) and #469 closed, by the audio session on the owner's word. That session (local_1f17a65d) now syncs develop and main on GitHub for the owner: do NOT push develop until origin/develop has its merge, then fetch and merge refs/remotes/origin/develop first. Batch 113 holds the same audio commits
+- 2026-12-23T10:29Z vita 7+8: owner: "anything else to test on vita and unblock loop? test all now": hardware session on the installed 0.8.310, runtime/hw-0.8.310/run.sh, 18 runs (#454 #441 #476 #470 #473 #421); touch runtime/hw-0.8.310/STOP ends it after the current run
+- 2026-12-23T11:17Z vita 7+8: batch 113 PASS by hand (682def5b: 476 455 470 + PR 475's audio): link check rc=0, 10 routes rc=0; only tt walk gpu.gsreads +6.5 %, shown to be noise (3 runs each in runs/batch-113-noise: develop 861-1022, batch 938-1050 in the window); storm pictures 4 of 4 identical. Merged 2deb46b6 locally, NOT pushed and issues not closed: the audio session's develop sync comes first. Vita: storm GPU-bound (gputime 1985-2023 ms of a ~2 s window, 3D target 72 %, ~300 ms in ~375 scenes of 1-2 draws)
+- 2026-12-23T11:18Z vita 7+8: dispatched #480 #484 from local develop; filed #485 (storm's small GPU scenes); 5 workers with #448 #479 #481
+- 2026-12-23T11:43Z vita 7: #481 attempt 1 reported (blits are texture animation, blitmap=1), gate running; tgt_at filed as an issue; #470 no gain on dj's comparable stretch; Vita session 10 of 18 runs done
+- 2026-12-23T11:46Z vita 7: #481 gate PASS; batch/114 open (481)
+- 2026-12-23T11:46Z vita 7: #442 closed as not planned: barrier + sync 24-25 ms of a ~2 s window on the console, storm GPU-bound
+- 2026-12-23T11:58Z vita 7: #480 counted, not built; gate PASS, in batch 114. Its by-target count: atfobj=1 drops ~nothing in the 3D target (tt 0, dj 52)
+- 2026-12-23T11:59Z vita 7: dispatched #471; 4 workers: #448 #479 #484 #471
+- 2026-12-23T12:03Z vita 7: #470 a loss on the console, atfobj default 0 in batch 114; #484 attempt 1 reported (tt / tt2 / di3 console numbers since 0.8.304 are another scene), gate running
+- 2026-12-23T12:06Z vita 7: #484 gate PASS, to merge into batch 114 once its make test ends. When 114 lands: replace hw_routes tt / tt2 / di3 by ttnew / tt2new / di3new (entries in reports/484-1.md). Owed on the console: those three once, #457's skip guard on ttnew, #481 blitmap
+- 2026-12-23T12:09Z vita 7: #484 in batch 114 with atfobj=0 (14677a0a); 3 workers: #448 #479 #471
+- 2026-12-23T12:10Z vita 7: batch 114 (481 480 484, atfobj=0) test started (9d5c641d)
+- 2026-12-23T12:36Z vita 7+8: Vita session on 0.8.310 done, 18 of 18 rc 0 (runtime/hw-0.8.310/RESULTS.md): #421 #441 #454 #473 #476 gains and stay on, #470 off. Gummi flight 22 pictures/s, game thread 39 ms a picture: the next CPU target; storm: the GPU. Docker queue long: #448, #479, audio sync, #471, batch 114's link check one after another

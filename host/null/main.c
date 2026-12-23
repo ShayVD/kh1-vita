@@ -3147,20 +3147,33 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATVB")) kh1_natvb = atoi(getenv("KH1_HOST_NATVB")); /* 2026-11-02: natdraw.h natvb */
         if (getenv("KH1_HOST_NATVBMAP")) kh1_natvb_map = atoi(getenv("KH1_HOST_NATVBMAP")); /* 2026-11-06: P0 / P4 too */
         { /* #439: the GPU stand-in (gxm.c, started by tests/host/gxm_mock.c's constructor with KH1_HOST_GXM >= 2) without
-           * its lit or map vertex variants draws nothing for those draws (#428): their switches off, as host/vita/main.c
-           * does after kh1_vita_gxm_init, so a missing variant is a log line and the old path, not missing geometry */
+           * its lit or map vertex variants (#474: or its skinned or five-bone ones) draws nothing for those draws (#428):
+           * their switches off, as host/vita/main.c does after kh1_vita_gxm_init, so a missing variant is a log line and
+           * the old path, not missing geometry */
             extern int kh1_vita_gxm_init(void) __attribute__((weak));
             extern int kh1_vita_gxm_lit_ok __attribute__((weak)), kh1_vita_gxm_map_ok __attribute__((weak));
+            extern int kh1_vita_gxm_skin_ok __attribute__((weak)), kh1_vita_gxm_sk5_ok __attribute__((weak));
             extern int kh1_natmap_sc;
             const char *gx = getenv("KH1_HOST_GXM");
-            if (kh1_vita_gxm_init && &kh1_vita_gxm_lit_ok && &kh1_vita_gxm_map_ok && gx && atoi(gx) >= 2) {
+            if (kh1_vita_gxm_init && &kh1_vita_gxm_lit_ok && &kh1_vita_gxm_map_ok && &kh1_vita_gxm_skin_ok &&
+                &kh1_vita_gxm_sk5_ok && gx && atoi(gx) >= 2) {
+                if (!kh1_vita_gxm_skin_ok && (kh1_vu1_nat_skin || kh1_vu1_natvb13 >= 2))
+                    printf("kh1-host: the GPU stand-in has no skinned vertex variants: natskin=%d natvb13=%d turned off "
+                           "(P13's bones summed on the CPU)\n", kh1_vu1_nat_skin, kh1_vu1_natvb13);
+                if (!kh1_vita_gxm_skin_ok) kh1_vu1_nat_skin = 0;
+                if (!kh1_vita_gxm_skin_ok && kh1_vu1_natvb13 >= 2) kh1_vu1_natvb13 = 0; /* (1's entries are not skinned) */
+                if ((!kh1_vita_gxm_sk5_ok || !kh1_vita_gxm_skin_ok) && kh1_vu1_natvb13b5)
+                    printf("kh1-host: the GPU stand-in has no five-bone vertex variants: natvb13b5=%d turned off "
+                           "(P13's five-bone runs parsed every time)\n", kh1_vu1_natvb13b5);
+                if (!kh1_vita_gxm_sk5_ok || !kh1_vita_gxm_skin_ok) kh1_vu1_natvb13b5 = 0;
                 if (!kh1_vita_gxm_lit_ok && (kh1_natvb12 || kh1_natvbgum))
                     printf("kh1-host: the GPU stand-in has no lit vertex variants: natvb12=%d natvbgum=%d turned off "
                            "(P12's and the Gummi batches' colours on the CPU)\n", kh1_natvb12, kh1_natvbgum);
                 if (!kh1_vita_gxm_lit_ok) kh1_natvb12 = 0, kh1_natvbgum = 0;
                 if (!kh1_vita_gxm_map_ok && (kh1_natvb3 || kh1_natmap_sc))
                     printf("kh1-host: the GPU stand-in has no map vertex variants: natvb3=%d natmap_sc=%d turned off "
-                           "(P2 / P3's fog and scroll and natmap's colour scale on the old path)\n", kh1_natvb3, kh1_natmap_sc);
+                           "(P2 / P3's fog and scroll and natmap's colour scale on the old path; natfar's P2 objects are walked)\n",
+                           kh1_natvb3, kh1_natmap_sc);
                 if (!kh1_vita_gxm_map_ok) kh1_natvb3 = 0, kh1_natmap_sc = 0;
             }
         }

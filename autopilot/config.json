@@ -274,6 +274,17 @@
       "config": [
         "frames=8600"
       ]
+    },
+    {
+      "name": "di5storm",
+      "pad": "tests/host/pads/di5_storm_vita.txt",
+      "timeout": 1500,
+      "config": [
+        "goto=1,5,14",
+        "skipscenes=1",
+        "scenelog=1",
+        "frames=10000"
+      ]
     }
   ],
   "worktree_setup": {
