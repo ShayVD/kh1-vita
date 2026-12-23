@@ -3246,7 +3246,7 @@ int main(int argc, char **argv) {
             extern int kh1_vita_gxm_sk5_ok __attribute__((weak));
             extern int kh1_natobj_variants(int lit, int skin, int sk5, char *b, int n);
             const char *gx = getenv("KH1_HOST_GXM");
-            char nob[192];
+            static char nob[192]; /* (not on main's stack: the game runs on it, its addresses as before) */
             if (kh1_vita_gxm_init && &kh1_vita_gxm_lit_ok && &kh1_vita_gxm_skin_ok && &kh1_vita_gxm_sk5_ok && gx &&
                 atoi(gx) >= 2 &&
                 kh1_natobj_variants(kh1_vita_gxm_lit_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_sk5_ok && kh1_vita_gxm_skin_ok,

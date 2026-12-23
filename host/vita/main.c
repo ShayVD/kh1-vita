@@ -4692,7 +4692,7 @@ int main(int argc, char **argv) {
         if (!kh1_vita_gxm_sk5_ok || !kh1_vita_gxm_skin_ok) kh1_vu1_natvb13b5 = 0; /* 2026-11-12: nor five-bone entries */
         { /* #479: nor natobj's parts in a form with no shader (natobj.c; its config keys were read before the shaders) */
             extern int kh1_natobj_variants(int lit, int skin, int sk5, char *b, int n);
-            char nob[192];
+            static char nob[192]; /* (not on main's stack: the game runs on it, its addresses as before) */
             if (kh1_natobj_variants(kh1_vita_gxm_lit_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_sk5_ok && kh1_vita_gxm_skin_ok,
                                     nob, sizeof nob))
                 vlog("kh1-vita: %s\n", nob);
