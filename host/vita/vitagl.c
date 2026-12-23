@@ -3984,6 +3984,109 @@ static void bg_compare(Target *s, Target *d) {
                      bg_e[fy >> 31][(fy & 0xFFFF) * t[fy >> 31]->stride + fx]);
 }
 
+/* #481 (config blitmap=, default 1; 0 = as #454: every blit copies w x h pixels at the transfer's numbers; 2 = 1 with
+ * its check): cmdbuf.c names a transfer's targets (tgt_at) as if its buffers were CT32, 64 x 32 a page.  A PSMT4 page
+ * is 128 x 128: Destiny Islands room 5's texture animation (texanim.c func_00101a18, a 128 x 64 texel cell of an atlas
+ * over the texture's place) was so taken for a copy between the slot capture and the off-screen target.  Here the GS
+ * blocks the two rectangles lie in are worked out by their own format's layout, against the pages of every target:
+ *   - the destination in no target: no target's pixel changes, and GS memory's model has made the copy already (the
+ *     texture cache reads it there): nothing to flush, wait for or draw;
+ *   - the destination in targets, the source in none: GS memory has the source's bytes, so the destination's blocks are
+ *     pended from it, as an upload's are;
+ *   - both in targets: the pixels may be the GPU's alone: #454's path, as before.
+ * The check (2) finds both sets again texel by texel, by the blocks' numbers as an upload's list has them, and counts the
+ * transfers whose sets differ; and for a copy of whole blocks it compares the destination's blocks in the frame copy of
+ * GS memory with the source's (the model made the copy; a block loaded again later in the same frame also differs) */
+int kh1_vita_blitmap = 1;
+volatile u32 kh1_vita_bm_none, kh1_vita_bm_lost, kh1_vita_bm_gs, kh1_vita_bm_gpu, kh1_vita_bm_checked, kh1_vita_bm_bad,
+    kh1_vita_bm_blk, kh1_vita_bm_blkbad;
+/* the targets (bit i: r->tgt[i]) with pixels in the pages of a w x h rectangle at (x, y) of the buffer bb (BITBLTBUF's
+ * half: BP, BW, PSM), one address every 8 x 8 texels (a block's smallest side: every block is met); ~0u for a format the
+ * model does not have */
+static u32 bm_targets(const KH1CmdRec *r, u32 bb, u32 x, u32 y, u32 w, u32 h) {
+    u32 psm = bb >> 24 & 63, bp = bb & 0x3FFF, bw = bb >> 16 & 63, pg[16] = { 0 }, i, q, m = 0, xx, yy, sh;
+    if (kh1_gsmem_addr(psm, 0, 1, 0, 0) == ~0u)
+        return ~0u;
+    sh = psm == KH1_PSMT4 ? 14 : psm == KH1_PSMT8 ? 13 : (psm & 0xF) == 2 || (psm & 0xF) == 0xA ? 12 : 11; /* a page's units */
+    for (yy = y & ~7u; yy < y + h; yy += 8)
+        for (xx = x & ~7u; xx < x + w; xx += 8) {
+            q = kh1_gsmem_addr(psm, bp, bw, xx & 2047, yy & 2047) >> sh & 511;
+            pg[q >> 5] |= 1u << (q & 31);
+        }
+    for (i = 0; i < r->ntgt && i < KH1_CMD_TARGETS; i++) {
+        u32 f = r->tgt[i] >> 8 & 0xFFF;
+        for (q = f; q < f + r->tpages[i] && q < 512; q++)
+            if (pg[q >> 5] >> (q & 31) & 1) {
+                m |= 1u << i;
+                break;
+            }
+    }
+    return m;
+}
+static void pend_add(Target *t, u32 key, const KH1CmdXfer *x, u32 dx, u32 dy, u32 w, u32 h);
+/* the check: a texel's block, by pend_add_calc's units */
+static u32 bm_block(u32 bb, u32 x, u32 y) {
+    u32 psm = bb >> 24 & 63, a = kh1_gsmem_addr(psm, bb & 0x3FFF, bb >> 16 & 63, x & 2047, y & 2047);
+    a >>= psm == KH1_PSMT4 ? 3 : psm == KH1_PSMT8 ? 2 : (psm & 0xF) == 2 || (psm & 0xF) == 0xA ? 1 : 0;
+    return a >> 6 & 0x3FFF;
+}
+static u32 bm_check_targets(const KH1CmdRec *r, u32 bb, u32 x, u32 y, u32 w, u32 h) {
+    u32 i, xx, yy, m = 0;
+    if (kh1_gsmem_addr(bb >> 24 & 63, 0, 1, 0, 0) == ~0u)
+        return ~0u;
+    for (yy = y; yy < y + h; yy++)
+        for (xx = x; xx < x + w; xx++) {
+            u32 b = bm_block(bb, xx, yy);
+            for (i = 0; i < r->ntgt && i < KH1_CMD_TARGETS; i++) {
+                u32 b0 = (r->tgt[i] >> 8 & 0xFFF) * 32;
+                if (b >= b0 && b < b0 + r->tpages[i] * 32)
+                    m |= 1u << i;
+            }
+        }
+    return m;
+}
+static void bm_check(const KH1CmdRec *r, const KH1CmdXfer *x, u32 src, u32 dst) {
+    u32 s1 = bm_check_targets(r, x->bb_lo, x->sx, x->sy, x->w, x->h), xx, yy,
+        d1 = bm_check_targets(r, x->bb_hi, x->dx, x->dy, x->w, x->h);
+    kh1_vita_bm_checked++;
+    if ((s1 != src || d1 != dst) && kh1_vita_bm_bad++ < 16)
+        kh1_vita_log("kh1-vgl: blitmap check: game frame %u: BITBLTBUF %08x %08x (%u, %u) to (%u, %u) %u x %u: targets %08x to "
+                     "%08x, by its texels %08x to %08x\n", kh1_vita_game_frame, x->bb_lo, x->bb_hi, x->sx, x->sy, x->dx, x->dy,
+                     x->w, x->h, src, dst, s1, d1);
+    if (!kh1_pipes_snap || src == ~0u || dst || (x->bb_lo ^ x->bb_hi) >> 24 & 63 || (x->sx | x->sy | x->dx | x->dy | x->w | x->h) & 15 ||
+        ((x->bb_lo >> 24 & 63) == KH1_PSMT4 && (x->sx | x->dx | x->w) & 31))
+        return;
+    for (yy = 0; yy < x->h; yy += 16) /* (every PSMT8 / PSMT4 block; of the smaller blocks a part) */
+        for (xx = 0; xx < x->w; xx += 16) {
+            u32 w[64];
+            memcpy(w, kh1_gsmem_snap_block(bm_block(x->bb_lo, x->sx + xx, x->sy + yy)), 256);
+            kh1_vita_bm_blk++;
+            kh1_vita_bm_blkbad += memcmp(w, kh1_gsmem_snap_block(bm_block(x->bb_hi, x->dx + xx, x->dy + yy)), 256) != 0;
+        }
+}
+/* the transfer x by its real blocks: 1 done (no target's pixels move), 0 #454's path */
+static int blit_map(const KH1CmdRec *r, const KH1CmdXfer *x) {
+    u32 src = bm_targets(r, x->bb_lo, x->sx, x->sy, x->w, x->h), dst = bm_targets(r, x->bb_hi, x->dx, x->dy, x->w, x->h), i;
+    if (kh1_vita_blitmap >= 2)
+        bm_check(r, x, src, dst);
+    if (src == ~0u || dst == ~0u || (src && dst)) {
+        kh1_vita_bm_gpu++;
+        return 0;
+    }
+    if (!dst) {
+        if (src)
+            kh1_vita_bm_lost++; /* (a target's pixels copied to a place no target has: GS memory's bytes only) */
+        else
+            kh1_vita_bm_none++;
+        return 1;
+    }
+    kh1_vita_bm_gs++;
+    i = (u32)__builtin_ctz(dst); /* (the first, as an upload's: tgt_at) */
+    if (tgt[i].mem)
+        pend_add(&tgt[i], r->tgt[i], x, x->dx, x->dy, x->w, x->h);
+    return 1;
+}
+
 static int pend_outside(const Target *t, u32 b) {
     u32 pg = ((b & 0x3FFF) - t->fbp * 32) >> 5 & 511;
     return !t->fbw || pg % t->fbw * 64 >= t->w || pg / t->fbw * 32 >= t->h;
@@ -6097,6 +6200,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                              c->h);
                     break;
                 }
+                if (kh1_vita_blitmap && blit_map(r, &k->x)) /* #481: no target's pixels move */
+                    break;
                 bk = kh1_vita_blit_k[s->rt < 8 ? s->rt : 7][d->rt < 8 ? d->rt : 7]; /* #454 */
                 for (j = 0; j < KH1_CMD_TARGETS; j++)
                     if (tgt[j].pend && &tgt[j] != s && &tgt[j] != d) {
