@@ -957,7 +957,7 @@ static void srcback_test(void) {
  * sent again every take, as an effect that starts again: its blocks wait again and the frame copy notes them (the GPU
  * thread reads the source); srcwait=0 leaves every one to the copy.  The bytes read are the same, no version moves */
 static void srcwait_test(void) {
-    static u32 ta[64 * 64];
+    static u32 ta[64 * 64], tb[64 * 64];
     const u32 bp = 0x1000, lo = bp | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30, hi = 6u >> 2;
     u32 on, n, b, noted, w[64], st[2] = { 0, 0 };
     int was = kh1_gsmem_srcback, off = kh1_gsmem_snapoff;
@@ -991,15 +991,24 @@ static void srcwait_test(void) {
         CHECK("srcwait: the copy's bytes", !memcmp(ta, sp_pool[0], sizeof ta));
         kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, ta, 64);
         CHECK("srcwait: GS memory's bytes", !memcmp(ta, sp_pool[0], sizeof ta));
-        /* a worker's read each take stores them again: put back once more only 64 takes after the first time */
+        /* a worker's read each take finds the bytes in GS memory: the blocks stay waiting, none stored and put back */
         for (n = 0; n < 80; n++) {
             kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, ta, 64);
+            CHECK("srcwait: a worker's read", !memcmp(ta, sp_pool[0], sizeof ta));
             kh1_gsmem_src_tag = 100;
             up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[0], 64 * 64 * 4);
             kh1_gsmem_src_tag = 0;
             kh1_gsmem_snap_take();
         }
-        CHECK("srcwait: not back and forth", kh1_gsmem_src_wait[2] == (on ? 128u : 0u) && !kh1_gsmem_src_wait[3]);
+        for (b = noted = 0; b < 64; b++) noted += kh1_gsmem_snap_src_block(bp + b, w);
+        CHECK("srcwait: still noted after the reads", noted == (on ? 64u : 0u));
+        CHECK("srcwait: not back and forth", kh1_gsmem_src_wait[2] == (on ? 64u : 0u) && !kh1_gsmem_src_wait[3]);
+        /* a write over a waiting block is seen, by the next read and as no repeat */
+        for (n = 0; n < 64 * 64; n++) ta[n] = n * 77 + 5;
+        up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, (const u8 *)ta, 64 * 32 * 4);
+        kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, tb, 64);
+        CHECK("srcwait: written over", !memcmp(tb, ta, 64 * 32 * 4) &&
+              !memcmp(tb + 64 * 32, sp_pool[0] + 64 * 32 * 4, 64 * 32 * 4) && !kh1_gsmem_src_wait[3]);
     }
     kh1_gsmem_srcback = was;
     kh1_gsmem_srcwait = 1;

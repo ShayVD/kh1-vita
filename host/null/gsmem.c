@@ -579,10 +579,13 @@ static int rect_in(const u8 *m, int slot, u32 *cx, u32 *ry, u32 psm, u32 bp, u32
     return 0;
 }
 
+static int lz_ro; /* (#448: below) */
 static u32 rect_cx[2048], rect_ry[2048]; /* (SPLIT_RECT's tables: rect_in keeps them filled for its last rectangle) */
 int kh1_gsmem_read_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride) {
     sb_why = SBW_RECT;
+    lz_ro = 1;
     if (lz_n) lz_rect(psm, bp, bw, x0, y0, w, h);
+    lz_ro = 0;
     return rect_in(vm, SPLIT_RECT, rect_cx, rect_ry, psm, bp, bw, x0, y0, w, h, out, stride);
 }
 
@@ -1542,6 +1545,10 @@ void kh1_gsmem_lz_off(void) {
 /* the blocks of the pages a rectangle's corners lie between (a rectangle's pages are among those: pages go row by
  * row); all of them when that is more than 64 pages or a PSM the model has not */
 static u32 blk_of(u32 psm, u32 a);
+/* #448 (srcwait): sb_in: block b waits in its source and GS memory holds its bytes too (sb_wait; nothing writes a waiting
+ * block's bytes there); lz_ro: a rectangle only read (kh1_gsmem_read_rect), which leaves such a block waiting */
+static u8 sb_in[16384];
+static void sb_in_check(u32 b);
 /* stage 4 part 2 (snapsrc=1): the blocks the rectangle's pixels lie in, a block-sized cell at a time (their pages hold
  * others: a CLUT uploaded beside a texture slot stored the slot's waiting blocks) */
 static void lz_cells(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
@@ -1550,6 +1557,10 @@ static void lz_cells(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
     for (y = y0 & ~(bhgt - 1); y < y0 + h; y += bhgt)
         for (x = x0 & ~(bwid - 1); x < x0 + w; x += bwid) {
             b = blk_of(psm, kh1_gsmem_addr(psm, bp, bw, x, y));
+            if (lz_ro && sb_of[b] && sb_in[b] && !lz_s[b]) {
+                if (kh1_gsmem_srcback == 2) sb_in_check(b);
+                continue;
+            }
             if (sb_of[b] || lz_s[b]) lz_block(b);
         }
 }
@@ -2065,14 +2076,12 @@ u32 kh1_gsmem_src_back[4];
  * Town: 17.2 blocks a frame of an off-screen target's upload, gpu.gsreads 1.07 -> 19.8).  With srcwait a repeat of a
  * binding also named since the last take but one puts those blocks back to wait in their source (sb_wait): the same
  * bytes, so no version, stamp or hash moves.  A rarer upload is left stored: it would only be stored again for its age.
- * And a binding's blocks are put back at most once in SB_REWAIT takes: small uploads the worker itself reads
- * (kh1_gsmem_read_rect stores them) went back and forth in the day-end cutscene, a store and a page for the take each
- * time (gs.snap.pages +9 %).
+ * GS memory holds a block's bytes while it waits so (sb_in), so kh1_gsmem_read_rect reads them there and leaves it
+ * waiting: stored by each read, the day-end cutscene's small uploads went back and forth, a page for the take each time
+ * (gs.snap.pages +9 %).
  * kh1_gsmem_src_wait: [0] repeats with blocks not waiting, [1] those blocks, [2] blocks put back to wait, [3] (srcback=2)
- * blocks whose source is not GS memory's bytes */
+ * blocks whose source is not GS memory's bytes, when put back or read so */
 int kh1_gsmem_srcwait = 1;
-#define SB_REWAIT 64u
-static u32 sb_rw[SB_N]; /* (the take from which binding i's blocks may be put back again) */
 u32 kh1_gsmem_src_wait[4];
 /* (config ldprof=1, profiling, 0 the default: gsimage.c w_load_gen and w_big_drop) while kh1_gsmem_ldp_on, the parts of
  * a small load: us [0] the transfer's registers and addresses, [1] the repeat tests, [2] the source's samples (in 1, 3 and
@@ -2436,6 +2445,7 @@ static void sb_blocks(u32 i, u32 (*hp)[2], int listed) {
             if (sb_of[b]) sbd[sb_of[b] - 1].own--; /* the earlier binding's block, overwritten whole */
             else if (!lz_s[b]) lz_list[lz_n++] = (u16)b;
             sb_of[b] = (u16)(i + 1);
+            sb_in[b] = 0;
             sb_xy[b] = bx | by << 16;
             PROV(b, 2);
             if (chk) continue; /* (a kept block waiting there holds the upload's bytes: it stays) */
@@ -2507,7 +2517,6 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
     sbd[i].chk = (u32)chk;
     sbd[i].sampled = 0;
     sbd[i].tag = kh1_gsmem_src_tag;
-    sb_rw[i] = snap_takes;
     sb_link(i);
     if (kh1_gsmem_srcback == 2) sb_fh[i] = sb_whole(src, bytes);
     sb_blocks(i, sb_hashes(i), 0);
@@ -2561,14 +2570,20 @@ static int sb_valid(u32 i, const u32 *at) {
     return 1;
 }
 
+/* (srcback=2) block b waits with its bytes in GS memory (sb_in): they are its source's */
+static void sb_in_check(u32 b) {
+    u8 t[256] __attribute__((aligned(16)));
+    u32 st;
+    const u8 *at = sb_at(b, &st);
+    snp_decode(t, sbd[sb_of[b] - 1].psm, at, st);
+    kh1_gsmem_src_wait[3] += memcmp(t, vm + b * 256, 256) != 0;
+}
 /* #448 (srcwait): binding i, a repeat (sb_valid) of the upload in progress, its blocks stored since put back to wait */
 static void sb_wait(u32 i) {
     u32 lg = kb_lg(trx.psm), bw = blk_w(trx.psm), bh = blk_h(trx.psm), bx, by, b;
     kh1_gsmem_src_wait[0]++;
     kh1_gsmem_src_wait[1] += sbd[i].n - sbd[i].own;
     if (!kh1_gsmem_srcwait || !SNAPSRC_ON || snap_takes - sbd[i].tk >= 2 || sbd[i].sampled == 2) return;
-    if ((int)(snap_takes - sb_rw[i]) < 0) return;
-    sb_rw[i] = snap_takes + SB_REWAIT;
     sb_room(sbd[i].n); /* (may store blocks, this binding's too: before the walk) */
     if (!sbd[i].tag) sbd[i].sampled = 0; /* (sampled again when stored) */
     for (by = 0; by < trx.h; by += bh)
@@ -2579,14 +2594,9 @@ static void sb_wait(u32 i) {
             sb_xy[b] = bx | by << 16;
             sbd[i].own++;
             lz_list[lz_n++] = (u16)b;
+            sb_in[b] = 1;
             kh1_gsmem_src_wait[2]++;
-            if (kh1_gsmem_srcback == 2) {
-                u8 t[256] __attribute__((aligned(16)));
-                u32 st;
-                const u8 *at = sb_at(b, &st);
-                snp_decode(t, sbd[i].psm, at, st);
-                kh1_gsmem_src_wait[3] += memcmp(t, vm + b * 256, 256) != 0;
-            }
+            if (kh1_gsmem_srcback == 2) sb_in_check(b);
         }
 }
 
