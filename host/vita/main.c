@@ -4702,6 +4702,13 @@ int main(int argc, char **argv) {
         if (!kh1_vita_gxm_lit_ok) kh1_natvb12 = 0; /* 0.0.42: without the lit shaders, P12's colours on the CPU */
         if (!kh1_vita_gxm_lit_ok) kh1_natvbgum = 0; /* 2026-11-12: nor the Gummi batches' */
         if (!kh1_vita_gxm_sk5_ok || !kh1_vita_gxm_skin_ok) kh1_vu1_natvb13b5 = 0; /* 2026-11-12: nor five-bone entries */
+        { /* #479: nor natobj's parts in a form with no shader (natobj.c; its config keys were read before the shaders) */
+            extern int kh1_natobj_variants(int lit, int skin, int sk5, char *b, int n);
+            static char nob[192]; /* (not on main's stack: the game runs on it, its addresses as before) */
+            if (kh1_natobj_variants(kh1_vita_gxm_lit_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_sk5_ok && kh1_vita_gxm_skin_ok,
+                                    nob, sizeof nob))
+                vlog("kh1-vita: %s\n", nob);
+        }
         if (!kh1_vita_gxm_map_ok) kh1_natvb3 = 0;  /* 0.0.45: without the map shaders, P2 / P3's fog and scroll on the CPU */
         if (!kh1_vita_gxm_map_ok) kh1_natmap_sc = 0; /* #153: nor natmap's colour scale (the map program) */
         if (kh1_dma_native) {
