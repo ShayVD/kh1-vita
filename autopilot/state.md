@@ -847,23 +847,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 116,
-    "lane": 7,
-    "branch": "batch/116",
-    "base": "0efb4ab52d969041728b338add557f7290f12fda",
-    "issues": [
-      487,
-      485,
-      446
-    ],
-    "merges": [
-      "1b25c05f5a6517b9bc759a33a93b4a31d3a8b450",
-      "4a585c8784254be12290da052252588e4251e1fe",
-      "46e2389311d93c2a13ca04948b2fdddde89ab047"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -932,10 +916,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-115",
-        "commit": "d694656fdf40a33eb46934cd6b301f261878576d"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-116",
+        "commit": "feb9a7388a8ab6f1bfd2cee8f6b5dcb050a70d22"
       },
-      "last_good": "d694656fdf40a33eb46934cd6b301f261878576d"
+      "last_good": "feb9a7388a8ab6f1bfd2cee8f6b5dcb050a70d22"
     }
   },
   "lanes": [
@@ -1441,3 +1425,4 @@ continue.
 - 2026-12-23T15:27Z vita 7: batch 116 open with #487; dispatched #446, #489, #478 (attempt 1); #485 still working. Owed on the console with the next build: ttnew/tt2new/di3new, djslot/itemsslot, #457 skip guard, #448, #471, #481 (needs the owner's yes)
 - 2026-12-23T16:21Z vita 7: #485 investigated, doc only, gate PASS, merged into batch/116; its one safe saving (~0.3 ms a picture, estimate) is #491; its Files list cut to the doc. Dispatched #482 (attempt 1)
 - 2026-12-23T16:39Z vita 7: #446 measured, doc only, gate PASS, merged into batch/116; srctex=1 looks dearer than srctex=0 in Vita3K: #492 filed, console pair queued. Batch 116 (487 485 446) testing
+- 2026-12-23T18:04Z vita 7: batch 116 PASS, landed as feb9a738 (487 485 446)
