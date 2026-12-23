@@ -843,7 +843,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "2c9c9aee0ae1692396ee26d473b662d02a3cadb9",
       "4824835934fa0abb9ff4dac9f602e1550dea29e8"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -1393,3 +1393,4 @@ continue.
 - 2026-12-23T07:54Z vita 7: #470 attempt 2 reported: atfobj=1 adds no pipe.sets / prog.binds (checked by me: tt dj di3scene po7, +0.0%), stays the default (AGENTS.md: improvements on); its gate runs beside #455's
 - 2026-12-23T08:53Z vita 8: #455 gate PASS, merged into batch/113 (476 455). After batch 113 lands: hw_routes di5storm in config.json, hw keys for 441 454 476; use its pad for the batch's storm check
 - 2026-12-23T08:57Z vita 7: #470 attempt 2 gate PASS, merged into batch/113 (476 455 470)
+- 2026-12-23T08:57Z vita 7+8: batch 113 (476 455 470) testing; nothing free to dispatch before it lands
