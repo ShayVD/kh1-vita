@@ -322,7 +322,9 @@ static void overlap(void) {
                 kh1_gsmem_write_pixel(p, TBP, p == 0x13 || p == 0x14 ? 2 : 1, x, y,
                                       p == 0x14 ? (x + y) % (i < 5 ? 3 : 16) : p == 0x13 ? 7 + x * y % 90
                                       : p == 0x02 ? (i < 5 ? 0 : (x & 1) << 15) | y : (0x30 + (x ^ y) % 0x41) << 24 | x);
-        ov_clut(1000 + i, i < 5 ? 0x80 : 0);
+        ov_clut(1000 + i, 0x80);
+        for (x = 0; x < 256; x++) /* (an alpha of its own for each entry: a value too many or too few moves the range) */
+            kh1_gsmem_write_pixel(0, CBP, 1, x & 15, x >> 4, (0x20 + x % 0x61) << 24 | i << 8 | x);
         W(0x3B, 0x80, i < 5 ? 0x80 : 0x20);
         ov_tex0(p, 1);
         ov_sprite();
