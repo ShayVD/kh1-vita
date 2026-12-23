@@ -1617,6 +1617,13 @@ static int lzf_src(u32 b);
 #if defined(KH1_HOST) && !defined(__vita__)
 char *getenv(const char *);
 int atoi(const char *);
+int atexit(void (*)(void));
+int printf(const char *, ...);
+static void lzf_report(void) {
+    printf("kh1-host: lzfmt=%d: %u rectangles in a format not known while blocks waited (their lists %u long); check: %u "
+           "stores compared, %u differ\n", kh1_gsmem_lzfmt, kh1_gsmem_lzfmt_n[0], kh1_gsmem_lzfmt_n[1],
+           kh1_gsmem_lzfmt_n[2], kh1_gsmem_lzfmt_n[3]);
+}
 #endif
 /* #489: a rectangle of a format not known, while blocks wait: 1 when none need be stored */
 static int lz_unknown(void) {
@@ -1624,7 +1631,10 @@ static int lz_unknown(void) {
 #if defined(KH1_HOST) && !defined(__vita__)
     static int env;
     const char *e;
-    if (!env && (env = 1, e = getenv("KH1_HOST_LZFMT"))) kh1_gsmem_lzfmt = atoi(e);
+    if (!env && (env = 1, e = getenv("KH1_HOST_LZFMT"))) { /* (read at the first such rectangle) */
+        kh1_gsmem_lzfmt = atoi(e);
+        atexit(lzf_report);
+    }
 #endif
     kh1_gsmem_lzfmt_n[0]++;
     kh1_gsmem_lzfmt_n[1] += lz_n;
