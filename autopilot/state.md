@@ -26,18 +26,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a450b9b525873b754"
     },
     {
-      "issue": 478,
-      "branch": "fix/478-host-the-gs-memory-digest-differs-run-to",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-478",
-      "started_at": "2026-12-23T15:27Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/main.c",
-        "host/vita/gxm.c"
-      ],
-      "agent": "a49b4b934a2453fb2"
-    },
-    {
       "issue": 482,
       "branch": "fix/482-pendlazy-2-reports-28-differing-blocks",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-482",
@@ -878,8 +866,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "lane": 7,
     "branch": "batch/117",
     "base": "d7272093076cd0affb90ef0e35115613c5aee806",
-    "issues": [],
-    "merges": [],
+    "issues": [
+      478
+    ],
+    "merges": [
+      "57823728812189a9ad948c0ba79d145673594d50"
+    ],
     "step": "collecting"
   },
   "external": [
@@ -1461,3 +1453,4 @@ continue.
 - 2026-12-23T16:39Z vita 7: #446 measured, doc only, gate PASS, merged into batch/116; srctex=1 looks dearer than srctex=0 in Vita3K: #492 filed, console pair queued. Batch 116 (487 485 446) testing
 - 2026-12-23T18:04Z vita 7: batch 116 PASS, landed as feb9a738 (487 485 446)
 - 2026-12-23T18:05Z vita 7: hw_routes dj/items replaced by djslot/itemsslot (#487; not yet run on the console); dispatched #486 and #472 (attempt 1); batch 117 open
+- 2026-12-23T18:52Z vita 7: #478 attempt 1 gate PASS, merged into batch/117; #493 filed

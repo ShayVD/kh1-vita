@@ -1024,6 +1024,86 @@ static void srcwait_test(void) {
     kh1_gsmem_snapoff = off;
 }
 
+/* #489 (gsmem.c lzfmt): a rectangle read in a format the model has not (the texture lookups of a draw's leftover TEX0)
+ * while an upload's blocks wait in their source: none is stored, each read later gives the source's bytes; lzfmt=0
+ * stores all of them at the first such read.  (Weak: the test also runs, and fails, against a gsmem.c without it) */
+extern int kh1_gsmem_lzfmt __attribute__((weak));
+extern u32 kh1_gsmem_lzfmt_n[4] __attribute__((weak));
+static u32 lf_tex[64 * 64];
+static const u32 *lf_texels(u32 lo, u32 hi) { /* a texel read through the hooks, as the present's texture cache does */
+    (void)lo; (void)hi;
+    kh1_gsmem_read_rect(KH1_PSMCT32, 0x3000, 1, 0, 0, 64, 64, lf_tex, 64);
+    return lf_tex;
+}
+static void lzfmt_test(void) {
+    static u32 ta[64 * 64];
+    const u32 bp = 0x1000;
+    const u32 *(*tx)(u32, u32) = kh1_gsmem_texels;
+    const u32 *(*pl)(u32, u32, u32, u32) = kh1_gsmem_palette;
+    int has = &kh1_gsmem_lzfmt != 0;
+    u32 on, n, psm, s0, w0[16];
+    kh1_gsmem_texsrc = kh1_gsmem_snapsrc = 1;
+    for (n = 0; n < 64 * 64 * 4; n++) sp_pool[0][n] = (u8)(n * 7 + (n >> 8) * 5 + 3);
+    for (on = has ? 0 : 1; on < (has ? 3u : 2u); on++) {
+        kh1_gsmem_reset();
+        kh1_gsmem_fast(1);
+        if (has) kh1_gsmem_lzfmt = (int)on, memset(kh1_gsmem_lzfmt_n, 0, 4 * sizeof(u32));
+        up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[0], 64 * 64 * 4);
+        s0 = kh1_gsmem_src_stored;
+        for (psm = n = 0; psm < 64; psm++) {
+            if (kh1_gsmem_addr(psm, 0, 1, 0, 0) != ~0u) continue;
+            memset(ta, 0x5A, sizeof ta);
+            CHECK("lzfmt: the read refused", kh1_gsmem_read_rect(psm, bp, 1, 0, 0, 64, 64, ta, 64) == -1);
+            CHECK("lzfmt: nothing written", ta[0] == 0x5A5A5A5Au && ta[64 * 64 - 1] == 0x5A5A5A5Au);
+            CHECK("lzfmt: a pixel is 0", kh1_gsmem_read_pixel(psm, bp, 1, 3, 5) == 0);
+            n++;
+        }
+        CHECK("lzfmt: formats not known", n == 51);
+        CHECK("lzfmt: the blocks stored by them", kh1_gsmem_src_stored - s0 == (on ? 0u : 64u));
+        kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, ta, 64);
+        CHECK("lzfmt: the source's bytes", !memcmp(ta, sp_pool[0], sizeof ta));
+        CHECK("lzfmt: all stored by a read that reaches them", kh1_gsmem_src_stored - s0 == 64);
+        if (!has) continue;
+        CHECK("lzfmt: check mode", kh1_gsmem_lzfmt_n[2] == (on == 2 ? 64u : 0u) && !kh1_gsmem_lzfmt_n[3]);
+        if (on == 2) { /* a source written after such a read, its upload not sent again: the check sees it */
+            kh1_gsmem_reset();
+            up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[0], 64 * 64 * 4);
+            kh1_gsmem_read_rect(0x2B, bp, 1, 0, 0, 64, 64, ta, 64);
+            sp_pool[0][5] ^= 1;
+            kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, ta, 64);
+            sp_pool[0][5] ^= 1;
+            CHECK("lzfmt=2: moved bytes are seen", kh1_gsmem_lzfmt_n[2] == 128 && kh1_gsmem_lzfmt_n[3] == 1);
+            up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[1], 64 * 64 * 4);
+            kh1_gsmem_read_rect(0x2B, bp, 1, 0, 0, 64, 64, ta, 64);
+            kh1_gsmem_snap_take();
+            CHECK("lzfmt=2: compared at a frame copy", kh1_gsmem_lzfmt_n[2] >= 192 && kh1_gsmem_lzfmt_n[3] == 1);
+        }
+    }
+    if (has) kh1_gsmem_lzfmt = 1;
+    { /* (sb_why) a flat sprite whose texels were read through the hooks: its frame's blocks are the sprite's stores */
+        KH1GsSprite s;
+        memset(&s, 0, sizeof s);
+        kh1_gsmem_reset();
+        kh1_gsmem_flat(1);
+        kh1_gsmem_texels = lf_texels;
+        kh1_gsmem_palette = 0;
+        up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[0], 64 * 64 * 4);
+        s.prim = 6 | 1 << 4 | 1 << 8;
+        s.frame_lo = bp >> 5 | 1u << 16 | KH1_PSMCT32 << 24;
+        s.tex0_lo = 0x3000 | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30;
+        s.tex0_hi = 6u >> 2 | 1u << 2 | 1u << 3;
+        s.scissor_lo = s.scissor_hi = 63u << 16;
+        s.xy[1] = 64u << 4 | 64u << 20;
+        s.uv[1] = 64u << 4 | 64u << 20;
+        memcpy(w0, kh1_gsmem_sb_why, sizeof w0);
+        CHECK("sb_why: the sprite drawn", kh1_gsmem_flat_sprite(&s) == 1);
+        CHECK("sb_why: a sprite's stores are its own", kh1_gsmem_sb_why[10] - w0[10] == 64 && kh1_gsmem_sb_why[2] == w0[2]);
+        kh1_gsmem_flat(0);
+        kh1_gsmem_texels = tx;
+        kh1_gsmem_palette = pl;
+    }
+}
+
 /* #327 (gsmem.c freeclean): a buffer given up (kh1_gsmem_src_forget, free_it) waits for the next take to be freed.
  * It marked page 0 dirty for that, so the take copied page 0 and moved its version, and a texture over page 0 was read
  * again from the copy (Traverse Town: a T8H 256 x 256 at TBP 0 every frame).  With freeclean=1 the take still comes
@@ -1247,6 +1327,7 @@ int main(int argc, char **argv) {
         srcrect_test();
         srcback_test();
         srcwait_test();
+        lzfmt_test();
         freeclean_test();
         printf("gsfast_test: %s (rect: uploads into one base's rectangles in turn, a given-up buffer and page 0)\n",
                fails ? "FAIL" : "PASS");
@@ -1634,6 +1715,7 @@ int main(int argc, char **argv) {
     srcrect_test();
     srcback_test();
     srcwait_test();
+    lzfmt_test();
     freeclean_test();
     /* tex_scan's memo: a write into the texture's pages, or a draw into them, is seen at once */
     kh1_gsmem_reset();
