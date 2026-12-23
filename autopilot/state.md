@@ -11,21 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 476,
-      "branch": "perf/476-b3870-rebuild-only-what-changed-in-an",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-476",
-      "started_at": "2026-12-23T03:24Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/b3870mesh.c",
-        "host/vita/keys/keys_vu.c",
-        "docs/native-b3870.md",
-        "tests/host/vu0r_native_test.c"
-      ],
-      "agent": "ab332dc5f85899696",
-      "reported": true
-    },
-    {
       "issue": 448,
       "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
@@ -832,7 +817,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 113,
+    "lane": 7,
+    "branch": "batch/113",
+    "base": "98de5896702765a7982bfb0c49a1d44f6b7935ee",
+    "issues": [
+      476
+    ],
+    "merges": [
+      "1ec5913920174f7488e698ddfbf5f863d502efc3"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -1375,3 +1372,4 @@ continue.
 - 2026-12-23T04:42Z vita 7: attempt 2 dispatched for #448 and #470; 3 workers with #476
 - 2026-12-23T05:05Z vita 8: #476 attempt 1 reported (b3870pos=1), gate running; joins batch 113
 - 2026-12-23T06:02Z vita 7+8: batch 112 PASS (0ce7b3ee): link check rc=0, 10 routes rc=0, 9 perf scenes all same; merged 9e8fd64d, closed #474 #473 #454 #430 #411, baseline = batch-112; #476 waits for batch 113
+- 2026-12-23T06:02Z vita 7+8: batch/113 open (476)
