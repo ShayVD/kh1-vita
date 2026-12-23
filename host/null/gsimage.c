@@ -108,12 +108,7 @@ static u32 psm_size(u32 psm) {
  * srcany, sigany); 0 the off switch */
 int kh1_gs_ldsrc = 1;
 u32 kh1_gs_ld_src, kh1_gs_ld_drops;
-/* #327 attempt 2 (config ldsrcsmall=, host KH1_HOST_LDSRCSMALL): 1 ldgen's small loads bound with ldsrc as the large
- * ones are; 0 only the large ones bound (the small stored, as before #327).  Since the merge of 0.4.0 the small
- * loads' rule is smlsrc's (below, the same rule, found on main): a small copy is own when smlsrc and ldsrcsmall are
- * both 1, whatever ldsrc is; either one 0 turns it off */
-int kh1_gs_ldsrc_small = 1;
-int kh1_gs_ldsrc_large = 1; /* (config ldsrclarge=: 0 the large loads stored, the small as ldsrcsmall says) */
+int kh1_gs_ldsrc_large = 1; /* #327 (config ldsrclarge=): 0 the large loads stored, the small as smlsrc says */
 /* #327: the uploads (large, small, through the ring) whose bytes were stored into GS memory, and their bytes: what
  * ldsrc takes away (bound, or the same bytes again, store nothing) */
 u32 kh1_gs_ld_stores, kh1_gs_ld_store_bytes;
@@ -125,8 +120,16 @@ u32 kh1_gs_ld_stores, kh1_gs_ld_store_bytes;
  * The PPP effects' reloads (pppsys.c func_00180b40's CLUTs, func_00180ab8's textures), ~1,350 blocks a window the GPU
  * thread read from the frame copy in Traverse Town's 3:24 (0.3.2, gsprov), are such loads.  0: the copies written
  * again in place, the loads stored, as before.  2: check mode, each own copy's hash taken when its bytes are copied in
- * and compared when the copy is found the same again and when it is given up (kh1_gs_sml_n[3]: differed) */
+ * and compared when the copy is found the same again and when it is given up (kh1_gs_sml_n[3]: differed).
+ * #400: #327's ldsrcsmall was a second switch for this rule, read nowhere else; config ldsrcsmall= now sets this one */
 int kh1_gs_smlsrc = 1;
+#if defined(KH1_HOST) && !defined(__vita__)
+/* (#400: host/null/main.c still sets this one from KH1_HOST_LDSRCSMALL and prints it: 0 as KH1_HOST_SMLSRC=0) */
+int kh1_gs_ldsrc_small = 1;
+#define SML_SRC (kh1_gs_smlsrc && kh1_gs_ldsrc_small)
+#else
+#define SML_SRC kh1_gs_smlsrc
+#endif
 u32 kh1_gs_sml_n[4]; /* small loads put bound to their own copy, own copies given up, checked, differed */
 static u32 sml_hash(const u8 *p, u32 n) {
     u32 h = 0x811C9DC5u, i;
@@ -695,9 +698,9 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         t[k].h = h;
         t[k].bytes = a[5];
         t[k].keyed = 1;
-        /* (replaced by a new buffer, never overwritten; #327: ldsrclarge the large ones' off switch, smlsrc and
-         * ldsrcsmall the small ones') */
-        t[k].own = kh1_gsmem_texsrc && (small ? kh1_gs_smlsrc && kh1_gs_ldsrc_small : kh1_gs_ldsrc && kh1_gs_ldsrc_large);
+        /* (replaced by a new buffer, never overwritten; #327: ldsrclarge the large ones' off switch, smlsrc the
+         * small ones') */
+        t[k].own = kh1_gsmem_texsrc && (small ? SML_SRC : kh1_gs_ldsrc && kh1_gs_ldsrc_large);
         memcpy(t[k].copy, src, a[5]);
         if (t[k].own && small && kh1_gs_smlsrc == 2) t[k].chk = sml_hash(t[k].copy, a[5]);
         t[k].sts = t[k].own && SM_ON ? kh1_gsmem_trust_sample(t[k].copy, a[5]) : 0; /* (#423: the binding's ts) */
