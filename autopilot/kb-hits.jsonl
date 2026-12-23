@@ -75,3 +75,5 @@
 {"date": "2026-12-23", "id": "stale-env-sh-after-kit-update", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#482"}
 {"date": "2026-12-23", "id": "vita-present-counters-follow-display-clock", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#482"}
 {"date": "2026-12-23", "id": "refused-worker-patch-becomes-follow-up-issue", "note": "this issue is that follow-up, and the patch applied cleanly from its own worker", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#472"}
+{"date": "2026-12-23", "id": "gs-clut-readback-honours-cbp-block-offset", "note": "the page rule and the test include a CLUT whose block offset runs into the next page", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#486"}
+{"date": "2026-12-23", "id": "draw-counts-can-be-timing-dependent", "note": "compared whole-run totals and held pictures, and did not read tt's small shifts as an effect", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#486"}

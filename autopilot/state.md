@@ -18,10 +18,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": null,
       "files": [
         "host/port/cmdbuf.c",
+        "host/null/pipes.c",
+        "tests/host/cmdbuf_test.c",
         "host/vita/keys/keys_gpu.c",
         "docs/destiny-islands-profile.md"
       ],
-      "agent": "a334e205e05a25d79"
+      "agent": "a334e205e05a25d79",
+      "reported": true
     },
     {
       "issue": 472,
@@ -617,6 +620,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "pendlazy=1 now writes held uploads at the end of an unused frame",
       "ab": "Traverse Town with the pause menu, this build against 0.8.310; one pendlazy=2 run",
       "read": "pictures/s in the menu; the pendskip line: waits for the GPU at a frame end (must stay near 0) and 0 differed",
+      "status": "queued"
+    },
+    {
+      "issue": 486,
+      "what": "tgtpsm=1 (a transfer names its targets by its own format)",
+      "ab": "di5storm, gputime=1 passinfo=1, tgtpsm=0 vs 1, one VPK; one tgtpsm=2 run",
+      "read": "3D target scenes and ms, pictures/s; 0 differed with 2",
       "status": "queued"
     }
   ],
@@ -1450,3 +1460,4 @@ continue.
 - 2026-12-23T19:27Z vita 7: #489 attempt 1 gate PASS, merged into batch/117, #494 filed; #482 attempt 1 done (pendlazy held some uploads too long: fixed), gating; expect gpu.gsreads +3-6 % on tt in batch 117 from #482
 - 2026-12-23T19:32Z vita 7: #482 attempt 1 gate PASS, merged into batch/117. Batch 117 (478 489 482) testing; #472 and #486 go to the next batch
 - 2026-12-23T20:00Z vita 7: #472 attempt 1 gate PASS, waits for batch 118 (117 is testing); #495 filed
+- 2026-12-23T20:49Z vita 7: #486 attempt 1 gate PASS with its two outside patches (reviewed), waits for batch 118 (117 is testing); #496 filed
