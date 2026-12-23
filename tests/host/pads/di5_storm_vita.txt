@@ -1,13 +1,19 @@
-# di5_storm_vita.txt (2026-12-23, #455; docs/destiny-islands-profile.md "The console route into the storm event"):
+# di5_storm_vita.txt (2026-12-23, #455; docs/destiny-islands-profile.md "A route into the storm event for the console"):
 # Destiny Islands' storm night, world 1 room 5 (entrance 14), into the event at the islet's bridge (di06_n021 / n022).
 # Needs no memory card save: a New Game (dc_scene_en.txt's start, with di_start.txt's waittitle), then goto=1,5,14
-# leaves the Dive.  A new game's story flags let the arrival event di06_n011 play, and only then does the bridge's
-# event wait for the player; a save past the island (the console's newest) arrives with neither.
-# There is no walk from the beach: "fx place" stands Sora on the sand before the bridge, and the goto lines walk him
-# onto it.  They are repeated in case a Heartless holds him; in the event the stick does nothing.
+# leaves the Dive.  A new game's story flags let the arrival event di06_n011 play and the bridge's event wait for the
+# player; a save past the island (the console's newest) gets neither, wherever Sora walks.
+# There is no walk from the beach: "fx place" stands Sora on the sand before the bridge and goto walks him onto it.
 #   3300-3800  waitplayer: the goto fires after 120 frames of the Dive and the player goes; whichever of these lines
-#              the clock stands on then holds it until room 5 has loaded, however long that takes
-#   5000       n011 is over (about line 4270); place, then walk
+#              the clock stands on holds it until room 5 has loaded, however long that takes
+#   3900       waitword: the event buffer (0x1CE0000) holds di06_n011.evm (its word at +0xC, a section's offset; the
+#              other scene files of the route have another there), so the count runs from the event's load
+#   5300       n011 is over (~970 frames after its load); place, then walk: di06_n021 loads ~60 frames later
+#   5890 ...   the same again, only while the buffer still holds n011: once n021 has loaded the script stops at that
+#              waitword to the run's end, with nothing pressed.  A Heartless in the way, or an n011 that takes longer,
+#              costs 600 frames and not the run
+# The log of a run that missed: "pad waits for the word" with no di06_n011.evm before it (a save past the island), or
+# every "fx place" line and no di06_n021.evm.
 # Vita3K / Vita: pad=di5_storm_vita.txt goto=1,5,14 skipscenes=1 scenelog=1 frames=10000 (one key a line)
 1250 - waittitle
 2000 CIRCLE
@@ -31,10 +37,34 @@
 3600 - waitplayer
 3700 - waitplayer
 3800 - waitplayer
-5000 - fx place 2250 -480 1265
-5030 - goto 2600 1076 40
-5120 - goto 3132 746 40
-5300 - goto 2303 1261 40
-5400 - goto 2600 1076 40
-5460 - goto 3132 746 40
-5700 -
+3900 - waitword 0x1CE000C 0x4250
+5300 - fx place 2250 -480 1265
+5330 - goto 2600 1076 40
+5420 - goto 3132 746 40
+5600 -
+5890 - waitword 0x1CE000C 0x4250
+5900 - fx place 2250 -480 1265
+5930 - goto 2600 1076 40
+6020 - goto 3132 746 40
+6200 -
+6490 - waitword 0x1CE000C 0x4250
+6500 - fx place 2250 -480 1265
+6530 - goto 2600 1076 40
+6620 - goto 3132 746 40
+6800 -
+7090 - waitword 0x1CE000C 0x4250
+7100 - fx place 2250 -480 1265
+7130 - goto 2600 1076 40
+7220 - goto 3132 746 40
+7400 -
+7690 - waitword 0x1CE000C 0x4250
+7700 - fx place 2250 -480 1265
+7730 - goto 2600 1076 40
+7820 - goto 3132 746 40
+8000 -
+8290 - waitword 0x1CE000C 0x4250
+8300 - fx place 2250 -480 1265
+8330 - goto 2600 1076 40
+8420 - goto 3132 746 40
+8600 -
+8890 - waitword 0x1CE000C 0x4250
