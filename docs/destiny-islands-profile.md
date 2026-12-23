@@ -367,6 +367,15 @@ lines; the slot capture's 417-548 ms a slow window should be near 0), and once `
 3. The GPU's time by pass in the event: `gputime=1 passinfo=1` exist (opt-in), but they need a console route that
    reaches `di06_n021`.
 
+### Room 5's blits are texture animation (#481)
+
+The storm event's 1,187 local-to-local transfers are texture animation (`texanim.c`, `func_001019c8`): a 128x64 PSMT4
+cell copied within the 512x256 room texture at BP 0x3500 (pages 0x1a8-0x1af), read by the 3D target's draws. They lie
+just below the slot capture (page 0x1b0) and were taken for copies into it because the recorder counts pages as CT32.
+With `blitmap=1` (default) none reaches the GPU as a blit, and GS memory reads fall from 18.0 to 2.2 a frame (Vita3K,
+frames 6600-10400); pictures are byte-identical. `blitmap=0` restores the old path; `blitmap=2` checks. Console times
+are still owed.
+
 ### A route into the storm event for the console (#455)
 
 **The old pad failed on the console because of the save, not the timing.** The #436 pad loads the card's newest save

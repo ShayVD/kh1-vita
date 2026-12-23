@@ -27,6 +27,12 @@
  *                             the two targets' pending uploads and the copy go by scenes of the GPU's, no wait; 2: every
  *                             copy so, both targets compared with the CPU's result (the blitgpu line; on Vita3K only
  *                             with disable-surface-sync: false)
+ *       blitmap=0             #481: a copy the recorder names two targets for moves that many of their pixels at the
+ *                             transfer's numbers, whatever its format (as #454); 1, the default: the GS blocks it reads
+ *                             and writes worked out by its format first, and with none of a target's on either side no
+ *                             flush, wait or copy (GS memory has it; a destination in a target is pended from there as
+ *                             an upload is); 2 as 1 with its check: the blocks found again texel by texel, and the copy
+ *                             in GS memory compared with its source (the blitmap line's counts)
  *       pendmemo=0            2026-11-14: an upload into a target works its block list out each time (as before); 1,
  *                             the default: taken from the list kept for the same upload; 2 as 1, each kept list
  *                             compared with the one worked out
@@ -235,6 +241,10 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "blitgpu") == 0) { /* #454: vitagl.c, a blit as a scene */
         extern int kh1_vita_blitgpu;
         kh1_vita_blitgpu = atoi(v);
+    }
+    else if (strcmp(line, "blitmap") == 0) { /* #481: vitagl.c, a blit's blocks by its own format */
+        extern int kh1_vita_blitmap;
+        kh1_vita_blitmap = atoi(v);
     }
     else if (strcmp(line, "pendsame") == 0) { /* 2026-11-14: vitagl.c, a block its target still holds is not written */
         extern int kh1_vita_pendsame;
@@ -543,6 +553,22 @@ void kh1_keys_gpu_log_window(int part) {
             n0 = n;
             c0 = c;
             f0 = x;
+        }
+        { /* #481 (vitagl.c blit_map): the copies between targets by where their blocks really lie */
+            extern int kh1_vita_blitmap;
+            extern volatile u32 kh1_vita_bm_none, kh1_vita_bm_lost, kh1_vita_bm_gs, kh1_vita_bm_gpu, kh1_vita_bm_checked,
+                kh1_vita_bm_bad, kh1_vita_bm_blk, kh1_vita_bm_blkbad, kh1_vita_bm_blkold;
+            static u32 a0, b0, c0, d0;
+            u32 a = kh1_vita_bm_none, b = kh1_vita_bm_lost, c = kh1_vita_bm_gs, d = kh1_vita_bm_gpu;
+            vlog("kh1-vita: blitmap=%d: %u copies in no target's blocks (GS memory's alone), %u from a target to none, %u into "
+                 "a target from GS memory, %u between targets (blitsel, blitgpu); check mode (blitmap=2) so far: %u compared, "
+                 "%u differed; %u samples (16 x 16 texels apart) of the copies in GS memory compared, %u differed, %u in pages "
+                 "the frame copy left out\n", kh1_vita_blitmap, a - a0, b - b0, c - c0, d - d0, kh1_vita_bm_checked,
+                 kh1_vita_bm_bad, kh1_vita_bm_blk, kh1_vita_bm_blkbad, kh1_vita_bm_blkold);
+            a0 = a;
+            b0 = b;
+            c0 = c;
+            d0 = d;
         }
         { /* #434 (passinfo=1, vitagl.c): what each pass drew this window */
             extern int kh1_vita_passinfo;
