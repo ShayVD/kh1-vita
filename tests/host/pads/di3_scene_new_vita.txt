@@ -1,3 +1,9 @@
+# di3_scene_new_vita.txt (2026-12-23, #484; docs/autopilot-routes.md "Check the scene before the numbers"):
+# di3_scene_vita.txt's event (Destiny Islands' first day's end, di04_n041 / n043) without a save: a New Game
+# (di5_storm_vita.txt's start), goto=1,3,10 out of the Dive (~3,373 in Vita3K); the event starts at once and plays
+# with no input.  A save past the island gets di03_n011 / n012 there instead.  3900's waitword (di04_n041.evm's word at
+# +0xC in the event buffer 0x1CE0000) presses nothing after it: a log left at "pad waits for the word" missed the scene.
+# Vita3K / Vita: pad=di3_scene_new_vita.txt goto=1,3,10 skipscenes=1 frames=8100 (one key a line)
 1250 - waittitle
 2000 CIRCLE
 2002 -

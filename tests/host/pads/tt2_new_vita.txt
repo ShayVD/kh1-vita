@@ -1,3 +1,8 @@
+# tt2_new_vita.txt (2026-12-23, #484; docs/autopilot-routes.md "Check the scene before the numbers"): tt2_vita.txt's
+# Second District route without a save: a New Game (di5_storm_vita.txt's start), goto=3,1,0 out of the Dive (~3,373
+# in Vita3K), waitplayer lines over the load, then tt2_vita.txt's lines from 4,000, 600 later.  The room plays no
+# scene file, so the check is the room change and the player's first position, 65 0 -3822.  Sora is alone.
+# Vita3K / Vita: pad=tt2_new_vita.txt goto=3,1,0 skipscenes=1 frames=10600 (one key a line)
 1250 - waittitle
 2000 CIRCLE
 2002 -
