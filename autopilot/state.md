@@ -11,35 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 448,
-      "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
-      "started_at": "2026-12-22T13:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "host/null/gsmem.h",
-        "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md",
-        "tests/host/gsfast_test.c"
-      ],
-      "agent": "a31158e9c6e0e65f0",
-      "reported": true
-    },
-    {
-      "issue": 474,
-      "branch": "fix/474-host-start-up-turn-off-skinned-and-five",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-474",
-      "started_at": "2026-12-22T21:46Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/main.c"
-      ],
-      "agent": "a75b7e1d019bd84ac",
-      "reported": true
-    },
-    {
       "issue": 454,
       "branch": "perf/454-blits-flush-only-their-own-targets",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-454",
@@ -793,23 +764,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "job": null,
   "batch": {
-    "n": 111,
+    "n": 112,
     "lane": 7,
-    "branch": "batch/111",
-    "base": "6acd14aabb6b8a4eda585d9f473eb16082c228a0",
+    "branch": "batch/112",
+    "base": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08",
     "issues": [
-      421,
-      453,
-      450,
-      441
+      448,
+      474
     ],
     "merges": [
-      "d31dca364afcffafdcee02f25d986a28f5e2ac03",
-      "fdfde5d9eeff52b4f0ed76de7f72ea046acd9b50",
-      "d9e0d2fab1a5e2b08e6c97f2059b20b31cc9da55",
-      "5041a052b7e8c933fc5012e179e9f57bcebd92e2"
+      "953b5d5a81bf713d5cd3bd4cca11175f36017664",
+      "1d3e4eaf13bfac2f1e8d36fce085bfda09af3abc"
     ],
-    "step": "testing"
+    "step": "open"
   },
   "external": [
     164
@@ -879,10 +846,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/base-32a75871",
-        "commit": "32a75871ddc6fb12590c0bfd1e0595e12eb265ad"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-111",
+        "commit": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08"
       },
-      "last_good": "a76459bc06d50dcf41e0737c1cd988c13865d7cb"
+      "last_good": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08"
     }
   },
   "lanes": [
@@ -1334,3 +1301,5 @@ continue.
 - 2026-12-23T00:15Z vita 7+8: #448 gate PASS, waits for batch 112 (batch 111 is testing)
 - 2026-12-23T00:20Z vita 7+8: #474 reported done (host guards for the skinned and five-bone variants; report 474-1.md), gating for batch 112; filed the natobj guard issue (Vita default path, p2)
 - 2026-12-23T00:22Z vita 7+8: #474 gate PASS, waits for batch 112 with #448
+- 2026-12-23T00:52Z vita 7+8: batch 111 PASS (ae06e436): link check rc=0, 10 routes rc=0, 9 perf scenes same but gummi dma.v1.walked 132.993 -> 0; merged 67aaeb84, closed #421 #441 #450 (#453 stays open), baseline = batch-111, develop pushed
+- 2026-12-23T00:52Z vita 7+8: batch/112 open (448 474)
