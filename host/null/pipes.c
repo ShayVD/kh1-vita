@@ -5746,6 +5746,8 @@ static void snap_tried(void) {
 int kh1_pipes_snapoff = -1;
 static volatile u8 snap_tpg[512]; /* (pages in a recorder target's range: [FBP, FBP + its pages), as tgt_at reads them) */
 u32 kh1_pipes_snapoff_xfers, kh1_pipes_snapoff_xwant; /* uploads seen, of them wanted (into a target's pages, or all) */
+extern int kh1_cmd_tgtpsm; /* #486 (cmdbuf.c) */
+void kh1_cmd_rect_pages(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, u32 *pg);
 static void snap_want_xfer(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi) {
     u32 bp = bb_hi & 0x3FFF, bw = bb_hi >> 16 & 63, psm = bb_hi >> 24 & 63, dx = pos_hi & 2047, dy = pos_hi >> 16 & 2047;
     u32 w = reg_lo & 0xFFF, h = reg_hi & 0xFFF, p0, p1, p, hit = kh1_pipes_snapoff == 2;
@@ -5753,7 +5755,11 @@ static void snap_want_xfer(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi
     (void)bb_lo;
     (void)pos_lo;
     kh1_pipes_snapoff_xfers++;
-    if (!hit) { /* (cmdbuf.c tgt_at's page range: CT32 pages of 64 x 32 pixels) */
+    if (!hit && kh1_cmd_tgtpsm) { /* (#486: as cmdbuf.c tgt_at: the pages its own format puts it in) */
+        u32 pg[16];
+        kh1_cmd_rect_pages(psm, bp, bw, dx, dy, w, h, pg);
+        for (p = 0; p < 512 && !hit; p++) hit = (pg[p >> 5] >> (p & 31) & 1) && snap_tpg[p];
+    } else if (!hit) { /* (tgtpsm=0: CT32 pages of 64 x 32 pixels) */
         u32 bw1 = bw ? bw : 1, w1 = w ? w : 1, h1 = h ? h : 1;
         p0 = bp / 32 + dy / 32 * bw1 + dx / 64;
         p1 = bp / 32 + (dy + h1 - 1) / 32 * bw1 + (dx + w1 - 1) / 64;
