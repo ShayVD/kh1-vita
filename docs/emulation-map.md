@@ -819,8 +819,31 @@ screens over the whole route: clipped triangles, back faces left out, hidden one
 | 0 | 4,406 | 89 | 716 / 0 | 2,951 | 209 | 623 / 0 |
 
 Every skin 1, 2, 3 and 5 draw that cannot fail is blended and writes depth, so the drop brings no hidden-surface removal
-back; what it can save is the discard's own cost, which only the console shows. `atfobj=1` (default) takes skin 3's. A lit
-draw's vertex alpha is its colour block's ambient A.
+back; what it can save is the discard's own cost, which only the console shows. `atfobj` takes skin 3's. A lit draw's
+vertex alpha is its colour block's ambient A.
+
+**Only where it adds no program change** (attempt 2). Dropping every one of them (`atfobj=3`) raised `prog.binds` and
+`pipe.sets` 3-18 % (tt frames 6000-6900: 20.7 to 24.4 `pipe.sets` a frame), because a draw without the test needs another
+program than the draws beside it with it. `atfobj=1` (default) therefore chooses when the frame is done and its order
+final (`cmdbuf.c` `atf_obj_frame`): of every way to drop or keep, the ones with the fewest program and pipeline changes,
+and of those the one that drops the most indices. The order never changes. In Vita3K, whole route:
+
+| | tt | dj | di3scene | po7 |
+| --- | --- | --- | --- | --- |
+| lit draw commands that cannot fail | 56,826 | 29,699 | 12,061 | 81,607 |
+| of them drawn with no discard | 8,188 (14 %) | 8,283 (28 %) | 3,788 (31 %) | 14,006 (17 %) |
+| screens that cannot fail / with no discard | 528 / 185 (35 %) | 292 / 146 (50 %) | not measured | not measured |
+| `pipe.sets` a frame, `atfobj=0` / `1` (benchmark frames) | 20.712 / 20.712 | 34.853 / 34.853 | 15.548 / 15.548 | 16.000 / 16.000 |
+
+`prog.binds` is equal in the same way. The rest shares its pipeline with neighbours that can fail the test. The GPU gain
+is not measured: the console pairs are `atfobj=1` and `atfobj=3`, each against `atfobj=0`, with `gputime=1`.
+
+`atfobj=2` checks and changes nothing; with `atfstat=1` it only counts, without the guard below (reading every vertex
+keeps the recording behind the worker, and the guard would refuse nine draws in ten). The screens above are from that.
+
+For #480: a native lit command that had the test keeps its fragments' alpha range in `KH1Cmd.atlo` / `athi` (`atlo >
+athi`: not known), the runs joined into it included. Both 0x80 is a draw whose alpha is 0x80 throughout. A lit draw with
+no alpha test is not asked, so its range is not known.
 
 The recorder reads the GS worker's cache entries, and the worker does not wait for it (`recframe=1`, #471): once a frame
 op is put, the worker may refill an entry the recorder still names. `atfobj` therefore counts a read only when the
