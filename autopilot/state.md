@@ -47,9 +47,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": null,
       "files": [
         "host/vita/vitagl.c",
-        "host/vita/keys/keys_gpu.c"
+        "host/vita/keys/keys_gpu.c",
+        "docs/destiny-islands-profile.md"
       ],
-      "agent": "a022e83e3f927fde7"
+      "agent": "a022e83e3f927fde7",
+      "reported": true
     },
     {
       "issue": 480,
@@ -604,7 +606,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "read": "3D GPU ms a window; the recording thread ms for atfobj=1",
       "status": "queued",
       "needs": "hardware",
-      "note": "Vita3K: 35 % of the droppable area on tt, 50 % on dj; counters equal to atfobj=0. If atfobj=3 gains nothing, turn the feature off; if only 3 gains, weigh it against 3-18 % more pipeline sets"
+      "note": "0.8.310 session 2026-12-23 dj, gputime=1: same stretch (frames 961-3390) GPU busy a picture 10.5 / 15.2-15.5 ms with 0, 1 and 3 alike: no gain. After ~3390 the fight plays differently, not comparable (1: 28.2 / 28.3 pictures/s, 0: 28.3, 3: 27.1). tt still to read"
     },
     {
       "issue": 454,
@@ -1411,3 +1413,4 @@ continue.
 - 2026-12-23T10:29Z vita 7+8: owner: "anything else to test on vita and unblock loop? test all now": hardware session on the installed 0.8.310, runtime/hw-0.8.310/run.sh, 18 runs (#454 #441 #476 #470 #473 #421); touch runtime/hw-0.8.310/STOP ends it after the current run
 - 2026-12-23T11:17Z vita 7+8: batch 113 PASS by hand (682def5b: 476 455 470 + PR 475's audio): link check rc=0, 10 routes rc=0; only tt walk gpu.gsreads +6.5 %, shown to be noise (3 runs each in runs/batch-113-noise: develop 861-1022, batch 938-1050 in the window); storm pictures 4 of 4 identical. Merged 2deb46b6 locally, NOT pushed and issues not closed: the audio session's develop sync comes first. Vita: storm GPU-bound (gputime 1985-2023 ms of a ~2 s window, 3D target 72 %, ~300 ms in ~375 scenes of 1-2 draws)
 - 2026-12-23T11:18Z vita 7+8: dispatched #480 #484 from local develop; filed #485 (storm's small GPU scenes); 5 workers with #448 #479 #481
+- 2026-12-23T11:43Z vita 7: #481 attempt 1 reported (blits are texture animation, blitmap=1), gate running; tgt_at filed as an issue; #470 no gain on dj's comparable stretch; Vita session 10 of 18 runs done
