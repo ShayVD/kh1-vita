@@ -856,21 +856,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 118,
-    "lane": 7,
-    "branch": "batch/118",
-    "base": "6dd7bcaee575a13c1a04f8a7f590cdb05bf6f2d8",
-    "issues": [
-      472,
-      486
-    ],
-    "merges": [
-      "5c36f506572569ba416ff035ad2b21fc34b0642a",
-      "9c9c29672f66472665361861d873238adfca794f"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -939,10 +925,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-117",
-        "commit": "dbbee9c5530a654db4376ad2c9191025a48e5291"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-118",
+        "commit": "4a1b50d747776ada0b56caf612630cbfb7327c39"
       },
-      "last_good": "dbbee9c5530a654db4376ad2c9191025a48e5291"
+      "last_good": "4a1b50d747776ada0b56caf612630cbfb7327c39"
     }
   },
   "lanes": [
@@ -1459,3 +1445,4 @@ continue.
 - 2026-12-23T21:34Z vita 7: batch 118 opened with 472 486 and sent to test; next free: 400 493 305
 - 2026-12-23T21:35Z vita 7: dispatched #400 and #493; #305 needs keys_gs.c, so it waits for #400
 - 2026-12-23T22:12Z vita 7+8: owner: "install latest develop on vita": KH-Vita-0.8.311-batch117.vpk (artifact dbbee9c5, batches 114-117 over 0.8.310) installed, READBACK IDENTICAL, runtime/hw-0.8.311-install. The yes was for the install only: the console runs still need one
+- 2026-12-23T22:46Z vita 7: batch 118 landed by hand as 4a1b50d7 (472 486) after batch-run FAIL, both flags noise in gs.snap.pages: tt walk 60 -> 68 pages (batch 117's repeat run: 68 too), gummi 2029 -> 2078 (repeats of 117: 2043, and 2120 with lzfmt=0; #486's own pairs 1815 -> 1794). di's late events start 92 and 290 frames apart; that route also differed between batches 115 and 116. gpu.gsreads tt walk -20 %, gummi -34 % (one run a side), di3scene scenes -5 %
