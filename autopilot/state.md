@@ -845,7 +845,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "3291162df9d4bd6c2100aa7bddfbc02096260164",
       "9d5c641de64245aa5c62322838041dd1a24dd5b7"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -1410,3 +1410,4 @@ continue.
 - 2026-12-23T12:03Z vita 7: #470 a loss on the console, atfobj default 0 in batch 114; #484 attempt 1 reported (tt / tt2 / di3 console numbers since 0.8.304 are another scene), gate running
 - 2026-12-23T12:06Z vita 7: #484 gate PASS, to merge into batch 114 once its make test ends. When 114 lands: replace hw_routes tt / tt2 / di3 by ttnew / tt2new / di3new (entries in reports/484-1.md). Owed on the console: those three once, #457's skip guard on ttnew, #481 blitmap
 - 2026-12-23T12:09Z vita 7: #484 in batch 114 with atfobj=0 (14677a0a); 3 workers: #448 #479 #471
+- 2026-12-23T12:10Z vita 7: batch 114 (481 480 484, atfobj=0) test started (9d5c641d)
