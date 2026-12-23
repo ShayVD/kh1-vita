@@ -579,7 +579,17 @@ static int rect_in(const u8 *m, int slot, u32 *cx, u32 *ry, u32 psm, u32 bp, u32
     return 0;
 }
 
-static int lz_ro; /* (#448: below) */
+/* #448 (srcwait): sb_in: block b waits in its source and GS memory holds its bytes too (sb_wait; nothing writes a waiting
+ * block's bytes there).  A reader that only reads GS memory (kh1_gsmem_read_rect: lz_ro, and kh1_gsmem_read_block, the
+ * CLUTs') leaves such a block waiting: 1 */
+static u8 sb_in[16384];
+static int lz_ro;
+static void sb_in_check(u32 b);
+static int sb_in_read(u32 b) {
+    if (!sb_of[b] || !sb_in[b] || lz_s[b]) return 0;
+    if (kh1_gsmem_srcback == 2) sb_in_check(b);
+    return 1;
+}
 static u32 rect_cx[2048], rect_ry[2048]; /* (SPLIT_RECT's tables: rect_in keeps them filled for its last rectangle) */
 int kh1_gsmem_read_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride) {
     sb_why = SBW_RECT;
@@ -592,7 +602,7 @@ int kh1_gsmem_read_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u
 void kh1_gsmem_read_block(u32 b, u32 *out) {
     u32 i;
     sb_why = SBW_RECT;
-    LZ_BLOCK(b);
+    if (!sb_in_read(b & 16383)) LZ_BLOCK(b); /* (#448) */
     for (i = 0; i < 64; i++) out[i] = ld32((b & 0x3FFF) * 64 + i);
 }
 
@@ -1545,10 +1555,6 @@ void kh1_gsmem_lz_off(void) {
 /* the blocks of the pages a rectangle's corners lie between (a rectangle's pages are among those: pages go row by
  * row); all of them when that is more than 64 pages or a PSM the model has not */
 static u32 blk_of(u32 psm, u32 a);
-/* #448 (srcwait): sb_in: block b waits in its source and GS memory holds its bytes too (sb_wait; nothing writes a waiting
- * block's bytes there); lz_ro: a rectangle only read (kh1_gsmem_read_rect), which leaves such a block waiting */
-static u8 sb_in[16384];
-static void sb_in_check(u32 b);
 /* stage 4 part 2 (snapsrc=1): the blocks the rectangle's pixels lie in, a block-sized cell at a time (their pages hold
  * others: a CLUT uploaded beside a texture slot stored the slot's waiting blocks) */
 static void lz_cells(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
@@ -1557,10 +1563,7 @@ static void lz_cells(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
     for (y = y0 & ~(bhgt - 1); y < y0 + h; y += bhgt)
         for (x = x0 & ~(bwid - 1); x < x0 + w; x += bwid) {
             b = blk_of(psm, kh1_gsmem_addr(psm, bp, bw, x, y));
-            if (lz_ro && sb_of[b] && sb_in[b] && !lz_s[b]) {
-                if (kh1_gsmem_srcback == 2) sb_in_check(b);
-                continue;
-            }
+            if (lz_ro && sb_in_read(b)) continue; /* (#448) */
             if (sb_of[b] || lz_s[b]) lz_block(b);
         }
 }
@@ -2076,9 +2079,9 @@ u32 kh1_gsmem_src_back[4];
  * Town: 17.2 blocks a frame of an off-screen target's upload, gpu.gsreads 1.07 -> 19.8).  With srcwait a repeat of a
  * binding also named since the last take but one puts those blocks back to wait in their source (sb_wait): the same
  * bytes, so no version, stamp or hash moves.  A rarer upload is left stored: it would only be stored again for its age.
- * GS memory holds a block's bytes while it waits so (sb_in), so kh1_gsmem_read_rect reads them there and leaves it
- * waiting: stored by each read, the day-end cutscene's small uploads went back and forth, a page for the take each time
- * (gs.snap.pages +9 %).
+ * GS memory holds a block's bytes while it waits so (sb_in), so the worker's readers read them there and leave it
+ * waiting (sb_in_read): stored by each read, the day-end cutscene's CLUT uploads went back and forth, a page for the
+ * take each time (gs.snap.pages +9 %).
  * kh1_gsmem_src_wait: [0] repeats with blocks not waiting, [1] those blocks, [2] blocks put back to wait, [3] (srcback=2)
  * blocks whose source is not GS memory's bytes, when put back or read so */
 int kh1_gsmem_srcwait = 1;
@@ -3594,7 +3597,8 @@ static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
     }
     if (lz_n) { /* 2026-11-07 */
         u32 s0 = kh1_gsmem_src_stored;
-        for (j = 0; lz_n && j < nb; j++) lz_block(b[j]);
+        for (j = 0; lz_n && j < nb; j++)
+            if (!sb_in_read(b[j] & 16383)) lz_block(b[j]); /* (#448: read below, from GS memory) */
         kh1_gsmem_clut_stores += kh1_gsmem_src_stored - s0; /* (#327) */
     }
     if (kh1_gsmem_cluthash) { /* 2026-11-13 (gs-ops): by its blocks' content hashes, a slot a palette */

@@ -1427,6 +1427,28 @@ earlier binding of the same source, generation and rectangle, and takes it back 
 
 The path is every bound upload's, so the native payloads' textures (A, B, A through natfar's slots) are taken back too.
 
+### A repeated binding whose blocks were stored (`srcwait=1`)
+
+With `srcback` alone, batch 112 found more GS memory blocks read by the GPU thread (`gpu.gsreads`) in Traverse Town:
+1.2 -> 19.9 a frame. All of the increase was uploads into targets; the loose textures' reads were the same.
+
+- The frame copy notes a block's source only while the block waits in its binding. A block that was stored (a texture's
+  signature, a rectangle read on the worker, the binding's age at a take) is read from the copy instead.
+- An unchanged upload over such a binding is still a repeat, because the blocks' versions stand. Nothing puts the
+  blocks back to wait, so the GPU thread reads them from the copy at every upload from then on.
+- `srcback=0` hid this. Its ring of 2,048 bindings came round every few hundred frames, the upload was bound anew and
+  its blocks waited again. `srcback` keeps the bindings in use, so the reads never ended.
+
+`srcwait=1` (the default; only with `srcback`) puts a repeated binding's stored blocks back to wait in their source.
+GS memory holds the same bytes, so no version, stamp or hash moves. An upload not also sent since the last take but
+one stays stored (it would be stored for its age again). While a block waits so, a rectangle or block read on the
+worker takes its bytes from GS memory and leaves it waiting (`sb_in`). Without that, the CLUT uploads that the worker
+itself reads went back and forth in the day-end cutscene, one store and one page of the take each time. `srcwait=0`
+leaves the blocks stored. `srcback=2` compares each block put back with GS memory, then and at each such read. The
+watchdog's `srcwait=` line has the counts.
+
+MEASURED_HERE
+
 `srcback=0` is the path before. `srcback=2` is the check mode: a kept copy's whole hash is compared at each repeat and
 each time its binding is taken back, the binding's block list with the upload's addresses, and the chains with the full
 walk. The watchdog's `srcback=` line has the bindings made, repeated and taken back, and the check's counts.

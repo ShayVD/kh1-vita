@@ -995,6 +995,7 @@ static void srcwait_test(void) {
         for (n = 0; n < 80; n++) {
             kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, ta, 64);
             CHECK("srcwait: a worker's read", !memcmp(ta, sp_pool[0], sizeof ta));
+            kh1_gsmem_read_block(bp + n % 64, w); /* (the CLUTs' read) */
             kh1_gsmem_src_tag = 100;
             up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[0], 64 * 64 * 4);
             kh1_gsmem_src_tag = 0;
@@ -1002,6 +1003,13 @@ static void srcwait_test(void) {
         }
         for (b = noted = 0; b < 64; b++) noted += kh1_gsmem_snap_src_block(bp + b, w);
         CHECK("srcwait: still noted after the reads", noted == (on ? 64u : 0u));
+        /* the CLUTs' read alone, its bytes as the frame copy's note gives them */
+        for (b = n = 0; b < 64; b++) {
+            u32 v[64];
+            kh1_gsmem_read_block(bp + b, w);
+            if (kh1_gsmem_snap_src_block(bp + b, v)) n += !memcmp(v, w, sizeof v);
+        }
+        CHECK("srcwait: a block's read", n == (on ? 64u : 0u));
         CHECK("srcwait: not back and forth", kh1_gsmem_src_wait[2] == (on ? 64u : 0u) && !kh1_gsmem_src_wait[3]);
         /* a write over a waiting block is seen, by the next read and as no repeat */
         for (n = 0; n < 64 * 64; n++) ta[n] = n * 77 + 5;
