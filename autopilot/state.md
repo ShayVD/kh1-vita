@@ -21,7 +21,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/natmap.c",
         "docs/decisions.md"
       ],
-      "agent": "ad1bdea54f33eda0b"
+      "agent": "ad1bdea54f33eda0b",
+      "reported": true
     },
     {
       "issue": 476,
@@ -1363,3 +1364,4 @@ continue.
 - 2026-12-23T03:20Z vita 7: #430 attempt 1 reported; its port_selftest.sh patch applied by the coordinator, Files widened; gate running
 - 2026-12-23T03:24Z vita 7: #430 gate PASS; batch 112 (448 474 473 470 454 430) testing
 - 2026-12-23T03:24Z vita 7+8: batch 112 test started (44ad995d); dispatched #476; 2 workers: #411 #476
+- 2026-12-23T04:34Z vita 7: #411 attempt 3: natmapc5=2 not better (specks, +8.5 to +15 XGKICKs, +12-22 % pipe.sets), default stays 1 by the owner's rule; comments-only branch gating; filed 483. Batch 112: build, link and routes rc=0, storm pictures identical, FAIL on pipe.sets/prog.binds and gpu.gsreads; finding the cause
