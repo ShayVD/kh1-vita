@@ -740,7 +740,7 @@ int kh1_natobj_variants(int lit, int skin, int sk5, char *b, int n) {
     if (!skin) kh1_natobj_p13 = 0;
     if (!sk5) no_sk5 = 0;
     if (kh1_natobj < 2) return 0;
-    snprintf(b, (size_t)n, "natobj=%d: vertex variants lit %s, skinned %s, five-bone %s: rigid parts %s, skinned parts %s",
+    snprintf(b, n, "natobj=%d: vertex variants lit %s, skinned %s, five-bone %s: rigid parts %s, skinned parts %s",
              kh1_natobj, lit ? "yes" : "MISSING", skin ? "yes" : "MISSING", sk5 ? "yes" : "MISSING",
              lit ? "native" : "on their chains", !skin ? "on their chains" : !sk5 ? "native but for five-bone ones" : "native");
     return 1;
