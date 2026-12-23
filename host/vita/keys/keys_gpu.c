@@ -469,10 +469,11 @@ void kh1_keys_gpu_log_window(int part) {
              (kh1_vita_us_finish_at[3] - kh1_vita_wd0(KH1_WD_FAT + 3)) / 1000,
              kh1_vita_finishes_at[3] - kh1_vita_wd0(KH1_WD_NFAT + 3));
         { /* #454 (vitagl.c, KH1_GXM_BLIT): the blits by source and destination, and where their time goes */
-            extern volatile u32 kh1_vita_blit_k[8][8][6], kh1_vita_blit_others, kh1_vita_blit_gs;
+            extern volatile u32 kh1_vita_blit_k[8][8][6], kh1_vita_blit_others, kh1_vita_blit_gs, kh1_vita_blit_whose[3][2];
             static const char *const kn[8] = { "display", "Z as colour", "movie", "3D", "slot capture", "off-screen",
                                                "CLUT pass", "other" };
-            static u32 z[8][8][6], o0, g0;
+            static u32 z[8][8][6], o0, g0, h0[3][2];
+            u32 h[3][2];
             char line[900];
             u32 a, b, q, any = 0, n[6], o = kh1_vita_blit_others, g = kh1_vita_blit_gs;
             int len = snprintf(line, sizeof line, "kh1-vita: blits:");
@@ -488,8 +489,15 @@ void kh1_keys_gpu_log_window(int part) {
                                         "for their own scenes %u us, copy %u us)", any++ ? "," : "", kn[a], kn[b], n[0],
                                         n[1] / 1000, n[3], n[2], n[4], n[5]);
                 }
-            vlog("%s%s; %u with another target's uploads pending; %u from GS memory\n", line, any ? "" : " none", o - o0,
-                 g - g0);
+            for (a = 0; a < 3; a++)
+                for (b = 0; b < 2; b++) {
+                    u32 x = kh1_vita_blit_whose[a][b];
+                    h[a][b] = x - h0[a][b];
+                    h0[a][b] = x;
+                }
+            vlog("%s%s; %u with another target's uploads pending; %u from GS memory; the flush waited for the destination's "
+                 "scene %u times (%u us), the source's %u (%u us), another target's %u (%u us)\n", line, any ? "" : " none",
+                 o - o0, g - g0, h[0][0], h[0][1], h[1][0], h[1][1], h[2][0], h[2][1]);
             o0 = o;
             g0 = g;
         }

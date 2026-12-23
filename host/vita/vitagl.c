@@ -2561,6 +2561,9 @@ volatile u32 kh1_vita_pend_wait_by[10][8][2];
  * scenes, us in the pending uploads' flush, in that wait, in the copy; the last two: blits with another target's
  * uploads pending, the blits whose source is not a target (GS memory's words: an upload) */
 volatile u32 kh1_vita_blit_k[8][8][6], kh1_vita_blit_others, kh1_vita_blit_gs;
+/* #454: the waits in the blits' flush by whose scene it was: the blit's destination, its source, another target */
+volatile u32 kh1_vita_blit_whose[3][2];
+static const Target *blit_s, *blit_d; /* the blit whose flush runs */
 static u32 *ps_pg[KH1_CMD_TARGETS][512]; /* a page's 32 blocks' words as last written (block or row order: ps_ok) */
 static u8 ps_ok[KH1_CMD_TARGETS][0x4000]; /* by the block's place in the target: 0 not held; 1 held, words in block
                                              order; 2 held, in pixel rows (written from the source); | 4 written as CT24 */
@@ -3570,6 +3573,11 @@ static void pend_flush_sel(u32 sel, int at) {
                                                                 [tgt[why].rt < 8 ? tgt[why].rt : 7];
                         by[0]++;
                         by[1] += (u32)t0;
+                        if (site == 6) {
+                            volatile u32 *wh = kh1_vita_blit_whose[&tgt[why] == blit_d ? 0 : &tgt[why] == blit_s ? 1 : 2];
+                            wh[0]++;
+                            wh[1] += (u32)t0;
+                        }
                     }
                 } else
                     kh1_vita_pend_nowait++;
@@ -5781,6 +5789,20 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     }
                 b0 = sceKernelGetProcessTimeWide();
                 pend_site = 6;
+                blit_s = s;
+                blit_d = d;
+                { /* TEMP454 */
+                    static u32 said, bn;
+                    u32 pd = 0, ps = 0, po = 0, q;
+                    for (q = 0; q < pend_n; q++) {
+                        u32 ow = pend_own[pend_list[q]];
+                        pd += ow >> (d - tgt) & 1; ps += ow >> (s - tgt) & 1; po += (ow & ~(1u << (d - tgt) | 1u << (s - tgt))) != 0;
+                    }
+                    if (++bn % 97 < 6 && said++ < 200)
+                        kh1_vita_log("TEMP454 f %u op %u: blit %d (rt %u fbp %03x fbw %u %ux%u sc %d used %u/%u pend %u) (%u,%u) -> %d (rt %u fbp %03x fbw %u %ux%u sc %d used %u/%u pend %u) (%u,%u) %ux%u; others %u blocks; done to %u scene %u psm %02x %02x\n",
+                            kh1_vita_game_frame, i, (int)(s - tgt), s->rt, s->fbp, s->fbw, s->w, s->h, (int)(s->sc * 100), s->used, s->wused, ps, k->x.sx, k->x.sy,
+                            (int)(d - tgt), d->rt, d->fbp, d->fbw, d->w, d->h, (int)(d->sc * 100), d->used, d->wused, pd, c->dx, c->dy, c->w, c->h, po, finish_seen, scene_no, k->x.bb_lo >> 24 & 63, k->x.bb_hi >> 24 & 63);
+                }
                 pend_flush(0);
                 b1 = sceKernelGetProcessTimeWide();
                 bk[2] += !scene_done(s->used > d->used ? s->used : d->used);
