@@ -50,7 +50,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_dma.c",
         "docs/gummi-flight-profile.md"
       ],
-      "agent": "adaf7c6376f3c2879"
+      "agent": "adaf7c6376f3c2879",
+      "reported": true
     },
     {
       "issue": 430,
@@ -586,6 +587,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued",
       "needs": "hardware",
       "note": "Vita3K: bound anew 24,935 to 52 and 22,160 to 2,808; time not measured"
+    },
+    {
+      "issue": 473,
+      "what": "gumfeed=1 (Gummi microcode not re-fed when micro memory holds it)",
+      "ab": "Gummi flight, gumfeed=1 vs 0",
+      "read": "game thread ms a window, pictures/s",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: KiB fed without models -86 %; 229,140 blocks checked, 0 differ; time not measured, may be small"
     }
   ],
   "owner_decisions": [
@@ -1358,3 +1368,4 @@ continue.
 - 2026-12-23T00:52Z vita 7+8: batch/112 open (448 474)
 - 2026-12-23T00:54Z vita 7+8: dispatched #470 #473 (with #454: 3 workers)
 - 2026-12-23T01:56Z vita 7+8: dispatched #430 and #411 attempt 3 (natmapc5 2 vs 1 vs 0 pictures); 5 workers: #411 #430 #454 #470 #473
+- 2026-12-23T02:35Z vita 7: #473 attempt 1 reported (gumfeed=1), gate running
