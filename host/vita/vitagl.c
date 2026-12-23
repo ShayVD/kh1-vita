@@ -2253,6 +2253,17 @@ static u8 inv_x[2048],
  * a target (a draw into it or with it, a readback, a blit, a store, a read, the present) looks for held blocks that
  * are still not written (a miss: the use saw the target without them) */
 int kh1_vita_blitsel = 1;
+/* #454 (config blitgpu=, default 1; 0 = as before; 2 = 1 with its check): the storm's blits all go into the slot
+ * capture, whose own pending blocks (the whole target) then waited for the scene that last drew or sampled it, so
+ * blitsel alone leaves that wait.  While the GPU still has a scene of either target, the blit's flush goes by a copy
+ * scene (pendgpu's, no CPU wait) and the blit itself is one more scene, both ordered after the scenes before them; a
+ * blit inside one target goes over a third (blit_tmp).  With both targets' scenes done, the CPU copies as before.
+ * The check (2) takes the GPU's way for every blit and compares both targets, whole, with what the CPU's way gives
+ * (worked out beside them first).  It needs the CPU to see what the GPU drew: on Vita3K, disable-surface-sync: false */
+int kh1_vita_blitgpu = 1;
+volatile u32 kh1_vita_bg_n, kh1_vita_bg_cpu, kh1_vita_bg_no, kh1_vita_bg_checked, kh1_vita_bg_bad;
+static int bg_flush; /* a blit's flush runs: pend_gpu_target takes a staging target already made; 2: also with no scene
+                      * in flight (the check) */
 volatile u32 kh1_vita_bl_left, kh1_vita_bl_split, kh1_vita_bl_drop, kh1_vita_bl_moved, kh1_vita_bl_looks, kh1_vita_bl_miss,
     kh1_vita_bl_checked, kh1_vita_bl_bad;
 static u32 blit_no, pend_bn[0x4000]; /* the blits so far, and the count when a block was pended */
@@ -2260,6 +2271,7 @@ typedef struct {
     u32 own, on, w[64]; /* the targets it was held for, and its words at the first blit since each was uploaded */
     u64 m, fresh;       /* the words held, and those uploaded again since */
 } BlRec;
+static u32 pend_px(u32 v, int ct24);
 static BlRec *bl_rec;
 static u32 bl_key_n, bl_key = ~0u; /* the last draw's targets looked at (nothing pended or flushed since) */
 static int bl_held(u32 b) { return kh1_vita_blitsel && pend_own[b] && pend_bn[b] != blit_no; }
@@ -3096,6 +3108,12 @@ static int pend_gpu_target(u32 j) {
             return 1;
         }
     }
+    if (bg_flush) /* (#454: a target of the ring already made and free, before a new one) */
+        for (i = 0; i < PGS_RING; i++)
+            if (pgs[j][i].mem && pgs[j][i].w == t->w && pgs[j][i].h == t->h && scene_done(pgs[j][i].used)) {
+                pgs_next[j] = (u8)i;
+                break;
+            }
     s = &pgs[j][pgs_next[j]];
     if (!target_make(s, t->rt, t->w, t->h))
         return 0;
@@ -3665,7 +3683,7 @@ static void pend_flush_sel(u32 sel, int at) {
     if (pend_gpu_allow)
         for (i = 0; i < KH1_CMD_TARGETS; i++) {
             pend_site = site == 1 && i != pend_scene_tgt ? 2 : site;
-            if (sel >> i & 1 && tgt[i].pend && !scene_done(tgt[i].used) &&
+            if (sel >> i & 1 && tgt[i].pend && (!scene_done(tgt[i].used) || bg_flush == 2) &&
                 pend_gpu_target(i))
                 sel &= ~(1u << i);
         }
@@ -3830,6 +3848,105 @@ static void bl_move(Target *t, u32 key) {
             pend_flush(t);
             return;
         }
+}
+
+/* blitgpu: w x h texels of s at (sx, sy) drawn into d at (dx, dy) as a scene of its own; 0 when it could not begin */
+static Target blit_tmp;
+static int blit_draw(Target *d, Target *s, u32 sx, u32 sy, u32 dx, u32 dy, u32 w, u32 h) {
+    static const u8 cx[6] = { 0, 1, 0, 1, 1, 0 }, cy[6] = { 0, 0, 1, 0, 1, 1 };
+    static f32 v[24];
+    u32 k;
+    glBindFramebuffer(GL_FRAMEBUFFER, d->fbo);
+    if (!vglBindSharedDepthBuffer(d->fbo, KH1_DS_NONE, d->w, d->h))
+        return 0;
+    if (kh1_vita_dls && KH1_DLS_HAVE)
+        vglSharedDepthLoadStoreKH1(KH1_DS_NONE, GL_FALSE, GL_FALSE);
+    glViewport(0, 0, d->w, d->h);
+    glBindTexture(GL_TEXTURE_2D, s->texture); /* (texel centres, nearest: the texels as they are) */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    texp_forget(s->texture);
+    for (k = 0; k < 6; k++) {
+        v[k * 4 + 0] = (f32)(dx + cx[k] * w) * 2.0f / d->w - 1.0f;
+        v[k * 4 + 1] = (f32)(dy + cy[k] * h) * 2.0f / d->h - 1.0f;
+        v[k * 4 + 2] = (f32)(sx + cx[k] * w) / s->w;
+        v[k * 4 + 3] = (f32)(sy + cy[k] * h) / s->h;
+    }
+    kh1_vgl_copy_tris(s->texture, v, 6);
+    state_reset();
+    d->used = s->used = ++scene_no;
+    d->wused = d->used;
+    d->wver++;
+    return 1;
+}
+/* the blit by the GPU: 1 done, 0 left to the CPU */
+static int blit_gpu(Target *s, Target *d, u32 sx, u32 sy, u32 dx, u32 dy, u32 w, u32 h) {
+    if (sx >= s->w || sy >= s->h || dx >= d->w || dy >= d->h || !w || !h)
+        return 1; /* (nothing of it lands) */
+    w = w < s->w - sx ? w : s->w - sx;
+    w = w < d->w - dx ? w : d->w - dx;
+    h = h < s->h - sy ? h : s->h - sy;
+    h = h < d->h - dy ? h : d->h - dy;
+    if (!s->fbo || !d->fbo || !s->texture || (s == d && sx < dx + w && dx < sx + w && sy < dy + h && dy < sy + h))
+        return 0; /* (a copy over itself: the CPU's row order) */
+    if (s != d)
+        return blit_draw(d, s, sx, sy, dx, dy, w, h);
+    return target_make(&blit_tmp, s->rt, s->w, s->h) && blit_draw(&blit_tmp, s, sx, sy, sx, sy, w, h) &&
+           blit_draw(d, &blit_tmp, sx, sy, dx, dy, w, h);
+}
+/* blitgpu=2: the two targets as the CPU's flush and copy would leave them (e: [0] d, [1] s), then compared */
+static u32 *bg_e[2], bg_cap[2];
+static int bg_expect(Target *s, Target *d, u32 sx, u32 sy, u32 dx, u32 dy, u32 w, u32 h) {
+    Target *t[2], f;
+    u32 q, i, y, n = s == d ? 1 : 2, *es;
+    t[0] = d;
+    t[1] = s;
+    wait_scene(s->used > d->used ? s->used : d->used, 3);
+    for (q = 0; q < n; q++) {
+        u32 size = t[q]->stride * t[q]->h;
+        if (size > bg_cap[q]) {
+            free(bg_e[q]);
+            bg_e[q] = malloc(size * 4);
+            bg_cap[q] = bg_e[q] ? size : 0;
+        }
+        if (!bg_e[q])
+            return 0;
+        memcpy(bg_e[q], t[q]->mem, size * 4);
+        f = *t[q];
+        f.mem = (u8 *)bg_e[q];
+        for (i = 0; i < pend_n; i++)
+            if (pend_own[pend_list[i]] >> (t[q] - tgt) & 1)
+                pend_write(&f, pend_list[i], pend_mask[pend_list[i]], pend_24[pend_list[i]]);
+    }
+    es = bg_e[n - 1];
+    for (y = 0; y < h && sy + y < s->h && dy + y < d->h; y++) {
+        u32 c = w;
+        if (sx >= s->w || dx >= d->w)
+            break;
+        c = c < s->w - sx ? c : s->w - sx;
+        c = c < d->w - dx ? c : d->w - dx;
+        memmove(bg_e[0] + (dy + y) * d->stride + dx, es + (sy + y) * s->stride + sx, c * 4);
+    }
+    return 1;
+}
+static void bg_compare(Target *s, Target *d) {
+    Target *t[2];
+    u32 q, x, y, bad = 0, fx = 0, fy = 0;
+    t[0] = d;
+    t[1] = s;
+    wait_scene(s->used > d->used ? s->used : d->used, 3);
+    for (q = 0; q < (s == d ? 1u : 2u); q++)
+        for (y = 0; y < t[q]->h; y++)
+            for (x = 0; x < t[q]->w; x++)
+                if (((u32 *)t[q]->mem)[y * t[q]->stride + x] != bg_e[q][y * t[q]->stride + x] && !bad++)
+                    fx = x, fy = y | q << 31;
+    kh1_vita_bg_checked++;
+    if (bad && kh1_vita_bg_bad++ < 16)
+        kh1_vita_log("kh1-vgl: blitgpu check: game frame %u: %u pixels of a blit's targets (%u to %u) other than the CPU's "
+                     "copy gives, the first in its %s at (%u, %u): %08x, not %08x\n", kh1_vita_game_frame, bad, (u32)(s - tgt),
+                     (u32)(d - tgt), fy >> 31 ? "source" : "destination", fx, fy & 0xFFFF,
+                     ((u32 *)t[fy >> 31]->mem)[(fy & 0xFFFF) * t[fy >> 31]->stride + fx],
+                     bg_e[fy >> 31][(fy & 0xFFFF) * t[fy >> 31]->stride + fx]);
 }
 
 static int pend_outside(const Target *t, u32 b) {
@@ -5933,6 +6050,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                                 ? &tgt[c->tgt - 1]
                                 : 0;
                 u32 y, w, j, px = 0;
+                int bgc;
                 volatile u32 *bk;
                 SceUInt64 b0, b1, b2;
                 if (!d || !d->mem || !k)
@@ -5953,6 +6071,13 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 pend_site = 6;
                 blit_s = s;
                 blit_d = d;
+                bgc = 0;
+                if (kh1_vita_blitgpu && !cur) { /* blitgpu: these two targets' blocks by a copy scene, not a wait */
+                    pend_gpu_allow = 1;
+                    bg_flush = kh1_vita_blitgpu >= 2 ? 2 : 1;
+                    if (kh1_vita_blitgpu >= 2)
+                        bgc = bg_expect(s, d, k->x.sx, k->x.sy, c->dx, c->dy, c->w, c->h);
+                }
                 if (kh1_vita_blitsel) { /* only the two targets the copy touches; the rest at their own next use */
                     pend_flush_sel(1u << (u32)(s - tgt) | 1u << (u32)(d - tgt), 1);
                     blit_no++;
@@ -5964,7 +6089,23 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     }
                 } else
                     pend_flush(0);
+                pend_gpu_allow = bg_flush = 0;
                 b1 = sceKernelGetProcessTimeWide();
+                if (kh1_vita_blitgpu && !cur && (kh1_vita_blitgpu >= 2 || !scene_done(s->used > d->used ? s->used : d->used))) {
+                    if (blit_gpu(s, d, k->x.sx, k->x.sy, c->dx, c->dy, c->w, c->h)) {
+                        kh1_vita_bg_n++;
+                        ps_reset((u32)(d - tgt));
+                        bk[0]++;
+                        bk[1] += (u32)c->w * c->h;
+                        bk[3] += (u32)(b1 - b0);
+                        bk[5] += (u32)(sceKernelGetProcessTimeWide() - b1);
+                        if (bgc)
+                            bg_compare(s, d);
+                        break;
+                    }
+                    kh1_vita_bg_no++;
+                } else
+                    kh1_vita_bg_cpu++;
                 bk[2] += !scene_done(s->used > d->used ? s->used : d->used);
                 wait_scene(s->used > d->used ? s->used : d->used, 3);
                 b2 = sceKernelGetProcessTimeWide();

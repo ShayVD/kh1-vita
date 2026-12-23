@@ -22,6 +22,11 @@
  *                             capture's scene); 1, the default: only its own source's and destination's; 2 as 1 with
  *                             its check (the blocks held over a blit compared when written, and every use of a target
  *                             looked at for one not written: the blitsel line's counts)
+ *       blitgpu=0             #454 (docs/destiny-islands-profile.md): a copy between two targets waits for their last
+ *                             scenes and is made by the CPU (as before); 1, the default: with such a scene in flight,
+ *                             the two targets' pending uploads and the copy go by scenes of the GPU's, no wait; 2: every
+ *                             copy so, both targets compared with the CPU's result (the blitgpu line; on Vita3K only
+ *                             with disable-surface-sync: false)
  *       pendmemo=0            2026-11-14: an upload into a target works its block list out each time (as before); 1,
  *                             the default: taken from the list kept for the same upload; 2 as 1, each kept list
  *                             compared with the one worked out
@@ -226,6 +231,10 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "blitsel") == 0) { /* #454: vitagl.c, a blit's flush */
         extern int kh1_vita_blitsel;
         kh1_vita_blitsel = atoi(v);
+    }
+    else if (strcmp(line, "blitgpu") == 0) { /* #454: vitagl.c, a blit as a scene */
+        extern int kh1_vita_blitgpu;
+        kh1_vita_blitgpu = atoi(v);
     }
     else if (strcmp(line, "pendsame") == 0) { /* 2026-11-14: vitagl.c, a block its target still holds is not written */
         extern int kh1_vita_pendsame;
@@ -522,6 +531,18 @@ void kh1_keys_gpu_log_window(int part) {
                  kh1_vita_bl_split, kh1_vita_bl_drop, kh1_vita_bl_moved, kh1_vita_bl_looks, kh1_vita_bl_miss,
                  kh1_vita_bl_checked, kh1_vita_bl_bad);
             l0 = l;
+        }
+        {
+            extern int kh1_vita_blitgpu;
+            extern volatile u32 kh1_vita_bg_n, kh1_vita_bg_cpu, kh1_vita_bg_no, kh1_vita_bg_checked, kh1_vita_bg_bad;
+            static u32 n0, c0, f0;
+            u32 n = kh1_vita_bg_n, c = kh1_vita_bg_cpu, x = kh1_vita_bg_no;
+            vlog("kh1-vita: blitgpu=%d: %u blits made by the GPU, %u by the CPU with no scene in flight, %u left to the CPU "
+                 "all the same; check mode (blitgpu=2) so far: %u compared, %u differed\n", kh1_vita_blitgpu, n - n0, c - c0,
+                 x - f0, kh1_vita_bg_checked, kh1_vita_bg_bad);
+            n0 = n;
+            c0 = c;
+            f0 = x;
         }
         { /* #434 (passinfo=1, vitagl.c): what each pass drew this window */
             extern int kh1_vita_passinfo;
