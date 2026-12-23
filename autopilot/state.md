@@ -27,21 +27,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "aa4a8cc1c76f6de53"
     },
     {
-      "issue": 470,
-      "branch": "perf/470-atfree-drop-the-alpha-test-on-native",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-470",
-      "started_at": "2026-12-23T04:42Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/cmdbuf.c",
-        "host/port/atfree.c",
-        "host/vita/keys/keys_natobj.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "a022ef5d8265afb4a",
-      "reported": true
-    },
-    {
       "issue": 479,
       "branch": "fix/479-natobj-fall-back-when-the-lit-skinned-or",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-479",
@@ -850,11 +835,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "98de5896702765a7982bfb0c49a1d44f6b7935ee",
     "issues": [
       476,
-      455
+      455,
+      470
     ],
     "merges": [
       "1ec5913920174f7488e698ddfbf5f863d502efc3",
-      "2c9c9aee0ae1692396ee26d473b662d02a3cadb9"
+      "2c9c9aee0ae1692396ee26d473b662d02a3cadb9",
+      "4824835934fa0abb9ff4dac9f602e1550dea29e8"
     ],
     "step": "open"
   },
@@ -1405,3 +1392,4 @@ continue.
 - 2026-12-23T07:52Z vita 8: #455 attempt 1 reported: di5_storm_vita.txt, no save needed; the old pad failed on the console's save, not on timing. Gate running. After its merge: add hw_routes di5storm to config.json and hw keys to perf_candidates 441 454 476 (plan S1-S5 in the report). Filed 484. kb candidate for the retro: route-fails-on-console-check-the-save-first
 - 2026-12-23T07:54Z vita 7: #470 attempt 2 reported: atfobj=1 adds no pipe.sets / prog.binds (checked by me: tt dj di3scene po7, +0.0%), stays the default (AGENTS.md: improvements on); its gate runs beside #455's
 - 2026-12-23T08:53Z vita 8: #455 gate PASS, merged into batch/113 (476 455). After batch 113 lands: hw_routes di5storm in config.json, hw keys for 441 454 476; use its pad for the batch's storm check
+- 2026-12-23T08:57Z vita 7: #470 attempt 2 gate PASS, merged into batch/113 (476 455 470)
