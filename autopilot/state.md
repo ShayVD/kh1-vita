@@ -9,39 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 486,
-      "branch": "feat/486-the-recorder-names-a-transfer-s-targets",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-486",
-      "started_at": "2026-12-23T18:05Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/cmdbuf.c",
-        "host/null/pipes.c",
-        "tests/host/cmdbuf_test.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/destiny-islands-profile.md"
-      ],
-      "agent": "a334e205e05a25d79",
-      "reported": true
-    },
-    {
-      "issue": 472,
-      "branch": "fix/472-dma-census-name-the-sender-of-chains",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-472",
-      "started_at": "2026-12-23T18:05Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/plat_null.c",
-        "docs/gummi-flight-profile.md",
-        "docs/emulation-map.md",
-        "docs/dma-vif-native.md"
-      ],
-      "agent": "aaccb0950f85d0ab6",
-      "reported": true
-    }
-  ],
+  "workers": [],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -860,7 +828,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 118,
+    "lane": 7,
+    "branch": "batch/118",
+    "base": "6dd7bcaee575a13c1a04f8a7f590cdb05bf6f2d8",
+    "issues": [
+      472,
+      486
+    ],
+    "merges": [
+      "5c36f506572569ba416ff035ad2b21fc34b0642a",
+      "9c9c29672f66472665361861d873238adfca794f"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1446,3 +1428,4 @@ continue.
 - 2026-12-23T20:00Z vita 7: #472 attempt 1 gate PASS, waits for batch 118 (117 is testing); #495 filed
 - 2026-12-23T20:49Z vita 7: #486 attempt 1 gate PASS with its two outside patches (reviewed), waits for batch 118 (117 is testing); #496 filed
 - 2026-12-23T21:33Z vita 7: batch 117 landed by hand as dbbee9c5 (478 489 482) after batch-run FAIL, both flags judged (runs/batch-117-noise): gummi gpu.gsreads 0 -> 1.42 a frame is #482's held blocks written at a frame's end (0 with pendlazy=3, the same with lzfmt=0, 0 on the old VPK), gs.snap.pages there +0.24 a frame; tt event gpu.gsreads +3.2 %: #482 alone gave +3-6 % in 4 of 4 pairs, #489 alone none (the pendlazy=3 rerun does not separate it: its check reads too). 0 GPU waits in Vita3K; the console check is queued
+- 2026-12-23T21:34Z vita 7: batch 118 opened with 472 486 and sent to test; next free: 400 493 305
