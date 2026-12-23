@@ -805,6 +805,28 @@ its cache holds the entry, if the worker knew it did; a key with no entry there 
 key itself (`kh1_gsmem_tex_src`) is still made on the worker from `gsmem.c`'s bindings. `cmdbuf.c`'s atfree reads the
 worker's cache only; the draws of the consumer's textures have no alpha test for it to drop (#447, above).
 
+#### atfree on the lit object draws (#470, `atfobj=`, 2026-12-23)
+
+`atfstat=1` counts what atfree would find for the native draws it did not ask about (Vita3K, `atfstat` lines). Area is in
+screens over the whole route: clipped triangles, back faces left out, hidden ones counted, so an upper bound.
+
+| skin | tt: asked | cannot fail | area asked / cannot fail | dj: asked | cannot fail | area asked / cannot fail |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3 (lit) | 80,187 | 57,098 (71 %) | 603 / 531 | 57,457 | 31,395 (55 %) | 518 / 286 |
+| 1 | 8,436 | 3,910 | 53 / 38 | 0 | | |
+| 2 | 4,998 | 4,947 | 31 / 31 | 0 | | |
+| 5 | 1,503 | 1,503 | 13 / 13 | 0 | | |
+| 0 | 4,406 | 89 | 716 / 0 | 2,951 | 209 | 623 / 0 |
+
+Every skin 1, 2, 3 and 5 draw that cannot fail is blended and writes depth, so the drop brings no hidden-surface removal
+back; what it can save is the discard's own cost, which only the console shows. `atfobj=1` (default) takes skin 3's. A lit
+draw's vertex alpha is its colour block's ambient A.
+
+The recorder reads the GS worker's cache entries, and the worker does not wait for it (`recframe=1`, #471): once a frame
+op is put, the worker may refill an entry the recorder still names. `atfobj` therefore counts a read only when the
+worker's frame count is the recorder's before and after it, and keeps the test otherwise. atfree's map and GS path reads
+do not have this guard (#471).
+
 ### 3d. Counters (perfcount) for the emulated work
 
 Phase 7's card asks for `vpk_perfcount` counters of the emulated work first. What `host/vita/perfcount.c:38-41`

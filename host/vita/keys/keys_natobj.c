@@ -84,6 +84,9 @@
  *                             2 the check (both built, compared: the [RB] payload line)
  *       rbcms=0               natrb-12: natobj's ops' matrices copied into the GPU thread's op as before; 1, the
  *                             default: read where the payload holds them (pipes.c); 2 the check (copied, compared)
+ *       atfobj=0              #470 (cmdbuf.c atf_lit): the lit object draws (skin 3) keep the alpha test's discard, as
+ *                             before; 1, the default: drawn with none when no fragment can fail the test (needs
+ *                             atfree=1 or 2; atfree=2 checks these too, the "atfobj=" line)
  *       atfstat=1             #470 (cmdbuf.c atfstat; a diagnostic, it reads every native vertex): the native draws atfree
  *                             does not ask about, by vertex kind: how many have the alpha test's discard, how many of
  *                             them could never fail it and what stops the others, and their area on the screen (the
@@ -136,6 +139,7 @@ int kh1_keys_natobj(char *line, char *v) {
         extern u32 kh1_natobj_progs;
         kh1_natobj_progs = (u32)strtoul(v, 0, 0);
     }
+    else if (strcmp(line, "atfobj") == 0) { extern int kh1_cmd_atfobj; kh1_cmd_atfobj = atoi(v); } /* #470 */
     else if (strcmp(line, "atfstat") == 0) { extern int kh1_cmd_atfstat; kh1_cmd_atfstat = atoi(v); } /* #470 */
     else if (strcmp(line, "objstat") == 0) { /* 2026-11-13: host/ovr/mdl.c, the model draws counted */
         extern int kh1_objstat;
@@ -151,10 +155,18 @@ void kh1_keys_natobj_log_window(int part) {
     switch (part) {
     case 1:
         {
-            extern int kh1_cmd_atfstat;
+            extern int kh1_cmd_atfobj, kh1_cmd_atfstat;
+            extern u32 kh1_cmd_atfobj_n[10];
+            static u32 b0[10];
+            const u32 *b = kh1_cmd_atfobj_n;
             extern u32 kh1_cmd_atfstat_n[7][9];
             extern double kh1_cmd_atfstat_a[7][4];
             u32 k;
+            vlog("kh1-vita: atfobj=%d: %u lit object runs with no discard (%u indices) of %u asked; not: vertex alpha unknown "
+                 "%u, texture %u, palette %u, the test can fail %u, the worker a frame ahead %u; check mode %u compared, %u "
+                 "differing\n", kh1_cmd_atfobj, b[1] - b0[1], b[2] - b0[2], b[0] - b0[0], b[3] - b0[3], b[4] - b0[4],
+                 b[5] - b0[5], b[6] - b0[6], b[7] - b0[7], b[8] - b0[8], b[9] - b0[9]);
+            memcpy(b0, kh1_cmd_atfobj_n, sizeof b0);
             for (k = 0; kh1_cmd_atfstat && k < 6; k++) { /* #470: totals of the run, not the window's */
                 const u32 *a = kh1_cmd_atfstat_n[k];
                 const double *w = kh1_cmd_atfstat_a[k];
@@ -162,15 +174,6 @@ void kh1_keys_natobj_log_window(int part) {
                      "no depth write); not: vertex alpha unknown %u, texture %u, palette %u, the vertices' alpha %u, the "
                      "texels' %u; screens: all %u, discard %u, cannot fail %u, of it opaque %u\n", k, a[0], a[1], a[2], a[8],
                      a[3], a[4], a[5], a[6], a[7], (u32)w[0], (u32)w[1], (u32)w[2], (u32)w[3]);
-            }
-            { /* TEMP */
-                extern u32 kh1_cmd_atfstat_key[64][4];
-                extern double kh1_cmd_atfstat_ka[64];
-                for (k = 0; kh1_cmd_atfstat && k < 64; k++)
-                    if (kh1_cmd_atfstat_key[k][1])
-                        vlog("kh1-vita: atfkey %u %08x %08x %08x runs %u screens %u\n", k, kh1_cmd_atfstat_key[k][0],
-                             kh1_cmd_atfstat_key[k][1], kh1_cmd_atfstat_key[k][2], kh1_cmd_atfstat_key[k][3],
-                             (u32)kh1_cmd_atfstat_ka[k]);
             }
         }
         if (kh1_rbprof) { /* 2026-12-02 (docs/native-rb.md step 1): renderer B's cost by thread, this window */
