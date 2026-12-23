@@ -832,27 +832,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 112,
-    "lane": 7,
-    "branch": "batch/112",
-    "base": "66d2d83d29152446513d161043d09ae20ab0455c",
-    "issues": [
-      474,
-      473,
-      454,
-      430,
-      411
-    ],
-    "merges": [
-      "b47aae1660a0b86857c4e43b702d3a9fbb789d8d",
-      "3b137b09627b014d306cce2e797a3e9a2db366d7",
-      "1936852e91477e1a339886ec58f4849ca03b7dd4",
-      "5d8457c33b3df3f6c420838e2f89499767072922",
-      "0ce7b3eef8d4906e5bc86db0b040d26cbe1b3406"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -921,10 +901,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-111",
-        "commit": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-112",
+        "commit": "9e8fd64db55ed0bbc3bf955d292b017428b38cdd"
       },
-      "last_good": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08"
+      "last_good": "9e8fd64db55ed0bbc3bf955d292b017428b38cdd"
     }
   },
   "lanes": [
@@ -1394,3 +1374,4 @@ continue.
 - 2026-12-23T04:42Z vita 7: batch 112 FAIL on counters: #470 raises pipe.sets / prog.binds, #448 raises gpu.gsreads (shown with atfobj=0 / srcback=0 on the same VPK); both taken out (attempt 1 failed), batch rebuilt (474 473 454 430 411) and testing; old one kept as batch-112-fail1
 - 2026-12-23T04:42Z vita 7: attempt 2 dispatched for #448 and #470; 3 workers with #476
 - 2026-12-23T05:05Z vita 8: #476 attempt 1 reported (b3870pos=1), gate running; joins batch 113
+- 2026-12-23T06:02Z vita 7+8: batch 112 PASS (0ce7b3ee): link check rc=0, 10 routes rc=0, 9 perf scenes all same; merged 9e8fd64d, closed #474 #473 #454 #430 #411, baseline = batch-112; #476 waits for batch 113
