@@ -1448,7 +1448,21 @@ those stores came from rectangles read in a format `kh1_gsmem_addr` does not kno
 block. `srcwait=0` leaves the blocks stored. `srcback=2` compares each block put back with GS memory, then and at each
 such read. The watchdog's `srcwait=` line has the counts.
 
-MEASURED_HERE
+Measured on Vita3K, one VPK, one run a side, a frame:
+
+| frames | counter | `srcback=0` | `srcback=1`, `srcwait=0` | `srcback=1`, `srcwait=1` |
+| --- | --- | --- | --- | --- |
+| Traverse Town, 6,000-6,900 | `gpu.gsreads` | 1.35 | 19.79 | 0.51 |
+| | `gs.snap.pages` | 0.162 | 0.048 | 0.067 |
+| Traverse Town, 3,600-5,700 | `gpu.gsreads` | 7.46 | 18.98 | 6.55 |
+| | `gs.snap.pages` | 1.72 | 1.48 | 1.61 |
+| the day-end cutscene, 3,300-7,200 | `gpu.gsreads` | 19.65 | 26.53 (batch 112) | 3.46 |
+| | `gs.snap.pages` | 2.39 | 2.35 (batch 112) | 2.37 |
+| the Darkside fight, 3,424-4,500 | `gpu.gsreads` | 3.82 | | 0.64 |
+
+(The `srcwait=0` column for Traverse Town is an earlier build of the same change.) The fight keeps its gain with both on:
+uploads bound anew 24,859 -> 52, `w_load_gen` 246 ms -> 183. The check mode found 0 differences on Traverse Town and the
+fight, and 15 window pictures of the two are byte for byte the same with `srcback` 0 and 1.
 
 `srcback=0` is the path before. `srcback=2` is the check mode: a kept copy's whole hash is compared at each repeat and
 each time its binding is taken back, the binding's block list with the upload's addresses, and the chains with the full
