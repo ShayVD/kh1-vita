@@ -3150,6 +3150,9 @@ static void atf_lit(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u3
     const KH1ShaderKey *k = &d->pipe[0].shader;
     u32 vlo, vhi, tlo = 0, thi = 0, lo, hi, why, t2 = 0, h2 = 0;
     int chk = kh1_cmd_atfree == 2 || kh1_cmd_atfobj == 2, fresh = 0;
+    /* (atfstat=1 in check mode counts only: reading every vertex keeps the recording behind the worker, and the guard
+     * would refuse nine draws in ten) */
+    int count = chk && kh1_cmd_atfstat;
     *flo = 255;
     *fhi = 0;
     kh1_cmd_atfobj_n[0]++;
@@ -3166,15 +3169,15 @@ static void atf_lit(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u3
         return;
     }
     if (k->tex) {
-        if (!atf_worker_here()) {
+        if (!count && !atf_worker_here()) {
             kh1_cmd_atfobj_n[7]++;
             return;
         }
         why = atf_tex(r, d, 0, &tlo, &thi);
         /* (the texture read again for one draw in 8: for all, the recording falls a frame behind the worker and most
          * of the draws are refused, not checked) */
-        if (!why && chk && (fresh = !(kh1_cmd_atfobj_n[0] & 7))) why = atf_tex(r, d, 1, &t2, &h2);
-        if (!atf_worker_here()) {
+        if (!why && chk && !count && (fresh = !(kh1_cmd_atfobj_n[0] & 7))) why = atf_tex(r, d, 1, &t2, &h2);
+        if (!count && !atf_worker_here()) {
             kh1_atfree_reset();
             kh1_cmd_atfobj_n[7]++;
             return;
