@@ -824,7 +824,7 @@ vertex alpha is its colour block's ambient A.
 
 **Only where it adds no program change** (attempt 2). Dropping every one of them (`atfobj=3`) raised `prog.binds` and
 `pipe.sets` 3-18 % (tt frames 6000-6900: 20.7 to 24.4 `pipe.sets` a frame), because a draw without the test needs another
-program than the draws beside it with it. `atfobj=1` (default) therefore chooses when the frame is done and its order
+program than the draws beside it with it. `atfobj=1` therefore chooses when the frame is done and its order
 final (`cmdbuf.c` `atf_obj_frame`): of every way to drop or keep, the ones with the fewest program and pipeline changes,
 and of those the one that drops the most indices. The order never changes. In Vita3K, whole route:
 
@@ -835,8 +835,27 @@ and of those the one that drops the most indices. The order never changes. In Vi
 | screens that cannot fail / with no discard | 528 / 185 (35 %) | 292 / 146 (50 %) | not measured | not measured |
 | `pipe.sets` a frame, `atfobj=0` / `1` (benchmark frames) | 20.712 / 20.712 | 34.853 / 34.853 | 15.548 / 15.548 | 16.000 / 16.000 |
 
-`prog.binds` is equal in the same way. The rest shares its pipeline with neighbours that can fail the test. The GPU gain
-is not measured: the console pairs are `atfobj=1` and `atfobj=3`, each against `atfobj=0`, with `gputime=1`.
+`prog.binds` is equal in the same way. The rest shares its pipeline with neighbours that can fail the test. The console's
+numbers follow.
+
+**Off by default since the console runs** (0.8.310, 2026-12-23, `gputime=1`, one run each, dj's `atfobj=1` twice). A
+picture's times in ms; tt is the hw_routes pad on a Wonderland newest save (world 3 room 0, then room 9; #484):
+
+| stretch | `atfobj` | GPU busy | 3D target | recording thread | pictures/s |
+| --- | --- | --- | --- | --- | --- |
+| tt, frames 4500-6000 | 0 | 18.61 | 7.47 | 19.42 | 30.65 |
+| | 1 | 18.05 | 7.46 | 27.47 | 30.21 |
+| | 3 | 18.19 | 7.43 | 27.34 | 30.30 |
+| tt, frames 6000-7000 | 0 | 18.23 | 8.43 | 19.78 | 32.87 |
+| | 1 | 17.11 | 7.96 | 26.37 | 33.12 |
+| | 3 | 17.15 | 7.86 | 26.62 | 32.93 |
+| dj, frames 3020-3390 (before the fights differ) | 0 | 15.82 | 6.27 | 13.56 | 29.22 |
+| | 1 | 15.23-15.49 | 6.08-6.27 | 14.12-14.53 | 29.22-29.38 |
+| | 3 | 15.14 | 5.95 | 14.22 | 29.21 |
+
+So it saves at most about 1 ms of GPU time a picture and costs the recording thread up to 8 ms, with the same
+pictures/s. In tt's last windows the worker was a frame ahead for 1,808-1,825 of 2,340 asked draws, so most of that work
+is thrown away. `atfobj=1` and `3` stay as switches.
 
 `atfobj=2` checks and changes nothing; with `atfstat=1` it only counts, without the guard below (reading every vertex
 keeps the recording behind the worker, and the guard would refuse nine draws in ten). The screens above are from that.
@@ -878,7 +897,8 @@ front) and the pass starts as if opaque everywhere, so it is an upper bound. For
 of a screen a frame, about 3 % of the native draws' area. The order costs the rest: nearly always some blended draw comes
 between the last opaque map draw and the lit ones, and wherever it covers them the pixels behind are already shaded.
 
-Not built. It is worth another look only if `atfobj=3` gains clearly on the console, since it pays the same changes.
+Not built. It would be worth another look only if `atfobj=3` gained clearly on the
+console, since it pays the same changes; it did not (#470 above).
 
 The recorder reads the GS worker's cache entries, and the worker does not wait for it (`recframe=1`, #471): once a frame
 op is put, the worker may refill an entry the recorder still names. `atfobj` therefore counts a read only when the
