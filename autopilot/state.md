@@ -9,7 +9,35 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 400,
+      "branch": "perf/400-a-b-freeclean-against-snapver-and-fold",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-400",
+      "started_at": "2026-12-23T21:34Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/target-uploads.md"
+      ],
+      "agent": "afe82e229dea7ac39"
+    },
+    {
+      "issue": 493,
+      "branch": "fix/493-host-digests-the-state-field-depends-on",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-493",
+      "started_at": "2026-12-23T21:34Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/main.c",
+        "tests/host/gxm_mock.c",
+        "docs/gs-worker-ops.md"
+      ],
+      "agent": "a8b12753f59b4e619"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -1429,3 +1457,4 @@ continue.
 - 2026-12-23T20:49Z vita 7: #486 attempt 1 gate PASS with its two outside patches (reviewed), waits for batch 118 (117 is testing); #496 filed
 - 2026-12-23T21:33Z vita 7: batch 117 landed by hand as dbbee9c5 (478 489 482) after batch-run FAIL, both flags judged (runs/batch-117-noise): gummi gpu.gsreads 0 -> 1.42 a frame is #482's held blocks written at a frame's end (0 with pendlazy=3, the same with lzfmt=0, 0 on the old VPK), gs.snap.pages there +0.24 a frame; tt event gpu.gsreads +3.2 %: #482 alone gave +3-6 % in 4 of 4 pairs, #489 alone none (the pendlazy=3 rerun does not separate it: its check reads too). 0 GPU waits in Vita3K; the console check is queued
 - 2026-12-23T21:34Z vita 7: batch 118 opened with 472 486 and sent to test; next free: 400 493 305
+- 2026-12-23T21:35Z vita 7: dispatched #400 and #493; #305 needs keys_gs.c, so it waits for #400
