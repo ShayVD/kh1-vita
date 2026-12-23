@@ -2543,7 +2543,7 @@ static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int 
     }
     return 1;
 }
-/* #290 (natfarclip): the mode in force: natfar=3 0, natfar=4 2 (the Vita's config has natfar= alone), else
+/* #290 (natfarclip): the mode in force: natfar=3 0, natfar=4 2 (they win over the Vita's natfarclip=, #298), else
  * kh1_natfar_clip (host KH1_HOST_NATFARCLIP) */
 #ifndef KH1_VITA
 static void nf_clip_report(void) {
