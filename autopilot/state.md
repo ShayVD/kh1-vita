@@ -40,16 +40,30 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "aa217d847ca1f31a0"
     },
     {
-      "issue": 481,
-      "branch": "fix/481-storm-event-psmt4-blits-copy-the-wrong",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-481",
-      "started_at": "2026-12-23T06:04Z",
+      "issue": 484,
+      "branch": "test/484-console-routes-that-load-the-newest-save",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-484",
+      "started_at": "2026-12-23T11:17Z",
       "last_commit_at": null,
       "files": [
-        "host/vita/vitagl.c",
-        "host/vita/keys/keys_gpu.c"
+        "tests/host/pads/",
+        "docs/autopilot-routes.md"
       ],
-      "agent": "a022e83e3f927fde7"
+      "agent": "a35c417415298753c"
+    },
+    {
+      "issue": 471,
+      "branch": "fix/471-atfree-reads-the-gs-worker-s-cache",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-471",
+      "started_at": "2026-12-23T11:58Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/null/pipes.c",
+        "host/port/texcache.c",
+        "tests/host/atfree_test.c"
+      ],
+      "agent": "a5f77a4745d5aeee9"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -577,7 +591,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "read": "3D GPU ms a window; the recording thread ms for atfobj=1",
       "status": "queued",
       "needs": "hardware",
-      "note": "Vita3K: 35 % of the droppable area on tt, 50 % on dj; counters equal to atfobj=0. If atfobj=3 gains nothing, turn the feature off; if only 3 gains, weigh it against 3-18 % more pipeline sets"
+      "note": "0.8.310 session 2026-12-23 dj, gputime=1: same stretch (frames 961-3390) GPU busy a picture 10.5 / 15.2-15.5 ms with 0, 1 and 3 alike: no gain. After ~3390 the fight plays differently, not comparable (1: 28.2 / 28.3 pictures/s, 0: 28.3, 3: 27.1). tt still to read"
     },
     {
       "issue": 454,
@@ -828,7 +842,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 114,
+    "lane": 7,
+    "branch": "batch/114",
+    "base": "aaddc3c9a0974413ca2ae3053f91cd64947c16f6",
+    "issues": [
+      481,
+      480
+    ],
+    "merges": [
+      "c015b75a3bc8f7ac67d5522ca3d312584785a9a1",
+      "3291162df9d4bd6c2100aa7bddfbc02096260164"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -1383,3 +1411,9 @@ continue.
 - 2026-12-23T10:06Z vita 7+8: PR 475 merged into main (4c75adaa) and #469 closed, by the audio session on the owner's word. That session (local_1f17a65d) now syncs develop and main on GitHub for the owner: do NOT push develop until origin/develop has its merge, then fetch and merge refs/remotes/origin/develop first. Batch 113 holds the same audio commits
 - 2026-12-23T10:29Z vita 7+8: owner: "anything else to test on vita and unblock loop? test all now": hardware session on the installed 0.8.310, runtime/hw-0.8.310/run.sh, 18 runs (#454 #441 #476 #470 #473 #421); touch runtime/hw-0.8.310/STOP ends it after the current run
 - 2026-12-23T11:17Z vita 7+8: batch 113 PASS by hand (682def5b: 476 455 470 + PR 475's audio): link check rc=0, 10 routes rc=0; only tt walk gpu.gsreads +6.5 %, shown to be noise (3 runs each in runs/batch-113-noise: develop 861-1022, batch 938-1050 in the window); storm pictures 4 of 4 identical. Merged 2deb46b6 locally, NOT pushed and issues not closed: the audio session's develop sync comes first. Vita: storm GPU-bound (gputime 1985-2023 ms of a ~2 s window, 3D target 72 %, ~300 ms in ~375 scenes of 1-2 draws)
+- 2026-12-23T11:18Z vita 7+8: dispatched #480 #484 from local develop; filed #485 (storm's small GPU scenes); 5 workers with #448 #479 #481
+- 2026-12-23T11:43Z vita 7: #481 attempt 1 reported (blits are texture animation, blitmap=1), gate running; tgt_at filed as an issue; #470 no gain on dj's comparable stretch; Vita session 10 of 18 runs done
+- 2026-12-23T11:46Z vita 7: #481 gate PASS; batch/114 open (481)
+- 2026-12-23T11:46Z vita 7: #442 closed as not planned: barrier + sync 24-25 ms of a ~2 s window on the console, storm GPU-bound
+- 2026-12-23T11:58Z vita 7: #480 counted, not built; gate PASS, in batch 114. Its by-target count: atfobj=1 drops ~nothing in the 3D target (tt 0, dj 52)
+- 2026-12-23T11:59Z vita 7: dispatched #471; 4 workers: #448 #479 #484 #471
