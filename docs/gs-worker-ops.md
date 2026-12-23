@@ -1493,3 +1493,62 @@ Host (the ARM build, the same fight to frame 5,400): the 108 GS digests (GS stat
 frames) are the same with `srcback` 0 and 1, and so are the 20 picture hashes (every 200 frames from 3,401). Compare
 digests from runs without pictures: with `KH1_HOST_GXM` on, the memory digest at a picture's frame differs between
 two runs of the same setting. `KH1_HOST_SRCBACK=2` found 0 differences in 112,278 checks.
+
+## A rectangle read in a format the model has not (`lzfmt=1`, #489)
+
+`lz_rect` copies in the blocks a rectangle touches before it is read or stored. For a pixel format `kh1_gsmem_addr`
+does not know it could not say which, and stored every waiting block (`lz_all`).
+
+### Who asks, and with what
+
+Counted with a call-site table in `lz_rect` and `lz_all` (Vita3K, whole runs, one VPK, `lzfmt=0`'s behaviour):
+
+| route | rectangles in a format not known | blocks they stored | of all blocks "rects" stored |
+| --- | --- | --- | --- |
+| di3scene (7,500 frames) | 641 | 287,004 | 287,148 |
+| the storm, di5 (8,500) | 556 | 230,345 | 230,489 |
+| tt (7,000) | 59 | 29,191 | 29,335 |
+| gummi (9,000) | 0 | 0 | 144 |
+
+There is one caller: `tex_read` (pipes.c), the texture cache's decode for `tex_lookup`, through
+`kh1_gsmem_read_rect_src` and `kh1_gsmem_read_rect`. The formats are not formats: nearly every value the model lacks
+turns up (0x03 to 0x3F), with random TBP0 and TBW and sizes such as 2 x 512 or 8 x 32. The TEX0 is not one, but other
+data read as one: the top byte of most is a coordinate-sized float's (0x42-0x47, 0xC2-0xC6; the commonest in the
+day-end cutscene, 0x46BF51A0, is 24,488.8). They all come from the GS path's recorded blocks: a second diagnostic
+build named the worker op running at each, `w_grec` (dmawalk.c) for 641 of 641 on di3scene and 556 of 556 on the storm.
+Which sender's block carries them is not found. docs/ppp-native.md describes one source of the kind, the leftover TEX0
+of an untextured VU0 particle block, but whether this is another case of it was not looked at.
+
+### The change
+
+`kh1_gsmem_addr` gives ~0 for such a format whatever x and y are, so no pixel of the rectangle lies in any block:
+`kh1_gsmem_read_rect` answers -1 and writes nothing, the pixel reads after it give 0, and `put_at` stores nothing.
+`lzfmt=1` (the default) therefore stores no block. Each goes on waiting, and a reader that does reach it stores or
+decodes it through its own hook, as for any other waiting block. `lzfmt=0` stores them all, as before.
+
+What can differ is only when a block is stored. `lzfmt=2` checks that: at such a read it keeps a hash of the bytes each
+waiting block would have been stored with, and compares it with the bytes each later frame copy notes and the block's
+later store leaves (until the block is bound or written again). The watchdog's `lzfmt=` line has the counts. On the
+host, `KH1_HOST_LZFMT` sets the switch and prints the same line at the end.
+
+`sb_why` (the "blocks stored from a source, by reader" line) is also set where it kept an earlier reader's value: a
+sprite's own blocks after its texel or palette reads, a repeated binding's room, a kept upload's blocks, the kept
+pool's reset at a take, and `kh1_gsmem_lz_off`. The "rects" named by #448 were labelled correctly.
+
+### Measured (Vita3K, whole runs, one VPK, `lzfmt=0` against 1)
+
+| route | blocks stored by rectangles | blocks stored from a source, all readers | `gs.snap.pages` a frame | `gpu.gsreads` a frame |
+| --- | --- | --- | --- | --- |
+| di3scene (frames 3,300-7,200) | 287,148 -> 144 | 304,743 -> 17,768 | 2.381 -> 0.461 | 3.459 -> 3.093 |
+| the storm (3,300-8,400) | 230,489 -> 144 | 249,852 -> 19,523 | 1.862 -> 0.532 | 3.394 -> 2.883 |
+| tt (3,600-5,700) | 29,335 -> 144 | 56,932 -> 27,808 | 1.649 -> 1.298 | 6.363 -> 6.328 |
+
+The block columns are whole runs; the counters are perf_report.py's for the frames given. On tt, `gpu.gsreads` over
+frames 6,000-6,900 moves between 0.522 and 0.647 in three runs of `lzfmt=0` alone, so differences there say nothing.
+Vita3K gives counts, not times: what this saves on the console is not measured yet.
+
+`lzfmt=2` found 0 differences in 462,361 checks on di3scene, 401,990 on the storm and 172,938 on tt. On the host (the
+ARM build) the GS digests are the same with `lzfmt` 0, 1 and 2: 88 on di3scene, 130 on the storm, 100 on tt. Pictures
+held at fixed frames are the same with 0 and 1 on di3scene (8) and tt (8), and on the storm in 7 of 8. The storm's
+frame 5,301 comes out in one of two ways, 1,056 pixels apart by at most 3 levels, and both settings give both (three
+runs each). `gsfast_test rect` checks that such a rectangle stores nothing and reads the same.
