@@ -129,6 +129,11 @@ extern u32 kh1_gsmem_src_back[4];
  * in their source again, so the frame copy notes them.  Counts: repeats with such blocks, the blocks, put back, differed */
 extern int kh1_gsmem_srcwait;
 extern u32 kh1_gsmem_src_wait[4];
+/* #489 (config lzfmt=, host KH1_HOST_LZFMT; 1 the default): a rectangle in a format kh1_gsmem_addr does not know stores no
+ * waiting block (it reaches none); 0 every one, as before; 2 check mode.  Counts: such rectangles while blocks waited, the
+ * waiting list's length then, stores compared, differing */
+extern int kh1_gsmem_lzfmt;
+extern u32 kh1_gsmem_lzfmt_n[4];
 /* (config ldprof=1, profiling) the small loads' parts, while kh1_gsmem_ldp_on (gsmem.c names them) */
 extern int kh1_gsmem_ldp_on;
 extern u32 kh1_gsmem_ldp_us[8], kh1_gsmem_ldp_n[8], kh1_gsmem_ldp_why[6];
