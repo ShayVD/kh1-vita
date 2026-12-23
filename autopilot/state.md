@@ -11,17 +11,49 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 411,
-      "branch": "feat/411-owner-natmapc5back-on-or-off-by-default",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-411",
-      "started_at": "2026-12-23T01:56Z",
+      "issue": 476,
+      "branch": "perf/476-b3870-rebuild-only-what-changed-in-an",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-476",
+      "started_at": "2026-12-23T03:24Z",
       "last_commit_at": null,
       "files": [
-        "host/vita/keys/keys_natmap.c",
-        "host/port/natmap.c",
-        "docs/decisions.md"
+        "host/port/b3870mesh.c",
+        "host/vita/keys/keys_vu.c",
+        "docs/native-b3870.md",
+        "tests/host/vu0r_native_test.c"
       ],
-      "agent": "ad1bdea54f33eda0b"
+      "agent": "ab332dc5f85899696",
+      "reported": true
+    },
+    {
+      "issue": 448,
+      "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
+      "started_at": "2026-12-23T04:42Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/null/gsmem.h",
+        "host/vita/keys/keys_gs.c",
+        "docs/gs-worker-ops.md",
+        "tests/host/gsfast_test.c"
+      ],
+      "agent": "aa4a8cc1c76f6de53"
+    },
+    {
+      "issue": 470,
+      "branch": "perf/470-atfree-drop-the-alpha-test-on-native",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-470",
+      "started_at": "2026-12-23T04:42Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/port/atfree.c",
+        "host/vita/keys/keys_natobj.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a022ef5d8265afb4a"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -559,6 +591,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued",
       "needs": "hardware",
       "note": "Vita3K: slot-capture waits 7-84 a run to 0; blitgpu check cannot run on Vita3K; default off if the check differs"
+    },
+    {
+      "issue": 476,
+      "what": "b3870pos=1 (only the positions of an effect mesh rebuilt)",
+      "ab": "DI room 5 storm event (needs #455), b3870why=1, b3870pos=0 vs 1",
+      "read": "made in the b3870why line, [O4] b3870room peak, game thread ms a window, effects all there",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: 57.2 to 21.2 us a mesh, share of b3870 time 44 to 23 %; may be less on the console, the bytes stored are the same"
     }
   ],
   "owner_decisions": [
@@ -775,7 +816,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "425": 2,
     "424": 1,
     "428": 2,
-    "434": 1
+    "434": 1,
+    "448": 1,
+    "470": 1
   },
   "blocked": [
     260,
@@ -793,22 +836,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "n": 112,
     "lane": 7,
     "branch": "batch/112",
-    "base": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08",
+    "base": "66d2d83d29152446513d161043d09ae20ab0455c",
     "issues": [
-      448,
       474,
       473,
-      470,
       454,
-      430
+      430,
+      411
     ],
     "merges": [
-      "953b5d5a81bf713d5cd3bd4cca11175f36017664",
-      "1d3e4eaf13bfac2f1e8d36fce085bfda09af3abc",
-      "46a8bd199ec57ed3223b63951ef7464ad27e9d91",
-      "d43bc78e659881b48f380afb58e3e15b387566f7",
-      "26a9a3934a880440945b77c869e0b7f77f142854",
-      "b27f9de61cded5758b6f1c65721c1fbea693cd2f"
+      "b47aae1660a0b86857c4e43b702d3a9fbb789d8d",
+      "3b137b09627b014d306cce2e797a3e9a2db366d7",
+      "1936852e91477e1a339886ec58f4849ca03b7dd4",
+      "5d8457c33b3df3f6c420838e2f89499767072922",
+      "0ce7b3eef8d4906e5bc86db0b040d26cbe1b3406"
     ],
     "step": "testing"
   },
@@ -1348,3 +1389,8 @@ continue.
 - 2026-12-23T03:14Z vita 8: #454 gate PASS, merged into batch/112 (448 474 473 470 454)
 - 2026-12-23T03:20Z vita 7: #430 attempt 1 reported; its port_selftest.sh patch applied by the coordinator, Files widened; gate running
 - 2026-12-23T03:24Z vita 7: #430 gate PASS; batch 112 (448 474 473 470 454 430) testing
+- 2026-12-23T03:24Z vita 7+8: batch 112 test started (44ad995d); dispatched #476; 2 workers: #411 #476
+- 2026-12-23T04:34Z vita 7: #411 attempt 3: natmapc5=2 not better (specks, +8.5 to +15 XGKICKs, +12-22 % pipe.sets), default stays 1 by the owner's rule; comments-only branch gating; filed 483. Batch 112: build, link and routes rc=0, storm pictures identical, FAIL on pipe.sets/prog.binds and gpu.gsreads; finding the cause
+- 2026-12-23T04:42Z vita 7: batch 112 FAIL on counters: #470 raises pipe.sets / prog.binds, #448 raises gpu.gsreads (shown with atfobj=0 / srcback=0 on the same VPK); both taken out (attempt 1 failed), batch rebuilt (474 473 454 430 411) and testing; old one kept as batch-112-fail1
+- 2026-12-23T04:42Z vita 7: attempt 2 dispatched for #448 and #470; 3 workers with #476
+- 2026-12-23T05:05Z vita 8: #476 attempt 1 reported (b3870pos=1), gate running; joins batch 113
