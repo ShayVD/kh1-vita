@@ -36,7 +36,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/pads/",
         "docs/autopilot-routes.md"
       ],
-      "agent": "ad13a3d7ebb41bf55"
+      "agent": "ad13a3d7ebb41bf55",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1411,3 +1412,4 @@ continue.
 - 2026-12-23T13:48Z vita 7+8: batch 114 PASS (481 480 484, atfobj=0), merged 255891b1, baseline = batch-114; hw_routes tt / tt2 / di3 replaced by ttnew / tt2new / di3new; #479 attempt 1 reported, gate running; filed #489 #490
 - 2026-12-23T13:49Z vita 7: batch/115 open with 448 471 479 (all gated); develop pushed; closed #480 #481 #484
 - 2026-12-23T13:49Z vita 7: dispatched #485 #487; batch 115 (448 471 479) goes to its test once its make test passes
+- 2026-12-23T15:03Z vita 7: batch 115's run: 10 routes rc 0 but two counters worse: tt event gs.ppp +2.5 % (noise: 8336 or ~8541 on one VPK) and tt2 tex.uploads 12 -> 13 in frames 3900-4800 (repeat runs in runs/batch-115-noise). Not merged. #487 attempt 1 gate PASS, waits for batch 116
