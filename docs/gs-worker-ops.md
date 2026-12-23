@@ -1490,9 +1490,9 @@ The check run (`srcback=2 smlsrc=2 srchash=2`) found 0 differences. The Vita3K w
 4,300, 4,700, 4,900, 5,100 and 5,250 are byte for byte the same with `srcback` 0 and 1.
 
 Host (the ARM build, the same fight to frame 5,400): the 108 GS digests (GS state, GS memory and registers every 50
-frames) are the same with `srcback` 0 and 1, and so are the 20 picture hashes (every 200 frames from 3,401). Compare
-digests from runs without pictures: with `KH1_HOST_GXM` on, the memory digest at a picture's frame differs between
-two runs of the same setting. `KH1_HOST_SRCBACK=2` found 0 differences in 112,278 checks.
+frames) are the same with `srcback` 0 and 1, and so are the 20 picture hashes (every 200 frames from 3,401). At the
+time the memory digest at a picture's frame differed between two runs of the same setting with `KH1_HOST_GXM` on; #478
+fixed that, and "The host digest's fields" below says what can be compared. `KH1_HOST_SRCBACK=2` found 0 differences in 112,278 checks.
 
 ## A rectangle read in a format the model has not (`lzfmt=1`, #489)
 
@@ -1554,3 +1554,46 @@ ARM build) the GS digests are the same with `lzfmt` 0, 1 and 2: 88 on di3scene, 
 held at fixed frames are the same with 0 and 1 on di3scene (8) and tt (8), and on the storm in 7 of 8. The storm's
 frame 5,301 comes out in one of two ways, 1,056 pixels apart by at most 3 levels, and both settings give both (three
 runs each). `gsfast_test rect` checks that such a rectangle stores nothing and reads the same.
+
+## The host digest's fields (`state` and `work`, #493)
+
+`KH1_HOST_GSQ_CHECK=N` prints, every N frames:
+
+    kh1-host: gsq digest frame F: state S, memory M, C commands in P passes, registers R, work W
+
+| field | what it hashes | compare it between |
+| --- | --- | --- |
+| `state` | the register file, and gsmem's render targets (block, width, format, height, bits written) | any two runs |
+| `memory` | all 4 MiB of GS memory | any two runs |
+| `registers` | the register file alone | any two runs |
+| `work` (new, last on the line) | gsmem's counts (`KH1GsMemStats`): uploads, CLUT loads, draws into targets, ... | runs that should do the same work |
+
+`KH1_HOST_GSQWORK=1` adds a `gsq work` line a digest that names the counts. Before #493 `state` was the registers and
+these counts, with no targets, so `state` values from older builds do not compare with new ones, and a change that
+leaves an upload or a CLUT load undone now moves `work`, not `state`. Nothing in the model reads the counts.
+
+### Why `KH1_HOST_GXM` moved `state`
+
+On the Darkside fight, with a digest every frame, two of the 13 counts differ, first at frame 2,837, and by the same
+amount in every frame after it:
+
+| count | `KH1_HOST_GXM` unset | set | |
+| --- | --- | --- | --- |
+| `clut_loads` | 169,797 | 170,094 | +297 |
+| `target_draws` | 5,700,767 | 5,700,751 | -16 (all in the 3D target's colour) |
+
+The room changes there, and natmap may lay the new room out only when the GPU has read the old one's draws
+(`kh1_natvb_done`). Without a GPU renderer `pipes.c` publishes a frame's number when the frame's hook returns. `gxm.c`
+publishes it one frame later, after the GPU's finish (`kh1_natvb_fenced`), as on the Vita. So with `KH1_HOST_GXM` set
+that frame's map is walked, not drawn from the room (`pending 57` in the `natmap=3` line, against 0): more CLUT loads,
+and the PATH1 marks taken in another order. A run with `KH1_HOST_GXM` set and `kh1_natvb_fenced` forced to 0 gives the
+counts of the run without it at every frame. The picture is the same either way: 352 draws against 156, both of 5,064
+triangles, and equal hashes of the display, 3D and slot targets at frames 2,832 to 2,842.
+
+### Picture comparisons on frames with no draws
+
+At 30 pictures a second every other frame draws nothing. When a comparison (`KH1_HOST_GXM=N` without
+`KH1_HOST_GXM_HASH`) is due on such a frame, `gxm_mock.c` says so and compares the next frame that draws. A hash line
+stays on its frame, so that hashes compare with older logs, and ends in `no draws in this frame: an earlier frame's
+picture`. The comparison is with the GS model's own pixels, which it draws only with `KH1_HOST_SHOT`; without that the
+log says that the comparisons mean nothing.
