@@ -198,9 +198,18 @@ static u32 tgt_find(KH1CmdRec *r, u32 key, int add) {
     return r->ntgt++;
 }
 
+/* #486 (config.txt tgtpsm=, default 1): a transfer's targets by the pages its rectangle really lies in, worked out by
+ * the transfer's own format; 0 = as before (tgt_at_ct32: every format taken for CT32, and every page between the first
+ * and the last taken for touched); 2 = 1 with its check: the pages found again texel by texel with gsmem.c's
+ * addresses, and the transfers whose target is another than tgtpsm=0's counted (kh1_cmd_tp_*) */
+int kh1_cmd_tgtpsm = 1;
+volatile u32 kh1_cmd_tp_n[4], kh1_cmd_tp_false[4], kh1_cmd_tp_missed[4], kh1_cmd_tp_other[4], kh1_cmd_tp_checked,
+    kh1_cmd_tp_bad, kh1_cmd_tp_saved, kh1_cmd_tp_added;
+u32 kh1_gsmem_addr(u32 psm, u32 bp, u32 bw, u32 x, u32 y) __attribute__((weak)); /* (not in tools/host/drawpipes.py's link) */
+
 /* session 127: 1 + the target whose pages the rectangle (x, y) w x h of a buffer at block bp, bw wide lies in
  * (page granularity, a CT32 page's 64 x 32 pixels, as host/null/gsmem.c marks them), 0 none */
-static u8 tgt_at(const KH1CmdRec *r, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h) {
+static u8 tgt_at_ct32(const KH1CmdRec *r, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h) {
     u32 p0, p1, i;
     if (!bw) bw = 1;
     if (!w) w = 1;
@@ -213,6 +222,86 @@ static u8 tgt_at(const KH1CmdRec *r, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h)
     }
     return 0;
 }
+
+/* the first target with a page of pg (512 bits), 1 + its index, 0 none */
+static u8 tp_first(const KH1CmdRec *r, const u32 *pg) {
+    u32 i, q;
+    for (i = 0; i < r->ntgt; i++) {
+        u32 f = r->tgt[i] >> 8 & 0xFFF;
+        for (q = f; q < f + r->tpages[i] && q < 512; q++)
+            if (pg[q >> 5] >> (q & 31) & 1) return (u8)(i + 1);
+    }
+    return 0;
+}
+/* a block's number in its page, from its column and row there: 8 x 4 blocks (CT32, T8), 4 x 8 (CT16, T4), CT16S's */
+static u32 tp_blk(u32 kind, u32 x, u32 y) {
+    if (kind == 0) return (x & 1) | (y & 1) << 1 | (x & 2) << 1 | (y & 2) << 2 | (x & 4) << 2;
+    if (kind == 1) return (y & 1) | (x & 1) << 1 | (y & 2) << 1 | (x & 2) << 2 | (y & 4) << 2;
+    return (y & 1) | (x & 1) << 1 | (y & 4) | (y & 2) << 2 | (x & 2) << 3;
+}
+/* #486: tgt_at_ct32 by the format's own pages.  A page: 64 x 32 (the 32-bit formats, T8H, T4HL and T4HH in their upper
+ * bits), 64 x 64 (16-bit), 128 x 64 (T8), 128 x 128 (T4).  A buffer that starts inside a page (BP's low 5 bits) has
+ * its page's last blocks in the next one, so there each block of the rectangle is looked at */
+static u8 tgt_at(const KH1CmdRec *r, u32 bp, u32 bw, u32 psm, u32 x, u32 y, u32 w, u32 h) {
+    u32 kind = 0, lw = 6, lh = 5, lbw = 3, lbh = 3, row = bw, pg[16], cx, cy, bx, by, x1, y1, o = bp & 31;
+    if (!kh1_cmd_tgtpsm) return tgt_at_ct32(r, bp, bw, x, y, w, h);
+    if ((psm & 0xF) == 2 || (psm & 0xF) == 0xA) kind = psm & 8 ? 2 : 1, lh = 6, lbw = 4;
+    else if (psm == 0x13) lw = 7, lh = 6, lbw = 4, lbh = 4, row = bw >> 1;
+    else if (psm == 0x14) kind = 1, lw = 7, lh = 7, lbw = 5, lbh = 4, row = bw >> 1;
+    if (!w) w = 1;
+    if (!h) h = 1;
+    x1 = x + w - 1;
+    y1 = y + h - 1;
+    memset(pg, 0, sizeof pg);
+    for (cy = y >> lh; cy <= y1 >> lh; cy++)
+        for (cx = x >> lw; cx <= x1 >> lw; cx++) {
+            /* (coordinates wrap at 2048, pages at 512) */
+            u32 q = (bp >> 5) + (cy & (2047 >> lh)) * row + (cx & (2047 >> lw)), q1 = (q + 1) & 511;
+            u32 bx0, bx1, by0, by1;
+            q &= 511;
+            if (!o) {
+                pg[q >> 5] |= 1u << (q & 31);
+                continue;
+            }
+            bx0 = cx == x >> lw ? (x & ((1u << lw) - 1)) >> lbw : 0;
+            bx1 = cx == x1 >> lw ? (x1 & ((1u << lw) - 1)) >> lbw : (1u << (lw - lbw)) - 1;
+            by0 = cy == y >> lh ? (y & ((1u << lh) - 1)) >> lbh : 0;
+            by1 = cy == y1 >> lh ? (y1 & ((1u << lh) - 1)) >> lbh : (1u << (lh - lbh)) - 1;
+            for (by = by0; by <= by1; by++)
+                for (bx = bx0; bx <= bx1; bx++)
+                    if (o + tp_blk(kind, bx, by) < 32) pg[q >> 5] |= 1u << (q & 31);
+                    else pg[q1 >> 5] |= 1u << (q1 & 31);
+        }
+    return tp_first(r, pg);
+}
+/* tgtpsm=2: the answer `got` against the texels' own addresses, and against tgtpsm=0's (kind: 0 an upload, 1 a copy's
+ * destination, 2 its source, 3 a CLUT load); returns tgtpsm=0's */
+static u8 tp_check(const KH1CmdRec *r, u32 kind, u8 got, u32 bp, u32 bw, u32 psm, u32 x, u32 y, u32 w, u32 h) {
+    u8 old = tgt_at_ct32(r, bp, bw, x, y, w, h);
+    u32 pg[16], xx, yy;
+    kh1_cmd_tp_n[kind]++;
+    if (old != got) {
+        if (!got) kh1_cmd_tp_false[kind]++;
+        else if (!old) kh1_cmd_tp_missed[kind]++;
+        else kh1_cmd_tp_other[kind]++;
+    }
+    if (!kh1_gsmem_addr || kh1_gsmem_addr(psm, 0, 1, 0, 0) == ~0u) return old;
+    memset(pg, 0, sizeof pg);
+    for (yy = y; yy < y + (h ? h : 1); yy++)
+        for (xx = x; xx < x + (w ? w : 1); xx++) {
+            u32 a = kh1_gsmem_addr(psm, bp, bw, xx, yy), sh = psm == 0x14 ? 14 : psm == 0x13 ? 13 : (psm & 0xF) == 2 ||
+                    (psm & 0xF) == 0xA ? 12 : 11; /* (a page's units) */
+            pg[a >> sh >> 5 & 15] |= 1u << (a >> sh & 31);
+        }
+    kh1_cmd_tp_checked++;
+    if (tp_first(r, pg) != got && kh1_cmd_tp_bad++ < 16)
+        printf("kh1: tgtpsm check: buffer %04x bw %u psm %02x (%u, %u) %u x %u: target %u, by its texels %u\n", bp, bw,
+               psm, x, y, w, h, got, tp_first(r, pg));
+    return old;
+}
+/* tgtpsm=2: the scene ends tgtpsm=0 would have asked for (as r->split and r->pwrote, of one recorder) */
+static u8 tp_split;
+static u32 tp_pwrote;
 
 /* session 137v: the GS pages of a buffer rectangle marked (mode 1), cleared (0) or tested (2) as the CPU's latest
  * write: an upload into a target's pages after its draws (the characters' textures and CLUTs stream into the slot
@@ -441,9 +530,15 @@ static void new_cmd(KH1CmdRec *r, const KH1BatchKey *k, const KH1DrawState *d, c
     KH1CmdState *s;
     u8 *u, wtex;
     u32 smp = sampled(r, d, &wtex);
-    int same = r->npass && same_pass(&r->pass[r->npass - 1], k);
+    int same = r->npass && same_pass(&r->pass[r->npass - 1], k), was = 0;
+    if (kh1_cmd_tgtpsm >= 2) was = tp_split || (smp && (tp_pwrote >> (smp - 1) & 1));
     if (same && !r->split && smp && (r->pwrote >> (smp - 1) & 1)) r->split = 1, spl_note(r, 1, smp); /* a target written in this pass */
     if (same && r->split) r->frame.splits++;
+    if (kh1_cmd_tgtpsm >= 2) {
+        if (same && was != (r->split != 0)) ++*(was ? &kh1_cmd_tp_saved : &kh1_cmd_tp_added);
+        if (!same || was) tp_pwrote = 0;
+        tp_split = 0;
+    }
     if (!same || r->split) {
         new_pass(r, k, rp);
         r->pwrote = 0;
@@ -3806,8 +3901,15 @@ void kh1_cmd_upload(KH1CmdRec *r, u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32
     c->x.dy = (u16)(pos_hi >> 16 & 2047);
     c->x.w = (u16)(reg_lo & 0xFFF);
     c->x.h = (u16)(reg_hi & 0xFFF);
-    c->x.dst = tgt_at(r, bb_hi & 0x3FFF, bb_hi >> 16 & 63, c->x.dx, c->x.dy, c->x.w, c->x.h);
-    if (dir == 2) c->x.src = tgt_at(r, bb_lo & 0x3FFF, bb_lo >> 16 & 63, c->x.sx, c->x.sy, c->x.w, c->x.h);
+    c->x.dst = tgt_at(r, bb_hi & 0x3FFF, bb_hi >> 16 & 63, bb_hi >> 24 & 63, c->x.dx, c->x.dy, c->x.w, c->x.h);
+    if (dir == 2) c->x.src = tgt_at(r, bb_lo & 0x3FFF, bb_lo >> 16 & 63, bb_lo >> 24 & 63, c->x.sx, c->x.sy, c->x.w, c->x.h);
+    if (kh1_cmd_tgtpsm >= 2) {
+        u8 od = tp_check(r, dir == 2, c->x.dst, bb_hi & 0x3FFF, bb_hi >> 16 & 63, bb_hi >> 24 & 63, c->x.dx, c->x.dy, c->x.w, c->x.h);
+        u8 os = dir == 2 ? tp_check(r, 2, c->x.src, bb_lo & 0x3FFF, bb_lo >> 16 & 63, bb_lo >> 24 & 63, c->x.sx, c->x.sy, c->x.w, c->x.h) : 0;
+        if (dir == 2) tp_split |= os || od;
+        else if (od && (!r->npass || r->pass[r->npass - 1].tgt == od - 1u)) tp_split = 1;
+        else if (od) tp_pwrote |= 1u << (od - 1);
+    }
     if (c->x.src || dir == 2) {
         if (c->x.src || c->x.dst) r->split = 1, spl_note(r, 2, (bb_hi & 0x3FFF) | (bb_hi >> 24 & 63) << 14 | (u32)(c->x.w >> 4) << 20);
     } else if (c->x.dst) { /* an upload: only into the open pass's own target (cmdbuf.h, 2026-10-31) */
@@ -3839,7 +3941,11 @@ static void clut_cmd(KH1CmdRec *r, u32 tex0_lo, u32 tex0_hi, s32 slot, int fill,
     atf_clut_src = 0;
     if (!load) return;
     if (cpu_pages(r, tex0_hi >> 5 & 0x3FFF, 1, 0, 0, 0, bits8 ? 16 : 8, bits8 ? 16 : 2, 2)) return; /* session 137v: GS memory's */
-    c->x.src = tgt_at(r, tex0_hi >> 5 & 0x3FFF, 1, 0, 0, bits8 ? 16 : 8, bits8 ? 16 : 2);
+    c->x.src = tgt_at(r, tex0_hi >> 5 & 0x3FFF, 1, tex0_hi >> 19 & 15, 0, 0, bits8 ? 16 : 8, bits8 ? 16 : 2);
+    if (kh1_cmd_tgtpsm >= 2) {
+        u8 os = tp_check(r, 3, c->x.src, tex0_hi >> 5 & 0x3FFF, 1, tex0_hi >> 19 & 15, 0, 0, bits8 ? 16 : 8, bits8 ? 16 : 2);
+        if (os && (!kh1_cmd_rbjoin || !r->npass || r->pass[r->npass - 1].tgt == os - 1u)) tp_split = 1;
+    }
     atf_clut_src = c->x.src != 0;
     if (c->x.src) {
         if (!kh1_cmd_rbjoin || !r->npass || r->pass[r->npass - 1].tgt == c->x.src - 1u) r->split = 1, spl_note(r, 4, tex0_hi >> 5 & 0x3FFF);
@@ -5142,8 +5248,8 @@ void kh1_cmd_reset_frame(KH1CmdRec *r) {
     r->dropped = 0;
     r->held = -1;
     r->cur = -1;
-    r->split = 0;
-    r->pwrote = 0;
+    r->split = tp_split = 0;
+    r->pwrote = tp_pwrote = 0;
     r->open_pending = 0;
     r->xseq = 0;
     atf_frames++; /* (#470) */
