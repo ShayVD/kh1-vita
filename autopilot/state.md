@@ -541,18 +541,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "gumsend=3 (Gummi VIF1 chains taken at their send)",
       "ab": "Gummi flight, gumsend=3 vs 0",
       "read": "game thread ms a window, pictures/s",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: dma.v1.walked up to 46,914 a window to 0; time not measured"
+      "note": "0.8.310 session 2026-12-23: Gummi flight, frames 7000-9000: 22.39 / 22.17 pictures/s on, 20.53 off; game thread 38.7-39.3 ms a picture against 42.6. Stays on"
     },
     {
       "issue": 441,
       "what": "b3870tab=1 (effects mesh cache, 128 sets of 4 ways)",
       "ab": "DI room 5 storm, b3870why=1, b3870tab=0 vs default",
       "read": "b3870why made and key, [O4] b3870room peak, game thread ms a window, effects all there",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: another-model rebuilds 4,842 to 1, meshes made -30 %; time not measured"
+      "note": "0.8.310 session 2026-12-23: storm b3870 301 ms a window off, 256-258 on (game thread); pictures/s equal (28.19 against 28.19 / 27.89), GPU-bound; room peak 4,588 of 8,192 KiB, nothing refused. Stays on"
     },
     {
       "issue": 448,
@@ -568,9 +568,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "gumfeed=1 (Gummi microcode not re-fed when micro memory holds it)",
       "ab": "Gummi flight, gumfeed=1 vs 0",
       "read": "game thread ms a window, pictures/s",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: KiB fed without models -86 %; 229,140 blocks checked, 0 differ; time not measured, may be small"
+      "note": "0.8.310 session 2026-12-23: Gummi flight, frames 7000-9000: game thread 38.7-39.3 ms a picture on, 40.16 off; pictures/s 22.39 / 22.17 against 21.84, one run off. Stays on"
     },
     {
       "issue": 470,
@@ -1411,3 +1411,4 @@ continue.
 - 2026-12-23T12:06Z vita 7: #484 gate PASS, to merge into batch 114 once its make test ends. When 114 lands: replace hw_routes tt / tt2 / di3 by ttnew / tt2new / di3new (entries in reports/484-1.md). Owed on the console: those three once, #457's skip guard on ttnew, #481 blitmap
 - 2026-12-23T12:09Z vita 7: #484 in batch 114 with atfobj=0 (14677a0a); 3 workers: #448 #479 #471
 - 2026-12-23T12:10Z vita 7: batch 114 (481 480 484, atfobj=0) test started (9d5c641d)
+- 2026-12-23T12:36Z vita 7+8: Vita session on 0.8.310 done, 18 of 18 rc 0 (runtime/hw-0.8.310/RESULTS.md): #421 #441 #454 #473 #476 gains and stay on, #470 off. Gummi flight 22 pictures/s, game thread 39 ms a picture: the next CPU target; storm: the GPU. Docker queue long: #448, #479, audio sync, #471, batch 114's link check one after another
