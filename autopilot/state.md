@@ -11,19 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 446,
-      "branch": "perf/446-srctex-answer-419-kept-block-textures-on",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-446",
-      "started_at": "2026-12-23T15:27Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/pipes.c",
-        "host/null/gsimage.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "a2a686d5c0cea8149"
-    },
-    {
       "issue": 489,
       "branch": "perf/489-a-rectangle-read-in-an-unknown-format",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-489",
@@ -621,6 +608,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "di5storm, blitmap=0 vs default, one VPK; one blitmap=2 run",
       "read": "GPU ms and pictures/s in the storm windows",
       "status": "queued"
+    },
+    {
+      "issue": 446,
+      "what": "srctex=1 against srctex=0 (texture lookups answered on the consumer)",
+      "ab": "ttnew and dj, srctex=0 vs 1, one VPK",
+      "read": "GS worker busy ms a window and the w_ppp_ref op time, not only pictures/s",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -860,13 +854,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "0efb4ab52d969041728b338add557f7290f12fda",
     "issues": [
       487,
-      485
+      485,
+      446
     ],
     "merges": [
       "1b25c05f5a6517b9bc759a33a93b4a31d3a8b450",
-      "4a585c8784254be12290da052252588e4251e1fe"
+      "4a585c8784254be12290da052252588e4251e1fe",
+      "46e2389311d93c2a13ca04948b2fdddde89ab047"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1444,3 +1440,4 @@ continue.
 - 2026-12-23T15:26Z vita 7: batch 115 landed by hand as d694656f (448 471 479) after batch-run FAIL on two counters, both judged (runs/batch-115-noise): tt event gs.ppp is run-to-run noise (8336 or ~8541 on one VPK); tt2 tex.uploads 12 -> 13 is real, #448's (3 of 3 runs, gone with srcback=0): one 8 KB upload in 900 frames. Accepted: 8 of 8 captured pictures (3950-4300; 4600 not captured) have the same game pixels with srcback=1 and 0, srcback=2 compared 73413 and smlsrc=2 80548, 0 differ
 - 2026-12-23T15:27Z vita 7: batch 116 open with #487; dispatched #446, #489, #478 (attempt 1); #485 still working. Owed on the console with the next build: ttnew/tt2new/di3new, djslot/itemsslot, #457 skip guard, #448, #471, #481 (needs the owner's yes)
 - 2026-12-23T16:21Z vita 7: #485 investigated, doc only, gate PASS, merged into batch/116; its one safe saving (~0.3 ms a picture, estimate) is #491; its Files list cut to the doc. Dispatched #482 (attempt 1)
+- 2026-12-23T16:39Z vita 7: #446 measured, doc only, gate PASS, merged into batch/116; srctex=1 looks dearer than srctex=0 in Vita3K: #492 filed, console pair queued. Batch 116 (487 485 446) testing
