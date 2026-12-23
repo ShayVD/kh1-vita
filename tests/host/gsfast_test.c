@@ -1073,6 +1073,10 @@ static void lzfmt_test(void) {
             kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, ta, 64);
             sp_pool[0][5] ^= 1;
             CHECK("lzfmt=2: moved bytes are seen", kh1_gsmem_lzfmt_n[2] == 128 && kh1_gsmem_lzfmt_n[3] == 1);
+            up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[1], 64 * 64 * 4);
+            kh1_gsmem_read_rect(0x2B, bp, 1, 0, 0, 64, 64, ta, 64);
+            kh1_gsmem_snap_take();
+            CHECK("lzfmt=2: compared at a frame copy", kh1_gsmem_lzfmt_n[2] >= 192 && kh1_gsmem_lzfmt_n[3] == 1);
         }
     }
     if (has) kh1_gsmem_lzfmt = 1;

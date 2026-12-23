@@ -1507,21 +1507,23 @@ extern u32 kh1_gsmem_kbn_deferred;
  * default): lz_rect of a rectangle in a format kh1_gsmem_addr does not know stored every waiting block.  No pixel of such
  * a rectangle has an address (kh1_gsmem_addr is ~0 whatever x and y), so its reader takes no byte of GS memory
  * (kh1_gsmem_read_rect: -1, kh1_gsmem_read_pixel: 0) and its writer stores none (put_at): it now stores no block, and
- * each goes on waiting for a reader that does reach it.  2: check mode, the bytes each waiting block would have been
- * stored with at that read kept, and compared with what its later store leaves.  0: every block stored, as before.
- * kh1_gsmem_lzfmt_n: [0] such rectangles while blocks waited, [1] the list of waiting blocks' length then (summed), [2] (2) stores
- * compared, [3] differing */
+ * each goes on waiting for a reader that does reach it.  2: check mode, a hash of the bytes each waiting block
+ * would have been stored with at that read, compared with those its later store leaves and those each frame copy till
+ * then notes.  0: every block stored, as before.
+ * kh1_gsmem_lzfmt_n: [0] such rectangles while blocks waited, [1] the list of waiting blocks' length then
+ * (summed), [2] (2) blocks compared, [3] differing */
 int kh1_gsmem_lzfmt = 1;
 u32 kh1_gsmem_lzfmt_n[4];
-static u8 (*lzf_v)[256]; /* (check mode's bytes, 4 MB made at the first; lzf_w: the block's blk_wst then + 1, 0 none) */
-static u32 lzf_w[16384];
-static void lzf_check(u32 b) { /* (block b was just stored from where it waited) */
-    if (lzf_w[b] == blk_wst[b] + 1) {
-        kh1_gsmem_lzfmt_n[2]++;
-        if (memcmp(lzf_v[b], vm + b * 256, 256)) kh1_gsmem_lzfmt_n[3]++;
-    }
-    lzf_w[b] = 0;
+/* (check mode, made at the first such read: the block's blk_wst then + 1, 0 none; a hash of the bytes it waited with) */
+static struct { u32 w, h[4]; } *lzf;
+static void lzf_cmp(u32 b, const u8 *d) { /* d: block b's bytes now, 16-aligned */
+    u32 h[4];
+    if (lzf[b].w != blk_wst[b] + 1) return; /* (none kept, or bound or written since) */
+    bh_words(d, h);
+    kh1_gsmem_lzfmt_n[2]++;
+    if (memcmp(h, lzf[b].h, sizeof h)) kh1_gsmem_lzfmt_n[3]++;
 }
+#define LZF_STORED(b) do { if (lzf) lzf_cmp(b, vm + (b) * 256), lzf[b].w = 0; } while (0) /* (just stored from its wait) */
 
 /* 2026-11-07: the waiting kept blocks (lz_s) copied in: one, those in [b0, b1), all */
 static void lz_block(u32 b) {
@@ -1530,7 +1532,7 @@ static void lz_block(u32 b) {
         memcpy(vm + b * 256, kb_pool[lz_s[b] - 1], 256);
         lz_s[b] = 0;
         kh1_gsmem_lz_copied++;
-        if (lzf_w[b]) lzf_check(b);
+        LZF_STORED(b);
     }
 }
 static void lz_range(u32 b0, u32 b1) {
@@ -1613,7 +1615,7 @@ static void lz_upload(void) {
             }
         }
 }
-static int lzf_src(u32 b);
+static const u8 *lzf_bytes(u32 b);
 #if defined(KH1_HOST) && !defined(__vita__)
 char *getenv(const char *);
 int atoi(const char *);
@@ -1621,7 +1623,7 @@ int atexit(void (*)(void));
 int printf(const char *, ...);
 static void lzf_report(void) {
     printf("kh1-host: lzfmt=%d: %u rectangles in a format not known while blocks waited (their lists %u long); check: %u "
-           "stores compared, %u differ\n", kh1_gsmem_lzfmt, kh1_gsmem_lzfmt_n[0], kh1_gsmem_lzfmt_n[1],
+           "blocks compared, %u differ\n", kh1_gsmem_lzfmt, kh1_gsmem_lzfmt_n[0], kh1_gsmem_lzfmt_n[1],
            kh1_gsmem_lzfmt_n[2], kh1_gsmem_lzfmt_n[3]);
 }
 #endif
@@ -1639,13 +1641,13 @@ static int lz_unknown(void) {
     kh1_gsmem_lzfmt_n[0]++;
     kh1_gsmem_lzfmt_n[1] += lz_n;
     if (kh1_gsmem_lzfmt != 2) return kh1_gsmem_lzfmt != 0;
-    if (!lzf_v && !(lzf_v = (u8 (*)[256])malloc(sizeof vm))) return 1;
+    if (!lzf && !(lzf = calloc(16384, sizeof *lzf))) return 1;
     for (i = 0; i < lz_n; i++) {
+        const u8 *d;
         b = lz_list[i];
-        if (lzf_w[b] == blk_wst[b] + 1) continue; /* (kept at an earlier one) */
-        if (lz_s[b]) memcpy(lzf_v[b], kb_pool[lz_s[b] - 1], 256);
-        else if (!lzf_src(b)) continue; /* (no longer waiting) */
-        lzf_w[b] = blk_wst[b] + 1;
+        if (lzf[b].w == blk_wst[b] + 1 || !(d = lzf_bytes(b))) continue; /* (kept at an earlier one; no longer waiting) */
+        bh_words(d, lzf[b].h);
+        lzf[b].w = blk_wst[b] + 1;
     }
     return 1;
 }
@@ -2396,7 +2398,7 @@ static void sb_put(u32 b) {
     case KH1_PSMT4: band_t4(b << 8, sbd[i].src + (y * sbd[i].w + x) / 2, sbd[i].w / 2); break;
     default: band_c32(b << 6, (const u32 *)(const void *)sbd[i].src + y * sbd[i].w + x, sbd[i].w); break;
     }
-    if (lzf_w[b]) lzf_check(b); /* (#489, lzfmt=2) */
+    LZF_STORED(b); /* (#489, lzfmt=2) */
     bh_keep(b, band_h);
     if (kh1_gsmem_texkept && sbd[i].sampled == 1) { /* #419 (texkept): the binding's identity kept with the bytes */
         tk[b].a = (u32)(unsigned long)sbd[i].src;
@@ -4385,14 +4387,23 @@ static int rawsrc_ok(u32 b) {
     at = sb_at(b, &st);
     return at >= sbd[x].src && at + (blk_h(sbd[x].psm) - 1) * st + st <= sbd[x].src + sbd[x].bytes;
 }
-/* #489 (lzfmt=2): block b's bytes decoded from its source into lzf_v, 0 when it waits in none */
-static int lzf_src(u32 b) {
+/* #489 (lzfmt=2): the bytes block b waits to be stored with, 0 when it waits nowhere */
+static const u8 *lzf_bytes(u32 b) {
+    static u8 t[256] __attribute__((aligned(16)));
     u32 st;
     const u8 *at;
+    if (lz_s[b]) return kb_pool[lz_s[b] - 1];
     if (!rawsrc_ok(b)) return 0;
     at = sb_at(b, &st); /* (before st is read) */
-    snp_decode(lzf_v[b], sbd[sb_of[b] - 1u].psm, at, st);
-    return 1;
+    snp_decode(t, sbd[sb_of[b] - 1u].psm, at, st);
+    return t;
+}
+/* (lzfmt=2) at a frame copy: the blocks still waiting, which it notes for the GPU thread to read from their source */
+static void lzf_take(void) {
+    u32 i;
+    const u8 *d;
+    for (i = 0; i < lz_n; i++)
+        if (lzf[lz_list[i]].w && (d = lzf_bytes(lz_list[i]))) lzf_cmp(lz_list[i], d);
 }
 /* 2026-12-14 (docs/gs-worker-retire-plan.md "Step 2, piece 3", rawsrc=1): kh1_gsmem_read_rect for the GS worker's
  * texture decodes (pipes.c tex_read, the source views above).  A rectangle read stored every block still waiting in a
@@ -5219,6 +5230,7 @@ static void take_flush(void) {
     t1 = tf_clock();
     kh1_gsmem_tf_us[0] += t1 - t0;
     kh1_gsmem_tf_n[1] += lz_n;
+    if (lzf && kh1_gsmem_lzfmt == 2) lzf_take(); /* (#489) */
     if (lz_n) { /* 2026-11-07: the copy holds every block's bytes; stage 4 part 2: or notes where they are */
         if (SNAPSRC_ON && kh1_gsmem_texsrc == 1 && !kh1_gsmem_snap2) lz_keep_src();
         else {

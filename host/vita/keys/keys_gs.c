@@ -417,7 +417,7 @@
  *                             notes them (only with srcback; the `srcwait=` line)
  *       lzfmt=0               #489: a rectangle read in a pixel format the GS model has not (a draw's leftover TEX0) stores
  *                             every block waiting in a source, as before; 1, the default: none, it reaches no block; 2:
- *                             check mode, the bytes left waiting compared at their later store (the `lzfmt=` line)
+ *                             check mode, the bytes left waiting compared at each frame copy and their store (the `lzfmt=` line)
  *       ldprof=1              #448: profiling, 0 the default: w_load_gen's and w_big_drop's time by part, and why a
  *                             small load is no repeat (the `ldprof=` line; every load timed)
  *       freeclean=0           #327: a kept copy given up (ldsrc) marks page 0 dirty so a take comes to free it (as
@@ -734,7 +734,7 @@ void kh1_keys_gs_log_window(int part) {
             { /* #489 (gsmem.c lzfmt) */
                 static u32 q0[4];
                 const u32 *q = kh1_gsmem_lzfmt_n;
-                vlog("kh1-vita: lzfmt=%d: %u rectangles in a format not known while blocks waited (their lists %u long); check: %u stores "
+                vlog("kh1-vita: lzfmt=%d: %u rectangles in a format not known while blocks waited (their lists %u long); check: %u blocks "
                      "compared, %u differ\n", kh1_gsmem_lzfmt, q[0] - q0[0], q[1] - q0[1], q[2] - q0[2], q[3] - q0[3]);
                 memcpy(q0, q, sizeof q0);
             }
