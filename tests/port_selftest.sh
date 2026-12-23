@@ -993,10 +993,18 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/atest_test" \
       "$ROOT/tests/host/atest_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c"
   later "$W/atest.log" "$W/atest_test"
-  # natra-9: the alpha test that cannot fail (host/port/atfree.c)
+  # natra-9: the alpha test that cannot fail (host/port/atfree.c); #471: with pipes.c and the recorder, its texture and
+  # palette refilled by the GS worker before the draw is recorded
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/atfree_test" \
-      "$ROOT/tests/host/atfree_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/atfree.c" \
-      "$ROOT/host/port/texfmt.c"
+      "$ROOT/tests/host/atfree_test.c" "$ROOT/host/port/atfree.c" "$ROOT/host/null/pipes.c" "$ROOT/host/null/gsregs.c" \
+      "$ROOT/host/null/gsmem.c" \
+      "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+      "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
+      "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c" \
+      "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c" \
+      "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" \
+      "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
+      "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
   later "$W/atfree.log" "$W/atfree_test"
   # the depth state, fog and primitive assembly a port's GPU runs (renderer-spec 4.13 "Session 122")
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/depth_test" \

@@ -247,22 +247,58 @@ static void r_upload(const u32 *a, const u32 *d, u32 n) {
     kh1_cmd_upload(rec, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
 }
 
+/* #471 (config atfsafe=, cmdbuf.c "atfsafe"): the recorder's atfree asks for the alphas of the bound texture and palette
+ * while this worker may be a frame ahead, refilling or freeing the entries.  So what atfree reads of an entry goes with
+ * the op that uploads it (a texture's set of values, a palette's alpha bytes: atf_tex_data / atf_pal_data, the op's
+ * data) and the recorder keeps it by slot, in the ops' order: an entry refilled later changes nothing for the draws
+ * recorded before that op, and no entry is read there.  Fills only: none in most frames.  kh1_pipes_atf_n: [0]
+ * textures sent, [1] their texels, [2] the microseconds of the textures', [3] palettes sent */
+extern int kh1_cmd_atfree, kh1_cmd_atfsafe;
+void kh1_cmd_atf_tex(s32 slot, u32 tex0_lo, const u32 *set);
+void kh1_cmd_atf_pal(s32 slot, u32 n, const u32 *a);
+u32 kh1_texcache_alpha_set(const KH1TexSlot *s, u32 *set);
+u32 kh1_pipes_atf_n[4];
+static u32 atf_buf[64];
+static u32 atf_tex_data(s32 slot) { /* the op's data for a texture decoded into slot: its qwords */
+    u32 t0, n;
+    if (!kh1_cmd_atfree || !kh1_cmd_atfsafe || slot < 0) return 0;
+    t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    n = kh1_texcache_alpha_set(&tex->slot[slot], atf_buf);
+    if (kh1_vu1_clock) kh1_pipes_atf_n[2] += kh1_vu1_clock() - t0;
+    if (!n) return 0;
+    kh1_pipes_atf_n[0]++;
+    kh1_pipes_atf_n[1] += n;
+    return 2;
+}
+static u32 atf_pal_data(s32 slot) { /* the same for a palette filled: 1 qword for 16 entries, 16 for 256 */
+    const KH1PalSlot *p;
+    u32 i;
+    if (!kh1_cmd_atfree || !kh1_cmd_atfsafe || slot < 0) return 0;
+    p = &pal->slot[slot];
+    if (p->n != 16 && p->n != 256) return 0;
+    for (i = 0; i < p->n; i += 4)
+        atf_buf[i >> 2] = p->col[i] >> 24 | p->col[i + 1] >> 24 << 8 | p->col[i + 2] >> 24 << 16 | p->col[i + 3] >> 24 << 24;
+    kh1_pipes_atf_n[3]++;
+    return p->n / 16;
+}
+/* the recorder's side: with no data (or a length no fill has) the slot's alphas are not known */
+static void r_atf_pal(const u32 *a, const u32 *d, u32 n) {
+    if (a[3]) kh1_cmd_atf_pal((s32)a[2], n * 16, n == 1 || n == 16 ? d : 0);
+}
+
 static void r_clut(const u32 *a, const u32 *d, u32 n) {
-    (void)d;
-    (void)n;
     kh1_cmd_clut(rec, a[0], a[1], (s32)a[2], (int)a[3]);
+    r_atf_pal(a, d, n);
 }
 
 static void r_palette(const u32 *a, const u32 *d, u32 n) {
-    (void)d;
-    (void)n;
     kh1_cmd_palette(rec, a[0], a[1], (s32)a[2], (int)a[3]);
+    r_atf_pal(a, d, n);
 }
 
 static void r_texture(const u32 *a, const u32 *d, u32 n) {
-    (void)d;
-    (void)n;
     kh1_cmd_texture(rec, a[0], a[1], (s32)a[2], (int)a[3], a[4]);
+    if (a[3]) kh1_cmd_atf_tex((s32)a[2], a[0], n == 2 ? d : 0); /* #471 */
 }
 
 /* 2026-11-14 (objtex, docs/native-plan.md "Object textures from the model's file"): the worker's texture work by where
@@ -1429,7 +1465,7 @@ static void on_clut_do(u32 lo, u32 hi) {
             nat_flush(); /* a joined native op first (2026-10-31) */
             if (cl_valid && kh1_recq_puts == cl_after) co[6]++;
             if (tw) co[7] += (kh1_vu1_clock() - t0) * tw;
-            kh1_recq_put(r_clut, a, 4, 0, 0);
+            kh1_recq_put(r_clut, a, 4, atf_buf, fill ? atf_pal_data(slot) : 0);
             cl_after = kh1_recq_puts;
             cl_valid = 1;
             cb_put = 1;
@@ -1755,7 +1791,7 @@ static void tex_lookup_do(u32 lo, u32 hi) {
         nml_mark(2);
         nat_flush(); /* a joined native op first (2026-10-31) */
         nml_mark(3);
-        kh1_recq_put(r_texture, a, 5, 0, 0);
+        kh1_recq_put(r_texture, a, 5, atf_buf, decoded ? atf_tex_data(slot) : 0);
         nml_mark(4);
         if (st_on == 2 && !target) st_take(lo, hi, t ? slot : -1); /* #432 (srctex=2: the check's op) */
         lt_ok = kh1_pipes_texskip;
@@ -1877,7 +1913,7 @@ texture_done:
             a[3] = (u32)fill;
             mark_pal(slot, fill);
             nat_flush(); /* a joined native op first (2026-10-31) */
-            kh1_recq_put(r_palette, a, 4, 0, 0);
+            kh1_recq_put(r_palette, a, 4, atf_buf, fill ? atf_pal_data(slot) : 0);
             lk_put = 1;
             cb_put = 1;
             a_pslot = (s16)slot;
@@ -2895,13 +2931,13 @@ put:
     a[4] = decoded ? tex->slot[slot].n : 0;
     if (decoded) mark_tex(slot), kh1_pipes_ot_tex_built++;
     nat_flush();
-    kh1_recq_put(r_texture, a, 5, 0, 0);
+    kh1_recq_put(r_texture, a, 5, atf_buf, decoded ? atf_tex_data(slot) : 0);
     if (ps != a_pslot || fill) { /* (the palette the recorder has bound is this one otherwise) */
         a[2] = (u32)ps;
         a[3] = (u32)fill;
         mark_pal(ps, fill);
         nat_flush();
-        kh1_recq_put(r_palette, a, 4, 0, 0);
+        kh1_recq_put(r_palette, a, 4, atf_buf, fill ? atf_pal_data(ps) : 0);
         cb_put = 1;
         a_pslot = (s16)ps;
         kh1_pipes_ot_pal_ops++;
@@ -5993,6 +6029,9 @@ static void rs_report(void) { /* (#405: the host's line at the end) */
 void kh1_pipes_frame(void) {
     static int once;
     kh1_gsmem_frames++; /* 0.0.64 (gsmem.c imgtrust): the GS worker's frames */
+    /* #471: the count is out before anything the next frame changes in the caches (cmdbuf.c atf_worker_here reads it after
+     * their entries, behind a barrier of its own).  The queue's stores order it too today; this does not lean on them */
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
     if (!once) { /* #195: the old form of snapback=0 (snapchunk= plus 10, #204) and the host's test hook */
         const char *e = getenv("KH1_HOST_SNAPFAIL");
         once = 1;
