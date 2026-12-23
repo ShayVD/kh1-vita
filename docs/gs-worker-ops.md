@@ -1543,8 +1543,10 @@ pool's reset at a take, and `kh1_gsmem_lz_off`. The "rects" named by #448 were l
 | the storm (3,300-8,400) | 230,489 -> 144 | 249,852 -> 19,523 | 1.862 -> 0.532 | 3.394 -> 2.883 |
 | tt (3,600-5,700) | 29,335 -> 144 | 56,932 -> 27,808 | 1.649 -> 1.298 | 6.363 -> 6.328 |
 
-The block columns are whole runs; the counters are perf_report.py's for the frames given. On tt, `gpu.gsreads` over
-frames 6,000-6,900 moves between 0.522 and 0.647 in three runs of `lzfmt=0` alone, so differences there say nothing.
+The block columns are whole runs; the counters are perf_report.py's for the frames given, from one pair of runs. On tt,
+frames 6,000-6,900, `gpu.gsreads` is 0.428 to 0.647 in four runs of `lzfmt=0` and 0.527 to 0.651 in four of 1 (means
+0.534 and 0.565). perf_report.py calls some pairs worse (the last one 0.428 -> 0.651), but no such rectangle is read in
+those frames, and the runs of one setting differ as much.
 Vita3K gives counts, not times: what this saves on the console is not measured yet.
 
 `lzfmt=2` found 0 differences in 462,361 checks on di3scene, 401,990 on the storm and 172,938 on tt. On the host (the
