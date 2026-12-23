@@ -745,9 +745,27 @@ two runs. Vita3K's times are no evidence.
 VIF1 chains. Neither sends them. The overlays start VIF1 by writing the channel's registers (`PlatDmaPutVif1Chcr`), and
 that call does not set `kh1_dma_sender`, so the log named whoever had called `PlatDmaSend` last. The return address of
 `PlatDmaPutVif1Chcr` (a diagnostic build) is **wm.x `func_00f67170`**, the draw list's node send; the immediate list's
-twin is `func_00f671d8`, and gb.x has its own copies. The same applies to the `walk senders` rows of those two
-functions in every earlier flight log. The fix is one line in `host/null/plat_null.c`, outside this issue's files
-(`runtime/autopilot/runs/issue-421-1/plat_null-sender.patch`).
+twin is `func_00f671d8`, and gb.x has its own copies (`func_00f40078`, `func_00f400e0`). The same applies to the
+`walk senders` rows of those two functions in every flight log before #472, which fixed the name in
+`host/null/plat_null.c`.
+
+**The census with the right names (#472).** ARM host, `gummi_vita.txt` to frame 7,600, `gumsend=0`, one build with the
+fix and one without (`KH1_HOST_WALKSND=1`; logs in `runtime/autopilot/runs/issue-472-1/`). VIF1 sends other than
+renderer B's and the map grid's, whole run:
+
+| sender | logged before | logged now | walked tag by tag, now |
+| --- | --- | --- | --- |
+| wm.x `func_00f67170` (the Gummi chains) | - | **46,029** | 46,029 |
+| mdlpkt.c `func_00108d90` (renderer A, the shadows' set-ups) | - | **7,735** | 2 |
+| mdlgs `func_0015f388` | 43,821 | 0 | - |
+| dmapool.c `func_00106b98` | 6,628 | 0 | - |
+| shadow.c `func_001274c8` | 3,315 | 0 | - |
+| shadow.c `func_00127500` (the shadows' END blocks) | 3,315 | 3,315 | 0 |
+
+`func_00106b98` and `func_001274c8` send on channel 2 only. `func_00f671d8` and the gb.x copies sent nothing on
+channel 1 in this run. The GS worker's `gs senders` line was wrong the same way: over frames 7,201-7,500 wm.x
+`func_00f67040` (the overlay's GIF node send) puts 15,900 blocks, 2.88 M qwords, 2.75 M of them image data, which was
+logged under `func_00106b98`, `func_0015f388` and pppsys.c `func_00181b30`.
 
 **The chains.** All have one shape (`func_00f667b8` builds the head, `func_00f66640` each object):
 
