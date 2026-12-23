@@ -1,0 +1,54 @@
+# items_slot_vita.txt (2026-12-23, #487; docs/autopilot-routes.md "The save slot key"): items_vita.txt without its six
+# DOWNs: config saveslot=7 opens the load list on save 07 (Traverse Town's Accessory Shop) whatever the card's newest
+# save is. The other lines and their frames are items_vita.txt's (its header says what each shows). Without saveslot=7
+# it loads the newest save.
+# Vita3K / Vita: pad=items_slot_vita.txt saveslot=7 frames=8600 (one key a line)
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2540 CIRCLE
+2542 -
+2840 CIRCLE
+2842 -
+3140 CIRCLE
+3142 -
+3240 - waitplayer
+3600 START
+3606 -
+4000 CIRCLE
+4006 -
+4400 CIRCLE
+4406 -
+4900 CROSS
+4906 -
+5200 CROSS
+5206 -
+5500 DOWN
+5506 -
+5700 CIRCLE
+5706 -
+6100 CIRCLE
+6106 -
+6600 CROSS
+6606 -
+6900 CROSS
+6906 -
+7100 DOWN
+7106 -
+7200 DOWN
+7206 -
+7300 DOWN
+7306 -
+7600 CIRCLE
+7606 -
+8000 RIGHT
+8006 -
+8300 RIGHT
+8306 -
+9000 -
