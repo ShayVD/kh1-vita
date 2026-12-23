@@ -23,6 +23,45 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/destiny-islands-profile.md"
       ],
       "agent": "a9f5423a185664aa8"
+    },
+    {
+      "issue": 470,
+      "branch": "perf/470-atfree-drop-the-alpha-test-on-native",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-470",
+      "started_at": "2026-12-23T00:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/port/atfree.c",
+        "host/vita/keys/keys_natobj.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a1dc086e91d79ea6e"
+    },
+    {
+      "issue": 430,
+      "branch": "fix/430-pipes-c-snap-frame-drops-kh1cmdrec-xseq",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-430",
+      "started_at": "2026-12-23T01:56Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "tests/host/gsqueue_test.c"
+      ],
+      "agent": "a051286f20e219de0"
+    },
+    {
+      "issue": 411,
+      "branch": "feat/411-owner-natmapc5back-on-or-off-by-default",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-411",
+      "started_at": "2026-12-23T01:56Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/keys/keys_natmap.c",
+        "host/port/natmap.c",
+        "docs/decisions.md"
+      ],
+      "agent": "ad1bdea54f33eda0b"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -533,6 +572,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued",
       "needs": "hardware",
       "note": "Vita3K: bound anew 24,935 to 52 and 22,160 to 2,808; time not measured"
+    },
+    {
+      "issue": 473,
+      "what": "gumfeed=1 (Gummi microcode not re-fed when micro memory holds it)",
+      "ab": "Gummi flight, gumfeed=1 vs 0",
+      "read": "game thread ms a window, pictures/s",
+      "status": "queued",
+      "needs": "hardware",
+      "note": "Vita3K: KiB fed without models -86 %; 229,140 blocks checked, 0 differ; time not measured, may be small"
     }
   ],
   "owner_decisions": [
@@ -770,11 +818,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "67aaeb841d921aa13cc55be3b65fb23c6aea8d08",
     "issues": [
       448,
-      474
+      474,
+      473
     ],
     "merges": [
       "953b5d5a81bf713d5cd3bd4cca11175f36017664",
-      "1d3e4eaf13bfac2f1e8d36fce085bfda09af3abc"
+      "1d3e4eaf13bfac2f1e8d36fce085bfda09af3abc",
+      "46a8bd199ec57ed3223b63951ef7464ad27e9d91"
     ],
     "step": "open"
   },
@@ -1303,3 +1353,8 @@ continue.
 - 2026-12-23T00:22Z vita 7+8: #474 gate PASS, waits for batch 112 with #448
 - 2026-12-23T00:52Z vita 7+8: batch 111 PASS (ae06e436): link check rc=0, 10 routes rc=0, 9 perf scenes same but gummi dma.v1.walked 132.993 -> 0; merged 67aaeb84, closed #421 #441 #450 (#453 stays open), baseline = batch-111, develop pushed
 - 2026-12-23T00:52Z vita 7+8: batch/112 open (448 474)
+- 2026-12-23T00:54Z vita 7+8: dispatched #470 #473 (with #454: 3 workers)
+- 2026-12-23T01:56Z vita 7+8: dispatched #430 and #411 attempt 3 (natmapc5 2 vs 1 vs 0 pictures); 5 workers: #411 #430 #454 #470 #473
+- 2026-12-23T02:35Z vita 7: #473 attempt 1 reported (gumfeed=1), gate running
+- 2026-12-23T02:38Z vita 7: #473 gate PASS, merged into batch/112 (448 474 473)
+- 2026-12-23T02:39Z vita 7: Vita3K runs starved behind #411's loop; workers told to queue with runlock v3k. #476 held until that queue clears
