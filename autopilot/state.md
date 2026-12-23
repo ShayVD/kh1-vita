@@ -11,33 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 489,
-      "branch": "perf/489-a-rectangle-read-in-an-unknown-format",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-489",
-      "started_at": "2026-12-23T15:27Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsmem.c",
-        "host/null/gsmem.h",
-        "host/vita/keys/keys_gs.c",
-        "tests/host/gsfast_test.c",
-        "docs/gs-worker-ops.md"
-      ],
-      "agent": "a450b9b525873b754"
-    },
-    {
-      "issue": 482,
-      "branch": "fix/482-pendlazy-2-reports-28-differing-blocks",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-482",
-      "started_at": "2026-12-23T16:21Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "host/vita/main.c"
-      ],
-      "agent": "a0e12bafb22fbf0fe"
-    },
-    {
       "issue": 486,
       "branch": "feat/486-the-recorder-names-a-transfer-s-targets",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-486",
@@ -629,6 +602,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "ttnew and dj, srctex=0 vs 1, one VPK",
       "read": "GS worker busy ms a window and the w_ppp_ref op time, not only pictures/s",
       "status": "queued"
+    },
+    {
+      "issue": 489,
+      "what": "lzfmt=1 (rectangle reads in unknown formats store no waiting block)",
+      "ab": "di3new and di5storm, lzfmt=0 vs 1, one VPK; ttnew if there is time",
+      "read": "GS worker busy ms a window",
+      "status": "queued"
+    },
+    {
+      "issue": 482,
+      "what": "pendlazy=1 now writes held uploads at the end of an unused frame",
+      "ab": "Traverse Town with the pause menu, this build against 0.8.310; one pendlazy=2 run",
+      "read": "pictures/s in the menu; the pendskip line: waits for the GPU at a frame end (must stay near 0) and 0 differed",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -867,12 +854,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/117",
     "base": "d7272093076cd0affb90ef0e35115613c5aee806",
     "issues": [
-      478
+      478,
+      489,
+      482
     ],
     "merges": [
-      "57823728812189a9ad948c0ba79d145673594d50"
+      "57823728812189a9ad948c0ba79d145673594d50",
+      "70f43d63245d5a2ec3a4cf7d1f08ce69d0e0cdf8",
+      "116a1253cac15a4d26b6b90b5a646158b8f0286c"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1454,3 +1445,5 @@ continue.
 - 2026-12-23T18:04Z vita 7: batch 116 PASS, landed as feb9a738 (487 485 446)
 - 2026-12-23T18:05Z vita 7: hw_routes dj/items replaced by djslot/itemsslot (#487; not yet run on the console); dispatched #486 and #472 (attempt 1); batch 117 open
 - 2026-12-23T18:52Z vita 7: #478 attempt 1 gate PASS, merged into batch/117; #493 filed
+- 2026-12-23T19:27Z vita 7: #489 attempt 1 gate PASS, merged into batch/117, #494 filed; #482 attempt 1 done (pendlazy held some uploads too long: fixed), gating; expect gpu.gsreads +3-6 % on tt in batch 117 from #482
+- 2026-12-23T19:32Z vita 7: #482 attempt 1 gate PASS, merged into batch/117. Batch 117 (478 489 482) testing; #472 and #486 go to the next batch
