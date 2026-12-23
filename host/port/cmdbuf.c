@@ -1245,6 +1245,18 @@ static void vb_reb_report(void) {
                    g[1], g[2], g[0], g[3], g[4], g[5], g[6], g[7]);
         }
         {
+            u32 k;
+            for (k = 0; kh1_cmd_atfstat && k < 6; k++) { /* #470 */
+                extern u32 kh1_cmd_atfstat_n[7][9];
+                const u32 *a = kh1_cmd_atfstat_n[k];
+                const double *w = kh1_cmd_atfstat_a[k];
+                printf("kh1-host: atfstat skin %u: %u runs, %u with the discard: %u cannot fail (%u of them blended or no depth "
+                       "write); not: vertex alpha unknown %u, texture %u, palette %u, the vertices' alpha %u, the texels' %u; "
+                       "screens: all %.1f, discard %.1f, cannot fail %.1f, of it opaque %.1f\n", k, a[0], a[1], a[2], a[8],
+                       a[3], a[4], a[5], a[6], a[7], w[0], w[1], w[2], w[3]);
+            }
+        }
+        {
             extern int kh1_cmd_atorder;
             extern u32 kh1_cmd_atorder_n[7];
             const u32 *o = kh1_cmd_atorder_n;
@@ -1293,6 +1305,7 @@ static void vb_reb_env(void) {
     if (getenv("KH1_HOST_NATJCOWN")) kh1_cmd_natjcown = atoi(getenv("KH1_HOST_NATJCOWN"));
     if (getenv("KH1_HOST_NATJCSPAN")) kh1_cmd_natjcspan = atoi(getenv("KH1_HOST_NATJCSPAN"));
     if (getenv("KH1_HOST_ATFREE")) { extern int kh1_cmd_atfree; kh1_cmd_atfree = atoi(getenv("KH1_HOST_ATFREE")); } /* natra-9 */
+    if (getenv("KH1_HOST_ATFSTAT")) kh1_cmd_atfstat = atoi(getenv("KH1_HOST_ATFSTAT")); /* #470 */
     if (getenv("KH1_HOST_ATORDER")) { extern int kh1_cmd_atorder; kh1_cmd_atorder = atoi(getenv("KH1_HOST_ATORDER")); } /* natra-11 */
     if (getenv("KH1_HOST_NATVBCHECK") || getenv("KH1_HOST_GUMHOME")) atexit(vb_groom_report); /* (#207) */
 #endif
@@ -2323,6 +2336,10 @@ int kh1_natmap_valpha(const void *xv, u32 *vmin, u32 *vmax) __attribute__((weak)
 static int atf_jc;           /* (natjc: 1 its chunk's runs' vertex range atf_jlo .. atf_jhi, 2 a run's not known) */
 static u32 atf_jlo, atf_jhi;
 static void atf_check_run(const void *xv, const u16 *xi, u32 n, u32 vlo, u32 vhi);
+int kh1_cmd_atfstat;           /* (#470, its comment below native()) */
+extern double kh1_cmd_atfstat_a[7][4];
+static double atfstat_area(const void *xv, const u16 *xi, const u32 *xj, u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull,
+                        u32 skin);
 /* 2026-12-17 (natshort, 0.4.38; pipes.c sr_fix): 1 when kh1_cmd_native_jc, called next for a map form payload of run
  * rid (n records, its last sequence number last, one segment), takes the run by its id (natra-4's branch below) and so
  * reads none of its records: the same tests, nothing changed */
@@ -2611,6 +2628,13 @@ rid_hit:
             cm->prims = JC_NR(c);
             cm->xv = (const KH1GpuVert *)(unsigned long)rec[c[0] + JC_BASE(c)][4]; /* (natra-6: the list counts from it) */
             if (atf_took) kh1_cmd_atfree_n[1] += c[2] - cnt; /* (natra-9 atfree: the chunk's other runs, in its state) */
+            if (kh1_cmd_atfstat) /* (#470: the chunk's other runs' area) */
+                for (j = c[0] + 1, left = JC_NR(c) - 1; left; j++)
+                    if (JC_CNT(rec[j], pass)) {
+                        kh1_cmd_atfstat_a[skin][0] += atfstat_area((const void *)(unsigned long)rec[j][4], JC_XI(rec[j], pass),
+                                                                   0, JC_CNT(rec[j], pass), mats, nmat, 0, cull, skin);
+                        left--;
+                    }
             if (atf_chk)
                 for (j = c[0] + 1, left = JC_NR(c) - 1; left; j++)
                     if (JC_CNT(rec[j], pass)) {
@@ -3021,6 +3045,152 @@ static void atf_check_run(const void *xv, const u16 *xi, u32 n, u32 vlo, u32 vhi
     }
 }
 
+/* #470 (config atfstat=1, host KH1_HOST_ATFSTAT; opt-in, a diagnostic: it reads every vertex of every native draw): what
+ * atfree would find for the native draws it does not ask about, by vertex kind (KH1Cmd.skin: 0 plain, 1 / 2 / 5 skinned,
+ * 3 lit), nothing changed on screen; the map's (4) only for their area.  kh1_cmd_atfstat_n[skin]: [0] runs, [1] of them
+ * with the shader's discard (one draw, no DATE), of those [2] the test cannot fail; not: [3] the vertices' alpha not
+ * known, [4] the texture, [5] the palette, [6] the vertices' alpha alone can fail it (an opaque texel would), [7] the
+ * texels' can; [8] of [2], blended or with no depth write (no hidden-surface removal to win back).
+ * kh1_cmd_atfstat_a[skin]: the area of their triangles on the target in screens (1.0 the whole target; clipped to it,
+ * the culled ones left out, hidden ones counted: an upper bound of the pixels shaded): [0] every run, [1] with the
+ * discard, [2] cannot fail, [3] cannot fail, not blended, writes depth */
+int kh1_cmd_atfstat;
+u32 kh1_cmd_atfstat_n[7][9];
+double kh1_cmd_atfstat_a[7][4];
+/* the vertices' alpha range of a native run that is not the map form's: a lit run's (3) from its colour block, u_m[4 home
+ * + 3] = (x, y, z, A), the shader's floor(clamp((x, y, z) . n' + A, 0, 255)): known when x, y and z are 0, or with
+ * natobj's fog mark there (its vertices' normals are 0 then: natobj.c no_cb_f, never set on a mesh with normals); the
+ * Gummi's blocks are by vertex: not known.  natobj's skinned runs': the block's A (KH1_NAT_MI_BYDRAW).  Others: read
+ * from the vertices */
+static int atf_valpha(const void *xv, const u16 *xi, const u32 *xj, u32 n, const f32 *mats, u32 skin, int inrb, u32 *lo,
+                      u32 *hi) {
+    u32 i, l = 255, h = 0;
+    if (skin == 3 || (inrb && (skin == 1 || skin == 2 || skin == 5))) {
+        f32 a = mats[15];
+        if (skin == 3 && (kh1_cmd_in_gum || (mats[13] != -4096.0f && (mats[12] != 0.0f || mats[13] != 0.0f || mats[14] != 0.0f))))
+            return 0;
+        if (!(a >= 0.0f && a <= 255.0f)) return 0;
+        *lo = *hi = (u32)a;
+        return 1;
+    }
+    if (skin > 5 || skin == 4) return 0;
+    for (i = 0; i < n; i++) {
+        u32 a = ((const u8 *)xv + (xj ? xj[i] : xi ? xi[i] : i) * sk_stride(skin))[skin ? 31 : 27];
+        if (a < l) l = a;
+        if (a > h) h = a;
+    }
+    if (l > h) return 0;
+    *lo = l;
+    *hi = h;
+    return 1;
+}
+static double atfstat_area(const void *xv, const u16 *xi, const u32 *xj, u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull,
+                        u32 skin) {
+    double sum = 0;
+    u32 t, k, b, stride = sk_stride(skin);
+    for (t = 0; t + 2 < n; t += 3) {
+        f32 q[2][12][4], ar = 0;
+        u32 m = 3, w = 0, pl, bad = 0;
+        for (k = 0; k < 3; k++) {
+            const u8 *v = (const u8 *)xv + (xj ? xj[t + k] : xi ? xi[t + k] : t + k) * stride;
+            static const u8 po[5] = { 0, 36, 52, 68, 88 };
+            u32 mi[5], nb = skin == 1 ? 2 : skin == 2 ? 4 : skin == 5 ? 5 : 1;
+            f32 *o = q[0][k];
+            o[0] = o[1] = o[2] = o[3] = 0;
+            mi[0] = v[nb > 1 ? 33 : 29] & (skin == 3 || skin == 4 ? 0x7F : 0x3F);
+            mi[1] = v[34], mi[2] = v[35], mi[3] = nb > 2 ? v[84] : 0, mi[4] = nb > 4 ? v[85] : 0;
+            for (b = 0; b < nb; b++) {
+                f32 p[4];
+                const f32 *mm;
+                u32 r2;
+                memcpy(p, v + po[b], nb > 1 ? 16 : 12);
+                if (nb == 1) p[3] = 1.0f;
+                if (mi[b] < home || mi[b] - home >= nmat) { bad = 1; continue; }
+                mm = mats + (mi[b] - home) * 16;
+                for (r2 = 0; r2 < 4; r2++)
+                    o[r2] += mm[r2 * 4] * p[0] + mm[r2 * 4 + 1] * p[1] + mm[r2 * 4 + 2] * p[2] + mm[r2 * 4 + 3] * p[3];
+            }
+        }
+        if (bad) continue;
+        for (pl = 0; pl < 5 && m; pl++) { /* w > 0 and the target's four sides */
+            u32 no = 0;
+            for (k = 0; k < m; k++) {
+                const f32 *a = q[w][k], *c = q[w][(k + 1) % m];
+#define AT_D(v) (pl == 0 ? (v)[3] - 1e-3f : pl == 1 ? (v)[3] - (v)[0] : pl == 2 ? (v)[3] + (v)[0] : pl == 3 ? (v)[3] - (v)[1] : (v)[3] + (v)[1])
+                f32 da = AT_D(a), dc = AT_D(c);
+#undef AT_D
+                if (da >= 0) memcpy(q[!w][no++], a, 16);
+                if ((da >= 0) != (dc >= 0)) {
+                    f32 s = da / (da - dc);
+                    for (b = 0; b < 4; b++) q[!w][no][b] = a[b] + (c[b] - a[b]) * s;
+                    no++;
+                }
+            }
+            m = no;
+            w = !w;
+        }
+        for (k = 1; k + 1 < m; k++) {
+            const f32 *a = q[w][0], *c = q[w][k], *e = q[w][k + 1];
+            f32 ax = a[0] / a[3], ay = a[1] / a[3];
+            ar += (c[0] / c[3] - ax) * (e[1] / e[3] - ay) - (e[0] / e[3] - ax) * (c[1] / c[3] - ay);
+        }
+        ar *= 0.125f; /* (half the cross product, of a 2 x 2 target) */
+        if (!(ar > -2.0f && ar < 2.0f)) continue;
+        cull &= ~KH1_NAT_LIN;
+        /* the cull modes name the winding on the screen (y down), clip space is y up: CCW culled there is ar < 0 here */
+        if (cull == KH1_NAT_CULL_NONE || (cull == KH1_NAT_CULL_CCW) == (ar < 0)) sum += ar < 0 ? -ar : ar;
+    }
+    return sum;
+}
+#define ATFSTAT_KEYS 64
+u32 kh1_cmd_atfstat_key[ATFSTAT_KEYS][4]; /* (temporary: skin/atst/aref/verdict, blend/zw/tfx/tcc/tex, ranges, runs) */
+double kh1_cmd_atfstat_ka[ATFSTAT_KEYS];
+static void atfstat(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u32 n, const f32 *mats, u32 nmat, u32 cull,
+                    u32 skin) {
+    const KH1ShaderKey *k = &d->pipe[0].shader;
+    u32 *c, vlo = 0, vhi = 0, tlo = 0, thi = 0, lo, hi, why, i, op;
+    double a;
+    if (skin > 5) return;
+    c = kh1_cmd_atfstat_n[skin];
+    a = atfstat_area(v, r->in_xi, r->in_xj, n, mats, nmat, r->in_home, cull, skin);
+    c[0]++;
+    kh1_cmd_atfstat_a[skin][0] += a;
+    if (skin == 4 || d->n != 1 || d->setup || d->atest.date || k->discard != KH1_DISCARD_FAIL || !kh1_atfree_test ||
+        !kh1_atfree_frag || !kh1_atfree_tex)
+        return;
+    c[1]++;
+    kh1_cmd_atfstat_a[skin][1] += a;
+    op = !d->pipe[0].blend && !k->fetch && d->pipe[0].zwrite;
+    if (!atf_valpha(v, r->in_xi, r->in_xj, n, mats, skin, kh1_cmd_in_rb, &vlo, &vhi)) why = 3;
+    else if (k->tex && (why = atf_tex(r, d, 0, &tlo, &thi)) != 0) ;
+    else {
+        kh1_atfree_frag(k, tlo, thi, vlo, vhi, &lo, &hi);
+        why = 2;
+        if (!kh1_atfree_test(d->atest.atst, d->atest.aref, lo, hi)) {
+            kh1_atfree_frag(k, 0x80, 0x80, vlo, vhi, &lo, &hi);
+            why = kh1_atfree_test(d->atest.atst, d->atest.aref, lo, hi) ? 7 : 6;
+        }
+    }
+    c[why]++;
+    if (why == 2) {
+        kh1_cmd_atfstat_a[skin][2] += a;
+        if (op) kh1_cmd_atfstat_a[skin][3] += a;
+        else c[8]++;
+    }
+    lo = skin | d->atest.atst << 4 | (d->atest.aref & 255) << 8 | why << 16 | (u32)(op != 0) << 20;
+    hi = d->pipe[0].blend | d->pipe[0].zwrite << 1 | k->tcc << 2 | k->tfx << 4 | k->tex << 8 | 1u << 31;
+    vlo |= vhi << 8 | tlo << 16 | thi << 24;
+    for (i = 0; i < ATFSTAT_KEYS; i++) {
+        u32 *e = kh1_cmd_atfstat_key[i];
+        if (!e[1]) e[0] = lo, e[1] = hi, e[2] = vlo;
+        if (e[0] == lo && e[1] == hi && (e[2] == vlo || i >= ATFSTAT_KEYS - 8)) {
+            e[3]++;
+            kh1_cmd_atfstat_ka[i] += a;
+            break;
+        }
+    }
+}
+
 /* natra-10 (docs/native-renderer-a.md "The alpha test that cannot fail on the GS path"): the GS path's draw commands.
  * Their primitives come one op at a time (pipes.c: bulk, prepared keys, a draw going on across transfers), so the
  * decision is the command's, made when the frame is done (kh1_cmd_frame): the texel range when the command was made
@@ -3187,6 +3357,7 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
      * fragment shader reads.  Without mi's bit 7 its w is 1, so the divide changes nothing */
     atf_took = atf_chk = 0;
     vb_reb_env(); /* (natra-9: the host's KH1_HOST_ATFREE before the first draw) */
+    if (kh1_cmd_atfstat) atfstat(r, d, v, n, mats, nmat, cull, skin); /* (#470) */
     if (skin == 4 && kh1_cmd_atfree && d->n == 1 && !d->setup && !d->atest.date &&
         d->pipe[0].shader.discard == KH1_DISCARD_FAIL) { /* (natra-9 atfree, above) */
         u32 vlo, vhi;

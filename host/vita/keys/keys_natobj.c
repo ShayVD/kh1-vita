@@ -84,6 +84,10 @@
  *                             2 the check (both built, compared: the [RB] payload line)
  *       rbcms=0               natrb-12: natobj's ops' matrices copied into the GPU thread's op as before; 1, the
  *                             default: read where the payload holds them (pipes.c); 2 the check (copied, compared)
+ *       atfstat=1             #470 (cmdbuf.c atfstat; a diagnostic, it reads every native vertex): the native draws atfree
+ *                             does not ask about, by vertex kind: how many have the alpha test's discard, how many of
+ *                             them could never fail it and what stops the others, and their area on the screen (the
+ *                             "atfstat" lines); 0, the default: no count, no line
  *       mopf=0                natrb-9: the same for the motion's own loops (host/ovr/motion.c: the curves' keys and rows,
  *                             the joints); 1, the default; 2 the A/B (the [RB] motion line: us a curve with and without)
  *
@@ -132,6 +136,7 @@ int kh1_keys_natobj(char *line, char *v) {
         extern u32 kh1_natobj_progs;
         kh1_natobj_progs = (u32)strtoul(v, 0, 0);
     }
+    else if (strcmp(line, "atfstat") == 0) { extern int kh1_cmd_atfstat; kh1_cmd_atfstat = atoi(v); } /* #470 */
     else if (strcmp(line, "objstat") == 0) { /* 2026-11-13: host/ovr/mdl.c, the model draws counted */
         extern int kh1_objstat;
         kh1_objstat = atoi(v);
@@ -145,6 +150,29 @@ int kh1_keys_natobj(char *line, char *v) {
 void kh1_keys_natobj_log_window(int part) {
     switch (part) {
     case 1:
+        {
+            extern int kh1_cmd_atfstat;
+            extern u32 kh1_cmd_atfstat_n[7][9];
+            extern double kh1_cmd_atfstat_a[7][4];
+            u32 k;
+            for (k = 0; kh1_cmd_atfstat && k < 6; k++) { /* #470: totals of the run, not the window's */
+                const u32 *a = kh1_cmd_atfstat_n[k];
+                const double *w = kh1_cmd_atfstat_a[k];
+                vlog("kh1-vita: atfstat skin %u (so far): %u runs, %u with the discard: %u cannot fail (%u of them blended or "
+                     "no depth write); not: vertex alpha unknown %u, texture %u, palette %u, the vertices' alpha %u, the "
+                     "texels' %u; screens: all %u, discard %u, cannot fail %u, of it opaque %u\n", k, a[0], a[1], a[2], a[8],
+                     a[3], a[4], a[5], a[6], a[7], (u32)w[0], (u32)w[1], (u32)w[2], (u32)w[3]);
+            }
+            { /* TEMP */
+                extern u32 kh1_cmd_atfstat_key[64][4];
+                extern double kh1_cmd_atfstat_ka[64];
+                for (k = 0; kh1_cmd_atfstat && k < 64; k++)
+                    if (kh1_cmd_atfstat_key[k][1])
+                        vlog("kh1-vita: atfkey %u %08x %08x %08x runs %u screens %u\n", k, kh1_cmd_atfstat_key[k][0],
+                             kh1_cmd_atfstat_key[k][1], kh1_cmd_atfstat_key[k][2], kh1_cmd_atfstat_key[k][3],
+                             (u32)kh1_cmd_atfstat_ka[k]);
+            }
+        }
         if (kh1_rbprof) { /* 2026-12-02 (docs/native-rb.md step 1): renderer B's cost by thread, this window */
             extern int kh1_dma_rbtex;
             extern int kh1_dma_rbop, kh1_dma_rbop_pub;
