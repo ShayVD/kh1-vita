@@ -2003,15 +2003,18 @@ static int watchdog(SceSize args, void *argp) {
             { /* 2026-11-13 (vitagl.c pendskip / pendlazy) */
                 extern int kh1_vita_pendlazy, kh1_vita_pendskip;
                 extern volatile u32 kh1_vita_pend_skips, kh1_vita_pend_held, kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_bad,
-                    kh1_vita_pend_lazy_changed, kh1_vita_pend_lazy_bad_px;
+                    kh1_vita_pend_lazy_changed, kh1_vita_pend_lazy_bad_px, kh1_vita_pend_lazy_written, kh1_vita_pend_old_n,
+                    kh1_vita_pend_old_waits;
                 u32 sk = kh1_vita_pend_skips, h = kh1_vita_pend_held;
                 kh1_vita_pend_held -= h;
                 kh1_vita_pend_skips -= sk;
                 vlog("kh1-vita: pendskip=%d: %u flushes asked for targets with nothing pending (no walk of the list); pendlazy=%d: "
-                     "%u blocks left pending at the frames' starts (summed); check mode (pendlazy=2): %u held blocks compared with "
-                     "the frame before so far, %u changed with no new upload, %u of those written before an upload covered them "
-                     "again (%u pixels other than the frame-start flush's)\n", kh1_vita_pendskip, sk, kh1_vita_pendlazy, h,
-                     kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_changed, kh1_vita_pend_lazy_bad, kh1_vita_pend_lazy_bad_px);
+                     "%u blocks left pending at the frames' starts (summed), %u so far written at the end of a frame that did not "
+                     "use them (%u waits for the GPU); check mode (pendlazy=2, 3) so far: %u blocks held over a whole frame, %u of "
+                     "them changed with no new upload; %u held blocks compared as written, %u differed (%u pixels other than the "
+                     "frame-start flush's)\n", kh1_vita_pendskip, sk, kh1_vita_pendlazy, h, kh1_vita_pend_old_n,
+                     kh1_vita_pend_old_waits, kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_changed, kh1_vita_pend_lazy_written,
+                     kh1_vita_pend_lazy_bad, kh1_vita_pend_lazy_bad_px);
             }
             { /* 2026-11-01: the writes the GPU did (pendgpu=), and the CPU's waits by the kind of target whose last scene
                * they waited for */

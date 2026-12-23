@@ -2230,13 +2230,17 @@ extern volatile u32 kh1_vita_game_frame;
  * it at, and the blocks whose words changed since with no upload */
 static u32 (*lz_old)[64];
 static u8 lz_suspect[0x4000];
-volatile u32 kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_changed, kh1_vita_pend_lazy_bad, kh1_vita_pend_lazy_bad_px;
+static u8 lz_cmp[0x4000];    /* lz_old has the words of the frame start after the block was pended */
+static u64 lz_fresh[0x4000]; /* and the words uploaded again since */
+volatile u32 kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_changed, kh1_vita_pend_lazy_bad, kh1_vita_pend_lazy_bad_px,
+    kh1_vita_pend_lazy_written;
 static u64 pend_mask[0x4000];
 static u32 pend_own[0x4000]; /* the targets (bit i: tgt[i]) it is pending for */
 static u8 pend_24[0x4000];   /* CT24 wrote it */
 static u16 pend_list[0x4000];
 static u32 pend_n;
 static u8 pend_renew[0x4000]; /* pended (again) since the last frame start (pendlazy=2's check) */
+static u8 pend_age[0x4000]; /* #482: 1 when the end of a frame has passed since all its words were last uploaded */
 static u8 inv_x[2048],
     inv_y[2048]; /* a CT32 page's word (kh1_gsmem_addr at bp 0) -> its pixel */
 
@@ -2386,7 +2390,11 @@ static void pend_block(u32 t, u32 b, u64 m, int ct24) {
     if (!pend_own[b]) {
         pend_mask[b] = 0;
         pend_list[pend_n++] = (u16)b;
+        lz_cmp[b] = 0;
     }
+    if (!(pend_mask[b] & ~m)) /* (every word held uploaded again) */
+        pend_age[b] = 0;
+    lz_fresh[b] |= m;
     pend_renew[b] = 1;
     if (m == ~0ull)
         lz_suspect[b] = 0; /* (every word uploaded again: the frame-start flush would write the new ones too) */
@@ -2539,13 +2547,15 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
         return;
     t->wver++;
     PC(PC_PEND_BLK);
-    if (lz_suspect[b & 0x3FFF] && lz_old) { /* pendlazy=2: written with other words than the frame-start flush's? */
+    if (lz_cmp[b & 0x3FFF] && lz_old) { /* pendlazy=2: written with other words than the frame-start flush's? */
         const u32 *w = kh1_gsmem_snap_block(b);
+        u64 held = m & ~lz_fresh[b & 0x3FFF];
         u32 d = 0;
         for (c = 0; c < 64; c++)
-            if ((m >> c & 1) && pend_px(w[c], ct24) != pend_px(lz_old[b & 0x3FFF][c], ct24))
+            if ((held >> c & 1) && pend_px(w[c], ct24) != pend_px(lz_old[b & 0x3FFF][c], ct24))
                 d++;
         lz_suspect[b & 0x3FFF] = 0;
+        kh1_vita_pend_lazy_written += held != 0;
         if (d) {
             kh1_vita_pend_lazy_bad_px += d;
             if (kh1_vita_pend_lazy_bad++ < 16)
@@ -3784,9 +3794,72 @@ static void pend_flush_sel(u32 sel, int at) {
  * with the words it had when the frame-start flush would have written it (kept for the check only, 4 MiB).  The
  * 2026-11-13 check counted the change itself (756 blocks when Traverse Town's pause menu opens: the menu loads its
  * shrunk field over the slot's pages in the same frame, before anything reads the capture target), not whether it
- * ever reaches a target */
+ * ever reaches a target.
+ * #482: it does.  Traverse Town's rooms leave a texture's upload pending for the off-screen target, which nothing there
+ * draws into for ~20 frames; then one frame draws the shadow into it and, later in its list, uploads another texture
+ * over the same blocks.  The frame copy the draw's flush reads holds the frame's last words, so the target got the
+ * later upload's words before the draw, where GS memory still had the older ones.  So a block is held no longer than
+ * the frame-start flush's words last: one that a whole frame neither used nor uploaded again is written at that frame's
+ * end (pend_flush_old), from the copy the flush at that frame's start would have read, before the next take replaces it.
+ * 1: so (the default); 2: 1 with the check, which now compares every held block written with its words at the frame
+ * start after its upload; 3: the check with blocks held for any length, as 1 was before #482 (the check's own test: it
+ * must report blocks).  An upload into a block in the very next frame, after a draw there, still shows early, with 0 as
+ * well: one copy a frame has only the frame's last words */
 int kh1_vita_pendlazy = 1;
-volatile u32 kh1_vita_pend_held;
+volatile u32 kh1_vita_pend_held, kh1_vita_pend_old_n, kh1_vita_pend_old_waits;
+/* #482: the frame's end: the blocks held since before the frame began, with nothing in it that used them or uploaded
+ * them whole again, are written; the frame's own stay pending */
+static void pend_flush_old(void) {
+    u32 i, k = 0, j, wait = 0, sel = 0, left = 0, any = 0;
+    for (i = 0; i < pend_n; i++)
+        if (pend_age[pend_list[i]])
+            sel |= pend_own[pend_list[i]];
+    if (!sel) {
+        for (i = 0; i < pend_n; i++)
+            pend_age[pend_list[i]] = 1;
+        return;
+    }
+    pend_site = 0; /* (counted as the frame-start flush's, whose place this takes) */
+    for (j = 0; j < KH1_CMD_TARGETS; j++)
+        if (sel >> j & 1 && tgt[j].used > wait)
+            wait = tgt[j].used;
+    for (i = 0; i < pend_n; i++) {
+        u32 b = pend_list[i], own = pend_own[b];
+        int whole = pend_mask[b] == ~0ull;
+        if (!pend_age[b]) {
+            pend_age[b] = 1;
+            left |= own;
+            pend_list[k++] = (u16)b;
+            continue;
+        }
+        if (kh1_vita_blitsel >= 2)
+            bl_check(b, own);
+        for (j = 0; j < KH1_CMD_TARGETS; j++) {
+            if (!(own >> j & 1) || (whole && ps_test(j, &tgt[j], b, pend_24[b])))
+                continue;
+            if (!any++ && !scene_done(wait)) {
+                kh1_vita_pend_old_waits++;
+                wait_scene(wait, 1);
+            }
+            if (whole)
+                ps_store(j, &tgt[j], b, pend_24[b]);
+            else
+                ps_forget_block(j, &tgt[j], b);
+            pend_write(&tgt[j], b, pend_mask[b], pend_24[b]);
+            kh1_vita_pend_site_w[0]++;
+            kh1_vita_pend_rt[tgt[j].rt < 8 ? tgt[j].rt : 7]++;
+            kh1_vita_pend_full += whole;
+        }
+        pend_own[b] = 0;
+        kh1_vita_pend_old_n++;
+    }
+    pend_n = k;
+    for (j = 0; j < KH1_CMD_TARGETS; j++)
+        if (sel >> j & 1 && !(left >> j & 1))
+            tgt[j].pend = 0;
+    pend_site = 5;
+    bl_key = ~0u;
+}
 static void pend_lazy_check(void) {
     static u32 chk[0x4000], gen[0x4000], g;
     u32 i, c, n = 0;
@@ -3813,8 +3886,11 @@ static void pend_lazy_check(void) {
                 lz_suspect[b] = 1;
                 n++;
             }
-        } else if (!lz_suspect[b])
+        } else if (!lz_suspect[b]) {
             memcpy(lz_old[b], w, 256); /* (what the frame-start flush would write now) */
+            lz_cmp[b] = 1;
+            lz_fresh[b] = 0;
+        }
         chk[b] = h;
         gen[b] = g;
         pend_renew[b] = 0;
@@ -5691,7 +5767,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     st(ST_PUBLISH);
     if (kh1_vita_pendlazy) {
         kh1_vita_pend_held += pend_n;
-        if (kh1_vita_pendlazy == 2)
+        if (kh1_vita_pendlazy >= 2)
             pend_lazy_check();
     } else {
         pend_gpu_allow = 1;
@@ -7088,6 +7164,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
         pend_site = 9;
         pend_flush(&tgt[display]);
     }
+    if (kh1_vita_pendlazy == 1 || kh1_vita_pendlazy == 2) /* #482 */
+        pend_flush_old();
     if (display >= 0)
         bl_look(&tgt[display], "present");
     glFlush();
