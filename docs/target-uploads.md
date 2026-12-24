@@ -127,8 +127,8 @@ a frame (240 a window in the event), so every texture over page 0 was read again
   `sb_h`), so each was bound anew. The repeat test now also tries the rectangle's own newest binding (`sb_hr`, by the
   whole rectangle) while every block of it still waits (a binding whose blocks were stored is bound again as before,
   which texmulti's keys need). Counter: `kh1_gsmem_srcrect_repeats` (the watchdog's and kh1-host's `srcrect=` line).
-- **`ldsrcsmall=1`, `ldsrclarge=1`** (defaults; host `KH1_HOST_LDSRCSMALL`, `KH1_HOST_LDSRCLARGE`): with `ldsrc=1`, 0
-  stores ldgen's small loads, or the large loads, as before #327 (the A/B for each half of ldsrc).
+- **`ldsrclarge=1`** (default; host `KH1_HOST_LDSRCLARGE`): with `ldsrc=1`, 0 stores the large loads as before #327.
+  The small loads' half is `smlsrc=` (docs/gs-worker-ops.md); #327's `ldsrcsmall=` is its old name (#400, below).
 - Tried and dropped, both measured on tt: storing kept-copy uploads that overlap another kept copy's rectangle
   (`gpu.gsreads` 132, `gs.snap.pages` back to 12.4: the stores dirtied the pages), and keeping a page's version when
   only bindings had moved its `page_seq` (with freeclean, 10.3 without it against 10.6 with it: no gain).
@@ -137,6 +137,33 @@ a frame (240 a window in the event), so every texture over page 0 was read again
   page 0's version in the copy stays with 1 and moves with 0). `gsfast_test rect` runs just these two.
 
 The measurements are in the issue's report.
+
+### `freeclean` against `snapver`, and `ldsrcsmall` folded into `smlsrc` (#400, 2026-12-23)
+
+**`freeclean` and `snapver` each remove the same reads.** With `snapver=1` (gs-worker-ops.md, "A page's version moves
+only with its bytes") a take of page 0 that copies none of its blocks keeps the page's version, so `freeclean=0` no longer
+sends the textures over page 0 back to the copy. Vita3K, develop dbbee9c5, totals over the benchmark frames, two runs a
+side (`gpu.gsreads` differs between runs of one side too):
+
+| frames | counter | both 1 | `freeclean=0` | `snapver=0` | both 0 |
+| --- | --- | --- | --- | --- | --- |
+| tt 3600-5700 | `gpu.gsreads` | 14,210 / 14,702 | 14,174 / 14,210 | 14,218 / 14,210 | 151,900 / 267,156 |
+| tt 3600-5700 | `gs.snap.pages` | 958 / 1,058 | 1,182 / 1,205 | 939 / 958 | 1,205 / 1,205 |
+| tt 6000-6900 | `gpu.gsreads` | 459 / 578 | 462 / 586 | 479 / 595 | 18,902 / 19,014 |
+| tt 6000-6900 | `gs.snap.pages` | 60 / 60 | 86 / 78 | 68 / 68 | 86 / 86 |
+| dj 3300-3900 | `gpu.gsreads` | 24 / 24 | 24 / 24 | 24 / 24 | 24 / 24 |
+| dj 3300-3900 | `gs.snap.pages` | 100 / 100 | 100 / 100 | 100 / 100 | 100 / 100 |
+
+Over `snapver=1`, `freeclean=1` saves no reads, only the takes of page 0 (about 0.1 page a frame in the tt event). It stays
+on: it costs one test a take, and it keeps the reads away when `snapver` is off. The pictures of `freeclean` 0 and 1 are
+the same bytes (14 held frames on tt and dj).
+
+**One switch for the small loads.** `ldsrcsmall` was read in one place, `own = smlsrc && ldsrcsmall`, so 0 in either
+was the same thing. On tt and dj the two gave the same counters (tt event: `gpu.gsreads` 57,884 and `gs.snap.pages`
+26,222 with either at 0). The config key `ldsrcsmall=` now sets `smlsrc` itself: `ldsrcsmall=0` still turns the small
+loads' binding off, and the last line of either name wins. The watchdog's `smlsrc=` line shows it; `ldsrcsmall=` is gone
+from the `ldsrclarge=` line. On the host `KH1_HOST_LDSRCSMALL=0` works as before.
+Vita3K, the port relinked before and after the fold: the 14 held frames of tt and dj are the same bytes.
 
 ## Stamps: the cut without reading the block (`upstamp=`, 2026-11-15, `feat/upload-stamps`, VPK 0.7.70-0.7.71)
 
