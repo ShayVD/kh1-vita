@@ -1597,3 +1597,46 @@ At 30 pictures a second every other frame draws nothing. When a comparison (`KH1
 stays on its frame, so that hashes compare with older logs, and ends in `no draws in this frame: an earlier frame's
 picture`. The comparison is with the GS model's own pixels, which it draws only with `KH1_HOST_SHOT`; without that the
 log says that the comparisons mean nothing.
+
+## A sprite matrix 8 bytes off (`vu0rnat` bit 0x200, #490)
+
+192 more bytes of locals in the host's `main()` gave 36 more CLUT loads by frame 2,925 of `di3_scene_vita.txt` on the
+ARM host build, and digests that differed from there on. No memory was read unset and no hash or cache was at fault. The
+read is `func_001b8198`'s load of its sprite matrix, and the build without the 192 bytes was the wrong one.
+
+- **The read.** `func_001b8198` (the VU0 sprite builder) loads the matrix its parameter block names at +16 with four
+  `lqc2`. That instruction ignores the low four bits of its address, and the port keeps the rounding (`LQ` in
+  `host/port/vu0r_native.c`, `vu_lq` in the translation).
+- **The caller.** `func_001a5740`, for `func_001a60e8`, `func_001a62c0` and `func_001a6550` in
+  `kelns.nostrict.c` (the lens flare classes `pppKeLnsArnd`, `Crn` and `Fls`). Each passes a local `Mtx4 m`, a plain
+  `f32[4][4]` with no aligned attribute.
+- **On the PS2** the stack is 16-byte aligned, so `m` is too and the whole matrix is read.
+- **On ARM** the stack is 8-byte aligned, so `m` can sit 8 off 16. The builder then reads two words of the stack in
+  front of the matrix and never its last two. The sprites are projected with a wrong matrix and most are clipped away.
+
+`main()`'s frame went from 236 to 292 bytes of locals. The 56 bytes between are 8 mod 16, which moved every matrix of
+that call path from off 16 to on it. In the scene that is 24 calls at frames 2,906 to 2,916, 24 more channel-2 sends when
+the matrix is whole.
+
+### The change
+
+`vu0r_params.h`'s `kh1_vu0r_align_mtx` copies such a matrix onto 16 bytes, in a copy of the parameter block, before
+the builder runs. It looks at `func_001b8198`'s two matrix pointers only (+16, and +28 when set). `vu0rnat=0x351` is the
+default and `vu0rnat=0x151` the off switch (host `KH1_HOST_VU0RNAT`). With the bit on or off, the `vu0r` log line counts
+them: `b8198 stack matrices off 16 bytes N (copied)` or `(read rounded down)`; no text means none in that window.
+
+Two limits of the test are deliberate:
+
+- **The model builders' matrices are not followed.** No builder reads the block's +48 as a pointer, and its callers
+  leave it unset without flag 0x2000. A first version followed it and crashed at frame 3,466. The aligned stack
+  matrices the model callers pass at +68 need no copy.
+- **"On the stack" is "less than 65,536 bytes above the wrapper's frame".** It says nothing about the size of the
+  thread's stack, and the copy does not rely on it: the builder loads 64 bytes through the same pointer, from up to 15
+  bytes lower, whatever the answer. A stack matrix further up would be read as before. Game data at 8 mod 16 within that
+  distance would be read whole, where the PS2 rounds.
+
+### On the Vita
+
+The Vita build has the same ABI and the same code, so it can happen there. Each call path is off or on 16 for the whole
+life of a build, and any change to a frame above it can flip it. When it is off, those flare sprites are missing or
+misplaced. How often it happens on the Vita has not been measured: read the count in the log.

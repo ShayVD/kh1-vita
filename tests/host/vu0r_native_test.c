@@ -573,10 +573,9 @@ static int same(const Out *a, const Out *b, const char *what, u32 c) {
 /* issue 490: a call whose matrices sit 8 off 16 on the caller's stack (kelns.nostrict.c's Mtx4 m on ARM), as vu0r.c's
  * wrapper hands it on (vu0r_params.h).  Its own frame, below the caller's matrices, as the wrapper's is */
 static __attribute__((noinline)) u32 mtx_call(const State *in, u32 a0, u32 a1, u32 a2, int fix, Out *o) {
-    static const unsigned char offs[] = {16, 28, 0};
-    unsigned char copy[32] __attribute__((aligned(16))), m[KH1_VU0R_MTX_MAX][64] __attribute__((aligned(16)));
+    unsigned char copy[32] __attribute__((aligned(16))), m[2][64] __attribute__((aligned(16)));
     unsigned found = 0;
-    void *p = kh1_vu0r_align_mtx((void *)(kh1_uptr)a1, 32, copy, m, offs, __builtin_frame_address(0), fix, &found);
+    void *p = kh1_vu0r_align_mtx((void *)(kh1_uptr)a1, copy, m, __builtin_frame_address(0), fix, &found);
     if (!fix && p != (void *)(kh1_uptr)a1) return ~0u;
     run(kh1_vu0rn_func_001b8198, 0, in, a0, (u32)(kh1_uptr)p, a2, o);
     return found;

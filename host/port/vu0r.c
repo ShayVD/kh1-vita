@@ -83,12 +83,9 @@ int kh1_vu0r_nclip = 1;
  * KH1_HOST_VU0RNAT; default all three, 0 for the translation).  The same packets, register writes and PlatVu0 (tests/host/vu0r_native_test.c) */
 int kh1_vu0r_nat = 0x351; /* (bit 0x100: issue 263's TEX0 slot, below the builders' list; 0x200: issue 490) */
 /* issue 490 (docs/gs-worker-ops.md "A sprite matrix 8 bytes off"; bit 0x200 of vu0rnat=, host KH1_HOST_VU0RNAT; on by
- * default, vu0rnat=0x151 the off switch): a caller's stack matrix off 16 bytes is copied onto 16 before the builder
- * reads it with LQ (vu0r_params.h).  Counted with the bit on or off: func_001b8198's, the six model builders' */
-u32 kh1_vu0r_mtx_off[2];
-/* the descriptors' matrix pointers: func_001b8198's +16 / +28; the models' +32 .. +48 and +68 */
-static const u8 b8198_mtx[] = {16, 28, 0}, model_mtx[] = {32, 36, 40, 44, 48, 68, 0};
-#define B8198_PARAM_BYTES 32 /* (all it reads: to +28) */
+ * default, vu0rnat=0x151 the off switch): a stack matrix off 16 bytes that a caller of func_001b8198 hands over is
+ * copied onto 16 before the builder reads it with LQ (vu0r_params.h).  Counted with the bit on or off */
+u32 kh1_vu0r_mtx_off;
 /* #322 (2026-11-24): bit 0x01, func_001ab0e0 (the PPP models through the ordering table, b3870's sibling) as native
  * C too; on by default, vu0rnat=0x150 the off switch (the translation, as before) */
 /* config vu0rnatab=1 (opt-in): each log window (each kh1_vu0r_line) flips vu0rnat between 0 and the configured mask,
@@ -252,7 +249,7 @@ static void vu0r_tex0_slot(void) {
         u8 *p0_ = D_00616224, *r_;                                                                                    \
         Kh1ProfileScope timer_;                                                                                       \
         u8 aligned_params_[KH1_VU0R_PARAM_BYTES] ALIGNED(16);                                                           \
-        u8 mtx_[KH1_VU0R_MTX_MAX][64] ALIGNED(16);                                                                      \
+        u8 mtx_[2][64] ALIGNED(16);                                                                                     \
         u32 us_ = 0;                                                                                                  \
         kh1_vu0r_calls[i]++;                                                                                          \
         if (!(kh1_vu0r_on >> (i) & 1))                                                                                \
@@ -263,9 +260,9 @@ static void vu0r_tex0_slot(void) {
         if ((i) < 6)                                                                                                  \
             vu0r_tex0_slot();                                                                                         \
         if((i)<6) p=kh1_vu0r_align_params(p,aligned_params_);                                                           \
-        p = kh1_vu0r_align_mtx(p, (i) < 6 ? KH1_VU0R_PARAM_BYTES : B8198_PARAM_BYTES, aligned_params_, mtx_,            \
-                               (i) < 6 ? model_mtx : b8198_mtx, __builtin_frame_address(0),                             \
-                               kh1_vu0r_nat >> 9 & 1, &kh1_vu0r_mtx_off[(i) < 6]);                                      \
+        if ((i) == 6)                                                                                                 \
+            p = kh1_vu0r_align_mtx(p, aligned_params_, mtx_, __builtin_frame_address(0), kh1_vu0r_nat >> 9 & 1,       \
+                                   &kh1_vu0r_mtx_off);                                                                \
         r_ = (u8 *)(kh1_uptr)(call);                                                                                  \
         if (kh1_vu0r_time && kh1_vu1_clock)                                                                           \
             kh1_vu0r_us[i] += kh1_vu1_clock() - us_;                                                                  \
@@ -531,12 +528,11 @@ int kh1_vu0r_line(char *buf, int n) {
             ap0 = kh1_vu0rn_ab0e0_prims;
         }
         { /* issue 490 */
-            static u32 o0, o1;
-            if (k < n && (kh1_vu0r_mtx_off[0] != o0 || kh1_vu0r_mtx_off[1] != o1))
-                k += snprintf(buf + k, n - k, ", stack matrices off 16 bytes %u b8198 %u models (%s)",
-                              kh1_vu0r_mtx_off[0] - o0, kh1_vu0r_mtx_off[1] - o1,
+            static u32 o0;
+            if (k < n && kh1_vu0r_mtx_off != o0)
+                k += snprintf(buf + k, n - k, ", b8198 stack matrices off 16 bytes %u (%s)", kh1_vu0r_mtx_off - o0,
                               kh1_vu0r_nat & 0x200 ? "copied" : "read rounded down");
-            o0 = kh1_vu0r_mtx_off[0], o1 = kh1_vu0r_mtx_off[1];
+            o0 = kh1_vu0r_mtx_off;
         }
         { /* 2026-11-17 (docs/native-b3870.md G3b) */
             extern int kh1_b3870_gpu;
