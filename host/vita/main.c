@@ -160,6 +160,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <malloc.h>
+#include <psp2/kernel/sysmem.h>
 #include "common.h"
 #include "platform/natmap.h"
 #include "platform/rafar.h"
@@ -238,6 +239,130 @@ void kh1_null_image(int seg, unsigned long lo, u32 size); /* host/null/plat_null
 #define MAIN_OWN (4 * 1024 * 1024)
 VPK_PROCESS_PARAMS(160 * 1024 * 1024, 16 * 1024 * 1024); /* newlib's heap, the main thread's stack */
 static u32 costack_bytes;
+
+/* #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): malloc and its family, in front of newlib's own (libc.a's
+ * malloc.o, calloc.o, realloc.o and malign.o are not linked then: each only calls the _r function called here).  An
+ * allocation that finds no room is counted under the code address that asked (always on: a test of the answer).
+ * heapown=1 (config.txt, a diagnostic, off by default) also keeps every block's size and the address that asked, in
+ * memory of its own (not newlib's), so the watchdog can say who holds the heap: keys_gs.c's `heap` lines */
+extern void *_malloc_r(struct _reent *, size_t), *_calloc_r(struct _reent *, size_t, size_t);
+extern void *_realloc_r(struct _reent *, void *, size_t), *_memalign_r(struct _reent *, size_t, size_t);
+extern void _free_r(struct _reent *, void *);
+#define KH1_HEAP_OWNERS 256 /* (keys_gs.c reads both tables) */
+#define KH1_HEAP_FAILS 24
+#define HEAP_SLOTS 65536u /* the blocks heapown= can keep (12 bytes each) */
+typedef struct { u32 p, n, own; } HeapBlk;
+int kh1_vita_heapown;
+u32 kh1_vita_heap_own[KH1_HEAP_OWNERS][3]; /* address, bytes, blocks; [0]: the blocks past the owners' table */
+u32 kh1_vita_heap_fail[KH1_HEAP_FAILS][4]; /* address, count, the last size asked, the largest */
+volatile u32 kh1_vita_heap_fails, kh1_vita_heap_lost;
+static HeapBlk *hp_t;
+static u32 hp_n;
+static volatile int hp_busy;
+static void hp_lock(void) {
+    u32 spin = 0;
+    while (__sync_lock_test_and_set(&hp_busy, 1))
+        if (++spin > 200) sceKernelDelayThread(50); /* (the holder may be a lower thread of this core) */
+}
+static void hp_unlock(void) { __sync_lock_release(&hp_busy); }
+static u32 hp_at(u32 p) { return (p >> 3) * 2654435761u >> 16; }
+static void hp_add(void *b, u32 n, u32 ra) {
+    u32 p = (u32)b, i, o;
+    hp_lock();
+    if (hp_n >= HEAP_SLOTS - HEAP_SLOTS / 8) kh1_vita_heap_lost++;
+    else {
+        for (o = ra ? 1 : KH1_HEAP_OWNERS; o < KH1_HEAP_OWNERS && kh1_vita_heap_own[o][0] && kh1_vita_heap_own[o][0] != ra; o++) ;
+        if (o == KH1_HEAP_OWNERS) o = 0;
+        else kh1_vita_heap_own[o][0] = ra;
+        kh1_vita_heap_own[o][1] += n;
+        kh1_vita_heap_own[o][2]++;
+        for (i = hp_at(p); hp_t[i].p; i = (i + 1) & (HEAP_SLOTS - 1)) ;
+        hp_t[i].p = p;
+        hp_t[i].n = n;
+        hp_t[i].own = o;
+        hp_n++;
+    }
+    hp_unlock();
+}
+/* the block taken out of the table (1, its entry in *was), 0 when it was made before heapown= was read */
+static int hp_del(void *b, HeapBlk *was) {
+    u32 p = (u32)b, i, j, h;
+    hp_lock();
+    for (i = hp_at(p); hp_t[i].p && hp_t[i].p != p; i = (i + 1) & (HEAP_SLOTS - 1)) ;
+    if (!hp_t[i].p) {
+        hp_unlock();
+        return 0;
+    }
+    *was = hp_t[i];
+    kh1_vita_heap_own[was->own][1] -= was->n;
+    kh1_vita_heap_own[was->own][2]--;
+    for (j = i;;) { /* (linear probing: the entries behind the hole move up) */
+        j = (j + 1) & (HEAP_SLOTS - 1);
+        if (!hp_t[j].p) break;
+        h = hp_at(hp_t[j].p);
+        if (((j - h) & (HEAP_SLOTS - 1)) >= ((j - i) & (HEAP_SLOTS - 1))) hp_t[i] = hp_t[j], i = j;
+    }
+    hp_t[i].p = 0;
+    hp_n--;
+    hp_unlock();
+    return 1;
+}
+void kh1_vita_heapown_start(void) {
+    void *b = 0;
+    SceUID id;
+    if (hp_t) return;
+    id = sceKernelAllocMemBlock("kh1_heapown", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, (HEAP_SLOTS * sizeof *hp_t + 4095) & ~4095u, 0);
+    if (id < 0 || sceKernelGetMemBlockBase(id, &b) < 0 || !b) return;
+    hp_t = (HeapBlk *)b; /* (a new block's bytes are 0) */
+    __sync_synchronize();
+    kh1_vita_heapown = 1;
+}
+static void hp_fail(u32 n, u32 ra) {
+    u32 i, z;
+    __sync_fetch_and_add(&kh1_vita_heap_fails, 1);
+    for (i = 0; i < KH1_HEAP_FAILS - 1; i++) {
+        z = __sync_val_compare_and_swap(&kh1_vita_heap_fail[i][0], 0, ra);
+        if (!z || z == ra) break;
+    } /* (the last entry: every address past the table) */
+    __sync_fetch_and_add(&kh1_vita_heap_fail[i][1], 1);
+    kh1_vita_heap_fail[i][2] = n;
+    if (n > kh1_vita_heap_fail[i][3]) kh1_vita_heap_fail[i][3] = n;
+}
+#define HP_RA ((u32)__builtin_return_address(0) & ~1u)
+#define HP_DONE(p, n)                                                                                                    \
+    do {                                                                                                                 \
+        if (!(p)) {                                                                                                      \
+            if (n) hp_fail((u32)(n), HP_RA);                                                                             \
+        } else if (kh1_vita_heapown) hp_add(p, (u32)(n), HP_RA);                                                         \
+    } while (0)
+void *malloc(size_t n) {
+    void *p = _malloc_r(_REENT, n);
+    HP_DONE(p, n);
+    return p;
+}
+void *calloc(size_t k, size_t n) {
+    void *p = _calloc_r(_REENT, k, n);
+    HP_DONE(p, k * n);
+    return p;
+}
+void *memalign(size_t al, size_t n) {
+    void *p = _memalign_r(_REENT, al, n);
+    HP_DONE(p, n);
+    return p;
+}
+void free(void *b) {
+    HeapBlk w;
+    if (b && kh1_vita_heapown) hp_del(b, &w);
+    _free_r(_REENT, b);
+}
+void *realloc(void *b, size_t n) {
+    HeapBlk w;
+    int had = b && kh1_vita_heapown && hp_del(b, &w); /* (out before another thread can be given its address) */
+    void *p = _realloc_r(_REENT, b, n);
+    if (!p && n && had) hp_add(b, w.n, kh1_vita_heap_own[w.own][0]); /* (failed: the old block stays) */
+    HP_DONE(p, n);
+    return p;
+}
 
 const char kh1_vita_dir[] = "ux0:data/kh1";
 

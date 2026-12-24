@@ -69,6 +69,9 @@
  *                             once JC_KEEP frames old (default 4, 1-8); 0 off, only the head leaves the lookup (as before)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
  *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
+ *       heapown=1             #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): a diagnostic, off by default: who
+ *                             holds newlib's heap, by the code address that asked (main.c's malloc; the `heap owners`
+ *                             lines every 2 s).  A `heapown` before the other keys sees the most blocks
  *       texoom=0              2026-11-20 (docs/native-map-renderer.md "The new area's collapse"): a texture the cache
  *                             cannot allocate (the heap full) is refused (a loose texture converted on every use), as
  *                             before; 1, the default: the oldest entries not drawn this frame are dropped and it is kept
@@ -495,6 +498,7 @@
  *
  * Not part of the PS2 build. */
 #include "keys.h"
+#include <psp2/kernel/sysmem.h>
 
 int kh1_keys_gs(char *line, char *v) {
     if (strcmp(line, "qwake") == 0) kh1_gsq_qwake = atoi(v); /* 2026-11-14 (gsqueue.c) */
@@ -554,6 +558,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "natwhole") == 0) { extern int kh1_pipes_nat_whole; kh1_pipes_nat_whole = atoi(v); }
     else if (strcmp(line, "clutskip") == 0) { extern int kh1_pipes_clutskip; kh1_pipes_clutskip = atoi(v); }
     else if (strcmp(line, "texskip") == 0) { extern int kh1_pipes_texskip; kh1_pipes_texskip = atoi(v); }
+    else if (strcmp(line, "heapown") == 0) { extern void kh1_vita_heapown_start(void); if (atoi(v)) kh1_vita_heapown_start(); } /* #499 */
     else if (strcmp(line, "texoom") == 0) kh1_texcache_oom = atoi(v); /* 2026-11-20 (texcache.c take) */
     else if (strcmp(line, "texrefuse") == 0) { extern int kh1_pipes_texrefuse; kh1_pipes_texrefuse = atoi(v); } /* #179 */
     else if (strcmp(line, "texver") == 0) { extern int kh1_pipes_texver; kh1_pipes_texver = atoi(v); }
@@ -1585,6 +1590,54 @@ void kh1_keys_gs_log_window(int part) {
                      kh1_texcache_budget >> 18, tc->texels >> 10, kh1_texcache_budget >> 10,
                      tc->evict_budget - eb0, tc->evict_slots - es0, tc->decodes - dc0, tc->redecodes - rd0,
                      tc->changed - ch0, (u32)mi.uordblks >> 10, (u32)mi.arena >> 10);
+                { /* #499 (main.c's malloc): the heap's free room, its failures by the address that asked, its owners */
+                    extern int _newlib_heap_size_user; /* (VPK_PROCESS_PARAMS) */
+                    extern volatile u32 kh1_vita_heap_fails, kh1_vita_heap_lost;
+                    extern u32 kh1_vita_heap_own[256][3], kh1_vita_heap_fail[24][4];
+                    extern int kh1_vita_heapown;
+                    static u32 least = ~0u, hf0;
+                    u32 room = (_newlib_heap_size_user - (u32)mi.uordblks) >> 10, i, j, n;
+                    char line[1000];
+                    int len;
+                    SceKernelFreeMemorySizeInfo fm;
+                    memset(&fm, 0, sizeof fm);
+                    fm.size = sizeof fm;
+                    sceKernelGetFreeMemorySize(&fm);
+                    if (room < least) least = room;
+                    len = snprintf(line, sizeof line, "kh1-vita: heap: %u KiB free of %u (%u never asked for), the least "
+                                   "so far %u; the app's memory no block has taken: %u KiB (CDRAM %u, physically "
+                                   "contiguous %u); %u allocations failed (%u in all)", room, _newlib_heap_size_user >> 10,
+                                   (_newlib_heap_size_user - (u32)mi.arena) >> 10, least, (u32)fm.size_user >> 10,
+                                   (u32)fm.size_cdram >> 10, (u32)fm.size_phycont >> 10, kh1_vita_heap_fails - hf0,
+                                   kh1_vita_heap_fails);
+                    hf0 = kh1_vita_heap_fails;
+                    for (i = 0; i < 24 && kh1_vita_heap_fail[i][0] && len < (int)sizeof line - 80; i++)
+                        len += snprintf(line + len, sizeof line - len, "%s %08x %u (last %u bytes, most %u)", i ? "," : ":",
+                                        kh1_vita_heap_fail[i][0], kh1_vita_heap_fail[i][1], kh1_vita_heap_fail[i][2],
+                                        kh1_vita_heap_fail[i][3]);
+                    vlog("%s\n", line);
+                    if (kh1_vita_heapown) {
+                        static u8 done[256];
+                        u32 all = 0;
+                        for (i = 0; i < 256; i++) done[i] = 0, all += kh1_vita_heap_own[i][1];
+                        len = snprintf(line, sizeof line, "kh1-vita: heap owners (KiB, blocks): %u KiB known, %u before "
+                                       "heapown= was read, %u blocks not kept;", all >> 10,
+                                       ((u32)mi.uordblks - all) >> 10, kh1_vita_heap_lost);
+                        for (n = 0; n < 64; n++) {
+                            for (i = 0, j = 256; i < 256; i++)
+                                if (!done[i] && (j == 256 || kh1_vita_heap_own[i][1] > kh1_vita_heap_own[j][1])) j = i;
+                            if (j == 256 || kh1_vita_heap_own[j][1] < 32768) break;
+                            done[j] = 1;
+                            if (len > (int)sizeof line - 60) {
+                                vlog("%s\n", line);
+                                len = snprintf(line, sizeof line, "kh1-vita: heap owners, more:");
+                            }
+                            len += snprintf(line + len, sizeof line - len, " %08x %u %u,", kh1_vita_heap_own[j][0],
+                                            kh1_vita_heap_own[j][1] >> 10, kh1_vita_heap_own[j][2]);
+                        }
+                        vlog("%s\n", line);
+                    }
+                }
                 { /* 2026-11-20 (texoom, texcache.c take) */
                     static u32 em0, af0;
                     vlog("kh1-vita: texoom=%d: %u entries dropped because an allocation failed, %u allocations "
