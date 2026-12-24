@@ -1331,6 +1331,13 @@ static struct {
 } ta_pend[TA_PEND];
 static u32 ta_pend_head, ta_pend_n;
 static u32 ta_safe; /* (the frame before last's last scene, waited for at this frame's start: done) */
+/* #460 (texmove=N, default 0 = off; needs texarena): the textures of a sparse chunk moved to the others, up to N KiB a
+ * frame (ta_move, below) */
+u32 kh1_vita_texmove = 0;
+u32 kh1_vita_tm_n, kh1_vita_tm_kib, kh1_vita_tm_frames, kh1_vita_tm_max_kib, kh1_vita_tm_chunks, kh1_vita_tm_stopped,
+    kh1_vita_tm_us, kh1_vita_tm_max_us;
+#define TA_SLACK (512u << 10) /* what stays free in the other chunks when one is emptied or given back */
+static TaChunk *ta_victim;    /* the chunk being emptied: nothing new is placed in it */
 static TaChunk *ta_chunk_of(const void *p) {
     u32 i;
     for (i = 0; i < TA_CHUNKS; i++)
@@ -1398,11 +1405,15 @@ static void ta_release(const u8 *p) {
     ta_set(c, k, i);
     if (c->used)
         return;
+    if (c == ta_victim) {
+        ta_victim = 0;
+        kh1_vita_tm_chunks++;
+    }
     for (i = 0; i < TA_CHUNKS; i++) /* (an empty chunk: back to vitaGL when another is empty too) */
         if (ta_c[i].mem && !ta_c[i].used && &ta_c[i] != c)
             n++;
-    if (!n)
-        return;
+    if (!n && !(kh1_vita_texmove && ((kh1_vita_ta_nchunks - 1) << TA_HI) - kh1_vita_ta_used >= TA_SLACK))
+        return; /* (#460: with texmove none is kept while the others have room) */
     e = c;
     vglFree(e->mem); /* (its blocks' scenes are done: nothing samples it) */
     e->mem = 0;
@@ -1416,7 +1427,8 @@ static void ta_reclaim(void) {
         ta_pend_n--;
     }
 }
-static void *ta_alloc(u32 bytes) {
+/* grow 0 (#460): only from the chunks there are, else 0 */
+static void *ta_take(u32 bytes, int grow) {
     u32 k = TA_LO, j, n;
     int i = -1;
     TaChunk *c = 0;
@@ -1425,10 +1437,18 @@ static void *ta_alloc(u32 bytes) {
     ta_reclaim();
     while ((1u << k) < bytes)
         k++;
+again:
     for (j = k; j <= TA_HI && !c; j++) /* (the smallest free block that holds it, in the fullest chunk that has one) */
         for (n = 0; n < TA_CHUNKS; n++)
-            if (ta_c[n].mem && ta_c[n].nfree[j - TA_LO] && (!c || ta_c[n].used > c->used))
+            if (ta_c[n].mem && &ta_c[n] != ta_victim && ta_c[n].nfree[j - TA_LO] && (!c || ta_c[n].used > c->used))
                 c = &ta_c[n];
+    if (!c && !grow)
+        return 0;
+    if (!c && ta_victim) { /* (#460: the room is wanted: the chunk being emptied is used again) */
+        ta_victim = 0;
+        kh1_vita_tm_stopped++;
+        goto again;
+    }
     if (c) {
         j--;
         i = ta_find(c, j);
@@ -1455,6 +1475,7 @@ static void *ta_alloc(u32 bytes) {
     kh1_vita_ta_kib += (bytes + 1023) >> 10;
     return c->mem + ((u32)i << k);
 }
+static void *ta_alloc(u32 bytes) { return ta_take(bytes, 1); }
 static void ta_free(const void *p) {
     if (ta_pend_n == TA_PEND) {
         ta_reclaim();
@@ -1538,6 +1559,16 @@ static void cp_free(const void *p) {
             b = age < 16 ? 0 : age < 150 ? 1 : age < 1000 ? 2 : age < 10000 ? 3 : 4;
             cp_life[cp_live[i].kind][b]++;
             cp_live[i].p = 0;
+            return;
+        }
+}
+static void cp_moved(const void *p, const void *q) { /* (#460: a texture moved: neither made nor freed) */
+    u32 i;
+    if (!kh1_vita_cdramprof)
+        return;
+    for (i = 0; i < CP_LIVE; i++)
+        if (cp_live[i].p == p) {
+            cp_live[i].p = q;
             return;
         }
 }
@@ -1713,6 +1744,142 @@ static void ta_room(void) {
     while (tile_n && !tile[tile_n - 1].id)
         tile_n--;
 }
+/* #460 (texmove=N KiB a frame, default 0 = off): when the chunks' free space would hold a whole chunk and TA_SLACK
+ * more, the emptiest chunk whose textures all fit in the free blocks of the others is emptied: each texture's bytes
+ * copied to a block there, the GL texture (the same name, size, format and ver) set up on it, the chunk given back to
+ * vitaGL when its last block is free.  Not only at a room change: on Vita3K's tt route the chunks are 91 % full at the
+ * change and come in pieces in the 300 frames after it, as the tile copies age.
+ * What the GPU still reads is neither moved nor freed under it.  The old block is only read here, and goes through
+ * ta_free as a deleted texture's does: it is used again, and its chunk given back, only when the last scene begun is
+ * done, which covers every draw that could name it.  The new block comes from ta_take, whose free blocks have had the
+ * same wait, so no scene reads it while it is written.  Run at a frame's start on the GPU thread, before any draw of
+ * the frame: vitaGL reads the texture's descriptor at each draw, so the draws after the move name the new block.
+ * The bound: at most N KiB a frame, but at least one texture (TA_SMALL, 256 KiB, at most) */
+static struct {
+    GLuint id;
+    void **mem;
+    u32 bytes, fmt, w, h;
+    int swz;
+} tm_e[KH1_TEXCACHE_SLOTS + 32 + TILE_N];
+static u32 tm_list(const TaChunk *c) { /* the chunk's textures, the largest first */
+    u32 i, j, n = 0;
+    for (i = 0; i < KH1_TEXCACHE_SLOTS + 32; i++) {
+        Texture *m = i < KH1_TEXCACHE_SLOTS ? &tex[i] : &loose[i - KH1_TEXCACHE_SLOTS];
+        if (!m->id || !m->mem || ta_chunk_of(m->mem) != c)
+            continue;
+        tm_e[n].id = m->id;
+        tm_e[n].mem = (void **)&m->mem;
+        tm_e[n].bytes = kh1_texfmt_stride(m->psm, m->w) * m->h;
+        tm_e[n].fmt = format(m->psm);
+        tm_e[n].w = m->w;
+        tm_e[n].h = m->h;
+        tm_e[n++].swz = m->swz;
+    }
+    for (i = 0; i < tile_n; i++) {
+        const Texture *m = tile[i].src;
+        if (!tile[i].id || !tile[i].mem || ta_chunk_of(tile[i].mem) != c)
+            continue;
+        if (!m || tile[i].ver != m->ver) { /* (its source was stored again: nothing binds it, and its size is unknown) */
+            tile_free(i);
+            continue;
+        }
+        tm_e[n].id = tile[i].id;
+        tm_e[n].mem = &tile[i].mem;
+        tm_e[n].bytes = tile[i].bytes;
+        tm_e[n].fmt = format(m->psm);
+        tm_e[n].w = m->w;
+        tm_e[n].h = m->h;
+        tm_e[n++].swz = 0;
+    }
+    for (i = 1; i < n; i++)
+        for (j = i; j && tm_e[j].bytes > tm_e[j - 1].bytes; j--) {
+            __typeof__(tm_e[0]) t = tm_e[j];
+            tm_e[j] = tm_e[j - 1];
+            tm_e[j - 1] = t;
+        }
+    return n;
+}
+/* do the n textures listed fit in the free blocks of the chunks in use other than c? */
+static int tm_fits(const TaChunk *c, u32 n) {
+    u32 f[TA_HI + 1 - TA_LO] = {0}, i, k, j;
+    for (i = 0; i < TA_CHUNKS; i++)
+        if (ta_c[i].mem && ta_c[i].used && &ta_c[i] != c)
+            for (k = 0; k <= TA_HI - TA_LO; k++)
+                f[k] += ta_c[i].nfree[k];
+    for (i = 0; i < n; i++) {
+        for (k = 0; (1u << (k + TA_LO)) < tm_e[i].bytes; k++)
+            ;
+        for (j = k; j <= TA_HI - TA_LO && !f[j]; j++)
+            ;
+        if (j > TA_HI - TA_LO)
+            return 0;
+        for (f[j]--; j > k; j--) /* (the split: one block of each order below left) */
+            f[j - 1]++;
+    }
+    return 1;
+}
+static void ta_move(void) {
+    static u32 next;
+    u32 i, n, did = 0, us;
+    SceUInt64 t0;
+    if (!kh1_vita_texmove || !kh1_vita_texarena)
+        return;
+    if (!ta_victim) {
+        u32 tried = 0, a;
+        if ((int)(gxm_frame_no - next) < 0 || kh1_vita_ta_nchunks < 2 ||
+            (kh1_vita_ta_nchunks << TA_HI) - kh1_vita_ta_used < (1u << TA_HI) + TA_SLACK)
+            return;
+        next = gxm_frame_no + 16;
+        for (a = 0; a < 3 && !ta_victim; a++) { /* (the three emptiest) */
+            TaChunk *c = 0;
+            for (i = 0; i < TA_CHUNKS; i++)
+                if (ta_c[i].mem && ta_c[i].used && !(tried >> i & 1) && (!c || ta_c[i].used < c->used))
+                    c = &ta_c[i];
+            if (!c)
+                break;
+            tried |= 1u << (c - ta_c);
+            if (tm_fits(c, tm_list(c)))
+                ta_victim = c;
+        }
+        if (!ta_victim)
+            return;
+    }
+    t0 = sceKernelGetProcessTimeWide();
+    n = tm_list(ta_victim);
+    for (i = 0; i < n; i++) {
+        void *old = *tm_e[i].mem, *p;
+        if (did && did + tm_e[i].bytes > kh1_vita_texmove << 10)
+            break;
+        p = ta_take(tm_e[i].bytes, 0);
+        if (!p) { /* (the room went to other textures since: tried again later) */
+            ta_victim = 0;
+            kh1_vita_tm_stopped++;
+            next = gxm_frame_no + 150;
+            break;
+        }
+        memcpy(p, old, tm_e[i].bytes);
+        glBindTexture(GL_TEXTURE_2D, tm_e[i].id);
+        vglOverloadTexDataPointer(GL_TEXTURE_2D, NULL); /* (the arena's memory: vitaGL must not free it) */
+        vglSetupTexture(GL_TEXTURE_2D, p, tm_e[i].fmt, tm_e[i].swz ? SCE_GXM_TEXTURE_SWIZZLED : SCE_GXM_TEXTURE_LINEAR,
+                        tm_e[i].w, tm_e[i].h, 1);
+        texp_forget(tm_e[i].id);
+        *tm_e[i].mem = p;
+        cp_moved(old, p);
+        ta_free(old);
+        did += tm_e[i].bytes;
+        kh1_vita_tm_n++;
+    }
+    if (!did)
+        return;
+    us = (u32)(sceKernelGetProcessTimeWide() - t0);
+    kh1_vita_tm_us += us;
+    if (us > kh1_vita_tm_max_us)
+        kh1_vita_tm_max_us = us;
+    kh1_vita_tm_frames++;
+    kh1_vita_tm_kib += did >> 10;
+    if (did >> 10 > kh1_vita_tm_max_kib)
+        kh1_vita_tm_max_kib = did >> 10;
+}
 /* 2026-11-22 (docs/vita-gpu-memory-stalls.md, config gpushed=, default 1): when a GPU allocation of the port fails (a
  * texture, a tile copy, a target), every tile copy no draw of this frame bound is given back at once, as tile_age gives
  * back old ones (vitaGL frees each when the frames that drew it are done): up to regmap's 8 MiB, so the next try, a few
@@ -1791,6 +1958,11 @@ void kh1_vita_gxm_meminfo(void) {
                      kh1_vita_ta_used >> 10, kh1_vita_ta_nchunks, kh1_vita_ta_peak, kh1_vita_ta_chunks_made,
                      kh1_vita_ta_chunks_freed, ta_pend_n, kh1_vita_ta_made, kh1_vita_ta_kib, kh1_vita_ta_over,
                      kh1_vita_ta_over_kib, wo, kh1_vita_ta_waits, kh1_vita_ta_room_tiles, kh1_vita_ta_room_kib);
+    if (kh1_vita_texarena && kh1_vita_texmove) /* #460 */
+        kh1_vita_log("kh1-vita: texmove=%u: %u textures moved (%u KiB) in %u frames (the most %u KiB and %u us in one; "
+                     "%u us in all), %u chunks emptied, %u stopped for want of room\n", kh1_vita_texmove, kh1_vita_tm_n,
+                     kh1_vita_tm_kib, kh1_vita_tm_frames, kh1_vita_tm_max_kib, kh1_vita_tm_max_us, kh1_vita_tm_us,
+                     kh1_vita_tm_chunks, kh1_vita_tm_stopped);
     b[0] = 0;
     for (i = 0; i < TM_N; i++)
         if (kh1_vita_texmiss[i])
@@ -5783,6 +5955,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     if (ta_pend_n) /* #435 (texarena) */
         ta_reclaim();
     ta_room();   /* #435 (texarena) */
+    ta_move();   /* #460 (texmove) */
     heap_room(); /* #302 (heapinfo) */
     fdump_live = 0;
     if (fdump_on()) {
