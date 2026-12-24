@@ -25,22 +25,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/vu0r_native_test.c"
       ],
       "agent": "af6fea7c12aa077aa"
-    },
-    {
-      "issue": 427,
-      "branch": "perf/427-gs-memory-cut-the-send-side-block-map-s",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-427",
-      "started_at": "2026-12-24T08:41:04Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "tests/host/gsimage_test.c",
-        "docs/emulation-map.md",
-        "host/vita/keys/keys_gs.c"
-      ],
-      "agent": "a8cf93f0413890177",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -895,12 +879,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/121",
     "base": "40051e22",
     "issues": [
-      491
+      491,
+      427
     ],
     "merges": [
-      "14cf5a83"
+      "14cf5a83",
+      "de88746f"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1506,3 +1492,4 @@ continue.
 - 2026-12-24T11:43Z vita 7: #491 attempt 1 reported (rbgjoin=1: ? scenes -60 per 60 pictures on tt and the storm, -52 on dj; the proposal's 16 x 33 target lost a row, now 32 x 17), reviewed, gating; #498 filed; rbgpu=2 owed on the console
 - 2026-12-24T11:47Z vita 7: #491 attempt 1 gate PASS, in batch 121; #490 and #427 working
 - 2026-12-24T12:20Z vita 7: #427 attempt 1 reported (smapskip=1: blocks written -65 % tt, -84 % dj, 0 wrong skips; #423's check was at fault, not its skip), reviewed, gating; #499 filed p1: newlib's heap at its limit
+- 2026-12-24T12:24Z vita 7: #427 gate PASS; batch 121 (491 427) sent to test; #490 goes to batch 122; #499 (p1) next once 121 lands
