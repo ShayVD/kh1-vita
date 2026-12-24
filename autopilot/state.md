@@ -871,29 +871,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 122,
-    "lane": 7,
-    "branch": "batch/122",
-    "base": "32243da1",
-    "issues": [
-      491,
-      500,
-      483,
-      501,
-      495,
-      499
-    ],
-    "merges": [
-      "c6fef5aa",
-      "aeebba57",
-      "bc5e41b1",
-      "85c5ad59",
-      "e9dcfcc4",
-      "1ee6e61a"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -962,10 +940,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-121",
-        "commit": "42f54628"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-122",
+        "commit": "536efbb3"
       },
-      "last_good": "42f54628"
+      "last_good": "536efbb3"
     }
   },
   "lanes": [
@@ -1512,3 +1490,4 @@ continue.
 - 2026-12-24T18:14Z vita 7: batch 122 (491 500 483 501 495) sent to test; #499 waits in the Docker queue and goes to batch 123, with keys-ldown.patch
 - 2026-12-24T19:30Z vita 7: #499 attempt 1 reported (heapres=6: least free heap 5.4-5.9 MiB, was 0.01-0.6; no failed frame copy; pictures 7/7 equal), reviewed, heapres-test.patch committed on the branch, gating. Batch 122: build rc=0, link check rc=2 because Rosetta crashed on the container's own tr (core dump), before anything compiled; the check is being rerun
 - 2026-12-24T19:37Z vita 7: the link check's rerun passed (ddca2fa4). #499 gated and put in batch 122 with keys-ldown.patch (f7bf7cc7), the batch run started again; #505 filed (natvb's index copy, about 20 MiB)
+- 2026-12-24T20:40Z vita 7: batch 122 (f1bd688c) landed as 536efbb3 (491 500 483 501 495 499): link check rc=0, 10 routes rc=0, no failed frame copy, least heap room 5545 KiB. FAIL lines judged noise by repeats (runs/batch-122-noise): dj gsreads 140, then 24 24 (old build 24 24; rbgjoin=0 52); tt walk 626, then 470; gummi 698 in its known range
