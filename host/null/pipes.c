@@ -1322,7 +1322,7 @@ static void pk_track(u32 lo, u32 hi) { /* (a load just made: TEX0 as kh1_gsmem_t
     if (cpsm) pk_row[csa] = l;
     else pk_row[csa & 15] = pk_row[(csa & 15) + 16] = l;
 }
-/* the load whose entries a lookup of TEX0 (lo, hi) reads, into pk_kl / ps_k*; the lookup's table index, -1 no key */
+/* the load whose entries a lookup of TEX0 (lo, hi) reads, into pk_kl / pk_k*; the lookup's table index, -1 no key */
 static int pk_key(u32 lo, u32 hi) {
     const KH1GsState *s = kh1_gs_state();
     u32 g[6], cpsm = hi >> 19 & 15, csa = hi >> 24 & 31, b8 = (lo >> 20 & 7) == 3, m, h;
