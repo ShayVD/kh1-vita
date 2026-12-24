@@ -997,6 +997,9 @@ the cause: in the traced frame each speck's edge joins two of the map's own vert
 | `natmapc5=2` | both | 5 |
 | `natmap=0` alone | both (P2 / P3 natively, cut batches by the program) | the same 5: the picture is `natmapc5=2`'s, pixel for pixel |
 
+The frames po7 3210 (6 specks with 2) and di3scene 4210 (6) go the same way: none of them in the program-only picture or
+with 1.
+
 The host's software picture (`KH1_HOST_SHOT`) cannot answer this: its GS model does not draw the 3D.
 
 **One speck traced** (window pixel 374, 277; pixel 264, 195 of the 678 x 384 target, centre 264.5, 195.5), from a dump
@@ -1014,14 +1017,18 @@ two more edges (one of them within the GPU's own 1/256 pixel rounding on the roo
 **The default has none of these.** With `natmapc5=1` no cut batch was walked in the po7, tt and di3scene runs of #411
 (`natmapc4=1: ... cut batches walked in them 0`), and the dumps of po7 3300 / 3318 / 3330 and tt 6460 hold no GS-path
 triangle. The six places #411 counted against 1 there are not holes: po7's three are single steps of an outline, and
-tt 6460's three are one dark line where two surfaces meet in depth.
+tt 6460's three are one faint dark line, about 15 target pixels long at the right edge, where a wall's foot passes just behind a ledge
+(at most 20 of 255 levels). That line is a fault of the default's: the program-only picture and `natmapc5=2` do not have
+it. The ledge's triangle crosses the screen's edge (one corner is at x = 25,973 on the 678-pixel target), and its exact
+depth is only 0.000002 to 0.000014 nearer than the wall's there, so lost depth precision on a triangle drawn whole is the
+likely cause; that is not proved.
 
 **No fix.** Drawing the cut batches from the room is the fix, and it is the default. Truncating the room's corners in the
 vertex shader instead would cost a divide and two floors a vertex on the whole map. A speck can still appear by default
 where a batch past the far plane, which C5 leaves to C4, also has a vertex behind the eye; none was seen.
 
 `natmap_test`'s `crack_test` puts 4,000 made-up shared edges through both paths: 0 of 3.9 million pixel centres are in
-neither triangle with both sides on one path, 24,815 with a side on each. Nearly all of those holes have the program's
+neither triangle with both sides on one path, about 24,800 with a side on each. Nearly all of those holes have the program's
 side on the left, because truncation moves an edge left and up. Not checked on the console.
 
 ### 3d. Counters (perfcount) for the emulated work
