@@ -748,7 +748,7 @@ int main(void) {
         }
         CHECK("smapskip: the same uploads both times", up[0] == up[1] && up[0] > 5000);
         CHECK("smapskip=1: less than half the blocks written", wr[1] * 2 < wr[0]);
-        CHECK("smapskip: some blocks bound, the notes from one thread, the loads from one", DN(1) > 1000 &&
+        CHECK("smapskip: uploads bound; the loads and the map's writes from one thread", DN(1) > 1000 &&
               kh1_gs_smap_thr[0] == 1 && kh1_gs_smap_thr[1] == 1);
         printf("gsimage_test: smapskip: %u uploads, %u left out, blocks %u -> %u\n", up[1], held, wr[0], wr[1]);
 

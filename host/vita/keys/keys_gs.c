@@ -1262,8 +1262,8 @@ void kh1_keys_gs_log_window(int part) {
             vlog("kh1-vita: smap=%d: %u uploads mapped (%u bound, %u held already, %u of them not), %u blocks, %u us "
                  "on the game thread; check: %u w_ppp lookups, %u the same, %u differ (%u keyed otherwise, %u keyed by the map only), %u missed by the map, "
                  "%u keyed by neither, %u targets; blocks %u compared, %u differ; last TEX0 %08x block %u worker %u "
-                 "%08x map %u %08x; smapskip=%d: %u whole maps compared, %u blocks differ; sent from %u threads (loads), %u "
-                 "(GIF path)\n", kh1_gs_smap, dn[0], dn[1], dn[4], dn[5], dn[2], dn[3], dc[0], dc[1], dc[2] + dc[3], dc[2], dc[3],
+                 "%08x map %u %08x; smapskip=%d: %u whole maps compared, %u blocks differ; loads from %u threads, "
+                 "the map written by %u\n", kh1_gs_smap, dn[0], dn[1], dn[4], dn[5], dn[2], dn[3], dc[0], dc[1], dc[2] + dc[3], dc[2], dc[3],
                  dc[4], dc[5], dc[6], dc[7], dc[8], kh1_gsmem_smc_last[0], kh1_gsmem_smc_last[1], kh1_gsmem_smc_last[2],
                  kh1_gsmem_smc_last[4], kh1_gsmem_smc_last[3], kh1_gsmem_smc_last[5], kh1_gs_smapskip, dn[6], dn[7],
                  kh1_gs_smap_thr[0], kh1_gs_smap_thr[1]);

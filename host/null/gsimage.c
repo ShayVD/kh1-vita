@@ -263,7 +263,8 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
  * kh1_gs_smap_n: [0] uploads mapped, [1] of them bound, [2] blocks written, [3] the map's time on the game thread
  * (us; 1 upload in 8 timed, x8), [4] uploads left out, [5] (smap=2) of those, the ones the map did not hold, [6]
  * whole maps compared, [7] their blocks that differed.  kh1_gs_smap_thr (smap=2): how many threads have called
- * PlatGsExecLoadImage, and how many have put the GIF path's notes (the map has no lock: 1 each, the same one) */
+ * PlatGsExecLoadImage, and how many have written the map at all, the GIF path's notes too (it has no lock: 1, 1).
+ * With the walker on (dmaasync) the notes come from its thread, so nothing is left out then */
 int kh1_gs_smapskip = 1;
 int kh1_gs_smap = 0; /* (#426: dmawalk.c notes the GIF path's uploads too, kh1_gs_smap_gif) */
 extern int kh1_gsmem_texkept;
@@ -314,7 +315,7 @@ static u16 *sm_rec;              /* the list its scratch write fills, and any ot
 #define SM_MUT(k) 0
 #define SM_REC(n, b) ((void)0)
 #endif
-/* block b of sm_g written by the write e (0: by one not kept) */
+/* block b of sm_g written by the write e, and so taken from the write that had it */
 static void sm_take(u32 b, SmWrite *e, u32 kind) {
     SmWrite *o = sm_wr + sm_by[b].i;
     if (sm_by[b].ep && o->ep == sm_by[b].ep && !(SM_MUT(1) && kind == 2 && o->w[4] == 1)) o->n--;
@@ -462,7 +463,7 @@ static u32 sm_write(const u32 *a, u32 kind, u32 ia, u32 id) {
     e->tot = n; /* (a rectangle that reaches a block twice has e->n below it for good: always written) */
     return n;
 }
-/* (smap=2) the threads that send: which 0 PlatGsExecLoadImage, 1 the GIF path's notes */
+/* (smap=2) the threads that send: which 0 PlatGsExecLoadImage, 1 every write of the map */
 static void sm_thread(u32 which) {
     static unsigned long id[2][4];
 #ifdef KH1_VITA
@@ -479,7 +480,8 @@ static void sm_thread(u32 which) {
 static void sm_send(const u32 *a, u32 kind, u32 ia, u32 id) {
     static u32 smp;
     u32 t0 = kh1_vu1_clock && !(++smp & 7) ? kh1_vu1_clock() : 0;
-    int skip = kh1_gs_smapskip != 0;
+    int skip = kh1_gs_smapskip && !kh1_walkq_on;
+    if (kh1_gs_smap == 2) sm_thread(1);
     if (skip != sm_skip_was) { /* (the switch moved: the writes made without it were not counted) */
         memset(sm_wr, 0, sizeof sm_wr);
         if (sm_r) memcpy(sm_r, &sm_g, sizeof sm_g);
@@ -523,7 +525,6 @@ static void sm_gif_a(const u32 *n, u32 *a) {
 void kh1_gs_smap_gif(const u32 *n) {
     u32 a[6];
     if (!SM_ON) return;
-    if (kh1_gs_smap == 2) sm_thread(1);
     sm_gif_a(n, a);
     sm_send(a, n[5], n[6], n[7]);
 }
