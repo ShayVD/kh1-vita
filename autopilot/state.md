@@ -9,7 +9,60 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 492,
+      "branch": "perf/492-srctex-1-repeated-texture-lookups-cost",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-492",
+      "started_at": "2026-12-24T23:45Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a2cd8dd2c98b0e8c2"
+    },
+    {
+      "issue": 498,
+      "branch": "feat/498-rbgpu-a-palette-s-source-target-is-not",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-498",
+      "started_at": "2026-12-24T23:45Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/vitagl.c",
+        "docs/gs-clut-readback.md"
+      ],
+      "agent": "a2b87df4c2fefaf75"
+    },
+    {
+      "issue": 507,
+      "branch": "feat/507-scripts-audit-vitagl-backend-py-stops-at",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-507",
+      "started_at": "2026-12-24T23:45Z",
+      "last_commit_at": null,
+      "files": [
+        "scripts/audit_vitagl_backend.py",
+        "Makefile"
+      ],
+      "agent": "a5b7b542287d63826"
+    },
+    {
+      "issue": 508,
+      "branch": "feat/508-walk-census-its-last-slot-also-hides",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-508",
+      "started_at": "2026-12-24T23:45Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/dmawalk.c",
+        "host/null/dmawalk.h",
+        "host/null/main.c",
+        "host/vita/main.c",
+        "docs/gs-worker-ops.md"
+      ],
+      "agent": "ae77903bf8365cbd2"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -885,7 +938,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 124,
+    "lane": 7,
+    "branch": "batch/124",
+    "base": "11b5a75a",
+    "issues": [],
+    "merges": [],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -1514,3 +1575,4 @@ continue.
 - 2026-12-24T22:52Z vita 7: #459 attempt 1 reported (w_grec CLUT buffer reads 21,935 -> 1,983, both palette puts 46,795 -> 19,880; check mode 0 of ~197,000 differ, two mutants caught; host digests equal; the lookups' own puts fall 45 %, not most: the rest are real changes), reviewed, gating
 - 2026-12-24T22:57Z vita 7: batch 123 (502 506 497 504 459) sent to test; the build must show no packer warning (#506)
 - 2026-12-24T23:44Z vita 7: batch 123 (dac2f0e2) landed as 99367849 (502 506 497 504 459): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy. FAIL lines judged noise: gummi gsreads 726 (known 674-1308), di3scene snap.pages 1798 (known 1611-1798)
+- 2026-12-24T23:46Z vita 7: develop pushed, #502 #506 #497 #504 #459 closed, batch 124 collecting; dispatched #492 #498 #507 #508
