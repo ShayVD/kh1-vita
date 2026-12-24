@@ -9,7 +9,61 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 459,
+      "branch": "perf/459-w-grec-s-palettes-keyed-by-the-clut-load",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-459",
+      "started_at": "2026-12-24T20:41Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a264b51a4570609fb"
+    },
+    {
+      "issue": 497,
+      "branch": "fix/497-a-t8h-or-t4h-upload-into-a-render-target",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-497",
+      "started_at": "2026-12-24T20:41Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/vitagl.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/native-rb.md"
+      ],
+      "agent": "ad164696f62215946"
+    },
+    {
+      "issue": 502,
+      "branch": "feat/502-catch-config-profiles-that-pin-an-old",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-502",
+      "started_at": "2026-12-24T20:41Z",
+      "last_commit_at": null,
+      "files": [
+        "tools/vita/keydump.py",
+        "tests/host/config_profiles_test.py",
+        "Makefile",
+        "host/vita/main.c"
+      ],
+      "agent": "a7bd974a15d48f4a3"
+    },
+    {
+      "issue": 504,
+      "branch": "feat/504-gs-sender-census-24-slots-and-the-last",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-504",
+      "started_at": "2026-12-24T20:41Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/dmawalk.h",
+        "host/null/dmawalk.c",
+        "docs/gs-conv-worker.md"
+      ],
+      "agent": "a717ef1238fe04cdb"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -871,7 +925,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 123,
+    "lane": 7,
+    "branch": "batch/123",
+    "base": "12851424",
+    "issues": [],
+    "merges": [],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -1491,3 +1553,4 @@ continue.
 - 2026-12-24T19:30Z vita 7: #499 attempt 1 reported (heapres=6: least free heap 5.4-5.9 MiB, was 0.01-0.6; no failed frame copy; pictures 7/7 equal), reviewed, heapres-test.patch committed on the branch, gating. Batch 122: build rc=0, link check rc=2 because Rosetta crashed on the container's own tr (core dump), before anything compiled; the check is being rerun
 - 2026-12-24T19:37Z vita 7: the link check's rerun passed (ddca2fa4). #499 gated and put in batch 122 with keys-ldown.patch (f7bf7cc7), the batch run started again; #505 filed (natvb's index copy, about 20 MiB)
 - 2026-12-24T20:40Z vita 7: batch 122 (f1bd688c) landed as 536efbb3 (491 500 483 501 495 499): link check rc=0, 10 routes rc=0, no failed frame copy, least heap room 5545 KiB. FAIL lines judged noise by repeats (runs/batch-122-noise): dj gsreads 140, then 24 24 (old build 24 24; rbgjoin=0 52); tt walk 626, then 470; gummi 698 in its known range
+- 2026-12-24T20:41Z vita 7: develop pushed, #491 #500 #483 #501 #495 #499 closed, batch 123 collecting; dispatched #459 #497 #502 #504
