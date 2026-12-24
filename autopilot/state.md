@@ -9,25 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 499,
-      "branch": "feat/499-newlib-s-heap-runs-to-its-160-mib-limit",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-499",
-      "started_at": "2026-12-24T16:09:29Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/keys/keys_gs.c",
-        "host/null/gsmem.c",
-        "host/null/pipes.c",
-        "host/port/texcache.c",
-        "docs/vita-gpu-memory-stalls.md",
-        "docs/di-texture-lookup-stall.md",
-        "host/vita/main.c"
-      ],
-      "agent": "a01864d3f4474ed57"
-    }
-  ],
+  "workers": [],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -649,6 +631,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "di5_storm_vita.txt goto=1,5,14 or any scene that logs frame's copy failed: ldown=0 against 1 (needs keys-ldown.patch in the build)",
       "read": "gs.snap.pages, biggen=, the GS worker ms after the failure; only when both logs hold the line",
       "status": "queued"
+    },
+    {
+      "issue": 499,
+      "what": "heapres=6 (6 MiB of the heap kept free by dropping textures undrawn for 120 frames)",
+      "ab": "ttnew, tt2new, di3new: heapres=0 against the default; also Destiny Islands room 2",
+      "read": "the heap: and heapres= lines (least free, failures, times too few were old, free app memory), decodes, pictures/s, frame's copy failed; the cost of mallinfo and the malloc wrapper",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -892,14 +881,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       500,
       483,
       501,
-      495
+      495,
+      499
     ],
     "merges": [
       "c6fef5aa",
       "aeebba57",
       "bc5e41b1",
       "85c5ad59",
-      "e9dcfcc4"
+      "e9dcfcc4",
+      "1ee6e61a"
     ],
     "step": "testing"
   },
@@ -1519,3 +1510,5 @@ continue.
 - 2026-12-24T17:50Z vita 7: #501 attempt 1 reported (after a failed copy di3scene reads 1797 / 1759 pages, 4187 without), reviewed, gating. runs/issue-501-1/keys-ldown.patch (the ldown= key, keys_gs.c) goes onto the batch once #499's keys_gs.c is in it
 - 2026-12-24T18:03Z vita 7: #495 attempt 1 reported (the VU0 builders named in the GS census by a tail call; 51,414 blocks accounted for; digests equal), reviewed, gating; #504 filed p3 (the 24-slot sender table)
 - 2026-12-24T18:14Z vita 7: batch 122 (491 500 483 501 495) sent to test; #499 waits in the Docker queue and goes to batch 123, with keys-ldown.patch
+- 2026-12-24T19:30Z vita 7: #499 attempt 1 reported (heapres=6: least free heap 5.4-5.9 MiB, was 0.01-0.6; no failed frame copy; pictures 7/7 equal), reviewed, heapres-test.patch committed on the branch, gating. Batch 122: build rc=0, link check rc=2 because Rosetta crashed on the container's own tr (core dump), before anything compiled; the check is being rerun
+- 2026-12-24T19:37Z vita 7: the link check's rerun passed (ddca2fa4). #499 gated and put in batch 122 with keys-ldown.patch (f7bf7cc7), the batch run started again; #505 filed (natvb's index copy, about 20 MiB)
