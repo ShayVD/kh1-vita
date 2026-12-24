@@ -147,7 +147,10 @@ TARGETS = {
         dirs=[("null", ("main.c",)), ("port", ()), ("ovr", ()), ("vita", ("gxm.c",)), ("vita/keys", ()), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())]
         + [(census.KIT + m, ()) for m in ("config", "log", "clocks", "watchdog", "procparam", "audioout", "touch", "modmenu", "perfcount")],
         link=["-Wl,-q", "-Wl,--no-warn-rwx-segments", "-Wl,--no-enum-size-warning",
-              "-Wl,--wrap=memcmp"],  # 0.4.9: host/vita/fastcmp.c in front of every memcmp (fastcmp=)
+              "-Wl,--wrap=memcmp",  # 0.4.9: host/vita/fastcmp.c in front of every memcmp (fastcmp=)
+              # #506: vitasdk's linker script keeps this much room after the text segment, where vita-elf-create
+              # puts its import / export tables (Encore targets/vita/docs/gotchas.md 17): address space, not memory
+              "-Wl,--defsym=__sce_headroom=0x4000"],
         libs=["-lvitaGL", "-lstdc++", "-lmathneon", "-lSceAppUtil_stub", "-lvitashark", "-lSceShaccCgExt", "-lSceShaccCg_stub", "-ltaihen_stub", "-lSceKernelDmacMgr_stub", "-lSceDisplay_stub", "-lSceGxm_stub", "-lSceSysmodule_stub", "-lSceCommonDialog_stub",
               "-lSceAppMgr_stub", "-lScePgf_stub", "-lSceAudio_stub", "-lSceNgsUser_stub", "-lSceNgs_stub", "-lSceCtrl_stub", "-lSceTouch_stub", "-lSceSysmem_stub", "-lSceKernelModulemgr_stub", "-lScePower_stub", "-lkubridge_stub_weak", "-lm"]),  # (kubridge: crashrep.c)
     "linux-arm": dict(
