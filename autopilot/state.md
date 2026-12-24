@@ -872,21 +872,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 121,
-    "lane": 7,
-    "branch": "batch/121",
-    "base": "40051e22",
-    "issues": [
-      427,
-      490
-    ],
-    "merges": [
-      "a2eec471",
-      "146fe837"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -955,10 +941,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-120",
-        "commit": "b1ef219f"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-121",
+        "commit": "42f54628"
       },
-      "last_good": "b1ef219f"
+      "last_good": "42f54628"
     }
   },
   "lanes": [
@@ -1496,3 +1482,4 @@ continue.
 - 2026-12-24T14:14Z vita 7: batch 121 FAIL di3scene (gs.snap.pages 1798 -> 4187): repeated on the same VPK, rbgjoin=0 reads 1798 and rbgjoin=1 4225, so #491 is the cause: taken out, attempt 1 failed; batch 121 rebuilt from #427 and #490 (gate PASS) and sent to test
 - 2026-12-24T14:15Z vita 7: #491 attempt 2 started
 - 2026-12-24T14:51Z vita 7: #491 attempt 2 reported: batch 121's first failure was newlib's heap running out (pipes: the frame's copy failed, frame 2909; the line is in exactly the three high runs, one with rbgjoin=0), not shown to be the join; gating for batch 122. #501 filed p1 (loads stay unbound after it), evidence added to #499. Judge a batch's di3scene pages only after a grep for that line
+- 2026-12-24T16:08Z vita 7: batch 121 (427 490) landed as 42f54628; FAIL on tt walk gsreads 582 (the known high mode: batches 117 and 119 read 582 too) and gummi snap.pages 2022 (known 1815-2120) judged noise; no failed frame copy in any route. #490's fix copied matrices in dcscene (228), di3scene and di3skip (24 each) on Vita3K
