@@ -41,20 +41,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a806878de78f9761c"
     },
     {
-      "issue": 500,
-      "branch": "feat/500-config-normal-txt-and-debug-txt-pin",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-500",
-      "started_at": "2026-12-24T16:09:33Z",
-      "last_commit_at": null,
-      "files": [
-        "config/normal.txt",
-        "config/debug.txt",
-        "docs/PERFORMANCE.md"
-      ],
-      "agent": "a80bfb5b3314c5742",
-      "reported": true
-    },
-    {
       "issue": 483,
       "branch": "fix/483-map-one-pixel-specks-where-cut-batches",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-483",
@@ -937,10 +923,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/122",
     "base": "32243da1",
     "issues": [
-      491
+      491,
+      500
     ],
     "merges": [
-      "c6fef5aa"
+      "c6fef5aa",
+      "aeebba57"
     ],
     "step": "collecting"
   },
