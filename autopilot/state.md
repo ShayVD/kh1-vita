@@ -11,18 +11,77 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 491,
-      "branch": "perf/491-draw-both-hud-display-palettes-in-one-2",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-491",
-      "started_at": "2026-12-24T14:15:03Z",
+      "issue": 499,
+      "branch": "feat/499-newlib-s-heap-runs-to-its-160-mib-limit",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-499",
+      "started_at": "2026-12-24T16:09:29Z",
       "last_commit_at": null,
       "files": [
-        "host/vita/vitagl.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/native-rb.md"
+        "host/vita/keys/keys_gs.c",
+        "host/null/gsmem.c",
+        "host/null/pipes.c",
+        "host/port/texcache.c",
+        "docs/vita-gpu-memory-stalls.md",
+        "docs/di-texture-lookup-stall.md",
+        "host/vita/main.c"
       ],
-      "agent": "abda535ab355e59d7",
+      "agent": "a01864d3f4474ed57"
+    },
+    {
+      "issue": 501,
+      "branch": "perf/501-after-a-failed-frame-copy-loads-stay",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-501",
+      "started_at": "2026-12-24T16:09:31Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "tests/host/gsimage_test.c",
+        "tools/vita/scene_facts.py"
+      ],
+      "agent": "a806878de78f9761c"
+    },
+    {
+      "issue": 500,
+      "branch": "feat/500-config-normal-txt-and-debug-txt-pin",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-500",
+      "started_at": "2026-12-24T16:09:33Z",
+      "last_commit_at": null,
+      "files": [
+        "config/normal.txt",
+        "config/debug.txt",
+        "docs/PERFORMANCE.md"
+      ],
+      "agent": "a80bfb5b3314c5742",
       "reported": true
+    },
+    {
+      "issue": 483,
+      "branch": "fix/483-map-one-pixel-specks-where-cut-batches",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-483",
+      "started_at": "2026-12-24T16:09:35Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "tests/host/natmap_test.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "ae7cf3bf2ba0782dd"
+    },
+    {
+      "issue": 495,
+      "branch": "fix/495-dma-census-name-the-vu0-builders-print",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-495",
+      "started_at": "2026-12-24T16:09:37Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/main.c",
+        "host/port/vu0r.c",
+        "host/null/dmawalk.c",
+        "docs/native-plan.md",
+        "docs/native-plan-stages-0-5.md",
+        "docs/gs-conv-worker.md"
+      ],
+      "agent": "a34ebb267831216ca"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -872,7 +931,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 122,
+    "lane": 7,
+    "branch": "batch/122",
+    "base": "32243da1",
+    "issues": [
+      491
+    ],
+    "merges": [
+      "c6fef5aa"
+    ],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -1483,3 +1554,5 @@ continue.
 - 2026-12-24T14:15Z vita 7: #491 attempt 2 started
 - 2026-12-24T14:51Z vita 7: #491 attempt 2 reported: batch 121's first failure was newlib's heap running out (pipes: the frame's copy failed, frame 2909; the line is in exactly the three high runs, one with rbgjoin=0), not shown to be the join; gating for batch 122. #501 filed p1 (loads stay unbound after it), evidence added to #499. Judge a batch's di3scene pages only after a grep for that line
 - 2026-12-24T16:08Z vita 7: batch 121 (427 490) landed as 42f54628; FAIL on tt walk gsreads 582 (the known high mode: batches 117 and 119 read 582 too) and gummi snap.pages 2022 (known 1815-2120) judged noise; no failed frame copy in any route. #490's fix copied matrices in dcscene (228), di3scene and di3skip (24 each) on Vita3K
+- 2026-12-24T16:10Z vita 7: batch 122 opened with #491 (gate PASS, attempt 2); dispatched #499 #501 #500 #483 #495 (attempt 1 each; gsimage.c is #501's, the rest of the heap work #499's)
+- 2026-12-24T16:14Z vita 7: #500 attempt 1 reported (vu0rnat=0x51 taken out of both profiles; every other line equals the default or is deliberate), reviewed, gating; #502 filed p3. Owner question: natvb=1 in the profiles against the default 2 (a contributor's documented choice for a first comparison)
