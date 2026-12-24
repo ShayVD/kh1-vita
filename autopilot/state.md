@@ -41,20 +41,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a806878de78f9761c"
     },
     {
-      "issue": 500,
-      "branch": "feat/500-config-normal-txt-and-debug-txt-pin",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-500",
-      "started_at": "2026-12-24T16:09:33Z",
-      "last_commit_at": null,
-      "files": [
-        "config/normal.txt",
-        "config/debug.txt",
-        "docs/PERFORMANCE.md"
-      ],
-      "agent": "a80bfb5b3314c5742",
-      "reported": true
-    },
-    {
       "issue": 483,
       "branch": "fix/483-map-one-pixel-specks-where-cut-batches",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-483",
@@ -65,7 +51,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/natmap_test.c",
         "docs/emulation-map.md"
       ],
-      "agent": "ae7cf3bf2ba0782dd"
+      "agent": "ae7cf3bf2ba0782dd",
+      "reported": true
     },
     {
       "issue": 495,
@@ -937,10 +924,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/122",
     "base": "32243da1",
     "issues": [
-      491
+      491,
+      500
     ],
     "merges": [
-      "c6fef5aa"
+      "c6fef5aa",
+      "aeebba57"
     ],
     "step": "collecting"
   },
@@ -1556,3 +1545,4 @@ continue.
 - 2026-12-24T16:08Z vita 7: batch 121 (427 490) landed as 42f54628; FAIL on tt walk gsreads 582 (the known high mode: batches 117 and 119 read 582 too) and gummi snap.pages 2022 (known 1815-2120) judged noise; no failed frame copy in any route. #490's fix copied matrices in dcscene (228), di3scene and di3skip (24 each) on Vita3K
 - 2026-12-24T16:10Z vita 7: batch 122 opened with #491 (gate PASS, attempt 2); dispatched #499 #501 #500 #483 #495 (attempt 1 each; gsimage.c is #501's, the rest of the heap work #499's)
 - 2026-12-24T16:14Z vita 7: #500 attempt 1 reported (vu0rnat=0x51 taken out of both profiles; every other line equals the default or is deliberate), reviewed, gating; #502 filed p3. Owner question: natvb=1 in the profiles against the default 2 (a contributor's documented choice for a first comparison)
+- 2026-12-24T17:30Z vita 7: #483 attempt 1 reported (specks are holes where one edge goes through two vertex paths, natmapc5=2 or natmap=0 only; the default has none, no code change), reviewed, gating; #503 filed p3 (tt 6460 dark line, console look first)

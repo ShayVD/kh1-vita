@@ -1387,8 +1387,11 @@ u32 kh1_natmap_c5_cells, kh1_natmap_c5_batches;
  * (natfarback).  With it on the two are identical; but on tt it is 4,624 of the 4,631 batches C5 draws whole, so on it
  * would send nearly all of C5's work back to the GS path (road-to-30 row 6: C5 keeps P2 / P3 behind the eye native):
  * off by default, on for a digest pair.  (#411, 2026-12-23, Vita3K, natvbjoin=0: on po7, tt and di3scene its pictures
- * are natmapc5=0's.  Against 1 they differ by faint shades and by one-pixel specks, most of them 2's (41 of 47 in ten
- * frames; po7's tree trunks); a frame has 8.5 more XGKICKs on po7, 15.2 on di3scene.)  The test is vu1.c kh1_vu1_map23_back on the batch's
+ * are natmapc5=0's.  Against 1 they differ by faint shades and by one-pixel specks; a frame has 8.5 more XGKICKs on po7,
+ * 15.2 on di3scene.  #483: the specks are holes on an edge whose other side is drawn from the room: the program truncates
+ * X / Y to 1/16 pixel (FTOI4), the GPU's transform does not, so a pixel centre between the two edges is in neither
+ * triangle.  1 walks no batch there and has none; docs/emulation-map.md "One-pixel specks where the map changes path",
+ * natmap_test crack_test.)  The test is vu1.c kh1_vu1_map23_back on the batch's
  * room vertices (weak: without it, or without a batch's vertices, as before) */
 #pragma weak kh1_vu1_map23_back
 int kh1_vu1_map23_back(const void *verts, u32 n);
