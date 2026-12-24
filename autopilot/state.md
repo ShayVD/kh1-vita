@@ -17,9 +17,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-12-24T04:17:21Z",
       "last_commit_at": null,
       "files": [
-        "host/null/pipes.c",
-        "host/port/palcache.c",
-        "host/null/main.c",
         "docs/gs-worker-ops.md",
         "host/port/vu0r.c",
         "host/port/vu0r_params.h",
