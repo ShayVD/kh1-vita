@@ -34,7 +34,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/cmdbuf_test.c",
         "docs/native-rb.md"
       ],
-      "agent": "aa98b5706ca745093"
+      "agent": "aa98b5706ca745093",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1472,3 +1473,4 @@ continue.
 - 2026-12-23T23:20Z vita 7: #493 attempt 1 gate PASS, merged into batch/119
 - 2026-12-23T23:31Z vita 8: #298 attempt 1 gate PASS, merged into batch/119; owed on the console: its log line in the final boss's arena
 - 2026-12-24T00:28Z vita 7+8: #400 attempt 1 gate PASS, merged; batch 119 (493 298 400) sent to test
+- 2026-12-24T01:25Z vita 7: #496 attempt 1 gate PASS (doc only: both cases occur, no visible effect found), waits for batch 120 (119 is testing); #497 filed
