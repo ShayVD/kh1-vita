@@ -11,20 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 400,
-      "branch": "perf/400-a-b-freeclean-against-snapver-and-fold",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-400",
-      "started_at": "2026-12-23T21:34Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/target-uploads.md"
-      ],
-      "agent": "afe82e229dea7ac39"
-    },
-    {
       "issue": 460,
       "branch": "perf/460-texarena-verify-the-fullest-chunk-policy",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-460",
@@ -637,6 +623,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "di5storm, gputime=1 passinfo=1, tgtpsm=0 vs 1, one VPK; one tgtpsm=2 run",
       "read": "3D target scenes and ms, pictures/s; 0 differed with 2",
       "status": "queued"
+    },
+    {
+      "issue": 400,
+      "what": "freeclean beside snapver",
+      "ab": "ttnew, freeclean=0 vs 1, one VPK",
+      "read": "gpu.gsreads, gs.snap.pages, GS worker ms, pictures/s",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -876,13 +869,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "182a471b1dd40b0223b447bce47c4fe882a3eec7",
     "issues": [
       493,
-      298
+      298,
+      400
     ],
     "merges": [
       "b43f373e4f31b58400c19e00e54e2a4ace57303c",
-      "9b2886d996b86e139c4497c1e64a23ba4a64b28c"
+      "9b2886d996b86e139c4497c1e64a23ba4a64b28c",
+      "4e8e1c260d98512af8c907158d88a8a0336fd1a1"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1476,3 +1471,4 @@ continue.
 - 2026-12-23T22:47Z vita 7+8: dispatched #460, #496, #298 (5 workers with #400 and #493)
 - 2026-12-23T23:20Z vita 7: #493 attempt 1 gate PASS, merged into batch/119
 - 2026-12-23T23:31Z vita 8: #298 attempt 1 gate PASS, merged into batch/119; owed on the console: its log line in the final boss's arena
+- 2026-12-24T00:28Z vita 7+8: #400 attempt 1 gate PASS, merged; batch 119 (493 298 400) sent to test
