@@ -386,6 +386,15 @@ M32=0; gcc -m32 -o "$W/snapm32" "$W/snapm32.c" 2> /dev/null && { SNAPCC=(-m32 -m
 # a name unresolved (no --unresolved-symbols=ignore-all): each defines or stubs what it links, so a name a linked file
 # starts to need fails the link (make test-linux-link) instead of the run (a 32-bit PIE's R_386_NONE, #416)
 [[ "$(uname -s)" == Darwin ]] && SNAPCC+=(-Wl,-undefined,dynamic_lookup)
+# #497 (vitagl.c pendhi): the bits a T8H / T4H upload's block writes into a target, by vitagl.c's own pend_write
+awk '/PENDHI-TEST-BEGIN/ { on = 1; next } /PENDHI-TEST-END/ { on = 0 } on
+     /^static u8 a8\[256\];/ { p = 1 } /^\/\* 2026-11-14 \(config pendsame=/ { p = 0 } p' \
+    "$ROOT/host/vita/vitagl.c" > "$W/pendhi_inc.h"
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$W" -I"$ROOT/include" -I"$ROOT/host/include" \
+    -o "$W/pendhi_test" "$ROOT/tests/host/pendhi_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/texfmt.c" \
+    "$ROOT/host/port/blend.c"
+"$W/pendhi_test" > "$W/pendhi.log" || { cat "$W/pendhi.log"; exit 1; }
+tail -n 1 "$W/pendhi.log"
 gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
     -I"$ROOT/host/null" -o "$W/snapchunk_test" \
     "$ROOT/tests/host/snapchunk_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \

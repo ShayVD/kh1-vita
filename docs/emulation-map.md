@@ -787,6 +787,77 @@ Measured in Vita3K, the same VPK (`runtime/autopilot/runs/issue-466-1/`, `t11-*`
 `tests/host/cmdbuf_test.c` `palroom` loads 200 distinct 16-entry CLUTs in one frame and checks that each gets a slot.
 With `srcopn=96` it fails: 160 filled, the rest with no slot.
 
+#### The lookups' palettes by source key (#459, 2026-12-24)
+
+**`palsrc=1`** and **`palhold=1`** (both the default; `pipes.c` `pk_track`, `pk_key`, host `KH1_HOST_PALSRC` and
+`KH1_HOST_PALHOLD`; config keys and the `palsrc=` line in `host/vita/keys/keys_gs.c`). They change the palette half of
+the GS worker's texture lookups, which for `w_grec` is the HUD.
+
+**What the lookups did.** A HUD quad loads one 256-entry CLUT (a T8 TEX0) and then draws T4 textures with CLD 0, each
+reading 16 of those entries by its CSA (sampled: TEX0 `dec09500 0307fb05`, CSA 3). `clutpeek` only knows the last
+load read the way it was loaded, so each such lookup converted the entries from the CLUT buffer and searched the palette
+cache. The load had also just bound its 256 entries, which no draw read, so the lookup bound the same 16 again. The
+"no entry" (render target) lookups #449 pointed at are not part of this: they are not indexed, and their "buffer read"
+returns at once.
+
+**`palsrc`: the source key names the entries.** The worker follows, for each 16-halfword row of the CLUT buffer, the
+source key (`kh1_gsmem_clut_srckey`) of the load that wrote it. A lookup whose rows all come from one load, read in the
+CPSM it was loaded in, is keyed by that load and by how it reads (CPSM, count, CSA, TEXA). A table of 512 keys gives the
+palette slot, while the slot's `gen` says it still holds that palette. Anything else reads the buffer as before.
+
+Why a kept answer cannot be stale:
+
+| what changes | what happens |
+| --- | --- |
+| the CLUT's memory is overwritten, no new load | the buffer keeps the old entries on the GS too, so the key stays right |
+| the CLUT's memory is overwritten, then loaded | the load's key is made from the new contents (or binding), so it is another key |
+| a draw into the CLUT's pages | as an overwrite for the worker's model, which reads the buffer the same way; the GPU's readback belongs to the load's op, which is put as before |
+| a 4-bit load over part of a 256-entry one | its rows take its key; a lookup over rows of two loads has no key |
+| loads replayed with no hook (`rac_sync`), a reset | the buffer's version moved unseen: every older row is dropped |
+| the palette slot is refilled | its `gen` moved: no entry |
+| TEXA, for a CT16 CLUT | in the key |
+
+The key is the one `clutsrc` / `cluthash` already choose the buffer's entries by, so it adds no new assumption about it.
+
+**`palhold`: a load no draw reads is not put.** A `w_grec` load whose palette is known (nothing to fill), with no drawn
+page, is not put when another palette is bound this frame by its own colours. The bound palette stays and the lookup is
+armed as before, so it binds what the draw reads if that is another. A palette bound by a load of drawn pages may be the
+GPU's readback, so a load after one is put as before (`pk_col`). `palcycle`'s memo is kept for such loads.
+
+0 is the old path for each. 2 is the check mode: `palsrc=2` reads as before and compares the slot and its colours
+(`differ`, must stay 0); `palhold=2` puts the loads and counts the rebinds they made needless.
+
+Measured in Vita3K on the room 8 route (`di8_darkside_win_vita.txt`, `lkop=1`, 7 windows, frames 4,530-5,400;
+`runtime/autopilot/runs/issue-459-1/base` and `v1`):
+
+| `w_grec` | before | now |
+| --- | --- | --- |
+| lookups | 29,435 | 29,490 |
+| CLUT buffer reads | 21,935 | 1,983 |
+| of them for an indexed texture | ~20,000 | 3 |
+| palettes put by lookups | 18,251 | 9,982 |
+| other palettes put by CLUT loads | 28,544 | 9,898 |
+
+So the palette commands fall from 46,795 to 19,880. The lookups' puts alone fall by 45 %: the rest are real changes of
+palette between two draws. More quads join too: `w_grec`'s recording runs go from 3,263 to 2,243 in a window near
+frame 5,050.
+
+Checked in Vita3K (`runs/issue-459-1/`):
+
+- **Check mode** (`palsrc=2 palhold=2`), whole runs: room 8 65,983 lookups compared, dj 75,547, tt2 55,909; 0 differ.
+- **The check sees a wrong key.** With the source left out of the key 15,786 of 66,069 differ; with the CSA left out
+  10,714 of 66,768 (`mutant-src.patch`, `mutant-csa.patch`).
+- **Pictures**, both switches 0 against the default, `natvbjoin=0`: dj 8 of 8 byte-identical. Room 8: 4 of 8, but two runs
+  with the switches off differ from each other in 5 of 8 (~1,000 scattered pixels), and each of the default's 8
+  pictures is byte-identical to one of those two runs'.
+- **Host digests** (ARM host build, room 8 to frame 4,400, every 25 frames): with the switches at 0 / 0, 1 / 1 and
+  2 / 2 the 176 digests and 30 picture hashes are equal; the default's lines differ only in their command counts (fewer).
+  Check mode: 41,068 compared, 0 differ.
+
+On the console such a lookup cost ~15 us (0.8.310: `read, palette got`, e.g. 892 ms over 38 windows on dj, up to 117-129
+ms in a fight window), against ~1.6 us for a known slot. Those times include the sampling's own clock reads. This change
+has not run on a console.
+
 #### Step 4b: the texture ops by source key (#432, 2026-12-17)
 
 **`srctex=1`** (the default; `pipes.c` `st_take`, `r_ktex`, host `KH1_HOST_SRCTEX`; config keys `srctex=` and

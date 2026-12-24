@@ -3475,7 +3475,7 @@ static int watchdog(SceSize args, void *argp) {
                 { /* 2026-11-02: w_block by sender (dmawalk.h): the code address that started each send (out/vita/kh1.elf names
                    * it, at the same offset as the gs worker ops' addresses), its time on the worker and its qwords by kind */
                     KH1DmaSender t[KH1_DMA_SENDERS];
-                    char b[2000];
+                    char b[2000], w[12]; /* (w, #504: an address, or "the rest" for the table's last slot) */
                     int n = kh1_dma_senders_take(t, KH1_DMA_SENDERS), i, j, k = 0;
                     for (i = 1; i < n; i++) /* by time, the largest first */
                         for (j = i; j > 0 && t[j].us > t[j - 1].us; j--) {
@@ -3485,8 +3485,8 @@ static int watchdog(SceSize args, void *argp) {
                         }
                     b[0] = 0;
                     for (i = 0; i < n && i < 8 && k < (int)sizeof b - 160; i++)
-                        k += snprintf(b + k, sizeof b - k, "%s%08x %u ms (%u blocks, %u K qw: %u tags, %u K packed, %u K A+D, "
-                                      "%u K reglist, %u K image)", i ? ", " : "", t[i].who, t[i].us / 1000, t[i].blocks,
+                        k += snprintf(b + k, sizeof b - k, "%s%s %u ms (%u blocks, %u K qw: %u tags, %u K packed, %u K A+D, "
+                                      "%u K reglist, %u K image)", i ? ", " : "", kh1_dma_sender_name(t[i].who, w), t[i].us / 1000, t[i].blocks,
                                       t[i].qw / 1000, t[i].tags, t[i].pk / 1000, t[i].ad / 1000, t[i].rl / 1000,
                                       t[i].img / 1000);
                     vlog("kh1-vita: gs senders (w_block by the send's caller): %s\n", b);
@@ -3497,9 +3497,9 @@ static int watchdog(SceSize args, void *argp) {
                      * before's ms is the decode and the register model */
                     b[0] = 0;
                     for (i = 0, k = 0; i < n && i < 8 && k < (int)sizeof b - 160; i++)
-                        k += snprintf(b + k, sizeof b - k, "%s%08x %u us: CLUT %u us (%u), lookups %u us (%u), copies %u us (%u), "
+                        k += snprintf(b + k, sizeof b - k, "%s%s %u us: CLUT %u us (%u), lookups %u us (%u), copies %u us (%u), "
                                       "images %u us, %u primitive ops, hook %u us, draw %u us, %u repeats", i ? "; " : "",
-                                      t[i].who, t[i].us, t[i].clut_us, t[i].clut_n, t[i].tex_us, t[i].tex_n, t[i].cp_us,
+                                      kh1_dma_sender_name(t[i].who, w), t[i].us, t[i].clut_us, t[i].clut_n, t[i].tex_us, t[i].tex_n, t[i].cp_us,
                                       t[i].cp_n, t[i].img_us, t[i].prims, t[i].hook_us, t[i].draw_us, t[i].skip);
                     if (n) vlog("kh1-vita: gs senders' parts: %s\n", b);
                 }
@@ -4385,9 +4385,117 @@ static int log_rotate(const char *log, int keep) {
     }
     return bad;
 }
+/* #502: the boot log's `config:` line, the keys config.txt set to something else than the build's default (a profile
+ * copied long ago had pinned an old vu0rnat= for a month and no log showed it).  A default is what the key's variable
+ * held just before config.txt was read, so it is never written down a second time here.  The keys below are those of
+ * config/ (the profiles) and the mod menu, and main.c's own plain numbers; any other key is only listed as set, with
+ * the text of its last line.  tests/host/config_profiles_test.py checks that a row's variable is the one its key sets. */
+extern int kh1_vita_fps_osd, kh1_vita_swap_ox_l1, kh1_movie_skipall, kh1_scene_pause; /* menu.c's, its keys */
+extern int kh1_natch_block, kh1_natch_pld, kh1_vu1_short, kh1_vu1_rowsonce, kh1_nat_rbfold, kh1_vu0r_nat;
+static const struct config_def { const char *key; const volatile void *var; int hex; } config_defs[] = {
+#define CD(key, var, hex) { key, (const volatile char *)&(var) + 0 * sizeof(char[sizeof(var) == 4 ? 1 : -1]), hex }
+    CD("wide", wide, 0), CD("fps", kh1_vita_fps_osd, 0), CD("snd", kh1_vita_snd, 0), CD("volume", kh1_vita_volume, 0),
+    CD("rcam", kh1_vita_rcam, 0), CD("trace", kh1_host_trace, 0), CD("gputime", kh1_vita_gputime, 0),
+    CD("shaderlog", kh1_vita_shaderlog, 0), CD("logbatch", log_batch, 0), CD("natvb", kh1_natvb, 0),
+    CD("pppnative", kh1_pppnative, 0), CD("texslots", kh1_texcache_capacity, 0), CD("texindex", kh1_texcache_indexed, 0),
+    CD("vu0rmat", kh1_vu0r_mat, 0), CD("vu0rcover", kh1_vu0r_cover, 0), CD("vu0rnat", kh1_vu0r_nat, 1),
+    CD("primprep", kh1_pipes_primprep, 0), CD("rap3memo", kh1_natmap_p3memo, 0), CD("rap3fast", kh1_natmap_p3fast, 0),
+    CD("natp3list", kh1_natmap_p3list, 0), CD("natp0fast", kh1_natmap_p0fast, 0), CD("rowsonce", kh1_vu1_rowsonce, 0),
+    CD("natshort", kh1_vu1_short, 0), CD("rbfold", kh1_nat_rbfold, 0), CD("ncblock", kh1_natch_block, 0),
+    CD("ncpld", kh1_natch_pld, 0), CD("palidx", kh1_palcache_idx, 0), CD("natgridplan", kh1_natgrid_plan, 0),
+    CD("natjcplan", kh1_cmd_jcplan, 0), CD("texkey", kh1_texcache_srckey, 0), CD("tgtclamp", kh1_cmd_tgtclamp, 0),
+    CD("clutkept", kh1_gsmem_clutkept, 0), CD("jcdiag", kh1_cmd_jcdiag, 0), CD("presenttrace", kh1_vita_presenttrace, 0),
+    /* the mod menu's */
+    CD("rcaminv", kh1_vita_rcam_inv, 0), CD("swapox", kh1_vita_swap_ox, 0), CD("swapoxl1", kh1_vita_swap_ox_l1, 0),
+    CD("reartouch", kh1_vita_rear_touch, 0), CD("latewait", late_wait, 0), CD("strip", strip_always, 0),
+    CD("skipmovies", kh1_movie_skipall, 0), CD("distart", kh1_vita_di_start, 0), CD("scenepause", kh1_scene_pause, 0),
+    CD("menuopen", kh1_vita_menu_open, 0),
+    /* main.c's own */
+    CD("title", title_state, 0), CD("logasync", log_async, 0), CD("pmuprof", profile_cpu, 0), CD("gpuprof", profile_gpu, 0),
+    CD("profmanual", profile_manual, 0), CD("scopeprof", profile_scopes, 0), CD("flowprof", profile_flows, 0),
+    CD("frameparts", kh1_vita_frameparts, 0), CD("profstart", profile_first_frame, 0), CD("frames", max_frames, 0),
+    CD("gpu", use_gpu, 0), CD("gsstrip", use_gsstrip, 0), CD("gsworker", use_gsworker, 0), CD("wdprio", wd_prio, 0),
+    CD("awake", awake, 0), CD("mcauto", mc_auto, 0), CD("gsq", use_gsq, 0), CD("gpuq", use_gpuq, 0),
+    CD("gametime", game_time, 0), CD("gametimecap", game_time_cap, 0), CD("shot_hold", shot_hold, 0),
+    CD("recq", use_recq, 0), CD("recthread", use_recthread, 0), CD("reccore", rec_core, 0), CD("widemenu", kh1_widemenu, 0),
+#undef CD
+};
+#define CONFIG_DEFS (int)(sizeof config_defs / sizeof config_defs[0])
+#define CONFIG_VAL(i) (*(const volatile int *)config_defs[i].var)
+struct config_was { /* what the variables held before config.txt was read */
+    int v[CONFIG_DEFS], native;
+    u32 jcsplit;
+    char iso[256], mc[sizeof mc_dir];
+};
+struct config_list { char s[2048]; int len, n, more; }; /* "\n KEY=TEXT" an entry (no text of a line holds a newline) */
+static void config_list_add(struct config_list *l, const char *fmt, ...) {
+    va_list ap;
+    int k;
+    va_start(ap, fmt);
+    k = vsnprintf(l->s + l->len, sizeof l->s - (unsigned)l->len, fmt, ap);
+    va_end(ap);
+    l->n++;
+    if (k > 0 && l->len + k < (int)sizeof l->s) l->len += k;
+    else l->s[l->len] = 0, l->more++; /* no room: counted only */
+}
+/* the file's second reading: the keys config_log cannot compare, the last line of each (`key`, not `line`: keydump.py
+ * takes a strcmp(line, "...") for a key's handler) */
+static void config_set_key(char *key, char *v, void *user) {
+    struct config_list *l = user;
+    char at[256 + 4], *p, *e;
+    int i;
+    if (!strcmp(key, "iso") || !strcmp(key, "mc") || !strcmp(key, "renderer") || !strcmp(key, "natjcsplit") ||
+        !strcmp(key, "widescreen"))
+        return;
+    for (i = 0; i < CONFIG_DEFS; i++)
+        if (!strcmp(key, config_defs[i].key)) return;
+    snprintf(at, sizeof at, "\n %s=", key);
+    if ((p = strstr(l->s, at))) { /* an earlier line of the same key, which this one replaces */
+        if (!(e = strchr(p + 1, '\n'))) e = l->s + l->len;
+        memmove(p, e, (size_t)(l->s + l->len - e) + 1);
+        l->len -= (int)(e - p);
+        l->n--;
+    }
+    config_list_add(l, "\n %s=%s", key, v);
+}
+static void config_was_get(struct config_was *w, const char *iso) {
+    int i;
+    for (i = 0; i < CONFIG_DEFS; i++) w->v[i] = CONFIG_VAL(i);
+    w->native = use_native;
+    w->jcsplit = kh1_cmd_jc_split();
+    snprintf(w->iso, sizeof w->iso, "%s", iso);
+    snprintf(w->mc, sizeof w->mc, "%s", mc_dir);
+}
+static void config_list_log(struct config_list *l, const char *what) {
+    char *p;
+    char more[32] = "";
+    if (l->more) snprintf(more, sizeof more, ", and %d more", l->more);
+    for (p = l->s; *p; p++)
+        if (*p == '\n') *p = ',';
+    vlog("kh1-vita: config: %d key%s %s%s%s%s\n", l->n, l->n == 1 ? "" : "s", what, l->n ? ":" : "", l->len ? l->s + 1 : "", more);
+}
+static void config_log(const char *path, const struct config_was *w, const char *iso) {
+    struct config_list l;
+    int i;
+    memset(&l, 0, sizeof l);
+    if (strcmp(iso, w->iso)) config_list_add(&l, "\n iso=%s (%s)", iso, w->iso);
+    if (strcmp(mc_dir, w->mc)) config_list_add(&l, "\n mc=%s (%s)", mc_dir, w->mc);
+    if (use_native != w->native)
+        config_list_add(&l, "\n renderer=%s (%s)", use_native ? "native" : "gs", w->native ? "native" : "gs");
+    if (kh1_cmd_jc_split() != w->jcsplit) config_list_add(&l, "\n natjcsplit=%u (%u)", kh1_cmd_jc_split(), w->jcsplit);
+    for (i = 0; i < CONFIG_DEFS; i++)
+        if (CONFIG_VAL(i) != w->v[i])
+            config_list_add(&l, config_defs[i].hex ? "\n %s=0x%x (0x%x)" : "\n %s=%d (%d)", config_defs[i].key, CONFIG_VAL(i),
+                            w->v[i]);
+    config_list_log(&l, "not at the default");
+    memset(&l, 0, sizeof l);
+    vpk_config_read(path, config_set_key, &l);
+    if (l.n) config_list_log(&l, "also in config.txt, not compared with a default");
+}
 static void config(char *iso, int n) {
     char path[128];
     struct config_out o;
+    struct config_was was;
     o.iso = iso;
     o.n = n;
     snprintf(path, sizeof path, "%s/config.txt", kh1_vita_dir);
@@ -4420,7 +4528,9 @@ static void config(char *iso, int n) {
                                       * left out where it changes nothing on screen, by default on the Vita (drawstate.c's,
                                       * the host's, is 0); fxnodiscard=0 turns it off */
     }
+    config_was_get(&was, iso); /* #502: the defaults, for the log */
     vpk_config_read(path, config_key, &o);
+    config_log(path, &was, iso);
     {
         extern int kh1_pipes_snapoff, kh1_vita_gsreadsrc;
         if (kh1_pipes_snapoff < 0) kh1_pipes_snapoff = kh1_vita_gsreadsrc != 0; /* #329: snapoff= follows gsreadsrc= */
