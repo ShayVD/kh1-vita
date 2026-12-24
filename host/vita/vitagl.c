@@ -2411,7 +2411,7 @@ volatile u32 kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_changed, kh1_vita_pe
     kh1_vita_pend_lazy_written;
 static u64 pend_mask[0x4000];
 static u32 pend_own[0x4000]; /* the targets (bit i: tgt[i]) it is pending for */
-static u8 pend_24[0x4000];   /* CT24 wrote it */
+static u8 pend_24[0x4000];   /* what wrote it: 0 whole words, 1 CT24, 2 / 4 / 6 T4HL / T4HH / T8H (PH_*) */
 static u16 pend_list[0x4000];
 static u32 pend_n;
 static u8 pend_renew[0x4000]; /* pended (again) since the last frame start (pendlazy=2's check) */
@@ -2451,6 +2451,59 @@ typedef struct {
     u64 m, fresh;       /* the words held, and those uploaded again since */
 } BlRec;
 static u32 pend_px(u32 v, int ct24);
+/* #497 (config pendhi=, default 1; 0 = as before; 2 = 1 with its count; docs/native-rb.md "Uploads into a target's upper
+ * bits"): a T8H, T4HL or T4HH upload owns the top byte of a CT32 word, or one half of it (gsmem.c put_at).  Such a block
+ * was written into a target as whole words of GS memory, whose low 24 bits are not what the GPU drew there.  Now only
+ * the target's alpha gets the upload's bits; the display (CT24: a pixel has no upper bits) gets nothing, and nothing is
+ * pended for it.  These blocks take the CPU's way of partial blocks, not the GPU's copies or the held-block stamps.
+ * One format serves a pending block: of a block that a colour upload and an upper-bits one share with different words,
+ * all the words are written whole, as before (counted: ph_mixed).
+ * 2: the display's are pended too, and each block's pixels that the old way would have changed the colour of are counted
+ * when it is flushed (the CPU must see what the GPU drew: on Vita3K only with disable-surface-sync: false) */
+int kh1_vita_pendhi = 1;
+volatile u32 kh1_vita_ph_up[3], kh1_vita_ph_none, kh1_vita_ph_blk, kh1_vita_ph_mixed, kh1_vita_ph_px, kh1_vita_ph_old;
+/* PENDHI-TEST-BEGIN (tests/host/pendhi_test.sh builds the lines to PENDHI-TEST-END) */
+enum { PH_4HL = 2, PH_4HH = 4, PH_8H = PH_4HL | PH_4HH };
+static int pend_fmt(u32 psm) {
+    if (psm == KH1_PSMCT24)
+        return 1;
+    if (!kh1_vita_pendhi)
+        return 0;
+    return psm == KH1_PSMT8H ? PH_8H : psm == KH1_PSMT4HL ? PH_4HL : psm == KH1_PSMT4HH ? PH_4HH : 0;
+}
+/* the format of a block with words `had` pending as `old`, when `m` more come as `now` */
+static int pend_mix(int old, u64 had, int now, u64 m) {
+    if (!had || (old < 2 && now < 2))
+        return now;
+    if (now < 2) { /* colour over upper bits */
+        kh1_vita_ph_mixed += (had & ~m) != 0;
+        return now;
+    }
+    if (old < 2) { /* upper bits over colour: whole words, the two uploads' bits */
+        kh1_vita_ph_mixed += (m & ~had) != 0;
+        return 0;
+    }
+    kh1_vita_ph_mixed += old != now && had != m;
+    return old | now;
+}
+/* a target's alpha byte after an upload whose word is v: the upload's bits, the others kept (a8: the 0x80 scale) */
+static u8 pend_high_a(u8 a, u32 v, int fmt, const u8 *scale) {
+    u32 g = v >> 24, keep = (a + 1u) >> 1; /* (the scale's inverse: exact up to 0x80) */
+    if (fmt == PH_4HL)
+        g = (keep & 0xF0) | (g & 0x0F);
+    else if (fmt == PH_4HH)
+        g = (keep & 0x0F) | (g & 0xF0);
+    return scale[g];
+}
+/* PENDHI-TEST-END */
+/* every word pending and written whole: the block may go by the GPU's copies, the stamps and the kept words */
+static int pend_whole(u32 b) { return pend_mask[b] == ~0ull && pend_24[b] < 2; }
+/* two words, as a block of format fmt writes them, for the checks */
+static int pend_differ(u32 v, u32 w, int fmt) {
+    if (fmt >= 2)
+        return ((v ^ w) >> 24 & (fmt == PH_8H ? 0xFFu : fmt == PH_4HL ? 0x0Fu : 0xF0u)) != 0;
+    return pend_px(v, fmt) != pend_px(w, fmt);
+}
 static BlRec *bl_rec;
 static u32 bl_key_n, bl_key = ~0u; /* the last draw's targets looked at (nothing pended or flushed since) */
 static int bl_held(u32 b) { return kh1_vita_blitsel && pend_own[b] && pend_bn[b] != blit_no; }
@@ -2497,7 +2550,7 @@ static void bl_check(u32 b, u32 own) {
     bl_words(b, w);
     for (c = 0; c < 64; c++)
         if ((e->m & ~e->fresh) >> c & 1)
-            d += pend_px(w[c], pend_24[b]) != pend_px(e->w[c], pend_24[b]);
+            d += pend_differ(w[c], e->w[c], pend_24[b]);
     kh1_vita_bl_checked++;
     if (d && kh1_vita_bl_bad++ < 16)
         kh1_vita_log("kh1-vgl: blitsel check: game frame %u: block %04x written with %u pixels other than at the blit it was "
@@ -2533,7 +2586,7 @@ static void bl_split(u32 t, u32 b, u64 m, int ct24) {
     for (j = 0; j < KH1_CMD_TARGETS; j++)
         if (own >> j & 1 && tgt[j].mem) {
             wait_scene(tgt[j].used, 1);
-            if (old == ~0ull)
+            if (pend_whole(b))
                 ps_store(j, &tgt[j], b, pend_24[b]);
             else
                 ps_forget_block(j, &tgt[j], b);
@@ -2574,8 +2627,8 @@ static void pend_block(u32 t, u32 b, u64 m, int ct24) {
     if (m == ~0ull)
         lz_suspect[b] = 0; /* (every word uploaded again: the frame-start flush would write the new ones too) */
     pend_own[b] |= 1u << t;
+    pend_24[b] = (u8)pend_mix(pend_24[b], pend_mask[b], ct24, m);
     pend_mask[b] |= m;
-    pend_24[b] = (u8)ct24;
 }
 
 /* GS memory's words in the pending blocks into the targets' pixels, the alpha
@@ -2727,7 +2780,7 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
         u64 held = m & ~lz_fresh[b & 0x3FFF];
         u32 d = 0;
         for (c = 0; c < 64; c++)
-            if ((held >> c & 1) && pend_px(w[c], ct24) != pend_px(lz_old[b & 0x3FFF][c], ct24))
+            if ((held >> c & 1) && pend_differ(w[c], lz_old[b & 0x3FFF][c], ct24))
                 d++;
         lz_suspect[b & 0x3FFF] = 0;
         kh1_vita_pend_lazy_written += held != 0;
@@ -2741,11 +2794,11 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     }
     static u32 smp;
     SceUInt64 st0 = 0, st1 = 0;
-    int sample = m == ~0ull && !(++smp & 31);
+    int whole = m == ~0ull && ct24 < 2, sample = whole && !(++smp & 31);
     const u32 *src = words;
     if (sample)
         st0 = sceKernelGetProcessTimeWide();
-    if (m == ~0ull && kh1_pipes_snap && kh1_gsmem_pendsrc && kh1_vita_pendfast && blk_ok &&
+    if (whole && kh1_pipes_snap && kh1_gsmem_pendsrc && kh1_vita_pendfast && blk_ok &&
         pend_src(t, b, rel, x0, y0, ct24)) {
         kh1_vita_gsreads_src++;
         return; /* stage 4 finish: from the source */
@@ -2762,7 +2815,7 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
         gs_read_block(b, words);
     if (sample)
         st1 = sceKernelGetProcessTimeWide();
-    if (m == ~0ull && kh1_vita_pendfast && blk_ok) {
+    if (whole && kh1_vita_pendfast && blk_ok) {
         u32 a = (rel & 31) * 64, bx = x0 + inv_x[a], by = y0 + inv_y[a], y,
             row[8];
         if (bx + 8 <= t->w && by + 8 <= t->h) {
@@ -2835,11 +2888,22 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
             return;
         }
     }
+    kh1_vita_ph_blk += ct24 >= 2;
     for (c = 0; c < 64; c++) {
         u32 a = (rel & 31) * 64 + c, x = x0 + inv_x[a], y = y0 + inv_y[a],
             v = src[c];
         if (!(m >> c & 1) || x >= t->w || y >= t->h)
             continue;
+        if (ct24 >= 2) { /* #497: the alpha alone (the target's last scene is done: the partial blocks' way) */
+            u8 *p = t->mem + (y * t->stride + x) * 4;
+            if (kh1_vita_pendhi >= 2) {
+                kh1_vita_ph_px++;
+                kh1_vita_ph_old += ((*(u32 *)p ^ v) & 0xFFFFFF) != 0;
+            }
+            if (t->rt != KH1_RT_DISPLAY)
+                p[3] = pend_high_a(p[3], v, ct24, a8);
+            continue;
+        }
         ((u32 *)t->mem)[y * t->stride + x] = pend_px(v, ct24);
     }
 }
@@ -3277,7 +3341,7 @@ static int pend_gpu_target(u32 j) {
     for (i = 0; i < pend_n; i++) {
         u32 b = pend_list[i];
         if (pend_own[b] >> j & 1) {
-            if (pend_mask[b] != ~0ull)
+            if (!pend_whole(b))
                 return 0;
             n++;
         }
@@ -3582,7 +3646,7 @@ static int pk_replay(u32 j, Target *t) {
         if (!(pend_own[b] >> j & 1))
             continue;
         id = kh1_gsmem_snap_id[b & 0x3FFF];
-        if (n >= m->n || m->b[n] != b || pend_mask[b] != ~0ull || lz_suspect[b & 0x3FFF] || m->id[n][0] != id[0] ||
+        if (n >= m->n || m->b[n] != b || !pend_whole(b) || lz_suspect[b & 0x3FFF] || m->id[n][0] != id[0] ||
             m->id[n][1] != id[1] || m->id[n][2] != id[2] || m->id[n][3] != (1 | (pend_24[b] ? 2u : 0u))) {
             kh1_vita_pkm_diff++;
             return 0;
@@ -3665,7 +3729,7 @@ static int pend_keep_target(u32 j) {
     for (i = 0; i < pend_n; i++) {
         u32 b = pend_list[i];
         if (pend_own[b] >> j & 1) {
-            if (pend_mask[b] != ~0ull || !pk_place(t, b, &rel, &bx, &by)) {
+            if (!pend_whole(b) || !pk_place(t, b, &rel, &bx, &by)) {
                 kh1_vita_pk_not++;
                 return 0;
             }
@@ -3890,7 +3954,7 @@ static void pend_flush_sel(u32 sel, int at) {
         u32 b = pend_list[i], own = pend_own[b] & sel, j;
         if (kh1_pipes_snap && i + 2 < pend_n)
             kh1_gsmem_snap_prefetch(pend_list[i + 2]); /* 0.0.11 */
-        if (own && pend_mask[b] == ~0ull) { /* 2026-11-14 (pendsame): the targets that still hold its words */
+        if (own && pend_whole(b)) { /* 2026-11-14 (pendsame): the targets that still hold its words */
             for (j = 0; j < KH1_CMD_TARGETS; j++)
                 if (own >> j & 1) {
                     pend_site = site == 1 && j != pend_scene_tgt ? 2 : site;
@@ -3930,14 +3994,14 @@ static void pend_flush_sel(u32 sel, int at) {
             any = 1;
             for (j = 0; j < KH1_CMD_TARGETS; j++)
                 if (own >> j & 1) {
-                    if (pend_mask[b] == ~0ull)
+                    if (pend_whole(b))
                         ps_store(j, &tgt[j], b, pend_24[b]);
                     else
                         ps_forget_block(j, &tgt[j], b);
                     pend_write(&tgt[j], b, pend_mask[b], pend_24[b]);
                     kh1_vita_pend_site_w[site == 1 && j != pend_scene_tgt ? 2 : site]++;
                     kh1_vita_pend_rt[tgt[j].rt < 8 ? tgt[j].rt : 7]++;
-                    if (pend_mask[b] == ~0ull)
+                    if (pend_whole(b))
                         kh1_vita_pend_full++;
                 }
             pend_own[b] &= ~own;
@@ -4000,7 +4064,7 @@ static void pend_flush_old(void) {
             wait = tgt[j].used;
     for (i = 0; i < pend_n; i++) {
         u32 b = pend_list[i], own = pend_own[b];
-        int whole = pend_mask[b] == ~0ull;
+        int whole = pend_whole(b);
         if (!pend_age[b]) {
             pend_age[b] = 1;
             left |= own;
@@ -4378,7 +4442,7 @@ static int pend_add_calc(Target *t, const KH1CmdXfer *x, u32 dx, u32 dy, u32 w, 
     u32 psm = x->bb_hi >> 24 & 63, bp = x->bb_hi & 0x3FFF,
         bw = x->bb_hi >> 16 & 63, ti = (u32)(t - tgt);
     u32 bwid, bhgt, sh, bx, by, xx, yy;
-    int ct24 = psm == KH1_PSMCT24, part = 0;
+    int ct24 = pend_fmt(psm), part = 0;
     bwid = psm == KH1_PSMT4                                             ? 32
            : psm == KH1_PSMT8 || (psm & 0xF) == 2 || (psm & 0xF) == 0xA ? 16
                                                                         : 8;
@@ -4429,13 +4493,26 @@ static int pend_add_calc(Target *t, const KH1CmdXfer *x, u32 dx, u32 dy, u32 w, 
 static void pend_add(Target *t, u32 key, const KH1CmdXfer *x, u32 dx, u32 dy,
                      u32 w, u32 h) {
     u32 psm = x->bb_hi >> 24 & 63, ti = (u32)(t - tgt), i;
-    int ct24 = psm == KH1_PSMCT24;
+    int ct24 = pend_fmt(psm);
     if (kh1_gsmem_addr(psm, 0, 1, 0, 0) == ~0u || !w || !h)
         return;
     bl_move(t, key);
     t->fbp = key >> 8 & 0xFFF;
     t->fbw = key >> 20 & 63;
     kh1_vita_pend_up_rt[t->rt < 8 ? t->rt : 7]++;
+    if (ct24 >= 2) { /* #497 */
+        static u32 said;
+        kh1_vita_ph_up[ct24 / 2 - 1]++;
+        if (said++ < 8)
+            kh1_vita_log("kh1-vgl: pendhi: game frame %u: a PSM %02x upload (BP %04x BW %u, %u x %u at %u, %u) into a target "
+                         "(rt %u, fbp %03x, fbw %u)\n", kh1_vita_game_frame, psm, x->bb_hi & 0x3FFF, x->bb_hi >> 16 & 63, w, h,
+                         dx, dy, t->rt, t->fbp, t->fbw);
+        if (t->rt == KH1_RT_DISPLAY) {
+            kh1_vita_ph_none++;
+            if (kh1_vita_pendhi < 2)
+                return; /* (a CT24 pixel has none of these bits) */
+        }
+    }
     if (kh1_vita_pendmemo && dx < 0x10000 && dy < 0x10000 && w < 0x10000 && h < 0x10000 && t->w < 0x10000 && t->h < 0x10000) {
         u32 pos = dx | dy << 16, size = w | h << 16, tsize = t->w | t->h << 16,
             hh = (x->bb_hi * 0x9E3779B1u) ^ (pos * 0x85EBCA6Bu) ^ (size * 0xC2B2AE35u) ^ (key * 0x27D4EB2Fu) ^ ti;
