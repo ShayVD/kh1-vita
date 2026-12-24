@@ -43,20 +43,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gs.c"
       ],
       "agent": "a8cf93f0413890177"
-    },
-    {
-      "issue": 491,
-      "branch": "perf/491-draw-both-hud-display-palettes-in-one",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-491",
-      "started_at": "2026-12-24T08:41:07Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/native-rb.md"
-      ],
-      "agent": "a00ae4e1332fcfda1",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -903,8 +889,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "lane": 7,
     "branch": "batch/121",
     "base": "40051e22",
-    "issues": [],
-    "merges": [],
+    "issues": [
+      491
+    ],
+    "merges": [
+      "14cf5a83"
+    ],
     "step": "collecting"
   },
   "external": [
@@ -1509,3 +1499,4 @@ continue.
 - 2026-12-24T08:41Z vita 7: batch 121 open; dispatched #427 (keys_gs.c added to its Files for the switch) and #491 beside #490; the rest wait on their files
 - 2026-12-24T09:12Z vita 7: #490 found the read (a caller's stack matrix 8 bytes off 16, read by LQ in the vu0r builders); its Files widened to vu0r.c, vu0r_params.h, keys_vu.c, vita/main.c, vu0r_native_test.c
 - 2026-12-24T11:43Z vita 7: #491 attempt 1 reported (rbgjoin=1: ? scenes -60 per 60 pictures on tt and the storm, -52 on dj; the proposal's 16 x 33 target lost a row, now 32 x 17), reviewed, gating; #498 filed; rbgpu=2 owed on the console
+- 2026-12-24T11:47Z vita 7: #491 attempt 1 gate PASS, in batch 121; #490 and #427 working
