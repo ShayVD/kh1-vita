@@ -1233,9 +1233,10 @@ VU0 builders now draw, the landscape fell from 0.0.64's ~17.6 to ~13-15 pictures
 
 The particles and trails (src/ppp: pppKeShpTail's func_001b8198, the model builder func_001b3870) nearly double every
 thread, and not by fill (the GPU waits ~34 ms a window there). The path is the emulated one, paid per particle object:
-- **game thread:** the builders, translated VU0 macro code (one C call an op on the PlatVu0 register file), then
-  func_00181b30 sends **one GIF DMA a particle object** (~6,400 a window, ~250 a picture, ~0.8 KB each);
-- **GS worker:** each send parsed register by register (func_00181b30's blocks ~305 ms a window);
+- **game thread:** the builders, translated VU0 macro code (one C call an op on the PlatVu0 register file),
+  which send **one GIF DMA a particle object** themselves (~6,400 a window, ~250 a picture, ~0.8 KB each);
+- **GS worker:** each send parsed register by register (their blocks ~305 ms a window; the log named them
+  func_00181b30, the last `PlatDmaSend` caller, as every log did before #472 and #495);
 - **GPU thread:** the GS path's primitives recorded and batched (r_prim ~250 ms a window).
 Beside them, the texture stream is still the worker's largest item: renderer B's uploads (func_0015ff78, ~2.6 M image
 qwords a window) ~463 ms of w_block, of it ~240 ms comparing bytes that did not change. In every world the same
@@ -1255,12 +1256,13 @@ paths run (main's sweep: the GPU thread the limit everywhere), so what follows i
   work that is independent of the frame's order.
 
 **The plan, in order of what it takes off the three threads:**
-1. **The ppp particles native.** (a) One DMA send for all of a frame's particle packets (func_00181b30 sends each
-   object's; the chain kept in order), so the walk, the worker op and the sync are paid once; (b) the GS worker reads
-   those packets' PACKED vertex streams in bulk (as the VU1 kicks' fast path) or, better, the particles become a
-   native op: their vertices converted once into the GPU's form and drawn per texture / blend state; (c) the builders'
-   VU0 ops inlined and in NEON (vu0r_ops.h: a float32x4 per VF register, no call an op), their scratchpad copies by
-   reference. Expected in effect-heavy windows: game -10 to -15 ms, worker -10 to -15, GPU thread -10 to -15.
+1. **The ppp particles native.** (a) One DMA send for all of a frame's particle packets (the builders send each
+   object's, inside func_00181b30's draw; the chain kept in order), so the walk, the worker op and the sync are paid
+   once; (b) the GS worker reads those packets' PACKED vertex streams in bulk (as the VU1 kicks' fast path) or, better,
+   the particles become a native op: their vertices converted once into the GPU's form and drawn per texture / blend
+   state; (c) the builders' VU0 ops inlined and in NEON (vu0r_ops.h: a float32x4 per VF register, no call an op), their
+   scratchpad copies by reference. Expected in effect-heavy windows: game -10 to -15 ms, worker -10 to -15, GPU thread
+   -10 to -15.
    **0.0.71, experimental:** ordered owned GIF batches scoped to `func_00181b30`, plus bulk PACKED
    ST/RGBAQ/XYZ2 decode. Default 0 in 0.0.71; **default 1 from 0.0.72**, with `pppnative=0` for comparisons.
    The original builders remain; native GPU vertex storage and NEON builder math are pending.
@@ -1506,8 +1508,10 @@ there was no recent Destiny Islands log with these lines):
 | Dive fights 10,000-11,500 | 6 | 14 + 16 + 140 | 82 (VU1 18) | 75 (VU1 14), 7.4 MB, 6.3 MB DIRECT | 95 |
 | Traverse Town 8,100-9,000 | 167 + 40 | 33 + 33 + 259 | 82 (VU1 29) | 51 (VU1 7), 5.2 MB, 4.6 MB DIRECT | 60 |
 
-(The draw list's node send is dmapool.c func_00106b98, the interrupt callback that sends a node's chain; the P1 shadows
-are shadow.c's two senders, ~29 ms in Traverse Town and ~11 in the Dive.)
+(The draw list's node send is mdlpkt.c func_00108d90, the interrupt callback that sends a node's chain on channel 1. The
+log named it dmapool.c func_00106b98, which sends on channel 2 only: before #472 a chain started by a CHCR write kept the
+last `PlatDmaSend` caller's name. The P1 shadows were logged under shadow.c's two senders, ~29 ms in Traverse Town and
+~11 in the Dive: func_00127500 sends the END blocks, and the set-ups logged as func_001274c8 are func_00108d90's too.)
 
 **What the object chains are** (host, `KH1_HOST_CHAINLOG=F0:F1`, a new diagnostic printing every VIF1 chain that is
 neither the grid's nor renderer B's, tag by tag, with its DIRECTs; dive_en.txt frame 4,601, shop_en.txt frame 9,001).
@@ -1690,7 +1694,7 @@ slots are kept, put back and compared now (the check modes only).
   the Vita. What natcall's shape would leave out of the rest is the VIF reader over each batch's few codes, the data
   already going in runs; the large part natcall gained for renderer B (the cached runs' unpacks owed, the payloads
   straight into the pool, one hand-off a draw) is vu1_draw.h's hit path for P0 / P4, ggdrn's. So the next step is the
-  Vita's numbers with p2ref (the `walk senders` line's dmapool sender), then decide.
+  Vita's numbers with p2ref (the `walk senders` line's dmapool sender; since #472 mdlpkt.c func_00108d90), then decide.
 
 
 ### Stage 6 closed: P13 on the Destiny Islands' beach, natbsend / natonepin on the Vita (2026-11-12, `feat/stage6-p13`, VPK 0.3.11)
@@ -1752,12 +1756,13 @@ heavy windows: 93 of 825 kept chains hashed a window instead of 770). The game t
 is not pinned (1,011 -> 1,034 / 1,041 ms); in windows pinned at ~1.85 s the time saved goes to more frames. Both stay
 on by default.
 
-**Renderer A's object chains: not worth a native path.** Their sender (dmapool.c `func_00106b98`, the `walk senders`
-line; each Vita run loads the code at its own base, so subtract the log's `image: code` base and add 0x81000000 for
-`addr2line`) took 48.7 ms a shop_vita window (22.0 VU1) and 21.8 a beach window (8.9 VU1): 13-27 ms of walk outside
-VU1, of a 1.0-1.2 s game thread. A natcall-shaped path would leave out the VIF reader over a batch's few codes (the
-data already goes in runs, p2ref passes the textures by reference): ~5-10 ms a window, for a new parse-and-check path.
-Not done; dma-walk's estimate (~1 % of the game thread) holds.
+**Renderer A's object chains: not worth a native path.** Their sender (mdlpkt.c `func_00108d90`; the
+`walk senders` line said dmapool.c `func_00106b98` before #472; each Vita run loads the code at its own base, so
+subtract the log's `image: code` base and add 0x81000000 for `addr2line`) took 48.7 ms a shop_vita window (22.0 VU1)
+and 21.8 a beach window (8.9 VU1): 13-27 ms of walk outside VU1, of a 1.0-1.2 s game thread. A natcall-shaped path
+would leave out the VIF reader over a batch's few codes (the data already goes in runs, p2ref passes the textures by
+reference): ~5-10 ms a window, for a new parse-and-check path. Not done; dma-walk's estimate (~1 % of the game thread)
+holds.
 
 **New: a measuring route into any room.** `goto=W,R,E` (Vita config.txt; host `KH1_HOST_GOTO=W,R,E`; platform/room.h)
 calls the game's own room change (roomload.c `func_00112b48(W, R, area, E)`, the area from `func_00111660`) once the
@@ -3597,9 +3602,10 @@ shadergen.c, natgrid's replay: ggdrn's).
 
 **Reading the log's addresses.** The Vita loads the eboot 0x1000 above its link address (the log's `image: code
 81001000`, the ELF's LOAD at 0x81000000), so a `walk senders` / `gs senders` address names its function with
-`addr2line -e out/vita/kh1.elf 0x<address - 0x1000>`. In 0.2.0: `8102db07` is dmapool.c **func_00106b98** (the draw
-list's node send: renderer A's object chains, as in "Stage 6: renderer A's objects"), `81069c83` mdlgs func_0015ff78
-(renderer B's textures on the GIF channel), `81034cc1` / `81034d21` shadow.c, `810300f5` gspkt.
+`addr2line -e out/vita/kh1.elf 0x<address - 0x1000>`. In 0.2.0: `8102db07` is dmapool.c **func_00106b98** (logged for
+renderer A's object chains, as in "Stage 6: renderer A's objects"; their real sender is mdlpkt.c func_00108d90, #472),
+`81069c83` mdlgs func_0015ff78 (renderer B's textures on the GIF channel), `81034cc1` / `81034d21` shadow.c, `810300f5`
+gspkt.
 
 **The 1.5 s window is not the walk's overhead.** From frame 35,889 to the log's end (the beach, world 1 room 0 =
 di00_01, after an event ended and xl_limit.x was loaded again; `room change` lines) natp23 drew **0** P2 / P3 batches:
@@ -4367,8 +4373,8 @@ thread ran over the whole route: a ranking, not ms):
 | waiting for the GS worker | 312 | 7.1 | the lens flares' depth store | gone with `zstore=1` (#76) |
 | **walk: the map's grid, P0 + P3** | 129 + 133 | 5.9 | 44 + 44 sends | the map (ggdrn): left alone |
 | **walk: renderer B's sends** | 14 + 24 + 132 | 3.8 | header, program and mesh chains, 1,008 each; 99 of the mesh's 132 ms is the VU1 hand-over | #78 (natonekey / natonetpl); the objects' sessions |
-| walk: other VIF1, the frame's packet pool (func_00106b98, dmapool.c) | 40 | 0.9 | 207 sends, 4.9 MiB, 3.5 MiB of it DIRECT pixels (by reference: p2ref); 18 ms of it VU1 | renderer A's objects |
-| walk: other VIF1, the shadows (func_001274c8 / func_00127500, shadow.c) | 17 | 0.4 | 203 sends, 7 ms of it VU1 (P10) | |
+| walk: other VIF1, renderer A's node send (func_00108d90, mdlpkt.c; logged as func_00106b98, #472) | 40 | 0.9 | 207 sends, 4.9 MiB, 3.5 MiB of it DIRECT pixels (by reference: p2ref); 18 ms of it VU1 | renderer A's objects |
+| walk: other VIF1, the shadows (set-ups func_00108d90, logged as func_001274c8, #472; END blocks func_00127500, shadow.c) | 17 | 0.4 | 203 sends, 7 ms of it VU1 (P10) | |
 | walk: GIF, renderer B's texture uploads (func_0015ff78, mdlgs) | 23 | 0.5 | 951 sends, 26.0 MiB, by reference (gifref) | the objects' textures session |
 | walk: GIF, the GS packets (func_00237018, gspkt) | 9 | 0.2 | 572 sends, 0.6 MiB | |
 | walk: GIF, the shadows' | 5.5 | 0.1 | 291 sends | |

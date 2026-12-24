@@ -124,3 +124,10 @@ Lines that must not change: `texcheck=` 0 differ (when the check is on), the `te
 conversions in the same range (the refused textures were already loose), and `texture cache (texcachemb=48)` texels held.
 The `texrefuse` line's reason counts say which of `take()`'s refusals happened (budget, slots, memory); "no memory" would
 point at newlib's heap rather than the budget as the next issue.
+
+## The heap behind "no memory" (#499, 2026-12-24)
+
+The arena maximum this log met is explained in docs/vita-gpu-memory-stalls.md, "newlib's heap": the cache's texels and
+raw words, a 24 MiB index copy that is mostly empty, and the frame's texel chunks. `heapres=6` keeps a reserve by dropping
+textures no frame drew for 120 frames. In a view that draws the whole budget, as this one did, no entry is that old, so
+the reserve is not kept there and the refusals above can still happen; the `heapres=` line counts those times.

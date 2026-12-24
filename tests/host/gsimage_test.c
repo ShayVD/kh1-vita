@@ -800,6 +800,118 @@ int main(void) {
 #undef DN
     }
 
+    /* #501 (gsimage.c ldown): loads first copied while texsrc was off, as after a failed frame copy (pipes.c
+     * snap_give_up: kh1_gsmem_lz_off; snap_try turns both back on).  With texsrc on again the same bytes bind to that
+     * copy: nothing stored from then on though the rectangle is stored over before each, GS memory, the frame copy and
+     * the send-side map (smap=2) right; new bytes then go into another buffer, the frame copy's notes still read the old
+     * one's.  ldown=0: stored every time, as before.  Large and small, smlsrc=2 checking the small copies */
+    {
+        static u8 ob[0x10000];
+        static u32 row[128];
+        extern int kh1_gs_ldsrc, kh1_gs_smlsrc, kh1_gs_smap, kh1_gs_ldown;
+        extern u32 kh1_gs_ld_src, kh1_gs_ld_drops, kh1_gs_ld_owned[2], kh1_gs_ld_stores, kh1_gs_sml_n[4], kh1_gs_smap_n[8];
+        extern u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks;
+        u32 kh1_gs_smap_differ(void);
+        u32 m, i, w, bp, own, bnd, st, bg, bb, map, drp, chk, bad, kb0 = kh1_gsmem_kblazy, blocks;
+#define OPIX(x, y) (ob[((y) * w + (x)) * 4] | ob[((y) * w + (x)) * 4 + 1] << 8 | ob[((y) * w + (x)) * 4 + 2] << 16 | \
+                    (u32)ob[((y) * w + (x)) * 4 + 3] << 24)
+#define OLOAD() sm_load(KH1_PSMCT32, bp, w / 64, 0, 0, w, w, ob)
+#define OBAD() for (y = 0; y < w; y++) for (x = 0; x < w; x++) \
+                   bad += kh1_gsmem_read_pixel(KH1_PSMCT32, bp, w / 64, x, y) != OPIX(x, y)
+#define BOUND() (small ? kh1_gs_sml_n[0] : kh1_gs_ld_src)
+        kh1_gs_ldsrc = 1;
+        kh1_gs_smap = 2;
+        for (m = 0; m < 4; m++) { /* (bit 0 small, bit 1 ldown=0) */
+            int small = m & 1, on = !(m & 2);
+            kh1_gsq_sync();
+            kh1_gsmem_reset();
+            kh1_gs_smlsrc = 2;
+            kh1_gs_ldown = on;
+            w = small ? 64 : 128;
+            blocks = w * w / 64;
+            bp = 0x2000 + m * 0x200;
+            for (x = 0; x < w * w * 4; x++) ob[x] = (u8)(pat(x, m, 0x501) >> 3);
+            own = kh1_gs_ld_owned[small];
+            bnd = BOUND();
+            kh1_gsmem_lz_off();
+            for (i = 0, bad = 0; i < 4; i++, t_frame++) {
+                OLOAD();
+                kh1_gsq_sync();
+                OBAD();
+                kh1_gsmem_write_pixel(KH1_PSMCT32, bp, w / 64, 9 + i, 11, 0x12345678); /* (stored over between) */
+            }
+            CHECK("ldown: texsrc off: the loads stored, none bound", !bad && BOUND() == bnd && kh1_gs_ld_owned[small] == own);
+            CHECK("ldown: texsrc off: the map as the mirror", kh1_gs_smap_differ() == 0);
+            chk = kh1_gs_sml_n[3]; /* (from here: the first load above may give up a copy made with smlsrc=1, not hashed) */
+            kh1_gsmem_texsrc = 1; /* (snap_try) */
+            kh1_gsmem_kblazy = kb0;
+            st = kh1_gs_ld_stores;
+            bg = kh1_gsmem_bg_hits;
+            bb = kh1_gsmem_bg_blocks;
+            map = kh1_gs_smap_n[1];
+            for (i = 0; i < 20; i++, t_frame++) {
+                OLOAD();
+                kh1_gsq_sync();
+                if (i % 5 == 4) { /* (read back now and then: a source's block is stored by it) */
+                    OBAD();
+                }
+                kh1_gsmem_write_pixel(KH1_PSMCT32, bp, w / 64, 9 + i, 11, 0x12345678);
+            }
+            CHECK("ldown: texsrc on again: GS memory the bytes loaded", bad == 0);
+            CHECK("ldown: the map as the mirror", kh1_gs_smap_differ() == 0);
+            if (!on) {
+                CHECK("ldown=0: the loads never bound, stored every time", BOUND() == bnd && kh1_gs_ld_owned[small] == own &&
+                      kh1_gs_smap_n[1] == map && kh1_gsmem_bg_hits - bg + kh1_gs_ld_stores - st == 20);
+                continue;
+            }
+            CHECK("ldown: the copy its uploads' source, once", kh1_gs_ld_owned[small] == own + 1);
+            CHECK("ldown: every load bound to it", BOUND() == bnd + 20);
+            CHECK("ldown: none stored", kh1_gs_ld_stores == st && kh1_gsmem_bg_hits == bg && kh1_gsmem_bg_blocks == bb);
+            CHECK("ldown: the send-side map told so", kh1_gs_smap_n[1] == map + 20);
+            /* the frame copy's notes point into the copy; other bytes then go into another buffer */
+            OLOAD();
+            kh1_gsq_sync();
+            kh1_gsmem_snap_take();
+            for (i = y = 0; y < w; y += 8)
+                for (x = 0; x < w; x += 8) {
+                    u32 sw;
+                    i += kh1_gsmem_snap_src32(kh1_gsmem_addr(KH1_PSMCT32, bp, w / 64, x, y) >> 6, &sw) != 0;
+                }
+            CHECK("ldown: the frame copy notes every block of it", i == blocks);
+            CHECK("ldown: smlsrc=2: the copy not changed", kh1_gs_sml_n[3] == chk);
+            drp = small ? kh1_gs_sml_n[1] : kh1_gs_ld_drops;
+            for (x = 0; x < w * w * 4; x++) ob[x] ^= 0xFF;
+            for (i = 0; i < 300 && (small ? kh1_gs_sml_n[1] : kh1_gs_ld_drops) == drp; i++) { /* (its copy the oldest) */
+                static u8 oth[0x10000];
+                if (!i) OLOAD();
+                oth[0] = (u8)i, oth[1] = (u8)(i >> 8), oth[2] = (u8)m;
+                sm_load(KH1_PSMCT32, 0x3000, w / 64, 0, 0, w, w, oth);
+            }
+            kh1_gsq_sync();
+            for (x = 0; x < w * w * 4; x++) ob[x] ^= 0xFF;
+            for (y = 0, bad = 0; y < w; y++) {
+                kh1_gsmem_snap_read_rect(KH1_PSMCT32, bp, w / 64, 0, y, w, 1, row, w);
+                for (x = 0; x < w; x++) bad += row[x] != OPIX(x, y);
+            }
+            CHECK("ldown: the copy given up, not written again: the frame copy still reads the old bytes", i < 300 && !bad);
+            for (x = 0; x < w * w * 4; x++) ob[x] ^= 0xFF;
+            bad = 0;
+            OBAD();
+            CHECK("ldown: and GS memory the new ones", bad == 0);
+        }
+        kh1_gsq_sync();
+        kh1_gsmem_reset();
+        kh1_gs_smap = 0;
+        kh1_gs_smlsrc = 1;
+        kh1_gs_ldown = 1;
+        printf("gsimage_test: ldown: %u large and %u small copies made their uploads' source\n", kh1_gs_ld_owned[0],
+               kh1_gs_ld_owned[1]);
+#undef OPIX
+#undef OLOAD
+#undef OBAD
+#undef BOUND
+    }
+
     if (fails) { printf("gsimage_test: %d of %d failed\n", fails, checks); return 1; }
     printf("gsimage_test: PASS (%d checks)\n", checks);
     return 0;

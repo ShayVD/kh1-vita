@@ -69,6 +69,12 @@
  *                             once JC_KEEP frames old (default 4, 1-8); 0 off, only the head leaves the lookup (as before)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
  *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
+ *       heapres=N             #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): MiB of newlib's heap the texture
+ *                             cache and the frame's texel chunks leave free (default 6, 0-32; 0: they fill it, as before)
+ *                             by giving up entries no frame drew for 120 frames and chunks idle for 16 copies
+ *       heapown=1             #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): a diagnostic, off by default: who
+ *                             holds newlib's heap, by the code address that asked (main.c's malloc; the `heap owners`
+ *                             lines every 2 s).  A `heapown` before the other keys sees the most blocks
  *       texoom=0              2026-11-20 (docs/native-map-renderer.md "The new area's collapse"): a texture the cache
  *                             cannot allocate (the heap full) is refused (a loose texture converted on every use), as
  *                             before; 1, the default: the oldest entries not drawn this frame are dropped and it is kept
@@ -428,6 +434,9 @@
  *                             frame copy); 1, the default: the take comes by the buffers waiting (snap_same), page 0
  *                             left alone (Traverse Town's event: a T8H 256 x 256 at TBP 0 read back every frame)
  *       ldsrcsmall=0          #400: the old name of smlsrc= (above; one switch, the last line of either name wins)
+ *       ldown=0               #501 (gsimage.c): a kept load copied while texsrc was off (after a failed frame copy)
+ *                             stored for as long as its bytes come again, as before; 1, the default: bound to its copy
+ *                             the first time they come with texsrc on (the `ldsrclarge=` line's last counts)
  *       ldsrclarge=0          #327: with ldsrc=1, the large loads stored as in 0.0.985-#327; 1, the default: bound
  *       pendsrc=0             stage 4 finish: the GPU thread's uploads into targets read every block from the frame copy
  *                             (a block it only noted decoded into it first; the large uploads' blocks stored at the take
@@ -495,6 +504,7 @@
  *
  * Not part of the PS2 build. */
 #include "keys.h"
+#include <psp2/kernel/sysmem.h>
 
 int kh1_keys_gs(char *line, char *v) {
     if (strcmp(line, "qwake") == 0) kh1_gsq_qwake = atoi(v); /* 2026-11-14 (gsqueue.c) */
@@ -554,6 +564,12 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "natwhole") == 0) { extern int kh1_pipes_nat_whole; kh1_pipes_nat_whole = atoi(v); }
     else if (strcmp(line, "clutskip") == 0) { extern int kh1_pipes_clutskip; kh1_pipes_clutskip = atoi(v); }
     else if (strcmp(line, "texskip") == 0) { extern int kh1_pipes_texskip; kh1_pipes_texskip = atoi(v); }
+    else if (strcmp(line, "heapres") == 0) { /* #499 (texcache.c heap_trim, pipes.c) */
+        extern u32 kh1_heap_reserve;
+        int mb = atoi(v);
+        if (mb >= 0 && mb <= 32) kh1_heap_reserve = (u32)mb << 20;
+    }
+    else if (strcmp(line, "heapown") == 0) { extern void kh1_vita_heapown_start(void); if (atoi(v)) kh1_vita_heapown_start(); } /* #499 */
     else if (strcmp(line, "texoom") == 0) kh1_texcache_oom = atoi(v); /* 2026-11-20 (texcache.c take) */
     else if (strcmp(line, "texrefuse") == 0) { extern int kh1_pipes_texrefuse; kh1_pipes_texrefuse = atoi(v); } /* #179 */
     else if (strcmp(line, "texver") == 0) { extern int kh1_pipes_texver; kh1_pipes_texver = atoi(v); }
@@ -667,6 +683,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "smapskip") == 0) { extern int kh1_gs_smapskip; kh1_gs_smapskip = atoi(v); } /* #427 (gsimage.c) */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_smlsrc; kh1_gs_smlsrc = atoi(v); } /* #400: smlsrc's old name */
+    else if (strcmp(line, "ldown") == 0) { extern int kh1_gs_ldown; kh1_gs_ldown = atoi(v); } /* #501 (gsimage.c) */
     else if (strcmp(line, "ldsrclarge") == 0) { extern int kh1_gs_ldsrc_large; kh1_gs_ldsrc_large = atoi(v); } /* #327 (gsimage.c) */
     else if (strcmp(line, "freeclean") == 0) { extern int kh1_gsmem_freeclean; kh1_gsmem_freeclean = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "srcrect") == 0) { extern int kh1_gsmem_srcrect; kh1_gsmem_srcrect = atoi(v); } /* #327 (gsmem.c) */
@@ -759,7 +776,10 @@ void kh1_keys_gs_log_window(int part) {
         }
         { /* #327 (gsimage.c ldsrclarge, gsmem.c freeclean; the small loads: main.c's smlsrc= line) */
             extern int kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
-            vlog("kh1-vita: ldsrclarge=%d freeclean=%d\n", kh1_gs_ldsrc_large, kh1_gsmem_freeclean);
+            extern int kh1_gs_ldown;
+            extern u32 kh1_gs_ld_owned[2];
+            vlog("kh1-vita: ldsrclarge=%d freeclean=%d ldown=%d: %u large and %u small copies made own so far\n",
+                 kh1_gs_ldsrc_large, kh1_gsmem_freeclean, kh1_gs_ldown, kh1_gs_ld_owned[0], kh1_gs_ld_owned[1]);
         }
         { /* 2026-11-14 (gsqueue.c qwake) */
             static u32 w0[6];
@@ -1585,6 +1605,75 @@ void kh1_keys_gs_log_window(int part) {
                      kh1_texcache_budget >> 18, tc->texels >> 10, kh1_texcache_budget >> 10,
                      tc->evict_budget - eb0, tc->evict_slots - es0, tc->decodes - dc0, tc->redecodes - rd0,
                      tc->changed - ch0, (u32)mi.uordblks >> 10, (u32)mi.arena >> 10);
+                { /* #499 (main.c's malloc): the heap's free room, its failures by the address that asked, its owners */
+                    extern int _newlib_heap_size_user; /* (VPK_PROCESS_PARAMS) */
+                    extern volatile u32 kh1_vita_heap_fails, kh1_vita_heap_lost;
+                    extern u32 kh1_vita_heap_own[256][3], kh1_vita_heap_fail[24][4];
+                    extern int kh1_vita_heapown;
+                    extern u32 kh1_vita_heap_least; /* (also looked at beside each texture's and chunk's allocation) */
+                    static u32 hf0;
+                    u32 room = (_newlib_heap_size_user - (u32)mi.uordblks) >> 10, i, j, n;
+                    char line[1000];
+                    int len;
+                    SceKernelFreeMemorySizeInfo fm;
+                    memset(&fm, 0, sizeof fm);
+                    fm.size = sizeof fm;
+                    sceKernelGetFreeMemorySize(&fm);
+                    if (room << 10 < kh1_vita_heap_least) kh1_vita_heap_least = room << 10;
+                    len = snprintf(line, sizeof line, "kh1-vita: heap: %u KiB free of %u (%u never asked for), the least "
+                                   "so far %u; the app's memory no block has taken: %u KiB (CDRAM %u, physically "
+                                   "contiguous %u); %u allocations failed (%u in all)", room, _newlib_heap_size_user >> 10,
+                                   (_newlib_heap_size_user - (u32)mi.arena) >> 10, kh1_vita_heap_least >> 10, (u32)fm.size_user >> 10,
+                                   (u32)fm.size_cdram >> 10, (u32)fm.size_phycont >> 10, kh1_vita_heap_fails - hf0,
+                                   kh1_vita_heap_fails);
+                    hf0 = kh1_vita_heap_fails;
+                    for (i = 0; i < 24 && kh1_vita_heap_fail[i][0] && len < (int)sizeof line - 80; i++)
+                        len += snprintf(line + len, sizeof line - len, "%s %08x %u (last %u bytes, most %u)", i ? "," : ":",
+                                        kh1_vita_heap_fail[i][0], kh1_vita_heap_fail[i][1], kh1_vita_heap_fail[i][2],
+                                        kh1_vita_heap_fail[i][3]);
+                    vlog("%s\n", line);
+                    {
+                        extern u32 kh1_heap_reserve, kh1_heap_trims, kh1_heap_trim_bytes, kh1_heap_short;
+                        extern volatile u32 kh1_pipes_ck_early, kh1_pipes_ck_shed;
+                        vlog("kh1-vita: heapres=%u: so far %u old textures given up for the reserve (%u KiB), %u times too "
+                             "few were old; %u texel chunks freed early, %u textures dropped for a chunk\n",
+                             kh1_heap_reserve >> 20, kh1_heap_trims, kh1_heap_trim_bytes >> 10, kh1_heap_short,
+                             kh1_pipes_ck_early, kh1_pipes_ck_shed);
+                    }
+                    if (kh1_vita_heapown) {
+                        static u8 done[256];
+                        u32 all = 0;
+                        for (i = 0; i < 256; i++) done[i] = 0, all += kh1_vita_heap_own[i][1];
+                        len = snprintf(line, sizeof line, "kh1-vita: heap owners (KiB, blocks): %u KiB known, %u before "
+                                       "heapown= was read, %u blocks not kept;", all >> 10,
+                                       ((u32)mi.uordblks - all) >> 10, kh1_vita_heap_lost);
+                        if (kh1_natvb_ixm) { /* (natvbixm's copy of the whole arena holds only the indices) */
+                            u32 w = kh1_natvb_bytes / 4, k, any, p1 = 0, p4 = 0, a4 = 0;
+                            const u32 *m = (const u32 *)(const void *)kh1_natvb_ixm;
+                            for (i = 0; i < w; i += 256) {
+                                for (k = 0, any = 0; k < 256; k++) any |= m[i + k];
+                                p1 += any != 0;
+                                a4 |= any;
+                                if ((i & 1023) == 768) p4 += a4 != 0, a4 = 0;
+                            }
+                            vlog("kh1-vita: natvb's index copy: %u of %u KiB hold a byte not 0 (by 1 KiB pieces; by 4 KiB "
+                                 "%u)\n", p1, kh1_natvb_bytes >> 10, p4 * 4);
+                        }
+                        for (n = 0; n < 64; n++) {
+                            for (i = 0, j = 256; i < 256; i++)
+                                if (!done[i] && (j == 256 || kh1_vita_heap_own[i][1] > kh1_vita_heap_own[j][1])) j = i;
+                            if (j == 256 || kh1_vita_heap_own[j][1] < 32768) break;
+                            done[j] = 1;
+                            if (len > (int)sizeof line - 60) {
+                                vlog("%s\n", line);
+                                len = snprintf(line, sizeof line, "kh1-vita: heap owners, more:");
+                            }
+                            len += snprintf(line + len, sizeof line - len, " %08x %u %u,", kh1_vita_heap_own[j][0],
+                                            kh1_vita_heap_own[j][1] >> 10, kh1_vita_heap_own[j][2]);
+                        }
+                        vlog("%s\n", line);
+                    }
+                }
                 { /* 2026-11-20 (texoom, texcache.c take) */
                     static u32 em0, af0;
                     vlog("kh1-vita: texoom=%d: %u entries dropped because an allocation failed, %u allocations "

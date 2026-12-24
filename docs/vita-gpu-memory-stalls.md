@@ -60,3 +60,81 @@ second each cycle, so a failed allocation no longer costs ~4 s. The switch is gl
 `vglMalloc` fallbacks also return NULL, and not every vitaGL caller checks for that (for example a shader's
 uniform blocks), so fail-fast trades a short stall for a possible crash. `vglunsafe=0` stays as the switch for
 comparisons. `gpushed=1` is unchanged.
+
+## newlib's heap (#499, 2026-12-24)
+
+newlib's heap is 160 MiB (`VPK_PROCESS_PARAMS`, host/vita/main.c) and is apart from vitaGL's pools above. On tt, tt2 and
+di3scene it used to run to under 1 MiB free. In di3scene's loads the GPU frame's copy of the texels then failed (`pipes: the
+frame's copy failed`), here and in two console logs.
+
+### Who holds it at the peak
+
+`heapown=1` (Vita3K, develop 42f54628 plus the measuring commit), the window with the least room, KiB:
+
+| owner | tt | tt2 | di3scene | what it is |
+|---|---:|---:|---:|---|
+| texture cache, texels | 44,703 | 45,060 | 44,672 | a cache: fills to `texcachemb=48` |
+| texture cache, raw words | 7,376 | 7,312 | 6,860 | the same entries' GS words, **not in that budget** |
+| natvb's index copy (`natvbixm`) | 24,576 | 24,576 | 24,576 | one block as large as natvb's arena |
+| recorder's vertex and uniform rings | 18,432 | 18,432 | 18,432 | need, once |
+| frame's texel chunks (`snapchunk`) | 11,264 | 12,288 | 13,120 | a room load's burst, then kept idle for 600 copies |
+| GS queue's ring, recording queue, by-reference pool | 14,336 | 14,336 | 14,336 | need, once |
+| GS memory copies (frame copy, read_rect) | 8,192 | 8,192 | 8,192 | need, once |
+| free | 642 | 191 | 528 | |
+
+The rest, about 34 MiB, is tables made once (natmap's room and stub tables, the caches' scratch, the recorder's
+records) and small blocks. The jump from 81.5 to about 150 MiB in one window is the first room: the index copy
+(24 MiB), natmap's and the recorder's tables, 25 MiB of textures and the chunks. The fall later on tt is the cache
+dropping old entries for want of a slot.
+
+So most of the peak is a cache, but not one that stops at the limit by design: its budget is a number of texels that
+does not know the raw words, the chunks or the heap. Every entry it dropped at the peak was one nothing drew.
+
+**The index copy is mostly empty.** It mirrors the arena at the same offsets but only index bytes are written. On the
+tt route at most 2,059 of its 24,576 KiB held a byte that is not 0 (2,824 KiB counted by 4 KiB pieces). A copy of the
+indices alone would give back about 20 MiB, more than any change to the caches (natdraw.c, natmap.c, natobj.c,
+b3870mesh.c and cmdbuf.c address it; not done here).
+
+### What fails, and what it does then
+
+Counted by the address that asked, in the `heap:` line, always on (main.c's malloc; the address is looked up with
+`arm-vita-eabi-addr2line -e build/work/vita/kh1.elf`). Seen failing on these routes:
+
+| allocation | when it fails |
+|---|---|
+| texture cache entry (texcache.c `tc_alloc`) | the oldest entry goes and it asks again (`texoom=1`); raw words: the entry has none, so a stamp miss is hashed |
+| texel chunk (pipes.c `ck_get`) | was: 1 MiB, then the entry's size, then **the copies given up for 60 frames**, the GPU frame on the GS worker. Now it first drops cache entries this frame does not draw |
+| raw-word mask (gsmem.c `kh1_gsmem_tex_rawmask`) | no mask: the texture is read and hashed, asked again next time |
+| tile copy's scratch (vitagl.c `tile_texture`) | that draw takes the no-room path, tried again at its next bind |
+
+By reading, not seen failing: a kept load (gsimage.c `load_kept`) goes through the ring and is stored, so its texture
+has no source key.
+
+### The reserve: `heapres=6` (MiB, the default; 0: as before)
+
+- Before a texture or a chunk is allocated, and every 16 frames, the cache drops its least recently drawn entries until
+  6 MiB are free. Only entries **no frame drew for 120 frames** go: a texture in use is never given up for the
+  reserve, so where a view really needs the whole heap the reserve is not kept (`N times too few were old`).
+- With less than the reserve free, idle chunks are freed after 16 copies instead of 600, all but the last.
+- A chunk that still finds no room drops cache entries (above), with `heapres=0` too; `texoom=0` turns that off.
+
+Vita3K, whole runs (the least room is looked at every 2 s and beside each texture's and chunk's allocation):
+
+| route | least free before (every 2 s only) | least free with `heapres=6` | failed allocations before / after | old entries given up |
+|---|---:|---:|---|---:|
+| tt | 0.01 to 0.6 MiB | 5.8 MiB | 4 / 0 | 26 |
+| tt2 | 0.1 to 0.2 MiB | 5.7 MiB | 1 / 0 | 21 |
+| di3scene | 0.5 MiB | 5.4 MiB | 60 / 0 | 70 |
+| di3scene, `rbgjoin=0 texcachemb=56` | 0.6 MiB | 5.4 MiB | 74 / 0 | 70 |
+| po7 | 2.1 MiB | 5.6 MiB | not counted / 0 | 15 |
+| dcscene | 5.6 MiB (0.3 never asked for) | 5.9 MiB | 105 textures dropped / 4 | 116 |
+
+- No more work: textures decoded and decoded again are the same or fewer over each whole run (tt 329 against 330, di3scene
+  1,054 with 123 again in both), and texture uploads are the same in every benchmark window.
+- `heapres=0` on the same build with the di3scene line's switches: two cache entries dropped for a chunk, and the copy was
+  not given up.
+- dcscene's 4 failures are pieces: 6 MiB were free, no piece of 512 KiB. The cache dropped an entry and asked again.
+
+The heap itself stays 160 MiB. The `heap:` line now also prints what the app's memory has left outside every block
+(`sceKernelGetFreeMemorySize`). Vita3K's answer there means nothing; a console log's will say whether a larger heap is
+possible at all.
