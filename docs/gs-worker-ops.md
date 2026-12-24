@@ -1116,7 +1116,10 @@ blocks they still read from the copy by it: `pend_write`'s and `gs_read_block`'s
     kh1-vita: gsprov=1:      1210 blocks: op 8111xxxx sender 81yyyyyy store 3 (upload)
 
 `op` and `sender` are code addresses: name them with `tools/vita/gsops.py` (log address = ELF address + the
-`image: code` offset + 1). A block kept by `snapblk` keeps the writer of its last take. Nothing else reads the
+`image: code` offset + 1). Sender `ffffffff` is no address: it is the shared last slot of the sender census
+(`dmawalk.h` `KH1_DMA_SENDER_REST`, 24 slots on the Vita, 96 on the host), which takes every sender that finds the other
+slots taken, so the row belongs to no one function (#504). The `gs senders` and `walk senders` lines print it as
+"the rest" (#508). A block kept by `snapblk` keeps the writer of its last take. Nothing else reads the
 writer: the stores and the copy are the same as with 0 (host: 140/140 digests the same, `gsprov` 0 against 1, one
 build).
 
