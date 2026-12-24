@@ -129,6 +129,16 @@ u32 kh1_gs_ld_stores, kh1_gs_ld_store_bytes;
  * #400: #327's ldsrcsmall was a second switch for this rule, read nowhere else; config ldsrcsmall= now sets this one */
 int kh1_gs_smlsrc = 1;
 u32 kh1_gs_sml_n[4]; /* small loads put bound to their own copy, own copies given up, checked, differed */
+/* #501 (config ldown=, host KH1_HOST_LDOWN; 1 the default): a kept copy made while texsrc was off is its
+ * uploads' source from the first time its bytes come again with texsrc on.  When the frame's copy finds no memory
+ * (pipes.c snap_give_up) texsrc is 0 for 60 frames or more; a load copied then was not own, and stayed so for as long as
+ * the same bytes came: its upload stored, and its pages copied for the GPU thread, every picture until the scene ended
+ * (di3scene: gs.snap.pages 1,800 -> 4,200).  Nothing writes a kept copy but load_kept's own copy-in, which makes a new
+ * generation, so the bytes are the ones its generation names whether it was own then or not; from here on it is
+ * replaced, never written again (copy_drop), as any own copy.  0: not own until its bytes change, as before.
+ * kh1_gs_ld_owned: the copies made own so, large and small */
+int kh1_gs_ldown = 1;
+u32 kh1_gs_ld_owned[2];
 static u32 sml_hash(const u8 *p, u32 n) {
     u32 h = 0x811C9DC5u, i;
     for (i = 0; i < n; i++) h = (h ^ p[i]) * 0x01000193u;
@@ -168,6 +178,7 @@ static void ldp_env(void) { /* (the switches' host settings, read at the first u
     done = 1;
     if ((e = getenv("KH1_HOST_SRCBACK"))) kh1_gsmem_srcback = atoi(e);
     if ((e = getenv("KH1_HOST_SRCWAIT"))) kh1_gsmem_srcwait = atoi(e);
+    if ((e = getenv("KH1_HOST_LDOWN"))) kh1_gs_ldown = atoi(e); /* (#501) */
     if ((e = getenv("KH1_HOST_LDPROF"))) kh1_gs_ldprof = atoi(e);
     if (getenv("KH1_HOST_SRCBACK") || kh1_gs_ldprof) atexit(ldp_report);
 }
@@ -802,6 +813,17 @@ static void copy_drop(KeptLoad *e, int small) {
     e->copy = 0;
     e->own = 0;
 }
+/* whether a copy is its uploads' source (own) as the switches are now (#327: ldsrclarge the large ones' off switch,
+ * smlsrc the small ones') */
+static int lk_own(int small) {
+    return kh1_gsmem_texsrc && (small ? kh1_gs_smlsrc : kh1_gs_ldsrc && kh1_gs_ldsrc_large);
+}
+/* e's copy its uploads' source from this load on: what the load op, the check and the send-side map take of it */
+static void lk_bind(KeptLoad *e, int small) {
+    e->own = 1;
+    if (small && kh1_gs_smlsrc == 2) e->chk = sml_hash(e->copy, e->bytes);
+    e->sts = SM_ON ? kh1_gsmem_trust_sample(e->copy, e->bytes) : 0; /* (#423: the binding's ts) */
+}
 static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *src) {
     u32 i, k = nt, b[14], same = 0, h = small ? key_hash(a) : 0;
     for (i = 0; i < nt; i++)
@@ -836,6 +858,10 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
     if (same) {
         if (small) kh1_gs_lg_same++;
         else kh1_gs_loads_same++;
+        if (!t[k].own && kh1_gs_ldown && lk_own(small)) { /* #501: copied while texsrc was off */
+            lk_bind(&t[k], small);
+            kh1_gs_ld_owned[small]++;
+        }
     } else {
         u32 old = k, cap;
         kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: the GS queue and t[k].pos the game thread's (the walker done) */
@@ -897,12 +923,9 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         t[k].h = h;
         t[k].bytes = a[5];
         t[k].keyed = 1;
-        /* (replaced by a new buffer, never overwritten; #327: ldsrclarge the large ones' off switch, smlsrc the
-         * small ones') */
-        t[k].own = kh1_gsmem_texsrc && (small ? kh1_gs_smlsrc : kh1_gs_ldsrc && kh1_gs_ldsrc_large);
         memcpy(t[k].copy, src, a[5]);
-        if (t[k].own && small && kh1_gs_smlsrc == 2) t[k].chk = sml_hash(t[k].copy, a[5]);
-        t[k].sts = t[k].own && SM_ON ? kh1_gsmem_trust_sample(t[k].copy, a[5]) : 0; /* (#423: the binding's ts) */
+        t[k].own = t[k].sts = 0;
+        if (lk_own(small)) lk_bind(&t[k], small); /* (replaced by a new buffer from here on, never overwritten) */
         t[k].gen = ++big_gen;
         t[k].tok = 0;
         t[k].tlvl = t[k].tturn = 0;
