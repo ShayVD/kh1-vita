@@ -36,19 +36,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a2b87df4c2fefaf75"
     },
     {
-      "issue": 507,
-      "branch": "feat/507-scripts-audit-vitagl-backend-py-stops-at",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-507",
-      "started_at": "2026-12-24T23:45Z",
-      "last_commit_at": null,
-      "files": [
-        "scripts/audit_vitagl_backend.py",
-        "Makefile"
-      ],
-      "agent": "a5b7b542287d63826",
-      "reported": true
-    },
-    {
       "issue": 508,
       "branch": "feat/508-walk-census-its-last-slot-also-hides",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-508",
@@ -944,8 +931,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "lane": 7,
     "branch": "batch/124",
     "base": "11b5a75a",
-    "issues": [],
-    "merges": [],
+    "issues": [
+      507
+    ],
+    "merges": [
+      "04a49d42"
+    ],
     "step": "collecting"
   },
   "external": [
