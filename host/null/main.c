@@ -1295,9 +1295,8 @@ static void host_clock_report(void) {
                     printf("kh1-host: srcrect=%d: %u uploads found their rectangle's binding again (not the base's "
                            "newest), nothing bound\n", kh1_gsmem_srcrect, kh1_gsmem_srcrect_repeats);
                     {
-                        extern int kh1_gs_ldsrc_small, kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
-                        printf("kh1-host: ldsrcsmall=%d ldsrclarge=%d freeclean=%d\n", kh1_gs_ldsrc_small,
-                               kh1_gs_ldsrc_large, kh1_gsmem_freeclean);
+                        extern int kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
+                        printf("kh1-host: ldsrclarge=%d freeclean=%d\n", kh1_gs_ldsrc_large, kh1_gsmem_freeclean);
                     }
                 }
             }
@@ -2854,9 +2853,9 @@ int main(int argc, char **argv) {
             extern int kh1_gs_ldsrc_large;
             kh1_gs_ldsrc_large = atoi(getenv("KH1_HOST_LDSRCLARGE"));
         }
-        if (getenv("KH1_HOST_LDSRCSMALL")) { /* #327: config ldsrcsmall= (gsimage.c) */
-            extern int kh1_gs_ldsrc_small;
-            kh1_gs_ldsrc_small = atoi(getenv("KH1_HOST_LDSRCSMALL"));
+        if (getenv("KH1_HOST_LDSRCSMALL")) { /* #400: KH1_HOST_SMLSRC's old name (below, which wins) */
+            extern int kh1_gs_smlsrc;
+            kh1_gs_smlsrc = atoi(getenv("KH1_HOST_LDSRCSMALL"));
         }
         if (getenv("KH1_HOST_SRCRECT")) { /* #327: config srcrect= (gsmem.c) */
             extern int kh1_gsmem_srcrect;

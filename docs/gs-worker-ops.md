@@ -1201,7 +1201,7 @@ written again in place.
 - The list of buffers waiting for a take to be freed (`snp_free`) was 64 long, and freed the oldest when full. The small
   loads give up a few copies a frame and more at a load, so it now grows.
 
-`ldsrc` (the large loads) stays 0. It was turned off in 0.0.984 because the frame copy then stored the bound blocks every
+`ldsrc` (the large loads) stayed 0 here (the default is 1 since 2026-12-15). It was turned off in 0.0.984 because the frame copy then stored the bound blocks every
 frame for the GPU thread's target uploads. Since then the take notes waiting blocks (`snapsrc`), and the readers decode
 them (`pendsrc`, `gsreadsrc`, `srcany`).
 
@@ -1388,7 +1388,7 @@ is drawn again into EE memory when a new line of text is shown, so the bytes rea
 What stores it is `w_load_big` with `ldsrc=0`. A large upload is stored into GS memory, so the frame copy copies it
 and the loose texture reads it from the copy. With `ldsrc=1` it is bound to its kept copy, the take notes it, and
 `srcany` decodes the T4 rectangle from the CT32 note: the same decode on the GPU thread, but no store and no copy.
-`ldsrc` stays 0 by default (0.0.984's measurement, before `pendsrc` / `gsreadsrc` / `srcany`). An A/B in 3:7 and 3:24
+`ldsrc` stayed 0 by default here, and is 1 since 2026-12-15 (0.0.984's measurement, before `pendsrc` / `gsreadsrc` / `srcany`). An A/B in 3:7 and 3:24
 with `ldsrc=1` tells whether it is worth turning on now: the `snapsrc=1 ldsrc=1` line's large uploads bound, and
 `gsprov=1: loose textures` losing the `func_0010c4b0` lines.
 

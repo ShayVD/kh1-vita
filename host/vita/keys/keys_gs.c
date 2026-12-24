@@ -424,11 +424,8 @@
  *                             before; the take moves page 0's version, so textures over page 0 are read again from the
  *                             frame copy); 1, the default: the take comes by the buffers waiting (snap_same), page 0
  *                             left alone (Traverse Town's event: a T8H 256 x 256 at TBP 0 read back every frame)
- *       ldsrcsmall=0          #327: with ldsrc=1, ldgen's small loads stored as before #327; 1, the default: bound too
+ *       ldsrcsmall=0          #400: the old name of smlsrc= (above; one switch, the last line of either name wins)
  *       ldsrclarge=0          #327: with ldsrc=1, the large loads stored as in 0.0.985-#327; 1, the default: bound
- *                             other (attempt 1 of #327: Traverse Town's event, a CT32 256 x 256 and T8 images over it
- *                             every frame, moved every block's version each frame, gpu.gsreads 27 -> 131); 1, the
- *                             default: such rectangles are marked and their uploads stored for 300 worker frames
  *       pendsrc=0             stage 4 finish: the GPU thread's uploads into targets read every block from the frame copy
  *                             (a block it only noted decoded into it first; the large uploads' blocks stored at the take
  *                             as before); 1, the default: a whole CT32 block noted from its source goes in from the
@@ -665,7 +662,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "texkept") == 0) { extern int kh1_gsmem_texkept; kh1_gsmem_texkept = atoi(v); } /* #419 */
     else if (strcmp(line, "smap") == 0) { extern int kh1_gs_smap; kh1_gs_smap = atoi(v); } /* #423 (gsimage.c) */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
-    else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_ldsrc_small; kh1_gs_ldsrc_small = atoi(v); } /* #327 (gsimage.c) */
+    else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_smlsrc; kh1_gs_smlsrc = atoi(v); } /* #400: smlsrc's old name */
     else if (strcmp(line, "ldsrclarge") == 0) { extern int kh1_gs_ldsrc_large; kh1_gs_ldsrc_large = atoi(v); } /* #327 (gsimage.c) */
     else if (strcmp(line, "freeclean") == 0) { extern int kh1_gsmem_freeclean; kh1_gsmem_freeclean = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "srcrect") == 0) { extern int kh1_gsmem_srcrect; kh1_gsmem_srcrect = atoi(v); } /* #327 (gsmem.c) */
@@ -756,10 +753,9 @@ void kh1_keys_gs_log_window(int part) {
                 memcpy(w0, kh1_gsmem_ldp_why, sizeof w0);
             }
         }
-        { /* #327 (gsimage.c ldsrcsmall / ldsrclarge, gsmem.c freeclean) */
-            extern int kh1_gs_ldsrc_small, kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
-            vlog("kh1-vita: ldsrcsmall=%d ldsrclarge=%d freeclean=%d\n", kh1_gs_ldsrc_small, kh1_gs_ldsrc_large,
-                 kh1_gsmem_freeclean);
+        { /* #327 (gsimage.c ldsrclarge, gsmem.c freeclean; the small loads: main.c's smlsrc= line) */
+            extern int kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
+            vlog("kh1-vita: ldsrclarge=%d freeclean=%d\n", kh1_gs_ldsrc_large, kh1_gsmem_freeclean);
         }
         { /* 2026-11-14 (gsqueue.c qwake) */
             static u32 w0[6];
