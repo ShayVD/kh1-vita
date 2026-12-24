@@ -114,6 +114,9 @@
  *       rbgall=0              2026-12-08 (docs/gs-clut-readback.md "Stealth Sneak"): rbgpu for the display target's
  *                             CLUTs only (as 0.0.265); 1, the default: for a readback from any target (the slot
  *                             capture's 0x3700 in Deep Jungle's Stealth Sneak fight)
+ *       rbgjoin=0             #491 (docs/native-rb.md "rbgjoin"): each palette rbgpu draws in a GPU scene of its own (as
+ *                             before); 1, the default: the second of two drawn one after the other goes into the first's
+ *                             scene while that is still open (the rbgjoin line)
  *       pendfast=0            uploads into targets written by the CPU a word at a time (as before 2026-11-02); 1, the
  *                             default: a whole block inside the target as 8 rows of 8 pixels (gxm.c pend_write)
  *       regmap=0              2026-11-15: an indexed texture's region windows through the shader's clamp or taps (as
@@ -255,6 +258,10 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "blitmap") == 0) { /* #481: vitagl.c, a blit's blocks by its own format */
         extern int kh1_vita_blitmap;
         kh1_vita_blitmap = atoi(v);
+    }
+    else if (strcmp(line, "rbgjoin") == 0) { /* #491: vitagl.c rbg_make, two palettes in one scene */
+        extern int kh1_vita_rbgjoin;
+        kh1_vita_rbgjoin = atoi(v) != 0;
     }
     else if (strcmp(line, "tgtpsm") == 0) { /* #486: cmdbuf.c, a transfer's targets by its own format's pages */
         extern int kh1_cmd_tgtpsm;
@@ -583,6 +590,14 @@ void kh1_keys_gpu_log_window(int part) {
             b0 = b;
             c0 = c;
             d0 = d;
+        }
+        { /* #491 (vitagl.c rbg_make) */
+            extern int kh1_vita_rbgjoin;
+            extern volatile u32 kh1_vita_rbg_joined;
+            static u32 j0;
+            u32 j = kh1_vita_rbg_joined;
+            vlog("kh1-vita: rbgjoin=%d: %u CLUTs drawn in the scene of the one before\n", kh1_vita_rbgjoin, j - j0);
+            j0 = j;
         }
         { /* #486 (cmdbuf.c tgt_at, tgtpsm=2) */
             extern int kh1_cmd_tgtpsm;

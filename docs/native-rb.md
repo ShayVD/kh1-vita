@@ -754,3 +754,61 @@ at block 0, into the display's upper bytes. In the storm each display pass after
 
 **When this would matter:** a pass on the wider slot capture that does not cover it whole, after an upload into the shared
 pages. Naming every covered target would then be right, but in tt it hands 100,246 more uploads to the GPU side.
+
+## rbgjoin: the HUD's two palettes in one GPU scene (config `rbgjoin=`, default 1, #491)
+
+Every picture from the first room on (events too, not only with the HUD on screen) reads two CLUTs from the display
+target, CBP 0x0000 and 0x0002. `rbgpu` (docs/gs-clut-readback.md) has the GPU draw each into a palette buffer, and each
+was a GPU scene of its own for 256 texels. With `rbgjoin=1` a palette target is 32 x 17 instead of 16 x 17 and holds two
+palettes, one after the other in memory. A palette made while the scene of the one before is still open goes into that scene, as
+the target's second (`vitagl.c rbg_make`). `rbgjoin=0`: a scene and a 16 x 17 target each, as before.
+
+- **Still open** means: no scene was numbered, fenced or ended since the first palette's draw (`scene_no`, `fenced_to`,
+  `vglGetSceneFence`). A draw that samples the first palette is in another target's scene, which has its own number, so
+  the second is never added after such a draw. A flush, a wait or another target's scene between the two gives the
+  second its own scene and target.
+- **One palette wanted:** it has the first half; the second half's old entry is dropped when its target is drawn again, and
+  the draws that bound either half are waited for first (as before, normally long done).
+- 8 targets are still taken in turn, at most 4 a scene, so a palette lives at least as long as before.
+- Log, each window: `kh1-vita: rbgjoin=N: J CLUTs drawn in the scene of the one before`; J is half of the `rbgpu=` line's
+  drawn count when every pair is joined.
+
+**The layout.** The first draft (#485's) put the palettes in a 16 x 33 target. On Vita3K the last row stayed black, so the
+second palette lost its last 4, 8 or 12 entries, by where the target's memory starts (why is not known, nor whether the
+console does the same). The held pictures were still identical. 32 x 17 needs no second tile and has no such row.
+
+**Measured on Vita3K** (one VPK, `rbgjoin=0` and 1, `gputime=1`; "?" scenes for each 60 pictures, frames 2,700 on):
+
+| route | 0 | 1 |
+| --- | ---: | ---: |
+| tt (Traverse Town) | 195 | 135 |
+| dj (Deep Jungle fight) | 377 | 325 |
+| room 5's storm | 180 | 120 |
+
+Every pair was joined. The time saved is not measured; #485 estimated ~0.3 ms of the console's GPU a picture.
+
+**Batch 121's `gs.snap.pages` was not the join's work** (di3scene, frames 3,300-7,200: 1,798 pages with 0, 4,225 with 1).
+In the runs that read high, and in none that read low, the log has `pipes: the frame's copy failed (no memory: the
+texels' copy, 256 KiB asked ...)` at the GS worker's frame 2,909, in the scene's loads, with newlib's 160 MiB heap all
+but full. The GPU frame then runs on the GS worker for 60 frames (docs/gs-frame-op.md) with `texsrc` 0, and a load
+copy that `gsimage.c load_kept` makes in that time is marked not `own`. It keeps that mark for as long as its bytes come
+again, long after the copies are back: its upload is stored from the kept blocks (`biggen=`), not bound to its source,
+and the frame copy takes its pages again every picture (here 2 loads of 20 blocks, ~120 pages a 2 s window).
+
+| di3scene, frames 3,300-7,200 (Vita3K) | the copy failed | `gs.snap.pages` | `gpu.gsreads` |
+| --- | --- | ---: | ---: |
+| `rbgjoin=0` | no | 1,798 | 12,061 |
+| `rbgjoin=1`, two runs of the same VPK | no | 1,723 and 1,611 | 12,061 |
+| `rbgjoin=1`, batch 121 and its repeat | yes | 4,187 and 4,225 | 12,762 and 12,763 |
+| `rbgjoin=0 texcachemb=56`: a larger texture cache, so the heap ran out with the join off | yes | 4,114 | 12,763 |
+
+Of 9 di3 runs with 1 the copy failed in 2; of 13 with 0 or from before the join, at the default cache, in none. That is too few to
+say whether the join moves the chance. The heap ends this load with under 600 KiB to spare either way.
+
+To tell the two apart in a log: look for the "frame's copy failed" line and a `biggen=` count that stays above 0.
+
+**`rbgpu=2` says nothing on Vita3K:** the CPU does not see the GPU's pixels there, and develop without this change
+"differs" in as many (13,938 of 17,318 on dj; the drawn side reads back as 0). It is owed on the console. In its place a
+diagnostic build drew each new palette a second time the old way, a scene and a 16 x 17 target of its own, and showed
+both on the screen. Held pictures alone are a weak check here: with the second palette's rows deliberately mixed up, all
+8 of dj's stayed identical.
