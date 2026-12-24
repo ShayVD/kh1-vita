@@ -15,7 +15,12 @@ whichever is nearer. More is a difference: a console's run against Vita3K's need
 When one run stopped earlier, the other's later facts are left out. "The first difference is at frame F" says up to
 where two runs can still be compared.
 
-Exit: 0 the same scene, 1 the scenes differ, 2 a log cannot be read or holds too little to judge, or bad arguments.
+A log that holds "the frame's copy failed" (host/null/pipes.c: the heap had no room, #499, #501) is named: the GPU frame
+ran on the GS worker from there until "the frame's copies again", and its counters (gs.snap.pages, gpu.gsreads) are no
+measure of a change. Repeat that run before comparing them.
+
+Exit: 0 the same scene, 1 the scenes differ, 2 a log cannot be read or holds too little to judge, or bad arguments,
+3 nothing of that, but a frame's copy failed in a log (the scene is the same, or it is the one log given).
 """
 import argparse
 import re
@@ -30,6 +35,7 @@ LOADED = re.compile(r"kh1-host: loaded (\S+\.evm):")
 SKIP = re.compile(r"kh1-skip: frame (\d+): (event starts|event ends|event skipped)")
 VIEW = re.compile(r"kh1-vita: view: player (-?\d+) (-?\d+) (-?\d+) ")
 STOP = re.compile(r"kh1-vita: (\d+) frames: stop")
+COPY = re.compile(r"pipes: the frame's (?:copy failed .* at the GS worker's frame (\d+)|copies again at the GS worker's frame (\d+))")
 PERF = re.compile(r"vpk-perfcount: w \d+ (\d+) ")
 
 EXACT, SAMPLED = 5, 300  # units a first position may differ on each axis: from the facts, from the 2 s view lines
@@ -51,6 +57,7 @@ class Log:
         self.start = None       # ("save", slot or None, world, room, entrance) or ("new game",)
         self.slotkey = []
         self.end, self.stopped = 0, False
+        self.lost = []  # [the GS worker's frame a copy failed at, the frame the copies came back or None]
         goto = skipped = False
         skips = False
         for line in text.splitlines():
@@ -96,6 +103,14 @@ class Log:
             m = VIEW.search(line)
             if m and v and not v.view:
                 v.view = tuple(map(int, m.groups()))
+                continue
+            m = COPY.search(line)
+            if m:
+                if not m.group(2):
+                    if not self.lost or self.lost[-1][1] is not None:  # (else a try that failed too)
+                        self.lost.append([int(m.group(1)), None])
+                elif self.lost:
+                    self.lost[-1][1] = int(m.group(2))
                 continue
             m = STOP.search(line) or PERF.search(line)
             if m:
@@ -150,6 +165,11 @@ class Log:
         if s[0] == "new game":
             return "new game"
         return "save %s, in room %d %d (entrance %d)" % ("slot ?" if s[1] is None else "%02d" % s[1], s[2], s[3], s[4])
+
+
+def lost_text(lost):
+    """the frames a log's copies were lost"""
+    return ", ".join("%d-%s" % (a, "the end" if b is None else b) for a, b in lost)
 
 
 def near(fa, va, fb, vb, tol):
@@ -285,6 +305,11 @@ def report(logs, tol):
         elif not logs[0].problem() and not g.problem():
             print("same scene: %s and %s (up to frame %d, times within %d frames)" % (names[0], n,
                                                                                     min(logs[0].end, g.end), tol))
+    for n, g in zip(names, logs):
+        if g.lost:
+            print("COPY FAILED %s: %s: the frame's copy failed (GS worker's frames %s): do not compare its counters "
+                  "(gs.snap.pages, gpu.gsreads), repeat the run" % (n, g.path, lost_text(g.lost)))
+            rc = rc or 3
     return rc
 
 
@@ -314,6 +339,14 @@ kh1-vita: 7000 frames: stop
 """
     title = "kh1-host: room change 3 at frame 8: world 0 room 0 area -1 entrance 0\nkh1-vita: 4500 frames: stop\n"
 
+    fail = ("kh1-host: pipes: the frame's copy failed (no memory: the texels' copy, 256 KiB asked; snapchunk=1, 10880 KiB "
+            "in chunks) at the GS worker's frame %d: the GPU frame on the GS worker until the copies can be had (the next "
+            "try at frame %d)%s\n")
+    again = ("kh1-host: pipes: the frame's copies again at the GS worker's frame 2969 (lost at 2909, 1 times so far): the "
+             "GPU frame on the GPU thread\n")
+    lost = new.replace("kh1-facts: frame 2950", fail % (2909, 2969, "") + again + "kh1-facts: frame 2950")
+    tried = new + fail % (2909, 2969, "") + fail % (2969, 3089, "; a try failed")
+
     def shift(s, n):  # a console's later loads: every frame from 2,000 on but the stop's
         return re.sub(r"(frame |asked )(\d{4})", lambda m: m.group(1) + str(int(m.group(2)) + n), s)
     late = shift(new, 45)
@@ -330,8 +363,16 @@ kh1-vita: 7000 frames: stop
         ("another room", new, new.replace("world 5 room 2", "world 5 room 3"), 1),
         ("only the title", title, title, 2), ("title against a scene", new, title, 1), ("empty", new, "", 2),
         ("old against new, same scene", new, re.sub(r"kh1-facts.*\n", "", new), 0),
+        ("a frame's copy failed", new, lost, 3), ("in the first log", lost, new, 3), ("in both", lost, tried, 3),
+        ("a copy failed, another scene", new, lost.replace("slot 6", "slot 7"), 1),
+        ("a copy failed, only the title", title, title + fail % (900, 960, ""), 2),
     ]
     bad = 0
+    for name, text, want in (("back", lost, "2909-2969"), ("never back", tried, "2909-the end"), ("none", new, "")):
+        got = lost_text(Log("x", text).lost)
+        if got != want:
+            bad += 1
+            print("FAIL copy failed, %s: %s, wanted %s" % (name, got, want))
     import contextlib
     import io
     for name, a, b, want in cases:
@@ -341,7 +382,7 @@ kh1-vita: 7000 frames: stop
         if got != want:
             bad += 1
             print("FAIL %s: exit %d, wanted %d\n%s" % (name, got, want, o.getvalue()))
-    print("scene_facts selftest: %d of %d passed" % (len(cases) - bad, len(cases)))
+    print("scene_facts selftest: %d of %d passed" % (len(cases) + 3 - bad, len(cases) + 3))
     return 1 if bad else 0
 
 
