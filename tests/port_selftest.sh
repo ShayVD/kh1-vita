@@ -562,6 +562,11 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -
     -I"$ROOT/host/null" -o "$W/texrefuse_test" "$ROOT/tests/host/texrefuse_test.c" "$ROOT/host/port/texcache.c"
 "$W/texrefuse_test" > "$W/texrefuse.log" || { cat "$W/texrefuse.log"; exit 1; }
 tail -n 1 "$W/texrefuse.log"
+# #499 (host/port/texcache.c heap_trim, config heapres=): the reserve the cache leaves in the heap, from old entries only
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+    -I"$ROOT/host/null" -o "$W/heapres_test" "$ROOT/tests/host/heapres_test.c" "$ROOT/host/port/texcache.c"
+"$W/heapres_test" > "$W/heapres.log" || { cat "$W/heapres.log"; exit 1; }
+tail -n 1 "$W/heapres.log"
 if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/dmawalk_test" \
      "$ROOT/tests/host/dmawalk_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" 2> "$W/dmawalk_cc.log"; then
   "$W/dmawalk_test" > "$W/dmawalk.log" || { grep -v '^kh1-host:   ' "$W/dmawalk.log"; exit 1; }
