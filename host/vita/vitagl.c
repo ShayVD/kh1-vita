@@ -5520,7 +5520,7 @@ volatile u32 kh1_vita_rbg_usedk[KH1_RT_COUNT + 1], kh1_vita_rb_readk[KH1_RT_COUN
 static u32 rb_kind(const Target *s) { return s->rt < KH1_RT_COUNT ? s->rt : KH1_RT_COUNT; }
 /* #491 (config rbgjoin=, default 1; 0: a scene for each, as before; docs/native-rb.md "rbgjoin"): the HUD's two CLUTs
  * are drawn one after the other, each in a GPU scene of its own for 256 texels.  With 1 a target holds two palettes,
- * one under the other, and a CLUT made while the scene of the one before is still open goes into that scene, as the
+ * one after the other, and a CLUT made while the scene of the one before is still open goes into that scene, as the
  * target's second.  Still open: no scene numbered, ended or fenced since that draw.  So no draw has sampled the first
  * palette yet (a draw that does is in a scene of another target, which has its own number), and a flush, a wait or
  * another target's draw between the two gives the second a scene and a target of its own, as 0 does */
@@ -5533,7 +5533,10 @@ static struct {
     u32 ver, w, h, cbp, key, scene;
 } rbg_tag[RBG_N];
 static u32 rbg_next;
-#define RBG_H (kh1_vita_rbgjoin ? 33u : 17u) /* (16 rows a palette and the 64-byte alignment's slack) */
+/* 256 texels a palette in memory order, and a row of slack for the 64-byte alignment: 16 x 17 for one; for two 32 x 17,
+ * eight rows each, not 16 x 33 (a second tile, and its row 32 stayed black on Vita3K: entries 244-255 of the second) */
+#define RBG_W (kh1_vita_rbgjoin ? 32u : 16u)
+#define RBG_H 17
 static float rbg_v[64 * 24];
 static int rbg_find(const Target *s, u32 cbp, u32 key) {
     u32 x;
@@ -5555,7 +5558,7 @@ static int rbg_make(Target *s, u32 cbp, u32 key) {
     static int said;
     int join = kh1_vita_rbgjoin && rbg_open < RBG_T && rbg_tag[rbg_open].src && rbg_tag[rbg_open].scene == scene_no &&
                (int)(scene_no - fenced_to) > 0 && vglGetSceneFence() == rbg_fence; /* #491 */
-    u32 bx[4], by[4], ti = join ? rbg_open : rbg_next, x = join ? ti + RBG_T : ti, ht = RBG_H, y, h, q, k, off;
+    u32 bx[4], by[4], ti = join ? rbg_open : rbg_next, x = join ? ti + RBG_T : ti, wd = RBG_W, y, h, q, k, off;
     f32 sw = 1.0f / s->w, sh = 1.0f / s->h;
     Target *p = &rbg_t[ti];
     rbg_open = ~0u;
@@ -5563,7 +5566,7 @@ static int rbg_make(Target *s, u32 cbp, u32 key) {
     rb_blocks(s, key, cbp, bx, by);
     /* 0.0.237: a texture's data is only 16-byte aligned in vitaGL (MEM_ALIGNMENT), a palette must be 64-byte aligned:
      * the target has a row to spare and the palette starts at its first 64-byte boundary, texel off (0, 4, 8 or 12) */
-    if (!target_make(p, KH1_RT_COUNT, 16, ht) || ((unsigned long)p->mem & 15) || p->stride != 16) {
+    if (!target_make(p, KH1_RT_COUNT, wd, RBG_H) || ((unsigned long)p->mem & 15) || p->stride != wd) {
         if (!said++)
             kh1_vita_log("kh1-vgl: rbgpu: no palette buffer (mem %p, stride %u)\n", p->mem, p->stride);
         kh1_vita_rbg_fail++;
@@ -5575,7 +5578,7 @@ static int rbg_make(Target *s, u32 cbp, u32 key) {
             if (rb_used_g[RB_RING + k] && !scene_done(rb_used_g[RB_RING + k]))
                 wait_scene(rb_used_g[RB_RING + k], 2);
     glBindFramebuffer(GL_FRAMEBUFFER, p->fbo);
-    if (!join && !vglBindSharedDepthBuffer(p->fbo, KH1_DS_NONE, 16, ht)) { /* (the bind makes the next draw a new scene) */
+    if (!join && !vglBindSharedDepthBuffer(p->fbo, KH1_DS_NONE, wd, RBG_H)) { /* (the bind makes the next draw a new scene) */
         if (!said++)
             kh1_vita_log("kh1-vgl: rbgpu: no depth binding for the palette buffer\n");
         kh1_vita_rbg_fail++;
@@ -5590,7 +5593,7 @@ static int rbg_make(Target *s, u32 cbp, u32 key) {
     if (x >= RBG_T)
         off += 256;
     pal_rbs[RB_RING + x] = (u32 *)p->mem + off;
-    glViewport(0, 0, 16, ht);
+    glViewport(0, 0, wd, RBG_H);
     glBindTexture(GL_TEXTURE_2D, s->texture); /* (texel centres, nearest: the texels as they are) */
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -5600,8 +5603,8 @@ static int rbg_make(Target *s, u32 cbp, u32 key) {
             for (q = 0; q < 2; q++) { /* entries y*16 + h*8 + q*4 .. + 3: block i's row r, texels q*4 .. + 3 */
                 u32 i = (y & 1) | (y >> 3 & 1) << 1, r = h | (y >> 1 & 3) << 1, l = off + y * 16 + h * 8 + q * 4;
                 f32 d[4], t[4], *v = rbg_v + ((y * 2 + h) * 2 + q) * 24;
-                d[0] = (f32)(l & 15); /* (off and l multiples of 4: a piece never crosses a row) */
-                d[1] = (f32)(l >> 4);
+                d[0] = (f32)(l & (wd - 1)); /* (off and l multiples of 4: a piece never crosses a row) */
+                d[1] = (f32)(l / wd);
                 d[2] = d[0] + 4.0f;
                 d[3] = d[1] + 1.0f;
                 t[0] = (f32)(bx[i] + q * 4);
@@ -5609,8 +5612,8 @@ static int rbg_make(Target *s, u32 cbp, u32 key) {
                 t[2] = t[0] + 4.0f;
                 t[3] = t[1] + 1.0f;
                 for (k = 0; k < 6; k++) {
-                    v[k * 4 + 0] = d[cx[k]] * (2.0f / 16.0f) - 1.0f;
-                    v[k * 4 + 1] = d[cy[k]] * (2.0f / (f32)ht) - 1.0f;
+                    v[k * 4 + 0] = d[cx[k]] * (2.0f / (f32)wd) - 1.0f;
+                    v[k * 4 + 1] = d[cy[k]] * (2.0f / (f32)RBG_H) - 1.0f;
                     v[k * 4 + 2] = t[cx[k]] * sw;
                     v[k * 4 + 3] = t[cy[k]] * sh;
                 }
