@@ -286,7 +286,8 @@ typedef struct {
 } SmWrite;
 static SmWrite sm_wr[SM_WRITES];             /* the writes the map may still hold */
 static u32 sm_ep;
-static struct { u32 ep, i; } sm_by[16384];   /* each block's last write: its number and its place in sm_wr */
+static u32 sm_by[16384];                     /* each block's last write: its number */
+static u16 sm_at[16384];                     /* and its place in sm_wr */
 typedef struct {
     u8 k[16384]; /* 0 never written, 1 an identity (a, c, d, xy), 2 none */
     u32 a[16384], c[16384], d[16384], xy[16384];
@@ -294,13 +295,14 @@ typedef struct {
 } SMap;
 static SMap sm_g;   /* the game thread's */
 static SMap *sm_w;  /* (smap=2) the mirror, written by the load ops on the worker */
-static SMap *sm_r;  /* (smap=2, smapskip=1) the game thread's with every write made */
-static int sm_skip_was;
+static u32 sm_r[16384]; /* (smap=2, smapskip=1) each block's words hashed (sm_word) with every write made; not from the
+                         * heap: Traverse Town fills it, and an upload whose kept copy finds no room is stored */
+static int sm_skip_was, sm_r_on; /* (sm_r_on: sm_r follows the map) */
 void kh1_gs_smap_reset(void) {
     memset(&sm_g, 0, sizeof sm_g);
     memset(sm_wr, 0, sizeof sm_wr); /* (no write is held: the next of each is made) */
     if (sm_w) memset(sm_w, 0, sizeof *sm_w);
-    if (sm_r) memset(sm_r, 0, sizeof *sm_r);
+    memset(sm_r, 0, sizeof sm_r);
 }
 /* the host's mutants of smapskip (gsimage_test.c): 1 a store over a bound block does not take it from its write (a
  * wrong skip the check must catch); 2 #423's own check beside the new one (sm_old_check) */
@@ -317,10 +319,10 @@ static u16 *sm_rec;              /* the list its scratch write fills, and any ot
 #endif
 /* block b of sm_g written by the write e, and so taken from the write that had it */
 static void sm_take(u32 b, SmWrite *e, u32 kind) {
-    SmWrite *o = sm_wr + sm_by[b].i;
-    if (sm_by[b].ep && o->ep == sm_by[b].ep && !(SM_MUT(1) && kind == 2 && o->w[4] == 1)) o->n--;
-    sm_by[b].ep = e->ep;
-    sm_by[b].i = (u32)(e - sm_wr);
+    SmWrite *o = sm_wr + sm_at[b];
+    if (sm_by[b] && o->ep == sm_by[b] && !(SM_MUT(1) && kind == 2 && o->w[4] == 1)) o->n--;
+    sm_by[b] = e->ep;
+    sm_at[b] = (u16)(e - sm_wr);
     e->n++;
 }
 /* an upload (a: BITBLTBUF's upper word, TRXPOS, TRXREG as load_image takes them, a[5] its bytes) into m: kind 1 bound
@@ -376,21 +378,35 @@ static u32 sm_differ(const SMap *x, const SMap *y) {
 }
 /* (smap=2) blocks of the game thread's map the worker's mirror holds otherwise: 0 with the GS queue empty */
 u32 kh1_gs_smap_differ(void) { return sm_w ? sm_differ(&sm_g, sm_w) : ~0u; }
-/* (smap=2) 1 when some block the upload reaches does not hold it in the game thread's map: what a write left out
- * must not find (the words sm_apply would put, read against the map in place) */
-static int sm_not_held(const u32 *a, u32 kind, u32 ia, u32 id) {
+/* a block's words as one (0 never written) */
+static u32 sm_word(u32 k, u32 a, u32 c, u32 d, u32 xy) {
+    u32 h = k;
+    if (k != 1) return k;
+    h = (h ^ a) * 0x9E3779B1u, h ^= h >> 15;
+    h = (h ^ c) * 0x9E3779B1u, h ^= h >> 15;
+    h = (h ^ d) * 0x9E3779B1u, h ^= h >> 15;
+    h = (h ^ xy) * 0x9E3779B1u, h ^= h >> 15;
+    return h | 4;
+}
+static u32 sm_word_g(u32 b) { return sm_word(sm_g.k[b], sm_g.a[b], sm_g.c[b], sm_g.d[b], sm_g.xy[b]); }
+/* (smap=2) an upload's blocks, the words sm_apply would put: into sm_r (put), and 1 when the game thread's map holds
+ * one of them otherwise, which a write left out must not find */
+static int sm_check(const u32 *a, u32 kind, u32 ia, u32 id, int put) {
     u32 psm = a[0] >> 24 & 63, bp = a[0] & 0x3FFF, bw = a[0] >> 16 & 63;
     u32 x0 = a[2] & 2047, y0 = a[2] >> 16 & 2047, w = a[3] & 0xFFF, h = a[4] & 0xFFF;
     u32 wh = kh1_gsmem_blk_wh(psm), bwd = wh & 0xFFFF, bht = wh >> 16, x, y, b, c = a[5] ^ psm << 24 ^ w << 8;
+    int bad = 0;
+    if (!w || !h) return 0;
     for (y = y0 - y0 % bht; y < y0 + h; y += bht)
         for (x = x0 - x0 % bwd; x < x0 + w; x += bwd) {
             b = kh1_gsmem_blk_at(psm, bp, bw, x, y);
             if (b > 16383) continue;
-            if (sm_g.k[b] != kind) return 1;
-            if (kind == 1 && (sm_g.a[b] != ia || sm_g.c[b] != c || sm_g.d[b] != id || sm_g.xy[b] != ((x - x0) | (y - y0) << 16)))
-                return 1;
+            if (put) sm_r[b] = sm_word(kind, ia, c, id, (x - x0) | (y - y0) << 16);
+            else if (sm_g.k[b] != kind || (kind == 1 && (sm_g.a[b] != ia || sm_g.c[b] != c || sm_g.d[b] != id ||
+                                                         sm_g.xy[b] != ((x - x0) | (y - y0) << 16))))
+                bad = 1;
         }
-    return 0;
+    return bad;
 }
 #if defined(KH1_HOST) && !defined(__vita__)
 /* #423's check of a write left out (3fbdf580): written into a scratch map, the blocks it reaches listed through sm_rec,
@@ -444,7 +460,7 @@ static u32 sm_write(const u32 *a, u32 kind, u32 ia, u32 id) {
     if (same && e->n == e->tot) {
         kh1_gs_smap_n[4]++;
         if (kh1_gs_smap == 2) {
-            kh1_gs_smap_n[5] += sm_not_held(a, kind, ia, id);
+            kh1_gs_smap_n[5] += sm_check(a, kind, ia, id, 0);
 #if defined(KH1_HOST) && !defined(__vita__)
             if (SM_MUT(2)) sm_old_check(a, kind, ia, id);
 #endif
@@ -481,26 +497,29 @@ static void sm_send(const u32 *a, u32 kind, u32 ia, u32 id) {
     static u32 smp;
     u32 t0 = kh1_vu1_clock && !(++smp & 7) ? kh1_vu1_clock() : 0;
     int skip = kh1_gs_smapskip && !kh1_walkq_on;
+    u32 b;
     if (kh1_gs_smap == 2) sm_thread(1);
     if (skip != sm_skip_was) { /* (the switch moved: the writes made without it were not counted) */
         memset(sm_wr, 0, sizeof sm_wr);
-        if (sm_r) memcpy(sm_r, &sm_g, sizeof sm_g);
         sm_skip_was = skip;
+        sm_r_on = 0;
     }
     kh1_gs_smap_n[2] += skip ? sm_write(a, kind, ia, id) : sm_apply(&sm_g, a, kind, ia, id, 0);
     kh1_gs_smap_n[0]++;
     kh1_gs_smap_n[1] += kind == 1;
     if (t0) kh1_gs_smap_n[3] += (kh1_vu1_clock() - t0) * 8;
-    if (kh1_gs_smap == 2 && skip) { /* (check mode, not in the time) */
-        if (!sm_r) {
-            if ((sm_r = (SMap *)malloc(sizeof *sm_r))) memcpy(sm_r, &sm_g, sizeof sm_g);
-        } else
-            (void)sm_apply(sm_r, a, kind, ia, id, 0);
-        if (sm_r && !(kh1_gs_smap_n[0] % SM_WHOLE)) {
-            kh1_gs_smap_n[6]++;
-            kh1_gs_smap_n[7] += sm_differ(&sm_g, sm_r);
-        }
+    if (kh1_gs_smap != 2 || !skip) {
+        sm_r_on = 0;
+        return;
     }
+    /* (check mode, not in the time) */
+    if (sm_r_on) (void)sm_check(a, kind, ia, id, 1);
+    else
+        for (b = 0; b < 16384; b++) sm_r[b] = sm_word_g(b);
+    sm_r_on = 1;
+    if (kh1_gs_smap_n[0] % SM_WHOLE) return;
+    kh1_gs_smap_n[6]++;
+    for (b = 0; b < 16384; b++) kh1_gs_smap_n[7] += sm_r[b] != sm_word_g(b);
 }
 /* (smap=2) the mirror, in the GS queue's order: the load op's a (w_load_big's: the copy's address in a[9]) */
 static void sm_mirror(const u32 *a, u32 kind, u32 id) {
