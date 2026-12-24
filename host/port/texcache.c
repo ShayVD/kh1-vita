@@ -140,7 +140,11 @@ void kh1_texcache_free(KH1TexCache *c) {
     memset(c, 0, sizeof *c);
 }
 
-void kh1_texcache_frame(KH1TexCache *c) { c->frame++; }
+static u32 heap_trim(KH1TexCache *c, u32 need);
+void kh1_texcache_frame(KH1TexCache *c) {
+    if (!(c->frame & 15)) heap_trim(c, 0); /* (#499: before the count moves: this frame's entries are not old) */
+    c->frame++;
+}
 
 /* #432 (texcache.h) */
 void kh1_texcache_range(KH1TexCache *c, u32 first, u32 count, u32 budget, u32 cut) {
@@ -165,13 +169,14 @@ static void *tc_alloc(KH1TexCache *c, u32 bytes) {
     return p;
 }
 /* 0.0.53: an entry dropped to make room, into the history (its layout and texels' hash); why: 0 the budget, 1 a slot,
- * 2 (texoom) an allocation that failed */
+ * 2 (texoom, #499) an allocation that failed, 3 (#499) the heap's reserve */
 static void gone(KH1TexCache *c, const KH1TexSlot *s, int why) {
     u32 *g = c->gone[c->ngone++ % KH1_TEXCACHE_GONE];
     g[0] = s->lo;
     g[1] = s->hi;
     g[2] = s->hash;
     if (why == 2) c->evict_mem++;
+    else if (why == 3) ; /* (counted by heap_trim) */
     else if (why) c->evict_slots++;
     else c->evict_budget++;
 }
@@ -198,6 +203,54 @@ static KH1TexSlot *lru(KH1TexCache *c) {
     return best;
 }
 
+/* #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): the cache fills to its budget, and its entries' raw words come
+ * on top, whatever is left of the heap: the copies and tables that ask later then find no room.  kh1_heap_room (the
+ * Vita's main.c; 0 on a platform with no such limit) gives the heap's free bytes; while they are under kh1_heap_reserve
+ * (config.txt heapres=, MiB) the least recently drawn entries go, but only those no frame drew for KH1_HEAP_OLD
+ * frames: an area's textures after it is left, not a texture in use (the reserve is a wish then, not a promise).
+ * Looked at before an entry's texels are allocated and every 16 frames.  A cache with a budget of its own (#432's
+ * consumer) leaves it to the other */
+#define KH1_HEAP_OLD 120
+u32 (*kh1_heap_room)(void);
+u32 kh1_heap_reserve = 6u << 20;
+u32 kh1_heap_trims, kh1_heap_trim_bytes, kh1_heap_short; /* entries dropped, their bytes, times too few were old */
+static u32 heap_trim(KH1TexCache *c, u32 need) {
+    u32 room, got = 0;
+    if (!kh1_heap_room || !kh1_heap_reserve || c->budget) return 0;
+    room = kh1_heap_room();
+    need += kh1_heap_reserve;
+    while (room + got < need) {
+        KH1TexSlot *o = lru(c);
+        u32 b;
+        if (!o || c->frame - o->frame < KH1_HEAP_OLD) {
+            kh1_heap_short++;
+            break;
+        }
+        b = c->bytes;
+        gone(c, o, 3);
+        drop(c, o);
+        got += b - c->bytes;
+        kh1_heap_trims++;
+    }
+    kh1_heap_trim_bytes += got;
+    return got;
+}
+/* #499: an allocation next to the cache failed (pipes.c ck_get): the least recently drawn entry goes, however lately it
+ * was drawn, unless this frame draws it or keep[] names its slot.  1 when one went (the caller asks again) */
+int kh1_texcache_shed(KH1TexCache *c, const u8 *keep) {
+    KH1TexSlot *best = 0;
+    u32 i;
+    if (!kh1_texcache_oom) return 0;
+    for (i = 0; i < c->capacity; i++) {
+        KH1TexSlot *s = &c->slot[i];
+        if (s->n && s->frame != c->frame && !(keep && keep[i]) && (!best || s->use < best->use)) best = s;
+    }
+    if (!best) return 0;
+    gone(c, best, 2);
+    drop(c, best);
+    return 1;
+}
+
 /* a slot for n texels: older entries dropped while the budget is short, then an empty slot or the
  * least recently drawn one.  0 when none can be had */
 static KH1TexSlot *take(KH1TexCache *c, u32 n) {
@@ -217,6 +270,7 @@ static KH1TexSlot *take(KH1TexCache *c, u32 n) {
         gone(c, s, 1);
         drop(c, s);
     } else return 0;
+    heap_trim(c, n * 4); /* (#499) */
     /* texoom: the heap full (the previous area's entries still held under the budget) drops the oldest entries */
     while ((s->tex = tc_alloc(c, n * 4)) == 0 && kh1_texcache_oom) {
         KH1TexSlot *o = lru(c);

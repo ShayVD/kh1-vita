@@ -5405,6 +5405,15 @@ int kh1_pipes_snapchunk = 1;
 #define KH1_SNAPCK_WORDS (256u * 1024) /* 1 MiB */
 #define KH1_SNAPCK_MAX 128
 #define KH1_SNAPCK_IDLE 600
+/* #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): a room load's chunks (11-13 MiB) stayed for 600 copies while the
+ * texture cache filled the rest of the heap.  With the heap's free room under kh1_heap_reserve (texcache.c, heapres=)
+ * they go after KH1_SNAPCK_SHORT; and a chunk that finds no room drops texture cache entries no draw of this frame
+ * reads until it has some, before the copy is given up (texoom=0: given up at once, as before) */
+#define KH1_SNAPCK_SHORT 16
+extern u32 (*kh1_heap_room)(void);
+extern u32 kh1_heap_reserve;
+int kh1_texcache_shed(KH1TexCache *c, const u8 *keep);
+volatile u32 kh1_pipes_ck_early, kh1_pipes_ck_shed; /* chunks freed early, cache entries dropped for one */
 typedef struct { u32 *p, cap, idle; } SnapChunk;
 static SnapChunk snap_ckb[2][KH1_SNAPCK_MAX];
 static u32 snap_nckb[2];
@@ -5441,6 +5450,10 @@ static int ck_get(SnapChunk *c, u32 words) {
     if (c->p && c->cap >= words) return 0;
     ck_free(c); /* (too small for this entry: its copy is the one written now, no submit reads it) */
     if (!(c->p = (u32 *)malloc(want * 4)) && want > words) c->p = (u32 *)malloc((want = words) * 4);
+    while (!c->p && tex_ok && kh1_texcache_shed(tex, snap_hastex)) { /* (#499) */
+        kh1_pipes_ck_shed++;
+        c->p = (u32 *)malloc(want * 4);
+    }
     if (!c->p) {
         kh1_pipes_snap_fail = 3;
         kh1_pipes_snap_fail_bytes = words * 4;
@@ -5485,6 +5498,15 @@ static int snap_texels(void) {
         }
         for (i = 0; i < *nck; i++) ck[i].idle = i < inuse ? 0 : ck[i].idle + 1;
         while (*nck > inuse && ck[*nck - 1].idle > KH1_SNAPCK_IDLE) ck_free(&ck[--*nck]);
+        if (*nck > inuse && *nck > 1 && ck[*nck - 1].idle > KH1_SNAPCK_SHORT && !(ck[*nck - 1].idle & 7) &&
+            kh1_heap_room && kh1_heap_reserve) { /* (#499: the last one kept, so a steady frame allocates nothing) */
+            u32 room = kh1_heap_room();
+            while (room < kh1_heap_reserve && *nck > inuse && *nck > 1 && ck[*nck - 1].idle > KH1_SNAPCK_SHORT) {
+                room += ck[*nck - 1].cap * 4;
+                ck_free(&ck[--*nck]);
+                kh1_pipes_ck_early++;
+            }
+        }
     } else {
         u32 need = 0;
         for (i = 0; i < KH1_TEXCACHE_SLOTS; i++)

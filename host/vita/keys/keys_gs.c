@@ -69,6 +69,9 @@
  *                             once JC_KEEP frames old (default 4, 1-8); 0 off, only the head leaves the lookup (as before)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
  *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
+ *       heapres=N             #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): MiB of newlib's heap the texture
+ *                             cache and the frame's texel chunks leave free (default 6, 0-32; 0: they fill it, as before)
+ *                             by giving up entries no frame drew for 120 frames and chunks idle for 16 copies
  *       heapown=1             #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): a diagnostic, off by default: who
  *                             holds newlib's heap, by the code address that asked (main.c's malloc; the `heap owners`
  *                             lines every 2 s).  A `heapown` before the other keys sees the most blocks
@@ -558,6 +561,11 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "natwhole") == 0) { extern int kh1_pipes_nat_whole; kh1_pipes_nat_whole = atoi(v); }
     else if (strcmp(line, "clutskip") == 0) { extern int kh1_pipes_clutskip; kh1_pipes_clutskip = atoi(v); }
     else if (strcmp(line, "texskip") == 0) { extern int kh1_pipes_texskip; kh1_pipes_texskip = atoi(v); }
+    else if (strcmp(line, "heapres") == 0) { /* #499 (texcache.c heap_trim, pipes.c) */
+        extern u32 kh1_heap_reserve;
+        int mb = atoi(v);
+        if (mb >= 0 && mb <= 32) kh1_heap_reserve = (u32)mb << 20;
+    }
     else if (strcmp(line, "heapown") == 0) { extern void kh1_vita_heapown_start(void); if (atoi(v)) kh1_vita_heapown_start(); } /* #499 */
     else if (strcmp(line, "texoom") == 0) kh1_texcache_oom = atoi(v); /* 2026-11-20 (texcache.c take) */
     else if (strcmp(line, "texrefuse") == 0) { extern int kh1_pipes_texrefuse; kh1_pipes_texrefuse = atoi(v); } /* #179 */
@@ -1616,6 +1624,14 @@ void kh1_keys_gs_log_window(int part) {
                                         kh1_vita_heap_fail[i][0], kh1_vita_heap_fail[i][1], kh1_vita_heap_fail[i][2],
                                         kh1_vita_heap_fail[i][3]);
                     vlog("%s\n", line);
+                    {
+                        extern u32 kh1_heap_reserve, kh1_heap_trims, kh1_heap_trim_bytes, kh1_heap_short;
+                        extern volatile u32 kh1_pipes_ck_early, kh1_pipes_ck_shed;
+                        vlog("kh1-vita: heapres=%u: so far %u old textures given up for the reserve (%u KiB), %u times too "
+                             "few were old; %u texel chunks freed early, %u textures dropped for a chunk\n",
+                             kh1_heap_reserve >> 20, kh1_heap_trims, kh1_heap_trim_bytes >> 10, kh1_heap_short,
+                             kh1_pipes_ck_early, kh1_pipes_ck_shed);
+                    }
                     if (kh1_vita_heapown) {
                         static u8 done[256];
                         u32 all = 0;
@@ -1623,6 +1639,18 @@ void kh1_keys_gs_log_window(int part) {
                         len = snprintf(line, sizeof line, "kh1-vita: heap owners (KiB, blocks): %u KiB known, %u before "
                                        "heapown= was read, %u blocks not kept;", all >> 10,
                                        ((u32)mi.uordblks - all) >> 10, kh1_vita_heap_lost);
+                        if (kh1_natvb_ixm) { /* (natvbixm's copy of the whole arena holds only the indices) */
+                            u32 w = kh1_natvb_bytes / 4, k, any, p1 = 0, p4 = 0, a4 = 0;
+                            const u32 *m = (const u32 *)(const void *)kh1_natvb_ixm;
+                            for (i = 0; i < w; i += 256) {
+                                for (k = 0, any = 0; k < 256; k++) any |= m[i + k];
+                                p1 += any != 0;
+                                a4 |= any;
+                                if ((i & 1023) == 768) p4 += a4 != 0, a4 = 0;
+                            }
+                            vlog("kh1-vita: natvb's index copy: %u of %u KiB hold a byte not 0 (by 1 KiB pieces; by 4 KiB "
+                                 "%u)\n", p1, kh1_natvb_bytes >> 10, p4 * 4);
+                        }
                         for (n = 0; n < 64; n++) {
                             for (i = 0, j = 256; i < 256; i++)
                                 if (!done[i] && (j == 256 || kh1_vita_heap_own[i][1] > kh1_vita_heap_own[j][1])) j = i;

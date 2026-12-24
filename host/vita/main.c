@@ -328,6 +328,11 @@ static void hp_fail(u32 n, u32 ra) {
     kh1_vita_heap_fail[i][2] = n;
     if (n > kh1_vita_heap_fail[i][3]) kh1_vita_heap_fail[i][3] = n;
 }
+/* the heap's free bytes (texcache.c, pipes.c: heapres=), in pieces or never asked for */
+u32 kh1_vita_heap_room(void) {
+    struct mallinfo mi = mallinfo();
+    return (u32)_newlib_heap_size_user - (u32)mi.uordblks;
+}
 #define HP_RA ((u32)__builtin_return_address(0) & ~1u)
 #define HP_DONE(p, n)                                                                                                    \
     do {                                                                                                                 \
@@ -4553,6 +4558,7 @@ int main(int argc, char **argv) {
     kh1_vu1_natvb13 = 2; /* 0.0.29: P13 GPU-skinned (0.0.27 / 0.0.28 A/B on the Vita: the Dive's P13 stretches ~24 -> ~27.5
                           * fps, P13 -30 to -70 %); config.txt natvb13=0 for the parse every frame */
     kh1_vu1_clock = vita_us;
+    { extern u32 (*kh1_heap_room)(void); kh1_heap_room = kh1_vita_heap_room; } /* #499 (texcache.c) */
     { extern u32 (*kh1_vu1_thread_id)(void); kh1_vu1_thread_id = vita_tid; } /* (#323: the log's thread check) */
     kh1_texcache_budget = 12u << 20; /* 0.0.53: 24 MiB of texels; 0.0.54: 48 (the 0.0.53 log: every decode in the
                                       * landscape an entry dropped for the budget, the heap ~80 of its 160 MiB) */
