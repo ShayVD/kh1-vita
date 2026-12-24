@@ -15,7 +15,8 @@
  *
  * KH1_HOST_GXM=N turns it on: gxm.c takes every frame's commands (uploads always), the rasteriser draws the two
  * frames before each Nth and the display target is compared with the GS model's display buffer (RGB) at each
- * Nth; KH1_HOST_GXM_POINT=1 samples point (the model's sprites are point-sampled), KH1_HOST_GXM_PPM=DIR writes
+ * Nth, or at the next frame that draws when it has no draws (#493);
+ * KH1_HOST_GXM_POINT=1 samples point (the model's sprites are point-sampled), KH1_HOST_GXM_PPM=DIR writes
  * both pictures, KH1_HOST_GXM_FROM=F checks every frame from F,
  * KH1_HOST_GXM_START=F draws no picture before F.  Run with KH1_HOST_SHOT so the model draws its pixels.
  * 2026-11-14 (docs/gpu-fill-2.md): with KH1_HOST_GXM_CALLS=1 each rasterised draw prints the pixels
@@ -989,6 +990,10 @@ static void do_draw(SceGxmPrimitiveType t, const void *ix, int ix32, unsigned in
 static int every;
 static const char *ppm;
 static u32 checks, bad_frames;
+/* #493: a comparison due on a frame that draws nothing (at 30 pictures a second every other one) waits for the next
+ * frame that draws; the frames until then are rasterised too.  owed: 1 + the frame it was due at; late: the comparisons
+ * made on a later frame */
+static u32 owed, late;
 
 static void write_ppm(const char *name, const u32 *pix, u32 w, u32 h, u32 stride) {
     char path[512];
@@ -1064,7 +1069,7 @@ static void hook(const KH1CmdRec *r) {
     u32 n = frame % (u32)every;
     if (from && frame >= from) n = (u32)every - 1; /* KH1_HOST_GXM_FROM: every frame from there */
     if (frame < gxm_start) n = 0;
-    g.raster = n >= (u32)every - 2;
+    g.raster = n >= (u32)every - 2 || owed;
     if (getenv("KH1_HOST_GXM_NORASTER")) g.raster = 0; /* 2026-11-14: the calls' dump alone (no picture, no hash worth reading) */
     kh1_gxm_mock_raster = g.raster;
     g.draws = g.tris = g.pixels = 0;
@@ -1128,12 +1133,24 @@ static void hook(const KH1CmdRec *r) {
             hh = 2166136261u;
             for (y = 0; gpu && y < h; y++)
                 for (x = 0; x < w; x++) hh = (hh ^ gpu[y * stride + x]) * 16777619u;
-            printf("kh1-gxm-mock: frame %u: %s target %08x (%u x %u), %u draws, %u triangles, %u pixels drawn\n", frame,
-                   nm[k], gpu ? hh : 0, gpu ? w : 0, gpu ? h : 0, g.draws, g.tris, g.pixels);
+            printf("kh1-gxm-mock: frame %u: %s target %08x (%u x %u), %u draws, %u triangles, %u pixels drawn%s\n", frame,
+                   nm[k], gpu ? hh : 0, gpu ? w : 0, gpu ? h : 0, g.draws, g.tris, g.pixels,
+                   g.draws ? "" : "; no draws in this frame: an earlier frame's picture"); /* (#493) */
             /* 2026-11-07: with KH1_HOST_GXM_PPM too, the GPU's picture itself (to count the pixels two runs differ by) */
             if (ppm && gpu && k < 2) write_ppm(k ? "gpu3d" : "gpudisplay", gpu, w, h, stride);
         }
-    } else if (n == (u32)every - 1) {
+    } else if ((n == (u32)every - 1 || owed) && !g.draws) { /* #493 */
+        if (!owed) printf("kh1-gxm-mock: frame %u: no draws in this frame, not compared: the next frame that draws is\n", frame);
+        if (!owed) owed = frame + 1;
+    } else if (n == (u32)every - 1 || owed) {
+        if (owed) {
+            printf("kh1-gxm-mock: frame %u: compared for frame %u, which had no draws\n", frame, owed - 1);
+            late++;
+        }
+        owed = 0;
+        if (!checks && !getenv("KH1_HOST_SHOT")) /* #493 */
+            printf("kh1-gxm-mock: KH1_HOST_SHOT is not set: the GS model draws no pixels, so these comparisons say nothing "
+                   "about the picture (KH1_HOST_GXM_HASH=1 compares two runs' pictures)\n");
         checks++;
         if (compare("display", KH1_RT_DISPLAY, 0, 448) + compare("3d", KH1_RT_MAIN, 0x1A00, 384)) bad_frames++;
     }
@@ -1146,6 +1163,11 @@ static void report(void) {
     u32 bu, bb, bd, bn, bk;
     kh1_vita_gxm_keep(&bu, &bb, &bd, &bn, &bk);
     printf("kh1-gxm-mock: %u checks, %u with differences\n", checks, bad_frames);
+    if (late || owed) { /* #493 */
+        printf("kh1-gxm-mock: %u of the checks on a later frame than was due (no draws in it)", late);
+        if (owed) printf("; the one due at frame %u not made: no frame drew after it", owed - 1);
+        printf("\n");
+    }
     printf("kh1-gxm-mock: bgkeep=%d: %u frames drew their leading background draws as one copy of the kept target (%u draws and "
            "~%u K pixels of boxes left out), %u kept backgrounds made, %u dropped\n", kh1_gxm_bgkeep, bu, bn, bk, bb, bd);
     {

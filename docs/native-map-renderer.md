@@ -1499,6 +1499,10 @@ when called from another thread. It is **on by default**. `KH1_HOST_NATSYNC=0` g
 end prints `kh1-host: natsync=1: N waits for the GPU frame's thread at natmap's tests, M of them still behind after`;
 M counts tests where the room's last draws are in the frame not yet ended, which still take the walk.
 
+**Since #493** `state` no longer holds gsmem's counters: they are the digest line's last field, `work`. So `all` in the
+tables below, which follows `pending`, is that of older builds; from #493 on it is `work` that moves with `pending`, and
+`hashsum.sh` does not read it.
+
 **The Vita is unchanged:** `host/vita` never sets the hook, so `nm_behind` is the old test, and no other code changed.
 
 **Comparing runs:** `tools/host/hashsum.sh REF.log LOG...` prints one line per run: the hash, a digest of all GS

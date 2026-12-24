@@ -109,7 +109,10 @@
  *   KH1_HOST_GSQ_CHECK=N  (session 141) the Vita's frame order: the recorder takes each kick and a
  *                       frame's commands end at each vblank, and every N frames a "gsq digest" line
  *                       hashes the register file, all of GS memory and the frame's commands, to
- *                       compare a KH1_HOST_GSQ=1 run (the worker alongside the game) with one without
+ *                       compare a KH1_HOST_GSQ=1 run (the worker alongside the game) with one without.
+ *                       `work` at its end (#493) hashes gsmem's counts of work done, which may differ
+ *                       between runs whose GS state is the same (docs/gs-worker-ops.md)
+ *   KH1_HOST_GSQWORK=1  (#493) also names those counts, a "gsq work" line a digest
  *
  * A crash prints a backtrace and what the run had read; a fault inside the memory map (a jump
  * into loaded code: the overlay entry D_00F20000 until the overlays build natively) prints the
@@ -1292,9 +1295,8 @@ static void host_clock_report(void) {
                     printf("kh1-host: srcrect=%d: %u uploads found their rectangle's binding again (not the base's "
                            "newest), nothing bound\n", kh1_gsmem_srcrect, kh1_gsmem_srcrect_repeats);
                     {
-                        extern int kh1_gs_ldsrc_small, kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
-                        printf("kh1-host: ldsrcsmall=%d ldsrclarge=%d freeclean=%d\n", kh1_gs_ldsrc_small,
-                               kh1_gs_ldsrc_large, kh1_gsmem_freeclean);
+                        extern int kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
+                        printf("kh1-host: ldsrclarge=%d freeclean=%d\n", kh1_gs_ldsrc_large, kh1_gsmem_freeclean);
                     }
                 }
             }
@@ -1762,6 +1764,17 @@ static void gxm_compared(void) {
     }
     if (on && !kh1_gsq_gq) kh1_recq_drain();
 }
+/* #493: the digest's `state`: what the GS side holds besides its memory, and no count of how it got there, so any two
+ * runs that end up with the same GS compare equal: the register file, and the render targets gsmem keeps (where each is,
+ * its size and the bits its draws may write; a texture lookup asks them whether it reads a target).  Not a target's
+ * `draws` / `sent`: those are counts */
+static u32 gsq_state_hash(void) {
+    KH1GsTarget t[32];
+    int i, n = kh1_gsmem_targets(t, 32);
+    u32 h = fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState));
+    for (i = 0; i < n && i < 32; i++) h = fnv(h, &t[i], __builtin_offsetof(KH1GsTarget, draws));
+    return h;
+}
 static void gsq_frame(unsigned long frame) {
     u32 ncmd = 0, npass = 0, h;
     if (gsq_rec_every || frame % gsq_check == 0) {
@@ -1773,13 +1786,23 @@ static void gsq_frame(unsigned long frame) {
     kh1_pipes_frame();
     gxm_compared();
     if (frame % gsq_check) return;
-    h = fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState));
-    h = fnv(h, kh1_gsmem_stats(), sizeof(KH1GsMemStats));
+    h = gsq_state_hash();
     kh1_gsmem_read_rect(KH1_PSMCT32, 0, 16, 0, 0, 1024, 1024, gsq_mem, 1024); /* all 4 MB */
-    /* 2026-11-14 (objtex): `state` also hashes gsmem's counts (uploads, CLUT loads), which a change that leaves an
-     * upload undone moves; `registers` is the register file alone */
-    printf("kh1-host: gsq digest frame %lu: state %08x, memory %08x, %u commands in %u passes, registers %08x\n", frame, h,
-           fnv(2166136261u, gsq_mem, sizeof gsq_mem), ncmd, npass, fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState)));
+    /* `registers` is the register file alone; `work` (#493, before it part of `state`) gsmem's counts of work done, which
+     * a change that leaves an upload or a CLUT load undone moves, and so does which path drew the map */
+    printf("kh1-host: gsq digest frame %lu: state %08x, memory %08x, %u commands in %u passes, registers %08x, work %08x\n",
+           frame, h, fnv(2166136261u, gsq_mem, sizeof gsq_mem), ncmd, npass,
+           fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState)), fnv(2166136261u, kh1_gsmem_stats(), sizeof(KH1GsMemStats)));
+    { /* #493 (opt-in): KH1_HOST_GSQWORK=1 names `work`'s words, to find which of them two runs differ in */
+        static int wk = -1;
+        const KH1GsMemStats *w = kh1_gsmem_stats();
+        if (wk < 0) wk = getenv("KH1_HOST_GSQWORK") ? atoi(getenv("KH1_HOST_GSQWORK")) : 0;
+        if (wk)
+            printf("kh1-host: gsq work frame %lu: uploads %u copies %u pixels %u extra %u unsupported %u clut_loads %u "
+                   "target_draws %u sprites %u sprite_pixels %u flat_sprites %u flat_pixels %u tex_sprites %u tex_pixels %u\n",
+                   frame, w->uploads, w->copies, w->pixels, w->extra, w->unsupported, w->clut_loads, w->target_draws,
+                   w->sprites, w->sprite_pixels, w->flat_sprites, w->flat_pixels, w->tex_sprites, w->tex_pixels);
+    }
     { /* 2026-12-09 (natrec, docs/gs-worker-ops.md; opt-in): KH1_HOST_GSQDRAWS=1 also prints a running hash of every
        * send's draw records (gsregs.c kh1_gs_dhash: taken at each clear) and of the ones held now, which the digest
        * does not hold; a change to how draws find their record, or to their counts, shows here */
@@ -2830,9 +2853,9 @@ int main(int argc, char **argv) {
             extern int kh1_gs_ldsrc_large;
             kh1_gs_ldsrc_large = atoi(getenv("KH1_HOST_LDSRCLARGE"));
         }
-        if (getenv("KH1_HOST_LDSRCSMALL")) { /* #327: config ldsrcsmall= (gsimage.c) */
-            extern int kh1_gs_ldsrc_small;
-            kh1_gs_ldsrc_small = atoi(getenv("KH1_HOST_LDSRCSMALL"));
+        if (getenv("KH1_HOST_LDSRCSMALL")) { /* #400: KH1_HOST_SMLSRC's old name (below, which wins) */
+            extern int kh1_gs_smlsrc;
+            kh1_gs_smlsrc = atoi(getenv("KH1_HOST_LDSRCSMALL"));
         }
         if (getenv("KH1_HOST_SRCRECT")) { /* #327: config srcrect= (gsmem.c) */
             extern int kh1_gsmem_srcrect;

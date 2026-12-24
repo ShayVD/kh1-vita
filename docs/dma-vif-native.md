@@ -1341,6 +1341,57 @@ instead of the walk can change the leftover ST.
 natfar log line still prints `key` (it should read 0). A console pair (natfarkey=1 against 0, Traverse Town) checks that
 `natfar.walked` falls by the key-changed blocks: 98 a window in tt walk (docs/emulation-map.md row 2b).
 
+## Step 4, eleventh: natfar's cut P2 blocks drawn whole (#290, 2026-11-23; #298, 2026-12-23, `natfarclip=1`)
+
+**What and why.** natfar=2 also draws renderer A's fogged objects (P2 blocks) from the room, but it walked a whole block
+as soon as one of its batches crossed a z plane. In the final boss's arena that was 122-170 blocks a 2 s window, about
+1.2-1.3 s of P2 VU1 on the game thread. With `natfarclip=1` (the default) such a batch is drawn whole from the room and
+the GPU clips it at the near plane, as natmapc5 does for the map (1c above). `kh1_natfar_block` still walks the block
+when one of its cut batches:
+- has a vertex past the far plane, where the program clamps Z. The test is the batch's box, then its own vertices
+  (`nf_far_free`, on a CPU copy of the positions: 32,768 vertices a room; a batch that no longer fits is judged by its box
+  alone, "batches without a copy");
+- would go to the VU program, with a vertex behind the eye (`natfarback`, #362).
+
+**The plan table.** It holds 16 blocks (8 before #290). When it is full, a new block takes the place of the plan idle
+longest, if that one was not sent for more than 512 natfar calls; otherwise the new block is walked ("table full"). A
+replaced plan's stubs, vertices and position copies are **not** given back: a draw may still read them, so they stay in
+natmap's reserve until the room is laid out again. A room that keeps replacing plans therefore fills the reserve; the
+sign is "since the room's reset: plans replaced" rising with the reserve, then "reserve full" refusals.
+
+**Switches.** Config `natfarclip=` (#298), host `KH1_HOST_NATFARCLIP`:
+
+| | meaning |
+|---|---|
+| 0 | a P2 block with a cut batch is walked, as before #290 |
+| 1 | the default: drawn whole |
+| 2 | check mode: as 1, and each such block is read again from its words and compared with its plan (DIRECTs, batches, positions, bounds, the far plane); a differing block is the walk's from then on |
+
+`natfar=3` and `natfar=4` keep their meaning, natfar=2 with natfarclip 0 and 2. They **win over `natfarclip=`**, whatever
+the order of the lines in config.txt. With `natfar=0` or `1` no P2 block is natfar's, so the key does nothing.
+
+**The Vita's log.** `natfarclip=N:` every 2 s, N being the mode in force. The numbers are the window's own: cut blocks and
+batches drawn, blocks walked for the far plane or for the program, the check mode's results, natfar's refusals by reason
+and the plans replaced. Only the end of the line is not: "since the room's reset" counts the replaced plans whose stubs
+are still in the reserve (at most that many when the reset fell inside the window), and "reserve" is its use now. The
+game thread writes the counters and the watchdog reads them without a lock, so a block being sent at that moment can be
+split between two windows. The `natfar refused by reason:` line, printed only in a window with refusals, has the same reasons.
+
+**Digests.** The host's GS `state` digest differs between natfarclip 0 and 1, as it does with natmapc5, because it also
+covers the GS model's work counts, and a batch the GPU clips never reaches that model. The memory and registers digests do
+not change (#290: Traverse Town, 7,000 frames, 11 of 140 digests differ, in `state` only). So compare memory and registers
+when natfarclip is one of the differences. With `natfarback=0` or `natfar=5` the registers digest can differ too: the
+leftover ST described in the section above.
+
+**Checks.** natmap_test's `far_clip_test` (made-up blocks of one whole and one cut batch) checks:
+- what is handed over: both batches in order, the room's vertices and the positions the far test gets;
+- the far verdict by the box, by the vertices, and with only the last vertex past the plane;
+- each mode through `natfar=` and `natfarclip=`, and the check mode finding a word the sampled hash does not read;
+- the table: 512 idle calls keep a plan and 513 replace it, the right plan goes, its stubs stay in the reserve, and the next room
+  gives the reserve back.
+
+Not covered: the real plane tests (vu1.c's are made up there) and a full position pool.
+
 ## Channel 2: the one-END sends before the walk (#321, 2026-12-08, `gspktrec=1`)
 
 The GS packet builder (gfx/gspkt `func_00237018`: the HUD, the damage numbers, the markers, prim.c, drawlist.c, and
