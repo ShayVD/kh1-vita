@@ -1721,7 +1721,8 @@ static void heap_room(void) {
     } else if (at && gxm_frame_no == at) {
         heap_log("300 frames into the room");
         at = 0;
-    }
+    } else if (kh1_vita_cdramprof > 1 && gxm_frame_no % (u32)kh1_vita_cdramprof == 0) /* #460 */
+        heap_log("cdramprof=N");
 }
 /* #435 (texarena): at a room change the tile copies in chunks no draw bound for BIG_IDLE frames are given back (made
  * again from their source at their next bind, the same texels), so that the chunks the last room filled can empty and

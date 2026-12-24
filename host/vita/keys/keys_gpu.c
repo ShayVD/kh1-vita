@@ -133,7 +133,7 @@
  *       cdramprof=1           #435 (a diagnostic, 0 the default): at each room change, 300 frames into a room and at a
  *                             failed creation, CDRAM's used blocks by owner, the largest free block if each owner's
  *                             were free, the free blocks by size, and the port's creations by size and lifetime
- *                             (vitagl.c cdram_prof; `kh1-vgl: cdramprof` lines)
+ *                             (vitagl.c cdram_prof; `kh1-vgl: cdramprof` lines); N over 1: every N pictures too
  *       texclamp=0            2026-11-16: a texture whose TEX0 TW or TH is over 10 is refused and its draws skipped, as
  *                             before; 1, the default: read as 1024 texels on that axis (docs/cdram-skips.md)
  *       regtile=0             2026-11-12: REGION_REPEAT draws through the shader's taps (as before); 1, the default: a
