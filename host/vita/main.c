@@ -3475,7 +3475,7 @@ static int watchdog(SceSize args, void *argp) {
                 { /* 2026-11-02: w_block by sender (dmawalk.h): the code address that started each send (out/vita/kh1.elf names
                    * it, at the same offset as the gs worker ops' addresses), its time on the worker and its qwords by kind */
                     KH1DmaSender t[KH1_DMA_SENDERS];
-                    char b[2000];
+                    char b[2000], w[12]; /* (w, #504: an address, or "the rest" for the table's last slot) */
                     int n = kh1_dma_senders_take(t, KH1_DMA_SENDERS), i, j, k = 0;
                     for (i = 1; i < n; i++) /* by time, the largest first */
                         for (j = i; j > 0 && t[j].us > t[j - 1].us; j--) {
@@ -3485,8 +3485,8 @@ static int watchdog(SceSize args, void *argp) {
                         }
                     b[0] = 0;
                     for (i = 0; i < n && i < 8 && k < (int)sizeof b - 160; i++)
-                        k += snprintf(b + k, sizeof b - k, "%s%08x %u ms (%u blocks, %u K qw: %u tags, %u K packed, %u K A+D, "
-                                      "%u K reglist, %u K image)", i ? ", " : "", t[i].who, t[i].us / 1000, t[i].blocks,
+                        k += snprintf(b + k, sizeof b - k, "%s%s %u ms (%u blocks, %u K qw: %u tags, %u K packed, %u K A+D, "
+                                      "%u K reglist, %u K image)", i ? ", " : "", kh1_dma_sender_name(t[i].who, w), t[i].us / 1000, t[i].blocks,
                                       t[i].qw / 1000, t[i].tags, t[i].pk / 1000, t[i].ad / 1000, t[i].rl / 1000,
                                       t[i].img / 1000);
                     vlog("kh1-vita: gs senders (w_block by the send's caller): %s\n", b);
@@ -3497,9 +3497,9 @@ static int watchdog(SceSize args, void *argp) {
                      * before's ms is the decode and the register model */
                     b[0] = 0;
                     for (i = 0, k = 0; i < n && i < 8 && k < (int)sizeof b - 160; i++)
-                        k += snprintf(b + k, sizeof b - k, "%s%08x %u us: CLUT %u us (%u), lookups %u us (%u), copies %u us (%u), "
+                        k += snprintf(b + k, sizeof b - k, "%s%s %u us: CLUT %u us (%u), lookups %u us (%u), copies %u us (%u), "
                                       "images %u us, %u primitive ops, hook %u us, draw %u us, %u repeats", i ? "; " : "",
-                                      t[i].who, t[i].us, t[i].clut_us, t[i].clut_n, t[i].tex_us, t[i].tex_n, t[i].cp_us,
+                                      kh1_dma_sender_name(t[i].who, w), t[i].us, t[i].clut_us, t[i].clut_n, t[i].tex_us, t[i].tex_n, t[i].cp_us,
                                       t[i].cp_n, t[i].img_us, t[i].prims, t[i].hook_us, t[i].draw_us, t[i].skip);
                     if (n) vlog("kh1-vita: gs senders' parts: %s\n", b);
                 }
