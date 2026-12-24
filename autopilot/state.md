@@ -885,27 +885,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 123,
-    "lane": 7,
-    "branch": "batch/123",
-    "base": "12851424",
-    "issues": [
-      502,
-      506,
-      497,
-      504,
-      459
-    ],
-    "merges": [
-      "42f33d36",
-      "8a9378a7",
-      "ae67875e",
-      "a1f0dafb",
-      "829fa549"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -974,10 +954,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-122",
-        "commit": "536efbb3"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-123",
+        "commit": "99367849"
       },
-      "last_good": "536efbb3"
+      "last_good": "99367849"
     }
   },
   "lanes": [
@@ -1533,3 +1513,4 @@ continue.
 - 2026-12-24T22:52Z vita 7: #504 attempt 1 reported (the census's last slot is 'the rest'; 96 slots on the host names both VU0 builders on di3scene; digests equal), reviewed, two patches committed on the branch, gating; runs/issue-504-1/vita-main-rest.patch goes on batch/123 after its merge. Walk census issue filed p3
 - 2026-12-24T22:52Z vita 7: #459 attempt 1 reported (w_grec CLUT buffer reads 21,935 -> 1,983, both palette puts 46,795 -> 19,880; check mode 0 of ~197,000 differ, two mutants caught; host digests equal; the lookups' own puts fall 45 %, not most: the rest are real changes), reviewed, gating
 - 2026-12-24T22:57Z vita 7: batch 123 (502 506 497 504 459) sent to test; the build must show no packer warning (#506)
+- 2026-12-24T23:44Z vita 7: batch 123 (dac2f0e2) landed as 99367849 (502 506 497 504 459): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy. FAIL lines judged noise: gummi gsreads 726 (known 674-1308), di3scene snap.pages 1798 (known 1611-1798)
