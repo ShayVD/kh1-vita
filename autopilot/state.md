@@ -26,23 +26,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c"
       ],
       "agent": "a01864d3f4474ed57"
-    },
-    {
-      "issue": 495,
-      "branch": "fix/495-dma-census-name-the-vu0-builders-print",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-495",
-      "started_at": "2026-12-24T16:09:37Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/main.c",
-        "host/port/vu0r.c",
-        "host/null/dmawalk.c",
-        "docs/native-plan.md",
-        "docs/native-plan-stages-0-5.md",
-        "docs/gs-conv-worker.md"
-      ],
-      "agent": "a34ebb267831216ca",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -908,13 +891,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       491,
       500,
       483,
-      501
+      501,
+      495
     ],
     "merges": [
       "c6fef5aa",
       "aeebba57",
       "bc5e41b1",
-      "85c5ad59"
+      "85c5ad59",
+      "e9dcfcc4"
     ],
     "step": "collecting"
   },
