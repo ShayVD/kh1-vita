@@ -9,25 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 490,
-      "branch": "feat/490-gs-digests-move-with-main-s-stack-frame",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-490",
-      "started_at": "2026-12-24T04:17:21Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/gs-worker-ops.md",
-        "host/port/vu0r.c",
-        "host/port/vu0r_params.h",
-        "host/vita/keys/keys_vu.c",
-        "host/vita/main.c",
-        "tests/host/vu0r_native_test.c"
-      ],
-      "agent": "af6fea7c12aa077aa",
-      "reported": true
-    }
-  ],
+  "workers": [],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -630,13 +612,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "queued"
     },
     {
-      "issue": 491,
-      "what": "rbgjoin=1 (both HUD palettes in one GPU scene, 32 x 17 target)",
-      "ab": "di5_storm_vita.txt goto=1,5,14 and ttnew, one VPK, gputime=1: rbgjoin=0 against the default; then one run with rbgpu=2 rbgjoin=1",
-      "read": "? scenes and ms per window, pictures/s; rbgpu=2 must compare more than 0 and find 0 differences (it means nothing on Vita3K)",
-      "status": "queued"
-    },
-    {
       "issue": 427,
       "what": "smapskip=1 (repeats left out of the send-side block map; acts only with smap on, smap stays 0)",
       "ab": "ttnew and dj, one VPK: smap=0; smap=1 smapskip=0; smap=1 smapskip=1; one run smap=2",
@@ -860,7 +835,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "428": 2,
     "434": 1,
     "448": 1,
-    "470": 1
+    "470": 1,
+    "491": 1
   },
   "blocked": [
     260,
@@ -880,12 +856,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/121",
     "base": "40051e22",
     "issues": [
-      491,
-      427
+      427,
+      490
     ],
     "merges": [
-      "14cf5a83",
-      "de88746f"
+      "a2eec471",
+      "146fe837"
     ],
     "step": "testing"
   },
@@ -1495,3 +1471,4 @@ continue.
 - 2026-12-24T12:20Z vita 7: #427 attempt 1 reported (smapskip=1: blocks written -65 % tt, -84 % dj, 0 wrong skips; #423's check was at fault, not its skip), reviewed, gating; #499 filed p1: newlib's heap at its limit
 - 2026-12-24T12:24Z vita 7: #427 gate PASS; batch 121 (491 427) sent to test; #490 goes to batch 122; #499 (p1) next once 121 lands
 - 2026-12-24T14:08Z vita 7: #490 attempt 1 reported (func_001b8198 read a stack matrix 8 bytes off 16; vu0rnat bit 0x200 copies it), reviewed, gating for batch 122; #500 filed p2: the config profiles pin an old vu0rnat
+- 2026-12-24T14:14Z vita 7: batch 121 FAIL di3scene (gs.snap.pages 1798 -> 4187): repeated on the same VPK, rbgjoin=0 reads 1798 and rbgjoin=1 4225, so #491 is the cause: taken out, attempt 1 failed; batch 121 rebuilt from #427 and #490 (gate PASS) and sent to test
