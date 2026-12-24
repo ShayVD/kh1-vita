@@ -24,7 +24,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "tests/host/vu0r_native_test.c"
       ],
-      "agent": "af6fea7c12aa077aa"
+      "agent": "af6fea7c12aa077aa",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1493,3 +1494,4 @@ continue.
 - 2026-12-24T11:47Z vita 7: #491 attempt 1 gate PASS, in batch 121; #490 and #427 working
 - 2026-12-24T12:20Z vita 7: #427 attempt 1 reported (smapskip=1: blocks written -65 % tt, -84 % dj, 0 wrong skips; #423's check was at fault, not its skip), reviewed, gating; #499 filed p1: newlib's heap at its limit
 - 2026-12-24T12:24Z vita 7: #427 gate PASS; batch 121 (491 427) sent to test; #490 goes to batch 122; #499 (p1) next once 121 lands
+- 2026-12-24T14:08Z vita 7: #490 attempt 1 reported (func_001b8198 read a stack matrix 8 bytes off 16; vu0rnat bit 0x200 copies it), reviewed, gating for batch 122; #500 filed p2: the config profiles pin an old vu0rnat

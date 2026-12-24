@@ -83,3 +83,6 @@
 {"date": "2026-12-24", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#491"}
 {"date": "2026-12-24", "id": "macos-host-tests-skip-m32-link-breaks-merge", "note": "ran the Linux link check and the -m32 tests in the container", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#427"}
 {"date": "2026-12-24", "id": "mutant-on-state-a-later-write-resets", "note": "the mutant's count must equal its number of wrong skips (5)", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#427"}
+{"date": "2026-12-24", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "(it is why I compared pictures, not only counters)", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#490"}
+{"date": "2026-12-24", "id": "mwcc-register-and-stack-order-follow-declarations", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#490"}
+{"date": "2026-12-24", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#490"}
