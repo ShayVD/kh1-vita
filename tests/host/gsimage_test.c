@@ -707,7 +707,7 @@ int main(void) {
             for (rs = 427, dif = i = 0; i < 6000; i++) {
                 u32 k, r;
                 rs = rs * 1103515245u + 12345u;
-                k = rs >> 16 & 63;
+                k = rs >> 16 & 255;
                 r = i % 24; /* (a frame of 24 uploads, the same each time but for the odd ones below) */
                 t_frame = i / 24;
                 if (k == 1) sm[rs >> 8 & 15][rs >> 20 & 0xFFF] ^= 1;
