@@ -901,7 +901,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "85c5ad59",
       "e9dcfcc4"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1518,3 +1518,4 @@ continue.
 - 2026-12-24T17:30Z vita 7: #483 attempt 1 reported (specks are holes where one edge goes through two vertex paths, natmapc5=2 or natmap=0 only; the default has none, no code change), reviewed, gating; #503 filed p3 (tt 6460 dark line, console look first)
 - 2026-12-24T17:50Z vita 7: #501 attempt 1 reported (after a failed copy di3scene reads 1797 / 1759 pages, 4187 without), reviewed, gating. runs/issue-501-1/keys-ldown.patch (the ldown= key, keys_gs.c) goes onto the batch once #499's keys_gs.c is in it
 - 2026-12-24T18:03Z vita 7: #495 attempt 1 reported (the VU0 builders named in the GS census by a tail call; 51,414 blocks accounted for; digests equal), reviewed, gating; #504 filed p3 (the 24-slot sender table)
+- 2026-12-24T18:14Z vita 7: batch 122 (491 500 483 501 495) sent to test; #499 waits in the Docker queue and goes to batch 123, with keys-ldown.patch
