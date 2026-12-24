@@ -11,18 +11,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 491,
-      "branch": "perf/491-draw-both-hud-display-palettes-in-one-2",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-491",
-      "started_at": "2026-12-24T14:15:03Z",
+      "issue": 499,
+      "branch": "feat/499-newlib-s-heap-runs-to-its-160-mib-limit",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-499",
+      "started_at": "2026-12-24T16:09:29Z",
       "last_commit_at": null,
       "files": [
-        "host/vita/vitagl.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/native-rb.md"
+        "host/vita/keys/keys_gs.c",
+        "host/null/gsmem.c",
+        "host/null/pipes.c",
+        "host/port/texcache.c",
+        "docs/vita-gpu-memory-stalls.md",
+        "docs/di-texture-lookup-stall.md",
+        "host/vita/main.c"
       ],
-      "agent": "abda535ab355e59d7",
-      "reported": true
+      "agent": "a01864d3f4474ed57"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -639,6 +642,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "di5_storm_vita.txt goto=1,5,14 and ttnew, gputime=1: rbgjoin=0 against 1; one run rbgpu=2 rbgjoin=1",
       "read": "? scenes, ms, pictures a second; first grep the logs for frame's copy failed: with it on one side only, pages and gsreads cannot be compared; rbgpu=2: compared > 0, 0 differ",
       "status": "queued"
+    },
+    {
+      "issue": 501,
+      "what": "ldown=1 (a load copied during a failed frame copy is bound again)",
+      "ab": "di5_storm_vita.txt goto=1,5,14 or any scene that logs frame's copy failed: ldown=0 against 1 (needs keys-ldown.patch in the build)",
+      "read": "gs.snap.pages, biggen=, the GS worker ms after the failure; only when both logs hold the line",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -872,7 +882,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 122,
+    "lane": 7,
+    "branch": "batch/122",
+    "base": "32243da1",
+    "issues": [
+      491,
+      500,
+      483,
+      501,
+      495
+    ],
+    "merges": [
+      "c6fef5aa",
+      "aeebba57",
+      "bc5e41b1",
+      "85c5ad59",
+      "e9dcfcc4"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1483,3 +1513,9 @@ continue.
 - 2026-12-24T14:15Z vita 7: #491 attempt 2 started
 - 2026-12-24T14:51Z vita 7: #491 attempt 2 reported: batch 121's first failure was newlib's heap running out (pipes: the frame's copy failed, frame 2909; the line is in exactly the three high runs, one with rbgjoin=0), not shown to be the join; gating for batch 122. #501 filed p1 (loads stay unbound after it), evidence added to #499. Judge a batch's di3scene pages only after a grep for that line
 - 2026-12-24T16:08Z vita 7: batch 121 (427 490) landed as 42f54628; FAIL on tt walk gsreads 582 (the known high mode: batches 117 and 119 read 582 too) and gummi snap.pages 2022 (known 1815-2120) judged noise; no failed frame copy in any route. #490's fix copied matrices in dcscene (228), di3scene and di3skip (24 each) on Vita3K
+- 2026-12-24T16:10Z vita 7: batch 122 opened with #491 (gate PASS, attempt 2); dispatched #499 #501 #500 #483 #495 (attempt 1 each; gsimage.c is #501's, the rest of the heap work #499's)
+- 2026-12-24T16:14Z vita 7: #500 attempt 1 reported (vu0rnat=0x51 taken out of both profiles; every other line equals the default or is deliberate), reviewed, gating; #502 filed p3. Owner question: natvb=1 in the profiles against the default 2 (a contributor's documented choice for a first comparison)
+- 2026-12-24T17:30Z vita 7: #483 attempt 1 reported (specks are holes where one edge goes through two vertex paths, natmapc5=2 or natmap=0 only; the default has none, no code change), reviewed, gating; #503 filed p3 (tt 6460 dark line, console look first)
+- 2026-12-24T17:50Z vita 7: #501 attempt 1 reported (after a failed copy di3scene reads 1797 / 1759 pages, 4187 without), reviewed, gating. runs/issue-501-1/keys-ldown.patch (the ldown= key, keys_gs.c) goes onto the batch once #499's keys_gs.c is in it
+- 2026-12-24T18:03Z vita 7: #495 attempt 1 reported (the VU0 builders named in the GS census by a tail call; 51,414 blocks accounted for; digests equal), reviewed, gating; #504 filed p3 (the 24-slot sender table)
+- 2026-12-24T18:14Z vita 7: batch 122 (491 500 483 501 495) sent to test; #499 waits in the Docker queue and goes to batch 123, with keys-ldown.patch
