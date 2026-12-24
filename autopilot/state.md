@@ -30,11 +30,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-12-24T20:41Z",
       "last_commit_at": null,
       "files": [
+        "tests/host/pendhi_test.c",
+        "tests/port_selftest.sh",
         "host/vita/vitagl.c",
         "host/vita/keys/keys_gpu.c",
         "docs/native-rb.md"
       ],
-      "agent": "ad164696f62215946"
+      "agent": "ad164696f62215946",
+      "reported": true
     },
     {
       "issue": 504,
@@ -48,18 +51,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gs-conv-worker.md"
       ],
       "agent": "a717ef1238fe04cdb"
-    },
-    {
-      "issue": 506,
-      "branch": "feat/506-vita-link-keep-16-kib-of-room-after-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-506",
-      "started_at": "2026-12-24T21:03Z",
-      "last_commit_at": null,
-      "files": [
-        "tools/vita/build.py",
-        "tools/vita/relink.py"
-      ],
-      "agent": "aa24086fbf7a4559d"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -690,6 +681,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "ttnew, tt2new, di3new: heapres=0 against the default; also Destiny Islands room 2",
       "read": "the heap: and heapres= lines (least free, failures, times too few were old, free app memory), decodes, pictures/s, frame's copy failed; the cost of mallinfo and the malloc wrapper",
       "status": "queued"
+    },
+    {
+      "issue": 497,
+      "what": "pendhi=1 (a T8H / T4H upload writes only the alpha bits it owns into a target, nothing into the display)",
+      "ab": "ttnew with pendhi=2, one run",
+      "read": "the pendhi= line after game frame 2,900: pixels whose colour pendhi=0 would have changed",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -929,10 +927,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/123",
     "base": "12851424",
     "issues": [
-      502
+      502,
+      506
     ],
     "merges": [
-      "42f33d36"
+      "42f33d36",
+      "8a9378a7"
     ],
     "step": "collecting"
   },
@@ -1558,3 +1558,5 @@ continue.
 - 2026-12-24T20:41Z vita 7: develop pushed, #491 #500 #483 #501 #495 #499 closed, batch 123 collecting; dispatched #459 #497 #502 #504
 - 2026-12-24T20:53Z vita 7: #502 attempt 1 reported (make test compares both profiles with the defaults; boot log names the keys off default), reviewed, gating; the headroom issue filed p2 (text ends 10,248 bytes before data). If natvb=1 leaves the profiles, drop its two ALLOWED rows in tests/host/config_profiles_test.py
 - 2026-12-24T21:03Z vita 7: #502 in batch 123, dispatched #506 (relink.py is the kit's, not in this repo: only build.py is the worker's)
+- 2026-12-24T21:14Z vita 7: #506 attempt 1 reported (headroom flag: gap 12,424 -> 77,960 bytes, memory the same, 300 frames equal), reviewed, gating; the batch must show no packer warning. Filed the broken vitaGL audit script, p3
+- 2026-12-24T21:59Z vita 7: #497 attempt 1 reported (real: such an upload replaced the target's colour; pendhi=1; on the routes only the font's T8H upload into the display during loads, 20 held pictures equal), reviewed, pendhi_test.patch committed on the branch, gating

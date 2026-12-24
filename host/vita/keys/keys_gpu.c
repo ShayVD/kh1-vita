@@ -35,6 +35,10 @@
  *                             flush, wait or copy (GS memory has it; a destination in a target is pended from there as
  *                             an upload is); 2 as 1 with its check: the blocks found again texel by texel, and the copy
  *                             in GS memory compared with its source (the blitmap line's counts)
+ *       pendhi=0              #497 (docs/native-rb.md): a T8H, T4HL or T4HH upload into a target writes whole words, its
+ *                             colour too (as before); 1, the default: only the alpha bits the format owns, and nothing
+ *                             into the display (CT24); 2 as 1, and the pixels whose colour 0 would have changed counted
+ *                             (the pendhi line; on Vita3K only with disable-surface-sync: false)
  *       tgtpsm=0              #486 (cmdbuf.c tgt_at): the recorder names the targets of an upload, a copy or a CLUT load
  *                             as if its buffer were CT32 (as before); 1, the default: by the pages its own format puts
  *                             the rectangle in; 2 as 1 with its check: the pages found again texel by texel, and the
@@ -258,6 +262,10 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "blitmap") == 0) { /* #481: vitagl.c, a blit's blocks by its own format */
         extern int kh1_vita_blitmap;
         kh1_vita_blitmap = atoi(v);
+    }
+    else if (strcmp(line, "pendhi") == 0) { /* #497: vitagl.c, an upload into a target's upper bits */
+        extern int kh1_vita_pendhi;
+        kh1_vita_pendhi = atoi(v);
     }
     else if (strcmp(line, "rbgjoin") == 0) { /* #491: vitagl.c rbg_make, two palettes in one scene */
         extern int kh1_vita_rbgjoin;
@@ -574,6 +582,15 @@ void kh1_keys_gpu_log_window(int part) {
             n0 = n;
             c0 = c;
             f0 = x;
+        }
+        { /* #497 (vitagl.c pend_fmt): the uploads into a target's upper bits */
+            extern int kh1_vita_pendhi;
+            extern volatile u32 kh1_vita_ph_up[3], kh1_vita_ph_none, kh1_vita_ph_blk, kh1_vita_ph_mixed, kh1_vita_ph_px,
+                kh1_vita_ph_old;
+            vlog("kh1-vita: pendhi=%d so far: %u T4HL, %u T4HH and %u T8H uploads into targets, %u of them into the display (no "
+                 "bits there); %u blocks written, %u mixed with a colour upload; check mode (pendhi=2): %u pixels, %u whose "
+                 "colour pendhi=0 would have changed\n", kh1_vita_pendhi, kh1_vita_ph_up[0], kh1_vita_ph_up[1],
+                 kh1_vita_ph_up[2], kh1_vita_ph_none, kh1_vita_ph_blk, kh1_vita_ph_mixed, kh1_vita_ph_px, kh1_vita_ph_old);
         }
         { /* #481 (vitagl.c blit_map): the copies between targets by where their blocks really lie */
             extern int kh1_vita_blitmap;

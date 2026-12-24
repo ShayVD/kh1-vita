@@ -750,10 +750,55 @@ which is the right one.
 
 **T8H.** `cpu_pages` marked other pages than the format's (buffers that start inside a page included) for 3,790 to 14,860
 uploads a route, and none of its 1,984,758 tests came out differently. The one such upload into a target is the font's
-at block 0, into the display's upper bytes. In the storm each display pass after it covers the display whole.
+at block 0, into the display's upper bytes. In the storm each display pass after it covers the display whole
+(#497, below: the picture of the upload's own frame was replaced all the same).
 
 **When this would matter:** a pass on the wider slot capture that does not cover it whole, after an upload into the shared
 pages. Naming every covered target would then be right, but in tt it hands 100,246 more uploads to the GPU side.
+
+## Uploads into a target's upper bits (config `pendhi=`, default 1, #497)
+
+A T8H upload owns the top byte of a CT32 word, T4HL and T4HH one half of it each (gsmem.c `put_at`). `pend_write` had a
+case for CT24 only, so such an upload's blocks went into a render target as whole words of GS memory: the pixels' colour
+was replaced by whatever GS memory held there, which is not what the GPU drew.
+
+What one upload changes, by vitagl.c's own `pend_write` on the host (random target over other random GS memory;
+whole and partial blocks alike):
+
+| format | bits changed in GS memory | in the target, `pendhi=0` | `pendhi=1` |
+| --- | --- | --- | --- |
+| T8H | ff000000 | ffffffff | ff000000 |
+| T4HL | 0f000000 | ffffffff | alpha only |
+| T4HH | f0000000 | ffffffff | alpha only |
+
+A target's alpha is on the 0x80 scale (0x80 is stored as 255), so a nibble's change moves other bits of the stored byte; read
+back on the GS's scale, it is the format's nibble alone. CT32 and CT24 uploads are written as before.
+
+- **Into the display nothing is written** and nothing is pended: its pixels are CT24, with no upper bits.
+- **Other targets** get the alpha bits by the CPU after a wait for the target's last scene, as partial blocks do. The GPU's
+  copies (`pendgpu`, `pendkeep`) and the held-block stamps are not used for such a block.
+- **Not exact:** an alpha above 0x80 is stored as 255, so the nibble a T4HL / T4HH upload keeps is then taken from 0x80. And one
+  format serves a pending block: when a colour upload and an upper-bits one pend different words of one block, all are
+  written whole, as before. The log counts those ("mixed"): none on the five routes.
+- `pendhi=0`: as before. `pendhi=2`: 1, the display's blocks pended too, and the pixels whose colour 0 would have changed counted.
+- Log: `kh1-vita: pendhi=N so far: ...` each window, and a line for each of the first 8 uploads.
+
+**Which routes reach it** (Vita3K): only the font's T8H upload (BP 0, 256 x 1024) into the display, while loading. No T8H or
+T4H upload reached another target, so the alpha path has only been run by the host test.
+
+| route | game frames of the uploads (they move by 1 or 2 between runs) |
+| --- | --- |
+| tt, dj | 2540, 2854 |
+| di3scene | 2540, 2848 |
+| gummi | 2540 |
+| storm (room 5) | 3054, 3389 |
+
+**What the display showed.** On all five routes the upload comes after the frame's display pass, and the display's pending
+blocks were written at that frame's end, before the present. So `pendhi=0` replaced that one picture, all 512 x 448 pixels, with
+GS memory's words, which were black at each of these uploads. The 12 display passes logged after each upload covered the display
+whole with no load, so later pictures were not touched. Whether the replaced picture was black anyway (it is in a load)
+is not known: Vita3K does not let the CPU read the GPU's pixels (its control fails, with `disable-surface-sync: false` too),
+and the window grabs there came back empty. Held pictures in play (4 a route) are byte-identical with 0 and 1.
 
 ## rbgjoin: the HUD's two palettes in one GPU scene (config `rbgjoin=`, default 1, #491)
 
