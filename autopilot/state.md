@@ -21,7 +21,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gs.c",
         "docs/emulation-map.md"
       ],
-      "agent": "a264b51a4570609fb"
+      "agent": "a264b51a4570609fb",
+      "reported": true
     },
     {
       "issue": 504,
@@ -674,6 +675,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "pendhi=1 (a T8H / T4H upload writes only the alpha bits it owns into a target, nothing into the display)",
       "ab": "ttnew with pendhi=2, one run",
       "read": "the pendhi= line after game frame 2,900: pixels whose colour pendhi=0 would have changed",
+      "status": "queued"
+    },
+    {
+      "issue": 459,
+      "what": "palsrc=1 palhold=1 (HUD palettes named by their CLUT load: 91 % fewer CLUT buffer reads, 58 % fewer palette commands in room 8)",
+      "ab": "DI room 8 fight (di8_darkside_win_vita.txt), dj, ttnew: palsrc=0 palhold=0 against the default",
+      "read": "texture lookups' palette part, the gs worker: busy time, palsrc= (differ), pictures/s",
       "status": "queued"
     }
   ],
@@ -1550,3 +1558,4 @@ continue.
 - 2026-12-24T21:14Z vita 7: #506 attempt 1 reported (headroom flag: gap 12,424 -> 77,960 bytes, memory the same, 300 frames equal), reviewed, gating; the batch must show no packer warning. Filed the broken vitaGL audit script, p3
 - 2026-12-24T21:59Z vita 7: #497 attempt 1 reported (real: such an upload replaced the target's colour; pendhi=1; on the routes only the font's T8H upload into the display during loads, 20 held pictures equal), reviewed, pendhi_test.patch committed on the branch, gating
 - 2026-12-24T22:52Z vita 7: #504 attempt 1 reported (the census's last slot is 'the rest'; 96 slots on the host names both VU0 builders on di3scene; digests equal), reviewed, two patches committed on the branch, gating; runs/issue-504-1/vita-main-rest.patch goes on batch/123 after its merge. Walk census issue filed p3
+- 2026-12-24T22:52Z vita 7: #459 attempt 1 reported (w_grec CLUT buffer reads 21,935 -> 1,983, both palette puts 46,795 -> 19,880; check mode 0 of ~197,000 differ, two mutants caught; host digests equal; the lookups' own puts fall 45 %, not most: the rest are real changes), reviewed, gating
