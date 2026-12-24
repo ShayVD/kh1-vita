@@ -9,7 +9,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 490,
+      "branch": "feat/490-gs-digests-move-with-main-s-stack-frame",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-490",
+      "started_at": "2026-12-24T04:17:21Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/port/palcache.c",
+        "host/null/main.c",
+        "docs/gs-worker-ops.md"
+      ],
+      "agent": "af6fea7c12aa077aa"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -1454,3 +1469,4 @@ continue.
 - 2026-12-24T01:34Z vita 7: #460 attempt 1 gate PASS (texarena stays 0, texmove= added, default 0), waits for batch 120 with #496; batch 119's link check waits behind spyro-vita's container job
 - 2026-12-24T04:16Z vita 7: batch 119 landed by hand as 264dce7f (493 298 400) after batch-run FAIL, all flags noise: tt walk gpu.gsreads 466 -> 582 (582 in batches 115-117), di3scene gs.snap.pages 1723 -> 1798 (1798 in 117), gummi gpu.gsreads 848 -> 988 (repeats: new 1088, old 1308); no default behaviour changed by the three. The build check waited ~3 h behind spyro-vita's container job
 - 2026-12-24T04:17Z vita 7: batch 120 opened with 496 460 and sent to test; next: 490 397
+- 2026-12-24T04:17Z vita 7: dispatched #490 (stack-dependent digests). #397 (comments only) held for the owner: the edit was refused to #296's worker on 2026-12-12, so it needs the owner's word
