@@ -850,6 +850,9 @@ Checked in Vita3K (`runs/issue-459-1/`):
 - **Pictures**, both switches 0 against the default, `natvbjoin=0`: dj 8 of 8 byte-identical. Room 8: 4 of 8, but two runs
   with the switches off differ from each other in 5 of 8 (~1,000 scattered pixels), and each of the default's 8
   pictures is byte-identical to one of those two runs'.
+- **Host digests** (ARM host build, room 8 to frame 4,400, every 25 frames): with the switches at 0 / 0, 1 / 1 and
+  2 / 2 the 176 digests and 30 picture hashes are equal; the default's lines differ only in their command counts (fewer).
+  Check mode: 41,068 compared, 0 differ.
 
 On the console such a lookup cost ~15 us (0.8.310: `read, palette got`, e.g. 892 ms over 38 windows on dj, up to 117-129
 ms in a fight window), against ~1.6 us for a known slot. Those times include the sampling's own clock reads. This change
