@@ -42,20 +42,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     },
     {
-      "issue": 483,
-      "branch": "fix/483-map-one-pixel-specks-where-cut-batches",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-483",
-      "started_at": "2026-12-24T16:09:35Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natmap.c",
-        "tests/host/natmap_test.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "ae7cf3bf2ba0782dd",
-      "reported": true
-    },
-    {
       "issue": 495,
       "branch": "fix/495-dma-census-name-the-vu0-builders-print",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-495",
@@ -933,11 +919,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "32243da1",
     "issues": [
       491,
-      500
+      500,
+      483
     ],
     "merges": [
       "c6fef5aa",
-      "aeebba57"
+      "aeebba57",
+      "bc5e41b1"
     ],
     "step": "collecting"
   },
