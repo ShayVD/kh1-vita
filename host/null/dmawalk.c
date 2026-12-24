@@ -142,19 +142,13 @@ u32 kh1_dma_img_src_qw, kh1_dma_img_src_us; /* 2026-11-10: and those bound to th
 u32 kh1_dma_sender, kh1_dma_sender_up;
 static KH1DmaSender snd[KH1_DMA_SENDERS], snd_none;
 static KH1DmaSender *cs = &snd_none; /* the w_block being run's slot (counts outside w_block go to snd_none) */
-/* (gsmem.c gsprov, gsregs.c regprov: the running w_block's sender, 0 outside one; in the last slot, which many senders
- * share, KH1_DMA_SENDER_REST and not the name of the first that came to it) */
-u32 kh1_dma_prov_who(void) { return cs == &snd[KH1_DMA_SENDERS - 1] ? KH1_DMA_SENDER_REST : cs->who; }
-const char *kh1_dma_sender_name(u32 who, char b[12]) {
-    u32 i;
-    for (i = 0; i < 8; i++) b[i] = who == KH1_DMA_SENDER_REST ? "the rest"[i] : "0123456789abcdef"[who >> (28 - 4 * i) & 15];
-    b[8] = 0;
-    return b;
-}
+u32 kh1_dma_prov_who(void) { return cs->who; } /* (gsmem.c gsprov: the running w_block's sender, 0 outside one;
+                                                     * KH1_DMA_SENDER_REST in the slot many share) */
 static KH1DmaSender *snd_slot(u32 who) {
     u32 i;
     for (i = 0; i < KH1_DMA_SENDERS - 1 && snd[i].who && snd[i].who != who; i++) ;
-    if (!snd[i].who) snd[i].who = who; /* the last slot takes the rest (named so by its readers) */
+    /* the last slot takes the rest, under no sender's address (#504, dmawalk.h KH1_DMA_SENDER_REST) */
+    if (!snd[i].who) snd[i].who = i == KH1_DMA_SENDERS - 1 ? KH1_DMA_SENDER_REST : who;
     return &snd[i];
 }
 /* 2026-11-25: a w_block's parts into its sender's slot (KH1DmaSender's clut_us and on): the running timers and counts
@@ -217,11 +211,7 @@ static void sp_end(const SndParts *p, KH1DmaSender *c) {
 int kh1_dma_senders_take(KH1DmaSender *out, int max) {
     int i, k = 0;
     for (i = 0; i < KH1_DMA_SENDERS && snd[i].who; i++) {
-        if (k < max) {
-            out[k] = snd[i];
-            if (i == KH1_DMA_SENDERS - 1) out[k].who = KH1_DMA_SENDER_REST;
-            k++;
-        }
+        if (k < max) out[k++] = snd[i];
         memset(&snd[i], 0, sizeof snd[i]);
     }
     memset(&snd_none, 0, sizeof snd_none);
@@ -267,7 +257,7 @@ static void t0_line(const u32 *q, u32 d) {
     if (!t0_log || t0_left <= 0 || kh1_host_frame() < t0_from) return;
     t0_left--;
     printf("kh1-host: tex0 f%lu reg %u snd %08x ppp %d tadr %08x tag %08x%08x_%08x%08x value %08x_%08x\n",
-           kh1_host_frame(), d, kh1_dma_prov_who(), ppp_bulk, t0_tadr, t0_tag[3], t0_tag[2], t0_tag[1], t0_tag[0], q[1], q[0]);
+           kh1_host_frame(), d, cs->who, ppp_bulk, t0_tadr, t0_tag[3], t0_tag[2], t0_tag[1], t0_tag[0], q[1], q[0]);
 }
 
 /* one qword of the GIF stream: a GIFtag, or the next qword of the current packet */
@@ -389,7 +379,7 @@ static void img_piece(GifStream *g, const u32 *q, u32 k, int try_same) {
         u32 h = 2166136261u, j;
         for (j = 0; j < k * 4; j++) h = (h ^ q[j]) * 16777619u;
         printf("kh1-host: img f%lu snd %08x psm %02x bp %04x bw %u at %u,%u %ux%u key %d dlen %u act %u: "
-               "%u qw of %u left (nloop %u) whole %d same %d hash %08x\n", kh1_host_frame(), cs->who ? kh1_dma_prov_who() : kh1_dma_sender,
+               "%u qw of %u left (nloop %u) whole %d same %d hash %08x\n", kh1_host_frame(), cs->who ? cs->who : kh1_dma_sender,
                dsc[0], dsc[1], dsc[2], dsc[3], dsc[4], dsc[5], dsc[6], (int)dsc[7], dsc[8], dsc[9], k, g->left,
                g->nloop, whole, same, h);
     }
@@ -7148,4 +7138,12 @@ int kh1_dma_natch_call(u32 chcr, u32 tadr, u32 (*rows)[2], u32 nrows, void (*cha
     }
     kh1_dma_send_skipped(1, 1);
     return 1;
+}
+
+/* #504: a census row's sender as the logs print it (dmawalk.h) */
+const char *kh1_dma_sender_name(u32 who, char b[12]) {
+    u32 i;
+    for (i = 0; i < 8; i++) b[i] = who == KH1_DMA_SENDER_REST ? "the rest"[i] : "0123456789abcdef"[who >> (28 - 4 * i) & 15];
+    b[8] = 0;
+    return b;
 }

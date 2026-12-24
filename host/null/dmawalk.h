@@ -45,9 +45,9 @@ void kh1_dma_gif_direct(const u32 *q, u32 qwc);
  * (PlatDmaSend's caller, set in kh1_dma_sender before the walk), its blocks, qwords and microseconds on the worker, and
  * the qwords by kind: GIF tags, PACKED register qwords (vertices and the rest but A+D), A+D writes, REGLIST registers,
  * IMAGE qwords; the counts since the last take, each zeroed.
- * #504: the last slot takes every sender that finds the others taken, so its row is no one function's: a take gives
- * it as KH1_DMA_SENDER_REST, which is no code address (kh1_dma_sender_name prints "the rest"), also when only one
- * sender came to it.  The Vita keeps 24 slots: the search is linear, a w_block's cost on the GS worker */
+ * #504: the last slot takes every sender that finds the others taken, so its row is no one function's: its who is
+ * KH1_DMA_SENDER_REST, which is no code address (kh1_dma_sender_name prints "the rest"), also when only one sender came
+ * to it.  The Vita keeps 24 slots: the search is linear, a w_block's cost on the GS worker */
 #ifdef __vita__
 #define KH1_DMA_SENDERS 24
 #else
