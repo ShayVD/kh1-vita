@@ -202,7 +202,11 @@ addresses named against `build/symbols/0.8.287/kh1.elf` with each log's own load
 | tt (event and walk; `w_block` 175 ms, 4,440 ops) | an overlay's code at `0x00f228c8` (dktitle's slot in the ELF) 39, the menus' and windows' `func_001f94f0` 33, gfx/gspkt `func_00237018` 23, `func_00106000` 13, `func_001ff488` 11 |
 | tt2 fight | `func_00237018` 90, `func_001f94f0` 24, the overlay's 24, `func_00106000` 15, `func_00109770` 10 |
 | di3 | PPP's `func_001aa650` 86, the overlay's 37, `func_001f94f0` 33, `func_0010e4f0` 28, `func_00237018` 12 |
-| Gummi flight | `func_00237018` 103, `func_00113ee0` 68, `func_00106b98` 37, `func_001f94f0` 33 |
+| Gummi flight | `func_00237018` 103, `func_00113ee0` 68, wm.x `func_00f67040` 37 (logged as `func_00106b98`), `func_001f94f0` 33 |
+
+These logs are from before #472 and #495: a chain started by a CHCR write (the overlays' node sends, the VU0 builders)
+was counted under the last `PlatDmaSend` caller, so the other rows can hold such blocks too. The Gummi name is from
+#472's host runs, where all but 150 of `func_00106b98`'s 6,600 blocks in 300 flight frames were `func_00f67040`'s.
 
 Most of those blocks carry no IMAGE data: GIF tags, A+D state writes and PACKED vertices (tt walk: `func_00237018` 780 blocks,
 3,660 tags, 30 K packed and 20 K A+D qwords a window). The worker decoded each block as its own op (`w_block`, never

@@ -262,6 +262,8 @@ w_block is 0x810ddc60, w_native_dir 0x810dd264; func_0015ff78 0x81065734, func_0
 | func_001274c8 (shadow.c) | 24 | 9,088 | 125 K A+D |
 
 func_00237018 is a wrapper, so its line is the 72 HUD / effect callers together; the host's call graph splits them.
+The names are the last `PlatDmaSend` callers. A chain started by a CHCR write (the overlays' node sends, the VU0
+builders) was counted under one of them until #472 and #495, so a row here can hold another function's blocks.
 
 **Where the non-image part goes (host callgrind, `--separate-threads=yes`, instrumentation on at frame 18,000 for 300
 frames; the GS worker 2,657 M instructions):** w_block 925 M, of it the images 720 M (kh1_gsmem_image and the
@@ -2037,6 +2039,7 @@ the rest is.
   header, program and mesh sends; the grid's P0 / P2 / P3 chains; other VIF1; GIF; VIF0. Code: dmawalk.h `KH1_WK_*`,
   `kh1_dma_wk`.
 - `walk senders`: the other VIF1 and the GIF sends by the code that called PlatDmaSend (out/vita/kh1.elf names it).
+  Before #472 a chain started by a CHCR write was counted under the last PlatDmaSend caller.
 - `walk phases`: one send in 8 timed by phase: set-up and tags, data, VIF1's end, the publish, the line and hook.
 - `natone's time`: kh1_vu1_bdraw split into its staleness tests, the runs and the hand-off.
 - `native ops on the gpu thread`: the recording's native ops by program kind (P0 / P4, renderer B's P10 / P11 / P15 / P18,
@@ -2079,10 +2082,11 @@ The walk by kind (0.0.460, the same 39 windows; ms, VU1 ms in it, sends, KiB, DI
 
 - **GIF (171 ms) is renderer B's texture uploads.** func_0015ff78 (mdlgs, the mesh part's draw) sends 1,167 a window,
   20 MB, 129 ms of it. The walk copied every qword into the GS worker's ring. This is `gifref` below.
-- **Other VIF1 (93 ms).** The largest senders:
-  - func_00106b98 (dmapool.c, the draw list's node send): 41 ms, 77 sends, 3.4 MB of DIRECT (PATH2 images);
-  - func_00127500 / func_001274c8 (shadow.c): 17 + 14 ms, 19 of it in VU1;
-  - the HUD (gauge.c, dmgnum.c): a few ms.
+- **Other VIF1 (93 ms).** The largest senders (names corrected by #472; the log's in brackets):
+  - func_00108d90 (mdlpkt.c, the draw list's node send; func_00106b98): 41 ms, 77 sends, 3.4 MB of DIRECT (PATH2 images);
+  - func_00127500 (shadow.c, the shadows' END blocks) and their set-ups, func_00108d90's too (func_001274c8): 17 + 14 ms,
+    19 of it in VU1;
+  - a few ms logged as the HUD's (gauge.c, dmgnum.c), which sends on channel 2 only: other functions' chains.
 - **Renderer B mesh (329 ms)** is natcall / natone's hand-overs. natcall took all 1,515 chains (none walked). natone took
   ~1,080 a window as one; sent per packet: 82 with no run kept, 400 with an entry gone or changed (a chain whose colour
   key alternates finds the other entry), 0 for the VU's state.
@@ -2178,7 +2182,7 @@ The GPU thread (~1.75-1.78 s) is unchanged and still the limit. Every run reache
 - **Game thread, ours, left:**
   - renderer B's mesh hand-overs (~330 ms; P18's per-packet payloads and the staleness tests);
   - chains whose colour key alternates (400 a window sent per packet);
-  - the draw list's PATH2 images (func_00106b98, 3.4 MB of DIRECT a window, 41 ms), which a DIRECT form of gifref could
+  - the draw list's PATH2 images (func_00108d90, 3.4 MB of DIRECT a window, 41 ms), which a DIRECT form of gifref could
     take.
 
 ### The Gummi flight on the Vita: C3 native, masked unpacks (2026-11-09, 0.0.49)
