@@ -1403,6 +1403,85 @@ static void setup_test(void) {
     CHECK(kh1_natmap_setup((const u32(*)[2])tags, 3, q, 0) == 0, "C2: no cell refused");
 }
 
+/* #483 (docs/emulation-map.md "One-pixel specks where the map changes path"): one edge shared by two triangles, each
+ * through one of the map's two paths to the screen: a batch from the room (the GPU's own transform, not rounded) or one
+ * walked (C4) that the VU1 program draws (its FTOI4 truncates X / Y to 1/16 pixel, the GS path hands those on; both take
+ * the sample at the same place, vertex.c's + 8).  A pixel centre beside the edge must be in exactly one of them.  With
+ * both on one path it always is, whichever path; with one on each, some are in neither (a hole: the speck) and some in
+ * both.  The rasteriser is exact: the corners on a 1/256 pixel grid, integer edge functions, one owner on a tie */
+static u32 ck_seed = 483;
+static f32 ck_r(f32 lo, f32 hi) {
+    ck_seed = ck_seed * 1664525u + 1013904223u;
+    return lo + (hi - lo) * ((f32)(ck_seed >> 12) / 1048576.0f);
+}
+typedef struct { s32 x, y; } CkPt; /* (1/256 pixels) */
+/* an object-space point under a made-up projection (the room's path), and as the program leaves it */
+static CkPt ck_exact(const f32 *p, const f32 (*m)[4]) {
+    CkPt o;
+    f32 w = m[3][0] * p[0] + m[3][1] * p[1] + m[3][2] * p[2] + m[3][3];
+    o.x = (s32)((m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3]) / w * 256.0f + 0.5f);
+    o.y = (s32)((m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2] + m[1][3]) / w * 256.0f + 0.5f);
+    return o;
+}
+static CkPt ck_ftoi4(const f32 *p, const f32 (*m)[4]) {
+    CkPt o;
+    f32 w = m[3][0] * p[0] + m[3][1] * p[1] + m[3][2] * p[2] + m[3][3];
+    o.x = (s32)((m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3]) / w * 16.0f) * 16;
+    o.y = (s32)((m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2] + m[1][3]) / w * 16.0f) * 16;
+    return o;
+}
+/* the side of a -> b the point is on; 0 on it */
+static int ck_side(CkPt a, CkPt b, s32 x, s32 y) {
+    long long c = (long long)(b.x - a.x) * (y - a.y) - (long long)(b.y - a.y) * (x - a.x);
+    return c > 0 ? 1 : c < 0 ? -1 : 0;
+}
+static void crack_test(void) {
+    static const f32 m[4][4] = { { 460.0f, 0.0f, 339.0f, 0.0f }, { 0.0f, 430.0f, 192.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f },
+                                 { 0.0f, 0.0f, 1.0f, 0.0f } }; /* (x, y, 1 rows; a 678 x 384 target) */
+    static const char *what[4] = { "both from the room", "both the program's", "the left from the room, the right the program's",
+                                   "the left the program's, the right from the room" };
+    u32 hole[4] = { 0, 0, 0, 0 }, twice[4] = { 0, 0, 0, 0 }, px = 0, n, k;
+    s32 off = 0;
+    for (n = 0; n < 4000; n++) {
+        f32 e[2][3];
+        CkPt pt[2][2]; /* [path][end] */
+        s32 y;
+        for (k = 0; k < 2; k++) { /* (top to bottom, up to 60 px across: the triangles are left and right of it) */
+            f32 z = ck_r(200.0f, 2000.0f), sx = ck_r(300.0f, 360.0f), sy = k ? ck_r(220.0f, 340.0f) : ck_r(20.0f, 140.0f);
+            e[k][0] = (sx - 339.0f) / 460.0f * z;
+            e[k][1] = (sy - 192.0f) / 430.0f * z;
+            e[k][2] = z;
+            pt[0][k] = ck_exact(e[k], m);
+            pt[1][k] = ck_ftoi4(e[k], m);
+            if (pt[0][k].x - pt[1][k].x > off) off = pt[0][k].x - pt[1][k].x;
+            if (pt[0][k].y - pt[1][k].y > off) off = pt[0][k].y - pt[1][k].y;
+        }
+        for (y = pt[0][0].y / 256 + 2; y < pt[0][1].y / 256 - 2; y++) { /* the centres within 2 px of the edge, its ends left out */
+            s32 cy = y * 256 + 128, x, x0;
+            x0 = pt[0][0].x + (s32)((long long)(pt[0][1].x - pt[0][0].x) * (cy - pt[0][0].y) / (pt[0][1].y - pt[0][0].y));
+            for (x = x0 / 256 - 2; x <= x0 / 256 + 2; x++) {
+                s32 cx = x * 256 + 128;
+                px++;
+                for (k = 0; k < 4; k++) {
+                    u32 pl = k == 1 || k == 3, pr = k == 1 || k == 2;
+                    int l = ck_side(pt[pl][0], pt[pl][1], cx, cy) >= 0, r = ck_side(pt[pr][0], pt[pr][1], cx, cy) < 0;
+                    hole[k] += !l && !r;
+                    twice[k] += l && r;
+                }
+            }
+        }
+    }
+    CHECK(px > 1000000 && off > 0 && off <= 17, "crack: %u centres, the program's corner at most %d / 256 px before the room's", px,
+          off);
+    for (k = 0; k < 2; k++)
+        CHECK(!hole[k] && !twice[k], "crack: %s: %u centres in neither triangle, %u in both", what[k], hole[k], twice[k]);
+    for (; k < 4; k++) CHECK(hole[k] + twice[k] > 0, "crack: %s: no hole, no overlap: the two paths agree?", what[k]);
+    CHECK(hole[2] + hole[3] > 0, "crack: no hole with an edge's sides on two paths");
+    printf("natmap_test: #483: 4000 shared edges, %u pixel centres beside them: in neither triangle %u / %u (one path), %u / %u "
+           "(a side on each: the specks); in both %u / %u, %u / %u\n", px, hole[0], hole[1], hole[2], hole[3], twice[0], twice[1],
+           twice[2], twice[3]);
+}
+
 int main(int argc, char **argv) {
     int a;
     synthetic();
@@ -1445,6 +1524,7 @@ int main(int argc, char **argv) {
     far_clip_test();
     c5_back_test();
     behind_test();
+    crack_test();
     printf("natmap_test: %u checks, %u failed\n", checks, fails);
     printf(fails ? "natmap_test: FAIL\n" : "natmap_test: PASS\n");
     return fails != 0;
