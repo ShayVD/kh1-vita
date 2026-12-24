@@ -235,6 +235,8 @@ static u32 heap_trim(KH1TexCache *c, u32 need) {
     kh1_heap_trim_bytes += got;
     return got;
 }
+/* (pipes.c ck_get: the reserve made beside an allocation of `need` bytes that is not the cache's) */
+void kh1_texcache_heap_trim(KH1TexCache *c, u32 need) { heap_trim(c, need); }
 /* #499: an allocation next to the cache failed (pipes.c ck_get): the least recently drawn entry goes, however lately it
  * was drawn, unless this frame draws it or keep[] names its slot.  1 when one went (the caller asks again) */
 int kh1_texcache_shed(KH1TexCache *c, const u8 *keep) {

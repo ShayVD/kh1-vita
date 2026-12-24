@@ -5413,6 +5413,7 @@ int kh1_pipes_snapchunk = 1;
 extern u32 (*kh1_heap_room)(void);
 extern u32 kh1_heap_reserve;
 int kh1_texcache_shed(KH1TexCache *c, const u8 *keep);
+void kh1_texcache_heap_trim(KH1TexCache *c, u32 need);
 volatile u32 kh1_pipes_ck_early, kh1_pipes_ck_shed; /* chunks freed early, cache entries dropped for one */
 typedef struct { u32 *p, cap, idle; } SnapChunk;
 static SnapChunk snap_ckb[2][KH1_SNAPCK_MAX];
@@ -5449,6 +5450,7 @@ static int ck_get(SnapChunk *c, u32 words) {
     u32 want = words > KH1_SNAPCK_WORDS ? words : KH1_SNAPCK_WORDS;
     if (c->p && c->cap >= words) return 0;
     ck_free(c); /* (too small for this entry: its copy is the one written now, no submit reads it) */
+    if (tex_ok) kh1_texcache_heap_trim(tex, want * 4); /* (#499: old entries; none this frame's uploads read) */
     if (!(c->p = (u32 *)malloc(want * 4)) && want > words) c->p = (u32 *)malloc((want = words) * 4);
     while (!c->p && tex_ok && kh1_texcache_shed(tex, snap_hastex)) { /* (#499) */
         kh1_pipes_ck_shed++;
@@ -5460,6 +5462,7 @@ static int ck_get(SnapChunk *c, u32 words) {
         return -1;
     }
     c->cap = want;
+    if (kh1_heap_room) kh1_heap_room(); /* (#499: the least room, noted) */
     kh1_pipes_ck_bytes += want * 4;
     kh1_pipes_ck_allocs++;
     return 0;

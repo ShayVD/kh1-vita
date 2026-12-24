@@ -1603,7 +1603,8 @@ void kh1_keys_gs_log_window(int part) {
                     extern volatile u32 kh1_vita_heap_fails, kh1_vita_heap_lost;
                     extern u32 kh1_vita_heap_own[256][3], kh1_vita_heap_fail[24][4];
                     extern int kh1_vita_heapown;
-                    static u32 least = ~0u, hf0;
+                    extern u32 kh1_vita_heap_least; /* (also looked at beside each texture's and chunk's allocation) */
+                    static u32 hf0;
                     u32 room = (_newlib_heap_size_user - (u32)mi.uordblks) >> 10, i, j, n;
                     char line[1000];
                     int len;
@@ -1611,11 +1612,11 @@ void kh1_keys_gs_log_window(int part) {
                     memset(&fm, 0, sizeof fm);
                     fm.size = sizeof fm;
                     sceKernelGetFreeMemorySize(&fm);
-                    if (room < least) least = room;
+                    if (room << 10 < kh1_vita_heap_least) kh1_vita_heap_least = room << 10;
                     len = snprintf(line, sizeof line, "kh1-vita: heap: %u KiB free of %u (%u never asked for), the least "
                                    "so far %u; the app's memory no block has taken: %u KiB (CDRAM %u, physically "
                                    "contiguous %u); %u allocations failed (%u in all)", room, _newlib_heap_size_user >> 10,
-                                   (_newlib_heap_size_user - (u32)mi.arena) >> 10, least, (u32)fm.size_user >> 10,
+                                   (_newlib_heap_size_user - (u32)mi.arena) >> 10, kh1_vita_heap_least >> 10, (u32)fm.size_user >> 10,
                                    (u32)fm.size_cdram >> 10, (u32)fm.size_phycont >> 10, kh1_vita_heap_fails - hf0,
                                    kh1_vita_heap_fails);
                     hf0 = kh1_vita_heap_fails;

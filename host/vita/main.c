@@ -328,10 +328,13 @@ static void hp_fail(u32 n, u32 ra) {
     kh1_vita_heap_fail[i][2] = n;
     if (n > kh1_vita_heap_fail[i][3]) kh1_vita_heap_fail[i][3] = n;
 }
-/* the heap's free bytes (texcache.c, pipes.c: heapres=), in pieces or never asked for */
+/* the heap's free bytes (texcache.c, pipes.c: heapres=), in pieces or never asked for; the least any look found */
+u32 kh1_vita_heap_least = ~0u;
 u32 kh1_vita_heap_room(void) {
     struct mallinfo mi = mallinfo();
-    return (u32)_newlib_heap_size_user - (u32)mi.uordblks;
+    u32 r = (u32)_newlib_heap_size_user - (u32)mi.uordblks;
+    if (r < kh1_vita_heap_least) kh1_vita_heap_least = r;
+    return r;
 }
 #define HP_RA ((u32)__builtin_return_address(0) & ~1u)
 #define HP_DONE(p, n)                                                                                                    \
