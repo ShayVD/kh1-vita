@@ -1958,9 +1958,9 @@ void kh1_keys_gs_log_window(int part) {
                 extern const char *kh1_pipes_so_line(void);
                 vlog("kh1-vita: %s\n", kh1_pipes_so_line());
             }
-            { /* #459 (palsrc=, palhold=, pipes.c kh1_pipes_ps_n) */
-                extern const char *kh1_pipes_ps_line(void);
-                vlog("kh1-vita: %s\n", kh1_pipes_ps_line());
+            { /* #459 (palsrc=, palhold=, pipes.c kh1_pipes_pk_n) */
+                extern const char *kh1_pipes_pk_line(void);
+                vlog("kh1-vita: %s\n", kh1_pipes_pk_line());
             }
             { /* #432 (srctex=, pipes.c kh1_pipes_st_n) */
                 extern const char *kh1_pipes_st_line(void);

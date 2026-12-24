@@ -568,6 +568,7 @@ u32 kh1_pipes_clop[4][8];
 int kh1_pipes_clutbound = 1;
 u32 kh1_pipes_cb_n[2];
 static int cb_put; /* (a CLUT or palette command put this frame: the bound slot is this frame's; kh1_pipes_frame clears it) */
+static int pk_col; /* (#459, palhold: the bound slot is drawn with its own colours, no GPU readback in its place) */
 static u32 cl_after;
 static int cl_valid;
 static u32 cl_opk(void) { return &kh1_dma_opk ? kh1_dma_opk & 3 : 0; }
@@ -920,7 +921,7 @@ static int so_take(u32 lo, u32 hi, int chk) {
     cl_valid = 1;
     cb_put = 1;
     a_pslot = SO_SLOT;
-    ps_col = 0; /* (#459) */
+    pk_col = 0; /* (#459) */
     so_bkid = i;
     so_bhow = how;
     so_bta = ta;
@@ -1265,44 +1266,43 @@ const char *kh1_pipes_st_line(void) {
  * kept conversion answered.  The buffer changes by loads alone, each a copy of its source as it was then: a store or a
  * draw into the CLUT's memory after the load does not change what a lookup reads (the GS's rule, and the read's).  So
  * the source keys of the loads the buffer holds (kh1_gsmem_clut_srckey, taken as each load is made) name the entries.
- * ps_track keeps them by row (16 halfwords, 32 rows): the last 8-bit load's (ps_base) and the 4-bit loads' since
- * (ps_row, their rows in ps_over); ps_val the rows whose load had a key.  It follows the buffer's version
+ * pk_track keeps them by row (16 halfwords, 32 rows): the last 8-bit load's (pk_base) and the 4-bit loads' since
+ * (pk_row, their rows in pk_over); pk_val the rows whose load had a key.  It follows the buffer's version
  * (kh1_gsmem_rep_key's clut_ver, moved by every load that stores and by a reset): a version it did not see (dmawalk.c's
  * rac_sync replays loads with no hook) drops every row but those the next load writes, and a lookup at another version
  * than the tracked one is not keyed.  A lookup whose rows are all one load's, read in the CPSM it was loaded in, is keyed
  * by that load (source key, 8 / 4 bits, CPSM, CSA) and by how it reads (so_how: CPSM, count, CSA, TEXA); the table gives
  * the palette slot the read got for that key, while the slot's gen says it still holds it.  The slot is then bound, or
  * found bound, as the read's would be (the cache never holds one palette in two slots).  0: the buffer read, as before;
- * 2: the check mode: read as before, the keyed slot and its colours compared (kh1_pipes_ps_n[6], must stay 0).
+ * 2: the check mode: read as before, the keyed slot and its colours compared (kh1_pipes_pk_n[6], must stay 0).
  * kh1_pipes_ps_n: [0] answered by key, [1] by the last load's kept conversion, its slot not the bound one, [2] of both,
  * the slot bound already, [3] no key (rows of several loads, no source key, a version not seen), [4] no entry or its slot
  * gone, [5] check mode's compares, [6] of them different.
  * palhold= (host KH1_HOST_PALHOLD; 1 the default): that T8 load was put before each such draw, bound its 256 entries, and
  * the lookup bound the draw's 16 again: no draw read the first.  Now a w_grec load whose slot is known (nothing filled)
  * and whose pages no draw marked (clutbound's rule: no readback) is not put when another palette is bound by its colours
- * (ps_col: a palette op, or a load of undrawn pages): the bound slot stays, the lookup is armed as before and binds what the
+ * (pk_col: a palette op, or a load of undrawn pages): the bound slot stays, the lookup is armed as before and binds what the
  * draw reads if that is another.  2: the check mode: put as before; [8] counts the loads, [9] the lookups after one that
  * put a palette the slot held before the load already was.  [7] loads not put */
 int kh1_pipes_palsrc = 1, kh1_pipes_palhold = 1;
-u32 kh1_pipes_ps_n[10];
-#define PS_TAB 512
-typedef struct { u32 k[4], how; } PsLoad;
-static PsLoad ps_base, ps_row[32];
-static u32 ps_over, ps_val, ps_ver;
-static struct { PsLoad l; u32 how, ta, tb, n, gen; s32 slot; } ps_t[PS_TAB];
-static int ps_col;       /* (the bound slot is drawn with its own colours: no GPU readback took its place) */
-static int ps_held;      /* (a load since the last lookup was not put) */
-static s32 ps_vs = -1;   /* (palhold=2: the slot bound before the load) */
-static u32 ps_kta, ps_ktb, ps_khow;
-static const PsLoad *ps_kl;
-static void ps_track(u32 lo, u32 hi) { /* (a load just made: TEX0 as kh1_gsmem_tex0 took it) */
+u32 kh1_pipes_pk_n[10];
+#define PK_TAB 512
+typedef struct { u32 k[4], how; } PkLoad;
+static PkLoad pk_base, pk_row[32];
+static u32 pk_over, pk_val, pk_ver;
+static struct { PkLoad l; u32 how, ta, tb, n, gen; s32 slot; } pk_t[PK_TAB];
+static int pk_held;      /* (a load since the last lookup was not put) */
+static s32 pk_vs = -1;   /* (palhold=2: the slot bound before the load) */
+static u32 pk_kta, pk_ktb, pk_khow;
+static const PkLoad *pk_kl;
+static void pk_track(u32 lo, u32 hi) { /* (a load just made: TEX0 as kh1_gsmem_tex0 took it) */
     u32 g[6], k[6], cpsm = hi >> 19 & 15, csa = hi >> 24 & 31, b8 = (lo >> 20 & 7) == 3, m;
-    PsLoad l;
+    PkLoad l;
     int got;
     kh1_gsmem_rep_key(g);
-    if (g[2] == ps_ver) return; /* (nothing stored: the buffer is as tracked) */
-    if (g[2] != ps_ver + 1) ps_val = 0;
-    ps_ver = g[2];
+    if (g[2] == pk_ver) return; /* (nothing stored: the buffer is as tracked) */
+    if (g[2] != pk_ver + 1) pk_val = 0;
+    pk_ver = g[2];
     if (cpsm == 1) cpsm = 0;
     got = kh1_gsmem_clut_srckey(lo, hi, k);
     if (got) {
@@ -1310,63 +1310,63 @@ static void ps_track(u32 lo, u32 hi) { /* (a load just made: TEX0 as kh1_gsmem_t
         l.how = 1u << 31 | cpsm | b8 << 8 | (b8 ? 0 : csa) << 16;
     }
     if (b8) { /* (CT32: the whole buffer; CT16: its low half, the high rows not followed) */
-        ps_over = 0;
-        ps_val = !got ? 0 : cpsm ? 0xFFFFu : ~0u;
-        if (got) ps_base = l;
+        pk_over = 0;
+        pk_val = !got ? 0 : cpsm ? 0xFFFFu : ~0u;
+        if (got) pk_base = l;
         return;
     }
     m = cpsm ? 1u << csa : 0x10001u << (csa & 15);
-    ps_over |= m;
-    ps_val = got ? ps_val | m : ps_val & ~m;
+    pk_over |= m;
+    pk_val = got ? pk_val | m : pk_val & ~m;
     if (!got) return;
-    if (cpsm) ps_row[csa] = l;
-    else ps_row[csa & 15] = ps_row[(csa & 15) + 16] = l;
+    if (cpsm) pk_row[csa] = l;
+    else pk_row[csa & 15] = pk_row[(csa & 15) + 16] = l;
 }
-/* the load whose entries a lookup of TEX0 (lo, hi) reads, into ps_kl / ps_k*; the lookup's table index, -1 no key */
-static int ps_key(u32 lo, u32 hi) {
+/* the load whose entries a lookup of TEX0 (lo, hi) reads, into pk_kl / ps_k*; the lookup's table index, -1 no key */
+static int pk_key(u32 lo, u32 hi) {
     const KH1GsState *s = kh1_gs_state();
     u32 g[6], cpsm = hi >> 19 & 15, csa = hi >> 24 & 31, b8 = (lo >> 20 & 7) == 3, m, h;
-    ps_kta = s->texa.lo;
-    ps_ktb = s->texa.hi;
-    if (!(ps_khow = so_how(lo, hi, &ps_kta, &ps_ktb)) || (b8 && csa)) return -1;
+    pk_kta = s->texa.lo;
+    pk_ktb = s->texa.hi;
+    if (!(pk_khow = so_how(lo, hi, &pk_kta, &pk_ktb)) || (b8 && csa)) return -1;
     kh1_gsmem_rep_key(g);
-    if (g[2] != ps_ver) return -1;
+    if (g[2] != pk_ver) return -1;
     if (cpsm == 1) cpsm = 0;
     m = b8 ? (cpsm ? 0xFFFFu : ~0u) : cpsm ? 1u << csa : 0x10001u << (csa & 15);
-    if ((ps_val & m) != m) return -1;
-    if (!(ps_over & m)) ps_kl = &ps_base;
-    else if (b8 || (ps_over & m) != m) return -1;
+    if ((pk_val & m) != m) return -1;
+    if (!(pk_over & m)) pk_kl = &pk_base;
+    else if (b8 || (pk_over & m) != m) return -1;
     else {
-        ps_kl = &ps_row[cpsm ? csa : csa & 15];
-        if (!cpsm && memcmp(ps_kl, ps_kl + 16, sizeof *ps_kl)) return -1;
+        pk_kl = &pk_row[cpsm ? csa : csa & 15];
+        if (!cpsm && memcmp(pk_kl, pk_kl + 16, sizeof *pk_kl)) return -1;
     }
-    if ((ps_kl->how & 15) != cpsm) return -1;
-    h = so_idx(ps_khow ^ ps_kl->how * 17, ps_kta, ps_ktb, ps_kl->k);
-    return (int)(h & (PS_TAB - 1));
+    if ((pk_kl->how & 15) != cpsm) return -1;
+    h = so_idx(pk_khow ^ pk_kl->how * 17, pk_kta, pk_ktb, pk_kl->k);
+    return (int)(h & (PK_TAB - 1));
 }
-/* the slot kept for the key ps_key just made, held still; -1 none */
-static s32 ps_find(int i) {
-    if (i < 0 || !ps_t[i].n || ps_t[i].how != ps_khow || ps_t[i].ta != ps_kta || ps_t[i].tb != ps_ktb ||
-        memcmp(&ps_t[i].l, ps_kl, sizeof *ps_kl) || !kh1_pipes_ra_pal_ok(ps_t[i].slot, ps_t[i].gen, ps_t[i].n))
+/* the slot kept for the key pk_key just made, held still; -1 none */
+static s32 pk_find(int i) {
+    if (i < 0 || !pk_t[i].n || pk_t[i].how != pk_khow || pk_t[i].ta != pk_kta || pk_t[i].tb != pk_ktb ||
+        memcmp(&pk_t[i].l, pk_kl, sizeof *pk_kl) || !kh1_pipes_ra_pal_ok(pk_t[i].slot, pk_t[i].gen, pk_t[i].n))
         return -1;
-    return ps_t[i].slot;
+    return pk_t[i].slot;
 }
-static void ps_keep(int i, s32 slot, u32 n) { /* (the read's answer for that key) */
+static void pk_keep(int i, s32 slot, u32 n) { /* (the read's answer for that key) */
     if (i < 0 || slot < 0 || slot >= KH1_PALCACHE_SLOTS || pal->slot[slot].n != n || !n) return;
-    ps_t[i].l = *ps_kl;
-    ps_t[i].how = ps_khow;
-    ps_t[i].ta = ps_kta;
-    ps_t[i].tb = ps_ktb;
-    ps_t[i].n = n;
-    ps_t[i].slot = slot;
-    ps_t[i].gen = pal->slot[slot].gen;
+    pk_t[i].l = *pk_kl;
+    pk_t[i].how = pk_khow;
+    pk_t[i].ta = pk_kta;
+    pk_t[i].tb = pk_ktb;
+    pk_t[i].n = n;
+    pk_t[i].slot = slot;
+    pk_t[i].gen = pal->slot[slot].gen;
 }
 /* the palsrc= line (the Vita's watchdog by window; the host's at the end) */
-const char *kh1_pipes_ps_line(void) {
+const char *kh1_pipes_pk_line(void) {
     static char t[420];
     static u32 l[10];
     u32 n[10], i;
-    for (i = 0; i < 10; i++) n[i] = kh1_pipes_ps_n[i] - l[i], l[i] = kh1_pipes_ps_n[i];
+    for (i = 0; i < 10; i++) n[i] = kh1_pipes_pk_n[i] - l[i], l[i] = kh1_pipes_pk_n[i];
     snprintf(t, sizeof t, "palsrc=%d: %u lookups' palettes by their load's source key, %u by its kept conversion (%u of both "
              "bound already), read: %u no key, %u no entry; check: %u compared, %u differ; palhold=%d: %u loads not put; "
              "check: %u loads, %u rebinds after them needless", kh1_pipes_palsrc, n[0], n[1], n[2], n[3], n[4], n[5], n[6],
@@ -1376,7 +1376,7 @@ const char *kh1_pipes_ps_line(void) {
 static void on_clut_do(u32 lo, u32 hi);
 static void on_clut_lk(u32 lo, u32 hi);
 static void on_clut(u32 lo, u32 hi) {
-    if (!ra_on && kh1_pipes_palsrc) ps_track(lo, hi);
+    if (!ra_on && kh1_pipes_palsrc) pk_track(lo, hi);
     if (so_on == 1 && so_take(lo, hi, 0)) {
         if (kh1_pipes_lkop) { /* (#401's lkop: answered by its source key) */
             u32 *k = kh1_pipes_lk_clut[cl_opk()];
@@ -1562,18 +1562,18 @@ static void on_clut_do(u32 lo, u32 hi) {
     a[3] = (u32)fill;
     mark_pal(slot, fill);
     if (kh1_pipes_hq_in && pg_kind) kh1_pipes_hr_clut_close++; /* (0.0.230: hudrun's line) */
-    ps_held = 0;
-    ps_vs = -1;
-    if (kh1_pipes_palhold && ps_col && cb_put && !ra_on && !t1_in && slot >= 0 && !fill && a_pslot >= 0 && slot != a_pslot &&
+    pk_held = 0;
+    pk_vs = -1;
+    if (kh1_pipes_palhold && pk_col && cb_put && !ra_on && !t1_in && slot >= 0 && !fill && a_pslot >= 0 && slot != a_pslot &&
         cl_opk() == 1) { /* #459 (palhold: the bound palette stays, the lookup after binds the draw's) */
         u32 cpsm = hi >> 19 & 15, cbp = hi >> 5 & 0x3FFF, b8 = (lo >> 20 & 7) == 3;
         if (cpsm == 1) cpsm = 0;
         if (!kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) && !kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1)) {
             if (kh1_pipes_palhold == 2) {
-                kh1_pipes_ps_n[8]++;
-                ps_vs = a_pslot;
+                kh1_pipes_pk_n[8]++;
+                pk_vs = a_pslot;
             } else {
-                kh1_pipes_ps_n[7]++;
+                kh1_pipes_pk_n[7]++;
                 kh1_pipes_clut_skipped++;
                 co[1]++;
                 if (tw) {
@@ -1582,7 +1582,7 @@ static void on_clut_do(u32 lo, u32 hi) {
                     kh1_pipes_cls_us[0][cls_clut(lo, hi)] += dt;
                 }
                 oc_ok = 0; /* (the recorder does not hold this load's) */
-                ps_held = 1;
+                pk_held = 1;
                 goto armed;
             }
         }
@@ -1610,11 +1610,11 @@ static void on_clut_do(u32 lo, u32 hi) {
             cl_after = kh1_recq_puts;
             cl_valid = 1;
             cb_put = 1;
-            ps_col = 0; /* (#459: its entries may be the GPU's own, read back) */
+            pk_col = 0; /* (#459: its entries may be the GPU's own, read back) */
             if (kh1_pipes_palhold && slot >= 0 && cl_opk() == 1) {
                 u32 cpsm = hi >> 19 & 15, cbp = hi >> 5 & 0x3FFF, b8 = (lo >> 20 & 7) == 3;
                 if (cpsm == 1) cpsm = 0;
-                ps_col = !kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) && !kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1);
+                pk_col = !kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) && !kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1);
             }
         }
     }
@@ -1628,7 +1628,7 @@ armed:
     pc_hi = hi;
     pc_ta = s->texa.lo;
     pc_tb = s->texa.hi;
-    if (ps_held) return; /* (#459: timed above; no repeat to keep: oc_ok is 0) */
+    if (pk_held) return; /* (#459: timed above; no repeat to keep: oc_ok is 0) */
     /* issue 229 (kh1_gsmem_pppskip1): the same load next, with nothing read above changed, would be left out by clutskip:
      * the same id and TEX0 / TEXA as oc_*, pal_get's answer the slot just bound (pal_known, a hit on the newest slot,
      * no fill), its source in no drawn page.  Kept here, so a run of identical loads is left out from its second */
@@ -1968,7 +1968,7 @@ texture_done:
         lk_put = 1;
         cb_put = 1;
         a_pslot = (s16)ra_slot;
-        ps_col = ra_slot >= 0;
+        pk_col = ra_slot >= 0;
         oc_ok = 0;
         if (pc_c && tl_why == TL_CLUT && !t1_in) {
             if (pc_chk) {
@@ -2030,15 +2030,15 @@ texture_done:
     }
     if (kh1_pipes_palsrc) { /* #459: the entries' source key, or the last load's conversion in a slot not bound */
         int conv = ks >= 0;
-        if (!conv && (ki = ps_key(lo, hi)) >= 0) ks = ps_find(ki);
+        if (!conv && (ki = pk_key(lo, hi)) >= 0) ks = pk_find(ki);
         if (ks >= 0 && kh1_pipes_palsrc != 2) {
             pal_n = pal->slot[ks].n;
-            kh1_pipes_ps_n[conv]++;
+            kh1_pipes_pk_n[conv]++;
             lk_pal = LKT_PKNOWN;
             pk = 2;
             if (ks == a_pslot) {
                 kh1_palcache_use(pal, ks);
-                kh1_pipes_ps_n[2]++;
+                kh1_pipes_pk_n[2]++;
                 goto palette_same;
             }
             kh1_palcache_hit(pal, ks);
@@ -2049,7 +2049,7 @@ texture_done:
             lk_put = 1;
             cb_put = 1;
             a_pslot = (s16)ks;
-            ps_col = 1;
+            pk_col = 1;
             oc_ok = 0;
             if (pc_c && tl_why == TL_CLUT && !t1_in) {
                 if (pc_chk) {
@@ -2069,7 +2069,7 @@ texture_done:
     u32 pg0 = tl_w ? kh1_vu1_clock() : 0, pg1 = 0, pg2 = 0;
     if (pal_of(lo, hi)) {
         pk = 3;
-        if (kh1_pipes_palsrc == 1) kh1_pipes_ps_n[ki < 0 ? 3 : 4]++;
+        if (kh1_pipes_palsrc == 1) kh1_pipes_pk_n[ki < 0 ? 3 : 4]++;
         const KH1PalSlot *p = a_pslot >= 0 ? &pal->slot[a_pslot] : 0;
         if (tl_w) pg1 = kh1_vu1_clock();
         if (p && p->n == pal_n &&
@@ -2106,7 +2106,7 @@ texture_done:
             lk_put = 1;
             cb_put = 1;
             a_pslot = (s16)slot;
-            ps_col = slot >= 0;
+            pk_col = slot >= 0;
             oc_ok = 0;
             if (tl_w) kh1_pipes_pg_us[3] += (kh1_vu1_clock() - pg2) * tl_w;
             if (pc_c && tl_why == TL_CLUT && !t1_in && slot >= 0) { /* (0.0.227: the cycle, kept once its prim is put) */
@@ -2120,16 +2120,16 @@ texture_done:
             }
         }
         if (kh1_pipes_palsrc == 2 && ks >= 0) { /* #459 (check mode: the slot known against the read's, and its colours) */
-            kh1_pipes_ps_n[5]++;
-            kh1_pipes_ps_n[6] += ks != a_pslot || pal->slot[ks].n != pal_n ||
+            kh1_pipes_pk_n[5]++;
+            kh1_pipes_pk_n[6] += ks != a_pslot || pal->slot[ks].n != pal_n ||
                                  memcmp(pal->slot[ks].col, pal_draw, pal_n * 4) != 0;
         }
-        if (kh1_pipes_palsrc) ps_keep(ki, a_pslot, pal_n);
+        if (kh1_pipes_palsrc) pk_keep(ki, a_pslot, pal_n);
     }
 palette_same:
     /* #459 (palhold): the load not put and this lookup putting nothing leave what was there, as a cycle's rebind does: the
      * same load again would too (palcycle's memo, its tests as they are); pc_fin 2: the primitive may still join its run */
-    if (ps_held && pc_c && tl_why == TL_CLUT && !t1_in && a_pslot >= 0 && !oc_ok && !pc_fin) {
+    if (pk_held && pc_c && tl_why == TL_CLUT && !t1_in && a_pslot >= 0 && !oc_ok && !pc_fin) {
         if (pc_chk) {
             kh1_pipes_pc_n[2] += a_pslot != pc_slot || lt_tex != pc_tex;
             pc_chk = 0;
@@ -2139,9 +2139,9 @@ palette_same:
         pc_tex = lt_tex;
     }
 palette_done:
-    if (ps_vs >= 0) kh1_pipes_ps_n[9] += a_pslot == ps_vs;
-    ps_vs = -1;
-    ps_held = 0;
+    if (pk_vs >= 0) kh1_pipes_pk_n[9] += a_pslot == pk_vs;
+    pk_vs = -1;
+    pk_held = 0;
     lk_last_pk = pk;
     if (tl_w) {
         kh1_pipes_pal_part[pk][0] += tl_w;
@@ -3151,7 +3151,7 @@ put:
         kh1_recq_put(r_palette, a, 4, atf_buf, fill ? atf_pal_data(ps) : 0);
         cb_put = 1;
         a_pslot = (s16)ps;
-        ps_col = 1;
+        pk_col = 1;
         kh1_pipes_ot_pal_ops++;
     }
     lt_ok = 0;
@@ -6267,7 +6267,7 @@ static void rs_report(void) { /* (#405: the host's line at the end) */
            kh1_pipes_mm_n[6], kh1_pipes_mm_n[5], kh1_pipes_mm_n[3], kh1_pipes_mm_n[4], kh1_pipes_mm_n[9], kh1_pipes_mm_n[8],
            kh1_pipes_mm_n[7]); /* #415 */
     printf("kh1-host: %s\n", kh1_pipes_so_line()); /* #424 */
-    printf("kh1-host: %s\n", kh1_pipes_ps_line()); /* #459 */
+    printf("kh1-host: %s\n", kh1_pipes_pk_line()); /* #459 */
     printf("kh1-host: %s\n", kh1_pipes_st_line()); /* #432 */
     for (k = 0; kh1_pipes_lkop && k < 4; k++) {
         const u32 *r = kh1_pipes_lk_rw[k];
