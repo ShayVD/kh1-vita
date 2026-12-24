@@ -726,8 +726,9 @@ cannot answer it: natvb (the cached runs) lives in the Vita's GPU memory.
 ## Transfers over two targets, and the T8H / T4H formats (#496, a census)
 
 `tgt_at()` (host/port/cmdbuf.c) names only the first target a transfer covers, and `cpu_pages()` gives T8H, T4HL and T4HH
-the page sizes of T8 and T4, where gsmem.c has 64 x 32. Both came from reading the code. Both cases occur, neither
-changes a pixel on the five benchmark routes, so nothing was changed. Whole runs on Vita3K with a temporary count:
+the page sizes of T8 and T4, where gsmem.c has 64 x 32. Both came from reading the code. Both cases occur on the
+five benchmark routes; no visible effect was found, so nothing was changed. (Pictures were held and compared in the storm
+only; the other routes' evidence is the counts below. No comparison with the host's software picture was made.) Whole runs on Vita3K with a temporary count:
 
 | route | uploads | over two targets | T8H / T4HL / T4HH uploads | copies, CLUT loads over two targets |
 | --- | --- | --- | --- | --- |
