@@ -21,7 +21,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gpu.c",
         "docs/native-rb.md"
       ],
-      "agent": "abda535ab355e59d7"
+      "agent": "abda535ab355e59d7",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -630,6 +631,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "smapskip=1 (repeats left out of the send-side block map; acts only with smap on, smap stays 0)",
       "ab": "ttnew and dj, one VPK: smap=0; smap=1 smapskip=0; smap=1 smapskip=1; one run smap=2",
       "read": "the smap= line us and blocks per window, the game thread ms; smap=2: 0 wrong, 0 differ, 1 thread",
+      "status": "queued"
+    },
+    {
+      "issue": 491,
+      "what": "rbgjoin=1 (both HUD display palettes in one GPU scene)",
+      "ab": "di5_storm_vita.txt goto=1,5,14 and ttnew, gputime=1: rbgjoin=0 against 1; one run rbgpu=2 rbgjoin=1",
+      "read": "? scenes, ms, pictures a second; first grep the logs for frame's copy failed: with it on one side only, pages and gsreads cannot be compared; rbgpu=2: compared > 0, 0 differ",
       "status": "queued"
     }
   ],
@@ -1487,3 +1495,4 @@ continue.
 - 2026-12-24T14:08Z vita 7: #490 attempt 1 reported (func_001b8198 read a stack matrix 8 bytes off 16; vu0rnat bit 0x200 copies it), reviewed, gating for batch 122; #500 filed p2: the config profiles pin an old vu0rnat
 - 2026-12-24T14:14Z vita 7: batch 121 FAIL di3scene (gs.snap.pages 1798 -> 4187): repeated on the same VPK, rbgjoin=0 reads 1798 and rbgjoin=1 4225, so #491 is the cause: taken out, attempt 1 failed; batch 121 rebuilt from #427 and #490 (gate PASS) and sent to test
 - 2026-12-24T14:15Z vita 7: #491 attempt 2 started
+- 2026-12-24T14:51Z vita 7: #491 attempt 2 reported: batch 121's first failure was newlib's heap running out (pipes: the frame's copy failed, frame 2909; the line is in exactly the three high runs, one with rbgjoin=0), not shown to be the join; gating for batch 122. #501 filed p1 (loads stay unbound after it), evidence added to #499. Judge a batch's di3scene pages only after a grep for that line
