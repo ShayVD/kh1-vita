@@ -1618,6 +1618,11 @@ read is `func_001b8198`'s load of its sprite matrix, and the build without the 1
 that call path from off 16 to on it. In the scene that is 24 calls at frames 2,906 to 2,916, 24 more channel-2 sends when
 the matrix is whole.
 
+Checked over 4,000 frames: with the bit on, the builds with and without the 192 bytes give the same digests, counts and
+picture hashes; with it off they differ from frame 2,925 as before. The picture does not change in this scene. At frames
+2,906 to 2,916 each drawn frame has five more draws (12 triangles) with the matrix whole, but they cover no pixel, and
+the 3D and display targets are equal at every frame from 2,904 to 2,919.
+
 ### The change
 
 `vu0r_params.h`'s `kh1_vu0r_align_mtx` copies such a matrix onto 16 bytes, in a copy of the parameter block, before
@@ -1638,5 +1643,5 @@ Two limits of the test are deliberate:
 ### On the Vita
 
 The Vita build has the same ABI and the same code, so it can happen there. Each call path is off or on 16 for the whole
-life of a build, and any change to a frame above it can flip it. When it is off, those flare sprites are missing or
-misplaced. How often it happens on the Vita has not been measured: read the count in the log.
+life of a build, and any change to a frame above it can flip it. When it is off, flare sprites that are in view
+could be missing or misplaced; no scene that shows it has been found. How often it happens on the Vita has not been measured: read the count in the log.
