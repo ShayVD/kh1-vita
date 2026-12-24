@@ -24,22 +24,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a264b51a4570609fb"
     },
     {
-      "issue": 497,
-      "branch": "fix/497-a-t8h-or-t4h-upload-into-a-render-target",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-497",
-      "started_at": "2026-12-24T20:41Z",
-      "last_commit_at": null,
-      "files": [
-        "tests/host/pendhi_test.c",
-        "tests/port_selftest.sh",
-        "host/vita/vitagl.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/native-rb.md"
-      ],
-      "agent": "ad164696f62215946",
-      "reported": true
-    },
-    {
       "issue": 504,
       "branch": "feat/504-gs-sender-census-24-slots-and-the-last",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-504",
@@ -928,11 +912,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "12851424",
     "issues": [
       502,
-      506
+      506,
+      497
     ],
     "merges": [
       "42f33d36",
-      "8a9378a7"
+      "8a9378a7",
+      "ae67875e"
     ],
     "step": "collecting"
   },
