@@ -142,11 +142,13 @@ u32 kh1_dma_img_src_qw, kh1_dma_img_src_us; /* 2026-11-10: and those bound to th
 u32 kh1_dma_sender, kh1_dma_sender_up;
 static KH1DmaSender snd[KH1_DMA_SENDERS], snd_none;
 static KH1DmaSender *cs = &snd_none; /* the w_block being run's slot (counts outside w_block go to snd_none) */
-u32 kh1_dma_prov_who(void) { return cs->who; } /* (gsmem.c gsprov: the running w_block's sender, 0 outside one) */
+u32 kh1_dma_prov_who(void) { return cs->who; } /* (gsmem.c gsprov: the running w_block's sender, 0 outside one;
+                                                     * KH1_DMA_SENDER_REST in the slot many share) */
 static KH1DmaSender *snd_slot(u32 who) {
     u32 i;
     for (i = 0; i < KH1_DMA_SENDERS - 1 && snd[i].who && snd[i].who != who; i++) ;
-    if (!snd[i].who) snd[i].who = who; /* the last slot takes the rest */
+    /* the last slot takes the rest, under no sender's address (#504, dmawalk.h KH1_DMA_SENDER_REST) */
+    if (!snd[i].who) snd[i].who = i == KH1_DMA_SENDERS - 1 ? KH1_DMA_SENDER_REST : who;
     return &snd[i];
 }
 /* 2026-11-25: a w_block's parts into its sender's slot (KH1DmaSender's clut_us and on): the running timers and counts
@@ -7136,4 +7138,12 @@ int kh1_dma_natch_call(u32 chcr, u32 tadr, u32 (*rows)[2], u32 nrows, void (*cha
     }
     kh1_dma_send_skipped(1, 1);
     return 1;
+}
+
+/* #504: a census row's sender as the logs print it (dmawalk.h) */
+const char *kh1_dma_sender_name(u32 who, char b[12]) {
+    u32 i;
+    for (i = 0; i < 8; i++) b[i] = who == KH1_DMA_SENDER_REST ? "the rest"[i] : "0123456789abcdef"[who >> (28 - 4 * i) & 15];
+    b[8] = 0;
+    return b;
 }

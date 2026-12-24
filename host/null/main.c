@@ -1859,6 +1859,7 @@ static int snd_cmp(const void *a, const void *b) {
 }
 static void snd_report(void) {
     KH1DmaSender t[KH1_DMA_SENDERS];
+    char w[12]; /* (#504: an address, or "the rest" for the table's last slot) */
     int n, i;
     kh1_gsq_sync();
     n = kh1_dma_senders_take(t, KH1_DMA_SENDERS);
@@ -1866,8 +1867,8 @@ static void snd_report(void) {
     qsort(t, n, sizeof t[0], snd_cmp);
     printf("kh1-host: gs senders, frames %lu-%lu: %d\n", snd_from, snd_to, n);
     for (i = 0; i < n; i++)
-        printf("kh1-host: sender %08x: %u us, %u blocks, %u qwords: %u tags, %u packed, %u A+D, %u reglist, %u image\n",
-               t[i].who, t[i].us, t[i].blocks, t[i].qw, t[i].tags, t[i].pk, t[i].ad, t[i].rl, t[i].img);
+        printf("kh1-host: sender %s: %u us, %u blocks, %u qwords: %u tags, %u packed, %u A+D, %u reglist, %u image\n",
+               kh1_dma_sender_name(t[i].who, w), t[i].us, t[i].blocks, t[i].qw, t[i].tags, t[i].pk, t[i].ad, t[i].rl, t[i].img);
 }
 /* #357: KH1_HOST_OPSPLIT=FROM:TO, the GS worker's time by op over frames FROM to TO, printed at exit as the Vita's
  * watchdog `gs worker ops:` / `recording ops:` lines (gsqueue.h kh1_gsq_ops_take), with the handlers named as
