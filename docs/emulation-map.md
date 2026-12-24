@@ -980,6 +980,50 @@ pass over a texture's texels when it is decoded and 256 bytes when a palette is 
 with the entries and counts the ranges asked while the worker was a frame ahead. `tests/host/atfree_test.c` forces the
 refill with the recording thread held.
 
+### One-pixel specks where the map changes path (#483, 2026-12-24)
+
+**Cause.** A cut P2 / P3 batch that the walk gives to the VU1 program (a vertex behind the eye) has its X / Y truncated
+to 1/16 pixel by the program's FTOI4, and the GS path draws those integers. Its neighbour, drawn from natmap's room, is
+transformed by the GPU and not truncated. The two sides of one shared edge then lie up to 1/16 pixel apart, and a pixel
+centre between them is in neither triangle: what is behind the map shows through. New vertices of a clipped edge are not
+the cause: in the traced frame each speck's edge joins two of the map's own vertices.
+
+**Which picture is wrong.** Ours, when it mixes the two paths. In Vita3K, 100 Acre Wood (po7) frame 3318, `natvbjoin=0`:
+
+| setting | map drawn by | the frame's 5 specks |
+| --- | --- | --- |
+| `natmap=0 natgrid=0 natp23=0 natp0=0 natp4=0` | the program only (every corner truncated, as on the PS2) | none |
+| `natmapc5=1` (the default) | the room only (no corner truncated) | none |
+| `natmapc5=2` | both | 5 |
+| `natmap=0` alone | both (P2 / P3 natively, cut batches by the program) | the same 5: the picture is `natmapc5=2`'s, pixel for pixel |
+
+The host's software picture (`KH1_HOST_SHOT`) cannot answer this: its GS model does not draw the 3D.
+
+**One speck traced** (window pixel 374, 277; pixel 264, 195 of the 678 x 384 target, centre 264.5, 195.5), from a dump
+of every corner handed to the GPU in that frame:
+
+| side of the edge | its two corners on the target | the centre is |
+| --- | --- | --- |
+| the cut batch, GS path | (274.6250, 198.5625), (261.8125, 194.6875) | 0.0003 px outside |
+| the neighbour, from the room | (274.6608, 198.5818), (261.8722, 194.6888) | 0.0108 px outside |
+
+The first pair is the second truncated to 1/16. With both sides truncated the centre is 0.0003 px inside the
+neighbour, with neither truncated 0.0108 px inside the cut batch. The frame's other four specks are the same case on
+two more edges (one of them within the GPU's own 1/256 pixel rounding on the room's side).
+
+**The default has none of these.** With `natmapc5=1` no cut batch was walked in the po7, tt and di3scene runs of #411
+(`natmapc4=1: ... cut batches walked in them 0`), and the dumps of po7 3300 / 3318 / 3330 and tt 6460 hold no GS-path
+triangle. The six places #411 counted against 1 there are not holes: po7's three are single steps of an outline, and
+tt 6460's three are one dark line where two surfaces meet in depth.
+
+**No fix.** Drawing the cut batches from the room is the fix, and it is the default. Truncating the room's corners in the
+vertex shader instead would cost a divide and two floors a vertex on the whole map. A speck can still appear by default
+where a batch past the far plane, which C5 leaves to C4, also has a vertex behind the eye; none was seen.
+
+`natmap_test`'s `crack_test` puts 4,000 made-up shared edges through both paths: 0 of 3.9 million pixel centres are in
+neither triangle with both sides on one path, 24,815 with a side on each. Nearly all of those holes have the program's
+side on the left, because truncation moves an edge left and up. Not checked on the console.
+
 ### 3d. Counters (perfcount) for the emulated work
 
 Phase 7's card asks for `vpk_perfcount` counters of the emulated work first. What `host/vita/perfcount.c:38-41`
