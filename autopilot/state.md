@@ -37,21 +37,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "ad164696f62215946"
     },
     {
-      "issue": 502,
-      "branch": "feat/502-catch-config-profiles-that-pin-an-old",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-502",
-      "started_at": "2026-12-24T20:41Z",
-      "last_commit_at": null,
-      "files": [
-        "tools/vita/keydump.py",
-        "tests/host/config_profiles_test.py",
-        "Makefile",
-        "host/vita/main.c"
-      ],
-      "agent": "a7bd974a15d48f4a3",
-      "reported": true
-    },
-    {
       "issue": 504,
       "branch": "feat/504-gs-sender-census-24-slots-and-the-last",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-504",
@@ -931,8 +916,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "lane": 7,
     "branch": "batch/123",
     "base": "12851424",
-    "issues": [],
-    "merges": [],
+    "issues": [
+      502
+    ],
+    "merges": [
+      "42f33d36"
+    ],
     "step": "collecting"
   },
   "external": [
