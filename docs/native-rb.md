@@ -722,3 +722,34 @@ cannot answer it: natvb (the cached runs) lives in the Vita's GPU memory.
   ~28 us of submit each on the GPU thread (`draws` 185 ms for 6,662 at the horizon). The next measure is where that
   goes (`drawsplit=1`: the port's part against the fork's call), before any change to it.
 - `rbcut=1` (config.txt) runs the census; 0 since (it cost ~3.6 us an op in the recording: the joins part 2.8 -> 6.4).
+
+## Transfers over two targets, and the T8H / T4H formats (#496, a census)
+
+`tgt_at()` (host/port/cmdbuf.c) names only the first target a transfer covers, and `cpu_pages()` gives T8H, T4HL and T4HH
+the page sizes of T8 and T4, where gsmem.c has 64 x 32. Both came from reading the code. Both cases occur, neither
+changes a pixel on the five benchmark routes, so nothing was changed. Whole runs on Vita3K with a temporary count:
+
+| route | uploads | over two targets | T8H / T4HL / T4HH uploads | copies, CLUT loads over two targets |
+| --- | --- | --- | --- | --- |
+| tt | 208,127 | 100,246 | 4 / 5 / 5 | 0, 0 |
+| storm (room 5) | 246,516 | 1 | 4 / 5 / 5 | 0, 45,456 |
+| di3scene | 185,802 | 0 | 3 / 5 / 5 | 0, 0 |
+| dj | 101,713 | 0 | 4 / 5 / 5 | 0, 0 |
+| gummi | 289,779 | 0 | 2 / 5 / 5 | 0, 0 |
+
+**tt.** The slot capture is two targets from page 0x1b0, 256 wide (24 pages) and 512 wide (48 pages). The second gets
+none of the uploads into the pages they share. It was opened 333 times after such an upload, and each time its pass
+covered it whole and loaded nothing. Its 333 samples after that read the GPU's new pixels; the other 2,364 samples of a
+missed page went to GS memory by `cpu_pages`.
+
+**The storm.** A pass with FRAME = 0 (page 0, FBW 0) makes a second target over the display, 0 pixels wide, so it holds
+nothing. 469 draws with a TEX0 of buffer 0, width 0 sample it. The 60 looked at are sprites less than a pixel across. With all of them
+dropped, or read from GS memory, 8 held pictures of frames 7108-7632 are byte-identical. The CLUT loads name the display,
+which is the right one.
+
+**T8H.** `cpu_pages` marked other pages than the format's (buffers that start inside a page included) for 3,790 to 14,860
+uploads a route, and none of its 1,984,758 tests came out differently. The one such upload into a target is the font's
+at block 0, into the display's upper bytes. In the storm each display pass after it covers the display whole.
+
+**When this would matter:** a pass on the wider slot capture that does not cover it whole, after an upload into the shared
+pages. Naming every covered target would then be right, but in tt it hands 100,246 more uploads to the GPU side.
