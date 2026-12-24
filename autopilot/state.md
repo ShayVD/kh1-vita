@@ -59,7 +59,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tools/vita/build.py",
         "tools/vita/relink.py"
       ],
-      "agent": "aa24086fbf7a4559d"
+      "agent": "aa24086fbf7a4559d",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1558,3 +1559,4 @@ continue.
 - 2026-12-24T20:41Z vita 7: develop pushed, #491 #500 #483 #501 #495 #499 closed, batch 123 collecting; dispatched #459 #497 #502 #504
 - 2026-12-24T20:53Z vita 7: #502 attempt 1 reported (make test compares both profiles with the defaults; boot log names the keys off default), reviewed, gating; the headroom issue filed p2 (text ends 10,248 bytes before data). If natvb=1 leaves the profiles, drop its two ALLOWED rows in tests/host/config_profiles_test.py
 - 2026-12-24T21:03Z vita 7: #502 in batch 123, dispatched #506 (relink.py is the kit's, not in this repo: only build.py is the worker's)
+- 2026-12-24T21:14Z vita 7: #506 attempt 1 reported (headroom flag: gap 12,424 -> 77,960 bytes, memory the same, 300 frames equal), reviewed, gating; the batch must show no packer warning. Filed the broken vitaGL audit script, p3
