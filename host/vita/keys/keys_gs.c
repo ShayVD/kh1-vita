@@ -279,6 +279,14 @@
  *                             GS model read; 2 the check mode: done in full too and compared (pipes.c kh1_pipes_clutmm; the
  *                             `clutmm=` line; docs/emulation-map.md "The CLUT memo by source key")
  *       clutmmn=16            #415: clutmm's entries (1 to 64)
+ *       palsrc=0              #459: a lookup that reads other entries than the last CLUT load's own (the HUD's T4 draws of
+ *                             a T8 load's 256 entries, by CSA) reads the CLUT buffer (as before); 1, the default: the
+ *                             source key of the load that wrote those entries names the palette slot, nothing read; 2
+ *                             the check mode: read as before, the keyed slot compared (pipes.c kh1_pipes_palsrc; the
+ *                             `palsrc=` line; docs/emulation-map.md "The lookups' palettes by source key")
+ *       palhold=0             #459: a w_grec CLUT load binds its palette (as before); 1, the default: with another palette
+ *                             bound and its own known it is not put, and the lookup after it binds what the draw reads;
+ *                             2 the check mode (put, counted)
  *       srcop=0               #424: a w_ppp CLUT load is answered on the GS worker as before (memos, clutpeek /
  *                             kh1_gsmem_clut, the palette cache); 1, the default: a load with a source key and undrawn
  *                             CLUT pages puts its key (the palette the first time) and the recording queue's consumer
@@ -592,6 +600,8 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "rpsrc") == 0) { extern int kh1_pipes_rpsrc; kh1_pipes_rpsrc = atoi(v); } /* #405 */
     else if (strcmp(line, "clutmm") == 0) { extern int kh1_pipes_clutmm; kh1_pipes_clutmm = atoi(v); } /* #415 */
     else if (strcmp(line, "clutmmn") == 0) { extern int kh1_pipes_clutmmn; kh1_pipes_clutmmn = atoi(v); } /* #415 */
+    else if (strcmp(line, "palsrc") == 0) { extern int kh1_pipes_palsrc; kh1_pipes_palsrc = atoi(v); } /* #459 */
+    else if (strcmp(line, "palhold") == 0) { extern int kh1_pipes_palhold; kh1_pipes_palhold = atoi(v); } /* #459 */
     else if (strcmp(line, "srcop") == 0) { extern int kh1_pipes_srcop; kh1_pipes_srcop = atoi(v); } /* #424 */
     else if (strcmp(line, "srcopn") == 0) { extern int kh1_pipes_srcopn; kh1_pipes_srcopn = atoi(v); } /* #424 */
     else if (strcmp(line, "srctex") == 0) { extern int kh1_pipes_srctex; kh1_pipes_srctex = atoi(v); } /* #432 */
@@ -1487,7 +1497,7 @@ void kh1_keys_gs_log_window(int part) {
         { /* 2026-12-18 (palparts, 0.4.40; pipes.c kh1_pipes_pal_part): the lookups' palette part by how it was answered */
             extern u32 kh1_pipes_pal_part[6][2];
             static u32 q0[6][2];
-            static const char *const pn[6] = { "map DIRECT's known", "srcop kid's", "clutpeek", "read, bound the same",
+            static const char *const pn[6] = { "map DIRECT's known", "srcop kid's", "clutpeek / palsrc", "read, bound the same",
                                                "read, palette got", "none" };
             char line[600];
             int len = snprintf(line, sizeof line, "kh1-vita: texture lookups' palette part (lookups, ms):"), i;
@@ -1947,6 +1957,10 @@ void kh1_keys_gs_log_window(int part) {
             { /* #424 (srcop=, pipes.c kh1_pipes_so_n) */
                 extern const char *kh1_pipes_so_line(void);
                 vlog("kh1-vita: %s\n", kh1_pipes_so_line());
+            }
+            { /* #459 (palsrc=, palhold=, pipes.c kh1_pipes_ps_n) */
+                extern const char *kh1_pipes_ps_line(void);
+                vlog("kh1-vita: %s\n", kh1_pipes_ps_line());
             }
             { /* #432 (srctex=, pipes.c kh1_pipes_st_n) */
                 extern const char *kh1_pipes_st_line(void);
