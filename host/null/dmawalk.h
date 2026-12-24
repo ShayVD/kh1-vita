@@ -44,8 +44,16 @@ void kh1_dma_gif_direct(const u32 *q, u32 qwc);
 /* 2026-11-02: the GS worker's blocks (the GIF channel's sends) by sender: who the code address that started the send
  * (PlatDmaSend's caller, set in kh1_dma_sender before the walk), its blocks, qwords and microseconds on the worker, and
  * the qwords by kind: GIF tags, PACKED register qwords (vertices and the rest but A+D), A+D writes, REGLIST registers,
- * IMAGE qwords; the counts since the last take (the last slot also takes any sender beyond), each zeroed */
+ * IMAGE qwords; the counts since the last take, each zeroed.
+ * #504: the last slot takes every sender that finds the others taken, so its row is no one function's: a take gives
+ * it as KH1_DMA_SENDER_REST, which is no code address (kh1_dma_sender_name prints "the rest"), also when only one
+ * sender came to it.  The Vita keeps 24 slots: the search is linear, a w_block's cost on the GS worker */
+#ifdef __vita__
 #define KH1_DMA_SENDERS 24
+#else
+#define KH1_DMA_SENDERS 96 /* (di3scene has 77 senders in 900 frames) */
+#endif
+#define KH1_DMA_SENDER_REST 0xFFFFFFFFu
 /* 2026-11-25 (docs/gs-worker-ops.md): and each sender's w_block time by part, from the timers the parts already keep
  * (every block, not sampled): CLUT loads (pipes.c on_clut) and texture lookups (prim_state's) with their counts, local
  * copies (gsmem.c's) with theirs, the IMAGE pieces (img_piece's sampled time), and the GS path's primitive ops made
@@ -61,6 +69,8 @@ extern u32 kh1_dma_sender;
 /* a send helper's caller (host/ovr/gspkt.c), taken by PlatDmaSend as the sender while it is not 0 */
 extern u32 kh1_dma_sender_up;
 int kh1_dma_senders_take(KH1DmaSender *out, int max);
+/* a row's `who` as the logs print it: the address in 8 hex digits, or "the rest"; returns b */
+const char *kh1_dma_sender_name(u32 who, char b[12]);
 /* 2026-11-09 (tt-perf): the walk's time by kind (renderer B's header / program / mesh sends, the grid's P0 / P2 / P3
  * chains, the other VIF1 sends, the GIF channel's, VIF0's): sends, microseconds, the VU1 programs' microseconds in them,
  * qwords and DIRECT qwords; running sums.  kh1_dma_wk_take: the other VIF1 and GIF sends by sender (who; kind

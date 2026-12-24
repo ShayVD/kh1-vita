@@ -199,7 +199,7 @@ addresses named against `build/symbols/0.8.287/kh1.elf` with each log's own load
 
 | run | largest senders, ms a window (the line's 1-in-8 sampled clock) |
 | --- | --- |
-| tt (event and walk; `w_block` 175 ms, 4,440 ops) | an overlay's code at `0x00f228c8` (dktitle's slot in the ELF) 39, the menus' and windows' `func_001f94f0` 33, gfx/gspkt `func_00237018` 23, `func_00106000` 13, `func_001ff488` 11 |
+| tt (event and walk; `w_block` 175 ms, 4,440 ops) | an overlay's code at `0x00f228c8` (dktitle's slot in the ELF) 39, the menus' and windows' `func_001f94f0` 33, gfx/gspkt `func_00237018` 23, `func_00106000` 13, the rest 11 (logged as `func_001ff488`) |
 | tt2 fight | `func_00237018` 90, `func_001f94f0` 24, the overlay's 24, `func_00106000` 15, `func_00109770` 10 |
 | di3 | PPP's `func_001aa650` 86, the overlay's 37, `func_001f94f0` 33, `func_0010e4f0` 28, `func_00237018` 12 |
 | Gummi flight | `func_00237018` 103, `func_00113ee0` 68, wm.x `func_00f67040` 37 (logged as `func_00106b98`), `func_001f94f0` 33 |
@@ -207,6 +207,18 @@ addresses named against `build/symbols/0.8.287/kh1.elf` with each log's own load
 These logs are from before #472 and #495: a chain started by a CHCR write (the overlays' node sends, the VU0 builders)
 was counted under the last `PlatDmaSend` caller, so the other rows can hold such blocks too. The Gummi name is from
 #472's host runs, where all but 150 of `func_00106b98`'s 6,600 blocks in 300 flight frames were `func_00f67040`'s.
+
+**The table's last slot (#504).** The census keeps 24 senders a window on the Vita, and its last slot also counts every
+sender that finds the table full. Until #504 that slot had the name of the first sender to reach it. tt's
+`func_001ff488` row is that slot, not one function: the call it names sends one tag and 5 qwords a block (71 blocks,
+355 qwords in 900 di3scene frames on the host with 96 slots), and the row's 4 windows hold up to 12,000 blocks with
+17,520 tags and 141 K qwords. With 24 slots the same host run gave that name 84,982 blocks, the VU0 builders'
+among them. Another row of an old log can be this slot in some of its windows.
+
+Since #504 the slot is `KH1_DMA_SENDER_REST` (`ffffffff`, printed "the rest") in the census and as the sender in
+`gsprov=1` and the host's `regprov`, also when only one sender reached it. The host keeps 96 slots, enough for
+di3scene's 77. The Vita keeps 24: the search is linear and runs for every block on the GS worker, and what more slots
+would cost there is not measured.
 
 Most of those blocks carry no IMAGE data: GIF tags, A+D state writes and PACKED vertices (tt walk: `func_00237018` 780 blocks,
 3,660 tags, 30 K packed and 20 K A+D qwords a window). The worker decoded each block as its own op (`w_block`, never
