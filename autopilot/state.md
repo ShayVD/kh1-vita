@@ -857,21 +857,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 120,
-    "lane": 7,
-    "branch": "batch/120",
-    "base": "f5e9075b",
-    "issues": [
-      496,
-      460
-    ],
-    "merges": [
-      "b433fbf5",
-      "0ebac2ba"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -940,10 +926,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-119",
-        "commit": "264dce7f"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-120",
+        "commit": "b1ef219f"
       },
-      "last_good": "264dce7f"
+      "last_good": "b1ef219f"
     }
   },
   "lanes": [
@@ -1470,3 +1456,4 @@ continue.
 - 2026-12-24T04:16Z vita 7: batch 119 landed by hand as 264dce7f (493 298 400) after batch-run FAIL, all flags noise: tt walk gpu.gsreads 466 -> 582 (582 in batches 115-117), di3scene gs.snap.pages 1723 -> 1798 (1798 in 117), gummi gpu.gsreads 848 -> 988 (repeats: new 1088, old 1308); no default behaviour changed by the three. The build check waited ~3 h behind spyro-vita's container job
 - 2026-12-24T04:17Z vita 7: batch 120 opened with 496 460 and sent to test; next: 490 397
 - 2026-12-24T04:17Z vita 7: dispatched #490 (stack-dependent digests). #397 (comments only) held for the owner: the edit was refused to #296's worker on 2026-12-12, so it needs the owner's word
+- 2026-12-24T08:40Z vita 7: batch 120 landed by hand as b1ef219f (496 460) after batch-run FAIL, noise: tt event gs.ppp 8336 -> 8555 with gsreads +3.1 % and snap.pages +11.7 %, the scene's known second outcome (batches 111-113, 115, 116); the same VPK played again: 8336, gsreads 14290 against 14250. The build check waited ~3.3 h behind spyro-vita's container job
