@@ -193,15 +193,20 @@ void kh1_vu0r_hw_wr(u32 a, u32 v) {
         return;
     case 0x1000A000u:
         gif_regs[0] = v;
-        if (v & 0x100) {
-            u32 t0_ = kh1_vu0r_time && kh1_vu1_clock ? kh1_vu1_clock() : 0;
-            kh1_vu0r_gif++;
-            if ((v >> 2 & 3) != 1 && hw_unknown++ < 8)
-                printf("kh1-vu0r: channel 2 started in mode %u (only chains are modelled)\n", v >> 2 & 3);
+        if (!(v & 0x100)) return;
+        kh1_vu0r_gif++;
+        if ((v >> 2 & 3) != 1 && hw_unknown++ < 8)
+            printf("kh1-vu0r: channel 2 started in mode %u (only chains are modelled)\n", v >> 2 & 3);
+        if (kh1_vu0r_time && kh1_vu1_clock) { /* (vu0rtime=1: the census names this helper) */
+            u32 t0_ = kh1_vu1_clock();
             PlatDmaPutGifChcr(v);
-            if (kh1_vu0r_time && kh1_vu1_clock)
-                kh1_vu0r_gif_us += kh1_vu1_clock() - t0_;
+            kh1_vu0r_gif_us += kh1_vu1_clock() - t0_;
+            return;
         }
+        /* #495: nothing may follow this call.  As a tail call (-O2) it leaves the builder's own return address for
+         * PlatDmaPutGifChcr to note as kh1_dma_sender, so the `gs senders` / `walk senders` lines name the builder and
+         * not this helper.  For the logs only; compiled without tail calls, only the name is lost */
+        PlatDmaPutGifChcr(v);
         return;
     }
     if (hw_unknown++ < 8)

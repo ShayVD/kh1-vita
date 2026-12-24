@@ -2753,8 +2753,8 @@ int main(int argc, char **argv) {
                 extern u32 kh1_cmd_splits_f0, kh1_cmd_splits_f1;
                 sscanf(getenv("KH1_HOST_SPLITS"), "%u,%u", &kh1_cmd_splits_f0, &kh1_cmd_splits_f1);
                 { extern void kh1_cmd_splits_end(void); atexit(kh1_cmd_splits_end); }
-                if (getenv("KH1_HOST_WALKSND")) atexit(host_walksnd_end);
             }
+            if (getenv("KH1_HOST_WALKSND")) atexit(host_walksnd_end);
             if (getenv("KH1_HOST_HAZECUT")) { /* 2026-12-15: cmdbuf.c hazecut */
                 extern int kh1_cmd_hazecut;
                 extern u32 kh1_cmd_hazecut_n[3];
