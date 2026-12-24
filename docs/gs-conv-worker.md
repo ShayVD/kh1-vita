@@ -215,12 +215,12 @@ sender that finds the table full. Until #504 that slot had the name of the first
 17,520 tags and 141 K qwords. With 24 slots the same host run gave that name 84,982 blocks, the VU0 builders'
 among them. Another row of an old log can be this slot in some of its windows.
 
-Since #504 the slot is `KH1_DMA_SENDER_REST` (`ffffffff`, printed "the rest") in the census and as the sender in
-`gsprov=1` and the host's `regprov`, also when only one sender reached it. The host keeps 96 slots, enough for
+Since #504 the slot's sender is `KH1_DMA_SENDER_REST`, also when only one sender reached it: the `gs senders` lines
+print "the rest", `gsprov=1` and the host's `regprov` print `ffffffff`, which is no code address. The host keeps 96 slots, enough for
 di3scene's 77. The Vita keeps 24: the search is linear and runs for every block on the GS worker, and what more slots
 would cost there is not measured.
 
-Most of those blocks carry no IMAGE data: GIF tags, A+D state writes and PACKED vertices (tt walk: `func_00237018` 780 blocks,
+Most of these 2D blocks carry no IMAGE data: GIF tags, A+D state writes and PACKED vertices (tt walk: `func_00237018` 780 blocks,
 3,660 tags, 30 K packed and 20 K A+D qwords a window). The worker decoded each block as its own op (`w_block`, never
 joined in the ring), and each primitive it kicked went to the recorder as its own op (`kh1_pipes_prim`: the draw
 state's look `prim_state`, the conversion `gc_prim`, a recording queue put).
