@@ -303,6 +303,9 @@
  *                             from the sources; 2 the check mode: as before, the consumer's fill and entry compared with
  *                             the worker's answer (pipes.c kh1_pipes_srctex; the `srctex=` line; docs/emulation-map.md
  *                             "Step 4b")
+ *       srckeep=0             #492: srctex's key and cells are made at every lookup; 1, the default: a texture's are
+ *                             remembered while its pages' stamp and the kept copies its cells lie in stand (pipes.c
+ *                             kh1_pipes_srckeep; in the `srctex=` line; srctex=2 compares each with a fresh one)
  *       srctexn=32            #432: srctex=1's texture slots of its own (8 to 128; the worker's cache keeps the rest)
  *       grlook=0              2026-11-27: hrstate in w_grec's runs only with no lookup waiting (as 0.0.233); 1, the
  *                             default: also after a lookup that put nothing (the run's texture and palette unchanged)
@@ -605,6 +608,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "srcop") == 0) { extern int kh1_pipes_srcop; kh1_pipes_srcop = atoi(v); } /* #424 */
     else if (strcmp(line, "srcopn") == 0) { extern int kh1_pipes_srcopn; kh1_pipes_srcopn = atoi(v); } /* #424 */
     else if (strcmp(line, "srctex") == 0) { extern int kh1_pipes_srctex; kh1_pipes_srctex = atoi(v); } /* #432 */
+    else if (strcmp(line, "srckeep") == 0) { extern int kh1_pipes_srckeep; kh1_pipes_srckeep = atoi(v); } /* #492 */
     else if (strcmp(line, "srctexn") == 0) { extern int kh1_pipes_srctexn; kh1_pipes_srctexn = atoi(v); } /* #432 */
     else if (strcmp(line, "grlook") == 0) { extern int kh1_pipes_grlook; kh1_pipes_grlook = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "palcycle") == 0) { extern int kh1_pipes_palcycle; kh1_pipes_palcycle = atoi(v); } /* 0.0.227 */
