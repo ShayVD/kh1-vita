@@ -38,7 +38,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/gsimage_test.c",
         "tools/vita/scene_facts.py"
       ],
-      "agent": "a806878de78f9761c"
+      "agent": "a806878de78f9761c",
+      "reported": true
     },
     {
       "issue": 483,
@@ -684,6 +685,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "rbgjoin=1 (both HUD display palettes in one GPU scene)",
       "ab": "di5_storm_vita.txt goto=1,5,14 and ttnew, gputime=1: rbgjoin=0 against 1; one run rbgpu=2 rbgjoin=1",
       "read": "? scenes, ms, pictures a second; first grep the logs for frame's copy failed: with it on one side only, pages and gsreads cannot be compared; rbgpu=2: compared > 0, 0 differ",
+      "status": "queued"
+    },
+    {
+      "issue": 501,
+      "what": "ldown=1 (a load copied during a failed frame copy is bound again)",
+      "ab": "di5_storm_vita.txt goto=1,5,14 or any scene that logs frame's copy failed: ldown=0 against 1 (needs keys-ldown.patch in the build)",
+      "read": "gs.snap.pages, biggen=, the GS worker ms after the failure; only when both logs hold the line",
       "status": "queued"
     }
   ],
@@ -1546,3 +1554,4 @@ continue.
 - 2026-12-24T16:10Z vita 7: batch 122 opened with #491 (gate PASS, attempt 2); dispatched #499 #501 #500 #483 #495 (attempt 1 each; gsimage.c is #501's, the rest of the heap work #499's)
 - 2026-12-24T16:14Z vita 7: #500 attempt 1 reported (vu0rnat=0x51 taken out of both profiles; every other line equals the default or is deliberate), reviewed, gating; #502 filed p3. Owner question: natvb=1 in the profiles against the default 2 (a contributor's documented choice for a first comparison)
 - 2026-12-24T17:30Z vita 7: #483 attempt 1 reported (specks are holes where one edge goes through two vertex paths, natmapc5=2 or natmap=0 only; the default has none, no code change), reviewed, gating; #503 filed p3 (tt 6460 dark line, console look first)
+- 2026-12-24T17:50Z vita 7: #501 attempt 1 reported (after a failed copy di3scene reads 1797 / 1759 pages, 4187 without), reviewed, gating. runs/issue-501-1/keys-ldown.patch (the ldown= key, keys_gs.c) goes onto the batch once #499's keys_gs.c is in it
