@@ -17,12 +17,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-12-24T04:17:21Z",
       "last_commit_at": null,
       "files": [
-        "host/null/pipes.c",
-        "host/port/palcache.c",
-        "host/null/main.c",
-        "docs/gs-worker-ops.md"
+        "docs/gs-worker-ops.md",
+        "host/port/vu0r.c",
+        "host/port/vu0r_params.h",
+        "host/vita/keys/keys_vu.c",
+        "host/vita/main.c",
+        "tests/host/vu0r_native_test.c"
       ],
       "agent": "af6fea7c12aa077aa"
+    },
+    {
+      "issue": 427,
+      "branch": "perf/427-gs-memory-cut-the-send-side-block-map-s",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-427",
+      "started_at": "2026-12-24T08:41:04Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "tests/host/gsimage_test.c",
+        "docs/emulation-map.md",
+        "host/vita/keys/keys_gs.c"
+      ],
+      "agent": "a8cf93f0413890177"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -625,6 +642,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "Destiny Islands rooms 2 and 3, one VPK, cdramprof=1: texarena=0; texarena=16; texarena=16 texmove=64",
       "read": "failed creations, textures in main memory, largest free block at each room change and 300 pictures in, worst us a frame on the texmove line, pictures/s in the 600 frames after each change",
       "status": "queued"
+    },
+    {
+      "issue": 491,
+      "what": "rbgjoin=1 (both HUD palettes in one GPU scene, 32 x 17 target)",
+      "ab": "di5_storm_vita.txt goto=1,5,14 and ttnew, one VPK, gputime=1: rbgjoin=0 against the default; then one run with rbgpu=2 rbgjoin=1",
+      "read": "? scenes and ms per window, pictures/s; rbgpu=2 must compare more than 0 and find 0 differences (it means nothing on Vita3K)",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -857,7 +881,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 121,
+    "lane": 7,
+    "branch": "batch/121",
+    "base": "40051e22",
+    "issues": [
+      491
+    ],
+    "merges": [
+      "14cf5a83"
+    ],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -1457,3 +1493,7 @@ continue.
 - 2026-12-24T04:17Z vita 7: batch 120 opened with 496 460 and sent to test; next: 490 397
 - 2026-12-24T04:17Z vita 7: dispatched #490 (stack-dependent digests). #397 (comments only) held for the owner: the edit was refused to #296's worker on 2026-12-12, so it needs the owner's word
 - 2026-12-24T08:40Z vita 7: batch 120 landed by hand as b1ef219f (496 460) after batch-run FAIL, noise: tt event gs.ppp 8336 -> 8555 with gsreads +3.1 % and snap.pages +11.7 %, the scene's known second outcome (batches 111-113, 115, 116); the same VPK played again: 8336, gsreads 14290 against 14250. The build check waited ~3.3 h behind spyro-vita's container job
+- 2026-12-24T08:41Z vita 7: batch 121 open; dispatched #427 (keys_gs.c added to its Files for the switch) and #491 beside #490; the rest wait on their files
+- 2026-12-24T09:12Z vita 7: #490 found the read (a caller's stack matrix 8 bytes off 16, read by LQ in the vu0r builders); its Files widened to vu0r.c, vu0r_params.h, keys_vu.c, vita/main.c, vu0r_native_test.c
+- 2026-12-24T11:43Z vita 7: #491 attempt 1 reported (rbgjoin=1: ? scenes -60 per 60 pictures on tt and the storm, -52 on dj; the proposal's 16 x 33 target lost a row, now 32 x 17), reviewed, gating; #498 filed; rbgpu=2 owed on the console
+- 2026-12-24T11:47Z vita 7: #491 attempt 1 gate PASS, in batch 121; #490 and #427 working
