@@ -48,19 +48,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gs-conv-worker.md"
       ],
       "agent": "a717ef1238fe04cdb"
-    },
-    {
-      "issue": 506,
-      "branch": "feat/506-vita-link-keep-16-kib-of-room-after-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-506",
-      "started_at": "2026-12-24T21:03Z",
-      "last_commit_at": null,
-      "files": [
-        "tools/vita/build.py",
-        "tools/vita/relink.py"
-      ],
-      "agent": "aa24086fbf7a4559d",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -930,10 +917,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/123",
     "base": "12851424",
     "issues": [
-      502
+      502,
+      506
     ],
     "merges": [
-      "42f33d36"
+      "42f33d36",
+      "8a9378a7"
     ],
     "step": "collecting"
   },
