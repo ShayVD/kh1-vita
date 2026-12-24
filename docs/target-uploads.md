@@ -162,7 +162,7 @@ the same bytes (14 held frames on tt and dj).
 was the same thing. On tt and dj the two gave the same counters (tt event: `gpu.gsreads` 57,884 and `gs.snap.pages`
 26,222 with either at 0). The config key `ldsrcsmall=` now sets `smlsrc` itself: `ldsrcsmall=0` still turns the small
 loads' binding off, and the last line of either name wins. The watchdog's `smlsrc=` line shows it; `ldsrcsmall=` is gone
-from the `ldsrclarge=` line. On the host `KH1_HOST_LDSRCSMALL=0` works as before.
+from the `ldsrclarge=` line. On the host `KH1_HOST_LDSRCSMALL` is the old name of `KH1_HOST_SMLSRC`, which wins when both are set.
 Vita3K, the port relinked before and after the fold: the 14 held frames of tt and dj are the same bytes.
 
 ## Stamps: the cut without reading the block (`upstamp=`, 2026-11-15, `feat/upload-stamps`, VPK 0.7.70-0.7.71)

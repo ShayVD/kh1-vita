@@ -426,9 +426,6 @@
  *                             left alone (Traverse Town's event: a T8H 256 x 256 at TBP 0 read back every frame)
  *       ldsrcsmall=0          #400: the old name of smlsrc= (above; one switch, the last line of either name wins)
  *       ldsrclarge=0          #327: with ldsrc=1, the large loads stored as in 0.0.985-#327; 1, the default: bound
- *                             other (attempt 1 of #327: Traverse Town's event, a CT32 256 x 256 and T8 images over it
- *                             every frame, moved every block's version each frame, gpu.gsreads 27 -> 131); 1, the
- *                             default: such rectangles are marked and their uploads stored for 300 worker frames
  *       pendsrc=0             stage 4 finish: the GPU thread's uploads into targets read every block from the frame copy
  *                             (a block it only noted decoded into it first; the large uploads' blocks stored at the take
  *                             as before); 1, the default: a whole CT32 block noted from its source goes in from the

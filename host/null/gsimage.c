@@ -123,13 +123,6 @@ u32 kh1_gs_ld_stores, kh1_gs_ld_store_bytes;
  * and compared when the copy is found the same again and when it is given up (kh1_gs_sml_n[3]: differed).
  * #400: #327's ldsrcsmall was a second switch for this rule, read nowhere else; config ldsrcsmall= now sets this one */
 int kh1_gs_smlsrc = 1;
-#if defined(KH1_HOST) && !defined(__vita__)
-/* (#400: host/null/main.c still sets this one from KH1_HOST_LDSRCSMALL and prints it: 0 as KH1_HOST_SMLSRC=0) */
-int kh1_gs_ldsrc_small = 1;
-#define SML_SRC (kh1_gs_smlsrc && kh1_gs_ldsrc_small)
-#else
-#define SML_SRC kh1_gs_smlsrc
-#endif
 u32 kh1_gs_sml_n[4]; /* small loads put bound to their own copy, own copies given up, checked, differed */
 static u32 sml_hash(const u8 *p, u32 n) {
     u32 h = 0x811C9DC5u, i;
@@ -700,7 +693,7 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         t[k].keyed = 1;
         /* (replaced by a new buffer, never overwritten; #327: ldsrclarge the large ones' off switch, smlsrc the
          * small ones') */
-        t[k].own = kh1_gsmem_texsrc && (small ? SML_SRC : kh1_gs_ldsrc && kh1_gs_ldsrc_large);
+        t[k].own = kh1_gsmem_texsrc && (small ? kh1_gs_smlsrc : kh1_gs_ldsrc && kh1_gs_ldsrc_large);
         memcpy(t[k].copy, src, a[5]);
         if (t[k].own && small && kh1_gs_smlsrc == 2) t[k].chk = sml_hash(t[k].copy, a[5]);
         t[k].sts = t[k].own && SM_ON ? kh1_gsmem_trust_sample(t[k].copy, a[5]) : 0; /* (#423: the binding's ts) */
