@@ -9,7 +9,48 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 400,
+      "branch": "perf/400-a-b-freeclean-against-snapver-and-fold",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-400",
+      "started_at": "2026-12-23T21:34Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/target-uploads.md"
+      ],
+      "agent": "afe82e229dea7ac39"
+    },
+    {
+      "issue": 460,
+      "branch": "perf/460-texarena-verify-the-fullest-chunk-policy",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-460",
+      "started_at": "2026-12-23T22:47Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/vitagl.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a13a777ea127f9298"
+    },
+    {
+      "issue": 496,
+      "branch": "fix/496-transfers-only-the-first-covered-target",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-496",
+      "started_at": "2026-12-23T22:47Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "tests/host/cmdbuf_test.c",
+        "docs/native-rb.md"
+      ],
+      "agent": "aa98b5706ca745093"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -829,19 +870,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "job": null,
   "batch": {
-    "n": 118,
+    "n": 119,
     "lane": 7,
-    "branch": "batch/118",
-    "base": "6dd7bcaee575a13c1a04f8a7f590cdb05bf6f2d8",
+    "branch": "batch/119",
+    "base": "182a471b1dd40b0223b447bce47c4fe882a3eec7",
     "issues": [
-      472,
-      486
+      493,
+      298
     ],
     "merges": [
-      "5c36f506572569ba416ff035ad2b21fc34b0642a",
-      "9c9c29672f66472665361861d873238adfca794f"
+      "b43f373e4f31b58400c19e00e54e2a4ace57303c",
+      "9b2886d996b86e139c4497c1e64a23ba4a64b28c"
     ],
-    "step": "testing"
+    "step": "collecting"
   },
   "external": [
     164
@@ -911,10 +952,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-117",
-        "commit": "dbbee9c5530a654db4376ad2c9191025a48e5291"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-118",
+        "commit": "4a1b50d747776ada0b56caf612630cbfb7327c39"
       },
-      "last_good": "dbbee9c5530a654db4376ad2c9191025a48e5291"
+      "last_good": "4a1b50d747776ada0b56caf612630cbfb7327c39"
     }
   },
   "lanes": [
@@ -1429,3 +1470,9 @@ continue.
 - 2026-12-23T20:49Z vita 7: #486 attempt 1 gate PASS with its two outside patches (reviewed), waits for batch 118 (117 is testing); #496 filed
 - 2026-12-23T21:33Z vita 7: batch 117 landed by hand as dbbee9c5 (478 489 482) after batch-run FAIL, both flags judged (runs/batch-117-noise): gummi gpu.gsreads 0 -> 1.42 a frame is #482's held blocks written at a frame's end (0 with pendlazy=3, the same with lzfmt=0, 0 on the old VPK), gs.snap.pages there +0.24 a frame; tt event gpu.gsreads +3.2 %: #482 alone gave +3-6 % in 4 of 4 pairs, #489 alone none (the pendlazy=3 rerun does not separate it: its check reads too). 0 GPU waits in Vita3K; the console check is queued
 - 2026-12-23T21:34Z vita 7: batch 118 opened with 472 486 and sent to test; next free: 400 493 305
+- 2026-12-23T21:35Z vita 7: dispatched #400 and #493; #305 needs keys_gs.c, so it waits for #400
+- 2026-12-23T22:12Z vita 7+8: owner: "install latest develop on vita": KH-Vita-0.8.311-batch117.vpk (artifact dbbee9c5, batches 114-117 over 0.8.310) installed, READBACK IDENTICAL, runtime/hw-0.8.311-install. The yes was for the install only: the console runs still need one
+- 2026-12-23T22:46Z vita 7: batch 118 landed by hand as 4a1b50d7 (472 486) after batch-run FAIL, both flags noise in gs.snap.pages: tt walk 60 -> 68 pages (batch 117's repeat run: 68 too), gummi 2029 -> 2078 (repeats of 117: 2043, and 2120 with lzfmt=0; #486's own pairs 1815 -> 1794). di's late events start 92 and 290 frames apart; that route also differed between batches 115 and 116. gpu.gsreads tt walk -20 %, gummi -34 % (one run a side), di3scene scenes -5 %
+- 2026-12-23T22:47Z vita 7+8: dispatched #460, #496, #298 (5 workers with #400 and #493)
+- 2026-12-23T23:20Z vita 7: #493 attempt 1 gate PASS, merged into batch/119
+- 2026-12-23T23:31Z vita 8: #298 attempt 1 gate PASS, merged into batch/119; owed on the console: its log line in the final boss's arena

@@ -35,6 +35,10 @@
  *                             flush, wait or copy (GS memory has it; a destination in a target is pended from there as
  *                             an upload is); 2 as 1 with its check: the blocks found again texel by texel, and the copy
  *                             in GS memory compared with its source (the blitmap line's counts)
+ *       tgtpsm=0              #486 (cmdbuf.c tgt_at): the recorder names the targets of an upload, a copy or a CLUT load
+ *                             as if its buffer were CT32 (as before); 1, the default: by the pages its own format puts
+ *                             the rectangle in; 2 as 1 with its check: the pages found again texel by texel, and the
+ *                             transfers tgtpsm=0 names otherwise counted (the tgtpsm line's counts)
  *       pendmemo=0            2026-11-14: an upload into a target works its block list out each time (as before); 1,
  *                             the default: taken from the list kept for the same upload; 2 as 1, each kept list
  *                             compared with the one worked out
@@ -247,6 +251,10 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "blitmap") == 0) { /* #481: vitagl.c, a blit's blocks by its own format */
         extern int kh1_vita_blitmap;
         kh1_vita_blitmap = atoi(v);
+    }
+    else if (strcmp(line, "tgtpsm") == 0) { /* #486: cmdbuf.c, a transfer's targets by its own format's pages */
+        extern int kh1_cmd_tgtpsm;
+        kh1_cmd_tgtpsm = atoi(v);
     }
     else if (strcmp(line, "pendsame") == 0) { /* 2026-11-14: vitagl.c, a block its target still holds is not written */
         extern int kh1_vita_pendsame;
@@ -571,6 +579,21 @@ void kh1_keys_gpu_log_window(int part) {
             b0 = b;
             c0 = c;
             d0 = d;
+        }
+        { /* #486 (cmdbuf.c tgt_at, tgtpsm=2) */
+            extern int kh1_cmd_tgtpsm;
+            extern volatile u32 kh1_cmd_tp_n[4], kh1_cmd_tp_false[4], kh1_cmd_tp_missed[4], kh1_cmd_tp_other[4],
+                kh1_cmd_tp_checked, kh1_cmd_tp_bad, kh1_cmd_tp_saved, kh1_cmd_tp_added;
+            static const char *const kn[4] = { "uploads", "copies' destinations", "copies' sources", "CLUT loads" };
+            u32 i;
+            if (kh1_cmd_tgtpsm >= 2) {
+                for (i = 0; i < 4; i++)
+                    vlog("kh1-vita: tgtpsm=%d so far: %u %s: %u that tgtpsm=0 puts in a target and lie in none, %u in a "
+                         "target it misses, %u in another target\n", kh1_cmd_tgtpsm, kh1_cmd_tp_n[i], kn[i],
+                         kh1_cmd_tp_false[i], kh1_cmd_tp_missed[i], kh1_cmd_tp_other[i]);
+                vlog("kh1-vita: tgtpsm=%d so far: %u scenes no longer ended, %u ended that were not; %u compared, %u "
+                     "differed\n", kh1_cmd_tgtpsm, kh1_cmd_tp_saved, kh1_cmd_tp_added, kh1_cmd_tp_checked, kh1_cmd_tp_bad);
+            }
         }
         { /* #434 (passinfo=1, vitagl.c): what each pass drew this window */
             extern int kh1_vita_passinfo;

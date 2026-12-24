@@ -1516,6 +1516,69 @@ static void cmdptr(void) {
     kh1_cmd_cmdptr = sc;
 }
 
+extern int kh1_cmd_tgtpsm;
+extern volatile u32 kh1_cmd_tp_checked, kh1_cmd_tp_bad;
+/* ---- #486 (tgtpsm): a transfer's targets by the pages its own format puts its rectangle in.  The 3D target is pages
+ * 0xD0-0x12F here; psm, page of the buffer (8 wide), rectangle, and whether it lies in the target, by gsmem.c's layout ---- */
+static void tgtpsm(void) {
+    static const struct { const char *what; u32 psm, bp, x, y, w, h, in; } c[] = {
+        { "CT32 in the target", KH1_PSMCT32, 0xD0 * 32, 0, 0, 8, 8, 1 },
+        { "CT32 just below the target", KH1_PSMCT32, 0xC8 * 32, 0, 0, 512, 32, 0 },
+        { "T8 below the target (CT32 pages: in it)", KH1_PSMT8, 0xC0 * 32, 0, 64, 128, 64, 0 },
+        { "T8 in the target (CT32 pages: past it)", KH1_PSMT8, 0x128 * 32, 0, 32, 16, 16, 1 },
+        { "T4 below the target (room 5's copies; CT32 pages: in it)", KH1_PSMT4, 0xC8 * 32, 0, 64, 128, 64, 0 },
+        { "T4 in the target (CT32 pages: past it)", KH1_PSMT4, 0x128 * 32, 0, 64, 32, 16, 1 },
+    };
+    KH1DrawState d;
+    KH1RenderPass p;
+    u32 i, dir, seed = 1, bad0;
+    int save = kh1_cmd_tgtpsm, sj = kh1_cmd_natjoin, sr = kh1_cmd_rbjoin;
+    char what[160];
+    nstate(&d, &p);
+    kh1_cmd_natjoin = 0;
+    for (i = 0; i < sizeof c / sizeof c[0]; i++)
+        for (dir = 0; dir < 3; dir += 2) { /* an upload, a copy within the buffer */
+            u32 bb = c[i].bp | 8 << 16 | c[i].psm << 24, pos = c[i].x | c[i].y << 16;
+            kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+            nrun(&d, &p, 3, 1, 1, KH1_NAT_CULL_CCW);
+            kh1_cmd_upload(&pr, dir, dir ? bb : 0, bb, dir ? pos : 0, pos, c[i].w, c[i].h);
+            nrun(&d, &p, 3, 1, 2, KH1_NAT_CULL_CCW);
+            sprintf(what, "tgtpsm: %s, %s: %s", dir ? "a copy" : "an upload", c[i].what,
+                    c[i].in ? "named, the scene ends" : "none named, the scene goes on");
+            CHECK(what, pr.ncmd == 3 && pr.cmd[1].x.dst == c[i].in && pr.cmd[1].x.src == (dir ? c[i].in : 0) &&
+                  pr.npass == 1 + c[i].in && pr.frame.splits == c[i].in);
+        }
+    /* a CLUT load: 16 x 16 CT32 is 4 blocks; from block 30 of the page before the target its last two are the target's */
+    kh1_cmd_rbjoin = 1;
+    for (i = 0; i < 2; i++) {
+        kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+        nrun(&d, &p, 3, 1, 1, KH1_NAT_CULL_CCW);
+        kh1_cmd_clut(&pr, (u32)KH1_PSMT8 << 20, (0xCF * 32 + (i ? 30 : 28)) << 5, 0, 1);
+        CHECK(i ? "tgtpsm: a CLUT whose last blocks are the target's: read from it" :
+                  "tgtpsm: a CLUT that ends right below the target: GS memory's", pr.cmd[1].x.src == i);
+    }
+    /* any rectangle of any format against gsmem.c's addresses (tgtpsm=2) */
+    kh1_cmd_tgtpsm = 2;
+    bad0 = kh1_cmd_tp_bad;
+    for (i = 0; i < 20000; i++) {
+        static const u8 fm[] = { 0x00, 0x01, 0x02, 0x0A, 0x13, 0x14, 0x1B, 0x24, 0x2C, 0x30, 0x31, 0x32, 0x3A };
+        u32 q[6], k;
+        for (k = 0; k < 6; k++) q[k] = (seed = seed * 1103515245u + 12345u) >> 12;
+        if (!(i & 63)) {
+            kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+            nrun(&d, &p, 3, 1, 1, KH1_NAT_CULL_CCW);
+        }
+        kh1_cmd_upload(&pr, 0, 0, (q[0] & 0x3FFF & (i & 1 ? ~31u : ~0u)) | (q[1] % 17) << 16 | (u32)fm[q[2] % sizeof fm] << 24, 0,
+                       (q[3] & 511) | (q[4] & 511) << 16, 1 + q[5] % 160, 1 + (q[5] >> 8) % 160);
+    }
+    CHECK("tgtpsm=2: 20000 rectangles of 13 formats, the pages as gsmem.c's addresses give them",
+          kh1_cmd_tp_checked >= 20000 && kh1_cmd_tp_bad == bad0);
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    kh1_cmd_tgtpsm = save;
+    kh1_cmd_natjoin = sj;
+    kh1_cmd_rbjoin = sr;
+}
+
 static void natjoin(void) {
     KH1DrawState d;
     KH1RenderPass p;
@@ -2410,6 +2473,7 @@ int main(void) {
     date();
     bgkeep();
     natjoin();
+    tgtpsm();
     cmdptr();
     natvbjoin();
     natvbfar();
