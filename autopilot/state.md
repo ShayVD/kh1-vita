@@ -869,23 +869,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 119,
-    "lane": 7,
-    "branch": "batch/119",
-    "base": "182a471b1dd40b0223b447bce47c4fe882a3eec7",
-    "issues": [
-      493,
-      298,
-      400
-    ],
-    "merges": [
-      "b43f373e4f31b58400c19e00e54e2a4ace57303c",
-      "9b2886d996b86e139c4497c1e64a23ba4a64b28c",
-      "4e8e1c260d98512af8c907158d88a8a0336fd1a1"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -954,10 +938,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-118",
-        "commit": "4a1b50d747776ada0b56caf612630cbfb7327c39"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-119",
+        "commit": "264dce7f"
       },
-      "last_good": "4a1b50d747776ada0b56caf612630cbfb7327c39"
+      "last_good": "264dce7f"
     }
   },
   "lanes": [
@@ -1481,3 +1465,4 @@ continue.
 - 2026-12-24T00:28Z vita 7+8: #400 attempt 1 gate PASS, merged; batch 119 (493 298 400) sent to test
 - 2026-12-24T01:25Z vita 7: #496 attempt 1 gate PASS (doc only: both cases occur, no visible effect found), waits for batch 120 (119 is testing); #497 filed
 - 2026-12-24T01:34Z vita 7: #460 attempt 1 gate PASS (texarena stays 0, texmove= added, default 0), waits for batch 120 with #496; batch 119's link check waits behind spyro-vita's container job
+- 2026-12-24T04:16Z vita 7: batch 119 landed by hand as 264dce7f (493 298 400) after batch-run FAIL, all flags noise: tt walk gpu.gsreads 466 -> 582 (582 in batches 115-117), di3scene gs.snap.pages 1723 -> 1798 (1798 in 117), gummi gpu.gsreads 848 -> 988 (repeats: new 1088, old 1308); no default behaviour changed by the three. The build check waited ~3 h behind spyro-vita's container job
