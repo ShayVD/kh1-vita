@@ -45,7 +45,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "scripts/audit_vitagl_backend.py",
         "Makefile"
       ],
-      "agent": "a5b7b542287d63826"
+      "agent": "a5b7b542287d63826",
+      "reported": true
     },
     {
       "issue": 508,
@@ -1576,3 +1577,4 @@ continue.
 - 2026-12-24T22:57Z vita 7: batch 123 (502 506 497 504 459) sent to test; the build must show no packer warning (#506)
 - 2026-12-24T23:44Z vita 7: batch 123 (dac2f0e2) landed as 99367849 (502 506 497 504 459): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy. FAIL lines judged noise: gummi gsreads 726 (known 674-1308), di3scene snap.pages 1798 (known 1611-1798)
 - 2026-12-24T23:46Z vita 7: develop pushed, #502 #506 #497 #504 #459 closed, batch 124 collecting; dispatched #492 #498 #507 #508
+- 2026-12-24T23:53Z vita 7: #507 attempt 1 reported (three header constants no longer read as operations; the audit still exits 1 on bigpool's own sceGxmMapMemory, a real finding: filed as #509), reviewed, gating
