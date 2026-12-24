@@ -30,7 +30,10 @@ def main():
     assert apis <= mapping.keys(), f'Unmapped GXM APIs: {apis-mapping.keys()}'
     backend = (ROOT/'host/vita/vitagl.c').read_text()
     header = (ROOT/'host/include/platform/gxmrec.h').read_text()
-    operations = set(re.findall(r'\bKH1_GXM_[A-Z_]+',header)) - {'KH1_GXM_OPS','KH1_GXM_CALLS','KH1_GXM_PIPES','KH1_GXM_FRAGS'}
+    # Sizes and limits in the same header, not operations.
+    constants = {'KH1_GXM_OPS','KH1_GXM_CALLS','KH1_GXM_PIPES','KH1_GXM_FRAGS',
+                 'KH1_GXM_KEEP_TGT','KH1_GXM_KEEP_MAX','KH1_GXM_KEEP_SCREENS'}
+    operations = set(re.findall(r'\bKH1_GXM_[A-Z_]+',header)) - constants
     cases = set(re.findall(r'case (KH1_GXM_[A-Z_]+):',backend))
     assert len(cases)==12 and operations <= cases, (operations-cases,cases)
     for name in ('vitagl.c','vgl_ui.c','display.c','menu.c'):
