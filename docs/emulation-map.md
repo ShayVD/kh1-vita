@@ -1067,12 +1067,48 @@ No texture creation failed and no texture went to main memory in any of these ru
 pictures (holds at 2,500 / 4,500 / 6,500) are byte-identical with the switch on and off; the di route's are not
 frame-deterministic in Vita3K (two runs with the same setting differ as much).
 
-**Status.** The chunks help where the free memory is in pieces (di: the largest block 5.5 to 9.5 MiB) and cost where
-the total is short (tt mid-room: the chunks' own free space is not usable by a 1 MiB-plus texture). So the default
-stays off until a run with the fuller policy (fullest chunk first, idle tile copies given back at a room change) and
-a console A/B show the trade is a gain. Next candidates: move cache textures out of sparse chunks at a room change
-(they can be repointed: a copy, then `vglSetupTexture` on the new block), or cap `tilemb=` lower, since the tt
-shortage is the total.
+**The committed policy, and moving textures (#460, 2026-12-24).** The table above is the first policy (earliest chunk).
+The committed one (fullest chunk, idle tile copies given back at a room change) was run on both routes, twice a side,
+with the develop VPK of batch 118 by config lines alone (`runtime/autopilot/runs/issue-460-1/`); vitaGL's free CDRAM /
+its largest free block, KiB:
+
+| route, picture | `texarena=0` | `texarena=16` |
+|---|---|---|
+| tt room change (2,711) | 10,591 / 10,096 | 9,704 / 8,640 (9,352 used in 10 chunks) |
+| tt 300 pictures in (3,011) | 7,173 / 3,137 | 3,400 / 1,311 (9,793 used in 13 chunks) |
+| di room change (~7,206) | 12,877-13,101 / 7,773-7,789 | 12,140 / 10,049 (4,478 used in 5 chunks) |
+
+So di gains and tt still strands memory (3.5 MiB free in pieces in its chunks). The pieces are not there at the room
+change (the chunks are 91 % full): they come as the tile copies age in the pictures after it, and a move at the change
+alone would find nothing to do on this route.
+
+`texmove=N` (vitagl.c `ta_move`; default 0 = off, 64 the trial value; needs `texarena`) empties a sparse chunk
+whenever the chunks' free space would hold a whole chunk and 512 KiB more: the emptiest chunk whose textures all fit in
+the others' free blocks has them copied there, at most N KiB a frame but at least one texture, and goes back to vitaGL.
+A texture the GPU may still read is safe: its old block is only read, then freed as a deleted texture's is (used again,
+and its chunk given back, only when the last scene begun at the move is done); the new block has had the same wait; and
+the move runs at a frame's start, before any of its draws, so later draws name the new block.
+
+`cdramprof=N` with N over 1 also logs the heap every N pictures. With `cdramprof=100` on one build, same scene:
+
+| | `texarena=0` | `texarena=16` | `texarena=16`, `texmove=64` |
+|---|---|---|---|
+| tt from 2,700 (23 points), free: least / mean | 4,844 / 7,266 | 2,696 / 4,728 | 3,720 / 6,420 |
+| tt, the largest block: least / median | 640 / 960 | 1,024 / 1,024 | 3,583 / 3,583 |
+| di from 1,500 (86 points), free: least / mean | 10,284 / 13,684 | 9,580 / 12,923 | 9,580 / 13,134 |
+| di, the largest block: least / median | 7,789 / 8,063 | 8,192 / 9,537 | 7,617 / 10,561 |
+
+The work, tt in 7,000 frames: 73 textures, 2,888 KiB, over 43 frames, the most 128 KiB in one (a single texture); di 0
+to 6 textures. No creation failed and no texture went to main memory on any side. The tt window grabs at 8 frames are
+the same in the three runs of this table; over all the runs frames 6,500 and 6,900 come in two variants, each seen with
+the switch on and off.
+
+**Status: both stay 0.** `texarena=16` alone loses on tt. With `texmove=64` the largest free block grows on both routes
+(tt's from under 1 MiB to 3.5 MiB for most of the room), but vitaGL has less free in all (tt's mean 12 % lower, its
+least 23 %; di's mean 4 %), no run had a failure for it to prevent, and the copy reads CDRAM with the CPU, whose cost
+Vita3K cannot show. The console pair that decides: Destiny Islands rooms 2 and 3, `cdramprof=1`, `texarena=0` against
+`texarena=16`, then `texarena=16 texmove=64`: failed creations, the largest free block, the `texmove=` line's most
+microseconds in one frame, and the frame rate in the 600 frames after a room change.
 
 **Always on (#435).** The watchdog's `port's GPU memory` line now gives the failed creations of the window and the
 port's textures vitaGL placed in main memory (that window, and held now), and with `texarena` on, a `texarena=` line
