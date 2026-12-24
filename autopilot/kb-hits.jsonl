@@ -81,3 +81,5 @@
 {"date": "2026-12-24", "id": "baseline-predates-integration-merge-of-main", "note": "compared both sides on one VPK, then two relinks from one base, and repeated runs before calling a difference", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#400"}
 {"date": "2026-12-24", "id": "vita3k-virtual-time-gate-passes-render-thread-stall", "note": "kept both switches off, bounded the copy per frame, and added per-window work counters to read on the console", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#460"}
 {"date": "2026-12-24", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#491"}
+{"date": "2026-12-24", "id": "macos-host-tests-skip-m32-link-breaks-merge", "note": "ran the Linux link check and the -m32 tests in the container", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#427"}
+{"date": "2026-12-24", "id": "mutant-on-state-a-later-write-resets", "note": "the mutant's count must equal its number of wrong skips (5)", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#427"}

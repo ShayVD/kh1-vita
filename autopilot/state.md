@@ -39,7 +39,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md",
         "host/vita/keys/keys_gs.c"
       ],
-      "agent": "a8cf93f0413890177"
+      "agent": "a8cf93f0413890177",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -648,6 +649,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "rbgjoin=1 (both HUD palettes in one GPU scene, 32 x 17 target)",
       "ab": "di5_storm_vita.txt goto=1,5,14 and ttnew, one VPK, gputime=1: rbgjoin=0 against the default; then one run with rbgpu=2 rbgjoin=1",
       "read": "? scenes and ms per window, pictures/s; rbgpu=2 must compare more than 0 and find 0 differences (it means nothing on Vita3K)",
+      "status": "queued"
+    },
+    {
+      "issue": 427,
+      "what": "smapskip=1 (repeats left out of the send-side block map; acts only with smap on, smap stays 0)",
+      "ab": "ttnew and dj, one VPK: smap=0; smap=1 smapskip=0; smap=1 smapskip=1; one run smap=2",
+      "read": "the smap= line us and blocks per window, the game thread ms; smap=2: 0 wrong, 0 differ, 1 thread",
       "status": "queued"
     }
   ],
@@ -1497,3 +1505,4 @@ continue.
 - 2026-12-24T09:12Z vita 7: #490 found the read (a caller's stack matrix 8 bytes off 16, read by LQ in the vu0r builders); its Files widened to vu0r.c, vu0r_params.h, keys_vu.c, vita/main.c, vu0r_native_test.c
 - 2026-12-24T11:43Z vita 7: #491 attempt 1 reported (rbgjoin=1: ? scenes -60 per 60 pictures on tt and the storm, -52 on dj; the proposal's 16 x 33 target lost a row, now 32 x 17), reviewed, gating; #498 filed; rbgpu=2 owed on the console
 - 2026-12-24T11:47Z vita 7: #491 attempt 1 gate PASS, in batch 121; #490 and #427 working
+- 2026-12-24T12:20Z vita 7: #427 attempt 1 reported (smapskip=1: blocks written -65 % tt, -84 % dj, 0 wrong skips; #423's check was at fault, not its skip), reviewed, gating; #499 filed p1: newlib's heap at its limit
