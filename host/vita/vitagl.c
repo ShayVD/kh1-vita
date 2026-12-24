@@ -2462,7 +2462,7 @@ static u32 pend_px(u32 v, int ct24);
  * when it is flushed (the CPU must see what the GPU drew: on Vita3K only with disable-surface-sync: false) */
 int kh1_vita_pendhi = 1;
 volatile u32 kh1_vita_ph_up[3], kh1_vita_ph_none, kh1_vita_ph_blk, kh1_vita_ph_mixed, kh1_vita_ph_px, kh1_vita_ph_old;
-/* PENDHI-TEST-BEGIN (tests/host/pendhi_test.sh builds the lines to PENDHI-TEST-END) */
+/* PENDHI-TEST-BEGIN (tests/host/pendhi_test.c builds the lines to PENDHI-TEST-END, and pend_write) */
 enum { PH_4HL = 2, PH_4HH = 4, PH_8H = PH_4HL | PH_4HH };
 static int pend_fmt(u32 psm) {
     if (psm == KH1_PSMCT24)
