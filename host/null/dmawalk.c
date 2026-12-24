@@ -135,9 +135,10 @@ u32 kh1_dma_img_kb_qw, kh1_dma_img_kb_us, kh1_dma_img_same_qw, kh1_dma_img_same_
 u32 kh1_dma_img_src_qw, kh1_dma_img_src_us; /* 2026-11-10: and those bound to their source (gsmem.c texsrc) */
 
 /* 2026-11-02 (the 18,000-23,000 fights: w_block ~1,000 ms a window, its IMAGE pieces ~180): w_block's work by sender,
- * the code that started the send (kh1_dma_sender: PlatDmaSend's or kh1_dma_gif_direct's return address; out/vita/kh1.elf's
- * symbols name it), so the register and vertex packets can be traced to the game code that builds them.  Kept by the
- * worker (each w_block's slot found once); the watchdog takes them (kh1_dma_senders_take) */
+ * the code that started the send (kh1_dma_sender: the return address of PlatDmaSend, of a CHCR write or of
+ * kh1_dma_gif_direct; out/vita/kh1.elf's symbols name it), so the register and vertex packets can be traced to the game
+ * code that builds them.  Kept by the worker (each w_block's slot found once); the watchdog takes them
+ * (kh1_dma_senders_take) */
 u32 kh1_dma_sender, kh1_dma_sender_up;
 static KH1DmaSender snd[KH1_DMA_SENDERS], snd_none;
 static KH1DmaSender *cs = &snd_none; /* the w_block being run's slot (counts outside w_block go to snd_none) */
@@ -2123,7 +2124,7 @@ static void direct_qwords(VifStream *v, const u32 *q, u32 n) {
 
 /* stage 6 (docs/native-plan.md "Stage 6: renderer A's objects"; config p2ref=, host KH1_HOST_P2REF; 1 the default): a
  * DIRECT's IMAGE pixels that sit in the game image under a REF / REFS / REFE tag (the objects' textures in their model
- * files: the draw list's node sends, func_00106b98, ~12 MB a window in the Dive's map) go to the GS worker by where they
+ * files: the draw list's node sends, func_00108d90, ~12 MB a window in the Dive's map) go to the GS worker by where they
  * are and how long, not copied into its ring, as gifref does for the GIF channel's.  The worker's op is w_qwords on the
  * same words, so its work, the GS model and the pictures are the same; a whole packet in one block also reaches
  * img_piece whole, as p2join makes it.  The words must not change before the worker reads them (as gifref: the vblank
@@ -5394,7 +5395,7 @@ static void ra_check(int num) { /* (5) after ra_write: the walk's state against 
 }
 static void ovp_mark(int k); /* (ovparts, 0.4.40: below at kh1_dma_ovp) */
 /* #320 (docs/dma-vif-native.md "The rest of channel 1 by sender"; config rablk=, host KH1_HOST_RABLK; 1 the default, 0
- * the off switch): renderer A's node send (dmapool.c func_00106b98) of a far-mesh chain whose block is under 512 qw
+ * the off switch): renderer A's node send (mdlpkt.c func_00108d90) of a far-mesh chain whose block is under 512 qw
  * (Destiny Islands' day-end cutscene: a 346-qw P4 block, ~1 a frame) taken by ra_send / natfar as the larger blocks are.
  * 0: a block under 512 qw makes the chain not this shape, so it is walked tag by tag as before #320.  A block natfar
  * refuses is written and walked inside ra_send, as for the larger ones */
@@ -6794,7 +6795,7 @@ void kh1_dma_gif_direct(const u32 *q, u32 qwc) {
  * header / program / mesh sends, the grid's P0 / P2 / P3 chains, the other VIF1 sends (renderer A's objects, 2D on
  * PATH2, the overlays' programs), the GIF channel's and VIF0's; the sends, the walk's microseconds, the VU1 programs' in
  * them, the chains' qwords and their DIRECT qwords.  The other VIF1 and GIF sends also by sender (kh1_dma_sender: the
- * code that called PlatDmaSend), the watchdog's `walk senders` line */
+ * code that called PlatDmaSend or wrote CHCR), the watchdog's `walk senders` line */
 KH1WalkKind kh1_dma_wk[KH1_WK_KINDS];
 static KH1WalkKind wk_snd[KH1_WK_SENDERS];
 static u32 wk_last; /* 2026-11-12 (dma-walk): the slot the last send found (senders repeat: a texture upload a draw) */

@@ -28,34 +28,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a01864d3f4474ed57"
     },
     {
-      "issue": 501,
-      "branch": "perf/501-after-a-failed-frame-copy-loads-stay",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-501",
-      "started_at": "2026-12-24T16:09:31Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsimage.c",
-        "tests/host/gsimage_test.c",
-        "tools/vita/scene_facts.py"
-      ],
-      "agent": "a806878de78f9761c",
-      "reported": true
-    },
-    {
-      "issue": 483,
-      "branch": "fix/483-map-one-pixel-specks-where-cut-batches",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-483",
-      "started_at": "2026-12-24T16:09:35Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natmap.c",
-        "tests/host/natmap_test.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "ae7cf3bf2ba0782dd",
-      "reported": true
-    },
-    {
       "issue": 495,
       "branch": "fix/495-dma-census-name-the-vu0-builders-print",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-495",
@@ -69,7 +41,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-plan-stages-0-5.md",
         "docs/gs-conv-worker.md"
       ],
-      "agent": "a34ebb267831216ca"
+      "agent": "a34ebb267831216ca",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -933,11 +906,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "32243da1",
     "issues": [
       491,
-      500
+      500,
+      483,
+      501
     ],
     "merges": [
       "c6fef5aa",
-      "aeebba57"
+      "aeebba57",
+      "bc5e41b1",
+      "85c5ad59"
     ],
     "step": "collecting"
   },
@@ -1555,3 +1532,4 @@ continue.
 - 2026-12-24T16:14Z vita 7: #500 attempt 1 reported (vu0rnat=0x51 taken out of both profiles; every other line equals the default or is deliberate), reviewed, gating; #502 filed p3. Owner question: natvb=1 in the profiles against the default 2 (a contributor's documented choice for a first comparison)
 - 2026-12-24T17:30Z vita 7: #483 attempt 1 reported (specks are holes where one edge goes through two vertex paths, natmapc5=2 or natmap=0 only; the default has none, no code change), reviewed, gating; #503 filed p3 (tt 6460 dark line, console look first)
 - 2026-12-24T17:50Z vita 7: #501 attempt 1 reported (after a failed copy di3scene reads 1797 / 1759 pages, 4187 without), reviewed, gating. runs/issue-501-1/keys-ldown.patch (the ldown= key, keys_gs.c) goes onto the batch once #499's keys_gs.c is in it
+- 2026-12-24T18:03Z vita 7: #495 attempt 1 reported (the VU0 builders named in the GS census by a tail call; 51,414 blocks accounted for; digests equal), reviewed, gating; #504 filed p3 (the 24-slot sender table)
