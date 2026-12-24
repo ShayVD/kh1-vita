@@ -7,6 +7,7 @@
 #include "platform/gs.h"
 #include "../../host/null/gsregs.h"
 #include "../../host/null/gsmem.h"
+#include "../../host/null/gsqueue.h"
 
 int printf(const char *, ...);
 void *memset(void *, int, __SIZE_TYPE__);
@@ -24,6 +25,31 @@ unsigned long kh1_host_frame(void) { return t_frame; }
 
 static int checks, fails;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("gsimage_test: %s\n", name); fails++; } } while (0)
+
+/* #427 (smapskip): an op that holds the GS worker until sm_gate is set, and #423's check's hook: the worker let go and
+ * run dry between that check's scratch write and its compare */
+int usleep(unsigned);
+static volatile int sm_gate;
+static void w_gate(const u32 *a, const u32 *d, u32 n) {
+    (void)a;
+    (void)d;
+    (void)n;
+    while (!sm_gate) usleep(50);
+}
+static void sm_let_go(void) {
+    sm_gate = 1;
+    kh1_gsq_sync();
+}
+static void sm_load(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, void *src) {
+    PlatGsSetDefLoadImage(lpk, (short)bp, (short)bw, (short)psm, (short)x, (short)y, (short)w, (short)h);
+    PlatGsExecLoadImage(lpk, src);
+}
+void kh1_gs_smap_gif(const u32 *n);
+void kh1_gs_smap_gif_w(const u32 *d, u32 cnt);
+static void w_gif(const u32 *a, const u32 *d, u32 n) {
+    (void)a;
+    kh1_gs_smap_gif_w(d, n / 2);
+}
 
 static u32 pat(u32 x, u32 y, u32 salt) { return (x * 0x9E37u ^ y * 0x7F4Au ^ salt) & 0xFFFFFF; }
 
@@ -648,6 +674,130 @@ int main(void) {
         CHECK("cpblk=1: most aligned copies by whole blocks", blk > 200);
         printf("gsimage_test: cpblk: %u of 600 copies by whole blocks\n", blk);
         kh1_gsmem_cpblk = 1;
+    }
+
+    /* #427 (gsimage.c smapskip): the send-side block map with the writes it already holds left out, against the worker's
+     * mirror, which makes every one (smap=2) */
+    {
+        static u8 bigs[2][512 * 192 * 4], sm[16][64 * 64 * 4];
+        extern int kh1_gs_smap, kh1_gs_smapskip, kh1_gs_smap_mut;
+        extern u32 kh1_gs_smap_n[8], kh1_gs_smap_thr[2], kh1_gs_smap_old[4];
+        extern void (*kh1_gs_smap_old_hook)(void);
+        u32 kh1_gs_smap_differ(void);
+        u32 n0[8], wr[2], up[2], held = 0, dif, pass, i, j, rs, *nn = kh1_gs_smap_n;
+#define N0() for (j = 0; j < 8; j++) n0[j] = nn[j]
+#define DN(k) (nn[k] - n0[k])
+        extern int kh1_gs_ldsrc;
+        kh1_host_trace = 2;
+        kh1_gsmem_texsrc = 1;
+        kh1_gs_ldsrc = 1;
+        for (i = 0; i < 2; i++)
+            for (x = 0; x < sizeof bigs[0]; x++) bigs[i][x] = (u8)(pat(x, i, 0x427) >> 4);
+        for (i = 0; i < 16; i++)
+            for (x = 0; x < sizeof sm[0]; x++) sm[i][x] = (u8)(pat(x, i, 0x42) >> 2);
+        kh1_gsq_sync();
+        kh1_gsmem_reset();
+        kh1_gs_smap = 2;
+
+        /* the same random uploads with every write made and with the held ones left out: large and small loads, bound and
+         * stored (part blocks), the GIF path's notes, one that reaches its blocks twice, most of them repeats */
+        for (pass = 0; pass < 2; pass++) {
+            kh1_gs_smapskip = pass;
+            N0();
+            for (rs = 427, dif = i = 0; i < 6000; i++) {
+                u32 k, r;
+                rs = rs * 1103515245u + 12345u;
+                k = rs >> 16 & 255;
+                r = i % 24; /* (a frame of 24 uploads, the same each time but for the odd ones below) */
+                t_frame = i / 24;
+                if (k == 1) sm[rs >> 8 & 15][rs >> 20 & 0xFFF] ^= 1;
+                if (k == 2) sm_load(KH1_PSMCT32, 0x1000 + (rs >> 22 & 0x3FF), 8, 4, 4, 9, 9, sm[0]); /* part blocks */
+                if (k == 3) sm_load(KH1_PSMT8, 0x1000 + (rs >> 22 & 0x3E0), 4, 0, 0, 64, 64, sm[1]);
+                if (r == 0) sm_load(KH1_PSMCT32, 0x1000, 8, 0, 0, 512, 192, bigs[0]);
+                else if (r == 1 && !(rs >> 24 & 15)) sm_load(KH1_PSMCT32, 0x1400, 8, 0, 0, 512, 192, bigs[1]);
+                else if (r == 2 && !(rs >> 26 & 3)) sm_load(KH1_PSMCT32, 0x2000, 4, 0, 0, 512, 64, bigs[0]); /* 512 wide in a 256 buffer */
+                else if (r < 14) sm_load(r & 1 ? KH1_PSMCT32 : KH1_PSMT8, 0x1800 + r * 0x40, 1, 0, 0, 64, 64, sm[r & 15]);
+                else if (r < 18) sm_load(KH1_PSMCT16, 0x2800 + r * 0x20, 1, 0, 0, 64, 32, sm[r & 15]); /* stored */
+                else {
+                    u32 g[8];
+                    g[0] = (0x1C00 + (r & 3) * 0x40) | 1 << 16 | (r & 4 ? KH1_PSMT8 : KH1_PSMCT32) << 24;
+                    g[1] = 0;
+                    g[2] = 64;
+                    g[3] = 64;
+                    g[4] = r & 4 ? 4096 : 16384;
+                    g[5] = 1 + (r & 1);
+                    g[6] = r & 1 ? 0 : 0x1000 + r;
+                    g[7] = r & 1 ? 0 : r * 77;
+                    kh1_gs_smap_gif(g);
+                    kh1_gsq_put(w_gif, 0, 0, g, 2);
+                }
+                if (!(i % 41)) {
+                    kh1_gsq_sync();
+                    dif += kh1_gs_smap_differ();
+                }
+            }
+            kh1_gsq_sync();
+            dif += kh1_gs_smap_differ();
+            CHECK(pass ? "smapskip=1: the map as the worker's mirror" : "smapskip=0: the map as the worker's mirror", dif == 0);
+            CHECK("smapskip: no write left out that the map did not hold", DN(5) == 0);
+            CHECK("smapskip: the whole map as with every write", DN(7) == 0 && (!pass || DN(6) > 5));
+            wr[pass] = DN(2);
+            up[pass] = DN(0);
+            held = DN(4);
+            CHECK("smapskip=0: nothing left out", pass || !held);
+        }
+        CHECK("smapskip: the same uploads both times", up[0] == up[1] && up[0] > 5000);
+        CHECK("smapskip=1: less than half the blocks written", wr[1] * 2 < wr[0]);
+        CHECK("smapskip: uploads bound; the loads and the map's writes from one thread", DN(1) > 1000 &&
+              kh1_gs_smap_thr[0] == 1 && kh1_gs_smap_thr[1] == 1);
+        printf("gsimage_test: smapskip: %u uploads, %u left out, blocks %u -> %u\n", up[1], held, wr[0], wr[1]);
+
+        /* #423's wrong skip: a 512 x 192 CT32 load the map holds is sent again while the worker mirrors a small upload.
+         * #423's check listed the blocks to compare through one static its mirror wrote too, so it compared the small
+         * upload's block; the load's own blocks all held it.  The gate makes the order certain */
+        for (i = 0; i < 4; i++) {
+            sm_load(KH1_PSMCT32, 0x2600, 8, 0, 0, 512, 192, bigs[0]);
+            kh1_gsq_sync();
+            N0();
+            sm_gate = 0;
+            kh1_gs_smap_old[0] = kh1_gs_smap_old[1] = 0;
+            kh1_gs_smap_mut = 2;
+            kh1_gs_smap_old_hook = sm_let_go;
+            kh1_gsq_put(w_gate, 0, 0, 0, 0);
+            if (i) sm_load(KH1_PSMCT16, 0x38F5 + i, 1, 0, 0, 16, 8, sm[2]); /* (not the first time: nothing to mirror) */
+            sm_load(KH1_PSMCT32, 0x2600, 8, 0, 0, 512, 192, bigs[0]);
+            kh1_gs_smap_mut = 0;
+            kh1_gs_smap_old_hook = 0;
+            sm_gate = 1;
+            kh1_gsq_sync();
+            CHECK("#423's skip: the load, bound, left out", DN(4) == 1 && DN(1) == 1 && kh1_gs_smap_old[0] == 1);
+            CHECK("#423's check: wrong only with an upload mirrored meanwhile", kh1_gs_smap_old[1] == (i != 0));
+            CHECK("#423's check: the block it named is not the load's", !i ||
+                  (kh1_gs_smap_old[3] == 0x2600 && kh1_gs_smap_old[2] == 0x38F5 + i));
+            CHECK("#423's skip: right (its blocks, and the map as the mirror)", DN(5) == 0 && kh1_gs_smap_differ() == 0);
+        }
+
+        /* a mutant the check must catch: a store over one of the load's blocks not taken from its count */
+        for (pass = 0; pass < 2; pass++) {
+            kh1_gsq_sync();
+            kh1_gsmem_reset();
+            sm_load(KH1_PSMCT32, 0x2600, 8, 0, 0, 512, 192, bigs[0]);
+            kh1_gs_smap_mut = pass;
+            sm_load(KH1_PSMCT32, 0x2600, 8, 4, 4, 2, 2, sm[3]);
+            kh1_gs_smap_mut = 0;
+            N0();
+            for (i = 0; i < 5; i++) sm_load(KH1_PSMCT32, 0x2600, 8, 0, 0, 512, 192, bigs[0]);
+            kh1_gsq_sync();
+            CHECK("smapskip: a load stored over is written again, once", pass || (DN(2) == 1536 && DN(4) == 4 && DN(5) == 0));
+            CHECK("smapskip: ... and the map is the mirror", pass || kh1_gs_smap_differ() == 0);
+            CHECK("smapskip mutant: each of the 5 wrong skips caught", !pass || (DN(4) == 5 && DN(5) == 5));
+            CHECK("smapskip mutant: the stored block differs from the mirror's", !pass || kh1_gs_smap_differ() == 1);
+        }
+        kh1_gsq_sync();
+        kh1_gsmem_reset();
+        kh1_gs_smap = 0;
+#undef N0
+#undef DN
     }
 
     if (fails) { printf("gsimage_test: %d of %d failed\n", fails, checks); return 1; }

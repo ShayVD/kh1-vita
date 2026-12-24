@@ -21,6 +21,7 @@
 #include "common.h"
 #include "platform/vu.h"
 #include "platform/b3870mesh.h"
+#include "vu0r_params.h"
 
 typedef unsigned long kh1_uptr;
 
@@ -569,6 +570,17 @@ static int same(const Out *a, const Out *b, const char *what, u32 c) {
     return 1;
 }
 
+/* issue 490: a call whose matrices sit 8 off 16 on the caller's stack (kelns.nostrict.c's Mtx4 m on ARM), as vu0r.c's
+ * wrapper hands it on (vu0r_params.h).  Its own frame, below the caller's matrices, as the wrapper's is */
+static __attribute__((noinline)) u32 mtx_call(const State *in, u32 a0, u32 a1, u32 a2, int fix, Out *o) {
+    unsigned char copy[32] __attribute__((aligned(16))), m[2][64] __attribute__((aligned(16)));
+    unsigned found = 0;
+    void *p = kh1_vu0r_align_mtx((void *)(kh1_uptr)a1, copy, m, __builtin_frame_address(0), fix, &found);
+    if (!fix && p != (void *)(kh1_uptr)a1) return ~0u;
+    run(kh1_vu0rn_func_001b8198, 0, in, a0, (u32)(kh1_uptr)p, a2, o);
+    return found;
+}
+
 #if defined(VU0RN_SEGV)
 #include <execinfo.h>
 #include <signal.h>
@@ -660,6 +672,38 @@ int main(int argc, char **argv) {
         printf("vu0r_native_test: pppnat: %u cases, %u native packets read as their GIF form, %u differ from the "
                "translation's GIF packets\n", np_cases, np_packets, np_bad);
         if (c8 >= 100 && !np_packets) printf("vu0r_native_test: pppnat: no native packet written\n"), bad++;
+    }
+    { /* issue 490: the output with the matrices on 16 bytes, 8 off it read as they are, and 8 off it copied first */
+        u32 n490 = cases < 1000 ? cases : 1000, found = 0, want = 0, raw = 0, bad490 = 0;
+        for (c = 0; c < n490; c++) {
+            unsigned char stk[8 + 64 + 64 + 8] __attribute__((aligned(16)));
+            u32 *prm, m, m2;
+            gen_b8198(0, &a0, &a1, &a2);
+            prm = (u32 *)(kh1_uptr)a1;
+            m = prm[4], m2 = prm[7];
+            save(&in);
+            run(kh1_vu0rn_func_001b8198, 0, &in, a0, a1, a2, &tr);
+            memset(stk, 0, sizeof stk);
+            load(&in);
+            memcpy(stk + 8, (void *)(kh1_uptr)m, 64);
+            prm[4] = (u32)(kh1_uptr)(stk + 8);
+            if (m2) {
+                memcpy(stk + 72, (void *)(kh1_uptr)m2, 64);
+                prm[7] = (u32)(kh1_uptr)(stk + 72);
+            }
+            want += m2 ? 2 : 1;
+            save(&in);
+            mtx_call(&in, a0, a1, a2, 0, &trf);
+            found += mtx_call(&in, a0, a1, a2, 1, &nat);
+            /* (the descriptor's two pointers are the case's own) */
+            memcpy(trf.s.m[NMEM - 1] + 0x400 + 16, &m, 4), memcpy(trf.s.m[NMEM - 1] + 0x400 + 28, &m2, 4);
+            memcpy(nat.s.m[NMEM - 1] + 0x400 + 16, &m, 4), memcpy(nat.s.m[NMEM - 1] + 0x400 + 28, &m2, 4);
+            raw += memcmp(tr.s.m[NMEM - 1], trf.s.m[NMEM - 1], ARENA) != 0;
+            bad490 += !same(&tr, &nat, "a stack matrix copied onto 16 bytes", c);
+        }
+        printf("vu0r_native_test: matrices 8 off 16 bytes on the stack: %u cases, read as they are %u differ, copied "
+               "first %u differ (%u of %u matrices found)\n", n490, raw, bad490, found, want);
+        if (bad490 || found != want || (n490 >= 100 && !raw)) bad++;
     }
     for (c = 0; c < cases && bad < 5; c++) {
         u32 k, blk;

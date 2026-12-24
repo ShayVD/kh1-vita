@@ -537,9 +537,9 @@ The cost on the game thread (`kh1_gs_smap_n`, one upload in 8 timed): tt 150,811
 copy over the same rectangle again. Leaving such a repeat unwritten while its blocks still hold its write (a writer
 and a count per kept copy) cut the blocks to 8.1 M / 5.8 M. Its own check (each repeat left unwritten was also
 written into a scratch map and compared) found 81-237 repeats on tt and 28-213 on dj whose blocks no longer held
-them, for a reason not found. The first one seen: a 512 x 192 CT32 large load whose block an upload later stored over
-without taking away its count. That attempt is not in the branch (its runs: `second/`, `third/`, `final/`; the
-diagnostic: `smapdbg.patch`).
+them. The first one seen: a 512 x 192 CT32 large load and a block some other upload had stored. That attempt is not in
+the branch (its runs: `second/`, `third/`, `final/`; the diagnostic: `smapdbg.patch`). #427 found the reason, below:
+the check was wrong, not the skips.
 
 #### The GIF path's uploads in the map (#426, 2026-12-16)
 
@@ -575,7 +575,53 @@ Measured in Vita3K (`lkop=2 gsprov=1 snd=0 smap=2`, a `make vpk` of #426's branc
 
 The gauge's texture (TEX0 `9d30ba00`) now keys the same on both sides. The map writes more with the GIF path's
 notes: tt 187,690 uploads mapped (173,047 bound), 18.1 M blocks; dj 94,677 (81,244 bound), 12.8 M blocks. Cutting
-the map's cost is #427's work, and `smap` stays 0 by default.
+the map's cost is #427's work (below), and `smap` stays 0 by default.
+
+#### Repeats left out of the map (#427, 2026-12-24)
+
+**Why #423's skips looked wrong.** They were right; the check compared the wrong blocks. It wrote each skipped repeat
+into a scratch map and listed the blocks that write reached through `sm_rec`, one static pointer read by every
+`sm_apply`. Under `smap=2` the GS worker runs `sm_apply` too, for the mirror (`sm_mirror`), so an upload mirrored during
+the check put its own blocks at the head of the game thread's list. The evidence:
+
+- `smapdbg.patch`'s first case: index 0 of the list held block 14581, while the load (0x2600, TBW 8, 512 x 192 CT32)
+  covers blocks 9728-11263. Its count was whole (1536 of 1536) because none of its blocks had been stored over.
+- #423's runs: the build before `sm_rec` (8ffe441d, `second/`) checked 88,838 and 51,113 skips, 0 wrong. The builds with
+  it (3fbdf580, fb962591) reported 28-237.
+- One Vita3K run with both checks on the same skips (`issue-427-1/diag.patch`): #423's reports 174 wrong of 63,721 on dj
+  and 436 of 110,650 on tt; the check in place reports 0 and 0.
+- `gsimage_test.c` holds the worker at a gate and lets it mirror one small upload between that check's write and its
+  compare: the wrong skip appears each time, and names the small upload's block. With nothing to mirror it does not.
+
+**`smapskip=`** (`gsimage.c`, config key in `keys_gs.c`; 1 the default, 0 every write made; it acts only with `smap` on).
+Each write is known by all its words: the rectangle, the kind and, when bound, the size, address and sample. 1,024 of
+them are kept (`sm_wr`, sets of four), each with the number of its blocks that still hold it; a later write over a block
+takes it away. A write whose blocks all still hold it is left out. This covers the kept copies' loads, the stored ones
+and the GIF path's notes. A rectangle that reaches a block twice is always written. With the walker on (`dmaasync`) the
+notes come from its thread and nothing is left out.
+
+The check (`smap=2`) compares every write left out with the map in place, with no list, and every 512 uploads the whole
+map with one written every time (`sm_r`, a hash a block). The `smap=` line has the counts. The host test's mutant (a
+store over a bound block not taken from its count) is caught at each of its 5 wrong skips.
+
+**Threads.** `PlatGsExecLoadImage` was called from one thread, and the same count holds for every write of the game
+thread's map (`smap=2` counts thread ids; tt and dj). The game's own threads are coroutines on that thread
+(`host/null/threads.c`).
+
+Measured in Vita3K (`lkop=2 gsprov=1 snd=0`, the same routes; before: develop's b1ef219f; `runs/issue-427-1`):
+
+| route | blocks written before | after | uploads left out | wrong / whole-map blocks differing | w_ppp lookups checked / differ |
+| --- | --- | --- | --- | --- | --- |
+| tt | 18.18 M | 6.39 M | 110,620 of 188,391 | 0 / 0 | 9,580 / 0 |
+| dj | 12.72 M | 2.01 M | 62,883 of 91,983 | 0 / 0 | 2,114 / 0 |
+
+The map's time in Vita3K does not resolve the change (its clock reads are a large part of a sampled upload); the console
+is to say. A host loop with tt's and dj's shares of repeats took 41 % and 74 % less time on a loaded Mac.
+
+**The heap on tt.** newlib's heap is about 160 MiB and tt's effects fill it to within a few hundred KiB (163,387-163,826
+KiB in use, develop's build too). A small load whose kept copy then finds no room goes through the ring and is stored,
+so its texture has no key on either side ("keyed by neither": 4 lookups in one of develop's three check runs). A first
+version of this check took 278 KiB of heap and raised that to 55-111 in some runs, so `sm_r` is static.
 
 #### Step 4's plan: ops that carry keys, the caches on the consumer (#424, 2026-12-16)
 

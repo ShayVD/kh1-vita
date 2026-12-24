@@ -397,6 +397,9 @@
  *                             still meet PPP's slots: emulation-map.md); 2: check mode, the map mirrored into the
  *                             GS queue's order and compared with the worker's identities at each w_ppp texture
  *                             lookup (the `smap=` line)
+ *       smapskip=0            #427: smap's map written by every upload (as before); 1, the default: an upload whose very
+ *                             write the map still holds in every block leaves it as it is (smap=2 compares each one
+ *                             left out, and every 512 uploads the whole map with one written every time)
  *       clutsrc=0             stage 4 finish: a CLUT load stores the blocks it reads that still wait in a source (as
  *                             before); 1, the default: it compares its kept entries' words with those blocks decoded
  *                             from the source, storing nothing when they are the same; 2: check mode
@@ -661,6 +664,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "texbig") == 0) { extern int kh1_gsmem_texbig; kh1_gsmem_texbig = atoi(v); } /* #406 */
     else if (strcmp(line, "texkept") == 0) { extern int kh1_gsmem_texkept; kh1_gsmem_texkept = atoi(v); } /* #419 */
     else if (strcmp(line, "smap") == 0) { extern int kh1_gs_smap; kh1_gs_smap = atoi(v); } /* #423 (gsimage.c) */
+    else if (strcmp(line, "smapskip") == 0) { extern int kh1_gs_smapskip; kh1_gs_smapskip = atoi(v); } /* #427 (gsimage.c) */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_smlsrc; kh1_gs_smlsrc = atoi(v); } /* #400: smlsrc's old name */
     else if (strcmp(line, "ldsrclarge") == 0) { extern int kh1_gs_ldsrc_large; kh1_gs_ldsrc_large = atoi(v); } /* #327 (gsimage.c) */
@@ -1249,18 +1253,20 @@ void kh1_keys_gs_log_window(int part) {
             t0[2] = kh1_gsmem_tk_bad;
         }
         { /* #423 (gsimage.c smap): the game thread's block map, its time there, and the check mode's compare */
-            extern int kh1_gs_smap;
-            extern u32 kh1_gs_smap_n[4], kh1_gsmem_smc[9], kh1_gsmem_smc_last[6];
-            static u32 n0[4], c0[9];
-            u32 j, dn[4], dc[9];
-            for (j = 0; j < 4; j++) dn[j] = kh1_gs_smap_n[j] - n0[j], n0[j] = kh1_gs_smap_n[j];
+            extern int kh1_gs_smap, kh1_gs_smapskip;
+            extern u32 kh1_gs_smap_n[8], kh1_gs_smap_thr[2], kh1_gsmem_smc[9], kh1_gsmem_smc_last[6];
+            static u32 n0[8], c0[9];
+            u32 j, dn[8], dc[9];
+            for (j = 0; j < 8; j++) dn[j] = kh1_gs_smap_n[j] - n0[j], n0[j] = kh1_gs_smap_n[j];
             for (j = 0; j < 9; j++) dc[j] = kh1_gsmem_smc[j] - c0[j], c0[j] = kh1_gsmem_smc[j];
-            vlog("kh1-vita: smap=%d: %u uploads mapped (%u bound), %u blocks, %u us on the game thread; check: %u w_ppp "
-                 "lookups, %u the same, %u differ (%u keyed otherwise, %u keyed by the map only), %u missed by the map, "
+            vlog("kh1-vita: smap=%d: %u uploads mapped (%u bound, %u held already, %u of them not), %u blocks, %u us "
+                 "on the game thread; check: %u w_ppp lookups, %u the same, %u differ (%u keyed otherwise, %u keyed by the map only), %u missed by the map, "
                  "%u keyed by neither, %u targets; blocks %u compared, %u differ; last TEX0 %08x block %u worker %u "
-                 "%08x map %u %08x\n", kh1_gs_smap, dn[0], dn[1], dn[2], dn[3], dc[0], dc[1], dc[2] + dc[3], dc[2], dc[3],
+                 "%08x map %u %08x; smapskip=%d: %u whole maps compared, %u blocks differ; loads from %u threads, "
+                 "the map written by %u\n", kh1_gs_smap, dn[0], dn[1], dn[4], dn[5], dn[2], dn[3], dc[0], dc[1], dc[2] + dc[3], dc[2], dc[3],
                  dc[4], dc[5], dc[6], dc[7], dc[8], kh1_gsmem_smc_last[0], kh1_gsmem_smc_last[1], kh1_gsmem_smc_last[2],
-                 kh1_gsmem_smc_last[4], kh1_gsmem_smc_last[3], kh1_gsmem_smc_last[5]);
+                 kh1_gsmem_smc_last[4], kh1_gsmem_smc_last[3], kh1_gsmem_smc_last[5], kh1_gs_smapskip, dn[6], dn[7],
+                 kh1_gs_smap_thr[0], kh1_gs_smap_thr[1]);
         }
         break;
     case 14:
