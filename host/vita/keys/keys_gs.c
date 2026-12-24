@@ -434,6 +434,9 @@
  *                             frame copy); 1, the default: the take comes by the buffers waiting (snap_same), page 0
  *                             left alone (Traverse Town's event: a T8H 256 x 256 at TBP 0 read back every frame)
  *       ldsrcsmall=0          #400: the old name of smlsrc= (above; one switch, the last line of either name wins)
+ *       ldown=0               #501 (gsimage.c): a kept load copied while texsrc was off (after a failed frame copy)
+ *                             stored for as long as its bytes come again, as before; 1, the default: bound to its copy
+ *                             the first time they come with texsrc on (the `ldsrclarge=` line's last counts)
  *       ldsrclarge=0          #327: with ldsrc=1, the large loads stored as in 0.0.985-#327; 1, the default: bound
  *       pendsrc=0             stage 4 finish: the GPU thread's uploads into targets read every block from the frame copy
  *                             (a block it only noted decoded into it first; the large uploads' blocks stored at the take
@@ -680,6 +683,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "smapskip") == 0) { extern int kh1_gs_smapskip; kh1_gs_smapskip = atoi(v); } /* #427 (gsimage.c) */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_smlsrc; kh1_gs_smlsrc = atoi(v); } /* #400: smlsrc's old name */
+    else if (strcmp(line, "ldown") == 0) { extern int kh1_gs_ldown; kh1_gs_ldown = atoi(v); } /* #501 (gsimage.c) */
     else if (strcmp(line, "ldsrclarge") == 0) { extern int kh1_gs_ldsrc_large; kh1_gs_ldsrc_large = atoi(v); } /* #327 (gsimage.c) */
     else if (strcmp(line, "freeclean") == 0) { extern int kh1_gsmem_freeclean; kh1_gsmem_freeclean = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "srcrect") == 0) { extern int kh1_gsmem_srcrect; kh1_gsmem_srcrect = atoi(v); } /* #327 (gsmem.c) */
@@ -772,7 +776,10 @@ void kh1_keys_gs_log_window(int part) {
         }
         { /* #327 (gsimage.c ldsrclarge, gsmem.c freeclean; the small loads: main.c's smlsrc= line) */
             extern int kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
-            vlog("kh1-vita: ldsrclarge=%d freeclean=%d\n", kh1_gs_ldsrc_large, kh1_gsmem_freeclean);
+            extern int kh1_gs_ldown;
+            extern u32 kh1_gs_ld_owned[2];
+            vlog("kh1-vita: ldsrclarge=%d freeclean=%d ldown=%d: %u large and %u small copies made own so far\n",
+                 kh1_gs_ldsrc_large, kh1_gsmem_freeclean, kh1_gs_ldown, kh1_gs_ld_owned[0], kh1_gs_ld_owned[1]);
         }
         { /* 2026-11-14 (gsqueue.c qwake) */
             static u32 w0[6];
