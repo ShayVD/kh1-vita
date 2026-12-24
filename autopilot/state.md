@@ -28,20 +28,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a01864d3f4474ed57"
     },
     {
-      "issue": 501,
-      "branch": "perf/501-after-a-failed-frame-copy-loads-stay",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-501",
-      "started_at": "2026-12-24T16:09:31Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsimage.c",
-        "tests/host/gsimage_test.c",
-        "tools/vita/scene_facts.py"
-      ],
-      "agent": "a806878de78f9761c",
-      "reported": true
-    },
-    {
       "issue": 495,
       "branch": "fix/495-dma-census-name-the-vu0-builders-print",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-495",
@@ -920,12 +906,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       491,
       500,
-      483
+      483,
+      501
     ],
     "merges": [
       "c6fef5aa",
       "aeebba57",
-      "bc5e41b1"
+      "bc5e41b1",
+      "85c5ad59"
     ],
     "step": "collecting"
   },
