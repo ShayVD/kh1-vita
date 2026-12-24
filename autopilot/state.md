@@ -23,22 +23,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a264b51a4570609fb",
       "reported": true
-    },
-    {
-      "issue": 504,
-      "branch": "feat/504-gs-sender-census-24-slots-and-the-last",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-504",
-      "started_at": "2026-12-24T20:41Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/main.c",
-        "tools/vita/gssenders.py",
-        "host/null/dmawalk.h",
-        "host/null/dmawalk.c",
-        "docs/gs-conv-worker.md"
-      ],
-      "agent": "a717ef1238fe04cdb",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -924,12 +908,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       502,
       506,
-      497
+      497,
+      504
     ],
     "merges": [
       "42f33d36",
       "8a9378a7",
-      "ae67875e"
+      "ae67875e",
+      "a1f0dafb"
     ],
     "step": "collecting"
   },
