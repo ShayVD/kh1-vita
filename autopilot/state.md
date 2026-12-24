@@ -9,34 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 460,
-      "branch": "perf/460-texarena-verify-the-fullest-chunk-policy",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-460",
-      "started_at": "2026-12-23T22:47Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "a13a777ea127f9298",
-      "reported": true
-    },
-    {
-      "issue": 496,
-      "branch": "fix/496-transfers-only-the-first-covered-target",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-496",
-      "started_at": "2026-12-23T22:47Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/native-rb.md"
-      ],
-      "agent": "aa98b5706ca745093",
-      "reported": true
-    }
-  ],
+  "workers": [],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -869,7 +842,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 120,
+    "lane": 7,
+    "branch": "batch/120",
+    "base": "f5e9075b",
+    "issues": [
+      496,
+      460
+    ],
+    "merges": [
+      "b433fbf5",
+      "0ebac2ba"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1466,3 +1453,4 @@ continue.
 - 2026-12-24T01:25Z vita 7: #496 attempt 1 gate PASS (doc only: both cases occur, no visible effect found), waits for batch 120 (119 is testing); #497 filed
 - 2026-12-24T01:34Z vita 7: #460 attempt 1 gate PASS (texarena stays 0, texmove= added, default 0), waits for batch 120 with #496; batch 119's link check waits behind spyro-vita's container job
 - 2026-12-24T04:16Z vita 7: batch 119 landed by hand as 264dce7f (493 298 400) after batch-run FAIL, all flags noise: tt walk gpu.gsreads 466 -> 582 (582 in batches 115-117), di3scene gs.snap.pages 1723 -> 1798 (1798 in 117), gummi gpu.gsreads 848 -> 988 (repeats: new 1088, old 1308); no default behaviour changed by the three. The build check waited ~3 h behind spyro-vita's container job
+- 2026-12-24T04:17Z vita 7: batch 120 opened with 496 460 and sent to test; next: 490 397
