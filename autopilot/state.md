@@ -48,6 +48,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gs-conv-worker.md"
       ],
       "agent": "a717ef1238fe04cdb"
+    },
+    {
+      "issue": 506,
+      "branch": "feat/506-vita-link-keep-16-kib-of-room-after-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-506",
+      "started_at": "2026-12-24T21:03Z",
+      "last_commit_at": null,
+      "files": [
+        "tools/vita/build.py",
+        "tools/vita/relink.py"
+      ],
+      "agent": "aa24086fbf7a4559d"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1545,3 +1557,4 @@ continue.
 - 2026-12-24T20:40Z vita 7: batch 122 (f1bd688c) landed as 536efbb3 (491 500 483 501 495 499): link check rc=0, 10 routes rc=0, no failed frame copy, least heap room 5545 KiB. FAIL lines judged noise by repeats (runs/batch-122-noise): dj gsreads 140, then 24 24 (old build 24 24; rbgjoin=0 52); tt walk 626, then 470; gummi 698 in its known range
 - 2026-12-24T20:41Z vita 7: develop pushed, #491 #500 #483 #501 #495 #499 closed, batch 123 collecting; dispatched #459 #497 #502 #504
 - 2026-12-24T20:53Z vita 7: #502 attempt 1 reported (make test compares both profiles with the defaults; boot log names the keys off default), reviewed, gating; the headroom issue filed p2 (text ends 10,248 bytes before data). If natvb=1 leaves the profiles, drop its two ALLOWED rows in tests/host/config_profiles_test.py
+- 2026-12-24T21:03Z vita 7: #502 in batch 123, dispatched #506 (relink.py is the kit's, not in this repo: only build.py is the worker's)
