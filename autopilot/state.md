@@ -11,17 +11,45 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 492,
-      "branch": "perf/492-srctex-1-repeated-texture-lookups-cost",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-492",
-      "started_at": "2026-12-24T23:45Z",
+      "issue": 307,
+      "branch": "feat/307-gummi-override-wm-x-s-object-loop-func",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-307",
+      "started_at": "2026-12-25T04:52Z",
+      "last_commit_at": null,
+      "files": [
+        "host/ovr/",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "agent": "a715e3cf92abc0128"
+    },
+    {
+      "issue": 511,
+      "branch": "feat/511-srctex-1-draws-other-pictures-than",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-511",
+      "started_at": "2026-12-25T07:55:57Z",
       "last_commit_at": null,
       "files": [
         "host/null/pipes.c",
-        "host/vita/keys/keys_gs.c",
+        "host/port/texcache.c",
+        "host/include/platform/texcache.h",
         "docs/emulation-map.md"
       ],
-      "agent": "a2cd8dd2c98b0e8c2"
+      "agent": "a6ccce95082f5f17f"
+    },
+    {
+      "issue": 477,
+      "branch": "perf/477-small-texture-loads-the-transfer-s",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-477",
+      "started_at": "2026-12-25T07:56:18Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsmem.c",
+        "host/null/gsimage.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/gs-worker-ops.md"
+      ],
+      "agent": "a50672d0076891f1e"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -666,6 +694,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "DI room 8 fight (di8_darkside_win_vita.txt), dj, ttnew: palsrc=0 palhold=0 against the default",
       "read": "texture lookups' palette part, the gs worker: busy time, palsrc= (differ), pictures/s",
       "status": "queued"
+    },
+    {
+      "issue": 492,
+      "what": "srckeep=1 (a repeated texture lookup keeps its key and cells: dj 14-20 us a moved lookup against 36-45 in Vita3K)",
+      "ab": "ttnew and dj: srctex=0, srckeep=0 and the default",
+      "read": "gs worker: busy ms, w_ppp_ref op time, srctex= line, pictures/s",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -899,7 +934,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 126,
+    "lane": 7,
+    "branch": "batch/126",
+    "base": "ff800002",
+    "issues": [],
+    "merges": [],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -968,10 +1011,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-124",
-        "commit": "f3b72d6c"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-125",
+        "commit": "f88a6927"
       },
-      "last_good": "f3b72d6c"
+      "last_good": "f88a6927"
     }
   },
   "lanes": [
@@ -1534,3 +1577,10 @@ continue.
 - 2026-12-25T01:10Z vita 7: #508 attempt 1 reported (the walk census's last slot prints as 'the rest any'; di3scene, tt, gummi take at most 21 of 48 slots in 300 frames, so old lines stand; 3,500 digests equal), tool patches applied, reviewed, gating. Left: the Vita's walk senders line prints a VIF0 send as VIF1
 - 2026-12-25T02:01Z vita 7: batch 124 (507 498 508) sent to test without #492, whose ARM host comparison has about an hour left; #492 goes to batch 125
 - 2026-12-25T04:51Z vita 7: batch 124 (eb1282ad) landed as f3b72d6c (507 498 508): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy, rbgsrc 0 writes on all ten. FAIL line judged noise: gummi gsreads 1012 (known 632-1308)
+- 2026-12-25T04:52Z vita 7: develop pushed, #507 #498 #508 closed, batch 125 collecting; dispatched #509 #510 #307 beside #492
+- 2026-12-25T04:59Z vita 7: #509 attempt 1 reported (audit exits 0 with --elf; allowed direct GXM calls listed by file, function and count; make test runs the source-only mode), reviewed, doc line added, gating. Left: the audit's extension list omits vglDrawElementsPackedKH1, vglSharedDepthLoadStoreKH1, vglNoDepthBufferKH1
+- 2026-12-25T05:20Z vita 7: #510 attempt 1 reported (the direct present's draw could be overtaken by a CPU write; presuse=1 waits for its fence or takes the GPU's copy; no such write on tt, dj, storm; pictures identical), key patch applied, reviewed (present and swap are under one lock), gating. In the next console log read the presuse line
+- 2026-12-25T05:47Z vita 7: #492 attempt 1 reported (moved lookup on dj 36-45 -> 14-20 us, tt within the spread; still dearer than srctex=0's 10-13; 0 differ in check mode, mutants caught), reviewed, gating. It found that srctex=1 and 0 draw different pictures on tt from frame 4342 on the ARM host, before this change too: filed as #511, next in line
+- 2026-12-25T05:51Z vita 7: batch 125 (509 510 492) sent to test without #307, so that #511 (p1) can start when it lands
+- 2026-12-25T07:55Z vita 7: batch 125 landed (f88a6927: 509 510 492). The run's FAIL was counters: tt walk gsreads and di3scene snap.pages within the known spread; gummi gsreads 1312 (known 632-1308), repeated twice a side: new 1108, 864, old 720, 1118: noise, the spread is now 632-1312
+- 2026-12-25T07:56Z vita 7: dispatched #511 (p1, srctex pictures) and #477 (lane 8; it collides only with #397, which waits for the owner)
