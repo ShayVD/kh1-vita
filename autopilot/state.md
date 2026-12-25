@@ -31,21 +31,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": null,
       "files": [
         "host/vita/vitagl.c",
-        "docs/gs-clut-readback.md"
+        "docs/gs-clut-readback.md",
+        "host/vita/keys/keys_gpu.c"
       ],
-      "agent": "a2b87df4c2fefaf75"
-    },
-    {
-      "issue": 507,
-      "branch": "feat/507-scripts-audit-vitagl-backend-py-stops-at",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-507",
-      "started_at": "2026-12-24T23:45Z",
-      "last_commit_at": null,
-      "files": [
-        "scripts/audit_vitagl_backend.py",
-        "Makefile"
-      ],
-      "agent": "a5b7b542287d63826"
+      "agent": "a2b87df4c2fefaf75",
+      "reported": true
     },
     {
       "issue": 508,
@@ -943,8 +933,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "lane": 7,
     "branch": "batch/124",
     "base": "11b5a75a",
-    "issues": [],
-    "merges": [],
+    "issues": [
+      507
+    ],
+    "merges": [
+      "04a49d42"
+    ],
     "step": "collecting"
   },
   "external": [
@@ -1576,3 +1570,5 @@ continue.
 - 2026-12-24T22:57Z vita 7: batch 123 (502 506 497 504 459) sent to test; the build must show no packer warning (#506)
 - 2026-12-24T23:44Z vita 7: batch 123 (dac2f0e2) landed as 99367849 (502 506 497 504 459): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy. FAIL lines judged noise: gummi gsreads 726 (known 674-1308), di3scene snap.pages 1798 (known 1611-1798)
 - 2026-12-24T23:46Z vita 7: develop pushed, #502 #506 #497 #504 #459 closed, batch 124 collecting; dispatched #492 #498 #507 #508
+- 2026-12-24T23:53Z vita 7: #507 attempt 1 reported (three header constants no longer read as operations; the audit still exits 1 on bigpool's own sceGxmMapMemory, a real finding: filed as #509), reviewed, gating
+- 2026-12-25T00:38Z vita 7: #498 attempt 1 reported (the race is possible by the code path and closed by rbgsrc=1; no such write on tt, dj, storm, di3scene, gummi, so no wait added there; pictures identical), key patch applied, reviewed, gating; the present's like gap filed as #510. In the next console log read the rbgsrc line
