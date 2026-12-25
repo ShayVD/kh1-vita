@@ -899,23 +899,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 124,
-    "lane": 7,
-    "branch": "batch/124",
-    "base": "11b5a75a",
-    "issues": [
-      507,
-      498,
-      508
-    ],
-    "merges": [
-      "04a49d42",
-      "0af21a7a",
-      "c3807390"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -984,10 +968,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-123",
-        "commit": "99367849"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-124",
+        "commit": "f3b72d6c"
       },
-      "last_good": "99367849"
+      "last_good": "f3b72d6c"
     }
   },
   "lanes": [
@@ -1549,3 +1533,4 @@ continue.
 - 2026-12-25T00:38Z vita 7: #498 attempt 1 reported (the race is possible by the code path and closed by rbgsrc=1; no such write on tt, dj, storm, di3scene, gummi, so no wait added there; pictures identical), key patch applied, reviewed, gating; the present's like gap filed as #510. In the next console log read the rbgsrc line
 - 2026-12-25T01:10Z vita 7: #508 attempt 1 reported (the walk census's last slot prints as 'the rest any'; di3scene, tt, gummi take at most 21 of 48 slots in 300 frames, so old lines stand; 3,500 digests equal), tool patches applied, reviewed, gating. Left: the Vita's walk senders line prints a VIF0 send as VIF1
 - 2026-12-25T02:01Z vita 7: batch 124 (507 498 508) sent to test without #492, whose ARM host comparison has about an hour left; #492 goes to batch 125
+- 2026-12-25T04:51Z vita 7: batch 124 (eb1282ad) landed as f3b72d6c (507 498 508): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy, rbgsrc 0 writes on all ten. FAIL line judged noise: gummi gsreads 1012 (known 632-1308)
