@@ -1004,6 +1004,24 @@ const char *kh1_pipes_so_line(void) {
  * copies given up through the consumer, [14] of them freed after it, [15] left unfreed (the hand back full) */
 int kh1_pipes_srctex = 1;
 int kh1_pipes_srctexn = 32; /* (the consumer's slots, 8 to 128) */
+/* #492 (docs/emulation-map.md "Step 4b", "A repeated lookup"; config srckeep=, host KH1_HOST_SRCKEEP; 1 the default): what
+ * st_take found is remembered in two tables.  sk_t, by TEX0: the stamp of the texture's pages and the answer, so a repeat
+ * makes no key and walks no cells.  sk_p, by TEX0 and source key: the cells, so a texture bound again (another stamp, the
+ * same key: slots shared by textures in turn) walks none.  An answer dies with what made it true: another stamp (every
+ * upload, copy, store of other bytes and draw into the pages moves it), another layout (TEX0's TBP, TBW, PSM, TW, TH;
+ * TEXA and the CLUT change no texel of CT32, T8 or T4), a kept copy given up that one of its cells lies in (sk_drop: the
+ * buffer is freed after the consumer has run the ops put before).  A block stored from its source, or left by it, moves no
+ * stamp and no key but its cell is gone (the source may change after): then (sk_epoch) the cells are walked again.  While
+ * no block was, a key names the same cells: it is made of each block's source address, row length, PSM and place, and no
+ * block can have become a stored one's kept identity.  A lookup that could not be put is remembered too, until a block is
+ * put back to wait in its source (srcwait): a stale one only leaves the lookup to the worker, as before.  0: the key and
+ * the cells at every lookup.  With srctex=2 each remembered answer is also found afresh and compared.
+ * kh1_pipes_sk_n: [0] put with the remembered key and cells, [1] with a new key and the cells remembered for it, [2] not
+ * put, as remembered, [3] the cells walked (or one binding), [4] put but too many cells to remember, [5] cells given up
+ * with a kept copy, [6] srctex=2's compares, [7] of them different (must stay 0), [8] remembered as not put, afresh it
+ * would be */
+int kh1_pipes_srckeep = 1;
+u32 kh1_pipes_sk_n[9];
 u32 kh1_pipes_st_n[16];
 int kh1_gsmem_tex_src_cells(u32 lo, u32 hi, u32 *cells, u32 max) __attribute__((weak));
 #define ST_CELLS 1024u           /* (cells an op carries at most) */
@@ -1130,12 +1148,39 @@ static void st_drain(void) {
     }
     __atomic_store_n(&st_rt, t, __ATOMIC_RELEASE);
 }
+/* #492 (srckeep, above) */
+#define SK_N 64u
+#define SK_P 32u
+#define SK_CELLS 256u /* (cells an entry holds at most: 256 x 256 T8) */
+typedef struct {
+    u32 lo, hi, epoch, key[3], id, m, mode; /* (id 0: free) */
+    u32 c[SK_CELLS * 2 + 4];
+} StCells;
+static struct {
+    u32 lo, hi, stamp, id, wait; /* id: its sk_p entry's, when put */
+    u8 ok, why, p;               /* why: 0 it was put, else kh1_pipes_st_n's index of the reason */
+} sk_t[SK_N];
+static StCells *sk_p;
+static u32 sk_id, sk_next;
+static u32 sk_at(u32 lo, u32 hi) { return ((lo ^ hi << 13) * 0x9E3779B1u) >> 26; }
+/* moves when a block a binding held was stored from it or left it (a cell that was there may be gone) */
+static u32 sk_epoch(void) { return kh1_gsmem_src_stored + kh1_gsmem_srchash_skip; }
+static void sk_drop(const void *p, u32 bytes) {
+    u32 i, j, a = (u32)(unsigned long)p;
+    for (i = 0; i < SK_P; i++)
+        for (j = 0; sk_p[i].id && j < sk_p[i].m; j++)
+            if (sk_p[i].c[2 * j] - a < bytes) {
+                sk_p[i].id = 0;
+                kh1_pipes_sk_n[5]++;
+            }
+}
 /* gsimage.c's w_big_drop (weak there): with srctex on, the copy's bindings given up now, the buffer after the consumer */
 int kh1_pipes_st_drop(const void *p, u32 bytes) {
     u32 a[4];
     unsigned long long q = (unsigned long)p;
     if (!st_on || !rec) return 0;
     kh1_gsmem_src_forget(p, bytes, 0);
+    if (sk_p) sk_drop(p, bytes); /* (#492) */
     a[0] = (u32)q;
     a[1] = (u32)(q >> 32);
     a[2] = bytes;
@@ -1151,6 +1196,7 @@ static void st_init(void) {
 #ifndef __vita__
     if ((e = getenv("KH1_HOST_SRCTEX")) != 0) kh1_pipes_srctex = (int)strtoul(e, 0, 0);
     if ((e = getenv("KH1_HOST_SRCTEXN")) != 0) kh1_pipes_srctexn = (int)strtoul(e, 0, 0);
+    if ((e = getenv("KH1_HOST_SRCKEEP")) != 0) kh1_pipes_srckeep = (int)strtoul(e, 0, 0);
 #else
     (void)e;
 #endif
@@ -1176,58 +1222,141 @@ static void st_init(void) {
         } else
             kh1_texcache_range(ktex, 0, 0, b, 0); /* (check mode: binds nothing, any slot) */
     }
+    if (kh1_pipes_srckeep) sk_p = (StCells *)calloc(SK_P, sizeof *sk_p); /* (#492; none: as srckeep=0) */
 }
-/* the lookup by its key (1: put; 0: it goes as before).  chk: the check mode's half, put with the worker's answer */
-static int st_take(u32 lo, u32 hi, s32 wslot) {
-    u32 key[3], a[9], psm = lo >> 20 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, mode;
-    int w, m;
-    if (ra_on || !kh1_gsmem_pppskip || t1_in || cl_opk() != 2) return 0;
-    if (!(w = kh1_gsmem_tex_src(lo, hi, key))) {
-        kh1_pipes_st_n[3]++;
-        return 0;
-    }
-    if (tw > 10 || th > 10 || (n = 1u << tw << th) > ST_TEXELS) {
-        kh1_pipes_st_n[5]++;
-        return 0;
-    }
-    if (psm != KH1_PSMCT32 && psm != KH1_PSMT8 && psm != KH1_PSMT4) {
-        kh1_pipes_st_n[4]++;
-        return 0;
-    }
+/* TEX0's source key and how its texels lie: *w 1 one binding, 2 cells; 0, else kh1_pipes_st_n's index of why it cannot
+ * be put */
+static u32 st_key(u32 lo, u32 hi, u32 *key, int *w) {
+    u32 psm = lo >> 20 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15;
+    if (!(*w = kh1_gsmem_tex_src(lo, hi, key))) return 3;
+    if (tw > 10 || th > 10 || 1u << tw << th > ST_TEXELS) return 5;
+    if (psm != KH1_PSMCT32 && psm != KH1_PSMT8 && psm != KH1_PSMT4) return 4;
+    return 0;
+}
+/* its cells into c, *m of them; 0 or why not */
+static u32 st_walk(u32 lo, u32 hi, const u32 *key, int w, u32 *c, u32 *m) {
+    int n;
     if (w == 1) { /* (one binding is the texture, in its PSM, from its first byte: key[0]) */
-        mode = 0;
-        st_cells[0] = key[0];
-        st_cells[1] = psm == KH1_PSMT4 ? (1u << tw) / 2 : psm == KH1_PSMT8 ? 1u << tw : 4u << tw;
-        m = 1;
-    } else if (!kh1_gsmem_tex_src_cells) {
-        kh1_pipes_st_n[4]++;
+        u32 psm = lo >> 20 & 63, W = 1u << (lo >> 26 & 15);
+        c[0] = key[0];
+        c[1] = psm == KH1_PSMT4 ? W / 2 : psm == KH1_PSMT8 ? W : W * 4;
+        *m = 1;
         return 0;
-    } else {
-        mode = 1;
-        m = kh1_gsmem_tex_src_cells(lo, hi, st_cells, ST_CELLS);
-        if (m == -2) {
-            kh1_pipes_st_n[5]++;
-            return 0;
-        }
-        if (m <= 0) {
-            kh1_pipes_st_n[4]++;
-            return 0;
+    }
+    if (!kh1_gsmem_tex_src_cells) return 4;
+    n = kh1_gsmem_tex_src_cells(lo, hi, c, ST_CELLS);
+    *m = n > 0 ? (u32)n : 0;
+    return n > 0 ? 0 : n == -2 ? 5 : 4;
+}
+/* (srctex=2) a remembered answer (p; 0: not put) against one found afresh: put or not, the key and the cells */
+static void sk_check(u32 lo, u32 hi, const StCells *p) {
+    static u32 c[ST_CELLS * 2 + 4];
+    u32 key[3], m = 0, why;
+    int w;
+    if (!(why = st_key(lo, hi, key, &w))) why = st_walk(lo, hi, key, w, c, &m);
+    kh1_pipes_sk_n[6]++;
+    if (!p) kh1_pipes_sk_n[8] += !why;
+    else kh1_pipes_sk_n[7] += why || p->mode != (w != 1) || m != p->m || memcmp(key, p->key, sizeof key) || memcmp(c, p->c, 8 * m);
+}
+/* the lookup by its key (1: put; 0: it goes as before); stamp: its pages'.  wslot: the check mode's half, put with the
+ * worker's answer */
+static int st_take(u32 lo, u32 hi, u32 stamp, s32 wslot) {
+    u32 keyb[3], *key = keyb, *c = st_cells, a[9], m = 0, why, i = 0, j, h2 = hi & 3, known = 0;
+    StCells *p = 0;
+    int w = 2;
+    if (ra_on || !kh1_gsmem_pppskip || t1_in || cl_opk() != 2) return 0;
+    if (sk_p) { /* #492 (srckeep) */
+        i = sk_at(lo, h2);
+        if (sk_t[i].ok && sk_t[i].lo == lo && sk_t[i].hi == h2 && sk_t[i].stamp == stamp) {
+            if (sk_t[i].why) {
+                if (sk_t[i].wait == kh1_gsmem_src_wait[2]) {
+                    if (st_on == 2) sk_check(lo, hi, 0);
+                    kh1_pipes_sk_n[2]++;
+                    kh1_pipes_st_n[sk_t[i].why]++;
+                    return 0;
+                }
+            } else if (sk_p[sk_t[i].p].id == sk_t[i].id) {
+                p = &sk_p[sk_t[i].p];
+                if (!p->mode || p->epoch == sk_epoch()) {
+                    kh1_pipes_sk_n[0]++;
+                    goto kept;
+                }
+                memcpy(key, p->key, sizeof keyb); /* (the same key; its cells again) */
+                known = 1;
+            }
         }
     }
+    why = known ? 0 : st_key(lo, hi, key, &w);
+    if (!why && sk_p) {
+        if (!p)
+            for (j = 0; j < SK_P; j++)
+                if (sk_p[j].id && sk_p[j].key[0] == key[0] && sk_p[j].key[1] == key[1] && sk_p[j].key[2] == key[2] &&
+                    sk_p[j].lo == lo && sk_p[j].hi == h2 && sk_p[j].mode == (w != 1)) {
+                    p = &sk_p[j];
+                    break;
+                }
+        if (p && (w == 1 || p->epoch == sk_epoch())) { /* (the same key, no block stored since: the same cells) */
+            kh1_pipes_sk_n[1]++;
+            sk_t[i].lo = lo;
+            sk_t[i].hi = h2;
+            sk_t[i].stamp = stamp;
+            sk_t[i].id = p->id;
+            sk_t[i].p = (u8)(p - sk_p);
+            sk_t[i].why = 0;
+            sk_t[i].ok = 1;
+            goto kept;
+        }
+    }
+    if (!why) why = st_walk(lo, hi, key, w, st_cells, &m);
+    if (sk_p) {
+        kh1_pipes_sk_n[3]++;
+        sk_t[i].lo = lo;
+        sk_t[i].hi = h2;
+        sk_t[i].stamp = stamp;
+        sk_t[i].wait = kh1_gsmem_src_wait[2];
+        sk_t[i].why = (u8)why;
+        sk_t[i].ok = why || m <= SK_CELLS;
+        if (!sk_t[i].ok) kh1_pipes_sk_n[4]++;
+        else if (!why) {
+            if (!p) p = &sk_p[sk_next++ % SK_P];
+            p->lo = lo;
+            p->hi = h2;
+            memcpy(p->key, key, sizeof p->key);
+            p->epoch = sk_epoch();
+            p->mode = w != 1;
+            p->m = m;
+            memcpy(p->c, st_cells, 8 * m);
+            if (!++sk_id) sk_id = 1;
+            p->id = sk_t[i].id = sk_id;
+            sk_t[i].p = (u8)(p - sk_p);
+        }
+    }
+    if (why) {
+        kh1_pipes_st_n[why]++;
+        return 0;
+    }
+    goto put;
+kept:
+    if (st_on == 2) sk_check(lo, hi, p);
+    key = p->key;
+    c = p->c;
+    m = p->m;
+    w = p->mode ? 2 : 1;
+put:
     a[0] = lo;
     a[1] = hi;
     a[2] = key[0];
     a[3] = key[1];
     a[4] = key[2];
-    a[5] = mode << 16 | (u32)m;
+    a[5] = (w != 1 ? 1u << 16 : 0) | m;
     a[6] = ++so_seq; /* (never joined) */
     a[7] = wslot >= 0 ? tex->slot[wslot].hash : 0;
     a[8] = wslot >= 0 ? tex->slot[wslot].n : ~0u;
-    st_cells[2 * m] = st_cells[2 * m + 1] = st_cells[2 * m + 2] = st_cells[2 * m + 3] = 0;
+    c[2 * m] = c[2 * m + 1] = c[2 * m + 2] = c[2 * m + 3] = 0;
     nat_flush(); /* a joined native op first (2026-10-31) */
-    kh1_recq_put(r_ktex, a, 9, st_cells, (2 * (u32)m + 3) / 4);
+    kh1_recq_put(r_ktex, a, 9, c, (2 * m + 3) / 4);
     kh1_pipes_st_n[0]++;
-    kh1_pipes_st_n[mode ? 2 : 1]++;
+    kh1_pipes_st_n[w != 1 ? 2 : 1]++;
     return 1;
 }
 /* the consumer's frame ends (so_frame): its cache's frame, and (srctex=1) the next copy for fills; rotate: srcop moves
@@ -1244,9 +1373,10 @@ static void st_frame(int rotate) {
 }
 /* #432: the srctex= line (the Vita's watchdog by window; the host's at the end) */
 const char *kh1_pipes_st_line(void) {
-    static char t[640];
-    static u32 l[16], lf[2];
-    u32 n[16], f[2], i;
+    static char t[1024];
+    static u32 l[16], lf[2], lk[9];
+    u32 n[16], f[2], k[9], i;
+    for (i = 0; i < 9; i++) k[i] = kh1_pipes_sk_n[i] - lk[i], lk[i] = kh1_pipes_sk_n[i];
     for (i = 0; i < 16; i++) n[i] = kh1_pipes_st_n[i] - l[i], l[i] = kh1_pipes_st_n[i];
     f[0] = tex ? tex->full : 0;
     f[1] = ktex ? ktex->full : 0;
@@ -1254,8 +1384,10 @@ const char *kh1_pipes_st_line(void) {
         "%u by cells); not taken: %u no source key, %u no cells, %u too large; the consumer: %u answered by its cache, "
         "%u filled, %u with no slot; texture caches full: worker %u, consumer %u; check: %u compared, %u fills differ, "
         "%u entries differ, %u with no worker texture; kept copies: %u given up through the consumer, %u freed after it, "
-        "%u left", st_on, st_on == 1 ? st_cnt : 0, n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], f[0] - lf[0],
-        f[1] - lf[1], n[9], n[10], n[11], n[12], n[13], n[14], n[15]);
+        "%u left; srckeep=%d: %u put as remembered, %u by a new key's cells, %u not put as remembered, %u found "
+        "afresh, %u not remembered (cells), %u given up with a kept copy; check: %u compared, %u differ, %u could be put", st_on, st_on == 1 ? st_cnt : 0, n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], f[0] - lf[0],
+        f[1] - lf[1], n[9], n[10], n[11], n[12], n[13], n[14], n[15], sk_p != 0, k[0], k[1], k[2], k[3], k[4], k[5],
+        k[6], k[7], k[8]);
     lf[0] = f[0];
     lf[1] = f[1];
     return t;
@@ -1897,7 +2029,7 @@ static void tex_lookup_do(u32 lo, u32 hi) {
     } else {
         u32 c1 = tm_now(tl_w);
         if (tl_w) kh1_pipes_tex_part_us[0] += (c1 - tl_t0) * tl_w;
-        if (st_on == 1 && !target && st_take(lo, hi, -1)) { /* #432 (srctex): answered by its key on the consumer */
+        if (st_on == 1 && !target && st_take(lo, hi, stamp, -1)) { /* #432 (srctex): answered by its key on the consumer */
             lt_tex = 0;
             lt_ok = kh1_pipes_texskip;
             lt_lo = lo;
@@ -1942,7 +2074,7 @@ static void tex_lookup_do(u32 lo, u32 hi) {
         nml_mark(3);
         kh1_recq_put(r_texture, a, 5, atf_buf, decoded ? atf_tex_data(slot) : 0);
         nml_mark(4);
-        if (st_on == 2 && !target) st_take(lo, hi, t ? slot : -1); /* #432 (srctex=2: the check's op) */
+        if (st_on == 2 && !target) st_take(lo, hi, stamp, t ? slot : -1); /* #432 (srctex=2: the check's op) */
         lt_ok = kh1_pipes_texskip;
         lt_lo = lo;
         lt_hi = hi;
