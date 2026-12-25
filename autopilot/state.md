@@ -22,6 +22,45 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md"
       ],
       "agent": "a2cd8dd2c98b0e8c2"
+    },
+    {
+      "issue": 509,
+      "branch": "feat/509-vitagl-audit-allow-bigpool-s-one-memory",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-509",
+      "started_at": "2026-12-25T04:52Z",
+      "last_commit_at": null,
+      "files": [
+        "scripts/audit_vitagl_backend.py",
+        "tests/host/vitagl_audit_test.py",
+        "tests/port_selftest.sh",
+        "Makefile"
+      ],
+      "agent": "a408cef48f7030f47"
+    },
+    {
+      "issue": 510,
+      "branch": "feat/510-present-the-shown-target-is-not-marked",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-510",
+      "started_at": "2026-12-25T04:52Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/vitagl.c",
+        "docs/gs-clut-readback.md"
+      ],
+      "agent": "a1a0dfa621b92fa32"
+    },
+    {
+      "issue": 307,
+      "branch": "feat/307-gummi-override-wm-x-s-object-loop-func",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-307",
+      "started_at": "2026-12-25T04:52Z",
+      "last_commit_at": null,
+      "files": [
+        "host/ovr/",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "agent": "a715e3cf92abc0128"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -899,7 +938,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 125,
+    "lane": 7,
+    "branch": "batch/125",
+    "base": "8aef77d9",
+    "issues": [],
+    "merges": [],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -1534,3 +1581,4 @@ continue.
 - 2026-12-25T01:10Z vita 7: #508 attempt 1 reported (the walk census's last slot prints as 'the rest any'; di3scene, tt, gummi take at most 21 of 48 slots in 300 frames, so old lines stand; 3,500 digests equal), tool patches applied, reviewed, gating. Left: the Vita's walk senders line prints a VIF0 send as VIF1
 - 2026-12-25T02:01Z vita 7: batch 124 (507 498 508) sent to test without #492, whose ARM host comparison has about an hour left; #492 goes to batch 125
 - 2026-12-25T04:51Z vita 7: batch 124 (eb1282ad) landed as f3b72d6c (507 498 508): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy, rbgsrc 0 writes on all ten. FAIL line judged noise: gummi gsreads 1012 (known 632-1308)
+- 2026-12-25T04:52Z vita 7: develop pushed, #507 #498 #508 closed, batch 125 collecting; dispatched #509 #510 #307 beside #492
