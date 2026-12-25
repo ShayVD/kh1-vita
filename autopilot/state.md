@@ -9,7 +9,34 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 492,
+      "branch": "perf/492-srctex-1-repeated-texture-lookups-cost",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-492",
+      "started_at": "2026-12-24T23:45Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a2cd8dd2c98b0e8c2"
+    },
+    {
+      "issue": 307,
+      "branch": "feat/307-gummi-override-wm-x-s-object-loop-func",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-307",
+      "started_at": "2026-12-25T04:52Z",
+      "last_commit_at": null,
+      "files": [
+        "host/ovr/",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "agent": "a715e3cf92abc0128"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -885,7 +912,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 125,
+    "lane": 7,
+    "branch": "batch/125",
+    "base": "8aef77d9",
+    "issues": [
+      509,
+      510
+    ],
+    "merges": [
+      "bfb1ae7e",
+      "3bea02ab"
+    ],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -954,10 +995,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-123",
-        "commit": "99367849"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-124",
+        "commit": "f3b72d6c"
       },
-      "last_good": "99367849"
+      "last_good": "f3b72d6c"
     }
   },
   "lanes": [
@@ -1514,3 +1555,12 @@ continue.
 - 2026-12-24T22:52Z vita 7: #459 attempt 1 reported (w_grec CLUT buffer reads 21,935 -> 1,983, both palette puts 46,795 -> 19,880; check mode 0 of ~197,000 differ, two mutants caught; host digests equal; the lookups' own puts fall 45 %, not most: the rest are real changes), reviewed, gating
 - 2026-12-24T22:57Z vita 7: batch 123 (502 506 497 504 459) sent to test; the build must show no packer warning (#506)
 - 2026-12-24T23:44Z vita 7: batch 123 (dac2f0e2) landed as 99367849 (502 506 497 504 459): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy. FAIL lines judged noise: gummi gsreads 726 (known 674-1308), di3scene snap.pages 1798 (known 1611-1798)
+- 2026-12-24T23:46Z vita 7: develop pushed, #502 #506 #497 #504 #459 closed, batch 124 collecting; dispatched #492 #498 #507 #508
+- 2026-12-24T23:53Z vita 7: #507 attempt 1 reported (three header constants no longer read as operations; the audit still exits 1 on bigpool's own sceGxmMapMemory, a real finding: filed as #509), reviewed, gating
+- 2026-12-25T00:38Z vita 7: #498 attempt 1 reported (the race is possible by the code path and closed by rbgsrc=1; no such write on tt, dj, storm, di3scene, gummi, so no wait added there; pictures identical), key patch applied, reviewed, gating; the present's like gap filed as #510. In the next console log read the rbgsrc line
+- 2026-12-25T01:10Z vita 7: #508 attempt 1 reported (the walk census's last slot prints as 'the rest any'; di3scene, tt, gummi take at most 21 of 48 slots in 300 frames, so old lines stand; 3,500 digests equal), tool patches applied, reviewed, gating. Left: the Vita's walk senders line prints a VIF0 send as VIF1
+- 2026-12-25T02:01Z vita 7: batch 124 (507 498 508) sent to test without #492, whose ARM host comparison has about an hour left; #492 goes to batch 125
+- 2026-12-25T04:51Z vita 7: batch 124 (eb1282ad) landed as f3b72d6c (507 498 508): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy, rbgsrc 0 writes on all ten. FAIL line judged noise: gummi gsreads 1012 (known 632-1308)
+- 2026-12-25T04:52Z vita 7: develop pushed, #507 #498 #508 closed, batch 125 collecting; dispatched #509 #510 #307 beside #492
+- 2026-12-25T04:59Z vita 7: #509 attempt 1 reported (audit exits 0 with --elf; allowed direct GXM calls listed by file, function and count; make test runs the source-only mode), reviewed, doc line added, gating. Left: the audit's extension list omits vglDrawElementsPackedKH1, vglSharedDepthLoadStoreKH1, vglNoDepthBufferKH1
+- 2026-12-25T05:20Z vita 7: #510 attempt 1 reported (the direct present's draw could be overtaken by a CPU write; presuse=1 waits for its fence or takes the GPU's copy; no such write on tt, dj, storm; pictures identical), key patch applied, reviewed (present and swap are under one lock), gating. In the next console log read the presuse line

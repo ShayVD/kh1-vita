@@ -374,6 +374,7 @@ typedef struct {
                   wrote it since) */
     u8 ram;    /* 2026-12-15 (cmdbuf.c shatlas): the shadow copies' atlas, its texels in main RAM (vglAlloc) */
     u32 rh;    /* (the atlas) its regions' height */
+    u32 palu;  /* #498: the last scene that drew a palette from its pixels (rbg_make) */
 } Target;
 extern f32 kh1_render_scale;
 static Target tgt[KH1_CMD_TARGETS], shown;
@@ -459,6 +460,28 @@ static void scene_break(void) { /* the open scene (if one) is about to be flushe
         kh1_vita_dls_broken++, scene_nostore = 0;
     if (st_pass != 8)
         PC(PC_FLUSH);
+}
+static int scene_done(u32 n);
+/* #498 (config rbgsrc=, default 1; 0: not marked, as before; docs/gs-clut-readback.md "rbgsrc"): rbg_make's scene samples
+ * its source target, so the target is marked as used by it (Target.used) like any target a draw samples.  Unmarked, a
+ * CPU write into the target waited for the target's own last scene alone and could land before the GPU drew the palette.
+ * pal_after is called before such a write, with rbgsrc=0 too: [0] the writes with no scene of the target's own since the
+ * palette's, [1] those whose palette was not drawn yet (rbgsrc=1: they wait; 0: the race) */
+int kh1_vita_rbgsrc = 1;
+volatile u32 kh1_vita_rbgsrc_n[2], kh1_vita_rbgsrc_gpu, kh1_vita_rbgsrc_us; /* (gpu: pendgpu's copy scene in place of a wait) */
+extern volatile u32 kh1_vita_game_frame; /* main.c */
+static int pal_after(const Target *t, const char *how) {
+    static u32 said;
+    if (!t->palu || t->palu < t->used)
+        return 0;
+    kh1_vita_rbgsrc_n[0]++;
+    if (scene_done(t->palu))
+        return 0;
+    kh1_vita_rbgsrc_n[1]++;
+    if (said++ < 8)
+        kh1_vita_log("kh1-vgl: rbgsrc=%d: game frame %u: %s writes into a target (rt %u, fbp %03x) whose palette the GPU has "
+                     "not drawn yet\n", kh1_vita_rbgsrc, kh1_vita_game_frame, how, t->rt, t->fbp);
+    return 1;
 }
 static void finish_at(int at) {
     SceUInt64 t = sceKernelGetProcessTimeWide();
@@ -2585,6 +2608,7 @@ static void bl_split(u32 t, u32 b, u64 m, int ct24) {
         bl_check(b, own);
     for (j = 0; j < KH1_CMD_TARGETS; j++)
         if (own >> j & 1 && tgt[j].mem) {
+            pal_after(&tgt[j], "a split upload");
             wait_scene(tgt[j].used, 1);
             if (pend_whole(b))
                 ps_store(j, &tgt[j], b, pend_24[b]);
@@ -3889,6 +3913,7 @@ static void pk_draw(Target *cur) {
 static void pk_pay(void) {
     u32 i, j = pk_owed_t;
     if (pk_owed_n && j < KH1_CMD_TARGETS && tgt[j].mem) {
+        pal_after(&tgt[j], "pendkeep's payment");
         wait_scene(tgt[j].used, 1);
         for (i = 0; i < pk_owed_n; i++)
             pend_write(&tgt[j], pk_owed[i] & 0x3FFF, ~0ull, pk_owed[i] >> 15);
@@ -3941,9 +3966,13 @@ static void pend_flush_sel(u32 sel, int at) {
     if (pend_gpu_allow)
         for (i = 0; i < KH1_CMD_TARGETS; i++) {
             pend_site = site == 1 && i != pend_scene_tgt ? 2 : site;
-            if (sel >> i & 1 && tgt[i].pend && (!scene_done(tgt[i].used) || bg_flush == 2) &&
-                pend_gpu_target(i))
-                sel &= ~(1u << i);
+            if (sel >> i & 1 && tgt[i].pend && (!scene_done(tgt[i].used) || bg_flush == 2)) {
+                int pal = kh1_vita_rbgsrc && tgt[i].palu && tgt[i].palu == tgt[i].used; /* #498 */
+                if (pend_gpu_target(i)) {
+                    sel &= ~(1u << i);
+                    kh1_vita_rbgsrc_gpu += pal;
+                }
+            }
         }
     for (i = 0; i < KH1_CMD_TARGETS; i++)
         if (sel >> i & 1 && tgt[i].pend && tgt[i].used > wait) {
@@ -3966,6 +3995,10 @@ static void pend_flush_sel(u32 sel, int at) {
         }
         if (own) {
             if (!any) {
+                int pal = 0;
+                for (j = 0; j < KH1_CMD_TARGETS; j++) /* #498 */
+                    if (sel >> j & 1 && tgt[j].pend)
+                        pal |= pal_after(&tgt[j], "an upload");
                 if (!scene_done(wait)) {
                     SceUInt64 t0 = sceKernelGetProcessTimeWide();
                     pend_wait_note(why, at);
@@ -3974,6 +4007,8 @@ static void pend_flush_sel(u32 sel, int at) {
                     kh1_vita_pend_wait_us[tgt[why].rt < KH1_RT_COUNT
                                               ? tgt[why].rt
                                               : KH1_RT_OTHER] += (u32)t0;
+                    if (pal && kh1_vita_rbgsrc)
+                        kh1_vita_rbgsrc_us += (u32)t0;
                     {
                         volatile u32 *by = kh1_vita_pend_wait_by[site == 1 && why != pend_scene_tgt ? 2 : site]
                                                                 [tgt[why].rt < 8 ? tgt[why].rt : 7];
@@ -4076,9 +4111,15 @@ static void pend_flush_old(void) {
         for (j = 0; j < KH1_CMD_TARGETS; j++) {
             if (!(own >> j & 1) || (whole && ps_test(j, &tgt[j], b, pend_24[b])))
                 continue;
-            if (!any++ && !scene_done(wait)) {
-                kh1_vita_pend_old_waits++;
-                wait_scene(wait, 1);
+            if (!any++) {
+                u32 q;
+                for (q = 0; q < KH1_CMD_TARGETS; q++) /* #498 */
+                    if (sel >> q & 1)
+                        pal_after(&tgt[q], "an upload held a frame");
+                if (!scene_done(wait)) {
+                    kh1_vita_pend_old_waits++;
+                    wait_scene(wait, 1);
+                }
             }
             if (whole)
                 ps_store(j, &tgt[j], b, pend_24[b]);
@@ -5705,6 +5746,9 @@ static int rbg_make(Target *s, u32 cbp, u32 key) {
         rbg_fence = vglGetSceneFence(); /* (after the draw, which ended the scene before) */
     }
     p->wver++;
+    s->palu = p->used;
+    if (kh1_vita_rbgsrc) /* #498: a CPU write into s waits for the palette's draw */
+        s->used = p->used;
     rbg_tag[x].src = s;
     rbg_tag[x].ver = s->wver;
     rbg_tag[x].w = s->w;
@@ -6611,6 +6655,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     kh1_vita_bg_no++;
                 } else
                     kh1_vita_bg_cpu++;
+                pal_after(d, "a blit"); /* #498 */
                 bk[2] += !scene_done(s->used > d->used ? s->used : d->used);
                 wait_scene(s->used > d->used ? s->used : d->used, 3);
                 b2 = sceKernelGetProcessTimeWide();

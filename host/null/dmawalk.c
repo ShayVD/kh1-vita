@@ -6805,9 +6805,10 @@ static KH1WalkKind *wk_slot(u32 who, int k) {
     u32 i, key = who ^ (u32)k << 30;
     if (wk_snd[wk_last].who && (wk_snd[wk_last].who ^ (u32)wk_snd[wk_last].kind << 30) == key) return &wk_snd[wk_last];
     for (i = 0; i < KH1_WK_SENDERS - 1 && wk_snd[i].who && (wk_snd[i].who ^ (u32)wk_snd[i].kind << 30) != key; i++) ;
-    if (!wk_snd[i].who) {
-        wk_snd[i].who = who ? who : 1;
-        wk_snd[i].kind = (u32)k;
+    if (!wk_snd[i].who) { /* the last slot takes the rest, under no sender's address and no one kind (#508, dmawalk.h) */
+        int rest = i == KH1_WK_SENDERS - 1;
+        wk_snd[i].who = rest ? KH1_DMA_SENDER_REST : who ? who : 1;
+        wk_snd[i].kind = rest ? KH1_WK_ANY : (u32)k;
     }
     wk_last = i;
     return &wk_snd[i];
