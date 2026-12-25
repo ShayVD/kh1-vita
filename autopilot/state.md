@@ -36,7 +36,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gs.c",
         "docs/gs-worker-ops.md"
       ],
-      "agent": "a50672d0076891f1e"
+      "agent": "a50672d0076891f1e",
+      "reported": true
+    },
+    {
+      "issue": 512,
+      "branch": "perf/512-gummi-flight-wm-00f37028-s-matrices-and",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-512",
+      "started_at": "2026-12-25T09:49:43Z",
+      "last_commit_at": null,
+      "files": [
+        "host/ovr/",
+        "docs/gummi-flight-profile.md",
+        "host/vita/keys/keys_vu.c"
+      ],
+      "agent": "ad821149279b02d27"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -695,6 +709,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "gummi flight, frames 7000-9000: neon=0x3fff and the default",
       "read": "split: the rest (the game code), pictures/s",
       "status": "queued"
+    },
+    {
+      "issue": 477,
+      "what": "attab=1 (the transfer address table: 1.5 Mi addresses, looked up by a hash; at the fight end 501 misses to 164)",
+      "ab": "room 8 Darkside fight (goto=1,8,20), attab=0 against 1, one VPK",
+      "read": "GS worker busy ms and w_load_gen share, frames 4500-5300; the heap: line (2 MiB more .bss)",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -928,7 +949,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 127,
+    "lane": 7,
+    "branch": "batch/127",
+    "base": "18bcb1f1",
+    "issues": [
+      397
+    ],
+    "merges": [
+      "fc8f8a76"
+    ],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -1576,3 +1609,5 @@ continue.
 - 2026-12-25T09:24Z vita 8: the owner said yes to #397: both comments corrected on docs/397-update-the-srcsig-comments-in-keys-gs-c (6b311bfd, worktree ../kh1-vita-issue-397; code without comments identical, merges cleanly with #477's branch), to be merged into batch/127 with make test. No owner question about natvb=1 or #397 is open any more
 - 2026-12-25T09:27Z vita 7+8: owner, 2026-12-25: "run anything you need on vita when its free. continue loop." A standing yes in this conversation for test runs and for installing the build under test, waiting for the hw lock. Session runtime/hw-0.8.312/run.sh started (34 runs, KH-Vita-0.8.312-batch126.vpk = d7c20588, VPK SHA-1 ac8baae5), queued behind a Spyro session; touch runtime/hw-0.8.312/STOP ends it after the current run; it puts 0.8.311 back at the end
 - 2026-12-25T09:49Z vita 7: batch 126 landed (18bcb1f1: 307), run PASS. Gummi pictures (runs/batch-126-pics, 8 frames, two runs a side): off, off2 and on2 identical in all 8; the first on run differed in 4 (7500-8101: warp background panels), so a one-off of that run, not the setting
+- 2026-12-25T09:49Z vita 7: dispatched #512 (attempt 1)
+- 2026-12-25T10:45Z vita 8: #477 attempt 1 reported (attab=1: misses at the fight's end 501 -> 164, no time gain proven, 2 MiB .bss), reviewed, gating. Filed #513: snap_want_xfer, the larger cost
