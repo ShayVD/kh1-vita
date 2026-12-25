@@ -43,22 +43,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/vita-gpu-memory-stalls.md"
       ],
       "agent": "a2b42146c223107c7"
-    },
-    {
-      "issue": 515,
-      "branch": "feat/515-gate-a-short-start-with-the-real-sound",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-515",
-      "started_at": "2026-12-25T15:18Z",
-      "last_commit_at": null,
-      "files": [
-        "autopilot/config.json",
-        "docs/autopilot-routes.md",
-        "tests/host/pads/start_snd_vita.txt",
-        "tools/vita/hw.game",
-        "docs/sound-boot-hang.md"
-      ],
-      "agent": "a79ed2375abe41b75",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1003,10 +987,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/129",
     "base": "fcabf8b3",
     "issues": [
-      512
+      512,
+      515
     ],
     "merges": [
-      "c2b53d9f"
+      "c2b53d9f",
+      "1ee53f99"
     ],
     "step": "collecting"
   },
@@ -1673,3 +1659,4 @@ continue.
 - 2026-12-25T15:17Z vita 7: batch 129 open with #512; #505 and #511 to join it when gated
 - 2026-12-25T15:18Z vita 7: dispatched #515 (attempt 1). Running: #511 #505 #515
 - 2026-12-25T15:33Z vita 7: #515 attempt 1 reported: route startsnd (snd=1, 400 frames, 20 s); a hung start still reaches frames= and passed, so HW_FAIL_RE in tools/vita/hw.game now fails a run with no picture by frame 200 (patch reviewed and applied), gating. Kit candidate: a per-route must_log in routes[], a route that never reaches its room exits 0 today
+- 2026-12-25T15:40Z vita 7: #515 gated and in batch 129 (512 515); it waits for #505 and #511
