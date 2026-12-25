@@ -25,21 +25,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a6ccce95082f5f17f"
     },
     {
-      "issue": 477,
-      "branch": "perf/477-small-texture-loads-the-transfer-s",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-477",
-      "started_at": "2026-12-25T07:56:18Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsmem.c",
-        "host/null/gsimage.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md"
-      ],
-      "agent": "a50672d0076891f1e",
-      "reported": true
-    },
-    {
       "issue": 512,
       "branch": "perf/512-gummi-flight-wm-00f37028-s-matrices-and",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-512",
@@ -955,12 +940,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/127",
     "base": "18bcb1f1",
     "issues": [
-      397
+      397,
+      477
     ],
     "merges": [
-      "fc8f8a76"
+      "fc8f8a76",
+      "69d40b1e"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1611,3 +1598,4 @@ continue.
 - 2026-12-25T09:49Z vita 7: batch 126 landed (18bcb1f1: 307), run PASS. Gummi pictures (runs/batch-126-pics, 8 frames, two runs a side): off, off2 and on2 identical in all 8; the first on run differed in 4 (7500-8101: warp background panels), so a one-off of that run, not the setting
 - 2026-12-25T09:49Z vita 7: dispatched #512 (attempt 1)
 - 2026-12-25T10:45Z vita 8: #477 attempt 1 reported (attab=1: misses at the fight's end 501 -> 164, no time gain proven, 2 MiB .bss), reviewed, gating. Filed #513: snap_want_xfer, the larger cost
+- 2026-12-25T11:15Z vita 7+8: batch 127 (397 477 and the natvb=1 removal) sent to test: #505 #305 #458 wait for its files. Vita session 0.8.312: tt-1, gum-1, gum-neon rc 0
