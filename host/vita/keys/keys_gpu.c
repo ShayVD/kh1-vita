@@ -124,6 +124,9 @@
  *       rbgsrc=0              #498 (docs/gs-clut-readback.md "rbgsrc"): the target a palette is drawn from is not marked
  *                             as used by the palette's scene (as before); 1, the default: it is, so an upload into it
  *                             waits until the GPU has drawn the palette (the rbgsrc line)
+ *       presuse=0             #510 (docs/gs-clut-readback.md "presuse"): a CPU write into the display target does not wait
+ *                             for the present that still reads it (as before); 1, the default: it does, or goes by the
+ *                             GPU's copy (the presuse line)
  *       pendfast=0            uploads into targets written by the CPU a word at a time (as before 2026-11-02); 1, the
  *                             default: a whole block inside the target as 8 rows of 8 pixels (gxm.c pend_write)
  *       regmap=0              2026-11-15: an indexed texture's region windows through the shader's clamp or taps (as
@@ -277,6 +280,10 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "rbgsrc") == 0) { /* #498: vitagl.c rbg_make, the palette's source marked as used */
         extern int kh1_vita_rbgsrc;
         kh1_vita_rbgsrc = atoi(v) != 0;
+    }
+    else if (strcmp(line, "presuse") == 0) { /* #510: vitagl.c pres_wait, the present's draw waited for */
+        extern int kh1_vita_presuse;
+        kh1_vita_presuse = atoi(v) != 0;
     }
     else if (strcmp(line, "tgtpsm") == 0) { /* #486: cmdbuf.c, a transfer's targets by its own format's pages */
         extern int kh1_cmd_tgtpsm;
@@ -631,6 +638,19 @@ void kh1_keys_gpu_log_window(int part) {
             vlog("kh1-vita: rbgsrc=%d: %u CPU writes into a target last used by a palette's scene, %u of them before the GPU had "
                  "drawn it (1: waited, %u us; 0: the race), %u uploads by the GPU's copy instead\n", kh1_vita_rbgsrc, a - a0,
                  b - b0, us - u0, c - c0);
+            a0 = a;
+            b0 = b;
+            c0 = c;
+            u0 = us;
+        }
+        { /* #510 (vitagl.c pres_wait) */
+            extern int kh1_vita_presuse;
+            extern volatile u32 kh1_vita_presuse_n[2], kh1_vita_presuse_gpu, kh1_vita_presuse_us;
+            static u32 a0, b0, c0, u0;
+            u32 a = kh1_vita_presuse_n[0], b = kh1_vita_presuse_n[1], c = kh1_vita_presuse_gpu, us = kh1_vita_presuse_us;
+            vlog("kh1-vita: presuse=%d: %u CPU writes into a target last used by the present, %u of them before the GPU had "
+                 "drawn it (1: waited, %u us; 0: the race), %u by the GPU's copy instead\n", kh1_vita_presuse, a - a0, b - b0,
+                 us - u0, c - c0);
             a0 = a;
             b0 = b;
             c0 = c;
