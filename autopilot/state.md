@@ -37,6 +37,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gs-worker-ops.md"
       ],
       "agent": "a50672d0076891f1e"
+    },
+    {
+      "issue": 512,
+      "branch": "perf/512-gummi-flight-wm-00f37028-s-matrices-and",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-512",
+      "started_at": "2026-12-25T09:49:43Z",
+      "last_commit_at": null,
+      "files": [
+        "host/ovr/",
+        "docs/gummi-flight-profile.md",
+        "host/vita/keys/keys_vu.c"
+      ],
+      "agent": "ad821149279b02d27"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1588,3 +1601,4 @@ continue.
 - 2026-12-25T09:24Z vita 8: the owner said yes to #397: both comments corrected on docs/397-update-the-srcsig-comments-in-keys-gs-c (6b311bfd, worktree ../kh1-vita-issue-397; code without comments identical, merges cleanly with #477's branch), to be merged into batch/127 with make test. No owner question about natvb=1 or #397 is open any more
 - 2026-12-25T09:27Z vita 7+8: owner, 2026-12-25: "run anything you need on vita when its free. continue loop." A standing yes in this conversation for test runs and for installing the build under test, waiting for the hw lock. Session runtime/hw-0.8.312/run.sh started (34 runs, KH-Vita-0.8.312-batch126.vpk = d7c20588, VPK SHA-1 ac8baae5), queued behind a Spyro session; touch runtime/hw-0.8.312/STOP ends it after the current run; it puts 0.8.311 back at the end
 - 2026-12-25T09:49Z vita 7: batch 126 landed (18bcb1f1: 307), run PASS. Gummi pictures (runs/batch-126-pics, 8 frames, two runs a side): off, off2 and on2 identical in all 8; the first on run differed in 4 (7500-8101: warp background panels), so a one-off of that run, not the setting
+- 2026-12-25T09:49Z vita 7: dispatched #512 (attempt 1)
