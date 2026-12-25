@@ -914,7 +914,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "0af21a7a",
       "c3807390"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1548,3 +1548,4 @@ continue.
 - 2026-12-24T23:53Z vita 7: #507 attempt 1 reported (three header constants no longer read as operations; the audit still exits 1 on bigpool's own sceGxmMapMemory, a real finding: filed as #509), reviewed, gating
 - 2026-12-25T00:38Z vita 7: #498 attempt 1 reported (the race is possible by the code path and closed by rbgsrc=1; no such write on tt, dj, storm, di3scene, gummi, so no wait added there; pictures identical), key patch applied, reviewed, gating; the present's like gap filed as #510. In the next console log read the rbgsrc line
 - 2026-12-25T01:10Z vita 7: #508 attempt 1 reported (the walk census's last slot prints as 'the rest any'; di3scene, tt, gummi take at most 21 of 48 slots in 300 frames, so old lines stand; 3,500 digests equal), tool patches applied, reviewed, gating. Left: the Vita's walk senders line prints a VIF0 send as VIF1
+- 2026-12-25T02:01Z vita 7: batch 124 (507 498 508) sent to test without #492, whose ARM host comparison has about an hour left; #492 goes to batch 125
