@@ -410,8 +410,7 @@ The writes into a target's pixels, and what each waits for:
   writes *after* the palette.
 - The alpha-only uploads (`pendhi`, #497) are partial blocks in `pend_write`, reached only through the first four rows.
   `pend_gpu_target` refuses partial blocks, so these always take the CPU's way.
-- A scene that draws into or samples the target after the palette sets `used` again, which closes the window. This is
-  why the display's case is rare: it is drawn over soon after its palettes are taken.
+- A scene that draws into or samples the target after the palette sets `used` again, which closes the window.
 
 **The fix.** `rbg_make` sets the source's `used` to the palette's scene. `rbgsrc=0` is the path before. A flush at a scene's
 begin with only whole blocks then takes pendgpu's copy scene in place of a wait, as for any target still in use.
