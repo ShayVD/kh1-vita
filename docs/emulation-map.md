@@ -999,10 +999,12 @@ rest. A frame that draws more of the worker's own textures than its share had th
 keeps them all. A refused texture is a loose one: the GPU's side reads its texels from GS memory as the frame *left* it, so
 a texture whose slot was uploaded again later in that frame shows the later one's bytes.
 
-*Seen on* the ARM host's tt route, whose budget is 4 M texels (the worker's share: 3 M), first at frame 4232, bind 146: TEX0
-`213138c0 00000006` (TBP 38c0, T8, 256 x 256). The worker's cache held 3,115,008 texels, all drawn that frame. GS memory at the
-lookup hashes to `018cc78d`, what `srctex=0` binds; the loose texture had `58731c2a`. From frame 4244 the 128 x 64 texture at
-b980 went the same way. Refusals in frames 3576-3656 showed the right bytes: nothing was uploaded over that texture. `srctex=0` is right.
+*Seen on* the ARM host's tt route, whose budget is 4 M texels (the worker's share: 3 M). The first wrong texture is at frame
+4232: TEX0 `213138c0 00000006` (TBP 38c0, T8, 256 x 256), refused with 3,115,008 texels held, all drawn that frame. GS memory at the
+lookup hashes to `018cc78d`, what `srctex=0` binds; the loose texture had `58731c2a`. The picture stayed equal there. The first
+picture that differs is frame 4244, when TEX0 `9d30b980 00000005` (TBP 3980, T8, 128 x 64) is refused too: `da89a21f` in GS memory
+and with `srctex=0`, `bcc31dc5` loose. In the scene the town's lamps and light strings are missing. Refusals in frames
+3576-3656 showed the right bytes: nothing was uploaded over that texture. `srctex=0` is right.
 
 **`kh1_texcache_lend=1`** (the default; `texcache.c` `take`, host `KH1_HOST_TEXLEND`; 0 refuses as before). When every entry the
 worker's cache holds is drawn this frame, it keeps the texture past its share, up to the whole budget. The next decodes drop
