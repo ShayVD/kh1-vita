@@ -11,6 +11,7 @@ OVR_INLINE WV wv_ld(const f32 *p) { return vld1q_f32(p); }
 OVR_INLINE void wv_st(f32 *p, WV v) { vst1q_f32(p, v); }
 OVR_INLINE WV wv_add(WV a, WV b) { return vaddq_f32(a, b); }
 OVR_INLINE WV wv_w0(WV a) { return vsetq_lane_f32(0.0f, a, 3); }
+OVR_INLINE WV wv_w1(WV a) { return vsetq_lane_f32(1.0f, a, 3); }
 #define WV_LO(b) vget_low_f32(b)
 #define WV_HI(b) vget_high_f32(b)
 OVR_INLINE WV wv_row3(WV m0, WV m1, WV m2, WV b) {
@@ -26,6 +27,7 @@ OVR_INLINE WV wv_ld(const f32 *p) { WV r; __builtin_memcpy(r.v, p, 16); return r
 OVR_INLINE void wv_st(f32 *p, WV v) { __builtin_memcpy(p, v.v, 16); }
 OVR_INLINE WV wv_add(WV a, WV b) { s32 j; for (j = 0; j < 4; j++) a.v[j] += b.v[j]; return a; }
 OVR_INLINE WV wv_w0(WV a) { a.v[3] = 0.0f; return a; }
+OVR_INLINE WV wv_w1(WV a) { a.v[3] = 1.0f; return a; }
 OVR_INLINE WV wv_row3(WV m0, WV m1, WV m2, WV b) {
     WV r; s32 j;
     for (j = 0; j < 4; j++) r.v[j] = m0.v[j] * b.v[0] + m1.v[j] * b.v[1] + m2.v[j] * b.v[2];

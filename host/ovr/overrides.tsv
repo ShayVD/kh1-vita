@@ -31,6 +31,7 @@ wm_00f65480	13	host/ovr/wmpose.c	wm.x's Gummi bone pass: each bone's Euler rotat
 wm_00f5dd78	13	host/ovr/wmpose.c	wm.x's Gummi block matrices: the constant RotX(pi) once, the four products inline
 wm_00f3be50	14	host/ovr/wmobj.c	wm.x's Gummi object loop: each object's matrix and list entry in one piece, unseen ones stopped at row 3
 wm_00f29dc0	14	host/ovr/wmobj.c	wm.x's Gummi object draw: the cull from row 3 alone, the other rows for a drawn object only
+wm_00f37028	15	host/ovr/wmobj.c	wm.x's effect matrix on the course: the rotation built directly, one product (the bit also gives the object loop one curve search)
 # Port code, not weakened by the build: host/port/asm_c.c defines kh1c_func_00162c5c, func_00162c5c its weak alias.
 #   func_00162c5c	1	host/ovr/skel.c	a 4x4 product: the bone's local matrix by its parent's (2.43 %)
 #   func_0024edf0	5	host/ovr/clip.c	the eight-corner cull of objvis / ppp / shadows / rooms (1.2 / 0 / 0.3 %)
