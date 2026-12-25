@@ -25,20 +25,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a6ccce95082f5f17f"
     },
     {
-      "issue": 512,
-      "branch": "perf/512-gummi-flight-wm-00f37028-s-matrices-and",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-512",
-      "started_at": "2026-12-25T09:49:43Z",
-      "last_commit_at": null,
-      "files": [
-        "host/ovr/",
-        "docs/gummi-flight-profile.md",
-        "host/vita/keys/keys_vu.c"
-      ],
-      "agent": "ad821149279b02d27",
-      "reported": true
-    },
-    {
       "issue": 505,
       "branch": "feat/505-natvb-s-index-copy-holds-24-mib-of-the",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-505",
@@ -57,6 +43,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/vita-gpu-memory-stalls.md"
       ],
       "agent": "a2b42146c223107c7"
+    },
+    {
+      "issue": 515,
+      "branch": "feat/515-gate-a-short-start-with-the-real-sound",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-515",
+      "started_at": "2026-12-25T15:18Z",
+      "last_commit_at": null,
+      "files": [
+        "autopilot/config.json",
+        "docs/autopilot-routes.md",
+        "tests/host/pads/start_snd_vita.txt",
+        "tools/vita/hw.game",
+        "docs/sound-boot-hang.md"
+      ],
+      "agent": "a79ed2375abe41b75",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -995,7 +997,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 129,
+    "lane": 7,
+    "branch": "batch/129",
+    "base": "fcabf8b3",
+    "issues": [
+      512
+    ],
+    "merges": [
+      "c2b53d9f"
+    ],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -1656,3 +1670,6 @@ continue.
 - 2026-12-25T13:34Z vita 7: #512 gated (PASS), waits for batch 129: batch 128 is testing. Vita storm runs: all on 28.3, blitmap=0 28.3, tgtpsm=0 28.3, lzfmt=0 28.2, rbgjoin=0 28.1: no gain in pictures
 - 2026-12-25T14:55Z vita 7+8: Vita session 0.8.312 done, 34 of 34, 0.8.311 put back (READBACK IDENTICAL), runtime/hw-0.8.312/RESULTS.md: srcback=1 (#448) -12 % of the GS worker at the Darkside fight's end; no gain in pictures from #307 #400 #427 #446 #459 #481 #486 #489 #491 #492 #497 #499. Filed #516 (item menu, 46-55 pictures/s). The dj-keep0 repeat is dropped: #514's cause is proven and tt answered srckeep. The owner's install (runtime/hw-0.8.313-install/install.sh, reads vpk.txt at each try) waits for the Spyro session's lock
 - 2026-12-25T15:17Z vita 7: batch 128 landed as 8ed187e3 (tested d8a27c13: 514): ten routes, link check, make test in the gate. The gate's FAIL was two counters in the known spread: tt walk gsreads 466 (385-626), gummi gsreads 1002 (632-1312). The owner's install now points at KH-Vita-0.8.314-batch128.vpk
+- 2026-12-25T15:17Z vita 7: batch 129 open with #512; #505 and #511 to join it when gated
+- 2026-12-25T15:18Z vita 7: dispatched #515 (attempt 1). Running: #511 #505 #515
+- 2026-12-25T15:33Z vita 7: #515 attempt 1 reported: route startsnd (snd=1, 400 frames, 20 s); a hung start still reaches frames= and passed, so HW_FAIL_RE in tools/vita/hw.game now fails a run with no picture by frame 200 (patch reviewed and applied), gating. Kit candidate: a per-route must_log in routes[], a route that never reaches its room exits 0 today

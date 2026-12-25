@@ -1,0 +1,5 @@
+# start_snd_vita.txt (#515; docs/autopilot-routes.md "The startsnd route"): nothing pressed. The autopilot's `startsnd`
+# route is the boot alone, with the disc's real sound driver on its own thread (snd=1), up to the title's first logos:
+#   mc=ux0:data/kh1/mc-autopilot snd=1 frames=400
+# A script, not no script, so that the run does not depend on the Mac's keyboard or a controller, and no movie plays.
+0 -
