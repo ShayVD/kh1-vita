@@ -681,7 +681,11 @@ void kh1_gsmem_trxdir(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32
         trx.log = l;
         trx.at = trx.active ? trx_addrs(dpsm, dbp, dbw, dx, dy, w, h) : 0;
         trx.ai = 0;
-        if (kh1_gsmem_xfer_hook) kh1_gsmem_xfer_hook(dir, bb_lo, bb_hi, pos_lo, pos_hi, reg_lo, reg_hi);
+        if (kh1_gsmem_xfer_hook) {
+            u32 t0 = ATP_T0();
+            kh1_gsmem_xfer_hook(dir, bb_lo, bb_hi, pos_lo, pos_hi, reg_lo, reg_hi);
+            ATP_US(2, t0);
+        }
         return;
     }
     /* local->local, in the pixel order TRXPOS.DIR gives (0 from the top left, 1 bottom left, 2 top
@@ -874,16 +878,43 @@ static int cp_blocks(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 dbp, u32 dbw
     return 1;
 }
 
+/* #477 (config ldprof=1, profiling, 0 the default: kh1_gsmem_atprof; docs/gs-worker-ops.md "The transfer's address table"):
+ * the address table's look-ups, [0] the small loads' (w_load_gen, kh1_gsmem_ldp_on) and [1] every other upload's.  n: [0]
+ * found, [1] the entries compared to find them, [2] not found, [3] the entries compared then, [4] the pixels addressed for
+ * a new entry, [5] tables started again with no entry free, [6] with no room for the pixels, [7] the most entries held;
+ * us (two clock reads a part): [0] the look-up, [1] a new entry, [2] kh1_gsmem_xfer_hook */
+int kh1_gsmem_atprof;
+u32 kh1_gsmem_at_n[2][8], kh1_gsmem_at_us[2][3];
+#define ATP_T0() (kh1_gsmem_atprof && &kh1_vu1_clock && kh1_vu1_clock ? kh1_vu1_clock() : 0)
+#define ATP_US(k, t0) \
+    do { if (kh1_gsmem_atprof && &kh1_vu1_clock && kh1_vu1_clock) \
+        kh1_gsmem_at_us[!kh1_gsmem_ldp_on][k] += kh1_vu1_clock() - (t0); } while (0)
+static void atp_look(int hit, u32 steps, u32 t0) {
+    u32 *n = kh1_gsmem_at_n[!kh1_gsmem_ldp_on];
+    ATP_US(0, t0);
+    n[hit ? 0 : 2]++;
+    n[hit ? 1 : 3] += steps;
+    if (at_n > n[7]) n[7] = at_n;
+}
 static const u32 *trx_addrs(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
-    u32 i, x, y, *a, lo = ~0u, hi = 0;
+    u32 i, x, y, *a, lo = ~0u, hi = 0, t0 = ATP_T0();
     trx.key = -1;
     if (!fast_on || !known(psm) || !w || !h || w * h > AT_POOL) return 0;
     for (i = 0; i < at_n; i++)
         if (at_key[i].psm == psm && at_key[i].bp == bp && at_key[i].bw == bw && at_key[i].x == x0 && at_key[i].y == y0 &&
             at_key[i].w == w && at_key[i].h == h) {
             trx.key = i;
+            if (kh1_gsmem_atprof) atp_look(1, i + 1, t0);
             return at_pool + at_key[i].off;
         }
+    if (kh1_gsmem_atprof) {
+        u32 *n = kh1_gsmem_at_n[!kh1_gsmem_ldp_on];
+        atp_look(0, at_n, t0);
+        n[4] += w * h;
+        if (at_n == AT_KEYS) n[5]++;
+        else if (at_used + w * h > AT_POOL) n[6]++;
+        t0 = ATP_T0();
+    }
     if (at_n == AT_KEYS || at_used + w * h > AT_POOL) at_n = at_used = same_used = 0;
     a = at_pool + at_used;
     memset(at_key[at_n].pg, 0, sizeof at_key[at_n].pg);
@@ -911,6 +942,7 @@ static const u32 *trx_addrs(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 
     at_key[at_n].phi = page_of(psm, hi);
     at_used += w * h;
     trx.key = at_n;
+    if (kh1_gsmem_atprof) ATP_US(1, t0);
     return at_pool + at_key[at_n++].off;
 }
 
