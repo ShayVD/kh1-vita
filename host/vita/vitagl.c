@@ -375,7 +375,7 @@ typedef struct {
     u8 ram;    /* 2026-12-15 (cmdbuf.c shatlas): the shadow copies' atlas, its texels in main RAM (vglAlloc) */
     u32 rh;    /* (the atlas) its regions' height */
     u32 palu;  /* #498: the last scene that drew a palette from its pixels (rbg_make) */
-    u32 pres, pres_at; /* #510: vitaGL's fence of the last present that sampled it (0 none, or drawn), and scene_no then */
+    u32 pres, pres_at; /* #510: vitaGL's fence of the last present that sampled it (0: none), and scene_no then */
 } Target;
 extern f32 kh1_render_scale;
 static Target tgt[KH1_CMD_TARGETS], shown;
