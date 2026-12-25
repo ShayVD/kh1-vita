@@ -312,6 +312,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "result": "27/27 rc=0; gsworker=2 worse everywhere (-0.9..-2.9, #330 not met); gumfast=24 +0.94 pics/s and -30 ms game on the flight (default to 24); natmapc5=2 ties (owner: on if better; on for exact ST); clutmm, natgsdirect, rablk, texkept no console cost",
       "owner": "the vita is free for you to test these now / run these too",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.301"
+    },
+    {
+      "target": "vita",
+      "date": "2026-12-25",
+      "vpk": "KH-Vita-0.8.312-batch126.vpk",
+      "sha1": "ac8baae5",
+      "commit": "d7c20588",
+      "fps": {
+        "tt-first-district-event": 28.9,
+        "dj-fight": 28.5,
+        "di5-storm": 28.3,
+        "di8-darkside-end": 29.7,
+        "gummi-flight": 22.5,
+        "tt2-walk": 30.0,
+        "di3-day-end-cutscene": 29.3,
+        "items-menu": 49.1
+      },
+      "result": "34/34 rc=0, dj-keep0 hung at the start (#514); srcback=1 -12 % GS worker at the fight end; the other 12 A/Bs no gain in pictures",
+      "owner": "run anything you need on vita when its free. continue loop.",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.312"
     }
   ],
   "perf_candidates": [
@@ -564,9 +584,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "srcback=1 (effects uploads taken back)",
       "ab": "room 8 Darkside fight, srcback=0 vs 1",
       "read": "GS worker ms a window, w_load_gen and w_big_drop shares",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: bound anew 24,935 to 52 and 22,160 to 2,808; time not measured"
+      "note": "Vita3K: bound anew 24,935 to 52 and 22,160 to 2,808; time not measured",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 473,
@@ -616,21 +637,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "blitmap (texture-animation copies touch no target)",
       "ab": "di5storm, blitmap=0 vs default, one VPK; one blitmap=2 run",
       "read": "GPU ms and pictures/s in the storm windows",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 446,
       "what": "srctex=1 against srctex=0 (texture lookups answered on the consumer)",
       "ab": "ttnew and dj, srctex=0 vs 1, one VPK",
       "read": "GS worker busy ms a window and the w_ppp_ref op time, not only pictures/s",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 489,
       "what": "lzfmt=1 (rectangle reads in unknown formats store no waiting block)",
       "ab": "di3new and di5storm, lzfmt=0 vs 1, one VPK; ttnew if there is time",
       "read": "GS worker busy ms a window",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 482,
@@ -644,14 +668,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "tgtpsm=1 (a transfer names its targets by its own format)",
       "ab": "di5storm, gputime=1 passinfo=1, tgtpsm=0 vs 1, one VPK; one tgtpsm=2 run",
       "read": "3D target scenes and ms, pictures/s; 0 differed with 2",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 400,
       "what": "freeclean beside snapver",
       "ab": "ttnew, freeclean=0 vs 1, one VPK",
       "read": "gpu.gsreads, gs.snap.pages, GS worker ms, pictures/s",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 460,
@@ -665,14 +691,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "smapskip=1 (repeats left out of the send-side block map; acts only with smap on, smap stays 0)",
       "ab": "ttnew and dj, one VPK: smap=0; smap=1 smapskip=0; smap=1 smapskip=1; one run smap=2",
       "read": "the smap= line us and blocks per window, the game thread ms; smap=2: 0 wrong, 0 differ, 1 thread",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 491,
       "what": "rbgjoin=1 (both HUD display palettes in one GPU scene)",
       "ab": "di5_storm_vita.txt goto=1,5,14 and ttnew, gputime=1: rbgjoin=0 against 1; one run rbgpu=2 rbgjoin=1",
       "read": "? scenes, ms, pictures a second; first grep the logs for frame's copy failed: with it on one side only, pages and gsreads cannot be compared; rbgpu=2: compared > 0, 0 differ",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 501,
@@ -686,35 +714,40 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "heapres=6 (6 MiB of the heap kept free by dropping textures undrawn for 120 frames)",
       "ab": "ttnew, tt2new, di3new: heapres=0 against the default; also Destiny Islands room 2",
       "read": "the heap: and heapres= lines (least free, failures, times too few were old, free app memory), decodes, pictures/s, frame's copy failed; the cost of mallinfo and the malloc wrapper",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 497,
       "what": "pendhi=1 (a T8H / T4H upload writes only the alpha bits it owns into a target, nothing into the display)",
       "ab": "ttnew with pendhi=2, one run",
       "read": "the pendhi= line after game frame 2,900: pixels whose colour pendhi=0 would have changed",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 459,
       "what": "palsrc=1 palhold=1 (HUD palettes named by their CLUT load: 91 % fewer CLUT buffer reads, 58 % fewer palette commands in room 8)",
       "ab": "DI room 8 fight (di8_darkside_win_vita.txt), dj, ttnew: palsrc=0 palhold=0 against the default",
       "read": "texture lookups' palette part, the gs worker: busy time, palsrc= (differ), pictures/s",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 492,
       "what": "srckeep=1 (a repeated texture lookup keeps its key and cells: dj 14-20 us a moved lookup against 36-45 in Vita3K)",
       "ab": "ttnew and dj: srctex=0, srckeep=0 and the default",
       "read": "gs worker: busy ms, w_ppp_ref op time, srctex= line, pictures/s",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 307,
       "what": "neon bit 14: the Gummi object loop, its draw and the block products (host samples 11.7-12.6 % of the game thread to 7.1-7.2 %)",
       "ab": "gummi flight, frames 7000-9000: neon=0x3fff and the default",
       "read": "split: the rest (the game code), pictures/s",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 477,
@@ -1633,3 +1666,4 @@ continue.
 - 2026-12-25T12:42Z vita 7: #514 gated, batch 128 (514 alone) sent to test at once so the owner's install after the Vita session can have it
 - 2026-12-25T12:59Z vita 7: #512 attempt 1 reported (neon bit 15 wmcurve: 0 of 90875 curve results and 54714 matrices differ, 9000 digests equal, host share 5.8 -> 4.2 %), reviewed, gating. func_00f630c0 (0.6-0.7 % of the game thread) not filed: #307's larger cut gave no pictures on the Vita. Vita session: 18 of 34
 - 2026-12-25T13:34Z vita 7: #512 gated (PASS), waits for batch 129: batch 128 is testing. Vita storm runs: all on 28.3, blitmap=0 28.3, tgtpsm=0 28.3, lzfmt=0 28.2, rbgjoin=0 28.1: no gain in pictures
+- 2026-12-25T14:55Z vita 7+8: Vita session 0.8.312 done, 34 of 34, 0.8.311 put back (READBACK IDENTICAL), runtime/hw-0.8.312/RESULTS.md: srcback=1 (#448) -12 % of the GS worker at the Darkside fight's end; no gain in pictures from #307 #400 #427 #446 #459 #481 #486 #489 #491 #492 #497 #499. Filed #516 (item menu, 46-55 pictures/s). The dj-keep0 repeat is dropped: #514's cause is proven and tt answered srckeep. The owner's install (runtime/hw-0.8.313-install/install.sh, reads vpk.txt at each try) waits for the Spyro session's lock
