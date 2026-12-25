@@ -381,6 +381,59 @@ off is a multiple of 4), and `pal_rbs[RB_RING + x]` is `mem + off`. A make that 
 buffer`. What to look for is unchanged: the `rbgpu=1:` line's drawn/taken counts near the readback count and `no
 buffer` 0, the CLUT readback waits near 0, and one run with rbgpu=2 with 0 differed.
 
+### Where `rbgpu=2` can be used
+
+On the console only. On Vita3K the CPU does not see what the GPU drew: it reads a GPU-drawn palette back as 0, so the
+check reports differences with any build. The same holds for `blitgpu=2`. A 0 or a nonzero X there says nothing.
+
+## rbgsrc: the palette's source is marked as used (config `rbgsrc=`, default 1, #498)
+
+**The race.** A target's `used` names the last scene that drew or sampled it, and a CPU write into the target waits for
+that scene. `rbg_make`'s scene samples the source target but did not set the source's `used`. The palette is drawn at
+the next scene's begin, so on the GPU it comes after that target's own last scene. An upload into the source after that
+waited for the older scene alone, and could write the texels before the GPU had read them for the palette.
+
+The writes into a target's pixels, and what each waits for:
+
+| write | waits for | palette's draw still pending with `rbgsrc=0`? |
+| --- | --- | --- |
+| `pend_flush_sel`, the CPU's part (scene begin, texture bind, CLUT readback, blit, store, present) | the latest `used` of the flushed targets | yes |
+| `pend_flush_old` (blocks held a whole frame) | the same | yes |
+| `bl_split` (an upload over a block held across a blit) | the target's `used` | yes |
+| `pk_pay` (pendkeep's quads with no scene) | the target's `used` | yes |
+| the CPU's blit | `used` of source and destination | yes |
+| `ps_pay` (pendunder's draw not made) | the target's `used`, which is the open scene's number | no: that scene is after the palette's |
+| `pend_gpu_target`, `pend_keep_target`, `blit_gpu` | nothing: the CPU writes a staging copy, the GPU draws it | no: the GPU works in order |
+| `target_make`, `target_atlas` (memory freed and made again) | `finish_at`: every scene | no |
+
+- `rbg_hoist` leaves out a source that is written *earlier* in the scene, or has uploads pending. It does not look at
+  writes *after* the palette.
+- The alpha-only uploads (`pendhi`, #497) are partial blocks in `pend_write`, reached only through the first four rows.
+  `pend_gpu_target` refuses partial blocks, so these always take the CPU's way.
+- A scene that draws into or samples the target after the palette sets `used` again, which closes the window. This is
+  why the display's case is rare: it is drawn over soon after its palettes are taken.
+
+**The fix.** `rbg_make` sets the source's `used` to the palette's scene. `rbgsrc=0` is the path before. A flush at a scene's
+begin with only whole blocks then takes pendgpu's copy scene in place of a wait, as for any target still in use.
+
+**The counter**, each window, in both settings: `kh1-vita: rbgsrc=N: A CPU writes into a target last used by a palette's
+scene, B of them before the GPU had drawn it (1: waited, T us; 0: the race), G uploads by the GPU's copy instead`. A does
+not depend on GPU speed. T covers `pend_flush_sel`'s waits only. The first 8 of B are logged with their target.
+
+**Measured on Vita3K** (2026-12-25). A is what counts here, since Vita3K's GPU timing is not the console's:
+
+| route | palettes drawn | A | B | G |
+| --- | --- | --- | --- | --- |
+| tt, `rbgsrc=1` / 0 | 4,078 / 3,990 | 0 / 0 | 0 / 0 | 0 / 0 |
+| dj, 1 / 0 | 1,648 / 1,682 | 0 / 0 | 0 / 0 | 0 / 0 |
+| storm (`goto=1,5,14`), 1 / 0 | 4,211 / 4,183 | 0 / 0 | 0 / 0 | 0 / 0 |
+| di3scene, 1 | 4,086 | 0 | 0 | 0 |
+| gummi, 1 | 4,170 | 0 | 0 | 0 |
+
+So no such write happened on these routes, and the switch costs no wait there. To test the path, a diagnostic build (not
+kept) uploaded a block into the source right after every 32nd palette on dj: 33 of 33 writes came before the palette was
+drawn. With `rbgsrc=0` none waited; with 1 all did, 5.5 ms each on Vita3K.
+
 ## Stealth Sneak (Deep Jungle tz12, 0.0.265; config `rbgall=`, `natp19=`, `natp20=`, 2026-12-08)
 
 **What the log shows.** `logs/0.0.265/kh1.log`, the fight (room 5:11, windows 162,124-164,645): 14-19 pictures a
