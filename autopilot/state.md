@@ -21,7 +21,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gs.c",
         "docs/emulation-map.md"
       ],
-      "agent": "a2cd8dd2c98b0e8c2"
+      "agent": "a2cd8dd2c98b0e8c2",
+      "reported": true
     },
     {
       "issue": 307,
@@ -678,6 +679,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "palsrc=1 palhold=1 (HUD palettes named by their CLUT load: 91 % fewer CLUT buffer reads, 58 % fewer palette commands in room 8)",
       "ab": "DI room 8 fight (di8_darkside_win_vita.txt), dj, ttnew: palsrc=0 palhold=0 against the default",
       "read": "texture lookups' palette part, the gs worker: busy time, palsrc= (differ), pictures/s",
+      "status": "queued"
+    },
+    {
+      "issue": 492,
+      "what": "srckeep=1 (a repeated texture lookup keeps its key and cells: dj 14-20 us a moved lookup against 36-45 in Vita3K)",
+      "ab": "ttnew and dj: srctex=0, srckeep=0 and the default",
+      "read": "gs worker: busy ms, w_ppp_ref op time, srctex= line, pictures/s",
       "status": "queued"
     }
   ],
@@ -1564,3 +1572,4 @@ continue.
 - 2026-12-25T04:52Z vita 7: develop pushed, #507 #498 #508 closed, batch 125 collecting; dispatched #509 #510 #307 beside #492
 - 2026-12-25T04:59Z vita 7: #509 attempt 1 reported (audit exits 0 with --elf; allowed direct GXM calls listed by file, function and count; make test runs the source-only mode), reviewed, doc line added, gating. Left: the audit's extension list omits vglDrawElementsPackedKH1, vglSharedDepthLoadStoreKH1, vglNoDepthBufferKH1
 - 2026-12-25T05:20Z vita 7: #510 attempt 1 reported (the direct present's draw could be overtaken by a CPU write; presuse=1 waits for its fence or takes the GPU's copy; no such write on tt, dj, storm; pictures identical), key patch applied, reviewed (present and swap are under one lock), gating. In the next console log read the presuse line
+- 2026-12-25T05:47Z vita 7: #492 attempt 1 reported (moved lookup on dj 36-45 -> 14-20 us, tt within the spread; still dearer than srctex=0's 10-13; 0 differ in check mode, mutants caught), reviewed, gating. It found that srctex=1 and 0 draw different pictures on tt from frame 4342 on the ARM host, before this change too: filed as #511, next in line
