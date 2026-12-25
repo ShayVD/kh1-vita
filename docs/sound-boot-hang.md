@@ -48,8 +48,11 @@ host runner and the null server (`snd=0`) are as they were.
 
 ## Tests
 
-The checks and their results are in the pull request of #514. The forced orders: 0 to 40 ticks put between the steps of
-the hand-over with the user's own `LIBSSL.IRX` and `se000.dat`; without the fix every order with two or more ticks before
-the first look hangs, with it none does.
+- Host, the user's own `LIBSSL.IRX` and `se000.dat`: 90 orders, 0 to 40 ticks put between the steps of the hand-over.
+  Without the fix all 54 with two or more ticks before the first look hang; with it none of the 90 does.
+- Vita3K, `snd=1`, a test build that holds the game thread after the send. Without the fix, 15 ms and 60 ms hang, with
+  the console log's own numbers (7 disc reads, 5 RPCs, 34,427 IOP instructions in the queued sends). With it, 5 to
+  500 ms all load the title (7 of 7).
+- Not measured on a console: the fault is too rare there for a run to say anything.
 
 The Vita3K routes of the autopilot run with `snd=0`, the null server, which cannot show this fault: use `snd=1`.
