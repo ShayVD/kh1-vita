@@ -937,6 +937,13 @@ static void host_clock_report(void) {
         extern u32 kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad;
         printf("kh1-host: natvbixm=%d: %u index lists from the cached copy, %u differing from GPU memory's\n", kh1_natvb_mirror,
                kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad);
+        if (kh1_natvb_ixc_tab) { /* #505 (natdraw.h kh1_natvb_ixc) */
+            extern u32 kh1_cmd_natvb_ixc_gpu, kh1_cmd_natvb_ixc_chk, kh1_cmd_natvb_ixc_bad;
+            printf("kh1-host: natvbixc=%d: %u of %u pages of 512 bytes held, the most %u; %u page pieces found no room, %u index "
+                   "lists read (partly) from GPU memory; check mode: %u lists compared with the full copy, %u differing\n",
+                   kh1_natvb_ixc, kh1_natvb_ixc_n[0], kh1_natvb_ixc_n[3], kh1_natvb_ixc_n[1], kh1_natvb_ixc_n[2],
+                   kh1_cmd_natvb_ixc_gpu, kh1_cmd_natvb_ixc_chk, kh1_cmd_natvb_ixc_bad);
+        }
     }
     printf("kh1-host: natjc=%d: %u map ops, %u from kept lists (%u runs with no join), %u lists made, %u dropped (an entry "
            "they name freed), %u no room; %u KiB in use, %u entries; check mode %u differing; natjcworld=%d: %u resets, "
@@ -3036,6 +3043,9 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATGRIDCHAIN")) /* 0.0.63 */
             kh1_natgrid_chain = kh1_vu1_grid_once = atoi(getenv("KH1_HOST_NATGRIDCHAIN"));
         if (getenv("KH1_HOST_NATVBIXM")) kh1_natvb_mirror = atoi(getenv("KH1_HOST_NATVBIXM")); /* 0.0.54 */
+        if (getenv("KH1_HOST_NATVBIXC")) kh1_natvb_ixc = atoi(getenv("KH1_HOST_NATVBIXC")); /* #505 */
+        if (getenv("KH1_HOST_NATVBIXCKB")) kh1_natvb_ixc_kb = (u32)atoi(getenv("KH1_HOST_NATVBIXCKB")); /* #505 */
+        if (getenv("KH1_HOST_NATVBIXCMUT")) kh1_natvb_ixc_mut = atoi(getenv("KH1_HOST_NATVBIXCMUT")); /* #505 */
         if (getenv("KH1_HOST_NATVBAHEAD")) kh1_natvb_ahead = atoi(getenv("KH1_HOST_NATVBAHEAD")); /* 2026-11-17 (#154) */
         if (getenv("KH1_HOST_NATVBHOT")) kh1_natvb_ahead_hot = atoi(getenv("KH1_HOST_NATVBHOT")); /* 2026-11-17 (#154) */
         if (getenv("KH1_HOST_NATVBDIAG")) kh1_natvb_diag = atoi(getenv("KH1_HOST_NATVBDIAG")); /* 2026-11-17 (#154) */

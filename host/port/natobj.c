@@ -703,6 +703,8 @@ int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatOb
 /* ---- O4 step 2b: the draw (natobj.h) */
 #pragma weak kh1_natmap_reserve
 #pragma weak kh1_natvb_mirror_ready
+#pragma weak kh1_natvb_ix_put
+#pragma weak kh1_natvb_ix_drop
 u32 kh1_natmap_reserve(u32 arena_bytes);
 extern int kh1_walkq_on __attribute__((weak));
 /* 2026-11-18 (issue 155): the programs whose parts natobj=2 draws natively, a bit each (config natobjprog=) */
@@ -880,6 +882,7 @@ static void no_ev_free(u32 i) { /* (room i given back: natjc's kept lists naming
     u32 sz = kh1_natvb_bytes / KH1_NATVB_PAGES, p;
     if (sz)
         for (p = no_ext[i].a0 / sz; p <= (no_ext[i].a1 - 1) / sz && p < KH1_NATVB_PAGES; p++) kh1_natvb_page_epoch[p]++;
+    if (kh1_natvb_ix_drop) kh1_natvb_ix_drop(no_ext[i].a0 & ~31u, ((no_ext[i].a1 + 31) & ~31u) - (no_ext[i].a0 & ~31u)); /* (#505) */
     no_ev_bytes -= no_ext[i].a1 - no_ext[i].a0;
     memmove(no_ext + i, no_ext + i + 1, (no_next - i - 1) * sizeof no_ext[0]);
     no_next--;
@@ -1033,6 +1036,7 @@ static void no_res_reset(void) {
         for (p = no_res_base / sz; p < (no_res_base + no_res_size + sz - 1) / sz && p < KH1_NATVB_PAGES; p++)
             kh1_natvb_page_epoch[p]++;
     }
+    if (kh1_natvb_ix_drop) kh1_natvb_ix_drop(no_res_base, no_res_size & ~31u); /* (#505) */
     no_res_used = 0;
     no_mg_used = 0;
     no_res_full = 0;
@@ -1232,6 +1236,7 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin, int lit)
         kh1_natobj_sk_merged[0] += no_sk_nmg;
         if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready();
         if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + ioff, sk.ix, sk.ni * 2);
+        if (kh1_natvb_ix_put) kh1_natvb_ix_put(ioff, sk.ix, sk.ni * 2); /* (#505) */
         m->voff = voff;
         m->ioff = ioff;
         if (kh1_natobj_evict) {
@@ -1309,6 +1314,7 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin, int lit)
     if (r != KH1_NATOBJ_MESH_OK) { m->why = 7; return 0; }
     if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready(); /* (issue #157: as natmap.c's room) */
     if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + ioff, me.ix, me.ni * 2);
+    if (kh1_natvb_ix_put) kh1_natvb_ix_put(ioff, me.ix, me.ni * 2); /* (#505) */
     m->voff = voff;
     m->ioff = ioff;
     if (kh1_natobj_evict) {

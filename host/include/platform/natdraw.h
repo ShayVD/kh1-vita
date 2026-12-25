@@ -424,6 +424,40 @@ extern u8 *kh1_natvb_ixm;
 /* 2026-11-17 (issue #157): the copy made now if it is on and not made yet; natmap / natobj call it before they write
  * indices into the arena (natdraw.c) */
 void kh1_natvb_mirror_ready(void);
+/* 2026-12-25 (#505, docs/vita-gpu-memory-stalls.md "natvb's index copy, compact"; config natvbixc=, host
+ * KH1_HOST_NATVBIXC): the copy above as pages.  1, the default: only the 512-byte pages of the arena that hold indices
+ * have bytes, from a pool of kh1_natvb_ixc_kb KiB, and no full copy is made (kh1_natvb_ixm stays 0); 0: the full copy;
+ * 2: both, and the joins compare them (cmdbuf.c kh1_cmd_natvb_ixc_chk / _bad).  Only with natvbixm not 0.
+ *
+ * A page's mask has a bit for each 32 bytes whose indices the pool holds; an allocation in the arena starts and ends at
+ * a multiple of 32, so no two share a bit.  A page takes a slot of the pool at its first bit and gives it back with its
+ * last.  A writer puts a list's bytes after it wrote them into the arena, and whoever frees arena memory (the GPU past
+ * it) drops its range before the memory is given out again.  So while a record that names a list is in flight, the
+ * list's bits and its pages' slots do not change, and the GPU thread reads them with no lock.  With the pool full a
+ * list has no bits and is read from the arena, which always holds it: slower, the same indices */
+#define KH1_NATVB_IXP 512u
+typedef struct {
+    volatile u16 mask;
+    u16 slot; /* (0xFFFF: none) */
+} KH1NatVbIxPage;
+extern int kh1_natvb_ixc;
+extern u32 kh1_natvb_ixc_kb;
+extern KH1NatVbIxPage *kh1_natvb_ixc_tab; /* (0: no compact copy) */
+extern u8 *kh1_natvb_ixc_mem;
+/* pages held now, the most so far, page pieces put with no room, pages in the pool (KH1_NATVB_IXP bytes each) */
+extern u32 kh1_natvb_ixc_n[4];
+extern int kh1_natvb_ixc_mut; /* (host, KH1_HOST_NATVBIXCMUT: the check's mutants, natdraw.c) */
+void kh1_natvb_ix_put(u32 off, const void *src, u32 bytes);
+void kh1_natvb_ix_drop(u32 off, u32 bytes);
+#define KH1_NATVB_IXBITS(a, n) ((0xFFFFu >> (15 - (((a) + (n) - 1) / 32 - (a) / 32))) << ((a) / 32))
+/* the first *n bytes (cut at the page's end) of the indices at off: their place in the pool, or 0 (read the arena) */
+static inline const u8 *kh1_natvb_ixc_at(u32 off, u32 *n) {
+    const KH1NatVbIxPage *p = &kh1_natvb_ixc_tab[off / KH1_NATVB_IXP];
+    u32 a = off % KH1_NATVB_IXP, m;
+    if (*n > KH1_NATVB_IXP - a) *n = KH1_NATVB_IXP - a;
+    m = KH1_NATVB_IXBITS(a, *n);
+    return (p->mask & m) == m ? kh1_natvb_ixc_mem + p->slot * KH1_NATVB_IXP + a : 0;
+}
 /* 0.0.55 (cmdbuf.c natjc): the arena in 64 pages, each with a count of the frees of memory in it (natdraw.c) */
 #define KH1_NATVB_PAGES 64
 extern volatile u32 kh1_natvb_page_epoch[KH1_NATVB_PAGES];

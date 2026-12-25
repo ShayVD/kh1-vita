@@ -1475,6 +1475,12 @@ static void vb_index_raise(u32 *o, u32 n, u32 d) {
 int kh1_cmd_natvbbulk = 1;
 #define VB_BULK 512
 u32 kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad; /* 0.0.54: index lists from the cached copy; check mode's differing */
+/* #505 (natdraw.h kh1_natvb_ixc): lists with a page piece read from the arena (the pool had no room for it); check mode
+ * 2: lists compared with the full copy, differing */
+u32 kh1_cmd_natvb_ixc_gpu, kh1_cmd_natvb_ixc_chk, kh1_cmd_natvb_ixc_bad;
+/* (weak: the tests that link this file without natdraw.c have no arena) */
+extern KH1NatVbIxPage *kh1_natvb_ixc_tab __attribute__((weak));
+extern u8 *kh1_natvb_ixc_mem __attribute__((weak));
 
 /* 0.0.98: split the broad "after another command" rejection into its
  * structural causes.  Exactly one counter is incremented whenever
@@ -1652,24 +1658,69 @@ static void vb_kept_boundary(const KH1CmdRec *r, const KH1DrawState *d, const KH
     if (!memcmp(key_of(r, d, p, &k), c->k, sizeof k)) kh1_cmd_natvb_keep[src + 4]++;
 }
 
-static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
+static void vb_widen(u32 *o, const u16 *m, u32 n, u32 b) { /* (from cached memory) */
+    u32 i = 0;
+#if defined(__ARM_NEON)
+    {
+        uint32x4_t bv = vdupq_n_u32(b);
+        for (; i + 8 <= n; i += 8) {
+            uint16x8_t h = vld1q_u16(m + i);
+            vst1q_u32(o + i, vaddw_u16(bv, vget_low_u16(h)));
+            vst1q_u32(o + i + 4, vaddw_u16(bv, vget_high_u16(h)));
+        }
+    }
+#endif
+    for (; i < n; i++) o[i] = b + m[i];
+}
+static void vb_widen_gpu(u32 *o, const u16 *xi, u32 n, u32 b) { /* (from the arena, uncached on the Vita) */
     u16 t[VB_BULK];
-    u32 i, k, j;
+    u32 i, k;
+    if (!kh1_cmd_natvbbulk) {
+        for (i = 0; i < n; i++) o[i] = b + xi[i];
+        return;
+    }
+    for (i = 0; i < n; i += k) {
+        k = n - i < VB_BULK ? n - i : VB_BULK;
+        memcpy(t, xi + i, k * 2);
+        vb_widen(o + i, t, k, b); /* (0.0.40: eight a step with NEON) */
+    }
+}
+static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
+    u32 i;
+    /* #505: from the pages of the compact copy, a page's piece at a time */
+    if (&kh1_natvb_ixc_tab && kh1_natvb_ixc_tab && (const u8 *)xi >= kh1_natvb_mem &&
+        (const u8 *)xi < kh1_natvb_mem + kh1_natvb_bytes) {
+        u32 off = (u32)((const u8 *)xi - kh1_natvb_mem), left = n * 2, at, k, gpu = 0;
+        for (at = 0; left; at += k, left -= k) {
+            const u8 *q;
+            k = left;
+            q = kh1_natvb_ixc_at(off + at, &k);
+            if (q) vb_widen(o + at / 2, (const u16 *)(const void *)q, k / 2, b);
+            else vb_widen_gpu(o + at / 2, xi + at / 2, k / 2, b), gpu = 1;
+        }
+        if (gpu) kh1_cmd_natvb_ixc_gpu++;
+        else kh1_cmd_natvb_ixm++;
+        if (kh1_natvb_ixm) { /* (natvbixc=2: against the full copy) */
+            const u16 *m = (const u16 *)(const void *)(kh1_natvb_ixm + off);
+            kh1_cmd_natvb_ixc_chk++;
+            for (i = 0; i < n; i++)
+                if (o[i] != b + m[i]) {
+                    kh1_cmd_natvb_ixc_bad++;
+                    break;
+                }
+        }
+        if (kh1_natvb_mirror == 2) /* (natvbixm=2: against GPU memory's) */
+            for (i = 0; i < n; i++)
+                if (o[i] != b + xi[i]) {
+                    kh1_cmd_natvb_ixm_bad++;
+                    break;
+                }
+        return;
+    }
     /* 0.0.54 (natdraw.c vb_mirror): the indices from their cached copy when there is one, widened where they are */
     if (kh1_natvb_ixm && (const u8 *)xi >= kh1_natvb_mem && (const u8 *)xi < kh1_natvb_mem + kh1_natvb_bytes) {
         const u16 *m = (const u16 *)(const void *)(kh1_natvb_ixm + ((const u8 *)xi - kh1_natvb_mem));
-        i = 0;
-#if defined(__ARM_NEON)
-        {
-            uint32x4_t bv = vdupq_n_u32(b);
-            for (; i + 8 <= n; i += 8) {
-                uint16x8_t h = vld1q_u16(m + i);
-                vst1q_u32(o + i, vaddw_u16(bv, vget_low_u16(h)));
-                vst1q_u32(o + i + 4, vaddw_u16(bv, vget_high_u16(h)));
-            }
-        }
-#endif
-        for (; i < n; i++) o[i] = b + m[i];
+        vb_widen(o, m, n, b);
         kh1_cmd_natvb_ixm++;
         if (kh1_natvb_mirror == 2) /* (check mode: the copy against GPU memory's indices) */
             for (i = 0; i < n; i++)
@@ -1679,26 +1730,7 @@ static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
                 }
         return;
     }
-    if (!kh1_cmd_natvbbulk) {
-        for (i = 0; i < n; i++) o[i] = b + xi[i];
-        return;
-    }
-    for (i = 0; i < n; i += k) {
-        k = n - i < VB_BULK ? n - i : VB_BULK;
-        memcpy(t, xi + i, k * 2);
-        j = 0;
-#if defined(__ARM_NEON)
-        { /* 0.0.40: eight a step, widened and added (the same values) */
-            uint32x4_t bv = vdupq_n_u32(b);
-            for (; j + 8 <= k; j += 8) {
-                uint16x8_t h = vld1q_u16(t + j);
-                vst1q_u32(o + i + j, vaddw_u16(bv, vget_low_u16(h)));
-                vst1q_u32(o + i + j + 4, vaddw_u16(bv, vget_high_u16(h)));
-            }
-        }
-#endif
-        for (; j < k; j++) o[i + j] = b + t[j];
-    }
+    vb_widen_gpu(o, xi, n, b);
 }
 /* 2026-12-04 (natra-5, docs/native-renderer-a.md "natjc's chunks drawn whole"; config natjcown=, host KH1_HOST_NATJCOWN;
  * 1 the default, 0 off): a natjc chunk's first run joined the draw before it (most often by natvbreb's move-back: the
