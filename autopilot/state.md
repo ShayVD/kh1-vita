@@ -53,9 +53,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "autopilot/config.json",
         "docs/autopilot-routes.md",
-        "tests/host/pads/start_snd_vita.txt"
+        "tests/host/pads/start_snd_vita.txt",
+        "tools/vita/hw.game",
+        "docs/sound-boot-hang.md"
       ],
-      "agent": "a79ed2375abe41b75"
+      "agent": "a79ed2375abe41b75",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1669,3 +1672,4 @@ continue.
 - 2026-12-25T15:17Z vita 7: batch 128 landed as 8ed187e3 (tested d8a27c13: 514): ten routes, link check, make test in the gate. The gate's FAIL was two counters in the known spread: tt walk gsreads 466 (385-626), gummi gsreads 1002 (632-1312). The owner's install now points at KH-Vita-0.8.314-batch128.vpk
 - 2026-12-25T15:17Z vita 7: batch 129 open with #512; #505 and #511 to join it when gated
 - 2026-12-25T15:18Z vita 7: dispatched #515 (attempt 1). Running: #511 #505 #515
+- 2026-12-25T15:33Z vita 7: #515 attempt 1 reported: route startsnd (snd=1, 400 frames, 20 s); a hung start still reaches frames= and passed, so HW_FAIL_RE in tools/vita/hw.game now fails a run with no picture by frame 200 (patch reviewed and applied), gating. Kit candidate: a per-route must_log in routes[], a route that never reaches its room exits 0 today
