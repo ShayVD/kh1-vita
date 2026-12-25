@@ -939,7 +939,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "merges": [
       "6036bfcc"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1583,3 +1583,4 @@ continue.
 - 2026-12-25T07:55Z vita 7: batch 125 landed (f88a6927: 509 510 492). The run's FAIL was counters: tt walk gsreads and di3scene snap.pages within the known spread; gummi gsreads 1312 (known 632-1308), repeated twice a side: new 1108, 864, old 720, 1118: noise, the spread is now 632-1312
 - 2026-12-25T07:56Z vita 7: dispatched #511 (p1, srctex pictures) and #477 (lane 8; it collides only with #397, which waits for the owner)
 - 2026-12-25T07:57Z vita 7: #307 attempt 1 reported (wm.x's object loop, draw and block products, neon bit 14; samples 11.7-12.6 -> 7.1-7.2 %, 9,000 digests equal, 0 differ in check mode, mutant caught), reviewed, its two patches applied, gating. Not run in Vita3K yet: the batch does it. Filed #512 (wm_00f37028, the curve search)
+- 2026-12-25T08:00Z vita 7: batch 126 (307) sent to test alone: #505 #371 #434 #333 #305 #512 wait for its files, #511 and #477 run on
