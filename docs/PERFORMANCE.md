@@ -52,7 +52,7 @@ The installed compiler reports `-march=armv7-a+simd`, `-mtune=cortex-a9`, `-mfpu
 ## Changes in 0.0.3
 
 1. Select the existing **native renderer** by default and in the normal/debug profiles. P0/P4 map geometry and supported P18/P11/P10/P13 work can take the native GPU path instead of the complete CPU VU1 execution. Unsupported work retains the existing fallback; unavailable native shaders cause the existing GS fallback. This activates existing implementations rather than introducing a new geometry translator.
-2. Use `natvb=1` in the supplied profiles, checking every cached vertex word. This avoids making the optional sampled `natvb=2` hash a requirement for the first comparison.
+2. Use `natvb=1` in the supplied profiles, checking every cached vertex word. This avoids making the optional sampled `natvb=2` hash a requirement for the first comparison. (Since 2026-12-25 the normal and debug profiles no longer set `natvb`, so the default, 2, applies: it was about twice as fast in 2 of 3 console measurements. `natvb=1` still checks every word.)
 3. Batch only the watchdog's report into a 32 KiB buffer. Typical 32-line reports require one file write. Other threads keep immediate logging, and a full buffer is flushed without dropping report text. A crash during construction can lose that unfinished watchdog batch; game/error logs from other threads are not delayed. `logbatch=0` restores per-line behavior. The cost of the previous batch's final flush appears in the next log-cost report.
 4. Print the VPK version and backend at startup so subsequent captures identify the tested build.
 
