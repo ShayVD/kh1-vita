@@ -207,8 +207,10 @@
  *                             (gsmem.c sbm); 2: check mode
  *       srcsig=0              2026-11-16 (road step 11): with srchash, a texture's signature that takes a waiting block's
  *                             hash from the memo leaves the block waiting, a note in the frame copy that the GPU thread
- *                             decodes (as 0.5.32-0.8.0); 1, the default: the GS worker stores it there, as srchash=0
- *                             did (gsmem.c kh1_gsmem_tex_sig, docs/gs-ops-wait.md)
+ *                             decodes (as 0.5.32-0.8.0); 1: the GS worker stores it there and then, as srchash=0 did
+ *                             (0.8.210-0.8.261); 2, the default (#291): the block is noted, and the GS worker stores
+ *                             it at the frame copy if it is still waiting (gsmem.c kh1_gsmem_tex_sig, sig_flush,
+ *                             docs/gs-ops-wait.md)
  *       kbpages=0             2026-11-13 (gs-ops): an unchanged upload matched by its generation whose pages were
  *                             stored to since goes through every kept block of its rectangle (as before); 1, the
  *                             default: only the blocks in those pages (gsmem.c kb_apply)
