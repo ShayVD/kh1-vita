@@ -995,19 +995,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 128,
-    "lane": 7,
-    "branch": "batch/128",
-    "base": "ac770abc",
-    "issues": [
-      514
-    ],
-    "merges": [
-      "45974271"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -1076,10 +1064,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-127",
-        "commit": "5ef4ac10"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-128",
+        "commit": "8ed187e3"
       },
-      "last_good": "5ef4ac10"
+      "last_good": "8ed187e3"
     }
   },
   "lanes": [
@@ -1667,3 +1655,4 @@ continue.
 - 2026-12-25T12:59Z vita 7: #512 attempt 1 reported (neon bit 15 wmcurve: 0 of 90875 curve results and 54714 matrices differ, 9000 digests equal, host share 5.8 -> 4.2 %), reviewed, gating. func_00f630c0 (0.6-0.7 % of the game thread) not filed: #307's larger cut gave no pictures on the Vita. Vita session: 18 of 34
 - 2026-12-25T13:34Z vita 7: #512 gated (PASS), waits for batch 129: batch 128 is testing. Vita storm runs: all on 28.3, blitmap=0 28.3, tgtpsm=0 28.3, lzfmt=0 28.2, rbgjoin=0 28.1: no gain in pictures
 - 2026-12-25T14:55Z vita 7+8: Vita session 0.8.312 done, 34 of 34, 0.8.311 put back (READBACK IDENTICAL), runtime/hw-0.8.312/RESULTS.md: srcback=1 (#448) -12 % of the GS worker at the Darkside fight's end; no gain in pictures from #307 #400 #427 #446 #459 #481 #486 #489 #491 #492 #497 #499. Filed #516 (item menu, 46-55 pictures/s). The dj-keep0 repeat is dropped: #514's cause is proven and tt answered srckeep. The owner's install (runtime/hw-0.8.313-install/install.sh, reads vpk.txt at each try) waits for the Spyro session's lock
+- 2026-12-25T15:17Z vita 7: batch 128 landed as 8ed187e3 (tested d8a27c13: 514): ten routes, link check, make test in the gate. The gate's FAIL was two counters in the known spread: tt walk gsreads 466 (385-626), gummi gsreads 1002 (632-1312). The owner's install now points at KH-Vita-0.8.314-batch128.vpk
