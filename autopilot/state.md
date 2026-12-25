@@ -33,9 +33,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "scripts/audit_vitagl_backend.py",
         "tests/host/vitagl_audit_test.py",
         "tests/port_selftest.sh",
-        "Makefile"
+        "Makefile",
+        "docs/VITAGL-MIGRATION.md"
       ],
-      "agent": "a408cef48f7030f47"
+      "agent": "a408cef48f7030f47",
+      "reported": true
     },
     {
       "issue": 510,
@@ -1582,3 +1584,4 @@ continue.
 - 2026-12-25T02:01Z vita 7: batch 124 (507 498 508) sent to test without #492, whose ARM host comparison has about an hour left; #492 goes to batch 125
 - 2026-12-25T04:51Z vita 7: batch 124 (eb1282ad) landed as f3b72d6c (507 498 508): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy, rbgsrc 0 writes on all ten. FAIL line judged noise: gummi gsreads 1012 (known 632-1308)
 - 2026-12-25T04:52Z vita 7: develop pushed, #507 #498 #508 closed, batch 125 collecting; dispatched #509 #510 #307 beside #492
+- 2026-12-25T04:59Z vita 7: #509 attempt 1 reported (audit exits 0 with --elf; allowed direct GXM calls listed by file, function and count; make test runs the source-only mode), reviewed, doc line added, gating. Left: the audit's extension list omits vglDrawElementsPackedKH1, vglSharedDepthLoadStoreKH1, vglNoDepthBufferKH1
