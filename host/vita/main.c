@@ -1083,7 +1083,7 @@ void kh1_vita_thread_note(int uid, const char *name) { /* the kit's watchdog mod
 #include "../ovr/ovr.h"
 static void neon_line(void) {
     static u32 c0[OVR_COUNT], u0[OVR_COUNT], t0[OVR_COUNT];
-    char b[768];
+    char b[1024];
     int i, n = 0;
     if (!kh1_ovr_prof) return;
     for (i = 0; i < OVR_COUNT && n < (int)sizeof b - 64; i++) {
@@ -1117,6 +1117,14 @@ static void neon_line(void) {
         b0w = kh1_ovr_wp_bones;
         p0w = kh1_ovr_wp_parents;
         k0w = kh1_ovr_wp_blocks;
+    }
+    { /* #307: host/ovr/wmobj.c's coverage, wm.x's Gummi objects placed by the loop, unseen, listed; drawn, culled */
+        extern u32 kh1_ovr_wo_n[8];
+        static u32 o0[8];
+        int j;
+        n += snprintf(b + n, sizeof b - n, " wmobj %u placed %u unseen %u listed %u draws %u culled;", kh1_ovr_wo_n[1] - o0[1],
+                      kh1_ovr_wo_n[2] - o0[2], kh1_ovr_wo_n[3] - o0[3], kh1_ovr_wo_n[5] - o0[5], kh1_ovr_wo_n[6] - o0[6]);
+        for (j = 0; j < 8; j++) o0[j] = kh1_ovr_wo_n[j];
     }
     vlog("kh1-vita: neon=0x%x:%s\n", kh1_ovr_mask, b);
 }

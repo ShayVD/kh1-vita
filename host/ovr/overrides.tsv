@@ -29,6 +29,8 @@ func_001655e0	11	host/ovr/motion.c	the motion's pose builder: its key curves (fu
 # wm_<addr>), weakened in the overlay's objects by tools/host/census.py's link step; one bit for both:
 wm_00f65480	13	host/ovr/wmpose.c	wm.x's Gummi bone pass: each bone's Euler rotation and translation built directly, its m2 parent product 3x3
 wm_00f5dd78	13	host/ovr/wmpose.c	wm.x's Gummi block matrices: the constant RotX(pi) once, the four products inline
+wm_00f3be50	14	host/ovr/wmobj.c	wm.x's Gummi object loop: each object's matrix and list entry in one piece, unseen ones stopped at row 3
+wm_00f29dc0	14	host/ovr/wmobj.c	wm.x's Gummi object draw: the cull from row 3 alone, the other rows for a drawn object only
 # Port code, not weakened by the build: host/port/asm_c.c defines kh1c_func_00162c5c, func_00162c5c its weak alias.
 #   func_00162c5c	1	host/ovr/skel.c	a 4x4 product: the bone's local matrix by its parent's (2.43 %)
 #   func_0024edf0	5	host/ovr/clip.c	the eight-corner cull of objvis / ppp / shadows / rooms (1.2 / 0 / 0.3 %)

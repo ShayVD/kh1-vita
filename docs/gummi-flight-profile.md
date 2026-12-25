@@ -899,3 +899,43 @@ out was not exercised; the check mode's compare of micro memory is what covers i
 **Not measured**: the time saved. natone already read only one MPG word in 64 at each feed, so the KiB left out are not
 KiB of copying: what goes is that hash, the reading of the block's codes and their dispatch. It needs a console pair on
 the flight, `gumfeed=1` against `gumfeed=0`.
+
+## #307: the object loop, its draw and the block products (`neon=` bit 14, `wmobj`)
+
+The rest of candidate 4. `host/ovr/wmobj.c` overrides wm.x's `func_00f3be50` (the object loop, with `func_00f3b118`
+inline) and `func_00f29dc0` (an object's draw); `host/ovr/wmpose.c` `wb_form2` makes `func_00f5dd78`'s four products
+as two and a half. On by default; `neon=0x3fff` (host `KH1_HOST_NEON=0x3fff`) turns it off.
+
+**What it still cost.** Counts of a picture, from the host route to frame 8,550 (631 passes of the loop):
+
+| | a picture |
+| --- | --- |
+| objects walked | 936 |
+| placed (a rotation, five products or more each) | 169 |
+| of them unseen, their rotation made for nothing | 92 |
+| entries made (`func_00f3b118`) | 86 |
+| last-frame entries read to find them (`func_00f3b0b0`'s scan, 272 bytes apart) | 4,435 |
+| object draws / culled | 83 / 9 |
+| block matrices (`func_00f5dd78`) | 164 |
+
+**What changed.** The rotation is built from its three cos / sin pairs (as bit 13's). Row 3 of an object's camera
+matrix is made first, and an unseen object stops there. The scan is replaced by one pass over the last frame's list.
+The draw's cull reads row 3 only, so a culled object's other rows are not made. A block's first product depends only on
+the piece's turn and is kept; its translation's product is an addition.
+
+**Host evidence** (ARM build, qemu-arm, `gummi_vita.txt`, one binary; `runtime/autopilot/runs/issue-307-1/`):
+
+| | bit 14 off | on |
+| --- | --- | --- |
+| the loop, the draw and the blocks, samples of frames 7,250-8,500 (two runs) | 1,610 / 1,462 | **877 / 870** |
+| share of the game thread | 11.7 / 12.6 % | 7.1 / 7.2 % |
+| all of libvu0, samples | 2,246 / 2,089 | 1,246 / 1,251 |
+| GS digests unlike the build without the change, frames 1-9,000 | 0 | 0 |
+
+**Check mode** (`KH1_HOST_WMCHECK=1`, route to 9,000): 602 passes of the loop (41,693 entries) run with the game's code
+and this one from the same state, 63,344 draws and 129,750 block calls compared: 0 differ. 205 passes were not run
+twice, because the game started an effect task in them; the digests cover those. The mutant (`KH1_HOST_WMCHECK=2`, to
+frame 7,400) changes one lane's last bit: all 92 passes, 4,683 draws and 21,450 block calls differ.
+
+**Not measured**: the time on the console. qemu overstates NEON code and understates cache misses. It needs a pair on
+the flight, the default against `neon=0x3fff`, reading `split:`'s game code and pictures/s.
