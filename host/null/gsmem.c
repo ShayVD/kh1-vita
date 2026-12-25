@@ -243,6 +243,24 @@ static struct {
 static u8 same_pool[SAME_POOL] __attribute__((aligned(16))); /* session 147: each run at 16 (bytesame.h) */
 static u32 same_used;
 static const u32 *trx_addrs(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h);
+/* #477 (config ldprof=1, profiling, 0 the default: kh1_gsmem_atprof; docs/gs-worker-ops.md "The transfer's address table"):
+ * the address table's look-ups, [0] the small loads' (w_load_gen, kh1_gsmem_ldp_on) and [1] every other upload's.  n: [0]
+ * found, [1] the entries compared to find them, [2] not found, [3] the entries compared then, [4] the pixels addressed for
+ * a new entry, [5] tables started again with no entry free, [6] with no room for the pixels, [7] the most entries held;
+ * us (two clock reads a part): [0] the look-up, [1] a new entry, [2] kh1_gsmem_xfer_hook */
+int kh1_gsmem_atprof;
+u32 kh1_gsmem_at_n[2][8], kh1_gsmem_at_us[2][3];
+#define ATP_T0() (kh1_gsmem_atprof && &kh1_vu1_clock && kh1_vu1_clock ? kh1_vu1_clock() : 0)
+#define ATP_US(k, t0) \
+    do { if (kh1_gsmem_atprof && &kh1_vu1_clock && kh1_vu1_clock) \
+        kh1_gsmem_at_us[!kh1_gsmem_ldp_on][k] += kh1_vu1_clock() - (t0); } while (0)
+static void atp_look(int hit, u32 steps, u32 t0) {
+    u32 *n = kh1_gsmem_at_n[!kh1_gsmem_ldp_on];
+    ATP_US(0, t0);
+    n[hit ? 0 : 2]++;
+    n[hit ? 1 : 3] += steps;
+    if (at_n > n[7]) n[7] = at_n;
+}
 
 void kh1_gs_smap_reset(void) __attribute__((weak)); /* #423 (gsimage.c smap) */
 void kh1_gsmem_reset(void) {
@@ -878,24 +896,6 @@ static int cp_blocks(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 dbp, u32 dbw
     return 1;
 }
 
-/* #477 (config ldprof=1, profiling, 0 the default: kh1_gsmem_atprof; docs/gs-worker-ops.md "The transfer's address table"):
- * the address table's look-ups, [0] the small loads' (w_load_gen, kh1_gsmem_ldp_on) and [1] every other upload's.  n: [0]
- * found, [1] the entries compared to find them, [2] not found, [3] the entries compared then, [4] the pixels addressed for
- * a new entry, [5] tables started again with no entry free, [6] with no room for the pixels, [7] the most entries held;
- * us (two clock reads a part): [0] the look-up, [1] a new entry, [2] kh1_gsmem_xfer_hook */
-int kh1_gsmem_atprof;
-u32 kh1_gsmem_at_n[2][8], kh1_gsmem_at_us[2][3];
-#define ATP_T0() (kh1_gsmem_atprof && &kh1_vu1_clock && kh1_vu1_clock ? kh1_vu1_clock() : 0)
-#define ATP_US(k, t0) \
-    do { if (kh1_gsmem_atprof && &kh1_vu1_clock && kh1_vu1_clock) \
-        kh1_gsmem_at_us[!kh1_gsmem_ldp_on][k] += kh1_vu1_clock() - (t0); } while (0)
-static void atp_look(int hit, u32 steps, u32 t0) {
-    u32 *n = kh1_gsmem_at_n[!kh1_gsmem_ldp_on];
-    ATP_US(0, t0);
-    n[hit ? 0 : 2]++;
-    n[hit ? 1 : 3] += steps;
-    if (at_n > n[7]) n[7] = at_n;
-}
 static const u32 *trx_addrs(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
     u32 i, x, y, *a, lo = ~0u, hi = 0, t0 = ATP_T0();
     trx.key = -1;
