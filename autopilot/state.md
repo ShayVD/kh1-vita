@@ -22,6 +22,34 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c"
       ],
       "agent": "a715e3cf92abc0128"
+    },
+    {
+      "issue": 511,
+      "branch": "feat/511-srctex-1-draws-other-pictures-than",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-511",
+      "started_at": "2026-12-25T07:55:57Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/port/texcache.c",
+        "host/include/platform/texcache.h",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a6ccce95082f5f17f"
+    },
+    {
+      "issue": 477,
+      "branch": "perf/477-small-texture-loads-the-transfer-s",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-477",
+      "started_at": "2026-12-25T07:56:18Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsmem.c",
+        "host/null/gsimage.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/gs-worker-ops.md"
+      ],
+      "agent": "a50672d0076891f1e"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1555,3 +1583,4 @@ continue.
 - 2026-12-25T05:47Z vita 7: #492 attempt 1 reported (moved lookup on dj 36-45 -> 14-20 us, tt within the spread; still dearer than srctex=0's 10-13; 0 differ in check mode, mutants caught), reviewed, gating. It found that srctex=1 and 0 draw different pictures on tt from frame 4342 on the ARM host, before this change too: filed as #511, next in line
 - 2026-12-25T05:51Z vita 7: batch 125 (509 510 492) sent to test without #307, so that #511 (p1) can start when it lands
 - 2026-12-25T07:55Z vita 7: batch 125 landed (f88a6927: 509 510 492). The run's FAIL was counters: tt walk gsreads and di3scene snap.pages within the known spread; gummi gsreads 1312 (known 632-1308), repeated twice a side: new 1108, 864, old 720, 1118: noise, the spread is now 632-1312
+- 2026-12-25T07:56Z vita 7: dispatched #511 (p1, srctex pictures) and #477 (lane 8; it collides only with #397, which waits for the owner)
