@@ -2264,7 +2264,7 @@ void kh1_gsmem_sbwhy_report(void) {
  * address, size and sample holds the same bytes.  2: check mode, every hash taken from the memo compared with the
  * block decoded from its source (kh1_gsmem_srchash_bad).  0: as before */
 int kh1_gsmem_srchash = 1;
-/* 2026-11-16 (docs/road-to-30.md step 11, docs/gs-ops-wait.md; config srcsig=, host KH1_HOST_SRCSIG; 1 the default): a
+/* 2026-11-16 (docs/road-to-30.md step 11, docs/gs-ops-wait.md; config srcsig=, host KH1_HOST_SRCSIG; 2 the default): a
  * texture's signature that takes a waiting block's hash from the memo (above) stores the block all the same, on the GS
  * worker, as srchash=0 did.  Left waiting, the block became a note in the frame copy (snapsrc) and its reader decoded
  * it there: the GPU thread, the thread the First District waits for (0.6.0 on the Vita: ~2,400 notes a window decoded
