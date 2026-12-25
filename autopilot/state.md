@@ -21,7 +21,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "host/null/main.c"
       ],
-      "agent": "a715e3cf92abc0128"
+      "agent": "a715e3cf92abc0128",
+      "reported": true
     },
     {
       "issue": 511,
@@ -700,6 +701,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "srckeep=1 (a repeated texture lookup keeps its key and cells: dj 14-20 us a moved lookup against 36-45 in Vita3K)",
       "ab": "ttnew and dj: srctex=0, srckeep=0 and the default",
       "read": "gs worker: busy ms, w_ppp_ref op time, srctex= line, pictures/s",
+      "status": "queued"
+    },
+    {
+      "issue": 307,
+      "what": "neon bit 14: the Gummi object loop, its draw and the block products (host samples 11.7-12.6 % of the game thread to 7.1-7.2 %)",
+      "ab": "gummi flight, frames 7000-9000: neon=0x3fff and the default",
+      "read": "split: the rest (the game code), pictures/s",
       "status": "queued"
     }
   ],
@@ -1584,3 +1592,4 @@ continue.
 - 2026-12-25T05:51Z vita 7: batch 125 (509 510 492) sent to test without #307, so that #511 (p1) can start when it lands
 - 2026-12-25T07:55Z vita 7: batch 125 landed (f88a6927: 509 510 492). The run's FAIL was counters: tt walk gsreads and di3scene snap.pages within the known spread; gummi gsreads 1312 (known 632-1308), repeated twice a side: new 1108, 864, old 720, 1118: noise, the spread is now 632-1312
 - 2026-12-25T07:56Z vita 7: dispatched #511 (p1, srctex pictures) and #477 (lane 8; it collides only with #397, which waits for the owner)
+- 2026-12-25T07:57Z vita 7: #307 attempt 1 reported (wm.x's object loop, draw and block products, neon bit 14; samples 11.7-12.6 -> 7.1-7.2 %, 9,000 digests equal, 0 differ in check mode, mutant caught), reviewed, its two patches applied, gating. Not run in Vita3K yet: the batch does it. Filed #512 (wm_00f37028, the curve search)
