@@ -22,24 +22,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md"
       ],
       "agent": "a2cd8dd2c98b0e8c2"
-    },
-    {
-      "issue": 508,
-      "branch": "feat/508-walk-census-its-last-slot-also-hides",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-508",
-      "started_at": "2026-12-24T23:45Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/null/dmawalk.h",
-        "host/null/main.c",
-        "host/vita/main.c",
-        "docs/gs-worker-ops.md",
-        "tools/vita/walkkind.py",
-        "tools/vita/gsprov.py"
-      ],
-      "agent": "ae77903bf8365cbd2",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -924,11 +906,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "11b5a75a",
     "issues": [
       507,
-      498
+      498,
+      508
     ],
     "merges": [
       "04a49d42",
-      "0af21a7a"
+      "0af21a7a",
+      "c3807390"
     ],
     "step": "collecting"
   },
