@@ -375,6 +375,7 @@ typedef struct {
     u8 ram;    /* 2026-12-15 (cmdbuf.c shatlas): the shadow copies' atlas, its texels in main RAM (vglAlloc) */
     u32 rh;    /* (the atlas) its regions' height */
     u32 palu;  /* #498: the last scene that drew a palette from its pixels (rbg_make) */
+    u32 pres, pres_at; /* #510: vitaGL's fence of the last present that sampled it (0 none, or drawn), and scene_no then */
 } Target;
 extern f32 kh1_render_scale;
 static Target tgt[KH1_CMD_TARGETS], shown;
@@ -482,6 +483,54 @@ static int pal_after(const Target *t, const char *how) {
         kh1_vita_log("kh1-vgl: rbgsrc=%d: game frame %u: %s writes into a target (rt %u, fbp %03x) whose palette the GPU has "
                      "not drawn yet\n", kh1_vita_rbgsrc, kh1_vita_game_frame, how, t->rt, t->fbp);
     return 1;
+}
+/* #510 (config presuse=, default 1; 0: not waited for, as before; docs/gs-clut-readback.md "presuse"): the present
+ * (kh1_vita_gxm_present) samples the display target in the screen's own scene, submitted after the target's last scene
+ * and without a scene number, so a CPU write into the target in the next frame waited for the target's own scene alone
+ * and could land before the GPU had drawn the present.  pres_wait is called before such a write, with 0 too: [0] the
+ * writes with no scene of the target's own since the present, [1] those whose present was not drawn yet (1: they wait
+ * for its fence; 0: the race).  No scene number is taken: a reader of the target, or a frame's start, waits no longer
+ * than before */
+int kh1_vita_presuse = 1;
+volatile u32 kh1_vita_presuse_n[2], kh1_vita_presuse_gpu, kh1_vita_presuse_us; /* (gpu: pendgpu's copy scene, no wait) */
+static Target *pres_new; /* presented, its scene's fence not known yet (display.c's swap ends the scene) */
+static void pres_fence(void) { /* the first thing a frame does, before any scene of its own */
+    if (!pres_new)
+        return;
+    pres_new->pres = vglGetSceneFence();
+    pres_new->pres_at = scene_no;
+    pres_new = 0;
+}
+static int pres_last(const Target *t) { /* the present is the target's last use */
+    return t->pres && (int)(t->used - t->pres_at) <= 0;
+}
+static int pres_pending(const Target *t) { return pres_last(t) && !vglSceneFenceDone(t->pres); }
+static void pres_wait(const Target *t, const char *how) {
+    static u32 said;
+    SceUInt64 t0;
+    u32 us;
+    if (!pres_last(t))
+        return;
+    kh1_vita_presuse_n[0]++;
+    if (!pres_pending(t))
+        return;
+    kh1_vita_presuse_n[1]++;
+    if (said++ < 8)
+        kh1_vita_log("kh1-vgl: presuse=%d: game frame %u: %s writes into a target (rt %u, fbp %03x) whose present the GPU has "
+                     "not drawn yet\n", kh1_vita_presuse, kh1_vita_game_frame, how, t->rt, t->fbp);
+    if (!kh1_vita_presuse)
+        return;
+    t0 = sceKernelGetProcessTimeWide();
+    vglWaitSceneFence(t->pres);
+    us = (u32)(sceKernelGetProcessTimeWide() - t0);
+    kh1_vita_presuse_us += us;
+    kh1_vita_scene_waits++;
+    kh1_vita_us_finish += us;
+    kh1_vita_finishes++;
+    kh1_vita_us_finish_at[1] += us;
+    kh1_vita_finishes_at[1]++;
+    if (kh1_wp_on)
+        kh1_wp_wait(-1, KH1_WP_GPUHW + 1, 0, (u32)t0, (u32)t0 + us, us);
 }
 static void finish_at(int at) {
     SceUInt64 t = sceKernelGetProcessTimeWide();
@@ -2610,6 +2659,7 @@ static void bl_split(u32 t, u32 b, u64 m, int ct24) {
         if (own >> j & 1 && tgt[j].mem) {
             pal_after(&tgt[j], "a split upload");
             wait_scene(tgt[j].used, 1);
+            pres_wait(&tgt[j], "a split upload"); /* #510 */
             if (pend_whole(b))
                 ps_store(j, &tgt[j], b, pend_24[b]);
             else
@@ -3203,6 +3253,8 @@ static int ps_test(u32 ti, Target *t, u32 b, int ct24) {
                 w = kh1_gsmem_snap_block(b);
         }
         wait_scene(t->used, 1);
+        if (mk)
+            pres_wait(t, "pendunder's marker"); /* #510 */
         for (y = 0; y < 8; y++)
             for (c = 0; c < 8; c++) {
                 u32 *q = (u32 *)t->mem + (by + y) * t->stride + bx + c, v = pend_px(s ? s[y * sw + c] : w[blk_word[y * 8 + c]], ct24);
@@ -3849,6 +3901,7 @@ static int pend_keep_target(u32 j) {
                 }
                 if (pkq_n[ci] == PK_Q) { /* (never with a 2048-wide target's rows merged; the CPU then) */
                     wait_scene(t->used, 1);
+                    pres_wait(t, "pendkeep's overflow"); /* #510 */
                     pend_write(t, b, ~0ull, pend_24[b]);
                     kh1_vita_pk_not++;
                     memo = 0;
@@ -3915,6 +3968,7 @@ static void pk_pay(void) {
     if (pk_owed_n && j < KH1_CMD_TARGETS && tgt[j].mem) {
         pal_after(&tgt[j], "pendkeep's payment");
         wait_scene(tgt[j].used, 1);
+        pres_wait(&tgt[j], "pendkeep's payment"); /* #510 */
         for (i = 0; i < pk_owed_n; i++)
             pend_write(&tgt[j], pk_owed[i] & 0x3FFF, ~0ull, pk_owed[i] >> 15);
         kh1_vita_pk_paid += pk_owed_n;
@@ -3966,11 +4020,14 @@ static void pend_flush_sel(u32 sel, int at) {
     if (pend_gpu_allow)
         for (i = 0; i < KH1_CMD_TARGETS; i++) {
             pend_site = site == 1 && i != pend_scene_tgt ? 2 : site;
-            if (sel >> i & 1 && tgt[i].pend && (!scene_done(tgt[i].used) || bg_flush == 2)) {
+            int pres = 0; /* #510: only the present still reads it */
+            if (sel >> i & 1 && tgt[i].pend && (!scene_done(tgt[i].used) || bg_flush == 2 ||
+                                                (pres = kh1_vita_presuse && pres_pending(&tgt[i])))) {
                 int pal = kh1_vita_rbgsrc && tgt[i].palu && tgt[i].palu == tgt[i].used; /* #498 */
                 if (pend_gpu_target(i)) {
                     sel &= ~(1u << i);
                     kh1_vita_rbgsrc_gpu += pal;
+                    kh1_vita_presuse_gpu += pres;
                 }
             }
         }
@@ -4022,6 +4079,9 @@ static void pend_flush_sel(u32 sel, int at) {
                     }
                 } else
                     kh1_vita_pend_nowait++;
+                for (j = 0; j < KH1_CMD_TARGETS; j++) /* #510 */
+                    if (sel >> j & 1 && tgt[j].pend)
+                        pres_wait(&tgt[j], "an upload");
                 t1 = sceKernelGetProcessTimeWide(); /* 2026-11-04: the writes
                                                        timed once a flush, not
                                                        each block's */
@@ -4120,6 +4180,9 @@ static void pend_flush_old(void) {
                     kh1_vita_pend_old_waits++;
                     wait_scene(wait, 1);
                 }
+                for (q = 0; q < KH1_CMD_TARGETS; q++) /* #510 */
+                    if (sel >> q & 1)
+                        pres_wait(&tgt[q], "an upload held a frame");
             }
             if (whole)
                 ps_store(j, &tgt[j], b, pend_24[b]);
@@ -6045,6 +6108,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     if (!ready)
         return;
     kh1_vgl_lock();
+    pres_fence(); /* #510 */
     { /* #195: the readers switched between GS memory's frame copy and the live model (pipes.c gave the copies up or
        * took them up again).  upstamp's held blocks were not followed while the live model was read (ps_store and
        * ps_test need the copy's block ids), so the targets may no longer hold what they name: none held now */
@@ -6640,9 +6704,12 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     pend_flush(0);
                 pend_gpu_allow = bg_flush = 0;
                 b1 = sceKernelGetProcessTimeWide();
-                if (kh1_vita_blitgpu && !cur && (kh1_vita_blitgpu >= 2 || !scene_done(s->used > d->used ? s->used : d->used))) {
+                int pres = 0; /* #510: only the present still reads the destination */
+                if (kh1_vita_blitgpu && !cur && (kh1_vita_blitgpu >= 2 || !scene_done(s->used > d->used ? s->used : d->used) ||
+                                                 (pres = kh1_vita_presuse && pres_pending(d)))) {
                     if (blit_gpu(s, d, k->x.sx, k->x.sy, c->dx, c->dy, c->w, c->h)) {
                         kh1_vita_bg_n++;
+                        kh1_vita_presuse_gpu += pres;
                         ps_reset((u32)(d - tgt));
                         bk[0]++;
                         bk[1] += (u32)c->w * c->h;
@@ -6658,6 +6725,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 pal_after(d, "a blit"); /* #498 */
                 bk[2] += !scene_done(s->used > d->used ? s->used : d->used);
                 wait_scene(s->used > d->used ? s->used : d->used, 3);
+                pres_wait(d, "a blit"); /* #510 */
                 b2 = sceKernelGetProcessTimeWide();
                 d->wver++;
                 ps_reset((u32)(d - tgt)); /* (pendsame: the blit's rows are not followed) */
@@ -7553,6 +7621,7 @@ int kh1_vita_gxm_present(f32 x, f32 y, f32 w, f32 h) {
     if (!ready || !d || !d->mem)
         return 0;
     kh1_vgl_ui_quad(d->texture, x, y, w, h, 0, 0, 1, 1, 0xffffffffu, 1);
+    pres_new = d; /* #510 */
     fresh = 0;
     return 1;
 }
