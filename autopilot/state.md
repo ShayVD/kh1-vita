@@ -38,22 +38,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "ad821149279b02d27"
     },
     {
-      "issue": 514,
-      "branch": "fix/514-vita-a-start-can-hang-on-a-black-screen",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-514",
-      "started_at": "2026-12-25T11:54Z",
+      "issue": 505,
+      "branch": "feat/505-natvb-s-index-copy-holds-24-mib-of-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-505",
+      "started_at": "2026-12-25T12:37Z",
       "last_commit_at": null,
       "files": [
-        "host/port/iop.c",
-        "host/null/plat_null.c",
-        "host/port/snd.c",
-        "docs/sound-boot-hang.md",
-        "host/vita/keys/keys_audio.c",
-        "tests/host/sndcount_test.c",
-        "tests/port_selftest.sh"
+        "host/port/natdraw.c",
+        "host/port/natmap.c",
+        "host/port/natobj.c",
+        "host/port/b3870mesh.c",
+        "host/port/cmdbuf.c",
+        "host/include/platform/natdraw.h",
+        "host/include/platform/natmap.h",
+        "host/null/main.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/vita-gpu-memory-stalls.md"
       ],
-      "agent": "ac9e95ac0fa36440d",
-      "reported": true
+      "agent": "a2b42146c223107c7"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -957,9 +959,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "lane": 7,
     "branch": "batch/128",
     "base": "ac770abc",
-    "issues": [],
-    "merges": [],
-    "step": "collecting"
+    "issues": [
+      514
+    ],
+    "merges": [
+      "45974271"
+    ],
+    "step": "testing"
   },
   "external": [
     164
@@ -1614,3 +1620,6 @@ continue.
 - 2026-12-25T11:54Z vita 7: Vita session 0.8.312, 9 of 34 runs in: dj-keep0 (srckeep=0) hung at the start on a black screen after se000.dat, so it measures nothing; run it again after the session. Filed #514 (p1), dispatched. #307 on the Vita, two runs a side: 22.5 22.5 on, 22.6 22.6 off: no gain in pictures
 - 2026-12-25T12:35Z vita 7+8: batch 127 landed as 5ef4ac10 (tested 59734cf0: 397 477, natvb=1 out of the profiles): ten routes, link check, make test. The gate's FAIL was two counters in the known spread: gummi gsreads 974 (632-1312), di3scene snap.pages 1798 (1611-1798). Vita: srctex=1 28.9 against 28.9 on tt, dj 29.1 28.0 against 28.1
 - 2026-12-25T12:37Z vita 7: #514 attempt 1 reported: cause proven (the boot waits for a non-zero transfer count that two driver ticks can take to 0 before its first look), fix sndcount=1; both patches reviewed and applied, gating. Filed #515 (snd=1 start in the gate)
+- 2026-12-25T12:37Z vita 7+8: dispatched #505 (attempt 1). Running: #511 #512 #505; #514 in its gate
+- 2026-12-25T12:40Z vita: owner: "install latest develop on vita when the tests finish" (the 0.8.312 session). Install the newest landed develop VPK as KH-Vita-0.8.313 after the session's put-back and the dj-keep0 repeat; this replaces 0.8.311 as the owner's build. #514's fix goes in if its batch has landed by then
+- 2026-12-25T12:42Z vita 7: #514 gated, batch 128 (514 alone) sent to test at once so the owner's install after the Vita session can have it
