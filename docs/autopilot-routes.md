@@ -54,6 +54,7 @@ folders under `runtime/autopilot/runs/auto-174-1/`.
 | route | pad | config | timeout | what it reaches |
 | --- | --- | --- | --- | --- |
 | `di` | `di_start.txt` | `frames=17000` | 1200 s | the Dive to the Heart: first station (world 0 room 1) at ~11,400 |
+| `startsnd` (#515) | `start_snd_vita.txt` | `mc=... snd=1 frames=400` | 180 s | the boot and the title's first two logos, with the disc's sound driver (see "The startsnd route" below) |
 | `tt` | `tt_vita.txt` | `goto=3,0,0 mc=... skipscenes=1 cdasync=0 snd=0 frames=7000` (the two switches since #193) | 900 s | First District (world 3 room 0) at ~2,850 (2,838 with the switches) |
 | `tt2` | `tt2_vita.txt` | `goto=3,1,0 mc=... skipscenes=1 cdasync=0 snd=0 frames=5000` (the two switches since #193) | 900 s | Second District (world 3 room 1) at ~2,850 (2,838 with the switches) |
 | `dj` (#192) | `dj_fight_vita.txt` | `goto=5,2,6 mc=... skipscenes=1 cdasync=0 snd=0 frames=4500` | 900 s | Deep Jungle's Bamboo Thicket (world 5 room 2) at ~2,840, a fight (see "The dj route" below) |
@@ -79,7 +80,7 @@ and Vita3K draws the Second District as folded triangles in every build, so only
 
 ## What `di` needs from the Mac: a working sound output (#417)
 
-`di` is the one route that runs with the sound on (no `snd=0`), so it is the one that needs the host's CoreAudio to
+`di` runs with the sound on (no `snd=0`; since #515 `startsnd` does too), so it needs the host's CoreAudio to
 start an output queue. When it cannot, Vita3K logs, at its start,
 
     |E| [init]: SDL audio error: CoreAudio error (AudioQueueStart): -66681
@@ -104,7 +105,56 @@ VPK (359e8dc4), screen locked:
 
 So `di` needs an unlocked login session (or any state in which `afplay -v 0 ...` exits 0). Before blaming a build
 for a `di` crash, check `vita3k.txt` for the `AudioQueueStart` line and run the `afplay` check. Unlocking the Mac
-restores the route as it is; `snd=0` makes it pass while locked, but leaves out the sound path that only `di` covers.
+restores the route as it is; `snd=0` makes it pass while locked, but leaves out the sound path that only `di` and
+`startsnd` cover.
+
+## The startsnd route: a short start with the real sound driver (#515)
+
+#514's hang at the start needs the disc's sound driver (LIBSSL.IRX) on its own thread. `startsnd` is the boot alone with
+`snd=1`: nothing pressed, 400 frames, 18-20 s in Vita3K. `dktitle.x` (the title's code) is loaded at frame ~21, the first
+picture is shown at ~24, the second logo comes at ~346.
+
+**Exit 0 alone does not say that the game started.** `frames=` counts vblanks, and they go on while the game waits for
+ever on a black screen, so a hung start still prints `frames: stop`. No benchmark scene can catch it either:
+`perf_report.py` reads 0 draws as "better". `config.json` has no key for a line that must be in the log. What can judge it
+is `HW_FAIL_RE` in `tools/vita/hw.game`, a line that fails a run (exit 7). The watchdog's own line does, when it says
+that no picture has been shown by frame 200:
+
+    HW_FAIL_RE='watchdog [0-9]+ ms: frame ([2-9][0-9][0-9]|[0-9]{4,}), .*[)], 0 shown;'
+
+**Without that line in `hw.game`, neither this route nor `di` catches such a hang.** With it, every Vita3K route does.
+The watchdog writes every ~2 s (frames ~112, ~237, ~358), so 400 frames give it two lines after frame 200.
+
+Runs in `runs/issue-515-1/` (`v3k.txt`), judged by the kit's own `batch_run`. "Forced" is #514's test build with
+`sndcount=0` and the game thread held for `sndlate=` ms after the send:
+
+| build | `hw.game` | runs | result |
+| --- | --- | --- | --- |
+| 8ed187e3 (batch 128) | as it was | 1 | pass |
+| 8ed187e3 | with `HW_FAIL_RE` | 3 | pass, all three |
+| forced, 60 ms | as it was | 1 | **pass, on a black screen** |
+| forced, 60 and 15 ms | with `HW_FAIL_RE` | 2 | fail, exit 7, after 16 s |
+| forced, 60 ms, the `di` route | with `HW_FAIL_RE` | 1 | fail, exit 7, after 16 s |
+| the forced build, no hold; and 60 ms with `sndcount=1` | with `HW_FAIL_RE` | 1 each | pass |
+
+The pattern was also run over the logs on this Mac: of 166 console logs it matches only #514's hang, and of 1,784
+Vita3K and host logs only #514's two forced hangs.
+
+**What it covers:** the driver's load, the first bank's hand-over (`se000.dat`), the title's two music files, the
+default threads and `cdasync`, and the first pictures. `di` starts in the same way and goes on for 17,000 frames;
+`startsnd` is the short run to repeat when a start is in doubt.
+
+**What it does not cover:**
+
+- A rare hang. #514's came once in 134 console starts, and the gate starts once a batch. The route finds a start that
+  hangs often, not one that hangs now and then.
+- The title menu (up at ~1,266), a save's load, sound effects, voices, and whether the sound is right.
+- What is in the pictures: a black picture counts as shown.
+- A stop after the first picture: the vblanks still reach `frames=`.
+- The console's thread timing: Vita3K refuses core 3 to the sound.
+
+It has no benchmark scene, so it needs no baseline: the first batch with it does not look for one. It needs an unlocked
+Mac, as `di` does (above).
 
 ## Benchmark scenes
 
