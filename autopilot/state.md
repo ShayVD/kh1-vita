@@ -31,9 +31,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": null,
       "files": [
         "host/vita/vitagl.c",
-        "docs/gs-clut-readback.md"
+        "docs/gs-clut-readback.md",
+        "host/vita/keys/keys_gpu.c"
       ],
-      "agent": "a1a0dfa621b92fa32"
+      "agent": "a1a0dfa621b92fa32",
+      "reported": true
     },
     {
       "issue": 307,
@@ -1573,3 +1575,4 @@ continue.
 - 2026-12-25T04:51Z vita 7: batch 124 (eb1282ad) landed as f3b72d6c (507 498 508): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy, rbgsrc 0 writes on all ten. FAIL line judged noise: gummi gsreads 1012 (known 632-1308)
 - 2026-12-25T04:52Z vita 7: develop pushed, #507 #498 #508 closed, batch 125 collecting; dispatched #509 #510 #307 beside #492
 - 2026-12-25T04:59Z vita 7: #509 attempt 1 reported (audit exits 0 with --elf; allowed direct GXM calls listed by file, function and count; make test runs the source-only mode), reviewed, doc line added, gating. Left: the audit's extension list omits vglDrawElementsPackedKH1, vglSharedDepthLoadStoreKH1, vglNoDepthBufferKH1
+- 2026-12-25T05:20Z vita 7: #510 attempt 1 reported (the direct present's draw could be overtaken by a CPU write; presuse=1 waits for its fence or takes the GPU's copy; no such write on tt, dj, storm; pictures identical), key patch applied, reviewed (present and swap are under one lock), gating. In the next console log read the presuse line
