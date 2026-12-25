@@ -1660,3 +1660,4 @@ continue.
 - 2026-12-25T15:18Z vita 7: dispatched #515 (attempt 1). Running: #511 #505 #515
 - 2026-12-25T15:33Z vita 7: #515 attempt 1 reported: route startsnd (snd=1, 400 frames, 20 s); a hung start still reaches frames= and passed, so HW_FAIL_RE in tools/vita/hw.game now fails a run with no picture by frame 200 (patch reviewed and applied), gating. Kit candidate: a per-route must_log in routes[], a route that never reaches its room exits 0 today
 - 2026-12-25T15:40Z vita 7: #515 gated and in batch 129 (512 515); it waits for #505 and #511
+- 2026-12-25T23:50Z vita 7: the Mac's battery ran out 2026-12-25 16:43 (asleep to 00:33, then lid closed 00:34). Install of 0.8.314 NOT done (install2.sh gave up on its elapsed limit; the Vita does not answer; --put-eboot stops a running game, so ask the owner before the retry: runtime/hw-0.8.313-install/install2.sh, then check.sh). #511 waits for job10 (frame 4948), #505 runs, batch 129 (512 515) waits for both
