@@ -26,6 +26,7 @@ enum {
     OVR_MOTION,    /* func_001655e0: the motion's pose builder, its key curves inline (#225, host/ovr/motion.c) */
     OVR_MOFUSE,    /* (within OVR_MOTION) its joints' matrices and products in one piece (#235, host/ovr/motion.c) */
     OVR_WMPOSE,    /* wm_00f65480 / wm_00f5dd78: wm.x's Gummi bone pass and block matrices in one piece (#281, host/ovr/wmpose.c) */
+    OVR_WMOBJ,     /* wm_00f3be50 / wm_00f29dc0 (and wm_00f5dd78's products): wm.x's Gummi object loop (#307, host/ovr/wmobj.c) */
     OVR_COUNT
 };
 
