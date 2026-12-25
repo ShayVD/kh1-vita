@@ -441,6 +441,8 @@
  *       ldprof=1              #448: profiling, 0 the default: w_load_gen's and w_big_drop's time by part, and why a
  *                             small load is no repeat (the `ldprof=` line; every load timed); #477: the transfer's address
  *                             table's look-ups found and not (the `ldprof=1: address table` lines)
+ *       attab=0               #477: the transfer's address table holds 1 Mi pixels and is scanned, as before; 1, the default:
+ *                             1.5 Mi, looked up by a hash first; 2: check mode, each entry found compared (the `attab=` line)
  *       freeclean=0           #327: a kept copy given up (ldsrc) marks page 0 dirty so a take comes to free it (as
  *                             before; the take moves page 0's version, so textures over page 0 are read again from the
  *                             frame copy); 1, the default: the take comes by the buffers waiting (snap_same), page 0
@@ -706,6 +708,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "srcwait") == 0) kh1_gsmem_srcwait = atoi(v); /* #448 (gsmem.c) */
     else if (strcmp(line, "lzfmt") == 0) kh1_gsmem_lzfmt = atoi(v); /* #489 (gsmem.c) */
     else if (strcmp(line, "ldprof") == 0) { extern int kh1_gs_ldprof, kh1_gsmem_atprof; kh1_gs_ldprof = kh1_gsmem_atprof = atoi(v); } /* #448 (gsimage.c), #477 (gsmem.c) */
+    else if (strcmp(line, "attab") == 0) { extern int kh1_gsmem_attab; kh1_gsmem_attab = atoi(v); } /* #477 (gsmem.c) */
     else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
     else if (strcmp(line, "ldgen") == 0) { extern int kh1_gs_ldgen; kh1_gs_ldgen = atoi(v); } /* stage 7 (gsimage.c) */
@@ -769,6 +772,15 @@ void kh1_keys_gs_log_window(int part) {
                 const u32 *q = kh1_gsmem_lzfmt_n;
                 vlog("kh1-vita: lzfmt=%d: %u rectangles in a format not known while blocks waited (their lists %u long); check: %u blocks "
                      "compared, %u differ\n", kh1_gsmem_lzfmt, q[0] - q0[0], q[1] - q0[1], q[2] - q0[2], q[3] - q0[3]);
+                memcpy(q0, q, sizeof q0);
+            }
+            { /* #477 (gsmem.c attab) */
+                extern int kh1_gsmem_attab;
+                extern u32 kh1_gsmem_attab_n[3];
+                static u32 q0[3];
+                const u32 *q = kh1_gsmem_attab_n;
+                vlog("kh1-vita: attab=%d: %u entries found by their hash; check: %u compared, %u differ\n", kh1_gsmem_attab,
+                     q[0] - q0[0], q[1] - q0[1], q[2] - q0[2]);
                 memcpy(q0, q, sizeof q0);
             }
             s0[4] = kh1_gsmem_src_binds;

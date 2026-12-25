@@ -224,8 +224,9 @@ static u32 only_pg[16];
  * every frame: kh1_gsmem_addr's swizzle per pixel was a fifth of the frame), each pixel's in the
  * transfer's order; the store starts again when full */
 #define AT_POOL (1u << 20)
+#define AT_POOL1 (3u << 19) /* #477 (attab=1): the pool's words then; a rectangle larger than AT_POOL has no table either way */
 #define AT_KEYS 256 /* session 141: 64 ran out on the late menu page, every upload then a miss */
-static u32 at_pool[AT_POOL], at_used, at_n;
+static u32 at_pool[AT_POOL1], at_used, at_n;
 /* session 137: with each, the bytes the last whole upload there brought (dlen 0: none) at doff in
  * same_pool, seq when it ended and the pages the rectangle spans (kh1_gsmem_image_same) */
 static struct {
@@ -254,6 +255,35 @@ u32 kh1_gsmem_at_n[2][8], kh1_gsmem_at_us[2][3];
 #define ATP_US(k, t0) \
     do { if (kh1_gsmem_atprof && &kh1_vu1_clock && kh1_vu1_clock) \
         kh1_gsmem_at_us[!kh1_gsmem_ldp_on][k] += kh1_vu1_clock() - (t0); } while (0)
+/* #477 (docs/gs-worker-ops.md "The transfer's address table"; config attab=, host KH1_HOST_ATTAB): 1, the default: the pool
+ * holds 1.5 Mi addresses (the Darkside fight's end needs more than 1 Mi: it filled the table four times in 800 frames, and
+ * 445 of the 501 rectangles addressed there were ones it had just given up), and a rectangle's entry is looked for by a
+ * hash of its key before the scan.  0: 1 Mi and the scan, as before.  2: check mode, as 1, each entry found compared with
+ * the scan's and its addresses (one in 61 and the last) with kh1_gsmem_addr's.  attab_n: [0] found by the hash, [1]
+ * (attab=2) compared, [2] of them wrong */
+int kh1_gsmem_attab = 1;
+u32 kh1_gsmem_attab_n[3];
+#define AT_IS(i, psm_, bp_, bw_, x_, y_, w_, h_) \
+    (at_key[i].psm == (psm_) && at_key[i].bp == (bp_) && at_key[i].bw == (bw_) && at_key[i].x == (x_) && at_key[i].y == (y_) && \
+     at_key[i].w == (w_) && at_key[i].h == (h_))
+static u16 at_hint[1024]; /* 1 + the entry last found or made under a key's hash; stale ones fail AT_IS */
+static u32 at_hash(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h) {
+    u32 a = (bp | psm << 14 | bw << 20) * 2654435761u;
+    a = (a ^ a >> 15 ^ (x | y << 11)) * 2246822519u;
+    a = (a ^ a >> 13 ^ (w | h << 12)) * 3266489917u;
+    return a >> 22;
+}
+static void at_check(u32 k) {
+    u32 i, n = at_key[k].w * at_key[k].h, w = at_key[k].w, bad = 0;
+    const u32 *a = at_pool + at_key[k].off;
+    for (i = 0; i < at_n; i++)
+        if (AT_IS(i, trx.psm, trx.bp, trx.bw, trx.x0, trx.y0, trx.w, trx.h)) break;
+    if (i != k) bad = 1;
+    for (i = 0; i < n && !bad; i += 61) bad = a[i] != kh1_gsmem_addr(trx.psm, trx.bp, trx.bw, trx.x0 + i % w, trx.y0 + i / w);
+    if (a[n - 1] != kh1_gsmem_addr(trx.psm, trx.bp, trx.bw, trx.x0 + w - 1, trx.y0 + (n - 1) / w)) bad = 1;
+    kh1_gsmem_attab_n[1]++;
+    kh1_gsmem_attab_n[2] += bad;
+}
 static void atp_look(int hit, u32 steps, u32 t0) {
     u32 *n = kh1_gsmem_at_n[!kh1_gsmem_ldp_on];
     ATP_US(0, t0);
@@ -897,14 +927,26 @@ static int cp_blocks(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 dbp, u32 dbw
 }
 
 static const u32 *trx_addrs(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
-    u32 i, x, y, *a, lo = ~0u, hi = 0, t0 = ATP_T0();
+    u32 i, x, y, *a, lo = ~0u, hi = 0, t0 = ATP_T0(), hk = 0, room = kh1_gsmem_attab ? AT_POOL1 : AT_POOL;
     trx.key = -1;
     if (!fast_on || !known(psm) || !w || !h || w * h > AT_POOL) return 0;
-    for (i = 0; i < at_n; i++)
-        if (at_key[i].psm == psm && at_key[i].bp == bp && at_key[i].bw == bw && at_key[i].x == x0 && at_key[i].y == y0 &&
-            at_key[i].w == w && at_key[i].h == h) {
+    if (kh1_gsmem_attab) { /* #477 */
+        hk = at_hash(psm, bp, bw, x0, y0, w, h);
+        i = at_hint[hk];
+        if (i && --i < at_n && AT_IS(i, psm, bp, bw, x0, y0, w, h)) {
             trx.key = i;
+            kh1_gsmem_attab_n[0]++;
+            if (kh1_gsmem_atprof) atp_look(1, 1, t0);
+            if (kh1_gsmem_attab == 2) at_check(i);
+            return at_pool + at_key[i].off;
+        }
+    }
+    for (i = 0; i < at_n; i++)
+        if (AT_IS(i, psm, bp, bw, x0, y0, w, h)) {
+            trx.key = i;
+            at_hint[hk] = (u16)(i + 1); /* (attab=0: never read) */
             if (kh1_gsmem_atprof) atp_look(1, i + 1, t0);
+            if (kh1_gsmem_attab == 2) at_check(i);
             return at_pool + at_key[i].off;
         }
     if (kh1_gsmem_atprof) {
@@ -912,10 +954,10 @@ static const u32 *trx_addrs(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 
         atp_look(0, at_n, t0);
         n[4] += w * h;
         if (at_n == AT_KEYS) n[5]++;
-        else if (at_used + w * h > AT_POOL) n[6]++;
+        else if (at_used + w * h > room) n[6]++;
         t0 = ATP_T0();
     }
-    if (at_n == AT_KEYS || at_used + w * h > AT_POOL) at_n = at_used = same_used = 0;
+    if (at_n == AT_KEYS || at_used + w * h > room) at_n = at_used = same_used = 0;
     a = at_pool + at_used;
     memset(at_key[at_n].pg, 0, sizeof at_key[at_n].pg);
     if (addr_rect(psm, bp, bw, x0, y0, w, h, a)) {
@@ -942,6 +984,7 @@ static const u32 *trx_addrs(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 
     at_key[at_n].phi = page_of(psm, hi);
     at_used += w * h;
     trx.key = at_n;
+    at_hint[hk] = (u16)(at_n + 1);
     if (kh1_gsmem_atprof) ATP_US(1, t0);
     return at_pool + at_key[at_n++].off;
 }
