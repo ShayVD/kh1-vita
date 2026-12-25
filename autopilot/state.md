@@ -35,7 +35,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gummi-flight-profile.md",
         "host/vita/keys/keys_vu.c"
       ],
-      "agent": "ad821149279b02d27"
+      "agent": "ad821149279b02d27",
+      "reported": true
     },
     {
       "issue": 505,
@@ -720,6 +721,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "attab=1 (the transfer address table: 1.5 Mi addresses, looked up by a hash; at the fight end 501 misses to 164)",
       "ab": "room 8 Darkside fight (goto=1,8,20), attab=0 against 1, one VPK",
       "read": "GS worker busy ms and w_load_gen share, frames 4500-5300; the heap: line (2 MiB more .bss)",
+      "status": "queued"
+    },
+    {
+      "issue": 512,
+      "what": "neon bit 15, wmcurve (the effect matrix wm_00f37028 and one curve search for point and tangent; host share of the game thread 5.8 to 4.2 %)",
+      "ab": "gummi flight, neon=0x7fff against the default, one VPK; low priority: #307, the larger cut in the same loop, showed no gain in pictures on the Vita",
+      "read": "split: game code ms, frames 7000-9000",
       "status": "queued"
     }
   ],
@@ -1623,3 +1631,4 @@ continue.
 - 2026-12-25T12:37Z vita 7+8: dispatched #505 (attempt 1). Running: #511 #512 #505; #514 in its gate
 - 2026-12-25T12:40Z vita: owner: "install latest develop on vita when the tests finish" (the 0.8.312 session). Install the newest landed develop VPK as KH-Vita-0.8.313 after the session's put-back and the dj-keep0 repeat; this replaces 0.8.311 as the owner's build. #514's fix goes in if its batch has landed by then
 - 2026-12-25T12:42Z vita 7: #514 gated, batch 128 (514 alone) sent to test at once so the owner's install after the Vita session can have it
+- 2026-12-25T12:59Z vita 7: #512 attempt 1 reported (neon bit 15 wmcurve: 0 of 90875 curve results and 54714 matrices differ, 9000 digests equal, host share 5.8 -> 4.2 %), reviewed, gating. func_00f630c0 (0.6-0.7 % of the game thread) not filed: #307's larger cut gave no pictures on the Vita. Vita session: 18 of 34
