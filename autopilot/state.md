@@ -19,7 +19,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/ovr/",
         "host/vita/main.c",
-        "host/null/main.c"
+        "host/null/main.c",
+        "docs/gummi-flight-profile.md",
+        "host/vita/keys/keys_vu.c"
       ],
       "agent": "a715e3cf92abc0128",
       "reported": true
