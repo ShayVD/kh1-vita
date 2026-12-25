@@ -25,21 +25,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a6ccce95082f5f17f"
     },
     {
-      "issue": 477,
-      "branch": "perf/477-small-texture-loads-the-transfer-s",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-477",
-      "started_at": "2026-12-25T07:56:18Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsmem.c",
-        "host/null/gsimage.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md"
-      ],
-      "agent": "a50672d0076891f1e",
-      "reported": true
-    },
-    {
       "issue": 512,
       "branch": "perf/512-gummi-flight-wm-00f37028-s-matrices-and",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-512",
@@ -955,10 +940,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/127",
     "base": "18bcb1f1",
     "issues": [
-      397
+      397,
+      477
     ],
     "merges": [
-      "fc8f8a76"
+      "fc8f8a76",
+      "69d40b1e"
     ],
     "step": "collecting"
   },
