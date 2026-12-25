@@ -24,20 +24,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a2cd8dd2c98b0e8c2"
     },
     {
-      "issue": 498,
-      "branch": "feat/498-rbgpu-a-palette-s-source-target-is-not",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-498",
-      "started_at": "2026-12-24T23:45Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "docs/gs-clut-readback.md",
-        "host/vita/keys/keys_gpu.c"
-      ],
-      "agent": "a2b87df4c2fefaf75",
-      "reported": true
-    },
-    {
       "issue": 508,
       "branch": "feat/508-walk-census-its-last-slot-also-hides",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-508",
@@ -934,10 +920,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/124",
     "base": "11b5a75a",
     "issues": [
-      507
+      507,
+      498
     ],
     "merges": [
-      "04a49d42"
+      "04a49d42",
+      "0af21a7a"
     ],
     "step": "collecting"
   },
