@@ -24,20 +24,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a2cd8dd2c98b0e8c2"
     },
     {
-      "issue": 510,
-      "branch": "feat/510-present-the-shown-target-is-not-marked",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-510",
-      "started_at": "2026-12-25T04:52Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "docs/gs-clut-readback.md",
-        "host/vita/keys/keys_gpu.c"
-      ],
-      "agent": "a1a0dfa621b92fa32",
-      "reported": true
-    },
-    {
       "issue": 307,
       "branch": "feat/307-gummi-override-wm-x-s-object-loop-func",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-307",
@@ -932,10 +918,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/125",
     "base": "8aef77d9",
     "issues": [
-      509
+      509,
+      510
     ],
     "merges": [
-      "bfb1ae7e"
+      "bfb1ae7e",
+      "3bea02ab"
     ],
     "step": "collecting"
   },
