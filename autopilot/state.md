@@ -11,22 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 307,
-      "branch": "feat/307-gummi-override-wm-x-s-object-loop-func",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-307",
-      "started_at": "2026-12-25T04:52Z",
-      "last_commit_at": null,
-      "files": [
-        "host/ovr/",
-        "host/vita/main.c",
-        "host/null/main.c",
-        "docs/gummi-flight-profile.md",
-        "host/vita/keys/keys_vu.c"
-      ],
-      "agent": "a715e3cf92abc0128",
-      "reported": true
-    },
-    {
       "issue": 511,
       "branch": "feat/511-srctex-1-draws-other-pictures-than",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-511",
@@ -949,8 +933,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "lane": 7,
     "branch": "batch/126",
     "base": "ff800002",
-    "issues": [],
-    "merges": [],
+    "issues": [
+      307
+    ],
+    "merges": [
+      "6036bfcc"
+    ],
     "step": "collecting"
   },
   "external": [
