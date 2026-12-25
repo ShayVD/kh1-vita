@@ -11,17 +11,45 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 307,
-      "branch": "feat/307-gummi-override-wm-x-s-object-loop-func",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-307",
-      "started_at": "2026-12-25T04:52Z",
+      "issue": 511,
+      "branch": "feat/511-srctex-1-draws-other-pictures-than",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-511",
+      "started_at": "2026-12-25T07:55:57Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/port/texcache.c",
+        "host/include/platform/texcache.h",
+        "docs/emulation-map.md"
+      ],
+      "agent": "a6ccce95082f5f17f"
+    },
+    {
+      "issue": 477,
+      "branch": "perf/477-small-texture-loads-the-transfer-s",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-477",
+      "started_at": "2026-12-25T07:56:18Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsmem.c",
+        "host/null/gsimage.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/gs-worker-ops.md"
+      ],
+      "agent": "a50672d0076891f1e"
+    },
+    {
+      "issue": 512,
+      "branch": "perf/512-gummi-flight-wm-00f37028-s-matrices-and",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-512",
+      "started_at": "2026-12-25T09:49:43Z",
       "last_commit_at": null,
       "files": [
         "host/ovr/",
-        "host/vita/main.c",
-        "host/null/main.c"
+        "docs/gummi-flight-profile.md",
+        "host/vita/keys/keys_vu.c"
       ],
-      "agent": "a715e3cf92abc0128"
+      "agent": "ad821149279b02d27"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -673,6 +701,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "ttnew and dj: srctex=0, srckeep=0 and the default",
       "read": "gs worker: busy ms, w_ppp_ref op time, srctex= line, pictures/s",
       "status": "queued"
+    },
+    {
+      "issue": 307,
+      "what": "neon bit 14: the Gummi object loop, its draw and the block products (host samples 11.7-12.6 % of the game thread to 7.1-7.2 %)",
+      "ab": "gummi flight, frames 7000-9000: neon=0x3fff and the default",
+      "read": "split: the rest (the game code), pictures/s",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -907,12 +942,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "job": null,
   "batch": {
-    "n": 126,
+    "n": 127,
     "lane": 7,
-    "branch": "batch/126",
-    "base": "ff800002",
-    "issues": [],
-    "merges": [],
+    "branch": "batch/127",
+    "base": "18bcb1f1",
+    "issues": [
+      397
+    ],
+    "merges": [
+      "fc8f8a76"
+    ],
     "step": "collecting"
   },
   "external": [
@@ -983,10 +1022,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-125",
-        "commit": "f88a6927"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-126",
+        "commit": "18bcb1f1"
       },
-      "last_good": "f88a6927"
+      "last_good": "18bcb1f1"
     }
   },
   "lanes": [
@@ -1555,3 +1594,11 @@ continue.
 - 2026-12-25T05:47Z vita 7: #492 attempt 1 reported (moved lookup on dj 36-45 -> 14-20 us, tt within the spread; still dearer than srctex=0's 10-13; 0 differ in check mode, mutants caught), reviewed, gating. It found that srctex=1 and 0 draw different pictures on tt from frame 4342 on the ARM host, before this change too: filed as #511, next in line
 - 2026-12-25T05:51Z vita 7: batch 125 (509 510 492) sent to test without #307, so that #511 (p1) can start when it lands
 - 2026-12-25T07:55Z vita 7: batch 125 landed (f88a6927: 509 510 492). The run's FAIL was counters: tt walk gsreads and di3scene snap.pages within the known spread; gummi gsreads 1312 (known 632-1308), repeated twice a side: new 1108, 864, old 720, 1118: noise, the spread is now 632-1312
+- 2026-12-25T07:56Z vita 7: dispatched #511 (p1, srctex pictures) and #477 (lane 8; it collides only with #397, which waits for the owner)
+- 2026-12-25T07:57Z vita 7: #307 attempt 1 reported (wm.x's object loop, draw and block products, neon bit 14; samples 11.7-12.6 -> 7.1-7.2 %, 9,000 digests equal, 0 differ in check mode, mutant caught), reviewed, its two patches applied, gating. Not run in Vita3K yet: the batch does it. Filed #512 (wm_00f37028, the curve search)
+- 2026-12-25T08:00Z vita 7: batch 126 (307) sent to test alone: #505 #371 #434 #333 #305 #512 wait for its files, #511 and #477 run on
+- 2026-12-25T09:22Z vita 7: the owner said yes to dropping natvb=1 from the normal and debug profiles: done on feat/natvb-default-profiles (fad1ee50, worktree ../kh1-vita-natvb; config_profiles_test PASS), to be merged into batch/127. #397's comments are still unanswered. Main PR #488 is merged; develop goes on. Batch 126 passed its run and waits for #307's gummi pictures (runs/batch-126-pics)
+- 2026-12-25T09:24Z vita 8: the owner said yes to #397: both comments corrected on docs/397-update-the-srcsig-comments-in-keys-gs-c (6b311bfd, worktree ../kh1-vita-issue-397; code without comments identical, merges cleanly with #477's branch), to be merged into batch/127 with make test. No owner question about natvb=1 or #397 is open any more
+- 2026-12-25T09:27Z vita 7+8: owner, 2026-12-25: "run anything you need on vita when its free. continue loop." A standing yes in this conversation for test runs and for installing the build under test, waiting for the hw lock. Session runtime/hw-0.8.312/run.sh started (34 runs, KH-Vita-0.8.312-batch126.vpk = d7c20588, VPK SHA-1 ac8baae5), queued behind a Spyro session; touch runtime/hw-0.8.312/STOP ends it after the current run; it puts 0.8.311 back at the end
+- 2026-12-25T09:49Z vita 7: batch 126 landed (18bcb1f1: 307), run PASS. Gummi pictures (runs/batch-126-pics, 8 frames, two runs a side): off, off2 and on2 identical in all 8; the first on run differed in 4 (7500-8101: warp background panels), so a one-off of that run, not the setting
+- 2026-12-25T09:49Z vita 7: dispatched #512 (attempt 1)

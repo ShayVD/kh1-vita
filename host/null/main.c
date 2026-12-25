@@ -2581,7 +2581,8 @@ int main(int argc, char **argv) {
         { /* stage 9: the override table's KH1_HOST_NEON / KH1_HOST_NEONPROF (host/ovr, in the ARM build only); the
            * overrides' own check modes read theirs at their first call (#217 KH1_HOST_IKCHECK=1, host/ovr/ik.c; #281
            * KH1_HOST_WMCHECK=1, host/ovr/wmpose.c: wm.x's Gummi bone pass and block matrices against the game's code;
-           * KH1_HOST_NEON=0x1fff turns #281's bit 13 off) */
+           * #307 host/ovr/wmobj.c: its object loop, KH1_HOST_WMCHECK=2 the mutant; KH1_HOST_NEON=0x3fff turns #307's
+           * bit 14 off, 0x1fff #281's bit 13 with it) */
             extern void kh1_ovr_env(void) __attribute__((weak));
             if (kh1_ovr_env) kh1_ovr_env();
         }

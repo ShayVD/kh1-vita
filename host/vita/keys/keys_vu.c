@@ -200,7 +200,9 @@
  *                             (#225: bit 11, 0x800, the motion's pose builder func_001655e0, host/ovr/motion.c;
  *                             neon=0x7ff turns it off)
  *                             (#281: bit 13, 0x2000, wm.x's Gummi bone pass and block matrices wm_00f65480 /
- *                             wm_00f5dd78, host/ovr/wmpose.c; neon=0x1fff turns it off)
+ *                             wm_00f5dd78, host/ovr/wmpose.c; neon=0x1fff turns it off, with bit 14)
+ *                             (#307: bit 14, 0x4000, wm.x's Gummi object loop and draw wm_00f3be50 / wm_00f29dc0,
+ *                             host/ovr/wmobj.c, and the block matrices' products; neon=0x3fff turns it off)
  *       vu0r=0xff             the hand-written VU0 packet builders (magic, particles, trails: host/port/vu0r.c),
  *                             one bit each: 1 ab0e0, 2 ae010, 4 afac0, 8 b1ab8, 0x10 b3870, 0x20 b6910, 0x40 b8198
  *                             (the trails), 0x80 func_001aa1f8 (16 x 16 image loads); a bit off is the old stub,
