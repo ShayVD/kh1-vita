@@ -984,6 +984,11 @@ Measured in Vita3K, one VPK, three interleaved runs a side (`runtime/autopilot/r
   the times do not separate from `srckeep=0`'s (tt 11.3-20.5 us against 7.9-19.3, dj 5.0-7.3 against 6.2-6.7). The others
   come under a new stamp and make the key here and again in the worker's cache.
 
+`srctex=2` compared 5,078 remembered answers on tt and 2,174 on dj: 0 differ, and 0 of the consumer's texels. Mutants on
+tt: without the stamp 811 differ (and 811 fills); without `sk_epoch` 4. Without `sk_drop` none does on the route itself
+(a copy given up is followed by a new upload there, which moves the stamp), so a test build gave a one-binding texture's
+bindings up under it at every 16th such lookup: 0 differ with `sk_drop`, 35 without.
+
 These are an emulator's times on a shared Mac. The console pair owed is `srctex=0`, `srckeep=0` and the default.
 
 #### atfree on the lit object draws (#470, `atfobj=`, 2026-12-23)
