@@ -10,7 +10,6 @@ gputime=1
 shaderlog=1
 renderer=native
 logbatch=1
-natvb=1
 pppnative=1
 texslots=256
 texindex=1

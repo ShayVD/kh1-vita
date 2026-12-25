@@ -149,6 +149,10 @@ static u32 sml_hash(const u8 *p, u32 n) {
  * default): 1 w_load_gen's and w_big_drop's time by part (gsmem.c kh1_gsmem_ldp_us) and the reasons a load is bound
  * again (kh1_gsmem_ldp_why): two clock reads a part, every load */
 int kh1_gs_ldprof;
+extern int kh1_gsmem_atprof; /* #477 (gsmem.c): the transfer's address table counted, with ldprof */
+extern u32 kh1_gsmem_at_n[2][8], kh1_gsmem_at_us[2][3];
+extern int kh1_gsmem_attab;
+extern u32 kh1_gsmem_attab_n[3];
 static void ldp_add(u32 k, u32 t0) {
     kh1_gsmem_ldp_us[k] += kh1_vu1_clock() - t0;
     kh1_gsmem_ldp_n[k]++;
@@ -170,6 +174,17 @@ static void ldp_report(void) {
                "taken back %u (%u), not bound %u (%u); w_big_drop %u (%u); no repeat: %u no binding known, %u bound over, "
                "%u stored over, %u stored from the source, %u sample moved, %u other\n", u[7], n[7], u[0], u[1], u[2], n[2],
                u[3], n[3], u[4], n[4], u[5], n[5], u[6], n[6], w[0], w[1], w[2], w[3], w[4], w[5]);
+    printf("kh1-host: attab=%d: %u entries found by their hash; check: %u compared, %u differ\n", kh1_gsmem_attab,
+           kh1_gsmem_attab_n[0], kh1_gsmem_attab_n[1], kh1_gsmem_attab_n[2]);
+    if (kh1_gs_ldprof) { /* #477 */
+        u32 j;
+        for (j = 0; j < 2; j++) {
+            const u32 *a = kh1_gsmem_at_n[j], *t = kh1_gsmem_at_us[j];
+            printf("kh1-host: ldprof=1: address table, %s: %u found (%u entries compared), %u not (%u compared, %u pixels), "
+                   "started again %u no entry, %u no room, most held %u; us look-up %u, new %u, hook %u\n",
+                   j ? "others" : "small loads", a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], t[0], t[1], t[2]);
+        }
+    }
 }
 static void ldp_env(void) { /* (the switches' host settings, read at the first upload) */
     static int done;
@@ -179,8 +194,9 @@ static void ldp_env(void) { /* (the switches' host settings, read at the first u
     if ((e = getenv("KH1_HOST_SRCBACK"))) kh1_gsmem_srcback = atoi(e);
     if ((e = getenv("KH1_HOST_SRCWAIT"))) kh1_gsmem_srcwait = atoi(e);
     if ((e = getenv("KH1_HOST_LDOWN"))) kh1_gs_ldown = atoi(e); /* (#501) */
-    if ((e = getenv("KH1_HOST_LDPROF"))) kh1_gs_ldprof = atoi(e);
-    if (getenv("KH1_HOST_SRCBACK") || kh1_gs_ldprof) atexit(ldp_report);
+    if ((e = getenv("KH1_HOST_LDPROF"))) kh1_gs_ldprof = kh1_gsmem_atprof = atoi(e);
+    if ((e = getenv("KH1_HOST_ATTAB"))) kh1_gsmem_attab = atoi(e); /* (#477) */
+    if (getenv("KH1_HOST_SRCBACK") || e || kh1_gs_ldprof) atexit(ldp_report);
 }
 #else
 #define ldp_env() ((void)0)

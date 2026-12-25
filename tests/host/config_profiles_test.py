@@ -25,8 +25,6 @@ import keydump  # noqa: E402
 ALLOWED = {
     ("normal.txt", "fps"): ("1", "the profiles show the FPS counter (docs/DEBUG.md)"),
     ("debug.txt", "fps"): ("1", "the profiles show the FPS counter (docs/DEBUG.md)"),
-    ("normal.txt", "natvb"): ("1", "every cached vertex word hashed, not a sample (docs/PERFORMANCE.md, item 2)"),
-    ("debug.txt", "natvb"): ("1", "every cached vertex word hashed, not a sample (docs/PERFORMANCE.md, item 2)"),
     ("debug.txt", "gputime"): ("1", "the debug profile's GPU times by scene (docs/DEBUG.md)"),
     ("debug.txt", "shaderlog"): ("1", "the debug profile's shader cache and compile times (docs/DEBUG.md)"),
 }
