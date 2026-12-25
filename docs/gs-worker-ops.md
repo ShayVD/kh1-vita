@@ -1497,6 +1497,56 @@ frames) are the same with `srcback` 0 and 1, and so are the 20 picture hashes (e
 time the memory digest at a picture's frame differed between two runs of the same setting with `KH1_HOST_GXM` on; #478
 fixed that, and "The host digest's fields" below says what can be compared. `KH1_HOST_SRCBACK=2` found 0 differences in 112,278 checks.
 
+## The transfer's address table (`attab=1`, #477)
+
+`kh1_gsmem_trxdir` keeps each upload rectangle's pixel addresses (`trx_addrs`, `at_key` / `at_pool`): up to 256
+rectangles and 1 Mi addresses. When either is full the whole table is started again. `ldprof=1` now counts its look-ups
+(the two `ldprof=1: address table` lines: the small loads', every other upload's) and times three parts of `trxdir`.
+
+The Darkside fight won on Vita3K (`di8_darkside_win_vita.txt`, `goto=1,8,20`), `attab=0`, small loads and others together:
+
+| | 3,424-4,500 | the fight's end, 4,500-5,300 |
+| --- | --- | --- |
+| found | 42,636 | 36,242 |
+| not found (addressed again) | 101 | 501 |
+| of those, rectangles the table had held before | 76 | 445 |
+| table started again: no room for the pixels / no entry free | 1 / 0 | 4 / 0 |
+| time: look-ups / new entries / `kh1_gsmem_xfer_hook` | 23 / 15 / 154 ms | 19 / 75 / 117 ms |
+
+(The rectangles held before come from a diagnostic build that logged each miss; its miss counts are the same.) So only
+1.4 % of the look-ups miss at the fight's end, but a miss addresses ~8,000 pixels (~150 us), and most are the table's own
+doing: about 110 rectangles are in use, and each new one that does not fit throws all of them away.
+
+`attab=1` (the default; host `KH1_HOST_ATTAB`): the pool holds 1.5 Mi addresses (2 MiB more .bss), and a rectangle's entry
+is looked for by a hash of its key before the scan (the whole key is still compared). `attab=0`: 1 Mi and the scan, as
+before (the memory stays reserved). `attab=2`: check mode, each entry found compared with the scan's and its addresses,
+one in 61 and the last, with `kh1_gsmem_addr`'s (the `attab=` line). One VPK, `ldprof=1`, one run a side:
+
+| 4,500-5,300 | `attab=0` | `attab=1` |
+| --- | --- | --- |
+| not found | 501 | 164 |
+| table started again | 4 | 1 |
+| entries compared (found) | 1,603,842 | 264,469 |
+
+Without `ldprof`, three interleaved runs a side on Vita3K, `w_load_gen`:
+
+| | `attab=0` | `attab=1` |
+| --- | --- | --- |
+| 3,424-4,500 | 248, 251, 311 ms (9.9-10.9 % of the ops) | 257, 261, 273 ms (9.0-9.6 %) |
+| 4,500-5,300 | 296, 367, 493 ms (12.4-13.5 %) | 298, 298, 317 ms (9.8-10.2 %) |
+
+The times' ranges overlap, so they show no gain; the shares' do not, but the ops' total moved between the runs too. A
+console pair decides (room 8, `attab=0` against 1).
+
+Checks: `attab=2` over the whole Vita3K route compared 200,691 entries, 0 different; its window pictures at frames 3,500,
+3,900, 4,300, 4,700, 4,900, 5,100 and 5,250 are byte for byte the same with `attab` 0 and 1; so are the ARM host's 106 GS
+digests of the fight (every 50 frames to 5,300). A mutant whose hash look-up ignores the buffer's address was caught by
+both the check mode (55,712 of 79,564) and the digests.
+
+The largest part of `trxdir` is not the table. It is the hook, pipes.c `on_xfer`, ~4.5 us an upload in the diagnostic
+run, of which ~3.9 us is `snap_want_xfer` (#329, #486): it finds the rectangle's pages, then looks at all 512 pages of
+the bit map one by one. The rest is `nat_flush` (0.3 us) and the recording op (0.4 us).
+
 ## A rectangle read in a format the model has not (`lzfmt=1`, #489)
 
 `lz_rect` copies in the blocks a rectangle touches before it is read or stored. For a pixel format `kh1_gsmem_addr`

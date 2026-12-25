@@ -43,7 +43,7 @@ Cada VPK possui relatório próprio em `build/reports/<versão>.json`. Os arquiv
 
 ## Build 0.0.3: watchdog I/O and native rendering
 
-The normal/debug profiles now select `renderer=native`, `natvb=1` and `logbatch=1`. Copy the updated external config when installing the new VPK. The watchdog groups its report into fewer writes; other threads still log immediately. Set `logbatch=0` for the old behavior. `config/baseline-gs.txt` restores the GS renderer and unbatched reports for comparison. See [PERFORMANCE.md](PERFORMANCE.md) for the received log's measurements and an A/B procedure.
+The normal/debug profiles now select `renderer=native`, `natvb=1` (removed on 2026-12-25: the default, 2, applies) and `logbatch=1`. Copy the updated external config when installing the new VPK. The watchdog groups its report into fewer writes; other threads still log immediately. Set `logbatch=0` for the old behavior. `config/baseline-gs.txt` restores the GS renderer and unbatched reports for comparison. See [PERFORMANCE.md](PERFORMANCE.md) for the received log's measurements and an A/B procedure.
 
 ## Where a new config key goes
 

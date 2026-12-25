@@ -25,18 +25,37 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a6ccce95082f5f17f"
     },
     {
-      "issue": 477,
-      "branch": "perf/477-small-texture-loads-the-transfer-s",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-477",
-      "started_at": "2026-12-25T07:56:18Z",
+      "issue": 512,
+      "branch": "perf/512-gummi-flight-wm-00f37028-s-matrices-and",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-512",
+      "started_at": "2026-12-25T09:49:43Z",
       "last_commit_at": null,
       "files": [
-        "host/null/gsmem.c",
-        "host/null/gsimage.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md"
+        "host/ovr/",
+        "docs/gummi-flight-profile.md",
+        "host/vita/keys/keys_vu.c"
       ],
-      "agent": "a50672d0076891f1e"
+      "agent": "ad821149279b02d27"
+    },
+    {
+      "issue": 505,
+      "branch": "feat/505-natvb-s-index-copy-holds-24-mib-of-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-505",
+      "started_at": "2026-12-25T12:37Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natdraw.c",
+        "host/port/natmap.c",
+        "host/port/natobj.c",
+        "host/port/b3870mesh.c",
+        "host/port/cmdbuf.c",
+        "host/include/platform/natdraw.h",
+        "host/include/platform/natmap.h",
+        "host/null/main.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/vita-gpu-memory-stalls.md"
+      ],
+      "agent": "a2b42146c223107c7"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -695,6 +714,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "gummi flight, frames 7000-9000: neon=0x3fff and the default",
       "read": "split: the rest (the game code), pictures/s",
       "status": "queued"
+    },
+    {
+      "issue": 477,
+      "what": "attab=1 (the transfer address table: 1.5 Mi addresses, looked up by a hash; at the fight end 501 misses to 164)",
+      "ab": "room 8 Darkside fight (goto=1,8,20), attab=0 against 1, one VPK",
+      "read": "GS worker busy ms and w_load_gen share, frames 4500-5300; the heap: line (2 MiB more .bss)",
+      "status": "queued"
     }
   ],
   "owner_decisions": [
@@ -929,17 +955,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "job": null,
   "batch": {
-    "n": 127,
+    "n": 128,
     "lane": 7,
-    "branch": "batch/127",
-    "base": "18bcb1f1",
+    "branch": "batch/128",
+    "base": "ac770abc",
     "issues": [
-      397
+      514
     ],
     "merges": [
-      "fc8f8a76"
+      "45974271"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1009,10 +1035,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-126",
-        "commit": "18bcb1f1"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-127",
+        "commit": "5ef4ac10"
       },
-      "last_good": "18bcb1f1"
+      "last_good": "5ef4ac10"
     }
   },
   "lanes": [
@@ -1588,3 +1614,12 @@ continue.
 - 2026-12-25T09:24Z vita 8: the owner said yes to #397: both comments corrected on docs/397-update-the-srcsig-comments-in-keys-gs-c (6b311bfd, worktree ../kh1-vita-issue-397; code without comments identical, merges cleanly with #477's branch), to be merged into batch/127 with make test. No owner question about natvb=1 or #397 is open any more
 - 2026-12-25T09:27Z vita 7+8: owner, 2026-12-25: "run anything you need on vita when its free. continue loop." A standing yes in this conversation for test runs and for installing the build under test, waiting for the hw lock. Session runtime/hw-0.8.312/run.sh started (34 runs, KH-Vita-0.8.312-batch126.vpk = d7c20588, VPK SHA-1 ac8baae5), queued behind a Spyro session; touch runtime/hw-0.8.312/STOP ends it after the current run; it puts 0.8.311 back at the end
 - 2026-12-25T09:49Z vita 7: batch 126 landed (18bcb1f1: 307), run PASS. Gummi pictures (runs/batch-126-pics, 8 frames, two runs a side): off, off2 and on2 identical in all 8; the first on run differed in 4 (7500-8101: warp background panels), so a one-off of that run, not the setting
+- 2026-12-25T09:49Z vita 7: dispatched #512 (attempt 1)
+- 2026-12-25T10:45Z vita 8: #477 attempt 1 reported (attab=1: misses at the fight's end 501 -> 164, no time gain proven, 2 MiB .bss), reviewed, gating. Filed #513: snap_want_xfer, the larger cost
+- 2026-12-25T11:15Z vita 7+8: batch 127 (397 477 and the natvb=1 removal) sent to test: #505 #305 #458 wait for its files. Vita session 0.8.312: tt-1, gum-1, gum-neon rc 0
+- 2026-12-25T11:54Z vita 7: Vita session 0.8.312, 9 of 34 runs in: dj-keep0 (srckeep=0) hung at the start on a black screen after se000.dat, so it measures nothing; run it again after the session. Filed #514 (p1), dispatched. #307 on the Vita, two runs a side: 22.5 22.5 on, 22.6 22.6 off: no gain in pictures
+- 2026-12-25T12:35Z vita 7+8: batch 127 landed as 5ef4ac10 (tested 59734cf0: 397 477, natvb=1 out of the profiles): ten routes, link check, make test. The gate's FAIL was two counters in the known spread: gummi gsreads 974 (632-1312), di3scene snap.pages 1798 (1611-1798). Vita: srctex=1 28.9 against 28.9 on tt, dj 29.1 28.0 against 28.1
+- 2026-12-25T12:37Z vita 7: #514 attempt 1 reported: cause proven (the boot waits for a non-zero transfer count that two driver ticks can take to 0 before its first look), fix sndcount=1; both patches reviewed and applied, gating. Filed #515 (snd=1 start in the gate)
+- 2026-12-25T12:37Z vita 7+8: dispatched #505 (attempt 1). Running: #511 #512 #505; #514 in its gate
+- 2026-12-25T12:40Z vita: owner: "install latest develop on vita when the tests finish" (the 0.8.312 session). Install the newest landed develop VPK as KH-Vita-0.8.313 after the session's put-back and the dj-keep0 repeat; this replaces 0.8.311 as the owner's build. #514's fix goes in if its batch has landed by then
+- 2026-12-25T12:42Z vita 7: #514 gated, batch 128 (514 alone) sent to test at once so the owner's install after the Vita session can have it
