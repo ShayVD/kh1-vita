@@ -291,6 +291,7 @@ static void sub_report(void) {
 static void host_walksnd_end(void) {
     static KH1WalkKind t[KH1_WK_SENDERS];
     int n = kh1_dma_wk_take(t, KH1_WK_SENDERS), i;
+    char w[12]; /* (#508: an address, or "the rest" for the table's last slot) */
     {
         extern u32 kh1_vu1_od_no[8], kh1_natobj_noprog, kh1_vu1_od_gate[6];
         extern u32 kh1_vu1_mread[8][2];
@@ -324,11 +325,13 @@ static void host_walksnd_end(void) {
                kh1_vu1_od_no[1], kh1_vu1_od_no[6], kh1_vu1_od_no[7], kh1_vu1_od_no[2], kh1_vu1_od_no[3], kh1_vu1_od_no[4],
                kh1_vu1_od_no[5]);
     }
-    printf("kh1-host: walk senders (#323; ms, VU1 ms, sends, KiB):\n");
+    printf("kh1-host: walk senders (#323; ms, VU1 ms, sends, KiB; %d of %d slots taken, the GIF ones not listed):\n", n,
+           KH1_WK_SENDERS);
     for (i = 0; i < n; i++)
         if (t[i].kind != KH1_WK_GIF)
-            printf("kh1-host:   %08x %s %u / %u / %u / %u; walked tag by tag %u\n", t[i].who, t[i].kind == KH1_WK_VIF0 ? "VIF0" : "VIF1",
-                   t[i].us / 1000, t[i].vu / 1000, t[i].n, t[i].qw >> 6, t[i].real);
+            printf("kh1-host:   %s %s %u / %u / %u / %u; walked tag by tag %u\n", kh1_dma_sender_name(t[i].who, w),
+                   t[i].kind == KH1_WK_ANY ? "any" : t[i].kind == KH1_WK_VIF0 ? "VIF0" : "VIF1", t[i].us / 1000, t[i].vu / 1000,
+                   t[i].n, t[i].qw >> 6, t[i].real);
 }
 static void host_clock_report(void) {
     kh1_recq_drain(); /* item B: the last frame's recording and submit done */

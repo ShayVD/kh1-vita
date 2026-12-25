@@ -24,20 +24,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a2cd8dd2c98b0e8c2"
     },
     {
-      "issue": 498,
-      "branch": "feat/498-rbgpu-a-palette-s-source-target-is-not",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-498",
-      "started_at": "2026-12-24T23:45Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "docs/gs-clut-readback.md",
-        "host/vita/keys/keys_gpu.c"
-      ],
-      "agent": "a2b87df4c2fefaf75",
-      "reported": true
-    },
-    {
       "issue": 508,
       "branch": "feat/508-walk-census-its-last-slot-also-hides",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-508",
@@ -48,9 +34,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/dmawalk.h",
         "host/null/main.c",
         "host/vita/main.c",
-        "docs/gs-worker-ops.md"
+        "docs/gs-worker-ops.md",
+        "tools/vita/walkkind.py",
+        "tools/vita/gsprov.py"
       ],
-      "agent": "ae77903bf8365cbd2"
+      "agent": "ae77903bf8365cbd2",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -934,10 +923,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/124",
     "base": "11b5a75a",
     "issues": [
-      507
+      507,
+      498
     ],
     "merges": [
-      "04a49d42"
+      "04a49d42",
+      "0af21a7a"
     ],
     "step": "collecting"
   },
@@ -1572,3 +1563,4 @@ continue.
 - 2026-12-24T23:46Z vita 7: develop pushed, #502 #506 #497 #504 #459 closed, batch 124 collecting; dispatched #492 #498 #507 #508
 - 2026-12-24T23:53Z vita 7: #507 attempt 1 reported (three header constants no longer read as operations; the audit still exits 1 on bigpool's own sceGxmMapMemory, a real finding: filed as #509), reviewed, gating
 - 2026-12-25T00:38Z vita 7: #498 attempt 1 reported (the race is possible by the code path and closed by rbgsrc=1; no such write on tt, dj, storm, di3scene, gummi, so no wait added there; pictures identical), key patch applied, reviewed, gating; the present's like gap filed as #510. In the next console log read the rbgsrc line
+- 2026-12-25T01:10Z vita 7: #508 attempt 1 reported (the walk census's last slot prints as 'the rest any'; di3scene, tt, gummi take at most 21 of 48 slots in 300 frames, so old lines stand; 3,500 digests equal), tool patches applied, reviewed, gating. Left: the Vita's walk senders line prints a VIF0 send as VIF1

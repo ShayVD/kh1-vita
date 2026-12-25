@@ -4105,7 +4105,7 @@ static int watchdog(SceSize args, void *argp) {
                                                               "grid P3", "other VIF1", "GIF", "VIF0" };
                 static KH1WalkKind w0[KH1_WK_KINDS];
                 KH1WalkKind t[KH1_WK_SENDERS];
-                char line[1400];
+                char line[1400], w[12]; /* (w, #508: an address, or "the rest" for the table's last slot) */
                 int len = snprintf(line, sizeof line, "kh1-vita: walk by kind (ms, VU1 ms in it, sends, KiB, DIRECT KiB):"), i, j, n;
                 for (i = 0; i < KH1_WK_KINDS; i++) {
                     const KH1WalkKind *c = &kh1_dma_wk[i], *o = &w0[i];
@@ -4124,9 +4124,10 @@ static int watchdog(SceSize args, void *argp) {
                     }
                 len = snprintf(line, sizeof line, "kh1-vita: walk senders (other VIF1 / GIF; ms, VU1 ms, sends, KiB, DIRECT KiB):");
                 for (i = 0; i < n && i < 12 && len < (int)sizeof line - 100; i++)
-                    len += snprintf(line + len, sizeof line - len, " %08x %s %u / %u / %u / %u / %u;", t[i].who,
-                                    t[i].kind == KH1_WK_GIF ? "GIF" : "VIF1", t[i].us / 1000, t[i].vu / 1000, t[i].n, t[i].qw >> 6,
-                                    t[i].dqw >> 6);
+                    len += snprintf(line + len, sizeof line - len, " %s %s %u / %u / %u / %u / %u;",
+                                    kh1_dma_sender_name(t[i].who, w),
+                                    t[i].kind == KH1_WK_ANY ? "any" : t[i].kind == KH1_WK_GIF ? "GIF" : "VIF1",
+                                    t[i].us / 1000, t[i].vu / 1000, t[i].n, t[i].qw >> 6, t[i].dqw >> 6);
                 vlog("%s\n", line);
             }
         }
