@@ -433,6 +433,53 @@ So no such write happened on these routes, and the switch costs no wait there. T
 kept) uploaded a block into the source right after every 32nd palette on dj: 33 of 33 writes came before the palette was
 drawn. With `rbgsrc=0` none waited; with 1 all did, 5.5 ms each on Vita3K.
 
+## presuse: the present's draw is waited for (config `presuse=`, default 1, #510)
+
+**What the present samples** (`kh1_vita_gxm_present`):
+
+| path | target sampled | can a CPU write overtake it? |
+| --- | --- | --- |
+| direct (`present=1`, the default), any screen mode, wide screen, the mod menu's redraws | the display target itself | yes |
+| the `shown` copy (`present=0`) | `shown` | no: its only writer, `kh1_vita_gxm_latch`, first waits for every scene (`finish_at`), the last present's too |
+| a movie | the movie's own textures | not a target |
+
+**The race.** The present's quad is drawn in the screen's own scene, which `vglSwapBuffers` ends: one vitaGL fence later
+than the display target's last scene (`Target.used`). Nothing named that fence, so in the next frame a CPU write into the
+target waited for `used` alone. What the swap and the frame's start wait for does not close the gap:
+
+- `sceGxmDisplayQueueAddEntry` waits only while two flips are pending (three buffers). It does not wait for the GPU to
+  draw the entry just added.
+- The screen's scene takes the back buffer's sync object, so the GPU may start it only once that buffer has left the
+  screen. The present can therefore stay pending well after the target's last scene is done.
+- A frame's start waits for the last scene of the frame *before last* (`framewait=0`). `framewait=1` waits for everything
+  and has no race.
+
+The writes are the ones in the "rbgsrc" table. Its first five rows can overtake the present too, as can two rare ones:
+`pend_keep_target`'s overflow and the marker of `pendunder=2`. The last three rows cannot, for the reasons given there.
+Once the frame begins a scene on the display target, `used` is later than the present and the old wait is enough. So the
+window is a write before the frame's first display scene, or in a frame that has none.
+
+**The fix.** A frame first notes the fence of the present before it (`pres_fence`). A CPU write into that target waits for
+the fence if the present was the target's last use (`pres_wait`). Where the GPU's copy is allowed (a scene's begin with
+whole blocks, a blit outside a scene), it is used in place of the wait. The present takes no scene number, so reads of the
+target and the waits at a frame's start are unchanged. `presuse=0` is the path before.
+
+**The counter**, each window: `kh1-vita: presuse=N: A CPU writes into a target last used by the present, B of them before
+the GPU had drawn it (1: waited, T us; 0: the race), G by the GPU's copy instead`. A + G does not depend on GPU speed. The
+first 8 of B are logged with their target.
+
+**Measured on Vita3K** (2026-12-25), `presuse=1`: tt (60 windows), dj (41) and the storm (`goto=1,5,14`, 78) have A, B and
+G at 0 in every window. No such write happens on these routes, so the switch adds no wait there.
+
+To test the path, two diagnostic builds (not kept) uploaded a block into the display target at the start of every 32nd
+frame on dj, the second right after an extra present of its own. Vita3K's GPU timing is not the console's; the figures show
+only that the code lets the write through and that the fix makes it wait:
+
+| build | `presuse=` | A | B | waited |
+| --- | --- | --- | --- | --- |
+| write at the frame's start | 1 / 0 | 28 / 27 | 0 / 1 | nothing to wait for / no |
+| write right after a present | 1 / 0 | 15 / 15 | 3 / 2 | 13.2 ms in all / no |
+
 ## Stealth Sneak (Deep Jungle tz12, 0.0.265; config `rbgall=`, `natp19=`, `natp20=`, 2026-12-08)
 
 **What the log shows.** `logs/0.0.265/kh1.log`, the fight (room 5:11, windows 162,124-164,645): 14-19 pictures a

@@ -893,10 +893,8 @@ also put with the hash of the worker's answer. The consumer fills from the cells
 compares its cache's entry for the key (`entries differ`).
 
 **What needs `gsmem.c`.** The cells of a texture over several bindings are `gsmem.c`'s state (`sb_of`, `sbd`,
-`sb_xy`, `tk_ok`), and #432's files do not include `gsmem.c`. `kh1_gsmem_tex_src_cells` is therefore a weak symbol
-in `pipes.c`, and its body is a patch kept beside #432's runs (`runtime/autopilot/runs/issue-432-1/gsmem-cells.patch`).
-Without it only one-binding textures (the key's first word is the source) go to the consumer: on tt, 1,260 of the
-4,964 lookups below.
+`sb_xy`, `tk_ok`), so `kh1_gsmem_tex_src_cells` is in `gsmem.c`. `pipes.c` names it as a weak symbol: a build without it
+sends only one-binding textures (the key's first word is the source) to the consumer.
 
 Measured in Vita3K (`lkop=2 gsprov=1 snd=0`, a `make vpk` of this branch with the `gsmem.c` patch applied, #406's
 routes, whole runs; `runtime/autopilot/runs/issue-432-1/v3k-{tt,dj}-s{0,1,2}`, totals by `sum.py`). w_ppp's texture
@@ -941,6 +939,57 @@ another PSM, 447 kept blocks, 903 both; of dj's 880, 849, 29 and 2. Answering th
 
 Three Vita3K runs a side, two routes, a temporary timer (`runtime/autopilot/runs/issue-446-1/`, `diag.patch`, `dg.py`).
 Vita3K's times are not the console's: the last point needs a console pair, `srctex=0` against `1`.
+
+##### A repeated lookup (#492, `srckeep=`, 2026-12-25)
+
+**`srckeep=1`** (the default; `pipes.c` `st_take`, host `KH1_HOST_SRCKEEP`; counts at the end of the `srctex=` line). The
+last point above, on the worker's side: what `st_take` found is remembered, so a repeat costs neither the key nor the
+walk. Two small tables:
+
+- *By TEX0* (`sk_t`, 64): the stamp of the texture's pages and the answer, put or not put. The same stamp: no key, no walk.
+- *By TEX0 and source key* (`sk_p`, 32, up to 256 cells each, 66 KiB in all): the cells. Textures that share a slot in
+  turn move the stamp each time but come back under the same key: the key is made, the cells are not walked.
+
+What each remembered answer depends on, and how it dies:
+
+| what made it true | when it stops | what happens |
+| --- | --- | --- |
+| the pages' bytes and bindings | an upload, a copy, a store of other bytes, a draw: each moves the page stamp | the stamp differs: the key is made again |
+| TEX0's TBP, TBW, PSM, TW, TH | another texture in the table's place | compared whole; the rest of TEX0 is not remembered, the op carries the lookup's own |
+| TEXA, the CLUT | never: neither changes a texel of CT32, T8 or T4, the only formats put (the palette is looked up apart) | nothing |
+| a kept copy the cells point into | it is given up (`kh1_pipes_st_drop`): the buffer is freed after the ops put before | `sk_drop` drops every entry with a cell in it, at that moment |
+| each block waits in its source | it is stored from the source or leaves it (no stamp moves; the source may change after) | `sk_epoch` (`kh1_gsmem_src_stored` + `kh1_gsmem_srchash_skip`) differs: the cells are walked again |
+| the consumer's cache entry | dropped or trimmed (its budget, its slots) | nothing to forget: every op still carries the key and the cells, so the consumer fills it again |
+| "not put" | a block is put back to wait (`kh1_gsmem_src_wait[2]`) | looked at again; a stale "not put" only leaves the lookup to the worker, which is always right |
+
+With `srctex=2` each remembered answer is also found afresh and compared (key, cells, put or not: `check: .. differ`), beside
+the consumer's texels against the worker's. `srckeep=0` makes the key and the cells at every lookup, as before.
+
+Measured in Vita3K, one VPK, three interleaved runs a side (`runtime/autopilot/runs/issue-492-1/`, `diag-2.patch`,
+`dg.py`; a lookup's whole time, repeats of the last one and decodes left out). Lookups put by key, us each:
+
+| | `srctex=0` | `srctex=1 srckeep=0` | `srctex=1 srckeep=1` |
+| --- | --- | --- | --- |
+| tt (~4,970) | 12.6 / 7.2 / 7.0 | 26.2 / 10.7 / 14.7 | 14.5 / 11.4 / 8.3 |
+| dj (~1,650) | 12.1 / 10.2 / 13.0 | 45.2 / 42.1 / 36.2 | 19.6 / 15.7 / 14.1 |
+| tt, share of the worker's busy time | 0.32-0.45 % | 0.71-0.91 % | 0.41-0.53 % |
+| dj, share of the worker's busy time | 0.24-0.27 % | 1.01-1.02 % | 0.38-0.40 % |
+
+- *dj is a gain:* no run of one side reaches the other. *tt's times overlap* (the Mac's load fell during the first runs);
+  only the share of the busy time, which moves with the load too, separates the sides.
+- *It still costs more than `srctex=0`* on dj, and by the medians on tt (the runs overlap). What is left is the key, made at
+  every lookup whose stamp moved, and the op with its cells.
+- *What answered tt's ~4,980:* 2,036 by the stamp, ~2,490 by the key's cells, ~450 walked. dj's ~1,660: ~900, ~655 and ~100.
+- *The lookups not put did not get cheaper:* 554 of tt's ~3,740 and 646 of dj's 880 are now remembered (no key, no walk), but
+  the times do not separate from `srckeep=0`'s (tt 11.3-20.5 us against 7.9-19.3, dj 5.0-7.3 against 6.2-6.7). The others
+  come under a new stamp and make the key here and again in the worker's cache.
+
+`srctex=2` compared 5,078 remembered answers on tt and 2,174 on dj: 0 differ, and 0 of the consumer's texels. Mutants on
+tt: without the stamp 811 differ (and 811 fills); without `sk_epoch` 4. Without `sk_drop` none does on the route itself
+(a copy given up is followed by a new upload there, which moves the stamp), so a test build gave a one-binding texture's
+bindings up under it at every 16th such lookup: 0 differ with `sk_drop`, 35 without.
+
+These are an emulator's times on a shared Mac. The console pair owed is `srctex=0`, `srckeep=0` and the default.
 
 #### atfree on the lit object draws (#470, `atfobj=`, 2026-12-23)
 
