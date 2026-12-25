@@ -376,6 +376,11 @@ python3 -I "$ROOT/tools/vita/returncheck.py" --stderr "$W/ret.err" --allow "$W/r
 tail -n 1 "$W/ret.log"
 # elf-drafts: the EE interpreter tools/host/draftcheck.py checks the main ELF's drafts in (hand-made words, no game data)
 python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
+# #509: the vitaGL backend's audit (scripts/audit_vitagl_backend.py) on made-up input, then on the port's own sources: every
+# recorder operation has its case and no file calls GXM directly but where the script allows it (no Vita toolchain needed)
+python3 -I "$ROOT/tests/host/vitagl_audit_test.py" 2> "$W/vglaudit.log" || { cat "$W/vglaudit.log" >&2; exit 1; }
+echo "vitagl_audit_test: PASS"
+python3 -I "$ROOT/scripts/audit_vitagl_backend.py" --source-only
 # The host's DMA chain walk (host/null/dmawalk.c) on made-up chains, when gcc -m32 works.
 # #194 (#182, host/null/pipes.c snap_texels, config snapchunk=): the GPU thread's texel copy in reused chunks
 # against the one buffer, on a ~48 MiB cache with room loads and a 3 MiB allocation cap. Built 32-bit like the
