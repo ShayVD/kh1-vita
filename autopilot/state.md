@@ -906,23 +906,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 125,
-    "lane": 7,
-    "branch": "batch/125",
-    "base": "8aef77d9",
-    "issues": [
-      509,
-      510,
-      492
-    ],
-    "merges": [
-      "bfb1ae7e",
-      "3bea02ab",
-      "ac2cda23"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -991,10 +975,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-124",
-        "commit": "f3b72d6c"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-125",
+        "commit": "f88a6927"
       },
-      "last_good": "f3b72d6c"
+      "last_good": "f88a6927"
     }
   },
   "lanes": [
@@ -1562,3 +1546,4 @@ continue.
 - 2026-12-25T05:20Z vita 7: #510 attempt 1 reported (the direct present's draw could be overtaken by a CPU write; presuse=1 waits for its fence or takes the GPU's copy; no such write on tt, dj, storm; pictures identical), key patch applied, reviewed (present and swap are under one lock), gating. In the next console log read the presuse line
 - 2026-12-25T05:47Z vita 7: #492 attempt 1 reported (moved lookup on dj 36-45 -> 14-20 us, tt within the spread; still dearer than srctex=0's 10-13; 0 differ in check mode, mutants caught), reviewed, gating. It found that srctex=1 and 0 draw different pictures on tt from frame 4342 on the ARM host, before this change too: filed as #511, next in line
 - 2026-12-25T05:51Z vita 7: batch 125 (509 510 492) sent to test without #307, so that #511 (p1) can start when it lands
+- 2026-12-25T07:55Z vita 7: batch 125 landed (f88a6927: 509 510 492). The run's FAIL was counters: tt walk gsreads and di3scene snap.pages within the known spread; gummi gsreads 1312 (known 632-1308), repeated twice a side: new 1108, 864, old 720, 1118: noise, the spread is now 632-1312
