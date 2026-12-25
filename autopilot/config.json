@@ -28,6 +28,16 @@
       "pad": "tests/host/pads/di_start.txt"
     },
     {
+      "name": "startsnd",
+      "timeout": 180,
+      "pad": "tests/host/pads/start_snd_vita.txt",
+      "config": [
+        "mc=ux0:data/kh1/mc-autopilot",
+        "snd=1",
+        "frames=400"
+      ]
+    },
+    {
       "name": "tt",
       "timeout": 900,
       "pad": "tests/host/pads/tt_vita.txt",
