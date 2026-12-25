@@ -36,6 +36,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_vu.c"
       ],
       "agent": "ad821149279b02d27"
+    },
+    {
+      "issue": 514,
+      "branch": "fix/514-vita-a-start-can-hang-on-a-black-screen",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-514",
+      "started_at": "2026-12-25T11:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/iop.c",
+        "host/null/plat_null.c",
+        "host/port/snd.c",
+        "docs/sound-boot-hang.md"
+      ],
+      "agent": "ac9e95ac0fa36440d"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1599,3 +1613,4 @@ continue.
 - 2026-12-25T09:49Z vita 7: dispatched #512 (attempt 1)
 - 2026-12-25T10:45Z vita 8: #477 attempt 1 reported (attab=1: misses at the fight's end 501 -> 164, no time gain proven, 2 MiB .bss), reviewed, gating. Filed #513: snap_want_xfer, the larger cost
 - 2026-12-25T11:15Z vita 7+8: batch 127 (397 477 and the natvb=1 removal) sent to test: #505 #305 #458 wait for its files. Vita session 0.8.312: tt-1, gum-1, gum-neon rc 0
+- 2026-12-25T11:54Z vita 7: Vita session 0.8.312, 9 of 34 runs in: dj-keep0 (srckeep=0) hung at the start on a black screen after se000.dat, so it measures nothing; run it again after the session. Filed #514 (p1), dispatched. #307 on the Vita, two runs a side: 22.5 22.5 on, 22.6 22.6 off: no gain in pictures
