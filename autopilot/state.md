@@ -928,19 +928,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 126,
-    "lane": 7,
-    "branch": "batch/126",
-    "base": "ff800002",
-    "issues": [
-      307
-    ],
-    "merges": [
-      "6036bfcc"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -1009,10 +997,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-125",
-        "commit": "f88a6927"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-126",
+        "commit": "18bcb1f1"
       },
-      "last_good": "f88a6927"
+      "last_good": "18bcb1f1"
     }
   },
   "lanes": [
@@ -1587,3 +1575,4 @@ continue.
 - 2026-12-25T09:22Z vita 7: the owner said yes to dropping natvb=1 from the normal and debug profiles: done on feat/natvb-default-profiles (fad1ee50, worktree ../kh1-vita-natvb; config_profiles_test PASS), to be merged into batch/127. #397's comments are still unanswered. Main PR #488 is merged; develop goes on. Batch 126 passed its run and waits for #307's gummi pictures (runs/batch-126-pics)
 - 2026-12-25T09:24Z vita 8: the owner said yes to #397: both comments corrected on docs/397-update-the-srcsig-comments-in-keys-gs-c (6b311bfd, worktree ../kh1-vita-issue-397; code without comments identical, merges cleanly with #477's branch), to be merged into batch/127 with make test. No owner question about natvb=1 or #397 is open any more
 - 2026-12-25T09:27Z vita 7+8: owner, 2026-12-25: "run anything you need on vita when its free. continue loop." A standing yes in this conversation for test runs and for installing the build under test, waiting for the hw lock. Session runtime/hw-0.8.312/run.sh started (34 runs, KH-Vita-0.8.312-batch126.vpk = d7c20588, VPK SHA-1 ac8baae5), queued behind a Spyro session; touch runtime/hw-0.8.312/STOP ends it after the current run; it puts 0.8.311 back at the end
+- 2026-12-25T09:49Z vita 7: batch 126 landed (18bcb1f1: 307), run PASS. Gummi pictures (runs/batch-126-pics, 8 frames, two runs a side): off, off2 and on2 identical in all 8; the first on run differed in 4 (7500-8101: warp background panels), so a one-off of that run, not the setting
