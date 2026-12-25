@@ -1538,6 +1538,11 @@ Without `ldprof`, three interleaved runs a side on Vita3K, `w_load_gen`:
 The times' ranges overlap, so they show no gain; the shares' do not, but the ops' total moved between the runs too. A
 console pair decides (room 8, `attab=0` against 1).
 
+Checks: `attab=2` over the whole Vita3K route compared 200,691 entries, 0 different; its window pictures at frames 3,500,
+3,900, 4,300, 4,700, 4,900, 5,100 and 5,250 are byte for byte the same with `attab` 0 and 1; so are the ARM host's 106 GS
+digests of the fight (every 50 frames to 5,300). A mutant whose hash look-up ignores the buffer's address was caught by
+both the check mode (55,712 of 79,564) and the digests.
+
 The largest part of `trxdir` is not the table. It is the hook, pipes.c `on_xfer`, ~4.5 us an upload in the diagnostic
 run, of which ~3.9 us is `snap_want_xfer` (#329, #486): it finds the rectangle's pages, then looks at all 512 pages of
 the bit map one by one. The rest is `nat_flush` (0.3 us) and the recording op (0.4 us).
