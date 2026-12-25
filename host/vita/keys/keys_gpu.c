@@ -121,6 +121,9 @@
  *       rbgjoin=0             #491 (docs/native-rb.md "rbgjoin"): each palette rbgpu draws in a GPU scene of its own (as
  *                             before); 1, the default: the second of two drawn one after the other goes into the first's
  *                             scene while that is still open (the rbgjoin line)
+ *       rbgsrc=0              #498 (docs/gs-clut-readback.md "rbgsrc"): the target a palette is drawn from is not marked
+ *                             as used by the palette's scene (as before); 1, the default: it is, so an upload into it
+ *                             waits until the GPU has drawn the palette (the rbgsrc line)
  *       pendfast=0            uploads into targets written by the CPU a word at a time (as before 2026-11-02); 1, the
  *                             default: a whole block inside the target as 8 rows of 8 pixels (gxm.c pend_write)
  *       regmap=0              2026-11-15: an indexed texture's region windows through the shader's clamp or taps (as
@@ -270,6 +273,10 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "rbgjoin") == 0) { /* #491: vitagl.c rbg_make, two palettes in one scene */
         extern int kh1_vita_rbgjoin;
         kh1_vita_rbgjoin = atoi(v) != 0;
+    }
+    else if (strcmp(line, "rbgsrc") == 0) { /* #498: vitagl.c rbg_make, the palette's source marked as used */
+        extern int kh1_vita_rbgsrc;
+        kh1_vita_rbgsrc = atoi(v) != 0;
     }
     else if (strcmp(line, "tgtpsm") == 0) { /* #486: cmdbuf.c, a transfer's targets by its own format's pages */
         extern int kh1_cmd_tgtpsm;
@@ -615,6 +622,19 @@ void kh1_keys_gpu_log_window(int part) {
             u32 j = kh1_vita_rbg_joined;
             vlog("kh1-vita: rbgjoin=%d: %u CLUTs drawn in the scene of the one before\n", kh1_vita_rbgjoin, j - j0);
             j0 = j;
+        }
+        { /* #498 (vitagl.c pal_after) */
+            extern int kh1_vita_rbgsrc;
+            extern volatile u32 kh1_vita_rbgsrc_n[2], kh1_vita_rbgsrc_gpu, kh1_vita_rbgsrc_us;
+            static u32 a0, b0, c0, u0;
+            u32 a = kh1_vita_rbgsrc_n[0], b = kh1_vita_rbgsrc_n[1], c = kh1_vita_rbgsrc_gpu, us = kh1_vita_rbgsrc_us;
+            vlog("kh1-vita: rbgsrc=%d: %u CPU writes into a target last used by a palette's scene, %u of them before the GPU had "
+                 "drawn it (1: waited, %u us; 0: the race), %u uploads by the GPU's copy instead\n", kh1_vita_rbgsrc, a - a0,
+                 b - b0, us - u0, c - c0);
+            a0 = a;
+            b0 = b;
+            c0 = c;
+            u0 = us;
         }
         { /* #486 (cmdbuf.c tgt_at, tgtpsm=2) */
             extern int kh1_cmd_tgtpsm;
