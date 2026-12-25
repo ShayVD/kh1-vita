@@ -24,22 +24,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a2cd8dd2c98b0e8c2"
     },
     {
-      "issue": 509,
-      "branch": "feat/509-vitagl-audit-allow-bigpool-s-one-memory",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-509",
-      "started_at": "2026-12-25T04:52Z",
-      "last_commit_at": null,
-      "files": [
-        "scripts/audit_vitagl_backend.py",
-        "tests/host/vitagl_audit_test.py",
-        "tests/port_selftest.sh",
-        "Makefile",
-        "docs/VITAGL-MIGRATION.md"
-      ],
-      "agent": "a408cef48f7030f47",
-      "reported": true
-    },
-    {
       "issue": 510,
       "branch": "feat/510-present-the-shown-target-is-not-marked",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-510",
@@ -945,8 +929,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "lane": 7,
     "branch": "batch/125",
     "base": "8aef77d9",
-    "issues": [],
-    "merges": [],
+    "issues": [
+      509
+    ],
+    "merges": [
+      "bfb1ae7e"
+    ],
     "step": "collecting"
   },
   "external": [
