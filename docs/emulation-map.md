@@ -890,7 +890,8 @@ whole. `lkop`'s `no entry` column counts the lookups the consumer answers (the w
 
 `srctex=0` is the old path. `srctex=2` is the check mode: the old path runs, and every lookup `srctex=1` would put is
 also put with the hash of the worker's answer. The consumer fills from the cells and compares (`fills differ`), and
-compares its cache's entry for the key (`entries differ`).
+compares its cache's entry for the key (`entries differ`). Since #511 it also checks the worker's share of the texture
+budget ("The worker's share", below).
 
 **What needs `gsmem.c`.** The cells of a texture over several bindings are `gsmem.c`'s state (`sb_of`, `sbd`,
 `sb_xy`, `tk_ok`), so `kh1_gsmem_tex_src_cells` is in `gsmem.c`. `pipes.c` names it as a weak symbol: a build without it
@@ -990,6 +991,34 @@ tt: without the stamp 811 differ (and 811 fills); without `sk_epoch` 4. Without 
 bindings up under it at every 16th such lookup: 0 differ with `sk_drop`, 35 without.
 
 These are an emulator's times on a shared Mac. The console pair owed is `srctex=0`, `srckeep=0` and the default.
+
+##### The worker's share (#511, `kh1_texcache_lend`, 2026-12-25)
+
+`srctex=1` splits the texture budget: the consumer's cache gets a quarter of it (1 M texels at most), the worker's the
+rest. A frame that draws more of the worker's own textures than its share had the last ones refused, though `srctex=0`
+keeps them all. A refused texture is a loose one: the GPU's side reads its texels from GS memory as the frame *left* it, so
+a texture whose slot was uploaded again later in that frame shows the later one's bytes.
+
+*Seen on* the ARM host's tt route, whose budget is 4 M texels (the worker's share: 3 M), first at frame 4232, bind 146: TEX0
+`213138c0 00000006` (TBP 38c0, T8, 256 x 256). The worker's cache held 3,115,008 texels, all drawn that frame. GS memory at the
+lookup hashes to `018cc78d`, what `srctex=0` binds; the loose texture had `58731c2a`. From frame 4244 the 128 x 64 texture at
+b980 went the same way. Refusals in frames 3576-3656 showed the right bytes: nothing was uploaded over that texture. `srctex=0` is right.
+
+**`kh1_texcache_lend=1`** (the default; `texcache.c` `take`, host `KH1_HOST_TEXLEND`; 0 refuses as before). When every entry the
+worker's cache holds is drawn this frame, it keeps the texture past its share, up to the whole budget. The next decodes drop
+older entries until it is back at its share. So the two caches can hold a quarter more than the budget (4 MiB of texels at
+most), and only in a frame that would have had loose textures.
+
+*The Vita's* budget is 12 M texels (`texcachemb=48`), so the share is 11 M: tt refuses nothing there. `texcachemb=16` gives it the
+host's budget and the same refusals.
+
+**`srctex=2` did not see it** because its worker's cache has the whole budget and answers every lookup as `srctex=0` does; it
+compared only the texels of lookups put by key. It now counts, at each frame's end, the entries the worker's own lookups drew
+(those put by key left out) against the texels and slots `srctex=1` leaves it (`kh1_pipes_sh_n`; `the worker's share .. check` at
+the end of the `srctex=` line: `past its texels` and `past its slots` must be 0). Its consumer's cache now has `srctex=1`'s slots
+too, so a consumer with no slot shows as `entries differ`.
+
+Still so: a frame past the whole budget, past the worker's 224 slots or past the consumer's own share gets loose textures.
 
 #### atfree on the lit object draws (#470, `atfobj=`, 2026-12-23)
 
