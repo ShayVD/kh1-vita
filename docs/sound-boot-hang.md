@@ -55,4 +55,6 @@ host runner and the null server (`snd=0`) are as they were.
   500 ms all load the title (7 of 7).
 - Not measured on a console: the fault is too rare there for a run to say anything.
 
-The Vita3K routes of the autopilot run with `snd=0`, the null server, which cannot show this fault: use `snd=1`.
+Most of the autopilot's Vita3K routes run with `snd=0`, the null server, which cannot show this fault. `di` and `startsnd`
+(#515) run the real driver, but a hung start still reaches `frames=`: only `HW_FAIL_RE` in `tools/vita/hw.game` fails it
+(docs/autopilot-routes.md, "The startsnd route").
