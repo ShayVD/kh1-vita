@@ -157,6 +157,7 @@ void (*kh1_iop_rec_write)(const void *p, u32 n);
 /* the replay's side: the EE bytes a sceSifGetOtherData reads (0: the EE's own) and no writes to the EE */
 const u8 *(*kh1_iop_replay_other)(u32 size);
 int kh1_iop_replay_no_ee;
+void (*kh1_iop_sif_put)(u8 *dst, const u8 *from, u32 size); /* #514: a write to the EE by the caller's own hand (snd.c); 0: copied */
 
 void kh1_iop_rec(u32 tag, u32 a, u32 b, u32 c, u32 d, const void *p, u32 len) {
     u32 h[6];
@@ -1134,7 +1135,10 @@ static __attribute__((noinline)) int hle(IopCtx *c, const IopStub *s) {
                 u32 src = rd32(p, c->pc), size = rd32(p + 8, c->pc);
                 u8 *dst = (u8 *)(unsigned long)rd32(p + 4, c->pc);
                 const u8 *from = kh1_iop_ptr(src, size);
-                if (dst && from && size && !kh1_iop_replay_no_ee) memcpy(dst, from, size);
+                if (dst && from && size && !kh1_iop_replay_no_ee) {
+                    if (kh1_iop_sif_put) kh1_iop_sif_put(dst, from, size); /* (#514: snd.c keeps the transfer count) */
+                    else memcpy(dst, from, size);
+                }
             }
             *v0 = 1;
             break;

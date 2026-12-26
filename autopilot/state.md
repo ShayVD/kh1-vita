@@ -25,35 +25,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a6ccce95082f5f17f"
     },
     {
-      "issue": 512,
-      "branch": "perf/512-gummi-flight-wm-00f37028-s-matrices-and",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-512",
-      "started_at": "2026-12-25T09:49:43Z",
+      "issue": 505,
+      "branch": "feat/505-natvb-s-index-copy-holds-24-mib-of-the",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-505",
+      "started_at": "2026-12-25T12:37Z",
       "last_commit_at": null,
       "files": [
-        "host/ovr/",
-        "docs/gummi-flight-profile.md",
-        "host/vita/keys/keys_vu.c"
+        "host/port/natdraw.c",
+        "host/port/natmap.c",
+        "host/port/natobj.c",
+        "host/port/b3870mesh.c",
+        "host/port/cmdbuf.c",
+        "host/include/platform/natdraw.h",
+        "host/include/platform/natmap.h",
+        "host/null/main.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/vita-gpu-memory-stalls.md"
       ],
-      "agent": "ad821149279b02d27"
-    },
-    {
-      "issue": 514,
-      "branch": "fix/514-vita-a-start-can-hang-on-a-black-screen",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-514",
-      "started_at": "2026-12-25T11:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/iop.c",
-        "host/null/plat_null.c",
-        "host/port/snd.c",
-        "docs/sound-boot-hang.md",
-        "host/vita/keys/keys_audio.c",
-        "tests/host/sndcount_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "ac9e95ac0fa36440d",
-      "reported": true
+      "agent": "a2b42146c223107c7"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -309,6 +298,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "result": "27/27 rc=0; gsworker=2 worse everywhere (-0.9..-2.9, #330 not met); gumfast=24 +0.94 pics/s and -30 ms game on the flight (default to 24); natmapc5=2 ties (owner: on if better; on for exact ST); clutmm, natgsdirect, rablk, texkept no console cost",
       "owner": "the vita is free for you to test these now / run these too",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.301"
+    },
+    {
+      "target": "vita",
+      "date": "2026-12-25",
+      "vpk": "KH-Vita-0.8.312-batch126.vpk",
+      "sha1": "ac8baae5",
+      "commit": "d7c20588",
+      "fps": {
+        "tt-first-district-event": 28.9,
+        "dj-fight": 28.5,
+        "di5-storm": 28.3,
+        "di8-darkside-end": 29.7,
+        "gummi-flight": 22.5,
+        "tt2-walk": 30.0,
+        "di3-day-end-cutscene": 29.3,
+        "items-menu": 49.1
+      },
+      "result": "34/34 rc=0, dj-keep0 hung at the start (#514); srcback=1 -12 % GS worker at the fight end; the other 12 A/Bs no gain in pictures",
+      "owner": "run anything you need on vita when its free. continue loop.",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.312"
     }
   ],
   "perf_candidates": [
@@ -561,9 +570,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "srcback=1 (effects uploads taken back)",
       "ab": "room 8 Darkside fight, srcback=0 vs 1",
       "read": "GS worker ms a window, w_load_gen and w_big_drop shares",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: bound anew 24,935 to 52 and 22,160 to 2,808; time not measured"
+      "note": "Vita3K: bound anew 24,935 to 52 and 22,160 to 2,808; time not measured",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 473,
@@ -613,21 +623,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "blitmap (texture-animation copies touch no target)",
       "ab": "di5storm, blitmap=0 vs default, one VPK; one blitmap=2 run",
       "read": "GPU ms and pictures/s in the storm windows",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 446,
       "what": "srctex=1 against srctex=0 (texture lookups answered on the consumer)",
       "ab": "ttnew and dj, srctex=0 vs 1, one VPK",
       "read": "GS worker busy ms a window and the w_ppp_ref op time, not only pictures/s",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 489,
       "what": "lzfmt=1 (rectangle reads in unknown formats store no waiting block)",
       "ab": "di3new and di5storm, lzfmt=0 vs 1, one VPK; ttnew if there is time",
       "read": "GS worker busy ms a window",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 482,
@@ -641,14 +654,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "tgtpsm=1 (a transfer names its targets by its own format)",
       "ab": "di5storm, gputime=1 passinfo=1, tgtpsm=0 vs 1, one VPK; one tgtpsm=2 run",
       "read": "3D target scenes and ms, pictures/s; 0 differed with 2",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 400,
       "what": "freeclean beside snapver",
       "ab": "ttnew, freeclean=0 vs 1, one VPK",
       "read": "gpu.gsreads, gs.snap.pages, GS worker ms, pictures/s",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 460,
@@ -662,14 +677,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "smapskip=1 (repeats left out of the send-side block map; acts only with smap on, smap stays 0)",
       "ab": "ttnew and dj, one VPK: smap=0; smap=1 smapskip=0; smap=1 smapskip=1; one run smap=2",
       "read": "the smap= line us and blocks per window, the game thread ms; smap=2: 0 wrong, 0 differ, 1 thread",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 491,
       "what": "rbgjoin=1 (both HUD display palettes in one GPU scene)",
       "ab": "di5_storm_vita.txt goto=1,5,14 and ttnew, gputime=1: rbgjoin=0 against 1; one run rbgpu=2 rbgjoin=1",
       "read": "? scenes, ms, pictures a second; first grep the logs for frame's copy failed: with it on one side only, pages and gsreads cannot be compared; rbgpu=2: compared > 0, 0 differ",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 501,
@@ -683,41 +700,53 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "heapres=6 (6 MiB of the heap kept free by dropping textures undrawn for 120 frames)",
       "ab": "ttnew, tt2new, di3new: heapres=0 against the default; also Destiny Islands room 2",
       "read": "the heap: and heapres= lines (least free, failures, times too few were old, free app memory), decodes, pictures/s, frame's copy failed; the cost of mallinfo and the malloc wrapper",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 497,
       "what": "pendhi=1 (a T8H / T4H upload writes only the alpha bits it owns into a target, nothing into the display)",
       "ab": "ttnew with pendhi=2, one run",
       "read": "the pendhi= line after game frame 2,900: pixels whose colour pendhi=0 would have changed",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 459,
       "what": "palsrc=1 palhold=1 (HUD palettes named by their CLUT load: 91 % fewer CLUT buffer reads, 58 % fewer palette commands in room 8)",
       "ab": "DI room 8 fight (di8_darkside_win_vita.txt), dj, ttnew: palsrc=0 palhold=0 against the default",
       "read": "texture lookups' palette part, the gs worker: busy time, palsrc= (differ), pictures/s",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 492,
       "what": "srckeep=1 (a repeated texture lookup keeps its key and cells: dj 14-20 us a moved lookup against 36-45 in Vita3K)",
       "ab": "ttnew and dj: srctex=0, srckeep=0 and the default",
       "read": "gs worker: busy ms, w_ppp_ref op time, srctex= line, pictures/s",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 307,
       "what": "neon bit 14: the Gummi object loop, its draw and the block products (host samples 11.7-12.6 % of the game thread to 7.1-7.2 %)",
       "ab": "gummi flight, frames 7000-9000: neon=0x3fff and the default",
       "read": "split: the rest (the game code), pictures/s",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 477,
       "what": "attab=1 (the transfer address table: 1.5 Mi addresses, looked up by a hash; at the fight end 501 misses to 164)",
       "ab": "room 8 Darkside fight (goto=1,8,20), attab=0 against 1, one VPK",
       "read": "GS worker busy ms and w_load_gen share, frames 4500-5300; the heap: line (2 MiB more .bss)",
+      "status": "queued"
+    },
+    {
+      "issue": 512,
+      "what": "neon bit 15, wmcurve (the effect matrix wm_00f37028 and one curve search for point and tangent; host share of the game thread 5.8 to 4.2 %)",
+      "ab": "gummi flight, neon=0x7fff against the default, one VPK; low priority: #307, the larger cut in the same loop, showed no gain in pictures on the Vita",
+      "read": "split: game code ms, frames 7000-9000",
       "status": "queued"
     }
   ],
@@ -953,12 +982,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "job": null,
   "batch": {
-    "n": 128,
+    "n": 129,
     "lane": 7,
-    "branch": "batch/128",
-    "base": "ac770abc",
-    "issues": [],
-    "merges": [],
+    "branch": "batch/129",
+    "base": "fcabf8b3",
+    "issues": [
+      512,
+      515
+    ],
+    "merges": [
+      "c2b53d9f",
+      "1ee53f99"
+    ],
     "step": "collecting"
   },
   "external": [
@@ -1029,10 +1064,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-127",
-        "commit": "5ef4ac10"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-128",
+        "commit": "8ed187e3"
       },
-      "last_good": "5ef4ac10"
+      "last_good": "8ed187e3"
     }
   },
   "lanes": [
@@ -1614,3 +1649,15 @@ continue.
 - 2026-12-25T11:54Z vita 7: Vita session 0.8.312, 9 of 34 runs in: dj-keep0 (srckeep=0) hung at the start on a black screen after se000.dat, so it measures nothing; run it again after the session. Filed #514 (p1), dispatched. #307 on the Vita, two runs a side: 22.5 22.5 on, 22.6 22.6 off: no gain in pictures
 - 2026-12-25T12:35Z vita 7+8: batch 127 landed as 5ef4ac10 (tested 59734cf0: 397 477, natvb=1 out of the profiles): ten routes, link check, make test. The gate's FAIL was two counters in the known spread: gummi gsreads 974 (632-1312), di3scene snap.pages 1798 (1611-1798). Vita: srctex=1 28.9 against 28.9 on tt, dj 29.1 28.0 against 28.1
 - 2026-12-25T12:37Z vita 7: #514 attempt 1 reported: cause proven (the boot waits for a non-zero transfer count that two driver ticks can take to 0 before its first look), fix sndcount=1; both patches reviewed and applied, gating. Filed #515 (snd=1 start in the gate)
+- 2026-12-25T12:37Z vita 7+8: dispatched #505 (attempt 1). Running: #511 #512 #505; #514 in its gate
+- 2026-12-25T12:40Z vita: owner: "install latest develop on vita when the tests finish" (the 0.8.312 session). Install the newest landed develop VPK as KH-Vita-0.8.313 after the session's put-back and the dj-keep0 repeat; this replaces 0.8.311 as the owner's build. #514's fix goes in if its batch has landed by then
+- 2026-12-25T12:42Z vita 7: #514 gated, batch 128 (514 alone) sent to test at once so the owner's install after the Vita session can have it
+- 2026-12-25T12:59Z vita 7: #512 attempt 1 reported (neon bit 15 wmcurve: 0 of 90875 curve results and 54714 matrices differ, 9000 digests equal, host share 5.8 -> 4.2 %), reviewed, gating. func_00f630c0 (0.6-0.7 % of the game thread) not filed: #307's larger cut gave no pictures on the Vita. Vita session: 18 of 34
+- 2026-12-25T13:34Z vita 7: #512 gated (PASS), waits for batch 129: batch 128 is testing. Vita storm runs: all on 28.3, blitmap=0 28.3, tgtpsm=0 28.3, lzfmt=0 28.2, rbgjoin=0 28.1: no gain in pictures
+- 2026-12-25T14:55Z vita 7+8: Vita session 0.8.312 done, 34 of 34, 0.8.311 put back (READBACK IDENTICAL), runtime/hw-0.8.312/RESULTS.md: srcback=1 (#448) -12 % of the GS worker at the Darkside fight's end; no gain in pictures from #307 #400 #427 #446 #459 #481 #486 #489 #491 #492 #497 #499. Filed #516 (item menu, 46-55 pictures/s). The dj-keep0 repeat is dropped: #514's cause is proven and tt answered srckeep. The owner's install (runtime/hw-0.8.313-install/install.sh, reads vpk.txt at each try) waits for the Spyro session's lock
+- 2026-12-25T15:17Z vita 7: batch 128 landed as 8ed187e3 (tested d8a27c13: 514): ten routes, link check, make test in the gate. The gate's FAIL was two counters in the known spread: tt walk gsreads 466 (385-626), gummi gsreads 1002 (632-1312). The owner's install now points at KH-Vita-0.8.314-batch128.vpk
+- 2026-12-25T15:17Z vita 7: batch 129 open with #512; #505 and #511 to join it when gated
+- 2026-12-25T15:18Z vita 7: dispatched #515 (attempt 1). Running: #511 #505 #515
+- 2026-12-25T15:33Z vita 7: #515 attempt 1 reported: route startsnd (snd=1, 400 frames, 20 s); a hung start still reaches frames= and passed, so HW_FAIL_RE in tools/vita/hw.game now fails a run with no picture by frame 200 (patch reviewed and applied), gating. Kit candidate: a per-route must_log in routes[], a route that never reaches its room exits 0 today
+- 2026-12-25T15:40Z vita 7: #515 gated and in batch 129 (512 515); it waits for #505 and #511
+- 2026-12-25T23:50Z vita 7: the Mac's battery ran out 2026-12-25 16:43 (asleep to 00:33, then lid closed 00:34). Install of 0.8.314 NOT done (install2.sh gave up on its elapsed limit; the Vita does not answer; --put-eboot stops a running game, so ask the owner before the retry: runtime/hw-0.8.313-install/install2.sh, then check.sh). #511 waits for job10 (frame 4948), #505 runs, batch 129 (512 515) waits for both
