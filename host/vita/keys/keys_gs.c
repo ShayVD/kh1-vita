@@ -207,8 +207,10 @@
  *                             (gsmem.c sbm); 2: check mode
  *       srcsig=0              2026-11-16 (road step 11): with srchash, a texture's signature that takes a waiting block's
  *                             hash from the memo leaves the block waiting, a note in the frame copy that the GPU thread
- *                             decodes (as 0.5.32-0.8.0); 1, the default: the GS worker stores it there, as srchash=0
- *                             did (gsmem.c kh1_gsmem_tex_sig, docs/gs-ops-wait.md)
+ *                             decodes (as 0.5.32-0.8.0); 1: the GS worker stores it there and then, as srchash=0 did
+ *                             (0.8.210-0.8.261); 2, the default (#291): the block is noted, and the GS worker stores
+ *                             it at the frame copy if it is still waiting (gsmem.c kh1_gsmem_tex_sig, sig_flush,
+ *                             docs/gs-ops-wait.md)
  *       kbpages=0             2026-11-13 (gs-ops): an unchanged upload matched by its generation whose pages were
  *                             stored to since goes through every kept block of its rectangle (as before); 1, the
  *                             default: only the blocks in those pages (gsmem.c kb_apply)
@@ -439,7 +441,10 @@
  *                             every block waiting in a source, as before; 1, the default: none, it reaches no block; 2:
  *                             check mode, the bytes left waiting compared at each frame copy and their store (the `lzfmt=` line)
  *       ldprof=1              #448: profiling, 0 the default: w_load_gen's and w_big_drop's time by part, and why a
- *                             small load is no repeat (the `ldprof=` line; every load timed)
+ *                             small load is no repeat (the `ldprof=` line; every load timed); #477: the transfer's address
+ *                             table's look-ups found and not (the `ldprof=1: address table` lines)
+ *       attab=0               #477: the transfer's address table holds 1 Mi pixels and is scanned, as before; 1, the default:
+ *                             1.5 Mi, looked up by a hash first; 2: check mode, each entry found compared (the `attab=` line)
  *       freeclean=0           #327: a kept copy given up (ldsrc) marks page 0 dirty so a take comes to free it (as
  *                             before; the take moves page 0's version, so textures over page 0 are read again from the
  *                             frame copy); 1, the default: the take comes by the buffers waiting (snap_same), page 0
@@ -704,7 +709,8 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "srcback") == 0) kh1_gsmem_srcback = atoi(v); /* #448 (gsmem.c) */
     else if (strcmp(line, "srcwait") == 0) kh1_gsmem_srcwait = atoi(v); /* #448 (gsmem.c) */
     else if (strcmp(line, "lzfmt") == 0) kh1_gsmem_lzfmt = atoi(v); /* #489 (gsmem.c) */
-    else if (strcmp(line, "ldprof") == 0) { extern int kh1_gs_ldprof; kh1_gs_ldprof = atoi(v); } /* #448 (gsimage.c) */
+    else if (strcmp(line, "ldprof") == 0) { extern int kh1_gs_ldprof, kh1_gsmem_atprof; kh1_gs_ldprof = kh1_gsmem_atprof = atoi(v); } /* #448 (gsimage.c), #477 (gsmem.c) */
+    else if (strcmp(line, "attab") == 0) { extern int kh1_gsmem_attab; kh1_gsmem_attab = atoi(v); } /* #477 (gsmem.c) */
     else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
     else if (strcmp(line, "ldgen") == 0) { extern int kh1_gs_ldgen; kh1_gs_ldgen = atoi(v); } /* stage 7 (gsimage.c) */
@@ -770,6 +776,15 @@ void kh1_keys_gs_log_window(int part) {
                      "compared, %u differ\n", kh1_gsmem_lzfmt, q[0] - q0[0], q[1] - q0[1], q[2] - q0[2], q[3] - q0[3]);
                 memcpy(q0, q, sizeof q0);
             }
+            { /* #477 (gsmem.c attab) */
+                extern int kh1_gsmem_attab;
+                extern u32 kh1_gsmem_attab_n[3];
+                static u32 q0[3];
+                const u32 *q = kh1_gsmem_attab_n;
+                vlog("kh1-vita: attab=%d: %u entries found by their hash; check: %u compared, %u differ\n", kh1_gsmem_attab,
+                     q[0] - q0[0], q[1] - q0[1], q[2] - q0[2]);
+                memcpy(q0, q, sizeof q0);
+            }
             s0[4] = kh1_gsmem_src_binds;
             s0[5] = kh1_gsmem_src_repeats;
             if (kh1_gs_ldprof) {
@@ -786,6 +801,19 @@ void kh1_keys_gs_log_window(int part) {
                 memcpy(u0, kh1_gsmem_ldp_us, sizeof u0);
                 memcpy(n0, kh1_gsmem_ldp_n, sizeof n0);
                 memcpy(w0, kh1_gsmem_ldp_why, sizeof w0);
+                { /* #477 (gsmem.c kh1_gsmem_atprof): the transfer's address table */
+                    extern u32 kh1_gsmem_at_n[2][8], kh1_gsmem_at_us[2][3];
+                    static u32 a0[2][8], t0[2][3];
+                    for (j = 0; j < 2; j++) {
+                        const u32 *a = kh1_gsmem_at_n[j], *b = a0[j], *t = kh1_gsmem_at_us[j], *c = t0[j];
+                        vlog("kh1-vita: ldprof=1: address table, %s: %u found (%u entries compared), %u not (%u compared, %u "
+                             "pixels), started again %u no entry, %u no room, most held %u; us look-up %u, new %u, hook %u\n",
+                             j ? "others" : "small loads", a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3], a[4] - b[4],
+                             a[5] - b[5], a[6] - b[6], a[7], t[0] - c[0], t[1] - c[1], t[2] - c[2]);
+                    }
+                    memcpy(a0, kh1_gsmem_at_n, sizeof a0);
+                    memcpy(t0, kh1_gsmem_at_us, sizeof t0);
+                }
             }
         }
         { /* #327 (gsimage.c ldsrclarge, gsmem.c freeclean; the small loads: main.c's smlsrc= line) */

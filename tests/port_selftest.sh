@@ -1207,6 +1207,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/tests/host/sound_test.c" "$ROOT/host/null/sound.c"
   "$W/sound_test" > "$W/sound.log" || { cat "$W/sound.log"; exit 1; }
   tail -n 1 "$W/sound.log"
+  # the sound transfers' count with the driver on its own thread, the boot's wait in forced orders (host/port/snd.c, #514)
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/port" \
+      -o "$W/sndcount_test" "$ROOT/tests/host/sndcount_test.c" "$ROOT/host/port/snd.c"
+  "$W/sndcount_test" > "$W/sndcount.log" || { cat "$W/sndcount.log"; exit 1; }
+  tail -n 1 "$W/sndcount.log"
   # the voice clips' streams through the SPU2 model, on the ARM mix and the DSP's stand-in (host/port/spu2.c, #469)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -fno-strict-aliasing -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -I"$ROOT/host/port" -o "$W/sndstream_test" "$ROOT/tests/host/sndstream_test.c" "$ROOT/tools/host/ngsstub.c" \
