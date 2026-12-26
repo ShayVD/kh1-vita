@@ -35,6 +35,28 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a1b1483c26c49db40",
       "reported": true
+    },
+    {
+      "issue": 530,
+      "branch": "fix/530-save-point-render-target-memory",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-530",
+      "started_at": "2026-12-26T22:31Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsmem.c",
+        "host/vita/main.c",
+        "host/vita/vitagl.c",
+        "host/vita/keys/keys_gs.c",
+        "tools/vita/build.py",
+        "docs/gs-worker-ops.md",
+        "docs/vita-main-memory.md",
+        "tests/host/staticmem_test.py",
+        "tests/port_selftest.sh",
+        "scripts/audit_vitagl_backend.py",
+        "tests/host/vitagl_audit_test.py"
+      ],
+      "agent": "coordinator",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
