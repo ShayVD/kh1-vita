@@ -78,4 +78,41 @@ Yes. The code is the same, and develop 31422e07 shows it in Vita3K. No save near
     goto=16,31,61 skipscenes=1 scenelog=1
 
 with a pad script that loads any save and then does nothing. Room 31 starts its event by itself, the stores run once a
-picture until the change to room 32, and the same event files load as on the console. Vita3K's times say nothing about the console's.
+picture until the change to room 32, and `ew32_t011`, `ew33_a023` and `ew33_a022` load in the console's order. Vita3K's
+times say nothing about the console's.
+
+## What can be done
+
+### First step: a cheaper store
+
+A patch is proposed with #333 (keys in `docs/gs-store-readback.md` once it is applied):
+
+- ask the GPU target first, and read the GS memory model only when the target has no answer (`gsstorefirst=1`);
+- average with integer compares (`gsstorevec=1`), the same bytes;
+- let the DMA write the heap's buffer, as an opt-in (`gsstoredma=2`), because the console must first show that the
+  CPU's caches stay in step with it;
+- count every store in the watchdog, so that a slow stretch like this one names itself.
+
+In Vita3K on the route above, 876 stores were checked against the old loop and none differed. The first 30 or so stores
+read in 22 ms on average with the patch and 80 ms without it, one run each on a busy Mac.
+
+What to expect on the console is an estimate from instruction counts, not a measurement: the read from 112 ms to
+somewhere between 50 and 75, and 40 to 50 ms less on the game thread. That would make a picture 70 to 105 ms instead of 182
+in the loading part, and 165 to 200 ms instead of 276 in the event: about 5 or 6 pictures a second there, not 15.
+
+### Second step: the filter on the GPU
+
+The filter only needs the picture's green channel, drawn over the picture in one colour. The GPU can do that from the
+display target with no store, no loop and no load back. That would remove the 132 ms wait and most of the thread's
+extra work, which leaves about 100 ms of today's 276, and less if the GS worker's wait shrinks too. It is the step that
+could bring the event to 10 pictures a second or more. It is not written.
+
+## The console run that is owed
+
+With the patch, the route above and the same pad script:
+
+1. `gsstoresplit=1 gsstorechk=1`: the `GS store` lines give copying and averaging apart, and `differ` must stay 0.
+2. No extra keys: pictures a second and the `gs stores from targets` line through room 31.
+3. `gsstorefirst=0 gsstorevec=0`: the same without the changes.
+4. `gsstoredma=2 gsstorechk=1`: `by the CPU` should fall to 0 or 1 a store, and `differ` must stay 0. If it does not, the
+   caches are not kept in step and 2 must not become the default.
