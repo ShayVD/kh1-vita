@@ -25,6 +25,8 @@ its run still gets the PS2's bytes, so what counts is the run's end. One row per
   ftab     the same, the word after the run is something else
   one      the run ends within one element of the indexed access: the name is only a base that the index counts from
            1, or the table is cut.  Such a name also cuts the object before it on the PS2 (D_003DABCC did)
+  part     the object is no whole number of the elements its index counts: its last element is cut, or its name is a
+           field inside the first one
   ptab+    a table of data pointers, no visible bound, one more data pointer after the run
   ptab     the same, the word after the run is something else
   data+    other initialised data, no visible bound, and the PS2's element after the run looks like the table's own
@@ -34,10 +36,16 @@ its run still gets the PS2's bytes, so what counts is the run's end. One row per
   kept     any other table whose next element in the PS2 is still next in the port (the run goes on)
   passed   the address goes to a function that indexes it, or into memory: no index here to judge
 The other objects (every index bounded inside the run, or none) are only counted.  "+n" after the element count is the
-room to the run's end in elements.
+room to the run's end in elements.  "word" is what the PS2 has right after the run: f or d (a pointer to a function or to
+data), 0, F (a float), i (a small number), x (anything else), - (.bss).  A pointer table whose next word is no pointer
+cannot have been read past its end on the PS2 either.
 
-Also printed: the C lines that index with `k - 1` (they read before the start when k is 0), and any non-zero byte of the
-PS2's .data that no port object holds and that game code names (a table cut short with nothing after it)."""
+Also printed:
+  cut?       an object followed by a name that code indexes, at an address that is no multiple of 8: ee-gcc aligns every
+             array to 8, so that name is no array but the base of an index that starts at 1 (or a field), and the
+             element it stands on may be the last one of the object before it.  D_003DABCC after D_003D9FE0 is one
+  k - 1      the C lines that index with `k - 1`: they read before the start when k is 0
+  uncovered  bytes of the PS2's .data, not all 0, that no port object holds and that game code names"""
 from __future__ import annotations
 
 import argparse
@@ -60,7 +68,7 @@ DATA_START, BSS_START, DATA_END = 0x00272C70, 0x00494080, 0x006A0000
 RODATA_START = 0x0048CC38  # from here on mostly the strings and switch tables of the PS2's compiler
 OVL_START, OVL_END = 0x00F20000, 0x01000000
 SDK_START = 0x0024F2E0  # src/sdk is not in the port (layoutcheck.py)
-CLASSES = ("fixed", "bound", "ftab+", "ftab", "one", "ptab+", "ptab", "data+", "data", "bss", "kept", "passed")
+CLASSES = ("fixed", "bound", "ftab+", "ftab", "one", "part", "ptab+", "ptab", "data+", "data", "bss", "kept", "passed")
 STRIDE_MAX = 0x1000  # a larger "stride" is a shift of something that is no index
 NAME = re.compile(r"D_[0-9A-F]{8}")
 
@@ -138,7 +146,7 @@ def scale(insns, i, reg, depth=0):
     """(root, multiplier) of register reg before instruction i: how often the loop counter or index `root` is
     counted in it, following shifts, adds and moves back in a straight line; None when it is an address part."""
     import mips
-    for j in range(i - 1, max(-1, i - 60), -1):
+    for j in range(i - 1, max(-1, i - 400), -1):
         w = insns[j].word
         o, fn = mips.op(w), mips.funct(w)
         if o == 0 and mips.rd(w) == reg and fn not in (0x08, 0x18, 0x19, 0x1A, 0x1B):
@@ -352,6 +360,8 @@ def classify(kinds, reads, obj, end, read, ptrs):
         return "ftab+" if ptrs.get(end) == "f" else "ftab"
     if any(r[2] and end - r[0] <= r[2] for r in direct):
         return "one"
+    if any(r[2] > 4 and r[2] <= STRIDE_MAX and (base + obj[1] - r[0]) % r[2] for r in direct):
+        return "part"
     if sh == "d":
         return "ptab+" if ptrs.get(end) == "d" else "ptab"
     if end - (base + obj[1]) >= max([4] + [r[2] for r in direct if r[2] <= STRIDE_MAX]):
@@ -362,13 +372,12 @@ def classify(kinds, reads, obj, end, read, ptrs):
 
 
 def reviewed_names(path):
-    """Names the review document lists in a table row (`| D_XXXXXXXX | verdict |`): name -> verdict."""
+    """The names in the first cell of a review document's table rows (`| D_XXXXXXXX, ... | verdict |`): name -> verdict."""
     out = {}
     for ln in Path(path).read_text().splitlines():
         f = [x.strip() for x in ln.strip().strip("|").split("|")]
-        m = re.match(r"`?(D_[0-9A-F]{8})`?", f[0]) if ln.startswith("|") and len(f) > 1 else None
-        if m:
-            out[m.group(1)] = f[1]
+        if ln.startswith("|") and len(f) > 1:
+            out.update(dict.fromkeys(NAME.findall(f[0]), f[1]))
     return out
 
 
@@ -378,7 +387,8 @@ def main(argv=None) -> int:
     ap.add_argument("--ps2", type=Path, help="the user's own SLPS_251.98")
     ap.add_argument("--reviewed", type=Path, help="mark the rows this document classifies (docs/decomp-overreads.md)")
     ap.add_argument("--tsv", type=Path, help="write every row, all classes")
-    ap.add_argument("--show", default="fixed,bound,ftab+,ftab,one,ptab+,ptab,data+", help="classes to print (default %(default)s)")
+    ap.add_argument("--show", default="fixed,bound,ftab+,ftab,one,part,ptab+,ptab,data+,data",
+                    help="classes to print (default %(default)s)")
     a = ap.parse_args(argv)
     from elf32 import Elf
     objs, ovl = port_objects((s.name, s.value, s.size, s.type) for s in Elf.load(a.port).symbols() if s.shndx)
@@ -435,14 +445,15 @@ def main(argv=None) -> int:
         stride = min((r[2] for r in reads.values() if r[1] == "idx" and 0 < r[2] <= STRIDE_MAX), default=0)
         size = ("%d%s x 0x%x" % (o[1] // stride, "+%d" % n if (n := (end - o[0]) // stride - o[1] // stride) else "",
                                  stride)) if stride else "0x%x%s" % (o[1], "+0x%x" % n if (n := end - o[0] - o[1]) else "")
+        nk = "-" if end >= BSS_START else word_kind(end, ps2.read, ptrs)
         who = sorted({f for (f, _pc), r in reads.items() if r[1] == "idx"}) or sorted(funcs)
         who = ["%s=%s" % (n, defs.get(n, "?")) for n in (fname.get(f, "func_%08x" % f) for f in who)]
         table.append((CLASSES.index(c), o[0], c, "\t".join((
-            c, known.get(name, "-"), name, size, nxt[2], ",".join(sorted(kinds)),
+            c, known.get(name, "-"), name, size, nxt[2], nk, ",".join(sorted(kinds)),
             " ".join(who[:4]) + (" +%d" % (len(who) - 4) if len(who) > 4 else ""))), name))
     table.sort()
     show = a.show.split(",")
-    print("class\treviewed\tobject\telements\tnext in the PS2\twhy\treaders")
+    print("class\treviewed\tobject\telements\tnext apart\tword\twhy\treaders")
     for _k, _a, c, ln, _n in table:
         if c in show:
             print(ln)
@@ -454,6 +465,12 @@ def main(argv=None) -> int:
     if a.reviewed:
         left = [r[4] for r in table if r[2] in show and r[4] not in known]
         print("%d of the printed objects are not in %s: %s" % (len(left), a.reviewed, " ".join(left) or "-"))
+    classes = {r[4]: r[2] for r in table}
+    for x, n in apart:
+        who = sorted({f for (f, _pc), r in acc.get(n[0], {}).items() if r[0] == "idx" and r[2] != "case" and f < SDK_START})
+        if n[0] % 8 and n[0] - (x[0] + x[1]) < 8 and who:
+            print("cut?\t%s (0x%x, %s)\t-> %s, indexed by %s" % (x[2], x[1], classes.get(x[2], "no access past its end"), n[2],
+                  " ".join("%s=%s" % (fname.get(f, "func_%08x" % f), defs.get(fname.get(f), "?")) for f in who[:3])))
     for name in sorted(uses):
         for f, ln, fn, k in uses[name]:
             if re.search(r"-\s*\d+$", k) and not f.startswith("nonmatchings"):
@@ -465,7 +482,7 @@ def main(argv=None) -> int:
             print("uncovered\t%08x..%08x\tafter %s" % (x, y, objs[bisect.bisect_right(starts, x) - 1][2]))
     if a.tsv:
         a.tsv.parent.mkdir(parents=True, exist_ok=True)
-        a.tsv.write_text("class\treviewed\tobject\telements\tnext\twhy\treaders\n" + "".join(r[3] + "\n" for r in table))
+        a.tsv.write_text("class\treviewed\tobject\telements\tnext\tword\twhy\treaders\n" + "".join(r[3] + "\n" for r in table))
     return 0
 
 
