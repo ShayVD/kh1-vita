@@ -11,23 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 516,
-      "branch": "perf/516-item-menu-two-unchanged-large-uploads-a",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-516",
-      "started_at": "2026-12-26T13:48Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md",
-        "tests/host/ldunder_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "a41fd8e7bd557c145",
-      "reported": true
-    },
-    {
       "issue": 338,
       "branch": "fix/338-audit-decomp-arrays-the-ps2-code-reads",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-338",
@@ -1026,12 +1009,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/130",
     "base": "b0085a1a",
     "issues": [
-      371
+      371,
+      516
     ],
     "merges": [
-      "7ada1f5a"
+      "7ada1f5a",
+      "605bd788"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1709,3 +1694,4 @@ continue.
 - 2026-12-26T14:18Z vita 7: #371 gated and in batch 130
 - 2026-12-26T15:03Z vita 7: #516 attempt 1 reported: ldunder=1, the item menu's stored frame stores 28 blocks a picture (768 before), 56 hashed (796); its test applied; pipes.c and texcache.c not touched, off its Files; console A/B queued; gating
 - 2026-12-26T15:05Z vita 7+8: filed #518 (partial formats over a waiting CT32 block) and #519 (ARM host with KH1_HOST_GXM stops at the item menu); #338 #438 #334 #245 name single docs files now; dispatched #338 and #438; the rest waits for batch 130 (#371 + #516)
+- 2026-12-26T15:07Z vita 7: #516 gated and in batch 130; batch 130 (#371 #516) testing
