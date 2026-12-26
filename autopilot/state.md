@@ -33,7 +33,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tools/host/idxmax.py",
         "docs/decomp-overreads.md"
       ],
-      "agent": "a1b1483c26c49db40"
+      "agent": "a1b1483c26c49db40",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1761,3 +1762,4 @@ continue.
 - 2026-12-26T22:19Z vita 7+8: owner, 2026-12-26: "put latest vpk on vita": KH-Vita-0.8.317-batch131.vpk (6f80300c, batches 118-131 over 0.8.311) installed, READBACK IDENTICAL (eboot SHA-1 f0d05811), runtime/hw-0.8.313-install/installed-0.8.317.txt. The put-back build is now 0.8.317. The card's config.txt has no line that overrides a new default. The yes was for the install: no check run and no A/B started; ask whether the Vita is free first
 - 2026-12-26T22:20Z vita 7+8: owner, asked whether the Vita is free for the queued tests: "Not now, I'm playing" (on 0.8.317). No device access at all, not even a log read, until the owner says it is free; the queued console A/Bs wait
 - 2026-12-26T22:40Z vita 8: owner: "pull latest log from vita, done playing. and crashed pull that too and fix, it happened when i went to save at save point". Logs, core and a copy of the saves in runtime/owner-crash-20261226. Cause: main memory used up (the heap line's figure 4,096 KiB at the title, -2,048 before the crash; at_pool +2 MiB of .bss since #477, batch 127), a menu's render target got SCE_GXM_ERROR_OUT_OF_MEMORY and vitaGL drew without a scene. Filed #530 (p1), fixed by the coordinator on fix/530-save-point-render-target-memory (e626085f, worktree ../kh1-vita-issue-530; link-only copy ../kh1-vita-hotfix); make test rc 0. Hot-fix VPK build/VPK/KH-Vita-0.8.318-savefix.vpk = develop 6f80300c's code + the fix. Vita session runtime/hw-0.8.317-crash (run.sh, run2.sh) running: old build with 2 MiB less, then the fix, which stays installed. Emulator picture check in runs/issue-530-1
+- 2026-12-26T22:49Z vita 8: #523 reported (reports/523-1.md; all five tables safe with the disc's data, tools/host/idxmax.py), gate running (gate-523-1.log). It found the load menu's write outside D_006450C0 for a folder not ending in 01-99: filed #531 (p3). #530: Vita3K pictures of the room, field menu and Items equal 0.8.317's (window edge only); rtfail=3000 keeps the menu usable but shows noise behind it (docs corrected, 07ceec83). On the Vita 0.8.317 did not crash in old-room4 and old-save, both down to -2,048 KiB; run2.sh goes on, log session-new.log
