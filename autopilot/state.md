@@ -45,7 +45,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "docs/final-boss-gpu.md"
       ],
-      "agent": "a9ca4290fbee7999e"
+      "agent": "a9ca4290fbee7999e",
+      "reported": true
     },
     {
       "issue": 519,
@@ -1747,3 +1748,4 @@ continue.
 - 2026-12-26T17:37Z vita 8: #521 gated and merged into batch/131 (6b7e0287); its worktree is left for the owner to remove
 - 2026-12-26T17:38Z vita 8: dispatched #519 (pick's #503 needs the console first)
 - 2026-12-26T17:42Z vita 8: #333 gated and merged into batch/131 (3da4ab05); its worktree is left for the owner to remove
+- 2026-12-26T17:53Z vita 8: #334 attempt 1 reported: rooms 36-38 are GPU-bound on the core's explosion (10.4 M blended pixels, one smoke texture 8.6 M); gating (one doc). Filed #527 (true fill counts, killat=), #528 (half-size smoke, console ceiling first), #529 (blur layers, console first). Owed on the console: docs/final-boss-gpu.md, room 32 and the explosion
