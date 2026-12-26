@@ -1729,3 +1729,4 @@ continue.
 - 2026-12-26T15:41Z vita 8: #338 attempt 1 reported: overreads.py and docs/decomp-overreads.md, no second case of #332; one harmless over-read (D_00306850); its test hooked into make test, gating. Filed two p3 follow-ups (the merged table; five indexes to check against the disc)
 - 2026-12-26T15:46Z vita 8: #438 gate PASS (c4262b93 + merge); waits for batch 131 to open (worktree kept, #520 and #521 read its doc)
 - 2026-12-26T15:59Z vita 8: #338 gate PASS (0cc0c53c + merge); waits for batch 131 with #438
+- 2026-12-26T16:01Z vita 7: batch 130's first run stopped at the host link check: its 1,200 s limit on a Mac at load 45, 120 of the usual 127 lines, no error in them (runs/vita/batch-130-fail1). Rerun split in two at the same commit 5ab467f6: the routes on the finished build (config-130b.json, batch-run-130b.log) and the full make test-linux, which holds the link check, with LIMIT=5400 (linux-130.log). Both must pass before landing
