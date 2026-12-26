@@ -43,10 +43,15 @@ CDRAM (48 MiB) and the physically contiguous part (26 MiB) are counted apart, an
   contiguous part, as ordinary cached memory. If there is none, it comes from the heap. `bigmem=0` takes the heap at once.
 - **A new target's render target is tried first** (`rt_fits` in `host/vita/vitagl.c`). If it cannot be made for
   `rtscenes=` (8) scenes a frame, one scene a frame is tried. If that fails too, the target is left out and the log says
-  so. A menu then draws its background in full each frame.
+  so. The draws into it are skipped, and whatever reads it reads the GS memory behind it instead. On Vita3K with
+  `rtfail=3000` the field menu stays up and works, but its middle shows coloured noise: the target left out is the
+  picture of the room that the game takes as the menu opens. It is a last resort, not a good picture.
 - **The menus' kept background** has one scene a frame, so its render target is made for one, as the shadow copies' are.
 - **The VPK build has a limit on static memory** (`STATIC_MAX_KIB` in `tools/vita/build.py`, 118 MiB), and prints the
   program's size at each build.
+
+On Vita3K the room, the field menu and its Items page look the same as in 0.8.317 (window grabs at frames 3500, 3900 and
+4300 of `tests/host/pads/menus_wide_vita.txt`: only the Mac window's edge and corners differ).
 
 `rtfail=N` is a test switch: from GPU frame N on, no new target gets a render target. `rtfail=-N` allows only those made for
 one scene a frame.
