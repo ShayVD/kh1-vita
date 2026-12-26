@@ -19,9 +19,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/vita/vitagl.c",
         "host/vita/keys/keys_gpu.c",
-        "docs/gs-clut-readback.md"
+        "docs/gs-clut-readback.md",
+        "tests/host/pkpart_test.c",
+        "tests/port_selftest.sh"
       ],
-      "agent": "ac19304c2431dd7a6"
+      "agent": "ac19304c2431dd7a6",
+      "reported": true
     },
     {
       "issue": 513,
@@ -823,6 +826,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "read": "room 4: goto=2,1,1 skipchain=0 pad tests/host/pads/dc_hangar_skip_vita.txt; room 5: goto=2,5,6 pad runs/issue-438-1/pad-r5.txt; both skipscenes=1 scenelog=2 awake=1 snd=1 mc-autopilot. A skipsnd: line, no lifted line, the next room within 1-2 s; skipsnd=0 names room 5 holder in its sound: line",
       "status": "queued",
       "needs": "hardware"
+    },
+    {
+      "issue": 520,
+      "what": "pkpart=1: blocks uploaded in part drawn from the kept copies too",
+      "ab": "pkpart=0 vs default, twice a side: di3new, tt, and by hand the shot (goto=2,5,6 pad runs/issue-438-1/pad-r5-play.txt frames=7800) and f8 (goto=1,8,20 pad runtime/hw-0.8.312/f8-1/pad.txt frames=6600)",
+      "read": "pkpart= line (off-screen CPU blocks near 0), ms in uploads into targets written by the CPU, scene begin (own) for off-screen waits (f8 had 235, 1,194 ms), gpu ops: begin, pendkeep ms, pictures/s, vitaGL memory free. Expected ~0.5 ms a picture in di3, ~2 ms in the shot",
+      "status": "queued",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "di3new",
+          "ttnew"
+        ],
+        "b": [
+          "pkpart=0"
+        ]
+      }
     }
   ],
   "owner_decisions": [
@@ -1767,3 +1787,4 @@ continue.
 - 2026-12-26T17:42Z vita 8: #333 gated and merged into batch/131 (3da4ab05); its worktree is left for the owner to remove
 - 2026-12-26T17:53Z vita 8: #334 attempt 1 reported: rooms 36-38 are GPU-bound on the core's explosion (10.4 M blended pixels, one smoke texture 8.6 M); gating (one doc). Filed #527 (true fill counts, killat=), #528 (half-size smoke, console ceiling first), #529 (blur layers, console first). Owed on the console: docs/final-boss-gpu.md, room 32 and the explosion
 - 2026-12-26T17:54Z vita 8: dispatched #527. #334's gate: FAIL refused on the sentence 'No permission was refused.' (a false match: 167 tool results in the worker's transcript, none denied); held with needs-owner, asked in chat, report left as written. Kit candidate: REFUSED in autopilot.py matches a negated sentence
+- 2026-12-26T18:09Z vita 8: #520 attempt 1 reported: pkpart=1, off-screen blocks written by the CPU near 0 in Vita3K (di3scene 108,242 to 0), 0 differ, mutant caught; test patch applied, gating. Console A/B queued
