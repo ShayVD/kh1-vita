@@ -11,34 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 338,
-      "branch": "fix/338-audit-decomp-arrays-the-ps2-code-reads",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-338",
-      "started_at": "2026-12-26T15:05Z",
-      "last_commit_at": null,
-      "files": [
-        "tools/host/",
-        "docs/decomp-overreads.md",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "a27ef0d451a36e5de",
-      "reported": true
-    },
-    {
-      "issue": 438,
-      "branch": "perf/438-world-2-room-5-gpu-thread-s-submission",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-438",
-      "started_at": "2026-12-26T15:05Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/world2-room5.md",
-        "docs/disney-castle-gpu.md",
-        "tools/vita/walkkind.py"
-      ],
-      "agent": "a8ba621e3523a421d",
-      "reported": true
-    },
-    {
       "issue": 520,
       "branch": "perf/520-pendkeep-one-partial-block-sends-a",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-520",
@@ -52,16 +24,41 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "ac19304c2431dd7a6"
     },
     {
-      "issue": 521,
-      "branch": "fix/521-skip-runs-script-library-409-waits-for",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-521",
-      "started_at": "2026-12-26T15:28Z",
+      "issue": 513,
+      "branch": "perf/513-uploads-snap-want-xfer-looks-at-512-page",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-513",
+      "started_at": "2026-12-26T16:52Z",
       "last_commit_at": null,
       "files": [
-        "host/port/sceneskip.c",
-        "docs/skip-run-stalls.md"
+        "host/null/pipes.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/gs-worker-ops.md"
       ],
-      "agent": "abe6d2f509d0ef371"
+      "agent": "a57500e81925d6eec"
+    },
+    {
+      "issue": 334,
+      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
+      "started_at": "2026-12-26T16:52Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/final-boss-gpu.md"
+      ],
+      "agent": "a9ca4290fbee7999e"
+    },
+    {
+      "issue": 519,
+      "branch": "fix/519-arm-host-with-kh1-host-gxm-stops-when",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-519",
+      "started_at": "2026-12-26T17:38Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/gxm_mock.c",
+        "host/null/main.c",
+        "docs/autopilot-routes.md"
+      ],
+      "agent": "a738ca626ab9bd9f6"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -800,6 +797,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
           "ldunder=0"
         ]
       }
+    },
+    {
+      "issue": 521,
+      "what": "skipsnd=1: a skip run stops its event sounds at library 409",
+      "ab": "Disney Castle rooms 4 and 5 with START, sound on, skipsnd=0 vs default",
+      "read": "room 4: goto=2,1,1 skipchain=0 pad tests/host/pads/dc_hangar_skip_vita.txt; room 5: goto=2,5,6 pad runs/issue-438-1/pad-r5.txt; both skipscenes=1 scenelog=2 awake=1 snd=1 mc-autopilot. A skipsnd: line, no lifted line, the next room within 1-2 s; skipsnd=0 names room 5 holder in its sound: line",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -1033,7 +1038,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 131,
+    "lane": 8,
+    "branch": "batch/131",
+    "base": "c4539799",
+    "issues": [
+      438,
+      338,
+      521,
+      333
+    ],
+    "merges": [
+      "fdc95975",
+      "db50d759",
+      "6b7e0287",
+      "3da4ab05"
+    ],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -1717,3 +1740,10 @@ continue.
 - 2026-12-26T15:59Z vita 8: #338 gate PASS (0cc0c53c + merge); waits for batch 131 with #438
 - 2026-12-26T16:01Z vita 7: batch 130's first run stopped at the host link check: its 1,200 s limit on a Mac at load 45, 120 of the usual 127 lines, no error in them (runs/vita/batch-130-fail1). Rerun split in two at the same commit 5ab467f6: the routes on the finished build (config-130b.json, batch-run-130b.log) and the full make test-linux, which holds the link check, with LIMIT=5400 (linux-130.log). Both must pass before landing
 - 2026-12-26T16:49Z vita 7: batch 130 landed as 31422e07 (#371 #516; tested 5ab467f6): 11 routes rc 0, full make test-linux PASS (2,592 s at load ~25), 7 compared routes the same scene, 0 failed copies. gpu.gsreads flagged on the tt walk (495) and gummi (1,178): both inside the spreads of one VPK. VPK 0.8.316 waits for the owner's install
+- 2026-12-26T16:50Z vita 8: batch 131 open with #438 and #338. Their worktrees are still there: a safety check stopped the clean-up command, the removal of ../kh1-vita-issue-338 (and later -438) is the owner's
+- 2026-12-26T16:52Z vita 8: dispatched #513 (before pick's #517, whose fault no default route shows), #333 and #334 (investigations of the endgame log, Files narrowed to one new doc each). Five workers: 520 521 513 333 334
+- 2026-12-26T17:28Z vita 8: #521 attempt 1 reported: a skip run stops the event's bank and a clip at library 409 (skipsnd=1), room 4 598 vblanks sooner in Vita3K; both patches applied, gating. Filed the same wait at the other libraries (a voice line at the START). Console check queued
+- 2026-12-26T17:36Z vita 8: #333 attempt 1 reported: the ending's 3-5 pictures/s is the sepia filter's 512 x 384 store (115-132 ms a picture), still in develop; gating (one doc). Filed #525 (its store patch, reviewed) and #526 (the filter on the GPU), both after #520
+- 2026-12-26T17:37Z vita 8: #521 gated and merged into batch/131 (6b7e0287); its worktree is left for the owner to remove
+- 2026-12-26T17:38Z vita 8: dispatched #519 (pick's #503 needs the console first)
+- 2026-12-26T17:42Z vita 8: #333 gated and merged into batch/131 (3da4ab05); its worktree is left for the owner to remove
