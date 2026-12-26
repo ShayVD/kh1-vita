@@ -153,6 +153,8 @@ extern int kh1_gsmem_atprof; /* #477 (gsmem.c): the transfer's address table cou
 extern u32 kh1_gsmem_at_n[2][8], kh1_gsmem_at_us[2][3];
 extern int kh1_gsmem_attab;
 extern u32 kh1_gsmem_attab_n[3];
+extern int kh1_gsmem_ldunder; /* #516 (gsmem.c) */
+extern u32 kh1_gsmem_und_n[8];
 static void ldp_add(u32 k, u32 t0) {
     kh1_gsmem_ldp_us[k] += kh1_vu1_clock() - t0;
     kh1_gsmem_ldp_n[k]++;
@@ -186,6 +188,13 @@ static void ldp_report(void) {
         }
     }
 }
+static void und_report(void) { /* #516 */
+    const u32 *n = kh1_gsmem_und_n;
+    printf("kh1-host: ldunder=%d: %u unchanged uploads over pages stored to (%u with no pixel stored), %u blocks left as GS "
+           "memory held them (%u taken back from a source with their hash), %u stored; %u uploads stored as before; check: %u "
+           "blocks compared, %u differ; %u blocks hashed for signatures\n", kh1_gsmem_ldunder, n[0], n[1], n[2], n[3], n[4],
+           n[5], n[6], n[7], kh1_gsmem_sig_lazy());
+}
 static void ldp_env(void) { /* (the switches' host settings, read at the first upload) */
     static int done;
     const char *e;
@@ -197,6 +206,10 @@ static void ldp_env(void) { /* (the switches' host settings, read at the first u
     if ((e = getenv("KH1_HOST_LDPROF"))) kh1_gs_ldprof = kh1_gsmem_atprof = atoi(e);
     if ((e = getenv("KH1_HOST_ATTAB"))) kh1_gsmem_attab = atoi(e); /* (#477) */
     if (getenv("KH1_HOST_SRCBACK") || e || kh1_gs_ldprof) atexit(ldp_report);
+    if ((e = getenv("KH1_HOST_LDUNDER"))) { /* (#516) */
+        kh1_gsmem_ldunder = atoi(e);
+        atexit(und_report);
+    }
 }
 #else
 #define ldp_env() ((void)0)

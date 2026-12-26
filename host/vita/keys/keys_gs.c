@@ -487,6 +487,11 @@
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
  *                             (as before 2026-11-06); 1, the default: those copy their kept blocks in (gsmem.c, the
  *                             Dive's unchanged large uploads into the slot capture's pages)
+ *       ldunder=0             #516 (docs/gs-worker-ops.md "Two images in one slot"): an unchanged upload over blocks that
+ *                             only wait in another source is stored over them pixel by pixel, its blocks hashed again, as
+ *                             before; 1, the default: the blocks GS memory still holds its bytes in are left as they are, their
+ *                             hashes kept, only the others stored (the item menu's stored frame under the font's sheet);
+ *                             2: check mode, each block left compared with the upload and its hash (the `ldunder=` line)
  *       fxnodiscard=0         2026-11-17 (on by default on the Vita since 0.0.181; docs/waterfall-fill.md): blended draws whose alpha test fails
  *                             only at alpha 0 under a blend that keeps the colour there are drawn with no discard (the
  *                             colour the same; the frame's alpha written 0 where the GS leaves it)
@@ -722,6 +727,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "lzfmt") == 0) kh1_gsmem_lzfmt = atoi(v); /* #489 (gsmem.c) */
     else if (strcmp(line, "ldprof") == 0) { extern int kh1_gs_ldprof, kh1_gsmem_atprof; kh1_gs_ldprof = kh1_gsmem_atprof = atoi(v); } /* #448 (gsimage.c), #477 (gsmem.c) */
     else if (strcmp(line, "attab") == 0) { extern int kh1_gsmem_attab; kh1_gsmem_attab = atoi(v); } /* #477 (gsmem.c) */
+    else if (strcmp(line, "ldunder") == 0) { extern int kh1_gsmem_ldunder; kh1_gsmem_ldunder = atoi(v); } /* #516 (gsmem.c) */
     else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
     else if (strcmp(line, "ldgen") == 0) { extern int kh1_gs_ldgen; kh1_gs_ldgen = atoi(v); } /* stage 7 (gsimage.c) */
@@ -2089,6 +2095,17 @@ void kh1_keys_gs_log_window(int part) {
             g0[1] = kh1_gsmem_bg_blocks;
             g0[2] = kh1_gsmem_bg_parts;
             g0[3] = kh1_gsmem_bg_keeps;
+        }
+        { /* #516 (gsmem.c ldunder) */
+            extern int kh1_gsmem_ldunder;
+            extern u32 kh1_gsmem_und_n[8];
+            static u32 q0[8];
+            const u32 *q = kh1_gsmem_und_n;
+            vlog("kh1-vita: ldunder=%d: %u unchanged uploads over pages stored to (%u with no pixel stored), %u blocks left as "
+                 "GS memory held them (%u taken back from a source with their hash), %u stored; %u uploads stored as before; "
+                 "check: %u blocks compared, %u differ\n", kh1_gsmem_ldunder, q[0] - q0[0], q[1] - q0[1], q[2] - q0[2],
+                 q[3] - q0[3], q[4] - q0[4], q[5] - q0[5], q[6] - q0[6], q[7] - q0[7]);
+            memcpy(q0, q, sizeof q0);
         }
         break;
     case 21:

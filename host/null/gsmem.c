@@ -233,6 +233,7 @@ static struct {
     u32 psm, bp, bw, x, y, w, h, off, doff, dlen, stamp, plo, phi, pg[16], gen, nob, hk, hs[2], kb, gh[2], ghok;
     const void *tsrc; u32 ts, tfr, tok, tused, tseq, tvol; /* 0.0.64 (imgtrust): the source last found the same, its sample
                                                       * hash; 0.0.65: the GS stores' number then */
+    u32 mver; /* #516 (ldunder): ver_now when its bytes were last whole in GS memory; 0 not known */
 } at_key[AT_KEYS];
 /* 2026-11-06: gh, the source hash of the bytes generation gen brought (ghok 1 when known), so a large upload matched by
  * its generation finds its kept blocks (kb_*) without reading its source (kh1_gsmem_biggen) */
@@ -1111,6 +1112,36 @@ static u32 trust_sample_d(const void *src, u32 bytes) {
 }
 u32 kh1_gsmem_trust_sample_d(const void *src, u32 bytes) { return trust_sample_d(src, bytes); }
 #define TSAMPLE(s, b) (kh1_gsmem_trust_id ? trust_sample_d(s, b) : trust_sample(s, b))
+/* #516 (docs/gs-worker-ops.md "Two images in one slot"; config ldunder=, host KH1_HOST_LDUNDER; 1 the default): an upload
+ * found unchanged over blocks that only wait in another source.  The item menu sends the message font's sheet (CT32,
+ * 256 x 256) and the stored frame behind the menu (CT24, 256 x 192) into the one slot at 0x3600 every picture.  The sheet
+ * is bound to its kept copy and stores nothing; the stored frame's format cannot be bound, so each picture it was stored
+ * over the sheet's waiting blocks: 49,152 pixels compared one by one with GS memory, which had held those very bytes all
+ * along, and the 768 blocks hashed again for the texture over them (on a Vita ~6 ms and ~2 ms of a picture's ~21).
+ * und[b] is what GS memory holds under block b while b waits in a source: the block's version when it began to wait (ver)
+ * and its hash then (while und_hok).  Nothing writes a waiting block's bytes in GS memory (sb_put and lz_block end the
+ * wait), and a store that changes a byte always leaves a newer version, so ver at or below the version the rectangle's
+ * bytes were last whole at (at_key mver) says GS memory still holds them, and no byte is read: such a block stops waiting,
+ * its stamp, version and store number moved as the store moved them, and takes its hash back.  Only the other blocks'
+ * pixels are stored; with more than half of them (or UND_PUT) such, the upload is stored as before.  Which uploads count as unchanged
+ * is not touched: this is reached only after kh1_gsmem_image_same's own test (the generation, the sample or the whole
+ * compare).  0: every page stored to since is stored, as before.  2: check mode, each block left compared with the
+ * upload's pixels and with its hash; one that differs is counted and stored.
+ * kh1_gsmem_und_n: [0] uploads taken so, [1] of them with no pixel stored, [2] blocks left as GS memory held them, [3] of
+ * them taken back from a source with their hash, [4] blocks stored, [5] uploads stored as before, [6] (2) blocks compared,
+ * [7] of them differing */
+int kh1_gsmem_ldunder = 1;
+u32 kh1_gsmem_und_n[8];
+static struct { u32 ver, h0, h1; } und[16384];
+static u8 und_hok[16384];
+#define UND_NONE (~0u) /* (not known: newer than any rectangle's) */
+static void und_note(u32 b) { /* block b, not waiting till now, is about to wait: GS memory's bytes stay under it */
+    und[b].ver = blk_ver[b];
+    und[b].h0 = blk_h0[b];
+    und[b].h1 = blk_h1[b];
+    und_hok[b] = blk_hok[b];
+}
+static int und_take(u32 k, const u8 *src);
 int kh1_gsmem_image_same(const void *src, u32 bytes) {
     u32 p, bits, k, newer = 0, kept;
     const void *tid = kh1_gsmem_trust_id ? kh1_gsmem_trust_id : src;
@@ -1193,6 +1224,14 @@ int kh1_gsmem_image_same(const void *src, u32 bytes) {
         }
         bg_keep = 1;
     }
+    if (newer && !bg_keep && kh1_gsmem_ldunder && at_key[k].mver && SNAPSRC_ON && kh1_gsmem_texsrc == 1 && !only_on &&
+        und_take(k, (const u8 *)src)) { /* #516: GS memory still holds the bytes (but for a few blocks, stored) */
+        at_key[k].stamp = seq; /* (as below) */
+        seq++;
+        at_key[k].mver = ver_now++;
+        trx.key = -1;
+        return 1;
+    }
     if (newer) {
         /* the pixels as kh1_gsmem_image takes them (load_image's pieces: the whole words, then the tail) */
         u32 words = bytes / 4, tail = 0;
@@ -1222,6 +1261,7 @@ int kh1_gsmem_image_same(const void *src, u32 bytes) {
         }
         at_key[k].stamp = seq; /* the rectangle holds the bytes again, as kh1_gsmem_image_kept leaves it */
         seq++;
+        at_key[k].mver = kh1_gsmem_ldunder ? ver_now++ : 0; /* #516 */
         trx.key = -1;
         return 1;
     }
@@ -1285,6 +1325,7 @@ void kh1_gsmem_image_kept(const void *src, u32 bytes) {
     at_key[trx.key].tok = 0; /* (0.0.64: new bytes: checked whole once before trusted) */
     at_key[trx.key].stamp = seq;
     seq++; /* session 146: a later store's wr_pg is newer than the stamp, whatever op makes it */
+    at_key[trx.key].mver = kh1_gsmem_ldunder ? ver_now++ : 0; /* #516 (every later store leaves a newer version) */
     trx.key = -1;
 }
 
@@ -2126,6 +2167,7 @@ static void kb_apply(int e, const u32 *hs, u32 bytes, const u32 *only) {
     at_key[k].gh[1] = hs[1];
     at_key[k].ghok = 1;
     at_key[k].gen = kh1_gsmem_image_gen;
+    at_key[k].mver = 0; /* (#516: its blocks may wait) */
     at_key[k].stamp = seq;
     seq++;
     trx.key = -1;
@@ -2506,6 +2548,108 @@ static void sb_unwait(u32 b) {
     STORED(b);
     marks++;
 }
+/* #516: pixel j of an upload's bytes, as kh1_gsmem_image assembles it */
+static u32 und_px(const u8 *s, u32 j) {
+    switch (trx.bytes) {
+    case 4: return s[j * 4] | s[j * 4 + 1] << 8 | s[j * 4 + 2] << 16 | (u32)s[j * 4 + 3] << 24;
+    case 3: return s[j * 3] | s[j * 3 + 1] << 8 | s[j * 3 + 2] << 16;
+    case 2: return s[j * 2] | s[j * 2 + 1] << 8;
+    case 1: return s[j];
+    }
+    return s[j >> 1] >> (j & 1) * 4 & 15;
+}
+/* (ldunder=2) block b of the upload in progress, its first pixel the upload's j0: 1 when GS memory holds src's pixels there,
+ * and the hash b is to take back or keep is its bytes' */
+static int und_check(u32 b, const u8 *src, u32 j0, u32 bw, u32 bh) {
+    u32 x, y, h[4], a, bad = 0;
+    for (y = 0; y < bh; y++)
+        for (x = 0; x < bw; x++) bad |= read_at(trx.psm, trx.at[j0 + y * trx.w + x]) != und_px(src, j0 + y * trx.w + x);
+    if (!bad && (sb_of[b] ? und_hok[b] : blk_hok[b])) {
+        bh_words(vm + b * 256, h);
+        a = fmix(h[0] + fmix(h[2]));
+        bad = a != (sb_of[b] ? und[b].h0 : blk_h0[b]) || fmix(h[1] + fmix(h[3] ^ a)) != (sb_of[b] ? und[b].h1 : blk_h1[b]);
+    }
+    kh1_gsmem_und_n[6]++;
+    kh1_gsmem_und_n[7] += bad;
+    return !bad;
+}
+/* #516 (ldunder, above): the upload in progress (at_key k, found to be the bytes it brought last) over the pages only_pg names:
+ * its blocks there that GS memory still holds left as the store would leave them, the others stored.  0: nothing done (part
+ * blocks, or too many to store) */
+#define UND_PUT 256 /* (at most so many blocks stored here) */
+static int und_take(u32 k, const u8 *src) {
+    static u32 put[UND_PUT][2];
+    u32 bw = blk_w(trx.psm), bh = blk_h(trx.psm), v = at_key[k].mver, x, y, i, b, j, all = 0, n = 0, bits = psm_bits(trx.psm);
+    if (trx.x0 % bw || trx.y0 % bh || trx.w % bw || trx.h % bh) return 0;
+    for (y = 0; y < trx.h; y += bh)
+        for (x = 0; x < trx.w; x += bw) {
+            j = y * trx.w + x;
+            b = blk_of(trx.psm, trx.at[j]);
+            if (!(only_pg[b >> 10] >> (b >> 5 & 31) & 1)) continue;
+            all++;
+            if (lz_s[b] || (sb_of[b] ? und[b].ver : blk_ver[b]) > v ||
+                (kh1_gsmem_ldunder == 2 && !und_check(b, src, j, bw, bh))) {
+                if (n < UND_PUT) {
+                    put[n][0] = b;
+                    put[n][1] = j;
+                }
+                n++;
+            }
+        }
+    if (n > UND_PUT || n * 2 > all) {
+        kh1_gsmem_und_n[5]++;
+        return 0;
+    }
+    /* the waiting blocks first, in kh1_gsmem_image's order (lz_upload) */
+    for (y = i = 0; y < trx.h; y += bh)
+        for (x = 0; x < trx.w; x += bw) {
+            int stored;
+            j = y * trx.w + x;
+            b = blk_of(trx.psm, trx.at[j]);
+            if (!(only_pg[b >> 10] >> (b >> 5 & 31) & 1)) continue;
+            stored = i < n && put[i][1] == j;
+            i += stored;
+            if (lz_s[b]) lz_block(b);
+            else if (sb_of[b]) {
+                sb_unwait(b);
+                if (!stored && und_hok[b]) {
+                    blk_h0[b] = und[b].h0;
+                    blk_h1[b] = und[b].h1;
+                    blk_hok[b] = 1;
+                    kh1_gsmem_und_n[3]++;
+                }
+            }
+        }
+    seq++; /* (the upload's one piece) */
+    for (i = 0; i < n; i++)
+        for (y = 0; y < bh; y++)
+            for (x = 0; x < bw; x++) {
+                j = put[i][1] + y * trx.w + x;
+                if (trx.bytes == 3) { /* (trx_bulk24's store) */
+                    u32 at = trx.at[j], o = ld32(at), px = (o & 0xFF000000u) | src[j * 3] | src[j * 3 + 1] << 8 | src[j * 3 + 2] << 16;
+                    if (o == px) continue;
+                    st32(at, px);
+                    PW_SET(page_seq, at >> 11, seq);
+                    marks++;
+                } else if (read_at(trx.psm, trx.at[j]) != und_px(src, j)) put_at(trx.psm, trx.at[j], und_px(src, j));
+            }
+    for (i = at_key[k].plo; i <= at_key[k].phi; i++)
+        if (only_pg[i >> 5] >> (i & 31) & 1 && page_drawn[i] & bits) {
+            PW_AND(page_drawn, i, ~bits);
+            marks++;
+        }
+    kh1_gsmem_und_n[0]++;
+    kh1_gsmem_und_n[1] += !n;
+    kh1_gsmem_und_n[2] += all - n;
+    kh1_gsmem_und_n[4] += n;
+    st.pixels += trx.w * trx.h;
+    if (trx.log) trx.log->pixels += trx.w * trx.h;
+    trx.ai = trx.w * trx.h;
+    trx.active = 0;
+    trx.x = trx.x0;
+    trx.y = trx.y0 + trx.h;
+    return 1;
+}
 /* binding i's waiting blocks stored (its slot is wanted again) */
 static void sb_drop(u32 i) {
     u32 j;
@@ -2585,8 +2729,12 @@ static void sb_blocks(u32 i, u32 (*hp)[2], int listed) {
                 sb_blk[sb_bpos++ & (SB_BLK - 1)] = (u16)b;
             }
             pg = b >> 5 & 511;
-            if (sb_of[b]) sbd[sb_of[b] - 1].own--; /* the earlier binding's block, overwritten whole */
-            else if (!lz_s[b]) lz_list[lz_n++] = (u16)b;
+            if (sb_of[b]) sbd[sb_of[b] - 1].own--; /* the earlier binding's block, overwritten whole (#516: und[b] stands) */
+            else if (!lz_s[b]) {
+                lz_list[lz_n++] = (u16)b;
+                und_note(b);
+            } else und[b].ver = UND_NONE;
+            if (chk) und[b].ver = UND_NONE;
             sb_of[b] = (u16)(i + 1);
             sb_in[b] = 0;
             sb_xy[b] = bx | by << 16;
@@ -2683,6 +2831,7 @@ static void sb_done(u32 bytes) {
     at_key[k].ghok = 0;
     at_key[k].tok = 0;
     at_key[k].gen = 0;
+    at_key[k].mver = 0;
     at_key[k].stamp = seq;
     seq++;
     trx.key = -1;
@@ -2739,6 +2888,7 @@ static void sb_wait(u32 i) {
             sb_xy[b] = bx | by << 16;
             sbd[i].own++;
             lz_list[lz_n++] = (u16)b;
+            und_note(b); /* (#516) */
             sb_in[b] = 1;
             kh1_gsmem_src_wait[2]++;
             if (kh1_gsmem_srcback == 2) sb_in_check(b);
