@@ -558,6 +558,7 @@ void kh1_natobj_fx_free(u32 id) __attribute__((weak));
 extern void (*kh1_vu1_draw)(const u32 *q, u32 nqw) __attribute__((weak));
 extern u8 *kh1_natvb_mem __attribute__((weak));
 extern u8 *kh1_natvb_ixm __attribute__((weak));
+void kh1_natvb_ix_put(u32 off, const void *src, u32 bytes) __attribute__((weak)); /* (#505, natdraw.h kh1_natvb_ixc) */
 extern u32 kh1_natvb_seq __attribute__((weak));
 void kh1_ppp_barrier(void) __attribute__((weak));
 void kh1_walk_sync(int why) __attribute__((weak));
@@ -1211,6 +1212,8 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
         }
         if (&kh1_natvb_ixm && kh1_natvb_ixm) /* (pos: from the cached list, not read back from the GPU's memory) */
             __builtin_memcpy(kh1_natvb_ixm + off + vb, pos ? (const u8 *)pos_ix() : kh1_natvb_mem + off + vb, m.nq * 12);
+        if (&kh1_natvb_ix_put)
+            kh1_natvb_ix_put(off + vb, pos ? (const void *)pos_ix() : (const void *)(kh1_natvb_mem + off + vb), m.nq * 12);
         g->model = s2, g->verts = vl, g->hash = h, g->gen = &kh1_natobj_res_gen ? kh1_natobj_res_gen : 0;
         g->nq = m.nq, g->ncmd = m.ncmd, g->voff = off, g->ioff = off + vb, g->room = room;
         kh1_b3870_tab_set(k, s2, vl);

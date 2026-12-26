@@ -17,7 +17,12 @@
  *       natvbhot=P            2026-11-17 (#154): natvbahead's guard: no margin while the ring's findable entries in flight
  *                             are more than P % of its bytes (it would thrash); the head alone then (default 50; 100 off)
  *       natvbixm=0            0.0.54: the GPU thread's joins read each run's indices from natvb's (uncached) memory; 1, the
- *                             default: from a cached copy made as each entry is made (natdraw.c vb_mirror, ~16 MiB of heap)
+ *                             default: from a cached copy made as each entry is made (natdraw.c vb_mirror)
+ *       natvbixc=0            2026-12-25 (#505, docs/vita-gpu-memory-stalls.md): that copy is as large as natvb's arena (24
+ *                             MiB of heap, as before); 1, the default: only the arena's 512-byte pages that hold indices, in a
+ *                             pool of natvbixckb KiB (a list with no room there is read from GPU memory); 2: both, every
+ *                             joined list compared (the natvbixc line)
+ *       natvbixckb=N          the pool's KiB (default 4096)
  *       natjc=0               0.0.55: the map ops' joined index lists made again every frame (as before); 1, the default:
  *                             kept across frames in GPU memory of their own and drawn from there while the op's records
  *                             are the same (cmdbuf.c natjc); 2 also checks each kept list against the joins' (counted)
@@ -632,6 +637,8 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "natvboverlap") == 0) kh1_cmd_natvboverlap = atoi(v); /* 0.0.97 */
     else if (strcmp(line, "natjcext") == 0) kh1_cmd_natjcext = atoi(v);           /* 0.0.101 */
     else if (strcmp(line, "natvbixm") == 0) kh1_natvb_mirror = atoi(v); /* 0.0.54: natdraw.c vb_mirror */
+    else if (strcmp(line, "natvbixc") == 0) kh1_natvb_ixc = atoi(v);    /* #505: natdraw.h kh1_natvb_ixc */
+    else if (strcmp(line, "natvbixckb") == 0) kh1_natvb_ixc_kb = (u32)atoi(v);
     else if (strcmp(line, "natjc") == 0) kh1_cmd_natjc = atoi(v);                 /* 0.0.55: cmdbuf.c natjc */
     else if (strcmp(line, "natjcb") == 0) kh1_cmd_natjcb = atoi(v);               /* 0.0.63: cmdbuf.c natjcb */
     else if (strcmp(line, "natjcentries") == 0) {
@@ -1086,8 +1093,20 @@ void kh1_keys_gs_log_window(int part) {
             extern u32 kh1_cmd_natvb_ixm;
             static u32 x0;
             vlog("kh1-vita: natvbixm=%d: %u index lists widened from the cached copy (%s)\n", kh1_natvb_mirror,
-                 kh1_cmd_natvb_ixm - x0, kh1_natvb_ixm ? "allocated" : "not allocated: from GPU memory");
+                 kh1_cmd_natvb_ixm - x0, kh1_natvb_ixm ? "allocated" : kh1_natvb_ixc_tab ? "its pages" : "not allocated: from GPU memory");
             x0 = kh1_cmd_natvb_ixm;
+            if (kh1_natvb_ixc_tab) { /* #505 (natdraw.h kh1_natvb_ixc) */
+                extern u32 kh1_cmd_natvb_ixc_gpu, kh1_cmd_natvb_ixc_chk, kh1_cmd_natvb_ixc_bad;
+                static u32 g0, f0;
+                vlog("kh1-vita: natvbixc=%d: %u KiB of %u hold indices, the most so far %u; no room for %u page pieces "
+                     "(%u in all), %u index lists read from GPU memory; check: %u compared with the full copy, %u "
+                     "differing in all\n", kh1_natvb_ixc, kh1_natvb_ixc_n[0] / (1024 / KH1_NATVB_IXP),
+                     kh1_natvb_ixc_n[3] / (1024 / KH1_NATVB_IXP), kh1_natvb_ixc_n[1] / (1024 / KH1_NATVB_IXP),
+                     kh1_natvb_ixc_n[2] - f0, kh1_natvb_ixc_n[2], kh1_cmd_natvb_ixc_gpu - g0, kh1_cmd_natvb_ixc_chk,
+                     kh1_cmd_natvb_ixc_bad);
+                g0 = kh1_cmd_natvb_ixc_gpu;
+                f0 = kh1_natvb_ixc_n[2];
+            }
         }
         { /* 0.0.55 (cmdbuf.c natjc): the map ops drawn from their kept joined lists */
             static u32 o0, h0, m0, s0, n0, r0, b0, ah0, af0;

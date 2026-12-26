@@ -366,6 +366,8 @@ static u32 sh_gen, sh_ncell, sh_frame_mat[SH_MATS], sh_stamp;
 /* M3b step 1: the room in GPU memory (natmap.h) */
 #include "platform/natdraw.h"
 #pragma weak kh1_natvb_mirror_ready /* (natdraw.c's; the tests link natmap.c without it) */
+#pragma weak kh1_natvb_ix_put
+#pragma weak kh1_natvb_ix_drop
 u32 kh1_natmap_reserve_mb = 6; /* (#323, 2026-12-16: 4 filled in Agrabah 8:19 on 0.4.23, 4,095 of 4,096 KiB, and every far
                                 * block after it was refused to the walk; config natmapmb=, host KH1_HOST_NATMAPMB) */
 KH1NatMapGpu kh1_natmap_gpu;
@@ -542,6 +544,7 @@ static void gpu_reset(void) {
     sz = kh1_natvb_bytes / KH1_NATVB_PAGES;
     if (r && sz) /* (natjc: lists made over these pages are not the same memory any more) */
         for (p = sh_gpu_off / sz; p < KH1_NATVB_PAGES; p++) kh1_natvb_page_epoch[p]++;
+    if (r && kh1_natvb_ix_drop) kh1_natvb_ix_drop(sh_gpu_off, kh1_natmap_gpu.gpu_bytes); /* (#505) */
 }
 /* a built cell's batches laid out in the reserve, as kh1_natvb0_learn lays an entry; 0 when it does not fit */
 static u32 dir_of(const u32 *q, u32 n);
@@ -585,6 +588,7 @@ static int gpu_cell(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, u3
         memcpy(kh1_natvb_mem + off + bt->nv * 32, ix, (nc + nd) * 2);
         if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready(); /* (issue #157: made before the first room's cells) */
         if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + off + bt->nv * 32, ix, (nc + nd) * 2);
+        if (kh1_natvb_ix_put) kh1_natvb_ix_put(off + bt->nv * 32, ix, (nc + nd) * 2); /* (#505) */
         st[0][0] = bt->tag[0];
         st[0][1] = bt->tag[1];
         st[0][2] = bt->nv;
@@ -2528,6 +2532,7 @@ static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int 
         memcpy(kh1_natvb_mem + off + bt->nv * 32, ix, (nc + nd) * 2);
         if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready();
         if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + off + bt->nv * 32, ix, (nc + nd) * 2);
+        if (kh1_natvb_ix_put) kh1_natvb_ix_put(off + bt->nv * 32, ix, (nc + nd) * 2); /* (#505) */
         st[0][0] = bt->tag[0];
         st[0][1] = bt->tag[1];
         st[0][2] = bt->nv;
