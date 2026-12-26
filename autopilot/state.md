@@ -19,29 +19,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/null/gsimage.c",
         "host/null/gsmem.c",
-        "host/port/texcache.c",
-        "host/null/pipes.c",
         "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md"
+        "docs/gs-worker-ops.md",
+        "tests/host/ldunder_test.c",
+        "tests/port_selftest.sh"
       ],
-      "agent": "a41fd8e7bd557c145"
-    },
-    {
-      "issue": 371,
-      "branch": "docs/371-print-natmapcall-3-s-call-counters-and",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-371",
-      "started_at": "2026-12-26T13:48Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/main.c",
-        "host/null/main.c",
-        "host/vita/keys/keys_natmap.c",
-        "docs/emulation-map.md",
-        "docs/native-map-renderer.md",
-        "docs/native-status.md",
-        "tools/vita/walkkind.py"
-      ],
-      "agent": "aee989fb220701c4a",
+      "agent": "a41fd8e7bd557c145",
       "reported": true
     }
   ],
@@ -765,6 +748,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
           "natvbixc=0"
         ]
       }
+    },
+    {
+      "issue": 516,
+      "what": "ldunder=1: the item menu stored frame left as GS memory holds it",
+      "ab": "itemsslot, ldunder=0 vs default, interleaved",
+      "read": "frames 3700-8600: pictures/s (46-55 on 0.8.312), GS worker busy (1,814 ms), w_load_big (628 ms), texture lookups (308 ms), blocks hashed (~790 a picture); ldunder= about 740 left and 28 stored a picture",
+      "status": "queued",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "itemsslot"
+        ],
+        "b": [
+          "ldunder=0"
+        ]
+      }
     }
   ],
   "owner_decisions": [
@@ -1003,8 +1002,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "lane": 7,
     "branch": "batch/130",
     "base": "b0085a1a",
-    "issues": [],
-    "merges": [],
+    "issues": [
+      371
+    ],
+    "merges": [
+      "7ada1f5a"
+    ],
     "step": "collecting"
   },
   "external": [
@@ -1680,3 +1683,5 @@ continue.
 - 2026-12-26T13:47Z vita 7: batch 129 landed as b693bb0a (tested df290223): #505 #511 #512 #515. batch-run said FAIL on tt walk snap.pages 79, gummi gsreads 1116 and snap.pages 1951, di3scene snap.pages 1798: all inside the known spreads, scenes the same, no failed frame copies. The owner's install is now build/VPK/KH-Vita-0.8.315-batch129.vpk (waits for the Vita)
 - 2026-12-26T13:48Z vita 7: batch 130 open; #517 made to wait for #516 (low urgency, same files). Dispatched #516 (p1, before pick's #433) and #371. #433, #513, #494 wait for #516's files
 - 2026-12-26T14:13Z vita 7: #371 attempt 1 reported: the natmapcall= line counts the draw task's chains, walk senders names VIF0; its two patches and native-status.md's two wrong senders applied, gating
+- 2026-12-26T14:18Z vita 7: #371 gated and in batch 130
+- 2026-12-26T15:03Z vita 7: #516 attempt 1 reported: ldunder=1, the item menu's stored frame stores 28 blocks a picture (768 before), 56 hashed (796); its test applied; pipes.c and texcache.c not touched, off its Files; console A/B queued; gating
