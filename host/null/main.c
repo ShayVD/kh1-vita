@@ -882,12 +882,17 @@ static void host_clock_report(void) {
                     }
                 }
             }
-            { /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b) */
+            { /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b); 2026-12-26 (#371): the draw task's counts after them
+               * (natmapcall=3; 0 tasks in a build without host/ovr, whose chains are taken at their send) */
                 extern int kh1_dma_natmapcall;
-                extern u32 kh1_dma_nmc_n[5];
+                extern u32 kh1_dma_nmc_n[5], kh1_dma_nmc_cn[2];
+                extern u32 kh1_grideff_task_n[2] __attribute__((weak));
                 printf("kh1-host: natmapcall=%d: chains taken %u, set-up left out %u, cells walked %u, set-ups late %u, not "
-                       "taken %u\n", kh1_dma_natmapcall, kh1_dma_nmc_n[0], kh1_dma_nmc_n[1], kh1_dma_nmc_n[2], kh1_dma_nmc_n[3],
-                       kh1_dma_nmc_n[4]);
+                       "taken %u; at the draw task (those taken are counted above): %u grid tasks queued, %u chains taken, %u "
+                       "of them refused and walked, %u tasks sent instead\n", kh1_dma_natmapcall, kh1_dma_nmc_n[0],
+                       kh1_dma_nmc_n[1], kh1_dma_nmc_n[2], kh1_dma_nmc_n[3], kh1_dma_nmc_n[4],
+                       kh1_grideff_task_n ? kh1_grideff_task_n[0] : 0, kh1_dma_nmc_cn[0], kh1_dma_nmc_cn[1],
+                       kh1_grideff_task_n ? kh1_grideff_task_n[1] : 0);
             }
             printf("kh1-host: natmapc2=%d: checked %u/%u/%u differ %u/%u/%u what %x/%x/%x nogame %u/%u/%u used %u/%u/%u "
                    "shape %u/%u/%u\n", kh1_vu1_c2, kh1_vu1_c2_stats.checked[0], kh1_vu1_c2_stats.checked[1],

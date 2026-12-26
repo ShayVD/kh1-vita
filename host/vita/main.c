@@ -1768,17 +1768,30 @@ static int watchdog(SceSize args, void *argp) {
                                                 c4w0 = kh1_natmap_c4_walked;
                                                 c5c0 = kh1_natmap_c5_cells;
                                                 c5b0 = kh1_natmap_c5_batches;
-                                                { /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b) */
+                                                { /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b); 2026-12-26 (#371): the
+                                                   * draw task's counts after them (natmapcall=3, docs/native-map-renderer.md
+                                                   * "C2 at the call"), when one moved.  The first count has every chain
+                                                   * natmap took, at the draw task or at its send */
                                                     extern int kh1_dma_natmapcall;
-                                                    extern u32 kh1_dma_nmc_n[5];
-                                                    static u32 m0[5];
+                                                    extern u32 kh1_dma_nmc_n[5], kh1_dma_nmc_cn[2], kh1_grideff_task_n[2];
+                                                    static u32 m0[5], a0[4];
+                                                    u32 m[5], a[4];
+                                                    char at[192];
+                                                    memcpy(m, kh1_dma_nmc_n, sizeof m);
+                                                    memcpy(a, kh1_grideff_task_n, sizeof kh1_grideff_task_n);
+                                                    memcpy(a + 2, kh1_dma_nmc_cn, sizeof kh1_dma_nmc_cn);
+                                                    at[0] = 0;
+                                                    if (memcmp(a, a0, sizeof a))
+                                                        snprintf(at, sizeof at, "; at the draw task (those taken are counted "
+                                                                 "above): %u grid tasks queued, %u chains taken, %u of them "
+                                                                 "refused and walked, %u tasks sent instead", a[0] - a0[0],
+                                                                 a[2] - a0[2], a[3] - a0[3], a[1] - a0[1]);
                                                     vlog("kh1-vita: natmapcall=%d: map chains taken at their send %u, of them with the "
                                                          "set-up left out %u; cells walked in them %u, set-ups run late %u; chains "
-                                                         "not taken (to the walk) %u\n", kh1_dma_natmapcall,
-                                                         kh1_dma_nmc_n[0] - m0[0], kh1_dma_nmc_n[1] - m0[1],
-                                                         kh1_dma_nmc_n[2] - m0[2], kh1_dma_nmc_n[3] - m0[3],
-                                                         kh1_dma_nmc_n[4] - m0[4]);
-                                                    memcpy(m0, kh1_dma_nmc_n, sizeof m0);
+                                                         "not taken (to the walk) %u%s\n", kh1_dma_natmapcall, m[0] - m0[0],
+                                                         m[1] - m0[1], m[2] - m0[2], m[3] - m0[3], m[4] - m0[4], at);
+                                                    memcpy(m0, m, sizeof m0);
+                                                    memcpy(a0, a, sizeof a0);
                                                 }
                                                 memcpy(ln0, kh1_natmap_left_n, sizeof ln0);
                                                 memcpy(lu0, kh1_natmap_left_us, sizeof lu0);
