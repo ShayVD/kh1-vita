@@ -88,8 +88,8 @@ A picture in frames 5,160-5,220 of the counting run, 10.7 million pixels in the 
 - **Trimming would not help.** Only 4-5 % of the samples are transparent. Another 14 % are hidden by later layers.
 - **The shader is already the short one.** By the code, the palette is read by the hardware and the blend is the GPU's
   own; the counts show no discard in these draws.
-- **Fine detail in it is hardly visible.** While it burns, the game lays the previous picture over the new one at 90
-  %.
+- **Fine detail in it is hardly visible.** While it burns, the game lays the previous picture over the new one with
+  alpha 115 of 128, so about a tenth of a new picture shows.
 
 ## Room 32
 
