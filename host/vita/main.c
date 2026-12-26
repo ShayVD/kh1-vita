@@ -347,6 +347,14 @@ void *kh1_plat_bigmem(u32 bytes, const char *name) {
                  base ? "taken" : "none, the heap instead", (u32)b);
     return base;
 }
+/* #530, a test switch (eatmem=N): take N MiB of the app's main memory at the start and keep them, since Vita3K has no such
+ * limit and a console route seldom ends as short of it as a long game does */
+void kh1_vita_eatmem(int mib) {
+    SceUID b;
+    if (mib < 1 || mib > 64) return;
+    b = sceKernelAllocMemBlock("kh1_eatmem", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, (SceSize)mib << 20, NULL);
+    kh1_vita_log("kh1-vita: eatmem=%d: %s (%08x)\n", mib, b >= 0 ? "taken" : "refused", (unsigned)b);
+}
 /* the heap's free bytes (texcache.c, pipes.c: heapres=), in pieces or never asked for; the least any look found */
 u32 kh1_vita_heap_least = ~0u;
 u32 kh1_vita_heap_room(void) {

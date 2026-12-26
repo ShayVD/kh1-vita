@@ -53,6 +53,9 @@ CDRAM (48 MiB) and the physically contiguous part (26 MiB) are counted apart, an
 On Vita3K the room, the field menu and its Items page look the same as in 0.8.317 (window grabs at frames 3500, 3900 and
 4300 of `tests/host/pads/menus_wide_vita.txt`: only the Mac window's edge and corners differ).
 
+`eatmem=N` is a test switch: it takes N MiB of the app's main memory at the start and keeps them, so that a short route
+ends as short of it as a long game.
+
 `rtfail=N` is a test switch: from GPU frame N on, no new target gets a render target. `rtfail=-N` allows only those made for
 one scene a frame.
 

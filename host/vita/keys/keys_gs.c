@@ -82,6 +82,7 @@
  *                             lines every 2 s).  A `heapown` before the other keys sees the most blocks
  *       bigmem=0              #530 (docs/vita-main-memory.md): the GS worker's address table (6 MiB) comes from newlib's
  *                             heap; 1, the default: from the physically contiguous memory nothing else uses
+ *       eatmem=N              #530, a test switch: N MiB of the app's main memory taken at the start and kept (0: off)
  *       rtfail=N              #530, a test switch: from GPU frame N on no new target gets a render target, as when the
  *                             main memory is used up (-N: only one made for one scene a frame); 0, the default: off
  *       texoom=0              2026-11-20 (docs/native-map-renderer.md "The new area's collapse"): a texture the cache
@@ -603,6 +604,7 @@ int kh1_keys_gs(char *line, char *v) {
         if (mb >= 0 && mb <= 32) kh1_heap_reserve = (u32)mb << 20;
     }
     else if (strcmp(line, "bigmem") == 0) { extern int kh1_vita_bigmem; kh1_vita_bigmem = atoi(v); } /* #530 (main.c) */
+    else if (strcmp(line, "eatmem") == 0) { extern void kh1_vita_eatmem(int); kh1_vita_eatmem(atoi(v)); } /* #530, a test (main.c) */
     else if (strcmp(line, "rtfail") == 0) { extern int kh1_vita_rtfail; kh1_vita_rtfail = atoi(v); } /* #530, a test (vitagl.c) */
     else if (strcmp(line, "heapown") == 0) { extern void kh1_vita_heapown_start(void); if (atoi(v)) kh1_vita_heapown_start(); } /* #499 */
     else if (strcmp(line, "texoom") == 0) kh1_texcache_oom = atoi(v); /* 2026-11-20 (texcache.c take) */
