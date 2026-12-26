@@ -309,6 +309,9 @@
  *                             remembered while its pages' stamp and the kept copies its cells lie in stand (pipes.c
  *                             kh1_pipes_srckeep; in the `srctex=` line; srctex=2 compares each with a fresh one)
  *       srctexn=32            #432: srctex=1's texture slots of its own (8 to 128; the worker's cache keeps the rest)
+ *       texlend=0             #511: a texture past the worker's share of the texture budget is refused (a loose one) when
+ *                             srctex=1's cache has the rest; 1, the default: kept, up to all of texcachemb= (texcache.c
+ *                             kh1_texcache_lend; in the `srctex=` line)
  *       grlook=0              2026-11-27: hrstate in w_grec's runs only with no lookup waiting (as 0.0.233); 1, the
  *                             default: also after a lookup that put nothing (the run's texture and palette unchanged)
  *       otkeep=0              2026-11-30: every renderer B bind from the model's file keyed, looked up and its palette
@@ -615,6 +618,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "srctex") == 0) { extern int kh1_pipes_srctex; kh1_pipes_srctex = atoi(v); } /* #432 */
     else if (strcmp(line, "srckeep") == 0) { extern int kh1_pipes_srckeep; kh1_pipes_srckeep = atoi(v); } /* #492 */
     else if (strcmp(line, "srctexn") == 0) { extern int kh1_pipes_srctexn; kh1_pipes_srctexn = atoi(v); } /* #432 */
+    else if (strcmp(line, "texlend") == 0) kh1_texcache_lend = atoi(v) != 0; /* #511 (texcache.c) */
     else if (strcmp(line, "grlook") == 0) { extern int kh1_pipes_grlook; kh1_pipes_grlook = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "palcycle") == 0) { extern int kh1_pipes_palcycle; kh1_pipes_palcycle = atoi(v); } /* 0.0.227 */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
