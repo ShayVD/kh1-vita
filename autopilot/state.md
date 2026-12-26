@@ -11,27 +11,72 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 338,
-      "branch": "fix/338-audit-decomp-arrays-the-ps2-code-reads",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-338",
-      "started_at": "2026-12-26T15:05Z",
+      "issue": 520,
+      "branch": "perf/520-pendkeep-one-partial-block-sends-a",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-520",
+      "started_at": "2026-12-26T15:28Z",
       "last_commit_at": null,
       "files": [
-        "tools/host/",
-        "docs/decomp-overreads.md"
+        "host/vita/vitagl.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/gs-clut-readback.md"
       ],
-      "agent": "a27ef0d451a36e5de"
+      "agent": "ac19304c2431dd7a6"
     },
     {
-      "issue": 438,
-      "branch": "perf/438-world-2-room-5-gpu-thread-s-submission",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-438",
-      "started_at": "2026-12-26T15:05Z",
+      "issue": 513,
+      "branch": "perf/513-uploads-snap-want-xfer-looks-at-512-page",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-513",
+      "started_at": "2026-12-26T16:52Z",
       "last_commit_at": null,
       "files": [
-        "docs/world2-room5.md"
+        "host/null/pipes.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/gs-worker-ops.md"
       ],
-      "agent": "a8ba621e3523a421d"
+      "agent": "a57500e81925d6eec"
+    },
+    {
+      "issue": 334,
+      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
+      "started_at": "2026-12-26T16:52Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/final-boss-gpu.md"
+      ],
+      "agent": "a9ca4290fbee7999e",
+      "reported": true
+    },
+    {
+      "issue": 519,
+      "branch": "fix/519-arm-host-with-kh1-host-gxm-stops-when",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-519",
+      "started_at": "2026-12-26T17:38Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/gxm_mock.c",
+        "host/null/main.c",
+        "docs/autopilot-routes.md"
+      ],
+      "agent": "a738ca626ab9bd9f6"
+    },
+    {
+      "issue": 527,
+      "branch": "perf/527-fill-counters-count-triangle-area-inside",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-527",
+      "started_at": "2026-12-26T17:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/vita/keys/keys_debug.c",
+        "host/vita/keys/keys_game.c",
+        "tests/host/fillarea_test.c",
+        "tests/port_selftest.sh",
+        "docs/waterfall-fill.md",
+        "docs/DEBUG.md"
+      ],
+      "agent": "af2aeb3933d486bfb"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -770,6 +815,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
           "ldunder=0"
         ]
       }
+    },
+    {
+      "issue": 521,
+      "what": "skipsnd=1: a skip run stops its event sounds at library 409",
+      "ab": "Disney Castle rooms 4 and 5 with START, sound on, skipsnd=0 vs default",
+      "read": "room 4: goto=2,1,1 skipchain=0 pad tests/host/pads/dc_hangar_skip_vita.txt; room 5: goto=2,5,6 pad runs/issue-438-1/pad-r5.txt; both skipscenes=1 scenelog=2 awake=1 snd=1 mc-autopilot. A skipsnd: line, no lifted line, the next room within 1-2 s; skipsnd=0 names room 5 holder in its sound: line",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -1004,19 +1057,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "job": null,
   "batch": {
-    "n": 130,
-    "lane": 7,
-    "branch": "batch/130",
-    "base": "b0085a1a",
+    "n": 131,
+    "lane": 8,
+    "branch": "batch/131",
+    "base": "c4539799",
     "issues": [
-      371,
-      516
+      438,
+      338,
+      521,
+      333
     ],
     "merges": [
-      "7ada1f5a",
-      "605bd788"
+      "fdc95975",
+      "db50d759",
+      "6b7e0287",
+      "3da4ab05"
     ],
-    "step": "testing"
+    "step": "collecting"
   },
   "external": [
     164
@@ -1086,10 +1143,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-129",
-        "commit": "b693bb0a"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-130",
+        "commit": "31422e07"
       },
-      "last_good": "b693bb0a"
+      "last_good": "31422e07"
     }
   },
   "lanes": [
@@ -1695,3 +1752,18 @@ continue.
 - 2026-12-26T15:03Z vita 7: #516 attempt 1 reported: ldunder=1, the item menu's stored frame stores 28 blocks a picture (768 before), 56 hashed (796); its test applied; pipes.c and texcache.c not touched, off its Files; console A/B queued; gating
 - 2026-12-26T15:05Z vita 7+8: filed #518 (partial formats over a waiting CT32 block) and #519 (ARM host with KH1_HOST_GXM stops at the item menu); #338 #438 #334 #245 name single docs files now; dispatched #338 and #438; the rest waits for batch 130 (#371 + #516)
 - 2026-12-26T15:07Z vita 7: #516 gated and in batch 130; batch 130 (#371 #516) testing
+- 2026-12-26T15:28Z vita 8: #438 attempt 1 reported: the slow windows are one 3.7 s shot (the ship in the launch shaft), CPU-bound on the GPU thread, held on screen by a stalled skip; walkkind.py read a window late, fixed on its branch; gating. Filed and dispatched #520 (pendkeep partial blocks) and #521 (library 409 in a skip run). The console refuses core 3 (no CapUnlocker): recthread=0 in its logs. make test on macOS skips port_selftest's -m32 tests: #516's test ran in the Linux container by itself (PASS), the full make test-linux on batch 130 follows its link check (linux-130.log, worktree ../kh1-vita-linux130)
+- 2026-12-26T15:41Z vita 8: #338 attempt 1 reported: overreads.py and docs/decomp-overreads.md, no second case of #332; one harmless over-read (D_00306850); its test hooked into make test, gating. Filed two p3 follow-ups (the merged table; five indexes to check against the disc)
+- 2026-12-26T15:46Z vita 8: #438 gate PASS (c4262b93 + merge); waits for batch 131 to open (worktree kept, #520 and #521 read its doc)
+- 2026-12-26T15:59Z vita 8: #338 gate PASS (0cc0c53c + merge); waits for batch 131 with #438
+- 2026-12-26T16:01Z vita 7: batch 130's first run stopped at the host link check: its 1,200 s limit on a Mac at load 45, 120 of the usual 127 lines, no error in them (runs/vita/batch-130-fail1). Rerun split in two at the same commit 5ab467f6: the routes on the finished build (config-130b.json, batch-run-130b.log) and the full make test-linux, which holds the link check, with LIMIT=5400 (linux-130.log). Both must pass before landing
+- 2026-12-26T16:49Z vita 7: batch 130 landed as 31422e07 (#371 #516; tested 5ab467f6): 11 routes rc 0, full make test-linux PASS (2,592 s at load ~25), 7 compared routes the same scene, 0 failed copies. gpu.gsreads flagged on the tt walk (495) and gummi (1,178): both inside the spreads of one VPK. VPK 0.8.316 waits for the owner's install
+- 2026-12-26T16:50Z vita 8: batch 131 open with #438 and #338. Their worktrees are still there: a safety check stopped the clean-up command, the removal of ../kh1-vita-issue-338 (and later -438) is the owner's
+- 2026-12-26T16:52Z vita 8: dispatched #513 (before pick's #517, whose fault no default route shows), #333 and #334 (investigations of the endgame log, Files narrowed to one new doc each). Five workers: 520 521 513 333 334
+- 2026-12-26T17:28Z vita 8: #521 attempt 1 reported: a skip run stops the event's bank and a clip at library 409 (skipsnd=1), room 4 598 vblanks sooner in Vita3K; both patches applied, gating. Filed the same wait at the other libraries (a voice line at the START). Console check queued
+- 2026-12-26T17:36Z vita 8: #333 attempt 1 reported: the ending's 3-5 pictures/s is the sepia filter's 512 x 384 store (115-132 ms a picture), still in develop; gating (one doc). Filed #525 (its store patch, reviewed) and #526 (the filter on the GPU), both after #520
+- 2026-12-26T17:37Z vita 8: #521 gated and merged into batch/131 (6b7e0287); its worktree is left for the owner to remove
+- 2026-12-26T17:38Z vita 8: dispatched #519 (pick's #503 needs the console first)
+- 2026-12-26T17:42Z vita 8: #333 gated and merged into batch/131 (3da4ab05); its worktree is left for the owner to remove
+- 2026-12-26T17:53Z vita 8: #334 attempt 1 reported: rooms 36-38 are GPU-bound on the core's explosion (10.4 M blended pixels, one smoke texture 8.6 M); gating (one doc). Filed #527 (true fill counts, killat=), #528 (half-size smoke, console ceiling first), #529 (blur layers, console first). Owed on the console: docs/final-boss-gpu.md, room 32 and the explosion
+- 2026-12-26T17:54Z vita 8: dispatched #527. #334's gate: FAIL refused on the sentence 'No permission was refused.' (a false match: 167 tool results in the worker's transcript, none denied); held with needs-owner, asked in chat, report left as written. Kit candidate: REFUSED in autopilot.py matches a negated sentence
