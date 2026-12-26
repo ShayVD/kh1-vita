@@ -65,9 +65,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/fillarea_test.c",
         "tests/port_selftest.sh",
         "docs/waterfall-fill.md",
-        "docs/DEBUG.md"
+        "docs/DEBUG.md",
+        "host/vita/main.c",
+        "docs/gpu-fill-2.md",
+        "docs/3d-measurement-protocol.md",
+        "docs/native-renderer-a.md"
       ],
-      "agent": "af2aeb3933d486bfb"
+      "agent": "af2aeb3933d486bfb",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1791,3 +1796,4 @@ continue.
 - 2026-12-26T19:12Z vita 8: #519 attempt 1 reported: the ARM host was slow, not stuck (the GXM stand-in read a shader's text for every pixel); decoded once now, items to 8,600 with every pixel in 1,161 s, 0 differ; gating (for batch 132). Apply runs/issue-519-1/gs-worker-ops.patch in batch/132 once #513 and #519 are both in (and #513's own line on the tt hang)
 - 2026-12-26T19:50Z vita 8: #513 gate PASS; it waits for batch/132 (131 is testing)
 - 2026-12-26T19:59Z vita 8: #519 gate PASS; it waits for batch/132 with #513
+- 2026-12-26T20:03Z vita 8: #527 attempt 1 reported: fillstat/gsfill count triangle area, killat= reaches room 36's explosion (10.65-10.82 M blended K-pixel units a picture); the waterfall's box numbers were 3-9 times too high, its fill is mostly ~210 mist sprites. Two wording patches applied, gating (for batch 132; its -m32 cmdbuf tests ran nowhere yet, the batch's Linux run must). #334's page needs x 31/30 when it is released
