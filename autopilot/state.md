@@ -21,6 +21,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a9ca4290fbee7999e",
       "reported": true
+    },
+    {
+      "issue": 523,
+      "branch": "fix/523-five-decomp-tables-whose-largest-index",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-523",
+      "started_at": "2026-12-26T21:55Z",
+      "last_commit_at": null,
+      "files": [
+        "tools/host/overreads.py",
+        "tools/host/idxmax.py",
+        "docs/decomp-overreads.md"
+      ],
+      "agent": "a1b1483c26c49db40"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1744,3 +1757,4 @@ continue.
 - 2026-12-26T20:08Z vita 8: #527 gate PASS; it waits for batch/132 with #513 and #519. Batch 131: make test-linux PASS on 95ec201c, routes to come
 - 2026-12-26T21:52Z vita 8: batch 131 landed as 6f80300c (#438 #338 #521 #333 #520; tested 95ec201c): 11 routes rc 0, full make test-linux PASS, link check PASS, 0 failed copies. gpu.gsreads fell as #520 meant (tt walk 495 -> 195, gummi 1,178 -> 440, di3scene -14%). gs.snap.pages on the tt walk (71) flagged by the gate: inside one VPK's 59-82. di's last event at 15,951 instead of 16,901: repeated twice on the same VPK (16,901 both) and once with pkpart=0 (16,901): run-to-run. The routes save no pictures; scene_facts same on the other routes. VPK 0.8.317 waits for the owner's install
 - 2026-12-26T21:54Z vita 8: batch/132 = #513 #519 #527 + a doc correction (the host's KH1_HOST_GXM stops were slow frames); testing. #527's -m32 cmdbuf tests must pass in its Linux run. Nearly every queued issue shares files with it, so the next dispatches wait for its landing; only #522 is free
+- 2026-12-26T21:55Z vita 8: #523 dispatched (five table indices, tools and docs only). #522 held for the owner: its fix is a commit in the decomp repository and a push there, which only the owner allows (p3, no change in play expected). After 132 lands: #525, #526, #524, #517 or #433
