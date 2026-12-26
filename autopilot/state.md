@@ -36,9 +36,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "host/null/main.c",
         "host/vita/keys/keys_natmap.c",
-        "docs/emulation-map.md"
+        "docs/emulation-map.md",
+        "docs/native-map-renderer.md",
+        "docs/native-status.md",
+        "tools/vita/walkkind.py"
       ],
-      "agent": "aee989fb220701c4a"
+      "agent": "aee989fb220701c4a",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1675,3 +1679,4 @@ continue.
 - 2026-12-26T12:47Z vita 7: #505 gated and in batch 129 (512 515 511 505); batch 129 testing
 - 2026-12-26T13:47Z vita 7: batch 129 landed as b693bb0a (tested df290223): #505 #511 #512 #515. batch-run said FAIL on tt walk snap.pages 79, gummi gsreads 1116 and snap.pages 1951, di3scene snap.pages 1798: all inside the known spreads, scenes the same, no failed frame copies. The owner's install is now build/VPK/KH-Vita-0.8.315-batch129.vpk (waits for the Vita)
 - 2026-12-26T13:48Z vita 7: batch 130 open; #517 made to wait for #516 (low urgency, same files). Dispatched #516 (p1, before pick's #433) and #371. #433, #513, #494 wait for #516's files
+- 2026-12-26T14:13Z vita 7: #371 attempt 1 reported: the natmapcall= line counts the draw task's chains, walk senders names VIF0; its two patches and native-status.md's two wrong senders applied, gating
