@@ -9,47 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 511,
-      "branch": "feat/511-srctex-1-draws-other-pictures-than",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-511",
-      "started_at": "2026-12-25T07:55:57Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/pipes.c",
-        "host/port/texcache.c",
-        "host/include/platform/texcache.h",
-        "docs/emulation-map.md",
-        "host/vita/keys/keys_gs.c",
-        "tests/host/texrefuse_test.c"
-      ],
-      "agent": "a6ccce95082f5f17f",
-      "reported": true
-    },
-    {
-      "issue": 505,
-      "branch": "feat/505-natvb-s-index-copy-holds-24-mib-of-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-505",
-      "started_at": "2026-12-25T12:37Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natdraw.c",
-        "host/port/natmap.c",
-        "host/port/natobj.c",
-        "host/port/b3870mesh.c",
-        "host/port/cmdbuf.c",
-        "host/include/platform/natdraw.h",
-        "host/include/platform/natmap.h",
-        "host/null/main.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/vita-gpu-memory-stalls.md",
-        "tests/host/natdraw_test.c"
-      ],
-      "agent": "a2b42146c223107c7",
-      "reported": true
-    }
-  ],
+  "workers": [],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -760,7 +720,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "ttnew and di3new, natvbixc=0 vs default",
       "read": "heap: least free room (13,088 KiB in the 0.8.312 tt run); heapres=; the GPU thread join time; natvbixc= no room 0",
       "status": "queued",
-      "needs": "hardware"
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "ttnew",
+          "di3new"
+        ],
+        "b": [
+          "natvbixc=0"
+        ]
+      }
     }
   ],
   "owner_decisions": [
@@ -1001,13 +970,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "fcabf8b3",
     "issues": [
       512,
-      515
+      515,
+      511,
+      505
     ],
     "merges": [
       "c2b53d9f",
-      "1ee53f99"
+      "1ee53f99",
+      "9c57eda3",
+      "14243071"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1677,3 +1650,5 @@ continue.
 - 2026-12-26T01:02Z vita 7: #505 attempt 1 reported (natvbixc=1, 20 MiB less heap; least free room tt 5.9 to 19.7 MiB in Vita3K), test patch reviewed and applied; its gate starts when the Mac is fully awake. The Vita answers since 01:48; the install waits for the owner's word
 - 2026-12-26T01:39Z vita 7: #511 attempt 1 reported: srctex=1 refused textures past the worker's share and a refused one could show later bytes; the share is lent (texlend=1, 0 off), tt 60/60 and dj 45/45 hashes equal srctex=0; its key and test patches applied; gate after #505's
 - 2026-12-26T01:40Z vita 7: filed #517 (a refused texture can show later bytes, from #511's report)
+- 2026-12-26T12:44Z vita 7: #511 gated and in batch 129 (512 515 511); #505 still gating. The owner: the Vita is not available for now (install of 0.8.314 waits)
+- 2026-12-26T12:47Z vita 7: #505 gated and in batch 129 (512 515 511 505); batch 129 testing
