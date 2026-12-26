@@ -6,6 +6,10 @@ HW_NAME="kh1-decomp"
 HW_DATA=ux0:data/kh1
 HW_LOG=kh1.log
 HW_STOP_RE='frames: stop'
+# Vita3K runs (v3k_run.sh, ap_gate; hw_run.sh does not read it): no picture shown by frame 200 fails the run (exit 7),
+# because the vblanks of a start that hangs on a black screen go on counting to frames= (#514, #515;
+# docs/autopilot-routes.md "The startsnd route"). A good start shows its first picture at frame ~10-25.
+HW_FAIL_RE='watchdog [0-9]+ ms: frame ([2-9][0-9][0-9]|[0-9]{4,}), .*[)], 0 shown;'
 HW_VPK=out/vita/kh1-decomp.vpk
 HW_TIMEOUT=1800
 # No FTP while the game runs: polling vitacompanion 1.05's FTP every 10 s wedged it at frame ~900 (2026-11-02);

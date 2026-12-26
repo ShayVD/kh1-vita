@@ -92,8 +92,7 @@ does not know the raw words, the chunks or the heap. Every entry it dropped at t
 
 **The index copy is mostly empty.** It mirrors the arena at the same offsets but only index bytes are written. On the
 tt route at most 2,059 of its 24,576 KiB held a byte that is not 0 (2,824 KiB counted by 4 KiB pieces). A copy of the
-indices alone would give back about 20 MiB, more than any change to the caches (natdraw.c, natmap.c, natobj.c,
-b3870mesh.c and cmdbuf.c address it; not done here).
+indices alone would give back about 20 MiB, more than any change to the caches. Done in #505, below.
 
 ### What fails, and what it does then
 
@@ -138,3 +137,45 @@ Vita3K, whole runs (the least room is looked at every 2 s and beside each textur
 The heap itself stays 160 MiB. The `heap:` line now also prints what the app's memory has left outside every block
 (`sceKernelGetFreeMemorySize`). Vita3K's answer there means nothing; a console log's will say whether a larger heap is
 possible at all.
+
+### natvb's index copy, compact (#505, 2026-12-25; `natvbixc=1`, the default; 0: the full copy)
+
+The GPU thread's joins (cmdbuf.c `vb_index32`) and the Gummi copies (natdraw.c `gum_copy_pg`) read a run's 16-bit
+indices from cached memory, because the CPU reads natvb's arena uncached. That copy was one block as large as the arena.
+How much of it was ever written, by 1 KiB pieces (`heapown=1`, develop 5ef4ac10, the most over each whole route):
+
+| tt | tt2 | di3scene | po7 | dcscene | gummi |
+|---:|---:|---:|---:|---:|---:|
+| 2,061 KiB | 1,766 | 1,996 | 1,604 | 2,581 | 4,074 |
+
+**Layout.** The arena in 512-byte pages, a table of 4 bytes a page (a 16-bit mask, a 16-bit slot), and a pool of
+512-byte slots (`natvbixckb=`, 4,096 KiB). A mask bit says the pool holds the indices of those 32 bytes. Everything that
+allocates in the arena does so at multiples of 32, so no two allocations share a bit. Reads and writes are still
+addressed by the arena's offset, a page's piece at a time (natdraw.h `kh1_natvb_ixc_at`).
+
+**Room given back.** A page takes a slot with its first bit and gives it back with its last. The bits go where the arena's
+memory is freed, which is only once the GPU is past the last draw that named it: natvb's ring (`vb_free_oldest`,
+`kh1_natvb_reset`), natmap's room (`gpu_reset`), natobj's and b3870's rooms (`no_ev_free`, `no_res_reset`). So a list named
+by a record in flight keeps its bits and slots, and the GPU thread needs no lock.
+
+**Full.** A page that finds no slot has no bits, and its part of the list is read from the arena, which always holds it (the
+way of `natvbixm=0`, in bulk). It is slower and the indices are the same. Later lists do not make an earlier one's bits
+appear, so a list is never read from bytes that are not its own; it gets room when its entry is made again.
+
+**Off and checks.** `natvbixc=0` is the full copy, `natvbixm=0` still none. `natvbixc=2` keeps both and compares every
+joined list. The `natvbixc=` line has the KiB held, the most so far, the pieces with no room, the lists read from GPU memory
+and the differences. With the walker thread (`dmaasync`, off by default) the full copy is made: the pool has one writer.
+Host: `KH1_HOST_NATVBIXC`, `_NATVBIXCKB`, and `_NATVBIXCMUT` for the check's two mutants (a wrong index, a slot given back
+while a list still uses it).
+
+Vita3K, one VPK, KiB (`natvbixc=0` against the default; the most held is the pool's):
+
+| route | most held | least free, off | least free, on | old textures given up for the reserve, off / on |
+|---|---:|---:|---:|---:|
+| tt | 1,424 | 5,926 | 19,711 | 21,880 KiB / 0 |
+| di3scene | 1,249 | 5,543 | 19,657 | 43,512 KiB / 0 |
+| gummi | 2,137 | 28,569 | 48,838 | 0 / 0 |
+
+The copy gives back 20.2 MiB (gummi's whole difference, and tt's at the route's end). At the least point tt and di3scene
+rise by about 14 MiB: with the full copy `heapres=6` held the 6 MiB by giving up old textures, and now it gives up none.
+Without the reserve those two routes ran down to 0.01 to 0.6 MiB (above).

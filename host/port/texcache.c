@@ -192,6 +192,29 @@ static void drop(KH1TexCache *c, KH1TexSlot *s) {
     c->khi[s - c->slot] = 0;
 }
 
+/* the entry drawn in this frame (#511: and, asked to, by whom) */
+static void touch(KH1TexCache *c, KH1TexSlot *s) {
+    s->frame = c->frame;
+    if (c->own_on) {
+        u32 *o = &c->own[s - c->slot];
+        c->own_prev = *o;
+        *o = c->frame;
+    }
+}
+int kh1_texcache_lend = 1;
+static u32 cut_budget(u32 cut) { return kh1_texcache_budget > cut * 2 ? kh1_texcache_budget - cut : kh1_texcache_budget / 2; }
+u32 kh1_texcache_frame_room(u32 cut) { return kh1_texcache_lend ? kh1_texcache_budget : cut_budget(cut); }
+u32 kh1_texcache_own(const KH1TexCache *c, u32 *n) {
+    u32 i, t = 0;
+    *n = 0;
+    for (i = 0; i < c->capacity; i++)
+        if (c->slot[i].n && c->own[i] == c->frame) {
+            t += c->slot[i].n;
+            ++*n;
+        }
+    return t;
+}
+
 /* the least recently drawn entry no draw of this frame reads, 0 for none */
 static KH1TexSlot *lru(KH1TexCache *c) {
     KH1TexSlot *best = 0;
@@ -259,10 +282,15 @@ static KH1TexSlot *take(KH1TexCache *c, u32 n) {
     KH1TexSlot *s = 0;
     u32 i, end = c->first + c->count;
     /* (#432: a cache's own budget, or the global one less what another cache keeps) */
-    u32 budget = c->budget ? c->budget : kh1_texcache_budget > c->cut * 2 ? kh1_texcache_budget - c->cut : kh1_texcache_budget / 2;
-    if (n > budget) return 0;
+    u32 budget = c->budget ? c->budget : cut_budget(c->cut);
+    u32 room = c->budget ? c->budget : kh1_texcache_frame_room(c->cut); /* (#511: what the frame's own entries may hold) */
+    if (n > room) return 0;
     while (c->texels + n > budget) {
-        if (!(s = lru(c))) return 0;
+        if (!(s = lru(c))) {
+            if (c->texels + n > room) return 0;
+            c->lent++;
+            break;
+        }
         gone(c, s, 0);
         drop(c, s);
     }
@@ -395,7 +423,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
             *decoded = 0;
             c->draws++;
             c->use++;
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->stamp_hits++;
             c->hint_hits++;
@@ -417,7 +445,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
                 c->draws++;
                 c->use++;
                 s->stamp = stamp; /* (the bytes are the source's: this stamp is the entry's now, as the source path) */
-                s->frame = c->frame;
+                touch(c, s);
                 s->use = c->use;
                 c->hash_hits++;
                 c->src_hits++;
@@ -463,7 +491,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
         s = &c->slot[i = layout_slot(&layout,j)];
         if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->stamp == stamp) {
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->stamp_hits++;
             c->last = (s32)(s - c->slot);
@@ -485,7 +513,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             if (s->n && s->lo == lo && s->hi == hi && s->has_src && s->skey[0] == skey[0] && s->skey[1] == skey[1] &&
                 s->skey[2] == skey[2]) {
                 s->stamp = stamp;
-                s->frame = c->frame;
+                touch(c, s);
                 s->use = c->use;
                 c->hash_hits++;
                 c->src_hits++;
@@ -519,7 +547,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
                 c->ver_bad++;
             s->stamp = stamp;
             if (src_view) keep_src(c, s, 1, skey);
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->hash_hits++;
             c->ver_hits++;
@@ -542,7 +570,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
                 s->stamp = stamp;
                 s->ver = ver;
                 if (src_view) keep_src(c, s, 1, skey);
-                s->frame = c->frame;
+                touch(c, s);
                 s->use = c->use;
                 c->hash_hits++;
                 c->sig_hits++;
@@ -562,7 +590,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             s->stamp = stamp;
             s->ver = ver;
             keep_sig(s, has_sig, sig);
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->hash_hits++;
             c->raw_hits++;
@@ -580,7 +608,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             s->stamp = stamp;
             s->ver = ver;
             keep_sig(s, has_sig, sig);
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->hash_hits++;
             c->raw_hits++;
@@ -616,7 +644,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             s->stamp = stamp;
             s->ver = ver;
             keep_sig(s, has_sig, sig);
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->hash_hits++;
             c->raw_hits++;
@@ -644,7 +672,7 @@ decoded_here:
             s->ver = ver;
             keep_sig(s, has_sig, sig);
             keep_src(c, s, has_src, skey);
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->hash_hits++;
             keep_raw(c, s, c->rawbuf, nraw);
@@ -683,7 +711,7 @@ decoded_here:
     keep_src(c, s, has_src, skey);
     s->hash = h;
     s->n = n;
-    s->frame = c->frame;
+    touch(c, s);
     s->use = c->use;
     memcpy(s->tex, c->scratch, n * 4);
     keep_raw(c, s, c->rawbuf, nraw);
@@ -741,7 +769,7 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
     }
     if (x >= 0) {
         s = &c->slot[x];
-        s->frame = c->frame;
+        touch(c, s);
         s->use = c->use;
         c->hash_hits++;
         c->key_hits++;
@@ -776,7 +804,7 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
                 c->kalias[a].gen = c->sgen[i];
             }
             keep_src(c, s, 1, key); /* (the bytes an entry holds: it takes this key) */
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->hash_hits++;
             c->last = (s32)(s - c->slot);
@@ -799,7 +827,7 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
     kh1_texcache_kpath[KH1_TCK_DECODE]++;
     s->hash = h;
     s->n = n;
-    s->frame = c->frame;
+    touch(c, s);
     s->use = c->use;
     memcpy(s->tex, c->scratch, n * 4);
     keep_raw(c, s, 0, 0);

@@ -1029,7 +1029,10 @@ int kh1_gsmem_tex_src_cells(u32 lo, u32 hi, u32 *cells, u32 max) __attribute__((
 #define ST_BUDGET (1u << 20)     /* (the consumer's budget, texels, at most a quarter of the worker's) */
 #define ST_SLOT (-9)             /* (lt_tex: the consumer's answer) */
 static int st_on;
-static u32 st_base, st_cnt;
+static u32 st_base, st_cnt, st_cut; /* (st_cut: the texels the consumer's budget takes off the worker's) */
+/* #511: srctex=2's check of the worker's share: [0] frames, [1] their own textures past its texels, [2] past its slots
+ * (both must stay 0), [3] the most texels of a frame, [4] the most entries */
+u32 kh1_pipes_sh_n[5];
 static KH1TexCache *ktex;
 static u32 st_cells[ST_CELLS * 2 + 4];
 static u32 *st_fb[SO_FR], st_fcap[SO_FR], st_fused[SO_FR]; /* (the consumer's fills by frame copy: texels, offsets) */
@@ -1197,6 +1200,7 @@ static void st_init(void) {
     if ((e = getenv("KH1_HOST_SRCTEX")) != 0) kh1_pipes_srctex = (int)strtoul(e, 0, 0);
     if ((e = getenv("KH1_HOST_SRCTEXN")) != 0) kh1_pipes_srctexn = (int)strtoul(e, 0, 0);
     if ((e = getenv("KH1_HOST_SRCKEEP")) != 0) kh1_pipes_srckeep = (int)strtoul(e, 0, 0);
+    if ((e = getenv("KH1_HOST_TEXLEND")) != 0) kh1_texcache_lend = (int)strtoul(e, 0, 0); /* (#511) */
 #else
     (void)e;
 #endif
@@ -1220,7 +1224,9 @@ static void st_init(void) {
             kh1_texcache_range(ktex, st_base, st_cnt, b, 0);
             kh1_texcache_range(tex, 0, st_base, 0, b); /* (the worker's: the other slots, its budget less the consumer's) */
         } else
-            kh1_texcache_range(ktex, 0, 0, b, 0); /* (check mode: binds nothing, any slot) */
+            kh1_texcache_range(ktex, st_base, st_cnt, b, 0); /* (check mode: binds nothing; #511: srctex=1's room) */
+        st_cut = b;
+        tex->own_on = st_on == 2;
     }
     if (kh1_pipes_srckeep) sk_p = (StCells *)calloc(SK_P, sizeof *sk_p); /* (#492; none: as srckeep=0) */
 }
@@ -1371,11 +1377,26 @@ static void st_frame(int rotate) {
     memset(st_foff[(so_fw + (rotate ? 1 : 0)) % SO_FR], 0, sizeof st_foff[0]);
     st_fused[(so_fw + (rotate ? 1 : 0)) % SO_FR] = 0;
 }
+/* #511: srctex=2, at the worker's frame's end: the entries its own lookups drew (those srctex=1 leaves to it) against
+ * the room and the slots srctex=1 leaves its cache.  Past either, srctex=1 refuses a texture that srctex=0 keeps */
+static void st_share(void) {
+    u32 n, t;
+    if (st_on != 2) return;
+    t = kh1_texcache_own(tex, &n);
+    if (!n) return;
+    kh1_pipes_sh_n[0]++;
+    kh1_pipes_sh_n[1] += t > kh1_texcache_frame_room(st_cut);
+    kh1_pipes_sh_n[2] += n > st_base;
+    if (t > kh1_pipes_sh_n[3]) kh1_pipes_sh_n[3] = t;
+    if (n > kh1_pipes_sh_n[4]) kh1_pipes_sh_n[4] = n;
+}
 /* #432: the srctex= line (the Vita's watchdog by window; the host's at the end) */
 const char *kh1_pipes_st_line(void) {
-    static char t[1024];
-    static u32 l[16], lf[2], lk[9];
-    u32 n[16], f[2], k[9], i;
+    static char t[1280];
+    static u32 l[16], lf[2], lk[9], ls[4];
+    u32 n[16], f[2], k[9], h[4], i;
+    for (i = 0; i < 3; i++) h[i] = kh1_pipes_sh_n[i] - ls[i], ls[i] = kh1_pipes_sh_n[i];
+    h[3] = (tex ? tex->lent : 0) - ls[3], ls[3] += h[3];
     for (i = 0; i < 9; i++) k[i] = kh1_pipes_sk_n[i] - lk[i], lk[i] = kh1_pipes_sk_n[i];
     for (i = 0; i < 16; i++) n[i] = kh1_pipes_st_n[i] - l[i], l[i] = kh1_pipes_st_n[i];
     f[0] = tex ? tex->full : 0;
@@ -1385,9 +1406,12 @@ const char *kh1_pipes_st_line(void) {
         "%u filled, %u with no slot; texture caches full: worker %u, consumer %u; check: %u compared, %u fills differ, "
         "%u entries differ, %u with no worker texture; kept copies: %u given up through the consumer, %u freed after it, "
         "%u left; srckeep=%d: %u put as remembered, %u by a new key's cells, %u not put as remembered, %u found "
-        "afresh, %u not remembered (cells), %u given up with a kept copy; check: %u compared, %u differ, %u could be put", st_on, st_on == 1 ? st_cnt : 0, n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], f[0] - lf[0],
+        "afresh, %u not remembered (cells), %u given up with a kept copy; check: %u compared, %u differ, %u could be put; "
+        "the worker's share: %u textures past it kept (texlend=%d); check: %u frames, %u past its texels, %u past its "
+        "slots, at most %uK texels in %u",
+        st_on, st_on == 1 ? st_cnt : 0, n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], f[0] - lf[0],
         f[1] - lf[1], n[9], n[10], n[11], n[12], n[13], n[14], n[15], sk_p != 0, k[0], k[1], k[2], k[3], k[4], k[5],
-        k[6], k[7], k[8]);
+        k[6], k[7], k[8], h[3], kh1_texcache_lend, h[0], h[1], h[2], kh1_pipes_sh_n[3] >> 10, kh1_pipes_sh_n[4]);
     lf[0] = f[0];
     lf[1] = f[1];
     return t;
@@ -2074,7 +2098,8 @@ static void tex_lookup_do(u32 lo, u32 hi) {
         nml_mark(3);
         kh1_recq_put(r_texture, a, 5, atf_buf, decoded ? atf_tex_data(slot) : 0);
         nml_mark(4);
-        if (st_on == 2 && !target) st_take(lo, hi, stamp, t ? slot : -1); /* #432 (srctex=2: the check's op) */
+        if (st_on == 2 && !target && st_take(lo, hi, stamp, t ? slot : -1) && slot >= 0)
+            tex->own[slot] = tex->own_prev; /* #432 (srctex=2: the check's op); #511: not an entry the worker would hold */
         lt_ok = kh1_pipes_texskip;
         lt_lo = lo;
         lt_hi = hi;
@@ -3227,6 +3252,7 @@ static int ot_bind(u32 lo, u32 hi) {
                 tex->draws++;
                 tex->use++;
                 ts->frame = tex->frame;
+                if (tex->own_on) tex->own[slot] = tex->frame; /* (#511: srctex=2's count) */
                 ts->use = tex->use;
                 tex->hash_hits++;
                 tex->key_hits++;
@@ -5711,7 +5737,10 @@ static void frame_end(int posted) {
     if (!posted) vb_frame_done(rec);
     kh1_cmd_reset_frame(rec);
     kh1_palcache_frame(pal);
-    if (tex_ok) kh1_texcache_frame(tex);
+    if (tex_ok) {
+        st_share(); /* #511 */
+        kh1_texcache_frame(tex);
+    }
     tex_look = pal_look = 1;
     tl_why = TL_FRAME;
     pc_ok = 0;
@@ -6374,7 +6403,10 @@ static int rq_frame(void) {
     pr_mark(KH1_REST_RECQ);
     /* frame_end's worker side: the caches are the worker's */
     kh1_palcache_frame(pal);
-    if (tex_ok) kh1_texcache_frame(tex);
+    if (tex_ok) {
+        st_share(); /* #511 */
+        kh1_texcache_frame(tex);
+    }
     tex_look = pal_look = 1;
     tl_why = TL_FRAME;
     pc_ok = 0;

@@ -939,3 +939,51 @@ frame 7,400) changes one lane's last bit: all 92 passes, 4,683 draws and 21,450 
 
 **Not measured**: the time on the console. qemu overstates NEON code and understates cache misses. It needs a pair on
 the flight, the default against `neon=0x3fff`, reading `split:`'s game code and pictures/s.
+
+## #512: `wm_00f37028`'s matrix and one course-curve evaluation (`neon=` bit 15, `wmcurve`)
+
+What #307 left of wm.x's matrix work. `host/ovr/wmobj.c` overrides `func_00f37028` (an effect's matrix on the course,
+called by `func_00f3a640`), and the object loop takes the curve's point and unit tangent from one search. On by
+default; `neon=0x7fff` (host `KH1_HOST_NEON=0x7fff`) turns it off, and `neon=0x3fff` turns it off with bit 14.
+
+**What it still cost** (develop 18bcb1f1, ARM host, frames 7,250-8,500, two runs): `func_00f37028` 2.1 / 2.2 % of the
+game thread's samples; `func_00f62ea0` and `func_00f62c98` 1.6 / 1.7 % together.
+
+Calls over the route to frame 8,550, a wrapper around each function:
+
+| caller | point (`func_00f62ea0`) | tangent (`func_00f62c98`) |
+| --- | --- | --- |
+| the object loop | 106,541 | 106,541 |
+| `func_00f37028` | 39,542 | |
+| `func_00f630c0` (the course's arc length) | 163,185 | |
+| `func_00f405d8` | 635 | 635 |
+
+A search reads two keys on average, of at most 8 in a curve, so the search was never the cost. The point and the
+tangent build the same 4x4 matrix from the segment and differ only in their four Hermite weights: what is shared is
+that matrix and the calls. `func_00f630c0`, about 256 points a picture, is the larger caller and is unchanged.
+
+**What changed in `func_00f37028`.** The curve's point is a translation, so only row 3 of its product by the camera's
+matrix is made. The rotation comes from its three cos / sin pairs (#281's derivation), RotY(pi) on the unit matrix is
+a constant, and the last product is the game's own.
+
+**Bit exactness.** The rotation is VFP where the game's is NEON, so a denormal there could differ (`forms.h`'s
+tolerance). A denormal key tangent that its scale makes normal could differ too, as the scaling is NEON here. The
+game's curve matrix has an unset lane 3; here it holds the key's fourth float, and both are replaced before use.
+
+**Host evidence** (one binary, `gummi_vita.txt`; `runtime/autopilot/runs/issue-512-1/`):
+
+| | bit 15 off | on |
+| --- | --- | --- |
+| the loop's own code, its curve calls and `func_00f37028`, share of the game thread (two runs) | 5.9 / 5.8 % | **4.1 / 4.2 %** |
+| all of libvu0, samples | 1,457 / 1,279 | 980 / 1,076 |
+| GS digests and hand-over digests unlike the build without the change, frames 1-9,000 | 0 | 0 |
+
+The runs' sample totals range from 12,154 to 14,683 on the shared Mac, so compare the shares, not the counts.
+
+**Check mode** (`KH1_HOST_WMCHECK=1`, to 9,000): 90,875 curve points with their tangents and 54,714 effect matrices
+against the game's functions, 0 differ; the loop's 602 passes and the draws, 0 differ. The mutant
+(`KH1_HOST_WMCHECK=2`, to 7,400) changes one bit: all 11,434 curve results and 9,846 matrices differ. The route never
+asks for a point exactly at a key, so a separate test fed 400,000 random inputs to both (49,578 at a key, 99,694
+outside the curve): 0 differ.
+
+**Not measured**: the time on the console. It needs a pair on the flight, the default against `neon=0x7fff`.

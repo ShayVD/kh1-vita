@@ -18,6 +18,19 @@
  * wm_00f29dc0 (nonmatchings/session141/wm/func_00f29dc0.c), an object's draw: row 3 of its two matrices first, which is
  * all its cull reads, the other rows only for an object that is drawn.  The rest is the draft's code.
  *
+ * #512 (neon= bit 15, "wmcurve"; 0x7fff turns it off):
+ *
+ *   - the loop needs the course curve's point (func_00f62ea0) and unit tangent (func_00f62c98) at each object's key.
+ *     Both search the keys for the same segment and build the same matrix from it, and differ in the four Hermite
+ *     weights alone: here one search and one matrix serve both (wo_seg, wo_point, wo_tangent).
+ *   - wm_00f37028 (ovl/wm/hand/func_00f37028.c), an effect's matrix on the course: the curve's point is a translation,
+ *     so only row 3 of its product by the camera's matrix is made; the rotation is wo_rot's; RotY(pi) on the unit
+ *     matrix is a constant.  The last product is the game's own.
+ *   Bits: the curve's weights and the tangent's length are the game's VFP operations in its order.  The scaled
+ *   tangents are NEON here and VFP in the game, but go into a NEON product either way: only a denormal key tangent
+ *   that its scale makes normal could differ.  Lane 3 of a key's vectors is whatever the disc holds there, where the
+ *   game's matrix has an unset lane; both are replaced before use (the point's by 1, the tangent's by 0).
+ *
  * One difference is not a result: for a kind 1 object the game copies a vector whose w it never set (v0[3], whatever
  * was on the stack); here it is 0.  Denormals: the rotation is VFP where the game's is NEON (forms.h's tolerance).
  *
@@ -25,7 +38,8 @@
  * list's entries, the table of effects' places, the counters and flags) is kept, the state put back, this form run and
  * all of it compared by bytes.  A pass in which the game started a new effect task (func_00f3bc48) is not run twice and
  * is counted as skipped.  For wm_00f29dc0 the matrices, the cull and the level of detail are compared with the draft's
- * statements on libvu0's calls.  KH1_HOST_WMCHECK=2 is the mutant: one lane's last bit is changed in each, so every
+ * statements on libvu0's calls.  With bit 15 each curve point and tangent, and each wm_00f37028 matrix, is compared with
+ * the game's functions on the same inputs too.  KH1_HOST_WMCHECK=2 is the mutant: one lane's last bit is changed in each, so every
  * call that makes a matrix must differ. */
 #include "common.h"
 #include "ovr.h"
@@ -72,6 +86,7 @@ void sceVu0RotMatrixX(f32 (*)[4], f32 (*)[4], f32);
 void sceVu0RotMatrixY(f32 (*)[4], f32 (*)[4], f32);
 void sceVu0RotMatrixZ(f32 (*)[4], f32 (*)[4], f32);
 void kh1c_wm_00f3be50(void);
+void kh1c_wm_00f37028(f32 (*)[4], const WoK *);
 
 /* over the run (neonprof=1's coverage line): objects walked, given a matrix's row 3, unseen by it, entries made,
  * turned by RotY(pi); draws, draws culled */
@@ -193,6 +208,103 @@ static __inline__ void wo_rot(f32 (*t)[4], f32 rx, f32 ry, f32 rz) {
     }
 }
 
+/* the course curve (func_00f62ea0 / func_00f62c98): the segment of t, or the key at exactly t */
+typedef struct { f32 t, s, pad[2], tan[4], pos[4]; } WoKey;
+typedef struct { u8 pad[8]; s32 n; WoKey *k; } WoCurve;
+typedef char wo_size_key[sizeof(WoKey) == 48 ? 1 : -1];
+typedef struct { const WoKey *at; WM m; f32 u; } WoSeg;
+static __inline__ void wo_seg(WoSeg *g, const WoCurve *c, f32 t) {
+    const WoKey *k = c->k, *a, *b;
+    s32 i, n = c->n;
+    g->at = 0;
+    for (i = 0; i < n; i++) {
+        if (t == k[i].t) {
+            g->at = &k[i];
+            return;
+        }
+        if (t < k[i].t) break;
+    }
+    if (i >= n) i = n - 1;
+    if (i <= 0) i = 1;
+    a = &k[i - 1];
+    b = &k[i];
+    g->m.r[0] = wv_ld(a->pos);
+    g->m.r[1] = wv_ld(b->pos);
+    g->m.r[2] = wv_scale(wv_ld(a->tan), a->s);
+    g->m.r[3] = wv_scale(wv_ld(b->tan), b->s);
+    g->u = (t - a->t) / (b->t - a->t);
+}
+static __inline__ WV wo_point(const WoSeg *g) {
+    f32 h[4] __attribute__((aligned(16))), u = g->u, u2, u3;
+    if (g->at) return wv_w1(wv_ld(g->at->pos));
+    u2 = u * u;
+    u3 = u2 * u;
+    h[0] = 2 * u3 - 3 * u2 + 1.0f;
+    h[1] = -2 * u3 + 3 * u2;
+    h[2] = u3 - 2 * u2 + u;
+    h[3] = u3 - u2;
+    return wv_w1(wm_row(g->m, wv_ld(h)));
+}
+static __inline__ void wo_tangent(const WoSeg *g, f32 *out) {
+    f32 h[4] __attribute__((aligned(16))), u = g->u, uu;
+    if (g->at)
+        __builtin_memcpy(out, g->at->tan, 12);
+    else {
+        uu = u * u;
+        h[0] = uu * 6.0f - u * 6.0f;
+        h[1] = uu * -6.0f + u * 6.0f;
+        h[2] = uu * 3.0f - u * 4.0f + 1.0f;
+        h[3] = uu * 3.0f - (u + u);
+        wv_st(out, wm_row(g->m, wv_ld(h)));
+    }
+    PlatVu0Normalize3(out, out);
+}
+#ifndef KH1_VITA
+static void wo_curve_check(const WoCurve *c, f32 t, WV *p, f32 *w);
+#endif
+/* the point (w 1) and the unit tangent (w 0) at t */
+static __inline__ WV wo_curve(const WoCurve *c, f32 t, f32 *w) {
+    WoSeg g;
+    WV p;
+    wo_seg(&g, c, t);
+    p = wo_point(&g);
+    wo_tangent(&g, w);
+    if (wo_mut) ((u32 *)w)[0] ^= 1;
+#ifndef KH1_VITA
+    wo_curve_check(c, t, &p, w);
+#endif
+    return p;
+}
+
+/* func_00f37028 */
+static void wo_effect(f32 (*d)[4], const WoK *k) {
+    static f32 ry[4][4] __attribute__((aligned(16)));
+    static int ry_ok;
+    f32 r[4][4] __attribute__((aligned(16))), v[4] __attribute__((aligned(16)));
+    static const f32 z[4] __attribute__((aligned(16))) = { 0.0f, 0.0f, 0.0f, 0.0f };
+    WoSeg g;
+    if (!ry_ok) { /* unit x RotY(3.141592503): (c, 0, p(-s), 0) (0, 1, 0, 0) (p(s), 0, c, 0) (0, 0, 0, 1) */
+        f32 c, s;
+        ovr_cossin(3.141592503f, &c, &s);
+        ry[0][0] = c;
+        ry[0][2] = -s + 0.0f;
+        ry[1][1] = 1.0f;
+        ry[2][0] = s + 0.0f;
+        ry[2][2] = c;
+        ry[3][3] = 1.0f;
+        ry_ok = 1;
+    }
+    wo_seg(&g, (const WoCurve *)wm_D_00F864C0->s.id, k->f0);
+    wv_st(v, wm_row(wm_ld(wm_D_00F864C0->m0), wv_w1(wv_add(wo_point(&g), wv_ld(z)))));
+    wo_rot(r, -k->f20, -k->f24, k->f28);
+    r[3][0] = (k->f8 + v[0]) + 0.0f;
+    r[3][1] = (v[1] - k->f12) + 0.0f;
+    r[3][2] = (v[2] - k->f16) + 0.0f;
+    r[3][3] = 1.0f;
+    wm_st(d, wm_mul(wm_ld(r), wm_ld(ry)));
+    if (wo_mut) ((u32 *)d)[5] ^= 1;
+}
+
 static void wo_pass(void) {
     f32 v[4] __attribute__((aligned(16))), w[4] __attribute__((aligned(16)));
     f32 u[4] __attribute__((aligned(16)));
@@ -203,6 +315,8 @@ static void wo_pass(void) {
     f32 lo = (f32)wm_D_00F9B2D4, hi = (f32)wm_D_00F9B2D8;
     s32 dir = wm_D_00F864C0->s.dir;
     f32 val = wm_D_00F864C0->s.val;
+    static const f32 zero[4] __attribute__((aligned(16))) = { 0.0f, 0.0f, 0.0f, 0.0f };
+    const int curve = OVR_ON(OVR_WMCURVE);
     wo_have = 0;
     if (wm_D_00F9B2B8 >= 2) n = 0; /* (func_00f3f260 gives no object then) */
     for (i = 0; i < n; i++) {
@@ -243,13 +357,20 @@ static void wo_pass(void) {
             t[3][2] = k->f48 + 0.0f;
         }
         t[3][3] = 1.0f;
-        wm_00f62ea0(k->f0, v, wm_D_00F864C0->s.id);
-        wm_00f62c98(w, 1, wm_D_00F864C0->s.id, k->f0);
-        func_001becb8(b, w, 1);
-        b[3][0] = v[0] + 0.0f;
-        b[3][1] = v[1] + 0.0f;
-        b[3][2] = v[2] + 0.0f;
-        bm = wm_ld(b);
+        if (curve) {
+            WV p = wo_curve((const WoCurve *)cr, k->f0, w);
+            func_001becb8(b, w, 1);
+            bm = wm_ld(b);
+            bm.r[3] = wv_w1(wv_add(p, wv_ld(zero)));
+        } else {
+            wm_00f62ea0(k->f0, v, wm_D_00F864C0->s.id);
+            wm_00f62c98(w, 1, wm_D_00F864C0->s.id, k->f0);
+            func_001becb8(b, w, 1);
+            b[3][0] = v[0] + 0.0f;
+            b[3][1] = v[1] + 0.0f;
+            b[3][2] = v[2] + 0.0f;
+            bm = wm_ld(b);
+        }
         cm = wm_ld(wm_D_00F864C0->m0);
         r3 = wm_row(cm, wm_row(bm, wv_ld(t[3])));
         wv_st(v, r3);
@@ -375,11 +496,13 @@ static __inline__ s32 wo_view(f32 (*w)[4], const u8 *obj, s32 flags, f32 (*m)[4]
 #include <stdlib.h>
 #include <string.h>
 static int wo_check = -1;
-static u32 wo_checked, wo_differ, wo_skipped, wo_entries, wd_checked, wd_differ;
+static u32 wo_checked, wo_differ, wo_skipped, wo_entries, wd_checked, wd_differ, wc_checked, wc_differ, wf_checked, wf_differ;
 static void wo_report(void) {
     if (wo_check)
         printf("kh1-host: wmcheck: %u object passes compared (%u entries), %u differ, %u skipped (a new effect task); %u "
-               "object draws compared, %u differ\n", wo_checked, wo_entries, wo_differ, wo_skipped, wd_checked, wd_differ);
+               "object draws compared, %u differ; %u curve points and tangents compared, %u differ; %u effect matrices "
+               "compared, %u differ\n", wo_checked, wo_entries, wo_differ, wo_skipped, wd_checked, wd_differ, wc_checked,
+               wc_differ, wf_checked, wf_differ);
     printf("kh1-host: wmobj (neon bit 14%s): %u objects walked, %u placed, %u of them unseen, %u entries, %u turned; "
            "%u draws, %u culled\n", OVR_ON(OVR_WMOBJ) ? "" : ", off", kh1_ovr_wo_n[0], kh1_ovr_wo_n[1],
            kh1_ovr_wo_n[2], kh1_ovr_wo_n[3], kh1_ovr_wo_n[4], kh1_ovr_wo_n[5], kh1_ovr_wo_n[6]);
@@ -448,6 +571,40 @@ static void wo_pass_check(void) {
                 }
         }
         wo_put(&wo_b);
+    }
+}
+static void wo_curve_check(const WoCurve *c, f32 t, WV *p, f32 *w) {
+    f32 gp[4] __attribute__((aligned(16))), gw[4] __attribute__((aligned(16))), mp[4] __attribute__((aligned(16)));
+    if (wo_check <= 0) return;
+    wm_00f62ea0(t, gp, (s32)c);
+    wm_00f62c98(gw, 1, (s32)c, t);
+    wv_st(mp, *p);
+    wc_checked++;
+    if (memcmp(gp, mp, 16) || memcmp(gw, w, 16)) {
+        if (wc_differ++ < 4)
+            printf("kh1-host: wmcheck: a curve point differs at %g: %08x %08x %08x / game %08x %08x %08x, tangent %08x %08x "
+                   "%08x / game %08x %08x %08x\n", t, ((u32 *)mp)[0], ((u32 *)mp)[1], ((u32 *)mp)[2], ((u32 *)gp)[0],
+                   ((u32 *)gp)[1], ((u32 *)gp)[2], ((u32 *)w)[0], ((u32 *)w)[1], ((u32 *)w)[2], ((u32 *)gw)[0],
+                   ((u32 *)gw)[1], ((u32 *)gw)[2]);
+        *p = wv_ld(gp);
+        memcpy(w, gw, 16);
+    }
+}
+static void wo_effect_check(f32 (*d)[4], const WoK *k) {
+    f32 g[4][4] __attribute__((aligned(16)));
+    s32 i;
+    kh1c_wm_00f37028(d, k);
+    memcpy(g, d, 64);
+    wo_effect(d, k);
+    wf_checked++;
+    if (memcmp(g, d, 64)) {
+        if (wf_differ++ < 4) {
+            printf("kh1-host: wmcheck: an effect's matrix differs:");
+            for (i = 0; i < 16; i++)
+                if (((u32 *)g)[i] != ((u32 *)d)[i]) printf(" [%d] %08x / game %08x", i, ((u32 *)d)[i], ((u32 *)g)[i]);
+            printf("\n");
+        }
+        memcpy(d, g, 64);
     }
 }
 static void wo_view_check(f32 (*w)[4], const u8 *obj, s32 flags, f32 (*m)[4], s32 lod) {
@@ -545,4 +702,16 @@ void wm_00f29dc0(s32 id, f32 (*w)[4], f32 (*b)[4], u8 *obj, f32 al, f32 sc, s32 
     wo_init();
 #endif
     OVR_DISPATCH(OVR_WMOBJ, wo_draw(id, w, b, obj, al, sc, flags), kh1c_wm_00f29dc0(id, w, b, obj, al, sc, flags));
+}
+
+void wm_00f37028(f32 (*d)[4], const WoK *k) {
+#ifndef KH1_VITA
+    wo_init();
+    if (OVR_ON(OVR_WMCURVE)) kh1_ovr_cs_thread();
+    if (wo_check > 0 && OVR_ON(OVR_WMCURVE)) {
+        wo_effect_check(d, k);
+        return;
+    }
+#endif
+    OVR_DISPATCH(OVR_WMCURVE, wo_effect(d, k), kh1c_wm_00f37028(d, k));
 }
