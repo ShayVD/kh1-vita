@@ -20,9 +20,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/pipes.c",
         "host/port/texcache.c",
         "host/include/platform/texcache.h",
-        "docs/emulation-map.md"
+        "docs/emulation-map.md",
+        "host/vita/keys/keys_gs.c",
+        "tests/host/texrefuse_test.c"
       ],
-      "agent": "a6ccce95082f5f17f"
+      "agent": "a6ccce95082f5f17f",
+      "reported": true
     },
     {
       "issue": 505,
@@ -1672,3 +1675,5 @@ continue.
 - 2026-12-25T15:40Z vita 7: #515 gated and in batch 129 (512 515); it waits for #505 and #511
 - 2026-12-25T23:50Z vita 7: the Mac's battery ran out 2026-12-25 16:43 (asleep to 00:33, then lid closed 00:34). Install of 0.8.314 NOT done (install2.sh gave up on its elapsed limit; the Vita does not answer; --put-eboot stops a running game, so ask the owner before the retry: runtime/hw-0.8.313-install/install2.sh, then check.sh). #511 waits for job10 (frame 4948), #505 runs, batch 129 (512 515) waits for both
 - 2026-12-26T01:02Z vita 7: #505 attempt 1 reported (natvbixc=1, 20 MiB less heap; least free room tt 5.9 to 19.7 MiB in Vita3K), test patch reviewed and applied; its gate starts when the Mac is fully awake. The Vita answers since 01:48; the install waits for the owner's word
+- 2026-12-26T01:39Z vita 7: #511 attempt 1 reported: srctex=1 refused textures past the worker's share and a refused one could show later bytes; the share is lent (texlend=1, 0 off), tt 60/60 and dj 45/45 hashes equal srctex=0; its key and test patches applied; gate after #505's
+- 2026-12-26T01:40Z vita 7: filed #517 (a refused texture can show later bytes, from #511's report)
