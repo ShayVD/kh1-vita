@@ -466,6 +466,37 @@ for m in "${SNAPOFF_MUT[@]}"; do
   if "$W/snapoff_mut" > "$W/snapoff_mut.log"; then echo "snapoff_test: mutant ${m%%|*} not caught" >&2; exit 1; fi
 done
 echo "snapoff_test: the mutants caught (${#SNAPOFF_MUT[@]} of ${#SNAPOFF_MUT[@]})"
+# #513 (host/null/pipes.c, config snapbits=): whether an upload lies in a target's pages, by a bit map of them, by their
+# bytes and by the check mode of both, against a model of its own while targets are added and grow; the check mode with
+# the frame op on a thread of its own.  Built as snapchunk_test is, with the same sources, then with copies of pipes.c
+# whose bit map misses an update: the check mode must report each.
+SNAPBITS=("$ROOT/tests/host/snapbits_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c"
+  "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c"
+  "$ROOT"/host/port/{canvas,batch,vertex,target,drawstate,blend,atest,depth,sampler,texfmt,texfunc,primasm,ring}.c
+  "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c"
+  "$ROOT"/host/port/{cmdbuf,drawstat,palcache,texcache,shadergen,gxmrec,natdraw}.c)
+SNAPBITSCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -pthread -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${SNAPBITSCC[@]}" -I"$ROOT/host/null" -o "$W/snapbits_test" "${SNAPBITS[@]}"
+"$W/snapbits_test" > "$W/snapbits.log" || { cat "$W/snapbits.log"; exit 1; }
+tail -n 1 "$W/snapbits.log"
+# the mutants: NAME|sed expression on pipes.c (each must change exactly one line)
+SNAPBITS_MUT=(
+  'word-once|s/^        if (!n) continue;$/        if (!n || snap_tbit[i]) continue;/'
+  'last-word|s/^    for (i = 0; i < 16; i++) {$/    for (i = 0; i < 15; i++) {/'
+  'end-page|s/(1u << (n \& 31)) - 1);$/((1u << (n \& 31)) - 1) >> 1);/'
+  'one-word|s/for (q = f; q < n; q = (q | 31) + 1) \/\* #513/for (q = f; q < n; q = 512) \/* #513/'
+  'targets-first|/^static void snap_targets(void) {$/,/^}$/s/^    for (i = 0; i < rec->ntgt \&\& i < KH1_CMD_TARGETS; i++) {$/    for (i = 0; i < rec->ntgt \&\& i < KH1_CMD_TARGETS; i++) { if (i > 8 \&\& chk) { f = rec->tgt[i] >> 8 \& 0xFFF; for (q = f; q < f + rec->tpages[i] \&\& q < 512; q++) snap_tpg[q] = 1; continue; }/'
+)
+mkdir -p "$W/snapbits_mut"
+for m in "${SNAPBITS_MUT[@]}"; do
+  sed "${m#*|}" "$ROOT/host/null/pipes.c" > "$W/snapbits_mut/pipes.c"
+  [ "$(diff "$ROOT/host/null/pipes.c" "$W/snapbits_mut/pipes.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: snapbits mutant ${m%%|*} no longer applies to host/null/pipes.c" >&2; exit 1; }
+  gcc "${SNAPBITSCC[@]}" -I"$W/snapbits_mut" -I"$ROOT/host/null" -o "$W/snapbits_mutant" "${SNAPBITS[@]}"
+  "$W/snapbits_mutant" mut > "$W/snapbits_mut.log" ||
+    { echo "snapbits_test: mutant ${m%%|*} not caught by the check mode" >&2; exit 1; }
+done
+echo "snapbits_test: the check mode caught the mutants (${#SNAPBITS_MUT[@]} of ${#SNAPBITS_MUT[@]})"
 # 2026-12-11 (docs/ard-align.md, include/platform/ovl.h PlatArdAlign): the game's func_00132790 on an area set whose room
 # table (and fallback block) a fan patch left 2 bytes off their alignment, as the Olympus Coliseum's he02.ard on a
 # user's English disc: the same list as from the aligned file, parsed from aligned copies (none for the aligned one).
