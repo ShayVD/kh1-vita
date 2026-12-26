@@ -11,22 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 520,
-      "branch": "perf/520-pendkeep-one-partial-block-sends-a",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-520",
-      "started_at": "2026-12-26T15:28Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/gs-clut-readback.md",
-        "tests/host/pkpart_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "ac19304c2431dd7a6",
-      "reported": true
-    },
-    {
       "issue": 513,
       "branch": "perf/513-uploads-snap-want-xfer-looks-at-512-page",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-513",
@@ -1085,15 +1069,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       438,
       338,
       521,
-      333
+      333,
+      520
     ],
     "merges": [
       "fdc95975",
       "db50d759",
       "6b7e0287",
-      "3da4ab05"
+      "3da4ab05",
+      "6b5171ca"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1788,3 +1774,4 @@ continue.
 - 2026-12-26T17:53Z vita 8: #334 attempt 1 reported: rooms 36-38 are GPU-bound on the core's explosion (10.4 M blended pixels, one smoke texture 8.6 M); gating (one doc). Filed #527 (true fill counts, killat=), #528 (half-size smoke, console ceiling first), #529 (blur layers, console first). Owed on the console: docs/final-boss-gpu.md, room 32 and the explosion
 - 2026-12-26T17:54Z vita 8: dispatched #527. #334's gate: FAIL refused on the sentence 'No permission was refused.' (a false match: 167 tool results in the worker's transcript, none denied); held with needs-owner, asked in chat, report left as written. Kit candidate: REFUSED in autopilot.py matches a negated sentence
 - 2026-12-26T18:09Z vita 8: #520 attempt 1 reported: pkpart=1, off-screen blocks written by the CPU near 0 in Vita3K (di3scene 108,242 to 0), 0 differ, mutant caught; test patch applied, gating. Console A/B queued
+- 2026-12-26T18:31Z vita 8: #520 gated and merged into batch/131 (6b5171ca); batch 131 testing with #438 #338 #521 #333 #520 (#513 still running, #334 held for the owner)
