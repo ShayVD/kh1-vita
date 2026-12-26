@@ -75,8 +75,39 @@ static int run(int on, u32 *refused_reads) {
     kh1_texcache_free(tex);
     return 0;
 }
+/* #511 (texlend=): a cache whose budget is cut by 4 textures for another cache.  A frame that draws 16: the last 4 are
+ * refused at the share with kh1_texcache_lend 0, kept with 1 (up to the whole budget: the 17th is refused); later
+ * decodes take the cache back to its share; own counts the frame's entries less those handed to the other cache */
+static int share(int lend) {
+    u32 k, n, kept = 0;
+    kh1_pipes_texrefuse = 0;
+    kh1_texcache_lend = lend;
+    kh1_texcache_budget = 16u << 16;
+    CHECK(!kh1_texcache_init(tex));
+    kh1_texcache_range(tex, 0, 224, 0, 4u << 16);
+    tex->own_on = 1;
+    kh1_texcache_frame(tex);
+    for (k = 1; k <= 16; k++) kept += look(L(k), 1) != 0;
+    CHECK(kept == (lend ? 16 : 12) && tex->lent == (lend ? 4 : 0) && tex->full == (lend ? 0 : 4));
+    CHECK(look(L(17), 1) == 0);
+    CHECK(kh1_texcache_own(tex, &n) == kept << 16 && n == kept);
+    CHECK(kh1_texcache_frame_room(4u << 16) == (lend ? 16u : 12u) << 16);
+    CHECK(look(L(1), 1) != 0);
+    kh1_texcache_frame(tex);
+    CHECK(kh1_texcache_own(tex, &n) == 0 && n == 0);
+    CHECK(look(L(2), 1) != 0 && kh1_texcache_own(tex, &n) == 1u << 16);
+    tex->own[tex->last] = tex->own_prev; /* (srctex=2: the other cache's) */
+    CHECK(kh1_texcache_own(tex, &n) == 0);
+    CHECK(look(L(18), 1) != 0 && tex->texels == 12u << 16); /* (back to the share) */
+    kh1_texcache_free(tex);
+    kh1_texcache_range(tex, 0, 0, 0, 0);
+    kh1_texcache_lend = 1;
+    return 0;
+}
 int main(void) {
     u32 off, on;
+    if (share(0) || share(1)) return 1;
+    memset(tex, 0, sizeof *tex);
     if (run(0, &off) || run(1, &on)) return 1;
     printf("texrefuse_test: ok: at the budget, refused textures read %u times with texrefuse=0, %u with texrefuse=1 "
            "(50 frames, 4 refused textures looked up twice a frame)\n", off, on);

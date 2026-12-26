@@ -157,7 +157,20 @@ typedef struct {
      * this cache keeps to (0: kh1_texcache_budget less cut, the texels another cache keeps); the scratch's texels (a
      * fill or a read of a larger texture is not kept: full) */
     u32 first, count, budget, cut, nscratch;
+    /* #511: frames' textures kept with the cut's room lent (kh1_texcache_lend); and with own_on set, the frame each
+     * entry was last drawn in by a draw of this cache's own (own), its value before the last lookup (own_prev: the
+     * caller puts it back for a lookup another cache would answer) */
+    u32 lent, own_on, own_prev, own[KH1_TEXCACHE_SLOTS];
 } KH1TexCache;
+/* #511 (docs/emulation-map.md "Step 4b", "The worker's share"): 1 (the default), a cache whose budget is cut for another
+ * cache (cut, above) still keeps a texture past its share when every entry it holds is drawn this frame, up to the whole
+ * kh1_texcache_budget: refused, the texture was a loose one, read from GS memory at the frame's end, when another may
+ * lie there.  The next decodes take the cache back to its share.  0: refused at the share, as before */
+extern int kh1_texcache_lend;
+/* #511: the texels one frame's entries may hold in a cache with no budget of its own and this cut */
+u32 kh1_texcache_frame_room(u32 cut);
+/* #511 (own_on): the texels of the entries this frame's own draws read, *n of them */
+u32 kh1_texcache_own(const KH1TexCache *c, u32 *n);
 /* 2026-11-20 (texoom=, docs/native-map-renderer.md "The new area's collapse"): 1, an entry's texels that cannot be
  * allocated (the heap full) drop the least recently drawn entry no draw of this frame reads and try again, instead of
  * refusing the texture (a loose texture, converted again on every use); 0 refuses as before.  kh1_texcache_capkb, when
