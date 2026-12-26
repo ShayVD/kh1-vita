@@ -58,6 +58,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/final-boss-gpu.md"
       ],
       "agent": "a9ca4290fbee7999e"
+    },
+    {
+      "issue": 519,
+      "branch": "fix/519-arm-host-with-kh1-host-gxm-stops-when",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-519",
+      "started_at": "2026-12-26T17:38Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/gxm_mock.c",
+        "host/null/main.c",
+        "docs/autopilot-routes.md"
+      ],
+      "agent": "a738ca626ab9bd9f6"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1742,3 +1755,4 @@ continue.
 - 2026-12-26T17:28Z vita 8: #521 attempt 1 reported: a skip run stops the event's bank and a clip at library 409 (skipsnd=1), room 4 598 vblanks sooner in Vita3K; both patches applied, gating. Filed the same wait at the other libraries (a voice line at the START). Console check queued
 - 2026-12-26T17:36Z vita 8: #333 attempt 1 reported: the ending's 3-5 pictures/s is the sepia filter's 512 x 384 store (115-132 ms a picture), still in develop; gating (one doc). Filed #525 (its store patch, reviewed) and #526 (the filter on the GPU), both after #520
 - 2026-12-26T17:37Z vita 8: #521 gated and merged into batch/131 (6b7e0287); its worktree is left for the owner to remove
+- 2026-12-26T17:38Z vita 8: dispatched #519 (pick's #503 needs the console first)
