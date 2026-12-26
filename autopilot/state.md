@@ -29,9 +29,37 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-12-26T15:05Z",
       "last_commit_at": null,
       "files": [
-        "docs/world2-room5.md"
+        "docs/world2-room5.md",
+        "docs/disney-castle-gpu.md",
+        "tools/vita/walkkind.py"
       ],
-      "agent": "a8ba621e3523a421d"
+      "agent": "a8ba621e3523a421d",
+      "reported": true
+    },
+    {
+      "issue": 520,
+      "branch": "perf/520-pendkeep-one-partial-block-sends-a",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-520",
+      "started_at": "2026-12-26T15:28Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/vitagl.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/gs-clut-readback.md"
+      ],
+      "agent": "ac19304c2431dd7a6"
+    },
+    {
+      "issue": 521,
+      "branch": "fix/521-skip-runs-script-library-409-waits-for",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-521",
+      "started_at": "2026-12-26T15:28Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/sceneskip.c",
+        "docs/skip-run-stalls.md"
+      ],
+      "agent": "abe6d2f509d0ef371"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1695,3 +1723,4 @@ continue.
 - 2026-12-26T15:03Z vita 7: #516 attempt 1 reported: ldunder=1, the item menu's stored frame stores 28 blocks a picture (768 before), 56 hashed (796); its test applied; pipes.c and texcache.c not touched, off its Files; console A/B queued; gating
 - 2026-12-26T15:05Z vita 7+8: filed #518 (partial formats over a waiting CT32 block) and #519 (ARM host with KH1_HOST_GXM stops at the item menu); #338 #438 #334 #245 name single docs files now; dispatched #338 and #438; the rest waits for batch 130 (#371 + #516)
 - 2026-12-26T15:07Z vita 7: #516 gated and in batch 130; batch 130 (#371 #516) testing
+- 2026-12-26T15:28Z vita 8: #438 attempt 1 reported: the slow windows are one 3.7 s shot (the ship in the launch shaft), CPU-bound on the GPU thread, held on screen by a stalled skip; walkkind.py read a window late, fixed on its branch; gating. Filed and dispatched #520 (pendkeep partial blocks) and #521 (library 409 in a skip run). The console refuses core 3 (no CapUnlocker): recthread=0 in its logs. make test on macOS skips port_selftest's -m32 tests: #516's test ran in the Linux container by itself (PASS), the full make test-linux on batch 130 follows its link check (linux-130.log, worktree ../kh1-vita-linux130)
