@@ -9,7 +9,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 516,
+      "branch": "perf/516-item-menu-two-unchanged-large-uploads-a",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-516",
+      "started_at": "2026-12-26T13:48Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsimage.c",
+        "host/null/gsmem.c",
+        "host/port/texcache.c",
+        "host/null/pipes.c",
+        "host/vita/keys/keys_gs.c",
+        "docs/gs-worker-ops.md"
+      ],
+      "agent": "a41fd8e7bd557c145"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -963,7 +980,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 130,
+    "lane": 7,
+    "branch": "batch/130",
+    "base": "b0085a1a",
+    "issues": [
+      371
+    ],
+    "merges": [
+      "7ada1f5a"
+    ],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -1635,3 +1664,6 @@ continue.
 - 2026-12-26T12:44Z vita 7: #511 gated and in batch 129 (512 515 511); #505 still gating. The owner: the Vita is not available for now (install of 0.8.314 waits)
 - 2026-12-26T12:47Z vita 7: #505 gated and in batch 129 (512 515 511 505); batch 129 testing
 - 2026-12-26T13:47Z vita 7: batch 129 landed as b693bb0a (tested df290223): #505 #511 #512 #515. batch-run said FAIL on tt walk snap.pages 79, gummi gsreads 1116 and snap.pages 1951, di3scene snap.pages 1798: all inside the known spreads, scenes the same, no failed frame copies. The owner's install is now build/VPK/KH-Vita-0.8.315-batch129.vpk (waits for the Vita)
+- 2026-12-26T13:48Z vita 7: batch 130 open; #517 made to wait for #516 (low urgency, same files). Dispatched #516 (p1, before pick's #433) and #371. #433, #513, #494 wait for #516's files
+- 2026-12-26T14:13Z vita 7: #371 attempt 1 reported: the natmapcall= line counts the draw task's chains, walk senders names VIF0; its two patches and native-status.md's two wrong senders applied, gating
+- 2026-12-26T14:18Z vita 7: #371 gated and in batch 130
