@@ -963,25 +963,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 129,
-    "lane": 7,
-    "branch": "batch/129",
-    "base": "fcabf8b3",
-    "issues": [
-      512,
-      515,
-      511,
-      505
-    ],
-    "merges": [
-      "c2b53d9f",
-      "1ee53f99",
-      "9c57eda3",
-      "14243071"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -1050,10 +1032,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-128",
-        "commit": "8ed187e3"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-129",
+        "commit": "b693bb0a"
       },
-      "last_good": "8ed187e3"
+      "last_good": "b693bb0a"
     }
   },
   "lanes": [
@@ -1652,3 +1634,4 @@ continue.
 - 2026-12-26T01:40Z vita 7: filed #517 (a refused texture can show later bytes, from #511's report)
 - 2026-12-26T12:44Z vita 7: #511 gated and in batch 129 (512 515 511); #505 still gating. The owner: the Vita is not available for now (install of 0.8.314 waits)
 - 2026-12-26T12:47Z vita 7: #505 gated and in batch 129 (512 515 511 505); batch 129 testing
+- 2026-12-26T13:47Z vita 7: batch 129 landed as b693bb0a (tested df290223): #505 #511 #512 #515. batch-run said FAIL on tt walk snap.pages 79, gummi gsreads 1116 and snap.pages 1951, di3scene snap.pages 1798: all inside the known spreads, scenes the same, no failed frame copies. The owner's install is now build/VPK/KH-Vita-0.8.315-batch129.vpk (waits for the Vita)
