@@ -31,9 +31,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": null,
       "files": [
         "host/port/sceneskip.c",
-        "docs/skip-run-stalls.md"
+        "docs/skip-run-stalls.md",
+        "host/null/main.c",
+        "host/vita/menu.c",
+        "tests/host/skipguard_test.c",
+        "tests/port_selftest.sh"
       ],
-      "agent": "abe6d2f509d0ef371"
+      "agent": "abe6d2f509d0ef371",
+      "reported": true
     },
     {
       "issue": 513,
@@ -807,6 +812,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
           "ldunder=0"
         ]
       }
+    },
+    {
+      "issue": 521,
+      "what": "skipsnd=1: a skip run stops its event sounds at library 409",
+      "ab": "Disney Castle rooms 4 and 5 with START, sound on, skipsnd=0 vs default",
+      "read": "room 4: goto=2,1,1 skipchain=0 pad tests/host/pads/dc_hangar_skip_vita.txt; room 5: goto=2,5,6 pad runs/issue-438-1/pad-r5.txt; both skipscenes=1 scenelog=2 awake=1 snd=1 mc-autopilot. A skipsnd: line, no lifted line, the next room within 1-2 s; skipsnd=0 names room 5 holder in its sound: line",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -1740,3 +1753,4 @@ continue.
 - 2026-12-26T16:49Z vita 7: batch 130 landed as 31422e07 (#371 #516; tested 5ab467f6): 11 routes rc 0, full make test-linux PASS (2,592 s at load ~25), 7 compared routes the same scene, 0 failed copies. gpu.gsreads flagged on the tt walk (495) and gummi (1,178): both inside the spreads of one VPK. VPK 0.8.316 waits for the owner's install
 - 2026-12-26T16:50Z vita 8: batch 131 open with #438 and #338. Their worktrees are still there: a safety check stopped the clean-up command, the removal of ../kh1-vita-issue-338 (and later -438) is the owner's
 - 2026-12-26T16:52Z vita 8: dispatched #513 (before pick's #517, whose fault no default route shows), #333 and #334 (investigations of the endgame log, Files narrowed to one new doc each). Five workers: 520 521 513 333 334
+- 2026-12-26T17:28Z vita 8: #521 attempt 1 reported: a skip run stops the event's bank and a clip at library 409 (skipsnd=1), room 4 598 vblanks sooner in Vita3K; both patches applied, gating. Filed the same wait at the other libraries (a voice line at the START). Console check queued
