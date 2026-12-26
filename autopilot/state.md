@@ -19,25 +19,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/vita/vitagl.c",
         "host/vita/keys/keys_gpu.c",
-        "docs/gs-clut-readback.md"
-      ],
-      "agent": "ac19304c2431dd7a6"
-    },
-    {
-      "issue": 521,
-      "branch": "fix/521-skip-runs-script-library-409-waits-for",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-521",
-      "started_at": "2026-12-26T15:28Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/sceneskip.c",
-        "docs/skip-run-stalls.md",
-        "host/null/main.c",
-        "host/vita/menu.c",
-        "tests/host/skipguard_test.c",
+        "docs/gs-clut-readback.md",
+        "tests/host/pkpart_test.c",
         "tests/port_selftest.sh"
       ],
-      "agent": "abe6d2f509d0ef371",
+      "agent": "ac19304c2431dd7a6",
       "reported": true
     },
     {
@@ -54,18 +40,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a57500e81925d6eec"
     },
     {
-      "issue": 333,
-      "branch": "perf/333-ending-40-s-at-3-5-pictures-s-on-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-333",
-      "started_at": "2026-12-26T16:52Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/ending-load.md"
-      ],
-      "agent": "a5df491e4a282e4d9",
-      "reported": true
-    },
-    {
       "issue": 334,
       "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
@@ -74,7 +48,38 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "docs/final-boss-gpu.md"
       ],
-      "agent": "a9ca4290fbee7999e"
+      "agent": "a9ca4290fbee7999e",
+      "reported": true
+    },
+    {
+      "issue": 519,
+      "branch": "fix/519-arm-host-with-kh1-host-gxm-stops-when",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-519",
+      "started_at": "2026-12-26T17:38Z",
+      "last_commit_at": null,
+      "files": [
+        "tests/host/gxm_mock.c",
+        "host/null/main.c",
+        "docs/autopilot-routes.md"
+      ],
+      "agent": "a738ca626ab9bd9f6"
+    },
+    {
+      "issue": 527,
+      "branch": "perf/527-fill-counters-count-triangle-area-inside",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-527",
+      "started_at": "2026-12-26T17:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/vita/keys/keys_debug.c",
+        "host/vita/keys/keys_game.c",
+        "tests/host/fillarea_test.c",
+        "tests/port_selftest.sh",
+        "docs/waterfall-fill.md",
+        "docs/DEBUG.md"
+      ],
+      "agent": "af2aeb3933d486bfb"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -821,6 +826,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "read": "room 4: goto=2,1,1 skipchain=0 pad tests/host/pads/dc_hangar_skip_vita.txt; room 5: goto=2,5,6 pad runs/issue-438-1/pad-r5.txt; both skipscenes=1 scenelog=2 awake=1 snd=1 mc-autopilot. A skipsnd: line, no lifted line, the next room within 1-2 s; skipsnd=0 names room 5 holder in its sound: line",
       "status": "queued",
       "needs": "hardware"
+    },
+    {
+      "issue": 520,
+      "what": "pkpart=1: blocks uploaded in part drawn from the kept copies too",
+      "ab": "pkpart=0 vs default, twice a side: di3new, tt, and by hand the shot (goto=2,5,6 pad runs/issue-438-1/pad-r5-play.txt frames=7800) and f8 (goto=1,8,20 pad runtime/hw-0.8.312/f8-1/pad.txt frames=6600)",
+      "read": "pkpart= line (off-screen CPU blocks near 0), ms in uploads into targets written by the CPU, scene begin (own) for off-screen waits (f8 had 235, 1,194 ms), gpu ops: begin, pendkeep ms, pictures/s, vitaGL memory free. Expected ~0.5 ms a picture in di3, ~2 ms in the shot",
+      "status": "queued",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "di3new",
+          "ttnew"
+        ],
+        "b": [
+          "pkpart=0"
+        ]
+      }
     }
   ],
   "owner_decisions": [
@@ -1061,11 +1083,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "c4539799",
     "issues": [
       438,
-      338
+      338,
+      521,
+      333
     ],
     "merges": [
       "fdc95975",
-      "db50d759"
+      "db50d759",
+      "6b7e0287",
+      "3da4ab05"
     ],
     "step": "collecting"
   },
@@ -1756,3 +1782,9 @@ continue.
 - 2026-12-26T16:52Z vita 8: dispatched #513 (before pick's #517, whose fault no default route shows), #333 and #334 (investigations of the endgame log, Files narrowed to one new doc each). Five workers: 520 521 513 333 334
 - 2026-12-26T17:28Z vita 8: #521 attempt 1 reported: a skip run stops the event's bank and a clip at library 409 (skipsnd=1), room 4 598 vblanks sooner in Vita3K; both patches applied, gating. Filed the same wait at the other libraries (a voice line at the START). Console check queued
 - 2026-12-26T17:36Z vita 8: #333 attempt 1 reported: the ending's 3-5 pictures/s is the sepia filter's 512 x 384 store (115-132 ms a picture), still in develop; gating (one doc). Filed #525 (its store patch, reviewed) and #526 (the filter on the GPU), both after #520
+- 2026-12-26T17:37Z vita 8: #521 gated and merged into batch/131 (6b7e0287); its worktree is left for the owner to remove
+- 2026-12-26T17:38Z vita 8: dispatched #519 (pick's #503 needs the console first)
+- 2026-12-26T17:42Z vita 8: #333 gated and merged into batch/131 (3da4ab05); its worktree is left for the owner to remove
+- 2026-12-26T17:53Z vita 8: #334 attempt 1 reported: rooms 36-38 are GPU-bound on the core's explosion (10.4 M blended pixels, one smoke texture 8.6 M); gating (one doc). Filed #527 (true fill counts, killat=), #528 (half-size smoke, console ceiling first), #529 (blur layers, console first). Owed on the console: docs/final-boss-gpu.md, room 32 and the explosion
+- 2026-12-26T17:54Z vita 8: dispatched #527. #334's gate: FAIL refused on the sentence 'No permission was refused.' (a false match: 167 tool results in the worker's transcript, none denied); held with needs-owner, asked in chat, report left as written. Kit candidate: REFUSED in autopilot.py matches a negated sentence
+- 2026-12-26T18:09Z vita 8: #520 attempt 1 reported: pkpart=1, off-screen blocks written by the CPU near 0 in Vita3K (di3scene 108,242 to 0), 0 differ, mutant caught; test patch applied, gating. Console A/B queued
