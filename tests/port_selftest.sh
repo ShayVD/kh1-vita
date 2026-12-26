@@ -400,6 +400,15 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$W" -I"$ROOT/inc
     "$ROOT/host/port/blend.c"
 "$W/pendhi_test" > "$W/pendhi.log" || { cat "$W/pendhi.log"; exit 1; }
 tail -n 1 "$W/pendhi.log"
+# #520 (vitagl.c pkpart, pendkeep, pkmemo, pendgpu): vitagl.c's own pending blocks over a small GPU that runs behind the
+# CPU: random frames with blocks uploaded in part, every scene's picture against one with no delay and no copies
+awk '/^extern int kh1_vita_pendlazy;/ { p = 1 } /^\/\* 2026-11-13 \(config pendlazy=; 2026-11-14/ { p = 0 } p' \
+    "$ROOT/host/vita/vitagl.c" > "$W/pkpart_inc.h"
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$W" -I"$ROOT/include" -I"$ROOT/host/include" \
+    -o "$W/pkpart_test" "$ROOT/tests/host/pkpart_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/texfmt.c" \
+    "$ROOT/host/port/blend.c"
+"$W/pkpart_test" > "$W/pkpart.log" || { cat "$W/pkpart.log"; exit 1; }
+tail -n 1 "$W/pkpart.log"
 gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
     -I"$ROOT/host/null" -o "$W/snapchunk_test" \
     "$ROOT/tests/host/snapchunk_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
