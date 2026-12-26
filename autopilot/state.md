@@ -11,19 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 520,
-      "branch": "perf/520-pendkeep-one-partial-block-sends-a",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-520",
-      "started_at": "2026-12-26T15:28Z",
-      "last_commit_at": null,
-      "files": [
-        "host/vita/vitagl.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/gs-clut-readback.md"
-      ],
-      "agent": "ac19304c2431dd7a6"
-    },
-    {
       "issue": 513,
       "branch": "perf/513-uploads-snap-want-xfer-looks-at-512-page",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-513",
@@ -32,9 +19,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/null/pipes.c",
         "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md"
+        "docs/gs-worker-ops.md",
+        "tests/host/snapbits_test.c",
+        "tests/port_selftest.sh"
       ],
-      "agent": "a57500e81925d6eec"
+      "agent": "a57500e81925d6eec",
+      "reported": true
     },
     {
       "issue": 334,
@@ -45,7 +35,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "docs/final-boss-gpu.md"
       ],
-      "agent": "a9ca4290fbee7999e"
+      "agent": "a9ca4290fbee7999e",
+      "reported": true
     },
     {
       "issue": 519,
@@ -58,7 +49,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c",
         "docs/autopilot-routes.md"
       ],
-      "agent": "a738ca626ab9bd9f6"
+      "agent": "a738ca626ab9bd9f6",
+      "reported": true
+    },
+    {
+      "issue": 527,
+      "branch": "perf/527-fill-counters-count-triangle-area-inside",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-527",
+      "started_at": "2026-12-26T17:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/vita/keys/keys_debug.c",
+        "host/vita/keys/keys_game.c",
+        "tests/host/fillarea_test.c",
+        "tests/port_selftest.sh",
+        "docs/waterfall-fill.md",
+        "docs/DEBUG.md"
+      ],
+      "agent": "af2aeb3933d486bfb"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -805,6 +814,31 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "read": "room 4: goto=2,1,1 skipchain=0 pad tests/host/pads/dc_hangar_skip_vita.txt; room 5: goto=2,5,6 pad runs/issue-438-1/pad-r5.txt; both skipscenes=1 scenelog=2 awake=1 snd=1 mc-autopilot. A skipsnd: line, no lifted line, the next room within 1-2 s; skipsnd=0 names room 5 holder in its sound: line",
       "status": "queued",
       "needs": "hardware"
+    },
+    {
+      "issue": 520,
+      "what": "pkpart=1: blocks uploaded in part drawn from the kept copies too",
+      "ab": "pkpart=0 vs default, twice a side: di3new, tt, and by hand the shot (goto=2,5,6 pad runs/issue-438-1/pad-r5-play.txt frames=7800) and f8 (goto=1,8,20 pad runtime/hw-0.8.312/f8-1/pad.txt frames=6600)",
+      "read": "pkpart= line (off-screen CPU blocks near 0), ms in uploads into targets written by the CPU, scene begin (own) for off-screen waits (f8 had 235, 1,194 ms), gpu ops: begin, pendkeep ms, pictures/s, vitaGL memory free. Expected ~0.5 ms a picture in di3, ~2 ms in the shot",
+      "status": "queued",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "di3new",
+          "ttnew"
+        ],
+        "b": [
+          "pkpart=0"
+        ]
+      }
+    },
+    {
+      "issue": 513,
+      "what": "snapbits=1: an upload pages test by 16 words instead of 512 bits",
+      "ab": "room 8: snapbits=0 vs 1 with ldprof=1, then without",
+      "read": "goto=1,8,20 pad tests/host/pads/di8_darkside_win_vita.txt mc-autopilot skipscenes=1 cdasync=0 snd=0 scenelog=1 frames=6600; python3 runs/issue-513-1/hook.py 3424:4500 RUN...: hook us an upload (Vita3K 4.2-5.3 to 2.2-2.3); then the worker busy time and w_load_gen",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -1047,15 +1081,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       438,
       338,
       521,
-      333
+      333,
+      520
     ],
     "merges": [
       "fdc95975",
       "db50d759",
       "6b7e0287",
-      "3da4ab05"
+      "3da4ab05",
+      "6b5171ca"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1747,3 +1783,11 @@ continue.
 - 2026-12-26T17:37Z vita 8: #521 gated and merged into batch/131 (6b7e0287); its worktree is left for the owner to remove
 - 2026-12-26T17:38Z vita 8: dispatched #519 (pick's #503 needs the console first)
 - 2026-12-26T17:42Z vita 8: #333 gated and merged into batch/131 (3da4ab05); its worktree is left for the owner to remove
+- 2026-12-26T17:53Z vita 8: #334 attempt 1 reported: rooms 36-38 are GPU-bound on the core's explosion (10.4 M blended pixels, one smoke texture 8.6 M); gating (one doc). Filed #527 (true fill counts, killat=), #528 (half-size smoke, console ceiling first), #529 (blur layers, console first). Owed on the console: docs/final-boss-gpu.md, room 32 and the explosion
+- 2026-12-26T17:54Z vita 8: dispatched #527. #334's gate: FAIL refused on the sentence 'No permission was refused.' (a false match: 167 tool results in the worker's transcript, none denied); held with needs-owner, asked in chat, report left as written. Kit candidate: REFUSED in autopilot.py matches a negated sentence
+- 2026-12-26T18:09Z vita 8: #520 attempt 1 reported: pkpart=1, off-screen blocks written by the CPU near 0 in Vita3K (di3scene 108,242 to 0), 0 differ, mutant caught; test patch applied, gating. Console A/B queued
+- 2026-12-26T18:31Z vita 8: #520 gated and merged into batch/131 (6b5171ca); batch 131 testing with #438 #338 #521 #333 #520 (#513 still running, #334 held for the owner)
+- 2026-12-26T18:36Z vita 8: #513 attempt 1 reported: snapbits=1, the upload hook 4.2-5.3 to 2.2-2.3 us in Vita3K, 0 differ in 476,812 uploads; test patch applied, gating (for batch 132: 131 is testing). Console pair queued
+- 2026-12-26T19:12Z vita 8: #519 attempt 1 reported: the ARM host was slow, not stuck (the GXM stand-in read a shader's text for every pixel); decoded once now, items to 8,600 with every pixel in 1,161 s, 0 differ; gating (for batch 132). Apply runs/issue-519-1/gs-worker-ops.patch in batch/132 once #513 and #519 are both in (and #513's own line on the tt hang)
+- 2026-12-26T19:50Z vita 8: #513 gate PASS; it waits for batch/132 (131 is testing)
+- 2026-12-26T19:59Z vita 8: #519 gate PASS; it waits for batch/132 with #513
