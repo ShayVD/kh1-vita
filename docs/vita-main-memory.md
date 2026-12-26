@@ -28,6 +28,23 @@ The memory was used up. The watchdog's `heap:` line shows what no block has take
 
 **Vita3K cannot show this.** It reports 160,768 KiB free whatever the port takes. Only the console's logs can.
 
+It was the session's first menu. A room change had made one more full-size target thousands of frames before, and took
+the figure to its lowest.
+
+### Repeated on the console (2026-12-27)
+
+The owner's save, a walk of a few steps onto the save point, TRIANGLE for the Save Menu, CROSS, then START, with `wide=1`:
+
+| build | taken with `eatmem=` | at the title | lowest | result |
+| --- | --- | --- | --- | --- |
+| 0.8.317's code | 1 MiB | 3,072 KiB | -2,048 KiB | the owner's crash, at the Save Menu |
+| the fix | 0 | 10,240 KiB | 4,096 KiB | both menus open and close |
+| the fix | 2 MiB | 8,192 KiB | 3,072 KiB | both menus open and close |
+| the fix | 8 MiB | 2,048 KiB | -2,048 KiB | memory ran out; targets of 256 x 192 and 256 x 256 left out, both menus open and close |
+
+Without `eatmem=` the short route does not crash 0.8.317's code: it has not made the room change's target. `parambuf=`
+is no way to shorten main memory: the parameter buffer is in CDRAM. The pictures of the last run were not looked at.
+
 ## What takes it
 
 - the program: code, data and .bss, 122,363 KiB in 0.4.20;
