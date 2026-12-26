@@ -927,6 +927,19 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/gsfast_sigamut" "$ROOT/tests/host/gsfast_test.c" "$W/gsmem_sigamut.c"
   if "$W/gsfast_sigamut" sig > "$W/gsfast_sigamut.log"; then echo "gsfast_test: sigany mutant not caught" >&2; exit 1; fi
   echo "gsfast_test: the sigany mutant caught"
+  # #516 (gsmem.c ldunder): an unchanged upload over blocks that only wait in another source, ldunder 0, 1 and 2 alike
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DSEEDS=20 -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ldunder_test" \
+      "$ROOT/tests/host/ldunder_test.c" "$ROOT/host/null/gsmem.c"
+  later "$W/ldunder.log" "$W/ldunder_test"
+  # a copy of gsmem.c that takes GS memory's bytes under a waiting block as held whatever was stored: its check mode counts it
+  sed 's/(sb_of\[b\] ? und\[b\].ver : blk_ver\[b\]) > v/(sb_of[b] ? 0 : blk_ver[b]) > v/' \
+    "$ROOT/host/null/gsmem.c" > "$W/gsmem_undmut.c"
+  [ "$(diff "$ROOT/host/null/gsmem.c" "$W/gsmem_undmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: ldunder mutant no longer applies to host/null/gsmem.c" >&2; exit 1; }
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DSEEDS=5 -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/null" \
+      -o "$W/ldunder_mut" "$ROOT/tests/host/ldunder_test.c" "$W/gsmem_undmut.c"
+  "$W/ldunder_mut" mut > "$W/ldunder_mut.log" || { echo "ldunder_test: the ldunder mutant not caught" >&2; exit 1; }
+  echo "ldunder_test: the ldunder mutant caught"
   # the 2D canvas map and the full-screen rules (host/port/canvas.c, session 93)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/canvas_test" \
       "$ROOT/tests/host/canvas_test.c" "$ROOT/host/port/canvas.c" "$ROOT/host/port/view.c"
