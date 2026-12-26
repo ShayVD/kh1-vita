@@ -111,6 +111,11 @@
  *                             last one's for that target, with its copies unchanged, replays the last one's quads with no
  *                             per-block work (and pendkeep's flushes skip upstamp / pendunder's tests); 2: on, each
  *                             replayed block checked against its copy first
+ *       pkpart=0              #520 (docs/gs-clut-readback.md "pkpart"): one pending block uploaded in part, or not inside
+ *                             the target, sends the target's whole flush to the CPU, with its wait (as before); 1, the
+ *                             default: a block uploaded in part is pendkeep's too, its uploaded pixels alone, and only
+ *                             what cannot go so is the CPU's; 2: 1, with every pixel of the flush compared with the CPU's
+ *                             writes; 3: 2 with a fault it must report (a part drawn as a whole block)
  *       rbgpu=0               2026-11-30 (docs/gs-clut-readback.md "rbgpu"): a CLUT readback from the display target
  *                             waits for its scene and is read by the CPU (as 0.0.236); 1, the default: the GPU draws it
  *                             into a palette buffer of its own at the scene's begin, no wait; 2: on, each such palette
@@ -356,6 +361,7 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "pendgpu") == 0) kh1_vita_pendgpu = atoi(v);
     else if (strcmp(line, "pendkeep") == 0) { extern int kh1_vita_pendkeep; kh1_vita_pendkeep = atoi(v); } /* 2026-11-27 (vitagl.c) */
     else if (strcmp(line, "pkmemo") == 0) { extern int kh1_vita_pkmemo; kh1_vita_pkmemo = atoi(v); } /* 2026-11-27 (vitagl.c) */
+    else if (strcmp(line, "pkpart") == 0) { extern int kh1_vita_pkpart; kh1_vita_pkpart = atoi(v); } /* #520 (vitagl.c) */
     else if (strcmp(line, "rbgpu") == 0) { extern int kh1_vita_rbgpu; kh1_vita_rbgpu = atoi(v); } /* 2026-11-30 (vitagl.c) */
     else if (strcmp(line, "rbgall") == 0) { extern int kh1_vita_rbgall; kh1_vita_rbgall = atoi(v); } /* 2026-12-08 (vitagl.c) */
     else if (strcmp(line, "pendfast") == 0) kh1_vita_pendfast = atoi(v);
@@ -655,6 +661,25 @@ void kh1_keys_gpu_log_window(int part) {
             b0 = b;
             c0 = c;
             u0 = us;
+        }
+        { /* #520 (vitagl.c pk_takes, pkp_after) */
+            extern int kh1_vita_pkpart;
+            extern volatile u32 kh1_vita_pkp_fl, kh1_vita_pkp_part, kh1_vita_pkp_left, kh1_vita_pkp_checked,
+                kh1_vita_pkp_bad, kh1_vita_pkp_bad_px, kh1_vita_pend_cpu_rt[8];
+            static u32 f0, p0, l0, r0[8];
+            u32 f = kh1_vita_pkp_fl, p = kh1_vita_pkp_part, l = kh1_vita_pkp_left, r[8], k;
+            for (k = 0; k < 8; k++) {
+                r[k] = kh1_vita_pend_cpu_rt[k] - r0[k];
+                r0[k] += r[k];
+            }
+            vlog("kh1-vita: pkpart=%d: %u pendkeep flushes with blocks uploaded in part: %u of those from kept copies, %u "
+                 "blocks left to the CPU; blocks the CPU wrote into targets: display %u, 3D %u, slot capture %u, off-screen %u, "
+                 "others %u; check mode (pkpart=2) so far: %u flushes compared, %u differed (%u pixels)\n", kh1_vita_pkpart,
+                 f - f0, p - p0, l - l0, r[0], r[3], r[4], r[5], r[1] + r[2] + r[6] + r[7], kh1_vita_pkp_checked,
+                 kh1_vita_pkp_bad, kh1_vita_pkp_bad_px);
+            f0 = f;
+            p0 = p;
+            l0 = l;
         }
         { /* #486 (cmdbuf.c tgt_at, tgtpsm=2) */
             extern int kh1_cmd_tgtpsm;

@@ -5,8 +5,9 @@ holds 30 pictures/s in most of Disney Castle's opening rooms (world 2 room 0, th
 throne room, frames 11,967-16,246; world 2 room 3, the library, 16,246-20,263). In a few 2 s windows it drops to
 23-25/s. This page says which GPU work makes those windows heavy, what was cut, and what is left.
 
-A note on reading the log: the lines that follow a `watchdog ... frame F` line are the window that starts at F (its
-pictures are the next watchdog line's `shown` less this one's).
+A note on reading the log: the lines that follow a `watchdog ... frame F` line are the window that ends at F (its
+pictures are this watchdog line's `shown` less the one before's). An earlier version of this page said "starts at F";
+#438 checked it on three console logs. The table below may therefore name a window by the frame one window (2 s) late.
 
 ## Two kinds of heavy window
 

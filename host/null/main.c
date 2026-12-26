@@ -2620,7 +2620,7 @@ int main(int argc, char **argv) {
         if(getenv("KH1_HOST_PRIMPREP"))kh1_pipes_primprep=atoi(getenv("KH1_HOST_PRIMPREP"))!=0;
         printf("kh1-host: primprep=%d\n",kh1_pipes_primprep);
         { /* config.txt's skipscenes= (host/port/sceneskip.c): START skips a cutscene */
-            extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall, kh1_skip_voice, kh1_skip_chain;
+            extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall, kh1_skip_voice, kh1_skip_chain, kh1_skip_snd;
             if (getenv("KH1_HOST_SKIPSCENES")) kh1_skip_scenes = atoi(getenv("KH1_HOST_SKIPSCENES"));
             /* config.txt's skipguard= (docs/skip-run-stalls.md): a stalled skip run is lifted */
             if (getenv("KH1_HOST_SKIPGUARD")) kh1_skip_guard = atoi(getenv("KH1_HOST_SKIPGUARD")) != 0;
@@ -2628,6 +2628,8 @@ int main(int argc, char **argv) {
             if (getenv("KH1_HOST_SKIPSTALL")) kh1_skip_stall = atoi(getenv("KH1_HOST_SKIPSTALL"));
             /* config.txt's skipvoice=: still frames a playing voice clip keeps uncounted (1200; issue 457) */
             if (getenv("KH1_HOST_SKIPVOICE")) kh1_skip_voice = atoi(getenv("KH1_HOST_SKIPVOICE"));
+            /* config.txt's skipsnd=: a skip run stops its event's own sounds at library 409 (1; issue 521) */
+            if (getenv("KH1_HOST_SKIPSND")) kh1_skip_snd = atoi(getenv("KH1_HOST_SKIPSND")) != 0;
             /* config.txt's skipchain=: a skip run a room load ended goes on into the next room's event (1; issue 463) */
             if (getenv("KH1_HOST_SKIPCHAIN")) kh1_skip_chain = atoi(getenv("KH1_HOST_SKIPCHAIN")) != 0;
         }

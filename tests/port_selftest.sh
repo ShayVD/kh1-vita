@@ -376,6 +376,7 @@ python3 -I "$ROOT/tools/vita/returncheck.py" --stderr "$W/ret.err" --allow "$W/r
 tail -n 1 "$W/ret.log"
 # elf-drafts: the EE interpreter tools/host/draftcheck.py checks the main ELF's drafts in (hand-made words, no game data)
 python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
+python3 -I "$ROOT/tools/host/overreads_test.py" || exit 1
 # #509: the vitaGL backend's audit (scripts/audit_vitagl_backend.py) on made-up input, then on the port's own sources: every
 # recorder operation has its case and no file calls GXM directly but where the script allows it (no Vita toolchain needed)
 python3 -I "$ROOT/tests/host/vitagl_audit_test.py" 2> "$W/vglaudit.log" || { cat "$W/vglaudit.log" >&2; exit 1; }
@@ -400,6 +401,15 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$W" -I"$ROOT/inc
     "$ROOT/host/port/blend.c"
 "$W/pendhi_test" > "$W/pendhi.log" || { cat "$W/pendhi.log"; exit 1; }
 tail -n 1 "$W/pendhi.log"
+# #520 (vitagl.c pkpart, pendkeep, pkmemo, pendgpu): vitagl.c's own pending blocks over a small GPU that runs behind the
+# CPU: random frames with blocks uploaded in part, every scene's picture against one with no delay and no copies
+awk '/^extern int kh1_vita_pendlazy;/ { p = 1 } /^\/\* 2026-11-13 \(config pendlazy=; 2026-11-14/ { p = 0 } p' \
+    "$ROOT/host/vita/vitagl.c" > "$W/pkpart_inc.h"
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$W" -I"$ROOT/include" -I"$ROOT/host/include" \
+    -o "$W/pkpart_test" "$ROOT/tests/host/pkpart_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/texfmt.c" \
+    "$ROOT/host/port/blend.c"
+"$W/pkpart_test" > "$W/pkpart.log" || { cat "$W/pkpart.log"; exit 1; }
+tail -n 1 "$W/pkpart.log"
 gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
     -I"$ROOT/host/null" -o "$W/snapchunk_test" \
     "$ROOT/tests/host/snapchunk_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
@@ -537,6 +547,20 @@ sed 's/^int kh1_skip_guard = 1;/int kh1_skip_guard = 0;/' "$ROOT/host/port/scene
 gcc "${SKIPGUARDCC[@]}" -o "$W/skipguard_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_sgmut.c"
 if "$W/skipguard_mut" > "$W/skipguard_mut.log" 2>&1; then echo "skipguard_test: mutant guard-off not caught" >&2; exit 1; fi
 echo "skipguard_test: the mutant caught (the guard off by default)"
+# issue 521 (skipsnd=): library 409's stop of the event's sounds in a skip run.  Four mutants: the rule off by default,
+# used in a played event too, stopping every bank's sounds (-100), and leaving the voice clip.
+SKIPSND_MUT=('s/^int kh1_skip_snd = 1;/int kh1_skip_snd = 0;/'
+             's/^    if (!kh1_skip_snd || !(D_0037A378 & 1) || /    if (!kh1_skip_snd || /'
+             's/^    if (n) func_0011c850(SND_EVENT_BANK, -1, -1);/    if (n) func_0011c850(-100, -1, -1);/'
+             's/^        func_001ed6b0(\*(const s32 \*)(p + 0x10));/        ;/')
+for i in 0 1 2 3; do
+  sed "${SKIPSND_MUT[i]}" "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_ssmut.c"
+  [ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_ssmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: skipsnd mutant $i no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+  gcc "${SKIPGUARDCC[@]}" -o "$W/skipsnd_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_ssmut.c"
+  if "$W/skipsnd_mut" > "$W/skipsnd_mut.log" 2>&1; then echo "skipguard_test: skipsnd mutant $i not caught" >&2; exit 1; fi
+done
+echo "skipguard_test: the 4 skipsnd mutants caught (off by default, in a played event, every bank's sounds, no clip stopped)"
 # 2026-12-03 (host/port/sceneskip.c's kh1_sceneskip_pad_live, config scenepause=, docs/port-menu.md): the player's
 # START in a cutscene asks for the port's pause menu instead of skipping; its "skip" / "continue"; a pad script's
 # skipscenes=1 START still skips at once.  Then against a copy whose live START skips at once (the old way).

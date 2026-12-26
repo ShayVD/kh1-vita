@@ -81,6 +81,7 @@ extern int kh1_skip_scenes;   /* config.txt's skipscenes= (host/port/sceneskip.c
 extern int kh1_skip_guard;    /* config.txt's skipguard= (host/port/sceneskip.c, default 1) */
 extern int kh1_skip_stall;    /* config.txt's skipstall= (host/port/sceneskip.c, default 120 frames) */
 extern int kh1_skip_voice;    /* config.txt's skipvoice= (host/port/sceneskip.c, default 1200 frames, issue 457) */
+extern int kh1_skip_snd;      /* config.txt's skipsnd= (host/port/sceneskip.c, default 1, issue 521) */
 extern int kh1_skip_chain;    /* config.txt's skipchain= (host/port/sceneskip.c, default 1, issue 463) */
 extern int kh1_scene_pause;   /* config.txt's scenepause= (host/port/sceneskip.c, default 1) */
 extern volatile int kh1_scene_pause_ask;  /* sceneskip.c: START in a scene asks for the pause menu */
@@ -160,6 +161,7 @@ int kh1_vita_menu_config(const char *k, const char *v) {
     else if (strcmp(k, "skipguard") == 0) kh1_skip_guard = atoi(v) != 0; /* docs/skip-run-stalls.md */
     else if (strcmp(k, "skipstall") == 0) kh1_skip_stall = atoi(v); /* docs/skip-run-stalls.md */
     else if (strcmp(k, "skipvoice") == 0) kh1_skip_voice = atoi(v); /* docs/skip-run-stalls.md, issue 457 */
+    else if (strcmp(k, "skipsnd") == 0) kh1_skip_snd = atoi(v) != 0; /* docs/skip-run-stalls.md, issue 521 */
     else if (strcmp(k, "skipchain") == 0) kh1_skip_chain = atoi(v) != 0; /* docs/skip-run-windows.md, issue 463 */
     else if (strcmp(k, "scenepause") == 0) kh1_scene_pause = atoi(v) != 0;
     else if (strcmp(k, "menuopen") == 0) {
