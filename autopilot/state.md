@@ -11,22 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 513,
-      "branch": "perf/513-uploads-snap-want-xfer-looks-at-512-page",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-513",
-      "started_at": "2026-12-26T16:52Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/pipes.c",
-        "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md",
-        "tests/host/snapbits_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "a57500e81925d6eec",
-      "reported": true
-    },
-    {
       "issue": 334,
       "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
@@ -36,42 +20,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/final-boss-gpu.md"
       ],
       "agent": "a9ca4290fbee7999e",
-      "reported": true
-    },
-    {
-      "issue": 519,
-      "branch": "fix/519-arm-host-with-kh1-host-gxm-stops-when",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-519",
-      "started_at": "2026-12-26T17:38Z",
-      "last_commit_at": null,
-      "files": [
-        "tests/host/gxm_mock.c",
-        "host/null/main.c",
-        "docs/autopilot-routes.md"
-      ],
-      "agent": "a738ca626ab9bd9f6",
-      "reported": true
-    },
-    {
-      "issue": 527,
-      "branch": "perf/527-fill-counters-count-triangle-area-inside",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-527",
-      "started_at": "2026-12-26T17:54Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/cmdbuf.c",
-        "host/vita/keys/keys_debug.c",
-        "host/vita/keys/keys_game.c",
-        "tests/host/fillarea_test.c",
-        "tests/port_selftest.sh",
-        "docs/waterfall-fill.md",
-        "docs/DEBUG.md",
-        "host/vita/main.c",
-        "docs/gpu-fill-2.md",
-        "docs/3d-measurement-protocol.md",
-        "docs/native-renderer-a.md"
-      ],
-      "agent": "af2aeb3933d486bfb",
       "reported": true
     }
   ],
@@ -1077,7 +1025,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 132,
+    "lane": 8,
+    "branch": "batch/132",
+    "base": "3dd6210c",
+    "issues": [
+      513,
+      519,
+      527
+    ],
+    "merges": [
+      "58af8be9",
+      "345f4ad8",
+      "7224a1bb"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1779,3 +1743,4 @@ continue.
 - 2026-12-26T20:03Z vita 8: #527 attempt 1 reported: fillstat/gsfill count triangle area, killat= reaches room 36's explosion (10.65-10.82 M blended K-pixel units a picture); the waterfall's box numbers were 3-9 times too high, its fill is mostly ~210 mist sprites. Two wording patches applied, gating (for batch 132; its -m32 cmdbuf tests ran nowhere yet, the batch's Linux run must). #334's page needs x 31/30 when it is released
 - 2026-12-26T20:08Z vita 8: #527 gate PASS; it waits for batch/132 with #513 and #519. Batch 131: make test-linux PASS on 95ec201c, routes to come
 - 2026-12-26T21:52Z vita 8: batch 131 landed as 6f80300c (#438 #338 #521 #333 #520; tested 95ec201c): 11 routes rc 0, full make test-linux PASS, link check PASS, 0 failed copies. gpu.gsreads fell as #520 meant (tt walk 495 -> 195, gummi 1,178 -> 440, di3scene -14%). gs.snap.pages on the tt walk (71) flagged by the gate: inside one VPK's 59-82. di's last event at 15,951 instead of 16,901: repeated twice on the same VPK (16,901 both) and once with pkpart=0 (16,901): run-to-run. The routes save no pictures; scene_facts same on the other routes. VPK 0.8.317 waits for the owner's install
+- 2026-12-26T21:54Z vita 8: batch/132 = #513 #519 #527 + a doc correction (the host's KH1_HOST_GXM stops were slow frames); testing. #527's -m32 cmdbuf tests must pass in its Linux run. Nearly every queued issue shares files with it, so the next dispatches wait for its landing; only #522 is free
