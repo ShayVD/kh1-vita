@@ -19,9 +19,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/null/pipes.c",
         "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md"
+        "docs/gs-worker-ops.md",
+        "tests/host/snapbits_test.c",
+        "tests/port_selftest.sh"
       ],
-      "agent": "a57500e81925d6eec"
+      "agent": "a57500e81925d6eec",
+      "reported": true
     },
     {
       "issue": 334,
@@ -827,6 +830,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
           "pkpart=0"
         ]
       }
+    },
+    {
+      "issue": 513,
+      "what": "snapbits=1: an upload pages test by 16 words instead of 512 bits",
+      "ab": "room 8: snapbits=0 vs 1 with ldprof=1, then without",
+      "read": "goto=1,8,20 pad tests/host/pads/di8_darkside_win_vita.txt mc-autopilot skipscenes=1 cdasync=0 snd=0 scenelog=1 frames=6600; python3 runs/issue-513-1/hook.py 3424:4500 RUN...: hook us an upload (Vita3K 4.2-5.3 to 2.2-2.3); then the worker busy time and w_load_gen",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -1775,3 +1786,4 @@ continue.
 - 2026-12-26T17:54Z vita 8: dispatched #527. #334's gate: FAIL refused on the sentence 'No permission was refused.' (a false match: 167 tool results in the worker's transcript, none denied); held with needs-owner, asked in chat, report left as written. Kit candidate: REFUSED in autopilot.py matches a negated sentence
 - 2026-12-26T18:09Z vita 8: #520 attempt 1 reported: pkpart=1, off-screen blocks written by the CPU near 0 in Vita3K (di3scene 108,242 to 0), 0 differ, mutant caught; test patch applied, gating. Console A/B queued
 - 2026-12-26T18:31Z vita 8: #520 gated and merged into batch/131 (6b5171ca); batch 131 testing with #438 #338 #521 #333 #520 (#513 still running, #334 held for the owner)
+- 2026-12-26T18:36Z vita 8: #513 attempt 1 reported: snapbits=1, the upload hook 4.2-5.3 to 2.2-2.3 us in Vita3K, 0 differ in 476,812 uploads; test patch applied, gating (for batch 132: 131 is testing). Console pair queued
