@@ -652,6 +652,54 @@ static void gpu_shed(void);
 enum { CK_CACHE, CK_KTEX, CK_TILE, CK_LOOSE, CK_TARGET, CK_PORT, CK_ARENA, CK_VGL, CK_N };
 static void cp_alloc(const void *p, int kind, u32 bytes);
 static void cp_free(const void *p);
+extern int kh1_vita_rtscenes(void); /* vgl_ui.c: rtscenes= */
+/* the scenes a frame the next new FBO's render target is made for, as vitaGL was last told (0: not yet by this file) */
+static int rts_now;
+static void rts_set(int n) {
+    if (n == rts_now) return;
+    vglSetupRenderTargetScenesNum(1, (uint8_t)n);
+    rts_now = n;
+}
+/* #530 (docs/vita-main-memory.md): can GXM make the render target of a new w x h target?  vitaGL makes it at the target's
+ * first scene and looks at no error: with no main memory left it went on without a scene, and the next draw's uniforms
+ * were written to address 0 (the crash at a save point, 0.8.317).  So one is made here, as vitaGL will make it, and given
+ * back; when there is no memory for rtscenes scenes a frame, one scene a frame is tried (slower: GXM then waits between
+ * the target's scenes).  0: neither, and the caller makes no target, as when its pixels found no memory.  rtfail=N, a test
+ * switch: from GPU frame N on every try fails, but a one-scene one with rtfail=-N */
+int kh1_vita_rtfail;
+u32 kh1_vita_rt_fewer, kh1_vita_rt_none;
+static int rt_fits(u32 w, u32 h) {
+    SceGxmRenderTargetParams p;
+    SceGxmRenderTarget *rt = 0;
+    int n, r;
+    if (!rts_now) rts_set(kh1_vita_rtscenes());
+    for (n = rts_now;; n = 1) {
+        memset(&p, 0, sizeof p);
+        p.width = (uint16_t)w;
+        p.height = (uint16_t)h;
+        p.scenesPerFrame = (uint16_t)n;
+        p.multisampleMode = SCE_GXM_MULTISAMPLE_NONE;
+        p.driverMemBlock = -1;
+        if (kh1_vita_rtfail && gxm_frame_no >= (u32)(kh1_vita_rtfail < 0 ? -kh1_vita_rtfail : kh1_vita_rtfail) &&
+            (kh1_vita_rtfail > 0 || n > 1))
+            r = -1;
+        else if ((r = sceGxmCreateRenderTarget(&p, &rt)) >= 0) {
+            sceGxmDestroyRenderTarget(rt);
+            if (n != rts_now) {
+                if (kh1_vita_rt_fewer++ < 16)
+                    kh1_vita_log("kh1-vgl: main memory is short: the render target of a %u x %u target is made for one "
+                                 "scene a frame, not %d\n", w, h, rts_now);
+                rts_set(n);
+            }
+            return 1;
+        }
+        if (n <= 1) break;
+    }
+    if (kh1_vita_rt_none++ < 16)
+        kh1_vita_log("kh1-vgl: no main memory for the render target of a %u x %u target (%08x): the target is left out\n",
+                     w, h, (u32)r);
+    return 0;
+}
 static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
     if (!w || !h || w > 2048 || h > 2048)
         return 0;
@@ -689,7 +737,7 @@ static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
     glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
                            t->texture, 0);
-    if (!t->mem ||
+    if (!t->mem || !rt_fits(w, h) ||
         glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         kh1_vita_log("kh1-vgl: target allocation failed (%u x %u, kind %u); vitaGL free %u KiB of CDRAM, %u KiB of main\n", w,
                      h, kind, (u32)(vglMemFree(VGL_MEM_VRAM) >> 10), (u32)(vglMemFree(VGL_MEM_RAM) >> 10));
@@ -764,7 +812,7 @@ static Target *target_atlas(u32 slot, u32 kind, u32 w, u32 h, u32 rh) {
     glGenFramebuffers(1, &t->fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->texture, 0);
-    if (!t->mem || t->stride != stride || glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+    if (!t->mem || t->stride != stride || !rt_fits(w, h) || glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         if (kh1_vita_atlas_fail++ < 8)
             kh1_vita_log("kh1-vgl: shatlas: the atlas's framebuffer failed (%u x %u, stride %u)\n", w, h, t->stride);
         t->mem = 0;
@@ -6464,14 +6512,9 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                    * for rtscenes (8) scenes a frame.  A shadow copy (alias) is drawn in one scene a frame, and with
                    * check 11 fixed the room made 15 of them, 256 x 192 each: the 15th render target found no GXM
                    * memory (SCE_GXM_ERROR_OUT_OF_MEMORY) and the scene on it crashed.  Copies get render targets made
-                   * for one scene; every other target keeps rtscenes */
-                    extern int kh1_vita_rtscenes(void);
-                    static int rts_alias = -1;
-                    int a = c->alias != 0;
-                    if (a != rts_alias) {
-                        vglSetupRenderTargetScenesNum(1, (uint8_t)(a ? 1 : kh1_vita_rtscenes()));
-                        rts_alias = a;
-                    }
+                   * for one scene; every other target keeps rtscenes.  #530: so does the menus' kept background, whose
+                   * one scene ends the frame (gxmrec.c keep_scene) */
+                    rts_set(c->alias || c->keep ? 1 : kh1_vita_rtscenes());
                 }
                 cur = c->alias == 2 ? target_atlas(c->tgt, c->rt, c->w, c->h, c->dy) : target(c->tgt, c->rt, c->w, c->h);
                 if (!cur) {
