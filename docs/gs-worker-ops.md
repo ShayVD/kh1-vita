@@ -1604,9 +1604,9 @@ console pair decides (room 8, `snapbits=0` against 1, both with `ldprof=1`).
   differ (1, 9 and 30 not compared).
 - The ARM host, `KH1_HOST_SNAPBITS=2`: 154,458 on the fight and 170,631 on tt, 0 differ. A mutant that forgets the pages
   added after frame 1,000 is caught: 29,892 of 77,109 differ.
-- The ARM host's GS digests of the fight (every 25 frames to 5,300) are the same with 0, 1 and 2: 212. Such a run draws no
-  GPU frames, so it does not test the frame copy's readers; the pictures below do. With `KH1_HOST_GXM` set the host hangs on
-  tt at frame ~3,025, with `snapbits=0` too.
+- The ARM host's GS digests (every 25 frames) are the same with 0, 1 and 2: 212 on the fight, 240 on tt. Such a run draws
+  no GPU frames, so it does not test the frame copy's readers; the pictures below do. With `KH1_HOST_GXM` set the host hangs
+  on tt at frame ~3,025, with `snapbits=0` too.
 - The window pictures are the same with 0 and 1: on tt at frames 3,700, 4,300, 4,900, 5,500, 6,500 and 6,800, and on the
   fight at 3,500, 3,900, 4,300, 4,600, 4,700, 4,800, 4,900, 5,100 and 5,250. Two of the three fight runs with
   `snapbits=1` have captures that differ in the Mac's window frame (the row under the title bar and the two rounded corners,
