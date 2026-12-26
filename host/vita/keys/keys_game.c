@@ -30,6 +30,11 @@
  *                             screen's list opens on save slot N (1-99), not on the newest save, so a pad script loads
  *                             the save it means on any card.  A slot that is empty or cannot be read: the log says so
  *                             and no save can be loaded.  0, the default: the game's own choice
+ *       killat=F[,STEP[,END]] 2026-12-26 (#527, docs/DEBUG.md "Reaching a boss's explosion"): a diagnostic, off by default,
+ *                             that changes the game: from frame F, every STEP frames (60) until frame END (0: no end)
+ *                             the next live enemy in turn gets HP 0 and the game's own death event, so a test route
+ *                             reaches a boss's death without the fight.  Never the player, a friend or a friendly
+ *                             character.  The log says that it is on and names each enemy (`killat` lines)
  *       discany=1             2026-12-11 (docs/disc-support.md): load a disc whose SLPS_251.98 this build does not know
  *                             (another patch's code) when its layout matches; 0, the default: the "not supported" screen
  *       western=0|1           the font path for such a disc (or to override a known one); -1, the default: the disc's row
@@ -42,6 +47,7 @@
 
 extern int kh1_nan_watch; /* below: nanwatch= */
 extern int kh1_ardalign; /* ardalign= (host/port/ovl.c) */
+static u32 ka_first, ka_step, ka_end; /* below: killat= */
 
 int kh1_keys_game(char *line, char *v) {
     if (strcmp(line, "cdbulk") == 0) { extern int kh1_cd_bulk; kh1_cd_bulk = atoi(v); } /* cd_image.c */
@@ -50,6 +56,13 @@ int kh1_keys_game(char *line, char *v) {
     else if (strcmp(line, "eemath") == 0) { extern int kh1_ee_math; kh1_ee_math = atoi(v); } /* 2026-12-02 (sdk_host.c) */
     else if (strcmp(line, "ardalign") == 0) kh1_ardalign = atoi(v); /* 2026-12-11 (host/port/ovl.c) */
     else if (strcmp(line, "saveslot") == 0) { extern int kh1_room_saveslot; kh1_room_saveslot = atoi(v); } /* 2026-12-23 (room.c) */
+    else if (strcmp(line, "killat") == 0) { /* 2026-12-26 (#527), diagnostic: F[,STEP[,END]] */
+        char *c = 0;
+        ka_first = strtoul(v, &c, 0);
+        ka_step = c && *c == ',' ? strtoul(c + 1, &c, 0) : 0;
+        ka_end = c && *c == ',' ? strtoul(c + 1, &c, 0) : 0;
+        if (!ka_step) ka_step = 60;
+    }
     else if (strcmp(line, "discany") == 0) { extern int kh1_disc_any; kh1_disc_any = atoi(v); } /* 2026-12-11 (lang.c) */
     else if (strcmp(line, "western") == 0) { extern int kh1_disc_western; kh1_disc_western = atoi(v); } /* lang.c */
     else if (strcmp(line, "trictx") == 0) { extern int kh1_trictx; kh1_trictx = atoi(v); } /* 2026-12-03 (cmdmenu) */
@@ -182,8 +195,54 @@ static void nw_actors(u32 frame) {
         nw_act_fixed++;
     }
 }
+/* 2026-12-26 (killat=, #527): a hit that takes an enemy's last HP ends in func_00157a30(actor, 2, 0), the death reaction
+ * (hitreact.nostrict.c func_001550a0; its state change and event 35 follow from there).  This does the same with no hit:
+ * HP 0, then that call.  An enemy is a live actor of side 2 (bits 37-38 of +0x370, what func_00123298 counts; the party
+ * is side 1) whose kind (+0x130's +0x4c) is not below 10, the game's own test for a party member, and that can be hit
+ * (bit 9 of its flags clear).  An enemy already at HP 0 is asked again only after 300 frames: a boss's core takes more
+ * than one (the World of Chaos's needed four) */
+#define KA_AGAIN 300
+void func_00157a30(void *, s32, s32);
+static void ka_frame(u32 frame) {
+    static u32 turn, lines, last[NW_ACTORS];
+    static int said;
+    u32 t;
+    if (!said) {
+        said = 1;
+        vlog("kh1-vita: killat=%u,%u,%u is ON (a diagnostic that changes the game): from frame %u every %u frames a live "
+             "enemy gets the game's death event\n", (unsigned)ka_first, (unsigned)ka_step, (unsigned)ka_end,
+             (unsigned)ka_first, (unsigned)ka_step);
+    }
+    if (frame < ka_first || (ka_end && frame >= ka_end) || (frame - ka_first) % ka_step) return;
+    if (!D_002E26A0[0]) return; /* no player: no field */
+    for (t = 0; t < NW_ACTORS; t++) {
+        const u32 i = (turn + t) % NW_ACTORS;
+        u8 *a = D_002C64A0 + i * 0x4B0, *st, *info;
+        u64 fl;
+        s32 hp, kind;
+        memcpy(&fl, a + 0x370, 8);
+        if ((fl & 0x300000000ull) != 0x100000000ull || (fl >> 37 & 3) != 2) continue;
+        if (a == D_002E26A0[0] || a == D_002E26A0[1] || a == D_002E26A0[2]) continue;
+        st = *(u8 **)(a + 0x6c);
+        info = *(u8 **)(a + 0x130);
+        if (!st || !info || (*(u32 *)a & 0x200)) continue;
+        kind = *(u16 *)(info + 0x4c);
+        if (kind < 10) continue;
+        hp = *(s32 *)(st + 0x3c);
+        if (hp <= 0 && last[i] && frame - last[i] < KA_AGAIN) continue;
+        last[i] = frame;
+        turn = i + 1;
+        *(s32 *)(st + 0x3c) = 0;
+        func_00157a30(a, 2, 0);
+        if (lines++ < 100)
+            vlog("kh1-vita: killat: frame %u: the death event to actor %u (kind %d, HP %d of %d)\n", (unsigned)frame,
+                 (unsigned)i, (int)kind, (int)hp, (int)*(s32 *)(st + 0x40));
+        return;
+    }
+}
 void kh1_keys_game_frame(u32 frame) {
     u32 *w, k;
+    if (ka_first) ka_frame(frame);
     if (!kh1_nan_watch) return;
     nw_actors(frame);
     w = (u32 *)D_002E26A0[0];
