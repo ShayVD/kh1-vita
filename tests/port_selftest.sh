@@ -537,6 +537,20 @@ sed 's/^int kh1_skip_guard = 1;/int kh1_skip_guard = 0;/' "$ROOT/host/port/scene
 gcc "${SKIPGUARDCC[@]}" -o "$W/skipguard_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_sgmut.c"
 if "$W/skipguard_mut" > "$W/skipguard_mut.log" 2>&1; then echo "skipguard_test: mutant guard-off not caught" >&2; exit 1; fi
 echo "skipguard_test: the mutant caught (the guard off by default)"
+# issue 521 (skipsnd=): library 409's stop of the event's sounds in a skip run.  Four mutants: the rule off by default,
+# used in a played event too, stopping every bank's sounds (-100), and leaving the voice clip.
+SKIPSND_MUT=('s/^int kh1_skip_snd = 1;/int kh1_skip_snd = 0;/'
+             's/^    if (!kh1_skip_snd || !(D_0037A378 & 1) || /    if (!kh1_skip_snd || /'
+             's/^    if (n) func_0011c850(SND_EVENT_BANK, -1, -1);/    if (n) func_0011c850(-100, -1, -1);/'
+             's/^        func_001ed6b0(\*(const s32 \*)(p + 0x10));/        ;/')
+for i in 0 1 2 3; do
+  sed "${SKIPSND_MUT[i]}" "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_ssmut.c"
+  [ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_ssmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: skipsnd mutant $i no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+  gcc "${SKIPGUARDCC[@]}" -o "$W/skipsnd_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_ssmut.c"
+  if "$W/skipsnd_mut" > "$W/skipsnd_mut.log" 2>&1; then echo "skipguard_test: skipsnd mutant $i not caught" >&2; exit 1; fi
+done
+echo "skipguard_test: the 4 skipsnd mutants caught (off by default, in a played event, every bank's sounds, no clip stopped)"
 # 2026-12-03 (host/port/sceneskip.c's kh1_sceneskip_pad_live, config scenepause=, docs/port-menu.md): the player's
 # START in a cutscene asks for the port's pause menu instead of skipping; its "skip" / "continue"; a pad script's
 # skipscenes=1 START still skips at once.  Then against a copy whose live START skips at once (the old way).
