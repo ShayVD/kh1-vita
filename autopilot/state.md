@@ -37,18 +37,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a57500e81925d6eec"
     },
     {
-      "issue": 333,
-      "branch": "perf/333-ending-40-s-at-3-5-pictures-s-on-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-333",
-      "started_at": "2026-12-26T16:52Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/ending-load.md"
-      ],
-      "agent": "a5df491e4a282e4d9",
-      "reported": true
-    },
-    {
       "issue": 334,
       "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
@@ -1058,12 +1046,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       438,
       338,
-      521
+      521,
+      333
     ],
     "merges": [
       "fdc95975",
       "db50d759",
-      "6b7e0287"
+      "6b7e0287",
+      "3da4ab05"
     ],
     "step": "collecting"
   },
@@ -1756,3 +1746,4 @@ continue.
 - 2026-12-26T17:36Z vita 8: #333 attempt 1 reported: the ending's 3-5 pictures/s is the sepia filter's 512 x 384 store (115-132 ms a picture), still in develop; gating (one doc). Filed #525 (its store patch, reviewed) and #526 (the filter on the GPU), both after #520
 - 2026-12-26T17:37Z vita 8: #521 gated and merged into batch/131 (6b7e0287); its worktree is left for the owner to remove
 - 2026-12-26T17:38Z vita 8: dispatched #519 (pick's #503 needs the console first)
+- 2026-12-26T17:42Z vita 8: #333 gated and merged into batch/131 (3da4ab05); its worktree is left for the owner to remove
