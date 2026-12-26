@@ -4134,7 +4134,8 @@ static int watchdog(SceSize args, void *argp) {
                 for (i = 0; i < n && i < 12 && len < (int)sizeof line - 100; i++)
                     len += snprintf(line + len, sizeof line - len, " %s %s %u / %u / %u / %u / %u;",
                                     kh1_dma_sender_name(t[i].who, w),
-                                    t[i].kind == KH1_WK_ANY ? "any" : t[i].kind == KH1_WK_GIF ? "GIF" : "VIF1",
+                                    t[i].kind == KH1_WK_ANY ? "any" : t[i].kind == KH1_WK_GIF ? "GIF" :
+                                    t[i].kind == KH1_WK_VIF0 ? "VIF0" : "VIF1",
                                     t[i].us / 1000, t[i].vu / 1000, t[i].n, t[i].qw >> 6, t[i].dqw >> 6);
                 vlog("%s\n", line);
             }
