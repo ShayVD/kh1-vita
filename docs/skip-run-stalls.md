@@ -208,9 +208,9 @@ down. The new dumps (below) name it on the next run.
   stream on the console) cannot keep a skip run black for ever.
 - `skipvoice=0`: the guard as before (every still frame counted).
 - Only voice clips hold the guard. Object sounds (kind 0) and sound effects do not: on the console a looping sound
-  effect plays until something stops it. Script library 409 (`func_001e9048`, wait until every sound has ended) is
-  the Disney Castle room 4 stall the guard lifted on the console (0.3.0 at 46,864, `hw-1e666b2e/hangar` at 4,342). It
-  is still lifted after 120 frames unless a voice clip is what it waits for.
+  effect plays until something stops it. Script library 409 (`func_001e9048`, wait until the event's sounds have
+  ended) is the Disney Castle room 4 stall the guard lifted on the console (0.3.0 at 46,864, `hw-1e666b2e/hangar` at
+  4,342). Since 2026-12-26 a skip run no longer waits there for the event's own sounds (`skipsnd=`, below).
 - `skipstall=` and its default of 120 are unchanged.
 - Diagnostics: every skip-run dump (the lift, `scenelog=1`'s 300-frame lines) ends with a `sound:` line. It lists
   the streams in use (kind, address), the sound-effect slots in use, the bank transfers pending and the manager's
@@ -238,3 +238,96 @@ down. The new dumps (below) name it on the next run.
 - The Olympus and 0.3.7 Dive stalls from 2026-12-12 have no route and no log here, so what they waited on is not
   known. They stay lifted unless a voice clip played through their whole still stretch. In that case the lift comes
   when the clip ends plus 120 frames, at the latest 1,320 frames after the stall began.
+
+## 2026-12-26: the end of the event's sounds, script library 409 (`skipsnd=`, issue 521)
+
+Two skips in Disney Castle stood still under the black screen on the console until the guard lifted them, both with
+the room's event script in script library 409:
+
+| | room 4 (`hw-1e666b2e/hangar`) | room 5 (`hw-0.8.303/play-2158`) |
+| --- | --- | --- |
+| room entered | 3,510 | 11,246 |
+| START | 3,682 | 11,648 |
+| lifted (`skipstall=300` then) | 4,342 | 12,446 |
+| left | 4,366 | 12,527 |
+
+### What library 409 waits for
+
+`func_001e9048` (`decomp/src/event/sound.c`) returns "wait" until both of these are true. Then it releases the event's
+sound bank and loads the objects' banks back.
+
+- `func_0011e340(0)` is 0: no object sound is queued or playing (`func_00157090`), no voice request counts down
+  (`D_004E3A18`), and no stream plays (a voice clip or an object's sound).
+- `func_0011e368(-1, -1)` is 0: no event sound was just asked for (`D_004E3A1C`), and no sound-effect slot of the
+  driver holds a sound of **bank -8**, the event's own bank (`eventse/*.dat`).
+
+Music is not part of it, nor are the sound effects of any other bank.
+
+### What held it
+
+**One long sound effect of the event's bank, started before the START.** It is not a loop, and it is not a count that
+never falls: it ends by itself, in the sound driver's own time.
+
+- The event starts one such sound at each camera cut (script library 353). A skip run starts none, but it does not end
+  the one already playing. In neither room does the script contain a line that stops or fades one (191, 659, 730), so
+  the skip run does not miss a line that would have.
+- A played event waits in 409 for its last sound. A skip run arrives there within a second or two and waits for
+  whatever is left of the sound the START interrupted.
+- The lengths, measured by playing the bank through the disc's own `LIBSSL.IRX` on the port's IOP and SPU2 code
+  (240 ticks a second, until the driver frees the slot):
+
+| Sound (bank -8) | Started | Holds its slot |
+| --- | --- | --- |
+| room 4, 18135:0 | first cut, before the START | 12.5 s, 752 vblanks |
+| room 5, 18142:0 | first cut, before the START | 17.9 s, 1,075 vblanks |
+| room 5, 18143:1 | with 18142 | 7.1 s, 427 vblanks |
+
+- These lengths fit the console's logs. In room 4 the wait was over within 11 vblanks of the lift (the objects' banks
+  are being loaded at 4,353), so 18135 started at 3,590-3,601. The log has the event's bank loaded by 3,552 and its
+  voices on by 3,650. In room 5 the same sum puts 18142's start at 11,371-11,452, and the log has the bank loaded by
+  11,326 and the voices on by 11,446.
+- They also explain the skip that did not stall: `hw-1e666b2e/hangar`'s START in room 5 came 1,356 vblanks after the
+  room change, when 18142 had ended.
+- No voice clip was playing: in both rooms the event's first clip comes after the START.
+
+The two console builds are older than the `sound:` line, and the line gave only the number of slots in use. The holder
+is therefore worked out from the lengths and the scripts; no console log names it.
+
+This is not special to Disney Castle. Of the disc's room scripts, 168 (in 110 rooms) call 409, and 152 of those start
+event sounds without a single stop or fade.
+
+### The change (`host/port/sceneskip.c`)
+
+- **`skipsnd=`** (config.txt; host `KH1_HOST_SKIPSND`), default **1**. When a skip run calls library 409 while sounds
+  of bank -8 are in use, the port sends the driver's stop for that bank (`func_0011c850(-8, -1, -1)`: any id, any sub).
+  The driver frees the slots at its next tick, and the game's own test passes at the script's next step.
+- The game's test still decides. 409 is not made to return early, because it releases the bank those sounds play from.
+- Nothing the player still hears is cut off: the room's and the world's sounds (banks -1, -6, 2), the objects' sounds,
+  the music and a voice clip are left alone. Nothing dropped stays on: the slots are freed, not forgotten.
+- An event that is played is unchanged (the rule needs the skip run's bit).
+- The stop is sent again every 8 frames while a slot is still in use, in case a sound asked for just before the START
+  reaches the driver after the stop.
+- `skipsnd=0`: as before, the skip run waits, and `skipguard` lifts it after `skipstall=` frames.
+- Log: `kh1-skip: frame N: skipsnd: script library 409 waits for the event's sounds: 1 stopped: -8/18135:0`.
+- The `sound:` line of the skip-run dumps now names each sound-effect slot in use as `bank/id:sub`. It also prints the
+  four object sounds' states and the two request flags, so one line shows everything 409 waits for.
+
+### The other sound waits of a skip run
+
+Read from the code; the counts are calls in the disc's room scripts.
+
+| Library | Calls | Waits for | In a skip run |
+| --- | --- | --- | --- |
+| 409 | 258 | the event's sounds, a voice clip, an object's sound | the event's sounds: stopped (`skipsnd=`); a clip: waits for its end, held by `skipvoice=`; an object's sound: waits, `skipstall=` |
+| 250, 406, 410 | 245 | music loaded or faded; the load first waits for every stream (`func_0011e340(0)`) | waits for a clip's end, held by `skipvoice=` |
+| 651, 726 | 7 | every stream, then a music change | the same |
+| 443 | 282 | a voice clip (or all) | a clip playing at the START: waits for its end, held by `skipvoice=`; later ones are never started |
+| 580 | 11 | every stream, then the objects' banks | the same as 250 |
+| the event's end (`func_001cd7e8`) | - | every stream | the same as 250 |
+| 257, 385 | 465 | the voice set and the event bank loaded | passes: 256 and 384 load nothing in a skip run; a load begun before the START ends by itself |
+| 579 | 21 | the sound transfers sent | ends by itself |
+| 505 | 4 | the music track ready | ends by itself |
+| 575 | 0 | one sound of the event's bank | not handled; no room script calls it |
+
+So the wait that is left is a voice clip: a START in the middle of a line keeps the black screen until the line has
+ended. The guard does not lift it (`skipvoice=`), and nothing here shortens it.
