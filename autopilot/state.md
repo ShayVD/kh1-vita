@@ -60,6 +60,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/autopilot-routes.md"
       ],
       "agent": "a738ca626ab9bd9f6"
+    },
+    {
+      "issue": 527,
+      "branch": "perf/527-fill-counters-count-triangle-area-inside",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-527",
+      "started_at": "2026-12-26T17:54Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/vita/keys/keys_debug.c",
+        "host/vita/keys/keys_game.c",
+        "tests/host/fillarea_test.c",
+        "tests/port_selftest.sh",
+        "docs/waterfall-fill.md",
+        "docs/DEBUG.md"
+      ],
+      "agent": "af2aeb3933d486bfb"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1749,3 +1766,4 @@ continue.
 - 2026-12-26T17:38Z vita 8: dispatched #519 (pick's #503 needs the console first)
 - 2026-12-26T17:42Z vita 8: #333 gated and merged into batch/131 (3da4ab05); its worktree is left for the owner to remove
 - 2026-12-26T17:53Z vita 8: #334 attempt 1 reported: rooms 36-38 are GPU-bound on the core's explosion (10.4 M blended pixels, one smoke texture 8.6 M); gating (one doc). Filed #527 (true fill counts, killat=), #528 (half-size smoke, console ceiling first), #529 (blur layers, console first). Owed on the console: docs/final-boss-gpu.md, room 32 and the explosion
+- 2026-12-26T17:54Z vita 8: dispatched #527. #334's gate: FAIL refused on the sentence 'No permission was refused.' (a false match: 167 tool results in the worker's transcript, none denied); held with needs-owner, asked in chat, report left as written. Kit candidate: REFUSED in autopilot.py matches a negated sentence
