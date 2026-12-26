@@ -292,8 +292,14 @@ never falls: it ends by itself, in the sound driver's own time.
   run. Room 5's log has no clip lines, but in Vita3K the event, played, reaches its first clip 1,586 vblanks after the
   room change, and the START came after 402.
 
-The two console builds are older than the `sound:` line, so no console log names the holder. Vita3K does (below):
-room 4 with `skipsnd=0 skipguard=0` stands in 409 with `-8/18135:0` in use from the START until the room is left.
+How sure this is: the two console builds are older than the `sound:` line, so no console log names the holder.
+
+- **Room 4 is shown in Vita3K** (below). With `skipsnd=0 skipguard=0` the skip run stands in 409, `-8/18135:0` is in
+  use in every dump, and the room is left when that sound's length is over.
+- **Room 5 is inferred from the length.** Vita3K has `-8/18142:0` and `-8/18143:1` in use at the START there (3,240),
+  but the room was left at 3,466, and at 3,386 in an earlier run (#438). So 18142 ended far short of its 1,075
+  vblanks in Vita3K. Why is not known; the driver giving its voice to another sound would do it. If room 5's holder on
+  the console was an object's sound instead, `skipsnd=` does not cover it, and the `sound:` line will say so.
 
 **A voice clip can be a second one.** That Vita3K run's START came 18 frames after the event's first clip had started,
 and the clip's stream was still in use 300 frames later. 409 waits for it as well.
@@ -367,6 +373,10 @@ guard does not lift it (`skipvoice=`), and nothing here shortens it.
 
   That is 598 vblanks (10 s) less black screen. The wait of the first run ends 752 vblanks after 3,578, which fits
   the length measured for 18135.
-- Not run: the console. Owed there, with sound on: Disney Castle room 4 (`goto=2,1,1`,
-  `tests/host/pads/dc_hangar_skip_vita.txt`) and room 5 (`goto=2,5,6`, START 402 frames after the room change). Expected:
-  a `skipsnd:` line, no `lifted` line, and the next room within a second or two of the START.
+- Vita3K, the ordinary skip routes (`tt`, `di3skip`, `dc2skip`; `snd=0`) against batch 130's runs without the change:
+  the same skip, room and `lifted` lines at the same frames, and `tools/vita/scene_facts.py` says "same scene" for each.
+  409 never had to stop a sound in them, so they show that nothing else moved, not that the rule works.
+- Not run: the console. Owed there, with sound on and `scenelog=2`: Disney Castle room 4 (`goto=2,1,1 skipchain=0`,
+  `tests/host/pads/dc_hangar_skip_vita.txt`) and room 5 (`goto=2,5,6`, START 402 frames after the room change).
+  Without `skipchain=0` the courtyard's skip runs on through room 4 before its first sound starts. Expected: a
+  `skipsnd:` line, no `lifted` line, and the next room within a second or two of the START.
