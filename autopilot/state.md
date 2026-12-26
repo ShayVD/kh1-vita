@@ -1033,21 +1033,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 130,
-    "lane": 7,
-    "branch": "batch/130",
-    "base": "b0085a1a",
-    "issues": [
-      371,
-      516
-    ],
-    "merges": [
-      "7ada1f5a",
-      "605bd788"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -1116,10 +1102,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-129",
-        "commit": "b693bb0a"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-130",
+        "commit": "31422e07"
       },
-      "last_good": "b693bb0a"
+      "last_good": "31422e07"
     }
   },
   "lanes": [
@@ -1730,3 +1716,4 @@ continue.
 - 2026-12-26T15:46Z vita 8: #438 gate PASS (c4262b93 + merge); waits for batch 131 to open (worktree kept, #520 and #521 read its doc)
 - 2026-12-26T15:59Z vita 8: #338 gate PASS (0cc0c53c + merge); waits for batch 131 with #438
 - 2026-12-26T16:01Z vita 7: batch 130's first run stopped at the host link check: its 1,200 s limit on a Mac at load 45, 120 of the usual 127 lines, no error in them (runs/vita/batch-130-fail1). Rerun split in two at the same commit 5ab467f6: the routes on the finished build (config-130b.json, batch-run-130b.log) and the full make test-linux, which holds the link check, with LIMIT=5400 (linux-130.log). Both must pass before landing
+- 2026-12-26T16:49Z vita 7: batch 130 landed as 31422e07 (#371 #516; tested 5ab467f6): 11 routes rc 0, full make test-linux PASS (2,592 s at load ~25), 7 compared routes the same scene, 0 failed copies. gpu.gsreads flagged on the tt walk (495) and gummi (1,178): both inside the spreads of one VPK. VPK 0.8.316 waits for the owner's install
