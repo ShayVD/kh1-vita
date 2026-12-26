@@ -104,6 +104,28 @@ extern u8 D_0063D640[] __attribute__((weak)); /* src/data/data_0063.s: the sound
 #define SND_STREAM_SIZE 0x48
 #define SND_SE_SIZE 0xb4    /* its 24 sound-effect slots at +0 (SndSe: used +0) */
 #define SND_PENDING 0x1f00  /* the bank transfers not yet done */
+/* config.txt skipsnd= (KH1_HOST_SKIPSND; issue 521, docs/skip-run-stalls.md): a skip run that reaches the end of its
+ * event's sounds (script library 409, event/sound.c's func_001e9048: wait until they have ended, then release the
+ * event's sound bank) stops them instead of waiting for them: the sound effects of the event's bank, and a voice clip.
+ * A skip run starts none of either, but one the event had started before the START plays on in the sound driver's own
+ * time: Disney Castle room 4's first effect is 12.5 s long and room 5's 17.9 s, no script line stops either, and the
+ * skip run stood still under its black screen until skipguard lifted it (Vita 0.8.300 and 0.8.303).  409 is over only
+ * when all of them are, so nothing after it can be using one.  Bank -8 only, the bank 409 releases next: the room's
+ * and the world's sounds (-1, -6, 2), the objects' sounds and the music are left as they are, and the game's own test
+ * still decides when 409 is over.  The other waits for a voice clip (library 250, ...) keep skipvoice='s rule.  An
+ * event that is played waits as before.  1 the default; 0: the skip run waits for them, as before. */
+int kh1_skip_snd = 1;
+#define SND_EVENT_BANK (-8) /* eventse/ *.dat: event/sound.c's func_001e8e38 / func_0011d080 */
+#define SND_SE_N 24
+#define SE_USED(p) ((s8)(p)[0])
+#define SE_SUB(p) (*(const s32 *)((p) + 4))
+#define SE_BANK(p) (*(const s32 *)((p) + 0xc))
+#define SE_ID(p) (*(const s32 *)((p) + 0x10))
+void func_0011c850(s32 bank, s32 id, s32 sub) __attribute__((weak)); /* sndctl.c: stop (-1: any id, any sub) */
+s32 func_001ed6b0(s32 addr) __attribute__((weak)); /* snd_rpc.c: stop the voice clip at addr (library 125's stop) */
+extern u8 D_00551670[] __attribute__((weak)); /* objse.nostrict.c: the 4 object sounds, 0x14 bytes, state +0 */
+extern s32 D_004E3A18 __attribute__((weak)), D_004E3A1C __attribute__((weak)); /* sndctl.c: a voice / an event sound
+                                                                                  just asked for (2 frames) */
 static int naming; /* script library 392 opened the name entry and it has not closed */
 static u32 lifted; /* skip runs lifted */
 static int lift_now; /* the guard lifted the skip run (its end is not a room load's) */
@@ -302,12 +324,27 @@ static int voice_playing(void) {
     return 0;
 }
 
+/* the sound-effect slots in use as " bank/id:sub", those of `bank` only when it is not 0; their number */
+static int se_list(char *line, int size, s32 bank) {
+    int i, len = 0, n = 0;
+    line[0] = 0;
+    for (i = 0; i < SND_SE_N; i++) {
+        const u8 *p = D_0063D640 + i * SND_SE_SIZE;
+        if (!SE_USED(p) || (bank && SE_BANK(p) != bank)) continue;
+        n++;
+        if (len < size - 40)
+            len += snprintf(line + len, size - len, " %d/%d:%d", (int)SE_BANK(p), (int)SE_ID(p), (int)SE_SUB(p));
+    }
+    return n;
+}
+
 /* the sound driver's state in the skip-run dumps: the streams in use (kind 1 a voice clip, 0 an object's sound), the
- * sound-effect slots in use, the bank transfers not yet done and the script manager's sound-load bits (D_00389C90's
- * 0x3070 bits 51-57: event/sound.c's music and wave loads; script library 250 waits on bit 51) */
+ * sound-effect slots in use (bank/id:sub; bank -8 is the event's), the bank transfers not yet done and the script
+ * manager's sound-load bits (D_00389C90's 0x3070 bits 51-57: event/sound.c's music and wave loads; script library 250
+ * waits on bit 51); then the rest of what library 409 waits for: the object sounds' states and the two requests */
 static void snd_dump(void) {
-    char line[160];
-    int i, len = 0, se = 0;
+    char line[160], ses[640];
+    int i, len = 0, se;
     if (!D_0063D640) return;
     for (i = 0; i < 4; i++) {
         const u8 *p = D_0063D640 + SND_STREAMS + i * SND_STREAM_SIZE;
@@ -315,10 +352,15 @@ static void snd_dump(void) {
             len += snprintf(line + len, sizeof line - len, " %d:kind %d addr %x", i, p[0] & 0x7f,
                             (unsigned)*(const s32 *)(p + 0x10));
     }
-    for (i = 0; i < 24; i++) se += (s8)D_0063D640[i * SND_SE_SIZE] != 0;
-    printf("kh1-skip: frame %lu: sound: streams in use%s, sound effects %d, transfers pending %d, load bits %x\n",
-           kh1_host_frame(), len ? line : " none", se, (int)*(const s32 *)(D_0063D640 + SND_PENDING),
+    se = se_list(ses, sizeof ses, 0);
+    printf("kh1-skip: frame %lu: sound: streams in use%s, sound effects %d%s%s, transfers pending %d, load bits %x",
+           kh1_host_frame(), len ? line : " none", se, se ? ":" : "", ses,
+           (int)*(const s32 *)(D_0063D640 + SND_PENDING),
            (unsigned)((*(u64 *)(D_00389C90 + 0x3070) >> 51) & 0x7f));
+    if (D_00551670)
+        printf(", object sounds %d %d %d %d", (s8)D_00551670[0], (s8)D_00551670[0x14], (s8)D_00551670[0x28],
+               (s8)D_00551670[0x3c]);
+    printf(", requests %d %d\n", WEAK_S32(D_004E3A18), WEAK_S32(D_004E3A1C));
 }
 
 static void skip_log(void) {
@@ -426,8 +468,35 @@ typedef s32 (*VmOpFn)(VmRec *vm, s32 arg);
 extern VmOpFn D_0037A198[];
 static u32 lib763; /* lib 763 calls so far */
 
+/* skipsnd (issue 521): library 409 called in a skip run while sounds of the event's bank or a voice clip play: stop
+ * them.  The driver frees their slots on its next tick and the game's test, asked again at the VM's next step, passes.
+ * Sent again every 8 frames while one is still in use (a sound asked for just before the START reaches the driver a
+ * frame late). */
+static void skip_event_sounds(void) {
+    static unsigned long sent;
+    unsigned long f = kh1_host_frame();
+    char ses[640];
+    int i, n, clips = 0;
+    if (!kh1_skip_snd || !(D_0037A378 & 1) || !D_0063D640 || !func_0011c850 || !func_001ed6b0) return;
+    if (sent && f >= sent && f - sent < 8) return;
+    n = se_list(ses, sizeof ses, SND_EVENT_BANK);
+    if (n) func_0011c850(SND_EVENT_BANK, -1, -1);
+    for (i = 0; i < 4; i++) { /* each clip by its address: an object's sound (kind 0) is not touched */
+        const u8 *p = D_0063D640 + SND_STREAMS + i * SND_STREAM_SIZE;
+        if (!(s8)p[4] || (p[0] & 0x7f) != 1) continue;
+        func_001ed6b0(*(const s32 *)(p + 0x10));
+        clips++;
+    }
+    if (!n && !clips) return;
+    sent = f;
+    printf("kh1-skip: frame %lu: skipsnd: script library 409 waits for the event's sounds: stopped %d effects%s%s, "
+           "%d voice clips\n", f, n, n ? ":" : "", ses, clips);
+}
+
 #define VM_LIB_NAMEENTRY 392 /* func_001d6600: func_0024d418, the name entry (the raft's, Destiny Islands) */
+#define VM_LIB_SNDEND 409    /* func_001e9048: wait for the end of the event's sounds, then release their bank */
 static s32 lib_call(VmRec *vm, s32 k) {
+    if (k == VM_LIB_SNDEND) skip_event_sounds();
     if (k == VM_LIB_NAMEENTRY) { /* skipguard: the name is the player's */
         naming = 1;
         if (kh1_skip_guard && (D_0037A378 & 1)) skip_lift("the name entry (script library 392)");
@@ -509,7 +578,7 @@ void kh1_sceneskip_pad_live(u8 *data, int live) {
     if (!said) {
         said = 1;
         printf("kh1-skip: skipguard=%d (a skip run that reaches the name entry or stalls %d frames is lifted; "
-               "skipvoice=%d)\n", kh1_skip_guard, SKIP_STALL_FRAMES, kh1_skip_voice);
+               "skipvoice=%d, skipsnd=%d)\n", kh1_skip_guard, SKIP_STALL_FRAMES, kh1_skip_voice, kh1_skip_snd);
     }
     if (armed && (D_0037A378 & 1)) free_taken_down();
     skip_log();
