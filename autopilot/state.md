@@ -49,7 +49,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c",
         "docs/autopilot-routes.md"
       ],
-      "agent": "a738ca626ab9bd9f6"
+      "agent": "a738ca626ab9bd9f6",
+      "reported": true
     },
     {
       "issue": 527,
@@ -1787,3 +1788,4 @@ continue.
 - 2026-12-26T18:09Z vita 8: #520 attempt 1 reported: pkpart=1, off-screen blocks written by the CPU near 0 in Vita3K (di3scene 108,242 to 0), 0 differ, mutant caught; test patch applied, gating. Console A/B queued
 - 2026-12-26T18:31Z vita 8: #520 gated and merged into batch/131 (6b5171ca); batch 131 testing with #438 #338 #521 #333 #520 (#513 still running, #334 held for the owner)
 - 2026-12-26T18:36Z vita 8: #513 attempt 1 reported: snapbits=1, the upload hook 4.2-5.3 to 2.2-2.3 us in Vita3K, 0 differ in 476,812 uploads; test patch applied, gating (for batch 132: 131 is testing). Console pair queued
+- 2026-12-26T19:12Z vita 8: #519 attempt 1 reported: the ARM host was slow, not stuck (the GXM stand-in read a shader's text for every pixel); decoded once now, items to 8,600 with every pixel in 1,161 s, 0 differ; gating (for batch 132). Apply runs/issue-519-1/gs-worker-ops.patch in batch/132 once #513 and #519 are both in (and #513's own line on the tt hang)
