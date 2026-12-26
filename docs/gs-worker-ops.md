@@ -1547,6 +1547,73 @@ The largest part of `trxdir` is not the table. It is the hook, pipes.c `on_xfer`
 run, of which ~3.9 us is `snap_want_xfer` (#329, #486): it finds the rectangle's pages, then looks at all 512 pages of
 the bit map one by one. The rest is `nat_flush` (0.3 us) and the recording op (0.4 us).
 
+## The upload's pages against the targets' (`snapbits=1`, #513)
+
+With `snapoff=1` every upload asks one question (`snap_want_xfer`, pipes.c): does its rectangle lie in a page of a render
+target? If so, the frame copy must take its pages. `kh1_cmd_rect_pages` gives the rectangle's pages as 512 bits, and each
+bit was then looked at by itself, from page 0 up to the first one that is a target's.
+
+How often it is asked, from the `snapoff=` line (batch 130's runs, one items run of #516 and the runs below):
+
+| route | uploads a frame | in a target's page |
+| --- | --- | --- |
+| the title | 17 | 0 % |
+| tt, First District | 37 (42 in frames 3,600-5,700) | 100 % |
+| dj, the Bamboo Thicket fight | 30 | 98 % |
+| items (`items_slot_vita.txt`), the menu | 31 | 97 % |
+| the Darkside fight, 3,424-4,500 / its end | 39 / 51 | 92 % / 94 % |
+| gummi, the whole of room 8:7 | 38 (83 in the busiest window) | 83 % |
+
+So in play nearly every answer is yes, but the look starts at page 0 and the textures' slots lie far from it (the map's
+textures from block 0x2600, page 304; renderer B's slot and its palettes at 0x3600 and 0x3700, pages 432 and 440).
+
+### The change
+
+`snap_targets` keeps the targets' pages as 16 words (`snap_tbit`) beside the bytes (`snap_tpg`), and an upload's 16 words are
+tested against them. It costs the same for every upload.
+
+- Both maps have one writer, `snap_targets`, at each frame op on the recording side. It goes through all the targets again
+  every time, so a new target or one with more pages cannot be missed.
+- Nothing has to be taken out: the recorder never drops a target and never makes one smaller, there is one recorder for the
+  whole run, and the bytes were never cleared either. A target with another width is a new entry in the recorder's list.
+- With `snapbits=1` the bytes are written only for pages that are new, and only `tgtpsm=0`'s look still reads them.
+
+`snapbits=0` is the look at each bit (host `KH1_HOST_SNAPBITS`). `snapbits=2` is the check mode: it writes the two maps
+separately, compares both answers and takes the old one. The `snapbits=` line has the counts. An upload that comes while a
+frame op is writing the maps is not compared, and is counted as such.
+
+### Measured (Vita3K, `ldprof=1`, the hook's time for one upload)
+
+"The hook" is the whole of `on_xfer`; the part that is left is the rectangle's pages, `nat_flush`, the recording op and
+marking the wanted pages.
+
+| frames | before | `snapbits=0` | `snapbits=1` |
+| --- | --- | --- | --- |
+| the Darkside fight, 3,424-4,500 | 4.72 us | 5.26, 5.07 us | 2.21, 2.19 us |
+| its end, 4,500-5,400 | 4.71 us | 4.83 us | 2.20 us |
+| tt, 3,600-5,700 | | 4.23 us | 2.28 us |
+| tt, 6,000-6,900 | | 4.93 us | 2.34 us |
+
+"Before" is batch 130's build; the other two columns are one VPK. In the fight that is 201-217 ms of the worker's ops down to
+93-98 ms in ~1,080 frames, from about 8 % of the ops to 3.4 %. These are Vita3K's times on a busy Mac, not the Vita's. A
+console pair decides (room 8, `snapbits=0` against 1, both with `ldprof=1`).
+
+### Checked
+
+- `snapbits=2` on Vita3K, whole runs: 153,991 uploads compared on the fight, 207,210 on tt and 115,611 on the items route, 0
+  differ (1, 9 and 30 not compared).
+- The ARM host, `KH1_HOST_SNAPBITS=2`: 154,458 on the fight and 170,631 on tt, 0 differ. A mutant that forgets the pages
+  added after frame 1,000 is caught: 29,892 of 77,109 differ.
+- The ARM host's GS digests (every 25 frames) are the same with 0, 1 and 2: 212 on the fight, 240 on tt. Such a run draws
+  no GPU frames, so it does not test the frame copy's readers; the pictures below do. With `KH1_HOST_GXM` set the host hangs
+  on tt at frame ~3,025, with `snapbits=0` too.
+- The window pictures are the same with 0 and 1: on tt at frames 3,700, 4,300, 4,900, 5,500, 6,500 and 6,800, and on the
+  fight at 3,500, 3,900, 4,300, 4,600, 4,700, 4,800, 4,900, 5,100 and 5,250. Two of the three fight runs with
+  `snapbits=1` have captures that differ in the Mac's window frame (the row under the title bar and the two rounded corners,
+  24 x 24 pixels) and in no pixel inside it. The third is byte for byte the runs with 0.
+- `tests/host/snapbits_test.c` compares the three settings with a model of its own while targets are added and grow, and
+  runs the check mode with the frame op on another thread. The check mode catches five mutants of `snap_targets`.
+
 ## Two images in one slot (`ldunder=1`, #516)
 
 The item menu runs at 46-55 pictures a second on the console (0.8.312, `runtime/hw-0.8.312/items`), with the GS worker
