@@ -79,9 +79,10 @@ elements). Neither shows a cut one among them. A read past one of these gave the
 
 ## Verdicts
 
-- **safe**: the largest index is inside the object, and the code shows it.
-- **kept**: the index may pass the object's end, but what follows on the PS2 follows in the port too, further than the
-  index can go.
+- **safe**: the largest index is inside the object. Where a step was not followed, the row says so. "The party member's
+  number" is taken as 0 to 9 (game/partyutil.c:89 checks it below 10); it was not traced at each reader.
+- **kept**: the index may pass the object's end, but what follows on the PS2 follows in the port too, for the number of
+  rows given. The index's own limit was not looked for in these rows.
 - **no PS2 use**: the bound is not visible, but the PS2's next word cannot serve as an element (a call or a DMA send
   through it would have gone to address 0), so the shipped game cannot depend on it.
 - **not visible**: the index comes from the disc or a script and I could not tell its largest value.
