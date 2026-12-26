@@ -1797,3 +1797,4 @@ continue.
 - 2026-12-26T19:50Z vita 8: #513 gate PASS; it waits for batch/132 (131 is testing)
 - 2026-12-26T19:59Z vita 8: #519 gate PASS; it waits for batch/132 with #513
 - 2026-12-26T20:03Z vita 8: #527 attempt 1 reported: fillstat/gsfill count triangle area, killat= reaches room 36's explosion (10.65-10.82 M blended K-pixel units a picture); the waterfall's box numbers were 3-9 times too high, its fill is mostly ~210 mist sprites. Two wording patches applied, gating (for batch 132; its -m32 cmdbuf tests ran nowhere yet, the batch's Linux run must). #334's page needs x 31/30 when it is released
+- 2026-12-26T20:08Z vita 8: #527 gate PASS; it waits for batch/132 with #513 and #519. Batch 131: make test-linux PASS on 95ec201c, routes to come
