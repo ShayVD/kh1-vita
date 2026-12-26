@@ -19,12 +19,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/null/gsimage.c",
         "host/null/gsmem.c",
-        "host/port/texcache.c",
-        "host/null/pipes.c",
         "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md"
+        "docs/gs-worker-ops.md",
+        "tests/host/ldunder_test.c",
+        "tests/port_selftest.sh"
       ],
-      "agent": "a41fd8e7bd557c145"
+      "agent": "a41fd8e7bd557c145",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -745,6 +746,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         ],
         "b": [
           "natvbixc=0"
+        ]
+      }
+    },
+    {
+      "issue": 516,
+      "what": "ldunder=1: the item menu stored frame left as GS memory holds it",
+      "ab": "itemsslot, ldunder=0 vs default, interleaved",
+      "read": "frames 3700-8600: pictures/s (46-55 on 0.8.312), GS worker busy (1,814 ms), w_load_big (628 ms), texture lookups (308 ms), blocks hashed (~790 a picture); ldunder= about 740 left and 28 stored a picture",
+      "status": "queued",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "itemsslot"
+        ],
+        "b": [
+          "ldunder=0"
         ]
       }
     }
@@ -1667,3 +1684,4 @@ continue.
 - 2026-12-26T13:48Z vita 7: batch 130 open; #517 made to wait for #516 (low urgency, same files). Dispatched #516 (p1, before pick's #433) and #371. #433, #513, #494 wait for #516's files
 - 2026-12-26T14:13Z vita 7: #371 attempt 1 reported: the natmapcall= line counts the draw task's chains, walk senders names VIF0; its two patches and native-status.md's two wrong senders applied, gating
 - 2026-12-26T14:18Z vita 7: #371 gated and in batch 130
+- 2026-12-26T15:03Z vita 7: #516 attempt 1 reported: ldunder=1, the item menu's stored frame stores 28 blocks a picture (768 before), 56 hashed (796); its test applied; pipes.c and texcache.c not touched, off its Files; console A/B queued; gating
