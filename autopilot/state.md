@@ -18,9 +18,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": null,
       "files": [
         "tools/host/",
-        "docs/decomp-overreads.md"
+        "docs/decomp-overreads.md",
+        "tests/port_selftest.sh"
       ],
-      "agent": "a27ef0d451a36e5de"
+      "agent": "a27ef0d451a36e5de",
+      "reported": true
     },
     {
       "issue": 438,
@@ -1724,3 +1726,4 @@ continue.
 - 2026-12-26T15:05Z vita 7+8: filed #518 (partial formats over a waiting CT32 block) and #519 (ARM host with KH1_HOST_GXM stops at the item menu); #338 #438 #334 #245 name single docs files now; dispatched #338 and #438; the rest waits for batch 130 (#371 + #516)
 - 2026-12-26T15:07Z vita 7: #516 gated and in batch 130; batch 130 (#371 #516) testing
 - 2026-12-26T15:28Z vita 8: #438 attempt 1 reported: the slow windows are one 3.7 s shot (the ship in the launch shaft), CPU-bound on the GPU thread, held on screen by a stalled skip; walkkind.py read a window late, fixed on its branch; gating. Filed and dispatched #520 (pendkeep partial blocks) and #521 (library 409 in a skip run). The console refuses core 3 (no CapUnlocker): recthread=0 in its logs. make test on macOS skips port_selftest's -m32 tests: #516's test ran in the Linux container by itself (PASS), the full make test-linux on batch 130 follows its link check (linux-130.log, worktree ../kh1-vita-linux130)
+- 2026-12-26T15:41Z vita 8: #338 attempt 1 reported: overreads.py and docs/decomp-overreads.md, no second case of #332; one harmless over-read (D_00306850); its test hooked into make test, gating. Filed two p3 follow-ups (the merged table; five indexes to check against the disc)
