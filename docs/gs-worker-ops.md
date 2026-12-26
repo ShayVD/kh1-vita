@@ -1547,6 +1547,88 @@ The largest part of `trxdir` is not the table. It is the hook, pipes.c `on_xfer`
 run, of which ~3.9 us is `snap_want_xfer` (#329, #486): it finds the rectangle's pages, then looks at all 512 pages of
 the bit map one by one. The rest is `nat_flush` (0.3 us) and the recording op (0.4 us).
 
+## Two images in one slot (`ldunder=1`, #516)
+
+The item menu runs at 46-55 pictures a second on the console (0.8.312, `runtime/hw-0.8.312/items`), with the GS worker
+busy 1,814 ms of a 2 s window. `gsops.py` puts 628 ms of that in `w_load_big`: two uploads a picture, 3.4 ms each, both
+taken as unchanged. They are:
+
+| image | sent by | format, size | bytes |
+| --- | --- | --- | --- |
+| the message font's sheet | `func_0010c4b0` (`src/text/fldtext.c`), from `D_00495280` | CT32, 256 x 256 | 262,144 |
+| the stored frame behind the menu | `func_0010a470` (`src/screen/capture.c`), from `D_002B6778` | CT24, 256 x 192 | 147,456 |
+
+Both go to block 0x3600, so each replaces the other every picture.
+
+The sheet costs little. It is bound to its kept copy (`ldsrc`), so its blocks wait and GS memory is not written; before
+the menu opens it is the only large upload and `w_load_big` takes 0.15-0.4 ms a call.
+
+The stored frame cost the rest. CT24 cannot be bound, because it leaves the fourth byte of each word alone. Its generation
+said "unchanged", but the sheet's binding had moved the stamps of its 24 pages, so all of it was stored again:
+
+1. the sheet's 768 waiting blocks under it were dropped (the log's "waiting blocks dropped under a whole upload"), which
+   clears their content hashes;
+2. 49,152 pixels were compared one by one with GS memory, which still held them: nothing had been written there;
+3. the next texture lookup hashed the 768 blocks again.
+
+The `biggen=` line shows none of this. It counts part stores only for the formats that can be kept as blocks.
+
+### The change
+
+`und[b]` notes what GS memory holds under a block when the block begins to wait: its version and its hash. The upload's
+address entry notes the version at which its bytes were last whole (`mver`). A store that changes a byte always leaves a newer
+version, so a block whose version is not above `mver` still holds the upload's bytes. Such a block stops waiting, with the
+same stamps and versions as before, and gets its hash back. Only the other blocks are stored, and an upload with more than
+half of its blocks (or 256) to store goes the old way.
+
+The rule for "unchanged" is the same as before: this runs only after `kh1_gsmem_image_same`'s own test has passed.
+
+`ldunder=0` is the old way (host `KH1_HOST_LDUNDER`). `ldunder=2` is the check mode: it compares every block left alone with
+the upload's pixels, and its hash with its bytes; a block that differs is counted and stored. The `ldunder=` line has the
+counts. The notes take 208 KiB of .bss.
+
+### Measured (Vita3K, `items_slot_vita.txt`, `saveslot=7`, frames 3,800-8,100, a picture)
+
+| | `ldunder=0` | `ldunder=1` |
+| --- | --- | --- |
+| blocks of the stored frame compared or stored | 768 | 28 |
+| blocks hashed at a lookup | 796 | 56 |
+| signature hits | 2.00 | 2.00 |
+| version hits / stamp hits | 1.35 / 23.8 | 1.35 / 23.8 |
+| `w_load_big`, ms a window (one run a side) | 91 | 24 |
+| texture lookups, ms a window | 65 | 42 |
+
+The 28 blocks belong to a third image in the slot, a T8 one of 104 x 56 pixels, sent every picture between the two. It ends in
+part blocks, so it cannot be bound either and is written to GS memory; what it overwrites does have to be stored.
+
+The signature hits stay at 2 a picture; what they cost is gone. A lookup by version takes the newest version of the texture's
+blocks, and that is safe only because versions never go back. Giving the blocks their old versions again could make a
+changed texture look like an old one, so the lookup still goes by the hashes, which are now kept.
+
+### Checked
+
+- `ldunder=2` over the whole items route on Vita3K compared ~3.65 million blocks: 0 differ. The gummi route's menus
+  send the same pair: 1,521 uploads, 1.12 million blocks, 0 differ. `tt`, `di3scene` and `dj` hardly use the path (a few uploads a
+  run). The four routes' counters stay within batch 129's.
+- Window pictures held at eight frames of the menu (3,700-7,700) are byte for byte the same with `ldunder` 0 and 1.
+- The ARM host's GS digests (state, memory, registers and work, every 25 frames) are the same with 0 and 1: 344 on the items route
+  (and with 2), 240 on `tt`, 180 on `dj`, 240 on `di3scene`.
+- A lock-step test (`ldunder_test.c`) runs random uploads, reads, signatures, pixel writes, copies, draws and frame copies with
+  `ldunder` 0, 1 and 2 and compares every answer and GS memory. A mutant that ignores `und[b]`'s version is caught by the check mode.
+
+The ARM host with `KH1_HOST_GXM` set hangs when this menu opens (frame ~3,606), with `ldunder=0` too, so its picture hashes could
+not be used here.
+
+Vita3K's times say little about the console. What this saves there needs a pair on the items route (`items_slot_vita.txt`,
+`saveslot=7`, `frames=8600`), `ldunder=0` against 1: read the pictures a second, the worker's busy time, `w_load_big` and the
+texture lookups' time in frames 3,700-8,600.
+
+### Left alone
+
+`lz_upload` drops a waiting block that an upload covers whole, also when the upload's format writes only some of its bits (CT24 over a
+CT32 source, T8H, T4HL, T4HH). GS memory then keeps older bits there instead of the source's: in a 64 x 64 test nearly every
+pixel does with `texsrc=1`, none with `texsrc=0`. No scene that shows it is known. `ldunder` gives the same result as before.
+
 ## A rectangle read in a format the model has not (`lzfmt=1`, #489)
 
 `lz_rect` copies in the blocks a rectangle touches before it is read or stored. For a pixel format `kh1_gsmem_addr`
