@@ -21,6 +21,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a9ca4290fbee7999e",
       "reported": true
+    },
+    {
+      "issue": 523,
+      "branch": "fix/523-five-decomp-tables-whose-largest-index",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-523",
+      "started_at": "2026-12-26T21:55Z",
+      "last_commit_at": null,
+      "files": [
+        "tools/host/overreads.py",
+        "tools/host/idxmax.py",
+        "docs/decomp-overreads.md"
+      ],
+      "agent": "a1b1483c26c49db40"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1744,3 +1757,7 @@ continue.
 - 2026-12-26T20:08Z vita 8: #527 gate PASS; it waits for batch/132 with #513 and #519. Batch 131: make test-linux PASS on 95ec201c, routes to come
 - 2026-12-26T21:52Z vita 8: batch 131 landed as 6f80300c (#438 #338 #521 #333 #520; tested 95ec201c): 11 routes rc 0, full make test-linux PASS, link check PASS, 0 failed copies. gpu.gsreads fell as #520 meant (tt walk 495 -> 195, gummi 1,178 -> 440, di3scene -14%). gs.snap.pages on the tt walk (71) flagged by the gate: inside one VPK's 59-82. di's last event at 15,951 instead of 16,901: repeated twice on the same VPK (16,901 both) and once with pkpart=0 (16,901): run-to-run. The routes save no pictures; scene_facts same on the other routes. VPK 0.8.317 waits for the owner's install
 - 2026-12-26T21:54Z vita 8: batch/132 = #513 #519 #527 + a doc correction (the host's KH1_HOST_GXM stops were slow frames); testing. #527's -m32 cmdbuf tests must pass in its Linux run. Nearly every queued issue shares files with it, so the next dispatches wait for its landing; only #522 is free
+- 2026-12-26T21:55Z vita 8: #523 dispatched (five table indices, tools and docs only). #522 held for the owner: its fix is a commit in the decomp repository and a push there, which only the owner allows (p3, no change in play expected). After 132 lands: #525, #526, #524, #517 or #433
+- 2026-12-26T22:19Z vita 7+8: owner, 2026-12-26: "put latest vpk on vita": KH-Vita-0.8.317-batch131.vpk (6f80300c, batches 118-131 over 0.8.311) installed, READBACK IDENTICAL (eboot SHA-1 f0d05811), runtime/hw-0.8.313-install/installed-0.8.317.txt. The put-back build is now 0.8.317. The card's config.txt has no line that overrides a new default. The yes was for the install: no check run and no A/B started; ask whether the Vita is free first
+- 2026-12-26T22:20Z vita 7+8: owner, asked whether the Vita is free for the queued tests: "Not now, I'm playing" (on 0.8.317). No device access at all, not even a log read, until the owner says it is free; the queued console A/Bs wait
+- 2026-12-26T22:40Z vita 8: owner: "pull latest log from vita, done playing. and crashed pull that too and fix, it happened when i went to save at save point". Logs, core and a copy of the saves in runtime/owner-crash-20261226. Cause: main memory used up (the heap line's figure 4,096 KiB at the title, -2,048 before the crash; at_pool +2 MiB of .bss since #477, batch 127), a menu's render target got SCE_GXM_ERROR_OUT_OF_MEMORY and vitaGL drew without a scene. Filed #530 (p1), fixed by the coordinator on fix/530-save-point-render-target-memory (e626085f, worktree ../kh1-vita-issue-530; link-only copy ../kh1-vita-hotfix); make test rc 0. Hot-fix VPK build/VPK/KH-Vita-0.8.318-savefix.vpk = develop 6f80300c's code + the fix. Vita session runtime/hw-0.8.317-crash (run.sh, run2.sh) running: old build with 2 MiB less, then the fix, which stays installed. Emulator picture check in runs/issue-530-1
