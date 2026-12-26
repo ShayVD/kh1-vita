@@ -40,9 +40,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/include/platform/natmap.h",
         "host/null/main.c",
         "host/vita/keys/keys_gs.c",
-        "docs/vita-gpu-memory-stalls.md"
+        "docs/vita-gpu-memory-stalls.md",
+        "tests/host/natdraw_test.c"
       ],
-      "agent": "a2b42146c223107c7"
+      "agent": "a2b42146c223107c7",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -748,6 +750,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "ab": "gummi flight, neon=0x7fff against the default, one VPK; low priority: #307, the larger cut in the same loop, showed no gain in pictures on the Vita",
       "read": "split: game code ms, frames 7000-9000",
       "status": "queued"
+    },
+    {
+      "issue": 505,
+      "what": "natvbixc=1: the index copy as 512-byte pages, 4 MiB of heap and not 24",
+      "ab": "ttnew and di3new, natvbixc=0 vs default",
+      "read": "heap: least free room (13,088 KiB in the 0.8.312 tt run); heapres=; the GPU thread join time; natvbixc= no room 0",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -1661,3 +1671,4 @@ continue.
 - 2026-12-25T15:33Z vita 7: #515 attempt 1 reported: route startsnd (snd=1, 400 frames, 20 s); a hung start still reaches frames= and passed, so HW_FAIL_RE in tools/vita/hw.game now fails a run with no picture by frame 200 (patch reviewed and applied), gating. Kit candidate: a per-route must_log in routes[], a route that never reaches its room exits 0 today
 - 2026-12-25T15:40Z vita 7: #515 gated and in batch 129 (512 515); it waits for #505 and #511
 - 2026-12-25T23:50Z vita 7: the Mac's battery ran out 2026-12-25 16:43 (asleep to 00:33, then lid closed 00:34). Install of 0.8.314 NOT done (install2.sh gave up on its elapsed limit; the Vita does not answer; --put-eboot stops a running game, so ask the owner before the retry: runtime/hw-0.8.313-install/install2.sh, then check.sh). #511 waits for job10 (frame 4948), #505 runs, batch 129 (512 515) waits for both
+- 2026-12-26T01:02Z vita 7: #505 attempt 1 reported (natvbixc=1, 20 MiB less heap; least free room tt 5.9 to 19.7 MiB in Vita3K), test patch reviewed and applied; its gate starts when the Mac is fully awake. The Vita answers since 01:48; the install waits for the owner's word
