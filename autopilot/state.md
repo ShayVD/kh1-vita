@@ -62,7 +62,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "docs/ending-load.md"
       ],
-      "agent": "a5df491e4a282e4d9"
+      "agent": "a5df491e4a282e4d9",
+      "reported": true
     },
     {
       "issue": 334,
@@ -1754,3 +1755,4 @@ continue.
 - 2026-12-26T16:50Z vita 8: batch 131 open with #438 and #338. Their worktrees are still there: a safety check stopped the clean-up command, the removal of ../kh1-vita-issue-338 (and later -438) is the owner's
 - 2026-12-26T16:52Z vita 8: dispatched #513 (before pick's #517, whose fault no default route shows), #333 and #334 (investigations of the endgame log, Files narrowed to one new doc each). Five workers: 520 521 513 333 334
 - 2026-12-26T17:28Z vita 8: #521 attempt 1 reported: a skip run stops the event's bank and a clip at library 409 (skipsnd=1), room 4 598 vblanks sooner in Vita3K; both patches applied, gating. Filed the same wait at the other libraries (a voice line at the START). Console check queued
+- 2026-12-26T17:36Z vita 8: #333 attempt 1 reported: the ending's 3-5 pictures/s is the sepia filter's 512 x 384 store (115-132 ms a picture), still in develop; gating (one doc). Filed #525 (its store patch, reviewed) and #526 (the filter on the GPU), both after #520
