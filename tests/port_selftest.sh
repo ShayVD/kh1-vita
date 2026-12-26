@@ -412,6 +412,35 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -
     "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
 "$W/snapchunk_test" > "$W/snapchunk.log" || { cat "$W/snapchunk.log"; exit 1; }
 tail -n 1 "$W/snapchunk.log"
+# #527 (host/port/cmdbuf.c kh1_cmd_tri_area / fill_frame, config fillstat= / gsfill=): the area of the GS path's triangles
+# inside the target they draw into, on made-up triangles and on a recorded scene of known size.  Built as snapchunk_test
+# is (32-bit when gcc -m32 links, else natively); the test includes cmdbuf.c, so the mutants are other copies of it
+FILLAREACC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/host/port" -I"$ROOT/include"
+    -I"$ROOT/host/include" -I"$ROOT/host/null" "$ROOT/tests/host/fillarea_test.c" "$ROOT/host/null/gsregs.c"
+    "$ROOT/host/null/gsmem.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c"
+    "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c"
+    "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c"
+    "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c"
+    "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c"
+    "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c"
+    "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c")
+gcc "${FILLAREACC[@]}" -o "$W/fillarea_test"
+"$W/fillarea_test" > "$W/fillarea.log" || { grep fillarea_test "$W/fillarea.log"; exit 1; }
+tail -n 1 "$W/fillarea.log"
+# the mutants: NAME|sed expression on cmdbuf.c (each must change exactly one line)
+FILLAREA_MUT=('no clip|s/^    for (e = 0; e < 4; e++) {.*/    for (e = 0; e < 0; e++) {/'
+              'a fixed 678 wide|s/^    lim\[2\] = (f32)(x1 - x0);/    lim[2] = 678.0f;/'
+              'a NaN corner taken|s/^    return (w \& 0x7FFFFFFFu) >= 0x49800000u;/    return 0;/'
+              'counted twice|s/^        o->px += px;/        o->px += px + px;/'
+              'the parts of a K pixel lost|s/^    \*rem = (f32)(t - k);/    *rem = 0;/')
+for m in "${FILLAREA_MUT[@]}"; do
+  sed "${m#*|}" "$ROOT/host/port/cmdbuf.c" > "$W/fillarea_cmdbuf.c"
+  [ "$(diff "$ROOT/host/port/cmdbuf.c" "$W/fillarea_cmdbuf.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: fillarea mutant ${m%%|*} no longer applies to host/port/cmdbuf.c" >&2; exit 1; }
+  gcc "${FILLAREACC[@]}" -DCMDBUF_C="\"$W/fillarea_cmdbuf.c\"" -o "$W/fillarea_mut"
+  if "$W/fillarea_mut" > "$W/fillarea_mut.log"; then echo "fillarea_test: mutant ${m%%|*} not caught" >&2; exit 1; fi
+done
+echo "fillarea_test: the mutants caught (${#FILLAREA_MUT[@]} of ${#FILLAREA_MUT[@]})"
 # #195 / #202 (host/null/pipes.c snap_give_up / snap_try / snap_tried, config snapchunk=): the return to the GPU
 # thread's copies after a failed copy (one forced failure back KH1_SNAP_RETRY frames later with lz_off's switches
 # restored, the retry gap doubling while tries fail, snapback=0 never trying, a real failure under a 3 MiB heap

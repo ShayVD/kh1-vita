@@ -26,158 +26,273 @@ static void jb_note(const KH1CmdRec *r, const KH1Cmd *c, const KH1GpuVert *xv, c
 static void jb_open(KH1CmdRec *r, const KH1Cmd *c, u32 home, u32 skin);
 static void jb_close(KH1CmdRec *r);
 static void jb_drop(const KH1CmdRec *r);
-extern int kh1_cmd_fillstat;
-extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims, kh1_cmd_fill_a0kpx, kh1_cmd_fill_a0prims,
-    kh1_cmd_fill_a0wkpx;
-u32 kh1_cmd_fill_dkpx[4], kh1_cmd_fill_dn[4], kh1_cmd_fill_adn, kh1_cmd_fill_adk[3], kh1_cmd_fill_adkpx[3]; /* (fill_box: the discarding groups, the alpha readers) */
-/* 0.0.68 (fillstat): a primitive group's bounding box, in K pixels.  2026-11-17 (docs/waterfall-fill.md, the plan's
- * step 1): apart, the blended groups every vertex of which has alpha 0 where alpha 0 leaves the colour as it was: a
- * MODULATE texture function (the source alpha the vertex's times the texel's, or the vertex's), a GS blend whose C is
- * As and D is Cd ((A - B) x 0 + Cd), the GS formula (no frame read), no depth write; a0w those of them that write
- * the frame's alpha (the GS writes As there unless FBMSK keeps it: not free to skip without looking further) */
-/* 2026-12-15 (host KH1_HOST_GSFILL=F0,F1; docs/native-renderer-a.md "The GS path's draws"): the GS path's draws into
- * the 3D target from frame F0 to F1, grouped by texture (TEX0, or the render target sampled), blend formula and state,
- * with the screen their primitives' bounding boxes cover; printed once at F1.  Host only (kh1_host_frame) */
-u32 kh1_cmd_gsfill_f0, kh1_cmd_gsfill_f1;
+/* #527 (docs/DEBUG.md "How much of the screen the draws cover"): the fill counters fillstat= (sums a window) and gsfill=
+ * (by texture and blend) count the area of the GS path's triangles inside the target they draw into, once a frame
+ * (fill_frame, from kh1_cmd_frame).  Until then they added up bounding boxes, also outside the target.
+ *
+ * kh1_cmd_tri_area: a triangle's area, in pixels, inside the rectangle x0 <= x < x1, y0 <= y < y1 (target pixels, as the
+ * scissor): the triangle cut by the four edges in turn, then the shoelace sum.  0 for one outside, one with no area and
+ * one with a corner that is no screen position: a NaN, an infinity, or 2^20 and more (the GS's own reach 4,096).  Its
+ * bits are looked at, so no float comparison is asked about a NaN */
+static int tri_nopos(f32 f) {
+    u32 w;
+    memcpy(&w, &f, 4);
+    return (w & 0x7FFFFFFFu) >= 0x49800000u;
+}
+f32 kh1_cmd_tri_area(const KH1GpuVert *v, s32 x0, s32 y0, s32 x1, s32 y1) {
+    f32 poly[2][16][2], sum = 0.0f; /* (a cut adds one corner to a convex shape; 16 holds any outcome of the rounding) */
+    f32 lim[4];
+    u32 n = 3, m, i, e, cur = 0;
+    if (x1 <= x0 || y1 <= y0) return 0.0f;
+    lim[0] = lim[1] = 0.0f;
+    lim[2] = (f32)(x1 - x0);
+    lim[3] = (f32)(y1 - y0);
+    for (i = 0; i < 3; i++) {
+        if (tri_nopos(v[i].x) || tri_nopos(v[i].y)) return 0.0f;
+        poly[0][i][0] = v[i].x - (f32)x0;
+        poly[0][i][1] = v[i].y - (f32)y0;
+    }
+    for (e = 0; e < 4; e++) { /* left, top, right, bottom */
+        const u32 ax = e & 1;
+        const f32 side = e < 2 ? 1.0f : -1.0f;
+        for (m = 0, i = 0; i < n; i++) {
+            const f32 *a = poly[cur][i], *b = poly[cur][i + 1 == n ? 0 : i + 1];
+            const f32 da = (a[ax] - lim[e]) * side, db = (b[ax] - lim[e]) * side;
+            if (da >= 0.0f) {
+                poly[cur ^ 1][m][0] = a[0];
+                poly[cur ^ 1][m++][1] = a[1];
+            }
+            if ((da >= 0.0f) != (db >= 0.0f)) {
+                poly[cur ^ 1][m][ax] = lim[e];
+                poly[cur ^ 1][m++][ax ^ 1] = a[ax ^ 1] + (b[ax ^ 1] - a[ax ^ 1]) * (da / (da - db));
+            }
+        }
+        cur ^= 1;
+        n = m;
+        if (n < 3) return 0.0f;
+    }
+    for (i = 0; i < n; i++) {
+        const f32 *a = poly[cur][i], *b = poly[cur][i + 1 == n ? 0 : i + 1];
+        sum += a[0] * b[1] - b[0] * a[1];
+    }
+    return (sum < 0.0f ? -sum : sum) * 0.5f;
+}
+
+/* what one draw command of the GS path covers */
+typedef struct {
+    double px, a0px;       /* its triangles' pixels, and those of the triangles whose three corners have alpha 0 */
+    u32 tris, seen, a0; /* its triangles, those with a pixel in the target, and those of alpha 0 among them */
+} FillArea;
+/* Every triangle once: a sprite is its two, a strip its own, a column group's sprite one (batch.h: its command's scissor
+ * is the columns' union by now).  Inside the command's scissor and its pass's target, whatever size that is.  Lines and
+ * points have no area.  Not looked at: the depth and alpha tests, so a pixel they reject counts; a second GPU draw of
+ * the same triangles (AFAIL, DATE's set-up) does not count again */
+static void fill_area(const KH1CmdRec *r, const KH1CmdPass *p, const KH1Cmd *c, FillArea *o) {
+    const KH1BatchKey *k = c->k;
+    const KH1GpuVert *v;
+    const s32 x0 = k->sx0 > 0 ? k->sx0 : 0, y0 = k->sy0 > 0 ? k->sy0 : 0;
+    const s32 x1 = k->sx1 < (s32)p->w ? k->sx1 : (s32)p->w, y1 = k->sy1 < (s32)p->h ? k->sy1 : (s32)p->h;
+    u32 i;
+    memset(o, 0, sizeof *o);
+    if (!c->hasv || c->d->pipe[0].cls != KH1_PA_TRIANGLES || ((u64)c->v0 + c->nv) * sizeof(KH1GpuVert) > r->vring.head) return;
+    v = kh1_cmd_verts(r, c);
+    o->tris = c->nv / 3;
+    for (i = 0; i < o->tris; i++, v += 3) {
+        const f32 px = kh1_cmd_tri_area(v, x0, y0, x1, y1);
+        if (!(px > 0.0f)) continue;
+        o->seen++;
+        o->px += px;
+        if (v[0].rgba[3] | v[1].rgba[3] | v[2].rgba[3]) continue;
+        o->a0++;
+        o->a0px += px;
+    }
+}
+
+/* 0.0.68 (config fillstat=, host KH1_HOST_FILLSTAT): the GS path's pixels summed over every target, in K pixels (1,024),
+ * the blended ones apart: an estimate of the GPU's fill (the 0.0.67 Dive's effects: the GPU ~1.4 s a window busy).
+ * 2026-11-14: opt-in.  2026-11-17 (docs/waterfall-fill.md): also the pixels nothing would miss, and why a shader
+ * discards.  #527: triangle areas; kh1_cmd_fill_prims and the other counts are triangles (they were primitives), and the
+ * native draws kept in the ring are no longer among them (their vertices are not on the screen yet) */
+int kh1_cmd_fillstat = 0;
+u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims, kh1_cmd_fill_a0kpx, kh1_cmd_fill_a0prims, kh1_cmd_fill_a0wkpx;
+u32 kh1_cmd_fill_dkpx[4], kh1_cmd_fill_dn[4], kh1_cmd_fill_adn, kh1_cmd_fill_adk[3], kh1_cmd_fill_adkpx[3];
+/* px more pixels for a counter of K pixels; rem keeps what is less than one (small triangles add up) */
+static void fill_add(u32 *kpx, f32 *rem, double px) {
+    const double t = *rem + px * (1.0 / 1024.0);
+    const u32 k = (u32)t;
+    *kpx += k;
+    *rem = (f32)(t - k);
+}
+static void fillstat(const KH1DrawState *d, const FillArea *a) {
+    static f32 rem[11]; /* all, blended, a0, a0w, dkpx's four, adkpx's three */
+    const KH1PipeKey *pk = &d->pipe[0];
+    int rk;
+    kh1_cmd_fill_prims += a->tris;
+    if (!a->seen) return;
+    fill_add(&kh1_cmd_fill_kpx, &rem[0], a->px);
+    if (pk->blend) {
+        /* (C = As, D = Cd, the GS formula: a fragment of alpha 0 leaves the colour as it was) */
+        const int keeps = d->blend.csel == 0 && (d->blend.abcd >> 6 & 3) == 1 && d->blend.kind != KH1_BLEND_FETCH &&
+                          !pk->shader.fetch;
+        fill_add(&kh1_cmd_fill_bkpx, &rem[1], a->px);
+        /* the triangles every corner of which has alpha 0, where alpha 0 leaves the colour: a MODULATE texture function
+         * (the source alpha the vertex's times the texel's, or the vertex's), no depth write.  a0w: those that write
+         * the frame's alpha (the GS writes As there unless FBMSK keeps it: not free to skip without looking further) */
+        if (a->a0 && keeps && pk->shader.tfx == 0 && !pk->zwrite && d->n == 1) {
+            fill_add(&kh1_cmd_fill_a0kpx, &rem[2], a->a0px);
+            kh1_cmd_fill_a0prims += a->a0;
+            if (d->blend.mask >> 3 & 1) fill_add(&kh1_cmd_fill_a0wkpx, &rem[3], a->a0px);
+        }
+        /* the blended draws whose shader discards (the alpha test), by what replacing the discard with an alpha-0 output
+         * would change: [0] nothing (the colour kept, no depth or alpha write), [1] only the frame's alpha (it writes
+         * it), [2] more (a depth write, a second draw, a blend that does not keep the colour at alpha 0); [3] of [0] +
+         * [1] the tests that fail only at alpha 0 (GREATER 0, NOTEQUAL 0, GEQUAL 1: the failing fragments are alpha 0
+         * already) */
+        if (pk->shader.discard == KH1_DISCARD_FAIL) {
+            const u32 w = !keeps || pk->zwrite || d->n != 1 ? 2 : (pk->mask >> 3 & 1) ? 1 : 0;
+            fill_add(&kh1_cmd_fill_dkpx[w], &rem[4 + w], a->px);
+            kh1_cmd_fill_dn[w] += a->seen;
+            if (w < 2 && ((d->atest.atst == KH1_ATST_GREATER && d->atest.aref == 0) ||
+                          (d->atest.atst == KH1_ATST_NOTEQUAL && d->atest.aref == 0) ||
+                          (d->atest.atst == KH1_ATST_GEQUAL && d->atest.aref == 1))) {
+                fill_add(&kh1_cmd_fill_dkpx[3], &rem[7], a->px);
+                kh1_cmd_fill_dn[3] += a->seen;
+            }
+        }
+    }
+    /* the draws that read the frame's alpha, by kind: [0] a C = Ad blend, [1] a frame read, [2] DATE's set-up */
+    rk = d->setup ? 2 : pk->shader.fetch ? 1 : pk->blend && d->blend.csel == 1 ? 0 : -1;
+    if (rk >= 0) {
+        kh1_cmd_fill_adn += a->seen;
+        kh1_cmd_fill_adk[rk] += a->seen;
+        fill_add(&kh1_cmd_fill_adkpx[rk], &rem[8 + rk], a->px);
+    }
+}
+
+/* 2026-12-15 (gsfill; host KH1_HOST_GSFILL=F0,F1, #527: config gsfill=F0,F1,STEP; docs/native-renderer-a.md "The GS
+ * path's draws"): the GS path's draws into the 3D target from frame F0 to F1, grouped by texture (TEX0, or the render
+ * target sampled), blend formula and state, with their pixels; the 30 largest printed at F1, and with a STEP again
+ * every STEP frames.  The native draws kept in the ring (matrices, skinned, joined indices) are groups too, with their
+ * vertices only: those are not on the screen yet.  The table (56 KiB) is taken from the heap when the first frame is
+ * counted */
+u32 kh1_cmd_gsfill_f0, kh1_cmd_gsfill_f1, kh1_cmd_gsfill_step;
 unsigned long kh1_host_frame(void) __attribute__((weak));
-typedef struct { u32 tex0, tex1, samples, abcd, fl, draws, cmds, nv; double kpx; } GfGrp;
-static GfGrp gfg[1024];
-static u32 gfn, gf_done, gf_lost, gf_calls, gf_lastf;
-static double gf_all;
+void *calloc(__SIZE_TYPE__, __SIZE_TYPE__);
+#define GF_MAX 1024
+typedef struct { u32 tex0, tex1, samples, abcd, fl, cmds, tris, nv; double px; } GfGrp;
+static GfGrp *gfg;
+static u32 gfn, gf_done, gf_lost, gf_pics, gf_lastf;
+static double gf_all, gf_blend;
 static void gsfill_report(void) {
-    u32 i, j, nf = kh1_cmd_gsfill_f1 - kh1_cmd_gsfill_f0, top[30], nt = 0;
-    if (!nf) return;
+    u32 i, j, top[30], nt = 0;
+    const double per = gf_pics ? 1.0 / gf_pics : 0.0;
     for (i = 0; i < 30 && i < gfn; i++) {
         u32 b = ~0u;
         for (j = 0; j < gfn; j++) {
             u32 q, taken = 0;
             for (q = 0; q < nt; q++) taken |= top[q] == j;
-            if (!taken && (b == ~0u || gfg[j].kpx + gfg[j].cmds * 0.05 > gfg[b].kpx + gfg[b].cmds * 0.05)) b = j;
+            /* (a draw weighs as 50 pixels, so that the native groups are listed too) */
+            if (!taken && (b == ~0u || gfg[j].px + gfg[j].cmds * 50.0 > gfg[b].px + gfg[b].cmds * 50.0)) b = j;
         }
         top[nt++] = b;
     }
-    printf("kh1-host: gsfill frames %u-%u: the GS path's draws into the 3D target cover %.0f K pixels a frame (bounding "
-           "boxes) in %u groups%s\n", kh1_cmd_gsfill_f0, kh1_cmd_gsfill_f1, gf_all / nf, gfn, gf_lost ? " (groups full)" : "");
+    printf("kh1-host: gsfill frames %u-%u: %u pictures recorded; the GS path's triangles cover %.0f K pixels of the 3D "
+           "target a picture, %.0f K of them blended, in %u groups%s\n", kh1_cmd_gsfill_f0, kh1_cmd_gsfill_f1, gf_pics,
+           gf_all * per / 1024.0, gf_blend * per / 1024.0, gfn, gf_lost ? " (groups full)" : "");
     for (i = 0; i < nt; i++) {
         const GfGrp *g = &gfg[top[i]];
-        static const char *sn[4] = { "GS", "native(mat)", "native(skin)", "native(idx)" };
-        printf("kh1-host: gsfill %5.1f%% %7.1f Kpx %6.1f draws %7.1f prims %7.0f verts /frame: %s %s tbp %04x psm %02x %ux%u abcd %02x%s%s%s%s\n",
-               100.0 * g->kpx / (gf_all > 0 ? gf_all : 1), g->kpx / nf, (double)g->cmds / nf, (double)g->draws / nf,
-               (double)g->nv / nf, sn[g->fl >> 4 & 3],
-               g->samples ? "target" : "texture", g->tex0 & 0x3fff, g->tex0 >> 20 & 0x3f, 1u << (g->tex0 >> 26 & 15),
-               1u << ((g->tex0 >> 30 | g->tex1 << 2) & 15), g->abcd & 0xff, g->fl & 1 ? " blend" : " opaque",
+        static const char *const src[4] = { "GS", "native(mat)", "native(skin)", "native(idx)" };
+        const u32 f = g->abcd & 0xCF; /* (C, bits 4-5, is As, Ad or FIX) */
+        printf("kh1-host: gsfill %5.1f%% %7.1f Kpx %6.1f draws %7.1f tris %7.0f verts /picture: %s %s tbp %04x psm %02x "
+               "%ux%u%s abcd %02x%s%s%s%s\n",
+               100.0 * g->px / (gf_all > 0.0 ? gf_all : 1.0), g->px * per / 1024.0, g->cmds * per, g->tris * per,
+               g->nv * per, src[g->fl >> 4 & 3], g->samples ? "target" : "texture", g->tex0 & 0x3fff,
+               g->tex0 >> 20 & 0x3f, 1u << (g->tex0 >> 26 & 15), 1u << ((g->tex0 >> 30 | g->tex1 << 2) & 15),
+               g->fl & 1 ? " blend" : " opaque", g->abcd & 0xff,
+               !(g->fl & 1) ? "" : f == 0x44 ? " (over)" : f == 0x48 ? " (adds)" : f == 0x42 ? " (subtracts)" : "",
                g->fl & 2 ? " discard" : "", g->fl & 4 ? " zwrite" : "", g->fl & 8 ? " ztest" : "");
     }
 }
-void kh1_cmd_gsfill_end(void) { /* (at exit: the report if frame F1 was never reached) */
-    printf("kh1-host: gsfill: %u GS path primitives seen, the last at frame %u%s\n", gf_calls, gf_lastf,
-           gf_done ? "" : " (F1 not reached: the report so far)");
-    if (!gf_done) {
-        kh1_cmd_gsfill_f1 = gf_lastf > kh1_cmd_gsfill_f0 ? gf_lastf : kh1_cmd_gsfill_f0 + 1;
-        gsfill_report();
-    }
+void kh1_cmd_gsfill_end(void) { /* (at the host's exit: the report if frame F1 was never reached) */
+    printf("kh1-host: gsfill: the last frame recorded %u%s\n", gf_lastf, gf_done ? "" : " (F1 not reached: the report so far)");
+    if (gf_done) return;
+    kh1_cmd_gsfill_f1 = gf_lastf > kh1_cmd_gsfill_f0 ? gf_lastf : kh1_cmd_gsfill_f0 + 1;
+    gsfill_report();
 }
-/* a primitive of the GS path (src 0: its screen box counted) or a native draw kept in the ring (src 1 matrices, 2 skinned,
- * 3 joined indices: its vertices are not on the screen yet, so its draws and vertices only) */
-static void gsfill(u32 rt, const KH1GpuVert *w, u32 n, const KH1DrawState *d, u32 samples, u32 src, u32 first) {
-    u32 f, j, fl;
-    f32 x0, x1, y0, y1, ar = 0.0f;
-    if (!kh1_cmd_gsfill_f1 || !kh1_host_frame || gf_done || !n) return;
-    f = (u32)kh1_host_frame();
-    gf_calls++;
-    gf_lastf = f;
-    if (f < kh1_cmd_gsfill_f0) return;
+/* is this frame counted?  Prints the window that ended before it */
+static int gsfill_on(void) {
+    u32 f;
+    if (!kh1_cmd_gsfill_f1 || gf_done || !kh1_host_frame) return 0;
+    gf_lastf = f = (u32)kh1_host_frame();
+    if (f < kh1_cmd_gsfill_f0) return 0;
     if (f >= kh1_cmd_gsfill_f1) {
-        gf_done = 1;
         gsfill_report();
-        return;
-    }
-    if (rt != KH1_RT_MAIN) return;
-    if (!src && w) {
-        x0 = x1 = w[0].x;
-        y0 = y1 = w[0].y;
-        for (j = 1; j < n; j++) {
-            if (w[j].x < x0) x0 = w[j].x;
-            if (w[j].x > x1) x1 = w[j].x;
-            if (w[j].y < y0) y0 = w[j].y;
-            if (w[j].y > y1) y1 = w[j].y;
+        if (!kh1_cmd_gsfill_step) {
+            gf_done = 1;
+            return 0;
         }
-        ar = (x1 - x0) * (y1 - y0);
-        if (!(ar > 0.0f && ar < 1.0e7f)) ar = 0.0f;
+        kh1_cmd_gsfill_f0 = f - (f - kh1_cmd_gsfill_f1) % kh1_cmd_gsfill_step;
+        kh1_cmd_gsfill_f1 = kh1_cmd_gsfill_f0 + kh1_cmd_gsfill_step;
+        gfn = gf_lost = gf_pics = 0;
+        gf_all = gf_blend = 0.0;
     }
-    fl = (d->pipe[0].blend ? 1u : 0u) | (d->pipe[0].shader.discard ? 2u : 0u) | (d->pipe[0].zwrite ? 4u : 0u) |
-         (d->pipe[0].ztest != KH1_ZTST_ALWAYS ? 8u : 0u) | src << 4;
-    for (j = 0; j < gfn; j++)
-        if (gfg[j].tex0 == d->tex0_lo && gfg[j].tex1 == d->tex0_hi && gfg[j].samples == samples &&
-            gfg[j].abcd == d->u.abcd && gfg[j].fl == fl) break;
+    if (!gfg && !(gfg = (GfGrp *)calloc(GF_MAX, sizeof *gfg))) {
+        printf("kh1-host: gsfill: no memory for its table, nothing counted\n");
+        gf_done = 1;
+        return 0;
+    }
+    return 1;
+}
+/* a draw command into the 3D target; src: 0 the GS path's, 1 to 3 a native draw kept in the ring */
+static void gsfill(const KH1Cmd *c, u32 src, const FillArea *a) {
+    const KH1DrawState *d = c->d;
+    const KH1PipeKey *pk = &d->pipe[0];
+    const u32 abcd = pk->blend ? d->blend.abcd : 0;
+    const u32 fl = (pk->blend ? 1u : 0u) | (pk->shader.discard ? 2u : 0u) | (pk->zwrite ? 4u : 0u) |
+                   (pk->ztest != KH1_ZTST_ALWAYS ? 8u : 0u) | src << 4;
+    GfGrp *g = gfg;
+    u32 j;
+    gf_all += a->px;
+    if (pk->blend) gf_blend += a->px;
+    for (j = 0; j < gfn; j++, g++)
+        if (g->tex0 == d->tex0_lo && g->tex1 == d->tex0_hi && g->samples == c->samples && g->abcd == abcd && g->fl == fl) break;
     if (j == gfn) {
-        if (gfn == 1024) { gf_lost++; return; }
+        if (gfn == GF_MAX) { gf_lost++; return; }
         gfn++;
-        memset(&gfg[j], 0, sizeof gfg[j]);
-        gfg[j].tex0 = d->tex0_lo;
-        gfg[j].tex1 = d->tex0_hi;
-        gfg[j].samples = samples;
-        gfg[j].abcd = d->u.abcd;
-        gfg[j].fl = fl;
+        memset(g, 0, sizeof *g);
+        g->tex0 = d->tex0_lo;
+        g->tex1 = d->tex0_hi;
+        g->samples = c->samples;
+        g->abcd = abcd;
+        g->fl = fl;
     }
-    gfg[j].draws++;
-    gfg[j].cmds += first;
-    gfg[j].nv += n;
-    gfg[j].kpx += ar / 1024.0;
-    gf_all += ar / 1024.0;
+    g->cmds++;
+    g->tris += a->tris;
+    g->nv += c->nv;
+    g->px += a->px;
 }
-static void fill_box(const KH1GpuVert *w, u32 n, const KH1DrawState *d) {
-    f32 x0 = w[0].x, x1 = w[0].x, y0 = w[0].y, y1 = w[0].y, ar;
-    u32 j, a = w[0].rgba[3];
-    for (j = 1; j < n; j++) {
-        if (w[j].x < x0) x0 = w[j].x;
-        if (w[j].x > x1) x1 = w[j].x;
-        if (w[j].y < y0) y0 = w[j].y;
-        if (w[j].y > y1) y1 = w[j].y;
-        a |= w[j].rgba[3];
-    }
-    ar = (x1 - x0) * (y1 - y0);
-    if (ar > 0.0f && ar < 1.0e7f) {
-        u32 k = (u32)(ar * (1.0f / 1024.0f));
-        kh1_cmd_fill_kpx += k;
-        if (d->pipe[0].blend) {
-            /* (C = As, D = Cd, the GS formula: a fragment of alpha 0 leaves the colour as it was) */
-            int keeps = d->blend.csel == 0 && (d->blend.abcd >> 6 & 3) == 1 && d->blend.kind != KH1_BLEND_FETCH &&
-                        !d->pipe[0].shader.fetch;
-            kh1_cmd_fill_bkpx += k;
-            if (!a && keeps && d->pipe[0].shader.tfx == 0 && !d->pipe[0].zwrite && d->n == 1) {
-                kh1_cmd_fill_a0kpx += k;
-                kh1_cmd_fill_a0prims++;
-                if (d->blend.mask >> 3 & 1) kh1_cmd_fill_a0wkpx += k;
-            }
-            /* 2026-11-17 (docs/waterfall-fill.md): the blended groups whose shader discards (the alpha test), by what
-             * replacing the discard with an alpha-0 output would change: [0] nothing (the colour kept, no depth or
-             * alpha write), [1] only the frame's alpha (it writes it), [2] more (a depth write, a second draw, a
-             * blend that does not keep the colour at alpha 0); [3] of [0] + [1] the tests that fail only at alpha 0
-             * (GREATER 0, NOTEQUAL 0, GEQUAL 1: the failing fragments are alpha 0 already) */
-            if (d->pipe[0].shader.discard == KH1_DISCARD_FAIL) {
-                u32 w2 = !keeps || d->pipe[0].zwrite || d->n != 1 ? 2 : (d->pipe[0].mask >> 3 & 1) ? 1 : 0;
-                kh1_cmd_fill_dkpx[w2] += k;
-                kh1_cmd_fill_dn[w2]++;
-                if (w2 < 2 && ((d->atest.atst == KH1_ATST_GREATER && d->atest.aref == 0) ||
-                               (d->atest.atst == KH1_ATST_NOTEQUAL && d->atest.aref == 0) ||
-                               (d->atest.atst == KH1_ATST_GEQUAL && d->atest.aref == 1)))
-                    kh1_cmd_fill_dkpx[3] += k, kh1_cmd_fill_dn[3]++;
-            }
-        }
-        /* (the groups that read the frame's alpha: a blend with C = Ad, a frame read, DATE's set-up) */
-        { /* (by kind: [0] a C = Ad blend, [1] a frame read, [2] DATE's set-up; their pixels) */
-            int rk = d->setup ? 2 : d->pipe[0].shader.fetch ? 1 : d->pipe[0].blend && d->blend.csel == 1 ? 0 : -1;
-            if (rk >= 0) {
-                kh1_cmd_fill_adn++;
-                kh1_cmd_fill_adk[rk]++;
-                if (ar > 0.0f && ar < 1.0e7f) kh1_cmd_fill_adkpx[rk] += (u32)(ar * (1.0f / 1024.0f));
-            }
+/* the frame's draws, as they go to the GPU (after what kh1_cmd_frame drops, joins and moves) */
+static void fill_frame(const KH1CmdRec *r) {
+    const int by_group = gsfill_on();
+    u32 i, main_draws = 0;
+    if (!by_group && !kh1_cmd_fillstat) return;
+    for (i = 0; i < r->ncmd; i++) {
+        const KH1Cmd *c = &r->cmd[i];
+        const u32 src = c->xi32 ? 3 : c->skin ? 2 : c->nmat ? 1 : 0;
+        const KH1CmdPass *p;
+        FillArea a;
+        if (c->kind != KH1_CMD_DRAW || c->xv || !c->nv || c->lost || c->pass >= r->npass) continue;
+        p = &r->pass[c->pass];
+        if (src) memset(&a, 0, sizeof a);
+        else fill_area(r, p, c, &a);
+        if (!src && kh1_cmd_fillstat) fillstat(c->d, &a);
+        if (by_group && p->rt == KH1_RT_MAIN) {
+            gsfill(c, src, &a);
+            main_draws++;
         }
     }
-    kh1_cmd_fill_prims++;
+    if (main_draws) gf_pics++;
 }
-extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims;
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
@@ -903,8 +1018,6 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
         c->lost = 1;
     } else {
         if (v) memcpy(at, v, n * stride);
-        if (v && stride == (u32)sizeof(KH1GpuVert) && kh1_cmd_fillstat) /* 0.0.68: the screen the GS path's draws cover */
-            fill_box((const KH1GpuVert *)v, n, d);
         if (v && c->sk != 0.0f && stride == (u32)sizeof(KH1GpuVert)) { /* wide screen: s (over TW's 2^n texels) over the target's whole width, the same texels: a
                              * full-screen pass's u, stretched to the view, runs past 512 (the frame copy's 0 .. 678) */
             u32 i;
@@ -1037,8 +1150,6 @@ int kh1_cmd_prims_put(KH1CmdRec *r, const KH1DrawState *d, const KH1GpuVert *v, 
     }
     if (c->samples && c->samples - 1 == p->tgt) p->feedback = 1;
     memcpy(o, v, bytes);
-    if (kh1_cmd_fillstat) /* 0.0.68, as prim() a primitive */
-        for (i = 0; i < count; i++) fill_box(v + i * nper, nper, d);
     if (c->sk != 0.0f) {
         f32 kk = c->sk;
         for (i = 0; i < n; i++) ((KH1GpuVert *)(void *)o)[i].s = (((KH1GpuVert *)(void *)o)[i].s + c->sof) * kk;
@@ -3051,11 +3162,6 @@ int kh1_cmd_native_bj(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
  * a chain is drawn from them (KH1Cmd.xi32 2) instead of its indices copied into the ring every frame.  An entry of kind
  * 2 is out of the lookup: its owner (pipes.c's chain slot) keeps its number and place; it lives while a draw read it
  * within JC_KEEP frames and the rings did not take it back */
-/* 0.0.68 (config fillstat=): the GS path's draws' bounding boxes, in K pixels of the target (blended ones apart), and the
- * primitive groups measured: an estimate of the GPU's fill (the 0.0.67 Dive's effects: the GPU ~1.4 s a window busy) */
-int kh1_cmd_fillstat = 0; /* 2026-11-14: opt-in (a bounding box a GS path primitive on the GPU thread, ~50-65 K a 2 s
-                           * window in Traverse Town: profiling); the host's KH1_HOST_FILLSTAT */
-u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims, kh1_cmd_fill_a0kpx, kh1_cmd_fill_a0prims, kh1_cmd_fill_a0wkpx;
 int kh1_cmd_natbjk = 1;
 u32 kh1_cmd_natbjk_put, kh1_cmd_natbjk_hits, kh1_cmd_natbjk_gone, kh1_cmd_natbjk_noroom;
 int kh1_cmd_jc_put(const u32 *ix, u32 n, u32 *ent, u32 *gen, u32 *goff) {
@@ -5188,25 +5294,7 @@ void kh1_cmd_frame(KH1CmdRec *r) {
     atorder(r);      /* (natra-11: the map's no-discard draws first) */
     atf_obj_frame(r); /* (#470: the lit draws' alpha tests that cannot fail, where dropping them adds no change) */
     if (kh1_cmd_hazecut) hazecut(r); /* (2026-12-15: half the faint layers, above) */
-    if (kh1_cmd_gsfill_f1) /* (gsfill: the frame's GS path draws into the 3D target, by primitive) */
-        for (i = 0; i < r->ncmd; i++) {
-            const KH1Cmd *c = &r->cmd[i];
-            const KH1GpuVert *w;
-            u32 q, nper;
-            u32 src;
-            if (c->kind != KH1_CMD_DRAW || c->xv || !c->nv || c->lost || c->pass >= r->npass ||
-                r->pass[c->pass].rt != KH1_RT_MAIN)
-                continue;
-            src = c->xi32 ? 3 : c->skin ? 2 : c->nmat ? 1 : 0;
-            if (src || !c->hasv || !c->prims) { /* (a native draw in the ring: counted, no screen area) */
-                gsfill(KH1_RT_MAIN, 0, c->nv, c->d, c->samples, src ? src : 1, 1);
-                continue;
-            }
-            w = (const KH1GpuVert *)(const void *)(r->vring.base + r->vring.cur * r->vring.slot + (u64)c->v0 * sizeof(KH1GpuVert));
-            nper = c->nv / c->prims;
-            if (!nper) continue;
-            for (q = 0; q < c->prims; q++) gsfill(KH1_RT_MAIN, w + q * nper, nper, c->d, c->samples, 0, q == 0);
-        }
+    if (kh1_cmd_fillstat || kh1_cmd_gsfill_f1) fill_frame(r); /* (#527: the opt-in fill counters) */
     { /* 2026-12-15 (the Vita's "frames:" line): passes, 3D-target passes and draw commands recorded, summed */
         extern volatile u32 kh1_cmd_sum_passes, kh1_cmd_sum_main, kh1_cmd_sum_draws, kh1_cmd_sum_frames;
         u32 m = 0, dr = 0;
