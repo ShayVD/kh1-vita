@@ -25,6 +25,11 @@
  *     event's sounds have ended) stops the sounds of the event's bank (-8) and a voice clip, and passes at the next
  *     step; the sounds of other banks and an object's sound are left alone, a played event and skipsnd=0 stop nothing,
  *     and a stop that did not take is sent again after 8 frames, not every frame.
+ *   - issue 524 (Traverse Town's first event): the voice playing at the START is stopped there, so the script library's
+ *     other waits (250, 443, 512 stand for them) pass at once: a script clip, one the script had asked for just before
+ *     the START, and an object's voice (a stream of kind 1 that a slot of D_00551670 names).  An object's voice that
+ *     starts in the skip run, an object's sound, and any voice after the skip run (over, lifted, or into the next room)
+ *     play on; skipsnd=0 and a played event stop nothing.
  * Built (tests/port_selftest.sh): gcc -std=gnu89 -O1 -w -DKH1_HOST -Iinclude -Ihost/include
  * tests/host/skipguard_test.c host/port/sceneskip.c. */
 #include <stdio.h>
@@ -38,11 +43,13 @@ extern u8 D_0063D640[];
 static int se_used(s32 bank);
 static int disp_calls;
 static int streams_used(void);
+u8 D_00551670[4 * 0x14]; /* the 4 object sounds: state +0, kind +1, address +0xc */
 /* the game's dispatcher; library 409 as event/sound.c's func_001e9048: 6 (done) when no stream and no sound of bank -8
- * is in use, else 4 (wait) */
+ * is in use, else 4 (wait); 250, 443 and 512 as waits for every stream (func_0011e340) */
 s32 func_001dcad0(VmRec *vm, s32 k) {
     (void)vm;
     disp_calls++;
+    if (k == 250 || k == 443 || k == 512) return streams_used() ? 4 : 6;
     return k == 409 ? (streams_used() || se_used(-8) ? 4 : 6) : 2;
 }
 s32 func_001dca88(VmRec *vm) { (void)vm; return 2; }
@@ -103,6 +110,13 @@ static void strm(int i, int used, int kind, s32 addr) {
     p[0] = (u8)kind;
     p[4] = (u8)used;
     *(s32 *)(p + 0x10) = addr;
+}
+/* an object's sound slot (objse.c): its state (0 free, 1 a delay, 2-4 its sound), its kind (1 a voice of its own set) */
+static void oslot(int i, int state, int kind, s32 addr) {
+    u8 *o = D_00551670 + i * 0x14;
+    o[0] = (u8)state;
+    o[1] = (u8)kind;
+    *(s32 *)(o + 0xc) = addr;
 }
 static int streams_used(void) {
     int i, n = 0;
@@ -189,6 +203,7 @@ static int voiced_run(int play, int kind, int n, int move_at) {
 /* issue 521: an event whose script waits in library 409 from its first frame on, with 2 sounds of the event's bank and
  * one each of the world's (-1) and the common (2) playing; `lib`: the library it calls; the frame the call says "done"
  * at (-1: not in `n`) */
+static s32 late_voice; /* an object's voice that starts in the skip run (stream 2, sound slot 1): 409's own stop */
 static int sound_wait(int skipped, s32 lib, int n) {
     static VmRec vm;
     int i, at = -1;
@@ -200,6 +215,10 @@ static int sound_wait(int skipped, s32 lib, int n) {
     se(3, 1, -8, 18142, 0);
     se(4, 1, -8, 18143, 1);
     se(9, 1, 2, 11, 0);
+    if (late_voice) {
+        oslot(1, 4, 1, late_voice);
+        strm(2, 1, 1, late_voice);
+    }
     stops = stop_due = 0;
     for (i = 1; i <= n && at < 0; i++) {
         if (D_0037A198[24](&vm, lib) != 4) at = i;
@@ -207,6 +226,25 @@ static int sound_wait(int skipped, s32 lib, int n) {
         pad(0);
     }
     return at;
+}
+
+/* issue 524: an event whose script waits for every stream in library `lib` from the START on; the frame it passes at
+ * (-1: not in `n`).  The caller sets the streams and slots */
+static int voice_wait(s32 lib, int n) {
+    static VmRec vm;
+    int i;
+    for (i = 1; i <= n; i++) {
+        snd_tick();
+        if (D_0037A198[24](&vm, lib) != 4) return i;
+        pad(0);
+    }
+    return -1;
+}
+static void quiet(void) {
+    memset(D_0063D640, 0, sizeof D_0063D640);
+    memset(D_00551670, 0, sizeof D_00551670);
+    clip_stops = stops = stop_due = 0;
+    clip_due = 0;
 }
 
 int main(void) {
@@ -372,8 +410,11 @@ int main(void) {
 
     /* issue 521: the end of the event's sounds (library 409) in a skip run */
     check(kh1_skip_snd == 1, "skipsnd on by default");
-    strm(2, 1, 1, 0x1060); /* a voice clip plays too */
+    late_voice = 0x1060; /* a voice plays too */
+    clip_stops = 0;
     i = sound_wait(1, 409, 1000);
+    late_voice = 0;
+    oslot(1, 0, 0, 0);
     snprintf(what, sizeof what, "library 409 in a skip run passes at the next step (at %d, %d + %d stops)", i, stops,
              clip_stops);
     check(i == 2 && stops == 1 && clip_stops == 1, what);
@@ -382,9 +423,11 @@ int main(void) {
     check(se_used(-1) == 1 && se_used(2) == 1, "library 409: the sounds of other banks play on");
     check(streams_used() == 0, "library 409: the voice clip is stopped");
     strm(0, 1, 0, 0x2060); /* an object's sound */
-    strm(3, 1, 1, 0x1060);
+    late_voice = 0x1060;
     clip_stops = 0;
     i = sound_wait(1, 409, 20);
+    late_voice = 0;
+    oslot(1, 0, 0, 0);
     check(i < 0 && clip_stops == 1 && streams_used() == 1 && D_0063D640[0x1800 + 4] == 1,
           "library 409: an object's sound is left alone, and waited for");
     strm(0, 0, 0, 0);
@@ -394,8 +437,7 @@ int main(void) {
     check(i < 0 && stops == 0 && clip_stops == 0 && se_used(-8) == 2 && streams_used() == 1,
           "library 409 in a played event waits for its sounds, none stopped");
     i = sound_wait(1, 250, 1);
-    check(stops == 0 && clip_stops == 0 && se_used(-8) == 2 && streams_used() == 1,
-          "another library in a skip run stops no sound");
+    check(stops == 0 && se_used(-8) == 2, "another library in a skip run stops no sound effect");
     strm(3, 0, 0, 0);
     kh1_skip_snd = 0;
     sound_wait(1, 409, 118);
@@ -415,6 +457,143 @@ int main(void) {
     stops = 0;
     check(D_0037A198[24](&vm, 409) == 6 && stops == 0 && se_used(-1) == 1, "no sound of the event's: nothing stopped");
     memset(D_0063D640, 0, 24 * 0xb4);
+
+    /* issue 524: the scene's voice at the START */
+    {
+        static const s32 lib[3] = {250, 443, 512};
+        for (i = 0; i < 3; i++) {
+            int at;
+            quiet();
+            strm(1, 1, 1, 0x1060);
+            strm(2, 1, 2, 0x3060); /* a stream of another kind */
+            se(3, 1, -8, 18142, 0);
+            event();
+            check(clip_stops == 0, "the voice of a played event plays on");
+            skip();
+            strm(2, 0, 0, 0);
+            at = voice_wait(lib[i], 100);
+            snprintf(what, sizeof what, "library %d's wait passes at once after a START in a line (at %d, %d stops)",
+                     (int)lib[i], at, clip_stops);
+            check(at == 1 && clip_stops == 1 && stops == 0 && se_used(-8) == 1 && (D_0037A378 & 1), what);
+        }
+    }
+    quiet();
+    strm(2, 1, 2, 0x3060);
+    event();
+    skip();
+    snd_tick();
+    check(clip_stops == 0 && streams_used() == 1, "a stream that is no voice is not stopped");
+    /* the clip the script asked for just before the START: the driver reports it 3 frames later */
+    quiet();
+    event();
+    skip();
+    pad(0);
+    strm(1, 1, 1, 0x1060);
+    pad(0);
+    i = voice_wait(250, 100);
+    snprintf(what, sizeof what, "a clip reported 3 frames after the START is stopped (at %d, %d stops)", i, clip_stops);
+    check(i == 1 && clip_stops == 1, what);
+    /* a lost stop is sent again every 8 frames */
+    quiet();
+    stop_deaf = 1;
+    strm(1, 1, 1, 0x1060);
+    event();
+    skip(); /* 2 frames, the first the START's */
+    voice_wait(250, 30);
+    snprintf(what, sizeof what, "a voice's stop that did not take is sent again every 8 frames (%d in 32)", clip_stops);
+    check(clip_stops == 4, what);
+    stop_deaf = 0;
+    /* an object's voice playing at the START, and one that waits for its turn there */
+    quiet();
+    strm(1, 1, 1, 0x5060);
+    oslot(1, 4, 1, 0x5060);
+    oslot(2, 2, 1, 0x6060);
+    event();
+    skip();
+    i = voice_wait(250, 100);
+    check(i == 1 && clip_stops == 1, "an object's voice playing at the START is stopped");
+    oslot(1, 0, 0, 0);
+    oslot(2, 4, 1, 0x6060);
+    strm(1, 1, 1, 0x6060);
+    for (i = 0; i < 8; i++) pad(0);
+    snd_tick();
+    check(clip_stops == 2 && streams_used() == 0, "and one its object was about to speak");
+    /* one that starts in the skip run, in the slot and at the address of one that was stopped */
+    oslot(2, 0, 0, 0);
+    pad(0);
+    oslot(2, 4, 1, 0x6060);
+    strm(1, 1, 1, 0x6060);
+    for (i = 0; i < 20; i++) pad(0);
+    snd_tick();
+    check(clip_stops == 2 && streams_used() == 1, "an object's voice that starts in the skip run plays on");
+    /* an object's sound (kind 0) */
+    quiet();
+    strm(0, 1, 0, 0x2060);
+    oslot(0, 4, 0, 0x2060);
+    event();
+    skip();
+    for (i = 0; i < 20; i++) pad(0);
+    check(clip_stops == 0 && streams_used() == 1, "an object's sound playing at the START plays on");
+    /* the field's voice after the skip */
+    quiet();
+    strm(1, 1, 1, 0x1060);
+    event();
+    skip();
+    snd_tick();
+    D_0037A378 &= ~2; /* the event ended in its skip run */
+    strm(1, 1, 1, 0x1060);
+    for (i = 0; i < 20; i++) pad(0);
+    snd_tick();
+    check(clip_stops == 1 && streams_used() == 1, "a voice after the skip run is not cut");
+    /* the next room's, whose event is played (skipchain=0) */
+    quiet();
+    kh1_skip_chain = 0;
+    strm(1, 1, 1, 0x1060);
+    event();
+    skip();
+    snd_tick();
+    D_0037A378 = 2;
+    kh1_room_changes++;
+    strm(1, 1, 1, 0x1060);
+    for (i = 0; i < 20; i++) pad(0);
+    snd_tick();
+    check(clip_stops == 1 && streams_used() == 1, "the next room's voice is not cut");
+    kh1_skip_chain = 1;
+    /* skipchain: the skip goes on into the next room's event: an object's voice that starts there plays on, a script's
+     * clip does not */
+    quiet();
+    event();
+    skip();
+    D_0037A378 = 2;
+    kh1_room_changes++;
+    oslot(1, 4, 1, 0x5060);
+    strm(1, 1, 1, 0x5060);
+    strm(2, 1, 1, 0x1060);
+    for (i = 0; i < 20; i++) {
+        pad(0);
+        snd_tick();
+    }
+    check((D_0037A378 & 3) == 3 && clip_stops == 1 && streams_used() == 1 && D_0063D640[0x1800 + 0x48 + 4] == 1,
+          "skipchain: in the next room only a script's clip is stopped");
+    /* the line played once the guard has lifted the skip run */
+    quiet();
+    event();
+    skip();
+    D_0037A198[24](&vm, 392);
+    name_closed = 1;
+    strm(1, 1, 1, 0x1060);
+    for (i = 0; i < 20; i++) pad(0);
+    check(clip_stops == 0 && (D_0037A378 & 3) == 2, "a voice after a lifted skip run is not cut");
+    /* off */
+    quiet();
+    kh1_skip_snd = 0;
+    strm(1, 1, 1, 0x1060);
+    event();
+    skip();
+    i = voice_wait(250, 100);
+    check(i < 0 && clip_stops == 0 && streams_used() == 1, "skipsnd=0: the voice plays on and is waited for");
+    kh1_skip_snd = 1;
+    quiet();
 
     printf("skipguard_test: %d of %d checks passed\n", checks - fails, checks);
     return fails != 0;

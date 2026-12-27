@@ -503,8 +503,8 @@ static int wide = 1;      /* config.txt's wide= (0 4:3 pillarboxed, 1 the 16:9 h
 static int strip_always;  /* config.txt's strip= */
 /* session 136: where a GPU frame's CPU time goes (the watchdog's): recording the kicks, the frame's
  * commands (gxm.c's submit included), the present, and the slowest frame (vblank to vblank, its wait left
- * out) of each 2 s */
-static volatile u32 us_record, us_frame, us_draw, us_worst;
+ * out) of each 2 s; worst_at: the game frame it ended at (#245), to set against the frames of the disc read lines */
+static volatile u32 us_record, us_frame, us_draw, us_worst, worst_at;
 /* the log (the kit's vpk_log: one sceIoWrite a line, stdout / stderr pointed at it; its vpk_log_stdio.c is linked,
  * so the game's and host/null's printf / puts land there too) */
 #define vlog kh1_vita_log
@@ -980,7 +980,10 @@ void kh1_host_vblank(void) {
          * waited for the next one, ~330 ms per 2 s the game stood still (3d-zp's log) */
         SceUInt64 t0 = sceKernelGetProcessTimeWide();
         int vc = sceDisplayGetVcount();
-        if (woke && (u32)(t0 - woke) > us_worst) us_worst = (u32)(t0 - woke);
+        if (woke && (u32)(t0 - woke) > us_worst) {
+            us_worst = (u32)(t0 - woke);
+            worst_at = (u32)frames;
+        }
         if (timed) {
             /* 2026-11-14 (gametime=): the vblank this hook gave has not begun (the step was in time), or nothing is
              * counted yet (the first hook, after the mod menu): wait for it; a late step goes on at once, and the
@@ -2318,8 +2321,8 @@ static int watchdog(SceSize args, void *argp) {
             }
             /* the rest of the 2 s (less the vblank wait) is the game and the GS model's chain walk */
             vlog("kh1-vita: cpu: %u ms recording, %u ms the frame's commands (the submit in it), %u ms present; "
-                 "slowest frame %u.%u ms\n", (us_record - rec0) / 1000, (us_frame - frame0) / 1000,
-                 (us_draw - draw0) / 1000, us_worst / 1000, us_worst / 100 % 10);
+                 "slowest frame %u.%u ms (at frame %u)\n", (us_record - rec0) / 1000, (us_frame - frame0) / 1000,
+                 (us_draw - draw0) / 1000, us_worst / 1000, us_worst / 100 % 10, worst_at);
             us_worst = 0;
             kh1_keys_vu_log_window(12); /* #348: vu1 */
             { /* session 147: the programs that took the most of it, and their time per instruction pair */
