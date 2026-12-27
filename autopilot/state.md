@@ -21,6 +21,43 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a9ca4290fbee7999e",
       "reported": true
+    },
+    {
+      "issue": 523,
+      "branch": "fix/523-five-decomp-tables-whose-largest-index",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-523",
+      "started_at": "2026-12-26T21:55Z",
+      "last_commit_at": null,
+      "files": [
+        "tools/host/overreads.py",
+        "tools/host/idxmax.py",
+        "docs/decomp-overreads.md"
+      ],
+      "agent": "a1b1483c26c49db40",
+      "reported": true
+    },
+    {
+      "issue": 530,
+      "branch": "fix/530-save-point-render-target-memory",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-530",
+      "started_at": "2026-12-26T22:31Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsmem.c",
+        "host/vita/main.c",
+        "host/vita/vitagl.c",
+        "host/vita/keys/keys_gs.c",
+        "tools/vita/build.py",
+        "docs/gs-worker-ops.md",
+        "docs/vita-main-memory.md",
+        "tests/host/staticmem_test.py",
+        "tests/port_selftest.sh",
+        "scripts/audit_vitagl_backend.py",
+        "tests/host/vitagl_audit_test.py",
+        "tests/host/pads/savepoint_vita.txt"
+      ],
+      "agent": "coordinator",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1744,3 +1781,10 @@ continue.
 - 2026-12-26T20:08Z vita 8: #527 gate PASS; it waits for batch/132 with #513 and #519. Batch 131: make test-linux PASS on 95ec201c, routes to come
 - 2026-12-26T21:52Z vita 8: batch 131 landed as 6f80300c (#438 #338 #521 #333 #520; tested 95ec201c): 11 routes rc 0, full make test-linux PASS, link check PASS, 0 failed copies. gpu.gsreads fell as #520 meant (tt walk 495 -> 195, gummi 1,178 -> 440, di3scene -14%). gs.snap.pages on the tt walk (71) flagged by the gate: inside one VPK's 59-82. di's last event at 15,951 instead of 16,901: repeated twice on the same VPK (16,901 both) and once with pkpart=0 (16,901): run-to-run. The routes save no pictures; scene_facts same on the other routes. VPK 0.8.317 waits for the owner's install
 - 2026-12-26T21:54Z vita 8: batch/132 = #513 #519 #527 + a doc correction (the host's KH1_HOST_GXM stops were slow frames); testing. #527's -m32 cmdbuf tests must pass in its Linux run. Nearly every queued issue shares files with it, so the next dispatches wait for its landing; only #522 is free
+- 2026-12-26T21:55Z vita 8: #523 dispatched (five table indices, tools and docs only). #522 held for the owner: its fix is a commit in the decomp repository and a push there, which only the owner allows (p3, no change in play expected). After 132 lands: #525, #526, #524, #517 or #433
+- 2026-12-26T22:19Z vita 7+8: owner, 2026-12-26: "put latest vpk on vita": KH-Vita-0.8.317-batch131.vpk (6f80300c, batches 118-131 over 0.8.311) installed, READBACK IDENTICAL (eboot SHA-1 f0d05811), runtime/hw-0.8.313-install/installed-0.8.317.txt. The put-back build is now 0.8.317. The card's config.txt has no line that overrides a new default. The yes was for the install: no check run and no A/B started; ask whether the Vita is free first
+- 2026-12-26T22:20Z vita 7+8: owner, asked whether the Vita is free for the queued tests: "Not now, I'm playing" (on 0.8.317). No device access at all, not even a log read, until the owner says it is free; the queued console A/Bs wait
+- 2026-12-26T22:40Z vita 8: owner: "pull latest log from vita, done playing. and crashed pull that too and fix, it happened when i went to save at save point". Logs, core and a copy of the saves in runtime/owner-crash-20261226. Cause: main memory used up (the heap line's figure 4,096 KiB at the title, -2,048 before the crash; at_pool +2 MiB of .bss since #477, batch 127), a menu's render target got SCE_GXM_ERROR_OUT_OF_MEMORY and vitaGL drew without a scene. Filed #530 (p1), fixed by the coordinator on fix/530-save-point-render-target-memory (e626085f, worktree ../kh1-vita-issue-530; link-only copy ../kh1-vita-hotfix); make test rc 0. Hot-fix VPK build/VPK/KH-Vita-0.8.318-savefix.vpk = develop 6f80300c's code + the fix. Vita session runtime/hw-0.8.317-crash (run.sh, run2.sh) running: old build with 2 MiB less, then the fix, which stays installed. Emulator picture check in runs/issue-530-1
+- 2026-12-26T22:49Z vita 8: #523 reported (reports/523-1.md; all five tables safe with the disc's data, tools/host/idxmax.py), gate running (gate-523-1.log). It found the load menu's write outside D_006450C0 for a folder not ending in 01-99: filed #531 (p3). #530: Vita3K pictures of the room, field menu and Items equal 0.8.317's (window edge only); rtfail=3000 keeps the menu usable but shows noise behind it (docs corrected, 07ceec83). On the Vita 0.8.317 did not crash in old-room4 and old-save, both down to -2,048 KiB; run2.sh goes on, log session-new.log
+- 2026-12-26T22:58Z vita 8: #523 gate PASS (goes into batch 133 when 132 is done). #530 on the Vita: the fixed build's free main memory 10,240 KiB at the title and 5,120 at the lowest (0.8.317: 4,096 / -2,048, room 4's pause menu, both rc 0). parambuf= takes CDRAM, not main memory, so old-tight said nothing; eatmem=N added for that (3d56a4eb). The owner's crash was the session's first menu, after the target a room change makes. The Save Menu by script: runs/issue-530-1/save3.txt (goto 24 -1937, TRIANGLE; never a save). Fixed build with eatmem=: build/VPK/KH-Vita-0.8.319-savefix2.vpk (symbols runs/issue-530-1/sym-0.8.319). runtime/hw-0.8.317-crash/run3.sh runs (session-3.log): fix-save, fix-eat2, fix-eat8, old-eat1, old-eat2, then installs 0.8.319
+- 2026-12-26T23:18Z vita 8: #530 PROVEN on the Vita (run3.sh, session-3.log): 0.8.317's code with eatmem=1 crashes at the Save Menu exactly as the owner's game did (vgl_fast_uniform_copy, address 0); the fix opens both menus with eatmem 0, 2 and 8 (lowest 4,096 / 3,072 / -2,048 KiB; the last leaves small targets out). **The owner's Vita has 0.8.319 now** (develop 6f80300c's code + #530, READBACK IDENTICAL, eboot SHA-1 e8973072): put THIS back after any run until batch 133 is installed. gate-530-1.log PASS; docs and a pad added since (498362ff), gate again: gate-530-1b.log. Small: 'target allocation failed' prints on every try (816 lines in fix-eat8)

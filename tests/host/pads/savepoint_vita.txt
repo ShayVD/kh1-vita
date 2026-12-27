@@ -1,0 +1,29 @@
+# savepoint_vita.txt (2026-12-27, #530, docs/vita-main-memory.md): the Save Menu at a save point; it never saves.  A save made at
+# Wonderland's first save point (world 4 room 3), picked with saveslot=N; the goto is that save point's place.
+# TRIANGLE opens the Save Menu, CROSS closes it, START opens the field menu, CROSS closes it.  frames=5300
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2540 CIRCLE
+2542 -
+2840 CIRCLE
+2842 -
+3140 CIRCLE
+3142 -
+3240 - waitplayer
+3400 - goto 24 -1937 6
+3560 -
+3600 TRIANGLE
+3606 -
+4200 CROSS
+4206 -
+4500 START
+4506 -
+5000 CROSS
+5006 -

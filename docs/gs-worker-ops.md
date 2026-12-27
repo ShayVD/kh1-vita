@@ -1517,7 +1517,7 @@ The Darkside fight won on Vita3K (`di8_darkside_win_vita.txt`, `goto=1,8,20`), `
 1.4 % of the look-ups miss at the fight's end, but a miss addresses ~8,000 pixels (~150 us), and most are the table's own
 doing: about 110 rectangles are in use, and each new one that does not fit throws all of them away.
 
-`attab=1` (the default; host `KH1_HOST_ATTAB`): the pool holds 1.5 Mi addresses (2 MiB more .bss), and a rectangle's entry
+`attab=1` (the default; host `KH1_HOST_ATTAB`): the pool holds 1.5 Mi addresses (2 MiB more, .bss until #530: [vita-main-memory.md](vita-main-memory.md)), and a rectangle's entry
 is looked for by a hash of its key before the scan (the whole key is still compared). `attab=0`: 1 Mi and the scan, as
 before (the memory stays reserved). `attab=2`: check mode, each entry found compared with the scan's and its addresses,
 one in 61 and the last, with `kh1_gsmem_addr`'s (the `attab=` line). One VPK, `ldprof=1`, one run a side:

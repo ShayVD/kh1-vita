@@ -80,6 +80,11 @@
  *       heapown=1             #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): a diagnostic, off by default: who
  *                             holds newlib's heap, by the code address that asked (main.c's malloc; the `heap owners`
  *                             lines every 2 s).  A `heapown` before the other keys sees the most blocks
+ *       bigmem=0              #530 (docs/vita-main-memory.md): the GS worker's address table (6 MiB) comes from newlib's
+ *                             heap; 1, the default: from the physically contiguous memory nothing else uses
+ *       eatmem=N              #530, a test switch: N MiB of the app's main memory taken at the start and kept (0: off)
+ *       rtfail=N              #530, a test switch: from GPU frame N on no new target gets a render target, as when the
+ *                             main memory is used up (-N: only one made for one scene a frame); 0, the default: off
  *       texoom=0              2026-11-20 (docs/native-map-renderer.md "The new area's collapse"): a texture the cache
  *                             cannot allocate (the heap full) is refused (a loose texture converted on every use), as
  *                             before; 1, the default: the oldest entries not drawn this frame are dropped and it is kept
@@ -602,6 +607,9 @@ int kh1_keys_gs(char *line, char *v) {
         int mb = atoi(v);
         if (mb >= 0 && mb <= 32) kh1_heap_reserve = (u32)mb << 20;
     }
+    else if (strcmp(line, "bigmem") == 0) { extern int kh1_vita_bigmem; kh1_vita_bigmem = atoi(v); } /* #530 (main.c) */
+    else if (strcmp(line, "eatmem") == 0) { extern void kh1_vita_eatmem(int); kh1_vita_eatmem(atoi(v)); } /* #530, a test (main.c) */
+    else if (strcmp(line, "rtfail") == 0) { extern int kh1_vita_rtfail; kh1_vita_rtfail = atoi(v); } /* #530, a test (vitagl.c) */
     else if (strcmp(line, "heapown") == 0) { extern void kh1_vita_heapown_start(void); if (atoi(v)) kh1_vita_heapown_start(); } /* #499 */
     else if (strcmp(line, "texoom") == 0) kh1_texcache_oom = atoi(v); /* 2026-11-20 (texcache.c take) */
     else if (strcmp(line, "texrefuse") == 0) { extern int kh1_pipes_texrefuse; kh1_pipes_texrefuse = atoi(v); } /* #179 */
@@ -1696,9 +1704,9 @@ void kh1_keys_gs_log_window(int part) {
                     sceKernelGetFreeMemorySize(&fm);
                     if (room << 10 < kh1_vita_heap_least) kh1_vita_heap_least = room << 10;
                     len = snprintf(line, sizeof line, "kh1-vita: heap: %u KiB free of %u (%u never asked for), the least "
-                                   "so far %u; the app's memory no block has taken: %u KiB (CDRAM %u, physically "
+                                   "so far %u; the app's memory no block has taken: %d KiB (CDRAM %u, physically "
                                    "contiguous %u); %u allocations failed (%u in all)", room, _newlib_heap_size_user >> 10,
-                                   (_newlib_heap_size_user - (u32)mi.arena) >> 10, kh1_vita_heap_least >> 10, (u32)fm.size_user >> 10,
+                                   (_newlib_heap_size_user - (u32)mi.arena) >> 10, kh1_vita_heap_least >> 10, fm.size_user / 1024,
                                    (u32)fm.size_cdram >> 10, (u32)fm.size_phycont >> 10, kh1_vita_heap_fails - hf0,
                                    kh1_vita_heap_fails);
                     hf0 = kh1_vita_heap_fails;
