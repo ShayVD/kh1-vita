@@ -258,8 +258,9 @@ the card is changed. The log says it once a run, with the number of folders:
 kh1-host: memory card 1: 4 folders named BISLPS-25198-?? without a number from 01 to 99 at the end: left out of the list of saves (not changed)
 ```
 
-These are all the searches the game makes on a card. Two requests of the card module reach `PlatMcGetDir`
-(memcard/mcstep.c), always with mode 0, so an answer never comes in parts:
+These are all the searches the game makes on a card (the decomp's callers, and the same calls in the PS2 program; the
+twelve overlays have none). Two requests of the card module reach `PlatMcGetDir` (memcard/mcstep.c), always with mode 0,
+so an answer never comes in parts:
 
 | request | pattern | caller | stores by the name's number |
 |---|---|---|---|
@@ -269,7 +270,7 @@ These are all the searches the game makes on a card. Two requests of the card mo
 | `func_00234148` | the new save's full name | the save menu after a first save, savemenu.nostrict.c:482 | no, by the chosen slot |
 | `func_00234098` | `*` | none | - |
 
-A folder the game makes is never left out. It makes one only in the save menu (savemenu.nostrict.c:429), named by the
+A folder the game makes is never left out. It makes one only in the save menu (savemenu.nostrict.c:426), named by the
 chosen row plus 1 with two decimal digits (`func_00232f88`), and the list has 99 rows.
 
 `tests/host/mcnames_test.c` checks it on made-up folders, with eight broken copies of the rule that it must catch.
