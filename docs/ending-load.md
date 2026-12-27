@@ -103,16 +103,94 @@ in the loading part, and 165 to 200 ms instead of 276 in the event: about 5 or 6
 ### Second step: the filter on the GPU
 
 The filter only needs the picture's green channel, drawn over the picture in one colour. The GPU can do that from the
-display target with no store, no loop and no load back. That would remove the 132 ms wait and most of the thread's
-extra work, which leaves about 100 ms of today's 276, and less if the GS worker's wait shrinks too. It is the step that
-could bring the event to 10 pictures a second or more. It is not written.
+3D target with no store, no loop and no load back. That removes the 132 ms wait and most of the thread's extra work,
+which leaves about 100 ms of the 276 (an estimate). It was written with #526 and is on by default.
+
+## The filter on the GPU (#526)
+
+`tintgpu=1`, the default, draws the filter with one full-screen draw on the 3D target. `tintgpu=0` is the game's store,
+loop and load as before. The code is `host/ovr/screentint.c` (overrides of `func_001e15a0` and `func_00109cd0`),
+`tint_prim` in `host/port/cmdbuf.c`, and `tint_cg`, `grey_cg` and `tint_warm` in `host/vita/vitagl.c`.
+
+1. The override steps the filter's alpha and colour (`D_003DACC0`, `D_003DB028`) exactly as the game does, so the
+   fade in, the fade out and the end come at the same pictures.
+2. It sends the game's own sprite packet without the texture. ALPHA_1's FIX field, which that blend does not read,
+   carries a mark (0x53).
+3. The recorder turns the marked sprite into a rectangle over the whole pass. Its shader reads the target's own pixel
+   and does the GS's integer steps: green to all three channels, times the colour, then the blend by the alpha.
+
+The two programs are built at the start, before the first picture. If one fails to build, or a marked sprite arrives
+at another target, the filter goes back to the game's way. The host builds always take the game's way.
+
+### Who reads `D_00F20000`
+
+The new path does not write the grey picture into `D_00F20000`. These are the readers found in the decomp and the
+overrides:
+
+| reader | when | what happens now |
+| --- | --- | --- |
+| `func_00109e20`, the script's fade, through `func_00109cd0` | `ew32.ard` five times, `ew33.ard`, `pc13.ard` | during the filter the GPU makes the grey picture in the Z area, where the game loads it, and the load is left out |
+| the same fade, its first picture | the capture `func_00109d98` runs just before it in the same picture | the load stays: it takes what the capture stored |
+| the same fade after the filter, with no capture of its own | `ew33.ard`, 60 frames | it reads the filter's last picture: that one always takes the old path, and an end at once makes one store |
+| `func_001e0ab0`, the cross-fade (library 204) | not with the filter in the three files | the old path in a picture where it is queued |
+| `func_001e0898`, `func_001e08d8`, the frame drawn (libraries 246, 282) | the same | the same |
+| `func_001e1838` (ripple), `func_001e1c20` (edge filter) | no caller was found for what starts them | they store the picture themselves |
+| `func_001e0d98`, `func_001e10f8` (libraries 296, 297) | | they read `D_003DABD0[1]`, another buffer |
+| the menu background | | its own heap blocks (`D_002B677C`, `D_002B6778`) and its own stores |
+| the sound code, the overlays, libraries 1280 and 4807 | | they load their own data there before they use it |
+
+`func_00109d98` and library 244 only write the area. `func_001032b0`, `func_00103c48`, `func_0010a120`, `func_0010a248`
+and `func_0010a378` write the Z area between the filter and the fade: a picture where one is queued with a fade takes
+the old path.
+
+One case is left: a room change that drops the filter's task without its last picture leaves `D_00F20000` older than on
+the PS2. No reader was found that would show it.
+
+So stores remain at each fade's own capture and at the filter's last picture. None is made once a picture.
+
+### What Vita3K shows
+
+On `goto=16,31,61` the whole run makes 8 stores of 512 x 384 instead of one for each of the filter's 867 pictures: one
+before the event, five for the fades' captures, one for the last picture, and one that only the test build makes. Over
+300 frames of the event the counters fall by 300 GS loads and about 85 to 100 MiB loaded. The number of draws stays the
+same within 28.
+
+The two paths cannot be compared directly there. In Vita3K the CPU does not see what the GPU drew
+(`docs/native-rb.md`), so the old path's picture is black. The new picture was compared instead with the unfiltered
+picture of the same frame, taken in a second run, with the GS's formula applied to it. A test build left the filter out
+of that one picture. It also set the game's own motion blur (`func_00102da8`, drawn after the filter) to weight 0 in both
+runs.
+
+| picture | mean difference (of 255) | largest |
+| --- | --- | --- |
+| room 31, the filter alone (3300, 4500) | 0.27, 0.28 | 3 |
+| room 31, its five fades (3954, 4044, 4238, 4318, 4398) | 0.76 to 0.80 | 50 to 140; 0.2 to 0.35 % of the values 8 or more |
+| room 32's 40-frame fade in (alpha 42, 87, 128) | 0.14, 0.13, 0.07 | 3 |
+
+- The fades' figures allow for about 150 of 936 columns that show the pixel to their left. The fade's packet is half a
+  pixel off, and the port samples the target there on the edge between two pixels. The old path does the same.
+- In the filter's fade out (4586, alpha 92) the game draws a light haze over the picture. A fit gives the weights of
+  alpha 92 within 0.003.
+- Room 32's filter was not reached on either route tried, so the test build made the script's three calls itself, with the
+  script's values. The alpha was the same as the game's own code gave.
+- The 60-frame fade after it was compared at two frames with `tintgpu=1` and `tintgpu=0`: no pixel differs. The stored
+  picture it reads is black in Vita3K in both, so this shows that both load the same data, not what the console shows.
+- The shader's steps equal the port's GS model in all 67,633,152 cases of colour, alpha and pixel that were tried. The
+  old path's blend is 0 or 1 above the GS in 98.6 % of cases and 1 below or 2 above in the rest, and its grey picture
+  has 512 x 384 pixels where the new one has the target's own size. On the console the two paths may differ by that much.
 
 ## The console run that is owed
 
-With the patch, the route above and the same pad script:
+With the patch of the first step, the route above and the same pad script. All four need `tintgpu=0` since #526, because
+the filter makes no store a picture without it:
 
 1. `gsstoresplit=1 gsstorechk=1`: the `GS store` lines give copying and averaging apart, and `differ` must stay 0.
 2. No extra keys: pictures a second and the `gs stores from targets` line through room 31.
 3. `gsstorefirst=0 gsstorevec=0`: the same without the changes.
 4. `gsstoredma=2 gsstorechk=1`: `by the CPU` should fall to 0 or 1 a store, and `differ` must stay 0. If it does not, the
    caches are not kept in step and 2 must not become the default.
+
+For the filter on the GPU, the same route and pad script, one run each:
+
+1. No extra keys: pictures a second through room 31, and the watchdog's `tintgpu=` line.
+2. `tintgpu=0`: the same with the game's way. The estimate is 276 ms a picture here and about 100 ms without it.
