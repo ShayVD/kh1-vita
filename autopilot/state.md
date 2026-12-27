@@ -54,6 +54,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/decomp-overreads.md"
       ],
       "agent": "a6d93a898fe533794"
+    },
+    {
+      "issue": 534,
+      "attempt": 1,
+      "branch": "fix/534-script-fades-about-150-of-936-columns",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-534",
+      "started_at": "2026-12-27T07:38Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/ending-load.md",
+        "docs/DEBUG.md"
+      ],
+      "agent": "a5816c81b6504a54f"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1795,3 +1810,4 @@ continue.
 - 2026-12-27T05:36Z vita 8: dispatched #531 (attempt 1). Batch 134 testing with #526 alone: landing it frees #532, #525, #434 and #534 while #517 runs on
 - 2026-12-27T06:26Z vita 8: batch 134's own VPK (0.4.24): make test-linux PASS on 5966ebb1; #526's check PASS: goto=16,31,61, 867 filtered pictures by the GPU, 45 fade pictures, 0 not made, 0 failed copies; the pictures at 3,300 and 4,500 are sepia as meant (tintgpu=0 is black in Vita3K, known). Routes to come (runs/batch-134-check)
 - 2026-12-27T07:37Z vita 8: batch 134 landed as 1142e955 (#526; tested 5966ebb1): batch-run PASS, 11 routes rc 0, no counter worse, full make test-linux PASS, link check PASS, 0 failed copies; VPK 0.8.322. Console A/B owed: goto=16,31,61 with #333's pad, default against tintgpu=0
+- 2026-12-27T07:38Z vita 8: dispatched #534 (attempt 1); #532 waits for #531's selftest file
