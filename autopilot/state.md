@@ -53,7 +53,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/port_selftest.sh",
         "docs/decomp-overreads.md"
       ],
-      "agent": "a6d93a898fe533794"
+      "agent": "a6d93a898fe533794",
+      "reported": true
     },
     {
       "issue": 534,
@@ -1811,3 +1812,4 @@ continue.
 - 2026-12-27T06:26Z vita 8: batch 134's own VPK (0.4.24): make test-linux PASS on 5966ebb1; #526's check PASS: goto=16,31,61, 867 filtered pictures by the GPU, 45 fade pictures, 0 not made, 0 failed copies; the pictures at 3,300 and 4,500 are sepia as meant (tintgpu=0 is black in Vita3K, known). Routes to come (runs/batch-134-check)
 - 2026-12-27T07:37Z vita 8: batch 134 landed as 1142e955 (#526; tested 5966ebb1): batch-run PASS, 11 routes rc 0, no counter worse, full make test-linux PASS, link check PASS, 0 failed copies; VPK 0.8.322. Console A/B owed: goto=16,31,61 with #333's pad, default against tintgpu=0
 - 2026-12-27T07:38Z vita 8: dispatched #534 (attempt 1); #532 waits for #531's selftest file
+- 2026-12-27T07:49Z vita 8: #531 attempt 1 reported: the card search for BISLPS-25198-?? leaves out folders not ending in 01-99; 21,000 old/new answers equal on made-up cards; 393 checks, 8 mutants; no VPK yet (its relink lacked #526). Gating. Its --link selftest took 1,200 s of a 1,200 s limit on a busy VM
