@@ -144,6 +144,17 @@ static int reasons(void) {
     CHECK(look(8u << 26 | 11u << 26 | 1, 1) == 0); /* (TW 11: too large, not kept) */
     return 0;
 }
+/* the cache's counts are its entries': texels and bytes held, entries without their texels */
+static int counts(void) {
+    u32 k, t = 0, b = 0, z = 0;
+    for (k = 0; k < 256; k++)
+        if (tex->slot[k].n) {
+            if (tex->slot[k].tex) t += tex->slot[k].n, b += tex->slot[k].n * 4 + tex->slot[k].nraw * 4;
+            else z++;
+        }
+    CHECK(t == tex->texels && b == tex->bytes && z == tex->nthin);
+    return 0;
+}
 /* #517 (thin): a budget of 16 textures, frames that draw 40.  A frame's own decodes are never given back (its upload
  * reads them at its end), so the first refuses past 16; each later frame gives back those the GPU has.  An entry
  * without its texels answers by its stamp with last its slot, holds no memory, and keeps its slot's generation */
@@ -175,15 +186,7 @@ static int thin(int lend) {
         CHECK(d <= share && (f ? d + refused == (n > share * f ? n - share * f : 0) : d == share && refused == n - share));
     }
     CHECK(refused == 0 && tex->entries == n && tex->nthin == n - share);
-    { /* the counts are the entries': texels held, bytes, those without */
-        u32 t = 0, b = 0, z = 0;
-        for (k = 0; k < 256; k++)
-            if (tex->slot[k].n) {
-                if (tex->slot[k].tex) t += tex->slot[k].n, b += tex->slot[k].n * 4 + tex->slot[k].nraw * 4;
-                else z++;
-            }
-        CHECK(t == tex->texels && b == tex->bytes && z == tex->nthin);
-    }
+    CHECK(!counts());
     /* a steady frame: every lookup a stamp hit, nothing read, given back or decoded */
     kh1_texcache_frame(tex);
     d = tex->thins;
@@ -201,13 +204,14 @@ static int thin(int lend) {
     d = tex->decodes;
     CHECK(k <= n && look(L(k), 2) != 0 && tex->decodes == d + 1 && (u32)tex->last != slot[k]);
     CHECK(tex->sgen[slot[k]] == sgen[k]); /* (the old one still stands) */
-    /* the slots are what limits it then: 224 entries, the oldest not of this frame dropped, nthin kept right */
-    for (f = 0; f < 40; f++) {
+    /* 24 textures a frame, 8 of them new: entries without their texels pile up until the 224 slots are full, then the
+     * least recently drawn is dropped */
+    for (f = 0; f < 60; f++) {
         kh1_texcache_frame(tex);
-        for (k = 0; k < 20; k++) look(L(100 + f * 20 + k), 1);
+        for (k = 0; k < 24; k++) look(L(100 + f * 8 + k), 1);
+        CHECK(!counts() && tex->entries <= 224 && tex->texels <= share << 16);
     }
-    for (k = d = 0; k < 256; k++) d += tex->slot[k].n && !tex->slot[k].tex;
-    CHECK(tex->entries <= 224 && tex->nthin == d && tex->texels <= share << 16);
+    CHECK(tex->entries == 224 && tex->evict_slots > 0);
     kh1_texcache_free(tex);
     kh1_texcache_lend = 1;
     return 0;
