@@ -39,24 +39,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md"
       ],
       "agent": "a30a394621af148f5"
-    },
-    {
-      "issue": 526,
-      "attempt": 1,
-      "branch": "perf/526-ending-draw-the-sepia-filter-on-the-gpu",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-526",
-      "started_at": "2026-12-27T02:20Z",
-      "last_commit_at": null,
-      "files": [
-        "host/ovr/screentint.c",
-        "host/ovr/overrides.tsv",
-        "host/port/cmdbuf.c",
-        "host/vita/vitagl.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/ending-load.md"
-      ],
-      "agent": "aa3570cdca6dc7f11",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1061,7 +1043,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 134,
+    "lane": 8,
+    "branch": "batch/134",
+    "base": "8ce7dc2f",
+    "issues": [
+      526
+    ],
+    "merges": [
+      "5ae3403b"
+    ],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -1786,3 +1780,4 @@ continue.
 - 2026-12-27T04:56Z vita 8: #526 attempt 1 reported: the script's tint filter is one GPU draw (tintgpu=1; 0 the game's store, loop and load); 867 filtered pictures made 8 stores, not one each. MUST DO in batch 134 before landing: its overrides.tsv rows have only run through a test hook, so run goto=16,31,61 skipscenes=1 with #333's pad on the batch VPK, look for 'tintgpu=1: the tint filter's pictures: N by the GPU' and at a picture of room 31. Console A/B owed (default against tintgpu=0). Gating
 - 2026-12-27T05:01Z vita 8: #526 gate PASS (ca1ceb53); it waits for batch/134, as batch 133 is testing. Filed #534 (fade columns, p3)
 - 2026-12-27T05:35Z vita 8: batch 133 landed as 46b5fdea (#245 #524; tested 54428955): 11 routes rc 0, full make test-linux PASS, link check PASS, 0 failed copies; VPK 0.8.321. The perf gate flagged the tt walk (+2-12 %: the skip is over 264 frames sooner, so 66 black frames of the window now show the field) and gummi snap.pages 1,989 (inside 1,815-2,120). With skipsnd=0 the tt walk equals batch 132's in every counter but snap.pages (runs/batch-133-check). tt's walk baseline is batch 133's from here on
+- 2026-12-27T05:36Z vita 8: batch 134 open with #526 (5ae3403b)
