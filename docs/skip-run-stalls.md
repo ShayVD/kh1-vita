@@ -426,7 +426,7 @@ What happens to the rest:
 ### Checks
 
 - `tests/host/skipguard_test.c`: 57 of 57 checks (39 before). The stand-in driver now also has the objects' sound slots,
-  and libraries 250, 443 and 512 as waits for every stream. The new checks are the rows of the table above, with 409's
+  and libraries 250, 443 and 512 as waits for every stream. The new checks cover the voices of the table above, with 409's
   own stop of a voice that starts in the skip run. Five new mutants fail it: no stop at the START, none after it,
   objects' new voices cut too, objects' voices of the START left, and voices still stopped after the skip run.
 - Vita3K, sound on, the `tt` route with a second jump into Disney Castle's courtyard (`goto=3,0,0;2,1,1@7000`,
@@ -446,9 +446,9 @@ What happens to the rest:
     Sora's idle pose differs a little too. In the courtyard, with the letter's text up (7,450 and 8,200), not one pixel
     differs. `skipsnd=0` against batch 132: not one pixel differs up to 7,250. After that the courtyard's event runs
     2 frames later, so its pictures show another moment; I take that as the room load's timing.
-  - Music: with `sndrec=1` both builds sent the sound driver the same commands in the same order from the START to the
-    objects' banks: the sequence load, music 0 and 1 stopped and started, the effects, the bank loads. The new build
-    sends them 4.5 s earlier, after one `voice-stop`.
+  - Music: with `sndrec=1` both builds sent the sound driver the same commands from the START to the last bank load, but
+    for the new build's one `voice-stop`. The sequence load, music 0 and 1 stopped and started and the bank loads come in
+    the same order, 4.5 s earlier.
 - The voices after a skip (`goto=3,0,0;2,0,2@6500`): the Disney Castle library's event plays its first three clips at
   8,268, 8,948 and 9,536, the same distances as in batch 132's `dcscene` run, where nothing is skipped. No line says a
   clip ended early.
@@ -458,8 +458,8 @@ What happens to the rest:
   Disney Castle is entered at 4,152 instead of 4,388. With the sound on and `frames=6000` the whole chain ends on
   Destiny Islands' beach at 4,884 instead of 5,126. There the HUD, the command menu and Sora are the same (5,400,
   5,600, 5,900); the palms, the water and the clouds are at another moment.
-- Routes `tt` and `di3skip` therefore change after their START: a comparison by frame with a build before this one is
-  off by 264 (`tt`, `snd=0`) and 236 frames until the next jump or room, and needs `skipsnd=0`.
+- The routes `tt` and `di3skip` therefore change after their START (`tt` with its own `snd=0`: over at 5,802 instead of
+  6,066). Their counters after it (`tt`'s window 6,000-6,900) compare with a build before this one only with `skipsnd=0`.
 - Not run: the console. Owed with #521's: the `tt` route with the sound on (`goto=3,0,0 skipscenes=1 scenelog=1`, START at
   5,700). Expected: the `voice stopped` line at the START, no `while a voice clip plays: not lifted` line, the field
   within two or three seconds, its music, HUD and command menu there, and the next line of speech heard in full.
