@@ -85,7 +85,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "docs/vita-build.md"
       ],
-      "agent": "a65e52123e52d3266"
+      "agent": "a65e52123e52d3266",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1814,3 +1815,4 @@ continue.
 - 2026-12-27T02:19Z vita 8: batch 132 landed as f1130432 (#513 #519 #527 #530 #523; tested 8e2c3e46): 11 routes rc 0, full make test-linux PASS, link check PASS, 0 failed copies; VPK 0.8.320. The run's perf gate flagged 4 counters, judged as spread: gpu.gsreads on gummi (7201-8100) is 440, 958, 1,152 in three runs of batch 131's VPK and 1,204, 1,252, 1,156 of 132's (batch 130: 1,178), so the earlier note that #520 brought gummi 1,178 -> 440 was one low run and is withdrawn (tt walk's 495 -> 195 holds: 192 now); dj's 48 was 24 on both VPKs again; tt walk snap.pages 79 is inside 59-82; di3scene snap.pages 1,835 is just over the 1,611-1,798 seen before. More runs (snapbits=0 too) go on in runs/batch-132-check
 - 2026-12-27T02:20Z vita 7+8: dispatched #517, #524, #526, #245 (attempt 1) from 2ca8d3f5; batch 133 open. gummi's gpu.gsreads: batches 119 and 125 had already noted 632-1,312 on one VPK, so 132's 1,156-1,252 is inside it
 - 2026-12-27T02:39Z vita 8: batch 132's counters, all runs. gummi gpu.gsreads 7201-8100: new 1,204 1,252 1,156 816 972; old (95ec201c) 440 958 1,152 1,054 498; new with snapbits=0 518 980 462. The ranges overlap; a slightly higher mean with snapbits=1 (1,080 against 820 and 653) is not ruled out and would be under 0.5 blocks a frame. di3scene gs.snap.pages 3301-7200: new 1,835 1,833, old 1,685 1,797: about 2 % over the old top, 0.01 pages a frame; use 1,611-1,835 as its spread. No action (runs/batch-132-check)
+- 2026-12-27T02:42Z vita 8: #245 attempt 1 reported: the 1.4 s belonged to the window before the load; the load is one ~70 ms step (the unpacking on the game thread), the slow windows are the GS worker making a new scene's textures; docs/vita-build.md, and the watchdog names the slowest step's frame. Gating
