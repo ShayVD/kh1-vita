@@ -1802,3 +1802,4 @@ continue.
 - 2026-12-27T07:38Z vita 8: dispatched #534 (attempt 1); #532 waits for #531's selftest file
 - 2026-12-27T07:49Z vita 8: #531 attempt 1 reported: the card search for BISLPS-25198-?? leaves out folders not ending in 01-99; 21,000 old/new answers equal on made-up cards; 393 checks, 8 mutants; no VPK yet (its relink lacked #526). Gating. Its --link selftest took 1,200 s of a 1,200 s limit on a busy VM
 - 2026-12-27T07:54Z vita 8: #531 gate PASS, merged into batch/135 (31ee0cbe); filed #535 (saves past the 64th are not listed, p2)
+- 2026-12-27T08:09Z hardware: **the owner's Vita has 0.8.322 now** (batch 134, /Users/shayvandam/Projects/kh1-vita/runtime/autopilot/artifacts/vita/1142e955.vpk; owner's words 2026-12-27: "add latest develop build to vita"; READBACK IDENTICAL, eboot SHA-1 ced2c920; log runtime/hw-0.8.322-install): put THIS back after any run. Not started after the install. No runs approved: the Vita stays the owner's until they say it is free
