@@ -68,7 +68,7 @@ static int before(s32 (*a)(void), s32 (*b)(void)) {
 }
 
 #define QW 19 /* the longest packet below */
-/* a packet of n qwords sent as D_003DB050's (refe), four buffers in turn: those of the picture before may still be walked */
+/* a packet of n qwords sent as D_003DB050's (refe), four buffers in turn: the last picture's may still be walked */
 static u64 pk[4][QW * 2] ALIGNED(16), tag[4][2] ALIGNED(16);
 static u32 turn;
 static u64 *room(void) { return pk[turn = (turn + 1) & 3]; }
@@ -134,7 +134,7 @@ s32 func_001e15a0(void) {
             D_003DACC0.d = d;
             D_003DB028 = (u64)((s64)D_003DACC0.a | (s64)D_003DACC0.b << 8 | (s64)D_003DACC0.c << 16 | (s64)d << 24) |
                          0x100000000ULL;
-            if (fade && !before(func_00109d98, func_00109e20)) { /* (else it loads what that capture stores: its first picture) */
+            if (fade && !before(func_00109d98, func_00109e20)) { /* (else, in its first picture, it loads that capture) */
                 sprite(1);
                 grey = 1;
                 kh1_tint_stat[T_FADE]++;
