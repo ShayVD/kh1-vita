@@ -112,8 +112,13 @@ extern u8 D_0063D640[] __attribute__((weak)); /* src/data/data_0063.s: the sound
  * skip run stood still under its black screen until skipguard lifted it (Vita 0.8.300 and 0.8.303).  409 is over only
  * when all of them are, so nothing after it can be using one.  Bank -8 only, the bank 409 releases next: the room's
  * and the world's sounds (-1, -6, 2), the objects' sounds and the music are left as they are, and the game's own test
- * still decides when 409 is over.  The other waits for a voice clip (library 250, ...) keep skipvoice='s rule.  An
- * event that is played waits as before.  1 the default; 0: the skip run waits for them, as before. */
+ * still decides when 409 is over.  An event that is played waits as before.  1 the default; 0: the skip run waits for
+ * them, as before.
+ * The scene's voice (issue 524): the line being spoken at the START is stopped with it, not at each wait.  It held every
+ * other wait of the skip run until it had ended (the music changes 250, 406, 410, 651 and 726, the waits for a clip 443
+ * and for the streams 461 and 580, the event's end 512): Traverse Town's first event, skipped at 5,700, was over at
+ * 6,066.  A skip run plays no script clip (func_001e0338) and lib 443 passes for one that does not play, so nothing is
+ * cut that the script would start or wait for next.  See skip_voices below. */
 int kh1_skip_snd = 1;
 #define SND_EVENT_BANK (-8) /* eventse/ *.dat: event/sound.c's func_001e8e38 / func_0011d080 */
 #define SND_SE_N 24
@@ -123,7 +128,8 @@ int kh1_skip_snd = 1;
 #define SE_ID(p) (*(const s32 *)((p) + 0x10))
 void func_0011c850(s32 bank, s32 id, s32 sub) __attribute__((weak)); /* sndctl.c: stop (-1: any id, any sub) */
 s32 func_001ed6b0(s32 addr) __attribute__((weak)); /* snd_rpc.c: stop the voice clip at addr (library 125's stop) */
-extern u8 D_00551670[] __attribute__((weak)); /* objse.nostrict.c: the 4 object sounds, 0x14 bytes, state +0 */
+extern u8 D_00551670[] __attribute__((weak)); /* objse.nostrict.c: the 4 object sounds, 0x14 bytes: state +0, kind +1
+                                                 (1: a voice of the object's own set, a stream of kind 1), its address +0xc */
 extern s32 D_004E3A18 __attribute__((weak)), D_004E3A1C __attribute__((weak)); /* sndctl.c: a voice / an event sound
                                                                                   just asked for (2 frames) */
 static int naming; /* script library 392 opened the name entry and it has not closed */
@@ -322,6 +328,56 @@ static int voice_playing(void) {
         if ((s8)p[4] && (p[0] & 0x7f) == 1) return 1;
     }
     return 0;
+}
+
+/* skipsnd, the voice (issue 524): called at the START (`start`) and once a frame while the skip run lasts.
+ *   - A clip of the script's own (a stream of kind 1 that no object's sound slot names): stopped whenever it plays, since
+ *     a skip run starts none.  So one the script had asked for just before the START, which the driver reports a few
+ *     frames later, is stopped too, and a stop that did not take is sent again after 8 frames.
+ *   - An object's voice (objse.c's func_001577a0 plays the voice of an object with its own set as a stream of kind 1): one
+ *     whose slot was in use at the START belongs to the skipped scene and is stopped; the slot frees itself when the
+ *     stream has ended (func_00157c60).  One that starts in the skip run is left: the skip can end in the field, where
+ *     it is heard.
+ *   - An object's sound (kind 0) is left; it ends by itself.
+ * The stop goes in the sound queue behind any play already in it, so a voice that starts later, at the same address
+ * too, is not reached.  Nothing is sent once the skip run is over or lifted.  The line's message window is not tied to
+ * its voice: the skip run takes it down (free_taken_down). */
+static void skip_voices(int start) {
+    static unsigned long sent;
+    static s32 scene[4]; /* the objects' voices of the START, by sound slot, until the slot is free or speaks another */
+    unsigned long f = kh1_host_frame();
+    char line[128];
+    static int said;
+    int i, k, n = 0, len = 0;
+    if (!kh1_skip_snd || !D_0063D640 || !func_001ed6b0) return;
+    if (start) sent = said = 0;
+    for (k = 0; D_00551670 && k < 4; k++) {
+        const u8 *o = D_00551670 + k * 0x14;
+        s32 a = (s8)o[0] >= 2 && o[1] == 1 ? *(const s32 *)(o + 0xc) : 0; /* (state 1: a delay, no voice named yet) */
+        if (start) scene[k] = a;
+        else if (scene[k] != a) scene[k] = 0;
+    }
+    if (sent && f >= sent && f - sent < 8) return;
+    for (i = 0; i < 4; i++) {
+        const u8 *p = D_0063D640 + SND_STREAMS + i * SND_STREAM_SIZE;
+        s32 addr = *(const s32 *)(p + 0x10);
+        int obj = 0, leave = 0;
+        if (!(s8)p[4] || (p[0] & 0x7f) != 1) continue;
+        for (k = 0; D_00551670 && k < 4; k++) {
+            const u8 *o = D_00551670 + k * 0x14;
+            if ((s8)o[0] < 2 || o[1] != 1 || *(const s32 *)(o + 0xc) != addr) continue;
+            obj = 1;
+            leave |= scene[k] != addr;
+        }
+        if (leave) continue;
+        func_001ed6b0(addr);
+        n++;
+        len += snprintf(line + len, sizeof line - len, " %x%s", (unsigned)addr, obj ? " (an object's)" : "");
+    }
+    if (!n) return;
+    sent = f;
+    if (said++ >= 4) return; /* (a stop the driver never takes: not a line every 8 frames) */
+    printf("kh1-skip: frame %lu: skipsnd: the skipped scene's voice stopped: %d clips:%s\n", f, n, line);
 }
 
 /* the sound-effect slots in use as " bank/id:sub", those of `bank` only when it is not 0; their number */
@@ -528,6 +584,7 @@ static int skip_it(void) {
     arm_rooms = room_changes();
     lift_now = 0;
     printf("kh1-skip: frame %lu: event skipped (the script runs to its end in the game's skip run)\n", kh1_host_frame());
+    skip_voices(1);
     win_dump("the skip");
     return 1;
 }
@@ -597,6 +654,7 @@ void kh1_sceneskip_pad_live(u8 *data, int live) {
         skip_over();
         win_until = kh1_host_frame() + 3000;
     }
+    if (armed && (D_0037A378 & 1)) skip_voices(0);
     win_watch();
     if (on || kh1_scene_log) { /* the log's trace of the events START could skip */
         static int was;
