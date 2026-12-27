@@ -5326,10 +5326,35 @@ int kh1_vita_progasync = 0;
  * source gets a comment naming F, so its cache hash is new: each program the game draws after F is a key never built
  * (a compile from the cache's view), as when the owner first reaches a room mid-fight.  0, the default, off. */
 int kh1_vita_progfresh;
+/* #526 (config tintgpu=, cmdbuf.c kh1_cmd_tint_pipe's key): the script's tint filter as one draw over the 3D target.
+ * The GS's steps of the packet D_003DB050 (screen.c) on the target's own pixel: its green to the three channels, as
+ * func_001e15a0's loop leaves the stored picture; MODULATE by the sprite's colour; (Cs - Cd) x As >> 7 + Cd, floored
+ * and clamped; the alpha written as every draw's (min(As, 0x80) on the 0x80 scale) */
+#define TINT_TFX 5
+extern int kh1_cmd_tintgpu;
+extern volatile int kh1_cmd_tint_ready;
+extern void kh1_cmd_tint_pipe(KH1PipeKey *k);
+static const char tint_cg[] =
+    "// kh1-decomp fragment shader: the script's tint filter (vitagl.c)\n"
+    "__nativecolor void main(\n"
+    "    float4 col : COLOR0,\n"
+    "    __regformat unsigned char4 dst : FRAGCOLOR,\n"
+    "    out __regformat unsigned char4 ocolor : COLOR)\n{\n"
+    "    float4 c = floor(col * 255.0 + 0.5);\n"
+    "    float4 d = dst;\n"
+    "    float4 r;\n"
+    "    r.xyz = min(floor(d.yyy * c.xyz * 0.0078125), 255.0);\n"
+    "    r.xyz = clamp(floor((r.xyz - d.xyz) * c.www * 0.0078125) + d.xyz, 0.0, 255.0);\n"
+    "    r.w = min(floor(c.w * 1.9921875 + 0.5), 255.0);\n"
+    "    ocolor = r;\n"
+    "}\n";
 /* a fragment shader's source as vitaGL compiles it (Cg, adapted); 0 on overflow */
 static int frag_text(const KH1ShaderKey *sk, char *out, u32 cap) {
     u32 n;
-    if (!kh1_shader_frag_cg(sk, shader_text, sizeof shader_text) || !kh1_vgl_fragment_source(shader_text, out, cap))
+    if (sk->tfx == TINT_TFX) {
+        if (!kh1_vgl_fragment_source(tint_cg, out, cap))
+            return 0;
+    } else if (!kh1_shader_frag_cg(sk, shader_text, sizeof shader_text) || !kh1_vgl_fragment_source(shader_text, out, cap))
         return 0;
     if (!pf_salt)
         return 1;
@@ -5551,6 +5576,22 @@ static Program *program_key(const KH1ShaderKey *key, u32 vi) {
     if (ready)
         kh1_vita_prog_made++;
     return p;
+}
+/* #526: the tint filter's program, built before the first frame whatever progkeys.bin holds (and not noted there: an
+ * older build reads the file too): host/ovr/screentint.c takes the GPU's way only when it is there, so no picture goes
+ * without the filter while a thread compiles it */
+static void tint_warm(void) {
+    KH1PipeKey k;
+    KH1VertKey vk;
+    if (!kh1_cmd_tintgpu)
+        return;
+    kh1_cmd_tint_pipe(&k);
+    kh1_vertkey_of(&k, &vk);
+    gp_nonote = 1;
+    kh1_cmd_tint_ready = program_key(&k.shader, kh1_vertkey_index(&vk)) != 0;
+    gp_nonote = 0;
+    kh1_vita_log("kh1-vgl: tintgpu=1: the tint filter's program %s\n",
+                 kh1_cmd_tint_ready ? "built" : "failed: the filter by the CPU, as before");
 }
 /* #152: the programs of the last runs (progkeys.bin) built before the game's first frame; a key that no longer builds
  * is left out of the list written next */
@@ -8215,6 +8256,7 @@ int kh1_vita_gxm_init(void) {
                      ? "drawn by the GPU from a staging copy (pendgpu=1)"
                      : "written by the CPU after a wait (pendgpu=0)");
     pk_warm();
+    tint_warm();
     pa_start();
     kh1_gxm_clear(&rec);
     rec.keep.on = 1; /* 2026-11-14 (gxmrec.h bgkeep): this backend draws the keep scene and its copy */

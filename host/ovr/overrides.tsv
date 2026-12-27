@@ -42,6 +42,8 @@ func_001e0338	-	host/ovr/scenetime.c	voice: the script's play of a voice clip, l
 func_001e0528	-	host/ovr/scenetime.c	voice: the script's wait while a clip plays, held while the IOP has not started it (voicehold=1)
 func_001e0498	-	host/ovr/scenetime.c	voice: the script's stop of a clip, logged when before its end
 func_0010cf38	-	host/ovr/scenetime.c	fldtext: a text object's clock, moved by the step's own time (texttime=1)
+# The script's tint filter (docs/ending-load.md "The filter on the GPU"; config tintgpu=, not the neon= mask):
+func_001e15a0	-	host/ovr/screentint.c	screen: the script's tint filter, one draw on the 3D target in place of the store, the grey loop and the load
 # Work counters (issue 187, docs/perfcount.md ppp.*; not the neon= mask): the effect stepper and one effect's step
 func_00181738	-	host/ovr/pppstep.c	ppp: the effect stepper's pass over the effect slots (resets the effects count)
 func_00183840	-	host/ovr/pppstep.c	ppp: one effect's step (ppp.steps, ppp.effects, ppp.parts)

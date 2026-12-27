@@ -129,6 +129,9 @@
  *       rbgsrc=0              #498 (docs/gs-clut-readback.md "rbgsrc"): the target a palette is drawn from is not marked
  *                             as used by the palette's scene (as before); 1, the default: it is, so an upload into it
  *                             waits until the GPU has drawn the palette (the rbgsrc line)
+ *       tintgpu=0             #526 (docs/ending-load.md "The filter on the GPU"): the script's tint filter (the ending's
+ *                             room 31) stores the 3D target, greys it on the CPU and loads it back, once a picture, as
+ *                             the game does; 1, the default: one draw on the 3D target (the tintgpu line)
  *       presuse=0             #510 (docs/gs-clut-readback.md "presuse"): a CPU write into the display target does not wait
  *                             for the present that still reads it (as before); 1, the default: it does, or goes by the
  *                             GPU's copy (the presuse line)
@@ -285,6 +288,10 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "rbgsrc") == 0) { /* #498: vitagl.c rbg_make, the palette's source marked as used */
         extern int kh1_vita_rbgsrc;
         kh1_vita_rbgsrc = atoi(v) != 0;
+    }
+    else if (strcmp(line, "tintgpu") == 0) { /* #526: cmdbuf.c, host/ovr/screentint.c, vitagl.c tint_warm */
+        extern int kh1_cmd_tintgpu;
+        kh1_cmd_tintgpu = atoi(v) != 0;
     }
     else if (strcmp(line, "presuse") == 0) { /* #510: vitagl.c pres_wait, the present's draw waited for */
         extern int kh1_vita_presuse;
@@ -695,6 +702,23 @@ void kh1_keys_gpu_log_window(int part) {
                 vlog("kh1-vita: tgtpsm=%d so far: %u scenes no longer ended, %u ended that were not; %u compared, %u "
                      "differed\n", kh1_cmd_tgtpsm, kh1_cmd_tp_saved, kh1_cmd_tp_added, kh1_cmd_tp_checked, kh1_cmd_tp_bad);
             }
+        }
+        { /* #526 (host/ovr/screentint.c, cmdbuf.c tint_prim): only once the filter has run */
+            extern int kh1_cmd_tintgpu;
+            extern u32 kh1_tint_stat[5];
+            extern volatile u32 kh1_cmd_tint_n, kh1_cmd_tint_miss;
+            static u32 s0[5];
+            u32 n[5], k, any = 0;
+            for (k = 0; k < 5; k++) {
+                n[k] = kh1_tint_stat[k] - s0[k];
+                s0[k] += n[k];
+                any |= kh1_tint_stat[k];
+            }
+            if (any)
+                vlog("kh1-vita: tintgpu=%d: the tint filter's pictures: %u by the GPU; %u by the game's store and load "
+                     "(%u with a task that reads the stored picture, %u the filter's last, %u no GPU way); %u stores at an "
+                     "end; so far %u by the GPU, %u draws, %u not on the 3D target\n", kh1_cmd_tintgpu, n[0],
+                     n[1] + n[2] + n[3], n[1], n[2], n[3], n[4], kh1_tint_stat[0], kh1_cmd_tint_n, kh1_cmd_tint_miss);
         }
         { /* #434 (passinfo=1, vitagl.c): what each pass drew this window */
             extern int kh1_vita_passinfo;
