@@ -10,6 +10,10 @@
  *            The game asks once (mode 0); a further part (mode 1) is empty, as before.
  *   log      nothing for a card with only good names; one line with the number of folders, once.
  *   card kept   the searches change no folder's name and make or remove none. */
+/* as mc_dir.c: without it a 32-bit Linux build's readdir() stops at once on ext4 / overlayfs (#171) */
+#ifndef _FILE_OFFSET_BITS
+#define _FILE_OFFSET_BITS 64
+#endif
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -175,7 +179,7 @@ int main(int argc, char **argv) {
     }
     CHECK("parts: 64 saves beside six other folders", n == 64 && ok == 64);
     names(after, sizeof after);
-    CHECK("card kept: 70 folders", strcmp(before, after) == 0);
+    CHECK("card kept: 70 folders", strlen(before) == 70 * 16 && strcmp(before, after) == 0);
 
     /* endings */
     use("ends");
