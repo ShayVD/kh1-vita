@@ -71,22 +71,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/ending-load.md"
       ],
       "agent": "aa3570cdca6dc7f11"
-    },
-    {
-      "issue": 245,
-      "attempt": 1,
-      "branch": "feat/245-xl-limit-dat-2-5-mb-loads-stall-the-game",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-245",
-      "started_at": "2026-12-27T02:20Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/cd_image.c",
-        "host/port/iop.c",
-        "host/vita/main.c",
-        "docs/vita-build.md"
-      ],
-      "agent": "a65e52123e52d3266",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1096,8 +1080,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "lane": 8,
     "branch": "batch/133",
     "base": "2ca8d3f5",
-    "issues": [],
-    "merges": [],
+    "issues": [
+      245
+    ],
+    "merges": [
+      "218a3d4f"
+    ],
     "step": "collecting"
   },
   "external": [
@@ -1817,3 +1805,4 @@ continue.
 - 2026-12-27T02:39Z vita 8: batch 132's counters, all runs. gummi gpu.gsreads 7201-8100: new 1,204 1,252 1,156 816 972; old (95ec201c) 440 958 1,152 1,054 498; new with snapbits=0 518 980 462. The ranges overlap; a slightly higher mean with snapbits=1 (1,080 against 820 and 653) is not ruled out and would be under 0.5 blocks a frame. di3scene gs.snap.pages 3301-7200: new 1,835 1,833, old 1,685 1,797: about 2 % over the old top, 0.01 pages a frame; use 1,611-1,835 as its spread. No action (runs/batch-132-check)
 - 2026-12-27T02:42Z vita 8: #245 attempt 1 reported: the 1.4 s belonged to the window before the load; the load is one ~70 ms step (the unpacking on the game thread), the slow windows are the GS worker making a new scene's textures; docs/vita-build.md, and the watchdog names the slowest step's frame. Gating
 - 2026-12-27T02:43Z vita 8: filed #532 (unpacking by blocks, func_00120040) and #533 (textures of the first pictures after a room change, after #517) from #245's report. Not filed: PR 353's one 4.4 s stop at frame 3,203 of its dj run (seen once, cause unknown); run folders and the logs' build line disagree on the version
+- 2026-12-27T02:52Z vita 8: #245 gate PASS, merged into batch/133 (218a3d4f)
