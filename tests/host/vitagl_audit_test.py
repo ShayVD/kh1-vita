@@ -44,6 +44,10 @@ static void __attribute__((noinline)) bigpool_make(void) {
     if (sceGxmMapMemory(base, size, 3) < 0) { return; }
     %s
 }
+static int rt_fits(int n) {
+    if (sceGxmCreateRenderTarget(&p, &rt) >= 0) { sceGxmDestroyRenderTarget(rt); return 1; }
+    return 0;
+}
 static void other(void) { %s }
 %s
 """
@@ -102,6 +106,11 @@ class Sources(Case):
         self.fails("vitagl.c: direct GXM use", audit.check_source, "vitagl.c", moved)
         self.fails("menu.c: direct GXM use", audit.check_source, "menu.c", pool())
 
+    def test_a_second_trial_render_target_fails(self):
+        self.fails("vitagl.c: direct GXM use", audit.check_source, "vitagl.c", pool(other="sceGxmCreateRenderTarget(&p, &rt);"))
+        moved = pool().replace("rt_fits", "rt_other")
+        self.fails("vitagl.c: direct GXM use", audit.check_source, "vitagl.c", moved)
+
     def test_the_mapping_gone_fails(self):
         self.fails("vitagl.c: direct GXM use", audit.check_source, "vitagl.c", "int x;")
 
@@ -120,7 +129,8 @@ class Sources(Case):
 
 
 class Symbols(Case):
-    MAP = "         U sceGxmMapMemory\n         U memcpy\n"
+    MAP = "".join("         U %s\n" % s for s in
+                  ("sceGxmCreateRenderTarget", "sceGxmDestroyRenderTarget", "sceGxmMapMemory", "memcpy"))
 
     def test_the_allowed_import_passes(self):
         audit.check_imports("vitagl.c", self.MAP)

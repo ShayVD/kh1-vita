@@ -14,7 +14,8 @@ What it reads: the port's linked ELF with symbols (a D_ name holds its PS2 addre
 and size), decomp/data_relocs.tsv (which words of the PS2's data are pointers, and to what), decomp/src (the lines
 that index a name), and the user's own PS2 ELF, whose code tools/shift/reach_check.py analyses (which object each
 load indexes, and whether the index has a visible bound). Without --ps2 only the names and the C text are used.
-It prints names, addresses and sizes, never a byte of the game.
+It prints names, addresses and sizes, never a byte of the game.  For an index that comes from the disc's data,
+tools/host/idxmax.py reads the largest one there is.
 
 A run is a group of objects whose distances in the port are the PS2's: a read past an object that is not the last of
 its run still gets the PS2's bytes, so what counts is the run's end. One row per object, the riskiest class first:

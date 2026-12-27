@@ -543,3 +543,58 @@ Islands), card b the same without 01 (newest save in world 16 room 29):
 **Why UP presses did not work (#484).** The list wraps: a fresh UP on the first of its 99 rows goes to row 99
 (`func_001fd858`, winmenu_cursor.nostrict.c). Ten UPs from slot 01 so end near slot 90, and the five DOWNs after them on
 another empty row, where CIRCLE loads nothing. This is read from the code, not watched in a run.
+
+## Picture hashes on the item menu (#519)
+
+The ARM host (`kh1-arm-gxm` under qemu, docs/host-container.md) with `KH1_HOST_GXM` set seemed to stop at frame ~3,606 of the
+items route, when the item menu opens (#516), and at frame ~3,025 of `tt` (#513). Neither was a hang. The software stand-in for
+the GPU (`tests/host/gxm_mock.c`) was drawing one very expensive frame, and the game waited for it. Left alone, the unchanged
+host went on by itself both times.
+
+**What it drew.** On `tt` it was the first picture that was due (`KH1_HOST_GXM=101 KH1_HOST_GXM_START=3001`: frame 3,028). On the
+items route no picture was due yet. The menu's background does not change, so the port draws it once into a target of its own and
+copies that (`bgkeep=1`, docs/gpu-fill-2.md). The stand-in draws this scene in whatever frame it falls, also before
+`KH1_HOST_GXM_START`, because later pictures copy it. The items route has two of them:
+
+| route, frame | pixels | before | after |
+| --- | --- | --- | --- |
+| items, 3,609 | 2,584,440 | ~520 s | ~25 s |
+| items, 3,623 | 3,756,024 | over 380 s, not finished | ~37 s |
+| `tt`, 3,028 | ~3.5 million | ~925 s | not timed alone |
+
+(Four or five hosts shared the VM on a busy Mac. The times show the ratio, nothing more.)
+
+**What cost the time.** For every pixel the stand-in read the shader's Cg text again, line by line and name by name
+(`kh1_shader_run`). It now decodes each shader's text once and runs the decoded statements for each pixel.
+
+**How it was seen.** A preloaded watcher printed the frame counters every 10 s and, once the game's frame had not moved for 30 s,
+the stack of every thread. On the items route the counters moved in every one of the 93 readings (pixels drawn, or the frame). In
+all ten takes there, about 22 s apart, the threads were:
+
+- the GPU frame's thread: running, in `kh1_shader_run` or the rasteriser around it, below the stand-in's `flush`;
+- the GS worker: in its frame op, waiting for the recording queue to be empty; the GPU frame's thread runs that queue;
+- the game: in `vblank_one`, waiting for the GS worker to finish an earlier frame.
+
+On `tt` the GPU frame's thread was drawing in all 18 takes. In 13 of them the game waited for room in the native payload pool
+(`kh1_pool_room`, `kh1_pool_get`) with the GS worker idle, in 5 as above. In every take the waits end at a thread that is working.
+
+**On the Vita.** The code that was slow is not in the Vita's build; its GPU draws these frames. The console's log of this menu
+(0.8.312, `runtime/hw-0.8.312/items`) has both kept backgrounds made within one 2 s window that shows 79 pictures.
+
+**Checked** (`runtime/autopilot/runs/issue-519-1/`, the ARM host before and after, picture hashes and GS digests):
+
+| route | hashes the same | digests the same |
+| --- | --- | --- |
+| items to 8,600, every 8th pixel each way (`KH1_HOST_GXM_SPARSE=8`) | 150 of 150 | 344 of 344 |
+| `tt` to 4,500, every 8th pixel | 45 of 45 | 180 of 180 |
+| `dj` to 4,500, every 8th pixel | 15 of 15 | 180 of 180 |
+| `tt`, every pixel, as far as the old host came in 1,650 s | 9 of 9 | 133 of 133 |
+| `dj`, every pixel, as far as the old host came in 1,700 s | 9 of 9 | 156 of 156 |
+
+With every pixel drawn, the items route now reaches its stop line (frame 8,600, 150 hashes, exit 0) in 1,161 s beside three other
+hosts, and `tt` runs to 4,500 (45 hashes) in 370 s. The old host cannot do that in a useful time, so the whole routes are
+compared on every 8th pixel only.
+
+**The switch.** `KH1_HOST_GXM_TEXT=1` reads the text for every pixel, as before. `=2` runs both, compares every variable and prints
+how many runs differ: 0 of 2,897,956 on the items route (use it with `KH1_HOST_GXM_SPARSE`). A shader with a line the decoder does
+not know is run by its text, and the log says so. The line `a kept background rasterised in frame N` tells a slow frame from a hang.

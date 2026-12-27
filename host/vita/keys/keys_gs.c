@@ -80,6 +80,11 @@
  *       heapown=1             #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): a diagnostic, off by default: who
  *                             holds newlib's heap, by the code address that asked (main.c's malloc; the `heap owners`
  *                             lines every 2 s).  A `heapown` before the other keys sees the most blocks
+ *       bigmem=0              #530 (docs/vita-main-memory.md): the GS worker's address table (6 MiB) comes from newlib's
+ *                             heap; 1, the default: from the physically contiguous memory nothing else uses
+ *       eatmem=N              #530, a test switch: N MiB of the app's main memory taken at the start and kept (0: off)
+ *       rtfail=N              #530, a test switch: from GPU frame N on no new target gets a render target, as when the
+ *                             main memory is used up (-N: only one made for one scene a frame); 0, the default: off
  *       texoom=0              2026-11-20 (docs/native-map-renderer.md "The new area's collapse"): a texture the cache
  *                             cannot allocate (the heap full) is refused (a loose texture converted on every use), as
  *                             before; 1, the default: the oldest entries not drawn this frame are dropped and it is kept
@@ -248,6 +253,9 @@
  *                             only the pages the GPU thread's readers can read (the uploads into the targets' pages,
  *                             the loose textures'), and no copy at all in a frame op that changed none of them
  *                             (host/null/gsmem.c, pipes.c; docs/gs-frame-op.md); 2: every upload's pages kept too
+ *       snapbits=0            #513 (docs/gs-worker-ops.md "The upload's pages against the targets'"): snapoff=1 looks at an
+ *                             upload's 512 page bits one by one, as before; 1, the default: 16 words against a bit map
+ *                             of the targets' pages; 2: check mode, both compared (the `snapbits=` line)
  *       natgsdirect=0         #324: every PATH1 mark (a VU1 program start on VIF1) a GS queue op of its own (as before);
  *                             1: the marks held on the game thread and handed to the GS worker inside the op that
  *                             follows them (a natdirect payload's, a map chain's, or one op of n marks), the same calls
@@ -558,6 +566,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "snapchunk") == 0) { extern int kh1_pipes_snapchunk; kh1_pipes_snapchunk = atoi(v); } /* #182 */
     else if (strcmp(line, "snapback") == 0) { extern int kh1_pipes_snapback; kh1_pipes_snapback = atoi(v) != 0; } /* #204 */
     else if (strcmp(line, "snapoff") == 0) { extern int kh1_pipes_snapoff; kh1_pipes_snapoff = atoi(v); } /* #329 */
+    else if (strcmp(line, "snapbits") == 0) { extern int kh1_pipes_snapbits; kh1_pipes_snapbits = atoi(v); } /* #513 (pipes.c) */
     else if (strcmp(line, "natgsdirect") == 0) kh1_dma_natgsdirect = atoi(v); /* #324 (dmawalk.c pm_*) */
     else if (strcmp(line, "gifrec") == 0) kh1_dma_gifrec = atoi(v); /* #325 (dmawalk.c w_grec) */
     else if (strcmp(line, "grecprof") == 0) { /* 2026-11-26 (dmawalk.c w_grec's parts) */
@@ -598,6 +607,9 @@ int kh1_keys_gs(char *line, char *v) {
         int mb = atoi(v);
         if (mb >= 0 && mb <= 32) kh1_heap_reserve = (u32)mb << 20;
     }
+    else if (strcmp(line, "bigmem") == 0) { extern int kh1_vita_bigmem; kh1_vita_bigmem = atoi(v); } /* #530 (main.c) */
+    else if (strcmp(line, "eatmem") == 0) { extern void kh1_vita_eatmem(int); kh1_vita_eatmem(atoi(v)); } /* #530, a test (main.c) */
+    else if (strcmp(line, "rtfail") == 0) { extern int kh1_vita_rtfail; kh1_vita_rtfail = atoi(v); } /* #530, a test (vitagl.c) */
     else if (strcmp(line, "heapown") == 0) { extern void kh1_vita_heapown_start(void); if (atoi(v)) kh1_vita_heapown_start(); } /* #499 */
     else if (strcmp(line, "texoom") == 0) kh1_texcache_oom = atoi(v); /* 2026-11-20 (texcache.c take) */
     else if (strcmp(line, "texrefuse") == 0) { extern int kh1_pipes_texrefuse; kh1_pipes_texrefuse = atoi(v); } /* #179 */
@@ -1692,9 +1704,9 @@ void kh1_keys_gs_log_window(int part) {
                     sceKernelGetFreeMemorySize(&fm);
                     if (room << 10 < kh1_vita_heap_least) kh1_vita_heap_least = room << 10;
                     len = snprintf(line, sizeof line, "kh1-vita: heap: %u KiB free of %u (%u never asked for), the least "
-                                   "so far %u; the app's memory no block has taken: %u KiB (CDRAM %u, physically "
+                                   "so far %u; the app's memory no block has taken: %d KiB (CDRAM %u, physically "
                                    "contiguous %u); %u allocations failed (%u in all)", room, _newlib_heap_size_user >> 10,
-                                   (_newlib_heap_size_user - (u32)mi.arena) >> 10, kh1_vita_heap_least >> 10, (u32)fm.size_user >> 10,
+                                   (_newlib_heap_size_user - (u32)mi.arena) >> 10, kh1_vita_heap_least >> 10, fm.size_user / 1024,
                                    (u32)fm.size_cdram >> 10, (u32)fm.size_phycont >> 10, kh1_vita_heap_fails - hf0,
                                    kh1_vita_heap_fails);
                     hf0 = kh1_vita_heap_fails;
@@ -1826,6 +1838,15 @@ void kh1_keys_gs_log_window(int part) {
                  kh1_pipes_snapoff, s1[0] - s0[0], s1[1] - s0[1], s1[2] - s0[2], s1[3] - s0[3], s1[4] - s0[4],
                  s1[5] - s0[5], s1[6] - s0[6], s1[7] - s0[7], kh1_gsmem_snap_nwant);
             memcpy(s0, s1, sizeof s0);
+            { /* #513 (pipes.c snapbits) */
+                extern int kh1_pipes_snapbits;
+                extern u32 kh1_pipes_snapbits_n[3];
+                static u32 q0[3];
+                const u32 *q = kh1_pipes_snapbits_n;
+                vlog("kh1-vita: snapbits=%d: check: %u uploads' pages compared, %u differ, %u not compared (the targets' "
+                     "pages were being written)\n", kh1_pipes_snapbits, q[0] - q0[0], q[1] - q0[1], q[2] - q0[2]);
+                memcpy(q0, q, sizeof q0);
+            }
         }
         { /* #324 (natgsdirect=, dmawalk.c pm_*): the PATH1 marks and the ops that carried them; #356: the texture
            * sends folded into the payload ops */

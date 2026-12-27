@@ -12,7 +12,7 @@ without changing the picture, and says what the count rules out. **Nothing here 
 session has the console): the pixel counts and the picture checks are the host's GPU stand-in's, Vita3K ran the
 build, and the gain is an estimate whose basis is given.
 
-**The count** (step 1). `fillstat=` adds up bounding boxes of the GS path's primitives for the whole frame: no pass,
+**The count** (step 1). `fillstat=` added up bounding boxes then (triangle areas since #527, [DEBUG.md](DEBUG.md)): no pass,
 no draw kind, nothing for the native draws, and a box is not the pixels (a window of the busier view reads 37-52 M
 pixels of boxes, 12-20 M blended, for 32 pictures; the count below is 1.8 M pixels a picture, 0.64 M blended). So
 the count is made where pixels are: the host's stand-in for sceGxm (tests/host/gxm_mock.c, the `kh1-arm-gxm` binary)

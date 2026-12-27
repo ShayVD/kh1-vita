@@ -328,6 +328,33 @@ static void hp_fail(u32 n, u32 ra) {
     kh1_vita_heap_fail[i][2] = n;
     if (n > kh1_vita_heap_fail[i][3]) kh1_vita_heap_fail[i][3] = n;
 }
+/* #530 (docs/vita-main-memory.md): a large table of the port's outside the app's main memory: the physically contiguous
+ * part (26 MiB, which the port leaves free but for a movie's frames when CDRAM is full), cached like any other RAM.  The
+ * main memory is what GXM makes each render target from, and the game crashed when none was left.  0 when there is none:
+ * the caller takes the heap.  Never given back.  bigmem=0 (a test switch): always 0 */
+int kh1_vita_bigmem = 1;
+void *kh1_plat_bigmem(u32 bytes, const char *name) {
+    void *base = 0;
+    SceUID b;
+    bytes = (bytes + 0xFFFFFu) & ~0xFFFFFu;
+    if (!kh1_vita_bigmem) return 0;
+    b = sceKernelAllocMemBlock(name, SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, bytes, NULL);
+    if (b >= 0 && sceKernelGetMemBlockBase(b, &base) < 0) {
+        sceKernelFreeMemBlock(b);
+        base = 0;
+    }
+    kh1_vita_log("kh1-vita: bigmem=1: %s, %u KiB of physically contiguous memory: %s (%08x)\n", name, bytes >> 10,
+                 base ? "taken" : "none, the heap instead", (u32)b);
+    return base;
+}
+/* #530, a test switch (eatmem=N): take N MiB of the app's main memory at the start and keep them, since Vita3K has no such
+ * limit and a console route seldom ends as short of it as a long game does */
+void kh1_vita_eatmem(int mib) {
+    SceUID b;
+    if (mib < 1 || mib > 64) return;
+    b = sceKernelAllocMemBlock("kh1_eatmem", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, (SceSize)mib << 20, NULL);
+    kh1_vita_log("kh1-vita: eatmem=%d: %s (%08x)\n", mib, b >= 0 ? "taken" : "refused", (unsigned)b);
+}
 /* the heap's free bytes (texcache.c, pipes.c: heapres=), in pieces or never asked for; the least any look found */
 u32 kh1_vita_heap_least = ~0u;
 u32 kh1_vita_heap_room(void) {
@@ -3660,28 +3687,28 @@ static int watchdog(SceSize args, void *argp) {
                                 fc0 = kh1_gxm_fragcut_draws; fe0 = kh1_gxm_fragcut_exact;
                             }
                         }
-                        { /* 0.0.68 (cmdbuf.c fillstat) */
+                        { /* 0.0.68 (cmdbuf.c fillstat; #527: triangle areas; an M here is 1,024 K pixels, 1,048,576) */
                             extern int kh1_cmd_fillstat;
                             extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims, kh1_cmd_fill_a0kpx,
                                 kh1_cmd_fill_a0prims, kh1_cmd_fill_a0wkpx;
                             static u32 fk0, fb0, fp0, fa0, fan0, faw0;
                             vlog("kh1-vita: fillstat=%d: the GS path's draws cover ~%u M pixels a window (%u M blended) in %u "
-                                 "primitive groups (bounding boxes); invisible (alpha 0, a blend that keeps the colour): %u M "
-                                 "pixels in %u groups, %u M of them writing the frame's alpha\n", kh1_cmd_fillstat,
+                                 "triangles (their area inside the target); invisible (alpha 0, a blend that keeps the "
+                                 "colour): %u M pixels in %u triangles, %u M of them writing the frame's alpha\n", kh1_cmd_fillstat,
                                  (kh1_cmd_fill_kpx - fk0) >> 10, (kh1_cmd_fill_bkpx - fb0) >> 10, kh1_cmd_fill_prims - fp0,
                                  (kh1_cmd_fill_a0kpx - fa0) >> 10, kh1_cmd_fill_a0prims - fan0, (kh1_cmd_fill_a0wkpx - faw0) >> 10);
                             fa0 = kh1_cmd_fill_a0kpx;
                             fan0 = kh1_cmd_fill_a0prims;
                             faw0 = kh1_cmd_fill_a0wkpx;
-                            { /* 2026-11-17 (cmdbuf.c fill_box, docs/waterfall-fill.md): the alpha test's discards */
+                            { /* 2026-11-17 (cmdbuf.c fillstat, docs/waterfall-fill.md): the alpha test's discards */
                                 extern u32 kh1_cmd_fill_dkpx[4], kh1_cmd_fill_dn[4], kh1_cmd_fill_adn;
                                 static u32 dk0[4], dn0[4], ad0;
                                 u32 q;
                                 if (kh1_cmd_fillstat)
-                                    vlog("kh1-vita: fillstat discards: blended groups whose shader discards, M pixels "
-                                         "(groups): alpha 0 in its place would change nothing %u (%u), only the frame's "
+                                    vlog("kh1-vita: fillstat discards: blended triangles whose shader discards, M pixels "
+                                         "(triangles): alpha 0 in its place would change nothing %u (%u), only the frame's "
                                          "alpha %u (%u), more %u (%u); of the first two, failing only at alpha 0 %u (%u); "
-                                         "groups reading the frame's alpha %u\n",
+                                         "triangles reading the frame's alpha %u\n",
                                          (kh1_cmd_fill_dkpx[0] - dk0[0]) >> 10, kh1_cmd_fill_dn[0] - dn0[0],
                                          (kh1_cmd_fill_dkpx[1] - dk0[1]) >> 10, kh1_cmd_fill_dn[1] - dn0[1],
                                          (kh1_cmd_fill_dkpx[2] - dk0[2]) >> 10, kh1_cmd_fill_dn[2] - dn0[2],
@@ -3693,7 +3720,7 @@ static int watchdog(SceSize args, void *argp) {
                                     extern u32 kh1_drawstate_nodiscard_n;
                                     static u32 ak0[3], akp0[3], nd0;
                                     if (kh1_cmd_fillstat)
-                                        vlog("kh1-vita: fillstat alpha readers (groups, K pixels): C = Ad blends %u (%u), "
+                                        vlog("kh1-vita: fillstat alpha readers (triangles, K pixels): C = Ad blends %u (%u), "
                                              "frame reads %u (%u), DATE set-ups %u (%u); fxnodiscard=%d: %u draw states "
                                              "made with no discard\n", kh1_cmd_fill_adk[0] - ak0[0],
                                              kh1_cmd_fill_adkpx[0] - akp0[0], kh1_cmd_fill_adk[1] - ak0[1],

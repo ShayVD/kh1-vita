@@ -6151,9 +6151,38 @@ static void snap_tried(void) {
  * Vita's main.c sets 1 when gsreadsrc is on, 0 when off; the host takes 1 */
 int kh1_pipes_snapoff = -1;
 static volatile u8 snap_tpg[512]; /* (pages in a recorder target's range: [FBP, FBP + its pages), as tgt_at reads them) */
+/* #513 (docs/gs-worker-ops.md "The upload's pages against the targets'"; config snapbits=, host KH1_HOST_SNAPBITS): 1, the
+ * default: an upload's 16 words of pages are tested against snap_tbit, snap_tpg as bits, a word at a time.  0: its 512
+ * page bits one by one against snap_tpg, as before.  2: check mode, both, 0's answer taken (kh1_pipes_snapbits_n: [0]
+ * compared, [1] not the same, [2] not compared, a frame op was writing the maps).  Both maps have one writer
+ * (snap_targets) and only grow, as the recorder's targets do: it drops none, and none gets smaller */
+int kh1_pipes_snapbits = 1;
+u32 kh1_pipes_snapbits_n[3];
+static volatile u32 snap_tbit[16];
+static volatile u32 snap_tseq; /* (check mode: odd while snap_targets writes the maps) */
 u32 kh1_pipes_snapoff_xfers, kh1_pipes_snapoff_xwant; /* uploads seen, of them wanted (into a target's pages, or all) */
 extern int kh1_cmd_tgtpsm; /* #486 (cmdbuf.c) */
 void kh1_cmd_rect_pages(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, u32 *pg);
+/* #513: 1 when one of a rectangle's pages (512 bits) is a target's */
+static int snap_tbit_any(const u32 *pg) {
+    u32 i, any = 0;
+    for (i = 0; i < 16; i++) any |= pg[i] & snap_tbit[i];
+    return any != 0;
+}
+static int snap_bits_check(const u32 *pg) { /* (snapbits=2) */
+    u32 s = __atomic_load_n(&snap_tseq, __ATOMIC_SEQ_CST);
+    int bits = snap_tbit_any(pg), old = 0;
+    u32 p;
+    for (p = 0; p < 512 && !old; p++) old = (pg[p >> 5] >> (p & 31) & 1) && snap_tpg[p];
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if ((s & 1) || s != snap_tseq) {
+        kh1_pipes_snapbits_n[2]++;
+        return old;
+    }
+    kh1_pipes_snapbits_n[0]++;
+    if (bits != old) kh1_pipes_snapbits_n[1]++;
+    return old;
+}
 static void snap_want_xfer(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi) {
     u32 bp = bb_hi & 0x3FFF, bw = bb_hi >> 16 & 63, psm = bb_hi >> 24 & 63, dx = pos_hi & 2047, dy = pos_hi >> 16 & 2047;
     u32 w = reg_lo & 0xFFF, h = reg_hi & 0xFFF, p0, p1, p, hit = kh1_pipes_snapoff == 2;
@@ -6164,7 +6193,9 @@ static void snap_want_xfer(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi
     if (!hit && kh1_cmd_tgtpsm) { /* (#486: as cmdbuf.c tgt_at: the pages its own format puts it in) */
         u32 pg[16];
         kh1_cmd_rect_pages(psm, bp, bw, dx, dy, w, h, pg);
-        for (p = 0; p < 512 && !hit; p++) hit = (pg[p >> 5] >> (p & 31) & 1) && snap_tpg[p];
+        if (kh1_pipes_snapbits == 1) hit = snap_tbit_any(pg); /* #513 */
+        else if (kh1_pipes_snapbits) hit = snap_bits_check(pg);
+        else for (p = 0; p < 512 && !hit; p++) hit = (pg[p >> 5] >> (p & 31) & 1) && snap_tpg[p];
     } else if (!hit) { /* (tgtpsm=0: CT32 pages of 64 x 32 pixels) */
         u32 bw1 = bw ? bw : 1, w1 = w ? w : 1, h1 = h ? h : 1;
         p0 = bp / 32 + dy / 32 * bw1 + dx / 64;
@@ -6177,12 +6208,29 @@ static void snap_want_xfer(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi
 }
 /* the recorder's targets' page ranges (the recording side, at its frame op) */
 static void snap_targets(void) {
-    u32 i, q, f, n;
+    u32 i, q, f, n, w[16];
+    int chk = kh1_pipes_snapbits == 2;
+    if (chk) __atomic_store_n(&snap_tseq, snap_tseq + 1, __ATOMIC_SEQ_CST);
+    if (chk) __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    memset(w, 0, sizeof w);
     for (i = 0; i < rec->ntgt && i < KH1_CMD_TARGETS; i++) {
         f = rec->tgt[i] >> 8 & 0xFFF;
         n = rec->tpages[i];
-        for (q = f; q < f + n && q < 512; q++) snap_tpg[q] = 1;
+        n = f + n < 512 ? f + n : 512; /* (its end) */
+        for (q = f; q < n; q = (q | 31) + 1) /* #513: the pages of a word at once */
+            w[q >> 5] |= ~0u << (q & 31) & (n >= (q | 31) + 1 ? ~0u : (1u << (n & 31)) - 1);
+        if (kh1_pipes_snapbits != 1)
+            for (q = f; q < n; q++) snap_tpg[q] = 1;
     }
+    for (i = 0; i < 16; i++) {
+        n = w[i] & ~snap_tbit[i]; /* (new ones: none in most frames) */
+        if (!n) continue;
+        if (kh1_pipes_snapbits == 1) /* (snap_tpg follows, for tgtpsm=0's look) */
+            for (q = 0; q < 32; q++)
+                if (n >> q & 1) snap_tpg[i * 32 + q] = 1;
+        snap_tbit[i] |= n;
+    }
+    if (chk) __atomic_store_n(&snap_tseq, snap_tseq + 1, __ATOMIC_SEQ_CST);
 }
 /* the host's KH1_HOST_SNAPLOG=N: a line every N GS worker frames (#329's counts by route) */
 static u32 snap_log_n;
@@ -6463,6 +6511,7 @@ void kh1_pipes_frame(void) {
         if ((e = getenv("KH1_HOST_SNAPOFF")) != 0) kh1_pipes_snapoff = (int)strtoul(e, 0, 0); /* #329 */
         if (kh1_pipes_snapoff < 0) kh1_pipes_snapoff = 1;
         kh1_gsmem_snapoff = kh1_pipes_snapoff != 0;
+        if ((e = getenv("KH1_HOST_SNAPBITS")) != 0) kh1_pipes_snapbits = (int)strtoul(e, 0, 0); /* #513 */
         if ((e = getenv("KH1_HOST_SNAPLOG")) != 0) snap_log_n = (u32)strtoul(e, 0, 0);
         if ((e = getenv("KH1_HOST_RPSRC")) != 0) kh1_pipes_rpsrc = (int)strtoul(e, 0, 0); /* #405 */
         if ((e = getenv("KH1_HOST_CLUTMM")) != 0) kh1_pipes_clutmm = (int)strtoul(e, 0, 0); /* #415 */
@@ -6701,6 +6750,9 @@ void kh1_pipes_report(void) {
                "copy read %u times, %u on a page left out; %u of %u uploads wanted, %u pages wanted\n", kh1_pipes_snapoff,
                kh1_gsmem_snap_pages, kh1_gsmem_snap_left, kh1_gsmem_snap_skips, kh1_gsmem_snap_reads,
                kh1_gsmem_snap_stale, kh1_pipes_snapoff_xwant, kh1_pipes_snapoff_xfers, kh1_gsmem_snap_nwant); /* #329 */
+        printf("kh1-host: snapbits=%d: check: %u uploads' pages compared, %u differ, %u not compared (the targets' pages "
+               "were being written)\n", kh1_pipes_snapbits, kh1_pipes_snapbits_n[0], kh1_pipes_snapbits_n[1],
+               kh1_pipes_snapbits_n[2]); /* #513 */
         if (kh1_pipes_snap_lost) /* #195 */
             printf("kh1-host: the frame's copies given up %u times, taken up again %u times (snapback %d)\n",
                    kh1_pipes_snap_lost, kh1_pipes_snap_back, kh1_pipes_snapback);

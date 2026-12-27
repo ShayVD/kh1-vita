@@ -377,6 +377,9 @@ tail -n 1 "$W/ret.log"
 # elf-drafts: the EE interpreter tools/host/draftcheck.py checks the main ELF's drafts in (hand-made words, no game data)
 python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
 python3 -I "$ROOT/tools/host/overreads_test.py" || exit 1
+# #530: the VPK build's limit on the program's static memory
+python3 -I "$ROOT/tests/host/staticmem_test.py" > "$W/staticmem.log" || { cat "$W/staticmem.log" >&2; exit 1; }
+tail -n 1 "$W/staticmem.log"
 # #509: the vitaGL backend's audit (scripts/audit_vitagl_backend.py) on made-up input, then on the port's own sources: every
 # recorder operation has its case and no file calls GXM directly but where the script allows it (no Vita toolchain needed)
 python3 -I "$ROOT/tests/host/vitagl_audit_test.py" 2> "$W/vglaudit.log" || { cat "$W/vglaudit.log" >&2; exit 1; }
@@ -422,6 +425,35 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -
     "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
 "$W/snapchunk_test" > "$W/snapchunk.log" || { cat "$W/snapchunk.log"; exit 1; }
 tail -n 1 "$W/snapchunk.log"
+# #527 (host/port/cmdbuf.c kh1_cmd_tri_area / fill_frame, config fillstat= / gsfill=): the area of the GS path's triangles
+# inside the target they draw into, on made-up triangles and on a recorded scene of known size.  Built as snapchunk_test
+# is (32-bit when gcc -m32 links, else natively); the test includes cmdbuf.c, so the mutants are other copies of it
+FILLAREACC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/host/port" -I"$ROOT/include"
+    -I"$ROOT/host/include" -I"$ROOT/host/null" "$ROOT/tests/host/fillarea_test.c" "$ROOT/host/null/gsregs.c"
+    "$ROOT/host/null/gsmem.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c"
+    "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c"
+    "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c"
+    "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c"
+    "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c"
+    "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c"
+    "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c")
+gcc "${FILLAREACC[@]}" -o "$W/fillarea_test"
+"$W/fillarea_test" > "$W/fillarea.log" || { grep fillarea_test "$W/fillarea.log"; exit 1; }
+tail -n 1 "$W/fillarea.log"
+# the mutants: NAME|sed expression on cmdbuf.c (each must change exactly one line)
+FILLAREA_MUT=('no clip|s/^    for (e = 0; e < 4; e++) {.*/    for (e = 0; e < 0; e++) {/'
+              'a fixed 678 wide|s/^    lim\[2\] = (f32)(x1 - x0);/    lim[2] = 678.0f;/'
+              'a NaN corner taken|s/^    return (w \& 0x7FFFFFFFu) >= 0x49800000u;/    return 0;/'
+              'counted twice|s/^        o->px += px;/        o->px += px + px;/'
+              'the parts of a K pixel lost|s/^    \*rem = (f32)(t - k);/    *rem = 0;/')
+for m in "${FILLAREA_MUT[@]}"; do
+  sed "${m#*|}" "$ROOT/host/port/cmdbuf.c" > "$W/fillarea_cmdbuf.c"
+  [ "$(diff "$ROOT/host/port/cmdbuf.c" "$W/fillarea_cmdbuf.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: fillarea mutant ${m%%|*} no longer applies to host/port/cmdbuf.c" >&2; exit 1; }
+  gcc "${FILLAREACC[@]}" -DCMDBUF_C="\"$W/fillarea_cmdbuf.c\"" -o "$W/fillarea_mut"
+  if "$W/fillarea_mut" > "$W/fillarea_mut.log"; then echo "fillarea_test: mutant ${m%%|*} not caught" >&2; exit 1; fi
+done
+echo "fillarea_test: the mutants caught (${#FILLAREA_MUT[@]} of ${#FILLAREA_MUT[@]})"
 # #195 / #202 (host/null/pipes.c snap_give_up / snap_try / snap_tried, config snapchunk=): the return to the GPU
 # thread's copies after a failed copy (one forced failure back KH1_SNAP_RETRY frames later with lz_off's switches
 # restored, the retry gap doubling while tries fail, snapback=0 never trying, a real failure under a 3 MiB heap
@@ -476,6 +508,37 @@ for m in "${SNAPOFF_MUT[@]}"; do
   if "$W/snapoff_mut" > "$W/snapoff_mut.log"; then echo "snapoff_test: mutant ${m%%|*} not caught" >&2; exit 1; fi
 done
 echo "snapoff_test: the mutants caught (${#SNAPOFF_MUT[@]} of ${#SNAPOFF_MUT[@]})"
+# #513 (host/null/pipes.c, config snapbits=): whether an upload lies in a target's pages, by a bit map of them, by their
+# bytes and by the check mode of both, against a model of its own while targets are added and grow; the check mode with
+# the frame op on a thread of its own.  Built as snapchunk_test is, with the same sources, then with copies of pipes.c
+# whose bit map misses an update: the check mode must report each.
+SNAPBITS=("$ROOT/tests/host/snapbits_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c"
+  "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c"
+  "$ROOT"/host/port/{canvas,batch,vertex,target,drawstate,blend,atest,depth,sampler,texfmt,texfunc,primasm,ring}.c
+  "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c"
+  "$ROOT"/host/port/{cmdbuf,drawstat,palcache,texcache,shadergen,gxmrec,natdraw}.c)
+SNAPBITSCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -pthread -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${SNAPBITSCC[@]}" -I"$ROOT/host/null" -o "$W/snapbits_test" "${SNAPBITS[@]}"
+"$W/snapbits_test" > "$W/snapbits.log" || { cat "$W/snapbits.log"; exit 1; }
+tail -n 1 "$W/snapbits.log"
+# the mutants: NAME|sed expression on pipes.c (each must change exactly one line)
+SNAPBITS_MUT=(
+  'word-once|s/^        if (!n) continue;$/        if (!n || snap_tbit[i]) continue;/'
+  'last-word|s/^    for (i = 0; i < 16; i++) {$/    for (i = 0; i < 15; i++) {/'
+  'end-page|s/(1u << (n \& 31)) - 1);$/((1u << (n \& 31)) - 1) >> 1);/'
+  'one-word|s/for (q = f; q < n; q = (q | 31) + 1) \/\* #513/for (q = f; q < n; q = 512) \/* #513/'
+  'targets-first|/^static void snap_targets(void) {$/,/^}$/s/^    for (i = 0; i < rec->ntgt \&\& i < KH1_CMD_TARGETS; i++) {$/    for (i = 0; i < rec->ntgt \&\& i < KH1_CMD_TARGETS; i++) { if (i > 8 \&\& chk) { f = rec->tgt[i] >> 8 \& 0xFFF; for (q = f; q < f + rec->tpages[i] \&\& q < 512; q++) snap_tpg[q] = 1; continue; }/'
+)
+mkdir -p "$W/snapbits_mut"
+for m in "${SNAPBITS_MUT[@]}"; do
+  sed "${m#*|}" "$ROOT/host/null/pipes.c" > "$W/snapbits_mut/pipes.c"
+  [ "$(diff "$ROOT/host/null/pipes.c" "$W/snapbits_mut/pipes.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: snapbits mutant ${m%%|*} no longer applies to host/null/pipes.c" >&2; exit 1; }
+  gcc "${SNAPBITSCC[@]}" -I"$W/snapbits_mut" -I"$ROOT/host/null" -o "$W/snapbits_mutant" "${SNAPBITS[@]}"
+  "$W/snapbits_mutant" mut > "$W/snapbits_mut.log" ||
+    { echo "snapbits_test: mutant ${m%%|*} not caught by the check mode" >&2; exit 1; }
+done
+echo "snapbits_test: the check mode caught the mutants (${#SNAPBITS_MUT[@]} of ${#SNAPBITS_MUT[@]})"
 # 2026-12-11 (docs/ard-align.md, include/platform/ovl.h PlatArdAlign): the game's func_00132790 on an area set whose room
 # table (and fallback block) a fan patch left 2 bytes off their alignment, as the Olympus Coliseum's he02.ard on a
 # user's English disc: the same list as from the aligned file, parsed from aligned copies (none for the aligned one).

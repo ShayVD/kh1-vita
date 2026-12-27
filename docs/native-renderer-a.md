@@ -773,7 +773,8 @@ largest class at both places.
 
 `KH1_HOST_GSFILL=F0,F1` (needs `KH1_HOST_GSQ_CHECK=1`, which runs the recorder) groups the draws into the 3D target
 that the probe's class 5 holds (every 3D-target draw not in natvb's cache) by texture, blend and state, from frame F0
-to F1, at the end of each recorded frame (cmdbuf.c `gsfill`). GS path primitives get their screen bounding box; native
+to F1, at the end of each recorded frame (cmdbuf.c `gsfill`; `gsfill=F0,F1[,STEP]` on the Vita since #527). GS path
+primitives got their screen bounding box here, the area inside the target since #527 ([DEBUG.md](DEBUG.md)); native
 draws kept in the ring (matrices, skinned, joined indices) only their draws and vertices (not transformed yet).
 
 **The beach (beach_still_vita.txt, 1:0, frames 4150-4400).** The GS path covers ~1.03 M pixels a recorded frame; one
