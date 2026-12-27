@@ -19,9 +19,11 @@ Read by hand: the 99 objects of the tool's upper classes. The build measured is 
     reviewed rows, so the tables below leave it out.
   - `D_00306850`: **new**. Its last u16 is cut off. Harmless today by luck: the PS2's value is 0, and the port has two
     padding bytes there that are 0 too. Nothing guarantees that padding. See "D_00306850" below.
-- **Not visible in the code: 5 objects**, `D_003514E8`, `D_00469FC8`, `D_00494C00`, `D_002E2FCF` and `D_0030884F`. The
-  index comes from the disc's data, a script or a caller I did not follow, and nothing checks it where it is used.
-- **The other 92 are safe (74), kept (16) or of no use to the PS2 (2)**, as defined under "Verdicts".
+- **The other 97 are safe (79), kept (16) or of no use to the PS2 (2)**, as defined under "Verdicts". Five of the safe
+  ones, `D_003514E8`, `D_00469FC8`, `D_00494C00`, `D_002E2FCF` and `D_0030884F`, take their index from the disc's data
+  and nothing checks it. Issue 523 read the largest index from the disc; see "Indexes that come from the disc".
+- **One write outside its array, found by issue 523**: `D_006450C0`, when a save folder's name does not end in 01 to
+  99. The game makes no such name. See "Reads before the start".
 - No second case of 332's kind (a function table with one more function behind it that code calls) was found among them.
 
 ## How to run it
@@ -56,7 +58,8 @@ tool prints these as `cut?`. There are 5 in the whole image:
 
 - `D_003DABCC` on the end of `D_003D9FE0`: cut and read (issue 332), handled.
 - `D_00307226` on the end of `D_00306850`: cut and read, harmless today.
-- `D_002E2FCF` on the end of `D_002E2FB8`: the cut byte is not read, that index is checked below 20 of 23.
+- `D_002E2FCF` on the end of `D_002E2FB8`: the cut byte is not read, that index is checked below 20 of 23. It is indexed
+  by an item's number, from 1.
 - `D_0030884F` on the end of `D_003085D8`: the cut byte is half of element 315. Its index is a kind, and the table next
   to it has room for 8 kinds.
 - `D_00308874` on the end of `D_0030884F`: no cut, a table of offsets starts there. It is only 4-byte aligned.
@@ -85,7 +88,8 @@ elements). Neither shows a cut one among them. A read past one of these gave the
   rows given. The index's own limit was not looked for in these rows.
 - **no PS2 use**: the bound is not visible, but the PS2's next word cannot serve as an element (a call or a DMA send
   through it would have gone to address 0), so the shipped game cannot depend on it.
-- **not visible**: the index comes from the disc or a script and I could not tell its largest value.
+- **not visible**: the index comes from the disc or a script and I could not tell its largest value. No row has this
+  verdict since issue 523.
 - **over-read**: confirmed.
 
 ### Function-pointer tables
@@ -131,11 +135,11 @@ elements). Neither shows a cut one among them. A read past one of these gave the
 | D_00308874 | safe | game/datatbl.c:46 | 6 | offsets counted from the address 4 before the table; that address is only built. Callers pass 0, 1, 5 and 6, and those offsets land inside the object |
 | D_002C6460 | safe | obj/actor.c:90, 92 | 10 of 11 | checked below 11 when the id has no record, a known class when it has one |
 | D_002E2FB8 | safe | obj/objfx.nostrict.c:43 | 19 of 23 | checked below 20 |
-| D_003514E8 | not visible | obj/class1b.nostrict.c:274 | 9 entries | a byte of the item's record, from the disc |
+| D_003514E8 | safe | obj/class1b.nostrict.c:274 | 8 of 9 | byte 3 of an item's record, from the disc: the largest of all 256 records (idxmax.py) |
 | D_0035BC80 | safe | ai/partyai.nostrict.c:74 | 9 of 10 | the party member's number. The function starts a party member's AI |
 | D_003F6568 | safe | menu/journal_s5.c:465 | 8 of 10 | from a list of the numbers 1 to 8 (lines 89 to 96) |
 | D_00469FB0 | safe | hud/timload.c:80, 82 | 4 of 6 | the picture's type byte, not checked. The two pictures in the program that use it have types 3 and 4; no other caller was found |
-| D_00469FC8 | not visible | util/decode.c:32 | 2 of 4 defined, entry 3 is 0 | the method byte of a packed block from the disc |
+| D_00469FC8 | safe | util/decode.c:32 | 1 (0 to 2 defined, entry 3 is 0) | the method byte of a packed block, from the disc (idxmax.py): the gummi help's picture; no movie has a packed packet |
 | D_0052AE70 | safe | game/partyutil.c:99, obj/plctl.c:108 | 9 of 10 | the party member's number; the fill loop goes to 10 |
 | D_00575090 | safe | ai/partyctl.c:168, ai/partyctl.nostrict.c:2216, 2410 | 39 of 40 | every loop ends at 40 |
 
@@ -160,7 +164,7 @@ elements). Neither shows a cut one among them. A read past one of these gave the
 | D_003E3D70, D_003E3E50 | kept | game/gamedata.c:620, 640, menu/equip.c:503 | a party member's number, room for 260 | |
 | D_003F2BD8, D_003F2C40, D_003F2C50 | kept | text/winpart.nostrict.c:285, text/winrow.c:99, 185 | room for 44 rows and more | the windows' part tables |
 | D_003F4CF0 | kept | menu/journalfx.nostrict.c:46, 146, 247 | room for 125 rows more | |
-| D_00494C00 | not visible | gfx/grideff.c:633, 645, gfx/grideff.nostrict.c:218 | 31 of 32 in the loops | the two script functions vm_lib.c:3982 and 3988 store at a number the script gives. A write, not only a read |
+| D_00494C00 | safe | gfx/grideff.c:633, 645, gfx/grideff.nostrict.c:218 | 31 of 32 in the loops, 1 to 30 from the scripts | the two script functions vm_lib.c:3982 and 3988 store at a number the script gives, not checked. The disc's 495 calls give 1 to 30 (idxmax.py) |
 | D_004DBC20 | safe | gfx/roommdl.c:164, 226 | 63 of 64, twice | |
 | D_004E0428 | safe | coll/mapcoll.c:593 | 1023 of 2050 | each of the 1024 marks is counted once |
 | D_004E2430, D_004E2450, D_004E2458 | safe | coll/colobj.c:69, 292, 312, 341 | 63 of 64 | one table; the names are its columns |
@@ -182,8 +186,8 @@ elements). Neither shows a cut one among them. A read past one of these gave the
 |---|---|---|---|---|
 | D_00304B88 | safe | game/memberdata.c:177 | 9 of 10 | the party member's number |
 | D_002BD160 | safe | coll/mapcoll.c:390, 1424, 2358 | 3 of 4 | used for four corners, `D_002BD150` for three |
-| D_002E2FCF | not visible | obj/objfx.c:104 | 8 of 9 bytes | a hit's kind, counted from 1; its callers were not followed |
-| D_0030884F | not visible | game/objreq.nostrict.c:272 | 36 of 37 bytes | the kind of a sound event in the disc's motion data (objmotion.c:348) |
+| D_002E2FCF | safe | obj/objfx.c:104 | 8 of 9 bytes | the number of the item used, from 1. Only items 1 to 8 can be used in the field (idxmax.py) |
+| D_0030884F | safe | game/objreq.nostrict.c:272 | 26 of 37 bytes | the kind of a sound event in the disc's motion data (objmotion.c:348): the largest of 4877 events (idxmax.py) |
 | D_00350CE8 | safe | game/memberitem.c:185, 356, memberitem.nostrict.c:109 | 9 of 10 | the party member's number |
 | D_0035AE80 | safe | ai/partyai.nostrict.c:77 | 9 of 10 | a table of offsets into itself; all 125 offsets of the ten members land inside |
 | D_0035BCC8 | safe | ai/partyctl.nostrict.c:1381, 1392 | 4 of 5, twice | |
@@ -216,11 +220,80 @@ The tool prints the 50 C lines that index with `k - 1`. They read before the arr
 - `D_0054F450`: inside the one object `D_0054C440`.
 - `D_00573F10`: judged earlier (layoutcheck's `REVIEWED`).
 - `D_0063F748`: a pointer to a loaded file, not an array of the program.
-- `D_00494AA0`, `D_00494B20` (gfx/grideff.c:409, 431): the counter goes up before the first use unless the first key is
-  0. Not checked that no key is 0.
-- `D_006450C0` (menu/loadmenu.c:508): the number in a save's file name. "00" would *write* before the array. Not checked
-  that the file search excludes it.
+- `D_00494AA0`, `D_00494B20` (gfx/grideff.c:409, 431): **cannot happen.** The counter goes up before the first use
+  unless the first key is 0, and a cell with key 0 is skipped before that (`func_00107520` tests `mask & key`). The
+  maps have no such cell either. The other end is in "Indexes that come from the disc".
+- `D_006450C0` (menu/loadmenu.c:508): **can happen, with a folder the game did not make.** See below.
 - The rest are in overlays, see below.
+
+### D_006450C0
+
+The load menu lists the memory card with the pattern `BISLPS-25198-??` and stores each entry at
+`[tens * 10 + ones - 1]`, from the name's last two characters, unchecked. The array has 99 entries. The game names its
+saves 01 to 99, so its own saves give 0 to 98. But `?` matches any character, on the PS2's card and in the port's search
+(`mc_match` in host/port/mc_dir.c). A folder that a person renamed or copied in can give:
+
+| name ends in | index | the PS2 has there | the port has there (0.4.18) |
+|---|---|---|---|
+| 00 | -1 | the end of the 99th directory entry | the last word of the memory card queue's 64th request (`D_006477B0`) |
+| two letters, AA to zz | 186 to 813 | the saves' summaries (`D_00645250`) | other menu and memory card variables |
+| a letter and a digit, for example d9 | 528 | the same | `D_006437C4`, the load menu's memory card slot |
+
+It is a write of one pointer per such folder. On the PS2 the summaries are read from the card after it, so it does no
+harm there. In the port "00" does none either: a request that uses that word sets it first. "d9" does: the menu goes on
+with a pointer as the slot's number and uses it as an index (`func_00233f40` reads, `func_00233ff8` writes), far outside
+any table. This is worked out from the code and the addresses; it was not run. Which names do harm changes with
+every build, because the linker places the variables.
+
+The save menu (savemenu.nostrict.c:297) and the save check (savefile.c:194) use the names the same way, but there every
+index lands inside the one object `D_00351E10`, as on the PS2.
+
+The fix: leave out a folder whose last two characters are not 01 to 99, in the menu or in the port's search. Not done
+yet; it needs an issue of its own.
+
+## Indexes that come from the disc
+
+Issue 523. `tools/host/idxmax.py` reads the user's own disc images and prints the largest and smallest index each of
+these tables gets. It prints numbers and file names only.
+
+```
+python3 -I tools/host/idxmax.py <disc image> [<another disc image>]
+python3 -I tools/host/idxmax.py --selftest      # made-up input with values outside the tables planted in it
+```
+
+It decodes every file of the container (3319, the overlays among them; the other seven index entries are the six movies,
+read packet by packet, and the container itself) and the PS2 program. It takes two to five minutes a disc. Exit code 1
+means an index outside its table, or that a count does not agree with the same thing counted another way. The Japanese
+disc and an English-patched one were read. Every index below is the same on both; the counts are the Japanese disc's.
+
+- **`D_003514E8`: 0 to 8 of 9.** The index is byte 3 of an item's record in btltbl.bin. All 256 records were read, so it
+  does not matter which items the game drops. Checked by the offsets in the records, which must lie in the file.
+- **`D_0030884F`: 0 to 26 of 37 bytes.** The index is the kind of a sound event in a motion. 4877 events in 13620
+  motions. Checked by counting the sound tracks a second way, by their bytes: none is missing.
+- **`D_00469FC8`: 1.** Entries 0 to 2 are functions. The game unpacks two things: the gummi help's picture (list 2 of
+  three; the only one its two callers ask for, one picture in each of wm.x and gb.x), whose unpacked size is its
+  picture's size, and movie sound packets of type 0x50 and 0x51. The six movies have 60649 packets and none of those
+  types. The port plays the movies with its own code anyway.
+- **`D_002E2FCF`: 1 to 8 of 9 bytes.** The index is the number of the item a character uses. (An earlier version of this
+  page called it a hit's kind.) The commands of type 3 are items 1 to 16, and 9 to 16 would read past the end. They are
+  the materials, of another kind, and only items of kind 0 (1 to 8) can get into a member's item slots: the shop, the
+  menus and `func_0013c9e0` check the kind. The script function that does not check it (library 416) is called 78 times
+  and never with 4 to 16. The party AI uses 3, 6 and two tables with 1 to 8. A save file edited by hand could still hold
+  such an item.
+- **`D_00494C00`: 1 to 30 of 32.** This is the write. The scripts have 495 calls: 491 with a constant, 1 to 30. Four,
+  all in one room of the Dive to the Heart (dh05.ard), compute it as the number of the floor under the player - 135.
+  They run only when that is at least 1, and the map's largest floor number is 162, so 27 is the most. Checked by the
+  rooms' own tables (every script file they name was read; the English copy has one that is no script file, in
+  dh01.ard) and by looking for the call's bytes in every file. One case is judged from the code only: before the player
+  has stood on any floor, or with no floor below at all, the game reads triangle 65535. From the load order that byte
+  is in the room's file and is 0, which does nothing.
+- **`D_00494AA0`, `D_00494B20`, the upper end: 31 of 32.** The game writes a 0 one entry past the last group it counted,
+  so 32 groups in one list would write outside. One map has 32 (dh00_02.bin, two rooms of the Dive to the Heart), but
+  the world's room table switches the sorting off there. The most in a room that sorts is 31, in the Hundred Acre Wood
+  (po00_02.bin). All 130 maps were read. Checked by the place of each map's mesh table, right after its cells.
+
+What this does not prove: a modified disc or save, and, for `D_002E2FCF`, a command number that an object's script
+computes. Of those scripts only the constants were found (none is an item's command), by a search for their bytes.
 
 ## What this does not cover
 
@@ -229,5 +302,5 @@ The tool prints the 50 C lines that index with `k - 1`. They read before the arr
   their accesses to main-program tables are not analysed. Only the search for C text covers them.
 - Reads through a pointer kept in a struct or passed on: the `passed` class, 328 objects, is counted but not judged.
 - Objects the port's compiler makes itself: strings and switch tables (45 rows).
-- Whether the disc's data stays inside the `not visible` tables.
-- Everything here is read from code and from the linked files. No game run was made for it.
+- For the indexes that come from the disc: any disc but the Japanese one and one English-patched copy of it.
+- Everything here is read from code, from the linked files and from the disc. No game run was made for it.
