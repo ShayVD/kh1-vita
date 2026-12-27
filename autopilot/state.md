@@ -1061,21 +1061,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 133,
-    "lane": 8,
-    "branch": "batch/133",
-    "base": "2ca8d3f5",
-    "issues": [
-      245,
-      524
-    ],
-    "merges": [
-      "218a3d4f",
-      "364cfc73"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -1144,10 +1130,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-132",
-        "commit": "f1130432"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-133",
+        "commit": "46b5fdea"
       },
-      "last_good": "f1130432"
+      "last_good": "46b5fdea"
     }
   },
   "lanes": [
@@ -1799,3 +1785,4 @@ continue.
 - 2026-12-27T04:02Z vita 8: batch 133 testing with #245 and #524 (#517 and #526 still running; landing it frees #305, #458 and #531)
 - 2026-12-27T04:56Z vita 8: #526 attempt 1 reported: the script's tint filter is one GPU draw (tintgpu=1; 0 the game's store, loop and load); 867 filtered pictures made 8 stores, not one each. MUST DO in batch 134 before landing: its overrides.tsv rows have only run through a test hook, so run goto=16,31,61 skipscenes=1 with #333's pad on the batch VPK, look for 'tintgpu=1: the tint filter's pictures: N by the GPU' and at a picture of room 31. Console A/B owed (default against tintgpu=0). Gating
 - 2026-12-27T05:01Z vita 8: #526 gate PASS (ca1ceb53); it waits for batch/134, as batch 133 is testing. Filed #534 (fade columns, p3)
+- 2026-12-27T05:35Z vita 8: batch 133 landed as 46b5fdea (#245 #524; tested 54428955): 11 routes rc 0, full make test-linux PASS, link check PASS, 0 failed copies; VPK 0.8.321. The perf gate flagged the tt walk (+2-12 %: the skip is over 264 frames sooner, so 66 black frames of the window now show the field) and gummi snap.pages 1,989 (inside 1,815-2,120). With skipsnd=0 the tt walk equals batch 132's in every counter but snap.pages (runs/batch-133-check). tt's walk baseline is batch 133's from here on
