@@ -53,7 +53,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/skipguard_test.c",
         "tests/port_selftest.sh"
       ],
-      "agent": "a73dbe39f03f83d19"
+      "agent": "a73dbe39f03f83d19",
+      "reported": true
     },
     {
       "issue": 526,
@@ -1806,3 +1807,4 @@ continue.
 - 2026-12-27T02:42Z vita 8: #245 attempt 1 reported: the 1.4 s belonged to the window before the load; the load is one ~70 ms step (the unpacking on the game thread), the slow windows are the GS worker making a new scene's textures; docs/vita-build.md, and the watchdog names the slowest step's frame. Gating
 - 2026-12-27T02:43Z vita 8: filed #532 (unpacking by blocks, func_00120040) and #533 (textures of the first pictures after a room change, after #517) from #245's report. Not filed: PR 353's one 4.4 s stop at frame 3,203 of its dj run (seen once, cause unknown); run folders and the logs' build line disagree on the version
 - 2026-12-27T02:52Z vita 8: #245 gate PASS, merged into batch/133 (218a3d4f)
+- 2026-12-27T03:56Z vita 8: #524 attempt 1 reported: a skip run stops the scene's voice once, at the START (part of skipsnd=1): tt's skip at 5,700 with sound on is over at 5,802, not 6,072; di3skip is ~240 frames shorter too (its START falls in a voice line), dc2skip unchanged. So tt's walk window (6000-6900) and di3skip differ from batch 132's in batch 133: compare with skipsnd=0. Console check owed with #521's. Gating
