@@ -23,7 +23,8 @@ Read by hand: the 99 objects of the tool's upper classes. The build measured is 
   ones, `D_003514E8`, `D_00469FC8`, `D_00494C00`, `D_002E2FCF` and `D_0030884F`, take their index from the disc's data
   and nothing checks it. Issue 523 read the largest index from the disc; see "Indexes that come from the disc".
 - **One write outside its array, found by issue 523**: `D_006450C0`, when a save folder's name does not end in 01 to
-  99. The game makes no such name. See "Reads before the start".
+  99. The game makes no such name. Handled since issue 531: the port's search leaves such a folder out. See
+  "D_006450C0".
 - No second case of 332's kind (a function table with one more function behind it that code calls) was found among them.
 
 ## How to run it
@@ -223,7 +224,8 @@ The tool prints the 50 C lines that index with `k - 1`. They read before the arr
 - `D_00494AA0`, `D_00494B20` (gfx/grideff.c:409, 431): **cannot happen.** The counter goes up before the first use
   unless the first key is 0, and a cell with key 0 is skipped before that (`func_00107520` tests `mask & key`). The
   maps have no such cell either. The other end is in "Indexes that come from the disc".
-- `D_006450C0` (menu/loadmenu.c:508): **can happen, with a folder the game did not make.** See below.
+- `D_006450C0` (menu/loadmenu.c:508): **could happen, with a folder the game did not make.** Handled (issue 531), see
+  below.
 - The rest are in overlays, see below.
 
 ### D_006450C0
@@ -231,7 +233,7 @@ The tool prints the 50 C lines that index with `k - 1`. They read before the arr
 The load menu lists the memory card with the pattern `BISLPS-25198-??` and stores each entry at
 `[tens * 10 + ones - 1]`, from the name's last two characters, unchecked. The array has 99 entries. The game names its
 saves 01 to 99, so its own saves give 0 to 98. But `?` matches any character, on the PS2's card and in the port's search
-(`mc_match` in host/port/mc_dir.c). A folder that a person renamed or copied in can give:
+(`mc_match` in host/port/mc_dir.c). Before issue 531, a folder that a person renamed or copied in could give:
 
 | name ends in | index | the PS2 has there | the port has there (0.4.18) |
 |---|---|---|---|
@@ -248,8 +250,30 @@ every build, because the linker places the variables.
 The save menu (savemenu.nostrict.c:297) and the save check (savefile.c:194) use the names the same way, but there every
 index lands inside the one object `D_00351E10`, as on the PS2.
 
-The fix: leave out a folder whose last two characters are not 01 to 99, in the menu or in the port's search. Not done
-yet; it needs an issue of its own.
+**The fix (issue 531)** is in the port's search, so the decomp's code stays as it is. `PlatMcGetDir` leaves a folder
+whose last two characters are not 01 to 99 out of the answer to `BISLPS-25198-??`, and to no other search. Nothing on
+the card is changed. The log says it once a run, with the number of folders:
+
+```
+kh1-host: memory card 1: 4 folders named BISLPS-25198-?? without a number from 01 to 99 at the end: left out of the list of saves (not changed)
+```
+
+These are all the searches the game makes on a card (the decomp's callers, and the same calls in the PS2 program; the
+twelve overlays have none). Two requests of the card module reach `PlatMcGetDir` (memcard/mcstep.c), always with mode 0,
+so an answer never comes in parts:
+
+| request | pattern | caller | stores by the name's number |
+|---|---|---|---|
+| `func_00234148` | `BISLPS-25198-??` | the load menu, loadmenu.c:473 | yes, `D_006450C0` |
+| `func_00234148` | `BISLPS-25198-??` (`D_004910B8`) | the save menu, savemenu.nostrict.c:269 | yes, `D_00351E10` |
+| `func_00234148` | `BISLPS-25198-??` | the save check, savefile.c:176 | yes, `D_00351E10` |
+| `func_00234148` | the new save's full name | the save menu after a first save, savemenu.nostrict.c:482 | no, by the chosen slot |
+| `func_00234098` | `*` | none | - |
+
+A folder the game makes is never left out. It makes one only in the save menu (savemenu.nostrict.c:426), named by the
+chosen row plus 1 with two decimal digits (`func_00232f88`), and the list has 99 rows.
+
+`tests/host/mcnames_test.c` checks it on made-up folders, with eight broken copies of the rule that it must catch.
 
 ## Indexes that come from the disc
 
