@@ -1,6 +1,7 @@
 /* #179 / #188 (host/null/texrefuse.h, config texrefuse=): the cache at its texel budget with every entry drawn this frame
  * refuses a texture; texrefuse=1 must not read it again on later lookups at the same stamp, must retry after a drop or
- * the period, and must answer as the cache does.  The memo is pipes.c's own (texrefuse.h), the lookup as tex_lookup. */
+ * the period, and must answer as the cache does.  The memo is pipes.c's own (texrefuse.h), the lookup as tex_lookup.
+ * #517: the reason a refusal is kept under, and the cache's thin set (texthin=): a frame past the budget. */
 #include <stdio.h>
 #include <string.h>
 #include "common.h"
@@ -31,6 +32,7 @@ static int run(int on, u32 *refused_reads) {
     u32 k, f;
     kh1_pipes_texrefuse = on;
     memset(tr_kept, 0, sizeof tr_kept);
+    memset(kh1_pipes_tr_retry, 0, sizeof kh1_pipes_tr_retry);
     kh1_pipes_tr_skips = 0;
     kh1_texcache_capacity = 256;
     kh1_texcache_budget = 16u << 16; /* 16 textures of 64K texels */
@@ -90,6 +92,16 @@ static int share(int lend) {
     for (k = 1; k <= 16; k++) kept += look(L(k), 1) != 0;
     CHECK(kept == (lend ? 16 : 12) && tex->lent == (lend ? 4 : 0) && tex->full == (lend ? 0 : 4));
     CHECK(look(L(17), 1) == 0);
+    { /* #517: the refusal's reason, as the memo keeps it: the budget's, of it the share's with nothing lent */
+        u32 w0 = kh1_pipes_tr_why[0], w2 = kh1_pipes_tr_why[2], s0 = kh1_pipes_tr_share;
+        kh1_pipes_texrefuse = 1;
+        memset(tr_kept, 0, sizeof tr_kept);
+        CHECK(look(L(18), 1) == 0);
+        CHECK(kh1_pipes_tr_why[0] == w0 + 1 && kh1_pipes_tr_why[2] == w2 && kh1_pipes_tr_share == s0 + !lend);
+        CHECK(tex->full_why == (lend ? KH1_TCF_BUDGET : KH1_TCF_SHARE));
+        memset(tr_kept, 0, sizeof tr_kept);
+        kh1_pipes_texrefuse = 0;
+    }
     CHECK(kh1_texcache_own(tex, &n) == kept << 16 && n == kept);
     CHECK(kh1_texcache_frame_room(4u << 16) == (lend ? 16u : 12u) << 16);
     CHECK(look(L(1), 1) != 0);
@@ -104,9 +116,105 @@ static int share(int lend) {
     kh1_texcache_lend = 1;
     return 0;
 }
+/* #517: every slot of a cache with a part of them drawn this frame, and no memory: each its own reason */
+static int reasons(void) {
+    u32 k, w[3];
+    kh1_pipes_texrefuse = 1;
+    memset(tr_kept, 0, sizeof tr_kept);
+    kh1_texcache_budget = 64u << 16;
+    CHECK(!kh1_texcache_init(tex));
+    kh1_texcache_range(tex, 0, 8, 0, 0);
+    memcpy(w, kh1_pipes_tr_why, sizeof w);
+    for (k = 1; k <= 8; k++) CHECK(look(L(k), 1) != 0);
+    CHECK(look(L(9), 1) == 0 && tex->full_why == KH1_TCF_SLOTS && kh1_pipes_tr_why[1] == w[1] + 1);
+    kh1_texcache_free(tex);
+    CHECK(!kh1_texcache_init(tex));
+    kh1_texcache_capkb = 1024; /* (4 textures of 256 KiB: the cache's allocations fail from there on) */
+    for (k = 1; k <= 3; k++) CHECK(look(L(k), 1) != 0);
+    CHECK(look(L(9), 1) == 0 && tex->full_why == KH1_TCF_MEMORY && kh1_pipes_tr_why[2] == w[2] + 1);
+    CHECK(kh1_pipes_tr_why[0] == w[0] && kh1_pipes_tr_why[1] == w[1] + 1);
+    /* thin: the same frame can give nothing back (all decoded in it), the next one can, and asks again */
+    tex->thin = 1;
+    CHECK(look(L(9), 1) == 0);
+    kh1_texcache_frame(tex);
+    for (k = 1; k <= 3; k++) CHECK(look(L(k), 1) != 0);
+    CHECK(look(L(9), 1) != 0 && tex->thins == 1 && tex->bytes <= 1024u << 10);
+    kh1_texcache_capkb = 0;
+    kh1_texcache_free(tex);
+    CHECK(look(8u << 26 | 11u << 26 | 1, 1) == 0); /* (TW 11: too large, not kept) */
+    return 0;
+}
+/* #517 (thin): a budget of 16 textures, frames that draw 40.  A frame's own decodes are never given back (its upload
+ * reads them at its end), so the first refuses past 16; each later frame gives back those the GPU has.  An entry
+ * without its texels answers by its stamp with last its slot, holds no memory, and keeps its slot's generation */
+static int thin(int lend) {
+    u32 k, f, d, refused, n = 40, sgen[41], slot[41], share = lend ? 16 : 12;
+    kh1_pipes_texrefuse = 1;
+    memset(tr_kept, 0, sizeof tr_kept);
+    kh1_texcache_lend = lend;
+    kh1_texcache_budget = 16u << 16;
+    CHECK(!kh1_texcache_init(tex));
+    kh1_texcache_range(tex, 0, 224, 0, 4u << 16);
+    tex->thin = 1;
+    for (f = 0; f < 6; f++) {
+        u32 dec = tex->decodes;
+        kh1_texcache_frame(tex);
+        for (k = 1, refused = 0; k <= n; k++) {
+            const u32 *t;
+            tex->last = -1;
+            t = look(L(k), 1);
+            if (!t && tex->last < 0) {
+                refused++;
+                continue;
+            }
+            CHECK(tex->slot[tex->last].tex == t && tex->slot[tex->last].lo == L(k) && tex->slot[tex->last].frame == tex->frame);
+            CHECK(tex->texels <= share << 16);
+            if (t) CHECK(t[77] == (L(k) * 2654435761u ^ 77 * 0x9E3779B1u));
+        }
+        d = tex->decodes - dec;
+        CHECK(d <= share && (f ? d + refused == (n > share * f ? n - share * f : 0) : d == share && refused == n - share));
+    }
+    CHECK(refused == 0 && tex->entries == n && tex->nthin == n - share);
+    { /* the counts are the entries': texels held, bytes, those without */
+        u32 t = 0, b = 0, z = 0;
+        for (k = 0; k < 256; k++)
+            if (tex->slot[k].n) {
+                if (tex->slot[k].tex) t += tex->slot[k].n, b += tex->slot[k].n * 4 + tex->slot[k].nraw * 4;
+                else z++;
+            }
+        CHECK(t == tex->texels && b == tex->bytes && z == tex->nthin);
+    }
+    /* a steady frame: every lookup a stamp hit, nothing read, given back or decoded */
+    kh1_texcache_frame(tex);
+    d = tex->thins;
+    reads = 0;
+    for (k = 1; k <= n; k++) {
+        look(L(k), 1);
+        CHECK(tex->last >= 0);
+        slot[k] = tex->last;
+        sgen[k] = tex->sgen[tex->last];
+    }
+    CHECK(reads == 0 && tex->thins == d);
+    /* the same bytes at a new stamp: an entry with its texels takes it, one without is not compared: a new entry */
+    kh1_texcache_frame(tex);
+    for (k = 1; k <= n && tex->slot[slot[k]].tex; k++) ;
+    d = tex->decodes;
+    CHECK(k <= n && look(L(k), 2) != 0 && tex->decodes == d + 1 && (u32)tex->last != slot[k]);
+    CHECK(tex->sgen[slot[k]] == sgen[k]); /* (the old one still stands) */
+    /* the slots are what limits it then: 224 entries, the oldest not of this frame dropped, nthin kept right */
+    for (f = 0; f < 40; f++) {
+        kh1_texcache_frame(tex);
+        for (k = 0; k < 20; k++) look(L(100 + f * 20 + k), 1);
+    }
+    for (k = d = 0; k < 256; k++) d += tex->slot[k].n && !tex->slot[k].tex;
+    CHECK(tex->entries <= 224 && tex->nthin == d && tex->texels <= share << 16);
+    kh1_texcache_free(tex);
+    kh1_texcache_lend = 1;
+    return 0;
+}
 int main(void) {
     u32 off, on;
-    if (share(0) || share(1)) return 1;
+    if (share(0) || share(1) || reasons() || thin(1) || thin(0)) return 1;
     memset(tex, 0, sizeof *tex);
     if (run(0, &off) || run(1, &on)) return 1;
     printf("texrefuse_test: ok: at the budget, refused textures read %u times with texrefuse=0, %u with texrefuse=1 "
