@@ -1226,8 +1226,104 @@ void kh1_cmd_init(KH1CmdRec *r, void *vmem, u32 vslot, void *umem, u32 uslot) {
     r->tslot = r->pslot = -1;
 }
 
+/* #526 (config tintgpu=; docs/ending-load.md "The filter on the GPU"): the script's tint filter (screen.c func_001e15a0)
+ * drawn by one full-screen draw that reads the 3D target's own pixel (a frame read), in place of the store, the CPU's
+ * grey loop and the load.  host/ovr/screentint.c sends the filter's sprite with no texture, As blending and
+ * kh1_cmd_tint_fix in ALPHA_1's FIX, which that blend does not read: the mark this looks for once kh1_cmd_tint_on is
+ * set.  The marked sprite becomes a rectangle over the whole pass (the wide view's margins too) with a shader key of its
+ * own (vitagl.c frag_text), by the target it is sent to:
+ *   the 3D target     TINT_TFX: the target's green to all three channels, times the sprite's colour, blended by its alpha;
+ *   the Z area        TINT_GREY_TFX: the 3D target's green to all three channels, a pixel a pixel: the grey picture the
+ *                     game loads there, for the script's fade drawn later in the picture (capture.c func_00109e20).
+ * Counts: the first kind drawn, the second; sprites sent to another target or with no 3D target to read (dropped, and the
+ * override goes back to the game's way) */
+#define TINT_TFX 5 /* KH1ShaderKey.tfx past KH1_TFX_COPY (shadergen.h) */
+#define TINT_GREY_TFX 6
+int kh1_cmd_tintgpu = 1;
+const u32 kh1_cmd_tint_fix = 0x53;
+volatile int kh1_cmd_tint_on;    /* a marked sprite was sent (the game thread's) */
+volatile int kh1_cmd_tint_ready; /* the backend has both programs (vitagl.c tint_warm; 0 in a build without it) */
+volatile u32 kh1_cmd_tint_n, kh1_cmd_tint_grey_n, kh1_cmd_tint_miss;
+/* the draw state of either (grey: the second's), as recorded and as vitagl.c builds its program from */
+static int tint_state(KH1DrawState *d, int grey) {
+    KH1DrawRegs g;
+    KH1PipeKey *k = &d->pipe[0];
+    if (!grey) {
+        memset(d, 0, sizeof *d);
+        d->n = 1;
+        d->blend.mask = 0xF;
+        d->blend.kind = KH1_BLEND_FETCH;
+        k->cls = KH1_PA_TRIANGLES;
+        k->mask = 0xF;
+        k->ztest = KH1_ZTST_ALWAYS;
+        k->shader.tfx = TINT_TFX;
+        k->shader.pre_a = 2; /* (0 and 1: no pre-scale) */
+        k->shader.pre_d = 3;
+        k->shader.fetch = 1;
+        return 1;
+    }
+    memset(&g, 0, sizeof g);
+    g.prim = 6 | 1u << 4 | 1u << 8;                 /* a sprite, TME, FST */
+    g.frame_lo = 0x70 | 8u << 16 | 1u << 24;        /* the Z area, CT24 */
+    g.zbuf_hi = 1;                                  /* ZMSK */
+    g.test_lo = 1u << 16 | 1u << 17;                /* ZTE, ZTST ALWAYS */
+    g.tex0_lo = 0x1A00 | 8u << 14 | 9u << 26 | 1u << 30; /* the 3D target, CT32, 512 x 512 */
+    g.tex0_hi = 9u >> 2 | 1u << 2 | 1u << 3;        /* TCC, DECAL */
+    g.clamp_lo = 1 | 1 << 2;
+    kh1_drawstate_of(&g, d);
+    k->shader.tfx = TINT_GREY_TFX;
+    k->zwrite = 0;
+    return d->n == 1 && !d->setup && !k->blend && k->shader.tex == KH1_TEXFMT_RGBA8 && k->shader.fst && !k->shader.su &&
+           !k->shader.sv && !k->shader.fetch && !k->shader.discard;
+}
+int kh1_cmd_tint_key(int grey, KH1PipeKey *k) {
+    KH1DrawState d;
+    int ok = tint_state(&d, grey);
+    *k = d.pipe[0];
+    return ok;
+}
+static int tint_marked(const KH1DrawState *d, u32 n) {
+    return d->blend.fix == kh1_cmd_tint_fix && d->blend.enable && d->blend.abcd == 0x44 && !d->pipe[0].shader.tex && n == 6;
+}
+static void tint_prim(KH1CmdRec *r, const KH1RenderPass *p, const KH1GpuVert *v) {
+    static KH1DrawState d;
+    KH1GpuVert q[6];
+    KH1BatchKey k;
+    u32 i, src = 0;
+    f32 s1 = 0.0f;
+    u8 wide;
+    int grey = p->id == KH1_RT_ZCOLOR;
+    if (p->fbw != 8 || (!grey && p->id != KH1_RT_MAIN) || !tint_state(&d, grey) || (grey && !(src = sampled(r, &d, &wide)))) {
+        kh1_cmd_tint_miss++;
+        return;
+    }
+    if (grey) {
+        kh1_cmd_tint_grey_n++;
+        s1 = wide ? r->tsw[src - 1] / 512.0f : 1.0f; /* the whole view (new_cmd's sk: over the target's width) */
+    } else {
+        kh1_cmd_tint_n++;
+        if (!v[0].rgba[3]) return; /* (the filter's alpha test, GREATER 0) */
+    }
+    for (i = 0; i < 6; i++) { /* (0,0) (w,0) (w,h), (0,0) (w,h) (0,h) */
+        int x = i == 1 || i == 2 || i == 4, y = i == 2 || i == 4 || i == 5;
+        q[i] = v[0];
+        q[i].x = x ? (f32)p->w : 0.0f;
+        q[i].y = y ? (f32)p->h : 0.0f;
+        q[i].s = x ? s1 : 0.0f;
+        q[i].t = y ? 384.0f / 512.0f : 0.0f;
+        q[i].q = 1.0f;
+    }
+    kh1_batch_key(&d, p, &k);
+    r->in_d = &d;
+    r->in_p = p;
+    r->in_v = q;
+    r->in_n = 6;
+    kh1_batch_prim_key(&r->b, &d, p, &k, 6, 0);
+}
+
 void kh1_cmd_prim(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *v, u32 n, u32 sig) {
     KH1BatchKey kt;
+    if (kh1_cmd_tint_on && tint_marked(d, n)) { tint_prim(r, p, v); return; }
     r->in_d = d;
     r->in_p = p;
     r->in_v = v;
@@ -1238,6 +1334,7 @@ void kh1_cmd_prim(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
 
 void kh1_cmd_prim_key(KH1CmdRec *r,const KH1DrawState *d,const KH1RenderPass *p,
                       const KH1GpuVert *v,u32 n,u32 sig,const KH1BatchKey *prepared) {
+    if(kh1_cmd_tint_on&&tint_marked(d,n)){tint_prim(r,p,v);return;}
     r->in_d=d;r->in_p=p;r->in_v=v;r->in_n=n;
     kh1_batch_prim_key_sig(&r->b,d,p,prepared,n,sig);
 }
