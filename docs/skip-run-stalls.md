@@ -335,19 +335,19 @@ Read from the code; the counts are calls in the disc's room scripts.
 | Library | Calls | Waits for | In a skip run |
 | --- | --- | --- | --- |
 | 409 | 258 | the event's sounds, a voice clip, an object's sound | the event's sounds and a clip: stopped (`skipsnd=`); an object's sound: waits, `skipstall=` |
-| 250, 406, 410 | 245 | music loaded or faded; the load first waits for every stream (`func_0011e340(0)`) | waits for a clip's end, held by `skipvoice=` |
+| 250, 406, 410 | 245 | music loaded or faded; the load first waits for every stream (`func_0011e340(0)`) | the line of the START was stopped there (below), so the load goes on at once |
 | 651, 726 | 7 | every stream, then a music change | the same |
-| 443 | 282 | a voice clip (or all) | a clip playing at the START: waits for its end, held by `skipvoice=`; later ones are never started |
+| 443 | 282 | a voice clip (or all) | the same; later clips are never started |
 | 580 | 11 | every stream, then the objects' banks | the same as 250 |
-| the event's end (`func_001cd7e8`) | - | every stream | the same as 250 |
+| 461 | not counted | every stream, then `func_00131f40` | the same as 250 |
+| 512, the event's end (`func_001cd7e8`) | - | every stream | the same as 250 |
 | 257, 385 | 465 | the voice set and the event bank loaded | passes: 256 and 384 load nothing in a skip run; a load begun before the START ends by itself |
 | 579 | 21 | the sound transfers sent | ends by itself |
 | 505 | 4 | the music track ready | ends by itself |
 | 575 | 0 | one sound of the event's bank | not handled; no room script calls it |
 
-So the wait that is left is a voice clip at one of the other libraries: a START in the middle of a line keeps the black
-screen until the line has ended when the script changes the music (250), or ends the event, before it reaches 409. The
-guard does not lift it (`skipvoice=`), and nothing here shortens it.
+Until 2026-12-27 a voice clip playing at the START held every one of them but 409 until it had ended, and the guard did
+not lift the skip run meanwhile (`skipvoice=`). The next section is about that.
 
 ### Checks
 
@@ -380,3 +380,86 @@ guard does not lift it (`skipvoice=`), and nothing here shortens it.
   `tests/host/pads/dc_hangar_skip_vita.txt`) and room 5 (`goto=2,5,6`, START 402 frames after the room change).
   Without `skipchain=0` the courtyard's skip runs on through room 4 before its first sound starts. Expected: a
   `skipsnd:` line, no `lifted` line, and the next room within a second or two of the START.
+
+## 2026-12-27: the line spoken at the START (`skipsnd=`, issue 524)
+
+### What was left
+
+A START in the middle of a voice line kept the black "Now Loading..." screen until the line had ended, whenever the script
+reached one of the other waits of the table above before library 409. The `tt` route shows it with the sound on (Vita3K):
+START at 5,700, 44 frames into clip 7, and the event over at 6,072. The `sound:` line at 5,968 names the clip as the only
+stream in use, with music load bit 51 set (library 250).
+
+### Stopped once, at the START
+
+`skipsnd=1` (the default) now also stops the voice that plays at the START, there and then. The other choice was #521's
+way, a stop at each wait. The START is the right place:
+
+- **The line belongs to the scene the player just skipped.** Stopped at the waits, it would go on over the black screen
+  until the script came to one of them.
+- **The waits have no single place.** Libraries 443, 461, 512 and 580 wait themselves, but the music changes wait in the
+  load's callback and in a polled task (`func_001e8388`, `func_001e8338`, ...), whether or not the script stands in 250.
+  461 was missing from this list until now. One rule at the START covers them all.
+- **Nothing later is cut.** The stop is a command in the sound queue: it ends what was asked for before it. A stop at a
+  wait can meet a voice that started in the skip run.
+
+What happens to the rest:
+
+| | In a skip run with the line stopped |
+| --- | --- |
+| a clip the script would start next (library 124) | not played: `func_001e0338` leaves it out in a skip run, as before |
+| a clip the script waits for next (443) | passes: it asks whether that clip's stream is in use, and it is not |
+| the line's message window | not tied to the voice (`msgwin.c` never asks for a stream). The skip run takes it down at its next step and the port frees its slot, as before |
+| a clip asked for just before the START | the driver reports it a few frames later. A script clip (a stream of kind 1 that no object's sound slot names) is looked for in every frame of the skip run, so it is stopped then |
+| an object's voice that plays as a stream of kind 1 (`func_001577a0`, an object with its own voice set) | in use at the START: part of the scene, stopped. Its slot of `D_00551670` frees itself once the stream has ended (`func_00157c60`) |
+| an object's voice that starts in the skip run | left alone and waited for, as before: the skip can end in the field, where it is heard. Library 409 stops it, as since #521 |
+| an object's sound (kind 0) | left alone; it ends by itself |
+| the effects of the event's bank | left to library 409's rule |
+| the next room's, the next event's or the field's voice | never reached: nothing is sent once the skip run is over or lifted. When a room load carries the skip on (`skipchain=`), only script clips are looked for |
+
+- The stop is sent again every 8 frames while such a voice is still in use. `skipvoice=` stays as the net under it (a
+  stop the driver never takes) and as the rule for `skipsnd=0`.
+- `skipsnd=0`: as before #521, no sound is stopped anywhere.
+- Log: `kh1-skip: frame 5700: skipsnd: the skipped scene's voice stopped: 1 clips: 856e3ac0`, with `(an object's)` after
+  the address of an object's voice; at most four such lines a skip.
+
+### Checks
+
+- `tests/host/skipguard_test.c`: 57 of 57 checks (39 before). The stand-in driver now also has the objects' sound slots,
+  and libraries 250, 443 and 512 as waits for every stream. The new checks cover the voices of the table above, with 409's
+  own stop of a voice that starts in the skip run. Five new mutants fail it: no stop at the START, none after it,
+  objects' new voices cut too, objects' voices of the START left, and voices still stopped after the skip run.
+- Vita3K, sound on, the `tt` route with a second jump into Disney Castle's courtyard (`goto=3,0,0;2,1,1@7000`,
+  `scenelog=1`), batch 132's build against this one:
+
+| | batch 132 | `skipsnd=1` | `skipsnd=0` |
+| --- | --- | --- | --- |
+| START, in clip 7 | 5,700 | 5,700 | 5,700 |
+| the voice stopped | - | 5,700 | - |
+| the event over | 6,072 | **5,802** | 6,072 |
+| the courtyard entered, its event started | 7,240, 7,266 | the same | 7,240, 7,268 |
+| its message windows open and close | 7,418 to 8,590 | the same frames | each 2 frames later |
+
+  - That is 270 vblanks (4.5 s) less black screen.
+  - Pictures (`skipsnd=1` against batch 132): in the field (6,400 and 6,900) only the command menu differs. The route's
+    DOWN at 5,900 now reaches the field, because the skip is over by then, so its cursor is one row lower. At 6,200
+    Sora's idle pose differs a little too. In the courtyard, with the letter's text up (7,450 and 8,200), not one pixel
+    differs. `skipsnd=0` against batch 132: not one pixel differs up to 7,250. After that the courtyard's event runs
+    2 frames later, so its pictures show another moment; I take that as the room load's timing.
+  - Music: with `sndrec=1` both builds sent the sound driver the same commands from the START to the last bank load, but
+    for the new build's one `voice-stop`. The sequence load, music 0 and 1 stopped and started and the bank loads come in
+    the same order, 4.5 s earlier.
+- The voices after a skip (`goto=3,0,0;2,0,2@6500`): the Disney Castle library's event plays its first three clips at
+  8,268, 8,948 and 9,536, the same distances as in batch 132's `dcscene` run, where nothing is skipped. No line says a
+  clip ended early.
+- `dc2skip`: the same `kh1-skip` and `kh1-scene` lines as batch 132's run, at the same frames. No voice plays at its START.
+- **`di3skip` is not unchanged: it was held by a voice too.** Its START at 4,000 falls in a line. The same rooms, files
+  and player positions come in the same order, with each `skipchain` as before, but sooner: with the route's `snd=0`
+  Disney Castle is entered at 4,152 instead of 4,388. With the sound on and `frames=6000` the whole chain ends on
+  Destiny Islands' beach at 4,884 instead of 5,126. There the HUD, the command menu and Sora are the same (5,400,
+  5,600, 5,900); the palms, the water and the clouds are at another moment.
+- The routes `tt` and `di3skip` therefore change after their START (`tt` with its own `snd=0`: over at 5,802 instead of
+  6,066). Their counters after it (`tt`'s window 6,000-6,900) compare with a build before this one only with `skipsnd=0`.
+- Not run: the console. Owed with #521's: the `tt` route with the sound on (`goto=3,0,0 skipscenes=1 scenelog=1`, START at
+  5,700). Expected: the `voice stopped` line at the START, no `while a voice clip plays: not lifted` line, the field
+  within two or three seconds, its music, HUD and command menu there, and the next line of speech heard in full.
