@@ -21,43 +21,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a9ca4290fbee7999e",
       "reported": true
-    },
-    {
-      "issue": 523,
-      "branch": "fix/523-five-decomp-tables-whose-largest-index",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-523",
-      "started_at": "2026-12-26T21:55Z",
-      "last_commit_at": null,
-      "files": [
-        "tools/host/overreads.py",
-        "tools/host/idxmax.py",
-        "docs/decomp-overreads.md"
-      ],
-      "agent": "a1b1483c26c49db40",
-      "reported": true
-    },
-    {
-      "issue": 530,
-      "branch": "fix/530-save-point-render-target-memory",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-530",
-      "started_at": "2026-12-26T22:31Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsmem.c",
-        "host/vita/main.c",
-        "host/vita/vitagl.c",
-        "host/vita/keys/keys_gs.c",
-        "tools/vita/build.py",
-        "docs/gs-worker-ops.md",
-        "docs/vita-main-memory.md",
-        "tests/host/staticmem_test.py",
-        "tests/port_selftest.sh",
-        "scripts/audit_vitagl_backend.py",
-        "tests/host/vitagl_audit_test.py",
-        "tests/host/pads/savepoint_vita.txt"
-      ],
-      "agent": "coordinator",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1070,12 +1033,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       513,
       519,
-      527
+      527,
+      530,
+      523
     ],
     "merges": [
       "58af8be9",
       "345f4ad8",
-      "7224a1bb"
+      "7224a1bb",
+      "85665c7c",
+      "c92aaddf"
     ],
     "step": "testing"
   },
@@ -1788,3 +1755,5 @@ continue.
 - 2026-12-26T22:49Z vita 8: #523 reported (reports/523-1.md; all five tables safe with the disc's data, tools/host/idxmax.py), gate running (gate-523-1.log). It found the load menu's write outside D_006450C0 for a folder not ending in 01-99: filed #531 (p3). #530: Vita3K pictures of the room, field menu and Items equal 0.8.317's (window edge only); rtfail=3000 keeps the menu usable but shows noise behind it (docs corrected, 07ceec83). On the Vita 0.8.317 did not crash in old-room4 and old-save, both down to -2,048 KiB; run2.sh goes on, log session-new.log
 - 2026-12-26T22:58Z vita 8: #523 gate PASS (goes into batch 133 when 132 is done). #530 on the Vita: the fixed build's free main memory 10,240 KiB at the title and 5,120 at the lowest (0.8.317: 4,096 / -2,048, room 4's pause menu, both rc 0). parambuf= takes CDRAM, not main memory, so old-tight said nothing; eatmem=N added for that (3d56a4eb). The owner's crash was the session's first menu, after the target a room change makes. The Save Menu by script: runs/issue-530-1/save3.txt (goto 24 -1937, TRIANGLE; never a save). Fixed build with eatmem=: build/VPK/KH-Vita-0.8.319-savefix2.vpk (symbols runs/issue-530-1/sym-0.8.319). runtime/hw-0.8.317-crash/run3.sh runs (session-3.log): fix-save, fix-eat2, fix-eat8, old-eat1, old-eat2, then installs 0.8.319
 - 2026-12-26T23:18Z vita 8: #530 PROVEN on the Vita (run3.sh, session-3.log): 0.8.317's code with eatmem=1 crashes at the Save Menu exactly as the owner's game did (vgl_fast_uniform_copy, address 0); the fix opens both menus with eatmem 0, 2 and 8 (lowest 4,096 / 3,072 / -2,048 KiB; the last leaves small targets out). **The owner's Vita has 0.8.319 now** (develop 6f80300c's code + #530, READBACK IDENTICAL, eboot SHA-1 e8973072): put THIS back after any run until batch 133 is installed. gate-530-1.log PASS; docs and a pad added since (498362ff), gate again: gate-530-1b.log. Small: 'target allocation failed' prints on every try (816 lines in fix-eat8)
+- 2026-12-26T23:23Z vita 8: #530 gate PASS again (gate-530-1b.log, 498362ff): batch 133 = #523 + #530, #530 first. Nothing to dispatch: every ready issue shares a file with batch 132 or #530. The owner's 2026-12-26 log is Wonderland only, so it does not answer #434. Batch 132's host and Linux tests wait in the Docker queue behind crash-recomp's
+- 2026-12-27T00:05Z vita 8: batch 132 stopped before any test had run (its host and Linux tests had waited since 22:55 and 23:33 for the Docker queue, held since 22:29 by spyro-vita's i386 sweep, limit 6 h) and #530 (85665c7c) and #523 (c92aaddf) merged into it; tested again from its new head. The first build's folder is runs/vita/batch-132-76bda8c0
