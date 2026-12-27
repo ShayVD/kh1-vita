@@ -39,6 +39,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/emulation-map.md"
       ],
       "agent": "a30a394621af148f5"
+    },
+    {
+      "issue": 531,
+      "attempt": 1,
+      "branch": "fix/531-load-menu-a-save-folder-not-ending-in-01",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-531",
+      "started_at": "2026-12-27T05:36Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/mc_dir.c",
+        "tests/host/mcnames_test.c",
+        "tests/port_selftest.sh",
+        "docs/decomp-overreads.md"
+      ],
+      "agent": "a6d93a898fe533794"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1054,7 +1069,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "merges": [
       "5ae3403b"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1781,3 +1796,4 @@ continue.
 - 2026-12-27T05:01Z vita 8: #526 gate PASS (ca1ceb53); it waits for batch/134, as batch 133 is testing. Filed #534 (fade columns, p3)
 - 2026-12-27T05:35Z vita 8: batch 133 landed as 46b5fdea (#245 #524; tested 54428955): 11 routes rc 0, full make test-linux PASS, link check PASS, 0 failed copies; VPK 0.8.321. The perf gate flagged the tt walk (+2-12 %: the skip is over 264 frames sooner, so 66 black frames of the window now show the field) and gummi snap.pages 1,989 (inside 1,815-2,120). With skipsnd=0 the tt walk equals batch 132's in every counter but snap.pages (runs/batch-133-check). tt's walk baseline is batch 133's from here on
 - 2026-12-27T05:36Z vita 8: batch 134 open with #526 (5ae3403b)
+- 2026-12-27T05:36Z vita 8: dispatched #531 (attempt 1). Batch 134 testing with #526 alone: landing it frees #532, #525, #434 and #534 while #517 runs on
