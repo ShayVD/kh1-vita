@@ -2692,10 +2692,10 @@ The issue was written from the owner's 0.8.241 run (its log is still here: `runt
 | window (frames) | what is in it | pictures/s | vblank wait | game waiting for the GS worker | textures made |
 | --- | --- | --- | --- | --- | --- |
 | 23,034-23,146 | 14 reads for an event, no `xl_limit.dat` | 26.9 | **1,412 ms** | 216 ms | 2 (12 KiB) |
-| 23,146-23,240 | event ends 23,164, `xl_limit.dat` read at 23,169 | **9.5** | 0 | 923 ms | 82 (3.9 MiB) |
+| 23,146-23,240 | event ends 23,164, `xl_limit.dat` read at 23,169 | **9.5** | 0 | 923 ms | 82 (3.8 MiB) |
 | 54,267-54,379 | 13 reads for an event, no `xl_limit.dat` | 25.4 | **1,411 ms** | 22 ms | 3 (168 KiB) |
-| 54,379-54,460 | event ends 54,389, `xl_limit.dat` read at 54,396 | **8.0** | 0 | 1,542 ms | 59 (3.1 MiB) |
-| 17,702-17,768 | no read at all | 6.5 | 3 ms | 1,477 ms | 75 (3.6 MiB) |
+| 54,379-54,460 | event ends 54,389, `xl_limit.dat` read at 54,396 | **8.0** | 0 | 1,542 ms | 59 (3.0 MiB) |
+| 17,702-17,768 | no read at all | 6.5 | 3 ms | 1,477 ms | 75 (3.5 MiB) |
 
 The last row is the issue's "similar dip with no named load": the same stall without the file.
 
