@@ -41,22 +41,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a30a394621af148f5"
     },
     {
-      "issue": 524,
-      "attempt": 1,
-      "branch": "fix/524-skip-runs-a-voice-line-playing-at-the",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-524",
-      "started_at": "2026-12-27T02:20Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/sceneskip.c",
-        "docs/skip-run-stalls.md",
-        "tests/host/skipguard_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "a73dbe39f03f83d19",
-      "reported": true
-    },
-    {
       "issue": 526,
       "attempt": 1,
       "branch": "perf/526-ending-draw-the-sepia-filter-on-the-gpu",
@@ -1082,12 +1066,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "batch/133",
     "base": "2ca8d3f5",
     "issues": [
-      245
+      245,
+      524
     ],
     "merges": [
-      "218a3d4f"
+      "218a3d4f",
+      "364cfc73"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1808,3 +1794,5 @@ continue.
 - 2026-12-27T02:43Z vita 8: filed #532 (unpacking by blocks, func_00120040) and #533 (textures of the first pictures after a room change, after #517) from #245's report. Not filed: PR 353's one 4.4 s stop at frame 3,203 of its dj run (seen once, cause unknown); run folders and the logs' build line disagree on the version
 - 2026-12-27T02:52Z vita 8: #245 gate PASS, merged into batch/133 (218a3d4f)
 - 2026-12-27T03:56Z vita 8: #524 attempt 1 reported: a skip run stops the scene's voice once, at the START (part of skipsnd=1): tt's skip at 5,700 with sound on is over at 5,802, not 6,072; di3skip is ~240 frames shorter too (its START falls in a voice line), dc2skip unchanged. So tt's walk window (6000-6900) and di3skip differ from batch 132's in batch 133: compare with skipsnd=0. Console check owed with #521's. Gating
+- 2026-12-27T04:02Z vita 8: #524 gate PASS, merged into batch/133 (364cfc73)
+- 2026-12-27T04:02Z vita 8: batch 133 testing with #245 and #524 (#517 and #526 still running; landing it frees #305, #458 and #531)
