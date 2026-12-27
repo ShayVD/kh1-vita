@@ -559,6 +559,22 @@ int main(void) {
     snd_tick();
     check(clip_stops == 1 && streams_used() == 1, "the next room's voice is not cut");
     kh1_skip_chain = 1;
+    /* skipchain: the skip goes on into the next room's event: an object's voice that starts there plays on, a script's
+     * clip does not */
+    quiet();
+    event();
+    skip();
+    D_0037A378 = 2;
+    kh1_room_changes++;
+    oslot(1, 4, 1, 0x5060);
+    strm(1, 1, 1, 0x5060);
+    strm(2, 1, 1, 0x1060);
+    for (i = 0; i < 20; i++) {
+        pad(0);
+        snd_tick();
+    }
+    check((D_0037A378 & 3) == 3 && clip_stops == 1 && streams_used() == 1 && D_0063D640[0x1800 + 0x48 + 4] == 1,
+          "skipchain: in the next room only a script's clip is stopped");
     /* the line played once the guard has lifted the skip run */
     quiet();
     event();

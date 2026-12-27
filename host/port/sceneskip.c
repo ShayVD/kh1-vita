@@ -116,8 +116,8 @@ extern u8 D_0063D640[] __attribute__((weak)); /* src/data/data_0063.s: the sound
  * them, as before.
  * The scene's voice (issue 524): the line being spoken at the START is stopped with it, not at each wait.  It held every
  * other wait of the skip run until it had ended (the music changes 250, 406, 410, 651 and 726, the waits for a clip 443
- * and for the streams 461 and 580, the event's end 512): Traverse Town's first event, skipped at 5,700, was over at
- * 6,066.  A skip run plays no script clip (func_001e0338) and lib 443 passes for one that does not play, so nothing is
+ * and for the streams 461 and 580, the event's end 512): Traverse Town's first event, skipped at 5,700 with the sound
+ * on, was over at 6,072 instead of 5,802.  A skip run plays no script clip (func_001e0338) and lib 443 passes for one that does not play, so nothing is
  * cut that the script would start or wait for next.  See skip_voices below. */
 int kh1_skip_snd = 1;
 #define SND_EVENT_BANK (-8) /* eventse/ *.dat: event/sound.c's func_001e8e38 / func_0011d080 */
@@ -346,8 +346,8 @@ static void skip_voices(int start) {
     static unsigned long sent;
     static s32 scene[4]; /* the objects' voices of the START, by sound slot, until the slot is free or speaks another */
     unsigned long f = kh1_host_frame();
-    char line[128];
     static int said;
+    char line[128];
     int i, k, n = 0, len = 0;
     if (!kh1_skip_snd || !D_0063D640 || !func_001ed6b0) return;
     if (start) sent = said = 0;
