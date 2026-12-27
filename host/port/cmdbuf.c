@@ -898,6 +898,40 @@ no:
     return 0;
 }
 
+/* #534 (config tgtedge=; docs/ending-load.md "The fade's shifted columns").  A vertex lies half a pixel right of the GS's
+ * place (primasm.h), so a sprite that copies a target a pixel a pixel with whole texels at whole pixels (x 1792 .. 2304,
+ * u 0 .. 512: the script's fade, D_002B6490) is sampled exactly on the edge between two texels.  The GS takes the texel
+ * that starts there; the GPU's rounding took the one before in ~105 of 678 columns.  1, the default: such a sprite's s
+ * is moved half a GS texel on, to the middle of the texel the GS takes.  0: as before.
+ * Only a sprite with UV of a sampled target (KH1Cmd.samples) with the nearest filter and no region on u, 1:1 in x (its
+ * u minus its x the same at both ends) and on the edge, each within 1/32 pixel: a sprite off the edge (u 0.5 .. 512.5,
+ * or x 1791.5), a scaled one, a filtered one and every other texture keep their s.  Counted in kh1_cmd_tgtedge_n */
+#define TGTEDGE_TOL (1.0f / 32.0f)
+int kh1_cmd_tgtedge = 1;
+volatile u32 kh1_cmd_tgtedge_n;
+static int edge_draw(const KH1Cmd *c, const KH1DrawState *d) {
+    return c->samples && kh1_cmd_tgtedge && d->pipe[0].shader.fst && !d->sampler.linear &&
+           d->sampler.u.shader == KH1_SHADER_NONE;
+}
+/* what to add to the s of a sprite's six vertices (before sk; + sof is the margin prim() adds): half a texel over 2^TW, or 0 */
+static f32 edge_shift(const KH1Cmd *c, const KH1DrawState *d, const KH1RenderPass *rp, const KH1GpuVert *v) {
+    u32 lw = d->tex0_lo >> 26 & 15, i;
+    f32 tw = (f32)(1u << (lw > 10 ? 10 : lw)), o0, o1, e;
+    if (rp->scale <= 0.0f || v[1].x == v[0].x) return 0.0f;
+    for (i = 2; i < 6; i++) /* (primasm.c's sprite: two ends in x, each with one s) */
+        if (!(v[i].x == v[0].x && v[i].s == v[0].s) && !(v[i].x == v[1].x && v[i].s == v[1].s)) return 0.0f;
+    o0 = (v[0].s + c->sof) * tw - v[0].x / rp->scale; /* (GS texels, GS pixels from the target's left edge) */
+    o1 = (v[1].s + c->sof) * tw - v[1].x / rp->scale;
+    e = o1 - o0;
+    if (e > TGTEDGE_TOL || e < -TGTEDGE_TOL) return 0.0f;
+    e = o0 + 0.5f; /* where the texel starts that a pixel's middle falls in: whole on the edge */
+    e -= (f32)(s32)e;
+    if (e < 0.0f) e += 1.0f;
+    if (e > TGTEDGE_TOL && e < 1.0f - TGTEDGE_TOL) return 0.0f;
+    kh1_cmd_tgtedge_n++;
+    return 0.5f / tw;
+}
+
 static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     const KH1DrawState *d = r->in_d;
     const KH1RenderPass *rp = r->in_p;
@@ -1018,6 +1052,12 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
         c->lost = 1;
     } else {
         if (v) memcpy(at, v, n * stride);
+        if (v && n == 6 && !xj_native && edge_draw(c, d) && stride == (u32)sizeof(KH1GpuVert)) {
+            f32 e = edge_shift(c, d, rp, v);
+            u32 i;
+            if (e != 0.0f)
+                for (i = 0; i < 6; i++) ((KH1GpuVert *)at)[i].s += e;
+        }
         if (v && c->sk != 0.0f && stride == (u32)sizeof(KH1GpuVert)) { /* wide screen: s (over TW's 2^n texels) over the target's whole width, the same texels: a
                              * full-screen pass's u, stretched to the view, runs past 512 (the frame copy's 0 .. 678) */
             u32 i;
@@ -1127,6 +1167,7 @@ int kh1_cmd_prims_ok(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p
     c = &r->cmd[r->cur];
     if (c->kind != KH1_CMD_DRAW || !c->prims || !c->nv || c->xv || c->nmat || c->lost) return 0;
     if (!d->n) return 0;
+    if (edge_draw(c, d)) return 0; /* (#534: a sprite at a time, each looked at) */
     {
         KH1BatchKey kt;
         return kh1_batch_steady_key(&r->b, d, p, key_of(r, d, p, &kt));

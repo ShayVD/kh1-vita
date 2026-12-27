@@ -132,6 +132,10 @@
  *       tintgpu=0             #526 (docs/ending-load.md "The filter on the GPU"): the script's tint filter (the ending's
  *                             room 31) stores the 3D target, greys it on the CPU and loads it back, once a picture, as
  *                             the game does; 1, the default: one draw on the 3D target (the tintgpu line)
+ *       tgtedge=0             #534 (docs/ending-load.md "The fade's shifted columns"): a sprite that copies a target a pixel
+ *                             a pixel with whole texels at whole pixels (the script's fade) samples on the edge between two
+ *                             texels, and some columns show the one to their left (as before); 1, the default: its s half a
+ *                             texel on, the texels the GS takes (the tgtedge line)
  *       presuse=0             #510 (docs/gs-clut-readback.md "presuse"): a CPU write into the display target does not wait
  *                             for the present that still reads it (as before); 1, the default: it does, or goes by the
  *                             GPU's copy (the presuse line)
@@ -292,6 +296,10 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "tintgpu") == 0) { /* #526: cmdbuf.c, host/ovr/screentint.c, vitagl.c tint_warm */
         extern int kh1_cmd_tintgpu;
         kh1_cmd_tintgpu = atoi(v) != 0;
+    }
+    else if (strcmp(line, "tgtedge") == 0) { /* #534: cmdbuf.c edge_shift */
+        extern int kh1_cmd_tgtedge;
+        kh1_cmd_tgtedge = atoi(v) != 0;
     }
     else if (strcmp(line, "presuse") == 0) { /* #510: vitagl.c pres_wait, the present's draw waited for */
         extern int kh1_vita_presuse;
@@ -720,6 +728,14 @@ void kh1_keys_gpu_log_window(int part) {
                      "%u no GPU way); %u stores at an end; so far %u by the GPU, %u + %u draws, %u not made\n",
                      kh1_cmd_tintgpu, n[0], n[1], n[2] + n[3] + n[4], n[2], n[3], n[4], n[5], kh1_tint_stat[0],
                      kh1_cmd_tint_n, kh1_cmd_tint_grey_n, kh1_cmd_tint_miss);
+        }
+        { /* #534 (cmdbuf.c edge_shift): only in a window with such a sprite */
+            extern int kh1_cmd_tgtedge;
+            extern volatile u32 kh1_cmd_tgtedge_n;
+            static u32 s0;
+            u32 n = kh1_cmd_tgtedge_n - s0;
+            s0 += n;
+            if (n) vlog("kh1-vita: tgtedge=%d: %u sprites of a target sampled half a texel on\n", kh1_cmd_tgtedge, n);
         }
         { /* #434 (passinfo=1, vitagl.c): what each pass drew this window */
             extern int kh1_vita_passinfo;
