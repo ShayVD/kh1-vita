@@ -1025,27 +1025,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 132,
-    "lane": 8,
-    "branch": "batch/132",
-    "base": "3dd6210c",
-    "issues": [
-      513,
-      519,
-      527,
-      530,
-      523
-    ],
-    "merges": [
-      "58af8be9",
-      "345f4ad8",
-      "7224a1bb",
-      "85665c7c",
-      "c92aaddf"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -1114,10 +1094,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-131",
-        "commit": "6f80300c"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-132",
+        "commit": "f1130432"
       },
-      "last_good": "6f80300c"
+      "last_good": "f1130432"
     }
   },
   "lanes": [
@@ -1758,3 +1738,4 @@ continue.
 - 2026-12-26T23:23Z vita 8: #530 gate PASS again (gate-530-1b.log, 498362ff): batch 133 = #523 + #530, #530 first. Nothing to dispatch: every ready issue shares a file with batch 132 or #530. The owner's 2026-12-26 log is Wonderland only, so it does not answer #434. Batch 132's host and Linux tests wait in the Docker queue behind crash-recomp's
 - 2026-12-27T00:05Z vita 8: batch 132 stopped before any test had run (its host and Linux tests had waited since 22:55 and 23:33 for the Docker queue, held since 22:29 by spyro-vita's i386 sweep, limit 6 h) and #530 (85665c7c) and #523 (c92aaddf) merged into it; tested again from its new head. The first build's folder is runs/vita/batch-132-76bda8c0
 - 2026-12-27T01:17Z vita 8: batch 132 (8e2c3e46, #513 #519 #527 #530 #523): make test-linux rc 0 (linux-132b.log, 2,470 s; cmdbuf_test and fillarea_test with their mutants included); VPK 0.4.22 built, 116,184 KiB of static memory; its host tests run in Docker, then the Vita3K routes
+- 2026-12-27T02:19Z vita 8: batch 132 landed as f1130432 (#513 #519 #527 #530 #523; tested 8e2c3e46): 11 routes rc 0, full make test-linux PASS, link check PASS, 0 failed copies; VPK 0.8.320. The run's perf gate flagged 4 counters, judged as spread: gpu.gsreads on gummi (7201-8100) is 440, 958, 1,152 in three runs of batch 131's VPK and 1,204, 1,252, 1,156 of 132's (batch 130: 1,178), so the earlier note that #520 brought gummi 1,178 -> 440 was one low run and is withdrawn (tt walk's 495 -> 195 holds: 192 now); dj's 48 was 24 on both VPKs again; tt walk snap.pages 79 is inside 59-82; di3scene snap.pages 1,835 is just over the 1,611-1,798 seen before. More runs (snapbits=0 too) go on in runs/batch-132-check
