@@ -2676,3 +2676,88 @@ the shadow window.
 **To check on hardware**: an event with the blur (Traverse Town, Leon and Yuffie's scenes) shows the blurred
 background aligned with the sharp characters, no black band or garbage at the left; the field menu's blurred
 background lines up with the scene behind it.
+
+## What loading xl_limit.dat costs (2026-12-27, #245)
+
+#245 said that loading `xl_limit.dat` (2,560,780 bytes unpacked) stalls the game for ~1.4 s. **It does not.** The load
+costs one step of about 70 ms. The slow windows it was seen in are the first pictures after a room change or an event.
+No code path changed; the log's slowest step now names its frame.
+
+### Where the 1.4 s came from
+
+The issue was written from the owner's 0.8.241 run (its log is still here: `runtime/hw-boss/kh1.log.3`). The lines after
+`watchdog ... frame F` describe the window that **ends** at F. The issue took the pictures/s of the load's window and the
+`split:`, `gametime` and `large uploads:` lines printed just above it, which are the window before:
+
+| window (frames) | what is in it | pictures/s | vblank wait | game waiting for the GS worker | textures made |
+| --- | --- | --- | --- | --- | --- |
+| 23,034-23,146 | 14 reads for an event, no `xl_limit.dat` | 26.9 | **1,412 ms** | 216 ms | 2 (12 KiB) |
+| 23,146-23,240 | event ends 23,164, `xl_limit.dat` read at 23,169 | **9.5** | 0 | 923 ms | 82 (3.9 MiB) |
+| 54,267-54,379 | 13 reads for an event, no `xl_limit.dat` | 25.4 | **1,411 ms** | 22 ms | 3 (168 KiB) |
+| 54,379-54,460 | event ends 54,389, `xl_limit.dat` read at 54,396 | **8.0** | 0 | 1,542 ms | 59 (3.1 MiB) |
+| 17,702-17,768 | no read at all | 6.5 | 3 ms | 1,477 ms | 75 (3.6 MiB) |
+
+The last row is the issue's "similar dip with no named load": the same stall without the file.
+
+### What the game waits for, and the PS2
+
+From the code (`decomp/src/game/trinity.nostrict.c`, `io/discfile.c`, `util/thread.c`):
+
+- `func_00158ec8` asks for the file once the player has control again (`func_00158c78`), so nearly always in the window
+  of an event's end or a room's arrival. Its callback only sets up pointers, then asks for `xl_limit.x`; a 60 KiB sound
+  bank follows. None of it draws or uploads.
+- **Nothing waits for it.** The states go on from a task once a step. Until the last one (5) the Trinity marks are not
+  offered (`func_00158960`). A search of the C finds no reader of the "loading" bit it sets (`D_002C5958` bit 25).
+- The read and the unpacking (`func_00120040`) run on the game's worker thread, priority 40 under the main thread's 30:
+  on the PS2 only in the time the main thread waits for the vblank. So a PS2 does not stop for this load either. The
+  file is 1.64 MB on the disc, at least 0.3 s at the drive's nominal speed (inferred, not measured) against 0.13 s here.
+
+### The slow windows, split
+
+373 windows of 148 console logs hold the read (every log under `runtime/hw-*` and `runtime/owner-*` that has the GS
+worker's lines, copies counted once). They are of many builds: the run folders go up to 0.8.317, and a log's own `build`
+line often has another number than its folder (`hw-0.8.310` prints 0.4.0). How slow a window is follows the wait for the
+GS worker, not the load; the logs that print 0.8.x and the others show the same when taken apart:
+
+| game waiting for the GS worker | windows | pictures/s, median | slowest step, median |
+| --- | --- | --- | --- |
+| under 100 ms | 165 | 29.4 | 69 ms |
+| 100-300 ms | 66 | 30.9 | 81 ms |
+| 300-700 ms | 102 | 25.9 | 323 ms |
+| 700 ms and more | 40 | 17.4 | 339 ms |
+
+Of the 30 windows under 20 pictures/s, 29 have 500 ms or more of that wait. The other is a scene with 1,568 ms of DMA
+walks. The windows #245's comment lists:
+
+| window | pictures/s | GS worker wait | slowest step | textures made | what it is |
+| --- | --- | --- | --- | --- | --- |
+| tt, 0.8.310 (`tt-a1`), 5,071-5,149 | 18.9 | 898 ms | 469 ms | 42 (1.5 MiB) | room change 5,027, event ends 5,109, read 5,111 |
+| tt2, 0.8.287, 2,986-3,033 | 12.0 | 1,322 ms, one wait | 771 ms | 49 (2.0 MiB) | room change 2,889, event ends 3,001, read 3,003 |
+| the owner's play, 0.8.303, 3,604-3,688 | 11.0 | 1,328 ms | 323 ms | 65 (3.4 MiB) | read 3,621 |
+| dj, PR 353's build, 3,203-3,250 | 13.0 | 4,460 ms | 4,415 ms | 0 | a stop at frame 3,203, before the read at 3,204 |
+
+- In the first three the GS worker looks up and converts the new scene's textures and waits for the GPU thread, which
+  uploads them. The load's share is its one step, 1-2 pictures of the 22-38 missing (inferred: the logs do not time it).
+- The dj stop began before the load. Its cause is not known. No other dj run has a step over 500 ms in the window of
+  this read.
+
+### What the port adds
+
+1. **The read: nothing.** Known from the log: both reads are on the read thread (`cdasync=1`), 113-175 ms (median 134),
+   and the `.x` read follows 10-12 frames after the `.dat` read in most runs, so frames went on meanwhile.
+2. **The unpacking: one long step.** The port's worker is a coroutine on the game thread (host/null/threads.c), so it
+   runs to its end instead of giving way at the vblank. In windows with little GS worker wait and no other read, the
+   slowest step is 72 ms (median of 153) when the unpacking falls in them and 27 ms (8 windows) when the file has been
+   asked for but not unpacked. That it is the unpacking is inferred, and fits the one direct timing: 0.7.41's `loadprof`
+   lines give 48-59 ms for `dh00_03.bin`, a file of the same size (18-22 ns a byte at 444 MHz).
+3. **Large uploads compared whole: ~50 ms, spread out.** `ldtrust` trusts no sample for 60 frames after a disc read:
+   63 ms a window against 10, about 1 ms a picture.
+
+**Not changed.** With no other cause in the window the game holds 29.9 pictures/s through the load, so there is no stall
+to remove here. The unpacking is worth its own change only for all packed files at once: a room change unpacks several
+MB. It would go to a low-priority thread, or give way at the vblank as on the PS2.
+
+### In the log
+
+The `cpu:` line's slowest step now says where it ended: `slowest frame 72.8 ms (at frame 6160)`. At the frame of the
+`xl_limit.x` read or the one before it, it is the unpacking; anywhere else it is not this load.
