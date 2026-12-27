@@ -901,11 +901,11 @@ no:
 /* #534 (config tgtedge=; docs/ending-load.md "The fade's shifted columns").  A vertex lies half a pixel right of the GS's
  * place (primasm.h), so a sprite that copies a target a pixel a pixel with whole texels at whole pixels (x 1792 .. 2304,
  * u 0 .. 512: the script's fade, D_002B6490) is sampled exactly on the edge between two texels.  The GS takes the texel
- * that starts there; the GPU's rounding took the one before in ~105 of 678 columns.  1, the default: such a sprite's s
- * is moved half a GS texel on, to the middle of the texel the GS takes.  0: as before.
- * Only a sprite with UV of a sampled target (KH1Cmd.samples) with the nearest filter and no region on u, 1:1 in x (its
- * u minus its x the same at both ends) and on the edge, each within 1/32 pixel: a sprite off the edge (u 0.5 .. 512.5,
- * or x 1791.5), a scaled one, a filtered one and every other texture keep their s.  Counted in kh1_cmd_tgtedge_n */
+ * that starts there; the GPU's rounding took the one before it in 105 of the 654 columns compared.  1, the default: such
+ * a sprite's s is moved half a GS texel on, to the middle of the texel the GS takes.  0: as before.
+ * Only a sprite with UV of a sampled target (KH1Cmd.samples), with the nearest filter and no region on u, that is 1:1 in
+ * x (u - x the same at both ends) and on the edge, both within 1/32 pixel: a sprite off the edge (u 0.5 .. 512.5, or x
+ * 1791.5), a scaled one, a filtered one and every other texture keep their s.  kh1_cmd_tgtedge_n counts those moved */
 #define TGTEDGE_TOL (1.0f / 32.0f)
 int kh1_cmd_tgtedge = 1;
 volatile u32 kh1_cmd_tgtedge_n;
