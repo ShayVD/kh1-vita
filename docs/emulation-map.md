@@ -1051,7 +1051,7 @@ frame (`st_admit`) and answers those past the consumer's slots itself, from its 
 
 | | on the default routes |
 | --- | --- |
-| a TEX0 over 1024 texels a side (KH1 sends 2 x 8192 and 32768 x 4096; read as 1024, `texclamp`) | LARGE_ROW |
+| a TEX0 with TW or TH over 10 (read as 1024 texels, `texclamp`) | tt 260, dcscene 848, di3scene 647, di 2,226 (once a frame each); none stored to after its lookup. 194, 599, 530 and 1,856 of them name a format the GS has not, so they have no texels to follow |
 | a frame that decodes more than the budget in textures new to it | none |
 | a frame that draws every slot of the worker's cache | none |
 | no memory, with every other entry's texels given back | none |
@@ -1068,7 +1068,25 @@ itself now (`full_why`), and the `texthin=` line has the share's part of the bud
 `atfsafe=0` and `2` (not the default) read the entries' texels on the recording side while the worker runs, so no entry gives
 its texels back there and `texthin` counts as 0 for them.
 
-MEASURED
+*Measured* (Vita3K, tt, the eight pictures held at 4300-4544, compared pixel by pixel with the default budget's):
+
+| `texcachemb=` (with `texlend=0`) | `texthin=0` | `texthin=1` |
+| --- | --- | --- |
+| 16 | all 8 differ (287,148-539,368 pixels); 976 lookups refused, all at the worker's share; 969 refused textures besides the large ones, 427 stored to after their lookup | all 8 identical; none refused, 4 entries gave their texels back and answered 6,445 lookups |
+| 8 | differs (4300 alone held: 450,708 pixels, by up to 253) | all 8 differ (79,004-407,228 pixels, by 33 of 255 at most): *Open*, below |
+
+`texthin=2` at 16 MiB: 5,077 lookups compared with GS memory and with what the GPU was given, 0 differ. At 8 MiB with `srctexn=8`:
+92,703 and 92,702 compared, 0 differ; 286 refused textures compared (frames that decode more than 8 MiB), 10 differ. The check
+catches a build that gives back texels decoded in the same frame (52,160 of 93,956 differ from what the GPU was given) and one
+whose entries without texels answer any stamp (7,124 of 10,536 differ from GS memory). With the budget at its default and every
+allocation past 14 MiB failing, the 8 pictures are the same too.
+
+At the default budget no route gives any texels back (tt, dj, gummi, di3scene, di, dcscene: 0 entries, 0 refusals).
+
+*Open:* at 8 MiB the town's roofs were black with `texthin=1`. The texels, palettes and lookups were right: `vitagl.c`
+`tile_texture` keeps a tile copy's GL texture when the source slot's new texture has the same byte count, and a slot that held
+256 x 256 P8 and then 512 x 256 P4 (64 KiB both) went on being sampled as P8. Any slot reused so shows it, whatever the budget;
+with the size and format compared too, all 8 pictures at 8 MiB are the default budget's.
 
 #### atfree on the lit object draws (#470, `atfobj=`, 2026-12-23)
 
