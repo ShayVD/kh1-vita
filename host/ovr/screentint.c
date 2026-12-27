@@ -12,7 +12,8 @@
  * list): the tasks below, run later in the same picture (priority 0x2E630 against 0x280A0), and a fade started after the
  * filter with no capture of its own (ew33's).  So
  *   - the script's fade (capture.c func_00109e20, room 31's five) loads that grey picture into the Z area with
- *     func_00109cd0 and blends it: the GPU makes it there, from the 3D target before the filter, and the load is left out;
+ *     func_00109cd0 and blends it: the GPU makes it there, from the 3D target before the filter, and the load is left out
+ *     (but for the picture whose capture runs just before the fade: that load takes what the capture stored);
  *   - with one of the other readers queued (the script queues them before this runs), or a task that writes the Z area
  *     between the filter and the fade, the game's own code runs;
  *   - as it does in the filter's last picture, which leaves D_00F20000 as the game leaves it, and
@@ -25,7 +26,8 @@
 
 s32 kh1c_func_001e15a0(void);
 void kh1c_func_00109cd0(void);
-s32 func_0011ef38(s32 fn); /* proc.c: is the task queued */
+typedef struct Node { u16 type, f2; s32 key; struct Node *next; s32 fn; } Node;
+Node *func_0011ef38(s32 fn); /* proc.c: the task's node, or 0 */
 void func_001e05a8(void *tag);
 void func_001e1480(void); /* screen.c: the store of the 3D target into D_00F20000 */
 s32 func_00109e20(void);  /* capture.c: the script's fade from D_00F20000 */
@@ -58,6 +60,12 @@ static int stale; /* D_00F20000 lacks the last tinted picture */
 static int grey;  /* the Z area holds this picture's, made by the GPU: the fade's load is left out */
 
 static int queued(s32 (*fn)(void)) { return func_0011ef38((s32)fn) != 0; }
+/* is a queued to run before b (a list of tasks of one priority runs in the order they were added) */
+static int before(s32 (*a)(void), s32 (*b)(void)) {
+    const Node *n = func_0011ef38((s32)a);
+    while (n && n->fn != (s32)b) n = n->next;
+    return n != 0;
+}
 
 #define QW 19 /* the longest packet below */
 /* a packet of n qwords sent as D_003DB050's (refe), four buffers in turn: those of the picture before may still be walked */
@@ -126,7 +134,7 @@ s32 func_001e15a0(void) {
             D_003DACC0.d = d;
             D_003DB028 = (u64)((s64)D_003DACC0.a | (s64)D_003DACC0.b << 8 | (s64)D_003DACC0.c << 16 | (s64)d << 24) |
                          0x100000000ULL;
-            if (fade) {
+            if (fade && !before(func_00109d98, func_00109e20)) { /* (else it loads what that capture stores: its first picture) */
                 sprite(1);
                 grey = 1;
                 kh1_tint_stat[T_FADE]++;
