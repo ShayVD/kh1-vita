@@ -705,20 +705,21 @@ void kh1_keys_gpu_log_window(int part) {
         }
         { /* #526 (host/ovr/screentint.c, cmdbuf.c tint_prim): only once the filter has run */
             extern int kh1_cmd_tintgpu;
-            extern u32 kh1_tint_stat[5];
-            extern volatile u32 kh1_cmd_tint_n, kh1_cmd_tint_miss;
-            static u32 s0[5];
-            u32 n[5], k, any = 0;
-            for (k = 0; k < 5; k++) {
+            extern u32 kh1_tint_stat[6];
+            extern volatile u32 kh1_cmd_tint_n, kh1_cmd_tint_grey_n, kh1_cmd_tint_miss;
+            static u32 s0[6];
+            u32 n[6], k, any = 0;
+            for (k = 0; k < 6; k++) {
                 n[k] = kh1_tint_stat[k] - s0[k];
                 s0[k] += n[k];
                 any |= kh1_tint_stat[k];
             }
             if (any)
-                vlog("kh1-vita: tintgpu=%d: the tint filter's pictures: %u by the GPU; %u by the game's store and load "
-                     "(%u with a task that reads the stored picture, %u the filter's last, %u no GPU way); %u stores at an "
-                     "end; so far %u by the GPU, %u draws, %u not on the 3D target\n", kh1_cmd_tintgpu, n[0],
-                     n[1] + n[2] + n[3], n[1], n[2], n[3], n[4], kh1_tint_stat[0], kh1_cmd_tint_n, kh1_cmd_tint_miss);
+                vlog("kh1-vita: tintgpu=%d: the tint filter's pictures: %u by the GPU, %u of them with a fade's grey picture; "
+                     "%u by the game's store and load (%u with a task that needs the stored picture, %u the filter's last, "
+                     "%u no GPU way); %u stores at an end; so far %u by the GPU, %u + %u draws, %u not made\n",
+                     kh1_cmd_tintgpu, n[0], n[1], n[2] + n[3] + n[4], n[2], n[3], n[4], n[5], kh1_tint_stat[0],
+                     kh1_cmd_tint_n, kh1_cmd_tint_grey_n, kh1_cmd_tint_miss);
         }
         { /* #434 (passinfo=1, vitagl.c): what each pass drew this window */
             extern int kh1_vita_passinfo;
