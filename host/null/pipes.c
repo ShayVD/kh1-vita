@@ -1095,9 +1095,10 @@ static int st_fill(u32 *out, void *ctx) {
  * check: [6] lookups compared with GS memory, [7] differ, [8] compared with what the GPU's side was given, [9] differ,
  * [10] the consumer's compared with its cells, [11] differ, [12] refused textures compared at the frame's end, [13]
  * differ; of [3] and [4], [14] and [15] TEX0s over 1024 texels (the renderer reads 1024 of them, whatever the draw samples:
- * 32768 x 4096 is every page of GS memory, which any upload stores to) */
+ * 32768 x 4096 is every page of GS memory, which any upload stores to); [16] of [3], TEX0s of a format the GS has not
+ * (nothing to read, so nothing to follow or compare) */
 int kh1_pipes_texthin = 1;
-u32 kh1_pipes_th_n[16];
+u32 kh1_pipes_th_n[17];
 /* the consumer: the key resolved in its own cache (srctex=1, bound) or compared (srctex=2) */
 static void r_ktex(const u32 *a, const u32 *d, u32 nqw) {
     StFill f;
@@ -2019,7 +2020,7 @@ static void th_hit(u32 lo, u32 hi, s32 slot) {
 /* the frame's refused textures: their pages' content version at the first lookup, asked again at the frame's end (th_end):
  * the same, and the texels the GPU's side reads then are the lookup's */
 #define TH_LOOSE 64
-static struct { u32 lo, hi, ver, hash, large; } th_t[TH_LOOSE];
+static struct { u32 lo, hi, ver, hash; u8 large, none; } th_t[TH_LOOSE];
 static u32 th_tn;
 static void th_loose(u32 lo, u32 hi) {
     u32 tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, i, large = tw > 10 || th > 10;
@@ -2040,15 +2041,21 @@ static void th_loose(u32 lo, u32 hi) {
     }
     th_t[i].lo = lo;
     th_t[i].hi = hi;
-    th_t[i].large = large;
+    th_t[i].large = (u8)large;
+    th_t[i].none = kh1_gsmem_addr(lo >> 20 & 63, 0, 1, 0, 0) == ~0u;
+    th_tn++;
+    if (th_t[i].none) {
+        kh1_pipes_th_n[16]++;
+        return;
+    }
     th_t[i].ver = kh1_gsmem_tex_ver(lo, hi);
     th_t[i].hash = kh1_pipes_texthin == 2 ? th_gs_hash(lo, hi) : 0;
-    th_tn++;
 }
 static void th_end(void) {
     u32 i;
     for (i = 0; i < th_tn; i++) {
-        if (!th_t[i].ver || kh1_gsmem_tex_ver(th_t[i].lo, th_t[i].hi) != th_t[i].ver) /* (0: not known, so counted) */
+        if (th_t[i].none) continue;
+        if (kh1_gsmem_tex_ver(th_t[i].lo, th_t[i].hi) != th_t[i].ver)
             kh1_pipes_th_n[4]++, kh1_pipes_th_n[15] += th_t[i].large;
         if (kh1_pipes_texthin != 2) continue;
         kh1_pipes_th_n[12]++;
@@ -2059,9 +2066,9 @@ static void th_end(void) {
 /* the texthin= line (the Vita's watchdog by window; the host's at the end) */
 const char *kh1_pipes_th_line(void) {
     static char t[1024];
-    static u32 l[16], lt[2], lr[2];
-    u32 n[16], g[2], r[2], i;
-    for (i = 0; i < 16; i++) n[i] = kh1_pipes_th_n[i] - l[i], l[i] += n[i];
+    static u32 l[17], lt[2], lr[2];
+    u32 n[17], g[2], r[2], i;
+    for (i = 0; i < 17; i++) n[i] = kh1_pipes_th_n[i] - l[i], l[i] += n[i];
     g[0] = tex ? tex->thins : 0;
     g[1] = ktex ? ktex->thins : 0;
     r[0] = kh1_pipes_tr_why[0];
@@ -2070,11 +2077,11 @@ const char *kh1_pipes_th_line(void) {
         "(%u of the consumer's), %u entries without theirs now; %u lookups answered by one, %u of the consumer's; %u not put to "
         "the consumer, its slots all drawn this frame; %u refusals for the budget, %u of them at the worker's share; %u "
         "refused textures read as the frame left GS memory, %u of them stored to after their lookup (of them %u and %u over 1024 "
-        "texels), %u not followed; check: "
+        "texels), %u of a format the GS has not, %u not followed; check: "
         "%u lookups compared with GS memory, %u differ, %u with what the GPU was given, %u differ; the consumer's %u "
         "compared, %u differ; %u refused textures compared at the frame's end, %u differ",
         tex && tex->thin ? kh1_pipes_texthin : 0, g[0] + g[1] - lt[0] - lt[1], g[1] - lt[1],
-        (tex ? tex->nthin : 0) + (ktex ? ktex->nthin : 0), n[0], n[1], n[2], r[0] - lr[0], r[1] - lr[1], n[3], n[4], n[14], n[15], n[5],
+        (tex ? tex->nthin : 0) + (ktex ? ktex->nthin : 0), n[0], n[1], n[2], r[0] - lr[0], r[1] - lr[1], n[3], n[4], n[14], n[15], n[16], n[5],
         n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13]);
     memcpy(lt, g, sizeof lt);
     memcpy(lr, r, sizeof lr);

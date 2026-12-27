@@ -1018,9 +1018,57 @@ host's budget and the same refusals.
 compared only the texels of lookups put by key. It now counts, at each frame's end, the entries the worker's own lookups drew
 (those put by key left out) against the texels and slots `srctex=1` leaves it (`kh1_pipes_sh_n`; `the worker's share .. check` at
 the end of the `srctex=` line: `past its texels` and `past its slots` must be 0). Its consumer's cache now has `srctex=1`'s slots
-too, so a consumer with no slot shows as `entries differ`.
+too, so a consumer with no slot shows as `entries differ`. Since #517 a frame past the share is not refused either way: with
+`texthin=1` the two numbers say how often the next section's rule is what answers.
 
-Still so: a frame past the whole budget, past the worker's 224 slots or past the consumer's own share gets loose textures.
+##### A frame past the budget (#517, `texthin=`, 2026-12-27)
+
+The share was one way to a refused texture. A frame that draws more than the whole budget, or more than the consumer's part of
+it, still had its last textures refused, and a refused texture is a loose one: what is uploaded over it later in the frame
+shows.
+
+*Seen in* Vita3K's tt route with `texcachemb=16 texlend=0`: the "Traverse Town" title at frames 4300-4544 has a brick texture in place of its
+string of lamps, no lamps at its sides, and a sign's glow over it.
+
+**`texthin=1`** (the default; `texcache.c` `thin_one`, host `KH1_HOST_TEXTHIN`; 0 refuses as before). The cache keeps a decoded texture's texels
+to compare bytes with. The GPU has its own copy from the end of the frame that decoded it. So when every entry that holds texels is
+drawn this frame and the next texture does not fit, the least recently drawn entry whose upload is behind it gives its texels and
+raw words back (`free`) and stays an entry: its slot, its hash, stamp, version, signature and source key stand, and a lookup that
+matches one of them binds the slot as before. What such an entry cannot do is compare bytes: the same bytes under a new stamp that
+nothing else recognises are decoded and uploaded once more, into a new entry.
+
+*Memory.* Nothing past the budget is kept and nothing new is allocated: the bookkeeping is about 11 KiB of static memory.
+`texthin=2` alone allocates, once, 4 MiB to read textures into.
+
+*With no memory left* (an allocation fails although the budget has room) older entries are dropped first, then this frame's
+give theirs back in the same way, and only then is the texture refused.
+
+*The consumer's slots* (`srctex=1`, 32): a texture it had no slot for was refused there, and read from pages the frame copy may
+have left out (the lookup had been put, so the worker did not ask for them). The worker now counts the textures it puts in a
+frame (`st_admit`) and answers those past the consumer's slots itself, from its own cache.
+
+**What is still refused**, and read as the frame left GS memory:
+
+| | on the default routes |
+| --- | --- |
+| a TEX0 over 1024 texels a side (KH1 sends 2 x 8192 and 32768 x 4096; read as 1024, `texclamp`) | LARGE_ROW |
+| a frame that decodes more than the budget in textures new to it | none |
+| a frame that draws every slot of the worker's cache | none |
+| no memory, with every other entry's texels given back | none |
+
+Each is counted in the `texthin=` line, with those whose pages were stored to between the lookup and the frame's end (`stored
+to after their lookup`): 0 there says the loose texture showed the lookup's bytes. A page, not the texels: it can count one whose
+bytes did not change. `texthin=2` compares the texels too. It also hashes GS memory's texels at each lookup that an entry without
+its texels answers against that entry's hash, and the hash of what the GPU's side was given for the slot.
+
+*The refusal's reason.* `texrefuse=`'s line worked the reason out from the whole budget and all 256 slots, so a refusal at the
+worker's share (`texlend=0`) or at its 224 slots (`srctex=1`) was reported as "no memory for the texels". The cache says it
+itself now (`full_why`), and the `texthin=` line has the share's part of the budget's refusals.
+
+`atfsafe=0` and `2` (not the default) read the entries' texels on the recording side while the worker runs, so no entry gives
+its texels back there and `texthin` counts as 0 for them.
+
+MEASURED
 
 #### atfree on the lit object draws (#470, `atfobj=`, 2026-12-23)
 
