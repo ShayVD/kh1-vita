@@ -48,7 +48,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/tribanner.c",
         "docs/command-triangle.md"
       ],
-      "agent": "a422dee4b1538e8e4"
+      "agent": "a422dee4b1538e8e4",
+      "reported": true
     },
     {
       "issue": 540,

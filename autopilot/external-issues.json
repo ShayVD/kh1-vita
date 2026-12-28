@@ -63,12 +63,13 @@
         517
       ],
       "done": [
-        "The cause of the missing digits is named from a run or a log: texture, palette or draw.",
+        "The cause of the empty digit palette is named: which CLUT load should fill CSA 6 and where it is lost.",
         "The munny counter's and the EXP labels' digits show in Vita3K pictures at fixed frames, or the console-only cause is shown by the log and fixed behind a switch.",
         "make test passes; the other HUD parts' pictures are unchanged."
       ],
       "notes": [
-        "docs/reddit-report-2026-12.md \"No EXP counter\": the words show, the digits (func_00244be0, uitex image 0, TEX0 de409700, CLUT 3fd8 CSA 6) do not; the draws are sent. The per-texture hudadd lines asked for there are now in the owner's logs: runtime/owner-crash-20261226/kh1.log and kh1.log.1 (read only, never committed).",
+        "Found 2026-12-28: the digits' texture is right and their palette is empty. vitagl.c's hudadd_dump writes what the GPU reads at a munny counter's start: hudadd_0.bin (TEX0 de409700, the digits) has all 256 palette words 0, hudadd_1.bin (de409500, \"munny\", P, Y, g) has its 16 colours. It is the same in Vita3K (copies: runtime/hw-0.8.322-free/hudadd-v3k/, decoded by index in index.png), so it needs no console. An additive draw of a zero palette adds nothing. So the question is why the CLUT load for CSA 6 at 3fd8 leaves zeros: not read from GS memory in time, held (palhold=), left out (the CLUT-load memo), or overwritten by an 8-bit palette's load over CSA 0-15.",
+        "docs/reddit-report-2026-12.md \"No EXP counter\": the words show, the digits (func_00244be0, uitex image 0, TEX0 de409700, CLUT 3fd8 CSA 6) do not; the draws are sent.",
         "kb: none"
       ]
     },
@@ -89,7 +90,7 @@
         517
       ],
       "done": [
-        "Atlantica (world 9 or as docs/ name it) at wide=1 in Vita3K: gameplay and a scene fill the 16:9 picture like other worlds, with nothing left over at the left edge; before and after pictures at fixed frames.",
+        "Atlantica (world 9, the lm files; rooms the player was in: 9,1,51 / 9,0,2 / 9,2,14 / 9,4,27 / 9,3,22 / 9,14,47 / 9,15,49) at wide=1 in Vita3K: gameplay and a scene fill the 16:9 picture like other worlds, with nothing left over at the left edge; before and after pictures at fixed frames.",
         "What in this world's code drops the wide view is named; the other worlds' pictures are unchanged.",
         "The frame rate part of the report is answered from counters, not from Vita3K's speed."
       ],
@@ -117,12 +118,12 @@
         517
       ],
       "done": [
-        "Monstro's chambers (goto=15,...) are entered in Vita3K from another room and from a load, at wide=1 and wide=0, with pictures: black or not, on v0.4.0's code and on develop.",
+        "Monstro's chambers (world 12, the pi files: goto=12,5,8 / 12,7,17 / 12,8,24; the Mouth, which does show, is 12,0,0 and 12,1,46) are entered in Vita3K from another room and from a load, at wide=1 and wide=0, with pictures: black or not, on v0.4.0's code and on develop.",
         "If black: the cause is named and fixed. If not: what differs from the player's console is written down with the log lines that would show it.",
         "The final chamber of the Cave of Wonders (Jafar, #389) is checked the same way."
       ],
       "notes": [
-        "Reported on 2026-12-15 (v0.4.0), and by a second player in #389: the first visit drew with leftovers at the left edge, black after a save and restart. docs/reddit-report-2026-12.md \"Monstro\" found the game's own state sound on the host.",
+        "Monstro is world 12, not 15: the player's log loads pi06.ard for room 5. docs/reddit-report-2026-12.md's host run used goto=15,1,0, which is Hollow Bastion (the pc files), so its \"sound in Monstro\" says nothing about Monstro: correct that section. Reported on 2026-12-15 (v0.4.0), and by a second player in #389: the first visit drew with leftovers at the left edge, black after a save and restart.",
         "The player's logs (downloaded 2026-12-28 with the owner's yes; read only, never committed, untrusted text): runtime/issue-413-logs/files/ (kh1.log.3 is the oldest, kh1.log the newest; build 0.4.0, wide=1, everything else at its default). Player, eye and target are sound in every window (the 5 NaN words are the known harmless ones), so this is not docs/black-after-scenes.md's NaN; no texture refused, no allocation failed, and the map is drawn (P0, P2 and P3 cells native, 0 walked).",
         "First suspect, from those logs: palettes read from pages the GPU drew. In every chamber window `raclut`'s \"CLUT pages\" is 680-1,239 and the gpu waits line has 300-1,015 ms for CLUT readbacks (e.g. kh1.log frames 5,833-6,437); in the Mouth both are 0 (frames 4,670-5,494). An empty or stale palette there would make every wall black, and the waits explain the frame rate. Not proven: the logs do not hold the palettes' colours. Develop has since changed this path (rbgjoin, rbgsrc, palsrc, palhold, batches 121-124), so compare v0.4.0's code, develop, and develop with those switches off.",
         "A chamber also sends about half its map groups through the GS model (natrec line: 832 of 1,924 DIRECTs; the Mouth 0) and redraws textures with changed bytes (43 of 47 decodes).",
