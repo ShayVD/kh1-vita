@@ -533,10 +533,16 @@ def apply_overrides(results):
     print("overrides: %d game functions weakened for host/ovr" % len(names))
 
 
-def link_census(results, cc):
+SLOW = ("vu1.c", "vu0r.c", "vu0r_fast.c", "iop.c")  # two to four minutes each for the Vita, all others together about five
+
+
+def link_census(results, cc, jobs=1):
+    """jobs: how many platform files compile at once, SLOW's first.  They do not depend on each other: the objects and
+    their order in the link are the same whatever it is."""
     ok_objs = [os.path.join(OUT, p + ".o") for p, ok, _ in results if ok]
     data_objs = assemble_data()
     null_objs = []
+    todo = []  # (the source, the object, the command)
     # host/null: the null platform; host/port: what every port platform shares
     for d, skip in PLATFORM_DIRS:
         src = d if d.startswith("third_party/") else os.path.join("host", d)
@@ -544,12 +550,16 @@ def link_census(results, cc):
             if (f.endswith(".c") or f.endswith(".S")) and f not in skip:
                 obj = os.path.join(OUT, "kit" if src != os.path.join("host", d) else d, f + ".o")
                 os.makedirs(os.path.dirname(obj), exist_ok=True)
-                p = subprocess.run([cc] + CFLAGS + platform_flags(d, f) + ["-c", "-o", obj, os.path.join(src, f)], cwd=ROOT,
-                                   capture_output=True, text=True)
-                if p.returncode:
-                    print("null platform: %s/%s does not compile:\n%s" % (src, f, p.stderr))
-                else:
-                    null_objs.append(obj)
+                todo.append((src + "/" + f, obj, [cc] + CFLAGS + platform_flags(d, f) + ["-c", "-o", obj, os.path.join(src, f)]))
+    with ThreadPoolExecutor(jobs) as ex:
+        ran = {obj: ex.submit(subprocess.run, cmd, cwd=ROOT, capture_output=True, text=True)
+               for path, obj, cmd in sorted(todo, key=lambda t: os.path.basename(t[0]) not in SLOW)}
+    for path, obj, _cmd in todo:
+        p = ran[obj].result()
+        if p.returncode:
+            print("null platform: %s does not compile:\n%s" % (path, p.stderr))
+        else:
+            null_objs.append(obj)
     # the overlays whose every function has C (tools/host/ovlnative.py, include/platform/ovl.h)
     ovl_objs, _linked = ovlnative.build(cc, CFLAGS, OUT, nm)
     ovr_overlay(ovl_objs)
