@@ -50,26 +50,29 @@
     "538": {
       "labels": [
         "phase-8",
-        "p2",
+        "p1",
         "bug"
       ],
       "files": [
-        "host/vita/vitagl.c",
-        "host/port/texcache.c",
         "host/ovr/hudicons.c",
-        "docs/reddit-report-2026-12.md"
+        "host/ovr/overrides.tsv",
+        "tests/host/ovr_test.c",
+        "tests/port_selftest.sh",
+        "docs/reddit-report-2026-12.md",
+        "docs/native-overlays.md"
       ],
-      "depends": [
-        517
-      ],
+      "depends": [],
       "done": [
-        "The cause of the empty digit palette is named: which CLUT load should fill CSA 6 and where it is lost.",
-        "The munny counter's and the EXP labels' digits show in Vita3K pictures at fixed frames, or the console-only cause is shown by the log and fixed behind a switch.",
-        "make test passes; the other HUD parts' pictures are unchanged."
+        "The HUD's palette sheet at 0x3FD8 holds all eight rows (CSA 0-7) after the HUD's set-up, on the host and on the Vita: a host test that fails on the old code.",
+        "The munny counter's and the EXP labels' digits show in Vita3K pictures at fixed frames, before and after; and on the console.",
+        "The other parts that read rows 6 and 7 are looked at too: the lock-on markers (marker), the action marks (actmark), the party marks (partymark), the L1 shortcut menu's frame (cmdmenu func_0023a490), dmgnum.",
+        "make test passes; the rest of the HUD's pictures are unchanged."
       ],
       "notes": [
-        "Found 2026-12-28: the digits' texture is right and their palette is empty. vitagl.c's hudadd_dump writes what the GPU reads at a munny counter's start: hudadd_0.bin (TEX0 de409700, the digits) has all 256 palette words 0, hudadd_1.bin (de409500, \"munny\", P, Y, g) has its 16 colours. It is the same in Vita3K (copies: runtime/hw-0.8.322-free/hudadd-v3k/, decoded by index in index.png), so it needs no console. An additive draw of a zero palette adds nothing. So the question is why the CLUT load for CSA 6 at 3fd8 leaves zeros: not read from GS memory in time, held (palhold=), left out (the CLUT-load memo), or overwritten by an 8-bit palette's load over CSA 0-15.",
-        "docs/reddit-report-2026-12.md \"No EXP counter\": the words show, the digits (func_00244be0, uitex image 0, TEX0 de409700, CLUT 3fd8 CSA 6) do not; the draws are sent.",
+        "CAUSE, proven 2026-12-28: the HUD's palettes are one 16 x 16 CT32 image of 1,024 bytes on the PS2, D_00648230 (0x180 bytes: rows CSA 0-5) and right behind it D_006483B0 (0x280 bytes: rows 6 and 7, filled by hudtex func_00238a70 for uitex images 0 and 4). hud.c func_00239368 uploads all 1,024 bytes from D_00648230. The port's C has them as two variables in two objects, and the linker does not keep them together: in batch 135's kh1.elf D_00648230 is at 8182b940 with D_006477B0 behind it, D_006483B0 at 8185eae0. So rows 6 and 7 go up as another variable's bytes, zeros at boot, and every sprite that uses them adds or blends nothing.",
+        "The console agrees: hudadd_0.bin from the Vita (runtime/hw-0.8.322-free/hudadd_0-vita.bin, TEX0 de409700, the digits) has 256 palette words of 0; hudadd_1 (\"munny\", CSA 2) has its 16 colours. Picture: shot538/vgl-shot-4006-0.png shows the word munny and no number.",
+        "Users of the lost rows: D_00426820 (image 0, CSA 6): counter.nostrict.c (munny), lblnum.nostrict.c (EXP), dmgnum.nostrict.c, marker.nostrict_nofill.c (three pieces a marker), cmdmenu.nostrict_nofill.c func_0023a490 (the shortcut menu's first piece). D_00431D20 (image 4, CSA 7): actmark.nostrict.c, partymark.c. None of them can have shown in any build.",
+        "Fix: an override of func_00239368 that uploads one sheet put together from the two arrays. The decomp's C stays as it is (its own repository).",
         "kb: none"
       ]
     },
