@@ -273,7 +273,24 @@ so an answer never comes in parts:
 A folder the game makes is never left out. It makes one only in the save menu (savemenu.nostrict.c:426), named by the
 chosen row plus 1 with two decimal digits (`func_00232f88`), and the list has 99 rows.
 
-`tests/host/mcnames_test.c` checks it on made-up folders, with eight broken copies of the rule that it must catch.
+**More than 64 saves (issue 535).** The three searches ask for up to 99 entries, and the tables have 99 places in the
+port as on the PS2 (`D_00643800` 6,336 bytes, `D_006450C0` 396, `D_00645250` 5,940, `D_00351E10` 36,976). But
+`PlatMcGetDir` kept the first 64 names the folder gave, in the folder's order, and sorted those. A PS2 card holds about
+60 saves, so the game never meets more; the port always reports room, so a player can go on to 99. With more than 64:
+
+- The load menu and the save menu left some saves out. Which ones depended on the folder.
+- The save menu showed their rows as empty. Saving there wrote nothing: the first step makes the save's folder, the
+  port answers -4 ("it exists"), and the menu stops with its error window (savemenu.nostrict.c, state 29:
+  `func_002348a0` gives 3). So no save was overwritten. This is read from the code.
+
+The search now looks at every name and keeps the first ones in name order, as many as the caller asked for, in the
+caller's own table. The table cannot run over with 99 entries: only a save in an empty row adds an entry (state 48), so
+there are at most 98 before it. Two things can still hide a save, both only by hand: a folder's name in small letters
+(the search compares letters exactly; the Vita's card does not), and a name longer than the pattern.
+
+`tests/host/mcnames_test.c` checks both rules on made-up folders, with twelve broken copies that it must catch. One card
+there has all 99 saves beside 20 other folders, and the test gives its names in five orders: the folder's own, which
+differs between file systems, and four it chooses.
 
 ## Indexes that come from the disc
 

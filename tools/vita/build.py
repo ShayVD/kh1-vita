@@ -601,7 +601,7 @@ def main():
     write_data_map(ROOT, [os.path.join(out, path + ".o") for path, ok, _ in results if ok] + data_objs)
     census.assemble_data = lambda: data_objs
     census.OVR_TOOLS = (b + t["prefix"] + "readelf", b + t["prefix"] + "objcopy", b + t["prefix"] + "nm")
-    census.link_census(results, cc)
+    census.link_census(results, cc, jobs=min(4, os.cpu_count() or 1))
     objs = census.link_census.objs
     extra = [census.link_census.script] if census.link_census.script else []
     elf = os.path.join(out, "kh1.elf" if name == "vita" else "kh1-arm")

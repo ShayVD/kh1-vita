@@ -359,7 +359,7 @@ tail -n 1 "$W/ps2mc.log"
 # lists those that end in 01 to 99 and leaves the others out, says so once, and no other search changes.  On made-up
 # empty folders in $W; then against copies of mc_dir.c with the rule broken, which must each fail it.
 MCNAMESCC=(-std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
-gcc "${MCNAMESCC[@]}" -o "$W/mcnames_test" "$ROOT/tests/host/mcnames_test.c" "$ROOT/host/port/mc_dir.c"
+gcc "${MCNAMESCC[@]}" -DMC_DIR_C="\"$ROOT/host/port/mc_dir.c\"" -o "$W/mcnames_test" "$ROOT/tests/host/mcnames_test.c"
 mkdir "$W/mcnames"
 "$W/mcnames_test" "$W/mcnames" > "$W/mcnames.log" 2>&1 || { cat "$W/mcnames.log"; exit 1; }
 tail -n 1 "$W/mcnames.log"
@@ -370,13 +370,17 @@ MCNAMES_MUT=('no folder left out|s/^        if (saves && !mc_numbered(de->d_name
              "the ones not looked at|s/ && s\[1\] >= '0' && s\[1\] <= '9' && / \&\& /"
              "09 to 99 left out|s/ && s\[1\] <= '9' && / \&\& s[1] < '9' \&\& /"
              'every search cut|s/^    saves = strcmp(pat, MC_SAVES) == 0;/    saves = 1;/'
-             'a folder left out takes a place|s/^    while (nde < 64 && /    while (nde + left < 64 \&\& /'
+             'a folder left out takes a place|s/^        if (i >= room) continue;/        if (i >= room - left) continue;/'
+             'the first 64 names only|s/^    room = maxent - n;/    room = maxent < 64 ? maxent - n : 64 - n;/'
+             'a full table takes no more names|s/^        if (i >= room) continue;/        if (i >= room || nde == room) continue;/'
+             'one name too many|s/^        if (i >= room) continue;/        if (i > room) continue;/'
+             "the folder's own order|s/, de->d_name) > 0; i--);/, de->d_name) > 256; i--);/"
              'said at every search|s/^        said = 1;/        said = 0;/')
 for m in "${MCNAMES_MUT[@]}"; do
   sed "${m#*|}" "$ROOT/host/port/mc_dir.c" > "$W/mc_dir_mut.c"
   [ "$(diff "$ROOT/host/port/mc_dir.c" "$W/mc_dir_mut.c" | grep -c '^>')" = 1 ] ||
     { echo "selftest: mcnames mutant ${m%%|*} no longer applies to host/port/mc_dir.c" >&2; exit 1; }
-  gcc "${MCNAMESCC[@]}" -o "$W/mcnames_mut" "$ROOT/tests/host/mcnames_test.c" "$W/mc_dir_mut.c"
+  gcc "${MCNAMESCC[@]}" -DMC_DIR_C="\"$W/mc_dir_mut.c\"" -o "$W/mcnames_mut" "$ROOT/tests/host/mcnames_test.c"
   rm -rf "$W/mcnames"
   mkdir "$W/mcnames"
   if "$W/mcnames_mut" "$W/mcnames" > "$W/mcnames_mut.log" 2>&1; then
