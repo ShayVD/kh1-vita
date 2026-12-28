@@ -53,6 +53,8 @@ const KH1PalCache *kh1_pipes_palcache(void);
 const KH1TexCache *kh1_pipes_texcache(void);
 
 static int fails, checks;
+extern int kh1_cmd_tgtedge;          /* #534: cmdbuf.c */
+extern volatile u32 kh1_cmd_tgtedge_n;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("cmdbuf_test: %s\n", name); fails++; } } while (0)
 
 static u32 x16(s32 px) { return (u32)(0x7000 + px * 16) & 0xFFFF; }
@@ -2452,6 +2454,109 @@ static void palroom(void) {
            pc->misses - m0, pc->full - f0, pc->first, pc->first + pc->count);
     CHECK("palroom: every one of a frame's 200 palettes gets a slot", pc->full == f0 && pc->misses - m0 == 200);
 }
+/* ---- #534 (cmdbuf.c edge_shift, config tgtedge=): a sprite that copies a target a pixel a pixel with whole texels at whole
+ * pixels.  The GS shows the source's column k at column k (gsmem.c: the texel at the pixel's left edge); a GPU samples it on the
+ * edge between two texels.  Each sprite goes through the packets' stretch (canvas.c), primasm.c, vertex.c and the
+ * recorder, at the 4:3 size and in the wide view; then every pixel's texel is worked out from the recorded vertices */
+static const KH1Cmd *edge_sprite(const KH1Canvas *cv, u32 tex0_lo, u32 tex1_lo, s32 x0, s32 x1, s32 u0, s32 u1, KH1RenderPass *p) {
+    KH1DrawRegs g;
+    KH1DrawState d;
+    KH1PrimAsm pa;
+    KH1PaVert v, out[6];
+    KH1VertCtx vc;
+    KH1GpuVert gv[6];
+    int src;
+    for (src = 1; src >= 0; src--) { /* the target it samples drawn first */
+        memset(&g, 0, sizeof g);
+        g.prim = src ? 6 : 0x116;
+        g.frame_lo = src ? 0x70 | 8 << 16 | 1 << 24 : F_MAIN; /* the Z area, the 3D target */
+        g.zbuf_lo = 0x31000070;
+        g.zbuf_hi = 1;
+        g.tex0_lo = src ? 0 : tex0_lo;
+        g.tex1_lo = tex1_lo;
+        kh1_drawstate_of(&g, &d);
+        kh1_target_of(g.frame_lo, 0, g.zbuf_lo, 1, 0, S_MAIN, 0x7000, 0x7400, cv, 1.0f, p);
+        memset(&pa, 0, sizeof pa);
+        memset(&v, 0, sizeof v);
+        kh1_pa_prim(&pa, g.prim);
+        v.rgba = 0x80808080u;
+        v.xy = (u32)kh1_canvas_stretch_x(0x7000 + (src ? 0 : x0), cv->vx0, cv->vw) | 0x73F8u << 16;
+        v.uv = (u32)kh1_canvas_stretch_u(u0, cv->vw);
+        kh1_pa_vertex(&pa, &v, 1, out);
+        v.xy = (u32)kh1_canvas_stretch_x(0x7000 + (src ? 8192 : x1), cv->vx0, cv->vw) | 0x8BF8u << 16;
+        v.uv = (u32)kh1_canvas_stretch_u(u1, cv->vw) | 0x1800u << 16;
+        kh1_pa_vertex(&pa, &v, 1, out);
+        kh1_vertex_ctx(&vc, p, g.zbuf_lo, g.prim, g.tex0_lo, g.tex0_hi);
+        kh1_vertex_of(&vc, out, 6, gv);
+        kh1_cmd_prim(&pr, &d, p, gv, 6, 0);
+    }
+    kh1_cmd_frame(&pr);
+    return &pr.cmd[pr.ncmd - 1];
+}
+/* the source texel (its place in it as *f, 0 .. 1) that pixel k of a w-wide target shows, from the recorded sprite */
+static s32 edge_texel(const KH1GpuVert *v, u32 w, u32 k, double *f) {
+    double a = ((double)k + 0.5 - v[0].x) / ((double)v[1].x - v[0].x), t = (v[0].s + a * ((double)v[1].s - v[0].s)) * w;
+    s32 i = (s32)t;
+    *f = t - i;
+    return i;
+}
+static void tgtedge(void) {
+#define T_ZAREA (0x0E00 | 8 << 14 | 1 << 20 | 9u << 26 | 1u << 30) /* CT24 512 x 512 */
+    static const struct { u32 tex0, tex1; s32 x0, x1, u0, u1; const char *what; } keep[] = {
+        { T_ZAREA, 0, 0, 8192, 8, 8200, "u 0.5 .. 512.5 (the frame copy) keeps its s" },
+        { T_ZAREA, 0, -8, 8184, 0, 8192, "x 1791.5 .. 2303.5 (the stored frame back) keeps its s" },
+        { T_ZAREA, 0, 0, 4096, 0, 8192, "a copy at half size keeps its s" },
+        { T_ZAREA, 1 << 5, 0, 8192, 0, 8192, "a filtered copy keeps its s" },
+        { 0x2000 | 8 << 14 | 9u << 26 | 1u << 30, 0, 0, 8192, 0, 8192, "a texture that is no target keeps its s" },
+    };
+    KH1Canvas cv[2] = { { 1.0f, 0.0f, 0.0f, 0, 8192 } };
+    KH1RenderPass p;
+    u32 wide, on, i, k;
+    kh1_canvas_fit(&cv[1], 960.0f, 544.0f);
+    for (wide = 0; wide < 2; wide++) {
+        f32 s0[6];
+        for (on = 0; on < 2; on++) {
+            const KH1Cmd *c;
+            const KH1GpuVert *v;
+            u32 n0 = kh1_cmd_tgtedge_n, edge = 0, mid = 0, same = 0;
+            kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+            kh1_cmd_tgtedge = (int)on;
+            c = edge_sprite(&cv[wide], T_ZAREA, 0, 0, 8192, 0, 8192, &p);
+            v = kh1_cmd_verts(&pr, c);
+            for (k = 0; k < p.w; k++) {
+                double f;
+                s32 t = edge_texel(v, p.w, k, &f);
+                if (f < 1.0 / 1024 || f > 1023.0 / 1024) edge++;
+                if (t == (s32)k && f > 0.25 && f < 0.75) mid++;
+            }
+            if (on) CHECK("tgtedge: the fade's sprite samples the middle of the GS's texel in every column",
+                          c->samples && p.w == (wide ? 678u : 512u) && mid == p.w && kh1_cmd_tgtedge_n == n0 + 1);
+            else CHECK("tgtedge=0: the fade's sprite samples on the edge of two texels in every column",
+                       c->samples && edge == p.w && kh1_cmd_tgtedge_n == n0);
+            kh1_cmd_reset_frame(&pr);
+        }
+        for (i = 0; i < sizeof keep / sizeof keep[0]; i++) {
+            u32 ok = 1;
+            for (on = 0; on < 2; on++) {
+                const KH1Cmd *c;
+                const KH1GpuVert *v;
+                kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+                kh1_cmd_tgtedge = (int)on;
+                c = edge_sprite(&cv[wide], keep[i].tex0, keep[i].tex1, keep[i].x0, keep[i].x1, keep[i].u0, keep[i].u1, &p);
+                v = kh1_cmd_verts(&pr, c);
+                if ((c->samples != 0) != (keep[i].tex0 == T_ZAREA)) ok = 0;
+                for (k = 0; k < 6; k++)
+                    if (!on) s0[k] = v[k].s;
+                    else if (v[k].s != s0[k]) ok = 0;
+                kh1_cmd_reset_frame(&pr);
+            }
+            printf("cmdbuf_test: tgtedge %s: %s\n", wide ? "wide" : "4:3", keep[i].what);
+            CHECK("tgtedge: ... (the line above)", ok);
+        }
+    }
+    kh1_cmd_tgtedge = 1;
+}
+
 int main(void) {
     kh1_gs_reset();
     kh1_gsmem_reset();
@@ -2481,6 +2586,7 @@ int main(void) {
     natvbmap();
     natvbsk();
     natvbwide();
+    tgtedge();
     mapplan();
     printf("cmdbuf_test: %s (%d checks)\n", fails ? "FAIL" : "PASS", checks);
     return fails != 0;
