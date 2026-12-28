@@ -197,9 +197,9 @@
  *       progfresh=F           #164 (vitagl.c, a test switch): at frame F every program is built again from a fragment
  *                             source the cache has never seen (new keys mid-fight on demand); 0, the default, off
  *       rcam=N                1 (the default) a free camera on the right stick, left / right and up / down (host/vita/
- *                             pad.c, fieldcam.c; rcaminv=1 flips up / down); -1 the same with left / right the other
- *                             way; 2 the stick's x only, sent as R2 / L2 (the game's own turn); 0 sends the right
- *                             stick as it is (the PS2's: the command menu's cursor)
+ *                             pad.c, fieldcam.c); 2 the stick's x only, sent as R2 / L2 (the game's own turn); 0 sends
+ *                             the right stick as it is (the PS2's: the command menu's cursor).  rcaminv=1 flips up /
+ *                             down (1), rcaminvx=1 left / right (1 and 2); -1, the older spelling: 1 with rcaminvx=1
  *       dmaasync=N            0.0.19, off by default since 0.0.20: 2 walks the DMA sends (VIF1 and its VU1 programs, the GIF) on a
  *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
  *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game

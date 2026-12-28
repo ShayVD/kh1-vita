@@ -29,14 +29,15 @@
 #include "vita.h"
 
 static unsigned int cur;
-int kh1_vita_rcam = 1; /* config.txt's rcam= (main.c): 1 free, -1 free with x the other way, 2 left / right only, 0 off */
+int kh1_vita_rcam = 1; /* config.txt's rcam= (main.c): 1 free, 2 left / right only, 0 off (-1: 1 with rcaminvx=1, menu.c) */
 int kh1_vita_rcam_inv; /* config.txt's rcaminv=1: the free camera's up / down the other way (menu.c) */
+int kh1_vita_rcam_invx; /* config.txt's rcaminvx=1 (#537): the stick's left / right the other way, rcam=1 and 2 (menu.c) */
 static int free_x, free_y; /* the right stick past its dead zone this frame, -107 .. 107 (PlatCamStick) */
 
 /* rcam=2: the right stick's x as L2 / R2: on past 64 from the centre, off again inside 48 */
 static unsigned int rcam(u8 *stick) {
     static int held; /* -1 left, 1 right */
-    int dx = (int)stick[0] - 128;
+    int dx = ((int)stick[0] - 128) * (kh1_vita_rcam_invx ? -1 : 1);
     if (kh1_vita_rcam != 2) return 0;
     if (dx > 64) held = 1;
     else if (dx < -64) held = -1;
@@ -45,7 +46,7 @@ static unsigned int rcam(u8 *stick) {
     return held > 0 ? PAD_R2 : held < 0 ? PAD_L2 : 0;
 }
 
-/* rcam=1 / -1: the free camera.  The stick is kept from the game (so it no longer moves the command menu's
+/* rcam=1: the free camera.  The stick is kept from the game (so it no longer moves the command menu's
  * cursor) and handed to fieldcam.c through PlatCamStick, both axes, past a dead zone of 20 */
 static int dead(int v) {
     v -= 128;
@@ -53,8 +54,8 @@ static int dead(int v) {
 }
 static void free_cam(u8 *stick) {
     free_x = free_y = 0;
-    if (kh1_vita_rcam != 1 && kh1_vita_rcam != -1) return;
-    free_x = dead(stick[0]) * kh1_vita_rcam;
+    if (kh1_vita_rcam != 1) return;
+    free_x = dead(stick[0]) * (kh1_vita_rcam_invx ? -1 : 1);
     free_y = dead(stick[1]) * (kh1_vita_rcam_inv ? -1 : 1);
     stick[0] = stick[1] = 128;
 }
