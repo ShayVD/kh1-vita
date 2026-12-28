@@ -61,7 +61,8 @@ checks:
     met the underwater sway's copy of the target (D_002A5CE0, sceneeff.c func_001032b0): it had no row, stayed 4:3
     and moved all of Atlantica to the right. Their qwords get a send's checks, their row holds the data's own
     address with KH1_FS_REF (such a row that nothing queues, or on a send, fails; so does a reference whose row
-    lacks it), and the row's last field, the X less u the stretch keeps, is the packet's.
+    lacks it), and the row's last field, the X less u the stretch keeps, is the packet's. A call whose address is
+    only known at run time (texture uploads, the font's buffer) is not seen, as with the sends.
 
 Needs the user's ELF (the packets are its data); prints names and coordinates, never packet bytes.
 
@@ -1216,6 +1217,7 @@ def main():
         for _site, f, a in gp.callers(img, Path(args.layout), fn, reg):
             if img.ok(a):
                 sends.setdefault("D_%08X" % a, "func_%08x" % f)
+
     problems, nfull, overs, bused, nframed = [], 0, set(), set(), 0
     tused, ntex, nskip, nsrc, nclut, cused = set(), 0, 0, 0, 0, set()
     # (#414) the packets queued by reference: name -> (who queues it, its qwords), beside the sends in `who`
