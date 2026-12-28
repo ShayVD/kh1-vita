@@ -63,26 +63,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-12-28T12:56Z",
       "last_commit_at": null,
       "agent": "aac9045a7c78d895b"
-    },
-    {
-      "issue": 414,
-      "attempt": 1,
-      "branch": "fix/414-atlantica-aspect-ratio-bugs-frame-drops",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-414",
-      "started_at": "2026-12-28T13:27Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/dmawalk.c",
-        "host/port/fullscreen.c",
-        "host/include/platform/fullscreen.h",
-        "tools/host/fscheck.py",
-        "tests/host/fullscreen_test.c",
-        "docs/vita-build.md",
-        "docs/reddit-report-2026-12.md",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "a8251406c38738117",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1097,14 +1077,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       539,
       534,
       538,
-      537
+      537,
+      414
     ],
     "merges": [
       "1dd8ddd1",
       "5ae0e3d3",
       "41e7f30d",
       "a6aa93b2",
-      "9e1cd6c1"
+      "9e1cd6c1",
+      "6ef4dc08"
     ],
     "step": "collecting"
   },
@@ -1878,3 +1860,5 @@ continue.
 - 2026-12-28T14:47Z #414 reported (runtime/autopilot/reports/414-1.md): done but for the four default routes, which the batch runs; its patch for tests/port_selftest.sh applied on the branch (1f59ae86, the file added to its list) and its gate started. Its new finds, not taken now: goto= is cut at 31 characters with no log line; wide=1 is 4-10 % softer than wide=0
 - 2026-12-28T14:47Z #540: its lens-flare patch (a decomp source) changes no pixel in Traverse Town's eight frames, so it stays out of batch 136 (a follow-up at most). One of its emulator pictures (tt-flare, frame 4650) is scrambled geometry; the same frame is right in the two other runs: #453's Vita3K vertex ring
 - 2026-12-28T14:47Z vita 9: 0.8.322's baseline for the new build: tt 29.43 / 29.32 pictures/s (frames 3900-7800; pkpart=0 29.41 / 29.31, natvbixc=0 29.52, all inside the spread), di3 29.59. 0.4.6-rc1 is on the Vita for three speed runs (put-rel READBACK IDENTICAL 14:44), then 0.8.322 goes back
+- 2026-12-28T14:53Z #414: gate PASS (tests ran 355 s), merged into batch/136 as 6ef4dc08 (6 of 9). Waiting: #413 (its report), #540 and #536 (Vita3K runs)
+- 2026-12-28T14:53Z vita 9: 0.4.6-rc1 (v0.4.5 plus the sound fix) against 0.8.322: tt 29.62 against 29.43 / 29.32 pictures/s, di3 29.77 against 29.59: both at the game's 30. In tt the old build's skip guard lifts the event's skip after 410 frames and the scene plays on; 0.8.322 ends it in 106 frames
