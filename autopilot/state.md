@@ -11,31 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 540,
-      "attempt": 1,
-      "branch": "fix/540-widescreen-wide-1-effects-such-as-fire",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-540",
-      "started_at": "2026-12-28T09:16Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/view.c",
-        "host/port/canvas.c",
-        "host/port/ppp.c",
-        "host/port/ppp_batch.c",
-        "host/port/pppnat.c",
-        "host/port/pppstep.c",
-        "host/ovr/clip.c",
-        "docs/vita-build.md",
-        "host/port/vu0r_native.c",
-        "tests/host/canvas_test.c",
-        "tests/host/vu0r_native_test.c",
-        "tests/port_selftest.sh",
-        "tools/host/viewcheck.py"
-      ],
-      "agent": "a8a14e27c4931de22",
-      "reported": true
-    },
-    {
       "issue": 536,
       "attempt": 1,
       "branch": "fix/536-skipping-the-weapon-choice-cutscenes",
@@ -43,38 +18,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "host/port/sceneskip.c",
         "tests/host/skipguard_test.c",
-        "docs/skip-run-windows.md"
+        "docs/skip-run-windows.md",
+        "tests/port_selftest.sh",
+        "docs/vita-build.md"
       ],
       "started_at": "2026-12-28T12:28Z",
       "last_commit_at": null,
-      "agent": "ab6da5967a1645092"
-    },
-    {
-      "issue": 413,
-      "attempt": 1,
-      "branch": "fix/413-monstro-background-rendering-bugs",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-413",
-      "files": [
-        "host/port/cmdbuf.c",
-        "host/include/platform/cmdbuf.h",
-        "host/null/gsregs.c",
-        "host/null/gsmem.c",
-        "host/null/pipes.c",
-        "host/vita/keys/keys_gs.c",
-        "tests/host/cmdbuf_test.c",
-        "tests/host/gsmem_test.c",
-        "docs/gs-clut-readback.md",
-        "docs/reddit-report-2026-12.md",
-        "docs/emulation-map.md",
-        "host/include/platform/texcache.h",
-        "host/null/texrefuse.h",
-        "host/port/texcache.c",
-        "host/vita/vitagl.c",
-        "tests/host/texrefuse_test.c"
-      ],
-      "started_at": "2026-12-28T12:56Z",
-      "last_commit_at": null,
-      "agent": "aac9045a7c78d895b",
+      "agent": "ab6da5967a1645092",
       "reported": true
     }
   ],
@@ -1091,7 +1041,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       534,
       538,
       537,
-      414
+      414,
+      540,
+      413
     ],
     "merges": [
       "1dd8ddd1",
@@ -1099,7 +1051,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "41e7f30d",
       "a6aa93b2",
       "9e1cd6c1",
-      "6ef4dc08"
+      "6ef4dc08",
+      "e23f034e",
+      "93b9d4bf"
     ],
     "step": "collecting"
   },
@@ -1878,3 +1832,6 @@ continue.
 - 2026-12-28T15:09Z #413: reported (396c57a2; pictures right in 12:5, 15:6, 16:14, 8:17), develop merged in. Its gate stops at `refused` on the sentence "No permission was refused": nothing was refused, but only the owner's words settle it (SKILL.md, Permissions). Held out of batch 136, asked in chat; the gate runs again on their yes
 - 2026-12-28T15:09Z #540: reported (faf0473b), viewcheck.patch applied (d720bc40), gating. The lens-flare patches stay out
 - 2026-12-28T15:09Z vita 10: storm on 0.4.6-rc1 27.16 pictures/s; 0.8.322 is back (READBACK IDENTICAL 14:56). runtime/hw-0.8.324/runs.txt has a 4:3 Monstro run too (19 runs)
+- 2026-12-28T15:22Z #413: the owner settled the refusal line in chat ("Yes, merge it", 2026-12-28); the gate ran again: PASS (tests ran 348 s), merged into batch/136 as 93b9d4bf
+- 2026-12-28T15:22Z #540: gate PASS (tests ran 374 s), merged into batch/136 as e23f034e, noted on the issue (8 of 9 with #413)
+- 2026-12-28T15:22Z #536: reported (c14bf80d: a skip run ends at a question; 8 questions put up and answered, the saved bytes equal an unskipped run's), ask-mutants.patch and vita-build-doc.patch applied (4c28dc19), gating
