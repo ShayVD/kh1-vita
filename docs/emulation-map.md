@@ -1081,6 +1081,10 @@ catches a build that gives back texels decoded in the same frame (52,160 of 93,9
 whose entries without texels answer any stamp (7,124 of 10,536 differ from GS memory). With the budget at its default and every
 allocation past 14 MiB failing, the 8 pictures are the same too.
 
+*The consumer's slots*, with a test build that allows `srctexn=2` (seven pictures held at 3960-4320): 293 lookups found no slot. With
+`texthin=0` they are refused and the pictures at 4260 and 4320 differ from the 32 slots' (463,216 and 470,204 pixels); with
+`texthin=1` the worker's cache answers them and all 7 are identical. With 32 slots no route's frame has run out of them.
+
 At the default budget no route gives any texels back (tt, dj, gummi, di3scene, di, dcscene: 0 entries, 0 refusals).
 
 *Open:* at 8 MiB the town's roofs were black with `texthin=1`. The texels, palettes and lookups were right: `vitagl.c`
