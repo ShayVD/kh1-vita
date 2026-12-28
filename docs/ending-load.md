@@ -210,8 +210,10 @@ whole picture, first the 3D target and then the stored picture, both with the ne
 - A 64th of a texel decides every column, so every column was sampled on the edge.
 - No column ever showed its right neighbour. 104 columns were shifted in all five fades. The display spreads the 678
   columns over 960, so they are the "about 150 of 936 columns" that #526 counted.
-- Which columns shift depends on how a GPU rounds. Working the coordinates out in 32-bit floats gives 54 shifted columns
-  at best, 42 of them among those found. The Vita's GPU may pick other columns than Vita3K's.
+- Which columns shift depends on how a GPU rounds, and that was not reproduced. In exact arithmetic every column lies on
+  the edge. Of the orders of 32-bit float steps tried, the best agrees with the picture in 580 of 654 columns, and
+  no shift at all would agree in 550. It gives 54 shifted ones, 42 of them among those found. The Vita's GPU may pick
+  other columns than Vita3K's.
 - The same packet through the port's GS model (`host/null/gsmem.c`) at the PS2's size shows column k at column k, in all
   508 columns compared and at every weight tried. So the PS2 shows no shifted columns.
 
@@ -223,6 +225,29 @@ for a sprite that
 - has its samples on the edge between two texels (within 1/32).
 
 A sprite off the edge, a scaled one, a filtered one and every other texture keep their s.
+
+**Other routes** (Vita3K, `tgtedge=0` against `tgtedge=1`, one build):
+
+| | pictures | pixels that differ |
+| --- | --- | --- |
+| tt, dj, di3scene, dcscene, outside their fades | 8 each | none |
+| the menus | 3 | none |
+| tt's own script fade (3430 to 3470) | 5 | in 277 to 299 of 960 columns, by 7 to 70 at most |
+| room 31's fades at 3954 and 4238 in the 4:3 view (`wide=0`) | 2 | in 207 of 960 columns |
+
+- Of the sprites on these routes that sample a target, the rule moved the script's fade alone. The menus, dj and di3scene
+  had none to move. The frame copy, the menu's picture, the blur and the shadows are filtered.
+- In tt's and dcscene's fades the stored picture is a CPU upload and no target, so only the first sprite moves.
+- In the 4:3 view the shifted pixels were a wedge at the lower left: 0.7 % of the values were off by 8 or more. With the
+  rule none are, and the largest difference is 3 or 4, as in the wide view.
+- The pictures of the measured table leave the motion blur out, because it hides the formula. With the blur (the shipped
+  settings) the five fades differ in 489 to 538 of 960 columns between `tgtedge=0` and `1`. The blur draws the picture
+  before into the next one, which would spread a change to more columns; that was not measured on its own.
+- Two runs of one build and one setting can differ at 4044 and 4318 by 1 or 2. One run of four with `tgtedge=1` had dark
+  patches in the shape of polygons at 4044. The other three had none (one of them with `natvbjoin=0`), nor had the
+  three with `tgtedge=0`. The draw counts of the run with patches are those of the two clean runs with its settings, and
+  the rule moves only the s of a full-screen sprite. The patches look like Vita3K's vertex fault (#453), but that was not
+  proved here. Repeat a run before you judge this frame.
 
 ## The console run that is owed
 
@@ -239,3 +264,6 @@ For the filter on the GPU, the same route and pad script, one run each:
 
 1. No extra keys: pictures a second through room 31, and the watchdog's `tintgpu=` line.
 2. `tintgpu=0`: the same with the game's way. The estimate is 276 ms a picture here and about 100 ms without it.
+
+For the fade's columns (#534), the same route and pad script with a picture inside a fade (3954 or 4238): no extra keys
+against `tgtedge=0`. It shows which columns the Vita's GPU shifted, and that none are left.
