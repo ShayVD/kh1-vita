@@ -704,6 +704,26 @@ sed '/^    memcpy(kh1_hud_clut_sheet + HUD_CLUT_A, D_006483B0, HUD_CLUT_B);$/d' 
 gcc "${HUDCLUTCC[@]}" -o "$W/hudclut_mut" "$ROOT/tests/host/hudclut_test.c" "$W/hudicons_mut.c"
 if "$W/hudclut_mut" > "$W/hudclut_mut.log" 2>&1; then echo "hudclut_test: mutant without CSA 6 and 7 not caught" >&2; exit 1; fi
 echo "hudclut_test: the mutant caught (the sheet without its second part)"
+# #537 (host/vita/pad.c, config rcam= / rcaminv= / rcaminvx=): which way the right stick turns the camera, in the free
+# mode and as L2 / R2, with each inversion.  pad.c itself, its two psp2 headers empty here; two copies that ignore
+# rcaminvx= in one of the modes must fail.
+mkdir -p "$W/rcam/psp2" "$W/rcam/host/vita" "$W/rcam/tests/host" "$W/rcam/third_party"
+: > "$W/rcam/psp2/ctrl.h"; : > "$W/rcam/psp2/touch.h"
+[ -e "$W/rcam/third_party/vita-port-kit" ] || ln -s "$ROOT/third_party/vita-port-kit" "$W/rcam/third_party/vita-port-kit"
+cp "$ROOT/tests/host/rcam_test.c" "$W/rcam/tests/host/rcam_test.c"
+RCAMCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu99 -O1 -Wall -Wextra -Wno-unused-parameter -Werror -DKH1_HOST -I"$W/rcam"
+  -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/vita")
+cp "$ROOT/host/vita/pad.c" "$W/rcam/host/vita/pad.c"
+gcc "${RCAMCC[@]}" -o "$W/rcam_test" "$W/rcam/tests/host/rcam_test.c"
+"$W/rcam_test"
+for m in '/int dx = /s/kh1_vita_rcam_invx/0/' '/free_x = dead/s/kh1_vita_rcam_invx/0/'; do
+  sed "$m" "$ROOT/host/vita/pad.c" > "$W/rcam/host/vita/pad.c"
+  [ "$(diff "$ROOT/host/vita/pad.c" "$W/rcam/host/vita/pad.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: rcam mutant no longer applies to host/vita/pad.c: $m" >&2; exit 1; }
+  gcc "${RCAMCC[@]}" -o "$W/rcam_mut" "$W/rcam/tests/host/rcam_test.c"
+  if "$W/rcam_mut" > "$W/rcam_mut.log" 2>&1; then echo "rcam_test: mutant not caught: $m" >&2; exit 1; fi
+done
+echo "rcam_test: 2 of 2 mutants caught"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the

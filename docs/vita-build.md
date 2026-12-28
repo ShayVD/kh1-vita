@@ -100,7 +100,7 @@ held your ELF's bytes, as out/host/kh1-host still does (`KH1_EMBED_PIECES=1` bui
      included, turns the camera with L2 / R2 only and gives the right stick the d-pad's command-menu
      cursor, so host/vita/pad.c sends the stick's x past half way as R2 (right) or L2 (left), held while
      pushed (never pulsed: each L2 / R2 press also steps the lock-on target), and centres the x; the y is
-     unchanged. `rcam=-1` turns the other way, `rcam=0` sends the stick as the PS2 did.
+     unchanged. `rcaminvx=1` turns the other way, `rcam=0` sends the stick as the PS2 did.
    - `snd=0` keeps the game silent (the null server); 1, the default, plays the sound through the disc's
      own driver ("Sound" below). `sndcore=N` pins the sound's tick and mix threads to core N (0-2); 3 asks for the
      system's core (granted only with the CapUnlocker kernel plugin); -1 lets them run on any of cores 0-2. With no
@@ -315,7 +315,8 @@ name) go from one to the other; each tab keeps its selected row. Since 0.0.60 "S
 | Row | config.txt | Live? |
 | --- | --- | --- |
 | Widescreen: 16:9 wide view / 4:3 stretched / 4:3 black bars | `wide=1/2/0` | yes (the wide view needs the GPU picture) |
-| Right stick camera: free / left-right only / off | `rcam=1/2/0` (`-1`: free, left / right flipped) | yes |
+| Right stick camera: free / left-right only / off | `rcam=1/2/0` | yes |
+| Camera left / right: normal / inverted | `rcaminvx=1` | yes |
 | Camera up / down: normal / inverted | `rcaminv=1` | yes |
 | FPS counter: off / on | `fps=1` | yes |
 | Swap circle / cross | `swapox=1` | yes |
