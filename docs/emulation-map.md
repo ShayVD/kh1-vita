@@ -1076,7 +1076,8 @@ its texels back there and `texthin` counts as 0 for them.
 | 8 | differs (4300 alone held: 450,708 pixels, by up to 253) | all 8 differ (79,004-407,228 pixels, by 33 of 255 at most): *Open*, below |
 
 `texthin=2` at 16 MiB: 5,077 lookups compared with GS memory and with what the GPU was given, 0 differ. At 8 MiB with `srctexn=8`:
-92,703 and 92,702 compared, 0 differ; 286 refused textures compared (frames that decode more than 8 MiB), 10 differ. The check
+92,703 and 92,702 compared, 0 differ; 26 textures were still refused (frames that decode more than 8 MiB), 10 of them
+stored to after their lookup and shown with other texels. The check
 catches a build that gives back texels decoded in the same frame (52,160 of 93,956 differ from what the GPU was given) and one
 whose entries without texels answer any stamp (7,124 of 10,536 differ from GS memory). With the budget at its default and every
 allocation past 14 MiB failing, the 8 pictures are the same too.
