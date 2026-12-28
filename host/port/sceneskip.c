@@ -695,7 +695,15 @@ static s32 question(VmRec *vm, s32 k) {
     return 0;
 }
 
-/* scenelog=1: each choice asked (its template, the script variable its answer goes to and what that holds) and answered */
+/* scenelog=1: a choice asked: its template, the script variable its answer goes to and what that holds */
+static void choice_asked(const VmRec *vm) {
+    s32 tpl = vm->stk[vm->sp - 3];
+    if (!kh1_scene_log) return;
+    printf("kh1-skip: frame %lu: a choice: template %d, variable %d (it holds %d)%s\n", kh1_host_frame(), (int)tpl,
+           (int)vm->stk[32], (int)vm->stk[vm->sp], window_of(tpl) < 0 ? ": NO WINDOW, passed with no answer" : "");
+}
+
+/* scenelog=1: the player's answer to it (1 the first choice) */
 static void choice_log(void) {
     static int was;
     int now = (int)((*(u64 *)(D_00389C90 + 0x3070) >> 32) & 1);
@@ -708,9 +716,7 @@ static void choice_log(void) {
 #define VM_LIB_SNDEND 409    /* func_001e9048: wait for the end of the event's sounds, then release their bank */
 static s32 lib_call(VmRec *vm, s32 k) {
     if (question(vm, k) == 4) return 4;
-    if (k == VM_LIB_CHOICE && kh1_scene_log)
-        printf("kh1-skip: frame %lu: a choice: template %d, variable %d (it holds %d)%s\n", kh1_host_frame(),
-               (int)vm->stk[vm->sp - 3], (int)vm->stk[32], (int)vm->stk[vm->sp], window_of(vm->stk[vm->sp - 3]) < 0 ? ": NO WINDOW, passed with no answer" : "");
+    if (k == VM_LIB_CHOICE) choice_asked(vm);
     if (k == VM_LIB_SNDEND) skip_event_sounds();
     if (k == VM_LIB_NAMEENTRY) { /* skipguard: the name is the player's */
         naming = 1;
