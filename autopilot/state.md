@@ -9,25 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 536,
-      "attempt": 1,
-      "branch": "fix/536-skipping-the-weapon-choice-cutscenes",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-536",
-      "files": [
-        "host/port/sceneskip.c",
-        "tests/host/skipguard_test.c",
-        "docs/skip-run-windows.md",
-        "tests/port_selftest.sh",
-        "docs/vita-build.md"
-      ],
-      "started_at": "2026-12-28T12:28Z",
-      "last_commit_at": null,
-      "agent": "ab6da5967a1645092",
-      "reported": true
-    }
-  ],
+  "workers": [],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -1043,7 +1025,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       537,
       414,
       540,
-      413
+      413,
+      536
     ],
     "merges": [
       "1dd8ddd1",
@@ -1053,9 +1036,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "9e1cd6c1",
       "6ef4dc08",
       "e23f034e",
-      "93b9d4bf"
+      "93b9d4bf",
+      "845d4693"
     ],
-    "step": "collecting"
+    "step": "testing"
   },
   "external": [
     164
@@ -1835,3 +1819,4 @@ continue.
 - 2026-12-28T15:22Z #413: the owner settled the refusal line in chat ("Yes, merge it", 2026-12-28); the gate ran again: PASS (tests ran 348 s), merged into batch/136 as 93b9d4bf
 - 2026-12-28T15:22Z #540: gate PASS (tests ran 374 s), merged into batch/136 as e23f034e, noted on the issue (8 of 9 with #413)
 - 2026-12-28T15:22Z #536: reported (c14bf80d: a skip run ends at a question; 8 questions put up and answered, the saved bytes equal an unskipped run's), ask-mutants.patch and vita-build-doc.patch applied (4c28dc19), gating
+- 2026-12-28T15:28Z #536: gate PASS (tests ran 343 s), merged into batch/136 as 845d4693. Batch 136 is complete (#517 #539 #534 #538 #537 #414 #540 #413 #536) and testing: the VPK, the routes and the counters in one part, `make test-linux` and `make test-linux-link` beside them (runtime/autopilot/b136.sh)
