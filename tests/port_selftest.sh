@@ -693,6 +693,17 @@ sed 's/!kh1_ppp_ffwd_chk && //' "$ROOT/host/ovr/pppstep.c" > "$W/pppstep_mut.c"
 gcc "${PPPFFWDCC[@]}" -o "$W/pppffwd_mut" "$ROOT/tests/host/pppffwd_test.c" "$W/pppstep_mut.c"
 if "$W/pppffwd_mut" > "$W/pppffwd_mut.log" 2>&1; then echo "pppffwd_test: mutant time-only checks not caught" >&2; exit 1; fi
 echo "pppffwd_test: the mutant caught (the checks cut to their time)"
+# #538 (host/ovr/hudicons.c func_00239368): the HUD's palette sheet is two variables the linker parts; what goes up to
+# 0x3FD8 is both, in order.  A copy without the second part (the munny and EXP numbers' rows) must fail.
+HUDCLUTCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${HUDCLUTCC[@]}" -o "$W/hudclut_test" "$ROOT/tests/host/hudclut_test.c" "$ROOT/host/ovr/hudicons.c"
+"$W/hudclut_test"
+sed '/^    memcpy(kh1_hud_clut_sheet + HUD_CLUT_A, D_006483B0, HUD_CLUT_B);$/d' "$ROOT/host/ovr/hudicons.c" > "$W/hudicons_mut.c"
+[ "$(diff "$ROOT/host/ovr/hudicons.c" "$W/hudicons_mut.c" | grep -c '^<')" = 1 ] ||
+  { echo "selftest: hudclut mutant no longer applies to host/ovr/hudicons.c" >&2; exit 1; }
+gcc "${HUDCLUTCC[@]}" -o "$W/hudclut_mut" "$ROOT/tests/host/hudclut_test.c" "$W/hudicons_mut.c"
+if "$W/hudclut_mut" > "$W/hudclut_mut.log" 2>&1; then echo "hudclut_test: mutant without CSA 6 and 7 not caught" >&2; exit 1; fi
+echo "hudclut_test: the mutant caught (the sheet without its second part)"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the
