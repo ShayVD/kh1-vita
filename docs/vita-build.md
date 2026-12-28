@@ -339,7 +339,8 @@ instruction, so the flags, items, party, room and positions are those a full pla
 clears it. When the skip run ends the port also resets the message windows' bookkeeping (`func_001caae0`): a skip run
 takes windows down without their close callbacks, so a window open at the START would otherwise block the next event
 that uses its template (in Vita3K the Dive's sword pedestal hung). START is not taken while a choice waits for its
-answer; a later choice inside a skipped scene keeps the answer the script holds. Checked in Vita3K on the Dive route
+answer or comes up; a skip run that reaches a question ends there, so the player sees it and answers it
+(`skipguard=1`, docs/skip-run-windows.md, #536). Checked in Vita3K on the Dive route
 (tests/host/pads/dive_en.txt to frame 34,000): the intro and the second station's landing skipped, every later event
 and the room change to dh00_03 as in a full play. START during a movie
 the event script plays (the opening, the endings) fades it out and ends it as the stub's movie ends; the title's
