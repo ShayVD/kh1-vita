@@ -40,7 +40,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/vitagl.c"
       ],
       "agent": "a30a394621af148f5",
-      "reported": true
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 534,
@@ -1841,3 +1842,4 @@ continue.
 - 2026-12-28T09:16Z vita 8: the owner reported two faults on 0.8.322: filed and dispatched #539 (the green Save bar has no top edge) and #540 (wide=1: effects and munny vanish past the 4:3 edge). #536 (crash when a Station of Awakening choice scene is skipped), #537, #538 are another player's: not touched, the owner was asked
 - 2026-12-28T09:24Z vita 8: #517 attempt 1 reported: texthin=1 (default): a frame past the texture budget gives back texels the GPU has instead of refusing (tt at 16 MiB: 976 refusals and 8 of 8 pictures wrong before, 0 and 8 of 8 identical after); default routes give 0 back. Its tile-format.patch (vitagl.c: a tile copy of the same bytes but another format sampled black at 8 MiB) reviewed and committed on the branch by me. The nk == 3 check (off by default) may read texels being freed: diagnostic only. Console pair owed: texthin=0 / 1. Gating
 - 2026-12-28T09:50Z vita 8: batch 135 (611b658f): build rc 0, make test-linux exit 0
+- 2026-12-28T10:01Z vita 8: #517 gate PASS on 0db00dc5: goes into batch 136 (135 is testing)
