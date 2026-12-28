@@ -662,6 +662,29 @@ for i in "${!SKIPSND_MUT[@]}"; do
 done
 echo "skipguard_test: the ${#SKIPSND_MUT[@]} skipsnd mutants caught (409: off by default, in a played event, every bank's" \
   "sounds, no clip stopped; the START's voice: not at the START, not after it, objects' new voices, not objects', for ever)"
+# issue 536 (a question in a skip run is the player's: the skip run ends there).  Nine mutants: the question not looked
+# for; the lines before it ending the skip run already (library 33 not a border); a window closed before the choice taken
+# for the question's; the START's windows not waited for; the question put up while the skip run's end is still to come
+# (its windows' reset), or in the frame whose tasks still skip; START while it comes up skipping it; a question in an
+# earlier label's window with no window; and that window's label not looked at.
+ASK_MUT=('s/^        if (!choice_ahead(vm, vm->pc + 1, tpl, i != VM_LIB_OPEN)) return 0;/        return 0;/'
+         's/^            if (a == VM_LIB_WINDOWS) continue;/            ;/'
+         's/^                continue; \/\* this window goes before any choice \*\//                ;/'
+         's/^            if (D_00389C90\[i\] \&\& \*(s32 \*)(D_00629E70 + i \* MSGWIN_SIZE + WIN_STATE) != 0) return 4;/            ;/'
+         's/^    if (armed || (\&D_002BC740 \&\& D_002BC740 == 1)) return 4;/    if (\&D_002BC740 \&\& D_002BC740 == 1) return 4;/'
+         's/^    if (armed || (\&D_002BC740 \&\& D_002BC740 == 1)) return 4;/    if (armed) return 4;/'
+         's/^    if (kh1_skip_guard \&\& (naming_open() || question_coming())) return 0;/    if (kh1_skip_guard \&\& naming_open()) return 0;/'
+         's/^    if (k == VM_LIB_MSG \&\& window_of(tpl) < 0) {/    if (0) {/'
+         's/^                for (p = v->pc - 1; by < 0 \&\& p >= 2 /                for (p = v->pc - 1; 0 \&\& p >= 2 /')
+for i in "${!ASK_MUT[@]}"; do
+  sed "${ASK_MUT[i]}" "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_askmut.c"
+  [ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_askmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: question mutant $i no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+  gcc "${SKIPGUARDCC[@]}" -o "$W/ask_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_askmut.c"
+  if "$W/ask_mut" > "$W/ask_mut.log" 2>&1; then echo "skipguard_test: question mutant $i not caught" >&2; exit 1; fi
+done
+echo "skipguard_test: the ${#ASK_MUT[@]} question mutants caught (passed over, a line before it, a closed window, the" \
+  "START's windows, the reset, the tasks, START as it comes up, no window, an earlier label's)"
 # 2026-12-03 (host/port/sceneskip.c's kh1_sceneskip_pad_live, config scenepause=, docs/port-menu.md): the player's
 # START in a cutscene asks for the port's pause menu instead of skipping; its "skip" / "continue"; a pad script's
 # skipscenes=1 START still skips at once.  Then against a copy whose live START skips at once (the old way).
