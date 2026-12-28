@@ -407,9 +407,29 @@ static void gs_find(u32 p) {
     }
 }
 
+/* issue 413 (docs/gs-clut-readback.md "The palette animations on the CPU"; config clutcpu=, host KH1_HOST_CLUTCPU; 1 the
+ * default): the texture animations cross-fade palettes with sprites into FRAME 0x1F0 (texanim.c func_00102118,
+ * renderer-spec 4.13; nothing else draws there), the pages the room's CLUTs were uploaded to.  gsmem.c draws those
+ * sprites, so GS memory holds every palette and the recorder is not told of them.  Recorded as well (0, as before), a
+ * pass gave all its target's pages to the GPU: the CLUTs beside the animated ones were read back from pixels never
+ * written (zeros: the first such room after a start was black), each load with a wait for the GPU.  A sprite the model
+ * refuses is not recorded either, and counted: one pass would take the pages again, so its palette stands still */
+int kh1_gs_clutcpu = 1;
+u32 kh1_gs_clutcpu_n[2]; /* the sprites kept from the recorder; those of them the model refused */
+static int clut_sprite(u32 p) {
+    static int env;
+    if ((p & 7) != 6 || (gs.ctx[p >> 9 & 1].frame.lo & 0x3F3F01FF) != (0x1F0 | 1 << 16)) return 0; /* FBW 1, CT32 */
+    if (!env) { /* (as KH1_HOST_PPPSPRFAST above) */
+        const char *e = getenv("KH1_HOST_CLUTCPU");
+        env = 1;
+        if (e) kh1_gs_clutcpu = atoi(e);
+    }
+    return kh1_gs_clutcpu != 0;
+}
+
 static void gs_kick(int draw, u32 xy, u32 z, u32 f) {
     u32 p = gs_prim(), need = kh1_gs_prim_verts(p), i;
-    int fourth = 0;
+    int fourth = 0, clut;
     KH1GsDraw *k;
     gs_find(p);
     k = cur < DRAWS ? &draws[cur] : 0;
@@ -444,13 +464,16 @@ static void gs_kick(int draw, u32 xy, u32 z, u32 f) {
         fourth = nsv == 4;
     }
     if (gs.nvert < need) return;
-    if (draw) g_hook(p, vq, need, cur);
+    clut = draw && clut_sprite(p); /* issue 413: GS memory's alone */
+    if (clut) kh1_gs_clutcpu_n[0]++;
+    else if (draw) g_hook(p, vq, need, cur);
     /* a full queue: XYZ2 / XYZF2 draw; the lists (POINT, LINE, TRIANGLE, SPRITE) start again,
      * the strips and the fan keep their last vertices */
     if (draw) {
         KH1GsContext *c = &gs.ctx[p >> 9 & 1];
         if (k) k->draws++;
         if ((p & 7) != 6 || !gs_sprite(p, c, 0)) {
+            if (clut) kh1_gs_clutcpu_n[1]++;
             g_draw(c);
             if ((p & 7) == 6) gs_sprite(p, c, 1);
             /* session 135: the strip's second triangle completes a rectangle (the title's text) */

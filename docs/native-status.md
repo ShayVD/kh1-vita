@@ -16,7 +16,7 @@ and feeds it the game's packets. **fallback** = the model is kept only for excep
 game code (6,982 of 6,988 EE functions + 12 overlays, byte-matched C compiled for ARM)   NATIVE
  |- renderer B (characters, mdlgs): natobj draws parts from GPU meshes at the game's call  NATIVE (+ fallback)
  |- renderer A (map, natmap / natch / natfar / rasmall / rafar)                            NATIVE at the send (+ fallback)
- |- Gummi, HUD VIF1, effects P6-P8, func_00106e18, menus                                   WALKED (DMA/VIF + VU1 model)
+ |- Gummi, effects P6-P8, menus                                                            WALKED (DMA/VIF + VU1 model)
  |- GIF (channel 2) packets: B textures, menus, 2D, PPP                                    WALKED -> GS worker
  |- GIF one-END sends (gspkt, any one END tag + data): taken before the walk (gspktrec=1)  NOT WALKED -> GS worker
  v
@@ -71,15 +71,15 @@ Known gap: draws that sample a render target ignore PSMT8 / CLUT indexing (the t
 | sender | functions | state |
 | --- | --- | --- |
 | Gummi flight C0 / C1 / C3 | wm.x / gb.x chains, `nd_gum` | replayed from records (`gumcall`, `gumfast`), still feeds VIF1 / VU memory; the largest walked sender |
-| HUD VIF1 | `func_00242c08` (gauge.c), dmgnum.c | walked |
+| ~~HUD VIF1~~ | `func_00242c08` (gauge.c), dmgnum.c | not a channel-1 sender (#472, docs/emulation-map.md): the HUD sends on channel 2 only |
 | Effects P6-P8 | `nd_rest` (`vu1_draw_rest.h`) | drawn natively, data still unpacked into VU memory |
-| grideff | `func_00106e18` | walked (~48 sends a window) |
+| ~~grideff~~ | `func_00106e18` | not a channel-1 sender (#472): it sends on channel 2 only |
 | Renderer B refused parts | over 31 bones, mesh reserve full | go on their chain to the walk |
 | Renderer B header / program | `func_0015f798`, `func_0015fc00` | owed (`bowe=2`, `bcall=1`), paid on the VU before a walked B chain; P13 programs still paid |
 | Renderer B per-part VU state | `kh1_vu1_obj_draw`, `kh1_vu1_obj_x13` | TOPS swaps / slot loads replayed per packet |
 | Renderer A far blocks whose key changed | natfar (`natmap.c`), `ra_send` | walked |
 | Map P2 list (clipped cells) | grid P2 | still a chain (natch did P0 / P3 only) |
-| Map chains' set-up | P0 / P3 set-up tags | read from the chain's head; natmap still recognised at the send, not at the game's call |
+| Map chains' set-up | P0 / P3 set-up tags | read from the chain's head; natmap taken at the game's draw task since #318 (`natmapcall=3`) |
 | Channel 2 (GIF) | B textures `func_0015ff78` / `func_0015f388` (`objtex`), menus `func_001f94f0` (items.c), PPP `func_001aa650` | walked as GIF onto the GS worker |
 | Channel 2 (GIF), one-END sends | gspkt `func_00237018` and any other send of one END tag with its data | taken before the walk (`dmawalk.c` `gpk_take`, #321): the same GS worker ops, not counted in `dma.gif.sends`; `gspktrec=1` the default, `gspktrec=0` walked as before ([dma-vif-native.md](dma-vif-native.md#channel-2-the-one-end-sends-before-the-walk-321-2026-12-08-gspktrec1)) |
 
@@ -95,7 +95,6 @@ Left:
   (0.0.265-0.0.266 logs: 5:11 15,246 fast against 406,932 failed), so there `w_nmap` still runs the GS way;
 - natfar's hand-over through `kh1_vu1_far_draw` / `kh1_vu1_map23_draw`, and its DIRECTs + inline IMAGEs through GS
   memory (`p2ref`). Native far textures were measured and judged not worth it (~13 ms a window);
-- natmap called from the game's draw (grideff.c) so no chain is built at all;
 - `atorder=1`: on by default, the gxm frame-by-frame check in Deep Jungle was not finished.
 
 ## 6. Renderer B (characters): what is left

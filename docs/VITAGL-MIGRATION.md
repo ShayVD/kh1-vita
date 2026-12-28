@@ -82,7 +82,7 @@ Base: `e119b3ec158067725659a25b650ebb8f537d1e8f`. Até a 0.0.20, estas alteraç�
 
 ### Mapeamento completo e verificações
 
-`python3 scripts/audit_vitagl_backend.py --elf out/vita/kh1.elf` inventaria as 41 APIs GXM diretas usadas pelo backend anterior, verifica as 12 operações e as quatro extensões exportadas pela biblioteca local, e identifica a origem dos símbolos gráficos no executável. O relatório detalhado fica em `build/reports/vitagl-audit.json`. Passaram os testes do adaptador de shaders, gerador Cg, formatos de textura, geometria nativa e agrupamento de logs. O teste do adaptador verifica amostragem, nomes de uniforms, preservação de `__nativecolor` e limites de buffer.
+`python3 scripts/audit_vitagl_backend.py --elf out/vita/kh1.elf` inventaria as 41 APIs GXM diretas usadas pelo backend anterior, verifica as 12 operações e as extensões (lista `EXTENSIONS` do script) exportadas pela biblioteca local, e identifica a origem dos símbolos gráficos no executável. Também recusa qualquer chamada `sceGxm` direta em `host/vita` fora da lista `ALLOWED` do script (`bigpool_make`, o encerramento do display e o player de filmes em `movie.c`). Com `--source-only`, verifica só os fontes, sem o toolchain do Vita; `make test` roda esse modo (#509). O relatório detalhado fica em `build/reports/vitagl-audit.json`. Passaram os testes do adaptador de shaders, gerador Cg, formatos de textura, geometria nativa e agrupamento de logs. O teste do adaptador verifica amostragem, nomes de uniforms, preservação de `__nativecolor` e limites de buffer.
 
 ### Limites e próximo teste no aparelho
 

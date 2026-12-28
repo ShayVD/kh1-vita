@@ -1356,3 +1356,82 @@ taken out, the test fails.
 
 Room 5's storm event, `b3870why=1`, `b3870tab=0` against the default: the "made" and "key" parts of the b3870why line,
 the `[O4] b3870room` line's peak, and the game thread's time a window.
+
+## Only the positions change (#476, 2026-12-23)
+
+After #441 about 97 % of the meshes made in room 5's storm event are "new words": the same model with changed data.
+
+### What changes between two builds (counted first)
+
+A counting build (commit 0309006a, `b3870why=2`; the counter is not kept) logged, for each mesh made, which parts differ
+from the build the same entry held before. Vita3K, room 5 (#440's route, frames 9,234-10,500) and Traverse Town
+(`tt_vita.txt`, `goto=3,0,0`, 7,000 frames); runs `runtime/autopilot/runs/issue-476-1/c5`, `ct`, summed by `diffs.py`:
+
+| "new words" builds by what differs | room 5: builds | models | share of all build time | tt: builds | models | share |
+| --- | --- | --- | --- | --- | --- | --- |
+| the vertex list only | **6,509 of 6,616 (98.4 %)** | 96 | 97.2 % | **1,644 of 1,730 (95.0 %)** | 5 | 81.8 % |
+| vertex list and command headers | 59 | 49 | 0.8 % | 38 | 4 | 1.6 % |
+| command headers only (TEX0) | 48 | 30 | 0.3 % | 42 | 10 | 1.0 % |
+| vertex list, alpha and ST | 0 | 0 | 0 | 6 | 1 | 1.3 % |
+
+- Indices, RGB and the numbers of vertices, quads and commands never changed; no mesh was moved by one vector.
+- In room 5 94.9 % of the compared quads had a corner moved (tt: 60.7 %), so a patch of single quads saves little.
+- The time of a build in room 5: 15 % the model read (`kh1_b3870_mesh`), 13 % its room, 72 % its vertices and indices
+  written.
+
+### What "only the changed part" can save
+
+A vertex (`KH1GpuVertPpp`, 64 bytes) holds its quad's four corners: 48 of its bytes are positions. The new mesh needs
+a new room, because the GPU may still read the old one, so all 64 bytes are written whatever changed. What can be left
+out is the model's copy into `kh1_b3870_mesh`'s arrays, the index list's making and the commands' copy. The other 16
+bytes (ST, colour, corner) can come from three places:
+
+- the old room: the CPU reads that memory uncached, so not done;
+- a cached copy a mesh, 64 bytes a quad: more memory, and no faster in a native arm64 bench (0.43 s against 0.37 s for the
+  next form, medians of 5, within the noise of a busy machine);
+- the command list's records, which the key has just read: **taken**. That bench had it at 0.44 s against 3.12 s for the
+  whole build, also on a busy machine. It is not a console speed.
+
+### The change: `b3870pos=1` (the new default)
+
+- `gm_fast2` hashes the vertex list and the command list apart and joins them to the key. When an entry's model is the
+  same and its command list's hash and vertex count are too, `pos_make` writes the vertices into the new room in one
+  pass (NEON): the positions from the vertex list, the rest from the records. The index list is the same for every
+  mesh and is copied from one cached list; the entry's commands stay.
+- Every other build (another model, a changed command word, an empty entry) is made whole, as before.
+- The old room is given back and the new one taken in the same order and size as before.
+- **`b3870pos=0`**: every mesh whole, with the old key. **`b3870pos=2`**: check mode, each such mesh is built whole too and
+  its vertices, indices and commands compared; the b3870why line's part `b3870pos=P: made by the positions, checked, differ`
+  counts them and the first 16 differing are logged. Only with `b3870key=1`. The host: `KH1_HOST_B3870POS`.
+
+### Checks
+
+- **Check mode, Vita3K**: room 5's whole run 7,141 meshes made by the positions, 7,141 checked, **0 differ**; Traverse Town
+  1,644, 1,644, **0** (runs `k5`, `kt`).
+- **Pictures**, `b3870pos=1` against `0`, `b3870dbg=4194304`: room 5's 9301, 9601 and 9901 and Traverse Town's 1500,
+  3000, 4500 and 6000 are byte-identical, one run a setting (`p1`, `p0`, `t1`, `t0`).
+- **`tests/host/vu0r_native_test.c`** changes one kind of word at a time: only a changed vertex list takes the new path, and
+  check mode finds 0 differences (-m32, and the NEON form under qemu-arm). Two mutants are caught by check mode: a corner's z
+  from another corner, and a changed command list ignored.
+
+### Measured on Vita3K (not the console's times)
+
+Room 5, frames 9,234-10,500, two pairs of one VPK. The machine was busy in the first pair (every part 2-4 times slower).
+
+| | `b3870pos=0` | `b3870pos=1` |
+| --- | --- | --- |
+| pair 2: making a mesh | 57.2 us | **21.2 us** |
+| pair 2: share of the timed calls | 44.3 % | 22.8 % |
+| pair 1 (busy): making a mesh | 172 us | 79 us |
+| pair 2: reserve peak, the whole run | 5,415 KiB | 5,415 KiB |
+| pair 1 (busy): reserve peak | 6,120 KiB | 6,201 KiB |
+
+The reserve's peak follows how far the GPU is behind, not the switch: over all the room-5 runs it is 5,415, 6,120 and
+6,323 KiB with 0 and 5,415, 5,416 and 6,201 with 1 (6,624 in check mode). In Traverse Town it is 5,240 KiB with both, and
+making a mesh 21.6 against 17.2 us (one pair).
+
+### Owed on the console
+
+Room 5's storm event, `b3870why=1`, `b3870pos=0` against the default: the "made" part of the b3870why line, the
+`[O4] b3870room` peak and the game thread's time a window. The console's uncached stores may limit the gain, since the
+bytes written are the same.

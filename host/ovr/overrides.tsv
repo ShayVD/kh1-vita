@@ -29,6 +29,9 @@ func_001655e0	11	host/ovr/motion.c	the motion's pose builder: its key curves (fu
 # wm_<addr>), weakened in the overlay's objects by tools/host/census.py's link step; one bit for both:
 wm_00f65480	13	host/ovr/wmpose.c	wm.x's Gummi bone pass: each bone's Euler rotation and translation built directly, its m2 parent product 3x3
 wm_00f5dd78	13	host/ovr/wmpose.c	wm.x's Gummi block matrices: the constant RotX(pi) once, the four products inline
+wm_00f3be50	14	host/ovr/wmobj.c	wm.x's Gummi object loop: each object's matrix and list entry in one piece, unseen ones stopped at row 3
+wm_00f29dc0	14	host/ovr/wmobj.c	wm.x's Gummi object draw: the cull from row 3 alone, the other rows for a drawn object only
+wm_00f37028	15	host/ovr/wmobj.c	wm.x's effect matrix on the course: the rotation built directly, one product (the bit also gives the object loop one curve search)
 # Port code, not weakened by the build: host/port/asm_c.c defines kh1c_func_00162c5c, func_00162c5c its weak alias.
 #   func_00162c5c	1	host/ovr/skel.c	a 4x4 product: the bone's local matrix by its parent's (2.43 %)
 #   func_0024edf0	5	host/ovr/clip.c	the eight-corner cull of objvis / ppp / shadows / rooms (1.2 / 0 / 0.3 %)
@@ -39,6 +42,9 @@ func_001e0338	-	host/ovr/scenetime.c	voice: the script's play of a voice clip, l
 func_001e0528	-	host/ovr/scenetime.c	voice: the script's wait while a clip plays, held while the IOP has not started it (voicehold=1)
 func_001e0498	-	host/ovr/scenetime.c	voice: the script's stop of a clip, logged when before its end
 func_0010cf38	-	host/ovr/scenetime.c	fldtext: a text object's clock, moved by the step's own time (texttime=1)
+# The script's tint filter (docs/ending-load.md "The filter on the GPU"; config tintgpu=, not the neon= mask):
+func_001e15a0	-	host/ovr/screentint.c	screen: the script's tint filter, one draw on the 3D target in place of the store, the grey loop and the load
+func_00109cd0	-	host/ovr/screentint.c	capture: the fade's load of the stored picture, left out when the filter's grey one was made by the GPU
 # Work counters (issue 187, docs/perfcount.md ppp.*; not the neon= mask): the effect stepper and one effect's step
 func_00181738	-	host/ovr/pppstep.c	ppp: the effect stepper's pass over the effect slots (resets the effects count)
 func_00183840	-	host/ovr/pppstep.c	ppp: one effect's step (ppp.steps, ppp.effects, ppp.parts)
@@ -73,3 +79,5 @@ func_00106ed0	-	host/ovr/natch.c	grideff: the map grid file's read (ncblock's bo
 func_0024aa48	-	host/ovr/hudicons.c	ui: a HUD sprite's packet; with swapox=1 the circle icon drawn as the cross and back (swapicons=1)
 func_0023e160	-	host/ovr/hudfan.c	gauge: an HP / MP gauge arc; with hudnat=1 written as a native packet (no GIF decode on the GS worker)
 func_00244a10	-	host/ovr/hudicons.c	counter: a munny pickup; counts the starts for the Vita's hudadd log (re-armed per start)
+# #538: two variables that are one image on the PS2 (hudicons.c; no switch: without it the rows are another variable's bytes)
+func_00239368	-	host/ovr/hudicons.c	hud: the HUD's palette sheet put together from its two variables, then uploaded (munny and EXP numbers, marks)

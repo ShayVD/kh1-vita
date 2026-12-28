@@ -56,6 +56,13 @@ checks:
     CLUTs of clutupload.py's list: nothing re-sends those, so a render target over one is a CLUT the PS2
     reads broken too, unless RT_CLUT_EXPECTED names the re-send (the shadow windows', the eye overlay's and a
     256-high crossfade's over the window font's 0x3DFC, re-sent before the windows draw).
+  - (#414) the packets a chain built at run time queues by reference (dmapool.c func_00106cd0: its address in a0,
+    its qwords in a1; and every `func_00106cd0(D_x, n)` in src/). No send starts at them, so the walk above never
+    met the underwater sway's copy of the target (D_002A5CE0, sceneeff.c func_001032b0): it had no row, stayed 4:3
+    and moved all of Atlantica to the right. Their qwords get a send's checks, their row holds the data's own
+    address with KH1_FS_REF (such a row that nothing queues, or on a send, fails; so does a reference whose row
+    lacks it), and the row's last field, the X less u the stretch keeps, is the packet's. A call whose address is
+    only known at run time (texture uploads, the font's buffer) is not seen, as with the sends.
 
 Needs the user's ELF (the packets are its data); prints names and coordinates, never packet bytes.
 
@@ -80,6 +87,7 @@ SEND_FN = 0x00106B18
 # the other GIF senders: (function, the tag's argument register)
 OTHER_SENDERS = ((0x00266F38, 5), (0x00237018, 4), (0x001E05A8, 4))
 # sceDmaSend (a1), gspkt.c func_00237018 (a0), frame.c func_001e05a8 (a0: the stored frame's path-2 sends)
+REF_FN = 0x00106CD0  # (#414) dmapool.c func_00106cd0(data, qwords): a REF tag in the chain func_00106d48 sends
 X0, X1, XH = 0x7000, 0x9000, 0x8000  # the canvas's edges and its half, in sixteenths
 SLACK = 4 * 16
 # a 4:3 edge as a C literal's low halfword: 0x7000 / 0x9000 and the blurs' -2 / -4 px bases
@@ -241,9 +249,10 @@ FUNC = re.compile(r"^[A-Za-z_][\w \*]*?\b(\w+)\s*\([^;{}]*\)\s*\{", re.M)
 CMP = re.compile(r"[<>]=?\s*$")
 
 SEND_C = re.compile(r"\bfunc_00106b18\s*\(\s*(?:\([^()]*\)\s*)?&?\s*(D_[0-9A-F]{8})\s*\)")
+REF_C = re.compile(r"\bfunc_00106cd0\s*\(\s*(?:\([^()]*\)\s*)?&?\s*(D_[0-9A-F]{8})\s*,\s*(\d+|0x[0-9a-fA-F]+)\s*\)")
 DECL = re.compile(r"\bextern\s+(u64|s64|u32|s32)\s+(D_[0-9A-F]{8})\s*\[\s*\]")
 WRITE = re.compile(r"\b(D_[0-9A-F]{8})\s*\[\s*(\d+|0x[0-9a-fA-F]+)\s*\]\s*=(?!=)")
-ROW = re.compile(r"\{\s*(D_[0-9A-F]{8})\s*,\s*([A-Z_0-9| ]+?)\s*,\s*\"([^\"]*)\"\s*\}")
+ROW = re.compile(r"\{\s*(D_[0-9A-F]{8})\s*,\s*([A-Z_0-9| ]+?)\s*,\s*\"([^\"]*)\"\s*(?:,\s*(-?\d+)\s*)?\}")
 SIZE = {"u64": 8, "s64": 8, "u32": 4, "s32": 4}
 XYZ_REGS = (0x04, 0x05, 0x0C, 0x0D)
 # (session 109) a PACKED register's quadword as the A+D value it writes (GS manual 3.3.2): RGBAQ's four
@@ -261,13 +270,41 @@ def edge_literal(expr):
         bool(re.search(r"(?<![\w.])(28672|36864)(\.0*f?)?(?![\w.])", expr))
 
 
-def table(path):
-    """fullscreen.c's rows: send -> (flags, name)"""
+def row_list(path):
+    """fullscreen.c's rows as written: [(send, flags, name, off)]"""
     text = re.sub(r"/\*.*?\*/", "", open(path).read(), flags=re.S)
     m = re.search(r"\bkh1_fullscreen\[\]\s*=\s*\{(.*?)\n\};", text, re.S)
     if not m:
         sys.exit("fscheck: %s has no kh1_fullscreen[]" % path)
-    return {s: (set(f.replace(" ", "").split("|")), n) for s, f, n in ROW.findall(m.group(1))}
+    rows = [(s, set(f.replace(" ", "").split("|")), n, int(o or 0)) for s, f, n, o in ROW.findall(m.group(1))]
+    if len(rows) != len(re.findall(r"\{", m.group(1))):  # (#414) a row in a form ROW does not read would go unchecked
+        sys.exit("fscheck: %s: %d rows, %d read" % (path, len(re.findall(r"\{", m.group(1))), len(rows)))
+    return rows
+
+
+def table(path):
+    """fullscreen.c's rows: send -> (flags, name)"""
+    return {s: (f, n) for s, f, n, _o in row_list(path)}
+
+
+def ref_calls(img, layout):
+    """(#414) the static packets the ELF queues by reference: (function, address, qwords) for each call of REF_FN
+    with a0 built by lui / addiu; qwords is the last `li a1, n` before the call (its delay slot, then back to the
+    call before), None when a1 is something else"""
+    def word(a):
+        return struct.unpack_from("<I", img.d, a - 0x100000 + 0x80)[0]
+    out = []
+    for site, fn, a in gp.callers(img, layout, REF_FN):
+        n = None
+        for pc in [site + 4] + list(range(site - 4, fn - 4, -4)):
+            w = word(pc)
+            if w >> 26 in (2, 3):
+                break
+            if w >> 16 == 0x2405:  # addiu a1, zero, n
+                n = w & 0xFFFF
+                break
+        out.append((fn, a, n))
+    return out
 
 
 def c_sources(src):
@@ -289,14 +326,17 @@ def header_sizes(inc):
 
 
 def scan_c(src, inc=os.path.join(ROOT, "include")):
-    """the sends named in C, and every constant-index write: address -> [(word, expression, file:line)]"""
-    sends, writes = {}, {}
+    """the sends named in C, and every constant-index write: address -> [(word, expression, file:line)]; (#414) and
+    the packets the C queues by reference: name -> (file, qwords)"""
+    sends, writes, refs = {}, {}, {}
     hsizes = header_sizes(inc)
     for path in c_sources(src):
         text = open(path, errors="replace").read()
         rel = os.path.relpath(path, ROOT)
         for m in SEND_C.finditer(text):
             sends.setdefault(m.group(1), rel)
+        for m in REF_C.finditer(text):
+            refs.setdefault(m.group(1), (rel, int(m.group(2), 0)))
         sizes = dict(hsizes)
         sizes.update({n: SIZE[t] for t, n in DECL.findall(text)})
         for m in WRITE.finditer(text):
@@ -310,7 +350,7 @@ def scan_c(src, inc=os.path.join(ROOT, "include")):
             line = text.count("\n", 0, m.start()) + 1
             addr = int(sym[2:], 16) + idx * sizes[sym]
             writes.setdefault(addr, []).append(("%s[%d]" % (sym, idx), expr, "%s:%d" % (rel, line)))
-    return sends, writes
+    return sends, writes, refs
 
 
 def strip_ps2(text):
@@ -355,35 +395,41 @@ def literal_rects(src):
     return found
 
 
+def gif_regs(img, a, n):
+    """(register, value, the value's address) for every register the GIF packets in n qwords at a write"""
+    out, end = [], a + 16 * n
+    while a < end:
+        lo, hi = img.q(a)
+        nloop, flg, nreg = gp.bits(lo, 0, 15), gp.bits(lo, 58, 2), gp.bits(lo, 60, 4) or 16
+        pre, prim = gp.bits(lo, 46, 1), gp.bits(lo, 47, 11)
+        rl = [gp.bits(hi, 4 * i, 4) for i in range(nreg)]
+        a += 16
+        if pre:
+            out.append((0x00, prim, None))
+        if flg == 0:
+            for k in range(nloop * nreg):
+                if a >= end:
+                    break
+                v, r = img.q(a)
+                g = rl[k % nreg]
+                out.append((r & 0xFF, v, a) if g == 0x0E else (g, PACKED.get(g, lambda lo, _hi: lo)(v, r), a))
+                a += 16
+        elif flg == 1:
+            for k in range(nloop * nreg):
+                q = img.q(a + 16 * (k // 2))
+                out.append((rl[k % nreg], q[k % 2], a + 16 * (k // 2) + 8 * (k % 2)))
+            a += ((nloop * nreg + 1) // 2) * 16
+        else:
+            a += 16 * nloop
+    return out
+
+
 def regs(img, head):
     """(register, value, the value's address) for every register a send's chain writes"""
     out, a, seen, stack = [], head, set(), []
 
     def payload(a, n):
-        end = a + 16 * n
-        while a < end:
-            lo, hi = img.q(a)
-            nloop, flg, nreg = gp.bits(lo, 0, 15), gp.bits(lo, 58, 2), gp.bits(lo, 60, 4) or 16
-            pre, prim = gp.bits(lo, 46, 1), gp.bits(lo, 47, 11)
-            rl = [gp.bits(hi, 4 * i, 4) for i in range(nreg)]
-            a += 16
-            if pre:
-                out.append((0x00, prim, None))
-            if flg == 0:
-                for k in range(nloop * nreg):
-                    if a >= end:
-                        break
-                    v, r = img.q(a)
-                    g = rl[k % nreg]
-                    out.append((r & 0xFF, v, a) if g == 0x0E else (g, PACKED.get(g, lambda lo, _hi: lo)(v, r), a))
-                    a += 16
-            elif flg == 1:
-                for k in range(nloop * nreg):
-                    q = img.q(a + 16 * (k // 2))
-                    out.append((rl[k % nreg], q[k % 2], a + 16 * (k // 2) + 8 * (k % 2)))
-                a += ((nloop * nreg + 1) // 2) * 16
-            else:
-                a += 16 * nloop
+        out.extend(gif_regs(img, a, n))
 
     for _ in range(1024):
         if a in seen or not img.ok(a):
@@ -1160,7 +1206,8 @@ def main():
     args = ap.parse_args()
     img = gp.Image(Path(args.elf))
     rows = table(args.table)
-    csends, writes = scan_c(args.src)
+    offs = {s: o for s, _f, _n, o in row_list(args.table)}
+    csends, writes, crefs = scan_c(args.src)
     sends = {}
     for _site, fn, a in gp.callers(img, Path(args.layout), SEND_FN):
         sends.setdefault("D_%08X" % a, "func_%08x" % fn)
@@ -1173,12 +1220,36 @@ def main():
 
     problems, nfull, overs, bused, nframed = [], 0, set(), set(), 0
     tused, ntex, nskip, nsrc, nclut, cused = set(), 0, 0, 0, 0, set()
+    # (#414) the packets queued by reference: name -> (who queues it, its qwords), beside the sends in `who`
+    refs = {}
+    for fn, a, n in ref_calls(img, Path(args.layout)):
+        s = "D_%08X" % a
+        n = n if n is not None else crefs.get(s, (None, None))[1]
+        if n is None:
+            problems.append("%s (func_%08x): queued by reference with a length neither the ELF nor the C gives" % (s, fn))
+        elif img.ok(a, 16 * n):
+            refs.setdefault(s, ("func_%08x, by reference" % fn, n))
+    for s, (f, n) in crefs.items():
+        if img.ok(int(s[2:], 16), 16 * n):
+            refs.setdefault(s, ("%s, by reference" % f, n))
+    who = {s: f for s, (f, _n) in refs.items()}
+    who.update(sends)
+
+    def walk(s):
+        """the registers a send's chain, or a packet queued by reference, writes"""
+        a = int(s[2:], 16)
+        return regs(img, a) if s in sends else gif_regs(img, a, refs[s][1])
+
+    def row(s):
+        """the row that stretches s: a send's own, or for a packet queued by reference one with KH1_FS_REF"""
+        flags, name = rows.get(s, (set(), None))
+        return (flags, name) if ("KH1_FS_REF" in flags) == (s not in sends) else (set(), None)
     # (session 111) the captures' own buffers: the FRAME of every half-size sprite in the walk
     own = {}
-    for s in sorted(sends):
+    for s in sorted(who):
         a = int(s[2:], 16)
         if img.ok(a):
-            for p, k in classify(sprites(img, a))[1]:
+            for p, k in classify(sprites_of(walk(s)))[1]:
                 if k == "half" and p[8] is not None:
                     own.setdefault(fmt(p[8])[:2], "%s's buffer" % s)
     step2, why = step2_regs(args.src)
@@ -1194,11 +1265,11 @@ def main():
         nskip += ns
         nclut += nc
         cused |= cu
-    for s in sorted(sends):
+    for s in sorted(who):
         a = int(s[2:], 16)
         if not img.ok(a):
             continue
-        allsp = sprites(img, a)
+        allsp = sprites_of(walk(s))
         kind, sp = classify(allsp)
         if any(p[8] is not None for p in allsp):
             nframed += 1
@@ -1218,13 +1289,12 @@ def main():
                     tex(s, sends[s], [(sprites_of(rl), uploads_of(rl), rows.get(s, (set(), None))[0], wl,
                                        frozenset(), True, loads_of(rl))], lab)
             else:
-                bp, bu = block_check(s, sends[s], allsp, rows.get(s, (set(), None))[0], writes, args.side16, args.v)
+                bp, bu = block_check(s, who[s], allsp, row(s)[0], writes, args.side16, args.v)
                 problems += bp
                 bused |= bu
-                rl = regs(img, a)
-                tex(s, sends[s], [(allsp, uploads_of(rl), rows.get(s, (set(), None))[0], writes,
-                                   frozenset(), True, loads_of(rl))])
-        flags, name = rows.get(s, (set(), None))
+                rl = walk(s)
+                tex(s, who[s], [(allsp, uploads_of(rl), row(s)[0], writes, frozenset(), True, loads_of(rl))])
+        flags, name = row(s)
         if "KH1_FS_U" in flags or kind:
             before = {}
             for b in TEX_BEFORE.get(s, ()):
@@ -1235,7 +1305,7 @@ def main():
             if s in TEX_BEFORE and all(p[14] is not None for p in allsp if p[5]):
                 problems.append("%s: in TEX_BEFORE, but its sprites set their own TEX0" % s)
             sp_ = [p for p in allsp if p[5]] if "KH1_FS_U" in flags else [p for p, _k in sp]
-            sp_p, n = source_check(s, sends[s], sp_, flags, own, before, args.v)
+            sp_p, n = source_check(s, who[s], sp_, flags, own, before, args.v)
             problems += sp_p
             nsrc += n
         if not kind:
@@ -1246,18 +1316,18 @@ def main():
         cw = sorted({w for p, _k in sp for w in p[6] if w in writes})
         if args.v:
             print("%s %s (%s): %d sprites, %d with data XYZ, %d C-written XYZ words, %d copies; row %s%s" % (
-                s, kind, sends[s], len(sp), len(static), len(cw), len(textured),
+                s, kind, who[s], len(sp), len(static), len(cw), len(textured),
                 "|".join(sorted(flags)) or "none", " (exempt)" if s in EXEMPT else ""))
         o = overrun([p for p, _k in sp], flags, writes, args.side16)
         if o:
             overs.add(s)
             if args.v:
                 print("%s (%s): draws x %.1f .. %.1f under the wide view, past its frame's %d%s" % (
-                    s, sends[s], o[0], o[1], o[2], " (expected)" if s in OVER_EXPECTED else ""))
+                    s, who[s], o[0], o[1], o[2], " (expected)" if s in OVER_EXPECTED else ""))
             if s not in OVER_EXPECTED:
                 problems.append("%s (%s): drawn past its frame's width under the wide view (x %.1f .. %.1f, "
                                 "FBW x 64 = %d): size its buffer to the view or add it to OVER_EXPECTED" % (
-                                    s, sends[s], o[0], o[1], o[2]))
+                                    s, who[s], o[0], o[1], o[2]))
         if s in EXEMPT:
             if name:
                 problems.append("%s is in EXEMPT and has a row (%s)" % (s, name))
@@ -1265,13 +1335,19 @@ def main():
         for k, want in (("full", "KH1_FS_X"), ("half", "KH1_FS_XS")):
             n = sum(1 for _p, kk in static if kk == k)
             if n and want not in flags:
-                problems.append("%s (%s): %d %s sprite(s) with XYZ in data, and no %s row in %s" % (
-                    s, sends[s], n, k, want, os.path.relpath(args.table, ROOT)))
+                problems.append("%s (%s): %d %s sprite(s) with XYZ in data, and no %s row%s in %s" % (
+                    s, who[s], n, k, want, "" if s in sends else " with KH1_FS_REF", os.path.relpath(args.table, ROOT)))
         if not static and flags & {"KH1_FS_X", "KH1_FS_XS"}:  # all from C: the C names the view instead
-            problems.append("%s (%s): its XYZ are written from C, but its row stretches X too" % (s, sends[s]))
+            problems.append("%s (%s): its XYZ are written from C, but its row stretches X too" % (s, who[s]))
         if textured and "KH1_FS_U" not in flags:
             problems.append("%s (%s): %d copy sprite(s) (u over %g texels) and no KH1_FS_U row" % (
-                s, sends[s], len(textured), max(p[4] for p in textured)))
+                s, who[s], len(textured), max(p[4] for p in textured)))
+        if {"KH1_FS_REF", "KH1_FS_X"} <= flags:  # (#414) the X less u the row keeps, at both edges of every strip
+            want = {e for p, k in static if k == "full" for e in (
+                (p[0] - X0 - 16 * p[15][0], p[1] - X0 - 16 * p[15][1]) if "KH1_FS_U" in flags and p[15] else (0,))}
+            if want != {offs[s]}:
+                problems.append("%s (%s): its row keeps X %d sixteenths from u, the packet has %s" % (
+                    s, who[s], offs[s], ", ".join("%g" % e for e in sorted(want))))
         for p, k in sp:
             ws = [x for w in p[6] for x in writes.get(w, [])]
             if not ws:
@@ -1280,7 +1356,7 @@ def main():
                 # a buffer of its own: its left edge stays 0x7000, its right edge is the view's half
                 if not any("PLAT_VIEW" in e for _w, e, _at in ws):
                     problems.append("%s (%s): the half-size sprite's XYZ written from C (%s) without the view's "
-                                    "width (PLAT_VIEW_W16 / 2)" % (s, sends[s], ws[0][2]))
+                                    "width (PLAT_VIEW_W16 / 2)" % (s, who[s], ws[0][2]))
                 continue
             for word, expr, where in ws:
                 if flags & {"KH1_FS_X", "KH1_FS_XS"}:
@@ -1326,9 +1402,13 @@ def main():
             "%s[%s]" % (name, var))
     cx, ncx, unres = clut_cross(args.src, built is not None, args.v)
     problems += cx
-    for s, (_f, name) in rows.items():
-        if s not in sends:
-            problems.append("%s (%s): a row in the table, but no send of it" % (s, name))
+    for s, (f, name) in rows.items():
+        if "KH1_FS_REF" in f and s not in refs:
+            problems.append("%s (%s): a row by reference (KH1_FS_REF), but %s" % (
+                s, name, "it is a send's start" if s in sends else "nothing queues it"))
+        elif "KH1_FS_REF" not in f and s not in sends:
+            problems.append("%s (%s): a row in the table, but no send of it%s" % (
+                s, name, ": queued by reference, it needs KH1_FS_REF" if s in refs else ""))
     for s in OVER_EXPECTED:
         if s not in overs:
             problems.append("%s: in OVER_EXPECTED, but no longer drawn past its frame's width" % s)
@@ -1360,13 +1440,13 @@ def main():
             problems.append("%s: in LIT_EXEMPT, but no longer writes both edges" % k)
     for p in problems:
         print("fscheck: " + p)
-    print("fscheck: %d sends, %d full-screen (%d rows, %d exempt), %d C rectangles with both 4:3 edges, "
+    print("fscheck: %d sends, %d packets queued by reference, %d full-screen (%d rows, %d exempt), %d C rectangles with both 4:3 edges, "
           "%d drawn past their frame's width (%d expected), %d sends setting FRAME and %d render-to-texture "
           "sends from the C (%d block overlaps expected), %d texture reads checked (%d skipped, %d from "
           "outside expected), %d stretched reads' sources checked, %d CLUT reads checked (%d loaded elsewhere), "
           "%d render-target overlaps of a boot or load CLUT (%d expected; %d CLUT uploads at blocks the C does not "
           "give), %d problems" % (
-              len(sends), nfull, len(rows), len(EXEMPT), len(lits), len(overs), len(overs & set(OVER_EXPECTED)),
+              len(sends), len(refs), nfull, len(rows), len(EXEMPT), len(lits), len(overs), len(overs & set(OVER_EXPECTED)),
               nframed, nrt, len(bused), ntex, nskip, len(tused), nsrc, nclut, len(cused), ncx, len(RT_CLUT_EXPECTED), len(unres), len(problems)))
     sys.exit(1 if problems else 0)
 

@@ -39,6 +39,8 @@ autopilot's route runner passes only `PAD=`. If the folder is missing, the game 
 finds no save and the route never reaches the field (the run then ends at `frames=` with only title rooms in the log:
 check for `room change 3 at frame ~2850: world 3` when a TT route looks wrong).
 
+On the console "the newest save" is whatever the owner saved last: see "Check the scene before the numbers" below.
+
 `skipscenes=1` is passed as on the hardware routes (`tools/vita/hw.game`): on the Vita's card `goto=3,0,0` lands
 in Traverse Town's arrival event, and `tt_vita.txt`'s START at 5,700 must be the port's scene skip, not the game's
 event pause (docs/tt-route-skipscenes.md). Without it the `tt` run stands still from ~5,750 to its end at ~1 draw
@@ -52,6 +54,7 @@ folders under `runtime/autopilot/runs/auto-174-1/`.
 | route | pad | config | timeout | what it reaches |
 | --- | --- | --- | --- | --- |
 | `di` | `di_start.txt` | `frames=17000` | 1200 s | the Dive to the Heart: first station (world 0 room 1) at ~11,400 |
+| `startsnd` (#515) | `start_snd_vita.txt` | `mc=... snd=1 frames=400` | 180 s | the boot and the title's first two logos, with the disc's sound driver (see "The startsnd route" below) |
 | `tt` | `tt_vita.txt` | `goto=3,0,0 mc=... skipscenes=1 cdasync=0 snd=0 frames=7000` (the two switches since #193) | 900 s | First District (world 3 room 0) at ~2,850 (2,838 with the switches) |
 | `tt2` | `tt2_vita.txt` | `goto=3,1,0 mc=... skipscenes=1 cdasync=0 snd=0 frames=5000` (the two switches since #193) | 900 s | Second District (world 3 room 1) at ~2,850 (2,838 with the switches) |
 | `dj` (#192) | `dj_fight_vita.txt` | `goto=5,2,6 mc=... skipscenes=1 cdasync=0 snd=0 frames=4500` | 900 s | Deep Jungle's Bamboo Thicket (world 5 room 2) at ~2,840, a fight (see "The dj route" below) |
@@ -77,7 +80,7 @@ and Vita3K draws the Second District as folded triangles in every build, so only
 
 ## What `di` needs from the Mac: a working sound output (#417)
 
-`di` is the one route that runs with the sound on (no `snd=0`), so it is the one that needs the host's CoreAudio to
+`di` runs with the sound on (no `snd=0`; since #515 `startsnd` does too), so it needs the host's CoreAudio to
 start an output queue. When it cannot, Vita3K logs, at its start,
 
     |E| [init]: SDL audio error: CoreAudio error (AudioQueueStart): -66681
@@ -102,7 +105,56 @@ VPK (359e8dc4), screen locked:
 
 So `di` needs an unlocked login session (or any state in which `afplay -v 0 ...` exits 0). Before blaming a build
 for a `di` crash, check `vita3k.txt` for the `AudioQueueStart` line and run the `afplay` check. Unlocking the Mac
-restores the route as it is; `snd=0` makes it pass while locked, but leaves out the sound path that only `di` covers.
+restores the route as it is; `snd=0` makes it pass while locked, but leaves out the sound path that only `di` and
+`startsnd` cover.
+
+## The startsnd route: a short start with the real sound driver (#515)
+
+#514's hang at the start needs the disc's sound driver (LIBSSL.IRX) on its own thread. `startsnd` is the boot alone with
+`snd=1`: nothing pressed, 400 frames, 18-20 s in Vita3K. `dktitle.x` (the title's code) is loaded at frame ~21, the first
+picture is shown at ~24, the second logo comes at ~346.
+
+**Exit 0 alone does not say that the game started.** `frames=` counts vblanks, and they go on while the game waits for
+ever on a black screen, so a hung start still prints `frames: stop`. No benchmark scene can catch it either:
+`perf_report.py` reads 0 draws as "better". `config.json` has no key for a line that must be in the log. What can judge it
+is `HW_FAIL_RE` in `tools/vita/hw.game`, a line that fails a run (exit 7). The watchdog's own line does, when it says
+that no picture has been shown by frame 200:
+
+    HW_FAIL_RE='watchdog [0-9]+ ms: frame ([2-9][0-9][0-9]|[0-9]{4,}), .*[)], 0 shown;'
+
+**Without that line in `hw.game`, neither this route nor `di` catches such a hang.** With it, every Vita3K route does.
+The watchdog writes every ~2 s (frames ~112, ~237, ~358), so 400 frames give it two lines after frame 200.
+
+Runs in `runs/issue-515-1/` (`v3k.txt`), judged by the kit's own `batch_run`. "Forced" is #514's test build with
+`sndcount=0` and the game thread held for `sndlate=` ms after the send:
+
+| build | `hw.game` | runs | result |
+| --- | --- | --- | --- |
+| 8ed187e3 (batch 128) | as it was | 1 | pass |
+| 8ed187e3 | with `HW_FAIL_RE` | 3 | pass, all three |
+| forced, 60 ms | as it was | 1 | **pass, on a black screen** |
+| forced, 60 and 15 ms | with `HW_FAIL_RE` | 2 | fail, exit 7, after 16 s |
+| forced, 60 ms, the `di` route | with `HW_FAIL_RE` | 1 | fail, exit 7, after 16 s |
+| the forced build, no hold; and 60 ms with `sndcount=1` | with `HW_FAIL_RE` | 1 each | pass |
+
+The pattern was also run over the logs on this Mac: of 166 console logs it matches only #514's hang, and of 1,784
+Vita3K and host logs only #514's two forced hangs.
+
+**What it covers:** the driver's load, the first bank's hand-over (`se000.dat`), the title's two music files, the
+default threads and `cdasync`, and the first pictures. `di` starts in the same way and goes on for 17,000 frames;
+`startsnd` is the short run to repeat when a start is in doubt.
+
+**What it does not cover:**
+
+- A rare hang. #514's came once in 134 console starts, and the gate starts once a batch. The route finds a start that
+  hangs often, not one that hangs now and then.
+- The title menu (up at ~1,266), a save's load, sound effects, voices, and whether the sound is right.
+- What is in the pictures: a black picture counts as shown.
+- A stop after the first picture: the vblanks still reach `frames=`.
+- The console's thread timing: Vita3K refuses core 3 to the sound.
+
+It has no benchmark scene, so it needs no baseline: the first batch with it does not look for one. It needs an unlocked
+Mac, as `di` does (above).
 
 ## Benchmark scenes
 
@@ -350,3 +402,199 @@ Checked (#410, `runtime/autopilot/runs/issue-410-1/`): the `tt` route's config w
 `make vpk` of the branch (`build/VPK/KH-Vita-0.4.0.vpk`, the same as `build/work/vita/kh1-decomp.vpk`), twice
 (`v3k-r1`, `v3k-r2`): both exit 0 in ~73 s, `win-1501.png` (the title) and `win-3001.png` (Traverse Town's opening
 scene) in each, the two runs' grabs byte-identical, and every hold logged `captured`. No watcher ran.
+
+## Check the scene before the numbers (#484)
+
+**Before comparing two runs of a route, check that both played the same scene.** A pad that loads the card's newest
+save and jumps with `goto=` plays what that save's story flags give in the room, and the console's newest save changes
+whenever the owner plays. Compare these four in the two logs, in this order:
+
+1. `room change 3 at frame ~2,550`: the save's own room (world, room, entrance);
+2. the first `kh1-vita: view: player X Y Z` with numbers after the goto's room change;
+3. the `loaded *.evm` lines;
+4. the frames of `kh1-skip: frame N: event starts / ends`.
+
+An A/B inside one session, both sides on the same save, stands whatever the scene was, but it measured that scene. A
+comparison with Vita3K, or with a session on the other side of a save change, needs the check first.
+
+**What the console's newest save was** (`runtime/hw-*/**/kh1.log`; sessions with no log left are not judged):
+
+| sessions | newest save's room | the same as Vita3K's `mc-autopilot` |
+| --- | --- | --- |
+| 0.8.282 to 0.8.301 (2026-11-24 to 12-16) | world 1 room 1, entrance 5 (Destiny Islands) | yes |
+| 0.8.304, 0.8.305 (12-17, 12-18) | world 3 room 10, entrance 51 (Traverse Town) | no |
+| 0.4.6-rc1, 0.8.310 (12-23) | world 4 room 3, entrance 8 (Wonderland) | no |
+
+The owner's play of 2026-12-16 (0.8.303) still started from the Destiny Islands save: the change came after it.
+
+**The routes** (Vita3K: `runs/vita/batch-112`, `batch-113`; the console's frames are ~50 later, its loads being slower):
+
+| `hw_routes` | Vita3K | console, same scene | console, another scene |
+| --- | --- | --- | --- |
+| `tt` | -1770 -240 650; `tw01_t011`, `t012`; START skips the event at 5,700 | up to 0.8.301 | 0.8.304, 0.8.305: 100 -240 30; `tw01_t021`, over by itself at ~4,980. 0.8.310: 65 0 -3822, no scene file, an event of ~200 frames, and Sora walks into world 3 room 9 at ~5,026 |
+| `tt2` | 65 0 -3822; no scene file | 0.8.287, 0.8.292 (room and events; those logs have no positions) | not run since the save changed |
+| `di3` | 0 414 0; `di04_n041`, `n043` | up to 0.8.301 | 0.8.304, 0.8.305, 0.4.6-rc1: 1980 -400 1590; `di03_n011`, `n012` |
+| `dj` | save 06; 8386 0 -761; no scene file | every session, 0.8.310 too | none (the fight itself differs from run to run) |
+| `items` | not a Vita3K route | 0.8.292: world 3 room 10 (save 07), as the pad means | not run since |
+| `dc` | New Game; `dh01_t011`, `dc03_a011` | 0.8.284, 0.8.292 | none: no save |
+| `di5storm` | New Game; `di06_n011`, `n021`, `n022` | 0.8.310, all six runs | none: no save |
+
+**Past results this touches:**
+
+- `tt` 35.0-35.1 pictures/s (0.8.304, 0.8.305) is not a drop from 37.5 (0.8.301), nor `di3` 39.4-39.8 a gain on 37.0:
+  other scenes. 0.8.304 against 0.8.305 stands (one save), and so do docs/spu2-ngs.md's figures.
+- 0.8.305's note on #457 ("tt's first event was not lifted by the skip guard on the console; it ended at frame 4997")
+  says nothing about the guard: `tw01_t021` ended before the pad's START at 5,700, so no skip ran. The fix for #457 has
+  not been seen on the console.
+- #453's console shots and counters (0.8.304, 0.8.305 `di3-c5-*`) are of `di03_n012`, not of the scene whose
+  polygons were wrong in Vita3K. The A/B between the two sides stands for that scene only.
+- #440's storm runs (0.8.304): see docs/destiny-islands-profile.md, #455.
+- 0.8.310's `tt` runs (#470, `atfobj`): the A/B stands, but it measured a free walk and then room 9, not the arrival event;
+  do not set its numbers beside any earlier session's `tt` or Vita3K's.
+- Sessions 0.8.282 to 0.8.301 are not affected.
+
+**Routes that need no save.** `tt_new_vita.txt`, `tt2_new_vita.txt` and `di3_scene_new_vita.txt` start a New Game as
+`di5_storm_vita.txt` does and jump out of the Dive; use them on the console. The old pads stay as they are for the
+Vita3K routes and their baselines.
+
+Vita3K, VPK 2deb46b6, `cdasync=0 snd=0`, runs in `runs/issue-484-1/`. Card a is the autopilot's (newest save 01, Destiny
+Islands); card b is a copy without 01, whose newest save is in world 16 room 29:
+
+| pad | card | goto's room | first position | scene files | event |
+| --- | --- | --- | --- | --- | --- |
+| `tt_new` | a, b | 3,373 | -1770 -240 650 | `tw01_t011`, `t012` | skipped at 6,459, over at 6,601 |
+| `tt_vita` (old) | b | 2,837 | 65 0 -3822 | none | over at 2,999 |
+| `tt2_new` | a, b | 3,373 | 65 0 -3822 | none | over at 3,445 |
+| `tt2_vita` (old) | b | 2,837 | 69 0 -3722 | none | over at 3,091; the fight's walk then leaves the floor |
+| `di3_scene_new` | a, b | 3,373 | 0 414 0 | `di04_n041`, `n043` | playing to the end |
+| `di3_scene_vita` (old) | b | 2,837 | 1980 -400 1590 | `di03_n011`, `n012` | leaves for world 2 at 6,731 |
+
+Against batch 113's old pads, a frame: the `tt` event draws 75.5 (76.7) and 36,400 vertices (36,700); `di3` 73.3 (73.5)
+and 42,100 (42,000). The parts under the player's control differ (no party): the `tt` walk 73.9 draws (64.9), `tt2` 80.9
+(76.2). So the new routes start their own console series; do not continue the old one with them.
+
+**`dj` and `items` still need the card** (#487 below: new pads that do not). They count DOWNs (five to save 06, six to 07) from the newest save, so they
+work only while the newest save is in slot 01, as in every console log so far. With card b `dj_fight_vita.txt` loads
+nothing: the log ends with `world 0 room 0` as its only room (`dj-old-b`), so a failure is plain to see. Two ways round it
+did not work: UP presses to the list's top first (`dj-slot-a`, `-b`: nothing loads, on card a either), and a New Game
+with `goto=5,2,6` (`dj-new-a`, `-b`: the thicket with no fight, 20-28 draws a frame against 52-99). `items` needs a
+save's items.
+
+## The scene's facts in the log (#487)
+
+Every run's `kh1.log` says which scene it played, in one form, always on (host/null/room.c; `grep kh1-facts`):
+
+    kh1-facts: frame 2530: save slot 6: world 8 room 7 entrance 63
+    kh1-facts: frame 2598: room 8 7 entrance 63 asked 2530 player -418 0 288
+    kh1-facts: frame 2864: event starts
+
+The lines: the save loaded, with its slot and room, or `new game`; each room on the first frame it has its player, with
+the frame of its change and the player's whole-unit position; `evm NAME`, a scene file asked for; `event starts`,
+`event ends` and `event ends skipped`; and `saveslot=N: ...` (below). Nothing is printed per frame, and a run prints at
+most 500 of them.
+
+**Compare two runs with the tool, before their numbers:**
+
+    python3 tools/vita/scene_facts.py A/kh1.log B/kh1.log [C/kh1.log ...]
+
+It prints the facts side by side and compares each log with the first. Exit 0: the same scene. 1: the scenes differ; each
+difference is named, and so is the frame of the first one (up to there two runs can still be compared). 2: a log holds too
+little (nothing loaded, or no room change lines). Times may be 60 frames apart; use `--frames 200` for the console
+against Vita3K, whose loads are shorter. When one run stopped earlier, the other's later facts are left out.
+
+A log from before these lines is read from its `room change`, `loaded *.evm`, `kh1-skip: ... event` and `view: player`
+lines. It does not have the save's slot, the `.evm` frames or the exact first positions, and it has the events only with
+`skipscenes=1` or `scenelog=1`; the tool says so. What it found in the old logs:
+
+| logs | answer |
+| --- | --- |
+| `tt` 0.8.301 against 0.8.304 | differ: the save's room, the first position, the scene files, the event's end |
+| `tt` 0.8.304, two runs | the same |
+| `tt` 0.8.301, two runs | the same up to 6,755, where only one run's walk starts another event |
+| batch 113 against batch 114, all ten Vita3K routes | the same |
+| `dj` 0.8.310 against batch 114, `--frames 200` | the same |
+
+## The save slot key (#487)
+
+`saveslot=N` in config.txt (1-99; host `KH1_HOST_SAVESLOT`) opens the load screen's list on save slot N, not on the newest
+save. It is for test routes. Without it, or with 0, the game chooses as before. If the slot is empty or its save cannot
+be read, the log says `nothing is loaded`, and every row of the list is empty, so no press can load another save. The key
+only changes the load screen's tables in memory; it never writes to the card.
+
+| pad | config | reaches |
+| --- | --- | --- |
+| `dj_fight_slot_vita.txt` | `saveslot=6 goto=5,2,6 skipscenes=1 frames=4500` | `dj_fight_vita.txt`'s fight |
+| `items_slot_vita.txt` | `saveslot=7 frames=8600` | `items_vita.txt`'s menus |
+
+They are the old pads without the DOWNs, every other press on its old frame. The old pads stay for the Vita3K baselines.
+
+Vita3K, `cdasync=0 snd=0`, runs in `runs/issue-487-1/`. Card a is a copy of the autopilot's (newest save 01, Destiny
+Islands), card b the same without 01 (newest save in world 16 room 29):
+
+| run | card | save loaded | room, first position | events | `scene_facts.py` |
+| --- | --- | --- | --- | --- | --- |
+| `dj-a`, `dj-b` | a, b | 06, both | 5 2 at 2,838 / 2,837; 8386 0 -761 | 2,864-3,024 / 2,863-3,023 | the same scene |
+| `items-a`, `items-b` | a, b | 07, both | 3 10 at 2,570 / 2,569; 478 80 133 | 2,583-2,662 / 2,582-2,661 | the same scene |
+| `dj-empty` (`saveslot=2`) | a | none | stays on the title | none | too little (exit 2) |
+
+`dj` arrived a frame earlier on card b, so its fight was not the same to the draw (3,601-3,900: 25,952 draws against
+29,615). The scene is the same; compare counters only between runs on one card.
+
+**Why UP presses did not work (#484).** The list wraps: a fresh UP on the first of its 99 rows goes to row 99
+(`func_001fd858`, winmenu_cursor.nostrict.c). Ten UPs from slot 01 so end near slot 90, and the five DOWNs after them on
+another empty row, where CIRCLE loads nothing. This is read from the code, not watched in a run.
+
+## Picture hashes on the item menu (#519)
+
+The ARM host (`kh1-arm-gxm` under qemu, docs/host-container.md) with `KH1_HOST_GXM` set seemed to stop at frame ~3,606 of the
+items route, when the item menu opens (#516), and at frame ~3,025 of `tt` (#513). Neither was a hang. The software stand-in for
+the GPU (`tests/host/gxm_mock.c`) was drawing one very expensive frame, and the game waited for it. Left alone, the unchanged
+host went on by itself both times.
+
+**What it drew.** On `tt` it was the first picture that was due (`KH1_HOST_GXM=101 KH1_HOST_GXM_START=3001`: frame 3,028). On the
+items route no picture was due yet. The menu's background does not change, so the port draws it once into a target of its own and
+copies that (`bgkeep=1`, docs/gpu-fill-2.md). The stand-in draws this scene in whatever frame it falls, also before
+`KH1_HOST_GXM_START`, because later pictures copy it. The items route has two of them:
+
+| route, frame | pixels | before | after |
+| --- | --- | --- | --- |
+| items, 3,609 | 2,584,440 | ~520 s | ~25 s |
+| items, 3,623 | 3,756,024 | over 380 s, not finished | ~37 s |
+| `tt`, 3,028 | ~3.5 million | ~925 s | not timed alone |
+
+(Four or five hosts shared the VM on a busy Mac. The times show the ratio, nothing more.)
+
+**What cost the time.** For every pixel the stand-in read the shader's Cg text again, line by line and name by name
+(`kh1_shader_run`). It now decodes each shader's text once and runs the decoded statements for each pixel.
+
+**How it was seen.** A preloaded watcher printed the frame counters every 10 s and, once the game's frame had not moved for 30 s,
+the stack of every thread. On the items route the counters moved in every one of the 93 readings (pixels drawn, or the frame). In
+all ten takes there, about 22 s apart, the threads were:
+
+- the GPU frame's thread: running, in `kh1_shader_run` or the rasteriser around it, below the stand-in's `flush`;
+- the GS worker: in its frame op, waiting for the recording queue to be empty; the GPU frame's thread runs that queue;
+- the game: in `vblank_one`, waiting for the GS worker to finish an earlier frame.
+
+On `tt` the GPU frame's thread was drawing in all 18 takes. In 13 of them the game waited for room in the native payload pool
+(`kh1_pool_room`, `kh1_pool_get`) with the GS worker idle, in 5 as above. In every take the waits end at a thread that is working.
+
+**On the Vita.** The code that was slow is not in the Vita's build; its GPU draws these frames. The console's log of this menu
+(0.8.312, `runtime/hw-0.8.312/items`) has both kept backgrounds made within one 2 s window that shows 79 pictures.
+
+**Checked** (`runtime/autopilot/runs/issue-519-1/`, the ARM host before and after, picture hashes and GS digests):
+
+| route | hashes the same | digests the same |
+| --- | --- | --- |
+| items to 8,600, every 8th pixel each way (`KH1_HOST_GXM_SPARSE=8`) | 150 of 150 | 344 of 344 |
+| `tt` to 4,500, every 8th pixel | 45 of 45 | 180 of 180 |
+| `dj` to 4,500, every 8th pixel | 15 of 15 | 180 of 180 |
+| `tt`, every pixel, as far as the old host came in 1,650 s | 9 of 9 | 133 of 133 |
+| `dj`, every pixel, as far as the old host came in 1,700 s | 9 of 9 | 156 of 156 |
+
+With every pixel drawn, the items route now reaches its stop line (frame 8,600, 150 hashes, exit 0) in 1,161 s beside three other
+hosts, and `tt` runs to 4,500 (45 hashes) in 370 s. The old host cannot do that in a useful time, so the whole routes are
+compared on every 8th pixel only.
+
+**The switch.** `KH1_HOST_GXM_TEXT=1` reads the text for every pixel, as before. `=2` runs both, compares every variable and prints
+how many runs differ: 0 of 2,897,956 on the items route (use it with `KH1_HOST_GXM_SPARSE`). A shader with a line the decoder does
+not know is run by its text, and the log says so. The line `a kept background rasterised in frame N` tells a slow frame from a hang.

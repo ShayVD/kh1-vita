@@ -366,6 +366,8 @@ static u32 sh_gen, sh_ncell, sh_frame_mat[SH_MATS], sh_stamp;
 /* M3b step 1: the room in GPU memory (natmap.h) */
 #include "platform/natdraw.h"
 #pragma weak kh1_natvb_mirror_ready /* (natdraw.c's; the tests link natmap.c without it) */
+#pragma weak kh1_natvb_ix_put
+#pragma weak kh1_natvb_ix_drop
 u32 kh1_natmap_reserve_mb = 6; /* (#323, 2026-12-16: 4 filled in Agrabah 8:19 on 0.4.23, 4,095 of 4,096 KiB, and every far
                                 * block after it was refused to the walk; config natmapmb=, host KH1_HOST_NATMAPMB) */
 KH1NatMapGpu kh1_natmap_gpu;
@@ -542,6 +544,7 @@ static void gpu_reset(void) {
     sz = kh1_natvb_bytes / KH1_NATVB_PAGES;
     if (r && sz) /* (natjc: lists made over these pages are not the same memory any more) */
         for (p = sh_gpu_off / sz; p < KH1_NATVB_PAGES; p++) kh1_natvb_page_epoch[p]++;
+    if (r && kh1_natvb_ix_drop) kh1_natvb_ix_drop(sh_gpu_off, kh1_natmap_gpu.gpu_bytes); /* (#505) */
 }
 /* a built cell's batches laid out in the reserve, as kh1_natvb0_learn lays an entry; 0 when it does not fit */
 static u32 dir_of(const u32 *q, u32 n);
@@ -585,6 +588,7 @@ static int gpu_cell(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, u3
         memcpy(kh1_natvb_mem + off + bt->nv * 32, ix, (nc + nd) * 2);
         if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready(); /* (issue #157: made before the first room's cells) */
         if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + off + bt->nv * 32, ix, (nc + nd) * 2);
+        if (kh1_natvb_ix_put) kh1_natvb_ix_put(off + bt->nv * 32, ix, (nc + nd) * 2); /* (#505) */
         st[0][0] = bt->tag[0];
         st[0][1] = bt->tag[1];
         st[0][2] = bt->nv;
@@ -1387,8 +1391,11 @@ u32 kh1_natmap_c5_cells, kh1_natmap_c5_batches;
  * (natfarback).  With it on the two are identical; but on tt it is 4,624 of the 4,631 batches C5 draws whole, so on it
  * would send nearly all of C5's work back to the GS path (road-to-30 row 6: C5 keeps P2 / P3 behind the eye native):
  * off by default, on for a digest pair.  (#411, 2026-12-23, Vita3K, natvbjoin=0: on po7, tt and di3scene its pictures
- * are natmapc5=0's.  Against 1 they differ by faint shades and by one-pixel specks, most of them 2's (41 of 47 in ten
- * frames; po7's tree trunks); a frame has 8.5 more XGKICKs on po7, 15.2 on di3scene.)  The test is vu1.c kh1_vu1_map23_back on the batch's
+ * are natmapc5=0's.  Against 1 they differ by faint shades and by one-pixel specks; a frame has 8.5 more XGKICKs on po7,
+ * 15.2 on di3scene.  #483: the specks are holes on an edge whose other side is drawn from the room: the program truncates
+ * X / Y to 1/16 pixel (FTOI4), the GPU's transform does not, so a pixel centre between the two edges is in neither
+ * triangle.  1 walks no batch there and has none; docs/emulation-map.md "One-pixel specks where the map changes path",
+ * natmap_test crack_test.)  The test is vu1.c kh1_vu1_map23_back on the batch's
  * room vertices (weak: without it, or without a batch's vertices, as before) */
 #pragma weak kh1_vu1_map23_back
 int kh1_vu1_map23_back(const void *verts, u32 n);
@@ -2525,6 +2532,7 @@ static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int 
         memcpy(kh1_natvb_mem + off + bt->nv * 32, ix, (nc + nd) * 2);
         if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready();
         if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + off + bt->nv * 32, ix, (nc + nd) * 2);
+        if (kh1_natvb_ix_put) kh1_natvb_ix_put(off + bt->nv * 32, ix, (nc + nd) * 2); /* (#505) */
         st[0][0] = bt->tag[0];
         st[0][1] = bt->tag[1];
         st[0][2] = bt->nv;
@@ -2543,7 +2551,7 @@ static int nf_gpu(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, int 
     }
     return 1;
 }
-/* #290 (natfarclip): the mode in force: natfar=3 0, natfar=4 2 (the Vita's config has natfar= alone), else
+/* #290 (natfarclip): the mode in force: natfar=3 0, natfar=4 2 (they win over the Vita's natfarclip=, #298), else
  * kh1_natfar_clip (host KH1_HOST_NATFARCLIP) */
 #ifndef KH1_VITA
 static void nf_clip_report(void) {

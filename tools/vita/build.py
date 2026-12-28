@@ -147,7 +147,10 @@ TARGETS = {
         dirs=[("null", ("main.c",)), ("port", ()), ("ovr", ()), ("vita", ("gxm.c",)), ("vita/keys", ()), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())]
         + [(census.KIT + m, ()) for m in ("config", "log", "clocks", "watchdog", "procparam", "audioout", "touch", "modmenu", "perfcount")],
         link=["-Wl,-q", "-Wl,--no-warn-rwx-segments", "-Wl,--no-enum-size-warning",
-              "-Wl,--wrap=memcmp"],  # 0.4.9: host/vita/fastcmp.c in front of every memcmp (fastcmp=)
+              "-Wl,--wrap=memcmp",  # 0.4.9: host/vita/fastcmp.c in front of every memcmp (fastcmp=)
+              # #506: vitasdk's linker script keeps this much room after the text segment, where vita-elf-create
+              # puts its import / export tables (Encore targets/vita/docs/gotchas.md 17): address space, not memory
+              "-Wl,--defsym=__sce_headroom=0x4000"],
         libs=["-lvitaGL", "-lstdc++", "-lmathneon", "-lSceAppUtil_stub", "-lvitashark", "-lSceShaccCgExt", "-lSceShaccCg_stub", "-ltaihen_stub", "-lSceKernelDmacMgr_stub", "-lSceDisplay_stub", "-lSceGxm_stub", "-lSceSysmodule_stub", "-lSceCommonDialog_stub",
               "-lSceAppMgr_stub", "-lScePgf_stub", "-lSceAudio_stub", "-lSceNgsUser_stub", "-lSceNgs_stub", "-lSceCtrl_stub", "-lSceTouch_stub", "-lSceSysmem_stub", "-lSceKernelModulemgr_stub", "-lScePower_stub", "-lkubridge_stub_weak", "-lm"]),  # (kubridge: crashrep.c)
     "linux-arm": dict(
@@ -288,7 +291,7 @@ def apply_overrides(b, prefix, results, out):
     found = {}
     for chunk in range(0, len(objs), 200):
         p = run([b + prefix + "readelf", "-sW"] + objs[chunk:chunk + 200], "readelf")
-        cur = None
+        cur = objs[chunk]  # (readelf writes "File:" lines only for two files or more: a relink can bring one, #538)
         for l in p.stdout.splitlines():
             if l.startswith("File: "):
                 cur = l[6:].strip()
@@ -361,6 +364,29 @@ def code_gap(b, elf):
         if ex:
             return loads[i + 1][0] - (va + memsz)
     return None
+
+
+# #530 (docs/vita-main-memory.md): the most the program may take of the Vita's main memory (its LOAD segments: code, data
+# and .bss), in KiB.  GXM makes every render target from what is left after it, newlib's heap and vitaGL's pools, Vita3K
+# does not model that limit, and 0.8.317 crashed at a save point with 122,361.  Do not raise it to make a build pass:
+# put a large table in kh1_plat_bigmem's memory (host/vita/main.c) or in the heap, and measure on the console
+STATIC_MAX_KIB = 118 * 1024
+
+
+def static_kib(headers):
+    """The LOAD segments' memory in KiB, from `readelf -lW`'s output."""
+    loads = [l.split() for l in headers.splitlines() if l.strip().startswith("LOAD")]
+    return sum(int(x[5], 16) for x in loads) // 1024
+
+
+def static_check(b, elf):
+    """Print the program's main memory; false when it is over the limit."""
+    kib = static_kib(subprocess.run([b + "arm-vita-eabi-readelf", "-lW", elf], capture_output=True, text=True).stdout)
+    print("vita: the program takes %d KiB of main memory (at most %d)" % (kib, STATIC_MAX_KIB))
+    if 0 < kib <= STATIC_MAX_KIB:
+        return True
+    print("vita: too much static memory: a menu's render target would find none (docs/vita-main-memory.md)")
+    return False
 
 
 def package_art(out):
@@ -575,7 +601,7 @@ def main():
     write_data_map(ROOT, [os.path.join(out, path + ".o") for path, ok, _ in results if ok] + data_objs)
     census.assemble_data = lambda: data_objs
     census.OVR_TOOLS = (b + t["prefix"] + "readelf", b + t["prefix"] + "objcopy", b + t["prefix"] + "nm")
-    census.link_census(results, cc)
+    census.link_census(results, cc, jobs=min(4, os.cpu_count() or 1))
     objs = census.link_census.objs
     extra = [census.link_census.script] if census.link_census.script else []
     elf = os.path.join(out, "kh1.elf" if name == "vita" else "kh1-arm")
@@ -608,6 +634,8 @@ def main():
         lost = vpk_pack.check_procparams(elf, b)
         if lost:
             print("vita: %s missing from the link (dropped by LTO?)" % " ".join(lost))
+            return 1
+        if not static_check(b, elf):
             return 1
     # 2026-11-02: a CONTEXT_ONLY copy (common.h: weak off the EE, "the real definition wins at link") wins when the
     # real one is in a library: an archive member is not pulled for a symbol already defined.  wm.x's draft

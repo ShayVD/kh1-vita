@@ -200,16 +200,21 @@
  *                             (#225: bit 11, 0x800, the motion's pose builder func_001655e0, host/ovr/motion.c;
  *                             neon=0x7ff turns it off)
  *                             (#281: bit 13, 0x2000, wm.x's Gummi bone pass and block matrices wm_00f65480 /
- *                             wm_00f5dd78, host/ovr/wmpose.c; neon=0x1fff turns it off)
+ *                             wm_00f5dd78, host/ovr/wmpose.c; neon=0x1fff turns it off, with bit 14)
+ *                             (#307: bit 14, 0x4000, wm.x's Gummi object loop and draw wm_00f3be50 / wm_00f29dc0,
+ *                             host/ovr/wmobj.c, and the block matrices' products; neon=0x3fff turns it off, with bit 15)
+ *                             (#512: bit 15, 0x8000, wm.x's effect matrix wm_00f37028 and the object loop's course curve,
+ *                             its point and tangent from one search, host/ovr/wmobj.c; neon=0x7fff turns it off)
  *       vu0r=0xff             the hand-written VU0 packet builders (magic, particles, trails: host/port/vu0r.c),
  *                             one bit each: 1 ab0e0, 2 ae010, 4 afac0, 8 b1ab8, 0x10 b3870, 0x20 b6910, 0x40 b8198
  *                             (the trails), 0x80 func_001aa1f8 (16 x 16 image loads); a bit off is the old stub,
  *                             nothing drawn (as before 2026-11-09)
  *       vu0rfast=0            those builders with their VU0 ops as calls (as before 2026-11-10); 1, the default:
  *                             the ops inline and in NEON (host/port/vu0r_fast.c, the same results)
- *       vu0rnat=0x151         the builders written as native C (host/port/vu0r_native.c) by vu0r='s bits: 0x01
- *                             func_001ab0e0 (ab0e0 native, #322; 0x150 its off switch), 0x10 func_001b3870, 0x40
- *                             func_001b8198, 0x100 issue 263's TEX0 slot; 0 for the translation (the same output)
+ *       vu0rnat=0x351         the builders written as native C (host/port/vu0r_native.c) by vu0r='s bits: 0x01
+ *                             func_001ab0e0 (ab0e0 native, #322; 0x350 its off switch), 0x10 func_001b3870, 0x40
+ *                             func_001b8198, 0x100 issue 263's TEX0 slot, 0x200 issue 490's stack matrices copied
+ *                             onto 16 bytes (0x151 its off switch); 0 for the translation (the same output)
  *       vu0rnatab=1           (opt-in) vu0rnat flipped between 0 and its mask each log window: an A/B in one run
  *       b3870gpu=0            2026-11-17 (on by default on the Vita since 0.0.181; docs/native-b3870.md): PPP's flag-4 quads
  *                             of the waterfall's form drawn on the GPU from meshes kept in natobj's reserve (the vu0r
@@ -233,6 +238,10 @@
  *                             128 direct-mapped entries before it (the b3870why line's b3870tab part)
  *       b3870tabage=120       #441: with b3870tab=1, a mesh no call asked for in this many frames gives its room in
  *                             natobj's reserve back; 0 never (it stays until its way or its room is wanted)
+ *       b3870pos=0            #476 (b3870pos=1, the default: docs/native-b3870.md "Only the positions change"): a
+ *                             b3870gpu mesh whose vertex list alone changed is written straight from the game's words;
+ *                             0 every mesh read and built whole; 2: check mode, those built whole too and compared (the
+ *                             b3870why line's b3870pos part). Only with b3870key=1
  *       b3870rep=1            2026-11-17 (opt-in; docs/waterfall-fill.md): whether b3870's calls repeat their model,
  *                             vertices, parameters and matrices from the picture before (the vu0r line's b3870rep)
  *       vu0rflags=0           2026-11-13 (busy-profile): the translated builders' flagged FMACs store the result and
@@ -361,6 +370,7 @@ int kh1_keys_vu(char *line, char *v) {
     else if (strcmp(line, "b3870keyn") == 0) { extern int kh1_b3870_keyn; kh1_b3870_keyn = atoi(v) > 0 ? atoi(v) : 1; } /* #440 (b3870mesh.c) */
     else if (strcmp(line, "b3870tab") == 0) { extern int kh1_b3870_tab; kh1_b3870_tab = atoi(v) != 0; } /* #441 (b3870mesh.c) */
     else if (strcmp(line, "b3870tabage") == 0) { extern int kh1_b3870_tabage; kh1_b3870_tabage = atoi(v) > 0 ? atoi(v) : 0; } /* #441 (b3870mesh.c) */
+    else if (strcmp(line, "b3870pos") == 0) { extern int kh1_b3870_pos; kh1_b3870_pos = atoi(v) < 0 || atoi(v) > 2 ? 1 : atoi(v); } /* #476 (b3870mesh.c) */
     else if (strcmp(line, "vu0rclip") == 0) { extern int kh1_vu0r_nclip; kh1_vu0r_nclip = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "vu0rflags") == 0) { extern int kh1_vu0r_nflags; kh1_vu0r_nflags = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "vu0inl") == 0) { extern int kh1_vu0_inl; kh1_vu0_inl = atoi(v) != 0; } /* busy-profile */

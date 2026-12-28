@@ -9,8 +9,11 @@
  * flags, the script's variables, the party; the sword kept and the shield given up) as it was at that door, captured
  * once from a host run (KH1_HOST_SAVEDUMP=FILE writes it there), is put back once the player walks in world 0 by
  * the stick (the Dive's first room after a New Game, its opening event over: kh1_room_warp_poll below), and the door's
- * own change is asked for: the room loads as it does through the door.  Host: KH1_HOST_WARP=FILE.  Not part of the PS2 build. */
+ * own change is asked for: the room loads as it does through the door.  Host: KH1_HOST_WARP=FILE.
+ *
+ * 2026-12-23 (#487): the scene's facts and the save slot key, below (kh1_facts_poll).  Not part of the PS2 build. */
 #include "common.h"
+#include "data/bss_0064_typed.h"
 #include "platform/room.h"
 char *strchr(const char *, int);
 
@@ -134,15 +137,140 @@ void kh1_room_warp_arm(const u8 *image) {
     warp_stood = 0;
 }
 
+/* 2026-12-23 (#487, docs/autopilot-routes.md "The scene's facts in the log"): which scene a run played, always on, one
+ * form, a line a fact and nothing per frame; tools/vita/scene_facts.py compares two logs by them:
+ *   kh1-facts: frame F: save slot S: world W room R entrance E      the save the load screen loaded and its room
+ *   kh1-facts: frame F: new game
+ *   kh1-facts: frame F: room W R entrance E asked C player X Y Z    the first frame the room has its player (C: the
+ *                                                                   frame of its change)
+ *   kh1-facts: frame F: evm NAME                                    a scene file asked for
+ *   kh1-facts: frame F: event starts / event ends / event ends skipped
+ *   kh1-facts: frame F: saveslot=S: ...                             what the key below did
+ *
+ * saveslot=S (config.txt; host KH1_HOST_SAVESLOT; 0, the default: the game's choice) is for test routes: the load
+ * screen's list opens on slot S, not on the newest save, so a pad needs no DOWNs counted from the card's newest save.
+ * The card task (menu/loadmenu.c func_0022a698) picks the newest by the directory entries' times in its step 18, a step
+ * of its own: while it is about to run, S's entry in that table (memory, not the card) is given the latest time, and gets
+ * its own back after.  When S holds no save the game could load, the list's entries are all dropped: every row is
+ * empty, no press loads anything, and the log says so. */
+int kh1_room_saveslot;
+extern s32 D_006437DC, D_006437C0; /* loadmenu.c: the card task's step; the entry under the cursor */
+extern s32 D_003F720C;             /* 1 once a save is loaded (0 when the load screen opens) */
+extern s32 D_003F73A4;             /* 1 once a new game's settings are confirmed (0 when that screen opens) */
+extern s32 D_0037A378;             /* the script VM's event bits: 1 an event runs, 0 its skip run */
+extern u8 D_004E4528[];            /* io/discfile.c: its 16 load tasks (name +0x10, number +0x44) */
+#define FACT_LINES 500 /* a run's most: a long play's log stays small */
+#define LOAD_TASKS 16
+#define LOAD_TASK_SIZE 0x4C
+#define SLOTS 99
+#define ARRIVE_FRAMES 60 /* a change that never took the old player away */
+static u32 fact_lines;
+static int fact_ok(void) { return fact_lines < FACT_LINES && ++fact_lines; }
+
+static void saveslot_poll(void) {
+    static s32 step0;
+    static Dir40 *put;
+    static u64 old;
+    s32 step = D_006437DC, i, s = kh1_room_saveslot - 1;
+    if (step != 18 && put) {
+        put->x8 = old;
+        put = 0;
+    }
+    if (step == 18 && step0 != 18 && kh1_room_saveslot) {
+        const char *why = 0;
+        if (s < 0 || s >= SLOTS) why = "no such slot: nothing is loaded";
+        else if (!D_006450C0[s]) why = "the slot is empty: nothing is loaded";
+        else if (D_00645250[s].magic != 0x5153484B || D_00645250[s].ver != 0x01317F14) why = "the slot cannot be read: nothing is loaded";
+        if (!why) {
+            put = D_006450C0[s];
+            old = put->x8;
+            put->x8 = ~0ULL;
+        } else
+            for (i = 0; i < SLOTS; i++) D_006450C0[i] = 0;
+        if (fact_ok())
+            printf("kh1-facts: frame %lu: saveslot=%d: %s\n", kh1_host_frame(), kh1_room_saveslot,
+                   why ? why : "the load list opens on it");
+    }
+    step0 = step;
+}
+
+static int fact_pending;       /* a room change whose player has not come */
+static int fact_none;          /* the old room's player was gone since */
+static unsigned long fact_asked;
+static int fact_slot;          /* a save loaded, its room not known yet */
+static void fact_save(void) {
+    if (fact_slot && fact_ok())
+        printf("kh1-facts: frame %lu: save slot %d: world %d room %d entrance %d\n", kh1_host_frame(), fact_slot,
+               (int)D_002BC128, (int)D_002BC130, (int)D_002BCDA8);
+    fact_slot = 0;
+}
+static void fact_room(void) { /* the world, room or entrance changed */
+    fact_save();
+    fact_pending = 1;
+    fact_none = 0;
+    fact_asked = kh1_host_frame();
+}
+static void facts_poll(int changed) {
+    static s32 loaded0, new0, ev0, task[LOAD_TASKS];
+    static int skipped;
+    s32 i, ev = (D_0037A378 & 2) != 0;
+    if (D_003F720C == 1 && loaded0 != 1) fact_slot = D_006437C0 + 1;
+    loaded0 = D_003F720C;
+    if (D_003F73A4 == 1 && new0 != 1 && fact_ok()) printf("kh1-facts: frame %lu: new game\n", kh1_host_frame());
+    new0 = D_003F73A4;
+    if (changed) fact_room();
+    for (i = 0; i < LOAD_TASKS; i++) { /* a task done between two polls keeps its name and number */
+        const u8 *t = D_004E4528 + i * LOAD_TASK_SIZE;
+        const char *name = (const char *)t + 0x10, *dot = strchr(name, '.');
+        s32 id = *(const s32 *)(t + 0x44) + 1;
+        if (id == task[i] || !*name) continue;
+        task[i] = id;
+        if (dot && dot[1] == 'e' && dot[2] == 'v' && dot[3] == 'm' && fact_ok())
+            printf("kh1-facts: frame %lu: evm %s\n", kh1_host_frame(), name);
+    }
+    if (D_0037A378 & 1) skipped = 1;
+    if (ev != ev0) {
+        if (fact_ok())
+            printf("kh1-facts: frame %lu: event %s\n", kh1_host_frame(), ev ? "starts" : skipped ? "ends skipped" : "ends");
+        skipped = 0;
+    }
+    ev0 = ev;
+    if (!fact_pending) return;
+    if (!D_002E26A0[0]) {
+        fact_none = 1;
+        return;
+    }
+    if (!fact_none && kh1_host_frame() - fact_asked < ARRIVE_FRAMES) return;
+    fact_pending = 0;
+    fact_save(); /* (a save of the title's own world 0 room 0: no change was seen) */
+    if (fact_ok()) {
+        const f32 *p = (const f32 *)(D_002E26A0[0] + 0x10);
+        printf("kh1-facts: frame %lu: room %d %d entrance %d asked %lu player %d %d %d\n", kh1_host_frame(),
+               (int)D_002BC128, (int)D_002BC130, (int)D_002BCDA8, fact_asked, (int)p[0], (int)p[1], (int)p[2]);
+    }
+}
+
 /* once a frame, from the pad's read (the game thread, inside its frame) */
 void kh1_room_warp_poll(void) {
     static s32 w0 = -2, r0 = -2, e0 = -2;
+    int room_changed = 0;
+#ifndef KH1_VITA
+    static int slot_env;
+    if (!slot_env) {
+        const char *p = getenv("KH1_HOST_SAVESLOT");
+        slot_env = 1;
+        if (p) sscanf(p, "%d", &kh1_room_saveslot);
+    }
+#endif
+    saveslot_poll();
     if (D_002BC128 != w0 || D_002BC130 != r0 || D_002BCDA8 != e0) { /* a room change asked for since the last frame */
         w0 = D_002BC128;
         r0 = D_002BC130;
         e0 = D_002BCDA8;
         PlatRoomChange(3, w0, r0, -1, e0);
+        room_changed = 1;
     }
+    facts_poll(room_changed);
     { /* 2026-11-12 (stage7-texsrc): goto (host KH1_HOST_GOTO, the Vita's config.txt goto=) ENTRANCE@FRAME: once,
        * from that frame with a player on the field, the current world's entrance is asked for as a door would (a
        * loaded save's room to another of its world's: the Destiny Islands cutscene of 0.3.0's slowdown) */

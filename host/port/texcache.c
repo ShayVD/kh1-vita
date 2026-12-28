@@ -72,6 +72,39 @@ static u32 fnv(const u32 *t, u32 n) {
 
 u32 kh1_texcache_hash(const u32 *t, u32 n) { return fnv(t, n); }
 
+/* #471 (cmdbuf.c atfsafe): what atfree.c's summary reads of an entry's texels, as a set of up to 256 values, a bit each
+ * in set[0..7]: an indexed texture's indices, CT32 / Z32's alpha bytes, CT16's STP bit (0 and 1); CT24 / Z24's texels say
+ * nothing (0 alone).  Made where the entry is decoded and sent with its upload; its texels as set (0: no such entry) */
+u32 kh1_texcache_alpha_set(const KH1TexSlot *s, u32 *set) {
+    static u8 seen[256]; /* (the decoding thread's: the GS worker) */
+    const u32 *t = s->tex;
+    u32 psm = s->lo >> 20 & 63, n = s->n, i, e, k, m, sh, all;
+    memset(set, 0, 32);
+    if (!n || !t) return 0;
+    switch (psm) {
+    case 0x13: case 0x1B: sh = 0, m = 255; break;
+    case 0x14: case 0x24: case 0x2C: sh = 0, m = 15; break;
+    case 0x00: case 0x30: sh = 24, m = 255; break;
+    case 0x02: case 0x0A: case 0x32: case 0x3A: sh = 15, m = 1; break;
+    case 0x01: case 0x31: set[0] = 1; return n;
+    default: return 0;
+    }
+    memset(seen, 0, sizeof seen);
+    for (i = 0; i < n; i = e) {
+        e = i + 1024 < n ? i + 1024 : n;
+        if (sh == 24)
+            for (; i < e; i++) seen[t[i] >> 24] = 1;
+        else if (sh)
+            for (; i < e; i++) seen[t[i] >> 15 & 1] = 1;
+        else
+            for (; i < e; i++) seen[t[i] & m] = 1;
+        for (k = 0, all = 1; m < 255 && k <= m; k++) all &= seen[k];
+        if (m < 255 && all) break; /* (every value seen: the rest adds none) */
+    }
+    for (k = 0; k < 256; k++) set[k >> 5] |= (u32)seen[k] << (k & 31);
+    return n;
+}
+
 int kh1_texcache_init(KH1TexCache *c) { return kh1_texcache_init_scratch(c, SCRATCH); }
 
 int kh1_texcache_init_scratch(KH1TexCache *c, u32 texels) {
@@ -107,7 +140,11 @@ void kh1_texcache_free(KH1TexCache *c) {
     memset(c, 0, sizeof *c);
 }
 
-void kh1_texcache_frame(KH1TexCache *c) { c->frame++; }
+static u32 heap_trim(KH1TexCache *c, u32 need);
+void kh1_texcache_frame(KH1TexCache *c) {
+    if (!(c->frame & 15)) heap_trim(c, 0); /* (#499: before the count moves: this frame's entries are not old) */
+    c->frame++;
+}
 
 /* #432 (texcache.h) */
 void kh1_texcache_range(KH1TexCache *c, u32 first, u32 count, u32 budget, u32 cut) {
@@ -132,20 +169,22 @@ static void *tc_alloc(KH1TexCache *c, u32 bytes) {
     return p;
 }
 /* 0.0.53: an entry dropped to make room, into the history (its layout and texels' hash); why: 0 the budget, 1 a slot,
- * 2 (texoom) an allocation that failed */
+ * 2 (texoom, #499) an allocation that failed, 3 (#499) the heap's reserve */
 static void gone(KH1TexCache *c, const KH1TexSlot *s, int why) {
     u32 *g = c->gone[c->ngone++ % KH1_TEXCACHE_GONE];
     g[0] = s->lo;
     g[1] = s->hi;
     g[2] = s->hash;
     if (why == 2) c->evict_mem++;
+    else if (why == 3) ; /* (counted by heap_trim) */
     else if (why) c->evict_slots++;
     else c->evict_budget++;
 }
 static void drop(KH1TexCache *c, KH1TexSlot *s) {
     c->sgen[s - c->slot]++; /* (otalias: the aliases to what it held are stale) */
     index_remove(c,s);
-    c->texels -= s->n;
+    if (s->tex) c->texels -= s->n;
+    else c->nthin--; /* (#517) */
     c->entries--;
     c->bytes -= (s->tex ? s->n * 4 : 0) + s->nraw * 4;
     free(s->tex);
@@ -154,40 +193,151 @@ static void drop(KH1TexCache *c, KH1TexSlot *s) {
     c->khi[s - c->slot] = 0;
 }
 
-/* the least recently drawn entry no draw of this frame reads, 0 for none */
-static KH1TexSlot *lru(KH1TexCache *c) {
+/* the entry drawn in this frame (#511: and, asked to, by whom) */
+static void touch(KH1TexCache *c, KH1TexSlot *s) {
+    s->frame = c->frame;
+    if (c->own_on) {
+        u32 *o = &c->own[s - c->slot];
+        c->own_prev = *o;
+        *o = c->frame;
+    }
+}
+int kh1_texcache_lend = 1;
+static u32 cut_budget(u32 cut) { return kh1_texcache_budget > cut * 2 ? kh1_texcache_budget - cut : kh1_texcache_budget / 2; }
+u32 kh1_texcache_frame_room(u32 cut) { return kh1_texcache_lend ? kh1_texcache_budget : cut_budget(cut); }
+u32 kh1_texcache_own(const KH1TexCache *c, u32 *n) {
+    u32 i, t = 0;
+    *n = 0;
+    for (i = 0; i < c->capacity; i++)
+        if (c->slot[i].n && c->own[i] == c->frame) {
+            t += c->slot[i].n;
+            ++*n;
+        }
+    return t;
+}
+
+/* the least recently drawn entry no draw of this frame reads, 0 for none; mem: only one that holds its texels (#517: a
+ * thin entry's drop gives a slot, no memory) */
+static KH1TexSlot *lru(KH1TexCache *c, int mem) {
     KH1TexSlot *best = 0;
     u32 i;
     for (i = 0; i < c->capacity; i++) {
         KH1TexSlot *s = &c->slot[i];
-        if (s->n && s->frame != c->frame && (!best || s->use < best->use)) best = s;
+        if (s->n && s->frame != c->frame && (s->tex || !mem) && (!best || s->use < best->use)) best = s;
     }
     return best;
 }
+/* #517 (texcache.h thin): the least recently drawn entry whose texels the GPU has gives them back; 0 when none can */
+static int thin_one(KH1TexCache *c) {
+    KH1TexSlot *best = 0;
+    u32 i;
+    if (!c->thin) return 0;
+    for (i = 0; i < c->capacity; i++) {
+        KH1TexSlot *s = &c->slot[i];
+        if (s->n && s->tex && (c->thin == 2 || s->dframe != c->frame) && (!best || s->use < best->use)) best = s;
+    }
+    if (!best) return 0;
+    c->texels -= best->n;
+    c->bytes -= best->n * 4 + best->nraw * 4;
+    free(best->tex);
+    free(best->raw);
+    best->tex = best->raw = 0;
+    best->nraw = 0;
+    c->thins++;
+    c->nthin++;
+    return 1;
+}
 
-/* a slot for n texels: older entries dropped while the budget is short, then an empty slot or the
- * least recently drawn one.  0 when none can be had */
+/* #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): the cache fills to its budget, and its entries' raw words come
+ * on top, whatever is left of the heap: the copies and tables that ask later then find no room.  kh1_heap_room (the
+ * Vita's main.c; 0 on a platform with no such limit) gives the heap's free bytes; while they are under kh1_heap_reserve
+ * (config.txt heapres=, MiB) the least recently drawn entries go, but only those no frame drew for KH1_HEAP_OLD
+ * frames: an area's textures after it is left, not a texture in use (the reserve is a wish then, not a promise).
+ * Looked at before an entry's texels are allocated and every 16 frames.  A cache with a budget of its own (#432's
+ * consumer) leaves it to the other */
+#define KH1_HEAP_OLD 120
+u32 (*kh1_heap_room)(void);
+u32 kh1_heap_reserve = 6u << 20;
+u32 kh1_heap_trims, kh1_heap_trim_bytes, kh1_heap_short; /* entries dropped, their bytes, times too few were old */
+static u32 heap_trim(KH1TexCache *c, u32 need) {
+    u32 room, got = 0;
+    if (!kh1_heap_room || !kh1_heap_reserve || c->budget) return 0;
+    room = kh1_heap_room();
+    need += kh1_heap_reserve;
+    while (room + got < need) {
+        KH1TexSlot *o = lru(c, 1);
+        u32 b;
+        if (!o || c->frame - o->frame < KH1_HEAP_OLD) {
+            kh1_heap_short++;
+            break;
+        }
+        b = c->bytes;
+        gone(c, o, 3);
+        drop(c, o);
+        got += b - c->bytes;
+        kh1_heap_trims++;
+    }
+    kh1_heap_trim_bytes += got;
+    return got;
+}
+/* (pipes.c ck_get: the reserve made beside an allocation of `need` bytes that is not the cache's) */
+void kh1_texcache_heap_trim(KH1TexCache *c, u32 need) { heap_trim(c, need); }
+/* #499: an allocation next to the cache failed (pipes.c ck_get): the least recently drawn entry goes, however lately it
+ * was drawn, unless this frame draws it or keep[] names its slot.  1 when one went (the caller asks again) */
+int kh1_texcache_shed(KH1TexCache *c, const u8 *keep) {
+    KH1TexSlot *best = 0;
+    u32 i;
+    if (!kh1_texcache_oom) return 0;
+    for (i = 0; i < c->capacity; i++) {
+        KH1TexSlot *s = &c->slot[i];
+        if (s->n && s->tex && s->frame != c->frame && !(keep && keep[i]) && (!best || s->use < best->use)) best = s;
+    }
+    if (!best) return 0;
+    gone(c, best, 2);
+    drop(c, best);
+    return 1;
+}
+
+/* a slot for n texels: older entries dropped while the budget is short (then, #517, this frame's thinned), then an empty
+ * slot or the least recently drawn one.  0 when none can be had (full_why) */
 static KH1TexSlot *take(KH1TexCache *c, u32 n) {
     KH1TexSlot *s = 0;
     u32 i, end = c->first + c->count;
     /* (#432: a cache's own budget, or the global one less what another cache keeps) */
-    u32 budget = c->budget ? c->budget : kh1_texcache_budget > c->cut * 2 ? kh1_texcache_budget - c->cut : kh1_texcache_budget / 2;
-    if (n > budget) return 0;
+    u32 budget = c->budget ? c->budget : cut_budget(c->cut);
+    u32 room = c->budget ? c->budget : kh1_texcache_frame_room(c->cut); /* (#511: what the frame's own entries may hold) */
+    c->full_why = room < kh1_texcache_budget && !c->budget && c->texels + n <= kh1_texcache_budget ? KH1_TCF_SHARE : KH1_TCF_BUDGET;
+    if (n > room) return 0;
     while (c->texels + n > budget) {
-        if (!(s = lru(c))) return 0;
+        if (!(s = lru(c, 1))) {
+            if (c->texels + n > room) {
+                if (!thin_one(c)) return 0;
+                continue;
+            }
+            c->lent++;
+            break;
+        }
         gone(c, s, 0);
         drop(c, s);
     }
     for (i = c->first; i < end && c->slot[i].n; i++) ; /* (#432: its own slots only) */
     if (i < end) s = &c->slot[i];
-    else if ((s = lru(c)) != 0) {
+    else if ((s = lru(c, 0)) != 0) {
         gone(c, s, 1);
         drop(c, s);
-    } else return 0;
+    } else {
+        c->full_why = KH1_TCF_SLOTS;
+        return 0;
+    }
+    c->full_why = KH1_TCF_MEMORY;
+    heap_trim(c, n * 4); /* (#499) */
     /* texoom: the heap full (the previous area's entries still held under the budget) drops the oldest entries */
     while ((s->tex = tc_alloc(c, n * 4)) == 0 && kh1_texcache_oom) {
-        KH1TexSlot *o = lru(c);
-        if (!o) break;
+        KH1TexSlot *o = lru(c, 1);
+        if (!o) {
+            if (thin_one(c)) continue; /* (#517) */
+            break;
+        }
         gone(c, o, 2);
         drop(c, o);
     }
@@ -306,7 +456,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
             *decoded = 0;
             c->draws++;
             c->use++;
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->stamp_hits++;
             c->hint_hits++;
@@ -328,7 +478,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
                 c->draws++;
                 c->use++;
                 s->stamp = stamp; /* (the bytes are the source's: this stamp is the entry's now, as the source path) */
-                s->frame = c->frame;
+                touch(c, s);
                 s->use = c->use;
                 c->hash_hits++;
                 c->src_hits++;
@@ -341,7 +491,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
         }
     }
     t = texcache_get(c, lo, hi, stamp, target, read, ctx, decoded);
-    if (t && c->last >= 0) c->hint[h] = (u16)(c->last + 1);
+    if (c->last >= 0) c->hint[h] = (u16)(c->last + 1); /* (t 0: a thin entry's, #517) */
     return t;
 }
 static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
@@ -365,6 +515,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     }
     if (tw > 10 || th > 10) {
         c->full++;
+        c->full_why = KH1_TCF_LARGE;
         TC_CHARGE(1);
         return 0;
     }
@@ -374,7 +525,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
         s = &c->slot[i = layout_slot(&layout,j)];
         if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->stamp == stamp) {
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->stamp_hits++;
             c->last = (s32)(s - c->slot);
@@ -396,7 +547,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             if (s->n && s->lo == lo && s->hi == hi && s->has_src && s->skey[0] == skey[0] && s->skey[1] == skey[1] &&
                 s->skey[2] == skey[2]) {
                 s->stamp = stamp;
-                s->frame = c->frame;
+                touch(c, s);
                 s->use = c->use;
                 c->hash_hits++;
                 c->src_hits++;
@@ -430,7 +581,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
                 c->ver_bad++;
             s->stamp = stamp;
             if (src_view) keep_src(c, s, 1, skey);
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->hash_hits++;
             c->ver_hits++;
@@ -453,7 +604,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
                 s->stamp = stamp;
                 s->ver = ver;
                 if (src_view) keep_src(c, s, 1, skey);
-                s->frame = c->frame;
+                touch(c, s);
                 s->use = c->use;
                 c->hash_hits++;
                 c->sig_hits++;
@@ -473,7 +624,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             s->stamp = stamp;
             s->ver = ver;
             keep_sig(s, has_sig, sig);
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->hash_hits++;
             c->raw_hits++;
@@ -491,7 +642,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             s->stamp = stamp;
             s->ver = ver;
             keep_sig(s, has_sig, sig);
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->hash_hits++;
             c->raw_hits++;
@@ -527,7 +678,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             s->stamp = stamp;
             s->ver = ver;
             keep_sig(s, has_sig, sig);
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->hash_hits++;
             c->raw_hits++;
@@ -550,12 +701,12 @@ decoded_here:
     for (j = 0; j < layout_count(&layout); j++) {
         s = &c->slot[i = layout_slot(&layout,j)];
         if (c->klo[i] != lo || c->khi[i] != kh) continue;
-        if (s->n && s->lo == lo && s->hi == hi && s->hash == h && kh1_bytes_same(s->tex, c->scratch, n * 4)) {
+        if (s->n && s->lo == lo && s->hi == hi && s->hash == h && s->tex && kh1_bytes_same(s->tex, c->scratch, n * 4)) {
             s->stamp = stamp; /* the bytes are back: the new stamp is this entry's */
             s->ver = ver;
             keep_sig(s, has_sig, sig);
             keep_src(c, s, has_src, skey);
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->hash_hits++;
             keep_raw(c, s, c->rawbuf, nraw);
@@ -594,7 +745,8 @@ decoded_here:
     keep_src(c, s, has_src, skey);
     s->hash = h;
     s->n = n;
-    s->frame = c->frame;
+    s->dframe = c->frame;
+    touch(c, s);
     s->use = c->use;
     memcpy(s->tex, c->scratch, n * 4);
     keep_raw(c, s, c->rawbuf, nraw);
@@ -652,7 +804,7 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
     }
     if (x >= 0) {
         s = &c->slot[x];
-        s->frame = c->frame;
+        touch(c, s);
         s->use = c->use;
         c->hash_hits++;
         c->key_hits++;
@@ -662,6 +814,7 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
     n = 1u << tw << th;
     if (n > c->nscratch) { /* (#432: a smaller scratch than the texture) */
         c->full++;
+        c->full_why = KH1_TCF_LARGE;
         return 0;
     }
     if (fill(c->scratch, ctx)) return 0;
@@ -671,7 +824,7 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
     for (j = 0; j < layout_count(&layout); j++) {
         s = &c->slot[i = layout_slot(&layout, j)];
         if (c->klo[i] != lo || c->khi[i] != kh) continue;
-        if (s->n && s->lo == lo && s->hi == hi && s->hash == h && kh1_bytes_same(s->tex, c->scratch, n * 4)) {
+        if (s->n && s->lo == lo && s->hi == hi && s->hash == h && s->tex && kh1_bytes_same(s->tex, c->scratch, n * 4)) {
             if (!s->has_src) kh1_texcache_kpath[KH1_TCK_BYTES_O]++;
             else if (s->skey[1] == key[1] && s->skey[2] == key[2]) kh1_texcache_kpath[KH1_TCK_BYTES_A]++;
             else if (s->skey[0] == key[0] && s->skey[1] == key[1]) kh1_texcache_kpath[KH1_TCK_BYTES_S]++;
@@ -687,7 +840,7 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
                 c->kalias[a].gen = c->sgen[i];
             }
             keep_src(c, s, 1, key); /* (the bytes an entry holds: it takes this key) */
-            s->frame = c->frame;
+            touch(c, s);
             s->use = c->use;
             c->hash_hits++;
             c->last = (s32)(s - c->slot);
@@ -710,7 +863,8 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
     kh1_texcache_kpath[KH1_TCK_DECODE]++;
     s->hash = h;
     s->n = n;
-    s->frame = c->frame;
+    s->dframe = c->frame;
+    touch(c, s);
     s->use = c->use;
     memcpy(s->tex, c->scratch, n * 4);
     keep_raw(c, s, 0, 0);

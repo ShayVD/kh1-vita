@@ -160,6 +160,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <malloc.h>
+#include <psp2/kernel/sysmem.h>
 #include "common.h"
 #include "platform/natmap.h"
 #include "platform/rafar.h"
@@ -238,6 +239,165 @@ void kh1_null_image(int seg, unsigned long lo, u32 size); /* host/null/plat_null
 #define MAIN_OWN (4 * 1024 * 1024)
 VPK_PROCESS_PARAMS(160 * 1024 * 1024, 16 * 1024 * 1024); /* newlib's heap, the main thread's stack */
 static u32 costack_bytes;
+
+/* #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): malloc and its family, in front of newlib's own (libc.a's
+ * malloc.o, calloc.o, realloc.o and malign.o are not linked then: each only calls the _r function called here).  An
+ * allocation that finds no room is counted under the code address that asked (always on: a test of the answer).
+ * heapown=1 (config.txt, a diagnostic, off by default) also keeps every block's size and the address that asked, in
+ * memory of its own (not newlib's), so the watchdog can say who holds the heap: keys_gs.c's `heap` lines */
+extern void *_malloc_r(struct _reent *, size_t), *_calloc_r(struct _reent *, size_t, size_t);
+extern void *_realloc_r(struct _reent *, void *, size_t), *_memalign_r(struct _reent *, size_t, size_t);
+extern void _free_r(struct _reent *, void *);
+#define KH1_HEAP_OWNERS 256 /* (keys_gs.c reads both tables) */
+#define KH1_HEAP_FAILS 24
+#define HEAP_SLOTS 65536u /* the blocks heapown= can keep (12 bytes each) */
+typedef struct { u32 p, n, own; } HeapBlk;
+int kh1_vita_heapown;
+u32 kh1_vita_heap_own[KH1_HEAP_OWNERS][3]; /* address, bytes, blocks; [0]: the blocks past the owners' table */
+u32 kh1_vita_heap_fail[KH1_HEAP_FAILS][4]; /* address, count, the last size asked, the largest */
+volatile u32 kh1_vita_heap_fails, kh1_vita_heap_lost;
+static HeapBlk *hp_t;
+static u32 hp_n;
+static volatile int hp_busy;
+static void hp_lock(void) {
+    u32 spin = 0;
+    while (__sync_lock_test_and_set(&hp_busy, 1))
+        if (++spin > 200) sceKernelDelayThread(50); /* (the holder may be a lower thread of this core) */
+}
+static void hp_unlock(void) { __sync_lock_release(&hp_busy); }
+static u32 hp_at(u32 p) { return (p >> 3) * 2654435761u >> 16; }
+static void hp_add(void *b, u32 n, u32 ra) {
+    u32 p = (u32)b, i, o;
+    hp_lock();
+    if (hp_n >= HEAP_SLOTS - HEAP_SLOTS / 8) kh1_vita_heap_lost++;
+    else {
+        for (o = ra ? 1 : KH1_HEAP_OWNERS; o < KH1_HEAP_OWNERS && kh1_vita_heap_own[o][0] && kh1_vita_heap_own[o][0] != ra; o++) ;
+        if (o == KH1_HEAP_OWNERS) o = 0;
+        else kh1_vita_heap_own[o][0] = ra;
+        kh1_vita_heap_own[o][1] += n;
+        kh1_vita_heap_own[o][2]++;
+        for (i = hp_at(p); hp_t[i].p; i = (i + 1) & (HEAP_SLOTS - 1)) ;
+        hp_t[i].p = p;
+        hp_t[i].n = n;
+        hp_t[i].own = o;
+        hp_n++;
+    }
+    hp_unlock();
+}
+/* the block taken out of the table (1, its entry in *was), 0 when it was made before heapown= was read */
+static int hp_del(void *b, HeapBlk *was) {
+    u32 p = (u32)b, i, j, h;
+    hp_lock();
+    for (i = hp_at(p); hp_t[i].p && hp_t[i].p != p; i = (i + 1) & (HEAP_SLOTS - 1)) ;
+    if (!hp_t[i].p) {
+        hp_unlock();
+        return 0;
+    }
+    *was = hp_t[i];
+    kh1_vita_heap_own[was->own][1] -= was->n;
+    kh1_vita_heap_own[was->own][2]--;
+    for (j = i;;) { /* (linear probing: the entries behind the hole move up) */
+        j = (j + 1) & (HEAP_SLOTS - 1);
+        if (!hp_t[j].p) break;
+        h = hp_at(hp_t[j].p);
+        if (((j - h) & (HEAP_SLOTS - 1)) >= ((j - i) & (HEAP_SLOTS - 1))) hp_t[i] = hp_t[j], i = j;
+    }
+    hp_t[i].p = 0;
+    hp_n--;
+    hp_unlock();
+    return 1;
+}
+void kh1_vita_heapown_start(void) {
+    void *b = 0;
+    SceUID id;
+    if (hp_t) return;
+    id = sceKernelAllocMemBlock("kh1_heapown", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, (HEAP_SLOTS * sizeof *hp_t + 4095) & ~4095u, 0);
+    if (id < 0 || sceKernelGetMemBlockBase(id, &b) < 0 || !b) return;
+    hp_t = (HeapBlk *)b; /* (a new block's bytes are 0) */
+    __sync_synchronize();
+    kh1_vita_heapown = 1;
+}
+static void hp_fail(u32 n, u32 ra) {
+    u32 i, z;
+    __sync_fetch_and_add(&kh1_vita_heap_fails, 1);
+    for (i = 0; i < KH1_HEAP_FAILS - 1; i++) {
+        z = __sync_val_compare_and_swap(&kh1_vita_heap_fail[i][0], 0, ra);
+        if (!z || z == ra) break;
+    } /* (the last entry: every address past the table) */
+    __sync_fetch_and_add(&kh1_vita_heap_fail[i][1], 1);
+    kh1_vita_heap_fail[i][2] = n;
+    if (n > kh1_vita_heap_fail[i][3]) kh1_vita_heap_fail[i][3] = n;
+}
+/* #530 (docs/vita-main-memory.md): a large table of the port's outside the app's main memory: the physically contiguous
+ * part (26 MiB, which the port leaves free but for a movie's frames when CDRAM is full), cached like any other RAM.  The
+ * main memory is what GXM makes each render target from, and the game crashed when none was left.  0 when there is none:
+ * the caller takes the heap.  Never given back.  bigmem=0 (a test switch): always 0 */
+int kh1_vita_bigmem = 1;
+void *kh1_plat_bigmem(u32 bytes, const char *name) {
+    void *base = 0;
+    SceUID b;
+    bytes = (bytes + 0xFFFFFu) & ~0xFFFFFu;
+    if (!kh1_vita_bigmem) return 0;
+    b = sceKernelAllocMemBlock(name, SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, bytes, NULL);
+    if (b >= 0 && sceKernelGetMemBlockBase(b, &base) < 0) {
+        sceKernelFreeMemBlock(b);
+        base = 0;
+    }
+    kh1_vita_log("kh1-vita: bigmem=1: %s, %u KiB of physically contiguous memory: %s (%08x)\n", name, bytes >> 10,
+                 base ? "taken" : "none, the heap instead", (u32)b);
+    return base;
+}
+/* #530, a test switch (eatmem=N): take N MiB of the app's main memory at the start and keep them, since Vita3K has no such
+ * limit and a console route seldom ends as short of it as a long game does */
+void kh1_vita_eatmem(int mib) {
+    SceUID b;
+    if (mib < 1 || mib > 64) return;
+    b = sceKernelAllocMemBlock("kh1_eatmem", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, (SceSize)mib << 20, NULL);
+    kh1_vita_log("kh1-vita: eatmem=%d: %s (%08x)\n", mib, b >= 0 ? "taken" : "refused", (unsigned)b);
+}
+/* the heap's free bytes (texcache.c, pipes.c: heapres=), in pieces or never asked for; the least any look found */
+u32 kh1_vita_heap_least = ~0u;
+u32 kh1_vita_heap_room(void) {
+    struct mallinfo mi = mallinfo();
+    u32 r = (u32)_newlib_heap_size_user - (u32)mi.uordblks;
+    if (r < kh1_vita_heap_least) kh1_vita_heap_least = r;
+    return r;
+}
+#define HP_RA ((u32)__builtin_return_address(0) & ~1u)
+#define HP_DONE(p, n)                                                                                                    \
+    do {                                                                                                                 \
+        if (!(p)) {                                                                                                      \
+            if (n) hp_fail((u32)(n), HP_RA);                                                                             \
+        } else if (kh1_vita_heapown) hp_add(p, (u32)(n), HP_RA);                                                         \
+    } while (0)
+void *malloc(size_t n) {
+    void *p = _malloc_r(_REENT, n);
+    HP_DONE(p, n);
+    return p;
+}
+void *calloc(size_t k, size_t n) {
+    void *p = _calloc_r(_REENT, k, n);
+    HP_DONE(p, k * n);
+    return p;
+}
+void *memalign(size_t al, size_t n) {
+    void *p = _memalign_r(_REENT, al, n);
+    HP_DONE(p, n);
+    return p;
+}
+void free(void *b) {
+    HeapBlk w;
+    if (b && kh1_vita_heapown) hp_del(b, &w);
+    _free_r(_REENT, b);
+}
+void *realloc(void *b, size_t n) {
+    HeapBlk w;
+    int had = b && kh1_vita_heapown && hp_del(b, &w); /* (out before another thread can be given its address) */
+    void *p = _realloc_r(_REENT, b, n);
+    if (!p && n && had) hp_add(b, w.n, kh1_vita_heap_own[w.own][0]); /* (failed: the old block stays) */
+    HP_DONE(p, n);
+    return p;
+}
 
 const char kh1_vita_dir[] = "ux0:data/kh1";
 
@@ -343,8 +503,8 @@ static int wide = 1;      /* config.txt's wide= (0 4:3 pillarboxed, 1 the 16:9 h
 static int strip_always;  /* config.txt's strip= */
 /* session 136: where a GPU frame's CPU time goes (the watchdog's): recording the kicks, the frame's
  * commands (gxm.c's submit included), the present, and the slowest frame (vblank to vblank, its wait left
- * out) of each 2 s */
-static volatile u32 us_record, us_frame, us_draw, us_worst;
+ * out) of each 2 s; worst_at: the game frame it ended at (#245), to set against the frames of the disc read lines */
+static volatile u32 us_record, us_frame, us_draw, us_worst, worst_at;
 /* the log (the kit's vpk_log: one sceIoWrite a line, stdout / stderr pointed at it; its vpk_log_stdio.c is linked,
  * so the game's and host/null's printf / puts land there too) */
 #define vlog kh1_vita_log
@@ -820,7 +980,10 @@ void kh1_host_vblank(void) {
          * waited for the next one, ~330 ms per 2 s the game stood still (3d-zp's log) */
         SceUInt64 t0 = sceKernelGetProcessTimeWide();
         int vc = sceDisplayGetVcount();
-        if (woke && (u32)(t0 - woke) > us_worst) us_worst = (u32)(t0 - woke);
+        if (woke && (u32)(t0 - woke) > us_worst) {
+            us_worst = (u32)(t0 - woke);
+            worst_at = (u32)frames;
+        }
         if (timed) {
             /* 2026-11-14 (gametime=): the vblank this hook gave has not begun (the step was in time), or nothing is
              * counted yet (the first hook, after the mod menu): wait for it; a late step goes on at once, and the
@@ -950,7 +1113,7 @@ void kh1_vita_thread_note(int uid, const char *name) { /* the kit's watchdog mod
 #include "../ovr/ovr.h"
 static void neon_line(void) {
     static u32 c0[OVR_COUNT], u0[OVR_COUNT], t0[OVR_COUNT];
-    char b[768];
+    char b[1024];
     int i, n = 0;
     if (!kh1_ovr_prof) return;
     for (i = 0; i < OVR_COUNT && n < (int)sizeof b - 64; i++) {
@@ -984,6 +1147,14 @@ static void neon_line(void) {
         b0w = kh1_ovr_wp_bones;
         p0w = kh1_ovr_wp_parents;
         k0w = kh1_ovr_wp_blocks;
+    }
+    { /* #307: host/ovr/wmobj.c's coverage, wm.x's Gummi objects placed by the loop, unseen, listed; drawn, culled */
+        extern u32 kh1_ovr_wo_n[8];
+        static u32 o0[8];
+        int j;
+        n += snprintf(b + n, sizeof b - n, " wmobj %u placed %u unseen %u listed %u draws %u culled;", kh1_ovr_wo_n[1] - o0[1],
+                      kh1_ovr_wo_n[2] - o0[2], kh1_ovr_wo_n[3] - o0[3], kh1_ovr_wo_n[5] - o0[5], kh1_ovr_wo_n[6] - o0[6]);
+        for (j = 0; j < 8; j++) o0[j] = kh1_ovr_wo_n[j];
     }
     vlog("kh1-vita: neon=0x%x:%s\n", kh1_ovr_mask, b);
 }
@@ -1627,17 +1798,30 @@ static int watchdog(SceSize args, void *argp) {
                                                 c4w0 = kh1_natmap_c4_walked;
                                                 c5c0 = kh1_natmap_c5_cells;
                                                 c5b0 = kh1_natmap_c5_batches;
-                                                { /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b) */
+                                                { /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b); 2026-12-26 (#371): the
+                                                   * draw task's counts after them (natmapcall=3, docs/native-map-renderer.md
+                                                   * "C2 at the call"), when one moved.  The first count has every chain
+                                                   * natmap took, at the draw task or at its send */
                                                     extern int kh1_dma_natmapcall;
-                                                    extern u32 kh1_dma_nmc_n[5];
-                                                    static u32 m0[5];
+                                                    extern u32 kh1_dma_nmc_n[5], kh1_dma_nmc_cn[2], kh1_grideff_task_n[2];
+                                                    static u32 m0[5], a0[4];
+                                                    u32 m[5], a[4];
+                                                    char at[192];
+                                                    memcpy(m, kh1_dma_nmc_n, sizeof m);
+                                                    memcpy(a, kh1_grideff_task_n, sizeof kh1_grideff_task_n);
+                                                    memcpy(a + 2, kh1_dma_nmc_cn, sizeof kh1_dma_nmc_cn);
+                                                    at[0] = 0;
+                                                    if (memcmp(a, a0, sizeof a))
+                                                        snprintf(at, sizeof at, "; at the draw task (those taken are counted "
+                                                                 "above): %u grid tasks queued, %u chains taken, %u of them "
+                                                                 "refused and walked, %u tasks sent instead", a[0] - a0[0],
+                                                                 a[2] - a0[2], a[3] - a0[3], a[1] - a0[1]);
                                                     vlog("kh1-vita: natmapcall=%d: map chains taken at their send %u, of them with the "
                                                          "set-up left out %u; cells walked in them %u, set-ups run late %u; chains "
-                                                         "not taken (to the walk) %u\n", kh1_dma_natmapcall,
-                                                         kh1_dma_nmc_n[0] - m0[0], kh1_dma_nmc_n[1] - m0[1],
-                                                         kh1_dma_nmc_n[2] - m0[2], kh1_dma_nmc_n[3] - m0[3],
-                                                         kh1_dma_nmc_n[4] - m0[4]);
-                                                    memcpy(m0, kh1_dma_nmc_n, sizeof m0);
+                                                         "not taken (to the walk) %u%s\n", kh1_dma_natmapcall, m[0] - m0[0],
+                                                         m[1] - m0[1], m[2] - m0[2], m[3] - m0[3], m[4] - m0[4], at);
+                                                    memcpy(m0, m, sizeof m0);
+                                                    memcpy(a0, a, sizeof a0);
                                                 }
                                                 memcpy(ln0, kh1_natmap_left_n, sizeof ln0);
                                                 memcpy(lu0, kh1_natmap_left_us, sizeof lu0);
@@ -2003,15 +2187,18 @@ static int watchdog(SceSize args, void *argp) {
             { /* 2026-11-13 (vitagl.c pendskip / pendlazy) */
                 extern int kh1_vita_pendlazy, kh1_vita_pendskip;
                 extern volatile u32 kh1_vita_pend_skips, kh1_vita_pend_held, kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_bad,
-                    kh1_vita_pend_lazy_changed, kh1_vita_pend_lazy_bad_px;
+                    kh1_vita_pend_lazy_changed, kh1_vita_pend_lazy_bad_px, kh1_vita_pend_lazy_written, kh1_vita_pend_old_n,
+                    kh1_vita_pend_old_waits;
                 u32 sk = kh1_vita_pend_skips, h = kh1_vita_pend_held;
                 kh1_vita_pend_held -= h;
                 kh1_vita_pend_skips -= sk;
                 vlog("kh1-vita: pendskip=%d: %u flushes asked for targets with nothing pending (no walk of the list); pendlazy=%d: "
-                     "%u blocks left pending at the frames' starts (summed); check mode (pendlazy=2): %u held blocks compared with "
-                     "the frame before so far, %u changed with no new upload, %u of those written before an upload covered them "
-                     "again (%u pixels other than the frame-start flush's)\n", kh1_vita_pendskip, sk, kh1_vita_pendlazy, h,
-                     kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_changed, kh1_vita_pend_lazy_bad, kh1_vita_pend_lazy_bad_px);
+                     "%u blocks left pending at the frames' starts (summed), %u so far written at the end of a frame that did not "
+                     "use them (%u waits for the GPU); check mode (pendlazy=2, 3) so far: %u blocks held over a whole frame, %u of "
+                     "them changed with no new upload; %u held blocks compared as written, %u differed (%u pixels other than the "
+                     "frame-start flush's)\n", kh1_vita_pendskip, sk, kh1_vita_pendlazy, h, kh1_vita_pend_old_n,
+                     kh1_vita_pend_old_waits, kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_changed, kh1_vita_pend_lazy_written,
+                     kh1_vita_pend_lazy_bad, kh1_vita_pend_lazy_bad_px);
             }
             { /* 2026-11-01: the writes the GPU did (pendgpu=), and the CPU's waits by the kind of target whose last scene
                * they waited for */
@@ -2134,8 +2321,8 @@ static int watchdog(SceSize args, void *argp) {
             }
             /* the rest of the 2 s (less the vblank wait) is the game and the GS model's chain walk */
             vlog("kh1-vita: cpu: %u ms recording, %u ms the frame's commands (the submit in it), %u ms present; "
-                 "slowest frame %u.%u ms\n", (us_record - rec0) / 1000, (us_frame - frame0) / 1000,
-                 (us_draw - draw0) / 1000, us_worst / 1000, us_worst / 100 % 10);
+                 "slowest frame %u.%u ms (at frame %u)\n", (us_record - rec0) / 1000, (us_frame - frame0) / 1000,
+                 (us_draw - draw0) / 1000, us_worst / 1000, us_worst / 100 % 10, worst_at);
             us_worst = 0;
             kh1_keys_vu_log_window(12); /* #348: vu1 */
             { /* session 147: the programs that took the most of it, and their time per instruction pair */
@@ -3339,7 +3526,7 @@ static int watchdog(SceSize args, void *argp) {
                 { /* 2026-11-02: w_block by sender (dmawalk.h): the code address that started each send (out/vita/kh1.elf names
                    * it, at the same offset as the gs worker ops' addresses), its time on the worker and its qwords by kind */
                     KH1DmaSender t[KH1_DMA_SENDERS];
-                    char b[2000];
+                    char b[2000], w[12]; /* (w, #504: an address, or "the rest" for the table's last slot) */
                     int n = kh1_dma_senders_take(t, KH1_DMA_SENDERS), i, j, k = 0;
                     for (i = 1; i < n; i++) /* by time, the largest first */
                         for (j = i; j > 0 && t[j].us > t[j - 1].us; j--) {
@@ -3349,8 +3536,8 @@ static int watchdog(SceSize args, void *argp) {
                         }
                     b[0] = 0;
                     for (i = 0; i < n && i < 8 && k < (int)sizeof b - 160; i++)
-                        k += snprintf(b + k, sizeof b - k, "%s%08x %u ms (%u blocks, %u K qw: %u tags, %u K packed, %u K A+D, "
-                                      "%u K reglist, %u K image)", i ? ", " : "", t[i].who, t[i].us / 1000, t[i].blocks,
+                        k += snprintf(b + k, sizeof b - k, "%s%s %u ms (%u blocks, %u K qw: %u tags, %u K packed, %u K A+D, "
+                                      "%u K reglist, %u K image)", i ? ", " : "", kh1_dma_sender_name(t[i].who, w), t[i].us / 1000, t[i].blocks,
                                       t[i].qw / 1000, t[i].tags, t[i].pk / 1000, t[i].ad / 1000, t[i].rl / 1000,
                                       t[i].img / 1000);
                     vlog("kh1-vita: gs senders (w_block by the send's caller): %s\n", b);
@@ -3361,9 +3548,9 @@ static int watchdog(SceSize args, void *argp) {
                      * before's ms is the decode and the register model */
                     b[0] = 0;
                     for (i = 0, k = 0; i < n && i < 8 && k < (int)sizeof b - 160; i++)
-                        k += snprintf(b + k, sizeof b - k, "%s%08x %u us: CLUT %u us (%u), lookups %u us (%u), copies %u us (%u), "
+                        k += snprintf(b + k, sizeof b - k, "%s%s %u us: CLUT %u us (%u), lookups %u us (%u), copies %u us (%u), "
                                       "images %u us, %u primitive ops, hook %u us, draw %u us, %u repeats", i ? "; " : "",
-                                      t[i].who, t[i].us, t[i].clut_us, t[i].clut_n, t[i].tex_us, t[i].tex_n, t[i].cp_us,
+                                      kh1_dma_sender_name(t[i].who, w), t[i].us, t[i].clut_us, t[i].clut_n, t[i].tex_us, t[i].tex_n, t[i].cp_us,
                                       t[i].cp_n, t[i].img_us, t[i].prims, t[i].hook_us, t[i].draw_us, t[i].skip);
                     if (n) vlog("kh1-vita: gs senders' parts: %s\n", b);
                 }
@@ -3503,28 +3690,28 @@ static int watchdog(SceSize args, void *argp) {
                                 fc0 = kh1_gxm_fragcut_draws; fe0 = kh1_gxm_fragcut_exact;
                             }
                         }
-                        { /* 0.0.68 (cmdbuf.c fillstat) */
+                        { /* 0.0.68 (cmdbuf.c fillstat; #527: triangle areas; an M here is 1,024 K pixels, 1,048,576) */
                             extern int kh1_cmd_fillstat;
                             extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims, kh1_cmd_fill_a0kpx,
                                 kh1_cmd_fill_a0prims, kh1_cmd_fill_a0wkpx;
                             static u32 fk0, fb0, fp0, fa0, fan0, faw0;
                             vlog("kh1-vita: fillstat=%d: the GS path's draws cover ~%u M pixels a window (%u M blended) in %u "
-                                 "primitive groups (bounding boxes); invisible (alpha 0, a blend that keeps the colour): %u M "
-                                 "pixels in %u groups, %u M of them writing the frame's alpha\n", kh1_cmd_fillstat,
+                                 "triangles (their area inside the target); invisible (alpha 0, a blend that keeps the "
+                                 "colour): %u M pixels in %u triangles, %u M of them writing the frame's alpha\n", kh1_cmd_fillstat,
                                  (kh1_cmd_fill_kpx - fk0) >> 10, (kh1_cmd_fill_bkpx - fb0) >> 10, kh1_cmd_fill_prims - fp0,
                                  (kh1_cmd_fill_a0kpx - fa0) >> 10, kh1_cmd_fill_a0prims - fan0, (kh1_cmd_fill_a0wkpx - faw0) >> 10);
                             fa0 = kh1_cmd_fill_a0kpx;
                             fan0 = kh1_cmd_fill_a0prims;
                             faw0 = kh1_cmd_fill_a0wkpx;
-                            { /* 2026-11-17 (cmdbuf.c fill_box, docs/waterfall-fill.md): the alpha test's discards */
+                            { /* 2026-11-17 (cmdbuf.c fillstat, docs/waterfall-fill.md): the alpha test's discards */
                                 extern u32 kh1_cmd_fill_dkpx[4], kh1_cmd_fill_dn[4], kh1_cmd_fill_adn;
                                 static u32 dk0[4], dn0[4], ad0;
                                 u32 q;
                                 if (kh1_cmd_fillstat)
-                                    vlog("kh1-vita: fillstat discards: blended groups whose shader discards, M pixels "
-                                         "(groups): alpha 0 in its place would change nothing %u (%u), only the frame's "
+                                    vlog("kh1-vita: fillstat discards: blended triangles whose shader discards, M pixels "
+                                         "(triangles): alpha 0 in its place would change nothing %u (%u), only the frame's "
                                          "alpha %u (%u), more %u (%u); of the first two, failing only at alpha 0 %u (%u); "
-                                         "groups reading the frame's alpha %u\n",
+                                         "triangles reading the frame's alpha %u\n",
                                          (kh1_cmd_fill_dkpx[0] - dk0[0]) >> 10, kh1_cmd_fill_dn[0] - dn0[0],
                                          (kh1_cmd_fill_dkpx[1] - dk0[1]) >> 10, kh1_cmd_fill_dn[1] - dn0[1],
                                          (kh1_cmd_fill_dkpx[2] - dk0[2]) >> 10, kh1_cmd_fill_dn[2] - dn0[2],
@@ -3536,7 +3723,7 @@ static int watchdog(SceSize args, void *argp) {
                                     extern u32 kh1_drawstate_nodiscard_n;
                                     static u32 ak0[3], akp0[3], nd0;
                                     if (kh1_cmd_fillstat)
-                                        vlog("kh1-vita: fillstat alpha readers (groups, K pixels): C = Ad blends %u (%u), "
+                                        vlog("kh1-vita: fillstat alpha readers (triangles, K pixels): C = Ad blends %u (%u), "
                                              "frame reads %u (%u), DATE set-ups %u (%u); fxnodiscard=%d: %u draw states "
                                              "made with no discard\n", kh1_cmd_fill_adk[0] - ak0[0],
                                              kh1_cmd_fill_adkpx[0] - akp0[0], kh1_cmd_fill_adk[1] - ak0[1],
@@ -3969,7 +4156,7 @@ static int watchdog(SceSize args, void *argp) {
                                                               "grid P3", "other VIF1", "GIF", "VIF0" };
                 static KH1WalkKind w0[KH1_WK_KINDS];
                 KH1WalkKind t[KH1_WK_SENDERS];
-                char line[1400];
+                char line[1400], w[12]; /* (w, #508: an address, or "the rest" for the table's last slot) */
                 int len = snprintf(line, sizeof line, "kh1-vita: walk by kind (ms, VU1 ms in it, sends, KiB, DIRECT KiB):"), i, j, n;
                 for (i = 0; i < KH1_WK_KINDS; i++) {
                     const KH1WalkKind *c = &kh1_dma_wk[i], *o = &w0[i];
@@ -3988,9 +4175,11 @@ static int watchdog(SceSize args, void *argp) {
                     }
                 len = snprintf(line, sizeof line, "kh1-vita: walk senders (other VIF1 / GIF; ms, VU1 ms, sends, KiB, DIRECT KiB):");
                 for (i = 0; i < n && i < 12 && len < (int)sizeof line - 100; i++)
-                    len += snprintf(line + len, sizeof line - len, " %08x %s %u / %u / %u / %u / %u;", t[i].who,
-                                    t[i].kind == KH1_WK_GIF ? "GIF" : "VIF1", t[i].us / 1000, t[i].vu / 1000, t[i].n, t[i].qw >> 6,
-                                    t[i].dqw >> 6);
+                    len += snprintf(line + len, sizeof line - len, " %s %s %u / %u / %u / %u / %u;",
+                                    kh1_dma_sender_name(t[i].who, w),
+                                    t[i].kind == KH1_WK_ANY ? "any" : t[i].kind == KH1_WK_GIF ? "GIF" :
+                                    t[i].kind == KH1_WK_VIF0 ? "VIF0" : "VIF1",
+                                    t[i].us / 1000, t[i].vu / 1000, t[i].n, t[i].qw >> 6, t[i].dqw >> 6);
                 vlog("%s\n", line);
             }
         }
@@ -4249,9 +4438,118 @@ static int log_rotate(const char *log, int keep) {
     }
     return bad;
 }
+/* #502: the boot log's `config:` line, the keys config.txt set to something else than the build's default (a profile
+ * copied long ago had pinned an old vu0rnat= for a month and no log showed it).  A default is what the key's variable
+ * held just before config.txt was read, so it is never written down a second time here.  The keys below are those of
+ * config/ (the profiles) and the mod menu, and main.c's own plain numbers; any other key is only listed as set, with
+ * the text of its last line.  tests/host/config_profiles_test.py checks that a row's variable is the one its key sets. */
+extern int kh1_vita_fps_osd, kh1_vita_swap_ox_l1, kh1_movie_skipall, kh1_scene_pause; /* menu.c's, its keys */
+extern int kh1_natch_block, kh1_natch_pld, kh1_vu1_short, kh1_vu1_rowsonce, kh1_nat_rbfold, kh1_vu0r_nat;
+static const struct config_def { const char *key; const volatile void *var; int hex; } config_defs[] = {
+#define CD(key, var, hex) { key, (const volatile char *)&(var) + 0 * sizeof(char[sizeof(var) == 4 ? 1 : -1]), hex }
+    CD("wide", wide, 0), CD("fps", kh1_vita_fps_osd, 0), CD("snd", kh1_vita_snd, 0), CD("volume", kh1_vita_volume, 0),
+    CD("rcam", kh1_vita_rcam, 0), CD("trace", kh1_host_trace, 0), CD("gputime", kh1_vita_gputime, 0),
+    CD("shaderlog", kh1_vita_shaderlog, 0), CD("logbatch", log_batch, 0), CD("natvb", kh1_natvb, 0),
+    CD("pppnative", kh1_pppnative, 0), CD("texslots", kh1_texcache_capacity, 0), CD("texindex", kh1_texcache_indexed, 0),
+    CD("vu0rmat", kh1_vu0r_mat, 0), CD("vu0rcover", kh1_vu0r_cover, 0), CD("vu0rnat", kh1_vu0r_nat, 1),
+    CD("primprep", kh1_pipes_primprep, 0), CD("rap3memo", kh1_natmap_p3memo, 0), CD("rap3fast", kh1_natmap_p3fast, 0),
+    CD("natp3list", kh1_natmap_p3list, 0), CD("natp0fast", kh1_natmap_p0fast, 0), CD("rowsonce", kh1_vu1_rowsonce, 0),
+    CD("natshort", kh1_vu1_short, 0), CD("rbfold", kh1_nat_rbfold, 0), CD("ncblock", kh1_natch_block, 0),
+    CD("ncpld", kh1_natch_pld, 0), CD("palidx", kh1_palcache_idx, 0), CD("natgridplan", kh1_natgrid_plan, 0),
+    CD("natjcplan", kh1_cmd_jcplan, 0), CD("texkey", kh1_texcache_srckey, 0), CD("tgtclamp", kh1_cmd_tgtclamp, 0),
+    CD("clutkept", kh1_gsmem_clutkept, 0), CD("jcdiag", kh1_cmd_jcdiag, 0), CD("presenttrace", kh1_vita_presenttrace, 0),
+    /* the mod menu's */
+    CD("rcaminv", kh1_vita_rcam_inv, 0), CD("rcaminvx", kh1_vita_rcam_invx, 0),
+    CD("swapox", kh1_vita_swap_ox, 0), CD("swapoxl1", kh1_vita_swap_ox_l1, 0),
+    CD("reartouch", kh1_vita_rear_touch, 0), CD("latewait", late_wait, 0), CD("strip", strip_always, 0),
+    CD("skipmovies", kh1_movie_skipall, 0), CD("distart", kh1_vita_di_start, 0), CD("scenepause", kh1_scene_pause, 0),
+    CD("menuopen", kh1_vita_menu_open, 0),
+    /* main.c's own */
+    CD("title", title_state, 0), CD("logasync", log_async, 0), CD("pmuprof", profile_cpu, 0), CD("gpuprof", profile_gpu, 0),
+    CD("profmanual", profile_manual, 0), CD("scopeprof", profile_scopes, 0), CD("flowprof", profile_flows, 0),
+    CD("frameparts", kh1_vita_frameparts, 0), CD("profstart", profile_first_frame, 0), CD("frames", max_frames, 0),
+    CD("gpu", use_gpu, 0), CD("gsstrip", use_gsstrip, 0), CD("gsworker", use_gsworker, 0), CD("wdprio", wd_prio, 0),
+    CD("awake", awake, 0), CD("mcauto", mc_auto, 0), CD("gsq", use_gsq, 0), CD("gpuq", use_gpuq, 0),
+    CD("gametime", game_time, 0), CD("gametimecap", game_time_cap, 0), CD("shot_hold", shot_hold, 0),
+    CD("recq", use_recq, 0), CD("recthread", use_recthread, 0), CD("reccore", rec_core, 0), CD("widemenu", kh1_widemenu, 0),
+#undef CD
+};
+#define CONFIG_DEFS (int)(sizeof config_defs / sizeof config_defs[0])
+#define CONFIG_VAL(i) (*(const volatile int *)config_defs[i].var)
+struct config_was { /* what the variables held before config.txt was read */
+    int v[CONFIG_DEFS], native;
+    u32 jcsplit;
+    char iso[256], mc[sizeof mc_dir];
+};
+struct config_list { char s[2048]; int len, n, more; }; /* "\n KEY=TEXT" an entry (no text of a line holds a newline) */
+static void config_list_add(struct config_list *l, const char *fmt, ...) {
+    va_list ap;
+    int k;
+    va_start(ap, fmt);
+    k = vsnprintf(l->s + l->len, sizeof l->s - (unsigned)l->len, fmt, ap);
+    va_end(ap);
+    l->n++;
+    if (k > 0 && l->len + k < (int)sizeof l->s) l->len += k;
+    else l->s[l->len] = 0, l->more++; /* no room: counted only */
+}
+/* the file's second reading: the keys config_log cannot compare, the last line of each (`key`, not `line`: keydump.py
+ * takes a strcmp(line, "...") for a key's handler) */
+static void config_set_key(char *key, char *v, void *user) {
+    struct config_list *l = user;
+    char at[256 + 4], *p, *e;
+    int i;
+    if (!strcmp(key, "iso") || !strcmp(key, "mc") || !strcmp(key, "renderer") || !strcmp(key, "natjcsplit") ||
+        !strcmp(key, "widescreen"))
+        return;
+    for (i = 0; i < CONFIG_DEFS; i++)
+        if (!strcmp(key, config_defs[i].key)) return;
+    snprintf(at, sizeof at, "\n %s=", key);
+    if ((p = strstr(l->s, at))) { /* an earlier line of the same key, which this one replaces */
+        if (!(e = strchr(p + 1, '\n'))) e = l->s + l->len;
+        memmove(p, e, (size_t)(l->s + l->len - e) + 1);
+        l->len -= (int)(e - p);
+        l->n--;
+    }
+    config_list_add(l, "\n %s=%s", key, v);
+}
+static void config_was_get(struct config_was *w, const char *iso) {
+    int i;
+    for (i = 0; i < CONFIG_DEFS; i++) w->v[i] = CONFIG_VAL(i);
+    w->native = use_native;
+    w->jcsplit = kh1_cmd_jc_split();
+    snprintf(w->iso, sizeof w->iso, "%s", iso);
+    snprintf(w->mc, sizeof w->mc, "%s", mc_dir);
+}
+static void config_list_log(struct config_list *l, const char *what) {
+    char *p;
+    char more[32] = "";
+    if (l->more) snprintf(more, sizeof more, ", and %d more", l->more);
+    for (p = l->s; *p; p++)
+        if (*p == '\n') *p = ',';
+    vlog("kh1-vita: config: %d key%s %s%s%s%s\n", l->n, l->n == 1 ? "" : "s", what, l->n ? ":" : "", l->len ? l->s + 1 : "", more);
+}
+static void config_log(const char *path, const struct config_was *w, const char *iso) {
+    struct config_list l;
+    int i;
+    memset(&l, 0, sizeof l);
+    if (strcmp(iso, w->iso)) config_list_add(&l, "\n iso=%s (%s)", iso, w->iso);
+    if (strcmp(mc_dir, w->mc)) config_list_add(&l, "\n mc=%s (%s)", mc_dir, w->mc);
+    if (use_native != w->native)
+        config_list_add(&l, "\n renderer=%s (%s)", use_native ? "native" : "gs", w->native ? "native" : "gs");
+    if (kh1_cmd_jc_split() != w->jcsplit) config_list_add(&l, "\n natjcsplit=%u (%u)", kh1_cmd_jc_split(), w->jcsplit);
+    for (i = 0; i < CONFIG_DEFS; i++)
+        if (CONFIG_VAL(i) != w->v[i])
+            config_list_add(&l, config_defs[i].hex ? "\n %s=0x%x (0x%x)" : "\n %s=%d (%d)", config_defs[i].key, CONFIG_VAL(i),
+                            w->v[i]);
+    config_list_log(&l, "not at the default");
+    memset(&l, 0, sizeof l);
+    vpk_config_read(path, config_set_key, &l);
+    if (l.n) config_list_log(&l, "also in config.txt, not compared with a default");
+}
 static void config(char *iso, int n) {
     char path[128];
     struct config_out o;
+    struct config_was was;
     o.iso = iso;
     o.n = n;
     snprintf(path, sizeof path, "%s/config.txt", kh1_vita_dir);
@@ -4284,7 +4582,9 @@ static void config(char *iso, int n) {
                                       * left out where it changes nothing on screen, by default on the Vita (drawstate.c's,
                                       * the host's, is 0); fxnodiscard=0 turns it off */
     }
+    config_was_get(&was, iso); /* #502: the defaults, for the log */
     vpk_config_read(path, config_key, &o);
+    config_log(path, &was, iso);
     {
         extern int kh1_pipes_snapoff, kh1_vita_gsreadsrc;
         if (kh1_pipes_snapoff < 0) kh1_pipes_snapoff = kh1_vita_gsreadsrc != 0; /* #329: snapoff= follows gsreadsrc= */
@@ -4425,6 +4725,7 @@ int main(int argc, char **argv) {
     kh1_vu1_natvb13 = 2; /* 0.0.29: P13 GPU-skinned (0.0.27 / 0.0.28 A/B on the Vita: the Dive's P13 stretches ~24 -> ~27.5
                           * fps, P13 -30 to -70 %); config.txt natvb13=0 for the parse every frame */
     kh1_vu1_clock = vita_us;
+    { extern u32 (*kh1_heap_room)(void); kh1_heap_room = kh1_vita_heap_room; } /* #499 (texcache.c) */
     { extern u32 (*kh1_vu1_thread_id)(void); kh1_vu1_thread_id = vita_tid; } /* (#323: the log's thread check) */
     kh1_texcache_budget = 12u << 20; /* 0.0.53: 24 MiB of texels; 0.0.54: 48 (the 0.0.53 log: every decode in the
                                       * landscape an entry dropped for the budget, the heap ~80 of its 160 MiB) */
@@ -4477,7 +4778,7 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
     vlog("kh1-vita: primprep=%d (reuse primitive preparation, default 1)\n",kh1_pipes_primprep);
-    { extern int kh1_vu0r_nat; vlog("kh1-vita: vu0rnat=0x%x (native VU0 builders: 0x01 ab0e0, 0x10 b3870, 0x40 b8198, 0x100 TEX0 slot; default 0x151)\n", kh1_vu0r_nat); }
+    { extern int kh1_vu0r_nat; vlog("kh1-vita: vu0rnat=0x%x (native VU0 builders: 0x01 ab0e0, 0x10 b3870, 0x40 b8198, 0x100 TEX0 slot, 0x200 stack matrices onto 16 bytes; default 0x351)\n", kh1_vu0r_nat); }
     vlog("kh1-vita: texslots=%u texindex=%d texkey=%d (defaults 256/1/1; texture byte budget unchanged)\n",
          kh1_texcache_capacity,kh1_texcache_indexed,kh1_texcache_srckey);
     vlog("kh1-vita: clutkept=%d (kept CLUTs, default 512)\n", kh1_gsmem_clutkept);
@@ -4702,6 +5003,13 @@ int main(int argc, char **argv) {
         if (!kh1_vita_gxm_lit_ok) kh1_natvb12 = 0; /* 0.0.42: without the lit shaders, P12's colours on the CPU */
         if (!kh1_vita_gxm_lit_ok) kh1_natvbgum = 0; /* 2026-11-12: nor the Gummi batches' */
         if (!kh1_vita_gxm_sk5_ok || !kh1_vita_gxm_skin_ok) kh1_vu1_natvb13b5 = 0; /* 2026-11-12: nor five-bone entries */
+        { /* #479: nor natobj's parts in a form with no shader (natobj.c; its config keys were read before the shaders) */
+            extern int kh1_natobj_variants(int lit, int skin, int sk5, char *b, int n);
+            static char nob[192]; /* (not on main's stack: the game runs on it, its addresses as before) */
+            if (kh1_natobj_variants(kh1_vita_gxm_lit_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_sk5_ok && kh1_vita_gxm_skin_ok,
+                                    nob, sizeof nob))
+                vlog("kh1-vita: %s\n", nob);
+        }
         if (!kh1_vita_gxm_map_ok) kh1_natvb3 = 0;  /* 0.0.45: without the map shaders, P2 / P3's fog and scroll on the CPU */
         if (!kh1_vita_gxm_map_ok) kh1_natmap_sc = 0; /* #153: nor natmap's colour scale (the map program) */
         if (kh1_dma_native) {

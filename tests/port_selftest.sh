@@ -355,6 +355,39 @@ fi
 # test builds with gcc -m32, or the plain gcc when that fails)
 python3 -I "$ROOT/tests/host/ps2mc_test.py" > "$W/ps2mc.log" || { cat "$W/ps2mc.log"; exit 1; }
 tail -n 1 "$W/ps2mc.log"
+# #531 (host/port/mc_dir.c, docs/decomp-overreads.md "D_006450C0"): the search for the save folders, "BISLPS-25198-??",
+# lists those that end in 01 to 99 and leaves the others out, says so once, and no other search changes.  On made-up
+# empty folders in $W; then against copies of mc_dir.c with the rule broken, which must each fail it.
+MCNAMESCC=(-std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${MCNAMESCC[@]}" -DMC_DIR_C="\"$ROOT/host/port/mc_dir.c\"" -o "$W/mcnames_test" "$ROOT/tests/host/mcnames_test.c"
+mkdir "$W/mcnames"
+"$W/mcnames_test" "$W/mcnames" > "$W/mcnames.log" 2>&1 || { cat "$W/mcnames.log"; exit 1; }
+tail -n 1 "$W/mcnames.log"
+# the mutants: NAME|sed expression on mc_dir.c (each must change exactly one line)
+MCNAMES_MUT=('no folder left out|s/^        if (saves && !mc_numbered(de->d_name)) {/        if (0) {/'
+             "00 listed|s/ && (s\[0\] != '0' || s\[1\] != '0');/;/"
+             "the tens not looked at|s/^    return s\[0\] >= '0' && s\[0\] <= '9' && /    return /"
+             "the ones not looked at|s/ && s\[1\] >= '0' && s\[1\] <= '9' && / \&\& /"
+             "09 to 99 left out|s/ && s\[1\] <= '9' && / \&\& s[1] < '9' \&\& /"
+             'every search cut|s/^    saves = strcmp(pat, MC_SAVES) == 0;/    saves = 1;/'
+             'a folder left out takes a place|s/^        if (i >= room) continue;/        if (i >= room - left) continue;/'
+             'the first 64 names only|s/^    room = maxent - n;/    room = maxent < 64 ? maxent - n : 64 - n;/'
+             'a full table takes no more names|s/^        if (i >= room) continue;/        if (i >= room || nde == room) continue;/'
+             'one name too many|s/^        if (i >= room) continue;/        if (i > room) continue;/'
+             "the folder's own order|s/, de->d_name) > 0; i--);/, de->d_name) > 256; i--);/"
+             'said at every search|s/^        said = 1;/        said = 0;/')
+for m in "${MCNAMES_MUT[@]}"; do
+  sed "${m#*|}" "$ROOT/host/port/mc_dir.c" > "$W/mc_dir_mut.c"
+  [ "$(diff "$ROOT/host/port/mc_dir.c" "$W/mc_dir_mut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: mcnames mutant ${m%%|*} no longer applies to host/port/mc_dir.c" >&2; exit 1; }
+  gcc "${MCNAMESCC[@]}" -DMC_DIR_C="\"$W/mc_dir_mut.c\"" -o "$W/mcnames_mut" "$ROOT/tests/host/mcnames_test.c"
+  rm -rf "$W/mcnames"
+  mkdir "$W/mcnames"
+  if "$W/mcnames_mut" "$W/mcnames" > "$W/mcnames_mut.log" 2>&1; then
+    echo "mcnames_test: mutant ${m%%|*} not caught" >&2; exit 1
+  fi
+done
+echo "mcnames_test: the mutants caught (${#MCNAMES_MUT[@]} of ${#MCNAMES_MUT[@]})"
 # 2026-11-16 (triage ticket 2): an undefined return value in the game's C (tools/vita/returncheck.py, which
 # tools/vita/build.py runs on every game file it compiles). The allow-list's rows name real functions; gcc's two
 # diagnostics are read (a canned output, any host compiler) and an unlisted hit fails, a listed one passes.
@@ -376,6 +409,15 @@ python3 -I "$ROOT/tools/vita/returncheck.py" --stderr "$W/ret.err" --allow "$W/r
 tail -n 1 "$W/ret.log"
 # elf-drafts: the EE interpreter tools/host/draftcheck.py checks the main ELF's drafts in (hand-made words, no game data)
 python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
+python3 -I "$ROOT/tools/host/overreads_test.py" || exit 1
+# #530: the VPK build's limit on the program's static memory
+python3 -I "$ROOT/tests/host/staticmem_test.py" > "$W/staticmem.log" || { cat "$W/staticmem.log" >&2; exit 1; }
+tail -n 1 "$W/staticmem.log"
+# #509: the vitaGL backend's audit (scripts/audit_vitagl_backend.py) on made-up input, then on the port's own sources: every
+# recorder operation has its case and no file calls GXM directly but where the script allows it (no Vita toolchain needed)
+python3 -I "$ROOT/tests/host/vitagl_audit_test.py" 2> "$W/vglaudit.log" || { cat "$W/vglaudit.log" >&2; exit 1; }
+echo "vitagl_audit_test: PASS"
+python3 -I "$ROOT/scripts/audit_vitagl_backend.py" --source-only
 # The host's DMA chain walk (host/null/dmawalk.c) on made-up chains, when gcc -m32 works.
 # #194 (#182, host/null/pipes.c snap_texels, config snapchunk=): the GPU thread's texel copy in reused chunks
 # against the one buffer, on a ~48 MiB cache with room loads and a 3 MiB allocation cap. Built 32-bit like the
@@ -386,6 +428,25 @@ M32=0; gcc -m32 -o "$W/snapm32" "$W/snapm32.c" 2> /dev/null && { SNAPCC=(-m32 -m
 # a name unresolved (no --unresolved-symbols=ignore-all): each defines or stubs what it links, so a name a linked file
 # starts to need fails the link (make test-linux-link) instead of the run (a 32-bit PIE's R_386_NONE, #416)
 [[ "$(uname -s)" == Darwin ]] && SNAPCC+=(-Wl,-undefined,dynamic_lookup)
+# #497 (vitagl.c pendhi): the bits a T8H / T4H upload's block writes into a target, by vitagl.c's own pend_write; #543:
+# what a copy between such rectangles moves, by its blit_map
+awk '/PENDHI-TEST-BEGIN/ { on = 1; next } /PENDHI-TEST-END/ { on = 0 } on
+     /^static u8 a8\[256\];/ { p = 1 } /^\/\* 2026-11-14 \(config pendsame=/ { p = 0 } p' \
+    "$ROOT/host/vita/vitagl.c" > "$W/pendhi_inc.h"
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$W" -I"$ROOT/include" -I"$ROOT/host/include" \
+    -o "$W/pendhi_test" "$ROOT/tests/host/pendhi_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/texfmt.c" \
+    "$ROOT/host/port/blend.c"
+"$W/pendhi_test" > "$W/pendhi.log" || { cat "$W/pendhi.log"; exit 1; }
+tail -n 1 "$W/pendhi.log"
+# #520 (vitagl.c pkpart, pendkeep, pkmemo, pendgpu): vitagl.c's own pending blocks over a small GPU that runs behind the
+# CPU: random frames with blocks uploaded in part, every scene's picture against one with no delay and no copies
+awk '/^extern int kh1_vita_pendlazy;/ { p = 1 } /^\/\* 2026-11-13 \(config pendlazy=; 2026-11-14/ { p = 0 } p' \
+    "$ROOT/host/vita/vitagl.c" > "$W/pkpart_inc.h"
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$W" -I"$ROOT/include" -I"$ROOT/host/include" \
+    -o "$W/pkpart_test" "$ROOT/tests/host/pkpart_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/texfmt.c" \
+    "$ROOT/host/port/blend.c"
+"$W/pkpart_test" > "$W/pkpart.log" || { cat "$W/pkpart.log"; exit 1; }
+tail -n 1 "$W/pkpart.log"
 gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
     -I"$ROOT/host/null" -o "$W/snapchunk_test" \
     "$ROOT/tests/host/snapchunk_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
@@ -398,6 +459,35 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -
     "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
 "$W/snapchunk_test" > "$W/snapchunk.log" || { cat "$W/snapchunk.log"; exit 1; }
 tail -n 1 "$W/snapchunk.log"
+# #527 (host/port/cmdbuf.c kh1_cmd_tri_area / fill_frame, config fillstat= / gsfill=): the area of the GS path's triangles
+# inside the target they draw into, on made-up triangles and on a recorded scene of known size.  Built as snapchunk_test
+# is (32-bit when gcc -m32 links, else natively); the test includes cmdbuf.c, so the mutants are other copies of it
+FILLAREACC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/host/port" -I"$ROOT/include"
+    -I"$ROOT/host/include" -I"$ROOT/host/null" "$ROOT/tests/host/fillarea_test.c" "$ROOT/host/null/gsregs.c"
+    "$ROOT/host/null/gsmem.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c"
+    "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c"
+    "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c"
+    "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c"
+    "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c"
+    "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c"
+    "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c")
+gcc "${FILLAREACC[@]}" -o "$W/fillarea_test"
+"$W/fillarea_test" > "$W/fillarea.log" || { grep fillarea_test "$W/fillarea.log"; exit 1; }
+tail -n 1 "$W/fillarea.log"
+# the mutants: NAME|sed expression on cmdbuf.c (each must change exactly one line)
+FILLAREA_MUT=('no clip|s/^    for (e = 0; e < 4; e++) {.*/    for (e = 0; e < 0; e++) {/'
+              'a fixed 678 wide|s/^    lim\[2\] = (f32)(x1 - x0);/    lim[2] = 678.0f;/'
+              'a NaN corner taken|s/^    return (w \& 0x7FFFFFFFu) >= 0x49800000u;/    return 0;/'
+              'counted twice|s/^        o->px += px;/        o->px += px + px;/'
+              'the parts of a K pixel lost|s/^    \*rem = (f32)(t - k);/    *rem = 0;/')
+for m in "${FILLAREA_MUT[@]}"; do
+  sed "${m#*|}" "$ROOT/host/port/cmdbuf.c" > "$W/fillarea_cmdbuf.c"
+  [ "$(diff "$ROOT/host/port/cmdbuf.c" "$W/fillarea_cmdbuf.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: fillarea mutant ${m%%|*} no longer applies to host/port/cmdbuf.c" >&2; exit 1; }
+  gcc "${FILLAREACC[@]}" -DCMDBUF_C="\"$W/fillarea_cmdbuf.c\"" -o "$W/fillarea_mut"
+  if "$W/fillarea_mut" > "$W/fillarea_mut.log"; then echo "fillarea_test: mutant ${m%%|*} not caught" >&2; exit 1; fi
+done
+echo "fillarea_test: the mutants caught (${#FILLAREA_MUT[@]} of ${#FILLAREA_MUT[@]})"
 # #195 / #202 (host/null/pipes.c snap_give_up / snap_try / snap_tried, config snapchunk=): the return to the GPU
 # thread's copies after a failed copy (one forced failure back KH1_SNAP_RETRY frames later with lz_off's switches
 # restored, the retry gap doubling while tries fail, snapback=0 never trying, a real failure under a 3 MiB heap
@@ -452,6 +542,37 @@ for m in "${SNAPOFF_MUT[@]}"; do
   if "$W/snapoff_mut" > "$W/snapoff_mut.log"; then echo "snapoff_test: mutant ${m%%|*} not caught" >&2; exit 1; fi
 done
 echo "snapoff_test: the mutants caught (${#SNAPOFF_MUT[@]} of ${#SNAPOFF_MUT[@]})"
+# #513 (host/null/pipes.c, config snapbits=): whether an upload lies in a target's pages, by a bit map of them, by their
+# bytes and by the check mode of both, against a model of its own while targets are added and grow; the check mode with
+# the frame op on a thread of its own.  Built as snapchunk_test is, with the same sources, then with copies of pipes.c
+# whose bit map misses an update: the check mode must report each.
+SNAPBITS=("$ROOT/tests/host/snapbits_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c"
+  "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c"
+  "$ROOT"/host/port/{canvas,batch,vertex,target,drawstate,blend,atest,depth,sampler,texfmt,texfunc,primasm,ring}.c
+  "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c"
+  "$ROOT"/host/port/{cmdbuf,drawstat,palcache,texcache,shadergen,gxmrec,natdraw}.c)
+SNAPBITSCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -pthread -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${SNAPBITSCC[@]}" -I"$ROOT/host/null" -o "$W/snapbits_test" "${SNAPBITS[@]}"
+"$W/snapbits_test" > "$W/snapbits.log" || { cat "$W/snapbits.log"; exit 1; }
+tail -n 1 "$W/snapbits.log"
+# the mutants: NAME|sed expression on pipes.c (each must change exactly one line)
+SNAPBITS_MUT=(
+  'word-once|s/^        if (!n) continue;$/        if (!n || snap_tbit[i]) continue;/'
+  'last-word|s/^    for (i = 0; i < 16; i++) {$/    for (i = 0; i < 15; i++) {/'
+  'end-page|s/(1u << (n \& 31)) - 1);$/((1u << (n \& 31)) - 1) >> 1);/'
+  'one-word|s/for (q = f; q < n; q = (q | 31) + 1) \/\* #513/for (q = f; q < n; q = 512) \/* #513/'
+  'targets-first|/^static void snap_targets(void) {$/,/^}$/s/^    for (i = 0; i < rec->ntgt \&\& i < KH1_CMD_TARGETS; i++) {$/    for (i = 0; i < rec->ntgt \&\& i < KH1_CMD_TARGETS; i++) { if (i > 8 \&\& chk) { f = rec->tgt[i] >> 8 \& 0xFFF; for (q = f; q < f + rec->tpages[i] \&\& q < 512; q++) snap_tpg[q] = 1; continue; }/'
+)
+mkdir -p "$W/snapbits_mut"
+for m in "${SNAPBITS_MUT[@]}"; do
+  sed "${m#*|}" "$ROOT/host/null/pipes.c" > "$W/snapbits_mut/pipes.c"
+  [ "$(diff "$ROOT/host/null/pipes.c" "$W/snapbits_mut/pipes.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: snapbits mutant ${m%%|*} no longer applies to host/null/pipes.c" >&2; exit 1; }
+  gcc "${SNAPBITSCC[@]}" -I"$W/snapbits_mut" -I"$ROOT/host/null" -o "$W/snapbits_mutant" "${SNAPBITS[@]}"
+  "$W/snapbits_mutant" mut > "$W/snapbits_mut.log" ||
+    { echo "snapbits_test: mutant ${m%%|*} not caught by the check mode" >&2; exit 1; }
+done
+echo "snapbits_test: the check mode caught the mutants (${#SNAPBITS_MUT[@]} of ${#SNAPBITS_MUT[@]})"
 # 2026-12-11 (docs/ard-align.md, include/platform/ovl.h PlatArdAlign): the game's func_00132790 on an area set whose room
 # table (and fallback block) a fan patch left 2 bytes off their alignment, as the Olympus Coliseum's he02.ard on a
 # user's English disc: the same list as from the aligned file, parsed from aligned copies (none for the aligned one).
@@ -523,6 +644,52 @@ sed 's/^int kh1_skip_guard = 1;/int kh1_skip_guard = 0;/' "$ROOT/host/port/scene
 gcc "${SKIPGUARDCC[@]}" -o "$W/skipguard_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_sgmut.c"
 if "$W/skipguard_mut" > "$W/skipguard_mut.log" 2>&1; then echo "skipguard_test: mutant guard-off not caught" >&2; exit 1; fi
 echo "skipguard_test: the mutant caught (the guard off by default)"
+# issue 521 (skipsnd=): library 409's stop of the event's sounds in a skip run.  Four mutants: the rule off by default,
+# used in a played event too, stopping every bank's sounds (-100), and leaving the voice clip.  Issue 524 (the voice
+# playing at the START, stopped there): five more: not stopped at the START, not looked for again in the skip run (a
+# clip the driver reports late, a lost stop), objects' voices that start in the skip run cut too, those of the START
+# left, and voices still stopped once the skip run is over or lifted.
+SKIPSND_MUT=('s/^int kh1_skip_snd = 1;/int kh1_skip_snd = 0;/'
+             's/^    if (!kh1_skip_snd || !(D_0037A378 & 1) || /    if (!kh1_skip_snd || /'
+             's/^    if (n) func_0011c850(SND_EVENT_BANK, -1, -1);/    if (n) func_0011c850(-100, -1, -1);/'
+             's/^        func_001ed6b0(\*(const s32 \*)(p + 0x10));/        ;/'
+             's/^    skip_voices(1);/    ;/'
+             's/^    if (armed && (D_0037A378 & 1)) skip_voices(0);/    ;/'
+             's/^        if (leave) continue;/        ;/'
+             's/^        if (start) scene\[k\] = a;/        if (start) scene[k] = 0;/'
+             's/^    if (armed && (D_0037A378 & 1)) skip_voices(0);/    skip_voices(0);/')
+for i in "${!SKIPSND_MUT[@]}"; do
+  sed "${SKIPSND_MUT[i]}" "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_ssmut.c"
+  [ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_ssmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: skipsnd mutant $i no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+  gcc "${SKIPGUARDCC[@]}" -o "$W/skipsnd_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_ssmut.c"
+  if "$W/skipsnd_mut" > "$W/skipsnd_mut.log" 2>&1; then echo "skipguard_test: skipsnd mutant $i not caught" >&2; exit 1; fi
+done
+echo "skipguard_test: the ${#SKIPSND_MUT[@]} skipsnd mutants caught (409: off by default, in a played event, every bank's" \
+  "sounds, no clip stopped; the START's voice: not at the START, not after it, objects' new voices, not objects', for ever)"
+# issue 536 (a question in a skip run is the player's: the skip run ends there).  Nine mutants: the question not looked
+# for; the lines before it ending the skip run already (library 33 not a border); a window closed before the choice taken
+# for the question's; the START's windows not waited for; the question put up while the skip run's end is still to come
+# (its windows' reset), or in the frame whose tasks still skip; START while it comes up skipping it; a question in an
+# earlier label's window with no window; and that window's label not looked at.
+ASK_MUT=('s/^        if (!choice_ahead(vm, vm->pc + 1, tpl, i != VM_LIB_OPEN)) return 0;/        return 0;/'
+         's/^            if (a == VM_LIB_WINDOWS) continue;/            ;/'
+         's/^                continue; \/\* this window goes before any choice \*\//                ;/'
+         's/^            if (D_00389C90\[i\] \&\& \*(s32 \*)(D_00629E70 + i \* MSGWIN_SIZE + WIN_STATE) != 0) return 4;/            ;/'
+         's/^    if (armed || (\&D_002BC740 \&\& D_002BC740 == 1)) return 4;/    if (\&D_002BC740 \&\& D_002BC740 == 1) return 4;/'
+         's/^    if (armed || (\&D_002BC740 \&\& D_002BC740 == 1)) return 4;/    if (armed) return 4;/'
+         's/^    if (kh1_skip_guard \&\& (naming_open() || question_coming())) return 0;/    if (kh1_skip_guard \&\& naming_open()) return 0;/'
+         's/^    if (k == VM_LIB_MSG \&\& window_of(tpl) < 0) {/    if (0) {/'
+         's/^                for (p = v->pc - 1; by < 0 \&\& p >= 2 /                for (p = v->pc - 1; 0 \&\& p >= 2 /')
+for i in "${!ASK_MUT[@]}"; do
+  sed "${ASK_MUT[i]}" "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_askmut.c"
+  [ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_askmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: question mutant $i no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+  gcc "${SKIPGUARDCC[@]}" -o "$W/ask_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_askmut.c"
+  if "$W/ask_mut" > "$W/ask_mut.log" 2>&1; then echo "skipguard_test: question mutant $i not caught" >&2; exit 1; fi
+done
+echo "skipguard_test: the ${#ASK_MUT[@]} question mutants caught (passed over, a line before it, a closed window, the" \
+  "START's windows, the reset, the tasks, START as it comes up, no window, an earlier label's)"
 # 2026-12-03 (host/port/sceneskip.c's kh1_sceneskip_pad_live, config scenepause=, docs/port-menu.md): the player's
 # START in a cutscene asks for the port's pause menu instead of skipping; its "skip" / "continue"; a pad script's
 # skipscenes=1 START still skips at once.  Then against a copy whose live START skips at once (the old way).
@@ -554,6 +721,37 @@ sed 's/!kh1_ppp_ffwd_chk && //' "$ROOT/host/ovr/pppstep.c" > "$W/pppstep_mut.c"
 gcc "${PPPFFWDCC[@]}" -o "$W/pppffwd_mut" "$ROOT/tests/host/pppffwd_test.c" "$W/pppstep_mut.c"
 if "$W/pppffwd_mut" > "$W/pppffwd_mut.log" 2>&1; then echo "pppffwd_test: mutant time-only checks not caught" >&2; exit 1; fi
 echo "pppffwd_test: the mutant caught (the checks cut to their time)"
+# #538 (host/ovr/hudicons.c func_00239368): the HUD's palette sheet is two variables the linker parts; what goes up to
+# 0x3FD8 is both, in order.  A copy without the second part (the munny and EXP numbers' rows) must fail.
+HUDCLUTCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${HUDCLUTCC[@]}" -o "$W/hudclut_test" "$ROOT/tests/host/hudclut_test.c" "$ROOT/host/ovr/hudicons.c"
+"$W/hudclut_test"
+sed '/^    memcpy(kh1_hud_clut_sheet + HUD_CLUT_A, D_006483B0, HUD_CLUT_B);$/d' "$ROOT/host/ovr/hudicons.c" > "$W/hudicons_mut.c"
+[ "$(diff "$ROOT/host/ovr/hudicons.c" "$W/hudicons_mut.c" | grep -c '^<')" = 1 ] ||
+  { echo "selftest: hudclut mutant no longer applies to host/ovr/hudicons.c" >&2; exit 1; }
+gcc "${HUDCLUTCC[@]}" -o "$W/hudclut_mut" "$ROOT/tests/host/hudclut_test.c" "$W/hudicons_mut.c"
+if "$W/hudclut_mut" > "$W/hudclut_mut.log" 2>&1; then echo "hudclut_test: mutant without CSA 6 and 7 not caught" >&2; exit 1; fi
+echo "hudclut_test: the mutant caught (the sheet without its second part)"
+# #537 (host/vita/pad.c, config rcam= / rcaminv= / rcaminvx=): which way the right stick turns the camera, in the free
+# mode and as L2 / R2, with each inversion.  pad.c itself, its two psp2 headers empty here; two copies that ignore
+# rcaminvx= in one of the modes must fail.
+mkdir -p "$W/rcam/psp2" "$W/rcam/host/vita" "$W/rcam/tests/host" "$W/rcam/third_party"
+: > "$W/rcam/psp2/ctrl.h"; : > "$W/rcam/psp2/touch.h"
+[ -e "$W/rcam/third_party/vita-port-kit" ] || ln -s "$ROOT/third_party/vita-port-kit" "$W/rcam/third_party/vita-port-kit"
+cp "$ROOT/tests/host/rcam_test.c" "$W/rcam/tests/host/rcam_test.c"
+RCAMCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu99 -O1 -Wall -Wextra -Wno-unused-parameter -Werror -DKH1_HOST -I"$W/rcam"
+  -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/vita")
+cp "$ROOT/host/vita/pad.c" "$W/rcam/host/vita/pad.c"
+gcc "${RCAMCC[@]}" -o "$W/rcam_test" "$W/rcam/tests/host/rcam_test.c"
+"$W/rcam_test"
+for m in '/int dx = /s/kh1_vita_rcam_invx/0/' '/free_x = dead/s/kh1_vita_rcam_invx/0/'; do
+  sed "$m" "$ROOT/host/vita/pad.c" > "$W/rcam/host/vita/pad.c"
+  [ "$(diff "$ROOT/host/vita/pad.c" "$W/rcam/host/vita/pad.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: rcam mutant no longer applies to host/vita/pad.c: $m" >&2; exit 1; }
+  gcc "${RCAMCC[@]}" -o "$W/rcam_mut" "$W/rcam/tests/host/rcam_test.c"
+  if "$W/rcam_mut" > "$W/rcam_mut.log" 2>&1; then echo "rcam_test: mutant not caught: $m" >&2; exit 1; fi
+done
+echo "rcam_test: 2 of 2 mutants caught"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the
@@ -562,6 +760,11 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -
     -I"$ROOT/host/null" -o "$W/texrefuse_test" "$ROOT/tests/host/texrefuse_test.c" "$ROOT/host/port/texcache.c"
 "$W/texrefuse_test" > "$W/texrefuse.log" || { cat "$W/texrefuse.log"; exit 1; }
 tail -n 1 "$W/texrefuse.log"
+# #499 (host/port/texcache.c heap_trim, config heapres=): the reserve the cache leaves in the heap, from old entries only
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+    -I"$ROOT/host/null" -o "$W/heapres_test" "$ROOT/tests/host/heapres_test.c" "$ROOT/host/port/texcache.c"
+"$W/heapres_test" > "$W/heapres.log" || { cat "$W/heapres.log"; exit 1; }
+tail -n 1 "$W/heapres.log"
 if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/dmawalk_test" \
      "$ROOT/tests/host/dmawalk_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" 2> "$W/dmawalk_cc.log"; then
   "$W/dmawalk_test" > "$W/dmawalk.log" || { grep -v '^kh1-host:   ' "$W/dmawalk.log"; exit 1; }
@@ -779,7 +982,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # the seven builders is made here (never committed)
   python3 -I "$ROOT/tools/host/vu0r_translate.py" "$W/vu0r_tr.c" --root "$ROOT/decomp" > /dev/null
   VU0RN="-std=gnu89 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST -DKH1_VU0R_TR -I$ROOT/include -I$ROOT/host/include -I$ROOT/host/port -I$W"
-  VU0RN_SRC="$ROOT/tests/host/vu0r_native_test.c $ROOT/tests/host/vu0r_native_tr.c $ROOT/host/port/vu0r_fast.c $ROOT/host/port/vu0r_native.c $ROOT/host/port/vu0.c $ROOT/host/port/b3870mesh.c $ROOT/host/port/pppnat.c"
+  VU0RN_SRC="$ROOT/tests/host/vu0r_native_test.c $ROOT/tests/host/vu0r_native_tr.c $ROOT/host/port/vu0r_fast.c $ROOT/host/port/vu0r_native.c $ROOT/host/port/vu0.c $ROOT/host/port/b3870mesh.c $ROOT/host/port/pppnat.c $ROOT/host/port/view.c"
   gcc -m32 -malign-double -msse2 -mfpmath=sse -O1 $VU0RN -o "$W/vu0r_native_test" $VU0RN_SRC -lm
   later "$W/vu0r_native.log" "$W/vu0r_native_test" "$(quick_n 4000 1000)"
   if arm_ok "vu0r_native_test (ARM)"; then
@@ -908,6 +1111,19 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/gsfast_sigamut" "$ROOT/tests/host/gsfast_test.c" "$W/gsmem_sigamut.c"
   if "$W/gsfast_sigamut" sig > "$W/gsfast_sigamut.log"; then echo "gsfast_test: sigany mutant not caught" >&2; exit 1; fi
   echo "gsfast_test: the sigany mutant caught"
+  # #516 (gsmem.c ldunder): an unchanged upload over blocks that only wait in another source, ldunder 0, 1 and 2 alike
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DSEEDS=20 -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ldunder_test" \
+      "$ROOT/tests/host/ldunder_test.c" "$ROOT/host/null/gsmem.c"
+  later "$W/ldunder.log" "$W/ldunder_test"
+  # a copy of gsmem.c that takes GS memory's bytes under a waiting block as held whatever was stored: its check mode counts it
+  sed 's/(sb_of\[b\] ? und\[b\].ver : blk_ver\[b\]) > v/(sb_of[b] ? 0 : blk_ver[b]) > v/' \
+    "$ROOT/host/null/gsmem.c" > "$W/gsmem_undmut.c"
+  [ "$(diff "$ROOT/host/null/gsmem.c" "$W/gsmem_undmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: ldunder mutant no longer applies to host/null/gsmem.c" >&2; exit 1; }
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DSEEDS=5 -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/null" \
+      -o "$W/ldunder_mut" "$ROOT/tests/host/ldunder_test.c" "$W/gsmem_undmut.c"
+  "$W/ldunder_mut" mut > "$W/ldunder_mut.log" || { echo "ldunder_test: the ldunder mutant not caught" >&2; exit 1; }
+  echo "ldunder_test: the ldunder mutant caught"
   # the 2D canvas map and the full-screen rules (host/port/canvas.c, session 93)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/canvas_test" \
       "$ROOT/tests/host/canvas_test.c" "$ROOT/host/port/canvas.c" "$ROOT/host/port/view.c"
@@ -993,10 +1209,18 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/atest_test" \
       "$ROOT/tests/host/atest_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c"
   later "$W/atest.log" "$W/atest_test"
-  # natra-9: the alpha test that cannot fail (host/port/atfree.c)
+  # natra-9: the alpha test that cannot fail (host/port/atfree.c); #471: with pipes.c and the recorder, its texture and
+  # palette refilled by the GS worker before the draw is recorded
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/atfree_test" \
-      "$ROOT/tests/host/atfree_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/atfree.c" \
-      "$ROOT/host/port/texfmt.c"
+      "$ROOT/tests/host/atfree_test.c" "$ROOT/host/port/atfree.c" "$ROOT/host/null/pipes.c" "$ROOT/host/null/gsregs.c" \
+      "$ROOT/host/null/gsmem.c" \
+      "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+      "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
+      "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c" \
+      "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c" \
+      "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" \
+      "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
+      "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
   later "$W/atfree.log" "$W/atfree_test"
   # the depth state, fog and primitive assembly a port's GPU runs (renderer-spec 4.13 "Session 122")
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/depth_test" \
@@ -1119,6 +1343,20 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c"
   "$W/present_test" "$W" > "$W/present.log" || { grep -v '^kh1-host:' "$W/present.log"; exit 1; }
   tail -n 1 "$W/present.log"
+  # #414: the full-screen packets' own table (host/port/fullscreen.c) under the walk: the underwater sway's copy, queued
+  # by reference in a chain of its own, is stretched and nothing round it; without its row the copy stays 4:3
+  sed '/D_002A5CE0, KH1_FS_X/d' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_noref.c"
+  for t in "$ROOT/host/port/fullscreen.c" "$W/fullscreen_noref.c"; do
+    gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/fullscreen_test" \
+        "$ROOT/tests/host/fullscreen_test.c" "$t" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+        "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"
+    if [ "$t" = "$W/fullscreen_noref.c" ]; then
+      if "$W/fullscreen_test" > "$W/fullscreen_noref.log"; then echo "fullscreen_test: the sway's copy left 4:3 not caught"; exit 1; fi
+    else
+      "$W/fullscreen_test" > "$W/fullscreen.log" || { grep -v '^kh1-host:' "$W/fullscreen.log"; exit 1; }
+      grep -v '^kh1-host:' "$W/fullscreen.log" | tail -n 1
+    fi
+  done
   # the image loads and stores (host/null/gsimage.c, session 101): 5.1an's shapes under a wide view
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsimage_test" \
       "$ROOT/tests/host/gsimage_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
@@ -1180,6 +1418,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/tests/host/sound_test.c" "$ROOT/host/null/sound.c"
   "$W/sound_test" > "$W/sound.log" || { cat "$W/sound.log"; exit 1; }
   tail -n 1 "$W/sound.log"
+  # the sound transfers' count with the driver on its own thread, the boot's wait in forced orders (host/port/snd.c, #514)
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/port" \
+      -o "$W/sndcount_test" "$ROOT/tests/host/sndcount_test.c" "$ROOT/host/port/snd.c"
+  "$W/sndcount_test" > "$W/sndcount.log" || { cat "$W/sndcount.log"; exit 1; }
+  tail -n 1 "$W/sndcount.log"
   # the voice clips' streams through the SPU2 model, on the ARM mix and the DSP's stand-in (host/port/spu2.c, #469)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -fno-strict-aliasing -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -I"$ROOT/host/port" -o "$W/sndstream_test" "$ROOT/tests/host/sndstream_test.c" "$ROOT/tools/host/ngsstub.c" \
@@ -1234,6 +1477,18 @@ if [[ -f "$ELF" ]]; then
   if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --table "$W/fullscreen_missing2.c" > "$W/fs_missing2.log" ||
      ! grep -q 'D_003DAF60 .*no KH1_FS_X row' "$W/fs_missing2.log"; then
     echo "selftest: fscheck missed the stored frame's func_001e05a8 send" >&2; cat "$W/fs_missing2.log" >&2; exit 1
+  fi
+  # #414: a packet a chain queues by reference (func_00106cd0: the underwater sway's copy of the target) left out of the
+  # table, as before the fix, and its row with the offset the stretch keeps gone
+  sed '/D_002A5CE0, KH1_FS_X/d' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_missing3.c"
+  if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --table "$W/fullscreen_missing3.c" > "$W/fs_missing3.log" ||
+     ! grep -q 'D_002A5CE0 (func_001032b0, by reference): 16 full sprite.*no KH1_FS_X row with KH1_FS_REF' "$W/fs_missing3.log"; then
+    echo "selftest: fscheck missed the sway's copy, queued by reference" >&2; cat "$W/fs_missing3.log" >&2; exit 1
+  fi
+  sed '/D_002A5CE0, KH1_FS_X/s/, -24 }/ }/' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_off.c"
+  if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --table "$W/fullscreen_off.c" > "$W/fs_off.log" ||
+     ! grep -q 'D_002A5CE0 .*its row keeps X 0 sixteenths from u, the packet has -24' "$W/fs_off.log"; then
+    echo "selftest: fscheck missed a by-reference row's offset" >&2; cat "$W/fs_off.log" >&2; exit 1
   fi
   # session 100: a full-screen rectangle built in C with both 4:3 edges (the menu background's gradient put back)
   mkdir -p "$W/fsneg2" && cp -r "$ROOT/src/." "$W/fsneg2/"

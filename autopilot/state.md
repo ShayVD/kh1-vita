@@ -9,53 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 476,
-      "branch": "perf/476-b3870-rebuild-only-what-changed-in-an",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-476",
-      "started_at": "2026-12-23T03:24Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/b3870mesh.c",
-        "host/vita/keys/keys_vu.c",
-        "docs/native-b3870.md",
-        "tests/host/vu0r_native_test.c"
-      ],
-      "agent": "ab332dc5f85899696",
-      "reported": true
-    },
-    {
-      "issue": 448,
-      "branch": "perf/448-gs-worker-stop-rebinding-the-effects",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-448",
-      "started_at": "2026-12-23T04:42Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsimage.c",
-        "host/null/gsmem.c",
-        "host/null/gsmem.h",
-        "host/vita/keys/keys_gs.c",
-        "docs/gs-worker-ops.md",
-        "tests/host/gsfast_test.c"
-      ],
-      "agent": "aa4a8cc1c76f6de53"
-    },
-    {
-      "issue": 470,
-      "branch": "perf/470-atfree-drop-the-alpha-test-on-native",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-470",
-      "started_at": "2026-12-23T04:42Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/cmdbuf.c",
-        "host/port/atfree.c",
-        "host/vita/keys/keys_natobj.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "a022ef5d8265afb4a"
-    }
-  ],
+  "workers": [],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -309,6 +263,40 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "result": "27/27 rc=0; gsworker=2 worse everywhere (-0.9..-2.9, #330 not met); gumfast=24 +0.94 pics/s and -30 ms game on the flight (default to 24); natmapc5=2 ties (owner: on if better; on for exact ST); clutmm, natgsdirect, rablk, texkept no console cost",
       "owner": "the vita is free for you to test these now / run these too",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.301"
+    },
+    {
+      "target": "vita",
+      "date": "2026-12-25",
+      "vpk": "KH-Vita-0.8.312-batch126.vpk",
+      "sha1": "ac8baae5",
+      "commit": "d7c20588",
+      "fps": {
+        "tt-first-district-event": 28.9,
+        "dj-fight": 28.5,
+        "di5-storm": 28.3,
+        "di8-darkside-end": 29.7,
+        "gummi-flight": 22.5,
+        "tt2-walk": 30.0,
+        "di3-day-end-cutscene": 29.3,
+        "items-menu": 49.1
+      },
+      "result": "34/34 rc=0, dj-keep0 hung at the start (#514); srcback=1 -12 % GS worker at the fight end; the other 12 A/Bs no gain in pictures",
+      "owner": "run anything you need on vita when its free. continue loop.",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.312"
+    },
+    {
+      "target": "vita",
+      "date": "2026-12-28",
+      "vpk": "KH-Vita-0.8.326-batch138.vpk",
+      "sha1": "ab6c097c",
+      "eboot_sha1": "b17cebf6, read back identical, stays installed",
+      "commit": "3197652c (built at 94bf26a4)",
+      "fps": {
+        "aw-queen-fight (the owner's play)": 29.9
+      },
+      "result": "2/2 rc=0: the load and save lists right with 5 saves, Monstro 7 pictures without the box; the owner played 23 minutes (Wonderland): no crash, 0 short sound buffers, \"everything looked and sounded fine\"",
+      "owner": "install the build on my vita and ill test / fix it now / Done playing",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.326"
     }
   ],
   "perf_candidates": [
@@ -543,63 +531,275 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "gumsend=3 (Gummi VIF1 chains taken at their send)",
       "ab": "Gummi flight, gumsend=3 vs 0",
       "read": "game thread ms a window, pictures/s",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: dma.v1.walked up to 46,914 a window to 0; time not measured"
+      "note": "0.8.310 session 2026-12-23: Gummi flight, frames 7000-9000: 22.39 / 22.17 pictures/s on, 20.53 off; game thread 38.7-39.3 ms a picture against 42.6. Stays on"
     },
     {
       "issue": 441,
       "what": "b3870tab=1 (effects mesh cache, 128 sets of 4 ways)",
       "ab": "DI room 5 storm, b3870why=1, b3870tab=0 vs default",
       "read": "b3870why made and key, [O4] b3870room peak, game thread ms a window, effects all there",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: another-model rebuilds 4,842 to 1, meshes made -30 %; time not measured"
+      "note": "0.8.310 session 2026-12-23: storm b3870 301 ms a window off, 256-258 on (game thread); pictures/s equal (28.19 against 28.19 / 27.89), GPU-bound; room peak 4,588 of 8,192 KiB, nothing refused. Stays on"
     },
     {
       "issue": 448,
       "what": "srcback=1 (effects uploads taken back)",
       "ab": "room 8 Darkside fight, srcback=0 vs 1",
       "read": "GS worker ms a window, w_load_gen and w_big_drop shares",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: bound anew 24,935 to 52 and 22,160 to 2,808; time not measured"
+      "note": "Vita3K: bound anew 24,935 to 52 and 22,160 to 2,808; time not measured",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
     },
     {
       "issue": 473,
       "what": "gumfeed=1 (Gummi microcode not re-fed when micro memory holds it)",
       "ab": "Gummi flight, gumfeed=1 vs 0",
       "read": "game thread ms a window, pictures/s",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: KiB fed without models -86 %; 229,140 blocks checked, 0 differ; time not measured, may be small"
+      "note": "0.8.310 session 2026-12-23: Gummi flight, frames 7000-9000: game thread 38.7-39.3 ms a picture on, 40.16 off; pictures/s 22.39 / 22.17 against 21.84, one run off. Stays on"
     },
     {
       "issue": 470,
-      "what": "atfobj=1 (no alpha test on lit object draws that cannot fail it)",
-      "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0",
-      "read": "3D GPU ms a window; the worker-a-frame-ahead count in the atfobj= line",
-      "status": "queued",
+      "what": "atfobj=1 (lit object draws lose the alpha test only where that adds no program or pipeline change)",
+      "ab": "Agrabah 8:19 standing still and dj bamboo fight, gputime=1, atfobj=1 vs 0 and atfobj=3 vs 0, one VPK",
+      "read": "3D GPU ms a window; the recording thread ms for atfobj=1",
+      "status": "no-gain",
       "needs": "hardware",
-      "note": "Vita3K: 70 % of tt and 54 % of dj lit draws; all blended, so only the discard cost can go; default to 0 if within noise"
+      "note": "0.8.310 session 2026-12-23, gputime=1: tt recording thread 19.4-19.8 ms a picture off, 26.4-27.5 with 1, 26.6-27.3 with 3; GPU busy about 1 ms less at best, pictures/s equal; dj no gain. Default 0 from batch 114. The tt runs played world 3 room 0 then 9 (Wonderland newest save, #484), the same in all three"
     },
     {
       "issue": 454,
       "what": "blitgpu=1 blitsel=1 (slot-capture blits as GPU scenes)",
       "ab": "DI room 5 storm event (needs #455), blitsel=0 blitgpu=0 vs defaults, and one run with blitgpu=2",
       "read": "by caller:, blits:, blitgpu= lines (control 0 wrong pixels, 0 differed); GPU thread wait ms a window; CDRAM",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: slot-capture waits 7-84 a run to 0; blitgpu check cannot run on Vita3K; default off if the check differs"
+      "note": "0.8.310 session 2026-12-23 storm: blit waits 233 ms a window to 0; pictures/s 28.2 / 27.9 against 27.4 (one run, tab=0 too), worst window 25.4 / 24.4 against 22.4; blitgpu=2: control 0, 968 compared, 0 differed. Stays on"
     },
     {
       "issue": 476,
       "what": "b3870pos=1 (only the positions of an effect mesh rebuilt)",
       "ab": "DI room 5 storm event (needs #455), b3870why=1, b3870pos=0 vs 1",
       "read": "made in the b3870why line, [O4] b3870room peak, game thread ms a window, effects all there",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
-      "note": "Vita3K: 57.2 to 21.2 us a mesh, share of b3870 time 44 to 23 %; may be less on the console, the bytes stored are the same"
+      "note": "0.8.310 session 2026-12-23 storm: b3870 time 305 to 257 ms a window of the game thread, pictures/s equal (GPU-bound); b3870pos=2: 7,219 checked, 0 differ. Stays on"
+    },
+    {
+      "issue": 471,
+      "what": "atfsafe=1 (atfree facts sent with the upload op)",
+      "ab": "tt and the storm route, atfsafe=1 vs 0, atfobj=0, one VPK; one atfsafe=2 run",
+      "read": "recording thread ms a picture; us in the atfsafe= line at scene loads",
+      "status": "queued"
+    },
+    {
+      "issue": 481,
+      "what": "blitmap (texture-animation copies touch no target)",
+      "ab": "di5storm, blitmap=0 vs default, one VPK; one blitmap=2 run",
+      "read": "GPU ms and pictures/s in the storm windows",
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
+    },
+    {
+      "issue": 446,
+      "what": "srctex=1 against srctex=0 (texture lookups answered on the consumer)",
+      "ab": "ttnew and dj, srctex=0 vs 1, one VPK",
+      "read": "GS worker busy ms a window and the w_ppp_ref op time, not only pictures/s",
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
+    },
+    {
+      "issue": 489,
+      "what": "lzfmt=1 (rectangle reads in unknown formats store no waiting block)",
+      "ab": "di3new and di5storm, lzfmt=0 vs 1, one VPK; ttnew if there is time",
+      "read": "GS worker busy ms a window",
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
+    },
+    {
+      "issue": 482,
+      "what": "pendlazy=1 now writes held uploads at the end of an unused frame",
+      "ab": "Traverse Town with the pause menu, this build against 0.8.310; one pendlazy=2 run",
+      "read": "pictures/s in the menu; the pendskip line: waits for the GPU at a frame end (must stay near 0) and 0 differed",
+      "status": "no-gain",
+      "result": "2026-12-28, 0.8.322: check run pendlazy=2 in the item menu, 1,992 held blocks compared, 0 differed, 0 waits for the GPU"
+    },
+    {
+      "issue": 486,
+      "what": "tgtpsm=1 (a transfer names its targets by its own format)",
+      "ab": "di5storm, gputime=1 passinfo=1, tgtpsm=0 vs 1, one VPK; one tgtpsm=2 run",
+      "read": "3D target scenes and ms, pictures/s; 0 differed with 2",
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
+    },
+    {
+      "issue": 400,
+      "what": "freeclean beside snapver",
+      "ab": "ttnew, freeclean=0 vs 1, one VPK",
+      "read": "gpu.gsreads, gs.snap.pages, GS worker ms, pictures/s",
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
+    },
+    {
+      "issue": 460,
+      "what": "texarena=16 with texmove=64 (video memory in chunks, sparse ones emptied)",
+      "ab": "Destiny Islands rooms 2 and 3, one VPK, cdramprof=1: texarena=0; texarena=16; texarena=16 texmove=64",
+      "read": "failed creations, textures in main memory, largest free block at each room change and 300 pictures in, worst us a frame on the texmove line, pictures/s in the 600 frames after each change",
+      "status": "queued"
+    },
+    {
+      "issue": 427,
+      "what": "smapskip=1 (repeats left out of the send-side block map; acts only with smap on, smap stays 0)",
+      "ab": "ttnew and dj, one VPK: smap=0; smap=1 smapskip=0; smap=1 smapskip=1; one run smap=2",
+      "read": "the smap= line us and blocks per window, the game thread ms; smap=2: 0 wrong, 0 differ, 1 thread",
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
+    },
+    {
+      "issue": 491,
+      "what": "rbgjoin=1 (both HUD display palettes in one GPU scene)",
+      "ab": "di5_storm_vita.txt goto=1,5,14 and ttnew, gputime=1: rbgjoin=0 against 1; one run rbgpu=2 rbgjoin=1",
+      "read": "? scenes, ms, pictures a second; first grep the logs for frame's copy failed: with it on one side only, pages and gsreads cannot be compared; rbgpu=2: compared > 0, 0 differ",
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
+    },
+    {
+      "issue": 501,
+      "what": "ldown=1 (a load copied during a failed frame copy is bound again)",
+      "ab": "di5_storm_vita.txt goto=1,5,14 or any scene that logs frame's copy failed: ldown=0 against 1 (needs keys-ldown.patch in the build)",
+      "read": "gs.snap.pages, biggen=, the GS worker ms after the failure; only when both logs hold the line",
+      "status": "queued"
+    },
+    {
+      "issue": 499,
+      "what": "heapres=6 (6 MiB of the heap kept free by dropping textures undrawn for 120 frames)",
+      "ab": "ttnew, tt2new, di3new: heapres=0 against the default; also Destiny Islands room 2",
+      "read": "the heap: and heapres= lines (least free, failures, times too few were old, free app memory), decodes, pictures/s, frame's copy failed; the cost of mallinfo and the malloc wrapper",
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
+    },
+    {
+      "issue": 497,
+      "what": "pendhi=1 (a T8H / T4H upload writes only the alpha bits it owns into a target, nothing into the display)",
+      "ab": "ttnew with pendhi=2, one run",
+      "read": "the pendhi= line after game frame 2,900: pixels whose colour pendhi=0 would have changed",
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
+    },
+    {
+      "issue": 459,
+      "what": "palsrc=1 palhold=1 (HUD palettes named by their CLUT load: 91 % fewer CLUT buffer reads, 58 % fewer palette commands in room 8)",
+      "ab": "DI room 8 fight (di8_darkside_win_vita.txt), dj, ttnew: palsrc=0 palhold=0 against the default",
+      "read": "texture lookups' palette part, the gs worker: busy time, palsrc= (differ), pictures/s",
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
+    },
+    {
+      "issue": 492,
+      "what": "srckeep=1 (a repeated texture lookup keeps its key and cells: dj 14-20 us a moved lookup against 36-45 in Vita3K)",
+      "ab": "ttnew and dj: srctex=0, srckeep=0 and the default",
+      "read": "gs worker: busy ms, w_ppp_ref op time, srctex= line, pictures/s",
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
+    },
+    {
+      "issue": 307,
+      "what": "neon bit 14: the Gummi object loop, its draw and the block products (host samples 11.7-12.6 % of the game thread to 7.1-7.2 %)",
+      "ab": "gummi flight, frames 7000-9000: neon=0x3fff and the default",
+      "read": "split: the rest (the game code), pictures/s",
+      "status": "no-gain",
+      "result": "runtime/hw-0.8.312/RESULTS.md"
+    },
+    {
+      "issue": 477,
+      "what": "attab=1 (the transfer address table: 1.5 Mi addresses, looked up by a hash; at the fight end 501 misses to 164)",
+      "ab": "room 8 Darkside fight (goto=1,8,20), attab=0 against 1, one VPK",
+      "read": "GS worker busy ms and w_load_gen share, frames 4500-5300; the heap: line (2 MiB more .bss)",
+      "status": "no-gain",
+      "result": "2026-12-28, 0.8.322: room 8, GS worker -3 % against attab=0, one run a side; pictures/s not judged from one run"
+    },
+    {
+      "issue": 512,
+      "what": "neon bit 15, wmcurve (the effect matrix wm_00f37028 and one curve search for point and tangent; host share of the game thread 5.8 to 4.2 %)",
+      "ab": "gummi flight, neon=0x7fff against the default, one VPK; low priority: #307, the larger cut in the same loop, showed no gain in pictures on the Vita",
+      "read": "split: game code ms, frames 7000-9000",
+      "status": "queued"
+    },
+    {
+      "issue": 505,
+      "what": "natvbixc=1: the index copy as 512-byte pages, 4 MiB of heap and not 24",
+      "ab": "ttnew and di3new, natvbixc=0 vs default",
+      "read": "heap: least free room (13,088 KiB in the 0.8.312 tt run); heapres=; the GPU thread join time; natvbixc= no room 0",
+      "status": "no-gain",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "ttnew",
+          "di3new"
+        ],
+        "b": [
+          "natvbixc=0"
+        ]
+      },
+      "result": "2026-12-28, 0.8.322: pictures/s the same with natvbixc=0 (tt, di3, one run a side); the least free heap in di3 is 21.3 MiB against 6.0"
+    },
+    {
+      "issue": 516,
+      "what": "ldunder=1: the item menu stored frame left as GS memory holds it",
+      "ab": "itemsslot, ldunder=0 vs default, interleaved",
+      "read": "frames 3700-8600: pictures/s (46-55 on 0.8.312), GS worker busy (1,814 ms), w_load_big (628 ms), texture lookups (308 ms), blocks hashed (~790 a picture); ldunder= about 740 left and 28 stored a picture",
+      "status": "gain",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "itemsslot"
+        ],
+        "b": [
+          "ldunder=0"
+        ]
+      },
+      "result": "2026-12-28, 0.8.322: item menu 55.3 pictures/s against 43.5 with ldunder=0, two runs a side; GS worker 1,413 ms a window against 1,827"
+    },
+    {
+      "issue": 521,
+      "what": "skipsnd=1: a skip run stops its event sounds at library 409",
+      "ab": "Disney Castle rooms 4 and 5 with START, sound on, skipsnd=0 vs default",
+      "read": "room 4: goto=2,1,1 skipchain=0 pad tests/host/pads/dc_hangar_skip_vita.txt; room 5: goto=2,5,6 pad runs/issue-438-1/pad-r5.txt; both skipscenes=1 scenelog=2 awake=1 snd=1 mc-autopilot. A skipsnd: line, no lifted line, the next room within 1-2 s; skipsnd=0 names room 5 holder in its sound: line",
+      "status": "gain",
+      "needs": "hardware",
+      "result": "2026-12-28, 0.8.322: the skip in Disney Castle room 5 ends with skipsnd=1 (sk5-on); a one-off card stall lifted one of them (#541)"
+    },
+    {
+      "issue": 520,
+      "what": "pkpart=1: blocks uploaded in part drawn from the kept copies too",
+      "ab": "pkpart=0 vs default, twice a side: di3new, tt, and by hand the shot (goto=2,5,6 pad runs/issue-438-1/pad-r5-play.txt frames=7800) and f8 (goto=1,8,20 pad runtime/hw-0.8.312/f8-1/pad.txt frames=6600)",
+      "read": "pkpart= line (off-screen CPU blocks near 0), ms in uploads into targets written by the CPU, scene begin (own) for off-screen waits (f8 had 235, 1,194 ms), gpu ops: begin, pendkeep ms, pictures/s, vitaGL memory free. Expected ~0.5 ms a picture in di3, ~2 ms in the shot",
+      "status": "gain",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "di3new",
+          "ttnew"
+        ],
+        "b": [
+          "pkpart=0"
+        ]
+      },
+      "result": "2026-12-28, 0.8.322: the Darkside fight's end 29.9 pictures/s against 29.7 with pkpart=0, GPU thread -6 %, two runs a side; tt and di3 inside the spread"
+    },
+    {
+      "issue": 513,
+      "what": "snapbits=1: an upload pages test by 16 words instead of 512 bits",
+      "ab": "room 8: snapbits=0 vs 1 with ldprof=1, then without",
+      "read": "goto=1,8,20 pad tests/host/pads/di8_darkside_win_vita.txt mc-autopilot skipscenes=1 cdasync=0 snd=0 scenelog=1 frames=6600; python3 runs/issue-513-1/hook.py 3424:4500 RUN...: hook us an upload (Vita3K 4.2-5.3 to 2.2-2.3); then the worker busy time and w_load_gen",
+      "status": "no-gain",
+      "needs": "hardware",
+      "result": "2026-12-28, 0.8.322: room 8, GS worker -6 % against snapbits=0, pictures/s the same, two runs a side"
     }
   ],
   "owner_decisions": [
@@ -818,7 +1018,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "428": 2,
     "434": 1,
     "448": 1,
-    "470": 1
+    "470": 1,
+    "491": 1
   },
   "blocked": [
     260,
@@ -901,10 +1102,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-112",
-        "commit": "9e8fd64db55ed0bbc3bf955d292b017428b38cdd"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-138",
+        "commit": "3197652c"
       },
-      "last_good": "9e8fd64db55ed0bbc3bf955d292b017428b38cdd"
+      "last_good": "3197652c"
     }
   },
   "lanes": [
@@ -934,6 +1135,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "commit": "72b47c24",
       "pr": 396,
       "merged_at": "2026-12-14T12:30:48Z"
+    },
+    {
+      "branch": "develop",
+      "commit": "7de9dd16",
+      "pr": 544,
+      "merged_at": null
+    }
+  ],
+  "gated_waiting": [],
+  "held": [
+    {
+      "issue": 334,
+      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
+      "started_at": "2026-12-26T16:52Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/final-boss-gpu.md"
+      ],
+      "agent": "a9ca4290fbee7999e",
+      "reported": true
     }
   ]
 }
@@ -962,7 +1184,7 @@ continue.
 
 (The coordinator's short log: one line per tick that changed something.)
 
-- Others' issues (the owner, 2026-11-18): an open issue authored by anyone but `owner_login`, or assigned to anyone but `owner_login`, is never labelled, commented on or dispatched unless the owner says so in chat. The coordinator drops them (and `external[]`) from `$I` before `pick` and `stop-check`. No `needs-owner` labels for them.
+- Others' issues (the owner, 2026-12-28: "yes take on any issues other people have filed including those 3"; replaces the hands-off rule of 2026-11-18): issues filed by anyone but `owner_login` are worked on. They are queued by `autopilot/external-issues.json`, which `python3 autopilot/refresh_issues.py $I.all $I autopilot/external-issues.json` adds to the local list `$I` after each `gh issue list`; it also names new ones not queued yet. Nothing is labelled, edited, commented on or closed on GitHub for them without the owner's yes. Still hands off: the owner's own issues assigned to someone else (#121-#124, #326, #380).
 - Push (the owner, 2026-11-18: "yes push autopilot after merges"): after each merge into `autopilot` (a batch or a revert), `git push origin autopilot`. Nothing else is pushed; no PRs.
 - `external[]` (kh1-vita addition): open issues another session works on; the coordinator drops them from `$I` before `pick` and never dispatches them. #164 (2026-11-18, the owner).
 - Vita3K: `shot=` pictures are black and kh1 has no window-capture hold protocol, so gate step 4 (pictures) is off (`shots.enabled: false`) until it does. kh1 logs no `vpk-perfcount` lines yet, so gate step 5 skips (BASE has none) until a phase-8 issue adds them.
@@ -1375,3 +1597,231 @@ continue.
 - 2026-12-23T04:42Z vita 7: attempt 2 dispatched for #448 and #470; 3 workers with #476
 - 2026-12-23T05:05Z vita 8: #476 attempt 1 reported (b3870pos=1), gate running; joins batch 113
 - 2026-12-23T06:02Z vita 7+8: batch 112 PASS (0ce7b3ee): link check rc=0, 10 routes rc=0, 9 perf scenes all same; merged 9e8fd64d, closed #474 #473 #454 #430 #411, baseline = batch-112; #476 waits for batch 113
+- 2026-12-23T06:02Z vita 7+8: batch/113 open (476)
+- 2026-12-23T06:04Z vita 7+8: dispatched #479 #481 #455; 5 workers with #448 #470 (attempt 2)
+- 2026-12-23T07:52Z vita 8: #455 attempt 1 reported: di5_storm_vita.txt, no save needed; the old pad failed on the console's save, not on timing. Gate running. After its merge: add hw_routes di5storm to config.json and hw keys to perf_candidates 441 454 476 (plan S1-S5 in the report). Filed 484. kb candidate for the retro: route-fails-on-console-check-the-save-first
+- 2026-12-23T07:54Z vita 7: #470 attempt 2 reported: atfobj=1 adds no pipe.sets / prog.binds (checked by me: tt dj di3scene po7, +0.0%), stays the default (AGENTS.md: improvements on); its gate runs beside #455's
+- 2026-12-23T08:53Z vita 8: #455 gate PASS, merged into batch/113 (476 455). After batch 113 lands: hw_routes di5storm in config.json, hw keys for 441 454 476; use its pad for the batch's storm check
+- 2026-12-23T08:57Z vita 7: #470 attempt 2 gate PASS, merged into batch/113 (476 455 470)
+- 2026-12-23T08:57Z vita 7+8: batch 113 (476 455 470) testing; nothing free to dispatch before it lands
+- 2026-12-23T09:04Z vita 7+8: owner: Vita is back at 192.168.2.20, "audio fix and everything on vita": yes to install one build with PR 475's audio fix and the batch. fix/469-dialogue-audio merged into batch/113 before its build, run restarted. PR 475 itself stays unmerged (owner's)
+- 2026-12-23T10:03Z vita 7+8: KH-Vita-0.8.310-batch113-audio.vpk (batch 113 at 682def5b with PR 475's audio fix) installed on the Vita, readback in runtime/hw-0.8.310-install. Storm pictures 4 of 4 as develop's, talking scene 42 clips 0 lost (Vita3K). Owner heard rc1's audio clean on the console; four-core sound not heard yet (core 3 refused in that run). Batch routes still running
+- 2026-12-23T10:06Z vita 7+8: PR 475 merged into main (4c75adaa) and #469 closed, by the audio session on the owner's word. That session (local_1f17a65d) now syncs develop and main on GitHub for the owner: do NOT push develop until origin/develop has its merge, then fetch and merge refs/remotes/origin/develop first. Batch 113 holds the same audio commits
+- 2026-12-23T10:29Z vita 7+8: owner: "anything else to test on vita and unblock loop? test all now": hardware session on the installed 0.8.310, runtime/hw-0.8.310/run.sh, 18 runs (#454 #441 #476 #470 #473 #421); touch runtime/hw-0.8.310/STOP ends it after the current run
+- 2026-12-23T11:17Z vita 7+8: batch 113 PASS by hand (682def5b: 476 455 470 + PR 475's audio): link check rc=0, 10 routes rc=0; only tt walk gpu.gsreads +6.5 %, shown to be noise (3 runs each in runs/batch-113-noise: develop 861-1022, batch 938-1050 in the window); storm pictures 4 of 4 identical. Merged 2deb46b6 locally, NOT pushed and issues not closed: the audio session's develop sync comes first. Vita: storm GPU-bound (gputime 1985-2023 ms of a ~2 s window, 3D target 72 %, ~300 ms in ~375 scenes of 1-2 draws)
+- 2026-12-23T11:18Z vita 7+8: dispatched #480 #484 from local develop; filed #485 (storm's small GPU scenes); 5 workers with #448 #479 #481
+- 2026-12-23T11:43Z vita 7: #481 attempt 1 reported (blits are texture animation, blitmap=1), gate running; tgt_at filed as an issue; #470 no gain on dj's comparable stretch; Vita session 10 of 18 runs done
+- 2026-12-23T11:46Z vita 7: #481 gate PASS; batch/114 open (481)
+- 2026-12-23T11:46Z vita 7: #442 closed as not planned: barrier + sync 24-25 ms of a ~2 s window on the console, storm GPU-bound
+- 2026-12-23T11:58Z vita 7: #480 counted, not built; gate PASS, in batch 114. Its by-target count: atfobj=1 drops ~nothing in the 3D target (tt 0, dj 52)
+- 2026-12-23T11:59Z vita 7: dispatched #471; 4 workers: #448 #479 #484 #471
+- 2026-12-23T12:03Z vita 7: #470 a loss on the console, atfobj default 0 in batch 114; #484 attempt 1 reported (tt / tt2 / di3 console numbers since 0.8.304 are another scene), gate running
+- 2026-12-23T12:06Z vita 7: #484 gate PASS, to merge into batch 114 once its make test ends. When 114 lands: replace hw_routes tt / tt2 / di3 by ttnew / tt2new / di3new (entries in reports/484-1.md). Owed on the console: those three once, #457's skip guard on ttnew, #481 blitmap
+- 2026-12-23T12:09Z vita 7: #484 in batch 114 with atfobj=0 (14677a0a); 3 workers: #448 #479 #471
+- 2026-12-23T12:10Z vita 7: batch 114 (481 480 484, atfobj=0) test started (9d5c641d)
+- 2026-12-23T12:36Z vita 7+8: Vita session on 0.8.310 done, 18 of 18 rc 0 (runtime/hw-0.8.310/RESULTS.md): #421 #441 #454 #473 #476 gains and stay on, #470 off. Gummi flight 22 pictures/s, game thread 39 ms a picture: the next CPU target; storm: the GPU. Docker queue long: #448, #479, audio sync, #471, batch 114's link check one after another
+- 2026-12-23T13:15Z vita 7+8: origin/develop has the main sync (73fc33f2), merged into local develop. Push HELD until PR 488 (head = develop, to main) is merged, since a push would add commits to it. Then sync, push, and close #455 #470 #476. #448 gate and batch 114's link check wait in the test / Docker queues
+- 2026-12-23T13:16Z vita 7: #448 attempt 2 gate PASS (cd9d700d), waits for batch 115 (its entry stays in workers until then)
+- 2026-12-23T13:18Z vita 7+8: PR 488 merged by the audio session (main 7a3b484e); develop pushed (384faad2); closed #455 #470 #476
+- 2026-12-23T13:40Z vita 7: #471 attempt 1 gate PASS (616e2d0b), waits for batch 115 with #448
+- 2026-12-23T13:48Z vita 7+8: batch 114 PASS (481 480 484, atfobj=0), merged 255891b1, baseline = batch-114; hw_routes tt / tt2 / di3 replaced by ttnew / tt2new / di3new; #479 attempt 1 reported, gate running; filed #489 #490
+- 2026-12-23T13:49Z vita 7: batch/115 open with 448 471 479 (all gated); develop pushed; closed #480 #481 #484
+- 2026-12-23T13:49Z vita 7: dispatched #485 #487; batch 115 (448 471 479) goes to its test once its make test passes
+- 2026-12-23T15:03Z vita 7: batch 115's run: 10 routes rc 0 but two counters worse: tt event gs.ppp +2.5 % (noise: 8336 or ~8541 on one VPK) and tt2 tex.uploads 12 -> 13 in frames 3900-4800 (repeat runs in runs/batch-115-noise). Not merged. #487 attempt 1 gate PASS, waits for batch 116
+- 2026-12-23T15:26Z vita 7: batch 115 landed by hand as d694656f (448 471 479) after batch-run FAIL on two counters, both judged (runs/batch-115-noise): tt event gs.ppp is run-to-run noise (8336 or ~8541 on one VPK); tt2 tex.uploads 12 -> 13 is real, #448's (3 of 3 runs, gone with srcback=0): one 8 KB upload in 900 frames. Accepted: 8 of 8 captured pictures (3950-4300; 4600 not captured) have the same game pixels with srcback=1 and 0, srcback=2 compared 73413 and smlsrc=2 80548, 0 differ
+- 2026-12-23T15:27Z vita 7: batch 116 open with #487; dispatched #446, #489, #478 (attempt 1); #485 still working. Owed on the console with the next build: ttnew/tt2new/di3new, djslot/itemsslot, #457 skip guard, #448, #471, #481 (needs the owner's yes)
+- 2026-12-23T16:21Z vita 7: #485 investigated, doc only, gate PASS, merged into batch/116; its one safe saving (~0.3 ms a picture, estimate) is #491; its Files list cut to the doc. Dispatched #482 (attempt 1)
+- 2026-12-23T16:39Z vita 7: #446 measured, doc only, gate PASS, merged into batch/116; srctex=1 looks dearer than srctex=0 in Vita3K: #492 filed, console pair queued. Batch 116 (487 485 446) testing
+- 2026-12-23T18:04Z vita 7: batch 116 PASS, landed as feb9a738 (487 485 446)
+- 2026-12-23T18:05Z vita 7: hw_routes dj/items replaced by djslot/itemsslot (#487; not yet run on the console); dispatched #486 and #472 (attempt 1); batch 117 open
+- 2026-12-23T18:52Z vita 7: #478 attempt 1 gate PASS, merged into batch/117; #493 filed
+- 2026-12-23T19:27Z vita 7: #489 attempt 1 gate PASS, merged into batch/117, #494 filed; #482 attempt 1 done (pendlazy held some uploads too long: fixed), gating; expect gpu.gsreads +3-6 % on tt in batch 117 from #482
+- 2026-12-23T19:32Z vita 7: #482 attempt 1 gate PASS, merged into batch/117. Batch 117 (478 489 482) testing; #472 and #486 go to the next batch
+- 2026-12-23T20:00Z vita 7: #472 attempt 1 gate PASS, waits for batch 118 (117 is testing); #495 filed
+- 2026-12-23T20:49Z vita 7: #486 attempt 1 gate PASS with its two outside patches (reviewed), waits for batch 118 (117 is testing); #496 filed
+- 2026-12-23T21:33Z vita 7: batch 117 landed by hand as dbbee9c5 (478 489 482) after batch-run FAIL, both flags judged (runs/batch-117-noise): gummi gpu.gsreads 0 -> 1.42 a frame is #482's held blocks written at a frame's end (0 with pendlazy=3, the same with lzfmt=0, 0 on the old VPK), gs.snap.pages there +0.24 a frame; tt event gpu.gsreads +3.2 %: #482 alone gave +3-6 % in 4 of 4 pairs, #489 alone none (the pendlazy=3 rerun does not separate it: its check reads too). 0 GPU waits in Vita3K; the console check is queued
+- 2026-12-23T21:34Z vita 7: batch 118 opened with 472 486 and sent to test; next free: 400 493 305
+- 2026-12-23T21:35Z vita 7: dispatched #400 and #493; #305 needs keys_gs.c, so it waits for #400
+- 2026-12-23T22:12Z vita 7+8: owner: "install latest develop on vita": KH-Vita-0.8.311-batch117.vpk (artifact dbbee9c5, batches 114-117 over 0.8.310) installed, READBACK IDENTICAL, runtime/hw-0.8.311-install. The yes was for the install only: the console runs still need one
+- 2026-12-23T22:46Z vita 7: batch 118 landed by hand as 4a1b50d7 (472 486) after batch-run FAIL, both flags noise in gs.snap.pages: tt walk 60 -> 68 pages (batch 117's repeat run: 68 too), gummi 2029 -> 2078 (repeats of 117: 2043, and 2120 with lzfmt=0; #486's own pairs 1815 -> 1794). di's late events start 92 and 290 frames apart; that route also differed between batches 115 and 116. gpu.gsreads tt walk -20 %, gummi -34 % (one run a side), di3scene scenes -5 %
+- 2026-12-23T22:47Z vita 7+8: dispatched #460, #496, #298 (5 workers with #400 and #493)
+- 2026-12-23T23:20Z vita 7: #493 attempt 1 gate PASS, merged into batch/119
+- 2026-12-23T23:31Z vita 8: #298 attempt 1 gate PASS, merged into batch/119; owed on the console: its log line in the final boss's arena
+- 2026-12-24T00:28Z vita 7+8: #400 attempt 1 gate PASS, merged; batch 119 (493 298 400) sent to test
+- 2026-12-24T01:25Z vita 7: #496 attempt 1 gate PASS (doc only: both cases occur, no visible effect found), waits for batch 120 (119 is testing); #497 filed
+- 2026-12-24T01:34Z vita 7: #460 attempt 1 gate PASS (texarena stays 0, texmove= added, default 0), waits for batch 120 with #496; batch 119's link check waits behind spyro-vita's container job
+- 2026-12-24T04:16Z vita 7: batch 119 landed by hand as 264dce7f (493 298 400) after batch-run FAIL, all flags noise: tt walk gpu.gsreads 466 -> 582 (582 in batches 115-117), di3scene gs.snap.pages 1723 -> 1798 (1798 in 117), gummi gpu.gsreads 848 -> 988 (repeats: new 1088, old 1308); no default behaviour changed by the three. The build check waited ~3 h behind spyro-vita's container job
+- 2026-12-24T04:17Z vita 7: batch 120 opened with 496 460 and sent to test; next: 490 397
+- 2026-12-24T04:17Z vita 7: dispatched #490 (stack-dependent digests). #397 (comments only) held for the owner: the edit was refused to #296's worker on 2026-12-12, so it needs the owner's word
+- 2026-12-24T08:40Z vita 7: batch 120 landed by hand as b1ef219f (496 460) after batch-run FAIL, noise: tt event gs.ppp 8336 -> 8555 with gsreads +3.1 % and snap.pages +11.7 %, the scene's known second outcome (batches 111-113, 115, 116); the same VPK played again: 8336, gsreads 14290 against 14250. The build check waited ~3.3 h behind spyro-vita's container job
+- 2026-12-24T08:41Z vita 7: batch 121 open; dispatched #427 (keys_gs.c added to its Files for the switch) and #491 beside #490; the rest wait on their files
+- 2026-12-24T09:12Z vita 7: #490 found the read (a caller's stack matrix 8 bytes off 16, read by LQ in the vu0r builders); its Files widened to vu0r.c, vu0r_params.h, keys_vu.c, vita/main.c, vu0r_native_test.c
+- 2026-12-24T11:43Z vita 7: #491 attempt 1 reported (rbgjoin=1: ? scenes -60 per 60 pictures on tt and the storm, -52 on dj; the proposal's 16 x 33 target lost a row, now 32 x 17), reviewed, gating; #498 filed; rbgpu=2 owed on the console
+- 2026-12-24T11:47Z vita 7: #491 attempt 1 gate PASS, in batch 121; #490 and #427 working
+- 2026-12-24T12:20Z vita 7: #427 attempt 1 reported (smapskip=1: blocks written -65 % tt, -84 % dj, 0 wrong skips; #423's check was at fault, not its skip), reviewed, gating; #499 filed p1: newlib's heap at its limit
+- 2026-12-24T12:24Z vita 7: #427 gate PASS; batch 121 (491 427) sent to test; #490 goes to batch 122; #499 (p1) next once 121 lands
+- 2026-12-24T14:08Z vita 7: #490 attempt 1 reported (func_001b8198 read a stack matrix 8 bytes off 16; vu0rnat bit 0x200 copies it), reviewed, gating for batch 122; #500 filed p2: the config profiles pin an old vu0rnat
+- 2026-12-24T14:14Z vita 7: batch 121 FAIL di3scene (gs.snap.pages 1798 -> 4187): repeated on the same VPK, rbgjoin=0 reads 1798 and rbgjoin=1 4225, so #491 is the cause: taken out, attempt 1 failed; batch 121 rebuilt from #427 and #490 (gate PASS) and sent to test
+- 2026-12-24T14:15Z vita 7: #491 attempt 2 started
+- 2026-12-24T14:51Z vita 7: #491 attempt 2 reported: batch 121's first failure was newlib's heap running out (pipes: the frame's copy failed, frame 2909; the line is in exactly the three high runs, one with rbgjoin=0), not shown to be the join; gating for batch 122. #501 filed p1 (loads stay unbound after it), evidence added to #499. Judge a batch's di3scene pages only after a grep for that line
+- 2026-12-24T16:08Z vita 7: batch 121 (427 490) landed as 42f54628; FAIL on tt walk gsreads 582 (the known high mode: batches 117 and 119 read 582 too) and gummi snap.pages 2022 (known 1815-2120) judged noise; no failed frame copy in any route. #490's fix copied matrices in dcscene (228), di3scene and di3skip (24 each) on Vita3K
+- 2026-12-24T16:10Z vita 7: batch 122 opened with #491 (gate PASS, attempt 2); dispatched #499 #501 #500 #483 #495 (attempt 1 each; gsimage.c is #501's, the rest of the heap work #499's)
+- 2026-12-24T16:14Z vita 7: #500 attempt 1 reported (vu0rnat=0x51 taken out of both profiles; every other line equals the default or is deliberate), reviewed, gating; #502 filed p3. Owner question: natvb=1 in the profiles against the default 2 (a contributor's documented choice for a first comparison)
+- 2026-12-24T17:30Z vita 7: #483 attempt 1 reported (specks are holes where one edge goes through two vertex paths, natmapc5=2 or natmap=0 only; the default has none, no code change), reviewed, gating; #503 filed p3 (tt 6460 dark line, console look first)
+- 2026-12-24T17:50Z vita 7: #501 attempt 1 reported (after a failed copy di3scene reads 1797 / 1759 pages, 4187 without), reviewed, gating. runs/issue-501-1/keys-ldown.patch (the ldown= key, keys_gs.c) goes onto the batch once #499's keys_gs.c is in it
+- 2026-12-24T18:03Z vita 7: #495 attempt 1 reported (the VU0 builders named in the GS census by a tail call; 51,414 blocks accounted for; digests equal), reviewed, gating; #504 filed p3 (the 24-slot sender table)
+- 2026-12-24T18:14Z vita 7: batch 122 (491 500 483 501 495) sent to test; #499 waits in the Docker queue and goes to batch 123, with keys-ldown.patch
+- 2026-12-24T19:30Z vita 7: #499 attempt 1 reported (heapres=6: least free heap 5.4-5.9 MiB, was 0.01-0.6; no failed frame copy; pictures 7/7 equal), reviewed, heapres-test.patch committed on the branch, gating. Batch 122: build rc=0, link check rc=2 because Rosetta crashed on the container's own tr (core dump), before anything compiled; the check is being rerun
+- 2026-12-24T19:37Z vita 7: the link check's rerun passed (ddca2fa4). #499 gated and put in batch 122 with keys-ldown.patch (f7bf7cc7), the batch run started again; #505 filed (natvb's index copy, about 20 MiB)
+- 2026-12-24T20:40Z vita 7: batch 122 (f1bd688c) landed as 536efbb3 (491 500 483 501 495 499): link check rc=0, 10 routes rc=0, no failed frame copy, least heap room 5545 KiB. FAIL lines judged noise by repeats (runs/batch-122-noise): dj gsreads 140, then 24 24 (old build 24 24; rbgjoin=0 52); tt walk 626, then 470; gummi 698 in its known range
+- 2026-12-24T20:41Z vita 7: develop pushed, #491 #500 #483 #501 #495 #499 closed, batch 123 collecting; dispatched #459 #497 #502 #504
+- 2026-12-24T20:53Z vita 7: #502 attempt 1 reported (make test compares both profiles with the defaults; boot log names the keys off default), reviewed, gating; the headroom issue filed p2 (text ends 10,248 bytes before data). If natvb=1 leaves the profiles, drop its two ALLOWED rows in tests/host/config_profiles_test.py
+- 2026-12-24T21:03Z vita 7: #502 in batch 123, dispatched #506 (relink.py is the kit's, not in this repo: only build.py is the worker's)
+- 2026-12-24T21:14Z vita 7: #506 attempt 1 reported (headroom flag: gap 12,424 -> 77,960 bytes, memory the same, 300 frames equal), reviewed, gating; the batch must show no packer warning. Filed the broken vitaGL audit script, p3
+- 2026-12-24T21:59Z vita 7: #497 attempt 1 reported (real: such an upload replaced the target's colour; pendhi=1; on the routes only the font's T8H upload into the display during loads, 20 held pictures equal), reviewed, pendhi_test.patch committed on the branch, gating
+- 2026-12-24T22:52Z vita 7: #504 attempt 1 reported (the census's last slot is 'the rest'; 96 slots on the host names both VU0 builders on di3scene; digests equal), reviewed, two patches committed on the branch, gating; runs/issue-504-1/vita-main-rest.patch goes on batch/123 after its merge. Walk census issue filed p3
+- 2026-12-24T22:52Z vita 7: #459 attempt 1 reported (w_grec CLUT buffer reads 21,935 -> 1,983, both palette puts 46,795 -> 19,880; check mode 0 of ~197,000 differ, two mutants caught; host digests equal; the lookups' own puts fall 45 %, not most: the rest are real changes), reviewed, gating
+- 2026-12-24T22:57Z vita 7: batch 123 (502 506 497 504 459) sent to test; the build must show no packer warning (#506)
+- 2026-12-24T23:44Z vita 7: batch 123 (dac2f0e2) landed as 99367849 (502 506 497 504 459): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy. FAIL lines judged noise: gummi gsreads 726 (known 674-1308), di3scene snap.pages 1798 (known 1611-1798)
+- 2026-12-24T23:46Z vita 7: develop pushed, #502 #506 #497 #504 #459 closed, batch 124 collecting; dispatched #492 #498 #507 #508
+- 2026-12-24T23:53Z vita 7: #507 attempt 1 reported (three header constants no longer read as operations; the audit still exits 1 on bigpool's own sceGxmMapMemory, a real finding: filed as #509), reviewed, gating
+- 2026-12-25T00:38Z vita 7: #498 attempt 1 reported (the race is possible by the code path and closed by rbgsrc=1; no such write on tt, dj, storm, di3scene, gummi, so no wait added there; pictures identical), key patch applied, reviewed, gating; the present's like gap filed as #510. In the next console log read the rbgsrc line
+- 2026-12-25T01:10Z vita 7: #508 attempt 1 reported (the walk census's last slot prints as 'the rest any'; di3scene, tt, gummi take at most 21 of 48 slots in 300 frames, so old lines stand; 3,500 digests equal), tool patches applied, reviewed, gating. Left: the Vita's walk senders line prints a VIF0 send as VIF1
+- 2026-12-25T02:01Z vita 7: batch 124 (507 498 508) sent to test without #492, whose ARM host comparison has about an hour left; #492 goes to batch 125
+- 2026-12-25T04:51Z vita 7: batch 124 (eb1282ad) landed as f3b72d6c (507 498 508): link check rc=0, no packer warning, 10 routes rc=0, no failed frame copy, rbgsrc 0 writes on all ten. FAIL line judged noise: gummi gsreads 1012 (known 632-1308)
+- 2026-12-25T04:52Z vita 7: develop pushed, #507 #498 #508 closed, batch 125 collecting; dispatched #509 #510 #307 beside #492
+- 2026-12-25T04:59Z vita 7: #509 attempt 1 reported (audit exits 0 with --elf; allowed direct GXM calls listed by file, function and count; make test runs the source-only mode), reviewed, doc line added, gating. Left: the audit's extension list omits vglDrawElementsPackedKH1, vglSharedDepthLoadStoreKH1, vglNoDepthBufferKH1
+- 2026-12-25T05:20Z vita 7: #510 attempt 1 reported (the direct present's draw could be overtaken by a CPU write; presuse=1 waits for its fence or takes the GPU's copy; no such write on tt, dj, storm; pictures identical), key patch applied, reviewed (present and swap are under one lock), gating. In the next console log read the presuse line
+- 2026-12-25T05:47Z vita 7: #492 attempt 1 reported (moved lookup on dj 36-45 -> 14-20 us, tt within the spread; still dearer than srctex=0's 10-13; 0 differ in check mode, mutants caught), reviewed, gating. It found that srctex=1 and 0 draw different pictures on tt from frame 4342 on the ARM host, before this change too: filed as #511, next in line
+- 2026-12-25T05:51Z vita 7: batch 125 (509 510 492) sent to test without #307, so that #511 (p1) can start when it lands
+- 2026-12-25T07:55Z vita 7: batch 125 landed (f88a6927: 509 510 492). The run's FAIL was counters: tt walk gsreads and di3scene snap.pages within the known spread; gummi gsreads 1312 (known 632-1308), repeated twice a side: new 1108, 864, old 720, 1118: noise, the spread is now 632-1312
+- 2026-12-25T07:56Z vita 7: dispatched #511 (p1, srctex pictures) and #477 (lane 8; it collides only with #397, which waits for the owner)
+- 2026-12-25T07:57Z vita 7: #307 attempt 1 reported (wm.x's object loop, draw and block products, neon bit 14; samples 11.7-12.6 -> 7.1-7.2 %, 9,000 digests equal, 0 differ in check mode, mutant caught), reviewed, its two patches applied, gating. Not run in Vita3K yet: the batch does it. Filed #512 (wm_00f37028, the curve search)
+- 2026-12-25T08:00Z vita 7: batch 126 (307) sent to test alone: #505 #371 #434 #333 #305 #512 wait for its files, #511 and #477 run on
+- 2026-12-25T09:22Z vita 7: the owner said yes to dropping natvb=1 from the normal and debug profiles: done on feat/natvb-default-profiles (fad1ee50, worktree ../kh1-vita-natvb; config_profiles_test PASS), to be merged into batch/127. #397's comments are still unanswered. Main PR #488 is merged; develop goes on. Batch 126 passed its run and waits for #307's gummi pictures (runs/batch-126-pics)
+- 2026-12-25T09:24Z vita 8: the owner said yes to #397: both comments corrected on docs/397-update-the-srcsig-comments-in-keys-gs-c (6b311bfd, worktree ../kh1-vita-issue-397; code without comments identical, merges cleanly with #477's branch), to be merged into batch/127 with make test. No owner question about natvb=1 or #397 is open any more
+- 2026-12-25T09:27Z vita 7+8: owner, 2026-12-25: "run anything you need on vita when its free. continue loop." A standing yes in this conversation for test runs and for installing the build under test, waiting for the hw lock. Session runtime/hw-0.8.312/run.sh started (34 runs, KH-Vita-0.8.312-batch126.vpk = d7c20588, VPK SHA-1 ac8baae5), queued behind a Spyro session; touch runtime/hw-0.8.312/STOP ends it after the current run; it puts 0.8.311 back at the end
+- 2026-12-25T09:49Z vita 7: batch 126 landed (18bcb1f1: 307), run PASS. Gummi pictures (runs/batch-126-pics, 8 frames, two runs a side): off, off2 and on2 identical in all 8; the first on run differed in 4 (7500-8101: warp background panels), so a one-off of that run, not the setting
+- 2026-12-25T09:49Z vita 7: dispatched #512 (attempt 1)
+- 2026-12-25T10:45Z vita 8: #477 attempt 1 reported (attab=1: misses at the fight's end 501 -> 164, no time gain proven, 2 MiB .bss), reviewed, gating. Filed #513: snap_want_xfer, the larger cost
+- 2026-12-25T11:15Z vita 7+8: batch 127 (397 477 and the natvb=1 removal) sent to test: #505 #305 #458 wait for its files. Vita session 0.8.312: tt-1, gum-1, gum-neon rc 0
+- 2026-12-25T11:54Z vita 7: Vita session 0.8.312, 9 of 34 runs in: dj-keep0 (srckeep=0) hung at the start on a black screen after se000.dat, so it measures nothing; run it again after the session. Filed #514 (p1), dispatched. #307 on the Vita, two runs a side: 22.5 22.5 on, 22.6 22.6 off: no gain in pictures
+- 2026-12-25T12:35Z vita 7+8: batch 127 landed as 5ef4ac10 (tested 59734cf0: 397 477, natvb=1 out of the profiles): ten routes, link check, make test. The gate's FAIL was two counters in the known spread: gummi gsreads 974 (632-1312), di3scene snap.pages 1798 (1611-1798). Vita: srctex=1 28.9 against 28.9 on tt, dj 29.1 28.0 against 28.1
+- 2026-12-25T12:37Z vita 7: #514 attempt 1 reported: cause proven (the boot waits for a non-zero transfer count that two driver ticks can take to 0 before its first look), fix sndcount=1; both patches reviewed and applied, gating. Filed #515 (snd=1 start in the gate)
+- 2026-12-25T12:37Z vita 7+8: dispatched #505 (attempt 1). Running: #511 #512 #505; #514 in its gate
+- 2026-12-25T12:40Z vita: owner: "install latest develop on vita when the tests finish" (the 0.8.312 session). Install the newest landed develop VPK as KH-Vita-0.8.313 after the session's put-back and the dj-keep0 repeat; this replaces 0.8.311 as the owner's build. #514's fix goes in if its batch has landed by then
+- 2026-12-25T12:42Z vita 7: #514 gated, batch 128 (514 alone) sent to test at once so the owner's install after the Vita session can have it
+- 2026-12-25T12:59Z vita 7: #512 attempt 1 reported (neon bit 15 wmcurve: 0 of 90875 curve results and 54714 matrices differ, 9000 digests equal, host share 5.8 -> 4.2 %), reviewed, gating. func_00f630c0 (0.6-0.7 % of the game thread) not filed: #307's larger cut gave no pictures on the Vita. Vita session: 18 of 34
+- 2026-12-25T13:34Z vita 7: #512 gated (PASS), waits for batch 129: batch 128 is testing. Vita storm runs: all on 28.3, blitmap=0 28.3, tgtpsm=0 28.3, lzfmt=0 28.2, rbgjoin=0 28.1: no gain in pictures
+- 2026-12-25T14:55Z vita 7+8: Vita session 0.8.312 done, 34 of 34, 0.8.311 put back (READBACK IDENTICAL), runtime/hw-0.8.312/RESULTS.md: srcback=1 (#448) -12 % of the GS worker at the Darkside fight's end; no gain in pictures from #307 #400 #427 #446 #459 #481 #486 #489 #491 #492 #497 #499. Filed #516 (item menu, 46-55 pictures/s). The dj-keep0 repeat is dropped: #514's cause is proven and tt answered srckeep. The owner's install (runtime/hw-0.8.313-install/install.sh, reads vpk.txt at each try) waits for the Spyro session's lock
+- 2026-12-25T15:17Z vita 7: batch 128 landed as 8ed187e3 (tested d8a27c13: 514): ten routes, link check, make test in the gate. The gate's FAIL was two counters in the known spread: tt walk gsreads 466 (385-626), gummi gsreads 1002 (632-1312). The owner's install now points at KH-Vita-0.8.314-batch128.vpk
+- 2026-12-25T15:17Z vita 7: batch 129 open with #512; #505 and #511 to join it when gated
+- 2026-12-25T15:18Z vita 7: dispatched #515 (attempt 1). Running: #511 #505 #515
+- 2026-12-25T15:33Z vita 7: #515 attempt 1 reported: route startsnd (snd=1, 400 frames, 20 s); a hung start still reaches frames= and passed, so HW_FAIL_RE in tools/vita/hw.game now fails a run with no picture by frame 200 (patch reviewed and applied), gating. Kit candidate: a per-route must_log in routes[], a route that never reaches its room exits 0 today
+- 2026-12-25T15:40Z vita 7: #515 gated and in batch 129 (512 515); it waits for #505 and #511
+- 2026-12-25T23:50Z vita 7: the Mac's battery ran out 2026-12-25 16:43 (asleep to 00:33, then lid closed 00:34). Install of 0.8.314 NOT done (install2.sh gave up on its elapsed limit; the Vita does not answer; --put-eboot stops a running game, so ask the owner before the retry: runtime/hw-0.8.313-install/install2.sh, then check.sh). #511 waits for job10 (frame 4948), #505 runs, batch 129 (512 515) waits for both
+- 2026-12-26T01:02Z vita 7: #505 attempt 1 reported (natvbixc=1, 20 MiB less heap; least free room tt 5.9 to 19.7 MiB in Vita3K), test patch reviewed and applied; its gate starts when the Mac is fully awake. The Vita answers since 01:48; the install waits for the owner's word
+- 2026-12-26T01:39Z vita 7: #511 attempt 1 reported: srctex=1 refused textures past the worker's share and a refused one could show later bytes; the share is lent (texlend=1, 0 off), tt 60/60 and dj 45/45 hashes equal srctex=0; its key and test patches applied; gate after #505's
+- 2026-12-26T01:40Z vita 7: filed #517 (a refused texture can show later bytes, from #511's report)
+- 2026-12-26T12:44Z vita 7: #511 gated and in batch 129 (512 515 511); #505 still gating. The owner: the Vita is not available for now (install of 0.8.314 waits)
+- 2026-12-26T12:47Z vita 7: #505 gated and in batch 129 (512 515 511 505); batch 129 testing
+- 2026-12-26T13:47Z vita 7: batch 129 landed as b693bb0a (tested df290223): #505 #511 #512 #515. batch-run said FAIL on tt walk snap.pages 79, gummi gsreads 1116 and snap.pages 1951, di3scene snap.pages 1798: all inside the known spreads, scenes the same, no failed frame copies. The owner's install is now build/VPK/KH-Vita-0.8.315-batch129.vpk (waits for the Vita)
+- 2026-12-26T13:48Z vita 7: batch 130 open; #517 made to wait for #516 (low urgency, same files). Dispatched #516 (p1, before pick's #433) and #371. #433, #513, #494 wait for #516's files
+- 2026-12-26T14:13Z vita 7: #371 attempt 1 reported: the natmapcall= line counts the draw task's chains, walk senders names VIF0; its two patches and native-status.md's two wrong senders applied, gating
+- 2026-12-26T14:18Z vita 7: #371 gated and in batch 130
+- 2026-12-26T15:03Z vita 7: #516 attempt 1 reported: ldunder=1, the item menu's stored frame stores 28 blocks a picture (768 before), 56 hashed (796); its test applied; pipes.c and texcache.c not touched, off its Files; console A/B queued; gating
+- 2026-12-26T15:05Z vita 7+8: filed #518 (partial formats over a waiting CT32 block) and #519 (ARM host with KH1_HOST_GXM stops at the item menu); #338 #438 #334 #245 name single docs files now; dispatched #338 and #438; the rest waits for batch 130 (#371 + #516)
+- 2026-12-26T15:07Z vita 7: #516 gated and in batch 130; batch 130 (#371 #516) testing
+- 2026-12-26T15:28Z vita 8: #438 attempt 1 reported: the slow windows are one 3.7 s shot (the ship in the launch shaft), CPU-bound on the GPU thread, held on screen by a stalled skip; walkkind.py read a window late, fixed on its branch; gating. Filed and dispatched #520 (pendkeep partial blocks) and #521 (library 409 in a skip run). The console refuses core 3 (no CapUnlocker): recthread=0 in its logs. make test on macOS skips port_selftest's -m32 tests: #516's test ran in the Linux container by itself (PASS), the full make test-linux on batch 130 follows its link check (linux-130.log, worktree ../kh1-vita-linux130)
+- 2026-12-26T15:41Z vita 8: #338 attempt 1 reported: overreads.py and docs/decomp-overreads.md, no second case of #332; one harmless over-read (D_00306850); its test hooked into make test, gating. Filed two p3 follow-ups (the merged table; five indexes to check against the disc)
+- 2026-12-26T15:46Z vita 8: #438 gate PASS (c4262b93 + merge); waits for batch 131 to open (worktree kept, #520 and #521 read its doc)
+- 2026-12-26T15:59Z vita 8: #338 gate PASS (0cc0c53c + merge); waits for batch 131 with #438
+- 2026-12-26T16:01Z vita 7: batch 130's first run stopped at the host link check: its 1,200 s limit on a Mac at load 45, 120 of the usual 127 lines, no error in them (runs/vita/batch-130-fail1). Rerun split in two at the same commit 5ab467f6: the routes on the finished build (config-130b.json, batch-run-130b.log) and the full make test-linux, which holds the link check, with LIMIT=5400 (linux-130.log). Both must pass before landing
+- 2026-12-26T16:49Z vita 7: batch 130 landed as 31422e07 (#371 #516; tested 5ab467f6): 11 routes rc 0, full make test-linux PASS (2,592 s at load ~25), 7 compared routes the same scene, 0 failed copies. gpu.gsreads flagged on the tt walk (495) and gummi (1,178): both inside the spreads of one VPK. VPK 0.8.316 waits for the owner's install
+- 2026-12-26T16:50Z vita 8: batch 131 open with #438 and #338. Their worktrees are still there: a safety check stopped the clean-up command, the removal of ../kh1-vita-issue-338 (and later -438) is the owner's
+- 2026-12-26T16:52Z vita 8: dispatched #513 (before pick's #517, whose fault no default route shows), #333 and #334 (investigations of the endgame log, Files narrowed to one new doc each). Five workers: 520 521 513 333 334
+- 2026-12-26T17:28Z vita 8: #521 attempt 1 reported: a skip run stops the event's bank and a clip at library 409 (skipsnd=1), room 4 598 vblanks sooner in Vita3K; both patches applied, gating. Filed the same wait at the other libraries (a voice line at the START). Console check queued
+- 2026-12-26T17:36Z vita 8: #333 attempt 1 reported: the ending's 3-5 pictures/s is the sepia filter's 512 x 384 store (115-132 ms a picture), still in develop; gating (one doc). Filed #525 (its store patch, reviewed) and #526 (the filter on the GPU), both after #520
+- 2026-12-26T17:37Z vita 8: #521 gated and merged into batch/131 (6b7e0287); its worktree is left for the owner to remove
+- 2026-12-26T17:38Z vita 8: dispatched #519 (pick's #503 needs the console first)
+- 2026-12-26T17:42Z vita 8: #333 gated and merged into batch/131 (3da4ab05); its worktree is left for the owner to remove
+- 2026-12-26T17:53Z vita 8: #334 attempt 1 reported: rooms 36-38 are GPU-bound on the core's explosion (10.4 M blended pixels, one smoke texture 8.6 M); gating (one doc). Filed #527 (true fill counts, killat=), #528 (half-size smoke, console ceiling first), #529 (blur layers, console first). Owed on the console: docs/final-boss-gpu.md, room 32 and the explosion
+- 2026-12-26T17:54Z vita 8: dispatched #527. #334's gate: FAIL refused on the sentence 'No permission was refused.' (a false match: 167 tool results in the worker's transcript, none denied); held with needs-owner, asked in chat, report left as written. Kit candidate: REFUSED in autopilot.py matches a negated sentence
+- 2026-12-26T18:09Z vita 8: #520 attempt 1 reported: pkpart=1, off-screen blocks written by the CPU near 0 in Vita3K (di3scene 108,242 to 0), 0 differ, mutant caught; test patch applied, gating. Console A/B queued
+- 2026-12-26T18:31Z vita 8: #520 gated and merged into batch/131 (6b5171ca); batch 131 testing with #438 #338 #521 #333 #520 (#513 still running, #334 held for the owner)
+- 2026-12-26T18:36Z vita 8: #513 attempt 1 reported: snapbits=1, the upload hook 4.2-5.3 to 2.2-2.3 us in Vita3K, 0 differ in 476,812 uploads; test patch applied, gating (for batch 132: 131 is testing). Console pair queued
+- 2026-12-26T19:12Z vita 8: #519 attempt 1 reported: the ARM host was slow, not stuck (the GXM stand-in read a shader's text for every pixel); decoded once now, items to 8,600 with every pixel in 1,161 s, 0 differ; gating (for batch 132). Apply runs/issue-519-1/gs-worker-ops.patch in batch/132 once #513 and #519 are both in (and #513's own line on the tt hang)
+- 2026-12-26T19:50Z vita 8: #513 gate PASS; it waits for batch/132 (131 is testing)
+- 2026-12-26T19:59Z vita 8: #519 gate PASS; it waits for batch/132 with #513
+- 2026-12-26T20:03Z vita 8: #527 attempt 1 reported: fillstat/gsfill count triangle area, killat= reaches room 36's explosion (10.65-10.82 M blended K-pixel units a picture); the waterfall's box numbers were 3-9 times too high, its fill is mostly ~210 mist sprites. Two wording patches applied, gating (for batch 132; its -m32 cmdbuf tests ran nowhere yet, the batch's Linux run must). #334's page needs x 31/30 when it is released
+- 2026-12-26T20:08Z vita 8: #527 gate PASS; it waits for batch/132 with #513 and #519. Batch 131: make test-linux PASS on 95ec201c, routes to come
+- 2026-12-26T21:52Z vita 8: batch 131 landed as 6f80300c (#438 #338 #521 #333 #520; tested 95ec201c): 11 routes rc 0, full make test-linux PASS, link check PASS, 0 failed copies. gpu.gsreads fell as #520 meant (tt walk 495 -> 195, gummi 1,178 -> 440, di3scene -14%). gs.snap.pages on the tt walk (71) flagged by the gate: inside one VPK's 59-82. di's last event at 15,951 instead of 16,901: repeated twice on the same VPK (16,901 both) and once with pkpart=0 (16,901): run-to-run. The routes save no pictures; scene_facts same on the other routes. VPK 0.8.317 waits for the owner's install
+- 2026-12-26T21:54Z vita 8: batch/132 = #513 #519 #527 + a doc correction (the host's KH1_HOST_GXM stops were slow frames); testing. #527's -m32 cmdbuf tests must pass in its Linux run. Nearly every queued issue shares files with it, so the next dispatches wait for its landing; only #522 is free
+- 2026-12-26T21:55Z vita 8: #523 dispatched (five table indices, tools and docs only). #522 held for the owner: its fix is a commit in the decomp repository and a push there, which only the owner allows (p3, no change in play expected). After 132 lands: #525, #526, #524, #517 or #433
+- 2026-12-26T22:19Z vita 7+8: owner, 2026-12-26: "put latest vpk on vita": KH-Vita-0.8.317-batch131.vpk (6f80300c, batches 118-131 over 0.8.311) installed, READBACK IDENTICAL (eboot SHA-1 f0d05811), runtime/hw-0.8.313-install/installed-0.8.317.txt. The put-back build is now 0.8.317. The card's config.txt has no line that overrides a new default. The yes was for the install: no check run and no A/B started; ask whether the Vita is free first
+- 2026-12-26T22:20Z vita 7+8: owner, asked whether the Vita is free for the queued tests: "Not now, I'm playing" (on 0.8.317). No device access at all, not even a log read, until the owner says it is free; the queued console A/Bs wait
+- 2026-12-26T22:40Z vita 8: owner: "pull latest log from vita, done playing. and crashed pull that too and fix, it happened when i went to save at save point". Logs, core and a copy of the saves in runtime/owner-crash-20261226. Cause: main memory used up (the heap line's figure 4,096 KiB at the title, -2,048 before the crash; at_pool +2 MiB of .bss since #477, batch 127), a menu's render target got SCE_GXM_ERROR_OUT_OF_MEMORY and vitaGL drew without a scene. Filed #530 (p1), fixed by the coordinator on fix/530-save-point-render-target-memory (e626085f, worktree ../kh1-vita-issue-530; link-only copy ../kh1-vita-hotfix); make test rc 0. Hot-fix VPK build/VPK/KH-Vita-0.8.318-savefix.vpk = develop 6f80300c's code + the fix. Vita session runtime/hw-0.8.317-crash (run.sh, run2.sh) running: old build with 2 MiB less, then the fix, which stays installed. Emulator picture check in runs/issue-530-1
+- 2026-12-26T22:49Z vita 8: #523 reported (reports/523-1.md; all five tables safe with the disc's data, tools/host/idxmax.py), gate running (gate-523-1.log). It found the load menu's write outside D_006450C0 for a folder not ending in 01-99: filed #531 (p3). #530: Vita3K pictures of the room, field menu and Items equal 0.8.317's (window edge only); rtfail=3000 keeps the menu usable but shows noise behind it (docs corrected, 07ceec83). On the Vita 0.8.317 did not crash in old-room4 and old-save, both down to -2,048 KiB; run2.sh goes on, log session-new.log
+- 2026-12-26T22:58Z vita 8: #523 gate PASS (goes into batch 133 when 132 is done). #530 on the Vita: the fixed build's free main memory 10,240 KiB at the title and 5,120 at the lowest (0.8.317: 4,096 / -2,048, room 4's pause menu, both rc 0). parambuf= takes CDRAM, not main memory, so old-tight said nothing; eatmem=N added for that (3d56a4eb). The owner's crash was the session's first menu, after the target a room change makes. The Save Menu by script: runs/issue-530-1/save3.txt (goto 24 -1937, TRIANGLE; never a save). Fixed build with eatmem=: build/VPK/KH-Vita-0.8.319-savefix2.vpk (symbols runs/issue-530-1/sym-0.8.319). runtime/hw-0.8.317-crash/run3.sh runs (session-3.log): fix-save, fix-eat2, fix-eat8, old-eat1, old-eat2, then installs 0.8.319
+- 2026-12-26T23:18Z vita 8: #530 PROVEN on the Vita (run3.sh, session-3.log): 0.8.317's code with eatmem=1 crashes at the Save Menu exactly as the owner's game did (vgl_fast_uniform_copy, address 0); the fix opens both menus with eatmem 0, 2 and 8 (lowest 4,096 / 3,072 / -2,048 KiB; the last leaves small targets out). **The owner's Vita has 0.8.319 now** (develop 6f80300c's code + #530, READBACK IDENTICAL, eboot SHA-1 e8973072): put THIS back after any run until batch 133 is installed. gate-530-1.log PASS; docs and a pad added since (498362ff), gate again: gate-530-1b.log. Small: 'target allocation failed' prints on every try (816 lines in fix-eat8)
+- 2026-12-26T23:23Z vita 8: #530 gate PASS again (gate-530-1b.log, 498362ff): batch 133 = #523 + #530, #530 first. Nothing to dispatch: every ready issue shares a file with batch 132 or #530. The owner's 2026-12-26 log is Wonderland only, so it does not answer #434. Batch 132's host and Linux tests wait in the Docker queue behind crash-recomp's
+- 2026-12-27T00:05Z vita 8: batch 132 stopped before any test had run (its host and Linux tests had waited since 22:55 and 23:33 for the Docker queue, held since 22:29 by spyro-vita's i386 sweep, limit 6 h) and #530 (85665c7c) and #523 (c92aaddf) merged into it; tested again from its new head. The first build's folder is runs/vita/batch-132-76bda8c0
+- 2026-12-27T01:17Z vita 8: batch 132 (8e2c3e46, #513 #519 #527 #530 #523): make test-linux rc 0 (linux-132b.log, 2,470 s; cmdbuf_test and fillarea_test with their mutants included); VPK 0.4.22 built, 116,184 KiB of static memory; its host tests run in Docker, then the Vita3K routes
+- 2026-12-27T02:19Z vita 8: batch 132 landed as f1130432 (#513 #519 #527 #530 #523; tested 8e2c3e46): 11 routes rc 0, full make test-linux PASS, link check PASS, 0 failed copies; VPK 0.8.320. The run's perf gate flagged 4 counters, judged as spread: gpu.gsreads on gummi (7201-8100) is 440, 958, 1,152 in three runs of batch 131's VPK and 1,204, 1,252, 1,156 of 132's (batch 130: 1,178), so the earlier note that #520 brought gummi 1,178 -> 440 was one low run and is withdrawn (tt walk's 495 -> 195 holds: 192 now); dj's 48 was 24 on both VPKs again; tt walk snap.pages 79 is inside 59-82; di3scene snap.pages 1,835 is just over the 1,611-1,798 seen before. More runs (snapbits=0 too) go on in runs/batch-132-check
+- 2026-12-27T02:20Z vita 7+8: dispatched #517, #524, #526, #245 (attempt 1) from 2ca8d3f5; batch 133 open. gummi's gpu.gsreads: batches 119 and 125 had already noted 632-1,312 on one VPK, so 132's 1,156-1,252 is inside it
+- 2026-12-27T02:39Z vita 8: batch 132's counters, all runs. gummi gpu.gsreads 7201-8100: new 1,204 1,252 1,156 816 972; old (95ec201c) 440 958 1,152 1,054 498; new with snapbits=0 518 980 462. The ranges overlap; a slightly higher mean with snapbits=1 (1,080 against 820 and 653) is not ruled out and would be under 0.5 blocks a frame. di3scene gs.snap.pages 3301-7200: new 1,835 1,833, old 1,685 1,797: about 2 % over the old top, 0.01 pages a frame; use 1,611-1,835 as its spread. No action (runs/batch-132-check)
+- 2026-12-27T02:42Z vita 8: #245 attempt 1 reported: the 1.4 s belonged to the window before the load; the load is one ~70 ms step (the unpacking on the game thread), the slow windows are the GS worker making a new scene's textures; docs/vita-build.md, and the watchdog names the slowest step's frame. Gating
+- 2026-12-27T02:43Z vita 8: filed #532 (unpacking by blocks, func_00120040) and #533 (textures of the first pictures after a room change, after #517) from #245's report. Not filed: PR 353's one 4.4 s stop at frame 3,203 of its dj run (seen once, cause unknown); run folders and the logs' build line disagree on the version
+- 2026-12-27T02:52Z vita 8: #245 gate PASS, merged into batch/133 (218a3d4f)
+- 2026-12-27T03:56Z vita 8: #524 attempt 1 reported: a skip run stops the scene's voice once, at the START (part of skipsnd=1): tt's skip at 5,700 with sound on is over at 5,802, not 6,072; di3skip is ~240 frames shorter too (its START falls in a voice line), dc2skip unchanged. So tt's walk window (6000-6900) and di3skip differ from batch 132's in batch 133: compare with skipsnd=0. Console check owed with #521's. Gating
+- 2026-12-27T04:02Z vita 8: #524 gate PASS, merged into batch/133 (364cfc73)
+- 2026-12-27T04:02Z vita 8: batch 133 testing with #245 and #524 (#517 and #526 still running; landing it frees #305, #458 and #531)
+- 2026-12-27T04:56Z vita 8: #526 attempt 1 reported: the script's tint filter is one GPU draw (tintgpu=1; 0 the game's store, loop and load); 867 filtered pictures made 8 stores, not one each. MUST DO in batch 134 before landing: its overrides.tsv rows have only run through a test hook, so run goto=16,31,61 skipscenes=1 with #333's pad on the batch VPK, look for 'tintgpu=1: the tint filter's pictures: N by the GPU' and at a picture of room 31. Console A/B owed (default against tintgpu=0). Gating
+- 2026-12-27T05:01Z vita 8: #526 gate PASS (ca1ceb53); it waits for batch/134, as batch 133 is testing. Filed #534 (fade columns, p3)
+- 2026-12-27T05:35Z vita 8: batch 133 landed as 46b5fdea (#245 #524; tested 54428955): 11 routes rc 0, full make test-linux PASS, link check PASS, 0 failed copies; VPK 0.8.321. The perf gate flagged the tt walk (+2-12 %: the skip is over 264 frames sooner, so 66 black frames of the window now show the field) and gummi snap.pages 1,989 (inside 1,815-2,120). With skipsnd=0 the tt walk equals batch 132's in every counter but snap.pages (runs/batch-133-check). tt's walk baseline is batch 133's from here on
+- 2026-12-27T05:36Z vita 8: batch 134 open with #526 (5ae3403b)
+- 2026-12-27T05:36Z vita 8: dispatched #531 (attempt 1). Batch 134 testing with #526 alone: landing it frees #532, #525, #434 and #534 while #517 runs on
+- 2026-12-27T06:26Z vita 8: batch 134's own VPK (0.4.24): make test-linux PASS on 5966ebb1; #526's check PASS: goto=16,31,61, 867 filtered pictures by the GPU, 45 fade pictures, 0 not made, 0 failed copies; the pictures at 3,300 and 4,500 are sepia as meant (tintgpu=0 is black in Vita3K, known). Routes to come (runs/batch-134-check)
+- 2026-12-27T07:37Z vita 8: batch 134 landed as 1142e955 (#526; tested 5966ebb1): batch-run PASS, 11 routes rc 0, no counter worse, full make test-linux PASS, link check PASS, 0 failed copies; VPK 0.8.322. Console A/B owed: goto=16,31,61 with #333's pad, default against tintgpu=0
+- 2026-12-27T07:38Z vita 8: dispatched #534 (attempt 1); #532 waits for #531's selftest file
+- 2026-12-27T07:49Z vita 8: #531 attempt 1 reported: the card search for BISLPS-25198-?? leaves out folders not ending in 01-99; 21,000 old/new answers equal on made-up cards; 393 checks, 8 mutants; no VPK yet (its relink lacked #526). Gating. Its --link selftest took 1,200 s of a 1,200 s limit on a busy VM
+- 2026-12-27T07:54Z vita 8: #531 gate PASS, merged into batch/135 (31ee0cbe); filed #535 (saves past the 64th are not listed, p2)
+- 2026-12-27T08:09Z hardware: **the owner's Vita has 0.8.322 now** (batch 134, /Users/shayvandam/Projects/kh1-vita/runtime/autopilot/artifacts/vita/1142e955.vpk; owner's words 2026-12-27: "add latest develop build to vita"; READBACK IDENTICAL, eboot SHA-1 ced2c920; log runtime/hw-0.8.322-install): put THIS back after any run. Not started after the install. No runs approved: the Vita stays the owner's until they say it is free
+- 2026-12-28T09:13Z vita 8: the Mac slept from about 12-27 09:30 to 12-28 09:12 (local), nothing was lost: #517's worker was cut off by the network with its runs done, resumed; #534's grabs were made with the screen locked and are being redone. Batch 135 (#531) testing
+- 2026-12-28T09:16Z vita 8: the owner reported two faults on 0.8.322: filed and dispatched #539 (the green Save bar has no top edge) and #540 (wide=1: effects and munny vanish past the 4:3 edge). #536 (crash when a Station of Awakening choice scene is skipped), #537, #538 are another player's: not touched, the owner was asked
+- 2026-12-28T09:24Z vita 8: #517 attempt 1 reported: texthin=1 (default): a frame past the texture budget gives back texels the GPU has instead of refusing (tt at 16 MiB: 976 refusals and 8 of 8 pictures wrong before, 0 and 8 of 8 identical after); default routes give 0 back. Its tile-format.patch (vitagl.c: a tile copy of the same bytes but another format sampled black at 8 MiB) reviewed and committed on the branch by me. The nk == 3 check (off by default) may read texels being freed: diagnostic only. Console pair owed: texthin=0 / 1. Gating
+- 2026-12-28T09:50Z vita 8: batch 135 (611b658f): build rc 0, make test-linux exit 0
+- 2026-12-28T10:01Z vita 8: #517 gate PASS on 0db00dc5: goes into batch 136 (135 is testing)
+- 2026-12-28T12:28Z vita 8: the owner: "yes take on any issues other people have filed including those 3". Queued through autopilot/external-issues.json: #536 (dispatched), #537, #538, #413, #414, #389; covered already: #126, #127, #383 (PR 475, unreleased). #517 (gate PASS) moved from workers to gated_waiting: merge it into batch/136 first, and dispatch nothing that touches its files (texcache.c, vitagl.c, pipes.c, keys_gs.c, docs/emulation-map.md) before that. The Mac slept again 10:11-12:03.
+- 2026-12-28T12:36Z vita 8: the owner said yes to downloading the log zips of #413 and #414: in runtime/issue-413-logs and runtime/issue-414-logs (not in Git). Monstro's chambers read their palettes from pages the GPU drew (300-1,015 ms of readback waits a window, 0 in the Mouth): the first suspect for the black rooms, not proven. Atlantica's logs name no cause; its nine saves reach the rooms. Notes in autopilot/external-issues.json.
+- 2026-12-28T13:02Z vita 8: the owner: "vita is free for testing too", "on 192.168.1.11": a session runs on the installed 0.8.322 (runtime/hw-0.8.322-free, queue.txt; nothing is installed). Reproduced there: #413 (12:5, 12:7, 8:16, 8:17 black) and #414 (9:0, 9:1, 9:15, 8:17 with bars at wide=1). Causes: #413 the palette animations' pass gives whole pages of palettes to a GPU target made of zeros (frame dump, mon-fd/kh1.log); #414 the underwater sway queues its full-screen copy by reference, so the wide stretch table never matches it (the room flag is set in Atlantica's 17 rooms and Agrabah 17 only). Both written into autopilot/external-issues.json
+- 2026-12-28T13:02Z vita 8: #413 dispatched 12:56Z (agent aac9045a7c78d895b, ../kh1-vita-issue-413, branch fix/413-monstro-background-rendering-bugs = develop + #517's branch); its workers[] entry waits for #539's gate to free a slot (5 at most). The five background shells that watched the Vita session, batch 135, #539's gate and two monitors ended together with code 144 at 12:54Z; the programs themselves went on
+- 2026-12-28T13:05Z vita 8: #245 checked in the owner's play logs of 0.8.322 (runtime/owner-play-20261228): 70 reads of the file at lsn 582016, all on the read thread, none with the old 1.4 s stall (29-30 pictures/s at most of them, the worst single frame near one 354 ms). The 600-655 ms frames left in those logs are a room's load (4:1, and the first room), not this file
+- 2026-12-28T13:06Z vita 8: #539 gate PASS (d42f5d1c): waits in gated_waiting for batch 136, after #517. #413 took its workers[] place. Console: 15:6 black, 16:14 after it in the same run is right: only the first map with palette animations after a start is black
+- 2026-12-28T13:14Z vita 8: #538's cause (the munny and EXP numbers, never seen in any build): the HUD's palette sheet is one 1,024-byte image on the PS2 and two variables in the decomp (D_00648230, D_006483B0), 200 KiB apart in our link, so CSA 6 and 7 go up as zeros; the Vita's own hudadd_0.bin has the empty palette. The coordinator wrote the fix itself (one override and a host test with a mutant; ../kh1-vita-issue-538, 0620b3f9): a test relink and Vita3K pictures are queued (runs/issue-538-1/build.sh, pics.sh), then the gate. A scan of the uploads with constant sizes finds no second case; reads past a split variable by other means are not covered (worth an ASAN run of the host with global red zones). #414 is ready to dispatch (brief-414.md, worktree made) when a workers[] place is free. #389: six Deep Jungle rooms look complete on the console
+- 2026-12-28T13:18Z vita 8: #534 reported (reports/534-1.md) and gating (gate-534-1.log): the script's fades sample exactly on the edge between two texels, and 105 of 654 columns showed their left neighbour; tgtedge=1 moves such a sprite's s half a texel on (0 of 654; the GS model shows none). Its test patch for cmdbuf_test.c is applied (aa529bea) and the file added to the issue. Open: one of its four runs with the rule on had dark triangles over the faces at frame 4044 (runs/issue-534-1/fin/win-4044.png); most likely the emulator's vertex fault (#453), not proven: repeat goto=16,31,61 with batch 136's VPK before the frame is judged. Owed on the console: goto=16,31,61, pictures at 3954 or 4238, default against tgtedge=0
+- 2026-12-28T13:18Z vita 8: #538's fix in a test relink (runs/issue-538-1/hudclut.vpk): hud.c's caller jumps to the override; pictures queued on the dj route. A one-file relink with an override row stopped with a TypeError in tools/vita/build.py (readelf names the file only when it gets two): one line, on #538's branch (d1498d64)
+- 2026-12-28T13:25Z vita 8: **batch 135 landed** (804466fc; #531): the save list leaves out folders not numbered 01 to 99. 11 routes rc 0, make test-linux 71 PASS, host link check rc 0. Two counters on tt read "worse" and are run-to-run spread (this batch changes host/port/mc_dir.c only): gs.snap.pages 939 -> 966 pages in 2,100 frames, gpu.gsreads 8 -> 12 in 900 (batches 130 to 132: 175 to 490). VPK build/VPK/KH-Vita-0.8.323-batch135.vpk, not installed: the owner's Vita keeps 0.8.322 until they say otherwise
+- 2026-12-28T13:25Z vita 8: console session (runtime/hw-0.8.322-free), first readings: #521 holds (sk5-on: "stopped 1 effects: -8/18143:1" at 3,397, the next room at 3,413) and #524 holds (sk4-on: START in a line at 5,726, its voice stopped there, the next room at 5,846, over at 5,852). sk3-on never reached Traverse Town's event on this card. New: in sk4-on and sk5-on the memory card stood still for 4.2 to 4.7 s at 67.8 s (a disc read and the log's writer both), and skipguard took the read under way for a wait of the player's and lifted the skip (sk5-on, frame 3,811). The two runs follow two picture runs (28 MB of pictures each way): see whether later runs still do it. The guard's half is filed
+- 2026-12-28T13:27Z **owner, in chat:** "once we have my 2 issues fixed, and other peoples issues resolved, then stop current work. install the build on my vita and ill test, and we'll plan a release." The set: #539 #540 (the owner's), #389 #413 #414 #536 #537 #538 (others'). Nothing else is dispatched from here. One batch (136) with all of them, plus #517 and #534, which are finished. Then: check them on the console, leave that build installed (the owner's yes is the line above), stop the loop, and plan a release with the owner. Nothing is said on others' issues on GitHub before the owner has tested
+- 2026-12-28T13:27Z #334's entry moved from workers[] to held[] (still held for the owner's own words; nothing about it changed), so that #414 has a place
+- 2026-12-28T14:41Z vita 9: #389 settled on the console. The build of that week (720b7c2c, v0.4.0's day) draws Deep Jungle's vines room (5:4) with trees and leaves missing or in flat blue pieces; 0.8.322 draws it whole from both ends with the camera turned round, and the other 17 rooms too (runtime/hw-0.8.322-free/RESULTS.md). Fixed since v0.4.0, no code owed; its Monstro half is #413. 0.8.322 went back after the old build (READBACK IDENTICAL). Next on the Vita: the speed of 0.4.6-rc1 (v0.4.5 plus the sound fix) in tt, di3 and the storm for the release plan, then 0.8.322 back again
+- 2026-12-28T14:41Z #413, #414, #536 and #540: their pictures seen and right in Vita3K (Hollow Bastion 6 black before and drawn after; Atlantica and Agrabah 17 across the wide picture; the Dive's questions asked after START and answered; effects up to both edges); all four wait for their last runs. The console check of the next build is planned in runtime/hw-0.8.324 (18 runs, runs.txt; picture numbers free of the card's old ones). The merged tests of #537 and #538 pass under Linux too (b136-part.log)
+- 2026-12-28T14:47Z #414 reported (runtime/autopilot/reports/414-1.md): done but for the four default routes, which the batch runs; its patch for tests/port_selftest.sh applied on the branch (1f59ae86, the file added to its list) and its gate started. Its new finds, not taken now: goto= is cut at 31 characters with no log line; wide=1 is 4-10 % softer than wide=0
+- 2026-12-28T14:47Z #540: its lens-flare patch (a decomp source) changes no pixel in Traverse Town's eight frames, so it stays out of batch 136 (a follow-up at most). One of its emulator pictures (tt-flare, frame 4650) is scrambled geometry; the same frame is right in the two other runs: #453's Vita3K vertex ring
+- 2026-12-28T14:47Z vita 9: 0.8.322's baseline for the new build: tt 29.43 / 29.32 pictures/s (frames 3900-7800; pkpart=0 29.41 / 29.31, natvbixc=0 29.52, all inside the spread), di3 29.59. 0.4.6-rc1 is on the Vita for three speed runs (put-rel READBACK IDENTICAL 14:44), then 0.8.322 goes back
+- 2026-12-28T14:53Z #414: gate PASS (tests ran 355 s), merged into batch/136 as 6ef4dc08 (6 of 9). Waiting: #413 (its report), #540 and #536 (Vita3K runs)
+- 2026-12-28T14:53Z vita 9: 0.4.6-rc1 (v0.4.5 plus the sound fix) against 0.8.322: tt 29.62 against 29.43 / 29.32 pictures/s, di3 29.77 against 29.59: both at the game's 30. In tt the old build's skip guard lifts the event's skip after 410 frames and the scene plays on; 0.8.322 ends it in 106 frames
+- 2026-12-28T15:09Z #413: reported (396c57a2; pictures right in 12:5, 15:6, 16:14, 8:17), develop merged in. Its gate stops at `refused` on the sentence "No permission was refused": nothing was refused, but only the owner's words settle it (SKILL.md, Permissions). Held out of batch 136, asked in chat; the gate runs again on their yes
+- 2026-12-28T15:09Z #540: reported (faf0473b), viewcheck.patch applied (d720bc40), gating. The lens-flare patches stay out
+- 2026-12-28T15:09Z vita 10: storm on 0.4.6-rc1 27.16 pictures/s; 0.8.322 is back (READBACK IDENTICAL 14:56). runtime/hw-0.8.324/runs.txt has a 4:3 Monstro run too (19 runs)
+- 2026-12-28T15:22Z #413: the owner settled the refusal line in chat ("Yes, merge it", 2026-12-28); the gate ran again: PASS (tests ran 348 s), merged into batch/136 as 93b9d4bf
+- 2026-12-28T15:22Z #540: gate PASS (tests ran 374 s), merged into batch/136 as e23f034e, noted on the issue (8 of 9 with #413)
+- 2026-12-28T15:22Z #536: reported (c14bf80d: a skip run ends at a question; 8 questions put up and answered, the saved bytes equal an unskipped run's), ask-mutants.patch and vita-build-doc.patch applied (4c28dc19), gating
+- 2026-12-28T15:28Z #536: gate PASS (tests ran 343 s), merged into batch/136 as 845d4693. Batch 136 is complete (#517 #539 #534 #538 #537 #414 #540 #413 #536) and testing: the VPK, the routes and the counters in one part, `make test-linux` and `make test-linux-link` beside them (runtime/autopilot/b136.sh)
+- 2026-12-28T16:02Z vita 8: batch 136 (76743c5c: #517 #534 #536 #537 #538 #539 #540 #413 #414) built, KH-Vita-0.4.26, SHA-1 of the eboot 03f34b35; its routes, the Linux set and the link check run. Console, 0.8.322, seven queued A/Bs judged (perf_candidates, runtime/hw-0.8.322-free/RESULTS.md): #516 the item menu 55.3 pictures/s against 43.5, #520 the Darkside fight's end 29.9 against 29.7 with 6 % less GPU thread; #513, #477, #505, #482 no gain in pictures. Next: the build on the owner's Vita once the routes pass (their yes of 2026-12-28), runtime/hw-0.8.324/check.sh.
+- 2026-12-28T16:44Z vita 8: **batch 136 landed** (802a5e1f; #517 #534 #536 #537 #538 #539 #540, and the players' #413 #414; #389 needed no code): 11 routes rc 0, make test-linux 74 PASS, host link check PASS (now a part of its own, `b136.sh link`, 964 s). Counters called worse and why: tt event, tt walk, tt2 walk, di3 day end (vtx.kib +3 to 14 %, gs.blocks +5 to 7 %, gs.cluts +5 to 11 %) are #540's effect sprites past the 4:3 edge, ppp.steps / effects / parts identical; dj prog.binds +2.0 % the same; gummi gpu.gsreads 582 -> 864 in 900 frames is run-to-run spread (440 to 1,312). #534's dark triangles at frame 4044 did not come back in three repeats. VPK build/VPK/KH-Vita-0.8.324-batch136.vpk, installed on the owner's Vita at 16:20 (READBACK IDENTICAL, their yes of 2026-12-28), where runtime/hw-0.8.324/check.sh looks at each fix; the first runs (Monstro 12:5 and 12:7, Atlantica 9:1 9:0 9:15, the munny number, the save bar) are right.
+- 2026-12-28T17:48Z vita 8: 0.8.324's console list is done, 27 runs rc 0 (runtime/hw-0.8.324/RESULTS.md): the eight fixes are seen on the console, and one fault: Monstro's rooms copy a 64 x 256 piece of the display to its top left corner (#543: a texture animation in the display's upper bits taken for a copy of its pixels; 0.8.322 did the same under its black walls). Fixed in a566f5db, batch 137 (151cf19d) builds and tests; its console check waits for the VPK (runtime/hw-0.8.325). A line that stayed on the screen in Atlantica is the test's `goto=` leaving a room while a place name is up, not the game
+- 2026-12-28T18:41Z vita 8: **batch 137 landed** (e2beed42; #543): 11 routes rc 0, make test-linux PASS (2,022 s), host link check PASS (1,888 s on a busy machine). One counter called worse, gummi gpu.gsreads 864 -> 1,066 in 900 frames: the known spread (440 to 1,312). On the owner's Vita (0.8.325, installed 17:57): 36 pictures of Monstro's rooms without the box, 5 of 14 with it when pendhi=0 (runtime/hw-0.8.325/RESULTS.md). #149 closed: goto=3,1,0 used a door of room 0; through its own doors (rows 8 and 10) the Second District has its floor. #535 (the owner: "fix it now"): fixed in 7596d6b7, gate PASS; the search keeps the first names in name order in the caller's table, so all 99 saves are listed. In Vita3K a made-up card of 99 shows "Game data 64" before and 99 after. Batch 138 next.
+- 2026-12-28T20:16Z vita 8: **batch 138 landed** (3197652c; #535): 11 routes rc 0, make test-linux PASS (142 parts, 3,119 s), host link check PASS (1,791 s). Two counters called worse, dj gpu.gsreads 0.040 -> 0.080 (0.080 in batch 132 too) and gummi gs.snap.pages 2.061 -> 2.124 (2.06 to 2.26 in the 14 before): spread; every object but main.c.o and mc_dir.c.o is the same bytes as in batch 137. The first Linux run failed on a test's broken copy that the container's folder order hid: mcnames_test now chooses the order itself (863bf1e7). tools/vita/build.py compiles the platform files four at a time (422255a1): 18 min 40 s against about 24. 0.8.326 is on the owner's Vita (runtime/hw-0.8.326/RESULTS.md); the owner played it and said everything looked and sounded fine, and asked for develop to go to main as a pull request. The owner's set of 2026-12-28 (#539 #540; #389 #413 #414 #536 #537 #538; #543, #535) is done; nothing else is dispatched until the release is planned.
+- 2026-12-28T20:20Z vita 8: the owner: "make sure all changes on develop and open a pr from develop onto main": develop pushed (7de9dd16), PR #544 open (develop -> main, batches 113 to 138), theirs to merge. #535 closed. **The loop is stopped** on the owner's word of 13:25 ("then stop current work [...] and we'll plan a release"): no worker, no batch, nothing queued to start by itself. Next with the owner: the release (runtime/release-next/DRAFT.md: number, notes, when), what to say on the players' issues (#383 #389 #413 #414 #536 #537 #538), #334 (held for their word), #542 (bongurishi wants to try it).

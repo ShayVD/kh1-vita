@@ -1499,6 +1499,10 @@ when called from another thread. It is **on by default**. `KH1_HOST_NATSYNC=0` g
 end prints `kh1-host: natsync=1: N waits for the GPU frame's thread at natmap's tests, M of them still behind after`;
 M counts tests where the room's last draws are in the frame not yet ended, which still take the walk.
 
+**Since #493** `state` no longer holds gsmem's counters: they are the digest line's last field, `work`. So `all` in the
+tables below, which follows `pending`, is that of older builds; from #493 on it is `work` that moves with `pending`, and
+`hashsum.sh` does not read it.
+
 **The Vita is unchanged:** `host/vita` never sets the hook, so `nm_behind` is the old test, and no other code changed.
 
 **Comparing runs:** `tools/host/hashsum.sh REF.log LOG...` prints one line per run: the hash, a digest of all GS
@@ -1644,9 +1648,10 @@ built by `func_00107548` (cheap game code) and read in place by natmap. A native
 C3) is still not done.
 
 Counters: `kh1_dma_nmc_cn[0]` counts chains taken at the call, `[1]` those `nmc_send` refused (walked).
-`kh1_grideff_task_n[0]` counts tasks queued with `grid_task`, `[1]` those sent. None of these are printed yet; the
-watchdog's `natmapcall=` line keeps its counts from `nmc_send`. Off switch: `natmapcall=2` (host
-`KH1_HOST_NATMAPCALL=2`), one config line.
+`kh1_grideff_task_n[0]` counts tasks queued with `grid_task`, `[1]` those sent. The `natmapcall=` line prints them after
+its counts from `nmc_send` (#371; on the Vita in a window where one of them moved): `at the draw task (those taken are
+counted above): N grid tasks queued, N chains taken, N of them refused and walked, N tasks sent instead`. Off switch:
+`natmapcall=2` (host `KH1_HOST_NATMAPCALL=2`), one config line.
 
 **Host check** (ARM Linux `kh1-arm-gxm` under qemu-arm, #317's flags: `KH1_HOST_VITALIKE=1 TRACE=2 GSQ=1 GPUQ=1
 RECQ=1 VU1=1 VU1TR=1 NATIVE=1 WIDE=1 CLOCK=1 GSQ_CHECK=50`), `natmapcall=3` against `KH1_HOST_NATMAPCALL=2`:

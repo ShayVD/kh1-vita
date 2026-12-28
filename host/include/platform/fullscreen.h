@@ -19,11 +19,17 @@
                         * blurs' half-size capture at 0x3600, texel 0 at the view's left edge whatever the
                         * layout); the stretch is the same, only a 512-wide model (the host's) tells the two
                         * apart, reading a copy of a buffer laid out like the target back by the margin */
+#define KH1_FS_REF 32 /* #414: no send of its own: `send` is the packet's data (its first GIF tag), which a chain built
+                       * at run time queues by reference (dmapool.c func_00106cd0's REF tags: the underwater sway's).
+                       * Those qwords alone are stretched, not the chain round them, and only in a send that has no
+                       * row itself (the lens grid sends the same data by a tag of its own) */
 
 typedef struct {
-    const void *send; /* the packet's DMA tag, the send's start */
-    u32 what;         /* KH1_FS_X or KH1_FS_XS, | KH1_FS_U (| KH1_FS_UOWN); or KH1_FS_CLAMP */
+    const void *send; /* the packet's DMA tag, the send's start (KH1_FS_REF: the data's start) */
+    u32 what;         /* KH1_FS_X or KH1_FS_XS, | KH1_FS_U (| KH1_FS_UOWN) (| KH1_FS_REF); or KH1_FS_CLAMP */
     const char *name;
+    s32 off;          /* with KH1_FS_REF | KH1_FS_X: the packet's X less its u, in canvas sixteenths, kept as it is and
+                       * not stretched, so a copy of one texel a pixel stays one */
 } KH1FullScreen;
 
 extern const KH1FullScreen kh1_fullscreen[];

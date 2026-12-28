@@ -11,10 +11,13 @@
  * names the button that does it.  Nothing else changes (the sprite's place, size and colours).  Not part of the PS2
  * build. */
 #include "common.h"
+#include "platform/thread.h"
+#include "platform/gs.h"
 #include "hud/ui.h"
 #include "data/pieces/D_004268B0.h"
 
 int printf(const char *, ...);
+void *memcpy(void *, const void *, unsigned long);
 
 extern Tex_4268b0 D_004267F0[1]; /* hudtex.nostrict_nofill.c: uitex.bin's image 1, the HUD's words and icons */
 void kh1c_func_0024aa48(UiSpr *a, UiPkt *p, Tex_4268b0 *s);
@@ -58,4 +61,31 @@ volatile u32 kh1_hud_counter_starts;
 void func_00244a10(void *a0, s32 a1) {
     kh1c_func_00244a10(a0, a1);
     kh1_hud_counter_starts++;
+}
+
+/* #538 (docs/reddit-report-2026-12.md "No EXP counter"): the HUD's palettes.  On the PS2 they are one 16 x 16 CT32 image
+ * of 1,024 bytes: D_00648230 holds its first 0x180 (CSA 0-5) and D_006483B0, right behind it, the rest (CSA 6: uitex
+ * image 0, the digits and the lock-on marks' parts; CSA 7: image 4, the action and the party marks).  hudtex's
+ * func_00238a70 fills both and hud.c's func_00239368 uploads the 1,024 bytes from D_00648230.  In a port they are two
+ * variables of two objects and the linker does not keep them together, so CSA 6 and 7 went up as whatever came after
+ * D_00648230: zeros, and all that is drawn with them (the munny and EXP numbers first) added nothing to the picture.
+ * This is func_00239368 with the image put together first.  The sheet stays: an upload may be read after the call. */
+#define HUD_CLUT_A 0x180
+#define HUD_CLUT_B 0x280
+typedef struct { u8 b[0x60]; } HudLoadImage; /* sceGsLoadImage, as hud.c has it */
+extern u8 D_00648230[], D_006483B0[]; /* Slot32 [0xc] and [0x14]: eight colours a slot */
+void func_00238a70(void);
+void func_002499f0(void);
+u8 kh1_hud_clut_sheet[HUD_CLUT_A + HUD_CLUT_B] __attribute__((aligned(64)));
+
+void func_00239368(void) {
+    HudLoadImage li;
+    func_00238a70();
+    memcpy(kh1_hud_clut_sheet, D_00648230, HUD_CLUT_A);
+    memcpy(kh1_hud_clut_sheet + HUD_CLUT_A, D_006483B0, HUD_CLUT_B);
+    PlatGsSetDefLoadImage(&li, 0x3FD8, 1, 0, 0, 0, 16, 16);
+    PlatFlushCache(0);
+    PlatGsSyncPath(0, 0);
+    PlatGsExecLoadImage(&li, kh1_hud_clut_sheet);
+    func_002499f0();
 }

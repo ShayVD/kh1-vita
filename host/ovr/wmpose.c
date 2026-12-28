@@ -24,15 +24,17 @@
  *
  * wm_00f5dd78: the game builds a constant RotX(3.141592503) on the unit matrix (not quite a sign flip: sinf of the
  * float nearest pi is 1.5e-7) and makes four 4x4 products.  Here the rotation is computed once, by the same derivation,
- * and the products are ovr_mtxmul inline.
+ * and the products are ovr_mtxmul inline.  With bit 14 too (#307) it is wb_form2, two products and a half.
  *
  * Check mode (host KH1_HOST_WMCHECK=1): each call first runs the game's code on the same inputs (wm_00f65480's with its
  * header's part count set to 0 for that call, so its draw calls run once, from this form), keeps what it wrote (every
  * bone's m and m2; wm_00f5dd78's four matrices), puts the inputs back, runs this form and compares the bytes.  The
- * counts of calls compared and that differ (must be 0) are printed at the end. */
+ * counts of calls compared and that differ (must be 0) are printed at the end.  KH1_HOST_WMCHECK=2 is #307's mutant
+ * (wmobj.c): one lane's last bit changed in wb_form2, so every block call must differ. */
 #include "common.h"
 #include "ovr.h"
 #include "forms.h"
+#include "wv.h"
 
 typedef f32 WpMtx[4][4] __attribute__((aligned(16)));
 typedef struct { f32 rot[4]; f32 pos[4]; f32 sc[4]; s32 parent; u8 pad34[12]; } WpBone;
@@ -211,22 +213,69 @@ static WpWork *wp_form(void **out, s32 a1, WpWork *w, s32 *arg3, WpHdr *h, WpAnm
 /* wm_00f5dd78's RotX(3.141592503) on the unit matrix (A above with that angle), computed once */
 static WpMtx wb_rx;
 static int wb_rx_ok;
+static void wb_rx_make(void) {
+    f32 c, s;
+    ovr_cossin(3.141592503f, &c, &s);
+    __builtin_memset(wb_rx, 0, sizeof wb_rx);
+    wb_rx[0][0] = 1.0f;
+    wb_rx[1][1] = c;
+    wb_rx[1][2] = s + 0.0f;
+    wb_rx[2][1] = -s + 0.0f;
+    wb_rx[2][2] = c;
+    wb_rx[3][3] = 1.0f;
+    wb_rx_ok = 1;
+}
+
+/* #307 (neon= bit 14, "wmobj"): the four products as two and a half.
+ *
+ * func_001bbbd0's matrix R depends on the piece's turn alone (three axis numbers, 12 bits) and a constant table, so
+ * M = R x RotX(pi), the first product, is kept by the turn (a ship has a few of the 24).  N, func_001bbce0's, is a
+ * translation: rows 0-2 of the unit matrix and row 3 (x, y, z, 1).  Row i < 3 of N by M is
+ * ((N0 mi0 + N1 mi1) + N2 mi2) + N3 mi3 with mi3 a +0: the three-term sum depends on the turn alone and is kept too,
+ * and the last term, a zero of N3's lane's sign, is added as the game adds it (it turns a -0 into +0 or leaves it).
+ * Row 3 of M is (0, 0, 0, 1), its lanes +0, so N by it is N3 + 0.  Then the camera's product, in registers. */
+#define WB_TURNS 64
+static struct { u32 key; WpMtx m; WpMtx n; } wb_turn[WB_TURNS] __attribute__((aligned(16)));
+u32 kh1_ovr_wb_made; /* turns made (the rest found) */
+static int wb_mut; /* the check mode's mutant (KH1_HOST_WMCHECK=2) */
+static void wb_form2(WpMtx arg0, WpMtx arg1, WpMtx arg2, WpMtx arg3, s32 arg4) {
+    u32 turn = *(u16 *)(arg4 + 2) & 0xFFF, h = (turn ^ turn >> 5) & (WB_TURNS - 1);
+    WpMtx n;
+    WM c;
+    WV n3, z;
+    s32 i;
+    if (!wb_rx_ok) wb_rx_make();
+    if (wb_turn[h].key != turn + 1) {
+        static const f32 e[3][4] __attribute__((aligned(16))) = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } };
+        func_001bbbd0(wb_turn[h].m, arg4);
+        ovr_mtxmul(wb_turn[h].m, wb_turn[h].m, wb_rx);
+        for (i = 0; i < 3; i++)
+            wv_st(wb_turn[h].n[i], wv_row3(wv_ld(e[0]), wv_ld(e[1]), wv_ld(e[2]), wv_ld(wb_turn[h].m[i])));
+        wb_turn[h].key = turn + 1;
+        kh1_ovr_wb_made++;
+    }
+    func_001bbce0(n, arg4);
+    wm_st(arg1, wm_mul(wm_ld(arg3), wm_ld(wb_turn[h].m)));
+    n3 = wv_ld(n[3]);
+    z = wv_scale(n3, 0.0f);
+    c = wm_ld(arg2);
+    wv_st(arg0[0], wm_row(c, wv_add(wv_ld(wb_turn[h].n[0]), z)));
+    wv_st(arg0[1], wm_row(c, wv_add(wv_ld(wb_turn[h].n[1]), z)));
+    wv_st(arg0[2], wm_row(c, wv_add(wv_ld(wb_turn[h].n[2]), z)));
+    wv_st(arg0[3], wm_row(c, n3));
+    if (wb_mut) ((u32 *)arg0)[0] ^= 1;
+    kh1_ovr_wp_blocks++;
+}
+
 static void wb_form(WpMtx arg0, WpMtx arg1, WpMtx arg2, WpMtx arg3, s32 arg4) {
     WpMtx m, n;
+    if (OVR_ON(OVR_WMOBJ)) {
+        wb_form2(arg0, arg1, arg2, arg3, arg4);
+        return;
+    }
     func_001bbbd0(m, arg4);
     func_001bbce0(n, arg4);
-    if (!wb_rx_ok) {
-        f32 c, s;
-        ovr_cossin(3.141592503f, &c, &s);
-        __builtin_memset(wb_rx, 0, sizeof wb_rx);
-        wb_rx[0][0] = 1.0f;
-        wb_rx[1][1] = c;
-        wb_rx[1][2] = s + 0.0f;
-        wb_rx[2][1] = -s + 0.0f;
-        wb_rx[2][2] = c;
-        wb_rx[3][3] = 1.0f;
-        wb_rx_ok = 1;
-    }
+    if (!wb_rx_ok) wb_rx_make();
     __builtin_memcpy(arg0, wb_rx, 64);
     ovr_mtxmul(m, m, arg0);
     ovr_mtxmul(arg1, arg3, m);
@@ -252,6 +301,7 @@ static void wp_init(void) {
     if (wp_check < 0) {
         const char *e = getenv("KH1_HOST_WMCHECK");
         wp_check = e && atoi(e);
+        wb_mut = e && atoi(e) == 2;
         atexit(wp_report);
     }
 }

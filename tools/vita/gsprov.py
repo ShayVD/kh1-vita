@@ -82,6 +82,8 @@ def main():
     def name(ad, exact):
         if not ad:
             return '-'
+        if ad == 0xffffffff:  # (KH1_DMA_SENDER_REST: the sender census's shared last slot, no one function)
+            return 'the rest'
         e = ad - 1 - off
         if exact and e in syms:
             return syms[e]

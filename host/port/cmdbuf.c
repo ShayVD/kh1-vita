@@ -26,158 +26,273 @@ static void jb_note(const KH1CmdRec *r, const KH1Cmd *c, const KH1GpuVert *xv, c
 static void jb_open(KH1CmdRec *r, const KH1Cmd *c, u32 home, u32 skin);
 static void jb_close(KH1CmdRec *r);
 static void jb_drop(const KH1CmdRec *r);
-extern int kh1_cmd_fillstat;
-extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims, kh1_cmd_fill_a0kpx, kh1_cmd_fill_a0prims,
-    kh1_cmd_fill_a0wkpx;
-u32 kh1_cmd_fill_dkpx[4], kh1_cmd_fill_dn[4], kh1_cmd_fill_adn, kh1_cmd_fill_adk[3], kh1_cmd_fill_adkpx[3]; /* (fill_box: the discarding groups, the alpha readers) */
-/* 0.0.68 (fillstat): a primitive group's bounding box, in K pixels.  2026-11-17 (docs/waterfall-fill.md, the plan's
- * step 1): apart, the blended groups every vertex of which has alpha 0 where alpha 0 leaves the colour as it was: a
- * MODULATE texture function (the source alpha the vertex's times the texel's, or the vertex's), a GS blend whose C is
- * As and D is Cd ((A - B) x 0 + Cd), the GS formula (no frame read), no depth write; a0w those of them that write
- * the frame's alpha (the GS writes As there unless FBMSK keeps it: not free to skip without looking further) */
-/* 2026-12-15 (host KH1_HOST_GSFILL=F0,F1; docs/native-renderer-a.md "The GS path's draws"): the GS path's draws into
- * the 3D target from frame F0 to F1, grouped by texture (TEX0, or the render target sampled), blend formula and state,
- * with the screen their primitives' bounding boxes cover; printed once at F1.  Host only (kh1_host_frame) */
-u32 kh1_cmd_gsfill_f0, kh1_cmd_gsfill_f1;
+/* #527 (docs/DEBUG.md "How much of the screen the draws cover"): the fill counters fillstat= (sums a window) and gsfill=
+ * (by texture and blend) count the area of the GS path's triangles inside the target they draw into, once a frame
+ * (fill_frame, from kh1_cmd_frame).  Until then they added up bounding boxes, also outside the target.
+ *
+ * kh1_cmd_tri_area: a triangle's area, in pixels, inside the rectangle x0 <= x < x1, y0 <= y < y1 (target pixels, as the
+ * scissor): the triangle cut by the four edges in turn, then the shoelace sum.  0 for one outside, one with no area and
+ * one with a corner that is no screen position: a NaN, an infinity, or 2^20 and more (the GS's own reach 4,096).  Its
+ * bits are looked at, so no float comparison is asked about a NaN */
+static int tri_nopos(f32 f) {
+    u32 w;
+    memcpy(&w, &f, 4);
+    return (w & 0x7FFFFFFFu) >= 0x49800000u;
+}
+f32 kh1_cmd_tri_area(const KH1GpuVert *v, s32 x0, s32 y0, s32 x1, s32 y1) {
+    f32 poly[2][16][2], sum = 0.0f; /* (a cut adds one corner to a convex shape; 16 holds any outcome of the rounding) */
+    f32 lim[4];
+    u32 n = 3, m, i, e, cur = 0;
+    if (x1 <= x0 || y1 <= y0) return 0.0f;
+    lim[0] = lim[1] = 0.0f;
+    lim[2] = (f32)(x1 - x0);
+    lim[3] = (f32)(y1 - y0);
+    for (i = 0; i < 3; i++) {
+        if (tri_nopos(v[i].x) || tri_nopos(v[i].y)) return 0.0f;
+        poly[0][i][0] = v[i].x - (f32)x0;
+        poly[0][i][1] = v[i].y - (f32)y0;
+    }
+    for (e = 0; e < 4; e++) { /* left, top, right, bottom */
+        const u32 ax = e & 1;
+        const f32 side = e < 2 ? 1.0f : -1.0f;
+        for (m = 0, i = 0; i < n; i++) {
+            const f32 *a = poly[cur][i], *b = poly[cur][i + 1 == n ? 0 : i + 1];
+            const f32 da = (a[ax] - lim[e]) * side, db = (b[ax] - lim[e]) * side;
+            if (da >= 0.0f) {
+                poly[cur ^ 1][m][0] = a[0];
+                poly[cur ^ 1][m++][1] = a[1];
+            }
+            if ((da >= 0.0f) != (db >= 0.0f)) {
+                poly[cur ^ 1][m][ax] = lim[e];
+                poly[cur ^ 1][m++][ax ^ 1] = a[ax ^ 1] + (b[ax ^ 1] - a[ax ^ 1]) * (da / (da - db));
+            }
+        }
+        cur ^= 1;
+        n = m;
+        if (n < 3) return 0.0f;
+    }
+    for (i = 0; i < n; i++) {
+        const f32 *a = poly[cur][i], *b = poly[cur][i + 1 == n ? 0 : i + 1];
+        sum += a[0] * b[1] - b[0] * a[1];
+    }
+    return (sum < 0.0f ? -sum : sum) * 0.5f;
+}
+
+/* what one draw command of the GS path covers */
+typedef struct {
+    double px, a0px;       /* its triangles' pixels, and those of the triangles whose three corners have alpha 0 */
+    u32 tris, seen, a0; /* its triangles, those with a pixel in the target, and those of alpha 0 among them */
+} FillArea;
+/* Every triangle once: a sprite is its two, a strip its own, a column group's sprite one (batch.h: its command's scissor
+ * is the columns' union by now).  Inside the command's scissor and its pass's target, whatever size that is.  Lines and
+ * points have no area.  Not looked at: the depth and alpha tests, so a pixel they reject counts; a second GPU draw of
+ * the same triangles (AFAIL, DATE's set-up) does not count again */
+static void fill_area(const KH1CmdRec *r, const KH1CmdPass *p, const KH1Cmd *c, FillArea *o) {
+    const KH1BatchKey *k = c->k;
+    const KH1GpuVert *v;
+    const s32 x0 = k->sx0 > 0 ? k->sx0 : 0, y0 = k->sy0 > 0 ? k->sy0 : 0;
+    const s32 x1 = k->sx1 < (s32)p->w ? k->sx1 : (s32)p->w, y1 = k->sy1 < (s32)p->h ? k->sy1 : (s32)p->h;
+    u32 i;
+    memset(o, 0, sizeof *o);
+    if (!c->hasv || c->d->pipe[0].cls != KH1_PA_TRIANGLES || ((u64)c->v0 + c->nv) * sizeof(KH1GpuVert) > r->vring.head) return;
+    v = kh1_cmd_verts(r, c);
+    o->tris = c->nv / 3;
+    for (i = 0; i < o->tris; i++, v += 3) {
+        const f32 px = kh1_cmd_tri_area(v, x0, y0, x1, y1);
+        if (!(px > 0.0f)) continue;
+        o->seen++;
+        o->px += px;
+        if (v[0].rgba[3] | v[1].rgba[3] | v[2].rgba[3]) continue;
+        o->a0++;
+        o->a0px += px;
+    }
+}
+
+/* 0.0.68 (config fillstat=, host KH1_HOST_FILLSTAT): the GS path's pixels summed over every target, in K pixels (1,024),
+ * the blended ones apart: an estimate of the GPU's fill (the 0.0.67 Dive's effects: the GPU ~1.4 s a window busy).
+ * 2026-11-14: opt-in.  2026-11-17 (docs/waterfall-fill.md): also the pixels nothing would miss, and why a shader
+ * discards.  #527: triangle areas; kh1_cmd_fill_prims and the other counts are triangles (they were primitives), and the
+ * native draws kept in the ring are no longer among them (their vertices are not on the screen yet) */
+int kh1_cmd_fillstat = 0;
+u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims, kh1_cmd_fill_a0kpx, kh1_cmd_fill_a0prims, kh1_cmd_fill_a0wkpx;
+u32 kh1_cmd_fill_dkpx[4], kh1_cmd_fill_dn[4], kh1_cmd_fill_adn, kh1_cmd_fill_adk[3], kh1_cmd_fill_adkpx[3];
+/* px more pixels for a counter of K pixels; rem keeps what is less than one (small triangles add up) */
+static void fill_add(u32 *kpx, f32 *rem, double px) {
+    const double t = *rem + px * (1.0 / 1024.0);
+    const u32 k = (u32)t;
+    *kpx += k;
+    *rem = (f32)(t - k);
+}
+static void fillstat(const KH1DrawState *d, const FillArea *a) {
+    static f32 rem[11]; /* all, blended, a0, a0w, dkpx's four, adkpx's three */
+    const KH1PipeKey *pk = &d->pipe[0];
+    int rk;
+    kh1_cmd_fill_prims += a->tris;
+    if (!a->seen) return;
+    fill_add(&kh1_cmd_fill_kpx, &rem[0], a->px);
+    if (pk->blend) {
+        /* (C = As, D = Cd, the GS formula: a fragment of alpha 0 leaves the colour as it was) */
+        const int keeps = d->blend.csel == 0 && (d->blend.abcd >> 6 & 3) == 1 && d->blend.kind != KH1_BLEND_FETCH &&
+                          !pk->shader.fetch;
+        fill_add(&kh1_cmd_fill_bkpx, &rem[1], a->px);
+        /* the triangles every corner of which has alpha 0, where alpha 0 leaves the colour: a MODULATE texture function
+         * (the source alpha the vertex's times the texel's, or the vertex's), no depth write.  a0w: those that write
+         * the frame's alpha (the GS writes As there unless FBMSK keeps it: not free to skip without looking further) */
+        if (a->a0 && keeps && pk->shader.tfx == 0 && !pk->zwrite && d->n == 1) {
+            fill_add(&kh1_cmd_fill_a0kpx, &rem[2], a->a0px);
+            kh1_cmd_fill_a0prims += a->a0;
+            if (d->blend.mask >> 3 & 1) fill_add(&kh1_cmd_fill_a0wkpx, &rem[3], a->a0px);
+        }
+        /* the blended draws whose shader discards (the alpha test), by what replacing the discard with an alpha-0 output
+         * would change: [0] nothing (the colour kept, no depth or alpha write), [1] only the frame's alpha (it writes
+         * it), [2] more (a depth write, a second draw, a blend that does not keep the colour at alpha 0); [3] of [0] +
+         * [1] the tests that fail only at alpha 0 (GREATER 0, NOTEQUAL 0, GEQUAL 1: the failing fragments are alpha 0
+         * already) */
+        if (pk->shader.discard == KH1_DISCARD_FAIL) {
+            const u32 w = !keeps || pk->zwrite || d->n != 1 ? 2 : (pk->mask >> 3 & 1) ? 1 : 0;
+            fill_add(&kh1_cmd_fill_dkpx[w], &rem[4 + w], a->px);
+            kh1_cmd_fill_dn[w] += a->seen;
+            if (w < 2 && ((d->atest.atst == KH1_ATST_GREATER && d->atest.aref == 0) ||
+                          (d->atest.atst == KH1_ATST_NOTEQUAL && d->atest.aref == 0) ||
+                          (d->atest.atst == KH1_ATST_GEQUAL && d->atest.aref == 1))) {
+                fill_add(&kh1_cmd_fill_dkpx[3], &rem[7], a->px);
+                kh1_cmd_fill_dn[3] += a->seen;
+            }
+        }
+    }
+    /* the draws that read the frame's alpha, by kind: [0] a C = Ad blend, [1] a frame read, [2] DATE's set-up */
+    rk = d->setup ? 2 : pk->shader.fetch ? 1 : pk->blend && d->blend.csel == 1 ? 0 : -1;
+    if (rk >= 0) {
+        kh1_cmd_fill_adn += a->seen;
+        kh1_cmd_fill_adk[rk] += a->seen;
+        fill_add(&kh1_cmd_fill_adkpx[rk], &rem[8 + rk], a->px);
+    }
+}
+
+/* 2026-12-15 (gsfill; host KH1_HOST_GSFILL=F0,F1, #527: config gsfill=F0,F1,STEP; docs/native-renderer-a.md "The GS
+ * path's draws"): the GS path's draws into the 3D target from frame F0 to F1, grouped by texture (TEX0, or the render
+ * target sampled), blend formula and state, with their pixels; the 30 largest printed at F1, and with a STEP again
+ * every STEP frames.  The native draws kept in the ring (matrices, skinned, joined indices) are groups too, with their
+ * vertices only: those are not on the screen yet.  The table (56 KiB) is taken from the heap when the first frame is
+ * counted */
+u32 kh1_cmd_gsfill_f0, kh1_cmd_gsfill_f1, kh1_cmd_gsfill_step;
 unsigned long kh1_host_frame(void) __attribute__((weak));
-typedef struct { u32 tex0, tex1, samples, abcd, fl, draws, cmds, nv; double kpx; } GfGrp;
-static GfGrp gfg[1024];
-static u32 gfn, gf_done, gf_lost, gf_calls, gf_lastf;
-static double gf_all;
+void *calloc(__SIZE_TYPE__, __SIZE_TYPE__);
+#define GF_MAX 1024
+typedef struct { u32 tex0, tex1, samples, abcd, fl, cmds, tris, nv; double px; } GfGrp;
+static GfGrp *gfg;
+static u32 gfn, gf_done, gf_lost, gf_pics, gf_lastf;
+static double gf_all, gf_blend;
 static void gsfill_report(void) {
-    u32 i, j, nf = kh1_cmd_gsfill_f1 - kh1_cmd_gsfill_f0, top[30], nt = 0;
-    if (!nf) return;
+    u32 i, j, top[30], nt = 0;
+    const double per = gf_pics ? 1.0 / gf_pics : 0.0;
     for (i = 0; i < 30 && i < gfn; i++) {
         u32 b = ~0u;
         for (j = 0; j < gfn; j++) {
             u32 q, taken = 0;
             for (q = 0; q < nt; q++) taken |= top[q] == j;
-            if (!taken && (b == ~0u || gfg[j].kpx + gfg[j].cmds * 0.05 > gfg[b].kpx + gfg[b].cmds * 0.05)) b = j;
+            /* (a draw weighs as 50 pixels, so that the native groups are listed too) */
+            if (!taken && (b == ~0u || gfg[j].px + gfg[j].cmds * 50.0 > gfg[b].px + gfg[b].cmds * 50.0)) b = j;
         }
         top[nt++] = b;
     }
-    printf("kh1-host: gsfill frames %u-%u: the GS path's draws into the 3D target cover %.0f K pixels a frame (bounding "
-           "boxes) in %u groups%s\n", kh1_cmd_gsfill_f0, kh1_cmd_gsfill_f1, gf_all / nf, gfn, gf_lost ? " (groups full)" : "");
+    printf("kh1-host: gsfill frames %u-%u: %u pictures recorded; the GS path's triangles cover %.0f K pixels of the 3D "
+           "target a picture, %.0f K of them blended, in %u groups%s\n", kh1_cmd_gsfill_f0, kh1_cmd_gsfill_f1, gf_pics,
+           gf_all * per / 1024.0, gf_blend * per / 1024.0, gfn, gf_lost ? " (groups full)" : "");
     for (i = 0; i < nt; i++) {
         const GfGrp *g = &gfg[top[i]];
-        static const char *sn[4] = { "GS", "native(mat)", "native(skin)", "native(idx)" };
-        printf("kh1-host: gsfill %5.1f%% %7.1f Kpx %6.1f draws %7.1f prims %7.0f verts /frame: %s %s tbp %04x psm %02x %ux%u abcd %02x%s%s%s%s\n",
-               100.0 * g->kpx / (gf_all > 0 ? gf_all : 1), g->kpx / nf, (double)g->cmds / nf, (double)g->draws / nf,
-               (double)g->nv / nf, sn[g->fl >> 4 & 3],
-               g->samples ? "target" : "texture", g->tex0 & 0x3fff, g->tex0 >> 20 & 0x3f, 1u << (g->tex0 >> 26 & 15),
-               1u << ((g->tex0 >> 30 | g->tex1 << 2) & 15), g->abcd & 0xff, g->fl & 1 ? " blend" : " opaque",
+        static const char *const src[4] = { "GS", "native(mat)", "native(skin)", "native(idx)" };
+        const u32 f = g->abcd & 0xCF; /* (C, bits 4-5, is As, Ad or FIX) */
+        printf("kh1-host: gsfill %5.1f%% %7.1f Kpx %6.1f draws %7.1f tris %7.0f verts /picture: %s %s tbp %04x psm %02x "
+               "%ux%u%s abcd %02x%s%s%s%s\n",
+               100.0 * g->px / (gf_all > 0.0 ? gf_all : 1.0), g->px * per / 1024.0, g->cmds * per, g->tris * per,
+               g->nv * per, src[g->fl >> 4 & 3], g->samples ? "target" : "texture", g->tex0 & 0x3fff,
+               g->tex0 >> 20 & 0x3f, 1u << (g->tex0 >> 26 & 15), 1u << ((g->tex0 >> 30 | g->tex1 << 2) & 15),
+               g->fl & 1 ? " blend" : " opaque", g->abcd & 0xff,
+               !(g->fl & 1) ? "" : f == 0x44 ? " (over)" : f == 0x48 ? " (adds)" : f == 0x42 ? " (subtracts)" : "",
                g->fl & 2 ? " discard" : "", g->fl & 4 ? " zwrite" : "", g->fl & 8 ? " ztest" : "");
     }
 }
-void kh1_cmd_gsfill_end(void) { /* (at exit: the report if frame F1 was never reached) */
-    printf("kh1-host: gsfill: %u GS path primitives seen, the last at frame %u%s\n", gf_calls, gf_lastf,
-           gf_done ? "" : " (F1 not reached: the report so far)");
-    if (!gf_done) {
-        kh1_cmd_gsfill_f1 = gf_lastf > kh1_cmd_gsfill_f0 ? gf_lastf : kh1_cmd_gsfill_f0 + 1;
-        gsfill_report();
-    }
+void kh1_cmd_gsfill_end(void) { /* (at the host's exit: the report if frame F1 was never reached) */
+    printf("kh1-host: gsfill: the last frame recorded %u%s\n", gf_lastf, gf_done ? "" : " (F1 not reached: the report so far)");
+    if (gf_done) return;
+    kh1_cmd_gsfill_f1 = gf_lastf > kh1_cmd_gsfill_f0 ? gf_lastf : kh1_cmd_gsfill_f0 + 1;
+    gsfill_report();
 }
-/* a primitive of the GS path (src 0: its screen box counted) or a native draw kept in the ring (src 1 matrices, 2 skinned,
- * 3 joined indices: its vertices are not on the screen yet, so its draws and vertices only) */
-static void gsfill(u32 rt, const KH1GpuVert *w, u32 n, const KH1DrawState *d, u32 samples, u32 src, u32 first) {
-    u32 f, j, fl;
-    f32 x0, x1, y0, y1, ar = 0.0f;
-    if (!kh1_cmd_gsfill_f1 || !kh1_host_frame || gf_done || !n) return;
-    f = (u32)kh1_host_frame();
-    gf_calls++;
-    gf_lastf = f;
-    if (f < kh1_cmd_gsfill_f0) return;
+/* is this frame counted?  Prints the window that ended before it */
+static int gsfill_on(void) {
+    u32 f;
+    if (!kh1_cmd_gsfill_f1 || gf_done || !kh1_host_frame) return 0;
+    gf_lastf = f = (u32)kh1_host_frame();
+    if (f < kh1_cmd_gsfill_f0) return 0;
     if (f >= kh1_cmd_gsfill_f1) {
-        gf_done = 1;
         gsfill_report();
-        return;
-    }
-    if (rt != KH1_RT_MAIN) return;
-    if (!src && w) {
-        x0 = x1 = w[0].x;
-        y0 = y1 = w[0].y;
-        for (j = 1; j < n; j++) {
-            if (w[j].x < x0) x0 = w[j].x;
-            if (w[j].x > x1) x1 = w[j].x;
-            if (w[j].y < y0) y0 = w[j].y;
-            if (w[j].y > y1) y1 = w[j].y;
+        if (!kh1_cmd_gsfill_step) {
+            gf_done = 1;
+            return 0;
         }
-        ar = (x1 - x0) * (y1 - y0);
-        if (!(ar > 0.0f && ar < 1.0e7f)) ar = 0.0f;
+        kh1_cmd_gsfill_f0 = f - (f - kh1_cmd_gsfill_f1) % kh1_cmd_gsfill_step;
+        kh1_cmd_gsfill_f1 = kh1_cmd_gsfill_f0 + kh1_cmd_gsfill_step;
+        gfn = gf_lost = gf_pics = 0;
+        gf_all = gf_blend = 0.0;
     }
-    fl = (d->pipe[0].blend ? 1u : 0u) | (d->pipe[0].shader.discard ? 2u : 0u) | (d->pipe[0].zwrite ? 4u : 0u) |
-         (d->pipe[0].ztest != KH1_ZTST_ALWAYS ? 8u : 0u) | src << 4;
-    for (j = 0; j < gfn; j++)
-        if (gfg[j].tex0 == d->tex0_lo && gfg[j].tex1 == d->tex0_hi && gfg[j].samples == samples &&
-            gfg[j].abcd == d->u.abcd && gfg[j].fl == fl) break;
+    if (!gfg && !(gfg = (GfGrp *)calloc(GF_MAX, sizeof *gfg))) {
+        printf("kh1-host: gsfill: no memory for its table, nothing counted\n");
+        gf_done = 1;
+        return 0;
+    }
+    return 1;
+}
+/* a draw command into the 3D target; src: 0 the GS path's, 1 to 3 a native draw kept in the ring */
+static void gsfill(const KH1Cmd *c, u32 src, const FillArea *a) {
+    const KH1DrawState *d = c->d;
+    const KH1PipeKey *pk = &d->pipe[0];
+    const u32 abcd = pk->blend ? d->blend.abcd : 0;
+    const u32 fl = (pk->blend ? 1u : 0u) | (pk->shader.discard ? 2u : 0u) | (pk->zwrite ? 4u : 0u) |
+                   (pk->ztest != KH1_ZTST_ALWAYS ? 8u : 0u) | src << 4;
+    GfGrp *g = gfg;
+    u32 j;
+    gf_all += a->px;
+    if (pk->blend) gf_blend += a->px;
+    for (j = 0; j < gfn; j++, g++)
+        if (g->tex0 == d->tex0_lo && g->tex1 == d->tex0_hi && g->samples == c->samples && g->abcd == abcd && g->fl == fl) break;
     if (j == gfn) {
-        if (gfn == 1024) { gf_lost++; return; }
+        if (gfn == GF_MAX) { gf_lost++; return; }
         gfn++;
-        memset(&gfg[j], 0, sizeof gfg[j]);
-        gfg[j].tex0 = d->tex0_lo;
-        gfg[j].tex1 = d->tex0_hi;
-        gfg[j].samples = samples;
-        gfg[j].abcd = d->u.abcd;
-        gfg[j].fl = fl;
+        memset(g, 0, sizeof *g);
+        g->tex0 = d->tex0_lo;
+        g->tex1 = d->tex0_hi;
+        g->samples = c->samples;
+        g->abcd = abcd;
+        g->fl = fl;
     }
-    gfg[j].draws++;
-    gfg[j].cmds += first;
-    gfg[j].nv += n;
-    gfg[j].kpx += ar / 1024.0;
-    gf_all += ar / 1024.0;
+    g->cmds++;
+    g->tris += a->tris;
+    g->nv += c->nv;
+    g->px += a->px;
 }
-static void fill_box(const KH1GpuVert *w, u32 n, const KH1DrawState *d) {
-    f32 x0 = w[0].x, x1 = w[0].x, y0 = w[0].y, y1 = w[0].y, ar;
-    u32 j, a = w[0].rgba[3];
-    for (j = 1; j < n; j++) {
-        if (w[j].x < x0) x0 = w[j].x;
-        if (w[j].x > x1) x1 = w[j].x;
-        if (w[j].y < y0) y0 = w[j].y;
-        if (w[j].y > y1) y1 = w[j].y;
-        a |= w[j].rgba[3];
-    }
-    ar = (x1 - x0) * (y1 - y0);
-    if (ar > 0.0f && ar < 1.0e7f) {
-        u32 k = (u32)(ar * (1.0f / 1024.0f));
-        kh1_cmd_fill_kpx += k;
-        if (d->pipe[0].blend) {
-            /* (C = As, D = Cd, the GS formula: a fragment of alpha 0 leaves the colour as it was) */
-            int keeps = d->blend.csel == 0 && (d->blend.abcd >> 6 & 3) == 1 && d->blend.kind != KH1_BLEND_FETCH &&
-                        !d->pipe[0].shader.fetch;
-            kh1_cmd_fill_bkpx += k;
-            if (!a && keeps && d->pipe[0].shader.tfx == 0 && !d->pipe[0].zwrite && d->n == 1) {
-                kh1_cmd_fill_a0kpx += k;
-                kh1_cmd_fill_a0prims++;
-                if (d->blend.mask >> 3 & 1) kh1_cmd_fill_a0wkpx += k;
-            }
-            /* 2026-11-17 (docs/waterfall-fill.md): the blended groups whose shader discards (the alpha test), by what
-             * replacing the discard with an alpha-0 output would change: [0] nothing (the colour kept, no depth or
-             * alpha write), [1] only the frame's alpha (it writes it), [2] more (a depth write, a second draw, a
-             * blend that does not keep the colour at alpha 0); [3] of [0] + [1] the tests that fail only at alpha 0
-             * (GREATER 0, NOTEQUAL 0, GEQUAL 1: the failing fragments are alpha 0 already) */
-            if (d->pipe[0].shader.discard == KH1_DISCARD_FAIL) {
-                u32 w2 = !keeps || d->pipe[0].zwrite || d->n != 1 ? 2 : (d->pipe[0].mask >> 3 & 1) ? 1 : 0;
-                kh1_cmd_fill_dkpx[w2] += k;
-                kh1_cmd_fill_dn[w2]++;
-                if (w2 < 2 && ((d->atest.atst == KH1_ATST_GREATER && d->atest.aref == 0) ||
-                               (d->atest.atst == KH1_ATST_NOTEQUAL && d->atest.aref == 0) ||
-                               (d->atest.atst == KH1_ATST_GEQUAL && d->atest.aref == 1)))
-                    kh1_cmd_fill_dkpx[3] += k, kh1_cmd_fill_dn[3]++;
-            }
-        }
-        /* (the groups that read the frame's alpha: a blend with C = Ad, a frame read, DATE's set-up) */
-        { /* (by kind: [0] a C = Ad blend, [1] a frame read, [2] DATE's set-up; their pixels) */
-            int rk = d->setup ? 2 : d->pipe[0].shader.fetch ? 1 : d->pipe[0].blend && d->blend.csel == 1 ? 0 : -1;
-            if (rk >= 0) {
-                kh1_cmd_fill_adn++;
-                kh1_cmd_fill_adk[rk]++;
-                if (ar > 0.0f && ar < 1.0e7f) kh1_cmd_fill_adkpx[rk] += (u32)(ar * (1.0f / 1024.0f));
-            }
+/* the frame's draws, as they go to the GPU (after what kh1_cmd_frame drops, joins and moves) */
+static void fill_frame(const KH1CmdRec *r) {
+    const int by_group = gsfill_on();
+    u32 i, main_draws = 0;
+    if (!by_group && !kh1_cmd_fillstat) return;
+    for (i = 0; i < r->ncmd; i++) {
+        const KH1Cmd *c = &r->cmd[i];
+        const u32 src = c->xi32 ? 3 : c->skin ? 2 : c->nmat ? 1 : 0;
+        const KH1CmdPass *p;
+        FillArea a;
+        if (c->kind != KH1_CMD_DRAW || c->xv || !c->nv || c->lost || c->pass >= r->npass) continue;
+        p = &r->pass[c->pass];
+        if (src) memset(&a, 0, sizeof a);
+        else fill_area(r, p, c, &a);
+        if (!src && kh1_cmd_fillstat) fillstat(c->d, &a);
+        if (by_group && p->rt == KH1_RT_MAIN) {
+            gsfill(c, src, &a);
+            main_draws++;
         }
     }
-    kh1_cmd_fill_prims++;
+    if (main_draws) gf_pics++;
 }
-extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims;
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
@@ -198,9 +313,18 @@ static u32 tgt_find(KH1CmdRec *r, u32 key, int add) {
     return r->ntgt++;
 }
 
+/* #486 (config.txt tgtpsm=, default 1): a transfer's targets by the pages its rectangle really lies in, worked out by
+ * the transfer's own format; 0 = as before (tgt_at_ct32: every format taken for CT32, and every page between the first
+ * and the last taken for touched); 2 = 1 with its check: the pages found again texel by texel with gsmem.c's
+ * addresses, and the transfers whose target is another than tgtpsm=0's counted (kh1_cmd_tp_*) */
+int kh1_cmd_tgtpsm = 1;
+volatile u32 kh1_cmd_tp_n[4], kh1_cmd_tp_false[4], kh1_cmd_tp_missed[4], kh1_cmd_tp_other[4], kh1_cmd_tp_checked,
+    kh1_cmd_tp_bad, kh1_cmd_tp_saved, kh1_cmd_tp_added;
+u32 kh1_gsmem_addr(u32 psm, u32 bp, u32 bw, u32 x, u32 y) __attribute__((weak)); /* (not in tools/host/drawpipes.py's link) */
+
 /* session 127: 1 + the target whose pages the rectangle (x, y) w x h of a buffer at block bp, bw wide lies in
  * (page granularity, a CT32 page's 64 x 32 pixels, as host/null/gsmem.c marks them), 0 none */
-static u8 tgt_at(const KH1CmdRec *r, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h) {
+static u8 tgt_at_ct32(const KH1CmdRec *r, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h) {
     u32 p0, p1, i;
     if (!bw) bw = 1;
     if (!w) w = 1;
@@ -213,6 +337,90 @@ static u8 tgt_at(const KH1CmdRec *r, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h)
     }
     return 0;
 }
+
+/* the first target with a page of pg (512 bits), 1 + its index, 0 none */
+static u8 tp_first(const KH1CmdRec *r, const u32 *pg) {
+    u32 i, q;
+    for (i = 0; i < r->ntgt; i++) {
+        u32 f = r->tgt[i] >> 8 & 0xFFF;
+        for (q = f; q < f + r->tpages[i] && q < 512; q++)
+            if (pg[q >> 5] >> (q & 31) & 1) return (u8)(i + 1);
+    }
+    return 0;
+}
+/* a block's number in its page, from its column and row there: 8 x 4 blocks (CT32, T8), 4 x 8 (CT16, T4), CT16S's */
+static u32 tp_blk(u32 kind, u32 x, u32 y) {
+    if (kind == 0) return (x & 1) | (y & 1) << 1 | (x & 2) << 1 | (y & 2) << 2 | (x & 4) << 2;
+    if (kind == 1) return (y & 1) | (x & 1) << 1 | (y & 2) << 1 | (x & 2) << 2 | (y & 4) << 2;
+    return (y & 1) | (x & 1) << 1 | (y & 4) | (y & 2) << 2 | (x & 2) << 3;
+}
+/* #486: the pages a rectangle of a buffer lies in, by its format, into pg (512 bits).  A page: 64 x 32 (the 32-bit formats, T8H, T4HL and T4HH in their upper
+ * bits), 64 x 64 (16-bit), 128 x 64 (T8), 128 x 128 (T4).  A buffer that starts inside a page (BP's low 5 bits) has
+ * its page's last blocks in the next one, so there each block of the rectangle is looked at */
+void kh1_cmd_rect_pages(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, u32 *pg) {
+    u32 kind = 0, lw = 6, lh = 5, lbw = 3, lbh = 3, row = bw, cx, cy, bx, by, x1, y1, o = bp & 31;
+    if ((psm & 0xF) == 2 || (psm & 0xF) == 0xA) kind = psm & 8 ? 2 : 1, lh = 6, lbw = 4;
+    else if (psm == 0x13) lw = 7, lh = 6, lbw = 4, lbh = 4, row = bw >> 1;
+    else if (psm == 0x14) kind = 1, lw = 7, lh = 7, lbw = 5, lbh = 4, row = bw >> 1;
+    if (!w) w = 1;
+    if (!h) h = 1;
+    x1 = x + w - 1;
+    y1 = y + h - 1;
+    memset(pg, 0, 16 * sizeof pg[0]);
+    for (cy = y >> lh; cy <= y1 >> lh; cy++)
+        for (cx = x >> lw; cx <= x1 >> lw; cx++) {
+            /* (coordinates wrap at 2048, pages at 512) */
+            u32 q = (bp >> 5) + (cy & (2047 >> lh)) * row + (cx & (2047 >> lw)), q1 = (q + 1) & 511;
+            u32 bx0, bx1, by0, by1;
+            q &= 511;
+            if (!o) {
+                pg[q >> 5] |= 1u << (q & 31);
+                continue;
+            }
+            bx0 = cx == x >> lw ? (x & ((1u << lw) - 1)) >> lbw : 0;
+            bx1 = cx == x1 >> lw ? (x1 & ((1u << lw) - 1)) >> lbw : (1u << (lw - lbw)) - 1;
+            by0 = cy == y >> lh ? (y & ((1u << lh) - 1)) >> lbh : 0;
+            by1 = cy == y1 >> lh ? (y1 & ((1u << lh) - 1)) >> lbh : (1u << (lh - lbh)) - 1;
+            for (by = by0; by <= by1; by++)
+                for (bx = bx0; bx <= bx1; bx++)
+                    if (o + tp_blk(kind, bx, by) < 32) pg[q >> 5] |= 1u << (q & 31);
+                    else pg[q1 >> 5] |= 1u << (q1 & 31);
+        }
+}
+static u8 tgt_at(const KH1CmdRec *r, u32 bp, u32 bw, u32 psm, u32 x, u32 y, u32 w, u32 h) {
+    u32 pg[16];
+    if (!kh1_cmd_tgtpsm) return tgt_at_ct32(r, bp, bw, x, y, w, h);
+    kh1_cmd_rect_pages(psm, bp, bw, x, y, w, h, pg);
+    return tp_first(r, pg);
+}
+/* tgtpsm=2: the answer `got` against the texels' own addresses, and against tgtpsm=0's (kind: 0 an upload, 1 a copy's
+ * destination, 2 its source, 3 a CLUT load); returns tgtpsm=0's */
+static u8 tp_check(const KH1CmdRec *r, u32 kind, u8 got, u32 bp, u32 bw, u32 psm, u32 x, u32 y, u32 w, u32 h) {
+    u8 old = tgt_at_ct32(r, bp, bw, x, y, w, h);
+    u32 pg[16], xx, yy;
+    kh1_cmd_tp_n[kind]++;
+    if (old != got) {
+        if (!got) kh1_cmd_tp_false[kind]++;
+        else if (!old) kh1_cmd_tp_missed[kind]++;
+        else kh1_cmd_tp_other[kind]++;
+    }
+    if (!kh1_gsmem_addr || kh1_gsmem_addr(psm, 0, 1, 0, 0) == ~0u) return old;
+    memset(pg, 0, sizeof pg);
+    for (yy = y; yy < y + (h ? h : 1); yy++)
+        for (xx = x; xx < x + (w ? w : 1); xx++) {
+            u32 a = kh1_gsmem_addr(psm, bp, bw, xx, yy), sh = psm == 0x14 ? 14 : psm == 0x13 ? 13 : (psm & 0xF) == 2 ||
+                    (psm & 0xF) == 0xA ? 12 : 11; /* (a page's units) */
+            pg[a >> sh >> 5 & 15] |= 1u << (a >> sh & 31);
+        }
+    kh1_cmd_tp_checked++;
+    if (tp_first(r, pg) != got && kh1_cmd_tp_bad++ < 16)
+        printf("kh1: tgtpsm check: buffer %04x bw %u psm %02x (%u, %u) %u x %u: target %u, by its texels %u\n", bp, bw,
+               psm, x, y, w, h, got, tp_first(r, pg));
+    return old;
+}
+/* tgtpsm=2: the scene ends tgtpsm=0 would have asked for (as r->split and r->pwrote, of one recorder) */
+static u8 tp_split;
+static u32 tp_pwrote;
 
 /* session 137v: the GS pages of a buffer rectangle marked (mode 1), cleared (0) or tested (2) as the CPU's latest
  * write: an upload into a target's pages after its draws (the characters' textures and CLUTs stream into the slot
@@ -441,9 +649,15 @@ static void new_cmd(KH1CmdRec *r, const KH1BatchKey *k, const KH1DrawState *d, c
     KH1CmdState *s;
     u8 *u, wtex;
     u32 smp = sampled(r, d, &wtex);
-    int same = r->npass && same_pass(&r->pass[r->npass - 1], k);
+    int same = r->npass && same_pass(&r->pass[r->npass - 1], k), was = 0;
+    if (kh1_cmd_tgtpsm >= 2) was = tp_split || (smp && (tp_pwrote >> (smp - 1) & 1));
     if (same && !r->split && smp && (r->pwrote >> (smp - 1) & 1)) r->split = 1, spl_note(r, 1, smp); /* a target written in this pass */
     if (same && r->split) r->frame.splits++;
+    if (kh1_cmd_tgtpsm >= 2) {
+        if (same && was != (r->split != 0)) ++*(was ? &kh1_cmd_tp_saved : &kh1_cmd_tp_added);
+        if (!same || was) tp_pwrote = 0;
+        tp_split = 0;
+    }
     if (!same || r->split) {
         new_pass(r, k, rp);
         r->pwrote = 0;
@@ -684,6 +898,40 @@ no:
     return 0;
 }
 
+/* #534 (config tgtedge=; docs/ending-load.md "The fade's shifted columns").  A vertex lies half a pixel right of the GS's
+ * place (primasm.h), so a sprite that copies a target a pixel a pixel with whole texels at whole pixels (x 1792 .. 2304,
+ * u 0 .. 512: the script's fade, D_002B6490) is sampled exactly on the edge between two texels.  The GS takes the texel
+ * that starts there; the GPU's rounding took the one before it in 105 of the 654 columns compared.  1, the default: such
+ * a sprite's s is moved half a GS texel on, to the middle of the texel the GS takes.  0: as before.
+ * Only a sprite with UV of a sampled target (KH1Cmd.samples), with the nearest filter and no region on u, that is 1:1 in
+ * x (u - x the same at both ends) and on the edge, both within 1/32 pixel: a sprite off the edge (u 0.5 .. 512.5, or x
+ * 1791.5), a scaled one, a filtered one and every other texture keep their s.  kh1_cmd_tgtedge_n counts those moved */
+#define TGTEDGE_TOL (1.0f / 32.0f)
+int kh1_cmd_tgtedge = 1;
+volatile u32 kh1_cmd_tgtedge_n;
+static int edge_draw(const KH1Cmd *c, const KH1DrawState *d) {
+    return c->samples && kh1_cmd_tgtedge && d->pipe[0].shader.fst && !d->sampler.linear &&
+           d->sampler.u.shader == KH1_SHADER_NONE;
+}
+/* what to add to the s of a sprite's six vertices (before sk; + sof is the margin prim() adds): half a texel over 2^TW, or 0 */
+static f32 edge_shift(const KH1Cmd *c, const KH1DrawState *d, const KH1RenderPass *rp, const KH1GpuVert *v) {
+    u32 lw = d->tex0_lo >> 26 & 15, i;
+    f32 tw = (f32)(1u << (lw > 10 ? 10 : lw)), o0, o1, e;
+    if (rp->scale <= 0.0f || v[1].x == v[0].x) return 0.0f;
+    for (i = 2; i < 6; i++) /* (primasm.c's sprite: two ends in x, each with one s) */
+        if (!(v[i].x == v[0].x && v[i].s == v[0].s) && !(v[i].x == v[1].x && v[i].s == v[1].s)) return 0.0f;
+    o0 = (v[0].s + c->sof) * tw - v[0].x / rp->scale; /* (GS texels, GS pixels from the target's left edge) */
+    o1 = (v[1].s + c->sof) * tw - v[1].x / rp->scale;
+    e = o1 - o0;
+    if (e > TGTEDGE_TOL || e < -TGTEDGE_TOL) return 0.0f;
+    e = o0 + 0.5f; /* where the texel starts that a pixel's middle falls in: whole on the edge */
+    e -= (f32)(s32)e;
+    if (e < 0.0f) e += 1.0f;
+    if (e > TGTEDGE_TOL && e < 1.0f - TGTEDGE_TOL) return 0.0f;
+    kh1_cmd_tgtedge_n++;
+    return 0.5f / tw;
+}
+
 static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     const KH1DrawState *d = r->in_d;
     const KH1RenderPass *rp = r->in_p;
@@ -804,8 +1052,12 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
         c->lost = 1;
     } else {
         if (v) memcpy(at, v, n * stride);
-        if (v && stride == (u32)sizeof(KH1GpuVert) && kh1_cmd_fillstat) /* 0.0.68: the screen the GS path's draws cover */
-            fill_box((const KH1GpuVert *)v, n, d);
+        if (v && n == 6 && !xj_native && edge_draw(c, d) && stride == (u32)sizeof(KH1GpuVert)) {
+            f32 e = edge_shift(c, d, rp, v);
+            u32 i;
+            if (e != 0.0f)
+                for (i = 0; i < 6; i++) ((KH1GpuVert *)at)[i].s += e;
+        }
         if (v && c->sk != 0.0f && stride == (u32)sizeof(KH1GpuVert)) { /* wide screen: s (over TW's 2^n texels) over the target's whole width, the same texels: a
                              * full-screen pass's u, stretched to the view, runs past 512 (the frame copy's 0 .. 678) */
             u32 i;
@@ -915,6 +1167,7 @@ int kh1_cmd_prims_ok(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p
     c = &r->cmd[r->cur];
     if (c->kind != KH1_CMD_DRAW || !c->prims || !c->nv || c->xv || c->nmat || c->lost) return 0;
     if (!d->n) return 0;
+    if (edge_draw(c, d)) return 0; /* (#534: a sprite at a time, each looked at) */
     {
         KH1BatchKey kt;
         return kh1_batch_steady_key(&r->b, d, p, key_of(r, d, p, &kt));
@@ -938,8 +1191,6 @@ int kh1_cmd_prims_put(KH1CmdRec *r, const KH1DrawState *d, const KH1GpuVert *v, 
     }
     if (c->samples && c->samples - 1 == p->tgt) p->feedback = 1;
     memcpy(o, v, bytes);
-    if (kh1_cmd_fillstat) /* 0.0.68, as prim() a primitive */
-        for (i = 0; i < count; i++) fill_box(v + i * nper, nper, d);
     if (c->sk != 0.0f) {
         f32 kk = c->sk;
         for (i = 0; i < n; i++) ((KH1GpuVert *)(void *)o)[i].s = (((KH1GpuVert *)(void *)o)[i].s + c->sof) * kk;
@@ -1016,8 +1267,104 @@ void kh1_cmd_init(KH1CmdRec *r, void *vmem, u32 vslot, void *umem, u32 uslot) {
     r->tslot = r->pslot = -1;
 }
 
+/* #526 (config tintgpu=; docs/ending-load.md "The filter on the GPU"): the script's tint filter (screen.c func_001e15a0)
+ * drawn by one full-screen draw that reads the 3D target's own pixel (a frame read), in place of the store, the CPU's
+ * grey loop and the load.  host/ovr/screentint.c sends the filter's sprite with no texture, As blending and
+ * kh1_cmd_tint_fix in ALPHA_1's FIX, which that blend does not read: the mark this looks for once kh1_cmd_tint_on is
+ * set.  The marked sprite becomes a rectangle over the whole pass (the wide view's margins too) with a shader key of its
+ * own (vitagl.c frag_text), by the target it is sent to:
+ *   the 3D target     TINT_TFX: the target's green to all three channels, times the sprite's colour, blended by its alpha;
+ *   the Z area        TINT_GREY_TFX: the 3D target's green to all three channels, a pixel a pixel: the grey picture the
+ *                     game loads there, for the script's fade drawn later in the picture (capture.c func_00109e20).
+ * Counts: the first kind drawn, the second; sprites sent to another target or with no 3D target to read (dropped, and the
+ * override goes back to the game's way) */
+#define TINT_TFX 5 /* KH1ShaderKey.tfx past KH1_TFX_COPY (shadergen.h) */
+#define TINT_GREY_TFX 6
+int kh1_cmd_tintgpu = 1;
+const u32 kh1_cmd_tint_fix = 0x53;
+volatile int kh1_cmd_tint_on;    /* a marked sprite was sent (the game thread's) */
+volatile int kh1_cmd_tint_ready; /* the backend has both programs (vitagl.c tint_warm; 0 in a build without it) */
+volatile u32 kh1_cmd_tint_n, kh1_cmd_tint_grey_n, kh1_cmd_tint_miss;
+/* the draw state of either (grey: the second's), as recorded and as vitagl.c builds its program from */
+static int tint_state(KH1DrawState *d, int grey) {
+    KH1DrawRegs g;
+    KH1PipeKey *k = &d->pipe[0];
+    if (!grey) {
+        memset(d, 0, sizeof *d);
+        d->n = 1;
+        d->blend.mask = 0xF;
+        d->blend.kind = KH1_BLEND_FETCH;
+        k->cls = KH1_PA_TRIANGLES;
+        k->mask = 0xF;
+        k->ztest = KH1_ZTST_ALWAYS;
+        k->shader.tfx = TINT_TFX;
+        k->shader.pre_a = 2; /* (0 and 1: no pre-scale) */
+        k->shader.pre_d = 3;
+        k->shader.fetch = 1;
+        return 1;
+    }
+    memset(&g, 0, sizeof g);
+    g.prim = 6 | 1u << 4 | 1u << 8;                 /* a sprite, TME, FST */
+    g.frame_lo = 0x70 | 8u << 16 | 1u << 24;        /* the Z area, CT24 */
+    g.zbuf_hi = 1;                                  /* ZMSK */
+    g.test_lo = 1u << 16 | 1u << 17;                /* ZTE, ZTST ALWAYS */
+    g.tex0_lo = 0x1A00 | 8u << 14 | 9u << 26 | 1u << 30; /* the 3D target, CT32, 512 x 512 */
+    g.tex0_hi = 9u >> 2 | 1u << 2 | 1u << 3;        /* TCC, DECAL */
+    g.clamp_lo = 1 | 1 << 2;
+    kh1_drawstate_of(&g, d);
+    k->shader.tfx = TINT_GREY_TFX;
+    k->zwrite = 0;
+    return d->n == 1 && !d->setup && !k->blend && k->shader.tex == KH1_TEXFMT_RGBA8 && k->shader.fst && !k->shader.su &&
+           !k->shader.sv && !k->shader.fetch && !k->shader.discard;
+}
+int kh1_cmd_tint_key(int grey, KH1PipeKey *k) {
+    KH1DrawState d;
+    int ok = tint_state(&d, grey);
+    *k = d.pipe[0];
+    return ok;
+}
+static int tint_marked(const KH1DrawState *d, u32 n) {
+    return d->blend.fix == kh1_cmd_tint_fix && d->blend.enable && d->blend.abcd == 0x44 && !d->pipe[0].shader.tex && n == 6;
+}
+static void tint_prim(KH1CmdRec *r, const KH1RenderPass *p, const KH1GpuVert *v) {
+    static KH1DrawState d;
+    KH1GpuVert q[6];
+    KH1BatchKey k;
+    u32 i, src = 0;
+    f32 s1 = 0.0f;
+    u8 wide;
+    int grey = p->id == KH1_RT_ZCOLOR;
+    if (p->fbw != 8 || (!grey && p->id != KH1_RT_MAIN) || !tint_state(&d, grey) || (grey && !(src = sampled(r, &d, &wide)))) {
+        kh1_cmd_tint_miss++;
+        return;
+    }
+    if (grey) {
+        kh1_cmd_tint_grey_n++;
+        s1 = wide ? r->tsw[src - 1] / 512.0f : 1.0f; /* the whole view (new_cmd's sk: over the target's width) */
+    } else {
+        kh1_cmd_tint_n++;
+        if (!v[0].rgba[3]) return; /* (the filter's alpha test, GREATER 0) */
+    }
+    for (i = 0; i < 6; i++) { /* (0,0) (w,0) (w,h), (0,0) (w,h) (0,h) */
+        int x = i == 1 || i == 2 || i == 4, y = i == 2 || i == 4 || i == 5;
+        q[i] = v[0];
+        q[i].x = x ? (f32)p->w : 0.0f;
+        q[i].y = y ? (f32)p->h : 0.0f;
+        q[i].s = x ? s1 : 0.0f;
+        q[i].t = y ? 384.0f / 512.0f : 0.0f;
+        q[i].q = 1.0f;
+    }
+    kh1_batch_key(&d, p, &k);
+    r->in_d = &d;
+    r->in_p = p;
+    r->in_v = q;
+    r->in_n = 6;
+    kh1_batch_prim_key(&r->b, &d, p, &k, 6, 0);
+}
+
 void kh1_cmd_prim(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *v, u32 n, u32 sig) {
     KH1BatchKey kt;
+    if (kh1_cmd_tint_on && tint_marked(d, n)) { tint_prim(r, p, v); return; }
     r->in_d = d;
     r->in_p = p;
     r->in_v = v;
@@ -1028,6 +1375,7 @@ void kh1_cmd_prim(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
 
 void kh1_cmd_prim_key(KH1CmdRec *r,const KH1DrawState *d,const KH1RenderPass *p,
                       const KH1GpuVert *v,u32 n,u32 sig,const KH1BatchKey *prepared) {
+    if(kh1_cmd_tint_on&&tint_marked(d,n)){tint_prim(r,p,v);return;}
     r->in_d=d;r->in_p=p;r->in_v=v;r->in_n=n;
     kh1_batch_prim_key_sig(&r->b,d,p,prepared,n,sig);
 }
@@ -1245,6 +1593,43 @@ static void vb_reb_report(void) {
                    g[1], g[2], g[0], g[3], g[4], g[5], g[6], g[7]);
         }
         {
+            extern int kh1_cmd_atfsafe;
+            extern u32 kh1_cmd_atfsafe_n[6], kh1_pipes_atf_n[4] __attribute__((weak));
+            const u32 *s = kh1_cmd_atfsafe_n, *w = kh1_pipes_atf_n;
+            printf("kh1-host: atfsafe=%d: %u texel ranges asked, not known: %u no values of the texture's, %u no alphas of the "
+                   "palette's; check %u compared, %u differing, %u with the worker a frame ahead", kh1_cmd_atfsafe, s[0],
+                   s[1], s[2], s[3], s[4], s[5]);
+            if (w) printf("; sent: %u textures (%u texels), %u palettes", w[0], w[1], w[3]);
+            printf("\n");
+        }
+        {
+            extern int kh1_cmd_atfobj;
+            extern u32 kh1_cmd_atfobj_n[15];
+            const u32 *b = kh1_cmd_atfobj_n;
+            extern int kh1_cmd_atfstat;
+            u32 k;
+            printf("kh1-host: atfobj=%d: %u lit object draws with no discard (%u indices) of %u that cannot fail (no record "
+                   "%u), program and pipeline changes %u, with every discard %u; runs: %u cannot fail of %u asked; not: "
+                   "vertex alpha unknown %u, texture %u, palette %u, the test can fail %u, the worker a frame ahead %u; "
+                   "check mode %u compared, %u differing\n", kh1_cmd_atfobj, b[2], b[11], b[10], b[12], b[14], b[13], b[1],
+                   b[0], b[3], b[4], b[5], b[6], b[7], b[8], b[9]);
+            if (kh1_cmd_atfstat) {
+                extern double kh1_cmd_atfstat_o[2];
+                printf("kh1-host: atfstat lit draws: screens: cannot fail %.1f, with no discard %.1f\n", kh1_cmd_atfstat_o[0],
+                       kh1_cmd_atfstat_o[1]);
+            }
+            for (k = 0; kh1_cmd_atfstat && k < 6; k++) { /* #470 */
+                extern double kh1_cmd_atfstat_a[7][4];
+                extern u32 kh1_cmd_atfstat_n[7][9];
+                const u32 *a = kh1_cmd_atfstat_n[k];
+                const double *w = kh1_cmd_atfstat_a[k];
+                printf("kh1-host: atfstat skin %u: %u runs, %u with the discard: %u cannot fail (%u of them blended or no depth "
+                       "write); not: vertex alpha unknown %u, texture %u, palette %u, the vertices' alpha %u, the texels' %u; "
+                       "screens: all %.1f, discard %.1f, cannot fail %.1f, of it opaque %.1f\n", k, a[0], a[1], a[2], a[8],
+                       a[3], a[4], a[5], a[6], a[7], w[0], w[1], w[2], w[3]);
+            }
+        }
+        {
             extern int kh1_cmd_atorder;
             extern u32 kh1_cmd_atorder_n[7];
             const u32 *o = kh1_cmd_atorder_n;
@@ -1293,6 +1678,9 @@ static void vb_reb_env(void) {
     if (getenv("KH1_HOST_NATJCOWN")) kh1_cmd_natjcown = atoi(getenv("KH1_HOST_NATJCOWN"));
     if (getenv("KH1_HOST_NATJCSPAN")) kh1_cmd_natjcspan = atoi(getenv("KH1_HOST_NATJCSPAN"));
     if (getenv("KH1_HOST_ATFREE")) { extern int kh1_cmd_atfree; kh1_cmd_atfree = atoi(getenv("KH1_HOST_ATFREE")); } /* natra-9 */
+    if (getenv("KH1_HOST_ATFOBJ")) { extern int kh1_cmd_atfobj; kh1_cmd_atfobj = atoi(getenv("KH1_HOST_ATFOBJ")); }
+    if (getenv("KH1_HOST_ATFSTAT")) { extern int kh1_cmd_atfstat; kh1_cmd_atfstat = atoi(getenv("KH1_HOST_ATFSTAT")); } /* #470 */
+    if (getenv("KH1_HOST_ATFSAFE")) { extern int kh1_cmd_atfsafe; kh1_cmd_atfsafe = atoi(getenv("KH1_HOST_ATFSAFE")); } /* #471 */
     if (getenv("KH1_HOST_ATORDER")) { extern int kh1_cmd_atorder; kh1_cmd_atorder = atoi(getenv("KH1_HOST_ATORDER")); } /* natra-11 */
     if (getenv("KH1_HOST_NATVBCHECK") || getenv("KH1_HOST_GUMHOME")) atexit(vb_groom_report); /* (#207) */
 #endif
@@ -1336,6 +1724,12 @@ static void vb_index_raise(u32 *o, u32 n, u32 d) {
 int kh1_cmd_natvbbulk = 1;
 #define VB_BULK 512
 u32 kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad; /* 0.0.54: index lists from the cached copy; check mode's differing */
+/* #505 (natdraw.h kh1_natvb_ixc): lists with a page piece read from the arena (the pool had no room for it); check mode
+ * 2: lists compared with the full copy, differing */
+u32 kh1_cmd_natvb_ixc_gpu, kh1_cmd_natvb_ixc_chk, kh1_cmd_natvb_ixc_bad;
+/* (weak: the tests that link this file without natdraw.c have no arena) */
+extern KH1NatVbIxPage *kh1_natvb_ixc_tab __attribute__((weak));
+extern u8 *kh1_natvb_ixc_mem __attribute__((weak));
 
 /* 0.0.98: split the broad "after another command" rejection into its
  * structural causes.  Exactly one counter is incremented whenever
@@ -1513,24 +1907,69 @@ static void vb_kept_boundary(const KH1CmdRec *r, const KH1DrawState *d, const KH
     if (!memcmp(key_of(r, d, p, &k), c->k, sizeof k)) kh1_cmd_natvb_keep[src + 4]++;
 }
 
-static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
+static void vb_widen(u32 *o, const u16 *m, u32 n, u32 b) { /* (from cached memory) */
+    u32 i = 0;
+#if defined(__ARM_NEON)
+    {
+        uint32x4_t bv = vdupq_n_u32(b);
+        for (; i + 8 <= n; i += 8) {
+            uint16x8_t h = vld1q_u16(m + i);
+            vst1q_u32(o + i, vaddw_u16(bv, vget_low_u16(h)));
+            vst1q_u32(o + i + 4, vaddw_u16(bv, vget_high_u16(h)));
+        }
+    }
+#endif
+    for (; i < n; i++) o[i] = b + m[i];
+}
+static void vb_widen_gpu(u32 *o, const u16 *xi, u32 n, u32 b) { /* (from the arena, uncached on the Vita) */
     u16 t[VB_BULK];
-    u32 i, k, j;
+    u32 i, k;
+    if (!kh1_cmd_natvbbulk) {
+        for (i = 0; i < n; i++) o[i] = b + xi[i];
+        return;
+    }
+    for (i = 0; i < n; i += k) {
+        k = n - i < VB_BULK ? n - i : VB_BULK;
+        memcpy(t, xi + i, k * 2);
+        vb_widen(o + i, t, k, b); /* (0.0.40: eight a step with NEON) */
+    }
+}
+static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
+    u32 i;
+    /* #505: from the pages of the compact copy, a page's piece at a time */
+    if (&kh1_natvb_ixc_tab && kh1_natvb_ixc_tab && (const u8 *)xi >= kh1_natvb_mem &&
+        (const u8 *)xi < kh1_natvb_mem + kh1_natvb_bytes) {
+        u32 off = (u32)((const u8 *)xi - kh1_natvb_mem), left = n * 2, at, k, gpu = 0;
+        for (at = 0; left; at += k, left -= k) {
+            const u8 *q;
+            k = left;
+            q = kh1_natvb_ixc_at(off + at, &k);
+            if (q) vb_widen(o + at / 2, (const u16 *)(const void *)q, k / 2, b);
+            else vb_widen_gpu(o + at / 2, xi + at / 2, k / 2, b), gpu = 1;
+        }
+        if (gpu) kh1_cmd_natvb_ixc_gpu++;
+        else kh1_cmd_natvb_ixm++;
+        if (kh1_natvb_ixm) { /* (natvbixc=2: against the full copy) */
+            const u16 *m = (const u16 *)(const void *)(kh1_natvb_ixm + off);
+            kh1_cmd_natvb_ixc_chk++;
+            for (i = 0; i < n; i++)
+                if (o[i] != b + m[i]) {
+                    kh1_cmd_natvb_ixc_bad++;
+                    break;
+                }
+        }
+        if (kh1_natvb_mirror == 2) /* (natvbixm=2: against GPU memory's) */
+            for (i = 0; i < n; i++)
+                if (o[i] != b + xi[i]) {
+                    kh1_cmd_natvb_ixm_bad++;
+                    break;
+                }
+        return;
+    }
     /* 0.0.54 (natdraw.c vb_mirror): the indices from their cached copy when there is one, widened where they are */
     if (kh1_natvb_ixm && (const u8 *)xi >= kh1_natvb_mem && (const u8 *)xi < kh1_natvb_mem + kh1_natvb_bytes) {
         const u16 *m = (const u16 *)(const void *)(kh1_natvb_ixm + ((const u8 *)xi - kh1_natvb_mem));
-        i = 0;
-#if defined(__ARM_NEON)
-        {
-            uint32x4_t bv = vdupq_n_u32(b);
-            for (; i + 8 <= n; i += 8) {
-                uint16x8_t h = vld1q_u16(m + i);
-                vst1q_u32(o + i, vaddw_u16(bv, vget_low_u16(h)));
-                vst1q_u32(o + i + 4, vaddw_u16(bv, vget_high_u16(h)));
-            }
-        }
-#endif
-        for (; i < n; i++) o[i] = b + m[i];
+        vb_widen(o, m, n, b);
         kh1_cmd_natvb_ixm++;
         if (kh1_natvb_mirror == 2) /* (check mode: the copy against GPU memory's indices) */
             for (i = 0; i < n; i++)
@@ -1540,26 +1979,7 @@ static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
                 }
         return;
     }
-    if (!kh1_cmd_natvbbulk) {
-        for (i = 0; i < n; i++) o[i] = b + xi[i];
-        return;
-    }
-    for (i = 0; i < n; i += k) {
-        k = n - i < VB_BULK ? n - i : VB_BULK;
-        memcpy(t, xi + i, k * 2);
-        j = 0;
-#if defined(__ARM_NEON)
-        { /* 0.0.40: eight a step, widened and added (the same values) */
-            uint32x4_t bv = vdupq_n_u32(b);
-            for (; j + 8 <= k; j += 8) {
-                uint16x8_t h = vld1q_u16(t + j);
-                vst1q_u32(o + i + j, vaddw_u16(bv, vget_low_u16(h)));
-                vst1q_u32(o + i + j + 4, vaddw_u16(bv, vget_high_u16(h)));
-            }
-        }
-#endif
-        for (; j < k; j++) o[i + j] = b + t[j];
-    }
+    vb_widen_gpu(o, xi, n, b);
 }
 /* 2026-12-04 (natra-5, docs/native-renderer-a.md "natjc's chunks drawn whole"; config natjcown=, host KH1_HOST_NATJCOWN;
  * 1 the default, 0 off): a natjc chunk's first run joined the draw before it (most often by natvbreb's move-back: the
@@ -2323,6 +2743,11 @@ int kh1_natmap_valpha(const void *xv, u32 *vmin, u32 *vmax) __attribute__((weak)
 static int atf_jc;           /* (natjc: 1 its chunk's runs' vertex range atf_jlo .. atf_jhi, 2 a run's not known) */
 static u32 atf_jlo, atf_jhi;
 static void atf_check_run(const void *xv, const u16 *xi, u32 n, u32 vlo, u32 vhi);
+static u32 atf_frames;         /* (#470: frames recorded, kh1_cmd_reset_frame's count) */
+int kh1_cmd_atfstat;           /* (#470, its comment below native()) */
+extern double kh1_cmd_atfstat_a[7][4];
+static double atfstat_area(const void *xv, const u16 *xi, const u32 *xj, u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull,
+                        u32 skin);
 /* 2026-12-17 (natshort, 0.4.38; pipes.c sr_fix): 1 when kh1_cmd_native_jc, called next for a map form payload of run
  * rid (n records, its last sequence number last, one segment), takes the run by its id (natra-4's branch below) and so
  * reads none of its records: the same tests, nothing changed */
@@ -2611,6 +3036,13 @@ rid_hit:
             cm->prims = JC_NR(c);
             cm->xv = (const KH1GpuVert *)(unsigned long)rec[c[0] + JC_BASE(c)][4]; /* (natra-6: the list counts from it) */
             if (atf_took) kh1_cmd_atfree_n[1] += c[2] - cnt; /* (natra-9 atfree: the chunk's other runs, in its state) */
+            if (kh1_cmd_atfstat) /* (#470: the chunk's other runs' area) */
+                for (j = c[0] + 1, left = JC_NR(c) - 1; left; j++)
+                    if (JC_CNT(rec[j], pass)) {
+                        kh1_cmd_atfstat_a[skin][0] += atfstat_area((const void *)(unsigned long)rec[j][4], JC_XI(rec[j], pass),
+                                                                   0, JC_CNT(rec[j], pass), mats, nmat, 0, cull, skin);
+                        left--;
+                    }
             if (atf_chk)
                 for (j = c[0] + 1, left = JC_NR(c) - 1; left; j++)
                     if (JC_CNT(rec[j], pass)) {
@@ -2868,11 +3300,6 @@ int kh1_cmd_native_bj(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
  * a chain is drawn from them (KH1Cmd.xi32 2) instead of its indices copied into the ring every frame.  An entry of kind
  * 2 is out of the lookup: its owner (pipes.c's chain slot) keeps its number and place; it lives while a draw read it
  * within JC_KEEP frames and the rings did not take it back */
-/* 0.0.68 (config fillstat=): the GS path's draws' bounding boxes, in K pixels of the target (blended ones apart), and the
- * primitive groups measured: an estimate of the GPU's fill (the 0.0.67 Dive's effects: the GPU ~1.4 s a window busy) */
-int kh1_cmd_fillstat = 0; /* 2026-11-14: opt-in (a bounding box a GS path primitive on the GPU thread, ~50-65 K a 2 s
-                           * window in Traverse Town: profiling); the host's KH1_HOST_FILLSTAT */
-u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims, kh1_cmd_fill_a0kpx, kh1_cmd_fill_a0prims, kh1_cmd_fill_a0wkpx;
 int kh1_cmd_natbjk = 1;
 u32 kh1_cmd_natbjk_put, kh1_cmd_natbjk_hits, kh1_cmd_natbjk_gone, kh1_cmd_natbjk_noroom;
 int kh1_cmd_jc_put(const u32 *ix, u32 n, u32 *ent, u32 *gen, u32 *goff) {
@@ -2943,10 +3370,115 @@ int kh1_atfree_tex(s32 slot, const KH1TexSlot *s, u32 psm, u32 tw, const KH1Shad
                    const KH1DrawUniforms *u, u32 *tmin, u32 *tmax) __attribute__((weak));
 int kh1_atfree_tex_fresh(const KH1TexSlot *s, u32 psm, u32 tw, const KH1ShaderKey *k, const u32 *pal, u32 npal,
                          const KH1DrawUniforms *u, u32 *tmin, u32 *tmax) __attribute__((weak));
+void kh1_atfree_reset(void) __attribute__((weak));
 static int atf_clut_src = 1; /* (clut_cmd: the bound palette slot is not what the GPU reads: a CLUT from a target) */
+/* #471 (config atfsafe=, host KH1_HOST_ATFSAFE; 1 the default): the texture and palette entries atfree asks about are the
+ * GS worker's, which does not wait for the recording (recframe=1): once its frame op is put it may refill or free any
+ * entry the next frame does not use, while the draws that name it are still being recorded.  A torn or new entry's
+ * answer could drop an alpha test that is needed, and its texels may be freed under the read.  1: no entry is read
+ * here: what atfree needs of one (the values its texels take, its palette's alphas) comes with the op that uploads it
+ * (pipes.c atf_tex_data / atf_pal_data) and is kept by slot in the ops' order, so a draw finds what it binds whatever
+ * the worker has done since.  0: the entries read as before (the map's and the GS path's with no guard, the lit draws'
+ * with atf_worker_here's).  2: as 1, and one range in 8 compared with the entries' own while the worker is in the
+ * recorder's frame.  kh1_cmd_atfsafe_n: ranges [0] asked, not known for want of [1] the texture's values, [2] the
+ * palette's alphas; the check modes: [3] compared, [4] differing, [5] asked with the worker a frame ahead (what a guard
+ * that keeps the test would refuse) */
+int kh1_cmd_atfsafe = 1;
+u32 kh1_cmd_atfsafe_n[6];
+static struct { u32 seq, set[8]; u8 psm, tw, ok, primed; } atfs_tex[KH1_TEXCACHE_SLOTS];
+static struct { u32 seq, n; u8 a[256]; } atfs_pal[KH1_PALCACHE_SLOTS];
+static u32 atfs_seq; /* (one more a fill: what atfree.c's memo knows a slot's values by) */
+void kh1_cmd_atf_tex(s32 slot, u32 tex0_lo, const u32 *set) { /* (set 0: not known) */
+    if (slot < 0 || slot >= KH1_TEXCACHE_SLOTS) return;
+    atfs_tex[slot].ok = set != 0;
+    atfs_tex[slot].primed = 0;
+    if (!set) return;
+    memcpy(atfs_tex[slot].set, set, 32);
+    atfs_tex[slot].seq = ++atfs_seq;
+    atfs_tex[slot].psm = tex0_lo >> 20 & 63;
+    atfs_tex[slot].tw = tex0_lo >> 26 & 15;
+}
+void kh1_cmd_atf_pal(s32 slot, u32 n, const u32 *a) { /* (n alpha bytes; a 0: not known) */
+    if (slot < 0 || slot >= KH1_PALCACHE_SLOTS) return;
+    atfs_pal[slot].n = a ? n : 0;
+    if (!a) return;
+    memcpy(atfs_pal[slot].a, a, n);
+    atfs_pal[slot].seq = ++atfs_seq;
+}
+/* atf_tex's answer from what the ops brought.  atfree.c is asked about a texture of one texel a value: the same answer */
+static u32 atfs_range(const KH1CmdRec *r, const KH1DrawState *d, u32 *tmin, u32 *tmax) {
+    static u32 t[256], col[256], col_seq;
+    const KH1ShaderKey *k = &d->pipe[0].shader;
+    u32 np = 0, psm = d->tex0_lo >> 20 & 63, tw = d->tex0_lo >> 26 & 15, i, n = 0, sh;
+    KH1TexSlot s;
+    kh1_cmd_atfsafe_n[0]++;
+    if (k->tex == KH1_TEXFMT_P8 || k->tex == KH1_TEXFMT_P4) {
+        if (r->pslot < 0 || r->pslot >= KH1_PALCACHE_SLOTS || atf_clut_src) return 5;
+        if (!(np = atfs_pal[r->pslot].n)) {
+            kh1_cmd_atfsafe_n[2]++;
+            return 5;
+        }
+        if (col_seq != atfs_pal[r->pslot].seq) {
+            for (i = 0; i < np; i++) col[i] = (u32)atfs_pal[r->pslot].a[i] << 24;
+            col_seq = atfs_pal[r->pslot].seq;
+        }
+    }
+    if (!atfs_tex[r->tslot].ok || atfs_tex[r->tslot].psm != psm || atfs_tex[r->tslot].tw != tw) {
+        kh1_cmd_atfsafe_n[1]++;
+        return 4;
+    }
+    memset(&s, 0, sizeof s);
+    s.hash = atfs_tex[r->tslot].seq;
+    s.tex = t;
+    s.n = 256; /* (one size for all: the memo's test) */
+    if (!atfs_tex[r->tslot].primed) { /* (the memo has another's: the values as texels, and it is made from them) */
+        sh = psm == 0x00 || psm == 0x30 ? 24 : (psm & 7) == 2 ? 15 : 0;
+        for (i = 0; i < 256; i++)
+            if (atfs_tex[r->tslot].set[i >> 5] >> (i & 31) & 1) t[n++] = i << sh;
+        for (; n < 256; n++) t[n] = n ? t[n - 1] : 0;
+        atfs_tex[r->tslot].primed = 1;
+    }
+    return kh1_atfree_tex(r->tslot, &s, psm, tw, k, np ? col : 0, np, &d->u, tmin, tmax) ? 0 : 4;
+}
+extern u32 kh1_gsmem_frames __attribute__((weak));
+/* 1 while the GS worker is still in the frame being recorded (the lit draws' comment below, #470): its count goes up,
+ * and a barrier after it (kh1_pipes_frame), before it changes an entry for the next frame; here a barrier, then the
+ * count.  So an entry read before a call that answers 1 was read before any such change.  That makes the answer
+ * right, not the read itself safe: the texels of an entry freed meanwhile are read all the same (atfsafe=0) */
+static int atf_worker_here(void) {
+    u32 f;
+    if (!&kh1_gsmem_frames) return 0;
+    __atomic_thread_fence(__ATOMIC_ACQUIRE); /* (the entries' reads before the count's) */
+    f = __atomic_load_n(&kh1_gsmem_frames, __ATOMIC_ACQUIRE);
+    return f == atf_frames;
+}
+static u32 atf_tex_cache(const KH1CmdRec *r, const KH1DrawState *d, int fresh, u32 *tmin, u32 *tmax);
 /* the texel alpha's range of the bound texture (r->tslot / r->pslot) as d samples it: 0, else the count it is refused
- * under (4 the texture, 5 the palette) */
+ * under (4 the texture, 5 the palette).  fresh (the check modes): from the entry's texels, no memo */
 static u32 atf_tex(const KH1CmdRec *r, const KH1DrawState *d, int fresh, u32 *tmin, u32 *tmax) {
+    u32 why, w2, lo = 0, hi = 0;
+    if (!kh1_cmd_atfsafe) {
+        if (r->tslot >= 0 && r->tslot < KH1_TEXCACHE_SLOTS) atfs_tex[r->tslot].primed = 0; /* (it takes the memo's place) */
+        return atf_tex_cache(r, d, fresh, tmin, tmax);
+    }
+    if (r->tslot < 0 || r->tslot >= KH1_TEXCACHE_SLOTS) return 4;
+    why = atfs_range(r, d, tmin, tmax);
+    if (!fresh && kh1_cmd_atfsafe != 2) return why;
+    if (!atf_worker_here()) {
+        kh1_cmd_atfsafe_n[5]++;
+        return why;
+    }
+    if (!fresh && kh1_cmd_atfsafe_n[0] & 7) return why;
+    w2 = atf_tex_cache(r, d, 1, &lo, &hi);
+    if (!atf_worker_here()) return why; /* (the entry may have changed under the read: nothing to compare) */
+    kh1_cmd_atfsafe_n[3]++;
+    if (w2 != why || (!why && (lo != *tmin || hi != *tmax))) kh1_cmd_atfsafe_n[4]++;
+    if (!fresh) return why;
+    *tmin = lo; /* (the check modes compare it themselves) */
+    *tmax = hi;
+    return w2;
+}
+static u32 atf_tex_cache(const KH1CmdRec *r, const KH1DrawState *d, int fresh, u32 *tmin, u32 *tmax) {
     const KH1ShaderKey *k = &d->pipe[0].shader;
     const KH1TexCache *tc = kh1_pipes_texcache_if ? kh1_pipes_texcache_if() : 0;
     const KH1PalCache *pc = kh1_pipes_palcache_if ? kh1_pipes_palcache_if() : 0;
@@ -3018,6 +3550,260 @@ static void atf_check_run(const void *xv, const u16 *xi, u32 n, u32 vlo, u32 vhi
             kh1_cmd_atfree_n[9]++;
             return;
         }
+    }
+}
+
+/* #470 (config atfstat=1, host KH1_HOST_ATFSTAT; opt-in, a diagnostic: it reads every vertex of every native draw): what
+ * atfree would find for the native draws it does not ask about, by vertex kind (KH1Cmd.skin: 0 plain, 1 / 2 / 5 skinned,
+ * 3 lit), nothing changed on screen; the map's (4) only for their area.  kh1_cmd_atfstat_n[skin]: [0] runs, [1] of them
+ * with the shader's discard (one draw, no DATE), of those [2] the test cannot fail; not: [3] the vertices' alpha not
+ * known, [4] the texture, [5] the palette, [6] the vertices' alpha alone can fail it (an opaque texel would), [7] the
+ * texels' can; [8] of [2], blended or with no depth write (no hidden-surface removal to win back).
+ * kh1_cmd_atfstat_a[skin]: the area of their triangles on the target in screens (1.0 the whole target; clipped to it,
+ * the culled ones left out, hidden ones counted: an upper bound of the pixels shaded): [0] every run, [1] with the
+ * discard, [2] cannot fail, [3] cannot fail, not blended, writes depth */
+int kh1_cmd_atfstat;
+u32 kh1_cmd_atfstat_n[7][9];
+double kh1_cmd_atfstat_a[7][4];
+/* the vertices' alpha range of a native run that is not the map form's: a lit run's (3) from its colour block, u_m[4 home
+ * + 3] = (x, y, z, A), the shader's floor(clamp((x, y, z) . n' + A, 0, 255)): known when x, y and z are 0, or with
+ * natobj's fog mark there (its vertices' normals are 0 then: natobj.c no_cb_f, never set on a mesh with normals); the
+ * Gummi's blocks are by vertex: not known.  natobj's skinned runs': the block's A (KH1_NAT_MI_BYDRAW).  Others: read
+ * from the vertices */
+static int atf_valpha(const void *xv, const u16 *xi, const u32 *xj, u32 n, const f32 *mats, u32 skin, int inrb, u32 *lo,
+                      u32 *hi) {
+    u32 i, l = 255, h = 0;
+    if (skin == 3 || (inrb && (skin == 1 || skin == 2 || skin == 5))) {
+        f32 a = mats[15];
+        if (skin == 3 && (kh1_cmd_in_gum || (mats[13] != -4096.0f && (mats[12] != 0.0f || mats[13] != 0.0f || mats[14] != 0.0f))))
+            return 0;
+        if (!(a >= 0.0f && a <= 255.0f)) return 0;
+        *lo = *hi = (u32)a;
+        return 1;
+    }
+    if (skin > 5 || skin == 4) return 0;
+    for (i = 0; i < n; i++) {
+        u32 a = ((const u8 *)xv + (xj ? xj[i] : xi ? xi[i] : i) * sk_stride(skin))[skin ? 31 : 27];
+        if (a < l) l = a;
+        if (a > h) h = a;
+    }
+    if (l > h) return 0;
+    *lo = l;
+    *hi = h;
+    return 1;
+}
+/* #470 (docs/emulation-map.md "atfree on the lit object draws"; config atfobj=, host KH1_HOST_ATFOBJ): atfree for the lit
+ * native runs (skin 3: natobj's parts, natvb12's), under atfree= (0 neither, 2 the check mode for both).  1: the discard
+ * dropped only where that adds no program or pipeline change to the frame (atf_obj_frame); 0: as before; 2: check mode,
+ * nothing changed; 3: dropped wherever the test cannot fail, whatever it adds (batch 112: 3-18 % more pipeline sets; for
+ * the console A/B of what the discard costs).  The vertices' alpha is the colour block's (atf_valpha), the texels' as
+ * the map's.  These draws are blended and write depth, so no hidden-surface removal comes back: what goes is the
+ * discard's own cost.
+ * A run only notes what it knows: its fragments' alpha range in its command's KH1Cmd.atlo / athi (a native command's
+ * use of them; lo > hi not known), the runs that join the command widening it (atf_note).  lo == hi == 0x80 is a draw
+ * whose alpha is 0x80 throughout (#480).
+ * With atfsafe=0 (else none is read, #471) the texture and palette entries are the GS worker's.  It does not wait for the recording (recframe=1): once its frame
+ * op is put it may refill or free any entry the next frame does not use (#471).  While it is in the frame being recorded
+ * it cannot: an entry a draw of this frame binds is marked the frame's, and lru() / kh1_palcache_get never take those.
+ * So the read counts only when the worker's frame count (kh1_gsmem_frames, raised before the frame op is put) is the
+ * recorder's (one kh1_cmd_reset_frame a frame op) before it and still after it; else the test is kept, and what the
+ * memo may have kept from a torn read is dropped.
+ * kh1_cmd_atfobj_n: runs: [0] asked, [1] that cannot fail; not: [3] the vertices' alpha not known, [4] the texture,
+ * [5] the palette, [6] the test can fail, [7] the worker a frame ahead; check mode: [8] compared, [9] differing (or a
+ * frame whose choice costs more than none).  Commands: [10] no run of theirs can fail, [2] drawn with no discard (check
+ * mode: that would be), [11] their indices, [12] no record left; program and pipeline changes in the frames with one of
+ * [10]: [13] as recorded, [14] as chosen */
+int kh1_cmd_atfobj = 0; /* off: on the console it costs the recording and gains no GPU time (docs, 2026-12-23) */
+u32 kh1_cmd_atfobj_n[15];
+/* check mode: what atf_valpha takes for granted of the run's vertices: the colour block is the run's first (pad[1] its
+ * home, no scroll or multiplier row in pad[2]), and with a row 3 that is not (0, 0, 0, A) every normal is 0 */
+static int atf_check_lit(const void *xv, const u16 *xi, u32 n, const f32 *mats, u32 home) {
+    u32 j;
+    int nz = mats[12] != 0.0f || mats[13] != 0.0f || mats[14] != 0.0f;
+    if (!xi) return 0;
+    for (j = 0; j < n; j++) {
+        const KH1GpuVertLit *v = (const KH1GpuVertLit *)xv + xi[j];
+        if (v->pad[1] != home || v->pad[2] || (nz && (v->nx != 0.0f || v->ny != 0.0f || v->nz != 0.0f))) return 0;
+    }
+    return 1;
+}
+/* a lit run's fragments' alpha range, *flo > *fhi when not known */
+static void atf_lit(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u32 n, const f32 *mats, u32 *flo, u32 *fhi) {
+    const KH1ShaderKey *k = &d->pipe[0].shader;
+    u32 vlo, vhi, tlo = 0, thi = 0, lo, hi, why, t2 = 0, h2 = 0;
+    int chk = kh1_cmd_atfree == 2 || kh1_cmd_atfobj == 2, fresh = 0;
+    /* (atfstat=1 in check mode counts only: reading every vertex keeps the recording behind the worker, and the guard
+     * would refuse nine draws in ten) */
+    int count = chk && kh1_cmd_atfstat, guard = !count && !kh1_cmd_atfsafe;
+    *flo = 255;
+    *fhi = 0;
+    kh1_cmd_atfobj_n[0]++;
+    if (!kh1_atfree_test || !kh1_atfree_frag || !kh1_atfree_tex || !kh1_atfree_tex_fresh || !kh1_atfree_reset ||
+        !atf_valpha(v, r->in_xi, r->in_xj, n, mats, 3, 0, &vlo, &vhi)) {
+        kh1_cmd_atfobj_n[3]++;
+        return;
+    }
+    /* (the vertices' alpha alone fails it with the most opaque texel: nothing of the worker's read) */
+    kh1_atfree_frag(k, 255, 255, vlo, vhi, &lo, &hi);
+    if ((d->atest.atst & 7) >= KH1_ATST_GEQUAL && (d->atest.atst & 7) <= KH1_ATST_GREATER &&
+        !kh1_atfree_test(d->atest.atst, d->atest.aref, lo, hi)) {
+        kh1_cmd_atfobj_n[6]++;
+        return;
+    }
+    if (k->tex) {
+        if (guard && !atf_worker_here()) {
+            kh1_cmd_atfobj_n[7]++;
+            return;
+        }
+        why = atf_tex(r, d, 0, &tlo, &thi);
+        /* (the texture read again for one draw in 8: for all, the recording falls a frame behind the worker and most
+         * of the draws are refused, not checked) */
+        if (!why && chk && !count && (fresh = !(kh1_cmd_atfobj_n[0] & 7))) why = atf_tex(r, d, 1, &t2, &h2);
+        if (guard && !atf_worker_here()) {
+            kh1_atfree_reset();
+            kh1_cmd_atfobj_n[7]++;
+            return;
+        }
+        if (why) {
+            kh1_cmd_atfobj_n[why]++;
+            return;
+        }
+    }
+    kh1_atfree_frag(k, tlo, thi, vlo, vhi, &lo, &hi);
+    if (!kh1_atfree_test(d->atest.atst, d->atest.aref, lo, hi)) {
+        kh1_cmd_atfobj_n[6]++;
+        return;
+    }
+    if (chk) {
+        kh1_cmd_atfobj_n[8]++;
+        if ((fresh && (t2 != tlo || h2 != thi)) || !atf_check_lit(v, r->in_xi, n, mats, r->in_home)) kh1_cmd_atfobj_n[9]++;
+    }
+    kh1_cmd_atfobj_n[1]++;
+    *flo = lo;
+    *fhi = hi;
+}
+/* a lit run's range noted in its command: a new one's, or widening the one it joined (not known: the whole not known) */
+static void atf_note(KH1Cmd *c, int joined, u32 lo, u32 hi) {
+    if (!joined) {
+        c->atlo = (u8)lo;
+        c->athi = (u8)hi;
+    } else if (lo > hi || c->atlo > c->athi) {
+        c->atlo = 255;
+        c->athi = 0;
+    } else {
+        if (lo < c->atlo) c->atlo = (u8)lo;
+        if (hi > c->athi) c->athi = (u8)hi;
+    }
+}
+static double atfstat_area(const void *xv, const u16 *xi, const u32 *xj, u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull,
+                        u32 skin) {
+    double sum = 0;
+    u32 t, k, b, stride = sk_stride(skin);
+    for (t = 0; t + 2 < n; t += 3) {
+        f32 q[2][12][4], ar = 0;
+        u32 m = 3, w = 0, pl, bad = 0;
+        for (k = 0; k < 3; k++) {
+            const u8 *v = (const u8 *)xv + (xj ? xj[t + k] : xi ? xi[t + k] : t + k) * stride;
+            static const u8 po[5] = { 0, 36, 52, 68, 88 };
+            u32 mi[5], nb = skin == 1 ? 2 : skin == 2 ? 4 : skin == 5 ? 5 : 1;
+            f32 *o = q[0][k];
+            o[0] = o[1] = o[2] = o[3] = 0;
+            mi[0] = v[nb > 1 ? 33 : 29] & (skin == 3 || skin == 4 ? 0x7F : 0x3F);
+            mi[1] = v[34], mi[2] = v[35], mi[3] = nb > 2 ? v[84] : 0, mi[4] = nb > 4 ? v[85] : 0;
+            for (b = 0; b < nb; b++) {
+                f32 p[4];
+                const f32 *mm;
+                u32 r2;
+                memcpy(p, v + po[b], nb > 1 ? 16 : 12);
+                if (nb == 1) p[3] = 1.0f;
+                if (mi[b] < home || mi[b] - home >= nmat) { bad = 1; continue; }
+                mm = mats + (mi[b] - home) * 16;
+                for (r2 = 0; r2 < 4; r2++)
+                    o[r2] += mm[r2 * 4] * p[0] + mm[r2 * 4 + 1] * p[1] + mm[r2 * 4 + 2] * p[2] + mm[r2 * 4 + 3] * p[3];
+            }
+        }
+        if (bad) continue;
+        for (pl = 0; pl < 5 && m; pl++) { /* w > 0 and the target's four sides */
+            u32 no = 0;
+            for (k = 0; k < m; k++) {
+                const f32 *a = q[w][k], *c = q[w][(k + 1) % m];
+#define AT_D(v) (pl == 0 ? (v)[3] - 1e-3f : pl == 1 ? (v)[3] - (v)[0] : pl == 2 ? (v)[3] + (v)[0] : pl == 3 ? (v)[3] - (v)[1] : (v)[3] + (v)[1])
+                f32 da = AT_D(a), dc = AT_D(c);
+#undef AT_D
+                if (da >= 0) memcpy(q[!w][no++], a, 16);
+                if ((da >= 0) != (dc >= 0)) {
+                    f32 s = da / (da - dc);
+                    for (b = 0; b < 4; b++) q[!w][no][b] = a[b] + (c[b] - a[b]) * s;
+                    no++;
+                }
+            }
+            m = no;
+            w = !w;
+        }
+        for (k = 1; k + 1 < m; k++) {
+            const f32 *a = q[w][0], *c = q[w][k], *e = q[w][k + 1];
+            f32 ax = a[0] / a[3], ay = a[1] / a[3];
+            ar += (c[0] / c[3] - ax) * (e[1] / e[3] - ay) - (e[0] / e[3] - ax) * (c[1] / c[3] - ay);
+        }
+        ar *= 0.125f; /* (half the cross product, of a 2 x 2 target) */
+        if (!(ar > -2.0f && ar < 2.0f)) continue;
+        cull &= ~KH1_NAT_LIN;
+        /* the cull modes name the winding on the screen (y down), clip space is y up: CCW culled there is ar < 0 here */
+        if (cull == KH1_NAT_CULL_NONE || (cull == KH1_NAT_CULL_CCW) == (ar < 0)) sum += ar < 0 ? -ar : ar;
+    }
+    return sum;
+}
+/* (the lit commands' areas by their matrices' place in the uniform ring, one frame's, for atf_obj_frame's count:
+ * kh1_cmd_atfstat_o: screens of the commands that cannot fail (every run), of those drawn with no discard) */
+double kh1_cmd_atfstat_o[2];
+static struct { u32 moff; double a; } atfs[KH1_CMD_MAX];
+static u32 atfs_n, atfs_f;
+static double atfs_a; /* (the last run's) */
+static void atfstat_lit(const KH1Cmd *c, int joined) {
+    if (atfs_f != atf_frames) atfs_f = atf_frames, atfs_n = 0;
+    if (joined && atfs_n && atfs[atfs_n - 1].moff == c->moff) atfs[atfs_n - 1].a += atfs_a;
+    else if (atfs_n < KH1_CMD_MAX) atfs[atfs_n].moff = c->moff, atfs[atfs_n++].a = atfs_a;
+}
+static void atfstat_pick(const KH1Cmd *c, int taken) {
+    u32 i;
+    for (i = 0; atfs_f == atf_frames && i < atfs_n; i++)
+        if (atfs[i].moff == c->moff) {
+            kh1_cmd_atfstat_o[0] += atfs[i].a;
+            if (taken) kh1_cmd_atfstat_o[1] += atfs[i].a;
+            return;
+        }
+}
+static void atfstat(const KH1CmdRec *r, const KH1DrawState *d, const void *v, u32 n, const f32 *mats, u32 nmat, u32 cull,
+                    u32 skin) {
+    const KH1ShaderKey *k = &d->pipe[0].shader;
+    u32 *c, vlo = 0, vhi = 0, tlo = 0, thi = 0, lo, hi, why, op;
+    double a;
+    if (skin > 5) return;
+    c = kh1_cmd_atfstat_n[skin];
+    a = atfs_a = atfstat_area(v, r->in_xi, r->in_xj, n, mats, nmat, r->in_home, cull, skin);
+    c[0]++;
+    kh1_cmd_atfstat_a[skin][0] += a;
+    if (skin == 4 || d->n != 1 || d->setup || d->atest.date || k->discard != KH1_DISCARD_FAIL || !kh1_atfree_test ||
+        !kh1_atfree_frag || !kh1_atfree_tex)
+        return;
+    c[1]++;
+    kh1_cmd_atfstat_a[skin][1] += a;
+    op = !d->pipe[0].blend && !k->fetch && d->pipe[0].zwrite;
+    if (!atf_valpha(v, r->in_xi, r->in_xj, n, mats, skin, kh1_cmd_in_rb, &vlo, &vhi)) why = 3;
+    else if (k->tex && (why = atf_tex(r, d, 0, &tlo, &thi)) != 0) ;
+    else {
+        kh1_atfree_frag(k, tlo, thi, vlo, vhi, &lo, &hi);
+        why = 2;
+        if (!kh1_atfree_test(d->atest.atst, d->atest.aref, lo, hi)) {
+            kh1_atfree_frag(k, 0x80, 0x80, vlo, vhi, &lo, &hi);
+            why = kh1_atfree_test(d->atest.atst, d->atest.aref, lo, hi) ? 7 : 6;
+        }
+    }
+    c[why]++;
+    if (why == 2) {
+        kh1_cmd_atfstat_a[skin][2] += a;
+        if (op) kh1_cmd_atfstat_a[skin][3] += a;
+        else c[8]++;
     }
 }
 
@@ -3169,6 +3955,108 @@ static void atf_gs_frame(KH1CmdRec *r) {
     }
 }
 
+/* #470: which of the lit commands that cannot fail their test lose the discard.  A draw without it needs another program
+ * and pipeline than the draws beside it with it, so dropping all of them cost the GPU's thread 3-18 % more changes.
+ * Here the frame is done and its order final (after atorder), and the choice is the whole frame's: of all the ways to
+ * drop or keep each, the ones with the fewest program and pipeline changes between the draws in a row (so never more
+ * than with every discard kept), and of those the one that drops the most indices.  Two rows of numbers a draw, one with
+ * its discard and one without; only an eligible draw has the second.  What costs a change is what vitagl.c compares: the
+ * program (the shader's key, the vertex form: the skin and the primitive class) and the pipeline (the key, depth bound).
+ * The record changed is the command's own (st_own); its uniforms stay as they are (aref is read by the discard only) */
+static struct { u16 ci; u8 el, from[2]; } atfo[KH1_CMD_MAX];
+static void atf_pipe(const KH1Cmd *c, u32 last, int drop, KH1PipeKey *o) {
+    *o = c->d->pipe[last ? c->d->n - 1 : 0];
+    if (drop) o->shader.discard = KH1_DISCARD_NONE, o->shader.atst = 0;
+}
+static u32 atf_change(const KH1CmdRec *r, const KH1Cmd *a, int da, const KH1Cmd *b, int db) {
+    KH1PipeKey x, y;
+    if (!a || b->d->setup) return 2; /* (the frame's first; a set-up's own programs come between) */
+    atf_pipe(a, 1, da, &x);
+    atf_pipe(b, 0, db, &y);
+    return (memcmp(&x.shader, &y.shader, sizeof x.shader) || a->skin != b->skin || !a->nmat != !b->nmat || x.cls != y.cls) +
+           (memcmp(&x, &y, sizeof x) ||
+            (r->pass[a->pass].depth != KH1_DS_NONE) != (r->pass[b->pass].depth != KH1_DS_NONE));
+}
+static void atf_obj_frame(KH1CmdRec *r) {
+    const KH1Cmd *pc = 0;
+    const KH1CmdState *src = 0;
+    KH1CmdState *dst = 0;
+    s64 cost[2] = { 0, 0 }; /* (changes << 32, less the indices dropped) */
+    u32 i, n = 0, nel = 0, base = 0;
+    int pel = 0, w;
+    if (!kh1_cmd_atfobj || !kh1_cmd_atfree || !kh1_atfree_test) return;
+    for (i = 0; i < r->ncmd; i++) {
+        const KH1Cmd *c = &r->cmd[i];
+        if (c->kind != KH1_CMD_DRAW || !c->nv || !c->d->n || c->pass >= r->npass) continue;
+        atfo[n].ci = (u16)i;
+        atfo[n].el = c->skin == 3 && c->nmat && c->atlo <= c->athi && !c->lost && atf_ask(c->d) &&
+                     kh1_atfree_test(c->d->atest.atst, c->d->atest.aref, c->atlo, c->athi);
+        nel += atfo[n++].el;
+    }
+    if (!nel) return;
+    kh1_cmd_atfobj_n[10] += nel;
+    for (i = 0; i < n; i++) {
+        const KH1Cmd *c = &r->cmd[atfo[i].ci];
+        s64 to[2] = { 0, 0 };
+        for (w = 0; w <= atfo[i].el; w++) {
+            u32 k = atf_change(r, pc, 0, c, w);
+            if (!w) base += k;
+            to[w] = cost[0] + ((s64)k << 32);
+            atfo[i].from[w] = 0;
+            if (pel) {
+                s64 t = cost[1] + ((s64)atf_change(r, pc, 1, c, w) << 32);
+                if (t < to[w]) to[w] = t, atfo[i].from[w] = 1;
+            }
+            if (w) to[w] -= c->nv;
+        }
+        cost[0] = to[0];
+        cost[1] = to[1];
+        pel = atfo[i].el;
+        pc = c;
+    }
+    w = pel && cost[1] < cost[0];
+    for (i = n; i-- > 0;) { /* (from[0]: chosen) */
+        int f = atfo[i].from[w];
+        atfo[i].from[0] = kh1_cmd_atfobj == 3 ? atfo[i].el : (u8)w;
+        w = f;
+    }
+    kh1_cmd_atfobj_n[13] += base;
+    for (i = 0, pc = 0, w = 0, nel = 0; i < n; i++) { /* (the choice's own changes, counted afresh) */
+        const KH1Cmd *c = &r->cmd[atfo[i].ci];
+        nel += atf_change(r, pc, w, c, atfo[i].from[0]);
+        w = atfo[i].from[0];
+        pc = c;
+    }
+    kh1_cmd_atfobj_n[14] += nel;
+    if (nel > base && kh1_cmd_atfobj != 3) kh1_cmd_atfobj_n[9]++;
+    for (i = 0; i < n; i++) {
+        KH1Cmd *c = &r->cmd[atfo[i].ci];
+        KH1CmdState *s;
+        if (atfo[i].el && kh1_cmd_atfstat) atfstat_pick(c, atfo[i].from[0]);
+        if (!atfo[i].from[0]) continue;
+        if (kh1_cmd_atfree != 2 && kh1_cmd_atfobj != 2) {
+            s = st_of(c);
+            if (s == src && dst) {
+                c->k = &dst->k;
+                c->d = &dst->d;
+                if (dst->refs < 2) dst->refs++;
+            } else {
+                KH1CmdState *o = st_own(r, c);
+                if (!o) {
+                    kh1_cmd_atfobj_n[12]++;
+                    continue;
+                }
+                o->d.pipe[0].shader.discard = o->k.pipe[0].shader.discard = KH1_DISCARD_NONE;
+                o->d.pipe[0].shader.atst = o->k.pipe[0].shader.atst = 0;
+                src = s;
+                dst = o;
+            }
+        }
+        kh1_cmd_atfobj_n[2]++;
+        kh1_cmd_atfobj_n[11] += c->nv;
+    }
+}
+
 /* 2026-11-03: the native draw's time by part, when the caller times it (host/null/pipes.c nt_mark: 4 the join tests and
  * joins, 5 the batcher and a new command, 6 the matrices); 0, nothing timed */
 void (*kh1_cmd_mark)(int part);
@@ -3180,13 +4068,14 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     u32 bytes = nmat * 64;
     static KH1DrawState nd; /* 2026-10-31: a texture, the shader's lin (drawstate.h): r->in_d here */
     KH1BatchKey kt;
-    u32 i;
+    u32 i, flo = 255, fhi = 0;
     if (!n || !nmat || nmat > 255) return 0;
     /* 2026-10-31: every native textured draw is lin, not only KH1_NAT_LIN's: the native textured vertex shader hands
      * its colour over in a TEXCOORD (shadergen.c; a COLOR varying is clamped on the Vita), which only the lin
      * fragment shader reads.  Without mi's bit 7 its w is 1, so the divide changes nothing */
     atf_took = atf_chk = 0;
     vb_reb_env(); /* (natra-9: the host's KH1_HOST_ATFREE before the first draw) */
+    if (kh1_cmd_atfstat) atfstat(r, d, v, n, mats, nmat, cull, skin); /* (#470) */
     if (skin == 4 && kh1_cmd_atfree && d->n == 1 && !d->setup && !d->atest.date &&
         d->pipe[0].shader.discard == KH1_DISCARD_FAIL) { /* (natra-9 atfree, above) */
         u32 vlo, vhi;
@@ -3207,10 +4096,15 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
             }
         }
     }
+    if (skin == 3 && kh1_cmd_atfobj && kh1_cmd_atfree && d->n == 1 && !d->setup && !d->atest.date &&
+        d->pipe[0].shader.discard == KH1_DISCARD_FAIL) /* (#470, above: noted, chosen in atf_obj_frame) */
+        atf_lit(r, d, v, n, mats, &flo, &fhi);
     if (d->pipe[0].shader.tex && !atf_took) d = lin_of(r, d, &nd); /* (2026-11-14, keymemo: once a state) */
     if (r->in_xj ? 0 /* (natbjoin: a chain's draw is a command of its own) */
         : r->in_xi ? kh1_cmd_natvbjoin && skin != 6 && vb_join(r, d, p, v, r->in_xi, n, mats, nmat, r->in_home, cull, skin)
                    : kh1_cmd_natjoin && nat_join(r, d, p, v, n, mats, nmat, cull, skin)) {
+        if (skin == 3) atf_note(&r->cmd[r->cur], 1, flo, fhi); /* (#470) */
+        if (skin == 3 && kh1_cmd_atfstat) atfstat_lit(&r->cmd[r->cur], 1);
         CMD_MARK(4);
         return 1;
     }
@@ -3236,6 +4130,7 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     c->mlo = (u8)r->in_home; /* (0 but for a cached run) */
     c->nmat = (u8)(r->in_home + nmat);
     c->skin = (u8)skin;
+    if (skin == 3) atf_note(c, 0, flo, fhi); /* (#470) */
     c->cull = (u8)(cull & ~KH1_NAT_LIN);
     u = (u8 *)kh1_ring_alloc(&r->uring, bytes, KH1_RING_UNIFORM_SLOT);
     if (u) {
@@ -3244,6 +4139,7 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     } else {
         c->lost = 1;
     }
+    if (skin == 3 && kh1_cmd_atfstat) atfstat_lit(c, 0);
     kh1_batch_break(&r->b); /* nor anything after */
     CMD_MARK(6);
     return !c->lost;
@@ -3285,8 +4181,15 @@ void kh1_cmd_upload(KH1CmdRec *r, u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32
     c->x.dy = (u16)(pos_hi >> 16 & 2047);
     c->x.w = (u16)(reg_lo & 0xFFF);
     c->x.h = (u16)(reg_hi & 0xFFF);
-    c->x.dst = tgt_at(r, bb_hi & 0x3FFF, bb_hi >> 16 & 63, c->x.dx, c->x.dy, c->x.w, c->x.h);
-    if (dir == 2) c->x.src = tgt_at(r, bb_lo & 0x3FFF, bb_lo >> 16 & 63, c->x.sx, c->x.sy, c->x.w, c->x.h);
+    c->x.dst = tgt_at(r, bb_hi & 0x3FFF, bb_hi >> 16 & 63, bb_hi >> 24 & 63, c->x.dx, c->x.dy, c->x.w, c->x.h);
+    if (dir == 2) c->x.src = tgt_at(r, bb_lo & 0x3FFF, bb_lo >> 16 & 63, bb_lo >> 24 & 63, c->x.sx, c->x.sy, c->x.w, c->x.h);
+    if (kh1_cmd_tgtpsm >= 2) {
+        u8 od = tp_check(r, dir == 2, c->x.dst, bb_hi & 0x3FFF, bb_hi >> 16 & 63, bb_hi >> 24 & 63, c->x.dx, c->x.dy, c->x.w, c->x.h);
+        u8 os = dir == 2 ? tp_check(r, 2, c->x.src, bb_lo & 0x3FFF, bb_lo >> 16 & 63, bb_lo >> 24 & 63, c->x.sx, c->x.sy, c->x.w, c->x.h) : 0;
+        if (dir == 2) tp_split |= os || od;
+        else if (od && (!r->npass || r->pass[r->npass - 1].tgt == od - 1u)) tp_split = 1;
+        else if (od) tp_pwrote |= 1u << (od - 1);
+    }
     if (c->x.src || dir == 2) {
         if (c->x.src || c->x.dst) r->split = 1, spl_note(r, 2, (bb_hi & 0x3FFF) | (bb_hi >> 24 & 63) << 14 | (u32)(c->x.w >> 4) << 20);
     } else if (c->x.dst) { /* an upload: only into the open pass's own target (cmdbuf.h, 2026-10-31) */
@@ -3318,7 +4221,11 @@ static void clut_cmd(KH1CmdRec *r, u32 tex0_lo, u32 tex0_hi, s32 slot, int fill,
     atf_clut_src = 0;
     if (!load) return;
     if (cpu_pages(r, tex0_hi >> 5 & 0x3FFF, 1, 0, 0, 0, bits8 ? 16 : 8, bits8 ? 16 : 2, 2)) return; /* session 137v: GS memory's */
-    c->x.src = tgt_at(r, tex0_hi >> 5 & 0x3FFF, 1, 0, 0, bits8 ? 16 : 8, bits8 ? 16 : 2);
+    c->x.src = tgt_at(r, tex0_hi >> 5 & 0x3FFF, 1, tex0_hi >> 19 & 15, 0, 0, bits8 ? 16 : 8, bits8 ? 16 : 2);
+    if (kh1_cmd_tgtpsm >= 2) {
+        u8 os = tp_check(r, 3, c->x.src, tex0_hi >> 5 & 0x3FFF, 1, tex0_hi >> 19 & 15, 0, 0, bits8 ? 16 : 8, bits8 ? 16 : 2);
+        if (os && (!kh1_cmd_rbjoin || !r->npass || r->pass[r->npass - 1].tgt == os - 1u)) tp_split = 1;
+    }
     atf_clut_src = c->x.src != 0;
     if (c->x.src) {
         if (!kh1_cmd_rbjoin || !r->npass || r->pass[r->npass - 1].tgt == c->x.src - 1u) r->split = 1, spl_note(r, 4, tex0_hi >> 5 & 0x3FFF);
@@ -4523,26 +5430,9 @@ void kh1_cmd_frame(KH1CmdRec *r) {
         if (dw[i] >= 0) r->ddrawn[i] = 1;
     atf_gs_frame(r); /* (natra-10: the GS path's alpha tests that cannot fail) */
     atorder(r);      /* (natra-11: the map's no-discard draws first) */
+    atf_obj_frame(r); /* (#470: the lit draws' alpha tests that cannot fail, where dropping them adds no change) */
     if (kh1_cmd_hazecut) hazecut(r); /* (2026-12-15: half the faint layers, above) */
-    if (kh1_cmd_gsfill_f1) /* (gsfill: the frame's GS path draws into the 3D target, by primitive) */
-        for (i = 0; i < r->ncmd; i++) {
-            const KH1Cmd *c = &r->cmd[i];
-            const KH1GpuVert *w;
-            u32 q, nper;
-            u32 src;
-            if (c->kind != KH1_CMD_DRAW || c->xv || !c->nv || c->lost || c->pass >= r->npass ||
-                r->pass[c->pass].rt != KH1_RT_MAIN)
-                continue;
-            src = c->xi32 ? 3 : c->skin ? 2 : c->nmat ? 1 : 0;
-            if (src || !c->hasv || !c->prims) { /* (a native draw in the ring: counted, no screen area) */
-                gsfill(KH1_RT_MAIN, 0, c->nv, c->d, c->samples, src ? src : 1, 1);
-                continue;
-            }
-            w = (const KH1GpuVert *)(const void *)(r->vring.base + r->vring.cur * r->vring.slot + (u64)c->v0 * sizeof(KH1GpuVert));
-            nper = c->nv / c->prims;
-            if (!nper) continue;
-            for (q = 0; q < c->prims; q++) gsfill(KH1_RT_MAIN, w + q * nper, nper, c->d, c->samples, 0, q == 0);
-        }
+    if (kh1_cmd_fillstat || kh1_cmd_gsfill_f1) fill_frame(r); /* (#527: the opt-in fill counters) */
     { /* 2026-12-15 (the Vita's "frames:" line): passes, 3D-target passes and draw commands recorded, summed */
         extern volatile u32 kh1_cmd_sum_passes, kh1_cmd_sum_main, kh1_cmd_sum_draws, kh1_cmd_sum_frames;
         u32 m = 0, dr = 0;
@@ -4620,10 +5510,11 @@ void kh1_cmd_reset_frame(KH1CmdRec *r) {
     r->dropped = 0;
     r->held = -1;
     r->cur = -1;
-    r->split = 0;
-    r->pwrote = 0;
+    r->split = tp_split = 0;
+    r->pwrote = tp_pwrote = 0;
     r->open_pending = 0;
     r->xseq = 0;
+    atf_frames++; /* (#470) */
     if (!++jc_frame) jc_frame = 1; /* (0.0.55: natjc's frames) */
     jc_place_poll();               /* (2026-11-16: kh1_cmd_natjcworld) */
     memset(&r->frame, 0, sizeof r->frame);

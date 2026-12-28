@@ -25,6 +25,7 @@
  * (host/null/gsmem.c, session 80), and KH1_HOST_TRACE=5 also prints each send's uploads. */
 #include "common.h"
 #include "dmawalk.h"
+#include "platform/canvas.h"
 #include "platform/pppnat.h"
 #include "gsregs.h"
 #include "gsmem.h"
@@ -135,17 +136,20 @@ u32 kh1_dma_img_kb_qw, kh1_dma_img_kb_us, kh1_dma_img_same_qw, kh1_dma_img_same_
 u32 kh1_dma_img_src_qw, kh1_dma_img_src_us; /* 2026-11-10: and those bound to their source (gsmem.c texsrc) */
 
 /* 2026-11-02 (the 18,000-23,000 fights: w_block ~1,000 ms a window, its IMAGE pieces ~180): w_block's work by sender,
- * the code that started the send (kh1_dma_sender: PlatDmaSend's or kh1_dma_gif_direct's return address; out/vita/kh1.elf's
- * symbols name it), so the register and vertex packets can be traced to the game code that builds them.  Kept by the
- * worker (each w_block's slot found once); the watchdog takes them (kh1_dma_senders_take) */
+ * the code that started the send (kh1_dma_sender: the return address of PlatDmaSend, of a CHCR write or of
+ * kh1_dma_gif_direct; out/vita/kh1.elf's symbols name it), so the register and vertex packets can be traced to the game
+ * code that builds them.  Kept by the worker (each w_block's slot found once); the watchdog takes them
+ * (kh1_dma_senders_take) */
 u32 kh1_dma_sender, kh1_dma_sender_up;
 static KH1DmaSender snd[KH1_DMA_SENDERS], snd_none;
 static KH1DmaSender *cs = &snd_none; /* the w_block being run's slot (counts outside w_block go to snd_none) */
-u32 kh1_dma_prov_who(void) { return cs->who; } /* (gsmem.c gsprov: the running w_block's sender, 0 outside one) */
+u32 kh1_dma_prov_who(void) { return cs->who; } /* (gsmem.c gsprov: the running w_block's sender, 0 outside one;
+                                                     * KH1_DMA_SENDER_REST in the slot many share) */
 static KH1DmaSender *snd_slot(u32 who) {
     u32 i;
     for (i = 0; i < KH1_DMA_SENDERS - 1 && snd[i].who && snd[i].who != who; i++) ;
-    if (!snd[i].who) snd[i].who = who; /* the last slot takes the rest */
+    /* the last slot takes the rest, under no sender's address (#504, dmawalk.h KH1_DMA_SENDER_REST) */
+    if (!snd[i].who) snd[i].who = i == KH1_DMA_SENDERS - 1 ? KH1_DMA_SENDER_REST : who;
     return &snd[i];
 }
 /* 2026-11-25: a w_block's parts into its sender's slot (KH1DmaSender's clut_us and on): the running timers and counts
@@ -2123,7 +2127,7 @@ static void direct_qwords(VifStream *v, const u32 *q, u32 n) {
 
 /* stage 6 (docs/native-plan.md "Stage 6: renderer A's objects"; config p2ref=, host KH1_HOST_P2REF; 1 the default): a
  * DIRECT's IMAGE pixels that sit in the game image under a REF / REFS / REFE tag (the objects' textures in their model
- * files: the draw list's node sends, func_00106b98, ~12 MB a window in the Dive's map) go to the GS worker by where they
+ * files: the draw list's node sends, func_00108d90, ~12 MB a window in the Dive's map) go to the GS worker by where they
  * are and how long, not copied into its ring, as gifref does for the GIF channel's.  The worker's op is w_qwords on the
  * same words, so its work, the GS model and the pictures are the same; a whole packet in one block also reaches
  * img_piece whole, as p2join makes it.  The words must not change before the worker reads them (as gifref: the vblank
@@ -2595,13 +2599,37 @@ void kh1_dma_hud_anchors(const KH1HudAnchor *tab, int n, u32 via, u32 via_n, s32
 static const KH1FullScreen *fs_tab;
 static int fs_n;
 static s32 fs_x0, fs_w;
+static u32 fs_what; /* the stretch of the send being walked (hud_send), 0 none */
+static int fs_ref0; /* #414: the first row of a packet queued by reference (KH1_FS_REF), fs_n without one */
 
 void kh1_dma_fullscreen(const KH1FullScreen *tab, int n, s32 x0, s32 w) {
     fs_tab = tab;
     fs_n = n;
     fs_x0 = x0;
     fs_w = w;
+    fs_what = 0;
+    for (fs_ref0 = 0; fs_ref0 < n && !(tab[fs_ref0].what & KH1_FS_REF); fs_ref0++) ;
     gs_xstretch(0, 0, 0);
+}
+
+/* #414 (vita-build.md "Wide screen"): a chain built at run time that queues a listed packet by reference: the underwater
+ * sway's (sceneeff.c func_001032b0: func_00106cd0's REF tags, sent by func_00106d48) starts with the copy of the target
+ * into the Z area, the data of the lens grid's send, so its start is no row's and the copy stayed 4:3 while the
+ * columns that draw it back, written from C, were the view's: the whole picture was 4:3 and moved right by the margin.
+ * The reference's own qwords are stretched (gs_ref_stretch before them, and back to none after them); a send with a row
+ * of its own keeps that row's.  0, nothing to stretch */
+static int gs_ref_stretch(u32 data) {
+    int i;
+    s32 off;
+    if (fs_what) return 0;
+    for (i = fs_ref0; i < fs_n; i++)
+        if (fs_tab[i].what & KH1_FS_REF && (u32)(unsigned long)fs_tab[i].send == data) {
+            /* (the X's offset from its u kept as it is: the stretch's origin moved by what the stretch adds to it) */
+            off = fs_tab[i].off;
+            gs_xstretch(fs_x0 + off - kh1_canvas_stretch_u(off, fs_w), fs_w, fs_tab[i].what & ~(u32)KH1_FS_REF);
+            return 1;
+        }
+    return 0;
 }
 
 /* 2026-11-11 (vita-build.md "Wide screen"): the gauges' face picture (gauge.nostrict.c func_00242c08, after each
@@ -2646,10 +2674,11 @@ static void hud_send(u32 tadr) {
     if (fs_n) {
         u32 what = 0;
         for (i = 0; i < fs_n; i++)
-            if ((u32)(unsigned long)fs_tab[i].send == tadr) {
+            if ((u32)(unsigned long)fs_tab[i].send == tadr && !(fs_tab[i].what & KH1_FS_REF)) {
                 what = fs_tab[i].what;
                 break;
             }
+        fs_what = what;
         gs_xstretch(fs_x0, fs_w, what);
     }
     if (!hud_n) return;
@@ -5394,7 +5423,7 @@ static void ra_check(int num) { /* (5) after ra_write: the walk's state against 
 }
 static void ovp_mark(int k); /* (ovparts, 0.4.40: below at kh1_dma_ovp) */
 /* #320 (docs/dma-vif-native.md "The rest of channel 1 by sender"; config rablk=, host KH1_HOST_RABLK; 1 the default, 0
- * the off switch): renderer A's node send (dmapool.c func_00106b98) of a far-mesh chain whose block is under 512 qw
+ * the off switch): renderer A's node send (mdlpkt.c func_00108d90) of a far-mesh chain whose block is under 512 qw
  * (Destiny Islands' day-end cutscene: a 346-qw P4 block, ~1 a frame) taken by ra_send / natfar as the larger blocks are.
  * 0: a block under 512 qw makes the chain not this shape, so it is walked tag by tag as before #320.  A block natfar
  * refuses is written and walked inside ra_send, as for the larger ones */
@@ -6548,8 +6577,11 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             }
             if (tte && (t[2] || t[3])) tte_hi++;
             if (ch == 2) {
-                const char *wh = id == 0 || id == 3 || id == 4 ? where(data, qwc * 16) : 0;
+                int by_ref = id == 0 || id == 3 || id == 4;
+                const char *wh = by_ref ? where(data, qwc * 16) : 0;
+                int st = by_ref && fs_ref0 < fs_n && gs_ref_stretch(data); /* #414: a listed packet queued by reference */
                 gs_block_ref(&g, (u32 *)(unsigned long)data, qwc, wh && wh[0] == 'i');
+                if (st) gs_xstretch(fs_x0, fs_w, 0);
             } else {
                 /* 2026-11-18 (natfar, natmap.h, docs/dma-vif-native.md 4a): a far mesh's block (tag 4 of REF program,
                  * matrix, projection, header, block, END) drawn from natmap's room once the set-up tags before it ran; the
@@ -6794,7 +6826,7 @@ void kh1_dma_gif_direct(const u32 *q, u32 qwc) {
  * header / program / mesh sends, the grid's P0 / P2 / P3 chains, the other VIF1 sends (renderer A's objects, 2D on
  * PATH2, the overlays' programs), the GIF channel's and VIF0's; the sends, the walk's microseconds, the VU1 programs' in
  * them, the chains' qwords and their DIRECT qwords.  The other VIF1 and GIF sends also by sender (kh1_dma_sender: the
- * code that called PlatDmaSend), the watchdog's `walk senders` line */
+ * code that called PlatDmaSend or wrote CHCR), the watchdog's `walk senders` line */
 KH1WalkKind kh1_dma_wk[KH1_WK_KINDS];
 static KH1WalkKind wk_snd[KH1_WK_SENDERS];
 static u32 wk_last; /* 2026-11-12 (dma-walk): the slot the last send found (senders repeat: a texture upload a draw) */
@@ -6802,9 +6834,10 @@ static KH1WalkKind *wk_slot(u32 who, int k) {
     u32 i, key = who ^ (u32)k << 30;
     if (wk_snd[wk_last].who && (wk_snd[wk_last].who ^ (u32)wk_snd[wk_last].kind << 30) == key) return &wk_snd[wk_last];
     for (i = 0; i < KH1_WK_SENDERS - 1 && wk_snd[i].who && (wk_snd[i].who ^ (u32)wk_snd[i].kind << 30) != key; i++) ;
-    if (!wk_snd[i].who) {
-        wk_snd[i].who = who ? who : 1;
-        wk_snd[i].kind = (u32)k;
+    if (!wk_snd[i].who) { /* the last slot takes the rest, under no sender's address and no one kind (#508, dmawalk.h) */
+        int rest = i == KH1_WK_SENDERS - 1;
+        wk_snd[i].who = rest ? KH1_DMA_SENDER_REST : who ? who : 1;
+        wk_snd[i].kind = rest ? KH1_WK_ANY : (u32)k;
     }
     wk_last = i;
     return &wk_snd[i];
@@ -7135,4 +7168,12 @@ int kh1_dma_natch_call(u32 chcr, u32 tadr, u32 (*rows)[2], u32 nrows, void (*cha
     }
     kh1_dma_send_skipped(1, 1);
     return 1;
+}
+
+/* #504: a census row's sender as the logs print it (dmawalk.h) */
+const char *kh1_dma_sender_name(u32 who, char b[12]) {
+    u32 i;
+    for (i = 0; i < 8; i++) b[i] = who == KH1_DMA_SENDER_REST ? "the rest"[i] : "0123456789abcdef"[who >> (28 - 4 * i) & 15];
+    b[8] = 0;
+    return b;
 }

@@ -47,6 +47,7 @@ vita-armcheck: decomp-inputs
 	@$(PY) -I tools/vita/build.py --linux-arm
 
 test: check-assets
+	@$(PY) tests/host/config_profiles_test.py
 	@mkdir -p $(DECOMP)/out
 	@tests/port_selftest.sh
 

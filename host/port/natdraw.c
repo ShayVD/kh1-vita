@@ -570,7 +570,8 @@ struct KH1NatVb {
     u32 nrec, nmat, mbody;
     u32 home;                    /* the vertices' matrix indices are the run's plus this (natdraw.h KH1_NAT_VB_HOME) */
     s32 last[3];
-    u32 gpu_off, gpu_len, cpu_off, cpu_len;
+    u32 gpu_off, gpu_len, cpu_off, cpu_len; /* (the lengths take a wrapped ring's skipped end too) */
+    u32 gpu_own; /* (#505) its own bytes at gpu_off, without that end */
     u32 seq;                     /* the last hand-over that named it */
     s32 next;                    /* the bucket's chain, -1 the end */
     u8 live, inmap;
@@ -672,8 +673,100 @@ static u32 ixm_bytes;
  * those cells' indices from bytes no one wrote and the room's P0 map drew nothing (black).  Every writer asks for it
  * here first; it is made once (the arena's size does not change) */
 void kh1_natvb_epoch_hand(void);
+/* 2026-12-25 (#505, natdraw.h kh1_natvb_ixc): the copy as pages.  Its pool and its free list have one writer, the thread
+ * that walks; with a walker thread (dmaasync, off by default) b3870mesh.c writes on another, so the full copy is made
+ * then.  The mutants (host, for the check mode): 1 the last index of every list put wrong, 2 a page's slot given back with
+ * the first list of it dropped, not the last (another page's lists are then written over the ones left) */
+int kh1_natvb_ixc = 1, kh1_natvb_ixc_mut;
+u32 kh1_natvb_ixc_kb = 4096;
+KH1NatVbIxPage *kh1_natvb_ixc_tab;
+u8 *kh1_natvb_ixc_mem;
+u32 kh1_natvb_ixc_n[4];
+static u16 *ixc_free; /* (the free slots, a stack of ixc_nfree) */
+static u32 ixc_nfree, ixc_bytes;
+#ifndef KH1_VITA
+static u8 ixc_early[0x10000]; /* (mutant 2: the pages whose slot is given back already) */
+#endif
+extern int kh1_walkq_on __attribute__((weak));
+static int ixc_make(void) {
+    u32 np = (kh1_natvb_bytes + KH1_NATVB_IXP - 1) / KH1_NATVB_IXP, ns = kh1_natvb_ixc_kb * (1024 / KH1_NATVB_IXP), i;
+    if (kh1_natvb_ixc_tab && ixc_bytes == kh1_natvb_bytes) return 1;
+    if (ns > np) ns = np;
+    if (ns > 0xFFFF) ns = 0xFFFF;
+    if (!ns) return 0;
+    free(kh1_natvb_ixc_mem);
+    /* (one block: the pool, the table, the free list; 4 and 2 bytes a page) */
+    kh1_natvb_ixc_mem = (u8 *)malloc(ns * KH1_NATVB_IXP + np * sizeof(KH1NatVbIxPage) + ns * 2);
+    kh1_natvb_ixc_tab = 0;
+    if (!kh1_natvb_ixc_mem) return 0;
+    ixc_free = (u16 *)(void *)(kh1_natvb_ixc_mem + ns * KH1_NATVB_IXP + np * sizeof(KH1NatVbIxPage));
+    for (i = 0; i < ns; i++) ixc_free[i] = (u16)(ns - 1 - i);
+    ixc_nfree = ns;
+    kh1_natvb_ixc_n[0] = 0;
+    kh1_natvb_ixc_n[3] = ns;
+    ixc_bytes = kh1_natvb_bytes;
+    {
+        KH1NatVbIxPage *t = (KH1NatVbIxPage *)(void *)(kh1_natvb_ixc_mem + ns * KH1_NATVB_IXP);
+        for (i = 0; i < np; i++) t[i].mask = 0, t[i].slot = 0xFFFF;
+        __sync_synchronize();
+        kh1_natvb_ixc_tab = t;
+    }
+    return 1;
+}
+void kh1_natvb_ix_put(u32 off, const void *src, u32 bytes) {
+    const u8 *s = (const u8 *)src;
+    u32 a, n;
+    if (!kh1_natvb_ixc_tab || !bytes || off + bytes > ixc_bytes) return;
+    for (; bytes; off += n, s += n, bytes -= n) {
+        KH1NatVbIxPage *p = &kh1_natvb_ixc_tab[off / KH1_NATVB_IXP];
+        u8 *d;
+        a = off % KH1_NATVB_IXP;
+        n = bytes < KH1_NATVB_IXP - a ? bytes : KH1_NATVB_IXP - a;
+        if (p->slot == 0xFFFF) {
+            if (!ixc_nfree) {
+                kh1_natvb_ixc_n[2]++;
+                continue;
+            }
+            p->slot = ixc_free[--ixc_nfree];
+            if (++kh1_natvb_ixc_n[0] > kh1_natvb_ixc_n[1]) kh1_natvb_ixc_n[1] = kh1_natvb_ixc_n[0];
+        }
+        d = kh1_natvb_ixc_mem + p->slot * KH1_NATVB_IXP + a;
+        memcpy(d, s, n);
+        if (kh1_natvb_ixc_mut == 1 && n == bytes) d[n - 2] ^= 1;
+        p->mask = (u16)(p->mask | KH1_NATVB_IXBITS(a, n));
+    }
+}
+/* arena memory freed (off and bytes multiples of 32): its indices leave the pool */
+void kh1_natvb_ix_drop(u32 off, u32 bytes) {
+    u32 a, n;
+    if (!kh1_natvb_ixc_tab || !bytes || off + bytes > ixc_bytes) return;
+    for (; bytes; off += n, bytes -= n) {
+        KH1NatVbIxPage *p = &kh1_natvb_ixc_tab[off / KH1_NATVB_IXP];
+        a = off % KH1_NATVB_IXP;
+        n = bytes < KH1_NATVB_IXP - a ? bytes : KH1_NATVB_IXP - a;
+        if (p->slot == 0xFFFF) continue;
+        p->mask = (u16)(p->mask & ~KH1_NATVB_IXBITS(a, n));
+#ifndef KH1_VITA
+        if (kh1_natvb_ixc_mut == 2) { /* (the mutant: the slot given back once, here, with lists left) */
+            u8 *w = &ixc_early[(off / KH1_NATVB_IXP) & 0xFFFF];
+            if (!*w) ixc_free[ixc_nfree++] = p->slot, kh1_natvb_ixc_n[0]--;
+            *w = p->mask != 0;
+            if (!p->mask) p->slot = 0xFFFF;
+            continue;
+        }
+#endif
+        if (p->mask) continue;
+        ixc_free[ixc_nfree++] = p->slot;
+        kh1_natvb_ixc_n[0]--;
+        p->slot = 0xFFFF;
+    }
+}
 void kh1_natvb_mirror_ready(void) {
     kh1_natvb_epoch_hand(); /* (#250: natmap's and natobj's frees handed to the recording before they write) */
+    if (kh1_natvb_mirror && kh1_natvb_ixc && kh1_natvb_mem && kh1_natvb_bytes && !(&kh1_walkq_on && kh1_walkq_on)) {
+        ixc_make(); /* (#505; no room for it: the joins read the arena, asked again at the next write) */
+        if (kh1_natvb_ixc != 2) return;
+    }
     if (kh1_natvb_mirror && kh1_natvb_mem && kh1_natvb_bytes && ixm_bytes != kh1_natvb_bytes) { /* (0.0.54) */
         free(kh1_natvb_ixm);
         kh1_natvb_ixm = (u8 *)malloc(kh1_natvb_bytes);
@@ -681,6 +774,7 @@ void kh1_natvb_mirror_ready(void) {
     }
 }
 static void vb_mirror(const KH1NatVb *e) {
+    kh1_natvb_ix_put((u32)((const u8 *)e->ix - kh1_natvb_mem), e->ix, e->ni * 2); /* (#505) */
     if (!kh1_natvb_ixm || !e->ni || (u32)((const u8 *)e->ix - kh1_natvb_mem) + e->ni * 2 > ixm_bytes) return;
     memcpy(kh1_natvb_ixm + ((const u8 *)e->ix - kh1_natvb_mem), e->ix, e->ni * 2);
 }
@@ -751,6 +845,7 @@ void kh1_natvb_reset(void) {
     kh1_natvb_epoch_hand(); /* (#250) */
     kh1_natvb_map_drops++; /* (0.0.63) */
     kh1_natvb_mirror_ready();
+    kh1_natvb_ix_drop(0, vr_gpu.size); /* (#505: the ring's lists alone: natmap's and natobj's memory is not freed here) */
     vb_home_next = 0;
     for (i = 0; i < VB_BUCKETS; i++) vb_bucket[i] = -1;
     for (i = 0; i < VB_ENTRIES; i++) vbe[i].live = vbe[i].inmap = 0;
@@ -813,6 +908,7 @@ static int vb_free_oldest(void) {
         vb_sg -= e->gpu_len;
     }
     vb_pages_freed(e->gpu_off, e->gpu_len);
+    kh1_natvb_ix_drop(e->gpu_off, e->gpu_own); /* (#505: not the skipped end's length, which reaches the entries after) */
     vb_head_e = (vb_head_e + 1) % VB_ENTRIES;
     vb_n--;
     vr_gpu.used -= e->gpu_len;
@@ -942,6 +1038,7 @@ static KH1NatVb *vb_alloc(u32 gpu_len, u32 cpu_len) {
     e->gpu_len = (g == 0 && vr_gpu.head ? vr_gpu.size - vr_gpu.head : 0) + gpu_len;
     e->cpu_len = (c == 0 && vr_cpu.head ? vr_cpu.size - vr_cpu.head : 0) + cpu_len;
     e->gpu_off = g;
+    e->gpu_own = gpu_len;
     e->cpu_off = c;
     vr_gpu.head = g + gpu_len;
     vr_cpu.head = c + cpu_len;
@@ -2506,8 +2603,18 @@ static KH1NatVb *gum_copy_pg(KH1NatVb *e, u32 h, u32 pg) {
         memcpy(dv + j * vs, tmp, c * vs);
     }
     si = (const u8 *)e->ix;
-    if (kh1_natvb_ixm && (u32)(si - kh1_natvb_mem) + e->ni * 2 <= ixm_bytes) si = kh1_natvb_ixm + (si - kh1_natvb_mem);
-    memcpy(dx, si, e->ni * 2);
+    if (kh1_natvb_ixc_tab) { /* (#505: a page's piece at a time, from the pool where it has it) */
+        u32 at, n, left = e->ni * 2;
+        for (at = 0; left; at += n, left -= n) {
+            const u8 *q;
+            n = left;
+            q = kh1_natvb_ixc_at((u32)(si - kh1_natvb_mem) + at, &n);
+            memcpy((u8 *)dx + at, q ? q : si + at, n);
+        }
+    } else {
+        if (kh1_natvb_ixm && (u32)(si - kh1_natvb_mem) + e->ni * 2 <= ixm_bytes) si = kh1_natvb_ixm + (si - kh1_natvb_mem);
+        memcpy(dx, si, e->ni * 2);
+    }
     for (r = 0; r < e->nrec; r++) {
         memcpy(v->stub[r * 2], e->stub[r * 2], 32);
         v->stub[r * 2 + 1][0] = (u32)(unsigned long)dv;

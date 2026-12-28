@@ -703,6 +703,8 @@ int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatOb
 /* ---- O4 step 2b: the draw (natobj.h) */
 #pragma weak kh1_natmap_reserve
 #pragma weak kh1_natvb_mirror_ready
+#pragma weak kh1_natvb_ix_put
+#pragma weak kh1_natvb_ix_drop
 u32 kh1_natmap_reserve(u32 arena_bytes);
 extern int kh1_walkq_on __attribute__((weak));
 /* 2026-11-18 (issue 155): the programs whose parts natobj=2 draws natively, a bit each (config natobjprog=) */
@@ -722,6 +724,28 @@ int kh1_natobj_takes(u32 num) {
     if (kh1_natobj < 2 || num > 31 || !(kh1_natobj_progs >> num & 1)) return 0;
     if (num == 12) return kh1_natobj_p12 && kh1_vu1_draw_p12 && kh1_natvb && kh1_natvb12;
     return num != 13 || kh1_natobj_p13;
+}
+/* #479: the vertex variants the GPU side could not make (lit, skinned, five-bone: vertex.h KH1_VERT_LIT / _SKIN / _SKIN5;
+ * 0 missing), told once at start-up: after the shaders are compiled, the config is read and natobj's switches are set,
+ * before the game's first draw, on the thread that then runs the game (the only reader).  A draw in a form with no
+ * variant is not drawn at all, so the parts in it stay on their DMA chains: every rigid part (P10 / P11 / P12 / P15 /
+ * P18) is in the lit form, a skinned one (P13) in a skinned or the five-bone form.  The first two go by the switches
+ * each part is tested against anyway (natobjprog, natobj12, natobj13), the last by a test where a mesh is built, so a
+ * part drawn costs nothing more.  1 and the log's text in b when that takes parts from natobj=2 */
+static int no_sk5 = 1; /* the five-bone variants are there */
+int kh1_natobj_variants(int lit, int skin, int sk5, char *b, int n) {
+    if (lit && skin && sk5) return 0;
+    if (!lit) {
+        kh1_natobj_progs &= 1u << 13;
+        kh1_natobj_p12 = 0;
+    }
+    if (!skin) kh1_natobj_p13 = 0;
+    if (!sk5) no_sk5 = 0;
+    if (kh1_natobj < 2) return 0;
+    snprintf(b, n, "natobj=%d: vertex variants lit %s, skinned %s, five-bone %s: rigid parts %s, skinned parts %s",
+             kh1_natobj, lit ? "yes" : "MISSING", skin ? "yes" : "MISSING", sk5 ? "yes" : "MISSING",
+             lit ? "native" : "on their chains", !skin ? "on their chains" : !sk5 ? "native but for five-bone ones" : "native");
+    return 1;
 }
 u32 kh1_natobj_reserve_mb = 8; /* (config natobjmb=; 2026-11-17: the lit form's vertices are 44 bytes, 32 before;
                                  * 2026-11-19: 5, was 2: with every part native (bone groups) 2 MiB filled ~2,100
@@ -858,6 +882,7 @@ static void no_ev_free(u32 i) { /* (room i given back: natjc's kept lists naming
     u32 sz = kh1_natvb_bytes / KH1_NATVB_PAGES, p;
     if (sz)
         for (p = no_ext[i].a0 / sz; p <= (no_ext[i].a1 - 1) / sz && p < KH1_NATVB_PAGES; p++) kh1_natvb_page_epoch[p]++;
+    if (kh1_natvb_ix_drop) kh1_natvb_ix_drop(no_ext[i].a0 & ~31u, ((no_ext[i].a1 + 31) & ~31u) - (no_ext[i].a0 & ~31u)); /* (#505) */
     no_ev_bytes -= no_ext[i].a1 - no_ext[i].a0;
     memmove(no_ext + i, no_ext + i + 1, (no_next - i - 1) * sizeof no_ext[0]);
     no_next--;
@@ -1011,6 +1036,7 @@ static void no_res_reset(void) {
         for (p = no_res_base / sz; p < (no_res_base + no_res_size + sz - 1) / sz && p < KH1_NATVB_PAGES; p++)
             kh1_natvb_page_epoch[p]++;
     }
+    if (kh1_natvb_ix_drop) kh1_natvb_ix_drop(no_res_base, no_res_size & ~31u); /* (#505) */
     no_res_used = 0;
     no_mg_used = 0;
     no_res_full = 0;
@@ -1158,6 +1184,11 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin, int lit)
             m->why = 2;
             return 0;
         }
+        if (fm == KH1_NAT_SK5 && !no_sk5) { /* (#479: no shader for it; counted as the natobj13 modes' refusals) */
+            kh1_natobj_p13mode_no++;
+            m->why = 1;
+            return 0;
+        }
         (void)vs;
         vb = pt.nv * vsz;
         ib = (pt.nv * 3 * 2 + 31) & ~31u;
@@ -1205,6 +1236,7 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin, int lit)
         kh1_natobj_sk_merged[0] += no_sk_nmg;
         if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready();
         if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + ioff, sk.ix, sk.ni * 2);
+        if (kh1_natvb_ix_put) kh1_natvb_ix_put(ioff, sk.ix, sk.ni * 2); /* (#505) */
         m->voff = voff;
         m->ioff = ioff;
         if (kh1_natobj_evict) {
@@ -1282,6 +1314,7 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin, int lit)
     if (r != KH1_NATOBJ_MESH_OK) { m->why = 7; return 0; }
     if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready(); /* (issue #157: as natmap.c's room) */
     if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + ioff, me.ix, me.ni * 2);
+    if (kh1_natvb_ix_put) kh1_natvb_ix_put(ioff, me.ix, me.ni * 2); /* (#505) */
     m->voff = voff;
     m->ioff = ioff;
     if (kh1_natobj_evict) {

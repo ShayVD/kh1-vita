@@ -55,3 +55,36 @@
 {"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "note": "compared window grabs, not pictures read back from the GPU target", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#430"}
 {"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#476"}
 {"date": "2026-12-23", "id": "stale-env-sh-after-kit-update", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#476"}
+{"date": "2026-12-23", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 8, "port": "kh1", "ref": "#455"}
+{"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "note": "Vita3K's CPU sees no GPU pixels, so the facts come from the GS model and the host run", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#481"}
+{"date": "2026-12-23", "id": "host-checks-miss-gpu-path-add-vertex-cache-run", "note": "compared GPU-path counters and pictures as well as GS bytes, which were the same either way", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#481"}
+{"date": "2026-12-23", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#481"}
+{"date": "2026-12-23", "id": "draw-counts-can-be-timing-dependent", "note": "quoted each table from one run; the two tt and dj runs differ by about 1%", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#480"}
+{"date": "2026-12-23", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#480"}
+{"date": "2026-12-23", "id": "ps2-platform-calls-through-plat-wrappers", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#480"}
+{"date": "2026-12-23", "id": "console-reuse-logged-data-before-new-run", "note": "the whole console side of the table came from logs already fetched", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#484"}
+{"date": "2026-12-23", "id": "vita3k-invalid-access-does-not-fail-run", "note": "counted invalid read/write lines in 12 of the 14 runs, 0", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#484"}
+{"date": "2026-12-23", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#484"}
+{"date": "2026-12-23", "id": "ps2-table-read-one-past-its-end", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#471"}
+{"date": "2026-12-23", "id": "vita3k-invalid-access-does-not-fail-run", "note": "counted invalid read/write lines in all 8 runs, 0", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#487"}
+{"date": "2026-12-23", "id": "vita-log-reopen-per-line-may-make-late-frames", "note": "the facts print only on a change, never per frame, capped at 500 lines", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#487"}
+{"date": "2026-12-23", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#487"}
+{"date": "2026-12-23", "id": "vita3k-virtual-time-gate-passes-render-thread-stall", "note": "judged by scene counts and pictures, not Vita3K times", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#485"}
+{"date": "2026-12-23", "id": "draw-counts-can-be-timing-dependent", "note": "compared scenes per picture and fixed-frame holds, not window totals", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#485"}
+{"date": "2026-12-23", "id": "ps2-platform-calls-through-plat-wrappers", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#485"}
+{"date": "2026-12-23", "id": "stale-env-sh-after-kit-update", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#482"}
+{"date": "2026-12-23", "id": "vita-present-counters-follow-display-clock", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#482"}
+{"date": "2026-12-23", "id": "refused-worker-patch-becomes-follow-up-issue", "note": "this issue is that follow-up, and the patch applied cleanly from its own worker", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#472"}
+{"date": "2026-12-23", "id": "gs-clut-readback-honours-cbp-block-offset", "note": "the page rule and the test include a CLUT whose block offset runs into the next page", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#486"}
+{"date": "2026-12-23", "id": "draw-counts-can-be-timing-dependent", "note": "compared whole-run totals and held pictures, and did not read tt's small shifts as an effect", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#486"}
+{"date": "2026-12-23", "id": "mutant-on-state-a-later-write-resets", "note": "each mutant had to fail a named check of the new section; this exposed 4 mutants that only crashed the test, now fixed", "outcome": "used", "phase": 8, "port": "kh1", "ref": "#298"}
+{"date": "2026-12-24", "id": "baseline-predates-integration-merge-of-main", "note": "compared both sides on one VPK, then two relinks from one base, and repeated runs before calling a difference", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#400"}
+{"date": "2026-12-24", "id": "vita3k-virtual-time-gate-passes-render-thread-stall", "note": "kept both switches off, bounded the copy per frame, and added per-window work counters to read on the console", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#460"}
+{"date": "2026-12-24", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#491"}
+{"date": "2026-12-24", "id": "macos-host-tests-skip-m32-link-breaks-merge", "note": "ran the Linux link check and the -m32 tests in the container", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#427"}
+{"date": "2026-12-24", "id": "mutant-on-state-a-later-write-resets", "note": "the mutant's count must equal its number of wrong skips (5)", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#427"}
+{"date": "2026-12-24", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "(it is why I compared pictures, not only counters)", "outcome": "used", "phase": 7, "port": "kh1", "ref": "#490"}
+{"date": "2026-12-24", "id": "mwcc-register-and-stack-order-follow-declarations", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#490"}
+{"date": "2026-12-24", "id": "save-replace-file-safely", "outcome": "irrelevant", "phase": 7, "port": "kh1", "ref": "#490"}
+{"date": "2026-12-28", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "judged by fixed-frame pictures, not counters alone", "outcome": "used", "phase": 8, "port": "kh1-vita", "ref": "#540"}
+{"date": "2026-12-28", "id": "emulator-broken-frame-check-console-shots", "note": "the garbage frame 4650, compared run to run", "outcome": "used", "phase": 8, "port": "kh1-vita", "ref": "#540"}

@@ -22,6 +22,11 @@ for this document. Phase 7 (native) files its backlog from section 3.
   were named here with `arm-vita-eabi-addr2line` on `build/symbols/0.8.282/kh1.elf`, the address less the run's load
   offset (tt 0x40000, dj 0x57000, di3 0x11000, dc2skip 0xd000; each found from `w_gpu_frame`, the op that runs once a
   frame). A `walk senders` address is a return address, so the name is the function that called the send.
+  **Before #472 (2026-12-23) that held for `PlatDmaSend` only**: a chain started by a CHCR write
+  (`PlatDmaPutVif1Chcr`, `PlatDmaPutGifChcr`) was counted under whichever function had called `PlatDmaSend` last, so
+  older logs name the wrong function for renderer A, the shadows' set-ups, the Gummi overlays and the VU0 builders'
+  GIF sends. The channel-1 names below are corrected from #472's host runs (`runs/issue-472-1/names.txt`); L282's
+  channel-2 figures by sender are as logged.
 - "ms a window" is of the watchdog's 2 s window. "not measured" means no console figure exists.
 
 "Emulated" has road-to-30's meaning: the port keeps a model of a PS2 component and feeds it the game's packets or
@@ -45,11 +50,11 @@ that are still walked.
 game code (ARM)
  |- renderer B (mdlgs): parts drawn by natobj at the game's call (func_0015ff78 state 4)  [native, GPU meshes]
  |     header / program owed (bowe=2, bcall=1); refused parts -> their chain -> walk
- |- map grid chains: natmap at the chain's send (natmapcall=2, natmapop=1)             [native, room on the GPU]
- |- renderer A (func_00106b98) and shadows (func_00127500 / 274c8): taken at the send
+ |- map grid chains: natmap at the game's draw task, not sent (natmapcall=3, natmapop=1) [native, room on the GPU]
+ |- renderer A and the shadows' set-ups (func_00108d90), shadow END blocks (func_00127500): taken at the send
  |     (raset=4, natp1call=1, natfar=2); the set-ups WRITTEN at their send, never paid
  |- Gummi: chains taken at the send (gumsend=3, gumcall=3), still fed to the VIF1 / VU1 model
- |- HUD VIF1, effects P6-P8, func_00106e18: would be walked; 0 sent on the gate routes (#320)
+ |- effects P6-P8: would be walked; 0 sent on the gate routes (#320)
  |- GIF (channel 2): walked, GS packets queued for the GS worker
  v
  GS worker (core 1): GS registers + 4 MB of GS memory (EMULATED): GIF blocks, PPP, image and
@@ -77,7 +82,7 @@ above.
 | VU0 micro P21 | C | `host/port/vu0.c` `PlatVu0RotRows` |
 | CDVD, IPU / movies, memory card, pad, display | native | `cd_image.c`, `moviedec.c` / `host/vita/movie.c`, `mc_dir.c`, `host/vita/pad.c`, `host/vita/display.c` |
 | Rasterisation | native | the GPU through vitaGL |
-| **DMA + VIF1 (channel 1)** | emulated, mostly bypassed | `host/null/dmawalk.c` `kh1_dma_walk`, game thread. Senders taken at the send: "Native paths" below. Gummi's too since #421 (`gumsend=3`). Still walked: HUD VIF1, effects and `func_00106e18` (0 on the gate routes, #320), refused renderer B parts, renderer A far blocks whose key changed |
+| **DMA + VIF1 (channel 1)** | emulated, mostly bypassed | `host/null/dmawalk.c` `kh1_dma_walk`, game thread. Senders taken at the send: "Native paths" below. Gummi's too since #421 (`gumsend=3`). Still walked: effects (0 on the gate routes, #320), refused renderer B parts, renderer A far blocks whose key changed |
 | **VU1 (state and programs)** | emulated model; programs native or translated | `host/port/vu1.c`: VU memory, VF / VI registers, TOPS, STCYCL kept for every send. Programs: `vu1tr=1` (`vu1.c:1435`) translated C, `vu1nat=1` (`vu1_nat.h:12`), `natsetup=1` (`vu1_nat.h:2660`) set-ups as C. 0 runs on the interpreter in every 0.8.282 scene (L282 `vu1 runs`) |
 | **GIF (channel 2)** | emulated | walked by `dmawalk.c`, put on the GS worker's queue (`gifref=1` `dmawalk.c:648`, `p2ref=1` `dmawalk.c:1355`) |
 | **GS registers and memory** | emulated | `host/null/gsregs.c`, `gsmem.c`, `gsimage.c`, `pipes.c`, on the GS worker (`gsworker=1`, `host/vita/main.c:1152`; 2 runs the ops on the game thread, 0 on the GPU thread) |
@@ -94,8 +99,8 @@ unless said.
 | --- | --- | --- |
 | `natobj=2` (host 0: `host/port/natobj.c:91`; Vita 2: `host/vita/main.c:6082`), with `natobjprog` P18 / P11 / P15 / P10 / P13 (`natobj.c:639`), `natobjmb=8` (`natobj.c:640`), `natobj13=1` (`natobj.c:370`), `natobjfd=1` (`natobj.c:373`), `natobjvu=1` (`natobj.c:635`), `natobjf=1` (`natobj.c:929`), `natobjpack=1` (`natobj.c:97`) | renderer B's parts drawn from GPU meshes at the game's call (`func_0015ff78` state 4); the part's chain is not built or sent, its bone matrices not copied | `kh1_vu1_obj_draw` (`vu1.c`) still replays per packet the TOPS swaps and slot loads the chain would leave; in di3 1,910 B programs a window are paid on the VU, as many as natobj13's skinned parts (L282 `bowe=2`, `[O4] natobj13`); refused parts (over 31 bones, reserve full) go on their chain to the walk |
 | `bowe=2` (`host/null/dmawalk.c:2939`), `bcall=1` (`dmawalk.c:3055`), `natbsend=1` (`dmawalk.c:2816`) | renderer B's header (`func_0015f798`) and program (`func_0015fc00`) taken at the game's call and owed | an owed program is paid (run on the VU) before a B mesh chain that is walked, and before any other send that reads its state; P10's set-up kicks one RGBAQ packet (DV step 3) |
-| `natmap=3` (`host/port/natmap.c:341`), `natmapcall=2` (`dmawalk.c:3106`), `natmapop=1` (`dmawalk.c:2061`), `natmapc4=1` / `natmapc5=1` (`natmap.c:1149-1150`), `natmapmemo=1` (`natmap.c:809`), `natmapc2=5` (`host/port/vu1.c:2023`) | the six grid chains (P0 x2, P2 x2, P3 x2) drawn from the room at the chain's send, set-ups left out, cut cells drawn whole | none walked (L282: "cells walked in them 0" in tt, dj and di3; 7 a window in dc2skip); the two PATH1 marks still put on the GS worker; the chain is still built and reaches `kh1_dma_walk` to be recognised |
-| `raset=1`, `natp1call=1` (`dmawalk.c:3275`), `natfar=2` (`natmap.c:1664`) | renderer A's draw-list node (`func_00106b98`, dmapool.c): set-up owed with its state from the game's data, the far block drawn by natfar; the shadows' END blocks (`func_00127500`) drawn from their words | every owed set-up is **paid** on the VU (owed = paid in every scene: 634 a window in tt walk); a far block whose key changed is walked (98 a window); the shadows' set-ups are paid |
+| `natmap=3` (`host/port/natmap.c:341`), `natmapcall=3` (`dmawalk.c` `kh1_dma_nmc_call`; 2 until #318), `natch=1` (`host/ovr/natch.c`), `natmapop=1` (`dmawalk.c:2061`), `natmapc4=1` / `natmapc5=1` (`natmap.c:1149-1150`), `natmapmemo=1` (`natmap.c:809`), `natmapc2=5` (`host/port/vu1.c:2023`) | the six grid chains (P0 x2, P2 x2, P3 x2) drawn from the room at the game's draw task (grideff.c `func_00107d30`; at the chain's send with `natmapcall=2`), set-ups left out, cut cells drawn whole | none walked (L282: "cells walked in them 0" in tt, dj and di3; 7 a window in dc2skip); the two PATH1 marks still put on the GS worker; the chain no longer reaches `kh1_dma_walk` (#318), and only P2's is still built (P0's and P3's lists point into the map's cell table, `natch=1`) |
+| `raset=1`, `natp1call=1` (`dmawalk.c:3275`), `natfar=2` (`natmap.c:1664`) | renderer A's draw-list node (`func_00108d90`, mdlpkt.c): set-up owed with its state from the game's data, the far block drawn by natfar; the shadows' END blocks (`func_00127500`) drawn from their words | every owed set-up is **paid** on the VU (owed = paid in every scene: 634 a window in tt walk); a far block whose key changed is walked (98 a window); the shadows' set-ups are paid |
 | `natchain=1` (`vu1.c:101`), `natcall=1` (`vu1.c:155`), `natone=1` (`vu1.c:372`) | a B mesh chain that is still sent: handed to VU1 as one op, no tag reader | the VU programs' native forms parse the payload from VU memory |
 | `natp0`, `natp4`, `natp11`, `natp15`, `natp23`, `natp10` = 1 (`host/port/vu1_draw.h:21-34`), `natp12` (`:364`), `natp1` (`:993`), `natp13` (`:3722`), `natp14` (`:4566`), `natgummi` / `natgummi3` (`:1715`, `:1726`), P5-P8 and P16 (`vu1_draw_rest.h:41`) | the VU1 program's output drawn on the GPU (`nd_*`) instead of run | the data still arrives in the VU memory model (unpacks) unless natobj / natmap took the sender |
 | `natp23eye=0` (`vu1_draw.h:1157`), `natp23lift=1` (`vu1_draw.h:1170`) | | a P2 / P3 batch with a vertex behind the eye is handed back to the program and the GS path; 0 such batches in any 0.8.282 scene (L282 `natp23eye`) |
@@ -142,7 +147,7 @@ ms of a 2 s window on the console. Five columns: tt event / tt walk / dj fight /
 | 1f | - the frame copy of GS memory for the GPU thread (in `w_gpu_frame`) | GS worker | copies 83 / 90 / 106 / 100 / 38 ms; 1,333 / 1,408 / 1,366 / 1,440 / 510 pages | L282 `gs worker's frame op`, `gpu thread:` | goes when nothing on the GPU thread reads GS memory |
 | 1g | - local copies (texanim) | GS worker | 0 / 0 / 0 / 2 (53 copies) / 0 (7) | L282 `lzcopy` | copies done on the GPU or from sources |
 | 2 | **The DMA walk** (all senders, both channels) | game | 304 / 273 / 165 / 254 / 174; VIF1 234 / 204 / 77 / 172 / 56, GIF 69 / 69 / 88 / 83 / 118 | L282 `split:`, `walk split` (arith.) | native calls per sender; section 3b |
-| 2a | - map grid chains (natmap's own work at the send; nothing walked) | game | P0 106 / 70, P3 69 / 61 (tt only: the other scenes' line does not print the grid kinds in every window) | L282 `walk by kind` | natmap at the game's call (no send at all) |
+| 2a | - map grid chains (natmap's own work; nothing walked). Taken at the send on 0.8.282, at grideff.c's draw task since #318 (`natmapcall=3`), so no longer a send or a `walk by kind` row | game | P0 106 / 70, P3 69 / 61 (tt only: the other scenes' line does not print the grid kinds in every window) | L282 `walk by kind` | done: natmap at the game's draw task, no send (#318; on 0.8.300 no gain in pictures/s against `natmapcall=2`, [hardware-0.8.300.md](hardware-0.8.300.md)). Left: P2's chain, still built |
 | 2b | - renderer A far mesh (natfar; its key-changed blocks walked) | game | 48 / 57 / 20 / 15 / 6 ms, of it VU1 12 / 14 / 6 / 1 / 2; blocks walked 92 / 98 / 40 / 0 / 11 | L282 `other VIF1 by shape`, `natfar=` | natfar at the game's call; the key change handled natively |
 | 2c | - owed set-ups paid (raset; the program-alone and set-up-only sends) | game | 9 / 10 / 8 / 23 / 4 ms; 426 / 634 / 268 / 160 / 34 paid a window, 0 dropped | L282 `other VIF1 by shape`, `raset=` | set-up state written once from the game's data, no VU run |
 | 2d | - renderer B's refused parts (on their chains) | game | 0 / 0 / 4 ms (7 sends) / 0 / 0 (1 send) | L282 `renderer B's VIF1 sends` | natobj takes every part (section 3a) |
@@ -198,12 +203,12 @@ console; no fixed-frame console picture comparison of them is recorded.
 | --- | --- | --- | --- | --- |
 | Renderer A's set-ups written at their send (never owed, never paid) | `dmawalk.c:3893` (`ra_send`), `:3813` (`ra_write`); the old pay `:3766` (`ra_pay`) | `raset=4`, the default since #316 (DV "Step 4, ninth"): the set-up's state written at its send from the game's data, the P1 / P2 / P4 set-up runs as C (`vu1_nat.h`); `raset=1` the old path (owed, then paid on the VU); `raset=5` the check (written, then walked, the VIF1 / VU1 states compared); a tag 0 of another shape still owed and paid (none on the routes) | raset=1 (0.8.282): 160-634 paid a window, 8-23 ms (section 2, row 2c); raset=4: 0 paid on the host routes, not yet measured on the console (the raset=4 / raset=1 pair) | `raset=5`: 7,661 (island) and 6,377 (di3scene) set-ups compared, 0 differ; host digests every frame (`KH1_HOST_GSQ_CHECK=1`), raset=4 vs raset=1 0 differ; the watchdog's `paid` 0 |
 | Renderer A's far blocks whose key changed (walked) | `natmap.c:1664` (natfar), `dmawalk.c` `ra_send` | `natfar=2`; **new**: the plan rebuilt at the call | 0-98 blocks a window; far mesh 6-57 ms with 1-14 of VU1 (row 2b) | `natfar=` "key changed" 0; host digests |
-| The map's chains still built, sent and recognised at the walk | `dmawalk.c:3106` (`nmc_send`), `:2061` (natmapop), `:2120` (`w_nmap`) | `natmapcall=2`, `natmapop=1`; **new**: natmap called from grideff.c's draw, no chain built | P0 70-106, P3 61-69 ms (tt, row 2a) | no chain sent; host digests (the PATH1 marks' order) |
-| Shadows (`func_00127500`, `func_001274c8`, shadow.c) | `dmawalk.c:3270-3275` (`natp1call`, `p1_send`) | `natp1call=1`; **new**: at the call | **0 walked on the gate routes (#320)**, but the first of each (raset learns from it); END blocks 0-4 ms; set-ups in row 2c | host digests |
+| The map's grid chains: taken at the draw task since #318, not sent; P2's still built | `host/ovr/grideff.c` `grid_task`, `dmawalk.c` `kh1_dma_nmc_call` / `kh1_dma_natch_call` (both through `nmc_send`), `w_nmap` (natmapop); `host/ovr/natch.c` | `natmapcall=3` (2 the fallback: taken at the send), `natch=1` (P0's and P3's lists without a chain), `natmapop=1`; **new**: P2's list without a chain | 0.8.282, at the send: P0 70-106, P3 61-69 ms (tt, row 2a), natmap's own work | the `natmapcall=` line's draw task counts: 0 refused, 0 tasks sent instead (#371); host digests (the PATH1 marks' order) |
+| Shadows (END blocks `func_00127500`, shadow.c; set-ups `func_00108d90`, mdlpkt.c) | `dmawalk.c:3270-3275` (`natp1call`, `p1_send`) | `natp1call=1`; **new**: at the call | **0 walked on the gate routes (#320)**, but the first of each (raset learns from it); END blocks 0-4 ms; set-ups in row 2c | host digests |
 | Gummi C0 / C1 / C3 chains (wm.x / gb.x) | `dmawalk.c` `gw_send` (gumsend), `gc_call` (gumcall, gumfast); `vu1_draw.h` (`nd_gum`) | `gumsend=3` (#421: the overlays' chains taken at their send; 0 the walk, +4 the check mode), `gumcall=3` (#319), `gumfast=24`; **new**: the program and matrix feeds left out | `dma.v1.walked` 23,316-46,914 a 300-frame window in the flight before, **0 after** (Vita3K, frames 7,201-8,400); the feeds and the draws remain. 0.8.301 (before #421): game thread 793 ms a window at 38 pictures/s; not measured on the console since | `gumsend=7` (0 of 89,577 chains differ on the host route); a console pair `gumsend=3` / `0` on the flight |
-| HUD VIF1 sends (gauge.c `func_00242c08`, dmgnum.c) | walked | **new** | **0 walked on the gate routes (#320)**; before: ~0.7 ms (tt walk, its GIF side); "a few ms" (DV) | a counter of channel-1 sends walked |
-| Effects P6-P8 (VM-driven, rare) | `vu1_draw_rest.h:41` (`nd_rest`) | `kh1_vu1_draw_rest`; **new**: at the call | **0 walked on the gate routes (#320)**; before: rare; not measured | the same counter |
-| `func_00106e18` (grideff.c) | walked | **new** | **0 walked on the gate routes (#320)**; before: ~2 ms, ~48 sends (DV, 0.0.211) | the same |
+| ~~HUD VIF1 sends (gauge.c `func_00242c08`, dmgnum.c)~~ | - | - | **not a channel-1 sender** (#472): the HUD's code sends on channel 2 only; the "few ms" (DV) were other functions' chains under its name | - |
+| Effects P6-P8 (VM-driven, rare) | `vu1_draw_rest.h:41` (`nd_rest`) | `kh1_vu1_draw_rest`; **new**: at the call | **0 walked on the gate routes (#320)**; before: rare; not measured | a counter of channel-1 sends walked |
+| ~~`func_00106e18` (grideff.c)~~ | - | - | **not a channel-1 sender** (#472): it sends on channel 2 only; the ~2 ms, ~48 sends (DV, 0.0.211) were another function's chains under its name | - |
 | Channel 2: renderer B's texture sends (`func_0015ff78`, `func_0015f388`, mdlgs) | `dmawalk.c:714` (`objtex`), `:834` (`w_objtex`) | `objtex=1`; **new**: not sent when the texture is bound from the file | 31-43 ms, ~2,000-2,700 sends a window (tt walk, dj, di3) | host digests; `objtex`'s "uploads never done" |
 | Channel 2: the GS packet builder `func_00237018` (gfx/gspkt) and any other one-END send (one END tag and its data) | taken before the walk: `dmawalk.c` `gpk_take` (#321, [dma-vif-native.md](dma-vif-native.md#channel-2-the-one-end-sends-before-the-walk-321-2026-12-08-gspktrec1)), the walk's ops (`w_send`, `w_block` / `w_grec`) put without the tag reader, not counted in `dma.gif.sends`; `w_block` still on the worker | `gspktrec=1` the default, `gspktrec=0` walked as GIF as before; **new**: their primitives recorded directly | game 11-23 ms (tt walk, dj) before #321; host: GIF sends counted 305,332 -> 132,955 (tt), 283,783 -> 68,201 (di); not yet measured on the console (the gspktrec=1 / 0 pair); worker in row 1a | host digests and pictures identical (issue-321-2); `dmawalk_test` (the same GS queue ops on and off); a console pair |
 | Channel 2: the menus (`func_001f94f0`, items.c) | walked as GIF; `w_block` on the worker | **new**: their primitives recorded directly | 53 ms (dc2skip) | host picture hashes; a console picture of the menus |
@@ -532,9 +537,9 @@ The cost on the game thread (`kh1_gs_smap_n`, one upload in 8 timed): tt 150,811
 copy over the same rectangle again. Leaving such a repeat unwritten while its blocks still hold its write (a writer
 and a count per kept copy) cut the blocks to 8.1 M / 5.8 M. Its own check (each repeat left unwritten was also
 written into a scratch map and compared) found 81-237 repeats on tt and 28-213 on dj whose blocks no longer held
-them, for a reason not found. The first one seen: a 512 x 192 CT32 large load whose block an upload later stored over
-without taking away its count. That attempt is not in the branch (its runs: `second/`, `third/`, `final/`; the
-diagnostic: `smapdbg.patch`).
+them. The first one seen: a 512 x 192 CT32 large load and a block some other upload had stored. That attempt is not in
+the branch (its runs: `second/`, `third/`, `final/`; the diagnostic: `smapdbg.patch`). #427 found the reason, below:
+the check was wrong, not the skips.
 
 #### The GIF path's uploads in the map (#426, 2026-12-16)
 
@@ -570,7 +575,53 @@ Measured in Vita3K (`lkop=2 gsprov=1 snd=0 smap=2`, a `make vpk` of #426's branc
 
 The gauge's texture (TEX0 `9d30ba00`) now keys the same on both sides. The map writes more with the GIF path's
 notes: tt 187,690 uploads mapped (173,047 bound), 18.1 M blocks; dj 94,677 (81,244 bound), 12.8 M blocks. Cutting
-the map's cost is #427's work, and `smap` stays 0 by default.
+the map's cost is #427's work (below), and `smap` stays 0 by default.
+
+#### Repeats left out of the map (#427, 2026-12-24)
+
+**Why #423's skips looked wrong.** They were right; the check compared the wrong blocks. It wrote each skipped repeat
+into a scratch map and listed the blocks that write reached through `sm_rec`, one static pointer read by every
+`sm_apply`. Under `smap=2` the GS worker runs `sm_apply` too, for the mirror (`sm_mirror`), so an upload mirrored during
+the check put its own blocks at the head of the game thread's list. The evidence:
+
+- `smapdbg.patch`'s first case: index 0 of the list held block 14581, while the load (0x2600, TBW 8, 512 x 192 CT32)
+  covers blocks 9728-11263. Its count was whole (1536 of 1536) because none of its blocks had been stored over.
+- #423's runs: the build before `sm_rec` (8ffe441d, `second/`) checked 88,838 and 51,113 skips, 0 wrong. The builds with
+  it (3fbdf580, fb962591) reported 28-237.
+- One Vita3K run with both checks on the same skips (`issue-427-1/diag.patch`): #423's reports 174 wrong of 63,721 on dj
+  and 436 of 110,650 on tt; the check in place reports 0 and 0.
+- `gsimage_test.c` holds the worker at a gate and lets it mirror one small upload between that check's write and its
+  compare: the wrong skip appears each time, and names the small upload's block. With nothing to mirror it does not.
+
+**`smapskip=`** (`gsimage.c`, config key in `keys_gs.c`; 1 the default, 0 every write made; it acts only with `smap` on).
+Each write is known by all its words: the rectangle, the kind and, when bound, the size, address and sample. 1,024 of
+them are kept (`sm_wr`, sets of four), each with the number of its blocks that still hold it; a later write over a block
+takes it away. A write whose blocks all still hold it is left out. This covers the kept copies' loads, the stored ones
+and the GIF path's notes. A rectangle that reaches a block twice is always written. With the walker on (`dmaasync`) the
+notes come from its thread and nothing is left out.
+
+The check (`smap=2`) compares every write left out with the map in place, with no list, and every 512 uploads the whole
+map with one written every time (`sm_r`, a hash a block). The `smap=` line has the counts. The host test's mutant (a
+store over a bound block not taken from its count) is caught at each of its 5 wrong skips.
+
+**Threads.** `PlatGsExecLoadImage` was called from one thread, and the same count holds for every write of the game
+thread's map (`smap=2` counts thread ids; tt and dj). The game's own threads are coroutines on that thread
+(`host/null/threads.c`).
+
+Measured in Vita3K (`lkop=2 gsprov=1 snd=0`, the same routes; before: develop's b1ef219f; `runs/issue-427-1`):
+
+| route | blocks written before | after | uploads left out | wrong / whole-map blocks differing | w_ppp lookups checked / differ |
+| --- | --- | --- | --- | --- | --- |
+| tt | 18.18 M | 6.39 M | 110,620 of 188,391 | 0 / 0 | 9,580 / 0 |
+| dj | 12.72 M | 2.01 M | 62,883 of 91,983 | 0 / 0 | 2,114 / 0 |
+
+The map's time in Vita3K does not resolve the change (its clock reads are a large part of a sampled upload); the console
+is to say. A host loop with tt's and dj's shares of repeats took 41 % and 74 % less time on a loaded Mac.
+
+**The heap on tt.** newlib's heap is about 160 MiB and tt's effects fill it to within a few hundred KiB (163,387-163,826
+KiB in use, develop's build too). A small load whose kept copy then finds no room goes through the ring and is stored,
+so its texture has no key on either side ("keyed by neither": 4 lookups in one of develop's three check runs). A first
+version of this check took 278 KiB of heap and raised that to 55-111 in some runs, so `sm_r` is static.
 
 #### Step 4's plan: ops that carry keys, the caches on the consumer (#424, 2026-12-16)
 
@@ -702,8 +753,9 @@ What stays on the worker:
   copy's bytes, `clutsrc`). A `cluthash` key reads GS memory's blocks.
 - **The draw-mark test.** `kh1_gsmem_drawn` on the CLUT pages, the same test `clutskip` makes.
 
-`cmdbuf.c`'s atfree reads the worker's cache (`kh1_pipes_palcache_if`), so it finds no palette for the consumer's
-slots and keeps the alpha test for those draws (its conservative answer).
+`cmdbuf.c`'s atfree reads the worker's cache (`kh1_pipes_palcache_if`), so it would find no palette for the consumer's
+slots. It loses nothing by that: those draws (`w_ppp`'s) have no alpha test to drop (#447: 0 of 19,680 on tt, 0 of
+18,325 on dj).
 
 #### The consumer's slots: 32, not 96 (#466, 2026-12-18)
 
@@ -734,6 +786,77 @@ Measured in Vita3K, the same VPK (`runtime/autopilot/runs/issue-466-1/`, `t11-*`
 
 `tests/host/cmdbuf_test.c` `palroom` loads 200 distinct 16-entry CLUTs in one frame and checks that each gets a slot.
 With `srcopn=96` it fails: 160 filled, the rest with no slot.
+
+#### The lookups' palettes by source key (#459, 2026-12-24)
+
+**`palsrc=1`** and **`palhold=1`** (both the default; `pipes.c` `pk_track`, `pk_key`, host `KH1_HOST_PALSRC` and
+`KH1_HOST_PALHOLD`; config keys and the `palsrc=` line in `host/vita/keys/keys_gs.c`). They change the palette half of
+the GS worker's texture lookups, which for `w_grec` is the HUD.
+
+**What the lookups did.** A HUD quad loads one 256-entry CLUT (a T8 TEX0) and then draws T4 textures with CLD 0, each
+reading 16 of those entries by its CSA (sampled: TEX0 `dec09500 0307fb05`, CSA 3). `clutpeek` only knows the last
+load read the way it was loaded, so each such lookup converted the entries from the CLUT buffer and searched the palette
+cache. The load had also just bound its 256 entries, which no draw read, so the lookup bound the same 16 again. The
+"no entry" (render target) lookups #449 pointed at are not part of this: they are not indexed, and their "buffer read"
+returns at once.
+
+**`palsrc`: the source key names the entries.** The worker follows, for each 16-halfword row of the CLUT buffer, the
+source key (`kh1_gsmem_clut_srckey`) of the load that wrote it. A lookup whose rows all come from one load, read in the
+CPSM it was loaded in, is keyed by that load and by how it reads (CPSM, count, CSA, TEXA). A table of 512 keys gives the
+palette slot, while the slot's `gen` says it still holds that palette. Anything else reads the buffer as before.
+
+Why a kept answer cannot be stale:
+
+| what changes | what happens |
+| --- | --- |
+| the CLUT's memory is overwritten, no new load | the buffer keeps the old entries on the GS too, so the key stays right |
+| the CLUT's memory is overwritten, then loaded | the load's key is made from the new contents (or binding), so it is another key |
+| a draw into the CLUT's pages | as an overwrite for the worker's model, which reads the buffer the same way; the GPU's readback belongs to the load's op, which is put as before |
+| a 4-bit load over part of a 256-entry one | its rows take its key; a lookup over rows of two loads has no key |
+| loads replayed with no hook (`rac_sync`), a reset | the buffer's version moved unseen: every older row is dropped |
+| the palette slot is refilled | its `gen` moved: no entry |
+| TEXA, for a CT16 CLUT | in the key |
+
+The key is the one `clutsrc` / `cluthash` already choose the buffer's entries by, so it adds no new assumption about it.
+
+**`palhold`: a load no draw reads is not put.** A `w_grec` load whose palette is known (nothing to fill), with no drawn
+page, is not put when another palette is bound this frame by its own colours. The bound palette stays and the lookup is
+armed as before, so it binds what the draw reads if that is another. A palette bound by a load of drawn pages may be the
+GPU's readback, so a load after one is put as before (`pk_col`). `palcycle`'s memo is kept for such loads.
+
+0 is the old path for each. 2 is the check mode: `palsrc=2` reads as before and compares the slot and its colours
+(`differ`, must stay 0); `palhold=2` puts the loads and counts the rebinds they made needless.
+
+Measured in Vita3K on the room 8 route (`di8_darkside_win_vita.txt`, `lkop=1`, 7 windows, frames 4,530-5,400;
+`runtime/autopilot/runs/issue-459-1/base` and `v1`):
+
+| `w_grec` | before | now |
+| --- | --- | --- |
+| lookups | 29,435 | 29,490 |
+| CLUT buffer reads | 21,935 | 1,983 |
+| of them for an indexed texture | ~20,000 | 3 |
+| palettes put by lookups | 18,251 | 9,982 |
+| other palettes put by CLUT loads | 28,544 | 9,898 |
+
+So the palette commands fall from 46,795 to 19,880. The lookups' puts alone fall by 45 %: the rest are real changes of
+palette between two draws. More quads join too: `w_grec`'s recording runs go from 3,263 to 2,243 in a window near
+frame 5,050.
+
+Checked in Vita3K (`runs/issue-459-1/`):
+
+- **Check mode** (`palsrc=2 palhold=2`), whole runs: room 8 65,983 lookups compared, dj 75,547, tt2 55,909; 0 differ.
+- **The check sees a wrong key.** With the source left out of the key 15,786 of 66,069 differ; with the CSA left out
+  10,714 of 66,768 (`mutant-src.patch`, `mutant-csa.patch`).
+- **Pictures**, both switches 0 against the default, `natvbjoin=0`: dj 8 of 8 byte-identical. Room 8: 4 of 8, but two runs
+  with the switches off differ from each other in 5 of 8 (~1,000 scattered pixels), and each of the default's 8
+  pictures is byte-identical to one of those two runs'.
+- **Host digests** (ARM host build, room 8 to frame 4,400, every 25 frames): with the switches at 0 / 0, 1 / 1 and
+  2 / 2 the 176 digests and 30 picture hashes are equal; the default's lines differ only in their command counts (fewer).
+  Check mode: 41,068 compared, 0 differ.
+
+On the console such a lookup cost ~15 us (0.8.310: `read, palette got`, e.g. 892 ms over 38 windows on dj, up to 117-129
+ms in a fight window), against ~1.6 us for a known slot. Those times include the sampling's own clock reads. This change
+has not run on a console.
 
 #### Step 4b: the texture ops by source key (#432, 2026-12-17)
 
@@ -767,13 +890,12 @@ whole. `lkop`'s `no entry` column counts the lookups the consumer answers (the w
 
 `srctex=0` is the old path. `srctex=2` is the check mode: the old path runs, and every lookup `srctex=1` would put is
 also put with the hash of the worker's answer. The consumer fills from the cells and compares (`fills differ`), and
-compares its cache's entry for the key (`entries differ`).
+compares its cache's entry for the key (`entries differ`). Since #511 it also checks the worker's share of the texture
+budget ("The worker's share", below).
 
 **What needs `gsmem.c`.** The cells of a texture over several bindings are `gsmem.c`'s state (`sb_of`, `sbd`,
-`sb_xy`, `tk_ok`), and #432's files do not include `gsmem.c`. `kh1_gsmem_tex_src_cells` is therefore a weak symbol
-in `pipes.c`, and its body is a patch kept beside #432's runs (`runtime/autopilot/runs/issue-432-1/gsmem-cells.patch`).
-Without it only one-binding textures (the key's first word is the source) go to the consumer: on tt, 1,260 of the
-4,964 lookups below.
+`sb_xy`, `tk_ok`), so `kh1_gsmem_tex_src_cells` is in `gsmem.c`. `pipes.c` names it as a weak symbol: a build without it
+sends only one-binding textures (the key's first word is the source) to the consumer.
 
 Measured in Vita3K (`lkop=2 gsprov=1 snd=0`, a `make vpk` of this branch with the `gsmem.c` patch applied, #406's
 routes, whole runs; `runtime/autopilot/runs/issue-432-1/v3k-{tt,dj}-s{0,1,2}`, totals by `sum.py`). w_ppp's texture
@@ -802,7 +924,334 @@ no cells. Their texture has a block stored since its binding (#419's kept blocks
 may be freed before the consumer runs) or a binding read in another PSM. The consumer could answer those by key while
 its cache holds the entry, if the worker knew it did; a key with no entry there still needs the worker's decode. The
 key itself (`kh1_gsmem_tex_src`) is still made on the worker from `gsmem.c`'s bindings. `cmdbuf.c`'s atfree reads the
-worker's cache, so it keeps the alpha test for draws of the consumer's textures (its conservative answer).
+worker's cache only; the draws of the consumer's textures have no alpha test for it to drop (#447, above).
+
+**The lookups with no cells, measured (#446, 2026-12-23): left on the worker.** On batch 115 (#448 in) tt still has
+~3,740 (some runs ~3,160) and dj 880; #448 did not change them. Most read a view: of tt's 3,736, 2,386 read bindings in
+another PSM, 447 kept blocks, 903 both; of dj's 880, 849, 29 and 2. Answering them on the consumer was not built:
+
+- *The most it could save is small.* All of their worker time, the key included, is 0.43-0.65 % of the GS worker's
+  busy time on tt and 0.11-0.27 % on dj. The key (`kh1_gsmem_tex_src`) would stay on the worker.
+- *On tt many keys are new.* The no-cells lookups name 550 distinct keys, and 541 of them were answered by version or
+  signature (the same bytes under a new key), so a cache by key alone misses there; only 12 needed a decode.
+- *The keyed path costs the worker more than the old one.* The lookups `srctex=1` puts took 19.5-28.5 us each on tt and
+  42-89 us on dj; the same class with `srctex=0` 8.9-11.7 us and 11.4-12.3 us. The key and the cells' walk run at
+  every such lookup, where the worker's cache answers ~2,075 of tt's ~4,950 by the pages' stamp with no key.
+
+Three Vita3K runs a side, two routes, a temporary timer (`runtime/autopilot/runs/issue-446-1/`, `diag.patch`, `dg.py`).
+Vita3K's times are not the console's: the last point needs a console pair, `srctex=0` against `1`.
+
+##### A repeated lookup (#492, `srckeep=`, 2026-12-25)
+
+**`srckeep=1`** (the default; `pipes.c` `st_take`, host `KH1_HOST_SRCKEEP`; counts at the end of the `srctex=` line). The
+last point above, on the worker's side: what `st_take` found is remembered, so a repeat costs neither the key nor the
+walk. Two small tables:
+
+- *By TEX0* (`sk_t`, 64): the stamp of the texture's pages and the answer, put or not put. The same stamp: no key, no walk.
+- *By TEX0 and source key* (`sk_p`, 32, up to 256 cells each, 66 KiB in all): the cells. Textures that share a slot in
+  turn move the stamp each time but come back under the same key: the key is made, the cells are not walked.
+
+What each remembered answer depends on, and how it dies:
+
+| what made it true | when it stops | what happens |
+| --- | --- | --- |
+| the pages' bytes and bindings | an upload, a copy, a store of other bytes, a draw: each moves the page stamp | the stamp differs: the key is made again |
+| TEX0's TBP, TBW, PSM, TW, TH | another texture in the table's place | compared whole; the rest of TEX0 is not remembered, the op carries the lookup's own |
+| TEXA, the CLUT | never: neither changes a texel of CT32, T8 or T4, the only formats put (the palette is looked up apart) | nothing |
+| a kept copy the cells point into | it is given up (`kh1_pipes_st_drop`): the buffer is freed after the ops put before | `sk_drop` drops every entry with a cell in it, at that moment |
+| each block waits in its source | it is stored from the source or leaves it (no stamp moves; the source may change after) | `sk_epoch` (`kh1_gsmem_src_stored` + `kh1_gsmem_srchash_skip`) differs: the cells are walked again |
+| the consumer's cache entry | dropped or trimmed (its budget, its slots) | nothing to forget: every op still carries the key and the cells, so the consumer fills it again |
+| "not put" | a block is put back to wait (`kh1_gsmem_src_wait[2]`) | looked at again; a stale "not put" only leaves the lookup to the worker, which is always right |
+
+With `srctex=2` each remembered answer is also found afresh and compared (key, cells, put or not: `check: .. differ`), beside
+the consumer's texels against the worker's. `srckeep=0` makes the key and the cells at every lookup, as before.
+
+Measured in Vita3K, one VPK, three interleaved runs a side (`runtime/autopilot/runs/issue-492-1/`, `diag-2.patch`,
+`dg.py`; a lookup's whole time, repeats of the last one and decodes left out). Lookups put by key, us each:
+
+| | `srctex=0` | `srctex=1 srckeep=0` | `srctex=1 srckeep=1` |
+| --- | --- | --- | --- |
+| tt (~4,970) | 12.6 / 7.2 / 7.0 | 26.2 / 10.7 / 14.7 | 14.5 / 11.4 / 8.3 |
+| dj (~1,650) | 12.1 / 10.2 / 13.0 | 45.2 / 42.1 / 36.2 | 19.6 / 15.7 / 14.1 |
+| tt, share of the worker's busy time | 0.32-0.45 % | 0.71-0.91 % | 0.41-0.53 % |
+| dj, share of the worker's busy time | 0.24-0.27 % | 1.01-1.02 % | 0.38-0.40 % |
+
+- *dj is a gain:* no run of one side reaches the other. *tt's times overlap* (the Mac's load fell during the first runs);
+  only the share of the busy time, which moves with the load too, separates the sides.
+- *It still costs more than `srctex=0`* on dj, and by the medians on tt (the runs overlap). What is left is the key, made at
+  every lookup whose stamp moved, and the op with its cells.
+- *What answered tt's ~4,980:* 2,036 by the stamp, ~2,490 by the key's cells, ~450 walked. dj's ~1,660: ~900, ~655 and ~100.
+- *The lookups not put did not get cheaper:* 554 of tt's ~3,740 and 646 of dj's 880 are now remembered (no key, no walk), but
+  the times do not separate from `srckeep=0`'s (tt 11.3-20.5 us against 7.9-19.3, dj 5.0-7.3 against 6.2-6.7). The others
+  come under a new stamp and make the key here and again in the worker's cache.
+
+`srctex=2` compared 5,078 remembered answers on tt and 2,174 on dj: 0 differ, and 0 of the consumer's texels. Mutants on
+tt: without the stamp 811 differ (and 811 fills); without `sk_epoch` 4. Without `sk_drop` none does on the route itself
+(a copy given up is followed by a new upload there, which moves the stamp), so a test build gave a one-binding texture's
+bindings up under it at every 16th such lookup: 0 differ with `sk_drop`, 35 without.
+
+These are an emulator's times on a shared Mac. The console pair owed is `srctex=0`, `srckeep=0` and the default.
+
+##### The worker's share (#511, `kh1_texcache_lend`, 2026-12-25)
+
+`srctex=1` splits the texture budget: the consumer's cache gets a quarter of it (1 M texels at most), the worker's the
+rest. A frame that draws more of the worker's own textures than its share had the last ones refused, though `srctex=0`
+keeps them all. A refused texture is a loose one: the GPU's side reads its texels from GS memory as the frame *left* it, so
+a texture whose slot was uploaded again later in that frame shows the later one's bytes.
+
+*Seen on* the ARM host's tt route, whose budget is 4 M texels (the worker's share: 3 M). The first wrong texture is at frame
+4232: TEX0 `213138c0 00000006` (TBP 38c0, T8, 256 x 256), refused with 3,115,008 texels held, all drawn that frame. GS memory at the
+lookup hashes to `018cc78d`, what `srctex=0` binds; the loose texture had `58731c2a`. The picture stayed equal there. The first
+picture that differs is frame 4244, when TEX0 `9d30b980 00000005` (TBP 3980, T8, 128 x 64) is refused too: `da89a21f` in GS memory
+and with `srctex=0`, `bcc31dc5` loose. In the scene the town's lamps and light strings are missing. Refusals in frames
+3576-3656 showed the right bytes: nothing was uploaded over that texture. `srctex=0` is right.
+
+**`kh1_texcache_lend=1`** (the default; `texcache.c` `take`, host `KH1_HOST_TEXLEND`; 0 refuses as before). When every entry the
+worker's cache holds is drawn this frame, it keeps the texture past its share, up to the whole budget. The next decodes drop
+older entries until it is back at its share. So the two caches can hold a quarter more than the budget (4 MiB of texels at
+most), and only in a frame that would have had loose textures.
+
+*The Vita's* budget is 12 M texels (`texcachemb=48`), so the share is 11 M: tt refuses nothing there. `texcachemb=16` gives it the
+host's budget and the same refusals.
+
+**`srctex=2` did not see it** because its worker's cache has the whole budget and answers every lookup as `srctex=0` does; it
+compared only the texels of lookups put by key. It now counts, at each frame's end, the entries the worker's own lookups drew
+(those put by key left out) against the texels and slots `srctex=1` leaves it (`kh1_pipes_sh_n`; `the worker's share .. check` at
+the end of the `srctex=` line: `past its texels` and `past its slots` must be 0). Its consumer's cache now has `srctex=1`'s slots
+too, so a consumer with no slot shows as `entries differ`. Since #517 a frame past the share is not refused either way: with
+`texthin=1` the two numbers say how often the next section's rule is what answers.
+
+##### A frame past the budget (#517, `texthin=`, 2026-12-27)
+
+The share was one way to a refused texture. A frame that draws more than the whole budget, or more than the consumer's part of
+it, still had its last textures refused, and a refused texture is a loose one: what is uploaded over it later in the frame
+shows.
+
+*Seen in* Vita3K's tt route with `texcachemb=16 texlend=0`: the "Traverse Town" title at frames 4300-4544 has a brick texture in place of its
+string of lamps, no lamps at its sides, and a sign's glow over it.
+
+**`texthin=1`** (the default; `texcache.c` `thin_one`, host `KH1_HOST_TEXTHIN`; 0 refuses as before). The cache keeps a decoded texture's texels
+to compare bytes with. The GPU has its own copy from the end of the frame that decoded it. So when every entry that holds texels is
+drawn this frame and the next texture does not fit, the least recently drawn entry whose upload is behind it gives its texels and
+raw words back (`free`) and stays an entry: its slot, its hash, stamp, version, signature and source key stand, and a lookup that
+matches one of them binds the slot as before. What such an entry cannot do is compare bytes: the same bytes under a new stamp that
+nothing else recognises are decoded and uploaded once more, into a new entry.
+
+*Memory.* Nothing past the budget is kept and nothing new is allocated: the bookkeeping is about 11 KiB of static memory.
+`texthin=2` alone allocates, once, 4 MiB to read textures into.
+
+*With no memory left* (an allocation fails although the budget has room) older entries are dropped first, then this frame's
+give theirs back in the same way, and only then is the texture refused.
+
+*The consumer's slots* (`srctex=1`, 32): a texture it had no slot for was refused there, and read from pages the frame copy may
+have left out (the lookup had been put, so the worker did not ask for them). The worker now counts the textures it puts in a
+frame (`st_admit`) and answers those past the consumer's slots itself, from its own cache.
+
+**What is still refused**, and read as the frame left GS memory:
+
+| | on the default routes |
+| --- | --- |
+| a TEX0 with TW or TH over 10 (read as 1024 texels, `texclamp`) | tt 260, dcscene 848, di3scene 647, di 2,226 (once a frame each); none stored to after its lookup. 194, 599, 530 and 1,856 of them name a format the GS has not, so they have no texels to follow |
+| a frame that decodes more than the budget in textures new to it | none |
+| a frame that draws every slot of the worker's cache | none |
+| no memory, with every other entry's texels given back | none |
+
+Each is counted in the `texthin=` line, with those whose pages were stored to between the lookup and the frame's end (`stored
+to after their lookup`): 0 there says the loose texture showed the lookup's bytes. A page, not the texels: it can count one whose
+bytes did not change. `texthin=2` compares the texels too. It also hashes GS memory's texels at each lookup that an entry without
+its texels answers against that entry's hash, and the hash of what the GPU's side was given for the slot.
+
+*The refusal's reason.* `texrefuse=`'s line worked the reason out from the whole budget and all 256 slots, so a refusal at the
+worker's share (`texlend=0`) or at its 224 slots (`srctex=1`) was reported as "no memory for the texels". The cache says it
+itself now (`full_why`), and the `texthin=` line has the share's part of the budget's refusals.
+
+`atfsafe=0` and `2` (not the default) read the entries' texels on the recording side while the worker runs, so no entry gives
+its texels back there and `texthin` counts as 0 for them.
+
+*Measured* (Vita3K, tt, the eight pictures held at 4300-4544, compared pixel by pixel with the default budget's):
+
+| `texcachemb=` (with `texlend=0`) | `texthin=0` | `texthin=1` |
+| --- | --- | --- |
+| 16 | all 8 differ (287,148-539,368 pixels); 976 lookups refused, all at the worker's share; 969 refused textures besides the large ones, 427 stored to after their lookup | all 8 identical; none refused, 4 entries gave their texels back and answered 6,445 lookups |
+| 8 | differs (4300 alone held: 450,708 pixels, by up to 253) | all 8 differ (79,004-407,228 pixels, by 33 of 255 at most): *Open*, below |
+
+`texthin=2` at 16 MiB: 5,077 lookups compared with GS memory and with what the GPU was given, 0 differ. At 8 MiB with `srctexn=8`:
+92,703 and 92,702 compared, 0 differ; 26 textures were still refused (frames that decode more than 8 MiB), 10 of them
+stored to after their lookup and shown with other texels. The check
+catches a build that gives back texels decoded in the same frame (52,160 of 93,956 differ from what the GPU was given) and one
+whose entries without texels answer any stamp (7,124 of 10,536 differ from GS memory). With the budget at its default and every
+allocation past 14 MiB failing, the 8 pictures are the same too.
+
+*The consumer's slots*, with a test build that allows `srctexn=2` (seven pictures held at 3960-4320): 293 lookups found no slot. With
+`texthin=0` they are refused and the pictures at 4260 and 4320 differ from the 32 slots' (463,216 and 470,204 pixels); with
+`texthin=1` the worker's cache answers them and all 7 are identical. With 32 slots no route's frame has run out of them.
+
+At the default budget no route gives any texels back (tt, dj, gummi, di3scene, di, dcscene: 0 entries, 0 refusals).
+
+*Open:* at 8 MiB the town's roofs were black with `texthin=1`. The texels, palettes and lookups were right: `vitagl.c`
+`tile_texture` keeps a tile copy's GL texture when the source slot's new texture has the same byte count, and a slot that held
+256 x 256 P8 and then 512 x 256 P4 (64 KiB both) went on being sampled as P8. Any slot reused so shows it, whatever the budget;
+with the size and format compared too, all 8 pictures at 8 MiB are the default budget's.
+
+#### atfree on the lit object draws (#470, `atfobj=`, 2026-12-23)
+
+`atfstat=1` counts what atfree would find for the native draws it did not ask about (Vita3K, `atfstat` lines). Area is in
+screens over the whole route: clipped triangles, back faces left out, hidden ones counted, so an upper bound.
+
+| skin | tt: asked | cannot fail | area asked / cannot fail | dj: asked | cannot fail | area asked / cannot fail |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3 (lit) | 80,187 | 57,098 (71 %) | 603 / 531 | 57,457 | 31,395 (55 %) | 518 / 286 |
+| 1 | 8,436 | 3,910 | 53 / 38 | 0 | | |
+| 2 | 4,998 | 4,947 | 31 / 31 | 0 | | |
+| 5 | 1,503 | 1,503 | 13 / 13 | 0 | | |
+| 0 | 4,406 | 89 | 716 / 0 | 2,951 | 209 | 623 / 0 |
+
+Every skin 1, 2, 3 and 5 draw that cannot fail is blended and writes depth, so the drop brings no hidden-surface removal
+back; what it can save is the discard's own cost, which only the console shows. `atfobj` takes skin 3's. A lit draw's
+vertex alpha is its colour block's ambient A.
+
+**Only where it adds no program change** (attempt 2). Dropping every one of them (`atfobj=3`) raised `prog.binds` and
+`pipe.sets` 3-18 % (tt frames 6000-6900: 20.7 to 24.4 `pipe.sets` a frame), because a draw without the test needs another
+program than the draws beside it with it. `atfobj=1` therefore chooses when the frame is done and its order
+final (`cmdbuf.c` `atf_obj_frame`): of every way to drop or keep, the ones with the fewest program and pipeline changes,
+and of those the one that drops the most indices. The order never changes. In Vita3K, whole route:
+
+| | tt | dj | di3scene | po7 |
+| --- | --- | --- | --- | --- |
+| lit draw commands that cannot fail | 56,826 | 29,699 | 12,061 | 81,607 |
+| of them drawn with no discard | 8,188 (14 %) | 8,283 (28 %) | 3,788 (31 %) | 14,006 (17 %) |
+| screens that cannot fail / with no discard | 528 / 185 (35 %) | 292 / 146 (50 %) | not measured | not measured |
+| `pipe.sets` a frame, `atfobj=0` / `1` (benchmark frames) | 20.712 / 20.712 | 34.853 / 34.853 | 15.548 / 15.548 | 16.000 / 16.000 |
+
+`prog.binds` is equal in the same way. The rest shares its pipeline with neighbours that can fail the test. The console's
+numbers follow.
+
+**Off by default since the console runs** (0.8.310, 2026-12-23, `gputime=1`, one run each, dj's `atfobj=1` twice). A
+picture's times in ms; tt is the hw_routes pad on a Wonderland newest save (world 3 room 0, then room 9; #484):
+
+| stretch | `atfobj` | GPU busy | 3D target | recording thread | pictures/s |
+| --- | --- | --- | --- | --- | --- |
+| tt, frames 4500-6000 | 0 | 18.61 | 7.47 | 19.42 | 30.65 |
+| | 1 | 18.05 | 7.46 | 27.47 | 30.21 |
+| | 3 | 18.19 | 7.43 | 27.34 | 30.30 |
+| tt, frames 6000-7000 | 0 | 18.23 | 8.43 | 19.78 | 32.87 |
+| | 1 | 17.11 | 7.96 | 26.37 | 33.12 |
+| | 3 | 17.15 | 7.86 | 26.62 | 32.93 |
+| dj, frames 3020-3390 (before the fights differ) | 0 | 15.82 | 6.27 | 13.56 | 29.22 |
+| | 1 | 15.23-15.49 | 6.08-6.27 | 14.12-14.53 | 29.22-29.38 |
+| | 3 | 15.14 | 5.95 | 14.22 | 29.21 |
+
+So it saves at most about 1 ms of GPU time a picture and costs the recording thread up to 8 ms, with the same
+pictures/s. In tt's last windows the worker was a frame ahead for 1,808-1,825 of 2,340 asked draws, so most of that work
+is thrown away. `atfobj=1` and `3` stay as switches.
+
+`atfobj=2` checks and changes nothing; with `atfstat=1` it only counts, without the guard below (reading every vertex
+keeps the recording behind the worker, and the guard would refuse nine draws in ten). The screens above are from that.
+
+For #480: a native lit command that had the test keeps its fragments' alpha range in `KH1Cmd.atlo` / `athi` (`atlo >
+athi`: not known), the runs joined into it included. Both 0x80 is a draw whose alpha is 0x80 throughout. A lit draw with
+no alpha test is not asked, so its range is not known.
+
+**Which target** (#480's count, Vita3K, whole route): what `atfobj=1` drops is almost all in the other targets, not in the
+3D one. In the 3D target every lit draw that cannot fail shares its pipeline with a neighbour that can.
+
+| | tt | dj |
+| --- | --- | --- |
+| 3D target: commands that cannot fail / dropped | 48,902 / 0 | 21,810 / 52 |
+| other targets: the same | 8,088 / 8,088 | 8,326 / 8,326 |
+| screens of the 3D target: cannot fail / dropped | 343 / 0 | 146 / 0.3 |
+
+So the 35 % and 50 % above are screens of the smaller targets, and `atfobj=1` can save next to nothing of the 3D pass.
+
+#### Lit draws at alpha 0x80 drawn opaque (#480, counted, not built, 2026-12-23)
+
+At a fragment alpha of 0x80 or more the shader writes alpha 1.0, so `ONE x source + (1 - source alpha) x target` is the
+source: such a draw needs no blend. By the code the source and the written alpha stay the same; no picture was compared.
+On tt every lit draw into the 3D target that cannot fail its test is one (alpha exactly 0x80, ALPHA 0x44, depth tested and
+written), on dj 21,726 of 21,810. No lit draw is without an alpha test. But a blend change is a pipeline change, and with no more
+program and pipeline changes than before **none** can be drawn opaque. What more changes would buy (`price`: the screens
+one change must bring; frames with a lit draw into the 3D target: tt 2,116, dj 852):
+
+| price | tt: changes | commands | screens | hides at most | dj: changes | commands | screens | hides at most |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| no change allowed | 202,727 | 0 | 0 | 0 | 92,688 | 0 | 0 | 0 |
+| 0.02 | +1.8 % | 18,397 | 281 | 135 | +1.7 % | 5,647 | 89 | 50 |
+| 0.005 | +4.4 % | 30,865 | 327 | 157 | +5.5 % | 13,155 | 125 | 77 |
+| every one | +13.2 % | 48,902 | 343 | 165 | +19.7 % | 21,726 | 146 | 92 |
+
+"Hides at most" is what hidden-surface removal could then skip, on a 64 x 36 grid: opaque pixels already drawn there
+with no blended or discarding draw on them since, and the draws' own layers. Depth is not looked at (every draw as if in
+front) and the pass starts as if opaque everywhere, so it is an upper bound. For every one it is 0.08 (tt) and 0.11 (dj)
+of a screen a frame, about 3 % of the native draws' area. The order costs the rest: nearly always some blended draw comes
+between the last opaque map draw and the lit ones, and wherever it covers them the pixels behind are already shaded.
+
+Not built. It would be worth another look only if `atfobj=3` gained clearly on the
+console, since it pays the same changes; it did not (#470 above).
+
+The recorder reads the GS worker's cache entries, and the worker does not wait for it (`recframe=1`, #471): once a frame
+op is put, the worker may refill an entry the recorder still names. `atfobj` therefore counts a read only when the
+worker's frame count is the recorder's before and after it, and keeps the test otherwise. That is `atfsafe=0` only.
+
+**`atfsafe=1` (#471, the default): no entry is read.** What atfree needs of an entry goes with the recording op that
+uploads it: the set of values the texture's texels take (256 bits, `texcache.c` `kh1_texcache_alpha_set`) and the
+palette's alpha bytes. The recorder keeps them by slot (`cmdbuf.c` `kh1_cmd_atf_tex` / `kh1_cmd_atf_pal`). The queue's
+order is then the only order that matters: a slot refilled later changes nothing for a draw recorded before that op. No
+draw keeps its test because the worker is ahead, for the map, the GS path and the lit draws alike. The worker pays one
+pass over a texture's texels when it is decoded and 256 bytes when a palette is filled; most frames have neither.
+`atfsafe=0` reads the entries as before (the map's and the GS path's with no guard); `atfsafe=2` compares one range in 8
+with the entries and counts the ranges asked while the worker was a frame ahead. `tests/host/atfree_test.c` forces the
+refill with the recording thread held.
+
+### One-pixel specks where the map changes path (#483, 2026-12-24)
+
+**Cause.** A cut P2 / P3 batch that the walk gives to the VU1 program (a vertex behind the eye) has its X / Y truncated
+to 1/16 pixel by the program's FTOI4, and the GS path draws those integers. Its neighbour, drawn from natmap's room, is
+transformed by the GPU and not truncated. The two sides of one shared edge then lie up to 1/16 pixel apart, and a pixel
+centre between them is in neither triangle: what is behind the map shows through. New vertices of a clipped edge are not
+the cause: in the traced frame each speck's edge joins two of the map's own vertices.
+
+**Which picture is wrong.** Ours, when it mixes the two paths. In Vita3K, 100 Acre Wood (po7) frame 3318, `natvbjoin=0`:
+
+| setting | map drawn by | the frame's 5 specks |
+| --- | --- | --- |
+| `natmap=0 natgrid=0 natp23=0 natp0=0 natp4=0` | the program only (every corner truncated, as on the PS2) | none |
+| `natmapc5=1` (the default) | the room only (no corner truncated) | none |
+| `natmapc5=2` | both | 5 |
+| `natmap=0` alone | both (P2 / P3 natively, cut batches by the program) | the same 5: the picture is `natmapc5=2`'s, pixel for pixel |
+
+The frames po7 3210 (6 specks with 2) and di3scene 4210 (6) go the same way: none of them in the program-only picture or
+with 1.
+
+The host's software picture (`KH1_HOST_SHOT`) cannot answer this: its GS model does not draw the 3D.
+
+**One speck traced** (window pixel 374, 277; pixel 264, 195 of the 678 x 384 target, centre 264.5, 195.5), from a dump
+of every corner handed to the GPU in that frame:
+
+| side of the edge | its two corners on the target | the centre is |
+| --- | --- | --- |
+| the cut batch, GS path | (274.6250, 198.5625), (261.8125, 194.6875) | 0.0003 px outside |
+| the neighbour, from the room | (274.6608, 198.5818), (261.8722, 194.6888) | 0.0108 px outside |
+
+The first pair is the second truncated to 1/16. With both sides truncated the centre is 0.0003 px inside the
+neighbour, with neither truncated 0.0108 px inside the cut batch. The frame's other four specks are the same case on
+two more edges (one of them within the GPU's own 1/256 pixel rounding on the room's side).
+
+**The default has none of these.** With `natmapc5=1` no cut batch was walked in the po7, tt and di3scene runs of #411
+(`natmapc4=1: ... cut batches walked in them 0`), and the dumps of po7 3300 / 3318 / 3330 and tt 6460 hold no GS-path
+triangle. The six places #411 counted against 1 there are not holes: po7's three are single steps of an outline, and
+tt 6460's three are one faint dark line, about 15 target pixels long at the right edge, where a wall's foot passes just behind a ledge
+(at most 20 of 255 levels). That line is a fault of the default's: the program-only picture and `natmapc5=2` do not have
+it. The ledge's triangle crosses the screen's edge (one corner is at x = 25,973 on the 678-pixel target), and its exact
+depth is only 0.000002 to 0.000014 nearer than the wall's there, so lost depth precision on a triangle drawn whole is the
+likely cause; that is not proved.
+
+**No fix.** Drawing the cut batches from the room is the fix, and it is the default. Truncating the room's corners in the
+vertex shader instead would cost a divide and two floors a vertex on the whole map. A speck can still appear by default
+where a batch past the far plane, which C5 leaves to C4, also has a vertex behind the eye; none was seen.
+
+`natmap_test`'s `crack_test` puts 4,000 made-up shared edges through both paths: 0 of 3.9 million pixel centres are in
+neither triangle with both sides on one path, about 24,800 with a side on each. Nearly all of those holes have the program's
+side on the left, because truncation moves an edge left and up. Not checked on the console.
 
 ### 3d. Counters (perfcount) for the emulated work
 
@@ -937,12 +1386,48 @@ No texture creation failed and no texture went to main memory in any of these ru
 pictures (holds at 2,500 / 4,500 / 6,500) are byte-identical with the switch on and off; the di route's are not
 frame-deterministic in Vita3K (two runs with the same setting differ as much).
 
-**Status.** The chunks help where the free memory is in pieces (di: the largest block 5.5 to 9.5 MiB) and cost where
-the total is short (tt mid-room: the chunks' own free space is not usable by a 1 MiB-plus texture). So the default
-stays off until a run with the fuller policy (fullest chunk first, idle tile copies given back at a room change) and
-a console A/B show the trade is a gain. Next candidates: move cache textures out of sparse chunks at a room change
-(they can be repointed: a copy, then `vglSetupTexture` on the new block), or cap `tilemb=` lower, since the tt
-shortage is the total.
+**The committed policy, and moving textures (#460, 2026-12-24).** The table above is the first policy (earliest chunk).
+The committed one (fullest chunk, idle tile copies given back at a room change) was run on both routes, twice a side,
+with the develop VPK of batch 118 by config lines alone (`runtime/autopilot/runs/issue-460-1/`); vitaGL's free CDRAM /
+its largest free block, KiB:
+
+| route, picture | `texarena=0` | `texarena=16` |
+|---|---|---|
+| tt room change (2,711) | 10,591 / 10,096 | 9,704 / 8,640 (9,352 used in 10 chunks) |
+| tt 300 pictures in (3,011) | 7,173 / 3,137 | 3,400 / 1,311 (9,793 used in 13 chunks) |
+| di room change (~7,206) | 12,877-13,101 / 7,773-7,789 | 12,140 / 10,049 (4,478 used in 5 chunks) |
+
+So di gains and tt still strands memory (3.5 MiB free in pieces in its chunks). The pieces are not there at the room
+change (the chunks are 91 % full): they come as the tile copies age in the pictures after it, and a move at the change
+alone would find nothing to do on this route.
+
+`texmove=N` (vitagl.c `ta_move`; default 0 = off, 64 the trial value; needs `texarena`) empties a sparse chunk
+whenever the chunks' free space would hold a whole chunk and 512 KiB more: the emptiest chunk whose textures all fit in
+the others' free blocks has them copied there, at most N KiB a frame but at least one texture, and goes back to vitaGL.
+A texture the GPU may still read is safe: its old block is only read, then freed as a deleted texture's is (used again,
+and its chunk given back, only when the last scene begun at the move is done); the new block has had the same wait; and
+the move runs at a frame's start, before any of its draws, so later draws name the new block.
+
+`cdramprof=N` with N over 1 also logs the heap every N pictures. With `cdramprof=100` on one build, same scene:
+
+| | `texarena=0` | `texarena=16` | `texarena=16`, `texmove=64` |
+|---|---|---|---|
+| tt from 2,700 (23 points), free: least / mean | 4,844 / 7,266 | 2,696 / 4,728 | 3,720 / 6,420 |
+| tt, the largest block: least / median | 640 / 960 | 1,024 / 1,024 | 3,583 / 3,583 |
+| di from 1,500 (86 points), free: least / mean | 10,284 / 13,684 | 9,580 / 12,923 | 9,580 / 13,134 |
+| di, the largest block: least / median | 7,789 / 8,063 | 8,192 / 9,537 | 7,617 / 10,561 |
+
+The work, tt in 7,000 frames: 73 textures, 2,888 KiB, over 43 frames, the most 128 KiB in one (a single texture); di 0
+to 6 textures. No creation failed and no texture went to main memory on any side. The tt window grabs at 8 frames are
+the same in the three runs of this table; over all the runs frames 6,500 and 6,900 come in two variants, each seen with
+the switch on and off.
+
+**Status: both stay 0.** `texarena=16` alone loses on tt. With `texmove=64` the largest free block grows on both routes
+(tt's from under 1 MiB to 3.5 MiB for most of the room), but vitaGL has less free in all (tt's mean 12 % lower, its
+least 23 %; di's mean 4 %), no run had a failure for it to prevent, and the copy reads CDRAM with the CPU, whose cost
+Vita3K cannot show. The console pair that decides: Destiny Islands rooms 2 and 3, `cdramprof=1`, `texarena=0` against
+`texarena=16`, then `texarena=16 texmove=64`: failed creations, the largest free block, the `texmove=` line's most
+microseconds in one frame, and the frame rate in the 600 frames after a room change.
 
 **Always on (#435).** The watchdog's `port's GPU memory` line now gives the failed creations of the window and the
 port's textures vitaGL placed in main memory (that window, and held now), and with `texarena` on, a `texarena=` line

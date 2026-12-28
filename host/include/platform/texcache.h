@@ -61,6 +61,7 @@ typedef struct {
     u32 has_sig;
     u32 skey[3]; /* 2026-11-10 (stage 4, texsrc): the source the texels were decoded from (KH1TexSrc), when has_src */
     u32 has_src;
+    u32 dframe;  /* #517: the frame that decoded it (its upload reads tex at that frame's end) */
 } KH1TexSlot;
 
 /* session 142: the raw words of every page TEX0 (lo, hi)'s texels lie in, at most max, into out: their
@@ -157,7 +158,34 @@ typedef struct {
      * this cache keeps to (0: kh1_texcache_budget less cut, the texels another cache keeps); the scratch's texels (a
      * fill or a read of a larger texture is not kept: full) */
     u32 first, count, budget, cut, nscratch;
+    /* #511: frames' textures kept with the cut's room lent (kh1_texcache_lend); and with own_on set, the frame each
+     * entry was last drawn in by a draw of this cache's own (own), its value before the last lookup (own_prev: the
+     * caller puts it back for a lookup another cache would answer) */
+    u32 lent, own_on, own_prev, own[KH1_TEXCACHE_SLOTS];
+    /* #517 (docs/emulation-map.md "A frame past the budget"; config texthin=): set by the caller after
+     * kh1_texcache_init.  Not 0: when the entries this frame draws hold all the texels the cache may keep (or the heap has
+     * none left), the least recently drawn of them that the GPU has gives its texels and raw words back (free) and stays
+     * an entry without them: slot[].tex 0, slot[].n as before.  1: those decoded in an earlier frame (dframe), whose
+     * upload has been read; 2: any (the caller copies a decode's texels before it asks again).  Such an entry is found by
+     * its stamp, version, signature and source key as any other; the lookup then returns 0 with `last` its slot (a
+     * refusal: 0 with last -1).  Its bytes cannot be compared, so the same bytes read again are a new entry.  thins:
+     * entries that gave their texels back, nthin: those held now.  0: such a texture is refused, as before */
+    int thin;
+    u32 thins, nthin;
+    u32 full_why; /* #517: why the last lookup that counted in `full` was refused (KH1_TCF_*) */
 } KH1TexCache;
+/* the budget (the whole of it, or the cache's own, held by entries drawn this frame), the share a cut leaves of it (the
+ * whole budget would have held the texture), every slot drawn this frame, no memory for the texels, a texture too large */
+enum { KH1_TCF_BUDGET, KH1_TCF_SHARE, KH1_TCF_SLOTS, KH1_TCF_MEMORY, KH1_TCF_LARGE };
+/* #511 (docs/emulation-map.md "Step 4b", "The worker's share"): 1 (the default), a cache whose budget is cut for another
+ * cache (cut, above) still keeps a texture past its share when every entry it holds is drawn this frame, up to the whole
+ * kh1_texcache_budget: refused, the texture was a loose one, read from GS memory at the frame's end, when another may
+ * lie there.  The next decodes take the cache back to its share.  0: refused at the share, as before */
+extern int kh1_texcache_lend;
+/* #511: the texels one frame's entries may hold in a cache with no budget of its own and this cut */
+u32 kh1_texcache_frame_room(u32 cut);
+/* #511 (own_on): the texels of the entries this frame's own draws read, *n of them */
+u32 kh1_texcache_own(const KH1TexCache *c, u32 *n);
 /* 2026-11-20 (texoom=, docs/native-map-renderer.md "The new area's collapse"): 1, an entry's texels that cannot be
  * allocated (the heap full) drop the least recently drawn entry no draw of this frame reads and try again, instead of
  * refusing the texture (a loose texture, converted again on every use); 0 refuses as before.  kh1_texcache_capkb, when
@@ -181,7 +209,8 @@ void kh1_texcache_free(KH1TexCache *c);
 void kh1_texcache_frame(KH1TexCache *c);
 /* the stored texels for a draw of TEX0 (lo, hi) at page stamp `stamp`; `target` nonzero (a render
  * target's texture) returns 0 without reading.  *decoded is 1 when the texels were kept now (upload
- * them).  0 also when the texture is not kept (full): the caller reads the texels itself */
+ * them).  0 also when the texture is not kept (full): the caller reads the texels itself; and, with c->thin set, for
+ * an entry without its texels (c->last its slot then, else -1) */
 const u32 *kh1_texcache_get(KH1TexCache *c, u32 tex0_lo, u32 tex0_hi, u32 stamp, u32 target, KH1TexRead read,
                             void *ctx, int *decoded);
 /* 2026-11-14 (objtex, docs/native-plan.md "Object textures from the model's file"): the entry of layout TEX0 (lo, hi)

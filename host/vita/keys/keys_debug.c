@@ -12,8 +12,14 @@
  *                             ("kh1-gxm: shadertest" lines; gxm.c)
  *       natvbdiag=1           2026-11-17 (#154): opt-in, a natvbdiag line a window: the failed allocations' largest free
  *                             run, the bytes in flight (and out of the lookup) and the head's in-flight run
- *       fillstat=1            0.0.68: the GS path's draws' bounding boxes added up a window (the `fillstat` line);
- *                             2026-11-14: 0 by default (a box a primitive on the GPU thread: profiling, opt-in)
+ *       fillstat=1            0.0.68: the pixels the GS path's draws cover, added up a window (the `fillstat` lines);
+ *                             2026-11-14: 0 by default (profiling, opt-in).  2026-12-26 (#527): the area of each triangle
+ *                             inside the target it draws into and its scissor; the bounding boxes before read up to
+ *                             several times too high (docs/DEBUG.md "How much of the screen the draws cover")
+ *       gsfill=F0,F1[,STEP]   2026-12-26 (#527; host KH1_HOST_GSFILL), profiling (off by default): the GS path's draws
+ *                             into the 3D target from frame F0 to F1 by texture, blend and state with the pixels they
+ *                             cover a picture, the 30 largest printed at F1 (`gsfill` lines); with a STEP the next STEP
+ *                             frames after that, and so on
  *       subtime=1             2026-11-13: the GPU thread's submit timed by step (vitagl.c st; a timer read at each
  *                             step's end, so the draws' own steps read higher than they cost): the watchdog's
  *                             `submit steps` line
@@ -144,6 +150,13 @@ int kh1_keys_debug(char *line, char *v) {
     else if (strcmp(line, "vu0rtime") == 0) { extern int kh1_vu0r_time; kh1_vu0r_time = atoi(v); } /* vu0-native */
     else if (strcmp(line, "b3870dbg") == 0) { extern int kh1_b3870_dbg; kh1_b3870_dbg = atoi(v); } /* #270 diagnostic (#272: 128, and 32's sampler / palette / GS / hash logs) */
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
+    else if (strcmp(line, "gsfill") == 0) { /* 2026-12-26 (#527): F0,F1[,STEP] (cmdbuf.c) */
+        extern u32 kh1_cmd_gsfill_f0, kh1_cmd_gsfill_f1, kh1_cmd_gsfill_step;
+        char *c = 0;
+        kh1_cmd_gsfill_f0 = strtoul(v, &c, 0);
+        kh1_cmd_gsfill_f1 = c && *c == ',' ? strtoul(c + 1, &c, 0) : 0;
+        kh1_cmd_gsfill_step = c && *c == ',' ? strtoul(c + 1, &c, 0) : 0;
+    }
     else if (strcmp(line, "pad") == 0) { /* session 137v: a host pad script (host/null/pad.c) */
         static char pad[160];
         snprintf(pad, sizeof pad, "%s", v);

@@ -1116,7 +1116,10 @@ blocks they still read from the copy by it: `pend_write`'s and `gs_read_block`'s
     kh1-vita: gsprov=1:      1210 blocks: op 8111xxxx sender 81yyyyyy store 3 (upload)
 
 `op` and `sender` are code addresses: name them with `tools/vita/gsops.py` (log address = ELF address + the
-`image: code` offset + 1). A block kept by `snapblk` keeps the writer of its last take. Nothing else reads the
+`image: code` offset + 1). Sender `ffffffff` is no address: it is the shared last slot of the sender census
+(`dmawalk.h` `KH1_DMA_SENDER_REST`, 24 slots on the Vita, 96 on the host), which takes every sender that finds the other
+slots taken, so the row belongs to no one function (#504). The `gs senders` and `walk senders` lines print it as
+"the rest" (#508). A block kept by `snapblk` keeps the writer of its last take. Nothing else reads the
 writer: the stores and the copy are the same as with 0 (host: 140/140 digests the same, `gsprov` 0 against 1, one
 build).
 
@@ -1201,7 +1204,7 @@ written again in place.
 - The list of buffers waiting for a take to be freed (`snp_free`) was 64 long, and freed the oldest when full. The small
   loads give up a few copies a frame and more at a load, so it now grows.
 
-`ldsrc` (the large loads) stays 0. It was turned off in 0.0.984 because the frame copy then stored the bound blocks every
+`ldsrc` (the large loads) stayed 0 here (the default is 1 since 2026-12-15). It was turned off in 0.0.984 because the frame copy then stored the bound blocks every
 frame for the GPU thread's target uploads. Since then the take notes waiting blocks (`snapsrc`), and the readers decode
 them (`pendsrc`, `gsreadsrc`, `srcany`).
 
@@ -1388,6 +1391,459 @@ is drawn again into EE memory when a new line of text is shown, so the bytes rea
 What stores it is `w_load_big` with `ldsrc=0`. A large upload is stored into GS memory, so the frame copy copies it
 and the loose texture reads it from the copy. With `ldsrc=1` it is bound to its kept copy, the take notes it, and
 `srcany` decodes the T4 rectangle from the CT32 note: the same decode on the GPU thread, but no store and no copy.
-`ldsrc` stays 0 by default (0.0.984's measurement, before `pendsrc` / `gsreadsrc` / `srcany`). An A/B in 3:7 and 3:24
+`ldsrc` stayed 0 by default here, and is 1 since 2026-12-15 (0.0.984's measurement, before `pendsrc` / `gsreadsrc` / `srcany`). An A/B in 3:7 and 3:24
 with `ldsrc=1` tells whether it is worth turning on now: the `snapsrc=1 ldsrc=1` line's large uploads bound, and
 `gsprov=1: loose textures` losing the `func_0010c4b0` lines.
+
+## The effects' uploads taken back (`srcback=1`, #448)
+
+### Why the small loads bound again
+
+`ldprof=1` (config; host `KH1_HOST_LDPROF`; profiling, off by default) times each part of `w_load_gen` and
+`w_big_drop` and counts why a small load is no repeat of its binding. The route is the Darkside fight won on Vita3K
+(`tests/host/pads/di8_darkside_win_vita.txt`, `goto=1,8,20`, docs/destiny-islands-profile.md "Room 8"). With
+`srcback=0`:
+
+| | frames 3,424-4,500 (9 windows) | the fight's end, 4,500-5,300 (6 windows) |
+| --- | --- | --- |
+| small loads | 31,456 | 28,980 |
+| no repeat: another source reached the rectangle since | 14,536 | 11,865 |
+| no repeat: no binding of the source known (new bytes) | 434 | 3,094 |
+| no repeat: stored over / stored from the source / sample moved | 3 / 2 / 0 | 23 / 33 / 0 |
+
+So nearly every new binding was the slot's order: A, B, A, each with the bytes it had before.
+
+### The change
+
+`gsmem.c` keeps each binding in a chain by its source's 4 KiB page. An upload that is no repeat looks there for the
+earlier binding of the same source, generation and rectangle, and takes it back (`sb_back`):
+
+- The rectangle's blocks become that binding's again. Their versions, stamps, hashes and marks move exactly as a new
+  binding moves them, so the texture cache, the signatures and the frame copy see what they saw before.
+- What it saves is the source's sample (a word in 64, read cold), the hash memo's lookup, a new slot in the ring and
+  the blocks' addresses (the binding's own list). The walk over the blocks stays.
+- A kept copy (`ldsrc` / `smlsrc`: a tag that is not 0) is never written while a binding names it, so it is not sampled
+  again, for a plain repeat either. Any other source (the native payloads' textures) is sampled as before.
+- `kh1_gsmem_src_forget` (`w_big_drop`) finds a given-up copy's bindings by the chains. It walked all 2,048.
+- A new binding takes a slot no block waits in and no upload named since the last frame copy but one, when one is
+  within 64 places, so the bindings that are taken back every frame are not pushed out of the ring.
+
+The path is every bound upload's, so the native payloads' textures (A, B, A through natfar's slots) are taken back too.
+
+### A repeated binding whose blocks were stored (`srcwait=1`)
+
+With `srcback` alone, batch 112 found more GS memory blocks read by the GPU thread (`gpu.gsreads`) in Traverse Town:
+1.2 -> 19.9 a frame. All of the increase was uploads into targets; the loose textures' reads were the same.
+
+- The frame copy notes a block's source only while the block waits in its binding. A block that was stored (a texture's
+  signature, a rectangle read on the worker, the binding's age at a take) is read from the copy instead.
+- An unchanged upload over such a binding is still a repeat, because the blocks' versions stand. Nothing puts the
+  blocks back to wait, so the GPU thread reads them from the copy at every upload from then on.
+- `srcback=0` hid this. Its ring of 2,048 bindings came round every few hundred frames, the upload was bound anew and
+  its blocks waited again. `srcback` keeps the bindings in use, so the reads never ended.
+
+`srcwait=1` (the default; only with `srcback`) puts a repeated binding's stored blocks back to wait in their source.
+GS memory holds the same bytes, so no version, stamp or hash moves. An upload not also sent since the last take but
+one stays stored (it would be stored for its age again). While a block waits so, a rectangle or block read on the
+worker takes its bytes from GS memory and leaves it waiting (`sb_in`). Without that, the CLUT uploads that the worker
+itself reads went back and forth in the day-end cutscene, one store and one page of the take each time. Nearly all of
+those stores came from rectangles read in a format `kh1_gsmem_addr` does not know: `lz_rect` then stores every waiting
+block. `srcwait=0` leaves the blocks stored. `srcback=2` compares each block put back with GS memory, then and at each
+such read. The watchdog's `srcwait=` line has the counts.
+
+Measured on Vita3K, one VPK, one run a side, a frame:
+
+| frames | counter | `srcback=0` | `srcback=1`, `srcwait=0` | `srcback=1`, `srcwait=1` |
+| --- | --- | --- | --- | --- |
+| Traverse Town, 6,000-6,900 | `gpu.gsreads` | 1.35 | 19.79 | 0.51 |
+| | `gs.snap.pages` | 0.162 | 0.048 | 0.067 |
+| Traverse Town, 3,600-5,700 | `gpu.gsreads` | 7.46 | 18.98 | 6.55 |
+| | `gs.snap.pages` | 1.72 | 1.48 | 1.61 |
+| the day-end cutscene, 3,300-7,200 | `gpu.gsreads` | 19.65 | 26.53 (batch 112) | 3.46 |
+| | `gs.snap.pages` | 2.39 | 2.35 (batch 112) | 2.37 |
+| the Darkside fight, 3,424-4,500 | `gpu.gsreads` | 3.82 | | 0.64 |
+
+(The `srcwait=0` column for Traverse Town is an earlier build of the same change.) The fight keeps its gain with both on:
+uploads bound anew 24,859 -> 52, `w_load_gen` 246 ms -> 183. The check mode found 0 differences on Traverse Town and the
+fight, and 15 window pictures of the two are byte for byte the same with `srcback` 0 and 1.
+
+`srcback=0` is the path before. `srcback=2` is the check mode: a kept copy's whole hash is compared at each repeat and
+each time its binding is taken back, the binding's block list with the upload's addresses, and the chains with the full
+walk. The watchdog's `srcback=` line has the bindings made, repeated and taken back, and the check's counts.
+
+### Measured (Vita3K, one VPK, one run a side)
+
+| | `srcback=0` | `srcback=1` |
+| --- | --- | --- |
+| uploads bound anew, 3,424-4,500 | 24,935 | 52 (24,555 taken back) |
+| uploads bound anew, 4,500-5,300 | 22,160 | 2,808 (18,973 taken back; the new bytes are 2,784) |
+| `w_load_gen`, 3,424-4,500 | 166 ms, 7.2 % of the worker's ops | 130 ms, 6.5 % |
+| `w_load_gen`, 4,500-5,300 | 231 ms, 9.4 % | 186 ms, 9.1 % |
+| `w_big_drop`, 4,500-5,300 | 60 ms (2,784 calls) | 1 ms |
+
+By part, with `ldprof=1` (3,424-4,500): binding 66.8 ms -> 35.9, samples 23.5 ms -> 0.2 (they are inside the other
+parts), repeat tests 55.6 -> 40.8, the registers and address table 76.5 -> 72.5. Vita3K's times are not the Vita's. The
+samples and the 2,048-entry walk are cache misses, which cost more there (`w_big_drop` was 321 us a call on the
+console, 21 us here), but only a console pair can say how much: the room 8 fight with and without `srcback=0`.
+
+What is left of `w_load_gen` is mostly the registers and address table (`kh1_gsmem_trxdir`: 2.3 us a load, 4.0 at the
+fight's end) and the walk over the blocks.
+
+The check run (`srcback=2 smlsrc=2 srchash=2`) found 0 differences. The Vita3K window pictures at frames 3,500, 3,900,
+4,300, 4,700, 4,900, 5,100 and 5,250 are byte for byte the same with `srcback` 0 and 1.
+
+Host (the ARM build, the same fight to frame 5,400): the 108 GS digests (GS state, GS memory and registers every 50
+frames) are the same with `srcback` 0 and 1, and so are the 20 picture hashes (every 200 frames from 3,401). At the
+time the memory digest at a picture's frame differed between two runs of the same setting with `KH1_HOST_GXM` on; #478
+fixed that, and "The host digest's fields" below says what can be compared. `KH1_HOST_SRCBACK=2` found 0 differences in 112,278 checks.
+
+## The transfer's address table (`attab=1`, #477)
+
+`kh1_gsmem_trxdir` keeps each upload rectangle's pixel addresses (`trx_addrs`, `at_key` / `at_pool`): up to 256
+rectangles and 1 Mi addresses. When either is full the whole table is started again. `ldprof=1` now counts its look-ups
+(the two `ldprof=1: address table` lines: the small loads', every other upload's) and times three parts of `trxdir`.
+
+The Darkside fight won on Vita3K (`di8_darkside_win_vita.txt`, `goto=1,8,20`), `attab=0`, small loads and others together:
+
+| | 3,424-4,500 | the fight's end, 4,500-5,300 |
+| --- | --- | --- |
+| found | 42,636 | 36,242 |
+| not found (addressed again) | 101 | 501 |
+| of those, rectangles the table had held before | 76 | 445 |
+| table started again: no room for the pixels / no entry free | 1 / 0 | 4 / 0 |
+| time: look-ups / new entries / `kh1_gsmem_xfer_hook` | 23 / 15 / 154 ms | 19 / 75 / 117 ms |
+
+(The rectangles held before come from a diagnostic build that logged each miss; its miss counts are the same.) So only
+1.4 % of the look-ups miss at the fight's end, but a miss addresses ~8,000 pixels (~150 us), and most are the table's own
+doing: about 110 rectangles are in use, and each new one that does not fit throws all of them away.
+
+`attab=1` (the default; host `KH1_HOST_ATTAB`): the pool holds 1.5 Mi addresses (2 MiB more, .bss until #530: [vita-main-memory.md](vita-main-memory.md)), and a rectangle's entry
+is looked for by a hash of its key before the scan (the whole key is still compared). `attab=0`: 1 Mi and the scan, as
+before (the memory stays reserved). `attab=2`: check mode, each entry found compared with the scan's and its addresses,
+one in 61 and the last, with `kh1_gsmem_addr`'s (the `attab=` line). One VPK, `ldprof=1`, one run a side:
+
+| 4,500-5,300 | `attab=0` | `attab=1` |
+| --- | --- | --- |
+| not found | 501 | 164 |
+| table started again | 4 | 1 |
+| entries compared (found) | 1,603,842 | 264,469 |
+
+Without `ldprof`, three interleaved runs a side on Vita3K, `w_load_gen`:
+
+| | `attab=0` | `attab=1` |
+| --- | --- | --- |
+| 3,424-4,500 | 248, 251, 311 ms (9.9-10.9 % of the ops) | 257, 261, 273 ms (9.0-9.6 %) |
+| 4,500-5,300 | 296, 367, 493 ms (12.4-13.5 %) | 298, 298, 317 ms (9.8-10.2 %) |
+
+The times' ranges overlap, so they show no gain; the shares' do not, but the ops' total moved between the runs too. A
+console pair decides (room 8, `attab=0` against 1).
+
+Checks: `attab=2` over the whole Vita3K route compared 200,691 entries, 0 different; its window pictures at frames 3,500,
+3,900, 4,300, 4,700, 4,900, 5,100 and 5,250 are byte for byte the same with `attab` 0 and 1; so are the ARM host's 106 GS
+digests of the fight (every 50 frames to 5,300). A mutant whose hash look-up ignores the buffer's address was caught by
+both the check mode (55,712 of 79,564) and the digests.
+
+The largest part of `trxdir` is not the table. It is the hook, pipes.c `on_xfer`, ~4.5 us an upload in the diagnostic
+run, of which ~3.9 us is `snap_want_xfer` (#329, #486): it finds the rectangle's pages, then looks at all 512 pages of
+the bit map one by one. The rest is `nat_flush` (0.3 us) and the recording op (0.4 us).
+
+## The upload's pages against the targets' (`snapbits=1`, #513)
+
+With `snapoff=1` every upload asks one question (`snap_want_xfer`, pipes.c): does its rectangle lie in a page of a render
+target? If so, the frame copy must take its pages. `kh1_cmd_rect_pages` gives the rectangle's pages as 512 bits, and each
+bit was then looked at by itself, from page 0 up to the first one that is a target's.
+
+How often it is asked, from the `snapoff=` line (batch 130's runs, one items run of #516 and the runs below):
+
+| route | uploads a frame | in a target's page |
+| --- | --- | --- |
+| the title | 17 | 0 % |
+| tt, First District | 37 (42 in frames 3,600-5,700) | 100 % |
+| dj, the Bamboo Thicket fight | 30 | 98 % |
+| items (`items_slot_vita.txt`), the menu | 31 | 97 % |
+| the Darkside fight, 3,424-4,500 / its end | 39 / 51 | 92 % / 94 % |
+| gummi, the whole of room 8:7 | 38 (83 in the busiest window) | 83 % |
+
+So in play nearly every answer is yes, but the look starts at page 0 and the textures' slots lie far from it (the map's
+textures from block 0x2600, page 304; renderer B's slot and its palettes at 0x3600 and 0x3700, pages 432 and 440).
+
+### The change
+
+`snap_targets` keeps the targets' pages as 16 words (`snap_tbit`) beside the bytes (`snap_tpg`), and an upload's 16 words are
+tested against them. It costs the same for every upload.
+
+- Both maps have one writer, `snap_targets`, at each frame op on the recording side. It goes through all the targets again
+  every time, so a new target or one with more pages cannot be missed.
+- Nothing has to be taken out: the recorder never drops a target and never makes one smaller, there is one recorder for the
+  whole run, and the bytes were never cleared either. A target with another width is a new entry in the recorder's list.
+- With `snapbits=1` the bytes are written only for pages that are new, and only `tgtpsm=0`'s look still reads them.
+
+`snapbits=0` is the look at each bit (host `KH1_HOST_SNAPBITS`). `snapbits=2` is the check mode: it writes the two maps
+separately, compares both answers and takes the old one. The `snapbits=` line has the counts. An upload that comes while a
+frame op is writing the maps is not compared, and is counted as such.
+
+### Measured (Vita3K, `ldprof=1`, the hook's time for one upload)
+
+"The hook" is the whole of `on_xfer`; the part that is left is the rectangle's pages, `nat_flush`, the recording op and
+marking the wanted pages.
+
+| frames | before | `snapbits=0` | `snapbits=1` |
+| --- | --- | --- | --- |
+| the Darkside fight, 3,424-4,500 | 4.72 us | 5.26, 5.07 us | 2.21, 2.19 us |
+| its end, 4,500-5,400 | 4.71 us | 4.83 us | 2.20 us |
+| tt, 3,600-5,700 | | 4.23 us | 2.28 us |
+| tt, 6,000-6,900 | | 4.93 us | 2.34 us |
+
+"Before" is batch 130's build; the other two columns are one VPK. In the fight that is 201-217 ms of the worker's ops down to
+93-98 ms in ~1,080 frames, from about 8 % of the ops to 3.4 %. These are Vita3K's times on a busy Mac, not the Vita's. A
+console pair decides (room 8, `snapbits=0` against 1, both with `ldprof=1`).
+
+### Checked
+
+- `snapbits=2` on Vita3K, whole runs: 153,991 uploads compared on the fight, 207,210 on tt and 115,611 on the items route, 0
+  differ (1, 9 and 30 not compared).
+- The ARM host, `KH1_HOST_SNAPBITS=2`: 154,458 on the fight and 170,631 on tt, 0 differ. A mutant that forgets the pages
+  added after frame 1,000 is caught: 29,892 of 77,109 differ.
+- The ARM host's GS digests (every 25 frames) are the same with 0, 1 and 2: 212 on the fight, 240 on tt. Such a run draws
+  no GPU frames, so it does not test the frame copy's readers; the pictures below do. With `KH1_HOST_GXM` set the host
+  seemed to hang on tt at frame ~3,025, with `snapbits=0` too. It was only slow, and is not since #519.
+- The window pictures are the same with 0 and 1: on tt at frames 3,700, 4,300, 4,900, 5,500, 6,500 and 6,800, and on the
+  fight at 3,500, 3,900, 4,300, 4,600, 4,700, 4,800, 4,900, 5,100 and 5,250. Two of the three fight runs with
+  `snapbits=1` have captures that differ in the Mac's window frame (the row under the title bar and the two rounded corners,
+  24 x 24 pixels) and in no pixel inside it. The third is byte for byte the runs with 0.
+- `tests/host/snapbits_test.c` compares the three settings with a model of its own while targets are added and grow, and
+  runs the check mode with the frame op on another thread. The check mode catches five mutants of `snap_targets`.
+
+## Two images in one slot (`ldunder=1`, #516)
+
+The item menu runs at 46-55 pictures a second on the console (0.8.312, `runtime/hw-0.8.312/items`), with the GS worker
+busy 1,814 ms of a 2 s window. `gsops.py` puts 628 ms of that in `w_load_big`: two uploads a picture, 3.4 ms each, both
+taken as unchanged. They are:
+
+| image | sent by | format, size | bytes |
+| --- | --- | --- | --- |
+| the message font's sheet | `func_0010c4b0` (`src/text/fldtext.c`), from `D_00495280` | CT32, 256 x 256 | 262,144 |
+| the stored frame behind the menu | `func_0010a470` (`src/screen/capture.c`), from `D_002B6778` | CT24, 256 x 192 | 147,456 |
+
+Both go to block 0x3600, so each replaces the other every picture.
+
+The sheet costs little. It is bound to its kept copy (`ldsrc`), so its blocks wait and GS memory is not written; before
+the menu opens it is the only large upload and `w_load_big` takes 0.15-0.4 ms a call.
+
+The stored frame cost the rest. CT24 cannot be bound, because it leaves the fourth byte of each word alone. Its generation
+said "unchanged", but the sheet's binding had moved the stamps of its 24 pages, so all of it was stored again:
+
+1. the sheet's 768 waiting blocks under it were dropped (the log's "waiting blocks dropped under a whole upload"), which
+   clears their content hashes;
+2. 49,152 pixels were compared one by one with GS memory, which still held them: nothing had been written there;
+3. the next texture lookup hashed the 768 blocks again.
+
+The `biggen=` line shows none of this. It counts part stores only for the formats that can be kept as blocks.
+
+### The change
+
+`und[b]` notes what GS memory holds under a block when the block begins to wait: its version and its hash. The upload's
+address entry notes the version at which its bytes were last whole (`mver`). A store that changes a byte always leaves a newer
+version, so a block whose version is not above `mver` still holds the upload's bytes. Such a block stops waiting, with the
+same stamps and versions as before, and gets its hash back. Only the other blocks are stored, and an upload with more than
+half of its blocks (or 256) to store goes the old way.
+
+The rule for "unchanged" is the same as before: this runs only after `kh1_gsmem_image_same`'s own test has passed.
+
+`ldunder=0` is the old way (host `KH1_HOST_LDUNDER`). `ldunder=2` is the check mode: it compares every block left alone with
+the upload's pixels, and its hash with its bytes; a block that differs is counted and stored. The `ldunder=` line has the
+counts. The notes take 208 KiB of .bss.
+
+### Measured (Vita3K, `items_slot_vita.txt`, `saveslot=7`, frames 3,800-8,100, a picture)
+
+| | `ldunder=0` | `ldunder=1` |
+| --- | --- | --- |
+| blocks of the stored frame compared or stored | 768 | 28 |
+| blocks hashed at a lookup | 796 | 56 |
+| signature hits | 2.00 | 2.00 |
+| version hits / stamp hits | 1.35 / 23.8 | 1.35 / 23.8 |
+| `w_load_big`, ms a window (one run a side) | 91 | 24 |
+| texture lookups, ms a window | 65 | 42 |
+
+The 28 blocks belong to a third image in the slot, a T8 one of 104 x 56 pixels, sent every picture between the two. It ends in
+part blocks, so it cannot be bound either and is written to GS memory; what it overwrites does have to be stored.
+
+The signature hits stay at 2 a picture; what they cost is gone. A lookup by version takes the newest version of the texture's
+blocks, and that is safe only because versions never go back. Giving the blocks their old versions again could make a
+changed texture look like an old one, so the lookup still goes by the hashes, which are now kept.
+
+### Checked
+
+- `ldunder=2` over the whole items route on Vita3K compared ~3.65 million blocks: 0 differ. The gummi route's menus
+  send the same pair: 1,521 uploads, 1.12 million blocks, 0 differ. `tt`, `di3scene` and `dj` hardly use the path (a few uploads a
+  run). The four routes' counters stay within batch 129's.
+- Window pictures held at eight frames of the menu (3,700-7,700) are byte for byte the same with `ldunder` 0 and 1.
+- The ARM host's GS digests (state, memory, registers and work, every 25 frames) are the same with 0 and 1: 344 on the items route
+  (and with 2), 240 on `tt`, 180 on `dj`, 240 on `di3scene`.
+- A lock-step test (`ldunder_test.c`) runs random uploads, reads, signatures, pixel writes, copies, draws and frame copies with
+  `ldunder` 0, 1 and 2 and compares every answer and GS memory. A mutant that ignores `und[b]`'s version is caught by the check mode.
+
+The ARM host with `KH1_HOST_GXM` set seemed to hang when this menu opens (frame ~3,606), with `ldunder=0` too, so its picture hashes
+were not used here. It was only slow, and runs through since #519 (docs/autopilot-routes.md, "Picture hashes on the item menu").
+
+Vita3K's times say little about the console. What this saves there needs a pair on the items route (`items_slot_vita.txt`,
+`saveslot=7`, `frames=8600`), `ldunder=0` against 1: read the pictures a second, the worker's busy time, `w_load_big` and the
+texture lookups' time in frames 3,700-8,600.
+
+### Left alone
+
+`lz_upload` drops a waiting block that an upload covers whole, also when the upload's format writes only some of its bits (CT24 over a
+CT32 source, T8H, T4HL, T4HH). GS memory then keeps older bits there instead of the source's: in a 64 x 64 test nearly every
+pixel does with `texsrc=1`, none with `texsrc=0`. No scene that shows it is known. `ldunder` gives the same result as before.
+
+## A rectangle read in a format the model has not (`lzfmt=1`, #489)
+
+`lz_rect` copies in the blocks a rectangle touches before it is read or stored. For a pixel format `kh1_gsmem_addr`
+does not know it could not say which, and stored every waiting block (`lz_all`).
+
+### Who asks, and with what
+
+Counted with a call-site table in `lz_rect` and `lz_all` (Vita3K, whole runs, one VPK, `lzfmt=0`'s behaviour):
+
+| route | rectangles in a format not known | blocks they stored | of all blocks "rects" stored |
+| --- | --- | --- | --- |
+| di3scene (7,500 frames) | 641 | 287,004 | 287,148 |
+| the storm, di5 (8,500) | 556 | 230,345 | 230,489 |
+| tt (7,000) | 59 | 29,191 | 29,335 |
+| gummi (9,000) | 0 | 0 | 144 |
+
+There is one caller: `tex_read` (pipes.c), the texture cache's decode for `tex_lookup`, through
+`kh1_gsmem_read_rect_src` and `kh1_gsmem_read_rect`. The formats are not formats: nearly every value the model lacks
+turns up (0x03 to 0x3F), with random TBP0 and TBW and sizes such as 2 x 512 or 8 x 32. The TEX0 is not one, but other
+data read as one: the top byte of most is a coordinate-sized float's (0x42-0x47, 0xC2-0xC6; the commonest in the
+day-end cutscene, 0x46BF51A0, is 24,488.8). They all come from the GS path's recorded blocks: a second diagnostic
+build named the worker op running at each, `w_grec` (dmawalk.c) for 641 of 641 on di3scene and 556 of 556 on the storm.
+Which sender's block carries them is not found. docs/ppp-native.md describes one source of the kind, the leftover TEX0
+of an untextured VU0 particle block, but whether this is another case of it was not looked at.
+
+### The change
+
+`kh1_gsmem_addr` gives ~0 for such a format whatever x and y are, so no pixel of the rectangle lies in any block:
+`kh1_gsmem_read_rect` answers -1 and writes nothing, the pixel reads after it give 0, and `put_at` stores nothing.
+`lzfmt=1` (the default) therefore stores no block. Each goes on waiting, and a reader that does reach it stores or
+decodes it through its own hook, as for any other waiting block. `lzfmt=0` stores them all, as before.
+
+What can differ is only when a block is stored. `lzfmt=2` checks that: at such a read it keeps a hash of the bytes each
+waiting block would have been stored with, and compares it with the bytes each later frame copy notes and the block's
+later store leaves (until the block is bound or written again). The watchdog's `lzfmt=` line has the counts. On the
+host, `KH1_HOST_LZFMT` sets the switch and prints the same line at the end.
+
+`sb_why` (the "blocks stored from a source, by reader" line) is also set where it kept an earlier reader's value: a
+sprite's own blocks after its texel or palette reads, a repeated binding's room, a kept upload's blocks, the kept
+pool's reset at a take, and `kh1_gsmem_lz_off`. The "rects" named by #448 were labelled correctly.
+
+### Measured (Vita3K, whole runs, one VPK, `lzfmt=0` against 1)
+
+| route | blocks stored by rectangles | blocks stored from a source, all readers | `gs.snap.pages` a frame | `gpu.gsreads` a frame |
+| --- | --- | --- | --- | --- |
+| di3scene (frames 3,300-7,200) | 287,148 -> 144 | 304,743 -> 17,768 | 2.381 -> 0.461 | 3.459 -> 3.093 |
+| the storm (3,300-8,400) | 230,489 -> 144 | 249,852 -> 19,523 | 1.862 -> 0.532 | 3.394 -> 2.883 |
+| tt (3,600-5,700) | 29,335 -> 144 | 56,932 -> 27,808 | 1.649 -> 1.298 | 6.363 -> 6.328 |
+
+The block columns are whole runs; the counters are perf_report.py's for the frames given, from one pair of runs. On tt,
+frames 6,000-6,900, `gpu.gsreads` is 0.428 to 0.647 in four runs of `lzfmt=0` and 0.527 to 0.651 in four of 1 (means
+0.534 and 0.565). perf_report.py calls some pairs worse (the last one 0.428 -> 0.651), but no such rectangle is read in
+those frames, and the runs of one setting differ as much.
+Vita3K gives counts, not times: what this saves on the console is not measured yet.
+
+`lzfmt=2` found 0 differences in 462,361 checks on di3scene, 401,990 on the storm and 172,938 on tt. On the host (the
+ARM build) the GS digests are the same with `lzfmt` 0, 1 and 2: 88 on di3scene, 130 on the storm, 100 on tt. Pictures
+held at fixed frames are the same with 0 and 1 on di3scene (8) and tt (8), and on the storm in 7 of 8. The storm's
+frame 5,301 comes out in one of two ways, 1,056 pixels apart by at most 3 levels, and both settings give both (three
+runs each). `gsfast_test rect` checks that such a rectangle stores nothing and reads the same.
+
+## The host digest's fields (`state` and `work`, #493)
+
+`KH1_HOST_GSQ_CHECK=N` prints, every N frames:
+
+    kh1-host: gsq digest frame F: state S, memory M, C commands in P passes, registers R, work W
+
+| field | what it hashes | compare it between |
+| --- | --- | --- |
+| `state` | the register file, and gsmem's render targets (block, width, format, height, bits written) | any two runs |
+| `memory` | all 4 MiB of GS memory | any two runs |
+| `registers` | the register file alone | any two runs |
+| `work` (new, last on the line) | gsmem's counts (`KH1GsMemStats`): uploads, CLUT loads, draws into targets, ... | runs that should do the same work |
+
+`KH1_HOST_GSQWORK=1` adds a `gsq work` line a digest that names the counts. Before #493 `state` was the registers and
+these counts, with no targets, so `state` values from older builds do not compare with new ones, and a change that
+leaves an upload or a CLUT load undone now moves `work`, not `state`. Nothing in the model reads the counts.
+
+### Why `KH1_HOST_GXM` moved `state`
+
+On the Darkside fight, with a digest every frame, two of the 13 counts differ, first at frame 2,837, and by the same
+amount in every frame after it:
+
+| count | `KH1_HOST_GXM` unset | set | |
+| --- | --- | --- | --- |
+| `clut_loads` | 169,797 | 170,094 | +297 |
+| `target_draws` | 5,700,767 | 5,700,751 | -16 (all in the 3D target's colour) |
+
+The room changes there, and natmap may lay the new room out only when the GPU has read the old one's draws
+(`kh1_natvb_done`). Without a GPU renderer `pipes.c` publishes a frame's number when the frame's hook returns. `gxm.c`
+publishes it one frame later, after the GPU's finish (`kh1_natvb_fenced`), as on the Vita. So with `KH1_HOST_GXM` set
+that frame's map is walked, not drawn from the room (`pending 57` in the `natmap=3` line, against 0): more CLUT loads,
+and the PATH1 marks taken in another order. A run with `KH1_HOST_GXM` set and `kh1_natvb_fenced` forced to 0 gives the
+counts of the run without it at every frame. The picture is the same either way: 352 draws against 156, both of 5,064
+triangles, and equal hashes of the display, 3D and slot targets at frames 2,832 to 2,842.
+
+### Picture comparisons on frames with no draws
+
+At 30 pictures a second every other frame draws nothing. When a comparison (`KH1_HOST_GXM=N` without
+`KH1_HOST_GXM_HASH`) is due on such a frame, `gxm_mock.c` says so and compares the next frame that draws. A hash line
+stays on its frame, so that hashes compare with older logs, and ends in `no draws in this frame: an earlier frame's
+picture`. The comparison is with the GS model's own pixels, which it draws only with `KH1_HOST_SHOT`; without that the
+log says that the comparisons mean nothing.
+
+## A sprite matrix 8 bytes off (`vu0rnat` bit 0x200, #490)
+
+192 more bytes of locals in the host's `main()` gave 36 more CLUT loads by frame 2,925 of `di3_scene_vita.txt` on the
+ARM host build, and digests that differed from there on. No memory was read unset and no hash or cache was at fault. The
+read is `func_001b8198`'s load of its sprite matrix, and the build without the 192 bytes was the wrong one.
+
+- **The read.** `func_001b8198` (the VU0 sprite builder) loads the matrix its parameter block names at +16 with four
+  `lqc2`. That instruction ignores the low four bits of its address, and the port keeps the rounding (`LQ` in
+  `host/port/vu0r_native.c`, `vu_lq` in the translation).
+- **The caller.** `func_001a5740`, for `func_001a60e8`, `func_001a62c0` and `func_001a6550` in
+  `kelns.nostrict.c` (the lens flare classes `pppKeLnsArnd`, `Crn` and `Fls`). Each passes a local `Mtx4 m`, a plain
+  `f32[4][4]` with no aligned attribute.
+- **On the PS2** the stack is 16-byte aligned, so `m` is too and the whole matrix is read.
+- **On ARM** the stack is 8-byte aligned, so `m` can sit 8 off 16. The builder then reads two words of the stack in
+  front of the matrix and never its last two. The sprites are projected with a wrong matrix and most are clipped away.
+
+`main()`'s frame went from 236 to 292 bytes of locals. The 56 bytes between are 8 mod 16, which moved every matrix of
+that call path from off 16 to on it. In the scene that is 24 calls at frames 2,906 to 2,916, 24 more channel-2 sends when
+the matrix is whole.
+
+Checked over 4,000 frames: with the bit on, the builds with and without the 192 bytes give the same digests, counts and
+picture hashes; with it off they differ from frame 2,925 as before. The picture does not change in this scene. At frames
+2,906 to 2,916 each drawn frame has five more draws (12 triangles) with the matrix whole, but they cover no pixel, and
+the 3D and display targets are equal at every frame from 2,904 to 2,919.
+
+### The change
+
+`vu0r_params.h`'s `kh1_vu0r_align_mtx` copies such a matrix onto 16 bytes, in a copy of the parameter block, before
+the builder runs. It looks at `func_001b8198`'s two matrix pointers only (+16, and +28 when set). `vu0rnat=0x351` is the
+default and `vu0rnat=0x151` the off switch (host `KH1_HOST_VU0RNAT`). With the bit on or off, the `vu0r` log line counts
+them: `b8198 stack matrices off 16 bytes N (copied)` or `(read rounded down)`; no text means none in that window.
+
+Two limits of the test are deliberate:
+
+- **The model builders' matrices are not followed.** No builder reads the block's +48 as a pointer, and its callers
+  leave it unset without flag 0x2000. A first version followed it and crashed at frame 3,466. The aligned stack
+  matrices the model callers pass at +68 need no copy.
+- **"On the stack" is "less than 65,536 bytes above the wrapper's frame".** It says nothing about the size of the
+  thread's stack, and the copy does not rely on it: the builder loads 64 bytes through the same pointer, from up to 15
+  bytes lower, whatever the answer. A stack matrix further up would be read as before. Game data at 8 mod 16 within that
+  distance would be read whole, where the PS2 rounds.
+
+### On the Vita
+
+The Vita build has the same ABI and the same code, so it can happen there. Each call path is off or on 16 for the whole
+life of a build, and any change to a frame above it can flip it. When it is off, flare sprites that are in view
+could be missing or misplaced; no scene that shows it has been found. How often it happens on the Vita has not been measured: read the count in the log.

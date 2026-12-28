@@ -30,7 +30,10 @@
  *             pixels.  Replayed from the GXM calls with a stencil buffer that starts as garbage (all 1): each
  *             sprite a command of its own, its clear and set-up over its own vertices, then the draw; the same
  *             RGB and alpha bit 7 as the GS's DATE (gsmem.c's copy, then the rule applied sprite by sprite in the
- *             GS's order).  Without the clear the replay differs (the check sees it). */
+ *             GS's order).  Without the clear the replay differs (the check sees it).
+ *   clutanim  (issue 413) a room's palettes in the pages the texture animations draw into, still ones beside
+ *             cross-faded ones: every palette a draw binds is the GS's, with no pass on the GPU and none read back
+ *             (clutcpu=1; transfers and gxm keep the pass and its read-back, clutcpu=0). */
 #include "common.h"
 #include "../../host/null/gsregs.h"
 #include "../../host/null/gsmem.h"
@@ -51,8 +54,12 @@ extern void (*kh1_pipes_frame_hook)(const KH1CmdRec *r);
 const KH1CmdRec *kh1_pipes_recorder(void);
 const KH1PalCache *kh1_pipes_palcache(void);
 const KH1TexCache *kh1_pipes_texcache(void);
+extern int kh1_gs_clutcpu; /* issue 413 (gsregs.c) */
+extern u32 kh1_gs_clutcpu_n[2];
 
 static int fails, checks;
+extern int kh1_cmd_tgtedge;          /* #534: cmdbuf.c */
+extern volatile u32 kh1_cmd_tgtedge_n;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("cmdbuf_test: %s\n", name); fails++; } } while (0)
 
 static u32 x16(s32 px) { return (u32)(0x7000 + px * 16) & 0xFFFF; }
@@ -143,10 +150,13 @@ static void tri(const KH1GpuVert *a, const KH1GpuVert *b, const KH1GpuVert *c, s
 
 static void replay_x(const KH1CmdRec *r);
 static void replay_gxm(const KH1CmdRec *r);
-static int do_replay;       /* 1 the frame's draws replayed into img; 2 session 127's transfer frame (replay_x) */
+static void replay_anim(const KH1CmdRec *r);
+static int do_replay;       /* 1 the frame's draws replayed into img; 2 session 127's transfer frame (replay_x); 3 issue
+                             * 413's palettes (replay_anim) */
 static int use_gxm;         /* session 128: replay the frame's GXM calls instead (replay_gxm) */
 static void replay(const KH1CmdRec *r) {
     u32 i, j;
+    if (do_replay == 3) { replay_anim(r); return; }
     if (use_gxm) { replay_gxm(r); return; }
     if (do_replay == 2) { replay_x(r); return; }
     for (i = 0; i < r->ncmd; i++) {
@@ -1311,6 +1321,7 @@ static void transfers(void) {
     memset(img, 0, sizeof img);
     memset(offimg, 0, sizeof offimg);
     memset(clutimg, 0, sizeof clutimg);
+    kh1_gs_clutcpu = 0; /* (issue 413: the CLUT pass on the GPU, as before; clutanim has the default) */
     env();
     W(0x08, 5, 0); /* CLAMP_1: CLAMP */
     xupload(0x2800, 1, KH1_PSMCT32, 0, 0, 16, 16, a, 256);       /* texture A */
@@ -1340,6 +1351,7 @@ static void transfers(void) {
     do_replay = 2;
     kh1_pipes_frame();
     do_replay = 0;
+    kh1_gs_clutcpu = 1;
     for (i = 0; i < nxc; i++) {
         const KH1Cmd *c = &xc[i];
         printf("cmdbuf_test: transfers: %2u %s\n", i + 1, kh1_cmd_str(kh1_pipes_recorder(), c));
@@ -1385,6 +1397,203 @@ static void transfers(void) {
         }
     CHECK("transfers: the list replayed gives gsmem.c's pixels (A, B, the target before and after the upload, the "
           "CLUT pass's palette)", !bad);
+}
+
+/* ---- issue 413: the palettes the texture animations cross-fade, and the ones beside them ----
+ * A room's CLUTs lie in the pages the animations draw into (FRAME 0x1F0: texanim.c func_00102118, renderer-spec 4.13).
+ * This is the first such room after a start: no pass has drawn there when the room uploads them.  Each frame the 3D
+ * target draws a square with each of five CLUTs, then the passes blend three of them, as the game does (the next
+ * frame's squares read the blend); then another room's CLUTs come into the same blocks.  The list is replayed as a GPU
+ * runs it: a render target starts as zeros (vitagl.c target_make), a CLUT load with a source target takes that target's
+ * pixels, any other fills its slot from the palette cache.  Every palette a square binds must be the GS's: the two that
+ * nothing animates as their room uploaded them, the others A + ((B - A) x As >> 7) with the room's own alphas.  The
+ * passes recorded for the GPU (clutcpu=0, all there was before) give the still ones as zeros and the others no alpha */
+#define AN_N 5
+#define AN_FRAMES 6
+static const struct { u16 v; u8 big, anim; } an_pal[AN_N] = { /* the block past 0x3E00; 256 colours; cross-faded */
+    { 8, 0, 0 }, { 4, 0, 1 }, { 5, 0, 1 }, { 32, 1, 0 }, { 36, 1, 1 }
+};
+static u32 an_img[64][64];                  /* the CLUT target's pixels: blocks 0x3E00 - 0x3E3F */
+static u32 an_gpu[KH1_PALCACHE_SLOTS][256]; /* the GPU's palettes, by slot */
+static u32 an_want[AN_N][256], an_next[AN_N][256]; /* the GS's entries for this frame's squares, and the next one's */
+static u32 an_a[AN_N][256], an_b[AN_N][256];       /* the two palettes a cross-fade goes between, as uploaded */
+static u32 an_draws, an_srcs, an_passes, an_wrong[AN_N], an_av;
+
+/* block v's corner in the 64-wide frame at 0x3E00 (the game's tables D_002A45D0 / D_002A4650) */
+static u32 an_x(u32 v) { return ((v & 1) | (v >> 1 & 2) | (v >> 2 & 4)) * 8; }
+static u32 an_y(u32 v) { return ((v >> 1 & 1) | (v >> 2 & 2)) * 8 + v / 32 * 32; }
+/* entry e's pixel in its CLUT's rectangle (CSM1: a 256-colour one has entries 8-15 and 16-23 of each 32 swapped) */
+static u32 an_at(u32 e, u32 big) { return big ? (e & 0xE7) | (e & 8) << 1 | (e & 0x10) >> 1 : e; }
+
+static u32 fetch_mod(f32 s, f32 t) { /* MODULATE with the vertex colour 0x80 and the vertex alpha an_av */
+    u32 v = fetch_tex(s, t), a = (v >> 24) * an_av >> 7;
+    return (v & 0xFFFFFF) | (a > 255 ? 255 : a) << 24;
+}
+
+static void replay_anim(const KH1CmdRec *r) {
+    static u32 old[64][64];
+    const KH1TexCache *tc = kh1_pipes_texcache();
+    const KH1PalCache *pc = kh1_pipes_palcache();
+    u32 i, j, e, k, x, y;
+    for (i = 0; i < r->npass; i++) an_passes += r->pass[i].rt == KH1_RT_CLUT;
+    for (i = 0; i < r->ncmd; i++) {
+        const KH1Cmd *c = &r->cmd[i];
+        const KH1GpuVert *v;
+        if (c->kind == KH1_CMD_UPLOAD && c->x.dst && (r->tgt[c->x.dst - 1] & 0xFF) == KH1_RT_CLUT) {
+            u32 b = (c->x.bb_hi & 0x3FFF) - 0x3E00; /* the target is there already: it takes the upload too */
+            for (y = 0; y < c->x.h; y++)
+                for (x = 0; x < c->x.w; x++) {
+                    u32 g = kh1_gsmem_read_pixel(KH1_PSMCT32, 0x3E00 + b, 1, x, y);
+                    an_img[an_y(b) + y][an_x(b) + x] = (g & 0xFFFFFF) | kh1_blend_store_alpha(g >> 24) << 24;
+                }
+        }
+        if (c->kind == KH1_CMD_CLUT && c->x.slot >= 0) {
+            u32 *p = an_gpu[c->x.slot], n = pc->slot[c->x.slot].n, b = (c->x.tex0_hi >> 5 & 0x3FFF) - 0x3E00;
+            if (c->x.src) {
+                an_srcs++;
+                for (e = 0; e < n; e++) {
+                    u32 q = an_at(e, n == 256), w = n == 256 ? 16 : 8, g = an_img[an_y(b) + q / w][an_x(b) + q % w];
+                    p[e] = (g & 0xFFFFFF) | kh1_blend_load_alpha(g >> 24) << 24;
+                }
+            } else if (c->x.fill) {
+                memcpy(p, pc->slot[c->x.slot].col, n * 4);
+            }
+        }
+        if (c->kind != KH1_CMD_DRAW) continue;
+        if (c->k->rt == KH1_RT_CLUT) { /* a pass's sprite */
+            memcpy(old, an_img, sizeof old);
+            rt_img = &an_img[0][0];
+            rt_w = rt_h = 64;
+            x_tw = 1u << (c->d->tex0_lo >> 26 & 15);
+            x_th = 1u << ((c->d->tex0_lo >> 30 | c->d->tex0_hi << 2) & 15);
+            x_psm = KH1_PSMCT32;
+            x_img = 0;
+            x_tex = c->tslot >= 0 ? tc->slot[c->tslot].tex : 0;
+            fetch = fetch_mod;
+            v = kh1_cmd_verts(r, c);
+            for (j = 0; x_tex && j + 2 < c->nv; j += 3) {
+                an_av = v[j].rgba[3];
+                tri(&v[j], &v[j + 1], &v[j + 2], c->k->sx0, c->k->sy0, c->k->sx1, c->k->sy1, 1, &c->d->blend, 0, 0);
+            }
+            if (!(c->d->blend.mask & 8)) /* FBMSK: the target's alpha stays */
+                for (y = 0; y < 64; y++)
+                    for (x = 0; x < 64; x++) an_img[y][x] = (an_img[y][x] & 0xFFFFFF) | (old[y][x] & 0xFF000000u);
+            fetch = texel;
+            rt_img = &img[0][0];
+            rt_w = IW;
+            rt_h = IH;
+        } else if (c->pslot >= 0) { /* a square: which one by its place, its CLUT's entries by its slot */
+            v = kh1_cmd_verts(r, c);
+            for (k = AN_N, j = 0; j < 3; j++) k = v[j].x / 16 < k ? (u32)(v[j].x / 16) : k;
+            if (k >= AN_N) continue;
+            an_draws++;
+            for (e = x = 0; e < (an_pal[k].big ? 256u : 16u); e++) x += an_gpu[c->pslot][e] != an_want[k][e];
+            an_wrong[k] += x != 0;
+        }
+    }
+}
+
+/* a room's CLUTs uploaded, and the colours its animations go between (made up) */
+static void an_room(u32 room) {
+    static u32 w[256];
+    u32 k, e;
+    for (k = 0; k < AN_N; k++) {
+        u32 big = an_pal[k].big, n = big ? 256 : 16;
+        for (e = 0; e < n; e++) {
+            u32 s = (e + 1) * 2654435761u ^ (k + 8 * room + 1) * 40503u;
+            an_want[k][e] = (s >> 7 & 0xFFFFFF) | (0x20 + (e * 5 + k * 9) % 0x61) << 24;
+            an_a[k][e] = (s >> 3 & 0xFFFFFF) | 0x80000000u;
+            an_b[k][e] = ((s ^ s << 9) >> 5 & 0xFFFFFF) | 0x80000000u;
+            w[an_at(e, big)] = an_want[k][e];
+        }
+        xupload(0x3E00 + an_pal[k].v, 1, KH1_PSMCT32, 0, 0, big ? 16 : 8, big ? 16 : 2, w, n);
+    }
+    memcpy(an_next, an_want, sizeof an_next);
+}
+
+/* animation k's seven nodes (renderer-spec 4.13's table): A copied over the CLUT, B blended over that by `as` */
+static void an_pass(u32 k, u32 as) {
+    u32 big = an_pal[k].big, w = big ? 16 : 8, h = big ? 16 : 2, x = an_x(an_pal[k].v), y = an_y(an_pal[k].v), pass, e, i;
+    for (pass = 0; pass < 2; pass++) {
+        u32 tbp = pass ? 0x3A00 : 0x3600;
+        xupload(tbp, 1, KH1_PSMCT32, 0, 0, w, h, pass ? an_b[k] : an_a[k], w * h);
+        W(0x4C, 0x1F0 | 1 << 16, 0xFF000000u); /* FRAME_1: the CLUTs' pages, the alpha kept */
+        W(0x4E, 0x31000070, 1);
+        W(0x47, 0x30000, 0);                   /* ZTST ALWAYS */
+        W(0x14, 0, 0);
+        W(0x3F, 0, 0);
+        W(0x06, tbp | 1 << 14 | (big ? 4u << 26 : 3u << 26 | 1u << 30), (big ? 1 : 0) | 1 << 2); /* TCC, MODULATE */
+        W(0x42, 0x44, 0);                      /* (Cs - Cd) x As >> 7 + Cd */
+        W(0x00, 0x116 | pass << 6, 0);
+        W(0x01, 0x808080 | (pass ? as : 0x80u) << 24, 0x3F800000);
+        W(0x03, 0, 0);
+        W(0x05, x16((s32)x) | x16((s32)y) << 16, 0);
+        W(0x03, w * 16 | h * 16 << 16, 0);
+        W(0x05, x16((s32)(x + w)) | x16((s32)(y + h)) << 16, 0);
+    }
+    for (e = 0; e < w * h; e++) {
+        u32 q = an_at(e, big), v = an_want[k][e] & 0xFF000000u;
+        for (i = 0; i < 24; i += 8) {
+            s32 ca = an_a[k][q] >> i & 0xFF, cb = an_b[k][q] >> i & 0xFF, m = (cb - ca) * (s32)as;
+            s32 c = ca + (m >= 0 ? m >> 7 : -((-m + 127) >> 7));
+            v |= (u32)(c < 0 ? 0 : c > 255 ? 255 : c) << i;
+        }
+        an_next[k][e] = v;
+    }
+}
+
+static void an_run(int cpu) {
+    static const u8 as[AN_FRAMES] = { 1, 65, 129, 90, 33, 110 }; /* f10 + 1 */
+    static u32 idx[64];
+    u32 f, k, moved = 0, still, anim, n0 = kh1_gs_clutcpu_n[0], n1 = kh1_gs_clutcpu_n[1];
+    kh1_gs_clutcpu = cpu;
+    kh1_gsmem_reset(); /* (the GPU's side stays: an_img, an_gpu) */
+    memset(an_wrong, 0, sizeof an_wrong);
+    an_draws = an_srcs = an_passes = 0;
+    for (k = 0; k < 64; k++) idx[k] = 0x76543210u ^ k * 0x11111111u;
+    env();
+    xupload(0x2A00, 2, KH1_PSMT4, 0, 0, 16, 16, idx, 32);
+    xupload(0x2B00, 2, KH1_PSMT8, 0, 0, 16, 16, idx, 64);
+    for (f = 0; f < AN_FRAMES; f++) {
+        if (f == 0 || f == 4) an_room(f / 4);
+        env();
+        W(0x08, 5, 0);
+        for (k = 0; k < AN_N; k++) {
+            W(0x06, an_pal[k].big ? TEX16(0x2B00, 2, KH1_PSMT8) : TEX16(0x2A00, 2, KH1_PSMT4),
+              TEX16_HI | (0x3E00u + an_pal[k].v) << 5 | 1u << 29);
+            xsprite((s32)k * 16, (s32)k * 16 + 16);
+        }
+        for (k = 0; k < AN_N; k++)
+            if (an_pal[k].anim) an_pass(k, as[f]);
+        env();
+        do_replay = 3;
+        kh1_pipes_frame();
+        do_replay = 0;
+        for (k = 0; k < AN_N; k++) moved += an_next[k][3] != an_want[k][3];
+        memcpy(an_want, an_next, sizeof an_want);
+    }
+    kh1_gs_clutcpu = 1;
+    still = an_wrong[0] + an_wrong[3];
+    anim = an_wrong[1] + an_wrong[2] + an_wrong[4];
+    printf("cmdbuf_test: clutanim clutcpu=%d: %u squares: %u with a wrong still palette, %u with a wrong animated one; %u CLUT "
+           "passes, %u palettes read back; %u sprites kept from the recorder, %u refused by the model\n", cpu, an_draws,
+           still, anim, an_passes, an_srcs, kh1_gs_clutcpu_n[0] - n0, kh1_gs_clutcpu_n[1] - n1);
+    if (cpu) {
+        CHECK("clutanim: a palette nothing animates is the room's, beside animated ones in its page", an_draws == AN_N * AN_FRAMES &&
+              !still);
+        CHECK("clutanim: an animated one is the GS's cross-fade with the room's alphas, another each frame", !anim &&
+              moved == 3 * AN_FRAMES);
+        CHECK("clutanim: no CLUT pass and no palette read back from a target", !an_passes && !an_srcs);
+        CHECK("clutanim: every sprite drawn by the GS memory model", kh1_gs_clutcpu_n[0] - n0 == 2 * 3 * AN_FRAMES &&
+              kh1_gs_clutcpu_n[1] == n1);
+    } else {
+        CHECK("clutanim: clutcpu=0: the passes on the GPU and the palettes read back from them, as before", an_passes &&
+              an_srcs && kh1_gs_clutcpu_n[0] == n0);
+    }
+}
+static void clutanim(void) {
+    an_run(1); /* (first: the recorder has no CLUT target yet, as after a start) */
+    an_run(0);
 }
 
 /* 2026-10-31 (cmdbuf.h): an upload into another target between draws on the 3D target leaves one pass (the Dive's
@@ -1514,6 +1723,69 @@ static void cmdptr(void) {
            kh1_cmd_cmdptr_kept, kh1_cmd_cmdptr_ukept, kh1_cmd_cmdptr_cow);
     kh1_cmd_natjoin = save;
     kh1_cmd_cmdptr = sc;
+}
+
+extern int kh1_cmd_tgtpsm;
+extern volatile u32 kh1_cmd_tp_checked, kh1_cmd_tp_bad;
+/* ---- #486 (tgtpsm): a transfer's targets by the pages its own format puts its rectangle in.  The 3D target is pages
+ * 0xD0-0x12F here; psm, page of the buffer (8 wide), rectangle, and whether it lies in the target, by gsmem.c's layout ---- */
+static void tgtpsm(void) {
+    static const struct { const char *what; u32 psm, bp, x, y, w, h, in; } c[] = {
+        { "CT32 in the target", KH1_PSMCT32, 0xD0 * 32, 0, 0, 8, 8, 1 },
+        { "CT32 just below the target", KH1_PSMCT32, 0xC8 * 32, 0, 0, 512, 32, 0 },
+        { "T8 below the target (CT32 pages: in it)", KH1_PSMT8, 0xC0 * 32, 0, 64, 128, 64, 0 },
+        { "T8 in the target (CT32 pages: past it)", KH1_PSMT8, 0x128 * 32, 0, 32, 16, 16, 1 },
+        { "T4 below the target (room 5's copies; CT32 pages: in it)", KH1_PSMT4, 0xC8 * 32, 0, 64, 128, 64, 0 },
+        { "T4 in the target (CT32 pages: past it)", KH1_PSMT4, 0x128 * 32, 0, 64, 32, 16, 1 },
+    };
+    KH1DrawState d;
+    KH1RenderPass p;
+    u32 i, dir, seed = 1, bad0;
+    int save = kh1_cmd_tgtpsm, sj = kh1_cmd_natjoin, sr = kh1_cmd_rbjoin;
+    char what[160];
+    nstate(&d, &p);
+    kh1_cmd_natjoin = 0;
+    for (i = 0; i < sizeof c / sizeof c[0]; i++)
+        for (dir = 0; dir < 3; dir += 2) { /* an upload, a copy within the buffer */
+            u32 bb = c[i].bp | 8 << 16 | c[i].psm << 24, pos = c[i].x | c[i].y << 16;
+            kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+            nrun(&d, &p, 3, 1, 1, KH1_NAT_CULL_CCW);
+            kh1_cmd_upload(&pr, dir, dir ? bb : 0, bb, dir ? pos : 0, pos, c[i].w, c[i].h);
+            nrun(&d, &p, 3, 1, 2, KH1_NAT_CULL_CCW);
+            sprintf(what, "tgtpsm: %s, %s: %s", dir ? "a copy" : "an upload", c[i].what,
+                    c[i].in ? "named, the scene ends" : "none named, the scene goes on");
+            CHECK(what, pr.ncmd == 3 && pr.cmd[1].x.dst == c[i].in && pr.cmd[1].x.src == (dir ? c[i].in : 0) &&
+                  pr.npass == 1 + c[i].in && pr.frame.splits == c[i].in);
+        }
+    /* a CLUT load: 16 x 16 CT32 is 4 blocks; from block 30 of the page before the target its last two are the target's */
+    kh1_cmd_rbjoin = 1;
+    for (i = 0; i < 2; i++) {
+        kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+        nrun(&d, &p, 3, 1, 1, KH1_NAT_CULL_CCW);
+        kh1_cmd_clut(&pr, (u32)KH1_PSMT8 << 20, (0xCF * 32 + (i ? 30 : 28)) << 5, 0, 1);
+        CHECK(i ? "tgtpsm: a CLUT whose last blocks are the target's: read from it" :
+                  "tgtpsm: a CLUT that ends right below the target: GS memory's", pr.cmd[1].x.src == i);
+    }
+    /* any rectangle of any format against gsmem.c's addresses (tgtpsm=2) */
+    kh1_cmd_tgtpsm = 2;
+    bad0 = kh1_cmd_tp_bad;
+    for (i = 0; i < 20000; i++) {
+        static const u8 fm[] = { 0x00, 0x01, 0x02, 0x0A, 0x13, 0x14, 0x1B, 0x24, 0x2C, 0x30, 0x31, 0x32, 0x3A };
+        u32 q[6], k;
+        for (k = 0; k < 6; k++) q[k] = (seed = seed * 1103515245u + 12345u) >> 12;
+        if (!(i & 63)) {
+            kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+            nrun(&d, &p, 3, 1, 1, KH1_NAT_CULL_CCW);
+        }
+        kh1_cmd_upload(&pr, 0, 0, (q[0] & 0x3FFF & (i & 1 ? ~31u : ~0u)) | (q[1] % 17) << 16 | (u32)fm[q[2] % sizeof fm] << 24, 0,
+                       (q[3] & 511) | (q[4] & 511) << 16, 1 + q[5] % 160, 1 + (q[5] >> 8) % 160);
+    }
+    CHECK("tgtpsm=2: 20000 rectangles of 13 formats, the pages as gsmem.c's addresses give them",
+          kh1_cmd_tp_checked >= 20000 && kh1_cmd_tp_bad == bad0);
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    kh1_cmd_tgtpsm = save;
+    kh1_cmd_natjoin = sj;
+    kh1_cmd_rbjoin = sr;
 }
 
 static void natjoin(void) {
@@ -2389,11 +2661,115 @@ static void palroom(void) {
            pc->misses - m0, pc->full - f0, pc->first, pc->first + pc->count);
     CHECK("palroom: every one of a frame's 200 palettes gets a slot", pc->full == f0 && pc->misses - m0 == 200);
 }
+/* ---- #534 (cmdbuf.c edge_shift, config tgtedge=): a sprite that copies a target a pixel a pixel with whole texels at whole
+ * pixels.  The GS shows the source's column k at column k (gsmem.c: the texel at the pixel's left edge); a GPU samples it on the
+ * edge between two texels.  Each sprite goes through the packets' stretch (canvas.c), primasm.c, vertex.c and the
+ * recorder, at the 4:3 size and in the wide view; then every pixel's texel is worked out from the recorded vertices */
+static const KH1Cmd *edge_sprite(const KH1Canvas *cv, u32 tex0_lo, u32 tex1_lo, s32 x0, s32 x1, s32 u0, s32 u1, KH1RenderPass *p) {
+    KH1DrawRegs g;
+    KH1DrawState d;
+    KH1PrimAsm pa;
+    KH1PaVert v, out[6];
+    KH1VertCtx vc;
+    KH1GpuVert gv[6];
+    int src;
+    for (src = 1; src >= 0; src--) { /* the target it samples drawn first */
+        memset(&g, 0, sizeof g);
+        g.prim = src ? 6 : 0x116;
+        g.frame_lo = src ? 0x70 | 8 << 16 | 1 << 24 : F_MAIN; /* the Z area, the 3D target */
+        g.zbuf_lo = 0x31000070;
+        g.zbuf_hi = 1;
+        g.tex0_lo = src ? 0 : tex0_lo;
+        g.tex1_lo = tex1_lo;
+        kh1_drawstate_of(&g, &d);
+        kh1_target_of(g.frame_lo, 0, g.zbuf_lo, 1, 0, S_MAIN, 0x7000, 0x7400, cv, 1.0f, p);
+        memset(&pa, 0, sizeof pa);
+        memset(&v, 0, sizeof v);
+        kh1_pa_prim(&pa, g.prim);
+        v.rgba = 0x80808080u;
+        v.xy = (u32)kh1_canvas_stretch_x(0x7000 + (src ? 0 : x0), cv->vx0, cv->vw) | 0x73F8u << 16;
+        v.uv = (u32)kh1_canvas_stretch_u(u0, cv->vw);
+        kh1_pa_vertex(&pa, &v, 1, out);
+        v.xy = (u32)kh1_canvas_stretch_x(0x7000 + (src ? 8192 : x1), cv->vx0, cv->vw) | 0x8BF8u << 16;
+        v.uv = (u32)kh1_canvas_stretch_u(u1, cv->vw) | 0x1800u << 16;
+        kh1_pa_vertex(&pa, &v, 1, out);
+        kh1_vertex_ctx(&vc, p, g.zbuf_lo, g.prim, g.tex0_lo, g.tex0_hi);
+        kh1_vertex_of(&vc, out, 6, gv);
+        kh1_cmd_prim(&pr, &d, p, gv, 6, 0);
+    }
+    kh1_cmd_frame(&pr);
+    return &pr.cmd[pr.ncmd - 1];
+}
+/* the source texel (its place in it as *f, 0 .. 1) that pixel k of a w-wide target shows, from the recorded sprite */
+static s32 edge_texel(const KH1GpuVert *v, u32 w, u32 k, double *f) {
+    double a = ((double)k + 0.5 - v[0].x) / ((double)v[1].x - v[0].x), t = (v[0].s + a * ((double)v[1].s - v[0].s)) * w;
+    s32 i = (s32)t;
+    *f = t - i;
+    return i;
+}
+static void tgtedge(void) {
+#define T_ZAREA (0x0E00 | 8 << 14 | 1 << 20 | 9u << 26 | 1u << 30) /* CT24 512 x 512 */
+    static const struct { u32 tex0, tex1; s32 x0, x1, u0, u1; const char *what; } keep[] = {
+        { T_ZAREA, 0, 0, 8192, 8, 8200, "u 0.5 .. 512.5 (the frame copy) keeps its s" },
+        { T_ZAREA, 0, -8, 8184, 0, 8192, "x 1791.5 .. 2303.5 (the stored frame back) keeps its s" },
+        { T_ZAREA, 0, 0, 4096, 0, 8192, "a copy at half size keeps its s" },
+        { T_ZAREA, 1 << 5, 0, 8192, 0, 8192, "a filtered copy keeps its s" },
+        { 0x2000 | 8 << 14 | 9u << 26 | 1u << 30, 0, 0, 8192, 0, 8192, "a texture that is no target keeps its s" },
+    };
+    KH1Canvas cv[2] = { { 1.0f, 0.0f, 0.0f, 0, 8192 } };
+    KH1RenderPass p;
+    u32 wide, on, i, k;
+    kh1_canvas_fit(&cv[1], 960.0f, 544.0f);
+    for (wide = 0; wide < 2; wide++) {
+        f32 s0[6];
+        for (on = 0; on < 2; on++) {
+            const KH1Cmd *c;
+            const KH1GpuVert *v;
+            u32 n0 = kh1_cmd_tgtedge_n, edge = 0, mid = 0, same = 0;
+            kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+            kh1_cmd_tgtedge = (int)on;
+            c = edge_sprite(&cv[wide], T_ZAREA, 0, 0, 8192, 0, 8192, &p);
+            v = kh1_cmd_verts(&pr, c);
+            for (k = 0; k < p.w; k++) {
+                double f;
+                s32 t = edge_texel(v, p.w, k, &f);
+                if (f < 1.0 / 1024 || f > 1023.0 / 1024) edge++;
+                if (t == (s32)k && f > 0.25 && f < 0.75) mid++;
+            }
+            if (on) CHECK("tgtedge: the fade's sprite samples the middle of the GS's texel in every column",
+                          c->samples && p.w == (wide ? 678u : 512u) && mid == p.w && kh1_cmd_tgtedge_n == n0 + 1);
+            else CHECK("tgtedge=0: the fade's sprite samples on the edge of two texels in every column",
+                       c->samples && edge == p.w && kh1_cmd_tgtedge_n == n0);
+            kh1_cmd_reset_frame(&pr);
+        }
+        for (i = 0; i < sizeof keep / sizeof keep[0]; i++) {
+            u32 ok = 1;
+            for (on = 0; on < 2; on++) {
+                const KH1Cmd *c;
+                const KH1GpuVert *v;
+                kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+                kh1_cmd_tgtedge = (int)on;
+                c = edge_sprite(&cv[wide], keep[i].tex0, keep[i].tex1, keep[i].x0, keep[i].x1, keep[i].u0, keep[i].u1, &p);
+                v = kh1_cmd_verts(&pr, c);
+                if ((c->samples != 0) != (keep[i].tex0 == T_ZAREA)) ok = 0;
+                for (k = 0; k < 6; k++)
+                    if (!on) s0[k] = v[k].s;
+                    else if (v[k].s != s0[k]) ok = 0;
+                kh1_cmd_reset_frame(&pr);
+            }
+            printf("cmdbuf_test: tgtedge %s: %s\n", wide ? "wide" : "4:3", keep[i].what);
+            CHECK("tgtedge: ... (the line above)", ok);
+        }
+    }
+    kh1_cmd_tgtedge = 1;
+}
+
 int main(void) {
     kh1_gs_reset();
     kh1_gsmem_reset();
     kh1_gs_prim_hook = kh1_pipes_prim;
     kh1_pipes_frame_hook = hook;
+    clutanim(); /* (before transfers: its CLUT pass makes the target) */
     columns(0);
     columns(1);
     held();
@@ -2410,6 +2786,7 @@ int main(void) {
     date();
     bgkeep();
     natjoin();
+    tgtpsm();
     cmdptr();
     natvbjoin();
     natvbfar();
@@ -2417,6 +2794,7 @@ int main(void) {
     natvbmap();
     natvbsk();
     natvbwide();
+    tgtedge();
     mapplan();
     printf("cmdbuf_test: %s (%d checks)\n", fails ? "FAIL" : "PASS", checks);
     return fails != 0;

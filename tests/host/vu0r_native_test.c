@@ -20,7 +20,9 @@
 #include <string.h>
 #include "common.h"
 #include "platform/vu.h"
+#include "platform/view.h"
 #include "platform/b3870mesh.h"
+#include "vu0r_params.h"
 
 typedef unsigned long kh1_uptr;
 
@@ -156,6 +158,9 @@ G(D_003728C0, 256);
 G(D_00372EA0, 16);
 G(D_00372EA8, 64);
 G(D_003730A0, 128);
+f32 D_00469F90[4], D_00469FA0[4]; /* (host/port/view.c is linked for kh1_view_init: view_checks) */
+void sceVu0UnitMatrix(f32 m[4][4]) { (void)m; }
+void sceVu0MulMatrix(f32 a[4][4], f32 b[4][4], f32 c[4][4]) { (void)a, (void)b, (void)c; }
 G(D_0048FEA0, 256);
 G(D_0048FF10, 256);
 G(D_00616228, 16);
@@ -569,6 +574,104 @@ static int same(const Out *a, const Out *b, const char *what, u32 c) {
     return 1;
 }
 
+/* issue 490: a call whose matrices sit 8 off 16 on the caller's stack (kelns.nostrict.c's Mtx4 m on ARM), as vu0r.c's
+ * wrapper hands it on (vu0r_params.h).  Its own frame, below the caller's matrices, as the wrapper's is */
+static __attribute__((noinline)) u32 mtx_call(const State *in, u32 a0, u32 a1, u32 a2, int fix, Out *o) {
+    unsigned char copy[32] __attribute__((aligned(16))), m[2][64] __attribute__((aligned(16)));
+    unsigned found = 0;
+    void *p = kh1_vu0r_align_mtx((void *)(kh1_uptr)a1, copy, m, __builtin_frame_address(0), fix, &found);
+    if (!fix && p != (void *)(kh1_uptr)a1) return ~0u;
+    run(kh1_vu0rn_func_001b8198, 0, in, a0, (u32)(kh1_uptr)p, a2, o);
+    return found;
+}
+
+/* #540: does a builder write a primitive that covers canvas x .. x + 8 (0 .. 512 the 4:3 screen, 82.8 more a side the
+ * 16:9 view) and y .. y + 8 rows from the centre?  kind 0: func_001b8198, a sprite; 1: func_001b3870 and
+ * 2: func_001ab0e0, a quad.  form 0: the translation; 1: its NEON form; 2: the native one.  The limits are the game's
+ * data's, row 4's w as kh1_view_init left it */
+static int view_kept(int kind, int form, f32 x, f32 y) {
+    static u32 (*const spr[3])(u32, u32, u32) = {kh1_vu0r_func_001b8198, kh1_vu0rf_func_001b8198, kh1_vu0rn_func_001b8198};
+    static u32 (*const mdl[2][3])(u32, u32) = {
+        {kh1_vu0r_func_001b3870, kh1_vu0rf_func_001b3870, kh1_vu0rn_func_001b3870},
+        {kh1_vu0r_func_001ab0e0, kh1_vu0rf_func_001ab0e0, kh1_vu0rn_func_001ab0e0}};
+    static State in;
+    static Out o;
+    static int init;
+    u32 a0, a1, a2 = 0, i, copies = ab0_copies, m = AR(0x1d00), lim = (u32)(kh1_uptr)D_003730A0 + 48;
+    f32 w = *(f32 *)(D_003730A0 + 76);
+    int v = 0;
+    if (!init) state_init(&in), state_init(&o.s), init = 1;
+    if (kind) { /* one command of one textured quad (type 6), the model's four vertices the box's corners, no flags */
+        ab0_mode = kind == 2;
+        gen_b3870(0, &a0, &a1);
+        ab0_mode = 0;
+        put16(a0 + 18, 4), put16(a0 + 20, 0);
+        for (i = 0; i < 4; i++) {
+            put16(AR(0x200) + 6 * i, (u16)(s32)(x - 256 + i % 2 * 8));
+            put16(AR(0x202) + 6 * i, (u16)(s32)(y + i / 2 * 8)), put16(AR(0x204) + 6 * i, 0);
+            put16(AR(0x820) + 2 * i, i);
+        }
+        P8(AR(0x800))[1] = 6, put16(AR(0x802), 1);
+        P8(AR(0x838))[1] = 9; /* (the end) */
+        put32(a1, 0), put32(a1 + 32, m), put32(a1 + 56, 0), put32(a1 + 60, 0), put32(a1 + 68, 0);
+    } else { /* one sprite, its corners in sixteenths, one matrix, sent at once */
+        gen_b8198(0, &a0, &a1, &a2);
+        put16(a0, 0), put16(a0 + 2, 1);
+        put16(a0 + 32, (u16)(s32)((x - 256) * 16)), put16(a0 + 34, (u16)(s32)(y * 16));
+        put16(a0 + 36, (u16)(s32)((x - 248) * 16)), put16(a0 + 38, (u16)(s32)((y + 8) * 16));
+        put16(a1 + 2, 0), put32(a1 + 16, m), put32(a1 + 28, 0);
+    }
+    putv(m, 1, 0, 0, 0), putv(m + 16, 0, 1, 0, 0), putv(m + 32, 0, 0, 1, 0); /* (x, y from the screen's centre, w 1) */
+    putv(m + 48, 2048, 2048, 4194304.0f, 1);
+    putv(lim, 2048, 2048, 4194304.0f, 4194304.0f), putv(lim + 16, 0, 0, 0, w), putv(lim + 32, 0, 0, 0, 1536);
+    gif_tadr = 0;
+    save(&in);
+    cap_on = 1, cap_n = cap_ntex0 = 0;
+    if (kind) run(0, mdl[kind - 1][form], &in, a0, a1, 0, &o);
+    else run(spr[form], 0, &in, a0, a1, a2, &o);
+    cap_on = 0;
+    if (kind == 2) return ab0_copies != copies; /* (channel 8 copies out only a batch with something in it) */
+    if (kind == 0) { /* (channel 2 starts only with a sprite written) */
+        for (i = 0; i < hwn && i < HWLOG; i++) v |= hwlog[i][0] && hwlog[i][1] == 0x1000A000u;
+        return v;
+    }
+    np_nev[0] = 0; /* (the batches' vertices; the header packet is sent either way) */
+    np_events(0, cap_qw[0], cap_n);
+    for (i = 0; i < np_nev[0] && i < NPEV; i++) v |= np_ev[0][i][0] == 2 && (np_ev[0][i][1] == 4 || np_ev[0][i][1] == 0xC);
+    return v;
+}
+static u32 view_checks(void) {
+    static const struct { f32 x; int on43, on169; } at[] = {{252, 1, 1}, {0, 1, 1}, {504, 1, 1}, {-4, 1, 1}, {508, 1, 1},
+        {-20, 0, 1}, {524, 0, 1}, {-80, 0, 1}, {586, 0, 1}, {-100, 0, 0}, {604, 0, 0}, {-400, 0, 0}, {900, 0, 0}};
+    static const struct { f32 y; int on; } rows[] = {{-250, 1}, {250, 1}, {-270, 0}, {262, 0}, {-330, 0}, {330, 0}, {-400, 0}};
+    static const char *const names[] = {"b8198", "b3870", "ab0e0"};
+    u32 bad = 0, n = 0, i;
+    int wide, kind, form;
+    putf((u32)(kh1_uptr)D_003730A0 + 76, 256.0f); /* (the game's own limit: what a view that leaves it alone tests by) */
+    for (wide = 0; wide < 3; wide++) { /* (4:3, 16:9, and 4:3 again: the menu's wide= live) */
+        kh1_view_init(wide == 1 ? 960.0f / 544.0f : 4.0f / 3.0f);
+        for (kind = 0; kind < 3; kind++)
+            for (form = 0; form < 3; form++)
+                for (i = 0; i < sizeof at / sizeof at[0]; i++, n++) {
+                    int v = view_kept(kind, form, at[i].x, 0);
+                    if (v != (wide == 1 ? at[i].on169 : at[i].on43)) {
+                        printf("vu0r_native_test: %s, form %d: a primitive at canvas x %.0f under the %s view: %s\n",
+                               names[kind], form, at[i].x, wide == 1 ? "16:9" : "4:3", v ? "written" : "dropped");
+                        bad++;
+                    }
+                }
+        for (kind = 0; kind < 3; kind++) /* the native forms keep the game's 256 in y (the translations have one limit) */
+            for (i = 0; i < sizeof rows / sizeof rows[0]; i++, n++)
+                if (view_kept(kind, 2, 252, rows[i].y) != rows[i].on) {
+                    printf("vu0r_native_test: %s: a primitive %.0f rows from the centre under the %s view: %s\n", names[kind],
+                           rows[i].y, wide == 1 ? "16:9" : "4:3", rows[i].on ? "dropped" : "written");
+                    bad++;
+                }
+    }
+    printf("vu0r_native_test: the builders' screen limit under the 4:3 and the 16:9 view (#540): %u places, %u wrong\n", n, bad);
+    return bad;
+}
+
 #if defined(VU0RN_SEGV)
 #include <execinfo.h>
 #include <signal.h>
@@ -606,6 +709,7 @@ int main(int argc, char **argv) {
 #if defined(VU0RN_SEGV)
     signal(SIGSEGV, segv);
 #endif
+    bad += view_checks() != 0;
     for (c = 0; c < cases; c++) {
         int wild = c & 1;
         u32 kind;
@@ -660,6 +764,38 @@ int main(int argc, char **argv) {
         printf("vu0r_native_test: pppnat: %u cases, %u native packets read as their GIF form, %u differ from the "
                "translation's GIF packets\n", np_cases, np_packets, np_bad);
         if (c8 >= 100 && !np_packets) printf("vu0r_native_test: pppnat: no native packet written\n"), bad++;
+    }
+    { /* issue 490: the output with the matrices on 16 bytes, 8 off it read as they are, and 8 off it copied first */
+        u32 n490 = cases < 1000 ? cases : 1000, found = 0, want = 0, raw = 0, bad490 = 0;
+        for (c = 0; c < n490; c++) {
+            unsigned char stk[8 + 64 + 64 + 8] __attribute__((aligned(16)));
+            u32 *prm, m, m2;
+            gen_b8198(0, &a0, &a1, &a2);
+            prm = (u32 *)(kh1_uptr)a1;
+            m = prm[4], m2 = prm[7];
+            save(&in);
+            run(kh1_vu0rn_func_001b8198, 0, &in, a0, a1, a2, &tr);
+            memset(stk, 0, sizeof stk);
+            load(&in);
+            memcpy(stk + 8, (void *)(kh1_uptr)m, 64);
+            prm[4] = (u32)(kh1_uptr)(stk + 8);
+            if (m2) {
+                memcpy(stk + 72, (void *)(kh1_uptr)m2, 64);
+                prm[7] = (u32)(kh1_uptr)(stk + 72);
+            }
+            want += m2 ? 2 : 1;
+            save(&in);
+            mtx_call(&in, a0, a1, a2, 0, &trf);
+            found += mtx_call(&in, a0, a1, a2, 1, &nat);
+            /* (the descriptor's two pointers are the case's own) */
+            memcpy(trf.s.m[NMEM - 1] + 0x400 + 16, &m, 4), memcpy(trf.s.m[NMEM - 1] + 0x400 + 28, &m2, 4);
+            memcpy(nat.s.m[NMEM - 1] + 0x400 + 16, &m, 4), memcpy(nat.s.m[NMEM - 1] + 0x400 + 28, &m2, 4);
+            raw += memcmp(tr.s.m[NMEM - 1], trf.s.m[NMEM - 1], ARENA) != 0;
+            bad490 += !same(&tr, &nat, "a stack matrix copied onto 16 bytes", c);
+        }
+        printf("vu0r_native_test: matrices 8 off 16 bytes on the stack: %u cases, read as they are %u differ, copied "
+               "first %u differ (%u of %u matrices found)\n", n490, raw, bad490, found, want);
+        if (bad490 || found != want || (n490 >= 100 && !raw)) bad++;
     }
     for (c = 0; c < cases && bad < 5; c++) {
         u32 k, blk;
@@ -809,6 +945,49 @@ int main(int argc, char **argv) {
         if (tbad || !aged || lost[1] * 50 > lost[0] || !lost[2]) printf("vu0r_native_test: b3870 table: %u wrong, %u aged\n", tbad, aged), bad++;
         for (i = 0; i < TN; i++) kh1_b3870_tab_set(i, 0, 0);
         kh1_b3870_tab = tab0, kh1_b3870_tabage = age0;
+    }
+    { /* #476 (docs/native-b3870.md "Only the positions change"): one model's mesh made again after a change of one kind, in
+       * check mode (each mesh made by the positions is built whole too and compared): only a changed vertex list takes
+       * that path, any changed command word the whole build, and neither misses a change */
+        const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm);
+        extern int kh1_b3870_host, kh1_b3870_key, kh1_b3870_pos;
+        extern u32 kh1_b3870_pos_n[3], kh1_b3870_made_n[4];
+        int host0 = kh1_b3870_host, key0 = kh1_b3870_key, pos0 = kh1_b3870_pos;
+        static const char *const what[7] = {"nothing", "positions", "a colour", "an ST word", "a TEX0 word", "positions and a TEX0 word", "an index"};
+        u32 cp, kind, wrong = 0, by[7] = {0, 0, 0, 0, 0, 0, 0}, n0 = kh1_b3870_pos_n[0], c0 = kh1_b3870_pos_n[1], d0 = kh1_b3870_pos_n[2];
+        kh1_b3870_host = 1, kh1_b3870_key = 1, kh1_b3870_pos = 2, b38_only6 = 1;
+        for (cp = 0; cp < cases; cp++) {
+            const KH1B3870GpuMesh *g;
+            u32 nv, t8 = AR(0x800), rec, i;
+            gen_b3870(cp & 1, &a0, &a1);
+            if (!*(u16 *)(kh1_uptr)(t8 + 2)) continue; /* (the first command's first record is the one changed) */
+            nv = *(u16 *)(kh1_uptr)(a0 + 18), rec = t8 + 16;
+            if (!kh1_b3870_host_begin(a0, a1)) continue;
+            for (i = 0; i < 12; i++) {
+                u32 p1 = kh1_b3870_pos_n[0], m1 = kh1_b3870_made_n[2], quad = P8(t8)[1] == 6, w = rnd() % 3;
+                kind = rnd() % 7;
+                if (kind == 1 || kind == 5) *(u16 *)(kh1_uptr)(AR(0x200) + 2 * (rnd() % (3 * nv))) ^= 1 + rnd() % 0xffff;
+                if (kind == 2) *(u32 *)(kh1_uptr)(rec + 4 * w) ^= 1u << rnd() % 32;
+                if (kind == 3) *(u32 *)(kh1_uptr)(rec + (quad ? 24 : 20) + 4 * w) ^= 1u << rnd() % 32;
+                if (kind == 4 || kind == 5) *(u32 *)(kh1_uptr)(t8 + 8 + 4 * (rnd() % 2)) ^= 1u << rnd() % 32;
+                if (kind == 6) *(u16 *)(kh1_uptr)(rec + (quad ? 16 : 12) + 2 * w) ^= 1;
+                g = kh1_b3870_host_begin(a0, a1);
+                if (!g || kh1_b3870_made_n[2] - m1 != (kind != 0) || kh1_b3870_pos_n[0] - p1 != (kind == 1)) {
+                    if (wrong++ < 3) printf("case %u: b3870pos: %s changed: made %u, by the positions %u\n", cp, what[kind],
+                                            kh1_b3870_made_n[2] - m1, kh1_b3870_pos_n[0] - p1);
+                }
+                by[kind]++;
+            }
+        }
+        n0 = kh1_b3870_pos_n[0] - n0, c0 = kh1_b3870_pos_n[1] - c0, d0 = kh1_b3870_pos_n[2] - d0;
+        printf("vu0r_native_test: b3870pos: changes %u/%u/%u/%u/%u/%u/%u, %u meshes made by the positions, %u checked, %u "
+               "differ, %u took the wrong path\n", by[0], by[1], by[2], by[3], by[4], by[5], by[6], n0, c0, d0, wrong);
+        if (wrong || d0 || c0 != n0 || (cases >= 100 && !n0)) bad++;
+        kh1_b3870_pos = 0, n0 = kh1_b3870_pos_n[0]; /* (the off switch: never by the positions) */
+        gen_b3870(0, &a0, &a1), kh1_b3870_host_begin(a0, a1);
+        *(u16 *)(kh1_uptr)AR(0x200) ^= 1, kh1_b3870_host_begin(a0, a1);
+        if (kh1_b3870_pos_n[0] != n0) printf("vu0r_native_test: b3870pos=0 made a mesh by the positions\n"), bad++;
+        kh1_b3870_host = host0, kh1_b3870_key = key0, kh1_b3870_pos = pos0, b38_only6 = 0;
     }
     { /* 2026-11-17 (docs/native-b3870.md G3a): the vertex shader's float form against the exact reference, on the
        * game-shaped calls (the even cases; the odd ones' any floats are the builder's VU semantics, not the GPU's):

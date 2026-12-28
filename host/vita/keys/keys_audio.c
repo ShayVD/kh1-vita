@@ -43,6 +43,9 @@
  *                             starts; 50000 keeps them off core 1, the GS worker's, for the console's A/B of
  *                             Destiny Islands' room 8.  0, the default: as before (sndcore= decides).  Ignored with
  *                             sndcore=-2 and for a thread on the system's core 3
+ *       sndcount=N            #514 (docs/sound-boot-hang.md): 1 (the default) a sound transfer just sent stays in the
+ *                             driver's count until the game has passed a vblank; 0 the driver's count as it writes it
+ *                             (a start can then hang on a black screen)
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -59,6 +62,7 @@ int kh1_keys_audio(char *line, char *v) {
     else if (strcmp(line, "crashrep") == 0) { extern int kh1_vita_crashrep; kh1_vita_crashrep = atoi(v); } /* 0.4.9: crashrep.c */
     else if (strcmp(line, "fastcmp") == 0) { extern int kh1_vita_fastcmp; kh1_vita_fastcmp = atoi(v); } /* 0.4.9: fastcmp.c */
     else if (strcmp(line, "sndmask") == 0) { extern int kh1_vita_snd_mask; kh1_vita_snd_mask = (int)strtoul(v, 0, 16); } /* #437 */
+    else if (strcmp(line, "sndcount") == 0) { extern int kh1_snd_count_hold; kh1_snd_count_hold = atoi(v); } /* #514: snd.c */
     else if (strcmp(line, "iopcb") == 0) kh1_iop_cb = atoi(v); /* 2026-11-09: iop.c, before the driver loads */
     else return 0;
     return 1;

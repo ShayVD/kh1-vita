@@ -17,7 +17,12 @@
  *       natvbhot=P            2026-11-17 (#154): natvbahead's guard: no margin while the ring's findable entries in flight
  *                             are more than P % of its bytes (it would thrash); the head alone then (default 50; 100 off)
  *       natvbixm=0            0.0.54: the GPU thread's joins read each run's indices from natvb's (uncached) memory; 1, the
- *                             default: from a cached copy made as each entry is made (natdraw.c vb_mirror, ~16 MiB of heap)
+ *                             default: from a cached copy made as each entry is made (natdraw.c vb_mirror)
+ *       natvbixc=0            2026-12-25 (#505, docs/vita-gpu-memory-stalls.md): that copy is as large as natvb's arena (24
+ *                             MiB of heap, as before); 1, the default: only the arena's 512-byte pages that hold indices, in a
+ *                             pool of natvbixckb KiB (a list with no room there is read from GPU memory); 2: both, every
+ *                             joined list compared (the natvbixc line)
+ *       natvbixckb=N          the pool's KiB (default 4096)
  *       natjc=0               0.0.55: the map ops' joined index lists made again every frame (as before); 1, the default:
  *                             kept across frames in GPU memory of their own and drawn from there while the op's records
  *                             are the same (cmdbuf.c natjc); 2 also checks each kept list against the joins' (counted)
@@ -69,6 +74,17 @@
  *                             once JC_KEEP frames old (default 4, 1-8); 0 off, only the head leaves the lookup (as before)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
  *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
+ *       heapres=N             #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): MiB of newlib's heap the texture
+ *                             cache and the frame's texel chunks leave free (default 6, 0-32; 0: they fill it, as before)
+ *                             by giving up entries no frame drew for 120 frames and chunks idle for 16 copies
+ *       heapown=1             #499 (docs/vita-gpu-memory-stalls.md "newlib's heap"): a diagnostic, off by default: who
+ *                             holds newlib's heap, by the code address that asked (main.c's malloc; the `heap owners`
+ *                             lines every 2 s).  A `heapown` before the other keys sees the most blocks
+ *       bigmem=0              #530 (docs/vita-main-memory.md): the GS worker's address table (6 MiB) comes from newlib's
+ *                             heap; 1, the default: from the physically contiguous memory nothing else uses
+ *       eatmem=N              #530, a test switch: N MiB of the app's main memory taken at the start and kept (0: off)
+ *       rtfail=N              #530, a test switch: from GPU frame N on no new target gets a render target, as when the
+ *                             main memory is used up (-N: only one made for one scene a frame); 0, the default: off
  *       texoom=0              2026-11-20 (docs/native-map-renderer.md "The new area's collapse"): a texture the cache
  *                             cannot allocate (the heap full) is refused (a loose texture converted on every use), as
  *                             before; 1, the default: the oldest entries not drawn this frame are dropped and it is kept
@@ -129,6 +145,10 @@
  *                             compared: texels read again, each run's vertices against natmap's range; the `natra-9:` line);
  *                             natra-10: the GS path's draw commands too, decided when the frame is done from the texels
  *                             bound when each was made and its own vertices (the `natra-10:` line)
+ *       atfsafe=0             #471 (cmdbuf.c "atfsafe"): atfree (and atfobj) read the GS worker's texture and palette
+ *                             entries while they record, as before; 1, the default: what they need of an entry comes
+ *                             with its upload, so an entry the worker refills or frees meanwhile cannot give a wrong
+ *                             answer; 2 also compares one range in 8 with the entries (the `atfsafe=` line)
  *       atorder=0             2026-12-08 (natra-11, docs/native-renderer-a.md "The map's no-discard draws first"): in a
  *                             stretch of consecutive opaque depth-writing map draws, those with no discard (atfree's) are
  *                             drawn before the discarding ones; exact but where two meet at the same depth; 1 the
@@ -197,8 +217,10 @@
  *                             (gsmem.c sbm); 2: check mode
  *       srcsig=0              2026-11-16 (road step 11): with srchash, a texture's signature that takes a waiting block's
  *                             hash from the memo leaves the block waiting, a note in the frame copy that the GPU thread
- *                             decodes (as 0.5.32-0.8.0); 1, the default: the GS worker stores it there, as srchash=0
- *                             did (gsmem.c kh1_gsmem_tex_sig, docs/gs-ops-wait.md)
+ *                             decodes (as 0.5.32-0.8.0); 1: the GS worker stores it there and then, as srchash=0 did
+ *                             (0.8.210-0.8.261); 2, the default (#291): the block is noted, and the GS worker stores
+ *                             it at the frame copy if it is still waiting (gsmem.c kh1_gsmem_tex_sig, sig_flush,
+ *                             docs/gs-ops-wait.md)
  *       kbpages=0             2026-11-13 (gs-ops): an unchanged upload matched by its generation whose pages were
  *                             stored to since goes through every kept block of its rectangle (as before); 1, the
  *                             default: only the blocks in those pages (gsmem.c kb_apply)
@@ -231,6 +253,9 @@
  *                             only the pages the GPU thread's readers can read (the uploads into the targets' pages,
  *                             the loose textures'), and no copy at all in a frame op that changed none of them
  *                             (host/null/gsmem.c, pipes.c; docs/gs-frame-op.md); 2: every upload's pages kept too
+ *       snapbits=0            #513 (docs/gs-worker-ops.md "The upload's pages against the targets'"): snapoff=1 looks at an
+ *                             upload's 512 page bits one by one, as before; 1, the default: 16 words against a bit map
+ *                             of the targets' pages; 2: check mode, both compared (the `snapbits=` line)
  *       natgsdirect=0         #324: every PATH1 mark (a VU1 program start on VIF1) a GS queue op of its own (as before);
  *                             1: the marks held on the game thread and handed to the GS worker inside the op that
  *                             follows them (a natdirect payload's, a map chain's, or one op of n marks), the same calls
@@ -269,6 +294,14 @@
  *                             GS model read; 2 the check mode: done in full too and compared (pipes.c kh1_pipes_clutmm; the
  *                             `clutmm=` line; docs/emulation-map.md "The CLUT memo by source key")
  *       clutmmn=16            #415: clutmm's entries (1 to 64)
+ *       palsrc=0              #459: a lookup that reads other entries than the last CLUT load's own (the HUD's T4 draws of
+ *                             a T8 load's 256 entries, by CSA) reads the CLUT buffer (as before); 1, the default: the
+ *                             source key of the load that wrote those entries names the palette slot, nothing read; 2
+ *                             the check mode: read as before, the keyed slot compared (pipes.c kh1_pipes_palsrc; the
+ *                             `palsrc=` line; docs/emulation-map.md "The lookups' palettes by source key")
+ *       palhold=0             #459: a w_grec CLUT load binds its palette (as before); 1, the default: with another palette
+ *                             bound and its own known it is not put, and the lookup after it binds what the draw reads;
+ *                             2 the check mode (put, counted)
  *       srcop=0               #424: a w_ppp CLUT load is answered on the GS worker as before (memos, clutpeek /
  *                             kh1_gsmem_clut, the palette cache); 1, the default: a load with a source key and undrawn
  *                             CLUT pages puts its key (the palette the first time) and the recording queue's consumer
@@ -285,7 +318,19 @@
  *                             from the sources; 2 the check mode: as before, the consumer's fill and entry compared with
  *                             the worker's answer (pipes.c kh1_pipes_srctex; the `srctex=` line; docs/emulation-map.md
  *                             "Step 4b")
+ *       srckeep=0             #492: srctex's key and cells are made at every lookup; 1, the default: a texture's are
+ *                             remembered while its pages' stamp and the kept copies its cells lie in stand (pipes.c
+ *                             kh1_pipes_srckeep; in the `srctex=` line; srctex=2 compares each with a fresh one)
  *       srctexn=32            #432: srctex=1's texture slots of its own (8 to 128; the worker's cache keeps the rest)
+ *       texlend=0             #511: a texture past the worker's share of the texture budget is refused (a loose one) when
+ *                             srctex=1's cache has the rest; 1, the default: kept, up to all of texcachemb= (texcache.c
+ *                             kh1_texcache_lend; in the `srctex=` line)
+ *       texthin=0             #517 (docs/emulation-map.md "A frame past the budget"): a texture that finds the budget held by
+ *                             textures this frame draws is refused, a loose one, which shows what is uploaded over it
+ *                             later in the frame, as before; 1, the default: the cache gives back the texels of
+ *                             textures the GPU has instead, and a texture past srctexn= slots is answered by the
+ *                             worker's cache; 2: check mode, those entries compared with GS memory and with what the GPU
+ *                             was given, the textures still refused with GS memory at the frame's end (the `texthin=` line)
  *       grlook=0              2026-11-27: hrstate in w_grec's runs only with no lookup waiting (as 0.0.233); 1, the
  *                             default: also after a lookup that put nothing (the run's texture and palette unchanged)
  *       otkeep=0              2026-11-30: every renderer B bind from the model's file keyed, looked up and its palette
@@ -304,6 +349,10 @@
  *       raclut=0              2026-12-02 (natra step 1, docs/native-renderer-a.md): the map's texture DIRECTs through the
  *                             GS model's CLUT load as before; 1, the default: a known material's answer given with no
  *                             load; 2 the check mode (dmawalk.c; the `raclut=` line)
+ *       clutcpu=0             2026-12-28 (#413, docs/gs-clut-readback.md): the texture animations' palette cross-fades
+ *                             also drawn on the GPU and their pages' CLUTs read back from it (as before: the first
+ *                             room with them after a start is black); 1, the default: in GS memory alone (gsregs.c
+ *                             gs_kick; the `clutcpu=` line)
  *       nmat=0                2026-12-07 (natra-nmap, docs/native-renderer-a.md): the map's lookups and CLUT checks scan
  *                             the pages as before; 1, the default: a material's kept page answers while its pages' groups
  *                             are unchanged; 2 the check mode (pipes.c nmapmat.h, dmawalk.c; the `nmat=` line)
@@ -393,6 +442,9 @@
  *                             still meet PPP's slots: emulation-map.md); 2: check mode, the map mirrored into the
  *                             GS queue's order and compared with the worker's identities at each w_ppp texture
  *                             lookup (the `smap=` line)
+ *       smapskip=0            #427: smap's map written by every upload (as before); 1, the default: an upload whose very
+ *                             write the map still holds in every block leaves it as it is (smap=2 compares each one
+ *                             left out, and every 512 uploads the whole map with one written every time)
  *       clutsrc=0             stage 4 finish: a CLUT load stores the blocks it reads that still wait in a source (as
  *                             before); 1, the default: it compares its kept entries' words with those blocks decoded
  *                             from the source, storing nothing when they are the same; 2: check mode
@@ -404,15 +456,30 @@
  *                             only when it is the newest binding at its base (as before); 1, the default: or its own
  *                             rectangle's newest binding (ldsrc's small loads fill several rectangles of one base in
  *                             turn: Traverse Town's event texture read back whole from the frame copy every few frames)
+ *       srcback=0             #448 (docs/gs-worker-ops.md "The effects' uploads taken back"): an upload whose rectangle
+ *                             another source reached since is bound anew, its source sampled, and a given-up copy's
+ *                             bindings found by a walk of all, as before; 1, the default: it takes its source's
+ *                             earlier binding back; 2: check mode (the `srcback=` line)
+ *       srcwait=0             #448: a repeated binding's blocks stored since stay stored, read by the GPU thread from the
+ *                             frame copy from then on; 1, the default: they wait in their source again and the copy
+ *                             notes them (only with srcback; the `srcwait=` line)
+ *       lzfmt=0               #489: a rectangle read in a pixel format the GS model has not (a draw's leftover TEX0) stores
+ *                             every block waiting in a source, as before; 1, the default: none, it reaches no block; 2:
+ *                             check mode, the bytes left waiting compared at each frame copy and their store (the `lzfmt=` line)
+ *       ldprof=1              #448: profiling, 0 the default: w_load_gen's and w_big_drop's time by part, and why a
+ *                             small load is no repeat (the `ldprof=` line; every load timed); #477: the transfer's address
+ *                             table's look-ups found and not (the `ldprof=1: address table` lines)
+ *       attab=0               #477: the transfer's address table holds 1 Mi pixels and is scanned, as before; 1, the default:
+ *                             1.5 Mi, looked up by a hash first; 2: check mode, each entry found compared (the `attab=` line)
  *       freeclean=0           #327: a kept copy given up (ldsrc) marks page 0 dirty so a take comes to free it (as
  *                             before; the take moves page 0's version, so textures over page 0 are read again from the
  *                             frame copy); 1, the default: the take comes by the buffers waiting (snap_same), page 0
  *                             left alone (Traverse Town's event: a T8H 256 x 256 at TBP 0 read back every frame)
- *       ldsrcsmall=0          #327: with ldsrc=1, ldgen's small loads stored as before #327; 1, the default: bound too
+ *       ldsrcsmall=0          #400: the old name of smlsrc= (above; one switch, the last line of either name wins)
+ *       ldown=0               #501 (gsimage.c): a kept load copied while texsrc was off (after a failed frame copy)
+ *                             stored for as long as its bytes come again, as before; 1, the default: bound to its copy
+ *                             the first time they come with texsrc on (the `ldsrclarge=` line's last counts)
  *       ldsrclarge=0          #327: with ldsrc=1, the large loads stored as in 0.0.985-#327; 1, the default: bound
- *                             other (attempt 1 of #327: Traverse Town's event, a CT32 256 x 256 and T8 images over it
- *                             every frame, moved every block's version each frame, gpu.gsreads 27 -> 131); 1, the
- *                             default: such rectangles are marked and their uploads stored for 300 worker frames
  *       pendsrc=0             stage 4 finish: the GPU thread's uploads into targets read every block from the frame copy
  *                             (a block it only noted decoded into it first; the large uploads' blocks stored at the take
  *                             as before); 1, the default: a whole CT32 block noted from its source goes in from the
@@ -438,6 +505,11 @@
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
  *                             (as before 2026-11-06); 1, the default: those copy their kept blocks in (gsmem.c, the
  *                             Dive's unchanged large uploads into the slot capture's pages)
+ *       ldunder=0             #516 (docs/gs-worker-ops.md "Two images in one slot"): an unchanged upload over blocks that
+ *                             only wait in another source is stored over them pixel by pixel, its blocks hashed again, as
+ *                             before; 1, the default: the blocks GS memory still holds its bytes in are left as they are, their
+ *                             hashes kept, only the others stored (the item menu's stored frame under the font's sheet);
+ *                             2: check mode, each block left compared with the upload and its hash (the `ldunder=` line)
  *       fxnodiscard=0         2026-11-17 (on by default on the Vita since 0.0.181; docs/waterfall-fill.md): blended draws whose alpha test fails
  *                             only at alpha 0 under a blend that keeps the colour there are drawn with no discard (the
  *                             colour the same; the frame's alpha written 0 where the GS leaves it)
@@ -479,6 +551,7 @@
  *
  * Not part of the PS2 build. */
 #include "keys.h"
+#include <psp2/kernel/sysmem.h>
 
 int kh1_keys_gs(char *line, char *v) {
     if (strcmp(line, "qwake") == 0) kh1_gsq_qwake = atoi(v); /* 2026-11-14 (gsqueue.c) */
@@ -503,6 +576,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "snapchunk") == 0) { extern int kh1_pipes_snapchunk; kh1_pipes_snapchunk = atoi(v); } /* #182 */
     else if (strcmp(line, "snapback") == 0) { extern int kh1_pipes_snapback; kh1_pipes_snapback = atoi(v) != 0; } /* #204 */
     else if (strcmp(line, "snapoff") == 0) { extern int kh1_pipes_snapoff; kh1_pipes_snapoff = atoi(v); } /* #329 */
+    else if (strcmp(line, "snapbits") == 0) { extern int kh1_pipes_snapbits; kh1_pipes_snapbits = atoi(v); } /* #513 (pipes.c) */
     else if (strcmp(line, "natgsdirect") == 0) kh1_dma_natgsdirect = atoi(v); /* #324 (dmawalk.c pm_*) */
     else if (strcmp(line, "gifrec") == 0) kh1_dma_gifrec = atoi(v); /* #325 (dmawalk.c w_grec) */
     else if (strcmp(line, "grecprof") == 0) { /* 2026-11-26 (dmawalk.c w_grec's parts) */
@@ -512,6 +586,7 @@ int kh1_keys_gs(char *line, char *v) {
         kh1_dma_grecprof_pipes = kh1_dma_grecprof ? kh1_pipes_pppprof : 0;
     }
     else if (strcmp(line, "raclut") == 0) { extern int kh1_dma_raclut; kh1_dma_raclut = atoi(v); } /* 2026-12-02 natra */
+    else if (strcmp(line, "clutcpu") == 0) { extern int kh1_gs_clutcpu; kh1_gs_clutcpu = atoi(v) != 0; } /* #413 (gsregs.c) */
     else if (strcmp(line, "nmat") == 0) { extern int kh1_pipes_nmat; kh1_pipes_nmat = atoi(v); } /* 2026-12-07 natra-nmap */
     else if (strcmp(line, "sigct32") == 0) { extern int kh1_gsmem_sigct32; kh1_gsmem_sigct32 = atoi(v); } /* 2026-12-11 */
     else if (strcmp(line, "sigany") == 0) { extern int kh1_gsmem_sigany; kh1_gsmem_sigany = atoi(v); } /* natrec-8 */
@@ -538,6 +613,15 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "natwhole") == 0) { extern int kh1_pipes_nat_whole; kh1_pipes_nat_whole = atoi(v); }
     else if (strcmp(line, "clutskip") == 0) { extern int kh1_pipes_clutskip; kh1_pipes_clutskip = atoi(v); }
     else if (strcmp(line, "texskip") == 0) { extern int kh1_pipes_texskip; kh1_pipes_texskip = atoi(v); }
+    else if (strcmp(line, "heapres") == 0) { /* #499 (texcache.c heap_trim, pipes.c) */
+        extern u32 kh1_heap_reserve;
+        int mb = atoi(v);
+        if (mb >= 0 && mb <= 32) kh1_heap_reserve = (u32)mb << 20;
+    }
+    else if (strcmp(line, "bigmem") == 0) { extern int kh1_vita_bigmem; kh1_vita_bigmem = atoi(v); } /* #530 (main.c) */
+    else if (strcmp(line, "eatmem") == 0) { extern void kh1_vita_eatmem(int); kh1_vita_eatmem(atoi(v)); } /* #530, a test (main.c) */
+    else if (strcmp(line, "rtfail") == 0) { extern int kh1_vita_rtfail; kh1_vita_rtfail = atoi(v); } /* #530, a test (vitagl.c) */
+    else if (strcmp(line, "heapown") == 0) { extern void kh1_vita_heapown_start(void); if (atoi(v)) kh1_vita_heapown_start(); } /* #499 */
     else if (strcmp(line, "texoom") == 0) kh1_texcache_oom = atoi(v); /* 2026-11-20 (texcache.c take) */
     else if (strcmp(line, "texrefuse") == 0) { extern int kh1_pipes_texrefuse; kh1_pipes_texrefuse = atoi(v); } /* #179 */
     else if (strcmp(line, "texver") == 0) { extern int kh1_pipes_texver; kh1_pipes_texver = atoi(v); }
@@ -560,10 +644,15 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "rpsrc") == 0) { extern int kh1_pipes_rpsrc; kh1_pipes_rpsrc = atoi(v); } /* #405 */
     else if (strcmp(line, "clutmm") == 0) { extern int kh1_pipes_clutmm; kh1_pipes_clutmm = atoi(v); } /* #415 */
     else if (strcmp(line, "clutmmn") == 0) { extern int kh1_pipes_clutmmn; kh1_pipes_clutmmn = atoi(v); } /* #415 */
+    else if (strcmp(line, "palsrc") == 0) { extern int kh1_pipes_palsrc; kh1_pipes_palsrc = atoi(v); } /* #459 */
+    else if (strcmp(line, "palhold") == 0) { extern int kh1_pipes_palhold; kh1_pipes_palhold = atoi(v); } /* #459 */
     else if (strcmp(line, "srcop") == 0) { extern int kh1_pipes_srcop; kh1_pipes_srcop = atoi(v); } /* #424 */
     else if (strcmp(line, "srcopn") == 0) { extern int kh1_pipes_srcopn; kh1_pipes_srcopn = atoi(v); } /* #424 */
     else if (strcmp(line, "srctex") == 0) { extern int kh1_pipes_srctex; kh1_pipes_srctex = atoi(v); } /* #432 */
+    else if (strcmp(line, "srckeep") == 0) { extern int kh1_pipes_srckeep; kh1_pipes_srckeep = atoi(v); } /* #492 */
     else if (strcmp(line, "srctexn") == 0) { extern int kh1_pipes_srctexn; kh1_pipes_srctexn = atoi(v); } /* #432 */
+    else if (strcmp(line, "texlend") == 0) kh1_texcache_lend = atoi(v) != 0; /* #511 (texcache.c) */
+    else if (strcmp(line, "texthin") == 0) { extern int kh1_pipes_texthin; kh1_pipes_texthin = atoi(v); } /* #517 (pipes.c) */
     else if (strcmp(line, "grlook") == 0) { extern int kh1_pipes_grlook; kh1_pipes_grlook = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "palcycle") == 0) { extern int kh1_pipes_palcycle; kh1_pipes_palcycle = atoi(v); } /* 0.0.227 */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
@@ -577,6 +666,8 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "natvboverlap") == 0) kh1_cmd_natvboverlap = atoi(v); /* 0.0.97 */
     else if (strcmp(line, "natjcext") == 0) kh1_cmd_natjcext = atoi(v);           /* 0.0.101 */
     else if (strcmp(line, "natvbixm") == 0) kh1_natvb_mirror = atoi(v); /* 0.0.54: natdraw.c vb_mirror */
+    else if (strcmp(line, "natvbixc") == 0) kh1_natvb_ixc = atoi(v);    /* #505: natdraw.h kh1_natvb_ixc */
+    else if (strcmp(line, "natvbixckb") == 0) kh1_natvb_ixc_kb = (u32)atoi(v);
     else if (strcmp(line, "natjc") == 0) kh1_cmd_natjc = atoi(v);                 /* 0.0.55: cmdbuf.c natjc */
     else if (strcmp(line, "natjcb") == 0) kh1_cmd_natjcb = atoi(v);               /* 0.0.63: cmdbuf.c natjcb */
     else if (strcmp(line, "natjcentries") == 0) {
@@ -593,6 +684,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "zstore") == 0) { extern int kh1_gs_zstore; kh1_gs_zstore = atoi(v); } /* 2026-11-13 (gsimage.c) */
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbreb") == 0) kh1_cmd_natvbreb = atoi(v); /* 2026-11-20 (#214), cmdbuf.c vb_join */
+    else if (strcmp(line, "atfsafe") == 0) { extern int kh1_cmd_atfsafe; kh1_cmd_atfsafe = atoi(v); } /* #471 */
     else if (strcmp(line, "atfree") == 0) { extern int kh1_cmd_atfree; kh1_cmd_atfree = atoi(v); } /* natra-9 */
     else if (strcmp(line, "atorder") == 0) { extern int kh1_cmd_atorder; kh1_cmd_atorder = atoi(v); } /* natra-11 */
     else if (strcmp(line, "natjcmap") == 0) { extern u32 kh1_cmd_natjcmap; kh1_cmd_natjcmap = (u32)atoi(v); } /* natra-7 */
@@ -647,11 +739,19 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "texbig") == 0) { extern int kh1_gsmem_texbig; kh1_gsmem_texbig = atoi(v); } /* #406 */
     else if (strcmp(line, "texkept") == 0) { extern int kh1_gsmem_texkept; kh1_gsmem_texkept = atoi(v); } /* #419 */
     else if (strcmp(line, "smap") == 0) { extern int kh1_gs_smap; kh1_gs_smap = atoi(v); } /* #423 (gsimage.c) */
+    else if (strcmp(line, "smapskip") == 0) { extern int kh1_gs_smapskip; kh1_gs_smapskip = atoi(v); } /* #427 (gsimage.c) */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
-    else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_ldsrc_small; kh1_gs_ldsrc_small = atoi(v); } /* #327 (gsimage.c) */
+    else if (strcmp(line, "ldsrcsmall") == 0) { extern int kh1_gs_smlsrc; kh1_gs_smlsrc = atoi(v); } /* #400: smlsrc's old name */
+    else if (strcmp(line, "ldown") == 0) { extern int kh1_gs_ldown; kh1_gs_ldown = atoi(v); } /* #501 (gsimage.c) */
     else if (strcmp(line, "ldsrclarge") == 0) { extern int kh1_gs_ldsrc_large; kh1_gs_ldsrc_large = atoi(v); } /* #327 (gsimage.c) */
     else if (strcmp(line, "freeclean") == 0) { extern int kh1_gsmem_freeclean; kh1_gsmem_freeclean = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "srcrect") == 0) { extern int kh1_gsmem_srcrect; kh1_gsmem_srcrect = atoi(v); } /* #327 (gsmem.c) */
+    else if (strcmp(line, "srcback") == 0) kh1_gsmem_srcback = atoi(v); /* #448 (gsmem.c) */
+    else if (strcmp(line, "srcwait") == 0) kh1_gsmem_srcwait = atoi(v); /* #448 (gsmem.c) */
+    else if (strcmp(line, "lzfmt") == 0) kh1_gsmem_lzfmt = atoi(v); /* #489 (gsmem.c) */
+    else if (strcmp(line, "ldprof") == 0) { extern int kh1_gs_ldprof, kh1_gsmem_atprof; kh1_gs_ldprof = kh1_gsmem_atprof = atoi(v); } /* #448 (gsimage.c), #477 (gsmem.c) */
+    else if (strcmp(line, "attab") == 0) { extern int kh1_gsmem_attab; kh1_gsmem_attab = atoi(v); } /* #477 (gsmem.c) */
+    else if (strcmp(line, "ldunder") == 0) { extern int kh1_gsmem_ldunder; kh1_gsmem_ldunder = atoi(v); } /* #516 (gsmem.c) */
     else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
     else if (strcmp(line, "ldgen") == 0) { extern int kh1_gs_ldgen; kh1_gs_ldgen = atoi(v); } /* stage 7 (gsimage.c) */
@@ -694,10 +794,75 @@ void kh1_keys_gs_log_window(int part) {
                  "bound\n", kh1_gsmem_srcrect, kh1_gsmem_srcrect_repeats - r0);
             r0 = kh1_gsmem_srcrect_repeats;
         }
-        { /* #327 (gsimage.c ldsrcsmall / ldsrclarge, gsmem.c freeclean) */
-            extern int kh1_gs_ldsrc_small, kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
-            vlog("kh1-vita: ldsrcsmall=%d ldsrclarge=%d freeclean=%d\n", kh1_gs_ldsrc_small, kh1_gs_ldsrc_large,
-                 kh1_gsmem_freeclean);
+        { /* #448 (gsmem.c srcback, gsimage.c ldprof) */
+            extern int kh1_gs_ldprof;
+            static u32 s0[6], u0[8], n0[8], w0[6];
+            u32 u[8], n[8], w[6], j;
+            vlog("kh1-vita: srcback=%d: %u uploads bound anew, %u the same binding again, %u taken back (%u blocks); check: "
+                 "%u compared, %u differ\n", kh1_gsmem_srcback, kh1_gsmem_src_binds - s0[4], kh1_gsmem_src_repeats - s0[5],
+                 kh1_gsmem_src_back[0] - s0[0], kh1_gsmem_src_back[1] - s0[1], kh1_gsmem_src_back[2] - s0[2],
+                 kh1_gsmem_src_back[3] - s0[3]);
+            memcpy(s0, kh1_gsmem_src_back, sizeof kh1_gsmem_src_back);
+            {
+                static u32 q0[4];
+                vlog("kh1-vita: srcwait=%d: %u repeats with %u blocks stored since, %u put back to wait, %u differ\n",
+                     kh1_gsmem_srcwait, kh1_gsmem_src_wait[0] - q0[0], kh1_gsmem_src_wait[1] - q0[1],
+                     kh1_gsmem_src_wait[2] - q0[2], kh1_gsmem_src_wait[3] - q0[3]);
+                memcpy(q0, kh1_gsmem_src_wait, sizeof q0);
+            }
+            { /* #489 (gsmem.c lzfmt) */
+                static u32 q0[4];
+                const u32 *q = kh1_gsmem_lzfmt_n;
+                vlog("kh1-vita: lzfmt=%d: %u rectangles in a format not known while blocks waited (their lists %u long); check: %u blocks "
+                     "compared, %u differ\n", kh1_gsmem_lzfmt, q[0] - q0[0], q[1] - q0[1], q[2] - q0[2], q[3] - q0[3]);
+                memcpy(q0, q, sizeof q0);
+            }
+            { /* #477 (gsmem.c attab) */
+                extern int kh1_gsmem_attab;
+                extern u32 kh1_gsmem_attab_n[3];
+                static u32 q0[3];
+                const u32 *q = kh1_gsmem_attab_n;
+                vlog("kh1-vita: attab=%d: %u entries found by their hash; check: %u compared, %u differ\n", kh1_gsmem_attab,
+                     q[0] - q0[0], q[1] - q0[1], q[2] - q0[2]);
+                memcpy(q0, q, sizeof q0);
+            }
+            s0[4] = kh1_gsmem_src_binds;
+            s0[5] = kh1_gsmem_src_repeats;
+            if (kh1_gs_ldprof) {
+                for (j = 0; j < 8; j++) {
+                    u[j] = kh1_gsmem_ldp_us[j] - u0[j];
+                    n[j] = kh1_gsmem_ldp_n[j] - n0[j];
+                    if (j < 6) w[j] = kh1_gsmem_ldp_why[j] - w0[j];
+                }
+                vlog("kh1-vita: ldprof=1: w_load_gen %u us (%u): registers %u, repeat tests %u, samples %u (%u), bound anew "
+                     "%u (%u), taken back %u (%u), not bound %u (%u); w_big_drop %u (%u); no repeat: %u no binding known, "
+                     "%u bound over, %u stored over, %u stored from the source, %u sample moved, %u other\n", u[7], n[7],
+                     u[0], u[1], u[2], n[2], u[3], n[3], u[4], n[4], u[5], n[5], u[6], n[6], w[0], w[1], w[2], w[3], w[4],
+                     w[5]);
+                memcpy(u0, kh1_gsmem_ldp_us, sizeof u0);
+                memcpy(n0, kh1_gsmem_ldp_n, sizeof n0);
+                memcpy(w0, kh1_gsmem_ldp_why, sizeof w0);
+                { /* #477 (gsmem.c kh1_gsmem_atprof): the transfer's address table */
+                    extern u32 kh1_gsmem_at_n[2][8], kh1_gsmem_at_us[2][3];
+                    static u32 a0[2][8], t0[2][3];
+                    for (j = 0; j < 2; j++) {
+                        const u32 *a = kh1_gsmem_at_n[j], *b = a0[j], *t = kh1_gsmem_at_us[j], *c = t0[j];
+                        vlog("kh1-vita: ldprof=1: address table, %s: %u found (%u entries compared), %u not (%u compared, %u "
+                             "pixels), started again %u no entry, %u no room, most held %u; us look-up %u, new %u, hook %u\n",
+                             j ? "others" : "small loads", a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3], a[4] - b[4],
+                             a[5] - b[5], a[6] - b[6], a[7], t[0] - c[0], t[1] - c[1], t[2] - c[2]);
+                    }
+                    memcpy(a0, kh1_gsmem_at_n, sizeof a0);
+                    memcpy(t0, kh1_gsmem_at_us, sizeof t0);
+                }
+            }
+        }
+        { /* #327 (gsimage.c ldsrclarge, gsmem.c freeclean; the small loads: main.c's smlsrc= line) */
+            extern int kh1_gs_ldsrc_large, kh1_gsmem_freeclean;
+            extern int kh1_gs_ldown;
+            extern u32 kh1_gs_ld_owned[2];
+            vlog("kh1-vita: ldsrclarge=%d freeclean=%d ldown=%d: %u large and %u small copies made own so far\n",
+                 kh1_gs_ldsrc_large, kh1_gsmem_freeclean, kh1_gs_ldown, kh1_gs_ld_owned[0], kh1_gs_ld_owned[1]);
         }
         { /* 2026-11-14 (gsqueue.c qwake) */
             static u32 w0[6];
@@ -820,6 +985,18 @@ void kh1_keys_gs_log_window(int part) {
                      kh1_natmap_va_n[2] - v0[2]);
                 memcpy(f0, kh1_cmd_atfree_n, sizeof f0);
                 memcpy(v0, kh1_natmap_va_n, sizeof v0);
+            }
+            { /* #471 (cmdbuf.c "atfsafe"; what the GS worker sends: pipes.c atf_tex_data) */
+                extern int kh1_cmd_atfsafe;
+                extern u32 kh1_cmd_atfsafe_n[6], kh1_pipes_atf_n[4];
+                static u32 s0[6], w0[4];
+                const u32 *s = kh1_cmd_atfsafe_n, *w = kh1_pipes_atf_n;
+                vlog("kh1-vita: atfsafe=%d: %u texel ranges asked, not known: %u no values of the texture's, %u no alphas of "
+                     "the palette's; check %u compared, %u differing, %u with the worker a frame ahead; sent: %u textures "
+                     "(%u texels, %u us), %u palettes\n", kh1_cmd_atfsafe, s[0] - s0[0], s[1] - s0[1], s[2] - s0[2],
+                     s[3] - s0[3], s[4] - s0[4], s[5] - s0[5], w[0] - w0[0], w[1] - w0[1], w[2] - w0[2], w[3] - w0[3]);
+                memcpy(s0, kh1_cmd_atfsafe_n, sizeof s0);
+                memcpy(w0, kh1_pipes_atf_n, sizeof w0);
             }
             { /* natra-10 (atfree on the GS path, cmdbuf.c atf_gs_frame) */
                 extern u32 kh1_cmd_atfree_gs[8];
@@ -946,8 +1123,20 @@ void kh1_keys_gs_log_window(int part) {
             extern u32 kh1_cmd_natvb_ixm;
             static u32 x0;
             vlog("kh1-vita: natvbixm=%d: %u index lists widened from the cached copy (%s)\n", kh1_natvb_mirror,
-                 kh1_cmd_natvb_ixm - x0, kh1_natvb_ixm ? "allocated" : "not allocated: from GPU memory");
+                 kh1_cmd_natvb_ixm - x0, kh1_natvb_ixm ? "allocated" : kh1_natvb_ixc_tab ? "its pages" : "not allocated: from GPU memory");
             x0 = kh1_cmd_natvb_ixm;
+            if (kh1_natvb_ixc_tab) { /* #505 (natdraw.h kh1_natvb_ixc) */
+                extern u32 kh1_cmd_natvb_ixc_gpu, kh1_cmd_natvb_ixc_chk, kh1_cmd_natvb_ixc_bad;
+                static u32 g0, f0;
+                vlog("kh1-vita: natvbixc=%d: %u KiB of %u hold indices, the most so far %u; no room for %u page pieces "
+                     "(%u in all), %u index lists read from GPU memory; check: %u compared with the full copy, %u "
+                     "differing in all\n", kh1_natvb_ixc, kh1_natvb_ixc_n[0] / (1024 / KH1_NATVB_IXP),
+                     kh1_natvb_ixc_n[3] / (1024 / KH1_NATVB_IXP), kh1_natvb_ixc_n[1] / (1024 / KH1_NATVB_IXP),
+                     kh1_natvb_ixc_n[2] - f0, kh1_natvb_ixc_n[2], kh1_cmd_natvb_ixc_gpu - g0, kh1_cmd_natvb_ixc_chk,
+                     kh1_cmd_natvb_ixc_bad);
+                g0 = kh1_cmd_natvb_ixc_gpu;
+                f0 = kh1_natvb_ixc_n[2];
+            }
         }
         { /* 0.0.55 (cmdbuf.c natjc): the map ops drawn from their kept joined lists */
             static u32 o0, h0, m0, s0, n0, r0, b0, ah0, af0;
@@ -1179,18 +1368,20 @@ void kh1_keys_gs_log_window(int part) {
             t0[2] = kh1_gsmem_tk_bad;
         }
         { /* #423 (gsimage.c smap): the game thread's block map, its time there, and the check mode's compare */
-            extern int kh1_gs_smap;
-            extern u32 kh1_gs_smap_n[4], kh1_gsmem_smc[9], kh1_gsmem_smc_last[6];
-            static u32 n0[4], c0[9];
-            u32 j, dn[4], dc[9];
-            for (j = 0; j < 4; j++) dn[j] = kh1_gs_smap_n[j] - n0[j], n0[j] = kh1_gs_smap_n[j];
+            extern int kh1_gs_smap, kh1_gs_smapskip;
+            extern u32 kh1_gs_smap_n[8], kh1_gs_smap_thr[2], kh1_gsmem_smc[9], kh1_gsmem_smc_last[6];
+            static u32 n0[8], c0[9];
+            u32 j, dn[8], dc[9];
+            for (j = 0; j < 8; j++) dn[j] = kh1_gs_smap_n[j] - n0[j], n0[j] = kh1_gs_smap_n[j];
             for (j = 0; j < 9; j++) dc[j] = kh1_gsmem_smc[j] - c0[j], c0[j] = kh1_gsmem_smc[j];
-            vlog("kh1-vita: smap=%d: %u uploads mapped (%u bound), %u blocks, %u us on the game thread; check: %u w_ppp "
-                 "lookups, %u the same, %u differ (%u keyed otherwise, %u keyed by the map only), %u missed by the map, "
+            vlog("kh1-vita: smap=%d: %u uploads mapped (%u bound, %u held already, %u of them not), %u blocks, %u us "
+                 "on the game thread; check: %u w_ppp lookups, %u the same, %u differ (%u keyed otherwise, %u keyed by the map only), %u missed by the map, "
                  "%u keyed by neither, %u targets; blocks %u compared, %u differ; last TEX0 %08x block %u worker %u "
-                 "%08x map %u %08x\n", kh1_gs_smap, dn[0], dn[1], dn[2], dn[3], dc[0], dc[1], dc[2] + dc[3], dc[2], dc[3],
+                 "%08x map %u %08x; smapskip=%d: %u whole maps compared, %u blocks differ; loads from %u threads, "
+                 "the map written by %u\n", kh1_gs_smap, dn[0], dn[1], dn[4], dn[5], dn[2], dn[3], dc[0], dc[1], dc[2] + dc[3], dc[2], dc[3],
                  dc[4], dc[5], dc[6], dc[7], dc[8], kh1_gsmem_smc_last[0], kh1_gsmem_smc_last[1], kh1_gsmem_smc_last[2],
-                 kh1_gsmem_smc_last[4], kh1_gsmem_smc_last[3], kh1_gsmem_smc_last[5]);
+                 kh1_gsmem_smc_last[4], kh1_gsmem_smc_last[3], kh1_gsmem_smc_last[5], kh1_gs_smapskip, dn[6], dn[7],
+                 kh1_gs_smap_thr[0], kh1_gs_smap_thr[1]);
         }
         break;
     case 14:
@@ -1391,7 +1582,7 @@ void kh1_keys_gs_log_window(int part) {
         { /* 2026-12-18 (palparts, 0.4.40; pipes.c kh1_pipes_pal_part): the lookups' palette part by how it was answered */
             extern u32 kh1_pipes_pal_part[6][2];
             static u32 q0[6][2];
-            static const char *const pn[6] = { "map DIRECT's known", "srcop kid's", "clutpeek", "read, bound the same",
+            static const char *const pn[6] = { "map DIRECT's known", "srcop kid's", "clutpeek / palsrc", "read, bound the same",
                                                "read, palette got", "none" };
             char line[600];
             int len = snprintf(line, sizeof line, "kh1-vita: texture lookups' palette part (lookups, ms):"), i;
@@ -1509,6 +1700,75 @@ void kh1_keys_gs_log_window(int part) {
                      kh1_texcache_budget >> 18, tc->texels >> 10, kh1_texcache_budget >> 10,
                      tc->evict_budget - eb0, tc->evict_slots - es0, tc->decodes - dc0, tc->redecodes - rd0,
                      tc->changed - ch0, (u32)mi.uordblks >> 10, (u32)mi.arena >> 10);
+                { /* #499 (main.c's malloc): the heap's free room, its failures by the address that asked, its owners */
+                    extern int _newlib_heap_size_user; /* (VPK_PROCESS_PARAMS) */
+                    extern volatile u32 kh1_vita_heap_fails, kh1_vita_heap_lost;
+                    extern u32 kh1_vita_heap_own[256][3], kh1_vita_heap_fail[24][4];
+                    extern int kh1_vita_heapown;
+                    extern u32 kh1_vita_heap_least; /* (also looked at beside each texture's and chunk's allocation) */
+                    static u32 hf0;
+                    u32 room = (_newlib_heap_size_user - (u32)mi.uordblks) >> 10, i, j, n;
+                    char line[1000];
+                    int len;
+                    SceKernelFreeMemorySizeInfo fm;
+                    memset(&fm, 0, sizeof fm);
+                    fm.size = sizeof fm;
+                    sceKernelGetFreeMemorySize(&fm);
+                    if (room << 10 < kh1_vita_heap_least) kh1_vita_heap_least = room << 10;
+                    len = snprintf(line, sizeof line, "kh1-vita: heap: %u KiB free of %u (%u never asked for), the least "
+                                   "so far %u; the app's memory no block has taken: %d KiB (CDRAM %u, physically "
+                                   "contiguous %u); %u allocations failed (%u in all)", room, _newlib_heap_size_user >> 10,
+                                   (_newlib_heap_size_user - (u32)mi.arena) >> 10, kh1_vita_heap_least >> 10, fm.size_user / 1024,
+                                   (u32)fm.size_cdram >> 10, (u32)fm.size_phycont >> 10, kh1_vita_heap_fails - hf0,
+                                   kh1_vita_heap_fails);
+                    hf0 = kh1_vita_heap_fails;
+                    for (i = 0; i < 24 && kh1_vita_heap_fail[i][0] && len < (int)sizeof line - 80; i++)
+                        len += snprintf(line + len, sizeof line - len, "%s %08x %u (last %u bytes, most %u)", i ? "," : ":",
+                                        kh1_vita_heap_fail[i][0], kh1_vita_heap_fail[i][1], kh1_vita_heap_fail[i][2],
+                                        kh1_vita_heap_fail[i][3]);
+                    vlog("%s\n", line);
+                    {
+                        extern u32 kh1_heap_reserve, kh1_heap_trims, kh1_heap_trim_bytes, kh1_heap_short;
+                        extern volatile u32 kh1_pipes_ck_early, kh1_pipes_ck_shed;
+                        vlog("kh1-vita: heapres=%u: so far %u old textures given up for the reserve (%u KiB), %u times too "
+                             "few were old; %u texel chunks freed early, %u textures dropped for a chunk\n",
+                             kh1_heap_reserve >> 20, kh1_heap_trims, kh1_heap_trim_bytes >> 10, kh1_heap_short,
+                             kh1_pipes_ck_early, kh1_pipes_ck_shed);
+                    }
+                    if (kh1_vita_heapown) {
+                        static u8 done[256];
+                        u32 all = 0;
+                        for (i = 0; i < 256; i++) done[i] = 0, all += kh1_vita_heap_own[i][1];
+                        len = snprintf(line, sizeof line, "kh1-vita: heap owners (KiB, blocks): %u KiB known, %u before "
+                                       "heapown= was read, %u blocks not kept;", all >> 10,
+                                       ((u32)mi.uordblks - all) >> 10, kh1_vita_heap_lost);
+                        if (kh1_natvb_ixm) { /* (natvbixm's copy of the whole arena holds only the indices) */
+                            u32 w = kh1_natvb_bytes / 4, k, any, p1 = 0, p4 = 0, a4 = 0;
+                            const u32 *m = (const u32 *)(const void *)kh1_natvb_ixm;
+                            for (i = 0; i < w; i += 256) {
+                                for (k = 0, any = 0; k < 256; k++) any |= m[i + k];
+                                p1 += any != 0;
+                                a4 |= any;
+                                if ((i & 1023) == 768) p4 += a4 != 0, a4 = 0;
+                            }
+                            vlog("kh1-vita: natvb's index copy: %u of %u KiB hold a byte not 0 (by 1 KiB pieces; by 4 KiB "
+                                 "%u)\n", p1, kh1_natvb_bytes >> 10, p4 * 4);
+                        }
+                        for (n = 0; n < 64; n++) {
+                            for (i = 0, j = 256; i < 256; i++)
+                                if (!done[i] && (j == 256 || kh1_vita_heap_own[i][1] > kh1_vita_heap_own[j][1])) j = i;
+                            if (j == 256 || kh1_vita_heap_own[j][1] < 32768) break;
+                            done[j] = 1;
+                            if (len > (int)sizeof line - 60) {
+                                vlog("%s\n", line);
+                                len = snprintf(line, sizeof line, "kh1-vita: heap owners, more:");
+                            }
+                            len += snprintf(line + len, sizeof line - len, " %08x %u %u,", kh1_vita_heap_own[j][0],
+                                            kh1_vita_heap_own[j][1] >> 10, kh1_vita_heap_own[j][2]);
+                        }
+                        vlog("%s\n", line);
+                    }
+                }
                 { /* 2026-11-20 (texoom, texcache.c take) */
                     static u32 em0, af0;
                     vlog("kh1-vita: texoom=%d: %u entries dropped because an allocation failed, %u allocations "
@@ -1590,6 +1850,15 @@ void kh1_keys_gs_log_window(int part) {
                  kh1_pipes_snapoff, s1[0] - s0[0], s1[1] - s0[1], s1[2] - s0[2], s1[3] - s0[3], s1[4] - s0[4],
                  s1[5] - s0[5], s1[6] - s0[6], s1[7] - s0[7], kh1_gsmem_snap_nwant);
             memcpy(s0, s1, sizeof s0);
+            { /* #513 (pipes.c snapbits) */
+                extern int kh1_pipes_snapbits;
+                extern u32 kh1_pipes_snapbits_n[3];
+                static u32 q0[3];
+                const u32 *q = kh1_pipes_snapbits_n;
+                vlog("kh1-vita: snapbits=%d: check: %u uploads' pages compared, %u differ, %u not compared (the targets' "
+                     "pages were being written)\n", kh1_pipes_snapbits, q[0] - q0[0], q[1] - q0[1], q[2] - q0[2]);
+                memcpy(q0, q, sizeof q0);
+            }
         }
         { /* #324 (natgsdirect=, dmawalk.c pm_*): the PATH1 marks and the ops that carried them; #356: the texture
            * sends folded into the payload ops */
@@ -1635,6 +1904,16 @@ void kh1_keys_gs_log_window(int part) {
                  kh1_pipes_cpk_n[0] - p0[0], kh1_pipes_cpk_n[1] - p0[1], kh1_pipes_cpk_n[3] - p0[3],
                  kh1_pipes_cpk_n[2] - p0[2], kh1_pipes_tmsmp);
             memcpy(p0, kh1_pipes_cpk_n, sizeof p0);
+        }
+        { /* #413 (clutcpu=, gsregs.c gs_kick): the texture animations' palette sprites, drawn in GS memory alone */
+            extern int kh1_gs_clutcpu;
+            extern u32 kh1_gs_clutcpu_n[2];
+            static u32 a0[2];
+            u32 a[2] = { kh1_gs_clutcpu_n[0] - a0[0], kh1_gs_clutcpu_n[1] - a0[1] };
+            vlog("kh1-vita: clutcpu=%d: %u palette cross-fade sprites kept from the GPU, %u of them refused by the GS "
+                 "memory model (their palettes stood still)\n", kh1_gs_clutcpu, a[0], a[1]);
+            a0[0] += a[0];
+            a0[1] += a[1];
         }
         { /* 2026-12-02 (natra step 1, raclut=, dmawalk.c): the map's DIRECTs with no CLUT load */
             extern int kh1_dma_raclut;
@@ -1783,9 +2062,17 @@ void kh1_keys_gs_log_window(int part) {
                 extern const char *kh1_pipes_so_line(void);
                 vlog("kh1-vita: %s\n", kh1_pipes_so_line());
             }
+            { /* #459 (palsrc=, palhold=, pipes.c kh1_pipes_pk_n) */
+                extern const char *kh1_pipes_pk_line(void);
+                vlog("kh1-vita: %s\n", kh1_pipes_pk_line());
+            }
             { /* #432 (srctex=, pipes.c kh1_pipes_st_n) */
                 extern const char *kh1_pipes_st_line(void);
                 vlog("kh1-vita: %s\n", kh1_pipes_st_line());
+            }
+            { /* #517 (texthin=, pipes.c kh1_pipes_th_n) */
+                extern const char *kh1_pipes_th_line(void);
+                vlog("kh1-vita: %s\n", kh1_pipes_th_line());
             }
             for (k = 1; kh1_pipes_lkop && k < 4; k++) {
                 for (i = 0; i < 12; i++) w[i] = kh1_pipes_lk_rw[k][i] - w0[k][i], w0[k][i] = kh1_pipes_lk_rw[k][i];
@@ -1855,6 +2142,17 @@ void kh1_keys_gs_log_window(int part) {
             g0[1] = kh1_gsmem_bg_blocks;
             g0[2] = kh1_gsmem_bg_parts;
             g0[3] = kh1_gsmem_bg_keeps;
+        }
+        { /* #516 (gsmem.c ldunder) */
+            extern int kh1_gsmem_ldunder;
+            extern u32 kh1_gsmem_und_n[8];
+            static u32 q0[8];
+            const u32 *q = kh1_gsmem_und_n;
+            vlog("kh1-vita: ldunder=%d: %u unchanged uploads over pages stored to (%u with no pixel stored), %u blocks left as "
+                 "GS memory held them (%u taken back from a source with their hash), %u stored; %u uploads stored as before; "
+                 "check: %u blocks compared, %u differ\n", kh1_gsmem_ldunder, q[0] - q0[0], q[1] - q0[1], q[2] - q0[2],
+                 q[3] - q0[3], q[4] - q0[4], q[5] - q0[5], q[6] - q0[6], q[7] - q0[7]);
+            memcpy(q0, q, sizeof q0);
         }
         break;
     case 21:

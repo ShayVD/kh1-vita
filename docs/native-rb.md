@@ -722,3 +722,168 @@ cannot answer it: natvb (the cached runs) lives in the Vita's GPU memory.
   ~28 us of submit each on the GPU thread (`draws` 185 ms for 6,662 at the horizon). The next measure is where that
   goes (`drawsplit=1`: the port's part against the fork's call), before any change to it.
 - `rbcut=1` (config.txt) runs the census; 0 since (it cost ~3.6 us an op in the recording: the joins part 2.8 -> 6.4).
+
+## Transfers over two targets, and the T8H / T4H formats (#496, a census)
+
+`tgt_at()` (host/port/cmdbuf.c) names only the first target a transfer covers, and `cpu_pages()` gives T8H, T4HL and T4HH
+the page sizes of T8 and T4, where gsmem.c has 64 x 32. Both came from reading the code. Both cases occur on the
+five benchmark routes; no visible effect was found, so nothing was changed. (Pictures were held and compared in the storm
+only; the other routes' evidence is the counts below. No comparison with the host's software picture was made.) Whole runs on Vita3K with a temporary count:
+
+| route | uploads | over two targets | T8H / T4HL / T4HH uploads | copies, CLUT loads over two targets |
+| --- | --- | --- | --- | --- |
+| tt | 208,127 | 100,246 | 4 / 5 / 5 | 0, 0 |
+| storm (room 5) | 246,516 | 1 | 4 / 5 / 5 | 0, 45,456 |
+| di3scene | 185,802 | 0 | 3 / 5 / 5 | 0, 0 |
+| dj | 101,713 | 0 | 4 / 5 / 5 | 0, 0 |
+| gummi | 289,779 | 0 | 2 / 5 / 5 | 0, 0 |
+
+**tt.** The slot capture is two targets from page 0x1b0, 256 wide (24 pages) and 512 wide (48 pages). The second gets
+none of the uploads into the pages they share. It was opened 333 times after such an upload, and each time its pass
+covered it whole and loaded nothing. Its 333 samples after that read the GPU's new pixels; the other 2,364 samples of a
+missed page went to GS memory by `cpu_pages`.
+
+**The storm.** A pass with FRAME = 0 (page 0, FBW 0) makes a second target over the display, 0 pixels wide, so it holds
+nothing. 469 draws with a TEX0 of buffer 0, width 0 sample it. The 60 looked at are sprites less than a pixel across. With all of them
+dropped, or read from GS memory, 8 held pictures of frames 7108-7632 are byte-identical. The CLUT loads name the display,
+which is the right one.
+
+**T8H.** `cpu_pages` marked other pages than the format's (buffers that start inside a page included) for 3,790 to 14,860
+uploads a route, and none of its 1,984,758 tests came out differently. The one such upload into a target is the font's
+at block 0, into the display's upper bytes. In the storm each display pass after it covers the display whole
+(#497, below: the picture of the upload's own frame was replaced all the same).
+
+**When this would matter:** a pass on the wider slot capture that does not cover it whole, after an upload into the shared
+pages. Naming every covered target would then be right, but in tt it hands 100,246 more uploads to the GPU side.
+
+## Uploads into a target's upper bits (config `pendhi=`, default 1, #497)
+
+A T8H upload owns the top byte of a CT32 word, T4HL and T4HH one half of it each (gsmem.c `put_at`). `pend_write` had a
+case for CT24 only, so such an upload's blocks went into a render target as whole words of GS memory: the pixels' colour
+was replaced by whatever GS memory held there, which is not what the GPU drew.
+
+What one upload changes, by vitagl.c's own `pend_write` on the host (random target over other random GS memory;
+whole and partial blocks alike):
+
+| format | bits changed in GS memory | in the target, `pendhi=0` | `pendhi=1` |
+| --- | --- | --- | --- |
+| T8H | ff000000 | ffffffff | ff000000 |
+| T4HL | 0f000000 | ffffffff | alpha only |
+| T4HH | f0000000 | ffffffff | alpha only |
+
+A target's alpha is on the 0x80 scale (0x80 is stored as 255), so a nibble's change moves other bits of the stored byte; read
+back on the GS's scale, it is the format's nibble alone. CT32 and CT24 uploads are written as before.
+
+- **Into the display nothing is written** and nothing is pended: its pixels are CT24, with no upper bits.
+- **Other targets** get the alpha bits by the CPU after a wait for the target's last scene, as partial blocks do. The GPU's
+  copies (`pendgpu`, `pendkeep`) and the held-block stamps are not used for such a block.
+- **Not exact:** an alpha above 0x80 is stored as 255, so the nibble a T4HL / T4HH upload keeps is then taken from 0x80. And one
+  format serves a pending block: when a colour upload and an upper-bits one pend different words of one block, all are
+  written whole, as before. The log counts those ("mixed"): none on the five routes.
+- `pendhi=0`: as before. `pendhi=2`: 1, the display's blocks pended too, and the pixels whose colour 0 would have changed counted.
+- Log: `kh1-vita: pendhi=N so far: ...` each window, and a line for each of the first 8 uploads.
+
+**Which routes reach it** (Vita3K): only the font's T8H upload (BP 0, 256 x 1024) into the display, while loading. No T8H or
+T4H upload reached another target, so the alpha path has only been run by the host test.
+
+| route | game frames of the uploads (they move by 1 or 2 between runs) |
+| --- | --- |
+| tt, dj | 2540, 2854 |
+| di3scene | 2540, 2848 |
+| gummi | 2540 |
+| storm (room 5) | 3054, 3389 |
+
+**What the display showed.** On all five routes the upload comes after the frame's display pass, and the display's pending
+blocks were written at that frame's end, before the present. So `pendhi=0` replaced that one picture, all 512 x 448 pixels, with
+GS memory's words, which were black at each of these uploads. The 12 display passes logged after each upload covered the display
+whole with no load, so later pictures were not touched. Whether the replaced picture was black anyway (it is in a load)
+is not known: Vita3K does not let the CPU read the GPU's pixels (its control fails, with `disable-surface-sync: false` too),
+and the window grabs there came back empty. Held pictures in play (4 a route) are byte-identical with 0 and 1.
+
+### Copies of a target's upper bits (#543)
+
+**The report.** On the console (0.8.324) Monstro's chambers showed a box at the top left, x 0 to 64 and y 0 to 256 of the
+display: the picture's own columns 64 to 128 once more, to the bit. It came and went about ten times a second; the 3D
+target was right and the HUD lay over the box.
+
+**The cause.** Every room's texture sheet is a T8H image at block 0 (`roombg.c`, 256 x 1024): it lies in the upper byte of the
+display's CT24 words, and from its row 896 on in the Z area's. A map can animate a texture by copying a cell of the sheet onto
+another (`texanim.c` `func_00101a18`, a GS local copy). Monstro's map (pi00_04, rooms 12:5 to 12:10) does so with a cell of
+64 x 256: the only one of the disc's 52 texture animations (127 room maps read) that is in an upper-bits format. The recorder
+names a copy's targets by its pages, so this one went from the display to the display, and `KH1_GXM_BLIT` moved the *pixels* at
+the transfer's numbers. #481's `blit_map` saw a target on both sides and let it pass.
+
+The copies are as old as the blit. Until #413 those rooms' walls were black, and a copy of black over black does not show.
+
+**The rule** (`vitagl.c` `bm_apart`, `blit_map`), for a T8H, T4HL or T4HH rectangle:
+
+- In the pages of the display, the Z area as colour or the movie frame (CT24 pixels) it touches no target. GS memory's
+  model makes every local copy itself, and the texture cache reads the sheet there.
+- In a CT32 target's pages the copy's bits are pended from GS memory, as an upload's are: alpha alone, no colour. Not exact: a
+  source whose alpha the GPU drew is not in GS memory. No route has such a copy.
+- `pendhi=0` moves whole pixels, as before. The `pendhi=` line ends with the number of such copies, and they are among the
+  `blitmap=` line's copies "in no target's blocks".
+
+**Host test.** `pendhi_test` runs `blit_map` on 12 kinds of copies, Monstro's first; on the code before, 7 are wrong. The colour
+copies (#454's path) and Destiny Islands' T4 one (#481) are as they were.
+
+**On the console** (0.8.325, 2026-12-28): 36 pictures of rooms 12:5, 12:7 and 12:8 in wide screen and 12:10 at 4:3, none with the
+box; with `pendhi=0` 5 of 14 in 12:5. No `blits:` line has a copy from the display to the display any more (26 of 70 with `pendhi=0`).
+
+## rbgjoin: the HUD's two palettes in one GPU scene (config `rbgjoin=`, default 1, #491)
+
+Every picture from the first room on (events too, not only with the HUD on screen) reads two CLUTs from the display
+target, CBP 0x0000 and 0x0002. `rbgpu` (docs/gs-clut-readback.md) has the GPU draw each into a palette buffer, and each
+was a GPU scene of its own for 256 texels. With `rbgjoin=1` a palette target is 32 x 17 instead of 16 x 17 and holds two
+palettes, one after the other in memory. A palette made while the scene of the one before is still open goes into that scene, as
+the target's second (`vitagl.c rbg_make`). `rbgjoin=0`: a scene and a 16 x 17 target each, as before.
+
+- **Still open** means: no scene was numbered, fenced or ended since the first palette's draw (`scene_no`, `fenced_to`,
+  `vglGetSceneFence`). A draw that samples the first palette is in another target's scene, which has its own number, so
+  the second is never added after such a draw. A flush, a wait or another target's scene between the two gives the
+  second its own scene and target.
+- **One palette wanted:** it has the first half; the second half's old entry is dropped when its target is drawn again, and
+  the draws that bound either half are waited for first (as before, normally long done).
+- 8 targets are still taken in turn, at most 4 a scene, so a palette lives at least as long as before.
+- Log, each window: `kh1-vita: rbgjoin=N: J CLUTs drawn in the scene of the one before`; J is half of the `rbgpu=` line's
+  drawn count when every pair is joined.
+
+**The layout.** The first draft (#485's) put the palettes in a 16 x 33 target. On Vita3K the last row stayed black, so the
+second palette lost its last 4, 8 or 12 entries, by where the target's memory starts (why is not known, nor whether the
+console does the same). The held pictures were still identical. 32 x 17 needs no second tile and has no such row.
+
+**Measured on Vita3K** (one VPK, `rbgjoin=0` and 1, `gputime=1`; "?" scenes for each 60 pictures, frames 2,700 on):
+
+| route | 0 | 1 |
+| --- | ---: | ---: |
+| tt (Traverse Town) | 195 | 135 |
+| dj (Deep Jungle fight) | 377 | 325 |
+| room 5's storm | 180 | 120 |
+
+Every pair was joined. The time saved is not measured; #485 estimated ~0.3 ms of the console's GPU a picture.
+
+**Batch 121's `gs.snap.pages` was not the join's work** (di3scene, frames 3,300-7,200: 1,798 pages with 0, 4,225 with 1).
+In the runs that read high, and in none that read low, the log has `pipes: the frame's copy failed (no memory: the
+texels' copy, 256 KiB asked ...)` at the GS worker's frame 2,909, in the scene's loads, with newlib's 160 MiB heap all
+but full. The GPU frame then runs on the GS worker for 60 frames (docs/gs-frame-op.md) with `texsrc` 0, and a load
+copy that `gsimage.c load_kept` makes in that time is marked not `own`. It keeps that mark for as long as its bytes come
+again, long after the copies are back: its upload is stored from the kept blocks (`biggen=`), not bound to its source,
+and the frame copy takes its pages again every picture (here 2 loads of 20 blocks, ~120 pages a 2 s window).
+
+| di3scene, frames 3,300-7,200 (Vita3K) | the copy failed | `gs.snap.pages` | `gpu.gsreads` |
+| --- | --- | ---: | ---: |
+| `rbgjoin=0` | no | 1,798 | 12,061 |
+| `rbgjoin=1`, two runs of the same VPK | no | 1,723 and 1,611 | 12,061 |
+| `rbgjoin=1`, batch 121 and its repeat | yes | 4,187 and 4,225 | 12,762 and 12,763 |
+| `rbgjoin=0 texcachemb=56`: a larger texture cache, so the heap ran out with the join off | yes | 4,114 | 12,763 |
+
+Of 9 di3 runs with 1 the copy failed in 2; of 13 with 0 or from before the join, at the default cache, in none. That is too few to
+say whether the join moves the chance. The heap ends this load with under 600 KiB to spare either way.
+
+To tell the two apart in a log: look for the "frame's copy failed" line and a `biggen=` count that stays above 0.
+
+**`rbgpu=2` says nothing on Vita3K:** the CPU does not see the GPU's pixels there, and develop without this change
+"differs" in as many (13,938 of 17,318 on dj; the drawn side reads back as 0). It is owed on the console. In its place a
+diagnostic build drew each new palette a second time the old way, a scene and a 16 x 17 target of its own, and showed
+both on the screen. Held pictures alone are a weak check here: with the second palette's rows deliberately mixed up, all
+8 of dj's stayed identical.

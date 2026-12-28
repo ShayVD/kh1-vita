@@ -13,7 +13,7 @@ owner could not measure on the Vita for this pass. Everything below comes from t
 - 8 al, Agrabah;
 - 11 he, Olympus Coliseum.
 
-There is no log of 4 (aw, Wonderland) or 15 (pc, Monstro).
+There is no log of 4 (aw, Wonderland) or 12 (pi, Monstro).
 
 Each item says what the code and the logs show, what changed, and what is still owed.
 
@@ -84,41 +84,27 @@ icon from the cross's cell of the HUD atlas, and the cross from the circle's (ho
 the owner's Agrabah save and L1 held: the shortcuts' frame sprites came through, and the one at u 56-72 (the circle)
 was swapped, while triangle (92-108) and square (110-126) were left as they are. Not seen on the console.
 
-## Explained, not fixed (need a log or a route)
+## Fixed since
 
 ### Monstro: "aside from the initial shipwreck area, every other area is completely black, with heavy FPS drops"
 
-**The host run.** An x86 host of main 34dcb410 plus this pass, built with `census.py --exe --ovr` (English disc), ran
-`p1920_rooms_eotw_vita.txt` from the autopilot card with `KH1_HOST_GOTO=15,1,0`, the Vita's switches
-(`VITALIKE NATIVE VU1 VU1TR NATOBJ=2`) and `POSLOG=60`. It entered **pc02** (Throat) at frame 2,841: `pc00_02.bin` /
-`.img` and `pc02.ard` loaded. Over 2,350 frames in the room:
+**Cause found and fixed on 2026-12-28 (#413, config `clutcpu=1`).** It is the renderer, and only rooms whose map
+animates palettes have it. All six chambers share one such map; the Mouth's map has none. The passes that cross-fade the
+palettes gave the pages of *all* the room's palettes to a render target that had just been made. The palettes beside the
+animated ones were then read back as zeros, so the walls and floors were black. The drops were the waits for those
+readbacks, 820 ms in every 2 s window on the console. See [gs-clut-readback.md](gs-clut-readback.md) "The palette
+animations on the CPU".
 
-- no NaN in the player, eye or target;
-- `nankeep` 0;
-- the player walked;
-- VU1 ran its ~57,000 programs every 300 frames, none unknown and none runaway;
-- every overlay ran as native C;
-- no invalid access, and exit 0.
+**This section was wrong before.** It took Monstro for world 15 and said that its state and its draw stream were sound:
 
-So the game's own state and its draw stream in Monstro are sound. The black is on the Vita's side: its renderer, its
-memory, or the NaN class below, which the host has never reproduced. The host draws no 3D picture, so it cannot show
-the screen itself.
+- Monstro is world **12** (pi). World 15 (pc) is Hollow Bastion.
+- The host run of 2026-12-12 used `KH1_HOST_GOTO=15,1,0` and loaded `pc00_02.bin` and `pc02.ard`, so it was in Hollow
+  Bastion. What it found there (no NaN, `nankeep` 0, every overlay as native C, no invalid access in 2,350 frames) says
+  nothing about Monstro.
+- The two causes it guessed at, a NaN in the player or the camera ([black-after-scenes.md](black-after-scenes.md)) and
+  an overlay that is not pinned, were not the cause.
 
-Two kinds of black screen are already known in this port.
-
-- **A NaN in the player or the camera.** The 3D is then culled whole: natmap's P2 / P3 draw nothing, the HUD stays,
-  the rate falls. See [black-after-scenes.md](black-after-scenes.md): Destiny Islands, Wonderland 4:4 / 4:8, Deep
-  Jungle 5:0. `nanwatch=2` (in v0.3) puts the player, eye and camera words back, but a source outside them comes back
-  every frame. The fix so far has been per site (`PlatSqrtf`, `PlatDivf`, `PlatKeepf`).
-- **An overlay that is not pinned.** Its native C stays off (`kh1-ovl: ... is not a pinned file`). This was the
-  PT-BR world map in 0.0.226.
-
-The player's `kh1.log` from Monstro would tell which. Look for:
-
-- the `view:` lines' NaN words;
-- `nanwatch` and `nankeep` lines;
-- `natmap=... draw` P2 / P3 counts;
-- `kh1-ovl:` lines.
+## Explained, not fixed (need a log or a route)
 
 ### No EXP counter when killing Heartless; the munny counter does not show
 
@@ -186,6 +172,20 @@ left is the digits' texture or palette on the Vita: the texture cache's copy at 
 starts, and each of the first 3 makes vitagl.c log the next 24 additive draws of any texture, each with a second
 line: `tex0 <TEX0> slot N palette N texmiss N, first vertex uv U V`. A texmiss above 0 names a texture not bound;
 otherwise the slot and palette say what the GPU read.
+
+**The cause (2026-12-28, #538).** The digits' texture was right and their palette was empty: in the Vita's own
+`hudadd_0.bin` all 256 palette words are 0. The HUD's palettes are one 16 x 16 CT32 image of 1,024 bytes on the PS2.
+`hud.c` `func_00239368` uploads it from `D_00648230`, but the decompilation has it as two variables, `D_00648230`
+(0x180 bytes, CSA 0-5) and `D_006483B0` right behind it (CSA 6 and 7). A port's linker does not keep them together: in
+batch 135's build they are 200 KiB apart, so the rows for CSA 6 and 7 went up as another variable's zeros. An additive
+sprite with a zero palette adds nothing. That is why the blend, the shader and the draws all checked out.
+
+The same two rows belong to more than the numbers. uitex image 0 (CSA 6) is also `dmgnum`'s, three pieces of each
+lock-on mark (`marker`) and the first piece of the shortcut menu (`cmdmenu` `func_0023a490`); image 4 (CSA 7) is the
+action marks' (`actmark`) and the party marks' (`partymark`). None of them can have shown in a build before the fix.
+
+**Fix:** `host/ovr/hudicons.c` overrides `func_00239368` and puts the image together from the two variables first.
+`tests/host/hudclut_test.c` keeps the two apart and checks what goes up.
 
 ### Dialogue boxes and the Gummi ship slow the game
 
@@ -290,8 +290,13 @@ log's `port's GPU memory` / `texrefuse` / `heapinfo` lines can show it.
   `voicehold=1` stays: it found nothing to hold in 21 clips, and it costs nothing.
 
 - **Aspect ratio.** The wide view stretches only the full-screen packets listed in `host/port/fullscreen.c`. A screen
-  effect of that fight that is not in the list draws at 4:3. Owed: a host route into that fight with `KH1_HOST_WIDE`
-  and `tools/host/fscheck.py`, or the player's log with the fight's frames.
+  effect of that fight that is not in the list draws at 4:3.
+
+  **Found with #414 (2026-12-28): the underwater sway.** Agrabah's room 17, Jafar's chamber, is the only room outside
+  Atlantica that has it. Its copy of the picture is queued by reference, so it was not in the list and stayed 4:3
+  ([vita-build.md](vita-build.md), "#414"). It is in the list now, and `tools/host/fscheck.py` checks such packets.
+  In Vita3K the room had the bars and the shift before, and fills the screen now. Still owed: a look at the fight
+  itself. The room was entered by a debug jump, not played.
 - **Carpet.** Rate only, as reported ("manageable").
 
 ### Gummi ship editing "does not work well"
@@ -304,4 +309,4 @@ Too vague to act on. gb.x runs as native C (native-overlays.md "The route into g
   `ux0:data/kh1/config.txt`.
 - The bubble's version.
 - The disc's language.
-- For Monstro: walk from the Mouth into the next room and quit.
+- For Monstro: nothing more (#413). If a chamber is still black, the `kh1.log` of that run with its `clutcpu=` lines.

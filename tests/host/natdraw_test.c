@@ -467,6 +467,7 @@ static void mirror(void) {
     u8 *was;
     kh1_natvb_mem = arena;
     kh1_natvb_bytes = sizeof arena;
+    kh1_natvb_ixc = 0; /* (#505: the full copy; ixcopy below has the compact one) */
     kh1_natvb_mirror = 0;
     kh1_natvb_mirror_ready();
     CHECK("mirror: natvbixm=0 makes no copy", !kh1_natvb_ixm);
@@ -482,8 +483,84 @@ static void mirror(void) {
     CHECK("mirror: asked again, the same copy", kh1_natvb_ixm == was);
 }
 
+/* #505: the compact copy (natdraw.h kh1_natvb_ixc) against the arena: lists put and dropped at random, every live list
+ * read whole after each step.  The pool is small, so many find no room (they are read from the arena).  Returns the
+ * lists read wrong */
+static u32 ix_list_bad(u32 off, u32 bytes, u32 *gpu) {
+    u32 at, n;
+    for (at = 0; at < bytes; at += n) {
+        const u8 *q;
+        n = bytes - at;
+        q = kh1_natvb_ixc_at(off + at, &n);
+        if (!q) ++*gpu;
+        else if (memcmp(q, kh1_natvb_mem + off + at, n)) return 1;
+    }
+    return 0;
+}
+static u32 ix_random(u32 *gpu, u32 *cached) {
+    enum { LISTS = 48 };
+    static struct { u32 a0, len, off, bytes; } l[LISTS];
+    u32 step, i, k, bad = 0;
+    memset(l, 0, sizeof l);
+    for (step = 0; step < 20000; step++) {
+        i = (u32)rnd(0.0f, (f32)LISTS - 0.01f);
+        if (l[i].len) {
+            kh1_natvb_ix_drop(l[i].a0, l[i].len);
+            l[i].len = 0;
+        } else {
+            /* neighbours share pages: list i's place starts right at the end of a 1,344-byte step, not at a page's */
+            l[i].a0 = i * 1344;
+            l[i].bytes = ((u32)rnd(1.0f, 500.0f)) * 2;
+            l[i].off = l[i].a0 + ((u32)rnd(0.0f, 150.0f)) * 2; /* (vertices before the list) */
+            l[i].len = (l[i].off + l[i].bytes - l[i].a0 + 31) & ~31u;
+            for (k = 0; k < l[i].len; k++) kh1_natvb_mem[l[i].a0 + k] = (u8)rnd(0.0f, 255.0f);
+            kh1_natvb_ix_put(l[i].off, kh1_natvb_mem + l[i].off, l[i].bytes);
+        }
+        for (i = 0; i < LISTS; i++)
+            if (l[i].len) {
+                u32 g = *gpu;
+                bad += ix_list_bad(l[i].off, l[i].bytes, gpu);
+                *cached += g == *gpu;
+            }
+    }
+    for (i = 0; i < LISTS; i++)
+        if (l[i].len) kh1_natvb_ix_drop(l[i].a0, l[i].len);
+    return bad;
+}
+static void ixcopy(void) {
+    static u8 arena[80 * 1024], arena2[72 * 1024];
+    u32 gpu = 0, cached = 0, bad;
+    u8 *full = kh1_natvb_ixm;
+    kh1_natvb_mirror = 1;
+    kh1_natvb_ixc = 1;
+    kh1_natvb_ixc_kb = 256; /* (more than the arena's pages: a slot each) */
+    kh1_natvb_mem = arena;
+    kh1_natvb_bytes = sizeof arena;
+    kh1_natvb_mirror_ready();
+    CHECK("natvbixc: made with a slot a page, no full copy", kh1_natvb_ixc_tab && kh1_natvb_ixc_n[3] == 160 && kh1_natvb_ixm == full);
+    bad = ix_random(&gpu, &cached);
+    CHECK("natvbixc: every live list read right, all from the copy", !bad && !gpu && cached > 1000);
+    CHECK("natvbixc: every page given back once its lists are dropped", !kh1_natvb_ixc_n[0] && !kh1_natvb_ixc_n[2]);
+    kh1_natvb_ixc_kb = 9;
+    kh1_natvb_ixc_n[1] = 0;
+    kh1_natvb_mem = arena2;
+    kh1_natvb_bytes = sizeof arena2;
+    kh1_natvb_mirror_ready();
+    cached = 0;
+    bad = ix_random(&gpu, &cached);
+    CHECK("natvbixc full: every live list read right, some from the arena", !bad && gpu > 1000 && cached > 1000);
+    CHECK("natvbixc full: puts refused, never over the pool, all given back",
+          kh1_natvb_ixc_n[2] > 100 && kh1_natvb_ixc_n[1] == 18 && !kh1_natvb_ixc_n[0]);
+    kh1_natvb_ixc_mut = 1;
+    CHECK("natvbixc: the mutant that puts a wrong index is seen", ix_random(&gpu, &cached) > 0);
+    kh1_natvb_ixc_mut = 2;
+    CHECK("natvbixc: the mutant that gives a page back too early is seen", ix_random(&gpu, &cached) > 0);
+    kh1_natvb_ixc_mut = 0;
+}
+
 int main(void) {
     mirror();
+    ixcopy();
     lift();
     foldfast();
     rbfold();

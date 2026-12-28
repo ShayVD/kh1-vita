@@ -11,7 +11,10 @@ from collections import defaultdict
 import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import gsops
 log,elf,off,rooms=sys.argv[1],sys.argv[2],int(sys.argv[3],16),sys.argv[4].split(',')
 syms=gsops.symbols(elf); ks=sorted(syms)
+REST=0xffffffff  # (#504: the table's last slot, every sender that found it full: no code address)
+def addr(a): return REST if a=='the rest' else int(a,16)
 def name(a):
+    if a==REST: return 'the rest'
     x=a-1-off; i=bisect.bisect_right(ks,x)-1
     return '%s+0x%x'%(syms[ks[i]],x-ks[i]) if i>=0 else '?'
 room='?';cur=None;W=[]
@@ -23,11 +26,11 @@ for l in open(log,errors='replace'):
     m=re.search(r'\[O5\] natobj=\d+: (\d+) pictures',l)
     if m: cur['pic']=int(m[1])
     if l.startswith('kh1-vita: gs senders'):
-        for a,ms,b,qw,tags,pk,ad,rl,im in re.findall(r'([0-9a-f]{8}) (\d+) ms \((\d+) blocks, (\d+) K qw: (\d+) tags, (\d+) K packed, (\d+) K A\+D, (\d+) K reglist, (\d+) K image\)',l):
-            cur['s'][int(a,16)]=list(map(int,(ms,b,qw,tags,pk,ad,rl,im)))
+        for a,ms,b,qw,tags,pk,ad,rl,im in re.findall(r'([0-9a-f]{8}|the rest) (\d+) ms \((\d+) blocks, (\d+) K qw: (\d+) tags, (\d+) K packed, (\d+) K A\+D, (\d+) K reglist, (\d+) K image\)',l):
+            cur['s'][addr(a)]=list(map(int,(ms,b,qw,tags,pk,ad,rl,im)))
     if l.startswith("kh1-vita: gs senders' parts:"):  # (0.0.223 on: each sender's time by part, us)
-        for a,us,cu,cn,tu,tn,pu,pn,iu,pr,hk,dr,rp in re.findall(r'([0-9a-f]{8}) (\d+) us: CLUT (\d+) us \((\d+)\), lookups (\d+) us \((\d+)\), copies (\d+) us \((\d+)\), images (\d+) us, (\d+) primitive ops(?:, hook (\d+) us, draw (\d+) us, (\d+) repeats)?',l):
-            cur.setdefault('p',{})[int(a,16)]=list(map(int,(us,cu,cn,tu,tn,pu,pn,iu,pr,hk or 0,dr or 0,rp or 0)))
+        for a,us,cu,cn,tu,tn,pu,pn,iu,pr,hk,dr,rp in re.findall(r'([0-9a-f]{8}|the rest) (\d+) us: CLUT (\d+) us \((\d+)\), lookups (\d+) us \((\d+)\), copies (\d+) us \((\d+)\), images (\d+) us, (\d+) primitive ops(?:, hook (\d+) us, draw (\d+) us, (\d+) repeats)?',l):
+            cur.setdefault('p',{})[addr(a)]=list(map(int,(us,cu,cn,tu,tn,pu,pn,iu,pr,hk or 0,dr or 0,rp or 0)))
 for r in rooms:
     ws=[w for w in W if w['room']==r and w['pic']>=20 and w['s']]; n=len(ws)
     if not n: continue

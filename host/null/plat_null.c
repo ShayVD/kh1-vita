@@ -318,6 +318,7 @@ void PlatDmaPutStat(u32 v);
 static u32 null_vif1_tadr;
 void PlatDmaPutVif1Chcr(u32 v) {
     if (!(v & 0x100)) return;
+    kh1_dma_sender = (u32)(unsigned long)__builtin_return_address(0); /* (#421: not the last PlatDmaSend's) */
     null_gs_send("PlatDmaPutVif1Chcr", 1);
     if (kh1_host_trace >= 2 && (v >> 2 & 3) == 1) null_dma_walk(1, v, null_vif1_tadr);
     null_dmac_done(1);
@@ -328,6 +329,7 @@ void PlatDmaPutVif1Tadr(u32 v) { null_vif1_tadr = v; }
 static u32 null_gif_tadr;
 void PlatDmaPutGifChcr(u32 v) {
     if (!(v & 0x100)) return;
+    kh1_dma_sender = (u32)(unsigned long)__builtin_return_address(0); /* (#421: not the last PlatDmaSend's) */
     null_gs_send("PlatDmaPutGifChcr", 1);
     if (kh1_host_trace >= 2 && (v >> 2 & 3) == 1) null_dma_walk(2, v, null_gif_tadr);
     null_dmac_done(2);

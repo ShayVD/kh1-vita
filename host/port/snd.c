@@ -58,6 +58,64 @@ void kh1_snd_set_lock(void (*l)(void), void (*u)(void)) {
 
 int kh1_snd_active(void) { return snd_on; }
 
+/* #514 (docs/sound-boot-hang.md): the status block's transfer count (+0x1F00, D_0063F540) with the driver on a thread
+ * of its own.  The boot (src/sound/sndctl.c func_0011cd20) queues the sound bank's two transfers, adding one each to the
+ * count, sends the queue and then loops while the count is ZERO, a vblank a turn: the PS2's transfers take their
+ * time, so its count is seen up.  Here they are done in the tick that takes them: when the tick thread ran the queue before the
+ * game thread's first look, the driver's 0 was already there and nothing would ever raise it again (a black screen,
+ * 1 of 134 console runs).  So a sent transfer stays in the count until the game has been through a vblank after the
+ * send: its first look comes before that vblank.  kh1_snd_count_hold=0: the driver's writes as they come */
+#define SND_COUNT 0x1F00
+int kh1_snd_count_hold = 1;
+u32 kh1_snd_count_held; /* the driver's zeros held back so far */
+unsigned long kh1_host_frame(void);
+extern void (*kh1_iop_sif_put)(u8 *dst, const u8 *from, u32 size); /* iop.c: the driver's writes to the EE */
+static volatile s32 *count_ee;   /* the EE's word */
+static int count_unseen;         /* a queue with transfers was sent and no vblank has passed on the game thread */
+static unsigned long count_frame; /* the frame of that send */
+static s32 count_owed;           /* what the held-back zero still has to take off the word */
+
+/* the driver's write to the EE (iop.c sceSifSetDma), under the lock */
+static void sif_put(u8 *dst, const u8 *from, u32 size) {
+    u8 *w = (u8 *)count_ee;
+    if (w && dst <= w && w + 4 <= dst + size) {
+        u32 at = (u32)(w - dst);
+        s32 v;
+        memcpy(&v, from + at, 4);
+        if (count_unseen && v <= 0) {
+            memcpy(dst, from, at);
+            memcpy(w + 4, from + at + 4, size - at - 4);
+            count_owed = *count_ee;
+            kh1_snd_count_held++;
+            return;
+        }
+        count_owed = 0;
+    }
+    memcpy(dst, from, size);
+}
+
+/* a queue the game thread sends, under the lock: its transfers (commands 3, 4, 0xB and 0x28) */
+static void count_sent(const s32 *q, int ssize) {
+    int i, n = 0;
+    for (i = 0; i < ssize / 32 && q[i * 8] != -1; i++) {
+        s32 c = q[i * 8];
+        if (c == 3 || c == 4 || c == 0xB || c == 0x28) n++;
+    }
+    if (!n || !count_ee || !kh1_snd_count_hold) return;
+    count_unseen = 1;
+    count_frame = kh1_host_frame();
+    if (*count_ee <= 0) *count_ee = n; /* the driver wrote its own count over the EE's additions before the send */
+}
+
+/* the tick thread, under the lock, the queue drained: the held-back zero once the game has been through a vblank.
+ * Taken off rather than written: the game may have added its next transfers since */
+static void count_release(void) {
+    if (!count_unseen || kh1_host_frame() == count_frame) return;
+    count_unseen = 0;
+    if (count_owed) __sync_fetch_and_sub(count_ee, count_owed);
+    count_owed = 0;
+}
+
 /* the driver from the disc: 0 when it is running */
 int kh1_snd_start(void) {
     static u8 irx[0x20000];
@@ -107,6 +165,13 @@ static void drain(void) {
 /* PlatSifCallRpc for server 17 (from the game thread) */
 void kh1_snd_rpc(unsigned num, void *send, int ssize, void *recv, int rsize) {
     if (ssize > SND_MSG) ssize = SND_MSG;
+    if (num == 0 && send && ssize >= 4) { /* the bind: the status block's address */
+        lock();
+        count_ee = (volatile s32 *)(unsigned long)(((const u32 *)send)[0] + SND_COUNT);
+        count_unseen = 0;
+        count_owed = 0;
+        unlock();
+    }
     if (snd_threaded && num == 30 && send && ssize > 0) {
         /* the queue: the answer is never read (sound-spec 1), the audio thread runs it */
         int h;
@@ -120,6 +185,7 @@ void kh1_snd_rpc(unsigned num, void *send, int ssize, void *recv, int rsize) {
         fifo_size[h] = ssize;
         fifo_num[h] = num;
         fifo_head = (h + 1) % SND_FIFO;
+        count_sent(send, ssize);
         unlock();
         return;
     }
@@ -143,6 +209,7 @@ int kh1_spu2_apply_tick(void);
 void kh1_snd_threads_begin(void) {
     lock();
     snd_threaded = 1;
+    kh1_iop_sif_put = sif_put;
     kh1_spu2_set_deferred(1);
     unlock();
 }
@@ -174,6 +241,7 @@ int kh1_snd_tick_step(void) {
     } else
         drain();
     kh1_snd_drain_insns += kh1_iop_insns - i0;
+    count_release();
     kh1_iop_tick();
     kh1_snd_ticks++;
     kh1_spu2_tick_mark();
