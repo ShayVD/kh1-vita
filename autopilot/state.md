@@ -11,18 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 334,
-      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
-      "started_at": "2026-12-26T16:52Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/final-boss-gpu.md"
-      ],
-      "agent": "a9ca4290fbee7999e",
-      "reported": true
-    },
-    {
       "issue": 534,
       "attempt": 1,
       "branch": "fix/534-script-fades-about-150-of-936-columns",
@@ -33,9 +21,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/cmdbuf.c",
         "host/vita/keys/keys_gpu.c",
         "docs/ending-load.md",
-        "docs/DEBUG.md"
+        "docs/DEBUG.md",
+        "tests/host/cmdbuf_test.c"
       ],
-      "agent": "a5816c81b6504a54f"
+      "agent": "a5816c81b6504a54f",
+      "reported": true
     },
     {
       "issue": 540,
@@ -90,6 +80,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-12-28T12:56Z",
       "last_commit_at": null,
       "agent": "aac9045a7c78d895b"
+    },
+    {
+      "issue": 414,
+      "attempt": 1,
+      "branch": "fix/414-atlantica-aspect-ratio-bugs-frame-drops",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-414",
+      "started_at": "2026-12-28T13:27Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/fullscreen.c",
+        "host/include/platform/fullscreen.h",
+        "tools/host/fscheck.py",
+        "tests/host/fullscreen_test.c",
+        "docs/vita-build.md",
+        "docs/reddit-report-2026-12.md"
+      ],
+      "agent": "a8251406c38738117"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1095,17 +1103,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "job": null,
   "batch": {
-    "n": 135,
+    "n": 136,
     "lane": 8,
-    "branch": "batch/135",
-    "base": "1f6acbf3",
+    "branch": "batch/136",
+    "base": "b3465e66",
     "issues": [
-      531
+      517,
+      539
     ],
     "merges": [
-      "31ee0cbe"
+      "1dd8ddd1",
+      "5ae0e3d3"
     ],
-    "step": "testing"
+    "step": "collecting"
   },
   "external": [
     164
@@ -1175,10 +1185,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-134",
-        "commit": "1142e955"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-135",
+        "commit": "804466fc"
       },
-      "last_good": "1142e955"
+      "last_good": "804466fc"
     }
   },
   "lanes": [
@@ -1210,40 +1220,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "merged_at": "2026-12-14T12:30:48Z"
     }
   ],
-  "gated_waiting": [
+  "gated_waiting": [],
+  "held": [
     {
-      "issue": 517,
-      "attempt": 1,
-      "branch": "fix/517-a-refused-loose-texture-can-still-show",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-517",
-      "started_at": "2026-12-27T02:20Z",
+      "issue": 334,
+      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
+      "started_at": "2026-12-26T16:52Z",
       "last_commit_at": null,
       "files": [
-        "host/null/pipes.c",
-        "host/port/texcache.c",
-        "host/include/platform/texcache.h",
-        "host/null/texrefuse.h",
-        "host/vita/keys/keys_gs.c",
-        "tests/host/texrefuse_test.c",
-        "docs/emulation-map.md",
-        "host/vita/vitagl.c"
+        "docs/final-boss-gpu.md"
       ],
-      "agent": "a30a394621af148f5",
-      "reported": true,
-      "gated": true
-    },
-    {
-      "issue": 539,
-      "attempt": 1,
-      "branch": "fix/539-the-triangle-action-s-green-bar-save",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-539",
-      "started_at": "2026-12-28T09:16Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/tribanner.c",
-        "docs/command-triangle.md"
-      ],
-      "agent": "a422dee4b1538e8e4",
+      "agent": "a9ca4290fbee7999e",
       "reported": true
     }
   ]
@@ -1887,3 +1875,10 @@ continue.
 - 2026-12-28T13:02Z vita 8: #413 dispatched 12:56Z (agent aac9045a7c78d895b, ../kh1-vita-issue-413, branch fix/413-monstro-background-rendering-bugs = develop + #517's branch); its workers[] entry waits for #539's gate to free a slot (5 at most). The five background shells that watched the Vita session, batch 135, #539's gate and two monitors ended together with code 144 at 12:54Z; the programs themselves went on
 - 2026-12-28T13:05Z vita 8: #245 checked in the owner's play logs of 0.8.322 (runtime/owner-play-20261228): 70 reads of the file at lsn 582016, all on the read thread, none with the old 1.4 s stall (29-30 pictures/s at most of them, the worst single frame near one 354 ms). The 600-655 ms frames left in those logs are a room's load (4:1, and the first room), not this file
 - 2026-12-28T13:06Z vita 8: #539 gate PASS (d42f5d1c): waits in gated_waiting for batch 136, after #517. #413 took its workers[] place. Console: 15:6 black, 16:14 after it in the same run is right: only the first map with palette animations after a start is black
+- 2026-12-28T13:14Z vita 8: #538's cause (the munny and EXP numbers, never seen in any build): the HUD's palette sheet is one 1,024-byte image on the PS2 and two variables in the decomp (D_00648230, D_006483B0), 200 KiB apart in our link, so CSA 6 and 7 go up as zeros; the Vita's own hudadd_0.bin has the empty palette. The coordinator wrote the fix itself (one override and a host test with a mutant; ../kh1-vita-issue-538, 0620b3f9): a test relink and Vita3K pictures are queued (runs/issue-538-1/build.sh, pics.sh), then the gate. A scan of the uploads with constant sizes finds no second case; reads past a split variable by other means are not covered (worth an ASAN run of the host with global red zones). #414 is ready to dispatch (brief-414.md, worktree made) when a workers[] place is free. #389: six Deep Jungle rooms look complete on the console
+- 2026-12-28T13:18Z vita 8: #534 reported (reports/534-1.md) and gating (gate-534-1.log): the script's fades sample exactly on the edge between two texels, and 105 of 654 columns showed their left neighbour; tgtedge=1 moves such a sprite's s half a texel on (0 of 654; the GS model shows none). Its test patch for cmdbuf_test.c is applied (aa529bea) and the file added to the issue. Open: one of its four runs with the rule on had dark triangles over the faces at frame 4044 (runs/issue-534-1/fin/win-4044.png); most likely the emulator's vertex fault (#453), not proven: repeat goto=16,31,61 with batch 136's VPK before the frame is judged. Owed on the console: goto=16,31,61, pictures at 3954 or 4238, default against tgtedge=0
+- 2026-12-28T13:18Z vita 8: #538's fix in a test relink (runs/issue-538-1/hudclut.vpk): hud.c's caller jumps to the override; pictures queued on the dj route. A one-file relink with an override row stopped with a TypeError in tools/vita/build.py (readelf names the file only when it gets two): one line, on #538's branch (d1498d64)
+- 2026-12-28T13:25Z vita 8: **batch 135 landed** (804466fc; #531): the save list leaves out folders not numbered 01 to 99. 11 routes rc 0, make test-linux 71 PASS, host link check rc 0. Two counters on tt read "worse" and are run-to-run spread (this batch changes host/port/mc_dir.c only): gs.snap.pages 939 -> 966 pages in 2,100 frames, gpu.gsreads 8 -> 12 in 900 (batches 130 to 132: 175 to 490). VPK build/VPK/KH-Vita-0.8.323-batch135.vpk, not installed: the owner's Vita keeps 0.8.322 until they say otherwise
+- 2026-12-28T13:25Z vita 8: console session (runtime/hw-0.8.322-free), first readings: #521 holds (sk5-on: "stopped 1 effects: -8/18143:1" at 3,397, the next room at 3,413) and #524 holds (sk4-on: START in a line at 5,726, its voice stopped there, the next room at 5,846, over at 5,852). sk3-on never reached Traverse Town's event on this card. New: in sk4-on and sk5-on the memory card stood still for 4.2 to 4.7 s at 67.8 s (a disc read and the log's writer both), and skipguard took the read under way for a wait of the player's and lifted the skip (sk5-on, frame 3,811). The two runs follow two picture runs (28 MB of pictures each way): see whether later runs still do it. The guard's half is filed
+- 2026-12-28T13:27Z **owner, in chat:** "once we have my 2 issues fixed, and other peoples issues resolved, then stop current work. install the build on my vita and ill test, and we'll plan a release." The set: #539 #540 (the owner's), #389 #413 #414 #536 #537 #538 (others'). Nothing else is dispatched from here. One batch (136) with all of them, plus #517 and #534, which are finished. Then: check them on the console, leave that build installed (the owner's yes is the line above), stop the loop, and plan a release with the owner. Nothing is said on others' issues on GitHub before the owner has tested
+- 2026-12-28T13:27Z #334's entry moved from workers[] to held[] (still held for the owner's own words; nothing about it changed), so that #414 has a place
