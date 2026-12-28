@@ -341,9 +341,9 @@ cdasync=0 snd=0 scenelog=2`. Runs are in `runtime/autopilot/runs/issue-536-1/` (
 | develop 1142e955 | 6,801, the sword's first line | event over 6,817, started again 6,857, `dh01_t011.evm` and the fault at 6,861 |
 | develop 1142e955 | 7,061, the question being typed (twice, the same) | over 7,075, again 7,115, the fault at 7,119 |
 | develop 1142e955 | 9,101, the shield's first line | no end of the event; the file loaded again and the fault at 9,121 |
-@@V03@@
+| release v0.3 (720b7c2c, the oldest with the pause menu) | 7,061 | over 7,075, again 7,115, then the same fault |
 
-The fault's address is the same in every develop run (PC `81081514`, LR `81080dd9`). Vita3K does not stop at it: it
+The fault is at the same place in every develop run (PC `81081514`, LR `81080dd9`). Vita3K does not stop at it: it
 logs it again for ever, 10 GB in five minutes, so such a run needs a limit on `vita3k.txt`.
 
 ### The fix: the skip ends at the question
@@ -351,25 +351,25 @@ logs it again for ever, 10 GB in five minutes, so such a run needs a limit on `v
 The answer is the player's, so a skip run now ends where the script puts a question up (`host/port/sceneskip.c`,
 "The questions"):
 
-- **Seen before it is reached.** When a skip run comes to a window's open or a message, the script's code is read on from
-  there. If it reaches a choice with that window still up, the skip run is lifted, as at the name entry. A close of that
-  window (library 2, or 107 for one that closes by itself) or a wait for all windows (33) before the choice means that
-  the line is not the question's, and it stays skipped.
+- **Seen before it is reached.** When a skip run comes to a window's open or a message, the script's code is read on
+  from there. If it reaches a choice with that window still up, the skip run is lifted, as at the name entry. A close of
+  that window (library 2, or 107 for one that closes by itself) or a wait for all windows (33) before the choice means
+  that the line is not the question's, and it stays skipped.
 - **Put up whole.** The script waits at that instruction until the skip run is over: its windows taken down, their
   bookkeeping reset, and `D_002BC740` (the frame's copy of the skip bit, which the window tasks read) at 0. Then the
   question's text and its choices come up as in a full play.
 - **A window that an earlier part opened.** Where the question's text goes into a window that an earlier label opened
-  (Traverse Town's `tw06`, the Dive's islanders in `dh06`), that window was never opened in the skip run. It is opened at
-  the message, as library 177 would.
+  (Traverse Town's `tw06`, the Dive's islanders in `dh06`), that window was never opened in the skip run. It is opened
+  at the message, as library 177 would.
 - **START while the question comes up** skips nothing: it is the game's, as START at the question already was.
 - **START after the answer** skips the rest of the scene, up to the next question. The answer is kept.
 
 This is part of `skipguard=` (host `KH1_HOST_SKIPGUARD`), on by default. `skipguard=0` passes the question as before.
 
-All 141 choices in the disc's room scripts were checked against this rule: 140 come after such an open in the same
-label, the last one (`tw06`) after its message only. None is in a label that the script's load runs, where a wait would
-never end. Limit: in `tw06` a second window, opened in another label, is not put back after a skip, so its text is
-missing; the question and its choices are there.
+All 141 choices in the disc's room scripts were checked against this rule offline: 140 come after such an open in the
+same label, the last one (`tw06`) after its message only. None is in a label that the script's load runs, where a wait
+would never end. Limit: in `tw06` a second window, opened in another label, is not put back after a skip, so its text
+is missing; the question and its choices are there.
 
 The log has these lines (the last two only with `scenelog=1`):
 
@@ -381,5 +381,35 @@ kh1-skip: frame N: a choice: template T, variable V (it holds H)
 kh1-skip: frame N: the choice answered: A
 ```
 
-With `scenelog=2` each event's start and end, and each room change, also lists the bytes of the save image (`func_00232cc0`'s blocks 0-3) that
-changed, to compare a skipped event with the same event played.
+With `scenelog=2` each event's start and end, and each room change, also lists the bytes of the save image
+(`func_00232cc0`'s blocks 0-3) that changed, to compare a skipped event with the same event played.
+
+### The Dive with the fix
+
+Vita3K, batch 135's build (611b658f) relinked with this branch's `sceneskip.c`. One route walks every choice of the
+pedestals: the sword refused, the sword taken, the shield kept back, the shield given up and then "maybe not", the
+staff taken, the shield given up and "yes". `all-skip` presses START in the first line of every event and again after
+each "yes" to giving a weapon up; `all-ref2` is the same walk with no START.
+
+- In `all-skip` all eight questions came up, 44 to 64 frames after the START, and took the answers given. Pictures of
+  the first seven show their text and choices; the last one is in the log only. The skip run was lifted 2 to 4 frames
+  after each START.
+- The save image's changes at each event's end are the same in both runs, line for line: the weapon kept (`d00`, the
+  script's byte 256) and the progress (`1501`, its byte 2817).
+- The last "yes" sets the stats, the weapon given up (`d01`, byte 257) and the items, logged at the room change after
+  it. Sword kept and shield given up: the same bytes with STARTs (`fix-at`) and with none (`yes-ref`). Staff kept and
+  shield given up: the same with STARTs (`all-skip`) and with none (`all-ref2`). All 21 lines of these two runs
+  (questions, answers, saved bytes) are the same.
+- START at each moment (`fix-at`): while the question was being typed (7,061) and at the question (7,200, 9,320, 9,420)
+  it skipped nothing. It is the game's own pause there: the picture stands still, with nothing written on it, until the
+  next START. After the sword's "yes" (7,351) it skipped to the event's end (7,371), with the sword kept. After the
+  shield's "yes" (9,561) it stopped at "is this the form you choose?" (9,607).
+- `dc2skip` (above; a skip chained from room to room, with no question on the way) gives the same skip lines as batch
+  134's run, 41 of 41, the window dumps left out.
+
+`tests/host/skipguard_test.c` plays small scripts with a question, with a START at every frame in turn, both answers and
+three orders of the pad's read, the scripts and the window tasks in a frame, and does the same through the pause menu's
+"skip".
+
+Not run: a question whose text goes into an earlier part's window (`dh06`, `tw06`). Only the host test covers that rule.
+Nothing here has run on the console yet.
