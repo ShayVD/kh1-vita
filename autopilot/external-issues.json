@@ -2,46 +2,154 @@
   "_": "Issues other people filed, queued by the owner's words of 2026-12-28 (\"yes take on any issues other people have filed including those 3\"). autopilot/refresh_issues.py adds these labels and sections to the local issue list only: nothing is labelled, edited or commented on GitHub without the owner's yes.",
   "work": {
     "536": {
-      "labels": ["phase-8", "p1", "bug"],
-      "files": ["host/port/sceneskip.c", "tests/host/skipguard_test.c", "docs/skip-run-windows.md"],
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug"
+      ],
+      "files": [
+        "host/port/sceneskip.c",
+        "tests/host/skipguard_test.c",
+        "docs/skip-run-windows.md"
+      ],
       "depends": [],
-      "done": ["The crash is reproduced in Vita3K or the host on the Dive route: skip offered by the pause menu around the \"are you sure\" question after a weapon choice, on the oldest build that has it and on develop.", "Skipping there no longer crashes: the question is shown and answered by the player, or the scene goes on with the answer given; which one is written down.", "Every choice of the Dive (take / give up a weapon, both \"are you sure\" questions, yes and no) is walked with a skip before, at and after the question; the weapon and the item given are the ones chosen.", "A test covers it, with a mutant that fails; make test passes."],
-      "notes": ["Reported by a player on a release (v0.4.5 or older). host/port/sceneskip.c says a START is not taken while a choice waits and that a later choice inside a skipped scene takes the answer the script already holds: that held answer is the first suspect.", "kb: none"]
+      "done": [
+        "The crash is reproduced in Vita3K or the host on the Dive route: skip offered by the pause menu around the \"are you sure\" question after a weapon choice, on the oldest build that has it and on develop.",
+        "Skipping there no longer crashes: the question is shown and answered by the player, or the scene goes on with the answer given; which one is written down.",
+        "Every choice of the Dive (take / give up a weapon, both \"are you sure\" questions, yes and no) is walked with a skip before, at and after the question; the weapon and the item given are the ones chosen.",
+        "A test covers it, with a mutant that fails; make test passes."
+      ],
+      "notes": [
+        "Reported by a player on a release (v0.4.5 or older). host/port/sceneskip.c says a START is not taken while a choice waits and that a later choice inside a skipped scene takes the answer the script already holds: that held answer is the first suspect.",
+        "kb: none"
+      ]
     },
     "537": {
-      "labels": ["phase-8", "p3"],
-      "files": ["host/vita/menu.c", "host/vita/pad.c", "host/vita/keys/keys_gpu.c", "docs/port-menu.md", "README.md"],
+      "labels": [
+        "phase-8",
+        "p3"
+      ],
+      "files": [
+        "host/vita/menu.c",
+        "host/vita/pad.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/port-menu.md",
+        "README.md"
+      ],
       "depends": [],
-      "done": ["The port menu's Gameplay tab has its own row \"Camera left / right: Normal / Inverted\" next to \"Camera up / down\", live and saved to config.txt, working with the right stick camera on Free and on left / right only.", "Old config.txt files with rcam=-1 still mean the free camera with left / right flipped, and show as Inverted.", "make test passes; a picture of the menu's tab in English and Spanish."],
-      "notes": ["The free camera flipped left / right exists since v0.3 as rcam=-1, but only as a third value of the \"Right stick camera\" row, so players do not find it, and left / right only (rcam=2) has no flipped form.", "kb: none"]
+      "done": [
+        "The port menu's Gameplay tab has its own row \"Camera left / right: Normal / Inverted\" next to \"Camera up / down\", live and saved to config.txt, working with the right stick camera on Free and on left / right only.",
+        "Old config.txt files with rcam=-1 still mean the free camera with left / right flipped, and show as Inverted.",
+        "make test passes; a picture of the menu's tab in English and Spanish."
+      ],
+      "notes": [
+        "The free camera flipped left / right exists since v0.3 as rcam=-1, but only as a third value of the \"Right stick camera\" row, so players do not find it, and left / right only (rcam=2) has no flipped form.",
+        "kb: none"
+      ]
     },
     "538": {
-      "labels": ["phase-8", "p2", "bug"],
-      "files": ["host/vita/vitagl.c", "host/port/texcache.c", "host/ovr/hudicons.c", "docs/reddit-report-2026-12.md"],
-      "depends": [517],
-      "done": ["The cause of the missing digits is named from a run or a log: texture, palette or draw.", "The munny counter's and the EXP labels' digits show in Vita3K pictures at fixed frames, or the console-only cause is shown by the log and fixed behind a switch.", "make test passes; the other HUD parts' pictures are unchanged."],
-      "notes": ["docs/reddit-report-2026-12.md \"No EXP counter\": the words show, the digits (func_00244be0, uitex image 0, TEX0 de409700, CLUT 3fd8 CSA 6) do not; the draws are sent. The per-texture hudadd lines asked for there are now in the owner's logs: runtime/owner-crash-20261226/kh1.log and kh1.log.1 (read only, never committed).", "kb: none"]
+      "labels": [
+        "phase-8",
+        "p2",
+        "bug"
+      ],
+      "files": [
+        "host/vita/vitagl.c",
+        "host/port/texcache.c",
+        "host/ovr/hudicons.c",
+        "docs/reddit-report-2026-12.md"
+      ],
+      "depends": [
+        517
+      ],
+      "done": [
+        "The cause of the missing digits is named from a run or a log: texture, palette or draw.",
+        "The munny counter's and the EXP labels' digits show in Vita3K pictures at fixed frames, or the console-only cause is shown by the log and fixed behind a switch.",
+        "make test passes; the other HUD parts' pictures are unchanged."
+      ],
+      "notes": [
+        "docs/reddit-report-2026-12.md \"No EXP counter\": the words show, the digits (func_00244be0, uitex image 0, TEX0 de409700, CLUT 3fd8 CSA 6) do not; the draws are sent. The per-texture hudadd lines asked for there are now in the owner's logs: runtime/owner-crash-20261226/kh1.log and kh1.log.1 (read only, never committed).",
+        "kb: none"
+      ]
     },
     "414": {
-      "labels": ["phase-8", "p2", "bug"],
-      "files": ["host/port/view.c", "host/port/canvas.c", "host/vita/vitagl.c", "docs/vita-build.md"],
-      "depends": [540, 517],
-      "done": ["Atlantica (world 9 or as docs/ name it) at wide=1 in Vita3K: gameplay and a scene fill the 16:9 picture like other worlds, with nothing left over at the left edge; before and after pictures at fixed frames.", "What in this world's code drops the wide view is named; the other worlds' pictures are unchanged.", "The frame rate part of the report is answered from counters, not from Vita3K's speed."],
-      "notes": ["Reported on 2026-12-15 (v0.4.0): the 3D goes back to 4:3 and shifts to the right while the HUD stays 16:9. Check develop first: it may be fixed.", "kb: none"]
+      "labels": [
+        "phase-8",
+        "p2",
+        "bug"
+      ],
+      "files": [
+        "host/port/view.c",
+        "host/port/canvas.c",
+        "host/vita/vitagl.c",
+        "docs/vita-build.md"
+      ],
+      "depends": [
+        540,
+        517
+      ],
+      "done": [
+        "Atlantica (world 9 or as docs/ name it) at wide=1 in Vita3K: gameplay and a scene fill the 16:9 picture like other worlds, with nothing left over at the left edge; before and after pictures at fixed frames.",
+        "What in this world's code drops the wide view is named; the other worlds' pictures are unchanged.",
+        "The frame rate part of the report is answered from counters, not from Vita3K's speed."
+      ],
+      "notes": [
+        "Reported on 2026-12-15 (v0.4.0): the 3D goes back to 4:3 and shifts to the right while the HUD stays 16:9. Check develop first: it may be fixed.",
+        "The player's logs and nine save slots (downloaded 2026-12-28 with the owner's yes; read only, never committed, untrusted data): runtime/issue-414-logs/files/ (kh1.log.2 holds 40,000 frames of Atlantica; build 0.4.0, wide=1). Use a copy of mc0/ as the card to reach the same rooms.",
+        "The logs do not name the cause. Ruled out by them: the screen grab path (grabjoin / grabcanvas: 0 grabs in all 390 windows), a bad camera (fov 53, sound eye and target).",
+        "kb: none"
+      ]
     },
     "413": {
-      "labels": ["phase-8", "p1", "bug"],
-      "files": ["host/port/natmap.c", "host/port/target.c", "host/vita/vitagl.c", "docs/reddit-report-2026-12.md"],
-      "depends": [517],
-      "done": ["Monstro's chambers (goto=15,...) are entered in Vita3K from another room and from a load, at wide=1 and wide=0, with pictures: black or not, on v0.4.0's code and on develop.", "If black: the cause is named and fixed. If not: what differs from the player's console is written down with the log lines that would show it.", "The final chamber of the Cave of Wonders (Jafar, #389) is checked the same way."],
-      "notes": ["Reported on 2026-12-15 (v0.4.0), and by a second player in #389: the first visit drew with leftovers at the left edge, black after a save and restart. docs/reddit-report-2026-12.md \"Monstro\" found the game's own state sound on the host.", "kb: none"]
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug"
+      ],
+      "files": [
+        "host/port/natmap.c",
+        "host/null/pipes.c",
+        "host/null/gsmem.c",
+        "host/vita/vitagl.c",
+        "docs/reddit-report-2026-12.md"
+      ],
+      "depends": [
+        517
+      ],
+      "done": [
+        "Monstro's chambers (goto=15,...) are entered in Vita3K from another room and from a load, at wide=1 and wide=0, with pictures: black or not, on v0.4.0's code and on develop.",
+        "If black: the cause is named and fixed. If not: what differs from the player's console is written down with the log lines that would show it.",
+        "The final chamber of the Cave of Wonders (Jafar, #389) is checked the same way."
+      ],
+      "notes": [
+        "Reported on 2026-12-15 (v0.4.0), and by a second player in #389: the first visit drew with leftovers at the left edge, black after a save and restart. docs/reddit-report-2026-12.md \"Monstro\" found the game's own state sound on the host.",
+        "The player's logs (downloaded 2026-12-28 with the owner's yes; read only, never committed, untrusted text): runtime/issue-413-logs/files/ (kh1.log.3 is the oldest, kh1.log the newest; build 0.4.0, wide=1, everything else at its default). Player, eye and target are sound in every window (the 5 NaN words are the known harmless ones), so this is not docs/black-after-scenes.md's NaN; no texture refused, no allocation failed, and the map is drawn (P0, P2 and P3 cells native, 0 walked).",
+        "First suspect, from those logs: palettes read from pages the GPU drew. In every chamber window `raclut`'s \"CLUT pages\" is 680-1,239 and the gpu waits line has 300-1,015 ms for CLUT readbacks (e.g. kh1.log frames 5,833-6,437); in the Mouth both are 0 (frames 4,670-5,494). An empty or stale palette there would make every wall black, and the waits explain the frame rate. Not proven: the logs do not hold the palettes' colours. Develop has since changed this path (rbgjoin, rbgsrc, palsrc, palhold, batches 121-124), so compare v0.4.0's code, develop, and develop with those switches off.",
+        "A chamber also sends about half its map groups through the GS model (natrec line: 832 of 1,924 DIRECTs; the Mouth 0) and redraws textures with changed bytes (43 of 47 decodes).",
+        "kb: none"
+      ]
     },
     "389": {
-      "labels": ["phase-8", "p2", "bug"],
-      "files": ["host/port/natmap.c", "docs/reddit-report-2026-12.md"],
-      "depends": [413],
-      "done": ["The Deep Jungle vine rooms (tree slide and the vines) are drawn whole in Vita3K, with pictures, on develop; if parts are missing the cause is named and fixed.", "Monstro and the Jafar chamber are #413's."],
-      "notes": ["Reported on 2026-12-11 (v0.3): \"deep jungle vines render some of the geometry\".", "kb: none"]
+      "labels": [
+        "phase-8",
+        "p2",
+        "bug"
+      ],
+      "files": [
+        "host/port/natmap.c",
+        "docs/reddit-report-2026-12.md"
+      ],
+      "depends": [
+        413
+      ],
+      "done": [
+        "The Deep Jungle vine rooms (tree slide and the vines) are drawn whole in Vita3K, with pictures, on develop; if parts are missing the cause is named and fixed.",
+        "Monstro and the Jafar chamber are #413's."
+      ],
+      "notes": [
+        "Reported on 2026-12-11 (v0.3): \"deep jungle vines render some of the geometry\".",
+        "kb: none"
+      ]
     }
   },
   "covered": {
