@@ -13,6 +13,7 @@
 #include "../../host/null/gsmem.h"
 #include "platform/target.h"
 #include "platform/blend.h"
+#include "platform/cmdbuf.h"
 
 typedef unsigned long long SceUInt64;
 typedef struct { u32 w, h, stride, rt, fbp, fbw, used; u8 *mem; u32 wver; } Target;
@@ -32,7 +33,84 @@ static u32 (*lz_old)[64];
 static u64 lz_fresh[0x4000];
 static u32 pend_px(u32 v, int ct24);
 static int pend_differ(u32 v, u32 w, int fmt) { return v != w && fmt >= 0; }
+static Target tgt[KH1_CMD_TARGETS];
 #include "pendhi_inc.h"
+
+/* #543: what a copy pends into a target (pend_add's own part is the uploads' above) */
+static u32 cp_n, cp_ti;
+static void pend_add(Target *t, u32 key, const KH1CmdXfer *x, u32 dx, u32 dy, u32 w, u32 h) {
+    (void)key, (void)x, (void)dx, (void)dy, (void)w, (void)h;
+    cp_n++;
+    cp_ti = (u32)(t - tgt);
+}
+/* the targets of a room with the effects on: rt, FBP, FBW, pages */
+static const struct { u32 rt, fbp, fbw, pages; } rt[] = {
+    { KH1_RT_MAIN, 0xD0, 8, 96 }, { KH1_RT_DISPLAY, 0x00, 8, 112 }, { KH1_RT_ZCOLOR, 0x70, 8, 96 },
+    { KH1_RT_SLOT, 0x1B0, 8, 48 }, { KH1_RT_OFFSCREEN, 0x1D0, 4, 32 } };
+static u32 copies(void) {
+    enum { MAIN, DISP, ZC, SLOT, OFFS, NONE = 99 };
+    enum { ALONE, PEND, PIXELS }; /* no target touched; the bits into one, from GS memory; #454's copy of whole pixels */
+    static const char *what[] = { "no target", "the bits from GS memory", "whole pixels" };
+    static const struct { const char *name; u32 spsm, sbp, dpsm, dbp, bw, sx, sy, dx, dy, w, h, old, now, into; } c[] = {
+        /* Monstro's (pi00_04): a cell of the room's T8H sheet at block 0, over the display's columns 0 to 64 */
+        { "the room's T8H sheet, a cell onto a cell", 0x1B, 0, 0x1B, 0, 4, 64, 0, 0, 0, 64, 256, PIXELS, ALONE, NONE },
+        { "T4HL in the display", 0x24, 0, 0x24, 0, 4, 64, 0, 0, 0, 64, 256, PIXELS, ALONE, NONE },
+        { "T4HH in the display", 0x2C, 0, 0x2C, 0, 4, 64, 0, 0, 0, 64, 256, PIXELS, ALONE, NONE },
+        /* the sheet's last 128 rows are in the Z area's pages */
+        { "the sheet's rows past the display", 0x1B, 0, 0x1B, 0, 4, 64, 896, 0, 896, 64, 64, PIXELS, ALONE, NONE },
+        { "from the display's upper bits to T8 in no target", 0x1B, 0, 0x13, 0x3400, 4, 0, 0, 0, 0, 64, 64, ALONE, ALONE, NONE },
+        { "from T8 in no target to the display's upper bits", 0x13, 0x3400, 0x1B, 0, 4, 0, 0, 0, 0, 64, 64, PEND, ALONE, NONE },
+        { "from the display's upper bits to the 3D target's", 0x1B, 0, 0x1B, 0x1A00, 8, 0, 0, 0, 0, 64, 64, PIXELS, PEND, MAIN },
+        { "in the 3D target's upper bits", 0x1B, 0x1A00, 0x1B, 0x1A00, 8, 64, 0, 0, 0, 64, 64, PIXELS, PEND, MAIN },
+        /* colours: as before */
+        { "CT24 in the display", 0x01, 0, 0x01, 0, 8, 64, 0, 0, 0, 64, 256, PIXELS, PIXELS, NONE },
+        { "CT32 from the 3D target to the display", 0x00, 0x1A00, 0x00, 0, 8, 0, 0, 0, 0, 512, 384, PIXELS, PIXELS, NONE },
+        { "CT32 from no target to the slot", 0x00, 0x3400, 0x00, 0x3600, 4, 0, 0, 0, 0, 64, 64, PEND, PEND, SLOT },
+        { "T4 between textures (Destiny Islands' room 5)", 0x14, 0x3400, 0x14, 0x3480, 2, 0, 0, 0, 0, 128, 64, ALONE, ALONE, NONE } };
+    static KH1CmdRec r;
+    u32 i, bad = 0;
+    int hi;
+    for (i = 0; i < sizeof rt / sizeof *rt; i++) {
+        r.tgt[i] = rt[i].rt | rt[i].fbp << 8 | rt[i].fbw << 20;
+        r.tpages[i] = rt[i].pages;
+        tgt[i].rt = rt[i].rt;
+        tgt[i].mem = (u8 *)&r; /* (any: only asked whether it is there) */
+    }
+    r.ntgt = i;
+    for (hi = 0; hi < 2; hi++)
+        for (i = 0; i < sizeof c / sizeof *c; i++) {
+            KH1CmdXfer x;
+            u32 got, want = hi ? c[i].now : c[i].old;
+            memset(&x, 0, sizeof x);
+            x.bb_lo = c[i].sbp | c[i].bw << 16 | c[i].spsm << 24;
+            x.bb_hi = c[i].dbp | c[i].bw << 16 | c[i].dpsm << 24;
+            x.sx = (u16)c[i].sx, x.sy = (u16)c[i].sy, x.dx = (u16)c[i].dx, x.dy = (u16)c[i].dy;
+            x.w = (u16)c[i].w, x.h = (u16)c[i].h;
+            kh1_vita_pendhi = hi;
+            cp_n = 0;
+            got = !blit_map(&r, &x) ? PIXELS : cp_n ? PEND : ALONE;
+            if (got != want || cp_n > 1 || (hi && got == PEND && cp_ti != c[i].into)) {
+                bad++;
+                printf("pendhi_test: pendhi=%d, a copy, %s: %s (target %u), not %s\n", hi, c[i].name, what[got], cp_ti, what[want]);
+            }
+        }
+    /* blitmap=2's check, texel by texel, agrees with the page test on all of them */
+    kh1_vita_blitmap = 2;
+    for (kh1_vita_pendhi = 0; kh1_vita_pendhi < 2; kh1_vita_pendhi++)
+        for (i = 0; i < sizeof c / sizeof *c; i++) {
+            KH1CmdXfer x;
+            memset(&x, 0, sizeof x);
+            x.bb_lo = c[i].sbp | c[i].bw << 16 | c[i].spsm << 24;
+            x.bb_hi = c[i].dbp | c[i].bw << 16 | c[i].dpsm << 24;
+            x.sx = (u16)c[i].sx, x.sy = (u16)c[i].sy, x.dx = (u16)c[i].dx, x.dy = (u16)c[i].dy;
+            x.w = (u16)c[i].w, x.h = (u16)c[i].h;
+            blit_map(&r, &x);
+        }
+    kh1_vita_blitmap = 1;
+    if (kh1_vita_bm_bad) bad++, printf("pendhi_test: blitmap=2: %u of %u copies' targets differ by their texels\n", kh1_vita_bm_bad, kh1_vita_bm_checked);
+    printf("pendhi_test: %u kinds of copies, pendhi=0 and 1: %u wrong\n", (u32)(sizeof c / sizeof *c), bad);
+    return bad;
+}
 
 #define W 512u
 #define H 64u
@@ -108,6 +186,7 @@ int main(void) {
     MIX(0, ~0ull, 6, 3, 0, 0); MIX(1, ~0ull, 2, ~0ull, 0, 0); MIX(0, 3, 6, 5, 0, 1);
     MIX(6, 3, 0, 7, 0, 0); MIX(4, 3, 1, 1, 1, 1);
     MIX(2, ~0ull, 4, ~0ull, 6, 0); MIX(2, 3, 2, 12, 2, 0); MIX(2, 3, 4, 12, 6, 1);
+    bad += copies();
     printf("pendhi_test: %s\n", bad ? "FAIL" : "PASS");
     return bad != 0;
 }
