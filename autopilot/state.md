@@ -9,7 +9,65 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 407,
+      "branch": "test/407-routes-fail-a-run-that-never-reaches-its-2",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-407",
+      "started_at": "2026-12-28T23:24Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/room.c",
+        "host/include/platform/room.h",
+        "host/ovr/gumshot.c",
+        "host/vita/main.c",
+        "host/vita/keys/keys_debug.c",
+        "tools/vita/hw.game",
+        "autopilot/config.json",
+        "docs/autopilot-routes.md",
+        "tests/host/routegoal_test.c",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "workflow kh1-wave (first)"
+    },
+    {
+      "issue": 546,
+      "branch": "fix/546-wide-view-the-copy-to-the-display-reads",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-546",
+      "started_at": "2026-12-28T23:52Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/fullscreen.c",
+        "host/include/platform/fullscreen.h",
+        "host/port/canvas.c",
+        "host/include/platform/canvas.h",
+        "host/null/dmawalk.c",
+        "host/null/dmawalk.h",
+        "host/null/gsregs.c",
+        "host/null/gsregs.h",
+        "host/vita/keys/keys_gpu.c",
+        "tests/host/fullscreen_test.c",
+        "tests/host/canvas_test.c",
+        "docs/vita-build.md"
+      ],
+      "agent": "workflow kh1-wave (second)"
+    },
+    {
+      "issue": 547,
+      "branch": "perf/547-room-load-the-transfer-s-address-table",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-547",
+      "started_at": "2026-12-28T23:52Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsmem.c",
+        "host/vita/keys/keys_gs.c",
+        "tests/host/gsfast_test.c",
+        "docs/gs-worker-ops.md",
+        "docs/di-slow-stretch.md"
+      ],
+      "agent": "workflow kh1-wave (second)"
+    }
+  ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -1027,7 +1085,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "blocked": [
     260,
-    453
+    453,
+    503
   ],
   "issues_filed": {
     "date": "2026-11-19",
@@ -1839,3 +1898,4 @@ continue.
 - 2026-12-28T21:44Z vita 8: the owner: "lets draft a release issue for vitadb", "its an update issue this time". The port is on VitaDB already (`kh1-vita`, entry 2002, v0.4.5, ShayVD & Galetote), so the draft is an [UPDATE] for Rinnegatamante/VitaDB-contributions. It and four screenshots from the owner's Vita are in `runtime/release-next/vitadb/`. Not filed: that needs the owner's yes
 - 2026-12-28T21:50Z vita 8: the owner filed the VitaDB update: https://github.com/Rinnegatamante/VitaDB-contributions/issues/688 (the draft's text with the four screenshots; the title is "[UPDATE] Kingdom Hearts - VITA REMIX", the name in the text `kh1-vita`). Entry 2002 shows v0.4.5 until VitaDB's maintainer has handled it
 - 2026-12-28T22:53Z **owner, in chat:** "continue loop, with just testong on vita3k for now". The loop runs again (VitaDB's update is filed and stays as it is, their words: "leave it as is"). Nothing touches the Vita; what only a console can show waits. First: every open ticket is read against today's code, sorted by what the host and Vita3K can prove
+- 2026-12-29T00:10Z vita 7+8, Vita3K only: every open ticket read against 3a06f598 by seven scouts (read only; their full text is in the run's journal). Filed #546-#561: the wide view's soft copy (#546, measured again: 85 % own texel, 15 % the right neighbour), a division per pixel in the address table at every room change (#547), Atlantica's translucent order and reserve (#548, #549, from #414's second half), flares through walls (#550), the log's size (#551), cut-off shader files (#552), Western buttons (#553), goto= and tt2 (#554), b3870 type 4 (#555), runstat (#556), first start (#557), lost uploads (#558), START at a question (#559), tw06 (#560), the host GPU stand-in's 36 matrices (#561). Closed as overtaken: #234, #266, #425. Corrected: #305 #367 #433 #434 #458 #494 #503 #518 #525 #528 #529 #532 #533 #541 #542. #503 waits for the console (`blocked`). The p1s #546 #547 #548 were moved from lane 8 to lane 7, or p3 tools would go first. Running: #407, #546, #547; no fourth worker, the machine is at a load of 30-50 with spyro-vita's and crash-recomp's loops beside us. `v3kwatch.sh` stops a run of ours whose `vita3k.txt` passes 100 MB (ShayVD/encore#201)
