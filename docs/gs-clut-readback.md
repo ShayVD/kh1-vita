@@ -701,3 +701,79 @@ on the canvas's columns, so the parts read the scene at their own place (above).
 - The `natp-rest` line ends `cloakalpha=1`.
 - The boss shows the scene behind it, blurred.
 - One run each with `cloakalpha=0`, `grabjoin=0` and `grabcanvas=0` restores the old path for that switch.
+
+## The palette animations on the CPU (config `clutcpu=`, default 1; 2026-12-28, #413)
+
+**The report.** Every chamber of Monstro was black: only the characters and the HUD showed, at a low rate. These are the
+rooms whose map animates palettes (the map files' own tables, read from the disc). On the console 12:5, 12:7, 15:6, 8:16
+and 8:17 were seen black; 16:14 was only entered after 15:6, and was right:
+
+| map | animations | rooms |
+| --- | --- | --- |
+| pi00_04 | 12 | 12:5 to 12:10, Monstro's chambers |
+| ew00_02 | 9 | 16:14, End of the World |
+| pc00_07 | 2 | 15:6, Hollow Bastion |
+| al00_07 | 1 | 8:16 and 8:17, the end of the Cave of Wonders |
+
+**What the game does** (`texanim.c` `func_00102118`; decomp/docs/renderer-spec.md 4.13). The room uploads its CLUTs
+once, from block 0x3E00 up. In each picture, after the room is drawn, every animation cross-fades two palettes into its
+own CLUT: two sprites into FRAME 0x1F0, the CLUTs' pages, with FBMSK `FF000000`, so the CLUT keeps the alphas the room
+gave it. The next picture's room reads the blend. Nothing else in the game draws at 0x1F0.
+
+**The cause.** The recorder took these sprites as a pass on a GPU target of its own (`KH1_RT_CLUT`). A pass gives *all*
+its target's pages to the GPU (`cmdbuf.c` `new_pass` clears `cpu_pages`), so from then on every CLUT in them was read
+back from the target. vitaGL makes a new target as zeros, and the room's uploads were never in it:
+
+- the CLUTs that nothing animates came back as zeros;
+- the animated ones came back with their colours, but with alpha 0, since the passes do not write alpha.
+
+An `fdump` of room 12:5 on the console shows it in all 17 palettes it lists: ten of zeros, seven with alpha 0.
+
+Only the *first* such map after a start was black. Once the target exists, a room's CLUT uploads are written into it as
+well (`kh1_cmd_upload`), so 16:14 after 15:6 was drawn right. 12:7 after 12:5 stayed black, because it is the same map
+file and nothing is uploaded again. The waits were there either way: a read-back waits for the scene that drew the
+target.
+
+**`clutcpu=1`** (`gsregs.c` `gs_kick`). The GS memory model already draws these sprites as the GS does, blend and FBMSK
+included, so GS memory holds every palette. The recorder is no longer told of them: no pass, no page that changes hands,
+and each CLUT load takes the ordinary path from GS memory. A sprite the model refused would be counted and left out, and
+its palette would stand still; recording it would take the pages again. `clutcpu=0` is the path before.
+
+Filling the target from GS memory when a pass takes its pages would give the right colours too, but it would keep the
+read-backs and their waits.
+
+**The line**, each window: `kh1-vita: clutcpu=N: A palette cross-fade sprites kept from the GPU, B of them refused by
+the GS memory model (their palettes stood still)`. A is two a picture for each of the map's animations, and 0 in a room
+with none, where the recorder is told of every sprite as before. B should be 0.
+
+**Host test.** `cmdbuf_test`'s `clutanim` puts still and animated CLUTs in the same pages, as the first such room after
+a start, and replays the recorded list as a GPU does. Every palette a draw binds must be the GS's. On the code before,
+18 of 30 are wrong; with `clutcpu=1` none is.
+
+**Measured on Vita3K** (2026-12-28, `wide=1`, one build, `clutcpu=0` / 1). The counters are of 300 frames with the
+player standing in the room; the waits and fills are of the whole stay, for each of the log's frames (the game draws a
+picture every second one):
+
+| room | draws | scenes | pipe.sets | clut.readbacks | waits a frame | palettes filled a frame |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12:5, first | 22,512 / 19,050 | 1,936 / 1,636 | 9,741 / 6,153 | 7,948 / 2,400 | 1.6 / 0 | 0.02 / 3.5 |
+| 15:6, first | 19,200 / 18,900 | 1,800 / 1,500 | 7,950 / 7,350 | 7,050 / 2,400 | 0.8 / 0 | 0.02 / 0.3 |
+| 16:14, after 15:6 | 23,199 / 20,622 | 1,885 / 1,585 | 11,323 / 8,735 | 10,016 / 2,356 | 2.2 / 0 | 0.07 / 2.0 |
+| 8:17, first | 17,293 / 17,293 | 2,100 / 1,800 | 6,900 / 6,600 | 4,950 / 2,400 | 0.4 / 0 | 0.02 / 0.06 |
+
+- The read-backs that stay, 8 a frame, are the HUD's alpha ramps in the display target. `rbgpu` takes them with no wait.
+- With 1 all four rooms have their walls and floors, and no sprite was refused. (The bars at both sides of 8:17 are
+  #414's.) 16:14 looks as it does on the console with the old path after 15:6.
+- The palettes move: 60 frames apart, the openings in 12:5 and the crystals in 16:14 have other colours, while the
+  walls beside the crystals are the same to the pixel. 15:6 and 8:17 differ too, but lights and the heat sway move there.
+- Vita3K does not read back what the GPU drew, so its pictures with 0 are wrong for a reason of its own. The console's
+  pictures of 0.8.322 are the ones that show the fault.
+- 12:7, 8:16, 16:14 as the first room and `wide=0` were not run.
+
+**On the Vita before the fix** (0.8.322): 820 ms in 277 waits a 2 s window in 12:5, and 987 ms in 265 waits in 16:14
+after 15:6. The fix has not run there yet, so what the palettes cost with it is not measured. They need no new memory:
+they take slots of the palette cache, at most 1 KiB a fill.
+
+**What to look for on the Vita:** each of the four maps as the first jump after a start (`goto=12,5,8`, `15,6,23`,
+`16,14,14`, `8,17,57`), with the walls drawn and `gpu waits ... for CLUT readbacks` near 0; the `clutcpu=` line with B at
+0; `rbgall=1`'s `CLUT pass 0 / 0`. `clutcpu=0` brings the old path back.
