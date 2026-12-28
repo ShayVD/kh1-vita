@@ -321,11 +321,30 @@ then found no window and returned without asking. The variable kept what it held
 pedestals (`dh01.ard`) set it to 0 first, which is no answer:
 
 - **Take a weapon** (script 4): neither the "yes" nor the "no" branch ran. The event ended with the weapon neither kept
-  nor put back, and Sora still on the pedestal.
-- **Give one up** (script 5): the same for its first question; the script's own end of the event is in the branches, so
-  the event had no end either. The last question ("is this the form you choose?") is in the same script.
+  nor put back, and Sora still on the pedestal with it in his hands.
+- **Give one up** (script 5, which also asks the last question, "is this the form you choose?"): the script went past
+  both branches to its last instruction, without its own end of the event (library 512).
 
-@@RUNS@@
+Either way the pedestal, with Sora still on it, starts its event again (40 frames later in the first case). The second
+event loads its scene file `dh01_t011.evm`, and on that frame the game steps an object's motion whose data pointer is no
+pointer (0, or 0x9e70 in the give-up round): `func_00164f18` reads through it, called by `func_00130c28` from the
+object's motion step `func_00130f18` (`decomp/src/obj/objmotion*.c`). On the console such a read is a data abort, which
+fits the crash the player reported.
+
+### Reproduced in Vita3K
+
+New Game, `tests/host/pads/di_start.txt`'s start of the Dive (the sword taken, the shield given up), `skipscenes=1
+cdasync=0 snd=0 scenelog=2`. Runs are in `runtime/autopilot/runs/issue-536-1/` (not in Git).
+
+| build | START | what followed |
+| --- | --- | --- |
+| develop 1142e955 | 6,801, the sword's first line | event over 6,817, started again 6,857, `dh01_t011.evm` and the fault at 6,861 |
+| develop 1142e955 | 7,061, the question being typed (twice, the same) | over 7,075, again 7,115, the fault at 7,119 |
+| develop 1142e955 | 9,101, the shield's first line | no end of the event; the file loaded again and the fault at 9,121 |
+@@V03@@
+
+The fault's address is the same in every develop run (PC `81081514`, LR `81080dd9`). Vita3K does not stop at it: it
+logs it again for ever, 10 GB in five minutes, so such a run needs a limit on `vita3k.txt`.
 
 ### The fix: the skip ends at the question
 

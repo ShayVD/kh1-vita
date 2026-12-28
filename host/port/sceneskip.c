@@ -673,11 +673,11 @@ static s32 question(VmRec *vm, s32 k) {
     if (D_0037A378 & 1) {
         i = k == VM_LIB_MSG ? opened_by(vm, vm->pc, tpl) : k;
         if (!choice_ahead(vm, vm->pc + 1, tpl, i != VM_LIB_OPEN)) return 0;
+        ask_vm = vm; /* (before the wait: skip_stall may lift the skip run in it) */
+        ask_pc = vm->pc;
         for (i = 0; i < 4; i++) /* a window of the START's still up: the skip run takes it down first */
             if (D_00389C90[i] && *(s32 *)(D_00629E70 + i * MSGWIN_SIZE + WIN_STATE) != 0) return 4;
         skip_lift("a question for the player");
-        ask_vm = vm;
-        ask_pc = vm->pc;
         asked++;
         return 4;
     }
