@@ -633,6 +633,7 @@ static u32 view_checks(void) {
         {-20, 0, 1}, {524, 0, 1}, {-80, 0, 1}, {586, 0, 1}, {-100, 0, 0}, {604, 0, 0}, {-400, 0, 0}, {900, 0, 0}};
     u32 bad = 0, n = 0, i;
     int wide, b38, form;
+    putf((u32)(kh1_uptr)D_003730A0 + 76, 256.0f); /* (the game's own limit: what a view that leaves it alone tests by) */
     for (wide = 0; wide < 3; wide++) { /* (4:3, 16:9, and 4:3 again: the menu's wide= live) */
         kh1_view_init(wide == 1 ? 960.0f / 544.0f : 4.0f / 3.0f);
         for (b38 = 0; b38 < 2; b38++)
