@@ -16,8 +16,9 @@
  *     set it also freed the message windows' bookkeeping: in a skip run a window's task drops it without its
  *     close callback (objwin.c), so a window open at the START would hold its template for ever and the next
  *     event to use it would wait on it (Vita3K: the Dive's sword pedestal hung).  The skip run's end here
- *     resets it with the game's func_001caae0.  A choice waiting for its answer is never skipped (a skip run
- *     would not answer it); a later choice inside a skipped scene takes the answer the script already holds.
+ *     resets it with the game's func_001caae0.  A question is the player's: one waiting for its answer, or on its
+ *     way up, is never skipped, and a skip run that comes to one ends there, so the player sees it and answers it
+ *     (issue 536: "The questions" below).
  *   - A movie the event script plays (the opening and the endings, movie.c's open 0 / 1 / 2 / 4): START
  *     ends it as the stub's movie of no frames ends, after the sound's fade (kh1_movie_skip); the script's
  *     wait then goes on as after a full play.  The title's attract demo and FFX-2 trailer (3 / 5) are the
@@ -28,12 +29,13 @@
  * script (skipscenes=1 turns it on).  2026-12-03: the player's own START no longer skips at once: it opens the
  * port's cutscene pause menu (scenepause=1, the default; kh1_sceneskip_pad_live below), whose "skip" runs the
  * same skip.
- * A skip run that reaches what only the player can answer (the raft's name entry, its race) is lifted by the
- * guard below (skipguard=, on by default; docs/skip-run-stalls.md).
+ * A skip run that reaches what only the player can answer (a question, the raft's name entry, its race) is lifted by
+ * the guard below (skipguard=, on by default; docs/skip-run-stalls.md, docs/skip-run-windows.md for the questions).
  * A skip run that a room load ends goes on into the next room's part of the scene (skipchain=, on by default; issue 463,
  * docs/skip-run-windows.md).
  * Not part of the PS2 build. */
 #include <stdio.h>
+#include <string.h>
 #include "common.h"
 #include "data/types/vm_rec.h"
 
@@ -72,7 +74,8 @@ static int armed, hiding, old_start;
  * Islands' second day, the Cove): the raft's event was skipped after its name entry, and the skip run reached the
  * race, whose scripts wait for the race's result (script variable 2348) that only a race run by the player gives;
  * skipped earlier, the skip run waits in the name entry's own wait (script library 497) behind a black screen.
- * Three parts, each off with skipguard=0:
+ * Four parts, each off with skipguard=0:
+ *   - a question's choice (script library 88) is the player's: "The questions" below;
  *   - the name entry (script library 392, nameentry.c's func_0024d418) is the player's: it lifts a skip run that
  *     reaches it at once, and while it is open START is its own (the cursor to "end") and skips nothing;
  *   - a skip run in which no script VM moves (the same code, pc and stack in both VM tables) and no disc read ends
@@ -161,10 +164,12 @@ static int naming_open(void) {
     return naming;
 }
 
+static int question_coming(void);
+
 /* an event, in the field, no menu or pause up, and no choice waiting for its answer (D_00389C90.f3070 bit 32,
- * func_001cac98 / func_001cac60): a skip run would never answer it */
+ * func_001cac98 / func_001cac60) or about to: a skip run would never answer it */
 static int event_skippable(void) {
-    if (kh1_skip_guard && naming_open()) return 0;
+    if (kh1_skip_guard && (naming_open() || question_coming())) return 0;
     return (D_0037A378 & 2) && !(D_0037A378 & (1 | 8)) && D_002BBDE0 == 3 && !D_002C1308 && !D_002C130C &&
            !D_004D9330 && !D_004D9340 && !((*(u64 *)(D_00389C90 + 0x3070) >> 32) & 1);
 }
@@ -549,9 +554,163 @@ static void skip_event_sounds(void) {
            "%d voice clips\n", f, n, n ? ":" : "", ses, clips);
 }
 
+/* The questions (issue 536, docs/skip-run-windows.md "A skip that passed a question"): a script asks with library 88
+ * (msgwin.c's func_001cac98), which looks for the open window of a template, puts the choices in it and sets
+ * D_00389C90.f3070 bit 32; library 89 waits for that bit and func_001cac60 writes the answer (1, 2, ...) to the script's
+ * variable.  In a skip run no window opens (libraries 0 and 177 return at once), so 88 found none and returned: the
+ * variable kept what it held.
+ * The Dive's pedestals (dh01.ard, scripts 4 and 5) set it to 0 first and act on 1 and 2 only, so after a skip the
+ * weapon was neither taken nor put back, or the event had no end at all.
+ *
+ * With skipguard=1 a skip run ends where the script puts up a question:
+ *   - an open (0, or 177: a window that stays) or a message (1) in a skip run is looked at first: if the VM's code goes
+ *     on from there to a choice with that window still up (choice_ahead), the skip run is lifted and the VM waits at
+ *     that instruction (4: asked again at its next step) until the skip run is wholly over: its windows taken down,
+ *     their bookkeeping reset (skip_over) and D_002BC740, the frame's copy of the skip bit the window tasks read, 0.
+ *     Then the question comes up as in a full play, its text with it, and the player answers;
+ *   - a message whose window an earlier part of the script opened (Traverse Town's tw06, the Dive's three islanders)
+ *     has no window after a skip: it is opened here, as library 177 opens it;
+ *   - START while a question comes up (its window open, the choice not there yet) skips nothing (question_coming), as
+ *     START at the question itself: its window would be taken down.
+ * Of the disc's 141 choices 140 come after such an open in the same label, one (tw06) after its message only; none is
+ * in a label the script's load runs (where a wait would never end).  The code between the two is at most a few hundred
+ * instructions, in labels of at most 1,971. */
+#define VM_LIB_OPEN 0       /* func_001cbbd0: open template k's window; it closes after its last message */
+#define VM_LIB_MSG 1        /* func_001cb960: a message for template k */
+#define VM_LIB_CLOSE 2      /* func_001cae78: close it */
+#define VM_LIB_WINDOWS 33   /* func_001cc470: wait until no window is up */
+#define VM_LIB_CHOICE 88    /* func_001cac98 */
+#define VM_LIB_WINDOW 107   /* func_001cc508: wait until template k's window is closed, or idle (177) */
+#define VM_LIB_OPENSTAY 177 /* func_001cbfc0: open it; it stays until it is closed */
+#define ASK_SPAN 2048
+static VmRec *ask_vm; /* the VM held at its question while the skip run ends, and where */
+static s32 ask_pc;
+static u32 asked;
+
+/* the script's code from `pc` on reaches a choice with template tpl's window still up (stay: one library 177 opened).
+ * One pass forward over the label: jumps back are not followed */
+static int choice_ahead(const VmRec *vm, s32 pc, s32 tpl, int stay) {
+    u8 on[ASK_SPAN / 8];
+    const u8 *c = (const u8 *)vm->code + pc * 4;
+    s32 p, last = 0;
+#define ASK_ON(k) (last = (k) > last ? (k) : last, on[(k) >> 3] |= 1 << ((k) & 7))
+    memset(on, 0, sizeof on);
+    ASK_ON(0);
+    for (p = 0; p <= last; p++, c += 4) {
+        s32 op = (s8)c[3], a = VM_ARG(c);
+        if (!((on[p >> 3] >> (p & 7)) & 1) || op == 5) continue; /* (5: the label's end) */
+        if (op == 24) {
+            if (a == VM_LIB_CHOICE) return 1;
+            if (a == VM_LIB_WINDOWS) continue;
+            if ((a == VM_LIB_CLOSE || (a == VM_LIB_WINDOW && !stay)) && (s8)c[-1] == 9 && VM_ARG(c - 4) == tpl)
+                continue; /* this window goes before any choice */
+        }
+        if ((op == 2 || op == 3) && a > 0 && p + a < ASK_SPAN) ASK_ON(p + a); /* jump, jump if 0 */
+        if (op != 2 && p + 1 < ASK_SPAN) ASK_ON(p + 1);
+    }
+#undef ASK_ON
+    return 0;
+}
+
+/* the slot of template tpl's window, -1 when none is open */
+static s32 window_of(s32 tpl) {
+    s32 i;
+    for (i = 0; i < 4; i++)
+        if (D_00389C90[i] && (s8)D_00389C90[0x1030 + i] == tpl) return i;
+    return -1;
+}
+
+/* how the VM's label opened template tpl's window before instruction `pc`: its library (0 or 177), -1 when the label did
+ * not (an earlier part of the script did, and only a window that stays takes a message later) */
+static s32 opened_by(const VmRec *v, s32 pc, s32 tpl) {
+    const u8 *c = (const u8 *)v->code;
+    s32 from = 0, j;
+    for (j = 0; j < 64 && j < v->n; j++)
+        if (v->lbl[j] <= pc && v->lbl[j] > from) from = v->lbl[j];
+    while (--pc > from) {
+        s32 a = VM_ARG(c + pc * 4);
+        if ((s8)c[pc * 4 + 3] == 24 && (a == VM_LIB_OPEN || a == VM_LIB_OPENSTAY) && (s8)c[pc * 4 - 1] == 9 &&
+            VM_ARG(c + pc * 4 - 4) == tpl)
+            return a;
+    }
+    return -1;
+}
+
+/* a question comes up: a window is open and the script that opened it, or put its last message in it, goes on to a
+ * choice with it */
+static int question_coming(void) {
+    s32 t, i, w, n;
+    for (t = 0; t < 2; t++) {
+        VmRec *v = t ? second_vms(&n) : room_vms(&n);
+        for (i = 0; i < n && i < 64; i++, v++) {
+            const u8 *c = (const u8 *)v->code;
+            if (!c || v->pc < 1) continue;
+            for (w = 0; w < 4; w++) {
+                s32 tpl = (s8)D_00389C90[0x1030 + w], by, p;
+                if (!D_00389C90[w]) continue;
+                by = opened_by(v, v->pc, tpl);
+                for (p = v->pc - 1; by < 0 && p >= 2 && (s8)c[p * 4 + 3] != 5; p--) /* a message in this label */
+                    if ((s8)c[p * 4 + 3] == 24 && VM_ARG(c + p * 4) == VM_LIB_MSG && (s8)c[p * 4 - 5] == 9 &&
+                        VM_ARG(c + p * 4 - 8) == tpl)
+                        by = VM_LIB_OPENSTAY;
+                if (by >= 0 && choice_ahead(v, v->pc, tpl, by == VM_LIB_OPENSTAY)) {
+                    printf("kh1-skip: frame %lu: START while a question comes up (template %d): nothing is skipped\n",
+                           kh1_host_frame(), (int)tpl);
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+/* library k at a VM's pc: 4 while the VM is held at a question (above), 0 when the library is to run */
+static s32 question(VmRec *vm, s32 k) {
+    static VmRec opener;
+    s32 i, tpl;
+    if (!kh1_skip_guard || (k != VM_LIB_OPEN && k != VM_LIB_OPENSTAY && k != VM_LIB_MSG)) return 0;
+    tpl = vm->stk[k == VM_LIB_MSG ? vm->sp - 1 : vm->sp];
+    if (D_0037A378 & 1) {
+        i = k == VM_LIB_MSG ? opened_by(vm, vm->pc, tpl) : k;
+        if (!choice_ahead(vm, vm->pc + 1, tpl, i != VM_LIB_OPEN)) return 0;
+        for (i = 0; i < 4; i++) /* a window of the START's still up: the skip run takes it down first */
+            if (D_00389C90[i] && *(s32 *)(D_00629E70 + i * MSGWIN_SIZE + WIN_STATE) != 0) return 4;
+        skip_lift("a question for the player");
+        ask_vm = vm;
+        ask_pc = vm->pc;
+        asked++;
+        return 4;
+    }
+    if (!ask_vm) return 0;
+    if (armed || (&D_002BC740 && D_002BC740 == 1)) return 4; /* a window opened now would go down with the skip run's */
+    if (vm != ask_vm || vm->pc != ask_pc) return 0;
+    if (k == VM_LIB_MSG && window_of(tpl) < 0) {
+        opener.sp = 0;
+        opener.stk[0] = tpl;
+        if (func_001dcad0(&opener, VM_LIB_OPENSTAY) == 4) return 4; /* no free window yet */
+    }
+    ask_vm = 0;
+    printf("kh1-skip: frame %lu: the question comes up (template %d; %u so far)\n", kh1_host_frame(), (int)tpl,
+           (unsigned)asked);
+    return 0;
+}
+
+/* scenelog=1: each choice asked (its template, the script variable its answer goes to and what that holds) and answered */
+static void choice_log(void) {
+    static int was;
+    int now = (int)((*(u64 *)(D_00389C90 + 0x3070) >> 32) & 1);
+    if (kh1_scene_log && was && !now)
+        printf("kh1-skip: frame %lu: the choice answered: %d\n", kh1_host_frame(), (int)*(s32 *)(D_00389C90 + 0x3140));
+    was = now;
+}
+
 #define VM_LIB_NAMEENTRY 392 /* func_001d6600: func_0024d418, the name entry (the raft's, Destiny Islands) */
 #define VM_LIB_SNDEND 409    /* func_001e9048: wait for the end of the event's sounds, then release their bank */
 static s32 lib_call(VmRec *vm, s32 k) {
+    if (question(vm, k) == 4) return 4;
+    if (k == VM_LIB_CHOICE && kh1_scene_log)
+        printf("kh1-skip: frame %lu: a choice: template %d, variable %d (it holds %d)%s\n", kh1_host_frame(),
+               (int)vm->stk[vm->sp - 3], (int)vm->stk[32], (int)vm->stk[vm->sp], window_of(vm->stk[vm->sp - 3]) < 0 ? ": NO WINDOW, passed with no answer" : "");
     if (k == VM_LIB_SNDEND) skip_event_sounds();
     if (k == VM_LIB_NAMEENTRY) { /* skipguard: the name is the player's */
         naming = 1;
@@ -574,6 +733,31 @@ __attribute__((constructor)) static void vm_lib_fix(void) {
     if (D_0037A198[24] == func_001dcad0) D_0037A198[24] = lib_call;
 }
 
+/* scenelog=2: the bytes of the save image's blocks 0-3 (saveimage.c's func_00232cc0: the party, the script's bytes, ...)
+ * that changed since the last event's start or end, as "offset:old>new", so a skipped event can be compared with the
+ * same event played */
+#define SAVE_LOG 0x2400
+extern u8 D_003F8380[] __attribute__((weak));
+static void save_log(const char *why) {
+    static u8 old[SAVE_LOG];
+    static int have;
+    char line[400];
+    int i, n = 0, len = 0;
+    if (kh1_scene_log < 2 || !D_003F8380) return;
+    for (i = 0; i < SAVE_LOG; i++) {
+        if (have && old[i] != D_003F8380[i] && n < 400) {
+            n++;
+            len += snprintf(line + len, sizeof line - len, " %x:%d>%d", i, old[i], D_003F8380[i]);
+        }
+        if (len && (len > (int)sizeof line - 40 || i == SAVE_LOG - 1)) {
+            printf("kh1-skip: frame %lu: save image, %s:%s\n", kh1_host_frame(), why, line);
+            len = 0;
+        }
+        old[i] = D_003F8380[i];
+    }
+    have = 1;
+}
+
 /* skip what START was pressed in: a script movie (ended after its sound's fade) or an event (the game's skip run);
  * 1 when there was one */
 static int skip_it(void) {
@@ -583,6 +767,7 @@ static int skip_it(void) {
     armed = 1;
     arm_rooms = room_changes();
     lift_now = 0;
+    ask_vm = 0;
     printf("kh1-skip: frame %lu: event skipped (the script runs to its end in the game's skip run)\n", kh1_host_frame());
     skip_voices(1);
     win_dump("the skip");
@@ -655,11 +840,15 @@ void kh1_sceneskip_pad_live(u8 *data, int live) {
         win_until = kh1_host_frame() + 3000;
     }
     if (armed && (D_0037A378 & 1)) skip_voices(0);
+    choice_log();
     win_watch();
     if (on || kh1_scene_log) { /* the log's trace of the events START could skip */
         static int was;
         int ev = (D_0037A378 & 2) != 0;
-        if (ev != was) printf("kh1-skip: frame %lu: event %s\n", kh1_host_frame(), ev ? "starts" : "ends");
+        if (ev != was) {
+            printf("kh1-skip: frame %lu: event %s\n", kh1_host_frame(), ev ? "starts" : "ends");
+            save_log(ev ? "an event's start" : "its end");
+        }
         was = ev;
     }
     { /* host/ovr/scenetime.c: the event's voice clips and the windows left up, at its end */
