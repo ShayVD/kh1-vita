@@ -11,23 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 534,
-      "attempt": 1,
-      "branch": "fix/534-script-fades-about-150-of-936-columns",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-534",
-      "started_at": "2026-12-27T07:38Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/cmdbuf.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/ending-load.md",
-        "docs/DEBUG.md",
-        "tests/host/cmdbuf_test.c"
-      ],
-      "agent": "a5816c81b6504a54f",
-      "reported": true
-    },
-    {
       "issue": 540,
       "attempt": 1,
       "branch": "fix/540-widescreen-wide-1-effects-such-as-fire",
@@ -98,6 +81,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/reddit-report-2026-12.md"
       ],
       "agent": "a8251406c38738117"
+    },
+    {
+      "issue": 538,
+      "attempt": 1,
+      "branch": "fix/538-experience-obtained-does-not-appear-on",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-538",
+      "started_at": "2026-12-28T12:50Z",
+      "last_commit_at": null,
+      "files": [
+        "host/ovr/hudicons.c",
+        "host/ovr/overrides.tsv",
+        "tests/port_selftest.sh",
+        "docs/reddit-report-2026-12.md",
+        "docs/native-overlays.md",
+        "tools/vita/build.py",
+        "tools/host/clutupload.py",
+        "tests/host/hudclut_test.c"
+      ],
+      "agent": "coordinator",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1109,11 +1112,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "b3465e66",
     "issues": [
       517,
-      539
+      539,
+      534
     ],
     "merges": [
       "1dd8ddd1",
-      "5ae0e3d3"
+      "5ae0e3d3",
+      "41e7f30d"
     ],
     "step": "collecting"
   },
