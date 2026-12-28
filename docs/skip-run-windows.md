@@ -299,3 +299,68 @@ held:
 - for a held window, its draw fields (`f6`, `anim`, `kind`, `f1c`, position, size, scale).
 
 With `scenelog=0` nothing is printed.
+
+## A skip that passed a question (#536)
+
+2026-12-28, branch `fix/536-skipping-the-weapon-choice-cutscenes`.
+
+### What was reported
+
+A player on a release build: skipping the scene around "are you sure of your choice", after picking up the sword, the
+shield or the staff in the Dive, crashes the game.
+
+### The cause
+
+A script asks with library 88 (`msgwin.c`'s `func_001cac98`). It looks for the open window of a template, puts the
+choices in it and raises the "a choice waits" bit (`D_00389C90.f3070` bit 32). Library 89 waits for that bit, and the
+answer (1 for the first choice, 2 for the second) goes to a script variable.
+
+START was already not taken while that bit is up. But a START before it, in the lines or while the question is still
+being typed, started a skip run, and in a skip run no window opens (libraries 0 and 177 return at once). Library 88
+then found no window and returned without asking. The variable kept what it held, and the scripts of the Dive's
+pedestals (`dh01.ard`) set it to 0 first, which is no answer:
+
+- **Take a weapon** (script 4): neither the "yes" nor the "no" branch ran. The event ended with the weapon neither kept
+  nor put back, and Sora still on the pedestal.
+- **Give one up** (script 5): the same for its first question; the script's own end of the event is in the branches, so
+  the event had no end either. The last question ("is this the form you choose?") is in the same script.
+
+@@RUNS@@
+
+### The fix: the skip ends at the question
+
+The answer is the player's, so a skip run now ends where the script puts a question up (`host/port/sceneskip.c`,
+"The questions"):
+
+- **Seen before it is reached.** When a skip run comes to a window's open or a message, the script's code is read on from
+  there. If it reaches a choice with that window still up, the skip run is lifted, as at the name entry. A close of that
+  window (library 2, or 107 for one that closes by itself) or a wait for all windows (33) before the choice means that
+  the line is not the question's, and it stays skipped.
+- **Put up whole.** The script waits at that instruction until the skip run is over: its windows taken down, their
+  bookkeeping reset, and `D_002BC740` (the frame's copy of the skip bit, which the window tasks read) at 0. Then the
+  question's text and its choices come up as in a full play.
+- **A window that an earlier part opened.** Where the question's text goes into a window that an earlier label opened
+  (Traverse Town's `tw06`, the Dive's islanders in `dh06`), that window was never opened in the skip run. It is opened at
+  the message, as library 177 would.
+- **START while the question comes up** skips nothing: it is the game's, as START at the question already was.
+- **START after the answer** skips the rest of the scene, up to the next question. The answer is kept.
+
+This is part of `skipguard=` (host `KH1_HOST_SKIPGUARD`), on by default. `skipguard=0` passes the question as before.
+
+All 141 choices in the disc's room scripts were checked against this rule: 140 come after such an open in the same
+label, the last one (`tw06`) after its message only. None is in a label that the script's load runs, where a wait would
+never end. Limit: in `tw06` a second window, opened in another label, is not put back after a skip, so its text is
+missing; the question and its choices are there.
+
+The log has these lines (the last two only with `scenelog=1`):
+
+```
+kh1-skip: frame N: skipguard: a question for the player: skip run lifted (K so far), the event goes on as played
+kh1-skip: frame N: the question comes up (template T; K so far)
+kh1-skip: frame N: START while a question comes up (template T): nothing is skipped
+kh1-skip: frame N: a choice: template T, variable V (it holds H)
+kh1-skip: frame N: the choice answered: A
+```
+
+With `scenelog=2` each event's start and end, and each room change, also lists the bytes of the save image (`func_00232cc0`'s blocks 0-3) that
+changed, to compare a skipped event with the same event played.

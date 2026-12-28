@@ -740,8 +740,8 @@ __attribute__((constructor)) static void vm_lib_fix(void) {
 }
 
 /* scenelog=2: the bytes of the save image's blocks 0-3 (saveimage.c's func_00232cc0: the party, the script's bytes, ...)
- * that changed since the last event's start or end, as "offset:old>new", so a skipped event can be compared with the
- * same event played */
+ * that changed since the last event's start or end or room change, as "offset:old>new", so a skipped event can be
+ * compared with the same event played */
 #define SAVE_LOG 0x2400
 extern u8 D_003F8380[] __attribute__((weak));
 static void save_log(const char *why) {
@@ -856,6 +856,11 @@ void kh1_sceneskip_pad_live(u8 *data, int live) {
             save_log(ev ? "an event's start" : "its end");
         }
         was = ev;
+    }
+    if (kh1_scene_log >= 2) {
+        static int rooms;
+        if (rooms != room_changes()) save_log("a room change");
+        rooms = room_changes();
     }
     { /* host/ovr/scenetime.c: the event's voice clips and the windows left up, at its end */
         void kh1_scene_voice_edge(int ev) __attribute__((weak)); /* (weak: lib763_test links sceneskip.c without it) */
