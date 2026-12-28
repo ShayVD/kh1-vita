@@ -211,6 +211,17 @@ source names is never read.
   become cache reads, so nothing is drawn late the first time.
 - **The VPK:** ~150 KB more.
 
+**v0.4.6's seed (2026-12-28).** 237 files: v0.4.5's 211 and 26 more. The generator had not changed since v0.4.5, but
+the start had: a new install with the 211 still compiled 12 fragment shaders.
+
+- The 211 are byte for byte the files that Vita3K's cache holds under the same names, so a shader compiled there is as
+  good as one compiled on a console.
+- The 26 come from that cache: the 12 that the release build compiled at its start, and 14 more that routes had asked
+  for and `tools/vita/shaderkeys.c` (mode 0) finds in the current sources. Shaders made in bulk by tests were left out.
+- Vita3K, the first start of a new install (`shadercache=` a new folder, `shaderlog=1`): 197 shaders ready in 4,221 ms
+  with the 211 (12 compiled, 2,422 ms the first of them), in 15 ms with the 237 (none compiled). Frame ~235 came at
+  15.3 s, not 20.0 s. The copy took 90 ms. Not measured on a console.
+
 **Risks.**
 
 - **A stale seed.** Any change to `shadergen.c`'s output, to `vgl_shader.h`'s adapter or to the UI shaders renames

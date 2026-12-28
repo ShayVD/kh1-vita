@@ -411,7 +411,21 @@ yes, the shield given up yes and "yes". `all-skip` presses START in the first li
 three orders of the pad's read, the scripts and the window tasks in a frame, and does the same through the pause menu's
 "skip".
 
-Not run in Vita3K, covered by the host test only: a question whose text goes into an earlier part's window (`dh06`,
-`tw06`), START after a "no", START at the last question ("is this the form you choose?"), and the pause menu itself (a
-START from a pad file skips without opening it). No run with a skip kept the shield, or gave up the sword or the
-staff. Nothing here has run on the console yet.
+From the pause menu (2026-12-28, the 0.4.6 release build of 1adc9af9 in Vita3K, `runtime/release-next/pausemenu/`):
+the pad file ends as the scene starts, and real button presses choose "Skip scene".
+
+- The sword's scene: START at 6,845, the question at 6,851, its choices at 6,911, answered with circle at 6,997; the
+  scene plays on to its end at 7,405. The shield's: START at 9,001, the question at 9,007, its choices at 9,047.
+- START after the shield's "yes": skipped at 9,885, "is this the form you choose?" at 9,889, its choices at 9,929,
+  answered with circle at 10,059.
+- The sword's scene with `skipguard=0`: `a choice: ... NO WINDOW, passed with no answer` at 6,847, the next event starts
+  at 6,899, and the game crashes. This is the crash of #536, by the report's own steps.
+- A run by keys can miss presses in Vita3K: none arrived while the game's own pause was up (it draws nothing), and in
+  one run none after the first START. Pad files do not: `fix-at` pauses and resumes at a question with STARTs at 7,200
+  and 7,220 and answers at 7,300.
+
+On the console (0.8.324, `choice`, a pad file's STARTs, which skip without opening the menu) all eight questions came up
+and the nine save values were as expected.
+
+Not run, covered by the host test only: a question whose text goes into an earlier part's window (`dh06`, `tw06`), START
+after a "no", and START at the last question. No run with a skip kept the shield, or gave up the sword or the staff.
