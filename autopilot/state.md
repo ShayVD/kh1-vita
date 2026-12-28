@@ -23,24 +23,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     },
     {
-      "issue": 517,
-      "attempt": 1,
-      "branch": "fix/517-a-refused-loose-texture-can-still-show",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-517",
-      "started_at": "2026-12-27T02:20Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/pipes.c",
-        "host/port/texcache.c",
-        "host/include/platform/texcache.h",
-        "host/null/texrefuse.h",
-        "host/vita/keys/keys_gs.c",
-        "tests/host/texrefuse_test.c",
-        "docs/emulation-map.md"
-      ],
-      "agent": "a30a394621af148f5"
-    },
-    {
       "issue": 534,
       "attempt": 1,
       "branch": "fix/534-script-fades-about-150-of-936-columns",
@@ -54,6 +36,53 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/DEBUG.md"
       ],
       "agent": "a5816c81b6504a54f"
+    },
+    {
+      "issue": 539,
+      "attempt": 1,
+      "branch": "fix/539-the-triangle-action-s-green-bar-save",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-539",
+      "started_at": "2026-12-28T09:16Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/tribanner.c",
+        "docs/command-triangle.md"
+      ],
+      "agent": "a422dee4b1538e8e4",
+      "reported": true
+    },
+    {
+      "issue": 540,
+      "attempt": 1,
+      "branch": "fix/540-widescreen-wide-1-effects-such-as-fire",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-540",
+      "started_at": "2026-12-28T09:16Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/view.c",
+        "host/port/canvas.c",
+        "host/port/ppp.c",
+        "host/port/ppp_batch.c",
+        "host/port/pppnat.c",
+        "host/port/pppstep.c",
+        "host/ovr/clip.c",
+        "docs/vita-build.md"
+      ],
+      "agent": "a8a14e27c4931de22"
+    },
+    {
+      "issue": 536,
+      "attempt": 1,
+      "branch": "fix/536-skipping-the-weapon-choice-cutscenes",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-536",
+      "files": [
+        "host/port/sceneskip.c",
+        "tests/host/skipguard_test.c",
+        "docs/skip-run-windows.md"
+      ],
+      "started_at": "2026-12-28T12:28Z",
+      "last_commit_at": null,
+      "agent": "ab6da5967a1645092"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1173,6 +1202,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "pr": 396,
       "merged_at": "2026-12-14T12:30:48Z"
     }
+  ],
+  "gated_waiting": [
+    {
+      "issue": 517,
+      "attempt": 1,
+      "branch": "fix/517-a-refused-loose-texture-can-still-show",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-517",
+      "started_at": "2026-12-27T02:20Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/port/texcache.c",
+        "host/include/platform/texcache.h",
+        "host/null/texrefuse.h",
+        "host/vita/keys/keys_gs.c",
+        "tests/host/texrefuse_test.c",
+        "docs/emulation-map.md",
+        "host/vita/vitagl.c"
+      ],
+      "agent": "a30a394621af148f5",
+      "reported": true,
+      "gated": true
+    }
   ]
 }
 ```
@@ -1200,7 +1252,7 @@ continue.
 
 (The coordinator's short log: one line per tick that changed something.)
 
-- Others' issues (the owner, 2026-11-18): an open issue authored by anyone but `owner_login`, or assigned to anyone but `owner_login`, is never labelled, commented on or dispatched unless the owner says so in chat. The coordinator drops them (and `external[]`) from `$I` before `pick` and `stop-check`. No `needs-owner` labels for them.
+- Others' issues (the owner, 2026-12-28: "yes take on any issues other people have filed including those 3"; replaces the hands-off rule of 2026-11-18): issues filed by anyone but `owner_login` are worked on. They are queued by `autopilot/external-issues.json`, which `python3 autopilot/refresh_issues.py $I.all $I autopilot/external-issues.json` adds to the local list `$I` after each `gh issue list`; it also names new ones not queued yet. Nothing is labelled, edited, commented on or closed on GitHub for them without the owner's yes. Still hands off: the owner's own issues assigned to someone else (#121-#124, #326, #380).
 - Push (the owner, 2026-11-18: "yes push autopilot after merges"): after each merge into `autopilot` (a batch or a revert), `git push origin autopilot`. Nothing else is pushed; no PRs.
 - `external[]` (kh1-vita addition): open issues another session works on; the coordinator drops them from `$I` before `pick` and never dispatches them. #164 (2026-11-18, the owner).
 - Vita3K: `shot=` pictures are black and kh1 has no window-capture hold protocol, so gate step 4 (pictures) is off (`shots.enabled: false`) until it does. kh1 logs no `vpk-perfcount` lines yet, so gate step 5 skips (BASE has none) until a phase-8 issue adds them.
@@ -1804,3 +1856,9 @@ continue.
 - 2026-12-27T07:54Z vita 8: #531 gate PASS, merged into batch/135 (31ee0cbe); filed #535 (saves past the 64th are not listed, p2)
 - 2026-12-27T08:09Z hardware: **the owner's Vita has 0.8.322 now** (batch 134, /Users/shayvandam/Projects/kh1-vita/runtime/autopilot/artifacts/vita/1142e955.vpk; owner's words 2026-12-27: "add latest develop build to vita"; READBACK IDENTICAL, eboot SHA-1 ced2c920; log runtime/hw-0.8.322-install): put THIS back after any run. Not started after the install. No runs approved: the Vita stays the owner's until they say it is free
 - 2026-12-28T09:13Z vita 8: the Mac slept from about 12-27 09:30 to 12-28 09:12 (local), nothing was lost: #517's worker was cut off by the network with its runs done, resumed; #534's grabs were made with the screen locked and are being redone. Batch 135 (#531) testing
+- 2026-12-28T09:16Z vita 8: the owner reported two faults on 0.8.322: filed and dispatched #539 (the green Save bar has no top edge) and #540 (wide=1: effects and munny vanish past the 4:3 edge). #536 (crash when a Station of Awakening choice scene is skipped), #537, #538 are another player's: not touched, the owner was asked
+- 2026-12-28T09:24Z vita 8: #517 attempt 1 reported: texthin=1 (default): a frame past the texture budget gives back texels the GPU has instead of refusing (tt at 16 MiB: 976 refusals and 8 of 8 pictures wrong before, 0 and 8 of 8 identical after); default routes give 0 back. Its tile-format.patch (vitagl.c: a tile copy of the same bytes but another format sampled black at 8 MiB) reviewed and committed on the branch by me. The nk == 3 check (off by default) may read texels being freed: diagnostic only. Console pair owed: texthin=0 / 1. Gating
+- 2026-12-28T09:50Z vita 8: batch 135 (611b658f): build rc 0, make test-linux exit 0
+- 2026-12-28T10:01Z vita 8: #517 gate PASS on 0db00dc5: goes into batch 136 (135 is testing)
+- 2026-12-28T12:28Z vita 8: the owner: "yes take on any issues other people have filed including those 3". Queued through autopilot/external-issues.json: #536 (dispatched), #537, #538, #413, #414, #389; covered already: #126, #127, #383 (PR 475, unreleased). #517 (gate PASS) moved from workers to gated_waiting: merge it into batch/136 first, and dispatch nothing that touches its files (texcache.c, vitagl.c, pipes.c, keys_gs.c, docs/emulation-map.md) before that. The Mac slept again 10:11-12:03.
+- 2026-12-28T12:36Z vita 8: the owner said yes to downloading the log zips of #413 and #414: in runtime/issue-413-logs and runtime/issue-414-logs (not in Git). Monstro's chambers read their palettes from pages the GPU drew (300-1,015 ms of readback waits a window, 0 in the Mouth): the first suspect for the black rooms, not proven. Atlantica's logs name no cause; its nine saves reach the rooms. Notes in autopilot/external-issues.json.
