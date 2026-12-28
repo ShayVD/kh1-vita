@@ -83,21 +83,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a8251406c38738117"
     },
     {
-      "issue": 538,
+      "issue": 537,
       "attempt": 1,
-      "branch": "fix/538-experience-obtained-does-not-appear-on",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-538",
-      "started_at": "2026-12-28T12:50Z",
+      "branch": "feat/537-option-to-invert-left-right-camera",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-537",
+      "started_at": "2026-12-28T13:28Z",
       "last_commit_at": null,
       "files": [
-        "host/ovr/hudicons.c",
-        "host/ovr/overrides.tsv",
-        "tests/port_selftest.sh",
-        "docs/reddit-report-2026-12.md",
-        "docs/native-overlays.md",
-        "tools/vita/build.py",
-        "tools/host/clutupload.py",
-        "tests/host/hudclut_test.c"
+        "README.md",
+        "docs/port-menu.md",
+        "docs/vita-build.md",
+        "host/vita/keys/keys_gpu.c",
+        "host/vita/main.c",
+        "host/vita/menu.c",
+        "host/vita/pad.c",
+        "host/vita/vita.h",
+        "tests/host/rcam_test.c",
+        "tests/port_selftest.sh"
       ],
       "agent": "coordinator",
       "reported": true
@@ -1113,12 +1115,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       517,
       539,
-      534
+      534,
+      538
     ],
     "merges": [
       "1dd8ddd1",
       "5ae0e3d3",
-      "41e7f30d"
+      "41e7f30d",
+      "a6aa93b2"
     ],
     "step": "collecting"
   },
