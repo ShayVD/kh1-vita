@@ -56,10 +56,12 @@
       "files": [
         "host/ovr/hudicons.c",
         "host/ovr/overrides.tsv",
-        "tests/host/ovr_test.c",
         "tests/port_selftest.sh",
         "docs/reddit-report-2026-12.md",
-        "docs/native-overlays.md"
+        "docs/native-overlays.md",
+        "tools/vita/build.py",
+        "tools/host/clutupload.py",
+        "tests/host/hudclut_test.c"
       ],
       "depends": [],
       "done": [

@@ -33,9 +33,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/cmdbuf.c",
         "host/vita/keys/keys_gpu.c",
         "docs/ending-load.md",
-        "docs/DEBUG.md"
+        "docs/DEBUG.md",
+        "tests/host/cmdbuf_test.c"
       ],
-      "agent": "a5816c81b6504a54f"
+      "agent": "a5816c81b6504a54f",
+      "reported": true
     },
     {
       "issue": 540,
@@ -1888,3 +1890,5 @@ continue.
 - 2026-12-28T13:05Z vita 8: #245 checked in the owner's play logs of 0.8.322 (runtime/owner-play-20261228): 70 reads of the file at lsn 582016, all on the read thread, none with the old 1.4 s stall (29-30 pictures/s at most of them, the worst single frame near one 354 ms). The 600-655 ms frames left in those logs are a room's load (4:1, and the first room), not this file
 - 2026-12-28T13:06Z vita 8: #539 gate PASS (d42f5d1c): waits in gated_waiting for batch 136, after #517. #413 took its workers[] place. Console: 15:6 black, 16:14 after it in the same run is right: only the first map with palette animations after a start is black
 - 2026-12-28T13:14Z vita 8: #538's cause (the munny and EXP numbers, never seen in any build): the HUD's palette sheet is one 1,024-byte image on the PS2 and two variables in the decomp (D_00648230, D_006483B0), 200 KiB apart in our link, so CSA 6 and 7 go up as zeros; the Vita's own hudadd_0.bin has the empty palette. The coordinator wrote the fix itself (one override and a host test with a mutant; ../kh1-vita-issue-538, 0620b3f9): a test relink and Vita3K pictures are queued (runs/issue-538-1/build.sh, pics.sh), then the gate. A scan of the uploads with constant sizes finds no second case; reads past a split variable by other means are not covered (worth an ASAN run of the host with global red zones). #414 is ready to dispatch (brief-414.md, worktree made) when a workers[] place is free. #389: six Deep Jungle rooms look complete on the console
+- 2026-12-28T13:18Z vita 8: #534 reported (reports/534-1.md) and gating (gate-534-1.log): the script's fades sample exactly on the edge between two texels, and 105 of 654 columns showed their left neighbour; tgtedge=1 moves such a sprite's s half a texel on (0 of 654; the GS model shows none). Its test patch for cmdbuf_test.c is applied (aa529bea) and the file added to the issue. Open: one of its four runs with the rule on had dark triangles over the faces at frame 4044 (runs/issue-534-1/fin/win-4044.png); most likely the emulator's vertex fault (#453), not proven: repeat goto=16,31,61 with batch 136's VPK before the frame is judged. Owed on the console: goto=16,31,61, pictures at 3954 or 4238, default against tgtedge=0
+- 2026-12-28T13:18Z vita 8: #538's fix in a test relink (runs/issue-538-1/hudclut.vpk): hud.c's caller jumps to the override; pictures queued on the dj route. A one-file relink with an override row stopped with a TypeError in tools/vita/build.py (readelf names the file only when it gets two): one line, on #538's branch (d1498d64)
