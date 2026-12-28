@@ -295,6 +295,34 @@ base commit), and the HUD grabs at frames 4,600 and 6,600 byte-identical to 0.8.
 Note for Vita3K pad runs: Encore's v3k_run.sh does not add `skipscenes=1` for a pad (hw_run.sh's hw.game hook
 does), so pass it.
 
+### #414: the underwater rooms fill the wide screen (2026-12-28)
+
+A player's report: with `wide=1` all of Atlantica was drawn 4:3, with bars, and Sora stood right of the middle. Every
+other world was right.
+
+**Why.** The room table has a bit for a slow underwater sway (roomload.c sets D_002BC734 from it). It is set in the 17
+rooms of Atlantica and in Agrabah's room 17, and nowhere else. In those rooms sceneeff.c `func_001032b0` copies the 3D
+target into the Z area each frame and draws the copy back as 16 swaying columns. The columns come from C and already
+span the view. The copy is a static packet (D_002A5CE0, 16 strips), and it stayed 512 wide: it took the left 512 of the
+view's 678 columns and put them where the 4:3 canvas lies, 83 columns from the view's left edge. So the picture moved
+right by the margin, lost its right quarter, and both sides showed what the copy had not written.
+
+The packet was missed because it has no send of its own. The sway builds a chain at run time and queues the packet in
+it by reference (dmapool.c `func_00106cd0`, a REF tag), while host/null/dmawalk.c matched host/port/fullscreen.c's rows
+against the start of a send only. The lens grid sends the same data by a tag of its own (D_002A5FD0), which had a row.
+
+**What changed.** A row can now name data that a chain queues by reference (`KH1_FS_REF`, platform/fullscreen.h). The
+walk stretches those qwords alone, not the chain round them, and only in a send that has no row itself, so the lens
+grid is drawn as before. The row also keeps the packet's own offset: its strips lie 1.5 pixels left of their texels,
+and stretching that offset too would have made it 1.985 pixels, which blends every pixel from two texels and leaves the
+last column the sway reads unwritten. With the offset kept, each pixel of the copy is one texel, as on the PS2 (to a
+sixteenth of a pixel, by which the stretch rounds a strip's edge).
+
+It follows `wide=`; there is no switch of its own. With `wide=0` and `wide=2` the table is not in use, so nothing
+changes there. The rows' check, tools/host/fscheck.py, now also walks the packets queued by reference (19 of them, all
+the sway's) and fails on the table without the new row. tests/host/fullscreen_test.c runs the real table under the walk
+with the sway's chain and the lens grid's send.
+
 ## The mod menu (2026-10-31)
 
 **2026-12-03: superseded by docs/port-menu.md.** The menu now has three tabs (Settings, Gameplay, Debug), opens by

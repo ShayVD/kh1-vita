@@ -150,17 +150,21 @@ static void view(s32 m) {
 /* the sway under a view m sixteenths wider at each side (0: the PS2's), with the inset u0 */
 static void sway_case(const char *what, s32 m, u32 u0) {
     s32 w = 8192 + 2 * m, last, reads;
-    u32 k, ok_x, ok_off, ok_fan;
+    u32 k, i, ok_x, ok_off, ok_fan;
     view(m);
     walk(what, sway(m, u0));
     CHECK("16 strips and 16 fans of two triangles", ngot == 48);
     if (ngot != 48) return;
     /* the copy: strips that meet from the view's left edge to its right, each texel on its own pixel: X is 1.5 pixels
-     * left of u as in the packet, whatever the view's width (1.5: the bilinear sample is one texel's middle) */
+     * left of u as in the packet, whatever the view's width (1.5: the bilinear sample is one texel's middle), to the
+     * sixteenth that the stretch rounds an edge by (canvas.c scale13); scaled with the rest it would be 2 pixels */
     for (k = 0, ok_x = ok_off = 1; k < 16; k++) {
         if (got[k].prim != 0x116 || got[k].n != 2 || GU(k, 0) != kh1_canvas_stretch_u((s32)(k * 512), w) ||
             GU(k, 1) != kh1_canvas_stretch_u((s32)(k * 512 + 512), w) || (k && GX(k, 0) != GX(k - 1, 1))) ok_x = 0;
-        if (GX(k, 0) + m - GU(k, 0) != -24 || GX(k, 1) + m - GU(k, 1) != -24) ok_off = 0;
+        for (i = 0; i < 2; i++) {
+            s32 d = GX(k, i) + m - GU(k, i) + 24;
+            if (d < -1 || d > 1 || (!m && d)) ok_off = 0;
+        }
     }
     CHECK("the copy's strips over the whole view", ok_x && GU(0, 0) == 0 && GU(15, 1) == w && GX(0, 0) <= -m);
     CHECK("the copy one texel a pixel", ok_off);
