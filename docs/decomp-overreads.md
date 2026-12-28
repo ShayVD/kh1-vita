@@ -289,7 +289,8 @@ there are at most 98 before it. Two things can still hide a save, both only by h
 (the search compares letters exactly; the Vita's card does not), and a name longer than the pattern.
 
 `tests/host/mcnames_test.c` checks both rules on made-up folders, with twelve broken copies that it must catch. One card
-there has all 99 saves beside 20 other folders, made in three orders.
+there has all 99 saves beside 20 other folders, and the test gives its names in five orders: the folder's own, which
+differs between file systems, and four it chooses.
 
 ## Indexes that come from the disc
 
