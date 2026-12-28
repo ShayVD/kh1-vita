@@ -266,35 +266,6 @@ load) did not get past frame 4, as no run on the test Vita did that night (vu1-r
 state op's new word is 0 as before. Checked with gxmcheck's hashes (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`,
 dive_en.txt to 3,000 frames, no `KH1_HOST_WIDE`): all 24 hashes (the display and 3D targets at 12 frames) equal to main's.
 
-### #465: the menus' panels fill the wide screen (2026-12-18, `widemenu=`)
-
-The owner's 0.8.307 run (`wide=1 renderer=native`): the field menu and the save / load menus looked "stuck at the
-smaller view". Vita3K grabs with tests/host/pads/menus_wide_vita.txt (save 07 from the card's copy `mc-autopilot`;
-the Load Menu at 2,250, the field menu at 3,900, Items at 4,300) showed what stayed 4:3: not the 3D capture or
-blur (neither menu draws one: the field menu's backdrop is opaque) but the menus' **window fills**: the header
-(MENU, the place's name), the footer (munny, time, the help line) and the Load Menu's
-dark veil over the title. Under `wide=1` the sides showed the near-black backdrop (field menu) or the
-title's white (Load Menu, pixels (245, 245, 245) at x 100 and 1,800 of the 1,920-wide window), while the rules
-between the panels already ran edge to edge (session 101).
-
-Those fills are window-relative (winpart.nostrict.c `func_00205938` flat, `func_00205e30` gradient, from the
-window's `xb0` / `xb8`) and the menus' panel windows sit at canvas 0, 512 wide. Off the PS2 a fill that covers
-the whole canvas now runs to the view's edges (renderer-spec 5.4 "#465"); text, boxes, lists and narrower
-windows stay in the centred canvas, unstretched. **`widemenu=1`** (the default) does this; **`widemenu=0`** keeps
-the fills 4:3 for comparisons (host: `KH1_HOST_WIDEMENU=0`). The log says which (`kh1-vita: widemenu=1 ...`,
-under `wide=1` only). `wide=0` and `wide=2` have no margin, so nothing changes there. tests/host/winfill_test.c
-links the two functions and checks the wide, narrow, `widemenu=0`, 4:3 and zoomed cases (it fails before #465).
-
-**Checked in Vita3K** (VPK 0.8.307 + #465 against 0.8.307, the same pad): under `wide=1` the header, footer and veil
-reach both edges (the Load Menu's sides now the veil's grey over the title's white, the field menu's the header's
-and footer's blue), the panels' text and boxes in the same place; `wide=2`, `wide=0` and `wide=1 widemenu=0`
-give the old picture at every sampled pixel. The tt route (goto=3,0,0, tt_vita.txt, 7,000 frames): every
-vpk-perfcount counter within 2 % of batch 110's but gs.snap.pages (0.746 to 0.766 a frame, +2.7 %, a different
-base commit), and the HUD grabs at frames 4,600 and 6,600 byte-identical to 0.8.307's. Not checked on the Vita.
-
-Note for Vita3K pad runs: Encore's v3k_run.sh does not add `skipscenes=1` for a pad (hw_run.sh's hw.game hook
-does), so pass it.
-
 ### #540: effects and munny up to the wide view's edges (2026-12-28)
 
 The owner's report (`wide=1` on the Vita): fire, munny and other effects disappear past the 4:3 part of the screen.
@@ -356,6 +327,35 @@ Still bounded at 4:3: the lens flares' own test (kelnscls.nostrict.c `func_00192
 packet's 512 columns), so a flare dims at the 4:3 edge and is out half a box past it.
 
 None of this has been run on a Vita yet: the pictures and counts above are Vita3K's and the host's.
+
+### #465: the menus' panels fill the wide screen (2026-12-18, `widemenu=`)
+
+The owner's 0.8.307 run (`wide=1 renderer=native`): the field menu and the save / load menus looked "stuck at the
+smaller view". Vita3K grabs with tests/host/pads/menus_wide_vita.txt (save 07 from the card's copy `mc-autopilot`;
+the Load Menu at 2,250, the field menu at 3,900, Items at 4,300) showed what stayed 4:3: not the 3D capture or
+blur (neither menu draws one: the field menu's backdrop is opaque) but the menus' **window fills**: the header
+(MENU, the place's name), the footer (munny, time, the help line) and the Load Menu's
+dark veil over the title. Under `wide=1` the sides showed the near-black backdrop (field menu) or the
+title's white (Load Menu, pixels (245, 245, 245) at x 100 and 1,800 of the 1,920-wide window), while the rules
+between the panels already ran edge to edge (session 101).
+
+Those fills are window-relative (winpart.nostrict.c `func_00205938` flat, `func_00205e30` gradient, from the
+window's `xb0` / `xb8`) and the menus' panel windows sit at canvas 0, 512 wide. Off the PS2 a fill that covers
+the whole canvas now runs to the view's edges (renderer-spec 5.4 "#465"); text, boxes, lists and narrower
+windows stay in the centred canvas, unstretched. **`widemenu=1`** (the default) does this; **`widemenu=0`** keeps
+the fills 4:3 for comparisons (host: `KH1_HOST_WIDEMENU=0`). The log says which (`kh1-vita: widemenu=1 ...`,
+under `wide=1` only). `wide=0` and `wide=2` have no margin, so nothing changes there. tests/host/winfill_test.c
+links the two functions and checks the wide, narrow, `widemenu=0`, 4:3 and zoomed cases (it fails before #465).
+
+**Checked in Vita3K** (VPK 0.8.307 + #465 against 0.8.307, the same pad): under `wide=1` the header, footer and veil
+reach both edges (the Load Menu's sides now the veil's grey over the title's white, the field menu's the header's
+and footer's blue), the panels' text and boxes in the same place; `wide=2`, `wide=0` and `wide=1 widemenu=0`
+give the old picture at every sampled pixel. The tt route (goto=3,0,0, tt_vita.txt, 7,000 frames): every
+vpk-perfcount counter within 2 % of batch 110's but gs.snap.pages (0.746 to 0.766 a frame, +2.7 %, a different
+base commit), and the HUD grabs at frames 4,600 and 6,600 byte-identical to 0.8.307's. Not checked on the Vita.
+
+Note for Vita3K pad runs: Encore's v3k_run.sh does not add `skipscenes=1` for a pad (hw_run.sh's hw.game hook
+does), so pass it.
 
 ## The mod menu (2026-10-31)
 
