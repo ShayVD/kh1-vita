@@ -4651,13 +4651,25 @@ static void bg_compare(Target *s, Target *d) {
  *   - the destination in targets, the source in none: GS memory has the source's bytes, so the destination's blocks are
  *     pended from it, as an upload's are;
  *   - both in targets: the pixels may be the GPU's alone: #454's path, as before.
+ * #543 (pendhi=1, docs/native-rb.md "Copies of a target's upper bits"): a T8H, T4HL or T4HH rectangle in the pages of a
+ * target of CT24 pixels (the display, the Z area as colour, the movie) touches none of them: a room's texture sheet
+ * lies in the display's upper byte, and Monstro's chambers copy a cell of it onto another ten times a second, which moved
+ * 64 x 256 of the picture itself.  Into a CT32 target such a copy pends its bits from GS memory, as an upload does, and
+ * never moves a colour
  * The check (2) finds both sets again texel by texel, by the blocks' numbers as an upload's list has them, and counts the
  * transfers whose sets differ; and for a copy of whole blocks it compares the destination's blocks in the frame copy of
  * GS memory with the source's (the model made the copy; a block loaded again later in the same frame also differs) */
+/* PENDHI-TEST-BEGIN (tests/host/pendhi_test.c: the copies, #543) */
 int kh1_vita_blitmap = 1;
 volatile u32 kh1_vita_bm_none, kh1_vita_bm_lost, kh1_vita_bm_gs, kh1_vita_bm_gpu, kh1_vita_bm_checked, kh1_vita_bm_bad,
     kh1_vita_bm_blk, kh1_vita_bm_blkbad, kh1_vita_bm_blkold;
 extern volatile u32 kh1_gsmem_snap_stale;
+volatile u32 kh1_vita_ph_copies; /* #543: the copies of upper bits so far */
+/* a target (tgt_key) of CT24 pixels, for a rectangle in an upper-bits format: none of its bits are there */
+static int bm_apart(u32 key, u32 psm) {
+    u32 rt = key & 0xFF;
+    return pend_fmt(psm) >= 2 && (rt == KH1_RT_DISPLAY || rt == KH1_RT_ZCOLOR || rt == KH1_RT_MOVIE);
+}
 /* the targets (bit i: r->tgt[i]) with pixels in the pages of a w x h rectangle at (x, y) of the buffer bb (BITBLTBUF's
  * half: BP, BW, PSM), one address every 8 x 8 texels (a block's smallest side: every block is met); ~0u for a format the
  * model does not have */
@@ -4673,6 +4685,8 @@ static u32 bm_targets(const KH1CmdRec *r, u32 bb, u32 x, u32 y, u32 w, u32 h) {
         }
     for (i = 0; i < r->ntgt && i < KH1_CMD_TARGETS; i++) {
         u32 f = r->tgt[i] >> 8 & 0xFFF;
+        if (bm_apart(r->tgt[i], psm))
+            continue;
         for (q = f; q < f + r->tpages[i] && q < 512; q++)
             if (pg[q >> 5] >> (q & 31) & 1) {
                 m |= 1u << i;
@@ -4697,7 +4711,7 @@ static u32 bm_check_targets(const KH1CmdRec *r, u32 bb, u32 x, u32 y, u32 w, u32
             u32 b = bm_block(bb, xx, yy);
             for (i = 0; i < r->ntgt && i < KH1_CMD_TARGETS; i++) {
                 u32 b0 = (r->tgt[i] >> 8 & 0xFFF) * 32;
-                if (b >= b0 && b < b0 + r->tpages[i] * 32)
+                if (b >= b0 && b < b0 + r->tpages[i] * 32 && !bm_apart(r->tgt[i], bb >> 24 & 63))
                     m |= 1u << i;
             }
         }
@@ -4731,9 +4745,11 @@ static void bm_check(const KH1CmdRec *r, const KH1CmdXfer *x, u32 src, u32 dst) 
 /* the transfer x by its real blocks: 1 done (no target's pixels move), 0 #454's path */
 static int blit_map(const KH1CmdRec *r, const KH1CmdXfer *x) {
     u32 src = bm_targets(r, x->bb_lo, x->sx, x->sy, x->w, x->h), dst = bm_targets(r, x->bb_hi, x->dx, x->dy, x->w, x->h), i;
+    int hi = pend_fmt(x->bb_hi >> 24 & 63) >= 2; /* #543 */
     if (kh1_vita_blitmap >= 2)
         bm_check(r, x, src, dst);
-    if (src == ~0u || dst == ~0u || (src && dst)) {
+    kh1_vita_ph_copies += hi;
+    if (src == ~0u || dst == ~0u || (src && dst && !hi)) {
         kh1_vita_bm_gpu++;
         return 0;
     }
@@ -4750,6 +4766,7 @@ static int blit_map(const KH1CmdRec *r, const KH1CmdXfer *x) {
         pend_add(&tgt[i], r->tgt[i], x, x->dx, x->dy, x->w, x->h);
     return 1;
 }
+/* PENDHI-TEST-END */
 
 static int pend_outside(const Target *t, u32 b) {
     u32 pg = ((b & 0x3FFF) - t->fbp * 32) >> 5 & 511;
