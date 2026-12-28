@@ -11,18 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 334,
-      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
-      "started_at": "2026-12-26T16:52Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/final-boss-gpu.md"
-      ],
-      "agent": "a9ca4290fbee7999e",
-      "reported": true
-    },
-    {
       "issue": 534,
       "attempt": 1,
       "branch": "fix/534-script-fades-about-150-of-936-columns",
@@ -92,6 +80,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-12-28T12:56Z",
       "last_commit_at": null,
       "agent": "aac9045a7c78d895b"
+    },
+    {
+      "issue": 414,
+      "attempt": 1,
+      "branch": "fix/414-atlantica-aspect-ratio-bugs-frame-drops",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-414",
+      "started_at": "2026-12-28T13:27Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/fullscreen.c",
+        "host/include/platform/fullscreen.h",
+        "tools/host/fscheck.py",
+        "tests/host/fullscreen_test.c",
+        "docs/vita-build.md",
+        "docs/reddit-report-2026-12.md"
+      ],
+      "agent": "a8251406c38738117"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1096,7 +1102,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 136,
+    "lane": 8,
+    "branch": "batch/136",
+    "base": "b3465e66",
+    "issues": [
+      517,
+      539
+    ],
+    "merges": [
+      "1dd8ddd1",
+      "5ae0e3d3"
+    ],
+    "step": "collecting"
+  },
   "external": [
     164
   ],
@@ -1200,40 +1220,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "merged_at": "2026-12-14T12:30:48Z"
     }
   ],
-  "gated_waiting": [
+  "gated_waiting": [],
+  "held": [
     {
-      "issue": 517,
-      "attempt": 1,
-      "branch": "fix/517-a-refused-loose-texture-can-still-show",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-517",
-      "started_at": "2026-12-27T02:20Z",
+      "issue": 334,
+      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
+      "started_at": "2026-12-26T16:52Z",
       "last_commit_at": null,
       "files": [
-        "host/null/pipes.c",
-        "host/port/texcache.c",
-        "host/include/platform/texcache.h",
-        "host/null/texrefuse.h",
-        "host/vita/keys/keys_gs.c",
-        "tests/host/texrefuse_test.c",
-        "docs/emulation-map.md",
-        "host/vita/vitagl.c"
+        "docs/final-boss-gpu.md"
       ],
-      "agent": "a30a394621af148f5",
-      "reported": true,
-      "gated": true
-    },
-    {
-      "issue": 539,
-      "attempt": 1,
-      "branch": "fix/539-the-triangle-action-s-green-bar-save",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-539",
-      "started_at": "2026-12-28T09:16Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/tribanner.c",
-        "docs/command-triangle.md"
-      ],
-      "agent": "a422dee4b1538e8e4",
+      "agent": "a9ca4290fbee7999e",
       "reported": true
     }
   ]
@@ -1882,3 +1880,5 @@ continue.
 - 2026-12-28T13:18Z vita 8: #538's fix in a test relink (runs/issue-538-1/hudclut.vpk): hud.c's caller jumps to the override; pictures queued on the dj route. A one-file relink with an override row stopped with a TypeError in tools/vita/build.py (readelf names the file only when it gets two): one line, on #538's branch (d1498d64)
 - 2026-12-28T13:25Z vita 8: **batch 135 landed** (804466fc; #531): the save list leaves out folders not numbered 01 to 99. 11 routes rc 0, make test-linux 71 PASS, host link check rc 0. Two counters on tt read "worse" and are run-to-run spread (this batch changes host/port/mc_dir.c only): gs.snap.pages 939 -> 966 pages in 2,100 frames, gpu.gsreads 8 -> 12 in 900 (batches 130 to 132: 175 to 490). VPK build/VPK/KH-Vita-0.8.323-batch135.vpk, not installed: the owner's Vita keeps 0.8.322 until they say otherwise
 - 2026-12-28T13:25Z vita 8: console session (runtime/hw-0.8.322-free), first readings: #521 holds (sk5-on: "stopped 1 effects: -8/18143:1" at 3,397, the next room at 3,413) and #524 holds (sk4-on: START in a line at 5,726, its voice stopped there, the next room at 5,846, over at 5,852). sk3-on never reached Traverse Town's event on this card. New: in sk4-on and sk5-on the memory card stood still for 4.2 to 4.7 s at 67.8 s (a disc read and the log's writer both), and skipguard took the read under way for a wait of the player's and lifted the skip (sk5-on, frame 3,811). The two runs follow two picture runs (28 MB of pictures each way): see whether later runs still do it. The guard's half is filed
+- 2026-12-28T13:27Z **owner, in chat:** "once we have my 2 issues fixed, and other peoples issues resolved, then stop current work. install the build on my vita and ill test, and we'll plan a release." The set: #539 #540 (the owner's), #389 #413 #414 #536 #537 #538 (others'). Nothing else is dispatched from here. One batch (136) with all of them, plus #517 and #534, which are finished. Then: check them on the console, leave that build installed (the owner's yes is the line above), stop the loop, and plan a release with the owner. Nothing is said on others' issues on GitHub before the owner has tested
+- 2026-12-28T13:27Z #334's entry moved from workers[] to held[] (still held for the owner's own words; nothing about it changed), so that #414 has a place
