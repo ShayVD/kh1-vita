@@ -38,20 +38,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a5816c81b6504a54f"
     },
     {
-      "issue": 539,
-      "attempt": 1,
-      "branch": "fix/539-the-triangle-action-s-green-bar-save",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-539",
-      "started_at": "2026-12-28T09:16Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/tribanner.c",
-        "docs/command-triangle.md"
-      ],
-      "agent": "a422dee4b1538e8e4",
-      "reported": true
-    },
-    {
       "issue": 540,
       "attempt": 1,
       "branch": "fix/540-widescreen-wide-1-effects-such-as-fire",
@@ -83,6 +69,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-12-28T12:28Z",
       "last_commit_at": null,
       "agent": "ab6da5967a1645092"
+    },
+    {
+      "issue": 413,
+      "attempt": 1,
+      "branch": "fix/413-monstro-background-rendering-bugs",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-413",
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/include/platform/cmdbuf.h",
+        "host/null/gsregs.c",
+        "host/null/gsmem.c",
+        "host/null/pipes.c",
+        "host/vita/keys/keys_gs.c",
+        "tests/host/cmdbuf_test.c",
+        "tests/host/gsmem_test.c",
+        "docs/gs-clut-readback.md",
+        "docs/reddit-report-2026-12.md"
+      ],
+      "started_at": "2026-12-28T12:56Z",
+      "last_commit_at": null,
+      "agent": "aac9045a7c78d895b"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1224,6 +1231,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a30a394621af148f5",
       "reported": true,
       "gated": true
+    },
+    {
+      "issue": 539,
+      "attempt": 1,
+      "branch": "fix/539-the-triangle-action-s-green-bar-save",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-539",
+      "started_at": "2026-12-28T09:16Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/tribanner.c",
+        "docs/command-triangle.md"
+      ],
+      "agent": "a422dee4b1538e8e4",
+      "reported": true
     }
   ]
 }
@@ -1864,3 +1885,5 @@ continue.
 - 2026-12-28T12:36Z vita 8: the owner said yes to downloading the log zips of #413 and #414: in runtime/issue-413-logs and runtime/issue-414-logs (not in Git). Monstro's chambers read their palettes from pages the GPU drew (300-1,015 ms of readback waits a window, 0 in the Mouth): the first suspect for the black rooms, not proven. Atlantica's logs name no cause; its nine saves reach the rooms. Notes in autopilot/external-issues.json.
 - 2026-12-28T13:02Z vita 8: the owner: "vita is free for testing too", "on 192.168.1.11": a session runs on the installed 0.8.322 (runtime/hw-0.8.322-free, queue.txt; nothing is installed). Reproduced there: #413 (12:5, 12:7, 8:16, 8:17 black) and #414 (9:0, 9:1, 9:15, 8:17 with bars at wide=1). Causes: #413 the palette animations' pass gives whole pages of palettes to a GPU target made of zeros (frame dump, mon-fd/kh1.log); #414 the underwater sway queues its full-screen copy by reference, so the wide stretch table never matches it (the room flag is set in Atlantica's 17 rooms and Agrabah 17 only). Both written into autopilot/external-issues.json
 - 2026-12-28T13:02Z vita 8: #413 dispatched 12:56Z (agent aac9045a7c78d895b, ../kh1-vita-issue-413, branch fix/413-monstro-background-rendering-bugs = develop + #517's branch); its workers[] entry waits for #539's gate to free a slot (5 at most). The five background shells that watched the Vita session, batch 135, #539's gate and two monitors ended together with code 144 at 12:54Z; the programs themselves went on
+- 2026-12-28T13:05Z vita 8: #245 checked in the owner's play logs of 0.8.322 (runtime/owner-play-20261228): 70 reads of the file at lsn 582016, all on the read thread, none with the old 1.4 s stall (29-30 pictures/s at most of them, the worst single frame near one 354 ms). The 600-655 ms frames left in those logs are a room's load (4:1, and the first room), not this file
+- 2026-12-28T13:06Z vita 8: #539 gate PASS (d42f5d1c): waits in gated_waiting for batch 136, after #517. #413 took its workers[] place. Console: 15:6 black, 16:14 after it in the same run is right: only the first map with palette animations after a start is black
