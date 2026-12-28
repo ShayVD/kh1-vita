@@ -230,7 +230,8 @@ A sprite off the edge, a scaled one, a filtered one and every other texture keep
 
 | | pictures | pixels that differ |
 | --- | --- | --- |
-| tt, dj, di3scene, dcscene, outside their fades | 8 each | none |
+| tt, di3scene, dcscene, outside their fades | 8 each | none |
+| dj | 7 (an eighth, at 2900, is black on both sides) | none |
 | the menus | 3 | none |
 | tt's own script fade (3430 to 3470) | 5 | in 277 to 299 of 960 columns, by 7 to 70 at most |
 | room 31's fades at 3954 and 4238 in the 4:3 view (`wide=0`) | 2 | in 207 of 960 columns |
