@@ -1480,9 +1480,10 @@ static void replay_anim(const KH1CmdRec *r) {
             rt_img = &img[0][0];
             rt_w = IW;
             rt_h = IH;
-        } else if (c->pslot >= 0) { /* a square: its CLUT by its TEX0, its entries by its slot */
-            for (k = 0; k < AN_N && an_pal[k].v != (c->d->tex0_hi >> 5 & 0x3FFF) - 0x3E00; k++) {}
-            if (k == AN_N) continue;
+        } else if (c->pslot >= 0) { /* a square: which one by its place, its CLUT's entries by its slot */
+            v = kh1_cmd_verts(r, c);
+            for (k = AN_N, j = 0; j < 3; j++) k = v[j].x / 16 < k ? (u32)(v[j].x / 16) : k;
+            if (k >= AN_N) continue;
             an_draws++;
             for (e = x = 0; e < (an_pal[k].big ? 256u : 16u); e++) x += an_gpu[c->pslot][e] != an_want[k][e];
             an_wrong[k] += x != 0;
@@ -1544,9 +1545,7 @@ static void an_run(int cpu) {
     static u32 idx[64];
     u32 f, k, moved = 0, still, anim, n0 = kh1_gs_clutcpu_n[0], n1 = kh1_gs_clutcpu_n[1];
     kh1_gs_clutcpu = cpu;
-    kh1_gsmem_reset();
-    memset(an_img, 0, sizeof an_img);
-    memset(an_gpu, 0, sizeof an_gpu);
+    kh1_gsmem_reset(); /* (the GPU's side stays: an_img, an_gpu) */
     memset(an_wrong, 0, sizeof an_wrong);
     an_draws = an_srcs = an_passes = 0;
     for (k = 0; k < 64; k++) idx[k] = 0x76543210u ^ k * 0x11111111u;
