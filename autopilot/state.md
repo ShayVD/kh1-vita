@@ -1008,6 +1008,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-12-22T14:11Z",
       "what": "\"vita is not available for a while continue without it\": no hardware runs, installs or log pulls until the owner says the Vita is back; hardware A/Bs queue in perf_candidates, work goes on in Vita3K and the host"
+    },
+    {
+      "at": "2026-12-28T22:53Z",
+      "what": "\"continue loop, with just testong on vita3k for now\": the loop runs again; no hardware run, install, copy or log read until the owner says so; console A/Bs queue in perf_candidates"
     }
   ],
   "attempts": {
@@ -1834,3 +1838,4 @@ continue.
 - 2026-12-28T21:36Z vita 8: on the owner's "Yes, post them", the replies about v0.4.6 are on the players' tickets. Closed: #389, #413, #536, #537, #538. Open: #383 until a player has listened, #414 for Atlantica's frame drops. #469 was closed before; its reporters have the link too. Texts: `runtime/release-next/replies/`
 - 2026-12-28T21:44Z vita 8: the owner: "lets draft a release issue for vitadb", "its an update issue this time". The port is on VitaDB already (`kh1-vita`, entry 2002, v0.4.5, ShayVD & Galetote), so the draft is an [UPDATE] for Rinnegatamante/VitaDB-contributions. It and four screenshots from the owner's Vita are in `runtime/release-next/vitadb/`. Not filed: that needs the owner's yes
 - 2026-12-28T21:50Z vita 8: the owner filed the VitaDB update: https://github.com/Rinnegatamante/VitaDB-contributions/issues/688 (the draft's text with the four screenshots; the title is "[UPDATE] Kingdom Hearts - VITA REMIX", the name in the text `kh1-vita`). Entry 2002 shows v0.4.5 until VitaDB's maintainer has handled it
+- 2026-12-28T22:53Z **owner, in chat:** "continue loop, with just testong on vita3k for now". The loop runs again (VitaDB's update is filed and stays as it is, their words: "leave it as is"). Nothing touches the Vita; what only a console can show waits. First: every open ticket is read against today's code, sorted by what the host and Vita3K can prove
