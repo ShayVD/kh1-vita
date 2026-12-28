@@ -612,7 +612,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "pendlazy=1 now writes held uploads at the end of an unused frame",
       "ab": "Traverse Town with the pause menu, this build against 0.8.310; one pendlazy=2 run",
       "read": "pictures/s in the menu; the pendskip line: waits for the GPU at a frame end (must stay near 0) and 0 differed",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "2026-12-28, 0.8.322: check run pendlazy=2 in the item menu, 1,992 held blocks compared, 0 differed, 0 waits for the GPU"
     },
     {
       "issue": 486,
@@ -705,7 +706,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "attab=1 (the transfer address table: 1.5 Mi addresses, looked up by a hash; at the fight end 501 misses to 164)",
       "ab": "room 8 Darkside fight (goto=1,8,20), attab=0 against 1, one VPK",
       "read": "GS worker busy ms and w_load_gen share, frames 4500-5300; the heap: line (2 MiB more .bss)",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "2026-12-28, 0.8.322: room 8, GS worker -3 % against attab=0, one run a side; pictures/s not judged from one run"
     },
     {
       "issue": 512,
@@ -719,7 +721,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "natvbixc=1: the index copy as 512-byte pages, 4 MiB of heap and not 24",
       "ab": "ttnew and di3new, natvbixc=0 vs default",
       "read": "heap: least free room (13,088 KiB in the 0.8.312 tt run); heapres=; the GPU thread join time; natvbixc= no room 0",
-      "status": "queued",
+      "status": "no-gain",
       "needs": "hardware",
       "hw": {
         "routes": [
@@ -729,14 +731,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "b": [
           "natvbixc=0"
         ]
-      }
+      },
+      "result": "2026-12-28, 0.8.322: pictures/s the same with natvbixc=0 (tt, di3, one run a side); the least free heap in di3 is 21.3 MiB against 6.0"
     },
     {
       "issue": 516,
       "what": "ldunder=1: the item menu stored frame left as GS memory holds it",
       "ab": "itemsslot, ldunder=0 vs default, interleaved",
       "read": "frames 3700-8600: pictures/s (46-55 on 0.8.312), GS worker busy (1,814 ms), w_load_big (628 ms), texture lookups (308 ms), blocks hashed (~790 a picture); ldunder= about 740 left and 28 stored a picture",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
       "hw": {
         "routes": [
@@ -745,22 +748,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "b": [
           "ldunder=0"
         ]
-      }
+      },
+      "result": "2026-12-28, 0.8.322: item menu 55.3 pictures/s against 43.5 with ldunder=0, two runs a side; GS worker 1,413 ms a window against 1,827"
     },
     {
       "issue": 521,
       "what": "skipsnd=1: a skip run stops its event sounds at library 409",
       "ab": "Disney Castle rooms 4 and 5 with START, sound on, skipsnd=0 vs default",
       "read": "room 4: goto=2,1,1 skipchain=0 pad tests/host/pads/dc_hangar_skip_vita.txt; room 5: goto=2,5,6 pad runs/issue-438-1/pad-r5.txt; both skipscenes=1 scenelog=2 awake=1 snd=1 mc-autopilot. A skipsnd: line, no lifted line, the next room within 1-2 s; skipsnd=0 names room 5 holder in its sound: line",
-      "status": "queued",
-      "needs": "hardware"
+      "status": "gain",
+      "needs": "hardware",
+      "result": "2026-12-28, 0.8.322: the skip in Disney Castle room 5 ends with skipsnd=1 (sk5-on); a one-off card stall lifted one of them (#541)"
     },
     {
       "issue": 520,
       "what": "pkpart=1: blocks uploaded in part drawn from the kept copies too",
       "ab": "pkpart=0 vs default, twice a side: di3new, tt, and by hand the shot (goto=2,5,6 pad runs/issue-438-1/pad-r5-play.txt frames=7800) and f8 (goto=1,8,20 pad runtime/hw-0.8.312/f8-1/pad.txt frames=6600)",
       "read": "pkpart= line (off-screen CPU blocks near 0), ms in uploads into targets written by the CPU, scene begin (own) for off-screen waits (f8 had 235, 1,194 ms), gpu ops: begin, pendkeep ms, pictures/s, vitaGL memory free. Expected ~0.5 ms a picture in di3, ~2 ms in the shot",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
       "hw": {
         "routes": [
@@ -770,15 +775,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "b": [
           "pkpart=0"
         ]
-      }
+      },
+      "result": "2026-12-28, 0.8.322: the Darkside fight's end 29.9 pictures/s against 29.7 with pkpart=0, GPU thread -6 %, two runs a side; tt and di3 inside the spread"
     },
     {
       "issue": 513,
       "what": "snapbits=1: an upload pages test by 16 words instead of 512 bits",
       "ab": "room 8: snapbits=0 vs 1 with ldprof=1, then without",
       "read": "goto=1,8,20 pad tests/host/pads/di8_darkside_win_vita.txt mc-autopilot skipscenes=1 cdasync=0 snd=0 scenelog=1 frames=6600; python3 runs/issue-513-1/hook.py 3424:4500 RUN...: hook us an upload (Vita3K 4.2-5.3 to 2.2-2.3); then the worker busy time and w_load_gen",
-      "status": "queued",
-      "needs": "hardware"
+      "status": "no-gain",
+      "needs": "hardware",
+      "result": "2026-12-28, 0.8.322: room 8, GS worker -6 % against snapbits=0, pictures/s the same, two runs a side"
     }
   ],
   "owner_decisions": [
@@ -1820,3 +1827,4 @@ continue.
 - 2026-12-28T15:22Z #540: gate PASS (tests ran 374 s), merged into batch/136 as e23f034e, noted on the issue (8 of 9 with #413)
 - 2026-12-28T15:22Z #536: reported (c14bf80d: a skip run ends at a question; 8 questions put up and answered, the saved bytes equal an unskipped run's), ask-mutants.patch and vita-build-doc.patch applied (4c28dc19), gating
 - 2026-12-28T15:28Z #536: gate PASS (tests ran 343 s), merged into batch/136 as 845d4693. Batch 136 is complete (#517 #539 #534 #538 #537 #414 #540 #413 #536) and testing: the VPK, the routes and the counters in one part, `make test-linux` and `make test-linux-link` beside them (runtime/autopilot/b136.sh)
+- 2026-12-28T16:02Z vita 8: batch 136 (76743c5c: #517 #534 #536 #537 #538 #539 #540 #413 #414) built, KH-Vita-0.4.26, SHA-1 of the eboot 03f34b35; its routes, the Linux set and the link check run. Console, 0.8.322, seven queued A/Bs judged (perf_candidates, runtime/hw-0.8.322-free/RESULTS.md): #516 the item menu 55.3 pictures/s against 43.5, #520 the Darkside fight's end 29.9 against 29.7 with 6 % less GPU thread; #513, #477, #505, #482 no gain in pictures. Next: the build on the owner's Vita once the routes pass (their yes of 2026-12-28), runtime/hw-0.8.324/check.sh.
