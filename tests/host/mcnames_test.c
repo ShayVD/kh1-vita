@@ -6,8 +6,12 @@
  *   endings  one folder at a time, every pair of the characters in ENDS: listed when the pair is 01 to 99, and only then.
  *   card     the issue's card, 01 99 00 AA d9 1x: 01 and 99, in that order, the 64 bytes of each those "*" gives.
  *   others   every other search still finds all of them: "*", a full name, "?" elsewhere, a save's own files.
- *   parts    a folder left out takes no place: not one of the caller's (maxent), not one of the search's 64 names.
- *            The game asks once (mode 0); a further part (mode 1) is empty, as before.
+ *   parts    a folder left out takes no place of the caller's (maxent).  The game asks once (mode 0); a further part
+ *            (mode 1) is empty, as before.
+ *   many     #535: a card with all 99 saves beside 20 other folders, made in three orders (a folder gives its names in an
+ *            order of its own): all 99, in name order; with room for fewer, the first of them; and nothing is written past
+ *            the caller's count.  Before, the search kept the first 64 names it met, so some saves were missing from the
+ *            menus and the save menu showed their rows as empty.
  *   log      nothing for a card with only good names; one line with the number of folders, once.
  *   card kept   the searches change no folder's name and make or remove none. */
 /* as mc_dir.c: without it a 32-bit Linux build's readdir() stops at once on ext4 / overlayfs (#171) */
@@ -106,7 +110,7 @@ int main(int argc, char **argv) {
     static char before[4096], after[4096];
     char end[3] = "", line[512], p[700];
     const char *a, *b;
-    int i, n, ok, good, listed = 0;
+    int i, n, o, ok, good, listed = 0;
     if (argc < 2) return 2;
     top = argv[1];
     log_to_file();
@@ -180,6 +184,46 @@ int main(int argc, char **argv) {
     CHECK("parts: 64 saves beside six other folders", n == 64 && ok == 64);
     names(after, sizeof after);
     CHECK("card kept: 70 folders", strlen(before) == 70 * 16 && strcmp(before, after) == 0);
+
+    /* many */
+    for (o = 0; o < 3; o++) {
+        static const char *const made[] = {"many up", "many down", "many mixed"};
+        static char joined[8192];
+        int k, len;
+        use(made[o]);
+        for (i = 0; i < 119; i++) {
+            k = o == 0 ? i : o == 1 ? 118 - i : i * 50 % 119; /* 50 and 119 share no divisor: each number once */
+            if (k < 99) {
+                snprintf(end, sizeof end, "%02d", k + 1);
+                make(end);
+            } else if (k < 105) {
+                make(bad[k - 99]);
+            } else {
+                snprintf(p, sizeof p, "%s/%s-%d", card, k & 1 ? "AAAA" : "ZZZZ", k);
+                if (mkdir(p, 0777) != 0) { perror(p); exit(2); }
+            }
+        }
+        names(before, sizeof before);
+        n = find(GAME, 0, 99, tbl);
+        for (i = ok = 0; i < n; i++) {
+            snprintf(p, sizeof p, "BISLPS-25198-%02d", i + 1);
+            ok += strcmp(name(tbl[i]), p) == 0 && find(p, 0, 99, all) == 1 && memcmp(all[0], tbl[i], 64) == 0;
+        }
+        snprintf(line, sizeof line, "%s: all 99 saves in name order (%d listed, %d of them right)", made[o], n, ok);
+        CHECK(line, n == 99 && ok == 99);
+        n = find(GAME, 0, 10, all);
+        CHECK("many: the first ten", n == 10 && memcmp(all, tbl, 10 * 64) == 0);
+        for (i = 10 * 64, ok = 1; i < 99 * 64; i++) ok &= all[0][i] == 0xEE;
+        CHECK("many: nothing past the caller's ten", ok);
+        n = find(GAME, 0, 0, all);
+        for (i = 0, ok = 1; i < 99 * 64; i++) ok &= all[0][i] == 0xEE;
+        CHECK("many: room for none", n == 0 && ok);
+        n = find("*", 0, 99, all);
+        for (i = len = 0; i < n; i++) len += snprintf(joined + len, sizeof joined - len, "%s/", name(all[i]));
+        CHECK("many: * gives the first 99 of the 119 names", n == 99 && strncmp(joined, before, len) == 0);
+        names(after, sizeof after);
+        CHECK("card kept: 119 folders", strlen(before) > 1800 && strcmp(before, after) == 0);
+    }
 
     /* endings */
     use("ends");

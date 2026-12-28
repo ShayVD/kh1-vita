@@ -370,7 +370,11 @@ MCNAMES_MUT=('no folder left out|s/^        if (saves && !mc_numbered(de->d_name
              "the ones not looked at|s/ && s\[1\] >= '0' && s\[1\] <= '9' && / \&\& /"
              "09 to 99 left out|s/ && s\[1\] <= '9' && / \&\& s[1] < '9' \&\& /"
              'every search cut|s/^    saves = strcmp(pat, MC_SAVES) == 0;/    saves = 1;/'
-             'a folder left out takes a place|s/^    while (nde < 64 && /    while (nde + left < 64 \&\& /'
+             'a folder left out takes a place|s/^        if (i >= room) continue;/        if (i >= room - left) continue;/'
+             'the first 64 names only|s/^    room = maxent - n;/    room = maxent < 64 ? maxent - n : 64 - n;/'
+             'a full table takes no more names|s/^        if (i >= room) continue;/        if (i >= room || nde == room) continue;/'
+             'one name too many|s/^        if (i >= room) continue;/        if (i > room) continue;/'
+             "the folder's own order|s/, de->d_name) > 0; i--);/, de->d_name) > 256; i--);/"
              'said at every search|s/^        said = 1;/        said = 0;/')
 for m in "${MCNAMES_MUT[@]}"; do
   sed "${m#*|}" "$ROOT/host/port/mc_dir.c" > "$W/mc_dir_mut.c"
