@@ -9,24 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 5,
-  "workers": [
-    {
-      "issue": 535,
-      "attempt": 1,
-      "branch": "fix/535-saves-past-64",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-535",
-      "started_at": "2026-12-28T18:10Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/mc_dir.c",
-        "tests/host/mcnames_test.c",
-        "tests/port_selftest.sh",
-        "docs/decomp-overreads.md"
-      ],
-      "agent": "coordinator",
-      "reported": true
-    }
-  ],
+  "workers": [],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
   "hardware_runs": [
     {
@@ -300,6 +283,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "result": "34/34 rc=0, dj-keep0 hung at the start (#514); srcback=1 -12 % GS worker at the fight end; the other 12 A/Bs no gain in pictures",
       "owner": "run anything you need on vita when its free. continue loop.",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.312"
+    },
+    {
+      "target": "vita",
+      "date": "2026-12-28",
+      "vpk": "KH-Vita-0.8.326-batch138.vpk",
+      "sha1": "ab6c097c",
+      "eboot_sha1": "b17cebf6, read back identical, stays installed",
+      "commit": "3197652c (built at 94bf26a4)",
+      "fps": {
+        "aw-queen-fight (the owner's play)": 29.9
+      },
+      "result": "2/2 rc=0: the load and save lists right with 5 saves, Monstro 7 pictures without the box; the owner played 23 minutes (Wonderland): no crash, 0 short sound buffers, \"everything looked and sounded fine\"",
+      "owner": "install the build on my vita and ill test / fix it now / Done playing",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.326"
     }
   ],
   "perf_candidates": [
@@ -1105,10 +1102,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-137",
-        "commit": "e2beed42"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-138",
+        "commit": "3197652c"
       },
-      "last_good": "e2beed42"
+      "last_good": "3197652c"
     }
   },
   "lanes": [
@@ -1820,3 +1817,4 @@ continue.
 - 2026-12-28T16:44Z vita 8: **batch 136 landed** (802a5e1f; #517 #534 #536 #537 #538 #539 #540, and the players' #413 #414; #389 needed no code): 11 routes rc 0, make test-linux 74 PASS, host link check PASS (now a part of its own, `b136.sh link`, 964 s). Counters called worse and why: tt event, tt walk, tt2 walk, di3 day end (vtx.kib +3 to 14 %, gs.blocks +5 to 7 %, gs.cluts +5 to 11 %) are #540's effect sprites past the 4:3 edge, ppp.steps / effects / parts identical; dj prog.binds +2.0 % the same; gummi gpu.gsreads 582 -> 864 in 900 frames is run-to-run spread (440 to 1,312). #534's dark triangles at frame 4044 did not come back in three repeats. VPK build/VPK/KH-Vita-0.8.324-batch136.vpk, installed on the owner's Vita at 16:20 (READBACK IDENTICAL, their yes of 2026-12-28), where runtime/hw-0.8.324/check.sh looks at each fix; the first runs (Monstro 12:5 and 12:7, Atlantica 9:1 9:0 9:15, the munny number, the save bar) are right.
 - 2026-12-28T17:48Z vita 8: 0.8.324's console list is done, 27 runs rc 0 (runtime/hw-0.8.324/RESULTS.md): the eight fixes are seen on the console, and one fault: Monstro's rooms copy a 64 x 256 piece of the display to its top left corner (#543: a texture animation in the display's upper bits taken for a copy of its pixels; 0.8.322 did the same under its black walls). Fixed in a566f5db, batch 137 (151cf19d) builds and tests; its console check waits for the VPK (runtime/hw-0.8.325). A line that stayed on the screen in Atlantica is the test's `goto=` leaving a room while a place name is up, not the game
 - 2026-12-28T18:41Z vita 8: **batch 137 landed** (e2beed42; #543): 11 routes rc 0, make test-linux PASS (2,022 s), host link check PASS (1,888 s on a busy machine). One counter called worse, gummi gpu.gsreads 864 -> 1,066 in 900 frames: the known spread (440 to 1,312). On the owner's Vita (0.8.325, installed 17:57): 36 pictures of Monstro's rooms without the box, 5 of 14 with it when pendhi=0 (runtime/hw-0.8.325/RESULTS.md). #149 closed: goto=3,1,0 used a door of room 0; through its own doors (rows 8 and 10) the Second District has its floor. #535 (the owner: "fix it now"): fixed in 7596d6b7, gate PASS; the search keeps the first names in name order in the caller's table, so all 99 saves are listed. In Vita3K a made-up card of 99 shows "Game data 64" before and 99 after. Batch 138 next.
+- 2026-12-28T20:16Z vita 8: **batch 138 landed** (3197652c; #535): 11 routes rc 0, make test-linux PASS (142 parts, 3,119 s), host link check PASS (1,791 s). Two counters called worse, dj gpu.gsreads 0.040 -> 0.080 (0.080 in batch 132 too) and gummi gs.snap.pages 2.061 -> 2.124 (2.06 to 2.26 in the 14 before): spread; every object but main.c.o and mc_dir.c.o is the same bytes as in batch 137. The first Linux run failed on a test's broken copy that the container's folder order hid: mcnames_test now chooses the order itself (863bf1e7). tools/vita/build.py compiles the platform files four at a time (422255a1): 18 min 40 s against about 24. 0.8.326 is on the owner's Vita (runtime/hw-0.8.326/RESULTS.md); the owner played it and said everything looked and sounded fine, and asked for develop to go to main as a pull request. The owner's set of 2026-12-28 (#539 #540; #389 #413 #414 #536 #537 #538; #543, #535) is done; nothing else is dispatched until the release is planned.

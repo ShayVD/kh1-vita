@@ -281,11 +281,13 @@ port as on the PS2 (`D_00643800` 6,336 bytes, `D_006450C0` 396, `D_00645250` 5,9
 - The load menu and the save menu left some saves out. Which ones depended on the folder.
 - The save menu showed their rows as empty. Saving there wrote nothing: the first step makes the save's folder, the
   port answers -4 ("it exists"), and the menu stops with its error window (savemenu.nostrict.c, state 29:
-  `func_002348a0` gives 3). So no save was overwritten. This is read from the code.
+  `func_002348a0` gives 3). So no save was overwritten. Seen in Vita3K with a made-up card of 99 saves: the build before
+  lists 64, and saving in the row of one that is left out ends with "Save failed." and changes no file on the card.
 
 The search now looks at every name and keeps the first ones in name order, as many as the caller asked for, in the
 caller's own table. The table cannot run over with 99 entries: only a save in an empty row adds an entry (state 48), so
-there are at most 98 before it. Two things can still hide a save, both only by hand: a folder's name in small letters
+there are at most 98 before it (in Vita3K: a card of 98 saved into its free row lists 99, and the new save loads). Two
+things can still hide a save, both only by hand: a folder's name in small letters
 (the search compares letters exactly; the Vita's card does not), and a name longer than the pattern.
 
 `tests/host/mcnames_test.c` checks both rules on made-up folders, with twelve broken copies that it must catch. One card
