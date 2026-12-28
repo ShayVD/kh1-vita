@@ -30,6 +30,15 @@
  *     the START, and an object's voice (a stream of kind 1 that a slot of D_00551670 names).  An object's voice that
  *     starts in the skip run, an object's sound, and any voice after the skip run (over, lifted, or into the next room)
  *     play on; skipsnd=0 and a played event stop nothing.
+ *   - issue 536 (the Dive's sword, shield and staff): a skip run that comes to a question ends there.  A small script VM
+ *     (play) runs labels of the shape of the disc's through the port's library call, with stand-ins for the window
+ *     libraries (msgwin.c's) and the window tasks (objwin.c's: under D_002BC740, the skip bit as latched once a frame, a
+ *     window goes down without its slot being freed), in both orders of the latch and the scripts in a frame.  A START in
+ *     the lines before the question, or in the frames before it: the question comes up with its text and its choices, and
+ *     the variable gets the player's answer, not what it held.  A START while the question comes up, or at it, skips
+ *     nothing and reaches the game; one after the answer skips to the end and the answer stays.  A question whose text goes
+ *     into a window that an earlier label opened (Traverse Town's tw06, the Dive's islanders) comes up too; a window that is
+ *     closed before any choice ends no skip run; with skipguard=0 the question is passed, as before.
  * Built (tests/port_selftest.sh): gcc -std=gnu89 -O1 -w -DKH1_HOST -Iinclude -Ihost/include
  * tests/host/skipguard_test.c host/port/sceneskip.c. */
 #include <stdio.h>
@@ -46,9 +55,11 @@ static int streams_used(void);
 u8 D_00551670[4 * 0x14]; /* the 4 object sounds: state +0, kind +1, address +0xc */
 /* the game's dispatcher; library 409 as event/sound.c's func_001e9048: 6 (done) when no stream and no sound of bank -8
  * is in use, else 4 (wait); 250, 443 and 512 as waits for every stream (func_0011e340) */
+static s32 win_lib(VmRec *vm, s32 k);
+static int scripted; /* a script's label runs (issue 536): the window libraries too */
 s32 func_001dcad0(VmRec *vm, s32 k) {
-    (void)vm;
     disp_calls++;
+    if (scripted) return win_lib(vm, k);
     if (k == 250 || k == 443 || k == 512) return streams_used() ? 4 : 6;
     return k == 409 ? (streams_used() || se_used(-8) ? 4 : 6) : 2;
 }
@@ -61,7 +72,12 @@ u8 D_00389C90[0x4000], D_00629E70[0x400];
 u8 D_0063D640[0x2100]; /* the sound driver's status block: streams at +0x1800 (kind +0, used +4), 0x48 bytes each */
 VmRec D_0038D170[2], D_0039A580[1], D_003A7990[1], D_003B4DA0[1];
 static int resets;
-void func_001caae0(void) { resets++; }
+void func_001caae0(void) { /* msgwin.c: the windows' bookkeeping: slots +0, templates +4, messages queued +0x1010 */
+    resets++;
+    memset(D_00389C90, 0, 12);
+    memset(D_00389C90 + 0x1010, 0, 32);
+}
+s32 D_002BC740; /* the skip bit as the frame's tasks read it */
 static unsigned long frame;
 unsigned long kh1_host_frame(void) { return frame; }
 int kh1_movie_skip(void) { return 0; }
@@ -245,6 +261,235 @@ static void quiet(void) {
     memset(D_00551670, 0, sizeof D_00551670);
     clip_stops = stops = stop_due = 0;
     clip_due = 0;
+}
+
+/* issue 536: the message windows (msgwin.c, objwin.c) and a script VM.  A window's messages are shown a frame after it is
+ * open; one that stays (library 177) is idle (4) after its last, one that does not closes itself */
+#define WST D_00389C90
+#define TST (D_00389C90 + 4)
+#define CNT ((s32 *)(D_00389C90 + 0x1010))
+#define IDS ((s8 *)(D_00389C90 + 0x1030))
+#define CHOICE_BIT (*(u64 *)(D_00389C90 + 0x3070) >> 32 & 1)
+#define WIN(i) (*(s32 *)(D_00629E70 + (i) * 0xb0 + 0x18)) /* Win.state: 0 no window */
+static s32 msg[8][4], shown[8], win_stay[4], win_age[4];
+static s32 script_var;     /* the question's variable */
+static s32 ask_seen, ask_tpl, ask_text, ask_choices, ask_frame;
+static int script_done, wait_left;
+static s32 slot_of(s32 tpl) {
+    s32 i;
+    for (i = 0; i < 4 && !(WST[i] && IDS[i] == tpl); i++) ;
+    return i < 4 ? i : -1;
+}
+static s32 win_lib(VmRec *vm, s32 k) {
+    s32 *sp = vm->stk + vm->sp, i, tpl;
+    int skip_on = D_0037A378 & 1;
+    switch (k) {
+    case 0:
+    case 177: /* open a template's window */
+        if (skip_on) { vm->sp--; return 2; }
+        tpl = sp[0];
+        for (i = 0; i < 4 && WST[i]; i++) ;
+        if (i >= 4 || TST[tpl]) return 4;
+        vm->sp--;
+        WST[i] = TST[tpl] = 1;
+        IDS[i] = tpl;
+        WIN(i) = 1;
+        win_stay[i] = k == 177;
+        win_age[i] = shown[tpl] = 0;
+        return 2;
+    case 1: /* a message for a template */
+        vm->sp -= 2;
+        if (skip_on) return 2;
+        if (CNT[sp[-1]] < 4) msg[sp[-1]][CNT[sp[-1]]++] = sp[0];
+        return 2;
+    case 2: /* close */
+        i = slot_of(sp[0]);
+        vm->sp--;
+        if (i >= 0) { WIN(i) = 0; TST[(int)IDS[i]] = 0; CNT[(int)IDS[i]] = 0; WST[i] = 0; }
+        return 2;
+    case 8: /* wait sp[0] frames */
+        if (skip_on || ++wait_left > sp[0]) { vm->sp--; wait_left = 0; return 2; }
+        return 4;
+    case 33: /* wait for the windows */
+        return !skip_on && (WST[0] | WST[1] | WST[2] | WST[3]) ? 4 : 2;
+    case 107: /* wait for a template's */
+        if (TST[sp[0]] != 0 && TST[sp[0]] != 4) return 4;
+        vm->sp--;
+        return 2;
+    case 88: /* the choice, in the window of template sp[-3] */
+        i = slot_of(sp[-3]);
+        if (i < 0) return 2;
+        ask_seen++;
+        ask_tpl = sp[-3];
+        ask_choices = WIN(i) ? CNT[ask_tpl] : -1;
+        ask_text = -1;
+        for (i = 0; i < 4; i++) /* the other window up: the question's text */
+            if (WST[i] && WIN(i) && IDS[i] != ask_tpl) ask_text = msg[(int)IDS[i]][CNT[(int)IDS[i]] - 1];
+        ask_frame = frame;
+        *(u64 *)(D_00389C90 + 0x3070) |= 1ull << 32;
+        vm->sp -= 4;
+        return 2;
+    case 89:
+        return CHOICE_BIT ? 4 : 2;
+    }
+    return 2;
+}
+static void win_tasks(void) {
+    s32 i;
+    for (i = 0; i < 4; i++) {
+        s32 tpl = IDS[i];
+        if (!WIN(i)) continue;
+        if (D_002BC740 == 1) { WIN(i) = 0; continue; } /* down with no close callback */
+        if (++win_age[i] < 3 || CHOICE_BIT) continue;
+        if (shown[tpl] < CNT[tpl]) { shown[tpl]++; win_age[i] = -60; TST[tpl] = WST[i] = 2; }
+        else if (win_stay[i]) TST[tpl] = WST[i] = 4;
+        else if (CNT[tpl]) { WIN(i) = 0; WST[i] = TST[tpl] = 0; CNT[tpl] = 0; }
+    }
+}
+static void answer(s32 a) { /* the player's: func_001cac60, and the script's next window goes with the question's */
+    s32 i;
+    script_var = a;
+    *(u64 *)(D_00389C90 + 0x3070) &= ~(1ull << 32);
+    for (i = 0; i < 4; i++) if (WST[i]) { WIN(i) = 0; TST[(int)IDS[i]] = 0; CNT[(int)IDS[i]] = 0; WST[i] = 0; }
+}
+#define I(op, a) ((s32)((op) << 24 | ((a) & 0xffffff)))
+#define PUSH(a) I(9, a)
+#define LIB(k) I(24, k)
+#define END I(5, 0)
+static s8 script[256 * 4 + 1];
+static VmRec *svm = &D_0038D170[0];
+/* a script of `n` words with its labels; the VM starts at label `at` */
+static void load(const s32 *w, int n, int at) {
+    int i, k;
+    memset(D_00389C90, 0, sizeof D_00389C90);
+    memset(D_00629E70, 0, sizeof D_00629E70);
+    memset(svm, 0, sizeof *svm);
+    for (i = 0; i < n; i++) /* (at an odd address, as on the disc) */
+        for (k = 0; k < 4; k++) script[1 + i * 4 + k] = (s8)(w[i] >> (k * 8));
+    svm->code = script + 1;
+    svm->sp = -1;
+    svm->lbl[svm->n++] = 0;
+    for (i = 0; i < n - 1; i++) if ((w[i] >> 24 & 0xff) == 5) svm->lbl[svm->n++] = i + 1;
+    svm->pc = svm->lbl[at];
+    scripted = 1;
+    script_done = wait_left = ask_seen = 0;
+    script_var = 0;
+    D_002BC740 = 0;
+}
+/* the VM's instructions of one frame, till one says "wait" (4) or the label ends; `next`: the label after it, or -1 */
+static int label_at;
+static void vm_frame(const int *next) {
+    int guard = 0;
+    while (!script_done && guard++ < 400) {
+        const u8 *c = (const u8 *)svm->code + svm->pc * 4;
+        s32 a = c[0] | c[1] << 8 | (s8)c[2] << 16, r = 2;
+        switch (c[3]) {
+        case 5:
+            label_at = next[label_at];
+            if (label_at < 0) { script_done = 1; D_0037A378 &= ~2; return; }
+            svm->pc = svm->lbl[label_at];
+            continue;
+        case 9: svm->stk[++svm->sp] = a; break;
+        case 16: svm->stk[++svm->sp] = script_var; svm->stk[32] = a; break;
+        case 2: svm->pc += a; continue;
+        case 3: svm->pc += svm->stk[svm->sp--] == 0 ? a : 1; continue;
+        case 24: r = D_0037A198[24](svm, a); break;
+        }
+        if (r & 2) svm->pc++;
+        if (r & 4) return;
+    }
+}
+static int latch_first; /* the frame's order: the skip bit latched before the scripts run, or after */
+static u8 script_frame(int start, const int *next) {
+    u8 b = pad(start);
+    if (latch_first) D_002BC740 = D_0037A378 & 1;
+    vm_frame(next);
+    if (!latch_first) D_002BC740 = D_0037A378 & 1;
+    win_tasks();
+    return b;
+}
+/* the script from its first label with a START at frame `at` (0: none) and the answer `a` 20 frames after each question;
+ * `n` frames at most.  start_game: the START reached the game; skipped: a skip run came of it */
+static int start_game, skipped, held_slots, over_at;
+static void play(const s32 *w, int words, const int *next, int at, s32 a, int n) {
+    int i;
+    D_0037A378 = 0;
+    load(w, words, 0);
+    pad(0);
+    pad(0);
+    D_0037A378 = 2;
+    D_002BBDE0 = 3;
+    label_at = start_game = skipped = held_slots = 0;
+    over_at = -1;
+    for (i = 1; i <= n && !script_done; i++) {
+        u8 b = script_frame(i == at, next);
+        if (i == at) {
+            start_game = !(b & 0x08);
+            skipped = (D_0037A378 & 1) != 0 || !start_game;
+        }
+        if (CHOICE_BIT && frame - ask_frame == 20) answer(a);
+    }
+    if (script_done) over_at = i;
+    for (i = 0; i < 4; i++) pad(0);
+    for (i = 0; i < 4; i++) held_slots += WST[i] && !WIN(i); /* a slot whose window is gone: the next open waits */
+    scripted = 0;
+}
+#define LINE(t, m) PUSH(t), LIB(0), PUSH(t), PUSH(m), LIB(1), LIB(33)
+#define ASK(t) PUSH(t), PUSH(1), PUSH(2), I(16, 2308), LIB(88), LIB(89)
+/* a pedestal of the Dive (dh01.ard script 4): two lines, the question's text, 30 frames, its answers; then a line */
+static const s32 pedestal[] = {END, LINE(2, 1), LINE(2, 2), END,
+                               PUSH(2), LIB(0), PUSH(2), PUSH(4), LIB(1), PUSH(30), LIB(8),
+                               PUSH(3), LIB(0), PUSH(3), PUSH(6), LIB(1), ASK(3), END,
+                               LINE(2, 7), END};
+/* tw06.ard: an earlier label's window stays, the question's text goes into it */
+static const s32 kept[] = {END, PUSH(1), LIB(177), PUSH(1), PUSH(10), LIB(1), PUSH(1), LIB(107), END,
+                           PUSH(1), PUSH(11), LIB(1), ASK(1), PUSH(1), LIB(2), LINE(3, 12), END};
+/* no question: the first window is closed before the choice's own (which has none: a script that asks nothing) */
+static const s32 closed[] = {END, PUSH(2), LIB(0), PUSH(2), PUSH(1), LIB(1), PUSH(2), LIB(107), PUSH(40), LIB(8),
+                             I(2, 7), ASK(3), END};
+static const int next3[] = {1, 2, 3, -1}, next2[] = {1, 2, -1}, next1[] = {1, -1};
+
+/* every START frame of a played script, both answers, both orders of the frame: the question is asked once, whole, and
+ * the variable gets the answer */
+static void questions(const s32 *w, int words, const int *next, s32 text, s32 tpl, int choices, const char *name) {
+    int at, bad_ask = 0, bad_var = 0, bad_text = 0, bad_end = 0, bad_slot = 0, bad_start = 0;
+    int before = 0, during = 0, after = 0, whole, q;
+    s32 a;
+    char what[200];
+    for (latch_first = 0; latch_first < 2; latch_first++)
+        for (a = 1; a <= 2; a++) {
+            unsigned long f0 = frame;
+            play(w, words, next, 0, a, 2000);
+            whole = over_at;
+            q = (int)(ask_frame - f0) - 2; /* the question's frame of the played script */
+            check(whole > 0 && ask_seen == 1 && script_var == a, "the script played with no START asks and ends");
+            for (at = 1; at < whole; at++) {
+                play(w, words, next, at, a, 2000);
+                bad_end += over_at < 0 || over_at > whole + 8;
+                bad_ask += ask_seen != 1;
+                bad_var += script_var != a;
+                bad_text += ask_tpl != tpl || ask_text != text || ask_choices < choices;
+                bad_slot += held_slots;
+                bad_start += skipped == start_game; /* a START skips or is the game's */
+                if (start_game) during++;
+                else if (at < q) before++;
+                else after++;
+            }
+        }
+    latch_first = 0;
+    snprintf(what, sizeof what, "%s: asked once after a START at any frame (%d wrong)", name, bad_ask);
+    check(!bad_ask, what);
+    snprintf(what, sizeof what, "%s: the variable holds the player's answer (%d wrong)", name, bad_var);
+    check(!bad_var, what);
+    snprintf(what, sizeof what, "%s: the question's text and choices are up (%d wrong)", name, bad_text);
+    check(!bad_text, what);
+    snprintf(what, sizeof what, "%s: the script ends, no later than played (%d wrong)", name, bad_end);
+    check(!bad_end, what);
+    snprintf(what, sizeof what, "%s: no window slot stays held (%d)", name, bad_slot);
+    check(!bad_slot, what);
+    snprintf(what, sizeof what, "%s: START skips before (%d) and after (%d) the question, is the game's at it (%d); %d wrong",
+             name, before, after, during, bad_start);
+    check(!bad_start && before > 50 && after > 10 && during > 60, what);
 }
 
 int main(void) {
@@ -594,6 +839,18 @@ int main(void) {
     check(i < 0 && clip_stops == 0 && streams_used() == 1, "skipsnd=0: the voice plays on and is waited for");
     kh1_skip_snd = 1;
     quiet();
+
+    /* issue 536: a skip run that comes to a question */
+#define N(x) (int)(sizeof(x) / sizeof(x[0]))
+    questions(pedestal, N(pedestal), next3, 4, 3, 1, "a pedestal's question");
+    questions(kept, N(kept), next2, -1, 1, 1, "a question in an earlier label's window");
+    play(closed, N(closed), next1, 5, 1, 2000);
+    check(skipped && !start_game && over_at > 0 && over_at < 12 && ask_seen == 0,
+          "a window closed before any choice does not end the skip run");
+    kh1_skip_guard = 0;
+    play(pedestal, N(pedestal), next3, 5, 1, 2000);
+    check(over_at > 0 && ask_seen == 0 && script_var == 0, "skipguard=0: the question is passed with no answer, as before");
+    kh1_skip_guard = 1;
 
     printf("skipguard_test: %d of %d checks passed\n", checks - fails, checks);
     return fails != 0;
