@@ -25,9 +25,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/pppnat.c",
         "host/port/pppstep.c",
         "host/ovr/clip.c",
-        "docs/vita-build.md"
+        "docs/vita-build.md",
+        "host/port/vu0r_native.c",
+        "tests/host/canvas_test.c",
+        "tests/host/vu0r_native_test.c",
+        "tests/port_selftest.sh",
+        "tools/host/viewcheck.py"
       ],
-      "agent": "a8a14e27c4931de22"
+      "agent": "a8a14e27c4931de22",
+      "reported": true
     },
     {
       "issue": 536,
@@ -58,11 +64,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/cmdbuf_test.c",
         "tests/host/gsmem_test.c",
         "docs/gs-clut-readback.md",
-        "docs/reddit-report-2026-12.md"
+        "docs/reddit-report-2026-12.md",
+        "docs/emulation-map.md",
+        "host/include/platform/texcache.h",
+        "host/null/texrefuse.h",
+        "host/port/texcache.c",
+        "host/vita/vitagl.c",
+        "tests/host/texrefuse_test.c"
       ],
       "started_at": "2026-12-28T12:56Z",
       "last_commit_at": null,
-      "agent": "aac9045a7c78d895b"
+      "agent": "aac9045a7c78d895b",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1862,3 +1875,6 @@ continue.
 - 2026-12-28T14:47Z vita 9: 0.8.322's baseline for the new build: tt 29.43 / 29.32 pictures/s (frames 3900-7800; pkpart=0 29.41 / 29.31, natvbixc=0 29.52, all inside the spread), di3 29.59. 0.4.6-rc1 is on the Vita for three speed runs (put-rel READBACK IDENTICAL 14:44), then 0.8.322 goes back
 - 2026-12-28T14:53Z #414: gate PASS (tests ran 355 s), merged into batch/136 as 6ef4dc08 (6 of 9). Waiting: #413 (its report), #540 and #536 (Vita3K runs)
 - 2026-12-28T14:53Z vita 9: 0.4.6-rc1 (v0.4.5 plus the sound fix) against 0.8.322: tt 29.62 against 29.43 / 29.32 pictures/s, di3 29.77 against 29.59: both at the game's 30. In tt the old build's skip guard lifts the event's skip after 410 frames and the scene plays on; 0.8.322 ends it in 106 frames
+- 2026-12-28T15:09Z #413: reported (396c57a2; pictures right in 12:5, 15:6, 16:14, 8:17), develop merged in. Its gate stops at `refused` on the sentence "No permission was refused": nothing was refused, but only the owner's words settle it (SKILL.md, Permissions). Held out of batch 136, asked in chat; the gate runs again on their yes
+- 2026-12-28T15:09Z #540: reported (faf0473b), viewcheck.patch applied (d720bc40), gating. The lens-flare patches stay out
+- 2026-12-28T15:09Z vita 10: storm on 0.4.6-rc1 27.16 pictures/s; 0.8.322 is back (READBACK IDENTICAL 14:56). runtime/hw-0.8.324/runs.txt has a 4:3 Monstro run too (19 runs)

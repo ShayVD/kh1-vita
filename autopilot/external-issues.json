@@ -133,7 +133,13 @@
         "tests/host/cmdbuf_test.c",
         "tests/host/gsmem_test.c",
         "docs/gs-clut-readback.md",
-        "docs/reddit-report-2026-12.md"
+        "docs/reddit-report-2026-12.md",
+        "docs/emulation-map.md",
+        "host/include/platform/texcache.h",
+        "host/null/texrefuse.h",
+        "host/port/texcache.c",
+        "host/vita/vitagl.c",
+        "tests/host/texrefuse_test.c"
       ],
       "depends": [],
       "done": [
