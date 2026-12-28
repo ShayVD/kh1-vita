@@ -809,8 +809,9 @@ target was right and the HUD lay over the box.
 **The cause.** Every room's texture sheet is a T8H image at block 0 (`roombg.c`, 256 x 1024): it lies in the upper byte of the
 display's CT24 words, and from its row 896 on in the Z area's. A map can animate a texture by copying a cell of the sheet onto
 another (`texanim.c` `func_00101a18`, a GS local copy). Monstro's map (pi00_04, rooms 12:5 to 12:10) does so with a cell of
-64 x 256. The recorder names a copy's targets by its pages, so this one went from the display to the display, and
-`KH1_GXM_BLIT` moved the *pixels* at the transfer's numbers. #481's `blit_map` saw a target on both sides and let it pass.
+64 x 256: the only one of the disc's 52 texture animations (127 room maps read) that is in an upper-bits format. The recorder
+names a copy's targets by its pages, so this one went from the display to the display, and `KH1_GXM_BLIT` moved the *pixels* at
+the transfer's numbers. #481's `blit_map` saw a target on both sides and let it pass.
 
 The copies are as old as the blit. Until #413 those rooms' walls were black, and a copy of black over black does not show.
 
@@ -825,6 +826,9 @@ The copies are as old as the blit. Until #413 those rooms' walls were black, and
 
 **Host test.** `pendhi_test` runs `blit_map` on 12 kinds of copies, Monstro's first; on the code before, 7 are wrong. The colour
 copies (#454's path) and Destiny Islands' T4 one (#481) are as they were.
+
+**On the console** (0.8.325, 2026-12-28): 36 pictures of rooms 12:5, 12:7 and 12:8 in wide screen and 12:10 at 4:3, none with the
+box; with `pendhi=0` 5 of 14 in 12:5. No `blits:` line has a copy from the display to the display any more (26 of 70 with `pendhi=0`).
 
 ## rbgjoin: the HUD's two palettes in one GPU scene (config `rbgjoin=`, default 1, #491)
 
