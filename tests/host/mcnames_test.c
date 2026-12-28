@@ -6,12 +6,12 @@
  *   endings  one folder at a time, every pair of the characters in ENDS: listed when the pair is 01 to 99, and only then.
  *   card     the issue's card, 01 99 00 AA d9 1x: 01 and 99, in that order, the 64 bytes of each those "*" gives.
  *   others   every other search still finds all of them: "*", a full name, "?" elsewhere, a save's own files.
- *   parts    a folder left out takes no place of the caller's (maxent).  The game asks once (mode 0); a further part
- *            (mode 1) is empty, as before.
- *   many     #535: a card with all 99 saves beside 20 other folders, made in three orders (a folder gives its names in an
- *            order of its own): all 99, in name order; with room for fewer, the first of them; and nothing is written past
- *            the caller's count.  Before, the search kept the first 64 names it met, so some saves were missing from the
- *            menus and the save menu showed their rows as empty.
+ *   parts    a folder left out takes no place of the caller's (maxent), in every order of ORDERS.  The game asks once
+ *            (mode 0); a further part (mode 1) is empty, as before.
+ *   many     #535: a card with all 99 saves beside 20 other folders, its names given in every order of ORDERS: all 99, in
+ *            name order; with room for fewer, the first of them; and nothing is written past the caller's count.  Before,
+ *            the search kept the first 64 names it met, so some saves were missing from the menus and the save menu
+ *            showed their rows as empty.
  *   log      nothing for a card with only good names; one line with the number of folders, once.
  *   card kept   the searches change no folder's name and make or remove none. */
 /* as mc_dir.c: without it a 32-bit Linux build's readdir() stops at once on ext4 / overlayfs (#171) */
@@ -27,10 +27,47 @@
 #include <unistd.h>
 #include "platform/mc.h"
 
+/* host/port/mc_dir.c (or a broken copy of it) is part of this file, with a readdir() of the test's.  A file system gives a
+ * folder's names in an order of its own, which differs from machine to machine, and some faults show only in certain
+ * orders: the test chooses it. */
+static struct dirent *given(DIR *d);
+#define readdir given
+#include MC_DIR_C
+#undef readdir
+
 #define GAME "BISLPS-25198-??" /* the load menu's pattern, and the other two's */
 #define ENDS "0123456789:.- Aadxz"
 
-extern const char *kh1_mc_root[2];
+enum { AS_FOUND, UP, DOWN, SAVES_LAST, INWARDS, ORDERS };
+static const char *const order_name[ORDERS] = {"as the folder gives them", "up", "down", "the saves last", "from both ends"};
+static int order; /* AS_FOUND but where a check says */
+
+static int is_save(const char *s) {
+    return strlen(s) == 15 && strncmp(s, GAME, 13) == 0 && s[13] >= '0' && s[13] <= '9' && s[14] >= '0' && s[14] <= '9' &&
+           strcmp(s + 13, "00") != 0;
+}
+static int byorder(const void *a, const void *b) {
+    int r = order == SAVES_LAST ? is_save(a) - is_save(b) : 0;
+    if (!r) r = strcmp(a, b);
+    return order == DOWN ? -r : r;
+}
+static struct dirent *given(DIR *d) { /* mc_dir.c reads a folder to its end */
+    static char v[160][256];
+    static struct dirent one;
+    static int n, at;
+    struct dirent *de;
+    if (!at) {
+        for (n = 0; n < 160 && (de = readdir(d)) != 0; n++) snprintf(v[n], sizeof v[0], "%s", de->d_name);
+        if (order != AS_FOUND) qsort(v, n, sizeof v[0], byorder);
+    }
+    if (at == n) {
+        at = 0;
+        return 0;
+    }
+    strcpy(one.d_name, v[order != INWARDS ? at : at & 1 ? n - 1 - at / 2 : at / 2]);
+    at++;
+    return &one;
+}
 
 static int fails, checks;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { fprintf(stderr, "mcnames_test: %s\n", name); fails++; } } while (0)
@@ -110,7 +147,7 @@ int main(int argc, char **argv) {
     static char before[4096], after[4096];
     char end[3] = "", line[512], p[700];
     const char *a, *b;
-    int i, n, o, ok, good, listed = 0;
+    int i, n, ok, good, listed = 0;
     if (argc < 2) return 2;
     top = argv[1];
     log_to_file();
@@ -165,9 +202,13 @@ int main(int argc, char **argv) {
     make("02");
     make("20");
     make("30");
-    n = find(GAME, 0, 2, tbl);
-    CHECK("parts: the first two of three saves", n == 2 && strcmp(name(tbl[0]), "BISLPS-25198-02") == 0 &&
-          strcmp(name(tbl[1]), "BISLPS-25198-20") == 0 && tbl[2][0] == 0xEE);
+    for (order = 0; order < ORDERS; order++) {
+        n = find(GAME, 0, 2, tbl);
+        snprintf(line, sizeof line, "parts: the first two of three saves, %s", order_name[order]);
+        CHECK(line, n == 2 && strcmp(name(tbl[0]), "BISLPS-25198-02") == 0 &&
+              strcmp(name(tbl[1]), "BISLPS-25198-20") == 0 && tbl[2][0] == 0xEE);
+    }
+    order = AS_FOUND;
     CHECK("parts: a further part is empty", find(GAME, 1, 2, tbl) == 0);
     use("full");
     for (i = 0; i < 6; i++) make(bad[i]);
@@ -186,30 +227,29 @@ int main(int argc, char **argv) {
     CHECK("card kept: 70 folders", strlen(before) == 70 * 16 && strcmp(before, after) == 0);
 
     /* many */
-    for (o = 0; o < 3; o++) {
-        static const char *const made[] = {"many up", "many down", "many mixed"};
-        static char joined[8192];
-        int k, len;
-        use(made[o]);
-        for (i = 0; i < 119; i++) {
-            k = o == 0 ? i : o == 1 ? 118 - i : i * 50 % 119; /* 50 and 119 share no divisor: each number once */
-            if (k < 99) {
-                snprintf(end, sizeof end, "%02d", k + 1);
-                make(end);
-            } else if (k < 105) {
-                make(bad[k - 99]);
-            } else {
-                snprintf(p, sizeof p, "%s/%s-%d", card, k & 1 ? "AAAA" : "ZZZZ", k);
-                if (mkdir(p, 0777) != 0) { perror(p); exit(2); }
-            }
+    use("many");
+    for (i = 0; i < 119; i++) {
+        if (i < 99) {
+            snprintf(end, sizeof end, "%02d", i + 1);
+            make(end);
+        } else if (i < 105) {
+            make(bad[i - 99]);
+        } else {
+            snprintf(p, sizeof p, "%s/%s-%d", card, i & 1 ? "AAAA" : "ZZZZ", i);
+            if (mkdir(p, 0777) != 0) { perror(p); exit(2); }
         }
-        names(before, sizeof before);
+    }
+    names(before, sizeof before);
+    for (order = 0; order < ORDERS; order++) {
+        static char joined[8192];
+        int len;
         n = find(GAME, 0, 99, tbl);
         for (i = ok = 0; i < n; i++) {
             snprintf(p, sizeof p, "BISLPS-25198-%02d", i + 1);
             ok += strcmp(name(tbl[i]), p) == 0 && find(p, 0, 99, all) == 1 && memcmp(all[0], tbl[i], 64) == 0;
         }
-        snprintf(line, sizeof line, "%s: all 99 saves in name order (%d listed, %d of them right)", made[o], n, ok);
+        snprintf(line, sizeof line, "many, %s: all 99 saves in name order (%d listed, %d of them right)", order_name[order],
+                 n, ok);
         CHECK(line, n == 99 && ok == 99);
         n = find(GAME, 0, 10, all);
         CHECK("many: the first ten", n == 10 && memcmp(all, tbl, 10 * 64) == 0);
@@ -221,9 +261,10 @@ int main(int argc, char **argv) {
         n = find("*", 0, 99, all);
         for (i = len = 0; i < n; i++) len += snprintf(joined + len, sizeof joined - len, "%s/", name(all[i]));
         CHECK("many: * gives the first 99 of the 119 names", n == 99 && strncmp(joined, before, len) == 0);
-        names(after, sizeof after);
-        CHECK("card kept: 119 folders", strlen(before) > 1800 && strcmp(before, after) == 0);
     }
+    order = AS_FOUND;
+    names(after, sizeof after);
+    CHECK("card kept: 119 folders", strlen(before) > 1800 && strcmp(before, after) == 0);
 
     /* endings */
     use("ends");
