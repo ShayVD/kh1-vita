@@ -41,22 +41,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a30a394621af148f5"
     },
     {
-      "issue": 531,
-      "attempt": 1,
-      "branch": "fix/531-load-menu-a-save-folder-not-ending-in-01",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-531",
-      "started_at": "2026-12-27T05:36Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/mc_dir.c",
-        "tests/host/mcnames_test.c",
-        "tests/port_selftest.sh",
-        "docs/decomp-overreads.md"
-      ],
-      "agent": "a6d93a898fe533794",
-      "reported": true
-    },
-    {
       "issue": 534,
       "attempt": 1,
       "branch": "fix/534-script-fades-about-150-of-936-columns",
@@ -1079,9 +1063,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "lane": 8,
     "branch": "batch/135",
     "base": "1f6acbf3",
-    "issues": [],
-    "merges": [],
-    "step": "collecting"
+    "issues": [
+      531
+    ],
+    "merges": [
+      "31ee0cbe"
+    ],
+    "step": "testing"
   },
   "external": [
     164
@@ -1813,3 +1801,6 @@ continue.
 - 2026-12-27T07:37Z vita 8: batch 134 landed as 1142e955 (#526; tested 5966ebb1): batch-run PASS, 11 routes rc 0, no counter worse, full make test-linux PASS, link check PASS, 0 failed copies; VPK 0.8.322. Console A/B owed: goto=16,31,61 with #333's pad, default against tintgpu=0
 - 2026-12-27T07:38Z vita 8: dispatched #534 (attempt 1); #532 waits for #531's selftest file
 - 2026-12-27T07:49Z vita 8: #531 attempt 1 reported: the card search for BISLPS-25198-?? leaves out folders not ending in 01-99; 21,000 old/new answers equal on made-up cards; 393 checks, 8 mutants; no VPK yet (its relink lacked #526). Gating. Its --link selftest took 1,200 s of a 1,200 s limit on a busy VM
+- 2026-12-27T07:54Z vita 8: #531 gate PASS, merged into batch/135 (31ee0cbe); filed #535 (saves past the 64th are not listed, p2)
+- 2026-12-27T08:09Z hardware: **the owner's Vita has 0.8.322 now** (batch 134, /Users/shayvandam/Projects/kh1-vita/runtime/autopilot/artifacts/vita/1142e955.vpk; owner's words 2026-12-27: "add latest develop build to vita"; READBACK IDENTICAL, eboot SHA-1 ced2c920; log runtime/hw-0.8.322-install): put THIS back after any run. Not started after the install. No runs approved: the Vita stays the owner's until they say it is free
+- 2026-12-28T09:13Z vita 8: the Mac slept from about 12-27 09:30 to 12-28 09:12 (local), nothing was lost: #517's worker was cut off by the network with its runs done, resumed; #534's grabs were made with the screen locked and are being redone. Batch 135 (#531) testing
