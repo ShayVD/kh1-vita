@@ -41,19 +41,51 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a30a394621af148f5"
     },
     {
-      "issue": 531,
+      "issue": 534,
       "attempt": 1,
-      "branch": "fix/531-load-menu-a-save-folder-not-ending-in-01",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-531",
-      "started_at": "2026-12-27T05:36Z",
+      "branch": "fix/534-script-fades-about-150-of-936-columns",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-534",
+      "started_at": "2026-12-27T07:38Z",
       "last_commit_at": null,
       "files": [
-        "host/port/mc_dir.c",
-        "tests/host/mcnames_test.c",
-        "tests/port_selftest.sh",
-        "docs/decomp-overreads.md"
+        "host/port/cmdbuf.c",
+        "host/vita/keys/keys_gpu.c",
+        "docs/ending-load.md",
+        "docs/DEBUG.md"
       ],
-      "agent": "a6d93a898fe533794"
+      "agent": "a5816c81b6504a54f"
+    },
+    {
+      "issue": 539,
+      "attempt": 1,
+      "branch": "fix/539-the-triangle-action-s-green-bar-save",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-539",
+      "started_at": "2026-12-28T09:16Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/tribanner.c",
+        "docs/command-triangle.md"
+      ],
+      "agent": "a422dee4b1538e8e4"
+    },
+    {
+      "issue": 540,
+      "attempt": 1,
+      "branch": "fix/540-widescreen-wide-1-effects-such-as-fire",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-540",
+      "started_at": "2026-12-28T09:16Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/view.c",
+        "host/port/canvas.c",
+        "host/port/ppp.c",
+        "host/port/ppp_batch.c",
+        "host/port/pppnat.c",
+        "host/port/pppstep.c",
+        "host/ovr/clip.c",
+        "docs/vita-build.md"
+      ],
+      "agent": "a8a14e27c4931de22"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1058,7 +1090,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 135,
+    "lane": 8,
+    "branch": "batch/135",
+    "base": "1f6acbf3",
+    "issues": [
+      531
+    ],
+    "merges": [
+      "31ee0cbe"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1787,3 +1831,9 @@ continue.
 - 2026-12-27T05:36Z vita 8: dispatched #531 (attempt 1). Batch 134 testing with #526 alone: landing it frees #532, #525, #434 and #534 while #517 runs on
 - 2026-12-27T06:26Z vita 8: batch 134's own VPK (0.4.24): make test-linux PASS on 5966ebb1; #526's check PASS: goto=16,31,61, 867 filtered pictures by the GPU, 45 fade pictures, 0 not made, 0 failed copies; the pictures at 3,300 and 4,500 are sepia as meant (tintgpu=0 is black in Vita3K, known). Routes to come (runs/batch-134-check)
 - 2026-12-27T07:37Z vita 8: batch 134 landed as 1142e955 (#526; tested 5966ebb1): batch-run PASS, 11 routes rc 0, no counter worse, full make test-linux PASS, link check PASS, 0 failed copies; VPK 0.8.322. Console A/B owed: goto=16,31,61 with #333's pad, default against tintgpu=0
+- 2026-12-27T07:38Z vita 8: dispatched #534 (attempt 1); #532 waits for #531's selftest file
+- 2026-12-27T07:49Z vita 8: #531 attempt 1 reported: the card search for BISLPS-25198-?? leaves out folders not ending in 01-99; 21,000 old/new answers equal on made-up cards; 393 checks, 8 mutants; no VPK yet (its relink lacked #526). Gating. Its --link selftest took 1,200 s of a 1,200 s limit on a busy VM
+- 2026-12-27T07:54Z vita 8: #531 gate PASS, merged into batch/135 (31ee0cbe); filed #535 (saves past the 64th are not listed, p2)
+- 2026-12-27T08:09Z hardware: **the owner's Vita has 0.8.322 now** (batch 134, /Users/shayvandam/Projects/kh1-vita/runtime/autopilot/artifacts/vita/1142e955.vpk; owner's words 2026-12-27: "add latest develop build to vita"; READBACK IDENTICAL, eboot SHA-1 ced2c920; log runtime/hw-0.8.322-install): put THIS back after any run. Not started after the install. No runs approved: the Vita stays the owner's until they say it is free
+- 2026-12-28T09:13Z vita 8: the Mac slept from about 12-27 09:30 to 12-28 09:12 (local), nothing was lost: #517's worker was cut off by the network with its runs done, resumed; #534's grabs were made with the screen locked and are being redone. Batch 135 (#531) testing
+- 2026-12-28T09:16Z vita 8: the owner reported two faults on 0.8.322: filed and dispatched #539 (the green Save bar has no top edge) and #540 (wide=1: effects and munny vanish past the 4:3 edge). #536 (crash when a Station of Awakening choice scene is skipped), #537, #538 are another player's: not touched, the owner was asked
