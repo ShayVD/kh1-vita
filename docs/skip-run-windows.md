@@ -386,10 +386,10 @@ With `scenelog=2` each event's start and end, and each room change, also lists t
 
 ### The Dive with the fix
 
-Vita3K, batch 135's build (611b658f) relinked with this branch's `sceneskip.c`. One route walks every choice of the
-pedestals: the sword refused, the sword taken, the shield kept back, the shield given up and then "maybe not", the
-staff taken, the shield given up and "yes". `all-skip` presses START in the first line of every event and again after
-each "yes" to giving a weapon up; `all-ref2` is the same walk with no START.
+Vita3K, batch 135's build (611b658f) relinked with this branch's `sceneskip.c`. One route walks each of the three
+questions with yes and no: the sword no, the sword yes, the shield given up no, yes and then "maybe not", the staff
+yes, the shield given up yes and "yes". `all-skip` presses START in the first line of every event and again after each
+"yes" to giving a weapon up; `all-ref2` is the same walk with no START.
 
 - In `all-skip` all eight questions came up, 44 to 64 frames after the START, and took the answers given. Pictures of
   the first seven show their text and choices; the last one is in the log only. The skip run was lifted 2 to 4 frames
@@ -411,5 +411,7 @@ each "yes" to giving a weapon up; `all-ref2` is the same walk with no START.
 three orders of the pad's read, the scripts and the window tasks in a frame, and does the same through the pause menu's
 "skip".
 
-Not run: a question whose text goes into an earlier part's window (`dh06`, `tw06`). Only the host test covers that rule.
-Nothing here has run on the console yet.
+Not run in Vita3K, covered by the host test only: a question whose text goes into an earlier part's window (`dh06`,
+`tw06`), START after a "no", START at the last question ("is this the form you choose?"), and the pause menu itself (a
+START from a pad file skips without opening it). No run with a skip kept the shield, or gave up the sword or the
+staff. Nothing here has run on the console yet.
