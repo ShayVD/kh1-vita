@@ -39,7 +39,8 @@
  *     the variable gets the player's answer, not what it held.  A START while the question comes up, or at it, skips
  *     nothing and reaches the game; one after the answer skips to the end and the answer stays.  A question whose text goes
  *     into a window that an earlier label opened (Traverse Town's tw06, the Dive's islanders) comes up too; a window that is
- *     closed before any choice ends no skip run; with skipguard=0 the question is passed, as before.
+ *     closed before any choice ends no skip run; the pause menu's "skip" does the same as a pad script's START; with
+ *     skipguard=0 the question is passed, as before.
  * Built (tests/port_selftest.sh): gcc -std=gnu89 -O1 -w -DKH1_HOST -Iinclude -Ihost/include
  * tests/host/skipguard_test.c host/port/sceneskip.c. */
 #include <stdio.h>
@@ -90,6 +91,10 @@ u32 kh1_room_changes;           /* host/null/room.c */
 s32 kh1_room_last[5];
 extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall, kh1_skip_voice, kh1_skip_chain, kh1_skip_snd;
 void kh1_sceneskip_pad(u8 *data);
+void kh1_sceneskip_pad_live(u8 *data, int live);
+void kh1_sceneskip_choose(int skip);
+extern volatile int kh1_scene_pause_ask;
+static int live, menus; /* live: the player's own pad: START opens the port's pause menu, which chooses "skip" */
 
 /* the sound driver: its 24 effect slots (used +0, sub +4, bank +0xc, id +0x10) and its stop command, done at its next
  * tick (snd_tick) as the real one does; deaf: the stop is lost */
@@ -174,7 +179,15 @@ static u8 pad(int start) {
     memset(d, 0xff, sizeof d);
     if (start) d[0] &= ~0x08;
     frame++;
-    kh1_sceneskip_pad(d);
+    if (!live) {
+        kh1_sceneskip_pad(d);
+    } else {
+        kh1_sceneskip_pad_live(d, 1);
+        if (kh1_scene_pause_ask) {
+            menus++;
+            kh1_sceneskip_choose(1);
+        }
+    }
     return d[0];
 }
 
@@ -865,6 +878,17 @@ int main(void) {
     play(closed, N(closed), next1, 5, 1, 2000);
     check(skipped && !start_game && over_at > 0 && over_at < 12 && ask_seen == 0,
           "a window closed before any choice does not end the skip run");
+    live = 1; /* as the player does it */
+    play(pedestal, N(pedestal), next3, 5, 2, 2000);
+    check(menus == 1 && ask_seen == 1 && ask_text == 4 && ask_choices == 1 && script_var == 2 && !bad_windows,
+          "the pause menu's skip in a line before the question: the question comes up and is answered");
+    play(pedestal, N(pedestal), next3, 0, 1, 2000);
+    i = over_at - (int)(frame - ask_frame) + 4; /* the question's frame of the played script */
+    menus = 0;
+    play(pedestal, N(pedestal), next3, i - 10, 1, 2000);
+    check(menus == 0 && start_game && ask_seen == 1 && ask_text == 4 && script_var == 1,
+          "no pause menu while the question comes up: START is the game's");
+    live = 0;
     kh1_skip_guard = 0;
     play(pedestal, N(pedestal), next3, 5, 1, 2000);
     check(over_at > 0 && ask_seen == 0 && script_var == 0, "skipguard=0: the question is passed with no answer, as before");
