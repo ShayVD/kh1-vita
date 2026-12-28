@@ -1096,19 +1096,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 135,
-    "lane": 8,
-    "branch": "batch/135",
-    "base": "1f6acbf3",
-    "issues": [
-      531
-    ],
-    "merges": [
-      "31ee0cbe"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -1177,10 +1165,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-134",
-        "commit": "1142e955"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-135",
+        "commit": "804466fc"
       },
-      "last_good": "1142e955"
+      "last_good": "804466fc"
     }
   },
   "lanes": [
@@ -1892,3 +1880,5 @@ continue.
 - 2026-12-28T13:14Z vita 8: #538's cause (the munny and EXP numbers, never seen in any build): the HUD's palette sheet is one 1,024-byte image on the PS2 and two variables in the decomp (D_00648230, D_006483B0), 200 KiB apart in our link, so CSA 6 and 7 go up as zeros; the Vita's own hudadd_0.bin has the empty palette. The coordinator wrote the fix itself (one override and a host test with a mutant; ../kh1-vita-issue-538, 0620b3f9): a test relink and Vita3K pictures are queued (runs/issue-538-1/build.sh, pics.sh), then the gate. A scan of the uploads with constant sizes finds no second case; reads past a split variable by other means are not covered (worth an ASAN run of the host with global red zones). #414 is ready to dispatch (brief-414.md, worktree made) when a workers[] place is free. #389: six Deep Jungle rooms look complete on the console
 - 2026-12-28T13:18Z vita 8: #534 reported (reports/534-1.md) and gating (gate-534-1.log): the script's fades sample exactly on the edge between two texels, and 105 of 654 columns showed their left neighbour; tgtedge=1 moves such a sprite's s half a texel on (0 of 654; the GS model shows none). Its test patch for cmdbuf_test.c is applied (aa529bea) and the file added to the issue. Open: one of its four runs with the rule on had dark triangles over the faces at frame 4044 (runs/issue-534-1/fin/win-4044.png); most likely the emulator's vertex fault (#453), not proven: repeat goto=16,31,61 with batch 136's VPK before the frame is judged. Owed on the console: goto=16,31,61, pictures at 3954 or 4238, default against tgtedge=0
 - 2026-12-28T13:18Z vita 8: #538's fix in a test relink (runs/issue-538-1/hudclut.vpk): hud.c's caller jumps to the override; pictures queued on the dj route. A one-file relink with an override row stopped with a TypeError in tools/vita/build.py (readelf names the file only when it gets two): one line, on #538's branch (d1498d64)
+- 2026-12-28T13:25Z vita 8: **batch 135 landed** (804466fc; #531): the save list leaves out folders not numbered 01 to 99. 11 routes rc 0, make test-linux 71 PASS, host link check rc 0. Two counters on tt read "worse" and are run-to-run spread (this batch changes host/port/mc_dir.c only): gs.snap.pages 939 -> 966 pages in 2,100 frames, gpu.gsreads 8 -> 12 in 900 (batches 130 to 132: 175 to 490). VPK build/VPK/KH-Vita-0.8.323-batch135.vpk, not installed: the owner's Vita keeps 0.8.322 until they say otherwise
+- 2026-12-28T13:25Z vita 8: console session (runtime/hw-0.8.322-free), first readings: #521 holds (sk5-on: "stopped 1 effects: -8/18143:1" at 3,397, the next room at 3,413) and #524 holds (sk4-on: START in a line at 5,726, its voice stopped there, the next room at 5,846, over at 5,852). sk3-on never reached Traverse Town's event on this card. New: in sk4-on and sk5-on the memory card stood still for 4.2 to 4.7 s at 67.8 s (a disc read and the log's writer both), and skipguard took the read under way for a wait of the player's and lifted the skip (sk5-on, frame 3,811). The two runs follow two picture runs (28 MB of pictures each way): see whether later runs still do it. The guard's half is filed
