@@ -585,64 +585,76 @@ static __attribute__((noinline)) u32 mtx_call(const State *in, u32 a0, u32 a1, u
     return found;
 }
 
-/* #540: what the builders keep of a primitive 8 pixels wide at a place on the 2D canvas (0 .. 512 the 4:3 screen), with
- * their limits as the game's data has them and kh1_view_init's view over it: all of what is at least partly on the view's
- * 4:3 or 16:9 screen, nothing that is past its sides.  Each form: the translation, its NEON form, the native one */
-static u32 view_kept(int b38, int form, f32 x) {
+/* #540: does a builder write a primitive that covers canvas x .. x + 8 (0 .. 512 the 4:3 screen, 82.8 more a side the
+ * 16:9 view)?  kind 0: func_001b8198, a sprite; 1: func_001b3870 and 2: func_001ab0e0, a quad.  form 0: the translation;
+ * 1: its NEON form; 2: the native one.  The limits are the game's data's, row 4's w as kh1_view_init left it */
+static int view_kept(int kind, int form, f32 x) {
+    static u32 (*const spr[3])(u32, u32, u32) = {kh1_vu0r_func_001b8198, kh1_vu0rf_func_001b8198, kh1_vu0rn_func_001b8198};
+    static u32 (*const mdl[2][3])(u32, u32) = {
+        {kh1_vu0r_func_001b3870, kh1_vu0rf_func_001b3870, kh1_vu0rn_func_001b3870},
+        {kh1_vu0r_func_001ab0e0, kh1_vu0rf_func_001ab0e0, kh1_vu0rn_func_001ab0e0}};
     static State in;
     static Out o;
     static int init;
-    u32 a0, a1, a2, i, v;
-    f32 aspect_w = *(f32 *)(D_003730A0 + 76);
+    u32 a0, a1, a2 = 0, i, copies = ab0_copies, m = AR(0x1d00), lim = (u32)(kh1_uptr)D_003730A0 + 48;
+    f32 w = *(f32 *)(D_003730A0 + 76);
+    int v = 0;
     if (!init) state_init(&in), state_init(&o.s), init = 1;
-    if (b38) {
-        b38_only6 = 1;
-        do gen_b3870(0, &a0, &a1); while (P8(AR(0x800))[1] != 6 || *(u16 *)(AR(0x802)) == 0);
-        b38_only6 = 0;
-        a2 = 0;
-        put32(a1, *(u32 *)(kh1_uptr)a1 & ~0x410u); /* (not culled) */
-        for (i = 0; i < 3 + 28; i++)
-            put16(AR(0x200) + 6 * i, (u16)(s32)(x - 256 + i % 2 * 8)), put16(AR(0x202) + 6 * i, i / 2 % 2 * 8),
-                put16(AR(0x204) + 6 * i, 0);
-        put32(a1 + 56, 0), put32(a1 + 68, 0);
-        put32(a1 + 32, AR(0x480 + 0x1880));
-    } else {
+    if (kind) { /* one command of one textured quad (type 6), the model's four vertices the box's corners, no flags */
+        ab0_mode = kind == 2;
+        gen_b3870(0, &a0, &a1);
+        ab0_mode = 0;
+        put16(a0 + 18, 4), put16(a0 + 20, 0);
+        for (i = 0; i < 4; i++) {
+            put16(AR(0x200) + 6 * i, (u16)(s32)(x - 256 + i % 2 * 8));
+            put16(AR(0x202) + 6 * i, i / 2 * 8), put16(AR(0x204) + 6 * i, 0);
+            put16(AR(0x820) + 2 * i, i);
+        }
+        P8(AR(0x800))[1] = 6, put16(AR(0x802), 1);
+        P8(AR(0x838))[1] = 9; /* (the end) */
+        put32(a1, 0), put32(a1 + 32, m), put32(a1 + 56, 0), put32(a1 + 60, 0), put32(a1 + 68, 0);
+    } else { /* one sprite, its corners in sixteenths, one matrix, sent at once */
         gen_b8198(0, &a0, &a1, &a2);
-        put16(a0, rnd() & 0xfff7), put16(a0 + 2, 1);
+        put16(a0, 0), put16(a0 + 2, 1);
         put16(a0 + 32, (u16)(s32)((x - 256) * 16)), put16(a0 + 34, 0);
         put16(a0 + 36, (u16)(s32)((x - 248) * 16)), put16(a0 + 38, 128);
-        put16(a1 + 2, *(u16 *)(kh1_uptr)(a1 + 2) & ~0x80), put32(a1 + 28, 0); /* (sent at once, one matrix) */
-        put32(a1 + 16, AR(0x480 + 0x1880));
+        put16(a1 + 2, 0), put32(a1 + 16, m), put32(a1 + 28, 0);
     }
-    v = AR(0x480 + 0x1880); /* the projection: x, y about the screen's centre, w 1 */
-    putv(v, 1, 0, 0, 0), putv(v + 16, 0, 1, 0, 0), putv(v + 32, 0, 0, 1, 0), putv(v + 48, 2048, 2048, 4194304.0f, 1);
-    putv((u32)(kh1_uptr)D_003730A0 + 48, 2048, 2048, 4194304.0f, 4194304.0f);
-    putv((u32)(kh1_uptr)D_003730A0 + 64, 0, 0, 0, aspect_w);
-    putv((u32)(kh1_uptr)D_003730A0 + 80, 0, 0, 0, 1536);
+    putv(m, 1, 0, 0, 0), putv(m + 16, 0, 1, 0, 0), putv(m + 32, 0, 0, 1, 0); /* (x, y from the screen's centre, w 1) */
+    putv(m + 48, 2048, 2048, 4194304.0f, 1);
+    putv(lim, 2048, 2048, 4194304.0f, 4194304.0f), putv(lim + 16, 0, 0, 0, w), putv(lim + 32, 0, 0, 0, 1536);
     gif_tadr = 0;
     save(&in);
-    np_nev[0] = 0, np_kick = 0;
-    if (b38) run(0, form == 0 ? kh1_vu0r_func_001b3870 : form == 1 ? kh1_vu0rf_func_001b3870 : kh1_vu0rn_func_001b3870, &in, a0, a1, 0, &o);
-    else run(form == 0 ? kh1_vu0r_func_001b8198 : form == 1 ? kh1_vu0rf_func_001b8198 : kh1_vu0rn_func_001b8198, 0, &in, a0, a1, a2, &o);
-    np_kick = -1;
-    for (i = v = 0; i < np_nev[0] && i < NPEV; i++) v += np_ev[0][i][0] == 2 && (np_ev[0][i][1] == 4 || np_ev[0][i][1] == 0xC);
+    cap_on = 1, cap_n = cap_ntex0 = 0;
+    if (kind) run(0, mdl[kind - 1][form], &in, a0, a1, 0, &o);
+    else run(spr[form], 0, &in, a0, a1, a2, &o);
+    cap_on = 0;
+    if (kind == 2) return ab0_copies != copies; /* (channel 8 copies out only a batch with something in it) */
+    if (kind == 0) { /* (channel 2 starts only with a sprite written) */
+        for (i = 0; i < hwn && i < HWLOG; i++) v |= hwlog[i][0] && hwlog[i][1] == 0x1000A000u;
+        return v;
+    }
+    np_nev[0] = 0; /* (the batches' vertices; the header packet is sent either way) */
+    np_events(0, cap_qw[0], cap_n);
+    for (i = 0; i < np_nev[0] && i < NPEV; i++) v |= np_ev[0][i][0] == 2 && (np_ev[0][i][1] == 4 || np_ev[0][i][1] == 0xC);
     return v;
 }
 static u32 view_checks(void) {
     static const struct { f32 x; int on43, on169; } at[] = {{252, 1, 1}, {0, 1, 1}, {504, 1, 1}, {-4, 1, 1}, {508, 1, 1},
         {-20, 0, 1}, {524, 0, 1}, {-80, 0, 1}, {586, 0, 1}, {-100, 0, 0}, {604, 0, 0}, {-400, 0, 0}, {900, 0, 0}};
+    static const char *const names[] = {"b8198", "b3870", "ab0e0"};
     u32 bad = 0, n = 0, i;
-    int wide, b38, form;
+    int wide, kind, form;
     putf((u32)(kh1_uptr)D_003730A0 + 76, 256.0f); /* (the game's own limit: what a view that leaves it alone tests by) */
     for (wide = 0; wide < 3; wide++) { /* (4:3, 16:9, and 4:3 again: the menu's wide= live) */
         kh1_view_init(wide == 1 ? 960.0f / 544.0f : 4.0f / 3.0f);
-        for (b38 = 0; b38 < 2; b38++)
+        for (kind = 0; kind < 3; kind++)
             for (form = 0; form < 3; form++)
                 for (i = 0; i < sizeof at / sizeof at[0]; i++, n++) {
-                    u32 v = view_kept(b38, form, at[i].x);
-                    if ((v != 0) != (wide == 1 ? at[i].on169 : at[i].on43)) {
-                        printf("vu0r_native_test: %s, form %d: a primitive at canvas x %.0f under the %s view: %u vertices\n",
-                               b38 ? "b3870" : "b8198", form, at[i].x, wide == 1 ? "16:9" : "4:3", v);
+                    int v = view_kept(kind, form, at[i].x);
+                    if (v != (wide == 1 ? at[i].on169 : at[i].on43)) {
+                        printf("vu0r_native_test: %s, form %d: a primitive at canvas x %.0f under the %s view: %s\n",
+                               names[kind], form, at[i].x, wide == 1 ? "16:9" : "4:3", v ? "written" : "dropped");
                         bad++;
                     }
                 }
