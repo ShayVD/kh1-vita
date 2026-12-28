@@ -54,6 +54,38 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/DEBUG.md"
       ],
       "agent": "a5816c81b6504a54f"
+    },
+    {
+      "issue": 539,
+      "attempt": 1,
+      "branch": "fix/539-the-triangle-action-s-green-bar-save",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-539",
+      "started_at": "2026-12-28T09:16Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/tribanner.c",
+        "docs/command-triangle.md"
+      ],
+      "agent": "a422dee4b1538e8e4"
+    },
+    {
+      "issue": 540,
+      "attempt": 1,
+      "branch": "fix/540-widescreen-wide-1-effects-such-as-fire",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-540",
+      "started_at": "2026-12-28T09:16Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/view.c",
+        "host/port/canvas.c",
+        "host/port/ppp.c",
+        "host/port/ppp_batch.c",
+        "host/port/pppnat.c",
+        "host/port/pppstep.c",
+        "host/ovr/clip.c",
+        "docs/vita-build.md"
+      ],
+      "agent": "a8a14e27c4931de22"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1804,3 +1836,4 @@ continue.
 - 2026-12-27T07:54Z vita 8: #531 gate PASS, merged into batch/135 (31ee0cbe); filed #535 (saves past the 64th are not listed, p2)
 - 2026-12-27T08:09Z hardware: **the owner's Vita has 0.8.322 now** (batch 134, /Users/shayvandam/Projects/kh1-vita/runtime/autopilot/artifacts/vita/1142e955.vpk; owner's words 2026-12-27: "add latest develop build to vita"; READBACK IDENTICAL, eboot SHA-1 ced2c920; log runtime/hw-0.8.322-install): put THIS back after any run. Not started after the install. No runs approved: the Vita stays the owner's until they say it is free
 - 2026-12-28T09:13Z vita 8: the Mac slept from about 12-27 09:30 to 12-28 09:12 (local), nothing was lost: #517's worker was cut off by the network with its runs done, resumed; #534's grabs were made with the screen locked and are being redone. Batch 135 (#531) testing
+- 2026-12-28T09:16Z vita 8: the owner reported two faults on 0.8.322: filed and dispatched #539 (the green Save bar has no top edge) and #540 (wide=1: effects and munny vanish past the 4:3 edge). #536 (crash when a Station of Awakening choice scene is skipped), #537, #538 are another player's: not touched, the owner was asked
