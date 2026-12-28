@@ -72,9 +72,11 @@ then the field, black running down into half that green as the menu's runs into 
   of the pieces with the tracks off. Its place and alpha are still the first entry's (`x14[0]`), so it slides in with the
   menu's entries.
 - All of it goes out in the bar's one send, so the wide view's anchor (host/port/hudanchor.c) moves it with the menu.
+- Checked on Vita3K at a save point (window grabs of one frame, `wide=1` and `wide=0`): against the build before, only
+  pixels of the bar differ; with `trictx=0` none do. The longest name looked at, Ragnarok, ends well inside the field.
 
 ## Host
 
 `KH1_HOST_TRIFORCE=ID` shows an action though none is near, to look at the drawing in `KH1_HOST_SHOT` pictures. The
 host's shots do not draw the HUD's textured sprites (the menu's bars are missing there too), so the bar is checked on
-the Vita; the text shows on the host.
+Vita3K (`hold=` with `CAPTURE=1`, docs/autopilot-routes.md) or the Vita; the text shows on the host.
