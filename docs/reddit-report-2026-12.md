@@ -13,7 +13,7 @@ owner could not measure on the Vita for this pass. Everything below comes from t
 - 8 al, Agrabah;
 - 11 he, Olympus Coliseum.
 
-There is no log of 4 (aw, Wonderland) or 15 (pc, Monstro).
+There is no log of 4 (aw, Wonderland) or 12 (pi, Monstro).
 
 Each item says what the code and the logs show, what changed, and what is still owed.
 
@@ -84,41 +84,27 @@ icon from the cross's cell of the HUD atlas, and the cross from the circle's (ho
 the owner's Agrabah save and L1 held: the shortcuts' frame sprites came through, and the one at u 56-72 (the circle)
 was swapped, while triangle (92-108) and square (110-126) were left as they are. Not seen on the console.
 
-## Explained, not fixed (need a log or a route)
+## Fixed since
 
 ### Monstro: "aside from the initial shipwreck area, every other area is completely black, with heavy FPS drops"
 
-**The host run.** An x86 host of main 34dcb410 plus this pass, built with `census.py --exe --ovr` (English disc), ran
-`p1920_rooms_eotw_vita.txt` from the autopilot card with `KH1_HOST_GOTO=15,1,0`, the Vita's switches
-(`VITALIKE NATIVE VU1 VU1TR NATOBJ=2`) and `POSLOG=60`. It entered **pc02** (Throat) at frame 2,841: `pc00_02.bin` /
-`.img` and `pc02.ard` loaded. Over 2,350 frames in the room:
+**Cause found and fixed on 2026-12-28 (#413, config `clutcpu=1`).** It is the renderer, and only rooms whose map
+animates palettes have it. All six chambers share one such map; the Mouth's map has none. The passes that cross-fade the
+palettes gave the pages of *all* the room's palettes to a render target that had just been made. The palettes beside the
+animated ones were then read back as zeros, so the walls and floors were black. The drops were the waits for those
+readbacks, 820 ms in every 2 s window on the console. See [gs-clut-readback.md](gs-clut-readback.md) "The palette
+animations on the CPU".
 
-- no NaN in the player, eye or target;
-- `nankeep` 0;
-- the player walked;
-- VU1 ran its ~57,000 programs every 300 frames, none unknown and none runaway;
-- every overlay ran as native C;
-- no invalid access, and exit 0.
+**This section was wrong before.** It took Monstro for world 15 and said that its state and its draw stream were sound:
 
-So the game's own state and its draw stream in Monstro are sound. The black is on the Vita's side: its renderer, its
-memory, or the NaN class below, which the host has never reproduced. The host draws no 3D picture, so it cannot show
-the screen itself.
+- Monstro is world **12** (pi). World 15 (pc) is Hollow Bastion.
+- The host run of 2026-12-12 used `KH1_HOST_GOTO=15,1,0` and loaded `pc00_02.bin` and `pc02.ard`, so it was in Hollow
+  Bastion. What it found there (no NaN, `nankeep` 0, every overlay as native C, no invalid access in 2,350 frames) says
+  nothing about Monstro.
+- The two causes it guessed at, a NaN in the player or the camera ([black-after-scenes.md](black-after-scenes.md)) and
+  an overlay that is not pinned, were not the cause.
 
-Two kinds of black screen are already known in this port.
-
-- **A NaN in the player or the camera.** The 3D is then culled whole: natmap's P2 / P3 draw nothing, the HUD stays,
-  the rate falls. See [black-after-scenes.md](black-after-scenes.md): Destiny Islands, Wonderland 4:4 / 4:8, Deep
-  Jungle 5:0. `nanwatch=2` (in v0.3) puts the player, eye and camera words back, but a source outside them comes back
-  every frame. The fix so far has been per site (`PlatSqrtf`, `PlatDivf`, `PlatKeepf`).
-- **An overlay that is not pinned.** Its native C stays off (`kh1-ovl: ... is not a pinned file`). This was the
-  PT-BR world map in 0.0.226.
-
-The player's `kh1.log` from Monstro would tell which. Look for:
-
-- the `view:` lines' NaN words;
-- `nanwatch` and `nankeep` lines;
-- `natmap=... draw` P2 / P3 counts;
-- `kh1-ovl:` lines.
+## Explained, not fixed (need a log or a route)
 
 ### No EXP counter when killing Heartless; the munny counter does not show
 
@@ -323,4 +309,4 @@ Too vague to act on. gb.x runs as native C (native-overlays.md "The route into g
   `ux0:data/kh1/config.txt`.
 - The bubble's version.
 - The disc's language.
-- For Monstro: walk from the Mouth into the next room and quit.
+- For Monstro: nothing more (#413). If a chamber is still black, the `kh1.log` of that run with its `clutcpu=` lines.
