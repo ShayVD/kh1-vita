@@ -349,6 +349,10 @@
  *       raclut=0              2026-12-02 (natra step 1, docs/native-renderer-a.md): the map's texture DIRECTs through the
  *                             GS model's CLUT load as before; 1, the default: a known material's answer given with no
  *                             load; 2 the check mode (dmawalk.c; the `raclut=` line)
+ *       clutcpu=0             2026-12-28 (#413, docs/gs-clut-readback.md): the texture animations' palette cross-fades
+ *                             also drawn on the GPU and their pages' CLUTs read back from it (as before: the first
+ *                             room with them after a start is black); 1, the default: in GS memory alone (gsregs.c
+ *                             gs_kick; the `clutcpu=` line)
  *       nmat=0                2026-12-07 (natra-nmap, docs/native-renderer-a.md): the map's lookups and CLUT checks scan
  *                             the pages as before; 1, the default: a material's kept page answers while its pages' groups
  *                             are unchanged; 2 the check mode (pipes.c nmapmat.h, dmawalk.c; the `nmat=` line)
@@ -582,6 +586,7 @@ int kh1_keys_gs(char *line, char *v) {
         kh1_dma_grecprof_pipes = kh1_dma_grecprof ? kh1_pipes_pppprof : 0;
     }
     else if (strcmp(line, "raclut") == 0) { extern int kh1_dma_raclut; kh1_dma_raclut = atoi(v); } /* 2026-12-02 natra */
+    else if (strcmp(line, "clutcpu") == 0) { extern int kh1_gs_clutcpu; kh1_gs_clutcpu = atoi(v) != 0; } /* #413 (gsregs.c) */
     else if (strcmp(line, "nmat") == 0) { extern int kh1_pipes_nmat; kh1_pipes_nmat = atoi(v); } /* 2026-12-07 natra-nmap */
     else if (strcmp(line, "sigct32") == 0) { extern int kh1_gsmem_sigct32; kh1_gsmem_sigct32 = atoi(v); } /* 2026-12-11 */
     else if (strcmp(line, "sigany") == 0) { extern int kh1_gsmem_sigany; kh1_gsmem_sigany = atoi(v); } /* natrec-8 */
@@ -1899,6 +1904,16 @@ void kh1_keys_gs_log_window(int part) {
                  kh1_pipes_cpk_n[0] - p0[0], kh1_pipes_cpk_n[1] - p0[1], kh1_pipes_cpk_n[3] - p0[3],
                  kh1_pipes_cpk_n[2] - p0[2], kh1_pipes_tmsmp);
             memcpy(p0, kh1_pipes_cpk_n, sizeof p0);
+        }
+        { /* #413 (clutcpu=, gsregs.c gs_kick): the texture animations' palette sprites, drawn in GS memory alone */
+            extern int kh1_gs_clutcpu;
+            extern u32 kh1_gs_clutcpu_n[2];
+            static u32 a0[2];
+            u32 a[2] = { kh1_gs_clutcpu_n[0] - a0[0], kh1_gs_clutcpu_n[1] - a0[1] };
+            vlog("kh1-vita: clutcpu=%d: %u palette cross-fade sprites kept from the GPU, %u of them refused by the GS "
+                 "memory model (their palettes stood still)\n", kh1_gs_clutcpu, a[0], a[1]);
+            a0[0] += a[0];
+            a0[1] += a[1];
         }
         { /* 2026-12-02 (natra step 1, raclut=, dmawalk.c): the map's DIRECTs with no CLUT load */
             extern int kh1_dma_raclut;
