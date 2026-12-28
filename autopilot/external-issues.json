@@ -169,6 +169,7 @@
       "notes": [
         "Reported on 2026-12-11 (v0.3): \"deep jungle vines render some of the geometry\".",
         "The black Jafar chamber and Monstro's chambers are #413's cause (palette animations). Deep Jungle's maps have no palette animation (none of tz00_01 to 08), so its missing vines are something else.",
+        "Console, 0.8.322, wide=1, 2026-12-28: six Deep Jungle rooms look complete, vines and trees included: 5:3, 5:4, 5:9 (runtime/hw-0.8.322-free/dj-vines1/), 5:10, 5:11, 5:0 (dj-vines2/, the pictures ending 08). Not looked at: 5:1, 2, 5-8, 12-19 (the slide, the vines room by the camp). What the v0.3 player saw may be gone already.",
         "kb: none"
       ]
     }
