@@ -295,7 +295,8 @@ log's `port's GPU memory` / `texrefuse` / `heapinfo` lines can show it.
   **Found with #414 (2026-12-28): the underwater sway.** Agrabah's room 17, Jafar's chamber, is the only room outside
   Atlantica that has it. Its copy of the picture is queued by reference, so it was not in the list and stayed 4:3
   ([vita-build.md](vita-build.md), "#414"). It is in the list now, and `tools/host/fscheck.py` checks such packets.
-  Still owed: a look at the fight itself. The room was entered by a debug jump, not played.
+  In Vita3K the room had the bars and the shift before, and fills the screen now. Still owed: a look at the fight
+  itself. The room was entered by a debug jump, not played.
 - **Carpet.** Rate only, as reported ("manageable").
 
 ### Gummi ship editing "does not work well"

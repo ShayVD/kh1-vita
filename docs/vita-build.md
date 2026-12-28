@@ -330,7 +330,9 @@ margin is 234). Atlantica's rooms 1, 0 and 15 (`goto=9,1,51;9,0,2@4350;9,15,49@5
 to 232 pixels at each side and the picture 236 to 240 too far right; now there are no bars, and the middle of the
 picture is where `wide=0` has it, to the pixel. Two pictures 63 frames apart, half the sway's period, still show it: the
 walls at the two sides move opposite ways, by 6 to 10 pixels. Under `wide=0` all five pictures are the old build's at
-every pixel. Not checked: a real Vita, and Atlantica's other rooms, which take the same path.
+every pixel. Agrabah's room 17 (`goto=8,17,57`) had the same bars and shift and has neither now, as far as its dark
+walls show it. Deep Jungle's room 2, which has no sway, is the old build's picture at every pixel. Not checked: a real
+Vita, and Atlantica's other rooms, which take the same path.
 
 ## The mod menu (2026-10-31)
 
