@@ -81,28 +81,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/reddit-report-2026-12.md"
       ],
       "agent": "a8251406c38738117"
-    },
-    {
-      "issue": 537,
-      "attempt": 1,
-      "branch": "feat/537-option-to-invert-left-right-camera",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-537",
-      "started_at": "2026-12-28T13:28Z",
-      "last_commit_at": null,
-      "files": [
-        "README.md",
-        "docs/port-menu.md",
-        "docs/vita-build.md",
-        "host/vita/keys/keys_gpu.c",
-        "host/vita/main.c",
-        "host/vita/menu.c",
-        "host/vita/pad.c",
-        "host/vita/vita.h",
-        "tests/host/rcam_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "coordinator",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1116,13 +1094,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       517,
       539,
       534,
-      538
+      538,
+      537
     ],
     "merges": [
       "1dd8ddd1",
       "5ae0e3d3",
       "41e7f30d",
-      "a6aa93b2"
+      "a6aa93b2",
+      "9e1cd6c1"
     ],
     "step": "collecting"
   },
