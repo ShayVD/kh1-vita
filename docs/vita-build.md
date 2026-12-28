@@ -297,15 +297,17 @@ does), so pass it.
 
 ### #414: the underwater rooms fill the wide screen (2026-12-28)
 
-A player's report: with `wide=1` all of Atlantica was drawn 4:3, with bars, and Sora stood right of the middle. Every
-other world was right.
+A player's report: from entering Atlantica on, with `wide=1`, the 3D of scenes and play was 4:3 and moved right, under
+a HUD that was still 16:9, with graphical artifacts over the left bar.
 
 **Why.** The room table has a bit for a slow underwater sway (roomload.c sets D_002BC734 from it). It is set in the 17
 rooms of Atlantica and in Agrabah's room 17, and nowhere else. In those rooms sceneeff.c `func_001032b0` copies the 3D
 target into the Z area each frame and draws the copy back as 16 swaying columns. The columns come from C and already
 span the view. The copy is a static packet (D_002A5CE0, 16 strips), and it stayed 512 wide: it took the left 512 of the
 view's 678 columns and put them where the 4:3 canvas lies, 83 columns from the view's left edge. So the picture moved
-right by the margin, lost its right quarter, and both sides showed what the copy had not written.
+right by the margin, lost its right quarter, and both sides showed what the copy had not written. Those bars were plain
+black in our runs. The player's artifacts are most likely older contents of that buffer: not reproduced, but the copy
+now writes every column the sway reads.
 
 The packet was missed because it has no send of its own. The sway builds a chain at run time and queues the packet in
 it by reference (dmapool.c `func_00106cd0`, a REF tag), while host/null/dmawalk.c matched host/port/fullscreen.c's rows
@@ -322,6 +324,13 @@ It follows `wide=`; there is no switch of its own. With `wide=0` and `wide=2` th
 changes there. The rows' check, tools/host/fscheck.py, now also walks the packets queued by reference (19 of them, all
 the sway's) and fails on the table without the new row. tests/host/fullscreen_test.c runs the real table under the walk
 with the sway's chain and the lens grid's send.
+
+**Checked in Vita3K** (this fix against batch 135's build, the same pad and frames; the window is 1,920 wide, so the
+margin is 234). Atlantica's rooms 1, 0 and 15 (`goto=9,1,51;9,0,2@4350;9,15,49@5550`) under `wide=1`: the bars were 216
+to 232 pixels at each side and the picture 236 to 240 too far right; now there are no bars, and the middle of the
+picture is where `wide=0` has it, to the pixel. Two pictures 63 frames apart, half the sway's period, still show it: the
+walls at the two sides move opposite ways, by 6 to 10 pixels. Under `wide=0` all five pictures are the old build's at
+every pixel. Not checked: a real Vita, and Atlantica's other rooms, which take the same path.
 
 ## The mod menu (2026-10-31)
 
