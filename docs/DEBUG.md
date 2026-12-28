@@ -112,6 +112,9 @@ How to read them:
   with their vertices only, and `fillstat` leaves them out.
 - A vertex lies half a pixel right and down of the GS's place, so a sprite over the whole target reads half a pixel
   short on two sides.
+- The same half pixel puts the samples of some 1:1 copies on the edge between two texels: whole texels at whole pixels.
+  With the nearest filter the GPU's rounding then picks the texel, and single columns show their left neighbour.
+  `tgtedge=1` moves such a sprite to the texels' middles ([ending-load.md](ending-load.md), "The fade's shifted columns").
 
 Until 2026-12-26 (#527) both counters added up each primitive's **bounding box**, also the part outside the target, and
 `fillstat` dropped every primitive under 1,024 pixels. Numbers in older documents are such boxes. They cannot be

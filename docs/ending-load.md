@@ -167,8 +167,8 @@ runs.
 | room 31, its five fades (3954, 4044, 4238, 4318, 4398) | 0.76 to 0.80 | 50 to 140; 0.2 to 0.35 % of the values 8 or more |
 | room 32's 40-frame fade in (alpha 42, 87, 128) | 0.14, 0.13, 0.07 | 3 |
 
-- The fades' figures allow for about 150 of 936 columns that show the pixel to their left. The fade's packet is half a
-  pixel off, and the port samples the target there on the edge between two pixels. The old path does the same.
+- The fades' figures allow for about 150 of 936 columns that show the pixel to their left. That was the port's fault,
+  not the filter's: see "The fade's shifted columns" below.
 - In the filter's fade out (4586, alpha 92) the game draws a light haze over the picture. A fit gives the weights of
   alpha 92 within 0.003.
 - Room 32's filter was not reached on either route tried, so the test build made the script's three calls itself, with the
@@ -178,6 +178,77 @@ runs.
 - The shader's steps equal the port's GS model in all 67,633,152 cases of colour, alpha and pixel that were tried. The
   old path's blend is 0 or 1 above the GS in 98.6 % of cases and 1 below or 2 above in the rest, and its grey picture
   has 512 x 384 pixels where the new one has the target's own size. On the console the two paths may differ by that much.
+
+## The fade's shifted columns (#534)
+
+In the script's fade (`func_00109e20`) about one column in six showed the pixel to its left. `tgtedge=1`, the default,
+corrects it; `tgtedge=0` is the picture as before. The code is `edge_shift` in `host/port/cmdbuf.c`.
+
+**The cause is where the port samples, not the packet.** The fade's packet (`D_002B6490`) draws two sprites over the
+whole picture, first the 3D target and then the stored picture, both with the nearest filter:
+
+| | x | u | y | v |
+| --- | --- | --- | --- | --- |
+| in the packet | 1792 .. 2304 | 0 .. 512 | 1855.5 .. 2239.5 | 0 .. 384 |
+| in the 678 x 384 target | 0.5 .. 678.125 | 0 .. 677.625 | 0 .. 384 | 0 .. 384 |
+
+- The GS takes a pixel's texel at the pixel's left edge, in whole sixteenths. Column k has u = k, so it shows column k.
+- A GPU samples in the middle of a pixel, so the port moves every vertex half a pixel right and down. The middle of
+  column k then has u = k again. That is the edge between the texels k - 1 and k, and the rounding of the GPU's
+  interpolation picks one of them.
+- In y the packet is half a pixel up, so the middle of a row falls in the middle of a texel. No row is shifted.
+
+**What was measured** (room 31's five fades, `goto=16,31,61`, Vita3K; 654 of the target's 678 columns can be compared):
+
+| s of the fade's sprites | columns that show their left neighbour | mean difference from the formula (of 255) | largest | values off by 8 or more |
+| --- | --- | --- | --- | --- |
+| as before (`tgtedge=0`) | 104 or 105 | 0.97 to 1.35 | 136 to 194 | 1.4 to 3.4 % |
+| 1/64 texel to the left (a test build) | 654 | 3.4 to 5.9 | 136 to 200 | 9 to 23 % |
+| 1/64 texel to the right (a test build) | 0 | 0.48 to 0.54 | 3 or 4 | none |
+| half a texel to the right (`tgtedge=1`) | 0 | 0.48 to 0.54 | 3 or 4 | none |
+
+- A 64th of a texel decides every column, so every column was sampled on the edge.
+- No column ever showed its right neighbour. 104 columns were shifted in all five fades. The display spreads the 678
+  columns over 960, so they are the "about 150 of 936 columns" that #526 counted.
+- Which columns shift depends on how a GPU rounds, and that was not reproduced. In exact arithmetic every column lies on
+  the edge. Of the orders of 32-bit float steps tried, the best agrees with the picture in 580 of 654 columns, and
+  no shift at all would agree in 550. It gives 54 shifted ones, 42 of them among those found. The Vita's GPU may pick
+  other columns than Vita3K's.
+- The same packet through the port's GS model (`host/null/gsmem.c`) at the PS2's size shows column k at column k, in all
+  508 columns compared and at every weight tried. So the PS2 shows no shifted columns.
+
+**The rule.** The recorder moves the sprite's s half a texel on, to the middle of the texel the GS takes. It does so only
+for a sprite that
+
+- samples a render target with UV, the nearest filter and no region on u,
+- copies it a pixel a pixel (u - x is the same at both ends, within 1/32), and
+- has its samples on the edge between two texels (within 1/32).
+
+A sprite off the edge, a scaled one, a filtered one and every other texture keep their s.
+
+**Other routes** (Vita3K, `tgtedge=0` against `tgtedge=1`, one build):
+
+| | pictures | pixels that differ |
+| --- | --- | --- |
+| tt, di3scene, dcscene, outside their fades | 8 each | none |
+| dj | 7 (an eighth, at 2900, is black on both sides) | none |
+| the menus | 3 | none |
+| tt's own script fade (3430 to 3470) | 5 | in 277 to 299 of 960 columns, by 7 to 70 at most |
+| room 31's fades at 3954 and 4238 in the 4:3 view (`wide=0`) | 2 | in 207 of 960 columns |
+
+- Of the sprites on these routes that sample a target, the rule moved the script's fade alone. The menus, dj and di3scene
+  had none to move. The frame copy, the menu's picture, the blur and the shadows are filtered.
+- In tt's and dcscene's fades the stored picture is a CPU upload and no target, so only the first sprite moves.
+- In the 4:3 view the shifted pixels were a wedge at the lower left: 0.7 % of the values were off by 8 or more. With the
+  rule none are, and the largest difference is 3 or 4, as in the wide view.
+- The pictures of the measured table leave the motion blur out, because it hides the formula. With the blur (the shipped
+  settings) the five fades differ in 489 to 538 of 960 columns between `tgtedge=0` and `1`. The blur draws the picture
+  before into the next one, which would spread a change to more columns; that was not measured on its own.
+- Two runs of one build and one setting can differ at 4044 and 4318 by 1 or 2. One run of four with `tgtedge=1` had dark
+  patches in the shape of polygons at 4044. The other three had none (one of them with `natvbjoin=0`), nor had the
+  three with `tgtedge=0`. The draw counts of the run with patches are those of the two clean runs with its settings, and
+  the rule moves only the s of a full-screen sprite. The patches look like Vita3K's vertex fault (#453), but that was not
+  proved here. Repeat a run before you judge this frame.
 
 ## The console run that is owed
 
@@ -194,3 +265,6 @@ For the filter on the GPU, the same route and pad script, one run each:
 
 1. No extra keys: pictures a second through room 31, and the watchdog's `tintgpu=` line.
 2. `tintgpu=0`: the same with the game's way. The estimate is 276 ms a picture here and about 100 ms without it.
+
+For the fade's columns (#534), the same route and pad script with a picture inside a fade (3954 or 4238): no extra keys
+against `tgtedge=0`. It shows which columns the Vita's GPU shifted, and that none are left.
