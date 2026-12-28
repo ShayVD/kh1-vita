@@ -266,5 +266,7 @@ For the filter on the GPU, the same route and pad script, one run each:
 1. No extra keys: pictures a second through room 31, and the watchdog's `tintgpu=` line.
 2. `tintgpu=0`: the same with the game's way. The estimate is 276 ms a picture here and about 100 ms without it.
 
-For the fade's columns (#534), the same route and pad script with a picture inside a fade (3954 or 4238): no extra keys
-against `tgtedge=0`. It shows which columns the Vita's GPU shifted, and that none are left.
+The fade's columns (#534) were run on the console on 2026-12-28 with 0.8.324, room 16:31, two pictures inside the fades
+each: with the rule on (19 and 38 sprites moved in two windows) no column repeats its left neighbour; with `tgtedge=0` 3
+and 0 do. The ~100 shifted columns of Vita3K did not show on the Vita's GPU. The two runs caught other moments of the
+fades, so their pictures cannot be compared pixel by pixel.
