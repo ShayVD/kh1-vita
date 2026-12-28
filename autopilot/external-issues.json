@@ -30,11 +30,16 @@
         "p3"
       ],
       "files": [
+        "README.md",
+        "docs/port-menu.md",
+        "docs/vita-build.md",
+        "host/vita/keys/keys_gpu.c",
+        "host/vita/main.c",
         "host/vita/menu.c",
         "host/vita/pad.c",
-        "host/vita/keys/keys_gpu.c",
-        "docs/port-menu.md",
-        "README.md"
+        "host/vita/vita.h",
+        "tests/host/rcam_test.c",
+        "tests/port_selftest.sh"
       ],
       "depends": [],
       "done": [
