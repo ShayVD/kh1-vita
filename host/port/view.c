@@ -9,8 +9,8 @@
  * two frustums every CPU cull tests (D_002BBE60 / D_002BBEE0, as D_002BBFA0 / D_002BBFE0: the grid,
  * props, actors and bit 35, shadows, ppp effects, the party warp) widen together; the projection,
  * the y 229 and the guard box (2045 / 360.5) stay.  kh1_view_init also widens the markers' bounds
- * (hudmath.c's D_00469F90 / D_00469FA0) and objwin's (PLAT_VIEW_X0 / X1), all from one rounded margin,
- * kh1_view_side16. */
+ * (hudmath.c's D_00469F90 / D_00469FA0), objwin's (PLAT_VIEW_X0 / X1) and the effect builders' screen limit
+ * (D_003730A0, #540), all from one rounded margin, kh1_view_side16. */
 #include "common.h"
 #include "platform/view.h"
 
@@ -22,6 +22,13 @@ f32 kh1_view_wide = 1.0f;
 s32 kh1_view_side16 = 0; /* the margin in canvas sixteenths (platform/view.h, session 95) */
 s32 kh1_widemenu = 1;    /* #465: the menus' canvas-wide window fills to the view's edges (platform/view.h) */
 extern f32 D_00469F90[4], D_00469FA0[4]; /* the markers' GS-pixel bounds: (1792, 1856, 0, 1), (2304, 2240, 0, 4e8) */
+/* #540: the VU0 packet builders' constants (the seven of host/port/vu0r.c: every ppp effect's sprites, trails and
+ * models, the munny and the HP / MP balls among them).  Rows 3-5 are their test of each sprite, triangle or quad on
+ * the screen: the centre (2048, 2048) and z's limit, then |x|, |y| <= row 4's w (256: the 4:3 screen's half width),
+ * then the guard band's 1536.  All of a primitive past row 4's w is not written, so at 256 the effects went out as
+ * they crossed the 4:3 edge of a wide view */
+extern f32 D_003730A0[];
+#define PPP_SCREEN_W 19 /* row 4's w */
 
 /* aspect: the screen's width over its height (960 / 544 on the Vita); 4 / 3 or less keeps the PS2's */
 void kh1_view_init(f32 aspect) {
@@ -33,6 +40,7 @@ void kh1_view_init(f32 aspect) {
     side = kh1_view_side16 / 16.0f;
     D_00469F90[0] = 1792.0f - side;
     D_00469FA0[0] = 2304.0f + side;
+    D_003730A0[PPP_SCREEN_W] = 256.0f + side;
 }
 
 /* the view -> clip matrix of a scrw x scrh screen at scrz, depth zmin .. zmax (sceVu0ViewClipMatrix's form) */
