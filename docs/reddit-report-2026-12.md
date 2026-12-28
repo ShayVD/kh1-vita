@@ -187,6 +187,20 @@ starts, and each of the first 3 makes vitagl.c log the next 24 additive draws of
 line: `tex0 <TEX0> slot N palette N texmiss N, first vertex uv U V`. A texmiss above 0 names a texture not bound;
 otherwise the slot and palette say what the GPU read.
 
+**The cause (2026-12-28, #538).** The digits' texture was right and their palette was empty: in the Vita's own
+`hudadd_0.bin` all 256 palette words are 0. The HUD's palettes are one 16 x 16 CT32 image of 1,024 bytes on the PS2.
+`hud.c` `func_00239368` uploads it from `D_00648230`, but the decompilation has it as two variables, `D_00648230`
+(0x180 bytes, CSA 0-5) and `D_006483B0` right behind it (CSA 6 and 7). A port's linker does not keep them together: in
+batch 135's build they are 200 KiB apart, so the rows for CSA 6 and 7 went up as another variable's zeros. An additive
+sprite with a zero palette adds nothing. That is why the blend, the shader and the draws all checked out.
+
+The same two rows belong to more than the numbers. uitex image 0 (CSA 6) is also `dmgnum`'s, three pieces of each
+lock-on mark (`marker`) and the first piece of the shortcut menu (`cmdmenu` `func_0023a490`); image 4 (CSA 7) is the
+action marks' (`actmark`) and the party marks' (`partymark`). None of them can have shown in a build before the fix.
+
+**Fix:** `host/ovr/hudicons.c` overrides `func_00239368` and puts the image together from the two variables first.
+`tests/host/hudclut_test.c` keeps the two apart and checks what goes up.
+
 ### Dialogue boxes and the Gummi ship slow the game
 
 This is known cost, not a bug. A message window's font is read on the GPU thread only while text is shown (natrec
