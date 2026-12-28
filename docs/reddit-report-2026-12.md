@@ -304,8 +304,13 @@ log's `port's GPU memory` / `texrefuse` / `heapinfo` lines can show it.
   `voicehold=1` stays: it found nothing to hold in 21 clips, and it costs nothing.
 
 - **Aspect ratio.** The wide view stretches only the full-screen packets listed in `host/port/fullscreen.c`. A screen
-  effect of that fight that is not in the list draws at 4:3. Owed: a host route into that fight with `KH1_HOST_WIDE`
-  and `tools/host/fscheck.py`, or the player's log with the fight's frames.
+  effect of that fight that is not in the list draws at 4:3.
+
+  **Found with #414 (2026-12-28): the underwater sway.** Agrabah's room 17, Jafar's chamber, is the only room outside
+  Atlantica that has it. Its copy of the picture is queued by reference, so it was not in the list and stayed 4:3
+  ([vita-build.md](vita-build.md), "#414"). It is in the list now, and `tools/host/fscheck.py` checks such packets.
+  In Vita3K the room had the bars and the shift before, and fills the screen now. Still owed: a look at the fight
+  itself. The room was entered by a debug jump, not played.
 - **Carpet.** Rate only, as reported ("manageable").
 
 ### Gummi ship editing "does not work well"

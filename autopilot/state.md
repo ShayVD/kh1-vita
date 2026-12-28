@@ -81,26 +81,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/reddit-report-2026-12.md"
       ],
       "agent": "a8251406c38738117"
-    },
-    {
-      "issue": 538,
-      "attempt": 1,
-      "branch": "fix/538-experience-obtained-does-not-appear-on",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-538",
-      "started_at": "2026-12-28T12:50Z",
-      "last_commit_at": null,
-      "files": [
-        "host/ovr/hudicons.c",
-        "host/ovr/overrides.tsv",
-        "tests/port_selftest.sh",
-        "docs/reddit-report-2026-12.md",
-        "docs/native-overlays.md",
-        "tools/vita/build.py",
-        "tools/host/clutupload.py",
-        "tests/host/hudclut_test.c"
-      ],
-      "agent": "coordinator",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1113,12 +1093,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       517,
       539,
-      534
+      534,
+      538,
+      537
     ],
     "merges": [
       "1dd8ddd1",
       "5ae0e3d3",
-      "41e7f30d"
+      "41e7f30d",
+      "a6aa93b2",
+      "9e1cd6c1"
     ],
     "step": "collecting"
   },
@@ -1887,3 +1871,5 @@ continue.
 - 2026-12-28T13:25Z vita 8: console session (runtime/hw-0.8.322-free), first readings: #521 holds (sk5-on: "stopped 1 effects: -8/18143:1" at 3,397, the next room at 3,413) and #524 holds (sk4-on: START in a line at 5,726, its voice stopped there, the next room at 5,846, over at 5,852). sk3-on never reached Traverse Town's event on this card. New: in sk4-on and sk5-on the memory card stood still for 4.2 to 4.7 s at 67.8 s (a disc read and the log's writer both), and skipguard took the read under way for a wait of the player's and lifted the skip (sk5-on, frame 3,811). The two runs follow two picture runs (28 MB of pictures each way): see whether later runs still do it. The guard's half is filed
 - 2026-12-28T13:27Z **owner, in chat:** "once we have my 2 issues fixed, and other peoples issues resolved, then stop current work. install the build on my vita and ill test, and we'll plan a release." The set: #539 #540 (the owner's), #389 #413 #414 #536 #537 #538 (others'). Nothing else is dispatched from here. One batch (136) with all of them, plus #517 and #534, which are finished. Then: check them on the console, leave that build installed (the owner's yes is the line above), stop the loop, and plan a release with the owner. Nothing is said on others' issues on GitHub before the owner has tested
 - 2026-12-28T13:27Z #334's entry moved from workers[] to held[] (still held for the owner's own words; nothing about it changed), so that #414 has a place
+- 2026-12-28T14:41Z vita 9: #389 settled on the console. The build of that week (720b7c2c, v0.4.0's day) draws Deep Jungle's vines room (5:4) with trees and leaves missing or in flat blue pieces; 0.8.322 draws it whole from both ends with the camera turned round, and the other 17 rooms too (runtime/hw-0.8.322-free/RESULTS.md). Fixed since v0.4.0, no code owed; its Monstro half is #413. 0.8.322 went back after the old build (READBACK IDENTICAL). Next on the Vita: the speed of 0.4.6-rc1 (v0.4.5 plus the sound fix) in tt, di3 and the storm for the release plan, then 0.8.322 back again
+- 2026-12-28T14:41Z #413, #414, #536 and #540: their pictures seen and right in Vita3K (Hollow Bastion 6 black before and drawn after; Atlantica and Agrabah 17 across the wide picture; the Dive's questions asked after START and answered; effects up to both edges); all four wait for their last runs. The console check of the next build is planned in runtime/hw-0.8.324 (18 runs, runs.txt; picture numbers free of the card's old ones). The merged tests of #537 and #538 pass under Linux too (b136-part.log)
