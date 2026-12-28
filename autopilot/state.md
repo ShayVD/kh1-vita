@@ -23,27 +23,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     },
     {
-      "issue": 517,
-      "attempt": 1,
-      "branch": "fix/517-a-refused-loose-texture-can-still-show",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-517",
-      "started_at": "2026-12-27T02:20Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/pipes.c",
-        "host/port/texcache.c",
-        "host/include/platform/texcache.h",
-        "host/null/texrefuse.h",
-        "host/vita/keys/keys_gs.c",
-        "tests/host/texrefuse_test.c",
-        "docs/emulation-map.md",
-        "host/vita/vitagl.c"
-      ],
-      "agent": "a30a394621af148f5",
-      "reported": true,
-      "gated": true
-    },
-    {
       "issue": 534,
       "attempt": 1,
       "branch": "fix/534-script-fades-about-150-of-936-columns",
@@ -89,6 +68,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/vita-build.md"
       ],
       "agent": "a8a14e27c4931de22"
+    },
+    {
+      "issue": 536,
+      "attempt": 1,
+      "branch": "fix/536-skipping-the-weapon-choice-cutscenes",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-536",
+      "files": [
+        "host/port/sceneskip.c",
+        "tests/host/skipguard_test.c",
+        "docs/skip-run-windows.md"
+      ],
+      "started_at": "2026-12-28T12:28Z",
+      "last_commit_at": null,
+      "agent": "ab6da5967a1645092"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1208,6 +1201,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "pr": 396,
       "merged_at": "2026-12-14T12:30:48Z"
     }
+  ],
+  "gated_waiting": [
+    {
+      "issue": 517,
+      "attempt": 1,
+      "branch": "fix/517-a-refused-loose-texture-can-still-show",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-517",
+      "started_at": "2026-12-27T02:20Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/pipes.c",
+        "host/port/texcache.c",
+        "host/include/platform/texcache.h",
+        "host/null/texrefuse.h",
+        "host/vita/keys/keys_gs.c",
+        "tests/host/texrefuse_test.c",
+        "docs/emulation-map.md",
+        "host/vita/vitagl.c"
+      ],
+      "agent": "a30a394621af148f5",
+      "reported": true,
+      "gated": true
+    }
   ]
 }
 ```
@@ -1843,3 +1859,4 @@ continue.
 - 2026-12-28T09:24Z vita 8: #517 attempt 1 reported: texthin=1 (default): a frame past the texture budget gives back texels the GPU has instead of refusing (tt at 16 MiB: 976 refusals and 8 of 8 pictures wrong before, 0 and 8 of 8 identical after); default routes give 0 back. Its tile-format.patch (vitagl.c: a tile copy of the same bytes but another format sampled black at 8 MiB) reviewed and committed on the branch by me. The nk == 3 check (off by default) may read texels being freed: diagnostic only. Console pair owed: texthin=0 / 1. Gating
 - 2026-12-28T09:50Z vita 8: batch 135 (611b658f): build rc 0, make test-linux exit 0
 - 2026-12-28T10:01Z vita 8: #517 gate PASS on 0db00dc5: goes into batch 136 (135 is testing)
+- 2026-12-28T12:28Z vita 8: the owner: "yes take on any issues other people have filed including those 3". Queued through autopilot/external-issues.json: #536 (dispatched), #537, #538, #413, #414, #389; covered already: #126, #127, #383 (PR 475, unreleased). #517 (gate PASS) moved from workers to gated_waiting: merge it into batch/136 first, and dispatch nothing that touches its files (texcache.c, vitagl.c, pipes.c, keys_gs.c, docs/emulation-map.md) before that. The Mac slept again 10:11-12:03.
