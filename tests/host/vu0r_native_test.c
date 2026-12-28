@@ -586,9 +586,10 @@ static __attribute__((noinline)) u32 mtx_call(const State *in, u32 a0, u32 a1, u
 }
 
 /* #540: does a builder write a primitive that covers canvas x .. x + 8 (0 .. 512 the 4:3 screen, 82.8 more a side the
- * 16:9 view)?  kind 0: func_001b8198, a sprite; 1: func_001b3870 and 2: func_001ab0e0, a quad.  form 0: the translation;
- * 1: its NEON form; 2: the native one.  The limits are the game's data's, row 4's w as kh1_view_init left it */
-static int view_kept(int kind, int form, f32 x) {
+ * 16:9 view) and y .. y + 8 rows from the centre?  kind 0: func_001b8198, a sprite; 1: func_001b3870 and
+ * 2: func_001ab0e0, a quad.  form 0: the translation; 1: its NEON form; 2: the native one.  The limits are the game's
+ * data's, row 4's w as kh1_view_init left it */
+static int view_kept(int kind, int form, f32 x, f32 y) {
     static u32 (*const spr[3])(u32, u32, u32) = {kh1_vu0r_func_001b8198, kh1_vu0rf_func_001b8198, kh1_vu0rn_func_001b8198};
     static u32 (*const mdl[2][3])(u32, u32) = {
         {kh1_vu0r_func_001b3870, kh1_vu0rf_func_001b3870, kh1_vu0rn_func_001b3870},
@@ -607,7 +608,7 @@ static int view_kept(int kind, int form, f32 x) {
         put16(a0 + 18, 4), put16(a0 + 20, 0);
         for (i = 0; i < 4; i++) {
             put16(AR(0x200) + 6 * i, (u16)(s32)(x - 256 + i % 2 * 8));
-            put16(AR(0x202) + 6 * i, i / 2 * 8), put16(AR(0x204) + 6 * i, 0);
+            put16(AR(0x202) + 6 * i, (u16)(s32)(y + i / 2 * 8)), put16(AR(0x204) + 6 * i, 0);
             put16(AR(0x820) + 2 * i, i);
         }
         P8(AR(0x800))[1] = 6, put16(AR(0x802), 1);
@@ -616,8 +617,8 @@ static int view_kept(int kind, int form, f32 x) {
     } else { /* one sprite, its corners in sixteenths, one matrix, sent at once */
         gen_b8198(0, &a0, &a1, &a2);
         put16(a0, 0), put16(a0 + 2, 1);
-        put16(a0 + 32, (u16)(s32)((x - 256) * 16)), put16(a0 + 34, 0);
-        put16(a0 + 36, (u16)(s32)((x - 248) * 16)), put16(a0 + 38, 128);
+        put16(a0 + 32, (u16)(s32)((x - 256) * 16)), put16(a0 + 34, (u16)(s32)(y * 16));
+        put16(a0 + 36, (u16)(s32)((x - 248) * 16)), put16(a0 + 38, (u16)(s32)((y + 8) * 16));
         put16(a1 + 2, 0), put32(a1 + 16, m), put32(a1 + 28, 0);
     }
     putv(m, 1, 0, 0, 0), putv(m + 16, 0, 1, 0, 0), putv(m + 32, 0, 0, 1, 0); /* (x, y from the screen's centre, w 1) */
@@ -642,6 +643,7 @@ static int view_kept(int kind, int form, f32 x) {
 static u32 view_checks(void) {
     static const struct { f32 x; int on43, on169; } at[] = {{252, 1, 1}, {0, 1, 1}, {504, 1, 1}, {-4, 1, 1}, {508, 1, 1},
         {-20, 0, 1}, {524, 0, 1}, {-80, 0, 1}, {586, 0, 1}, {-100, 0, 0}, {604, 0, 0}, {-400, 0, 0}, {900, 0, 0}};
+    static const struct { f32 y; int on; } rows[] = {{-250, 1}, {250, 1}, {-270, 0}, {262, 0}, {-330, 0}, {330, 0}, {-400, 0}};
     static const char *const names[] = {"b8198", "b3870", "ab0e0"};
     u32 bad = 0, n = 0, i;
     int wide, kind, form;
@@ -651,12 +653,19 @@ static u32 view_checks(void) {
         for (kind = 0; kind < 3; kind++)
             for (form = 0; form < 3; form++)
                 for (i = 0; i < sizeof at / sizeof at[0]; i++, n++) {
-                    int v = view_kept(kind, form, at[i].x);
+                    int v = view_kept(kind, form, at[i].x, 0);
                     if (v != (wide == 1 ? at[i].on169 : at[i].on43)) {
                         printf("vu0r_native_test: %s, form %d: a primitive at canvas x %.0f under the %s view: %s\n",
                                names[kind], form, at[i].x, wide == 1 ? "16:9" : "4:3", v ? "written" : "dropped");
                         bad++;
                     }
+                }
+        for (kind = 0; kind < 3; kind++) /* the native forms keep the game's 256 in y (the translations have one limit) */
+            for (i = 0; i < sizeof rows / sizeof rows[0]; i++, n++)
+                if (view_kept(kind, 2, 252, rows[i].y) != rows[i].on) {
+                    printf("vu0r_native_test: %s: a primitive %.0f rows from the centre under the %s view: %s\n", names[kind],
+                           rows[i].y, wide == 1 ? "16:9" : "4:3", rows[i].on ? "dropped" : "written");
+                    bad++;
                 }
     }
     printf("vu0r_native_test: the builders' screen limit under the 4:3 and the 16:9 view (#540): %u places, %u wrong\n", n, bad);
