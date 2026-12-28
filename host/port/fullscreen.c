@@ -1,6 +1,7 @@
 /* The static full-screen packets a wide view stretches (include/platform/fullscreen.h,
  * docs/renderer-spec.md 5.4 "Session 93"), read with tools/vu/gs_packets.py -v: each is one send
- * through func_00106b18 (session 100: or frame.c's path-2 func_001e05a8), checked by tools/host/fscheck.py.  Port data for every platform; the host's null GIF path applies it under
+ * through func_00106b18 (session 100: or frame.c's path-2 func_001e05a8; #414: or data a chain queues by
+ * reference, KH1_FS_REF), checked by tools/host/fscheck.py.  Port data for every platform; the host's null GIF path applies it under
  * KH1_HOST_WIDE (host/null/dmawalk.c, kh1_dma_fullscreen).  Not part of the PS2 build. */
 #include "common.h"
 #include "platform/fullscreen.h"
@@ -9,6 +10,7 @@ extern u8 D_002A6500[], D_002A6890[], D_002A6070[], D_002A61E0[], D_002A5FD0[], 
 extern u8 D_002A4FC0[], D_002B6760[], D_002BC980[], D_002A6110[], D_002B66B0[];
 extern u8 D_002A4DD0[], D_002A4B60[], D_002A5A90[], D_002A5620[], D_002A5AC0[], D_002A6A40[], D_002A6AA0[], D_002B65E0[];
 extern u8 D_003DAE30[], D_003DAF60[], D_003DB050[];
+extern u8 D_002A5CE0[];
 
 const KH1FullScreen kh1_fullscreen[] = {
     /* brightfade.c: the clear, 16 black sprites of 32 px, x 1792 .. 2304 (each column a sprite) */
@@ -75,5 +77,11 @@ const KH1FullScreen kh1_fullscreen[] = {
      * copy into the Z area, which is the view's width now; its mesh stays the centre square and its ST
      * take the view's margin in C (PLAT_VIEW_SIDE) */
     { D_002A6110, KH1_FS_CLAMP, "lens grid" },
+    /* sceneeff.c func_001032b0 (#414): the same copy into the Z area (D_002A5FD0's data) for the underwater sway of
+     * Atlantica's rooms and Agrabah's room 17, queued by reference in a chain of its own; the columns the sway draws it
+     * back in take the view's width in C.  Its strips lie 1.5 pixels left of their texels (x 1790.5 for u 0): kept, so
+     * each pixel is still one texel, and the copy still ends one column short of the view's right edge, which is as far
+     * as the sway reads */
+    { D_002A5CE0, KH1_FS_X | KH1_FS_U | KH1_FS_REF, "sway's copy into the Z area", -24 },
 };
 const s32 kh1_nfullscreen = sizeof kh1_fullscreen / sizeof kh1_fullscreen[0];
