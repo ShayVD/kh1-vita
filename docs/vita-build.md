@@ -266,6 +266,68 @@ load) did not get past frame 4, as no run on the test Vita did that night (vu1-r
 state op's new word is 0 as before. Checked with gxmcheck's hashes (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`,
 dive_en.txt to 3,000 frames, no `KH1_HOST_WIDE`): all 24 hashes (the display and 3D targets at 12 frames) equal to main's.
 
+### #540: effects and munny up to the wide view's edges (2026-12-28)
+
+The owner's report (`wide=1` on the Vita): fire, munny and other effects disappear past the 4:3 part of the screen.
+Nothing cut them (the scissors cover the view) and the effect system's own cull was right (ppp's `func_001812d0` tests
+an effect's box against `D_002BBFA0`, wide since session 90). The bound was one level lower, in the data of the seven
+VU0 packet builders every effect's sprites, trails and models go through (vu0r.c: `func_001b8198`, `func_001b3870`,
+`func_001ab0e0` and the four beside them). They test each sprite, triangle or quad on the screen before they write it,
+against `D_003730A0`'s rows 3 to 5: the centre (2048, 2048), then |x| and |y| <= **256**, the 4:3 screen's half
+width, then the guard band's 1536. A primitive wholly past 256 is never written, so each one vanished whole as it
+crossed canvas x 0 or 512, while the characters and the map went on for 82.8 pixels more.
+
+`kh1_view_init` (host/port/view.c) now writes that limit with the others: 256 + the margin, 338.8125 at 960 x 544.
+Every path reads the word at run time, so one write covers them all: the C and NEON builders, the translations
+(`vu0rnat=0`, `vu0rfast=0`), `func_001b3870`'s GPU form (b3870mesh.c's uniform row, tested in shadergen.c's vertex
+shader) and the port menu's `wide=` while playing. At 4:3 it writes 256, the game's own value, so `wide=0` and
+`wide=2` do not change. No config key: it is the wide view's own size, like the two frustums. A primitive past the
+wide view's sides is still dropped.
+
+The word serves y too, and the wide view has no more rows than the 4:3 one. The native builders take the margin off
+again for y (vu0r_native.c `N8_ROWS`), so what lies above or below the picture is dropped at the game's own 256 rows.
+The translations and the GPU form keep one limit for both: off the screen, so the picture is the same. Counted on the
+host (`KH1_HOST_WIDE=1`), primitives a frame:
+
+| scene | written before | newly seen at the sides | off screen in y, dropped by `N8_ROWS` | dropped either way |
+| --- | --- | --- | --- | --- |
+| Deep Jungle fight (`goto=5,2,6`), frames 3374-3974 | 264.2 | 9.4 | 2.6 | 43.9 |
+| Traverse Town (`goto=3,0,0`), the event, 3624-5724 | 92.8 | 20.2 | 2.0 | 50.2 |
+| Traverse Town, the walk, 6024-6954 | 47.6 | 12.0 | 12.4 | 25.2 |
+
+**Checked in Vita3K** against batch 134's and 135's VPKs, the same frames of the same pads, `wide=1`. No pixel between
+the 4:3 edges differs in any pair; past them these are new: HP balls, prize balls and sparks in the Deep Jungle fight
+(11 of 16 frames), the TOWN sign's light, lamps and the ITEMS sign's bulbs in Traverse Town (6 of 8), the falls' spray
+and mist at the Destiny Islands pool (`goto=1,0,2`, 7 of 8), a save point's rings (1 of 8). `wide=0` and `wide=2`: no
+pixel differs (the fight, 4 frames each).
+
+Those pairs have view.c's change alone. With `N8_ROWS` as well, the eight Traverse Town frames are the same pixels as
+without it, and the four `wide=0` frames are batch 135's but for the grab's top line (row 1 of 1,088: about 1,000 of its
+1,920 pixels, by 1 or 2 levels of 255). That line is the Mac window's edge: #414's pictures differ there too, between
+two builds in a room its change cannot reach. `wide=2` was not photographed again with `N8_ROWS`: its margin is 0, as
+at `wide=0`.
+
+Work a frame in Vita3K (perfcount), batch 135's run and then #540's:
+
+| scene | draws | verts | vtx.kib | gs.blocks | gs.cluts |
+| --- | --- | --- | --- | --- | --- |
+| Traverse Town, the event, 3600-5700 | 76.7, 77.2 | 36,702, 36,782 | 21.6, 24.1 | 125.4, 131.7 | 132.0, 144.7 |
+| Traverse Town, the walk, 6000-6900 | 67.3, 67.6 | 24,735, 24,812 | 17.4, 19.8 | 97.6, 103.2 | 112.7, 125.0 |
+| Deep Jungle fight, 3300-3900 | 90.1, 91.1 | 32,618, 32,717 | 39.1, 39.6 | 99.1, 100.6 | 197.9, 200.5 |
+
+`ppp.steps`, `ppp.effects` and `ppp.parts` are the same and `gs.ppp` is within 0.1 %: the same effects run and send,
+with more of their primitives in the packets. In the walk gs.cluts rises by 12.2 a frame, the host's 12.0 newly seen
+primitives; without `N8_ROWS` it was 25.8.
+
+tests/host/vu0r_native_test.c puts one known sprite or quad at 13 places across the edges and 7 rows, through the
+three builders and their three forms, under 4:3, 16:9 and 4:3 again (36 wrong without view.c's line, 12 without
+`N8_ROWS`); canvas_test.c checks the word against the margin.
+
+Still bounded at 4:3: the lens flares' own test (kelnscls.nostrict.c `func_00192958` clamps the light's box to the 3D
+packet's 512 columns), so a flare dims at the 4:3 edge and is out half a box past it.
+
+None of this has been run on a Vita yet: the pictures and counts above are Vita3K's and the host's.
+
 ### #465: the menus' panels fill the wide screen (2026-12-18, `widemenu=`)
 
 The owner's 0.8.307 run (`wide=1 renderer=native`): the field menu and the save / load menus looked "stuck at the

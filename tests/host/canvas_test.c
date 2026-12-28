@@ -13,7 +13,7 @@ static int fails, checks;
 static int near(f32 a, f32 b) { return a - b < 0.01f && b - a < 0.01f; }
 
 /* session 95: host/port/view.c is linked too, for kh1_view_init's margin; its matrix code needs these */
-f32 D_00469F90[4], D_00469FA0[4];
+f32 D_00469F90[4], D_00469FA0[4], D_003730A0[140];
 void sceVu0UnitMatrix(f32 m[4][4]) { (void)m; }
 void sceVu0MulMatrix(f32 a[4][4], f32 b[4][4], f32 c[4][4]) { (void)a; (void)b; (void)c; }
 
@@ -112,6 +112,7 @@ int main(void) {
             CHECK("margin: pixel edges", PLAT_VIEW_X0 * 16.0f == (f32)c.vx0 &&
                   PLAT_VIEW_X1 * 16.0f == (f32)(c.vx0 + c.vw) && PLAT_VIEW_SIDE * 16.0f == (f32)-c.vx0);
             CHECK("margin: markers", D_00469F90[0] == 1792.0f - PLAT_VIEW_SIDE && D_00469FA0[0] == 2304.0f + PLAT_VIEW_SIDE);
+            CHECK("margin: the effects' screen limit (#540)", D_003730A0[19] == 256.0f + PLAT_VIEW_SIDE);
         }
         kh1_view_init(960.0f / 544.0f);
         CHECK("margin: vita 1325", kh1_view_side16 == 1325);
