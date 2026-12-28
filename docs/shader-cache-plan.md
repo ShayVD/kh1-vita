@@ -220,7 +220,10 @@ the start had: a new install with the 211 still compiled 12 fragment shaders.
   for and `tools/vita/shaderkeys.c` (mode 0) finds in the current sources. Shaders made in bulk by tests were left out.
 - Vita3K, the first start of a new install (`shadercache=` a new folder, `shaderlog=1`): 197 shaders ready in 4,221 ms
   with the 211 (12 compiled, 2,422 ms the first of them), in 15 ms with the 237 (none compiled). Frame ~235 came at
-  15.3 s, not 20.0 s. The copy took 90 ms. Not measured on a console.
+  15.3 s, not 20.0 s. The copy took 90 ms.
+- The owner's Vita, the first start after the update: 24 copied and 213 found in 2,805 ms, before the first picture and
+  only once. A new install's 237 copies have not been timed on a console. If all of that time went into the 24 copies
+  (117 ms each), they would take up to 28 s; v0.4.5 already copied 211.
 
 **Risks.**
 
