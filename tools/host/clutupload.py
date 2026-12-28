@@ -71,7 +71,8 @@ REVIEWED = {
                       "effect was given (pppsys.c's allocator: CBPs from 0x3D40 rebased), when the effect loads"),
     "func_00180ab8": ("load", "a ppp effect's images into its slot; CLUT-shaped only by its variable sizes"),
     # src/hud, src/text, src/menu, src/gfx's 2D: renderer-spec 4.9's table
-    "func_00239368": ("boot", "the HUD's six CLUT rows D_00648230, 16 x 16 to 0x3FD8, at the HUD's set-up"),
+    "func_00239368": ("boot", "the HUD's CLUT sheet, 16 x 16 to 0x3FD8, at the HUD's set-up: D_00648230 (CSA 0-5) and "
+                      "D_006483B0 (CSA 6, 7) right behind it; a port uploads host/ovr/hudicons.c's copy of the two (#538)"),
     "func_002393d8": ("draw", "the timer: the window font's CLUT (D_003F1660, the bytes at 0x3DFC) again at 0x3A00 "
                       "with the font at 0x3600, at the start of every timer draw (timer.c func_00248140)"),
     "func_00249a48": ("draw", "a HUD TIM2 picture's CLUT at its TEX0's CBP (16 x 16 or 8 x 2): the gauges' three "
