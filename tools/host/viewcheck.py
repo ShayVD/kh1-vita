@@ -227,7 +227,7 @@ HARNESS = r"""
 #include <stdlib.h>
 typedef float f32;
 typedef f32 Mtx[4][4] __attribute__((aligned(16)));
-float D_00469F90[4] = { 1792, 1856, 0, 1 }, D_00469FA0[4] = { 2304, 2240, 0, 4e8 }, D_003730A0[140];
+float D_00469F90[4] = { 1792, 1856, 0, 1 }, D_00469FA0[4] = { 2304, 2240, 0, 4e8 };
 extern f32 kh1_view_wide;
 void kh1_view_init(f32);
 void func_00110618(Mtx, Mtx, Mtx, Mtx, Mtx, Mtx, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32);
