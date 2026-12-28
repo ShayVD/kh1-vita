@@ -662,6 +662,29 @@ for i in "${!SKIPSND_MUT[@]}"; do
 done
 echo "skipguard_test: the ${#SKIPSND_MUT[@]} skipsnd mutants caught (409: off by default, in a played event, every bank's" \
   "sounds, no clip stopped; the START's voice: not at the START, not after it, objects' new voices, not objects', for ever)"
+# issue 536 (a question in a skip run is the player's: the skip run ends there).  Nine mutants: the question not looked
+# for; the lines before it ending the skip run already (library 33 not a border); a window closed before the choice taken
+# for the question's; the START's windows not waited for; the question put up while the skip run's end is still to come
+# (its windows' reset), or in the frame whose tasks still skip; START while it comes up skipping it; a question in an
+# earlier label's window with no window; and that window's label not looked at.
+ASK_MUT=('s/^        if (!choice_ahead(vm, vm->pc + 1, tpl, i != VM_LIB_OPEN)) return 0;/        return 0;/'
+         's/^            if (a == VM_LIB_WINDOWS) continue;/            ;/'
+         's/^                continue; \/\* this window goes before any choice \*\//                ;/'
+         's/^            if (D_00389C90\[i\] \&\& \*(s32 \*)(D_00629E70 + i \* MSGWIN_SIZE + WIN_STATE) != 0) return 4;/            ;/'
+         's/^    if (armed || (\&D_002BC740 \&\& D_002BC740 == 1)) return 4;/    if (\&D_002BC740 \&\& D_002BC740 == 1) return 4;/'
+         's/^    if (armed || (\&D_002BC740 \&\& D_002BC740 == 1)) return 4;/    if (armed) return 4;/'
+         's/^    if (kh1_skip_guard \&\& (naming_open() || question_coming())) return 0;/    if (kh1_skip_guard \&\& naming_open()) return 0;/'
+         's/^    if (k == VM_LIB_MSG \&\& window_of(tpl) < 0) {/    if (0) {/'
+         's/^                for (p = v->pc - 1; by < 0 \&\& p >= 2 /                for (p = v->pc - 1; 0 \&\& p >= 2 /')
+for i in "${!ASK_MUT[@]}"; do
+  sed "${ASK_MUT[i]}" "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_askmut.c"
+  [ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_askmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: question mutant $i no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+  gcc "${SKIPGUARDCC[@]}" -o "$W/ask_mut" "$ROOT/tests/host/skipguard_test.c" "$W/sceneskip_askmut.c"
+  if "$W/ask_mut" > "$W/ask_mut.log" 2>&1; then echo "skipguard_test: question mutant $i not caught" >&2; exit 1; fi
+done
+echo "skipguard_test: the ${#ASK_MUT[@]} question mutants caught (passed over, a line before it, a closed window, the" \
+  "START's windows, the reset, the tasks, START as it comes up, no window, an earlier label's)"
 # 2026-12-03 (host/port/sceneskip.c's kh1_sceneskip_pad_live, config scenepause=, docs/port-menu.md): the player's
 # START in a cutscene asks for the port's pause menu instead of skipping; its "skip" / "continue"; a pad script's
 # skipscenes=1 START still skips at once.  Then against a copy whose live START skips at once (the old way).
@@ -693,6 +716,37 @@ sed 's/!kh1_ppp_ffwd_chk && //' "$ROOT/host/ovr/pppstep.c" > "$W/pppstep_mut.c"
 gcc "${PPPFFWDCC[@]}" -o "$W/pppffwd_mut" "$ROOT/tests/host/pppffwd_test.c" "$W/pppstep_mut.c"
 if "$W/pppffwd_mut" > "$W/pppffwd_mut.log" 2>&1; then echo "pppffwd_test: mutant time-only checks not caught" >&2; exit 1; fi
 echo "pppffwd_test: the mutant caught (the checks cut to their time)"
+# #538 (host/ovr/hudicons.c func_00239368): the HUD's palette sheet is two variables the linker parts; what goes up to
+# 0x3FD8 is both, in order.  A copy without the second part (the munny and EXP numbers' rows) must fail.
+HUDCLUTCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${HUDCLUTCC[@]}" -o "$W/hudclut_test" "$ROOT/tests/host/hudclut_test.c" "$ROOT/host/ovr/hudicons.c"
+"$W/hudclut_test"
+sed '/^    memcpy(kh1_hud_clut_sheet + HUD_CLUT_A, D_006483B0, HUD_CLUT_B);$/d' "$ROOT/host/ovr/hudicons.c" > "$W/hudicons_mut.c"
+[ "$(diff "$ROOT/host/ovr/hudicons.c" "$W/hudicons_mut.c" | grep -c '^<')" = 1 ] ||
+  { echo "selftest: hudclut mutant no longer applies to host/ovr/hudicons.c" >&2; exit 1; }
+gcc "${HUDCLUTCC[@]}" -o "$W/hudclut_mut" "$ROOT/tests/host/hudclut_test.c" "$W/hudicons_mut.c"
+if "$W/hudclut_mut" > "$W/hudclut_mut.log" 2>&1; then echo "hudclut_test: mutant without CSA 6 and 7 not caught" >&2; exit 1; fi
+echo "hudclut_test: the mutant caught (the sheet without its second part)"
+# #537 (host/vita/pad.c, config rcam= / rcaminv= / rcaminvx=): which way the right stick turns the camera, in the free
+# mode and as L2 / R2, with each inversion.  pad.c itself, its two psp2 headers empty here; two copies that ignore
+# rcaminvx= in one of the modes must fail.
+mkdir -p "$W/rcam/psp2" "$W/rcam/host/vita" "$W/rcam/tests/host" "$W/rcam/third_party"
+: > "$W/rcam/psp2/ctrl.h"; : > "$W/rcam/psp2/touch.h"
+[ -e "$W/rcam/third_party/vita-port-kit" ] || ln -s "$ROOT/third_party/vita-port-kit" "$W/rcam/third_party/vita-port-kit"
+cp "$ROOT/tests/host/rcam_test.c" "$W/rcam/tests/host/rcam_test.c"
+RCAMCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu99 -O1 -Wall -Wextra -Wno-unused-parameter -Werror -DKH1_HOST -I"$W/rcam"
+  -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/vita")
+cp "$ROOT/host/vita/pad.c" "$W/rcam/host/vita/pad.c"
+gcc "${RCAMCC[@]}" -o "$W/rcam_test" "$W/rcam/tests/host/rcam_test.c"
+"$W/rcam_test"
+for m in '/int dx = /s/kh1_vita_rcam_invx/0/' '/free_x = dead/s/kh1_vita_rcam_invx/0/'; do
+  sed "$m" "$ROOT/host/vita/pad.c" > "$W/rcam/host/vita/pad.c"
+  [ "$(diff "$ROOT/host/vita/pad.c" "$W/rcam/host/vita/pad.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: rcam mutant no longer applies to host/vita/pad.c: $m" >&2; exit 1; }
+  gcc "${RCAMCC[@]}" -o "$W/rcam_mut" "$W/rcam/tests/host/rcam_test.c"
+  if "$W/rcam_mut" > "$W/rcam_mut.log" 2>&1; then echo "rcam_test: mutant not caught: $m" >&2; exit 1; fi
+done
+echo "rcam_test: 2 of 2 mutants caught"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the
@@ -923,7 +977,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # the seven builders is made here (never committed)
   python3 -I "$ROOT/tools/host/vu0r_translate.py" "$W/vu0r_tr.c" --root "$ROOT/decomp" > /dev/null
   VU0RN="-std=gnu89 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST -DKH1_VU0R_TR -I$ROOT/include -I$ROOT/host/include -I$ROOT/host/port -I$W"
-  VU0RN_SRC="$ROOT/tests/host/vu0r_native_test.c $ROOT/tests/host/vu0r_native_tr.c $ROOT/host/port/vu0r_fast.c $ROOT/host/port/vu0r_native.c $ROOT/host/port/vu0.c $ROOT/host/port/b3870mesh.c $ROOT/host/port/pppnat.c"
+  VU0RN_SRC="$ROOT/tests/host/vu0r_native_test.c $ROOT/tests/host/vu0r_native_tr.c $ROOT/host/port/vu0r_fast.c $ROOT/host/port/vu0r_native.c $ROOT/host/port/vu0.c $ROOT/host/port/b3870mesh.c $ROOT/host/port/pppnat.c $ROOT/host/port/view.c"
   gcc -m32 -malign-double -msse2 -mfpmath=sse -O1 $VU0RN -o "$W/vu0r_native_test" $VU0RN_SRC -lm
   later "$W/vu0r_native.log" "$W/vu0r_native_test" "$(quick_n 4000 1000)"
   if arm_ok "vu0r_native_test (ARM)"; then
@@ -1284,6 +1338,20 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c"
   "$W/present_test" "$W" > "$W/present.log" || { grep -v '^kh1-host:' "$W/present.log"; exit 1; }
   tail -n 1 "$W/present.log"
+  # #414: the full-screen packets' own table (host/port/fullscreen.c) under the walk: the underwater sway's copy, queued
+  # by reference in a chain of its own, is stretched and nothing round it; without its row the copy stays 4:3
+  sed '/D_002A5CE0, KH1_FS_X/d' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_noref.c"
+  for t in "$ROOT/host/port/fullscreen.c" "$W/fullscreen_noref.c"; do
+    gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/fullscreen_test" \
+        "$ROOT/tests/host/fullscreen_test.c" "$t" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+        "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"
+    if [ "$t" = "$W/fullscreen_noref.c" ]; then
+      if "$W/fullscreen_test" > "$W/fullscreen_noref.log"; then echo "fullscreen_test: the sway's copy left 4:3 not caught"; exit 1; fi
+    else
+      "$W/fullscreen_test" > "$W/fullscreen.log" || { grep -v '^kh1-host:' "$W/fullscreen.log"; exit 1; }
+      grep -v '^kh1-host:' "$W/fullscreen.log" | tail -n 1
+    fi
+  done
   # the image loads and stores (host/null/gsimage.c, session 101): 5.1an's shapes under a wide view
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsimage_test" \
       "$ROOT/tests/host/gsimage_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
@@ -1404,6 +1472,18 @@ if [[ -f "$ELF" ]]; then
   if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --table "$W/fullscreen_missing2.c" > "$W/fs_missing2.log" ||
      ! grep -q 'D_003DAF60 .*no KH1_FS_X row' "$W/fs_missing2.log"; then
     echo "selftest: fscheck missed the stored frame's func_001e05a8 send" >&2; cat "$W/fs_missing2.log" >&2; exit 1
+  fi
+  # #414: a packet a chain queues by reference (func_00106cd0: the underwater sway's copy of the target) left out of the
+  # table, as before the fix, and its row with the offset the stretch keeps gone
+  sed '/D_002A5CE0, KH1_FS_X/d' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_missing3.c"
+  if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --table "$W/fullscreen_missing3.c" > "$W/fs_missing3.log" ||
+     ! grep -q 'D_002A5CE0 (func_001032b0, by reference): 16 full sprite.*no KH1_FS_X row with KH1_FS_REF' "$W/fs_missing3.log"; then
+    echo "selftest: fscheck missed the sway's copy, queued by reference" >&2; cat "$W/fs_missing3.log" >&2; exit 1
+  fi
+  sed '/D_002A5CE0, KH1_FS_X/s/, -24 }/ }/' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_off.c"
+  if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --table "$W/fullscreen_off.c" > "$W/fs_off.log" ||
+     ! grep -q 'D_002A5CE0 .*its row keeps X 0 sixteenths from u, the packet has -24' "$W/fs_off.log"; then
+    echo "selftest: fscheck missed a by-reference row's offset" >&2; cat "$W/fs_off.log" >&2; exit 1
   fi
   # session 100: a full-screen rectangle built in C with both 4:3 edges (the menu background's gradient put back)
   mkdir -p "$W/fsneg2" && cp -r "$ROOT/src/." "$W/fsneg2/"

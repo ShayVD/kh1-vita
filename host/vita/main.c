@@ -4459,7 +4459,8 @@ static const struct config_def { const char *key; const volatile void *var; int 
     CD("natjcplan", kh1_cmd_jcplan, 0), CD("texkey", kh1_texcache_srckey, 0), CD("tgtclamp", kh1_cmd_tgtclamp, 0),
     CD("clutkept", kh1_gsmem_clutkept, 0), CD("jcdiag", kh1_cmd_jcdiag, 0), CD("presenttrace", kh1_vita_presenttrace, 0),
     /* the mod menu's */
-    CD("rcaminv", kh1_vita_rcam_inv, 0), CD("swapox", kh1_vita_swap_ox, 0), CD("swapoxl1", kh1_vita_swap_ox_l1, 0),
+    CD("rcaminv", kh1_vita_rcam_inv, 0), CD("rcaminvx", kh1_vita_rcam_invx, 0),
+    CD("swapox", kh1_vita_swap_ox, 0), CD("swapoxl1", kh1_vita_swap_ox_l1, 0),
     CD("reartouch", kh1_vita_rear_touch, 0), CD("latewait", late_wait, 0), CD("strip", strip_always, 0),
     CD("skipmovies", kh1_movie_skipall, 0), CD("distart", kh1_vita_di_start, 0), CD("scenepause", kh1_scene_pause, 0),
     CD("menuopen", kh1_vita_menu_open, 0),

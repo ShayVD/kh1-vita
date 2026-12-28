@@ -1107,7 +1107,7 @@ u32 kh1_vita_tile_made, kh1_vita_tile_kept, kh1_vita_tile_us, kh1_vita_tile_targ
 #define TILE_N 192
 static struct {
     const Texture *src;
-    u32 ver, ku, kv, use, bytes, frame;
+    u32 ver, ku, kv, use, bytes, frame, w, h, psm; /* (w, h, psm: what the GL texture was set up as) */
     GLuint id;
     void *mem;
 } tile[TILE_N];
@@ -2140,7 +2140,9 @@ static GLuint tile_texture(const Texture *m, const KH1Sampler *sm) {
         goto noroom;
     need_idle(2); /* (framewait=0: the frame before may still read the entry given up) */
     t0 = sceKernelGetProcessTimeWide();
-    if (k == tile_n || tile[k].bytes != bytes || tile[k].src != m) { /* (a new GPU block: the size or source changed) */
+    /* (a new GPU block: the size, the source or the format changed; 256 x 256 P8 and 512 x 256 P4 have the same bytes) */
+    if (k == tile_n || tile[k].bytes != bytes || tile[k].src != m || tile[k].w != m->w || tile[k].h != m->h ||
+        tile[k].psm != m->psm) {
         void *mem = tex_alloc(bytes); /* #435 (texarena) */
         if (!mem) {
             gpu_fail("tile copy", m->w, m->h, m->psm, bytes);
@@ -2156,6 +2158,9 @@ static GLuint tile_texture(const Texture *m, const KH1Sampler *sm) {
         glBindTexture(GL_TEXTURE_2D, tile[k].id);
         vglSetupTexture(GL_TEXTURE_2D, tile[k].mem, format(m->psm), SCE_GXM_TEXTURE_LINEAR, m->w, m->h, 1);
         tile[k].bytes = bytes;
+        tile[k].w = m->w;
+        tile[k].h = m->h;
+        tile[k].psm = m->psm;
         kh1_vita_tile_bytes += bytes;
         if (k == tile_n)
             tile_n++;

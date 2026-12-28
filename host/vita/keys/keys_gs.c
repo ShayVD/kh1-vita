@@ -325,6 +325,12 @@
  *       texlend=0             #511: a texture past the worker's share of the texture budget is refused (a loose one) when
  *                             srctex=1's cache has the rest; 1, the default: kept, up to all of texcachemb= (texcache.c
  *                             kh1_texcache_lend; in the `srctex=` line)
+ *       texthin=0             #517 (docs/emulation-map.md "A frame past the budget"): a texture that finds the budget held by
+ *                             textures this frame draws is refused, a loose one, which shows what is uploaded over it
+ *                             later in the frame, as before; 1, the default: the cache gives back the texels of
+ *                             textures the GPU has instead, and a texture past srctexn= slots is answered by the
+ *                             worker's cache; 2: check mode, those entries compared with GS memory and with what the GPU
+ *                             was given, the textures still refused with GS memory at the frame's end (the `texthin=` line)
  *       grlook=0              2026-11-27: hrstate in w_grec's runs only with no lookup waiting (as 0.0.233); 1, the
  *                             default: also after a lookup that put nothing (the run's texture and palette unchanged)
  *       otkeep=0              2026-11-30: every renderer B bind from the model's file keyed, looked up and its palette
@@ -343,6 +349,10 @@
  *       raclut=0              2026-12-02 (natra step 1, docs/native-renderer-a.md): the map's texture DIRECTs through the
  *                             GS model's CLUT load as before; 1, the default: a known material's answer given with no
  *                             load; 2 the check mode (dmawalk.c; the `raclut=` line)
+ *       clutcpu=0             2026-12-28 (#413, docs/gs-clut-readback.md): the texture animations' palette cross-fades
+ *                             also drawn on the GPU and their pages' CLUTs read back from it (as before: the first
+ *                             room with them after a start is black); 1, the default: in GS memory alone (gsregs.c
+ *                             gs_kick; the `clutcpu=` line)
  *       nmat=0                2026-12-07 (natra-nmap, docs/native-renderer-a.md): the map's lookups and CLUT checks scan
  *                             the pages as before; 1, the default: a material's kept page answers while its pages' groups
  *                             are unchanged; 2 the check mode (pipes.c nmapmat.h, dmawalk.c; the `nmat=` line)
@@ -576,6 +586,7 @@ int kh1_keys_gs(char *line, char *v) {
         kh1_dma_grecprof_pipes = kh1_dma_grecprof ? kh1_pipes_pppprof : 0;
     }
     else if (strcmp(line, "raclut") == 0) { extern int kh1_dma_raclut; kh1_dma_raclut = atoi(v); } /* 2026-12-02 natra */
+    else if (strcmp(line, "clutcpu") == 0) { extern int kh1_gs_clutcpu; kh1_gs_clutcpu = atoi(v) != 0; } /* #413 (gsregs.c) */
     else if (strcmp(line, "nmat") == 0) { extern int kh1_pipes_nmat; kh1_pipes_nmat = atoi(v); } /* 2026-12-07 natra-nmap */
     else if (strcmp(line, "sigct32") == 0) { extern int kh1_gsmem_sigct32; kh1_gsmem_sigct32 = atoi(v); } /* 2026-12-11 */
     else if (strcmp(line, "sigany") == 0) { extern int kh1_gsmem_sigany; kh1_gsmem_sigany = atoi(v); } /* natrec-8 */
@@ -641,6 +652,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "srckeep") == 0) { extern int kh1_pipes_srckeep; kh1_pipes_srckeep = atoi(v); } /* #492 */
     else if (strcmp(line, "srctexn") == 0) { extern int kh1_pipes_srctexn; kh1_pipes_srctexn = atoi(v); } /* #432 */
     else if (strcmp(line, "texlend") == 0) kh1_texcache_lend = atoi(v) != 0; /* #511 (texcache.c) */
+    else if (strcmp(line, "texthin") == 0) { extern int kh1_pipes_texthin; kh1_pipes_texthin = atoi(v); } /* #517 (pipes.c) */
     else if (strcmp(line, "grlook") == 0) { extern int kh1_pipes_grlook; kh1_pipes_grlook = atoi(v); } /* 2026-11-27 */
     else if (strcmp(line, "palcycle") == 0) { extern int kh1_pipes_palcycle; kh1_pipes_palcycle = atoi(v); } /* 0.0.227 */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
@@ -1893,6 +1905,16 @@ void kh1_keys_gs_log_window(int part) {
                  kh1_pipes_cpk_n[2] - p0[2], kh1_pipes_tmsmp);
             memcpy(p0, kh1_pipes_cpk_n, sizeof p0);
         }
+        { /* #413 (clutcpu=, gsregs.c gs_kick): the texture animations' palette sprites, drawn in GS memory alone */
+            extern int kh1_gs_clutcpu;
+            extern u32 kh1_gs_clutcpu_n[2];
+            static u32 a0[2];
+            u32 a[2] = { kh1_gs_clutcpu_n[0] - a0[0], kh1_gs_clutcpu_n[1] - a0[1] };
+            vlog("kh1-vita: clutcpu=%d: %u palette cross-fade sprites kept from the GPU, %u of them refused by the GS "
+                 "memory model (their palettes stood still)\n", kh1_gs_clutcpu, a[0], a[1]);
+            a0[0] += a[0];
+            a0[1] += a[1];
+        }
         { /* 2026-12-02 (natra step 1, raclut=, dmawalk.c): the map's DIRECTs with no CLUT load */
             extern int kh1_dma_raclut;
             extern u32 kh1_dma_rac_n[14];
@@ -2047,6 +2069,10 @@ void kh1_keys_gs_log_window(int part) {
             { /* #432 (srctex=, pipes.c kh1_pipes_st_n) */
                 extern const char *kh1_pipes_st_line(void);
                 vlog("kh1-vita: %s\n", kh1_pipes_st_line());
+            }
+            { /* #517 (texthin=, pipes.c kh1_pipes_th_n) */
+                extern const char *kh1_pipes_th_line(void);
+                vlog("kh1-vita: %s\n", kh1_pipes_th_line());
             }
             for (k = 1; kh1_pipes_lkop && k < 4; k++) {
                 for (i = 0; i < 12; i++) w[i] = kh1_pipes_lk_rw[k][i] - w0[k][i], w0[k][i] = kh1_pipes_lk_rw[k][i];

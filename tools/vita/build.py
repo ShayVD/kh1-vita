@@ -291,7 +291,7 @@ def apply_overrides(b, prefix, results, out):
     found = {}
     for chunk in range(0, len(objs), 200):
         p = run([b + prefix + "readelf", "-sW"] + objs[chunk:chunk + 200], "readelf")
-        cur = None
+        cur = objs[chunk]  # (readelf writes "File:" lines only for two files or more: a relink can bring one, #538)
         for l in p.stdout.splitlines():
             if l.startswith("File: "):
                 cur = l[6:].strip()
