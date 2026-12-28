@@ -10,7 +10,9 @@
       "files": [
         "host/port/sceneskip.c",
         "tests/host/skipguard_test.c",
-        "docs/skip-run-windows.md"
+        "docs/skip-run-windows.md",
+        "tests/port_selftest.sh",
+        "docs/vita-build.md"
       ],
       "depends": [],
       "done": [
