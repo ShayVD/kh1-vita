@@ -96,7 +96,8 @@
         "tools/host/fscheck.py",
         "tests/host/fullscreen_test.c",
         "docs/vita-build.md",
-        "docs/reddit-report-2026-12.md"
+        "docs/reddit-report-2026-12.md",
+        "tests/port_selftest.sh"
       ],
       "depends": [],
       "done": [
