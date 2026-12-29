@@ -243,12 +243,12 @@ console's logs of 0.8.322 to v0.4.6 (99 logs; a window is 2 s, and its lines fol
 | its tile textures | none | 102 ms | 104 ms |
 
 - **A: the new room's textures are sent, and nothing is drawn from them yet.** Each large upload gets a table of its
-  pixels' addresses, with two divisions a pixel on a CPU that has no divide instruction: 18 uploads and 2.2 M pixels in
-  one step, counted on Vita3K ([gs-worker-ops.md](gs-worker-ops.md), "A new table, a block at a time"). In 103 windows of
-  75 logs (`w_load_big` 150 ms or more, no texture decoded, a frame of 300 ms or more, after frame 2,000) the game waited
-  516 ms and the slowest frame was 405 ms (medians), 606 ms at the worst. Destiny Islands on 0.8.324: 603 ms and 580 ms;
-  v0.4.6: 734 ms and 582 ms. #547 takes the divisions out (`atrows=1`); what that is worth on the console is not measured
-  yet.
+  pixels' addresses, with a division a pixel (two for one bound to its source) on a CPU that has no divide instruction:
+  18 uploads and 2.2 M pixels in one step, counted on Vita3K ([gs-worker-ops.md](gs-worker-ops.md), "A new table, a
+  block at a time"). In 103 windows of 75 logs (`w_load_big` 150 ms or more, no texture decoded, a frame of 300 ms or
+  more, after frame 2,000) the game waited 516 ms and the slowest frame was 405 ms (medians), 606 ms at the worst.
+  Destiny Islands on 0.8.324: 603 ms and 580 ms; v0.4.6: 734 ms and 582 ms. #547 takes the divisions out (`atrows=1`);
+  what that is worth on the console is not measured yet.
 - **B: the first picture makes all of the room's textures at once.** Decoding takes 133 ns a texel (summed over the 2,083
   windows that decoded any), so about 340 ms for these 57. Their alpha sets took 57 ms, renderer B's textures 28 ms. The
   texture cache had dropped none of the 57 before, so a larger one would not help.
