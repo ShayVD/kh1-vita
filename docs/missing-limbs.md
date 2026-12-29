@@ -78,6 +78,17 @@ kh1-vita: aimfix: fffffffe in bone 16 of 293 of xa_ex_0010.mdls
   missing until the character was made anew.
 - The second kind names the first 16 of a run: the word (see the table above), the bone (from 0), the model's number of
   bones and its file. `a model with no actor` stands for one outside the game's actors, such as a menu's.
+- Which limb a bone holds, for the models looked at (almost every motion on the disc aims four bones, the rest one or
+  two):
+
+  | Model | Arms | Legs |
+  | --- | --- | --- |
+  | Sora, `xa_ex_0010`; in scenes `xa_ex_7010` | 92, 197; 92, 312 | 16, 42 |
+  | Donald, `xa_ex_0040` | 105, 142 | 13, 23 |
+  | Goofy, `xa_ex_0050` | 18, 105 | 154, 170 (with the waistband) |
+  | Jasmine, `xa_al_1000` | 10, 87 | 129, 139 |
+  | Maleficent, `xa_ex_1090`; in scenes `xa_ex_7170` | 8, 107; 8, 205 (the right one) | none |
+
 - **What it proves.** If such a line names the model of a character a player saw broken in the same scene on an older
   build, the scene had this cause. A limb that is missing on a build with `aimfix=1` has another one: then look at the
   `[O4] natobj` lines (parts refused, `reserve full`), at skipped draws, and run with `natobjsk=1`, whose `bad` counts a
