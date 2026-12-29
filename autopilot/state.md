@@ -43,18 +43,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "workflow kh1-wave (522 with 340)",
       "reported": false
-    },
-    {
-      "issue": 334,
-      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
-      "started_at": "2026-12-26T16:52Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/final-boss-gpu.md"
-      ],
-      "agent": "a9ca4290fbee7999e",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1170,14 +1158,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       565,
       562,
       548,
-      547
+      547,
+      334
     ],
     "merges": [
       "f832c6c8",
       "b32ed644",
-      "c14a83f8"
+      "c14a83f8",
+      "23f4120c"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164,
@@ -2009,3 +1999,4 @@ continue.
 - 2026-12-29T12:01Z vita 7: the shadow design is done (wf_1350b78f-903: one fact reader, two designs, one judge; nothing refused) and is #582 (p1): shadows 1 to n-1 go into a ring of five targets of their own and the ground reads them with four taps, so the capture and its copy go (`shdirect=1`): 9/15/21/45 scenes become 5/7/10/19 at 3/5/7/15 shadows, 0 pixels different at the usual alpha in the native prototype on #567's branch. By the console logs the game holds 30 a second up to six shadows and falls from seven on (29.0, 26.3, 25.4 at seven, eight, nine); expected 7 to 10 ms of GPU less a picture there, not measured. Order: wf/brief-582.md, prototype runs/issue-582-1/scout. Needs #567 and #577 in its base; #570 changes the same lines. The capture is opaque (PRIM 0x116, no ABE: read again by the coordinator); gxmrec.c's comment and seven places in docs/shadow-copies.md say it blends. #548's gate: PASS at 28b9fa4e (11:58); 547 and 334 follow.
 - 2026-12-29T12:12Z vita 8: batch 140 landed as 55235597 (#569, the missing arms and legs; KH-Vita-0.8.328-batch140.vpk, SHA-1 efa2dde6): 11 routes rc 0, the Linux set PASS (148 parts, 4,145 s, no FAIL), two counters judged by hand (dj gpu.gsreads: spread; po7 natobj.native: the lost reset of #581). Next, on the owner's word of 2026-12-29: the reply on #569, the install on the Vita and runtime/hw-0.8.328's 26 runs. Batch 141 (0.8.329) waits for the gates of 547 and 334.
 - 2026-12-29T12:19Z vita 7+8: 0.8.328 is on the owner's Vita since 12:12:47 (READBACK IDENTICAL), runtime/hw-0.8.328/check.sh plays its 26 runs until about 13:45. menu1 (the first start after 0.4.6): the field menu has its background on its first opening. The reply on #569 is posted (left open). #547's gate: PASS at 4f91b8e7 (12:16). Batch 141 (0.8.329) is open on af14b759 with #565 and #562, #548, #547; its tree is the trial merge 081eca94 without #334's document, so the whole Linux set, the Mac's set and the rehearsal's eleven routes already stand for it. #334 (one document) joins when its gate is through; the gate holds the build lock until then anyway. The batch's Linux set is in the container queue (linux141.sh). Relink base for the next workers: runtime/autopilot/base-140; their brief: brief-wave-141.md, wf/wave141.js. The worktree of #573 with #575 is made; its worker starts when #567's or #522's is done.
+- 2026-12-29T12:31Z batch 141 is whole: #334's gate passed (a document only) and it is merged (23f4120c); the build with the 11 routes starts, the Linux set is third in the container queue. Vita session 0.8.328: the first Gummi runs sat in the load menu (the pad counted DOWNs from the newest save, which is another one on this card); played again with `saveslot=6`, and every run now stops the session when it does not reach its room.
