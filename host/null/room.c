@@ -305,6 +305,45 @@ int kh1_room_goal_stop(void) {
     printf("kh1-goal: %s: %s\n", n ? "missed" : "met", n ? why : goal_text);
     return n > 0;
 }
+/* 2026-12-29 (#563, docs/autopilot-routes.md "A Gummi ship talk scene"): wmev=NAME[,OFF,VAL] (config.txt; host
+ * KH1_HOST_WMEV; "", the default: off) is for test routes: every course's own start event becomes worldmap/ev/NAME.ev, so
+ * a flight opens with that scene (wm.x's course table D_00F87E88: 0x58 bytes a row, its two event names at +0x14 and
+ * +0x34; func_00f442d8 loads them, func_00f46cb8(0x40) plays the second as the flight starts).  A scene looks at the story
+ * first: once a course's events are loaded, save block 2's byte OFF is set to VAL (tz_start, the landing in Deep Jungle,
+ * plays while byte 0x2f3 is under 3).  Memory only: the card is not written. */
+char kh1_room_wmev[32];
+extern char wm_D_00F87E88[] __attribute__((weak));
+extern s32 wm_D_01080988 __attribute__((weak)); /* the loaded start event */
+extern u8 D_003F9F80[];                         /* saveimage.c: save block 2 */
+#define COURSES 21
+#define COURSE_SIZE 0x58
+#define COURSE_START 0x34
+#define COURSE_NAME 0x20
+
+static void wmev_poll(void) {
+    static char name[COURSE_NAME];
+    static int off = -1, val, state; /* 0: not read, 1: on, 2: the byte is set, -1: off */
+    char *row;
+    int i;
+    if (!state) {
+        state = kh1_room_wmev[0] && sscanf(kh1_room_wmev, "%31[^,],%i,%i", name, &off, &val) >= 1 ? 1 : -1;
+        if (off >= 0x400) off = -1;
+    }
+    if (state < 0 || !&wm_D_00F87E88[0] || !&wm_D_01080988) return;
+    row = wm_D_00F87E88 + 5 * COURSE_SIZE; /* Deep Jungle's: is wm.x loaded? */
+    if (memcmp(row + 0x14, "wld_in_tz", 10) != 0) return;
+    if (memcmp(row + COURSE_START, name, sizeof name) != 0) {
+        for (i = 0; i < COURSES; i++) memcpy(wm_D_00F87E88 + i * COURSE_SIZE + COURSE_START, name, sizeof name);
+        printf("kh1-facts: frame %lu: wmev=%s: every course starts with it\n", kh1_host_frame(), name);
+    }
+    if (state == 1 && wm_D_01080988) {
+        state = 2;
+        if (off >= 0) {
+            printf("kh1-facts: frame %lu: wmev: save block 2 byte 0x%x: %d, now %d\n", kh1_host_frame(), off, D_003F9F80[off], val);
+            D_003F9F80[off] = (u8)val;
+        }
+    }
+}
 
 static int fact_pending;       /* a room change whose player has not come */
 static int fact_none;          /* the old room's player was gone since */
@@ -376,10 +415,13 @@ void kh1_room_warp_poll(void) {
         const char *p = getenv("KH1_HOST_SAVESLOT");
         slot_env = 1;
         if (p) sscanf(p, "%d", &kh1_room_saveslot);
+        p = getenv("KH1_HOST_WMEV");
+        if (p) sscanf(p, "%31s", kh1_room_wmev);
     }
 #endif
     saveslot_poll();
     goal_alive = (u32)kh1_host_frame();
+    wmev_poll();
     if (D_002BC128 != w0 || D_002BC130 != r0 || D_002BCDA8 != e0) { /* a room change asked for since the last frame */
         w0 = D_002BC128;
         r0 = D_002BC130;

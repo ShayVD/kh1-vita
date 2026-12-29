@@ -697,8 +697,8 @@ show the right text at ~50-60 fps, and the new game runs on, black where its 3D 
 is not replaced). The remaining skips (~5% of draws in a 7,000-frame run) are mostly textured points with the "region t"
 sampler (no shader yet), a target sampled while drawn into, and one 0-wide target. **Not checked yet**: a real Vita; whether the
 frame-read shaders compile with the extensions; colour load behaviour between scenes, the region clip's
-granularity, a CT32 target sampled as a texture (its alpha reads back doubled: the shader key has no
-"from a target" bit), points and lines. Vita3K logs one `sceGxmTextureSetMinFilter` UNSUPPORTED and an
+granularity, a CT32 target sampled as a texture (its alpha read back doubled; since 2026-12-29 the shader
+reads it on the PS2's scale: `tgtalpha=`, docs/target-snapshots.md), points and lines. Vita3K logs one `sceGxmTextureSetMinFilter` UNSUPPORTED and an
 `EXC_BAD_ACCESS` a frame that it handles itself (its own memory tracking, the game runs on).
 
 ## The 3D path (session 137v, 2026-10-27)

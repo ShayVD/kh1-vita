@@ -33,9 +33,12 @@
  *
  * The depth buffer bound with a target: the main Z24 one (ZBP 0x70, sized like the 3D target) with the
  * 3D target, the shadow's Z16S (ZBP 0x1C0, 256 x 256) with the off-screen buffer, when the draw tests
- * or writes Z (ZTE 1, and a ZTST other than ALWAYS or a write).  A ZBUF any other target names is
- * dropped (`zdrop`): the depth blur's capture writes Z over the Z area on the PS2 (fscheck's
- * ZBLOCK_EXPECTED); a port's capture writes no depth (5.1ax).
+ * or writes Z (ZTE 1, and a ZTST other than ALWAYS or a write).  2026-12-29 (#563): and the Z24 of the
+ * Gummi ship's talking heads (wm.x func_00f21260: ZBP 0x180, 128 x 128) with their two targets (FBP 0x170
+ * and 0x178, FBW 2: KH1_RT_OTHER), which each head clears before it is drawn; without it a head's parts lie
+ * over each other in the order they are drawn (Goofy's glasses over his hat).  kh1_target_headz 0 (config
+ * headz=0): none, as before.  A ZBUF any other target names is dropped (`zdrop`): the depth blur's capture
+ * writes Z over the Z area on the PS2 (fscheck's ZBLOCK_EXPECTED); a port's capture writes no depth (5.1ax).
  *
  * The viewport maps GS primitive coordinates (12.4) to target pixels: x = ((X - OFX) / 16 + ox) x scale,
  * y = ((Y - OFY) / 16 + oy) x scale; XYOFFSET's centring (OFX 1792, OFY 1856 for the 3D target: the
@@ -54,7 +57,7 @@
 #ifndef KH1_PS2
 enum { KH1_RT_DISPLAY, KH1_RT_ZCOLOR, KH1_RT_MOVIE, KH1_RT_MAIN, KH1_RT_SLOT, KH1_RT_OFFSCREEN, KH1_RT_CLUT,
        KH1_RT_OTHER, KH1_RT_COUNT };
-enum { KH1_DS_NONE, KH1_DS_MAIN, KH1_DS_SHADOW };
+enum { KH1_DS_NONE, KH1_DS_MAIN, KH1_DS_SHADOW, KH1_DS_HEAD, KH1_DS_COUNT };
 
 typedef struct {
     u8 id;        /* KH1_RT_* */
@@ -71,6 +74,7 @@ typedef struct {
     s32 ofx, ofy;           /* XYOFFSET (12.4) */
 } KH1RenderPass;
 
+extern int kh1_target_headz; /* 1: the talking heads' depth buffer is bound (above) */
 /* the port target for FRAME's FBP, FBW and PSM (KH1_RT_*) */
 u32 kh1_target_id(u32 fbp, u32 fbw, u32 psm);
 /* the pass a draw renders in: FRAME, ZBUF, TEST, SCISSOR and XYOFFSET (lo / hi words), the canvas's view

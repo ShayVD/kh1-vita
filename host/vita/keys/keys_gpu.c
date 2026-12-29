@@ -215,6 +215,17 @@
  *                             (1 let an effect read tiles already redrawn: thin black lines at camera cuts)
  *       snapreuse=0           0.0.32: a target sampled while drawn copied every time; 1 (the default) keeps the copy
  *                             when nothing wrote that target since (vitagl.c snapshot_of)
+ *       datefetch=0           2026-12-29 (#563): a draw that tests DATE (the frame's alpha bit: the Gummi ship's talking heads,
+ *                             the shaped wipe) marks its pixels in the stencil first, from a copy of the target made
+ *                             between two scenes (~20 ms each on the Vita, four a picture in a talk); 1, the default: its
+ *                             shader reads the frame's alpha itself, no copy (drawstate.h)
+ *       headz=0               2026-12-29 (#563): the Gummi ship's talking heads are drawn with no depth buffer, each part over
+ *                             the last whatever is in front (Goofy's glasses over his hat); 1, the default: with their
+ *                             own, as on the PS2 (target.h)
+ *       tgtalpha=0            2026-12-29 (#564): a target sampled with its alpha gives the byte as stored, twice the PS2's (the
+ *                             talking heads too bright; the cloak's own patch, cloakalpha, then does its part); 1, the
+ *                             default: read back on the PS2's scale; 2: 1 with a log line for each kind of draw
+ *                             it changes (gxmrec.h)
  *       snapsize=0            2026-12-06: one snapshot for every sampled target, made again at each size change (a GPU
  *                             finish and a new render target each time); 1 (the default) keeps one per source size, up
  *                             to 4 (docs/target-snapshots.md: Sonic Blade's ~10 fps in world 5)
@@ -400,6 +411,9 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "attrfast") == 0) { extern int kh1_vita_attrfast; kh1_vita_attrfast = atoi(v); } /* 0.0.46 */
     else if (strcmp(line, "matdedup") == 0) { extern int kh1_vita_matdedup; kh1_vita_matdedup = atoi(v); } /* 0.0.26, vitagl.c */
     else if (strcmp(line, "snapreuse") == 0) { extern int kh1_vita_snapreuse; kh1_vita_snapreuse = atoi(v); } /* 0.0.32 */
+    else if (strcmp(line, "datefetch") == 0) { extern int kh1_drawstate_datefetch; kh1_drawstate_datefetch = atoi(v); } /* #563, drawstate.c */
+    else if (strcmp(line, "headz") == 0) { extern int kh1_target_headz; kh1_target_headz = atoi(v); } /* #563, target.c */
+    else if (strcmp(line, "tgtalpha") == 0) { extern int kh1_gxm_tgtalpha; kh1_gxm_tgtalpha = atoi(v); } /* #564, gxmrec.c */
     else if (strcmp(line, "snapgpu") == 0) { extern int kh1_vita_snapgpu; kh1_vita_snapgpu = atoi(v); } /* 0.0.33 */
     else if (strcmp(line, "snapsize") == 0) { extern int kh1_vita_snapsize; kh1_vita_snapsize = atoi(v); } /* 2026-12-06 */
     else if (strcmp(line, "rbcache") == 0) { extern int kh1_vita_rbcache; kh1_vita_rbcache = atoi(v); } /* 0.0.23, vitagl.c */
@@ -471,6 +485,18 @@ void kh1_keys_gpu_log_window(int part) {
                              n, rd / n, wr / n, (u32)((unsigned long long)us * 1000 / all));
                 }
             }
+        }
+        { /* 2026-12-29 (#563, #564): the draws that test the frame's alpha, and those that sample a target's */
+            extern int kh1_drawstate_datefetch, kh1_gxm_tgtalpha, kh1_target_headz;
+            extern u32 kh1_gxm_date_draws[2], kh1_gxm_tgtalpha_draws, kh1_gxm_head_scenes;
+            static u32 d0[2], t0, h0;
+            const u32 a = kh1_gxm_date_draws[0] - d0[0], b = kh1_gxm_date_draws[1] - d0[1], t = kh1_gxm_tgtalpha_draws - t0,
+                      h = kh1_gxm_head_scenes - h0;
+            if (a | b | t | h)
+                vlog("kh1-vita: datefetch=%d: %u draws tested DATE by the stencil (a copy of the target each), %u in their own "
+                     "shader; tgtalpha=%d: %u draws read a sampled target's alpha on the PS2's scale; headz=%d: %u talking heads "
+                     "drawn with their depth buffer\n", kh1_drawstate_datefetch, a, b, kh1_gxm_tgtalpha, t, kh1_target_headz, h);
+            d0[0] += a; d0[1] += b; t0 += t; h0 += h;
         }
         break;
     case 4:

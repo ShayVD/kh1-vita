@@ -19,14 +19,20 @@
  * exact.  A GPU cannot test the destination's alpha, so the port marks a stencil bit first: a set-up
  * draw over the primitive's rectangle samples the target, discards where (A == 1.0) != DATM, writes
  * stencil 1 and no colour; the draws then test stencil == 1.  The GS tests each pixel when it writes it:
- * a batch whose primitives overlap and change the alpha they test needs the set-up per primitive (the
- * game's one DATE draw, brightfade's D_002A6AA0, is one sprite).  Only a CT32 frame has the bit.
+ * a batch whose primitives overlap and change the alpha they test needs the set-up per primitive.  Only a
+ * CT32 frame has the bit.
+ * 2026-12-29 (#563; drawstate.h kh1_drawstate_datefetch, docs/target-snapshots.md "DATE in the draw's own shader"): a GPU
+ * whose shader reads the pixel under it (the Vita's) tests it there, in the draw itself: no set-up and no copy of the
+ * target to sample, each pixel as it is when it is written.  The set-up is left for what that does not do (a mask with
+ * no float form, a state of two draws) and as the comparison (datefetch=0).
+ * The game's two DATE draws: brightfade's shaped wipe (D_002A6AA0, one sprite) and the Gummi ship's talking heads
+ * (wm.x func_00f7c2e8, one sprite each: DATM 1, GREATER 4, Cs x As over the round window).
  *
  * What the game sets (4.13 "Session 121"): ATST GREATER AREF 0 (the cutouts, 49 + 7 + 6 static senders
  * and TEST_2), GREATER 16 / 127 (field.c, roommdl), GEQUAL 120 (texspot), NOTEQUAL 0 (brightfade),
  * ALWAYS, NEVER with FB_ONLY (masks: sceneeff func_00103058, field.c func_001008e8) and NEVER with
  * ZB_ONLY (opdma func_001aaf00's Z-only writes), renderer B's GEQUAL / LESS min(k, 120) pair; DATE with
- * DATM 1 once (brightfade func_00106460).  No RGB_ONLY.  Each is one draw: KEEP discards where the
+ * DATM 1 (brightfade func_00106460; wm.x's heads, above).  No RGB_ONLY.  Each is one draw: KEEP discards where the
  * test fails, NEVER draws AFAIL's set with no discard, ALWAYS neither; none needs the two draws (a
  * failing fragment that writes something while a passing one writes more: FB_ONLY, ZB_ONLY or RGB_ONLY
  * with a test that can pass).  Not part of the PS2 build. */
@@ -46,7 +52,7 @@ typedef struct {
     u8 n;                 /* draws: 0 (nothing is written), 1 or 2 */
     KH1AtestDraw draw[2];
     u8 atst, aref;        /* the shader's compare (when a draw discards) */
-    u8 date, datm;        /* the stencil set-up: the draws test stencil == 1 */
+    u8 date, datm;        /* the stencil set-up: the draws test stencil == 1 (or the draw's own shader: above) */
     u8 ztest;             /* the depth function: 0 ALWAYS (also ZTE 0), 1 GEQUAL, 2 GREATER; NEVER is n 0 */
 } KH1AtestState;
 
