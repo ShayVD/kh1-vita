@@ -63,21 +63,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-renderer-a.md"
       ],
       "agent": "workflow kh1-wave (fourth)"
-    },
-    {
-      "issue": 569,
-      "branch": "fix/569-character-3d-model-misrendered-v0-4-6",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-569",
-      "started_at": "2026-12-29T05:41Z",
-      "last_commit_at": null,
-      "files": [
-        "host/ovr/ik.c",
-        "host/vita/keys/keys_natobj.c",
-        "tests/host/aimbone_test.c",
-        "docs/missing-limbs.md",
-        "docs/native-objects-renderer.md"
-      ],
-      "agent": "workflow kh1-wave 140 (first)"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1133,8 +1118,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "434": 1,
     "448": 1,
     "470": 1,
-    "491": 1,
-    "569": 1
+    "491": 1
   },
   "blocked": [
     260,
@@ -1960,3 +1944,4 @@ continue.
 - 2026-12-29T04:04Z vita 8: batch 139's emulator part is through (25b09371; package from 15762bb9): 11 routes rc 0, all nine goals met (#407's `goal=`). Two counters called worse, both run-to-run spread: gummi gpu.gsreads 0.973 -> 1.058 a frame (0.489 to 1.338 over batches 126-138), di3scene gs.snap.pages 0.460 -> 0.480 (0.432 to 0.499); the batch does not change their readers (gsmem.c, gsimage.c). `make test` on the Mac rc 0. Still to come: the Linux set, waiting in the machine's Docker queue behind another project's jobs. The separate link-only pass is left out from now on when the whole Linux set passed on the same commit with no test left out for want of gcc -m32: it builds a part of the same programs and runs none (16-31 minutes each time). A run of the first jungle landing's talk from the combined package is queued.
 - 2026-12-29T05:36Z vita 7+8: **batch 139 landed** (6c9a0157; #407, #546, #563 with #564: the owner's Gummi talk scene): 11 routes rc 0, nine goals met, make test on the Mac rc 0, make test-linux PASS (142 parts, 3,071 s) at 25b09371; the link-only pass left out (the whole set covers it). Two counters called worse, both the known spread (the entry of 04:04Z). The first jungle landing's talk played from the very package (runs/issue-563-1/b139-talk): heads whole and in order, 0 draws with a copy of the screen. Package build/VPK/KH-Vita-0.8.327-batch139.vpk (sha1 7513e054...), not on any console: the owner's word is needed to install it. #569 (limbs missing, players' report): four investigators found one cause each on their own, a never-written word of the pose block that is a NaN here and harmless on the PS2; a checker is trying to refute it; branch and brief are ready.
 - 2026-12-29T05:41Z vita 8: #569 has a worker (branch from batch/139's head). The cause stands: the checker could not refute it (a bad word in a limb's aim bone kills that limb in 300 of 300 blends, in both forms; the only never-written word that matters over 13,066 motion / model pairs; the pose path has no other reader), refuted every other suspect, and tried a guard at the top of func_001636d0 that heals 300 of 300 with no bit changed for finite words. Not shown: that it was the cause in the player's scenes (their log is not read; no line of 0.4.6 shows the word). For the next retro (runtime/autopilot/retro-next.md): the queue tool's test-slot loop, shots_cmp.py passing two empty grabs, and this trap, which any PS2 port on ARM or x86 can meet: a lane nobody writes times 0 is 0 on the VU and a NaN here.
+- 2026-12-29T05:43Z vita 8: #569's worker stopped by the coordinator after four minutes (it had only read): it was started as the fourth worker while another project's containers were busy, against the playbook's Machine rule. Nothing changed in its worktree; the attempt does not count. Start it again (wave140.js, brief 569-fix, worktree and branch as they are) once a slot is free and `docker stats` shows no other project's busy container.
