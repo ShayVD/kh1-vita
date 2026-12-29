@@ -273,6 +273,9 @@ void kh1_natmap23_flush(void);
 extern int kh1_natmap_p3memo, kh1_natmap_p3prof;
 /* Render A, P3 sorter cost only. 0 reference, 1 integer look-back, 2 both compared. */
 extern int kh1_natmap_p3fast;
+/* rap3layer (#548), P3 in layers: 1 the order with fewer runs of it and natp3sort's, 0 natp3sort's alone (natmap.c). */
+extern int kh1_natmap_p3layer;
+void kh1_natmap_p3layer_summary(char *line, u32 bytes);
 /* natp3list: a chain's P2 / P3 cells under one set of checks and one clock read (natmap.c). 0 off, 1 on, 2 check. */
 extern int kh1_natmap_p3list, kh1_natmap_ph23;
 extern u32 kh1_natmap_l23[4];

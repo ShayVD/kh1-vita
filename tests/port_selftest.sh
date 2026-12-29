@@ -1448,6 +1448,25 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/tests/host/natmap_room_test.c" -lm
   "$W/natmap_room_test" > "$W/natmap_room.log" || { cat "$W/natmap_room.log"; exit 1; }
   tail -n 1 "$W/natmap_room.log"
+  # #548 (natmap.c p3_layers, config rap3layer=): mutants of the order in layers, NAME|sed expression on natmap.c (each
+  # must change exactly one line and fail the test of the layers alone)
+  NATLAYER_MUT=('over another state in the same layer|s/^\( *\)m = l + 1; \/\* over another/\1m = l; \/* over another/'
+                'a rectangle in its first tile only|s/x1 = p3_tile(b\[2\]), y0/x1 = x0, y0/'
+                'no limit to the search|s/ || steps > P3_LSTEPS) break;/) break;/'
+                'a batch with no bound no barrier|s/p3_inf\[i\] ? (k < 2 ? P3_KMIN : P3_KMAX) : p3_key/p3_key/')
+  for i in $(breaks ${#NATLAYER_MUT[@]}); do
+    m=${NATLAYER_MUT[$((i - 1))]}
+    sed "${m#*|}" "$ROOT/host/port/natmap.c" > "$W/natlayer_natmap.c"
+    [ "$(diff "$ROOT/host/port/natmap.c" "$W/natlayer_natmap.c" | grep -c '^>')" = 1 ] ||
+      { echo "selftest: natlayer mutant ${m%%|*} no longer applies to host/port/natmap.c" >&2; exit 1; }
+    gcc -m32 -malign-double -msse2 -mfpmath=sse -ffp-contract=off -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" \
+        -I"$ROOT/host/include" -I"$ROOT/host/port" -DNATMAP_C="\"$W/natlayer_natmap.c\"" -o "$W/natlayer_mut" \
+        "$ROOT/tests/host/natmap_room_test.c" -lm
+    if "$W/natlayer_mut" layers > "$W/natlayer_mut.log"; then
+      echo "natmap_room_test: mutant ${m%%|*} not caught" >&2; exit 1
+    fi
+  done
+  echo "natmap_room_test: the layers' mutants caught ($(breaks ${#NATLAYER_MUT[@]} | wc -l | tr -d ' ') tried)"
   # 2026-11-13 (docs/native-objects-renderer.md O2): the model part reader, run empty here (the user's extracted
   # models: natobj_test build/natobj-models/*.mdls)
   gcc -m32 -malign-double -std=gnu89 -O2 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natobj_test" \
