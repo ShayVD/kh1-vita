@@ -219,6 +219,7 @@ extern u32 kh1_cmd_natvb_state[4], kh1_cmd_natvb_gstate[4], kh1_cmd_natvb_gjoins
 #include "platform/natgrid.h"
 #include "platform/costack.h"
 #include "platform/view.h"
+#include "platform/room.h"
 void kh1_null_hud_wide(s32 margin16); /* host/null/plat_null.c: the HUD anchors, full-screen stretch, scissor rule */
 void kh1_null_image(int seg, unsigned long lo, u32 size); /* host/null/plat_null.c: the DMA walk's memory check */
 
@@ -1033,6 +1034,12 @@ void kh1_host_vblank(void) {
         { extern void kh1_fnprof_dump(void); kh1_fnprof_dump(); } /* stage 9: the opt-in function profile */
         if (gpu_on && kh1_gsq_on && !kh1_walkq_on) kh1_gsq_sync(); /* #310: the last frames' perfcount marks */
         kh1_vita_perfcount_flush(); /* issue 168: the work counters' last window, before the stop line */
+        if (kh1_room_goal_stop()) { /* #407 (goal=): a goal missed, said just now */
+            /* v3k_run.sh greps the log for that line (HW_FAIL_RE), then for the stop line, every 2 s: were both written
+             * between the two greps, the run would pass.  So the stop line comes 3 s later */
+            kh1_log_async_sync();
+            sceKernelDelayThread(3 * 1000 * 1000);
+        }
         vlog("kh1-vita: %lu frames: stop\n", frames);
         fflush(stdout);
         kh1_vita_quit(0);
@@ -4357,7 +4364,6 @@ static void config_key(char *line, char *v, void *user) {
  * New Game only) and host/null/room.c puts the image back in the Dive's first room and asks for the door's entrance:
  * ~2 minutes from the boot.  Without it, di_start.txt plays the whole route (~29,000 frames).  Then the controls are
  * yours (pad.c's end line) */
-#include "platform/room.h"
 #include "di_start.h"
 extern int kh1_vita_di_start; /* menu.c */
 static int di_read(const char *path, u8 *buf, u32 n) {

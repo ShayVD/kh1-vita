@@ -50,6 +50,7 @@ a frame (run `tt-try1` below).
 
 All runs: Vita3K, `realtime=0`, `autopilot`'s VPK copy `runtime/autopilot/vpk/autopilot-0e9ef03f.vpk`, run
 folders under `runtime/autopilot/runs/auto-174-1/`.
+Since #407 most of them have a `goal=` too, the scene the run has to reach: see "Each route's goal" below.
 
 | route | pad | config | timeout | what it reaches |
 | --- | --- | --- | --- | --- |
@@ -116,13 +117,13 @@ picture is shown at ~24, the second logo comes at ~346.
 
 **Exit 0 alone does not say that the game started.** `frames=` counts vblanks, and they go on while the game waits for
 ever on a black screen, so a hung start still prints `frames: stop`. No benchmark scene can catch it either:
-`perf_report.py` reads 0 draws as "better". `config.json` has no key for a line that must be in the log. What can judge it
-is `HW_FAIL_RE` in `tools/vita/hw.game`, a line that fails a run (exit 7). The watchdog's own line does, when it says
-that no picture has been shown by frame 200:
+`perf_report.py` reads 0 draws as "better". A route's `goal=` (#407, "Each route's goal" below) cannot judge it: it names a
+room or a flight, and this route never leaves the title. What can judge it is `HW_FAIL_RE` in `tools/vita/hw.game`, a line
+that fails a run (exit 7). The watchdog's own line does, when it says that no picture has been shown by frame 200:
 
-    HW_FAIL_RE='watchdog [0-9]+ ms: frame ([2-9][0-9][0-9]|[0-9]{4,}), .*[)], 0 shown;'
+    watchdog [0-9]+ ms: frame ([2-9][0-9][0-9]|[0-9]{4,}), .*[)], 0 shown;
 
-**Without that line in `hw.game`, neither this route nor `di` catches such a hang.** With it, every Vita3K route does.
+**Without that part of `HW_FAIL_RE`, neither this route nor `di` catches such a hang.** With it, every Vita3K route does.
 The watchdog writes every ~2 s (frames ~112, ~237, ~358), so 400 frames give it two lines after frame 200.
 
 Runs in `runs/issue-515-1/` (`v3k.txt`), judged by the kit's own `batch_run`. "Forced" is #514's test build with
@@ -178,6 +179,82 @@ scenes, which agree to within a few draws a frame.
 The tries before the final configs (kept for reference): `tt-try1` (no `skipscenes`: stood still from 5,750),
 `tt2-try1` / `tt2-try2` (10,000 frames: still from ~5,400), `di-try1` (30,000 frames, 514 s: the Dive's third room
 at 28,171, no Destiny Islands room).
+
+## Each route's goal (#407)
+
+**A route that feeds a benchmark scene says in its config where its run has to be, and in which frames.** `frames=` stops a
+run wherever it got to. In batches 85 to 89 the `gummi` route never left Agrabah's Storage (#403 below) and still exited 0;
+the gate set the Storage's 67 draws a frame against the flight's 271 and called it "-75 % better".
+
+`goal=PLACE@FIRST-LAST` (config.txt; host/null/room.c) names a place: `W,R` is world W room R, `flight` a Gummi flight, which
+changes no room. The run must be there from frame FIRST to frame LAST. `PLACE@F` is one frame, and `PLACE` alone any time
+before the stop. Up to 8 of them are joined by `;`. Where `frames=` stops the run, the game says how it went, right before
+its stop line:
+
+    kh1-goal: met: 3,0@3600-6900
+    kh1-goal: missed: flight@7200-8100 (never reached)
+    kh1-goal: missed: 3,0@3600-6900 (there from frame 2926 to 5025)
+
+`HW_FAIL_RE` in `tools/vita/hw.game` takes the `missed` line, so the Vita3K runner ends the run with exit 7, and `fail_line=`
+in `run.txt` names the goal. Without the key nothing is checked and nothing is printed.
+
+Each route's config has one goal, and its run must log this line before its stop line:
+
+| route | the line | the scene | first frame there |
+| --- | --- | --- | --- |
+| `tt` | `kh1-goal: met: 3,0@3600-6900` | First District: the arrival event, then the walk | 2,926 |
+| `tt2` | `kh1-goal: met: 3,1@3900-4800` | Second District | 2,894 |
+| `dj` | `kh1-goal: met: 5,2@3300-3900` | the Bamboo Thicket | 3,006 |
+| `gummi` | `kh1-goal: met: flight@7200-8100` | the flight to the Warp Hole | 7,107 |
+| `di3scene` | `kh1-goal: met: 1,3@3300-7200` | Destiny Islands room 3, the day's-end event | 2,906 |
+| `po7` | `kh1-goal: met: 6,7@4200-6900` | the Hundred Acre Wood's room 7 | 2,942 |
+| `dcscene` | `kh1-goal: met: 2,0@3600-3900;2,3@10800-11400` | Disney Castle: the courtyard, then the library | 3,435; 7,669 |
+| `di3skip` | `kh1-goal: met: 1,3;2,0` | the event's room, then the one its skip run leads to | 2,906; 4,214 |
+| `dc2skip` | `kh1-goal: met: 2,1;2,4` | the same | 2,900; 3,496 |
+
+The first frames are those of batches 116 to 138, the same in every run (`di3skip`'s second one since batch 133). The run logs
+each as `kh1-goal: frame 2926: 3,0@3600-6900 reached`. `di3skip` and `dc2skip` feed no benchmark scene; their goals say that
+the skip run left the event's room. `di` and `startsnd` have none.
+
+**How a run is judged:**
+
+- **The frames are the scene's `min_frame` and `max_frame`.** A latest frame for the arrival alone would not do. A run that
+  comes late measures something else first, and one that leaves early measures something else at the end, as the console's
+  `tt` did with another save (it walked into world 3 room 9 at ~5,026, #484 below).
+- A run is in a room from the first frame with its player (the `kh1-facts` room line, #487 below) to the next room change; in
+  a flight from the ship's setup (`wm_00f2c518`, host/ovr/gumshot.c) to the next room change.
+- It is nowhere after the last frame in which the game read its pad. The vblanks of a game that hangs go on to `frames=`
+  (#515), so a hang in the right room is a miss too.
+- A goal that cannot be read (`3.0`, `flihgt`, a `;` too many) is a missed one. The game says so as it reads config.txt, and
+  the run ends within seconds.
+- After a missed goal the stop line comes 3 s later. The runner looks for the fail line, then for the stop line; if both were
+  written between the two, the run would pass.
+
+**What a goal does not say:** what happens in the room. `dj`'s proves the thicket, not the fight, and a flight counts as going
+on until the room changes. For the events and positions compare the `kh1-facts` lines (#487 below). The console's runner
+(`hw_run.sh`) does not read `HW_FAIL_RE`: there, `grep kh1-goal kh1.log`.
+
+**A new benchmark scene, or other frames:** put the scene's frames in its route's goal. LAST must lie some frames before
+`frames=`, because the game reads its pad once a picture, not once a vblank. `make test` (tests/port_selftest.sh,
+tests/host/routegoal_test.c) fails when a scene's frames are not covered by its route's goal, when a goal cannot be read, and
+when a route stops too early to meet it. A misspelt `goal=` itself is caught only there: the game ignores a key it does not
+know.
+
+**Checked in Vita3K** (`runs/issue-407-2/`, `v3k.txt`; the branch's VPK and its `hw.game`):
+
+| run | result |
+| --- | --- |
+| `gummi` with the pad from before #403 | exit 7 after 158 s, `missed: flight@7200-8100 (never reached)` |
+| `gummi` | exit 0, in flight at 7,107 |
+| `tt2`'s pad with `goal=5,2` | exit 7 after 96 s, `missed: 5,2 (never reached)` |
+| `tt2`'s pad with `goal=3.1@3900-4800` | exit 7 after 12 s, `cannot be read` |
+| `tt` | exit 0; over the whole run every counter is batch 138's, but for `gpu.gsreads` and `gs.snap.pages`, which differ from run to run anyway |
+| `po7`, `di3scene`, `di3skip` | exit 0 |
+
+The saved logs of batches 71 to 138 were also played through the same code (`replay.py` there; logs from before batch 116 have
+no line for the player, whose arrival was taken as 170 frames after the room change). Every run of the nine routes meets its
+goal, except `gummi`'s in batches 85 to 89 and in `base-7469296f`: the ones #403 found. `gummi`'s logs of batches 71 to 81 are
+older than the flight's log line and say nothing here.
 
 ## The tt2 route after 5,000 (#177)
 
