@@ -1431,13 +1431,17 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   tail -n 1 "$W/present.log"
   # #414: the full-screen packets' own table (host/port/fullscreen.c) under the walk: the underwater sway's copy, queued
   # by reference in a chain of its own, is stretched and nothing round it; without its row the copy stays 4:3
+  # #546: a copy one texel a pixel keeps the packet's own half texel; the frame copy's row without it (as before) fails
   sed '/D_002A5CE0, KH1_FS_X/d' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_noref.c"
-  for t in "$ROOT/host/port/fullscreen.c" "$W/fullscreen_noref.c"; do
+  sed 's/"frame copy", 8 }/"frame copy" }/' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_half.c"
+  for t in "$ROOT/host/port/fullscreen.c" "$W/fullscreen_noref.c" "$W/fullscreen_half.c"; do
     gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/fullscreen_test" \
         "$ROOT/tests/host/fullscreen_test.c" "$t" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
         "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"
     if [ "$t" = "$W/fullscreen_noref.c" ]; then
       if "$W/fullscreen_test" > "$W/fullscreen_noref.log"; then echo "fullscreen_test: the sway's copy left 4:3 not caught"; exit 1; fi
+    elif [ "$t" = "$W/fullscreen_half.c" ]; then
+      if "$W/fullscreen_test" > "$W/fullscreen_half.log"; then echo "fullscreen_test: the frame copy's half texel stretched not caught"; exit 1; fi
     else
       "$W/fullscreen_test" > "$W/fullscreen.log" || { grep -v '^kh1-host:' "$W/fullscreen.log"; exit 1; }
       grep -v '^kh1-host:' "$W/fullscreen.log" | tail -n 1
@@ -1573,8 +1577,14 @@ if [[ -f "$ELF" ]]; then
   fi
   sed '/D_002A5CE0, KH1_FS_X/s/, -24 }/ }/' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_off.c"
   if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --table "$W/fullscreen_off.c" > "$W/fs_off.log" ||
-     ! grep -q 'D_002A5CE0 .*its row keeps X 0 sixteenths from u, the packet has -24' "$W/fs_off.log"; then
+     ! grep -q 'D_002A5CE0 .*its row keeps an offset of 0 sixteenths, the packet has -24' "$W/fs_off.log"; then
     echo "selftest: fscheck missed a by-reference row's offset" >&2; cat "$W/fs_off.log" >&2; exit 1
+  fi
+  # #546: the same for a copy that is not queued by reference: the frame copy's row as it was before
+  sed 's/"frame copy", 8 }/"frame copy" }/' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_off2.c"
+  if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --table "$W/fullscreen_off2.c" > "$W/fs_off2.log" ||
+     ! grep -q 'D_002A6890 .*its row keeps an offset of 0 sixteenths, the packet has 8' "$W/fs_off2.log"; then
+    echo "selftest: fscheck missed the frame copy's own half texel" >&2; cat "$W/fs_off2.log" >&2; exit 1
   fi
   # session 100: a full-screen rectangle built in C with both 4:3 edges (the menu background's gradient put back)
   mkdir -p "$W/fsneg2" && cp -r "$ROOT/src/." "$W/fsneg2/"

@@ -15,28 +15,34 @@ extern u8 D_002A5CE0[];
 const KH1FullScreen kh1_fullscreen[] = {
     /* brightfade.c: the clear, 16 black sprites of 32 px, x 1792 .. 2304 (each column a sprite) */
     { D_002A6500, KH1_FS_X, "clear" },
-    /* brightfade.c: the frame copy, 16 strips of the target (u 0.5 .. 512.5) to the 512 x 448 display */
-    { D_002A6890, KH1_FS_X | KH1_FS_U, "frame copy" },
+    /* brightfade.c: the frame copy, 16 strips of the target (u 0.5 .. 512.5) to the 512 x 448 display.  The half texel is
+     * u's own (#546): stretched with the rest it was 0.625 .. 0.6875, and every picture had 12 to 19 % of each pixel's
+     * right neighbour in it (the copy is filtered) */
+    { D_002A6890, KH1_FS_X | KH1_FS_U, "frame copy", 8 },
     /* sceneeff.c func_00103170: the fade, one sprite 1792 .. 2304 */
     { D_002A6070, KH1_FS_X, "fade" },
     /* brightfade.c: the letterbox, two bars 1792 .. 2304 (y 0-34 and 350-384) */
     { D_002A61E0, KH1_FS_X, "letterbox" },
-    /* sceneeff.c: the target copied into the Z area for the sway / lens grid, 16 strips from x 1790.5 */
-    { D_002A5FD0, KH1_FS_X | KH1_FS_U, "copy into the Z area" },
+    /* sceneeff.c: the target copied into the Z area for the sway / lens grid, 16 strips from x 1790.5 for u 0 (the
+     * sway's row below; #546: its 1.5 pixels kept here too, so the copy ends at the last column the grid's CLAMP reads) */
+    { D_002A5FD0, KH1_FS_X | KH1_FS_U, "copy into the Z area", -24 },
     /* sceneeff.c func_00102da8: the spin's display-to-target copy, u 1 .. 513, its SCISSOR_1 the full
-     * canvas (kh1_canvas_scissor's whole view) */
-    { D_002A4ED0, KH1_FS_X | KH1_FS_U, "spin copy" },
+     * canvas (kh1_canvas_scissor's whole view); that whole texel puts each pixel between two texels, half of each, on
+     * the PS2 too: kept (#546) */
+    { D_002A4ED0, KH1_FS_X | KH1_FS_U, "spin copy", 16 },
     /* the spin's turned strip D_002A4F60 (sent as D_002A4FC0): u 0.5 .. 512.5 of the display; its XYZ
-     * come from C, already wide (func_00102cc8's PLAT_VIEW_W), so u only */
-    { D_002A4FC0, KH1_FS_U, "spin strip" },
+     * come from C, already wide (func_00102cc8's PLAT_VIEW_W) and half a pixel left as they are, so u only, and its half
+     * texel as it is (#546) */
+    { D_002A4FC0, KH1_FS_U, "spin strip", 8 },
     /* capture.c: the menu capture, the target (u 0 .. 512) to a buffer of its own at half size (x
      * 1792 .. 2048 = its pixels 0 .. 256): the buffer is the port's, the view's half wide, so x scales
      * from its left edge without the view's offset */
     { D_002B6760, KH1_FS_XS | KH1_FS_U, "menu capture" },
     /* capture.c func_0010a120 / func_0010a248 / func_0010a378 (session 98, seen in the fake-disc wide run
      * at 0 .. 512): the stored frame, loaded back into the Z area by func_00109f88 (512 x 384, the port's
-     * target size), drawn over the target, u 0 .. 512 at x 1791.5 .. 2303.5, its colour fading */
-    { D_002B66B0, KH1_FS_X | KH1_FS_U, "stored frame back" },
+     * target size), drawn over the target, u 0 .. 512 at x 1791.5 .. 2303.5 (the half pixel kept: #546), its colour
+     * fading */
+    { D_002B66B0, KH1_FS_X | KH1_FS_U, "stored frame back", -8 },
     /* capture.c func_00109e20 (session 99, tools/host/fscheck.py): the stored frame cross-faded, the target
      * (u 0 .. 512) and the frame func_00109cd0 loaded into the Z area (u 0 .. 512), two sprites 1792 .. 2304 */
     { D_002B65E0, KH1_FS_X | KH1_FS_U, "stored frame cross-fade" },
