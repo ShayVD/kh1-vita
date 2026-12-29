@@ -188,6 +188,59 @@
         "Console, 0.8.322, wide=1, 2026-12-28: six Deep Jungle rooms look complete, vines and trees included: 5:3, 5:4, 5:9 (runtime/hw-0.8.322-free/dj-vines1/), 5:10, 5:11, 5:0 (dj-vines2/, the pictures ending 08). Not looked at: 5:1, 2, 5-8, 12-19 (the slide, the vines room by the camp). What the v0.3 player saw may be gone already.",
         "kb: none"
       ]
+    },
+    "562": {
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug"
+      ],
+      "files": [
+        "host/port/snd.c",
+        "host/port/spu2.c",
+        "host/port/iop.c",
+        "host/null/sound.c",
+        "host/vita/audio.c",
+        "tests/host/snd_test.c",
+        "tests/port_selftest.sh",
+        "docs/sound-mix-by-pass.md"
+      ],
+      "depends": [],
+      "done": [
+        "The loss is reproduced on the host or in Vita3K with sound on (snd=1): the Darkside fight, paused shortly after it begins, left paused for at least a minute, resumed; the log shows the music's voices or its sequence stop and when (while paused, or at the music's loop point).",
+        "The step where the music is lost is named: the game's pause request (RPC 0xF: 2 on entering, 0 / 1 when the last pause ends, decomp/docs/sound-spec.md), the driver's own state, the port's SPU model or the audio thread; and what the PS2 does there.",
+        "After the fix the music is still playing, and loops, after a pause of 5 s, 60 s and 5 min, in a fight and in a field; a test covers it with a mutant that fails; make test passes."
+      ],
+      "notes": [
+        "Reported by a player on 2026-12-29 (version not given): paused shortly after the Darkside fight began, the music stopped a few seconds later and did not come back for the whole fight.",
+        "Nothing is commented on the issue without the owner's yes.",
+        "kb: none"
+      ]
+    },
+    "565": {
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug"
+      ],
+      "files": [
+        "host/null/room.c",
+        "host/null/main.c",
+        "docs/DEBUG.md",
+        "tests/port_selftest.sh"
+      ],
+      "depends": [],
+      "done": [
+        "Seen in Vita3K or on the host: the Darkside fight of the Station of Awakening from its first frame, and which way the boss faces, with the angle the game holds for it.",
+        "The step that turns it the wrong way is named (the event script's angle, the port's trigonometry or its bone matrices, or the original game itself), with the PS2's own answer beside it.",
+        "After the fix the boss faces Sora when the fight begins, the other bosses' and characters' angles do not change on the routes, and a test covers the step."
+      ],
+      "notes": [
+        "Reported by a player on 2026-12-29 (version not given), minutes after #562 and about the same fight.",
+        "The files are a first guess, to be corrected once the step is known.",
+        "Nothing is commented on the issue without the owner's yes.",
+        "kb: none"
+      ]
     }
   },
   "covered": {
