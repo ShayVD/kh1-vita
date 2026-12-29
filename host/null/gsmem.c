@@ -814,7 +814,8 @@ void kh1_gsmem_trxdir(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32
  * rectangle's addresses block by block.  kh1_gsmem_addr is a block's own number (from the block's
  * coordinates alone) times the block's size plus the pixel's place in the block (from its coordinates
  * inside the block alone), so each block's start is computed once and the places come from a table
- * made once per PSM.  0 (the caller computes every pixel) for a rectangle past 2048, where x and y wrap */
+ * made once per PSM.  0 (the caller computes every pixel) for a rectangle past 2048, where x and y wrap.
+ * w and h are at least 1 (both callers return first at 0): with a w of 0 nb could wrap and base[] overflow */
 static u32 blk_w(u32 psm) { return psm == KH1_PSMT4 ? 32 : bits16(psm) || psm == KH1_PSMT8 ? 16 : 8; }
 static u32 blk_h(u32 psm) { return psm == KH1_PSMT8 || psm == KH1_PSMT4 ? 16 : 8; }
 /* a format's places: pixel (x, y) of a block (y * its width + x) from the block's start.  at_made: 1 made, 3 made and every

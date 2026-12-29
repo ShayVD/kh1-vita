@@ -1365,7 +1365,7 @@ static void atrows_test(void) {
             }
         wrapped += (wp[2] & 1) && wp[17] >> 31 && w * h < 4096; /* (the last page and the first) */
         past += x0 + w > 2048 || y0 + h > 2048;
-        small += w < 8 || h < 8;
+        small += w < (sh == 14 ? 32u : sh > 11 ? 16u : 8u) || h < (sh > 12 ? 16u : 8u); /* (a side under its block's) */
         for (m = 0; m < 2; m++) {
             u32 pg[18], *end, d = ~0u;
             const u32 *a;
@@ -1407,6 +1407,9 @@ static void atrows_test(void) {
     printf("gsfast_test: atrows: %u rectangles in %u formats both ways (%u wrap, %u past 2048, %u under a block, %u large); "
            "check mode: %u addresses, %u pages, %u whole-block answers, %u uploads past 2048\n", nf * kinds, nf, wrapped, past,
            small, large, n[4] - n0[4], n[6] - n0[6], n[8] - n0[8], over);
+    /* (tests/port_selftest.sh reads this of the broken copies: the check mode itself must count what each breaks) */
+    printf("gsfast_test: atrows=2 counts as wrong: addresses %u, pages %u, answers %u\n", n[5] - n0[5], n[7] - n0[7],
+           n[9] - n0[9]);
     kh1_gsmem_atrows = (int)was;
 }
 int main(int argc, char **argv) {

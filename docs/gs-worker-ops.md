@@ -1550,10 +1550,11 @@ the bit map one by one. The rest is `nat_flush` (0.3 us) and the recording op (0
 ## A new table, a block at a time (`atrows=1`, #547)
 
 A rectangle the table above does not hold is addressed anew, and a room's load brings mostly such ones. Traverse Town's
-First District (`goto=3,0,0` on Vita3K, `ldprof=1`) asks for 18 large ones in one step, 2,162,688 pixels. A diagnostic
-build that logged each miss names them: 12 T4 of 512 x 256, 4 T8 of 256 x 256, a T8H of 256 x 1,024 and a CT32 of
-256 x 256. The 12 T4 ones fill the pool by themselves (1.5 Mi addresses), so the table is started again twice in that
-step, and the next room misses the same 12 at the same places.
+First District (`goto=3,0,0` on Vita3K, `ldprof=1`) asks for 18 large ones, 2,162,688 pixels, in the 2 s log window of the
+room change (the log does not say in how many frames). A diagnostic build that logged each miss names them: 12 T4 of
+512 x 256, 4 T8 of 256 x 256, a T8H of 256 x 1,024 and a CT32 of 256 x 256. The 12 T4 ones fill the pool by themselves
+(1.5 Mi addresses), so the table is started again twice in that window. The room before had asked for the same 12 places,
+and they are missed again.
 
 Each pixel of a new table went through three loops:
 
@@ -1591,9 +1592,10 @@ Checks, all with 0 differences:
 
 - `gsfast_test` (its ordinary run on x86, `up` as ARM code under qemu): 520 rectangles in all 13 formats, made with
   `atrows` 1 and 0, every address, page bit, the lowest and the highest page against `kh1_gsmem_addr`'s, and the words past
-  the table's end. 89 of them wrap at the end of GS memory, 47 reach past 2048, 169 are narrower or lower than a block.
-  Then 60 uploads with `atrows=2`. Three mutants are caught: block starts not renewed at a new row of blocks, the highest
-  page not kept, and no format whole.
+  the table's end. 89 of them wrap at the end of GS memory, 47 reach past 2048, 197 are narrower or lower than their
+  format's block. Then 60 uploads with `atrows=2`. Three broken copies fail it: block starts not renewed at a new row of
+  blocks, the highest page not kept, and no format whole. `atrows=2` itself must count what each gets wrong (addresses,
+  pages, `kb_ok`'s answers), so a check mode that no longer compares one of them is caught too.
 - `gsimage_test` with `KH1_HOST_ATROWS=2`: 17.7 M addresses, the pages of 709 rectangles, 672 of `kb_ok`'s answers.
 - Vita3K, `atrows=2` to frame 4,100: `tt` 7,194,448 addresses, 418 rectangles' pages, 233 answers; `di3scene` 7,087,456,
   330 and 179. `ldprof=1` counts the same misses and pixels at a room change with `atrows` 0, 1 and 2 (`tt` 18 and
@@ -1602,7 +1604,7 @@ Checks, all with 0 differences:
   frame 3,600 right (#453; 0.4.6 draws it as wrong).
 - The GS digests on Vita3K (a diagnostic build that hashes GS memory, the register file and the targets on the GS worker,
   as the host's `gsq digest` does): the same with `atrows` 1 and 0 at all 63 frames looked at, every 50 from 1,000 to
-  4,100 of `tt`.
+  4,100, of `tt` (21 different memories among them) and of `di3scene` (35).
 
 Not measured: the step's length on the console. That takes a pair, `atrows=1` against `0`, over a room change: `gs worker:
 the game waited`, `w_load_big`'s time and the slowest frame ([di-slow-stretch.md](di-slow-stretch.md), "A room change's
