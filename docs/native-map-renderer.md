@@ -1391,7 +1391,7 @@ log line below, the draws are the two runs of the game):
 | Room (`goto=`), frames | Batches a flush | Runs a flush | Recorded draws a picture | GPU draws a game frame |
 | --- | ---: | ---: | ---: | ---: |
 | 9:3 (`9,3,22`), the entrance and its fight, 3,301-4,500 | 519-522 | 300 -> **149** | 498 -> **351** | 253 -> **178** |
-| 9:13 (`9,13,46`), standing | 256 | 208 -> **107** | 355 -> **254** | 179 -> **129** |
+| 9:13 (`9,13,46`), standing | 256 | 208 -> **107** | 355 -> **254** | 178 -> **129** |
 | 9:14 (`9,14,47`), standing | 535 | 248 -> **212** | 444 -> **408** | 224 -> **205** |
 | 9:0 (`9,0,2`), standing | 131 | 84 -> **62** | 193 -> **171** | 98 -> **87** |
 | 3:0 (`3,0,0`), the event, 3,601-5,700 | 94-96 | 17.0 -> **14.8** | | |
@@ -1438,7 +1438,8 @@ another DIRECT dropped, a no-bound batch no barrier any more, and tiles that are
 **Owed: the console.** Atlantica 9:3 (`saveslot=5 skipscenes=1 wide=1 goto=9,3,22`, the pad `rooms_shots.txt`), `rap3layer=1`
 against `0`: pictures a second and the GPU thread's time a picture, and one run with `rap3prof=1` for `U`. On 0.8.324 a
 picture there with ~224 runs came 24.4 times a second and one with ~300 runs 18.4-22.4 times, so some 150 draws fewer
-should show.
+should show. The view moves there by itself, so `rap3memo` does not hide the cost; the pad's own camera turns do nothing
+(they use the right stick, which a pad script does not pass to the camera).
 
 ## The room key in Second District fights (#153, `natmapsc=1`, VPK 0.1.532)
 
