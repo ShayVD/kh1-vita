@@ -16,7 +16,10 @@
  * Check mode (host KH1_HOST_IKCHECK=1): each call runs the game's code first, keeps what it wrote (the model's s, world
  * and local matrices, D_00351E10's rows, D_00573F10's joint rows, D_00574F10 / F20, the flags and xC), puts the inputs
  * back, runs this form and compares; the counts of calls compared, that differ (must be 0) and too large to keep (#236:
- * must be 0 too; up to 1,024 bones and 256 joints are kept) are printed at the end. */
+ * must be 0 too; up to 1,024 bones and 256 joints are kept) are printed at the end.
+ *
+ * #569 (docs/missing-limbs.md): before either form, an aim bone's fourth translation word that reads as an infinity or a
+ * NaN is put to 0 (aimfix=1, the default): ik_aim_words below. */
 #include "common.h"
 #include "ovr.h"
 #include "forms.h"
@@ -52,6 +55,9 @@ typedef struct {
     IkXf *x150;
     IkMtx *x154;
     IkMtx *x158;
+    u8 pad15C[0x18C - 0x15C];
+    u32 mark;     /* +0x18C: the slot's last word, which the game clears with the slot (func_001617c0) and never uses:
+                   * aimbad='s (below) */
 } IkObj;
 typedef struct {
     u8 pad[0x14];
@@ -550,6 +556,95 @@ static void ik_form(IkObj *o, IkAnim *an)
 #undef IK_SECT
 #undef IK_163150
 
+/* ---- #569 (docs/missing-limbs.md): the fourth word of an aim bone's translation ----
+ * No code writes x150[i].t[3]: func_001617c0 takes a new character's x150 from the game's heap as it is and writes three
+ * lanes of a row, and so do the motions.  The word is what the block held before.  The pass reads it for one class of
+ * bone, in both forms: an aim (the inner switch's case 1) whose place is its own translation copies the row's four words
+ * into its local matrix, and the two products after that multiply the fourth by 0.  The PS2's VU0 has no infinity and no
+ * NaN, so the product is 0 whatever the word; here an exponent of 255 makes the bone's matrix a NaN and with it the
+ * matrices of every bone below: an arm, a leg or a waist that is missing for as long as the character is there.
+ *
+ * So such a word is put to 0, the value the VU0 answers with, before the pass (config aimfix=, host KH1_HOST_AIMFIX; 0
+ * leaves it), and counted; the first 16 of a run are kept for the log (host/vita/keys/keys_natobj.c).  A word with another
+ * exponent changes no matrix and stays.  The loop looks at the bones' flags alone (the pass reads them next) and at the
+ * poses of the aim bones, 2 to 4 of a character, so the pass's prefetch finds the cache as before. */
+/* the flags that must be clear, with bits 0-1 = 1, for the pass to read the word: 26 the bone is passed over, 21-22 an
+ * IK, 23 its place is where x154 has it, 28 and 11-19 its place is a joint's.  (The pass does not look at the second bone
+ * of a two-bone IK; should its flags be an aim's, its word is put to 0 as well, and nothing reads it.) */
+#define IK_AIM 0x14EFF803u
+int kh1_ovr_aimfix = 1;
+u32 kh1_ovr_aimfix_n; /* words put to 0 */
+/* config aimbad= (a test key, host KH1_HOST_AIMBAD): 0xFFFFFFFE, the word the game's letters leave in the heap, put into
+ * the fourth word of every bone of each new character (every bone's, as another motion may aim another bone; the pass
+ * reads an aim's only), or of bone N alone with N > 1.  [0] the characters, [1] the words */
+int kh1_ovr_aimbad;
+u32 kh1_ovr_aimbad_n[2];
+#define IK_SLOTS 96
+extern IkObj D_0056A0F0[]; /* the game's slots (0x190 bytes each) */
+extern u8 D_002C64A0[];    /* the game's actors: 96 records of 0x4B0 bytes */
+typedef char ik_slot_is_0x190[sizeof(void *) != 4 || sizeof(IkObj) == 0x190 ? 1 : -1];
+#define IK_RECS 16
+static struct { u32 bone, bones, word; char name[24]; } ik_aim_recs[IK_RECS];
+
+/* the k-th word put to 0: r[0] the bone, r[1] the model's bones, r[2] the word; the model's file name, "" when it has no
+ * actor (a menu's); 0 past the count and past the 16 kept */
+const char *kh1_ovr_aim_rec(u32 k, u32 *r) {
+    if (k >= IK_RECS || k >= kh1_ovr_aimfix_n) return 0;
+    r[0] = ik_aim_recs[k].bone;
+    r[1] = ik_aim_recs[k].bones;
+    r[2] = ik_aim_recs[k].word;
+    return ik_aim_recs[k].name;
+}
+/* the slot's actor: live when bits 32-33 of +0x370 are 1, its slot at +0x15C, its placement at +0x130, which has the
+ * model's file name at +0x60 (the game's pointers are 32 bits) */
+static void ik_aim_name(const IkObj *o, char *d, u32 room) {
+    u32 i, k = 0;
+    for (i = 0; i < 96; i++) {
+        const u32 *a = (const u32 *)(D_002C64A0 + i * 0x4B0);
+        const u8 *p;
+        if ((a[0x374 / 4] & 3) != 1 || a[0x15C / 4] != (u32)(unsigned long)o) continue;
+        p = (const u8 *)(unsigned long)a[0x130 / 4];
+        if (p) p = (const u8 *)(unsigned long)*(const u32 *)(p + 0x60);
+        for (; p && k < room - 1 && p[k] > 0x20 && p[k] < 0x7F; k++) d[k] = (char)p[k];
+        break;
+    }
+    d[k] = 0;
+}
+static __attribute__((noinline, cold)) void ik_aim_zero(IkObj *o, s32 i, u32 w) {
+    u32 k = kh1_ovr_aimfix_n;
+    o->x150[i].t[3] = 0.0f;
+    if (k < IK_RECS) {
+        ik_aim_recs[k].bone = (u32)i;
+        ik_aim_recs[k].bones = (u32)(*o->mdl)->n;
+        ik_aim_recs[k].word = w;
+        ik_aim_name(o, ik_aim_recs[k].name, sizeof ik_aim_recs[k].name);
+        __sync_synchronize(); /* (the Vita's watchdog thread reads a record once the count is past it) */
+    }
+    kh1_ovr_aimfix_n = k + 1;
+}
+static void ik_aim_words(IkObj *o, const IkAnim *an) {
+    const u32 *fl = an->fl;
+    s32 i, n = (*o->mdl)->n;
+    for (i = 0; i < n; i++) {
+        u32 w;
+        if ((fl[i] & IK_AIM) != 1u) continue;
+        __builtin_memcpy(&w, &o->x150[i].t[3], 4);
+        if ((w & 0x7F800000u) == 0x7F800000u) ik_aim_zero(o, i, w);
+    }
+}
+static __attribute__((noinline, cold)) void ik_aim_put(IkObj *o) {
+    static const u32 w = 0xFFFFFFFEu;
+    s32 i, n = (*o->mdl)->n;
+    if ((unsigned long)((u8 *)o - (u8 *)D_0056A0F0) >= IK_SLOTS * sizeof(IkObj) || o->mark) return;
+    o->mark = 1;
+    kh1_ovr_aimbad_n[0]++;
+    for (i = 0; i < n; i++)
+        if (kh1_ovr_aimbad == 1 || kh1_ovr_aimbad == i) {
+            __builtin_memcpy(&o->x150[i].t[3], &w, 4);
+            kh1_ovr_aimbad_n[1]++;
+        }
+}
+
 #ifndef KH1_VITA
 #include <stdio.h>
 #include <stdlib.h>
@@ -562,6 +657,16 @@ static void ik_report(void) {
                ik_skipped);
     printf("kh1-host: ik (neon bit 10%s): %u of %u bones done as plain bones\n", OVR_ON(OVR_IK) ? "" : ", off",
            kh1_ovr_ik_plain, kh1_ovr_ik_bones);
+    if (kh1_ovr_aimbad_n[0])
+        printf("kh1-host: aimbad=%d: %u words of %u characters made fffffffe\n", kh1_ovr_aimbad, kh1_ovr_aimbad_n[1],
+               kh1_ovr_aimbad_n[0]);
+    if (kh1_ovr_aimfix_n) { /* #569 */
+        const char *name;
+        u32 k, r[3];
+        printf("kh1-host: aimfix=%d: %u aim bones' fourth words put to 0\n", kh1_ovr_aimfix, kh1_ovr_aimfix_n);
+        for (k = 0; (name = kh1_ovr_aim_rec(k, r)); k++)
+            printf("kh1-host: aimfix: %08x in bone %u of %u of %s\n", r[2], r[0], r[1], *name ? name : "a model with no actor");
+    }
 }
 /* what a pass writes: the model's bones' s, world and local matrices, D_00351E10's rows, the flags and xC (two more
  * rows than bones: the two-bone case writes i + 2); and, as host/ovr/motion.c's check (#225), the joints' matrices it
@@ -629,8 +734,14 @@ void func_001636d0(IkObj *o, IkAnim *an) {
     if (ik_check < 0) {
         const char *e = getenv("KH1_HOST_IKCHECK");
         ik_check = e && atoi(e);
+        if ((e = getenv("KH1_HOST_AIMFIX"))) kh1_ovr_aimfix = atoi(e);
+        if ((e = getenv("KH1_HOST_AIMBAD"))) kh1_ovr_aimbad = atoi(e);
         atexit(ik_report);
     }
+#endif
+    if (kh1_ovr_aimbad) ik_aim_put(o);
+    if (kh1_ovr_aimfix) ik_aim_words(o, an); /* #569: before the check mode and either form */
+#ifndef KH1_VITA
     if (OVR_ON(OVR_IK)) kh1_ovr_cs_thread(); /* (#235: its P21 reaches forms.h's memo) */
     if (ik_check && OVR_ON(OVR_IK)) {
         IkSnap *got = &ik_c;

@@ -92,6 +92,19 @@ later_wait() {  # (its time, and hw_game_test's wait, is the `selftest-time: lat
     tail -n 1 "${j#*:}"
   done
 }
+# within SECONDS LOG PROGRAM [ARG...]: the program's exit code, its output in LOG; 124 when it has not ended by then. For the
+# Mac's Intel programs (#569): Rosetta's translator can hang (2026-12-29: from one minute to the next no x86_64 program
+# started any more), and then no signal ends the program and whoever waits for it waits for ever. So it runs beside the
+# script, which looks at the clock and leaves it behind; it holds LOG and nothing of the script's own output
+within() {
+  local s=$1 log=$2 t=$SECONDS p; shift 2
+  "$@" < /dev/null > "$log" 2>&1 & p=$!
+  while kill -0 "$p" 2> /dev/null; do
+    if [ $((SECONDS - t)) -gt "$s" ]; then kill -9 "$p" 2> /dev/null || true; return 124; fi
+    sleep 0.1
+  done
+  wait "$p"
+}
 # the ARM NEON sections: the cross gcc and qemu-arm there, and not the quick set
 arm_ok() {
   command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null || return 1
@@ -689,6 +702,78 @@ if arm_ok "ardalign_test (ARM)"; then
     cat "$W/ardalign_raw.log"; exit 1
   fi
   echo "ardalign_test (ARM): ardalign=0 takes the fault, as on the Vita"
+fi
+# #569 (docs/missing-limbs.md): the skeleton's pass (host/ovr/ik.c) and the game's own C it replaces, on made-up
+# skeletons: an aim bone's fourth translation word, which no code writes, gives the matrices a 0 gives when it reads as
+# an infinity or a NaN; the guard's switch, count, records and test key.  The game passes pointers as s32: with
+# gcc -m32, else (macOS) as x86_64 with the image below 2 GB when such a program runs here; on ARM, the products' NEON
+# forms, under qemu-arm too
+aimbone_objs() { # NAME CC...: what the test links besides ik.c, which it includes -> "$W"/aimbone_NAME_*.o
+  local k=$1 f; shift
+  local cc=("$@" "${AIMBONEF[@]}" -c)
+  "${cc[@]}" -Dfunc_001636d0=kh1c_func_001636d0 -o "$W/aimbone_${k}_draft.o" \
+    "$ROOT/nonmatchings/session23-match/s23m3__001636d0_394w_b2.c"
+  "${cc[@]}" -Dfunc_00162848=kh1c_func_00162848 -Dfunc_00162cd0=kh1c_func_00162cd0 -o "$W/aimbone_${k}_hand.o" \
+    "$ROOT/src/hand/vu0.c"
+  for f in src/model/mtxutil.nostrict host/port/libvu0 host/port/vu0 host/ovr/skel host/ovr/ovr; do
+    "${cc[@]}" -o "$W/aimbone_${k}_$(basename "$f").o" "$ROOT/$f.c"
+  done
+}
+AIMBONEF=(-std=gnu89 -w -ffp-contract=off -fno-strict-aliasing -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+AIMBONECC=() AIMBONELD=()
+if [ "$M32" = 1 ]; then AIMBONECC=(gcc -m32 -malign-double -msse2 -mfpmath=sse -O1)
+elif [[ "$(uname -s)" == Darwin ]]; then
+  AIMBONELD=(-Wl,-pagezero_size,0x1000 -Wl,-image_base,0x10000000 -Wl,-no_pie)
+  if gcc -arch x86_64 "${AIMBONELD[@]}" -o "$W/aimbone_probe" "$W/snapm32.c" 2> /dev/null; then
+    r=0; within 20 /dev/null "$W/aimbone_probe" || r=$?
+    case $r in
+      0) AIMBONECC=(gcc -arch x86_64 -O1) ;;
+      124) echo "selftest: no Intel program starts on this Mac now (Rosetta hangs until the Mac restarts)" ;;
+    esac
+  fi
+fi
+if [ ${#AIMBONECC[@]} -gt 0 ]; then
+  aimbone_objs x86 "${AIMBONECC[@]}"
+  AIMBONECC+=("${AIMBONEF[@]}" "$ROOT/tests/host/aimbone_test.c" "$W"/aimbone_x86_*.o ${AIMBONELD[@]+"${AIMBONELD[@]}"} -pthread -lm)
+  "${AIMBONECC[@]}" -o "$W/aimbone_test"
+  within 600 "$W/aimbone.log" "$W/aimbone_test" || { r=$?; cat "$W/aimbone.log"; echo "aimbone_test: exit $r" >&2; exit 1; }
+  tail -n 1 "$W/aimbone.log"
+  # the mutants: NAME|sed expression on ik.c (each must change exactly one line; the quick set takes the first and last)
+  AIMBONE_MUT=('no guard|s/^    if (kh1_ovr_aimfix) ik_aim_words(o, an);/    ;/'
+               'an infinity let through|s/^        if ((w \& 0x7F800000u) == 0x7F800000u) ik_aim_zero/        if ((w \& 0x7FFFFFFFu) > 0x7F800000u) ik_aim_zero/'
+               'a NaN let through|s/^        if ((w \& 0x7F800000u) == 0x7F800000u) ik_aim_zero/        if ((w \& 0x7FFFFFFFu) == 0x7F800000u) ik_aim_zero/'
+               'finite words too|s/^        if ((w \& 0x7F800000u) == 0x7F800000u) ik_aim_zero/        if (w) ik_aim_zero/'
+               'bones placed by a joint too|s/^#define IK_AIM 0x14EFF803u/#define IK_AIM 0x04600003u/'
+               "not before the game's C|s/^    if (kh1_ovr_aimfix) ik_aim_words/    if (kh1_ovr_aimfix \&\& OVR_ON(OVR_IK)) ik_aim_words/"
+               'not in the check mode|s/^    if (kh1_ovr_aimfix) ik_aim_words/    if (kh1_ovr_aimfix \&\& !ik_check) ik_aim_words/'
+               'aimbad= every frame|s/^    o->mark = 1;/    ;/'
+               'a mark outside the slots|s/ >= IK_SLOTS \* sizeof(IkObj) || o->mark) return;/ >= IK_SLOTS * sizeof(IkObj) \&\& o->mark) return;/'
+               'the wrong class of bone|s/^        if ((fl\[i\] \& IK_AIM) != 1u) continue;/        if ((fl[i] \& IK_AIM) != 2u) continue;/'
+               'one bit of a joint number not looked at|s/^#define IK_AIM 0x14EFF803u/#define IK_AIM 0x14EEF803u/'
+               'off by default|s/^int kh1_ovr_aimfix = 1;/int kh1_ovr_aimfix = 0;/')
+  for k in $(breaks ${#AIMBONE_MUT[@]}); do
+    m=${AIMBONE_MUT[k - 1]}
+    sed "${m#*|}" "$ROOT/host/ovr/ik.c" > "$W/aimbone_ik.c"
+    [ "$(diff "$ROOT/host/ovr/ik.c" "$W/aimbone_ik.c" | grep -c '^>')" = 1 ] ||
+      { echo "selftest: aimbone mutant ${m%%|*} no longer applies to host/ovr/ik.c" >&2; exit 1; }
+    "${AIMBONECC[@]}" -DIK_C="\"$W/aimbone_ik.c\"" -I"$ROOT/host/ovr" -o "$W/aimbone_mut"
+    r=0; within 600 "$W/aimbone_mut.log" "$W/aimbone_mut" || r=$?
+    case $r in
+      0) echo "aimbone_test: mutant ${m%%|*} not caught" >&2; exit 1 ;;
+      124) echo "aimbone_test: mutant ${m%%|*} did not end" >&2; exit 1 ;;
+    esac
+  done
+  echo "aimbone_test: the mutants caught ($(breaks ${#AIMBONE_MUT[@]} | wc -w | tr -d ' ') of ${#AIMBONE_MUT[@]} tried)"
+else
+  echo "selftest: no gcc -m32, aimbone_test skipped (the game's pointers are 32 bits)"
+fi
+if arm_ok "aimbone_test (ARM)"; then
+  AIMBONECC=(arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard)
+  aimbone_objs arm "${AIMBONECC[@]}"
+  "${AIMBONECC[@]}" "${AIMBONEF[@]}" -static -o "$W/aimbone_arm" "$ROOT/tests/host/aimbone_test.c" \
+    "$W"/aimbone_arm_*.o -pthread -lm
+  qemu-arm "$W/aimbone_arm" > "$W/aimbone_arm.log" || { cat "$W/aimbone_arm.log"; exit 1; }
+  echo "$(tail -n 1 "$W/aimbone_arm.log") (ARM)"
 fi
 # 2026-12-11 (docs/disc-support.md): host/port/lang.c's loader of the disc's own data on a made-up disc (its retargeted
 # slot case needs 32-bit pointers: gcc -m32 when it links), and host/port/ovl.c's native overlay C by the code hash
