@@ -28,6 +28,94 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/cmdbuf_test.c"
       ],
       "agent": "wr3dq60tb"
+    },
+    {
+      "issue": 334,
+      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
+      "started_at": "2026-12-26T16:52Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/final-boss-gpu.md"
+      ],
+      "agent": "a9ca4290fbee7999e",
+      "reported": true
+    },
+    {
+      "issue": 547,
+      "branch": "perf/547-room-load-the-transfer-s-address-table",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-547",
+      "started_at": "2026-12-28T23:52Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsmem.c",
+        "host/vita/keys/keys_gs.c",
+        "tests/host/gsfast_test.c",
+        "docs/gs-worker-ops.md",
+        "docs/di-slow-stretch.md",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "workflow kh1-wave (second)",
+      "reported": true
+    },
+    {
+      "issue": 565,
+      "branch": "fix/565-darkside-spawns-giving-its-back",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-565",
+      "started_at": "2026-12-29T03:02Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/black-after-scenes.md",
+        "docs/ee-rounding.md",
+        "docs/skip-run-stalls.md",
+        "host/null/main.c",
+        "host/port/sceneskip.c",
+        "host/port/sdk_host.c",
+        "host/port/snd.c",
+        "host/vita/keys/keys_audio.c",
+        "host/vita/keys/keys_game.c",
+        "host/vita/menu.c",
+        "tests/host/eeacos_test.c",
+        "tests/host/skipai_test.c",
+        "tests/host/skipmusic_test.c",
+        "tests/host/sndnext_test.c",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "workflow kh1-wave (third; carries #562 too)",
+      "reported": true
+    },
+    {
+      "issue": 548,
+      "branch": "perf/548-atlantica-order-the-map-s-translucent",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-548",
+      "started_at": "2026-12-29T03:10Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "host/include/platform/natmap.h",
+        "host/vita/keys/keys_natmap.c",
+        "tests/host/natmap_room_test.c",
+        "docs/native-map-renderer.md",
+        "docs/native-renderer-a.md",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "workflow kh1-wave (fourth)",
+      "reported": true
+    },
+    {
+      "issue": 522,
+      "branch": "fix/522-decomp-d-00306850-and-d-00307226-are-one",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-522",
+      "started_at": "2026-12-29T11:40Z",
+      "last_commit_at": null,
+      "files": [
+        "decomp",
+        "host/port/sceneskip.c",
+        "tests/host/lib763_test.c",
+        "docs/decomp-overreads.md"
+      ],
+      "agent": "workflow kh1-wave (522 with 340)",
+      "reported": false
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -693,7 +781,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "ldown=1 (a load copied during a failed frame copy is bound again)",
       "ab": "di5_storm_vita.txt goto=1,5,14 or any scene that logs frame's copy failed: ldown=0 against 1 (needs keys-ldown.patch in the build)",
       "read": "gs.snap.pages, biggen=, the GS worker ms after the failure; only when both logs hold the line",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "2026-12-29: nothing to compare: no console log since 0.8.312 holds the line \"the frame's copy failed\" (hw-0.8.312, 0.8.322-free, 0.8.324, 0.8.325), so the way ldown=1 repairs never ran there. Stays on"
     },
     {
       "issue": 499,
@@ -1258,81 +1347,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     }
   ],
   "gated_waiting": [],
-  "held": [
-    {
-      "issue": 334,
-      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
-      "started_at": "2026-12-26T16:52Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/final-boss-gpu.md"
-      ],
-      "agent": "a9ca4290fbee7999e",
-      "reported": true
-    },
-    {
-      "issue": 547,
-      "branch": "perf/547-room-load-the-transfer-s-address-table",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-547",
-      "started_at": "2026-12-28T23:52Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsmem.c",
-        "host/vita/keys/keys_gs.c",
-        "tests/host/gsfast_test.c",
-        "docs/gs-worker-ops.md",
-        "docs/di-slow-stretch.md",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "workflow kh1-wave (second)",
-      "reported": true
-    },
-    {
-      "issue": 565,
-      "branch": "fix/565-darkside-spawns-giving-its-back",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-565",
-      "started_at": "2026-12-29T03:02Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/black-after-scenes.md",
-        "docs/ee-rounding.md",
-        "docs/skip-run-stalls.md",
-        "host/null/main.c",
-        "host/port/sceneskip.c",
-        "host/port/sdk_host.c",
-        "host/port/snd.c",
-        "host/vita/keys/keys_audio.c",
-        "host/vita/keys/keys_game.c",
-        "host/vita/menu.c",
-        "tests/host/eeacos_test.c",
-        "tests/host/skipai_test.c",
-        "tests/host/skipmusic_test.c",
-        "tests/host/sndnext_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "workflow kh1-wave (third; carries #562 too)",
-      "reported": true
-    },
-    {
-      "issue": 548,
-      "branch": "perf/548-atlantica-order-the-map-s-translucent",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-548",
-      "started_at": "2026-12-29T03:10Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natmap.c",
-        "host/include/platform/natmap.h",
-        "host/vita/keys/keys_natmap.c",
-        "tests/host/natmap_room_test.c",
-        "docs/native-map-renderer.md",
-        "docs/native-renderer-a.md",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "workflow kh1-wave (fourth)",
-      "reported": true
-    }
-  ]
+  "held": []
 }
 ```
 
@@ -2043,3 +2058,5 @@ continue.
 - 2026-12-29T10:38Z vita 8: **#573 is seen in the running game** (Vita3K, batch 139's package, six runs of about 100 s, runs/issue-573-1/): Monstro's 12:7 by entrance 21 after Agrabah's 8:4 or 8:5 gives three enemies a NaN place each, with the owner's 31 words and state 8403; the same room straight from the save gives none, and Hollow Bastion's 15:6 gives none after 8:4, after 8:3 or alone (not explained). So the room before decides, as the order's reading says. Route, table and the open question are in wf/brief-573.md and on the ticket, whose title said "source unknown". A fix now has a test in the game: `goto=8,4,11;12,7,21@3500`.
 - 2026-12-29T11:01Z vita 7+8: batch 140's Linux set got its turn in the container queue at 10:59, on refs/heads/batch/140 at 4f6bc92d (develop 71bf56c0 with #569 alone). The batch is closed with that: step testing, nothing more merges into it. The full build, the eleven routes and the nine scenes' counters start beside it (b140.sh build). #567 (its worker is at its tests) and the four finished branches go into batch 141.
 - 2026-12-29T11:22Z vita 7+8: **the owner answered eight questions** ("ask me any questions you need now", 11:12 UTC; the answers word for word in owner_decisions[], 2026-12-29T11:20Z): the four finished branches join batch 141; the Vita gets 0.8.328 once it has passed, then speed tests; the duplicate pictures and the 26 finished worktrees go; no release is planned; four replies to players may be posted once their fixes are in develop, #383 closes; #569's log may be read; #542 is bongurishi's (external[]); #340 and #522 may be corrected in kh1-decomp, straight to its main after a byte-identical build.
+- 2026-12-29T11:36Z vita 7+8: **the owner's answers, carried out so far.** (1) The refused clean-up lines in the reports of #565 (with #562), #547, #548 and #334 carry the owner's words; `needs-owner` is off; their gates run one after the other (runtime/autopilot/gate-four.sh; the gate reads `workers[]`, not `held[]`: the four entries are back there). They go into batch 141. (2) Deleted for good: 2,672 duplicate temporary pictures (22.4 GB, each compared with its original first) and 26 finished worktrees (merged, clean, branches kept). `worktree-submodules --deinit` had emptied `submodule.decomp.*` in the shared .git/config; `git submodule init` in the main checkout put it back. (3) #383 is closed and #542 answered; the other four replies wait for their fixes. (4) #522 with #340 (kh1-decomp's two tables that are one entry short) is with a worker (wf_e5aefd90-862, runtime/autopilot/wf/brief-522.md): nothing is pushed there before a byte-identical build and a second reader. (5) #569's player log is on this Mac (runtime/player-logs/, never committed) and is being read (wf_152216fe-9c2). (6) The console session for 0.8.328 is written and dry-run: runtime/hw-0.8.328 (check.sh, runs.txt: 26 runs, about 75 to 90 minutes, saves only read, STOP ends it after the current run); it starts once batch 140 has landed.
+- 2026-12-29T11:36Z vita 8: #573's fault depends on the room before: with batch 139's package three enemies of Monstro 12:7 stand at "not a number" after Agrabah 8:4 or 8:5 and none when the room is the first (runs/issue-573-1). Why 15:6 stays clean after the same rooms (from the disc's tables): its start objects keep nodes 0 to 8, so the enemies that arrive get nodes that nobody left dirty. One work order for #573 and #575 (runtime/autopilot/wf/brief-573-575.md); its checker still reads.
