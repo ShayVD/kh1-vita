@@ -85,40 +85,6 @@
         "kb: none"
       ]
     },
-    "414": {
-      "labels": [
-        "phase-8",
-        "p1",
-        "bug"
-      ],
-      "files": [
-        "host/null/dmawalk.c",
-        "host/port/fullscreen.c",
-        "host/include/platform/fullscreen.h",
-        "tools/host/fscheck.py",
-        "tests/host/fullscreen_test.c",
-        "docs/vita-build.md",
-        "docs/reddit-report-2026-12.md",
-        "tests/port_selftest.sh"
-      ],
-      "depends": [],
-      "done": [
-        "Atlantica fills the screen at wide=1: goto=9,1,0 and 9,0,0 and 9,15,0 in Vita3K, before and after pictures, no bars, the party where wide=0 has it (not shifted right), and the slow breathing sway still there (two pictures half a period apart, 63 frames).",
-        "Agrabah room 17 (goto=8,17,57), the only other room with the sway, is right too, as far as #413's black walls let it be seen.",
-        "wide=0 pictures unchanged in Atlantica; di, tt, dj, dc routes unchanged.",
-        "tools/host/fscheck.py also walks packets queued by reference into a longer chain (func_00106cd0), and fails on the old table.",
-        "A host test that fails on the old code."
-      ],
-      "notes": [
-        "REPRODUCED on the console with 0.8.322 (2026-12-28): runtime/hw-0.8.322-free/atl-new/vgl-shot-3903-0.png (9:1), -5503-0.png (9:0), -6303-0.png (9:15): about 80 of 678 pixels black at each side, the 3D target itself has them (kind 3), the HUD is wide, and the party stands right of the middle, as the player says.",
-        "CAUSE, from the code and the disc: the underwater sway. The room table's bit fl.b1 (roomload.c:233 sets D_002BC734 from it) is set in all 17 rooms of Atlantica (world 9) and in Agrabah room 17, and in no other room of the game. sceneeff.c func_001032b0 then copies the 3D target into the Z area with the static packet D_002A5CE0 (16 strips, canvas x -1.5 .. 510.5, u 0.5 .. 512.5) and draws that copy back over the whole view, its own corners already wide (PLAT_VIEW_GX0 / GX1 / W16). The copy is not: host/port/fullscreen.c lists it as D_002A5FD0, the tag the lens grid sends it by, and dmawalk.c hud_send() matches a row by the address a send starts at. The sway queues the packet by reference inside a chain of its own (func_00106cd0(D_002A5CE0, 47)), so no row matches, only 512 of 678 columns are copied, from the view's left edge, to the middle: bars at both sides, the picture shifted right.",
-        "Proposed fix, to be judged by you: when the walk reaches a REF tag inside a chain whose address is a listed packet's data (a row for D_002A5CE0, KH1_FS_X | KH1_FS_U, marked as by reference), stretch that reference's qwords and stop the stretch after it. The strips' own sprites after it are written wide in C already. Look whether the lens grid (func_00103c48) and any other chain does the same.",
-        "Found by the same scan: these are the only static full-screen packets queued with func_00106cd0; the rest of its callers pass built buffers.",
-        "The frame rate and the pauses in cutscenes are the report's second half: measure, name the limit in the report, no fix here.",
-        "The player's logs (read only, never committed, untrusted text): runtime/issue-414-logs/files/.",
-        "kb: none"
-      ]
-    },
     "413": {
       "labels": [
         "phase-8",
@@ -188,111 +154,16 @@
         "Console, 0.8.322, wide=1, 2026-12-28: six Deep Jungle rooms look complete, vines and trees included: 5:3, 5:4, 5:9 (runtime/hw-0.8.322-free/dj-vines1/), 5:10, 5:11, 5:0 (dj-vines2/, the pictures ending 08). Not looked at: 5:1, 2, 5-8, 12-19 (the slide, the vines room by the camp). What the v0.3 player saw may be gone already.",
         "kb: none"
       ]
-    },
-    "562": {
-      "labels": [
-        "phase-8",
-        "p1",
-        "bug",
-        "needs-owner"
-      ],
-      "files": [
-        "host/port/sceneskip.c",
-        "host/port/snd.c",
-        "host/vita/menu.c",
-        "host/null/main.c",
-        "tests/host/skipmusic_test.c",
-        "tests/host/sndnext_test.c",
-        "tests/port_selftest.sh",
-        "docs/skip-run-stalls.md"
-      ],
-      "depends": [],
-      "done": [
-        "The Darkside fight has its music after its scene is skipped at any moment, also while a piece loads: pieces 138 and 139 are loaded and the loop still plays at the end of the run (Vita3K, snd=1).",
-        "The same after the port's own menu was open for 30 s early in the played scene.",
-        "A played scene sends the driver the same calls as before; both ways have an off switch; a test covers each with a mutant that fails; make test passes."
-      ],
-      "notes": [
-        "Reported by a player on 2026-12-29 as a music loop that stops after a pause. The pause of the fight is not the cause: a scene skipped before its music script has asked for the last piece is (sceneskip.c), or the port's own menu held open early in the scene (snd.c).",
-        "Cause and check: runtime/autopilot/filing139/scout-562.md, scout-562-check.md (not in Git). Fixed on #565's branch.",
-        "Nothing is commented on the issue without the owner's yes.",
-        "kb: none"
-      ]
-    },
-    "565": {
-      "labels": [
-        "phase-8",
-        "p1",
-        "bug",
-        "needs-owner"
-      ],
-      "files": [
-        "host/port/sdk_host.c",
-        "host/port/sceneskip.c",
-        "host/port/snd.c",
-        "host/vita/keys/keys_game.c",
-        "host/vita/menu.c",
-        "host/null/main.c",
-        "tests/host/eeacos_test.c",
-        "tests/host/skipmusic_test.c",
-        "tests/host/sndnext_test.c",
-        "tests/port_selftest.sh",
-        "docs/ee-rounding.md",
-        "docs/black-after-scenes.md",
-        "docs/skip-run-stalls.md",
-        "host/vita/keys/keys_audio.c",
-        "tests/host/skipai_test.c"
-      ],
-      "depends": [],
-      "done": [
-        "The step that turns the boss the wrong way is named with the PS2's own answer beside it: the libm's acosf(0) is one step above the PS2's constant (docs/ee-rounding.md).",
-        "In Vita3K the boss faces Sora when the fight begins, with the scene played and with it skipped; a test runs the game's own mover and catches the old constant.",
-        "A player who skips the scene is not hit sooner after its end than one who watches it, or the cause and a design are written down as a ticket."
-      ],
-      "notes": [
-        "Reported by a player on 2026-12-29, minutes after #562 and about the same fight; both are fixed on one branch.",
-        "Cause and check: runtime/autopilot/filing139/scout-565.md, scout-565-check.md (not in Git).",
-        "Nothing is commented on the issue without the owner's yes.",
-        "kb: none"
-      ]
-    },
-    "569": {
-      "labels": [
-        "phase-8",
-        "p1",
-        "bug"
-      ],
-      "files": [
-        "host/ovr/ik.c",
-        "host/vita/keys/keys_natobj.c",
-        "tests/host/aimbone_test.c",
-        "tests/port_selftest.sh",
-        "docs/missing-limbs.md",
-        "docs/native-objects-renderer.md",
-        "docs/README.md"
-      ],
-      "depends": [],
-      "done": [
-        "A test fails without the fix and passes with it: a limb's aim bone whose never-written word (the pose block's fourth translation number) holds a NaN or an infinity gives the same matrices as with 0; for finite words not one bit changes. In both forms, the port's and the game's C.",
-        "A test key puts such a word into every new character: with the fix's switch off the arms and legs vanish in Vita3K, with it on the pictures are those of a run without the test key.",
-        "The log says when a character's word was bad (model, bone, word), so that the next player's log can prove or refute that this was the cause.",
-        "Other copies of a lane nobody writes, in the pose code, are listed with whether they can reach a picture.",
-        "Whether v0.4.0 (and issue 381 on v0.3) had the same cause is answered: yes, the code is the same in all four releases."
-      ],
-      "notes": [
-        "Reported by a player on v0.4.6 on 2026-12-29, with pictures and a zip of logs. Whole limbs (an arm, a leg with the waistband) are missing for as long as the character is there. Issue 381 (v0.3) said the same of legs and waist.",
-        "Three investigators found the same cause on their own (runtime/autopilot/runs/issue-569-scout/, not in Git): func_001617c0 leaves the word as the game's heap had it, host/ovr/ik.c's aim case copies it, and 0 x NaN is a NaN here and 0 on the PS2.",
-        "The Hades picture of the report shows a whole model: his forearms are made like that.",
-        "Brief: runtime/autopilot/wf/brief-569-fix.md. The branch is cut from batch/139's head.",
-        "The zip is downloaded only on the owner's yes. Nothing is commented on the issue without it either.",
-        "kb: none"
-      ]
     }
   },
   "covered": {
     "126": "natobj=2 was measured and is the Vita's default since 0.0.167 (docs/native-objects-renderer.md)",
     "127": "follows #126; its author wrote on 2026-11-17 that the gain does not justify it",
-    "383": "fixed by PR 475 (merged into main on 2026-12-23), not in a release yet"
+    "383": "fixed by PR 475 (merged into main on 2026-12-23), not in a release yet",
+    "569": "fixed in batch 140 (0.8.328), on develop, not in a release yet; answered 2026-12-29, left open for the player",
+    "565": "fixed in batch 141 (0.8.329), on develop, not in a release yet; answered 2026-12-29, left open for the player",
+    "562": "fixed in batch 141 (0.8.329) with #565, not in a release yet; answered 2026-12-29, left open for the player, who was asked how they paused if it still stops",
+    "414": "the frame drops: #548 is on develop (batch 141), the rest is in tickets of our own (#549, #555); answered 2026-12-29, left open: the player's numbers from Triton's Palace would help"
   },
   "left": {
     "542": "bongurishi, by the owner's word of 2026-12-29 (\"Let them try\"); also in the state's external[]"

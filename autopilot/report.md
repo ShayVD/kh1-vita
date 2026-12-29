@@ -1,4 +1,4 @@
-# Where the loop stopped, and how to go on (2026-12-29, 18:55 UTC)
+# Where the loop stopped, and how to go on (2026-12-29, 18:50 UTC)
 
 The owner: "wrap up work right now and leave it ready to pick up another time". Nothing runs, nothing is queued, no lock is
 held. Every step is in `state.md` (the JSON block and its last notes); this page is the short way in.
@@ -19,6 +19,8 @@ is on the owner's Mac only.
   boss's slow seconds (#334). Its 11 emulator routes and the whole Linux set passed. **It has not run on a Vita.**
 - **The Vita has 0.8.328 and is free.** All runs are read: `runtime/hw-0.8.328/RESULTS.md`.
 - **The missing arms and legs (#569)** are shown and cured in a case that happens by itself (`docs/missing-limbs.md`).
+- **The approved replies are all posted** (#569, #565, #562, #414; #383 closed). The players' tickets stay open until the next public release
+  or their answer; no reply is owed.
 
 ## Half done
 
