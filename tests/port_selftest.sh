@@ -127,6 +127,22 @@ gcc -std=gnu99 -O2 -Wall -Wextra -Werror "$ROOT/tests/host/fastcmp_test.c" -o "$
 gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
     "$ROOT/tests/host/eesqrt_test.c" -o "$W/eesqrt_test" -lm
 "$W/eesqrt_test"
+# #565: its acosf(0) and acosf(-1) too (host/port/sdk_host.c): the game's own turn and mover, cut out of its files, keep
+# the heading of an actor sent straight up (the first Darkside); not with either answer rounded as the libm rounds it
+awk '/^\/\* func_(00120bf8|00120cf8|00121748|00121840|00121860) \(/ { p = 1 } p { print } /^}/ { p = 0 }' \
+    "$ROOT/src/util/vecutil.c" > "$W/eeacos_turn.h"
+awk '/^void func_00121fc4\(/ { p = 1 } p { print } /^}/ { p = 0 }' "$ROOT/host/port/asm_c.c" >> "$W/eeacos_turn.h"
+awk '/^f32 func_001dcb00\(/ { p = 1 } p { print } /^}/ { p = 0 }' "$ROOT/src/vm/vm_lib.nofill.c" > "$W/eeacos_mover.h"
+sed 's/return 1\.57079625f;/return 1.57079637f;/' "$ROOT/host/port/sdk_host.c" > "$W/eeacos_m1.c"
+sed 's/return 3\.1415925f;/return 3.14159274f;/' "$ROOT/host/port/sdk_host.c" > "$W/eeacos_m2.c"
+for k in "" _m1 _m2; do
+  f="$ROOT/host/port/sdk_host.c"; [ -z "$k" ] || { f="$W/eeacos$k.c"; ! cmp -s "$f" "$ROOT/host/port/sdk_host.c"; }
+  gcc -std=gnu99 -O1 -w -DKH1_HOST -I"$W" -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/eeacos_test$k" \
+      "$ROOT/tests/host/eeacos_test.c" "$f" "$ROOT/host/port/libvu0.c" -lm -lpthread
+done
+"$W/eeacos_test" > "$W/eeacos.log" || { cat "$W/eeacos.log"; exit 1; }
+grep '^eeacos_test:' "$W/eeacos.log"
+for k in _m1 _m2; do ! "$W/eeacos_test$k" > /dev/null || { echo "eeacos_test$k passes"; exit 1; }; done
 
 # Watchdog reports batch their file writes; other threads keep the immediate path.
 gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
