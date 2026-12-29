@@ -229,7 +229,7 @@ expected: the buffer is the game's only once `PlatCdSync` says done, as on the P
 
 The windows above are 0.7.41's and older. The reads, the kept copies and the textures have changed since, and a room
 change is now felt as the game standing still for the GS worker, usually one to three times, mostly for 0.6 s or less
-each. The numbers are from the console's 88 logs of 0.8.322 to v0.4.6: `runtime/hw-0.8.322-free`, `-0.8.324`, `-0.8.325`,
+each. The numbers are from 88 logs of the console, 0.8.322 to v0.4.6: `runtime/hw-0.8.322-free`, `-0.8.324`, `-0.8.325`,
 `-0.8.326` and `-0.4.6`. The `old-*` and `rel-*` runs in the first of them are older builds, the `v3k` folders are Vita3K's:
 all left out. A window is 2 s, and its lines follow the `watchdog` line that ends it. In the 42 logs without screenshots,
 121 windows within 480 frames of a room change (72 of them) have a frame of 300 ms or more: 112 of those frames took
@@ -252,18 +252,21 @@ all left out. A window is 2 s, and its lines follow the `watchdog` line that end
   ([gs-worker-ops.md](gs-worker-ops.md), "A new table, a block at a time"). In 103 windows of 75 of the logs
   (`w_load_big` 150 ms or more, no texture decoded, a frame of 300 ms or more, after frame 2,000) the game waited 516 ms
   and the slowest frame was 405 ms (medians); the longest of those frames was 606 ms. Destiny Islands (world 1 room 3) on
-  0.8.324 waited 603 ms, its slowest frame was 580 ms. No console log of v0.4.6 shows Destiny Islands: its one load, a
-  save in Wonderland (world 4 room 3), waited 734 ms, slowest frame 582 ms. #547 takes the divisions out (`atrows=1`);
-  what that is worth on the console is not measured yet.
+  0.8.324 waited 603 ms, its slowest frame was 580 ms. #547 takes the divisions out (`atrows=1`); what that is worth on
+  the console is not measured yet.
 - **B: the first picture makes all of the room's textures at once.** Decoding takes 130 ns a texel (summed over the 1,819
   windows that decoded any), so about 330 ms for these 57. (One window's own sample says little: 74 ms in this one, 73 to
-  677 ms in the five other runs of this step.) Their alpha sets took 57 ms, renderer B's textures 28 ms. The texture cache
+  677 ms in five other runs of this step.) Their alpha sets took 57 ms, renderer B's textures 28 ms. The texture cache
   had dropped none of the 57 before, so a larger one would not help.
 - **C: the GS worker waits for the GPU thread**, and the game for the GS worker, while the GPU thread stores B's textures
   and makes tile textures. 94 ms of that window went into putting texels into the swizzled order (`texswz=1`; part of a
   texture's store, not a row of its own).
 - B and C often fall into one window. The 257 windows with 1,000 K texels or more decoded and 300 ms or more waited have
   these medians: waited 615 ms, slowest frame 406 ms, 31 textures, uploads 153 ms, tile textures 83 ms, swizzling 87 ms.
+- **v0.4.6 in play** (two console logs, one of them not among the 88; neither goes to Destiny Islands): loading a save in
+  Wonderland (world 4 room 3) waited 734 and 742 ms, slowest frame 582 and 573 ms. After each of the six room changes that
+  followed (Wonderland, Deep Jungle), the first window with a frame of 300 ms or more waited 467 to 657 ms, slowest frame
+  351 to 592 ms.
 
 B and C stay with #533. The worker times one op in 8, so a single window's op times are rough.
 
