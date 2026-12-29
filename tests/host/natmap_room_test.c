@@ -3,11 +3,15 @@
  * vu1_draw.h's nd_0_build (mesh A, P0) or nd_23_build (mesh B, P3), its payload's vertices converted by natdraw.c's put0 /
  * put3 and its triangles listed by kh1_nat_tris0, compared with the room's vertices through its runs' indices, triangle by
  * triangle and vertex by vertex (F apart: P0's payload carries the I register, the map form leaves F to the shader).
- *   natmap_room_test MAP.bin ...    the user's extracted map files (never committed) */
+ *   natmap_room_test MAP.bin ...    the user's extracted map files (never committed)
+ *   natmap_room_test layers         rap3layer's test alone (its mutants) */
 #include "common.h"
 #include "../../host/port/vu1.c"
 #include "../../host/port/natdraw.c"
-#include "../../host/port/natmap.c"
+#ifndef NATMAP_C /* (a mutant's copy: tests/port_selftest.sh) */
+#define NATMAP_C "../../host/port/natmap.c"
+#endif
+#include NATMAP_C
 float kh1_depth_f32(u32 z, u32 psm) { return (float)z * (float)psm; } /* (the stubs vu1p23vb_test gives these two) */
 unsigned long kh1_host_frame(void) { return 0; }
 
@@ -213,6 +217,7 @@ static void p3_test(void) {
         boxes[i][0] = boxes[i][3] = (f32)i * 10;
         p2_s[i] = i;
     }
+    kh1_natmap_p3layer = 0; /* (natp3sort's own order here: rap3layer_test has the layers) */
     kh1_natmap_p3memo = 0;
     p3_order(0);
     CHECK(!memcmp(p2_order, joined, sizeof joined) && !p3_prev.ready, "P3 reference A A B A");
@@ -318,6 +323,7 @@ static void p3_test(void) {
     CHECK(!p3_prev.n, "recycled stub IDs at the same addresses");
     p2_n = 0;
     kh1_vu1_draw = 0;
+    kh1_natmap_p3layer = 1;
     grid_rdy = -1;
 }
 
@@ -339,6 +345,7 @@ static void rap3fast_test(void) {
     sh_sbox = boxes;
     kh1_natmap_p3fast = 2;
     kh1_natmap_p3sort = 1;
+    kh1_natmap_p3layer = 0;
     for (it = 0; it < 20000; it++) {
         u32 ng = 1 + rnd() % (it & 1 ? 4 : 120), span = 20 + rnd() % 400, mode = rnd() % 3;
         u32 m0 = kh1_natmap_p3_moved, n0 = kh1_natmap_p3_nobox, nr;
@@ -392,21 +399,208 @@ static void rap3fast_test(void) {
     for (i = 0; i < P2_HOLD; i++) p2_data[i] = 0;
     kh1_natmap_p3sort = 1;
     kh1_natmap_p3fast = 1;
+    kh1_natmap_p3layer = 1;
     p2_n = 0;
     grid_rdy = -1;
     printf("natmap_room_test: rap3fast: %u lists sorted both ways, %u moved, %u with no bound, %u lists over %u runs\n",
            nat, moved, nobox, longrun, P3_BACK);
 }
 
+/* rap3layer (#548): natmap.c's p3_layers against the plain pass it stands for, which asks every batch before one, on the
+ * float rectangles; and natp3sort's rule on every order handed over: a permutation, no pair that overlaps changes places,
+ * a batch with no bound stays where it is, and never more runs than without the layers */
+static f32 lr[P2_HOLD][4];
+static u8 linf[P2_HOLD];
+static u32 lay[P2_HOLD], laytop[P2_HOLD], lpairs, lnobox, lused, lsaved, lkept, lover_n;
+static int lover(u32 a, u32 b) { return linf[a] || linf[b] || p3_over(lr[a], lr[b]); }
+static u32 ldir(u32 i) { return sh_sgroup[p2_s[i]]; }
+/* each batch's layer (lay[]); how many runs the layers make, each one's first and last DIRECT as natmap.c says */
+static u32 layer_ref(void) {
+    static u8 has[P2_HOLD + 2][64];
+    u32 i, j, g, l, nl = 0, runs = 0, end = 64;
+    for (j = 0; j < p2_n; j++) {
+        u32 m = 0;
+        linf[j] = p2_data[j] || !kh1_vu1_map23_rect(sh_sbox[p2_s[j]], lr[j]);
+        lr[j][0] -= 2.0f, lr[j][1] -= 2.0f, lr[j][2] += 2.0f, lr[j][3] += 2.0f;
+        for (i = j; i-- > 0 && laytop[i] + 1 > m;) {
+            u32 v = lay[i] + (ldir(i) != ldir(j));
+            if (v > m && lover(i, j)) m = v;
+        }
+        lay[j] = m;
+        laytop[j] = j && laytop[j - 1] > m ? laytop[j - 1] : m;
+        nl = laytop[j] + 1;
+    }
+    memset(has, 0, (nl + 2) * sizeof has[0]);
+    for (i = 0; i < p2_n; i++) has[lay[i]][ldir(i)] = 1;
+    has[nl][ldir(p2_n - 1)] = 1; /* (the last batch's DIRECT: the flush ends on it) */
+    for (l = 0; l < nl; l++) {
+        u32 n = 0, best = 0, head = end < 64 && has[l][end];
+        for (g = 0; g < 64; g++) n += has[l][g];
+        runs += n - head;
+        for (i = end, g = 0; g < 64; g++) {
+            u32 v = !has[l][g] || (head && g == i && n > 1) ? 0 : !has[l + 1][g] ? 1 : has[l + 2][g] ? 2 : 3;
+            if (v > best) best = v, end = g;
+        }
+    }
+    return runs;
+}
+static void layer_list(u32 it) {
+    static u32 was[P2_HOLD], pos[P2_HOLD];
+    u32 i, j, nr, now, ref, runs = 0, bad = 0, nd = 0, ru, mo, ov, st, moved = 0;
+    u8 seen[64] = { 0 };
+    kh1_natmap_p3layer = 0;
+    nr = p3_order_ref(0);
+    memcpy(was, p2_order, p2_n * 4);
+    kh1_natmap_p3layer = 1;
+    kh1_natmap_p3fast = it % 3;
+    ru = kh1_natmap_p3_runs, mo = kh1_natmap_p3_moved, ov = p3_lay.over, st = p3_lay.steps;
+    now = p3_order_ref(0);
+    kh1_natmap_p3fast = 1;
+    ref = layer_ref();
+    memset(pos, 0xff, p2_n * 4);
+    for (i = 0; i < p2_n; i++) {
+        if (p2_order[i] < p2_n) pos[p2_order[i]] = i;
+        nd += !seen[ldir(i)];
+        seen[ldir(i)] = 1;
+        runs += !i || ldir(p2_order[i] % p2_n) != ldir(p2_order[i - 1] % p2_n);
+    }
+    for (i = 0; i < p2_n; i++) bad += pos[i] == ~0u;
+    CHECK(!bad, "layers, list %u: not a permutation", it);
+    if (bad) return;
+    CHECK(now <= nr && runs == now && p3_was == nr, "layers, list %u: %u runs without, %u with, %u in the order", it, nr, now,
+          runs);
+    for (i = 0; i < p2_n; i++) {
+        if (linf[i]) lnobox++, bad += pos[i] != i;
+        for (j = i + 1; j < p2_n; j++)
+            if (pos[j] < pos[i]) lpairs++, bad += lover(i, j);
+    }
+    CHECK(!bad, "layers, list %u: %u pairs that overlap changed places, or a batch with no bound moved", it, bad);
+    for (i = j = 0; i < p2_n; i++) { /* (moved: before a batch the game sends first) */
+        if (pos[i] < j) moved++;
+        else j = pos[i];
+    }
+    CHECK(kh1_natmap_p3_runs - ru == now && kh1_natmap_p3_moved - mo == moved, "layers, list %u: the counts", it);
+    if (p3_lay.over != ov) {
+        lover_n++;
+        CHECK((nd > 32 || (p2_n > 300 && p3_lay.steps - st > P3_LSTEPS)) && now == nr && !memcmp(was, p2_order, p2_n * 4),
+              "layers, list %u: %u batches of %u DIRECTs given up after %u steps", it, p2_n, nd, p3_lay.steps - st);
+    } else if (now < nr) {
+        lused++;
+        lsaved += nr - now;
+        CHECK(now == ref, "layers, list %u: %u runs, the plain pass %u", it, now, ref);
+        for (i = 1; i < p2_n; i++) { /* (by layer; inside a layer's DIRECT, the game's order) */
+            u32 a = p2_order[i - 1], b = p2_order[i];
+            bad += lay[a] > lay[b] || (lay[a] == lay[b] && ldir(a) == ldir(b) && a > b);
+        }
+        CHECK(!bad, "layers, list %u: %u neighbours not by layer", it, bad);
+    } else {
+        lkept++;
+        CHECK(ref >= nr && !memcmp(was, p2_order, p2_n * 4), "layers, list %u: kept %u runs, the plain pass %u", it, nr, ref);
+    }
+}
+static void rap3layer_test(void) {
+    static u16 group[P2_HOLD];
+    static f32 boxes[P2_HOLD][6];
+    static u32 dummy, dirs[2][4];
+    static const u32 over[] = { 2, 0, 1, 3 };
+    u32 it, i, n, c, b, over0, hits;
+    grid_rdy = 2;
+    sh_sgroup = group;
+    sh_sbox = boxes;
+    kh1_natmap_p3sort = 1;
+    for (it = 0; it < 1500; it++) {
+        u32 ng = 1 + rnd() % (it % 7 ? 9 : 60), size = 4 + rnd() % 120, cut = it % 3 ? 0 : 20 + rnd() % 200;
+        memset(grid_m, 0, sizeof grid_m);
+        for (i = 0; i < 4; i++) grid_m[i][i] = 1;
+        if (it % 4) grid_m[3][0] = grid_m[3][1] = 2048; /* (the screen's middle; else around 0, negative keys) */
+        if (it % 5 == 1) grid_m[2][3] = 0.01f;          /* (w = z / 100 + 1: some behind the eye) */
+        p2_n = 1 + rnd() % (it % 50 ? 300 : 2000);
+        for (i = 0; i < p2_n; i++) {
+            f32 x = (f32)(rnd() % 800) - 400, y = (f32)(rnd() % 540) - 270, z = (f32)(rnd() % 210) - 105;
+            p2_s[i] = i;
+            group[i] = (u16)(rnd() % ng);
+            boxes[i][0] = x, boxes[i][1] = y, boxes[i][2] = z;
+            boxes[i][3] = x + (f32)(rnd() % size), boxes[i][4] = y + (f32)(rnd() % size), boxes[i][5] = z + 4;
+            p2_data[i] = cut && !(rnd() % cut) ? &dummy : 0;
+        }
+        layer_list(it);
+    }
+    CHECK(lused > 500 && lkept > 100 && lover_n > 50 && lsaved > 5000 && lpairs > 100000 && lnobox > 1000, "layers coverage: "
+          "%u lists sorted, %u kept, %u over a limit, %u runs saved, %u pairs, %u no bound", lused, lkept, lover_n, lsaved,
+          lpairs, lnobox);
+    /* the check mode: every pair of the order handed over, and one that is wrong is counted */
+    kh1_natmap_p3sort = 2;
+    memset(grid_m, 0, sizeof grid_m);
+    for (i = 0; i < 4; i++) grid_m[i][i] = 1, p2_s[i] = i, group[i] = i == 2, p2_data[i] = 0;
+    for (i = 0; i < 4; i++) boxes[i][0] = boxes[i][3] = (f32)(i < 3 ? i * 10 : 24), boxes[i][1] = boxes[i][4] = 0;
+    p2_n = 4;
+    c = kh1_natmap_p3_checked;
+    n = p3_order_ref(0); /* A A B A, the last over B: A A | B | A before, now B | A A A */
+    CHECK(n == 2 && p3_was == 3 && !memcmp(p2_order, over, sizeof over), "A A B A in layers");
+    CHECK(kh1_natmap_p3_checked == c + 2 && !kh1_natmap_p3_bad, "the layers' pairs checked");
+    p2_order[0] = 3, p2_order[3] = 2;
+    p3_audit();
+    CHECK(kh1_natmap_p3_bad == 1, "the check of a wrong order");
+    kh1_natmap_p3_bad = 0;
+    kh1_natmap_p3sort = 1;
+    /* kept as the finished order is (rap3memo), and handed over: B, then A, and no DIRECT again */
+    sh_nstub = 4, sh_ndir = 2;
+    sh_dbuf = dirs;
+    dirs[0][0] = 11, dirs[1][0] = 22;
+    sh_doff[0] = 0, sh_doff[1] = 1, sh_dn[0] = sh_dn[1] = 1;
+    p3_forget();
+    p3_order(0);
+    p3_order(0);
+    hits = p3_stat.hits;
+    CHECK(p3_prev.n == 4 && p3_prev.runs == 2 && p3_prev.was == 3, "the layers' order kept");
+    memset(p2_order, 0xff, sizeof over);
+    p3_was = 0;
+    p3_order(0);
+    CHECK(p3_stat.hits == hits + 1 && p3_was == 3 && !memcmp(p2_order, over, sizeof over), "the layers' order reused");
+    kh1_natmap_p3memo = 2;
+    b = p3_stat.bad;
+    p3_order(0);
+    CHECK(p3_stat.bad == b && !memcmp(p2_order, over, sizeof over), "the layers' order compared");
+    kh1_natmap_p3memo = 1;
+    /* a pile no bound of the search helps with: 8,190 batches in one tile, none over another, then what makes the order
+     * above need more runs than DIRECTs: over the limit, the order above */
+    p2_n = P2_HOLD;
+    for (i = 0; i < P2_HOLD; i++) {
+        p2_s[i] = i, group[i] = (u16)(i & 1), p2_data[i] = i == P2_HOLD - 2 ? &dummy : 0;
+        boxes[i][0] = boxes[i][3] = 100000.0f + 8 * (f32)i, boxes[i][1] = boxes[i][4] = 0;
+        boxes[i][2] = boxes[i][5] = 0;
+    }
+    over0 = p3_lay.over;
+    kh1_natmap_p3layer = 0;
+    n = p3_order_ref(0);
+    kh1_natmap_p3layer = 1;
+    c = p3_lay.steps;
+    CHECK(p3_order_ref(0) == n && p3_lay.over == over0 + 1 && p3_lay.steps - c < P3_LSTEPS + P2_HOLD, "the limit: %u runs, "
+          "%u steps", n, p3_lay.steps - c);
+    for (i = 0; i < P2_HOLD; i++) p2_data[i] = 0;
+    p2_n = 0;
+    p3_forget();
+    grid_rdy = -1;
+    printf("natmap_room_test: rap3layer: %u lists in layers (%u runs fewer), %u kept as they were, %u over a limit; %u pairs "
+           "changed places, none that overlaps; %u batches with no bound stayed\n", lused, lsaved, lkept, lover_n, lpairs,
+           lnobox);
+}
+
 int main(int argc, char **argv) {
     static const f32 scales[2][4] = { { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.75f, 1.25f, 2.0f, 0.5f } };
     int a, s;
+    if (argc == 2 && !strcmp(argv[1], "layers")) {
+        rap3layer_test();
+        printf("natmap_room_test: layers: %u checks, %u failed\n", checks, fails);
+        return fails != 0;
+    }
     for (s = 0; s < 2; s++) {
         scale = scales[s];
         for (a = 1; a < argc; a++) map_file(argv[a]);
     }
     p3_test();
     rap3fast_test();
+    rap3layer_test();
     printf("natmap_room_test: %d map files x 2 colour scales: %llu batches, %llu vertices and %llu triangles compared with "
            "the payloads, %llu batches the builders gave back (%llu the 0x11 sphere map, %llu too many vertices)\n", argc - 1,
            (unsigned long long)nbat, (unsigned long long)nverts, (unsigned long long)ntri, (unsigned long long)nskip,
