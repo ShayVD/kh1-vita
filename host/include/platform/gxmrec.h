@@ -172,6 +172,8 @@ extern u32 kh1_gxm_tgtalpha_draws;
 /* 2026-12-29 (#563, drawstate.h kh1_drawstate_datefetch): the draws that test DATE: [0] by the stencil (a set-up that reads a
  * copy of the target), [1] in their own shader */
 extern u32 kh1_gxm_date_draws[2];
+/* (#563) the scenes with the talking heads' own depth buffer (target.h KH1_DS_HEAD) */
+extern u32 kh1_gxm_head_scenes;
 
 typedef struct {
     KH1GxmCall call[KH1_GXM_CALLS];

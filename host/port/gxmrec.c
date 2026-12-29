@@ -132,6 +132,7 @@ static void begin_scene(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 pass) {
         if (p->atlas) c->dy = p->rh;
         if (p->load == KH1_LOAD_LOAD) g->frame.loads++;
     }
+    if (p->depth == KH1_DS_HEAD) kh1_gxm_head_scenes++;
     g->frame.scenes++;
     memset(b, 0, sizeof *b);
     b->open = (int)pass + 1;
@@ -170,6 +171,7 @@ static const KH1PipeKey *frag_cut(const KH1CmdRec *r, const KH1Cmd *k, KH1PipeKe
 int kh1_gxm_tgtalpha = 1;
 u32 kh1_gxm_tgtalpha_draws;
 u32 kh1_gxm_date_draws[2]; /* (#563: DATE by the stencil, and in the draw's shader) */
+u32 kh1_gxm_head_scenes;   /* (#563: scenes with the talking heads' own depth buffer, target.h) */
 /* the backend's log (none where there is no such function) */
 extern void kh1_vita_log(const char *fmt, ...) __attribute__((weak));
 /* tgtalpha=2: a line for each kind of draw changed (its pipeline, blend, and the targets' kinds), the first 64 */
@@ -1150,7 +1152,7 @@ const char *kh1_gxm_call_str(const KH1GxmCall *c) {
                                 "blit", "set_programs", "set_texture", "set_region", "set_uniforms", "draw" };
     static const char *rt[] = { "display", "Z area as colour", "movie frame", "3D target", "slot capture",
                                 "off-screen buffer", "CLUT pass", "other" };
-    static const char *ds[] = { "", " depth main", " depth shadow" };
+    static const char *ds[] = { "", " depth main", " depth shadow", " depth head" };
     static const char *st[] = { "DISCARD", "STORE", "OPEN" };
     static const char *cls[] = { "none", "points", "lines", "tri" };
     static char b[224];
@@ -1159,7 +1161,7 @@ const char *kh1_gxm_call_str(const KH1GxmCall *c) {
     switch (c->op) {
     case KH1_GXM_BEGIN_SCENE:
         sprintf(p, " %s (%04x)%s %u x %u load %s%s", c->rt < KH1_RT_COUNT ? rt[c->rt] : "?", (u32)c->fbp * 32,
-                c->depth < 3 ? ds[c->depth] : "", c->w, c->h, c->load ? "LOAD" : "DONT_CARE", c->cleared ? " (cleared)" : "");
+                c->depth < KH1_DS_COUNT ? ds[c->depth] : "", c->w, c->h, c->load ? "LOAD" : "DONT_CARE", c->cleared ? " (cleared)" : "");
         if (c->depth != KH1_DS_NONE) sprintf(b + strlen(b), " depth %s", c->dload ? "LOAD" : "DONT_CARE");
         if (c->keep) sprintf(b + strlen(b), " [the kept background, target %u]", c->tgt);
         break;

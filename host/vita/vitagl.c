@@ -6576,8 +6576,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
         if (kh1_vita_subtime) st_t = t;
         switch (c->op) {
             case KH1_GXM_BEGIN_SCENE: {
+                /* (#563: the talking heads' depth lives within its pass, so it is group 0 below; were a head's pass ever
+                 * split, its halves would meet in the shadow's group, which every shadow window clears first) */
                 u32 j, need = 0,
-                       group = c->depth < KH1_DS_SHADOW + 1 ? c->depth : 0;
+                       group = c->depth < KH1_DS_HEAD ? c->depth : KH1_DS_SHADOW;
                 part = 2;
                 st_pass = c->rt < 8 ? c->rt : 7;
                 PC(PC_SCENES);

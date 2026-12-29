@@ -102,6 +102,11 @@ static u32 texel(f32 s, f32 t) {
 static u8 stn[IH][IW];
 static int tri_stencil, tri_datm;
 static u32 tri_date;        /* 2026-12-29 (#563): the pipeline's shader tests DATE itself (drawstate.h KH1_DATE_*), 0 none */
+/* 2026-12-29 (#563): the depth buffer of a scene that binds the talking heads' (0: the scene has none), the pipeline's compare
+ * and write */
+#define HW 128
+static f32 zimg[HW][HW], *rt_z;
+static u32 tri_ztest, tri_zwrite;
 
 /* one triangle into img under the scissor; blend: 0 the GPU's blend.h state st, 1 the GS's formula (alpha) */
 static void tri(const KH1GpuVert *a, const KH1GpuVert *b, const KH1GpuVert *c, s32 sx0, s32 sy0, s32 sx1, s32 sy1,
@@ -142,6 +147,13 @@ static void tri(const KH1GpuVert *a, const KH1GpuVert *b, const KH1GpuVert *c, s
             l0 = e0 / area;
             l1 = e1 / area;
             l2 = e2 / area;
+            if (rt_z) {
+                f32 z = a->z == b->z && b->z == c->z ? a->z : l0 * a->z + l1 * b->z + l2 * c->z, *zb = &rt_z[y * rt_w + x];
+                if (tri_ztest == KH1_ZTST_NEVER || (tri_ztest == KH1_ZTST_GEQUAL && !(z >= *zb)) ||
+                    (tri_ztest == KH1_ZTST_GREATER && !(z > *zb)))
+                    continue;
+                if (tri_zwrite) *zb = z;
+            }
             if (tex)
                 cs = fetch(l0 * a->s + l1 * b->s + l2 * c->s, l0 * a->t + l1 * b->t + l2 * c->t); /* DECAL, TCC */
             else
@@ -962,8 +974,10 @@ static void scramble(u32 *p, u32 n) {
     gx_scrambled++;
 }
 
+static u32 headimg[HW][HW]; /* (#563) a talking head's 128 x 128 target (KH1_RT_OTHER) */
 static void target_image(u32 rt, u32 **pix, s32 *w, s32 *h) {
     if (rt == KH1_RT_OFFSCREEN) { *pix = &offimg[0][0]; *w = *h = 64; }
+    else if (rt == KH1_RT_OTHER) { *pix = &headimg[0][0]; *w = *h = HW; }
     else if (rt == KH1_RT_CLUT) { *pix = &clutimg[0][0]; *w = *h = 16; }
     else { *pix = &img[0][0]; *w = IW; *h = IH; }
 }
@@ -1001,7 +1015,7 @@ static void replay_gxm(const KH1CmdRec *r) {
         memcpy(xc, r->cmd, nxc * sizeof *xc);
         memcpy(xp, r->pass, nxp * sizeof *xp);
     }
-    memset(tgt_rt, KH1_RT_OTHER, sizeof tgt_rt);
+    memset(tgt_rt, KH1_RT_COUNT, sizeof tgt_rt);
     kh1_gxm_frame(gxq, r);
     x_tex = x_pal = 0;
     x_img = 0;
@@ -1017,9 +1031,14 @@ static void replay_gxm(const KH1CmdRec *r) {
             }
             if (c->load == KH1_LOAD_DONT_CARE && c->cleared) scramble(rt_img, (u32)(rt_w * rt_h));
             if (rt_img == &img[0][0]) memset(stn, 1, sizeof stn); /* the depth-stencil's garbage: every pixel marked */
+            rt_z = c->depth == KH1_DS_HEAD ? &zimg[0][0] : 0;
+            if (rt_z && c->dload != KH1_LOAD_LOAD) /* not loaded: GXM's background depth, the nearest there is */
+                for (j = 0; j < HW * HW; j++) rt_z[j] = 1.0f;
             pk = 0;
             break;
         case KH1_GXM_END_SCENE:
+            if (rt_z && c->dstore == KH1_STORE_DISCARD) scramble((u32 *)rt_z, HW * HW);
+            rt_z = 0;
             if (c->store == KH1_STORE_DISCARD) { target_image(c->rt, &pix, &w, &h); scramble(pix, (u32)(w * h)); }
             break;
         case KH1_GXM_TARGET_UPLOAD: { /* the CPU's texels (GS memory at the upload's BITBLTBUF) */
@@ -1085,6 +1104,8 @@ static void replay_gxm(const KH1CmdRec *r) {
             tri_datm = pk->shader.datm;
             tri_date = pk->shader.setup ? 0 : pk->shader.datm;
             gx_dates += tri_date != 0;
+            tri_ztest = pk->ztest;
+            tri_zwrite = pk->zwrite;
             x_raw = pk->shader.tcc != KH1_TCC_TGT;
             if (x_img && pk->shader.tcc == KH1_TCC_TGT) gx_tgt++;
             for (j = 0; j + 2 < c->nv; j += 3) tri(&v[j], &v[j + 1], &v[j + 2], sx0, sy0, sx1, sy1, pk->shader.tex != 0, &st, 0, 0);
@@ -1271,6 +1292,69 @@ static void tgtalpha(void) {
     printf("cmdbuf_test: tgtalpha: 1: %u pixels differ, 0: %u of 2048 (%u brighter)\n", on, off, bright);
     CHECK("tgtalpha=0: brighter than the GS (what the talking heads showed)", off > 1024 && bright > 1024 && gx_tgt == 1);
     kh1_gxm_tgtalpha = was;
+}
+
+/* ---- 2026-12-29 (#563): the Gummi ship's talking heads' own depth buffer ----
+ * wm.x func_00f21260's registers: FBP 0x170 FBW 2 with ZBUF 0x1000180 (Z24, the Z written), a "clear" sprite that blends (its
+ * colour stays) and writes Z 0 under ALWAYS, then the head's triangles in list order under GEQUAL.  Two flat sprites, the near
+ * one first: without a depth buffer the far one covers it (Goofy's glasses over his hat) */
+static const struct { u32 rgba, z; s32 x0, y0, x1, y1; } head_spr[3] = {
+    { 0x80203040, 9000000, 20, 10, 80, 60 },
+    { 0x80C08010, 4000000, 40, 30, 120, 100 }, /* behind it */
+    { 0x8010F0A0, 9000000, 70, 50, 90, 120 },  /* the first one's Z: GEQUAL passes */
+};
+static u32 h16(s32 px) { return (u32)(0x7C00 + px * 16) & 0xFFFF; }
+static u32 head_frame(void) {
+    static u32 want[HW][HW];
+    u32 i, x, y, bad = 0;
+    kh1_gsmem_reset();
+    memset(headimg, 0, sizeof headimg);
+    memset(want, 0, sizeof want);
+    env();
+    W(0x4C, 0x20170, 0);              /* FRAME_1: 0x2E00, 128 wide, CT32 */
+    W(0x4E, 0x01000180, 0);           /* ZBUF_1: 0x3000 Z24, written */
+    W(0x40, 127u << 16, 127u << 16);  /* SCISSOR_1 */
+    W(0x18, 0x7C00, 0x7C00);          /* XYOFFSET_1 */
+    W(0x42, 0x44, 0);                 /* ALPHA_1: over */
+    W(0x47, 0x30003, 0);              /* TEST_1: ALWAYS */
+    W(0x00, 0x46, 0);                 /* SPRITE, ABE */
+    W(0x01, 0, 0x3F800000);
+    W(0x05, h16(0) | h16(0) << 16, 0);
+    W(0x05, h16(128) | h16(128) << 16, 0);
+    W(0x47, 0x5000D, 0);              /* TEST_1: alpha GREATER 0, Z GEQUAL */
+    W(0x00, 0x6, 0);
+    for (i = 0; i < 3; i++) {
+        W(0x01, head_spr[i].rgba, 0x3F800000);
+        W(0x05, h16(head_spr[i].x0) | h16(head_spr[i].y0) << 16, head_spr[i].z);
+        W(0x05, h16(head_spr[i].x1) | h16(head_spr[i].y1) << 16, head_spr[i].z);
+    }
+    use_gxm = do_replay = 1;
+    kh1_pipes_frame();
+    use_gxm = do_replay = 0;
+    for (y = 0; y < HW; y++)
+        for (x = 0; x < HW; x++) {
+            u32 z = 0;
+            for (i = 0; i < 3; i++)
+                if ((s32)x >= head_spr[i].x0 && (s32)x < head_spr[i].x1 && (s32)y >= head_spr[i].y0 && (s32)y < head_spr[i].y1 &&
+                    head_spr[i].z >= z) {
+                    z = head_spr[i].z;
+                    want[y][x] = head_spr[i].rgba & 0xFFFFFF;
+                }
+            bad += (headimg[y][x] & 0xFFFFFF) != want[y][x];
+        }
+    return bad;
+}
+static void heads(void) {
+    const KH1GxmCall *b = 0, *e = 0;
+    u32 bad = head_frame(), i;
+    for (i = 0; i < gx.n; i++) {
+        if (gx.call[i].op == KH1_GXM_BEGIN_SCENE && gx.call[i].rt == KH1_RT_OTHER) b = &gx.call[i];
+        if (gx.call[i].op == KH1_GXM_END_SCENE && b && !e) e = &gx.call[i];
+    }
+    printf("cmdbuf_test: heads: %s; %u pixels differ\n", b ? kh1_gxm_call_str(b) : "no scene", bad);
+    CHECK("heads: the scene binds the talking heads' depth buffer, cleared by its first sprite: neither loaded nor kept",
+          b && e && b->depth == KH1_DS_HEAD && b->dload == KH1_LOAD_DONT_CARE && e->dstore == KH1_STORE_DISCARD);
+    CHECK("heads: what is behind stays behind, whatever the order it is drawn in", bad == 0);
 }
 
 /* ---- 2026-11-14: gxmrec.h bgkeep: a menu's background kept ----
@@ -2876,6 +2960,7 @@ int main(void) {
     gxm();
     date();
     tgtalpha();
+    heads();
     bgkeep();
     natjoin();
     tgtpsm();

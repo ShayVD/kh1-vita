@@ -5,10 +5,12 @@
  *   targets   the game's render-to-texture sends (the 3D pass, the frame copy into the display, the Z
  *             area as colour, the menu's and the depth blur's captures into the slot, the shadow windows,
  *             a CLUT pass, the movie frame) drawn into host/null/gsmem.c's model: every render target
- *             kh1_gsmem_targets lists is a port target (none OTHER) or one of the two depth buffers, each
- *             kept apart from the others, and each pass's target covers its SCISSOR.
+ *             kh1_gsmem_targets lists is a port target (OTHER only for the Gummi ship's talking heads) or one
+ *             of the three depth buffers, each kept apart from the others, and each pass's target covers its
+ *             SCISSOR.
  *   depth     the depth buffer each pass binds (the main one with the 3D target, the shadow's with the
- *             off-screen buffer) and the Z writes the port drops (the depth blur's capture).
+ *             off-screen buffer, the talking heads' with theirs) and the Z writes the port drops (the depth
+ *             blur's capture).
  *   viewport  at the PS2's 4:3 every pass maps window pixels 1:1; under 960 x 544's wide view the 3D
  *             target's and display's left edge is the view's, a capture's half of it, at the canvas's
  *             scale; NDC corners at -1 / 1.
@@ -54,6 +56,8 @@ static const Send sends[] = {
       KH1_RT_CLUT, KH1_DS_NONE, 0 },
     { "the movie frame", 0x010A008C, 0, 0x31000070, 1, 0x30000, 639 << 16, 447 << 16, 0x7000, 0x7400,
       KH1_RT_MOVIE, KH1_DS_NONE, 0 },
+    { "a Gummi ship's talking head (#563)", 0x20170, 0, 0x01000180, 0, 0x5000D, 127 << 16, 127 << 16, 0x7C00, 0x7C00,
+      KH1_RT_OTHER, KH1_DS_HEAD, 0 },
 };
 #define NSENDS (int)(sizeof sends / sizeof sends[0])
 
@@ -77,10 +81,11 @@ static void targets(void) {
     for (i = 0; i < n; i++) {
         if (t[i].psm >= 0x30) /* a depth buffer */
             key[i] = KH1_RT_COUNT + (t[i].bp == 0xE00 && t[i].psm == 0x31 ? KH1_DS_MAIN :
-                                     t[i].bp == 0x3800 && t[i].psm == 0x3A ? KH1_DS_SHADOW : 9);
+                                     t[i].bp == 0x3800 && t[i].psm == 0x3A ? KH1_DS_SHADOW :
+                                     t[i].bp == 0x3000 && t[i].psm == 0x31 ? KH1_DS_HEAD : 9);
         else
             key[i] = kh1_target_id(t[i].bp / 32, t[i].bw, t[i].psm);
-        if (key[i] == KH1_RT_OTHER || key[i] == KH1_RT_COUNT + 9) ok = 0;
+        if ((key[i] == KH1_RT_OTHER && t[i].bp != 0x2E00) || key[i] == KH1_RT_COUNT + 9) ok = 0;
     }
     /* two GS targets on one port texture only when they are the same buffer (the slot's FBW 4 / 8) */
     for (i = 0; i < n; i++)
@@ -94,8 +99,8 @@ static void targets(void) {
             p.sx1 > (s32)p.w || p.sy1 > (s32)p.h)
             cover = 0;
     }
-    CHECK("the model saw a target for every send (8 colour, 2 depth)", n == 10);
-    CHECK("every GS render target is a port target or one of the two depth buffers", ok);
+    CHECK("the model saw a target for every send (9 colour, 3 depth)", n == 12);
+    CHECK("every GS render target is a port target or one of the three depth buffers", ok);
     CHECK("... each its own (the slot's two captures one buffer)", apart);
     CHECK("each send's port target", ids);
     CHECK("at 4:3 each pass's scissor is SCISSOR's and inside its target", cover);

@@ -5361,7 +5361,7 @@ static void atorder(KH1CmdRec *r) {
 }
 
 void kh1_cmd_frame(KH1CmdRec *r) {
-    s32 w[KH1_CMD_TARGETS], dw[3];
+    s32 w[KH1_CMD_TARGETS], dw[KH1_DS_COUNT];
     u32 i, j, *f, *t, next = 0;
     u8 xw[KH1_CMD_TARGETS];
     KH1CmdCount *fc = &r->frame;
@@ -5376,7 +5376,7 @@ void kh1_cmd_frame(KH1CmdRec *r) {
     if (kh1_cmd_hoist) hoist(r);
     kh1_cmd_drawstats(r); /* (2026-11-12: drawstat.c, opt-in) */
     for (i = 0; i < KH1_CMD_TARGETS; i++) w[i] = -1;
-    dw[0] = dw[1] = dw[2] = -1;
+    for (i = 0; i < KH1_DS_COUNT; i++) dw[i] = -1;
     memset(xw, 0, sizeof xw);
     for (i = 0; i < r->npass; i++) {
         KH1CmdPass *p = &r->pass[i];
@@ -5396,7 +5396,7 @@ void kh1_cmd_frame(KH1CmdRec *r) {
             if (s - 1 == tg) fc->feedback++;
             else need(r, w, s - 1, KH1_WHY_SAMPLED);
         }
-        if (p->depth != KH1_DS_NONE && p->depth < 3) {
+        if (p->depth != KH1_DS_NONE && p->depth < KH1_DS_COUNT) {
             int dearlier = r->assume_drawn || dw[p->depth] >= 0 || r->ddrawn[p->depth];
             p->dload = p->ztest && dearlier && !p->zcleared ? KH1_LOAD_LOAD : KH1_LOAD_DONT_CARE;
             if (p->dload == KH1_LOAD_LOAD) dneed(r, dw, p->depth);
@@ -5419,7 +5419,8 @@ void kh1_cmd_frame(KH1CmdRec *r) {
         int last = p->tgt < KH1_CMD_TARGETS && w[p->tgt] == (s32)i;
         if (last && p->rt == KH1_RT_DISPLAY) p->why |= KH1_WHY_DISPLAY;
         p->store = p->why ? KH1_STORE_STORE : last ? KH1_STORE_OPEN : KH1_STORE_DISCARD;
-        p->dstore = p->dwhy ? KH1_STORE_STORE : p->depth < 3 && p->zwrite && dw[p->depth] == (s32)i ? KH1_STORE_OPEN
+        /* (the talking heads' never waits for the next frame: each head writes the whole of it before it tests it) */
+        p->dstore = p->dwhy ? KH1_STORE_STORE : p->depth < KH1_DS_HEAD && p->zwrite && dw[p->depth] == (s32)i ? KH1_STORE_OPEN
                     : KH1_STORE_DISCARD;
         count_store(fc, p);
         count_dstore(fc, p);
@@ -5427,7 +5428,7 @@ void kh1_cmd_frame(KH1CmdRec *r) {
             r->prev[r->nprev++] = *p;
         if (p->tgt < KH1_CMD_TARGETS) r->tdrawn[p->tgt] = 1;
     }
-    for (i = 0; i < 3; i++)
+    for (i = 0; i < KH1_DS_COUNT; i++)
         if (dw[i] >= 0) r->ddrawn[i] = 1;
     atf_gs_frame(r); /* (natra-10: the GS path's alpha tests that cannot fail) */
     atorder(r);      /* (natra-11: the map's no-discard draws first) */
@@ -5570,7 +5571,7 @@ const char *kh1_cmd_str(const KH1CmdRec *r, const KH1Cmd *c) {
 const char *kh1_cmd_pass_str(const KH1CmdPass *p) {
     static const char *rt[] = { "display", "Z area as colour", "movie frame", "3D target", "slot capture",
                                 "off-screen buffer", "CLUT pass", "other" };
-    static const char *ds[] = { "", " depth main", " depth shadow" };
+    static const char *ds[] = { "", " depth main", " depth shadow", " depth head" };
     static const char *st[] = { "DISCARD", "STORE", "OPEN" };
     static char buf[200];
     char why[64];
@@ -5581,9 +5582,9 @@ const char *kh1_cmd_pass_str(const KH1CmdPass *p) {
         if (p->why >> b & 1) n += sprintf(why + n, "%s%s", n ? ", " : " (", wn[b]);
     if (n) sprintf(why + n, ")");
     sprintf(buf, "%s (%04x)%s: %u cmds, load %s%s store %s%s", p->rt < KH1_RT_COUNT ? rt[p->rt] : "?",
-            (u32)p->fbp * 32, p->depth < 3 ? ds[p->depth] : " depth ?", p->ndraw,
+            (u32)p->fbp * 32, p->depth < KH1_DS_COUNT ? ds[p->depth] : " depth ?", p->ndraw,
             p->load ? "LOAD" : "DONT_CARE", p->cleared ? " (cleared)" : "", st[p->store], why);
-    if (p->depth != KH1_DS_NONE && p->depth < 3)
+    if (p->depth != KH1_DS_NONE && p->depth < KH1_DS_COUNT)
         sprintf(buf + strlen(buf), ", depth load %s store %s%s", p->dload ? "LOAD" : "DONT_CARE",
                 p->zwrite ? st[p->dstore] : "none", p->zcleared ? " (cleared)" : "");
     if (p->feedback) sprintf(buf + strlen(buf), ", samples itself");

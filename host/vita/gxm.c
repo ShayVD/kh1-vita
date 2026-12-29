@@ -689,7 +689,7 @@ typedef struct {
 static Depth depth[3]; /* KH1_DS_NONE (DATE's stencil only), MAIN, SHADOW */
 
 static Depth *depth_of(u32 d, u32 w, u32 h) {
-    Depth *z = &depth[d < 3 ? d : 0];
+    Depth *z = &depth[d < KH1_DS_HEAD ? d : KH1_DS_SHADOW]; /* (vitagl.c's groups: #563) */
     u32 sw, sh;
     if (z->mem && z->w >= w && z->h >= h) return z;
     if (z->mem) heap_free(z->heap, z->mem, z->bytes);
