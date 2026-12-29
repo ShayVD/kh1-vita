@@ -1342,12 +1342,15 @@ def main():
         if textured and "KH1_FS_U" not in flags:
             problems.append("%s (%s): %d copy sprite(s) (u over %g texels) and no KH1_FS_U row" % (
                 s, who[s], len(textured), max(p[4] for p in textured)))
-        if {"KH1_FS_REF", "KH1_FS_X"} <= flags:  # (#414) the X less u the row keeps, at both edges of every strip
-            want = {e for p, k in static if k == "full" for e in (
-                (p[0] - X0 - 16 * p[15][0], p[1] - X0 - 16 * p[15][1]) if "KH1_FS_U" in flags and p[15] else (0,))}
-            if want != {offs[s]}:
-                problems.append("%s (%s): its row keeps X %d sixteenths from u, the packet has %s" % (
-                    s, who[s], offs[s], ", ".join("%g" % e for e in sorted(want))))
+        if "KH1_FS_X" in flags:  # (#414, #546) the offset the row keeps, from both edges of every strip in data
+            xu = [(p[0] - X0, 16 * p[15][0], p[1] - X0, 16 * p[15][1]) for p, k in static
+                  if k == "full" and "KH1_FS_U" in flags and p[5] and p[15]]
+            # one texel a pixel: X's own start (below 0) when u starts at 0, else u's own; a copy that scales keeps none
+            want = (min(t[0] for t in xu) or min(t[1] for t in xu)) if len(
+                {x - u for t in xu for x, u in (t[:2], t[2:])}) == 1 else 0
+            if want != offs[s]:
+                problems.append("%s (%s): its row keeps an offset of %d sixteenths, the packet has %g" % (
+                    s, who[s], offs[s], want))
         for p, k in sp:
             ws = [x for w in p[6] for x in writes.get(w, [])]
             if not ws:

@@ -182,8 +182,8 @@ static const struct { void *send; const char *name; int n; s32 ox, dx, ou, du, a
     { D_002A6890, "frame copy", 16, 0, 512, 8, 512, 8, 0, 0 },
     { D_002A5FD0, "lens grid's copy", 16, -24, 512, 0, 512, 24, 1, 0 },
     { D_002A4ED0, "spin copy", 1, 0, 8192, 16, 8192, 16, 0, 0 },
-    { D_002B66B0, "stored frame back", 1, -8, 8192, 0, 8192, 8, 0, 0 },
     { D_002A5CE0, "sway's copy", 16, -24, 512, 0, 512, 24, 1, 0 },
+    { D_002B66B0, "stored frame back", 1, -8, 8192, 0, 8192, 8, 0, 0 }, /* (then one with its bits and no offset: the memo's) */
     { D_002B65E0, "stored frame cross-fade", 1, 0, 8192, 0, 8192, 0, 0, 0 },
     { D_003DAE30, "stored frame", 1, 0, 8192, 0, 8192, 0, 0, 0 },
     { D_003DAF60, "stored frame zoom", 1, 0, 8192, 0, 8192, 0, 0, 0 },
@@ -255,6 +255,7 @@ static void copies(const char *view_name, s32 m, int on, int rev) {
     char what[96];
     view(m);
     kh1_dma_widecopy = on;
+    kh1_dma_widecopy_n = 0;
     for (i = 0; i < NCOPY; i++) {
         u32 c = rev ? NCOPY - 1 - i : i, n = (u32)copy[c].n, ok = 1, meet = 1;
         const KH1FullScreen *r = row_of(copy[c].send);
@@ -293,6 +294,9 @@ static void copies(const char *view_name, s32 m, int on, int rev) {
         if (m) printf("fullscreen_test: %s: columns %d .. %d, %.2f .. %.2f sixteenths into the texels (4:3: %d)\n", what,
                       first, last, lo, hi, copy[c].at);
     }
+    sprintf(what, "%s, widecopy=%d", view_name, on);
+    for (i = k = 0; i < NCOPY; i++) k += row_of(copy[i].send) && row_of(copy[i].send)->off != 0;
+    CHECK("the log's count: the copies with an offset of their own", k && kh1_dma_widecopy_n == (m ? k : 0)); /* (4:3: no table) */
     kh1_dma_widecopy = 1;
 }
 

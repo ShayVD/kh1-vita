@@ -429,8 +429,10 @@ the middle; 1.5 the middle of the next one, for a copy that lies a column to the
 | menu capture, depth blur captures | D_002B6760, D_002A5A90, D_002A5620 | half size, on purpose | the same | the same |
 | menu blur, depth blur | D_002A4B60, D_002A5AC0 | spread, on purpose | the same | the same |
 
-The spin copy (the script's screen spin) reads half way between two texels on the PS2 too, so that stays. The lens
-grid's copy and the stored frame also gain the last column they lost to the stretched offset.
+The spin copy (the script's screen spin) reads half way between two texels on the PS2 too, so that stays. The spin strip's
+0.5 is its u's own half texel: C makes its corners as whole pixels, so at `wide=1` its pixels still read 19 to 29 sixteenths
+in (22 to 32 before, 16 on the PS2), during a screen spin only. The lens grid's copy and the stored frame also gain the last
+column they lost to the stretched offset.
 
 **Switch.** `widecopy=1` is the default (host/vita/keys/keys_gpu.c); `widecopy=0` gives the pictures as before, #414's
 sway included. The host reads `KH1_HOST_WIDECOPY`. The log has a line a window, `kh1-vita: widecopy=1: N full-screen
@@ -452,14 +454,17 @@ mix of the new one's columns. The field menu reaches the window through a linear
 | Accessory Shop, 3590 | 0.844 | 0.156 | 0.49 (2.40) | 9.5 % more |
 | field menu, 3640 | 0.866 | 0.127 | 0.81 (2.11) | 8.6 % more |
 
-The neighbour's share changes from strip to strip as the arithmetic says (0.125, 0.156 or 0.188; correlation 0.95 in
-Traverse Town). Against `wide=0`'s picture of the same frame, the step from a column to the next was 90 to 97 % and is
-99 to 103 % now. The first and last columns stay covered. With `wide=0` Traverse Town's four pictures are the same file
-with the switch at 0 and at 1.
+The neighbour's share changes from strip to strip as the arithmetic says (0.125, 0.156 or 0.188; correlation 0.95 and
+0.96 at Traverse Town's 3600 and 4000, 0.62 at 3001). Against `wide=0`'s picture of the same frame, the step from a column
+to the next was 90 to 97 % and is 99 to 103 % now. The first and last columns stay covered.
 
-**Not checked:** a real Vita; `wide=0` against a build from before the change (only the switch was compared, and only in
-Traverse Town); and on screen, the fade of a stored frame, the script's screen spin and a menu's blurred background (whose
-rows are unchanged). Vita3K shows a stored frame black, so that row rests on the test and on the packet's own numbers.
+Against the build before the change (94bf26a4): with `wide=0` ten pictures (Traverse Town 3001, 3600, 4000 and 4500, its
+second district 3600, 3900 and 4500, Deep Jungle 3300, 3600 and 3900) are the same files; with `wide=1 widecopy=0` so are
+Traverse Town's four.
+
+**Not checked:** a real Vita; and on screen, the fade of a stored frame, the script's screen spin and a menu's blurred
+background (whose rows are unchanged). Vita3K shows a stored frame black, so that row rests on the test and on the packet's
+own numbers.
 
 ## The mod menu (2026-10-31)
 

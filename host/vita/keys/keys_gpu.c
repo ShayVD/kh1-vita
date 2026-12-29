@@ -748,7 +748,7 @@ void kh1_keys_gpu_log_window(int part) {
             s0 += n;
             if (n) vlog("kh1-vita: tgtedge=%d: %u sprites of a target sampled half a texel on\n", kh1_cmd_tgtedge, n);
         }
-        { /* #546 (dmawalk.c hud_send): only under the wide view */
+        { /* #546 (dmawalk.c hud_send): under the wide view, or after it (the menu leaves the table there with nothing to stretch) */
             extern int kh1_dma_widecopy;
             extern u32 kh1_dma_widecopy_n;
             static u32 s0;
