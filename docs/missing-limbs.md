@@ -8,10 +8,13 @@ the next room or scene, it is most likely whole. Two players reported it: issue 
 Vita answers "not a number" for some values, and every bone below it is lost. The port now puts such a word to 0
 (`aimfix=1`, the default) and says so in the log.
 
-**What is not known:** no log of the players' scenes has been read, and nobody has seen the bad word on a console. The
-fault is proven in the code, on the host and in Vita3K, and with one word on Goofy's bone 170 it takes the same pieces
-as issue 569's first picture. That those scenes had this cause is still a conclusion. The line under "Reading the log"
-can settle it in a later log.
+**It happens by itself, and the fix cures it.** Walk from Monstro's Chamber 3 into Chamber 4 with nothing put in by hand
+("A natural case", below), and Goofy has no legs, trousers or hat. With `aimfix=1` he is whole, and the log names the two
+words. On a Vita the same walk showed the same loss before the fix.
+
+**What is not known:** whether each of the players' scenes had this cause. Their logs of v0.4.6 have been read, but that
+version does not log the word. Everything they do show fits: the missing pieces hang on one aim bone, no part was refused,
+no draw was left out, and both characters stood in a room that writes such words all the time ("Who leaves such a word").
 
 ## The fault
 
@@ -44,11 +47,22 @@ the same matrices.
 | Word | From |
 | --- | --- |
 | `fffffffe` | Letters. Each letter's packet has this word twice, always in the fourth place of a row (`text/fldtext.c`, `xyz`). Captions, message windows and menus make them every picture in blocks of the same heap (`gfx/dmapool.c`) |
+| `fffffffe` | The slow change of colours in an animated wall texture (`func_00102118`, `decomp/src/gfx/texanim.c`): two packets a texture and picture, in blocks of the same heap that are given back at once. The word is the last one of a block of 64 bytes |
+| `fffffffe` | The swaying picture under water and in heat (`func_001032b0`, `decomp/src/gfx/sceneeff.c`), every picture, in the same pool as the letters' packets |
 | four bytes like a picture's, `ff91ceff` or `7f81a48f` | The picture behind the main menu: 256 x 192 with 24 bits a pixel, 0x24000 bytes of the same heap, given back when the menu closes (`game/pause.c`, `screen/capture.c` `func_0010a3e8`). Bright pixels make such words |
 | `7fc00000`, `ffc00000` | A NaN the Vita made: an earlier dead limb, or an actor whose place was one (`nanwatch` lines). A model's matrices for one picture are in the same heap (`host/ovr/mdl.c`) |
 | any other | Not known yet: worth a note on #569 |
 
-How often is not known. Made-up casts of real models, laid over the heaps of six real PS2 memory images, lost a limb in
+The writers of the second and third row need no text on the screen. 27 of the disc's 252 rooms have one of them. The
+wall textures: Monstro's six Chambers, Agrabah's Lamp Chamber and the Core of its cave, Hollow Bastion's Lift Stop and
+End of the World's Giant Crevasse. The sway: all of Atlantica and the same Core. The log counts the first kind
+(`clutcpu=1: N palette cross-fade sprites`, one word each). Its packets are blocks of their own, which begin at multiples
+of 128 bytes, two bones, so its words land on bones with an even number only: Goofy's 154 and 170 and Jasmine's 10 can be
+theirs, Maleficent's 205 cannot. Letters and the sway write anywhere in their pool and can reach any bone. What wrote
+Maleficent's is not known.
+
+How often is not known. Of 11 changes out of such a room in our console pictures one lost limbs. Made-up casts of real
+models, laid over the heaps of six real PS2 memory images, lost a limb in
 0.1 to 5.5 % of the loads. That is an order of magnitude, not a rate for the Vita.
 
 ## The fix
@@ -130,6 +144,24 @@ before the fix, and in the gate's windows of its routes `di3scene` and `tt` ever
 
 The Destiny Islands pictures need `natvbjoin=0` in the installed Vita3K (#453): without it they are torn with or without
 these keys, and with the build before the fix.
+
+### A natural case
+
+`goto=12,7,17;12,8,24@4356 saveslot=5 skipscenes=1` stands in Monstro's Chamber 3 for about 1,600 frames and then goes to
+Chamber 4. No test key puts a word anywhere.
+
+| Where | Build | Seen in Chamber 4 |
+| --- | --- | --- |
+| Vita3K, held pictures 4750 to 5298 | 0.8.328, `aimfix=0` | Goofy without both legs, the trousers, the top of his hat and the band of his goggles, in 5 of 5 |
+| | 0.8.328 | whole in 5 of 5; the log: `fffffffe in bone 154 of 191 of xa_ex_0050.mdls`, the same in bone 170 |
+| A Vita, the same frames | 0.8.325, before the fix | the same pieces missing in 5 of 5; whole in 8 of 8 in Chamber 3 before it |
+
+Coming from End of the World's first room, which has no such texture, he was whole in 3 of 3 on the Vita (0.8.324).
+
+### The test key on a Vita
+
+0.8.328, the Deep Jungle fight: `aimbad=170 aimfix=0` takes one leg and breaks off the other. `aimbad=170` leaves both
+whole in the three pictures that show Goofy, and the log has `fffffffe in bone 170 of 191 of xa_ex_0050.mdls`.
 
 ## Is there another word like it?
 
