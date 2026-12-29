@@ -1111,7 +1111,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "merges": [
       "4f6bc92d"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -2007,3 +2007,4 @@ continue.
 - 2026-12-29T10:12Z vita 7+8: #569 (missing limbs) passed its gate (runs/gate-569-1.log: 9 commits, 7 files, make test 495 s, PASS); the gate looked for the report as 569-2.md, so its checks run once more with the real one (reports/569-1.md, runs/gate-569-1-report.log). **Batch 140 is open** at 4f6bc92d with #569 alone. It is not tested yet: #567's worker is still at it and may join, and so may the four finished branches on the owner's word. Its Linux set stands in the container queue (linux140b.sh) and takes the batch's head at its turn; from that moment the batch is closed, and the build with the eleven routes starts beside it (b140.sh build). No comment or label on the player's ticket.
 - 2026-12-29T10:19Z vita 7+8: the whole Linux set passes on the trial merge 0f4502b7 (develop with #547, #565 and #562, #548, #334, #569; runtime/autopilot/linux-140-early.log: rc 0, port selftest: PASS, 154 parts, about an hour). With the Mac's set (081eca94) and the eleven routes of the rehearsal, the five finished branches are proven together; what #547, #548, #565 and #334 still wait for is the owner's word alone. The Linux set of batch 140 itself is the next of ours in the container queue. In the meantime the two emulator runs that #573's order asks for first (8:4, then 15:6 by its door 35; and 15:6 alone; batch 139's package) are played: do they show the enemy's bad place in the running game? Folder runs/issue-573-1/b139-left and b139-fresh.
 - 2026-12-29T10:38Z vita 8: **#573 is seen in the running game** (Vita3K, batch 139's package, six runs of about 100 s, runs/issue-573-1/): Monstro's 12:7 by entrance 21 after Agrabah's 8:4 or 8:5 gives three enemies a NaN place each, with the owner's 31 words and state 8403; the same room straight from the save gives none, and Hollow Bastion's 15:6 gives none after 8:4, after 8:3 or alone (not explained). So the room before decides, as the order's reading says. Route, table and the open question are in wf/brief-573.md and on the ticket, whose title said "source unknown". A fix now has a test in the game: `goto=8,4,11;12,7,21@3500`.
+- 2026-12-29T11:01Z vita 7+8: batch 140's Linux set got its turn in the container queue at 10:59, on refs/heads/batch/140 at 4f6bc92d (develop 71bf56c0 with #569 alone). The batch is closed with that: step testing, nothing more merges into it. The full build, the eleven routes and the nine scenes' counters start beside it (b140.sh build). #567 (its worker is at its tests) and the four finished branches go into batch 141.
