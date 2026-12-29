@@ -94,3 +94,4 @@
 {"date": "2026-12-29", "id": "relink-reads-disc-inputs-from-build-checkout", "note": "the relink takes SLPS_251.98 and LIBSSL.IRX from the build checkout, so I put no game file into the worktree", "outcome": "used", "phase": 8, "port": "kh1-vita", "ref": "#569"}
 {"date": "2026-12-29", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "note": "window captures with hold= instead of shot=, which is black in Vita3K", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#548"}
 {"date": "2026-12-29", "id": "vita3k-virtual-time-gate-passes-render-thread-stall", "note": "counters and pictures only, no speed claimed from Vita3K", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#548"}
+{"date": "2026-12-29", "id": "vita3k-virtual-time-gate-passes-render-thread-stall", "note": "counted work, bytes and pictures only; no speed is claimed from Vita3K, and the console pair is named", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#547"}
