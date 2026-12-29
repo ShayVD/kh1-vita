@@ -61,8 +61,9 @@ stands at its own place, it reads the word, and an infinity or a NaN becomes 0, 
 - Its cost, counted in the ARM object code (`-O2`): 7 instructions a bone, one of them a load of the flags the pass
   reads next anyway; 6 more with two loads for each of the two to four aim bones. It touches no other bone's row, so the
   pass's prefetch (`ikpf`) finds the cache as before. No time was measured.
-- The mask `IK_AIM` names the bones whose word the pass reads. A bone that takes its place from a joint also aims, but
-  its word is never read, so it is neither changed nor counted.
+- The mask `IK_AIM` names the bones whose word the pass reads: in the disc's 4,079 motions four bones in 3,909, two in
+  169, one in one. A bone that takes its place from a joint also aims, but its word is never read, so it is neither
+  changed nor counted (no motion on the disc has one).
 
 ## Reading the log
 
@@ -135,7 +136,7 @@ Read in the code, not run, except where it says so. "Its own" means a word nobod
 | Code | A word of its own | Can it reach a picture? |
 | --- | --- | --- |
 | An aim bone's `x150` place, fourth word | yes | yes: this fault, fixed |
-| `x150` scale row, fourth word | written by the pass only for the second bone of a two-bone IK; the blends copy and mix it | not seen: used as an angle, not multiplied by 0. It would be unwritten only if flag bit 26 passed over the IK's first bone, which the disc's data would have to say; not looked up |
+| `x150` scale row, fourth word | written by the pass only for the second bone of a two-bone IK; the blends copy and mix it | no: the blends use it for that bone alone, as an angle, and every pass writes it first. No motion on the disc has flag bit 26 (pass over the bone) on such an IK's first bone, no code sets it, and a blend starts only once a motion was posed (`obj/objmotion.nostrict.c` `func_00130660`) |
 | The fourth words of `x150`'s other rows | yes | no: never read (the test puts bad words there) |
 | The matrices `x154`, `x158` before the first pass and after a blend | whole matrices | no: with a poisoned heap no bit changed in 13,066 pairs of motions, 4,500 blends and 1,800 special cases |
 | `skel.nostrict.c`, `host/ovr/skel.c`, the head's look `func_00163150` | no | no, but their products carry a NaN on |
