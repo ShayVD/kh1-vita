@@ -440,14 +440,15 @@ copies, their own half texel kept`. With `wide=0` and `wide=2` nothing is stretc
 the view which texel it reads: the packet's own place, at every strip's edge. It refuses the five changed rows as they
 were before, and ten other faults put in on purpose.
 
-In Vita3K, `widecopy=0` against `widecopy=1` on the same frames at `wide=1`. The held window pictures give the display's
-own 678 x 448 pixels back, so the old picture can be fitted as a mix of the new one's columns:
+In Vita3K, `widecopy=0` against `widecopy=1` on the same frames at `wide=1`. In a scene the held window pictures give the
+display's own 678 x 448 pixels back (the window shows them with the nearest texel), so the old picture can be fitted as a
+mix of the new one's columns. The field menu reaches the window through a linear filter, so its row is rougher:
 
 | place, frame | own column | right neighbour | rms left (old - new itself) | step from a column to the next |
 |---|---|---|---|---|
 | Traverse Town, 3600 | 0.839 | 0.161 | 0.45 (1.69) | 10.9 % more |
 | Traverse Town, 4000 | 0.836 | 0.162 | 0.47 (1.19) | 13.0 % more |
-| Atlantica 9:3 (underwater), 3690 | 0.844 | 0.155 | 0.80 (2.23) | 7 to 9 % more |
+| Atlantica 9:3 (underwater), 3690 | 0.844 | 0.155 | 0.80 (2.23) | 7.1 % more |
 | Accessory Shop, 3590 | 0.844 | 0.156 | 0.49 (2.40) | 9.5 % more |
 | field menu, 3640 | 0.866 | 0.127 | 0.81 (2.11) | 8.6 % more |
 
@@ -457,9 +458,8 @@ Traverse Town). Against `wide=0`'s picture of the same frame, the step from a co
 with the switch at 0 and at 1.
 
 **Not checked:** a real Vita; `wide=0` against a build from before the change (only the switch was compared, and only in
-Traverse Town); and on screen, the field menu's blurred background, the fade of a stored frame and the script's screen
-spin. Vita3K draws the first two black whatever the switch, so those rows rest on the test and on the packets' own
-numbers.
+Traverse Town); and on screen, the fade of a stored frame, the script's screen spin and a menu's blurred background (whose
+rows are unchanged). Vita3K shows a stored frame black, so that row rests on the test and on the packet's own numbers.
 
 ## The mod menu (2026-10-31)
 
