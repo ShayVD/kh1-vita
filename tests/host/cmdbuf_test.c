@@ -31,6 +31,11 @@
  *             sprite a command of its own, its clear and set-up over its own vertices, then the draw; the same
  *             RGB and alpha bit 7 as the GS's DATE (gsmem.c's copy, then the rule applied sprite by sprite in the
  *             GS's order).  Without the clear the replay differs (the check sees it).
+ *   tgtstates (#563, #564) draws that sample a target, each through its own generated shader (kh1_shader_run) and
+ *             blend, against the GS's steps: the states the recorder tells apart, the Gummi ship's talking heads
+ *             among them, then 4,000 made-up ones.  An ordinary texture's alpha is left as it is.
+ *   datepass  (#563) a DATE sprite over the whole target, first in its frame, is no clear: what it leaves where DATE
+ *             fails (colour, depth) is loaded.
  *   clutanim  (issue 413) a room's palettes in the pages the texture animations draw into, still ones beside
  *             cross-faded ones: every palette a draw binds is the GS's, with no pass on the GPU and none read back
  *             (clutcpu=1; transfers and gxm keep the pass and its read-back, clutcpu=0). */
@@ -43,6 +48,9 @@
 #include "platform/texcache.h"
 #include "platform/gxmrec.h"
 #include "platform/natdraw.h"
+#include "platform/shadergen.h"
+#include "platform/texfunc.h"
+#include "platform/atest.h"
 
 int printf(const char *, ...);
 void *memset(void *, int, __SIZE_TYPE__);
@@ -101,6 +109,12 @@ static u32 texel(f32 s, f32 t) {
  * 2 the DATE set-up (1 where the target's alpha is DATM: tri_datm), 3 the clear (0) */
 static u8 stn[IH][IW];
 static int tri_stencil, tri_datm;
+static u32 tri_date;        /* 2026-12-29 (#563): the pipeline's shader tests DATE itself (drawstate.h KH1_DATE_*), 0 none */
+/* 2026-12-29 (#563): the depth buffer of a scene that binds the talking heads' (0: the scene has none), the pipeline's compare
+ * and write */
+#define HW 128
+static f32 zimg[HW][HW], *rt_z;
+static u32 tri_ztest, tri_zwrite;
 
 /* one triangle into img under the scissor; blend: 0 the GPU's blend.h state st, 1 the GS's formula (alpha) */
 static void tri(const KH1GpuVert *a, const KH1GpuVert *b, const KH1GpuVert *c, s32 sx0, s32 sy0, s32 sx1, s32 sy1,
@@ -131,9 +145,23 @@ static void tri(const KH1GpuVert *a, const KH1GpuVert *b, const KH1GpuVert *c, s
                 continue;
             }
             if (tri_stencil == 1 && stn[y][x] != 1) continue;
+            if (tri_date) { /* the pixel as it is now: the draws, and the primitives of one, in order */
+                KH1AtestState as;
+                memset(&as, 0, sizeof as);
+                as.date = 1;
+                as.datm = tri_date == KH1_DATE_ONE;
+                if (!kh1_atest_date_mark(&as, d >> 24)) continue;
+            }
             l0 = e0 / area;
             l1 = e1 / area;
             l2 = e2 / area;
+            if (rt_z) {
+                f32 z = a->z == b->z && b->z == c->z ? a->z : l0 * a->z + l1 * b->z + l2 * c->z, *zb = &rt_z[y * rt_w + x];
+                if (tri_ztest == KH1_ZTST_NEVER || (tri_ztest == KH1_ZTST_GEQUAL && !(z >= *zb)) ||
+                    (tri_ztest == KH1_ZTST_GREATER && !(z > *zb)))
+                    continue;
+                if (tri_zwrite) *zb = z;
+            }
             if (tex)
                 cs = fetch(l0 * a->s + l1 * b->s + l2 * c->s, l0 * a->t + l1 * b->t + l2 * c->t); /* DECAL, TCC */
             else
@@ -465,6 +493,7 @@ static void psprite(u32 frame_lo, u32 test_lo, u32 zmsk, u32 prim, u32 tex0_lo, 
 #define Z_GEQUAL (1 << 16 | 2 << 17)
 
 static KH1GxmRec gxp; /* session 128: frame 1's GXM calls */
+extern int kh1_gxm_shring_on; /* gxmrec.c, #256: a backend that draws the shadow chains' copies */
 
 /* the scenes of a frame's GXM calls against its passes: one BEGIN / END pair a pass, in order, each with its loads
  * and stores */
@@ -846,6 +875,41 @@ static void passes(void) {
               arh && ah[0] == 2u * arh && ah[1] == 10u * arh && ah[2] == ah[1]);
         kh1_cmd_shcopy = 0;
     }
+    {
+        /* frame 7f (2026-12-29, #564): shring (gxmrec.c) moves the shadows' sprites into the last one's scene, each sampling its
+         * chain's copy of the slot, a target that is none of the recorder's.  The shader reads the alpha back all the same: of the 6
+         * draws of a target (3 captures, 3 sprites) all with shring off and on, and the copies themselves keep the byte */
+        int on, s;
+        for (on = 0; on < 2; on++) {
+            const KH1PipeKey *k = 0;
+            u32 i, src = 0, back = 0, raw = 0, moved = 0, copies = 0;
+            kh1_gxm_shring_on = on;
+            psprite(F_MAIN, Z_ALWAYS_W, 0, 0x6, 0, S_MAIN, 0, 0, 512, 384);
+            for (s = 0; s < 3; s++) {
+                psprite(0x1D0 | 4 << 16, 0, 1, 0x6, 0, 255u << 16, 255u << 16, 0, 0, 64, 64);
+                psprite(F_SLOT, 0, 1, 0x156, 0x3A00 | 4 << 14 | 8u << 26, S_SLOT, 0, 0, 64, 64);
+                psprite(F_MAIN, Z_GEQUAL, 0, 0x156, T_SLOT, S_MAIN, 20 + s * 50, 20, 60 + s * 50, 60);
+            }
+            kh1_cmd_frame(&pr);
+            kh1_gxm_frame(&gxp, &pr);
+            for (i = 0; i < gxp.n; i++) {
+                const KH1GxmCall *c = &gxp.call[i];
+                if (c->op == KH1_GXM_SET_TEXTURE) src = c->src;
+                else if (c->op == KH1_GXM_SET_PROGRAMS) k = &gxp.pipe[c->pipe];
+                else if (c->op == KH1_GXM_DRAW && k && k->shader.tex && src) {
+                    if (c->keep == 2) copies += k->shader.tfx == KH1_TFX_COPY && k->shader.tcc != KH1_TCC_TGT;
+                    else if (k->shader.tcc != KH1_TCC_TGT) raw++;
+                    else back++, moved += src > pr.ntgt;
+                }
+            }
+            printf("cmdbuf_test: 3 shadows, shring %s: %u draws read a target's alpha back (%u from a chain's copy), %u do not; %u copies\n",
+                   on ? "on" : "off", back, moved, raw, copies);
+            CHECK("passes: shring: a shadow's sprite reads its copy's alpha back as it does the slot's",
+                  back == 6 && !raw && moved == (on ? 2u : 0) && copies == (on ? 2u : 0));
+            kh1_cmd_reset_frame(&pr);
+        }
+        kh1_gxm_shring_on = 0;
+    }
     kh1_cmd_finish(&pr);
     printf("cmdbuf_test: passes: %u passes, %u load, %u don't care, %u store, %u discard, %u open; depth %u load, %u "
            "store, %u discard\n", pr.total.passes, pr.total.loads, pr.total.dont_care, pr.total.stores,
@@ -867,6 +931,7 @@ static u32 nxc, nxp, xpal[256], xpal_ok, xpal_bad;
 static const u32 *x_tex, *x_pal;
 static u32 x_tw, x_th, x_psm;
 static u32 (*x_img)[64];
+static int x_raw;           /* 2026-12-29 (#564): the pipeline's shader takes a target's alpha as the byte stored (no KH1_TCC_TGT) */
 
 static u32 fetch_tex(f32 s, f32 t) {
     s32 tx = (s32)(s * x_tw + 0x10000) - 0x10000, ty = (s32)(t * x_th + 0x10000) - 0x10000;
@@ -877,7 +942,7 @@ static u32 fetch_tex(f32 s, f32 t) {
     if (ty >= (s32)x_th) ty = (s32)x_th - 1;
     if (x_img) { /* a render target's own texture: the stored alpha back on the GS's scale */
         v = x_img[ty][tx];
-        return (v & 0xFFFFFF) | kh1_blend_load_alpha(v >> 24) << 24;
+        return x_raw ? v : (v & 0xFFFFFF) | kh1_blend_load_alpha(v >> 24) << 24;
     }
     v = x_tex[ty * x_tw + (u32)tx];
     return x_psm == KH1_PSMT8 ? x_pal[v & 0xFF] : v;
@@ -945,7 +1010,7 @@ static void replay_x(const KH1CmdRec *r) {
 static KH1GxmRec gx;
 static u32 gx_scrambled, gx_draws;
 static int gx_no_clear;     /* session 129's deliberate break: DATE's stencil clears skipped */
-static u32 gx_clears, gx_setups;
+static u32 gx_clears, gx_setups, gx_dates, gx_tgt; /* (2026-12-29: draws testing DATE in their shader, draws reading a target's alpha back) */
 
 static void scramble(u32 *p, u32 n) {
     u32 i;
@@ -953,8 +1018,10 @@ static void scramble(u32 *p, u32 n) {
     gx_scrambled++;
 }
 
+static u32 headimg[HW][HW]; /* (#563) a talking head's 128 x 128 target (KH1_RT_OTHER) */
 static void target_image(u32 rt, u32 **pix, s32 *w, s32 *h) {
     if (rt == KH1_RT_OFFSCREEN) { *pix = &offimg[0][0]; *w = *h = 64; }
+    else if (rt == KH1_RT_OTHER) { *pix = &headimg[0][0]; *w = *h = HW; }
     else if (rt == KH1_RT_CLUT) { *pix = &clutimg[0][0]; *w = *h = 16; }
     else { *pix = &img[0][0]; *w = IW; *h = IH; }
 }
@@ -992,7 +1059,7 @@ static void replay_gxm(const KH1CmdRec *r) {
         memcpy(xc, r->cmd, nxc * sizeof *xc);
         memcpy(xp, r->pass, nxp * sizeof *xp);
     }
-    memset(tgt_rt, KH1_RT_OTHER, sizeof tgt_rt);
+    memset(tgt_rt, KH1_RT_COUNT, sizeof tgt_rt);
     kh1_gxm_frame(gxq, r);
     x_tex = x_pal = 0;
     x_img = 0;
@@ -1008,9 +1075,14 @@ static void replay_gxm(const KH1CmdRec *r) {
             }
             if (c->load == KH1_LOAD_DONT_CARE && c->cleared) scramble(rt_img, (u32)(rt_w * rt_h));
             if (rt_img == &img[0][0]) memset(stn, 1, sizeof stn); /* the depth-stencil's garbage: every pixel marked */
+            rt_z = c->depth == KH1_DS_HEAD ? &zimg[0][0] : 0;
+            if (rt_z && c->dload != KH1_LOAD_LOAD) /* not loaded: GXM's background depth, the nearest there is */
+                for (j = 0; j < HW * HW; j++) rt_z[j] = 1.0f;
             pk = 0;
             break;
         case KH1_GXM_END_SCENE:
+            if (rt_z && c->dstore == KH1_STORE_DISCARD) scramble((u32 *)rt_z, HW * HW);
+            rt_z = 0;
             if (c->store == KH1_STORE_DISCARD) { target_image(c->rt, &pix, &w, &h); scramble(pix, (u32)(w * h)); }
             break;
         case KH1_GXM_TARGET_UPLOAD: { /* the CPU's texels (GS memory at the upload's BITBLTBUF) */
@@ -1074,8 +1146,14 @@ static void replay_gxm(const KH1CmdRec *r) {
             fetch = pk->shader.tex ? x_keep ? fetch_keep : fetch_tex : texel;
             tri_stencil = rt_img == &img[0][0] ? c->stencil : 0;
             tri_datm = pk->shader.datm;
+            tri_date = pk->shader.setup ? 0 : pk->shader.datm;
+            gx_dates += tri_date != 0;
+            tri_ztest = pk->ztest;
+            tri_zwrite = pk->zwrite;
+            x_raw = pk->shader.tcc != KH1_TCC_TGT;
+            if (x_img && pk->shader.tcc == KH1_TCC_TGT) gx_tgt++;
             for (j = 0; j + 2 < c->nv; j += 3) tri(&v[j], &v[j + 1], &v[j + 2], sx0, sy0, sx1, sy1, pk->shader.tex != 0, &st, 0, 0);
-            tri_stencil = 0;
+            tri_stencil = tri_date = x_raw = 0;
             gx_draws++;
             break;
         }
@@ -1154,7 +1232,8 @@ static u32 date_frame(int no_clear) {
     env();
     W(0x00, 0x116, 0); /* the striped copy over the whole target */
     copy(0);
-    W(0x47, 1 << 14 | 1 << 15, 0); /* TEST_1: DATE, DATM 1 */
+    /* TEST_1: DATE, DATM 1 (AREF, which nothing reads with ATE 0, by datefetch: pipes.c keeps a register set's state) */
+    W(0x47, 1 << 14 | 1 << 15 | (u32)kh1_drawstate_datefetch << 4, 0);
     for (x = 0; x < 2; x++) flat_sprite(date_spr[x].rgba, date_spr[x].x0, date_spr[x].y0, date_spr[x].x1, date_spr[x].y1);
     W(0x47, 0, 0);
     gx_no_clear = no_clear;
@@ -1167,19 +1246,450 @@ static u32 date_frame(int no_clear) {
 }
 
 static void date(void) {
-    u32 bad, broken, s0, ncmd;
-    gx_clears = gx_setups = 0;
+    u32 bad, broken, s0, ncmd, scenes;
+    const int was = kh1_drawstate_datefetch;
+    u32 d0 = kh1_gxm_date_draws[0], d1 = kh1_gxm_date_draws[1];
+    CHECK("date: in the draw's own shader unless told otherwise", was == 1);
+    kh1_drawstate_datefetch = 0; /* the stencil's way */
+    gx_clears = gx_setups = gx_dates = 0;
     bad = date_frame(0);
     ncmd = snap_ncmd;
     s0 = gx_clears;
+    d0 = kh1_gxm_date_draws[0] - d0; /* (each frame is listed twice: pipes.c's count and the replay) */
+    CHECK("date: counted as two draws tested by the stencil", d0 == 2 * 2 && kh1_gxm_date_draws[1] == d1);
     printf("cmdbuf_test: date: %u commands, %u stencil clears, %u set-ups, %u pixels differ\n", ncmd, gx_clears,
            gx_setups, bad);
     CHECK("date: each DATE sprite a command of its own, its clear and set-up before its draw", ncmd == 3 &&
-          gx_clears == 2 && gx_setups == 2);
+          gx_clears == 2 && gx_setups == 2 && !gx_dates);
     CHECK("date: the GXM calls with the stencil give gsmem.c's DATE pixels (RGB and alpha bit 7)", bad == 0);
     broken = date_frame(1);
     CHECK("date: without the clear the replay differs (the stencil's garbage and the first sprite's marks)",
           broken != 0 && gx_clears == s0 + 2);
+    /* 2026-12-29 (#563): in the draw's own shader, which reads the pixel: the two sprites, of one state now, are one command
+     * drawn in order; no clear, no set-up, so nothing that reads a copy of the target */
+    scenes = gx.total.scenes;
+    d0 = kh1_gxm_date_draws[0];
+    kh1_drawstate_datefetch = 1;
+    gx_clears = gx_setups = gx_dates = 0;
+    bad = date_frame(0);
+    scenes = gx.total.scenes - scenes;
+    CHECK("date in the shader: counted as one draw that tests it itself", kh1_gxm_date_draws[0] == d0 && kh1_gxm_date_draws[1] == d1 + 2 * 1);
+    printf("cmdbuf_test: date in the shader: %u commands, %u clears, %u set-ups, %u draws test the frame's alpha, %u scenes, "
+           "%u pixels differ\n", snap_ncmd, gx_clears, gx_setups, gx_dates, scenes, bad);
+    CHECK("date in the shader: one command for both sprites, no clear and no set-up", snap_ncmd == 2 && !gx_clears && !gx_setups &&
+          gx_dates == 1 && scenes == 1);
+    CHECK("date in the shader: gsmem.c's DATE pixels (RGB and alpha bit 7)", bad == 0);
+    kh1_drawstate_datefetch = was;
+}
+
+/* ---- 2026-12-29 (#564, gxmrec.h tgtalpha): a target's alpha as a texel's ----
+ * A picture drawn off screen and then into the 3D target with ALPHA 0x88 (Cs x As), as the Gummi ship's talking heads are: the
+ * off-screen target keeps alpha 0x80 as 255, and the draw takes At back as 0x80.  Against the GS's own arithmetic; with
+ * tgtalpha=0 the replay takes the byte, and is up to twice as bright */
+static u32 tgta_diff(void) {
+    u32 x, y, bad = 0;
+    for (y = 0; y < 32; y++)
+        for (x = 0; x < 64; x++) {
+            u32 t = kh1_gsmem_read_pixel(KH1_PSMCT32, TBP, 1, x, y), want;
+            want = kh1_blend_gs(0x88, 0, t, 0, KH1_PSMCT32) & 0xFFFFFF; /* DECAL: the texel, its alpha As */
+            if ((img[y][x] & 0xFFFFFF) != want) {
+                if (!bad++ && kh1_gxm_tgtalpha) printf("cmdbuf_test: tgtalpha: pixel (%u, %u) texel %08x GS %06x, GXM %08x\n", x, y, t, want, img[y][x]);
+            }
+        }
+    return bad;
+}
+static u32 tgta_frame(void) {
+    kh1_gsmem_reset();
+    texels(); /* alpha 0x40 .. 0x80 */
+    memset(img, 0, sizeof img);
+    memset(offimg, 0, sizeof offimg);
+    env();
+    W(0x4C, 0x1D0 | 4 << 16, 0);          /* FRAME_1: 0x3A00, the off-screen buffer */
+    W(0x18, 0, 0);                        /* XYOFFSET_1 */
+    W(0x40, 63u << 16, 63u << 16);        /* SCISSOR_1 */
+    W(0x00, 0x116, 0);                    /* SPRITE | TME | FST: the texels as they are */
+    W(0x03, 0, 0);
+    W(0x05, 0, 0);
+    W(0x03, 64 * 16 | (64u * 16) << 16, 0);
+    W(0x05, 64 * 16 | (64u * 16) << 16, 0);
+    env();
+    W(0x06, 0x3A00 | 4 << 14 | 6 << 26 | 2u << 30, 1 | 1 << 2 | 1 << 3); /* TEX0_1: that target, 64 x 64 CT32, TCC, DECAL */
+    W(0x42, 0x88, 0);                     /* ALPHA_1: Cs x As */
+    W(0x00, 0x156, 0);                    /* + ABE */
+    W(0x03, 0, 0);
+    W(0x05, x16(0) | x16(0) << 16, 0);
+    W(0x03, 64 * 16 | (32u * 16) << 16, 0);
+    W(0x05, x16(64) | x16(32) << 16, 0);
+    use_gxm = do_replay = 1;
+    kh1_pipes_frame();
+    use_gxm = do_replay = 0;
+    return tgta_diff();
+}
+static void tgtalpha(void) {
+    const int was = kh1_gxm_tgtalpha;
+    u32 on, off, x, y, bright = 0;
+    CHECK("tgtalpha: on unless told otherwise", was == 1);
+    kh1_gxm_tgtalpha = 1;
+    gx_tgt = 0;
+    on = tgta_frame();
+    CHECK("tgtalpha: a target's picture drawn with Cs x As is the GS's", on == 0 && gx_tgt == 1);
+    kh1_gxm_tgtalpha = 0;
+    off = tgta_frame();
+    for (y = 0; y < 32; y++)
+        for (x = 0; x < 64; x++) {
+            u32 t = kh1_gsmem_read_pixel(KH1_PSMCT32, TBP, 1, x, y), want = kh1_blend_gs(0x88, 0, t, 0, KH1_PSMCT32);
+            bright += (img[y][x] >> 8 & 0xFF) > (want >> 8 & 0xFF);
+        }
+    printf("cmdbuf_test: tgtalpha: 1: %u pixels differ, 0: %u of 2048 (%u brighter)\n", on, off, bright);
+    CHECK("tgtalpha=0: brighter than the GS (what the talking heads showed)", off > 1024 && bright > 1024 && gx_tgt == 1);
+    kh1_gxm_tgtalpha = was;
+}
+
+/* ---- 2026-12-29 (#563, #564): draws that sample a target, each through its own generated shader ----
+ * replay_gxm models the shader's part; here its text runs (shadergen.h kh1_shader_run): one texel of a target drawn over one
+ * pixel by the pipelines the recorder lists for the draw, with their stencil, mask and fixed-function blend, against the GS's
+ * steps (texfunc.h, atest.h, blend.h).  First the states gxmrec.c's tgt_alpha and drawstate.c's date_in_draw tell apart, with
+ * the talking heads' own registers among them, then made-up ones */
+enum { TS_STENCIL = 1 /* datefetch=0 */, TS_NATIVE = 2 /* a native draw */, TS_CT24 = 4 /* the texture's TEX0 is CT24: TEXA's alpha */ };
+typedef struct {
+    const char *name;
+    u32 prim, alpha, fbmsk, test, tex_hi, rgba, frame;
+    u32 texel, dst; /* the target's texel and the frame's pixel as stored (the GS's alpha 0x80 is 255) */
+    u32 opt;        /* TS_* */
+    u32 taken;      /* the GPU draws that take the texel's alpha back (gxmrec.c tgt_alpha) */
+} TgtSt;
+#define TS_AT(atst, aref, afail) (1 | (atst) << 1 | (aref) << 4 | (afail) << 12)
+#define TS_HEAD (Z_ALWAYS_W | TS_AT(6, 4, 0) | 1 << 14 | 1 << 15) /* the heads' TEST: GREATER 4, DATE, DATM 1 */
+#define TS_TCC (1 << 2)
+#define TS_FIX 0x40u
+static const TgtSt tgt_states[] = {
+    { "Cs x As", 0x156, 0x88, 0, Z_ALWAYS_W, TS_TCC | 1 << 3, 0x80808080u, F_MAIN, 0xFF605040u, 0xFF203040u, 0, 1 },
+    { "the frame's alpha kept", 0x156, 0x44, 0xFF000000u, Z_ALWAYS_W, TS_TCC, 0x40808080u, F_MAIN, 0xFF605040u, 0xFF203040u, 0, 1 },
+    { "a CT24 frame", 0x156, 0x44, 0, Z_ALWAYS_W, TS_TCC, 0x40808080u, F_DISP, 0xFF605040u, 0xFF203040u, 0, 1 },
+    { "no blend, the alpha written", 0x116, 0x44, 0, Z_ALWAYS_W, TS_TCC, 0x40808080u, F_MAIN, 0xFF605040u, 0xFF203040u, 0, 1 },
+    { "the alpha test alone", 0x116, 0x44, 0xFF000000u, Z_ALWAYS_W | TS_AT(5, 0x81, 0), TS_TCC, 0x80808080u, F_MAIN, 0xFF605040u, 0xFF203040u, 0, 1 },
+    { "a frame read (FBMSK FF000001)", 0x156, 0x44, 0xFF000001u, Z_ALWAYS_W, TS_TCC, 0x40808080u, F_MAIN, 0xFF605040u, 0xFF203040u, 0, 1 },
+    { "a frame read whose alpha goes nowhere but the blend's own", 0x156, 0x41, 0xFF000000u, Z_ALWAYS_W, TS_TCC, 0x40808080u, F_MAIN, 0xFF605040u, 0xFF203040u, 0, 1 },
+    { "the talking heads", 0x156, 0x88, 0, TS_HEAD, TS_TCC, 0x80808080u, F_MAIN, 0xFF605040u, 0xFF203040u, 0, 1 },
+    { "the talking heads, the frame's bit 7 clear", 0x156, 0x88, 0, TS_HEAD, TS_TCC, 0x80808080u, F_MAIN, 0xFF605040u, 0x80203040u, 0, 1 },
+    { "the talking heads by the stencil", 0x156, 0x88, 0, TS_HEAD, TS_TCC, 0x80808080u, F_MAIN, 0xFF605040u, 0xFF203040u, TS_STENCIL, 1 },
+    { "the talking heads by the stencil, bit 7 clear", 0x156, 0x88, 0, TS_HEAD, TS_TCC, 0x80808080u, F_MAIN, 0xFF605040u, 0x80203040u, TS_STENCIL, 1 },
+    { "a blend by FIX, the frame's alpha kept: the texel's alpha is not read", 0x156, 0x68, 0xFF000000u, Z_ALWAYS_W, TS_TCC, 0x80808080u, F_MAIN, 0xFF605040u, 0xFF203040u, 0, 0 },
+    { "AFAIL FB_ONLY, the test passes", 0x156, 0x44, 0, Z_GEQUAL | TS_AT(5, 0x60, 1), TS_TCC, 0x60808080u, F_MAIN, 0xFF605040u, 0xFF203040u, 0, 2 },
+    { "AFAIL FB_ONLY, the test fails", 0x156, 0x44, 0, Z_GEQUAL | TS_AT(5, 0x60, 1), TS_TCC, 0x40808080u, F_MAIN, 0xFF605040u, 0xFF203040u, 0, 2 },
+    { "HIGHLIGHT", 0x156, 0x48, 0xFF000000u, Z_ALWAYS_W, TS_TCC | 2 << 3, 0x10404040u, F_MAIN, 0xFF605040u, 0xFF203040u, 0, 1 },
+    { "TCC 0: the vertex's alpha", 0x156, 0x44, 0, Z_ALWAYS_W, 0, 0x40808080u, F_MAIN, 0x80605040u, 0xFF203040u, 0, 0 },
+    { "a texel of alpha 0x40", 0x156, 0x44, 0, Z_ALWAYS_W, TS_TCC, 0x80808080u, F_MAIN, 0x80605040u, 0xFF203040u, 0, 1 },
+    { "a native draw (the Stealth Sneak's cloak)", 0x156, 0x44, 0, Z_ALWAYS_W, TS_TCC, 0x40808080u, F_MAIN, 0xFF605040u, 0xFF203040u, TS_NATIVE, 1 },
+    { "a CT24 binding: TEXA's alpha", 0x156, 0x44, 0, Z_ALWAYS_W, TS_TCC | 1 << 3, 0x80808080u, F_MAIN, 0xFF605040u, 0xFF203040u, TS_CT24, 0 },
+};
+
+static u32 ts_texel, ts_sten, ts_lost; /* the texel sampled, the pixel's stencil, shaders not generated */
+static void ts_tex(void *ctx, f32 s, f32 t, f32 out[4]) {
+    u32 i;
+    (void)ctx, (void)s, (void)t;
+    for (i = 0; i < 4; i++) out[i] = (ts_texel >> i * 8 & 0xFF) / 255.0f;
+}
+static u32 ts_u8(f32 v) { return v <= 0.0f ? 0 : v >= 1.0f ? 255 : (u32)(v * 255.0f + 0.5f); }
+
+/* the pixel dst after one GPU draw of the state with pipeline k: its shader, its blend, its mask */
+static u32 ts_gpu(const KH1PipeKey *k, const f32 *u, const TgtSt *s, u32 dst) {
+    static char text[KH1_SHADER_TEXT];
+    static KH1ShaderRun run;
+    u32 i, o = 0, keep = 0;
+    if (k->stencil == 1 && ts_sten != 1) return dst;
+    if (!kh1_shader_frag_cg(&k->shader, text, sizeof text)) { ts_lost++; return dst; }
+    memset(&run, 0, sizeof run);
+    run.tex = ts_tex;
+    ts_texel = k->stencil == 2 ? dst : s->texel; /* (DATE's set-up samples the target's own copy) */
+    memcpy(run.v[KH1_SV_UA], u, 64);
+    for (i = 0; i < 4; i++) {
+        run.v[KH1_SV_COL][i] = (s->rgba >> i * 8 & 0xFF) / 255.0f;
+        run.v[KH1_SV_DST][i] = (f32)(dst >> i * 8 & 0xFF);
+        run.v[KH1_SV_TC][i] = i < 2 ? 0.5f : 1.0f;
+    }
+    kh1_shader_run(text, &run);
+    if (run.bad) ts_lost++;
+    if (run.discarded) return dst;
+    if (k->stencil >= 2) { ts_sten = k->stencil == 2; return dst; }
+    for (i = 0; i < 4; i++) {
+        const f32 c = run.v[KH1_SV_OCOLOR][i], a = run.v[KH1_SV_OCOLOR][3], d = (dst >> i * 8 & 0xFF) / 255.0f, da = (dst >> 24) / 255.0f;
+        const f32 sa = a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a;
+        f32 v = ts_u8(c) / 255.0f;
+        if (k->blend && i < 3) {
+            const f32 f = k->fd == KH1_BF_ZERO ? 0.0f : k->fd == KH1_BF_ONE ? 1.0f : k->fd == KH1_BF_SRC_ALPHA ? sa :
+                          k->fd == KH1_BF_ONE_MINUS_SRC_ALPHA ? 1.0f - sa : k->fd == KH1_BF_DST_ALPHA ? da : 1.0f - da;
+            const f32 src = k->fs == KH1_BF_ZERO ? 0.0f : v;
+            v = k->eq == KH1_BEQ_ADD ? src + d * f : k->eq == KH1_BEQ_SUBTRACT ? src - d * f : d * f - src;
+        }
+        o |= ts_u8(v) << i * 8;
+        if (!(k->mask >> i & 1)) keep |= 0xFFu << i * 8;
+    }
+    return (o & ~keep) | (dst & keep);
+}
+
+/* the GS's pixel, as the port stores it */
+static u32 ts_gs(const TgtSt *s) {
+    const u32 psm = s->frame >> 24 & 63, tex = (s->texel & 0xFFFFFF) | (s->opt & TS_CT24 ? 0x40u : kh1_blend_load_alpha(s->texel >> 24)) << 24;
+    const u32 cd = (s->dst & 0xFFFFFF) | kh1_blend_load_alpha(s->dst >> 24) << 24, cs = kh1_texfunc(s->tex_hi >> 3 & 3, s->tex_hi >> 2 & 1, tex, s->rgba);
+    u32 keep = s->fbmsk, c = s->prim >> 6 & 1 ? (kh1_blend_gs(s->alpha, TS_FIX, cs, cd, psm) & 0xFFFFFF) | (cs & 0xFF000000u) : cs;
+    if (psm) keep |= 0xFF000000u; /* (CT24: no alpha; what the port's target holds there is not read) */
+    if ((s->test & 1) && !kh1_atest(s->test >> 1 & 7, cs >> 24, s->test >> 4 & 0xFF)) /* AFAIL: KEEP, FB_ONLY, ZB_ONLY, RGB_ONLY */
+        keep |= (s->test >> 12 & 3) == 1 ? 0 : (s->test >> 12 & 3) == 3 ? 0xFF000000u : ~0u;
+    if ((s->test >> 14 & 1) && !psm && cd >> 31 != (s->test >> 15 & 1)) keep = ~0u; /* DATE */
+    c = (c & 0xFFFFFF) | kh1_blend_store_alpha(c >> 24) << 24;
+    return (c & ~keep) | (s->dst & keep);
+}
+
+/* the state drawn through the recorder over a pixel; the pipelines of its GPU draws in ps (*np) */
+static u32 ts_draw(const TgtSt *s, const KH1PipeKey **ps, u32 *np) {
+    static const KH1Canvas c43 = { 1.0f, 0.0f, 0.0f, 0, 8192 };
+    static f32 one[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    const u32 tex0 = 0x3A00 | 4 << 14 | 8u << 26 | (s->opt & TS_CT24 ? 1u << 20 : 0);
+    const KH1PipeKey *k = 0;
+    const KH1Cmd *c;
+    KH1DrawRegs g;
+    KH1DrawState d;
+    KH1RenderPass p;
+    KH1PrimAsm pa;
+    KH1PaVert v, out[6];
+    KH1VertCtx vc;
+    KH1GpuVert gv[6];
+    f32 u[16];
+    u32 i, dst = s->dst;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    psprite(0x1D0 | 4 << 16, 0, 1, 0x6, 0, 255u << 16, 255u << 16, 0, 0, 256, 256); /* the target at 0x3A00 */
+    memset(&g, 0, sizeof g);
+    g.prim = s->prim;
+    g.frame_lo = s->frame;
+    g.frame_hi = s->fbmsk;
+    g.zbuf_lo = 0x31000070;
+    g.zbuf_hi = !(s->test >> 12 & 3);
+    g.test_lo = s->test;
+    g.alpha_lo = s->alpha;
+    g.alpha_hi = TS_FIX;
+    g.tex0_lo = tex0;
+    g.tex0_hi = s->tex_hi;
+    g.clamp_lo = 5;
+    g.texa_lo = 0x40;
+    g.texa_hi = 0x80;
+    kh1_drawstate_datefetch = !(s->opt & TS_STENCIL);
+    kh1_drawstate_of(&g, &d);
+    kh1_target_of(s->frame, 0, g.zbuf_lo, g.zbuf_hi, s->test, S_MAIN, 0x7000, 0x7000, &c43, 1.0f, &p);
+    memset(&pa, 0, sizeof pa);
+    memset(&v, 0, sizeof v);
+    kh1_pa_prim(&pa, s->prim);
+    v.rgba = s->rgba;
+    v.xy = x16(0) | x16(0) << 16;
+    kh1_pa_vertex(&pa, &v, 1, out);
+    v.xy = x16(64) | x16(64) << 16;
+    v.uv = 64 * 16 | (64u * 16) << 16;
+    kh1_pa_vertex(&pa, &v, 1, out);
+    kh1_vertex_ctx(&vc, &p, g.zbuf_lo, s->prim, tex0, g.tex0_hi);
+    kh1_vertex_of(&vc, out, 6, gv);
+    if (s->opt & TS_NATIVE) kh1_cmd_native(&pr, &d, &p, gv, 6, one, 1, 0);
+    else kh1_cmd_prim(&pr, &d, &p, gv, 6, 0x1235);
+    kh1_cmd_frame(&pr);
+    kh1_gxm_clear(&gxp);
+    kh1_gxm_frame(&gxp, &pr);
+    *np = 0;
+    ts_sten = 7; /* garbage */
+    if (pr.ncmd == 2) {
+        c = &pr.cmd[1];
+        memcpy(u, pr.uring.base + pr.uring.cur * pr.uring.slot + c->uoff, sizeof u);
+        for (i = 0; i < gxp.n; i++) {
+            if (gxp.call[i].op == KH1_GXM_SET_PROGRAMS) k = &gxp.pipe[gxp.call[i].pipe];
+            if (gxp.call[i].op != KH1_GXM_DRAW || gxp.call[i].cmd != 1 || !k || *np == 4) continue;
+            ps[(*np)++] = k;
+            dst = ts_gpu(k, u, s, dst);
+        }
+        if (!c->samples) ts_lost++; /* (the target is what it samples) */
+    }
+    kh1_cmd_reset_frame(&pr);
+    return dst;
+}
+static u32 ts_off(const TgtSt *s, u32 a, u32 b) { /* the most any channel the frame has differs */
+    u32 i, worst = 0;
+    for (i = 0; i < (s->frame >> 24 & 63 ? 24u : 32u); i += 8) {
+        s32 q = (s32)(a >> i & 0xFF) - (s32)(b >> i & 0xFF);
+        if (q < 0) q = -q;
+        if ((u32)q > worst) worst = (u32)q;
+    }
+    return worst;
+}
+static u32 ts_rs = 0x2F3u * 2654435761u;
+static u32 ts_rnd(u32 n) { ts_rs ^= ts_rs << 13; ts_rs ^= ts_rs >> 17; ts_rs ^= ts_rs << 5; return (ts_rs >> 3) % n; }
+
+static void tgtstates(void) {
+    static const u32 masks[] = { 0, 0, 0, 0, 0xFF000000u, 0xFF000000u, 0xFFFFFF, 0xFF, 0xFF00, 1, 0xFF000001u, 0x7F0000 };
+    static const u32 as[] = { 0, 1, 2, 3, 4, 5, 0x20, 0x3F, 0x40, 0x41, 0x60, 0x7F, 0x80, 0x80, 0x80, 0x80 };
+    static const u8 forms[] = { 0x44, 0x48, 0x88, 0x64, 0x68, 0x41, 0x42 };
+    const int was = kh1_drawstate_datefetch, wast = kh1_gxm_tgtalpha;
+    const KH1PipeKey *ps[4];
+    u32 i, np, n0, got, want, bad = 0, count = 0, left = 0, inshader = 0, setup = 0;
+    kh1_gxm_tgtalpha = 1;
+    ts_lost = 0;
+    for (i = 0; i < sizeof tgt_states / sizeof tgt_states[0]; i++) {
+        const TgtSt *s = &tgt_states[i];
+        n0 = kh1_gxm_tgtalpha_draws;
+        got = ts_draw(s, ps, &np);
+        want = ts_gs(s);
+        n0 = kh1_gxm_tgtalpha_draws - n0;
+        if (ts_off(s, got, want) > 1 || !np) {
+            bad++;
+            printf("cmdbuf_test: tgtstates: %s: GS %08x, drawn %08x by %u draws [%s]\n", s->name, want, got, np, np ? kh1_pipekey_str(ps[np - 1]) : "-");
+        }
+        if (n0 != s->taken) {
+            count++;
+            printf("cmdbuf_test: tgtstates: %s: %u draws read the target's alpha back, not %u\n", s->name, n0, s->taken);
+        }
+    }
+    CHECK("tgtstates: each state's pixel is the GS's", !bad && !ts_lost);
+    CHECK("tgtstates: a target's alpha is read back where it counts, and only there", !count);
+    for (i = bad = 0; i < 4000; i++) {
+        TgtSt s;
+        u32 cs, C;
+        memset(&s, 0, sizeof s);
+        s.prim = 0x116 | (ts_rnd(4) ? 0x40 : 0);
+        s.alpha = ts_rnd(2) ? forms[ts_rnd(7)] : ts_rnd(3) | ts_rnd(3) << 2 | ts_rnd(3) << 4 | ts_rnd(3) << 6;
+        s.fbmsk = masks[ts_rnd(12)];
+        s.frame = ts_rnd(8) ? F_MAIN : F_DISP;
+        s.test = Z_ALWAYS_W | (ts_rnd(2) ? TS_AT(ts_rnd(8), as[ts_rnd(16)], ts_rnd(4)) : 0);
+        if (ts_rnd(2) && s.frame == F_MAIN) s.test |= 1 << 14 | ts_rnd(2) << 15;
+        s.tex_hi = (ts_rnd(4) ? TS_TCC : 0) | ts_rnd(4) << 3;
+        s.rgba = ts_rnd(1 << 24) | (ts_rnd(2) ? 0x80 : as[ts_rnd(16)]) << 24;
+        s.texel = ts_rnd(1 << 24) | (ts_rnd(2) ? 255 : ts_rnd(256)) << 24;
+        s.dst = ts_rnd(1 << 24) | (ts_rnd(2) ? 255 : ts_rnd(256)) << 24;
+        if (!ts_rnd(8)) s.opt |= TS_STENCIL;
+        got = ts_draw(&s, ps, &np);
+        want = ts_gs(&s);
+        if (np && ps[np - 1]->blend) { /* blend.h's one limit: a fixed-function factor stops at 1.0, C = 0x80 */
+            cs = kh1_texfunc(s.tex_hi >> 3 & 3, s.tex_hi >> 2 & 1, (s.texel & 0xFFFFFF) | kh1_blend_load_alpha(s.texel >> 24) << 24, s.rgba);
+            C = (s.alpha >> 4 & 3) == 0 ? cs >> 24 : 0;
+            if (C > 0x80) { left++; continue; }
+        }
+        if (s.test >> 14 & 1 && np) ps[np - 1]->stencil ? setup++ : inshader++;
+        if (ts_off(&s, got, want) > 2 && bad++ < 8)
+            printf("cmdbuf_test: tgtstates: PRIM %03x ALPHA %02x FBMSK %08x TEST %05x TEX0 hi %02x FRAME %08x opt %u: texel %08x colour %08x over %08x: GS %08x, "
+                   "drawn %08x [%s]\n", s.prim, s.alpha, s.fbmsk, s.test, s.tex_hi, s.frame, s.opt, s.texel, s.rgba, s.dst, want, got, np ? kh1_pipekey_str(ps[np - 1]) : "-");
+    }
+    printf("cmdbuf_test: tgtstates: 4000 made-up states: %u differ, %u left out (As over 0x80), DATE %u in the shader, %u by the stencil\n", bad, left, inshader, setup);
+    CHECK("tgtstates: made-up states: the GS's pixel, and no draw without a shader", !bad && !ts_lost && left < 800 && inshader > 800 && setup > 100);
+    /* a texture that is no target: its alpha is the GS's already */
+    n0 = kh1_gxm_tgtalpha_draws;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    psprite(F_MAIN, 0, 1, 0x156, 0x2000 | 1 << 14 | 6 << 26 | 2u << 30, S_MAIN, 0, 0, 64, 64);
+    kh1_cmd_frame(&pr);
+    kh1_gxm_clear(&gxp);
+    kh1_gxm_frame(&gxp, &pr);
+    for (i = np = 0; i < gxp.npipe; i++) np += gxp.pipe[i].shader.tcc == KH1_TCC_TGT;
+    CHECK("tgtstates: an ordinary texture's alpha is left as it is", pr.ncmd == 1 && !pr.cmd[0].samples && gxp.npipe && !np && kh1_gxm_tgtalpha_draws == n0);
+    kh1_cmd_reset_frame(&pr);
+    kh1_drawstate_datefetch = was;
+    kh1_gxm_tgtalpha = wast;
+}
+
+/* 2026-12-29 (#563): a DATE sprite over the whole target draws only where DATE passes: it clears neither the colour nor, with
+ * its Z written under ALWAYS, the depth, however DATE is done */
+extern int kh1_cmd_fillstat; /* (cmdbuf.c's opt-in fill counters: no header) */
+extern u32 kh1_cmd_fill_adk[3];
+static void datepass(void) {
+    const int was = kh1_drawstate_datefetch, fill = kh1_cmd_fillstat;
+    const u32 date = Z_ALWAYS_W | 1 << 14 | 1 << 15;
+    u32 f, colour = 0, depth = 0, kinds = 0, k0;
+    for (f = 0; f < 2; f++) {
+        kh1_drawstate_datefetch = f;
+        kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+        psprite(F_MAIN, Z_ALWAYS_W, 0, 0x6, 0, S_MAIN, 0, 0, 512, 384); /* a frame that leaves a picture and its depth */
+        psprite(F_MAIN, Z_GEQUAL, 0, 0x46, 0, S_MAIN, 10, 10, 100, 100);
+        kh1_cmd_frame(&pr);
+        kh1_cmd_reset_frame(&pr);
+        psprite(F_MAIN, date, 0, 0x6, 0, S_MAIN, 0, 0, 512, 384);
+        psprite(F_MAIN, Z_GEQUAL, 0, 0x46, 0, S_MAIN, 10, 10, 100, 100);
+        kh1_cmd_fillstat = 1;
+        k0 = kh1_cmd_fill_adk[2];
+        kh1_cmd_frame(&pr);
+        kh1_cmd_fillstat = fill;
+        kinds += kh1_cmd_fill_adk[2] != k0;
+        printf("cmdbuf_test: datepass: datefetch=%u: %s\n", f, kh1_cmd_pass_str(&pr.pass[0]));
+        depth += !pr.pass[0].zcleared && pr.pass[0].dload == KH1_LOAD_LOAD;
+        kh1_cmd_reset_frame(&pr);
+        kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+        psprite(F_MAIN, 0, 1, 0x6, 0, S_MAIN, 0, 0, 512, 384);
+        kh1_cmd_frame(&pr);
+        kh1_cmd_reset_frame(&pr);
+        psprite(F_MAIN, date, 1, 0x6, 0, S_MAIN, 0, 0, 512, 384);
+        kh1_cmd_frame(&pr);
+        colour += !pr.pass[0].cleared && pr.pass[0].load == KH1_LOAD_LOAD;
+        kh1_cmd_reset_frame(&pr);
+    }
+    CHECK("datepass: a full DATE sprite with its Z written: the depth is loaded, not taken as cleared", depth == 2);
+    CHECK("datepass: a full DATE sprite: the picture is loaded, not taken as cleared", colour == 2);
+    CHECK("datepass: fillstat counts it among the DATE draws, by the stencil or in the shader", kinds == 2);
+    kh1_drawstate_datefetch = was;
+}
+
+/* ---- 2026-12-29 (#563): the Gummi ship's talking heads' own depth buffer ----
+ * wm.x func_00f21260's registers: FBP 0x170 FBW 2 with ZBUF 0x1000180 (Z24, the Z written), a "clear" sprite that blends (its
+ * colour stays) and writes Z 0 under ALWAYS, then the head's triangles in list order under GEQUAL.  Two flat sprites, the near
+ * one first: without a depth buffer the far one covers it (Goofy's glasses over his hat) */
+static const struct { u32 rgba, z; s32 x0, y0, x1, y1; } head_spr[3] = {
+    { 0x80203040, 9000000, 20, 10, 80, 60 },
+    { 0x80C08010, 4000000, 40, 30, 120, 100 }, /* behind it */
+    { 0x8010F0A0, 9000000, 70, 50, 90, 120 },  /* the first one's Z: GEQUAL passes */
+};
+static u32 h16(s32 px) { return (u32)(0x7C00 + px * 16) & 0xFFFF; }
+static u32 head_frame(void) {
+    static u32 want[HW][HW];
+    u32 i, x, y, bad = 0;
+    kh1_gsmem_reset();
+    memset(headimg, 0, sizeof headimg);
+    memset(want, 0, sizeof want);
+    env();
+    W(0x4C, 0x20170, 0);              /* FRAME_1: 0x2E00, 128 wide, CT32 */
+    W(0x4E, 0x01000180, 0);           /* ZBUF_1: 0x3000 Z24, written */
+    W(0x40, 127u << 16, 127u << 16);  /* SCISSOR_1 */
+    W(0x18, 0x7C00, 0x7C00);          /* XYOFFSET_1 */
+    W(0x42, 0x44, 0);                 /* ALPHA_1: over */
+    W(0x47, 0x30003, 0);              /* TEST_1: ALWAYS */
+    W(0x00, 0x46, 0);                 /* SPRITE, ABE */
+    W(0x01, 0, 0x3F800000);
+    W(0x05, h16(0) | h16(0) << 16, 0);
+    W(0x05, h16(128) | h16(128) << 16, 0);
+    W(0x47, 0x5000D, 0);              /* TEST_1: alpha GREATER 0, Z GEQUAL */
+    W(0x00, 0x6, 0);
+    for (i = 0; i < 3; i++) {
+        W(0x01, head_spr[i].rgba, 0x3F800000);
+        W(0x05, h16(head_spr[i].x0) | h16(head_spr[i].y0) << 16, head_spr[i].z);
+        W(0x05, h16(head_spr[i].x1) | h16(head_spr[i].y1) << 16, head_spr[i].z);
+    }
+    use_gxm = do_replay = 1;
+    kh1_pipes_frame();
+    use_gxm = do_replay = 0;
+    for (y = 0; y < HW; y++)
+        for (x = 0; x < HW; x++) {
+            u32 z = 0;
+            for (i = 0; i < 3; i++)
+                if ((s32)x >= head_spr[i].x0 && (s32)x < head_spr[i].x1 && (s32)y >= head_spr[i].y0 && (s32)y < head_spr[i].y1 &&
+                    head_spr[i].z >= z) {
+                    z = head_spr[i].z;
+                    want[y][x] = head_spr[i].rgba & 0xFFFFFF;
+                }
+            bad += (headimg[y][x] & 0xFFFFFF) != want[y][x];
+        }
+    return bad;
+}
+static void heads(void) {
+    const KH1GxmCall *b = 0, *e = 0;
+    u32 bad = head_frame(), i;
+    for (i = 0; i < gx.n; i++) {
+        if (gx.call[i].op == KH1_GXM_BEGIN_SCENE && gx.call[i].rt == KH1_RT_OTHER) b = &gx.call[i];
+        if (gx.call[i].op == KH1_GXM_END_SCENE && b && !e) e = &gx.call[i];
+    }
+    printf("cmdbuf_test: heads: %s; %u pixels differ\n", b ? kh1_gxm_call_str(b) : "no scene", bad);
+    CHECK("heads: the scene binds the talking heads' depth buffer, cleared by its first sprite: neither loaded nor kept",
+          b && e && b->depth == KH1_DS_HEAD && b->dload == KH1_LOAD_DONT_CARE && e->dstore == KH1_STORE_DISCARD);
+    CHECK("heads: what is behind stays behind, whatever the order it is drawn in", bad == 0);
 }
 
 /* ---- 2026-11-14: gxmrec.h bgkeep: a menu's background kept ----
@@ -2784,6 +3294,10 @@ int main(void) {
     upload_join();
     gxm();
     date();
+    tgtalpha();
+    tgtstates();
+    datepass();
+    heads();
     bgkeep();
     natjoin();
     tgtpsm();

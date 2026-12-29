@@ -2,7 +2,8 @@
 """The loop's local issue lists, from gh's: refresh_issues.py ALL.json OUT.json autopilot/external-issues.json [OWNER]
 
 Keeps the owner's issues nobody else is assigned to, and adds the issues other people filed that external-issues.json
-lists under "work", with its labels and its Files / Done when / Notes sections. Only the local list is changed."""
+lists under "work", with its labels and its Files / Done when / Notes sections. Leaves out what is listed under
+"left" (somebody else works on it). Only the local list is changed."""
 import json
 import sys
 
@@ -12,6 +13,8 @@ over = json.load(open(ext))
 keep, added, unknown = [], [], []
 for x in json.load(open(src)):
     n, mine = str(x["number"]), x["author"]["login"] == owner
+    if n in over.get("left", {}):  # somebody else works on it: never offered to `pick`
+        continue
     if mine and all(a["login"] == owner for a in x["assignees"]):
         keep.append(x)
     elif not mine and n in over["work"]:

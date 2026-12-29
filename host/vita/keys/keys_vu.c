@@ -26,9 +26,11 @@
  *                             their VU1 programs; 1 (the default) hands them over as P0's payload with F per vertex
  *       natp5=0 .. natp20=0   natp-rest: P5, P6, P7, P8, P16, P19 or P20 back on its VU1 program (vu1_draw_rest.h; all on by
  *                             default; P19 / P20: the Stealth Sneak fight's see-through parts, 2026-12-08)
- *       cloakalpha=0          2026-12-08 (docs/gs-clut-readback.md "The cloak's look"): P19 / P20's colour as the program
- *                             writes it: the parts read the slot grab's alpha (a GPU target's 255 for 0x80) as ~2.0 and
- *                             draw it twice over, white; 1, the default: their alpha x 128 / 255, the PS2's look
+ *       cloakalpha=0          only with tgtalpha=0 (since 2026-12-29 tgtalpha=1, the default, reads every target's alpha
+ *                             back in the shader, and this does nothing).  2026-12-08 (docs/gs-clut-readback.md "The
+ *                             cloak's look"): P19 / P20's colour as the program writes it: the parts read the slot grab's
+ *                             alpha (a GPU target's 255 for 0x80) as ~2.0 and draw it twice over, white; 1, the default:
+ *                             their alpha x 128 / 255, the PS2's look
  *       natp1=0               0.0.38: P1 (renderer A's float-STQ draws: the projected-shadow receivers) back on its
  *                             VU1 program; 1 (the default) hands it over as P0's payload
  *       natp23clip=0          0.0.39: a P2 / P3 batch crossing the VU's z planes back on the program; 1 (the default)

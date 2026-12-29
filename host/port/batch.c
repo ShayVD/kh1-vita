@@ -41,8 +41,9 @@ static int plain(KH1Batcher *b, const KH1BatchKey *kp, u32 nv, u32 src) {
     KH1BatchKey k = *kp;
     KH1BatchCount *f = &b->frame;
     int opened = 0;
-    /* session 129: a DATE primitive is a batch of its own: its set-up marks the pixels before any of the batch
-     * draws, so primitives that overlap would see the marks from before the others wrote (atest.h) */
+    /* session 129: a DATE primitive with a set-up is a batch of its own: the set-up marks the pixels before any of the
+     * batch draws, so primitives that overlap would see the marks from before the others wrote (atest.h).  (One whose
+     * shader tests DATE has no set-up, and joins) */
     if (!b->open || b->broken || k.setup || memcmp(&k, &b->cur, sizeof k)) {
         const KH1BatchKey *c = &b->cur;
         if (!b->open || k.rt != c->rt || k.psm != c->psm || k.depth != c->depth || k.fbp != c->fbp || k.fbw != c->fbw)

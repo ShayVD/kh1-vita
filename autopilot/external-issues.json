@@ -193,26 +193,28 @@
       "labels": [
         "phase-8",
         "p1",
-        "bug"
+        "bug",
+        "needs-owner"
       ],
       "files": [
+        "host/port/sceneskip.c",
         "host/port/snd.c",
-        "host/port/spu2.c",
-        "host/port/iop.c",
-        "host/null/sound.c",
-        "host/vita/audio.c",
-        "tests/host/snd_test.c",
+        "host/vita/menu.c",
+        "host/null/main.c",
+        "tests/host/skipmusic_test.c",
+        "tests/host/sndnext_test.c",
         "tests/port_selftest.sh",
-        "docs/sound-mix-by-pass.md"
+        "docs/skip-run-stalls.md"
       ],
       "depends": [],
       "done": [
-        "The loss is reproduced on the host or in Vita3K with sound on (snd=1): the Darkside fight, paused shortly after it begins, left paused for at least a minute, resumed; the log shows the music's voices or its sequence stop and when (while paused, or at the music's loop point).",
-        "The step where the music is lost is named: the game's pause request (RPC 0xF: 2 on entering, 0 / 1 when the last pause ends, decomp/docs/sound-spec.md), the driver's own state, the port's SPU model or the audio thread; and what the PS2 does there.",
-        "After the fix the music is still playing, and loops, after a pause of 5 s, 60 s and 5 min, in a fight and in a field; a test covers it with a mutant that fails; make test passes."
+        "The Darkside fight has its music after its scene is skipped at any moment, also while a piece loads: pieces 138 and 139 are loaded and the loop still plays at the end of the run (Vita3K, snd=1).",
+        "The same after the port's own menu was open for 30 s early in the played scene.",
+        "A played scene sends the driver the same calls as before; both ways have an off switch; a test covers each with a mutant that fails; make test passes."
       ],
       "notes": [
-        "Reported by a player on 2026-12-29 (version not given): paused shortly after the Darkside fight began, the music stopped a few seconds later and did not come back for the whole fight.",
+        "Reported by a player on 2026-12-29 as a music loop that stops after a pause. The pause of the fight is not the cause: a scene skipped before its music script has asked for the last piece is (sceneskip.c), or the port's own menu held open early in the scene (snd.c).",
+        "Cause and check: runtime/autopilot/filing139/scout-562.md, scout-562-check.md (not in Git). Fixed on #565's branch.",
         "Nothing is commented on the issue without the owner's yes.",
         "kb: none"
       ]
@@ -221,24 +223,68 @@
       "labels": [
         "phase-8",
         "p1",
-        "bug"
+        "bug",
+        "needs-owner"
       ],
       "files": [
-        "host/null/room.c",
+        "host/port/sdk_host.c",
+        "host/port/sceneskip.c",
+        "host/port/snd.c",
+        "host/vita/keys/keys_game.c",
+        "host/vita/menu.c",
         "host/null/main.c",
-        "docs/DEBUG.md",
-        "tests/port_selftest.sh"
+        "tests/host/eeacos_test.c",
+        "tests/host/skipmusic_test.c",
+        "tests/host/sndnext_test.c",
+        "tests/port_selftest.sh",
+        "docs/ee-rounding.md",
+        "docs/black-after-scenes.md",
+        "docs/skip-run-stalls.md",
+        "host/vita/keys/keys_audio.c",
+        "tests/host/skipai_test.c"
       ],
       "depends": [],
       "done": [
-        "Seen in Vita3K or on the host: the Darkside fight of the Station of Awakening from its first frame, and which way the boss faces, with the angle the game holds for it.",
-        "The step that turns it the wrong way is named (the event script's angle, the port's trigonometry or its bone matrices, or the original game itself), with the PS2's own answer beside it.",
-        "After the fix the boss faces Sora when the fight begins, the other bosses' and characters' angles do not change on the routes, and a test covers the step."
+        "The step that turns the boss the wrong way is named with the PS2's own answer beside it: the libm's acosf(0) is one step above the PS2's constant (docs/ee-rounding.md).",
+        "In Vita3K the boss faces Sora when the fight begins, with the scene played and with it skipped; a test runs the game's own mover and catches the old constant.",
+        "A player who skips the scene is not hit sooner after its end than one who watches it, or the cause and a design are written down as a ticket."
       ],
       "notes": [
-        "Reported by a player on 2026-12-29 (version not given), minutes after #562 and about the same fight.",
-        "The files are a first guess, to be corrected once the step is known.",
+        "Reported by a player on 2026-12-29, minutes after #562 and about the same fight; both are fixed on one branch.",
+        "Cause and check: runtime/autopilot/filing139/scout-565.md, scout-565-check.md (not in Git).",
         "Nothing is commented on the issue without the owner's yes.",
+        "kb: none"
+      ]
+    },
+    "569": {
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug"
+      ],
+      "files": [
+        "host/ovr/ik.c",
+        "host/vita/keys/keys_natobj.c",
+        "tests/host/aimbone_test.c",
+        "tests/port_selftest.sh",
+        "docs/missing-limbs.md",
+        "docs/native-objects-renderer.md",
+        "docs/README.md"
+      ],
+      "depends": [],
+      "done": [
+        "A test fails without the fix and passes with it: a limb's aim bone whose never-written word (the pose block's fourth translation number) holds a NaN or an infinity gives the same matrices as with 0; for finite words not one bit changes. In both forms, the port's and the game's C.",
+        "A test key puts such a word into every new character: with the fix's switch off the arms and legs vanish in Vita3K, with it on the pictures are those of a run without the test key.",
+        "The log says when a character's word was bad (model, bone, word), so that the next player's log can prove or refute that this was the cause.",
+        "Other copies of a lane nobody writes, in the pose code, are listed with whether they can reach a picture.",
+        "Whether v0.4.0 (and issue 381 on v0.3) had the same cause is answered: yes, the code is the same in all four releases."
+      ],
+      "notes": [
+        "Reported by a player on v0.4.6 on 2026-12-29, with pictures and a zip of logs. Whole limbs (an arm, a leg with the waistband) are missing for as long as the character is there. Issue 381 (v0.3) said the same of legs and waist.",
+        "Three investigators found the same cause on their own (runtime/autopilot/runs/issue-569-scout/, not in Git): func_001617c0 leaves the word as the game's heap had it, host/ovr/ik.c's aim case copies it, and 0 x NaN is a NaN here and 0 on the PS2.",
+        "The Hades picture of the report shows a whole model: his forearms are made like that.",
+        "Brief: runtime/autopilot/wf/brief-569-fix.md. The branch is cut from batch/139's head.",
+        "The zip is downloaded only on the owner's yes. Nothing is commented on the issue without it either.",
         "kb: none"
       ]
     }
@@ -247,5 +293,8 @@
     "126": "natobj=2 was measured and is the Vita's default since 0.0.167 (docs/native-objects-renderer.md)",
     "127": "follows #126; its author wrote on 2026-11-17 that the gain does not justify it",
     "383": "fixed by PR 475 (merged into main on 2026-12-23), not in a release yet"
+  },
+  "left": {
+    "542": "bongurishi, by the owner's word of 2026-12-29 (\"Let them try\"); also in the state's external[]"
   }
 }

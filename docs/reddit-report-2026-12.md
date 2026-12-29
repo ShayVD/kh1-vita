@@ -203,6 +203,11 @@ see this. Candidates:
 
 **Owed:** the player's log around that event. With `scenelog=1` it names the event, its voice clips and the frames.
 
+**2026-12-29, v0.4.6's code in Vita3K (English patch, sound on), nothing skipped:** the scene with that line
+(`tw01_t011`, Donald and Goofy arriving in the First District) plays to its end by itself. Event at frames 2,879-8,733,
+18 voice clips, none cut off, no message window left up; then Sora can walk. Not run on a console. So the report is not
+reproduced, and only a player's log can take it further.
+
 ### Wonderland: the "drink" prompt and the doorknob talk, lock-on jumping to other characters
 
 There is no Wonderland log from 0.3.x. The port's `trictx=1` moves the command menu's 4th entry (Examine, the
