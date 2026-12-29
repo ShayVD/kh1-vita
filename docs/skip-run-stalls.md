@@ -560,6 +560,17 @@ command, and `music_ahead` finds nothing in it.
     the fight.
   - 40 played scenes with the port's menu held for 5 to 40 s at ten moments: with `sndnext=1` all play on; with
     `sndnext=0` 17 end silent.
+- The game in Vita3K, its sound recorded (`sndrec=1`) and the recording replayed through the driver:
+
+  | Run | Released build | With this change |
+  | --- | --- | --- |
+  | The scene skipped | 137 ends 6 s after it began, then silence to the run's end (22 s) | 137, 138 and 139 begin 0.2 s apart; 139 plays to the run's end (32 s). The skip takes 76 frames (before: 80) |
+  | Played, a frame of the first seconds held for 22 s (`hold=`, as the port's menu holds the game) | 137 ends in the hold, then silence to the run's end (75 s) | the game goes on to 138 after the hold, 139 follows and plays to the run's end (43 s) |
+  | Played, nothing pressed | 136, 137 (12.3 s later), 138 (6.2 s), 139 (12.3 s) | the same 42 music calls in the same order, the same times apart |
+
+  The same with START 22 frames into the scene. In neither did the scene's end have to wait for VM 8: a section loads in
+  about 12 frames there. That wait is covered by `skipmusic_test.c` and the driver's 28 skips above.
+- Not run: the console.
 
 ## 2026-12-29: the first blow after a skipped scene (`skipai=`, issue 565)
 
@@ -580,9 +591,11 @@ A scene that moves an enemy holds it: message 14 to the object (script libraries
 | E | VM 1: 112, 114, 512 | 384 |
 | E + 1 | the pad's read clears the skip bit, but this frame's length was set at the end of the last one | 512 |
 
+(These are the game's own frames. The frame numbers in the log and in this text count vblanks, two to such a frame here.)
+
 Its script plays an animation (0xDC), waits 384 vblanks and strikes. In a played scene those 384 vblanks pass after the
 scene; in a skipped one they were over when the player got the controls. Every frame that `skipmusic=` holds the scene's end
-(above: the time of two loads) added 128 more.
+(above) adds 128 more.
 
 ### The change
 
@@ -614,8 +627,8 @@ script of its own, and 98 of those have an event end.
 | Where they hand it back | Places | What the scene waits for between that and its end |
 | --- | --- | --- |
 | before the end, in the same label | 239 | in 181 only other VMs of the script; in the rest timed waits (101 vblanks at most), the end of its sounds, music loads, a camera path, message windows |
-| in a label that the scene's own VM waits for right before its end | 17 | the same |
-| after the end | 143 | - |
+| before the end, in a label that the scene's own VM starts and waits for | 12 | the same |
+| after the end (five of them in the islands' three-on-one: one VM's 512, then a variable the other two wait for) | 148 | - |
 
 No scene waits for something that an enemy's own script does, so none of them can hang on an enemy that is still held.
 
@@ -630,3 +643,16 @@ the START. Their scripts still run at 128 vblanks a frame until the skip run is 
   later. The scene's own length, Sora, the order of the other messages, an enemy held again (also under its other id), a
   scene that waits for the enemy, a cleared field, a removed enemy, another room, a full queue, no guard, and `skipai=0`
   (the blow a frame after the scene). Sixteen mutants fail it.
+- The game in Vita3K, the boss facing Sora, nothing pressed after the scene. Sora's place is logged every 16 frames; the
+  first blow moves Sora:
+
+  | Run | The scene's end | First blow, frames after it |
+  | --- | --- | --- |
+  | played | 6,156 | 372 to 388 |
+  | skipped, `skipai=0` | 3,604 | at most 12 |
+  | skipped, `skipai=1` | 3,604 | 380 to 396 |
+  | skipped 22 frames into the scene, `skipai=1` | 3,434 | 374 to 390 |
+
+- The played scene is the released one but for the boss's heading: eight pictures from the scene and the fight are, pixel for
+  pixel, those of the released build with issue 565's constant put in its memory. (One differs by 1 in the window's top row.)
+- Not run: the console.
