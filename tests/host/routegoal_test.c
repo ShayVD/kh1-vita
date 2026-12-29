@@ -29,6 +29,8 @@
 u8 D_003F8380[KH1_ROOM_SAVE_BYTES], D_003F9F80[0x400], D_004E4528[16 * 0x4C];
 static f32 player[16];
 u8 *D_002E26A0[3];
+char wm_D_00F87E88[21 * 0x58]; /* (wm.x's course table and loaded start event, wmev=: weak in room.c, which macOS does not link unmet) */
+s32 wm_D_01080988;
 s32 D_002BC128, D_002BC130, D_002BCDA8, D_006437DC, D_006437C0, D_003F720C, D_003F73A4, D_0037A378;
 Dir40 *D_006450C0[99];
 Save3C D_00645250[99];
