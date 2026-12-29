@@ -718,6 +718,66 @@ sed 's/^        } else if (!live) {$/        } else if (1) {/' "$ROOT/host/port/
 gcc "${SKIPGUARDCC[@]}" -o "$W/scenepause_mut" "$ROOT/tests/host/scenepause_test.c" "$W/sceneskip_spmut.c"
 if "$W/scenepause_mut" > "$W/scenepause_mut.log" 2>&1; then echo "scenepause_test: mutant live-START-skips not caught" >&2; exit 1; fi
 echo "scenepause_test: the mutant caught (a live START skipping at once)"
+# issue 562 (skipmusic=, sndnext=; docs/skip-run-stalls.md "The music of a skipped scene"): the music a scene changes
+# section by section.  skipmusic_test runs sceneskip.c and snd.c over a stand-in for the script VMs and one for the sound
+# driver's two tracks, with the first Darkside's scene in the shape its scripts have; sndnext_test runs snd.c alone, with
+# every call at once and in the Vita's threaded order.  Mutants of sceneskip.c: off by default; the event's end not held
+# for the music's VM; a wait not hurried; another volume than the driver's; the old section left playing; used in a played
+# event; a track started that nobody asked for; the end held once the skip run is lifted, or with no guard to lift it; a
+# script that idles in its poll loop taken for one with a section ahead; a timed wait in that loop not followed.
+SKIPMUSICCC=("${SKIPGUARDCC[@]}" -I"$ROOT/host/port")
+gcc "${SKIPMUSICCC[@]}" -o "$W/skipmusic_test" "$ROOT/tests/host/skipmusic_test.c" "$ROOT/host/port/sceneskip.c" \
+  "$ROOT/host/port/snd.c"
+"$W/skipmusic_test" > "$W/skipmusic.log" 2>&1 || { grep '^skipmusic_test' "$W/skipmusic.log"; exit 1; }
+tail -n 1 "$W/skipmusic.log"
+SKIPMUSIC_MUT=('s/^int kh1_skip_music = 1;/int kh1_skip_music = 0;/'
+               's/^    if (k == VM_LIB_EVENTEND \&\& music_ahead(vm)) return 4;/    ;/'
+               's/^        if (r == 4) skip_music(vm);/        ;/'
+               's/^    func_0011c7a8(t, v, v, 0, 0, 0);/    func_0011c7a8(t, 0x3FFF, 0x3FFF, 0, 0, 0);/'
+               's/^    func_0011c7d8(!t);/    ;/'
+               's/^    if (!kh1_skip_music || !(D_0037A378 \& 1) || (t \& ~1) /    if (!kh1_skip_music || (t \& ~1) /'
+               's/^    if (v < 0) return;/    if (v < 0) v = 0x3000;/'
+               's/^    if (!kh1_skip_music || !kh1_skip_guard || !(D_0037A378 \& 1)) return 0;/    if (!kh1_skip_music || !kh1_skip_guard) return 0;/'
+               's/^    if (!kh1_skip_music || !kh1_skip_guard || /    if (!kh1_skip_music || /'
+               's/^    int i, line = 0;/    int i, line = 1;/'
+               's/^        if (!line \&\& op == 24 \&\& a == VM_LIB_WAIT) v.sp--;/        if (0) ;/')
+for i in "${!SKIPMUSIC_MUT[@]}"; do
+  sed "${SKIPMUSIC_MUT[i]}" "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_smmut.c"
+  [ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_smmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: skipmusic mutant $i no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+  gcc "${SKIPMUSICCC[@]}" -o "$W/skipmusic_mut" "$ROOT/tests/host/skipmusic_test.c" "$W/sceneskip_smmut.c" "$ROOT/host/port/snd.c"
+  if "$W/skipmusic_mut" > "$W/skipmusic_mut.log" 2>&1; then echo "skipmusic_test: mutant $i not caught" >&2; exit 1; fi
+done
+echo "skipmusic_test: the ${#SKIPMUSIC_MUT[@]} mutants caught (off, the end not held, no hurry, the volume, the old section, a" \
+  "played event, nobody's track, a lifted skip run, no guard, the poll loop, its wait)"
+gcc "${SKIPMUSICCC[@]}" -o "$W/sndnext_test" "$ROOT/tests/host/sndnext_test.c" "$ROOT/host/port/snd.c"
+"$W/sndnext_test" > "$W/sndnext.log" || { grep '^sndnext_test' "$W/sndnext.log"; exit 1; }
+tail -n 1 "$W/sndnext.log"
+# snd.c's mutants: off by default; no look in the tick thread / in the host's frame; a look every tick; looks once it has
+# played; a look, then a question, the driver did not take read as "plays"; the answer given for ever, or never; a track's
+# own commands not ending the question; the volume without the queue sent just before, without fades, or not handed on
+SNDNEXT_MUT=('s/^int kh1_snd_next_seen = 1;/int kh1_snd_next_seen = 0;/'
+             's/^    next_look();/    ;/'
+             's/^        next_look();/        ;/'
+             's/(kh1_snd_ticks \& 15)/(kh1_snd_ticks \& 0)/'
+             's/^        if (!next_want\[t\] || next_heard\[t\]) continue;/        if (!next_want[t]) continue;/'
+             's/ sizeof b) == 0 \&\& b\[0\])/ sizeof b) != 5 \&\& b[0])/'
+             's/^    if (kh1_iop_rpc(SND_SID, num, send, ssize, recv, rsize) != 0) return;/    kh1_iop_rpc(SND_SID, num, send, ssize, recv, rsize);/'
+             's/^    if (\*a) next_want\[t\] = 0;/    ;/'
+             's/^    if (!\*a \&\& next_heard\[t\]) {/    if (0) {/'
+             's/^        if (c\[0\] == 0xB || .* next_want\[t\] = 0;/        ;/'
+             '/^s32 kh1_snd_next_owed/,/^}/s/^    drain();/    ;/'
+             's/^        else if (c\[0\] == 0xE) .*/        ;/'
+             's/^    track_vol\[t\] = track_vol\[!t\];/    ;/')
+for i in "${!SNDNEXT_MUT[@]}"; do
+  sed "${SNDNEXT_MUT[i]}" "$ROOT/host/port/snd.c" > "$W/snd_nextmut.c"
+  [ "$(diff "$ROOT/host/port/snd.c" "$W/snd_nextmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: sndnext mutant $i no longer applies to host/port/snd.c" >&2; exit 1; }
+  gcc "${SKIPMUSICCC[@]}" -o "$W/sndnext_mut" "$ROOT/tests/host/sndnext_test.c" "$W/snd_nextmut.c"
+  if "$W/sndnext_mut" > "$W/sndnext_mut.log" 2>&1; then echo "sndnext_test: mutant $i not caught" >&2; exit 1; fi
+done
+echo "sndnext_test: the ${#SNDNEXT_MUT[@]} mutants caught (off, no look on either way to run, every tick, once played, refused" \
+  "calls, for ever, never, the track's own commands, the queue, fades, the hand-over)"
 
 # The skip run's effect fast-forward (host/ovr/pppstep.c, config pppffwd= / pppffwdchk=, docs/ppp-heap.md "Skip runs
 # filled the heap"; 0.0.68's crash in Disney Castle's hangar): with pppffwdchk=1 a fast-forwarded effect's checks run

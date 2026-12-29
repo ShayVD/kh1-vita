@@ -46,6 +46,10 @@
  *       sndcount=N            #514 (docs/sound-boot-hang.md): 1 (the default) a sound transfer just sent stays in the
  *                             driver's count until the game has passed a vblank; 0 the driver's count as it writes it
  *                             (a start can then hang on a black screen)
+ *       sndnext=N             #562 (docs/skip-run-stalls.md "The music of a skipped scene"): 1 (the default) a scene's
+ *                             music section that has played and ended behind the port's own menu still counts as played,
+ *                             so its script goes on to the next one; 0 the driver's own answer (the first Darkside's
+ *                             fight can then be silent)
  *
  * Not part of the PS2 build. */
 #include "keys.h"
@@ -63,6 +67,7 @@ int kh1_keys_audio(char *line, char *v) {
     else if (strcmp(line, "fastcmp") == 0) { extern int kh1_vita_fastcmp; kh1_vita_fastcmp = atoi(v); } /* 0.4.9: fastcmp.c */
     else if (strcmp(line, "sndmask") == 0) { extern int kh1_vita_snd_mask; kh1_vita_snd_mask = (int)strtoul(v, 0, 16); } /* #437 */
     else if (strcmp(line, "sndcount") == 0) { extern int kh1_snd_count_hold; kh1_snd_count_hold = atoi(v); } /* #514: snd.c */
+    else if (strcmp(line, "sndnext") == 0) { extern int kh1_snd_next_seen; kh1_snd_next_seen = atoi(v) != 0; } /* #562: snd.c */
     else if (strcmp(line, "iopcb") == 0) kh1_iop_cb = atoi(v); /* 2026-11-09: iop.c, before the driver loads */
     else return 0;
     return 1;

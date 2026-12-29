@@ -135,6 +135,22 @@ extern u8 D_00551670[] __attribute__((weak)); /* objse.nostrict.c: the 4 object 
                                                  (1: a voice of the object's own set, a stream of kind 1), its address +0xc */
 extern s32 D_004E3A18 __attribute__((weak)), D_004E3A1C __attribute__((weak)); /* sndctl.c: a voice / an event sound
                                                                                   just asked for (2 frames) */
+/* config.txt skipmusic= (KH1_HOST_SKIPMUSIC; issue 562, docs/skip-run-stalls.md "The music of a skipped scene"): the
+ * music a scene changes section by section.  A script asks for the next section with library 504 (the driver hands over at
+ * the end of a bar) and waits until it plays with 505, loads the one after it, asks for that one, and so on.  The driver's
+ * bars run no faster in a skip run: the first Darkside's scene (world 0 room 4, script 5) was over in 80 frames, its
+ * program ended, and the VM that still had two sections to ask for went with it (script_vm.c's func_001c1f80), so the
+ * fight went silent when the section then playing had ended.  With skipmusic=1 (the default), in a skip run:
+ *   - a 505 that waits for a section asked for with 504 makes the driver's hand-over there and then (skip_music): the other
+ *     track stopped and this one started at the volume the driver would have given it.  A 505 after no 504 is left alone;
+ *   - the event's end (library 512) waits while another VM of the script goes on to a 505 (music_ahead), so the scene leaves
+ *     the music that a full play leaves.
+ * Only while the skip guard is on, which lifts a skip run that stands still: a VM that waits for ever before its 505 holds
+ * the end for skipstall= frames, not for good.  A played event and a lifted skip run wait and end as before. */
+int kh1_skip_music = 1;
+void func_0011c7a8(s32 track, s32 v0, s32 v1, s32 time, s32 resume, s32 delay) __attribute__((weak)); /* sndctl.c: start */
+void func_0011c7d8(s32 track) __attribute__((weak)); /* stop */
+s32 kh1_snd_next_owed(s32 track) __attribute__((weak)); /* snd.c: the volume of a section asked for and not started, or -1 */
 static int naming; /* script library 392 opened the name entry and it has not closed */
 static u32 lifted; /* skip runs lifted */
 static int lift_now; /* the guard lifted the skip run (its end is not a room load's) */
@@ -712,12 +728,79 @@ static void choice_log(void) {
     was = now;
 }
 
+#define VM_LIB_WAIT 8        /* func_001cd280: a timed wait */
+#define VM_LIB_MUSICWAIT 505 /* func_001e8b50: wait until music track 1 / 2 plays */
+#define VM_LIB_EVENTEND 512  /* func_001cd7e8: the event's end */
+
+/* skipmusic: a VM waits (505) in a skip run for the section it asked for: the driver's hand-over, now.  The driver takes
+ * both commands in its next tick */
+static void skip_music(const VmRec *vm) {
+    s32 t = vm->stk[vm->sp] - 1, v;
+    if (!kh1_skip_music || !(D_0037A378 & 1) || (t & ~1) || !func_0011c7a8 || !func_0011c7d8 || !kh1_snd_next_owed) return;
+    v = kh1_snd_next_owed(t);
+    if (v < 0) return;
+    func_0011c7d8(!t);
+    func_0011c7a8(t, v, v, 0, 0, 0);
+    printf("kh1-skip: frame %lu: skipmusic: the next music section started now on track %d, not at the end of a bar "
+           "(volume %x)\n", kh1_host_frame(), (int)t + 1, (unsigned)v);
+}
+
+/* skipmusic: a VM goes on to a 505 from where it stands.  First its way is followed on a copy, with the variables as they
+ * are, through what reads and does not write (constants, registers, variables, sums, tests, jumps) and through timed
+ * waits: a music script polls a variable for its cue in a loop, before its chain and again after it, with the 505s right
+ * behind the test, and must not count as having one ahead (one that never leaves the loop runs out of steps).  From the
+ * first other instruction on, its code is read in line to its label's end, whatever it jumps over */
+#define VM_OPS(a, b) ((2u << (b)) - (1u << (a)))
+#define VM_READS (VM_OPS(0, 4) | VM_OPS(6, 12) | VM_OPS(14, 14) | VM_OPS(16, 16) | VM_OPS(18, 21) | VM_OPS(26, 30))
+static int music_wait_ahead(const VmRec *vm) {
+    static VmRec v;
+    int i, line = 0;
+    if (!vm->code || (vm->fl.x & 0x108)) return 0; /* (its program is over, or it was stopped) */
+    v = *vm;
+    for (i = 0; i < 256; i++) {
+        const u8 *c = (const u8 *)v.code + v.pc * 4;
+        s32 op = (s8)c[3], a = VM_ARG(c);
+        if (op == 5) return 0;
+        if (op == 24 && a == VM_LIB_MUSICWAIT) return 1;
+        if (!line && op == 24 && a == VM_LIB_WAIT) v.sp--;
+        else if (!line && op >= 0 && op < 32 && ((VM_READS >> op) & 1) && D_0037A198[op]) {
+            if (!(D_0037A198[op](&v, a) & 2)) continue; /* (a jump: it has set the pc) */
+        } else line = 1;
+        v.pc++;
+    }
+    return 0;
+}
+
+/* skipmusic: the event's end is asked for and another VM of the script still has a section to wait for */
+static int music_ahead(const VmRec *vm) {
+    static const VmRec *said;
+    s32 n, k;
+    VmRec *v;
+    if (!kh1_skip_music || !kh1_skip_guard || !(D_0037A378 & 1)) return 0;
+    for (v = room_vms(&n), k = 0; k < n && k < 64; k++, v++) {
+        if (v == vm || !music_wait_ahead(v)) continue;
+        if (said != v)
+            printf("kh1-skip: frame %lu: skipmusic: the event's end waits for VM %d, which has a music section to wait "
+                   "for\n", kh1_host_frame(), (int)k);
+        said = v;
+        return 1;
+    }
+    said = 0;
+    return 0;
+}
+
 #define VM_LIB_NAMEENTRY 392 /* func_001d6600: func_0024d418, the name entry (the raft's, Destiny Islands) */
 #define VM_LIB_SNDEND 409    /* func_001e9048: wait for the end of the event's sounds, then release their bank */
 static s32 lib_call(VmRec *vm, s32 k) {
     if (question(vm, k) == 4) return 4;
     if (k == VM_LIB_CHOICE) choice_asked(vm);
     if (k == VM_LIB_SNDEND) skip_event_sounds();
+    if (k == VM_LIB_EVENTEND && music_ahead(vm)) return 4;
+    if (k == VM_LIB_MUSICWAIT) {
+        s32 r = func_001dcad0(vm, k);
+        if (r == 4) skip_music(vm);
+        return r;
+    }
     if (k == VM_LIB_NAMEENTRY) { /* skipguard: the name is the player's */
         naming = 1;
         if (kh1_skip_guard && (D_0037A378 & 1)) skip_lift("the name entry (script library 392)");
@@ -826,7 +909,8 @@ void kh1_sceneskip_pad_live(u8 *data, int live) {
     if (!said) {
         said = 1;
         printf("kh1-skip: skipguard=%d (a skip run that reaches the name entry or stalls %d frames is lifted; "
-               "skipvoice=%d, skipsnd=%d)\n", kh1_skip_guard, SKIP_STALL_FRAMES, kh1_skip_voice, kh1_skip_snd);
+               "skipvoice=%d, skipsnd=%d, skipmusic=%d)\n", kh1_skip_guard, SKIP_STALL_FRAMES, kh1_skip_voice, kh1_skip_snd,
+               kh1_skip_music);
     }
     if (armed && (D_0037A378 & 1)) free_taken_down();
     skip_log();

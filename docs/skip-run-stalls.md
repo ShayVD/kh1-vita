@@ -343,7 +343,7 @@ Read from the code; the counts are calls in the disc's room scripts.
 | 512, the event's end (`func_001cd7e8`) | - | every stream | the same as 250 |
 | 257, 385 | 465 | the voice set and the event bank loaded | passes: 256 and 384 load nothing in a skip run; a load begun before the START ends by itself |
 | 579 | 21 | the sound transfers sent | ends by itself |
-| 505 | 4 | the music track ready | ends by itself |
+| 505 | 8 | a music track plays: the driver starts the section asked for with 504 at the end of a bar of the one before it | the driver's bars run no faster, and nothing makes the event's end wait for the script that stands in it: the hand-over is made at once and the end waits (`skipmusic=`, last section) |
 | 575 | 0 | one sound of the event's bank | not handled; no room script calls it |
 
 Until 2026-12-27 a voice clip playing at the START held every one of them but 409 until it had ended, and the guard did
@@ -463,3 +463,100 @@ What happens to the rest:
 - Not run: the console. Owed with #521's: the `tt` route with the sound on (`goto=3,0,0 skipscenes=1 scenelog=1`, START at
   5,700). Expected: the `voice stopped` line at the START, no `while a voice clip plays: not lifted` line, the field
   within two or three seconds, its music, HUD and command menu there, and the next line of speech heard in full.
+
+## 2026-12-29: the music of a skipped scene (`skipmusic=`, `sndnext=`, issue 562)
+
+### What was wrong
+
+A player's report: no music in the fight with the first Darkside (the Dive to the Heart, world 0 room 4).
+
+The scene before that fight changes its music section by section. Its script 5 has a VM of its own for that (VM 8):
+
+| Step | What the VM does |
+| --- | --- |
+| 1 | polls a script variable, in a loop, until the scene's own VM has asked for piece 137 (library 504, "next") |
+| 2 | waits until 137 plays (505), loads 138 on the other track, asks for it with 504 |
+| 3 | waits until 138 plays, loads 139, asks for it |
+| 4 | waits until 139 plays, clears the variable and polls again |
+
+137 and 138 play once (6 and 12 s). 139 is the fight's music, a loop. "Next" is a mark: at the end of a bar the driver
+stops the playing track and starts the marked one at that track's volume.
+
+- **The skipped scene.** A skip run runs the script's timed waits at 128 vblanks a frame, but the driver's bars take
+  their time. The scene was over in about 80 frames, while VM 8 still stood in its first 505. When the scene's own program
+  ends the game drops all the script's VMs (`func_001c1f80`), VM 8 with them. 138 and 139 were never asked for, and the
+  music stopped when the section then playing had ended. Any START before 139 was asked for did it: in the first 6 to
+  19 s of the scene.
+- **The port's own menu.** It holds the game's thread but not the sound. Open for 8 s or more in the first seconds of the
+  scene, 137 started and ended behind it. VM 8's 505 then asked for a track that never plays again. The PS2 has no such
+  case: its pause in an event freezes the music's tracks too (RPC 0xF with 2), and the port's pause menu for a scene stops
+  the sound.
+
+### The change
+
+**`skipmusic=`** (config.txt; host `KH1_HOST_SKIPMUSIC`; default **1**; `host/port/sceneskip.c`), in a skip run:
+
+- A 505 that waits for a section asked for with 504 makes the driver's hand-over there and then: one stop for the other
+  track and one start for this one, at the volume the driver would have given it. That volume is the other track's
+  own at that moment, also after a fade that was sent since (`kh1_snd_next_owed`, `host/port/snd.c`). Both commands go in
+  one queue, so the driver does both in its next tick.
+- The event's end (library 512) waits while another VM of the script goes on to a 505. So the scene leaves the music that a
+  full play leaves. In the Darkside's scene that takes the time of two loads.
+- What "goes on to a 505" means: the VM's way is followed on a copy of it, with the variables as they are, through what
+  only reads (constants, variables, tests, jumps, timed waits). From the first other instruction on, its code is read to
+  the label's end. VM 8 stands in its poll loop before the chain and again after it, with the 505s right behind the
+  poll. A plain search of its code finds one there for ever: it held the event's end until the guard lifted the skip run,
+  so every skip of this scene took 120 frames more.
+- It is only done while `skipguard=1`: a VM that has a 505 ahead but waits for something that never comes holds the end for
+  `skipstall=` frames (120) at most. Then the skip run is lifted and the scene ends as played.
+
+**`sndnext=`** (host `KH1_HOST_SNDNEXT`; default **1**; `host/port/snd.c`): while a section asked for with 504 has not been
+heard, the port looks at its track 15 times a second. When the script then asks about a section that has played and ended,
+the answer is "plays", once. A look is about 110 instructions of the driver on the interpreter; a driver's tick is about
+13,500, and there are 16 ticks to a look. So the state may last (a section asked for and then never started stays asked for
+until the track's next load, start or stop) without costing anything that shows.
+
+Both leave everything else alone. A played scene sends no command of the port's and its waits get the driver's own answers,
+but for the section that ended unseen. `0` is as before for each. Log:
+
+- `kh1-skip: frame N: skipmusic: the next music section started now on track 1, not at the end of a bar (volume 3000)`;
+- `kh1-skip: frame N: skipmusic: the event's end waits for VM 8, which has a music section to wait for`;
+- `kh1-snd: frame N: sndnext: a music section had played and ended before the game looked: answered "plays" (1 so far)`.
+
+### Every other skipped scene
+
+Of the disc's 2,646 room scripts, six call 505, all in the Dive to the Heart. Nothing else is touched: no other script gets a
+command, and `music_ahead` finds nothing in it.
+
+| Room (world 0), script | 505 in | The event's end (512) | In a skip run now |
+| --- | --- | --- | --- |
+| room 1, 1 | VM 1 | none in this script | the hand-over at once |
+| room 2, 1 | VM 0, its own scene's | after it, in the same VM | the hand-over at once |
+| room 4, 1 (the arrival) | VM 1 | VM 0, after it has waited for VM 1 (`waitvm`) | the hand-over at once; the end needs no wait |
+| room 4, 5 (the Darkside) | VM 8, three times | VM 1, which knows nothing of VM 8 | the end waits for the chain |
+| room 4, 7 (after the fight) | VM 1 | VM 0, after `waitvm` | the hand-over at once, then the script's own fade |
+| room 5, 0 | VM 0 | VM 0 later, and VMs 2 to 4, whose 512s come when VM 0's 505 is behind it | the hand-over at once |
+
+- A skip run that a room load ends, with a section asked for and not yet waited for: the driver keeps the mark. When the
+  skip goes on in the next room (`skipchain=`) its 505 is hurried there; else the script waits for the bar as played.
+- A skip the guard has lifted: nothing is hurried and nothing is held any more.
+- `snd=0`, or a disc without the driver: every 505 is answered "plays" at once. Nothing is sent and nothing is held.
+- A 505 for a track that was started with 251 and not asked for with 504 is left alone: it plays at the driver's next tick.
+- The music from before the scene is the track that the first hand-over stops, as the driver does at the end of its bar.
+
+### Checks
+
+- `tests/host/skipmusic_test.c`: 55 of 55 checks. `sceneskip.c` and `snd.c` as they are, over a stand-in for the script
+  VMs and one for the driver's two tracks, which acts as the disc's driver was measured to. The Darkside's scene in the
+  shape of its scripts, skipped at nine moments at two volumes, from the pause menu, and with a START inside a piece's
+  load; a script that idles, one that waits for ever, no guard, a started track, a fade, a room change, no driver, a
+  driver that starts nothing, and `skipmusic=0`. Eleven mutants fail it.
+- `tests/host/sndnext_test.c`: 55 of 55 checks of `snd.c` alone, with every call at once and in the Vita's threaded order:
+  the answers, the calls the driver does not take, what the looks cost, the volumes, and the lock. Thirteen mutants fail
+  it.
+- The disc's own `LIBSSL.IRX` with the disc's pieces 136 to 139 and 142 (not in Git), the threads' order, the same scene:
+  - 28 skips (START at seven moments; loads of 6, 60 and 150 frames; volume 100 and 50 %), and 8 with the port's menu held
+    for 20 s before the START: 139 plays 15 to 35 s after the scene in every one, at the volume 136 had, and 142 after
+    the fight.
+  - 40 played scenes with the port's menu held for 5 to 40 s at ten moments: with `sndnext=1` all play on; with
+    `sndnext=0` 17 end silent.
