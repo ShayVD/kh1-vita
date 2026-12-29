@@ -15,7 +15,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "feat/567-large-characters-shadows-lose-their",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-567",
       "started_at": "2026-12-29T09:50Z",
-      "last_commit_at": null,
+      "last_commit_at": "2026-12-29T10:37Z",
       "files": [
         "host/port/target.c",
         "host/include/platform/target.h",
@@ -27,29 +27,31 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/target_test.c",
         "tests/host/cmdbuf_test.c"
       ],
-      "agent": "wr3dq60tb"
+      "agent": null,
+      "note": "stopped 2026-12-29 with the loop. Code, tests, documents and reports/567-1.md are done (tip 6d388a7a); the Linux container job never got its turn. Left: that job, the report's two CONTAINER marks, a review, the gate"
     },
     {
       "issue": 522,
       "branch": "fix/522-decomp-d-00306850-and-d-00307226-are-one",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-522",
       "started_at": "2026-12-29T11:40Z",
-      "last_commit_at": null,
+      "last_commit_at": "2026-12-29T12:41Z",
       "files": [
         "decomp",
         "host/port/sceneskip.c",
         "tests/host/lib763_test.c",
         "docs/decomp-overreads.md"
       ],
-      "agent": "workflow kh1-wave (522 with 340)",
-      "reported": false
+      "agent": null,
+      "reported": false,
+      "note": "stopped 2026-12-29 with the loop. Both branches are done (port c3c28f01, kh1-decomp 186ebed9 in ../kh1-decomp-522) and reports/522-1.md is written; the container job (the PS2 build and the 32-bit tests) never got its turn. Left: that job, the report's four @ marks, a review, kh1-decomp's main as a fast-forward, the gate"
     },
     {
       "issue": 573,
       "branch": "fix/573-an-enemy-s-place-is-not-a-number-as-it",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-573",
       "started_at": "2026-12-29T13:19Z",
-      "last_commit_at": null,
+      "last_commit_at": "2026-12-29T18:47Z",
       "files": [
         "host/port/libvu0.c",
         "host/vita/keys/keys_game.c",
@@ -66,7 +68,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/vu0dot_rows.inc",
         "docs/missing-limbs.md"
       ],
-      "agent": "workflow kh1-wave wf_52c21a5a-924 (573 with 575)"
+      "agent": null,
+      "note": "stopped 2026-12-29 with the loop, 9 minutes in. WIP commit 12209cad: vuzero and the log lines, compiled for the Vita, no test yet. Left: the rest of wf/brief-573-575.md (drafts in runs/issue-573-1/scout/give575)"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -356,6 +359,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "result": "2/2 rc=0: the load and save lists right with 5 saves, Monstro 7 pictures without the box; the owner played 23 minutes (Wonderland): no crash, 0 short sound buffers, \"everything looked and sounded fine\"",
       "owner": "install the build on my vita and ill test / fix it now / Done playing",
       "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.326"
+    },
+    {
+      "target": "vita",
+      "date": "2026-12-29",
+      "vpk": "KH-Vita-0.8.328-batch140.vpk",
+      "sha1": "efa2dde6",
+      "eboot_sha1": "29a46770, read back identical, stays installed",
+      "commit": "55235597 (built at 4f6bc92d)",
+      "fps": {
+        "gummi-first-landing-talk": 29.97,
+        "tt-first-district-event": 29.4,
+        "di3-day-end-cutscene": 29.8,
+        "di5-storm": 28.0
+      },
+      "result": "26 planned runs done, 12:12 to 13:50 UTC (the first four talks sat in the load menu and were played again): #563, #564, #569 and #546 good, #573's fault is real on a Vita, #471 costs nothing; new: the load menu stands still for 4 s behind the log's one long write (#585, #551)",
+      "owner": "Install and run tests",
+      "dir": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-0.8.328"
     }
   ],
   "perf_candidates": [
@@ -654,7 +674,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "atfsafe=1 (atfree facts sent with the upload op)",
       "ab": "tt and the storm route, atfsafe=1 vs 0, atfobj=0, one VPK; one atfsafe=2 run",
       "read": "recording thread ms a picture; us in the atfsafe= line at scene loads",
-      "status": "queued"
+      "status": "no-gain",
+      "result": "2026-12-29, 0.8.328 (runtime/hw-0.8.328/RESULTS.md): tt 29.38 and 29.43 pictures/s with 1, 29.40 and 29.41 with 0, the threads' ms within spread; the storm 28.05 and 28.01; 0.7 to 1.1 ms a texture at loads; atfsafe=2 compared 1,954 ranges, 0 differ. It costs nothing that shows: the default stays 1"
     },
     {
       "issue": 481,
@@ -866,7 +887,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "datefetch=1: the talking heads' test of the picture's alpha in their own shader, no CPU copies of the screen",
       "ab": "the first landing's talk (route gumtalk), datefetch=1 against 0, two runs a side; then once headz=0 for the looks",
       "read": "frames 7,200-7,700: pictures/s (9 in the owner's log of 0.4.6, 30 expected), the GPU thread's ms a picture (99, about 17 expected), the datefetch= line (0 draws by the stencil). By eye: hats, glasses and beaks in the right order. Vita3K cannot compare the two: it draws no head at 0",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
       "hw": {
         "routes": [
@@ -875,14 +896,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "b": [
           "datefetch=0"
         ]
-      }
+      },
+      "result": "2026-12-29, 0.8.328: the first landing's talk 29.97 pictures/s (worst window 29.9) against 19.47 and 19.19 with datefetch=0 (worst 16.9, 16.4), two runs a side; 9 in 0.4.6; hats, glasses and beaks in the right order"
     },
     {
       "issue": 564,
       "what": "tgtalpha=1: a draw that samples a target reads its alpha on the PS2's scale",
       "ab": "by eye, tgtalpha=1 against 0: the talk (route gumtalk), then any place with characters' shadows (Deep Jungle's bamboo thicket: goto=5,2,6 saveslot=6)",
       "read": "the heads no longer too bright; the shadows lighter than in 0.4.6, half the ground's colour at most. Also the first field menu after the update (a progkeys.bin of 0.4.6): its background is there on the first opening",
-      "status": "queued",
+      "status": "gain",
       "needs": "hardware",
       "hw": {
         "routes": [
@@ -891,13 +913,56 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "b": [
           "tgtalpha=0"
         ]
-      }
+      },
+      "result": "2026-12-29, 0.8.328: by eye the heads have their colours (far too bright with tgtalpha=0); shadows keep 0.70 to 0.72 of the ground's colour (black with 0); the field menu's background is there on its first opening"
     },
     {
       "issue": 546,
       "what": "widecopy=1: the wide view's full-screen copies keep their own half texel",
       "ab": "pad rooms_shots.txt (runtime/hw-0.8.325), wide=1 saveslot=5 skipscenes=1 goto=3,1,8;3,1,10@4300 frames=5200 shot=3531,190,8, widecopy=1 and 0",
       "read": "soft.py vgl-shot-4291-0.ppm vgl-shot-4291-3.ppm (runs/issue-546-1/soft.py): x at least 0.98 and x+1 at most 0.03 with 1; 0.85 and 0.15 with 0. By eye: Atlantica (saveslot=5 goto=9,3,22, frames 3500-3690), the stored-frame fade (gummi_vita.txt frames 6304-6370)",
+      "status": "gain",
+      "needs": "hardware",
+      "result": "2026-12-29, 0.8.328: x 0.98, x+1 0.003 to 0.014 with widecopy=1; 0.84 and 0.15 with 0; Atlantica 9:3 fills the wide view, nothing else differs. The stored-frame fade was not looked at"
+    },
+    {
+      "issue": 547,
+      "what": "atrows=1: a transfer's new address table made a block at a time, no division a pixel",
+      "ab": "route ttnew (frames=4200 is enough), then di3new, atrows=1 against 0, two or three runs a side, interleaved, without ldprof",
+      "read": "the window that ends near frame 3,822: 'the game waited' (558 ms in 0.8.324), w_load_big (325 ms, 62 calls; tools/vita/gsops.py --min-pictures 0), slowest frame (545 ms). The atrows= line must show the same rectangles and pixels on both sides. Expected: w_load_big and the slowest frame fall there, the two windows after it do not change",
+      "status": "queued",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "ttnew",
+          "di3new"
+        ],
+        "b": [
+          "atrows=0"
+        ]
+      }
+    },
+    {
+      "issue": 548,
+      "what": "rap3layer=1: the map's translucent batches sent in layers",
+      "ab": "Atlantica 9:3: saveslot=5 skipscenes=1 wide=1 goto=9,3,22, pad rooms_shots.txt (runtime/hw-0.8.325), rap3layer=1 against 0; the swim through 9:0: goto=9,0,2, pad runtime/autopilot/runs/issue-548-review/padswim.txt, 1 against 0; Traverse Town (the route tt, frames=5100), 1 against 0, two runs a side, and one more with rap3layer=1 rap3prof=1",
+      "read": "Traverse Town first: the trade (1.3 % fewer draws, 5 % more program and pipe binds, 2.6 % more uniform uploads in Vita3K): the 'gpu ops:' line's programs, uniforms, texture and draw ms a picture must not rise with 1. Then pictures/s, the GPU thread's ms a picture, the natp3sort= and rap3layer= lines; rap3prof's microseconds (about 1 ms a flush estimated while the camera moves). Expected about 150 recorded draws a picture fewer in 9:3 (0.8.324: 24.4 pictures/s with ~224 runs, 18.4-22.4 with ~300). By eye: 9:3 with 1 (Vita3K draws joined runs garbled there, #453)",
+      "status": "queued",
+      "needs": "hardware"
+    },
+    {
+      "issue": 565,
+      "what": "skipmusic=1, skipai=1, sndnext=1: the first Darkside after a skipped scene (its music, its first blow, the port's menu during a section)",
+      "ab": "mc=ux0:data/kh1/<a copy of runtime/autopilot/runs/issue-565-1/card565> saveslot=6 goto=0,4,5 skipscenes=1 snd=1 sndrec=1 scenelog=1 frames=4750, pad runtime/autopilot/runs/issue-565-1/pads/skip.txt, each key 1 against 0; the played scene: pads/play.txt frames=6400",
+      "read": "skipmusic: 'event skipped' to 'event ends skipped' (with 1 longer by two loads), 139 plays to the end; skipai: the first change of 'player at' about 380 frames after the scene's end (at once with 0); sndnext: the sound: lines' IOP instructions a tick the same. By ear: skip the scene and listen in the fight; then play it and open the port's menu for ten seconds in its first seconds",
+      "status": "queued",
+      "needs": "hardware"
+    },
+    {
+      "issue": 334,
+      "what": "the final boss's effects (docs only: what the pixels cost on develop)",
+      "ab": "room 32: saveslot=4 goto=16,32,62 awake=1 gputime=1 passinfo=1 frames=7400, then with skipblend=1 (its pad is untested). The explosion: a player who wins the fight, or killat=3400,20,5300; goto=16,36,67 as it is, skipblend=1, rscale=0.75",
+      "read": "room 32: 200-560, 2,000-2,250 and 3,690-4,050 frames after the room change; the explosion: the last 390 frames before the change to room 33 (16 pictures/s in 0.8.282, about the same expected)",
       "status": "queued",
       "needs": "hardware"
     }
@@ -1145,6 +1210,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-12-29T11:20Z",
       "what": "kh1-decomp, tickets #340 and #522: \"Yes, straight to main\": the two tables one entry longer, pushed to that repository's main after its build is checked byte-identical. Nothing else goes in there."
+    },
+    {
+      "at": "2026-12-29T18:43Z",
+      "what": "\"wrap up work right now and leave it ready to pick up another time\": the loop is stopped and starts again only when the owner says so (autopilot/report.md). The word for the Vita (install 0.8.328, its tests) is used up: a later install, run or log read needs a new one."
     }
   ],
   "attempts": {
@@ -1173,26 +1242,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 141,
-    "lane": 7,
-    "branch": "batch/141",
-    "base": "af14b759",
-    "issues": [
-      565,
-      562,
-      548,
-      547,
-      334
-    ],
-    "merges": [
-      "f832c6c8",
-      "b32ed644",
-      "c14a83f8",
-      "23f4120c"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164,
     542
@@ -1263,10 +1313,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-140",
-        "commit": "55235597"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-141",
+        "commit": "2b24a004"
       },
-      "last_good": "55235597"
+      "last_good": "2b24a004"
     }
   },
   "lanes": [
@@ -2027,3 +2077,6 @@ continue.
 - 2026-12-29T13:19Z batch 141's build and its eleven routes are done (b24c8d36, all rc 0). Two scenes' counters are worse, judged: tt-first-district-event uni.uploads +2.6 %, prog.binds +4.8 %, pipe.sets +5.2 % are #548's named trade (the rehearsal 0f4502b7 has the same values, and with rap3layer=0 it gave the base's); gummi-warp-hole-flight gpu.gsreads 0.913 (batches 132 to 140: 0.47 to 1.34) and gs.snap.pages 2.186 (2.06 to 2.21) are run-to-run spread. land.sh's fifth argument: "tt:uni.uploads tt:prog.binds tt:pipe.sets gummi:gpu.gsreads gummi:gs.snap.pages". The Linux set is third in the container queue.
 - 2026-12-29T13:19Z the player's log of #569 is read and checked (filing141/zeovita-log.md): very likely #569's cause; two more writers of the bad word (texanim.c func_00102118, sceneeff.c func_001032b0), and the fault itself is in our own console pictures of 0.8.325 (hw-0.8.325/mon-b, Monstro 12:7 to 12:8). A natural pair runs in Vita3K (runs/issue-569-natural). Tickets: #583 (Monstro's Chambers), #584 (carpet escape), #585 (the load menu waits for the card); #494 is p1 now (talk scenes stop at a space), #558 has the lost texture; #549, #551, #556 have new facts. #573 with #575 started (wf_52c21a5a-924): the two workers that only wait in the container queue use no processor time, so they do not count against the one-worker limit beside another project's container.
 - 2026-12-29T13:26Z vita 8: **#569's fault happens by itself and the fix cures it** (runs/issue-569-natural, Vita3K, 0.8.328, nothing put in by hand): Monstro 12:7 to 12:8 (`goto=12,7,17;12,8,24@4356 saveslot=5`), `aimfix=0`: Goofy without legs, trousers and hat in 5 of 5 pictures; `aimfix=1`: whole in 5 of 5, the log names fffffffe in bones 154 and 170 of xa_ex_0050. The same walk on the owner's Vita showed the loss on 0.8.325 (hw-0.8.325/mon-b). docs/missing-limbs.md's correction is ready as filing142/missing-limbs.patch: to develop right after batch 141 has landed. Order for #494 written (wf/brief-494.md; needs an overrides.tsv row, so the batch builds it). Vita session 0.8.328: talk, shadows, limbs, NaN actors, wide picture and Atlantica are read and good (hw-0.8.328/RESULTS.md); the speed runs go on until about 14:05.
+- 2026-12-29T18:45Z vita 7+8: batch 141 landed as 2b24a004 (#565 with #562, #548, #547, #334; KH-Vita-0.8.329-batch141.vpk, SHA-1 8c7bb7f5; symbols in build/symbols/0.8.329): 11 routes rc 0, the Linux set PASS (15:02 to 15:21, exit 0), five counters judged by hand (the note of 13:19). It has not run on a Vita; its console checks are in perf_candidates (#547, #548, #565, #334).
+- 2026-12-29T18:50Z vita 7+8: the Vita session of 0.8.328 is read to the end (runtime/hw-0.8.328/RESULTS.md): tt 29.4 pictures/s, di3 29.8 (worst window 26.9; 21.4 in 0.8.324), the storm 28.0, no slower than before; #471 costs nothing that shows (no-gain, default kept). All five picture pairs of #569's natural case looked at by eye: Goofy without hat top, goggles, trousers and legs in 5 of 5 with `aimfix=0`, whole in 5 of 5 with 1; docs/missing-limbs.md is corrected.
+- 2026-12-29T18:55Z vita 7+8: **the loop is stopped on the owner's word** ("wrap up work right now and leave it ready to pick up another time"). autopilot/report.md says what is half done and what comes first. The four helper runs of the afternoon had ended early (13:28 to 13:55) without a result; #567 and #522 with #340 lack only their container jobs, a review and their gates, #573 with #575 has a WIP commit, #494 has its order and an empty worktree, the scouts for #583 and #558 start again from wf/kh1-scout.js with wf/kh1-scout.args.json. All four branches merge with 2b24a004 and the three waiting patches for tests/port_selftest.sh apply to it.
