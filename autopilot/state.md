@@ -48,6 +48,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/keys/keys_gpu.c",
         "tests/host/fullscreen_test.c",
         "tests/host/canvas_test.c",
+        "tests/port_selftest.sh",
+        "tools/host/fscheck.py",
         "docs/vita-build.md"
       ],
       "agent": "workflow kh1-wave (second)"
@@ -76,16 +78,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "docs/autopilot-routes.md",
         "docs/gs-clut-readback.md",
+        "docs/native-status.md",
+        "docs/shader-cache-plan.md",
+        "docs/shader-prewarm.md",
         "docs/target-snapshots.md",
         "docs/vita-build.md",
+        "docs/waterfall-fill.md",
         "host/include/platform/atest.h",
+        "host/include/platform/batch.h",
         "host/include/platform/cmdbuf.h",
         "host/include/platform/drawstate.h",
         "host/include/platform/gxmrec.h",
         "host/include/platform/target.h",
         "host/include/platform/vu1.h",
         "host/null/main.c",
+        "host/null/pipes.c",
         "host/null/room.c",
+        "host/port/batch.c",
         "host/port/cmdbuf.c",
         "host/port/drawstate.c",
         "host/port/gxmrec.c",
@@ -95,14 +104,41 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/gxm.c",
         "host/vita/keys/keys_game.c",
         "host/vita/keys/keys_gpu.c",
+        "host/vita/keys/keys_vu.c",
+        "host/vita/main.c",
         "host/vita/vitagl.c",
         "tests/host/batch_test.c",
         "tests/host/cmdbuf_test.c",
         "tests/host/drawstate_test.c",
         "tests/host/shadergen_test.c",
-        "tests/host/target_test.c"
+        "tests/host/target_test.c",
+        "tests/host/vu1rest_test.c",
+        "tools/vita/shaderkeys.c"
       ],
       "agent": "the coordinator (owner's report; carries #564 too)"
+    },
+    {
+      "issue": 565,
+      "branch": "fix/565-darkside-spawns-giving-its-back",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-565",
+      "started_at": "2026-12-29T03:02Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/sdk_host.c",
+        "host/port/sceneskip.c",
+        "host/port/snd.c",
+        "host/vita/keys/keys_game.c",
+        "host/vita/menu.c",
+        "host/null/main.c",
+        "tests/host/eeacos_test.c",
+        "tests/host/skipmusic_test.c",
+        "tests/host/sndnext_test.c",
+        "tests/port_selftest.sh",
+        "docs/ee-rounding.md",
+        "docs/black-after-scenes.md",
+        "docs/skip-run-stalls.md"
+      ],
+      "agent": "workflow kh1-wave (third; carries #562 too)"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1192,7 +1228,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op",
     "kit hw_mock.py never rotates kh1.log.N by logkeep=, so kh1-vita hw_game_test.sh only guards #212 through the config.txt check (#224)",
     "worker brief: perl -e alarm ... testlock <cmd> execs nothing (testlock is a shell function); put the alarm inside: testlock \"perl -e ... make test\" (#239)",
-    "worker relink against the last batch build: kit tool candidate, carried in ShayVD/encore#90 body"
+    "worker relink against the last batch build: kit tool candidate, carried in ShayVD/encore#90 body",
+    "gate refused check (autopilot.py REFUSED): a report that says there was no refusal (\"No command or edit was refused\", \"No permission check refused anything\") reads as one and fails the gate (#546, #547); a negated sentence should pass, or the brief should ask for the line `refused: none`"
   ],
   "targets": {
     "vita": {
@@ -1937,3 +1974,4 @@ continue.
 - 2026-12-28T22:53Z **owner, in chat:** "continue loop, with just testong on vita3k for now". The loop runs again (VitaDB's update is filed and stays as it is, their words: "leave it as is"). Nothing touches the Vita; what only a console can show waits. First: every open ticket is read against today's code, sorted by what the host and Vita3K can prove
 - 2026-12-29T00:10Z vita 7+8, Vita3K only: every open ticket read against 3a06f598 by seven scouts (read only; their full text is in the run's journal). Filed #546-#561: the wide view's soft copy (#546, measured again: 85 % own texel, 15 % the right neighbour), a division per pixel in the address table at every room change (#547), Atlantica's translucent order and reserve (#548, #549, from #414's second half), flares through walls (#550), the log's size (#551), cut-off shader files (#552), Western buttons (#553), goto= and tt2 (#554), b3870 type 4 (#555), runstat (#556), first start (#557), lost uploads (#558), START at a question (#559), tw06 (#560), the host GPU stand-in's 36 matrices (#561). Closed as overtaken: #234, #266, #425. Corrected: #305 #367 #433 #434 #458 #494 #503 #518 #525 #528 #529 #532 #533 #541 #542. #503 waits for the console (`blocked`). The p1s #546 #547 #548 were moved from lane 8 to lane 7, or p3 tools would go first. Running: #407, #546, #547; no fourth worker, the machine is at a load of 30-50 with spyro-vita's and crash-recomp's loops beside us. `v3kwatch.sh` stops a run of ours whose `vita3k.txt` passes 100 MB (ShayVD/encore#201)
 - 2026-12-29T01:07Z **owner, in chat:** the Gummi ship's talk scenes lag and "the character heads look a bit bright and off", with the word to read the newest log off the Vita (read only; nothing else touched it). Three causes, all in #563's branch, which goes before the other fixes: the heads test the frame's alpha (DATE) through a CPU copy of the target, 4 a picture, ~82 of 99 ms (`datefetch=1`); a sampled target's alpha counted twice (#564, `tgtalpha=1`; every character's shadow changes with it, black before, half dark as on the PS2); the heads had no depth buffer (`headz=1`). `wmev=` plays the scene in Vita3K. Left: #566, 10 ms a picture of CPU uploads. Two player reports by migyanari, #562 (music gone after a pause) and #565 (Darkside faces away), are on the work list, no reply posted
+- 2026-12-29T03:05Z vita 7+8: #563 (with #564) passed its gate at e532b017 after five reviews; the field menu keeps a right background after the update (a frame that is read back builds its shaders first, shown in Vita3K with every shader made new). The two player reports are explained: Darkside turns by `acosf(0)`, one float step above the PS2's (#565), and the fight's music is lost when its scene is skipped before the last piece was asked for, or behind the port's own menu (#562; the fight's pause is not the cause). Both are being fixed on one branch, with a look at the first blow after a skipped scene. `runtime/autopilot/base-138` holds batch 138's build for relinks while batch 139 builds
