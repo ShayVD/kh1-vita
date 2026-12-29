@@ -11,21 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 547,
-      "branch": "perf/547-room-load-the-transfer-s-address-table",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-547",
-      "started_at": "2026-12-28T23:52Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsmem.c",
-        "host/vita/keys/keys_gs.c",
-        "tests/host/gsfast_test.c",
-        "docs/gs-worker-ops.md",
-        "docs/di-slow-stretch.md"
-      ],
-      "agent": "workflow kh1-wave (second)"
-    },
-    {
       "issue": 565,
       "branch": "fix/565-darkside-spawns-giving-its-back",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-565",
@@ -1257,6 +1242,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "a9ca4290fbee7999e",
       "reported": true
+    },
+    {
+      "issue": 547,
+      "branch": "perf/547-room-load-the-transfer-s-address-table",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-547",
+      "started_at": "2026-12-28T23:52Z",
+      "last_commit_at": null,
+      "files": [
+        "host/null/gsmem.c",
+        "host/vita/keys/keys_gs.c",
+        "tests/host/gsfast_test.c",
+        "docs/gs-worker-ops.md",
+        "docs/di-slow-stretch.md",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "workflow kh1-wave (second)",
+      "reported": true
     }
   ]
 }
@@ -1945,3 +1947,4 @@ continue.
 - 2026-12-29T05:36Z vita 7+8: **batch 139 landed** (6c9a0157; #407, #546, #563 with #564: the owner's Gummi talk scene): 11 routes rc 0, nine goals met, make test on the Mac rc 0, make test-linux PASS (142 parts, 3,071 s) at 25b09371; the link-only pass left out (the whole set covers it). Two counters called worse, both the known spread (the entry of 04:04Z). The first jungle landing's talk played from the very package (runs/issue-563-1/b139-talk): heads whole and in order, 0 draws with a copy of the screen. Package build/VPK/KH-Vita-0.8.327-batch139.vpk (sha1 7513e054...), not on any console: the owner's word is needed to install it. #569 (limbs missing, players' report): four investigators found one cause each on their own, a never-written word of the pose block that is a NaN here and harmless on the PS2; a checker is trying to refute it; branch and brief are ready.
 - 2026-12-29T05:41Z vita 8: #569 has a worker (branch from batch/139's head). The cause stands: the checker could not refute it (a bad word in a limb's aim bone kills that limb in 300 of 300 blends, in both forms; the only never-written word that matters over 13,066 motion / model pairs; the pose path has no other reader), refuted every other suspect, and tried a guard at the top of func_001636d0 that heals 300 of 300 with no bit changed for finite words. Not shown: that it was the cause in the player's scenes (their log is not read; no line of 0.4.6 shows the word). For the next retro (runtime/autopilot/retro-next.md): the queue tool's test-slot loop, shots_cmp.py passing two empty grabs, and this trap, which any PS2 port on ARM or x86 can meet: a lane nobody writes times 0 is 0 on the VU and a NaN here.
 - 2026-12-29T05:43Z vita 8: #569's worker stopped by the coordinator after four minutes (it had only read): it was started as the fourth worker while another project's containers were busy, against the playbook's Machine rule. Nothing changed in its worktree; the attempt does not count. Start it again (wave140.js, brief 569-fix, worktree and branch as they are) once a slot is free and `docker stats` shows no other project's busy container.
+- 2026-12-29T06:08Z vita 7: #547's fix round done (d5fe7862): the review's one fault (a Wonderland load named as Destiny Islands) is corrected, 11 logs of other builds taken out of its counts, the selftest lines (three mutants, and a check mode that compares nothing) committed, the ticket's Files widened by tests/port_selftest.sh. The Vita code is the same bytes as the reviewed one. Gate: FAIL refused (its worker's `rm -rf` of two temp folders of its own): held with needs-owner, as #334; the rest of the gate has not run. #569 still waits: spyro-vita's gate and two other projects' containers are busy (load 27).
