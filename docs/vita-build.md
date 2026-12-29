@@ -396,6 +396,71 @@ every pixel. Agrabah's room 17 (`goto=8,17,57`) had the same bars and shift and 
 walls show it. Deep Jungle's room 2, which has no sway, is the old build's picture at every pixel. Not checked: a real
 Vita, and Atlantica's other rooms, which take the same path.
 
+### #546: a pixel of the wide picture is one texel again (2026-12-29)
+
+With `wide=1`, the default, every picture was a little soft from side to side, against `wide=0`'s.
+
+**Why.** The 3D picture reaches the display through one copy, the packet D_002A6890: 16 strips, X 0 .. 512, u 0.5 ..
+512.5, filtered. The half texel is there so that a pixel reads the middle of its own texel. The wide view's stretch
+(host/port/canvas.c, x 1.3235 at 960 x 544) took that u as a whole, so the half texel grew with the distance: 8
+sixteenths became 10 or 11. Each pixel then read 0.125 to 0.19 texel too far right, and the filter mixed that much of its
+right neighbour in. On console pictures (0.8.325's `sd` run, the display fitted against the 3D target) a pixel was 0.849
+of its texel and 0.150 of the next; `wide=0` gives 0.985 and 0.011.
+
+**What changed.** A row of host/port/fullscreen.c says how far its packet's X and u lie apart on purpose (`off`, in
+sixteenths; #414 had it for the sway's copy only), and the stretch takes the distance alone: the offset is taken off
+before it and put back after it (canvas.c `kh1_canvas_stretch_x_off`, `kh1_canvas_stretch_u_off`). X and u then go
+through the same rounding, so u - X is the packet's own at every edge of every strip, with nothing left over. The frame
+copy's offset is u's, so its X does not move and the view's first and last columns stay covered. #414's sway takes the
+same way now, and is exact too where it was up to a sixteenth out.
+
+Every row with a u, at 960 x 544; the numbers are where a pixel reads, in texels from its own texel's left edge (0.5 is
+the middle; 1.5 the middle of the next one, for a copy that lies a column to the left on the PS2 as well):
+
+| row | packet | 4:3 | wide, before | wide, now |
+|---|---|---|---|---|
+| frame copy | D_002A6890 | 0.5 | 0.625 - 0.69 | 0.5 |
+| copy into the Z area (lens grid) | D_002A5FD0 | 1.5 | 1.94 - 2 | 1.5 |
+| copy into the Z area (sway) | D_002A5CE0 | 1.5 | 1.44 - 1.5 | 1.5 |
+| spin copy | D_002A4ED0 | 1 | 1.31 | 1 |
+| stored frame back | D_002B66B0 | 0.5 | 0.69 | 0.5 |
+| spin strip (turned; X from C) | D_002A4FC0 | u's half texel | 0.69 | 0.5 |
+| stored frame, cross-fade, zoom, tint | D_003DAE30, D_002B65E0, D_003DAF60, D_003DB050 | 0, not filtered | the same | the same |
+| menu capture, depth blur captures | D_002B6760, D_002A5A90, D_002A5620 | half size, on purpose | the same | the same |
+| menu blur, depth blur | D_002A4B60, D_002A5AC0 | spread, on purpose | the same | the same |
+
+The spin copy (the script's screen spin) reads half way between two texels on the PS2 too, so that stays. The lens
+grid's copy and the stored frame also gain the last column they lost to the stretched offset.
+
+**Switch.** `widecopy=1` is the default (host/vita/keys/keys_gpu.c); `widecopy=0` gives the pictures as before, #414's
+sway included. The host reads `KH1_HOST_WIDECOPY`. The log has a line a window, `kh1-vita: widecopy=1: N full-screen
+copies, their own half texel kept`. With `wide=0` and `wide=2` nothing is stretched, so the switch changes nothing.
+
+**Checked.** tests/host/fullscreen_test.c sends each row's packet shape through the walk and asks every pixel column of
+the view which texel it reads: the packet's own place, at every strip's edge. It refuses the five changed rows as they
+were before, and ten other faults put in on purpose.
+
+In Vita3K, `widecopy=0` against `widecopy=1` on the same frames at `wide=1`. The held window pictures give the display's
+own 678 x 448 pixels back, so the old picture can be fitted as a mix of the new one's columns:
+
+| place, frame | own column | right neighbour | rms left (old - new itself) | step from a column to the next |
+|---|---|---|---|---|
+| Traverse Town, 3600 | 0.839 | 0.161 | 0.45 (1.69) | 10.9 % more |
+| Traverse Town, 4000 | 0.836 | 0.162 | 0.47 (1.19) | 13.0 % more |
+| Atlantica 9:3 (underwater), 3690 | 0.844 | 0.155 | 0.80 (2.23) | 7 to 9 % more |
+| Accessory Shop, 3590 | 0.844 | 0.156 | 0.49 (2.40) | 9.5 % more |
+| field menu, 3640 | 0.866 | 0.127 | 0.81 (2.11) | 8.6 % more |
+
+The neighbour's share changes from strip to strip as the arithmetic says (0.125, 0.156 or 0.188; correlation 0.95 in
+Traverse Town). Against `wide=0`'s picture of the same frame, the step from a column to the next was 90 to 97 % and is
+99 to 103 % now. The first and last columns stay covered. With `wide=0` Traverse Town's four pictures are the same file
+with the switch at 0 and at 1.
+
+**Not checked:** a real Vita; `wide=0` against a build from before the change (only the switch was compared, and only in
+Traverse Town); and on screen, the field menu's blurred background, the fade of a stored frame and the script's screen
+spin. Vita3K draws the first two black whatever the switch, so those rows rest on the test and on the packets' own
+numbers.
+
 ## The mod menu (2026-10-31)
 
 **2026-12-03: superseded by docs/port-menu.md.** The menu now has three tabs (Settings, Gameplay, Debug), opens by
