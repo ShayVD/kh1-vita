@@ -25,7 +25,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-objects-renderer.md",
         "docs/README.md"
       ],
-      "agent": "w0vt7fgdn"
+      "agent": null,
+      "reported": true
+    },
+    {
+      "issue": 567,
+      "branch": "feat/567-large-characters-shadows-lose-their",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-567",
+      "started_at": "2026-12-29T09:50Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/target.c",
+        "host/include/platform/target.h",
+        "host/vita/keys/keys_gpu.c",
+        "host/null/main.c",
+        "host/vita/vitagl.c",
+        "docs/target-snapshots.md",
+        "docs/shadow-copies.md",
+        "tests/host/target_test.c",
+        "tests/host/cmdbuf_test.c"
+      ],
+      "agent": "wr3dq60tb"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1082,7 +1102,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "448": 1,
     "470": 1,
     "491": 1,
-    "569": 1
+    "569": 1,
+    "567": 1
   },
   "blocked": [
     260,
@@ -1984,3 +2005,6 @@ continue.
 - 2026-12-29T09:13Z vita 7+8: the rehearsal's eleven routes all passed (runs/vita/batch-1400, 0f4502b7); of the nine benchmark scenes one fails, tt-first-district-event: uni.uploads +2.6 %, prog.binds +4.9 %, pipe.sets +5.2 %. A run of tt on the same package with rap3layer=0 (runs/vita/trial140-tt0) gives batch 139's counters within 0.1 %, so the rise is #548's alone, and #547, #565, #334 and #569 change nothing there. Taken as a trade (1.4 draws a frame fewer, 1.7 program binds more), named in #548's Done when, its pictures equal on and off (reports/548-1.md); land.sh's fifth argument for batch 140: "tt:uni.uploads tt:prog.binds tt:pipe.sets". The console pair now asks for Traverse Town with 1 and 0. make test runs natively on the merge; closing comments for #547, #548 and #334 are drafted (filing140/close-*.md).
 - 2026-12-29T09:15Z vita 8: #569's worker is done (tip 7f00eca7, reports/569-1.md; the container's tests passed too: gcc -m32, ARM NEON, 10 of 10 mutants); its reviewer runs in the same workflow (wf_659783f6-bc4), then a fix round. Its report has no refused line, so this branch does not wait for the owner: if the four held ones still wait when the review is through, batch 140 is #569 alone (with whatever else is free by then), and they follow in 141. The files its entry names are now the seven it touches or left a patch for. The new find in its report (func_00162ab8) is #575 already.
 - 2026-12-29T09:28Z vita 8: scout of #573 (an enemy's place a NaN in Wonderland): the source is found by reading and native tests, not seen in the running game yet. func_00138a20 multiplies a launch direction that the enemy's script never wrote (ffffffff, left in the script node by its last owner) by a speed of 0: 0 on the PS2, a NaN in host/port/libvu0.c's sceVu0ScaleVector. Work order wf/brief-573.md, its draft fix, test and run scripts kept in runs/issue-573-1/scout; a checker is at it. #575 (Ursula's eyes) is the same fault in sceVu0InnerProduct, which 100 places of the game call: once the check is in, both become one ticket in libvu0.c (a product with a 0 is a 0), no override and no full build. The early Linux set runs since 09:18 on the trial merge 0f4502b7.
+- 2026-12-29T09:50Z vita 8: #569's review is in: good, nothing that must change (wf_659783f6-bc4 is done, no fix round). Its notes are taken over on the branch, tip f3317d8d: the test meets every bit of the mask (53 of 53 mutants) and both defaults, the docs say when no log line comes, and the branch carries its own lines in tests/port_selftest.sh and docs/README.md. Next: its gate, then batch 140 (alone if the four held ones still wait).
+- 2026-12-29T09:50Z vita 8: since 08:40 UTC no Intel (x86_64) program starts on this Mac: Rosetta hangs, no signal ends such a program, `make test` on the trial merge stood still at #569's probe from 09:18 (stopped 09:34, started again 09:48 with a time limit in the script). Probable cause, not proven: a scout's lldb left Rosetta's debugserver behind (pid 59626, ended by its id at 09:39; it did not help). Only a restart of the Mac (or of oahd as root) helps: the owner's. Until then 32-bit tests run in the container only (`runtime/autopilot/bin/rosetta_ok` tells); develop's own tests start no Intel program.
+- 2026-12-29T09:50Z vita 7: #567 (shadows cut at row 192) is with a worker (wr3dq60tb, wf_5e48a35f-582, ../kh1-vita-issue-567); its Files: on GitHub corrected (cmdbuf.c and gxmrec.c are not needed). The checker of #567 and #570 found no fault in either design; both orders corrected.
