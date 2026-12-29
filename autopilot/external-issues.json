@@ -251,6 +251,33 @@
         "Nothing is commented on the issue without the owner's yes.",
         "kb: none"
       ]
+    },
+    "569": {
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug"
+      ],
+      "files": [
+        "host/port/natobj.c",
+        "host/port/natdraw.c",
+        "host/port/vu1.c",
+        "tests/host/natobj_test.c",
+        "docs/native-objects-renderer.md"
+      ],
+      "depends": [],
+      "done": [
+        "The pieces that go missing are named as data (which parts of which models, and what they share that the drawn ones do not).",
+        "The cause is shown, not guessed: by the player's log, by a small native test or in Vita3K, with the state of play that brings it on.",
+        "A test fails without the fix; the characters of the report's scenes are whole in Vita3K with the state forced.",
+        "Whether v0.4.0 had the same cause (the report's two pictures of 2026-12-12) is answered."
+      ],
+      "notes": [
+        "Reported by a player on v0.4.6 on 2026-12-29, with pictures and a zip of logs. Whole pieces (an arm, a ponytail's middle, the legs between trousers and shoes) are missing for many seconds in some cutscenes; hands, feet, heads and torsos are drawn. Issue 381 (v0.3) said the same of legs and waist.",
+        "The files above are a first guess: the scouts' answer (runtime/autopilot/runs/issue-569-scout/, not in Git) decides.",
+        "The zip is downloaded only on the owner's yes. Nothing is commented on the issue without it either.",
+        "kb: none"
+      ]
     }
   },
   "covered": {
