@@ -11,20 +11,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 548,
-      "branch": "perf/548-atlantica-order-the-map-s-translucent",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-548",
-      "started_at": "2026-12-29T03:10Z",
+      "issue": 569,
+      "branch": "fix/569-character-3d-model-misrendered-v0-4-6",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-569",
+      "started_at": "2026-12-29T06:50Z",
       "last_commit_at": null,
       "files": [
-        "host/port/natmap.c",
-        "host/include/platform/natmap.h",
-        "host/vita/keys/keys_natmap.c",
-        "tests/host/natmap_room_test.c",
-        "docs/native-map-renderer.md",
-        "docs/native-renderer-a.md"
+        "host/ovr/ik.c",
+        "host/vita/keys/keys_natobj.c",
+        "tests/host/aimbone_test.c",
+        "docs/missing-limbs.md",
+        "docs/native-objects-renderer.md"
       ],
-      "agent": "workflow kh1-wave (fourth)"
+      "agent": "w0vt7fgdn"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1080,7 +1079,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "434": 1,
     "448": 1,
     "470": 1,
-    "491": 1
+    "491": 1,
+    "569": 1
   },
   "blocked": [
     260,
@@ -1261,6 +1261,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/port_selftest.sh"
       ],
       "agent": "workflow kh1-wave (third; carries #562 too)",
+      "reported": true
+    },
+    {
+      "issue": 548,
+      "branch": "perf/548-atlantica-order-the-map-s-translucent",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-548",
+      "started_at": "2026-12-29T03:10Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "host/include/platform/natmap.h",
+        "host/vita/keys/keys_natmap.c",
+        "tests/host/natmap_room_test.c",
+        "docs/native-map-renderer.md",
+        "docs/native-renderer-a.md",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "workflow kh1-wave (fourth)",
       "reported": true
     }
   ]
@@ -1953,3 +1971,4 @@ continue.
 - 2026-12-29T06:08Z vita 7: #547's fix round done (d5fe7862): the review's one fault (a Wonderland load named as Destiny Islands) is corrected, 11 logs of other builds taken out of its counts, the selftest lines (three mutants, and a check mode that compares nothing) committed, the ticket's Files widened by tests/port_selftest.sh. The Vita code is the same bytes as the reviewed one. Gate: FAIL refused (its worker's `rm -rf` of two temp folders of its own): held with needs-owner, as #334; the rest of the gate has not run. #569 still waits: spyro-vita's gate and two other projects' containers are busy (load 27).
 - 2026-12-29T06:05Z vita 7+8: #565 with #562 (eec140b2) and #548 (053fb2c4) are done, nothing refused; their reviewers are at work. Both go into batch 140 when they hold. Filed #573 (Wonderland: an actor's place a NaN about 220 frames after a scene, repaired at once; three times in the owner's logs of 2026-12-28).
 - 2026-12-29T06:28Z vita 8: #565 with #562 reviewed: good, with notes; no fault in the code. Closed by the coordinator (3902501e): skipai_test never ran libraries 54, 55, 347 and 470 (54 is the one the scene uses): 102 checks now, 23 mutants caught; the scan's table corrected (7 of 239 places come after the event's end, the longest wait is 91 vblanks). Known limit, in the docs: START in the scene's last two frames gives the first blow 128 or 255 frames after the end instead of 382. Gate: FAIL refused, on the sentence "No command or edit was refused."; its transcript has 436 tool results and no refusal. Held for the owner's word with #334 and #547; #548's report says "Refused: nothing." and will stop the same way. The four branches merge with develop and with each other without conflicts.
+- 2026-12-29T06:50Z vita 7+8: #548 reviewed: good, with notes, no must_fix; 27 mutants and 130 room maps of the reviewer's own found nothing against the order (0 of 5.6 million swapped pairs overlap). Its notes are in the docs now (d256bc66, with the four mutants in the self-test: 4 of 4 caught natively): the gain is Atlantica's, a swim through 9:0 loses it once the map's reserve is full (#549), a swimming camera makes more new runs. Held for the owner's word on "Refused: nothing." (its two transcripts hold no refusal). Filed #574 (p3): a room's run ids run out; in the owner's own play 42 to 81 % of the windows, 6-9 of 24-31 map runs a picture, about 0.1 ms. #569's fix (missing limbs) has its worker since 06:43Z (wf_659783f6-bc4): the only one, as other projects' containers are busy. Disk: 8.5 GB free at 06:39Z; 3,433 of the loop's own old logs and debug files under runtime/autopilot/runs are stored compressed now (ditto --hfsCompression; each copy compared byte for byte before it took the file's place): 15.7 GB. KH1_RELINK_BATCH_ROOT is in env.sh (a frozen base has no SLPS_251.98 beside it).
