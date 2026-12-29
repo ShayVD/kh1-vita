@@ -139,6 +139,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/skip-run-stalls.md"
       ],
       "agent": "workflow kh1-wave (third; carries #562 too)"
+    },
+    {
+      "issue": 548,
+      "branch": "perf/548-atlantica-order-the-map-s-translucent",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-548",
+      "started_at": "2026-12-29T03:10Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "host/include/platform/natmap.h",
+        "host/vita/keys/keys_natmap.c",
+        "tests/host/natmap_room_test.c",
+        "docs/native-map-renderer.md",
+        "docs/native-renderer-a.md"
+      ],
+      "agent": "workflow kh1-wave (fourth)"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1169,7 +1185,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 139,
+    "lane": 7,
+    "branch": "batch/139",
+    "base": "f16d40c1",
+    "issues": [
+      407,
+      563,
+      546
+    ],
+    "merges": [
+      "02fb37e2",
+      "1310e9e4",
+      "15762bb9"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -1975,3 +2007,4 @@ continue.
 - 2026-12-29T00:10Z vita 7+8, Vita3K only: every open ticket read against 3a06f598 by seven scouts (read only; their full text is in the run's journal). Filed #546-#561: the wide view's soft copy (#546, measured again: 85 % own texel, 15 % the right neighbour), a division per pixel in the address table at every room change (#547), Atlantica's translucent order and reserve (#548, #549, from #414's second half), flares through walls (#550), the log's size (#551), cut-off shader files (#552), Western buttons (#553), goto= and tt2 (#554), b3870 type 4 (#555), runstat (#556), first start (#557), lost uploads (#558), START at a question (#559), tw06 (#560), the host GPU stand-in's 36 matrices (#561). Closed as overtaken: #234, #266, #425. Corrected: #305 #367 #433 #434 #458 #494 #503 #518 #525 #528 #529 #532 #533 #541 #542. #503 waits for the console (`blocked`). The p1s #546 #547 #548 were moved from lane 8 to lane 7, or p3 tools would go first. Running: #407, #546, #547; no fourth worker, the machine is at a load of 30-50 with spyro-vita's and crash-recomp's loops beside us. `v3kwatch.sh` stops a run of ours whose `vita3k.txt` passes 100 MB (ShayVD/encore#201)
 - 2026-12-29T01:07Z **owner, in chat:** the Gummi ship's talk scenes lag and "the character heads look a bit bright and off", with the word to read the newest log off the Vita (read only; nothing else touched it). Three causes, all in #563's branch, which goes before the other fixes: the heads test the frame's alpha (DATE) through a CPU copy of the target, 4 a picture, ~82 of 99 ms (`datefetch=1`); a sampled target's alpha counted twice (#564, `tgtalpha=1`; every character's shadow changes with it, black before, half dark as on the PS2); the heads had no depth buffer (`headz=1`). `wmev=` plays the scene in Vita3K. Left: #566, 10 ms a picture of CPU uploads. Two player reports by migyanari, #562 (music gone after a pause) and #565 (Darkside faces away), are on the work list, no reply posted
 - 2026-12-29T03:05Z vita 7+8: #563 (with #564) passed its gate at e532b017 after five reviews; the field menu keeps a right background after the update (a frame that is read back builds its shaders first, shown in Vita3K with every shader made new). The two player reports are explained: Darkside turns by `acosf(0)`, one float step above the PS2's (#565), and the fight's music is lost when its scene is skipped before the last piece was asked for, or behind the port's own menu (#562; the fight's pause is not the cause). Both are being fixed on one branch, with a look at the first blow after a skipped scene. `runtime/autopilot/base-138` holds batch 138's build for relinks while batch 139 builds
+- 2026-12-29T03:14Z vita 7+8: batch 139 is open at 15762bb9 (#407, #563 with #564, #546; all three gates passed): package, routes and the Linux set are running. #548 (Atlantica's translucent order) has a worker: a player wrote on #414 that v0.4.6 fixes the picture's shape on a real Vita and runs about 20 % better, with Triton's Palace still in the teens (no reply posted). Filed #568: `atan2f` and 142 constants are one float step above the PS2's, the rest of Darkside's fault (#565); both must change together, one alone would make new wrong turns
