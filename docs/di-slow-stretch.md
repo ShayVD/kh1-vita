@@ -231,9 +231,9 @@ The windows above are 0.7.41's and older. The reads, the kept copies and the tex
 change is now felt as the game standing still for the GS worker, usually one to three times, mostly for 0.6 s or less
 each. The numbers are from 88 logs of the console, 0.8.322 to v0.4.6: `runtime/hw-0.8.322-free`, `-0.8.324`, `-0.8.325`,
 `-0.8.326` and `-0.4.6`. The `old-*` and `rel-*` runs in the first of them are older builds, the `v3k` folders are Vita3K's:
-all left out. A window is 2 s, and its lines follow the `watchdog` line that ends it. In the 42 logs without screenshots,
-121 windows within 480 frames of a room change (72 of them) have a frame of 300 ms or more: 112 of those frames took
-600 ms or less, the longest 970 ms.
+all left out. A window is 2 s, and its lines follow the `watchdog` line that ends it. The 42 logs without screenshots have
+72 room changes; within 480 frames after one, 121 windows have a frame of 300 ms or more: 112 of those frames took 600 ms
+or less, the longest 970 ms.
 
 | Traverse Town, 0.8.324 | A: the load | B: the first picture | C: the next picture |
 | --- | --- | --- | --- |
