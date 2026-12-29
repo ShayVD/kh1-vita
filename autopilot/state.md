@@ -30,23 +30,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "wr3dq60tb"
     },
     {
-      "issue": 547,
-      "branch": "perf/547-room-load-the-transfer-s-address-table",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-547",
-      "started_at": "2026-12-28T23:52Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/gsmem.c",
-        "host/vita/keys/keys_gs.c",
-        "tests/host/gsfast_test.c",
-        "docs/gs-worker-ops.md",
-        "docs/di-slow-stretch.md",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "workflow kh1-wave (second)",
-      "reported": true
-    },
-    {
       "issue": 522,
       "branch": "fix/522-decomp-d-00306850-and-d-00307226-are-one",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-522",
@@ -60,18 +43,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "workflow kh1-wave (522 with 340)",
       "reported": false
-    },
-    {
-      "issue": 334,
-      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
-      "started_at": "2026-12-26T16:52Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/final-boss-gpu.md"
-      ],
-      "agent": "a9ca4290fbee7999e",
-      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1178,7 +1149,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 141,
+    "lane": 7,
+    "branch": "batch/141",
+    "base": "af14b759",
+    "issues": [
+      565,
+      562,
+      548,
+      547,
+      334
+    ],
+    "merges": [
+      "f832c6c8",
+      "b32ed644",
+      "c14a83f8",
+      "23f4120c"
+    ],
+    "step": "testing"
+  },
   "external": [
     164,
     542
@@ -1291,54 +1281,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     }
   ],
   "gated_waiting": [],
-  "held": [
-    {
-      "issue": 565,
-      "branch": "fix/565-darkside-spawns-giving-its-back",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-565",
-      "started_at": "2026-12-29T03:02Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/black-after-scenes.md",
-        "docs/ee-rounding.md",
-        "docs/skip-run-stalls.md",
-        "host/null/main.c",
-        "host/port/sceneskip.c",
-        "host/port/sdk_host.c",
-        "host/port/snd.c",
-        "host/vita/keys/keys_audio.c",
-        "host/vita/keys/keys_game.c",
-        "host/vita/menu.c",
-        "tests/host/eeacos_test.c",
-        "tests/host/skipai_test.c",
-        "tests/host/skipmusic_test.c",
-        "tests/host/sndnext_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "workflow kh1-wave (third; carries #562 too)",
-      "reported": true,
-      "why": "gate passed 2026-12-29T11:39Z at 6d40d7ce (runs/gate-565-1.log); waits for batch 141 to open"
-    },
-    {
-      "issue": 548,
-      "branch": "perf/548-atlantica-order-the-map-s-translucent",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-548",
-      "started_at": "2026-12-29T03:10Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/natmap.c",
-        "host/include/platform/natmap.h",
-        "host/vita/keys/keys_natmap.c",
-        "tests/host/natmap_room_test.c",
-        "docs/native-map-renderer.md",
-        "docs/native-renderer-a.md",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "workflow kh1-wave (fourth)",
-      "reported": true,
-      "why": "gate passed 2026-12-29T11:58Z at 28b9fa4e (runs/gate-548-1.log); waits for batch 141 to open"
-    }
-  ]
+  "held": []
 }
 ```
 
@@ -2055,3 +1998,5 @@ continue.
 - 2026-12-29T11:49Z vita 7+8: the two work orders of wf_85355bf8-adc are checked and corrected (three agents, nothing refused): brief-573-575.md (one branch: 0 times a word nobody wrote is a 0, `vuzero=1`; drafts and 15 mutants in runs/issue-573-1/scout/give575) and brief-577.md (a weapon's shadow without its dead texture, `selftex=1`; the rule belongs in host/null/pipes.c; drafts in runs/issue-577-1/scout). The three tickets have the new texts and Files: on GitHub. #573+#575 starts when batch 140 is on develop (docs/missing-limbs.md comes with it) and the machine has room; #577 after #567 (its patch goes on with `git apply -3`). For the coordinator: both branches bring a block for tests/port_selftest.sh as a patch, #577's behind jcdiag_test's lines; the next seed needs f/BC/BCDEE577CCE70E46.gxp from v4/. A find for later: snapshots that are no weapon's (di3scene 721, dcscene 309, di3skip 292, di 165) cost two uncounted scenes each, what draws them is not known.
 - 2026-12-29T12:01Z vita 7: the shadow design is done (wf_1350b78f-903: one fact reader, two designs, one judge; nothing refused) and is #582 (p1): shadows 1 to n-1 go into a ring of five targets of their own and the ground reads them with four taps, so the capture and its copy go (`shdirect=1`): 9/15/21/45 scenes become 5/7/10/19 at 3/5/7/15 shadows, 0 pixels different at the usual alpha in the native prototype on #567's branch. By the console logs the game holds 30 a second up to six shadows and falls from seven on (29.0, 26.3, 25.4 at seven, eight, nine); expected 7 to 10 ms of GPU less a picture there, not measured. Order: wf/brief-582.md, prototype runs/issue-582-1/scout. Needs #567 and #577 in its base; #570 changes the same lines. The capture is opaque (PRIM 0x116, no ABE: read again by the coordinator); gxmrec.c's comment and seven places in docs/shadow-copies.md say it blends. #548's gate: PASS at 28b9fa4e (11:58); 547 and 334 follow.
 - 2026-12-29T12:12Z vita 8: batch 140 landed as 55235597 (#569, the missing arms and legs; KH-Vita-0.8.328-batch140.vpk, SHA-1 efa2dde6): 11 routes rc 0, the Linux set PASS (148 parts, 4,145 s, no FAIL), two counters judged by hand (dj gpu.gsreads: spread; po7 natobj.native: the lost reset of #581). Next, on the owner's word of 2026-12-29: the reply on #569, the install on the Vita and runtime/hw-0.8.328's 26 runs. Batch 141 (0.8.329) waits for the gates of 547 and 334.
+- 2026-12-29T12:19Z vita 7+8: 0.8.328 is on the owner's Vita since 12:12:47 (READBACK IDENTICAL), runtime/hw-0.8.328/check.sh plays its 26 runs until about 13:45. menu1 (the first start after 0.4.6): the field menu has its background on its first opening. The reply on #569 is posted (left open). #547's gate: PASS at 4f91b8e7 (12:16). Batch 141 (0.8.329) is open on af14b759 with #565 and #562, #548, #547; its tree is the trial merge 081eca94 without #334's document, so the whole Linux set, the Mac's set and the rehearsal's eleven routes already stand for it. #334 (one document) joins when its gate is through; the gate holds the build lock until then anyway. The batch's Linux set is in the container queue (linux141.sh). Relink base for the next workers: runtime/autopilot/base-140; their brief: brief-wave-141.md, wf/wave141.js. The worktree of #573 with #575 is made; its worker starts when #567's or #522's is done.
+- 2026-12-29T12:31Z batch 141 is whole: #334's gate passed (a document only) and it is merged (23f4120c); the build with the 11 routes starts, the Linux set is third in the container queue. Vita session 0.8.328: the first Gummi runs sat in the load menu (the pad counted DOWNs from the newest save, which is another one on this card); played again with `saveslot=6`, and every run now stops the session when it does not reach its room.
