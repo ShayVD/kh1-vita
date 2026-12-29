@@ -259,22 +259,32 @@
         "bug"
       ],
       "files": [
+        "host/ovr/ik.c",
+        "host/ovr/mdl.c",
+        "host/ovr/motion.c",
+        "host/ovr/mdlnew.c",
+        "host/ovr/overrides.tsv",
         "host/port/natobj.c",
-        "host/port/natdraw.c",
-        "host/port/vu1.c",
+        "host/vita/keys/keys_natobj.c",
+        "tests/host/aimbone_test.c",
         "tests/host/natobj_test.c",
-        "docs/native-objects-renderer.md"
+        "tests/port_selftest.sh",
+        "docs/native-objects-renderer.md",
+        "docs/missing-limbs.md"
       ],
       "depends": [],
       "done": [
-        "The pieces that go missing are named as data (which parts of which models, and what they share that the drawn ones do not).",
-        "The cause is shown, not guessed: by the player's log, by a small native test or in Vita3K, with the state of play that brings it on.",
-        "A test fails without the fix; the characters of the report's scenes are whole in Vita3K with the state forced.",
-        "Whether v0.4.0 had the same cause (the report's two pictures of 2026-12-12) is answered."
+        "A test fails without the fix and passes with it: a limb's aim bone whose never-written word (the pose block's fourth translation number) holds a NaN or an infinity gives the same matrices as with 0; for finite words not one bit changes. In both forms, the port's and the game's C.",
+        "A test key puts such a word into every new character: with the fix's switch off the arms and legs vanish in Vita3K, with it on the pictures are those of a run without the test key.",
+        "The log says when a character's word was bad (model, bone, word), so that the next player's log can prove or refute that this was the cause.",
+        "Other copies of a lane nobody writes, in the pose code, are listed with whether they can reach a picture.",
+        "Whether v0.4.0 (and issue 381 on v0.3) had the same cause is answered: yes, the code is the same in all four releases."
       ],
       "notes": [
-        "Reported by a player on v0.4.6 on 2026-12-29, with pictures and a zip of logs. Whole pieces (an arm, a ponytail's middle, the legs between trousers and shoes) are missing for many seconds in some cutscenes; hands, feet, heads and torsos are drawn. Issue 381 (v0.3) said the same of legs and waist.",
-        "The files above are a first guess: the scouts' answer (runtime/autopilot/runs/issue-569-scout/, not in Git) decides.",
+        "Reported by a player on v0.4.6 on 2026-12-29, with pictures and a zip of logs. Whole limbs (an arm, a leg with the waistband) are missing for as long as the character is there. Issue 381 (v0.3) said the same of legs and waist.",
+        "Three investigators found the same cause on their own (runtime/autopilot/runs/issue-569-scout/, not in Git): func_001617c0 leaves the word as the game's heap had it, host/ovr/ik.c's aim case copies it, and 0 x NaN is a NaN here and 0 on the PS2.",
+        "The Hades picture of the report shows a whole model: his forearms are made like that.",
+        "Brief: runtime/autopilot/wf/brief-569-fix.md. The branch is cut from batch/139's head.",
         "The zip is downloaded only on the owner's yes. Nothing is commented on the issue without it either.",
         "kb: none"
       ]
