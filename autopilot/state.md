@@ -11,29 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 565,
-      "branch": "fix/565-darkside-spawns-giving-its-back",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-565",
-      "started_at": "2026-12-29T03:02Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/sdk_host.c",
-        "host/port/sceneskip.c",
-        "host/port/snd.c",
-        "host/vita/keys/keys_game.c",
-        "host/vita/menu.c",
-        "host/null/main.c",
-        "tests/host/eeacos_test.c",
-        "tests/host/skipmusic_test.c",
-        "tests/host/sndnext_test.c",
-        "tests/port_selftest.sh",
-        "docs/ee-rounding.md",
-        "docs/black-after-scenes.md",
-        "docs/skip-run-stalls.md"
-      ],
-      "agent": "workflow kh1-wave (third; carries #562 too)"
-    },
-    {
       "issue": 548,
       "branch": "perf/548-atlantica-order-the-map-s-translucent",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-548",
@@ -1259,6 +1236,32 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "workflow kh1-wave (second)",
       "reported": true
+    },
+    {
+      "issue": 565,
+      "branch": "fix/565-darkside-spawns-giving-its-back",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-565",
+      "started_at": "2026-12-29T03:02Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/black-after-scenes.md",
+        "docs/ee-rounding.md",
+        "docs/skip-run-stalls.md",
+        "host/null/main.c",
+        "host/port/sceneskip.c",
+        "host/port/sdk_host.c",
+        "host/port/snd.c",
+        "host/vita/keys/keys_audio.c",
+        "host/vita/keys/keys_game.c",
+        "host/vita/menu.c",
+        "tests/host/eeacos_test.c",
+        "tests/host/skipai_test.c",
+        "tests/host/skipmusic_test.c",
+        "tests/host/sndnext_test.c",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "workflow kh1-wave (third; carries #562 too)",
+      "reported": true
     }
   ]
 }
@@ -1949,3 +1952,4 @@ continue.
 - 2026-12-29T05:43Z vita 8: #569's worker stopped by the coordinator after four minutes (it had only read): it was started as the fourth worker while another project's containers were busy, against the playbook's Machine rule. Nothing changed in its worktree; the attempt does not count. Start it again (wave140.js, brief 569-fix, worktree and branch as they are) once a slot is free and `docker stats` shows no other project's busy container.
 - 2026-12-29T06:08Z vita 7: #547's fix round done (d5fe7862): the review's one fault (a Wonderland load named as Destiny Islands) is corrected, 11 logs of other builds taken out of its counts, the selftest lines (three mutants, and a check mode that compares nothing) committed, the ticket's Files widened by tests/port_selftest.sh. The Vita code is the same bytes as the reviewed one. Gate: FAIL refused (its worker's `rm -rf` of two temp folders of its own): held with needs-owner, as #334; the rest of the gate has not run. #569 still waits: spyro-vita's gate and two other projects' containers are busy (load 27).
 - 2026-12-29T06:05Z vita 7+8: #565 with #562 (eec140b2) and #548 (053fb2c4) are done, nothing refused; their reviewers are at work. Both go into batch 140 when they hold. Filed #573 (Wonderland: an actor's place a NaN about 220 frames after a scene, repaired at once; three times in the owner's logs of 2026-12-28).
+- 2026-12-29T06:28Z vita 8: #565 with #562 reviewed: good, with notes; no fault in the code. Closed by the coordinator (3902501e): skipai_test never ran libraries 54, 55, 347 and 470 (54 is the one the scene uses): 102 checks now, 23 mutants caught; the scan's table corrected (7 of 239 places come after the event's end, the longest wait is 91 vblanks). Known limit, in the docs: START in the scene's last two frames gives the first blow 128 or 255 frames after the end instead of 382. Gate: FAIL refused, on the sentence "No command or edit was refused."; its transcript has 436 tool results and no refusal. Held for the owner's word with #334 and #547; #548's report says "Refused: nothing." and will stop the same way. The four branches merge with develop and with each other without conflicts.
