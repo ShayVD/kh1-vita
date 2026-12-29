@@ -422,10 +422,13 @@ static u32 fbmsk_merge(u32 out, u32 dst, u32 fbmsk) {
     return (out & ~m) | (dst & m);
 }
 
+static f32 fetch_nudge = 1.0f; /* 2026-12-29: the Vita's GPU hands a shader its inputs a few ULPs off (fast_form's `nudge`) */
 static u32 fetch_case(const KH1DrawState *ds, u32 cs, u32 dst) {
+    u32 i;
     memset(run.v[KH1_SV_COL], 0, sizeof run.v[0]);
     unorm4(run.v[KH1_SV_COL], cs);
     set4(run.v[KH1_SV_DST], (f32)(dst & 0xFF), (f32)(dst >> 8 & 0xFF), (f32)(dst >> 16 & 0xFF), (f32)(dst >> 24));
+    for (i = 0; i < 4; i++) run.v[KH1_SV_COL][i] *= fetch_nudge, run.v[KH1_SV_DST][i] *= fetch_nudge;
     exec(text);
     (void)ds;
     return out8(run.v[KH1_SV_OCOLOR]);
@@ -590,7 +593,6 @@ static void atest(void) {
     CHECK("atest: DATE's set-up discards where kh1_atest_date_mark is 0, at the pixel's texel", !bad);
 }
 
-static u32 fetch_case(const KH1DrawState *d, u32 cs, u32 dst);
 /* 2026-12-29 (#563, drawstate.h KH1_DATE_*): DATE in the draw's own shader, which reads the frame: every stored alpha, DATM 0 / 1,
  * with a blend, without one, with a kept channel and with an alpha test: drawn where kh1_atest_date_mark says and the test
  * passes, and then what the GS blends (blend.h's model of a frame read) */
@@ -603,7 +605,7 @@ static void datefetch(void) {
         { 0, 0x44, 0, 0xFF000000u, 0x3C000 }, /* the frame's alpha kept */
         { 1, 0x64, 0x40, 0xFFFFFF, 0x3C000 }, /* only the alpha written */
     };
-    u32 i, m, a, as, bad = 0, n = 0, old = 0;
+    u32 i, m, a, as, bad = 0, nbad = 0, n = 0, old = 0;
     int was = kh1_drawstate_datefetch;
     kh1_drawstate_datefetch = 1;
     for (i = 0; i < sizeof st / sizeof st[0]; i++)
@@ -632,6 +634,14 @@ static void datefetch(void) {
                         if (!bad++) printf("shadergen_test: DATE in the draw %u DATM %u: stored %02x As %02x discarded %d\n", i, m, a, vals[as], run.discarded);
                         continue;
                     }
+                    for (k = 0; k < 2; k++) { /* each input a few ULPs off either way: the same pixels drawn */
+                        fetch_nudge = k ? 1.0f + 1.0f / 2048.0f : 1.0f - 1.0f / 2048.0f;
+                        fetch_case(&ds, cs, dst);
+                        if (run.discarded != !drawn && !nbad++)
+                            printf("shadergen_test: DATE in the draw %u DATM %u: stored %02x As %02x, inputs x %.6f: discarded %d\n", i, m, a, vals[as],
+                                   (double)fetch_nudge, run.discarded);
+                    }
+                    fetch_nudge = 1.0f;
                     if (!drawn) continue;
                     want = (st[i].abe ? kh1_blend_gs(st[i].alpha, st[i].fix, cs, cd, 0) : cs) & 0xFFFFFF;
                     want |= kh1_blend_store_alpha(vals[as]) << 24;
@@ -643,6 +653,7 @@ static void datefetch(void) {
         }
     printf("shadergen_test: DATE in the draw's shader: %u cases, %u states not drawn so\n", n, old);
     CHECK("DATE in the draw: drawn where the frame's alpha bit is DATM and the test passes, the GS's pixel", !bad && !old && n);
+    CHECK("DATE in the draw: the same pixels with each input a few ULPs off (the Vita's GPU)", !nbad);
     kh1_drawstate_datefetch = was;
 }
 

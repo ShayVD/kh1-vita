@@ -324,6 +324,12 @@ The log says `kh1-facts: frame N: wmev=tz_start: every course starts with it` wh
 ~7,200, the lower at ~7,500, both close at ~8,800. The disc's other flight scenes: `dc_start`, `meet_ship`, `meet_whale`,
 `tw_return` (not tried; what each asks of the story is not looked up).
 
+**No ship shows in it, only its engines' flames: that is the game's.** `func_00f43430` (wm.x, a flight's main) clears
+D_00F9B1C8, makes the ship and its flames (`func_00f307b0`), plays the course's start event to its end (`func_00f46cb8(64, 1)`)
+and only then sets D_00F9B1C8, without which the draw loop (`func_00f42f20`) neither uploads the ship's textures nor calls its
+draw (`func_00f344f0`). The flames are effects, drawn by another path. Only a flight that begins with the warp's arrival
+(`func_00f422c0`, D_00F850BC) has the ship on the screen in its start event.
+
 On the console this is the scene for the pictures a second (`datefetch=1` against `0`: 9 pictures a second before #563) and
 for the heads' looks (`tgtalpha=1` against `0`: the colours; `headz=1` against `0`: what is in front). In Vita3K the heads show
 only with `datefetch=1` (docs/target-snapshots.md "DATE in the draw's own shader").

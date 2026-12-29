@@ -118,6 +118,20 @@ samples, and gives a draw of a target the shader that reads the alpha back (`KH1
 floor(a8 x 128 / 255 + 0.5), which is `kh1_blend_load_alpha` for every byte. A draw whose texel alpha goes nowhere (no alpha test,
 no blend by As, no alpha written, no frame read) keeps its shader, and the port's own copies (`KH1_TFX_COPY`) keep the byte.
 
+**Every character's shadow changes with it.** `gfx/shadow.nostrict.c`'s `func_00127c20` draws the shadow's model with the colour
+(0, 0, 0, A) into the buffer at FBP 0x1D0; a sprite without a blend copies it to FBP 0x1B0; the ground's triangles take that as
+their texture (MODULATE, vertex colour 0x80) under ALPHA_2 0x44, (Cs - Cd) x As + Cd. A = 64 x (1 - height / 300) x the object's
+own alpha x the strength the map gives the ground there: the fourth number of the ground triangle's colour, 128 for full
+(`func_00142388`, `func_00105c98`: sixteen colours a map, e[4] of its .bin). So on the PS2 the ground under a character who stands
+on it keeps at least half of its colour (1 - 64 / 128), and more on a patch with a lower strength. The port read the alpha twice
+from a target, at the copy and on the ground: 64 became 128 and then 255, so every shadow was black, whatever the map said, and
+stayed black until its character was well off the ground.
+
+Checked against the game's data in Deep Jungle's Bamboo Thicket (the `dj` route, Vita3K, frame 3,500). That map's sixteen strengths
+run from 60 to 128. Measured across 618 edges of the shadows (4 pixels each side), the ground keeps 0.704 of its colour (median). A
+strength of 77, which three of the sixteen have, makes A = 38 and leaves 1 - 38 / 128 = 0.703; the nearest others give 0.727 (70) and
+0.625 (96). The build before it left 0.00. With `tgtalpha=0` the pictures are the old build's byte for byte.
+
 It is the cause behind the Stealth Sneak's cloak too (docs/gs-clut-readback.md "The cloak's look"): `cloakalpha=1` halved the
 vertices' alpha for that one effect. With `tgtalpha=1` the cloak's colour is the program's again; `tgtalpha=0` puts both back as
 they were.

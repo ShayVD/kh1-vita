@@ -565,8 +565,9 @@ u32 kh1_shader_frag_cg(const KH1ShaderKey *k, char *buf, u32 cap) {
         else st(&g, "r5.z", F_SUB, "0.5", "r5.z", 0);
         st(&g, 0, F_CLIP, "r5.z", 0, 0);
     }
-    if (k->datm) { /* DATE (drawstate.h KH1_DATE_*): the frame's alpha bit 7 is its stored 1.0, the byte 255 */
-        st(&g, "r5.z", F_STEP, "255.0", "dst.w", 0);
+    if (k->datm) { /* DATE (drawstate.h KH1_DATE_*): the frame's alpha bit 7 is its stored 1.0, the byte 255; half a step of
+                    * margin, as the Vita's GPU may hand a shader its inputs a few ULPs off (the alpha test's roundings) */
+        st(&g, "r5.z", F_STEP, "254.5", "dst.w", 0);
         st(&g, "r5.z", F_SUB, k->datm == KH1_DATE_ONE ? "r5.z" : "0.5", k->datm == KH1_DATE_ONE ? "0.5" : "r5.z", 0);
         st(&g, 0, F_CLIP, "r5.z", 0, 0);
     }
