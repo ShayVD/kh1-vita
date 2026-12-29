@@ -264,17 +264,12 @@
       ],
       "files": [
         "host/ovr/ik.c",
-        "host/ovr/mdl.c",
-        "host/ovr/motion.c",
-        "host/ovr/mdlnew.c",
-        "host/ovr/overrides.tsv",
-        "host/port/natobj.c",
         "host/vita/keys/keys_natobj.c",
         "tests/host/aimbone_test.c",
-        "tests/host/natobj_test.c",
         "tests/port_selftest.sh",
+        "docs/missing-limbs.md",
         "docs/native-objects-renderer.md",
-        "docs/missing-limbs.md"
+        "docs/README.md"
       ],
       "depends": [],
       "done": [
