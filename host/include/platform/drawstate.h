@@ -53,7 +53,7 @@ enum { KH1_DATE_ZERO = 2, KH1_DATE_ONE = 3 };
 typedef struct {
     u8 tex;       /* 0: no texture (TME 0), else texfmt.h's KH1_TEXFMT_* the texture uploads as */
     u8 texa;      /* the shader takes A from TEXA (texfmt.h: CT24 / CT16 and their Z twins) */
-    u8 tfx, tcc;  /* texfunc.h's TFX and TCC (with a texture); 2026-12-29: TCC KH1_TCC_TGT, below */
+    u8 tfx, tcc;  /* texfunc.h's TFX and TCC (with a texture); 2026-12-29: TCC KH1_TCC_TGT, above */
     u8 fst;       /* 1: UV (no divide), 0: ST / Q (the shader divides) */
     u8 fog;       /* FGE: fog.h's step */
     u8 pre_a, pre_d; /* blend.h's pre-scale, + 2 (so -1 .. 1 are 1 .. 3) */
@@ -66,7 +66,7 @@ typedef struct {
     u8 setup;     /* 1: DATE's set-up shader (samples the target's alpha, discards, no colour); 2: its clear
                    * (session 129: no sample, no discard, no colour) */
     u8 datm;      /* the set-up's DATM: it keeps the pixels whose stored alpha is 1.0 when 1, below it when 0; 2026-12-29:
-                   * a draw's own (fetch 1 / 2): KH1_DATE_*, below, 0 none */
+                   * a draw's own (fetch 1 / 2): KH1_DATE_*, above, 0 none */
     /* a frame read's own (fetch 1 / 2, else 0; renderer-spec 4.13 "Session 128"): */
     u8 fabcd;     /* fetch 1: ALPHA's A / B / C / D byte (the shader runs the GS's formula with it) */
     u8 fpsm;      /* the frame: 0 CT32, 1 CT24 (Ad is 0x80, no alpha stored), 2 CT16 / CT16S */

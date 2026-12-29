@@ -31,9 +31,11 @@
  *                             the save it means on any card.  A slot that is empty or cannot be read: the log says so
  *                             and no save can be loaded.  0, the default: the game's own choice
  *       wmev=NAME[,OFF,VAL]   2026-12-29 (#563, docs/autopilot-routes.md "A Gummi ship talk scene"; for test routes
- *                             only): every Gummi flight starts with the world map's event NAME (worldmap/ev/NAME.ev),
- *                             after save block 2's byte OFF is set to VAL in memory, so that the scene plays on a save
- *                             that has seen it.  tz_start,0x2f3,0: the talk before the first landing in Deep Jungle
+ *                             only): every Gummi flight starts with the world map's event NAME (worldmap/ev/NAME.ev);
+ *                             before the first one of the run save block 2's byte OFF is set to VAL in memory, so that
+ *                             the scene plays on a save that has seen it (a later flight finds the byte as the scene left
+ *                             it).  A save made in such a run would hold that byte: do not save.  tz_start,0x2f3,0: the
+ *                             talk before the first landing in Deep Jungle
  *       killat=F[,STEP[,END]] 2026-12-26 (#527, docs/DEBUG.md "Reaching a boss's explosion"): a diagnostic, off by default,
  *                             that changes the game: from frame F, every STEP frames (60) until frame END (0: no end)
  *                             the next live enemy in turn gets HP 0 and the game's own death event, so a test route

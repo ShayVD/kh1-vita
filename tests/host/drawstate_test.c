@@ -301,6 +301,54 @@ static void game(void) {
     r.frame_hi = 0x5A;
     kh1_drawstate_of(&r, &d);
     CHECK("DATE with a mask the shader cannot merge: the set-up", d.setup && !d.pipe[0].shader.datm);
+    {   /* FBMSK's bytes either side of what the shader merges: a whole byte, or in R, G and B its low or its high bits */
+        static const struct { u32 psm, fbmsk; int own; } fm[] = {
+            { 0, 0x00000001, 1 }, { 0, 0x0000F000, 1 }, { 0, 0x00FF0000, 1 }, { 0, 0xFF000000u, 1 }, { 0, 0xFF0000F0u, 1 },
+            { 0, 0x00020000, 0 }, { 0, 0x01000000, 0 }, { 0, 0xF0000000u, 0 }, { 0, 0x5A000000, 0 },
+            { 1, 0, 0 }, { 1, 0x00000001, 0 }, { 2, 0, 0 }, { 0xA, 0, 0 },
+        };
+        u32 i, wrong = 0;
+        for (i = 0; i < sizeof fm / sizeof fm[0]; i++) {
+            env(&r, 6);
+            r.test_lo = test_word(1, 7, 0, 0, 1, 1, 1, 1);
+            r.frame_lo = (r.frame_lo & ~(63u << 24)) | fm[i].psm << 24;
+            r.frame_hi = fm[i].fbmsk;
+            kh1_drawstate_of(&r, &d);
+            if (fm[i].own ? d.setup || d.n != 1 || d.pipe[0].shader.datm != KH1_DATE_ONE || d.pipe[0].mask != 0xF || d.pipe[0].stencil ||
+                            d.pipe[0].shader.fbm[3] != fm[i].fbmsk >> 24
+                          : !d.setup || d.pipe[0].shader.datm || d.pipe[0].stencil != 1) {
+                printf("drawstate_test: DATE, frame format %02x, FBMSK %08x: %s\n", fm[i].psm, fm[i].fbmsk, d.setup ? "the set-up" : "its own shader");
+                wrong++;
+            }
+        }
+        CHECK("DATE in the draw's shader for a CT32 frame and a mask it merges, writing every channel; the set-up for the rest", !wrong);
+        env(&r, 6);
+        r.test_lo = test_word(1, 7, 0, 0, 1, 1, 1, 1);
+        r.frame_hi = 0xFFFFFFFFu;
+        r.zbuf_hi = 0; /* only Z written */
+        kh1_drawstate_of(&r, &d);
+        CHECK("DATE with only the Z written: the set-up", d.n && d.setup && !d.pipe[0].shader.datm);
+        /* fxnodiscard's alpha 0 in place of a discard is for a draw without DATE */
+        env(&r, 6);
+        r.test_lo = test_word(1, 7, 0, 0, 1, 1, 1, 1);
+        r.frame_hi = 0xFF000000u;
+        r.zbuf_hi = 1;
+        r.prim |= 1 << 6;
+        r.alpha_lo = 0x44;
+        kh1_drawstate_nodiscard = 1;
+        kh1_drawstate_of(&r, &d);
+        CHECK("DATE in the draw's shader keeps its discard under fxnodiscard=1", d.n == 1 && d.pipe[0].shader.datm == KH1_DATE_ONE &&
+              d.pipe[0].shader.discard == KH1_DISCARD_FAIL);
+        kh1_drawstate_datefetch = 0;
+        kh1_drawstate_of(&r, &d);
+        CHECK("... and so does DATE by the stencil", d.n == 1 && d.setup && d.pipe[0].stencil == 1 && d.pipe[0].blend &&
+              d.pipe[0].shader.discard == KH1_DISCARD_FAIL);
+        r.test_lo &= ~(1u << 14);
+        kh1_drawstate_of(&r, &d);
+        CHECK("... where the same draw without DATE has none", d.n == 1 && !d.setup && d.pipe[0].shader.discard == KH1_DISCARD_NONE);
+        kh1_drawstate_nodiscard = 0;
+        kh1_drawstate_datefetch = 1;
+    }
     env(&r, 6);
     r.test_lo = test_word(1, 6, 0x40, 1, 1, 1, 1, 2);
     kh1_drawstate_of(&r, &d);

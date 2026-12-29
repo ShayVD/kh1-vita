@@ -700,9 +700,10 @@ on the canvas's columns, so the parts read the scene at their own place (above).
 - `grabjoin=1: G screen grabs ..., J joined (dropped)`: J ~ G - pictures, 3D scenes ~2-4 a picture, pictures ~60 a
   window.
 - `shcopy=1:` copying the shadows (no check 22).
-- The `natp-rest` line ends `cloakalpha=1`.
+- The `natp-rest` line ends `cloakalpha=0 (tgtalpha=1)`: the shader reads the grab's alpha back, and this patch is off.
 - The boss shows the scene behind it, blurred.
-- One run each with `cloakalpha=0`, `grabjoin=0` and `grabcanvas=0` restores the old path for that switch.
+- One run each with `grabjoin=0` and `grabcanvas=0` restores the old path for that switch. The old white look needs
+  both `tgtalpha=0` and `cloakalpha=0`; with `tgtalpha=1`, `cloakalpha=` changes nothing.
 
 ## The palette animations on the CPU (config `clutcpu=`, default 1; 2026-12-28, #413)
 

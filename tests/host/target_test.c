@@ -190,8 +190,8 @@ static void scissor(void) {
 
 static void alias(void) {
     u32 a, b, n = 0, sym = 1;
-    for (a = 0; a < KH1_RT_COUNT + 3; a++)
-        for (b = 0; b < KH1_RT_COUNT + 3; b++) {
+    for (a = 0; a < KH1_RT_COUNT + KH1_DS_COUNT; a++)
+        for (b = 0; b < KH1_RT_COUNT + KH1_DS_COUNT; b++) {
             if (kh1_target_alias(a, b) != kh1_target_alias(b, a)) sym = 0;
             if (a < b && kh1_target_alias(a, b)) n++;
         }

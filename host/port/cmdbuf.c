@@ -5419,7 +5419,9 @@ void kh1_cmd_frame(KH1CmdRec *r) {
         int last = p->tgt < KH1_CMD_TARGETS && w[p->tgt] == (s32)i;
         if (last && p->rt == KH1_RT_DISPLAY) p->why |= KH1_WHY_DISPLAY;
         p->store = p->why ? KH1_STORE_STORE : last ? KH1_STORE_OPEN : KH1_STORE_DISCARD;
-        /* (the talking heads' never waits for the next frame: each head writes the whole of it before it tests it) */
+        /* (the talking heads' never waits for the next frame: each head writes the whole of it before it tests it.  wm.x
+         * func_00f21260 is all that draws them, and its whole clear is in the head's own packet; a head without one would
+         * load what was discarded here) */
         p->dstore = p->dwhy ? KH1_STORE_STORE : p->depth < KH1_DS_HEAD && p->zwrite && dw[p->depth] == (s32)i ? KH1_STORE_OPEN
                     : KH1_STORE_DISCARD;
         count_store(fc, p);

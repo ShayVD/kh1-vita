@@ -27,6 +27,8 @@
  *             kh1_blend_gpu's pixel (the GS's formula on what the target holds), Ad read back for every
  *             stored byte, and FBMSK's per-bit merges (the shadow casters' 0x00000001 among them) are the
  *             GS's bits; the mask shapes with no float form are not generated
+ *   date      (2026-12-29, #563) DATE in the draw's own shader: every stored alpha under DATM 0 / 1, and again with the
+ *             inputs a few ULPs off; every FBMSK byte a state can have has a shader or the set-up
  *   fast      (0.0.97, docs/gpu-fill.md) the fast form (KH1ShaderKey.fast 1 / 2) against the exact one over random
  *             keys, colours, texels, fog and uniforms: the same discards (but for As within a step of AREF), each
  *             output byte within 8 of the exact shader's (under 2 % more than 2: a pre-scale
@@ -654,6 +656,52 @@ static void datefetch(void) {
     printf("shadergen_test: DATE in the draw's shader: %u cases, %u states not drawn so\n", n, old);
     CHECK("DATE in the draw: drawn where the frame's alpha bit is DATM and the test passes, the GS's pixel", !bad && !old && n);
     CHECK("DATE in the draw: the same pixels with each input a few ULPs off (the Vita's GPU)", !nbad);
+    kh1_drawstate_datefetch = was;
+}
+
+/* drawstate.c (date_in_draw) and shadergen.c hold the frame read's masks each in its own words: a state the first lets through
+ * and the second refuses would not be drawn at all, its set-up gone.  Every byte of FBMSK in each channel and in all four,
+ * four frame formats, no blend / a fixed-function one / a frame read: each state has its own shader or the set-up */
+static void dateshader(void) {
+    static const u32 psms[4] = { 0x00, 0x01, 0x02, 0x0A }, forms[3] = { 0, 0x44, 0x46 };
+    const int was = kh1_drawstate_datefetch;
+    u32 p, ch, m, f, t, own = 0, set = 0, lost = 0, both = 0;
+    KH1ShaderKey k;
+    kh1_drawstate_datefetch = 1;
+    for (p = 0; p < 4; p++)
+        for (ch = 0; ch < 5; ch++)
+            for (m = 0; m < 256; m++)
+                for (f = 0; f < 3; f++)
+                    for (t = 0; t < 4; t++) {
+                        KH1DrawRegs r;
+                        KH1DrawState ds;
+                        memset(&r, 0, sizeof r);
+                        r.prim = 6 | (f != 0) << 6;
+                        r.alpha_lo = forms[f];
+                        r.frame_lo = 0xD0 | 8 << 16 | psms[p] << 24;
+                        r.frame_hi = ch < 4 ? m << ch * 8 : m * 0x01010101u;
+                        r.test_lo = (t & 1 ? 1 | 6 << 1 | 4 << 4 : 0) | 1 << 14 | (t >> 1) << 15 | 1 << 16 | 2 << 17;
+                        r.zbuf_hi = 1;
+                        kh1_drawstate_of(&r, &ds);
+                        if (!ds.n) continue; /* (nothing written) */
+                        set += ds.setup;
+                        if (!ds.pipe[0].shader.datm) continue;
+                        own++;
+                        both += ds.setup || ds.n != 1;
+                        if (!frag(&ds.pipe[0].shader) && !lost++)
+                            printf("shadergen_test: DATE: no shader for frame %02x FBMSK %08x ALPHA %02x TEST %05x\n", psms[p], r.frame_hi, forms[f], r.test_lo);
+                    }
+    printf("shadergen_test: DATE: %u states tested in the draw's shader, %u by the set-up\n", own, set);
+    CHECK("DATE: a state tested in the draw's own shader has one, and no set-up besides", own && set && !lost && !both);
+    k = key0();
+    k.datm = KH1_DATE_ONE; /* no frame read: nothing to test */
+    m = frag(&k) != 0;
+    k.fetch = 1;
+    k.fabcd = 0x44;
+    m |= !frag(&k);
+    k.fpsm = 1; /* a CT24 frame has no alpha */
+    m |= frag(&k) != 0;
+    CHECK("DATE: a key that tests it without reading a CT32 frame is refused", !m);
     kh1_drawstate_datefetch = was;
 }
 
@@ -1854,6 +1902,7 @@ int main(void) {
     blend();
     atest();
     datefetch();
+    dateshader();
     texfmt();
     sampler();
     vertex();
