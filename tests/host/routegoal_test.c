@@ -26,7 +26,7 @@
 #include "platform/room.h"
 
 /* the game's, as far as room.c names it */
-u8 D_003F8380[KH1_ROOM_SAVE_BYTES], D_004E4528[16 * 0x4C];
+u8 D_003F8380[KH1_ROOM_SAVE_BYTES], D_003F9F80[0x400], D_004E4528[16 * 0x4C];
 static f32 player[16];
 u8 *D_002E26A0[3];
 s32 D_002BC128, D_002BC130, D_002BCDA8, D_006437DC, D_006437C0, D_003F720C, D_003F73A4, D_0037A378;
