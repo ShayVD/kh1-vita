@@ -14,7 +14,8 @@
  * packs', then a summary when the counts change, at most once a 600 frames.
  *
  *   wm_00f2c518  the flight's setup from the ship (buttons, speeds, the boost kind D_00F8C284: 0 = no boost
- *                block, so the boost button does nothing): logged once per call.
+ *                block, so the boost button does nothing): logged once per call.  Not only for the log: it also tells
+ *                host/null/room.c that a flight began, for a test route's goal=flight (#407).
  *   wm_00f2fa68 / wm_00f2fcf8 / wm_00f2fc50  the boost, the brake and the brake's release: counted (summary).
  *
  * 0.0.229's log: no spawn at all in the flight; the cause was func_00f2f400's loop over the ship's pieces, cut to one
@@ -23,6 +24,7 @@
 #include <stdint.h>
 #include "common.h"
 #include "data/pieces/D_00364130.h"
+#include "platform/room.h"
 
 typedef struct { s32 data, size, id, pad0C, mask1, mask2; u64 mask3; } GsItem;
 typedef struct { u8 pad0[0xC]; s32 n; GsItem items[1]; } GsPack;
@@ -97,6 +99,7 @@ void wm_00f2ee48(s32 arg0) {
 
 void wm_00f2c518(void *a) {
     kh1c_wm_00f2c518(a);
+    kh1_room_goal_flight(); /* #407: the gummi route's goal, whatever becomes of the line below */
     printf("kh1-gumshot: f%lu flight setup: buttons boost %04x brake %04x special %04x laser %04x missile %04x; boost "
            "kind %d (0: no boost block), C280 %d C288 %d, partner %d; speed %.3f (brake %.3f, boost %.3f), turn %.3f\n",
            kh1_host_frame(), wm_D_00F8C154, wm_D_00F8C158, wm_D_00F8C15C, wm_D_00F8C164, wm_D_00F8C160, wm_D_00F8C284,

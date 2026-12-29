@@ -6806,7 +6806,8 @@ static void report_targets(void) {
         const char *what;
         if (t[i].psm >= 0x30)
             what = t[i].bp == 0xE00 && t[i].psm == 0x31 ? "the main depth" : t[i].bp == 0x3800 && t[i].psm == 0x3A
-                   ? "the shadow depth" : "an UNKNOWN depth buffer";
+                   ? "the shadow depth" : t[i].bp == 0x3000 && t[i].psm == 0x31 ? "the talking heads' depth"
+                   : "an UNKNOWN depth buffer";
         else
             what = names[kh1_target_id(t[i].bp / 32, t[i].bw, t[i].psm)];
         printf("kh1-host:   port target %d bp %04x bw %u psm %02x: %s\n", i + 1, t[i].bp, t[i].bw, t[i].psm, what);

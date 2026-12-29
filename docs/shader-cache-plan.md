@@ -231,6 +231,11 @@ the start had: a new install with the 211 still compiled 12 fragment shaders.
   the shaders. A seed from an older build then helps only for the shaders that did not change. The rest are dead
   weight, never a wrong shader. Run `tools/vita/shaderkeys.c` on the seed to see what still matches.
 
+  Since 2026-12-29 (#563, #564) the generator writes two more kinds: a draw that reads a render target's alpha back (the
+  ground under every character's shadow, the Stealth Sneak's cloak: mode 0 names them) and one that tests DATE itself (the
+  Gummi ship's talking heads, fades: frame reads, mode 1 or 2). v0.4.6's seed has none of them: a new install compiles each at
+  its first use until a seed made with this generator replaces it.
+
   Each release that changes the generator needs a fresh seed: play that build on a console (or use item B's bake),
   then repack. Adding the seed does not change the sources, so the rebuild with the seed is valid.
 - **A bad file crashes vitaGL's reader.** The build checks the layout. The console's own files are never replaced.
@@ -303,7 +308,7 @@ Revisit this only if a GPU profile (`gpuprof`) shows a fill-bound scene. The can
    ```
 
    Mode 0, the default, takes about 4 minutes on an M-series Mac. Pass `2` as a second argument for the frame reads
-   only (about 242 M keys, roughly 30 minutes); `1` runs both.
+   only (about 280 M keys, roughly 35 minutes); `1` runs both. It ends as soon as every file is named.
 
 4. Measure the files:
 

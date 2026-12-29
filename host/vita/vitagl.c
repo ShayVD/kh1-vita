@@ -5396,6 +5396,12 @@ static int frag_text(const KH1ShaderKey *sk, char *out, u32 cap) {
     return snprintf(out + n, cap - n, "\n// progfresh %u\n", pf_salt) < (int)(cap - n);
 }
 u32 kh1_vita_progasync_done, kh1_vita_progasync_fail, kh1_vita_progasync_ms, kh1_vita_progasync_max, kh1_vita_progasync_wait;
+/* 2026-12-29 (#564, docs/shader-prewarm.md "A picture that is read back"): 1 while a GS store waits for the frame it reads
+ * (main.c gs_store: the field menu's background, the fade's frame).  A draw left out of that frame until its shader is there
+ * would be missing from the copy for as long as the game shows it, so the frame's programs are built before their draws */
+volatile int kh1_vita_prog_now;
+u32 kh1_vita_prog_now_n; /* the fragment shaders built so */
+#define PA_NOW_MS 10000  /* the longest wait for the worker's own compile of one of them */
 #define PA_SLOTS 16
 enum { PA_FREE, PA_QUEUED, PA_BUSY, PA_DONE, PA_FAILED };
 static struct {
@@ -5467,10 +5473,10 @@ static void pa_start(void) {
                                     : "on the GPU thread at their first draw");
 }
 /* on the GPU thread, a fragment shader this run has not built: 1 when the GPU thread may build it now (no worker, or
- * the worker put it in the cache, or failed: then built here as before), 0 when its draws wait (handed to the worker
- * or still being compiled) */
+ * the worker put it in the cache, or failed: then built here as before; or the frame is read back, kh1_vita_prog_now), 0
+ * when its draws wait (handed to the worker or still being compiled) */
 static int pa_ready(const KH1ShaderKey *sk, void **bin, GLsizei *bin_len) {
-    u32 i, free = PA_SLOTS;
+    u32 i, free = PA_SLOTS, ms;
     *bin = 0;
     *bin_len = 0;
     if (!kh1_vita_progasync || pa_sema < 0 || !ready)
@@ -5483,6 +5489,11 @@ static int pa_ready(const KH1ShaderKey *sk, void **bin, GLsizei *bin_len) {
         }
         if (memcmp(&pa_slot[i].key, sk, sizeof *sk))
             continue;
+        if (kh1_vita_prog_now && (pa_slot[i].state == PA_QUEUED || pa_slot[i].state == PA_BUSY)) {
+            for (ms = 0; ms < PA_NOW_MS && (pa_slot[i].state == PA_QUEUED || pa_slot[i].state == PA_BUSY); ms++)
+                sceKernelDelayThread(1000); /* (the worker has it already: a second compile here would only wait for its lock) */
+            kh1_vita_prog_now_n++;
+        }
         if (pa_slot[i].state == PA_DONE || pa_slot[i].state == PA_FAILED) {
             __sync_synchronize();
             *bin = pa_slot[i].bin;
@@ -5493,6 +5504,10 @@ static int pa_ready(const KH1ShaderKey *sk, void **bin, GLsizei *bin_len) {
         }
         kh1_vita_progasync_wait++;
         return 0;
+    }
+    if (kh1_vita_prog_now) {
+        kh1_vita_prog_now_n++;
+        return 1;
     }
     if (free == PA_SLOTS) { /* every slot busy: wait for one */
         kh1_vita_progasync_wait++;
@@ -6389,7 +6404,7 @@ static void ps_look(const KH1CmdRec *r, u32 at, const Target *t) {
     if (j >= rec.n || !q)
         return;
     c = &rec.call[j];
-    if (q->blend || q->mask != 0xF || q->stencil || c->stencil || q->shader.fetch != 2 || q->shader.setup ||
+    if (q->blend || q->mask != 0xF || q->stencil || c->stencil || q->shader.fetch != 2 || q->shader.setup || q->shader.datm ||
         q->shader.discard || q->shader.atst || c->nmat || vert >= KH1_VERT_NAT || kh1_vertex_stride(vert) != 32 ||
         c->cls != KH1_PA_TRIANGLES || c->nv != 6 || (u64)c->v0 * 32 + 6 * 32 > r->vring.head)
         return;
@@ -6576,8 +6591,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
         if (kh1_vita_subtime) st_t = t;
         switch (c->op) {
             case KH1_GXM_BEGIN_SCENE: {
+                /* (#563: the talking heads' depth lives within its pass, so it is group 0 below; were a head's pass ever
+                 * split, its halves would meet in the shadow's group, which every shadow window clears first) */
                 u32 j, need = 0,
-                       group = c->depth < KH1_DS_SHADOW + 1 ? c->depth : 0;
+                       group = c->depth < KH1_DS_HEAD ? c->depth : KH1_DS_SHADOW;
                 part = 2;
                 st_pass = c->rt < 8 ? c->rt : 7;
                 PC(PC_SCENES);

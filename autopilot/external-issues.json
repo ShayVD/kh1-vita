@@ -193,7 +193,8 @@
       "labels": [
         "phase-8",
         "p1",
-        "bug"
+        "bug",
+        "needs-owner"
       ],
       "files": [
         "host/port/sceneskip.c",
@@ -222,7 +223,8 @@
       "labels": [
         "phase-8",
         "p1",
-        "bug"
+        "bug",
+        "needs-owner"
       ],
       "files": [
         "host/port/sdk_host.c",
@@ -237,7 +239,9 @@
         "tests/port_selftest.sh",
         "docs/ee-rounding.md",
         "docs/black-after-scenes.md",
-        "docs/skip-run-stalls.md"
+        "docs/skip-run-stalls.md",
+        "host/vita/keys/keys_audio.c",
+        "tests/host/skipai_test.c"
       ],
       "depends": [],
       "done": [
@@ -251,11 +255,46 @@
         "Nothing is commented on the issue without the owner's yes.",
         "kb: none"
       ]
+    },
+    "569": {
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug"
+      ],
+      "files": [
+        "host/ovr/ik.c",
+        "host/vita/keys/keys_natobj.c",
+        "tests/host/aimbone_test.c",
+        "tests/port_selftest.sh",
+        "docs/missing-limbs.md",
+        "docs/native-objects-renderer.md",
+        "docs/README.md"
+      ],
+      "depends": [],
+      "done": [
+        "A test fails without the fix and passes with it: a limb's aim bone whose never-written word (the pose block's fourth translation number) holds a NaN or an infinity gives the same matrices as with 0; for finite words not one bit changes. In both forms, the port's and the game's C.",
+        "A test key puts such a word into every new character: with the fix's switch off the arms and legs vanish in Vita3K, with it on the pictures are those of a run without the test key.",
+        "The log says when a character's word was bad (model, bone, word), so that the next player's log can prove or refute that this was the cause.",
+        "Other copies of a lane nobody writes, in the pose code, are listed with whether they can reach a picture.",
+        "Whether v0.4.0 (and issue 381 on v0.3) had the same cause is answered: yes, the code is the same in all four releases."
+      ],
+      "notes": [
+        "Reported by a player on v0.4.6 on 2026-12-29, with pictures and a zip of logs. Whole limbs (an arm, a leg with the waistband) are missing for as long as the character is there. Issue 381 (v0.3) said the same of legs and waist.",
+        "Three investigators found the same cause on their own (runtime/autopilot/runs/issue-569-scout/, not in Git): func_001617c0 leaves the word as the game's heap had it, host/ovr/ik.c's aim case copies it, and 0 x NaN is a NaN here and 0 on the PS2.",
+        "The Hades picture of the report shows a whole model: his forearms are made like that.",
+        "Brief: runtime/autopilot/wf/brief-569-fix.md. The branch is cut from batch/139's head.",
+        "The zip is downloaded only on the owner's yes. Nothing is commented on the issue without it either.",
+        "kb: none"
+      ]
     }
   },
   "covered": {
     "126": "natobj=2 was measured and is the Vita's default since 0.0.167 (docs/native-objects-renderer.md)",
     "127": "follows #126; its author wrote on 2026-11-17 that the gain does not justify it",
     "383": "fixed by PR 475 (merged into main on 2026-12-23), not in a release yet"
+  },
+  "left": {
+    "542": "bongurishi, by the owner's word of 2026-12-29 (\"Let them try\"); also in the state's external[]"
   }
 }

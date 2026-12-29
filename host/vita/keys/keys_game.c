@@ -30,6 +30,12 @@
  *                             screen's list opens on save slot N (1-99), not on the newest save, so a pad script loads
  *                             the save it means on any card.  A slot that is empty or cannot be read: the log says so
  *                             and no save can be loaded.  0, the default: the game's own choice
+ *       wmev=NAME[,OFF,VAL]   2026-12-29 (#563, docs/autopilot-routes.md "A Gummi ship talk scene"; for test routes
+ *                             only): every Gummi flight starts with the world map's event NAME (worldmap/ev/NAME.ev);
+ *                             before the first one of the run save block 2's byte OFF is set to VAL in memory, so that
+ *                             the scene plays on a save that has seen it (a later flight finds the byte as the scene left
+ *                             it).  A save made in such a run would hold that byte: do not save.  tz_start,0x2f3,0: the
+ *                             talk before the first landing in Deep Jungle
  *       killat=F[,STEP[,END]] 2026-12-26 (#527, docs/DEBUG.md "Reaching a boss's explosion"): a diagnostic, off by default,
  *                             that changes the game: from frame F, every STEP frames (60) until frame END (0: no end)
  *                             the next live enemy in turn gets HP 0 and the game's own death event, so a test route
@@ -56,6 +62,7 @@ int kh1_keys_game(char *line, char *v) {
     else if (strcmp(line, "eemath") == 0) { extern int kh1_ee_math; kh1_ee_math = atoi(v); } /* 2026-12-02 (sdk_host.c) */
     else if (strcmp(line, "ardalign") == 0) kh1_ardalign = atoi(v); /* 2026-12-11 (host/port/ovl.c) */
     else if (strcmp(line, "saveslot") == 0) { extern int kh1_room_saveslot; kh1_room_saveslot = atoi(v); } /* 2026-12-23 (room.c) */
+    else if (strcmp(line, "wmev") == 0) { extern char kh1_room_wmev[32]; snprintf(kh1_room_wmev, sizeof kh1_room_wmev, "%s", v); } /* 2026-12-29 (room.c) */
     else if (strcmp(line, "killat") == 0) { /* 2026-12-26 (#527), diagnostic: F[,STEP[,END]] */
         char *c = 0;
         ka_first = strtoul(v, &c, 0);

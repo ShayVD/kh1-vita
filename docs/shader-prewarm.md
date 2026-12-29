@@ -140,6 +140,22 @@ thread at its first draw: ~300 ms on the Vita (warm-on's 374 ms window above).
 
 The cost: while a new shader compiles, what uses it (an enemy, an effect) is not drawn: 0.3-1 s on the Vita.
 
+### A picture that is read back (2026-12-29, #564)
+
+A draw that waits is usually missing for a moment. A **GS store** (`main.c` `gs_store`) is the exception: it reads a frame's
+picture back once and the game shows that copy for as long as it likes. The field menu's background is one (`capture.c`
+`func_0010a3e8`: the display drawn into the slot, 256 x 192, stored, loaded back every menu frame), a room change's fade
+another. With the capture's draw skipped, the first field menu on a console that has never built that shader showed whatever
+the slot held before (a shadow on black, streamed texels) until it was closed. #564 made that case common: it renamed the
+draw's shader, so every console would have met it once after the update.
+
+Since then `kh1_vita_prog_now` is 1 from the store's frame op until the GPU thread is done with it, and `pa_ready` builds the
+shaders those frames lack in place (or waits for the worker, when it has the same one). The cost is one compile, ~0.3-1 s,
+at the first such picture, under a fade or a menu that is opening. The log says `kh1-vita: a GS store of bp 3600 keeps this
+frame's picture: N fragment shaders new to this console built before its draws`.
+
+To see it: `menus_wide_vita.txt` with `progfresh=3595` (every shader new just before START at 3600), a grab at 3900.
+
 ### Results on the Vita (0.9.1640, 0.9.1641)
 
 The route of the runs above (`tt2_vita.txt`, `goto=3,1,0`, `frames=9000 renderer=native fps=1 shaderlog=1`), all with
