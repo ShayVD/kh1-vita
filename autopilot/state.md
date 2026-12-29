@@ -11,20 +11,41 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 548,
-      "branch": "perf/548-atlantica-order-the-map-s-translucent",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-548",
-      "started_at": "2026-12-29T03:10Z",
+      "issue": 569,
+      "branch": "fix/569-character-3d-model-misrendered-v0-4-6",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-569",
+      "started_at": "2026-12-29T06:50Z",
       "last_commit_at": null,
       "files": [
-        "host/port/natmap.c",
-        "host/include/platform/natmap.h",
-        "host/vita/keys/keys_natmap.c",
-        "tests/host/natmap_room_test.c",
-        "docs/native-map-renderer.md",
-        "docs/native-renderer-a.md"
+        "host/ovr/ik.c",
+        "host/vita/keys/keys_natobj.c",
+        "tests/host/aimbone_test.c",
+        "tests/port_selftest.sh",
+        "docs/missing-limbs.md",
+        "docs/native-objects-renderer.md",
+        "docs/README.md"
       ],
-      "agent": "workflow kh1-wave (fourth)"
+      "agent": null,
+      "reported": true
+    },
+    {
+      "issue": 567,
+      "branch": "feat/567-large-characters-shadows-lose-their",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-567",
+      "started_at": "2026-12-29T09:50Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/target.c",
+        "host/include/platform/target.h",
+        "host/vita/keys/keys_gpu.c",
+        "host/null/main.c",
+        "host/vita/vitagl.c",
+        "docs/target-snapshots.md",
+        "docs/shadow-copies.md",
+        "tests/host/target_test.c",
+        "tests/host/cmdbuf_test.c"
+      ],
+      "agent": "wr3dq60tb"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1080,7 +1101,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "434": 1,
     "448": 1,
     "470": 1,
-    "491": 1
+    "491": 1,
+    "569": 1,
+    "567": 1
   },
   "blocked": [
     260,
@@ -1261,6 +1284,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/port_selftest.sh"
       ],
       "agent": "workflow kh1-wave (third; carries #562 too)",
+      "reported": true
+    },
+    {
+      "issue": 548,
+      "branch": "perf/548-atlantica-order-the-map-s-translucent",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-548",
+      "started_at": "2026-12-29T03:10Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "host/include/platform/natmap.h",
+        "host/vita/keys/keys_natmap.c",
+        "tests/host/natmap_room_test.c",
+        "docs/native-map-renderer.md",
+        "docs/native-renderer-a.md",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "workflow kh1-wave (fourth)",
       "reported": true
     }
   ]
@@ -1953,3 +1994,17 @@ continue.
 - 2026-12-29T06:08Z vita 7: #547's fix round done (d5fe7862): the review's one fault (a Wonderland load named as Destiny Islands) is corrected, 11 logs of other builds taken out of its counts, the selftest lines (three mutants, and a check mode that compares nothing) committed, the ticket's Files widened by tests/port_selftest.sh. The Vita code is the same bytes as the reviewed one. Gate: FAIL refused (its worker's `rm -rf` of two temp folders of its own): held with needs-owner, as #334; the rest of the gate has not run. #569 still waits: spyro-vita's gate and two other projects' containers are busy (load 27).
 - 2026-12-29T06:05Z vita 7+8: #565 with #562 (eec140b2) and #548 (053fb2c4) are done, nothing refused; their reviewers are at work. Both go into batch 140 when they hold. Filed #573 (Wonderland: an actor's place a NaN about 220 frames after a scene, repaired at once; three times in the owner's logs of 2026-12-28).
 - 2026-12-29T06:28Z vita 8: #565 with #562 reviewed: good, with notes; no fault in the code. Closed by the coordinator (3902501e): skipai_test never ran libraries 54, 55, 347 and 470 (54 is the one the scene uses): 102 checks now, 23 mutants caught; the scan's table corrected (7 of 239 places come after the event's end, the longest wait is 91 vblanks). Known limit, in the docs: START in the scene's last two frames gives the first blow 128 or 255 frames after the end instead of 382. Gate: FAIL refused, on the sentence "No command or edit was refused."; its transcript has 436 tool results and no refusal. Held for the owner's word with #334 and #547; #548's report says "Refused: nothing." and will stop the same way. The four branches merge with develop and with each other without conflicts.
+- 2026-12-29T06:50Z vita 7+8: #548 reviewed: good, with notes, no must_fix; 27 mutants and 130 room maps of the reviewer's own found nothing against the order (0 of 5.6 million swapped pairs overlap). Its notes are in the docs now (d256bc66, with the four mutants in the self-test: 4 of 4 caught natively): the gain is Atlantica's, a swim through 9:0 loses it once the map's reserve is full (#549), a swimming camera makes more new runs. Held for the owner's word on "Refused: nothing." (its two transcripts hold no refusal). Filed #574 (p3): a room's run ids run out; in the owner's own play 42 to 81 % of the windows, 6-9 of 24-31 map runs a picture, about 0.1 ms. #569's fix (missing limbs) has its worker since 06:43Z (wf_659783f6-bc4): the only one, as other projects' containers are busy. Disk: 8.5 GB free at 06:39Z; 3,433 of the loop's own old logs and debug files under runtime/autopilot/runs are stored compressed now (ditto --hfsCompression; each copy compared byte for byte before it took the file's place): 15.7 GB. KH1_RELINK_BATCH_ROOT is in env.sh (a frozen base has no SLPS_251.98 beside it).
+- 2026-12-29T07:04Z vita 7+8: the disk's trouble found: the Mac's `sips` leaves a full copy of every output in the user's temporary folder (whatever TMPDIR says), 24.8 GB since 2026-12-26 from this loop's and spyro-vita's picture comparisons; 6.3 GB of it in four minutes this morning. spyro-vita's session told, it has stopped using sips. Ours: env.sh puts runtime/autopilot/bin first in PATH, whose `sips` does the same jobs from memory (conversions and crops exact against the real one, no file left). 2,672 of the leftovers (22.3 GB) are copies of pictures that still exist, matched by content (runtime/autopilot/sips-leftovers/copies.txt): the owner is asked whether they may be deleted; nothing deleted. 33.6 GB free at 07:02Z (about 25 GB came back from something outside this project).
+- 2026-12-29T07:25Z vita 7+8: batch 140 prepared while the four finished branches wait for the owner's word. A trial merge of develop with #547, #565 (+#562), #548 and #334 (no branch, nothing pushed) has no conflict, and its seven changed host tests pass natively on the Mac (skipai 102, skipguard 86, skipmusic 55, sndnext 55, eeacos 20, natmap_room, gsfast); `make test` in the container and the -m32 forms are still the gate's. #565's entry in external-issues.json now names keys_audio.c and skipai_test.c, which its branch changes. #548 has the label needs-owner like #547 (pick had offered it again); #565 and #562 carry it only in our own list, nothing on GitHub. Ready: runtime/autopilot/b140.sh, land140-state.py (the console checks the batch will owe). #569's worker: with the test key the limbs are gone in Vita3K, with the fix on they are there; its tests still run.
+- 2026-12-29T07:58Z vita 7+8: #575 and #576 filed from #569's table of other words that no code writes. #575: func_00162ab8 multiplies an unwritten stack word by 0, so the two eye textures of one character (the file's tag is URSL) can jump; shown natively, five of eight words give a NaN. #576: a test key that fills every new heap block with such words, one run of the eleven routes to find the rest of the class. One work order for both (runtime/autopilot/wf/brief-576.md), after batch 140 (they need #569 and #565). Six scouts with three checkers read for work orders of #554, #561, #553, #573, #567 and #570 (workflow wf_07ea4843-1e9, read only). #569's worker waits for its container job; make test on the Mac passed.
+- 2026-12-29T08:26Z vita 7+8: the shared container queue is hours long (a spyro-vita sweep, 11,000 s at most, two more of its jobs ahead of ours). The next batch's Linux set stands in line already: runtime/autopilot/linux140-early.sh takes the newest trial merge (trial140.sh: develop with #547, #565, #548, #334, #569 and the lines #569's worker left for shared files, no conflict) at its turn; valid for the batch only if the two trees are the same but for autopilot/. A trap for workers: `gh issue view N --comments` prints nothing in a pipe when a ticket has no comments: `ticket N` (runtime/autopilot/bin) prints the whole ticket, twelve work orders corrected. config-nolink.json is made from config.json at each batch now (it lacked the console route gumtalk). #373's text rewritten: #369's six runs entered by a door of another map (row 0, #554's mistake), so the rooms' own doors come first, no save from the owner is needed for that; needs-owner off. Scouts: #554 and #561 have their work orders, four to go.
+- 2026-12-29T08:30Z vita 7+8: a rehearsal of batch 140 runs: runtime/autopilot/trial140-routes.sh builds the trial merge 0f4502b7 (#547, #565, #548, #334, #569) in ../kh1-vita-batch (detached) and plays the eleven routes with batch-run on a copied state, as batch 1400 (runs/vita/batch-1400, batch-run-1400.log, trial-1400.rc). It shows clashes early and leaves the worktree built; it stands for nothing: the real batch is made, built and tested after the owner's word. Scout of #553: the premise holds (the text's icons are data, two tables; no override needed), work order written, its checker is still at it. Looked at and dropped: the stand-in's texture of 2 x 32768 texels in di3scene is not met on the console (no draw skipped for want of a texture in the owner's five logs) nor in Vita3K's di3scene.
+- 2026-12-29T08:45Z vita 7: scout of #567 (a shadow cut at row 192): holds, and in ordinary play (the player's own window is 196), work order written, its checker is still at it. A find of that scout, checked: the shadow's capture is an opaque copy (GIF tag PRIM 0x116, no ABE; decomp/src/gfx/shadow.c:171), while docs/shadow-copies.md, docs/disney-castle-gpu.md, gxmrec.c:746 and every design so far (shcopy, shchain, shatlas, shring) say it blends over the slot. So the slot copies are not needed, nor perhaps the captures. The owner's 0.4.6 log: 21,031 of 136,800 frames have more than five shadows, where shring gives up: 5.5 to 6.9 loads and stores of the 3D target a picture in Wonderland's aw02 against 1.3. Workflow wf_1350b78f-903 (facts, two designs, a judge) writes the ticket (filing140/shadows.md) and the work order (wf/brief-shadows.md).
+- 2026-12-29T09:06Z The rehearsal of the next batch (develop + #547, #565, #548, #334, #569 = 0f4502b7): nine of eleven routes have passed so far. Its counters against batch 139: di's tex.kib +35 % is no change of ours (27,113 KiB, batch 137's very number; 21,570 and 20,018 in the two after it: a race, not a gate). tt has 2 % fewer draws but 7 % more program and pipe binds: rap3layer orders the runs of a layer without regard to their programs (worst window: 4.1 draws fewer and 7.7 program binds more a picture; at the console's 36.5 + 8.8 us a draw and texture and 5.9 us a program, from the owner's 0.4.6 log, still ~0.1 ms a picture less). A run with rap3layer=0 is made to prove whose it is. #554, #561 and #570 have complete file lists and checked work orders; #570's switch goes on by default.
+- 2026-12-29T09:13Z vita 7+8: the rehearsal's eleven routes all passed (runs/vita/batch-1400, 0f4502b7); of the nine benchmark scenes one fails, tt-first-district-event: uni.uploads +2.6 %, prog.binds +4.9 %, pipe.sets +5.2 %. A run of tt on the same package with rap3layer=0 (runs/vita/trial140-tt0) gives batch 139's counters within 0.1 %, so the rise is #548's alone, and #547, #565, #334 and #569 change nothing there. Taken as a trade (1.4 draws a frame fewer, 1.7 program binds more), named in #548's Done when, its pictures equal on and off (reports/548-1.md); land.sh's fifth argument for batch 140: "tt:uni.uploads tt:prog.binds tt:pipe.sets". The console pair now asks for Traverse Town with 1 and 0. make test runs natively on the merge; closing comments for #547, #548 and #334 are drafted (filing140/close-*.md).
+- 2026-12-29T09:15Z vita 8: #569's worker is done (tip 7f00eca7, reports/569-1.md; the container's tests passed too: gcc -m32, ARM NEON, 10 of 10 mutants); its reviewer runs in the same workflow (wf_659783f6-bc4), then a fix round. Its report has no refused line, so this branch does not wait for the owner: if the four held ones still wait when the review is through, batch 140 is #569 alone (with whatever else is free by then), and they follow in 141. The files its entry names are now the seven it touches or left a patch for. The new find in its report (func_00162ab8) is #575 already.
+- 2026-12-29T09:28Z vita 8: scout of #573 (an enemy's place a NaN in Wonderland): the source is found by reading and native tests, not seen in the running game yet. func_00138a20 multiplies a launch direction that the enemy's script never wrote (ffffffff, left in the script node by its last owner) by a speed of 0: 0 on the PS2, a NaN in host/port/libvu0.c's sceVu0ScaleVector. Work order wf/brief-573.md, its draft fix, test and run scripts kept in runs/issue-573-1/scout; a checker is at it. #575 (Ursula's eyes) is the same fault in sceVu0InnerProduct, which 100 places of the game call: once the check is in, both become one ticket in libvu0.c (a product with a 0 is a 0), no override and no full build. The early Linux set runs since 09:18 on the trial merge 0f4502b7.
+- 2026-12-29T09:50Z vita 8: #569's review is in: good, nothing that must change (wf_659783f6-bc4 is done, no fix round). Its notes are taken over on the branch, tip f3317d8d: the test meets every bit of the mask (53 of 53 mutants) and both defaults, the docs say when no log line comes, and the branch carries its own lines in tests/port_selftest.sh and docs/README.md. Next: its gate, then batch 140 (alone if the four held ones still wait).
+- 2026-12-29T09:50Z vita 8: since 08:40 UTC no Intel (x86_64) program starts on this Mac: Rosetta hangs, no signal ends such a program, `make test` on the trial merge stood still at #569's probe from 09:18 (stopped 09:34, started again 09:48 with a time limit in the script). Probable cause, not proven: a scout's lldb left Rosetta's debugserver behind (pid 59626, ended by its id at 09:39; it did not help). Only a restart of the Mac (or of oahd as root) helps: the owner's. Until then 32-bit tests run in the container only (`runtime/autopilot/bin/rosetta_ok` tells); develop's own tests start no Intel program.
+- 2026-12-29T09:50Z vita 7: #567 (shadows cut at row 192) is with a worker (wr3dq60tb, wf_5e48a35f-582, ../kh1-vita-issue-567); its Files: on GitHub corrected (cmdbuf.c and gxmrec.c are not needed). The checker of #567 and #570 found no fault in either design; both orders corrected.
