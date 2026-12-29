@@ -1578,7 +1578,7 @@ compared. The `atrows=` line counts the new tables, their pixels, what `kb_ok` w
 
 Checks, all with 0 differences:
 
-- `gsfast_test` (its ordinary run and `up`, x86 and as ARM code under qemu): 520 rectangles in all 13 formats, made with
+- `gsfast_test` (its ordinary run on x86, `up` as ARM code under qemu): 520 rectangles in all 13 formats, made with
   `atrows` 1 and 0, every address, page bit, the lowest and the highest page against `kh1_gsmem_addr`'s, and the words past
   the table's end. 89 of them wrap at the end of GS memory, 47 reach past 2048, 169 are narrower or lower than a block.
   Then 60 uploads with `atrows=2`. Three mutants are caught: block starts not renewed at a new row of blocks, the highest
@@ -1589,6 +1589,9 @@ Checks, all with 0 differences:
   2,162,688, `di3scene` 18 and 2,359,296), and the window pictures are the same byte for byte: five of `tt`'s (3,000 to
   4,000), five of `di3scene`'s, and three more of those with `natvbjoin=0`, which Vita3K needs to draw that scene's
   frame 3,600 right (#453; 0.4.6 draws it as wrong).
+- The GS digests on Vita3K (a diagnostic build that hashes GS memory, the register file and the targets on the GS worker,
+  as the host's `gsq digest` does): the same with `atrows` 1 and 0 at all 63 frames looked at, every 50 from 1,000 to
+  4,100 of `tt`.
 
 Not measured: the step's length on the console. That takes a pair, `atrows=1` against `0`, over a room change: `gs worker:
 the game waited`, `w_load_big`'s time and the slowest frame ([di-slow-stretch.md](di-slow-stretch.md), "A room change's
