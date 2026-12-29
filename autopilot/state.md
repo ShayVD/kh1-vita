@@ -1178,19 +1178,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 140,
-    "lane": 7,
-    "branch": "batch/140",
-    "base": "71bf56c0",
-    "issues": [
-      569
-    ],
-    "merges": [
-      "4f6bc92d"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164,
     542
@@ -1261,10 +1249,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-139",
-        "commit": "6c9a0157"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-140",
+        "commit": "55235597"
       },
-      "last_good": "6c9a0157"
+      "last_good": "55235597"
     }
   },
   "lanes": [
@@ -2066,3 +2054,4 @@ continue.
 - 2026-12-29T11:46Z vita 8: batch 140's emulator part is through (ecbc8a53; KH-Vita-0.4.31.vpk): 11 routes rc 0. Two counters called worse, neither is the batch's: dj gpu.gsreads 0.040 -> 0.060 (0.040 to 0.080 over batches 130-139), po7 natobj.native 24.000 -> 25.084 with the draws the same: the watchdog's zeroing of that struct was lost once against the game thread's count, so one 2 s window was counted twice (2,926 parts, then "5800 of 2640 drawn parts (219%)" in the log). Filed as #581. Landing with land.sh's fifth argument "dj:gpu.gsreads po7:natobj.native" once the Linux set has passed (90 of about 154 parts, no FAIL). #565's gate (with #562): PASS at 6d40d7ce.
 - 2026-12-29T11:49Z vita 7+8: the two work orders of wf_85355bf8-adc are checked and corrected (three agents, nothing refused): brief-573-575.md (one branch: 0 times a word nobody wrote is a 0, `vuzero=1`; drafts and 15 mutants in runs/issue-573-1/scout/give575) and brief-577.md (a weapon's shadow without its dead texture, `selftex=1`; the rule belongs in host/null/pipes.c; drafts in runs/issue-577-1/scout). The three tickets have the new texts and Files: on GitHub. #573+#575 starts when batch 140 is on develop (docs/missing-limbs.md comes with it) and the machine has room; #577 after #567 (its patch goes on with `git apply -3`). For the coordinator: both branches bring a block for tests/port_selftest.sh as a patch, #577's behind jcdiag_test's lines; the next seed needs f/BC/BCDEE577CCE70E46.gxp from v4/. A find for later: snapshots that are no weapon's (di3scene 721, dcscene 309, di3skip 292, di 165) cost two uncounted scenes each, what draws them is not known.
 - 2026-12-29T12:01Z vita 7: the shadow design is done (wf_1350b78f-903: one fact reader, two designs, one judge; nothing refused) and is #582 (p1): shadows 1 to n-1 go into a ring of five targets of their own and the ground reads them with four taps, so the capture and its copy go (`shdirect=1`): 9/15/21/45 scenes become 5/7/10/19 at 3/5/7/15 shadows, 0 pixels different at the usual alpha in the native prototype on #567's branch. By the console logs the game holds 30 a second up to six shadows and falls from seven on (29.0, 26.3, 25.4 at seven, eight, nine); expected 7 to 10 ms of GPU less a picture there, not measured. Order: wf/brief-582.md, prototype runs/issue-582-1/scout. Needs #567 and #577 in its base; #570 changes the same lines. The capture is opaque (PRIM 0x116, no ABE: read again by the coordinator); gxmrec.c's comment and seven places in docs/shadow-copies.md say it blends. #548's gate: PASS at 28b9fa4e (11:58); 547 and 334 follow.
+- 2026-12-29T12:12Z vita 8: batch 140 landed as 55235597 (#569, the missing arms and legs; KH-Vita-0.8.328-batch140.vpk, SHA-1 efa2dde6): 11 routes rc 0, the Linux set PASS (148 parts, 4,145 s, no FAIL), two counters judged by hand (dj gpu.gsreads: spread; po7 natobj.native: the lost reset of #581). Next, on the owner's word of 2026-12-29: the reply on #569, the install on the Vita and runtime/hw-0.8.328's 26 runs. Batch 141 (0.8.329) waits for the gates of 547 and 334.
