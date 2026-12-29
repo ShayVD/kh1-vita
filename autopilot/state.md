@@ -47,32 +47,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true
     },
     {
-      "issue": 565,
-      "branch": "fix/565-darkside-spawns-giving-its-back",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-565",
-      "started_at": "2026-12-29T03:02Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/black-after-scenes.md",
-        "docs/ee-rounding.md",
-        "docs/skip-run-stalls.md",
-        "host/null/main.c",
-        "host/port/sceneskip.c",
-        "host/port/sdk_host.c",
-        "host/port/snd.c",
-        "host/vita/keys/keys_audio.c",
-        "host/vita/keys/keys_game.c",
-        "host/vita/menu.c",
-        "tests/host/eeacos_test.c",
-        "tests/host/skipai_test.c",
-        "tests/host/skipmusic_test.c",
-        "tests/host/sndnext_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "workflow kh1-wave (third; carries #562 too)",
-      "reported": true
-    },
-    {
       "issue": 548,
       "branch": "perf/548-atlantica-order-the-map-s-translucent",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-548",
@@ -104,6 +78,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "workflow kh1-wave (522 with 340)",
       "reported": false
+    },
+    {
+      "issue": 334,
+      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
+      "started_at": "2026-12-26T16:52Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/final-boss-gpu.md"
+      ],
+      "agent": "a9ca4290fbee7999e",
+      "reported": true
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1337,17 +1323,31 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "gated_waiting": [],
   "held": [
     {
-      "issue": 334,
-      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
-      "started_at": "2026-12-26T16:52Z",
+      "issue": 565,
+      "branch": "fix/565-darkside-spawns-giving-its-back",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-565",
+      "started_at": "2026-12-29T03:02Z",
       "last_commit_at": null,
       "files": [
-        "docs/final-boss-gpu.md"
+        "docs/black-after-scenes.md",
+        "docs/ee-rounding.md",
+        "docs/skip-run-stalls.md",
+        "host/null/main.c",
+        "host/port/sceneskip.c",
+        "host/port/sdk_host.c",
+        "host/port/snd.c",
+        "host/vita/keys/keys_audio.c",
+        "host/vita/keys/keys_game.c",
+        "host/vita/menu.c",
+        "tests/host/eeacos_test.c",
+        "tests/host/skipai_test.c",
+        "tests/host/skipmusic_test.c",
+        "tests/host/sndnext_test.c",
+        "tests/port_selftest.sh"
       ],
-      "agent": "a9ca4290fbee7999e",
+      "agent": "workflow kh1-wave (third; carries #562 too)",
       "reported": true,
-      "why": "finished; its gate is the last of four (gate-four.sh); goes back to workers[] when #565 has passed"
+      "why": "gate passed 2026-12-29T11:39Z at 6d40d7ce (runs/gate-565-1.log); waits for batch 141 to open"
     }
   ]
 }
@@ -2062,3 +2062,5 @@ continue.
 - 2026-12-29T11:22Z vita 7+8: **the owner answered eight questions** ("ask me any questions you need now", 11:12 UTC; the answers word for word in owner_decisions[], 2026-12-29T11:20Z): the four finished branches join batch 141; the Vita gets 0.8.328 once it has passed, then speed tests; the duplicate pictures and the 26 finished worktrees go; no release is planned; four replies to players may be posted once their fixes are in develop, #383 closes; #569's log may be read; #542 is bongurishi's (external[]); #340 and #522 may be corrected in kh1-decomp, straight to its main after a byte-identical build.
 - 2026-12-29T11:36Z vita 7+8: **the owner's answers, carried out so far.** (1) The refused clean-up lines in the reports of #565 (with #562), #547, #548 and #334 carry the owner's words; `needs-owner` is off; their gates run one after the other (runtime/autopilot/gate-four.sh; the gate reads `workers[]`, not `held[]`: the four entries are back there). They go into batch 141. (2) Deleted for good: 2,672 duplicate temporary pictures (22.4 GB, each compared with its original first) and 26 finished worktrees (merged, clean, branches kept). `worktree-submodules --deinit` had emptied `submodule.decomp.*` in the shared .git/config; `git submodule init` in the main checkout put it back. (3) #383 is closed and #542 answered; the other four replies wait for their fixes. (4) #522 with #340 (kh1-decomp's two tables that are one entry short) is with a worker (wf_e5aefd90-862, runtime/autopilot/wf/brief-522.md): nothing is pushed there before a byte-identical build and a second reader. (5) #569's player log is on this Mac (runtime/player-logs/, never committed) and is being read (wf_152216fe-9c2). (6) The console session for 0.8.328 is written and dry-run: runtime/hw-0.8.328 (check.sh, runs.txt: 26 runs, about 75 to 90 minutes, saves only read, STOP ends it after the current run); it starts once batch 140 has landed.
 - 2026-12-29T11:36Z vita 8: #573's fault depends on the room before: with batch 139's package three enemies of Monstro 12:7 stand at "not a number" after Agrabah 8:4 or 8:5 and none when the room is the first (runs/issue-573-1). Why 15:6 stays clean after the same rooms (from the disc's tables): its start objects keep nodes 0 to 8, so the enemies that arrive get nodes that nobody left dirty. One work order for #573 and #575 (runtime/autopilot/wf/brief-573-575.md); its checker still reads.
+- 2026-12-29T11:46Z vita 8: batch 140's emulator part is through (ecbc8a53; KH-Vita-0.4.31.vpk): 11 routes rc 0. Two counters called worse, neither is the batch's: dj gpu.gsreads 0.040 -> 0.060 (0.040 to 0.080 over batches 130-139), po7 natobj.native 24.000 -> 25.084 with the draws the same: the watchdog's zeroing of that struct was lost once against the game thread's count, so one 2 s window was counted twice (2,926 parts, then "5800 of 2640 drawn parts (219%)" in the log). Filed as #581. Landing with land.sh's fifth argument "dj:gpu.gsreads po7:natobj.native" once the Linux set has passed (90 of about 154 parts, no FAIL). #565's gate (with #562): PASS at 6d40d7ce.
+- 2026-12-29T11:49Z vita 7+8: the two work orders of wf_85355bf8-adc are checked and corrected (three agents, nothing refused): brief-573-575.md (one branch: 0 times a word nobody wrote is a 0, `vuzero=1`; drafts and 15 mutants in runs/issue-573-1/scout/give575) and brief-577.md (a weapon's shadow without its dead texture, `selftex=1`; the rule belongs in host/null/pipes.c; drafts in runs/issue-577-1/scout). The three tickets have the new texts and Files: on GitHub. #573+#575 starts when batch 140 is on develop (docs/missing-limbs.md comes with it) and the machine has room; #577 after #567 (its patch goes on with `git apply -3`). For the coordinator: both branches bring a block for tests/port_selftest.sh as a patch, #577's behind jcdiag_test's lines; the next seed needs f/BC/BCDEE577CCE70E46.gxp from v4/. A find for later: snapshots that are no weapon's (di3scene 721, dcscene 309, di3skip 292, di 165) cost two uncounted scenes each, what draws them is not known.
