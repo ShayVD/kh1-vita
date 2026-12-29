@@ -894,7 +894,7 @@ static void addr_rows(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32
     for (y = y0; y < y0 + h; y++) {
         const u16 *pl = places + ((y & (bhgt - 1)) << ws);
         const u32 *b = base;
-        u32 x = x0 & (bwid - 1), left = w;
+        u32 x = x0 & (bwid - 1), left = w, a;
         if (y == y0 || !(y & (bhgt - 1))) /* a new row of blocks: their starts and pages */
             for (i = 0; i < nb; i++) {
                 base[i] = kh1_gsmem_addr(psm, bp, bw, (bx0 + i) << ws, y & ~(bhgt - 1));
@@ -906,13 +906,18 @@ static void addr_rows(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32
             }
         if (x) { /* the first block's, from its middle */
             n = bwid - x < left ? bwid - x : left;
-            for (i = 0; i < n; i++) *out++ = *b + pl[x + i];
+            a = *b++;
+            for (i = 0; i < n; i++) *out++ = a + pl[x + i];
             left -= n;
-            b++;
         }
-        for (; left >= bwid; left -= bwid, b++)
-            for (i = 0; i < bwid; i += 8, out += 8) at_run8(out, pl + i, *b);
-        for (i = 0; i < left; i++) *out++ = *b + pl[i]; /* the last one's start */
+        for (; left >= bwid; left -= bwid) {
+            a = *b++;
+            for (i = 0; i < bwid; i += 8, out += 8) at_run8(out, pl + i, a);
+        }
+        if (left) { /* the last one's start */
+            a = *b;
+            for (i = 0; i < left; i++) *out++ = a + pl[i];
+        }
     }
 }
 /* atrows=2: a, pg (0: none) as addr_rows made them, against the loops', an old row at a time */

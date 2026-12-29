@@ -1332,7 +1332,7 @@ static void atrows_test(void) {
     static u32 want[512 * 256];
     static u8 bytes[256 * 128 * 4];
     const u32 kinds = 40, nf = sizeof ps / sizeof *ps, was = (u32)kh1_gsmem_atrows;
-    u32 it, i, x, y, m, n0[10], wrapped = 0, past = 0, small = 0, large = 0, bad = 0, *n = kh1_gsmem_atrows_n;
+    u32 it, i, x, y, m, n0[10], wrapped = 0, past = 0, small = 0, large = 0, over = 0, bad = 0, *n = kh1_gsmem_atrows_n;
     rs = 547;
     kh1_gsmem_reset();
     kh1_gsmem_fast(1);
@@ -1394,18 +1394,19 @@ static void atrows_test(void) {
     for (i = 0; i < sizeof bytes; i++) bytes[i] = (u8)R();
     kh1_gsmem_atrows = 2;
     kh1_gsmem_reset();
-    for (it = 0; it < 60; it++) { /* uploads, a third of them no whole blocks */
-        u32 psm = psb[it & 3], w = (1 + R() % 4) * 32, h = (1 + R() % 4) * 16, odd = it % 3 == 2;
+    for (it = 0; it < 60; it++) { /* uploads: a third of them no whole blocks, some of either kind past 2048 */
+        u32 psm = psb[it & 3], w = (1 + R() % 4) * 32, h = (1 + R() % 4) * 16, x0 = R() % 8 * 32, odd = it % 3 == 2;
+        if (it % 7 == 3) { x0 = 2016; w += 32; over++; }
         w -= odd && R() & 1 ? 1 + R() % 6 : 0;
-        up(1, psm, R() % 0x4000, 2 + R() % 4 * 2, R() % 8 * 32 + (odd ? 1 + R() % 7 : 0), R() % 8 * 16, w, h, bytes,
+        up(1, psm, R() % 0x4000, 2 + R() % 4 * 2, x0 + (odd ? 1 + R() % 7 : 0), R() % 8 * 16, w, h, bytes,
            psm == KH1_PSMT4 ? (w * h + 1) / 2 : psm == KH1_PSMT8 ? w * h : w * h * 4);
     }
-    CHECK("atrows=2: the tables were compared", n[4] - n0[4] > 60000 && n[6] - n0[6] == 60);
+    CHECK("atrows=2: the tables were compared", n[4] - n0[4] > 60000 && n[6] - n0[6] == 60 - over);
     CHECK("atrows=2: whole blocks were asked for", n[8] - n0[8] >= 40);
     CHECK("atrows=2: an address, a page or a whole-block answer differs", n[5] == n0[5] && n[7] == n0[7] && n[9] == n0[9]);
     printf("gsfast_test: atrows: %u rectangles in %u formats both ways (%u wrap, %u past 2048, %u under a block, %u large); "
-           "check mode: %u addresses, %u pages, %u whole-block answers\n", nf * kinds, nf, wrapped, past, small, large,
-           n[4] - n0[4], n[6] - n0[6], n[8] - n0[8]);
+           "check mode: %u addresses, %u pages, %u whole-block answers, %u uploads past 2048\n", nf * kinds, nf, wrapped, past,
+           small, large, n[4] - n0[4], n[6] - n0[6], n[8] - n0[8], over);
     kh1_gsmem_atrows = (int)was;
 }
 int main(int argc, char **argv) {
