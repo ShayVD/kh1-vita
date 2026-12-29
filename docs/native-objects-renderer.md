@@ -3,6 +3,11 @@
 2026-11-13, after natmap step 2, the `drawsplit` measurements and item B /
 `dmaasync` (`destiny-islands-live-views-0.0.107.md`, `native-plan.md`).
 
+A character without an arm, a leg or the waist while every counter here is
+clean: `missing-limbs.md` (#569). The bones' matrices were already no numbers
+before renderer B read them. `natobjpack=1` then loses the piece on the bone
+before the dead one in the pack as well.
+
 ## Why renderer B
 
 At the Destiny Islands horizon (0.0.118 A/B, 2 s windows) `skipobj=1` gave
