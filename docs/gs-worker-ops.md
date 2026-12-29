@@ -1547,6 +1547,76 @@ The largest part of `trxdir` is not the table. It is the hook, pipes.c `on_xfer`
 run, of which ~3.9 us is `snap_want_xfer` (#329, #486): it finds the rectangle's pages, then looks at all 512 pages of
 the bit map one by one. The rest is `nat_flush` (0.3 us) and the recording op (0.4 us).
 
+## A new table, a block at a time (`atrows=1`, #547)
+
+A rectangle the table above does not hold is addressed anew, and a room's load brings mostly such ones. Traverse Town's
+First District (`goto=3,0,0` on Vita3K, `ldprof=1`) asks for 18 large ones, 2,162,688 pixels, in the 2 s log window of the
+room change (the log does not say in how many frames). A diagnostic build that logged each miss names them: 12 T4 of
+512 x 256, 4 T8 of 256 x 256, a T8H of 256 x 1,024 and a CT32 of 256 x 256. The 12 T4 ones fill the pool by themselves
+(1.5 Mi addresses), so the table is started again twice in that window. The room before had asked for the same 12 places,
+and they are missed again.
+
+Each pixel of a new table went through three loops:
+
+1. `addr_rect`: the pixel's block (x / the block's width) and its place in it (the remainder). The widths are powers of
+   two, but gcc cannot know that and the Cortex-A9 has no divide instruction, so this was a call of `__aeabi_uidivmod`.
+2. `trx_addrs`: the pixel's page, its bit, and the lowest and the highest address.
+3. `kb_ok`, once a table, when a whole-block upload is bound to its source (`ldsrc=1`): whether the pixel lies in its own
+   block, with a division again. In the Traverse Town run to frame 4,100 it walked 5.75 M of the 7.19 M new pixels.
+
+`atrows=1` (the default) does all three a block at a time:
+
+- A row is written in runs of a block: the block's start plus the format's row of places, eight at a time (gcc makes that
+  NEON from plain C). The start is `kh1_gsmem_addr`'s as before, so a block past the end of GS memory wraps by itself.
+- The pages, the lowest and the highest come from the blocks' starts. A block lies in one page in every format: 32 blocks
+  a page, and T8H, T4HL and T4HH are addressed by CT32's words.
+- `kb_ok` asks the format's places, once a format: every address is a block's start plus a place, so the places say it for
+  all of them.
+
+`atrows=0`: the three loops, as before. `atrows=2`: check mode, both ways, every address, the pages and `kb_ok`'s answer
+compared. The `atrows=` line counts the new tables, their pixels, what `kb_ok` walked and what the check compared. Host:
+`KH1_HOST_ATROWS` (the line at the run's end). A local copy (`cp_fast`) makes its two tables the same way.
+
+Instructions a pixel, for a 128 x 128 upload of whole blocks from its table to its binding (the Vita's own object code
+before and after, counted under qemu-arm; work, not time on the console):
+
+| format | before | `atrows=1` |
+| --- | --- | --- |
+| T8 | 105.0 | 3.0 |
+| T4 | 106.1 | 2.3 |
+| CT32 | 109.3 | 5.7 |
+
+About 40 of the 105 were the two divisions: vitasdk's has a short way for a power of two, so each is some 20 instructions.
+
+Checks, all with 0 differences:
+
+- `gsfast_test` (its ordinary run on x86, `up` as ARM code under qemu): 520 rectangles in all 13 formats, made with
+  `atrows` 1 and 0, every address, page bit, the lowest and the highest page against `kh1_gsmem_addr`'s, and the words past
+  the table's end. 89 of them wrap at the end of GS memory, 47 reach past 2048, 197 are narrower or lower than their
+  format's block. Then 60 uploads with `atrows=2`. Three broken copies fail it: block starts not renewed at a new row of
+  blocks, the highest page not kept, and no format whole. `atrows=2` itself must count what each gets wrong (addresses,
+  pages, `kb_ok`'s answers), so a check mode that no longer compares one of them is caught too.
+- `gsimage_test` with `KH1_HOST_ATROWS=2`: 17.7 M addresses, the pages of 709 rectangles, 672 of `kb_ok`'s answers.
+- Vita3K, `atrows=2` to frame 4,100: `tt` 7,194,448 addresses, 418 rectangles' pages, 233 answers; `di3scene` 7,087,456,
+  330 and 179. `ldprof=1` counts the same misses and pixels at a room change with `atrows` 0, 1 and 2 (`tt` 18 and
+  2,162,688, `di3scene` 18 and 2,359,296), and the window pictures are the same byte for byte: five of `tt`'s (3,000 to
+  4,000), five of `di3scene`'s, and three more of those with `natvbjoin=0`, which Vita3K needs to draw that scene's
+  frame 3,600 right (#453; 0.4.6 draws it as wrong).
+- The GS digests on Vita3K (a diagnostic build that hashes GS memory, the register file and the targets on the GS worker,
+  as the host's `gsq digest` does): the same with `atrows` 1 and 0 at all 63 frames looked at, every 50 from 1,000 to
+  4,100, of `tt` (21 different memories among them) and of `di3scene` (35).
+
+Not measured: the step's length on the console. That takes a pair, `atrows=1` against `0`, over a room change: `gs worker:
+the game waited`, `w_load_big`'s time and the slowest frame ([di-slow-stretch.md](di-slow-stretch.md), "A room change's
+wait").
+
+What reads a table a pixel at a time now: the uploads that are not whole blocks, CT24's and the 16-bit formats', T8H, T4HL
+and T4HH, the blocks an `ldunder` check or take looks at, and the local copies. A whole-block upload bound to its source
+needs only its blocks' starts and its pages (from reading the code, not tried). So the next step could be to keep those
+alone and to fill in the pixels' addresses when something first asks. In the room change above the 17 whole-block
+rectangles hold 1.9 M of the 2.2 M pixels but only 5,120 blocks; the T8H one would still need all of its 262,144. The pool
+(6 MiB) could be smaller too. It touches every use of `trx.at`, so it was not done here.
+
 ## The upload's pages against the targets' (`snapbits=1`, #513)
 
 With `snapoff=1` every upload asks one question (`snap_want_xfer`, pipes.c): does its rectangle lie in a page of a render

@@ -1402,6 +1402,26 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/gsfast_sigamut" "$ROOT/tests/host/gsfast_test.c" "$W/gsmem_sigamut.c"
   if "$W/gsfast_sigamut" sig > "$W/gsfast_sigamut.log"; then echo "gsfast_test: sigany mutant not caught" >&2; exit 1; fi
   echo "gsfast_test: the sigany mutant caught"
+  # #547 (gsmem.c atrows): copies whose address tables, made in runs of a block, keep the first row's block starts, miss a
+  # page or call no format's blocks whole must fail gsfast_test's atrows, and the check mode (atrows=2) must itself count
+  # what each gets wrong (NAME|what it counts|sed expression, each on exactly one line)
+  ATROWS_MUT=(
+    'starts-not-renewed|addresses|s/if (y == y0 || !(y \& (bhgt - 1)))/if (y == y0)/'
+    'highest-page|pages|s/^                if (p > pg->hi) pg->hi = p;$/                ;/'
+    'never-whole|answers|s/return at_made\[psm\] == 3;/return at_made[psm] == 1;/'
+  )
+  for m in "${ATROWS_MUT[@]}"; do
+    what=${m#*|} what=${what%%|*}
+    sed "${m#*|*|}" "$ROOT/host/null/gsmem.c" > "$W/gsmem_rowmut.c"
+    [ "$(diff "$ROOT/host/null/gsmem.c" "$W/gsmem_rowmut.c" | grep -c '^>')" = 1 ] ||
+      { echo "selftest: atrows mutant ${m%%|*} no longer applies to host/null/gsmem.c" >&2; exit 1; }
+    gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/null" \
+        -o "$W/gsfast_rowmut" "$ROOT/tests/host/gsfast_test.c" "$W/gsmem_rowmut.c"
+    if "$W/gsfast_rowmut" atrows > "$W/gsfast_rowmut.log"; then echo "gsfast_test: atrows mutant ${m%%|*} not caught" >&2; exit 1; fi
+    grep -q "atrows=2 counts as wrong:.* $what [1-9]" "$W/gsfast_rowmut.log" ||
+      { echo "gsfast_test: atrows mutant ${m%%|*}: the check mode counts no wrong $what" >&2; exit 1; }
+  done
+  echo "gsfast_test: the atrows mutants caught, by the check mode too (${#ATROWS_MUT[@]} of ${#ATROWS_MUT[@]})"
   # #516 (gsmem.c ldunder): an unchanged upload over blocks that only wait in another source, ldunder 0, 1 and 2 alike
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DSEEDS=20 -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ldunder_test" \
       "$ROOT/tests/host/ldunder_test.c" "$ROOT/host/null/gsmem.c"
