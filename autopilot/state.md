@@ -30,18 +30,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "wr3dq60tb"
     },
     {
-      "issue": 334,
-      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
-      "started_at": "2026-12-26T16:52Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/final-boss-gpu.md"
-      ],
-      "agent": "a9ca4290fbee7999e",
-      "reported": true
-    },
-    {
       "issue": 547,
       "branch": "perf/547-room-load-the-transfer-s-address-table",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-547",
@@ -1347,7 +1335,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     }
   ],
   "gated_waiting": [],
-  "held": []
+  "held": [
+    {
+      "issue": 334,
+      "branch": "perf/334-final-boss-ending-gpu-bound-dips-to-16",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-334",
+      "started_at": "2026-12-26T16:52Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/final-boss-gpu.md"
+      ],
+      "agent": "a9ca4290fbee7999e",
+      "reported": true,
+      "why": "finished; its gate is the last of four (gate-four.sh); goes back to workers[] when #565 has passed"
+    }
+  ]
 }
 ```
 
