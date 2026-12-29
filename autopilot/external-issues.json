@@ -193,7 +193,8 @@
       "labels": [
         "phase-8",
         "p1",
-        "bug"
+        "bug",
+        "needs-owner"
       ],
       "files": [
         "host/port/sceneskip.c",
@@ -222,7 +223,8 @@
       "labels": [
         "phase-8",
         "p1",
-        "bug"
+        "bug",
+        "needs-owner"
       ],
       "files": [
         "host/port/sdk_host.c",
@@ -237,7 +239,9 @@
         "tests/port_selftest.sh",
         "docs/ee-rounding.md",
         "docs/black-after-scenes.md",
-        "docs/skip-run-stalls.md"
+        "docs/skip-run-stalls.md",
+        "host/vita/keys/keys_audio.c",
+        "tests/host/skipai_test.c"
       ],
       "depends": [],
       "done": [
