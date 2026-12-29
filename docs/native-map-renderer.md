@@ -1343,6 +1343,11 @@ later one's layer is no lower, and it is higher when the DIRECTs differ. So the 
 rectangles with the same 2 pixels), and the picture too. A batch with no bound (a corner at w <= 0, a cut batch)
 overlaps everything: it comes after all batches before it and before all batches after it.
 
+No state is lost by a free order inside a layer: a mesh B DIRECT sets `TEX0_2` and `CLAMP_2` and nothing else, with CLD 1,
+so whatever ran before, a batch is drawn with its own DIRECT's texture, palette and clamp. All 1,253 DIRECTs of the disc's
+130 room maps are of that shape, and no batch stands before its map's first one. The code tells DIRECTs apart by their
+bytes and does not check the shape.
+
 Inside a layer the DIRECT the layer before ended on goes first, so the two are one run, and a DIRECT the next layer has too
 goes last (of several, one that the layer after the next has not: that one is then free for the next layer's end). The
 last layer's "next" is the last batch's DIRECT, which the flush must end on, so it is less often sent again.
@@ -1382,7 +1387,13 @@ through the same C code; the frame is the log's):
 | 9:14 | 536 | 17 | 242 | **199** | 96 | 8.3 | 42 |
 
 No order that keeps the rule has fewer runs than there are layers: the top layer ends a chain of batches, each over the one
-before it, that changes DIRECT once a layer. So that column is the floor for any later work.
+before it, that changes DIRECT once a layer. So that column is the floor for any later work. Moving batches up into free
+layers gave 118, 126, 114, 282, 267, 301, 337 and 185 runs for the eight views offline; it is not done, and worth it only if
+the console shows a gain from this order.
+
+The review ran the same code on all 130 maps from 8,018 random cameras: 5,630,293 pairs that changed places, 0 overlapping
+by a check of its own, and never more runs. **The gain is Atlantica's.** Its runs fall by 23 % over those views, the other
+worlds' by 1-16 %, and 59-93 % of their flushes keep `natp3sort`'s order after paying for the search.
 
 **In Vita3K** (one VPK, `skipscenes=1 rap3prof=1`, Atlantica with `saveslot=5 wide=1`; `rap3layer` 0 and then 1; work
 counts, no speed; `runtime/autopilot/runs/issue-548-1/`; the runs are the same flushes without and with the layers, from the
@@ -1402,7 +1413,8 @@ log line below, the draws are the two runs of the game):
   textures, GS blocks and VU1 runs are the same in both.
 - `natp3sort=2` compared 25,509,714 pairs that changed places (9:3, 9:14, 3:0, 3:1): **0 overlapping**.
 - Pictures with the switch at 0 and at 1: the same in 9:3 (three frames, in the fight), 9:13 (three), 9:14 (seven), 9:0
-  (three), 3:0 (seven) and 3:1 (one). Only the row under the window's title bar differs in some, by 1 level (2 in 9:13).
+  (three), 3:0 (seven) and 3:1 (one). Only the Mac's window frame differs in some: the row under the title bar by 1 level
+  (2 in 9:13), and in Atlantica the window's two round lower corners (29-54 pixels).
 - **9:3's pictures need `natvbjoin=0` in Vita3K.** With the joins on it draws that room wrong, with `rap3layer=0` and in
   #546's build without this change too: stretched walls and trails of the HUD. That is the vertex ring of
   [dma-vif-native.md](dma-vif-native.md) ("di3scene 3600 / 5000", #453), which this many joined map draws overflow; which
@@ -1410,15 +1422,37 @@ log line below, the draws are the two runs of the game):
   right (0.8.324's shots). 9:3, two of 9:14's pictures, 3:0 and 3:1 were compared with `natvbjoin=0`, the rest with the
   defaults.
 - A moving camera makes new runs with either order: 2,358 new run ids without the layers in 9:3's frames above, 2,606 with
-  them; 8,910 and 8,904 in the whole Traverse Town runs. Joined lists made in 9:3's frames: 4,650 and 4,274. Once the ids'
-  table (16,384 a room) is full, as in 3:0 from frame ~5,800 with either order, a run finds its kept list by its records
-  instead of its id.
+  them; 8,910 and 8,904 in the whole Traverse Town runs. Joined lists made in 9:3's frames: 4,650 and 4,274. A swimming
+  camera makes more of them with the layers (next paragraph).
+
+**A swim through 9:0** (the review's pair: `goto=9,0,2`, `natvbjoin=0`, 32 points of a real swim one after the other,
+`rap3layer` 0 and then 1; up to 507 batches a flush; `runtime/autopilot/runs/issue-548-review/`):
+
+| Frames | Runs a picture | New run ids a picture | P3 flushes a picture |
+| --- | ---: | ---: | ---: |
+| 3,480-4,300 | 191 -> **143** | 4.5 -> 7.0 | 1.0 |
+| 4,301-4,900 | 141 -> **90** | 2.6 -> 5.5 | 1.0 |
+| 4,901-6,400 | 83 -> 80 | 5.5 -> 5.8 | 12 |
+
+- 4,105,448 pairs changed places, 0 overlapping; eight pictures the same in every pixel.
+- **In 9:0 the gain ends when the map's vertex reserve is full**, here from frame ~4,400 (`cells that did not fit`): the
+  cells drawn the slow way cut the list into some 12 flushes a picture, and there is little left to sort. That is #549's
+  fault, not the order's; until it is fixed, expect no lasting gain in 9:0.
+- Each new run id is a joined list to make on the GPU thread. Offline, along a player's camera path, the layers make 3 to 5
+  times as many of P3's as the old order: 3.0 -> 10.0 and 4.2 -> 15.5 a picture in 9:0, 1.9 -> 10.2 in 9:3, against 43-67
+  runs saved.
+- **The ids run out.** The table holds 16,384 ids and 262,144 batch numbers a room. Here the batch numbers go first: in 3:0
+  after ~6,700 ids (frame ~5,800, with either order), on the console in 9:3 after ~3,300, half a minute into the room
+  (0.8.324, the old order). From then on a new run has no id until the room is left: its payload carries its records and
+  the GPU thread reads them. The layers get there sooner: in this swim from frame 5,584, without them not at all
+  (#574).
 
 **The cost.** The flush's order takes longer on the game thread when the camera moves. **Not measured on the console.** On a
 Mac the layers take 435-594 instructions a batch in the views above (all of the order before them ~600, there with a
 short stand-in for the projection). At 1.5-2 cycles an instruction and 444 MHz that is 1.5-2.7 us a batch on the console, an
-estimate: about 1 ms a flush in 9:3, beside the ~3.1 us a batch the order takes today
-([native-renderer-a.md](native-renderer-a.md), `rap3fast`). `rap3prof=1` measures it.
+estimate: about 1 ms a flush in 9:3 and 1.7-3 ms in 9:0's views of ~1,100 batches, beside the ~3.1 us a batch the order
+takes today ([native-renderer-a.md](native-renderer-a.md), `rap3fast`). `rap3prof=1` measures it. The other worlds pay it for
+little: in the Traverse Town runs the recorded draws fall by 0.5 %.
 
 The watchdog adds a line (the host prints the same at its end):
 
@@ -1439,7 +1473,13 @@ another DIRECT dropped, a no-bound batch no barrier any more, and tiles that are
 against `0`: pictures a second and the GPU thread's time a picture, and one run with `rap3prof=1` for `U`. On 0.8.324 a
 picture there with ~224 runs came 24.4 times a second and one with ~300 runs 18.4-22.4 times, so some 150 draws fewer
 should show. The view moves there by itself, so `rap3memo` does not hide the cost; the pad's own camera turns do nothing
-(they use the right stick, which a pad script does not pass to the camera).
+(they use the right stick, which a pad script does not pass to the camera; `goto X Z R` lines do steer Sora). And three
+things nobody has seen yet:
+
+- 9:3's picture itself with the layers and the default joins, which Vita3K draws wrong with either order (a shot, looked at).
+- The swim through 9:0 (`goto=9,0,2`, the pad `padswim.txt` of the review's folder), 1 against 0: does the gain stand
+  against the new lists, before and after the reserve is full.
+- One Traverse Town run with `rap3prof=1`: what the search costs where it gains nothing.
 
 ## The room key in Second District fights (#153, `natmapsc=1`, VPK 0.1.532)
 
