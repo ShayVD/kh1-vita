@@ -947,6 +947,46 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "no-gain",
       "needs": "hardware",
       "result": "2026-12-28, 0.8.322: room 8, GS worker -6 % against snapbits=0, pictures/s the same, two runs a side"
+    },
+    {
+      "issue": 563,
+      "what": "datefetch=1: the talking heads' test of the picture's alpha in their own shader, no CPU copies of the screen",
+      "ab": "the first landing's talk (route gumtalk), datefetch=1 against 0, two runs a side; then once headz=0 for the looks",
+      "read": "frames 7,200-7,700: pictures/s (9 in the owner's log of 0.4.6, 30 expected), the GPU thread's ms a picture (99, about 17 expected), the datefetch= line (0 draws by the stencil). By eye: hats, glasses and beaks in the right order. Vita3K cannot compare the two: it draws no head at 0",
+      "status": "queued",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "gumtalk"
+        ],
+        "b": [
+          "datefetch=0"
+        ]
+      }
+    },
+    {
+      "issue": 564,
+      "what": "tgtalpha=1: a draw that samples a target reads its alpha on the PS2's scale",
+      "ab": "by eye, tgtalpha=1 against 0: the talk (route gumtalk), then any place with characters' shadows (Deep Jungle's bamboo thicket: goto=5,2,6 saveslot=6)",
+      "read": "the heads no longer too bright; the shadows lighter than in 0.4.6, half the ground's colour at most. Also the first field menu after the update (a progkeys.bin of 0.4.6): its background is there on the first opening",
+      "status": "queued",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "gumtalk"
+        ],
+        "b": [
+          "tgtalpha=0"
+        ]
+      }
+    },
+    {
+      "issue": 546,
+      "what": "widecopy=1: the wide view's full-screen copies keep their own half texel",
+      "ab": "pad rooms_shots.txt (runtime/hw-0.8.325), wide=1 saveslot=5 skipscenes=1 goto=3,1,8;3,1,10@4300 frames=5200 shot=3531,190,8, widecopy=1 and 0",
+      "read": "soft.py vgl-shot-4291-0.ppm vgl-shot-4291-3.ppm (runs/issue-546-1/soft.py): x at least 0.98 and x+1 at most 0.03 with 1; 0.85 and 0.15 with 0. By eye: Atlantica (saveslot=5 goto=9,3,22, frames 3500-3690), the stored-frame fade (gummi_vita.txt frames 6304-6370)",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -2009,3 +2049,4 @@ continue.
 - 2026-12-29T03:05Z vita 7+8: #563 (with #564) passed its gate at e532b017 after five reviews; the field menu keeps a right background after the update (a frame that is read back builds its shaders first, shown in Vita3K with every shader made new). The two player reports are explained: Darkside turns by `acosf(0)`, one float step above the PS2's (#565), and the fight's music is lost when its scene is skipped before the last piece was asked for, or behind the port's own menu (#562; the fight's pause is not the cause). Both are being fixed on one branch, with a look at the first blow after a skipped scene. `runtime/autopilot/base-138` holds batch 138's build for relinks while batch 139 builds
 - 2026-12-29T03:14Z vita 7+8: batch 139 is open at 15762bb9 (#407, #563 with #564, #546; all three gates passed): package, routes and the Linux set are running. #548 (Atlantica's translucent order) has a worker: a player wrote on #414 that v0.4.6 fixes the picture's shape on a real Vita and runs about 20 % better, with Triton's Palace still in the teens (no reply posted). Filed #568: `atan2f` and 142 constants are one float step above the PS2's, the rest of Darkside's fault (#565); both must change together, one alone would make new wrong turns
 - 2026-12-29T03:50Z vita 7+8: the last review of #563 / #564 leaves nothing to change (every finding was closed at e532b017); the older depth fault it confirmed is #570 (p3: no scene of the game is known to reach it). Batch 139's Linux set stopped at #407's route goal test: it links `room.c`, which #563 gave a save block and two of wm.x's names, so each branch passed alone and the two did not link together. Fixed in the test only, two commits on batch/139 (head 25b09371; package and routes are 15762bb9's, the same game code). My first fix passed a check that told the linker to ignore two names, and `make test` on the Mac caught it. New from a player: whole pieces of characters are missing for seconds in cutscenes of v0.4.6 (#569, p1; their pictures of 2026-12-12 show the same in v0.4.0): four read-only scouts and a checker are on the cause, their log zip (3.2 MB) waits for the owner's yes. #547's worker reported; one clean-up command of theirs was refused, so its gate will ask for the owner's word
+- 2026-12-29T04:04Z vita 8: batch 139's emulator part is through (25b09371; package from 15762bb9): 11 routes rc 0, all nine goals met (#407's `goal=`). Two counters called worse, both run-to-run spread: gummi gpu.gsreads 0.973 -> 1.058 a frame (0.489 to 1.338 over batches 126-138), di3scene gs.snap.pages 0.460 -> 0.480 (0.432 to 0.499); the batch does not change their readers (gsmem.c, gsimage.c). `make test` on the Mac rc 0. Still to come: the Linux set, waiting in the machine's Docker queue behind another project's jobs. The separate link-only pass is left out from now on when the whole Linux set passed on the same commit with no test left out for want of gcc -m32: it builds a part of the same programs and runs none (16-31 minutes each time). A run of the first jungle landing's talk from the combined package is queued.
