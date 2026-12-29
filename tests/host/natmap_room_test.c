@@ -411,10 +411,11 @@ static void rap3fast_test(void) {
  * a batch with no bound stays where it is, and never more runs than without the layers */
 static f32 lr[P2_HOLD][4];
 static u8 linf[P2_HOLD];
-static u32 lay[P2_HOLD], laytop[P2_HOLD], lpairs, lnobox, lused, lsaved, lkept, lover_n;
+static u32 lay[P2_HOLD], laytop[P2_HOLD], lend, lpairs, lnobox, lused, lsaved, lkept, lover_n;
 static int lover(u32 a, u32 b) { return linf[a] || linf[b] || p3_over(lr[a], lr[b]); }
 static u32 ldir(u32 i) { return sh_sgroup[p2_s[i]]; }
-/* each batch's layer (lay[]); how many runs the layers make, each one's first and last DIRECT as natmap.c says */
+/* each batch's layer (lay[]); how many runs the layers make, each one's first and last DIRECT as natmap.c says (lend: the
+ * whole order's last) */
 static u32 layer_ref(void) {
     static u8 has[P2_HOLD + 2][64];
     u32 i, j, g, l, nl = 0, runs = 0, end = 64;
@@ -442,6 +443,7 @@ static u32 layer_ref(void) {
             if (v > best) best = v, end = g;
         }
     }
+    lend = end;
     return runs;
 }
 static void layer_list(u32 it) {
@@ -488,6 +490,8 @@ static void layer_list(u32 it) {
         lused++;
         lsaved += nr - now;
         CHECK(now == ref, "layers, list %u: %u runs, the plain pass %u", it, now, ref);
+        CHECK(ldir(p2_order[p2_n - 1]) == lend, "layers, list %u: ends on DIRECT %u, not %u", it, ldir(p2_order[p2_n - 1]),
+              lend);
         for (i = 1; i < p2_n; i++) { /* (by layer; inside a layer's DIRECT, the game's order) */
             u32 a = p2_order[i - 1], b = p2_order[i];
             bad += lay[a] > lay[b] || (lay[a] == lay[b] && ldir(a) == ldir(b) && a > b);
