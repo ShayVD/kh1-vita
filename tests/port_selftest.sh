@@ -418,6 +418,92 @@ tail -n 1 "$W/staticmem.log"
 python3 -I "$ROOT/tests/host/vitagl_audit_test.py" 2> "$W/vglaudit.log" || { cat "$W/vglaudit.log" >&2; exit 1; }
 echo "vitagl_audit_test: PASS"
 python3 -I "$ROOT/scripts/audit_vitagl_backend.py" --source-only
+# #407 (host/null/room.c, config.txt goal=, docs/autopilot-routes.md "Each route's goal"): a test route's goal, by room.c
+# itself over made-up runs; then room.c with one rule broken, which must fail it each time.
+ROUTEGOALCC=(-std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${ROUTEGOALCC[@]}" -o "$W/routegoal_test" "$ROOT/tests/host/routegoal_test.c" "$ROOT/host/null/room.c"
+"$W/routegoal_test" > "$W/routegoal.log" 2>&1 || { cat "$W/routegoal.log"; exit 1; }
+tail -n 1 "$W/routegoal.log"
+# the mutants: NAME|sed expression on room.c (each must change exactly one line)
+ROUTEGOAL_MUT=('a miss passes at the stop|s/^    return n > 0;/    return 0;/'
+               'a miss called met|s/n ? "missed" : "met"/"met"/'
+               'only the first missed place named|s/^        if (g->met) continue;/        if (g->met || n) continue;/'
+               'at the stop only the first place looked at|/^int kh1_room_goal_stop/,/^}/s/i < goal_n/i < 1/'
+               'in the run only the first place looked at|/^static void goal_at/,/^}/s/i < goal_n/i < 1/'
+               'coming late passes|s/ if (g->in <= g->from && f > g->to)/ if (f > g->to)/'
+               'a frame late passes|s/g->in <= g->from && /g->in <= g->from + 1 \&\& /'
+               'leaving early passes|s/ if (g->in <= g->from && f > g->to)/ if (g->in <= g->from)/'
+               'a frame early away passes|s/ && f > g->to)/ \&\& f >= g->to)/'
+               'every stay said|s/^            if (!g->in) printf/            printf/'
+               'the first stay kept|s/^            g->in = f;/            if (!g->in) g->in = f;/'
+               'a room change ends no stay|s/^        goal_at(-1, -1, goal_alive);/        ;/'
+               'the last stay not ended by the stop|s/^    goal_at(-1, -1, goal_alive + 1);/    ;/'
+               'a hang in the room passes|s/^    goal_at(-1, -1, goal_alive + 1);/    goal_at(-1, -1, (u32)kh1_host_frame());/'
+               "there only while the facts' lines last|s/^    goal_at(D_002BC128, /    if (fact_ok()) goal_at(D_002BC128, /"
+               'there without the player|s/^        goal_at(-1, -1, goal_alive);/        goal_at(D_002BC128, D_002BC130, goal_alive);/'
+               'the flight not heard|s/^    goal_at(GOAL_FLIGHT, 0, goal_alive);/    ;/'
+               'a goal that cannot be read passes|s/^    if (goal_n < 0) {/    if (0) {/'
+               'and is not said at once|s/^    if (goal_n < 0) goal_unread();/    ;/'
+               "more after a place's end|s/^        if (\*p++ != ';') return -1;/        if (*p++ != ';') return n + 1;/"
+               'a range backwards|s/ || g->to < g->from) return -1;/) return -1;/'
+               'ten digits|s/^    return n > 0 && n < 10;/    return n > 0;/'
+               'a ninth place cut|s/^    return -1; \/\* more than GOALS/    return GOALS; \/* more than GOALS/'
+               'something said without the key|s/^    if (!goal_n) return 0;/    ;/')
+for k in $(breaks ${#ROUTEGOAL_MUT[@]}); do
+  m=${ROUTEGOAL_MUT[$((k - 1))]}
+  sed "${m#*|}" "$ROOT/host/null/room.c" > "$W/room_mut.c"
+  [ "$(diff "$ROOT/host/null/room.c" "$W/room_mut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: routegoal mutant ${m%%|*} no longer applies to host/null/room.c" >&2; exit 1; }
+  gcc "${ROUTEGOALCC[@]}" -o "$W/routegoal_mut" "$ROOT/tests/host/routegoal_test.c" "$W/room_mut.c"
+  if "$W/routegoal_mut" > "$W/routegoal_mut.log" 2>&1; then
+    echo "routegoal_test: mutant ${m%%|*} not caught" >&2; exit 1
+  fi
+done
+echo "routegoal_test: the mutants caught ($(breaks ${#ROUTEGOAL_MUT[@]} | wc -w | tr -d ' ') of ${#ROUTEGOAL_MUT[@]})"
+# autopilot/config.json: a route that feeds a benchmark scene has one goal=, one of its places is asked for all through the
+# scene's frames, and a run that is there meets it (routegoal_test --routes); then the last scene's route with one break
+cat > "$W/routegoals.py" <<'EOF'
+import json, re, sys
+c = json.load(open(sys.argv[1]))
+last = c["benchmark"][-1]
+keys = next(r["config"] for r in c["routes"] if r["name"] == last["route"])
+def sub(old, new): keys[:] = [re.sub(old, new, k) for k in keys]
+if len(sys.argv) > 2:
+    {"no goal": lambda: sub("^goal=.*", "snd=0"), "a misspelt key": lambda: sub("^goal=", "gaol="),
+     "a misspelt place": lambda: sub("^goal=", "goal=x"), "a space": lambda: sub("@", " @"),
+     "a second goal": lambda: keys.append("goal=1,1"), "a scene that starts before it": lambda: last.update(min_frame=1),
+     "a scene that ends after it": lambda: last.update(max_frame=10**6),
+     "a run that stops in it": lambda: sub("^frames=.*", f"frames={last['max_frame']}")}[sys.argv[2]]()
+goals = {r["name"]: [k[5:] for k in r["config"] if k.startswith("goal=")] for r in c["routes"]}
+bad = [f"route {r}: {len(g)} goal= lines" for r, g in goals.items() if len(g) > 1]
+for b in c["benchmark"]:
+    spans = [(int(x), int(y)) for g in goals[b["route"]] for x, y in re.findall(r"@(\d+)-(\d+)(?=;|$)", g)]
+    if not any(x <= b["min_frame"] and b["max_frame"] <= y for x, y in spans):
+        bad.append(f"route {b['route']}: no goal= covers {b['name']}, frames {b['min_frame']} to {b['max_frame']}")
+for r in c["routes"]:
+    for g in goals[r["name"]]:
+        print(r["name"], next(k[7:] for k in r["config"] if k.startswith("frames=")), g)
+sys.exit("autopilot/config.json: " + "; ".join(bad) if bad else 0)
+EOF
+routegoals() { python3 -I "$W/routegoals.py" "$ROOT/autopilot/config.json" "$@" > "$W/routegoals.txt" && "$W/routegoal_test" --routes < "$W/routegoals.txt"; }
+routegoals > "$W/routegoals.log" 2>&1 || { cat "$W/routegoals.log"; exit 1; }
+tail -n 1 "$W/routegoals.log"
+for m in 'no goal' 'a misspelt key' 'a misspelt place' 'a space' 'a second goal' 'a scene that starts before it' \
+         'a scene that ends after it' 'a run that stops in it'; do
+  if routegoals "$m" > "$W/routegoals_break.log" 2>&1 ||
+     ! grep -Eq '^(autopilot/config.json|routegoal_test): route ' "$W/routegoals_break.log"; then
+    echo "routegoal_test: autopilot/config.json with $m not caught" >&2; cat "$W/routegoals_break.log" >&2; exit 1
+  fi
+done
+# and the runner's fail line (tools/vita/hw.game) takes a missed goal's line, not the others
+ROUTEGOAL_RE=$(bash -c '. "$1" && printf %s "$HW_FAIL_RE"' - "$ROOT/tools/vita/hw.game")
+"$W/routegoal_test" --run 'flight@7200-8100' '2530>8,7 2598+' 9000 > "$W/routegoal_missed.log"
+"$W/routegoal_test" --run 'flihgt' '' 9000 > "$W/routegoal_unread.log"
+"$W/routegoal_test" --run 'flight@7200-8100' '2530>8,7 2598+ 7107!' 9000 > "$W/routegoal_met.log"
+if ! grep -Eq "$ROUTEGOAL_RE" "$W/routegoal_missed.log" || ! grep -Eq "$ROUTEGOAL_RE" "$W/routegoal_unread.log" ||
+   ! grep -q '^kh1-goal: met' "$W/routegoal_met.log" || grep -Eq "$ROUTEGOAL_RE" "$W/routegoal_met.log"; then
+  echo "selftest: hw.game's HW_FAIL_RE does not tell a missed goal's line from a met one's" >&2; exit 1
+fi
 # The host's DMA chain walk (host/null/dmawalk.c) on made-up chains, when gcc -m32 works.
 # #194 (#182, host/null/pipes.c snap_texels, config snapchunk=): the GPU thread's texel copy in reused chunks
 # against the one buffer, on a ~48 MiB cache with room loads and a 3 MiB allocation cap. Built 32-bit like the
@@ -1345,13 +1431,17 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   tail -n 1 "$W/present.log"
   # #414: the full-screen packets' own table (host/port/fullscreen.c) under the walk: the underwater sway's copy, queued
   # by reference in a chain of its own, is stretched and nothing round it; without its row the copy stays 4:3
+  # #546: a copy one texel a pixel keeps the packet's own half texel; the frame copy's row without it (as before) fails
   sed '/D_002A5CE0, KH1_FS_X/d' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_noref.c"
-  for t in "$ROOT/host/port/fullscreen.c" "$W/fullscreen_noref.c"; do
+  sed 's/"frame copy", 8 }/"frame copy" }/' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_half.c"
+  for t in "$ROOT/host/port/fullscreen.c" "$W/fullscreen_noref.c" "$W/fullscreen_half.c"; do
     gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/fullscreen_test" \
         "$ROOT/tests/host/fullscreen_test.c" "$t" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
         "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"
     if [ "$t" = "$W/fullscreen_noref.c" ]; then
       if "$W/fullscreen_test" > "$W/fullscreen_noref.log"; then echo "fullscreen_test: the sway's copy left 4:3 not caught"; exit 1; fi
+    elif [ "$t" = "$W/fullscreen_half.c" ]; then
+      if "$W/fullscreen_test" > "$W/fullscreen_half.log"; then echo "fullscreen_test: the frame copy's half texel stretched not caught"; exit 1; fi
     else
       "$W/fullscreen_test" > "$W/fullscreen.log" || { grep -v '^kh1-host:' "$W/fullscreen.log"; exit 1; }
       grep -v '^kh1-host:' "$W/fullscreen.log" | tail -n 1
@@ -1487,8 +1577,14 @@ if [[ -f "$ELF" ]]; then
   fi
   sed '/D_002A5CE0, KH1_FS_X/s/, -24 }/ }/' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_off.c"
   if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --table "$W/fullscreen_off.c" > "$W/fs_off.log" ||
-     ! grep -q 'D_002A5CE0 .*its row keeps X 0 sixteenths from u, the packet has -24' "$W/fs_off.log"; then
+     ! grep -q 'D_002A5CE0 .*its row keeps an offset of 0 sixteenths, the packet has -24' "$W/fs_off.log"; then
     echo "selftest: fscheck missed a by-reference row's offset" >&2; cat "$W/fs_off.log" >&2; exit 1
+  fi
+  # #546: the same for a copy that is not queued by reference: the frame copy's row as it was before
+  sed 's/"frame copy", 8 }/"frame copy" }/' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_off2.c"
+  if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --table "$W/fullscreen_off2.c" > "$W/fs_off2.log" ||
+     ! grep -q 'D_002A6890 .*its row keeps an offset of 0 sixteenths, the packet has 8' "$W/fs_off2.log"; then
+    echo "selftest: fscheck missed the frame copy's own half texel" >&2; cat "$W/fs_off2.log" >&2; exit 1
   fi
   # session 100: a full-screen rectangle built in C with both 4:3 edges (the menu background's gradient put back)
   mkdir -p "$W/fsneg2" && cp -r "$ROOT/src/." "$W/fsneg2/"

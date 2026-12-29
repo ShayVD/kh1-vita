@@ -33,6 +33,11 @@ void kh1_canvas_map(const KH1Canvas *c, s32 gx, s32 gy, f32 *sx, f32 *sy);
 s32 kh1_canvas_stretch_x(s32 gx, s32 x0, s32 w);
 /* a texel u (10.4) into a copy of the target: 0 .. 512 to 0 .. w / 16 */
 s32 kh1_canvas_stretch_u(s32 u, s32 w);
+/* #546: the same two for a packet whose X (or u) lies off sixteenths from the canvas's edge on purpose: a copy's half
+ * texel, u 0.5 .. 512.5 for X 0 .. 512.  Only the distance along the canvas is stretched, off is kept as it is, so a copy
+ * of one texel a pixel reads the same place in its texel at every view's width (0: the two above) */
+s32 kh1_canvas_stretch_x_off(s32 gx, s32 x0, s32 w, s32 off);
+s32 kh1_canvas_stretch_u_off(s32 u, s32 w, s32 off);
 /* Session 94: CLAMP's low word with a REGION_CLAMP (WMS 2) MAXU grown by the view's added width,
  * (w - 8192) / 16 texels rounded (510 -> 676 at 960 x 544), at most 1023; another WMS unchanged */
 u32 kh1_canvas_stretch_clamp(u32 clamp_lo, s32 w);

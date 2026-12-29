@@ -39,11 +39,21 @@ typedef struct {
     u32 fogcol, texa_lo, texa_hi;
 } KH1DrawRegs;
 
+/* 2026-12-29 (#564; docs/target-snapshots.md "A target's alpha as a texel's"): KH1ShaderKey.tcc's value for a texture that is
+ * a render target.  A target keeps the GS's alpha 0x80 as 255 (blend.h), so its texel's At is the stored alpha read back
+ * (kh1_blend_load_alpha), not the byte.  Set by the recorder that knows what a draw samples (gxmrec.h tgtalpha), never by
+ * kh1_drawstate_of; still "the texel's alpha" to anything that asks whether TCC is on */
+#define KH1_TCC_TGT 2
+/* 2026-12-29 (#563; docs/target-snapshots.md "DATE in the draw's own shader"): KH1ShaderKey.datm's values for a draw that
+ * tests DATE itself: its shader reads the frame (fetch 1 / 2) and draws only where the stored alpha is below 1.0 (DATM 0)
+ * or 1.0 (DATM 1) */
+enum { KH1_DATE_ZERO = 2, KH1_DATE_ONE = 3 };
+
 /* the fragment shader's variant */
 typedef struct {
     u8 tex;       /* 0: no texture (TME 0), else texfmt.h's KH1_TEXFMT_* the texture uploads as */
     u8 texa;      /* the shader takes A from TEXA (texfmt.h: CT24 / CT16 and their Z twins) */
-    u8 tfx, tcc;  /* texfunc.h's TFX and TCC (with a texture) */
+    u8 tfx, tcc;  /* texfunc.h's TFX and TCC (with a texture); 2026-12-29: TCC KH1_TCC_TGT, above */
     u8 fst;       /* 1: UV (no divide), 0: ST / Q (the shader divides) */
     u8 fog;       /* FGE: fog.h's step */
     u8 pre_a, pre_d; /* blend.h's pre-scale, + 2 (so -1 .. 1 are 1 .. 3) */
@@ -55,7 +65,8 @@ typedef struct {
     u8 su, sv;    /* sampler.h's KH1_SHADER_* on each axis (with a texture) */
     u8 setup;     /* 1: DATE's set-up shader (samples the target's alpha, discards, no colour); 2: its clear
                    * (session 129: no sample, no discard, no colour) */
-    u8 datm;      /* the set-up's DATM: it keeps the pixels whose stored alpha is 1.0 when 1, below it when 0 */
+    u8 datm;      /* the set-up's DATM: it keeps the pixels whose stored alpha is 1.0 when 1, below it when 0; 2026-12-29:
+                   * a draw's own (fetch 1 / 2): KH1_DATE_*, above, 0 none */
     /* a frame read's own (fetch 1 / 2, else 0; renderer-spec 4.13 "Session 128"): */
     u8 fabcd;     /* fetch 1: ALPHA's A / B / C / D byte (the shader runs the GS's formula with it) */
     u8 fpsm;      /* the frame: 0 CT32, 1 CT24 (Ad is 0x80, no alpha stored), 2 CT16 / CT16S */
@@ -113,6 +124,10 @@ typedef struct {
  * 0 under a blend that keeps the colour there drawn with no discard; the states made so */
 extern int kh1_drawstate_nodiscard;
 extern u32 kh1_drawstate_nodiscard_n;
+/* 2026-12-29 (#563; config datefetch=, host KH1_HOST_DATEFETCH; 1 the default): DATE tested by the draw's own shader, which
+ * reads the frame, where the frame is CT32 and its mask has a float form: one draw, no copy of the target, no stencil.  0:
+ * the stencil set-up before it (atest.h), which reads a copy of the target made between two scenes */
+extern int kh1_drawstate_datefetch;
 void kh1_drawstate_of(const KH1DrawRegs *r, KH1DrawState *out);
 /* the same with sampler.h's kh1_sampler_remap passed in (pipes.c gsconv: the GS worker's states) */
 void kh1_drawstate_of_rm(const KH1DrawRegs *r, KH1DrawState *out, int remap);

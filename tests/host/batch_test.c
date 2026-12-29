@@ -8,9 +8,11 @@
  *   moved     XYOFFSET written between sprites: still one batch (the vertices are mapped on the CPU).
  *   breaks    a texture upload between two sprites in one state: two batches, one opened by the transfer;
  *             TEX0 / FOGCOL / SCISSOR / FRAME changes: a texture, a uniform, a scissor, a render pass.
- *   date      a DATE draw: each primitive a batch of its own (session 129), each batch three draw calls (the
- *             stencil clear, the set-up and the draw).
+ *   date      a DATE draw by the stencil (datefetch 0): each primitive a batch of its own (session 129), each batch
+ *             three draw calls (the stencil clear, the set-up and the draw).
  *   frames    kh1_batch_frame: five frames, the totals and the largest frame.
+ *   datefetch 2026-12-29: DATE in the draw's own shader (the default): primitives of one state are one batch and one
+ *             draw call, as any other's.
  * Session 125 (batch.h's column groups, renderer-spec 4.13 "Session 125"):
  *   columns   two full-screen sprites drawn under each of the 16 32-pixel column scissors (the PS2's
  *             texture-cache trick): one batch, 15 columns merged, 30 primitives absorbed; the full
@@ -154,6 +156,7 @@ int main(void) {
 
     W(0x4C, 0xD0 | 8 << 16, 0);
     W(0x40, 511u << 16, 383u << 16);
+    kh1_drawstate_datefetch = 0;
     W(0x47, 1 << 14, 0); /* TEST_1: DATE */
     W(0x00, 0x156, 0);
     sprite(0, 0);
@@ -162,9 +165,17 @@ int main(void) {
     CHECK("date: a batch per primitive, three draw calls each (the clear, the set-up and the draw)",
           c.batches == 2 && c.draws == 6 && c.prims == 2);
     c = frame();
+    kh1_drawstate_datefetch = 1;
 
     CHECK("frames: five frames, the largest the breaks' 7 batches and the glyphs' 100 primitives",
           b->frames == 5 && c.batches == 7 && c.prims == 100 && b->total.prims == 100 + 8 + 4 + 7 + 2);
+    W(0x47, 1 << 14 | 1 << 4, 0); /* (AREF, which nothing reads with ATE 0: pipes.c keeps a register set's state) */
+    W(0x00, 0x156, 0);
+    sprite(0, 0);
+    sprite(16, 0);
+    c = b->frame;
+    CHECK("datefetch: DATE in the draw's own shader is one batch and one draw call", c.batches == 1 && c.draws == 1 && c.prims == 2);
+    frame();
     /* session 125: the column groups */
     W(0x47, 0, 0);
     W(0x00, 0x156, 0);

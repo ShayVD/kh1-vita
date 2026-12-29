@@ -17,6 +17,8 @@ u32 kh1_target_id(u32 fbp, u32 fbw, u32 psm) {
     return KH1_RT_OTHER;
 }
 
+int kh1_target_headz = 1;
+
 static s32 iround(f32 v) { return v >= 0.0f ? (s32)(v + 0.5f) : -(s32)(-v + 0.5f); }
 static u32 iceil(f32 v) { u32 n = (u32)v; return (f32)n < v ? n + 1 : n; }
 
@@ -67,10 +69,11 @@ void kh1_target_of(u32 frame_lo, u32 frame_hi, u32 zbuf_lo, u32 zbuf_hi, u32 tes
     else { out->ox = 0.0f; w = (f32)gw; }
     out->w = iceil(w * scale);
     out->h = iceil((f32)rows * scale);
-    /* the depth buffer: the main one with the 3D target, the shadow's with the off-screen buffer */
+    /* the depth buffer: the main one with the 3D target, the shadow's with the off-screen buffer, the talking heads' */
     if (zte && ztst && (ztst != 1 || zwrite)) {
         if (id == KH1_RT_MAIN && zbp == 0x70 && zpsm == 0x31) ds = KH1_DS_MAIN;
         else if (id == KH1_RT_OFFSCREEN && zbp == 0x1C0 && zpsm == 0x3A) ds = KH1_DS_SHADOW;
+        else if (id == KH1_RT_OTHER && zbp == 0x180 && zpsm == 0x31 && kh1_target_headz) ds = KH1_DS_HEAD;
     }
     out->depth = (u8)ds;
     out->zdrop = zwrite && ds == KH1_DS_NONE;

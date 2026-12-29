@@ -132,6 +132,7 @@ static void begin_scene(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 pass) {
         if (p->atlas) c->dy = p->rh;
         if (p->load == KH1_LOAD_LOAD) g->frame.loads++;
     }
+    if (p->depth == KH1_DS_HEAD) kh1_gxm_head_scenes++;
     g->frame.scenes++;
     memset(b, 0, sizeof *b);
     b->open = (int)pass + 1;
@@ -166,6 +167,43 @@ static const KH1PipeKey *frag_cut(const KH1CmdRec *r, const KH1Cmd *k, KH1PipeKe
     return out;
 }
 
+/* ---- 2026-12-29 (gxmrec.h tgtalpha): a render target's alpha as a texel's ---- */
+int kh1_gxm_tgtalpha = 1;
+u32 kh1_gxm_tgtalpha_draws;
+u32 kh1_gxm_date_draws[2]; /* (#563: DATE by the stencil, and in the draw's shader) */
+u32 kh1_gxm_head_scenes;   /* (#563: scenes with the talking heads' own depth buffer, target.h) */
+/* the backend's log (none where there is no such function) */
+extern void kh1_vita_log(const char *fmt, ...) __attribute__((weak));
+/* tgtalpha=2: a line for each kind of draw changed (its pipeline, blend, and the targets' kinds), the first 64 */
+static void tgt_say(const KH1CmdRec *r, const KH1Cmd *k, const KH1PipeKey *q, u32 src) {
+    static struct { KH1PipeKey q; u32 from, to, abcd; } seen[64];
+    static u32 n;
+    const KH1GpuVert *v = (const KH1GpuVert *)(const void *)(r->vring.base + r->vring.cur * r->vring.slot + k->v0 * 32);
+    u32 i, from = src - 1 < r->ntgt ? r->tgt[src - 1] : ~0u, to = r->pass[k->pass].rt, flat;
+    for (i = 0; i < n; i++)
+        if (seen[i].from == from && seen[i].to == to && seen[i].abcd == k->d->blend.abcd && !memcmp(&seen[i].q, q, sizeof *q)) return;
+    if (n == 64 || !kh1_vita_log) return;
+    seen[n].q = *q;
+    seen[n].from = from;
+    seen[n].to = to;
+    seen[n++].abcd = k->d->blend.abcd;
+    flat = k->hasv && !k->nmat && !k->xv && !k->xi32 && !k->lost && k->nv && (u64)k->v0 * 32 + 32 <= r->vring.head;
+    kh1_vita_log("kh1-tgtalpha: frame %u: target kind %u (FBP %03x) sampled into kind %u: ALPHA %02x, TEST %u against %02x, %u vertices, "
+                 "the first's alpha %02x%s: %s\n", r->total.frames, from & 0xFF, from >> 8 & 0xFFF, to, k->d->blend.abcd, k->d->atest.atst,
+                 k->d->atest.aref, k->nv, flat ? v[0].rgba[3] : 0, flat ? "" : " (not known)", kh1_pipekey_str(q));
+}
+/* the pipeline q of a draw that samples a target: q itself, or `out` with the shader that reads the target's alpha back */
+static const KH1PipeKey *tgt_alpha(const KH1CmdRec *r, const KH1Cmd *k, const KH1PipeKey *q, KH1PipeKey *out, u32 src) {
+    const KH1ShaderKey *s = &q->shader;
+    if (s->tex != KH1_TEXFMT_RGBA8 || s->texa || s->tcc != 1 || s->tfx > KH1_TFX_HIGHLIGHT2 || s->setup) return q;
+    if (!s->discard && !s->fetch && !(q->mask & 8) && !(q->blend && k->d->blend.csel == 0)) return q; /* its alpha goes nowhere */
+    if (kh1_gxm_tgtalpha == 2) tgt_say(r, k, q, src);
+    if (out != q) *out = *q;
+    out->shader.tcc = KH1_TCC_TGT;
+    kh1_gxm_tgtalpha_draws++;
+    return out;
+}
+
 /* 2026-11-15 (sampler.h kh1_sampler_tile, the Vita's regtile): the backend binds a tile texture or the cache's entry
  * by the sampler of the command that sets the texture, so two draws of one TEX0 whose REGION_REPEAT tiles differ (or
  * one tiled, one not) are two bindings: the tile bits and masks, 0 with no tile (always, where kh1_sampler_tile is 0) */
@@ -177,7 +215,7 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
     const KH1Cmd *k = &r->cmd[ci];
     const KH1DrawState *d = k->d;
     const KH1PipeKey *ps[4];
-    KH1PipeKey clear, cut;
+    KH1PipeKey clear, cut, ta[2];
     KH1GxmCall *c;
     u32 n = 0, i;
     u8 exact = 0, src = shr_src ? shr_src : k->samples; /* (#256 shring: a moved shadow sprite samples its chain's copy) */
@@ -193,7 +231,10 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
     }
     for (i = 0; i < d->n; i++) ps[n++] = &d->pipe[i];
     if (!n || !k->nv) return;
+    if (d->atest.date) kh1_gxm_date_draws[!d->setup]++;
     if (n == 1) ps[0] = frag_cut(r, k, &cut, &exact);
+    if (src && kh1_gxm_tgtalpha)
+        for (i = 0; i < d->n; i++) ps[n - d->n + i] = tgt_alpha(r, k, ps[n - d->n + i], &ta[i], src);
     /* the texture: the cache's entry or a target's own (the same for every GPU draw of the command) */
     if (d->pipe[0].shader.tex &&
         (!b->tex || b->tslot != k->tslot || b->pslot != k->pslot || b->src != src || b->sreg != k->sreg || b->wtex != k->wtex || b->tex0_lo != d->tex0_lo ||
@@ -282,7 +323,6 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
 /* ---- 2026-11-14 (gxmrec.h bgkeep): the 3D target's unchanged leading draws kept in a target of their own ---- */
 int kh1_gxm_bgkeep = 1;
 /* bgkeep=3: as 1, with a line a change of plan (the backend's log; none where there is no such function) */
-extern void kh1_vita_log(const char *fmt, ...) __attribute__((weak));
 #define KEEP_SAY(...) do { if (kh1_gxm_bgkeep == 3 && kh1_vita_log) kh1_vita_log(__VA_ARGS__); } while (0)
 
 typedef struct {
@@ -1112,7 +1152,7 @@ const char *kh1_gxm_call_str(const KH1GxmCall *c) {
                                 "blit", "set_programs", "set_texture", "set_region", "set_uniforms", "draw" };
     static const char *rt[] = { "display", "Z area as colour", "movie frame", "3D target", "slot capture",
                                 "off-screen buffer", "CLUT pass", "other" };
-    static const char *ds[] = { "", " depth main", " depth shadow" };
+    static const char *ds[] = { "", " depth main", " depth shadow", " depth head" };
     static const char *st[] = { "DISCARD", "STORE", "OPEN" };
     static const char *cls[] = { "none", "points", "lines", "tri" };
     static char b[224];
@@ -1121,7 +1161,7 @@ const char *kh1_gxm_call_str(const KH1GxmCall *c) {
     switch (c->op) {
     case KH1_GXM_BEGIN_SCENE:
         sprintf(p, " %s (%04x)%s %u x %u load %s%s", c->rt < KH1_RT_COUNT ? rt[c->rt] : "?", (u32)c->fbp * 32,
-                c->depth < 3 ? ds[c->depth] : "", c->w, c->h, c->load ? "LOAD" : "DONT_CARE", c->cleared ? " (cleared)" : "");
+                c->depth < KH1_DS_COUNT ? ds[c->depth] : "", c->w, c->h, c->load ? "LOAD" : "DONT_CARE", c->cleared ? " (cleared)" : "");
         if (c->depth != KH1_DS_NONE) sprintf(b + strlen(b), " depth %s", c->dload ? "LOAD" : "DONT_CARE");
         if (c->keep) sprintf(b + strlen(b), " [the kept background, target %u]", c->tgt);
         break;

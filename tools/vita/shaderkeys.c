@@ -8,8 +8,9 @@
  *   cc -O2 -w -std=gnu99 -DKH1_HOST -Idecomp/include -Ihost/include -Ihost/vita -Ithird_party/vitaGL/source/utils \
  *      -o /tmp/shaderkeys tools/vita/shaderkeys.c host/port/shadergen.c host/port/vertex.c host/port/depth.c
  *   /tmp/shaderkeys HASHES [MODE]
- * MODE 0 (default): no frame read (about 25 M keys, 4 minutes on an M-series Mac); 1 also the frame reads
- * (fetch 1 / 2, about 242 M keys: some 30 more minutes); 2 the frame reads only.  Not part of any build. */
+ * MODE 0 (default): no frame read (about 26 M keys, 4 minutes on an M-series Mac); 1 also the frame reads
+ * (fetch 1 / 2, DATE in the draw's own shader among them, about 280 M keys: some 35 more minutes); 2 the frame reads
+ * only.  Not part of any build. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,11 +19,13 @@
 #include "common.h"
 #include "platform/shadergen.h"
 #include "platform/vertex.h"
+#include "platform/texfmt.h"
+#include "platform/texfunc.h"
 #include "vgl_shader.h"
 
 extern int kh1_shader_half;
 static unsigned long long want[512];
-static int nwant, found[512];
+static int nwant, nfound, found[512];
 static char text[KH1_SHADER_TEXT], adapted[KH1_SHADER_TEXT + 512];
 
 static int lookup(unsigned long long h) {
@@ -37,6 +40,7 @@ static void hit(const char *kind, const char *src, const char *desc) {
     if (i >= 0 && !found[i]) {
         found[i] = 1;
         printf("%s %016llX %s\n", kind, h, desc);
+        if (++nfound == nwant) exit(0); /* every file named */
     }
 }
 static unsigned long tried;
@@ -67,7 +71,8 @@ static void rest(KH1ShaderKey *k) {
     for (disc = 0; disc < 3; disc++)
     for (atst = 0; atst < (disc ? 8u : 1u); atst++) {
         k->fog = fog; k->lin = lin; k->fast = fast; k->discard = disc; k->atst = atst;
-        if (k->fetch == 1) { k->pre_a = 2; k->pre_d = 3; k->pre_floor = 0; k->csel = 0; frag(k, ""); continue; }
+        /* a frame read has no pre-scale: the shader blends (1), or nothing does (2: blend.c's Cs as it is) */
+        if (k->fetch) { k->pre_a = 2; k->pre_d = 3; k->pre_floor = 0; k->csel = 0; frag(k, ""); continue; }
         for (pa = 1; pa < 4; pa++)
         for (pd = 1; pd < 4; pd++)
         for (pf = 0; pf < 2; pf++)
@@ -85,10 +90,11 @@ static void texpart(KH1ShaderKey *k) {
     for (tex = 1; tex < 5; tex++)
     for (texa = 0; texa < 2; texa++)
     for (tfx = 0; tfx < 5; tfx++)
-    for (tcc = 0; tcc < 2; tcc++)
+    for (tcc = 0; tcc <= KH1_TCC_TGT; tcc++) /* (2026-12-29: KH1_TCC_TGT, a render target's alpha read back: gxmrec.c tgt_alpha's keys) */
     for (fst = 0; fst < 2; fst++)
     for (su = 0; su < 3; su++)
     for (sv = 0; sv < 3; sv++) {
+        if (tcc == KH1_TCC_TGT && (tex != KH1_TEXFMT_RGBA8 || texa || tfx > KH1_TFX_HIGHLIGHT2)) continue;
         k->tex = tex; k->texa = texa; k->tfx = tfx; k->tcc = tcc; k->fst = fst; k->su = su; k->sv = sv;
         rest(k);
     }
@@ -123,18 +129,24 @@ int main(int argc, char **argv) {
     }
     if (mode >= 1) { /* the frame reads: never the fast form, so once */
         static const u8 fbms[][4] = { {0,0,0,0}, {1,0,0,0}, {0,0,0,0xFF}, {1,0,0,0xFF}, {0xFF,0xFF,0xFF,0} };
+        /* 2026-12-29: no DATE, then DATE in the draw's own shader (drawstate.c date_in_draw: a CT32 frame) */
+        static const u8 dates[] = { 0, KH1_DATE_ZERO, KH1_DATE_ONE };
         KH1ShaderKey k;
-        u32 ab, fp, m;
-        for (m = 0; m < 5; m++) { /* fetch 2: a per-bit mask */
-            memset(&k, 0, sizeof k); k.fetch = 2; memcpy(k.fbm, fbms[m], 4);
-            for (fp = 0; fp < 2; fp++) { k.fpsm = fp; texpart(&k); }
-        }
-        for (ab = 0; ab < 256; ab++) /* fetch 1: a FETCH blend */
-            for (m = 0; m < 4; m++)
-                for (fp = 0; fp < 2; fp++) {
-                    memset(&k, 0, sizeof k); k.fetch = 1; k.fabcd = ab; k.fpsm = fp; memcpy(k.fbm, fbms[m], 4);
-                    texpart(&k);
-                }
+        u32 ab, fp, m, dt;
+        for (dt = 0; dt < 3; dt++)
+            for (m = 0; m < 5; m++) { /* fetch 2: a per-bit mask, or DATE without a blend */
+                memset(&k, 0, sizeof k); k.fetch = 2; k.datm = dates[dt]; memcpy(k.fbm, fbms[m], 4);
+                for (fp = 0; fp < (dt ? 1u : 2u); fp++) { k.fpsm = fp; texpart(&k); }
+            }
+        for (dt = 0; dt < 3; dt++)
+            for (ab = 0; ab < 256; ab++) { /* fetch 1: a FETCH blend, or any blend with DATE (its own forms: no field at the reserved 3) */
+                if (dt && ((ab & ab >> 1) & 0x55)) continue;
+                for (m = 0; m < 4; m++)
+                    for (fp = 0; fp < (dt ? 1u : 2u); fp++) {
+                        memset(&k, 0, sizeof k); k.fetch = 1; k.datm = dates[dt]; k.fabcd = ab; k.fpsm = fp; memcpy(k.fbm, fbms[m], 4);
+                        texpart(&k);
+                    }
+            }
         fprintf(stderr, "frame reads: %lu keys tried\n", tried);
     }
     for (i = 0; i < nwant; i++)

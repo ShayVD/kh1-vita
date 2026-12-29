@@ -219,6 +219,7 @@ extern u32 kh1_cmd_natvb_state[4], kh1_cmd_natvb_gstate[4], kh1_cmd_natvb_gjoins
 #include "platform/natgrid.h"
 #include "platform/costack.h"
 #include "platform/view.h"
+#include "platform/room.h"
 void kh1_null_hud_wide(s32 margin16); /* host/null/plat_null.c: the HUD anchors, full-screen stretch, scissor rule */
 void kh1_null_image(int seg, unsigned long lo, u32 size); /* host/null/plat_null.c: the DMA walk's memory check */
 
@@ -633,6 +634,9 @@ static void put_frame(void) {
  * thread, and reads the target's pixels back (vitagl.c kh1_vita_gxm_store).  Only CT32 / CT24 stores whose first
  * page is a target's and whose width is its width: the lens flare's Z reads and the rest keep the model's bytes */
 int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst);
+extern volatile int kh1_vita_prog_now; /* 2026-12-29 (#564, vitagl.c): the frames drawn until it is 0 again leave no draw out
+                                        * for a shader that is still to be compiled: this store keeps their picture */
+extern u32 kh1_vita_prog_now_n;
 const KH1CmdRec *kh1_pipes_recorder(void);
 static u32 store_n, store_us, store_pos, store_split;
 static volatile int store_ok;
@@ -654,6 +658,7 @@ static void gs_store(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, vo
         kh1_target_id(page, sbw, KH1_PSMCT24) == KH1_RT_OTHER)
         return;
     t0 = vita_us();
+    kh1_vita_prog_now = 1;
     /* nothing put on the GS queue since the last such store (menubg.c's second pixel): the frame op is not needed */
     if (!store_split || !kh1_gsq_on || kh1_gsq_pos() != store_pos) {
         if (kh1_gsq_on) {
@@ -668,6 +673,14 @@ static void gs_store(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, vo
         if (kh1_recq_on) kh1_recq_sync();
     }
     if (kh1_gpuq_on) kh1_gpuq_wait();
+    kh1_vita_prog_now = 0;
+    {
+        static u32 seen;
+        if (kh1_vita_prog_now_n != seen)
+            vlog("kh1-vita: a GS store of bp %04x keeps this frame's picture: %u fragment shaders new to this console built before "
+                 "its draws (%u us)\n", sbp, kh1_vita_prog_now_n - seen, vita_us() - t0);
+        seen = kh1_vita_prog_now_n;
+    }
     r = kh1_pipes_recorder();
     for (i = 0; i < r->ntgt; i++)
         if ((r->tgt[i] >> 8 & 0xFFF) == page && (r->tgt[i] >> 20 & 63) == sbw) break;
@@ -1033,6 +1046,12 @@ void kh1_host_vblank(void) {
         { extern void kh1_fnprof_dump(void); kh1_fnprof_dump(); } /* stage 9: the opt-in function profile */
         if (gpu_on && kh1_gsq_on && !kh1_walkq_on) kh1_gsq_sync(); /* #310: the last frames' perfcount marks */
         kh1_vita_perfcount_flush(); /* issue 168: the work counters' last window, before the stop line */
+        if (kh1_room_goal_stop()) { /* #407 (goal=): a goal missed, said just now */
+            /* v3k_run.sh greps the log for that line (HW_FAIL_RE), then for the stop line, every 2 s: were both written
+             * between the two greps, the run would pass.  So the stop line comes 3 s later */
+            kh1_log_async_sync();
+            sceKernelDelayThread(3 * 1000 * 1000);
+        }
         vlog("kh1-vita: %lu frames: stop\n", frames);
         fflush(stdout);
         kh1_vita_quit(0);
@@ -2766,14 +2785,14 @@ static int watchdog(SceSize args, void *argp) {
                         for (k = 0; k < 7; k++) any |= (kh1_vu1_ndr_runs[nums[k]] - r0[k]) | (kh1_vu1_ndr_back[nums[k]] - b0[k]);
                         if (any)
                             vlog("kh1-vita: natp-rest=%x: drawn / given back P5 %u / %u, P6 %u / %u, P7 %u / %u, P8 %u / %u, "
-                                 "P16 %u / %u, P19 %u / %u, P20 %u / %u (%u vertices dropped off the screen); cloakalpha=%d\n",
+                                 "P16 %u / %u, P19 %u / %u, P20 %u / %u (%u vertices dropped off the screen); cloakalpha=%d (tgtalpha=%d)\n",
                                  kh1_vu1_draw_rest,
                                  kh1_vu1_ndr_runs[5] - r0[0], kh1_vu1_ndr_back[5] - b0[0], kh1_vu1_ndr_runs[6] - r0[1],
                                  kh1_vu1_ndr_back[6] - b0[1], kh1_vu1_ndr_runs[7] - r0[2], kh1_vu1_ndr_back[7] - b0[2],
                                  kh1_vu1_ndr_runs[8] - r0[3], kh1_vu1_ndr_back[8] - b0[3], kh1_vu1_ndr_runs[16] - r0[4],
                                  kh1_vu1_ndr_back[16] - b0[4], kh1_vu1_ndr_runs[19] - r0[5], kh1_vu1_ndr_back[19] - b0[5],
                                  kh1_vu1_ndr_runs[20] - r0[6], kh1_vu1_ndr_back[20] - b0[6], kh1_vu1_nd20_drop - d0,
-                                 kh1_vu1_cloakalpha);
+                                 kh1_vu1_cloakalpha && !kh1_gxm_tgtalpha, kh1_gxm_tgtalpha); /* (the patch is for tgtalpha=0 alone) */
                         d0 = kh1_vu1_nd20_drop;
                         for (k = 0; k < 7; k++) {
                             r0[k] = kh1_vu1_ndr_runs[nums[k]];
@@ -3724,7 +3743,7 @@ static int watchdog(SceSize args, void *argp) {
                                     static u32 ak0[3], akp0[3], nd0;
                                     if (kh1_cmd_fillstat)
                                         vlog("kh1-vita: fillstat alpha readers (triangles, K pixels): C = Ad blends %u (%u), "
-                                             "frame reads %u (%u), DATE set-ups %u (%u); fxnodiscard=%d: %u draw states "
+                                             "frame reads %u (%u), DATE draws %u (%u); fxnodiscard=%d: %u draw states "
                                              "made with no discard\n", kh1_cmd_fill_adk[0] - ak0[0],
                                              kh1_cmd_fill_adkpx[0] - akp0[0], kh1_cmd_fill_adk[1] - ak0[1],
                                              kh1_cmd_fill_adkpx[1] - akp0[1], kh1_cmd_fill_adk[2] - ak0[2],
@@ -4357,7 +4376,6 @@ static void config_key(char *line, char *v, void *user) {
  * New Game only) and host/null/room.c puts the image back in the Dive's first room and asks for the door's entrance:
  * ~2 minutes from the boot.  Without it, di_start.txt plays the whole route (~29,000 frames).  Then the controls are
  * yours (pad.c's end line) */
-#include "platform/room.h"
 #include "di_start.h"
 extern int kh1_vita_di_start; /* menu.c */
 static int di_read(const char *path, u8 *buf, u32 n) {

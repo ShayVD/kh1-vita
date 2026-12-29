@@ -13,6 +13,21 @@ void *memset(void *, int, __SIZE_TYPE__);
 int memcmp(const void *, const void *, __SIZE_TYPE__);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
 
+/* 2026-12-29 (drawstate.h kh1_drawstate_datefetch): DATE in the draw's own shader: a CT32 frame (its alpha is stored), one GPU
+ * draw that writes all the mask lets it (a second draw, for the fragments that fail the alpha test, or a Z-only one keeps the
+ * set-up), and an FBMSK the shader merges (shadergen.c: a whole byte, or its low or high bits; the alpha byte whole) */
+static int date_in_draw(const KH1DrawRegs *r, const KH1DrawState *d) {
+    u32 i, k, m, ok;
+    if (!kh1_drawstate_datefetch || !d->atest.date || (r->frame_lo >> 24 & 63) != 0) return 0;
+    if (d->atest.n != 1 || !d->blend.mask || d->atest.draw[0].mask != d->blend.mask) return 0;
+    for (i = 0; i < 4; i++) {
+        m = r->frame_hi >> i * 8 & 0xFF;
+        for (k = 1, ok = !m || m == 0xFF; k < 8 && i < 3; k++) ok |= m == (1u << k) - 1 || m == (0xFFu & ~((1u << k) - 1));
+        if (!ok) return 0;
+    }
+    return 1;
+}
+
 /* the shader's part every GPU draw of the state shares */
 static void shader_of(const KH1DrawRegs *r, const KH1DrawState *d, KH1ShaderKey *k) {
     u32 psm = r->tex0_lo >> 20 & 63;
@@ -26,7 +41,8 @@ static void shader_of(const KH1DrawRegs *r, const KH1DrawState *d, KH1ShaderKey 
         k->sv = d->sampler.v.shader;
     }
     k->fog = r->prim >> 5 & 1;
-    if (d->blend.kind == KH1_BLEND_FETCH) {
+    if (date_in_draw(r, d)) k->datm = d->atest.datm ? KH1_DATE_ONE : KH1_DATE_ZERO;
+    if (d->blend.kind == KH1_BLEND_FETCH || k->datm) {
         u32 fpsm = r->frame_lo >> 24 & 63, i;
         k->fetch = d->blend.enable ? 1 : 2;
         k->fabcd = k->fetch == 1 ? d->blend.abcd : 0;
@@ -50,14 +66,15 @@ static void pipe_of(const KH1DrawState *d, const KH1ShaderKey *sk, u32 cls, cons
         p->fs = d->blend.fs;
         p->fd = d->blend.fd;
     }
-    p->mask = a->mask;
+    p->mask = sk->datm ? 0xF : a->mask; /* (DATE in the draw: its shader keeps FBMSK's channels, as every frame read's) */
     p->ztest = d->depth.func;
     p->zwrite = a->zwrite && d->depth.write;
-    p->stencil = d->atest.date;
+    p->stencil = sk->datm ? 0 : d->atest.date;
     p->shader.discard = a->discard;
     p->shader.atst = a->discard ? d->atest.atst : 0;
 }
 
+int kh1_drawstate_datefetch = 1; /* 2026-12-29 (drawstate.h) */
 int kh1_drawstate_nodiscard;
 u32 kh1_drawstate_nodiscard_n;
 void kh1_drawstate_of(const KH1DrawRegs *r, KH1DrawState *out) { kh1_drawstate_of_rm(r, out, kh1_sampler_remap); }
@@ -117,7 +134,7 @@ void kh1_drawstate_of_rm(const KH1DrawRegs *r, KH1DrawState *out, int remap) {
         out->u.aref = 0;
         kh1_drawstate_nodiscard_n++;
     }
-    if (out->n && out->atest.date) {
+    if (out->n && out->atest.date && !sk.datm) {
         /* the set-up: the draw's own primitives (session 129: its class, so a line or point draw marks its
          * own pixels), no colour, no depth, stencil written, its own shader */
         KH1PipeKey *p = &out->setup_pipe;
@@ -160,11 +177,12 @@ const char *kh1_pipekey_str(const KH1PipeKey *k) {
     if (s->setup) { sprintf(p, " date-setup datm %u", s->datm); return b; }
     if (s->tex)
         p += sprintf(p, " %s%s %s%s %s%s%s%s", fmt[s->tex % 5], s->texa ? "+texa" : "", s->tfx == 4 ? "copy" : tfx[s->tfx & 3], /* (4: shadergen.h KH1_TFX_COPY) */
-                     s->tcc ? "" : " tcc0", s->fst ? "uv" : "stq", s->su || s->sv ? " region " : "",
+                     s->tcc == KH1_TCC_TGT ? " tcc-target" : s->tcc ? "" : " tcc0", s->fst ? "uv" : "stq", s->su || s->sv ? " region " : "",
                      ss[s->su % 3], ss[s->sv % 3]);
     else
         p += sprintf(p, " flat");
     if (s->fog) p += sprintf(p, " fog");
+    if (s->datm) p += sprintf(p, " date %u", s->datm == KH1_DATE_ONE);
     if (s->fetch == 1) p += sprintf(p, " fetch %02x", s->fabcd);
     if (s->fetch == 2) p += sprintf(p, " fetch-mask");
     if (s->fetch && (s->fbm[0] | s->fbm[1] | s->fbm[2] | s->fbm[3]))
