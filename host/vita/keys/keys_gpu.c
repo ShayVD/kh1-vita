@@ -137,6 +137,11 @@
  *                             a pixel with whole texels at whole pixels (the script's fade) samples on the edge between two
  *                             texels, and some columns show the one to their left (as before); 1, the default: its s half a
  *                             texel on, the texels the GS takes (the tgtedge line)
+ *       widecopy=0            #546 (docs/vita-build.md "Wide screen"): with wide=1 a full-screen copy's own half texel is
+ *                             stretched with the picture, so the copy to the display reads 0.16 texel too far right and
+ *                             mixes ~15 % of each pixel's right neighbour in: every picture is soft (as before); 1, the
+ *                             default: only the distance is stretched, a pixel shows its own texel as with wide=0 (the
+ *                             widecopy line)
  *       presuse=0             #510 (docs/gs-clut-readback.md "presuse"): a CPU write into the display target does not wait
  *                             for the present that still reads it (as before); 1, the default: it does, or goes by the
  *                             GPU's copy (the presuse line)
@@ -301,6 +306,10 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "tgtedge") == 0) { /* #534: cmdbuf.c edge_shift */
         extern int kh1_cmd_tgtedge;
         kh1_cmd_tgtedge = atoi(v) != 0;
+    }
+    else if (strcmp(line, "widecopy") == 0) { /* #546: dmawalk.c hud_send, the rows of host/port/fullscreen.c */
+        extern int kh1_dma_widecopy;
+        kh1_dma_widecopy = atoi(v) != 0;
     }
     else if (strcmp(line, "presuse") == 0) { /* #510: vitagl.c pres_wait, the present's draw waited for */
         extern int kh1_vita_presuse;
@@ -738,6 +747,15 @@ void kh1_keys_gpu_log_window(int part) {
             u32 n = kh1_cmd_tgtedge_n - s0;
             s0 += n;
             if (n) vlog("kh1-vita: tgtedge=%d: %u sprites of a target sampled half a texel on\n", kh1_cmd_tgtedge, n);
+        }
+        { /* #546 (dmawalk.c hud_send): only under the wide view */
+            extern int kh1_dma_widecopy;
+            extern u32 kh1_dma_widecopy_n;
+            static u32 s0;
+            u32 n = kh1_dma_widecopy_n - s0;
+            s0 += n;
+            if (n) vlog("kh1-vita: widecopy=%d: %u full-screen copies, their own half texel %s\n", kh1_dma_widecopy, n,
+                        kh1_dma_widecopy ? "kept" : "stretched with the picture, as before");
         }
         { /* #434 (passinfo=1, vitagl.c): what each pass drew this window */
             extern int kh1_vita_passinfo;
