@@ -627,23 +627,30 @@ script of its own, and 98 of those have an event end.
 
 | Where they hand it back | Places | What the scene waits for between that and its end |
 | --- | --- | --- |
-| before the end, in the same label | 239 | in 181 only other VMs of the script; in the rest timed waits (101 vblanks at most), the end of its sounds, music loads, a camera path, message windows |
+| before the end, in the same label | 239 | in 181 only other VMs of the script; in the rest timed waits (91 vblanks at most), the end of its sounds, music loads, a camera path, message windows |
 | before the end, in a label that the scene's own VM starts and waits for | 12 | the same |
 | after the end (five of them in the islands' three-on-one: one VM's 512, then a variable the other two wait for) | 148 | - |
+
+The places are counted in the code as it is written. With its jumps followed, seven of the 239 have no event end after them:
+in five of the islands' duels (`di01`) the label they call has run 512 just before, and in two Colosseum matches (`he07`,
+areas 5 and 6) the script's opening has already ended the event. The longest timed wait on a real way to the end is 91
+vblanks (`ew31`, script 4).
 
 No scene waits for something that an enemy's own script does, so none of them can hang on an enemy that is still held.
 
 **What it does not cover:** an enemy that no scene held, one that the scene creates, and one that was handed back before
-the START. Their scripts still run at 128 vblanks a frame until the skip run is over.
+the START. Their scripts still run at 128 vblanks a frame until the skip run is over. In the first Darkside's scene that
+is a START in its last two frames: the first blow then comes 128 or 255 frames after the end, not about 382 (the test).
 
 ### Checks
 
-- `tests/host/skipai_test.c`: 58 of 58 checks. `sceneskip.c` as it is, over a stand-in for the script VMs, their messages
-  and the length of a frame, in the game's order. The Darkside's scene and four other ways to hand enemies back, each played
+- `tests/host/skipai_test.c`: 102 of 102 checks. `sceneskip.c` as it is, over a stand-in for the script VMs, their messages
+  and the length of a frame, in the game's order. The Darkside's scene and five other ways to hand enemies back, each played
   and skipped at six moments: the blow comes no sooner after a skipped scene than after the played one, and at most 40 frames
-  later. The scene's own length, Sora, the order of the other messages, an enemy held again (also under its other id), a
-  scene that waits for the enemy, a cleared field, a removed enemy, another room, a full queue, no guard, and `skipai=0`
-  (the blow a frame after the scene). Sixteen mutants fail it.
+  later. START in every frame around the hand-back; the message queue's end inside each of the calls in turn. The scene's own
+  length, Sora, the order of the other messages, an enemy held again (also under its other id, with every enemy, by its own
+  VM), a scene that waits for the enemy, a cleared field, a removed enemy, another room, a full queue, no guard, and
+  `skipai=0` (the blow a frame after the scene). Twenty-three mutants fail it.
 - The game in Vita3K, the boss facing Sora, nothing pressed after the scene. Sora's place is logged every 16 frames; the
   first blow moves Sora:
 

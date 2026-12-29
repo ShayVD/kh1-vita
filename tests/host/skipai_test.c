@@ -66,11 +66,14 @@ s32 func_001c4640(VmMsg *m) {
     return 0;
 }
 static char seen[4096]; /* the messages the objects got: "type.object " */
+static int overrun; /* the queue's end was not a place in the queue */
 static void messages(void) { /* objcmd.nostrict.c func_00133a88 */
+    int n = 0;
     for (; D_006277E0 != D_006277E4; D_006277E0 = (D_006277E0 + 1) % 256) {
         VmMsg *m = &D_006257E0[D_006277E0];
         Obj *o = func_00123488(m->x);
         int i;
+        if (++n > 256) { overrun = 1; D_006277E0 = D_006277E4 = 0; return; }
         if (strlen(seen) < sizeof seen - 16) sprintf(seen + strlen(seen), "%d.%d ", m->type, o ? (int)(o - obj) : -1);
         if (m->type == 13 && o) o->x440 &= ~(1ULL << 32);
         if (m->type == 14 && o) o->x440 |= 1ULL << 32;
@@ -116,6 +119,8 @@ typedef s32 (*VmOpFn)(VmRec *, s32);
 #define RENAME LIB(703)   /* (stand-in) the boss's VM bound to it by its other id (library 10) */
 #define PLACE LIB(704)    /* (stand-in) message 3 to the person, 4 to the boss: the scene moves them */
 #define SINCE LIB(705)    /* (stand-in) the frame of the scene's last hand-back */
+#define OWN LIB(706)      /* (stand-in) the boss's own VM runs its label */
+#define OWNEND LIB(707)   /* (stand-in) a wait for that label's end */
 static const s32 *next_room;
 static int asked, struck;
 static void table(const s32 *s);
@@ -138,7 +143,7 @@ s32 func_001dcad0(VmRec *vm, s32 k) {
     case 378: send(14, D_0038D170[vm->stk[vm->sp--]].x0); return 2;
     case 150: case 151: for (i = 0; i < D_0039A570; i++) send(k == 150 ? 13 : 14, D_0038D170[i].x0); return 2; /* vm_lib.c */
     case 346: case 347: for (i = BOSS; i <= HEARTLESS; i++) send(k == 346 ? 13 : 14, obj[i].id); return 2;
-    case 471: send(40, 0); return 2;
+    case 470: case 471: send(40, 0); return 2;
     case 511: D_0037A378 |= 2; return 2;
     case 512: D_0037A378 &= ~2; return 2;
     case 700: /* script_vm.c func_001c2ec8: the queue is emptied, the load runs the new script's first lines */
@@ -154,6 +159,8 @@ s32 func_001dcad0(VmRec *vm, s32 k) {
     case 703: D_0038D170[1].x0 = 0xb0000 | BOSS; return 2;
     case 704: send(3, obj[PERSON].id); send(4, obj[BOSS].id); return 2;
     case 705: asked = (int)frame; return 2;
+    case 706: D_0038D170[1].fl.x &= ~8; D_0038D170[1].pc = 0; D_0038D170[1].sp = -1; return 2;
+    case 707: return D_0038D170[1].fl.x & 8 ? 2 : 4;
     }
     return 2;
 }
@@ -170,9 +177,15 @@ static const s32 all_before[] = { DARKSIDE, LIB(150), SINCE, WAIT(30), OVER, END
 static const s32 all_after[] = { DARKSIDE, OVER, LIB(150), SINCE, END };
 static const s32 frame_after[] = { DARKSIDE, OVER, WAIT(1), LIB(150), SINCE, END };
 static const s32 enemies[] = { BEGIN, LIB(347), WAIT(900), LIB(346), SINCE, WAIT(1), OVER, END };
+/* by the boss's own VM, as the disc's scene does it (library 54, world 0 room 4 script 5, VM 5 label 16) */
+static const s32 by_own[] = { DARKSIDE, OWN, SINCE, OWNEND, BACK(3), WAIT(1), OVER, END };
+static const s32 own_back[] = { LIB(54), END };
 /* handed back and held again: the scene leaves the boss held */
 static const s32 again[] = { DARKSIDE, BACK(1), WAIT(1), HOLD(1), WAIT(1), OVER, END };
 static const s32 again_all[] = { DARKSIDE, LIB(150), WAIT(1), LIB(151), WAIT(1), OVER, END };
+static const s32 again_enemies[] = { DARKSIDE, BACK(1), WAIT(1), LIB(347), WAIT(1), OVER, END };
+static const s32 again_own[] = { DARKSIDE, OWN, OWNEND, WAIT(1), OVER, END };
+static const s32 own_both[] = { LIB(54), WAIT(1), LIB(55), END };
 static const s32 by_name[] = { DARKSIDE, BACK(1), WAIT(1), RENAME, HOLD(1), WAIT(1), OVER, END };
 /* handed back twice; the other enemy held after it */
 static const s32 twice[] = { DARKSIDE, BACK(1), WAIT(1), BACK(1), WAIT(1), OVER, END };
@@ -181,6 +194,7 @@ static const s32 other[] = { DARKSIDE, BACK(1), WAIT(1), HOLD(2), WAIT(1), OVER,
 static const s32 waits[] = { DARKSIDE, BACK(1), SINCE, STRUCK, OVER, END };
 /* it clears the field after the hand-back; it removes the boss after it */
 static const s32 clears[] = { DARKSIDE, HOLD(2), BACK(1), WAIT(1), LIB(471), WAIT(1), OVER, END };
+static const s32 clears_470[] = { DARKSIDE, HOLD(2), BACK(1), WAIT(1), LIB(470), WAIT(1), OVER, END };
 static const s32 leaves[] = { DARKSIDE, BACK(1), WAIT(1), LEAVES, WAIT(1), OVER, END };
 /* it goes on in another room, whose set-up holds that room's boss */
 static const s32 room1[] = { DARKSIDE, BACK(1), WAIT(1), ROOM, END };
@@ -202,11 +216,13 @@ static void load_vm(int i, const s32 *w, s32 id) {
     D_0038D170[i].rsp = 7;
     D_0038D170[i].x0 = id;
 }
+static const s32 *boss_vm; /* the label of the boss's own VM, which OWN starts (0: it has none) */
 static void table(const s32 *s) {
     static const s32 idle[] = { END };
     D_0039A570 = 6;
     load_vm(0, s, 0x7fff0000); /* (no object) */
-    load_vm(1, idle, obj[BOSS].id);
+    load_vm(1, boss_vm ? boss_vm : idle, obj[BOSS].id);
+    if (boss_vm) D_0038D170[1].fl.x |= 8;
     load_vm(2, idle, obj[HEARTLESS].id);
     load_vm(3, idle, obj[SORA].id);
     load_vm(4, idle, obj[PERSON].id);
@@ -241,6 +257,7 @@ static void check(int ok, const char *what) {
 }
 static int over, sora_back; /* the frame the event was over at, and the one Sora was let go at */
 static int full;            /* the queue takes nothing for so many frames after the event */
+static int queue_at = 250;  /* the queue's place at the scene's start (it wraps in the scene) */
 /* the scene from its start with START at frame `at` (0: none), and 900 frames after its script's end */
 static void play(const s32 *s, int at) {
     int i, k, held, alive = 1, left = 900, in = 0;
@@ -248,7 +265,7 @@ static void play(const s32 *s, int at) {
     u8 d[8];
     D_0037A378 = D_002BC740 = 0;
     D_002BBDE0 = 3;
-    D_006277E0 = D_006277E4 = 250; /* (the queue wraps in the scene) */
+    D_006277E0 = D_006277E4 = queue_at;
     dt = 1.0f;
     over = sora_back = asked = 0;
     seen[0] = 0;
@@ -277,14 +294,16 @@ static void play(const s32 *s, int at) {
 
 int main(void) {
     static const int when[] = { 3, 60, 400, 700, 1290, 1318 }; /* (the last: in the scene's last wait before the hand-back) */
-    static const struct { const s32 *s; const char *what; int two; } backs[] = {
+    static const struct { const s32 *s; const char *what; int two; const s32 *vm; } backs[] = {
         { darkside, "the boss handed back, then Sora, then the end" }, { all_before, "all at once 30 vblanks before the end" },
-        { all_after, "all right after the end" }, { frame_after, "all a frame after the end" }, { enemies, "every enemy", 1 } };
+        { all_after, "all right after the end" }, { frame_after, "all a frame after the end" }, { enemies, "every enemy", 1 },
+        { by_own, "the boss by its own VM", 0, own_back } };
     char what[300], was[sizeof seen];
     int i, k, n, end, played, sora;
     kh1_skip_scenes = 1;
     check(kh1_skip_ai == 1, "skipai on by default");
-    for (k = 0; k < 5; k++) {
+    for (k = 0; k < 6; k++) {
+        boss_vm = backs[k].vm;
         play(backs[k].s, 0);
         played = obj[BOSS].blow - over;
         end = over;
@@ -299,6 +318,21 @@ int main(void) {
             check(over > at && over < at + 60 && obj[BOSS].blow - over >= played && obj[BOSS].blow - over <= played + 40, what);
             if (backs[k].two) check(obj[HEARTLESS].blow == obj[BOSS].blow, "both enemies at once");
         }
+    }
+    boss_vm = 0;
+    /* START in each frame from ten before the hand-back to the end.  In the hand-back's own frame only the skip bit says that
+     * the next frame is a long one.  After it the boss runs on its own (docs: "What it does not cover"): the skip run's frames
+     * count for it, so it strikes sooner than in the played scene, but never at once */
+    play(darkside, 0);
+    n = asked;
+    end = over;
+    played = obj[BOSS].blow - over;
+    for (i = n - 10; i <= end; i++) {
+        play(darkside, i);
+        k = obj[BOSS].blow - over;
+        snprintf(what, sizeof what, "START %d frames after the hand-back: the first blow %d frames after the event, %d played", i - n,
+                 k, played);
+        check(i <= n ? k >= played && k <= played + 40 : k >= 100 && k <= played + 40, what);
     }
     kh1_skip_ai = 0;
     play(darkside, 60);
@@ -320,8 +354,24 @@ int main(void) {
     snprintf(what, sizeof what, "the other messages in their order, the enemies' hand-backs last (%s; as before %s)", seen, was);
     check(strstr(was, "3.3 4.1 13.1 13.2 13.0 13.3 13.4 ") && strstr(seen, "3.3 4.1 13.0 13.3 13.4 13.") &&
           strstr(seen, "13.1") && strstr(seen, "13.2") && strlen(seen) == strlen(was), what);
+    for (queue_at = 236; queue_at < 256; queue_at++) { /* the queue's end falls inside every one of the calls in turn */
+        play(all_before, 0);
+        played = obj[BOSS].blow - over;
+        play(all_before, 60);
+        snprintf(what, sizeof what, "the queue from place %d: the same messages in the same order (%s), the blow in time (%d, %d)",
+                 queue_at, seen, obj[BOSS].blow - over, played);
+        check(strstr(seen, "3.3 4.1 13.0 13.3 13.4 13.") && strstr(seen, "13.1") && strstr(seen, "13.2") &&
+              strlen(seen) == strlen(was) && obj[BOSS].blow - over >= played && obj[BOSS].blow - over <= played + 40, what);
+    }
+    queue_at = 250;
     play(again, 60);
     check(HELD(&obj[BOSS]) && !obj[BOSS].blow, "handed back and held again: held after the scene");
+    play(again_enemies, 60);
+    check(over && HELD(&obj[BOSS]) && !obj[BOSS].blow, "held again with every enemy: held after the scene");
+    boss_vm = own_both;
+    play(again_own, 60);
+    check(over && HELD(&obj[BOSS]) && !obj[BOSS].blow, "handed back and held again by its own VM: held after the scene");
+    boss_vm = 0;
     play(again_all, 60);
     check(HELD(&obj[BOSS]) && HELD(&obj[HEARTLESS]) && !obj[BOSS].blow, "all handed back and held again: held after the scene");
     play(by_name, 60);
@@ -342,6 +392,8 @@ int main(void) {
     check(obj[BOSS].gone && !obj[HEARTLESS].gone, "played: the field is cleared of the enemy that was handed back");
     play(clears, 60);
     check(obj[BOSS].gone && !obj[HEARTLESS].gone, "skipped: the field is cleared of it too");
+    play(clears_470, 60);
+    check(obj[BOSS].gone && !obj[HEARTLESS].gone, "skipped, by library 470: the field is cleared of it too");
     play(leaves, 60);
     check(over && obj[BOSS].gone && !strstr(seen, "13.1"), "removed before its hand-back: nothing sent");
     next_room = room2;
@@ -360,6 +412,7 @@ int main(void) {
     kh1_skip_guard = 1;
     play(no_scene, 0);
     check(!strstr(seen, "13."), "nothing left over for the next room");
+    check(!overrun, "the queue's end is always a place in the queue");
     printf("skipai_test: %d of %d checks passed\n", checks - fails, checks);
     return fails != 0;
 }
