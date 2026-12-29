@@ -11,7 +11,7 @@ Vita answers "not a number" for some values, and every bone below it is lost. Th
 **What is not known:** no log of the players' scenes has been read, and nobody has seen the bad word on a console. The
 fault is proven in the code, on the host and in Vita3K, and with one word on Goofy's bone 170 it takes the same pieces
 as issue 569's first picture. That those scenes had this cause is still a conclusion. The line under "Reading the log"
-settles it for every later log.
+can settle it in a later log.
 
 ## The fault
 
@@ -67,8 +67,10 @@ stands at its own place, it reads the word, and an infinity or a NaN becomes 0, 
 
 ## Reading the log
 
-The lines come only in a window in which a word was put to 0. A log of a build with this fix that has none had no bad
-word. A log of an older build says nothing either way: all its counters look healthy while the limb is missing.
+The lines come only in a window in which a word was put to 0, and only beside the native renderer's lines. So a log of a
+build with this fix that has none had no bad word, but for two cases in which the word is put to 0 without a line: with
+`renderer=gs`, or where the native shaders cannot be used; and after the last window before the game ends or crashes. A
+log of an older build says nothing either way: all its counters look healthy while the limb is missing.
 
 ```
 kh1-vita: aimfix=1: 4 aim bones' fourth words read as an infinity or a NaN, put to 0 (4 this run)
@@ -107,9 +109,9 @@ On the host the two are `KH1_HOST_AIMFIX` and `KH1_HOST_AIMBAD`, and the counts 
 ## What was checked
 
 `tests/host/aimbone_test.c` runs the real pass and the game's own C on made-up skeletons. Six bad words give the bits a
-0 gives and are counted once. Six finite words change nothing. 400 skeletons with random flags show that the guard
+0 gives and are counted once. Six finite words change nothing. 600 skeletons with random flags show that the guard
 misses no word the pass reads, and changes no other but that of a two-bone IK's second bone, which nothing reads.
-Without the fix the test fails for all six bad words in both forms. Ten mutants of `ik.c` are each caught.
+Without the fix the test fails for all six bad words in both forms. Twelve mutants of `ik.c` are each caught.
 
 In Vita3K:
 

@@ -91,7 +91,7 @@ static int bad(u32 w) { return (w >> 23 & 0xFF) == 0xFF; }
 
 /* ---- a character ---- */
 #define NMAX 24
-#define JOINTS 12
+#define JOINTS 500 /* a flag names a joint in 9 bits: high numbers too, and (joint) each bit alone, for each bit of the mask */
 typedef struct {
     s32 n;
     u32 par[NMAX], fl[NMAX];
@@ -149,7 +149,7 @@ static IkObj *born(int slot, const Skel *s, u32 was) {
         flags[i] = s->fl[i];
     }
     anim.fl = flags;
-    anim.nj = JOINTS;
+    anim.nj = 12; /* (the check mode keeps up to 256 joints) */
     return o;
 }
 static void put(IkObj *o, s32 bone, int row, u32 word) { memcpy((f32 *)&o->x150[bone] + row * 4 + 3, &word, 4); }
@@ -293,12 +293,13 @@ static void words(void) {
 /* a joint that is not a and not b (a bone aimed at the joint it stands on has no direction) */
 static u32 joint(u32 a, u32 b) {
     u32 j;
-    do j = 1 + rnd(JOINTS);
+    do j = rnd(2) ? 1u << rnd(9) : 1 + rnd(JOINTS);
     while (j == a || j == b);
     return j;
 }
 /* second[i]: the pass does not look at bone i's flags, the bone before it being a two-bone IK's first */
 static void random_skel(Skel *s, u8 *second) {
+    static const u32 idle[4] = { 1u << 20, 1u << 29, 1u << 30, 1u << 31 }; /* the bits that mean nothing to the pass */
     s32 i, need = 0; /* > 0: the bones left of an IK, the last of them its target (its place a joint's) */
     u32 pole = 0;    /* the joint the IK's bend looks at */
     s->n = 6 + (s32)rnd(NMAX - 6);
@@ -316,6 +317,7 @@ static void random_skel(Skel *s, u8 *second) {
             if (rnd(8) == 0) f |= 1u << 26;
             if (rnd(8) == 0) f |= 1u << 27; /* joint numbers over 512 */
             if (rnd(8) == 0) f |= 1u << 28;
+            if (rnd(4) == 0) f |= idle[rnd(4)];
         } else if (rnd(2)) f = 1u << 25;
         if (need == 0 && s->par[i] != 0x3FF && i + 2 < s->n && rnd(6) == 0) { /* an IK: one bone, or two */
             u32 kind = 1 + rnd(3);
@@ -331,7 +333,7 @@ static void random_skel(Skel *s, u8 *second) {
 static void random_flags(void) {
     u32 round, m, reads = 0, passed = 0;
     s32 i;
-    for (round = 0; round < 400; round++) {
+    for (round = 0; round < 600; round++) {
         static Skel s;
         static Out ref, now;
         static u8 second[NMAX];
@@ -498,6 +500,8 @@ static void test_key(void) {
 
 static void *run(void *u) {
     s32 i, j;
+    CHECK(kh1_ovr_aimfix == 1 && kh1_ovr_aimbad == 0, "the defaults are aimfix=%d and aimbad=%d, not 1 and 0", kh1_ovr_aimfix,
+          kh1_ovr_aimbad);
     for (i = 0; i < (s32)COUNT(D_00573F10); i++) { /* the joints' matrices */
         f32 r[3];
         for (j = 0; j < 3; j++) r[j] = rndf(-3.0f, 3.0f);
