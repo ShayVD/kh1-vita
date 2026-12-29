@@ -325,8 +325,8 @@ The log says `kh1-facts: frame N: wmev=tz_start: every course starts with it` wh
 `tw_return` (not tried; what each asks of the story is not looked up).
 
 On the console this is the scene for the pictures a second (`datefetch=1` against `0`: 9 pictures a second before #563) and
-for the heads' colours (`tgtalpha=1` against `0`). In Vita3K the heads show only with `datefetch=1`
-(docs/target-snapshots.md "DATE in the draw's own shader").
+for the heads' looks (`tgtalpha=1` against `0`: the colours; `headz=1` against `0`: what is in front). In Vita3K the heads show
+only with `datefetch=1` (docs/target-snapshots.md "DATE in the draw's own shader").
 
 ### The Save Menu on the triangle (#403)
 

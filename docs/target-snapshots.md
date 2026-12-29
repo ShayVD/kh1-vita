@@ -89,6 +89,23 @@ float form, a state of two draws (AFAIL with a test that can pass), and for `dat
 **In Vita3K** the old way shows no heads at all: the copy is the CPU's, and with `disable-surface-sync: true` the emulator does
 not give the CPU what its GPU drew. The new way needs no such copy, so the heads show there.
 
+# The talking heads' own depth buffer (config `headz=`, #563)
+
+With the heads on the screen in Vita3K they were still wrong: Goofy's glasses and eyes lay over the front of his hat, the inside
+of Donald's bill over the bill. `wm.x`'s `func_00f21260` draws each head's model into a target of its own (FBP 0x170 / 0x178, FBW 2,
+128 x 128) with **ZBUF 0x1000180**: a Z24 buffer at ZBP 0x180, which a first sprite fills with Z 0 under ZTST ALWAYS. The port kept
+two depth buffers, the 3D target's (ZBP 0x70) and the shadow windows' (ZBP 0x1C0), and dropped any other ZBUF, so a head had
+none and its triangles covered each other in the order they were drawn. No other target of the main program or the overlays has
+a ZBUF of its own (every write of registers 0x4E / 0x4F was read).
+
+`headz=1` (the default; host `KH1_HOST_HEADZ`): `KH1_DS_HEAD` (target.h) is bound with those two targets. Each head clears the
+whole of it before it tests it, so its pass neither loads nor stores depth and runs on the disposable depth surface that such
+passes share: no memory of its own, and nothing for the GPU to read back or write out. The recorder still follows it like the
+others, so a head whose pass were ever split would keep its depth between the halves (in the shadow's group: vitaGL has three).
+
+Tests: `target_test` (the head's registers bind it) and `cmdbuf_test`'s `heads` (a near sprite drawn before a far one stays in
+front; without the buffer 1,100 pixels of the far one cover it).
+
 # A target's alpha as a texel's (config `tgtalpha=`, #564)
 
 The same report: the heads "a bit bright and off". The port keeps the GS's alpha 0x80 as 255 in its targets (blend.h: it is then
