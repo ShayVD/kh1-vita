@@ -11,50 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 407,
-      "branch": "test/407-routes-fail-a-run-that-never-reaches-its-2",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-407",
-      "started_at": "2026-12-28T23:24Z",
-      "last_commit_at": null,
-      "files": [
-        "host/null/room.c",
-        "host/include/platform/room.h",
-        "host/ovr/gumshot.c",
-        "host/vita/main.c",
-        "host/vita/keys/keys_debug.c",
-        "tools/vita/hw.game",
-        "autopilot/config.json",
-        "docs/autopilot-routes.md",
-        "tests/host/routegoal_test.c",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "workflow kh1-wave (first)"
-    },
-    {
-      "issue": 546,
-      "branch": "fix/546-wide-view-the-copy-to-the-display-reads",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-546",
-      "started_at": "2026-12-28T23:52Z",
-      "last_commit_at": null,
-      "files": [
-        "host/port/fullscreen.c",
-        "host/include/platform/fullscreen.h",
-        "host/port/canvas.c",
-        "host/include/platform/canvas.h",
-        "host/null/dmawalk.c",
-        "host/null/dmawalk.h",
-        "host/null/gsregs.c",
-        "host/null/gsregs.h",
-        "host/vita/keys/keys_gpu.c",
-        "tests/host/fullscreen_test.c",
-        "tests/host/canvas_test.c",
-        "tests/port_selftest.sh",
-        "tools/host/fscheck.py",
-        "docs/vita-build.md"
-      ],
-      "agent": "workflow kh1-wave (second)"
-    },
-    {
       "issue": 547,
       "branch": "perf/547-room-load-the-transfer-s-address-table",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-547",
@@ -68,54 +24,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/di-slow-stretch.md"
       ],
       "agent": "workflow kh1-wave (second)"
-    },
-    {
-      "issue": 563,
-      "branch": "perf/563-gummi-ship-talk-scenes-run-at-9-pictures",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-563",
-      "started_at": "2026-12-29T00:05Z",
-      "last_commit_at": null,
-      "files": [
-        "docs/autopilot-routes.md",
-        "docs/gs-clut-readback.md",
-        "docs/native-status.md",
-        "docs/shader-cache-plan.md",
-        "docs/shader-prewarm.md",
-        "docs/target-snapshots.md",
-        "docs/vita-build.md",
-        "docs/waterfall-fill.md",
-        "host/include/platform/atest.h",
-        "host/include/platform/batch.h",
-        "host/include/platform/cmdbuf.h",
-        "host/include/platform/drawstate.h",
-        "host/include/platform/gxmrec.h",
-        "host/include/platform/target.h",
-        "host/include/platform/vu1.h",
-        "host/null/main.c",
-        "host/null/pipes.c",
-        "host/null/room.c",
-        "host/port/batch.c",
-        "host/port/cmdbuf.c",
-        "host/port/drawstate.c",
-        "host/port/gxmrec.c",
-        "host/port/shadergen.c",
-        "host/port/target.c",
-        "host/port/vu1_draw_rest.h",
-        "host/vita/gxm.c",
-        "host/vita/keys/keys_game.c",
-        "host/vita/keys/keys_gpu.c",
-        "host/vita/keys/keys_vu.c",
-        "host/vita/main.c",
-        "host/vita/vitagl.c",
-        "tests/host/batch_test.c",
-        "tests/host/cmdbuf_test.c",
-        "tests/host/drawstate_test.c",
-        "tests/host/shadergen_test.c",
-        "tests/host/target_test.c",
-        "tests/host/vu1rest_test.c",
-        "tools/vita/shaderkeys.c"
-      ],
-      "agent": "the coordinator (owner's report; carries #564 too)"
     },
     {
       "issue": 565,
@@ -947,6 +855,46 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "status": "no-gain",
       "needs": "hardware",
       "result": "2026-12-28, 0.8.322: room 8, GS worker -6 % against snapbits=0, pictures/s the same, two runs a side"
+    },
+    {
+      "issue": 563,
+      "what": "datefetch=1: the talking heads' test of the picture's alpha in their own shader, no CPU copies of the screen",
+      "ab": "the first landing's talk (route gumtalk), datefetch=1 against 0, two runs a side; then once headz=0 for the looks",
+      "read": "frames 7,200-7,700: pictures/s (9 in the owner's log of 0.4.6, 30 expected), the GPU thread's ms a picture (99, about 17 expected), the datefetch= line (0 draws by the stencil). By eye: hats, glasses and beaks in the right order. Vita3K cannot compare the two: it draws no head at 0",
+      "status": "queued",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "gumtalk"
+        ],
+        "b": [
+          "datefetch=0"
+        ]
+      }
+    },
+    {
+      "issue": 564,
+      "what": "tgtalpha=1: a draw that samples a target reads its alpha on the PS2's scale",
+      "ab": "by eye, tgtalpha=1 against 0: the talk (route gumtalk), then any place with characters' shadows (Deep Jungle's bamboo thicket: goto=5,2,6 saveslot=6)",
+      "read": "the heads no longer too bright; the shadows lighter than in 0.4.6, half the ground's colour at most. Also the first field menu after the update (a progkeys.bin of 0.4.6): its background is there on the first opening",
+      "status": "queued",
+      "needs": "hardware",
+      "hw": {
+        "routes": [
+          "gumtalk"
+        ],
+        "b": [
+          "tgtalpha=0"
+        ]
+      }
+    },
+    {
+      "issue": 546,
+      "what": "widecopy=1: the wide view's full-screen copies keep their own half texel",
+      "ab": "pad rooms_shots.txt (runtime/hw-0.8.325), wide=1 saveslot=5 skipscenes=1 goto=3,1,8;3,1,10@4300 frames=5200 shot=3531,190,8, widecopy=1 and 0",
+      "read": "soft.py vgl-shot-4291-0.ppm vgl-shot-4291-3.ppm (runs/issue-546-1/soft.py): x at least 0.98 and x+1 at most 0.03 with 1; 0.85 and 0.15 with 0. By eye: Atlantica (saveslot=5 goto=9,3,22, frames 3500-3690), the stored-frame fade (gummi_vita.txt frames 6304-6370)",
+      "status": "queued",
+      "needs": "hardware"
     }
   ],
   "owner_decisions": [
@@ -1185,23 +1133,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": {
-    "n": 139,
-    "lane": 7,
-    "branch": "batch/139",
-    "base": "f16d40c1",
-    "issues": [
-      407,
-      563,
-      546
-    ],
-    "merges": [
-      "02fb37e2",
-      "1310e9e4",
-      "15762bb9"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -1271,10 +1203,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-138",
-        "commit": "3197652c"
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-139",
+        "commit": "6c9a0157"
       },
-      "last_good": "3197652c"
+      "last_good": "6c9a0157"
     }
   },
   "lanes": [
@@ -2010,3 +1942,4 @@ continue.
 - 2026-12-29T03:14Z vita 7+8: batch 139 is open at 15762bb9 (#407, #563 with #564, #546; all three gates passed): package, routes and the Linux set are running. #548 (Atlantica's translucent order) has a worker: a player wrote on #414 that v0.4.6 fixes the picture's shape on a real Vita and runs about 20 % better, with Triton's Palace still in the teens (no reply posted). Filed #568: `atan2f` and 142 constants are one float step above the PS2's, the rest of Darkside's fault (#565); both must change together, one alone would make new wrong turns
 - 2026-12-29T03:50Z vita 7+8: the last review of #563 / #564 leaves nothing to change (every finding was closed at e532b017); the older depth fault it confirmed is #570 (p3: no scene of the game is known to reach it). Batch 139's Linux set stopped at #407's route goal test: it links `room.c`, which #563 gave a save block and two of wm.x's names, so each branch passed alone and the two did not link together. Fixed in the test only, two commits on batch/139 (head 25b09371; package and routes are 15762bb9's, the same game code). My first fix passed a check that told the linker to ignore two names, and `make test` on the Mac caught it. New from a player: whole pieces of characters are missing for seconds in cutscenes of v0.4.6 (#569, p1; their pictures of 2026-12-12 show the same in v0.4.0): four read-only scouts and a checker are on the cause, their log zip (3.2 MB) waits for the owner's yes. #547's worker reported; one clean-up command of theirs was refused, so its gate will ask for the owner's word
 - 2026-12-29T04:04Z vita 8: batch 139's emulator part is through (25b09371; package from 15762bb9): 11 routes rc 0, all nine goals met (#407's `goal=`). Two counters called worse, both run-to-run spread: gummi gpu.gsreads 0.973 -> 1.058 a frame (0.489 to 1.338 over batches 126-138), di3scene gs.snap.pages 0.460 -> 0.480 (0.432 to 0.499); the batch does not change their readers (gsmem.c, gsimage.c). `make test` on the Mac rc 0. Still to come: the Linux set, waiting in the machine's Docker queue behind another project's jobs. The separate link-only pass is left out from now on when the whole Linux set passed on the same commit with no test left out for want of gcc -m32: it builds a part of the same programs and runs none (16-31 minutes each time). A run of the first jungle landing's talk from the combined package is queued.
+- 2026-12-29T05:36Z vita 7+8: **batch 139 landed** (6c9a0157; #407, #546, #563 with #564: the owner's Gummi talk scene): 11 routes rc 0, nine goals met, make test on the Mac rc 0, make test-linux PASS (142 parts, 3,071 s) at 25b09371; the link-only pass left out (the whole set covers it). Two counters called worse, both the known spread (the entry of 04:04Z). The first jungle landing's talk played from the very package (runs/issue-563-1/b139-talk): heads whole and in order, 0 draws with a copy of the screen. Package build/VPK/KH-Vita-0.8.327-batch139.vpk (sha1 7513e054...), not on any console: the owner's word is needed to install it. #569 (limbs missing, players' report): four investigators found one cause each on their own, a never-written word of the pose block that is a NaN here and harmless on the PS2; a checker is trying to refute it; branch and brief are ready.

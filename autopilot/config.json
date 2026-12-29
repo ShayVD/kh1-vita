@@ -308,6 +308,17 @@
         "scenelog=1",
         "frames=10000"
       ]
+    },
+    {
+      "name": "gumtalk",
+      "pad": "tests/host/pads/gummi_vita.txt",
+      "timeout": 1500,
+      "config": [
+        "mc=ux0:data/kh1/mc-autopilot",
+        "wmev=tz_start,0x2f3,0",
+        "wide=1",
+        "frames=7900"
+      ]
     }
   ],
   "worktree_setup": {
