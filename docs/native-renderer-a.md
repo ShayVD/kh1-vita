@@ -834,7 +834,7 @@ Only a skipped sort contributes to `saved_batches`.
    boundaries, final run and original tail material.
 3. A room or arena reset invalidates the entry before stub IDs are recycled. Refusing a changed cell
    also clears it. A held C4 cut, a missing projection, a stale room or a list longer than 2,048 batches
-   takes the reference path. The 8,192-batch hold limit is unchanged. The ARM cache occupies 73,816
+   takes the reference path. The 8,192-batch hold limit is unchanged. The ARM cache occupies 73,820
    bytes in static storage, with a compile-time ceiling of 96 KiB. No per-frame allocation is required.
 4. A hit restores the permutation into the shared scratch and accounts for the original sort statistics.
    The normal handoff reads today's DIRECTs, stubs, UV data, matrix, colour scale and sequence numbers.
@@ -850,7 +850,7 @@ differing index when nonzero. `cut` counts whole flushes rejected for C4. `skip`
 reuse and other ineligible flushes. `fills` counts newly stored permutations.
 
 With profiling enabled, `order` includes validation, any fill, projection (`rect`), run construction
-(`scan`) and stable scatter. `hand` includes `direct`, including tail restoration. All are microseconds.
+(`scan`) and stable scatter, and the layers when `rap3layer` is on (their own time ends the `rap3layer` line). `hand` includes `direct`, including tail restoration. All are microseconds.
 Do not add a component to its parent. `first` and `later` separate the first P3 flush per picture from
 further flushes. Low `later_hits` with frequent later flushes can expose thrashing of the single entry.
 
@@ -940,6 +940,20 @@ compares the `natp3sort=2` pair audit. The test passes on x86 (SSE) and on ARM u
 selftest's ARM section also runs. Mutants that break the order of negative keys or the 64-run window fail. The
 7,000-frame `di_jump.txt` replay matched in all modes on the GS digests and on submission hash `6da470df`, the
 A1 value.
+
+## P3's order in layers (rap3layer, #548)
+
+The sorters above make the same greedy runs, so in a view full of translucent batches of a few DIRECTs most of
+the runs stay (299-302 for 529 batches at the entrance of Atlantica's 9:3). `rap3layer=1` (the default;
+`KH1_HOST_RAP3LAYER`) makes a second order after theirs, from the same rectangles, and hands over the one with fewer
+runs (149 there). [native-map-renderer.md](native-map-renderer.md) has the rule, why the picture is the same, the search
+and the numbers ("P3 in layers").
+
+It is extra work for the game thread at every flush with a moving camera, bought with fewer map ops, run ids and GPU
+draws. In Atlantica's views the search takes 8-19 steps a batch, a step being one integer rectangle compared or one
+run record looked at; it is not run when each DIRECT has a single run already, and a `rap3memo` hit skips it with the
+rest. Under `rap3prof=1` its time is the last number of the `rap3layer` line. That time is part of `order` in the
+`rap3memo` line, but not of `rect`, `scan` or `scatter`.
 
 ## The P2 / P3 list in one pass (natp3list, 0.4.35)
 
