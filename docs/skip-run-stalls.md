@@ -512,9 +512,10 @@ stops the playing track and starts the marked one at that track's volume.
 
 **`sndnext=`** (host `KH1_HOST_SNDNEXT`; default **1**; `host/port/snd.c`): while a section asked for with 504 has not been
 heard, the port looks at its track 15 times a second. When the script then asks about a section that has played and ended,
-the answer is "plays", once. A look is about 110 instructions of the driver on the interpreter; a driver's tick is about
-13,500, and there are 16 ticks to a look. So the state may last (a section asked for and then never started stays asked for
-until the track's next load, start or stop) without costing anything that shows.
+the answer is "plays", once. A look is about 110 instructions of the driver, once in 16 ticks; a tick of the played scene
+is about 26,500 (Vita3K, frames 3,700 to 6,200: 26,482 in the released build, 26,463 now). So the state may last (a
+section asked for and then never started stays asked for until the track's next load, start or stop) without costing
+anything that shows.
 
 Both leave everything else alone. A played scene sends no command of the port's and its waits get the driver's own answers,
 but for the section that ended unseen. `0` is as before for each. Log:
@@ -653,6 +654,7 @@ the START. Their scripts still run at 128 vblanks a frame until the skip run is 
   | skipped, `skipai=1` | 3,604 | 380 to 396 |
   | skipped 22 frames into the scene, `skipai=1` | 3,434 | 374 to 390 |
 
-- The played scene is the released one but for the boss's heading: eight pictures from the scene and the fight are, pixel for
-  pixel, those of the released build with issue 565's constant put in its memory. (One differs by 1 in the window's top row.)
+- The played scene is the released one but for the boss's heading: of eight pictures from the scene and the fight, seven are
+  pixel for pixel those of the released build with issue 565's constant put in its memory. The eighth differs by 1 in the
+  window's top row.
 - Not run: the console.
