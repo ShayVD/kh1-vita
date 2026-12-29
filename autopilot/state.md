@@ -11,24 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 569,
-      "branch": "fix/569-character-3d-model-misrendered-v0-4-6",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-569",
-      "started_at": "2026-12-29T06:50Z",
-      "last_commit_at": null,
-      "files": [
-        "host/ovr/ik.c",
-        "host/vita/keys/keys_natobj.c",
-        "tests/host/aimbone_test.c",
-        "tests/port_selftest.sh",
-        "docs/missing-limbs.md",
-        "docs/native-objects-renderer.md",
-        "docs/README.md"
-      ],
-      "agent": null,
-      "reported": true
-    },
-    {
       "issue": 567,
       "branch": "feat/567-large-characters-shadows-lose-their",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-567",
@@ -1118,7 +1100,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 140,
+    "lane": 7,
+    "branch": "batch/140",
+    "base": "71bf56c0",
+    "issues": [
+      569
+    ],
+    "merges": [
+      "4f6bc92d"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -2010,3 +2004,6 @@ continue.
 - 2026-12-29T09:50Z vita 7: #567 (shadows cut at row 192) is with a worker (wr3dq60tb, wf_5e48a35f-582, ../kh1-vita-issue-567); its Files: on GitHub corrected (cmdbuf.c and gxmrec.c are not needed). The checker of #567 and #570 found no fault in either design; both orders corrected.
 - 2026-12-29T09:57Z vita 7+8: Intel (x86_64) programs start on this Mac again (runtime/autopilot/bin/rosetta_ok exit 0 at 09:55; all eleven stuck programs are gone; when and why it recovered is not known): **no restart is needed**, the 09:50Z entry's request is void. The rule stays: no lldb on an Intel program, and rosetta_ok first. #577 filed from the shadow redesign's fact check: a party member's weapon is drawn into the shadow buffer with that very buffer as its texture, which cannot change a pixel (texel alpha 0x80, vertex colour 0; 0 pixels differ in a native test), and the port pays two scenes for it, 1.4-1.6 ms by the console's timer, about two a picture with the party of three; after #567 (same files), its work order still to be written and checked. #569's gate runs (runs/gate-569-1.log), and batch 140's Linux set stands in the container queue already (linux140b.sh: takes refs/heads/batch/140 at its turn, called off if there is none). The owner asked for the status in chat at 09:54Z.
 - 2026-12-29T10:03Z vita 7+8: the Mac's whole test set passes on the trial merge 081eca94 (develop with #547, #565 and #562, #548, #334, #569; runtime/autopilot/trial140-maketest.log: rc 0, port selftest: PASS): the five do not clash there; the early Linux set on 0f4502b7 has passed 103 parts so far. The six ticket scouts are all in (wf_07ea4843-1e9): the last checker corrected #553's and #573's work orders and found no fault in either design; both tickets' Files: corrected on GitHub. #573 (Wonderland) and #575 (Ursula's eyes) are the same sum, an unwritten word times 0: they become one piece of work in host/port/libvu0.c, without an override and so without a full build, if the scout and checker of wf_85355bf8-adc agree; the same run writes #577's order (the weapons' shadows). Filed from the scouts' side finds: #578 (six divisions by 0, read, none seen), #579 (uploads into a sampled target: 67 of 200 fuzz scenarios differ, port or fuzz), #580 (small wrongs in comments, documents, make host-census). #569's gate is in its make test; the load is 33 (another project's containers).
+- 2026-12-29T10:12Z vita 7+8: #569 (missing limbs) passed its gate (runs/gate-569-1.log: 9 commits, 7 files, make test 495 s, PASS); the gate looked for the report as 569-2.md, so its checks run once more with the real one (reports/569-1.md, runs/gate-569-1-report.log). **Batch 140 is open** at 4f6bc92d with #569 alone. It is not tested yet: #567's worker is still at it and may join, and so may the four finished branches on the owner's word. Its Linux set stands in the container queue (linux140b.sh) and takes the batch's head at its turn; from that moment the batch is closed, and the build with the eleven routes starts beside it (b140.sh build). No comment or label on the player's ticket.
+- 2026-12-29T10:19Z vita 7+8: the whole Linux set passes on the trial merge 0f4502b7 (develop with #547, #565 and #562, #548, #334, #569; runtime/autopilot/linux-140-early.log: rc 0, port selftest: PASS, 154 parts, about an hour). With the Mac's set (081eca94) and the eleven routes of the rehearsal, the five finished branches are proven together; what #547, #548, #565 and #334 still wait for is the owner's word alone. The Linux set of batch 140 itself is the next of ours in the container queue. In the meantime the two emulator runs that #573's order asks for first (8:4, then 15:6 by its door 35; and 15:6 alone; batch 139's package) are played: do they show the enemy's bad place in the running game? Folder runs/issue-573-1/b139-left and b139-fresh.
+- 2026-12-29T10:38Z vita 8: **#573 is seen in the running game** (Vita3K, batch 139's package, six runs of about 100 s, runs/issue-573-1/): Monstro's 12:7 by entrance 21 after Agrabah's 8:4 or 8:5 gives three enemies a NaN place each, with the owner's 31 words and state 8403; the same room straight from the save gives none, and Hollow Bastion's 15:6 gives none after 8:4, after 8:3 or alone (not explained). So the room before decides, as the order's reading says. Route, table and the open question are in wf/brief-573.md and on the ticket, whose title said "source unknown". A fix now has a test in the game: `goto=8,4,11;12,7,21@3500`.
