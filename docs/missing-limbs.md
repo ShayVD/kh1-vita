@@ -122,6 +122,9 @@ In Vita3K:
 | Destiny Islands' last night, pictures 3600 and 5000 | `aimbad=1 aimfix=0` | Sora, Kairi and Riku without arms and legs, whole otherwise; 197 of `natobjsk=1`'s 336 mesh rows with a matrix that is no number |
 | | `aimbad=1` | the same bytes as with no key; 0 of 336 such rows |
 
+With no key set, Destiny Islands (3600, 5000) and Traverse Town (3900, 4500, 5100) also give the same bytes as the build
+before the fix, and in the gate's windows of its routes `di3scene` and `tt` every work counter is the same.
+
 The Destiny Islands pictures need `natvbjoin=0` in the installed Vita3K (#453): without it they are torn with or without
 these keys, and with the build before the fix.
 
