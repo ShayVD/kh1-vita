@@ -1328,6 +1328,118 @@ run gives Vita3K's draws a picture (the host scene's -21 % is the expectation) a
 other tests that link `natmap.c` without `vu1.c` have no `kh1_vu1_map23_rect` (a weak symbol): P3 keeps the game's order
 there.
 
+## P3 in layers (`rap3layer=1`, #548, 2026-12-29)
+
+**What was left.** `natp3sort`'s order is greedy: a batch joins the latest run of its DIRECT it can reach, and a run that
+has started is never moved. Where a few DIRECTs take turns all over the screen the runs stay short. At the entrance of
+Atlantica's 9:3 (light, plants, water; console log of 0.8.324) one flush has 529 batches of 7 DIRECTs, 452 changes of
+DIRECT in the game's order and still 299-302 runs after the sort. Each run is a map op, a run id and at least one GPU
+draw, and the GPU thread is the full one there (#414).
+
+**The order.** Each held batch has a layer: the highest, over the earlier batches its screen rectangle overlaps, of their
+layer (the same DIRECT) or their layer + 1 (another DIRECT); 0 when it overlaps none. The batches are handed over by
+layer, inside a layer by DIRECT, and otherwise in the game's order. Two batches that overlap never change places: the
+later one's layer is no lower, and it is higher when the DIRECTs differ. So the rule is `natp3sort=1`'s own (the same
+rectangles with the same 2 pixels), and the picture too. A batch with no bound (a corner at w <= 0, a cut batch)
+overlaps everything: it comes after all batches before it and before all batches after it.
+
+Inside a layer the DIRECT the layer before ended on goes first, so the two are one run, and a DIRECT the next layer has too
+goes last (of several, one that the layer after the next has not: that one is then free for the next layer's end). The
+last layer's "next" is the last batch's DIRECT, which the flush must end on, so it is less often sent again.
+
+The flush still makes `natp3sort`'s order first and hands over the one with fewer runs; a tie keeps `natp3sort`'s.
+
+| Vita config | Host environment | Behavior |
+| --- | --- | --- |
+| `rap3layer=1` | `KH1_HOST_RAP3LAYER=1` | Default. The order in layers when it has fewer runs. |
+| `rap3layer=0` | `KH1_HOST_RAP3LAYER=0` | `natp3sort`'s order alone, as before. |
+
+`natp3sort=2` checks every pair of both orders that changed places. `rap3fast=2` compares the two sorters of
+`natp3sort`'s order, as before, and the layers are then made from the float one's rectangles. `rap3memo` keeps the
+finished order, whichever it was, so a still camera pays for neither.
+
+**Finding the layers.** Asked plainly, a batch looks at every batch before it until no earlier layer can give a higher
+one. `p3_layers` (`host/port/natmap.c`) gives the same layers for less: it keeps, a layer, one record a DIRECT with the
+tiles its batches touch (8 x 8 tiles of 64 pixels around the screen's middle, the outer ones open), and for each tile the
+highest layer in it. A batch starts at the highest layer of its own tiles and goes down; the first batch that overlaps it
+decides (in one layer, those of another DIRECT are asked first). A wrong tile can only cost time: tiles never say that two
+rectangles overlap, only that they cannot. The pass needs no memory of its own (it uses the arrays the first order is done
+with), and it stops early when it can no longer have fewer runs. Two limits send `natp3sort`'s order instead and are counted
+in the log: more than 32 DIRECTs in a flush, and more than 65,536 steps (a record or a rectangle looked at).
+
+**Offline, eight views of Atlantica** (the cells of the user's map files under the camera of a console log's frame,
+through the same C code; the frame is the log's):
+
+| View | Batches | DIRECTs | Runs before | Runs in layers | Layers | Steps a batch | Steps of the plain pass |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 9:3, f3553 | 531 | 7 | 304 | **148** | 83 | 14.9 | 100 |
+| 9:3, f4202 | 459 | 7 | 256 | **150** | 93 | 15.0 | 60 |
+| 9:3, f4489 | 403 | 7 | 229 | **134** | 86 | 11.8 | 58 |
+| 9:0, f6684 | 1,103 | 13 | 564 | **312** | 170 | 18.7 | 114 |
+| 9:0, f8750 | 958 | 13 | 408 | **279** | 144 | 14.2 | 172 |
+| 9:0, f8511 | 847 | 13 | 372 | **318** | 219 | 17.1 | 40 |
+| 9:1, f7715 | 721 | 8 | 526 | **349** | 197 | 14.3 | 127 |
+| 9:14 | 536 | 17 | 242 | **199** | 96 | 8.3 | 42 |
+
+No order that keeps the rule has fewer runs than there are layers: the top layer ends a chain of batches, each over the one
+before it, that changes DIRECT once a layer. So that column is the floor for any later work.
+
+**In Vita3K** (one VPK, `skipscenes=1 rap3prof=1`, Atlantica with `saveslot=5 wide=1`; `rap3layer` 0 and then 1; work
+counts, no speed; `runtime/autopilot/runs/issue-548-1/`; the runs are the same flushes without and with the layers, from the
+log line below, the draws are the two runs of the game):
+
+| Room (`goto=`), frames | Batches a flush | Runs a flush | Recorded draws a picture | GPU draws a game frame |
+| --- | ---: | ---: | ---: | ---: |
+| 9:3 (`9,3,22`), the entrance and its fight, 3,301-4,500 | 519-522 | 300 -> **149** | 498 -> **351** | 253 -> **178** |
+| 9:13 (`9,13,46`), standing | 256 | 208 -> **107** | 355 -> **254** | 179 -> **129** |
+| 9:14 (`9,14,47`), standing | 535 | 248 -> **212** | 444 -> **408** | 224 -> **205** |
+| 9:0 (`9,0,2`), standing | 131 | 84 -> **62** | 193 -> **171** | 98 -> **87** |
+| 3:0 (`3,0,0`), the event, 3,601-5,700 | 94-96 | 17.0 -> **14.8** | | |
+| 3:0, walking, 6,001-6,600 | 85-86 | 18.6 -> **17.7** | | |
+| 3:1 (`3,1,8`), standing | 81 | 25 -> **15** | | |
+
+- At 9:3's entrance, standing, 302 runs a flush are 149, and a picture's recorded draws 452-481 are 299-331. Vertices,
+  textures, GS blocks and VU1 runs are the same in both.
+- `natp3sort=2` compared 25,509,714 pairs that changed places (9:3, 9:14, 3:0, 3:1): **0 overlapping**.
+- Pictures with the switch at 0 and at 1: the same in 9:3 (three frames, in the fight), 9:13 (three), 9:14 (seven), 9:0
+  (three), 3:0 (seven) and 3:1 (one). Only the row under the window's title bar differs in some, by 1 level (2 in 9:13).
+- **9:3's pictures need `natvbjoin=0` in Vita3K.** With the joins on it draws that room wrong, with `rap3layer=0` and in
+  #546's build without this change too: stretched walls and trails of the HUD. That is the vertex ring of
+  [dma-vif-native.md](dma-vif-native.md) ("di3scene 3600 / 5000", #453), which this many joined map draws overflow; which
+  of them are hit depends on their order, so 0 and 1 look different there. The console has no such ring and draws 9:3
+  right (0.8.324's shots). 9:3, two of 9:14's pictures, 3:0 and 3:1 were compared with `natvbjoin=0`, the rest with the
+  defaults.
+- A moving camera makes new runs with either order: 2,358 new run ids without the layers in 9:3's frames above, 2,606 with
+  them; 8,910 and 8,904 in the whole Traverse Town runs. Joined lists made in 9:3's frames: 4,650 and 4,274. Once the ids'
+  table (16,384 a room) is full, as in 3:0 from frame ~5,800 with either order, a run finds its kept list by its records
+  instead of its id.
+
+**The cost.** The flush's order takes longer on the game thread when the camera moves. **Not measured on the console.** On a
+Mac the layers take 435-594 instructions a batch in the views above (all of the order before them ~600, there with a
+short stand-in for the projection). At 1.5-2 cycles an instruction and 444 MHz that is 1.5-2.7 us a batch on the console, an
+estimate: about 1 ms a flush in 9:3, beside the ~3.1 us a batch the order takes today
+([native-renderer-a.md](native-renderer-a.md), `rap3fast`). `rap3prof=1` measures it.
+
+The watchdog adds a line (the host prints the same at its end):
+
+```
+kh1-vita: rap3layer=1: F P3 flushes, W runs without it, R handed over; sorted in layers S (L layers, at most M), as few
+runs without K, a run a DIRECT already A, over a limit O; B batches looked at, T steps, U us
+```
+
+`W` and `R` count every flush, a kept order (`rap3memo`) too. `S`, `K`, `A` and `O` are the flushes whose order was made:
+the layers sent, thrown away for no gain, not tried, given up. `U` needs `rap3prof=1`.
+
+**Tests.** `natmap_room_test layers` (`tests/host/natmap_room_test.c`) makes 1,500 random lists and compares the order with the
+rule above written out plainly: a permutation, no overlapping pair swapped, a batch with no bound at its own place, the
+same runs as the plain pass, never more than `natp3sort`'s, and the search's steps bounded. Among its mutants: the + 1 for
+another DIRECT dropped, a no-bound batch no barrier any more, and tiles that are only slow.
+
+**Owed: the console.** Atlantica 9:3 (`saveslot=5 skipscenes=1 wide=1 goto=9,3,22`, the pad `rooms_shots.txt`), `rap3layer=1`
+against `0`: pictures a second and the GPU thread's time a picture, and one run with `rap3prof=1` for `U`. On 0.8.324 a
+picture there with ~224 runs came 24.4 times a second and one with ~300 runs 18.4-22.4 times, so some 150 draws fewer
+should show.
+
 ## The room key in Second District fights (#153, `natmapsc=1`, VPK 0.1.532)
 
 **What happened.** The owner's 0.0.169 run showed natmap giving up on its room in the Second District (world 3, room
