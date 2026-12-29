@@ -778,6 +778,41 @@ for i in "${!SNDNEXT_MUT[@]}"; do
 done
 echo "sndnext_test: the ${#SNDNEXT_MUT[@]} mutants caught (off, no look on either way to run, every tick, once played, refused" \
   "calls, for ever, never, the track's own commands, the queue, fades, the hand-over)"
+# issue 565 (skipai=; docs/skip-run-stalls.md "The first blow after a skipped scene"): an enemy that a scene hands back to its
+# own script in a skip run stays held until the frames have their normal length again.  sceneskip.c over stand-ins for the
+# script VMs, their messages to the objects and the frame's length.  Mutants: off by default; every frame taken for a long
+# one (a played scene's too), and the one after the scene's end for a normal one; everyone kept, those with no script of
+# their own, the friends; never sent; not forgotten when the scene holds the enemy again, or only by the same id, or every
+# one with it; sent in another room; a field cleared with them still held; kept with no guard; lost when the queue is full;
+# the other messages out of place; sent twice.
+gcc "${SKIPGUARDCC[@]}" -o "$W/skipai_test" "$ROOT/tests/host/skipai_test.c" "$ROOT/host/port/sceneskip.c"
+"$W/skipai_test" > "$W/skipai.log" 2>&1 || { grep '^skipai_test' "$W/skipai.log"; exit 1; }
+tail -n 1 "$W/skipai.log"
+SKIPAI_MUT=('s/^int kh1_skip_ai = 1;/int kh1_skip_ai = 0;/'
+            's/^static int long_frame(void) { .*/static int long_frame(void) { return 1; }/'
+            's/^static int long_frame(void) { .*/static int long_frame(void) { return D_0037A378 \& 1; }/'
+            's/^    return o \&\& ((\*(const u64 .*/    return o != 0;/'
+            's/^    return o \&\& ((\*(const u64 .*48) \& 1) \&\& /    return o \&\& /'
+            's/ \&\& \*(void \*const \*)(o + OBJ_REACT) == (void \*)func_00139cb8;/;/'
+            's/^    if (ai_n \&\& !long_frame()) ai_release();/    ;/'
+            's/^        if (m->type == VM_MSG_HOLD) ai_forget(m->x);/        ;/'
+            's/^        if (func_00123488(ai_kept\[i\].id) == o) /        if (ai_kept[i].id == id) /'
+            's/^        if (func_00123488(ai_kept\[i\].id) == o) /        if (o) /'
+            's/^        if (ai_kept\[i\].rooms != room_changes()) continue;/        ;/'
+            's/^    if ((k == VM_LIB_CLEAR || k == VM_LIB_CLEAR2) \&\& ai_n) ai_release();/    ;/'
+            's/^    if (!kh1_skip_ai || !kh1_skip_guard || /    if (!kh1_skip_ai || /'
+            's/^        if (func_001c4640(\&m) < 0) .*/        func_001c4640(\&m); if (0) ;/'
+            's/^        if (out != i) D_006257E0\[out\] = \*m;/        ;/'
+            's/^    ai_forget(id);/    ;/')
+for i in "${!SKIPAI_MUT[@]}"; do
+  sed "${SKIPAI_MUT[i]}" "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_aimut.c"
+  [ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_aimut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: skipai mutant $i no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+  gcc "${SKIPGUARDCC[@]}" -o "$W/skipai_mut" "$ROOT/tests/host/skipai_test.c" "$W/sceneskip_aimut.c"
+  if "$W/skipai_mut" > "$W/skipai_mut.log" 2>&1; then echo "skipai_test: mutant $i not caught" >&2; exit 1; fi
+done
+echo "skipai_test: the ${#SKIPAI_MUT[@]} mutants caught (off, played scenes, the frame after, everyone, no script, friends, never," \
+  "held again, its other id, all forgotten, another room, the field cleared, no guard, a full queue, the order, twice)"
 
 # The skip run's effect fast-forward (host/ovr/pppstep.c, config pppffwd= / pppffwdchk=, docs/ppp-heap.md "Skip runs
 # filled the heap"; 0.0.68's crash in Disney Castle's hangar): with pppffwdchk=1 a fast-forwarded effect's checks run

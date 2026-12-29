@@ -560,3 +560,73 @@ command, and `music_ahead` finds nothing in it.
     the fight.
   - 40 played scenes with the port's menu held for 5 to 40 s at ten moments: with `sndnext=1` all play on; with
     `sndnext=0` 17 end silent.
+
+## 2026-12-29: the first blow after a skipped scene (`skipai=`, issue 565)
+
+### What was wrong
+
+With the first Darkside facing Sora (issue 565's own fix), a player who skipped the scene before the fight was hit within 8
+frames of its end. After the scene played in full the first blow comes about 380 frames after it.
+
+A scene that moves an enemy holds it: message 14 to the object (script libraries 55, 151, 347, 378) sets bit 32 of its
+`x440`. When it is done it hands the enemy back with message 13 (54, 150, 346, 377). From then on the enemies' update
+(`func_0013a0f0`) runs the enemy's own script, once a frame. The waits of such a script subtract the frame's length
+`D_002BBDFC`, and that is 128 vblanks in a skip run, as for the scene's own waits.
+
+| Frame (E: the scene's end, library 512) | The Darkside's scene, script 5 (world 0 room 4) | The Darkside's own script |
+| --- | --- | --- |
+| E - 2 | VM 5's label 16 hands it back (54); the scene's VM 1 waits for that label | first step: 128 vblanks |
+| E - 1 | VM 2's label 19 hands Sora back; VM 1 waits for it | 256 |
+| E | VM 1: 112, 114, 512 | 384 |
+| E + 1 | the pad's read clears the skip bit, but this frame's length was set at the end of the last one | 512 |
+
+Its script plays an animation (0xDC), waits 384 vblanks and strikes. In a played scene those 384 vblanks pass after the
+scene; in a skipped one they were over when the player got the controls. Every frame that `skipmusic=` holds the scene's end
+(above: the time of two loads) added 128 more.
+
+### The change
+
+**`skipai=`** (config.txt; host `KH1_HOST_SKIPAI`; default **1**; `host/port/sceneskip.c`): an enemy that a scene hands back
+in a skip run stays held until the frames have their normal length again, two frames after the scene's end. Its message 13
+is taken out of the queue when the script sends it (`hand_over`) and sent then, at the pad's read (`ai_release`).
+
+- **Only the hand-back waits; what the scene does to the enemy is not touched.** The scene moves its actors by messages from
+  its own script while it holds them, and those go through at once, held or not. An enemy's own script is another thing: an
+  object script (`x144`), which the enemies' update runs only when nobody holds the object. So flags, items, party and
+  positions are the ones the scene leaves, and the scene ends in the same frame as before.
+- **An enemy** is an object with a script of its own (bit 48 of its `x370`) that the enemies' update runs (`x408`): the
+  Heartless, the bosses and those Sora duels on the islands. Sora, the party and the people of a room are handed back at
+  once, as before.
+- An enemy that the scene holds again before its end is forgotten. One that is removed gets nothing. A new room drops them
+  all. Before a script clears the field (libraries 470 and 471: every enemy that is not held is removed) they are handed
+  back, so the same ones go as in a played scene.
+- It works only with `skipguard=1`: a scene that waited for something an enemy's own script does would stand still, and the
+  guard would lift the skip run and with that hand the enemy back.
+- `skipai=0`: as before. A played scene is the same with both values: in frames of normal length nothing is kept.
+- Log: `kh1-skip: frame N: skipai: 1 enemies handed back to their own scripts now (the last 30000): the scene asked for it
+  from frame M on, in the skip run`.
+
+### Every other skipped scene
+
+Read from the disc's room scripts and object tables: 1,170 different scripts; 103 of them have a VM for an object with a
+script of its own, and 98 of those have an event end.
+
+| Where they hand it back | Places | What the scene waits for between that and its end |
+| --- | --- | --- |
+| before the end, in the same label | 239 | in 181 only other VMs of the script; in the rest timed waits (101 vblanks at most), the end of its sounds, music loads, a camera path, message windows |
+| in a label that the scene's own VM waits for right before its end | 17 | the same |
+| after the end | 143 | - |
+
+No scene waits for something that an enemy's own script does, so none of them can hang on an enemy that is still held.
+
+**What it does not cover:** an enemy that no scene held, one that the scene creates, and one that was handed back before
+the START. Their scripts still run at 128 vblanks a frame until the skip run is over.
+
+### Checks
+
+- `tests/host/skipai_test.c`: 58 of 58 checks. `sceneskip.c` as it is, over a stand-in for the script VMs, their messages
+  and the length of a frame, in the game's order. The Darkside's scene and four other ways to hand enemies back, each played
+  and skipped at six moments: the blow comes no sooner after a skipped scene than after the played one, and at most 40 frames
+  later. The scene's own length, Sora, the order of the other messages, an enemy held again (also under its other id), a
+  scene that waits for the enemy, a cleared field, a removed enemy, another room, a full queue, no guard, and `skipai=0`
+  (the blow a frame after the scene). Sixteen mutants fail it.

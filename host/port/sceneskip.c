@@ -38,6 +38,7 @@
 #include <string.h>
 #include "common.h"
 #include "data/types/vm_rec.h"
+#include "vm/script_vm.h" /* VmMsg */
 
 int kh1_skip_scenes; /* config.txt's skipscenes= (host/vita/menu.c), KH1_HOST_SKIPSCENES (host/null/main.c) */
 
@@ -151,6 +152,22 @@ int kh1_skip_music = 1;
 void func_0011c7a8(s32 track, s32 v0, s32 v1, s32 time, s32 resume, s32 delay) __attribute__((weak)); /* sndctl.c: start */
 void func_0011c7d8(s32 track) __attribute__((weak)); /* stop */
 s32 kh1_snd_next_owed(s32 track) __attribute__((weak)); /* snd.c: the volume of a section asked for and not started, or -1 */
+/* config.txt skipai= (KH1_HOST_SKIPAI; issue 565, docs/skip-run-stalls.md "The first blow after a skipped scene"): the
+ * enemies' own scripts in a skip run.  A scene holds an enemy while it moves it (message 14 to the object) and hands it
+ * back to its own script (message 13) a few frames before the scene ends.  The waits of that script count vblanks, 128
+ * a frame in a skip run and in the frame after it: the first Darkside, handed back 2 frames before its scene's end, had
+ * the 384 vblanks before its first blow behind it when the player got the controls, and hit at once; after the played
+ * scene the blow comes some 380 frames later.  With skipai=1 (the default) an enemy handed back in a skip run stays held
+ * until the frames have their normal length again, and is handed back then.
+ * Only the hand-back waits.  What the scene does with the enemy goes on as before: its moves come from the scene's script,
+ * by messages, while the enemy is held.  No scene of the disc waits for what an enemy's own script does; one that did
+ * would stand still until the skip guard lifts its skip run, so nothing is kept with skipguard=0. */
+int kh1_skip_ai = 1;
+extern VmMsg D_006257E0[256] __attribute__((weak)); /* script_vm.c: the messages of the scripts to the objects, */
+extern s32 D_006277E4 __attribute__((weak));        /* ... and where the next one goes */
+extern s32 func_001c4640(VmMsg *m) __attribute__((weak));     /* put one there (-1: no room) */
+extern void *func_00123488(s32 id) __attribute__((weak));     /* actor.c: the object of an id */
+extern s32 func_00139cb8(void *o, void *m) __attribute__((weak)); /* objreact.nostrict.c */
 static int naming; /* script library 392 opened the name entry and it has not closed */
 static u32 lifted; /* skip runs lifted */
 static int lift_now; /* the guard lifted the skip run (its end is not a room load's) */
@@ -789,6 +806,93 @@ static int music_ahead(const VmRec *vm) {
     return 0;
 }
 
+/* skipai: the messages that hold an object for the script and hand it back (vm_ent.c, vm_lib.c), and the libraries that
+ * send them: to a VM's own object, to another VM's, to every VM's, to every enemy */
+#define VM_MSG_BACK 13
+#define VM_MSG_HOLD 14
+#define VM_LIB_BACK 54
+#define VM_LIB_HOLD 55
+#define VM_LIB_BACK_ALL 150
+#define VM_LIB_HOLD_ALL 151
+#define VM_LIB_BACK_ENEMIES 346
+#define VM_LIB_HOLD_ENEMIES 347
+#define VM_LIB_BACK_VM 377
+#define VM_LIB_HOLD_VM 378
+#define VM_LIB_CLEAR 470  /* 470 and 471: every enemy that is not held goes (message 40, actor.nostrict.c's func_00124a28) */
+#define VM_LIB_CLEAR2 471
+#define OBJ_FLAGS 0x370 /* an object's flags: bit 48, it has a script of its own */
+#define OBJ_REACT 0x408 /* func_00139cb8 in those that the enemies' update (objreact.c's func_0013a0f0) runs */
+#define AI_KEPT 96 /* (all of the game's objects, D_002C64A0) */
+static struct { s32 id; u32 rooms; } ai_kept[AI_KEPT]; /* the enemies whose hand-back waits, and the room they are in */
+static int ai_n;
+static unsigned long ai_since;
+
+/* this frame is 128 vblanks long: a skip run, or the frame after one (display.c reads the last frame's copy of the bit) */
+static int long_frame(void) { return (D_0037A378 & 1) || (&D_002BC740 && D_002BC740 == 1); }
+
+/* an object with a script of its own that the enemies' update runs: the Heartless, the bosses and those the player duels;
+ * not the player, the party or the people of a room */
+static int enemy(s32 id) {
+    const u8 *o = func_00123488(id);
+    return o && ((*(const u64 *)(o + OBJ_FLAGS) >> 48) & 1) && *(void *const *)(o + OBJ_REACT) == (void *)func_00139cb8;
+}
+
+/* (by the object: a script can name one in two ways, func_00123488) */
+static void ai_forget(s32 id) {
+    const void *o = func_00123488(id);
+    int i;
+    for (i = 0; i < ai_n; i++)
+        if (func_00123488(ai_kept[i].id) == o) ai_kept[i--] = ai_kept[--ai_n];
+}
+
+static int ai_keep(s32 id) {
+    ai_forget(id);
+    if (ai_n == AI_KEPT) return 0;
+    if (!ai_n) ai_since = kh1_host_frame();
+    ai_kept[ai_n].id = id;
+    ai_kept[ai_n++].rooms = room_changes();
+    return 1;
+}
+
+/* the enemies kept go back to their own scripts; those of a room that was left are dropped */
+static void ai_release(void) {
+    int i, n = 0, left = 0;
+    s32 id = 0;
+    for (i = 0; i < ai_n; i++) {
+        VmMsg m;
+        if (ai_kept[i].rooms != room_changes()) continue;
+        memset(&m, 0, sizeof m);
+        m.type = VM_MSG_BACK;
+        m.x = id = ai_kept[i].id;
+        m.v[3] = 1.0f;
+        if (func_001c4640(&m) < 0) ai_kept[left++] = ai_kept[i]; /* (no room in the queue: at the next frame) */
+        else n++;
+    }
+    ai_n = left;
+    if (n)
+        printf("kh1-skip: frame %lu: skipai: %d enemies handed back to their own scripts now (the last %x): the scene asked "
+               "for it from frame %lu on, in the skip run\n", kh1_host_frame(), n, (unsigned)id, ai_since);
+}
+
+/* a library that holds objects or hands them back: the game's own, then the messages it put in the queue are gone
+ * through: an enemy's hand-back in a long frame is taken out and kept, an enemy the script holds again is forgotten */
+static s32 hand_over(VmRec *vm, s32 k) {
+    s32 i, out, end, r;
+    if (!kh1_skip_ai || !kh1_skip_guard || !&D_006277E4 || !func_001c4640 || !func_00123488) return func_001dcad0(vm, k);
+    if ((k == VM_LIB_CLEAR || k == VM_LIB_CLEAR2) && ai_n) ai_release(); /* (as in a played scene: they are not held) */
+    i = out = D_006277E4;
+    r = func_001dcad0(vm, k);
+    for (end = D_006277E4; i != end; i = (i + 1) % 256) {
+        const VmMsg *m = &D_006257E0[i];
+        if (m->type == VM_MSG_HOLD) ai_forget(m->x);
+        if (m->type == VM_MSG_BACK && long_frame() && enemy(m->x) && ai_keep(m->x)) continue;
+        if (out != i) D_006257E0[out] = *m;
+        out = (out + 1) % 256;
+    }
+    D_006277E4 = out;
+    return r;
+}
+
 #define VM_LIB_NAMEENTRY 392 /* func_001d6600: func_0024d418, the name entry (the raft's, Destiny Islands) */
 #define VM_LIB_SNDEND 409    /* func_001e9048: wait for the end of the event's sounds, then release their bank */
 static s32 lib_call(VmRec *vm, s32 k) {
@@ -800,6 +904,11 @@ static s32 lib_call(VmRec *vm, s32 k) {
         s32 r = func_001dcad0(vm, k);
         if (r == 4) skip_music(vm);
         return r;
+    }
+    switch (k) {
+    case VM_LIB_BACK: case VM_LIB_HOLD: case VM_LIB_BACK_ALL: case VM_LIB_HOLD_ALL: case VM_LIB_BACK_ENEMIES:
+    case VM_LIB_HOLD_ENEMIES: case VM_LIB_BACK_VM: case VM_LIB_HOLD_VM: case VM_LIB_CLEAR: case VM_LIB_CLEAR2:
+        return hand_over(vm, k);
     }
     if (k == VM_LIB_NAMEENTRY) { /* skipguard: the name is the player's */
         naming = 1;
@@ -909,8 +1018,8 @@ void kh1_sceneskip_pad_live(u8 *data, int live) {
     if (!said) {
         said = 1;
         printf("kh1-skip: skipguard=%d (a skip run that reaches the name entry or stalls %d frames is lifted; "
-               "skipvoice=%d, skipsnd=%d, skipmusic=%d)\n", kh1_skip_guard, SKIP_STALL_FRAMES, kh1_skip_voice, kh1_skip_snd,
-               kh1_skip_music);
+               "skipvoice=%d, skipsnd=%d, skipmusic=%d, skipai=%d)\n", kh1_skip_guard, SKIP_STALL_FRAMES, kh1_skip_voice,
+               kh1_skip_snd, kh1_skip_music, kh1_skip_ai);
     }
     if (armed && (D_0037A378 & 1)) free_taken_down();
     skip_log();
@@ -930,6 +1039,7 @@ void kh1_sceneskip_pad_live(u8 *data, int live) {
         win_until = kh1_host_frame() + 3000;
     }
     if (armed && (D_0037A378 & 1)) skip_voices(0);
+    if (ai_n && !long_frame()) ai_release();
     choice_log();
     win_watch();
     if (on || kh1_scene_log) { /* the log's trace of the events START could skip */
