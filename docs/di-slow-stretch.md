@@ -225,6 +225,41 @@ frame later at the most. On the Vita, read the room change's windows (frames rea
 frame) with `cdasync=1` against `cdasync=0`, and watch for anything drawn from a file before it arrived (none
 expected: the buffer is the game's only once `PlatCdSync` says done, as on the PS2).
 
+## A room change's wait, in three parts (2026-12-29, #533, #547)
+
+The windows above are 0.7.41's and older. The reads, the kept copies and the textures have changed since, and a room
+change is now felt as the game standing still for the GS worker, two or three times, for up to 0.6 s each. From the
+console's logs of 0.8.322 to v0.4.6 (99 logs; a window is 2 s, and its lines follow the `watchdog` line that ends it):
+
+| Traverse Town, 0.8.324 | A: the load | B: the first picture | C: the next picture |
+| --- | --- | --- | --- |
+| window to frame | 3,822 | 3,900 | 4,013 |
+| the game waited for the GS worker | 558 ms | 466 ms | 495 ms |
+| slowest frame | **545 ms** | **428 ms** | **340 ms** |
+| the GS worker's large loads (`w_load_big`) | 325 ms (62) | 7 ms (38) | 18 ms (57) |
+| textures it decoded | 0 | 57 (2,537 K texels) | 5 (120 K texels) |
+| it waited for the GPU thread | 1 ms | 0 ms | 543 ms |
+| the GPU thread's texture uploads | none | 201 ms (32) | 77 ms (31) |
+| its tile textures | none | 102 ms | 104 ms |
+
+- **A: the new room's textures are sent, and nothing is drawn from them yet.** Each large upload gets a table of its
+  pixels' addresses, with two divisions a pixel on a CPU that has no divide instruction: 18 uploads and 2.2 M pixels in
+  one step, counted on Vita3K ([gs-worker-ops.md](gs-worker-ops.md), "A new table, a block at a time"). In 103 windows of
+  75 logs (`w_load_big` 150 ms or more, no texture decoded, a frame of 300 ms or more, after frame 2,000) the game waited
+  516 ms and the slowest frame was 405 ms (medians), 606 ms at the worst. Destiny Islands on 0.8.324: 603 ms and 580 ms;
+  v0.4.6: 734 ms and 582 ms. #547 takes the divisions out (`atrows=1`); what that is worth on the console is not measured
+  yet.
+- **B: the first picture makes all of the room's textures at once.** Decoding takes 133 ns a texel (summed over the 2,083
+  windows that decoded any), so about 340 ms for these 57. Their alpha sets took 57 ms, renderer B's textures 28 ms. The
+  texture cache had dropped none of the 57 before, so a larger one would not help.
+- **C: the GS worker waits for the GPU thread**, and the game for the GS worker, while the GPU thread stores B's textures
+  and makes tile textures. 94 ms of that window went into putting texels into the swizzled order (`texswz=1`; part of a
+  texture's store, not a row of its own).
+- B and C often fall into one window. The 293 windows with 1,000 K texels or more decoded and 300 ms or more waited have
+  these medians: waited 617 ms, slowest frame 406 ms, 32 textures, uploads 153 ms, tile textures 90 ms, swizzling 86 ms.
+
+B and C stay with #533. The worker times one op in 8, so a single window's op times are rough.
+
 ## What could follow (not done)
 
 1. **Reads on a thread of their own** (0.49 s of the game thread is still blocked in them): the game's loader
@@ -233,6 +268,7 @@ expected: the buffer is the game's only once `PlatCdSync` says done, as on the P
    shorter for it (each read ends at the loader's next turn, a frame later at the most).
 2. **The decompression as a native override**, if a function profile ranks `func_00120040` high: it copies a byte at a time
    backwards; runs of literals and of matches further than their length away can go by blocks.
-3. **Window C**: uploading a room's textures as its files arrive (in B, where the GPU thread is idle 1.7 s of 2)
-   instead of at their first draw, and the same for natvb's entries. Larger; needs C measured on its own first.
+3. **Window C** (split further in the section above; now #533): uploading a room's textures as its files arrive (in B,
+   where the GPU thread is idle 1.7 s of 2) instead of at their first draw, and the same for natvb's entries. Larger;
+   needs C measured on its own first.
 4. **The first run's shader compiles** (above): compile a build's known fragment programs at the start.
