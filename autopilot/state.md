@@ -43,6 +43,30 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "workflow kh1-wave (522 with 340)",
       "reported": false
+    },
+    {
+      "issue": 573,
+      "branch": "fix/573-an-enemy-s-place-is-not-a-number-as-it",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-573",
+      "started_at": "2026-12-29T13:19Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/libvu0.c",
+        "host/vita/keys/keys_game.c",
+        "tests/host/vu0zero_test.c",
+        "tests/host/vu0zero_rows.inc",
+        "tests/host/nanwho_test.c",
+        "tests/host/mkps2.py",
+        "tools/host/eeinterp.py",
+        "tests/host/eeinterp_test.py",
+        "tests/port_selftest.sh",
+        "docs/black-after-scenes.md",
+        "tests/host/eyespot_test.c",
+        "tests/host/vu0dot_test.c",
+        "tests/host/vu0dot_rows.inc",
+        "docs/missing-limbs.md"
+      ],
+      "agent": "workflow kh1-wave wf_52c21a5a-924 (573 with 575)"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -2000,3 +2024,6 @@ continue.
 - 2026-12-29T12:12Z vita 8: batch 140 landed as 55235597 (#569, the missing arms and legs; KH-Vita-0.8.328-batch140.vpk, SHA-1 efa2dde6): 11 routes rc 0, the Linux set PASS (148 parts, 4,145 s, no FAIL), two counters judged by hand (dj gpu.gsreads: spread; po7 natobj.native: the lost reset of #581). Next, on the owner's word of 2026-12-29: the reply on #569, the install on the Vita and runtime/hw-0.8.328's 26 runs. Batch 141 (0.8.329) waits for the gates of 547 and 334.
 - 2026-12-29T12:19Z vita 7+8: 0.8.328 is on the owner's Vita since 12:12:47 (READBACK IDENTICAL), runtime/hw-0.8.328/check.sh plays its 26 runs until about 13:45. menu1 (the first start after 0.4.6): the field menu has its background on its first opening. The reply on #569 is posted (left open). #547's gate: PASS at 4f91b8e7 (12:16). Batch 141 (0.8.329) is open on af14b759 with #565 and #562, #548, #547; its tree is the trial merge 081eca94 without #334's document, so the whole Linux set, the Mac's set and the rehearsal's eleven routes already stand for it. #334 (one document) joins when its gate is through; the gate holds the build lock until then anyway. The batch's Linux set is in the container queue (linux141.sh). Relink base for the next workers: runtime/autopilot/base-140; their brief: brief-wave-141.md, wf/wave141.js. The worktree of #573 with #575 is made; its worker starts when #567's or #522's is done.
 - 2026-12-29T12:31Z batch 141 is whole: #334's gate passed (a document only) and it is merged (23f4120c); the build with the 11 routes starts, the Linux set is third in the container queue. Vita session 0.8.328: the first Gummi runs sat in the load menu (the pad counted DOWNs from the newest save, which is another one on this card); played again with `saveslot=6`, and every run now stops the session when it does not reach its room.
+- 2026-12-29T13:19Z batch 141's build and its eleven routes are done (b24c8d36, all rc 0). Two scenes' counters are worse, judged: tt-first-district-event uni.uploads +2.6 %, prog.binds +4.8 %, pipe.sets +5.2 % are #548's named trade (the rehearsal 0f4502b7 has the same values, and with rap3layer=0 it gave the base's); gummi-warp-hole-flight gpu.gsreads 0.913 (batches 132 to 140: 0.47 to 1.34) and gs.snap.pages 2.186 (2.06 to 2.21) are run-to-run spread. land.sh's fifth argument: "tt:uni.uploads tt:prog.binds tt:pipe.sets gummi:gpu.gsreads gummi:gs.snap.pages". The Linux set is third in the container queue.
+- 2026-12-29T13:19Z the player's log of #569 is read and checked (filing141/zeovita-log.md): very likely #569's cause; two more writers of the bad word (texanim.c func_00102118, sceneeff.c func_001032b0), and the fault itself is in our own console pictures of 0.8.325 (hw-0.8.325/mon-b, Monstro 12:7 to 12:8). A natural pair runs in Vita3K (runs/issue-569-natural). Tickets: #583 (Monstro's Chambers), #584 (carpet escape), #585 (the load menu waits for the card); #494 is p1 now (talk scenes stop at a space), #558 has the lost texture; #549, #551, #556 have new facts. #573 with #575 started (wf_52c21a5a-924): the two workers that only wait in the container queue use no processor time, so they do not count against the one-worker limit beside another project's container.
+- 2026-12-29T13:26Z vita 8: **#569's fault happens by itself and the fix cures it** (runs/issue-569-natural, Vita3K, 0.8.328, nothing put in by hand): Monstro 12:7 to 12:8 (`goto=12,7,17;12,8,24@4356 saveslot=5`), `aimfix=0`: Goofy without legs, trousers and hat in 5 of 5 pictures; `aimfix=1`: whole in 5 of 5, the log names fffffffe in bones 154 and 170 of xa_ex_0050. The same walk on the owner's Vita showed the loss on 0.8.325 (hw-0.8.325/mon-b). docs/missing-limbs.md's correction is ready as filing142/missing-limbs.patch: to develop right after batch 141 has landed. Order for #494 written (wf/brief-494.md; needs an overrides.tsv row, so the batch builds it). Vita session 0.8.328: talk, shadows, limbs, NaN actors, wide picture and Atlantica are read and good (hw-0.8.328/RESULTS.md); the speed runs go on until about 14:05.
