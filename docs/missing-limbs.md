@@ -155,5 +155,6 @@ counts it, so the row the shader reads there is 0. Parts with light have their o
 
 `host/ovr/ik.c`, `motion.c` and `forms.h` are the same files in v0.3, v0.4.0, v0.4.5 and v0.4.6, and the game's C that
 makes the characters did not change either. So the fault is in all four, and issue 381 on v0.3 (legs and waist: what one
-word on Goofy's bone 170 takes) fits it. It was closed without a change to this code. Why v0.4.6 looks worse to the
-player of issue 569 than v0.4.0 is not explained: which characters are hit depends on what was in memory before.
+word on Goofy's bone 170 takes) fits it. That issue was closed as resolved by v0.4.0, which has the same code. Why v0.4.6
+looks worse to the player of issue 569 than v0.4.0 is not explained: which characters are hit depends on what was in
+memory before.
