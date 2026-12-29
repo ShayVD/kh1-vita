@@ -278,6 +278,18 @@ u32 kh1_gsmem_at_n[2][8], kh1_gsmem_at_us[2][3];
  * (attab=2) compared, [2] of them wrong */
 int kh1_gsmem_attab = 1;
 u32 kh1_gsmem_attab_n[3];
+/* #547 (docs/gs-worker-ops.md "A new table, a block at a time"; config atrows=, host KH1_HOST_ATROWS): what a rectangle
+ * the table does not hold costs.  A room's load sends ~18 large ones (Traverse Town: 2.2 M pixels), and each pixel of
+ * them went through three loops: its block and its place in it (addr_loops), its page (addr_pages), then whether it lies
+ * in its block (kb_ok's walk).  The first and the last divide by the block's size, which the Cortex-A9 has no instruction
+ * for and gcc cannot know to be a power of two: __aeabi_uidivmod, a pixel.  1, the default: each row in runs of a block
+ * and the pages from the blocks' starts (addr_rows), kb_ok's answer from the format's places (at_whole).  0: the three
+ * loops, as before.  2: check mode, both ways and compared.  atrows_n: [0] rectangles given a new table, [1] their
+ * pixels, [2] tables asked by kb_ok whether their blocks are whole, [3] the pixels it walked for that; (atrows=2) [4]
+ * addresses compared, [5] of them wrong, [6] rectangles whose pages were compared, [7] wrong, [8] kb_ok's answers
+ * compared, [9] wrong */
+int kh1_gsmem_atrows = 1;
+u32 kh1_gsmem_atrows_n[10];
 #define AT_IS(i, psm_, bp_, bw_, x_, y_, w_, h_) \
     (at_key[i].psm == (psm_) && at_key[i].bp == (bp_) && at_key[i].bw == (bw_) && at_key[i].x == (x_) && at_key[i].y == (y_) && \
      at_key[i].w == (w_) && at_key[i].h == (h_))
@@ -805,29 +817,127 @@ void kh1_gsmem_trxdir(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32
  * made once per PSM.  0 (the caller computes every pixel) for a rectangle past 2048, where x and y wrap */
 static u32 blk_w(u32 psm) { return psm == KH1_PSMT4 ? 32 : bits16(psm) || psm == KH1_PSMT8 ? 16 : 8; }
 static u32 blk_h(u32 psm) { return psm == KH1_PSMT8 || psm == KH1_PSMT4 ? 16 : 8; }
-static int addr_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out) {
-    static u16 place[64][512];
-    static u8 made[64];
+/* a format's places: pixel (x, y) of a block (y * its width + x) from the block's start.  at_made: 1 made, 3 made and every
+ * place inside the block's own units, the first at its start (at_whole) */
+static u16 at_place[64][512];
+static u8 at_made[64];
+static u32 blk_of(u32 psm, u32 a);
+static const u16 *at_places(u32 psm) {
+    u32 bwid = blk_w(psm), bhgt = blk_h(psm), x, y, a, a0, whole;
+    if (at_made[psm]) return at_place[psm];
+    a0 = kh1_gsmem_addr(psm, 0, 1, 0, 0);
+    whole = !a0 || blk_of(psm, a0 - 1) != blk_of(psm, a0);
+    for (y = 0; y < bhgt; y++)
+        for (x = 0; x < bwid; x++) {
+            a = kh1_gsmem_addr(psm, 0, 1, x, y);
+            at_place[psm][y * bwid + x] = (u16)(a - a0);
+            whole &= a >= a0 && blk_of(psm, a) == blk_of(psm, a0);
+        }
+    at_made[psm] = whole ? 3 : 1;
+    return at_place[psm];
+}
+/* whether each pixel of a block lies in the block's own units, whichever the block (kb_ok) */
+static int at_whole(u32 psm) {
+    at_places(psm);
+    return at_made[psm] == 3;
+}
+
+/* a rectangle's pages: the lowest, the highest, and bit p of bit[p >> 5] for each page p it has a pixel in */
+typedef struct { u32 lo, hi, bit[16]; } AtPages;
+
+/* atrows=0: the addresses a pixel at a time, a division each, and their pages the same way */
+static void addr_loops(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out) {
     static u32 base[2048 / 8 + 2];
-    u32 bwid = blk_w(psm), bhgt = blk_h(psm), x, y, bx0, nb, i;
-    if (x0 + w > 2048 || y0 + h > 2048) return 0;
-    if (!made[psm]) {
-        u32 a0 = kh1_gsmem_addr(psm, 0, 1, 0, 0);
-        for (y = 0; y < bhgt; y++)
-            for (x = 0; x < bwid; x++) place[psm][y * bwid + x] = (u16)(kh1_gsmem_addr(psm, 0, 1, x, y) - a0);
-        made[psm] = 1;
-    }
-    bx0 = x0 / bwid;
-    nb = (x0 + w - 1) / bwid - bx0 + 1;
+    u32 bwid = blk_w(psm), bhgt = blk_h(psm), x, y, bx0 = x0 / bwid, nb = (x0 + w - 1) / bwid - bx0 + 1, i;
+    const u16 *places = at_places(psm);
     for (y = 0; y < h; y++) {
         u32 yy = y0 + y;
-        const u16 *pl = place[psm] + (yy % bhgt) * bwid;
+        const u16 *pl = places + (yy % bhgt) * bwid;
         if (y == 0 || yy % bhgt == 0) /* a new row of blocks: their starts */
             for (i = 0; i < nb; i++) base[i] = kh1_gsmem_addr(psm, bp, bw, (bx0 + i) * bwid, yy - yy % bhgt);
         for (x = 0; x < w; x++) {
             u32 xx = x0 + x;
             *out++ = base[xx / bwid - bx0] + pl[xx % bwid];
         }
+    }
+}
+static void addr_pages(u32 psm, const u32 *a, u32 n, AtPages *pg) {
+    u32 i, lo = ~0u, hi = 0;
+    memset(pg, 0, sizeof *pg);
+    for (i = 0; i < n; i++) {
+        u32 p = page_of(psm, a[i]);
+        pg->bit[p >> 5] |= 1u << (p & 31);
+        if (a[i] < lo) lo = a[i];
+        if (a[i] > hi) hi = a[i];
+    }
+    pg->lo = page_of(psm, lo);
+    pg->hi = page_of(psm, hi);
+}
+
+/* atrows=1 (#547): the same addresses, each row in runs of a block (its start plus the row's places), and the same pages, a
+ * look a block: a block lies in one page (32 blocks a page, in every format's units), and each block of the rectangle has
+ * a pixel in it.  A block's start wraps at the end of GS memory by itself (kh1_gsmem_addr), a run never does.  pg: 0 for
+ * no pages */
+static __inline__ void at_run8(u32 *__restrict__ o, const u16 *__restrict__ pl, u32 b) {
+    u32 k;
+    for (k = 0; k < 8; k++) o[k] = b + pl[k]; /* (a fixed count and no overlap: gcc -O2 makes it NEON) */
+}
+static void addr_rows(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, AtPages *pg) {
+    static u32 base[2048 / 8 + 2];
+    u32 bwid = blk_w(psm), bhgt = blk_h(psm), ws = (u32)__builtin_ctz(bwid), bx0 = x0 >> ws,
+        nb = ((x0 + w - 1) >> ws) - bx0 + 1, y, i, n, p;
+    const u16 *places = at_places(psm);
+    if (pg) {
+        memset(pg, 0, sizeof *pg);
+        pg->lo = ~0u;
+    }
+    for (y = y0; y < y0 + h; y++) {
+        const u16 *pl = places + ((y & (bhgt - 1)) << ws);
+        const u32 *b = base;
+        u32 x = x0 & (bwid - 1), left = w;
+        if (y == y0 || !(y & (bhgt - 1))) /* a new row of blocks: their starts and pages */
+            for (i = 0; i < nb; i++) {
+                base[i] = kh1_gsmem_addr(psm, bp, bw, (bx0 + i) << ws, y & ~(bhgt - 1));
+                if (!pg) continue;
+                p = page_of(psm, base[i]);
+                pg->bit[p >> 5] |= 1u << (p & 31);
+                if (p < pg->lo) pg->lo = p;
+                if (p > pg->hi) pg->hi = p;
+            }
+        if (x) { /* the first block's, from its middle */
+            n = bwid - x < left ? bwid - x : left;
+            for (i = 0; i < n; i++) *out++ = *b + pl[x + i];
+            left -= n;
+            b++;
+        }
+        for (; left >= bwid; left -= bwid, b++)
+            for (i = 0; i < bwid; i += 8, out += 8) at_run8(out, pl + i, *b);
+        for (i = 0; i < left; i++) *out++ = *b + pl[i]; /* the last one's start */
+    }
+}
+/* atrows=2: a, pg (0: none) as addr_rows made them, against the loops', an old row at a time */
+static void rows_check(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, const u32 *a, const AtPages *pg) {
+    static u32 row[2048];
+    AtPages was;
+    u32 x, y;
+    for (y = 0; y < h; y++) {
+        addr_loops(psm, bp, bw, x0, y0 + y, w, 1, row);
+        for (x = 0; x < w; x++) kh1_gsmem_atrows_n[5] += a[y * w + x] != row[x];
+    }
+    kh1_gsmem_atrows_n[4] += w * h;
+    if (!pg) return;
+    addr_pages(psm, a, w * h, &was);
+    kh1_gsmem_atrows_n[6]++;
+    kh1_gsmem_atrows_n[7] += was.lo != pg->lo || was.hi != pg->hi || memcmp(was.bit, pg->bit, sizeof was.bit);
+}
+static int addr_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, AtPages *pg) {
+    if (x0 + w > 2048 || y0 + h > 2048) return 0;
+    if (kh1_gsmem_atrows) {
+        addr_rows(psm, bp, bw, x0, y0, w, h, out, pg);
+        if (kh1_gsmem_atrows == 2) rows_check(psm, bp, bw, x0, y0, w, h, out, pg);
+    } else {
+        addr_loops(psm, bp, bw, x0, y0, w, h, out);
+        if (pg) addr_pages(psm, out, w * h, pg);
     }
     return 1;
 }
@@ -843,7 +953,7 @@ static u8 cp_in[16384];
 static int cp_fast(u32 spsm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 dpsm, u32 dbp, u32 dbw, u32 dx, u32 dy, u32 w, u32 h) {
     u32 n = w * h, i, b, nb = 0, ok = 1;
     if (!fast_on || !w || !h || n > CP_MAX) return 0;
-    if (!addr_rect(spsm, sbp, sbw, sx, sy, w, h, cp_sa) || !addr_rect(dpsm, dbp, dbw, dx, dy, w, h, cp_da)) return 0;
+    if (!addr_rect(spsm, sbp, sbw, sx, sy, w, h, cp_sa, 0) || !addr_rect(dpsm, dbp, dbw, dx, dy, w, h, cp_da, 0)) return 0;
     for (i = 0; i < n; i++) {
         b = blk_of(spsm, cp_sa[i]);
         if (!cp_in[b]) {
@@ -941,8 +1051,33 @@ static int cp_blocks(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 dbp, u32 dbw
     return 1;
 }
 
+#if defined(KH1_HOST) && !defined(__vita__)
+char *getenv(const char *);
+int atoi(const char *);
+int atexit(void (*)(void));
+int printf(const char *, ...);
+static void at_report(void) {
+    const u32 *n = kh1_gsmem_atrows_n;
+    printf("kh1-host: atrows=%d: %u rectangles given a new address table (%u pixels), %u asked for whole blocks (%u pixels "
+           "walked); check: %u addresses compared, %u differ; %u rectangles' pages, %u differ; %u whole-block answers, %u "
+           "differ\n", kh1_gsmem_atrows, n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9]);
+}
+static void at_env(void) { /* (read at the first upload) */
+    static int done;
+    const char *e;
+    if (done) return;
+    done = 1;
+    if (!(e = getenv("KH1_HOST_ATROWS"))) return;
+    kh1_gsmem_atrows = atoi(e);
+    atexit(at_report);
+}
+#else
+#define at_env() ((void)0)
+#endif
 static const u32 *trx_addrs(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
-    u32 i, x, y, *a, lo = ~0u, hi = 0, t0 = ATP_T0(), hk = 0, room = kh1_gsmem_attab ? AT_POOL1 : AT_POOL;
+    u32 i, x, y, *a, t0 = ATP_T0(), hk = 0, room = kh1_gsmem_attab ? AT_POOL1 : AT_POOL;
+    AtPages pg;
+    at_env();
     trx.key = -1;
     if (!fast_on || !known(psm) || !w || !h || w * h > AT_POOL || !at_pool_get()) return 0;
     if (kh1_gsmem_attab) { /* #477 */
@@ -974,35 +1109,39 @@ static const u32 *trx_addrs(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 
     }
     if (at_n == AT_KEYS || at_used + w * h > room) at_n = at_used = same_used = 0;
     a = at_pool + at_used;
-    memset(at_key[at_n].pg, 0, sizeof at_key[at_n].pg);
-    if (addr_rect(psm, bp, bw, x0, y0, w, h, a)) {
-        for (i = 0; i < w * h; i++) {
-            u32 p = page_of(psm, a[i]);
-            at_key[at_n].pg[p >> 5] |= 1u << (p & 31);
-            if (a[i] < lo) lo = a[i];
-            if (a[i] > hi) hi = a[i];
-        }
-    } else
+    if (!addr_rect(psm, bp, bw, x0, y0, w, h, a, &pg)) { /* (past 2048) */
         for (y = 0; y < h; y++)
-            for (x = 0; x < w; x++) {
-                *a = kh1_gsmem_addr(psm, bp, bw, x0 + x, y0 + y);
-                at_key[at_n].pg[page_of(psm, *a) >> 5] |= 1u << (page_of(psm, *a) & 31);
-                if (*a < lo) lo = *a;
-                if (*a > hi) hi = *a;
-                a++;
-            }
+            for (x = 0; x < w; x++) a[y * w + x] = kh1_gsmem_addr(psm, bp, bw, x0 + x, y0 + y);
+        addr_pages(psm, a, w * h, &pg);
+    }
+    kh1_gsmem_atrows_n[0]++;
+    kh1_gsmem_atrows_n[1] += w * h;
     at_key[at_n].psm = psm; at_key[at_n].bp = bp; at_key[at_n].bw = bw; at_key[at_n].x = x0; at_key[at_n].y = y0;
     at_key[at_n].w = w; at_key[at_n].h = h; at_key[at_n].off = at_used;
     at_key[at_n].dlen = 0;
     at_key[at_n].kb = at_key[at_n].hk = 0;
-    at_key[at_n].plo = page_of(psm, lo);
-    at_key[at_n].phi = page_of(psm, hi);
+    at_key[at_n].plo = pg.lo;
+    at_key[at_n].phi = pg.hi;
+    memcpy(at_key[at_n].pg, pg.bit, sizeof pg.bit);
     at_used += w * h;
     trx.key = at_n;
     at_hint[hk] = (u16)(at_n + 1);
     if (kh1_gsmem_atprof) ATP_US(1, t0);
     return at_pool + at_key[at_n++].off;
 }
+#if defined(KH1_HOST) && !defined(__vita__)
+/* (tests/host/gsfast_test.c, #547) a rectangle's table made anew at the pool's start, whatever it held; pg: its lowest
+ * page, its highest, then its pages' 512 bits */
+const u32 *kh1_gsmem_at_anew(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, u32 *pg) {
+    const u32 *a;
+    at_n = at_used = same_used = 0;
+    if (!(a = trx_addrs(psm, bp, bw, x, y, w, h))) return 0;
+    pg[0] = at_key[trx.key].plo;
+    pg[1] = at_key[trx.key].phi;
+    memcpy(pg + 2, at_key[trx.key].pg, sizeof at_key[trx.key].pg);
+    return a;
+}
+#endif
 
 /* the word bits an upload of psm stores (put_at's, trx_bulk's): a draw's marks it clears */
 static u32 psm_bits(u32 psm);
@@ -1935,11 +2074,24 @@ static u32 kb_lg(u32 psm) {
     return psm == KH1_PSMCT32 || psm == KH1_PSMZ32 ? 6 : psm == KH1_PSMT8 ? 8 : psm == KH1_PSMT4 ? 9 : 0;
 }
 
+/* the upload in progress, whole blocks: 1 when each block's pixels all lie in it, by its address table a pixel at a time */
+static int kb_walk(u32 lg, u32 bw, u32 bh) {
+    const u32 *at = trx.at;
+    u32 j, x, y;
+    for (j = y = 0; y < trx.h; y++)
+        for (x = 0; x < trx.w; x++, j++) {
+            u32 t = at[(y - y % bh) * trx.w + x - x % bw]; /* the block's top left pixel */
+            if (at[j] >> lg != t >> lg || t & ((1u << lg) - 1)) return 0;
+        }
+    return 1;
+}
 /* whether the upload in progress (bytes of source, its addresses kept) is whole blocks, each block's pixels all in
- * it: checked a pixel at a time once for its at_key entry */
+ * it: asked once for its at_key entry.  #547 (atrows=1): the table is a block's start plus the format's place for every
+ * pixel, so the places say it for all of them, once a format; atrows=0 walks the table, a division a pixel */
 static u32 kb_why; /* (sb_ok's diagnostic: 5 size or format, 6 not whole blocks, 7 layout, 8 found so before) */
 static int kb_ok(u32 bytes) {
-    u32 lg = kb_lg(trx.psm), n = trx.w * trx.h, bw, bh, j, x, y;
+    u32 lg = kb_lg(trx.psm), n = trx.w * trx.h, bw, bh;
+    int ok;
     const u32 *at = trx.at;
     kb_why = 5;
     if (!kh1_gsmem_texblk || trx.key < 0 || !at || !lg || bytes != (lg == 6 ? n * 4 : lg == 8 ? n : n / 2)) return 0;
@@ -1951,11 +2103,14 @@ static int kb_ok(u32 bytes) {
     kb_why = 6;
     if (trx.x0 % bw || trx.y0 % bh || trx.w % bw || trx.h % bh) return 0;
     kb_why = 7;
-    for (j = y = 0; y < trx.h; y++)
-        for (x = 0; x < trx.w; x++, j++) {
-            u32 t = at[(y - y % bh) * trx.w + x - x % bw]; /* the block's top left pixel */
-            if (at[j] >> lg != t >> lg || t & ((1u << lg) - 1)) return 0;
-        }
+    ok = kh1_gsmem_atrows ? at_whole(trx.psm) : kb_walk(lg, bw, bh);
+    kh1_gsmem_atrows_n[2]++;
+    if (kh1_gsmem_atrows != 1) kh1_gsmem_atrows_n[3] += n;
+    if (kh1_gsmem_atrows == 2) {
+        kh1_gsmem_atrows_n[8]++;
+        kh1_gsmem_atrows_n[9] += ok != kb_walk(lg, bw, bh);
+    }
+    if (!ok) return 0;
     at_key[trx.key].kb = 1;
     return 1;
 }

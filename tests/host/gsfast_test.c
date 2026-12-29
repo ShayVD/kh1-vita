@@ -1316,6 +1316,98 @@ static void sigany_test(void) {
     kh1_gsmem_snapsrc = sn;
     kh1_gsmem_sigany = sa;
 }
+/* #547 (gsmem.c atrows): a rectangle's address table and pages made in runs of a block (atrows=1) and by the loops before
+ * it (0), each against kh1_gsmem_addr a pixel: every address, every page's bit, the lowest and the highest page, and no
+ * word written past the table's end.  Every format the model has; odd offsets and sizes, single pixels and rows, whole
+ * blocks, buffers narrower than the rectangle, blocks that wrap at the end of GS memory, rectangles past 2048 (a pixel at
+ * a time either way) and a room's large ones.  Then real uploads with atrows=2, whose own count must find nothing: the
+ * check mode, and kb_ok's answer from the format's places against its walk over the table */
+extern int kh1_gsmem_atrows;
+extern u32 kh1_gsmem_atrows_n[10];
+const u32 *kh1_gsmem_at_anew(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, u32 *pg);
+static void atrows_test(void) {
+    static const u32 ps[] = { KH1_PSMCT32, KH1_PSMCT24, KH1_PSMCT16, KH1_PSMCT16S, KH1_PSMT8, KH1_PSMT4, KH1_PSMT8H,
+                              KH1_PSMT4HL, KH1_PSMT4HH, KH1_PSMZ32, KH1_PSMZ24, KH1_PSMZ16, KH1_PSMZ16S };
+    static const u32 psb[] = { KH1_PSMCT32, KH1_PSMZ32, KH1_PSMT8, KH1_PSMT4 };
+    static u32 want[512 * 256];
+    static u8 bytes[256 * 128 * 4];
+    const u32 kinds = 40, nf = sizeof ps / sizeof *ps, was = (u32)kh1_gsmem_atrows;
+    u32 it, i, x, y, m, n0[10], wrapped = 0, past = 0, small = 0, large = 0, bad = 0, *n = kh1_gsmem_atrows_n;
+    rs = 547;
+    kh1_gsmem_reset();
+    kh1_gsmem_fast(1);
+    for (it = 0; it < nf * kinds; it++) {
+        u32 psm = ps[it % nf], kind = it / nf, bp = R() % 0x4000, bw = R() % 33, x0 = R() % 300, y0 = R() % 300;
+        u32 w = 1 + R() % 70, h = 1 + R() % 40, sh, wp[18];
+        if (kind % 8 == 2) { x0 &= ~31u; y0 &= ~15u; w = (1 + R() % 4) * 32; h = (1 + R() % 4) * 16; } /* whole blocks */
+        if (kind % 8 == 3) *(R() & 1 ? &w : &h) = 1;
+        if (kind == 7) w = h = 1;
+        if (kind % 8 == 6) { x0 = 2048 - R() % 40; x0 -= x0 == 2048; } /* past 2048 (or, a few, just up to it) */
+        if (kind == 14) { x0 = 100; y0 = 2047 - R() % 20; }
+        if (kind == 15) { x0 = 2048 - w; y0 = 2048 - h; } /* the last pixel */
+        if (kind == 0) { /* a room's: 512 x 256, whole blocks, the buffer 8 pages wide */
+            x0 = R() % 2 * 32; y0 = R() % 2 * 16; w = 512; h = 256; bw = 8;
+            large++;
+        }
+        sh = psm == KH1_PSMT8 ? 13 : psm == KH1_PSMT4 ? 14 : psm == KH1_PSMCT16 || psm == KH1_PSMCT16S || psm == KH1_PSMZ16 ||
+             psm == KH1_PSMZ16S ? 12 : 11; /* (an 8 KiB page in the format's units) */
+        if (kind % 4 == 1) /* the first pixel in the last blocks of GS memory: the rest wrap to its start */
+            bp = (0x3FF8 + R() % 8 - (kh1_gsmem_addr(psm, 0, bw, x0, y0) >> (sh - 5))) & 0x3FFF;
+        memset(wp, 0, sizeof wp);
+        wp[0] = 511;
+        for (i = y = 0; y < h; y++)
+            for (x = 0; x < w; x++, i++) {
+                u32 a = want[i] = kh1_gsmem_addr(psm, bp, bw, x0 + x, y0 + y), p = a >> sh;
+                if (p > 511) p = 511, bad++; /* (never: 512 pages) */
+                wp[2 + p / 32] |= 1u << p % 32;
+                if (p < wp[0]) wp[0] = p;
+                if (p > wp[1]) wp[1] = p;
+            }
+        wrapped += (wp[2] & 1) && wp[17] >> 31 && w * h < 4096; /* (the last page and the first) */
+        past += x0 + w > 2048 || y0 + h > 2048;
+        small += w < 8 || h < 8;
+        for (m = 0; m < 2; m++) {
+            u32 pg[18], *end, d = ~0u;
+            const u32 *a;
+            kh1_gsmem_atrows = (int)m;
+            memset(pg, 0x5A, sizeof pg);
+            if (!(a = kh1_gsmem_at_anew(psm, bp, bw, x0, y0, w, h, pg))) { bad++; continue; }
+            end = (u32 *)a + w * h; /* made again over a mark past its end */
+            for (i = 0; i < 16; i++) end[i] = 0xDEAD0000u + i;
+            for (i = 0; i < w * h; i++) ((u32 *)a)[i] = 0xBAD00000u;
+            a = kh1_gsmem_at_anew(psm, bp, bw, x0, y0, w, h, pg);
+            for (i = 0; i < w * h && d == ~0u; i++)
+                if (a[i] != want[i]) d = i;
+            for (i = 0; i < 16; i++)
+                if (end[i] != 0xDEAD0000u + i) d = w * h + i;
+            if (d == ~0u && !memcmp(pg, wp, sizeof wp)) continue;
+            if (bad++ >= 6) continue;
+            printf("gsfast_test: atrows=%u: psm %02x bp %04x bw %u (%u, %u) %u x %u: ", m, psm, bp, bw, x0, y0, w, h);
+            if (d != ~0u) printf("address %u of %u\n", d, w * h);
+            else printf("its pages, %u-%u for %u-%u\n", pg[0], pg[1], wp[0], wp[1]);
+        }
+    }
+    CHECK("atrows: a table or its pages differ from kh1_gsmem_addr's", !bad);
+    CHECK("atrows: some rectangles wrap at the end of GS memory", wrapped >= nf);
+    CHECK("atrows: some reach past 2048", past >= nf);
+    for (i = 0; i < 10; i++) n0[i] = n[i];
+    for (i = 0; i < sizeof bytes; i++) bytes[i] = (u8)R();
+    kh1_gsmem_atrows = 2;
+    kh1_gsmem_reset();
+    for (it = 0; it < 60; it++) { /* uploads, a third of them no whole blocks */
+        u32 psm = psb[it & 3], w = (1 + R() % 4) * 32, h = (1 + R() % 4) * 16, odd = it % 3 == 2;
+        w -= odd && R() & 1 ? 1 + R() % 6 : 0;
+        up(1, psm, R() % 0x4000, 2 + R() % 4 * 2, R() % 8 * 32 + (odd ? 1 + R() % 7 : 0), R() % 8 * 16, w, h, bytes,
+           psm == KH1_PSMT4 ? (w * h + 1) / 2 : psm == KH1_PSMT8 ? w * h : w * h * 4);
+    }
+    CHECK("atrows=2: the tables were compared", n[4] - n0[4] > 60000 && n[6] - n0[6] == 60);
+    CHECK("atrows=2: whole blocks were asked for", n[8] - n0[8] >= 40);
+    CHECK("atrows=2: an address, a page or a whole-block answer differs", n[5] == n0[5] && n[7] == n0[7] && n[9] == n0[9]);
+    printf("gsfast_test: atrows: %u rectangles in %u formats both ways (%u wrap, %u past 2048, %u under a block, %u large); "
+           "check mode: %u addresses, %u pages, %u whole-block answers\n", nf * kinds, nf, wrapped, past, small, large,
+           n[4] - n0[4], n[6] - n0[6], n[8] - n0[8]);
+    kh1_gsmem_atrows = (int)was;
+}
 int main(int argc, char **argv) {
     u32 it, h0, h1, drawn = 0, x, y, hits = 0;
     /* #262: the selftest's quick set (KH1_SELFTEST_QUICK=1, the emulated Linux container) draws 100 sprites, not 600 */
@@ -1377,6 +1469,11 @@ int main(int argc, char **argv) {
         }
         src_test();
         printf("gsfast_test: %s (lz: kept blocks copied when read, texsrc)\n", fails ? "FAIL" : "PASS");
+        return fails != 0;
+    }
+    atrows_test();
+    if (argc > 1 && !strcmp(argv[1], "atrows")) { /* #547 */
+        printf("gsfast_test: %s (atrows: address tables in runs of a block)\n", fails ? "FAIL" : "PASS");
         return fails != 0;
     }
     for (it = 0; it < (argc > 1 ? 0u : sprites); it++) {

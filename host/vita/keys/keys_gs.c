@@ -471,6 +471,10 @@
  *                             table's look-ups found and not (the `ldprof=1: address table` lines)
  *       attab=0               #477: the transfer's address table holds 1 Mi pixels and is scanned, as before; 1, the default:
  *                             1.5 Mi, looked up by a hash first; 2: check mode, each entry found compared (the `attab=` line)
+ *       atrows=0              #547: a rectangle the address table does not hold is addressed a pixel at a time, a division
+ *                             each, and its pages and whole blocks found the same way, as before; 1, the default: each row in
+ *                             runs of a block, one look a block for the rest; 2: check mode, both ways and compared (the
+ *                             `atrows=` line)
  *       freeclean=0           #327: a kept copy given up (ldsrc) marks page 0 dirty so a take comes to free it (as
  *                             before; the take moves page 0's version, so textures over page 0 are read again from the
  *                             frame copy); 1, the default: the take comes by the buffers waiting (snap_same), page 0
@@ -751,6 +755,7 @@ int kh1_keys_gs(char *line, char *v) {
     else if (strcmp(line, "lzfmt") == 0) kh1_gsmem_lzfmt = atoi(v); /* #489 (gsmem.c) */
     else if (strcmp(line, "ldprof") == 0) { extern int kh1_gs_ldprof, kh1_gsmem_atprof; kh1_gs_ldprof = kh1_gsmem_atprof = atoi(v); } /* #448 (gsimage.c), #477 (gsmem.c) */
     else if (strcmp(line, "attab") == 0) { extern int kh1_gsmem_attab; kh1_gsmem_attab = atoi(v); } /* #477 (gsmem.c) */
+    else if (strcmp(line, "atrows") == 0) { extern int kh1_gsmem_atrows; kh1_gsmem_atrows = atoi(v); } /* #547 (gsmem.c) */
     else if (strcmp(line, "ldunder") == 0) { extern int kh1_gsmem_ldunder; kh1_gsmem_ldunder = atoi(v); } /* #516 (gsmem.c) */
     else if (strcmp(line, "clutnostore") == 0) { extern int kh1_gsmem_clutnostore; kh1_gsmem_clutnostore = atoi(v); } /* #327 (gsmem.c) */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
@@ -825,6 +830,17 @@ void kh1_keys_gs_log_window(int part) {
                 vlog("kh1-vita: attab=%d: %u entries found by their hash; check: %u compared, %u differ\n", kh1_gsmem_attab,
                      q[0] - q0[0], q[1] - q0[1], q[2] - q0[2]);
                 memcpy(q0, q, sizeof q0);
+            }
+            { /* #547 (gsmem.c atrows) */
+                extern int kh1_gsmem_atrows;
+                extern u32 kh1_gsmem_atrows_n[10];
+                static u32 q0[10];
+                u32 q[10];
+                for (j = 0; j < 10; j++) q[j] = kh1_gsmem_atrows_n[j] - q0[j];
+                vlog("kh1-vita: atrows=%d: %u rectangles given a new address table (%u pixels), %u asked for whole blocks (%u "
+                     "pixels walked); check: %u addresses compared, %u differ; %u rectangles' pages, %u differ; %u whole-block "
+                     "answers, %u differ\n", kh1_gsmem_atrows, q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9]);
+                for (j = 0; j < 10; j++) q0[j] += q[j];
             }
             s0[4] = kh1_gsmem_src_binds;
             s0[5] = kh1_gsmem_src_repeats;
