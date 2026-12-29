@@ -1576,6 +1576,17 @@ Each pixel of a new table went through three loops:
 compared. The `atrows=` line counts the new tables, their pixels, what `kb_ok` walked and what the check compared. Host:
 `KH1_HOST_ATROWS` (the line at the run's end). A local copy (`cp_fast`) makes its two tables the same way.
 
+Instructions a pixel, for a 128 x 128 upload of whole blocks from its table to its binding (the Vita's own object code
+before and after, counted under qemu-arm; work, not time on the console):
+
+| format | before | `atrows=1` |
+| --- | --- | --- |
+| T8 | 105.0 | 3.0 |
+| T4 | 106.1 | 2.3 |
+| CT32 | 109.3 | 5.7 |
+
+About 40 of the 105 were the two divisions: vitasdk's has a short way for a power of two, so each is some 20 instructions.
+
 Checks, all with 0 differences:
 
 - `gsfast_test` (its ordinary run on x86, `up` as ARM code under qemu): 520 rectangles in all 13 formats, made with
