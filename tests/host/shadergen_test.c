@@ -144,6 +144,15 @@ static void parse(void) {
         k.discard = KH1_DISCARD_FAIL;
         if (frag(&k)) { memset(&run, 0, sizeof run); run.tex = tex_one; exec(text); if (run.bad) ok = 0; }
     }
+    for (i = 0; i < 2; i++) { /* 2026-12-29: DATE in a frame read's own shader (#563) */
+        k = key0();
+        k.fetch = 2;
+        k.datm = i ? KH1_DATE_ONE : KH1_DATE_ZERO;
+        CHECK("parse: DATE in the draw generates (a frame read, a discard)", frag(&k) && find_str(text, "FRAGCOLOR") && find_str(text, "clip"));
+        memset(&run, 0, sizeof run);
+        exec(text);
+        if (run.bad) ok = 0;
+    }
     k = key0(); /* session 129: DATE's clear (stencil only) */
     k.setup = 2;
     CHECK("parse: DATE's clear generates (no discard, no sample)", frag(&k) && !find_str(text, "clip") && !find_str(text, "tex2D"));
@@ -231,6 +240,83 @@ static void texfunc(void) {
         }
     printf("shadergen_test: texfunc: %u cases\n", n);
     CHECK("texfunc: the generated shader is kh1_texfunc's for TFX 0-3 x TCC", !bad);
+}
+
+/* 2026-12-29 (#564, drawstate.h KH1_TCC_TGT): the texture is a target, whose alpha keeps the GS's 0x80 as 255 (blend.h): the
+ * shader takes At = kh1_blend_load_alpha of it.  Every stored alpha, every TFX, the exact form and both fast ones: As is the
+ * texture function's of that At, and the alpha test cuts on it */
+static void tgttexel(void) {
+    KH1ShaderKey k;
+    u32 tfx, f, a8, i, j, bad = 0, n = 0, twice = 0;
+    for (tfx = 0; tfx < 4; tfx++)
+        for (f = 0; f < 3; f++) {
+            k = key0();
+            k.tex = KH1_TEXFMT_RGBA8;
+            k.fst = 1;
+            k.tfx = (u8)tfx;
+            k.tcc = KH1_TCC_TGT;
+            k.fast = (u8)f;
+            k.discard = KH1_DISCARD_FAIL;
+            k.atst = KH1_ATST_GREATER;
+            CHECK("target's texel: generated", frag(&k) != 0);
+            for (a8 = 0; a8 < 256; a8++)
+                for (i = 0; i < NV; i++)
+                    for (j = 0; j < 3; j++) {
+                        static const u32 aref[3] = { 0, 4, 0x7F };
+                        u32 ct = 0x305070u | a8 << 24, cv = 0x808080u | vals[i] << 24, want, as, got;
+                        memset(&run, 0, sizeof run);
+                        run.tex = tex_one;
+                        cur_texel = ct;
+                        unorm4(run.v[KH1_SV_COL], cv);
+                        set4(run.v[KH1_SV_TC], 0.5f, 0.5f, 1.0f, 1.0f);
+                        run.v[KH1_SV_UA][0] = (f32)aref[j];
+                        exec(text);
+                        want = kh1_texfunc(tfx, 1, (ct & 0xFFFFFF) | kh1_blend_load_alpha(a8) << 24, cv);
+                        as = want >> 24;
+                        n++;
+                        if (run.discarded != !kh1_atest(KH1_ATST_GREATER, as, aref[j])) {
+                            if (!bad++) printf("shadergen_test: target's texel tfx %u fast %u a8 %02x cv %08x aref %02x: As %02x, discarded %d\n",
+                                               tfx, f, a8, cv, aref[j], as, run.discarded);
+                            continue;
+                        }
+                        if (run.discarded) continue;
+                        /* the alpha written: min(As, 0x80) on the 0x80 scale (the fast form floors neither At nor As: at Av up
+                         * to 0xFF within two steps of As, four of the byte; without the read back it is up to twice As off) */
+                        got = out8(run.v[KH1_SV_OCOLOR]) >> 24;
+                        if (f ? got + 4 < kh1_blend_store_alpha(as) || got > kh1_blend_store_alpha(as) + 4 : got != kh1_blend_store_alpha(as)) {
+                            if (!bad++) printf("shadergen_test: target's texel tfx %u fast %u a8 %02x cv %08x: As %02x stored %02x, shader %02x\n",
+                                               tfx, f, a8, cv, as, kh1_blend_store_alpha(as), got);
+                        }
+                    }
+        }
+    printf("shadergen_test: a target's texel: %u cases\n", n);
+    CHECK("target's texel: At is the stored alpha read back from the 0x80 scale, in every form", !bad && n);
+    /* the Gummi ship's talking heads (wm.x func_00f7c2e8): ALPHA 0x88, Cs x As, an opaque texel under the vertex's 0x80: the
+     * colour itself.  With the texel's alpha as it is stored (0xFF) it comes out twice as bright */
+    for (i = 0; i < 2; i++) {
+        KH1DrawRegs r;
+        KH1DrawState ds;
+        memset(&r, 0, sizeof r);
+        r.prim = 0x156; /* SPRITE | TME | ABE | FST */
+        r.alpha_lo = 0x88;
+        r.tex0_lo = 0x2E00 | 2 << 14 | 7u << 26 | 3u << 30;
+        r.tex0_hi = 1 | 1 << 2; /* TH 7, TCC, MODULATE */
+        r.zbuf_hi = 1;
+        kh1_drawstate_of(&r, &ds);
+        k = ds.pipe[0].shader;
+        if (!i) k.tcc = KH1_TCC_TGT;
+        frag(&k);
+        memset(&run, 0, sizeof run);
+        uniforms(&ds);
+        run.tex = tex_one;
+        cur_texel = 0xFF605040u;
+        unorm4(run.v[KH1_SV_COL], 0x80808080u);
+        set4(run.v[KH1_SV_TC], 0.5f, 0.5f, 1.0f, 1.0f);
+        exec(text);
+        if (!i) CHECK("the talking heads: a target's opaque texel is drawn in its own colour", out8(run.v[KH1_SV_OCOLOR]) == 0xFF605040u);
+        else twice = out8(run.v[KH1_SV_OCOLOR]);
+    }
+    CHECK("the talking heads: with the alpha as stored it was twice as bright (the bug)", (twice & 0xFFFFFF) == 0xBF9F7Fu);
 }
 
 /* ---- fog ---- */
@@ -502,6 +588,62 @@ static void atest(void) {
         }
     }
     CHECK("atest: DATE's set-up discards where kh1_atest_date_mark is 0, at the pixel's texel", !bad);
+}
+
+static u32 fetch_case(const KH1DrawState *d, u32 cs, u32 dst);
+/* 2026-12-29 (#563, drawstate.h KH1_DATE_*): DATE in the draw's own shader, which reads the frame: every stored alpha, DATM 0 / 1,
+ * with a blend, without one, with a kept channel and with an alpha test: drawn where kh1_atest_date_mark says and the test
+ * passes, and then what the GS blends (blend.h's model of a frame read) */
+static void datefetch(void) {
+    static const struct { u32 abe, alpha, fix, fbmsk, test; } st[] = {
+        { 1, 0x88, 0, 0, 0x5C04D },          /* the talking heads: Cs x As, GREATER 4 */
+        { 1, 0x44, 0, 0, 0x3C000 },          /* the normal blend */
+        { 1, 0x48, 0, 0, 0x3C00D },          /* additive, GREATER 0 */
+        { 0, 0x44, 0, 0, 0x3C00F },          /* no blend, NOTEQUAL 0: the shaped wipe's */
+        { 0, 0x44, 0, 0xFF000000u, 0x3C000 }, /* the frame's alpha kept */
+        { 1, 0x64, 0x40, 0xFFFFFF, 0x3C000 }, /* only the alpha written */
+    };
+    u32 i, m, a, as, bad = 0, n = 0, old = 0;
+    int was = kh1_drawstate_datefetch;
+    kh1_drawstate_datefetch = 1;
+    for (i = 0; i < sizeof st / sizeof st[0]; i++)
+        for (m = 0; m < 2; m++) {
+            KH1DrawRegs r;
+            KH1DrawState ds;
+            KH1AtestState at;
+            memset(&r, 0, sizeof r);
+            r.prim = 6 | st[i].abe << 6;
+            r.alpha_lo = st[i].alpha;
+            r.alpha_hi = st[i].fix;
+            r.frame_hi = st[i].fbmsk;
+            r.test_lo = (st[i].test & ~(3u << 14)) | 1 << 14 | m << 15;
+            r.zbuf_hi = 1;
+            kh1_drawstate_of(&r, &ds);
+            if (ds.setup || ds.n != 1 || ds.pipe[0].stencil || ds.pipe[0].blend || !ds.pipe[0].shader.fetch || !frag(&ds.pipe[0].shader)) { old++; continue; }
+            kh1_atest_state(r.test_lo, 0xF, 1, &at);
+            for (a = 0; a < 256; a++)
+                for (as = 0; as < NV; as++) {
+                    u32 cs = 0x5090C0u | vals[as] << 24, dst = 0x203040u | a << 24, cd = 0x203040u | kh1_blend_load_alpha(a) << 24, want, got, k, keep = 0;
+                    int drawn = kh1_atest_date_mark(&at, a) && (!(r.test_lo & 1) || kh1_atest(r.test_lo >> 1 & 7, vals[as], r.test_lo >> 4 & 0xFF));
+                    uniforms(&ds);
+                    got = fetch_case(&ds, cs, dst);
+                    n++;
+                    if (run.discarded != !drawn) {
+                        if (!bad++) printf("shadergen_test: DATE in the draw %u DATM %u: stored %02x As %02x discarded %d\n", i, m, a, vals[as], run.discarded);
+                        continue;
+                    }
+                    if (!drawn) continue;
+                    want = (st[i].abe ? kh1_blend_gs(st[i].alpha, st[i].fix, cs, cd, 0) : cs) & 0xFFFFFF;
+                    want |= kh1_blend_store_alpha(vals[as]) << 24;
+                    for (k = 0; k < 4; k++) keep |= (st[i].fbmsk >> k * 8 & 0xFF) << k * 8;
+                    want = (want & ~keep) | (dst & keep);
+                    if (got != want && !bad++)
+                        printf("shadergen_test: DATE in the draw %u DATM %u: cs %08x dst %08x: want %08x, shader %08x\n", i, m, cs, dst, want, got);
+                }
+        }
+    printf("shadergen_test: DATE in the draw's shader: %u cases, %u states not drawn so\n", n, old);
+    CHECK("DATE in the draw: drawn where the frame's alpha bit is DATM and the test passes, the GS's pixel", !bad && !old && n);
+    kh1_drawstate_datefetch = was;
 }
 
 /* ---- texfmt: the texel after the format's steps ---- */
@@ -1432,7 +1574,7 @@ static void tex_nudged(void *ctx, f32 s, f32 t, f32 out[4]) {
 static void fast_form(void) {
     static const u8 fmts[] = { 0, KH1_TEXFMT_RGBA8, KH1_TEXFMT_P8 };
     static const u8 pres[][3] = { { 2, 3, 0 }, { 3, 2, 0 }, { 3, 3, 1 }, { 1, 3, 2 }, { 3, 2, 1 }, { 2, 4, 0 }, { 2, 2, 0 } };
-    u32 i, j, cases = 0, maxd = 0, over2 = 0, bytes = 0, dmis = 0, dnear = 0, bad = 0, direct = 0, keep = 0, nudged = 0, nmis = 0;
+    u32 i, j, cases = 0, maxd = 0, over2 = 0, bytes = 0, dmis = 0, dnear = 0, bad = 0, direct = 0, keep = 0, nudged = 0, nmis = 0, tgts = 0;
     char exact[KH1_SHADER_TEXT];
     for (i = 0; i < 3000; i++) {
         KH1ShaderKey k = key0();
@@ -1440,6 +1582,7 @@ static void fast_form(void) {
         k.tex = fmts[rnd() % 3];
         k.tfx = rnd() & 3;
         k.tcc = rnd() & 1;
+        if (k.tcc && k.tex == KH1_TEXFMT_RGBA8 && i % 3 == 0) k.tcc = KH1_TCC_TGT, tgts++; /* (a target's texel) */
         k.fst = rnd() & 1;
         k.fog = rnd() & 1;
         k.pre_a = pres[pi][0];
@@ -1457,6 +1600,7 @@ static void fast_form(void) {
             u32 col = rnd() | rnd() << 16, q = 1 + (rnd() & 7), fg = rnd() & 0xFF, c, d, o1, o2;
             f32 tc[4], u[16];
             cur_texel = rnd() | rnd() << 16;
+            if (k.tcc == KH1_TCC_TGT) cur_texel = (cur_texel & 0xFFFFFF) | kh1_blend_store_alpha((cur_texel >> 24) % 0x81) << 24; /* (what a target holds) */
             if (k.fst) q = 1; /* UV: read as it is */
             set4(tc, 0.25f * (f32)q, 0.75f * (f32)q, (f32)q, 1.0f);
             memset(u, 0, sizeof u);
@@ -1694,9 +1838,11 @@ int main(void) {
     fast_half();
     parse();
     texfunc();
+    tgttexel();
     fog();
     blend();
     atest();
+    datefetch();
     texfmt();
     sampler();
     vertex();

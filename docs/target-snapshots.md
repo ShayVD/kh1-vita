@@ -50,3 +50,58 @@ Cost: up to 3 more targets' worth of GPU memory (~1 MiB each at the 3D target's 
 
 The `gpu ops` line ends with `N made again at another size (snapsize=1)`. With the fix that figure should stay at 0
 during Sonic Blade, and `gpu waits ... for uploads into targets` should drop to ~0 in those windows.
+
+# DATE in the draw's own shader (config `datefetch=`, #563)
+
+2026-12-29. The Gummi ship's talk scenes (the characters talk in two windows over the flight, each with a head in a round
+window) ran at 8.5-9 pictures a second and the game at ~75 % speed; the flight before one and the landing after it held 30.
+
+## What the v0.4.6 log showed
+
+A 2 s window of the talk: 17 pictures, and of the GPU thread's ~1,690 ms:
+
+```
+target snapshots 71 copied, 1,386 ms (0 in the flight's windows)     draw op 1,281 ms     scene begins 153 ms (68)
+```
+
+`wm.x`'s `func_00f7c2e8` draws a window in five steps. The fourth is the head: a sprite of the character's own 128 x 128
+target under TEST 0x5C04D (GREATER 4, KEEP, **DATE, DATM 1**, ZTST GEQUAL) and ALPHA 0x88 (Cs x As), so that it shows only where
+the third step, a round mask, has set the frame's alpha. A GPU cannot test the frame's alpha, so such a draw had three GPU
+draws (atest.h): the stencil cleared under it, a set-up that samples **a copy of the frame** and marks its pixels, and the draw,
+which tests the stencil. The copy is `snapshot_of`: the scene ended, the CPU waiting for the GPU to finish it, and the
+3D target's ~1 MiB copied by the CPU, ~20 ms. Two heads a picture, and a copy for each of a head's primitives: 4 a picture.
+
+Two draws of the whole game test DATE (every GIF tag and register write of the main program and the overlays was read): these
+heads, and brightfade's shaped wipe (`func_00106460`), which had the same cost once a picture while it ran.
+
+## The change
+
+`datefetch=1` (the default; host `KH1_HOST_DATEFETCH`): the draw's own fragment shader tests the frame's alpha. The Vita's GPU
+gives a shader the pixel under it (`__nativecolor`, `FRAGCOLOR`), which the port already used for the blends and masks its fixed
+blend unit has no form for (`KH1ShaderKey.fetch`). So `kh1_drawstate_of` makes a DATE draw a frame read: `fetch` 1 (the blend in
+the shader, blend.h's formula) or 2 (no blend, FBMSK merged), and `datm` `KH1_DATE_ZERO` / `KH1_DATE_ONE`, for which the shader
+discards where "the stored alpha is 1.0" is not DATM. One draw: no copy, no scene ended, no stencil. Each pixel is read as it is when
+it is written, primitives of one draw included, which is the GS's rule; so DATE draws of one state are one batch again.
+
+The set-up stays for what the shader does not do (`date_in_draw`, drawstate.c): a frame that is not CT32, an FBMSK byte with no
+float form, a state of two draws (AFAIL with a test that can pass), and for `datefetch=0`, the comparison.
+
+**In Vita3K** the old way shows no heads at all: the copy is the CPU's, and with `disable-surface-sync: true` the emulator does
+not give the CPU what its GPU drew. The new way needs no such copy, so the heads show there.
+
+# A target's alpha as a texel's (config `tgtalpha=`, #564)
+
+The same report: the heads "a bit bright and off". The port keeps the GS's alpha 0x80 as 255 in its targets (blend.h: it is then
+the blend unit's 1.0). blend.h and renderer-spec.md 4.13 say what a draw that samples a target must do, "At = A x 0x80, not
+A x 0xFF"; the shader took the byte. So a target's opaque texel had At 0xFF, twice the GS's 0x80, and `Cs x As` gave up to twice the
+colour, clamped to white.
+
+`tgtalpha=1` (the default; host `KH1_HOST_TGTALPHA`): the recorder that writes the GXM calls (gxmrec.c) knows what a draw
+samples, and gives a draw of a target the shader that reads the alpha back (`KH1ShaderKey.tcc` = `KH1_TCC_TGT`): At =
+floor(a8 x 128 / 255 + 0.5), which is `kh1_blend_load_alpha` for every byte. A draw whose texel alpha goes nowhere (no alpha test,
+no blend by As, no alpha written, no frame read) keeps its shader, and the port's own copies (`KH1_TFX_COPY`) keep the byte.
+
+It is the cause behind the Stealth Sneak's cloak too (docs/gs-clut-readback.md "The cloak's look"): `cloakalpha=1` halved the
+vertices' alpha for that one effect. With `tgtalpha=1` the cloak's colour is the program's again; `tgtalpha=0` puts both back as
+they were.
+

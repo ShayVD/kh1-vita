@@ -308,6 +308,26 @@ Vita3K started with this run's `vita3k-config.yml` (`pgrep -f "Vita3K.*-c $out/v
 
 On the Vita the route needs the same card (save 06 five DOWNs from 01) and has not been run there.
 
+### A Gummi ship talk scene (#563, #564)
+
+The characters' talks over a flight (two windows, a speaking head in each) play from `worldmap/ev/*.ev`, once each, by the
+story's progress, so no route's save reaches one. `wmev=NAME[,OFF,VAL]` (config.txt; host `KH1_HOST_WMEV`; host/null/room.c)
+opens every flight with `worldmap/ev/NAME.ev`; a scene that looks at the story first gets save block 2's byte OFF set to
+VAL, in memory only. The one the owner reported, the first landing in Deep Jungle:
+
+```
+CAPTURE=1  the gummi route's pad and settings, and:
+wmev=tz_start,0x2f3,0 wide=1 hold=7200,7500,7700,7900,8200,8800 frames=8900
+```
+
+The log says `kh1-facts: frame N: wmev=tz_start: every course starts with it` when it takes hold. The upper window opens at
+~7,200, the lower at ~7,500, both close at ~8,800. The disc's other flight scenes: `dc_start`, `meet_ship`, `meet_whale`,
+`tw_return` (not tried; what each asks of the story is not looked up).
+
+On the console this is the scene for the pictures a second (`datefetch=1` against `0`: 9 pictures a second before #563) and
+for the heads' colours (`tgtalpha=1` against `0`). In Vita3K the heads show only with `datefetch=1`
+(docs/target-snapshots.md "DATE in the draw's own shader").
+
 ### The Save Menu on the triangle (#403)
 
 Since 5d5702da (trictx, docs/command-triangle.md; `trictx=1` is the default on the Vita and the host) the save

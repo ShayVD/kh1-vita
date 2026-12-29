@@ -2789,6 +2789,11 @@ int main(int argc, char **argv) {
                 extern int kh1_gxm_bgkeep;
                 if (getenv("KH1_HOST_BGKEEP")) kh1_gxm_bgkeep = atoi(getenv("KH1_HOST_BGKEEP"));
                 { extern int kh1_gxm_fragcut; if (getenv("KH1_HOST_FRAGCUT")) kh1_gxm_fragcut = atoi(getenv("KH1_HOST_FRAGCUT")); }
+                { /* 2026-12-29 (#563, #564): DATE in the draw's own shader; a sampled target's alpha on the GS's scale */
+                    extern int kh1_drawstate_datefetch, kh1_gxm_tgtalpha;
+                    if (getenv("KH1_HOST_DATEFETCH")) kh1_drawstate_datefetch = atoi(getenv("KH1_HOST_DATEFETCH"));
+                    if (getenv("KH1_HOST_TGTALPHA")) kh1_gxm_tgtalpha = atoi(getenv("KH1_HOST_TGTALPHA"));
+                }
                 { /* 2026-11-15 (sampler.h): region windows from mapped copies (gxm.c's stand-in for vitagl.c's tile textures) */
                     extern int kh1_sampler_remap, kh1_sampler_tile;
                     if (getenv("KH1_HOST_REGMAP")) kh1_sampler_remap = atoi(getenv("KH1_HOST_REGMAP"));

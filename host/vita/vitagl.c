@@ -6389,7 +6389,7 @@ static void ps_look(const KH1CmdRec *r, u32 at, const Target *t) {
     if (j >= rec.n || !q)
         return;
     c = &rec.call[j];
-    if (q->blend || q->mask != 0xF || q->stencil || c->stencil || q->shader.fetch != 2 || q->shader.setup ||
+    if (q->blend || q->mask != 0xF || q->stencil || c->stencil || q->shader.fetch != 2 || q->shader.setup || q->shader.datm ||
         q->shader.discard || q->shader.atst || c->nmat || vert >= KH1_VERT_NAT || kh1_vertex_stride(vert) != 32 ||
         c->cls != KH1_PA_TRIANGLES || c->nv != 6 || (u64)c->v0 * 32 + 6 * 32 > r->vring.head)
         return;

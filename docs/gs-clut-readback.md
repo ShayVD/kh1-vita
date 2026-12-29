@@ -690,7 +690,9 @@ On the host's gxmcheck picture (the proxy, frame 3,302), Sora's cloaked pixels a
 With cloakalpha=1, P19 / P20's colour alpha is taken x 128 / 255 (`kh1_blend_load_alpha`'s rounding, 0x80 -> 0x40),
 so As is the target's 0x80 again. P19 / P20 draw only this effect, and their texture is always the slot's grab.
 `natpcheck` compares the colour against the program's with the same change. `cloakalpha=0` keeps the program's
-colour. The GS path (`natp19=0` / `natp20=0`) is not changed and still looks as before. `grabcanvas=1` puts the grab
+colour. The GS path (`natp19=0` / `natp20=0`) is not changed and still looks as before. *Since 2026-12-29 (#564) every draw
+that samples a target reads its alpha back in the shader (`tgtalpha=1`, docs/target-snapshots.md), the GS path's too, and
+this patch of the vertices' alpha is for `tgtalpha=0` alone.* `grabcanvas=1` puts the grab
 on the canvas's columns, so the parts read the scene at their own place (above).
 
 **What to look for on the Vita** (the cloak windows):

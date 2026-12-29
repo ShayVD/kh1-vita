@@ -7,7 +7,7 @@
  *             (kh1_blend_gpu over a grid of colours and alphas), so the key drops nothing the blend reads.
  *   tests     every TEST (ATE, ATST, three AREFs, AFAIL, DATE, DATM, ZTE, ZTST) with ZMSK 0 / 1 and two
  *             write masks: the writes rebuilt from the pipelines (discard, mask, depth write, stencil,
- *             the set-up's DATM, the AREF uniform) are kh1_atest_gpu's for every alpha and stored alpha,
+ *             the set-up's DATM or the draw's own (datefetch), the AREF uniform) are kh1_atest_gpu's for every alpha and stored alpha,
  *             and the depth compare is depth.h's.
  *   texture   every PSM, TFX and TCC: the key's format, TEXA flag and texture function are texfmt.h's /
  *             texfunc.h's.
@@ -102,11 +102,14 @@ static void blend(void) {
     CHECK("the blend rebuilt from the key and uniforms is blend.h's for every ALPHA / FIX / ABE / PSM / FBMSK", ok && n > 8000);
 }
 
-static void tests(void) {
+/* 2026-12-29 (#563): with DATE's stencil set-up (datefetch 0) and with DATE in the draw's own shader (1): the same writes */
+static void tests(int fetch) {
     static const u32 arefs[3] = { 0, 0x40, 0x80 }, a8s[4] = { 0, 128, 253, 255 };
+    u32 own = 0;
     u32 ate, atst, ar, afail, date, datm, zte, ztst, zmsk, m, a, s, i, ok = 1, zok = 1, n = 0;
     KH1DrawRegs r;
     KH1DrawState d;
+    kh1_drawstate_datefetch = fetch;
     for (ate = 0; ate < 2; ate++) for (atst = 0; atst < 8; atst++) for (ar = 0; ar < 3; ar++)
     for (afail = 0; afail < 4; afail++) for (date = 0; date < 2; date++) for (datm = 0; datm < 2; datm++)
     for (zte = 0; zte < 2; zte++) for (ztst = 0; ztst < 4; ztst++) for (zmsk = 0; zmsk < 2; zmsk++)
@@ -117,6 +120,7 @@ static void tests(void) {
         r.frame_hi = m ? 0xFFFFFF : 0; /* RGBA, or A only */
         kh1_drawstate_of(&r, &d);
         n++;
+        own += d.n && d.pipe[0].shader.datm;
         if (d.n && d.depth.func != d.pipe[0].ztest) zok = 0;
         for (a = 0; a < 256; a++)
             for (s = 0; s < 4; s++) {
@@ -128,15 +132,20 @@ static void tests(void) {
                     const KH1PipeKey *p = &d.pipe[i];
                     int pass = kh1_atest(p->shader.atst, a, d.u.aref);
                     if (p->stencil && !marked) continue;
+                    if (p->shader.datm && (a8s[s] == 255) != (p->shader.datm == KH1_DATE_ONE)) continue; /* (its own shader's) */
                     if (p->shader.discard == KH1_DISCARD_FAIL && !pass) continue;
                     if (p->shader.discard == KH1_DISCARD_PASS && pass) continue;
-                    got |= p->mask | (u32)p->zwrite << 4;
+                    /* (a frame read keeps FBMSK's channels itself: its pipeline writes all four) */
+                    got |= (p->shader.fetch ? p->mask & ((!p->shader.fbm[0]) | (!p->shader.fbm[1]) << 1 | (!p->shader.fbm[2]) << 2 |
+                                                         (!p->shader.fbm[3]) << 3) : p->mask) | (u32)p->zwrite << 4;
                 }
                 if (got != want) ok = 0;
             }
     }
     CHECK("every TEST / ZMSK / mask: the pipelines' writes are atest.h's and depth.h's", ok && n == 2 * 8 * 3 * 4 * 2 * 2 * 2 * 4 * 2 * 2);
     CHECK("the depth compare is depth.h's", zok);
+    CHECK("DATE is in the draw's own shader with datefetch 1 alone", fetch ? own > 1000 : !own);
+    kh1_drawstate_datefetch = 1;
 }
 
 static void texture(void) {
@@ -259,11 +268,12 @@ static void game(void) {
     CHECK("opdma's Z-only write: no colour, GREATER with a write, no discard",
           d.n == 1 && d.pipe[0].mask == 0 && d.pipe[0].zwrite && d.pipe[0].ztest == KH1_ZTST_GREATER &&
           !d.pipe[0].shader.discard);
-    /* brightfade's DATE draw: DATM 1, NOTEQUAL 0 */
+    /* brightfade's DATE draw: DATM 1, NOTEQUAL 0.  datefetch 0: the stencil's set-up before it */
     env(&r, 6);
     r.test_lo = test_word(1, 7, 0, 0, 1, 1, 1, 1);
+    kh1_drawstate_datefetch = 0;
     kh1_drawstate_of(&r, &d);
-    CHECK("brightfade's DATE: a set-up pipeline (stencil set, DATM 1) and a draw that tests it",
+    CHECK("brightfade's DATE (datefetch 0): a set-up pipeline (stencil set, DATM 1) and a draw that tests it",
           d.n == 1 && d.setup && d.setup_pipe.stencil == 2 && d.setup_pipe.shader.setup && d.setup_pipe.shader.datm == 1 &&
           d.setup_pipe.mask == 0 && !d.setup_pipe.zwrite && d.pipe[0].stencil == 1);
     {   /* session 129: the clear before it, and the set-up in the draw's own class */
@@ -273,6 +283,28 @@ static void game(void) {
               c.stencil == 3 && c.shader.setup == 2 && !c.shader.discard && c.mask == 0 && !c.zwrite &&
               c.cls == d.setup_pipe.cls && c.cls == d.pipe[0].cls);
     }
+    /* 2026-12-29 (#563): in the draw's own shader, which reads the frame: one draw, no stencil */
+    kh1_drawstate_datefetch = 1;
+    kh1_drawstate_of(&r, &d);
+    CHECK("brightfade's DATE: one draw that reads the frame's alpha itself, no set-up, no stencil",
+          d.n == 1 && !d.setup && !d.pipe[0].stencil && !d.pipe[0].blend && d.pipe[0].mask == 0xF && d.pipe[0].shader.fetch &&
+          d.pipe[0].shader.datm == KH1_DATE_ONE && d.pipe[0].shader.discard == KH1_DISCARD_FAIL && d.atest.date);
+    r.test_lo = test_word(1, 7, 0, 0, 1, 0, 1, 1);
+    kh1_drawstate_of(&r, &d);
+    CHECK("... and DATM 0", d.n == 1 && !d.setup && d.pipe[0].shader.datm == KH1_DATE_ZERO);
+    /* what the frame read does not do keeps the set-up: a CT24 or CT16 frame, a mask with no float form, two draws */
+    r.frame_lo = (r.frame_lo & ~(63u << 24)) | 2u << 24;
+    kh1_drawstate_of(&r, &d);
+    CHECK("DATE on a CT16 frame: the set-up", d.setup && d.pipe[0].stencil == 1 && !d.pipe[0].shader.datm);
+    env(&r, 6);
+    r.test_lo = test_word(1, 7, 0, 0, 1, 1, 1, 1);
+    r.frame_hi = 0x5A;
+    kh1_drawstate_of(&r, &d);
+    CHECK("DATE with a mask the shader cannot merge: the set-up", d.setup && !d.pipe[0].shader.datm);
+    env(&r, 6);
+    r.test_lo = test_word(1, 6, 0x40, 1, 1, 1, 1, 2);
+    kh1_drawstate_of(&r, &d);
+    CHECK("DATE with a second draw for the failing fragments: the set-up", d.n == 2 && d.setup && !d.pipe[0].shader.datm);
     /* nothing drawn */
     env(&r, 6);
     r.test_lo = test_word(0, 0, 0, 0, 0, 0, 1, 0);
@@ -295,8 +327,10 @@ static void game(void) {
     kh1_pipeset_add(s, &d);
     env(&r, 6);
     r.test_lo = test_word(1, 7, 0, 0, 1, 1, 1, 1);
+    kh1_drawstate_datefetch = 0;
     kh1_drawstate_of(&r, &d);
     kh1_pipeset_add(s, &d);
+    kh1_drawstate_datefetch = 1;
     env(&r, 6);
     r.test_lo = test_word(0, 0, 0, 0, 0, 0, 1, 0);
     kh1_drawstate_of(&r, &d);
@@ -304,11 +338,17 @@ static void game(void) {
     CHECK("the set: 4 states (1 empty), 5 pipelines (the two-draw state twice, DATE's clear, set-up and draw), 5 shaders",
           s->states == 4 && s->empty == 1 && s->npipe == 5 && s->pipe_uses[0] == 2 && s->pipe_uses[1] == 2 &&
           s->nshader == 5);
+    env(&r, 6);
+    r.test_lo = test_word(1, 7, 0, 0, 1, 1, 1, 1);
+    kh1_drawstate_of(&r, &d);
+    kh1_pipeset_add(s, &d);
+    CHECK("the set: DATE in the draw's own shader adds one pipeline", s->npipe == 6 && s->nshader == 6);
 }
 
 int main(void) {
     blend();
-    tests();
+    tests(0);
+    tests(1);
     texture();
     uniforms();
     game();

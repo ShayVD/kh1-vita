@@ -101,6 +101,7 @@ static u32 texel(f32 s, f32 t) {
  * 2 the DATE set-up (1 where the target's alpha is DATM: tri_datm), 3 the clear (0) */
 static u8 stn[IH][IW];
 static int tri_stencil, tri_datm;
+static u32 tri_date;        /* 2026-12-29 (#563): the pipeline's shader tests DATE itself (drawstate.h KH1_DATE_*), 0 none */
 
 /* one triangle into img under the scissor; blend: 0 the GPU's blend.h state st, 1 the GS's formula (alpha) */
 static void tri(const KH1GpuVert *a, const KH1GpuVert *b, const KH1GpuVert *c, s32 sx0, s32 sy0, s32 sx1, s32 sy1,
@@ -131,6 +132,13 @@ static void tri(const KH1GpuVert *a, const KH1GpuVert *b, const KH1GpuVert *c, s
                 continue;
             }
             if (tri_stencil == 1 && stn[y][x] != 1) continue;
+            if (tri_date) { /* the pixel as it is now: the draws, and the primitives of one, in order */
+                KH1AtestState as;
+                memset(&as, 0, sizeof as);
+                as.date = 1;
+                as.datm = tri_date == KH1_DATE_ONE;
+                if (!kh1_atest_date_mark(&as, d >> 24)) continue;
+            }
             l0 = e0 / area;
             l1 = e1 / area;
             l2 = e2 / area;
@@ -867,6 +875,7 @@ static u32 nxc, nxp, xpal[256], xpal_ok, xpal_bad;
 static const u32 *x_tex, *x_pal;
 static u32 x_tw, x_th, x_psm;
 static u32 (*x_img)[64];
+static int x_raw;           /* 2026-12-29 (#564): the pipeline's shader takes a target's alpha as the byte stored (no KH1_TCC_TGT) */
 
 static u32 fetch_tex(f32 s, f32 t) {
     s32 tx = (s32)(s * x_tw + 0x10000) - 0x10000, ty = (s32)(t * x_th + 0x10000) - 0x10000;
@@ -877,7 +886,7 @@ static u32 fetch_tex(f32 s, f32 t) {
     if (ty >= (s32)x_th) ty = (s32)x_th - 1;
     if (x_img) { /* a render target's own texture: the stored alpha back on the GS's scale */
         v = x_img[ty][tx];
-        return (v & 0xFFFFFF) | kh1_blend_load_alpha(v >> 24) << 24;
+        return x_raw ? v : (v & 0xFFFFFF) | kh1_blend_load_alpha(v >> 24) << 24;
     }
     v = x_tex[ty * x_tw + (u32)tx];
     return x_psm == KH1_PSMT8 ? x_pal[v & 0xFF] : v;
@@ -945,7 +954,7 @@ static void replay_x(const KH1CmdRec *r) {
 static KH1GxmRec gx;
 static u32 gx_scrambled, gx_draws;
 static int gx_no_clear;     /* session 129's deliberate break: DATE's stencil clears skipped */
-static u32 gx_clears, gx_setups;
+static u32 gx_clears, gx_setups, gx_dates, gx_tgt; /* (2026-12-29: draws testing DATE in their shader, draws reading a target's alpha back) */
 
 static void scramble(u32 *p, u32 n) {
     u32 i;
@@ -1074,8 +1083,12 @@ static void replay_gxm(const KH1CmdRec *r) {
             fetch = pk->shader.tex ? x_keep ? fetch_keep : fetch_tex : texel;
             tri_stencil = rt_img == &img[0][0] ? c->stencil : 0;
             tri_datm = pk->shader.datm;
+            tri_date = pk->shader.setup ? 0 : pk->shader.datm;
+            gx_dates += tri_date != 0;
+            x_raw = pk->shader.tcc != KH1_TCC_TGT;
+            if (x_img && pk->shader.tcc == KH1_TCC_TGT) gx_tgt++;
             for (j = 0; j + 2 < c->nv; j += 3) tri(&v[j], &v[j + 1], &v[j + 2], sx0, sy0, sx1, sy1, pk->shader.tex != 0, &st, 0, 0);
-            tri_stencil = 0;
+            tri_stencil = tri_date = x_raw = 0;
             gx_draws++;
             break;
         }
@@ -1154,7 +1167,8 @@ static u32 date_frame(int no_clear) {
     env();
     W(0x00, 0x116, 0); /* the striped copy over the whole target */
     copy(0);
-    W(0x47, 1 << 14 | 1 << 15, 0); /* TEST_1: DATE, DATM 1 */
+    /* TEST_1: DATE, DATM 1 (AREF, which nothing reads with ATE 0, by datefetch: pipes.c keeps a register set's state) */
+    W(0x47, 1 << 14 | 1 << 15 | (u32)kh1_drawstate_datefetch << 4, 0);
     for (x = 0; x < 2; x++) flat_sprite(date_spr[x].rgba, date_spr[x].x0, date_spr[x].y0, date_spr[x].x1, date_spr[x].y1);
     W(0x47, 0, 0);
     gx_no_clear = no_clear;
@@ -1167,19 +1181,96 @@ static u32 date_frame(int no_clear) {
 }
 
 static void date(void) {
-    u32 bad, broken, s0, ncmd;
-    gx_clears = gx_setups = 0;
+    u32 bad, broken, s0, ncmd, scenes;
+    const int was = kh1_drawstate_datefetch;
+    kh1_drawstate_datefetch = 0; /* the stencil's way */
+    gx_clears = gx_setups = gx_dates = 0;
     bad = date_frame(0);
     ncmd = snap_ncmd;
     s0 = gx_clears;
     printf("cmdbuf_test: date: %u commands, %u stencil clears, %u set-ups, %u pixels differ\n", ncmd, gx_clears,
            gx_setups, bad);
     CHECK("date: each DATE sprite a command of its own, its clear and set-up before its draw", ncmd == 3 &&
-          gx_clears == 2 && gx_setups == 2);
+          gx_clears == 2 && gx_setups == 2 && !gx_dates);
     CHECK("date: the GXM calls with the stencil give gsmem.c's DATE pixels (RGB and alpha bit 7)", bad == 0);
     broken = date_frame(1);
     CHECK("date: without the clear the replay differs (the stencil's garbage and the first sprite's marks)",
           broken != 0 && gx_clears == s0 + 2);
+    /* 2026-12-29 (#563): in the draw's own shader, which reads the pixel: the two sprites, of one state now, are one command
+     * drawn in order; no clear, no set-up, so nothing that reads a copy of the target */
+    scenes = gx.total.scenes;
+    kh1_drawstate_datefetch = 1;
+    gx_clears = gx_setups = gx_dates = 0;
+    bad = date_frame(0);
+    scenes = gx.total.scenes - scenes;
+    printf("cmdbuf_test: date in the shader: %u commands, %u clears, %u set-ups, %u draws test the frame's alpha, %u scenes, "
+           "%u pixels differ\n", snap_ncmd, gx_clears, gx_setups, gx_dates, scenes, bad);
+    CHECK("date in the shader: one command for both sprites, no clear and no set-up", snap_ncmd == 2 && !gx_clears && !gx_setups &&
+          gx_dates == 1 && scenes == 1);
+    CHECK("date in the shader: gsmem.c's DATE pixels (RGB and alpha bit 7)", bad == 0);
+    kh1_drawstate_datefetch = was;
+}
+
+/* ---- 2026-12-29 (#564, gxmrec.h tgtalpha): a target's alpha as a texel's ----
+ * A picture drawn off screen and then into the 3D target with ALPHA 0x88 (Cs x As), as the Gummi ship's talking heads are: the
+ * off-screen target keeps alpha 0x80 as 255, and the draw takes At back as 0x80.  Against the GS's own arithmetic; with
+ * tgtalpha=0 the replay takes the byte, and is up to twice as bright */
+static u32 tgta_diff(void) {
+    u32 x, y, bad = 0;
+    for (y = 0; y < 32; y++)
+        for (x = 0; x < 64; x++) {
+            u32 t = kh1_gsmem_read_pixel(KH1_PSMCT32, TBP, 1, x, y), want;
+            want = kh1_blend_gs(0x88, 0, t, 0, KH1_PSMCT32) & 0xFFFFFF; /* DECAL: the texel, its alpha As */
+            if ((img[y][x] & 0xFFFFFF) != want) {
+                if (!bad++ && kh1_gxm_tgtalpha) printf("cmdbuf_test: tgtalpha: pixel (%u, %u) texel %08x GS %06x, GXM %08x\n", x, y, t, want, img[y][x]);
+            }
+        }
+    return bad;
+}
+static u32 tgta_frame(void) {
+    kh1_gsmem_reset();
+    texels(); /* alpha 0x40 .. 0x80 */
+    memset(img, 0, sizeof img);
+    memset(offimg, 0, sizeof offimg);
+    env();
+    W(0x4C, 0x1D0 | 4 << 16, 0);          /* FRAME_1: 0x3A00, the off-screen buffer */
+    W(0x18, 0, 0);                        /* XYOFFSET_1 */
+    W(0x40, 63u << 16, 63u << 16);        /* SCISSOR_1 */
+    W(0x00, 0x116, 0);                    /* SPRITE | TME | FST: the texels as they are */
+    W(0x03, 0, 0);
+    W(0x05, 0, 0);
+    W(0x03, 64 * 16 | (64u * 16) << 16, 0);
+    W(0x05, 64 * 16 | (64u * 16) << 16, 0);
+    env();
+    W(0x06, 0x3A00 | 4 << 14 | 6 << 26 | 2u << 30, 1 | 1 << 2 | 1 << 3); /* TEX0_1: that target, 64 x 64 CT32, TCC, DECAL */
+    W(0x42, 0x88, 0);                     /* ALPHA_1: Cs x As */
+    W(0x00, 0x156, 0);                    /* + ABE */
+    W(0x03, 0, 0);
+    W(0x05, x16(0) | x16(0) << 16, 0);
+    W(0x03, 64 * 16 | (32u * 16) << 16, 0);
+    W(0x05, x16(64) | x16(32) << 16, 0);
+    use_gxm = do_replay = 1;
+    kh1_pipes_frame();
+    use_gxm = do_replay = 0;
+    return tgta_diff();
+}
+static void tgtalpha(void) {
+    const int was = kh1_gxm_tgtalpha;
+    u32 on, off, x, y, bright = 0;
+    kh1_gxm_tgtalpha = 1;
+    gx_tgt = 0;
+    on = tgta_frame();
+    CHECK("tgtalpha: a target's picture drawn with Cs x As is the GS's", on == 0 && gx_tgt == 1);
+    kh1_gxm_tgtalpha = 0;
+    off = tgta_frame();
+    for (y = 0; y < 32; y++)
+        for (x = 0; x < 64; x++) {
+            u32 t = kh1_gsmem_read_pixel(KH1_PSMCT32, TBP, 1, x, y), want = kh1_blend_gs(0x88, 0, t, 0, KH1_PSMCT32);
+            bright += (img[y][x] >> 8 & 0xFF) > (want >> 8 & 0xFF);
+        }
+    printf("cmdbuf_test: tgtalpha: 1: %u pixels differ, 0: %u of 2048 (%u brighter)\n", on, off, bright);
+    CHECK("tgtalpha=0: brighter than the GS (what the talking heads showed)", off > 1024 && bright > 1024 && gx_tgt == 1);
+    kh1_gxm_tgtalpha = was;
 }
 
 /* ---- 2026-11-14: gxmrec.h bgkeep: a menu's background kept ----
@@ -2784,6 +2875,7 @@ int main(void) {
     upload_join();
     gxm();
     date();
+    tgtalpha();
     bgkeep();
     natjoin();
     tgtpsm();

@@ -35,7 +35,8 @@
  *                   ring slot (32-byte vertex.h vertices, no index buffer: 0 .. nv - 1); a native draw (natdraw.h)
  *                   also sets its nmat matrices (the vertex uniform u_m) and its cull mode
  *
- * A draw command with DATE first draws its clear (stencil 0 over its primitives: `stencil` 3) and its set-up
+ * A draw command with DATE tests it in its own shader (2026-12-29, #563: drawstate.h kh1_drawstate_datefetch); one that
+ * cannot, or with datefetch=0, first draws its clear (stencil 0 over its primitives: `stencil` 3) and its set-up
  * pipeline (stencil 1 where the target's alpha is DATM: 2), both with the command's own vertices, then each of
  * its one or two GPU draws (atest.h: the pass draw and AFAIL's fail draw: 1) with its own SET_PROGRAMS.  The
  * GS tests only the pixels a draw writes, so the draw's own primitives are the exact set-up area; the clear
@@ -158,6 +159,19 @@ extern int kh1_gxm_bgkeep;
  * the backend pick the fast form for it too (at most one step of 255 apart where a filtered value is exactly half way) */
 extern int kh1_gxm_fragcut;
 extern u32 kh1_gxm_fragcut_draws, kh1_gxm_fragcut_exact;
+/* 2026-12-29 (#564; docs/target-snapshots.md "A target's alpha as a texel's"; config.txt tgtalpha=, host KH1_HOST_TGTALPHA;
+ * 1 the default, 0 as before, 2: 1 with a log line for each new kind of draw it changes).  A render target keeps the GS's
+ * alpha 0x80 as 255 (blend.h).  A draw that samples one with TCC took that byte for its texel's alpha, so its At was
+ * twice the GS's and Cs x As up to twice as bright, clamped: the Gummi ship's talking heads (wm.x func_00f7c2e8, ALPHA
+ * 0x88) and the Stealth Sneak's cloak (vu1.h kh1_vu1_cloakalpha, which halved the vertices' alpha for that one effect).
+ * Now the recorder, which knows what a draw samples, gives such a draw the shader that reads the alpha back
+ * (drawstate.h KH1_TCC_TGT).  A draw whose texel alpha goes nowhere (no alpha test, no blend by As, no alpha written, no
+ * frame read) keeps the shader it had, as do the port's own copies (KH1_TFX_COPY: the stored byte as it is) */
+extern int kh1_gxm_tgtalpha;
+extern u32 kh1_gxm_tgtalpha_draws;
+/* 2026-12-29 (#563, drawstate.h kh1_drawstate_datefetch): the draws that test DATE: [0] by the stencil (a set-up that reads a
+ * copy of the target), [1] in their own shader */
+extern u32 kh1_gxm_date_draws[2];
 
 typedef struct {
     KH1GxmCall call[KH1_GXM_CALLS];

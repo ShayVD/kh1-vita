@@ -160,8 +160,9 @@ static void fillstat(const KH1DrawState *d, const FillArea *a) {
             }
         }
     }
-    /* the draws that read the frame's alpha, by kind: [0] a C = Ad blend, [1] a frame read, [2] DATE's set-up */
-    rk = d->setup ? 2 : pk->shader.fetch ? 1 : pk->blend && d->blend.csel == 1 ? 0 : -1;
+    /* the draws that read the frame's alpha, by kind: [0] a C = Ad blend, [1] a frame read, [2] DATE (its set-up, or in the
+     * draw's own shader) */
+    rk = d->setup || pk->shader.datm ? 2 : pk->shader.fetch ? 1 : pk->blend && d->blend.csel == 1 ? 0 : -1;
     if (rk >= 0) {
         kh1_cmd_fill_adn += a->seen;
         kh1_cmd_fill_adk[rk] += a->seen;
@@ -822,7 +823,7 @@ static void clears(const KH1CmdRec *r, KH1CmdPass *p) {
         const KH1PipeKey *k = &c->d->pipe[0];
         if (c->kind != KH1_CMD_DRAW) continue;
         if (k->ztest != KH1_ZTST_ALWAYS) break;
-        if (k->zwrite && c->d->n == 1 && !k->shader.discard && !c->d->setup && !c->nmat && cover_cmd(r, p, c)) p->zcleared = all_cells(p);
+        if (k->zwrite && c->d->n == 1 && !k->shader.discard && !c->d->atest.date && !c->nmat && cover_cmd(r, p, c)) p->zcleared = all_cells(p);
     }
 }
 
