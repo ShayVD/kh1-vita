@@ -38,6 +38,11 @@ void kh1_dma_hud_anchors(const KH1HudAnchor *tab, int n, u32 via, u32 via_n, s32
  * the view x0 .. x0 + w (canvas sixteenths, kh1_gs_xstretch); any other send none.  n = 0 turns it off
  * (the default).  The table is the port's (host/port/fullscreen.c). */
 void kh1_dma_fullscreen(const KH1FullScreen *tab, int n, s32 x0, s32 w);
+/* #546 (config.txt widecopy=, host KH1_HOST_WIDECOPY): 1, the default, keeps what a listed copy has between its X and u
+ * (KH1FullScreen.off) as it is; 0 stretches it with the rest, as before (the frame copy 0.16 texel off its texels, so
+ * every picture soft).  kh1_dma_widecopy_n: the sends and references of such rows so far, at either value */
+extern int kh1_dma_widecopy;
+extern u32 kh1_dma_widecopy_n;
 
 /* a GIF packet of qwc qwords sent in normal mode (no chain), read and printed like a walk's */
 void kh1_dma_gif_direct(const u32 *q, u32 qwc);

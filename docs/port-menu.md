@@ -34,7 +34,8 @@ the panel closes the menu. After the menu closes, its buttons are kept from the 
 | Settings | Open this menu: centre touch or L + R + START / centre touch only / L + R + START only | `menuopen=3/1/2` | live |
 | Gameplay | Confirm button: Circle (Japanese) / Cross (Western) | `swapox=0/1` | live, for the whole game (below) |
 | Gameplay | START in cutscenes: Pause menu / The game's own | `scenepause=1/0` | live (below) |
-| Gameplay | Right stick camera: free / left-right only / off | `rcam=1/2/0` (`-1`: free, left / right flipped) | live |
+| Gameplay | Right stick camera: free / left-right only / off | `rcam=1/2/0` | live |
+| Gameplay | Camera left / right: normal / inverted | `rcaminvx=1` | live, for the free camera and for left-right only (#537). An older config.txt's `rcam=-1` (free, left / right flipped) still works: it is read as `rcam=1` with `rcaminvx=1` |
 | Gameplay | Camera up / down: normal / inverted | `rcaminv=1` | live |
 | Gameplay | Rear touch as L2 / R2 / L3 / R3 | `reartouch=0` turns it off | live |
 | Debug | Skip movies (CGs) | `skipmovies=1` | live; see docs/vita-build.md "The mod menu" |

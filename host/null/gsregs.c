@@ -53,6 +53,7 @@ void (*kh1_gs_prim_hook)(u32 prim, const KH1GsVert *v, u32 n, u32 state);
 static s32 gs_xshift; /* added to each XYZ's X (session 92: the HUD's anchors, kh1_gs_xshift) */
 static s32 gs_sx0, gs_sw; /* session 93: a full-screen packet's stretch (kh1_gs_xstretch), gs_sw 0 = none */
 static u32 gs_swhat;
+static s32 gs_sxoff, gs_suoff; /* #546: its X's (0 or less) and its u's (0 or more) own offset, not stretched */
 static s32 gs_vx0, gs_vw = 8192; /* session 93: the view the scissor rule reads (kh1_gs_view) */
 
 /* the state before any write: 0, except PRMODECONT 1 (PRIM's attributes rule), what every
@@ -74,11 +75,13 @@ void kh1_gs_reset(void) {
 
 void kh1_gs_xshift(s32 sixteenths) { gs_xshift = sixteenths; }
 
-void kh1_gs_xstretch(s32 x0, s32 w, u32 what) {
+void kh1_gs_xstretch(s32 x0, s32 w, u32 what, s32 off) {
     s32 u0 = kh1_gs_ustretch_of();
     gs_sx0 = x0;
     gs_sw = what ? w : 0;
     gs_swhat = what;
+    gs_sxoff = off < 0 ? off : 0;
+    gs_suoff = off > 0 ? off : 0;
     if (kh1_gs_ustretch_of() != u0) { /* (the recorder's state op carries it: pipes.c prim_state) */
         kh1_gs_gen++;
         kh1_gs_gen_reg = 0x100;
@@ -98,8 +101,15 @@ void kh1_gs_view(s32 x0, s32 w) {
 static u32 gs_xs(u32 xy) {
     u32 x = xy;
     if (gs_sw && gs_swhat & (KH1_FS_X | KH1_FS_XS))
-        x = (u32)kh1_canvas_stretch_x((s32)(xy & 0xFFFF), gs_swhat & KH1_FS_X ? gs_sx0 : 0, gs_sw);
+        x = (u32)kh1_canvas_stretch_x_off((s32)(xy & 0xFFFF), gs_swhat & KH1_FS_X ? gs_sx0 : 0, gs_sw, gs_sxoff);
     return (xy & 0xFFFF0000u) | ((x + (u32)gs_xshift) & 0xFFFF);
+}
+
+/* a UV word's u (bits 0-13, 10.4) stretched with its X by a full-screen copy's stretch (session 93) */
+static u32 gs_us(u32 uv) {
+    if (gs_sw && gs_swhat & KH1_FS_U)
+        uv = (uv & ~0x3FFFu) | ((u32)kh1_canvas_stretch_u_off((s32)(uv & 0x3FFF), gs_sw, gs_suoff) & 0x3FFF);
+    return uv;
 }
 
 #ifdef KH1_HOST
@@ -407,9 +417,29 @@ static void gs_find(u32 p) {
     }
 }
 
+/* issue 413 (docs/gs-clut-readback.md "The palette animations on the CPU"; config clutcpu=, host KH1_HOST_CLUTCPU; 1 the
+ * default): the texture animations cross-fade palettes with sprites into FRAME 0x1F0 (texanim.c func_00102118,
+ * renderer-spec 4.13; nothing else draws there), the pages the room's CLUTs were uploaded to.  gsmem.c draws those
+ * sprites, so GS memory holds every palette and the recorder is not told of them.  Recorded as well (0, as before), a
+ * pass gave all its target's pages to the GPU: the CLUTs beside the animated ones were read back from pixels never
+ * written (zeros: the first such room after a start was black), each load with a wait for the GPU.  A sprite the model
+ * refuses is not recorded either, and counted: one pass would take the pages again, so its palette stands still */
+int kh1_gs_clutcpu = 1;
+u32 kh1_gs_clutcpu_n[2]; /* the sprites kept from the recorder; those of them the model refused */
+static int clut_sprite(u32 p) {
+    static int env;
+    if ((p & 7) != 6 || (gs.ctx[p >> 9 & 1].frame.lo & 0x3F3F01FF) != (0x1F0 | 1 << 16)) return 0; /* FBW 1, CT32 */
+    if (!env) { /* (as KH1_HOST_PPPSPRFAST above) */
+        const char *e = getenv("KH1_HOST_CLUTCPU");
+        env = 1;
+        if (e) kh1_gs_clutcpu = atoi(e);
+    }
+    return kh1_gs_clutcpu != 0;
+}
+
 static void gs_kick(int draw, u32 xy, u32 z, u32 f) {
     u32 p = gs_prim(), need = kh1_gs_prim_verts(p), i;
-    int fourth = 0;
+    int fourth = 0, clut;
     KH1GsDraw *k;
     gs_find(p);
     k = cur < DRAWS ? &draws[cur] : 0;
@@ -444,13 +474,16 @@ static void gs_kick(int draw, u32 xy, u32 z, u32 f) {
         fourth = nsv == 4;
     }
     if (gs.nvert < need) return;
-    if (draw) g_hook(p, vq, need, cur);
+    clut = draw && clut_sprite(p); /* issue 413: GS memory's alone */
+    if (clut) kh1_gs_clutcpu_n[0]++;
+    else if (draw) g_hook(p, vq, need, cur);
     /* a full queue: XYZ2 / XYZF2 draw; the lists (POINT, LINE, TRIANGLE, SPRITE) start again,
      * the strips and the fan keep their last vertices */
     if (draw) {
         KH1GsContext *c = &gs.ctx[p >> 9 & 1];
         if (k) k->draws++;
         if ((p & 7) != 6 || !gs_sprite(p, c, 0)) {
+            if (clut) kh1_gs_clutcpu_n[1]++;
             g_draw(c);
             if ((p & 7) == 6) gs_sprite(p, c, 1);
             /* session 135: the strip's second triangle completes a rectangle (the title's text) */
@@ -534,9 +567,7 @@ void kh1_gs_write(u32 reg, u32 lo, u32 hi) {
     case 0x00: set(&gs.prim, lo & 0x7FF, 0); gs.nvert = 0; nsv = 0; return;
     case 0x01: gs.rgbaq.lo = lo; gs.rgbaq.hi = hi; return;
     case 0x02: gs.st.lo = lo; gs.st.hi = hi; return;
-    case 0x03: /* UV: a full-screen copy's u stretched with its X (session 93) */
-        if (gs_sw && gs_swhat & KH1_FS_U) lo = (lo & ~0x3FFFu) | ((u32)kh1_canvas_stretch_u(lo & 0x3FFF, gs_sw) & 0x3FFF);
-        gs.uv.lo = lo; gs.uv.hi = hi; return;
+    case 0x03: gs.uv.lo = gs_us(lo); gs.uv.hi = hi; return;
     case 0x0A: gs.fog.lo = lo; gs.fog.hi = hi; return;
     /* XYZF2 / XYZ2, XYZF3 / XYZ3 (a vertex, no drawing): XYZF's Z is 24 bits and its F the top byte,
      * XYZ's Z 32 bits with the FOG register's F */
@@ -1166,10 +1197,7 @@ u32 kh1_gs_packed_quad(const u32 *q, u32 nloop) {
         c = &gs.ctx[p >> 9 & 1];
         for (j = 0; j < 3; j++) {
             const u32 *b = q + 12 + j * 12;
-            u32 uv = (b[0] & 0x3FFF) | (b[1] & 0x3FFF) << 16;
-            if (gs_sw && gs_swhat & KH1_FS_U) /* (kh1_gs_write's 0x03) */
-                uv = (uv & ~0x3FFFu) | ((u32)kh1_canvas_stretch_u(uv & 0x3FFF, gs_sw) & 0x3FFF);
-            gs.uv.lo = uv;
+            gs.uv.lo = gs_us((b[0] & 0x3FFF) | (b[1] & 0x3FFF) << 16); /* (kh1_gs_write's 0x03) */
             gs.uv.hi = 0;
             gs.rgbaq.lo = (b[4] & 0xFF) | (b[5] & 0xFF) << 8 | (b[6] & 0xFF) << 16 | (b[7] & 0xFF) << 24;
             gs.rgbaq.hi = gs_q;

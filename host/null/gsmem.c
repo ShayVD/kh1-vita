@@ -226,7 +226,21 @@ static u32 only_pg[16];
 #define AT_POOL (1u << 20)
 #define AT_POOL1 (3u << 19) /* #477 (attab=1): the pool's words then; a rectangle larger than AT_POOL has no table either way */
 #define AT_KEYS 256 /* session 141: 64 ran out on the late menu page, every upload then a miss */
-static u32 at_pool[AT_POOL1], at_used, at_n;
+/* #530: not .bss any more.  Its 2 MiB more (#477) took the last of the Vita's main memory, and the first menu's render
+ * target found none (a crash at a save point, 0.8.317).  kh1_plat_bigmem (host/vita/main.c) gives memory outside the
+ * app's budget; without it (the host) or when it has none, the heap.  With neither no rectangle has a table: slower, and
+ * every caller already handles it (a rectangle over AT_POOL) */
+void *kh1_plat_bigmem(u32 bytes, const char *name) __attribute__((weak));
+static u32 *at_pool, at_used, at_n;
+static int at_pool_none; /* asked for once, and refused */
+static int at_pool_get(void) {
+    if (at_pool) return 1;
+    if (at_pool_none) return 0;
+    if (kh1_plat_bigmem) at_pool = (u32 *)kh1_plat_bigmem(AT_POOL1 * 4u, "kh1_at_pool");
+    if (!at_pool) at_pool = (u32 *)malloc(AT_POOL1 * 4u);
+    at_pool_none = !at_pool;
+    return at_pool != 0;
+}
 /* session 137: with each, the bytes the last whole upload there brought (dlen 0: none) at doff in
  * same_pool, seq when it ended and the pages the rectangle spans (kh1_gsmem_image_same) */
 static struct {
@@ -930,7 +944,7 @@ static int cp_blocks(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 dbp, u32 dbw
 static const u32 *trx_addrs(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
     u32 i, x, y, *a, lo = ~0u, hi = 0, t0 = ATP_T0(), hk = 0, room = kh1_gsmem_attab ? AT_POOL1 : AT_POOL;
     trx.key = -1;
-    if (!fast_on || !known(psm) || !w || !h || w * h > AT_POOL) return 0;
+    if (!fast_on || !known(psm) || !w || !h || w * h > AT_POOL || !at_pool_get()) return 0;
     if (kh1_gsmem_attab) { /* #477 */
         hk = at_hash(psm, bp, bw, x0, y0, w, h);
         i = at_hint[hk];
@@ -3186,7 +3200,7 @@ u32 kh1_gsmem_blk_at(u32 psm, u32 bp, u32 bw, u32 x, u32 y) {
 u32 kh1_gsmem_blk_wh(u32 psm) { return blk_w(psm) | blk_h(psm) << 16; }
 int kh1_gsmem_src_bindable(u32 psm, u32 x0, u32 y0, u32 w, u32 h, u32 bytes) {
     u32 lg = kb_lg(psm), bw = blk_w(psm), bh = blk_h(psm), n = w * h;
-    if (kh1_gsmem_texsrc != 1 || !kh1_gsmem_texblk || !fast_on || band_ok <= 0 || !lg || !w || !h || n > AT_POOL) return 0;
+    if (kh1_gsmem_texsrc != 1 || !kh1_gsmem_texblk || !fast_on || band_ok <= 0 || !lg || !w || !h || n > AT_POOL || at_pool_none) return 0;
     if (psm == KH1_PSMT4 && (!t4_ok || !kh1_gsmem_t4band)) return 0;
     if (x0 % bw || y0 % bh || w % bw || h % bh || x0 + w > 2048 || y0 + h > 2048) return 0;
     return bytes == (lg == 6 ? n * 4 : lg == 8 ? n : n / 2);

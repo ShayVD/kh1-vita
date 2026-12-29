@@ -85,3 +85,56 @@ own state (the window's header, the thread and sound lines, the frame parts) sta
 entries and the log formats from main.c and these files, sorted, so a dump before and after a move of keys between
 files is byte-identical; it fails when a key has two different handlers or an exact key would be taken by a prefix
 rule (`natp5`..`natp16`).
+
+## How much of the screen the draws cover
+
+Two opt-in counters say how many pixels the GS path's draws cover (`host/port/cmdbuf.c`, `fill_frame`). Both walk the
+finished frame's draw commands once and add up the **area of each triangle inside the target it draws into** and inside
+the draw's scissor, whatever size that target is. With both keys off nothing is walked or counted.
+
+| Key | What it prints |
+| --- | --- |
+| `fillstat=1` | The watchdog's `fillstat` lines: the sums of a 2 s window over every target, with the blended share, the invisible triangles (every corner's alpha 0), the discarding ones and the readers of the frame's alpha |
+| `gsfill=F0,F1[,STEP]` | From frame F0 to F1, the draws into the 3D target grouped by texture, blend and state, with the pixels a **picture** of each; the 30 largest groups are printed at F1, and with a STEP again every STEP frames. On the host: `KH1_HOST_GSFILL=F0,F1` |
+
+How to read them:
+
+- **An area is not the GPU's work.** A pixel that the depth or alpha test rejects counts, and so does one that a later
+  draw covers. It is an upper bound of the fragments, much closer than a bounding box.
+- **Units.** A K pixel is 1,024 pixels. An M in the `fillstat` lines is 1,024 K pixels (1,048,576). The 3D target is
+  678 x 384, 254 K pixels.
+- **A window or a picture.** `fillstat` sums a window; divide by the window's pictures. `gsfill` divides by the pictures
+  recorded with a draw into the 3D target: a 30 Hz room records 30 in 60 frames.
+- **Every triangle counts once.** A sprite is two triangles. A sprite repeated under a column of scissors is one draw by
+  then. A draw sent to the GPU twice (AFAIL, DATE) counts once. Lines and points have no area. A triangle with a corner
+  that is a NaN, an infinity or 2^20 and more counts 0.
+- **Native draws have no area here.** Their vertices are not on the screen yet. `gsfill` lists those kept in the ring
+  with their vertices only, and `fillstat` leaves them out.
+- A vertex lies half a pixel right and down of the GS's place, so a sprite over the whole target reads half a pixel
+  short on two sides.
+- The same half pixel puts the samples of some 1:1 copies on the edge between two texels: whole texels at whole pixels.
+  With the nearest filter the GPU's rounding then picks the texel, and single columns show their left neighbour.
+  `tgtedge=1` moves such a sprite to the texels' middles ([ending-load.md](ending-load.md), "The fade's shifted columns").
+
+Until 2026-12-26 (#527) both counters added up each primitive's **bounding box**, also the part outside the target, and
+`fillstat` dropped every primitive under 1,024 pixels. Numbers in older documents are such boxes. They cannot be
+converted: the ratio depends on the scene ([waterfall-fill.md](waterfall-fill.md) has one place counted both ways).
+
+`tests/host/fillarea_test.c` checks the clip and a recorded scene of known size, and `tests/port_selftest.sh` runs it
+with five mutants.
+
+## Reaching a boss's explosion
+
+`killat=F[,STEP[,END]]` is a diagnostic for test routes. **It changes the game**, it is off by default, and the log says
+when it is on (`kh1-vita: killat=... is ON`). From frame F, every STEP frames (60 when left out) until frame END (0: no
+end), the next live enemy in turn gets HP 0 and the game's own death event (`func_00157a30(actor, 2, 0)`, what a last hit
+ends in). So a pad script can reach a boss's death and its effects without winning the fight.
+
+- It only takes actors of the enemies' side (the game's own two bits, the ones its live-enemy count reads) that can be
+  hit. Never the player, a friend or another party member.
+- Each event is a `killat` line with the actor, its kind and its HP before (the first 100).
+- A boss may need several events. An enemy already at HP 0 is asked again only after 300 frames.
+- Set END before the boss's closing scene, so that the next room's enemies are left alone.
+- It writes no save. Do not save in such a run.
+
+Example: the World of Chaos's core, `saveslot=4 goto=16,36,67 killat=3400,20,5300 skipscenes=1`.

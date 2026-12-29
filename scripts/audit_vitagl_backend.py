@@ -27,7 +27,9 @@ ALLOWED = {
     # The display owner may wait for vitaGL's display queue at orderly process shutdown.
     'display.c': {'kh1_vita_display_finish': {'sceGxmDisplayQueueFinish': 1}},
     # bigpool (#302): maps the one memory block of the port's own for large textures, outside vitaGL's pools.
-    'vitagl.c': {'bigpool_make': {'sceGxmMapMemory': 1}},
+    # rt_fits (#530): a render target made and given back at once, to know that vitaGL's own will be: it draws nothing
+    'vitagl.c': {'bigpool_make': {'sceGxmMapMemory': 1},
+                 'rt_fits': {'sceGxmCreateRenderTarget': 1, 'sceGxmDestroyRenderTarget': 1}},
     # The movie player is covered. The video decoder writes its pictures into memory blocks of the port's own, which
     # vitaGL does not allocate: each is mapped for the GPU and unmapped when it is freed, and the vitaGL texture that
     # shows it is pointed at it as a planar YUV texture. vitaGL still draws the picture.

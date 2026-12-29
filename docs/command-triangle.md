@@ -43,14 +43,40 @@ config.txt `trictx=` (host `KH1_HOST_TRICTX`): 1 is the default, 0 is the menu a
   - otherwise it orders the party as before.
 - hud/cmdmenu.c:
   - the summons' list (kind 3) opens beside the 4th entry when the top list is its parent;
-  - after the lists, `kh1_tri_banner` (host/port/tribanner.c) draws the action above the menu: the top list's entry
-    bar with a green vertex colour (the bars take their colour from it; the menu's blue is 0x14 0x38 0x77), the game's
-    own triangle glyph (the L1 shortcut frame's part 3, `D_0064FD60 + 576`: 14 x 14, part 2 the circle, 4 the square)
-    at its left, and the name in the menu's glyphs (`func_00239558`). On the Vita (0.0.251) the bar shows as the
-    menu's bar in green.
+  - after the lists, `kh1_tri_banner` (host/port/tribanner.c) draws the action above the menu: the bar (below), the
+    game's own triangle glyph (the L1 shortcut frame's part 3, `D_0064FD60 + 576`: 14 x 14, part 2 the circle, 4 the
+    square) at its left, and the name in the menu's glyphs (`func_00239558`).
+
+## The bar (#539)
+
+The menu's pieces are light sprites of one 128 x 128 texture (`D_00426790`, image 2 of command2/uitex.bin) that take
+their colour from the vertices (`func_00239860` one colour, `func_00239b90` four). The top list's set `D_00650120[0]`:
+
+| field | piece | texels (u, v) | shape |
+|---|---|---|---|
+| `xc` | the header | (2, 2)-(101, 21) | closed, rounded top corners, its right end filled |
+| `x14[i]` | a middle entry | (2, 24)-(101, 45) | open at the top, square right corners |
+| `x18` | the last entry | (2, 48)-(101, 69) | open at the top, only the bottom right corner rounded |
+| `x20[0]`, `x20[1]` | the selected entry's shadow and frame | (2, 100)-(101, 123) | one filled bar, 100 x 24, right end rounded |
+| `x20[2]`, `x20[3]` | the lower and upper half of its field | (2, 85)-(93, 97), (2, 76)-(93, 82) | 92 wide, 6 px in, 2 px down |
+
+An entry's top edge is the lower edge of the piece above it. The bar was `x14[0]` alone, so its black field reached the
+top and its right corners were square (reported by the owner on 0.8.322). It is now the selected entry, the only closed
+piece with both right corners rounded: the frame in the bar's green (0x18 0x70 0x24; the menu's blue is 0x14 0x38 0x77),
+then the field, black running down into half that green as the menu's runs into blue.
+
+- It is drawn from `TRI_Y - 2`, 24 high: the field stays where the entry's was (20 high from `TRI_Y`), the 2 rows above
+  it are the new top edge, and 2 rows stay free above the COMMAND header (y 260).
+- The shadow (`x20[0]`, 3 px down and right) is left out: it would fall on the header.
+- The menu starts the selected entry's tracks (its slide and fade in) again at every cursor move, so the bar draws copies
+  of the pieces with the tracks off. Its place and alpha are still the first entry's (`x14[0]`), so it slides in with the
+  menu's entries.
+- All of it goes out in the bar's one send, so the wide view's anchor (host/port/hudanchor.c) moves it with the menu.
+- Checked on Vita3K at a save point (window grabs of one frame, `wide=1` and `wide=0`): against the build before, only
+  pixels of the bar differ; with `trictx=0` none do. The longest name looked at, Ragnarok, ends well inside the field.
 
 ## Host
 
 `KH1_HOST_TRIFORCE=ID` shows an action though none is near, to look at the drawing in `KH1_HOST_SHOT` pictures. The
 host's shots do not draw the HUD's textured sprites (the menu's bars are missing there too), so the bar is checked on
-the Vita; the text shows on the host.
+Vita3K (`hold=` with `CAPTURE=1`, docs/autopilot-routes.md) or the Vita; the text shows on the host.

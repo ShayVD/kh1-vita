@@ -117,6 +117,10 @@ static void regs_fast(Gen *g) {
     }
 }
 
+/* 2026-12-29 (drawstate.h KH1_TCC_TGT): a target's stored alpha to the GS's, a8 x 128 / 255 to the nearest: blend.h's
+ * kh1_blend_load_alpha for every byte (a8 x 128 / 255 is never a half) */
+#define TGT_ALPHA "0.50196078431"
+
 static const char *lit(s32 v) {
     switch (v) {
     case -2: return "-2.0";
@@ -151,7 +155,7 @@ static void key_str(Gen *g, const KH1ShaderKey *k) {
         if (k->texa) put(g, "+texa");
         put(g, " ");
         put(g, k->tfx == KH1_TFX_COPY ? "copy" : tfx[k->tfx & 3]);
-        put(g, k->tcc ? " tcc" : "");
+        put(g, k->tcc == KH1_TCC_TGT ? " tcc-target" : k->tcc ? " tcc" : "");
         put(g, k->fst ? " uv" : " stq");
         if (k->su == KH1_SHADER_CLAMP) put(g, " clamp-u");
         if (k->sv == KH1_SHADER_CLAMP) put(g, " clamp-v");
@@ -167,6 +171,7 @@ static void key_str(Gen *g, const KH1ShaderKey *k) {
         put(g, k->discard == KH1_DISCARD_FAIL ? " discard-fail " : " discard-pass ");
         put(g, at[k->atst & 7]);
     }
+    if (k->datm) put(g, k->datm == KH1_DATE_ONE ? " date 1" : " date 0");
     if (k->fetch) {
         static const char hex[] = "0123456789abcdef";
         char h[10];
@@ -296,6 +301,7 @@ static u32 frag_fast(const KH1ShaderKey *k, Gen *g) {
             }
             st(g, "r2", F_TEX, "r1.xy", 0, 0);
         }
+        if (k->tcc == KH1_TCC_TGT) st(g, "r2.w", F_MUL, "r2.w", TGT_ALPHA, 0);
         if ((k->tfx & 3) == KH1_TFX_DECAL) st(g, "r4.xyz", F_MOV, "r2.xyz", 0, 0);
         else {
             st(g, "r4.xyz", F_MUL, "r2.xyz", "r0.xyz", 0);
@@ -408,6 +414,7 @@ u32 kh1_shader_frag_cg(const KH1ShaderKey *k, char *buf, u32 cap) {
     g.n = g.over = 0;
     if (cap) buf[0] = 0;
     if (k->tfx == KH1_TFX_COPY) return k->tex == KH1_TEXFMT_RGBA8 && k->fst && !k->setup && !k->fetch ? frag_copy(k, &g) : 0;
+    if (k->datm && !k->setup && (!k->fetch || k->fpsm)) return 0; /* DATE in the draw: only with the frame read, on CT32 */
     if (k->fetch) { /* a frame read: a CT16 target, or a mask with no float form */
         if (k->fpsm == 2) return 0;
         for (i = 0; i < 3; i++)
@@ -488,6 +495,7 @@ u32 kh1_shader_frag_cg(const KH1ShaderKey *k, char *buf, u32 cap) {
             st(&g, "r2.w", F_ROUND, "r2.w", "1.0", "0.5");
         } else {
             st(&g, "r2", F_ROUND, "r2", "255.0", "0.5");
+            if (k->tcc == KH1_TCC_TGT) st(&g, "r2.w", F_ROUND, "r2.w", TGT_ALPHA, "0.5");
         }
         if (k->texa) { /* A: TA1 with the bit (16-bit), else TA0, or 0 for black with AEM */
             st(&g, "r3.x", F_ADD, "r2.x", "r2.y", 0);
@@ -555,6 +563,12 @@ u32 kh1_shader_frag_cg(const KH1ShaderKey *k, char *buf, u32 cap) {
         }
         if (k->discard == KH1_DISCARD_FAIL) st(&g, "r5.z", F_SUB, "r5.z", "0.5", 0);
         else st(&g, "r5.z", F_SUB, "0.5", "r5.z", 0);
+        st(&g, 0, F_CLIP, "r5.z", 0, 0);
+    }
+    if (k->datm) { /* DATE (drawstate.h KH1_DATE_*): the frame's alpha bit 7 is its stored 1.0, the byte 255; half a step of
+                    * margin, as the Vita's GPU may hand a shader its inputs a few ULPs off (the alpha test's roundings) */
+        st(&g, "r5.z", F_STEP, "254.5", "dst.w", 0);
+        st(&g, "r5.z", F_SUB, k->datm == KH1_DATE_ONE ? "r5.z" : "0.5", k->datm == KH1_DATE_ONE ? "0.5" : "r5.z", 0);
         st(&g, 0, F_CLIP, "r5.z", 0, 0);
     }
     if (k->fetch == 1) fetch_blend(&g, k);

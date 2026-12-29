@@ -39,7 +39,8 @@ authorize a scripted route, simulated controller input or a scene change.
 The game's frame count is not rendered FPS. Concurrent thread times overlap
 and are not additive. With `recthread=0`, the older `recording:` busy-time line
 includes submit work; prefer the separate `rec/submit` values. Coverage from
-`fillstat` uses bounding boxes and is not actual fragment execution or GPU
+`fillstat` is the triangles' area inside the target since #527 (bounding boxes
+before, several times more) and is not actual fragment execution or GPU
 utilization. A large PPP batch ratio does not prove that particle calculations
 or primitive recording became cheap.
 

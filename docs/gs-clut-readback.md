@@ -164,7 +164,8 @@ by a scene in flight; a block no copy holds is written into the least recently u
 drawn from it. With no free copy, the flush goes the way before (pendgpu, or the CPU after a wait).
 
 Where it applies (`vitagl.c` `pend_keep_target`, `pk_draw`, `pk_pay`; the flush in `pend_flush_sel`):
-- only the flush at a scene's begin for its own target (`pend_site` 1), every pending block of it whole and inside;
+- only the flush at a scene's begin for its own target (`pend_site` 1), every pending block of it whole and inside
+  (since #520 also with others: "pkpart" below);
 - not for a scene with a CLUT readback, a blit, an upload into a target, or a bind of its own target (any of those
   could see the target before the quads); not for a target at another resolution scale (as pendgpu);
 - upstamp's and pendunder's tests run first, as before: a block the target holds is left out the same way;
@@ -268,6 +269,105 @@ The first frame writes those blocks into a copy once; after that they are hits.
 then ~0; `gpu ops: begin` down by about the same; `Q ms drawing pendkeep's quads` (new: the quads' cost, which pkmemo
 does not change). The shadows must look as before. One run with `pkmemo=2 pendkeep=2`: X must stay 0. Expected gain
 ~80 ms a window of the GPU thread (~5 %); with `upstamp`'s other flushes it is at most the 158 ms the flushes take.
+
+## pkpart: blocks uploaded in part (config `pkpart=`, default 1; #520)
+
+**The cost.** `pend_keep_target` gave a target's whole flush back to the CPU when one pending block was not whole. In
+world 2 room 5's last shot three such blocks sent ~230 off-screen blocks a picture to the CPU (2.35 ms of 37 on the
+console, 0.8.303). The CPU's way also waits for the target's last scene when the GPU still has it. On the 0.8.312
+console:
+
+| run | refused flushes | CPU writes in those windows | waits for the off-screen target's own scene |
+| --- | --- | --- | --- |
+| di3 | 1,899 | 1,276 ms | 9 (23 ms) |
+| tt-2 | 717 | 900 ms | 16 (89 ms) |
+| f8-1 (`goto=1,8,20`) | 1,397 | 6,093 ms | 235 (1,194 ms) |
+
+By the code, only a refused flush, or one no copy is free for, can make that wait: the kept copies' way waits for nothing.
+
+**Which upload.** In the shot each one is an 8 x 2 PSMCT32 upload with BW 1: the 16-colour palette of a particle
+effect's picture. The sender is `func_00180b40` (`decomp/src/ppp/pppsys.c`, named by `gsprov=1`), which puts the palette
+where the effect's own pictures are, from BP 3d40 up. The game reuses that memory as an off-screen target (fbp 1d0,
+256 x 256), so the palette covers words 0-15 of a block of it (seen at BP 3d60, 3d64, 3d68, 3d80, 3da4, 3da8, 3dc0 and
+3de0). Of the uploads of that frame and the one before, only the palette's held the block, so no whole upload overlaps
+it. A 256-colour palette from the same function is 16 x 16, four whole blocks. Traverse Town, di3 and f8 have the same
+upload, one block a picture (tt: BP 3d88 and 3dc8; di3: 3d70 and 3d90; f8: 3d60, 3da0, 3dc0 and 3de0).
+
+**What happens now.** A block uploaded in part goes by the kept copies too:
+
+- Its uploaded words are written into the copy, and its quads cover those pixels alone (`pk_rects`: an 8 x 2 CLUT is one
+  quad).
+- Its id is a hash of those words, their places and the format (`pk_ident`). The frame copy's id names the whole block,
+  so it changes when other words of the block do.
+- `pkmemo` keeps such a block in its list with that id. A replay hashes the words again, so another CLUT in the same
+  place makes the flush go the whole way.
+- If the scene does not begin, `pk_pay` writes the same words only (`pk_owed_m`).
+
+The rest stays the CPU's, block by block, while the others of the flush still come from the copies:
+
+- the upper-bits formats (`pendhi`: they change a part of each pixel);
+- a shape of more than 8 rectangles, or more than 64 such blocks in a flush;
+- a block over the target's edge.
+
+These are left pending, and the rest of `pend_flush_sel` writes them before the scene begins, after the wait it always
+made for them. So a mixed flush never waits where the old one did not.
+
+**The order of the writes** does not decide any pixel. A block is in the pending list once, with one mask that every
+upload of it adds to, and its words come from the frame copy, which holds the frame's last state. Two blocks of one
+target never share a pixel. So the CPU's blocks and the quads can come in any order, as long as both come before the
+scene's own draws.
+
+**Why whole blocks only before.** The commit (c1e6e848) and the text above give the rule and no reason. Two follow from
+the code: the ids name whole blocks, and a block left to the CPU needs the wait, which the old path had already.
+
+**Check.** `pkpart=2` works out the target's pixels twice, over a marker: as the CPU would write every pending block, and
+as the flush gives them (the blocks it left, then the quads from the copies). Every pixel is compared, for replayed
+flushes as well. `pkpart=3` is the check's own test: a block uploaded in part is drawn as if whole, and the check must
+report it. `pkpart=0` is the path before.
+
+**The log lines.**
+
+- Each window: `kh1-vita: pkpart=1: N pendkeep flushes with blocks uploaded in part: P of those from kept copies, L blocks
+  left to the CPU; blocks the CPU wrote into targets: display .., 3D .., slot capture .., off-screen .., others ..; check
+  mode (pkpart=2) so far: C flushes compared, D differed (X pixels)`. Only this line counts the CPU's own writes by
+  target. The older `written by the CPU (pendfast=1)` line's blocks include pendkeep's.
+- `kh1-vgl: pkpart: game frame F: target .. block .. is pending in part (words .., format ..); in upload ..`: the uploads
+  of this frame and the one before that hold the block (48 lines at most). With `gsprov=1` it names the game code too.
+
+**Counts on Vita3K** (one VPK, whole runs, 2026-12-26; counts and pictures, no speed):
+
+| route | off-screen blocks written by the CPU, `pkpart=0` / `1` | refused flushes | blocks uploaded in part, from copies / left | waits for the target's own scene | pendkeep's quads |
+| --- | --- | --- | --- | --- | --- |
+| the shot's route (`goto=2,5,6`, `snd=0`) | 61,397 / 419 | 644 / 0 | 1,842 / 0 | 5 / 0 | 185,878 / 225,438 |
+| di3scene (`natvbjoin=0`) | 108,242 / 0 | 1,835 / 0 | 1,807 / 0 | 8 / 0 | 226,396 / 322,354 |
+| tt | 79,290 / 697 | 795 / 0 | 779 / 0 | 16 / 0 | 275,582 / 344,611 |
+| dj | 0 / 0 | 0 / 0 | none | 0 / 0 | no such block there |
+
+- **What is left** (419, 697) comes by flushes that never reach pendkeep: its own count of blocks left is 0. The slot
+  capture's CPU blocks are the same on both sides (1,040 and 1,916).
+- **In the shot** the CPU wrote 202-250 off-screen blocks a picture, now none. 28 blocks a picture are written into a
+  copy: the pictures and palettes that did change.
+- **More blocks are drawn than were written.** The CPU's way left out blocks the target still held (`upstamp`, 81-97 a
+  picture in the shot); pkmemo's flushes have no such test. They cost quads and no CPU write.
+- **Check:** `pkpart=2` compared 2,844 flushes in the shot's route, 4,404 in di3scene and 3,032 in f8 (`goto=1,8,20`),
+  0 differed. `pkpart=3` in the shot's route (4,000 frames) reported all 219 flushes that had such a block, of 1,004
+  compared.
+- **Pictures** with the switch on and off: di3scene 4 of 4 the same, tt 4 of 4, dj 3 of 3. In the shot frame 7440 is the
+  same. At 7460-7520 the pictures differ by up to 9 of 255 levels, and so do two runs with `pkpart=0` (up to 8). One of
+  those two is the same as the `pkpart=1` run at 7480, pixel for pixel. So the shot itself is not the same in each run,
+  and its later frames can only be compared by the check.
+- **Counters** (di3scene, tt and dj against batch 129 and `pkpart=0`): `gpu.gsreads` falls (di3scene 12,063 to 10,417 in
+  frames 3300-7200, tt's walk 450-495 to 188). `gs.snap.pages` moves inside its known spread, and nothing else moves by
+  more than 2 %. In dj `gpu.gsreads` is 28 against 24 in frames 3300-3900: both runs read 16, 4-8 and 8 blocks, and a
+  log window's edge falls elsewhere.
+- **Memory:** the off-screen target's blocks now change in most pictures, so it takes more of its four kept copies
+  (256 KiB each): 6 copies made in the shot against 3.
+
+**Owed on the console:** `pkpart=1` against `pkpart=0`, twice a side, on di3new, on the shot's route (`goto=2,5,6` with
+#438's pad file), and on `goto=1,8,20` (f8) and tt, where the waits are. Read the `pkpart=` line (off-screen CPU blocks
+near 0), `uploads into targets written by the CPU` (ms), the `scene begin (own) for off-screen` waits, `gpu ops: begin`,
+pendkeep's `ms on the GPU thread`, pictures a second and `vitaGL memory free`. Expected from #438's numbers: about
+0.5 ms a picture in di3 and 2 ms in the shot; in f8 the wait as well, if the GPU thread is what limits it.
 
 ## Joins across palette changes: census first (2026-11-29, for the VPK after 0.0.235)
 
@@ -409,7 +509,7 @@ The writes into a target's pixels, and what each waits for:
 - `rbg_hoist` leaves out a source that is written *earlier* in the scene, or has uploads pending. It does not look at
   writes *after* the palette.
 - The alpha-only uploads (`pendhi`, #497) are partial blocks in `pend_write`, reached only through the first four rows.
-  `pend_gpu_target` refuses partial blocks, so these always take the CPU's way.
+  `pend_gpu_target` refuses partial blocks and pendkeep leaves these to the CPU, so they always take the CPU's way.
 - A scene that draws into or samples the target after the palette sets `used` again, which closes the window.
 
 **The fix.** `rbg_make` sets the source's `used` to the palette's scene. `rbgsrc=0` is the path before. A flush at a scene's
@@ -590,7 +690,9 @@ On the host's gxmcheck picture (the proxy, frame 3,302), Sora's cloaked pixels a
 With cloakalpha=1, P19 / P20's colour alpha is taken x 128 / 255 (`kh1_blend_load_alpha`'s rounding, 0x80 -> 0x40),
 so As is the target's 0x80 again. P19 / P20 draw only this effect, and their texture is always the slot's grab.
 `natpcheck` compares the colour against the program's with the same change. `cloakalpha=0` keeps the program's
-colour. The GS path (`natp19=0` / `natp20=0`) is not changed and still looks as before. `grabcanvas=1` puts the grab
+colour. The GS path (`natp19=0` / `natp20=0`) is not changed and still looks as before. *Since 2026-12-29 (#564) every draw
+that samples a target reads its alpha back in the shader (`tgtalpha=1`, docs/target-snapshots.md), the GS path's too, and
+this patch of the vertices' alpha is for `tgtalpha=0` alone.* `grabcanvas=1` puts the grab
 on the canvas's columns, so the parts read the scene at their own place (above).
 
 **What to look for on the Vita** (the cloak windows):
@@ -598,6 +700,83 @@ on the canvas's columns, so the parts read the scene at their own place (above).
 - `grabjoin=1: G screen grabs ..., J joined (dropped)`: J ~ G - pictures, 3D scenes ~2-4 a picture, pictures ~60 a
   window.
 - `shcopy=1:` copying the shadows (no check 22).
-- The `natp-rest` line ends `cloakalpha=1`.
+- The `natp-rest` line ends `cloakalpha=0 (tgtalpha=1)`: the shader reads the grab's alpha back, and this patch is off.
 - The boss shows the scene behind it, blurred.
-- One run each with `cloakalpha=0`, `grabjoin=0` and `grabcanvas=0` restores the old path for that switch.
+- One run each with `grabjoin=0` and `grabcanvas=0` restores the old path for that switch. The old white look needs
+  both `tgtalpha=0` and `cloakalpha=0`; with `tgtalpha=1`, `cloakalpha=` changes nothing.
+
+## The palette animations on the CPU (config `clutcpu=`, default 1; 2026-12-28, #413)
+
+**The report.** Every chamber of Monstro was black: only the characters and the HUD showed, at a low rate. These are the
+rooms whose map animates palettes (the map files' own tables, read from the disc). On the console 12:5, 12:7, 15:6, 8:16
+and 8:17 were seen black; 16:14 was only entered after 15:6, and was right:
+
+| map | animations | rooms |
+| --- | --- | --- |
+| pi00_04 | 12 | 12:5 to 12:10, Monstro's chambers |
+| ew00_02 | 9 | 16:14, End of the World |
+| pc00_07 | 2 | 15:6, Hollow Bastion |
+| al00_07 | 1 | 8:16 and 8:17, the end of the Cave of Wonders |
+
+**What the game does** (`texanim.c` `func_00102118`; decomp/docs/renderer-spec.md 4.13). The room uploads its CLUTs
+once, from block 0x3E00 up. In each picture, after the room is drawn, every animation cross-fades two palettes into its
+own CLUT: two sprites into FRAME 0x1F0, the CLUTs' pages, with FBMSK `FF000000`, so the CLUT keeps the alphas the room
+gave it. The next picture's room reads the blend. Nothing else in the game draws at 0x1F0.
+
+**The cause.** The recorder took these sprites as a pass on a GPU target of its own (`KH1_RT_CLUT`). A pass gives *all*
+its target's pages to the GPU (`cmdbuf.c` `new_pass` clears `cpu_pages`), so from then on every CLUT in them was read
+back from the target. vitaGL makes a new target as zeros, and the room's uploads were never in it:
+
+- the CLUTs that nothing animates came back as zeros;
+- the animated ones came back with their colours, but with alpha 0, since the passes do not write alpha.
+
+An `fdump` of room 12:5 on the console shows it in all 17 palettes it lists: ten of zeros, seven with alpha 0.
+
+Only the *first* such map after a start was black. Once the target exists, a room's CLUT uploads are written into it as
+well (`kh1_cmd_upload`), so 16:14 after 15:6 was drawn right. 12:7 after 12:5 stayed black, because it is the same map
+file and nothing is uploaded again. The waits were there either way: a read-back waits for the scene that drew the
+target.
+
+**`clutcpu=1`** (`gsregs.c` `gs_kick`). The GS memory model already draws these sprites as the GS does, blend and FBMSK
+included, so GS memory holds every palette. The recorder is no longer told of them: no pass, no page that changes hands,
+and each CLUT load takes the ordinary path from GS memory. A sprite the model refused would be counted and left out, and
+its palette would stand still; recording it would take the pages again. `clutcpu=0` is the path before.
+
+Filling the target from GS memory when a pass takes its pages would give the right colours too, but it would keep the
+read-backs and their waits.
+
+**The line**, each window: `kh1-vita: clutcpu=N: A palette cross-fade sprites kept from the GPU, B of them refused by
+the GS memory model (their palettes stood still)`. A is two a picture for each of the map's animations, and 0 in a room
+with none, where the recorder is told of every sprite as before. B should be 0.
+
+**Host test.** `cmdbuf_test`'s `clutanim` puts still and animated CLUTs in the same pages, as the first such room after
+a start, and replays the recorded list as a GPU does. Every palette a draw binds must be the GS's. On the code before,
+18 of 30 are wrong; with `clutcpu=1` none is.
+
+**Measured on Vita3K** (2026-12-28, `wide=1`, one build, `clutcpu=0` / 1). The counters are of 300 frames with the
+player standing in the room; the waits and fills are of the whole stay, for each of the log's frames (the game draws a
+picture every second one):
+
+| room | draws | scenes | pipe.sets | clut.readbacks | waits a frame | palettes filled a frame |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12:5, first | 22,512 / 19,050 | 1,936 / 1,636 | 9,741 / 6,153 | 7,948 / 2,400 | 1.6 / 0 | 0.02 / 3.5 |
+| 15:6, first | 19,200 / 18,900 | 1,800 / 1,500 | 7,950 / 7,350 | 7,050 / 2,400 | 0.8 / 0 | 0.02 / 0.3 |
+| 16:14, after 15:6 | 23,199 / 20,622 | 1,885 / 1,585 | 11,323 / 8,735 | 10,016 / 2,356 | 2.2 / 0 | 0.07 / 2.0 |
+| 8:17, first | 17,293 / 17,293 | 2,100 / 1,800 | 6,900 / 6,600 | 4,950 / 2,400 | 0.4 / 0 | 0.02 / 0.06 |
+
+- The read-backs that stay, 8 a frame, are the HUD's alpha ramps in the display target. `rbgpu` takes them with no wait.
+- With 1 all four rooms have their walls and floors, and no sprite was refused. (The bars at both sides of 8:17 are
+  #414's.) 16:14 looks as it does on the console with the old path after 15:6.
+- The palettes move: 60 frames apart, the openings in 12:5 and the crystals in 16:14 have other colours, while the
+  walls beside the crystals are the same to the pixel. 15:6 and 8:17 differ too, but lights and the heat sway move there.
+- Vita3K does not read back what the GPU drew, so its pictures with 0 are wrong for a reason of its own. The console's
+  pictures of 0.8.322 are the ones that show the fault.
+- 12:7, 8:16, 16:14 as the first room and `wide=0` were not run.
+
+**On the Vita before the fix** (0.8.322): 820 ms in 277 waits a 2 s window in 12:5, and 987 ms in 265 waits in 16:14
+after 15:6. The fix has not run there yet, so what the palettes cost with it is not measured. They need no new memory:
+they take slots of the palette cache, at most 1 KiB a fill.
+
+**What to look for on the Vita:** each of the four maps as the first jump after a start (`goto=12,5,8`, `15,6,23`,
+`16,14,14`, `8,17,57`), with the walls drawn and `gpu waits ... for CLUT readbacks` near 0; the `clutcpu=` line with B at
+0; `rbgall=1`'s `CLUT pass 0 / 0`. `clutcpu=0` brings the old path back.

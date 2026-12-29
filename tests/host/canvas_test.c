@@ -13,7 +13,7 @@ static int fails, checks;
 static int near(f32 a, f32 b) { return a - b < 0.01f && b - a < 0.01f; }
 
 /* session 95: host/port/view.c is linked too, for kh1_view_init's margin; its matrix code needs these */
-f32 D_00469F90[4], D_00469FA0[4];
+f32 D_00469F90[4], D_00469FA0[4], D_003730A0[140];
 void sceVu0UnitMatrix(f32 m[4][4]) { (void)m; }
 void sceVu0MulMatrix(f32 a[4][4], f32 b[4][4], f32 c[4][4]) { (void)a; (void)b; (void)c; }
 
@@ -57,6 +57,33 @@ int main(void) {
     CHECK("stretch: left of the canvas", kh1_canvas_stretch_x(0x7000 - 24, -1325, 10842) == 0x7000 - 1325 - 32);
     CHECK("stretch: u", kh1_canvas_stretch_u(0x2000, 10842) == 10842 && kh1_canvas_stretch_u(0, 10842) == 0 &&
           kh1_canvas_stretch_u(8, 10842) == 11);
+
+    /* #546: an offset a packet has on purpose is kept, not stretched.  The frame copy's 16 strips (X 0 .. 512, u 0.5 ..
+     * 512.5) read the middle of their own texels at every strip's edge and every screen's width, where the stretch alone
+     * put them 10 or 11 sixteenths in at 960 x 544; an X of its own (the copy into the Z area's -1.5) likewise */
+    {
+        static const f32 scr[][2] = {{960, 544}, {1920, 1080}, {1280, 720}, {2560, 1080}, {800, 480}, {640, 480}};
+        s32 i, u_ok = 1, x_ok = 1, same = 1, was = 1;
+        for (i = 0; i < (s32)(sizeof scr / sizeof scr[0]); i++) {
+            kh1_canvas_fit(&c, scr[i][0], scr[i][1]);
+            for (k = 0; k <= 16; k++) {
+                s32 at = kh1_canvas_stretch_x(0x7000 + k * 512, c.vx0, c.vw) - 0x7000 - c.vx0, d;
+                if (kh1_canvas_stretch_u_off(k * 512 + 8, c.vw, 8) != at + 8) u_ok = 0;
+                if (kh1_canvas_stretch_x_off(0x7000 + k * 512 - 24, c.vx0, c.vw, -24) - 0x7000 - c.vx0 != at - 24) x_ok = 0;
+                if (kh1_canvas_stretch_u_off(k * 512 + 8, c.vw, 0) != kh1_canvas_stretch_u(k * 512 + 8, c.vw) ||
+                    kh1_canvas_stretch_x_off(0x7000 + k * 512, c.vx0, c.vw, 0) - 0x7000 - c.vx0 != at) same = 0;
+                d = kh1_canvas_stretch_u(k * 512 + 8, c.vw) - at;
+                if (i == 0 && d != 10 && d != 11) was = 0;
+            }
+        }
+        CHECK("offset: u's half texel kept", u_ok);
+        CHECK("offset: X's 1.5 pixels kept", x_ok);
+        CHECK("offset: none is the stretch", same);
+        CHECK("offset: the stretch alone, 10 or 11 sixteenths", was);
+        CHECK("offset: the ends", kh1_canvas_stretch_u_off(8, 10842, 8) == 8 && kh1_canvas_stretch_u_off(0x2008, 10842, 8) == 10850);
+        CHECK("offset: 4:3 identity", kh1_canvas_stretch_u_off(0x1238, 8192, 8) == 0x1238 &&
+              kh1_canvas_stretch_x_off(0x7000 - 24, 0, 8192, -24) == 0x7000 - 24);
+    }
 
     /* the scissor rule: the full canvas is the view, a column the view's column; others their own */
     CHECK("scissor: full", kh1_canvas_scissor(0x01FF0000, 0x017F0000, -1325, 10842, &x0, &x1) == 1 &&
@@ -112,6 +139,7 @@ int main(void) {
             CHECK("margin: pixel edges", PLAT_VIEW_X0 * 16.0f == (f32)c.vx0 &&
                   PLAT_VIEW_X1 * 16.0f == (f32)(c.vx0 + c.vw) && PLAT_VIEW_SIDE * 16.0f == (f32)-c.vx0);
             CHECK("margin: markers", D_00469F90[0] == 1792.0f - PLAT_VIEW_SIDE && D_00469FA0[0] == 2304.0f + PLAT_VIEW_SIDE);
+            CHECK("margin: the effects' screen limit (#540)", D_003730A0[19] == 256.0f + PLAT_VIEW_SIDE);
         }
         kh1_view_init(960.0f / 544.0f);
         CHECK("margin: vita 1325", kh1_view_side16 == 1325);

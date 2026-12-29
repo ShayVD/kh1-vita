@@ -50,6 +50,7 @@ a frame (run `tt-try1` below).
 
 All runs: Vita3K, `realtime=0`, `autopilot`'s VPK copy `runtime/autopilot/vpk/autopilot-0e9ef03f.vpk`, run
 folders under `runtime/autopilot/runs/auto-174-1/`.
+Since #407 most of them have a `goal=` too, the scene the run has to reach: see "Each route's goal" below.
 
 | route | pad | config | timeout | what it reaches |
 | --- | --- | --- | --- | --- |
@@ -116,13 +117,13 @@ picture is shown at ~24, the second logo comes at ~346.
 
 **Exit 0 alone does not say that the game started.** `frames=` counts vblanks, and they go on while the game waits for
 ever on a black screen, so a hung start still prints `frames: stop`. No benchmark scene can catch it either:
-`perf_report.py` reads 0 draws as "better". `config.json` has no key for a line that must be in the log. What can judge it
-is `HW_FAIL_RE` in `tools/vita/hw.game`, a line that fails a run (exit 7). The watchdog's own line does, when it says
-that no picture has been shown by frame 200:
+`perf_report.py` reads 0 draws as "better". A route's `goal=` (#407, "Each route's goal" below) cannot judge it: it names a
+room or a flight, and this route never leaves the title. What can judge it is `HW_FAIL_RE` in `tools/vita/hw.game`, a line
+that fails a run (exit 7). The watchdog's own line does, when it says that no picture has been shown by frame 200:
 
-    HW_FAIL_RE='watchdog [0-9]+ ms: frame ([2-9][0-9][0-9]|[0-9]{4,}), .*[)], 0 shown;'
+    watchdog [0-9]+ ms: frame ([2-9][0-9][0-9]|[0-9]{4,}), .*[)], 0 shown;
 
-**Without that line in `hw.game`, neither this route nor `di` catches such a hang.** With it, every Vita3K route does.
+**Without that part of `HW_FAIL_RE`, neither this route nor `di` catches such a hang.** With it, every Vita3K route does.
 The watchdog writes every ~2 s (frames ~112, ~237, ~358), so 400 frames give it two lines after frame 200.
 
 Runs in `runs/issue-515-1/` (`v3k.txt`), judged by the kit's own `batch_run`. "Forced" is #514's test build with
@@ -178,6 +179,82 @@ scenes, which agree to within a few draws a frame.
 The tries before the final configs (kept for reference): `tt-try1` (no `skipscenes`: stood still from 5,750),
 `tt2-try1` / `tt2-try2` (10,000 frames: still from ~5,400), `di-try1` (30,000 frames, 514 s: the Dive's third room
 at 28,171, no Destiny Islands room).
+
+## Each route's goal (#407)
+
+**A route that feeds a benchmark scene says in its config where its run has to be, and in which frames.** `frames=` stops a
+run wherever it got to. In batches 85 to 89 the `gummi` route never left Agrabah's Storage (#403 below) and still exited 0;
+the gate set the Storage's 67 draws a frame against the flight's 271 and called it "-75 % better".
+
+`goal=PLACE@FIRST-LAST` (config.txt; host/null/room.c) names a place: `W,R` is world W room R, `flight` a Gummi flight, which
+changes no room. The run must be there from frame FIRST to frame LAST. `PLACE@F` is one frame, and `PLACE` alone any time
+before the stop. Up to 8 of them are joined by `;`. Where `frames=` stops the run, the game says how it went, right before
+its stop line:
+
+    kh1-goal: met: 3,0@3600-6900
+    kh1-goal: missed: flight@7200-8100 (never reached)
+    kh1-goal: missed: 3,0@3600-6900 (there from frame 2926 to 5025)
+
+`HW_FAIL_RE` in `tools/vita/hw.game` takes the `missed` line, so the Vita3K runner ends the run with exit 7, and `fail_line=`
+in `run.txt` names the goal. Without the key nothing is checked and nothing is printed.
+
+Each route's config has one goal, and its run must log this line before its stop line:
+
+| route | the line | the scene | first frame there |
+| --- | --- | --- | --- |
+| `tt` | `kh1-goal: met: 3,0@3600-6900` | First District: the arrival event, then the walk | 2,926 |
+| `tt2` | `kh1-goal: met: 3,1@3900-4800` | Second District | 2,894 |
+| `dj` | `kh1-goal: met: 5,2@3300-3900` | the Bamboo Thicket | 3,006 |
+| `gummi` | `kh1-goal: met: flight@7200-8100` | the flight to the Warp Hole | 7,107 |
+| `di3scene` | `kh1-goal: met: 1,3@3300-7200` | Destiny Islands room 3, the day's-end event | 2,906 |
+| `po7` | `kh1-goal: met: 6,7@4200-6900` | the Hundred Acre Wood's room 7 | 2,942 |
+| `dcscene` | `kh1-goal: met: 2,0@3600-3900;2,3@10800-11400` | Disney Castle: the courtyard, then the library | 3,435; 7,669 |
+| `di3skip` | `kh1-goal: met: 1,3;2,0` | the event's room, then the one its skip run leads to | 2,906; 4,214 |
+| `dc2skip` | `kh1-goal: met: 2,1;2,4` | the same | 2,900; 3,496 |
+
+The first frames are those of batches 116 to 138, the same in every run (`di3skip`'s second one since batch 133). The run logs
+each as `kh1-goal: frame 2926: 3,0@3600-6900 reached`. `di3skip` and `dc2skip` feed no benchmark scene; their goals say that
+the skip run left the event's room. `di` and `startsnd` have none.
+
+**How a run is judged:**
+
+- **The frames are the scene's `min_frame` and `max_frame`.** A latest frame for the arrival alone would not do. A run that
+  comes late measures something else first, and one that leaves early measures something else at the end, as the console's
+  `tt` did with another save (it walked into world 3 room 9 at ~5,026, #484 below).
+- A run is in a room from the first frame with its player (the `kh1-facts` room line, #487 below) to the next room change; in
+  a flight from the ship's setup (`wm_00f2c518`, host/ovr/gumshot.c) to the next room change.
+- It is nowhere after the last frame in which the game read its pad. The vblanks of a game that hangs go on to `frames=`
+  (#515), so a hang in the right room is a miss too.
+- A goal that cannot be read (`3.0`, `flihgt`, a `;` too many) is a missed one. The game says so as it reads config.txt, and
+  the run ends within seconds.
+- After a missed goal the stop line comes 3 s later. The runner looks for the fail line, then for the stop line; if both were
+  written between the two, the run would pass.
+
+**What a goal does not say:** what happens in the room. `dj`'s proves the thicket, not the fight, and a flight counts as going
+on until the room changes. For the events and positions compare the `kh1-facts` lines (#487 below). The console's runner
+(`hw_run.sh`) does not read `HW_FAIL_RE`: there, `grep kh1-goal kh1.log`.
+
+**A new benchmark scene, or other frames:** put the scene's frames in its route's goal. LAST must lie some frames before
+`frames=`, because the game reads its pad once a picture, not once a vblank. `make test` (tests/port_selftest.sh,
+tests/host/routegoal_test.c) fails when a scene's frames are not covered by its route's goal, when a goal cannot be read, and
+when a route stops too early to meet it. A misspelt `goal=` itself is caught only there: the game ignores a key it does not
+know.
+
+**Checked in Vita3K** (`runs/issue-407-2/`, `v3k.txt`; the branch's VPK and its `hw.game`):
+
+| run | result |
+| --- | --- |
+| `gummi` with the pad from before #403 | exit 7 after 158 s, `missed: flight@7200-8100 (never reached)` |
+| `gummi` | exit 0, in flight at 7,107 |
+| `tt2`'s pad with `goal=5,2` | exit 7 after 96 s, `missed: 5,2 (never reached)` |
+| `tt2`'s pad with `goal=3.1@3900-4800` | exit 7 after 12 s, `cannot be read` |
+| `tt` | exit 0; over the whole run every counter is batch 138's, but for `gpu.gsreads` and `gs.snap.pages`, which differ from run to run anyway |
+| `po7`, `di3scene`, `di3skip` | exit 0 |
+
+The saved logs of batches 71 to 138 were also played through the same code (`replay.py` there; logs from before batch 116 have
+no line for the player, whose arrival was taken as 170 frames after the room change). Every run of the nine routes meets its
+goal, except `gummi`'s in batches 85 to 89 and in `base-7469296f`: the ones #403 found. `gummi`'s logs of batches 71 to 81 are
+older than the flight's log line and say nothing here.
 
 ## The tt2 route after 5,000 (#177)
 
@@ -307,6 +384,32 @@ the wrong window: `g-cap`'s pictures are another game's loading screen. `runs/au
 Vita3K started with this run's `vita3k-config.yml` (`pgrep -f "Vita3K.*-c $out/vita3k-config.yml"`).
 
 On the Vita the route needs the same card (save 06 five DOWNs from 01) and has not been run there.
+
+### A Gummi ship talk scene (#563, #564)
+
+The characters' talks over a flight (two windows, a speaking head in each) play from `worldmap/ev/*.ev`, once each, by the
+story's progress, so no route's save reaches one. `wmev=NAME[,OFF,VAL]` (config.txt; host `KH1_HOST_WMEV`; host/null/room.c)
+opens every flight with `worldmap/ev/NAME.ev`; a scene that looks at the story first gets save block 2's byte OFF set to
+VAL, in memory only. The one the owner reported, the first landing in Deep Jungle:
+
+```
+CAPTURE=1  the gummi route's pad and settings, and:
+wmev=tz_start,0x2f3,0 wide=1 hold=7200,7500,7700,7900,8200,8800 frames=8900
+```
+
+The log says `kh1-facts: frame N: wmev=tz_start: every course starts with it` when it takes hold. The upper window opens at
+~7,200, the lower at ~7,500, both close at ~8,800. The disc's other flight scenes: `dc_start`, `meet_ship`, `meet_whale`,
+`tw_return` (not tried; what each asks of the story is not looked up).
+
+**No ship shows in it, only its engines' flames: that is the game's.** `func_00f43430` (wm.x, a flight's main) clears
+D_00F9B1C8, makes the ship and its flames (`func_00f307b0`), plays the course's start event to its end (`func_00f46cb8(64, 1)`)
+and only then sets D_00F9B1C8, without which the draw loop (`func_00f42f20`) neither uploads the ship's textures nor calls its
+draw (`func_00f344f0`). The flames are effects, drawn by another path. Only a flight that begins with the warp's arrival
+(`func_00f422c0`, D_00F850BC) has the ship on the screen in its start event.
+
+On the console this is the scene for the pictures a second (`datefetch=1` against `0`: 9 pictures a second before #563) and
+for the heads' looks (`tgtalpha=1` against `0`: the colours; `headz=1` against `0`: what is in front). In Vita3K the heads show
+only with `datefetch=1` (docs/target-snapshots.md "DATE in the draw's own shader").
 
 ### The Save Menu on the triangle (#403)
 
@@ -543,3 +646,58 @@ Islands), card b the same without 01 (newest save in world 16 room 29):
 **Why UP presses did not work (#484).** The list wraps: a fresh UP on the first of its 99 rows goes to row 99
 (`func_001fd858`, winmenu_cursor.nostrict.c). Ten UPs from slot 01 so end near slot 90, and the five DOWNs after them on
 another empty row, where CIRCLE loads nothing. This is read from the code, not watched in a run.
+
+## Picture hashes on the item menu (#519)
+
+The ARM host (`kh1-arm-gxm` under qemu, docs/host-container.md) with `KH1_HOST_GXM` set seemed to stop at frame ~3,606 of the
+items route, when the item menu opens (#516), and at frame ~3,025 of `tt` (#513). Neither was a hang. The software stand-in for
+the GPU (`tests/host/gxm_mock.c`) was drawing one very expensive frame, and the game waited for it. Left alone, the unchanged
+host went on by itself both times.
+
+**What it drew.** On `tt` it was the first picture that was due (`KH1_HOST_GXM=101 KH1_HOST_GXM_START=3001`: frame 3,028). On the
+items route no picture was due yet. The menu's background does not change, so the port draws it once into a target of its own and
+copies that (`bgkeep=1`, docs/gpu-fill-2.md). The stand-in draws this scene in whatever frame it falls, also before
+`KH1_HOST_GXM_START`, because later pictures copy it. The items route has two of them:
+
+| route, frame | pixels | before | after |
+| --- | --- | --- | --- |
+| items, 3,609 | 2,584,440 | ~520 s | ~25 s |
+| items, 3,623 | 3,756,024 | over 380 s, not finished | ~37 s |
+| `tt`, 3,028 | ~3.5 million | ~925 s | not timed alone |
+
+(Four or five hosts shared the VM on a busy Mac. The times show the ratio, nothing more.)
+
+**What cost the time.** For every pixel the stand-in read the shader's Cg text again, line by line and name by name
+(`kh1_shader_run`). It now decodes each shader's text once and runs the decoded statements for each pixel.
+
+**How it was seen.** A preloaded watcher printed the frame counters every 10 s and, once the game's frame had not moved for 30 s,
+the stack of every thread. On the items route the counters moved in every one of the 93 readings (pixels drawn, or the frame). In
+all ten takes there, about 22 s apart, the threads were:
+
+- the GPU frame's thread: running, in `kh1_shader_run` or the rasteriser around it, below the stand-in's `flush`;
+- the GS worker: in its frame op, waiting for the recording queue to be empty; the GPU frame's thread runs that queue;
+- the game: in `vblank_one`, waiting for the GS worker to finish an earlier frame.
+
+On `tt` the GPU frame's thread was drawing in all 18 takes. In 13 of them the game waited for room in the native payload pool
+(`kh1_pool_room`, `kh1_pool_get`) with the GS worker idle, in 5 as above. In every take the waits end at a thread that is working.
+
+**On the Vita.** The code that was slow is not in the Vita's build; its GPU draws these frames. The console's log of this menu
+(0.8.312, `runtime/hw-0.8.312/items`) has both kept backgrounds made within one 2 s window that shows 79 pictures.
+
+**Checked** (`runtime/autopilot/runs/issue-519-1/`, the ARM host before and after, picture hashes and GS digests):
+
+| route | hashes the same | digests the same |
+| --- | --- | --- |
+| items to 8,600, every 8th pixel each way (`KH1_HOST_GXM_SPARSE=8`) | 150 of 150 | 344 of 344 |
+| `tt` to 4,500, every 8th pixel | 45 of 45 | 180 of 180 |
+| `dj` to 4,500, every 8th pixel | 15 of 15 | 180 of 180 |
+| `tt`, every pixel, as far as the old host came in 1,650 s | 9 of 9 | 133 of 133 |
+| `dj`, every pixel, as far as the old host came in 1,700 s | 9 of 9 | 156 of 156 |
+
+With every pixel drawn, the items route now reaches its stop line (frame 8,600, 150 hashes, exit 0) in 1,161 s beside three other
+hosts, and `tt` runs to 4,500 (45 hashes) in 370 s. The old host cannot do that in a useful time, so the whole routes are
+compared on every 8th pixel only.
+
+**The switch.** `KH1_HOST_GXM_TEXT=1` reads the text for every pixel, as before. `=2` runs both, compares every variable and prints
+how many runs differ: 0 of 2,897,956 on the items route (use it with `KH1_HOST_GXM_SPARSE`). A shader with a line the decoder does
+not know is run by its text, and the log says so. The line `a kept background rasterised in frame N` tells a slow frame from a hang.

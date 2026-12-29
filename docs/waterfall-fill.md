@@ -3,9 +3,14 @@
 Destiny Islands' waterfall pool (in the water, by the splash and the shine) runs at 12-16 pictures/s on the Vita
 (0.0.168). The cave next to it, with mist, runs at 30. The CPU cores are at 30-57% there.
 
+> **The fill numbers below were wrong, and are corrected (2026-12-26, #527).** Until then `fillstat` added up bounding
+> boxes, also the part outside the target. At the pool that is about **seven times** the pixels: ~46 M a picture was
+> really ~7 M. Every "M px a window" in the sections from 2026-11 is such a box sum, marked "(boxes)". What it changes
+> and what stands is in ["The fill counted again"](#the-fill-counted-again-2026-12-26-527) at the end.
+
 ## What the logs say (0.0.168, `gputime=1`, `fillstat=1`)
 
-| place | pictures/s | GPU busy (ms of 2 s) | of it the 3D target | GS path's fill, M px a window (blended) | CLUT readback waits |
+| place | pictures/s | GPU busy (ms of 2 s) | of it the 3D target | GS path's fill, M px a window (blended) (boxes) | CLUT readback waits |
 | --- | --- | --- | --- | --- | --- |
 | before / the cave | 30-60 | 600-1,200 | 125-690 | 67-172 (5-110) | 0 |
 | the waterfall pool | 12-14 | **~2,000** | **~1,800** | **1,120-1,340 (1,100-1,320)** | 1,300-1,500 ms (one a picture) |
@@ -14,10 +19,10 @@ Destiny Islands' waterfall pool (in the water, by the splash and the shine) runs
 - **The CLUT readback is not the cause.** Each one waits for the scene that drew its target (vitagl.c
   `KH1_GXM_PAL_READBACK`), so it waits for the GPU's work queued before it. In other places 57 readbacks a window cost
   3 ms.
-- **The effects' fill is ~11 times the rest of the island's**, almost all of it blended: ~1,200 primitive groups a
-  picture (PPP's spray, the mist, the water's shine). `fillstat` adds up bounding boxes, so the absolute number is an
-  upper bound. The jump is real.
-- `rscale=1` is already the PS2's own size. The GS had the fill for this, and the SGX does not. The shaders are already
+- **The effects' fill is far above the rest of the island's**, almost all of it blended: ~1,200 primitives a picture
+  (PPP's spray, the mist, the water's shine). The boxes said ~11 times a window. By area, a picture under the falls
+  has ~10 times the pixels of one at the cave's door, and ~38 times the blended ones.
+- `rscale=1` is already the PS2's own size. The GS drew this at speed, and the SGX does not. The shaders are already
   the fast form (`fastfs=2`: 2,620 of 3,079 draws read their texel direct).
 - PPP's CPU side is lighter at the pool (3,288 sends a window against 15,106 on the beach).
 
@@ -32,14 +37,18 @@ Destiny Islands' waterfall pool (in the water, by the splash and the shine) runs
 
 ## Test 1 on the Vita (0.0.168, `rscale=0.75`)
 
-| at the pool | pictures/s | GPU busy (ms of 2 s) | GS path's blended fill, M px a window |
+| at the pool | pictures/s | GPU busy (ms of 2 s) | GS path's blended fill, M px a window (boxes) |
 | --- | --- | --- | --- |
 | `rscale=1` | 12-14 | ~2,000 | 1,100-1,320 |
 | `rscale=0.75` | **21-26** | ~1,950-2,000 | 610-880 |
 
-The fill fell to ~56%, as the scale says, and the pictures nearly doubled. The GPU stays full, so the pool is bound
-by the effects' pixels. 30 would need about 0.6 of the size, or each pixel cheaper too. The owner's pictures: in the
-water by the splash 21, jumping above it 29. The splash's spray and shine are the cost.
+The pictures nearly doubled and the GPU stays full, so the pool is bound by the effects' pixels. The owner's pictures:
+in the water by the splash 21, jumping above it 29.
+
+**Correction (2026-12-26):** this section also said that the fill fell to ~56%, as the scale says, and that 30 would
+need about 0.6 of the size. Neither holds. The ~56% compared windows with different numbers of pictures. A picture
+went from ~46 M (boxes) to ~14-17 M, about a third, so this run also looked at a lighter view, and part of its gain
+is the view's. That the fill is the limit rests on `skipblend=1` instead (30 with no translucents, below).
 
 ## The plan (agreed 2026-11-17)
 
@@ -63,7 +72,7 @@ changes nothing) is added beside step 1.
 
 ## Test 2 on the Vita (0.0.169, `fxcheap=1`, `rscale=1`)
 
-| at the pool | pictures/s | GPU busy (ms of 2 s) | GPU a picture | GS path's blended fill, M px a window |
+| at the pool | pictures/s | GPU busy (ms of 2 s) | GPU a picture | GS path's blended fill, M px a window (boxes) |
 | --- | --- | --- | --- | --- |
 | `fxcheap=0` (0.0.168) | 12-14 | ~2,000 | ~75 ms | 1,100-1,320 |
 | `fxcheap=1` | **18-23** | ~2,000 | ~50 ms | 1,000-1,860 (more pictures) |
@@ -98,8 +107,8 @@ whatever the pixel. A shader that writes alpha 0 for a failing pixel instead of 
 was under a C = As, D = Cd blend. It differs only in the frame's alpha (the GS keeps it, the GL draw would write
 there), unless FBMSK or the frame's format keeps the alpha.
 
-**Invisible particles (the plan's step 1):** 40-230 M pixels a window of the pool's ~1,800 M blended (2-12%), ~1,500
-groups a window (~40 a picture). Every one of them writes the frame's alpha by its pipe. A small step, and only exact
+**Invisible particles (the plan's step 1):** 40-230 M pixels (boxes) a window of the pool's ~1,800 M blended (2-12%;
+by area 1-7%), ~1,500 groups a window (~40 a picture). Every one of them writes the frame's alpha by its pipe. A small step, and only exact
 where their alpha test already rejects them (then they draw nothing on the PS2 either).
 
 Next: what the effects' draws use (the alpha test's compare and reference, AFAIL, FBMSK's alpha, the frame's format,
@@ -116,12 +125,12 @@ what an alpha-0 output in place of the `discard` would change:
 - **more:** a depth write, a second draw (AFAIL), or a blend that does not keep the colour.
 
 Of the first two, it also counts the tests that fail only at alpha 0 (GREATER 0, NOTEQUAL 0, GEQUAL 1). The line ends
-with the groups that read the frame's alpha (a C = Ad blend, a frame read, DATE's set-up). If none read it at the pool,
+with the groups that read the frame's alpha (a C = Ad blend, a frame read, DATE). If none read it at the pool,
 the "only the frame's alpha" share is safe there too.
 
 ### What it found at the pool (0.0.171)
 
-| per 2 s window at the pool | M pixels | groups |
+| per 2 s window at the pool | M pixels (boxes) | groups |
 | --- | --- | --- |
 | blended, all | 520-1,180 | ~42,000 |
 | discarding, changing nothing without the discard | 0 | 0 |
@@ -150,13 +159,13 @@ The colour is the same pixel for pixel. A failing fragment writes alpha 0 into t
 writes it and the GS would leave it.
 
 New line: `fillstat alpha readers` gives the groups that read the frame's alpha by kind (C = Ad blends, frame reads,
-DATE set-ups) and their pixels, plus how many draw states `fxnodiscard` made. The run at the pool needs `fxnodiscard=1`
+DATE draws, whether by a set-up or, since `datefetch=1`, in their own shader) and their pixels, plus how many draw states `fxnodiscard` made. The run at the pool needs `fxnodiscard=1`
 against 0. It checks the frame rate (expected near `fxcheap=1`'s 18-20) and that the picture is the same, and the
 readers' line tells whether the frame's alpha under the splash is read.
 
 ### `fxnodiscard=1` on the Vita (0.0.172)
 
-| where | pictures/s | GPU busy (ms of 2 s) | game / GPU thread (ms) | blended fill, M px a window |
+| where | pictures/s | GPU busy (ms of 2 s) | game / GPU thread (ms) | blended fill, M px a window (boxes) |
 | --- | --- | --- | --- | --- |
 | the pool, `fxnodiscard=0` (0.0.171) | 13-15 | ~2,000 | ~900 / ~600 | 520-1,180 |
 | the pool, `fxnodiscard=1` | **18-20** | ~2,000 | | 1,700-2,000 (more pictures) |
@@ -187,7 +196,7 @@ The owner's report: the frame rate falls whenever the camera faces the waterfall
 | GS path strips (gsconv) | 0 | 239 (1,890 triangles) |
 | game thread: DMA walks | 6.8 ms | **24 ms** |
 | GPU thread: recording | 13 ms | **39 ms** |
-| GS path blended fill | 0.35 M px | 0.9 M px |
+| GS path blended fill (boxes) | 0.35 M px | 0.9 M px |
 
 So from afar the cost is the waterfall's **geometry**: many model draws, ~4x the triangles and 5x the native draws a
 picture. It loads the game thread (walks) and the GPU thread (recording), not the GPU's fill. Up close the fill of
@@ -409,3 +418,70 @@ the DMA sends on a walker thread on core 3, up to a frame behind the game. It al
 
 Verdict: off (`dmaasync=0`). Even working, it would only have handed the limit to the GPU thread. The GPU thread's
 recording (fewer, joined draws) is the next target.
+
+## The fill counted again (2026-12-26, #527)
+
+### What `fillstat` counted, and counts now
+
+Until #527 the counter added up each primitive's bounding box in the target's pixels:
+
+- the part of a box **outside the target** counted too. Close to the splash the sprites reach far outside the screen;
+- a group of triangles (a strip) counted as one box around all of it, whatever part of the box they fill;
+- a group under 1,024 pixels counted as nothing.
+
+Now it adds up the area of each triangle inside its target and scissor ([DEBUG.md](DEBUG.md), "How much of the screen
+the draws cover"). It is still an upper bound of the GPU's work: a pixel that the depth test rejects counts.
+
+### The pool, both ways
+
+Vita3K, the save's Destiny Islands (`goto=1,0,2`), `b3870gpu=0 fxnodiscard=0 atfree=0`, the draws of 0.0.168. The same
+pad script ran on the build before the change and on the one after it. All 13 window captures of the two pairs of runs
+are byte-identical, so both counted the same pictures. K pixels (1,024) a picture; a screen is 254.
+
+| place (x, z) | primitives | boxes, blended | area, blended | boxes / area | area, all | screens |
+| --- | --- | --- | --- | --- | --- | --- |
+| the cave's door (-596, 1431) | ~210 | 1,640 | 180 | 9.0 | 790 | 3 |
+| in the pool (-34, 1427) | ~1,150 | 18,700 | 3,950 | 4.7 | 4,560 | 18 |
+| in the pool (33, 1470) | ~1,460 | 20,200 | 4,450 | 4.5 | 5,070 | 20 |
+| in the pool (85, 1451) | ~1,770 | 13,500 | 4,190 | 3.2 | 4,880 | 19 |
+| in the pool (143, 1469) | ~1,640 | 20,900 | 4,930 | 4.2 | 5,610 | 22 |
+| **under the falls (140, 1746)** | ~1,780 | **49,400** | **6,950** | **7.1** | **7,640** | **30** |
+
+**Under the falls is the page's own place**, or one like it: the boxes there read what the Vita's logs read (0.0.168:
+1,100-1,320 M a window of 24-28 pictures, ~46 M a picture). Those logs were not found any more, so the match is by
+that number and by the invisible primitives (~40 a picture then, 45 now), not by a position.
+
+The ratio is not constant (3 to 9 here), so an old number cannot be converted.
+
+### What draws it
+
+Under the falls, by texture and blend (`gsfill=`), of ~7,600 K pixels a picture:
+
+| share | triangles a picture | what |
+| --- | --- | --- |
+| **60%** | 131 | texture 0x3600 (256 x 256, the puff sheet that makes the beach's haze), alpha blend |
+| **16%** | 77 | the same texture, additive |
+| 10% | ~1,300 | the falls themselves (b3870's models: 0x3bc0, 0x3ba0 and others, 128 x 64) |
+| 5% | 8 | 0x37c0 (128 x 64), additive |
+| 3% | 2 | 0x3b20 (128 x 64), additive, the whole screen |
+| 3% | 32 | the clear |
+
+So the cost is ~210 large, soft **mist** sprites: three quarters of the fill, at ~28 K pixels a triangle. The spray and
+the shine, which this page named, are a small part. With today's keys (`b3870gpu=1`) the falls are native draws and
+leave the count: 6,840 K pixels are left, and the two mist groups are the same to the pixel.
+
+### What stands and what changes
+
+- **Stands: close up, the fill is the limit.** It rests on the GPU's busy time and on `skipblend=1` (30 pictures/s with
+  no translucents), not on the boxes.
+- **Stands: `fxnodiscard`.** By area too, ~99% of the blended pixels discard only at alpha 0. The switch took a picture
+  from 67-77 to 50-56 ms of GPU with no less fill (47-50 M of boxes a picture against 17-45).
+- **Stands: invisible particles are a small step.** 1-7% of the blended area.
+- **Stands: the far view is bound by the CPU** (its threads' times; its boxes were not counted again).
+- **Changes: a pixel there costs about seven times what the boxes implied.** ~7 M pixels in 65-75 ms is ~0.1 billion a
+  second, not ~0.7. A budget of pixels a millisecond taken from the old numbers is seven times too generous. This is
+  an estimate: the times are the Vita's (0.0.168, before `fxnodiscard`), the pixels are Vita3K's.
+- **Changes: test 1's arithmetic** (~56% of the fill, 0.6 of the size for 30) is withdrawn, as said there.
+- **Changes: what to work on.** The mist (0x3600) is three quarters of the pixels, not the splash's spray and shine.
+  Trimming (the plan's step 2) can only take a sprite's empty texels: the part outside the screen, which the boxes
+  counted, never cost the GPU anything.

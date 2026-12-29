@@ -219,6 +219,7 @@ extern u32 kh1_cmd_natvb_state[4], kh1_cmd_natvb_gstate[4], kh1_cmd_natvb_gjoins
 #include "platform/natgrid.h"
 #include "platform/costack.h"
 #include "platform/view.h"
+#include "platform/room.h"
 void kh1_null_hud_wide(s32 margin16); /* host/null/plat_null.c: the HUD anchors, full-screen stretch, scissor rule */
 void kh1_null_image(int seg, unsigned long lo, u32 size); /* host/null/plat_null.c: the DMA walk's memory check */
 
@@ -327,6 +328,33 @@ static void hp_fail(u32 n, u32 ra) {
     __sync_fetch_and_add(&kh1_vita_heap_fail[i][1], 1);
     kh1_vita_heap_fail[i][2] = n;
     if (n > kh1_vita_heap_fail[i][3]) kh1_vita_heap_fail[i][3] = n;
+}
+/* #530 (docs/vita-main-memory.md): a large table of the port's outside the app's main memory: the physically contiguous
+ * part (26 MiB, which the port leaves free but for a movie's frames when CDRAM is full), cached like any other RAM.  The
+ * main memory is what GXM makes each render target from, and the game crashed when none was left.  0 when there is none:
+ * the caller takes the heap.  Never given back.  bigmem=0 (a test switch): always 0 */
+int kh1_vita_bigmem = 1;
+void *kh1_plat_bigmem(u32 bytes, const char *name) {
+    void *base = 0;
+    SceUID b;
+    bytes = (bytes + 0xFFFFFu) & ~0xFFFFFu;
+    if (!kh1_vita_bigmem) return 0;
+    b = sceKernelAllocMemBlock(name, SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, bytes, NULL);
+    if (b >= 0 && sceKernelGetMemBlockBase(b, &base) < 0) {
+        sceKernelFreeMemBlock(b);
+        base = 0;
+    }
+    kh1_vita_log("kh1-vita: bigmem=1: %s, %u KiB of physically contiguous memory: %s (%08x)\n", name, bytes >> 10,
+                 base ? "taken" : "none, the heap instead", (u32)b);
+    return base;
+}
+/* #530, a test switch (eatmem=N): take N MiB of the app's main memory at the start and keep them, since Vita3K has no such
+ * limit and a console route seldom ends as short of it as a long game does */
+void kh1_vita_eatmem(int mib) {
+    SceUID b;
+    if (mib < 1 || mib > 64) return;
+    b = sceKernelAllocMemBlock("kh1_eatmem", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, (SceSize)mib << 20, NULL);
+    kh1_vita_log("kh1-vita: eatmem=%d: %s (%08x)\n", mib, b >= 0 ? "taken" : "refused", (unsigned)b);
 }
 /* the heap's free bytes (texcache.c, pipes.c: heapres=), in pieces or never asked for; the least any look found */
 u32 kh1_vita_heap_least = ~0u;
@@ -476,8 +504,8 @@ static int wide = 1;      /* config.txt's wide= (0 4:3 pillarboxed, 1 the 16:9 h
 static int strip_always;  /* config.txt's strip= */
 /* session 136: where a GPU frame's CPU time goes (the watchdog's): recording the kicks, the frame's
  * commands (gxm.c's submit included), the present, and the slowest frame (vblank to vblank, its wait left
- * out) of each 2 s */
-static volatile u32 us_record, us_frame, us_draw, us_worst;
+ * out) of each 2 s; worst_at: the game frame it ended at (#245), to set against the frames of the disc read lines */
+static volatile u32 us_record, us_frame, us_draw, us_worst, worst_at;
 /* the log (the kit's vpk_log: one sceIoWrite a line, stdout / stderr pointed at it; its vpk_log_stdio.c is linked,
  * so the game's and host/null's printf / puts land there too) */
 #define vlog kh1_vita_log
@@ -606,6 +634,9 @@ static void put_frame(void) {
  * thread, and reads the target's pixels back (vitagl.c kh1_vita_gxm_store).  Only CT32 / CT24 stores whose first
  * page is a target's and whose width is its width: the lens flare's Z reads and the rest keep the model's bytes */
 int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst);
+extern volatile int kh1_vita_prog_now; /* 2026-12-29 (#564, vitagl.c): the frames drawn until it is 0 again leave no draw out
+                                        * for a shader that is still to be compiled: this store keeps their picture */
+extern u32 kh1_vita_prog_now_n;
 const KH1CmdRec *kh1_pipes_recorder(void);
 static u32 store_n, store_us, store_pos, store_split;
 static volatile int store_ok;
@@ -627,6 +658,7 @@ static void gs_store(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, vo
         kh1_target_id(page, sbw, KH1_PSMCT24) == KH1_RT_OTHER)
         return;
     t0 = vita_us();
+    kh1_vita_prog_now = 1;
     /* nothing put on the GS queue since the last such store (menubg.c's second pixel): the frame op is not needed */
     if (!store_split || !kh1_gsq_on || kh1_gsq_pos() != store_pos) {
         if (kh1_gsq_on) {
@@ -641,6 +673,14 @@ static void gs_store(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, vo
         if (kh1_recq_on) kh1_recq_sync();
     }
     if (kh1_gpuq_on) kh1_gpuq_wait();
+    kh1_vita_prog_now = 0;
+    {
+        static u32 seen;
+        if (kh1_vita_prog_now_n != seen)
+            vlog("kh1-vita: a GS store of bp %04x keeps this frame's picture: %u fragment shaders new to this console built before "
+                 "its draws (%u us)\n", sbp, kh1_vita_prog_now_n - seen, vita_us() - t0);
+        seen = kh1_vita_prog_now_n;
+    }
     r = kh1_pipes_recorder();
     for (i = 0; i < r->ntgt; i++)
         if ((r->tgt[i] >> 8 & 0xFFF) == page && (r->tgt[i] >> 20 & 63) == sbw) break;
@@ -953,7 +993,10 @@ void kh1_host_vblank(void) {
          * waited for the next one, ~330 ms per 2 s the game stood still (3d-zp's log) */
         SceUInt64 t0 = sceKernelGetProcessTimeWide();
         int vc = sceDisplayGetVcount();
-        if (woke && (u32)(t0 - woke) > us_worst) us_worst = (u32)(t0 - woke);
+        if (woke && (u32)(t0 - woke) > us_worst) {
+            us_worst = (u32)(t0 - woke);
+            worst_at = (u32)frames;
+        }
         if (timed) {
             /* 2026-11-14 (gametime=): the vblank this hook gave has not begun (the step was in time), or nothing is
              * counted yet (the first hook, after the mod menu): wait for it; a late step goes on at once, and the
@@ -1003,6 +1046,12 @@ void kh1_host_vblank(void) {
         { extern void kh1_fnprof_dump(void); kh1_fnprof_dump(); } /* stage 9: the opt-in function profile */
         if (gpu_on && kh1_gsq_on && !kh1_walkq_on) kh1_gsq_sync(); /* #310: the last frames' perfcount marks */
         kh1_vita_perfcount_flush(); /* issue 168: the work counters' last window, before the stop line */
+        if (kh1_room_goal_stop()) { /* #407 (goal=): a goal missed, said just now */
+            /* v3k_run.sh greps the log for that line (HW_FAIL_RE), then for the stop line, every 2 s: were both written
+             * between the two greps, the run would pass.  So the stop line comes 3 s later */
+            kh1_log_async_sync();
+            sceKernelDelayThread(3 * 1000 * 1000);
+        }
         vlog("kh1-vita: %lu frames: stop\n", frames);
         fflush(stdout);
         kh1_vita_quit(0);
@@ -2291,8 +2340,8 @@ static int watchdog(SceSize args, void *argp) {
             }
             /* the rest of the 2 s (less the vblank wait) is the game and the GS model's chain walk */
             vlog("kh1-vita: cpu: %u ms recording, %u ms the frame's commands (the submit in it), %u ms present; "
-                 "slowest frame %u.%u ms\n", (us_record - rec0) / 1000, (us_frame - frame0) / 1000,
-                 (us_draw - draw0) / 1000, us_worst / 1000, us_worst / 100 % 10);
+                 "slowest frame %u.%u ms (at frame %u)\n", (us_record - rec0) / 1000, (us_frame - frame0) / 1000,
+                 (us_draw - draw0) / 1000, us_worst / 1000, us_worst / 100 % 10, worst_at);
             us_worst = 0;
             kh1_keys_vu_log_window(12); /* #348: vu1 */
             { /* session 147: the programs that took the most of it, and their time per instruction pair */
@@ -2736,14 +2785,14 @@ static int watchdog(SceSize args, void *argp) {
                         for (k = 0; k < 7; k++) any |= (kh1_vu1_ndr_runs[nums[k]] - r0[k]) | (kh1_vu1_ndr_back[nums[k]] - b0[k]);
                         if (any)
                             vlog("kh1-vita: natp-rest=%x: drawn / given back P5 %u / %u, P6 %u / %u, P7 %u / %u, P8 %u / %u, "
-                                 "P16 %u / %u, P19 %u / %u, P20 %u / %u (%u vertices dropped off the screen); cloakalpha=%d\n",
+                                 "P16 %u / %u, P19 %u / %u, P20 %u / %u (%u vertices dropped off the screen); cloakalpha=%d (tgtalpha=%d)\n",
                                  kh1_vu1_draw_rest,
                                  kh1_vu1_ndr_runs[5] - r0[0], kh1_vu1_ndr_back[5] - b0[0], kh1_vu1_ndr_runs[6] - r0[1],
                                  kh1_vu1_ndr_back[6] - b0[1], kh1_vu1_ndr_runs[7] - r0[2], kh1_vu1_ndr_back[7] - b0[2],
                                  kh1_vu1_ndr_runs[8] - r0[3], kh1_vu1_ndr_back[8] - b0[3], kh1_vu1_ndr_runs[16] - r0[4],
                                  kh1_vu1_ndr_back[16] - b0[4], kh1_vu1_ndr_runs[19] - r0[5], kh1_vu1_ndr_back[19] - b0[5],
                                  kh1_vu1_ndr_runs[20] - r0[6], kh1_vu1_ndr_back[20] - b0[6], kh1_vu1_nd20_drop - d0,
-                                 kh1_vu1_cloakalpha);
+                                 kh1_vu1_cloakalpha && !kh1_gxm_tgtalpha, kh1_gxm_tgtalpha); /* (the patch is for tgtalpha=0 alone) */
                         d0 = kh1_vu1_nd20_drop;
                         for (k = 0; k < 7; k++) {
                             r0[k] = kh1_vu1_ndr_runs[nums[k]];
@@ -3660,28 +3709,28 @@ static int watchdog(SceSize args, void *argp) {
                                 fc0 = kh1_gxm_fragcut_draws; fe0 = kh1_gxm_fragcut_exact;
                             }
                         }
-                        { /* 0.0.68 (cmdbuf.c fillstat) */
+                        { /* 0.0.68 (cmdbuf.c fillstat; #527: triangle areas; an M here is 1,024 K pixels, 1,048,576) */
                             extern int kh1_cmd_fillstat;
                             extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims, kh1_cmd_fill_a0kpx,
                                 kh1_cmd_fill_a0prims, kh1_cmd_fill_a0wkpx;
                             static u32 fk0, fb0, fp0, fa0, fan0, faw0;
                             vlog("kh1-vita: fillstat=%d: the GS path's draws cover ~%u M pixels a window (%u M blended) in %u "
-                                 "primitive groups (bounding boxes); invisible (alpha 0, a blend that keeps the colour): %u M "
-                                 "pixels in %u groups, %u M of them writing the frame's alpha\n", kh1_cmd_fillstat,
+                                 "triangles (their area inside the target); invisible (alpha 0, a blend that keeps the "
+                                 "colour): %u M pixels in %u triangles, %u M of them writing the frame's alpha\n", kh1_cmd_fillstat,
                                  (kh1_cmd_fill_kpx - fk0) >> 10, (kh1_cmd_fill_bkpx - fb0) >> 10, kh1_cmd_fill_prims - fp0,
                                  (kh1_cmd_fill_a0kpx - fa0) >> 10, kh1_cmd_fill_a0prims - fan0, (kh1_cmd_fill_a0wkpx - faw0) >> 10);
                             fa0 = kh1_cmd_fill_a0kpx;
                             fan0 = kh1_cmd_fill_a0prims;
                             faw0 = kh1_cmd_fill_a0wkpx;
-                            { /* 2026-11-17 (cmdbuf.c fill_box, docs/waterfall-fill.md): the alpha test's discards */
+                            { /* 2026-11-17 (cmdbuf.c fillstat, docs/waterfall-fill.md): the alpha test's discards */
                                 extern u32 kh1_cmd_fill_dkpx[4], kh1_cmd_fill_dn[4], kh1_cmd_fill_adn;
                                 static u32 dk0[4], dn0[4], ad0;
                                 u32 q;
                                 if (kh1_cmd_fillstat)
-                                    vlog("kh1-vita: fillstat discards: blended groups whose shader discards, M pixels "
-                                         "(groups): alpha 0 in its place would change nothing %u (%u), only the frame's "
+                                    vlog("kh1-vita: fillstat discards: blended triangles whose shader discards, M pixels "
+                                         "(triangles): alpha 0 in its place would change nothing %u (%u), only the frame's "
                                          "alpha %u (%u), more %u (%u); of the first two, failing only at alpha 0 %u (%u); "
-                                         "groups reading the frame's alpha %u\n",
+                                         "triangles reading the frame's alpha %u\n",
                                          (kh1_cmd_fill_dkpx[0] - dk0[0]) >> 10, kh1_cmd_fill_dn[0] - dn0[0],
                                          (kh1_cmd_fill_dkpx[1] - dk0[1]) >> 10, kh1_cmd_fill_dn[1] - dn0[1],
                                          (kh1_cmd_fill_dkpx[2] - dk0[2]) >> 10, kh1_cmd_fill_dn[2] - dn0[2],
@@ -3693,8 +3742,8 @@ static int watchdog(SceSize args, void *argp) {
                                     extern u32 kh1_drawstate_nodiscard_n;
                                     static u32 ak0[3], akp0[3], nd0;
                                     if (kh1_cmd_fillstat)
-                                        vlog("kh1-vita: fillstat alpha readers (groups, K pixels): C = Ad blends %u (%u), "
-                                             "frame reads %u (%u), DATE set-ups %u (%u); fxnodiscard=%d: %u draw states "
+                                        vlog("kh1-vita: fillstat alpha readers (triangles, K pixels): C = Ad blends %u (%u), "
+                                             "frame reads %u (%u), DATE draws %u (%u); fxnodiscard=%d: %u draw states "
                                              "made with no discard\n", kh1_cmd_fill_adk[0] - ak0[0],
                                              kh1_cmd_fill_adkpx[0] - akp0[0], kh1_cmd_fill_adk[1] - ak0[1],
                                              kh1_cmd_fill_adkpx[1] - akp0[1], kh1_cmd_fill_adk[2] - ak0[2],
@@ -4327,7 +4376,6 @@ static void config_key(char *line, char *v, void *user) {
  * New Game only) and host/null/room.c puts the image back in the Dive's first room and asks for the door's entrance:
  * ~2 minutes from the boot.  Without it, di_start.txt plays the whole route (~29,000 frames).  Then the controls are
  * yours (pad.c's end line) */
-#include "platform/room.h"
 #include "di_start.h"
 extern int kh1_vita_di_start; /* menu.c */
 static int di_read(const char *path, u8 *buf, u32 n) {
@@ -4429,7 +4477,8 @@ static const struct config_def { const char *key; const volatile void *var; int 
     CD("natjcplan", kh1_cmd_jcplan, 0), CD("texkey", kh1_texcache_srckey, 0), CD("tgtclamp", kh1_cmd_tgtclamp, 0),
     CD("clutkept", kh1_gsmem_clutkept, 0), CD("jcdiag", kh1_cmd_jcdiag, 0), CD("presenttrace", kh1_vita_presenttrace, 0),
     /* the mod menu's */
-    CD("rcaminv", kh1_vita_rcam_inv, 0), CD("swapox", kh1_vita_swap_ox, 0), CD("swapoxl1", kh1_vita_swap_ox_l1, 0),
+    CD("rcaminv", kh1_vita_rcam_inv, 0), CD("rcaminvx", kh1_vita_rcam_invx, 0),
+    CD("swapox", kh1_vita_swap_ox, 0), CD("swapoxl1", kh1_vita_swap_ox_l1, 0),
     CD("reartouch", kh1_vita_rear_touch, 0), CD("latewait", late_wait, 0), CD("strip", strip_always, 0),
     CD("skipmovies", kh1_movie_skipall, 0), CD("distart", kh1_vita_di_start, 0), CD("scenepause", kh1_scene_pause, 0),
     CD("menuopen", kh1_vita_menu_open, 0),

@@ -14,8 +14,8 @@
  * created and modified times (resv, sec, min, hour, day, month, u16 year, JST as the card keeps
  * them), the size, the attributes and the name at 0x20; the load screen picks the newest save by
  * the modified time.  Names are the game's: absolute ("/BISLPS-25198-01/system.bin") or relative to
- * the directory the last Chdir set; "?" and "*" in the last part of a GetDir pattern.  Not part of
- * the PS2 build. */
+ * the directory the last Chdir set; "?" and "*" in the last part of a GetDir pattern.  One pattern,
+ * the save folders', lists numbered folders only (MC_SAVES below).  Not part of the PS2 build. */
 /* 64-bit file offsets before any include: a 32-bit Linux build (gcc -m32, the host game) otherwise
  * gets EOVERFLOW from its first readdir() on ext4/overlayfs, whose directory offsets are 64-bit,
  * and GetDir lists no saves.  64-bit hosts and the Vita's newlib already use 64-bit offsets. */
@@ -24,7 +24,6 @@
 #endif
 #include <dirent.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <sys/stat.h>
@@ -233,16 +232,29 @@ static void mc_entry(unsigned char *e, const char *name, const struct stat *st) 
     strncpy((char *)e + 0x20, name, 31);
 }
 
-static int mc_namecmp(const void *a, const void *b) { return strcmp(a, b); }
+/* #531: the load menu, the save menu and the save check list the save folders with this pattern and store each
+ * entry by the number its name ends in, unchecked, in tables of 99 places (docs/decomp-overreads.md, "D_006450C0").
+ * The game's own names end in 01 to 99.  "?" matches any character, so a folder a person made or renamed ("00",
+ * "AA") was stored outside the table: it is left out of this one answer.  Nothing on the card is changed, and every
+ * other search ("*", a full name) still finds it. */
+#define MC_SAVES "BISLPS-25198-??"
+
+static int mc_numbered(const char *s) {
+    s += strlen(s) - 2;
+    return s[0] >= '0' && s[0] <= '9' && s[1] >= '0' && s[1] <= '9' && (s[0] != '0' || s[1] != '0');
+}
+
+#define MC_NAME(t, i) ((char *)(t) + 64 * (i) + 0x20) /* the name in a table's entry I */
 
 int PlatMcGetDir(int port, int slot, const char *name, unsigned int mode, int maxent, void *table) {
     char card[512], dirp[600], fp[700], *pat;
-    unsigned char *out = table;
-    static char names[64][32];
+    unsigned char *out = table, *t;
+    char nm[32];
     struct dirent *de;
     struct stat st;
     DIR *d;
-    int n = 0, nde, i;
+    int n = 0, nde, i, saves, room, left = 0;
+    static int said;
     if (!mc_card(port)) return done(MC_NO_CARD);
     if (mode) return done(0); /* the game asks once (mode 0) for up to maxent */
     mc_norm(port, name, card, sizeof card);
@@ -257,17 +269,36 @@ int PlatMcGetDir(int port, int slot, const char *name, unsigned int mode, int ma
         if (n < maxent && mc_match(pat, "..")) mc_entry(out + 64 * n++, "..", &st);
     }
     /* in name order (session 142): readdir's order depends on how the host made the folder, and the
-     * load menu lists the saves in the order it gets them, so a copied card moved a pad script's slot */
+     * load menu lists the saves in the order it gets them, so a copied card moved a pad script's slot.
+     * #535: the names wait in the caller's table, in that order, so every name of the folder is looked at and the
+     * answer is the first MAXENT of them all.  Before, the first 64 readdir gave were kept and then sorted: with more
+     * saves than that some were missing from the menus, any of them, and the save menu showed their rows as empty. */
+    t = out + 64 * n;
+    room = maxent - n;
     nde = 0;
-    while (nde < 64 && (de = readdir(d)) != 0) {
+    saves = strcmp(pat, MC_SAVES) == 0;
+    while ((de = readdir(d)) != 0) {
         if (de->d_name[0] == '.' || strlen(de->d_name) > 31 || !mc_match(pat, de->d_name)) continue;
-        strcpy(names[nde++], de->d_name);
+        if (saves && !mc_numbered(de->d_name)) {
+            left++;
+            continue;
+        }
+        for (i = nde; i > 0 && strcmp(MC_NAME(t, i - 1), de->d_name) > 0; i--);
+        if (i >= room) continue; /* behind the last one there is room for */
+        if (nde < room) nde++;
+        memmove(t + 64 * (i + 1), t + 64 * i, 64 * (nde - 1 - i));
+        strcpy(MC_NAME(t, i), de->d_name);
     }
     closedir(d);
-    qsort(names, nde, sizeof names[0], mc_namecmp);
-    for (i = 0; i < nde && n < maxent; i++) {
-        snprintf(fp, sizeof fp, "%s/%s", dirp, names[i]);
-        if (stat(fp, &st) == 0) mc_entry(out + 64 * n++, names[i], &st);
+    if (left && !said) {
+        said = 1;
+        printf("kh1-host: memory card %d: %d folder%s named " MC_SAVES " without a number from 01 to 99 at the end: left out "
+               "of the list of saves (not changed)\n", port + 1, left, left == 1 ? "" : "s");
+    }
+    for (i = 0; i < nde; i++) {
+        strcpy(nm, MC_NAME(t, i)); /* mc_entry clears the entry first */
+        snprintf(fp, sizeof fp, "%s/%s", dirp, nm);
+        if (stat(fp, &st) == 0) mc_entry(out + 64 * n++, nm, &st);
     }
     return done(n);
 }

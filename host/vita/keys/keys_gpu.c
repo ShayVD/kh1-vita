@@ -38,7 +38,8 @@
  *       pendhi=0              #497 (docs/native-rb.md): a T8H, T4HL or T4HH upload into a target writes whole words, its
  *                             colour too (as before); 1, the default: only the alpha bits the format owns, and nothing
  *                             into the display (CT24); 2 as 1, and the pixels whose colour 0 would have changed counted
- *                             (the pendhi line; on Vita3K only with disable-surface-sync: false)
+ *                             (the pendhi line; on Vita3K only with disable-surface-sync: false).  #543: the same for a
+ *                             copy between such rectangles: 0 moves the targets' whole pixels (with blitmap=1)
  *       tgtpsm=0              #486 (cmdbuf.c tgt_at): the recorder names the targets of an upload, a copy or a CLUT load
  *                             as if its buffer were CT32 (as before); 1, the default: by the pages its own format puts
  *                             the rectangle in; 2 as 1 with its check: the pages found again texel by texel, and the
@@ -111,6 +112,11 @@
  *                             last one's for that target, with its copies unchanged, replays the last one's quads with no
  *                             per-block work (and pendkeep's flushes skip upstamp / pendunder's tests); 2: on, each
  *                             replayed block checked against its copy first
+ *       pkpart=0              #520 (docs/gs-clut-readback.md "pkpart"): one pending block uploaded in part, or not inside
+ *                             the target, sends the target's whole flush to the CPU, with its wait (as before); 1, the
+ *                             default: a block uploaded in part is pendkeep's too, its uploaded pixels alone, and only
+ *                             what cannot go so is the CPU's; 2: 1, with every pixel of the flush compared with the CPU's
+ *                             writes; 3: 2 with a fault it must report (a part drawn as a whole block)
  *       rbgpu=0               2026-11-30 (docs/gs-clut-readback.md "rbgpu"): a CLUT readback from the display target
  *                             waits for its scene and is read by the CPU (as 0.0.236); 1, the default: the GPU draws it
  *                             into a palette buffer of its own at the scene's begin, no wait; 2: on, each such palette
@@ -124,6 +130,18 @@
  *       rbgsrc=0              #498 (docs/gs-clut-readback.md "rbgsrc"): the target a palette is drawn from is not marked
  *                             as used by the palette's scene (as before); 1, the default: it is, so an upload into it
  *                             waits until the GPU has drawn the palette (the rbgsrc line)
+ *       tintgpu=0             #526 (docs/ending-load.md "The filter on the GPU"): the script's tint filter (the ending's
+ *                             room 31) stores the 3D target, greys it on the CPU and loads it back, once a picture, as
+ *                             the game does; 1, the default: one draw on the 3D target (the tintgpu line)
+ *       tgtedge=0             #534 (docs/ending-load.md "The fade's shifted columns"): a sprite that copies a target a pixel
+ *                             a pixel with whole texels at whole pixels (the script's fade) samples on the edge between two
+ *                             texels, and some columns show the one to their left (as before); 1, the default: its s half a
+ *                             texel on, the texels the GS takes (the tgtedge line)
+ *       widecopy=0            #546 (docs/vita-build.md "Wide screen"): with wide=1 a full-screen copy's own half texel is
+ *                             stretched with the picture, so the copy to the display reads 0.16 texel too far right and
+ *                             mixes ~15 % of each pixel's right neighbour in: every picture is soft (as before); 1, the
+ *                             default: only the distance is stretched, a pixel shows its own texel as with wide=0 (the
+ *                             widecopy line)
  *       presuse=0             #510 (docs/gs-clut-readback.md "presuse"): a CPU write into the display target does not wait
  *                             for the present that still reads it (as before); 1, the default: it does, or goes by the
  *                             GPU's copy (the presuse line)
@@ -189,9 +207,9 @@
  *       progfresh=F           #164 (vitagl.c, a test switch): at frame F every program is built again from a fragment
  *                             source the cache has never seen (new keys mid-fight on demand); 0, the default, off
  *       rcam=N                1 (the default) a free camera on the right stick, left / right and up / down (host/vita/
- *                             pad.c, fieldcam.c; rcaminv=1 flips up / down); -1 the same with left / right the other
- *                             way; 2 the stick's x only, sent as R2 / L2 (the game's own turn); 0 sends the right
- *                             stick as it is (the PS2's: the command menu's cursor)
+ *                             pad.c, fieldcam.c); 2 the stick's x only, sent as R2 / L2 (the game's own turn); 0 sends
+ *                             the right stick as it is (the PS2's: the command menu's cursor).  rcaminv=1 flips up /
+ *                             down (1), rcaminvx=1 left / right (1 and 2); -1, the older spelling: 1 with rcaminvx=1
  *       dmaasync=N            0.0.19, off by default since 0.0.20: 2 walks the DMA sends (VIF1 and its VU1 programs, the GIF) on a
  *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
  *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
@@ -202,6 +220,17 @@
  *                             (1 let an effect read tiles already redrawn: thin black lines at camera cuts)
  *       snapreuse=0           0.0.32: a target sampled while drawn copied every time; 1 (the default) keeps the copy
  *                             when nothing wrote that target since (vitagl.c snapshot_of)
+ *       datefetch=0           2026-12-29 (#563): a draw that tests DATE (the frame's alpha bit: the Gummi ship's talking heads,
+ *                             the shaped wipe) marks its pixels in the stencil first, from a copy of the target made
+ *                             between two scenes (~20 ms each on the Vita, four a picture in a talk); 1, the default: its
+ *                             shader reads the frame's alpha itself, no copy (drawstate.h)
+ *       headz=0               2026-12-29 (#563): the Gummi ship's talking heads are drawn with no depth buffer, each part over
+ *                             the last whatever is in front (Goofy's glasses over his hat); 1, the default: with their
+ *                             own, as on the PS2 (target.h)
+ *       tgtalpha=0            2026-12-29 (#564): a target sampled with its alpha gives the byte as stored, twice the PS2's (the
+ *                             talking heads too bright; the cloak's own patch, cloakalpha, then does its part); 1, the
+ *                             default: read back on the PS2's scale; 2: 1 with a log line for each kind of draw
+ *                             it changes (gxmrec.h)
  *       snapsize=0            2026-12-06: one snapshot for every sampled target, made again at each size change (a GPU
  *                             finish and a new render target each time); 1 (the default) keeps one per source size, up
  *                             to 4 (docs/target-snapshots.md: Sonic Blade's ~10 fps in world 5)
@@ -281,6 +310,18 @@ int kh1_keys_gpu(char *line, char *v) {
         extern int kh1_vita_rbgsrc;
         kh1_vita_rbgsrc = atoi(v) != 0;
     }
+    else if (strcmp(line, "tintgpu") == 0) { /* #526: cmdbuf.c, host/ovr/screentint.c, vitagl.c tint_warm */
+        extern int kh1_cmd_tintgpu;
+        kh1_cmd_tintgpu = atoi(v) != 0;
+    }
+    else if (strcmp(line, "tgtedge") == 0) { /* #534: cmdbuf.c edge_shift */
+        extern int kh1_cmd_tgtedge;
+        kh1_cmd_tgtedge = atoi(v) != 0;
+    }
+    else if (strcmp(line, "widecopy") == 0) { /* #546: dmawalk.c hud_send, the rows of host/port/fullscreen.c */
+        extern int kh1_dma_widecopy;
+        kh1_dma_widecopy = atoi(v) != 0;
+    }
     else if (strcmp(line, "presuse") == 0) { /* #510: vitagl.c pres_wait, the present's draw waited for */
         extern int kh1_vita_presuse;
         kh1_vita_presuse = atoi(v) != 0;
@@ -356,6 +397,7 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "pendgpu") == 0) kh1_vita_pendgpu = atoi(v);
     else if (strcmp(line, "pendkeep") == 0) { extern int kh1_vita_pendkeep; kh1_vita_pendkeep = atoi(v); } /* 2026-11-27 (vitagl.c) */
     else if (strcmp(line, "pkmemo") == 0) { extern int kh1_vita_pkmemo; kh1_vita_pkmemo = atoi(v); } /* 2026-11-27 (vitagl.c) */
+    else if (strcmp(line, "pkpart") == 0) { extern int kh1_vita_pkpart; kh1_vita_pkpart = atoi(v); } /* #520 (vitagl.c) */
     else if (strcmp(line, "rbgpu") == 0) { extern int kh1_vita_rbgpu; kh1_vita_rbgpu = atoi(v); } /* 2026-11-30 (vitagl.c) */
     else if (strcmp(line, "rbgall") == 0) { extern int kh1_vita_rbgall; kh1_vita_rbgall = atoi(v); } /* 2026-12-08 (vitagl.c) */
     else if (strcmp(line, "pendfast") == 0) kh1_vita_pendfast = atoi(v);
@@ -378,6 +420,9 @@ int kh1_keys_gpu(char *line, char *v) {
     else if (strcmp(line, "attrfast") == 0) { extern int kh1_vita_attrfast; kh1_vita_attrfast = atoi(v); } /* 0.0.46 */
     else if (strcmp(line, "matdedup") == 0) { extern int kh1_vita_matdedup; kh1_vita_matdedup = atoi(v); } /* 0.0.26, vitagl.c */
     else if (strcmp(line, "snapreuse") == 0) { extern int kh1_vita_snapreuse; kh1_vita_snapreuse = atoi(v); } /* 0.0.32 */
+    else if (strcmp(line, "datefetch") == 0) { extern int kh1_drawstate_datefetch; kh1_drawstate_datefetch = atoi(v); } /* #563, drawstate.c */
+    else if (strcmp(line, "headz") == 0) { extern int kh1_target_headz; kh1_target_headz = atoi(v); } /* #563, target.c */
+    else if (strcmp(line, "tgtalpha") == 0) { extern int kh1_gxm_tgtalpha; kh1_gxm_tgtalpha = atoi(v); } /* #564, gxmrec.c */
     else if (strcmp(line, "snapgpu") == 0) { extern int kh1_vita_snapgpu; kh1_vita_snapgpu = atoi(v); } /* 0.0.33 */
     else if (strcmp(line, "snapsize") == 0) { extern int kh1_vita_snapsize; kh1_vita_snapsize = atoi(v); } /* 2026-12-06 */
     else if (strcmp(line, "rbcache") == 0) { extern int kh1_vita_rbcache; kh1_vita_rbcache = atoi(v); } /* 0.0.23, vitagl.c */
@@ -449,6 +494,18 @@ void kh1_keys_gpu_log_window(int part) {
                              n, rd / n, wr / n, (u32)((unsigned long long)us * 1000 / all));
                 }
             }
+        }
+        { /* 2026-12-29 (#563, #564): the draws that test the frame's alpha, and those that sample a target's */
+            extern int kh1_drawstate_datefetch, kh1_gxm_tgtalpha, kh1_target_headz;
+            extern u32 kh1_gxm_date_draws[2], kh1_gxm_tgtalpha_draws, kh1_gxm_head_scenes;
+            static u32 d0[2], t0, h0;
+            const u32 a = kh1_gxm_date_draws[0] - d0[0], b = kh1_gxm_date_draws[1] - d0[1], t = kh1_gxm_tgtalpha_draws - t0,
+                      h = kh1_gxm_head_scenes - h0;
+            if (a | b | t | h)
+                vlog("kh1-vita: datefetch=%d: %u draws tested DATE by the stencil (a copy of the target each), %u in their own "
+                     "shader; tgtalpha=%d: %u draws read a sampled target's alpha on the PS2's scale; headz=%d: %u talking heads "
+                     "drawn with their depth buffer\n", kh1_drawstate_datefetch, a, b, kh1_gxm_tgtalpha, t, kh1_target_headz, h);
+            d0[0] += a; d0[1] += b; t0 += t; h0 += h;
         }
         break;
     case 4:
@@ -600,11 +657,12 @@ void kh1_keys_gpu_log_window(int part) {
         { /* #497 (vitagl.c pend_fmt): the uploads into a target's upper bits */
             extern int kh1_vita_pendhi;
             extern volatile u32 kh1_vita_ph_up[3], kh1_vita_ph_none, kh1_vita_ph_blk, kh1_vita_ph_mixed, kh1_vita_ph_px,
-                kh1_vita_ph_old;
+                kh1_vita_ph_old, kh1_vita_ph_copies;
             vlog("kh1-vita: pendhi=%d so far: %u T4HL, %u T4HH and %u T8H uploads into targets, %u of them into the display (no "
                  "bits there); %u blocks written, %u mixed with a colour upload; check mode (pendhi=2): %u pixels, %u whose "
-                 "colour pendhi=0 would have changed\n", kh1_vita_pendhi, kh1_vita_ph_up[0], kh1_vita_ph_up[1],
-                 kh1_vita_ph_up[2], kh1_vita_ph_none, kh1_vita_ph_blk, kh1_vita_ph_mixed, kh1_vita_ph_px, kh1_vita_ph_old);
+                 "colour pendhi=0 would have changed; %u copies of upper bits with a target on both sides (#543)\n",
+                 kh1_vita_pendhi, kh1_vita_ph_up[0], kh1_vita_ph_up[1], kh1_vita_ph_up[2], kh1_vita_ph_none, kh1_vita_ph_blk,
+                 kh1_vita_ph_mixed, kh1_vita_ph_px, kh1_vita_ph_old, kh1_vita_ph_copies);
         }
         { /* #481 (vitagl.c blit_map): the copies between targets by where their blocks really lie */
             extern int kh1_vita_blitmap;
@@ -656,6 +714,25 @@ void kh1_keys_gpu_log_window(int part) {
             c0 = c;
             u0 = us;
         }
+        { /* #520 (vitagl.c pk_takes, pkp_after) */
+            extern int kh1_vita_pkpart;
+            extern volatile u32 kh1_vita_pkp_fl, kh1_vita_pkp_part, kh1_vita_pkp_left, kh1_vita_pkp_checked,
+                kh1_vita_pkp_bad, kh1_vita_pkp_bad_px, kh1_vita_pend_cpu_rt[8];
+            static u32 f0, p0, l0, r0[8];
+            u32 f = kh1_vita_pkp_fl, p = kh1_vita_pkp_part, l = kh1_vita_pkp_left, r[8], k;
+            for (k = 0; k < 8; k++) {
+                r[k] = kh1_vita_pend_cpu_rt[k] - r0[k];
+                r0[k] += r[k];
+            }
+            vlog("kh1-vita: pkpart=%d: %u pendkeep flushes with blocks uploaded in part: %u of those from kept copies, %u "
+                 "blocks left to the CPU; blocks the CPU wrote into targets: display %u, 3D %u, slot capture %u, off-screen %u, "
+                 "others %u; check mode (pkpart=2) so far: %u flushes compared, %u differed (%u pixels)\n", kh1_vita_pkpart,
+                 f - f0, p - p0, l - l0, r[0], r[3], r[4], r[5], r[1] + r[2] + r[6] + r[7], kh1_vita_pkp_checked,
+                 kh1_vita_pkp_bad, kh1_vita_pkp_bad_px);
+            f0 = f;
+            p0 = p;
+            l0 = l;
+        }
         { /* #486 (cmdbuf.c tgt_at, tgtpsm=2) */
             extern int kh1_cmd_tgtpsm;
             extern volatile u32 kh1_cmd_tp_n[4], kh1_cmd_tp_false[4], kh1_cmd_tp_missed[4], kh1_cmd_tp_other[4],
@@ -670,6 +747,41 @@ void kh1_keys_gpu_log_window(int part) {
                 vlog("kh1-vita: tgtpsm=%d so far: %u scenes no longer ended, %u ended that were not; %u compared, %u "
                      "differed\n", kh1_cmd_tgtpsm, kh1_cmd_tp_saved, kh1_cmd_tp_added, kh1_cmd_tp_checked, kh1_cmd_tp_bad);
             }
+        }
+        { /* #526 (host/ovr/screentint.c, cmdbuf.c tint_prim): only once the filter has run */
+            extern int kh1_cmd_tintgpu;
+            extern u32 kh1_tint_stat[6];
+            extern volatile u32 kh1_cmd_tint_n, kh1_cmd_tint_grey_n, kh1_cmd_tint_miss;
+            static u32 s0[6];
+            u32 n[6], k, any = 0;
+            for (k = 0; k < 6; k++) {
+                n[k] = kh1_tint_stat[k] - s0[k];
+                s0[k] += n[k];
+                any |= kh1_tint_stat[k];
+            }
+            if (any)
+                vlog("kh1-vita: tintgpu=%d: the tint filter's pictures: %u by the GPU, %u of them with a fade's grey picture; "
+                     "%u by the game's store and load (%u with a task that needs the stored picture, %u the filter's last, "
+                     "%u no GPU way); %u stores at an end; so far %u by the GPU, %u + %u draws, %u not made\n",
+                     kh1_cmd_tintgpu, n[0], n[1], n[2] + n[3] + n[4], n[2], n[3], n[4], n[5], kh1_tint_stat[0],
+                     kh1_cmd_tint_n, kh1_cmd_tint_grey_n, kh1_cmd_tint_miss);
+        }
+        { /* #534 (cmdbuf.c edge_shift): only in a window with such a sprite */
+            extern int kh1_cmd_tgtedge;
+            extern volatile u32 kh1_cmd_tgtedge_n;
+            static u32 s0;
+            u32 n = kh1_cmd_tgtedge_n - s0;
+            s0 += n;
+            if (n) vlog("kh1-vita: tgtedge=%d: %u sprites of a target sampled half a texel on\n", kh1_cmd_tgtedge, n);
+        }
+        { /* #546 (dmawalk.c hud_send): under the wide view, or after it (the menu leaves the table there with nothing to stretch) */
+            extern int kh1_dma_widecopy;
+            extern u32 kh1_dma_widecopy_n;
+            static u32 s0;
+            u32 n = kh1_dma_widecopy_n - s0;
+            s0 += n;
+            if (n) vlog("kh1-vita: widecopy=%d: %u full-screen copies, their own half texel %s\n", kh1_dma_widecopy, n,
+                        kh1_dma_widecopy ? "kept" : "stretched with the picture, as before");
         }
         { /* #434 (passinfo=1, vitagl.c): what each pass drew this window */
             extern int kh1_vita_passinfo;

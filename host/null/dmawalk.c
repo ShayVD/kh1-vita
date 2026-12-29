@@ -25,6 +25,7 @@
  * (host/null/gsmem.c, session 80), and KH1_HOST_TRACE=5 also prints each send's uploads. */
 #include "common.h"
 #include "dmawalk.h"
+#include "platform/canvas.h"
 #include "platform/pppnat.h"
 #include "gsregs.h"
 #include "gsmem.h"
@@ -812,7 +813,7 @@ static void w_native(const u32 *a, const u32 *d, u32 n) {
     native_run(d, n, 0);
 }
 static void w_xshift(const u32 *a, const u32 *d, u32 n) { kh1_gs_xshift((s32)a[0]); }
-static void w_xstretch(const u32 *a, const u32 *d, u32 n) { kh1_gs_xstretch((s32)a[0], (s32)a[1], a[2]); }
+static void w_xstretch(const u32 *a, const u32 *d, u32 n) { kh1_gs_xstretch((s32)a[0], (s32)a[1], a[2], (s32)a[3]); }
 static void w_path1(const u32 *a, const u32 *d, u32 n) { kh1_gs_path1(); }
 static void w_path1n(const u32 *a, const u32 *d, u32 n) { kh1_gs_path1_n(a[0]); } /* 0.0.31: natgrid=2's runs */
 
@@ -824,7 +825,7 @@ static void w_path1n(const u32 *a, const u32 *d, u32 n) { kh1_gs_path1_n(a[0]); 
 int kh1_dma_hudmemo = 1;
 u32 kh1_dma_hudmemo_put, kh1_dma_hudmemo_kept;
 static int hm_known_shift, hm_known_str;
-static s32 hm_shift, hm_str[3];
+static s32 hm_shift, hm_str[4];
 static void gs_xshift(s32 x) {
     u32 a = (u32)x;
     if (kh1_dma_hudmemo && hm_known_shift && hm_shift == x) {
@@ -837,9 +838,9 @@ static void gs_xshift(s32 x) {
     kh1_gsq_put(w_xshift, &a, 1, 0, 0);
 }
 
-static void gs_xstretch(s32 x0, s32 w, u32 what) {
-    u32 a[3];
-    if (kh1_dma_hudmemo && hm_known_str && hm_str[0] == x0 && hm_str[1] == w && hm_str[2] == (s32)what) {
+static void gs_xstretch(s32 x0, s32 w, u32 what, s32 off) {
+    u32 a[4];
+    if (kh1_dma_hudmemo && hm_known_str && hm_str[0] == x0 && hm_str[1] == w && hm_str[2] == (s32)what && hm_str[3] == off) {
         kh1_dma_hudmemo_kept++;
         return;
     }
@@ -847,11 +848,13 @@ static void gs_xstretch(s32 x0, s32 w, u32 what) {
     hm_str[0] = x0;
     hm_str[1] = w;
     hm_str[2] = (s32)what;
+    hm_str[3] = off;
     kh1_dma_hudmemo_put++;
     a[0] = (u32)x0;
     a[1] = (u32)w;
     a[2] = what;
-    kh1_gsq_put(w_xstretch, a, 3, 0, 0);
+    a[3] = (u32)off;
+    kh1_gsq_put(w_xstretch, a, 4, 0, 0);
 }
 
 /* #325 (docs/gs-conv-worker.md "The GS path's blocks as recording runs"; config.txt gifrec=, host KH1_HOST_GIFREC; 1
@@ -2598,13 +2601,49 @@ void kh1_dma_hud_anchors(const KH1HudAnchor *tab, int n, u32 via, u32 via_n, s32
 static const KH1FullScreen *fs_tab;
 static int fs_n;
 static s32 fs_x0, fs_w;
+static u32 fs_what; /* the stretch of the send being walked (hud_send), 0 none */
+static int fs_ref0; /* #414: the first row of a packet queued by reference (KH1_FS_REF), fs_n without one */
+
+/* #546 (dmawalk.h, vita-build.md "Wide screen"): a listed copy's own offset between X and u, kept as it is */
+int kh1_dma_widecopy = 1;
+u32 kh1_dma_widecopy_n;
 
 void kh1_dma_fullscreen(const KH1FullScreen *tab, int n, s32 x0, s32 w) {
+#ifdef KH1_HOST
+    const char *e = getenv("KH1_HOST_WIDECOPY");
+    if (e) kh1_dma_widecopy = atoi(e) != 0;
+#endif
     fs_tab = tab;
     fs_n = n;
     fs_x0 = x0;
     fs_w = w;
-    gs_xstretch(0, 0, 0);
+    fs_what = 0;
+    for (fs_ref0 = 0; fs_ref0 < n && !(tab[fs_ref0].what & KH1_FS_REF); fs_ref0++) ;
+    gs_xstretch(0, 0, 0, 0);
+}
+
+/* #414 (vita-build.md "Wide screen"): a chain built at run time that queues a listed packet by reference: the underwater
+ * sway's (sceneeff.c func_001032b0: func_00106cd0's REF tags, sent by func_00106d48) starts with the copy of the target
+ * into the Z area, the data of the lens grid's send, so its start is no row's and the copy stayed 4:3 while the
+ * columns that draw it back, written from C, were the view's: the whole picture was 4:3 and moved right by the margin.
+ * The reference's own qwords are stretched (gs_ref_stretch before them, and back to none after them); a send with a row
+ * of its own keeps that row's.  0, nothing to stretch */
+static int gs_ref_stretch(u32 data) {
+    int i;
+    if (fs_what) return 0;
+    for (i = fs_ref0; i < fs_n; i++)
+        if (fs_tab[i].what & KH1_FS_REF && (u32)(unsigned long)fs_tab[i].send == data) {
+            u32 what = fs_tab[i].what & ~(u32)KH1_FS_REF;
+            s32 off = fs_tab[i].off;
+            kh1_dma_widecopy_n += off != 0;
+            if (kh1_dma_widecopy)
+                gs_xstretch(fs_x0, fs_w, what, off);
+            else /* (#414's form: the origin moved by what the stretch adds to the offset.  Right to a sixteenth, but the
+                  * host's 512-wide model reads the copy back by that origin, gsregs.c uorg, and was a texel off) */
+                gs_xstretch(fs_x0 + off - kh1_canvas_stretch_u(off, fs_w), fs_w, what, 0);
+            return 1;
+        }
+    return 0;
 }
 
 /* 2026-11-11 (vita-build.md "Wide screen"): the gauges' face picture (gauge.nostrict.c func_00242c08, after each
@@ -2648,12 +2687,16 @@ static void hud_send(u32 tadr) {
     int i;
     if (fs_n) {
         u32 what = 0;
+        s32 off = 0;
         for (i = 0; i < fs_n; i++)
-            if ((u32)(unsigned long)fs_tab[i].send == tadr) {
+            if ((u32)(unsigned long)fs_tab[i].send == tadr && !(fs_tab[i].what & KH1_FS_REF)) {
                 what = fs_tab[i].what;
+                off = fs_tab[i].off;
                 break;
             }
-        gs_xstretch(fs_x0, fs_w, what);
+        fs_what = what;
+        kh1_dma_widecopy_n += off != 0;
+        gs_xstretch(fs_x0, fs_w, what, kh1_dma_widecopy ? off : 0);
     }
     if (!hud_n) return;
     if (tadr - hud_via < hud_via_n) {
@@ -6551,8 +6594,11 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             }
             if (tte && (t[2] || t[3])) tte_hi++;
             if (ch == 2) {
-                const char *wh = id == 0 || id == 3 || id == 4 ? where(data, qwc * 16) : 0;
+                int by_ref = id == 0 || id == 3 || id == 4;
+                const char *wh = by_ref ? where(data, qwc * 16) : 0;
+                int st = by_ref && fs_ref0 < fs_n && gs_ref_stretch(data); /* #414: a listed packet queued by reference */
                 gs_block_ref(&g, (u32 *)(unsigned long)data, qwc, wh && wh[0] == 'i');
+                if (st) gs_xstretch(fs_x0, fs_w, 0, 0);
             } else {
                 /* 2026-11-18 (natfar, natmap.h, docs/dma-vif-native.md 4a): a far mesh's block (tag 4 of REF program,
                  * matrix, projection, header, block, END) drawn from natmap's room once the set-up tags before it ran; the

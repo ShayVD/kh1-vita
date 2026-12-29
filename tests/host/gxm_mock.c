@@ -4,8 +4,9 @@
  * so gxm.c's calls are checked against the real prototypes and struct layouts.
  *
  *   - a "compiled program" is the Cg text itself (shark_compile_shader_extended copies it): parameters are read
- *     from main()'s list, and a draw runs the vertex and fragment text through shadergen.c's interpreter
- *     (kh1_shader_run), so the shaders gxm.c binds are the ones that run;
+ *     from main()'s list, and a draw runs the vertex and fragment text by shadergen.c's statement forms (its
+ *     interpreter, kh1_shader_run, or the same statements decoded once: KH1_HOST_GXM_TEXT below), so the shaders
+ *     gxm.c binds are the ones that run;
  *   - the rasteriser: GXM's viewport, pixel centres, a top-left rule, attributes interpolated linearly (w is 1),
  *     the region clip (per pixel), depth (24 bits) and stencil in the depth-stencil memory, the fragment
  *     program's blend and write mask, UCHAR4 output; textures RGBA8 / U1U5U5U5 / P8 / P4, point or bilinear,
@@ -24,7 +25,10 @@
  * from and the blended or alpha-tested writes it covered opaquely (tools/host/filltable.py makes the fill table of a
  * picture from them), and the calls' dump gives each GS path draw's box, alpha range and first colour;
  * KH1_HOST_GXM_NORASTER=1 that dump alone, no picture; KH1_HOST_GXM_SPARSE=S every S-th pixel each way and the edges
- * (two runs' hashes compared in minutes).  bgkeep's keep scene is rasterised in any frame.  Not part of the PS2 build. */
+ * (two runs' hashes compared in minutes).  bgkeep's keep scene is rasterised in any frame.
+ * #519 (docs/autopilot-routes.md "Picture hashes on the item menu"): a shader's text is decoded once and a pixel runs the
+ * decoded statements; KH1_HOST_GXM_TEXT=1 reads the text again for every pixel, as before, 2 runs both, compares every
+ * variable and counts the runs that differ.  Not part of the PS2 build. */
 #include <psp2/gxm.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
@@ -90,6 +94,7 @@ typedef struct {
     int frag, kh1;            /* kh1: shadergen's text (the interpreter runs it) */
     int nparam;
     struct SceGxmProgramParameter param[24]; /* 2026-11-07: 16 -> 24 (the four-bone skinned shaders' 11 inputs) */
+    struct Code *code;        /* #519: the text decoded, at its first run */
     char text[];
 } MockProg;
 
@@ -162,6 +167,7 @@ unsigned int sceGxmProgramParameterGetResourceIndex(const SceGxmProgramParameter
 typedef struct {
     MockProg *p; int nattr; SceGxmVertexAttribute a[KH1_VTX_ATTRS]; u32 stride; int colclamp;
     int ix16; /* 2026-11-03: SCE_GXM_INDEX_SOURCE_INDEX_16BIT: the Vita fetches an index's low 16 bits only */
+    int sv_known, sv[KH1_VTX_ATTRS]; /* #519: each attribute's shader variable (-1 none), looked up by name once */
 } MockVP;
 typedef struct { MockProg *p; int blend; SceGxmBlendInfo bi; int fetch; } MockFP;
 
@@ -331,6 +337,7 @@ static int draw_reads; /* the draw being rasterised reads the target (a blend, a
  * kept background is drawn once, in whatever frame its draws had stayed the same for long enough: its scene is
  * rasterised in any frame, or a later picture would copy a target that was never drawn */
 static int scene_keep;
+static u32 keep_px; /* #519: g.pixels at the keep scene's begin */
 static u32 frame;
 static struct { u32 scenes, px, zl, zs, frag, fetch, blend, draws, verts, tris; } cf; /* the frame's totals */
 static u32 cscene;
@@ -447,6 +454,7 @@ static void do_begin(const SceGxmColorSurface *cs, const SceGxmDepthStencilSurfa
     }
     if (popq) memset(popq, 0, (size_t)g.ch * g.cstride);
     t_op = t_hid = t_cost = 0;
+    keep_px = g.pixels;
     g.c_zload = (ds->zlsControl & 2) != 0;
     g.c_zstore = (ds->zlsControl & 4) != 0;
     if (!(ds->zlsControl & 4)) { /* not to be stored: the memory as it is, put back at the end */
@@ -508,6 +516,8 @@ static void do_end(void) {
         cf.verts += g.c_verts;
         cf.tris += g.c_tris;
     }
+    if (scene_keep && g.col) /* #519: seconds of work in a frame that is no picture's: said, so a slow frame is not taken for a hang */
+        printf("kh1-gxm-mock: a kept background rasterised in frame %u: %u pixels\n", frame, g.pixels - keep_px);
     cscene++;
     g.col = 0;
 }
@@ -611,24 +621,278 @@ static const struct SceGxmProgramParameter *param(const MockProg *p, int kind, i
     return 0;
 }
 
-static void uniforms(const MockProg *p, const f32 *buf, KH1ShaderRun *r) {
-    static const char *names[] = { "u_a", "u_b", "u_r", "u_c", "u_xf" };
-    static const int sv[] = { KH1_SV_UA, KH1_SV_UB, KH1_SV_UR, KH1_SV_UC, KH1_SV_UXF };
-    int i, j;
+/* ---- #519: a shader's text decoded once ----
+ * kh1_shader_run reads the text again for every pixel: under qemu ~0.1-0.3 ms each, so the 2.5-4 M pixels of a menu's kept
+ * background (bgkeep's scene, rasterised in any frame) took many minutes, in which no frame was drawn and the game, whose
+ * frames the queue holds, stood still.  Here each body line becomes an Op (its form by kh1_shader_forms' own text, its
+ * operands as indices into KH1ShaderRun.v), by the same rules in the same order.  A program with a line this does not know
+ * runs by its text, as before */
+enum { OP_MOV, OP_ADD, OP_SUB, OP_MUL, OP_MAD, OP_DIV, OP_FLOORMUL, OP_FLOORMUL3, OP_CEILMUL, OP_ROUND, OP_MIN, OP_CLAMP,
+       OP_STEP, OP_LERP, OP_TEX, OP_TEXP, OP_DOTM, OP_CLIP, OP_NONE };
+static const struct { const char *form; u8 op, no; } op_forms[] = {
+    { "%", OP_MOV, 1 }, { "% + %", OP_ADD, 2 }, { "% - %", OP_SUB, 2 }, { "% * %", OP_MUL, 2 }, { "% * % + %", OP_MAD, 3 },
+    { "% / %", OP_DIV, 2 }, { "floor(% * %)", OP_FLOORMUL, 2 }, { "floor(% * % * %)", OP_FLOORMUL3, 3 },
+    { "ceil(% * %)", OP_CEILMUL, 2 }, { "floor(% * % + %)", OP_ROUND, 3 }, { "min(%, %)", OP_MIN, 2 },
+    { "clamp(%, %, %)", OP_CLAMP, 3 }, { "step(%, %)", OP_STEP, 2 }, { "lerp(%, %, %)", OP_LERP, 3 },
+    { "tex2D(tex, %)", OP_TEX, 1 }, { "tex2Dproj(tex, %)", OP_TEXP, 1 }, { "dot(u_m[(int)%], %)", OP_DOTM, 2 },
+    { "clip(%)", OP_CLIP, 1 },
+};
+typedef struct { u8 n, lit, ix[4]; f32 c; } Opnd;    /* n components, each v[0][ix[i]], or the literal c */
+typedef struct { u8 op, w, nd, vn, dst[4]; Opnd o[3]; } Op; /* w components computed; nd written, from a value of vn */
+struct Code {
+    int text;                 /* a line not decoded: run the text */
+    int nat;                  /* "__nativecolor": the output holds bytes */
+    u32 n;
+    const struct SceGxmProgramParameter *samp;
+    int um;                   /* u_m's first word in the uniform buffer, or -1 */
+    int nu;
+    struct { u8 sv; u16 at; } u[24]; /* the uniforms: variable, first word */
+    Op op[];
+};
+static int text_mode;         /* KH1_HOST_GXM_TEXT: 1 the text for every run, 2 both and compare */
+static u32 text_runs, text_bad, text_undecoded;
+
+static int op_scalar(u32 i) {
+    return i == KH1_SV_FOG || i == KH1_SV_OFOG || i == KH1_SV_MI || i == KH1_SV_MI2 || i == KH1_SV_MI3 || i == KH1_SV_MI4 || i == KH1_SV_SI;
+}
+static int op_var(const char *s, u32 n, u8 ix[4], u32 *cnt, u32 *var) {
+    static const struct { const char *name; int sv; } vars[] = {
+        { "col", KH1_SV_COL }, { "tc", KH1_SV_TC }, { "fog", KH1_SV_FOG }, { "pos", KH1_SV_POS }, { "dst", KH1_SV_DST },
+        { "u_a", KH1_SV_UA }, { "u_b", KH1_SV_UB }, { "u_r", KH1_SV_UR }, { "u_c", KH1_SV_UC }, { "u_xf", KH1_SV_UXF },
+        { "r0", KH1_SV_R0 }, { "r1", KH1_SV_R1 }, { "r2", KH1_SV_R2 }, { "r3", KH1_SV_R3 }, { "r4", KH1_SV_R4 }, { "r5", KH1_SV_R5 },
+        { "r6", KH1_SV_R6 }, { "r7", KH1_SV_R7 }, { "ocolor", KH1_SV_OCOLOR }, { "opos", KH1_SV_OPOS }, { "ocol", KH1_SV_OCOL },
+        { "otc", KH1_SV_OTC }, { "ofog", KH1_SV_OFOG }, { "mi", KH1_SV_MI }, { "mi2", KH1_SV_MI2 }, { "pos2", KH1_SV_POS2 },
+        { "mi3", KH1_SV_MI3 }, { "pos3", KH1_SV_POS3 }, { "mi4", KH1_SV_MI4 }, { "pos4", KH1_SV_POS4 }, { "nrm", KH1_SV_NRM },
+        { "ci", KH1_SV_CI }, { "si", KH1_SV_SI }, { "mi45", KH1_SV_MI45 }, { "pos5", KH1_SV_POS5 } };
+    u32 l, i, j;
+    for (l = 0; l < n && s[l] != '.'; l++) ;
+    for (i = 0; i < sizeof vars / sizeof vars[0]; i++)
+        if (strlen(vars[i].name) == l && !memcmp(vars[i].name, s, l)) break;
+    if (i == sizeof vars / sizeof vars[0]) return 0;
+    *var = i = (u32)vars[i].sv;
+    if (l == n) {
+        *cnt = op_scalar(i) ? 1 : 4;
+        for (j = 0; j < 4; j++) ix[j] = (u8)(i * 4 + (*cnt == 1 ? 0 : j));
+        return 1;
+    }
+    *cnt = n - l - 1;
+    if (*cnt < 1 || *cnt > 4) return 0;
+    for (j = 0; j < *cnt; j++) {
+        const char *c = memchr("xyzw", s[l + 1 + j], 4);
+        if (!c || (op_scalar(i) && *c != 'x')) return 0;
+        ix[j] = (u8)(i * 4 + (u32)(*c == 'w' ? 3 : *c - 'x'));
+    }
+    if (*cnt == 1) ix[1] = ix[2] = ix[3] = ix[0]; /* (a scalar widens) */
+    return 1;
+}
+static int op_literal(const char *s, u32 n, f32 *out) { /* shadergen.c's literal(), step for step: the same value */
+    u32 i = 0;
+    int neg = 0, dot = 0;
+    double v = 0.0, scale = 1.0;
+    if (i < n && s[i] == '-') { neg = 1; i++; }
+    if (i == n) return 0;
+    for (; i < n; i++) {
+        if (s[i] == '.') { if (dot) return 0; dot = 1; continue; }
+        if (s[i] < '0' || s[i] > '9') return 0;
+        if (dot) { scale /= 10.0; v += (s[i] - '0') * scale; }
+        else v = v * 10.0 + (s[i] - '0');
+    }
+    *out = (f32)(neg ? -v : v);
+    return 1;
+}
+static int op_match(const char *s, u32 n, const char *p, Opnd *o) {
+    u32 i = 0, no = 0, var, cnt;
+    for (; *p; p++) {
+        if (*p == '%') {
+            u32 t = i;
+            while (i < n && ((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '_' ||
+                             s[i] == '.' || s[i] == '-')) i++;
+            if (i == t || no == 3) return 0;
+            memset(&o[no], 0, sizeof o[no]);
+            if (op_literal(s + t, i - t, &o[no].c)) { o[no].lit = 1; o[no].n = 1; }
+            else if (op_var(s + t, i - t, o[no].ix, &cnt, &var)) o[no].n = (u8)cnt;
+            else return 0;
+            no++;
+            continue;
+        }
+        if (i == n || s[i] != *p) return 0;
+        i++;
+    }
+    return i == n;
+}
+/* one body line into q: 0 when the interpreter would call it bad (or this cannot tell) */
+static int op_line(const char *s, u32 n, Op *q) {
+    const char **forms;
+    const u32 *uses;
+    u32 nf = kh1_shader_forms(&forms, &uses), f, k = 0, e = 0, var, cnt, i, w;
+    int clip;
+    memset(q, 0, sizeof *q);
+    while (n && (s[n - 1] == ' ' || s[n - 1] == '\r')) n--;
+    if (!n || s[n - 1] != ';') return 0;
+    n--;
+    clip = n >= 5 && !memcmp(s, "clip(", 5);
+    if (!clip) {
+        for (; e + 2 < n && !(s[e] == ' ' && s[e + 1] == '=' && s[e + 2] == ' '); e++) ;
+        if (e + 2 >= n || !op_var(s, e, q->dst, &cnt, &var) || var < KH1_SV_R0) return 0;
+        q->nd = (u8)cnt;
+        s += e + 3;
+        n -= e + 3;
+    }
+    for (f = 0; f < nf; f++) { /* the forms in the table's order, the first that matches; clip() is a statement of its own */
+        if ((strncmp(forms[f], "clip(", 5) == 0) != clip) continue;
+        if (op_match(s, n, forms[f], q->o)) break;
+    }
+    if (f == nf) return 0;
+    for (k = 0; k < sizeof op_forms / sizeof op_forms[0]; k++)
+        if (!strcmp(op_forms[k].form, forms[f])) break;
+    if (k == sizeof op_forms / sizeof op_forms[0]) return 0; /* a form added to shadergen.c only */
+    q->op = op_forms[k].op;
+    if (q->op == OP_DOTM) {
+        if (q->o[0].n != 1 || q->o[1].n != 4) return 0;
+        q->vn = 1;
+    } else if (q->op == OP_TEX || q->op == OP_TEXP) {
+        if (q->o[0].n < (q->op == OP_TEXP ? 3 : 2)) return 0;
+        q->vn = 4;
+    } else {
+        for (w = q->o[0].n, i = 1; i < op_forms[k].no; i++) { /* a scalar widens, other sizes must agree */
+            if (w == 1 || w == q->o[i].n) w = q->o[i].n;
+            else if (q->o[i].n != 1) return 0;
+        }
+        q->vn = q->w = (u8)w;
+    }
+    return clip || q->vn == 1 || q->vn == q->nd;
+}
+static struct Code *decode(MockProg *p) {
+    static const struct { const char *name; int sv; } un[] = { { "u_a", KH1_SV_UA }, { "u_b", KH1_SV_UB }, { "u_r", KH1_SV_UR },
+                                                               { "u_c", KH1_SV_UC }, { "u_xf", KH1_SV_UXF } };
+    struct Code *c;
+    const char *t = p->text, *e, *s;
+    u32 lines = 1;
+    int body = 0, i, j;
+    for (e = t; *e; e++) lines += *e == '\n';
+    c = (struct Code *)calloc(1, sizeof *c + lines * sizeof(Op));
+    c->um = -1;
+    c->samp = param(p, P_SAMPLER, 0);
     for (i = 0; i < 5; i++)
         for (j = 0; j < p->nparam; j++)
-            if (p->param[j].kind == P_UNIFORM && !strcmp(p->param[j].name, names[i])) memcpy(r->v[sv[i]], buf + p->param[j].index * 4, 16);
+            if (p->param[j].kind == P_UNIFORM && !strcmp(p->param[j].name, un[i].name)) {
+                c->u[c->nu].sv = (u8)un[i].sv;
+                c->u[c->nu++].at = (u16)(p->param[j].index * 4);
+            }
+    for (j = 0; j < p->nparam; j++)
+        if (p->param[j].kind == P_UNIFORM && !strcmp(p->param[j].name, "u_m")) c->um = p->param[j].index * 4;
+    for (; *t; t = *e ? e + 1 : e) { /* kh1_shader_run's walk */
+        for (e = t; *e && *e != '\n'; e++) ;
+        for (s = t; s < e && *s == ' '; s++) ;
+        if (!body && e - s > 14 && !memcmp(s, "__nativecolor ", 14)) c->nat = 1;
+        if (s < e && *s == '{') body = 1;
+        else if (s < e && *s == '}') body = 0;
+        else if (body && s < e && !(s + 1 < e && s[0] == '/' && s[1] == '/') && !(e - s > 7 && !memcmp(s, "float4 ", 7))) {
+            if (op_line(s, (u32)(e - s), &c->op[c->n])) c->n++;
+            else if (!c->text) {
+                c->text = 1;
+                text_undecoded++;
+                printf("kh1-gxm-mock: a shader line not decoded, its text is run instead: %.*s\n", (int)(e - s), s);
+            }
+        }
+    }
+    p->code = c;
+    return c;
+}
+static f32 op_floor(f32 x) { /* shadergen.c's flo() */
+    s32 i = (s32)x;
+    return (f32)(x < (f32)i ? i - 1 : i);
+}
+static void code_run(const struct Code *c, KH1ShaderRun *r) {
+    f32 *v = r->v[0];
+    const Op *q = c->op, *end = q + c->n;
+    u32 i;
+    r->discarded = 0;
+    r->lines = r->bad = r->bad_line = 0;
+    memset(r->v[KH1_SV_R0], 0, 8 * sizeof r->v[0]);
+    for (; q < end; q++) {
+        const f32 *pa = q->o[0].lit ? &q->o[0].c : v, *pb = q->o[1].lit ? &q->o[1].c : v, *pc = q->o[2].lit ? &q->o[2].c : v;
+        const u8 *ia = q->o[0].ix, *ib = q->o[1].ix, *ic = q->o[2].ix; /* (a literal's are all 0) */
+        f32 t[4];
+#define EACH(x) for (i = 0; i < q->w; i++) { f32 a = pa[ia[i]]; t[i] = (x); } break
+#define EACH2(x) for (i = 0; i < q->w; i++) { f32 a = pa[ia[i]], b = pb[ib[i]]; t[i] = (x); } break
+#define EACH3(x) for (i = 0; i < q->w; i++) { f32 a = pa[ia[i]], b = pb[ib[i]], d = pc[ic[i]]; t[i] = (x); } break
+        switch (q->op) {
+        case OP_MOV: EACH(a);
+        case OP_ADD: EACH2(a + b);
+        case OP_SUB: EACH2(a - b);
+        case OP_MUL: EACH2(a * b);
+        case OP_MAD: EACH3(a * b + d);
+        case OP_DIV: EACH2(a / b);
+        case OP_FLOORMUL: EACH2(op_floor(a * b));
+        case OP_FLOORMUL3: EACH3(op_floor(a * b * d));
+        case OP_CEILMUL: EACH2(-op_floor(-(a * b)));
+        case OP_ROUND: EACH3(op_floor(a * b + d));
+        case OP_MIN: EACH2(a < b ? a : b);
+        case OP_CLAMP: EACH3(a < b ? b : a > d ? d : a);
+        case OP_STEP: EACH2(b >= a ? 1.0f : 0.0f);
+        case OP_LERP: EACH3(a + (b - a) * d);
+        case OP_TEX:
+            if (!r->tex) { r->bad++; continue; }
+            r->tex(r->ctx, pa[ia[0]], pa[ia[1]], t);
+            break;
+        case OP_TEXP:
+            if (!r->tex) { r->bad++; continue; }
+            r->tex(r->ctx, pa[ia[0]] / pa[ia[2]], pa[ia[1]] / pa[ia[2]], t);
+            break;
+        case OP_DOTM: {
+            s32 row = (s32)pa[ia[0]];
+            if (!r->um || row < 0 || (u32)row >= r->um_rows) { r->bad++; continue; }
+            t[0] = r->um[row * 4] * pb[ib[0]] + r->um[row * 4 + 1] * pb[ib[1]] + r->um[row * 4 + 2] * pb[ib[2]] + r->um[row * 4 + 3] * pb[ib[3]];
+            break;
+        }
+        case OP_CLIP:
+            for (i = 0; i < q->w; i++)
+                if (pa[ia[i]] < 0.0f) r->discarded = 1;
+            r->lines++;
+            continue;
+        }
+        r->lines++;
+        for (i = 0; i < q->nd; i++) v[q->dst[i]] = t[q->vn == 1 ? 0 : i];
+    }
+    if (c->nat)
+        for (i = 0; i < 4; i++) r->v[KH1_SV_OCOLOR][i] /= 255.0f;
+}
+static void run_shader(const MockProg *p, KH1ShaderRun *r) {
+    const struct Code *c = p->code;
+    if (text_mode == 1 || c->text) { kh1_shader_run(p->text, r); return; }
+    if (text_mode == 2) {
+        KH1ShaderRun x = *r;
+        kh1_shader_run(p->text, &x);
+        code_run(c, r);
+        text_runs++;
+        if (memcmp(x.v, r->v, sizeof x.v) || x.discarded != r->discarded || x.bad != r->bad || x.lines != r->lines) {
+            if (text_bad++ < 8)
+                printf("kh1-gxm-mock: a decoded shader differs from its text: output %g %g %g %g for %g %g %g %g, discarded %d for %d, "
+                       "%u lines for %u: '%.60s'\n", r->v[KH1_SV_OCOLOR][0], r->v[KH1_SV_OCOLOR][1], r->v[KH1_SV_OCOLOR][2], r->v[KH1_SV_OCOLOR][3],
+                       x.v[KH1_SV_OCOLOR][0], x.v[KH1_SV_OCOLOR][1], x.v[KH1_SV_OCOLOR][2], x.v[KH1_SV_OCOLOR][3], r->discarded, x.discarded,
+                       r->lines, x.lines, p->text);
+            *r = x;
+        }
+        return;
+    }
+    code_run(c, r);
+}
+
+static void uniforms(const struct Code *c, const f32 *buf, KH1ShaderRun *r) {
+    int i;
+    for (i = 0; i < c->nu; i++) memcpy(r->v[c->u[i].sv], buf + c->u[i].at, 16);
 }
 
 static void vertex(u32 idx, Vary *o) {
     KH1ShaderRun r;
+    const struct Code *code = g.vp->p->code;
     int i;
     memset(&r, 0, sizeof r);
     for (i = 0; i < g.vp->nattr; i++) {
         const SceGxmVertexAttribute *a = &g.vp->a[i];
-        const struct SceGxmProgramParameter *p = param(g.vp->p, P_IN, a->regIndex);
         const u8 *src = g.stream + idx * g.vp->stride + a->offset;
-        int sv = p ? sv_of(p->name) : -1, c;
+        int sv = g.vp->sv[i], c;
         if (sv < 0) { g.lost++; continue; }
         r.v[sv][3] = 1.0f;
         for (c = 0; c < a->componentCount && c < 4; c++) {
@@ -636,13 +900,12 @@ static void vertex(u32 idx, Vary *o) {
             else r.v[sv][c] = (f32)src[c] / 255.0f;
         }
     }
-    uniforms(g.vp->p, g.vub, &r);
-    for (i = 0; i < g.vp->p->nparam; i++) /* a native shader's matrices (natdraw.h) */
-        if (g.vp->p->param[i].kind == P_UNIFORM && !strcmp(g.vp->p->param[i].name, "u_m")) {
-            r.um = g.vub + g.vp->p->param[i].index * 4;
-            r.um_rows = KH1_NAT_MATS * 4;
-        }
-    kh1_shader_run(g.vp->p->text, &r);
+    uniforms(code, g.vub, &r);
+    if (code->um >= 0) { /* a native shader's matrices (natdraw.h) */
+        r.um = g.vub + code->um;
+        r.um_rows = KH1_NAT_MATS * 4;
+    }
+    run_shader(g.vp->p, &r);
     if (r.bad) g.lost++;
     memcpy(o->c, r.v[KH1_SV_OPOS], 16);
     o->iw = 0;
@@ -697,7 +960,7 @@ static f32 factor(u32 f, f32 sa, f32 da) {
 static void pixel(s32 x, s32 y, const Vary *v) {
     KH1ShaderRun r;
     const MockProg *fp = g.fp->p;
-    const struct SceGxmProgramParameter *sp = param(fp, P_SAMPLER, 0);
+    const struct SceGxmProgramParameter *sp = fp->code->samp;
     u32 *z = &g.z[y * g.zstride + x], *c = &g.col[y * g.cstride + x], st = *z >> 24, zv, out = 0, i;
     int zsame = 0;
     f32 o[4];
@@ -709,10 +972,10 @@ static void pixel(s32 x, s32 y, const Vary *v) {
     r.v[KH1_SV_POS][1] = (f32)y + 0.5f;
     r.v[KH1_SV_POS][3] = 1.0f;
     for (i = 0; i < 4; i++) r.v[KH1_SV_DST][i] = (f32)(*c >> i * 8 & 0xFF);
-    uniforms(fp, g.fub, &r);
+    uniforms(fp->code, g.fub, &r);
     r.tex = sample;
     r.ctx = sp ? &g.tex[sp->index] : 0;
-    kh1_shader_run(fp->text, &r);
+    run_shader(fp, &r);
     if (r.bad) g.lost++;
     g.n_in++;
     g.c_frag++;
@@ -929,6 +1192,16 @@ static void do_draw(SceGxmPrimitiveType t, const void *ix, int ix32, unsigned in
     if (!(g.raster || scene_keep) || !g.col || !g.vp || !g.fp) return;
     if (!g.vp->p->kh1 || !g.fp->p->kh1) return; /* the present's own pair: not interpreted */
     if (t != SCE_GXM_PRIMITIVE_TRIANGLES) { g.lost++; return; }
+    if (!g.vp->p->code) decode(g.vp->p);
+    if (!g.fp->p->code) decode(g.fp->p);
+    if (!g.vp->sv_known) {
+        int k;
+        for (k = 0; k < g.vp->nattr; k++) {
+            const struct SceGxmProgramParameter *pp = param(g.vp->p, P_IN, g.vp->a[k].regIndex);
+            g.vp->sv[k] = pp ? sv_of(pp->name) : -1;
+        }
+        g.vp->sv_known = 1;
+    }
     msk = g.vp->ix16 ? 0xFFFFu : ~0u;
     { /* 2026-11-11: the draw's first and last vertex probed (a byte each, through a pipe: EFAULT, not a fault, when
        * unmapped), so a draw indexing past its stream is a line and a skipped draw instead of a SIGSEGV in vertex();
@@ -1163,6 +1436,8 @@ static void report(void) {
     u32 bu, bb, bd, bn, bk;
     kh1_vita_gxm_keep(&bu, &bb, &bd, &bn, &bk);
     printf("kh1-gxm-mock: %u checks, %u with differences\n", checks, bad_frames);
+    if (text_mode == 2) printf("kh1-gxm-mock: %u shader runs decoded and by their text, %u differ\n", text_runs, text_bad); /* #519 */
+    if (text_undecoded) printf("kh1-gxm-mock: %u shaders with a line not decoded, run by their text\n", text_undecoded);
     if (late || owed) { /* #493 */
         printf("kh1-gxm-mock: %u of the checks on a later frame than was due (no draws in it)", late);
         if (owed) printf("; the one due at frame %u not made: no frame drew after it", owed - 1);
@@ -1189,6 +1464,7 @@ __attribute__((constructor)) static void start(void) {
     df32 = getenv("KH1_HOST_GXM_DF32") != 0; /* 2026-11-12: depth as the Vita keeps it (above) */
     cost = getenv("KH1_HOST_GXM_COST") != 0;
     sparse = getenv("KH1_HOST_GXM_SPARSE") ? (u32)atoi(getenv("KH1_HOST_GXM_SPARSE")) : 0;
+    text_mode = getenv("KH1_HOST_GXM_TEXT") ? atoi(getenv("KH1_HOST_GXM_TEXT")) : 0; /* #519 */
     dbg_verts = getenv("KH1_HOST_GXM_VERTS") != 0;
     dbg_calls = getenv("KH1_HOST_GXM_CALLS") != 0;
     if (kh1_vita_gxm_init()) {

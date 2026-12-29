@@ -268,6 +268,22 @@ static void p16(void) {
     CHECK(nd_rest(16, 0x7, 0) == 0, "P16 at P12's entry");
 }
 
+/* 2026-12-29 (#564): P19 / P20's colour alpha.  Their texture is a render target: with tgtalpha=1 the shader takes its alpha
+ * back, so the program's colour stays as it is; cloakalpha=1 halves it here for tgtalpha=0 alone (both would halve As twice) */
+int kh1_gxm_tgtalpha = 1;
+static void cloak(void) {
+    const int was = kh1_vu1_cloakalpha;
+    CHECK(was == 1, "cloakalpha is not on");
+    CHECK(cloak_rgba(0x80112233u) == 0x80112233u, "tgtalpha=1 cloakalpha=1: %08x", cloak_rgba(0x80112233u));
+    kh1_gxm_tgtalpha = 0;
+    CHECK(cloak_rgba(0x80112233u) == 0x40112233u, "tgtalpha=0 cloakalpha=1: %08x", cloak_rgba(0x80112233u));
+    kh1_vu1_cloakalpha = 0;
+    CHECK(cloak_rgba(0x80112233u) == 0x80112233u, "tgtalpha=0 cloakalpha=0: %08x", cloak_rgba(0x80112233u));
+    kh1_gxm_tgtalpha = 1;
+    CHECK(cloak_rgba(0x80112233u) == 0x80112233u, "tgtalpha=1 cloakalpha=0: %08x", cloak_rgba(0x80112233u));
+    kh1_vu1_cloakalpha = was;
+}
+
 int main(void) {
     u32 i, h;
     kh1_vu1_draw = draw;
@@ -278,6 +294,7 @@ int main(void) {
         p8();
         p16();
     }
+    cloak();
     kh1_vu1_draw_rest &= ~(1 << 6);
     batch_a(5, 4, 0);
     h = hands;

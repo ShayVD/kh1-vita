@@ -16,6 +16,7 @@
  * translation on random inputs, x86 and ARM (qemu); vu0r.c's host check (KH1_HOST_VU0RCHECK) digests both on the
  * game's routes.  Not part of the PS2 build. */
 #include "common.h"
+#include "platform/view.h"
 #include "platform/vu.h"
 #include "vu0r_ops.h"
 #include "vu0r_v4.h"
@@ -129,10 +130,14 @@ V4_INL V4 n8_col(u32 c) { return v4_set((f32)(c & 0xff), (f32)(c >> 8 & 0xff), (
 /* the six vclipw's tests (vf5 / vf6 against vf13.w, vf14.w, vf12.w): the first read of the clip flags, masked with
  * 0x28514A, is off screen or past the guard band in x / y; the second, masked with 0x810, out of range in z */
 V4_INL f32 n8_abs(f32 w) { return w < 0.0f ? -w : w; }
-V4_INL int n8_clip1(V4 v5, V4 v6, f32 a13, f32 a14) {
+V4_INL int n8_clip1(V4 v5, V4 v6, f32 a13, f32 b13, f32 a14) {
     f32 x5 = v4_x(v5), y5 = v4_y(v5), x6 = v4_x(v6), y6 = v4_y(v6);
-    return x5 < -a13 || y5 < -a13 || x6 > a13 || y6 > a13 || x5 > a14 || y5 > a14 || x6 < -a14 || y6 < -a14;
+    return x5 < -a13 || y5 < -b13 || x6 > a13 || y6 > b13 || x5 > a14 || y5 > a14 || x6 < -a14 || y6 < -a14;
 }
+/* #540: the limit in y.  vf13.w is the view's half width (host/port/view.c: 256 at 4:3, 338.8 at 16:9) and the
+ * original tests y by it too; without the margin it is the game's own 256 under every view (the view's rows are the
+ * same), so what is above or below the picture is not written for the wide view's sake */
+#define N8_ROWS(a13) ((a13) - PLAT_VIEW_SIDE)
 V4_INL int n8_clip2(V4 v5, V4 v6, f32 a12) { return v4_z(v5) < -a12 || (KH1_VU0RN_BREAK != 4 && v4_z(v6) > a12); }
 /* the sprite's GIF tag (the tag base plus the colours' byte 7 at bit 37, as paddw: no carry between words), its
  * +16 qword (the second colour word's bytes 0 and 1, then the register 66) */
@@ -249,7 +254,7 @@ u32 kh1_vu0rn_func_001b8198(u32 src, u32 prm, u32 n) {
     u64 t3;
     V4 M28[4], M8[4], v0, v1, v2, v3, v4, v5, v6, v7, v12, v13, v14, v15, v18, v19;
     V4 v20, v21, v22, v23, v24, v25, v26, v27, acc, lastf;
-    f32 q, qp, a12, a13, a14;
+    f32 q, qp, a12, a13, a14, b13;
     int flagged = 0, clipped = 0, np = kh1_pppnat_emit;
     V4Sticky stk;
 
@@ -341,6 +346,7 @@ u32 kh1_vu0rn_func_001b8198(u32 src, u32 prm, u32 n) {
     a12 = n8_abs(v4_w(v12));
     a13 = n8_abs(v4_w(v13));
     a14 = n8_abs(v4_w(v14));
+    b13 = N8_ROWS(a13);
 
     switch (kind) {
     case 0: /* two corners, the fog form (0x001B8344) */
@@ -379,7 +385,7 @@ u32 kh1_vu0rn_func_001b8198(u32 src, u32 prm, u32 n) {
             v23 = v4_mrg(1, v4, v23);
             CLIP_PREP2();
             clipped = 1;
-            if (n8_clip1(v5, v6, a13, a14))
+            if (n8_clip1(v5, v6, a13, b13, a14))
                 goto next0;
             v20 = v4_ftoi(v20, 4);
             v23 = v4_ftoi(v23, 4);
@@ -448,7 +454,7 @@ u32 kh1_vu0rn_func_001b8198(u32 src, u32 prm, u32 n) {
             }
             CLIP_PREP2();
             clipped = 1;
-            if (n8_clip1(v5, v6, a13, a14))
+            if (n8_clip1(v5, v6, a13, b13, a14))
                 goto next1;
             v20 = v4_ftoi(v20, 4);
             v23 = v4_ftoi(v23, 4);
@@ -556,7 +562,7 @@ u32 kh1_vu0rn_func_001b8198(u32 src, u32 prm, u32 n) {
                 v23 = v4_mrg(1, v4, v23);
             CLIP_PREP4();
             clipped = 1;
-            if (n8_clip1(v5, v6, a13, a14))
+            if (n8_clip1(v5, v6, a13, b13, a14))
                 goto next3;
             v20 = v4_ftoi(v20, 4);
             v21 = v4_ftoi(v21, 4);
@@ -646,7 +652,7 @@ u32 kh1_vu0rn_func_001b8198(u32 src, u32 prm, u32 n) {
             v23 = v4_mrg(14, v4_mul(v23, QV), v23);
             CLIP_PREP4();
             clipped = 1;
-            if (n8_clip1(v5, v6, a13, a14))
+            if (n8_clip1(v5, v6, a13, b13, a14))
                 goto next5;
             v20 = v4_ftoi(v20, 4);
             v21 = v4_ftoi(v21, 4);
@@ -915,7 +921,7 @@ static u32 n3_texoff(s32 size, u32 tbl) {
                     v6 = v4_mrg(14, v4_min(v6, v4), v6);                                                               \
                 }                                                                                                      \
                 c5 = v5, c6 = v6, clipped = 1;                                                                         \
-                if (n8_clip1(v5, v6, a28, a29)) {                                                                      \
+                if (n8_clip1(v5, v6, a28, b28, a29)) {                                                                 \
                     kh1_vu0rn_g1[7]++;                                                                                 \
                     goto skip_##NV##LIT##TEX;                                                                          \
                 }                                                                                                      \
@@ -1052,7 +1058,7 @@ u32 kh1_vu0rn_func_001b3870(u32 s2, u32 prm) {
     s32 i8;
     V4 v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23,
         v24, v25, v26, v27, v28, v29, v30, v31, v0, acc, lastf, c5, c6, c880, c848;
-    f32 q, qp, a27, a28, a29;
+    f32 q, qp, a27, a28, a29, b28;
     int flagged = 0, clipped = 0;
     V4Sticky stk;
     u8 lmat[64 + 16] __attribute__((aligned(16))); /* func_001b99b8's light matrix (the original's stack) */
@@ -1343,6 +1349,7 @@ header:
     a27 = n8_abs(v4_w(v27));
     a28 = n8_abs(v4_w(v28));
     a29 = n8_abs(v4_w(v29));
+    b28 = N8_ROWS(a28);
 
     /* the commands (0x001B4144) */
     for (;;) {
@@ -1500,7 +1507,7 @@ u32 kh1_vu0rn_ab0e0_cmds[8], kh1_vu0rn_ab0e0_prims;
                     v6 = v4_mrg(14, v4_min(v6, v4), v6);                                                               \
                 }                                                                                                      \
                 c5 = v5, c6 = v6, clipped = 1;                                                                         \
-                if (n8_clip1(v5, v6, a28, a29) || n8_clip2(v5, v6, a27))                                               \
+                if (n8_clip1(v5, v6, a28, b28, a29) || n8_clip2(v5, v6, a27))                                          \
                     goto skip0_##NV##LIT##TEX;                                                                         \
                 if (LIT) {                                                                                             \
                     v22 = LQ(s5 + ((u32)LHU(t9 + NRM) << 4));                                                          \
@@ -1654,7 +1661,7 @@ u32 kh1_vu0rn_func_001ab0e0(u32 mdl, u32 prm) {
     s32 i8, cn;
     V4 v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23,
         v24, v25, v26, v27, v28, v29, v30, v31, v0, acc, lastf, c5, c6, c880, c848;
-    f32 q, qp, a27, a28, a29;
+    f32 q, qp, a27, a28, a29, b28;
     int flagged = 0, clipped = 0;
     V4Sticky stk;
     u8 lmat[64 + 16] __attribute__((aligned(16))); /* func_001b99b8's light matrix (the original's stack) */
@@ -1921,6 +1928,7 @@ u32 kh1_vu0rn_func_001ab0e0(u32 mdl, u32 prm) {
     a27 = n8_abs(v4_w(v27));
     a28 = n8_abs(v4_w(v28));
     a29 = n8_abs(v4_w(v29));
+    b28 = N8_ROWS(a28);
     SW(s6 + 384, ADR(D_0061EEA0) + 0x100);
     while (kh1_vu0r_hw_rd(0x1000D000u) & 0x100)
         ;

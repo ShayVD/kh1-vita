@@ -1018,9 +1018,80 @@ host's budget and the same refusals.
 compared only the texels of lookups put by key. It now counts, at each frame's end, the entries the worker's own lookups drew
 (those put by key left out) against the texels and slots `srctex=1` leaves it (`kh1_pipes_sh_n`; `the worker's share .. check` at
 the end of the `srctex=` line: `past its texels` and `past its slots` must be 0). Its consumer's cache now has `srctex=1`'s slots
-too, so a consumer with no slot shows as `entries differ`.
+too, so a consumer with no slot shows as `entries differ`. Since #517 a frame past the share is not refused either way: with
+`texthin=1` the two numbers say how often the next section's rule is what answers.
 
-Still so: a frame past the whole budget, past the worker's 224 slots or past the consumer's own share gets loose textures.
+##### A frame past the budget (#517, `texthin=`, 2026-12-27)
+
+The share was one way to a refused texture. A frame that draws more than the whole budget, or more than the consumer's part of
+it, still had its last textures refused, and a refused texture is a loose one: what is uploaded over it later in the frame
+shows.
+
+*Seen in* Vita3K's tt route with `texcachemb=16 texlend=0`: the "Traverse Town" title at frames 4300-4544 has a brick texture in place of its
+string of lamps, no lamps at its sides, and a sign's glow over it.
+
+**`texthin=1`** (the default; `texcache.c` `thin_one`, host `KH1_HOST_TEXTHIN`; 0 refuses as before). The cache keeps a decoded texture's texels
+to compare bytes with. The GPU has its own copy from the end of the frame that decoded it. So when every entry that holds texels is
+drawn this frame and the next texture does not fit, the least recently drawn entry whose upload is behind it gives its texels and
+raw words back (`free`) and stays an entry: its slot, its hash, stamp, version, signature and source key stand, and a lookup that
+matches one of them binds the slot as before. What such an entry cannot do is compare bytes: the same bytes under a new stamp that
+nothing else recognises are decoded and uploaded once more, into a new entry.
+
+*Memory.* Nothing past the budget is kept and nothing new is allocated: the bookkeeping is about 11 KiB of static memory.
+`texthin=2` alone allocates, once, 4 MiB to read textures into.
+
+*With no memory left* (an allocation fails although the budget has room) older entries are dropped first, then this frame's
+give theirs back in the same way, and only then is the texture refused.
+
+*The consumer's slots* (`srctex=1`, 32): a texture it had no slot for was refused there, and read from pages the frame copy may
+have left out (the lookup had been put, so the worker did not ask for them). The worker now counts the textures it puts in a
+frame (`st_admit`) and answers those past the consumer's slots itself, from its own cache.
+
+**What is still refused**, and read as the frame left GS memory:
+
+| | on the default routes |
+| --- | --- |
+| a TEX0 with TW or TH over 10 (read as 1024 texels, `texclamp`) | tt 260, dcscene 848, di3scene 647, di 2,226 (once a frame each); none stored to after its lookup. 194, 599, 530 and 1,856 of them name a format the GS has not, so they have no texels to follow |
+| a frame that decodes more than the budget in textures new to it | none |
+| a frame that draws every slot of the worker's cache | none |
+| no memory, with every other entry's texels given back | none |
+
+Each is counted in the `texthin=` line, with those whose pages were stored to between the lookup and the frame's end (`stored
+to after their lookup`): 0 there says the loose texture showed the lookup's bytes. A page, not the texels: it can count one whose
+bytes did not change. `texthin=2` compares the texels too. It also hashes GS memory's texels at each lookup that an entry without
+its texels answers against that entry's hash, and the hash of what the GPU's side was given for the slot.
+
+*The refusal's reason.* `texrefuse=`'s line worked the reason out from the whole budget and all 256 slots, so a refusal at the
+worker's share (`texlend=0`) or at its 224 slots (`srctex=1`) was reported as "no memory for the texels". The cache says it
+itself now (`full_why`), and the `texthin=` line has the share's part of the budget's refusals.
+
+`atfsafe=0` and `2` (not the default) read the entries' texels on the recording side while the worker runs, so no entry gives
+its texels back there and `texthin` counts as 0 for them.
+
+*Measured* (Vita3K, tt, the eight pictures held at 4300-4544, compared pixel by pixel with the default budget's):
+
+| `texcachemb=` (with `texlend=0`) | `texthin=0` | `texthin=1` |
+| --- | --- | --- |
+| 16 | all 8 differ (287,148-539,368 pixels); 976 lookups refused, all at the worker's share; 969 refused textures besides the large ones, 427 stored to after their lookup | all 8 identical; none refused, 4 entries gave their texels back and answered 6,445 lookups |
+| 8 | differs (4300 alone held: 450,708 pixels, by up to 253) | all 8 differ (79,004-407,228 pixels, by 33 of 255 at most): *Open*, below |
+
+`texthin=2` at 16 MiB: 5,077 lookups compared with GS memory and with what the GPU was given, 0 differ. At 8 MiB with `srctexn=8`:
+92,703 and 92,702 compared, 0 differ; 26 textures were still refused (frames that decode more than 8 MiB), 10 of them
+stored to after their lookup and shown with other texels. The check
+catches a build that gives back texels decoded in the same frame (52,160 of 93,956 differ from what the GPU was given) and one
+whose entries without texels answer any stamp (7,124 of 10,536 differ from GS memory). With the budget at its default and every
+allocation past 14 MiB failing, the 8 pictures are the same too.
+
+*The consumer's slots*, with a test build that allows `srctexn=2` (seven pictures held at 3960-4320): 293 lookups found no slot. With
+`texthin=0` they are refused and the pictures at 4260 and 4320 differ from the 32 slots' (463,216 and 470,204 pixels); with
+`texthin=1` the worker's cache answers them and all 7 are identical. With 32 slots no route's frame has run out of them.
+
+At the default budget no route gives any texels back (tt, dj, gummi, di3scene, di, dcscene: 0 entries, 0 refusals).
+
+*Open:* at 8 MiB the town's roofs were black with `texthin=1`. The texels, palettes and lookups were right: `vitagl.c`
+`tile_texture` keeps a tile copy's GL texture when the source slot's new texture has the same byte count, and a slot that held
+256 x 256 P8 and then 512 x 256 P4 (64 KiB both) went on being sampled as P8. Any slot reused so shows it, whatever the budget;
+with the size and format compared too, all 8 pictures at 8 MiB are the default budget's.
 
 #### atfree on the lit object draws (#470, `atfobj=`, 2026-12-23)
 

@@ -1,0 +1,300 @@
+{
+  "_": "Issues other people filed, queued by the owner's words of 2026-12-28 (\"yes take on any issues other people have filed including those 3\"). autopilot/refresh_issues.py adds these labels and sections to the local issue list only: nothing is labelled, edited or commented on GitHub without the owner's yes.",
+  "work": {
+    "536": {
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug"
+      ],
+      "files": [
+        "host/port/sceneskip.c",
+        "tests/host/skipguard_test.c",
+        "docs/skip-run-windows.md",
+        "tests/port_selftest.sh",
+        "docs/vita-build.md"
+      ],
+      "depends": [],
+      "done": [
+        "The crash is reproduced in Vita3K or the host on the Dive route: skip offered by the pause menu around the \"are you sure\" question after a weapon choice, on the oldest build that has it and on develop.",
+        "Skipping there no longer crashes: the question is shown and answered by the player, or the scene goes on with the answer given; which one is written down.",
+        "Every choice of the Dive (take / give up a weapon, both \"are you sure\" questions, yes and no) is walked with a skip before, at and after the question; the weapon and the item given are the ones chosen.",
+        "A test covers it, with a mutant that fails; make test passes."
+      ],
+      "notes": [
+        "Reported by a player on a release (v0.4.5 or older). host/port/sceneskip.c says a START is not taken while a choice waits and that a later choice inside a skipped scene takes the answer the script already holds: that held answer is the first suspect.",
+        "kb: none"
+      ]
+    },
+    "537": {
+      "labels": [
+        "phase-8",
+        "p3"
+      ],
+      "files": [
+        "README.md",
+        "docs/port-menu.md",
+        "docs/vita-build.md",
+        "host/vita/keys/keys_gpu.c",
+        "host/vita/main.c",
+        "host/vita/menu.c",
+        "host/vita/pad.c",
+        "host/vita/vita.h",
+        "tests/host/rcam_test.c",
+        "tests/port_selftest.sh"
+      ],
+      "depends": [],
+      "done": [
+        "The port menu's Gameplay tab has its own row \"Camera left / right: Normal / Inverted\" next to \"Camera up / down\", live and saved to config.txt, working with the right stick camera on Free and on left / right only.",
+        "Old config.txt files with rcam=-1 still mean the free camera with left / right flipped, and show as Inverted.",
+        "make test passes; a picture of the menu's tab in English and Spanish."
+      ],
+      "notes": [
+        "The free camera flipped left / right exists since v0.3 as rcam=-1, but only as a third value of the \"Right stick camera\" row, so players do not find it, and left / right only (rcam=2) has no flipped form.",
+        "kb: none"
+      ]
+    },
+    "538": {
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug"
+      ],
+      "files": [
+        "host/ovr/hudicons.c",
+        "host/ovr/overrides.tsv",
+        "tests/port_selftest.sh",
+        "docs/reddit-report-2026-12.md",
+        "docs/native-overlays.md",
+        "tools/vita/build.py",
+        "tools/host/clutupload.py",
+        "tests/host/hudclut_test.c"
+      ],
+      "depends": [],
+      "done": [
+        "The HUD's palette sheet at 0x3FD8 holds all eight rows (CSA 0-7) after the HUD's set-up, on the host and on the Vita: a host test that fails on the old code.",
+        "The munny counter's and the EXP labels' digits show in Vita3K pictures at fixed frames, before and after; and on the console.",
+        "The other parts that read rows 6 and 7 are looked at too: the lock-on markers (marker), the action marks (actmark), the party marks (partymark), the L1 shortcut menu's frame (cmdmenu func_0023a490), dmgnum.",
+        "make test passes; the rest of the HUD's pictures are unchanged."
+      ],
+      "notes": [
+        "CAUSE, proven 2026-12-28: the HUD's palettes are one 16 x 16 CT32 image of 1,024 bytes on the PS2, D_00648230 (0x180 bytes: rows CSA 0-5) and right behind it D_006483B0 (0x280 bytes: rows 6 and 7, filled by hudtex func_00238a70 for uitex images 0 and 4). hud.c func_00239368 uploads all 1,024 bytes from D_00648230. The port's C has them as two variables in two objects, and the linker does not keep them together: in batch 135's kh1.elf D_00648230 is at 8182b940 with D_006477B0 behind it, D_006483B0 at 8185eae0. So rows 6 and 7 go up as another variable's bytes, zeros at boot, and every sprite that uses them adds or blends nothing.",
+        "The console agrees: hudadd_0.bin from the Vita (runtime/hw-0.8.322-free/hudadd_0-vita.bin, TEX0 de409700, the digits) has 256 palette words of 0; hudadd_1 (\"munny\", CSA 2) has its 16 colours. Picture: shot538/vgl-shot-4006-0.png shows the word munny and no number.",
+        "Users of the lost rows: D_00426820 (image 0, CSA 6): counter.nostrict.c (munny), lblnum.nostrict.c (EXP), dmgnum.nostrict.c, marker.nostrict_nofill.c (three pieces a marker), cmdmenu.nostrict_nofill.c func_0023a490 (the shortcut menu's first piece). D_00431D20 (image 4, CSA 7): actmark.nostrict.c, partymark.c. None of them can have shown in any build.",
+        "Fix: an override of func_00239368 that uploads one sheet put together from the two arrays. The decomp's C stays as it is (its own repository).",
+        "kb: none"
+      ]
+    },
+    "414": {
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug"
+      ],
+      "files": [
+        "host/null/dmawalk.c",
+        "host/port/fullscreen.c",
+        "host/include/platform/fullscreen.h",
+        "tools/host/fscheck.py",
+        "tests/host/fullscreen_test.c",
+        "docs/vita-build.md",
+        "docs/reddit-report-2026-12.md",
+        "tests/port_selftest.sh"
+      ],
+      "depends": [],
+      "done": [
+        "Atlantica fills the screen at wide=1: goto=9,1,0 and 9,0,0 and 9,15,0 in Vita3K, before and after pictures, no bars, the party where wide=0 has it (not shifted right), and the slow breathing sway still there (two pictures half a period apart, 63 frames).",
+        "Agrabah room 17 (goto=8,17,57), the only other room with the sway, is right too, as far as #413's black walls let it be seen.",
+        "wide=0 pictures unchanged in Atlantica; di, tt, dj, dc routes unchanged.",
+        "tools/host/fscheck.py also walks packets queued by reference into a longer chain (func_00106cd0), and fails on the old table.",
+        "A host test that fails on the old code."
+      ],
+      "notes": [
+        "REPRODUCED on the console with 0.8.322 (2026-12-28): runtime/hw-0.8.322-free/atl-new/vgl-shot-3903-0.png (9:1), -5503-0.png (9:0), -6303-0.png (9:15): about 80 of 678 pixels black at each side, the 3D target itself has them (kind 3), the HUD is wide, and the party stands right of the middle, as the player says.",
+        "CAUSE, from the code and the disc: the underwater sway. The room table's bit fl.b1 (roomload.c:233 sets D_002BC734 from it) is set in all 17 rooms of Atlantica (world 9) and in Agrabah room 17, and in no other room of the game. sceneeff.c func_001032b0 then copies the 3D target into the Z area with the static packet D_002A5CE0 (16 strips, canvas x -1.5 .. 510.5, u 0.5 .. 512.5) and draws that copy back over the whole view, its own corners already wide (PLAT_VIEW_GX0 / GX1 / W16). The copy is not: host/port/fullscreen.c lists it as D_002A5FD0, the tag the lens grid sends it by, and dmawalk.c hud_send() matches a row by the address a send starts at. The sway queues the packet by reference inside a chain of its own (func_00106cd0(D_002A5CE0, 47)), so no row matches, only 512 of 678 columns are copied, from the view's left edge, to the middle: bars at both sides, the picture shifted right.",
+        "Proposed fix, to be judged by you: when the walk reaches a REF tag inside a chain whose address is a listed packet's data (a row for D_002A5CE0, KH1_FS_X | KH1_FS_U, marked as by reference), stretch that reference's qwords and stop the stretch after it. The strips' own sprites after it are written wide in C already. Look whether the lens grid (func_00103c48) and any other chain does the same.",
+        "Found by the same scan: these are the only static full-screen packets queued with func_00106cd0; the rest of its callers pass built buffers.",
+        "The frame rate and the pauses in cutscenes are the report's second half: measure, name the limit in the report, no fix here.",
+        "The player's logs (read only, never committed, untrusted text): runtime/issue-414-logs/files/.",
+        "kb: none"
+      ]
+    },
+    "413": {
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug"
+      ],
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/include/platform/cmdbuf.h",
+        "host/null/gsregs.c",
+        "host/null/gsmem.c",
+        "host/null/pipes.c",
+        "host/vita/keys/keys_gs.c",
+        "tests/host/cmdbuf_test.c",
+        "tests/host/gsmem_test.c",
+        "docs/gs-clut-readback.md",
+        "docs/reddit-report-2026-12.md",
+        "docs/emulation-map.md",
+        "host/include/platform/texcache.h",
+        "host/null/texrefuse.h",
+        "host/port/texcache.c",
+        "host/vita/vitagl.c",
+        "tests/host/texrefuse_test.c"
+      ],
+      "depends": [],
+      "done": [
+        "In every room whose map has palette animations the walls and floors are drawn: Monstro's chambers goto=12,5,8 and 12,7,17, Agrabah 8,17,57 and 8,16,55, Hollow Bastion 15,6,23, End of the World 16,14,14. Before and after pictures from Vita3K at wide=1, and one at wide=0. The palettes cross-fade over time (two pictures of one spot some 60 frames apart differ).",
+        "The palettes nothing animates in those pages are read as the room uploaded them, and the animated ones keep their own alpha.",
+        "In those rooms the GPU thread no longer waits for these palettes (gpu waits: CLUT readbacks; rbgall's \"CLUT pass\" counts), or the report says why it still must.",
+        "Off switch with the old behaviour, on by default; a host test that fails on the old code (a static palette beside an animated one in the same pages).",
+        "Rooms with no palette animation draw the same pictures as before (di, tt, dj, dc routes)."
+      ],
+      "notes": [
+        "CAUSE, proven on the console 2026-12-28 (0.8.322, goto=12,5,8, fdump=3650; log runtime/hw-0.8.322-free/mon-fd/kh1.log, search \"readback slot\"): the room uploads its palettes to 0x3E00 + i in GS memory. The texture animations (texanim.c, renderer-spec 4.13) then draw sprites into FBP 1F0, which the port records as a GPU pass on a render target (KH1_RT_CLUT) that vitaGL makes as zeros (vitagl.c target_make's memset). cmdbuf.c new_pass() gives ALL the target's pages back to the GPU (cpu_pages cleared), so every later CLUT load from those pages reads the target: palettes nothing animates (3e08 0c 10 14 18 20 24 28 2c 30) read all zeros, and the animated ones (3e04 34 38 3c 54 60 64) have their colours with alpha 0, because the passes keep the CLUT's alpha (FBMSK FF000000) over a target that began at 0. None of 17 is sound, so the map is drawn see-through: black.",
+        "Pictures from the console: runtime/hw-0.8.322-free/mon-new/vgl-shot-3901-0.png (12:5), -5101-0.png (12:7), -6301-0.png (the Mouth, sound: its map has no animation).",
+        "Only the FIRST map with palette animations after the game starts is black. On the console (0.8.322, 2026-12-28): goto=15,6,23 first is black (runtime/hw-0.8.322-free/pcew-new/vgl-shot-3904-0.png), then 16,14,14 in the same run is drawn right (-5104-0.png), because the target exists by then and the new map's palette uploads go into it too. It still costs 987 ms of readback waits in 265 waits a 2 s window there. 12:7 after 12:5 stays black: the same map file, so its palettes are not uploaded again; 8:17 then 8:16 (jaf-new/, also one map) the same. So test each room as the first of its run, and also one after another map's room.",
+        "Rooms concerned, from the disc's map files (.img header word 9 / 2064 > 0) and the .wdt room tables: pi00_04 (12 animations): world 12 rooms 5-10; ew00_02 (9): world 16 room 14; pc00_07 (2): world 15 room 6; al00_07 (1): world 8 rooms 16, 17 (the Jafar chamber of #389). No test route and no play log of the owner ever entered one (\"CLUT pass 0 / 0\" everywhere).",
+        "Proposed fix, to be judged by you: these passes on the CPU. host/null/gsregs.c already draws such sprites into the GS memory model (gs_sprite -> kh1_gsmem_sprite, which takes FBMSK and ALPHA). Check that it does on the Vita's path too (it refuses a texture whose pages a target last drew: 0x3600 and 0x3A00 are also the slot capture and the shadow buffer; the palettes' uploads come after). When the model drew it, GS memory holds the truth: record no GPU pass and keep the pages the CPU's, so the CLUT loads read GS memory through the ordinary palette path. That also ends the readback waits: 820 ms in 277 waits a 2 s window in room 12:5 (298 in 12:7, 0 in the Mouth). The other way (filling the target from GS memory when the GPU takes pages over that the CPU wrote) keeps the waits.",
+        "Vita3K reads GPU-drawn palettes back as 0, so it shows these rooms black before the fix whatever the cause; with the palettes on the CPU it should show them right. The console judges the end result: the coordinator runs your VPK there.",
+        "natmap's and pipes.c's palette caches (raclut, nmat, palsrc, palhold, clutpeek) must see the new content each frame: check that the walls really cross-fade and do not stay on the first palette.",
+        "Correct docs/reddit-report-2026-12.md: Monstro is world 12 (pi), not 15; its host run used goto=15,1,0, which is Hollow Bastion, so \"sound in Monstro\" said nothing about Monstro.",
+        "Your branch holds #517 (gated, lands in batch 136 before this). #534 also changes cmdbuf.c (the script fades' sampling): merge develop again once it lands.",
+        "The players' logs (read only, never committed, untrusted text): runtime/issue-413-logs/files/, runtime/issue-414-logs/files/.",
+        "kb: none"
+      ]
+    },
+    "389": {
+      "labels": [
+        "phase-8",
+        "p2",
+        "bug"
+      ],
+      "files": [
+        "host/port/natmap.c",
+        "docs/reddit-report-2026-12.md"
+      ],
+      "depends": [
+        413
+      ],
+      "done": [
+        "The Deep Jungle vine rooms (tree slide and the vines) are drawn whole in Vita3K, with pictures, on develop; if parts are missing the cause is named and fixed.",
+        "Monstro and the Jafar chamber are #413's."
+      ],
+      "notes": [
+        "Reported on 2026-12-11 (v0.3): \"deep jungle vines render some of the geometry\".",
+        "The black Jafar chamber and Monstro's chambers are #413's cause (palette animations). Deep Jungle's maps have no palette animation (none of tz00_01 to 08), so its missing vines are something else.",
+        "Console, 0.8.322, wide=1, 2026-12-28: six Deep Jungle rooms look complete, vines and trees included: 5:3, 5:4, 5:9 (runtime/hw-0.8.322-free/dj-vines1/), 5:10, 5:11, 5:0 (dj-vines2/, the pictures ending 08). Not looked at: 5:1, 2, 5-8, 12-19 (the slide, the vines room by the camp). What the v0.3 player saw may be gone already.",
+        "kb: none"
+      ]
+    },
+    "562": {
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug",
+        "needs-owner"
+      ],
+      "files": [
+        "host/port/sceneskip.c",
+        "host/port/snd.c",
+        "host/vita/menu.c",
+        "host/null/main.c",
+        "tests/host/skipmusic_test.c",
+        "tests/host/sndnext_test.c",
+        "tests/port_selftest.sh",
+        "docs/skip-run-stalls.md"
+      ],
+      "depends": [],
+      "done": [
+        "The Darkside fight has its music after its scene is skipped at any moment, also while a piece loads: pieces 138 and 139 are loaded and the loop still plays at the end of the run (Vita3K, snd=1).",
+        "The same after the port's own menu was open for 30 s early in the played scene.",
+        "A played scene sends the driver the same calls as before; both ways have an off switch; a test covers each with a mutant that fails; make test passes."
+      ],
+      "notes": [
+        "Reported by a player on 2026-12-29 as a music loop that stops after a pause. The pause of the fight is not the cause: a scene skipped before its music script has asked for the last piece is (sceneskip.c), or the port's own menu held open early in the scene (snd.c).",
+        "Cause and check: runtime/autopilot/filing139/scout-562.md, scout-562-check.md (not in Git). Fixed on #565's branch.",
+        "Nothing is commented on the issue without the owner's yes.",
+        "kb: none"
+      ]
+    },
+    "565": {
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug",
+        "needs-owner"
+      ],
+      "files": [
+        "host/port/sdk_host.c",
+        "host/port/sceneskip.c",
+        "host/port/snd.c",
+        "host/vita/keys/keys_game.c",
+        "host/vita/menu.c",
+        "host/null/main.c",
+        "tests/host/eeacos_test.c",
+        "tests/host/skipmusic_test.c",
+        "tests/host/sndnext_test.c",
+        "tests/port_selftest.sh",
+        "docs/ee-rounding.md",
+        "docs/black-after-scenes.md",
+        "docs/skip-run-stalls.md",
+        "host/vita/keys/keys_audio.c",
+        "tests/host/skipai_test.c"
+      ],
+      "depends": [],
+      "done": [
+        "The step that turns the boss the wrong way is named with the PS2's own answer beside it: the libm's acosf(0) is one step above the PS2's constant (docs/ee-rounding.md).",
+        "In Vita3K the boss faces Sora when the fight begins, with the scene played and with it skipped; a test runs the game's own mover and catches the old constant.",
+        "A player who skips the scene is not hit sooner after its end than one who watches it, or the cause and a design are written down as a ticket."
+      ],
+      "notes": [
+        "Reported by a player on 2026-12-29, minutes after #562 and about the same fight; both are fixed on one branch.",
+        "Cause and check: runtime/autopilot/filing139/scout-565.md, scout-565-check.md (not in Git).",
+        "Nothing is commented on the issue without the owner's yes.",
+        "kb: none"
+      ]
+    },
+    "569": {
+      "labels": [
+        "phase-8",
+        "p1",
+        "bug"
+      ],
+      "files": [
+        "host/ovr/ik.c",
+        "host/vita/keys/keys_natobj.c",
+        "tests/host/aimbone_test.c",
+        "tests/port_selftest.sh",
+        "docs/missing-limbs.md",
+        "docs/native-objects-renderer.md",
+        "docs/README.md"
+      ],
+      "depends": [],
+      "done": [
+        "A test fails without the fix and passes with it: a limb's aim bone whose never-written word (the pose block's fourth translation number) holds a NaN or an infinity gives the same matrices as with 0; for finite words not one bit changes. In both forms, the port's and the game's C.",
+        "A test key puts such a word into every new character: with the fix's switch off the arms and legs vanish in Vita3K, with it on the pictures are those of a run without the test key.",
+        "The log says when a character's word was bad (model, bone, word), so that the next player's log can prove or refute that this was the cause.",
+        "Other copies of a lane nobody writes, in the pose code, are listed with whether they can reach a picture.",
+        "Whether v0.4.0 (and issue 381 on v0.3) had the same cause is answered: yes, the code is the same in all four releases."
+      ],
+      "notes": [
+        "Reported by a player on v0.4.6 on 2026-12-29, with pictures and a zip of logs. Whole limbs (an arm, a leg with the waistband) are missing for as long as the character is there. Issue 381 (v0.3) said the same of legs and waist.",
+        "Three investigators found the same cause on their own (runtime/autopilot/runs/issue-569-scout/, not in Git): func_001617c0 leaves the word as the game's heap had it, host/ovr/ik.c's aim case copies it, and 0 x NaN is a NaN here and 0 on the PS2.",
+        "The Hades picture of the report shows a whole model: his forearms are made like that.",
+        "Brief: runtime/autopilot/wf/brief-569-fix.md. The branch is cut from batch/139's head.",
+        "The zip is downloaded only on the owner's yes. Nothing is commented on the issue without it either.",
+        "kb: none"
+      ]
+    }
+  },
+  "covered": {
+    "126": "natobj=2 was measured and is the Vita's default since 0.0.167 (docs/native-objects-renderer.md)",
+    "127": "follows #126; its author wrote on 2026-11-17 that the gain does not justify it",
+    "383": "fixed by PR 475 (merged into main on 2026-12-23), not in a release yet"
+  },
+  "left": {
+    "542": "bongurishi, by the owner's word of 2026-12-29 (\"Let them try\"); also in the state's external[]"
+  }
+}

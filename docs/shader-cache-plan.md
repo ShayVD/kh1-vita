@@ -211,11 +211,30 @@ source names is never read.
   become cache reads, so nothing is drawn late the first time.
 - **The VPK:** ~150 KB more.
 
+**v0.4.6's seed (2026-12-28).** 237 files: v0.4.5's 211 and 26 more. The generator had not changed since v0.4.5, but
+the start had: a new install with the 211 still compiled 12 fragment shaders.
+
+- The 211 are byte for byte the files that Vita3K's cache holds under the same names, so a shader compiled there is as
+  good as one compiled on a console.
+- The 26 come from that cache: the 12 that the release build compiled at its start, and 14 more that routes had asked
+  for and `tools/vita/shaderkeys.c` (mode 0) finds in the current sources. Shaders made in bulk by tests were left out.
+- Vita3K, the first start of a new install (`shadercache=` a new folder, `shaderlog=1`): 197 shaders ready in 4,221 ms
+  with the 211 (12 compiled, 2,422 ms the first of them), in 15 ms with the 237 (none compiled). Frame ~235 came at
+  15.3 s, not 20.0 s. The copy took 90 ms.
+- The owner's Vita, the first start after the update: 24 copied and 213 found in 2,805 ms, before the first picture and
+  only once. A new install's 237 copies have not been timed on a console. If all of that time went into the 24 copies
+  (117 ms each), they would take up to 28 s; v0.4.5 already copied 211.
+
 **Risks.**
 
 - **A stale seed.** Any change to `shadergen.c`'s output, to `vgl_shader.h`'s adapter or to the UI shaders renames
   the shaders. A seed from an older build then helps only for the shaders that did not change. The rest are dead
   weight, never a wrong shader. Run `tools/vita/shaderkeys.c` on the seed to see what still matches.
+
+  Since 2026-12-29 (#563, #564) the generator writes two more kinds: a draw that reads a render target's alpha back (the
+  ground under every character's shadow, the Stealth Sneak's cloak: mode 0 names them) and one that tests DATE itself (the
+  Gummi ship's talking heads, fades: frame reads, mode 1 or 2). v0.4.6's seed has none of them: a new install compiles each at
+  its first use until a seed made with this generator replaces it.
 
   Each release that changes the generator needs a fresh seed: play that build on a console (or use item B's bake),
   then repack. Adding the seed does not change the sources, so the rebuild with the seed is valid.
@@ -289,7 +308,7 @@ Revisit this only if a GPU profile (`gpuprof`) shows a fill-bound scene. The can
    ```
 
    Mode 0, the default, takes about 4 minutes on an M-series Mac. Pass `2` as a second argument for the frame reads
-   only (about 242 M keys, roughly 30 minutes); `1` runs both.
+   only (about 280 M keys, roughly 35 minutes); `1` runs both. It ends as soon as every file is named.
 
 4. Measure the files:
 

@@ -21,6 +21,7 @@
  *                         opens the cutscene pause menu below; 0 START is the game's (its own event pause); live
  *     Right stick camera  rcam=: free (1: left / right and up / down), left / right only (2: as L2 / R2), off (0,
  *                         the PS2's right stick); live (pad.c, fieldcam.c)
+ *     Camera left / right rcaminvx=1: the stick's left / right the other way, free or left / right only; live
  *     Camera up / down    rcaminv=1: the free camera's up / down the other way; live
  *     Rear touch          reartouch=0: the rear pad's quarters off (no presses from the hands holding it); live
  *   Debug
@@ -81,6 +82,7 @@ extern int kh1_skip_scenes;   /* config.txt's skipscenes= (host/port/sceneskip.c
 extern int kh1_skip_guard;    /* config.txt's skipguard= (host/port/sceneskip.c, default 1) */
 extern int kh1_skip_stall;    /* config.txt's skipstall= (host/port/sceneskip.c, default 120 frames) */
 extern int kh1_skip_voice;    /* config.txt's skipvoice= (host/port/sceneskip.c, default 1200 frames, issue 457) */
+extern int kh1_skip_snd;      /* config.txt's skipsnd= (host/port/sceneskip.c, default 1, issue 521) */
 extern int kh1_skip_chain;    /* config.txt's skipchain= (host/port/sceneskip.c, default 1, issue 463) */
 extern int kh1_scene_pause;   /* config.txt's scenepause= (host/port/sceneskip.c, default 1) */
 extern volatile int kh1_scene_pause_ask;  /* sceneskip.c: START in a scene asks for the pause menu */
@@ -94,8 +96,8 @@ static int sel, dirty, swallow;
 static int confirm = -1; /* Restart / Quit pressed once: the next press does it */
 static vita2d_pgf *font;
 
-enum { I_WIDE, I_FPS, I_VOL, I_PACE, I_STRIP, I_OPEN, I_SWAP, I_SCENE, I_RCAM, I_RINV, I_REAR, I_SKIPMOV, I_DISTART,
-       I_RESTART, I_QUIT, I_CLOSE, I_N };
+enum { I_WIDE, I_FPS, I_VOL, I_PACE, I_STRIP, I_OPEN, I_SWAP, I_SCENE, I_RCAM, I_RINX, I_RINV, I_REAR, I_SKIPMOV,
+       I_DISTART, I_RESTART, I_QUIT, I_CLOSE, I_N };
 /* the menu's words in the disc's language (host/port/lang.c kh1_disc_ui: the disc's row in tools/vita/discs.tsv):
  * the Spanish translation's disc has them in Spanish, every other disc in English */
 extern int kh1_disc_ui;
@@ -103,11 +105,12 @@ extern int kh1_disc_ui;
 #define TR(en, es) (UI_ES ? (es) : (en))
 static const char *const names_en[I_N] = { "Widescreen", "FPS counter", "Volume", "Frame catch-up", "Status strip",
                                            "Open this menu", "Confirm button", "START in cutscenes", "Right stick camera",
-                                           "Camera up / down", "Rear touch as L2 / R2 / L3 / R3", "Skip movies (CGs)",
+                                           "Camera left / right", "Camera up / down",
+                                           "Rear touch as L2 / R2 / L3 / R3", "Skip movies (CGs)",
                                            "Destiny Islands: debug choice scenario", "Restart game", "Quit game", "Close" };
 static const char *const names_es[I_N] = { "Pantalla panorámica", "Contador de FPS", "Volumen", "Recuperar fotogramas",
                                            "Barra de estado", "Abrir este menú", "Botón de confirmar", "START en escenas",
-                                           "Cámara con stick derecho", "Cámara arriba / abajo",
+                                           "Cámara con stick derecho", "Cámara izquierda / derecha", "Cámara arriba / abajo",
                                            "Panel trasero como L2 / R2 / L3 / R3", "Saltar vídeos (CG)",
                                            "Islas del Destino: escenario de depuración", "Reiniciar juego", "Salir del juego",
                                            "Cerrar" };
@@ -122,7 +125,7 @@ static const char *const tab_names_es[T_N] = { "Ajustes", "Juego", "Depuración"
 #define tab_names (UI_ES ? tab_names_es : tab_names_en)
 static const signed char tab_rows[T_N][I_N + 1] = {
     { I_WIDE, I_FPS, I_VOL, I_PACE, I_STRIP, I_OPEN, I_RESTART, I_QUIT, I_CLOSE, -1 },
-    { I_SWAP, I_SCENE, I_RCAM, I_RINV, I_REAR, I_RESTART, I_QUIT, I_CLOSE, -1 },
+    { I_SWAP, I_SCENE, I_RCAM, I_RINX, I_RINV, I_REAR, I_RESTART, I_QUIT, I_CLOSE, -1 },
     { I_SKIPMOV, I_DISTART, I_RESTART, I_QUIT, I_CLOSE, -1 },
 };
 static int tab, tab_sel[T_N];
@@ -134,7 +137,7 @@ static int rows_of(int t) {
 
 /* config.txt's keys the menu writes (the menu's own and main.c's it changes); widescreen= is wide='s other name */
 static const char *const keys[] = { "wide", "rcam", "rcaminv", "fps", "swapox", "reartouch", "volume", "latewait", "strip",
-                                    "skipmovies", "distart", "scenepause", "menuopen" };
+                                    "skipmovies", "distart", "scenepause", "menuopen", "rcaminvx" };
 #define NKEYS (int)(sizeof keys / sizeof keys[0])
 
 void kh1_vita_menu_init(int *wide, int *late_wait, int *strip, int gpu_on) {
@@ -143,6 +146,7 @@ void kh1_vita_menu_init(int *wide, int *late_wait, int *strip, int gpu_on) {
     p_strip = strip;
     gpu = gpu_on;
     if (kh1_vita_volume != 100) kh1_vita_audio_volume(kh1_vita_volume);
+    if (kh1_vita_rcam == -1) kh1_vita_rcam = kh1_vita_rcam_invx = 1; /* a config.txt from before rcaminvx= (#537) */
     kh1_vita_log("kh1-vita: menu: swapox=%d (%s confirms), scenepause=%d, menuopen=%d\n", kh1_vita_swap_ox,
                  kh1_vita_swap_ox ? "cross" : "circle", kh1_scene_pause, kh1_vita_menu_open);
 }
@@ -151,6 +155,7 @@ void kh1_vita_menu_init(int *wide, int *late_wait, int *strip, int gpu_on) {
 int kh1_vita_menu_config(const char *k, const char *v) {
     if (strcmp(k, "fps") == 0) kh1_vita_fps_osd = atoi(v) != 0;
     else if (strcmp(k, "rcaminv") == 0) kh1_vita_rcam_inv = atoi(v);
+    else if (strcmp(k, "rcaminvx") == 0) kh1_vita_rcam_invx = atoi(v) != 0;
     else if (strcmp(k, "swapox") == 0) kh1_vita_swap_ox = atoi(v) != 0;
     else if (strcmp(k, "swapoxl1") == 0) kh1_vita_swap_ox_l1 = atoi(v) != 0;
     else if (strcmp(k, "reartouch") == 0) kh1_vita_rear_touch = atoi(v);
@@ -160,6 +165,7 @@ int kh1_vita_menu_config(const char *k, const char *v) {
     else if (strcmp(k, "skipguard") == 0) kh1_skip_guard = atoi(v) != 0; /* docs/skip-run-stalls.md */
     else if (strcmp(k, "skipstall") == 0) kh1_skip_stall = atoi(v); /* docs/skip-run-stalls.md */
     else if (strcmp(k, "skipvoice") == 0) kh1_skip_voice = atoi(v); /* docs/skip-run-stalls.md, issue 457 */
+    else if (strcmp(k, "skipsnd") == 0) kh1_skip_snd = atoi(v) != 0; /* docs/skip-run-stalls.md, issue 521 */
     else if (strcmp(k, "skipchain") == 0) kh1_skip_chain = atoi(v) != 0; /* docs/skip-run-windows.md, issue 463 */
     else if (strcmp(k, "scenepause") == 0) kh1_scene_pause = atoi(v) != 0;
     else if (strcmp(k, "menuopen") == 0) {
@@ -187,7 +193,8 @@ static void value_of(int k, char *b, int n) {
     case 9: snprintf(b, n, "%d", kh1_movie_skipall); break;
     case 10: snprintf(b, n, "%d", kh1_vita_di_start); break;
     case 11: snprintf(b, n, "%d", kh1_scene_pause); break;
-    default: snprintf(b, n, "%d", kh1_vita_menu_open); break;
+    case 12: snprintf(b, n, "%d", kh1_vita_menu_open); break;
+    default: snprintf(b, n, "%d", kh1_vita_rcam_invx); break;
     }
 }
 
@@ -255,6 +262,7 @@ static void change(int i, int dir) {
         for (j = 0; j < 3 && rcams[j] != kh1_vita_rcam; j++) {}
         kh1_vita_rcam = rcams[(j + (dir < 0 ? 2 : 1)) % 3];
         break;
+    case I_RINX: kh1_vita_rcam_invx = !kh1_vita_rcam_invx; break;
     case I_RINV: kh1_vita_rcam_inv = !kh1_vita_rcam_inv; break;
     case I_FPS: kh1_vita_fps_osd = !kh1_vita_fps_osd; break;
     case I_SWAP:
@@ -321,8 +329,9 @@ static const char *shown_value(int i, char *b, int n) {
     case I_WIDE: return *p_wide == 1 ? TR("16:9 wide view", "16:9 panorámica") : *p_wide == 2 ? TR("4:3 stretched", "4:3 estirada")
                                                                        : TR("4:3 black bars", "4:3 con bandas negras");
     case I_RCAM:
-        return kh1_vita_rcam == 1 ? TR("Free", "Libre") : kh1_vita_rcam == -1 ? TR("Free, left / right flipped", "Libre, izq. / der. invertidas")
+        return kh1_vita_rcam == 1 ? TR("Free", "Libre")
              : kh1_vita_rcam == 2 ? TR("Left / right only", "Solo izquierda / derecha") : TR("Off (PS2 layout)", "No (como en PS2)");
+    case I_RINX: return kh1_vita_rcam_invx ? TR("Inverted", "Invertida") : "Normal";
     case I_RINV: return kh1_vita_rcam_inv ? TR("Inverted", "Invertida") : "Normal";
     case I_FPS: return kh1_vita_fps_osd ? V_ON : V_OFF;
     case I_SWAP: return kh1_vita_swap_ox ? TR("Cross (western)", "Cruz (occidental)") : TR("Circle (Japanese)", "Círculo (japonés)");

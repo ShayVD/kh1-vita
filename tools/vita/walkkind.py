@@ -4,7 +4,8 @@ steps 4 and 9).
 
   tools/vita/walkkind.py RUN/kh1.log [--range NAME:FIRST-LAST ...] [--rooms] [--senders N] [--md]
 
-A window is the lines up to and including one `kh1-vita: watchdog N ms: frame F, ..., S shown` line.  Its pictures
+A window is one `kh1-vita: watchdog N ms: frame F, ..., S shown` line and the lines after it, which describe the 2 s
+that END at F (before 2026-12-26 this tool took the lines before it, the window earlier's: #438).  Its pictures
 are S minus the window before's S; its frame is F.  A window is put in a stretch when its frame lies in the range
 (`--range island:6560-7000`), or with `--rooms` in the room the log's last `room change` before it names; a window
 with a room change inside it is left out of `--rooms`.  Windows with fewer than `--minpics` pictures (default 20) (a `shot=` stall,
@@ -37,28 +38,32 @@ SPLIT_COLS = ("all", "walks", "commands", "present", "vblank", "gs wait", "rest"
 
 
 def windows(path):
-    room, prev_shown, cur = None, None, collections.defaultdict(list)
-    changed = False
+    room, prev_shown, w, changed = None, None, None, False
     with open(path, errors="replace") as f:
         for line in f:
             m = ROOM.search(line)
-            if m:
+            if m:  # (in the window the next watchdog line closes)
                 room = (int(m[2]), int(m[3]))
                 changed = True
                 continue
             m = WD.search(line)
             if m:
+                if w:
+                    yield w
                 shown = int(m[3])
                 w = {"frame": int(m[2]), "room": room, "changed": changed,
-                     "pics": None if prev_shown is None else shown - prev_shown, "lines": cur}
-                prev_shown, cur, changed = shown, collections.defaultdict(list), False
-                yield w
+                     "pics": None if prev_shown is None else shown - prev_shown, "lines": collections.defaultdict(list)}
+                prev_shown, changed = shown, False
+                continue
+            if w is None:
                 continue
             for key, rx in (("split", SPLIT), ("threads", THREADS), ("kind", KIND), ("send", SEND),
                             ("vtime", VTIME), ("vcount", VCOUNT), ("grid", GRID)):
                 m = rx.search(line)
                 if m:
-                    cur[key].append(m)
+                    w["lines"][key].append(m)
+    if w:
+        yield w
 
 
 def parse(w):

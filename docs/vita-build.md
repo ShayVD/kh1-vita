@@ -100,7 +100,7 @@ held your ELF's bytes, as out/host/kh1-host still does (`KH1_EMBED_PIECES=1` bui
      included, turns the camera with L2 / R2 only and gives the right stick the d-pad's command-menu
      cursor, so host/vita/pad.c sends the stick's x past half way as R2 (right) or L2 (left), held while
      pushed (never pulsed: each L2 / R2 press also steps the lock-on target), and centres the x; the y is
-     unchanged. `rcam=-1` turns the other way, `rcam=0` sends the stick as the PS2 did.
+     unchanged. `rcaminvx=1` turns the other way, `rcam=0` sends the stick as the PS2 did.
    - `snd=0` keeps the game silent (the null server); 1, the default, plays the sound through the disc's
      own driver ("Sound" below). `sndcore=N` pins the sound's tick and mix threads to core N (0-2); 3 asks for the
      system's core (granted only with the CapUnlocker kernel plugin); -1 lets them run on any of cores 0-2. With no
@@ -266,6 +266,68 @@ load) did not get past frame 4, as no run on the test Vita did that night (vu1-r
 state op's new word is 0 as before. Checked with gxmcheck's hashes (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`,
 dive_en.txt to 3,000 frames, no `KH1_HOST_WIDE`): all 24 hashes (the display and 3D targets at 12 frames) equal to main's.
 
+### #540: effects and munny up to the wide view's edges (2026-12-28)
+
+The owner's report (`wide=1` on the Vita): fire, munny and other effects disappear past the 4:3 part of the screen.
+Nothing cut them (the scissors cover the view) and the effect system's own cull was right (ppp's `func_001812d0` tests
+an effect's box against `D_002BBFA0`, wide since session 90). The bound was one level lower, in the data of the seven
+VU0 packet builders every effect's sprites, trails and models go through (vu0r.c: `func_001b8198`, `func_001b3870`,
+`func_001ab0e0` and the four beside them). They test each sprite, triangle or quad on the screen before they write it,
+against `D_003730A0`'s rows 3 to 5: the centre (2048, 2048), then |x| and |y| <= **256**, the 4:3 screen's half
+width, then the guard band's 1536. A primitive wholly past 256 is never written, so each one vanished whole as it
+crossed canvas x 0 or 512, while the characters and the map went on for 82.8 pixels more.
+
+`kh1_view_init` (host/port/view.c) now writes that limit with the others: 256 + the margin, 338.8125 at 960 x 544.
+Every path reads the word at run time, so one write covers them all: the C and NEON builders, the translations
+(`vu0rnat=0`, `vu0rfast=0`), `func_001b3870`'s GPU form (b3870mesh.c's uniform row, tested in shadergen.c's vertex
+shader) and the port menu's `wide=` while playing. At 4:3 it writes 256, the game's own value, so `wide=0` and
+`wide=2` do not change. No config key: it is the wide view's own size, like the two frustums. A primitive past the
+wide view's sides is still dropped.
+
+The word serves y too, and the wide view has no more rows than the 4:3 one. The native builders take the margin off
+again for y (vu0r_native.c `N8_ROWS`), so what lies above or below the picture is dropped at the game's own 256 rows.
+The translations and the GPU form keep one limit for both: off the screen, so the picture is the same. Counted on the
+host (`KH1_HOST_WIDE=1`), primitives a frame:
+
+| scene | written before | newly seen at the sides | off screen in y, dropped by `N8_ROWS` | dropped either way |
+| --- | --- | --- | --- | --- |
+| Deep Jungle fight (`goto=5,2,6`), frames 3374-3974 | 264.2 | 9.4 | 2.6 | 43.9 |
+| Traverse Town (`goto=3,0,0`), the event, 3624-5724 | 92.8 | 20.2 | 2.0 | 50.2 |
+| Traverse Town, the walk, 6024-6954 | 47.6 | 12.0 | 12.4 | 25.2 |
+
+**Checked in Vita3K** against batch 134's and 135's VPKs, the same frames of the same pads, `wide=1`. No pixel between
+the 4:3 edges differs in any pair; past them these are new: HP balls, prize balls and sparks in the Deep Jungle fight
+(11 of 16 frames), the TOWN sign's light, lamps and the ITEMS sign's bulbs in Traverse Town (6 of 8), the falls' spray
+and mist at the Destiny Islands pool (`goto=1,0,2`, 7 of 8), a save point's rings (1 of 8). `wide=0` and `wide=2`: no
+pixel differs (the fight, 4 frames each).
+
+Those pairs have view.c's change alone. With `N8_ROWS` as well, the eight Traverse Town frames are the same pixels as
+without it, and the four `wide=0` frames are batch 135's but for the grab's top line (row 1 of 1,088: about 1,000 of its
+1,920 pixels, by 1 or 2 levels of 255). That line is the Mac window's edge: #414's pictures differ there too, between
+two builds in a room its change cannot reach. `wide=2` was not photographed again with `N8_ROWS`: its margin is 0, as
+at `wide=0`.
+
+Work a frame in Vita3K (perfcount), batch 135's run and then #540's:
+
+| scene | draws | verts | vtx.kib | gs.blocks | gs.cluts |
+| --- | --- | --- | --- | --- | --- |
+| Traverse Town, the event, 3600-5700 | 76.7, 77.2 | 36,702, 36,782 | 21.6, 24.1 | 125.4, 131.7 | 132.0, 144.7 |
+| Traverse Town, the walk, 6000-6900 | 67.3, 67.6 | 24,735, 24,812 | 17.4, 19.8 | 97.6, 103.2 | 112.7, 125.0 |
+| Deep Jungle fight, 3300-3900 | 90.1, 91.1 | 32,618, 32,717 | 39.1, 39.6 | 99.1, 100.6 | 197.9, 200.5 |
+
+`ppp.steps`, `ppp.effects` and `ppp.parts` are the same and `gs.ppp` is within 0.1 %: the same effects run and send,
+with more of their primitives in the packets. In the walk gs.cluts rises by 12.2 a frame, the host's 12.0 newly seen
+primitives; without `N8_ROWS` it was 25.8.
+
+tests/host/vu0r_native_test.c puts one known sprite or quad at 13 places across the edges and 7 rows, through the
+three builders and their three forms, under 4:3, 16:9 and 4:3 again (36 wrong without view.c's line, 12 without
+`N8_ROWS`); canvas_test.c checks the word against the margin.
+
+Still bounded at 4:3: the lens flares' own test (kelnscls.nostrict.c `func_00192958` clamps the light's box to the 3D
+packet's 512 columns), so a flare dims at the 4:3 edge and is out half a box past it.
+
+None of this has been run on a Vita yet: the pictures and counts above are Vita3K's and the host's.
+
 ### #465: the menus' panels fill the wide screen (2026-12-18, `widemenu=`)
 
 The owner's 0.8.307 run (`wide=1 renderer=native`): the field menu and the save / load menus looked "stuck at the
@@ -295,6 +357,115 @@ base commit), and the HUD grabs at frames 4,600 and 6,600 byte-identical to 0.8.
 Note for Vita3K pad runs: Encore's v3k_run.sh does not add `skipscenes=1` for a pad (hw_run.sh's hw.game hook
 does), so pass it.
 
+### #414: the underwater rooms fill the wide screen (2026-12-28)
+
+A player's report: from entering Atlantica on, with `wide=1`, the 3D of scenes and play was 4:3 and moved right, under
+a HUD that was still 16:9, with graphical artifacts over the left bar.
+
+**Why.** The room table has a bit for a slow underwater sway (roomload.c sets D_002BC734 from it). It is set in the 17
+rooms of Atlantica and in Agrabah's room 17, and nowhere else. In those rooms sceneeff.c `func_001032b0` copies the 3D
+target into the Z area each frame and draws the copy back as 16 swaying columns. The columns come from C and already
+span the view. The copy is a static packet (D_002A5CE0, 16 strips), and it stayed 512 wide: it took the left 512 of the
+view's 678 columns and put them where the 4:3 canvas lies, 83 columns from the view's left edge. So the picture moved
+right by the margin, lost its right quarter, and both sides showed what the copy had not written. Those bars were plain
+black in our runs. The player's artifacts are most likely older contents of that buffer: not reproduced, but the copy
+now writes every column the sway reads.
+
+The packet was missed because it has no send of its own. The sway builds a chain at run time and queues the packet in
+it by reference (dmapool.c `func_00106cd0`, a REF tag), while host/null/dmawalk.c matched host/port/fullscreen.c's rows
+against the start of a send only. The lens grid sends the same data by a tag of its own (D_002A5FD0), which had a row.
+
+**What changed.** A row can now name data that a chain queues by reference (`KH1_FS_REF`, platform/fullscreen.h). The
+walk stretches those qwords alone, not the chain round them, and only in a send that has no row itself, so the lens
+grid is drawn as before. The row also keeps the packet's own offset: its strips lie 1.5 pixels left of their texels,
+and stretching that offset too would have made it 1.985 pixels, which blends every pixel from two texels and leaves the
+last column the sway reads unwritten. With the offset kept, each pixel of the copy is one texel, as on the PS2 (to a
+sixteenth of a pixel, by which the stretch rounds a strip's edge).
+
+It follows `wide=`; there is no switch of its own. With `wide=0` and `wide=2` the table is not in use, so nothing
+changes there. The rows' check, tools/host/fscheck.py, now also walks the packets queued by reference (19 of them, all
+the sway's) and fails on the table without the new row. tests/host/fullscreen_test.c runs the real table under the walk
+with the sway's chain and the lens grid's send.
+
+**Checked in Vita3K** (this fix against batch 135's build, the same pad and frames; the window is 1,920 wide, so the
+margin is 234). Atlantica's rooms 1, 0 and 15 (`goto=9,1,51;9,0,2@4350;9,15,49@5550`) under `wide=1`: the bars were 216
+to 232 pixels at each side and the picture 236 to 240 too far right; now there are no bars, and the middle of the
+picture is where `wide=0` has it, to the pixel. Two pictures 63 frames apart, half the sway's period, still show it: the
+walls at the two sides move opposite ways, by 6 to 10 pixels. Under `wide=0` all five pictures are the old build's at
+every pixel. Agrabah's room 17 (`goto=8,17,57`) had the same bars and shift and has neither now, as far as its dark
+walls show it. Deep Jungle's room 2, which has no sway, is the old build's picture at every pixel. Not checked: a real
+Vita, and Atlantica's other rooms, which take the same path.
+
+### #546: a pixel of the wide picture is one texel again (2026-12-29)
+
+With `wide=1`, the default, every picture was a little soft from side to side, against `wide=0`'s.
+
+**Why.** The 3D picture reaches the display through one copy, the packet D_002A6890: 16 strips, X 0 .. 512, u 0.5 ..
+512.5, filtered. The half texel is there so that a pixel reads the middle of its own texel. The wide view's stretch
+(host/port/canvas.c, x 1.3235 at 960 x 544) took that u as a whole, so the half texel grew with the distance: 8
+sixteenths became 10 or 11. Each pixel then read 0.125 to 0.19 texel too far right, and the filter mixed that much of its
+right neighbour in. On console pictures (0.8.325's `sd` run, the display fitted against the 3D target) a pixel was 0.849
+of its texel and 0.150 of the next; `wide=0` gives 0.985 and 0.011.
+
+**What changed.** A row of host/port/fullscreen.c says how far its packet's X and u lie apart on purpose (`off`, in
+sixteenths; #414 had it for the sway's copy only), and the stretch takes the distance alone: the offset is taken off
+before it and put back after it (canvas.c `kh1_canvas_stretch_x_off`, `kh1_canvas_stretch_u_off`). X and u then go
+through the same rounding, so u - X is the packet's own at every edge of every strip, with nothing left over. The frame
+copy's offset is u's, so its X does not move and the view's first and last columns stay covered. #414's sway takes the
+same way now, and is exact too where it was up to a sixteenth out.
+
+Every row with a u, at 960 x 544; the numbers are where a pixel reads, in texels from its own texel's left edge (0.5 is
+the middle; 1.5 the middle of the next one, for a copy that lies a column to the left on the PS2 as well):
+
+| row | packet | 4:3 | wide, before | wide, now |
+|---|---|---|---|---|
+| frame copy | D_002A6890 | 0.5 | 0.625 - 0.69 | 0.5 |
+| copy into the Z area (lens grid) | D_002A5FD0 | 1.5 | 1.94 - 2 | 1.5 |
+| copy into the Z area (sway) | D_002A5CE0 | 1.5 | 1.44 - 1.5 | 1.5 |
+| spin copy | D_002A4ED0 | 1 | 1.31 | 1 |
+| stored frame back | D_002B66B0 | 0.5 | 0.69 | 0.5 |
+| spin strip (turned; X from C) | D_002A4FC0 | u's half texel | 0.69 | 0.5 |
+| stored frame, cross-fade, zoom, tint | D_003DAE30, D_002B65E0, D_003DAF60, D_003DB050 | 0, not filtered | the same | the same |
+| menu capture, depth blur captures | D_002B6760, D_002A5A90, D_002A5620 | half size, on purpose | the same | the same |
+| menu blur, depth blur | D_002A4B60, D_002A5AC0 | spread, on purpose | the same | the same |
+
+The spin copy (the script's screen spin) reads half way between two texels on the PS2 too, so that stays. The spin strip's
+0.5 is its u's own half texel: C makes its corners as whole pixels, so at `wide=1` its pixels still read 19 to 29 sixteenths
+in (22 to 32 before, 16 on the PS2), during a screen spin only. The lens grid's copy and the stored frame also gain the last
+column they lost to the stretched offset.
+
+**Switch.** `widecopy=1` is the default (host/vita/keys/keys_gpu.c); `widecopy=0` gives the pictures as before, #414's
+sway included. The host reads `KH1_HOST_WIDECOPY`. The log has a line a window, `kh1-vita: widecopy=1: N full-screen
+copies, their own half texel kept`. With `wide=0` and `wide=2` nothing is stretched, so the switch changes nothing.
+
+**Checked.** tests/host/fullscreen_test.c sends each row's packet shape through the walk and asks every pixel column of
+the view which texel it reads: the packet's own place, at every strip's edge. It refuses the five changed rows as they
+were before, and ten other faults put in on purpose.
+
+In Vita3K, `widecopy=0` against `widecopy=1` on the same frames at `wide=1`. In a scene the held window pictures give the
+display's own 678 x 448 pixels back (the window shows them with the nearest texel), so the old picture can be fitted as a
+mix of the new one's columns. The field menu reaches the window through a linear filter, so its row is rougher:
+
+| place, frame | own column | right neighbour | rms left (old - new itself) | step from a column to the next |
+|---|---|---|---|---|
+| Traverse Town, 3600 | 0.839 | 0.161 | 0.45 (1.69) | 10.9 % more |
+| Traverse Town, 4000 | 0.836 | 0.162 | 0.47 (1.19) | 13.0 % more |
+| Atlantica 9:3 (underwater), 3690 | 0.844 | 0.155 | 0.80 (2.23) | 7.1 % more |
+| Accessory Shop, 3590 | 0.844 | 0.156 | 0.49 (2.40) | 9.5 % more |
+| field menu, 3640 | 0.866 | 0.127 | 0.81 (2.11) | 8.6 % more |
+
+The neighbour's share changes from strip to strip as the arithmetic says (0.125, 0.156 or 0.188; correlation 0.95 and
+0.96 at Traverse Town's 3600 and 4000, 0.62 at 3001). Against `wide=0`'s picture of the same frame, the step from a column
+to the next was 90 to 97 % and is 99 to 103 % now. The first and last columns stay covered.
+
+Against the build before the change (94bf26a4): with `wide=0` ten pictures (Traverse Town 3001, 3600, 4000 and 4500, its
+second district 3600, 3900 and 4500, Deep Jungle 3300, 3600 and 3900) are the same files; with `wide=1 widecopy=0` so are
+Traverse Town's four.
+
+**Not checked:** a real Vita; and on screen, the fade of a stored frame, the script's screen spin and a menu's blurred
+background (whose rows are unchanged). Vita3K shows a stored frame black, so that row rests on the test and on the packet's
+own numbers.
+
 ## The mod menu (2026-10-31)
 
 **2026-12-03: superseded by docs/port-menu.md.** The menu now has three tabs (Settings, Gameplay, Debug), opens by
@@ -315,7 +486,8 @@ name) go from one to the other; each tab keeps its selected row. Since 0.0.60 "S
 | Row | config.txt | Live? |
 | --- | --- | --- |
 | Widescreen: 16:9 wide view / 4:3 stretched / 4:3 black bars | `wide=1/2/0` | yes (the wide view needs the GPU picture) |
-| Right stick camera: free / left-right only / off | `rcam=1/2/0` (`-1`: free, left / right flipped) | yes |
+| Right stick camera: free / left-right only / off | `rcam=1/2/0` | yes |
+| Camera left / right: normal / inverted | `rcaminvx=1` | yes |
 | Camera up / down: normal / inverted | `rcaminv=1` | yes |
 | FPS counter: off / on | `fps=1` | yes |
 | Swap circle / cross | `swapox=1` | yes |
@@ -339,7 +511,8 @@ instruction, so the flags, items, party, room and positions are those a full pla
 clears it. When the skip run ends the port also resets the message windows' bookkeeping (`func_001caae0`): a skip run
 takes windows down without their close callbacks, so a window open at the START would otherwise block the next event
 that uses its template (in Vita3K the Dive's sword pedestal hung). START is not taken while a choice waits for its
-answer; a later choice inside a skipped scene keeps the answer the script holds. Checked in Vita3K on the Dive route
+answer or comes up; a skip run that reaches a question ends there, so the player sees it and answers it
+(`skipguard=1`, docs/skip-run-windows.md, #536). Checked in Vita3K on the Dive route
 (tests/host/pads/dive_en.txt to frame 34,000): the intro and the second station's landing skipped, every later event
 and the room change to dh00_03 as in a full play. START during a movie
 the event script plays (the opening, the endings) fades it out and ends it as the stub's movie ends; the title's
@@ -594,8 +767,8 @@ show the right text at ~50-60 fps, and the new game runs on, black where its 3D 
 is not replaced). The remaining skips (~5% of draws in a 7,000-frame run) are mostly textured points with the "region t"
 sampler (no shader yet), a target sampled while drawn into, and one 0-wide target. **Not checked yet**: a real Vita; whether the
 frame-read shaders compile with the extensions; colour load behaviour between scenes, the region clip's
-granularity, a CT32 target sampled as a texture (its alpha reads back doubled: the shader key has no
-"from a target" bit), points and lines. Vita3K logs one `sceGxmTextureSetMinFilter` UNSUPPORTED and an
+granularity, a CT32 target sampled as a texture (its alpha read back doubled; since 2026-12-29 the shader
+reads it on the PS2's scale: `tgtalpha=`, docs/target-snapshots.md), points and lines. Vita3K logs one `sceGxmTextureSetMinFilter` UNSUPPORTED and an
 `EXC_BAD_ACCESS` a frame that it handles itself (its own memory tracking, the game runs on).
 
 ## The 3D path (session 137v, 2026-10-27)
@@ -2676,3 +2849,88 @@ the shadow window.
 **To check on hardware**: an event with the blur (Traverse Town, Leon and Yuffie's scenes) shows the blurred
 background aligned with the sharp characters, no black band or garbage at the left; the field menu's blurred
 background lines up with the scene behind it.
+
+## What loading xl_limit.dat costs (2026-12-27, #245)
+
+#245 said that loading `xl_limit.dat` (2,560,780 bytes unpacked) stalls the game for ~1.4 s. **It does not.** The load
+costs one step of about 70 ms. The slow windows it was seen in are the first pictures after a room change or an event.
+No code path changed; the log's slowest step now names its frame.
+
+### Where the 1.4 s came from
+
+The issue was written from the owner's 0.8.241 run (its log is still here: `runtime/hw-boss/kh1.log.3`). The lines after
+`watchdog ... frame F` describe the window that **ends** at F. The issue took the pictures/s of the load's window and the
+`split:`, `gametime` and `large uploads:` lines printed just above it, which are the window before:
+
+| window (frames) | what is in it | pictures/s | vblank wait | game waiting for the GS worker | textures made |
+| --- | --- | --- | --- | --- | --- |
+| 23,034-23,146 | 14 reads for an event, no `xl_limit.dat` | 26.9 | **1,412 ms** | 216 ms | 2 (12 KiB) |
+| 23,146-23,240 | event ends 23,164, `xl_limit.dat` read at 23,169 | **9.5** | 0 | 923 ms | 82 (3.8 MiB) |
+| 54,267-54,379 | 13 reads for an event, no `xl_limit.dat` | 25.4 | **1,411 ms** | 22 ms | 3 (168 KiB) |
+| 54,379-54,460 | event ends 54,389, `xl_limit.dat` read at 54,396 | **8.0** | 0 | 1,542 ms | 59 (3.0 MiB) |
+| 17,702-17,768 | no read at all | 6.5 | 3 ms | 1,477 ms | 75 (3.5 MiB) |
+
+The last row is the issue's "similar dip with no named load": the same stall without the file.
+
+### What the game waits for, and the PS2
+
+From the code (`decomp/src/game/trinity.nostrict.c`, `io/discfile.c`, `util/thread.c`):
+
+- `func_00158ec8` asks for the file once the player has control again (`func_00158c78`), so nearly always in the window
+  of an event's end or a room's arrival. Its callback only sets up pointers, then asks for `xl_limit.x`; a 60 KiB sound
+  bank follows. None of it draws or uploads.
+- **Nothing waits for it.** The states go on from a task once a step. Until the last one (5) the Trinity marks are not
+  offered (`func_00158960`). A search of the C finds no reader of the "loading" bit it sets (`D_002C5958` bit 25).
+- The read and the unpacking (`func_00120040`) run on the game's worker thread, priority 40 under the main thread's 30:
+  on the PS2 only in the time the main thread waits for the vblank. So a PS2 does not stop for this load either. The
+  file is 1.64 MB on the disc, at least 0.3 s at the drive's nominal speed (inferred, not measured) against 0.13 s here.
+
+### The slow windows, split
+
+373 windows of 148 console logs hold the read (every log under `runtime/hw-*` and `runtime/owner-*` that has the GS
+worker's lines, copies counted once). They are of many builds: the run folders go up to 0.8.317, and a log's own `build`
+line often has another number than its folder (`hw-0.8.310` prints 0.4.0). How slow a window is follows the wait for the
+GS worker, not the load; the logs that print 0.8.x and the others show the same when taken apart:
+
+| game waiting for the GS worker | windows | pictures/s, median | slowest step, median |
+| --- | --- | --- | --- |
+| under 100 ms | 165 | 29.4 | 69 ms |
+| 100-300 ms | 66 | 30.9 | 81 ms |
+| 300-700 ms | 102 | 25.9 | 323 ms |
+| 700 ms and more | 40 | 17.4 | 339 ms |
+
+Of the 30 windows under 20 pictures/s, 29 have 500 ms or more of that wait. The other is a scene with 1,568 ms of DMA
+walks. The windows #245's comment lists:
+
+| window | pictures/s | GS worker wait | slowest step | textures made | what it is |
+| --- | --- | --- | --- | --- | --- |
+| tt, 0.8.310 (`tt-a1`), 5,071-5,149 | 18.9 | 898 ms | 469 ms | 42 (1.5 MiB) | room change 5,027, event ends 5,109, read 5,111 |
+| tt2, 0.8.287, 2,986-3,033 | 12.0 | 1,322 ms, one wait | 771 ms | 49 (2.0 MiB) | room change 2,889, event ends 3,001, read 3,003 |
+| the owner's play, 0.8.303, 3,604-3,688 | 11.0 | 1,328 ms | 323 ms | 65 (3.4 MiB) | read 3,621 |
+| dj, PR 353's build, 3,203-3,250 | 13.0 | 4,460 ms | 4,415 ms | 0 | a stop at frame 3,203, before the read at 3,204 |
+
+- In the first three the GS worker looks up and converts the new scene's textures and waits for the GPU thread, which
+  uploads them. The load's share is its one step, 1-2 pictures of the 22-38 missing (inferred: the logs do not time it).
+- The dj stop began before the load. Its cause is not known. No other dj run has a step over 500 ms in the window of
+  this read.
+
+### What the port adds
+
+1. **The read: nothing.** Known from the log: both reads are on the read thread (`cdasync=1`), 113-175 ms (median 134),
+   and the `.x` read follows 10-12 frames after the `.dat` read in most runs, so frames went on meanwhile.
+2. **The unpacking: one long step.** The port's worker is a coroutine on the game thread (host/null/threads.c), so it
+   runs to its end instead of giving way at the vblank. In windows with little GS worker wait and no other read, the
+   slowest step is 72 ms (median of 153) when the unpacking falls in them and 27 ms (8 windows) when the file has been
+   asked for but not unpacked. That it is the unpacking is inferred, and fits the one direct timing: 0.7.41's `loadprof`
+   lines give 48-59 ms for `dh00_03.bin`, a file of the same size (18-22 ns a byte at 444 MHz).
+3. **Large uploads compared whole: ~50 ms, spread out.** `ldtrust` trusts no sample for 60 frames after a disc read:
+   63 ms a window against 10, about 1 ms a picture.
+
+**Not changed.** With no other cause in the window the game holds 29.9 pictures/s through the load, so there is no stall
+to remove here. The unpacking is worth its own change only for all packed files at once: a room change unpacks several
+MB. It would go to a low-priority thread, or give way at the vblank as on the PS2.
+
+### In the log
+
+The `cpu:` line's slowest step now says where it ended: `slowest frame 72.8 ms (at frame 6160)`. At the frame of the
+`xl_limit.x` read or the one before it, it is the unpacking; anywhere else it is not this load.

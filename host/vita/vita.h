@@ -52,9 +52,9 @@ extern unsigned int kh1_vita_gp_n[KH1_GP_CLASSES][2], kh1_vita_gp_cut[2], kh1_vi
 
 /* pad.c: the buttons as sceCtrl read them this frame (for main.c's own screens) */
 unsigned int kh1_vita_buttons(void);
-/* pad.c: config.txt's rcam= (1 the right stick a free camera, -1 with x the other way, 2 its x as L2 / R2, 0 the
- * stick as it is) and rcaminv= (the free camera's up / down the other way) */
-extern int kh1_vita_rcam, kh1_vita_rcam_inv;
+/* pad.c: config.txt's rcam= (1 the right stick a free camera, 2 its x as L2 / R2, 0 the stick as it is), rcaminv= (the
+ * free camera's up / down the other way) and rcaminvx= (its left / right, rcam=1 and 2) */
+extern int kh1_vita_rcam, kh1_vita_rcam_inv, kh1_vita_rcam_invx;
 
 /* menu.c: the port's menu (a tap in the middle of the front touch screen or L + R + START; docs/port-menu.md) and
  * the cutscene pause menu (START in a scene, host/port/sceneskip.c scenepause=) */
