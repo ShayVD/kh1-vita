@@ -1763,7 +1763,7 @@ static u32 p3_order_cmp(int profile) {
  * above stays when it has as few runs, when each DIRECT has one run in it, or over a limit below */
 #define P3_NONE 0xffffu
 #define P3_LDIRS 32u     /* a flush's DIRECTs: a bit each */
-#define P3_LSTEPS 65536u /* a flush's runs and rectangles looked at (9:0's 1,103 batches: 23,000) */
+#define P3_LSTEPS 65536u /* a flush's runs and rectangles looked at (9:0's 1,103 batches: 21,000) */
 int kh1_natmap_p3layer = 1;
 static u32 p3_was; /* the runs of the last flush's order without it */
 static struct { u32 was, flushes, same, least, over, layers, batches, steps, us, most; } p3_lay;

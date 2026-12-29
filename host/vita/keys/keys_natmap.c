@@ -43,8 +43,9 @@
  *                             would give to the program (a vertex behind the eye, w <= 0) goes to C4, and a cell with
  *                             one is not drawn whole by its box.  The registers digest then matches natmapc5=0's, but
  *                             on tt 4,624 of C5's 4,631 batches go back to the GS path, so the default stays 1 (owner
- *                             decision #411; Vita3K, 2026-12-23: 2 draws as 0 does, with more one-pixel specks than 1
- *                             (po7's tree trunks), and costs po7 3.5 pipeline sets and 8.5 VU1 kicks a frame)
+ *                             decision #411; Vita3K, 2026-12-23: 2 draws as 0 does, with one-pixel specks where the map
+ *                             changes path (po7's tree trunks; 1 has none, #483, docs/emulation-map.md), and costs po7
+ *                             3.5 pipeline sets and 8.5 VU1 kicks a frame)
  *       natfar=0              2026-11-18 (docs/dma-vif-native.md 4a): renderer A's far meshes walked (as before); 1: the
  *                             P4 far meshes drawn from the room's data; 2, the default: P2's room objects too; 3
  *                             (#290): as 2 with natfarclip 0, a P2 block with a batch the planes cut walked; 4 (#290):
@@ -82,6 +83,10 @@
  *       rap3prof=0           1 times P3 order, DIRECTs and handoff, including the reference path
  *       rap3fast=1           P3 order's look-back on integer rectangles, same order (0 the float sorter,
  *                             2 both compared and the float one's order sent)
+ *       rap3layer=1           #548, the default: P3's held batches also put in layers (each one above those its screen
+ *                             box overlaps, the batches of a layer by texture state) and the order with fewer runs, a
+ *                             run a DIRECT and a draw, sent; 0 natp3sort's order alone, as before.  natp3sort=2 checks
+ *                             this order's pairs too.  The log's `rap3layer=` line has the runs without and with it
  *       natp3list=1          a chain's P2 / P3 cells under the checks of its first cell (again after a walked one)
  *                             and one clock read (0 each cell its own, 2 each its own and compared with the kept)
  *       natmapph=0           1 samples the P2 / P3 phases (natmap phases line) inside a list too (natp3list)
@@ -131,6 +136,7 @@ int kh1_keys_natmap(char *line, char *v) {
     else if (strcmp(line, "rap3memo") == 0) kh1_natmap_p3memo = atoi(v);
     else if (strcmp(line, "rap3prof") == 0) kh1_natmap_p3prof = atoi(v);
     else if (strcmp(line, "rap3fast") == 0) kh1_natmap_p3fast = atoi(v);
+    else if (strcmp(line, "rap3layer") == 0) kh1_natmap_p3layer = atoi(v); /* #548 */
     else if (strcmp(line, "natp3list") == 0) kh1_natmap_p3list = atoi(v);
     else if (strcmp(line, "natmapph") == 0) kh1_natmap_ph23 = atoi(v);
     else if (strcmp(line, "natp0fast") == 0) kh1_natmap_p0fast = atoi(v);
@@ -164,6 +170,11 @@ void kh1_keys_natmap_log_window(int part) {
         if (kh1_natmap >= 3 && (kh1_natmap_p3memo || kh1_natmap_p3prof || kh1_natmap_p3fast)) {
             char line[512];
             kh1_natmap_p3_summary(line, sizeof line);
+            vlog("kh1-vita: %s\n", line);
+        }
+        if (kh1_natmap >= 3) { /* #548 */
+            char line[512];
+            kh1_natmap_p3layer_summary(line, sizeof line);
             vlog("kh1-vita: %s\n", line);
         }
         {

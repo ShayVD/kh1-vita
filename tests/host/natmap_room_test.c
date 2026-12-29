@@ -503,7 +503,7 @@ static void rap3layer_test(void) {
     static f32 boxes[P2_HOLD][6];
     static u32 dummy, dirs[2][4];
     static const u32 over[] = { 2, 0, 1, 3 };
-    u32 it, i, n, c, b, over0, hits;
+    u32 it, i, n, c, b, over0, hits, work = 0, seen = 0;
     grid_rdy = 2;
     sh_sgroup = group;
     sh_sbox = boxes;
@@ -523,8 +523,12 @@ static void rap3layer_test(void) {
             boxes[i][3] = x + (f32)(rnd() % size), boxes[i][4] = y + (f32)(rnd() % size), boxes[i][5] = z + 4;
             p2_data[i] = cut && !(rnd() % cut) ? &dummy : 0;
         }
+        c = p3_lay.steps, b = p3_lay.batches;
         layer_list(it);
+        if (it % 4 && p2_n <= 300) work += p3_lay.steps - c, seen += p3_lay.batches - b;
     }
+    /* (wrong tiles that still keep the order would only cost steps: 25 a batch here as they are, 41 with half of them) */
+    CHECK(work < seen * 30, "layers: %u steps for %u batches", work, seen);
     CHECK(lused > 500 && lkept > 100 && lover_n > 50 && lsaved > 5000 && lpairs > 100000 && lnobox > 1000, "layers coverage: "
           "%u lists sorted, %u kept, %u over a limit, %u runs saved, %u pairs, %u no bound", lused, lkept, lover_n, lsaved,
           lpairs, lnobox);
