@@ -1072,6 +1072,39 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-12-28T22:53Z",
       "what": "\"continue loop, with just testong on vita3k for now\": the loop runs again; no hardware run, install, copy or log read until the owner says so; console A/Bs queue in perf_candidates"
+    },
+    {
+      "at": "2026-12-29T11:20Z",
+      "what": "The four finished branches (#565 with #562, #547, #548, #334) go into the batch after 0.8.328. Asked with the one refused clean-up named (an rm -rf of two temp folders of #547's worker, 1.4 MB): \"Yes, include them (Recommended)\". The clean-up is not run again, the two folders stay."
+    },
+    {
+      "at": "2026-12-29T11:20Z",
+      "what": "The Vita: \"Install and run tests\": install 0.8.328 once it has passed its tests, saves untouched, then automated speed tests on it. Replaces the word of 2026-12-28T22:53Z for this build and these runs only."
+    },
+    {
+      "at": "2026-12-29T11:20Z",
+      "what": "Deletions for good: \"Duplicate pictures (Recommended),Finished work folders\": the 2,672 files (22.4 GB) of runtime/autopilot/sips-leftovers/copies.txt, and the 26 worktrees of finished tickets (merged into develop, no uncommitted change)."
+    },
+    {
+      "at": "2026-12-29T11:20Z",
+      "what": "The next public release: \"No plan yet\". Prepare none until the owner asks."
+    },
+    {
+      "at": "2026-12-29T11:20Z",
+      "what": "Replies under the owner's name, each only once its fix is in develop, texts as shown (runtime/autopilot/filing141/reply-*.md): \"Darkside and music,Missing arms and legs,Atlantica speed,Close the voices report\" (#565, #562, #569, #414; #383 is closed with its reply)."
+    },
+    {
+      "at": "2026-12-29T11:20Z",
+      "what": "Download of the player's log for #569 (KH1.Misrender.Logs.12-28.zip, 3.2 MB, github.com): \"Yes, download it (Recommended)\". Read on this Mac only, never committed."
+    },
+    {
+      "at": "2026-12-29T11:20Z",
+      "issue": 542,
+      "what": "bongurishi's offer: \"Let them try (Recommended)\": reply \"Thanks, go ahead. Ask here if anything is unclear.\", and the loop keeps off the ticket (external[])."
+    },
+    {
+      "at": "2026-12-29T11:20Z",
+      "what": "kh1-decomp, tickets #340 and #522: \"Yes, straight to main\": the two tables one entry longer, pushed to that repository's main after its build is checked byte-identical. Nothing else goes in there."
     }
   ],
   "attempts": {
@@ -1114,7 +1147,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "step": "testing"
   },
   "external": [
-    164
+    164,
+    542
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
@@ -2008,3 +2042,4 @@ continue.
 - 2026-12-29T10:19Z vita 7+8: the whole Linux set passes on the trial merge 0f4502b7 (develop with #547, #565 and #562, #548, #334, #569; runtime/autopilot/linux-140-early.log: rc 0, port selftest: PASS, 154 parts, about an hour). With the Mac's set (081eca94) and the eleven routes of the rehearsal, the five finished branches are proven together; what #547, #548, #565 and #334 still wait for is the owner's word alone. The Linux set of batch 140 itself is the next of ours in the container queue. In the meantime the two emulator runs that #573's order asks for first (8:4, then 15:6 by its door 35; and 15:6 alone; batch 139's package) are played: do they show the enemy's bad place in the running game? Folder runs/issue-573-1/b139-left and b139-fresh.
 - 2026-12-29T10:38Z vita 8: **#573 is seen in the running game** (Vita3K, batch 139's package, six runs of about 100 s, runs/issue-573-1/): Monstro's 12:7 by entrance 21 after Agrabah's 8:4 or 8:5 gives three enemies a NaN place each, with the owner's 31 words and state 8403; the same room straight from the save gives none, and Hollow Bastion's 15:6 gives none after 8:4, after 8:3 or alone (not explained). So the room before decides, as the order's reading says. Route, table and the open question are in wf/brief-573.md and on the ticket, whose title said "source unknown". A fix now has a test in the game: `goto=8,4,11;12,7,21@3500`.
 - 2026-12-29T11:01Z vita 7+8: batch 140's Linux set got its turn in the container queue at 10:59, on refs/heads/batch/140 at 4f6bc92d (develop 71bf56c0 with #569 alone). The batch is closed with that: step testing, nothing more merges into it. The full build, the eleven routes and the nine scenes' counters start beside it (b140.sh build). #567 (its worker is at its tests) and the four finished branches go into batch 141.
+- 2026-12-29T11:22Z vita 7+8: **the owner answered eight questions** ("ask me any questions you need now", 11:12 UTC; the answers word for word in owner_decisions[], 2026-12-29T11:20Z): the four finished branches join batch 141; the Vita gets 0.8.328 once it has passed, then speed tests; the duplicate pictures and the 26 finished worktrees go; no release is planned; four replies to players may be posted once their fixes are in develop, #383 closes; #569's log may be read; #542 is bongurishi's (external[]); #340 and #522 may be corrected in kh1-decomp, straight to its main after a byte-identical build.

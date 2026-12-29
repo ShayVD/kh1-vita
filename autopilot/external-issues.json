@@ -293,5 +293,8 @@
     "126": "natobj=2 was measured and is the Vita's default since 0.0.167 (docs/native-objects-renderer.md)",
     "127": "follows #126; its author wrote on 2026-11-17 that the gain does not justify it",
     "383": "fixed by PR 475 (merged into main on 2026-12-23), not in a release yet"
+  },
+  "left": {
+    "542": "bongurishi, by the owner's word of 2026-12-29 (\"Let them try\"); also in the state's external[]"
   }
 }
