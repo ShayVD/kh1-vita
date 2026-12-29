@@ -108,7 +108,7 @@ owed-then-paid (section 4); B textures sent as GIF (section 4).
 | program | state |
 | --- | --- |
 | P0-P8, P10-P16, P18, Gummi C0 / C1 / C3 | native GPU draws (`nd_*`) |
-| P19, P20 (object scripts: tz12 Stealth Sneak cloak, he03 / he07, pc05 / pc15) | native since 0.0.266 (`natp19=1`, `natp20=1`; the cloak's grabs joined by `grabjoin`, alpha fixed by `cloakalpha`) |
+| P19, P20 (object scripts: tz12 Stealth Sneak cloak, he03 / he07, pc05 / pc15) | native since 0.0.266 (`natp19=1`, `natp20=1`; the cloak's grabs joined by `grabjoin`; the grab's alpha read back by `tgtalpha`, by `cloakalpha` with `tgtalpha=0`) |
 | P17 (renderer B: skinned, flat colour, full clipping) | **translated** VU1 microcode (`out/gen/vu1_tr.c`), never seen running on any route |
 | Gummi C2 / C4 (P102, P104) | translated; dead code on the disc |
 | set-up runs (MSCAL 0 of P0-P4) | C (`natsetup=1`) |

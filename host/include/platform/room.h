@@ -25,4 +25,9 @@ extern int kh1_room_warp_done;
 #define KH1_ROOM_GOTO_WAIT 120
 void kh1_room_goto_arm(s32 world, s32 room, s32 entrance);
 extern int kh1_room_goto_done;
+/* 2026-12-29 (#407): goal= (Vita config.txt), the places a test route has to come to, for the check where frames= stops the
+ * run (host/null/room.c; docs/autopilot-routes.md "Each route's goal").  Without the key these do and print nothing */
+void kh1_room_goal_set(const char *v); /* the key's value, which stays where it is */
+void kh1_room_goal_flight(void);       /* a Gummi flight is set up (host/ovr/gumshot.c) */
+int kh1_room_goal_stop(void);          /* right before the stop line: says what was met or missed; 1 when one was missed */
 #endif

@@ -11,13 +11,16 @@
  * the stick (the Dive's first room after a New Game, its opening event over: kh1_room_warp_poll below), and the door's
  * own change is asked for: the room loads as it does through the door.  Host: KH1_HOST_WARP=FILE.
  *
- * 2026-12-23 (#487): the scene's facts and the save slot key, below (kh1_facts_poll).  Not part of the PS2 build. */
+ * 2026-12-23 (#487): the scene's facts and the save slot key, below (kh1_facts_poll).  2026-12-29 (#407): a route's
+ * goal, below (goal_at).  Not part of the PS2 build. */
 #include "common.h"
 #include "data/bss_0064_typed.h"
 #include "platform/room.h"
 char *strchr(const char *, int);
+int strncmp(const char *, const char *, __SIZE_TYPE__);
 
 int printf(const char *, ...);
+int snprintf(char *, __SIZE_TYPE__, const char *, ...);
 unsigned long kh1_host_frame(void);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
 void func_00112bb8(s32);
@@ -194,6 +197,154 @@ static void saveslot_poll(void) {
     step0 = step;
 }
 
+/* 2026-12-29 (#407, docs/autopilot-routes.md "Each route's goal"): goal=PLACE[@FIRST[-LAST]][;...] (config.txt), for test
+ * routes: the places a run has to come to, W,R (a world and a room) or `flight` (the Gummi flight, which changes no room),
+ * and with frames, be at from FIRST to LAST: its benchmark scene's window.  A run stops at frames= wherever it got to; with
+ * the key it says there whether it met its goals, and tools/vita/hw.game's HW_FAIL_RE fails it on a missed one:
+ *   kh1-goal: frame F: PLACE@FIRST-LAST reached                 the first time
+ *   kh1-goal: met: GOAL                                         at the stop, or
+ *   kh1-goal: missed: PLACE@FIRST-LAST (why); ...
+ * A goal that cannot be read is a missed one, said when config.txt is read too.  A run is in a room from the first frame with
+ * its player (kh1-facts' room line), in the flight from its setup (host/ovr/gumshot.c), each to the next room change, and
+ * nowhere after the last frame the game read its pad in: the vblanks of a game that hangs go on to frames= (#515). */
+#define GOALS 8
+#define GOAL_FLIGHT (-2) /* the flight's world; -1: between two places */
+static struct goal {
+    const char *s; /* its text, n characters */
+    s32 n, world, room;
+    u32 from, to; /* there from the one to the other; no frames: at any time */
+    u32 in, out;  /* its last stay: the first frame there (0: never yet), the first one no longer there */
+    int here, met;
+} goal[GOALS];
+static int goal_n; /* 0: no goal=; -1: one that cannot be read */
+static const char *goal_text;
+static u32 goal_alive; /* the last frame the game read its pad in */
+
+static void goal_at(s32 world, s32 room, u32 f) { /* from frame f on the run is at this place and at no other */
+    int i;
+    for (i = 0; i < goal_n; i++) {
+        struct goal *g = &goal[i];
+        int here = g->world == world && g->room == room;
+        if (here && !g->here) {
+            if (!g->in) printf("kh1-goal: frame %u: %.*s reached\n", (unsigned)f, (int)g->n, g->s);
+            g->in = f;
+        } else if (!here && g->here) {
+            g->out = f;
+            if (g->in <= g->from && f > g->to) g->met = 1;
+        }
+        g->here = here;
+    }
+}
+static int goal_num(const char **p, u32 *v) { /* the number at *p, passed; 0: none, or more than 9 digits */
+    int n = 0;
+    for (*v = 0; **p >= '0' && **p <= '9' && n < 10; n++) *v = *v * 10 + (u32)(*(*p)++ - '0');
+    return n > 0 && n < 10;
+}
+static int goal_read(const char *p) { /* how many goals; -1: p is not goals from end to end */
+    int n;
+    for (n = 0; n < GOALS; n++) {
+        static const struct goal none;
+        struct goal *g = &goal[n];
+        u32 w, r = 0;
+        *g = none;
+        g->s = p;
+        g->from = ~0u;
+        if (strncmp(p, "flight", 6) == 0) {
+            p += 6;
+            w = (u32)GOAL_FLIGHT;
+        } else if (!goal_num(&p, &w) || *p++ != ',' || !goal_num(&p, &r))
+            return -1;
+        g->world = (s32)w;
+        g->room = (s32)r;
+        if (*p == '@') {
+            p++;
+            if (!goal_num(&p, &g->from)) return -1;
+            g->to = g->from;
+            if (*p == '-') {
+                p++;
+                if (!goal_num(&p, &g->to) || g->to < g->from) return -1;
+            }
+        }
+        g->n = (s32)(p - g->s);
+        if (!*p) return n + 1;
+        if (*p++ != ';') return -1;
+    }
+    return -1; /* more than GOALS of them */
+}
+static void goal_unread(void) {
+    printf("kh1-goal: missed: goal=%s cannot be read: W,R or flight, each alone or with @FIRST-LAST, at most %d joined by ;\n",
+           goal_text, GOALS);
+}
+void kh1_room_goal_set(const char *v) {
+    goal_text = v;
+    goal_n = goal_read(v);
+    if (goal_n < 0) goal_unread();
+}
+void kh1_room_goal_flight(void) {
+    goal_alive = (u32)kh1_host_frame();
+    goal_at(GOAL_FLIGHT, 0, goal_alive);
+}
+int kh1_room_goal_stop(void) {
+    char why[768]; /* the goals' text (a line of config.txt, under 256) and 48 a goal */
+    int i, n = 0;
+    if (!goal_n) return 0;
+    if (goal_n < 0) {
+        goal_unread();
+        return 1;
+    }
+    goal_at(-1, -1, goal_alive + 1);
+    for (i = 0; i < goal_n; i++) {
+        const struct goal *g = &goal[i];
+        if (g->met) continue;
+        n += snprintf(why + n, sizeof why - n, "%s%.*s ", n ? "; " : "", (int)g->n, g->s);
+        if (g->in)
+            n += snprintf(why + n, sizeof why - n, "(there from frame %u to %u)", (unsigned)g->in, (unsigned)g->out - 1);
+        else
+            n += snprintf(why + n, sizeof why - n, "(never reached)");
+    }
+    printf("kh1-goal: %s: %s\n", n ? "missed" : "met", n ? why : goal_text);
+    return n > 0;
+}
+/* 2026-12-29 (#563, docs/autopilot-routes.md "A Gummi ship talk scene"): wmev=NAME[,OFF,VAL] (config.txt; host
+ * KH1_HOST_WMEV; "", the default: off) is for test routes: every course's own start event becomes worldmap/ev/NAME.ev, so
+ * a flight opens with that scene (wm.x's course table D_00F87E88: 0x58 bytes a row, its two event names at +0x14 and
+ * +0x34; func_00f442d8 loads them, func_00f46cb8(0x40) plays the second as the flight starts).  A scene looks at the story
+ * first: once a course's events are loaded, save block 2's byte OFF is set to VAL (tz_start, the landing in Deep Jungle,
+ * plays while byte 0x2f3 is under 3).  Memory only: the card is not written. */
+char kh1_room_wmev[32];
+extern char wm_D_00F87E88[] __attribute__((weak));
+extern s32 wm_D_01080988 __attribute__((weak)); /* the loaded start event */
+extern u8 D_003F9F80[];                         /* saveimage.c: save block 2 */
+#define COURSES 21
+#define COURSE_SIZE 0x58
+#define COURSE_START 0x34
+#define COURSE_NAME 0x20
+
+static void wmev_poll(void) {
+    static char name[COURSE_NAME];
+    static int off = -1, val, state; /* 0: not read, 1: on, 2: the byte is set, -1: off */
+    char *row;
+    int i;
+    if (!state) {
+        state = kh1_room_wmev[0] && sscanf(kh1_room_wmev, "%31[^,],%i,%i", name, &off, &val) >= 1 ? 1 : -1;
+        if (off >= 0x400) off = -1;
+    }
+    if (state < 0 || !&wm_D_00F87E88[0] || !&wm_D_01080988) return;
+    row = wm_D_00F87E88 + 5 * COURSE_SIZE; /* Deep Jungle's: is wm.x loaded? */
+    if (memcmp(row + 0x14, "wld_in_tz", 10) != 0) return;
+    if (memcmp(row + COURSE_START, name, sizeof name) != 0) {
+        for (i = 0; i < COURSES; i++) memcpy(wm_D_00F87E88 + i * COURSE_SIZE + COURSE_START, name, sizeof name);
+        printf("kh1-facts: frame %lu: wmev=%s: every course starts with it\n", kh1_host_frame(), name);
+    }
+    if (state == 1 && wm_D_01080988) {
+        state = 2;
+        if (off >= 0) {
+            printf("kh1-facts: frame %lu: wmev: save block 2 byte 0x%x: %d, now %d\n", kh1_host_frame(), off, D_003F9F80[off], val);
+            D_003F9F80[off] = (u8)val;
+        }
+    }
+}
+
 static int fact_pending;       /* a room change whose player has not come */
 static int fact_none;          /* the old room's player was gone since */
 static unsigned long fact_asked;
@@ -218,7 +369,10 @@ static void facts_poll(int changed) {
     loaded0 = D_003F720C;
     if (D_003F73A4 == 1 && new0 != 1 && fact_ok()) printf("kh1-facts: frame %lu: new game\n", kh1_host_frame());
     new0 = D_003F73A4;
-    if (changed) fact_room();
+    if (changed) {
+        fact_room();
+        goal_at(-1, -1, goal_alive);
+    }
     for (i = 0; i < LOAD_TASKS; i++) { /* a task done between two polls keeps its name and number */
         const u8 *t = D_004E4528 + i * LOAD_TASK_SIZE;
         const char *name = (const char *)t + 0x10, *dot = strchr(name, '.');
@@ -242,6 +396,7 @@ static void facts_poll(int changed) {
     }
     if (!fact_none && kh1_host_frame() - fact_asked < ARRIVE_FRAMES) return;
     fact_pending = 0;
+    goal_at(D_002BC128, D_002BC130, goal_alive); /* (not under fact_ok(): it ends after FACT_LINES) */
     fact_save(); /* (a save of the title's own world 0 room 0: no change was seen) */
     if (fact_ok()) {
         const f32 *p = (const f32 *)(D_002E26A0[0] + 0x10);
@@ -260,9 +415,13 @@ void kh1_room_warp_poll(void) {
         const char *p = getenv("KH1_HOST_SAVESLOT");
         slot_env = 1;
         if (p) sscanf(p, "%d", &kh1_room_saveslot);
+        p = getenv("KH1_HOST_WMEV");
+        if (p) sscanf(p, "%31s", kh1_room_wmev);
     }
 #endif
     saveslot_poll();
+    goal_alive = (u32)kh1_host_frame();
+    wmev_poll();
     if (D_002BC128 != w0 || D_002BC130 != r0 || D_002BCDA8 != e0) { /* a room change asked for since the last frame */
         w0 = D_002BC128;
         r0 = D_002BC130;

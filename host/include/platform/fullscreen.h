@@ -28,8 +28,12 @@ typedef struct {
     const void *send; /* the packet's DMA tag, the send's start (KH1_FS_REF: the data's start) */
     u32 what;         /* KH1_FS_X or KH1_FS_XS, | KH1_FS_U (| KH1_FS_UOWN) (| KH1_FS_REF); or KH1_FS_CLAMP */
     const char *name;
-    s32 off;          /* with KH1_FS_REF | KH1_FS_X: the packet's X less its u, in canvas sixteenths, kept as it is and
-                       * not stretched, so a copy of one texel a pixel stays one */
+    s32 off;          /* a copy whose X and u do not start together: what keeps them apart, in canvas sixteenths, kept as
+                       * it is and not stretched with the rest (#414, #546), so a copy of one texel a pixel stays one and
+                       * reads the same place in its texel as at 4:3.  Below 0 it is X's (KH1_FS_X): the strips lie that
+                       * far left of their texels, whose u starts at 0.  Above 0 it is u's (KH1_FS_U): the texels start
+                       * that far right of an X that starts at the canvas's edge (or comes from C), which must stay there
+                       * or the view's first column would go.  0: nothing apart, or a copy that scales */
 } KH1FullScreen;
 
 extern const KH1FullScreen kh1_fullscreen[];

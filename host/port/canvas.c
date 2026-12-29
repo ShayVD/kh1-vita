@@ -33,6 +33,10 @@ s32 kh1_canvas_stretch_x(s32 gx, s32 x0, s32 w) { return 0x7000 + x0 + scale13(g
 
 s32 kh1_canvas_stretch_u(s32 u, s32 w) { return scale13(u, w); }
 
+s32 kh1_canvas_stretch_x_off(s32 gx, s32 x0, s32 w, s32 off) { return kh1_canvas_stretch_x(gx - off, x0, w) + off; }
+
+s32 kh1_canvas_stretch_u_off(s32 u, s32 w, s32 off) { return kh1_canvas_stretch_u(u - off, w) + off; }
+
 u32 kh1_canvas_stretch_clamp(u32 lo, s32 w) {
     s32 maxu = (s32)(lo >> 14 & 0x3FF), add = w - 8192;
     if ((lo & 3) != 2) return lo;
