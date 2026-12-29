@@ -19,7 +19,8 @@
  *                             the summons, a dash when none is learnt
  *       eemath=0              2026-12-02 (docs/black-after-scenes.md "Wonderland, 0.0.245"): the game's acosf / asinf
  *                             out of [-1, 1] give the libm's NaN (as before); 1, the default: +FLT_MAX, the EE's 0 / 0
- *                             in the SDK's fdlibm (host/port/sdk_host.c; the watchdog's eemath line counts them)
+ *                             in the SDK's fdlibm (host/port/sdk_host.c; the watchdog's eemath line counts them); and
+ *                             acosf(0) and acosf(-1) are the EE's chopped constants, not the libm's, one step up (#565)
  *       nanwatch=N            2026-11-30 (docs/black-after-scenes.md "Wonderland, 0.0.237"): every game frame the
  *                             player's actor (its first 0x180 words) and the camera's eye and target are looked at.
  *                             The first frame the player's place is a NaN prints which words became NaNs and what

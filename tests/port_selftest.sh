@@ -140,6 +140,22 @@ gcc -std=gnu99 -O2 -Wall -Wextra -Werror "$ROOT/tests/host/fastcmp_test.c" -o "$
 gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
     "$ROOT/tests/host/eesqrt_test.c" -o "$W/eesqrt_test" -lm
 "$W/eesqrt_test"
+# #565: its acosf(0) and acosf(-1) too (host/port/sdk_host.c): the game's own turn and mover, cut out of its files, keep
+# the heading of an actor sent straight up (the first Darkside); not with either answer rounded as the libm rounds it
+awk '/^\/\* func_(00120bf8|00120cf8|00121748|00121840|00121860) \(/ { p = 1 } p { print } /^}/ { p = 0 }' \
+    "$ROOT/src/util/vecutil.c" > "$W/eeacos_turn.h"
+awk '/^void func_00121fc4\(/ { p = 1 } p { print } /^}/ { p = 0 }' "$ROOT/host/port/asm_c.c" >> "$W/eeacos_turn.h"
+awk '/^f32 func_001dcb00\(/ { p = 1 } p { print } /^}/ { p = 0 }' "$ROOT/src/vm/vm_lib.nofill.c" > "$W/eeacos_mover.h"
+sed 's/return 1\.57079625f;/return 1.57079637f;/' "$ROOT/host/port/sdk_host.c" > "$W/eeacos_m1.c"
+sed 's/return 3\.1415925f;/return 3.14159274f;/' "$ROOT/host/port/sdk_host.c" > "$W/eeacos_m2.c"
+for k in "" _m1 _m2; do
+  f="$ROOT/host/port/sdk_host.c"; [ -z "$k" ] || { f="$W/eeacos$k.c"; ! cmp -s "$f" "$ROOT/host/port/sdk_host.c"; }
+  gcc -std=gnu99 -O1 -w -DKH1_HOST -I"$W" -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/eeacos_test$k" \
+      "$ROOT/tests/host/eeacos_test.c" "$f" "$ROOT/host/port/libvu0.c" -lm -lpthread
+done
+"$W/eeacos_test" > "$W/eeacos.log" || { cat "$W/eeacos.log"; exit 1; }
+grep '^eeacos_test:' "$W/eeacos.log"
+for k in _m1 _m2; do ! "$W/eeacos_test$k" > /dev/null || { echo "eeacos_test$k passes"; exit 1; }; done
 
 # Watchdog reports batch their file writes; other threads keep the immediate path.
 gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
@@ -873,6 +889,110 @@ sed 's/^        } else if (!live) {$/        } else if (1) {/' "$ROOT/host/port/
 gcc "${SKIPGUARDCC[@]}" -o "$W/scenepause_mut" "$ROOT/tests/host/scenepause_test.c" "$W/sceneskip_spmut.c"
 if "$W/scenepause_mut" > "$W/scenepause_mut.log" 2>&1; then echo "scenepause_test: mutant live-START-skips not caught" >&2; exit 1; fi
 echo "scenepause_test: the mutant caught (a live START skipping at once)"
+# issue 562 (skipmusic=, sndnext=; docs/skip-run-stalls.md "The music of a skipped scene"): the music a scene changes
+# section by section.  skipmusic_test runs sceneskip.c and snd.c over a stand-in for the script VMs and one for the sound
+# driver's two tracks, with the first Darkside's scene in the shape its scripts have; sndnext_test runs snd.c alone, with
+# every call at once and in the Vita's threaded order.  Mutants of sceneskip.c: off by default; the event's end not held
+# for the music's VM; a wait not hurried; another volume than the driver's; the old section left playing; used in a played
+# event; a track started that nobody asked for; the end held once the skip run is lifted, or with no guard to lift it; a
+# script that idles in its poll loop taken for one with a section ahead; a timed wait in that loop not followed.
+SKIPMUSICCC=("${SKIPGUARDCC[@]}" -I"$ROOT/host/port")
+gcc "${SKIPMUSICCC[@]}" -o "$W/skipmusic_test" "$ROOT/tests/host/skipmusic_test.c" "$ROOT/host/port/sceneskip.c" \
+  "$ROOT/host/port/snd.c"
+"$W/skipmusic_test" > "$W/skipmusic.log" 2>&1 || { grep '^skipmusic_test' "$W/skipmusic.log"; exit 1; }
+tail -n 1 "$W/skipmusic.log"
+SKIPMUSIC_MUT=('s/^int kh1_skip_music = 1;/int kh1_skip_music = 0;/'
+               's/^    if (k == VM_LIB_EVENTEND \&\& music_ahead(vm)) return 4;/    ;/'
+               's/^        if (r == 4) skip_music(vm);/        ;/'
+               's/^    func_0011c7a8(t, v, v, 0, 0, 0);/    func_0011c7a8(t, 0x3FFF, 0x3FFF, 0, 0, 0);/'
+               's/^    func_0011c7d8(!t);/    ;/'
+               's/^    if (!kh1_skip_music || !(D_0037A378 \& 1) || (t \& ~1) /    if (!kh1_skip_music || (t \& ~1) /'
+               's/^    if (v < 0) return;/    if (v < 0) v = 0x3000;/'
+               's/^    if (!kh1_skip_music || !kh1_skip_guard || !(D_0037A378 \& 1)) return 0;/    if (!kh1_skip_music || !kh1_skip_guard) return 0;/'
+               's/^    if (!kh1_skip_music || !kh1_skip_guard || /    if (!kh1_skip_music || /'
+               's/^    int i, line = 0;/    int i, line = 1;/'
+               's/^        if (!line \&\& op == 24 \&\& a == VM_LIB_WAIT) v.sp--;/        if (0) ;/')
+for i in "${!SKIPMUSIC_MUT[@]}"; do
+  sed "${SKIPMUSIC_MUT[i]}" "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_smmut.c"
+  [ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_smmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: skipmusic mutant $i no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+  gcc "${SKIPMUSICCC[@]}" -o "$W/skipmusic_mut" "$ROOT/tests/host/skipmusic_test.c" "$W/sceneskip_smmut.c" "$ROOT/host/port/snd.c"
+  if "$W/skipmusic_mut" > "$W/skipmusic_mut.log" 2>&1; then echo "skipmusic_test: mutant $i not caught" >&2; exit 1; fi
+done
+echo "skipmusic_test: the ${#SKIPMUSIC_MUT[@]} mutants caught (off, the end not held, no hurry, the volume, the old section, a" \
+  "played event, nobody's track, a lifted skip run, no guard, the poll loop, its wait)"
+gcc "${SKIPMUSICCC[@]}" -o "$W/sndnext_test" "$ROOT/tests/host/sndnext_test.c" "$ROOT/host/port/snd.c"
+"$W/sndnext_test" > "$W/sndnext.log" || { grep '^sndnext_test' "$W/sndnext.log"; exit 1; }
+tail -n 1 "$W/sndnext.log"
+# snd.c's mutants: off by default; no look in the tick thread / in the host's frame; a look every tick; looks once it has
+# played; a look, then a question, the driver did not take read as "plays"; the answer given for ever, or never; a track's
+# own commands not ending the question; the volume without the queue sent just before, without fades, or not handed on
+SNDNEXT_MUT=('s/^int kh1_snd_next_seen = 1;/int kh1_snd_next_seen = 0;/'
+             's/^    next_look();/    ;/'
+             's/^        next_look();/        ;/'
+             's/(kh1_snd_ticks \& 15)/(kh1_snd_ticks \& 0)/'
+             's/^        if (!next_want\[t\] || next_heard\[t\]) continue;/        if (!next_want[t]) continue;/'
+             's/ sizeof b) == 0 \&\& b\[0\])/ sizeof b) != 5 \&\& b[0])/'
+             's/^    if (kh1_iop_rpc(SND_SID, num, send, ssize, recv, rsize) != 0) return;/    kh1_iop_rpc(SND_SID, num, send, ssize, recv, rsize);/'
+             's/^    if (\*a) next_want\[t\] = 0;/    ;/'
+             's/^    if (!\*a \&\& next_heard\[t\]) {/    if (0) {/'
+             's/^        if (c\[0\] == 0xB || .* next_want\[t\] = 0;/        ;/'
+             '/^s32 kh1_snd_next_owed/,/^}/s/^    drain();/    ;/'
+             's/^        else if (c\[0\] == 0xE) .*/        ;/'
+             's/^    track_vol\[t\] = track_vol\[!t\];/    ;/')
+for i in "${!SNDNEXT_MUT[@]}"; do
+  sed "${SNDNEXT_MUT[i]}" "$ROOT/host/port/snd.c" > "$W/snd_nextmut.c"
+  [ "$(diff "$ROOT/host/port/snd.c" "$W/snd_nextmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: sndnext mutant $i no longer applies to host/port/snd.c" >&2; exit 1; }
+  gcc "${SKIPMUSICCC[@]}" -o "$W/sndnext_mut" "$ROOT/tests/host/sndnext_test.c" "$W/snd_nextmut.c"
+  if "$W/sndnext_mut" > "$W/sndnext_mut.log" 2>&1; then echo "sndnext_test: mutant $i not caught" >&2; exit 1; fi
+done
+echo "sndnext_test: the ${#SNDNEXT_MUT[@]} mutants caught (off, no look on either way to run, every tick, once played, refused" \
+  "calls, for ever, never, the track's own commands, the queue, fades, the hand-over)"
+# issue 565 (skipai=; docs/skip-run-stalls.md "The first blow after a skipped scene"): an enemy that a scene hands back to its
+# own script in a skip run stays held until the frames have their normal length again.  sceneskip.c over stand-ins for the
+# script VMs, their messages to the objects and the frame's length.  Mutants: off by default; every frame taken for a long
+# one (a played scene's too), and the one after the scene's end for a normal one; everyone kept, those with no script of
+# their own, the friends; never sent; not forgotten when the scene holds the enemy again, or only by the same id, or every
+# one with it; sent in another room; a field cleared with them still held; kept with no guard; lost when the queue is full;
+# the other messages out of place; sent twice; libraries 54, 55, 347 and 470 not looked at; a START in the hand-back's own
+# frame taken for a normal one; the end of the queue's 256 places not wrapped, reading and writing (the first one crashes).
+gcc "${SKIPGUARDCC[@]}" -o "$W/skipai_test" "$ROOT/tests/host/skipai_test.c" "$ROOT/host/port/sceneskip.c"
+"$W/skipai_test" > "$W/skipai.log" 2>&1 || { grep '^skipai_test' "$W/skipai.log"; exit 1; }
+tail -n 1 "$W/skipai.log"
+SKIPAI_MUT=('s/^int kh1_skip_ai = 1;/int kh1_skip_ai = 0;/'
+            's/^static int long_frame(void) { .*/static int long_frame(void) { return 1; }/'
+            's/^static int long_frame(void) { .*/static int long_frame(void) { return D_0037A378 \& 1; }/'
+            's/^    return o \&\& ((\*(const u64 .*/    return o != 0;/'
+            's/^    return o \&\& ((\*(const u64 .*48) \& 1) \&\& /    return o \&\& /'
+            's/ \&\& \*(void \*const \*)(o + OBJ_REACT) == (void \*)func_00139cb8;/;/'
+            's/^    if (ai_n \&\& !long_frame()) ai_release();/    ;/'
+            's/^        if (m->type == VM_MSG_HOLD) ai_forget(m->x);/        ;/'
+            's/^        if (func_00123488(ai_kept\[i\].id) == o) /        if (ai_kept[i].id == id) /'
+            's/^        if (func_00123488(ai_kept\[i\].id) == o) /        if (o) /'
+            's/^        if (ai_kept\[i\].rooms != room_changes()) continue;/        ;/'
+            's/^    if ((k == VM_LIB_CLEAR || k == VM_LIB_CLEAR2) \&\& ai_n) ai_release();/    ;/'
+            's/^    if (!kh1_skip_ai || !kh1_skip_guard || /    if (!kh1_skip_ai || /'
+            's/^        if (func_001c4640(\&m) < 0) .*/        func_001c4640(\&m); if (0) ;/'
+            's/^        if (out != i) D_006257E0\[out\] = \*m;/        ;/'
+            's/^    ai_forget(id);/    ;/'
+            's/^    case VM_LIB_BACK: case/    case/'
+            's/ case VM_LIB_HOLD: case VM_LIB_BACK_ALL:/ case VM_LIB_BACK_ALL:/'
+            's/^    case VM_LIB_HOLD_ENEMIES: case/    case/'
+            's/ case VM_LIB_CLEAR: case VM_LIB_CLEAR2:/ case VM_LIB_CLEAR2:/'
+            's/^static int long_frame(void) { .*/static int long_frame(void) { return D_002BC740 == 1; }/'
+            's/^    for (end = D_006277E4; i != end; i = (i + 1) % 256) {/    for (end = D_006277E4; i != end; i = i + 1) {/'
+            's/^        out = (out + 1) % 256;/        out = out + 1;/')
+for i in "${!SKIPAI_MUT[@]}"; do
+  sed "${SKIPAI_MUT[i]}" "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_aimut.c"
+  [ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_aimut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: skipai mutant $i no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+  gcc "${SKIPGUARDCC[@]}" -o "$W/skipai_mut" "$ROOT/tests/host/skipai_test.c" "$W/sceneskip_aimut.c"
+  if ("$W/skipai_mut"; exit $?) > "$W/skipai_mut.log" 2>&1; then echo "skipai_test: mutant $i not caught" >&2; exit 1; fi
+done
+echo "skipai_test: the ${#SKIPAI_MUT[@]} mutants caught (off, played scenes, the frame after, everyone, no script, friends, never," \
+  "held again, its other id, all forgotten, another room, the field cleared, no guard, a full queue, the order, twice, four of" \
+  "the libraries left out, the hand-back's own frame, the queue's end on either side)"
 
 # The skip run's effect fast-forward (host/ovr/pppstep.c, config pppffwd= / pppffwdchk=, docs/ppp-heap.md "Skip runs
 # filled the heap"; 0.0.68's crash in Disney Castle's hangar): with pppffwdchk=1 a fast-forwarded effect's checks run

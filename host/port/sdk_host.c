@@ -23,10 +23,14 @@ float asinf(float);
 /* 2026-12-02 (tools/host/census.py EE_MATH, docs/black-after-scenes.md "Wonderland, 0.0.245"): the SDK's fdlibm
  * acosf / asinf as the EE ran them.  Out of [-1, 1] (or a NaN's bits, which the EE's FPU reads as a large number) they
  * return (x - x) / (x - x), a 0 / 0, which the EE's FPU makes +FLT_MAX (sign of 0 ^ 0); in range they are the libm's
- * (the same fdlibm code) */
+ * (the same fdlibm code), but for acosf's two constant answers (#565): near 0 (up to 2^-57 either way) it returns
+ * pio2_hi + pio2_lo, which ee-gcc chopped to 0x3FC90FDA (0x0026CD00), just under pi / 2, and at -1 pi + 2 * pio2_lo,
+ * chopped to 0x40490FDA (0x0026CCB4); the ports' libm rounds both to nearest, one step up and past the true angle.  A
+ * turn by acosf(0) (src/util/vecutil.c func_00121860) then ends on the wrong side: an actor moved straight up or down
+ * (the first Darkside, raised by its event) turned round.  Other answers may still differ from the EE's in the last bit */
 unsigned int kh1_nan_kept[32]; /* (include/platform/math.h PlatKeepf: the camera yaw's stores that would have been NaN) */
 u32 kh1_ee_math_n[2]; /* acosf, asinf calls out of [-1, 1] (the watchdog's eemath line) */
-int kh1_ee_math = 1;   /* config eemath=, host KH1_HOST_EEMATH; 0: the libm's NaN, as before */
+int kh1_ee_math = 1;   /* config eemath=, host KH1_HOST_EEMATH; 0: the libm's NaN and its own acosf(0), as before */
 /* 2026-12-07 (docs/black-after-scenes.md "Deep Jungle, 0.0.259"): who calls out of range, and with what: a NaN
  * argument (a NaN made before the call) or a finite one past 1 (the call's own 0 / 0).  The first 8 callers by
  * return address, each with its counts; the watchdog's eemath line prints them (address - the log's code base + the
@@ -49,6 +53,8 @@ static void ee_note(int fn, u32 w, const void *ra) {
 float kh1_ee_acosf(float x) {
     u32 w;
     __builtin_memcpy(&w, &x, 4);
+    if (kh1_ee_math && (w & 0x7FFFFFFFu) <= 0x23000000u) return 1.57079625f; /* 0x3FC90FDA */
+    if (kh1_ee_math && w == 0xBF800000u) return 3.1415925f;                  /* 0x40490FDA */
     if ((w & 0x7FFFFFFFu) <= 0x3F800000u) return acosf(x);
     ee_note(0, w, __builtin_return_address(0));
     return kh1_ee_math ? 3.40282347e38f : acosf(x);

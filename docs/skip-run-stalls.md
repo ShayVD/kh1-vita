@@ -343,7 +343,7 @@ Read from the code; the counts are calls in the disc's room scripts.
 | 512, the event's end (`func_001cd7e8`) | - | every stream | the same as 250 |
 | 257, 385 | 465 | the voice set and the event bank loaded | passes: 256 and 384 load nothing in a skip run; a load begun before the START ends by itself |
 | 579 | 21 | the sound transfers sent | ends by itself |
-| 505 | 4 | the music track ready | ends by itself |
+| 505 | 8 | a music track plays: the driver starts the section asked for with 504 at the end of a bar of the one before it | the driver's bars run no faster, and nothing makes the event's end wait for the script that stands in it: the hand-over is made at once and the end waits (`skipmusic=`, last section) |
 | 575 | 0 | one sound of the event's bank | not handled; no room script calls it |
 
 Until 2026-12-27 a voice clip playing at the START held every one of them but 409 until it had ended, and the guard did
@@ -463,3 +463,205 @@ What happens to the rest:
 - Not run: the console. Owed with #521's: the `tt` route with the sound on (`goto=3,0,0 skipscenes=1 scenelog=1`, START at
   5,700). Expected: the `voice stopped` line at the START, no `while a voice clip plays: not lifted` line, the field
   within two or three seconds, its music, HUD and command menu there, and the next line of speech heard in full.
+
+## 2026-12-29: the music of a skipped scene (`skipmusic=`, `sndnext=`, issue 562)
+
+### What was wrong
+
+A player's report: no music in the fight with the first Darkside (the Dive to the Heart, world 0 room 4).
+
+The scene before that fight changes its music section by section. Its script 5 has a VM of its own for that (VM 8):
+
+| Step | What the VM does |
+| --- | --- |
+| 1 | polls a script variable, in a loop, until the scene's own VM has asked for piece 137 (library 504, "next") |
+| 2 | waits until 137 plays (505), loads 138 on the other track, asks for it with 504 |
+| 3 | waits until 138 plays, loads 139, asks for it |
+| 4 | waits until 139 plays, clears the variable and polls again |
+
+137 and 138 play once (6 and 12 s). 139 is the fight's music, a loop. "Next" is a mark: at the end of a bar the driver
+stops the playing track and starts the marked one at that track's volume.
+
+- **The skipped scene.** A skip run runs the script's timed waits at 128 vblanks a frame, but the driver's bars take
+  their time. The scene was over in about 80 frames, while VM 8 still stood in its first 505. When the scene's own program
+  ends the game drops all the script's VMs (`func_001c1f80`), VM 8 with them. 138 and 139 were never asked for, and the
+  music stopped when the section then playing had ended. Any START before 139 was asked for did it: in the first 6 to
+  19 s of the scene.
+- **The port's own menu.** It holds the game's thread but not the sound. Open for 8 s or more in the first seconds of the
+  scene, 137 started and ended behind it. VM 8's 505 then asked for a track that never plays again. The PS2 has no such
+  case: its pause in an event freezes the music's tracks too (RPC 0xF with 2), and the port's pause menu for a scene stops
+  the sound.
+
+### The change
+
+**`skipmusic=`** (config.txt; host `KH1_HOST_SKIPMUSIC`; default **1**; `host/port/sceneskip.c`), in a skip run:
+
+- A 505 that waits for a section asked for with 504 makes the driver's hand-over there and then: one stop for the other
+  track and one start for this one, at the volume the driver would have given it. That volume is the other track's
+  own at that moment, also after a fade that was sent since (`kh1_snd_next_owed`, `host/port/snd.c`). Both commands go in
+  one queue, so the driver does both in its next tick.
+- The event's end (library 512) waits while another VM of the script goes on to a 505. So the scene leaves the music that a
+  full play leaves. In the Darkside's scene that takes the time of two loads.
+- What "goes on to a 505" means: the VM's way is followed on a copy of it, with the variables as they are, through what
+  only reads (constants, variables, tests, jumps, timed waits). From the first other instruction on, its code is read to
+  the label's end. VM 8 stands in its poll loop before the chain and again after it, with the 505s right behind the
+  poll. A plain search of its code finds one there for ever: it held the event's end until the guard lifted the skip run,
+  so every skip of this scene took 120 frames more.
+- It is only done while `skipguard=1`: a VM that has a 505 ahead but waits for something that never comes holds the end for
+  `skipstall=` frames (120) at most. Then the skip run is lifted and the scene ends as played.
+
+**`sndnext=`** (host `KH1_HOST_SNDNEXT`; default **1**; `host/port/snd.c`): while a section asked for with 504 has not been
+heard, the port looks at its track 15 times a second. When the script then asks about a section that has played and ended,
+the answer is "plays", once. A look is about 110 instructions of the driver, once in 16 ticks; a tick of the played scene
+is about 26,500 (Vita3K, frames 3,700 to 6,200: 26,482 in the released build, 26,463 now). So the state may last (a
+section asked for and then never started stays asked for until the track's next load, start or stop) without costing
+anything that shows.
+
+Both leave everything else alone. A played scene sends no command of the port's and its waits get the driver's own answers,
+but for the section that ended unseen. `0` is as before for each. Log:
+
+- `kh1-skip: frame N: skipmusic: the next music section started now on track 1, not at the end of a bar (volume 3000)`;
+- `kh1-skip: frame N: skipmusic: the event's end waits for VM 8, which has a music section to wait for`;
+- `kh1-snd: frame N: sndnext: a music section had played and ended before the game looked: answered "plays" (1 so far)`.
+
+### Every other skipped scene
+
+Of the disc's 2,646 room scripts, six call 505, all in the Dive to the Heart. Nothing else is touched: no other script gets a
+command, and `music_ahead` finds nothing in it.
+
+| Room (world 0), script | 505 in | The event's end (512) | In a skip run now |
+| --- | --- | --- | --- |
+| room 1, 1 | VM 1 | none in this script | the hand-over at once |
+| room 2, 1 | VM 0, its own scene's | after it, in the same VM | the hand-over at once |
+| room 4, 1 (the arrival) | VM 1 | VM 0, after it has waited for VM 1 (`waitvm`) | the hand-over at once; the end needs no wait |
+| room 4, 5 (the Darkside) | VM 8, three times | VM 1, which knows nothing of VM 8 | the end waits for the chain |
+| room 4, 7 (after the fight) | VM 1 | VM 0, after `waitvm` | the hand-over at once, then the script's own fade |
+| room 5, 0 | VM 0 | VM 0 later, and VMs 2 to 4, whose 512s come when VM 0's 505 is behind it | the hand-over at once |
+
+- A skip run that a room load ends, with a section asked for and not yet waited for: the driver keeps the mark. When the
+  skip goes on in the next room (`skipchain=`) its 505 is hurried there; else the script waits for the bar as played.
+- A skip the guard has lifted: nothing is hurried and nothing is held any more.
+- `snd=0`, or a disc without the driver: every 505 is answered "plays" at once. Nothing is sent and nothing is held.
+- A 505 for a track that was started with 251 and not asked for with 504 is left alone: it plays at the driver's next tick.
+- The music from before the scene is the track that the first hand-over stops, as the driver does at the end of its bar.
+
+### Checks
+
+- `tests/host/skipmusic_test.c`: 55 of 55 checks. `sceneskip.c` and `snd.c` as they are, over a stand-in for the script
+  VMs and one for the driver's two tracks, which acts as the disc's driver was measured to. The Darkside's scene in the
+  shape of its scripts, skipped at nine moments at two volumes, from the pause menu, and with a START inside a piece's
+  load; a script that idles, one that waits for ever, no guard, a started track, a fade, a room change, no driver, a
+  driver that starts nothing, and `skipmusic=0`. Eleven mutants fail it.
+- `tests/host/sndnext_test.c`: 55 of 55 checks of `snd.c` alone, with every call at once and in the Vita's threaded order:
+  the answers, the calls the driver does not take, what the looks cost, the volumes, and the lock. Thirteen mutants fail
+  it.
+- The disc's own `LIBSSL.IRX` with the disc's pieces 136 to 139 and 142 (not in Git), the threads' order, the same scene:
+  - 28 skips (START at seven moments; loads of 6, 60 and 150 frames; volume 100 and 50 %), and 8 with the port's menu held
+    for 20 s before the START: 139 plays 15 to 35 s after the scene in every one, at the volume 136 had, and 142 after
+    the fight.
+  - 40 played scenes with the port's menu held for 5 to 40 s at ten moments: with `sndnext=1` all play on; with
+    `sndnext=0` 17 end silent.
+- The game in Vita3K, its sound recorded (`sndrec=1`) and the recording replayed through the driver:
+
+  | Run | Released build | With this change |
+  | --- | --- | --- |
+  | The scene skipped | 137 ends 6 s after it began, then silence to the run's end (22 s) | 137, 138 and 139 begin 0.2 s apart; 139 plays to the run's end (32 s). The skip takes 76 frames (before: 80) |
+  | Played, a frame of the first seconds held for 22 s (`hold=`, as the port's menu holds the game) | 137 ends in the hold, then silence to the run's end (75 s) | the game goes on to 138 after the hold, 139 follows and plays to the run's end (43 s) |
+  | Played, nothing pressed | 136, 137 (12.3 s later), 138 (6.2 s), 139 (12.3 s) | the same 42 music calls in the same order, the same times apart |
+
+  The same with START 22 frames into the scene. In neither did the scene's end have to wait for VM 8: a section loads in
+  about 12 frames there. That wait is covered by `skipmusic_test.c` and the driver's 28 skips above.
+- Not run: the console.
+
+## 2026-12-29: the first blow after a skipped scene (`skipai=`, issue 565)
+
+### What was wrong
+
+With the first Darkside facing Sora (issue 565's own fix), a player who skipped the scene before the fight was hit within 8
+frames of its end. After the scene played in full the first blow comes about 380 frames after it.
+
+A scene that moves an enemy holds it: message 14 to the object (script libraries 55, 151, 347, 378) sets bit 32 of its
+`x440`. When it is done it hands the enemy back with message 13 (54, 150, 346, 377). From then on the enemies' update
+(`func_0013a0f0`) runs the enemy's own script, once a frame. The waits of such a script subtract the frame's length
+`D_002BBDFC`, and that is 128 vblanks in a skip run, as for the scene's own waits.
+
+| Frame (E: the scene's end, library 512) | The Darkside's scene, script 5 (world 0 room 4) | The Darkside's own script |
+| --- | --- | --- |
+| E - 2 | VM 5's label 16 hands it back (54); the scene's VM 1 waits for that label | first step: 128 vblanks |
+| E - 1 | VM 2's label 19 hands Sora back; VM 1 waits for it | 256 |
+| E | VM 1: 112, 114, 512 | 384 |
+| E + 1 | the pad's read clears the skip bit, but this frame's length was set at the end of the last one | 512 |
+
+(These are the game's own frames. The frame numbers in the log and in this text count vblanks, two to such a frame here.)
+
+Its script plays an animation (0xDC), waits 384 vblanks and strikes. In a played scene those 384 vblanks pass after the
+scene; in a skipped one they were over when the player got the controls. Every frame that `skipmusic=` holds the scene's end
+(above) adds 128 more.
+
+### The change
+
+**`skipai=`** (config.txt; host `KH1_HOST_SKIPAI`; default **1**; `host/port/sceneskip.c`): an enemy that a scene hands back
+in a skip run stays held until the frames have their normal length again, two frames after the scene's end. Its message 13
+is taken out of the queue when the script sends it (`hand_over`) and sent then, at the pad's read (`ai_release`).
+
+- **Only the hand-back waits; what the scene does to the enemy is not touched.** The scene moves its actors by messages from
+  its own script while it holds them, and those go through at once, held or not. An enemy's own script is another thing: an
+  object script (`x144`), which the enemies' update runs only when nobody holds the object. So flags, items, party and
+  positions are the ones the scene leaves, and the scene ends in the same frame as before.
+- **An enemy** is an object with a script of its own (bit 48 of its `x370`) that the enemies' update runs (`x408`): the
+  Heartless, the bosses and those Sora duels on the islands. Sora, the party and the people of a room are handed back at
+  once, as before.
+- An enemy that the scene holds again before its end is forgotten. One that is removed gets nothing. A new room drops them
+  all. Before a script clears the field (libraries 470 and 471: every enemy that is not held is removed) they are handed
+  back, so the same ones go as in a played scene.
+- It works only with `skipguard=1`: a scene that waited for something an enemy's own script does would stand still, and the
+  guard would lift the skip run and with that hand the enemy back.
+- `skipai=0`: as before. A played scene is the same with both values: in frames of normal length nothing is kept.
+- Log: `kh1-skip: frame N: skipai: 1 enemies handed back to their own scripts now (the last 30000): the scene asked for it
+  from frame M on, in the skip run`.
+
+### Every other skipped scene
+
+Read from the disc's room scripts and object tables: 1,170 different scripts; 103 of them have a VM for an object with a
+script of its own, and 98 of those have an event end.
+
+| Where they hand it back | Places | What the scene waits for between that and its end |
+| --- | --- | --- |
+| before the end, in the same label | 239 | in 181 only other VMs of the script; in the rest timed waits (91 vblanks at most), the end of its sounds, music loads, a camera path, message windows |
+| before the end, in a label that the scene's own VM starts and waits for | 12 | the same |
+| after the end (five of them in the islands' three-on-one: one VM's 512, then a variable the other two wait for) | 148 | - |
+
+The places are counted in the code as it is written. With its jumps followed, seven of the 239 have no event end after them:
+in five of the islands' duels (`di01`) the label they call has run 512 just before, and in two Colosseum matches (`he07`,
+areas 5 and 6) the script's opening has already ended the event. The longest timed wait on a real way to the end is 91
+vblanks (`ew31`, script 4).
+
+No scene waits for something that an enemy's own script does, so none of them can hang on an enemy that is still held.
+
+**What it does not cover:** an enemy that no scene held, one that the scene creates, and one that was handed back before
+the START. Their scripts still run at 128 vblanks a frame until the skip run is over. In the first Darkside's scene that
+is a START in its last two frames: the first blow then comes 128 or 255 frames after the end, not about 382 (the test).
+
+### Checks
+
+- `tests/host/skipai_test.c`: 102 of 102 checks. `sceneskip.c` as it is, over a stand-in for the script VMs, their messages
+  and the length of a frame, in the game's order. The Darkside's scene and five other ways to hand enemies back, each played
+  and skipped at six moments: the blow comes no sooner after a skipped scene than after the played one, and at most 40 frames
+  later. START in every frame around the hand-back; the message queue's end inside each of the calls in turn. The scene's own
+  length, Sora, the order of the other messages, an enemy held again (also under its other id, with every enemy, by its own
+  VM), a scene that waits for the enemy, a cleared field, a removed enemy, another room, a full queue, no guard, and
+  `skipai=0` (the blow a frame after the scene). Twenty-three mutants fail it.
+- The game in Vita3K, the boss facing Sora, nothing pressed after the scene. Sora's place is logged every 16 frames; the
+  first blow moves Sora:
+
+  | Run | The scene's end | First blow, frames after it |
+  | --- | --- | --- |
+  | played | 6,156 | 372 to 388 |
+  | skipped, `skipai=0` | 3,604 | at most 12 |
+  | skipped, `skipai=1` | 3,604 | 380 to 396 |
+  | skipped 22 frames into the scene, `skipai=1` | 3,434 | 374 to 390 |
+
+- The played scene is the released one but for the boss's heading: of eight pictures from the scene and the fight, seven are
+  pixel for pixel those of the released build with issue 565's constant put in its memory. The eighth differs by 1 in the
+  window's top row.
+- Not run: the console.

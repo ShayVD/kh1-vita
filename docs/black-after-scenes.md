@@ -172,7 +172,8 @@ What was added:
   is a 0 / 0 that the EE's FPU (no NaN) makes +FLT_MAX. The port's libm gave a NaN. lookat.nostrict.c's
   `func_0014fe48` (`acosf` of two unit vectors' dot product, then `if (lim < a) a = lim`) and vmath.c's slerp
   `func_001bf710` rely on it. 0 such calls in the six host runs, and the island's 140 digests are the same with
-  `eemath` 0 and 1. The watchdog's `eemath:` line counts the calls on the Vita.
+  `eemath` 0 and 1. The watchdog's `eemath:` line counts the calls on the Vita. Since #565 it also gives `acosf(0)` and
+  `acosf(-1)` as the PS2 does, one step below the libm's (docs/ee-rounding.md).
 - **The camera's NaN words**: nanwatch's first line is followed by `nanwatch: the camera's NaN words:`, the PS2
   addresses of the NaN words in the field camera's state (D_00362400-D_0036273F, D_00575810-D_00575A0F). They name the
   variable, and from it the code.
