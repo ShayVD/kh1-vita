@@ -1417,6 +1417,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "cli:61896",
       "note": "cli:61896 exited 0 at 12a0f546. Encore report_refused flags two quoted instructions. Preserve transcript for owner review. Full host and Vita3K gates pending.",
       "reported": true
+    },
+    {
+      "issue": 570,
+      "branch": "fix/570-the-3d-target-s-depth-can-be-lost-around",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-570",
+      "started_at": "2027-01-01T17:21Z",
+      "last_commit_at": "2027-01-01T17:26Z",
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/port/gxmrec.c",
+        "tests/host/cmdbuf_test.c",
+        "host/include/platform/cmdbuf.h",
+        "host/vita/keys/keys_gpu.c",
+        "host/null/main.c",
+        "docs/native-plan.md",
+        "docs/disney-castle-gpu.md"
+      ],
+      "agent": "cli:93288",
+      "reported": true,
+      "note": "Hold for owner review. cli:93288 exited 0, incomplete b25c3f95. Quoted brief triggers report_refused. Git staging succeeded after approved escalation. Unrestricted fuzz fails. Full host and Vita3K pending. Preserve all paths, no attempt counted."
     }
   ]
 }
@@ -2158,3 +2178,4 @@ continue.
 - 2027-01-01T17:02Z shared 5, Vita 7+8. #552 cli:16213 exited 0, incomplete on 1491cbae and e026f38b. Native test, recovery mock and Vita syntax passed, mutant failed as expected. Scanning 237 shaders adds about 711 warm file calls plus directory traversal. Full host and isolated Vita3K acceptance pending. Encore report_refused flags quoted rules, leave the original transcript untouched for owner review. No gate, attempt, merge or fork change. Parked the complete reported entry under local_holds with #522, preserving even untouched declared paths. Keep #573/#575, #586, #587 and #588 reported and held. After refreshing issues regenerate the reservation overlay with python3 runtime/autopilot/pick-holds.py "P1 stability", copy pick-holds.json to issues.json and use pick --why with pick-priority.json and closed.json. Verified #558 conflicts, #494 overlaps #573, #551 next. No active agents. Keep #567 failed. Local cache only.
 - 2027-01-01T17:04Z shared 5, Vita 7+8. Empty inbox, local cache. #558 reserved and #494 overlaps #573. #551 attempt 1 from 7084b580 for bounded player logs and focused host tests. cli:48045 died before edits without exit marker, archived reports/551-1.48045.* and resumed same worktree as cli:48680 with launcher waiting. Four reported holds plus two local_holds preserved. No batch or Vita3K this tick. #567 failure remains local, #434 ledger gap and #553/#561/#589/#590 path checks pending.
 - 2027-01-01T17:20Z shared 5, Vita 7+8. Inbox cleared. Archived reports/551-1.48680.* and resumed #551 attempt 1 in place as cli:61896. Waited for exit marker 0. Keep every coordinator tick alive through worker exit. f4d919a3 and 12a0f546 passed 42 native checks, crash mutant rejected, Vita syntax passed. Synthetic 20 min retained 16 of 40 MiB, write rate unchanged. See runs/issue-551-1/check.yJrzty/native.log. Full host and Vita3K pending. Two quoted rules trigger report_refused, preserved under local_holds for owner review. No gate, attempt charged, merge or device access. Local cache marks six new paths for #553/#561/#589/#590. #434 report says kb: none. #567 failure remains local. Four reported holds, no active agent. Stability reserved or overlaps #573. Regenerate pick-holds.py 'P1 rendering' after refresh, use pick-priority.json (#570 next).
+- 2027-01-01T17:29Z shared 5, Vita 7+8. Inbox cleared, local cache. #570 cli:93288 exited 0, incomplete b25c3f95. All 55 focused checks passed, both mutants caught. Four depth-only runs 0/2000 bad each, unrestricted 448–449/2000 bad. Original reproduces seed 2 and same ten mapplan failures. See runs/issue-570-1/zkeep. Batch 141 Vita3K depth requests per recorded frame estimated for nine scenes from complete watchdog intervals in issue-570-1/coordinator/{depth.py,before.txt}. Full suites, after counts and tt2/dj/dcscene pictures pending. No new emulator run. Quoted brief triggers report_refused, staging succeeded with approval. Preserve transcript and local_holds for review, no gate, attempt or merge. No active agents. Rendering reserved. Regenerated pick-holds.py 'P1 speed', pick-priority.json offers #584. Keep launcher attached until exit.
