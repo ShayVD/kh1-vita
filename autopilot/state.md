@@ -75,6 +75,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "cli:64286",
       "reported": true,
       "note": "Hold for owner review. cli:64286 exited 0 with baseline 6b88d8b0. Gate refused on quoted instructions in the transcript. No attempt counted. Keep open for matching replay and GPU profile."
+    },
+    {
+      "issue": 551,
+      "branch": "fix/551-a-player-s-log-grows-by-about-118-mb-an",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-551",
+      "started_at": "2027-01-01T17:03Z",
+      "last_commit_at": null,
+      "files": [
+        "host/vita/main.c",
+        "host/vita/log_async.c",
+        "host/vita/keys/keys_debug.c",
+        "tests/host/log_async_test.c",
+        "README.md",
+        "docs/vita-build.md",
+        "docs/DEBUG.md"
+      ],
+      "agent": "cli:48680"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -2133,3 +2150,4 @@ continue.
 - 2027-01-01T17:01Z shared 5, Vita 7+8. Inbox read and cleared after the #567 comparison. No live prior agents or batch. Moved the completed matching failure #522/#340 intact to local_holds. Keep all worktrees, reports, attempts, file reservations and owner reviews. After any issue refresh run python3 runtime/autopilot/pick-holds.py and use its pick-holds.json for pick (Encore files_of and overlap, no Files also held). Current local issues.json already includes those local_reservation labels. Verified #522, #340, #559, #560, #541 and companion #575 excluded. For owner order use the same script with "P1 stability" and pick on pick-priority.json. No changes to remote issues. #552 selected first, #558 and #494 overlap #573. One active worker maximum.
 - 2027-01-01T17:01Z Vita 7+8. #587 host-exit/{jump,interact,ridge} in runs/issue-587-1 all stopped at 4500. CIRCLE near VM 14 did not transition. Batch 141 Vita3K ridge06 on isolated slot 06 reproduced the ridge jump and slide back in 10:11. Host 4176 and Vita3K 4256 both (723,-225,-2394). See ridge.txt. Normal stop in 86 s, no gate invalid accesses, no nanwatch frames or stranded saves, 30 EXC_BAD_ACCESS lines, capture disabled. No Manor encounter or lock-on yet. Identify room transition script and target entrance before trying more sticks. Keep the #587 refusal hold.
 - 2027-01-01T17:02Z shared 5, Vita 7+8. #552 cli:16213 exited 0, incomplete on 1491cbae and e026f38b. Native test, recovery mock and Vita syntax passed, mutant failed as expected. Scanning 237 shaders adds about 711 warm file calls plus directory traversal. Full host and isolated Vita3K acceptance pending. Encore report_refused flags quoted rules, leave the original transcript untouched for owner review. No gate, attempt, merge or fork change. Parked the complete reported entry under local_holds with #522, preserving even untouched declared paths. Keep #573/#575, #586, #587 and #588 reported and held. After refreshing issues regenerate the reservation overlay with python3 runtime/autopilot/pick-holds.py "P1 stability", copy pick-holds.json to issues.json and use pick --why with pick-priority.json and closed.json. Verified #558 conflicts, #494 overlaps #573, #551 next. No active agents. Keep #567 failed. Local cache only.
+- 2027-01-01T17:04Z shared 5, Vita 7+8. Empty inbox, local cache. #558 reserved and #494 overlaps #573. #551 attempt 1 from 7084b580 for bounded player logs and focused host tests. cli:48045 died before edits without exit marker, archived reports/551-1.48045.* and resumed same worktree as cli:48680 with launcher waiting. Four reported holds plus two local_holds preserved. No batch or Vita3K this tick. #567 failure remains local, #434 ledger gap and #553/#561/#589/#590 path checks pending.
