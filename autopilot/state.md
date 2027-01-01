@@ -1454,6 +1454,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "cli:48299",
       "reported": true,
       "note": "Hold for owner review. cli:48299 exited 0 incomplete. git add refused on worktree index.lock. Preserve unstaged changes and matching runs/issue-584-1/p2-timing.patch. Baseline ride confirmed in coordinator/route.md. No gate or attempt charged."
+    },
+    {
+      "issue": 589,
+      "branch": "fix/589-audio-underrun-during-save-load-into",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-589",
+      "started_at": "2027-01-01T17:35Z",
+      "last_commit_at": "2027-01-01T17:38Z",
+      "files": [
+        "host/vita/audio.c",
+        "docs/audio-load.md"
+      ],
+      "agent": "cli:70204",
+      "reported": true,
+      "note": "Incomplete b22c3c6c. cli:70204 exited 0. Quoted permission rules trigger report_refused, no actual refusal identified. Preserve for owner review. Need matched save, trace comparison and full gates."
     }
   ]
 }
@@ -2197,3 +2211,4 @@ continue.
 - 2027-01-01T17:20Z shared 5, Vita 7+8. Inbox cleared. Archived reports/551-1.48680.* and resumed #551 attempt 1 in place as cli:61896. Waited for exit marker 0. Keep every coordinator tick alive through worker exit. f4d919a3 and 12a0f546 passed 42 native checks, crash mutant rejected, Vita syntax passed. Synthetic 20 min retained 16 of 40 MiB, write rate unchanged. See runs/issue-551-1/check.yJrzty/native.log. Full host and Vita3K pending. Two quoted rules trigger report_refused, preserved under local_holds for owner review. No gate, attempt charged, merge or device access. Local cache marks six new paths for #553/#561/#589/#590. #434 report says kb: none. #567 failure remains local. Four reported holds, no active agent. Stability reserved or overlaps #573. Regenerate pick-holds.py 'P1 rendering' after refresh, use pick-priority.json (#570 next).
 - 2027-01-01T17:29Z shared 5, Vita 7+8. Inbox cleared, local cache. #570 cli:93288 exited 0, incomplete b25c3f95. All 55 focused checks passed, both mutants caught. Four depth-only runs 0/2000 bad each, unrestricted 448–449/2000 bad. Original reproduces seed 2 and same ten mapplan failures. See runs/issue-570-1/zkeep. Batch 141 Vita3K depth requests per recorded frame estimated for nine scenes from complete watchdog intervals in issue-570-1/coordinator/{depth.py,before.txt}. Full suites, after counts and tt2/dj/dcscene pictures pending. No new emulator run. Quoted brief triggers report_refused, staging succeeded with approval. Preserve transcript and local_holds for review, no gate, attempt or merge. No active agents. Rendering reserved. Regenerated pick-holds.py 'P1 speed', pick-priority.json offers #584. Keep launcher attached until exit.
 - 2027-01-01T17:34Z shared 5, Vita 7+8. Empty inbox cleared, local issues only. #584 cli:48299 exited 0 incomplete. Opt-in natp2prof, 58 focused ASan checks passed, mutant caught twice. Existing Mac pointer truncation blocks full native test. Worker git add refused on index.lock, unstaged diff matches runs/issue-584-1/p2-timing.patch. Preserve local_holds pending owner review. No gate, attempt or merge. Batch 141 Vita3K reproduced #569 carpet spawn (-334,0,543) and ride with slot 06, goto=8,20,61. Across 17 full windows 1,196,949 P2 batches, zero plane reuse, sampled combined P2/P3 bounds 3475 ms vs 151 ms other phases. Stop 94 s, zero gate invalid accesses, 46 EXC_BAD_ACCESS lines, capture disabled, no stranded files. See runs/issue-584-1/coordinator/route.md. Separate P2 split, optimization and acceptance pending. No live workers. P1 speed exhausted under reservations, pick-holds.py 'P2 validation' offers #589 next. Keep launcher attached until exit.
+- 2027-01-01T17:41Z shared 5, Vita 7+8. Empty inbox cleared, local issues only. #589 cli:70204 exited 0 incomplete b22c3c6c. Opt-in sndprof=2 detected three synthetic short pulls and 640 missing frames. Steady 56,250 pulls clean, default ten-minute ring and Vita syntax passed. Quoted rules trigger report_refused, preserved under local_holds. No gate, attempt or merge. Vita3K slot 06 then goto=5,14,5 met goal with zero short pulls on December 0.4.31 (ecbc8a53, 13,524 pulls, 84 s) and batch 141 (13,152, 82 s). Each logged 39 EXC_BAD_ACCESS lines. Exclude November same-name VPK (world 1, 2608 lines, 82 s). All stopped with zero gate invalid accesses, capture off, no stranded files. See runs/issue-589-1/coordinator/route.md. Direct slot 01 save unavailable, diagnostic pair pending. No live workers. P2 validation reserved. pick-holds.py 'P2 gameplay' offers #555. Keep launcher attached until exit.
