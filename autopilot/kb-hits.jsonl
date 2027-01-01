@@ -97,3 +97,6 @@
 {"date": "2026-12-29", "id": "vita3k-virtual-time-gate-passes-render-thread-stall", "note": "counted work, bytes and pictures only; no speed is claimed from Vita3K, and the console pair is named", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#547"}
 {"date": "2027-01-01", "id": "user-disc-read-in-place-refuse-early", "note": "\u2014 the mapped call precedes disc access.", "outcome": "irrelevant", "phase": 7, "port": "kh1-vita", "ref": "#586"}
 {"date": "2027-01-01", "id": "vita3k-gpu-targets-read-zero-pin-soft-renderer", "note": "\u2014 documented why blank GPU readback alone cannot establish the reported gameplay failure.", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#587"}
+{"date": "2027-01-01", "id": "vita-log-reopen-per-line-may-make-late-frames", "note": "checked logging overhead.", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#588"}
+{"date": "2027-01-01", "id": "counter-win-is-not-console-win", "note": "separated emulator evidence from console performance.", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#588"}
+{"date": "2027-01-01", "id": "user-disc-read-in-place-refuse-early", "note": "no disc-loading changes.", "outcome": "irrelevant", "phase": 7, "port": "kh1-vita", "ref": "#588"}

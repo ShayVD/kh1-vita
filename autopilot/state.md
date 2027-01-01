@@ -78,6 +78,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "cli:47285",
       "reported": true,
       "note": "Host probe 18437e31 and isolated #414 slot 06 verified on 0.4.6 and batch 141 in Vita3K. Both enter 10:11:26 at 2594 and spawn at (2031,-49,-2840) at 2676. See runs/issue-587-1. Encounter and lock-on pending. Keep Docker refusal hold from 587-1.md."
+    },
+    {
+      "issue": 588,
+      "branch": "perf/588-olympus-coliseum-11-2-drops-to-17",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-588",
+      "started_at": "2027-01-01T15:39Z",
+      "last_commit_at": "2027-01-01T15:42Z",
+      "files": [
+        "docs/olympus-performance.md"
+      ],
+      "agent": "cli:64286",
+      "reported": true,
+      "note": "Hold for owner review. cli:64286 exited 0 with baseline 6b88d8b0. Gate refused on quoted instructions in the transcript. No attempt counted. Keep open for matching replay and GPU profile."
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1249,7 +1262,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": 567,
+    "step": 3,
+    "pid": 15780,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-142.log",
+    "started_at": "2027-01-01T15:43Z"
+  },
   "batch": {
     "n": 142,
     "lane": 7,
@@ -1261,7 +1281,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "merges": [
       "d29b29c210c02020f8fc8ccac35e692363a86b04"
     ],
-    "step": "open"
+    "step": "testing",
+    "worktree": "/Users/shayvandam/Projects/kh1-vita-batch-142"
   },
   "external": [
     164,
@@ -2106,3 +2127,4 @@ continue.
 - 2027-01-01T15:22Z shared 5, Vita 7+8. #586 resumed on the same branch after dead PID 32875 (partial transcript preserved). #586 and #587 returned reports, both held for owner review as above. #522/#340 held after summary and offline retries, despite queue.rc 0. #573/#575 WIP intact. #567 Linux passed (324 s, seven target mutants and two shadowwin cases), phase 7 gate passed (234 s, kb: none in 567-1.md despite lookup for 567-2.md). Local batch/142 opened in ../kh1-vita-batch-142 to preserve batch 141. Keep runs/issue-567-1/port_selftest.patch separate while #573 reserves that file. Vita3K review of five existing #567 runs found zero invalid accesses, two changed dj shots and eight unchanged tt shots. Batch build and routes pending. Local issue cache only. Next pick #588, retain owner priority order and revisit #573. Keep generic workers attached until exit.
 - 2027-01-01T15:24Z shared 5, Vita 7+8. Recovered #573/#575 from 12209cad as cli:99290 (same attempt, attached launcher). Six archived batch 139 Vita3K logs checked, zero invalid accesses. Only 8:4 and 8:5 into 12:7 showed NaN positions, actors 6–8 each time. Host work underway, fresh comparison pending. Local cache only, matched eight missing kb entries. #588 next after worker capacity frees. Batch 142 open with #567. Holds unchanged.
 - 2027-01-01T15:37Z shared 5, Vita 7+8. Owner inbox applied. Keep generic workers attached through exit. Preserved 573-1.99290.md, resumed #573/#575 as cli:12024 and waited to completion. Native scale 801218, dot 400141, eye and actor tests passed, 195 fixture rows matched. Docker socket refused, hold for owner review before applying the patch or gating. Batch 142 unchanged. #587 before #588: isolated #414 card, release 0.4.6 and batch 141 slot 06 facts identical through frame 3500. Event ended 2694. Development walk06.txt stick down 3100–3650 moved to (1746,-49,-2526) without leaving 10:11. Try stick up and lateral with padlog next, CAPTURE=0 (no window image, Apple Events denied). Manor Ruins wave and lock-on untested. Two earlier exploratory 0.4.31 runs separate, slot 01 by default and 06 with five DOWNs. All five Vita3K runs stopped normally with zero gate invalid accesses, no stranded saves. See runs/issue-587-1/replay-review.txt. Local issue cache, all reservations retained, pick offers #588.
+- 2027-01-01T15:44Z shared 5, Vita 7+8. Empty inbox. #587 synthetic watcher passed on ff88719b. Batch 141 on isolated #414 slot 06, up/right/left at 3100–3650 all stopped at 3900 in 10:11 with zero gate invalid accesses, zero nanwatch frames and no stranded saves. See runs/issue-587-1/directions.txt. Four straight directions exhausted. Locate the exit trigger or interaction before another pad. Manor wave and lock-on untested. #588 cli:64286 exited 0, 6b88d8b0 verified 69 pictures in 4.018 s and 1257 ms of waits. Matching replay pending. Gate held on quoted instructions, owner review needed. No retry or attempt counted. Local issue cache reconciled #573/#575 paths. All five reservations retained. Batch 142 (#567 only) testing in ../kh1-vita-batch-142 against batch 141, 0.8.330 build started. Monitor runs/batch-142.log, batch-142.exit and vita/batch-142/build.log. Preserve outputs and check live processes before any recovery. Local only.
