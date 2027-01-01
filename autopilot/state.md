@@ -70,6 +70,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": null,
       "note": "stopped 2026-12-29 with the loop, 9 minutes in. WIP commit 12209cad: vuzero and the log lines, compiled for the Vita, no test yet. Left: the rest of wf/brief-573-575.md (drafts in runs/issue-573-1/scout/give575)"
+    },
+    {
+      "issue": 586,
+      "branch": "fix/586-boot-crash-c2-12828-1-pc-0x0-build-0-4-6",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-586",
+      "started_at": "2027-01-01T14:59Z",
+      "last_commit_at": null,
+      "files": [
+        "docs/boot-crash.md"
+      ],
+      "agent": "cli:32875"
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -2081,3 +2092,5 @@ continue.
 - 2026-12-29T18:48Z vita 7+8: the Vita session of 0.8.328 is read to the end (runtime/hw-0.8.328/RESULTS.md): tt 29.4 pictures/s, di3 29.8 (worst window 26.9; 21.4 in 0.8.324), the storm 28.0, no slower than before; #471 costs nothing that shows (no-gain, default kept). All five picture pairs of #569's natural case looked at by eye: Goofy without hat top, goggles, trousers and legs in 5 of 5 with `aimfix=0`, whole in 5 of 5 with 1; docs/missing-limbs.md is corrected.
 - 2026-12-29T18:49Z vita 7+8: **the loop is stopped on the owner's word** ("wrap up work right now and leave it ready to pick up another time"). autopilot/report.md says what is half done and what comes first. The four helper runs of the afternoon had ended early (13:28 to 13:55) without a result; #567 and #522 with #340 lack only their container jobs, a review and their gates, #573 with #575 has a WIP commit, #494 has its order and an empty worktree, the scouts for #583 and #558 start again from wf/kh1-scout.js with wf/kh1-scout.args.json. All four branches merge with 2b24a004 and the three waiting patches for tests/port_selftest.sh apply to it.
 - 2026-12-29T18:51Z vita 7+8: develop is pushed (957b2562). #547, #548 and #334 are closed with their comments; the owner's three approved replies are posted on #565, #562 and #414 (18:50, all left open): **none of the four replies is owed any more.** external-issues.json: #569, #565, #562 and #414 are under "covered", so `pick` does not offer finished work again; #576 and #568 no longer wait for them.
+- 2027-01-01T14:59Z shared 5, Vita 7+8 resumed from batch 141 on develop. Follow autopilot/priorities.md each tick, refresh via autopilot/refresh_issues.py with assignees, local work only, one new worker at a time. Preserve reservations even when stalled. No device, posts, pushes, releases, main updates or destructive cleanup. Historical report.md superseded by this restart.
+- 2027-01-01T14:59Z Vita 7+8 tick. #586 release boot diagnosis started (cli:29534 ended without a marker, continued as cli:32875 on the same attempt). #587 next. Leave #573/#575 WIP intact. Do not duplicate or edit #522/#340 or #567 during tests. Watch runs/issue-522-1/job/{resume.log,summary.txt,queue.rc} (base make exit 2, 15 mismatches, check exit 0, compare branch before attribution) and runs/issue-567-1/{resume-linux.log,linux.rc} (queued). No gate or merge yet. All 11 batch 141 Vita3K logs report zero invalid accesses, no new run due. #434 report says kb: none.
