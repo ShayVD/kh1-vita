@@ -1262,28 +1262,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "job": {
-    "kind": "batch",
-    "issue": 567,
-    "step": 3,
-    "pid": 15780,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-142.log",
-    "started_at": "2027-01-01T15:43Z"
-  },
-  "batch": {
-    "n": 142,
-    "lane": 7,
-    "branch": "batch/142",
-    "base": "4035ccd3d648cc9e827841253c6ebd337e710fc3",
-    "issues": [
-      567
-    ],
-    "merges": [
-      "d29b29c210c02020f8fc8ccac35e692363a86b04"
-    ],
-    "step": "testing",
-    "worktree": "/Users/shayvandam/Projects/kh1-vita-batch-142"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164,
     542
@@ -2128,3 +2108,5 @@ continue.
 - 2027-01-01T15:24Z shared 5, Vita 7+8. Recovered #573/#575 from 12209cad as cli:99290 (same attempt, attached launcher). Six archived batch 139 Vita3K logs checked, zero invalid accesses. Only 8:4 and 8:5 into 12:7 showed NaN positions, actors 6–8 each time. Host work underway, fresh comparison pending. Local cache only, matched eight missing kb entries. #588 next after worker capacity frees. Batch 142 open with #567. Holds unchanged.
 - 2027-01-01T15:37Z shared 5, Vita 7+8. Owner inbox applied. Keep generic workers attached through exit. Preserved 573-1.99290.md, resumed #573/#575 as cli:12024 and waited to completion. Native scale 801218, dot 400141, eye and actor tests passed, 195 fixture rows matched. Docker socket refused, hold for owner review before applying the patch or gating. Batch 142 unchanged. #587 before #588: isolated #414 card, release 0.4.6 and batch 141 slot 06 facts identical through frame 3500. Event ended 2694. Development walk06.txt stick down 3100–3650 moved to (1746,-49,-2526) without leaving 10:11. Try stick up and lateral with padlog next, CAPTURE=0 (no window image, Apple Events denied). Manor Ruins wave and lock-on untested. Two earlier exploratory 0.4.31 runs separate, slot 01 by default and 06 with five DOWNs. All five Vita3K runs stopped normally with zero gate invalid accesses, no stranded saves. See runs/issue-587-1/replay-review.txt. Local issue cache, all reservations retained, pick offers #588.
 - 2027-01-01T15:44Z shared 5, Vita 7+8. Empty inbox. #587 synthetic watcher passed on ff88719b. Batch 141 on isolated #414 slot 06, up/right/left at 3100–3650 all stopped at 3900 in 10:11 with zero gate invalid accesses, zero nanwatch frames and no stranded saves. See runs/issue-587-1/directions.txt. Four straight directions exhausted. Locate the exit trigger or interaction before another pad. Manor wave and lock-on untested. #588 cli:64286 exited 0, 6b88d8b0 verified 69 pictures in 4.018 s and 1257 ms of waits. Matching replay pending. Gate held on quoted instructions, owner review needed. No retry or attempt counted. Local issue cache reconciled #573/#575 paths. All five reservations retained. Batch 142 (#567 only) testing in ../kh1-vita-batch-142 against batch 141, 0.8.330 build started. Monitor runs/batch-142.log, batch-142.exit and vita/batch-142/build.log. Preserve outputs and check live processes before any recovery. Local only.
+- 2027-01-01T16:32Z shared 5, Vita 7+8. Empty inbox, local cache. Five reported holds fill pick, no live worker to recover. #587 host-exit under runs/issue-587-1 used the Nov 8 host with an isolated card and manual06. Position at 3076 matched batch 141 at 3104. West stick 226 211 passed the first wall to (256,-124,-2907), square.txt stalled near (1175,-19,-2572). Bit 0x1000 marks 473 floors. Inspect walls or interaction next. No encounter yet.
+- 2027-01-01T16:32Z Vita 7+8. #567 failed batch 142, no merge. Dead 15780 and stale input logs archived. 6c5f3891 built 0.8.330, archive OK, Linux link passed (774 s), all 11 Vita3K routes and batch 141 dj-r2 stopped with zero invalid accesses, shots disabled. Deep Jungle tgt.uploads +3.7% on 0.0% baseline spread fails step 5. See runs/vita/batch-142/failure-567.md and perf-dj-rerun.txt. tt, tt2, gummi and di3scene also flagged, attribution pending. First failure counted once (bb59fbd2 already recorded attempt 1 at dispatch). Batch cleared, preserve batch/142, worker branch and worktrees. Next compare shrows=0 on 0.8.330 before retry. Keep #577 and #582 waiting. No posts or cleanup.
