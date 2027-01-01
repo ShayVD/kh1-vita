@@ -77,7 +77,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "Hold for owner review. cli:64286 exited 0 with baseline 6b88d8b0. Gate refused on quoted instructions in the transcript. No attempt counted. Keep open for matching replay and GPU profile."
     }
   ],
-  "last_good": "e36f1307e3efb3523e547ba0bf7af810c4162fdc",
+  "last_good": "8e0694087a1d236ca2aaf139027bcff244d8affc",
   "hardware_runs": [
     {
       "date": "2026-11-18",
@@ -1322,10 +1322,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         8
       ],
       "baselines": {
-        "commit": "e36f1307",
-        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-143"
+        "commit": "8e069408",
+        "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/vita/batch-144"
       },
-      "last_good": "e36f1307"
+      "last_good": "8e069408"
     }
   },
   "lanes": [
@@ -2242,3 +2242,4 @@ continue.
 - 2027-01-01T17:50Z shared 5, Vita 7+8. Empty inbox cleared, local issues only. #555 cli:15243 exited 0 incomplete. 40000 mesh cases, 64060 position rebuilds and 73 shader checks passed. Worker denied index.lock, Docker socket and mock loopback (make test exit 2). Preserve matching runs/issue-555-1/555.patch and local_holds for owner review. No gate, attempt or merge. Batch 141 Vita3K slot 06 goto=9,14,47 met goal. 481 pictures, 962 type 4 commands matching 962 fallbacks, 277056 quads, no type 0. Lighter than reported. Stop 90 s, zero gate invalid accesses, 39 EXC_BAD_ACCESS lines, capture disabled, no stranded files. See coordinator/route.md. Switch A/B and full checks pending. No live workers. #572 overlaps #573. pick-holds.py P3 offers #433. Keep launcher attached until exit.
 - 2027-01-01T18:01:00Z shared 5, Vita 7+8. Inbox applied and cleared. See local_review for owner decisions. All holds retained. Local cache only. #433 launcher cli:60412 exited 2 before Codex, archived and corrected report detection. cli:60488 exit 0, f990ce79. Verified separate reports/433-1.md and 433-1.60488.transcript.log, no genuine denial. Native 104 to 0 failures of 3456, phase 7 gate passed (make test 228 s). Batch 141 Vita3K tt lkop=2 baseline reached 7000 in 128 s, 58 balanced windows, zero hash, 0 invalid accesses, 360 EXC_BAD_ACCESS lines, capture disabled, no stranded saves. See runs/issue-433-1/coordinator/{baseline.txt,clut.py}. Need same route on batch 143 with lkop=2 and again adding clutsrc=0 before acceptance. Collected #433 in batch/143 d2ce3f48, preserved worker worktree. No free pick (#373 shares docs/emulation-map.md). Launcher 7243 died during startup, 7486 found stale generated inputs. Archived logs and inputs under build/interrupted-7243 in batch worktree. Attached PID 7694 reached build.py for 0.8.331. Check PID, runs/batch-143.{log,exit} and vita/batch-143/build.log before recovery. If interrupted preserve generated SLPS_251.98 and LIBSSL.IRX under build before reimport. No integration merge.
 - 2027-01-01T18:54:37Z shared 5, Vita 7+8. Empty inbox cleared. All prior holds retained. Dispatch initially empty. Batch 143 PID 7694 confirmed dead, archived inputs and logs, attached 19691 through exit. #433 merged locally e36f1307 after sync, tested c0ecac9e, VPK 0.8.331 copied and compared. Prior make test passed, Linux link 253 builds passed. All eleven Vita3K routes rc 0 (1384 EXC_BAD_ACCESS lines). Runner exit 1 resolved by step 5: batch 141 tt/gummi/di3scene-r2 (365/48/74 lines) put all five flags inside base spread, snap pages 7.5/4.8% tt event/walk, 6.3% gummi, 13.1% di3scene, gummi gpu.gsreads 59.1%. See batch-143/spread-*.txt. No gate invalid accesses, crashes, hangs or stranded saves, capture disabled. issue-433-1/coordinator/tt143, tt143-r2 and tt143-off met frame 7000 (361/364/116 lines). All 58 windows balanced each, source and hash both populated, clutsrc=0 moved all key hits to hash. Matched totals preserved memo and natra, other peeked varied in 15 of 71 matching windows. See comparison.txt. Local cache only marks #433 completed, retain after refresh. No external issue edits or cleanup. #567 local failure and #434 kb: none unchanged. P3 pick-priority.json now offers #373 for next tick. Keep launcher attached until exit.
+- 2027-01-01T20:07:32Z shared 5, Vita 7+8. Empty inbox cleared. Existing holds intact, no live workers. #373 cli:17057 exit 0. Transcript verified, approved Git retry succeeded. Worker 07601c73 and e96b5caf plus coordinator save comparisons 7ad09ef8. Batch 143 nine room doors and two save 05 repeats stopped at 6000, 0 gate invalid accesses, 1287 EXC_BAD_ACCESS lines. All 220 windows zero P17/P19/P20. Both pc18 saves loaded xa_ex_2430 returning from pc06. Floor within one unit, ground contact unknown. See runs/issue-373-1/coordinator/summary.txt and recheck.log. Need pre-event save for fight. Phase 7 make test 230 s passed. Batch 144 PID 10704 exited 0, tested 41d1ec71, VPK 0.8.332 copied and compared. Linux link passed, all 11 Vita3K routes stopped with 0 gate invalid accesses and 1384 EXC_BAD_ACCESS lines, 9 perf checks passed. Capture off, no stranded saves. Local merge 8e069408 after sync. Worktrees retained. Keep #433 and #373 completed locally after refresh. #567 failure local. #434 old report kb: none. pick-priority.json offers #434 next for local room 8 fill comparison in Notes, check for existing evidence first. No hardware.
