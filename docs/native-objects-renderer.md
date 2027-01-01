@@ -881,9 +881,10 @@ and the readback half of the fight's cost: docs/gs-clut-readback.md, "Stealth Sn
 ### Room doors (#373)
 
 On 2027-01-01 all nine Vita3K runs of KH-Vita 0.8.331 recorded **zero P17, P19 and P20 runs**.
-Use #369's save 06 pad and settings above with one `goto` per row. Save 05 added no models in the
-#369 comparison, so only 06 was run through these doors. Logs are under
-`runtime/autopilot/runs/issue-373-1/coordinator/<run>/`. All stopped at frame 6,000 with zero invalid accesses.
+Use #369's save 06 pad and settings above with one `goto` per row. Two additional runs used the
+save 05 pad to check differences in model loads. Logs are under
+`runtime/autopilot/runs/issue-373-1/coordinator/<run>/`. All eleven stopped at frame 6,000 with zero
+gate-reported invalid accesses. The emulator also logged 1,287 `EXC_BAD_ACCESS` lines across these runs.
 
 The entrance table in each world's `.wdt` gives exactly these rows for the requested room
 (`src/game/roomload.c`, `func_001124f8`). Each log confirms the request at frame 2,836 and the target
@@ -912,6 +913,13 @@ Initial model loads matched #369's save 06 in every room. Neither `xa_tz_3020` n
 **pc18 loaded `xa_ex_2430.mdls` on returning to pc05** (disc read at frame 3,842, motion set at 3,846).
 Even the seven full windows from 3,901 through 6,000 recorded no P19 or P20. Loading the model alone
 does not demonstrate that its effect ran. This return is a useful starting point for investigating the trigger.
+
+**Save 05 comparisons.** The same first player samples and floor heights recurred at both doors.
+The ten full windows per replay recorded 464,860 VU1 runs in `tz30-eotw` and 432,111 in `pc18-eotw`.
+P17, P19 and P20 stayed at zero in all 40 windows, including the load and jump. The tz30 replay stayed
+in tz12 and never loaded the extra `xa_ex_2460` seen on save 06. The pc18 replay returned from pc06
+twice. The first return at frame 5,580 again led to a load of `xa_ex_2430`. The paths differed between
+saves, so the comparison cannot isolate the effect of story progress.
 
 For a repeatable fight measurement, the next input is an owner-provided save immediately before Stealth Sneak
 or a suspected he07 or pc05 event. The fight log above already establishes P20 use. P17 still lacks a known trigger.
