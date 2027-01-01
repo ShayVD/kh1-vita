@@ -607,7 +607,6 @@ enum { LKT_ALL, LKT_SAME, LKT_STAMP, LKT_SRCHIT, LKT_SRCREAD, LKT_GSHIT, LKT_SRC
 enum { LKC_ALL, LKC_MEMO, LKC_RA, LKC_SRC, LKC_HASH, LKC_GS, LKC_PEEK, LKC_N };
 int kh1_pipes_lkop;
 u32 kh1_pipes_lk_tex[4][LKT_N], kh1_pipes_lk_clut[4][LKC_N];
-extern u32 kh1_gsmem_clutsrc_n;
 static int lk_pal; /* (the lookup's palette half: 0 none, LKT_PKNOWN, LKT_PREAD; put: lk_put) */
 static int lk_put;
 static u32 tm_seq;
@@ -1589,13 +1588,20 @@ const char *kh1_pipes_pk_line(void) {
 }
 static void on_clut_do(u32 lo, u32 hi);
 static void on_clut_lk(u32 lo, u32 hi);
+/* #433: clut_kept has already updated its counters before the hook runs.  The last
+ * load's key distinguishes block sources (1) from content hashes (2), even for srcop. */
+static int lk_clut_kind(u32 lo, u32 hi) {
+    u32 sk[6];
+    if (!kh1_gsmem_clut_srckey(lo, hi, sk)) return LKC_GS;
+    return sk[3] == 1 ? LKC_SRC : LKC_HASH;
+}
 static void on_clut(u32 lo, u32 hi) {
     if (!ra_on && kh1_pipes_palsrc) pk_track(lo, hi);
     if (so_on == 1 && so_take(lo, hi, 0)) {
-        if (kh1_pipes_lkop) { /* (#401's lkop: answered by its source key) */
+        if (kh1_pipes_lkop) {
             u32 *k = kh1_pipes_lk_clut[cl_opk()];
             k[LKC_ALL]++;
-            k[LKC_SRC]++;
+            k[lk_clut_kind(lo, hi)]++;
         }
         return;
     }
@@ -1604,7 +1610,7 @@ static void on_clut(u32 lo, u32 hi) {
     if (so_on == 2) so_post(lo, hi);
 }
 static void on_clut_lk(u32 lo, u32 hi) {
-    u32 m0, r0, s0, h0, p0, *k;
+    u32 m0, r0, p0, *k;
     if (!kh1_pipes_lkop) {
         on_clut_do(lo, hi);
         return;
@@ -1612,16 +1618,12 @@ static void on_clut_lk(u32 lo, u32 hi) {
     k = kh1_pipes_lk_clut[cl_opk()]; /* (#401: lkop, what answered it) */
     m0 = kh1_pipes_rep_n + kh1_pipes_pc_n[0] + kh1_pipes_mm_n[0]; /* (#415: clutmm's answers are the memo's too) */
     r0 = (u32)ra_on;
-    s0 = kh1_gsmem_clutsrc_n;
-    h0 = kh1_gsmem_cluthash_n;
     p0 = kh1_pipes_cpk_n[0];
     on_clut_do(lo, hi);
     k[LKC_ALL]++;
     if (kh1_pipes_rep_n + kh1_pipes_pc_n[0] + kh1_pipes_mm_n[0] != m0) k[LKC_MEMO]++;
     else if (r0) k[LKC_RA]++;
-    else if (kh1_gsmem_clutsrc_n != s0) k[LKC_SRC]++;
-    else if (kh1_gsmem_cluthash_n != h0) k[LKC_HASH]++;
-    else k[LKC_GS]++;
+    else k[lk_clut_kind(lo, hi)]++;
     k[LKC_PEEK] += kh1_pipes_cpk_n[0] != p0;
 }
 static void on_clut_do(u32 lo, u32 hi) {
