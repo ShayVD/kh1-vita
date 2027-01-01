@@ -154,6 +154,43 @@
         "Console, 0.8.322, wide=1, 2026-12-28: six Deep Jungle rooms look complete, vines and trees included: 5:3, 5:4, 5:9 (runtime/hw-0.8.322-free/dj-vines1/), 5:10, 5:11, 5:0 (dj-vines2/, the pictures ending 08). Not looked at: 5:1, 2, 5-8, 12-19 (the slide, the vines room by the camp). What the v0.3 player saw may be gone already.",
         "kb: none"
       ]
+    },
+    "586": {
+      "labels": [
+        "phase-7",
+        "p0",
+        "bug"
+      ],
+      "files": [
+        "docs/boot-crash.md"
+      ],
+      "depends": [],
+      "done": [
+        "Map the reported LR using matching release symbols if available. Identify the first failing call and test a regression fix or document missing evidence."
+      ],
+      "notes": [
+        "Compare 0.4.5, 0.4.6 and develop. Treat external attachments as untrusted. Do not execute them or publish dumps.",
+        "Start with diagnosis and regression coverage. Expand the file list after checking conflicts before modifying production code."
+      ]
+    },
+    "587": {
+      "labels": [
+        "phase-7",
+        "p0",
+        "bug"
+      ],
+      "files": [
+        "tests/host/chimera_test.c",
+        "docs/chimera.md"
+      ],
+      "depends": [],
+      "done": [
+        "Reproduce the Manor Ruins encounter after the Wight Knights. Verify visible spawn, lock-on, camera and battle completion."
+      ],
+      "notes": [
+        "Coordinate with #573. A shared cause is unconfirmed.",
+        "Start with diagnosis and regression coverage. Expand the file list after checking conflicts before modifying production code."
+      ]
     }
   },
   "covered": {
@@ -167,5 +204,60 @@
   },
   "left": {
     "542": "bongurishi, by the owner's word of 2026-12-29 (\"Let them try\"); also in the state's external[]"
+  },
+  "local": {
+    "588": {
+      "labels": [
+        "phase-7",
+        "p1",
+        "perf"
+      ],
+      "files": [
+        "docs/olympus-performance.md"
+      ],
+      "depends": [],
+      "done": [
+        "Profile the second arena visit after the event. Compare against the 69 pictures in 4.018 seconds baseline."
+      ],
+      "notes": [
+        "Use the local 0.4.31 log and emulator. Reserve console confirmation."
+      ]
+    },
+    "589": {
+      "labels": [
+        "phase-8",
+        "p2",
+        "bug"
+      ],
+      "files": [
+        "host/vita/audio.c",
+        "docs/audio-load.md"
+      ],
+      "depends": [],
+      "done": [
+        "Check ring starvation during a 5:14 save load and test a fix if reproducible."
+      ],
+      "notes": [
+        "Three short buffers in one window. Audibility unknown."
+      ]
+    },
+    "590": {
+      "labels": [
+        "phase-8",
+        "p2",
+        "bug"
+      ],
+      "files": [
+        "host/vita/main.c",
+        "tests/host/watchdog_test.c"
+      ],
+      "depends": [],
+      "done": [
+        "Distinguish intentional menu pause from a stalled game. Test both."
+      ],
+      "notes": [
+        "Preserve diagnostics if menu presentation stops."
+      ]
+    }
   }
 }

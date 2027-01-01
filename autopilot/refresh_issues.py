@@ -15,16 +15,21 @@ for x in json.load(open(src)):
     n, mine = str(x["number"]), x["author"]["login"] == owner
     if n in over.get("left", {}):  # somebody else works on it: never offered to `pick`
         continue
-    if mine and all(a["login"] == owner for a in x["assignees"]):
+    eligible = mine and all(a["login"] == owner for a in x["assignees"])
+    local = over.get("local", {}).get(n) if eligible else None
+    if eligible and not local:
         keep.append(x)
-    elif not mine and n in over["work"]:
-        w = over["work"][n]
+    elif local or (not mine and n in over["work"]):
+        w = local or over["work"][n]
         x["labels"] = x["labels"] + [{"name": l} for l in w["labels"]]
         x["body"] = "\n".join(
             [x["body"] or "", "", "## Files", ""] + [f"- `{f}`" for f in w["files"]]
             + (["", "Depends on: " + ", ".join(f"#{d}" for d in w["depends"])] if w["depends"] else [])
             + ["", "## Done when", ""] + [f"- {d}" for d in w["done"]]
             + ["", "## Notes", ""] + [d if d.startswith("kb:") else f"- {d}" for d in w["notes"]])
+        if local:
+            keep.append(x)
+            continue
         x["author"] = {"login": owner, "filed_by": x["author"]["login"]}
         x["assignees"] = []
         keep.append(x)
