@@ -48,8 +48,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/vu0dot_rows.inc",
         "docs/missing-limbs.md"
       ],
-      "agent": null,
-      "note": "stopped 2026-12-29 with the loop, 9 minutes in. WIP commit 12209cad: vuzero and the log lines, compiled for the Vita, no test yet. Left: the rest of wf/brief-573-575.md (drafts in runs/issue-573-1/scout/give575)"
+      "agent": "cli:99290",
+      "note": "Resumed 12209cad on the same worktree for #573 and #575 host tests and implementation. Vita3K verification pending."
     },
     {
       "issue": 586,
@@ -2103,3 +2103,4 @@ continue.
 - 2027-01-01T14:59Z shared 5, Vita 7+8 resumed from batch 141 on develop. Follow autopilot/priorities.md each tick, refresh via autopilot/refresh_issues.py with assignees, local work only, one new worker at a time. Preserve reservations even when stalled. No device, posts, pushes, releases, main updates or destructive cleanup. Historical report.md superseded by this restart.
 - 2027-01-01T14:59Z Vita 7+8 tick. #586 release boot diagnosis started (cli:29534 ended without a marker, continued as cli:32875 on the same attempt). #587 next. Leave #573/#575 WIP intact. Do not duplicate or edit #522/#340 or #567 during tests. Watch runs/issue-522-1/job/{resume.log,summary.txt,queue.rc} (base make exit 2, 15 mismatches, check exit 0, compare branch before attribution) and runs/issue-567-1/{resume-linux.log,linux.rc} (queued). No gate or merge yet. All 11 batch 141 Vita3K logs report zero invalid accesses, no new run due. #434 report says kb: none.
 - 2027-01-01T15:22Z shared 5, Vita 7+8. #586 resumed on the same branch after dead PID 32875 (partial transcript preserved). #586 and #587 returned reports, both held for owner review as above. #522/#340 held after summary and offline retries, despite queue.rc 0. #573/#575 WIP intact. #567 Linux passed (324 s, seven target mutants and two shadowwin cases), phase 7 gate passed (234 s, kb: none in 567-1.md despite lookup for 567-2.md). Local batch/142 opened in ../kh1-vita-batch-142 to preserve batch 141. Keep runs/issue-567-1/port_selftest.patch separate while #573 reserves that file. Vita3K review of five existing #567 runs found zero invalid accesses, two changed dj shots and eight unchanged tt shots. Batch build and routes pending. Local issue cache only. Next pick #588, retain owner priority order and revisit #573. Keep generic workers attached until exit.
+- 2027-01-01T15:24Z shared 5, Vita 7+8. Recovered #573/#575 from 12209cad as cli:99290 (same attempt, attached launcher). Six archived batch 139 Vita3K logs checked, zero invalid accesses. Only 8:4 and 8:5 into 12:7 showed NaN positions, actors 6–8 each time. Host work underway, fresh comparison pending. Local cache only, matched eight missing kb entries. #588 next after worker capacity frees. Batch 142 open with #567. Holds unchanged.
