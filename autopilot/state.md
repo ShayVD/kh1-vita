@@ -11,22 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 522,
-      "branch": "fix/522-decomp-d-00306850-and-d-00307226-are-one",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-522",
-      "started_at": "2026-12-29T11:40Z",
-      "last_commit_at": "2026-12-29T12:41Z",
-      "files": [
-        "decomp",
-        "host/port/sceneskip.c",
-        "tests/host/lib763_test.c",
-        "docs/decomp-overreads.md"
-      ],
-      "agent": null,
-      "reported": true,
-      "note": "Local hold with #340. Both builds identical but 15 mismatches against original, shift failed, same relocation override error on base and branch. Tests and host asset scan passed. No main updates or pushes. See reports/522-1.md."
-    },
-    {
       "issue": 573,
       "branch": "fix/573-an-enemy-s-place-is-not-a-number-as-it",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-573",
@@ -1376,7 +1360,42 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     }
   ],
   "gated_waiting": [],
-  "held": []
+  "held": [],
+  "local_holds": [
+    {
+      "issue": 522,
+      "branch": "fix/522-decomp-d-00306850-and-d-00307226-are-one",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-522",
+      "started_at": "2026-12-29T11:40Z",
+      "last_commit_at": "2026-12-29T12:41Z",
+      "files": [
+        "decomp",
+        "host/port/sceneskip.c",
+        "tests/host/lib763_test.c",
+        "docs/decomp-overreads.md"
+      ],
+      "agent": null,
+      "reported": true,
+      "note": "Local hold with #340. Both builds identical but 15 mismatches against original, shift failed, same relocation override error on base and branch. Tests and host asset scan passed. No main updates or pushes. See reports/522-1.md."
+    },
+    {
+      "issue": 552,
+      "branch": "fix/552-an-empty-or-cut-off-shader-cache-file",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-552",
+      "started_at": "2027-01-01T16:57Z",
+      "last_commit_at": "2027-01-01T17:01Z",
+      "files": [
+        "host/vita/vgl_ui.c",
+        "host/vita/shaderseed.h",
+        "host/vita/vitagl.c",
+        "tests/host/shaderseed_test.c",
+        "docs/shader-cache-plan.md"
+      ],
+      "agent": "cli:16213",
+      "reported": true,
+      "note": "Incomplete. Keep reported for owner review. Transcript refusal detector matches quoted instructions in reports/552-1.md. No retry, settlement, attempt or gate. Warm startup file operations exceed target. Preserve worktree e026f38b and unapplied proposal runs/issue-552-1/check.K5KRyy/fork.patch. Full tests and emulator acceptance pending."
+    }
+  ]
 }
 ```
 
@@ -2111,3 +2130,6 @@ continue.
 - 2027-01-01T16:32Z shared 5, Vita 7+8. Empty inbox, local cache. Five reported holds fill pick, no live worker to recover. #587 host-exit under runs/issue-587-1 used the Nov 8 host with an isolated card and manual06. Position at 3076 matched batch 141 at 3104. West stick 226 211 passed the first wall to (256,-124,-2907), square.txt stalled near (1175,-19,-2572). Bit 0x1000 marks 473 floors. Inspect walls or interaction next. No encounter yet.
 - 2027-01-01T16:32Z Vita 7+8. #567 failed batch 142, no merge. Dead 15780 and stale input logs archived. 6c5f3891 built 0.8.330, archive OK, Linux link passed (774 s), all 11 Vita3K routes and batch 141 dj-r2 stopped with zero invalid accesses, shots disabled. Deep Jungle tgt.uploads +3.7% on 0.0% baseline spread fails step 5. See runs/vita/batch-142/failure-567.md and perf-dj-rerun.txt. tt, tt2, gummi and di3scene also flagged, attribution pending. First failure counted once (bb59fbd2 already recorded attempt 1 at dispatch). Batch cleared, preserve batch/142, worker branch and worktrees. Next compare shrows=0 on 0.8.330 before retry. Keep #577 and #582 waiting. No posts or cleanup.
 - 2027-01-01T16:45Z shared 5, Vita 7+8. Empty inbox, local cache. Five reported holds, no dispatch or recovery. #567 confirmed on 6c5f3891, identical pad and config except shrows=0. Deep Jungle 3300–3900, 600 frames, off 32.138 vs on 33.327 tgt.uploads per frame (+3.7%, only flagged counter). Off matches batch 141. Vita3K stopped in 86 s, zero gate invalid accesses, no stranded saves, shots disabled. Both emulator logs contain EXC_BAD_ACCESS (126 off, 135 on). Linux target_test passed 37 checks after macOS weak symbol link failure. See runs/vita/batch-142/{perf-dj-shrows.txt,target-test.log}. Keep batch failed. Trace KH1_CMD_UPLOAD generation for the extra rows before retry, preserve all shadow windows. #587 exit investigation remains open.
+- 2027-01-01T17:01Z shared 5, Vita 7+8. Inbox read and cleared after the #567 comparison. No live prior agents or batch. Moved the completed matching failure #522/#340 intact to local_holds. Keep all worktrees, reports, attempts, file reservations and owner reviews. After any issue refresh run python3 runtime/autopilot/pick-holds.py and use its pick-holds.json for pick (Encore files_of and overlap, no Files also held). Current local issues.json already includes those local_reservation labels. Verified #522, #340, #559, #560, #541 and companion #575 excluded. For owner order use the same script with "P1 stability" and pick on pick-priority.json. No changes to remote issues. #552 selected first, #558 and #494 overlap #573. One active worker maximum.
+- 2027-01-01T17:01Z Vita 7+8. #587 host-exit/{jump,interact,ridge} in runs/issue-587-1 all stopped at 4500. CIRCLE near VM 14 did not transition. Batch 141 Vita3K ridge06 on isolated slot 06 reproduced the ridge jump and slide back in 10:11. Host 4176 and Vita3K 4256 both (723,-225,-2394). See ridge.txt. Normal stop in 86 s, no gate invalid accesses, no nanwatch frames or stranded saves, 30 EXC_BAD_ACCESS lines, capture disabled. No Manor encounter or lock-on yet. Identify room transition script and target entrance before trying more sticks. Keep the #587 refusal hold.
+- 2027-01-01T17:02Z shared 5, Vita 7+8. #552 cli:16213 exited 0, incomplete on 1491cbae and e026f38b. Native test, recovery mock and Vita syntax passed, mutant failed as expected. Scanning 237 shaders adds about 711 warm file calls plus directory traversal. Full host and isolated Vita3K acceptance pending. Encore report_refused flags quoted rules, leave the original transcript untouched for owner review. No gate, attempt, merge or fork change. Parked the complete reported entry under local_holds with #522, preserving even untouched declared paths. Keep #573/#575, #586, #587 and #588 reported and held. After refreshing issues regenerate the reservation overlay with python3 runtime/autopilot/pick-holds.py "P1 stability", copy pick-holds.json to issues.json and use pick --why with pick-priority.json and closed.json. Verified #558 conflicts, #494 overlaps #573, #551 next. No active agents. Keep #567 failed. Local cache only.
