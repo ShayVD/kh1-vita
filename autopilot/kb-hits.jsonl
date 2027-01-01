@@ -100,3 +100,5 @@
 {"date": "2027-01-01", "id": "vita-log-reopen-per-line-may-make-late-frames", "note": "checked logging overhead.", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#588"}
 {"date": "2027-01-01", "id": "counter-win-is-not-console-win", "note": "separated emulator evidence from console performance.", "outcome": "used", "phase": 7, "port": "kh1-vita", "ref": "#588"}
 {"date": "2027-01-01", "id": "user-disc-read-in-place-refuse-early", "note": "no disc-loading changes.", "outcome": "irrelevant", "phase": 7, "port": "kh1-vita", "ref": "#588"}
+{"date": "2027-01-01", "id": "gpu-path-can-drop-effects-while-counters-trade", "note": "require matched pictures before accepting an optimization.", "outcome": "used", "phase": 8, "port": "kh1-vita", "ref": "#434"}
+{"date": "2027-01-01", "id": "vita3k-virtual-time-gate-passes-render-thread-stall", "note": "compare submitted work and reserve timing conclusions for hardware.", "outcome": "used", "phase": 8, "port": "kh1-vita", "ref": "#434"}
