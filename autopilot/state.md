@@ -1437,6 +1437,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "cli:93288",
       "reported": true,
       "note": "Hold for owner review. cli:93288 exited 0, incomplete b25c3f95. Quoted brief triggers report_refused. Git staging succeeded after approved escalation. Unrestricted fuzz fails. Full host and Vita3K pending. Preserve all paths, no attempt counted."
+    },
+    {
+      "issue": 584,
+      "branch": "perf/584-agrabah-s-carpet-escape-8-20-runs-at-22",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-584",
+      "started_at": "2027-01-01T17:30Z",
+      "last_commit_at": null,
+      "files": [
+        "host/port/natmap.c",
+        "host/port/vu1.c",
+        "host/vita/keys/keys_natmap.c",
+        "tests/host/natmap_test.c",
+        "docs/native-map-renderer.md"
+      ],
+      "agent": "cli:48299",
+      "reported": true,
+      "note": "Hold for owner review. cli:48299 exited 0 incomplete. git add refused on worktree index.lock. Preserve unstaged changes and matching runs/issue-584-1/p2-timing.patch. Baseline ride confirmed in coordinator/route.md. No gate or attempt charged."
     }
   ]
 }
@@ -2179,3 +2196,4 @@ continue.
 - 2027-01-01T17:04Z shared 5, Vita 7+8. Empty inbox, local cache. #558 reserved and #494 overlaps #573. #551 attempt 1 from 7084b580 for bounded player logs and focused host tests. cli:48045 died before edits without exit marker, archived reports/551-1.48045.* and resumed same worktree as cli:48680 with launcher waiting. Four reported holds plus two local_holds preserved. No batch or Vita3K this tick. #567 failure remains local, #434 ledger gap and #553/#561/#589/#590 path checks pending.
 - 2027-01-01T17:20Z shared 5, Vita 7+8. Inbox cleared. Archived reports/551-1.48680.* and resumed #551 attempt 1 in place as cli:61896. Waited for exit marker 0. Keep every coordinator tick alive through worker exit. f4d919a3 and 12a0f546 passed 42 native checks, crash mutant rejected, Vita syntax passed. Synthetic 20 min retained 16 of 40 MiB, write rate unchanged. See runs/issue-551-1/check.yJrzty/native.log. Full host and Vita3K pending. Two quoted rules trigger report_refused, preserved under local_holds for owner review. No gate, attempt charged, merge or device access. Local cache marks six new paths for #553/#561/#589/#590. #434 report says kb: none. #567 failure remains local. Four reported holds, no active agent. Stability reserved or overlaps #573. Regenerate pick-holds.py 'P1 rendering' after refresh, use pick-priority.json (#570 next).
 - 2027-01-01T17:29Z shared 5, Vita 7+8. Inbox cleared, local cache. #570 cli:93288 exited 0, incomplete b25c3f95. All 55 focused checks passed, both mutants caught. Four depth-only runs 0/2000 bad each, unrestricted 448–449/2000 bad. Original reproduces seed 2 and same ten mapplan failures. See runs/issue-570-1/zkeep. Batch 141 Vita3K depth requests per recorded frame estimated for nine scenes from complete watchdog intervals in issue-570-1/coordinator/{depth.py,before.txt}. Full suites, after counts and tt2/dj/dcscene pictures pending. No new emulator run. Quoted brief triggers report_refused, staging succeeded with approval. Preserve transcript and local_holds for review, no gate, attempt or merge. No active agents. Rendering reserved. Regenerated pick-holds.py 'P1 speed', pick-priority.json offers #584. Keep launcher attached until exit.
+- 2027-01-01T17:34Z shared 5, Vita 7+8. Empty inbox cleared, local issues only. #584 cli:48299 exited 0 incomplete. Opt-in natp2prof, 58 focused ASan checks passed, mutant caught twice. Existing Mac pointer truncation blocks full native test. Worker git add refused on index.lock, unstaged diff matches runs/issue-584-1/p2-timing.patch. Preserve local_holds pending owner review. No gate, attempt or merge. Batch 141 Vita3K reproduced #569 carpet spawn (-334,0,543) and ride with slot 06, goto=8,20,61. Across 17 full windows 1,196,949 P2 batches, zero plane reuse, sampled combined P2/P3 bounds 3475 ms vs 151 ms other phases. Stop 94 s, zero gate invalid accesses, 46 EXC_BAD_ACCESS lines, capture disabled, no stranded files. See runs/issue-584-1/coordinator/route.md. Separate P2 split, optimization and acceptance pending. No live workers. P1 speed exhausted under reservations, pick-holds.py 'P2 validation' offers #589 next. Keep launcher attached until exit.
