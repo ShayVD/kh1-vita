@@ -1250,8 +1250,28 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 433,
+    "step": 3,
+    "pid": 7694,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-143.log",
+    "started_at": "2027-01-01T18:00:31Z"
+  },
+  "batch": {
+    "n": 143,
+    "lane": 7,
+    "branch": "batch/143",
+    "base": "759a291248f07e6df621accba2789f90f803341e",
+    "issues": [
+      433
+    ],
+    "merges": [
+      "d2ce3f489c01cf2beb1ab8c03b418e19356471ac"
+    ],
+    "step": "testing",
+    "worktree": "/Users/shayvandam/Projects/kh1-vita-batch-143"
+  },
   "external": [
     164,
     542
@@ -1486,7 +1506,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "reported": true,
       "note": "Hold for owner review. cli:15243 exited 0 incomplete. Worktree index.lock and Docker socket denied. Preserve unstaged diff and matching runs/issue-555-1/555.patch. No gate or attempt charged. Baseline only in coordinator/route.md."
     }
-  ]
+  ],
+  "local_review": {
+    "policy": "Keep every existing hold. For future workers use Codex -o in runtime/autopilot/encore-codex.sh. Inspect reports/N-A.PID.transcript.log independently before each gate. Missing or incomplete output is not clearance. Preserve all earlier reports unchanged.",
+    "decisions": [
+      "#573/#575 and #587: allow worker Docker checks or keep held. Review port_selftest.patch separately for #573.",
+      "#584 and #555: allow worker Git staging or apply or decline the saved patches. #555 also needs Docker and local mock loopback for make test.",
+      "#586: automatic review rejected extracting the old report to retry the gate. Explicit owner clearance needed before reconsidering. Boot diagnosis still needs affected-install evidence.",
+      "#588, #552, #551, #570 and #589: decide whether to reopen the quoted-instruction holds for fresh review. #551 and #570 hit sandbox index locks then committed. No outstanding denial found in these five reports. Technical acceptance remains separate."
+    ],
+    "technical": "#522/#340 matching and #567 uploads failed independently of permissions. Preserve both."
+  }
 }
 ```
 
@@ -2230,3 +2260,4 @@ continue.
 - 2027-01-01T17:34Z shared 5, Vita 7+8. Empty inbox cleared, local issues only. #584 cli:48299 exited 0 incomplete. Opt-in natp2prof, 58 focused ASan checks passed, mutant caught twice. Existing Mac pointer truncation blocks full native test. Worker git add refused on index.lock, unstaged diff matches runs/issue-584-1/p2-timing.patch. Preserve local_holds pending owner review. No gate, attempt or merge. Batch 141 Vita3K reproduced #569 carpet spawn (-334,0,543) and ride with slot 06, goto=8,20,61. Across 17 full windows 1,196,949 P2 batches, zero plane reuse, sampled combined P2/P3 bounds 3475 ms vs 151 ms other phases. Stop 94 s, zero gate invalid accesses, 46 EXC_BAD_ACCESS lines, capture disabled, no stranded files. See runs/issue-584-1/coordinator/route.md. Separate P2 split, optimization and acceptance pending. No live workers. P1 speed exhausted under reservations, pick-holds.py 'P2 validation' offers #589 next. Keep launcher attached until exit.
 - 2027-01-01T17:41Z shared 5, Vita 7+8. Empty inbox cleared, local issues only. #589 cli:70204 exited 0 incomplete b22c3c6c. Opt-in sndprof=2 detected three synthetic short pulls and 640 missing frames. Steady 56,250 pulls clean, default ten-minute ring and Vita syntax passed. Quoted rules trigger report_refused, preserved under local_holds. No gate, attempt or merge. Vita3K slot 06 then goto=5,14,5 met goal with zero short pulls on December 0.4.31 (ecbc8a53, 13,524 pulls, 84 s) and batch 141 (13,152, 82 s). Each logged 39 EXC_BAD_ACCESS lines. Exclude November same-name VPK (world 1, 2608 lines, 82 s). All stopped with zero gate invalid accesses, capture off, no stranded files. See runs/issue-589-1/coordinator/route.md. Direct slot 01 save unavailable, diagnostic pair pending. No live workers. P2 validation reserved. pick-holds.py 'P2 gameplay' offers #555. Keep launcher attached until exit.
 - 2027-01-01T17:50Z shared 5, Vita 7+8. Empty inbox cleared, local issues only. #555 cli:15243 exited 0 incomplete. 40000 mesh cases, 64060 position rebuilds and 73 shader checks passed. Worker denied index.lock, Docker socket and mock loopback (make test exit 2). Preserve matching runs/issue-555-1/555.patch and local_holds for owner review. No gate, attempt or merge. Batch 141 Vita3K slot 06 goto=9,14,47 met goal. 481 pictures, 962 type 4 commands matching 962 fallbacks, 277056 quads, no type 0. Lighter than reported. Stop 90 s, zero gate invalid accesses, 39 EXC_BAD_ACCESS lines, capture disabled, no stranded files. See coordinator/route.md. Switch A/B and full checks pending. No live workers. #572 overlaps #573. pick-holds.py P3 offers #433. Keep launcher attached until exit.
+- 2027-01-01T18:01:00Z shared 5, Vita 7+8. Inbox applied and cleared. See local_review for owner decisions. All holds retained. Local cache only. #433 launcher cli:60412 exited 2 before Codex, archived and corrected report detection. cli:60488 exit 0, f990ce79. Verified separate reports/433-1.md and 433-1.60488.transcript.log, no genuine denial. Native 104 to 0 failures of 3456, phase 7 gate passed (make test 228 s). Batch 141 Vita3K tt lkop=2 baseline reached 7000 in 128 s, 58 balanced windows, zero hash, 0 invalid accesses, 360 EXC_BAD_ACCESS lines, capture disabled, no stranded saves. See runs/issue-433-1/coordinator/{baseline.txt,clut.py}. Need same route on batch 143 with lkop=2 and again adding clutsrc=0 before acceptance. Collected #433 in batch/143 d2ce3f48, preserved worker worktree. No free pick (#373 shares docs/emulation-map.md). Launcher 7243 died during startup, 7486 found stale generated inputs. Archived logs and inputs under build/interrupted-7243 in batch worktree. Attached PID 7694 reached build.py for 0.8.331. Check PID, runs/batch-143.{log,exit} and vita/batch-143/build.log before recovery. If interrupted preserve generated SLPS_251.98 and LIBSSL.IRX under build before reimport. No integration merge.
