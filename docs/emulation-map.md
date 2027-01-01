@@ -736,7 +736,14 @@ With `srcop=1`:
 - No load lacked a source key or had drawn CLUT pages, and neither palette cache was ever full.
 - No lookup needed a new frame's palette op.
 
-The lkop `by source` column counts these loads: until #433 it was always 0.
+Before #433, `lkop` counted every load taken by `srcop=1` under "by source", including hash keys.
+On the ordinary path it sampled counters after `clut_kept` had updated them, so "GS memory" also included
+both kinds of keyed loads. The tables above retain those historical counts.
+
+Since #433, memo and natra answers take precedence. For every other load, including those taken by `srcop`,
+`lkop` reads the last matching TEX0 load's key from `kh1_gsmem_clut_srckey`. Block bindings count as "by source",
+content hashes as "by hash", and loads without a key as "GS memory". These five columns sum to the load count.
+"Peeked" overlaps them and counts loads answered without copying the palette.
 
 The check mode (`srcop=2`, `v3k-{tt,dj}-s2`): tt compared 218,461 loads and dj 52,077. In both, 0 kept palettes
 differed and 0 conversions differed, and every such load had a palette bound to compare with.
