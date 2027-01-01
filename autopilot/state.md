@@ -11,26 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 5,
   "workers": [
     {
-      "issue": 567,
-      "branch": "feat/567-large-characters-shadows-lose-their",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-567",
-      "started_at": "2026-12-29T09:50Z",
-      "last_commit_at": "2026-12-29T10:37Z",
-      "files": [
-        "host/port/target.c",
-        "host/include/platform/target.h",
-        "host/vita/keys/keys_gpu.c",
-        "host/null/main.c",
-        "host/vita/vitagl.c",
-        "docs/target-snapshots.md",
-        "docs/shadow-copies.md",
-        "tests/host/target_test.c",
-        "tests/host/cmdbuf_test.c"
-      ],
-      "agent": null,
-      "note": "stopped 2026-12-29 with the loop. Code, tests, documents and reports/567-1.md are done (tip 6d388a7a); the Linux container job never got its turn. Left: that job, the report's two CONTAINER marks, a review, the gate"
-    },
-    {
       "issue": 522,
       "branch": "fix/522-decomp-d-00306850-and-d-00307226-are-one",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-522",
@@ -43,8 +23,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/decomp-overreads.md"
       ],
       "agent": null,
-      "reported": false,
-      "note": "stopped 2026-12-29 with the loop. Both branches are done (port c3c28f01, kh1-decomp 186ebed9 in ../kh1-decomp-522) and reports/522-1.md is written; the container job (the PS2 build and the 32-bit tests) never got its turn. Left: that job, the report's four @ marks, a review, kh1-decomp's main as a fast-forward, the gate"
+      "reported": true,
+      "note": "Local hold with #340. Both builds identical but 15 mismatches against original, shift failed, same relocation override error on base and branch. Tests and host asset scan passed. No main updates or pushes. See reports/522-1.md."
     },
     {
       "issue": 573,
@@ -76,11 +56,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "fix/586-boot-crash-c2-12828-1-pc-0x0-build-0-4-6",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-586",
       "started_at": "2027-01-01T14:59Z",
-      "last_commit_at": null,
+      "last_commit_at": "2027-01-01T15:16Z",
       "files": [
         "docs/boot-crash.md"
       ],
-      "agent": "cli:32875"
+      "agent": "cli:79820",
+      "reported": true,
+      "note": "Hold for owner review. Worker cli:79820 exited 0, diagnosis a77cd249. Gate refused on transcript text, automatic review rejected extracting the final report for a retry. Preserve full transcript and do not retry without approval. No attempt counted."
+    },
+    {
+      "issue": 587,
+      "branch": "fix/587-chimera-heartless-spawn-issie",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-issue-587",
+      "started_at": "2027-01-01T15:18Z",
+      "last_commit_at": "2027-01-01T15:21Z",
+      "files": [
+        "tests/host/chimera_test.c",
+        "docs/chimera.md"
+      ],
+      "agent": "cli:47285",
+      "reported": true,
+      "note": "Incomplete. Hold for owner review of docker info refusal in reports/587-1.md. Worker cli:47285 exited 0, diagnosis 18437e31. Host probe passed. Replay pending with isolated #414 card slot 06 (10,11,26), see docs/chimera.md on worker branch. No shared cause established."
     }
   ],
   "last_good": "599a9d1292b70b13a3ccf2bc24c050fb92da2c72",
@@ -1253,7 +1249,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "round": null,
   "rounds_without_gain": 0,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 142,
+    "lane": 7,
+    "branch": "batch/142",
+    "base": "4035ccd3d648cc9e827841253c6ebd337e710fc3",
+    "issues": [
+      567
+    ],
+    "merges": [
+      "d29b29c210c02020f8fc8ccac35e692363a86b04"
+    ],
+    "step": "open"
+  },
   "external": [
     164,
     542
@@ -2094,3 +2102,4 @@ continue.
 - 2026-12-29T18:51Z vita 7+8: develop is pushed (957b2562). #547, #548 and #334 are closed with their comments; the owner's three approved replies are posted on #565, #562 and #414 (18:50, all left open): **none of the four replies is owed any more.** external-issues.json: #569, #565, #562 and #414 are under "covered", so `pick` does not offer finished work again; #576 and #568 no longer wait for them.
 - 2027-01-01T14:59Z shared 5, Vita 7+8 resumed from batch 141 on develop. Follow autopilot/priorities.md each tick, refresh via autopilot/refresh_issues.py with assignees, local work only, one new worker at a time. Preserve reservations even when stalled. No device, posts, pushes, releases, main updates or destructive cleanup. Historical report.md superseded by this restart.
 - 2027-01-01T14:59Z Vita 7+8 tick. #586 release boot diagnosis started (cli:29534 ended without a marker, continued as cli:32875 on the same attempt). #587 next. Leave #573/#575 WIP intact. Do not duplicate or edit #522/#340 or #567 during tests. Watch runs/issue-522-1/job/{resume.log,summary.txt,queue.rc} (base make exit 2, 15 mismatches, check exit 0, compare branch before attribution) and runs/issue-567-1/{resume-linux.log,linux.rc} (queued). No gate or merge yet. All 11 batch 141 Vita3K logs report zero invalid accesses, no new run due. #434 report says kb: none.
+- 2027-01-01T15:22Z shared 5, Vita 7+8. #586 resumed on the same branch after dead PID 32875 (partial transcript preserved). #586 and #587 returned reports, both held for owner review as above. #522/#340 held after summary and offline retries, despite queue.rc 0. #573/#575 WIP intact. #567 Linux passed (324 s, seven target mutants and two shadowwin cases), phase 7 gate passed (234 s, kb: none in 567-1.md despite lookup for 567-2.md). Local batch/142 opened in ../kh1-vita-batch-142 to preserve batch 141. Keep runs/issue-567-1/port_selftest.patch separate while #573 reserves that file. Vita3K review of five existing #567 runs found zero invalid accesses, two changed dj shots and eight unchanged tt shots. Batch build and routes pending. Local issue cache only. Next pick #588, retain owner priority order and revisit #573. Keep generic workers attached until exit.
