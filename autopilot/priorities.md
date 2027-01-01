@@ -11,7 +11,13 @@ All 69 open issues at restart. Work left to right within each row when files and
 | P1 speed | #583, #577, #582, #588, #584, #566 | Frequent slow areas and shared GPU costs. Finish #567 before #577 and both before #582. Baseline Olympus before comparing shadows. |
 | P2 validation | #581, #561, #554, #556, #576, #578, #589, #590 | Improve gate reliability and reproduce the new log findings. #578 follows #573. |
 | P2 gameplay | #585, #557, #571, #550, #549, #555, #533, #532, #572, #525, #574 | Loading, display fidelity and targeted optimizations. #557 follows #552. |
-| P3 | #458, #433, #373, #367, #305, #580 | Profiling, maintenance and documentation. |
-| Await hardware or evidence | #434, #528, #529, #453, #503, #260 | Keep device-dependent conclusions pending. |
+| P3 | #458, #367, #305, #580 | Profiling, maintenance and documentation. |
+| Await hardware or evidence | #434, #528, #529, #260 | Keep device-dependent conclusions pending. |
 | Implemented or awaiting player feedback | #569, #565, #562, #414 | Check release status before duplicating fixes. Atlantica still has separate work above. |
 | Other contributors | #542, #326, #380, #121, #122, #123, #124, #126, #127 | Respect assignments and the existing handoff. |
+
+## Completed since restart
+
+- #433 and #373 merged locally in batches 143 and 144. Both tickets remain open on GitHub.
+- #453 and #503 closed on GitHub after matched comparisons on the physical Vita.
+  See [Destiny Islands](../docs/dma-vif-native.md) and [Traverse Town](../docs/emulation-map.md).
