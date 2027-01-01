@@ -1247,10 +1247,27 @@ two more edges (one of them within the GPU's own 1/256 pixel rounding on the roo
 (`natmapc4=1: ... cut batches walked in them 0`), and the dumps of po7 3300 / 3318 / 3330 and tt 6460 hold no GS-path
 triangle. The six places #411 counted against 1 there are not holes: po7's three are single steps of an outline, and
 tt 6460's three are one faint dark line, about 15 target pixels long at the right edge, where a wall's foot passes just behind a ledge
-(at most 20 of 255 levels). That line is a fault of the default's: the program-only picture and `natmapc5=2` do not have
-it. The ledge's triangle crosses the screen's edge (one corner is at x = 25,973 on the 678-pixel target), and its exact
+(at most 20 of 255 levels). In Vita3K the line appears with the default setting and disappears in the program-only
+picture and with `natmapc5=2`. The ledge's triangle crosses the screen's edge (one corner is at x = 25,973 on the 678-pixel target), and its exact
 depth is only 0.000002 to 0.000014 nearer than the wall's there, so lost depth precision on a triangle drawn whole is the
 likely cause; that is not proved.
+
+**Traverse Town on Vita (#503, 2027-01-01).** The line did not reproduce on 0.8.328. Run
+`tests/host/pads/tt_vita.txt` with `mc=ux0:data/kh1/mc-autopilot saveslot=1 goto=3,0,0 wide=1 skipscenes=1 cdasync=0 snd=0`
+and compare `natmapc5=1` with `2`. Both runs must enter area 2 at frame 2836. Loading the newest save instead
+reached area 5 on this card, so that run was excluded.
+
+The console captured the request for frame 6460 at 6461. We also compared the four rendered pictures on each side.
+Of the nine main targets (6453 to 6469, step 2), 6463 most closely matched the archived Vita3K hold at 6460
+by mean absolute RGB difference after sampling the window at 678 × 384 pixel centres. The pose and wall edge
+match. In that capture the two console modes differed at just six pixels in the right ledge region
+(x 648–677, y 293–318), by at most one level per channel. Both gave RGB (36, 24, 21) at (667, 304)
+and (40, 27, 26) at (672, 307). The maximum difference in that region across all nine pairs was three levels.
+The emulator's depth precision remains a possible explanation. No renderer change is needed on this evidence.
+
+Local captures and logs are under `runtime/hw-20270101/{bracket,matched,follow}/tt-{1,2}/`.
+Use `shot=6453,2,4`, `shot=6460,1,1` and `shot=6463,2,4` respectively, with `frames=6570` for the four-picture
+runs and `frames=6550` for the single picture. Compare the files ending in `-3.ppm`.
 
 **No fix.** Drawing the cut batches from the room is the fix, and it is the default. Truncating the room's corners in the
 vertex shader instead would cost a divide and two floors a vertex on the whole map. A speck can still appear by default
