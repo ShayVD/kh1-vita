@@ -73,6 +73,14 @@
  *       ikpf=0                natrb-8 (docs/native-rb.md step 5): the skeleton's pass without asking for the next
  *                             bones' rows ahead (host/ovr/ik.c); 1, the default: asked for; 2 the A/B (neonprof=1's
  *                             timed passes alternate, the [RB] skeleton line gives us a plain bone with and without)
+ *       aimfix=0              #569 (docs/missing-limbs.md): the fourth word of an aim bone's translation, which no code
+ *                             writes, left as the game's heap has it, as before: one that reads as an infinity or a NaN
+ *                             loses the arm, leg or waist from that bone down; 1, the default: such a word put to 0
+ *                             before the skeleton's pass (host/ovr/ik.c) and counted (the "aimfix=" line, only in a
+ *                             window that had one; the bone, the model and the word for the first 16 of a run)
+ *       aimbad=1              #569, a TEST KEY that changes the game: fffffffe put into the fourth word of every bone's
+ *                             translation of each new character (the word aimfix= is about): with aimfix=0 its limbs are
+ *                             missing, with aimfix=1 it is whole; N > 1 bone N's word only; 0, the default: nothing
  *       rbmat=0               natrb-11 (docs/native-rb.md): natobj's draws through matdedup's compare and copy of their
  *                             matrices as before; 1, the default: set without them (vitagl.c); 2 the check (the compare
  *                             made and counted: the [RB] matrices line's "kept under rbmat=0")
@@ -115,6 +123,8 @@ int kh1_keys_natobj(char *line, char *v) {
     else if (strcmp(line, "rbcut") == 0) { extern int kh1_cmd_rbcut_on; kh1_cmd_rbcut_on = atoi(v); } /* 2026-12-18 (B2 census) */
     else if (strcmp(line, "rbop") == 0) { extern int kh1_dma_rbop; kh1_dma_rbop = atoi(v); } /* 2026-12-02: one op a part */
     else if (strcmp(line, "ikpf") == 0) { extern int kh1_ovr_ikpf; kh1_ovr_ikpf = atoi(v); } /* natrb-8: ik's prefetch */
+    else if (strcmp(line, "aimfix") == 0) { extern int kh1_ovr_aimfix; kh1_ovr_aimfix = atoi(v); } /* #569: 0 an aim bone's word left as it is */
+    else if (strcmp(line, "aimbad") == 0) { extern int kh1_ovr_aimbad; kh1_ovr_aimbad = atoi(v); } /* #569: the test key */
     else if (strcmp(line, "mopf") == 0) { extern int kh1_ovr_mopf; kh1_ovr_mopf = atoi(v); } /* natrb-9: motion's */
     else if (strcmp(line, "rbmat") == 0) { extern int kh1_vita_rbmat; kh1_vita_rbmat = atoi(v); } /* natrb-11 */
     else if (strcmp(line, "rbpay") == 0) { extern int kh1_natobj_rbpay; kh1_natobj_rbpay = atoi(v); } /* natrb-12 */
@@ -181,6 +191,26 @@ void kh1_keys_natobj_log_window(int part) {
                      "texels' %u; screens: all %u, discard %u, cannot fail %u, of it opaque %u\n", k, a[0], a[1], a[2], a[8],
                      a[3], a[4], a[5], a[6], a[7], (u32)w[0], (u32)w[1], (u32)w[2], (u32)w[3]);
             }
+        }
+        { /* #569 (host/ovr/ik.c, docs/missing-limbs.md): the aim bones' words put to 0; no line in a window with none */
+            extern int kh1_ovr_aimfix, kh1_ovr_aimbad;
+            extern u32 kh1_ovr_aimfix_n, kh1_ovr_aimbad_n[2];
+            const char *kh1_ovr_aim_rec(u32 k, u32 *r);
+            const char *name;
+            static u32 a0, c0;
+            u32 a = kh1_ovr_aimfix_n, c = kh1_ovr_aimbad_n[0], r[3];
+            if (c != c0)
+                vlog("kh1-vita: aimbad=%d is ON (a test key that changes the game), aimfix=%d: fffffffe put into the fourth "
+                     "words of %u new characters (%u this run, %u words)\n", kh1_ovr_aimbad, kh1_ovr_aimfix, c - c0, c,
+                     kh1_ovr_aimbad_n[1]);
+            if (a != a0)
+                vlog("kh1-vita: aimfix=%d: %u aim bones' fourth words read as an infinity or a NaN, put to 0 (%u this run)\n",
+                     kh1_ovr_aimfix, a - a0, a);
+            for (; a0 < a && (name = kh1_ovr_aim_rec(a0, r)); a0++)
+                vlog("kh1-vita: aimfix: %08x in bone %u of %u of %s\n", r[2], r[0], r[1],
+                     *name ? name : "a model with no actor");
+            a0 = a;
+            c0 = c;
         }
         if (kh1_rbprof) { /* 2026-12-02 (docs/native-rb.md step 1): renderer B's cost by thread, this window */
             extern int kh1_dma_rbtex;

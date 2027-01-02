@@ -92,6 +92,19 @@ later_wait() {  # (its time, and hw_game_test's wait, is the `selftest-time: lat
     tail -n 1 "${j#*:}"
   done
 }
+# within SECONDS LOG PROGRAM [ARG...]: the program's exit code, its output in LOG; 124 when it has not ended by then. For the
+# Mac's Intel programs (#569): Rosetta's translator can hang (2026-12-29: from one minute to the next no x86_64 program
+# started any more), and then no signal ends the program and whoever waits for it waits for ever. So it runs beside the
+# script, which looks at the clock and leaves it behind; it holds LOG and nothing of the script's own output
+within() {
+  local s=$1 log=$2 t=$SECONDS p; shift 2
+  "$@" < /dev/null > "$log" 2>&1 & p=$!
+  while kill -0 "$p" 2> /dev/null; do
+    if [ $((SECONDS - t)) -gt "$s" ]; then kill -9 "$p" 2> /dev/null || true; return 124; fi
+    sleep 0.1
+  done
+  wait "$p"
+}
 # the ARM NEON sections: the cross gcc and qemu-arm there, and not the quick set
 arm_ok() {
   command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null || return 1
@@ -100,6 +113,21 @@ arm_ok() {
 # In-place sed that works with GNU and BSD sed (BSD rejects a bare -i): the file is the last argument.
 sedi() { sed -i.sedi-bak "$@" && rm -f "${!#}.sedi-bak"; }
 cd "$W"
+
+# #587. Exercise the pinned game initializer, stubbing only vector copy and mode selection.
+sed -n '/^void func_0014d428(/,/^}/p' "$ROOT/decomp/src/obj/class01.c" > "$W/arc.h"
+gcc -DKH1_HOST -I"$ROOT/decomp/include" -I"$W" -O2 -Wall -Werror -fno-strict-aliasing \
+  -o "$W/jump_arc_test" "$ROOT/tests/host/jump_arc_test.c"
+"$W/jump_arc_test"
+
+# #586. Confirm crashrep=0 avoids registration and ordinary errors unwind earlier handlers.
+sed -n '/^void kh1_vita_crashrep_init(void)/,/^}/p' "$ROOT/host/vita/crashrep.c" > "$W/crashrep_init.h"
+gcc -O2 -Wall -Werror -I"$W" -o "$W/crashrep_init_test" "$ROOT/tests/host/crashrep_init_test.c"
+"$W/crashrep_init_test" 0 -1
+for mode in 1 2; do
+  for fault in -1 0 1 2; do "$W/crashrep_init_test" "$mode" "$fault"; done
+done
+echo "crashrep_init_test passed 9 cases"
 
 gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/profile_gate_test.c" -o "$W/profile_gate_test"
 "$W/profile_gate_test"
@@ -127,6 +155,22 @@ gcc -std=gnu99 -O2 -Wall -Wextra -Werror "$ROOT/tests/host/fastcmp_test.c" -o "$
 gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
     "$ROOT/tests/host/eesqrt_test.c" -o "$W/eesqrt_test" -lm
 "$W/eesqrt_test"
+# #565: its acosf(0) and acosf(-1) too (host/port/sdk_host.c): the game's own turn and mover, cut out of its files, keep
+# the heading of an actor sent straight up (the first Darkside); not with either answer rounded as the libm rounds it
+awk '/^\/\* func_(00120bf8|00120cf8|00121748|00121840|00121860) \(/ { p = 1 } p { print } /^}/ { p = 0 }' \
+    "$ROOT/src/util/vecutil.c" > "$W/eeacos_turn.h"
+awk '/^void func_00121fc4\(/ { p = 1 } p { print } /^}/ { p = 0 }' "$ROOT/host/port/asm_c.c" >> "$W/eeacos_turn.h"
+awk '/^f32 func_001dcb00\(/ { p = 1 } p { print } /^}/ { p = 0 }' "$ROOT/src/vm/vm_lib.nofill.c" > "$W/eeacos_mover.h"
+sed 's/return 1\.57079625f;/return 1.57079637f;/' "$ROOT/host/port/sdk_host.c" > "$W/eeacos_m1.c"
+sed 's/return 3\.1415925f;/return 3.14159274f;/' "$ROOT/host/port/sdk_host.c" > "$W/eeacos_m2.c"
+for k in "" _m1 _m2; do
+  f="$ROOT/host/port/sdk_host.c"; [ -z "$k" ] || { f="$W/eeacos$k.c"; ! cmp -s "$f" "$ROOT/host/port/sdk_host.c"; }
+  gcc -std=gnu99 -O1 -w -DKH1_HOST -I"$W" -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/eeacos_test$k" \
+      "$ROOT/tests/host/eeacos_test.c" "$f" "$ROOT/host/port/libvu0.c" -lm -lpthread
+done
+"$W/eeacos_test" > "$W/eeacos.log" || { cat "$W/eeacos.log"; exit 1; }
+grep '^eeacos_test:' "$W/eeacos.log"
+for k in _m1 _m2; do ! "$W/eeacos_test$k" > /dev/null || { echo "eeacos_test$k passes"; exit 1; }; done
 
 # Watchdog reports batch their file writes; other threads keep the immediate path.
 gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
@@ -418,6 +462,92 @@ tail -n 1 "$W/staticmem.log"
 python3 -I "$ROOT/tests/host/vitagl_audit_test.py" 2> "$W/vglaudit.log" || { cat "$W/vglaudit.log" >&2; exit 1; }
 echo "vitagl_audit_test: PASS"
 python3 -I "$ROOT/scripts/audit_vitagl_backend.py" --source-only
+# #407 (host/null/room.c, config.txt goal=, docs/autopilot-routes.md "Each route's goal"): a test route's goal, by room.c
+# itself over made-up runs; then room.c with one rule broken, which must fail it each time.
+ROUTEGOALCC=(-std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+gcc "${ROUTEGOALCC[@]}" -o "$W/routegoal_test" "$ROOT/tests/host/routegoal_test.c" "$ROOT/host/null/room.c"
+"$W/routegoal_test" > "$W/routegoal.log" 2>&1 || { cat "$W/routegoal.log"; exit 1; }
+tail -n 1 "$W/routegoal.log"
+# the mutants: NAME|sed expression on room.c (each must change exactly one line)
+ROUTEGOAL_MUT=('a miss passes at the stop|s/^    return n > 0;/    return 0;/'
+               'a miss called met|s/n ? "missed" : "met"/"met"/'
+               'only the first missed place named|s/^        if (g->met) continue;/        if (g->met || n) continue;/'
+               'at the stop only the first place looked at|/^int kh1_room_goal_stop/,/^}/s/i < goal_n/i < 1/'
+               'in the run only the first place looked at|/^static void goal_at/,/^}/s/i < goal_n/i < 1/'
+               'coming late passes|s/ if (g->in <= g->from && f > g->to)/ if (f > g->to)/'
+               'a frame late passes|s/g->in <= g->from && /g->in <= g->from + 1 \&\& /'
+               'leaving early passes|s/ if (g->in <= g->from && f > g->to)/ if (g->in <= g->from)/'
+               'a frame early away passes|s/ && f > g->to)/ \&\& f >= g->to)/'
+               'every stay said|s/^            if (!g->in) printf/            printf/'
+               'the first stay kept|s/^            g->in = f;/            if (!g->in) g->in = f;/'
+               'a room change ends no stay|s/^        goal_at(-1, -1, goal_alive);/        ;/'
+               'the last stay not ended by the stop|s/^    goal_at(-1, -1, goal_alive + 1);/    ;/'
+               'a hang in the room passes|s/^    goal_at(-1, -1, goal_alive + 1);/    goal_at(-1, -1, (u32)kh1_host_frame());/'
+               "there only while the facts' lines last|s/^    goal_at(D_002BC128, /    if (fact_ok()) goal_at(D_002BC128, /"
+               'there without the player|s/^        goal_at(-1, -1, goal_alive);/        goal_at(D_002BC128, D_002BC130, goal_alive);/'
+               'the flight not heard|s/^    goal_at(GOAL_FLIGHT, 0, goal_alive);/    ;/'
+               'a goal that cannot be read passes|s/^    if (goal_n < 0) {/    if (0) {/'
+               'and is not said at once|s/^    if (goal_n < 0) goal_unread();/    ;/'
+               "more after a place's end|s/^        if (\*p++ != ';') return -1;/        if (*p++ != ';') return n + 1;/"
+               'a range backwards|s/ || g->to < g->from) return -1;/) return -1;/'
+               'ten digits|s/^    return n > 0 && n < 10;/    return n > 0;/'
+               'a ninth place cut|s/^    return -1; \/\* more than GOALS/    return GOALS; \/* more than GOALS/'
+               'something said without the key|s/^    if (!goal_n) return 0;/    ;/')
+for k in $(breaks ${#ROUTEGOAL_MUT[@]}); do
+  m=${ROUTEGOAL_MUT[$((k - 1))]}
+  sed "${m#*|}" "$ROOT/host/null/room.c" > "$W/room_mut.c"
+  [ "$(diff "$ROOT/host/null/room.c" "$W/room_mut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: routegoal mutant ${m%%|*} no longer applies to host/null/room.c" >&2; exit 1; }
+  gcc "${ROUTEGOALCC[@]}" -o "$W/routegoal_mut" "$ROOT/tests/host/routegoal_test.c" "$W/room_mut.c"
+  if "$W/routegoal_mut" > "$W/routegoal_mut.log" 2>&1; then
+    echo "routegoal_test: mutant ${m%%|*} not caught" >&2; exit 1
+  fi
+done
+echo "routegoal_test: the mutants caught ($(breaks ${#ROUTEGOAL_MUT[@]} | wc -w | tr -d ' ') of ${#ROUTEGOAL_MUT[@]})"
+# autopilot/config.json: a route that feeds a benchmark scene has one goal=, one of its places is asked for all through the
+# scene's frames, and a run that is there meets it (routegoal_test --routes); then the last scene's route with one break
+cat > "$W/routegoals.py" <<'EOF'
+import json, re, sys
+c = json.load(open(sys.argv[1]))
+last = c["benchmark"][-1]
+keys = next(r["config"] for r in c["routes"] if r["name"] == last["route"])
+def sub(old, new): keys[:] = [re.sub(old, new, k) for k in keys]
+if len(sys.argv) > 2:
+    {"no goal": lambda: sub("^goal=.*", "snd=0"), "a misspelt key": lambda: sub("^goal=", "gaol="),
+     "a misspelt place": lambda: sub("^goal=", "goal=x"), "a space": lambda: sub("@", " @"),
+     "a second goal": lambda: keys.append("goal=1,1"), "a scene that starts before it": lambda: last.update(min_frame=1),
+     "a scene that ends after it": lambda: last.update(max_frame=10**6),
+     "a run that stops in it": lambda: sub("^frames=.*", f"frames={last['max_frame']}")}[sys.argv[2]]()
+goals = {r["name"]: [k[5:] for k in r["config"] if k.startswith("goal=")] for r in c["routes"]}
+bad = [f"route {r}: {len(g)} goal= lines" for r, g in goals.items() if len(g) > 1]
+for b in c["benchmark"]:
+    spans = [(int(x), int(y)) for g in goals[b["route"]] for x, y in re.findall(r"@(\d+)-(\d+)(?=;|$)", g)]
+    if not any(x <= b["min_frame"] and b["max_frame"] <= y for x, y in spans):
+        bad.append(f"route {b['route']}: no goal= covers {b['name']}, frames {b['min_frame']} to {b['max_frame']}")
+for r in c["routes"]:
+    for g in goals[r["name"]]:
+        print(r["name"], next(k[7:] for k in r["config"] if k.startswith("frames=")), g)
+sys.exit("autopilot/config.json: " + "; ".join(bad) if bad else 0)
+EOF
+routegoals() { python3 -I "$W/routegoals.py" "$ROOT/autopilot/config.json" "$@" > "$W/routegoals.txt" && "$W/routegoal_test" --routes < "$W/routegoals.txt"; }
+routegoals > "$W/routegoals.log" 2>&1 || { cat "$W/routegoals.log"; exit 1; }
+tail -n 1 "$W/routegoals.log"
+for m in 'no goal' 'a misspelt key' 'a misspelt place' 'a space' 'a second goal' 'a scene that starts before it' \
+         'a scene that ends after it' 'a run that stops in it'; do
+  if routegoals "$m" > "$W/routegoals_break.log" 2>&1 ||
+     ! grep -Eq '^(autopilot/config.json|routegoal_test): route ' "$W/routegoals_break.log"; then
+    echo "routegoal_test: autopilot/config.json with $m not caught" >&2; cat "$W/routegoals_break.log" >&2; exit 1
+  fi
+done
+# and the runner's fail line (tools/vita/hw.game) takes a missed goal's line, not the others
+ROUTEGOAL_RE=$(bash -c '. "$1" && printf %s "$HW_FAIL_RE"' - "$ROOT/tools/vita/hw.game")
+"$W/routegoal_test" --run 'flight@7200-8100' '2530>8,7 2598+' 9000 > "$W/routegoal_missed.log"
+"$W/routegoal_test" --run 'flihgt' '' 9000 > "$W/routegoal_unread.log"
+"$W/routegoal_test" --run 'flight@7200-8100' '2530>8,7 2598+ 7107!' 9000 > "$W/routegoal_met.log"
+if ! grep -Eq "$ROUTEGOAL_RE" "$W/routegoal_missed.log" || ! grep -Eq "$ROUTEGOAL_RE" "$W/routegoal_unread.log" ||
+   ! grep -q '^kh1-goal: met' "$W/routegoal_met.log" || grep -Eq "$ROUTEGOAL_RE" "$W/routegoal_met.log"; then
+  echo "selftest: hw.game's HW_FAIL_RE does not tell a missed goal's line from a met one's" >&2; exit 1
+fi
 # The host's DMA chain walk (host/null/dmawalk.c) on made-up chains, when gcc -m32 works.
 # #194 (#182, host/null/pipes.c snap_texels, config snapchunk=): the GPU thread's texel copy in reused chunks
 # against the one buffer, on a ~48 MiB cache with room loads and a 3 MiB allocation cap. Built 32-bit like the
@@ -604,6 +734,78 @@ if arm_ok "ardalign_test (ARM)"; then
   fi
   echo "ardalign_test (ARM): ardalign=0 takes the fault, as on the Vita"
 fi
+# #569 (docs/missing-limbs.md): the skeleton's pass (host/ovr/ik.c) and the game's own C it replaces, on made-up
+# skeletons: an aim bone's fourth translation word, which no code writes, gives the matrices a 0 gives when it reads as
+# an infinity or a NaN; the guard's switch, count, records and test key.  The game passes pointers as s32: with
+# gcc -m32, else (macOS) as x86_64 with the image below 2 GB when such a program runs here; on ARM, the products' NEON
+# forms, under qemu-arm too
+aimbone_objs() { # NAME CC...: what the test links besides ik.c, which it includes -> "$W"/aimbone_NAME_*.o
+  local k=$1 f; shift
+  local cc=("$@" "${AIMBONEF[@]}" -c)
+  "${cc[@]}" -Dfunc_001636d0=kh1c_func_001636d0 -o "$W/aimbone_${k}_draft.o" \
+    "$ROOT/nonmatchings/session23-match/s23m3__001636d0_394w_b2.c"
+  "${cc[@]}" -Dfunc_00162848=kh1c_func_00162848 -Dfunc_00162cd0=kh1c_func_00162cd0 -o "$W/aimbone_${k}_hand.o" \
+    "$ROOT/src/hand/vu0.c"
+  for f in src/model/mtxutil.nostrict host/port/libvu0 host/port/vu0 host/ovr/skel host/ovr/ovr; do
+    "${cc[@]}" -o "$W/aimbone_${k}_$(basename "$f").o" "$ROOT/$f.c"
+  done
+}
+AIMBONEF=(-std=gnu89 -w -ffp-contract=off -fno-strict-aliasing -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
+AIMBONECC=() AIMBONELD=()
+if [ "$M32" = 1 ]; then AIMBONECC=(gcc -m32 -malign-double -msse2 -mfpmath=sse -O1)
+elif [[ "$(uname -s)" == Darwin ]]; then
+  AIMBONELD=(-Wl,-pagezero_size,0x1000 -Wl,-image_base,0x10000000 -Wl,-no_pie)
+  if gcc -arch x86_64 "${AIMBONELD[@]}" -o "$W/aimbone_probe" "$W/snapm32.c" 2> /dev/null; then
+    r=0; within 20 /dev/null "$W/aimbone_probe" || r=$?
+    case $r in
+      0) AIMBONECC=(gcc -arch x86_64 -O1) ;;
+      124) echo "selftest: no Intel program starts on this Mac now (Rosetta hangs until the Mac restarts)" ;;
+    esac
+  fi
+fi
+if [ ${#AIMBONECC[@]} -gt 0 ]; then
+  aimbone_objs x86 "${AIMBONECC[@]}"
+  AIMBONECC+=("${AIMBONEF[@]}" "$ROOT/tests/host/aimbone_test.c" "$W"/aimbone_x86_*.o ${AIMBONELD[@]+"${AIMBONELD[@]}"} -pthread -lm)
+  "${AIMBONECC[@]}" -o "$W/aimbone_test"
+  within 600 "$W/aimbone.log" "$W/aimbone_test" || { r=$?; cat "$W/aimbone.log"; echo "aimbone_test: exit $r" >&2; exit 1; }
+  tail -n 1 "$W/aimbone.log"
+  # the mutants: NAME|sed expression on ik.c (each must change exactly one line; the quick set takes the first and last)
+  AIMBONE_MUT=('no guard|s/^    if (kh1_ovr_aimfix) ik_aim_words(o, an);/    ;/'
+               'an infinity let through|s/^        if ((w \& 0x7F800000u) == 0x7F800000u) ik_aim_zero/        if ((w \& 0x7FFFFFFFu) > 0x7F800000u) ik_aim_zero/'
+               'a NaN let through|s/^        if ((w \& 0x7F800000u) == 0x7F800000u) ik_aim_zero/        if ((w \& 0x7FFFFFFFu) == 0x7F800000u) ik_aim_zero/'
+               'finite words too|s/^        if ((w \& 0x7F800000u) == 0x7F800000u) ik_aim_zero/        if (w) ik_aim_zero/'
+               'bones placed by a joint too|s/^#define IK_AIM 0x14EFF803u/#define IK_AIM 0x04600003u/'
+               "not before the game's C|s/^    if (kh1_ovr_aimfix) ik_aim_words/    if (kh1_ovr_aimfix \&\& OVR_ON(OVR_IK)) ik_aim_words/"
+               'not in the check mode|s/^    if (kh1_ovr_aimfix) ik_aim_words/    if (kh1_ovr_aimfix \&\& !ik_check) ik_aim_words/'
+               'aimbad= every frame|s/^    o->mark = 1;/    ;/'
+               'a mark outside the slots|s/ >= IK_SLOTS \* sizeof(IkObj) || o->mark) return;/ >= IK_SLOTS * sizeof(IkObj) \&\& o->mark) return;/'
+               'the wrong class of bone|s/^        if ((fl\[i\] \& IK_AIM) != 1u) continue;/        if ((fl[i] \& IK_AIM) != 2u) continue;/'
+               'one bit of a joint number not looked at|s/^#define IK_AIM 0x14EFF803u/#define IK_AIM 0x14EEF803u/'
+               'off by default|s/^int kh1_ovr_aimfix = 1;/int kh1_ovr_aimfix = 0;/')
+  for k in $(breaks ${#AIMBONE_MUT[@]}); do
+    m=${AIMBONE_MUT[k - 1]}
+    sed "${m#*|}" "$ROOT/host/ovr/ik.c" > "$W/aimbone_ik.c"
+    [ "$(diff "$ROOT/host/ovr/ik.c" "$W/aimbone_ik.c" | grep -c '^>')" = 1 ] ||
+      { echo "selftest: aimbone mutant ${m%%|*} no longer applies to host/ovr/ik.c" >&2; exit 1; }
+    "${AIMBONECC[@]}" -DIK_C="\"$W/aimbone_ik.c\"" -I"$ROOT/host/ovr" -o "$W/aimbone_mut"
+    r=0; within 600 "$W/aimbone_mut.log" "$W/aimbone_mut" || r=$?
+    case $r in
+      0) echo "aimbone_test: mutant ${m%%|*} not caught" >&2; exit 1 ;;
+      124) echo "aimbone_test: mutant ${m%%|*} did not end" >&2; exit 1 ;;
+    esac
+  done
+  echo "aimbone_test: the mutants caught ($(breaks ${#AIMBONE_MUT[@]} | wc -w | tr -d ' ') of ${#AIMBONE_MUT[@]} tried)"
+else
+  echo "selftest: no gcc -m32, aimbone_test skipped (the game's pointers are 32 bits)"
+fi
+if arm_ok "aimbone_test (ARM)"; then
+  AIMBONECC=(arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard)
+  aimbone_objs arm "${AIMBONECC[@]}"
+  "${AIMBONECC[@]}" "${AIMBONEF[@]}" -static -o "$W/aimbone_arm" "$ROOT/tests/host/aimbone_test.c" \
+    "$W"/aimbone_arm_*.o -pthread -lm
+  qemu-arm "$W/aimbone_arm" > "$W/aimbone_arm.log" || { cat "$W/aimbone_arm.log"; exit 1; }
+  echo "$(tail -n 1 "$W/aimbone_arm.log") (ARM)"
+fi
 # 2026-12-11 (docs/disc-support.md): host/port/lang.c's loader of the disc's own data on a made-up disc (its retargeted
 # slot case needs 32-bit pointers: gcc -m32 when it links), and host/port/ovl.c's native overlay C by the code hash
 DISCCC=(${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu99 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include")
@@ -702,6 +904,110 @@ sed 's/^        } else if (!live) {$/        } else if (1) {/' "$ROOT/host/port/
 gcc "${SKIPGUARDCC[@]}" -o "$W/scenepause_mut" "$ROOT/tests/host/scenepause_test.c" "$W/sceneskip_spmut.c"
 if "$W/scenepause_mut" > "$W/scenepause_mut.log" 2>&1; then echo "scenepause_test: mutant live-START-skips not caught" >&2; exit 1; fi
 echo "scenepause_test: the mutant caught (a live START skipping at once)"
+# issue 562 (skipmusic=, sndnext=; docs/skip-run-stalls.md "The music of a skipped scene"): the music a scene changes
+# section by section.  skipmusic_test runs sceneskip.c and snd.c over a stand-in for the script VMs and one for the sound
+# driver's two tracks, with the first Darkside's scene in the shape its scripts have; sndnext_test runs snd.c alone, with
+# every call at once and in the Vita's threaded order.  Mutants of sceneskip.c: off by default; the event's end not held
+# for the music's VM; a wait not hurried; another volume than the driver's; the old section left playing; used in a played
+# event; a track started that nobody asked for; the end held once the skip run is lifted, or with no guard to lift it; a
+# script that idles in its poll loop taken for one with a section ahead; a timed wait in that loop not followed.
+SKIPMUSICCC=("${SKIPGUARDCC[@]}" -I"$ROOT/host/port")
+gcc "${SKIPMUSICCC[@]}" -o "$W/skipmusic_test" "$ROOT/tests/host/skipmusic_test.c" "$ROOT/host/port/sceneskip.c" \
+  "$ROOT/host/port/snd.c"
+"$W/skipmusic_test" > "$W/skipmusic.log" 2>&1 || { grep '^skipmusic_test' "$W/skipmusic.log"; exit 1; }
+tail -n 1 "$W/skipmusic.log"
+SKIPMUSIC_MUT=('s/^int kh1_skip_music = 1;/int kh1_skip_music = 0;/'
+               's/^    if (k == VM_LIB_EVENTEND \&\& music_ahead(vm)) return 4;/    ;/'
+               's/^        if (r == 4) skip_music(vm);/        ;/'
+               's/^    func_0011c7a8(t, v, v, 0, 0, 0);/    func_0011c7a8(t, 0x3FFF, 0x3FFF, 0, 0, 0);/'
+               's/^    func_0011c7d8(!t);/    ;/'
+               's/^    if (!kh1_skip_music || !(D_0037A378 \& 1) || (t \& ~1) /    if (!kh1_skip_music || (t \& ~1) /'
+               's/^    if (v < 0) return;/    if (v < 0) v = 0x3000;/'
+               's/^    if (!kh1_skip_music || !kh1_skip_guard || !(D_0037A378 \& 1)) return 0;/    if (!kh1_skip_music || !kh1_skip_guard) return 0;/'
+               's/^    if (!kh1_skip_music || !kh1_skip_guard || /    if (!kh1_skip_music || /'
+               's/^    int i, line = 0;/    int i, line = 1;/'
+               's/^        if (!line \&\& op == 24 \&\& a == VM_LIB_WAIT) v.sp--;/        if (0) ;/')
+for i in "${!SKIPMUSIC_MUT[@]}"; do
+  sed "${SKIPMUSIC_MUT[i]}" "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_smmut.c"
+  [ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_smmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: skipmusic mutant $i no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+  gcc "${SKIPMUSICCC[@]}" -o "$W/skipmusic_mut" "$ROOT/tests/host/skipmusic_test.c" "$W/sceneskip_smmut.c" "$ROOT/host/port/snd.c"
+  if "$W/skipmusic_mut" > "$W/skipmusic_mut.log" 2>&1; then echo "skipmusic_test: mutant $i not caught" >&2; exit 1; fi
+done
+echo "skipmusic_test: the ${#SKIPMUSIC_MUT[@]} mutants caught (off, the end not held, no hurry, the volume, the old section, a" \
+  "played event, nobody's track, a lifted skip run, no guard, the poll loop, its wait)"
+gcc "${SKIPMUSICCC[@]}" -o "$W/sndnext_test" "$ROOT/tests/host/sndnext_test.c" "$ROOT/host/port/snd.c"
+"$W/sndnext_test" > "$W/sndnext.log" || { grep '^sndnext_test' "$W/sndnext.log"; exit 1; }
+tail -n 1 "$W/sndnext.log"
+# snd.c's mutants: off by default; no look in the tick thread / in the host's frame; a look every tick; looks once it has
+# played; a look, then a question, the driver did not take read as "plays"; the answer given for ever, or never; a track's
+# own commands not ending the question; the volume without the queue sent just before, without fades, or not handed on
+SNDNEXT_MUT=('s/^int kh1_snd_next_seen = 1;/int kh1_snd_next_seen = 0;/'
+             's/^    next_look();/    ;/'
+             's/^        next_look();/        ;/'
+             's/(kh1_snd_ticks \& 15)/(kh1_snd_ticks \& 0)/'
+             's/^        if (!next_want\[t\] || next_heard\[t\]) continue;/        if (!next_want[t]) continue;/'
+             's/ sizeof b) == 0 \&\& b\[0\])/ sizeof b) != 5 \&\& b[0])/'
+             's/^    if (kh1_iop_rpc(SND_SID, num, send, ssize, recv, rsize) != 0) return;/    kh1_iop_rpc(SND_SID, num, send, ssize, recv, rsize);/'
+             's/^    if (\*a) next_want\[t\] = 0;/    ;/'
+             's/^    if (!\*a \&\& next_heard\[t\]) {/    if (0) {/'
+             's/^        if (c\[0\] == 0xB || .* next_want\[t\] = 0;/        ;/'
+             '/^s32 kh1_snd_next_owed/,/^}/s/^    drain();/    ;/'
+             's/^        else if (c\[0\] == 0xE) .*/        ;/'
+             's/^    track_vol\[t\] = track_vol\[!t\];/    ;/')
+for i in "${!SNDNEXT_MUT[@]}"; do
+  sed "${SNDNEXT_MUT[i]}" "$ROOT/host/port/snd.c" > "$W/snd_nextmut.c"
+  [ "$(diff "$ROOT/host/port/snd.c" "$W/snd_nextmut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: sndnext mutant $i no longer applies to host/port/snd.c" >&2; exit 1; }
+  gcc "${SKIPMUSICCC[@]}" -o "$W/sndnext_mut" "$ROOT/tests/host/sndnext_test.c" "$W/snd_nextmut.c"
+  if "$W/sndnext_mut" > "$W/sndnext_mut.log" 2>&1; then echo "sndnext_test: mutant $i not caught" >&2; exit 1; fi
+done
+echo "sndnext_test: the ${#SNDNEXT_MUT[@]} mutants caught (off, no look on either way to run, every tick, once played, refused" \
+  "calls, for ever, never, the track's own commands, the queue, fades, the hand-over)"
+# issue 565 (skipai=; docs/skip-run-stalls.md "The first blow after a skipped scene"): an enemy that a scene hands back to its
+# own script in a skip run stays held until the frames have their normal length again.  sceneskip.c over stand-ins for the
+# script VMs, their messages to the objects and the frame's length.  Mutants: off by default; every frame taken for a long
+# one (a played scene's too), and the one after the scene's end for a normal one; everyone kept, those with no script of
+# their own, the friends; never sent; not forgotten when the scene holds the enemy again, or only by the same id, or every
+# one with it; sent in another room; a field cleared with them still held; kept with no guard; lost when the queue is full;
+# the other messages out of place; sent twice; libraries 54, 55, 347 and 470 not looked at; a START in the hand-back's own
+# frame taken for a normal one; the end of the queue's 256 places not wrapped, reading and writing (the first one crashes).
+gcc "${SKIPGUARDCC[@]}" -o "$W/skipai_test" "$ROOT/tests/host/skipai_test.c" "$ROOT/host/port/sceneskip.c"
+"$W/skipai_test" > "$W/skipai.log" 2>&1 || { grep '^skipai_test' "$W/skipai.log"; exit 1; }
+tail -n 1 "$W/skipai.log"
+SKIPAI_MUT=('s/^int kh1_skip_ai = 1;/int kh1_skip_ai = 0;/'
+            's/^static int long_frame(void) { .*/static int long_frame(void) { return 1; }/'
+            's/^static int long_frame(void) { .*/static int long_frame(void) { return D_0037A378 \& 1; }/'
+            's/^    return o \&\& ((\*(const u64 .*/    return o != 0;/'
+            's/^    return o \&\& ((\*(const u64 .*48) \& 1) \&\& /    return o \&\& /'
+            's/ \&\& \*(void \*const \*)(o + OBJ_REACT) == (void \*)func_00139cb8;/;/'
+            's/^    if (ai_n \&\& !long_frame()) ai_release();/    ;/'
+            's/^        if (m->type == VM_MSG_HOLD) ai_forget(m->x);/        ;/'
+            's/^        if (func_00123488(ai_kept\[i\].id) == o) /        if (ai_kept[i].id == id) /'
+            's/^        if (func_00123488(ai_kept\[i\].id) == o) /        if (o) /'
+            's/^        if (ai_kept\[i\].rooms != room_changes()) continue;/        ;/'
+            's/^    if ((k == VM_LIB_CLEAR || k == VM_LIB_CLEAR2) \&\& ai_n) ai_release();/    ;/'
+            's/^    if (!kh1_skip_ai || !kh1_skip_guard || /    if (!kh1_skip_ai || /'
+            's/^        if (func_001c4640(\&m) < 0) .*/        func_001c4640(\&m); if (0) ;/'
+            's/^        if (out != i) D_006257E0\[out\] = \*m;/        ;/'
+            's/^    ai_forget(id);/    ;/'
+            's/^    case VM_LIB_BACK: case/    case/'
+            's/ case VM_LIB_HOLD: case VM_LIB_BACK_ALL:/ case VM_LIB_BACK_ALL:/'
+            's/^    case VM_LIB_HOLD_ENEMIES: case/    case/'
+            's/ case VM_LIB_CLEAR: case VM_LIB_CLEAR2:/ case VM_LIB_CLEAR2:/'
+            's/^static int long_frame(void) { .*/static int long_frame(void) { return D_002BC740 == 1; }/'
+            's/^    for (end = D_006277E4; i != end; i = (i + 1) % 256) {/    for (end = D_006277E4; i != end; i = i + 1) {/'
+            's/^        out = (out + 1) % 256;/        out = out + 1;/')
+for i in "${!SKIPAI_MUT[@]}"; do
+  sed "${SKIPAI_MUT[i]}" "$ROOT/host/port/sceneskip.c" > "$W/sceneskip_aimut.c"
+  [ "$(diff "$ROOT/host/port/sceneskip.c" "$W/sceneskip_aimut.c" | grep -c '^>')" = 1 ] ||
+    { echo "selftest: skipai mutant $i no longer applies to host/port/sceneskip.c" >&2; exit 1; }
+  gcc "${SKIPGUARDCC[@]}" -o "$W/skipai_mut" "$ROOT/tests/host/skipai_test.c" "$W/sceneskip_aimut.c"
+  if ("$W/skipai_mut"; exit $?) > "$W/skipai_mut.log" 2>&1; then echo "skipai_test: mutant $i not caught" >&2; exit 1; fi
+done
+echo "skipai_test: the ${#SKIPAI_MUT[@]} mutants caught (off, played scenes, the frame after, everyone, no script, friends, never," \
+  "held again, its other id, all forgotten, another room, the field cleared, no guard, a full queue, the order, twice, four of" \
+  "the libraries left out, the hand-back's own frame, the queue's end on either side)"
 
 # The skip run's effect fast-forward (host/ovr/pppstep.c, config pppffwd= / pppffwdchk=, docs/ppp-heap.md "Skip runs
 # filled the heap"; 0.0.68's crash in Disney Castle's hangar): with pppffwdchk=1 a fast-forwarded effect's checks run
@@ -1111,6 +1417,26 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/gsfast_sigamut" "$ROOT/tests/host/gsfast_test.c" "$W/gsmem_sigamut.c"
   if "$W/gsfast_sigamut" sig > "$W/gsfast_sigamut.log"; then echo "gsfast_test: sigany mutant not caught" >&2; exit 1; fi
   echo "gsfast_test: the sigany mutant caught"
+  # #547 (gsmem.c atrows): copies whose address tables, made in runs of a block, keep the first row's block starts, miss a
+  # page or call no format's blocks whole must fail gsfast_test's atrows, and the check mode (atrows=2) must itself count
+  # what each gets wrong (NAME|what it counts|sed expression, each on exactly one line)
+  ATROWS_MUT=(
+    'starts-not-renewed|addresses|s/if (y == y0 || !(y \& (bhgt - 1)))/if (y == y0)/'
+    'highest-page|pages|s/^                if (p > pg->hi) pg->hi = p;$/                ;/'
+    'never-whole|answers|s/return at_made\[psm\] == 3;/return at_made[psm] == 1;/'
+  )
+  for m in "${ATROWS_MUT[@]}"; do
+    what=${m#*|} what=${what%%|*}
+    sed "${m#*|*|}" "$ROOT/host/null/gsmem.c" > "$W/gsmem_rowmut.c"
+    [ "$(diff "$ROOT/host/null/gsmem.c" "$W/gsmem_rowmut.c" | grep -c '^>')" = 1 ] ||
+      { echo "selftest: atrows mutant ${m%%|*} no longer applies to host/null/gsmem.c" >&2; exit 1; }
+    gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/null" \
+        -o "$W/gsfast_rowmut" "$ROOT/tests/host/gsfast_test.c" "$W/gsmem_rowmut.c"
+    if "$W/gsfast_rowmut" atrows > "$W/gsfast_rowmut.log"; then echo "gsfast_test: atrows mutant ${m%%|*} not caught" >&2; exit 1; fi
+    grep -q "atrows=2 counts as wrong:.* $what [1-9]" "$W/gsfast_rowmut.log" ||
+      { echo "gsfast_test: atrows mutant ${m%%|*}: the check mode counts no wrong $what" >&2; exit 1; }
+  done
+  echo "gsfast_test: the atrows mutants caught, by the check mode too (${#ATROWS_MUT[@]} of ${#ATROWS_MUT[@]})"
   # #516 (gsmem.c ldunder): an unchanged upload over blocks that only wait in another source, ldunder 0, 1 and 2 alike
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DSEEDS=20 -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ldunder_test" \
       "$ROOT/tests/host/ldunder_test.c" "$ROOT/host/null/gsmem.c"
@@ -1157,6 +1483,25 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/tests/host/natmap_room_test.c" -lm
   "$W/natmap_room_test" > "$W/natmap_room.log" || { cat "$W/natmap_room.log"; exit 1; }
   tail -n 1 "$W/natmap_room.log"
+  # #548 (natmap.c p3_layers, config rap3layer=): mutants of the order in layers, NAME|sed expression on natmap.c (each
+  # must change exactly one line and fail the test of the layers alone)
+  NATLAYER_MUT=('over another state in the same layer|s/^\( *\)m = l + 1; \/\* over another/\1m = l; \/* over another/'
+                'a rectangle in its first tile only|s/x1 = p3_tile(b\[2\]), y0/x1 = x0, y0/'
+                'no limit to the search|s/ || steps > P3_LSTEPS) break;/) break;/'
+                'a batch with no bound no barrier|s/p3_inf\[i\] ? (k < 2 ? P3_KMIN : P3_KMAX) : p3_key/p3_key/')
+  for i in $(breaks ${#NATLAYER_MUT[@]}); do
+    m=${NATLAYER_MUT[$((i - 1))]}
+    sed "${m#*|}" "$ROOT/host/port/natmap.c" > "$W/natlayer_natmap.c"
+    [ "$(diff "$ROOT/host/port/natmap.c" "$W/natlayer_natmap.c" | grep -c '^>')" = 1 ] ||
+      { echo "selftest: natlayer mutant ${m%%|*} no longer applies to host/port/natmap.c" >&2; exit 1; }
+    gcc -m32 -malign-double -msse2 -mfpmath=sse -ffp-contract=off -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" \
+        -I"$ROOT/host/include" -I"$ROOT/host/port" -DNATMAP_C="\"$W/natlayer_natmap.c\"" -o "$W/natlayer_mut" \
+        "$ROOT/tests/host/natmap_room_test.c" -lm
+    if "$W/natlayer_mut" layers > "$W/natlayer_mut.log"; then
+      echo "natmap_room_test: mutant ${m%%|*} not caught" >&2; exit 1
+    fi
+  done
+  echo "natmap_room_test: the layers' mutants caught ($(breaks ${#NATLAYER_MUT[@]} | wc -l | tr -d ' ') tried)"
   # 2026-11-13 (docs/native-objects-renderer.md O2): the model part reader, run empty here (the user's extracted
   # models: natobj_test build/natobj-models/*.mdls)
   gcc -m32 -malign-double -std=gnu89 -O2 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natobj_test" \
@@ -1345,13 +1690,17 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   tail -n 1 "$W/present.log"
   # #414: the full-screen packets' own table (host/port/fullscreen.c) under the walk: the underwater sway's copy, queued
   # by reference in a chain of its own, is stretched and nothing round it; without its row the copy stays 4:3
+  # #546: a copy one texel a pixel keeps the packet's own half texel; the frame copy's row without it (as before) fails
   sed '/D_002A5CE0, KH1_FS_X/d' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_noref.c"
-  for t in "$ROOT/host/port/fullscreen.c" "$W/fullscreen_noref.c"; do
+  sed 's/"frame copy", 8 }/"frame copy" }/' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_half.c"
+  for t in "$ROOT/host/port/fullscreen.c" "$W/fullscreen_noref.c" "$W/fullscreen_half.c"; do
     gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/fullscreen_test" \
         "$ROOT/tests/host/fullscreen_test.c" "$t" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
         "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"
     if [ "$t" = "$W/fullscreen_noref.c" ]; then
       if "$W/fullscreen_test" > "$W/fullscreen_noref.log"; then echo "fullscreen_test: the sway's copy left 4:3 not caught"; exit 1; fi
+    elif [ "$t" = "$W/fullscreen_half.c" ]; then
+      if "$W/fullscreen_test" > "$W/fullscreen_half.log"; then echo "fullscreen_test: the frame copy's half texel stretched not caught"; exit 1; fi
     else
       "$W/fullscreen_test" > "$W/fullscreen.log" || { grep -v '^kh1-host:' "$W/fullscreen.log"; exit 1; }
       grep -v '^kh1-host:' "$W/fullscreen.log" | tail -n 1
@@ -1487,8 +1836,14 @@ if [[ -f "$ELF" ]]; then
   fi
   sed '/D_002A5CE0, KH1_FS_X/s/, -24 }/ }/' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_off.c"
   if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --table "$W/fullscreen_off.c" > "$W/fs_off.log" ||
-     ! grep -q 'D_002A5CE0 .*its row keeps X 0 sixteenths from u, the packet has -24' "$W/fs_off.log"; then
+     ! grep -q 'D_002A5CE0 .*its row keeps an offset of 0 sixteenths, the packet has -24' "$W/fs_off.log"; then
     echo "selftest: fscheck missed a by-reference row's offset" >&2; cat "$W/fs_off.log" >&2; exit 1
+  fi
+  # #546: the same for a copy that is not queued by reference: the frame copy's row as it was before
+  sed 's/"frame copy", 8 }/"frame copy" }/' "$ROOT/host/port/fullscreen.c" > "$W/fullscreen_off2.c"
+  if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --table "$W/fullscreen_off2.c" > "$W/fs_off2.log" ||
+     ! grep -q 'D_002A6890 .*its row keeps an offset of 0 sixteenths, the packet has 8' "$W/fs_off2.log"; then
+    echo "selftest: fscheck missed the frame copy's own half texel" >&2; cat "$W/fs_off2.log" >&2; exit 1
   fi
   # session 100: a full-screen rectangle built in C with both 4:3 edges (the menu background's gradient put back)
   mkdir -p "$W/fsneg2" && cp -r "$ROOT/src/." "$W/fsneg2/"

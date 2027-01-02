@@ -1772,9 +1772,18 @@ and its triangles by how many vertices are behind the near plane.
 - 0.4.5's renderer A passes did not change the fault: 3600 and 5000 are byte for byte batch 107's.
 - `natmapc5=0` and `2` looked right before #452 because they dropped map batches.
 
-**Not proved on the console.** The 0.8.305 shots (`runtime/hw-0.8.305/di3-c5-1`) are clean but show another scene: that
-run had no `mc=ux0:data/kh1/mc-autopilot`, and entered world 1 room 3 with area 2 where Vita3K has area 0. A console
-picture of this scene needs that memory card folder on the Vita.
+**Confirmed on the console, 2027-01-01.** The installed 0.8.328 build with the default joined draws
+(`natvbjoin=1`, `natmapc5=1`) showed the full sunset scene at frames 3600 and 5000. The characters, tree,
+sky and shoreline are visible without the large dark triangles. This supports the Vita3K-specific explanation above.
+The earlier 0.8.305 run reached area 2 and showed a different scene.
+
+To reproduce, use `tests/host/pads/di3_scene_vita.txt` with `mc=ux0:data/kh1/mc-autopilot`, `saveslot=1`,
+`goto=1,3,10`, `wide=1`, `skipscenes=1`, `cdasync=0`, `snd=0`, `shot=3600,1400,2` and `frames=5150`.
+Check that the save starts in world 1 room 1 entrance 5. Both the console and the archived Vita3K run
+(`runtime/autopilot/runs/issue-453-1/r1-join0`) entered world 1 room 3 **area 0** at frame 2836 and
+started the event at 2850. The console logs and captures are local in `runtime/hw-20270101/matched/di-1/`.
+The filenames ending in `-3.ppm` hold the 678 × 384 main target. Repeating with `natmapc5=2` in
+`di-2/` gave byte-identical main and display targets at both frames.
 
 **In Vita3K.** `natvbjoin=0` gives right pictures of this scene; it also changes the draw counters. The console keeps
 `natvbjoin=1`. A Vita3K with ab107e3a should need no key (not tried). `natvbreb=0 gumhome=-8`, `natp0near=7`, `natjc=0`,

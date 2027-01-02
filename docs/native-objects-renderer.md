@@ -3,6 +3,11 @@
 2026-11-13, after natmap step 2, the `drawsplit` measurements and item B /
 `dmaasync` (`destiny-islands-live-views-0.0.107.md`, `native-plan.md`).
 
+A character without an arm, a leg or the waist while every counter here is
+clean: `missing-limbs.md` (#569). The bones' matrices were already no numbers
+before renderer B read them. `natobjpack=1` then loses the piece on the bone
+before the dead one in the pack as well.
+
 ## Why renderer B
 
 At the Destiny Islands horizon (0.0.118 A/B, 2 s windows) `skipobj=1` gave
@@ -829,7 +834,7 @@ Vita3K runs of the integration head's artifact (`artifacts/vita/4a65f61b.vpk`, b
 `ap_gate run` with `mc=ux0:data/kh1/mc-autopilot skipscenes=1 cdasync=0 snd=0 frames=6000`. Two new pads:
 `tests/host/pads/p1920_rooms_vita.txt` loads save 06 (Agrabah: Storage, world 8 room 7) as dj_fight_vita.txt does,
 `p1920_rooms_eotw_vita.txt` save 05 (End of the World, world 16 room 0: ew01). `goto=W,R,0` jumps at frame 2,836;
-then the stick walks forward and back with CIRCLE every 200 frames up to frame 6,000 (about 3,160 frames in the room).
+then the stick walks forward and back with CIRCLE every 200 frames up to frame 6,000 (about 3,160 frames after the request).
 
 **World numbers**, from the runs' `loaded XX.ard` lines: Olympus (he) is world 11 (`goto=11,6,E` loads he07.ard), the
 pc rooms are world 15 (`goto=15,4,E` loads pc05.ard). World 14 is not pc: `goto=14,4,0` asks for `xx05.ard`, which is
@@ -847,18 +852,22 @@ with 0 invalid accesses. Folders under `runtime/autopilot/runs/vita/issue-369-1/
 | pc05 (15,4,0) | 06 Agrabah | `pc05-w15` | 8,796 | 0 | 0 | 0 | no |
 | pc05 (15,4,0) | 05 End of the World | `pc05-w15-eotw` | 246,402 | 0 | 0 | 0 | no |
 
-**P17 / P19 / P20 do not run in any of the three rooms as these two saves enter them.** The models, not the programs,
-are why: none of the six runs loads `xa_tz_3020.mdls`, `xa_tz_3040.mdls` or `xa_ex_2430.mdls`, the only object
-scripts that select P19 / P20 (renderer-spec 2.3.1). tz12 loads xa_ex_2030 / 2140 / 2320, he07 xa_ex_2020 / 2110 /
-2120 / 2130 / 2150 / 2280 / 2290 / 2330, pc05 xa_ex_2050 / 2120 / 2150 / 2160 / 2340: the same set from both saves.
-The room's script picks its models by story progress, so the cloaked models belong to one event or fight in each
-room (the spec's guess: a chameleon boss, an Olympus cup, a cloaked enemy; not seen), which neither save brings back.
-The card has no save at those points, so the rooms are measured and the programs are still not reached. P17 has no
-known room (above).
+**Correction (#373).** All six requests used entrance 0. In each world's `.wdt` it belongs to room 0 on map 0.
+The target maps are 6 (tz12), 4 (he07) and 4 (pc05). A matching `.ard` line confirms the room load alone.
+For example, he07's old player sample (0, -20, -400) even matches a floor in he07 despite using another room's door.
 
-The decision above stands: no native form for P17 / P19 / P20, no switch. What would settle P19 / P20 is a save just
-before tz12's, he07's or pc05's event; with one on the card, the same pads (the load list's DOWNs edited) and the
-perfcount line answer it.
+Comparing the six logs after the target `.ard`, save 05 adds no `.mdls` file over 06. Only 06 reloads
+`xa_ex_0050.mdls` in tz12 and pc05 (05 already loaded it before the jump). The following `xa_ex_` models
+appear from both saves, grouped by room.
+
+| Room | Shared model numbers after entry |
+| --- | --- |
+| tz12 | 2030, 2140, 2320 |
+| he07 | 0040, 0050, 2020, 2110, 2120, 2130, 2150, 2280, 2290, 2330 |
+| pc05 | 2050, 2120, 2150, 2160, 2340 |
+
+These logs do not establish which story flags select the models. See the [door measurements](#room-doors-373)
+and the fight below for separate evidence.
 
 ### P19 / P20 reached: the Stealth Sneak fight (0.0.265, 2026-12-08)
 
@@ -868,3 +877,49 @@ P20 now have native forms in `vu1_draw_rest.h` (natp-rest), `natp19=` / `natp20=
 `KH1_HOST_NATPCHECK=1` on a host proxy (the player's parts forced to the two programs with the pad line `fx parts`):
 0 differences in position, ST, colour and F over 80,655 runs each, and no triangle the program draws left out. Details
 and the readback half of the fight's cost: docs/gs-clut-readback.md, "Stealth Sneak". P17 is still not reached.
+
+### Room doors (#373)
+
+On 2027-01-01 all nine Vita3K runs of KH-Vita 0.8.331 recorded **zero P17, P19 and P20 runs**.
+Use #369's save 06 pad and settings above with one `goto` per row. Two additional runs used the
+save 05 pad to check differences in model loads. Logs are under
+`runtime/autopilot/runs/issue-373-1/coordinator/<run>/`. All eleven stopped at frame 6,000 with zero
+gate-reported invalid accesses. The emulator also logged 1,287 `EXC_BAD_ACCESS` lines across these runs.
+
+The entrance table in each world's `.wdt` gives exactly these rows for the requested room
+(`src/game/roomload.c`, `func_001124f8`). Each log confirms the request at frame 2,836 and the target
+`.ard` load. XYZ is the first `view: player` sample during that visit whose Y agrees within one unit
+with a floor at X,Z in the map's first collision mesh (`tools/host/collmap.py`, normal Y > 0.6).
+This checks placement geometrically. The log does not report ground contact. For tz32 and tz33 the
+first samples were higher, at (-194, -757, -552) and (633, -1154, -1190).
+
+| Run | Room | goto W,R,E | Player X Y Z | Floor Y | vu1.runs | P17 | P19 | P20 |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| tz30 | tz12 | 5,11,30 | -1479 -106 -1096 | -106.58 | 368,135 | 0 | 0 | 0 |
+| tz31 | tz12 | 5,11,31 | -683 -320 2002 | -320 | 761,788 | 0 | 0 | 0 |
+| tz32 | tz12 | 5,11,32 | -329 0 -539 | 0 | 1,100,909 | 0 | 0 | 0 |
+| tz33 | tz12 | 5,11,33 | 555 -495 -1188 | -495.31 | 1,230,894 | 0 | 0 | 0 |
+| he12 | he07 | 11,6,12 | 0 -20 -400 | -20 | 513,485 | 0 | 0 | 0 |
+| pc16 | pc05 | 15,4,16 | -1 0 -1547 | 0 | 209,138 | 0 | 0 | 0 |
+| pc17 | pc05 | 15,4,17 | -1552 -400 17 | -400 | 500,767 | 0 | 0 | 0 |
+| pc18 | pc05 | 15,4,18 | -1403 -1000 557 | -1000 | 407,418 | 0 | 0 | 0 |
+| pc19 | pc05 | 15,4,19 | -4 -400 2495 | -400 | 479,444 | 0 | 0 | 0 |
+
+Counts sum the ten complete 300-frame perfcount windows from 3,001 through 6,000 per route.
+All 20 windows per run contain all three counters, also zero across the jump. Totals include excursions.
+tz30 went to tz03 and back, pc17 went to pc06 and back twice, and pc18 went to pc06 and back once.
+
+Initial model loads matched #369's save 06 in every room. Neither `xa_tz_3020` nor `xa_tz_3040` loaded.
+**pc18 loaded `xa_ex_2430.mdls` on returning to pc05** (disc read at frame 3,842, motion set at 3,846).
+Even the seven full windows from 3,901 through 6,000 recorded no P19 or P20. Loading the model alone
+does not demonstrate that its effect ran. This return is a useful starting point for investigating the trigger.
+
+**Save 05 comparisons.** The same first player samples and floor heights recurred at both doors.
+The ten full windows per replay recorded 464,860 VU1 runs in `tz30-eotw` and 432,111 in `pc18-eotw`.
+P17, P19 and P20 stayed at zero in all 40 windows, including the load and jump. The tz30 replay stayed
+in tz12 and never loaded the extra `xa_ex_2460` seen on save 06. The pc18 replay returned from pc06
+twice. The first return at frame 5,580 again led to a load of `xa_ex_2430`. The paths differed between
+saves, so the comparison cannot isolate the effect of story progress.
+
+For a repeatable fight measurement, the next input is an owner-provided save immediately before Stealth Sneak
+or a suspected he07 or pc05 event. The fight log above already establishes P20 use. P17 still lacks a known trigger.

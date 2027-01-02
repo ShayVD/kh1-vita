@@ -29,6 +29,11 @@
  *                             own room change to world W room R entrance E (a measuring route: goto=1,3,10 is the
  *                             Destiny Islands' room 3 from the card's Seaside Shack save, tt_vita.txt).  2026-11-16:
  *                             goto=W,R,E@F waits for frame F first (a two-world route: goto=3,0,0@6000)
+ *       goal=PLACE[;PLACE...] 2026-12-29 (#407, docs/autopilot-routes.md "Each route's goal"), for test routes: where a run
+ *                             has to come, W,R (world W room R) or flight (a Gummi flight), at most 8.  PLACE@FIRST-LAST:
+ *                             and be there from frame FIRST to LAST.  Where frames= stops the run a kh1-goal: line says
+ *                             whether it did; "missed" fails a Vita3K run (tools/vita/hw.game), and so does a goal that
+ *                             cannot be read.  Without the key (the default) nothing is checked or printed
  *       ndtime=1              2026-11-22 (docs/dma-vif-native.md "w_native_dir's parts"; opt-in, off by default since
  *                             2026-11-24): times 1 of 4 natdirect payloads' parts on the GS worker (gsregs.h kh1_ndt) and
  *                             objtex's binds by part, and prints the `ndtime=1:` and `otsmp=` lines
@@ -109,6 +114,12 @@ int kh1_keys_debug(char *line, char *v) {
         static char g[32];
         snprintf(g, sizeof g, "%s", v);
         kh1_room_goto = g;
+    }
+    else if (strcmp(line, "goal") == 0) { /* 2026-12-29 (#407): the places a test route has to come to (room.c) */
+        extern void kh1_room_goal_set(const char *v);
+        static char g[256]; /* (as long as a line of config.txt gets) */
+        snprintf(g, sizeof g, "%s", v);
+        kh1_room_goal_set(g);
     }
     else if (strcmp(line, "perfcount") == 0) kh1_vita_perfcount = atoi(v) != 0; /* issue 168 (perfcount.c) */
     else if (strcmp(line, "gumparts") == 0) { /* #183: opt-in profiling, nd_gum's time by part */

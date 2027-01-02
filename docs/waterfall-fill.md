@@ -125,7 +125,7 @@ what an alpha-0 output in place of the `discard` would change:
 - **more:** a depth write, a second draw (AFAIL), or a blend that does not keep the colour.
 
 Of the first two, it also counts the tests that fail only at alpha 0 (GREATER 0, NOTEQUAL 0, GEQUAL 1). The line ends
-with the groups that read the frame's alpha (a C = Ad blend, a frame read, DATE's set-up). If none read it at the pool,
+with the groups that read the frame's alpha (a C = Ad blend, a frame read, DATE). If none read it at the pool,
 the "only the frame's alpha" share is safe there too.
 
 ### What it found at the pool (0.0.171)
@@ -159,7 +159,7 @@ The colour is the same pixel for pixel. A failing fragment writes alpha 0 into t
 writes it and the GS would leave it.
 
 New line: `fillstat alpha readers` gives the groups that read the frame's alpha by kind (C = Ad blends, frame reads,
-DATE set-ups) and their pixels, plus how many draw states `fxnodiscard` made. The run at the pool needs `fxnodiscard=1`
+DATE draws, whether by a set-up or, since `datefetch=1`, in their own shader) and their pixels, plus how many draw states `fxnodiscard` made. The run at the pool needs `fxnodiscard=1`
 against 0. It checks the frame rate (expected near `fxcheap=1`'s 18-20) and that the picture is the same, and the
 readers' line tells whether the frame's alpha under the splash is read.
 

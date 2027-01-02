@@ -115,7 +115,7 @@ unless said.
 | Program | State | Dispatch |
 | --- | --- | --- |
 | P0-P8, P10-P16, P18; Gummi C0, C1, C3 (P100, P101, P103) | native GPU draws (`nd_*`), all on by default | `host/port/vu1.c:1897-1912` (`start_run`) |
-| P17 (renderer B: skinned, flat colour, full clipping), P19 / P20 (object scripts: tz12, he03 / he07, pc05 / pc15) | **translated** VU1 microcode (`out/gen/vu1_tr.c`): no native form | `vu1.c:1897-1912` has no case for 17, 19 or 20 |
+| P17 (skinned, flat colour, full clipping), P19 / P20 (object scripts) | P17 translated. P19 / P20 native by default with translated fallback | `vu1.c` calls `nd_rest` in `vu1_draw_rest.h` for P19 / P20. See [room doors #373](native-objects-renderer.md#room-doors-373) |
 | Gummi C2 / C4 (P102, P104) | translated; dead code on the disc | |
 | P9 (VU1's random seed), P21 (VU0) | never run on the port's VU1 | |
 
@@ -157,7 +157,7 @@ ms of a 2 s window on the console. Five columns: tt event / tt walk / dj fight /
 | 5 | **The GPU thread's reads of GS memory** | GPU | uploads into targets written by the CPU 90 / 121 / 67 / 88 / 15 ms; CLUT readbacks 984 a window, 36 ms (tt walk; 2 of its 7 windows print `gpu ops`) | L282 `uploads into targets written by the CPU`, `gpu ops` | targets read from their sources; CLUTs answered from bookkeeping |
 | 6 | **The IOP driver and the SPU2** | sound threads | ticks 105 / 106, mix 220 / 217, out 44 / 44 (tt event / walk) | L282 `threads` | **stays by design** (owner, 2026-11-24) |
 | 7 | Translated VU0 builder `ab0e0` | game | 33-38 calls a window (tt); time not measured on the console | L282 `vu0r=` | a hand-written form |
-| 8 | Translated VU1 P17, P19, P20 | game | 0 runs on batch 82's ten gate routes (79,000 frames, 13.3 M VU1 runs) and in the host censuses (16 routes, ~276,000 frames); see [#315](native-objects-renderer.md#p17--p19--p20-counted-not-reached-315-2026-12-01) | | native forms in `start_run` |
+| 8 | VU1 P17, P19, P20 | game | 0 runs on [#315](native-objects-renderer.md#p17--p19--p20-counted-not-reached-315-2026-12-01) and [nine room routes #373](native-objects-renderer.md#room-doors-373). Stealth Sneak ran P20 about 2,970 times a window on 0.0.265 | `vu1.p17`, `vu1.p19`, `vu1.p20` | P19 / P20 native since the fight investigation. Find a P17 trigger before planning a native path |
 
 Two things this says:
 
@@ -194,7 +194,7 @@ console; no fixed-frame console picture comparison of them is recorded.
 | The VU state replay per part | `host/port/vu1.c` `kh1_vu1_obj_draw`, `kh1_vu1_obj_x13` | **new** (e.g. `natobjvs=`): the state a later walked chain reads written once, not per packet | not measured apart (inside natobj's own ms; B's walk rows are ~0) | host digests; a counter of parts whose state was replayed |
 | B programs paid on the VU for native parts (di3: as many as natobj13's skinned parts) | `host/null/dmawalk.c:2939-2950` (`bowe`, `kh1_vu1_b_paid`); `natobj.c:370` | **new**: the colour / F / flags read from the header's data for P13 as well (DV step 3's mapping) | di3: 1,910 programs run a window (L282 `bowe=2`); inside the 30 ms of `vu1:` | `bowe=2`'s "programs run" 0; host digests |
 | The header and program (`func_0015f798`, `func_0015fc00`) owed, then paid | `dmawalk.c:2816` (natbsend), `:2939` (bowe), `:3055` (bcall) | `bowe=2`, `bcall=1`; **new**: not owed when every part of the model is native (DV step 3) | paid 0-260 a window (tt event 260, 30 replayed; L282) | `bowe` paid 0; P10's RGBAQ packet at its place (DV step 3); host digests |
-| P17 (skinned, flat colour, clipped), P19 / P20 (object scripts) | `vu1.c:1897-1912` (no `nd_*` case); translated in `out/gen/vu1_tr.c` | **new** `natp17=`, `natp19=` | 0 runs on batch 82's ten gate routes (79,000 frames, 13.3 M VU1 runs) and in the host censuses (16 routes, ~276,000 frames); the rooms that would reach them (tz12, he03 / he07, pc05 / pc15) are not on any route, see [#315](native-objects-renderer.md#p17--p19--p20-counted-not-reached-315-2026-12-01) | first a counter (runs a window by program); then host `KH1_HOST_NATPCHECK` against the program; a console picture |
+| P17 (skinned, flat colour, clipped), P19 / P20 (object scripts) | P17 translated, P19 / P20 in `vu1_draw_rest.h` | No P17 switch. `natp19=0` / `natp20=0` disable the native paths | [#373](native-objects-renderer.md#room-doors-373) recorded zero for all three even when pc05 reloaded with `xa_ex_2430` | P19 / P20 passed the host proxy check. Use a pre-event save for a repeatable gameplay comparison |
 | Parts refused for other reasons (plan, F, program, VU entry, async) | `natobj.c:1100-1140` (`no_draw`) | existing | 0 in every 0.8.282 scene (L282) | stays 0 |
 
 ### 3b. Channel-1 senders still walked or paid through the VU model, and channel 2
@@ -736,7 +736,14 @@ With `srcop=1`:
 - No load lacked a source key or had drawn CLUT pages, and neither palette cache was ever full.
 - No lookup needed a new frame's palette op.
 
-The lkop `by source` column counts these loads: until #433 it was always 0.
+Before #433, `lkop` counted every load taken by `srcop=1` under "by source", including hash keys.
+On the ordinary path it sampled counters after `clut_kept` had updated them, so "GS memory" also included
+both kinds of keyed loads. The tables above retain those historical counts.
+
+Since #433, memo and natra answers take precedence. For every other load, including those taken by `srcop`,
+`lkop` reads the last matching TEX0 load's key from `kh1_gsmem_clut_srckey`. Block bindings count as "by source",
+content hashes as "by hash", and loads without a key as "GS memory". These five columns sum to the load count.
+"Peeked" overlaps them and counts loads answered without copying the palette.
 
 The check mode (`srcop=2`, `v3k-{tt,dj}-s2`): tt compared 218,461 loads and dj 52,077. In both, 0 kept palettes
 differed and 0 conversions differed, and every such load had a palette bound to compare with.
@@ -1240,10 +1247,27 @@ two more edges (one of them within the GPU's own 1/256 pixel rounding on the roo
 (`natmapc4=1: ... cut batches walked in them 0`), and the dumps of po7 3300 / 3318 / 3330 and tt 6460 hold no GS-path
 triangle. The six places #411 counted against 1 there are not holes: po7's three are single steps of an outline, and
 tt 6460's three are one faint dark line, about 15 target pixels long at the right edge, where a wall's foot passes just behind a ledge
-(at most 20 of 255 levels). That line is a fault of the default's: the program-only picture and `natmapc5=2` do not have
-it. The ledge's triangle crosses the screen's edge (one corner is at x = 25,973 on the 678-pixel target), and its exact
+(at most 20 of 255 levels). In Vita3K the line appears with the default setting and disappears in the program-only
+picture and with `natmapc5=2`. The ledge's triangle crosses the screen's edge (one corner is at x = 25,973 on the 678-pixel target), and its exact
 depth is only 0.000002 to 0.000014 nearer than the wall's there, so lost depth precision on a triangle drawn whole is the
 likely cause; that is not proved.
+
+**Traverse Town on Vita (#503, 2027-01-01).** The line did not reproduce on 0.8.328. Run
+`tests/host/pads/tt_vita.txt` with `mc=ux0:data/kh1/mc-autopilot saveslot=1 goto=3,0,0 wide=1 skipscenes=1 cdasync=0 snd=0`
+and compare `natmapc5=1` with `2`. Both runs must enter area 2 at frame 2836. Loading the newest save instead
+reached area 5 on this card, so that run was excluded.
+
+The console captured the request for frame 6460 at 6461. We also compared the four rendered pictures on each side.
+Of the nine main targets (6453 to 6469, step 2), 6463 most closely matched the archived Vita3K hold at 6460
+by mean absolute RGB difference after sampling the window at 678 × 384 pixel centres. The pose and wall edge
+match. In that capture the two console modes differed at just six pixels in the right ledge region
+(x 648–677, y 293–318), by at most one level per channel. Both gave RGB (36, 24, 21) at (667, 304)
+and (40, 27, 26) at (672, 307). The maximum difference in that region across all nine pairs was three levels.
+The emulator's depth precision remains a possible explanation. No renderer change is needed on this evidence.
+
+Local captures and logs are under `runtime/hw-20270101/{bracket,matched,follow}/tt-{1,2}/`.
+Use `shot=6453,2,4`, `shot=6460,1,1` and `shot=6463,2,4` respectively, with `frames=6570` for the four-picture
+runs and `frames=6550` for the single picture. Compare the files ending in `-3.ppm`.
 
 **No fix.** Drawing the cut batches from the room is the fix, and it is the default. Truncating the room's corners in the
 vertex shader instead would cost a divide and two floors a vertex on the whole map. A speck can still appear by default

@@ -1461,9 +1461,13 @@ u32 kh1_natmap_p3_flush, kh1_natmap_p3_batches, kh1_natmap_p3_runs, kh1_natmap_p
 #pragma weak kh1_vu1_map23_rect /* (vu1.c's; natmap_test has none: the game's order) */
 int kh1_vu1_map23_rect(const f32 *box, f32 *r);
 #define P3_BACK 64u /* runs a batch looks back over for its DIRECT's */
+typedef struct { /* (rap3layer) one DIRECT's batches in one layer */
+    u32 tile[2];           /* the tiles they cover, a bit each (p3_tile) */
+    u16 next, last, n, st; /* the layer's next one; its latest batch; its batches (then their place); its DIRECT's bit */
+} P3LayRun;
 /* each held batch's rectangle; each run's (their union).  rap3fast=1 keeps them as ordered integers in the same
- * storage (p3_key): no second 256 KiB */
-static union { f32 f[P2_HOLD][4]; s32 k[P2_HOLD][4]; } p3_rs, p3_rrs;
+ * storage (p3_key): no second 256 KiB; and rap3layer its runs, where the order's own are done with */
+static union { f32 f[P2_HOLD][4]; s32 k[P2_HOLD][4]; P3LayRun lay[P2_HOLD]; } p3_rs, p3_rrs;
 #define p3_r p3_rs.f
 #define p3_rr p3_rrs.f
 static u8 p3_inf[P2_HOLD], p3_rinf[P2_HOLD];    /* no bound */
@@ -1475,7 +1479,7 @@ int kh1_natmap_p3memo = 1, kh1_natmap_p3prof, kh1_natmap_p3fast = 1;
 #define P3_KEEP 2048u
 static struct {
     f32 matrix[4][4];
-    u32 ready, n, runs, game, moved, nobox;
+    u32 ready, n, runs, game, moved, nobox, was;
     struct { u32 id, group; f32 box[6]; } key[P3_KEEP];
     u32 order[P3_KEEP];
 } p3_prev;
@@ -1518,6 +1522,7 @@ static int p3_on(void) {
         done = 1;
         if (getenv("KH1_HOST_NATP3SORT")) kh1_natmap_p3sort = atoi(getenv("KH1_HOST_NATP3SORT"));
         if (getenv("KH1_HOST_RAP3FAST")) kh1_natmap_p3fast = atoi(getenv("KH1_HOST_RAP3FAST"));
+        if (getenv("KH1_HOST_RAP3LAYER")) kh1_natmap_p3layer = atoi(getenv("KH1_HOST_RAP3LAYER"));
         if (kh1_vu1_map23_rect) atexit(p3_report);
     }
 #endif
@@ -1530,6 +1535,8 @@ static void p3_report(void) {
     char line[512];
     if (!kh1_natmap_p3_flush) return;
     kh1_natmap_p3_summary(line, sizeof line);
+    printf("kh1-host: %s\n", line);
+    kh1_natmap_p3layer_summary(line, sizeof line);
     printf("kh1-host: %s\n", line);
     printf("kh1-host: natp3list=%d: %u P2 / P3 lists, %u cells on their list's checks; check mode %u compared, %u differ\n",
            kh1_natmap_p3list, kh1_natmap_l23[0], kh1_natmap_l23[1], kh1_natmap_l23[2], kh1_natmap_l23[3]);
@@ -1639,6 +1646,19 @@ static s32 p3_key(f32 f) {
     if (b == 0x80000000u) b = 0;
     return (b & 0x80000000u) ? (s32)(b ^ 0x7fffffffu) : (s32)b;
 }
+/* p3_order_slow's pair check, on the integers: the order in p2_order */
+static void p3_audit(void) {
+    static u32 pos[P2_HOLD];
+    s32(*rk)[4] = p3_rs.k;
+    u32 i, k;
+    for (i = 0; i < p2_n; i++) pos[p2_order[i]] = i;
+    for (i = 0; i < p2_n; i++)
+        for (k = i + 1; k < p2_n; k++) {
+            if (pos[k] > pos[i]) continue;
+            kh1_natmap_p3_checked++;
+            if (p3_inf[i] || p3_inf[k] || P3_KOVER(rk[i], rk[k])) kh1_natmap_p3_bad++;
+        }
+}
 static u32 p3_order_fast(int profile) {
     s32(*rk)[4] = p3_rs.k, (*rrk)[4] = p3_rrs.k;
     u32 i, k, nr = 0, at, t = profile ? sh_clock() : 0, nobox = 0, game = 0, moved = 0;
@@ -1706,16 +1726,7 @@ static u32 p3_order_fast(int profile) {
     }
     for (i = 0; i < p2_n; i++) p2_order[p3_rn[p3_ri[i]]++] = i;
     if (profile) p3_stat.scatter += sh_clock() - t;
-    if (kh1_natmap_p3sort == 2) { /* (p3_order_slow's pair check, on the integers) */
-        static u32 pos[P2_HOLD];
-        for (i = 0; i < p2_n; i++) pos[p2_order[i]] = i;
-        for (i = 0; i < p2_n; i++)
-            for (k = i + 1; k < p2_n; k++) {
-                if (pos[k] > pos[i]) continue;
-                kh1_natmap_p3_checked++;
-                if (p3_inf[i] || p3_inf[k] || P3_KOVER(rk[i], rk[k])) kh1_natmap_p3_bad++;
-            }
-    }
+    if (kh1_natmap_p3sort == 2) p3_audit();
     kh1_natmap_p3_nobox += nobox;
     kh1_natmap_p3_game += game;
     kh1_natmap_p3_moved += moved;
@@ -1741,10 +1752,190 @@ static u32 p3_order_cmp(int profile) {
         p3_stat.fbad++;
     return nr;
 }
+/* rap3layer (#548, docs/native-map-renderer.md "P3 in layers"; config rap3layer=1, the default; 0 the order above alone;
+ * host KH1_HOST_RAP3LAYER).  The order above is greedy: a batch joins the latest run of its DIRECT, so where a few
+ * DIRECTs take turns all over the screen (Atlantica's light and plants: 530 batches of 7 DIRECTs) the runs stay short.
+ * Here each batch has a layer: the highest, over the earlier batches its rectangle overlaps, of their layer (the same
+ * DIRECT) or their layer + 1 (another one); 0 when it overlaps none.  The batches go by layer, inside a layer by DIRECT,
+ * else in the game's order.  Two that overlap keep their order, so the rule and the picture are natp3sort=1's own; one
+ * with no bound (the whole plane) stays after all before it and before all after it.  A layer starts on the DIRECT the
+ * one before ended on (no new run) and ends on one the next layer has, best one the layer after that has not.  The order
+ * above stays when it has as few runs, when each DIRECT has one run in it, or over a limit below */
+#define P3_NONE 0xffffu
+#define P3_LDIRS 32u     /* a flush's DIRECTs: a bit each */
+#define P3_LSTEPS 65536u /* a flush's runs and rectangles looked at (9:0's 1,103 batches: 21,000) */
+int kh1_natmap_p3layer = 1;
+static u32 p3_was; /* the runs of the last flush's order without it */
+static struct { u32 was, flushes, same, least, over, layers, batches, steps, us, most; } p3_lay;
+/* a coordinate's tile from its key, 0 to 7: 64 pixels each around the screen's middle (2048.0f is 0x45000000; 64 pixels
+ * are 1 << 18 steps of a float above it, 1 << 19 below), the first and the last with all that is beyond */
+static u32 p3_tile(s32 k) {
+    s32 d = (k > 0 ? k : 0) - 0x45000000;
+    d = (d < 0 ? d >> 19 : d >> 18) + 4;
+    return d < 0 ? 0 : d > 7 ? 7 : (u32)d;
+}
+/* the held batches in layers: p2_order again and its runs, when they are fewer than the nr of the order there now.  The
+ * rectangles are p3_rs.k's; the sorter's other arrays, done with, hold: p3_rn each layer's first run, p3_rg the DIRECTs
+ * it has, p3_ri each batch's run and, << 16, the batch before it in that run */
+static u32 p3_layers(u32 nr, u32 *moved) {
+    s32(*rk)[4] = p3_rs.k;
+    P3LayRun *run = p3_rrs.lay;
+    u32 *first = p3_rn, *set = p3_rg, dir[P3_LDIRS], nd = 0, nrun = 0, nl = 0, steps = 0, now, tail, end, at, far;
+    u32 i, j, k, l, m;
+    u16 top[64]; /* the highest layer + 1 with a batch in the tile */
+    for (k = 0; k < nr; k++) { /* (the DIRECTs in their own order: the choices below then stay from picture to picture) */
+        u32 g = p3_rg[k];
+        for (i = 0; i < nd && dir[i] < g; i++) {}
+        if (i < nd && dir[i] == g) continue;
+        if (nd == P3_LDIRS) {
+            p3_lay.over++;
+            return nr;
+        }
+        for (j = nd++; j > i; j--) dir[j] = dir[j - 1];
+        dir[i] = g;
+    }
+    if (nd == nr) {
+        p3_lay.least++;
+        return nr;
+    }
+    for (i = 0; i < nd; i++) p2_at[dir[i]] = i;
+    memset(top, 0, sizeof top);
+    for (i = 0; i < p2_n; i++) {
+        const s32 *b = rk[i];
+        u32 st = p2_at[sh_sgroup[p2_s[i]]], x0 = p3_tile(b[0]), x1 = p3_tile(b[2]), y0 = p3_tile(b[1]), y1 = p3_tile(b[3]);
+        u32 t[2] = { 0, 0 }, x, y;
+        for (l = 0, y = y0 * 8; y <= y1 * 8; y += 8)
+            for (x = x0 + y; x <= x1 + y; x++) {
+                t[x >> 5] |= 1u << (x & 31);
+                if (top[x] > l) l = top[x];
+            }
+        /* from the top layer down, the first batch met decides: one of another DIRECT, else one of its own */
+        for (m = 0; l--;) {
+            u32 own = P3_NONE;
+            for (k = first[l]; k != P3_NONE; k = run[k].next) {
+                steps++;
+                if (run[k].st == st) {
+                    own = k;
+                    continue;
+                }
+                if (!((run[k].tile[0] & t[0]) | (run[k].tile[1] & t[1]))) continue;
+                for (j = run[k].last; j != P3_NONE; j = p3_ri[j] >> 16) {
+                    steps++;
+                    if (P3_KOVER(rk[j], b)) {
+                        m = l + 1; /* over another DIRECT's: the next layer */
+                        goto found;
+                    }
+                }
+            }
+            if (own == P3_NONE || !((run[own].tile[0] & t[0]) | (run[own].tile[1] & t[1]))) continue;
+            for (j = run[own].last; j != P3_NONE; j = p3_ri[j] >> 16) {
+                steps++;
+                if (P3_KOVER(rk[j], b)) {
+                    m = l;
+                    goto found;
+                }
+            }
+        }
+    found:
+        if (m == nl) first[nl++] = P3_NONE;
+        for (k = first[m]; k != P3_NONE && run[k].st != st; k = run[k].next) {}
+        if (k == P3_NONE) {
+            k = nrun++;
+            run[k].tile[0] = run[k].tile[1] = 0;
+            run[k].next = (u16)first[m];
+            run[k].last = P3_NONE;
+            run[k].n = 0;
+            run[k].st = (u16)st;
+            first[m] = k;
+        }
+        p3_ri[i] = k | (u32)run[k].last << 16;
+        run[k].last = (u16)i;
+        run[k].n++;
+        run[k].tile[0] |= t[0];
+        run[k].tile[1] |= t[1];
+        for (y = y0 * 8; y <= y1 * 8; y += 8)
+            for (x = x0 + y; x <= x1 + y; x++)
+                if (top[x] <= m) top[x] = (u16)(m + 1);
+        /* (no fewer runs than nr any more: a layer joins the one before it once, and no order has fewer runs than layers) */
+        if (nrun - (nl - 1) >= nr || nl >= nr || steps > P3_LSTEPS) break;
+    }
+    p3_lay.steps += steps;
+    p3_lay.batches += i;
+    if (i < p2_n) {
+        if (steps > P3_LSTEPS) p3_lay.over++;
+        else p3_lay.same++;
+        return nr;
+    }
+    for (l = 0; l < nl; l++)
+        for (set[l] = 0, k = first[l]; k != P3_NONE; k = run[k].next) set[l] |= 1u << run[k].st;
+    tail = 1u << p2_at[sh_sgroup[p2_s[p2_n - 1]]]; /* (the DIRECT the flush must end on: the last layer's next) */
+    for (l = at = end = 0, now = nrun; l < nl; l++) { /* each run's place */
+        u32 next = l + 1 < nl ? set[l + 1] : tail, after = l + 2 < nl ? set[l + 2] : l + 2 == nl ? tail : 0;
+        u32 head = set[l] & end, rest = set[l] & ~head, c = rest & next;
+        if (head) now--;
+        if (!c) c = rest;
+        else if (c & ~after) c &= ~after;
+        if (rest) end = c & (0u - c);
+        for (j = 0; j < 3; j++) /* the head's, those between, the end's */
+            for (k = first[l]; k != P3_NONE; k = run[k].next) {
+                u32 s = 1u << run[k].st;
+                if ((s == head ? 0u : s == end ? 2u : 1u) != j) continue;
+                m = run[k].n;
+                run[k].n = (u16)at;
+                at += m;
+            }
+    }
+    if (now >= nr) {
+        p3_lay.same++;
+        return nr;
+    }
+    for (i = far = *moved = 0; i < p2_n; i++) { /* (stable; moved, as above: handed over before an earlier batch) */
+        at = run[p3_ri[i] & 0xffffu].n++;
+        p2_order[at] = i;
+        if (at < far) ++*moved;
+        else far = at;
+    }
+    p3_lay.flushes++;
+    p3_lay.layers += nl;
+    if (nl > p3_lay.most) p3_lay.most = nl;
+    if (kh1_natmap_p3sort == 2) p3_audit();
+    return now;
+}
 static u32 p3_order_ref(int profile) {
-    if (kh1_natmap_p3fast == 1) return p3_order_fast(profile);
-    if (kh1_natmap_p3fast == 2) return p3_order_cmp(profile);
-    return p3_order_slow(profile);
+    u32 mo = kh1_natmap_p3_moved, moved, nr, now, i, k, t;
+    if (kh1_natmap_p3fast == 1) nr = p3_order_fast(profile);
+    else if (kh1_natmap_p3fast == 2) nr = p3_order_cmp(profile);
+    else nr = p3_order_slow(profile);
+    p3_was = nr;
+    if (!kh1_natmap_p3layer) return nr;
+    t = profile ? sh_clock() : 0;
+    if (kh1_natmap_p3fast != 1) /* (the float sorter's rectangles, as p3_order_fast has them) */
+        for (i = 0; i < p2_n; i++)
+            for (k = 0; k < 4; k++) p3_rs.k[i][k] = p3_inf[i] ? (k < 2 ? P3_KMIN : P3_KMAX) : p3_key(p3_rs.f[i][k]);
+    now = p3_layers(nr, &moved);
+    if (now != nr) { /* (the counts are of the order handed over) */
+        kh1_natmap_p3_runs -= nr - now;
+        kh1_natmap_p3_moved = mo + moved;
+    }
+    if (profile) p3_lay.us += sh_clock() - t;
+    return now;
+}
+/* rap3layer's log line, its counts since the last one (kh1_natmap_p3_summary's way) */
+void kh1_natmap_p3layer_summary(char *line, u32 bytes) {
+    int snprintf(char *, __SIZE_TYPE__, const char *, ...);
+    static __typeof__(p3_lay) prev;
+    static u32 flush, runs;
+    __typeof__(p3_lay) now = p3_lay;
+#define P3_DELTA(k) (now.k - prev.k)
+    snprintf(line, bytes, "rap3layer=%d: %u P3 flushes, %u runs without it, %u handed over; sorted in layers %u (%u layers, "
+             "at most %u), as few runs without %u, a run a DIRECT already %u, over a limit %u; %u batches looked at, %u "
+             "steps, %u us", kh1_natmap_p3layer, kh1_natmap_p3_flush - flush, P3_DELTA(was), kh1_natmap_p3_runs - runs,
+             P3_DELTA(flushes), P3_DELTA(layers), now.most, P3_DELTA(same), P3_DELTA(least), P3_DELTA(over),
+             P3_DELTA(batches), P3_DELTA(steps), P3_DELTA(us));
+#undef P3_DELTA
+    prev = now;
+    flush = kh1_natmap_p3_flush;
+    runs = kh1_natmap_p3_runs;
 }
 /* Called only for held P3. gpu_reset and nm_cell_same invalidate even on epoch
  * wrap. No approximation of the camera, and no assumptions about the order
@@ -1798,6 +1989,7 @@ static void p3_order(int profile) {
             kh1_natmap_p3_moved += p3_prev.moved;
             kh1_natmap_p3_nobox += p3_prev.nobox;
             p3_stat.saved += p2_n;
+            p3_was = p3_prev.was;
             return;
         }
     }
@@ -1832,6 +2024,7 @@ static void p3_order(int profile) {
     p3_prev.game = game;
     p3_prev.moved = moved;
     p3_prev.nobox = nobox;
+    p3_prev.was = p3_was;
     p3_prev.n = p2_n;
     p3_stat.fills++;
 }
@@ -1861,6 +2054,7 @@ static void p2_flush(void) {
         } else p3_order(0);
         kh1_natmap_p3_flush++;
         kh1_natmap_p3_batches += p2_n;
+        p3_lay.was += p3_was;
         goto hand;
     }
     /* a stable counting sort by DIRECT group, the last batch's group last (its last batch then the last handed over) */

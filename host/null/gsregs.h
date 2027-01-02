@@ -83,8 +83,9 @@ void kh1_gs_xshift(s32 sixteenths);
 /* session 93: every XYZ's X written from now on is stretched as a static full-screen packet's
  * (include/platform/fullscreen.h: KH1_FS_X canvas 0 .. 512 to x0 .. x0 + w, KH1_FS_XS 0 .. w only),
  * and with KH1_FS_U each UV u 0 .. 512 texels to 0 .. w / 16 (sixteenths of canvas pixels; what = 0 is
- * none, kh1_gs_reset's) */
-void kh1_gs_xstretch(s32 x0, s32 w, u32 what);
+ * none, kh1_gs_reset's).  off (#546) is what the packet keeps between its X and u, not stretched: X's below 0, u's
+ * above (KH1FullScreen.off) */
+void kh1_gs_xstretch(s32 x0, s32 w, u32 what, s32 off);
 /* 2026-11-11: the u stretch in force (KH1_FS_U's w, sixteenths), 0 none: the GPU recorder undoes it for a texture that
  * is not a target with the view's margin (host/null/pipes.c, cmdbuf.c KH1Cmd.sk); a change moves kh1_gs_gen */
 s32 kh1_gs_ustretch_of(void);

@@ -1,6 +1,9 @@
 # p1920_rooms_eotw_vita.txt (2026-12-01, #369): p1920_rooms_vita.txt with save 05 (End of the World, world 16; four
 # DOWNs on the load list, past 01 and the empty 02 / 03) instead of save 06 (Agrabah), so the room under test is
-# entered with the story past every world. Same config keys (goto=W,R,E mc=ux0:data/kh1/mc-autopilot ...).
+# entered from a later save. Same config as p1920_rooms_vita.txt (mc=ux0:data/kh1/mc-autopilot).
+# Use a door row E belonging to the target room (#373). Run once per row with goto=W,R,E:
+# tz12 goto=5,11,E (30-33), he07 goto=11,6,12, pc05 goto=15,4,E (16-19). Row 0 belongs to room 0.
+# Check loaded .ard lines after entry too. The alternating stick input can take the player through an exit.
 1250 - waittitle
 1600 DOWN
 1602 -

@@ -607,10 +607,14 @@ u32 kh1_vu1_nd20_drop; /* P20's vertices dropped (off the screen or w < 1), for 
  * GS alpha 0x80 as 255 (blend.c kh1_blend_store_alpha), which the shader reads back as 0xFF: the parts' As (MODULATE,
  * At x Av / 0x80) came out ~2.0, so ALPHA 0x44's (Cs - Cd) As + Cd drew twice the grab, clamped (white, shiny: "a
  * mirror") where the PS2 draws the grab itself (As 0x80: the blurred scene behind).  1 (the default): Av x 128 / 255
- * (kh1_blend_load_alpha), so As is the target's 0x80 again; 0: the program's colour as it is */
+ * (kh1_blend_load_alpha), so As is the target's 0x80 again; 0: the program's colour as it is.
+ * 2026-12-29 (#564, gxmrec.h tgtalpha): every draw that samples a target now reads its alpha back in the shader, so the
+ * program's colour is right as it is: this one effect's patch is for tgtalpha=0 alone (both would halve As) */
 int kh1_vu1_cloakalpha = 1;
+extern int kh1_gxm_tgtalpha __attribute__((weak)); /* (gxmrec.c; weak: the unit tests of this file have no recorder) */
 static u32 cloak_rgba(u32 rgba) {
-    return kh1_vu1_cloakalpha ? (rgba & 0xFFFFFFu) | ((rgba >> 24) * 128 + 127) / 255 << 24 : rgba;
+    const int patch = kh1_vu1_cloakalpha && !(&kh1_gxm_tgtalpha && kh1_gxm_tgtalpha);
+    return patch ? (rgba & 0xFFFFFFu) | ((rgba >> 24) * 128 + 127) / 255 << 24 : rgba;
 }
 #define R1920(o) mem[(top + (o)) & (DATA_QW - 1)] /* (the run's qword o in VU memory) */
 static u32 ndr_1920_build(u32 num, u32 (*ob)[4], u32 *nrec_o, s32 *last) {

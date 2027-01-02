@@ -23,9 +23,8 @@
  * it, bilinear, inside vita2d's scene, so vita2d's status strip draws over it as before.
  *
  * Not checked on hardware when written (session 136): the colour surfaces' load (GXM is taken to load them, so
- * DONT_CARE passes cost a load), the region clip's granularity (the GS scissor), a target sampled as CT32
- * (its 0x80-scale alpha reads back doubled: the shader key has no "from a target" bit), fetch shaders
- * (`__nativecolor`), points.  Not part of the PS2 build. */
+ * DONT_CARE passes cost a load), the region clip's granularity (the GS scissor), fetch shaders (`__nativecolor`),
+ * points.  (A target sampled as CT32 read its 0x80-scale alpha back doubled until 2026-12-29: gxmrec.h tgtalpha.)  Not part of the PS2 build. */
 #include <psp2/gxm.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
@@ -412,6 +411,7 @@ static u8 factor(u8 f) {
 static int unfetch(const KH1PipeKey *p, KH1PipeKey *o) {
     KH1BlendState b;
     *o = *p;
+    if (p->shader.datm) return 0; /* (DATE in the draw's shader: no stand-in without the frame's alpha) */
     o->shader.fetch = o->shader.fabcd = o->shader.fpsm = 0;
     memset(o->shader.fbm, 0, sizeof o->shader.fbm);
     if (p->shader.fetch == 2) return 1;
@@ -689,7 +689,7 @@ typedef struct {
 static Depth depth[3]; /* KH1_DS_NONE (DATE's stencil only), MAIN, SHADOW */
 
 static Depth *depth_of(u32 d, u32 w, u32 h) {
-    Depth *z = &depth[d < 3 ? d : 0];
+    Depth *z = &depth[d < KH1_DS_HEAD ? d : KH1_DS_SHADOW]; /* (vitagl.c's groups: #563) */
     u32 sw, sh;
     if (z->mem && z->w >= w && z->h >= h) return z;
     if (z->mem) heap_free(z->heap, z->mem, z->bytes);
@@ -1737,7 +1737,7 @@ static void ps_look(const KH1CmdRec *r, u32 at, const Target *t) {
     if (j >= rec.n || !q)
         return;
     c = &rec.call[j];
-    if (q->blend || q->mask != 0xF || q->stencil || c->stencil || q->shader.fetch != 2 || q->shader.setup ||
+    if (q->blend || q->mask != 0xF || q->stencil || c->stencil || q->shader.fetch != 2 || q->shader.setup || q->shader.datm ||
         q->shader.discard || q->shader.atst || c->nmat || vert >= KH1_VERT_NAT || kh1_vertex_stride(vert) != 32 ||
         c->cls != KH1_PA_TRIANGLES || c->nv != 6 || (u64)c->v0 * 32 + 6 * 32 > r->vring.head)
         return;

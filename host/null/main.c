@@ -2620,7 +2620,8 @@ int main(int argc, char **argv) {
         if(getenv("KH1_HOST_PRIMPREP"))kh1_pipes_primprep=atoi(getenv("KH1_HOST_PRIMPREP"))!=0;
         printf("kh1-host: primprep=%d\n",kh1_pipes_primprep);
         { /* config.txt's skipscenes= (host/port/sceneskip.c): START skips a cutscene */
-            extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall, kh1_skip_voice, kh1_skip_chain, kh1_skip_snd;
+            extern int kh1_skip_scenes, kh1_skip_guard, kh1_skip_stall, kh1_skip_voice, kh1_skip_chain, kh1_skip_snd, kh1_skip_music,
+                kh1_skip_ai;
             if (getenv("KH1_HOST_SKIPSCENES")) kh1_skip_scenes = atoi(getenv("KH1_HOST_SKIPSCENES"));
             /* config.txt's skipguard= (docs/skip-run-stalls.md): a stalled skip run is lifted */
             if (getenv("KH1_HOST_SKIPGUARD")) kh1_skip_guard = atoi(getenv("KH1_HOST_SKIPGUARD")) != 0;
@@ -2630,6 +2631,12 @@ int main(int argc, char **argv) {
             if (getenv("KH1_HOST_SKIPVOICE")) kh1_skip_voice = atoi(getenv("KH1_HOST_SKIPVOICE"));
             /* config.txt's skipsnd=: a skip run stops its event's own sounds at library 409 (1; issue 521) */
             if (getenv("KH1_HOST_SKIPSND")) kh1_skip_snd = atoi(getenv("KH1_HOST_SKIPSND")) != 0;
+            /* config.txt's skipmusic=: a skip run runs through the scene's music sections (1; issue 562) */
+            if (getenv("KH1_HOST_SKIPMUSIC")) kh1_skip_music = atoi(getenv("KH1_HOST_SKIPMUSIC")) != 0;
+            /* config.txt's skipai=: an enemy goes back to its own script after the skip run, not in it (1; issue 565) */
+            if (getenv("KH1_HOST_SKIPAI")) kh1_skip_ai = atoi(getenv("KH1_HOST_SKIPAI")) != 0;
+            /* config.txt's sndnext= (host/port/snd.c): a section that ended unseen counts as played (1; issue 562) */
+            if (getenv("KH1_HOST_SNDNEXT")) { extern int kh1_snd_next_seen; kh1_snd_next_seen = atoi(getenv("KH1_HOST_SNDNEXT")) != 0; }
             /* config.txt's skipchain=: a skip run a room load ended goes on into the next room's event (1; issue 463) */
             if (getenv("KH1_HOST_SKIPCHAIN")) kh1_skip_chain = atoi(getenv("KH1_HOST_SKIPCHAIN")) != 0;
         }
@@ -2789,6 +2796,12 @@ int main(int argc, char **argv) {
                 extern int kh1_gxm_bgkeep;
                 if (getenv("KH1_HOST_BGKEEP")) kh1_gxm_bgkeep = atoi(getenv("KH1_HOST_BGKEEP"));
                 { extern int kh1_gxm_fragcut; if (getenv("KH1_HOST_FRAGCUT")) kh1_gxm_fragcut = atoi(getenv("KH1_HOST_FRAGCUT")); }
+                { /* 2026-12-29 (#563, #564): DATE in the draw's own shader; a sampled target's alpha on the GS's scale */
+                    extern int kh1_drawstate_datefetch, kh1_gxm_tgtalpha, kh1_target_headz;
+                    if (getenv("KH1_HOST_DATEFETCH")) kh1_drawstate_datefetch = atoi(getenv("KH1_HOST_DATEFETCH"));
+                    if (getenv("KH1_HOST_TGTALPHA")) kh1_gxm_tgtalpha = atoi(getenv("KH1_HOST_TGTALPHA"));
+                    if (getenv("KH1_HOST_HEADZ")) kh1_target_headz = atoi(getenv("KH1_HOST_HEADZ"));
+                }
                 { /* 2026-11-15 (sampler.h): region windows from mapped copies (gxm.c's stand-in for vitagl.c's tile textures) */
                     extern int kh1_sampler_remap, kh1_sampler_tile;
                     if (getenv("KH1_HOST_REGMAP")) kh1_sampler_remap = atoi(getenv("KH1_HOST_REGMAP"));

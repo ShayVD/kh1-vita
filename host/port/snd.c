@@ -116,6 +116,73 @@ static void count_release(void) {
     count_owed = 0;
 }
 
+/* Issue 562 (docs/skip-run-stalls.md "The music of a skipped scene"): the music sections a script chains.  Script library
+ * 504 asks for the section loaded on a track with "next" (RPC 0x2F): at the end of a bar the driver stops the other
+ * track's and starts this one at the volume that one had.  505 waits until it plays (RPC 0x30); then the script loads the
+ * section after it on the track that is free now.  Kept here, in the order the driver gets the calls (under the lock):
+ *   - next_want: asked for, and the game has not seen it play; a load, a start or a stop of the track's own ends that;
+ *   - next_heard: it has played since;
+ *   - track_vol: the volume each track was last given.  A stop, and a fade to 0 (the driver stops the track there), leave
+ *     the driver's own 0x3FFF.
+ * sceneskip.c's skipmusic= asks kh1_snd_next_owed.
+ *
+ * config.txt sndnext= (KH1_HOST_SNDNEXT; 1 the default): the port's own menu (menu.c) holds the game and not the sound.
+ * With it open for some seconds early in the first Darkside's scene (world 0 room 4) a section that plays once (137 and
+ * 138: 6 and 12 s) starts and ends behind it, the wait then asks for a track that never plays again, and the fight's
+ * loop, the section after it, is never loaded.  On the PS2 a pause in an event freezes the driver's tracks too (RPC 0xF
+ * with 2).  So the track asked for is looked at 15 times a second until it has played, and a section that has played and
+ * ended since is answered "plays", once.  sndnext=0: the driver's own answer, and no look */
+int kh1_snd_next_seen = 1;
+u32 kh1_snd_next_n; /* the answers given for a section that had ended */
+#define VOL_IDLE 0x3FFF
+static s32 track_vol[2] = { VOL_IDLE, VOL_IDLE };
+static u8 next_want[2], next_heard[2];
+
+static void drain(void);
+/* the volume the driver will start music track t at, when it was asked for with "next" and has yet to start; else -1.
+ * The queues sent before the call run first: a fade among them counts */
+s32 kh1_snd_next_owed(s32 t) {
+    s32 v;
+    lock();
+    drain();
+    v = next_want[t] && !next_heard[t] ? track_vol[!t] : -1;
+    unlock();
+    return v;
+}
+
+static void next_plays(int t) {
+    next_heard[t] = 1;
+    track_vol[t] = track_vol[!t];
+    track_vol[!t] = VOL_IDLE;
+}
+
+/* after a tick, under the lock: every 16th (the shortest section lasts seconds), so that a section asked for and never
+ * started, which can stay so until the next music change, costs next to nothing */
+static void next_look(void) {
+    s32 b[4] = { 0, 0, 0, 0 };
+    int t;
+    if (!kh1_snd_next_seen || (kh1_snd_ticks & 15)) return;
+    for (t = 0; t < 2; t++) {
+        if (!next_want[t] || next_heard[t]) continue;
+        b[0] = t; /* (still there when the driver could not take the call) */
+        if (kh1_iop_rpc(SND_SID, 0x30, b, sizeof b, b, sizeof b) == 0 && b[0]) next_plays(t);
+    }
+}
+
+/* the queue's music commands: 0x26 1 a sequence freed, 0xB loaded, 0xC started (from, to), 0xD stopped, 0xE faded (to) */
+static void next_queue(const s32 *q, int ssize) {
+    int i;
+    for (i = 0; i < ssize / 32 && q[i * 8] != -1; i++) {
+        const s32 *c = q + i * 8;
+        s32 t = c[0] == 0x26 ? c[2] : c[1];
+        if (t != 0 && t != 1) continue;
+        if (c[0] == 0xB || c[0] == 0xC || c[0] == 0xD || (c[0] == 0x26 && c[1] == 1)) next_want[t] = 0;
+        if (c[0] == 0xC) track_vol[t] = c[3];
+        else if (c[0] == 0xD) track_vol[t] = VOL_IDLE;
+        else if (c[0] == 0xE) track_vol[t] = c[2] ? c[2] : VOL_IDLE;
+    }
+}
+
 /* the driver from the disc: 0 when it is running */
 int kh1_snd_start(void) {
     static u8 irx[0x20000];
@@ -150,8 +217,22 @@ int kh1_snd_start(void) {
 }
 
 static void run_rpc(u32 num, const void *send, int ssize, void *recv, int rsize) {
+    s32 t = send && ssize >= 4 ? *(const s32 *)send : -1; /* (read first: the answer can come back in the same buffer) */
+    s32 *a = recv && rsize >= 4 ? recv : 0;
     kh1_snd_rpcs++;
-    kh1_iop_rpc(SND_SID, num, send, ssize, recv, rsize);
+    if (num == 30 && send) next_queue(send, ssize);
+    if (num == 0x2F && (t == 0 || t == 1)) {
+        next_want[t] = 1;
+        next_heard[t] = 0;
+    }
+    if (kh1_iop_rpc(SND_SID, num, send, ssize, recv, rsize) != 0) return;
+    if (num != 0x30 || (t != 0 && t != 1) || !a || !next_want[t]) return;
+    if (*a && !next_heard[t]) next_plays(t);
+    if (!*a && next_heard[t]) { /* (only a look sets that and leaves the question open: never with sndnext=0) */
+        *a = 1;
+        kh1_snd_next_n++;
+    }
+    if (*a) next_want[t] = 0;
 }
 
 static void drain(void) {
@@ -164,6 +245,7 @@ static void drain(void) {
 
 /* PlatSifCallRpc for server 17 (from the game thread) */
 void kh1_snd_rpc(unsigned num, void *send, int ssize, void *recv, int rsize) {
+    u32 n;
     if (ssize > SND_MSG) ssize = SND_MSG;
     if (num == 0 && send && ssize >= 4) { /* the bind: the status block's address */
         lock();
@@ -191,8 +273,12 @@ void kh1_snd_rpc(unsigned num, void *send, int ssize, void *recv, int rsize) {
     }
     lock();
     drain();
+    n = kh1_snd_next_n;
     run_rpc(num, send, ssize, recv, rsize);
     unlock();
+    if (n != kh1_snd_next_n)
+        printf("kh1-snd: frame %lu: sndnext: a music section had played and ended before the game looked: answered "
+               "\"plays\" (%u so far)\n", kh1_host_frame(), (unsigned)kh1_snd_next_n);
 }
 
 /* ---- the Vita's two threads (host/vita/audio.c) ----
@@ -244,6 +330,7 @@ int kh1_snd_tick_step(void) {
     count_release();
     kh1_iop_tick();
     kh1_snd_ticks++;
+    next_look();
     kh1_spu2_tick_mark();
     unlock();
     ticks_run++;
@@ -304,6 +391,7 @@ void kh1_snd_frame(void) {
     for (i = 0; i < 4; i++) {
         kh1_iop_tick();
         kh1_snd_ticks++;
+        next_look();
         kh1_spu2_mix(buf, SND_TICK_SAMPLES);
         if (wav) {
             fwrite(buf, 4, SND_TICK_SAMPLES, wav);
