@@ -1248,14 +1248,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": null,
   "rounds_without_gain": 0,
-  "job": {
-    "kind": "regression",
-    "issue": 561,
-    "step": 1,
-    "pid": 28377,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/issue-561-1/counter64",
-    "started_at": "2027-01-02T10:41:39Z"
-  },
+  "job": null,
   "batch": null,
   "external": [
     164,
@@ -2325,3 +2318,4 @@ continue.
 - 2027-01-02T10:10:50Z shared 5, Vita 7+8. Inbox applied and cleared. Sync +91, Docker reachable. Fresh issue bodies and non-hold labels match the reserved view. Four reported holds, no job, no eligible dispatch, six overlaps with #573. Keep #567 failure local. #587 candidate07/arc.patch applies to decomp 384228db. Extracted initializer with copy and mode stubs under ASan/UBSan failed all three zero-duration controls before and passed all six EE cases after. Saved Vita3K manor-relock07 checks passed on diagnostic logs only. #522 reserves decomp, outside #587 worker scope. No gate, new replay, screenshot or merge. Independent #561 runs/issue-561-1/uniform-boundary.py reproduced mock rejection at 37 through 64 matrices for offsets 0, 16, 32 with uniform index zero. Next check ARM di3scene at 32 vs 64 before any edit. No image conclusion.
 - 2027-01-02T10:29:21Z shared 5, Vita 7+8. Resume inbox applied and cleared. Sync +92, Docker reachable, kit checks 4 pass 2 skip. Four reported holds and local reservations retained, no job or eligible dispatch, six overlaps with #573. #587 remains blocked by #522. Keep #567 failure local. #561 ARM di3scene pre-edit comparison passed with saved #519 base and new binaries (new mock source matches checkout). See runs/issue-561-1/arm-519-new/{run.sh,summary.txt,32.png,64.png}. NATOBJ=2 NATVB13=2 NATSKIN=1. At 32 matrices all three bodies appear intact, at 64 faces and torsos have gaps. Frame 3589 repeats 3588 with zero draws. 3D targets 240937db vs 919663ba differ by 20169 pixels, display identical. All 143 GS state, memory and register checks match, command counts differ at 19 and work at 40. Saved Vita3K batch-144 di3scene pad matches, goal met at 7500 with no pictures. No new Vita3K run, gate or source edits. Next isolate refused writes with a runtime-only mock counter at fixed 64 and both NATOBJ modes, keeping #573 files reserved.
 - 2027-01-02T10:42:45Z shared 5, Vita 7+8. Inbox applied and cleared. Leave RC1 and private decomp worktrees to owner. Sync +93, issue snapshots unchanged. Four reported holds and local reservations retained, six overlaps with #573, no eligible dispatch. #567 failure stays local. #561 runs/issue-561-1/counter64/boundary.py passed ASan/UBSan. One synthetic row-zero upload per logged native draw of arm-519-new gave 0/238 refused at 32 and 9/203 at 64, both zero with buffer-derived limit. These are simulated counts. Isolated ARM host regression PID 28377 queued behind owner Docker test, check counter64/exit, job.log and build.log before resuming. Compare original vs corrected NATMATS=64 at NATOBJ=0 and 2, probe561 totals, GS digests and 3D images. No gate or merge. Saved Vita3K batch-144 di3scene pad matches, zero invalid accesses, no pictures. No new emulator run.
+- 2027-01-02T11:05:07Z shared 5, Vita 7+8. Inbox applied and cleared. RC1 0ccba70a with isolated eb15385e passed owner-reported host, Linux link and #587 replay checks. Preserve release worktrees and holds. #586 needs affected install. Sync +94, Docker reachable, no merges since last_good. Four reported holds, six overlaps with #573, no dispatch. #561 resumed PID 40364 exited 0, job cleared without rerun. runs/issue-561-1/counter64/compare.py verified all 143 GS digests per pair, NATMATS=64. NATOBJ=0 rejected writes 35983 to 0, NATOBJ=2 3127 to 0. Frame 3589 corrected 3D images byte-identical with complete trunk and all three characters (comparison.png, comparison.txt). Isolated host probe only. Next inspect sv_of attribute handling for nrm, ci and si independently while selftest remains reserved. Saved Vita3K batch-144 di3scene pad matched, zero invalid accesses, no pictures. No new emulator run or gate.
