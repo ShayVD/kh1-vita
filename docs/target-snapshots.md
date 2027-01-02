@@ -135,4 +135,3 @@ strength of 77, which three of the sixteen have, makes A = 38 and leaves 1 - 38 
 It is the cause behind the Stealth Sneak's cloak too (docs/gs-clut-readback.md "The cloak's look"): `cloakalpha=1` halved the
 vertices' alpha for that one effect. With `tgtalpha=1` the cloak's colour is the program's again; `tgtalpha=0` puts both back as
 they were.
-
