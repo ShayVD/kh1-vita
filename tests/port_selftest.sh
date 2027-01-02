@@ -114,6 +114,21 @@ arm_ok() {
 sedi() { sed -i.sedi-bak "$@" && rm -f "${!#}.sedi-bak"; }
 cd "$W"
 
+# #587. Exercise the pinned game initializer, stubbing only vector copy and mode selection.
+sed -n '/^void func_0014d428(/,/^}/p' "$ROOT/decomp/src/obj/class01.c" > "$W/arc.h"
+gcc -DKH1_HOST -I"$ROOT/decomp/include" -I"$W" -O2 -Wall -Werror -fno-strict-aliasing \
+  -o "$W/jump_arc_test" "$ROOT/tests/host/jump_arc_test.c"
+"$W/jump_arc_test"
+
+# #586. Confirm crashrep=0 avoids registration and ordinary errors unwind earlier handlers.
+sed -n '/^void kh1_vita_crashrep_init(void)/,/^}/p' "$ROOT/host/vita/crashrep.c" > "$W/crashrep_init.h"
+gcc -O2 -Wall -Werror -I"$W" -o "$W/crashrep_init_test" "$ROOT/tests/host/crashrep_init_test.c"
+"$W/crashrep_init_test" 0 -1
+for mode in 1 2; do
+  for fault in -1 0 1 2; do "$W/crashrep_init_test" "$mode" "$fault"; done
+done
+echo "crashrep_init_test passed 9 cases"
+
 gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/profile_gate_test.c" -o "$W/profile_gate_test"
 "$W/profile_gate_test"
 gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/present_trace_test.c" -o "$W/present_trace_test"
